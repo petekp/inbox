@@ -52,8 +52,6 @@ export type Preview = {
   content: Blob
   /** Inbox's own comparison page, which runs only its own script. */
   isComparison: boolean
-  /** Whether the iPhone app opened it, whose web view closes what Safari leaves open to a page's script. */
-  isInApp: boolean
   /** The previews page that shows this one as an option, or null. */
   parent: Preview | null
   /** A closed preview's children end with it. */
@@ -100,7 +98,7 @@ const newToken = () => randomBytes(32).toString('hex')
 
 async function readPreview(
   source: PreviewSource,
-  { token, isInApp, parent }: { token: string; isInApp: boolean; parent: Preview | null },
+  { token, parent }: { token: string; parent: Preview | null },
 ): Promise<Preview> {
   const { bytes, isOwnFolder, folder } = await readAgentFile(source.binding, source.path, source.projectFolder)
   const name = basename(source.path)
@@ -110,7 +108,7 @@ async function readPreview(
   const content = new Blob([kind === 'page' ? text : new Uint8Array(bytes)])
   const comparison = kind === 'page' ? comparisonIn(bytes) : null
   const preview: Preview = {
-    ...{ token, name, kind, content, isInApp, parent, source, isOwnFolder, folder },
+    ...{ token, name, kind, content, parent, source, isOwnFolder, folder },
     title: isOptionPage ? 'Previews' : name,
     from: isOptionPage ? `From ${source.session}` : `${KIND_WORDS[kind]} from ${source.session}`,
     isComparison: comparison !== null,
@@ -152,9 +150,9 @@ function withOptions(page: Preview, comparison: Comparison): Comparison {
 }
 
 /** Reads a row's file and gives it an address that works for `PREVIEW_TTL_MS`. */
-export async function openPreview(source: PreviewSource, isInApp: boolean): Promise<Preview> {
+export async function openPreview(source: PreviewSource): Promise<Preview> {
   prune()
-  const preview = await readPreview(source, { token: newToken(), isInApp, parent: null })
+  const preview = await readPreview(source, { token: newToken(), parent: null })
   makeRoom(preview.usedBytes)
   previews.set(preview.token, preview)
   setTimeout(() => endPreview(preview.token), PREVIEW_TTL_MS).unref()
@@ -163,7 +161,7 @@ export async function openPreview(source: PreviewSource, isInApp: boolean): Prom
 
 async function openOption(token: string, { parent, path }: Option): Promise<Preview | null> {
   const source = { ...parent.source, path, optionPreviews: null }
-  const preview = await readPreview(source, { token, isInApp: parent.isInApp, parent }).catch(() => null)
+  const preview = await readPreview(source, { token, parent }).catch(() => null)
   const isParentOpen = previews.get(parent.token) === parent
   const hasRoom = preview !== null && isParentOpen && usedByAll() + preview.usedBytes <= MAX_BYTES_ALL
   if (preview === null || !hasRoom) {

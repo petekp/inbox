@@ -3,24 +3,7 @@ import { json } from './access-routes'
 import { downloadOf } from './artifacts'
 import { filePressOf } from './local-actions'
 import { besideFile, endPreview, openPreview, previewAt, type Preview } from './previews'
-import {
-  framePage,
-  optionPage,
-  picturePage,
-  TAB_SCRIPT,
-  tabPage,
-  tabProblemPage,
-  textPage,
-  withoutConnections,
-} from './preview-html'
-
-/**
- * Whether a page's script runs in a browser that lets it open a WebRTC connection, which no header closes there. Such a
- * script can send out what the page itself holds, and nothing of Inbox's.
- */
-const RUNS_SCRIPTS_WHERE_WEBRTC_IS_OPEN = false
-/** The oldest Chrome checked to refuse WebRTC for a page with `Connection-Allowlist`. */
-const CHROME_THAT_CLOSES_WEBRTC = 159
+import { framePage, optionPage, picturePage, TAB_SCRIPT, tabPage, tabProblemPage, textPage } from './preview-html'
 
 const TAB = /^\/preview\/([a-f0-9]{64})(\/note|\/file)?$/
 const FILE = /^\/api\/previews\/([a-f0-9]{64})\/(frame|option|files\/(.*))$/
@@ -31,13 +14,6 @@ const TAB_ARRIVAL_MS = 5000
 const OPENING_KEPT_MS = 60_000
 
 const sha256 = (text: string) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`
-
-/** Whether the browser that names itself `agent` runs a page's script, given the choice for one that leaves WebRTC open. */
-export const runsScriptsIn = (agent: string, runsWhereOpen = RUNS_SCRIPTS_WHERE_WEBRTC_IS_OPEN) =>
-  runsWhereOpen || Number(/\bChrome\/(\d+)/.exec(agent)?.[1] ?? 0) >= CHROME_THAT_CLOSES_WEBRTC
-
-const runsScripts = (preview: Preview, request: Request) =>
-  preview.isInApp || runsScriptsIn(request.headers.get('user-agent') ?? '')
 
 /** Every answer that shows a file or part of one. A policy starts from nothing allowed, and `policy` adds to it. */
 function answer(
@@ -123,7 +99,7 @@ async function openTab(url: URL): Promise<Response> {
   opening.arrive()
   try {
     const { source, name } = await filePressOf(press)
-    const preview = await openPreview(source, false)
+    const preview = await openPreview(source)
     opening.end({ name, error: '' })
     if (preview.kind === 'other') {
       endPreview(preview.token)
@@ -138,15 +114,9 @@ async function openTab(url: URL): Promise<Response> {
   }
 }
 
-function noteOf(preview: Preview, request: Request): string {
-  const isScriptOff = preview.kind === 'page' && !preview.isComparison && !runsScripts(preview, request)
-  const { leftOut } = preview
-  return [
-    isScriptOff ? 'Buttons on this page are off in this browser.' : '',
-    leftOut > 0 ? `${leftOut === 1 ? '1 file was' : `${leftOut} files were`} too large or too many to show.` : '',
-  ]
-    .filter(Boolean)
-    .join(' ')
+function noteOf({ leftOut }: Preview): string {
+  if (leftOut === 0) return ''
+  return `${leftOut === 1 ? '1 file was' : `${leftOut} files were`} too large or too many to show.`
 }
 
 /** The routes that need a device's key: opening a file in a tab, the tab itself, and a PDF's bytes. */
@@ -161,7 +131,7 @@ export async function previewTabRoute(request: Request, origin: string): Promise
   }
   if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405)
   const preview = await previewAt(token)
-  if (part === '/note') return json({ text: preview === null ? '' : noteOf(preview, request) })
+  if (part === '/note') return json({ text: preview === null ? '' : noteOf(preview) })
   if (preview === null) return problem('This page has closed', 'Open it again from its row in Inbox.', 404)
   const isPdf = preview.kind === 'pdf'
   if (part === '/file') {
@@ -176,7 +146,7 @@ export async function previewTabRoute(request: Request, origin: string): Promise
   )
 }
 
-async function shownFile(preview: Preview, request: Request, origin: string): Promise<Response> {
+async function shownFile(preview: Preview, origin: string): Promise<Response> {
   const own = `${origin}/api/previews/${preview.token}/files/`
   const inline = "style-src 'unsafe-inline'"
   if (preview.kind === 'picture')
@@ -191,10 +161,8 @@ async function shownFile(preview: Preview, request: Request, origin: string): Pr
       policy: `sandbox allow-scripts; script-src ${sha256(script)}; ${inline}; img-src ${all}; frame-src ${all}`,
     })
   }
-  const canRun = runsScripts(preview, request)
-  const scripts = canRun ? `sandbox allow-scripts; script-src 'unsafe-inline' ${own}` : 'sandbox'
-  return answer(canRun ? preview.content : withoutConnections(await preview.content.text()), {
-    policy: `${scripts}; ${inline} ${own}; img-src ${own} data: blob:; font-src ${own} data:; media-src ${own} data: blob:`,
+  return answer(preview.content, {
+    policy: `sandbox allow-scripts; script-src 'unsafe-inline' ${own}; ${inline} ${own}; img-src ${own} data: blob:; font-src ${own} data:; media-src ${own} data: blob:`,
   })
 }
 
@@ -234,7 +202,7 @@ export async function previewFileRoute(request: Request, origin: string): Promis
     return partOf(file.content, file.type, request, isReadAcrossSeal ? { 'access-control-allow-origin': '*' } : {})
   }
   if (use !== 'iframe') return refused()
-  if (part === 'files/') return shownFile(preview, request, origin)
+  if (part === 'files/') return shownFile(preview, origin)
   const frames = `sandbox allow-scripts; style-src 'unsafe-inline'; frame-src ${origin}/api/previews/`
   if (part === 'frame') return answer(framePage('files/'), { policy: frames })
   if (preview.parent === null) return refused()

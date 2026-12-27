@@ -4,16 +4,11 @@ import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { HostBinding } from '../bridge/binding'
 import { readAgentFile } from '../bridge/preview-files'
-import { previewFileRoute, previewTabRoute, runsScriptsIn } from '../bridge/preview-routes'
+import { previewFileRoute, previewTabRoute } from '../bridge/preview-routes'
 import { endPreview, openPreview, PREVIEW_TTL_MS, type Preview } from '../bridge/previews'
 
 const ORIGIN = 'http://127.0.0.1:8877'
 const binding = { source: 'codex' } as HostBinding
-const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 Version/26.2 Safari/604.1'
-const CHROME_ON_IPHONE =
-  'Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 CriOS/170.0 Safari/604.1'
-const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/170.0.0.0 Safari/537.36'
-
 let folder = ''
 let opened: Preview[] = []
 beforeEach(async () => {
@@ -29,16 +24,15 @@ async function put(path: string, content: string | Uint8Array = 'x') {
   await mkdir(dirname(join(folder, path)), { recursive: true })
   await writeFile(join(folder, path), content)
 }
-async function open(path: string, { isInApp = true, optionPreviews = null as string[] | null } = {}) {
+async function open(path: string, { optionPreviews = null as string[] | null } = {}) {
   const source = { binding, path: join(folder, path), projectFolder: null, session: 'Garden', optionPreviews }
-  const preview = await openPreview(source, isInApp)
+  const preview = await openPreview(source)
   opened.push(preview)
   return preview
 }
 const load = (preview: Preview, path: string, headers: Record<string, string>) =>
   previewFileRoute(new Request(`${ORIGIN}/api/previews/${preview.token}/${path}`, { headers }), ORIGIN)
-const page = (preview: Preview, agent = CHROME) =>
-  load(preview, 'files/', { 'sec-fetch-dest': 'iframe', 'user-agent': agent })
+const page = (preview: Preview) => load(preview, 'files/', { 'sec-fetch-dest': 'iframe' })
 const beside = (preview: Preview, path: string, use = 'image') =>
   load(preview, `files/${path}`, { 'sec-fetch-dest': use })
 const policyOf = (response: Response) => response.headers.get('content-security-policy') ?? ''
@@ -149,19 +143,15 @@ test('every answer seals its page: no Inbox origin, no network and no other addr
   }
 })
 
-test('a page’s script runs in the app and in a browser that closes WebRTC, and elsewhere by one choice', async () => {
-  expect([CHROME, SAFARI, CHROME_ON_IPHONE].map(agent => runsScriptsIn(agent, false))).toEqual([true, false, false])
-  expect([CHROME, SAFARI, CHROME_ON_IPHONE].map(agent => runsScriptsIn(agent, true))).toEqual([true, true, true])
+test('a page’s own script runs, sealed', async () => {
   await put('page.html', '<button onclick="go()">')
-  const inApp = await open('page.html')
-  const inTab = await open('page.html', { isInApp: false })
-  expect(policyOf(await page(inApp, SAFARI))).toContain("sandbox allow-scripts; script-src 'unsafe-inline'")
-  expect(policyOf(await page(inTab, SAFARI)).includes('allow-scripts')).toBe(runsScriptsIn(SAFARI))
+  const shown = await page(await open('page.html'))
+  expect(policyOf(shown)).toContain("sandbox allow-scripts; script-src 'unsafe-inline'")
 })
 
 test('a preview ends after its time, and a reload says how to open it again', async () => {
   await put('page.html', 'hello')
-  const preview = await open('page.html', { isInApp: false })
+  const preview = await open('page.html')
   const now = performance.now()
   const clock = spyOn(performance, 'now').mockReturnValue(now + PREVIEW_TTL_MS - 1000)
   expect((await page(preview)).status).toBe(200)
@@ -184,13 +174,10 @@ test('the ninth open preview ends the oldest', async () => {
 test('the tab names the file and its session, and says how many files were left out', async () => {
   const names = Array.from({ length: 102 }, (_, index) => `p${index}.png`)
   await put('<page>.html', names.map(name => `<img src="${name}">`).join(''))
-  const preview = await open('<page>.html', { isInApp: false })
+  const preview = await open('<page>.html')
   await Promise.all(names.map(name => beside(preview, name)))
   const get = async (part = '') =>
-    (await previewTabRoute(
-      new Request(`${ORIGIN}/preview/${preview.token}${part}`, { headers: { 'user-agent': CHROME } }),
-      ORIGIN,
-    )) ?? new Response()
+    (await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}${part}`), ORIGIN)) ?? new Response()
   const tab = await get()
   const html = await tab.text()
   expect(html).toContain('<h1>&lt;page&gt;.html</h1><p>Page from Garden</p>')
@@ -202,7 +189,7 @@ test('the tab names the file and its session, and says how many files were left 
 
 test('a PDF opens only behind the key', async () => {
   await put('plan.pdf', '%PDF-1.7 plan')
-  const preview = await open('plan.pdf', { isInApp: false })
+  const preview = await open('plan.pdf')
   expect((await page(preview)).status).toBe(404)
   const file = await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}/file`), ORIGIN)
   expect([file?.headers.get('content-type'), await file?.text()]).toEqual(['application/pdf', '%PDF-1.7 plan'])
@@ -243,34 +230,6 @@ test('a previews page opens only the option files its question recorded, each at
 
   const agents = await open('previews.html')
   expect(await (await page(agents)).text()).not.toContain('"shown"')
-})
-
-test('without scripts, a page keeps its styles and loses every link and frame that could reach another server', async () => {
-  const kept = '<link rel="stylesheet" href="a.css?b=1&amp;c=2"><link href=b.css rel=stylesheet /><p>café'
-  const hiding = [
-    '<link rel=preconnect href=//a.example>',
-    '<LINK REL="DNS-Prefetch" href=//a.example>',
-    '<link rel="&#112;reconnect" href=//a.example>',
-    '<link/rel=preconnect href=//a.example>',
-    '<link title=">" rel=preconnect href=//a.example>',
-    `<link title=${String.fromCharCode(160)}"a rel=preconnect href=//a.example b">`,
-    '<link rel=stylesheet rel=preconnect href=//a.example>',
-    '<noscript><link rel=preconnect href=//a.example></noscript>',
-    '<select><title></select><link rel=preconnect href=//a.example></title>',
-  ]
-  const frames = ['<iframe srcdoc="&lt;link rel=preconnect href=//a.example&gt;">', "<iframe SRCDOC = '&lt;p&gt;'>"]
-  const written = [...hiding, ...frames, kept].join('')
-  await put('page.html', written)
-  await put('wide.html', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(written, 'utf16le')]))
-  for (const name of ['page.html', 'wide.html']) {
-    const preview = await open(name, { isInApp: false })
-    const shown = await page(preview, SAFARI)
-    const text = await shown.text()
-    expect(shown.headers.get('content-type')).toBe('text/html; charset=utf-8')
-    expect(text).toEndWith(kept)
-    expect(text.slice(0, -kept.length)).not.toMatch(/<link|[\s"]srcdoc/i)
-    expect(await (await page(preview, CHROME)).text()).toBe(written)
-  }
 })
 
 test('a page in an older encoding keeps its letters', async () => {

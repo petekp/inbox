@@ -22,8 +22,14 @@ const page = (title: string, body: string, style = STYLE) => `<!doctype html>
 <title>${escaped(title)}</title><style>${style}</style></head><body>${body}</body></html>
 `
 
-/** Done closes the tab, and a browser that keeps it open says how to go back. The note says what a page is missing. */
+/**
+ * Done closes the tab, and a browser that keeps it open says how to go back. The note says what a page is missing. A
+ * phone or a tablet shows only a PDF's first page in a frame, so there the PDF takes the whole tab. A Home Screen web app has
+ * no browser buttons to leave that tab with, so it keeps the frame and says so.
+ */
 export const TAB_SCRIPT = `const at=id=>document.getElementById(id),own=location.pathname
+if(at('pdf')&&navigator.maxTouchPoints>1){if(matchMedia('(display-mode:standalone)').matches)at('note').textContent='Only the first page shows here. Open Inbox in the browser to see the rest.'
+else location.replace(own+'/file')}
 at('done').onclick=()=>{if(at('note'))fetch(own,{method:'DELETE',keepalive:true}).catch(()=>{});close();setTimeout(()=>{at('stay').hidden=false},400)}
 const read=()=>fetch(own+'/note').then(r=>r.ok?r.json():null).then(v=>{if(v&&v.text)at('note').textContent=v.text}).catch(()=>{})
 if(at('note'))for(const wait of [0,1500,6000])setTimeout(read,wait)`
@@ -32,7 +38,7 @@ const header = (title: string, from: string, hasNote: boolean) =>
   `<header><div><h1>${escaped(title)}</h1><p>${escaped(from)}</p>${hasNote ? '<p id="note" role="status"></p>' : ''}<p id="stay" role="status" hidden>Close this tab to go back to Inbox.</p></div><button id="done" type="button">Done</button></header>`
 
 const framed = (address: string, isSealed: boolean) =>
-  `<iframe${isSealed ? ' sandbox="allow-scripts"' : ''} referrerpolicy="no-referrer" src="${escaped(address)}" title="File"></iframe>`
+  `<iframe${isSealed ? ' sandbox="allow-scripts"' : ' id="pdf"'} referrerpolicy="no-referrer" src="${escaped(address)}" title="File"></iframe>`
 
 /** The browser tab a row's file opens in: a header the file cannot cover, over a frame that holds it. */
 export const tabPage = (o: { title: string; from: string; address: string; isSealed: boolean }) =>
@@ -63,33 +69,3 @@ export const picturePage = (name: string) =>
 const TEXT_STYLE = `:root{color-scheme:light dark}body{margin:0;background:light-dark(#fff,#1b1b1b)}
 pre{margin:0;padding:16px;font:13px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}`
 export const textPage = (name: string, text: string) => page(name, `<pre>${escaped(text)}</pre>`, TEXT_STYLE)
-
-/** One attribute as HTML reads it. HTML's own spaces only: `\s` also takes others, such as a non-breaking one. */
-const ATTRIBUTE = /[\t\n\f\r ]+([a-z-]+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*("[^"]*"|'[^']*'|[^\s"'<>=`]+))?/gi
-const PLAIN_LINK = new RegExp(`<link(?:${ATTRIBUTE.source})*[\\t\\n\\f\\r ]*/?>`, 'iy')
-const LINKS_KEPT = new Set(['stylesheet', 'alternate', 'preload', 'modulepreload'])
-
-function isLinkKept(html: string, at: number): boolean {
-  PLAIN_LINK.lastIndex = at
-  const link = PLAIN_LINK.exec(html)?.[0]
-  if (link === undefined) return false
-  const rels = [...link.matchAll(ATTRIBUTE)].filter(([, name]) => name?.toLowerCase() === 'rel')
-  const kinds = rels.flatMap(([, , value = '']) =>
-    value
-      .replace(/^["']|["']$/g, '')
-      .trim()
-      .toLowerCase()
-      .split(/\s+/),
-  )
-  return kinds.every(kind => LINKS_KEPT.has(kind))
-}
-
-/**
- * A page for a browser that runs none of its scripts, without what could still reach another server: a link that prepares
- * a connection, such as `preconnect`, which no policy covers, and a frame's own text, which could hold one. It searches
- * the whole text and keeps only a link it can read in full, because a browser may see a tag where a parser sees text.
- */
-export const withoutConnections = (html: string) =>
-  html
-    .replace(/<link(?=[\s/>])/gi, (tag, at: number) => (isLinkKept(html, at) ? tag : '<meta'))
-    .replace(/srcdoc(?=\s*=)/gi, 'data-srcdoc')

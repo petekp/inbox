@@ -38,12 +38,14 @@ export function besidePath(path: string): string | null {
 /** The files beside a page that `text` names, as paths from the page's folder. `from` is the naming file's own path. */
 export function namedFiles(text: string, from = ''): Set<string> {
   const plain = text.replaceAll('&amp;', '&')
-  const written = [...plain.matchAll(FILE_END).take(MOST_NAMES)].flatMap(match => {
+  const written: string[] = []
+  let looked = 0
+  for (const match of plain.matchAll(FILE_END)) {
+    if (++looked > MOST_NAMES) break
     const end = match.index + match[0].length
-    return besideType(match[0]) === null
-      ? []
-      : [nameEndingAt(plain, end, QUOTED_START), nameEndingAt(plain, end, BARE_START)]
-  })
+    if (besideType(match[0]) !== null)
+      written.push(nameEndingAt(plain, end, QUOTED_START), nameEndingAt(plain, end, BARE_START))
+  }
   const folder = posix.dirname(from)
   return new Set(
     written.flatMap(name => {
