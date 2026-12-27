@@ -9,7 +9,6 @@ import { closedMarkClock, newRowIn, resultClock, steppedTitleTint, type NewRow }
 import { UNDO_KEY } from '../../core/view/help'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import { textMark } from '../../core/view/marks'
-import { openRowCells } from '../../core/view/layout'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
 import type { BannerView } from '../../core/view/banners'
 import { HERDR_ASK_BUTTONS } from '../../core/remote/herdr-ask'
@@ -18,6 +17,7 @@ import { SETTLED_RESULT_MIN_CELLS, settledLine } from '../../core/view/settled-l
 import { askTreeLines } from './panel-ask-tree'
 import { AGENT, LEAD_AT, LEAD_CELLS, focusOf, isShut } from './panel-lines'
 import type { ButtonFace, Lead, Line } from './panel-lines'
+import { partsAt } from './panel-row-parts'
 import {
   cutTitle,
   fieldKeysLine,
@@ -361,36 +361,39 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const focused = ui.typing === line.id ? -1 : focusOf(line, ui)
   const answerCell = (b: ButtonFace, n: number, cellRoom: number) =>
     buttonCellLines(b, n === focused, s, labelMark(b, Infinity, s), cellRoom)
-  const step = openRowCells(room - indent - 1, KEYED_LABEL_CELLS)
-  const actAt = indent + step
-  if (isOpen) out.push(...askTreeLines(line, { at: indent, step, width: room }, s, answerCell, buttonLabelCells))
+  const partAt = partsAt(indent, room - indent - 1, KEYED_LABEL_CELLS)
+  if (isOpen) out.push(...askTreeLines(line, partAt, room, s, answerCell, buttonLabelCells))
   else if (holdsUp) out.push(fit(`${' '.repeat(indent)}${s.dim(holdsUp)}`, room))
-  if (line.body && isOpen) out.push(...inlineIndented(line.body, indent, room, BODY_LINES, t => t, s))
+  if (line.body && isOpen) out.push(...inlineIndented(line.body, partAt('prText'), room, BODY_LINES, t => t, s))
   const isAgentDetail = line.row !== null
+  const detailAt = partAt(isAgentDetail ? 'detail' : 'prText')
   if (line.detail && (isOpen || line.isDetailShown))
     out.push(
       ...(isAgentDetail
-        ? inlineIndented(line.detail, indent, room, 4, s.dim, s)
-        : indented(line.detail, indent, room, 4, s.dim)),
+        ? inlineIndented(line.detail, detailAt, room, 4, s.dim, s)
+        : indented(line.detail, detailAt, room, 4, s.dim)),
     )
   if (!isOpen) return lines(out)
-  if (line.file) out.push(' '.repeat(indent) + s.tone('accent', line.file))
+  if (line.file) out.push(' '.repeat(partAt('file')) + s.tone('accent', line.file))
   // As in the terminal, an open reply field replaces the row's buttons: Enter sends, so no button reads as focused.
-  if (line.buttons.some(b => !b.option) && ui.typing !== line.id) out.push(...buttonLines(line, ui, actAt, room, s))
+  if (line.buttons.some(b => !b.option) && ui.typing !== line.id)
+    out.push(...buttonLines(line, ui, partAt('buttons'), room, s))
   if (ui.typing === line.id) {
     const hint = line.row ? replyHint(line.row, AGENT) : 'Your reply'
     const text = ui.drafts[line.id]?.text ?? ''
     const leave = line.row ? ROW_COPY[fieldExit(line.row)] : ROW_COPY.cancel
+    const fieldAt = partAt('field')
     out.push(
-      ' '.repeat(actAt) + s.dim(`${hint}:`),
-      ...fieldTextLines(text, actAt, room, s),
-      fieldKeysLine({ leave, submit: ROW_COPY.send }, actAt, room, s),
+      ' '.repeat(fieldAt) + s.dim(`${hint}:`),
+      ...fieldTextLines(text, fieldAt, room, s),
+      fieldKeysLine({ leave, submit: ROW_COPY.send }, fieldAt, room, s),
     )
   }
   if (statusUnder) {
+    const resultAt = partAt('result')
     const markCells = mark ? 2 : 0
-    const [top, ...under] = indented(statusUnder.text, actAt + markCells, room, 4, paintFeedback)
-    if (top !== undefined) out.push(' '.repeat(actAt) + mark + top.slice(actAt + markCells), ...under)
+    const [top, ...under] = indented(statusUnder.text, resultAt + markCells, room, 4, paintFeedback)
+    if (top !== undefined) out.push(' '.repeat(resultAt) + mark + top.slice(resultAt + markCells), ...under)
   }
 
   return lines(out)

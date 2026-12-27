@@ -1,8 +1,10 @@
 use SelectableText from "./inline-text.contract"
 use PressGuard from "./press-guard.contract"
-use openArmEnd, openStep, openTrunk, openTrunkTop, textPillInset from "./motion.contract"
+use openArmEnd, openTrunk, openTrunkTop, partStep, textPillInset from "./motion.contract"
 use ActionPill from "./action-button.contract"
 use Button, Row from "./model.contract"
+
+fn actionStep(row: Row, part: string): number = row.state == "settled" ? 0 : partStep(part)
 
 component RowActions
   props
@@ -25,11 +27,11 @@ component RowActions
   derive firstFollowUpQuiet = match first(followUps) { case some(b) => b.emphasis == "quiet", case none => false }
   derive buttonMiddle = compact ? 14 : 18
   derive answerGap = 8
-  derive trunkLeft = openTrunk() - openStep() - 0.75
+  derive trunkLeft = openTrunk() - 0.75
   view
     column gap=0
       for option, oi in answers key=option.id
-        column position="relative" gap=4 align-items="start" padding-top=(oi == 0 ? answerGap : 0) padding-bottom=(oi == answers.length - 1 ? 0 : 12)
+        column position="relative" gap=4 align-items="start" padding-left=actionStep(item, "answer") padding-top=(oi == 0 ? answerGap : 0) padding-bottom=(oi == answers.length - 1 ? 0 : 12)
           box position="absolute" left=trunkLeft top=(oi == 0 ? openTrunkTop() : 0) height=(oi == answers.length - 1 ? `${buttonMiddle + (oi == 0 ? answerGap - openTrunkTop() : 0)}px` : `calc(100% - ${oi == 0 ? openTrunkTop() : 0}px)`) border-left="1.5px solid tree.row"
           box position="absolute" left=trunkLeft top=(buttonMiddle + (oi == 0 ? answerGap : 0) - 0.75) width=(openArmEnd() - openTrunk() + 0.75) border-top="1.5px solid tree.row"
           PressGuard(answer=true)
@@ -41,9 +43,9 @@ component RowActions
               if option.reason.length > 0
                 SelectableText(para=`reason-${option.id}`, parts=option.reason, onSelection=onSelection)
       if item.source != ""
-        text item.source selectionchange=onSelection("source") color="ink.muted" line-clamp=1 text-overflow="ellipsis" padding-top=(answers.length > 0 ? 12 : 0) padding-bottom=(followUps.length > 0 ? 8 : 0)
+        text item.source selectionchange=onSelection("source") color="ink.muted" line-clamp=1 text-overflow="ellipsis" padding-left=actionStep(item, "from") padding-top=(answers.length > 0 ? 12 : 0) padding-bottom=(followUps.length > 0 ? 8 : 0)
       if followUps.length > 0
-        row appearance="none" flex-wrap="wrap" align-items="center" gap=8 padding-top=(answers.length > 0 and item.source == "" ? 12 : 0) margin-left=(firstFollowUpQuiet ? textPillInset(-1) : 0)
+        row appearance="none" flex-wrap="wrap" align-items="center" gap=8 padding-top=(answers.length > 0 and item.source == "" ? 12 : 0) margin-left=(actionStep(item, "buttons") + (firstFollowUpQuiet ? textPillInset(-1) : 0))
           for a in followUps key=a.key
             PressGuard(answer=false)
               RowActionButton(a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)

@@ -1,3 +1,4 @@
+import { isSteppedIn, ROW_PARTS } from '../../core/view/row-parts'
 import { ENTER_FADE_MS, LEAVE_FADE_MS, SLIDE_PX } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import {
@@ -107,6 +108,11 @@ export function buildForma(): string {
   ].join('\n')
 }
 
+const TITLE_LEVEL_TEST = ([...ROW_PARTS, 'prText', 'from'] as const)
+  .filter(part => !isSteppedIn(part))
+  .map(part => `part == "${part}"`)
+  .join(' or ')
+
 export async function prepareClient(): Promise<void> {
   const layout = `${HEIGHT_SPRING.response}ms cubic-bezier(0.22, 1, 0.36, 1)`
   const motion = [
@@ -132,7 +138,7 @@ export async function prepareClient(): Promise<void> {
     `fn centeredMarkLeft(): number = ${CENTERED_MARK_LEFT_PT}`,
     `fn controlReach(): number = ${CONTROL_REACH_PT}`,
     `fn answerReach(): number = ${ANSWER_REACH_PT}`,
-    `fn openStep(): number = ${MARK_PT}`,
+    `fn partStep(part: string): number = ${TITLE_LEVEL_TEST} ? 0 : ${MARK_PT}`,
     `fn openTrunk(): number = ${OPEN_TRUNK_X_PT}`,
     `fn openTrunkTop(): number = ${OPEN_TRUNK_TOP_PT}`,
     `fn openArmEnd(): number = ${MARK_PT - OPEN_ARM_GAP_PT}`,
