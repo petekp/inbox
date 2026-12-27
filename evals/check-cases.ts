@@ -13,7 +13,7 @@ import { AGENT_SENTINELS, MODEL_SENTINELS, STATUS_SENTINELS } from './impact-sen
 import { failures, maskedAsks } from './model-checks'
 import { factsAfter } from './status-facts'
 import type { Facts } from './status-facts'
-import { pageSetProblems } from './status-judge'
+import { pageSetProblems } from './status-judge-pages'
 import { readJudgePages } from './status-judge-text'
 import { REPLAYS } from './status-replays'
 

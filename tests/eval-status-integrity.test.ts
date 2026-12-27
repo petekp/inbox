@@ -3,16 +3,8 @@ import { test } from './test-with-timeout'
 
 import { CallBudget, HostCircuitBreaker } from '../evals/eval-budget'
 import { gradeReplay, gradeStep } from '../evals/status-grade'
-import {
-  checkpointIssue,
-  checkpointProblem,
-  holdFailures,
-  isBlocking,
-  layerTests,
-  statusExitCode,
-} from '../evals/status-report'
-import { JUDGE_CHECKS, parseJudgeAnswer } from '../evals/status-judge'
-import { collectStatusRecords, createStatusModelCall } from '../evals/status-model-call'
+import { layerTests } from '../evals/status-report'
+import { createStatusModelCall } from '../evals/status-model-call'
 import { REPLAYS } from '../evals/status-replays'
 import { runReplay, startSession } from '../evals/status-replay'
 import { statusPage } from '../core/view/status-page'
@@ -44,8 +36,6 @@ test('operational failure mutes its step and later steps while preserving failur
   const step3Semantic = graded[2]!.filter(r => r.rule !== 'failure-shown')
   expect(step3Semantic.every(r => !r.isOpportunity && r.failures.length === 0)).toBe(true)
   // And the preserved step-2 failure reaches layerTests when the run stays graded (error: null).
-  const judgeAnswer = JUDGE_CHECKS.map(c => `${c.id} | pass | Looks right.`).join('\n')
-  const judge = { answer: judgeAnswer, verdicts: parseJudgeAnswer(judgeAnswer) }
   const runRecord = {
     agent: 'claude',
     name: replay.name,
@@ -58,14 +48,11 @@ test('operational failure mutes its step and later steps while preserving failur
       isStatusFailed: s.isStatusFailed,
       ...(s.isOperationalFailure ? { isOperationalFailure: true } : {}),
       rules: graded[i]!,
-      ...(i === 0 ? { judge } : {}),
     })),
   }
-  const tests = layerTests([{ replay, runs: [runRecord] }], ['claude'], false)
+  const tests = layerTests([{ replay, runs: [runRecord] }], ['claude'])
   const target = tests.find(t => t.name === 'long-turn step 2 no-news-no-move')
   expect(target?.failures).toBe(1)
-  // Step 3's checkpoint is muted by the operational failure, so checkpointProblem accepts no judge on step 3.
-  expect(checkpointProblem(replay, runRecord.steps, true)).toBeNull()
   // And when step 2 times out (>45s mid-turn), step 3 after it is completely muted.
   let idx2 = 0
   const stepsAfterOp = await runReplay(replay, {
@@ -177,37 +164,8 @@ test('malformed status answer records malformed outcome and stays a semantic fai
   )
 })
 
-test('collectStatusRecords preserves finished steps when judge throws and createStatusModelCall classifies slow outages', async () => {
+test('createStatusModelCall classifies a slow outage as an outage, not a timeout', async () => {
   const replay = REPLAYS.find(r => r.name === 'long-turn')!
-  const answers = [...GOOD_RUNS['long-turn']!]
-  answers[1] = 'SET: s2 | working | reading the ranking code'
-  const steps = await runReplay(replay, {
-    agent: 'codex',
-    ask: async (_p, _s, _k) => ({ text: answers.shift() ?? 'NO CHANGE', callMs: 100 }),
-  })
-  const graded = gradeReplay(replay, steps)
-  const breaker = new HostCircuitBreaker(3)
-  let judgeCalls = 0
-  const collected = await collectStatusRecords({
-    agent: 'codex',
-    replay,
-    steps,
-    graded,
-    isJudging: true,
-    breaker,
-    judge: async () => {
-      judgeCalls++
-      throw new Error("the judge gave no answer: You've hit your limit")
-    },
-  })
-  expect(judgeCalls).toBe(1)
-  expect(collected.error).toBeNull()
-  expect(collected.records.length).toBe(steps.length)
-  expect(collected.failed.some(f => f.includes('no-news-no-move'))).toBe(true)
-  expect(collected.incompleteReason).toContain('judge failed')
-  // A Claude judge quota throw must not trip Codex's breaker.
-  expect(breaker.isOpen('codex')).toBe(false)
-  // Slow outage in Status still records infraError + breaker failure instead of timeout.
   const slowBreaker = new HostCircuitBreaker(1)
   const slowAsk = createStatusModelCall({
     agent: 'claude',
@@ -221,57 +179,4 @@ test('collectStatusRecords preserves finished steps when judge throws and create
   const slowSteps = await runReplay({ ...replay, steps: [replay.steps[0]!] }, { agent: 'claude', ask: slowAsk })
   expect(slowSteps[0]!.calls[0]!.outcome).toBe('infraError')
   expect(slowBreaker.isOpen('claude')).toBe(true)
-})
-
-test('unreadable judge answer keeps rule failures (exit 1) while invalid judge evidence sets error (exit 2)', async () => {
-  const replay = REPLAYS.find(r => r.name === 'long-turn')!
-  const good = [...GOOD_RUNS['long-turn']!]
-  const buildRun = async (agent: 'claude' | 'codex', run: number, planted: boolean) => {
-    const answers = [...good]
-    if (planted) answers[1] = 'SET: s2 | working | reading the ranking code'
-    const steps = await runReplay(replay, {
-      agent,
-      ask: async () => ({ text: answers.shift() ?? 'UNCHANGED', callMs: 50 }),
-    })
-    const graded = gradeReplay(replay, steps)
-    const collected = await collectStatusRecords({
-      agent,
-      replay,
-      steps,
-      graded,
-      isJudging: true,
-      breaker: new HostCircuitBreaker(3),
-      judge: async () => ({ answer: 'Looks fine overall, no table.', verdicts: null, costUsd: 0.01 }),
-    })
-    return {
-      agent,
-      name: replay.name,
-      run,
-      error: collected.error,
-      incompleteReason: collected.incompleteReason,
-      steps: collected.records,
-    }
-  }
-  const exitOf = (runs: Awaited<ReturnType<typeof buildRun>>[]) => {
-    const cases = [{ replay, runs: runs.filter(r => !r.error) }]
-    const isFailed = layerTests(cases, ['claude', 'codex'], true).some(isBlocking) || holdFailures(cases).length > 0
-    const hasIncomplete = runs.some(r => r.error || r.incompleteReason)
-    return statusExitCode({ stopped: null, isFailed, hasIncomplete })
-  }
-  // 6 runs with planted rule failure + unreadable judge answer -> rule failures preserved -> exit 1.
-  const plantedRuns = await Promise.all([0, 1, 2, 3, 4, 5].map(n => buildRun(n < 3 ? 'claude' : 'codex', n % 3, true)))
-  expect(plantedRuns.every(r => r.error === null && r.incompleteReason?.includes('unreadable judge answer'))).toBe(true)
-  expect(exitOf(plantedRuns)).toBe(1)
-  // 6 clean runs + unreadable judge answer -> incomplete -> exit 2.
-  const cleanRuns = await Promise.all([0, 1, 2, 3, 4, 5].map(n => buildRun(n < 3 ? 'claude' : 'codex', n % 3, false)))
-  expect(exitOf(cleanRuns)).toBe(2)
-  // Unexpected judge evidence on a non-checkpoint step -> invalid -> sets error -> drops runs -> exit 2.
-  const badEvidence = plantedRuns.map(r => {
-    const tampered = r.steps.map((s, i) => (i === 1 ? { ...s, judge: { answer: 'x', verdicts: null } } : s))
-    const issue = checkpointIssue(replay, tampered, true)
-    expect(issue?.kind).toBe('invalid')
-    expect(issue?.message).toContain('unexpected judge evidence')
-    return { ...r, error: issue!.message, steps: tampered }
-  })
-  expect(exitOf(badEvidence)).toBe(2)
 })

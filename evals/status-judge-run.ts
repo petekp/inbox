@@ -1,0 +1,226 @@
+import { readFileSync } from 'node:fs'
+
+import { claude } from './claude-model'
+import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls } from './eval-budget'
+import { bundleSha256, snapshotClis } from './eval-cli-check'
+import { provenance, resultsPath, sha256, writeResults } from './eval-receipts'
+import { runJobs, runCount } from './harness'
+import type { Job, Run } from './harness'
+import { selectAgents } from './model-agents'
+import { claudeCallRecord, requestShapes } from './request-shape'
+import { selectNamed } from './selection'
+import { judgeInputText, judgePrompt } from './status-judge'
+import type { JudgeInput, SavedJudgeInput } from './status-judge'
+import { createJudge } from './status-judge-call'
+import type { JudgeRecord } from './status-judge-call'
+import { pageMistakes, pageScoreLines, pageSetProblems } from './status-judge-pages'
+import type { JudgePageSet, PageMistake } from './status-judge-pages'
+import { changedVerdicts, isJudged, judgeLines } from './status-judge-report'
+import { judgeSystemText, readJudgePages } from './status-judge-text'
+import { REPLAYS } from './status-replays'
+import type { ReplayRun, StepRecord } from './status-report'
+import type { StatusOptions } from './status-selection'
+
+const JUDGE_MODEL = 'opus'
+const JUDGE_EFFORT = 'high'
+/** What a results file records of the judge's model, and what its request is checked with. */
+export const JUDGE_REQUEST = { model: JUDGE_MODEL, effort: JUDGE_EFFORT }
+
+/** The most calls judging `pages` pages may take, with room for calls that failed and were tried again. */
+export const judgeCallsMax = (pages: number) => Math.max(Math.ceil(pages * 1.25), pages + 10)
+
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+type ToJudge = { agent: string; name: string; run: number; input: JudgeInput }
+type Judged<P> = Run & { page: P; judge: JudgeRecord | null }
+
+/** Judges each page once, and calls `onJudged` as each one lands. A page whose call failed comes back with its error. */
+async function judgeAll<P extends ToJudge>(
+  pages: P[],
+  system: string,
+  budget: CallBudget,
+  onJudged: (done: Judged<P>[]) => void,
+): Promise<{ done: Judged<P>[]; stopped: string | null }> {
+  const ask = ({ page, ...rest }: JudgeInput) =>
+    claude(judgePrompt({ page, ...rest }), system, JUDGE_MODEL, JUDGE_EFFORT)
+  const judge = createJudge({ ask, breaker: new HostCircuitBreaker(), budget, wait })
+  const jobs = pages.map((page): Job<Judged<P>> => {
+    const { agent, name, run } = page
+    const base = { agent, name, run, model: null, requested: JUDGE_MODEL, failed: [], attempts: 1, earlier: [] }
+    return {
+      go: async () => {
+        const record = await judge(page.input)
+        return { ...base, durationMs: 0, error: record.error, page, judge: record }
+      },
+      unrun: error => ({ ...base, durationMs: 0, error, page, judge: null }),
+    }
+  })
+  const { results, stopped } = await runJobs(jobs, onJudged, 0)
+
+  return { done: results, stopped }
+}
+
+type SavedPage = ToJudge & { step: number; label: string; before: JudgeRecord | undefined }
+
+/** The page and facts `step` saved for the judge, or null at a step that is no checkpoint. */
+function savedInput(step: StepRecord): JudgeInput | null {
+  if (!step.judgeInput) return null
+  const { sha256: saved, ...rest }: SavedJudgeInput = step.judgeInput
+  const input = { page: step.page, ...rest }
+  if (sha256(judgeInputText(input)) !== saved)
+    throw new Error(`the page or facts saved at "${step.label}" changed after the run`)
+
+  return input
+}
+
+const savedPages = (runs: ReplayRun[]): SavedPage[] =>
+  runs.flatMap(r =>
+    r.steps.flatMap((s, step) => {
+      const input = savedInput(s)
+      return input ? [{ agent: r.agent, name: r.name, run: r.run, step, label: s.label, before: s.judge, input }] : []
+    }),
+  )
+
+/** The runs with each page's new judgment in place of the one it had. */
+const withJudgments = (runs: ReplayRun[], done: Judged<SavedPage>[]): ReplayRun[] =>
+  runs.map(run => ({
+    ...run,
+    steps: run.steps.map((s, i) => {
+      const mine = done.find(
+        d => d.agent === run.agent && d.name === run.name && d.run === run.run && d.page.step === i,
+      )
+      return mine?.judge ? { ...s, judge: mine.judge } : s
+    }),
+  }))
+
+/** Judges every saved page of `runs` and hands back the runs with their judgments, as each one lands and at the end. */
+export async function judgeRuns<R extends ReplayRun>(
+  runs: R[],
+  root: string,
+  budget: CallBudget,
+  onJudged: (runs: R[]) => void,
+): Promise<{ runs: R[]; costUsd: number; unjudged: number; stopped: string | null }> {
+  const pages = savedPages(runs)
+  const merge = (done: Judged<SavedPage>[]): R[] => {
+    const judged = withJudgments(runs, done)
+    return runs.map((run, i) => ({ ...run, steps: judged[i]?.steps ?? run.steps }))
+  }
+  const { done, stopped } = await judgeAll(pages, judgeSystemText(root), budget, so => onJudged(merge(so)))
+
+  return { runs: merge(done), ...totals(pages, done), stopped }
+}
+
+function totals<P extends ToJudge>(pages: P[], done: Judged<P>[]) {
+  return {
+    costUsd: done.reduce((n, d) => n + (d.judge?.costUsd ?? 0), 0),
+    unjudged: pages.length - done.filter(d => d.judge && isJudged(d.judge)).length,
+  }
+}
+
+const exitCode = (stopped: string | null, unjudged: number) => (stopped !== null ? 3 : unjudged > 0 ? 2 : 0)
+
+type OwnReceipt = { path: string; about: ReturnType<typeof provenance>; budget: CallBudget }
+
+/** Opens a results file for a run that calls only the judge, or null for a dry run, after it prints the plan. */
+async function openReceipt(
+  options: StatusOptions,
+  pages: number,
+  system: string,
+  read: Record<string, string>,
+  extra: object = {},
+): Promise<OwnReceipt | null> {
+  const maxCalls = options['max-calls'] === undefined ? judgeCallsMax(pages) : parseMaxCalls(options['max-calls'])
+  if (options['dry-run']) {
+    console.log(formatDryRun({ suite: 'status-judge', agents: ['judge'], cases: pages, plannedCalls: pages, maxCalls }))
+    return null
+  }
+  const cliHashes = snapshotClis({ claude: 'claude' })
+  const claudeCall = claudeCallRecord(await requestShapes(JUDGE_REQUEST), false)
+  const runner = process.argv[1] ?? ''
+  const texts = { judge: system, ...read, models: JSON.stringify(JUDGE_REQUEST), runner: readFileSync(runner, 'utf8') }
+  const about = {
+    ...provenance('status-judge', { claude: 'claude' }, texts, { bundleSha: bundleSha256(runner), cliHashes }),
+    claudeCall,
+    ...extra,
+  }
+
+  return { path: resultsPath(options.out, about), about, budget: new CallBudget(maxCalls) }
+}
+
+/** Judges the pages a replay run saved, without running its sessions again. The run's own file is left as it was. */
+export async function judgeSaved(source: string, options: StatusOptions, root: string): Promise<number> {
+  const text = readFileSync(source, 'utf8')
+  const receipt: { suite?: string; runId?: string; results?: ReplayRun[] } = JSON.parse(text)
+  if (receipt.suite !== 'status' || !Array.isArray(receipt.results))
+    throw new Error(`${source} is not the results file of a Status replay run`)
+  const agents = options.agent === undefined ? null : selectAgents(options.agent)
+  const replays = selectNamed(REPLAYS, options.replay, 'replay')
+  const runs = receipt.results.filter(
+    r => (agents === null || agents.some(a => a === r.agent)) && replays.some(x => x.name === r.name),
+  )
+  const saved = savedPages(runs)
+  if (saved.length === 0)
+    throw new Error(`${source} has no saved page to judge. A run saves them since the judge became a step of its own.`)
+  const pages = options.unjudged ? saved.filter(p => !isJudged(p.before)) : saved
+  const system = judgeSystemText(root)
+  const own = await openReceipt(
+    options,
+    pages.length,
+    system,
+    { 'judged receipt': text },
+    {
+      source: { path: source, runId: receipt.runId ?? null },
+    },
+  )
+  if (own === null) return 0
+  const { done, stopped } = await judgeAll(pages, system, own.budget, so => writeResults(own.path, own.about, so))
+  writeResults(own.path, own.about, done, stopped)
+  const judged = withJudgments(runs, done)
+  const cases = replays.map(replay => ({ replay, runs: judged.filter(r => r.name === replay.name) }))
+  for (const line of judgeLines(cases, selectAgents('all'))) console.log(line)
+  for (const d of done)
+    for (const change of d.judge ? changedVerdicts(d.page.before, d.judge) : [])
+      console.log(`changed: ${d.agent} ${d.name} run ${d.run} "${d.page.label}" ${change}`)
+  const { costUsd, unjudged } = totals(pages, done)
+  console.log(`Judge calls cost ${costUsd.toFixed(2)} US dollars.`)
+  if (stopped !== null) console.log(`Stopped: ${stopped}`)
+  console.log(`Results: ${own.path}`)
+
+  return exitCode(stopped, unjudged)
+}
+
+/** Checks the judge on hand-written pages, and reports each check's hits and misses. A wrong verdict fails nothing. */
+export async function judgeHandWritten(folder: string, options: StatusOptions, root: string): Promise<number> {
+  const chosen = options['judge-set'] === undefined ? [1, 2] : [Number(options['judge-set'])]
+  if (!chosen.every((n): n is JudgePageSet['set'] => n === 1 || n === 2))
+    throw new Error(`Unknown --judge-set ${options['judge-set']}. Use 1 or 2.`)
+  const sets = readJudgePages(folder, chosen)
+  const problems = sets.flatMap(pageSetProblems)
+  if (problems.length > 0) throw new Error(`The judge's pages: ${problems.join('; ')}`)
+  const all = sets.flatMap(s => s.pages.map(p => ({ ...p, name: p.id })))
+  const runs = options.runs === undefined ? 1 : runCount(options.runs)
+  const pages = selectNamed(all, options.case, 'case').flatMap(p =>
+    Array.from({ length: runs }, (_, run) => ({ agent: 'judge', name: p.id, run, input: p, hand: p })),
+  )
+  const system = judgeSystemText(root)
+  const own = await openReceipt(options, pages.length, system, { 'judge pages': JSON.stringify(sets) })
+  if (own === null) return 0
+  type Result = Judged<(typeof pages)[number]>
+  const graded = (done: Result[]) =>
+    done.map(({ page, ...d }): Omit<Result, 'page'> & { mistakes: PageMistake[] } => ({
+      ...d,
+      mistakes: d.judge && isJudged(d.judge) ? pageMistakes(page.hand, d.judge) : [],
+    }))
+  const { done, stopped } = await judgeAll(pages, system, own.budget, so =>
+    writeResults(own.path, own.about, graded(so)),
+  )
+  writeResults(own.path, own.about, graded(done), stopped)
+  for (const line of pageScoreLines(done.map(d => ({ page: d.page.hand, run: d.run, judge: d.judge, error: d.error }))))
+    console.log(line)
+  const { costUsd, unjudged } = totals(pages, done)
+  console.log(`Judge calls cost ${costUsd.toFixed(2)} US dollars.`)
+  if (stopped !== null) console.log(`Stopped: ${stopped}`)
+  console.log(`Results: ${own.path}`)
+
+  return exitCode(stopped, unjudged)
+}

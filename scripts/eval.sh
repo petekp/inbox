@@ -17,9 +17,12 @@
 # The status suite is the Status call: the replays in evals/replays/ on Sonnet, the Codex model, agy's inbox model, or
 # a set of them, 3 runs each by default. Fixed rules check the page after every step, and a replay fails a check that fails at
 # a step in more than one run of three. The report also says which targeted steps reproduced their failure.
-# --judge also runs the judge on Opus at each replay's checkpoints. --judge-pages <folder> runs only the judge, once
-# on each page in that folder's set-1/ and set-2/, and fails unless it calls every page right. --judge-set 1
-# judges only set 1, as each revision of the judge's instructions does. The judge's pages are in evals/judge-pages/.
+# --judge also runs the judge on Opus at each replay's checkpoints, after the rules are reported. It advises, and
+# never changes the exit code. --judge-saved <results.json> judges a finished run's saved pages again without running
+# its sessions, and --unjudged takes only the pages with no verdict. --judge-pages <folder> runs only the judge, on each
+# page in that folder's set-1/ and set-2/. --judge-set 1 judges only set 1, as each revision of the judge's
+# instructions does, and --case with --runs repeats some pages. The judge's pages are in evals/judge-pages/. The last two
+# exit 0 when every page was judged, 2 when one was not, and 3 when the run stopped.
 # Run the suite at each release, and after a
 # change to STATUS_SYSTEM, statusPrompt or the code that applies a Status answer.
 #
@@ -35,7 +38,9 @@
 #                          [--with first-results.json]
 #        ./scripts/eval.sh --suite status [--agent claude|codex|agy|both|all] [--runs N] [--replay name,name]
 #                          [--dry-run] [--max-calls N]
-#                          [--judge] [--judge-pages folder [--judge-set 1|2]] [--out results.json]
+#                          [--judge] [--out results.json]
+#        ./scripts/eval.sh --suite status --judge-saved results.json [--unjudged] [--agent ...] [--replay ...]
+#        ./scripts/eval.sh --suite status --judge-pages folder [--judge-set 1|2] [--case page,page] [--runs N]
 #        ./scripts/eval.sh --compare <ref> [--suite model|agent|status|all] [--agent ...] [--runs N]
 #                          [--confirm-runs N] [--cap K] [--case ...] [--replay ...] [--no-confirm]
 #                          [--strict-review] [--dry-run] [--max-calls N] [--out results.json]

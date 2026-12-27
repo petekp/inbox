@@ -119,6 +119,7 @@ export const childrenFinished: Replay = {
           { id: 'engine', stands: 'retry queue done, not checked yet', left: CHECK_LEFT },
         ],
       },
+      checkpoint: true,
       targets: ['step-left-named', 'marks-true'],
     },
     {

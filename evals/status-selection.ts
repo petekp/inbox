@@ -10,12 +10,15 @@ export function statusSelection(args: string[]) {
   const { values } = parseArgs({
     args,
     options: {
-      agent: { type: 'string', default: 'both' },
+      agent: { type: 'string' },
       runs: { type: 'string' },
       replay: { type: 'string', multiple: true },
       judge: { type: 'boolean', default: false },
       'judge-pages': { type: 'string' },
       'judge-set': { type: 'string' },
+      case: { type: 'string', multiple: true },
+      'judge-saved': { type: 'string' },
+      unjudged: { type: 'boolean', default: false },
       without: { type: 'string' },
       out: { type: 'string' },
       preflight: { type: 'boolean', default: false },
@@ -24,8 +27,21 @@ export function statusSelection(args: string[]) {
     },
   })
 
-  const agents = selectAgents(values.agent)
+  const needs = [
+    ['--case', values.case, '--judge-pages', values['judge-pages']],
+    ['--judge-set', values['judge-set'], '--judge-pages', values['judge-pages']],
+    ['--unjudged', values.unjudged || undefined, '--judge-saved', values['judge-saved']],
+  ] as const
+  for (const [flag, value, other, set] of needs)
+    if (value !== undefined && set === undefined) throw new Error(`${flag} needs ${other}`)
+  if (values['judge-saved'] !== undefined && values['judge-pages'] !== undefined)
+    throw new Error('Use --judge-saved or --judge-pages, not both')
+
+  const agents = selectAgents(values.agent ?? 'both')
   const replays = selectNamed(REPLAYS, values.replay, 'replay')
   const runsOf = (replay: Replay) => (values.runs !== undefined ? runCount(values.runs) : replay.isShort ? 5 : 3)
   return { values, agents, replays, runsOf }
 }
+
+/** The Status suite's options, as given. */
+export type StatusOptions = ReturnType<typeof statusSelection>['values']
