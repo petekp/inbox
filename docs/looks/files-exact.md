@@ -2,7 +2,7 @@
 
 Part of [the look map](../looks.md#files).
 
-Exact Web (`exact-web`) and Exact iOS (`exact-ios`) share the Exact app under `exact/`, built with `.contract` views and a local TypeScript bridge (`exact/bridge/`). They are private looks (not yet publicly announced). `exact/tools/` holds client-bundled rules (`client-shared.js` via `exact/tools/prepare-client.ts`) and developer build/fixture helpers.
+Exact Web (`exact-web`) and Exact iOS (`exact-ios`) share the Exact app under `exact/`, built with `.contract` views and a local TypeScript bridge (`exact/bridge/`). They are an early alpha. `exact/tools/` holds client-bundled rules (`client-shared.js` via `exact/tools/prepare-client.ts`) and developer build/fixture helpers.
 
 | File | Role |
 | --- | --- |
