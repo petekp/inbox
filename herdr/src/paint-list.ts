@@ -261,6 +261,11 @@ export class ListScroll {
     return this.handles.get(place)?.offset().y ?? 0
   }
 
+  /** How far down the Status of the session `homeKey` names was scrolled, or 0 for a page with no session. */
+  statusY(homeKey: HomeKey | null): number {
+    return homeKey === null ? 0 : this.scrolledY(this.placeOf(homeKey, 'overview'))
+  }
+
   /**
    * Reads the shown list a frame from now, once its layout has run, and draws again only when `read` asks for it. A
    * read already waiting stands for this one, so a scroll reads at most once a frame. `place` names the list a draw shows.

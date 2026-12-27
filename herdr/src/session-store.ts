@@ -9,6 +9,7 @@ import { fileNameOf, UNCHANGED, type PlaceRead, type ReadClock } from './place'
 import type { Read, SummaryFacts } from './provider-summary'
 import { heldAfter, type Held, type HeldRead, type Unreachable } from './reads'
 import { drawableReadView, undrawableReadView } from './screen'
+import { TypedFiles, type TypedIo } from './typed-files'
 
 type Viewed = Pick<StoredSession, 'readable' | 'view' | 'viewEndsAt'>
 
@@ -160,6 +161,12 @@ export const fileKeyOf = (machine: string | null, labelledHome: string | null, s
  */
 export class SessionStore {
   private readonly sessions = new Map<string, WeakRef<StoredSession>>()
+  /** What the person typed in any pane and has not sent, or null for a look that saves none. */
+  readonly typed: TypedFiles | null
+
+  constructor(typedIo: TypedIo | null = null) {
+    this.typed = typedIo && new TypedFiles(typedIo)
+  }
 
   /** The session of file `fileKey`, which shows what `before` holds until its first read. */
   at(fileKey: string, machine: string | null, before: StoredSession | null = null): StoredSession {

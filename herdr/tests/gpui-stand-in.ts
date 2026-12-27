@@ -379,7 +379,7 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0))
 
 type InboxClass = typeof import('../src/main').default
 
-export async function openPanel(built?: InboxClass) {
+export async function openPanel(built?: InboxClass, store = new SessionStore()) {
   const Inbox = built ?? (await import('../src/main')).default
   keys = null
   focusTerminal('t1')
@@ -397,7 +397,7 @@ export async function openPanel(built?: InboxClass) {
     isReadHeld: false,
     isZoomed: false,
   })
-  Inbox.store = new SessionStore()
+  Inbox.store = store
   const panel = new Inbox()
   const cx = standInContext()
   panel.init(undefined, cx as never)

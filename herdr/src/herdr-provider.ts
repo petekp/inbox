@@ -114,9 +114,13 @@ export class HerdrProvider {
     this.homes = new SessionHomes(placeOn, hasPage)
   }
 
+  get every(): CachedSession[] {
+    return [...this.sessions.values()]
+  }
+
   /** The sessions a refresh reads. */
   get live(): CachedSession[] {
-    return [...this.sessions.values()].filter(s => s.summary.state !== 'ended')
+    return this.every.filter(s => s.summary.state !== 'ended')
   }
 
   /** Updates the known session map from Herdr's `terminals()` snapshot without I/O. The pane follows `followed`. */
@@ -339,6 +343,7 @@ export class HerdrProvider {
     const number = stored.startRead()
     const held = () => (isCheck ? stored.held.read : null)
     const got = await place.read(entry.sessionId, clock, held, stored.tries)
+    await this.store.typed?.read(entry)
     const isNewest = () => this.sessions.get(lease.key) === entry && entry.place === place && this.reads.holds(lease)
     if (!isNewest()) return
     await stored.endRead(number, got, clock, held, isNewest)

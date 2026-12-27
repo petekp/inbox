@@ -1,10 +1,12 @@
 import type { Run } from '../../core/domain/gh'
+import { joinPath } from '../../core/domain/local-paths'
 import { PRESS_LABEL } from '../../core/remote/herdr-labels'
 import { REMOTE_WRITE, addressOn } from './machine'
 import { placesOn } from './place'
 import { claimedPath } from './queue-io'
 import type { QueueIo } from './queue-io'
 import type { HereIo } from './run-here'
+import type { TypedIo } from './typed-files'
 
 type Ran = { code: number; stdout: string; stderr: string }
 
@@ -17,7 +19,7 @@ export type HerdrCalls = {
   ) => Promise<Ran>
   hc: (args: string[]) => Promise<Ran>
   readTextFile: (path: string, options?: { on?: string | null }) => Promise<string | null>
-  writeTextFile: (path: string, text: string, expected: null) => Promise<null>
+  writeTextFile: (path: string, text: string, expected: string | null) => Promise<null>
   home: () => string
   appHome: () => string
 }
@@ -87,6 +89,32 @@ export function queueIoOn(calls: HerdrCalls, machine: string | null): QueueIo {
 }
 
 /**
+ * Makes the empty file `$1` with mode 0600, in a folder of mode 0700, and leaves one that is there as it is. Herdr's own
+ * `writeTextFile` makes a file others can read, and keeps the mode of one it replaces.
+ */
+const MAKE_PRIVATE = [
+  '-c',
+  'umask 077; d=$(dirname "$1"); mkdir -p "$d" && chmod 700 "$d" && set -C && { true > "$1"; } 2>/dev/null; test -f "$1"',
+  'sh',
+]
+
+/** The files of what the person typed, on this computer. Their words go only through the calls that take a file's text. */
+function typedIoOn(calls: HerdrCalls): TypedIo {
+  const run = runOn(calls, null)
+  const folder = () => joinPath(calls.appHome(), 'inbox', 'drafts')
+  const opts = { cwd: '/', timeoutMs: 5_000 }
+
+  return {
+    pathOf: name => joinPath(folder(), name),
+    read: path => calls.readTextFile(path),
+    write: calls.writeTextFile,
+    make: async path => (await run(['sh', ...MAKE_PRIVATE, path], opts)).code === 0,
+    removeEmpty: path => run(['sh', '-c', 'test -s "$1" || rm -f "$1"', 'sh', path], opts),
+    names: async () => (await run(['ls', folder()], opts)).stdout.split('\n').filter(name => name.endsWith('.json')),
+  }
+}
+
+/**
  * How the look runs commands and writes its press files, through Herdr's `calls`. Opens and copies run on
  * this computer. `placeOn` gives the press queue and session file of a host on any machine.
  */
@@ -110,5 +138,11 @@ export function herdrIo(calls: HerdrCalls) {
     copy: text => cx.write_to_clipboard(text),
   })
 
-  return { queueIo, hereIo, run: herdrRun, placeOn: placesOn(calls, queueIo, m => queueIoOn(calls, m)) }
+  return {
+    queueIo,
+    typedIo: typedIoOn(calls),
+    hereIo,
+    run: herdrRun,
+    placeOn: placesOn(calls, queueIo, m => queueIoOn(calls, m)),
+  }
 }

@@ -60,14 +60,15 @@ import { labelOwnPanel } from './own-panel-label'
 import { OwnTab } from './own-tab'
 import { terminalRecordsOf } from './terminal-records'
 
-const { queueIo, hereIo, run: herdrRun, placeOn } = herdrIo({ exec, hc, readTextFile, writeTextFile, home, appHome })
+const calls = { exec, hc, readTextFile, writeTextFile, home, appHome }
+const { queueIo, typedIo, hereIo, run: herdrRun, placeOn } = herdrIo(calls)
 
 const isChecking = checkingOf(herdr)
 
 const focusedTerminal = () => focused()?.terminal ?? null
 
 export default class Inbox extends View implements PagePane {
-  static store = new SessionStore()
+  static store = new SessionStore(typedIo)
   tab: string | null = null
   private readonly ownTab = new OwnTab(herdr)
   last: string | null = null
@@ -121,6 +122,7 @@ export default class Inbox extends View implements PagePane {
     readHooks: cx => this.readHooks(cx),
     hasPage: homeKey => this.shownNext.kept.has(homeKey),
     store: Inbox.store,
+    pages: () => this.shownNext.kept.values(),
   })
   private readonly undrawn: DrawMemory = firstMemory(new PanePages(this))
   get drawn(): DrawMemory {
@@ -390,16 +392,13 @@ export default class Inbox extends View implements PagePane {
   async checkLook(isClosing = false): Promise<void> {
     const { isInboxShown, page } = this.pages
     const isShown = !isClosing && isInboxShown && isPaneShown(this.pane, panes(), spaces(), herdrWindow(), this.tab)
-    const { homeKey } = page
-    const scrolledY =
-      homeKey === null || !this.scroll ? 0 : this.scroll.scrolledY(this.scroll.placeOf(homeKey, 'overview'))
-    await this.look.check(isShown, page, Date.now(), scrolledY)
+    await this.look.check(isShown, page, Date.now(), this.scroll?.statusY(page.homeKey))
   }
 
-  close(): Promise<void> {
+  async close(): Promise<void> {
     this.width.close()
     this.steps.close()
-    return this.checkLook(true)
+    await Promise.all([this.scopes.typed?.close(), this.checkLook(true)])
   }
 
   /** Follows the terminal Herdr says to, and starts reading its session when that changes. */

@@ -1,0 +1,224 @@
+import './gpui-stand-in'
+import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { TYPED_SAVE_MS } from '../../core/view/typed-words'
+import type { LastAction } from '../../types'
+import { herdrIo } from '../src/io'
+import { SessionStore } from '../src/session-store'
+import { TYPED_KEEP_MS, TypedFiles, typedFileName } from '../src/typed-files'
+import {
+  HERE,
+  type Panel,
+  buttonOf,
+  fileOf,
+  later,
+  now,
+  openedOn,
+  pageRow,
+  pathOf,
+  pressesSent,
+  reread,
+  scopedRow,
+  startedAfresh,
+  toAll,
+} from './agents'
+import { openPanel, sessionFiles, takenFiles, typeIn, writtenFiles } from './gpui-stand-in'
+
+const ROW = 'd13'
+const OTHER_ROW = 'd11'
+const WORDS = 'Numbers only please'
+const DAY_MS = 24 * 60 * 60_000
+
+let appHome = ''
+let ran: string[] = []
+
+beforeEach(async () => {
+  startedAfresh()
+  takenFiles.clear()
+  ran = []
+  appHome = await mkdtemp(join(tmpdir(), 'inbox-typed-'))
+})
+afterEach(() => rm(appHome, { recursive: true }))
+
+const textAt = (path: string) => readFile(path, 'utf8').catch(() => null)
+const calls = {
+  appHome: () => appHome,
+  home: () => '/home',
+  readTextFile: textAt,
+  writeTextFile: async (path: string, text: string, expected: string | null) => {
+    if ((await textAt(path)) !== expected) throw new Error('the file changed')
+    await writeFile(path, text)
+    return null
+  },
+  exec: async (command: string, args: string[]) => {
+    ran.push([command, ...args].join(' '))
+    const child = Bun.spawn([command, ...args], { stdout: 'pipe', stderr: 'pipe' })
+    const [stdout, stderr] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])
+    return { code: await child.exited, stdout, stderr }
+  },
+  hc: async () => ({ code: 0, stdout: '', stderr: '' }),
+}
+
+const folder = () => join(appHome, 'inbox', 'drafts')
+const filesKept = () => readdir(folder()).catch(() => [])
+const modeOf = async (path: string) => ((await stat(path)).mode & 0o777).toString(8)
+
+const startedApp = () => {
+  const store = new SessionStore(herdrIo(calls).typedIo)
+  return openedOn(HERE, () => openPanel(undefined, store))
+}
+
+async function saved(panel: Panel) {
+  later(TYPED_SAVE_MS)
+  panel.panel.scopes.typed?.sync(panel.cx as never)
+  await panel.panel.scopes.typed?.close()
+}
+
+async function typeOn(panel: Panel, row: string, text: string) {
+  panel.click(buttonOf(panel, row, 'Reply'))
+  if (panel.panel.input === null) throw new Error('no reply is open')
+  typeIn(panel.panel.input.state, text)
+  await saved(panel)
+}
+
+const onPage = (panel: Panel) => panel.panel.page.ui.drafts[ROW]?.text
+const onAll = (panel: Panel) => panel.panel.scopes.all.drafts.get(scopedRow(HERE, ROW).replace('row ', ''))
+
+test('words typed on a session page are there after Herdr restarts, and nothing is sent', async () => {
+  await typeOn(await startedApp(), pageRow(ROW), WORDS)
+
+  const panel = await startedApp()
+  await saved(panel)
+  expect(onPage(panel)).toBe(WORDS)
+  panel.click(buttonOf(panel, pageRow(ROW), 'Reply'))
+  expect(panel.panel.input?.state.value()).toBe(WORDS)
+  expect(pressesSent()).toEqual([])
+})
+
+test('words typed on the All page are there after Herdr restarts, and on the session page too', async () => {
+  const first = await startedApp()
+  toAll(first)
+  await typeOn(first, scopedRow(HERE, ROW), WORDS)
+
+  const panel = await startedApp()
+  await saved(panel)
+  expect(onPage(panel)).toBe(WORDS)
+  toAll(panel)
+  await saved(panel)
+  expect(onAll(panel)).toBe(WORDS)
+  expect(pressesSent()).toEqual([])
+})
+
+test('only this person can read the words, and no command carries them', async () => {
+  await typeOn(await startedApp(), pageRow(ROW), WORDS)
+
+  expect(await modeOf(folder())).toBe('700')
+  expect(await modeOf(join(folder(), `${HERE.id}.json`))).toBe('600')
+  expect(await textAt(join(folder(), `${HERE.id}.json`))).toContain(WORDS)
+  expect(ran.filter(line => line.includes(WORDS))).toEqual([])
+})
+
+test('the file goes once the last words in it are emptied', async () => {
+  const panel = await startedApp()
+  await typeOn(panel, pageRow(ROW), WORDS)
+  expect(await filesKept()).toEqual([`${HERE.id}.json`])
+
+  if (panel.panel.input === null) throw new Error('no reply is open')
+  typeIn(panel.panel.input.state, '')
+  await saved(panel)
+  expect(await filesKept()).toEqual([])
+})
+
+test('words typed while a reply is on its way outlast its arrival and a restart', async () => {
+  const panel = await startedApp()
+  await typeOn(panel, pageRow(ROW), WORDS)
+  panel.click(buttonOf(panel, pageRow(ROW), 'Send'))
+  await panel.settle()
+  await saved(panel)
+  const file = writtenFiles.at(-1)
+  const id = file?.path.match(/([^/]+)\.json$/)?.[1]
+  if (file === undefined || id === undefined) throw new Error('no press file written')
+
+  const next = await startedApp()
+  await saved(next)
+  await typeOn(next, pageRow(ROW), 'And by region')
+  later(1_000)
+  takenFiles.add(file.path)
+  const envelope = JSON.parse(fileOf(HERE, now()))
+  const reply: LastAction = {
+    kind: 'handoff',
+    action: 'type',
+    text: 'Reply',
+    reply: WORDS,
+    at: now(),
+    delivery: { state: 'arrived' },
+  }
+  const lastActions = { ...envelope.session.lastActions, [ROW]: reply }
+  sessionFiles.set(
+    pathOf(HERE),
+    JSON.stringify({
+      ...envelope,
+      lastPress: { id, outcome: 'applied' },
+      session: { ...envelope.session, lastActions },
+    }),
+  )
+  await reread(next)
+  await saved(next)
+
+  const last = await startedApp()
+  await saved(last)
+  expect(onPage(last)).toBe('And by region')
+  expect(pressesSent()).toHaveLength(1)
+})
+
+const placeAt = (home: string) => ({ appHome: () => home }) as never
+const HERE_ENTRY = { machine: null, sessionId: 's1', place: placeAt('/app'), ended: false }
+const drafts = (rows: Record<string, string>) => ({
+  drafts: Object.fromEntries(Object.entries(rows).map(([row, text]) => [row, { text, since: 1 }])),
+  sent: {},
+})
+
+test('two apps that save words on different rows of one session keep both', async () => {
+  const [one, two] = [new TypedFiles(herdrIo(calls).typedIo), new TypedFiles(herdrIo(calls).typedIo)]
+  await Promise.all([one.read(HERE_ENTRY), two.read(HERE_ENTRY)])
+  one.at(HERE_ENTRY).typed = drafts({ [ROW]: WORDS })
+  await one.saveNow([HERE_ENTRY])
+  two.at(HERE_ENTRY).typed = drafts({ [OTHER_ROW]: 'Ship it' })
+  await two.saveNow([HERE_ENTRY])
+
+  const fresh = new TypedFiles(herdrIo(calls).typedIo)
+  await fresh.read(HERE_ENTRY)
+  expect(fresh.at(HERE_ENTRY).typed).toEqual(drafts({ [ROW]: WORDS, [OTHER_ROW]: 'Ship it' }))
+})
+
+test('sessions with one id on two machines, or under two app homes, have files of their own', () => {
+  const names = [null, 'box-2', 'box-3'].flatMap(machine =>
+    ['/app', '/remote'].map(home => typedFileName({ machine, sessionId: 's1', place: placeAt(home) })),
+  )
+  expect(new Set(names).size).toBe(5)
+  expect(names.every(name => !name.includes('/') && name.endsWith('.json'))).toBe(true)
+})
+
+test('words of a session last seen running 30 days ago are deleted, and those of a running one stay', async () => {
+  const files = new TypedFiles(herdrIo(calls).typedIo)
+  const gone = { ...HERE_ENTRY, sessionId: 's-gone' }
+  for (const session of [HERE_ENTRY, gone]) {
+    await files.read(session)
+    files.at(session).typed = drafts({ [ROW]: WORDS })
+  }
+  await files.saveNow([HERE_ENTRY, gone])
+  const tidy = async (at: number) => {
+    const work: Promise<unknown>[] = []
+    const cx = { notify() {}, spawn: (run: (cx: never) => Promise<unknown>) => void work.push(run(cx as never)) }
+    files.tidy([HERE_ENTRY], cx as never, at)
+    await Promise.all(work)
+  }
+
+  await tidy(now() + TYPED_KEEP_MS - DAY_MS)
+  expect(await filesKept()).toHaveLength(2)
+  await tidy(now() + TYPED_KEEP_MS + DAY_MS)
+  expect(await filesKept()).toEqual(['s1.json'])
+})
