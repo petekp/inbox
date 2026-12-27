@@ -6,7 +6,8 @@ members App
   state goalSettles = false
   state barHidIn = ""
   derive isSaveUnconfirmed = receiptId != "" and receipt.id == receiptId and receipt.state == "unconfirmed"
-  derive savingGoal = submittedSession == selectedSession and submittedRow == "goal" and ((savesGoal and isSendingRow and not isSaveUnconfirmed) or goalSettles)
+  derive isGoalSending = submittedRow == "goal" and isSendOut and not isSaveUnconfirmed
+  derive savingGoal = submittedSession == selectedSession and submittedRow == "goal" and ((savesGoal and isGoalSending) or goalSettles)
   derive isGoalBarShown = showsGoalBar(replyVisible and replyIsGoal, savingGoal)
   derive isStatusDrawn = nav.tab == "status" and not helpShown and not inSessions
   derive isGoalBarArriving = barHidIn != "" and barHidIn == selectedSession

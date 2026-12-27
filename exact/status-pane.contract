@@ -21,6 +21,7 @@ component StatusPane
     localActive: bool
     submittedKey: string
     isSendingRow: bool
+    isGoalSending: bool
     isBarShown: bool
     isBarArriving: bool
     onChoose: action
@@ -70,13 +71,13 @@ component StatusPane
                       background-color="surface.pressed"
                     text a.label color="ink.muted" font-size=(compact ? 13 : 14)
           column padding-left=(inbox.statusMark != "" ? 24 : 0) gap=4
-            if pending
-              row gap=6 align-items="center"
+            if isGoalSending
+              row gap=6 align-items="center" animation=rowEntry(reduced, true)
                 MarkGlyph(mark="●", color="ink.muted", running=true, reduced=reduced, size=8)
                 text "Saving goal…" color="ink.muted"
             if inbox.statusError != ""
-              text inbox.statusError color="tone.needsYou"
-            text inbox.statusTitle font-size=15 line-height="24px" font-weight=(inbox.statusHasGoal ? 600 : 400) color=(inbox.statusHasGoal ? "ink.primary" : "ink.muted")
+              text inbox.statusError color="tone.needsYou" -exact-layout-transition=rowLayout(reduced)
+            text inbox.statusTitle font-size=15 line-height="24px" font-weight=(inbox.statusHasGoal ? 600 : 400) color=(inbox.statusHasGoal ? "ink.primary" : "ink.muted") -exact-layout-transition=rowLayout(reduced)
             if inbox.statusSegments.length > 0 and isBarShown
               column animation=rowEntry(reduced, isBarArriving) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced)
                 GoalBarView(segments=inbox.statusSegments, label=inbox.statusBarLabel, reduced=reduced)
