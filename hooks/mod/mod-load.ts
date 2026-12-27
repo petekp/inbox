@@ -30,6 +30,8 @@ import { upgradeSession } from '../../core/view/session-files'
 import { asDrafts, typedWords, withRowsRenamed, withTypedWords } from '../../core/view/typed-words'
 import { forkedFrom, statusChanged } from '../../core/runtime/session-status'
 import { cutOffTurn } from '../../core/runtime/session-turns'
+import { openTurn } from '../../core/domain/presence'
+import { findRunner, isRunnerGone } from './mod-runner'
 
 /**
  * Loads the conversation `id` the session runs: at the start, and after
@@ -207,6 +209,7 @@ async function loadConversationRows(
   if (saved !== null) await bringBack(m, parent ?? saved.session, isLoading, parent !== undefined)
   if (!isLoading()) return
   void notePlace(m)
+  void findRunner(m, id).catch(() => undefined)
   endConversationLoad(m, revision)
   const { ledger, presence } = await m.atoms.session.read()
   const isEmpty = isBlankLedger(ledger)
@@ -235,13 +238,14 @@ async function bringBack(
 ): Promise<void> {
   if (!saved) return
   const loaded = upgradeSession(saved)
+  const isTurnLost = !isFork && (await isRunnerGone(m, openTurn(loaded.presence)?.runner ?? null))
   let isBrought = false
   await replaceDrawn(m, s => {
     isBrought = false
     if (!isLoading() || !isBlankLedger(s.ledger)) return s
     isBrought = true
 
-    return isFork ? forkedFrom(s, loaded) : broughtBack(s, loaded)
+    return isFork ? forkedFrom(s, loaded) : broughtBack(s, loaded, isTurnLost)
   })
   if (isBrought && !isFork)
     await m.atoms.away.update(a => (isLoading() ? { ...a, lastActiveAt: saved.savedAt, isAway: true } : a))

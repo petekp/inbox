@@ -38,7 +38,7 @@ test('the bar has a segment for each milestone in their order, and counts the fi
       { state: 'to-come', tone: null },
     ],
     slots: 5,
-    label: '2 of 4 milestones done',
+    label: '2 of 4 steps done',
   })
 })
 
@@ -46,7 +46,7 @@ test('an added milestone makes the bar a segment longer and moves none before it
   const added = after(withGoal(), 'MILESTONE: queued | Beta sent | not started', 20)
 
   expect(states(added)).toEqual([...states(withGoal()), 'to-come'])
-  expect(barOf(added).label).toBe('2 of 5 milestones done')
+  expect(barOf(added).label).toBe('2 of 5 steps done')
   expect(slotCells(barOf(added), 60)).toEqual(slotCells(barOf(withGoal()), 60))
 })
 
@@ -54,16 +54,16 @@ test('a dropped milestone counts in neither number, and one that opens again emp
   const dropped = after(withGoal(), 'DROP: m4 | cut', 20)
   const reopened = after(withGoal(), 'SET: m2 | working | one error left', 20)
 
-  expect(barOf(dropped).label).toBe('2 of 3 milestones done')
+  expect(barOf(dropped).label).toBe('2 of 3 steps done')
   expect(states(dropped)).toHaveLength(3)
-  expect(barOf(reopened).label).toBe('1 of 4 milestones done')
+  expect(barOf(reopened).label).toBe('1 of 4 steps done')
   expect(states(reopened).filter(s => s === 'done')).toHaveLength(1)
 })
 
 test('a met goal turns every segment green', () => {
   const met = after(withGoal(), 'DONE: m3 | written\nDONE: m4 | written', 20)
 
-  expect(barOf(met)).toMatchObject({ label: '4 of 4 milestones done' })
+  expect(barOf(met)).toMatchObject({ label: '4 of 4 steps done' })
   expect(new Set(barOf(met).segments.map(s => `${s.state} ${s.tone}`))).toEqual(new Set(['done success']))
 })
 

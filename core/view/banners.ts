@@ -1,15 +1,24 @@
 import type { LastAction, Session, Stop } from '../../types'
 import type { ClientId } from '../domain/client-features'
+import { lostTurn } from '../domain/presence'
 import { capitalized } from '../domain/press-labels'
 import { ago, drawableText } from '../domain/text'
 import type { BannerTone } from './tones'
 
-/** The message Resume sends after an API error stopped a turn. */
+/** The message Resume sends after an API error or a lost process stopped a turn. */
 export const RESUME_TEXT = 'Continue'
 
 /** True when Resume can continue past the stop. */
 export function isResumable(stop: Stop): boolean {
   return stop.kind === 'api-error'
+}
+
+/** When the work stopped that Resume can continue: at an API error, or with a turn whose process ended. Null otherwise. */
+export function resumableStop(s: Pick<Session, 'stop' | 'presence'>): { at: number } | null {
+  if (s.stop !== null) return isResumable(s.stop) ? { at: s.stop.at } : null
+  const lost = lostTurn(s.presence)
+
+  return lost && { at: lost.at }
 }
 
 /**
@@ -21,7 +30,7 @@ export function isResumable(stop: Stop): boolean {
  * press means the press no longer holds, so Resume shows again if the session stops again.
  */
 export function resumeOf(
-  stop: Stop | null,
+  stop: Pick<Stop, 'at'> | null,
   lastActions: Record<string, LastAction>,
   turnsStarted: number,
   sent: Session['sent'] = [],
@@ -50,9 +59,9 @@ export function resumeOf(
 /** A Resume press as the session saved it, from `resumeOf`. */
 export type Resumed = ReturnType<typeof resumeOf>
 
-/** Whether Resume was pressed for the session's stop and its message may still arrive, as `resumeOf` says. */
+/** Whether Resume was pressed for the work's stop and its message may still arrive, as `resumeOf` says. */
 export function isResumeRequested(s: Pick<Session, 'stop' | 'lastActions' | 'presence' | 'sent'>): boolean {
-  return resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent).isSent
+  return resumeOf(resumableStop(s), s.lastActions, s.presence.turnsStarted, s.sent).isSent
 }
 
 export function stopText(stop: Stop): string {

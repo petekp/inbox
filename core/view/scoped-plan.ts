@@ -9,6 +9,9 @@ import type { ScopedAskRow, ScopedFindingRow, ScopedPrRow } from './scoped-view'
 
 export const scopedAskId = (row: ScopedAskRow): string => `scoped:${row.key}`
 
+/** Whether `id` is a row of another session than the page's, as `scopedAskId` and `BlockedAgent` name them. */
+export const isScopedRowId = (id: string): boolean => id.startsWith('scoped')
+
 /** The mark of a wait the person ends in a session's own terminal, as by answering a permission dialog. */
 export const TERMINAL_WAIT_MARK = {
   text: WAITS_ON_YOU_MARK.mark,

@@ -59,6 +59,8 @@ export type Child = {
   delegateState: DelegateState | null
   /** A delegate's last note, which Herdr shows beside its terminal. Missing or null until one reports it. */
   summary?: string | null
+  /** When a LINK line last moved it from one subject to another. What its session asked before then was about the other. */
+  movedAt?: number
 }
 
 /** The top of the Status page: what the session is focused on now. */
@@ -614,6 +616,30 @@ export type Ledger = {
   updates: number
 }
 
+/** `turn` is the session's `turnsStarted` during the turn. `at` is when the host last saw it active, saved at most once a minute. */
+export type ActiveTurn = {
+  turn: number
+  /** The process that runs the turn, or null when the host does not know it. */
+  runner: { pid: number; startedAt: number | null } | null
+  /** The host's own id for the turn, as Codex gives one. */
+  id?: string
+  at: number
+  /** The host found that the turn's process ended and the turn did not. */
+  isLost?: true
+}
+
+/** `turn` is the session's `turnsStarted` during the turn, and `at` its `lastReplyAt`. */
+export type TurnEnd = { turn: number; at: number; how: 'finished' | 'failed' | 'cancelled' }
+
+/**
+ * Where the goal's steps stood at a time, by milestone id. `goalSetAt` says which goal. `steps` is null with no goal,
+ * while the goal waits for its steps, and when an earlier build saved the time.
+ */
+export type LastHere = { at: number; goalSetAt: number | null; steps: Record<string, 'open' | 'done' | 'dropped'> | null }
+
+/** Where the steps stood as the person left, and in `read` as they had read what changed. `read` is null until then. */
+export type Absence = LastHere & { read: LastHere | null }
+
 /** Why an API error stopped a turn. `text` holds the error's own word or code when the cause is `other`. */
 export type ApiError = { cause: 'rate-limit' | 'overloaded' | 'other'; text: string | null }
 
@@ -927,6 +953,17 @@ export type Session = {
      * it folds, once its Undo ends.
      */
     lastTypedMessageAt: number | null
+    /**
+     * The turn the host last saw run. It stays after a turn that ended with no end event, so the next load can tell
+     * that the turn was lost. Null once a turn ends. Absent in a session an earlier build saved.
+     */
+    activeTurn?: ActiveTurn | null
+    /** How the last turn ended. Absent in a session an earlier build saved. */
+    lastTurnEnd?: TurnEnd | null
+    /** The person's last message or press here. Absent in a session an earlier build saved. */
+    lastHere?: LastHere | null
+    /** The person's last absence of `AWAY_MS` or longer, once they came back. */
+    back?: Absence | null
   }
   /** Where the session runs. Null until the host names it. */
   place: Place | null

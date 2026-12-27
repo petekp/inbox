@@ -127,7 +127,6 @@ export function toAll(panel: Panel) {
 export function nameOn(root: Painted, a: Agent): Painted {
   const key = keyOf(a)
   const ids = [
-    `open run ${key}`,
     `press card ${key}`,
     `press scoped-node ${key}`,
     `open scoped-node ${key}`,
@@ -138,9 +137,29 @@ export function nameOn(root: Painted, a: Agent): Painted {
   return name
 }
 
+const ASK = 'd11'
+
+export function selectAsk(panel: Panel, a: Agent) {
+  panel.paint()
+  if (panel.panel.page.ui.tab !== 'needsYou') toTab(panel, 'needsYou')
+  panel.paint()
+  const row = scopedRow(a, ASK)
+  const isSelected = panel.panel.blocks.some(b => b.kind === 'row' && b.isSelected && `row ${b.id}` === row)
+  if (!isSelected) panel.click(found(panel.paint(), row))
+  panel.paint()
+}
+
+export function openFromAsk(panel: Panel, a: Agent) {
+  selectAsk(panel, a)
+  panel.press('enter')
+  panel.drawAsked()
+}
+
 export function openByName(panel: Panel, a: Agent) {
   panel.paint()
-  panel.click(nameOn(panel.paint(), a))
+  const { top } = panel.panel.pages
+  if (top.is === 'session' && top.key === keyOf(LEAD)) openFromAsk(panel, a)
+  else panel.click(nameOn(panel.paint(), a))
   panel.paint()
 }
 

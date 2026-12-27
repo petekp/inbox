@@ -36,6 +36,7 @@ import type { Paint, Theme } from './paint-theme'
 import { bannerEl, bannerFillOf } from './paint-chrome'
 import { lineInsetOf, noteEl, ruleEl } from './paint-notes'
 import { partedEl } from './paint-parted'
+import { sinceEl } from './paint-since'
 import { feedbackEl, wordEls } from './paint-text'
 import { warningBoxEl } from './paint-warning'
 import { countFade } from './count-left'
@@ -196,7 +197,7 @@ function foldEl(b: Extract<Block, { kind: 'fold' }>, p: Paint, isInert: boolean)
     hotkey: null,
     does: { is: 'view', change: b.change },
   }
-  const chevron = foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert, level: 'muted' })
+  const chevron = foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert })
   const text = namedFoldEl(b.text, chevron, t)
 
   const line = h_flex()
@@ -242,6 +243,7 @@ export function blockEl(b: Block, p: Paint): Element {
   if (b.kind === 'heading') return headingEl(b, p, isInert)
   if (b.kind === 'empty') return emptyEl(b, p, isInert)
   if (b.kind === 'fold') return foldEl(b, p, isInert)
+  if (b.kind === 'since') return sinceEl(b, p, isInert)
   if (b.kind === 'rule') return ruleEl(b, p)
   if (b.kind === 'field') {
     const isShownAsOpening = m?.state === 'entering' && m.box !== null && m.fadeMs === 0

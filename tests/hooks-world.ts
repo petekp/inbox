@@ -62,6 +62,7 @@ class World {
   endedPids: number[] = []
   isPsMissing = false
   psExitCode?: number
+  processAgeMs = 60_000
 
   copied: string[] = []
   toasts: string[] = []
@@ -275,6 +276,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   w.holdMove = undefined
   w.sessionFiles = undefined
   w.endedPids = []
+  w.processAgeMs = 60_000
   w.isPsMissing = false
   w.psExitCode = undefined
   w.copied = []
@@ -435,7 +437,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   })
   on('process.run', async (_$, e) => {
     if (e.argv[0] === 'ps')
-      return w.isPsMissing ? { deny: 'spawn ps ENOENT' } : { value: psCommand(e.argv, w.endedPids, w.psExitCode) }
+      return w.isPsMissing ? { deny: 'spawn ps ENOENT' } : { value: psCommand(e.argv, w) }
     w.ran.push([...e.argv])
     const cwd = e.init?.cwd
     w.ranIn.push({ argv: [...e.argv], cwd })

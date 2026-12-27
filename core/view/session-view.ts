@@ -1,21 +1,19 @@
 import { isRowTabRunning } from './arrivals'
-import { drawnPrs, openPrViews, PR_CLOSED_LABEL, PR_MERGED_LABEL } from './pr-views'
-import { isPrTabRunning, prMarkId, prSummary, prSyncOf, threadSentIn } from './pr-rows'
+import { drawnPrs, openPrViews } from './pr-views'
+import { isPrTabRunning, threadSentIn } from './pr-rows'
 import { olderPrsText, sessionPrs } from '../domain/pr-fetch'
-import { parseRef } from '../domain/pr-refs'
 import { prOrderView } from './pr-order'
 import type { DrawnPr } from './pr-views'
 import type { PrOrderView } from './pr-order'
 import { prRefreshView } from './pr-refresh'
 import type { PrRefreshView } from './pr-refresh'
 import { prClearActions } from './pr-tab'
-import { endedLinkedPrs } from './pr-ended'
 import type { PrAction } from './pr-press'
 import { prNeedsYou } from '../domain/prs'
 import { isPrRowId } from '../domain/presses'
 import { feedbackOf, prTabHoldSince } from './feedback'
 import { MARK_LEGEND } from './help'
-import { earliestOf, hasRunningMark, NO_HOLDS } from './timing'
+import { earliestOf, NO_HOLDS } from './timing'
 import { inboxView, perTurnStatus } from './view'
 import { NO_SYNC_INPUTS, viewSync } from './sync-state'
 import type { GhSync, SyncInputs, ViewSync } from './sync-state'
@@ -25,6 +23,11 @@ import { allRows } from './rows'
 import { GOAL_KEYS_ID } from './status-keys'
 import { collapsedRows } from './collapse'
 import { statusPage } from './status-page'
+import { stepsPage } from './steps-left'
+import type { StepsPage } from './steps-left'
+import { hasRunningStep } from './steps-rows'
+import type { StepsTeam } from './steps-team'
+import { linkTargetsOf } from './link-targets'
 import type { InboxView } from './view'
 import type { StatusPage } from './status-page'
 import type { Holds } from './timing'
@@ -62,6 +65,8 @@ export type SessionView = InboxView & {
   turns: Turns
   prs: PrTab
   statusPage: StatusPage
+  /** The Status tab's page: what is left of the goal, who has each step, and what needs the person. */
+  steps: StepsPage
   /** Whether each source the view draws is current. Each PR's is in `sync.prs` by ref. */
   sync: ViewSync
   /** The rows and PR heads as drawn, which a press from this view carries for the host to check. */
@@ -111,6 +116,13 @@ export function drawableView({ undrawable }: UndrawableView): SessionView {
   return withDrawableText(undrawable, key => STORED_KEYS.has(key))
 }
 
+/** The Status of coordinator `s`, whose `view` every look draws, with what the sessions in `team` hold. */
+export function coordinatorSteps(view: SessionView, s: Session, now: number, team: StepsTeam): StepsPage {
+  const page = stepsPage(s, now, linkTargetsOf(s, view), view.sync.turn.is === 'fresh', team)
+
+  return withDrawableText(page, key => STORED_KEYS.has(key))
+}
+
 /** The first part of `sessionView`, for a host that has too little time in one call to do it all. */
 export function undrawableView(
   s: Session,
@@ -147,7 +159,6 @@ export function undrawableView(
   })
 
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh)
-  const { tracked, repo } = linked
   const rowIds = [...allRows(inbox).map(r => r.id), GOAL_KEYS_ID, 'session']
   const sendingReplies = s.sent.flatMap(send => {
     const last = send.row ? lastActions[send.row] : undefined
@@ -158,37 +169,15 @@ export function undrawableView(
       last.delivery.id === send.deliveryId
     return isSending && send.row ? [send.row] : []
   })
+  const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync })
   const undrawable: SessionView = {
     ...(sendingReplies.length > 0 && { sendingReplies }),
     ...inbox,
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
-    statusPage: statusPage(s, now, sync.turn, collapsed, {
-      prs: openPrViews(prs.drawn)
-        .filter(pr => pr.state === 'OPEN')
-        .map(pr => ({
-          id: prMarkId(pr.ref),
-          ref: pr.ref,
-          number: pr.number,
-          title: pr.title,
-          isDraft: pr.isDraft,
-          summary: prSummary(pr, prSyncOf(sync, pr.ref), threadSentIn(lastActions)),
-          isOnTab: true,
-        })),
-      endedPrs: endedLinkedPrs(s).map(pr => ({
-        id: prMarkId(pr.ref),
-        ref: pr.ref,
-        number: Number(parseRef(pr.ref).number),
-        title: pr.title ?? '',
-        isDraft: false,
-        summary: pr.how === 'merged' ? PR_MERGED_LABEL : PR_CLOSED_LABEL,
-        isOnTab: prs.drawn.some(d => d.pr.ref === pr.ref),
-      })),
-      knownPrs: [...new Set(tracked.map(pr => pr.ref))],
-      findings: inbox.findings.rows.flatMap(r => (r.finding && r.state.is !== 'settled' ? [r.finding] : [])),
-      repo,
-    }),
+    statusPage: statusPage(s, now, sync.turn, collapsed, linkTargets),
+    steps: stepsPage(s, now, linkTargets, sync.turn.is === 'fresh'),
     sync,
     drawnVersions: drawnVersions(
       versionsOf,
@@ -206,7 +195,7 @@ export function undrawableView(
  */
 export function showsRunningMark(v: SessionView, shown: ShownTab, isHelpShown: boolean, now: number): boolean {
   if (isHelpShown) return MARK_LEGEND.some(m => m.isRunning)
-  if (!isRowTab(shown)) return hasRunningMark(v.statusPage)
+  if (!isRowTab(shown)) return hasRunningStep(v.steps)
   if (shown === 'prs') return isPrTabRunning(openPrViews(v.prs.drawn), v.lastActions, now)
 
   return isRowTabRunning(v, shown) || v.sync.ledger.is === 'checking'

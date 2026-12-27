@@ -1,10 +1,11 @@
-import type { Item, PressKind, Tab, UiState } from '../../types'
+import type { PressKind, Tab, UiState } from '../../types'
 import type { GoalEdit } from './goal-bar'
 import { UNDO_KEY } from './help'
 import type { ActionEmphasis } from './rows'
 import { isParentCollapsed, milestoneRows, shownMilestones, unfoldedRows } from './status-folds'
 import type { IsCollapsed } from './status-folds'
 import type { StatusPage, StatusRow } from './status-page'
+import type { StatusAskRow } from './status-page-parts'
 
 /**
  * A press on the Status page. `show-row` opens the row's tab with that row selected. `type-goal` opens Reply's field for the
@@ -37,7 +38,11 @@ export function goalEditOf(ui: Pick<UiState, 'typing' | 'pressesOut'>): GoalEdit
 }
 
 /** The View button's label, by the kind of ask it opens. */
-const VIEW_ASK_LABELS: Record<Item['kind'], string> = { question: 'View question', task: 'View task' }
+const VIEW_ASK_LABELS: Record<StatusAskRow['ask']['kind'], string> = {
+  question: 'View question',
+  task: 'View task',
+  other: 'View',
+}
 
 const viewRow = (tab: Tab, id: string, label: string): StatusKey => ({
   press: { action: 'show-row', tab, id },

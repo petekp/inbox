@@ -1,6 +1,6 @@
 import type { Hook } from 'claude-code'
 
-import type { Stop } from '../../types'
+import type { Stop, TurnEnd } from '../../types'
 import { delegatesSettled, subagentsSettled } from '../../core/domain/children'
 import { stopOfMessage } from './claude'
 import { withApiError } from '../../core/domain/stops'
@@ -28,8 +28,18 @@ import { upgradeSession } from '../../core/view/session-files'
 import { statusChanged } from '../../core/runtime/session-status'
 import { endTurn, startTurn, turnEnded, turnStarted } from '../../core/runtime/session-turns'
 import { turnReply } from '../../core/domain/text'
+import { turnSeen } from '../../core/runtime/session-presence'
+import { resumableStop } from '../../core/view/banners'
+import { ownRunner } from './mod-runner'
 
 type TurnCompleteEvent = Parameters<Hook<'turn.complete'>>[1]
+
+const TURN_ENDS: Record<TurnCompleteEvent['reason'], TurnEnd['how']> = {
+  aborted: 'cancelled',
+  error: 'failed',
+  refusal: 'failed',
+  answer: 'finished',
+}
 
 const RESUME_PRESS: RowPress = { action: 'resume', id: 'session' }
 
@@ -64,8 +74,9 @@ export async function resume(m: Mod) {
     if (!isCurrent(owner)) return null
     return (await press(m.hostOf(owner), RESUME_PRESS, false, holdsOf(ui, at))).error
   })().catch((err: unknown) => `Not sent: ${err instanceof Error ? err.message : String(err)}`)
-  if (error === null || !s?.stop || !isCurrent(owner)) return
-  sessionState.resumeFailure = { stopAt: s.stop.at, at, turnsStarted: s.presence.turnsStarted, text: error }
+  const stop = s && resumableStop(s)
+  if (error === null || !stop || !isCurrent(owner)) return
+  sessionState.resumeFailure = { stopAt: stop.at, at, turnsStarted: s.presence.turnsStarted, text: error }
   await redraw(m).catch(() => undefined)
 }
 
@@ -82,7 +93,7 @@ export async function noteTurnStart(m: Mod, agentId: string | undefined) {
   const owner = currentOwner()
   const before = await m.atoms.session.read()
   const startedAt = await m.clock.now()
-  await m.commit(owner, s => turnStarted(startTurn(s), startedAt))
+  await m.commit(owner, s => turnSeen(turnStarted(startTurn(s), startedAt), ownRunner(), startedAt))
   if (before.stop) void m.publishStatus()
 }
 
@@ -103,7 +114,7 @@ export async function noteTurnEnd(m: Mod, e: TurnCompleteEvent) {
   ])
   const running = listed && new Set(listed.filter(a => a.status === 'running' || a.status === 'pending').map(a => a.id))
   await m.commit(owner, s => {
-    const turnOver = turnEnded(s, endedAt)
+    const turnOver = turnEnded(s, endedAt, undefined, TURN_ENDS[e.reason])
     // A stop can take back what Claude Code queued, so a queued message may never run.
     const queued = isStopped ? withQueuedUnconfirmed(turnOver.lastActions) : turnOver.lastActions
     const ended = { ...turnOver, lastActions: withReplyWaitEnded(queued) }

@@ -5,6 +5,12 @@ import { etimeSeconds } from '../core/remote/ps-etime'
 /** How long `ps` may take to give a process's age. */
 const PS_TIMEOUT_MS = 2000
 
+/** How late a process's start may read: `ps` gives its age in whole seconds, and takes a moment to answer. */
+const START_SLACK_MS = 2000
+
+/** This process, as `isProcessRunning` finds it from another one. */
+export const THIS_PROCESS = { pid: process.pid, startedAt: Math.round(Date.now() - process.uptime() * 1000) }
+
 /** Whether process `pid` runs. A process this one may not signal runs. */
 export function isPidRunning(pid: number): boolean {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false
@@ -25,4 +31,19 @@ export function processStartedAt(pid: number): Promise<number | null> {
       resolve(seconds === null ? null : Date.now() - seconds * 1000)
     })
   })
+}
+
+/**
+ * Whether the process that had `pid` at `startedAt` still runs: the pid runs, and its process started no later. A
+ * process that started after it took the pid of one that quit.
+ */
+export async function isProcessRunning(
+  pid: number,
+  startedAt: number | null,
+  slackMs = START_SLACK_MS,
+): Promise<boolean> {
+  if (!isPidRunning(pid)) return false
+  const runsSince = startedAt === null ? null : await processStartedAt(pid)
+
+  return startedAt === null || runsSince === null || runsSince <= startedAt + slackMs
 }

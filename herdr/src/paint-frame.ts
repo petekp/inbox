@@ -8,7 +8,7 @@ import type { Paint, Theme } from './paint-theme'
 /** The share of the text color a card's fill mixes into the background, so its frame holds a surface of its own. */
 const FILL_SHARE = 0.03
 
-const surfaceOf = (t: Theme) => mixInto(t.foreground, t.background, FILL_SHARE)
+export const surfaceOf = (t: Theme) => mixInto(t.foreground, t.background, FILL_SHARE)
 
 /** Whether `b` is the first block in a card on All. */
 export const isCardStart = (b: Block): boolean => b.cardId === b.id

@@ -23,7 +23,7 @@ export type GoalBar = {
   segments: GoalSegment[]
   /** How many equal parts the bar's full width has. A segment takes one, so an added milestone moves none before it. */
   slots: number
-  /** What a screen reader says for the bar, as "2 of 4 milestones done". */
+  /** What a screen reader says for the bar, as "2 of 4 steps done". */
   label: string
 }
 
@@ -50,7 +50,7 @@ export function goalBar(milestones: readonly MilestoneRow[], isMet: boolean): Go
   return {
     segments: kept.map(m => ({ state: stateOf(m), tone: isMet ? 'success' : heldTone(m) })),
     slots: Math.max(MILESTONES_MAX, kept.length),
-    label: `${done} of ${kept.length} ${kept.length === 1 ? 'milestone' : 'milestones'} done`,
+    label: `${done} of ${kept.length} ${kept.length === 1 ? 'step' : 'steps'} done`,
   }
 }
 

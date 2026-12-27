@@ -1,6 +1,6 @@
 import { localStateFolder } from '../../core/remote/local-provider'
 import { COPY_NO_REPLACE, NOT_CREATED } from '../../core/remote/copy-no-replace'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import {
   pressOutcomeMap,
   removeSessionSummary,
@@ -162,7 +162,7 @@ export function writeModSummary(
       sessionId: id,
       agent: CLAUDE_CODE.agent,
       projectFolder: root || null,
-      remoteActions: REMOTE_ACTIONS,
+      remoteActions: RESUMING_REMOTE_ACTIONS,
       openDialog: dialog,
       env: { INBOX_PARENT: env[4], INBOX_ROLE: env[5] },
     }

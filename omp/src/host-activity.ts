@@ -1,6 +1,8 @@
 import { dialogActivity } from '../../core/domain/catch-up-text'
 import { noteAnsweredDialog, noteDialog } from '../../core/domain/dialogs'
+import { turnSeen } from '../../core/runtime/session-presence'
 import { noteActivity, noteCommandOutput } from '../../core/runtime/session-turns'
+import { THIS_PROCESS } from '../../node-host/pid'
 import { claimedStatusRefresh, statusChanged } from '../../core/runtime/session-status'
 import {
   activityGate,
@@ -242,7 +244,7 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
       let isClaimed = false
       try {
         await change(id, s => {
-          let after = noteActivity(s, activity)
+          let after = noteActivity(turnSeen(s, THIS_PROCESS, at), activity)
           if (command !== null) {
             after = noteCommandOutput(after, command, textOfBlocks(event.content))
             addsPr = addsTabPr(s, after)

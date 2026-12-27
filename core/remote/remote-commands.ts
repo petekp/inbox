@@ -18,6 +18,7 @@ import type { RowPress } from '../domain/presses'
 import type { PressHost, PressOutcome } from '../runtime/host-press'
 import { startPress } from '../runtime/host-press'
 import { pressOn } from '../runtime/session-presses'
+import { resumableStop } from '../view/banners'
 import { isHeldSend } from '../view/pressed'
 import { isCancelOfHeld } from '../view/press-preconditions'
 import { NO_HOLDS } from '../view/timing'
@@ -157,6 +158,17 @@ export const REMOTE_ACTIONS: readonly (RowPress | PrPress)['action'][] = [
   'restore-goal',
   'resume',
 ]
+
+/** What a host lists beside its remote actions once its Resume also continues past a turn whose process ended. */
+const RESUME_LOST_TURN = 'resume-lost-turn'
+
+/** The remote actions of a host whose Resume continues past an API error and past a turn whose process ended. */
+export const RESUMING_REMOTE_ACTIONS: readonly string[] = [...REMOTE_ACTIONS, RESUME_LOST_TURN]
+
+/** Whether a host that lists `remoteActions` takes Resume for what stopped `s`. A lost turn needs a newer host. */
+export function takesRemoteResume(s: Pick<Session, 'stop' | 'presence'>, remoteActions: readonly string[] = []): boolean {
+  return resumableStop(s) !== null && remoteActions.includes(s.stop === null ? RESUME_LOST_TURN : 'resume')
+}
 
 function supportsRemotePress(p: RowPress | PrPress, host: Pick<PressHost<Session>, 'supportsResume'>): boolean {
   if (p.action === 'resume') return host.supportsResume === true

@@ -2,6 +2,7 @@ import type { Place } from './status'
 import type { TurnDialogQuestion } from './items'
 import type { LastAction, RowNote, TypedWords } from './press'
 import type { Ledger, PrView } from './ledger'
+import type { Absence, ActiveTurn, LastHere, TurnEnd } from './presence'
 
 /** Why an API error stopped a turn. `text` holds the error's own word or code when the cause is `other`. */
 export type ApiError = { cause: 'rate-limit' | 'overloaded' | 'other'; text: string | null }
@@ -316,6 +317,17 @@ export type Session = {
      * it folds, once its Undo ends.
      */
     lastTypedMessageAt: number | null
+    /**
+     * The turn the host last saw run. It stays after a turn that ended with no end event, so the next load can tell
+     * that the turn was lost. Null once a turn ends. Absent in a session an earlier build saved.
+     */
+    activeTurn?: ActiveTurn | null
+    /** How the last turn ended. Absent in a session an earlier build saved. */
+    lastTurnEnd?: TurnEnd | null
+    /** The person's last message or press here. Absent in a session an earlier build saved. */
+    lastHere?: LastHere | null
+    /** The person's last absence of `AWAY_MS` or longer, once they came back. */
+    back?: Absence | null
   }
   /** Where the session runs. Null until the host names it. */
   place: Place | null

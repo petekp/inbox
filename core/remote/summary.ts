@@ -12,7 +12,9 @@ import type {
   SummaryPr,
   SummaryRowFeedback,
 } from '../domain/session-tree'
-import { isResumable, resumeOf, stopText } from '../view/banners'
+import { lostTurn } from '../domain/presence'
+import { resumeOf, stopText } from '../view/banners'
+import { takesRemoteResume } from './remote-commands'
 import { withDialogRow, type OpenDialog } from '../view/dialog-row'
 import { feedbackText, feedbackTone, isAgain, outAction, pressOutAction } from '../view/feedback'
 import { threadSentIn } from '../view/pr-rows'
@@ -200,12 +202,20 @@ function withOpenDialog(view: SessionView, openDialog: OpenDialog | null, agent:
 const openAskRows = (view: SessionView): RowView[] =>
   [...view.needsYou.questions, ...view.needsYou.tasks].filter(r => r.state.is === 'open')
 
+/** What stopped session `s`, as a summary lists it: the stop its host reported, or a turn whose process ended. */
+function summaryStop(s: Session): { at: number; title: string; reason: string; kind?: SummaryAsk['stopKind'] } | null {
+  if (s.stop) return { at: s.stop.at, title: `Stopped: ${stopText(s.stop)}`, reason: stopText(s.stop), kind: s.stop.kind }
+  const lost = lostTurn(s.presence)
+
+  return lost && { at: lost.at, title: 'Stopped before it finished', reason: 'stopped before it finished' }
+}
+
 /**
  * How many asks a summary of session `s` lists: its stop, its open questions and tasks, and an open dialog `view`
  * draws no row for. A session list counts asks this way, so a Fleet's count matches the Fleet once opened.
  */
 export function summaryAskCount(s: Session, view: SessionView, openDialog: OpenDialog | null, agent: string): number {
-  return (s.stop ? 1 : 0) + openAskRows(withOpenDialog(view, openDialog, agent)).length
+  return (summaryStop(s) ? 1 : 0) + openAskRows(withOpenDialog(view, openDialog, agent)).length
 }
 
 /**
@@ -216,24 +226,25 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
   const { session: s } = input
   const view = withOpenDialog(input.view, input.openDialog ?? null, input.agent)
   const asks: SummaryAsk[] = []
-  if (s.stop) {
-    const resume = resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent)
-    const canResume = isResumable(s.stop) && (input.remoteActions?.includes('resume') ?? false) && !resume.isSent
+  const stop = summaryStop(s)
+  if (stop) {
+    const resume = resumeOf(stop, s.lastActions, s.presence.turnsStarted, s.sent)
+    const canResume = takesRemoteResume(s, input.remoteActions) && !resume.isSent
     asks.push({
       id: 'session',
       kind: 'stop',
-      title: `Stopped: ${stopText(s.stop)}`,
+      title: stop.title,
       context: null,
       options: [],
       rec: null,
       recReason: null,
       isDesignChoice: false,
       desktopOnly: false,
-      at: s.stop.at,
+      at: stop.at,
       holdsUp: [],
       actions: canResume ? ['Resume'] : [],
       rowVersion: view.drawnVersions.rows.session ?? null,
-      stopKind: s.stop.kind,
+      ...(stop.kind === undefined ? {} : { stopKind: stop.kind }),
       lastResume:
         resume.pressedAt !== null
           ? {
@@ -258,7 +269,7 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     input.role ?? (delegates.length > 0 ? 'coordinator' : input.nativeParentKey ? 'delegate' : 'standalone')
 
   const state: SessionState =
-    input.state ?? (s.stop ? 'stopped' : asks.length > 0 ? 'waiting' : s.presence.isTurnRunning ? 'running' : 'idle')
+    input.state ?? (stop ? 'stopped' : asks.length > 0 ? 'waiting' : s.presence.isTurnRunning ? 'running' : 'idle')
 
   const head = view.statusPage.head
     ? {
@@ -288,8 +299,8 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     goal: s.ledger.overview?.goal?.text ? cutSummaryText(s.ledger.overview.goal.text, 120) : null,
     head,
     isTurnRunning: s.presence.isTurnRunning,
-    isStopped: s.stop !== null,
-    stopReason: s.stop ? stopText(s.stop) : null,
+    isStopped: stop !== null,
+    stopReason: stop?.reason ?? null,
     counts: {
       needsYou: asks.length,
       findings: findings.length,

@@ -73,7 +73,7 @@ export type GoalBlock = {
 }
 
 /** A line under the goal's text: where the work stands now, or the goal this one replaced. */
-type GoalNote = { kind: 'now' | 'was'; text: string }
+export type GoalNote = { kind: 'now' | 'was'; text: string }
 
 /** The lines under the goal's text, in the order every look draws them: the Now line, then the goal before it, last. */
 export const goalNotes = (g: GoalBlock | null): GoalNote[] => [

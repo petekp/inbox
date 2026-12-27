@@ -23,7 +23,6 @@ import {
   faintOf,
   pressedFillOf,
   pressedOverOf,
-  scopedId,
   supportingOf,
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
@@ -123,14 +122,7 @@ function cardNameEl(b: CardBlock & Block, p: Paint, isInert: boolean): Element {
       .items_start()
       .pl(p.edge - NAME_PAD_X_PT)
       .pr(p.edge)
-  const layer = (name: string) =>
-    div()
-      .id(scopedId(`${name} ${b.id}`, p))
-      .absolute()
-      .top(0)
-      .bottom(0)
-      .left(0)
-      .right(0)
+  const layer = (name: string) => div().id(`${name} ${b.id}`).absolute().top(0).bottom(0).left(0).right(0)
   const open = (e: ClickEvent, cx: Context) => {
     cx.stop_propagation()
     const isSecondClick = e.click_count > 1
@@ -144,7 +136,7 @@ function cardNameEl(b: CardBlock & Block, p: Paint, isInert: boolean): Element {
       line()
         .child(
           hug(partsOf('bright', b.id, null, p).partEl('name', nameText()), t.foreground)
-            .id(scopedId(`name fill ${b.id}`, p))
+            .id(`name fill ${b.id}`)
             .bg(b.isSelected ? t.selected : hoverOf(p))
             .when(!isInert, e =>
               e.active(s => s.bg(b.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click(open),

@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
-import { h_flex } from 'gpui-base'
+import { h_flex, v_flex } from 'gpui-base'
 import type { Block } from './blocks'
 import { CONTROL_GAP, EDGE, HEAD_LINE, HEAD_TEXT, TEXT_X, colorOf, faintOf } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
@@ -42,6 +42,16 @@ export function noteEl(b: Extract<Block, { kind: 'note' }>, p: Paint, buttons: E
     .when(b.isStrong, e => e.font_semibold())
     .text_color(b.isStrong ? t.foreground : b.level === 'faint' ? faintOf(t) : colorOf(t, b.tone))
     .child(b.text)
+
+  if (b.areButtonsUnder)
+    return line.child(
+      v_flex()
+        .flex_1()
+        .min_w(0)
+        .gap(CONTROL_GAP)
+        .child(text.whitespace_normal())
+        .when(buttons.length > 0, e => e.child(h_flex().gap(CONTROL_GAP).children(buttons))),
+    )
 
   return line
     .flex_wrap()

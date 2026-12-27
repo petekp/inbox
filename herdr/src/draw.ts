@@ -25,26 +25,26 @@ import type { BannerView } from '../../core/view/banners'
 import { emptyTab, readingSessionsText, type NextTab } from '../../core/view/empty-tab'
 import { feedbackTone, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { earlierLineText } from '../../core/domain/earlier-answers'
+import { coordinatorSteps } from '../../core/view/session-view'
 import type { SessionView } from '../../core/view/session-view'
 import { shownGroups } from '../../core/view/shown-groups'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
 import { isDrawnInPlace } from '../../core/view/timing'
 import { footerError } from '../../core/view/view'
-import type { Child, PressKind } from '../../types'
+import type { PressKind, Session } from '../../types'
 import { answerLines, sideBySideOf } from './answer-lines'
 import { button, emptyBlock, sessionButtons, spansOf } from './blocks'
 import type { Block, BodyLine, Button, Does, Field, RowBlock } from './blocks'
 import { outsideOf, prTabBlocks } from './draw-prs'
-import { runPrs, type CoordinatorRows } from './draw-coordinator'
+import { runPrs, teamUnder, type CoordinatorRows } from './draw-coordinator'
 import type { NextRows } from './draw-next-row'
-import { coordinatorStatus, withRunSessions } from './draw-run-sessions'
 import { ASK_GROUPS, FIND_GROUPS, groupHeading, openCount } from './row-groups'
 import type { GroupKind } from './row-groups'
 import { prRowWaits } from '../../core/view/pr-rows'
 import { openPrViews } from '../../core/view/pr-views'
 import { markOf, settledRowBlock } from './draw-settled'
-import { statusBlocks } from './draw-status'
+import { stepsBlocks } from './draw-steps'
 import { GOAL_KEYS_ID, goalSubmitLabel } from '../../core/view/status-keys'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 
@@ -77,6 +77,8 @@ export type LookScreen = {
   isSendHeld: boolean
   /** The turn's stop, which the Asks tab draws at its top, or null while the session runs or has not stopped. */
   stop: StopScreen | null
+  /** Whether the session stopped where Resume can continue, on a host that takes that press from the look. */
+  canContinue: boolean
   /** The banner under the tabs while the session is not signed in, or null. */
   signIn: BannerView | null
   /** Why Codex does not run the inbox's hooks, from the published file, or null when it runs them or did not say. */
@@ -85,8 +87,8 @@ export type LookScreen = {
   pressNote: { text: string; isError: boolean } | null
   /** The session's host stopped reading its presses, which every tab says at its top, or null. */
   pressReading: PressReadingScreen | null
-  /** The helpers the session's Status can list, from the published file. */
-  helpers: readonly Child[]
+  /** The session as its host published it, which a coordinator's Status is built from again. */
+  session: Session
   /** What the sessions it runs add to each tab, or null for a session that runs none. */
   under: CoordinatorRows | null
   /** The row of the next session that needs the person, or null on a tab that draws none. */
@@ -268,7 +270,7 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
   const { under, next } = screen
   const top = tab === 'needsYou' ? [...stopBlocks(screen.stop, screen.now), ...(under?.top ?? [])] : []
   const shown = shownGroups(groups, g => g.rows.length + (under?.groups[g.kind] ?? []).length)
-  const unreadSessions = under?.unreadSessions ?? 0
+  const unreadSessions = under?.page.unreadSessions ?? 0
   const empty = emptyTab(screen.view, {
     tab,
     agent: screen.agent,
@@ -298,8 +300,8 @@ export type TabCell = { id: ShownTab; label: string; symbol: string; badge: stri
 export function tabCells(view: SessionView | null, under: CoordinatorRows | null, tab: ShownTab): TabCell[] {
   const ownRefs = view?.prs.drawn.map(d => d.pr.ref) ?? []
   const counts = {
-    needsYou: (view?.needsYou.count ?? 0) + (under?.counts.needsYou ?? 0),
-    findings: (view?.findings.count ?? 0) + (under?.counts.findings ?? 0),
+    needsYou: (view?.needsYou.count ?? 0) + (under?.page.counts.needsYou ?? 0),
+    findings: (view?.findings.count ?? 0) + (under?.page.counts.findings ?? 0),
     prs: (view?.prs.count ?? 0) + runPrs(under, ownRefs).filter(pr => pr.needsYou).length,
   }
 
@@ -325,20 +327,26 @@ export function tabBlocks(screen: LookScreen, ui: LookUi): Block[] {
   return [...pressReadingBlocks(screen.pressReading), ...(screen.under?.notices ?? []), ...tabListBlocks(screen, ui)]
 }
 
+/** The session's view, whose steps on a coordinator's page take in what the sessions it runs hold. */
+function withTeamSteps({ view, session, now, under }: LookScreen): SessionView {
+  if (under === null) return view
+  const team = teamUnder(under, session.ledger.overview?.children ?? [])
+
+  return { ...view, steps: coordinatorSteps(view, session, now, team) }
+}
+
 function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
   if (ui.tab === 'overview') {
     const goalField =
       ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null
-    const { under } = screen
-    const view = under === null ? screen.view : coordinatorStatus(screen.view, screen.helpers, under)
-    const own = statusBlocks(view, {
-      isUnfolded: id => ui.statusUnfolded.includes(id),
-      isCollapsed: id => screen.view.collapsed.includes(id),
+    const unread = screen.under?.page.unreadSessions ?? 0
+    const page = stepsBlocks(withTeamSteps(screen), {
+      isUnfolded: (id: string) => ui.statusUnfolded.includes(id),
       goalField,
-      hasMoreUnder: (under?.sessions.length ?? 0) > 0,
+      canContinue: screen.canContinue,
     })
 
-    return under === null ? own : withRunSessions(own, view, screen.helpers, under)
+    return unread > 0 ? [...page, readingNote(unread)] : page
   }
   if (ui.tab === 'prs') return prTabBlocks(screen, ui)
 

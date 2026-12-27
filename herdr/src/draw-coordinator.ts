@@ -1,11 +1,13 @@
 import type { SessionKey } from '../../core/domain/session-tree'
-import { coordinatorPage, prSessionNames, scopedFindingId, type RunSession } from '../../core/view/coordinator-page'
+import { coordinatorPage, prSessionNames, scopedFindingId, type CoordinatorPage } from '../../core/view/coordinator-page'
 import { prMarkId } from '../../core/view/pr-rows'
-import type { ShownOrder } from '../../core/view/scoped-cards'
 import { NEEDS_YOU_NOW } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import type { LiveTerminal, ScopedAskRow, ScopedFindingRow } from '../../core/view/scoped-view'
+import { teamParts } from '../../core/view/steps-left'
+import { teamOf, type StepsTeam } from '../../core/view/steps-team'
 import type { ShownTab } from '../../core/view/tabs'
+import type { Child } from '../../types'
 import type { Block } from './blocks'
 import type { Message } from './screen'
 import type { ListScreen } from './draw-all'
@@ -17,7 +19,7 @@ import { askRowBlock } from './draw-scoped-ask'
 import { findingRowBlock, prRowBlock, type PageRows } from './draw-scoped-rows'
 import { scopedSettledBlock } from './draw-scoped-settled'
 import { bannerBlocks, degradedBanners, onlyOfItsKind } from './draw-scoped-tree'
-import { withRunSessions } from './draw-run-sessions'
+import { partBlocks } from './draw-steps'
 import { isResumeResultDue } from './resume-all'
 import { ASK_GROUPS, FIND_GROUPS, groupHeading, openCount } from './row-groups'
 import type { GroupKind } from './row-groups'
@@ -43,15 +45,12 @@ export type CoordinatorRows = {
    * draws a `block`.
    */
   prs: { ref: string; names: string[]; needsYou: boolean; block: Block | null }[]
-  sessions: RunSession[]
-  counts: { needsYou: number; findings: number }
-  unreadSessions: number
+  page: CoordinatorPage
   /** Whether a session can't be read, so an empty tab can't say that nothing is needed. */
   isMissingSome: boolean
   /** The coordinator's machine and the terminals Herdr lists, which say which session a helper in its Status is. */
   host: string
   terminals: readonly LiveTerminal[]
-  order: ShownOrder
 }
 
 /** The ids a press on `block` can name: its own, and those of its buttons and its field's. */
@@ -178,13 +177,10 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
     top,
     groups,
     prs,
-    sessions: page.sessions,
-    counts: page.counts,
-    unreadSessions: page.unreadSessions,
+    page,
     isMissingSome: sources.length > 0,
     host: view.status.nodes[0]?.host ?? '',
     terminals: view.terminals,
-    order: page.order,
   }
 
   return {
@@ -198,6 +194,12 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
     under,
   }
 }
+
+/** What the sessions under the coordinator add to its Status, which lists the helpers in `children`. */
+export const teamUnder = (
+  { page, host, terminals, isMissingSome }: CoordinatorRows,
+  children: readonly Child[],
+): StepsTeam => teamOf(page, children, host, terminals, isMissingSome)
 
 /** The PRs the page lists after the coordinator's own, which draw in full whichever other session has them too. */
 export function runPrs(under: CoordinatorRows | null, ownRefs: readonly string[]): CoordinatorRows['prs'] {
@@ -229,6 +231,9 @@ const lineOf = (id: string, text: string, isStrong: boolean): Block => ({
   depth: 0,
 })
 
+/** The folds of a page that has none. */
+const ALL_SHOWN = { isUnfolded: () => true }
+
 /**
  * The page of a session whose own inbox can't show, as while it is read or once its file is damaged: `message`, which
  * says why, then what the sessions it runs have on `tab`, then `next`, the row of another session the person uses.
@@ -245,7 +250,7 @@ export function messagePageBlocks(
     ...(under?.notices ?? []),
   ]
   if (under === null) return [...said, ...next]
-  if (tab === 'overview') return withRunSessions(said, null, [], under)
+  if (tab === 'overview') return [...said, ...partBlocks(teamParts(teamUnder(under, [])), ALL_SHOWN)]
   if (tab === 'prs')
     return [
       ...said,

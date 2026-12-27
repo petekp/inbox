@@ -1,5 +1,6 @@
 import { ago } from '../../core/domain/text'
-import { asksStop, isResumable, resumeOf, stopBanner } from '../../core/view/banners'
+import { takesRemoteResume } from '../../core/remote/remote-commands'
+import { asksStop, resumeOf, stopBanner } from '../../core/view/banners'
 import type { SignInHost } from '../../core/view/banners'
 import { deliveryLabel, DOT, resumeLabel } from '../../core/view/rows'
 import type { ReadSession } from '../../core/remote/herdr-read'
@@ -8,7 +9,7 @@ import type { Block } from './blocks'
 import { button } from './blocks'
 
 /** The id the stop's banner shares with the Resume press, which every host keys to the session. */
-const STOP_ID = 'session'
+export const STOP_ID = 'session'
 
 /**
  * The turn's stop, from the published file. `canResume` says the stop is one Resume continues past and the host takes
@@ -33,7 +34,7 @@ export function stopScreenOf(read: Extract<ReadSession, { is: 'read' }>): StopSc
   return {
     stop,
     client: read.signInHost,
-    canResume: isResumable(stop) && read.envelope.remoteActions?.includes('resume') === true,
+    canResume: takesRemoteResume(session, read.envelope.remoteActions),
     isResumeSent: resume.isSent,
     failure: resume.failure,
     isUnconfirmed: resume.isUnconfirmed,

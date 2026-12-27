@@ -38,10 +38,10 @@ test('a fold-all by key folds every row of the tab while any is open, then opens
   expect(opened.every(c => !c.isCollapsed)).toBe(true)
 })
 
-test('an Option-click on a row title names the direction by the row that was clicked', () => {
-  const ui = freshUi(HERDR_LOOK)
-  expect(foldClickOpens({ is: 'collapse', id: 'a', isCollapsed: true }, ui)).toBe(false)
-  expect(foldClickOpens({ is: 'collapse', id: 'a', isCollapsed: false }, ui)).toBe(true)
+test('an Option-click on a fold names the direction by the fold that was clicked', () => {
+  const ui = { ...freshUi(HERDR_LOOK), statusUnfolded: ['open'] }
+  expect(foldClickOpens({ is: 'view', change: { toggleFold: 'open' } }, ui)).toBe(false)
+  expect(foldClickOpens({ is: 'view', change: { toggleFold: 'shut' } }, ui)).toBe(true)
   expect(foldClickOpens({ is: 'nothing' }, ui)).toBeNull()
 })
 

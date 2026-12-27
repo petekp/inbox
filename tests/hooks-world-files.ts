@@ -35,7 +35,17 @@ export function fileLookup(argv: readonly string[], exists: (path: string) => bo
   return exists(path) ? answer(0, '', `file\n${path}\nend`) : answer(3)
 }
 
-export function psCommand(argv: readonly string[], endedPids: readonly number[], exitCode?: number) {
+const etimeOf = (ms: number) => {
+  const s = Math.floor(ms / 1000)
+  const parts = [Math.floor(s / 3600) % 24, Math.floor(s / 60) % 60, s % 60].map(n => String(n).padStart(2, '0'))
+
+  return `${Math.floor(s / 86_400)}-${parts.join(':')}`
+}
+
+type Processes = { endedPids: readonly number[]; psExitCode?: number; processAgeMs: number }
+
+export function psCommand(argv: readonly string[], { endedPids, psExitCode, processAgeMs }: Processes) {
   const live = (argv[2] ?? '').split(',').filter(pid => !endedPids.includes(Number(pid)))
-  return answer(exitCode ?? (live.length > 0 ? 0 : 1), '', live.map(pid => `  ${pid}\n`).join(''))
+  const age = argv.includes('etime=') ? ` ${etimeOf(processAgeMs)}` : ''
+  return answer(psExitCode ?? (live.length > 0 ? 0 : 1), '', live.map(pid => `  ${pid}${age}\n`).join(''))
 }

@@ -16,11 +16,12 @@ import type { PrPress } from '../../core/view/pr-press'
 import type { ShownTab } from '../../core/view/tabs'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { Holds } from '../../core/view/timing'
-import type { TypedChanges } from '../../types'
+import { undecidedTurn } from '../../core/domain/presence'
+import type { ActiveTurn, TypedChanges } from '../../types'
 import type { Background } from '../../node-host/background'
 import { pageName } from '../../node-host/mcp-tab'
 import { desktopDelivery } from './desktop-delivery'
-import { unreportedTurnEnded } from './desktop-turn'
+import { hasNoLoggedStop, undecidedTurnLost, unreportedTurnEnded } from './desktop-turn'
 import { blankDesktopView, buildDesktopView, makeDesktopDemo } from './desktop-view'
 import type { ServerAbout } from './desktop-view'
 import { appForkParent, withParent } from './fork'
@@ -232,22 +233,36 @@ export function createDesktopHandlers({
     })
   }
 
-  async function endIfCurrent(id: string, seen: AgyState) {
+  /** Ends the turn `seen` ran when it still is the session's turn, and saves `kept` as what is known of its end. */
+  async function endIfCurrent(id: string, seen: AgyState, kept: ActiveTurn | null = null) {
     await storeOf(id, 'existing').update(s => {
       const sameTurn =
-        s.presence.isTurnRunning &&
+        s.presence.isTurnRunning === seen.presence.isTurnRunning &&
         s.turnProcess === seen.turnProcess &&
         s.presence.turnsStarted === seen.presence.turnsStarted &&
         s.presence.turnStartedAt === seen.presence.turnStartedAt
-      return sameTurn
-        ? applyTurnEvent(s, { kind: 'turn-cut-off', session: id }, { now: now(), isOpen: false, reply: '' }).state
+      if (!sameTurn) return s
+      const cutOff = { kind: 'turn-cut-off', session: id } as const
+      const ended = s.presence.isTurnRunning
+        ? applyTurnEvent(s, cutOff, { now: now(), isOpen: false, reply: '' }).state
         : s
+      const isUndecided = kept !== null && !kept.isLost
+
+      return {
+        ...ended,
+        turnProcess: isUndecided ? s.turnProcess : undefined,
+        presence: { ...ended.presence, activeTurn: kept },
+      }
     })
   }
 
+  /** Ends the turns of the app that closes this server. One the person did not stop stays undecided until the next app. */
   async function endOwnTurn(id: string) {
     const s = await storeOf(id).read()
-    if (s.presence.isTurnRunning && s.turnProcess === desktop.process) await endIfCurrent(id, s)
+    const hasTurn = s.presence.isTurnRunning || undecidedTurn(s.presence) !== null
+    if (!hasTurn || s.turnProcess !== desktop.process) return
+    const isUndecided = await hasNoLoggedStop(s, home, now())
+    await endIfCurrent(id, s, isUndecided ? (s.presence.activeTurn ?? null) : null)
   }
 
   async function reconcileTurn(id: string): Promise<void> {
@@ -259,6 +274,10 @@ export function createDesktopHandlers({
     const ended = await unreportedTurnEnded(saved, { process: desktop.process, ownerEnded, home, now, log })
     if (stopped) return
     if (ended) await endIfCurrent(id, saved)
+    const isLost = await undecidedTurnLost(saved, { process: desktop.process, ownerEnded, log })
+    if (stopped) return
+    const { activeTurn } = saved.presence
+    if (isLost !== null) await endIfCurrent(id, saved, isLost && activeTurn ? { ...activeTurn, isLost } : null)
     if (!stopped && saved.sent.length > 0) {
       await settleTranscriptArrivals({ store, commands: hostFor(id).commands, now, log })
     }

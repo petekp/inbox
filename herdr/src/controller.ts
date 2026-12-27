@@ -72,7 +72,6 @@ export function buttonEvents(d: Does, ui: UiState, by: InputKind, isAll = false)
   const opening = isAll ? foldClickOpens(d, ui) : null
   if (opening !== null) return [{ type: 'fold-all', isOpening: opening }]
   if (d.is === 'view') return changeEvents(d.change, ui, by)
-  if (d.is === 'collapse') return [{ type: 'collapse', id: d.id, isCollapsed: d.isCollapsed }]
   if (d.is === 'press') return [{ type: 'press', press: d.press, by }]
   if (d.is === 'type') {
     return [{ type: 'open-field', id: d.rowId, ...(d.text === '' ? {} : { seed: d.text }) }]
@@ -87,16 +86,11 @@ export function buttonEvents(d: Does, ui: UiState, by: InputKind, isAll = false)
 }
 
 /**
- * A click on a row's title or on a shut row, or on every fold of the tab with `isAll`. On a row tab the shared title
- * press decides: it expands a collapsed row, opens another, and collapses the open one outside the press guard. The
- * Status page selects no row, so its parents only collapse or expand.
+ * A click on a row's title or on a shut row, or on every fold of the tab with `isAll`. The shared title
+ * press decides: it expands a collapsed row, opens another, and collapses the open one outside the press guard.
  */
-export function titleClickEvents(ui: UiState, id: string, isCollapsed: boolean, isAll: boolean): UiEvent[] {
-  if (isAll) return [{ type: 'fold-all', isOpening: !isCollapsed }]
-  if (isRowTab(ui.tab)) return [{ type: 'title-press', id, by: 'click' }]
-
-  return [{ type: 'collapse', id, isCollapsed }]
-}
+export const titleClickEvents = (id: string, isCollapsed: boolean, isAll: boolean): UiEvent[] =>
+  isAll ? [{ type: 'fold-all', isOpening: !isCollapsed }] : [{ type: 'title-press', id, by: 'click' }]
 
 /** The events that open row `id` again when a move closed it but `blocks`, the ones on screen, still show it open. */
 export function reopenEvents(blocks: readonly Block[], ui: UiState, view: SessionView | null, id: string): UiEvent[] {

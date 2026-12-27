@@ -58,7 +58,7 @@ test('on desktop, the goal’s progress bar lays five equal slots across the lin
   expect(slots.map(s => (s.props as { flexGrow?: number }).flexGrow)).toEqual([1, 1, 1, 1, 1])
   expect(slots.map(s => s.children.length)).toEqual([1, 1, 0, 0, 0])
   const said = (await desktop.findAll({ type: 'Svg' })).map(s => (s.props as { alt?: string }).alt)
-  expect(said).toContain('1 of 2 milestones done')
+  expect(said).toContain('1 of 2 steps done')
 })
 
 test('a met goal hangs a ✓ beside Goal met, names its finished milestones in one line that takes no press once a look has shown them, and draws the head in its own section', async ($, on) => {

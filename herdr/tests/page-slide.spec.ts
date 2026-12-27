@@ -13,10 +13,11 @@ import {
   found,
   goTo,
   later,
-  nameOn,
+  openFromAsk,
   openedOn,
   pageRow,
   startedAfresh,
+  selectAsk,
 } from './agents'
 import { allOf, hostTasks, typeIn } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
@@ -58,13 +59,14 @@ function measure(panel: Panel) {
 
 async function measuredOn(at: typeof LEAD): Promise<Panel> {
   const panel = await openedOn(at)
+  if (at === LEAD) selectAsk(panel, WORKER)
   measure(panel)
   return panel
 }
 
 test('a page opens from the right over the page it came from, and back takes it out the same way', async () => {
   const panel = await measuredOn(LEAD)
-  panel.click(nameOn(panel.paint(), WORKER))
+  openFromAsk(panel, WORKER)
   const opens = [panel.drawOnce(), drawAfter(panel, FRAME_MS), drawAfter(panel, SLIDE_MS * 2)].map(lefts)
   expect(opens).toEqual([
     [
@@ -94,7 +96,7 @@ test('a page opens from the right over the page it came from, and back takes it 
 
 test('back partway through a slide turns the same two pages round', async () => {
   const panel = await measuredOn(LEAD)
-  panel.click(nameOn(panel.paint(), WORKER))
+  openFromAsk(panel, WORKER)
   panel.paint()
   const partway = drawAfter(panel, FRAME_MS)
   const boxes = pagesOn(partway).map(page => page.box)
@@ -110,14 +112,14 @@ test('back partway through a slide turns the same two pages round', async () => 
 
 test('a page opened while another slides out comes in over it, and the other still leaves', async () => {
   const panel = await measuredOn(LEAD)
-  panel.click(nameOn(panel.paint(), WORKER))
+  openFromAsk(panel, WORKER)
   panel.paint()
   drawAfter(panel, SLIDE_MS * 2)
   pressOnTop(panel, panel.paint(), 'back')
   panel.paint()
-  const back = drawAfter(panel, FRAME_MS)
+  drawAfter(panel, FRAME_MS)
   later(SLIDE_MS / 2)
-  panel.click(nameOn(back, SAME_ID))
+  openFromAsk(panel, SAME_ID)
   panel.paint()
   expect(lefts(drawAfter(panel, FRAME_MS))).toEqual([
     [LEAD.address, -WIDTH / 4],
@@ -140,7 +142,7 @@ const listOf = (page: Painted) => {
 }
 
 const reopened: Record<string, { title: string; open: (panel: Panel) => void }> = {
-  'a session': { title: WORKER.address, open: panel => panel.click(nameOn(panel.paint(), WORKER)) },
+  'a session': { title: WORKER.address, open: panel => openFromAsk(panel, WORKER) },
   Help: { title: 'Help', open: panel => panel.click(found(pageOf(panel.paint(), LEAD.address), 'help')) },
 }
 
@@ -179,7 +181,7 @@ test('a page leaves with the reply typed on it, and still has the draft when it 
   expect([panel.drawOnce(), drawAfter(panel, FRAME_MS)].map(isDrawnOn)).toEqual([true, true])
   await panel.settle()
   drawAfter(panel, SLIDE_MS * 2)
-  panel.click(nameOn(panel.paint(), WORKER))
+  openFromAsk(panel, WORKER)
   panel.paint()
   drawAfter(panel, SLIDE_MS * 2)
   await panel.settle()
@@ -203,7 +205,7 @@ test('a page turned back to partway keeps the height of its own list', async () 
 
 test('a press on a page that leaves reaches none of its buttons', async () => {
   const panel = await measuredOn(LEAD)
-  panel.click(nameOn(panel.paint(), WORKER))
+  openFromAsk(panel, WORKER)
   panel.paint()
   const root = drawAfter(panel, FRAME_MS)
   const isPressStopped = (name: string) => {
@@ -221,7 +223,7 @@ test('a slide draws only the rows in view, and the rest once it ends', async () 
   const list = allOf(panel.paint()).find(n => n.id === 'inbox-list')
   Object.assign(list?.scroll ?? {}, { viewport: 100, content: 6_000 })
   panel.panel.scroll?.read()
-  panel.click(nameOn(panel.paint(), WORKER))
+  panel.click(found(pageOf(panel.paint(), LEAD.address), 'help'))
   panel.paint()
   drawAfter(panel, SLIDE_MS * 2)
   pressOnTop(panel, panel.paint(), 'back')
@@ -243,7 +245,7 @@ test('a slide draws only the rows in view, and the rest once it ends', async () 
 
 test('a pane that nobody sees ends a slide, and none plays as it comes back', async () => {
   const panel = await measuredOn(LEAD)
-  panel.click(nameOn(panel.paint(), WORKER))
+  openFromAsk(panel, WORKER)
   let onReturn: unknown = null
   await changedWhileHidden(
     panel,
@@ -255,7 +257,7 @@ test('a pane that nobody sees ends a slide, and none plays as it comes back', as
 
 test('a slide whose first draw Herdr stops starts with the next draw, from its start', async () => {
   const panel = await measuredOn(LEAD)
-  panel.click(nameOn(panel.paint(), WORKER))
+  openFromAsk(panel, WORKER)
   const { leaving } = panel.panel.steps.onScreen ?? {}
   if (leaving === undefined) throw new Error('no page is on screen')
   const { els } = leaving
@@ -279,7 +281,7 @@ test('a slide whose first draw Herdr stops starts with the next draw, from its s
 
 test('no row of the page that leaves is drawn again as it slides', async () => {
   const panel = await measuredOn(LEAD)
-  panel.click(nameOn(panel.paint(), WORKER))
+  openFromAsk(panel, WORKER)
   panel.drawOnce()
   const { shows } = panel.panel.steps as unknown as { shows: Map<string, unknown> }
   const left = new Set(panel.panel.steps.onScreen?.rows.map(row => row.key).filter(key => key.startsWith('page 0 ')))
@@ -295,11 +297,11 @@ test('no row of the page that leaves is drawn again as it slides', async () => {
 const swaps: Record<string, (panel: Panel) => Promise<void> | void> = {
   'with reduced motion on': panel => {
     panel.panel.reducedMotion.isOn = true
-    panel.click(nameOn(panel.paint(), WORKER))
+    openFromAsk(panel, WORKER)
   },
   'before the pane is measured': panel => {
     panel.panel.paneWidth = Infinity
-    panel.click(nameOn(panel.paint(), WORKER))
+    openFromAsk(panel, WORKER)
   },
   'when the person goes to its terminal': panel => goTo(panel, WORKER),
 }

@@ -11,6 +11,7 @@ import type { HerdrOpened } from '../../core/remote/herdr-open'
 import { isTabOpen } from '../../core/runtime/mcp-tab'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { viewedTab } from '../../core/runtime/remote-viewers'
+import { turnSeen } from '../../core/runtime/session-presence'
 import { statusChanged } from '../../core/runtime/session-status'
 import { placed } from '../../core/runtime/session-turns'
 import { screenTabOf } from '../../core/view/tabs'
@@ -210,6 +211,8 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
         if (activation.agyPath !== null && x.agyPath !== activation.agyPath) x = { ...x, agyPath: activation.agyPath }
         const turnProcess = x.presence.isTurnRunning ? activation.process : undefined
         if (isRootHook && x.turnProcess !== turnProcess) x = { ...x, turnProcess }
+        // The agy CLI records no stop, so a turn of its own can never be told from one the person stopped.
+        if (isDesktop && isRootHook && !x.isCommandTurn) x = turnSeen(x, null, now())
         if (isCommand && stepsBeforeTurn !== null) x = { ...x, turnStartStep: stepsBeforeTurn }
         // Claimed before the publish below, so the open at the first ask never runs in the command's hook too.
         if (!isDesktop && isCommand && !x.herdrPanelOpened) {
