@@ -112,18 +112,18 @@ export function buttonEl(
         ? shaped.border_color(t.input).text_color(t.foreground)
         : shaped.text_color(t.muted)
   if (b.isSpent) return timedEl(inTone, 0, LEAVE_FADE_MS)
-  const styled = runsOutAt === undefined ? inTone : timedEl(inTone, 1, 0)
-  if (isInert) return styled
+  const shownEl = (el: Element) => (runsOutAt === undefined ? el : timedEl(el, 1, 0))
+  if (isInert) return shownEl(inTone)
   const live =
     b.emphasis === 'primary'
-      ? styled
+      ? inTone
           .hover(s => s.bg(filledHoverOf(t)).border_color(filledHoverOf(t)))
           .active(s => s.bg(filledPressedOf(t)).border_color(filledPressedOf(t)))
       : b.emphasis === 'normal'
-        ? styled.hover(s => s.bg(t.hover)).active(s => s.bg(pressedFillOf(t)))
-        : styled.hover(s => s.text_color(t.foreground)).active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
+        ? inTone.hover(s => s.bg(t.hover)).active(s => s.bg(pressedFillOf(t)))
+        : inTone.hover(s => s.text_color(t.foreground)).active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
 
-  return live.on_click((e, cx) => {
+  return shownEl(live).on_click((e, cx) => {
     cx.stop_propagation()
     // The first click of a multiple click may have moved this button under the pointer.
     const isSecondClick = e.click_count > 1

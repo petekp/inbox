@@ -1,5 +1,5 @@
 /** What shares a settled row's result line, in the look's own unit: the button's width, the gap before it and the least a result keeps beside it. */
-export type SettledLineSizes = { button: number; gap: number; minResult: number }
+type SettledLineSizes = { button: number; gap: number; minResult: number }
 
 /**
  * Where a settled row draws the Cancel or Undo that takes its press back: at the end of the result's line, in the ages'
