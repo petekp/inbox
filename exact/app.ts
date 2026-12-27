@@ -1,6 +1,7 @@
 import { loadSavedNavigation, storeNavigation } from './client-navigation'
 /// <reference path="./clipboard.d.ts" />
-import { loadCachedInbox, loadCachedDirectory } from './client-cache'
+import { cachedGoal, loadCachedInbox, loadCachedDirectory } from './client-cache'
+import { planReplies } from './saved-reply-lines'
 import {
   ConnectionError,
   appOlderError,
@@ -11,10 +12,8 @@ import {
   isPermanentDiscoveryRefusal,
 } from './client-connection'
 import {
-  loadSavedDrafts,
+  loadSavedReplies,
   nextRecovery,
-  unsettledReplies,
-  findUnconfirmed,
   settlePending,
   prepareSubmission,
   SubmissionRefusedError,
@@ -143,7 +142,7 @@ const sources: Sources = {
     return { origin, local: isLocalOrigin(origin), known: true }
   },
   planConnection: args => planConnection(args),
-  findUnconfirmed: args => findUnconfirmed(args),
+  planReplies: args => planReplies(args),
   pairDevice: async ([typed], store) => {
     const refused = (error: string) => ({ ok: false, id: '', state: 'refused' as const, error })
     const code = codeDigits(typed)
@@ -339,7 +338,6 @@ const sources: Sources = {
       released: result.released,
     }
   },
-  loadUnsettledReplies: ([session], _store, storage) => unsettledReplies(storage, session),
   loadRecovery: async ([session, active], _store, storage) =>
     nextRecovery(storage, session, active, async pending => {
       const origin = await resolveApi()
@@ -393,7 +391,12 @@ const sources: Sources = {
     await storeNavigation(storage, { selected, search, places, tab, listTop })
     return { ok: true, id: '', state: 'stored', error: '' }
   },
-  loadDrafts: async (_args, _store, storage) => loadSavedDrafts(storage, () => request('/api/sessions')),
+  loadReplies: async (_args, _store, storage) =>
+    loadSavedReplies(
+      storage,
+      () => request('/api/sessions'),
+      async session => cachedGoal(storage, await resolveApi(), session),
+    ),
   saveDrafts: async ([drafts], _store, storage) => {
     await storeDrafts(storage, drafts)
     return { ok: true, id: '', state: 'stored', error: '' }

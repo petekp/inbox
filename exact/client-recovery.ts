@@ -1,7 +1,9 @@
 import { isScopeId } from './view-limits'
 import { isFinalState, record, strings } from './client-view'
 import { submissionId, legacySubmissionId, MAX_REPLY_LENGTH } from './submission-id'
-import type { Args, Storage, Result } from './app.contract.d.ts'
+import type { Storage, Result } from './app.contract.d.ts'
+
+type Drafts = Result<'loadReplies'>['drafts']
 
 const DRAFTS = 'app:/data/drafts.json'
 const PENDING = 'app:/data/pending'
@@ -103,8 +105,15 @@ const queuedReply = (action: Pending) => ({
   revision: action.revision ?? 0,
 })
 
-export async function unsettledReplies(storage: Storage, session: string): Promise<Result<'loadUnsettledReplies'>> {
-  return (await readPending(storage)).filter(p => p.session === session && isKeptReply(p)).map(queuedReply)
+/** The drafts and the replies whose delivery is not confirmed. One read, so neither shows without the other. */
+export async function loadSavedReplies(
+  storage: Storage,
+  directory: () => Promise<unknown>,
+  goalOf: (session: string) => Promise<string>,
+): Promise<Result<'loadReplies'>> {
+  const drafts = await loadSavedDrafts(storage, directory, goalOf)
+
+  return { drafts, sent: (await readPending(storage)).filter(isKeptReply).map(queuedReply) }
 }
 
 export async function nextRecovery(
@@ -163,19 +172,15 @@ export async function settlePending(storage: Storage, id: string, confirmed: boo
   }
 }
 
-function isSubmittedDraft(
-  draft: Result<'loadDrafts'>[number] | undefined,
+/** Whether `draft` holds the exact words `sent` carries. A draft edited after its send does not. */
+export function isSubmittedDraft(
+  draft: Drafts[number] | undefined,
   sent: Pick<Pending, 'draft' | 'text' | 'revision'>,
 ) {
   return draft?.id === sent.draft && draft.text === sent.text && draft.revision === (sent.revision ?? 0)
 }
 
-/** The drafts whose exact words were sent and are not confirmed. A draft edited after its send is not one of them. */
-export function findUnconfirmed([drafts, sent]: Args<'findUnconfirmed'>): Result<'findUnconfirmed'> {
-  return { ids: drafts.filter(d => sent.some(reply => isSubmittedDraft(d, reply))).map(d => d.id) }
-}
-
-async function recoverDrafts(storage: Storage, saved: Result<'loadDrafts'>): Promise<Result<'loadDrafts'>> {
+async function recoverDrafts(storage: Storage, saved: Drafts): Promise<Drafts> {
   let drafts = saved
   for (const action of await readAll(storage)) {
     if (action.settled) {
@@ -211,7 +216,7 @@ async function recoverDrafts(storage: Storage, saved: Result<'loadDrafts'>): Pro
   return drafts
 }
 
-export async function storeDrafts(storage: Storage, drafts: Result<'loadDrafts'>) {
+export async function storeDrafts(storage: Storage, drafts: Drafts) {
   const eligible = new Set(seenSettled.get(storage))
   await storage.fs.atomicWriteFile(DRAFTS, new TextEncoder().encode(JSON.stringify(drafts)))
   if (eligible.size === 0) return
@@ -230,7 +235,7 @@ export async function storeDrafts(storage: Storage, drafts: Result<'loadDrafts'>
   }
 }
 
-export async function discardSavedDraft(storage: Storage, draft: string, drafts: Result<'loadDrafts'>) {
+export async function discardSavedDraft(storage: Storage, draft: string, drafts: Drafts) {
   for (const action of await readAll(storage)) {
     if (action.draft === draft)
       await storage.fs.atomicWriteFile(`${PENDING}/${action.journal}.discarded`, new Uint8Array())
@@ -317,7 +322,8 @@ async function prepare(
 export async function loadSavedDrafts(
   storage: Storage,
   directory: () => Promise<unknown>,
-): Promise<Result<'loadDrafts'>> {
+  goalOf: (session: string) => Promise<string> = async () => '',
+): Promise<Drafts> {
   let value: unknown = []
   try {
     const bytes = await storage.fs.readFile(DRAFTS)
@@ -330,13 +336,21 @@ export async function loadSavedDrafts(
     !value.every(d => record(d) && strings(d, ['id', 'row', 'session', 'title', 'key', 'text']))
   )
     throw new Error('Saved replies could not be read.')
-  const saved = value.map(d => ({
-    ...d,
-    revision: Number.isSafeInteger(d.revision) && d.revision >= 0 ? d.revision : 0,
-    version: typeof d.version === 'string' ? d.version : '',
-    start: typeof d.start === 'string' ? d.start : '',
-  }))
-  const drafts = await recoverDrafts(storage, saved as Result<'loadDrafts'>)
+  const startOf = async (d: Record<string, unknown>) => {
+    if (typeof d.start === 'string') return d.start
+    const goal = d.row === 'goal' ? await goalOf(String(d.session)) : ''
+
+    return d.text === goal ? goal : ''
+  }
+  const saved = await Promise.all(
+    value.map(async d => ({
+      ...d,
+      revision: Number.isSafeInteger(d.revision) && d.revision >= 0 ? d.revision : 0,
+      version: typeof d.version === 'string' ? d.version : '',
+      start: await startOf(d),
+    })),
+  )
+  const drafts = await recoverDrafts(storage, saved as Drafts)
   const validSessionOrScope = (id: string) => /^[a-f0-9]{64}$/.test(id) || isScopeId(id)
   const legacy = drafts.filter(d => !validSessionOrScope(d.session))
   if (!legacy.length) return drafts

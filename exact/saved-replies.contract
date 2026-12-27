@@ -1,26 +1,25 @@
 use rowBgFade, rowEntry, rowExit, rowLayout, textPillInset, centeredMarkLeft from "./motion.contract"
-use Draft from "./model.contract"
+use SavedReplyLine from "./model.contract"
 
 component SavedReplies
   props
     reduced: bool
     compact: bool
-    drafts: Draft[]
-    unconfirmed: string[]
+    lines: SavedReplyLine[]
     onOpen: action
   view
-    if drafts.length > 0
+    if lines.length > 0
       section display="flex" flex-direction="column" padding="8px 0 12px 0" testId="saved-replies" animation=rowEntry(reduced, true) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced)
         row gap=6 align-items="baseline" padding=`0 16px 4px ${16 + centeredMarkLeft()}px`
           text "Saved replies" role="heading" aria-level=2 font-size=(compact ? 13 : 14) font-weight=600 color="ink.primary"
-          text `${drafts.length}` font-size=(compact ? 13 : 14) color="ink.muted" font-variant-numeric="tabular-nums"
-        for d in drafts key=d.id
+          text `${lines.length}` font-size=(compact ? 13 : 14) color="ink.muted" font-variant-numeric="tabular-nums"
+        for line in lines key=line.id
           column padding="6px 16px 6px 40px"
-            button press=onOpen(d.id) appearance="none" background-color="transparent" border-width=0 border-radius=5 padding=`0 ${textPillInset(1)}px` margin=`0 ${textPillInset(-1)}px` width=`calc(100% + ${textPillInset(2)}px)` box-sizing="border-box" text-align="left" color="ink.primary" min-height=(compact ? 24 : 36) transition=rowBgFade(reduced) testId=`draft-${d.id}`
+            button press=onOpen(line.draft) appearance="none" background-color="transparent" border-width=0 border-radius=5 padding=`0 ${textPillInset(1)}px` margin=`0 ${textPillInset(-1)}px` width=`calc(100% + ${textPillInset(2)}px)` box-sizing="border-box" text-align="left" color="ink.primary" min-height=(compact ? 24 : 36) transition=rowBgFade(reduced) testId=`draft-${line.id}`
               :hover
                 background-color="transparent"
               :active
                 background-color="surface.pressed"
               column width="100%"
-                text d.title line-clamp=2 text-overflow="ellipsis"
-                text `${unconfirmed.includes(d.id) ? "Not confirmed yet" : "Not sent"}: ${d.text}` color="ink.muted" line-clamp=1 text-overflow="ellipsis"
+                text line.title line-clamp=2 text-overflow="ellipsis"
+                text `${line.isSent ? "Not confirmed yet" : "Not sent"}: ${line.text}` color="ink.muted" line-clamp=1 text-overflow="ellipsis"

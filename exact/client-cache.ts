@@ -192,6 +192,14 @@ export async function loadCachedInbox(
   }
 }
 
+/** The goal a session's last loaded Inbox shows, or '' when none was saved. */
+export async function cachedGoal(storage: Storage, origin: string, session: string): Promise<string> {
+  const { views } = await stateFor(storage, origin).loaded
+  const view = views.find(v => v.key === session)
+
+  return view?.statusActions.find(action => action.action === 'type-goal')?.text ?? ''
+}
+
 export async function loadCachedDirectory(
   storage: Storage,
   origin: string,

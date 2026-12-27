@@ -269,7 +269,7 @@ shape Draft
   start: string
   text: string
 
-fn hasUnsentText(d: Draft): bool = d.text.trim() != "" and d.text != d.start
+fn hasText(d: Draft): bool = d.text.trim() != ""
 fn firstId(rows: Row[]): string = match first(rows) { case some(r) => r.id, case none => "" }
 fn draftFor(drafts: Draft[], id: string): Draft = match first(drafts.filter(d => d.id == id)) { case some(d) => d, case none => Draft(revision=0, id="", row="", session="", title="", key="", version="", start="", text="") }
 fn rowVersionOf(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => r.version, case none => "" }
@@ -374,7 +374,7 @@ shape ConnectionInput
   dirFailMessage: string
   lastDirReason: string
   lastDirMessage: string
-  draftsFailed: bool
+  repliesFailed: bool
   verifiedSession: string
   foregroundReconnecting: bool
   retryStep: number
@@ -408,8 +408,28 @@ shape QueuedReply
   draft: string
   text: string
 
-shape UnconfirmedDrafts
-  ids: string[]
+shape SavedReplies
+  drafts: Draft[]
+  sent: QueuedReply[]
+
+shape SavedReplyLine
+  id: string
+  draft: string
+  title: string
+  text: string
+  isSent: bool
+
+shape ReplyInput
+  drafts: Draft[]
+  sent: QueuedReply[]
+  session: string
+  openDraft: string
+  isDeliveryStuck: bool
+  settledRows: string[]
+
+shape ReplyPlan
+  lines: SavedReplyLine[]
+  sessions: string[]
 
 shape Recovery
   revision: number
@@ -539,7 +559,7 @@ shape VisualFrame
 
 fn expandedRow(rows: Row[], picked: string, collapsed: string[]): string = collapsed.includes(picked) ? "" : picked != "" ? picked : firstId(rows.filter(r => r.waiting and not collapsed.includes(r.id)))
 fn hasOpenRow(inbox: Inbox, id: string): bool = inbox.asks.concat(inbox.findings).filter(r => r.id == id and r.state != "settled").length > 0
-fn hasSettledRow(inbox: Inbox, id: string): bool = inbox.asks.concat(inbox.findings).filter(r => r.id == id and r.state == "settled").length > 0
+fn settledRows(inbox: Inbox): string[] = inbox.asks.concat(inbox.findings).filter(r => r.state == "settled").map(r => r.id)
 
 shape LegendLine
   id: string

@@ -1,7 +1,7 @@
 use rowLayout from "./motion.contract"
 use HelpPane from "./help-pane.contract"
 use PrPane from "./pr-pane.contract"
-use HelpInfo, hasOpenRow, hasSettledRow, VisualFrame, Inbox, Draft from "./model.contract"
+use HelpInfo, VisualFrame, Inbox, SavedReplyLine from "./model.contract"
 use InboxHeader from "./inbox-header.contract"
 use StatusPane from "./status-pane.contract"
 use InboxRows from "./inbox-rows.contract"
@@ -34,7 +34,7 @@ component InboxBody
     contentId: string
     top: number
     matching: bool
-    draftsLoaded: bool
+    isReadingReplies: bool
     connection: string
     readError: string
     actionError: string
@@ -53,8 +53,8 @@ component InboxBody
     isGoalSending: bool
     disconnected: bool
     busy: bool
-    saved: Draft[]
-    unconfirmed: string[]
+    saved: SavedReplyLine[]
+    isReplyDetached: bool
     replyOpen: bool
     goalReply: bool
     replyRow: string
@@ -75,13 +75,13 @@ component InboxBody
       InboxHeader(banners=(matching ? inbox.banners : []), busy=busy or disconnected, onAction=onChoose, connection=connection, canRetry=canRetry, onRetry=onRetry, disconnected=disconnected, readOnly=matching and inbox.readOnly, wideWeb=wideWeb, readError=readError, mutationError=actionError, receiptError=receiptError, tab=tab)
       column -exact-layout-transition=rowLayout(reduced)
         if not helpShown
-          SavedReplies(reduced=reduced, compact=compact, drafts=saved, unconfirmed=unconfirmed, onOpen=onOpen)
-        if not helpShown and replyOpen and (not matching or goalReply or not (hasOpenRow(inbox, replyRow) or hasSettledRow(inbox, replyRow)))
+          SavedReplies(reduced=reduced, compact=compact, lines=saved, onOpen=onOpen)
+        if not helpShown and replyOpen and (not matching or goalReply or isReplyDetached)
           ReplyPane(discardLabel=discardLabel, hint=(goalReply and inbox.statusGoalHint != "" ? inbox.statusGoalHint : "Your reply"), reduced=reduced, goalReply=goalReply, detached=true, submitLabel=(goalReply and inbox.statusSubmitLabel != "" ? inbox.statusSubmitLabel : sendLabel), title=replyTitle, draft=replyText, canSend=canSend, canDiscard=not busy, message=replyMessage, tab=tab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
         column -exact-layout-transition=rowLayout(reduced)
           if helpShown
             HelpPane(info=helpInfo, loading=helpLoading, failed=helpFailed, reduced=reduced, wideWeb=wideWeb)
-          else if not matching or not draftsLoaded
+          else if not matching or isReadingReplies
             if readError == ""
               row gap=8 align-items="center" padding="16px"
                 progress aria-label="Loading Inbox"
