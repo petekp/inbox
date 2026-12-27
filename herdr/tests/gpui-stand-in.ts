@@ -87,6 +87,7 @@ export const focusTerminal = (address: string, tab = 'tab1') => {
 type ExtraTerminal = {
   address: string
   parent?: string | null
+  cwd?: string
   labels: Record<string, string>
   program: { name: string; shell: boolean }
   state?: string

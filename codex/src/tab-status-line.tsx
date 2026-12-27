@@ -2,8 +2,9 @@ import { Icon, RowActions } from './row-actions'
 import { seenWorkIds, STATUS_TEXT_LINES } from '../../core/view/status-page'
 import { mergedLine, textLevelOf } from '../../core/view/status-page-parts'
 import { GOAL_KEYS_ID, statusKeyPlan } from '../../core/view/status-keys'
-import { COUNTS_GAP, COUNTS_LABEL, countWords, hasTreeDown } from '../../core/view/status-folds'
+import { hasTreeDown } from '../../core/view/status-folds'
 import { statusRowPads } from '../../core/view/status-gaps'
+import { ITEM_GAP_PT, LIST_GAP_PT } from '../../core/view/layout'
 import type { StatusKey } from '../../core/view/status-keys'
 import type { StatusRow } from '../../core/view/status-page'
 import { tabState } from './tab-state'
@@ -17,7 +18,7 @@ import { outOn } from './tab-press'
 import { pulseInStep, markClassOf, MarkGlyph } from './tab-parts'
 import { connectorClass, connectorMotion, isLeavingLine, lineMotion, rowsUnder } from './tab-line-steps'
 import { useContext } from 'preact/hooks'
-import { FoldedRows, foldedRowMotion } from './tab-counts-fold-steps'
+import { FoldedRows, foldedRowMotion } from './tab-work-fold-steps'
 import { padsWithoutLeaving } from '../../core/view/leave-hold'
 
 let measuring: CanvasRenderingContext2D | null | undefined
@@ -121,11 +122,13 @@ export function StatusLine({
   motion,
   under,
   pad,
+  isAboveFold = false,
 }: {
   row: StatusRow
   motion?: string
   under?: string[]
   pad?: RowPad | undefined
+  isAboveFold?: boolean
 }) {
   const drawnFolded = useContext(FoldedRows)
   const rowStyle = { ...depthStyle(row), ...pad }
@@ -208,11 +211,11 @@ export function StatusLine({
         <div class="content tight muted">{row.text}</div>
       </div>
     )
-  if (row.kind === 'counts') {
+  if (row.kind === 'work-fold') {
     const isUnfolded = tabState.ui.statusUnfolded.includes(row.id)
     const fold = foldMotion(row.id)
     const folded = drawnFolded[row.id]
-    const chevron = <Icon name={isUnfolded ? 'down' : 'right'} />
+    const lastSpace = row.text.lastIndexOf(' ') + 1
 
     return (
       <div class="fold-block" style={pad} {...lineMotion(motion)}>
@@ -223,31 +226,16 @@ export function StatusLine({
             data-fold={fold}
             onClick={e => clickFold(e, isUnfolded, () => toggleStatusFold(row.id))}
           >
-            {row.counts.map((c, n) => {
-              const isLast = n === row.counts.length - 1
-              const unit = (
-                <>
-                  <span class={markClassOf(c.tone, false)}>
-                    <MarkGlyph text={c.mark} />
-                  </span>
-                  {countWords(c)}
-                  {isLast ? chevron : null}
-                </>
-              )
-
-              return (
-                <span key={n}>
-                  {n === 0 ? COUNTS_LABEL : null}
-                  <span class={isLast ? 'fold-end' : undefined}>{unit}</span>
-                  {isLast ? null : COUNTS_GAP}
-                </span>
-              )
-            })}
+            {row.text.slice(0, lastSpace)}
+            <span class="fold-end">
+              {row.text.slice(lastSpace)}
+              <Icon name={isUnfolded ? 'down' : 'right'} />
+            </span>
           </button>
         </div>
         {folded ? (
           <div class="fold-rows" data-motion={`closed-${fold}`}>
-            <FoldRows rows={folded} />
+            <FoldRows rows={folded} isAboveFold={isAboveFold} />
           </div>
         ) : null}
       </div>
@@ -256,7 +244,7 @@ export function StatusLine({
   if (row.kind === 'part')
     return (
       <div class="row part-line" style={pad} {...lineMotion(motion)}>
-        <div class={row.isTitle ? 'part-rule part-title' : 'part-rule'}>{row.text}</div>
+        <div class={row.text ? 'part-rule part-title' : 'part-rule'}>{row.text}</div>
         {row.description ? <div class="muted part-description">{row.description}</div> : null}
       </div>
     )
@@ -270,10 +258,18 @@ export function StatusLine({
   )
 }
 
-/** The rows the counts line opens to, each padded by its neighbors once the rows that leave have gone. */
-function FoldRows({ rows }: { rows: StatusRow[] }) {
+/**
+ * The rows a fold of work opens to, each padded by its neighbors once the rows that leave have gone. The last sits
+ * `item` above a fold that follows, as `statusGaps` sets it.
+ */
+function FoldRows({ rows, isAboveFold }: { rows: StatusRow[]; isAboveFold: boolean }) {
   const isLeaving = isLeavingLine(foldedRowMotion)
-  const pads = rowPads(rows, padsWithoutLeaving(rows, isLeaving, statusRowPads), isLeaving)
+  const padsPt = padsWithoutLeaving(rows, isLeaving, statusRowPads)
+  const lastStaying = rows.findLastIndex(r => !isLeaving(r))
+  const spacedPt = padsPt.map((p, n) =>
+    isAboveFold && n === lastStaying ? { ...p, below: ITEM_GAP_PT - LIST_GAP_PT / 2 } : p,
+  )
+  const pads = rowPads(rows, spacedPt, isLeaving)
 
   return (
     <>

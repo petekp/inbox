@@ -1,0 +1,52 @@
+import { expect, mock } from 'claude-code/testing'
+import { test } from './test-with-timeout'
+import { world } from './hooks-world'
+import { PANE, click } from './hooks-helpers'
+import type { TabsProps } from '../hooks/pane/tabs-client'
+
+const look: 'terminal' | 'desktop' = 'BENCHMARK_SURFACE'
+
+test('Switch between Finds and Asks', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  await $.session.start({ cwd: '/sample', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'inbox', args: 'demo' } as never)
+  const pane = await $.ui.mount({
+    ...PANE,
+    surface: look,
+    props: { ...PANE.props, bodyColumns: look === 'terminal' ? 80 : 120 },
+  })
+  const select = async (id: 'findings' | 'needsYou') => {
+    const start = performance.now()
+    if (look === 'desktop') {
+      const bar = (await pane.find({ key: 'tabs' }))?.props.props as TabsProps | undefined
+      if (!bar) throw Error('Missing desktop tabs')
+      const end = bar.tabs.findIndex(t => t.id === id)
+      if (end < 0) throw Error('Missing desktop tab ' + id)
+      const x = bar.tabs.slice(0, end).reduce((sum, t) => sum + t.width + bar.gap, 0)
+      await click(pane, { x, y: 1, in: 'tabs' })
+    } else await pane.press({ key: 'tab-' + id })
+    await clock.settle()
+    const elapsed = performance.now() - start
+    const elements = [
+      ...(await pane.findAll({ type: 'Text' })),
+      ...(await pane.findAll({ type: 'Button' })),
+      ...(await pane.findAll({ type: 'Client' })),
+    ]
+    return { elapsed, items: elements.map(e => [e.key, e.text]) }
+  }
+  const sample = async () => {
+    const finds = await select('findings')
+    const asks = await select('needsYou')
+    return { elapsed: finds.elapsed + asks.elapsed, items: [finds.items, asks.items] }
+  }
+  const result = (await sample()).items
+  expect(result[0]).not.toEqual(result[1])
+  const times = []
+  for (let i = 0; i < 9; i++) {
+    const run = await sample()
+    expect(run.items).toEqual(result)
+    times.push(run.elapsed)
+  }
+  console.log('INBOX_BENCHMARK ' + JSON.stringify({ times, result }))
+})

@@ -22,7 +22,7 @@ import { isHeldSend } from '../view/pressed'
 import { isCancelOfHeld } from '../view/press-preconditions'
 import { NO_HOLDS } from '../view/timing'
 import { drawnPreconditions, drawnVersions, missingCheck, rowUnchanged } from '../view/press-preconditions'
-import { canonical, PRESS_LIFETIME_MS, refusal, rowFields, rowVersion } from '../domain/preconditions'
+import { canonical, PRESS_LIFETIME_MS, refusal, rowFieldReader, rowFields, rowVersion } from '../domain/preconditions'
 import type { Precondition } from '../domain/preconditions'
 
 export type RemoteCommand = {
@@ -44,7 +44,7 @@ const OUTCOME_RESERVE_BYTES = 4096
 
 class StaleCommandError extends Error {}
 
-const remoteFields = (s: Session, id: string): unknown[] =>
+const remoteFields = (s: Session, id: string, read = (key: string) => rowFields(s, key)): unknown[] =>
   id === 'session'
     ? [s.stop, s.presence.turnsStarted, s.presence.isTurnRunning, s.lastActions.session ?? null]
     : isPrRowId(id)
@@ -54,7 +54,7 @@ const remoteFields = (s: Session, id: string): unknown[] =>
           s.ledger.prOrder,
           Object.fromEntries(Object.entries(s.lastActions).filter(([key]) => isPrRowId(key))),
         ]
-      : rowFields(s, id)
+      : read(id)
 
 async function digestText(text: string): Promise<string> {
   const subtle = crypto.subtle
@@ -67,9 +67,19 @@ async function digestText(text: string): Promise<string> {
 
 const ROW_DIGEST_PREFIX = 'row-sha256-v2:'
 
+async function digestRow(fields: unknown[]): Promise<string> {
+  return ROW_DIGEST_PREFIX + (await digestText(canonical(fields)))
+}
+
 /** A companion's row version: a SHA-256 of the same `rowFields` a look's `rowVersion` hashes. */
 export async function remoteRowDigest(s: Session, id: string): Promise<string> {
-  return ROW_DIGEST_PREFIX + (await digestText(canonical(remoteFields(s, id))))
+  return digestRow(remoteFields(s, id))
+}
+
+export async function remoteRowDigests(s: Session, ids: ReadonlySet<string>): Promise<Map<string, string>> {
+  const read = rowFieldReader(s, ids)
+  const versions = Array.from(ids, async id => [id, await digestRow(remoteFields(s, id, read))] as const)
+  return new Map(await Promise.all(versions))
 }
 
 export const isRemoteRowDigest = (value: string): boolean =>

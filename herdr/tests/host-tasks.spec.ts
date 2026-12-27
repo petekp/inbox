@@ -281,6 +281,7 @@ test('a look check or folder watch Herdr stopped blocks its next start only for 
   const tasks = new HostTasks()
   const { cx, tick } = contextOn(tasks)
   let watches = 0
+  let stopped = 0
   let checks = 0
   const look = {
     page: { entry: null, load() {}, viewCache: { prepare() {}, turnAges() {} } },
@@ -296,7 +297,7 @@ test('a look check or folder watch Herdr stopped blocks its next start only for 
   }
   const watchFolder = () => {
     watches += 1
-    return new Promise<readonly string[]>(() => {})
+    return Object.assign(new Promise<readonly string[]>(() => {}), { cancel: () => stopped++ })
   }
   try {
     setSystemTime(0)
@@ -312,7 +313,7 @@ test('a look check or folder watch Herdr stopped blocks its next start only for 
     tick(1_000)
     tick(REREAD_MS)
     await settle()
-    expect([checks, watches]).toEqual([2, 2])
+    expect([checks, watches, stopped]).toEqual([2, 2, 1])
     const live = new HostTasks(false)
     const liveCx = contextOn(live)
     let cancels = 0

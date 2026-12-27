@@ -249,7 +249,16 @@ export function follow(ui: UiState, view: SessionView, added: Partial<Record<Tab
   if (!isFollowing || !isShownEmpty(ui, view, tab)) return withCommands({ ...ui, heldArrivals: {} })
   const all = merged(ui.heldArrivals, added)
   const arrivals = Object.fromEntries(
-    ROW_TAB_IDS.map(t => [t, all[t].filter(id => tabWaits(ui, view, t).some(r => r.id === id && r.isWaiting))]),
+    ROW_TAB_IDS.map(t => {
+      const candidates = all[t]
+      if (!candidates.length) return [t, candidates]
+      const waiting = new Set(
+        tabWaits(ui, view, t)
+          .filter(row => row.isWaiting)
+          .map(row => row.id),
+      )
+      return [t, candidates.filter(id => waiting.has(id))]
+    }),
   ) as Record<Tab, string[]>
   if (isListInUse(ui, now)) return withCommands({ ...ui, heldArrivals: arrivals })
   const to = followTo(ARRIVAL_TABS, tab, true, arrivals)

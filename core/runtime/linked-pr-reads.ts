@@ -16,14 +16,14 @@ export function linkedPrReads(read: (id: string) => Promise<TabLinks>, fetchPrsN
 
   /** Notes the untried PRs `s` shows as asked for, and says whether any was not yet. */
   function ask(id: string, s: TabLinks): boolean {
-    const asked = askedFor.get(id) ?? new Set<string>()
-    askedFor.set(id, asked)
-    const { views, unread = {} } = s.prViews
-    for (const ref of asked) if (ref in views || ref in unread) asked.delete(ref)
-    const fresh = untriedPrs(s).filter(ref => !asked.has(ref))
-    for (const ref of fresh) asked.add(ref)
-
-    return fresh.length > 0
+    const previous = askedFor.get(id)
+    const current = untriedPrs(s)
+    if (current.length === 0) {
+      askedFor.delete(id)
+      return false
+    }
+    askedFor.set(id, new Set(current))
+    return current.some(ref => !previous?.has(ref))
   }
 
   /** Each session's reads run one at a time, in the order the saves came. */
@@ -33,14 +33,17 @@ export function linkedPrReads(read: (id: string) => Promise<TabLinks>, fetchPrsN
       isHeardAgain.add(id)
       return current
     }
-    const run = (async () => {
-      do {
-        isHeardAgain.delete(id)
-        await read(id)
-          .then(s => ask(id, s) && fetchPrsNow(id))
-          .catch(() => undefined)
-      } while (isHeardAgain.has(id))
-    })().finally(() => reading.delete(id))
+    const run = Promise.resolve().then(async () => {
+      try {
+        do {
+          isHeardAgain.delete(id)
+          const state = await read(id).catch(() => null)
+          if (state && ask(id, state)) fetchPrsNow(id)
+        } while (isHeardAgain.has(id))
+      } finally {
+        reading.delete(id)
+      }
+    })
     reading.set(id, run)
 
     return run

@@ -21,9 +21,14 @@ import { ANTIGRAVITY } from './texts'
 const POLL_MS = 3_000
 export const DESKTOP_SETTLE_WINDOW_MS = SETTLED_MS + 2 * POLL_MS
 
+/** What the view says about the server that built it. */
+export type ServerAbout = Pick<
+  McpTabView,
+  'serverBuild' | 'isNextBuild' | 'serverLoadError' | 'isPluginFolderGone' | 'isRestartNeeded'
+>
+
 type DesktopMeta = {
-  build?: string
-  isNextBuild?: boolean
+  about: ServerAbout
   isFetchingPrs: boolean
   isGhMissing: boolean
   devPage: string
@@ -56,8 +61,7 @@ export function buildDesktopView(
     source: { session, holds, inputs },
     thread: id,
     devPage: meta.devPage,
-    ...(meta.build ? { serverBuild: meta.build } : {}),
-    ...(meta.isNextBuild ? { isNextBuild: true } : {}),
+    ...meta.about,
     isFetchingPrs: !isDemo && meta.isFetchingPrs,
     isGhMissing: !isDemo && meta.isGhMissing,
     supportsResume: true,
@@ -65,15 +69,9 @@ export function buildDesktopView(
   }
 }
 
-export function blankDesktopView(
-  now: number,
-  devPage: string,
-  build?: string,
-  isNextBuild?: boolean,
-): McpTabView<AgyState> {
+export function blankDesktopView(now: number, devPage: string, about: ServerAbout): McpTabView<AgyState> {
   return buildDesktopView(emptyAgyState(''), '', now, NO_HOLDS, false, {
-    build,
-    isNextBuild,
+    about,
     isFetchingPrs: false,
     isGhMissing: false,
     devPage,
@@ -85,14 +83,12 @@ export function makeDesktopDemo({
   now,
   comparePage,
   currentPage,
-  build,
-  isNextBuild,
+  about,
 }: {
   now: () => number
   comparePage: string
   currentPage: () => Promise<string>
-  build?: string
-  isNextBuild?: boolean
+  about: () => ServerAbout
 }) {
   const demos = new Map<string, AgyState>()
 
@@ -107,8 +103,7 @@ export function makeDesktopDemo({
 
   const serveDemo = async (id: string, state: AgyState, holds: Holds): Promise<McpTabView<AgyState>> =>
     buildDesktopView(state, id, now(), holds, true, {
-      build,
-      isNextBuild,
+      about: about(),
       isFetchingPrs: false,
       isGhMissing: false,
       devPage: pageName(await currentPage()),

@@ -16,7 +16,7 @@ type KeyMove =
   | { is: 'press'; button: Button }
   | { is: 'help' }
   | { is: 'back' }
-  | { is: 'open'; key: SessionKey }
+  | { is: 'open'; key: SessionKey; line: string }
   | { is: 'tab'; tab: ShownTab }
   | { is: 'leave' }
   | { is: 'show-selected' }
@@ -79,7 +79,7 @@ export function keyMove(
   }
   if (key === 'enter') {
     const stop = blocks.find(b => isKeyStop(b) && b.isSelected)
-    return stop && 'opens' in stop && stop.opens ? onShown(stop, { is: 'open', key: stop.opens }) : null
+    return stop && 'opens' in stop && stop.opens ? onShown(stop, { is: 'open', key: stop.opens, line: stop.id }) : null
   }
   if (key === COLLAPSE_KEY && selected?.isSelectable)
     return onShown(selected, event({ type: 'collapse', id: selected.id, isCollapsed: !selected.isCollapsed }))

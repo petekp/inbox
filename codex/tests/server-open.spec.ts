@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
 import type { View } from '../src/core'
 import { makeServer } from '../src/server'
 import { PRESS_TIMEOUT_MS } from '../../core/view/session-view'
-import { readState, statePath, updateState } from '../src/state'
+import { readState, updateState } from '../src/state'
 import { tempDir } from './helpers'
-import { setup } from './server-fixtures'
+import { blockSessionWrites, setup } from './server-fixtures'
 
-test('a local Open does not run when its press could not be saved', async () => {
+test('a local Open does not run when its press could not be saved', async t => {
   const { dir } = await setup(0)
   const root = tempDir()
   writeFileSync(join(root, 'notes.md'), '# Notes')
@@ -31,7 +31,7 @@ test('a local Open does not run when its press could not be saved', async () => 
       ],
     },
   }))
-  mkdirSync(`${statePath(dir, 's1')}.${process.pid}.tmp`)
+  blockSessionWrites(t, dir)
   const calls: string[][] = []
   const handle = makeServer({
     comparePage: '/plugin/dist/compare-page.html',

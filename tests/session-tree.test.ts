@@ -6,6 +6,7 @@ import {
   compareSummaryAsks,
   hasLiveSession,
   herdrSessionTitle,
+  nameUnderSession,
   parseScopeKey,
   resolveScope,
   scopeKeyOf,
@@ -364,4 +365,12 @@ test('a tab with one session beside a shell split names it by the tab, and a tab
   expect(nameIn([agent('s1'), shell, unsafeId])).toBe('Web App')
   expect(nameIn([agent('s1'), agent('s2'), shell])).toBe('Auth Fix')
   expect(nameIn([agent('s1'), agentWithoutInbox])).toBe('Auth Fix')
+})
+
+test('a delegate named after the session above it shows its own part of the name', () => {
+  expect(nameUnderSession('inbox [0.11.0 live pass]', ['Inbox'])).toBe('0.11.0 live pass')
+  expect(nameUnderSession('inbox [0.11.0 live pass]', ['harbor', 'inbox'])).toBe('0.11.0 live pass')
+  expect(nameUnderSession('inbox [0.11.0 live pass]', ['harbor'])).toBe('inbox [0.11.0 live pass]')
+  expect(nameUnderSession('inbox [ ]', ['inbox'])).toBe('inbox [ ]')
+  expect(nameUnderSession('inbox', ['inbox'])).toBe('inbox')
 })

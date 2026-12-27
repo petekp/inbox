@@ -2,6 +2,7 @@ import { loadSavedNavigation, storeNavigation } from './client-navigation'
 /// <reference path="./clipboard.d.ts" />
 import { loadCachedInbox, loadCachedDirectory } from './client-cache'
 import {
+  ConnectionError,
   appOlderError,
   classifyHttpFailure,
   classifyTransportFailure,
@@ -11,7 +12,7 @@ import {
 } from './client-connection'
 import {
   loadSavedDrafts,
-  readPending,
+  nextRecovery,
   settlePending,
   prepareSubmission,
   SubmissionRefusedError,
@@ -73,14 +74,14 @@ function resolveApi(forceReset = false): Promise<string> {
 }
 export const grants = `net.fetch ${CONFIGURED_API}\nnet.fetch http://127.0.0.1:8877\nnet.fetch http://localhost:8877\nfs.read app:/data/drafts.json\nfs.write app:/data/drafts.json\nfs.read app:/data/navigation.json\nfs.read app:/data/navigation-v2.json\nfs.write app:/data/navigation-v2.json\nfs.read app:/data/pending\nfs.write app:/data/pending\nfs.read app:/data/views.json\nfs.write app:/data/views.json\nsecret.keep inbox-device-key`
 let deviceStore: Store | null = null
-const viewingTimes = new Map<string, number>()
+let viewing: { session: string; since: number } | null = null
 
 async function request(
   path: string,
   init: RequestInit = {},
-  options: { expectViewSchema?: number } = {},
+  options: { expectViewSchema?: number; origin?: string } = {},
 ): Promise<unknown> {
-  const api = await resolveApi()
+  const api = options.origin ?? (await resolveApi())
   const onLine =
     isLocalOrigin(api) || (typeof navigator === 'object' && 'onLine' in navigator ? navigator.onLine !== false : true)
   let response: Response
@@ -119,6 +120,7 @@ async function request(
 }
 
 type Viewer = {
+  session: string
   id: string
   generation: number
   sequence: number
@@ -128,8 +130,10 @@ type Viewer = {
   shownRows: string[]
   seenAt: number
 }
-const viewers = new Map<string, Viewer>()
+let activeViewer: Viewer | null = null
 let viewerId = ''
+let generation = 0
+const viewerFor = (session: string) => (activeViewer?.session === session ? activeViewer : null)
 
 const sources: Sources = {
   loadApiOrigin: async ([wake]) => {
@@ -162,10 +166,15 @@ const sources: Sources = {
       '',
     )
     try {
-      const value = await request('/api/local', {
-        method: 'POST',
-        body: JSON.stringify({ session, key, row, version, operation }),
-      })
+      const artifactApi = await resolveApi()
+      const value = await request(
+        '/api/local',
+        {
+          method: 'POST',
+          body: JSON.stringify({ session, key, row, version, operation }),
+        },
+        { origin: artifactApi },
+      )
       if (
         !record(value) ||
         value.ok !== true ||
@@ -190,7 +199,6 @@ const sources: Sources = {
         })
       )
         throw new Error('The local action could not be read.')
-      const artifactApi = await resolveApi()
       return {
         ...value,
         effects: value.effects.map(effect => ({
@@ -228,17 +236,16 @@ const sources: Sources = {
   advanceMotion: args => advanceMotion(args),
   heartbeat: async ([session, active, tab, replies, drafted, shownRows, seenAt, clientNow, listActive]) => {
     const hostTab = tab === 'status' ? 'overview' : tab === 'asks' || tab === 'sessions' ? 'needsYou' : tab
-    let releasedCurrent: (typeof viewers extends Map<string, infer V> ? V : never) | undefined
-    for (const [previousSession, previous] of viewers) {
-      const leaving = previous.active && (previousSession !== session || previous.tab !== hostTab || !active)
-      if (!leaving) continue
-      previous.active = false
+    const previous = activeViewer
+    const leaving = previous && (previous.session !== session || previous.tab !== hostTab || !active)
+    if (leaving) {
+      activeViewer = null
+      if (viewing?.session === previous.session && (!active || previous.session !== session)) viewing = null
       previous.sequence += 1
-      if (previousSession === session) releasedCurrent = previous
       await request('/api/viewer', {
         method: 'POST',
         body: JSON.stringify({
-          session: previousSession,
+          session: previous.session,
           id: previous.id,
           generation: previous.generation,
           sequence: previous.sequence,
@@ -254,7 +261,7 @@ const sources: Sources = {
       }).catch(() => undefined)
     }
     if (!active) {
-      const prev = releasedCurrent ?? viewers.get(session)
+      const prev = previous?.session === session ? previous : null
       return {
         enabled: true,
         generation: prev?.generation ?? 0,
@@ -266,9 +273,10 @@ const sources: Sources = {
     }
     if (!viewerId)
       viewerId = `viewer-${Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('')}`
-    let viewer = viewers.get(session)
+    let viewer = viewerFor(session)
     if (!viewer) {
       viewer = {
+        session,
         id: viewerId,
         generation: 0,
         sequence: 0,
@@ -278,15 +286,15 @@ const sources: Sources = {
         shownRows: [],
         seenAt: 0,
       }
-      viewers.set(session, viewer)
+      activeViewer = viewer
     }
     if (active && !viewer.active) {
-      viewer.generation += 1
+      viewer.generation = ++generation
       viewer.startedAt = clientNow
     }
     viewer.active = active
     viewer.tab = hostTab
-    viewer.shownRows = shownRows
+    viewer.shownRows = hostTab === 'overview' ? shownRows : []
     viewer.seenAt = seenAt
     viewer.sequence += 1
     const result = await request('/api/viewer', {
@@ -300,7 +308,7 @@ const sources: Sources = {
         replies,
         drafted,
         tab: hostTab,
-        shownRows: hostTab === 'overview' ? shownRows : [],
+        shownRows: viewer.shownRows,
         seenAt,
         visibleForMs: Math.max(0, clientNow - viewer.startedAt),
         listActive,
@@ -328,35 +336,30 @@ const sources: Sources = {
       released: result.released,
     }
   },
-  loadRecovery: async ([session], _store, storage) => {
-    const kept = await readPending(storage)
-    const pending = kept.filter(p => p.session === session).at(-1)
-    if (!pending) return { id: '', session, key: '', row: '', draft: '', text: '' }
-    const publicRecovery = (p: typeof pending) => ({
-      id: p.id,
-      session: p.session,
-      key: p.key,
-      row: p.row,
-      draft: p.draft,
-      text: p.text,
-    })
-    try {
-      const value = await request('/api/press', {
-        method: 'POST',
-        body: JSON.stringify({
-          session,
-          recover: true,
-          operation: pending.protocol === 2 ? pending.journal : undefined,
-          viewer: pending.viewer,
-          key: pending.key,
-          text: pending.text,
-          shownSince: 0,
-        }),
+  loadRecovery: async ([session, active], _store, storage) =>
+    nextRecovery(storage, session, active, async pending => {
+      const origin = await resolveApi()
+      const value = await request(`/api/receipt?id=${encodeURIComponent(pending.id)}`, {}, { origin }).catch(error => {
+        if (!(error instanceof ConnectionError) || error.status !== 404) throw error
+        return request(
+          '/api/press',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              session,
+              recover: true,
+              operation: pending.protocol === 2 ? pending.journal : undefined,
+              viewer: pending.viewer,
+              key: pending.key,
+              text: pending.text,
+              shownSince: 0,
+            }),
+          },
+          { origin },
+        )
       })
-      if (!isReceipt(value) || value.id !== pending.id) throw new Error('The saved action could not be recovered.')
-    } catch {}
-    return publicRecovery(pending)
-  },
+      return isReceipt(value) && value.id === pending.id ? value.state : ''
+    }),
   forgetPending: async ([id, confirmed], _store, storage) => {
     await settlePending(storage, id, confirmed)
     return { ok: true, id, state: 'stored', error: '' }
@@ -375,10 +378,12 @@ const sources: Sources = {
     const guide = helpLegend()
     return { ...value, keysHeading: guide.keysHeading, keys: guide.keys } as Result<'loadHelp'>
   },
-  loadSessions: async ([session], _store, storage) =>
-    loadCachedDirectory(storage, await resolveApi(), () =>
-      request(`/api/sessions?session=${encodeURIComponent(session)}`),
-    ),
+  loadSessions: async ([session], _store, storage) => {
+    const origin = await resolveApi()
+    return loadCachedDirectory(storage, origin, () =>
+      request(`/api/sessions?session=${encodeURIComponent(session)}`, {}, { origin }),
+    )
+  },
   loadNavigation: (_args, _store, storage) => loadSavedNavigation(storage),
   saveNavigation: async ([selected, search, places, tab, listTop], _store, storage) => {
     await storeNavigation(storage, { selected, search, places, tab, listTop })
@@ -394,8 +399,11 @@ const sources: Sources = {
     return { ok: true, id, state: 'stored', error: '' }
   },
   loadInbox: async ([session, folds, collapsed, collapses, mode], _store, storage) => {
-    const shownSince = viewingTimes.get(session) ?? 0
-    const value = await loadCachedInbox(storage, await resolveApi(), session, () =>
+    if (viewing?.session !== session) viewing = { session, since: 0 }
+    const visit = viewing
+    const shownSince = visit.since
+    const origin = await resolveApi()
+    const value = await loadCachedInbox(storage, origin, session, () =>
       request(
         '/api/view',
         {
@@ -404,25 +412,25 @@ const sources: Sources = {
             schema: VIEW_SCHEMA,
             session,
             since: shownSince,
-            viewer: viewers.get(session)?.id ?? '',
+            viewer: viewerFor(session)?.id ?? '',
             mode,
             folds,
             collapsed,
             collapses,
           }),
         },
-        { expectViewSchema: VIEW_SCHEMA },
+        { expectViewSchema: VIEW_SCHEMA, origin },
       ),
     )
-    if (value.connected && shownSince === 0) viewingTimes.set(session, value.serverNow)
+    if (value.connected && visit.since === 0) visit.since = value.serverNow
     return value
   },
-  press: async ([session, key, text, row, draft, previousId, undo], _store, storage) => {
+  press: async ([session, key, text, row, draft, previousId, undo, revision], _store, storage) => {
     let prepared: Awaited<ReturnType<typeof prepareSubmission>>
     try {
       prepared = await prepareSubmission(
         storage,
-        { session, key, text, row, draft, previousId, undo, viewer: viewers.get(session)?.id },
+        { session, key, text, row, draft, previousId, undo, revision, viewer: viewerFor(session)?.id },
         isUnconfirmedReceipt,
       )
     } catch (error) {
@@ -442,7 +450,7 @@ const sources: Sources = {
                 viewer: prepared.action.viewer,
                 key: prepared.action.key,
                 text: prepared.action.text,
-                shownSince: viewingTimes.get(session) ?? 0,
+                shownSince: viewing?.session === session ? viewing.since : 0,
               }),
             })
       if (!isReceipt(value) || value.id !== id) throw new Error('The local Inbox helper returned an invalid receipt.')
@@ -455,7 +463,7 @@ const sources: Sources = {
   },
   loadReceipt: async ([id]) => {
     const value = await request(`/api/receipt?id=${encodeURIComponent(id)}`)
-    if (!isReceipt(value)) throw new Error('The local Inbox helper returned an invalid receipt.')
+    if (!isReceipt(value) || value.id !== id) throw new Error('The local Inbox helper returned an invalid receipt.')
     return value
   },
 }

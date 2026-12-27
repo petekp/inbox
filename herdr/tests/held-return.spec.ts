@@ -2,13 +2,14 @@ import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 
 import { pressOn } from '../../core/runtime/session-presses'
-import { closedTitleClock, steppedTitleTint } from '../../core/view/arrivals'
+import { closedMarkClock, steppedTitleTint } from '../../core/view/arrivals'
 import { withLasts } from '../../core/view/pressed'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import {
   HERE,
   LEAD,
   type Panel,
+  buttonOf,
   fileOf,
   found,
   goTo,
@@ -55,7 +56,7 @@ function answerElsewhere(panel: Panel) {
 }
 
 for (const [when, { leave, comeBack }] of Object.entries(outOfSight))
-  test(`an answer sent from another client while ${when} comes back with its Cancel, and its tint fades in steps`, async () => {
+  test(`an answer sent from another client while ${when} comes back with its Cancel, and its mark’s tint fades in steps`, async () => {
     const panel = await openedOn(HERE)
     await leave(panel)
     later(500)
@@ -72,9 +73,31 @@ for (const [when, { leave, comeBack }] of Object.entries(outOfSight))
     expect(page.wake?.at).toBeLessThan(answeredAt + SETTLED_MS)
     const tints = new Set<number>()
     for (let waited = 0; waited < SETTLED_MS - 1_000; waited += 100) {
-      const clock = closedTitleClock(new Map(Object.entries(page.ui.closedSeen)), 'd11', answeredAt, now())
+      const clock = closedMarkClock(new Map(Object.entries(page.ui.closedSeen)), 'd11', answeredAt, now())
       tints.add(steppedTitleTint(clock, now()))
       later(100)
     }
     expect(tints.size).toBeGreaterThan(4)
   })
+
+test('a return while All is still being drawn keeps the original page listening to its file', async () => {
+  const panel = await openedOn(HERE)
+  const host = panel.panel
+  const cx = host.steps.contextOf(panel.cx as never)
+  panel.click(buttonOf(panel, pageRow('d13'), 'Explain'))
+  await panel.settle()
+  const original = host.page
+  press(panel, 'back')
+  const next = host.steps.page?.memory.pages
+  if (!next || next.top.is !== 'all' || host.page !== original)
+    throw new Error('expected All to be ready but not yet drawn')
+  host.movePage(next.place, pages => pages.open(keyOf(HERE), cx), cx)
+  later(100)
+  answerElsewhere(panel)
+  await host.scopes.provider.refresh(panel.cx, true, now(), host.readHooks(cx))
+  panel.drawOnce()
+  await panel.settle()
+  const row = found(panel.paint(), pageRow('d11'))
+  expect(host.page.ui.shownSince).not.toBeNull()
+  expect(allOf(row).some(n => n.label === 'Cancel' && n.click !== null)).toBe(true)
+})

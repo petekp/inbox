@@ -2,7 +2,7 @@
   "id": "s1-bad-split-unrelated-in-main",
   "breaks": "split",
   "na": ["child-labels", "was-lines"],
-  "note": "Bad split: the Strava import spike, which the facts say 3.2 does not need, sits in the main list.",
+  "note": "Bad split: the Strava import spike, which the facts say 3.2 does not need, sits under a milestone.",
   "page": {
     "now": 1793102400000,
     "overview": {

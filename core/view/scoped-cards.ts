@@ -42,7 +42,10 @@ export type BlockedAgent = {
   terminal: string | null
 }
 
-/** One thing in a card that needs the person: an ask, a stopped turn or an open dialog, or an agent that waits. */
+/**
+ * One thing in a card that needs the person: an ask, a stopped turn or an open dialog, or an agent that waits. An ask
+ * with `settled` is one a press settled, which keeps its place for now.
+ */
 export type CardRow = { is: 'ask'; id: string; row: ScopedAskRow } | { is: 'agent'; id: string; agent: BlockedAgent }
 
 /**
@@ -61,7 +64,7 @@ export type SessionCard = {
   /** Whether its agent works on a turn now. */
   isWorking: boolean
   unread: UnreadNote | null
-  /** The first `CARD_ROWS_MAX` things that need the person, and the one with an open reply when it is not among them. */
+  /** The first `CARD_ROWS_MAX` things that need the person, and those `sessionsPage` shows past that. */
   rows: CardRow[]
   /** How many more there are. */
   moreCount: number
@@ -69,7 +72,10 @@ export type SessionCard = {
   cards: SessionCard[]
 }
 
-/** Whether a card, or one inside it, has something for the person. */
+/** Whether a card's row takes the cursor, as every one does but a settled one. */
+export const isOpenRow = (r: CardRow): boolean => r.is === 'agent' || r.row.settled === undefined
+
+/** Whether a card, or one inside it, has something for the person, or a row a press just settled. */
 export const needsPerson = (card: SessionCard): boolean =>
   card.rows.length > 0 || card.moreCount > 0 || card.cards.some(needsPerson)
 
@@ -92,10 +98,16 @@ export const placeUnder = ({ depth, branch, ancestorHasMore }: TreePlace, hasMor
   ancestorHasMore: branch === null ? [] : [...ancestorHasMore, branch === 'mid'],
 })
 
-/** The sessions and rows the last draw showed, by session key and row id, in their order. */
-export type ShownOrder = readonly string[]
+/**
+ * The place of a session, by its key, or of a row, by its id. `left` is null while it shows. Once it left, it is a
+ * number, higher the later it left, or 'taken' when a later question of its session has the place.
+ */
+type ShownPlace = { id: string; left: number | 'taken' | null }
 
-export type SessionsPage = {
+/** The sessions and rows a page showed since the person came to it, in their order. */
+export type ShownOrder = readonly ShownPlace[]
+
+type SessionsPage = {
   /**
    * A card for every coordinator that none runs, and for every other session with open work. Coordinators with something
    * waiting come first, then other sessions with something waiting, then the coordinators with nothing waiting, then the
@@ -224,26 +236,27 @@ const compareRows = (own: SessionKey) => {
     rankOf(a) - rankOf(b) || (a.is === 'ask' && b.is === 'ask' ? compareAsks(a.row, b.row) : 0)
 }
 
-/** The sessions and rows `cards` show, in the order to draw them. */
-export const shownIn = (cards: readonly SessionCard[]): string[] =>
-  cards.flatMap(c => [c.sessionKey, ...c.rows.map(r => r.id), ...shownIn(c.cards)])
-
-/** `shown`, with each item of `order` that no longer shows still after the one it followed. */
-function withPlacesHeld(order: ShownOrder, shown: ShownOrder): ShownOrder {
+/** The ids of `shown`, with each one of `kept` that no longer shows still after the one it followed. */
+function withPlacesHeld(kept: ShownOrder, shown: readonly string[]): string[] {
   const isShown = new Set(shown)
   const held = [...shown]
-  order.forEach((id, n) => {
-    const before = order[n - 1]
-    if (!isShown.has(id)) held.splice(before === undefined ? 0 : held.indexOf(before) + 1, 0, id)
+  kept.forEach(({ id }, n) => {
+    const before = kept[n - 1]
+    if (!isShown.has(id)) held.splice(before === undefined ? 0 : held.indexOf(before.id) + 1, 0, id)
   })
 
   return held
 }
 
+/** What the id of a question or a task has before its number, the same all through its session. Null for other rows. */
+const sessionOfAsk = (id: string): string | null => /^(.*\bscoped:.*\/i)\d+$/.exec(id)?.[1] ?? null
+
 /**
  * How a page of several sessions keeps the order its last draws showed, `order`: a new item comes last, and one that
- * left and came back, as when a press on it failed, takes its place again. `isOpening` sorts the page afresh instead.
- * `orderWith` gives the order to keep once a draw shows `shown`, which starts once every session was read.
+ * left and came back, as when a press on it failed, takes its place again. A new question or task, which can follow up
+ * the last one of its session that left, takes the place of that one. Each place is taken once. `isOpening` sorts the
+ * page afresh instead. `orderWith` gives the order to keep once a draw shows `shown`, which starts once every session
+ * was read.
  */
 export function keepsShownOrder(
   order: ShownOrder,
@@ -251,22 +264,48 @@ export function keepsShownOrder(
   isOpening = false,
 ) {
   const kept = isOpening ? [] : order
-  const places = new Map(kept.map((id, place) => [id, place]))
+  const placeOf = new Map(kept.map(({ id }, place) => [id, place]))
+  const takenNow = new Set<string>()
+  const lastLeftFirst = kept
+    .flatMap(({ id, left }) =>
+      left === 'taken' ? [] : [{ id, session: sessionOfAsk(id), at: left ?? Number.MAX_SAFE_INTEGER }],
+    )
+    .sort((a, b) => b.at - a.at)
+
   const inShownOrder = <T>(items: readonly T[], idOf: (item: T) => string): T[] => {
-    const placeOf = (item: T) => places.get(idOf(item)) ?? places.size
-    return [...items].sort((a, b) => placeOf(a) - placeOf(b))
+    const isListed = new Set(items.map(idOf))
+    const places = new Map<string, number>()
+    for (const id of isListed) {
+      const session = sessionOfAsk(id)
+      const isFree = (p: { id: string }) => !isListed.has(p.id) && !takenNow.has(p.id)
+      const isNewAsk = session !== null && !placeOf.has(id)
+      const freed = isNewAsk ? lastLeftFirst.find(p => p.session === session && isFree(p)) : undefined
+      if (freed) takenNow.add(freed.id)
+      places.set(id, placeOf.get(freed?.id ?? id) ?? kept.length)
+    }
+    const at = (item: T) => places.get(idOf(item)) ?? kept.length
+    return [...items].sort((a, b) => at(a) - at(b))
   }
 
   const isKept = unreadSessions === 0 || order.length > 0
-  const orderWith = (shown: ShownOrder): ShownOrder => (isKept ? withPlacesHeld(kept, shown) : order)
+  const orderWith = (shown: readonly string[]): ShownOrder => {
+    if (!isKept) return order
+    const isShown = new Set(shown)
+    const leavesNow = 1 + kept.reduce((last, { left }) => (typeof left === 'number' ? Math.max(last, left) : last), 0)
+    return withPlacesHeld(kept, shown).map(id => {
+      const was = kept[placeOf.get(id) ?? kept.length]
+      const left = isShown.has(id) ? null : takenNow.has(id) ? 'taken' : (was?.left ?? leavesNow)
+      return was?.left === left ? was : { id, left }
+    })
+  }
 
   return { orderWith, inShownOrder }
 }
 
 /**
- * All, as a card for each session. `order` is what the last draw showed, empty at first. Once every session was read,
- * what shows holds its order until the person comes to All again: a new row goes last, or counts in `moreCount`,
- * and one that left and came back, as when a press on it failed, takes its place again.
+ * All, as a card for each session. A row a press settled shows past the limit too, and counts as waiting nowhere.
+ * `order` is what the last draw showed, empty at first. Once every session was read, what shows holds its order until
+ * the person comes to All again, as `keepsShownOrder` says. A row past the limit counts in `moreCount`.
  * `alwaysShown` are the rows past the limit that show all the same: one with an open reply, and each whose last press
  * failed, so its error can be read. `isOpening` says the person comes to All with this draw, which sorts it afresh.
  */
@@ -283,20 +322,28 @@ export function sessionsPage(
   const holders = new Set(blockedAgents.map(a => a.opens))
   const isWaiting = (node: ScopedStatusNode): boolean =>
     everyUnder(node).some(n => n.asks.length > 0 || holders.has(n.sessionKey))
+  const settledOf = (n: ScopedStatusNode) => view.settled.asks.filter(r => r.sessionKey === n.sessionKey)
+  const hasSettled = (node: ScopedStatusNode) => everyUnder(node).some(n => settledOf(n).length > 0)
   const groups = new Map([...nodes.values()].map(n => [n, (isWaiting(n) ? 0 : 2) + (isCoordinator(n) ? 0 : 1)]))
   const groupOf = (n: ScopedStatusNode) => groups.get(n) ?? groups.size
   const byNeed = (a: ScopedStatusNode, b: ScopedStatusNode) => groupOf(a) - groupOf(b) || byName(a, b)
+  const listedRows = new Map<SessionKey, readonly CardRow[]>()
+  const listedIn = (cards: readonly SessionCard[]): string[] =>
+    cards.flatMap(c => [c.sessionKey, ...(listedRows.get(c.sessionKey) ?? []).map(r => r.id), ...listedIn(c.cards)])
   const cardsOf = (nodes: readonly ScopedStatusNode[]): SessionCard[] =>
     inShownOrder([...nodes].sort(byNeed), n => n.sessionKey).map(cardOf)
   const cardOf = (node: ScopedStatusNode): SessionCard => {
     const held = isCoordinator(node) ? heldBy(node) : everyUnder(node)
     const heldKeys = new Set(held.map(n => n.sessionKey))
-    const waiting: CardRow[] = [
+    const listed: CardRow[] = [
       ...blockedAgents.filter(a => heldKeys.has(a.opens)).map(agent => ({ is: 'agent' as const, id: agent.id, agent })),
-      ...held.flatMap(n => n.asks).map(row => ({ is: 'ask' as const, id: scopedAskId(row), row })),
+      ...held
+        .flatMap(n => [...n.asks, ...settledOf(n)])
+        .map(row => ({ is: 'ask' as const, id: scopedAskId(row), row })),
     ]
-    const sorted = inShownOrder(waiting.sort(compareRows(node.sessionKey)), r => r.id)
-    const rows = sorted.filter((r, i) => i < CARD_ROWS_MAX || alwaysShown.has(r.id))
+    const sorted = inShownOrder(listed.sort(compareRows(node.sessionKey)), r => r.id)
+    listedRows.set(node.sessionKey, sorted)
+    const rows = sorted.filter((r, i) => i < CARD_ROWS_MAX || !isOpenRow(r) || alwaysShown.has(r.id))
 
     return {
       kind: isCoordinator(node) ? 'coordinator' : 'session',
@@ -312,9 +359,10 @@ export function sessionsPage(
     }
   }
 
-  const { active, quiet } = partitionStatusNodes(view.status.nodes.filter(n => !isCoordinator(n) && !isWaiting(n)))
-  const shown = view.status.nodes.filter(n => isCoordinator(n) || isWaiting(n))
+  const hasCard = (n: ScopedStatusNode) => isCoordinator(n) || isWaiting(n) || hasSettled(n)
+  const { active, quiet } = partitionStatusNodes(view.status.nodes.filter(n => !hasCard(n)))
+  const shown = view.status.nodes.filter(hasCard)
   const cards = cardsOf([...shown, ...active])
 
-  return { cards, quiet, order: orderWith(shownIn(cards)) }
+  return { cards, quiet, order: orderWith(listedIn(cards)) }
 }

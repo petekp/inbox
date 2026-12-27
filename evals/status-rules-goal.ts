@@ -285,7 +285,7 @@ export const GOAL_RULES: Rule[] = [
         ctx.result.facts.changed.length > 0 ||
         ctx.before.overview?.goal?.isAwaitingMilestones === true),
     property: 16,
-    text: 'Each subject the facts say what it serves is linked: one the goal needs to the milestone it serves, and one it does not need to Other work. A piece with a second right link may take either, and `some` there takes any milestone, as for work whose outcome no milestone names.',
+    text: 'Each subject the facts say what it serves is linked: one the goal needs to the milestone it serves, and one it does not need to no milestone. A piece with a second right link may take either, and `some` there takes any milestone, as for work whose outcome no milestone names.',
     failures: ({ step, result }) => {
       const o = result.session.ledger.overview
       if (!o?.goal || o.goal.isAwaitingMilestones) return []
@@ -308,7 +308,8 @@ export const GOAL_RULES: Rule[] = [
                 const allowed = [p.serves, p.servesAlso].filter((x): x is string => x !== undefined)
                 const isNoneRight = allowed.includes('none')
                 const isMilestoneRight = allowed.some(x => x !== 'none')
-                if (!isNoneRight && link === 'none') return [`${label(s)} is under Other work, and the goal needs it`]
+                if (!isNoneRight && link === 'none')
+                  return [`${label(s)} is linked to no milestone, and the goal needs it`]
                 if (!isMilestoneRight && link !== 'none')
                   return [`${label(s)} serves a milestone, and the goal does not need it`]
                 if (target === null || allowed.includes('some')) return []

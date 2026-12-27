@@ -6,7 +6,7 @@ import { MOVED_TO, NO_SIZES, copyIdOf, panelId, restId, titleId } from './height
 import type { Sizes } from './heights'
 import { NEXT_FRAME_MS, isShownAtOnce, leaveHoldUntil } from './block-glide'
 import { closeFadeMs, panelShownOf, panelShowsWhole, bringsStatusUnder } from './panel-steps'
-import { holdsShape } from './reshape-hold'
+import { holdsShape, reshapedAs } from './reshape-hold'
 import { movedOf } from './moved-blocks'
 import { closeAfterTurnBack, isTurnedBackOpen, stepSwap, swapWaitsUntil } from './form-swap'
 import { heldForm } from './held-form'
@@ -205,7 +205,7 @@ export function* moveRows(
       !isFirst &&
       !isBoxAtRest &&
       waitsForBoxRest(blockSwap, old?.block, b, old?.glide?.isShown === true, isInputTo(b.id))
-    const given = waitsForBox && old ? old.block : swapDrawn(blockSwap, b)
+    const given = waitsForBox && old ? reshapedAs(old.block, b) : swapDrawn(blockSwap, b)
     const opens = old !== undefined && targetOf(b) === 'open' && targetOf(old.block) !== 'open'
     const waitsForLeave = opens && !isInputTo(b.id) && isHolding
     const isClosedSettleUndone =

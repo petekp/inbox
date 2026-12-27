@@ -114,6 +114,7 @@ export async function startCompanion(
     await unlink(path)
   }
   const clients = new Set<net.Socket>()
+  const maxRequest = 65536
   let active = 0
   const server = net.createServer(client => {
     if (clients.size >= 8) {
@@ -129,20 +130,29 @@ export async function startCompanion(
     })
     client.on('error', () => {})
     client.setTimeout(90_000, () => client.destroy())
-    let input = Buffer.alloc(0),
-      started = false
+    let pending: Buffer | null = null
+    let length = 0
+    let started = false
     client.on('data', chunk => {
       if (started) {
         client.destroy()
         return
       }
-      input = Buffer.concat([input, typeof chunk === 'string' ? Buffer.from(chunk) : chunk])
-      if (input.length > 65536) {
+      const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
+      if (length + bytes.length > maxRequest) {
         client.destroy()
         return
       }
-      const end = input.indexOf(10)
-      if (end < 0) return
+      const newline = bytes.indexOf(10)
+      if (newline < 0 || pending) {
+        pending ??= Buffer.allocUnsafe(maxRequest)
+        bytes.copy(pending, length)
+      }
+      const end = length + newline
+      length += bytes.length
+      if (newline < 0) return
+      const input = pending ? pending.subarray(0, length) : bytes
+      pending = null
       started = true
       if (active >= 8) {
         client.destroy()
@@ -179,15 +189,26 @@ export async function startCompanion(
   })
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
-    server.listen(path, resolve)
+    server.listen(path, () => {
+      server.off('error', reject)
+      resolve()
+    })
   })
   server.on('error', error => log(error.message))
-  await chmod(path, 0o600)
-  const owned = await lstat(path)
-  return async () => {
+  const close = async () => {
     for (const client of clients) client.destroy()
     await new Promise<void>(resolve => server.close(() => resolve()))
-    const current = await lstat(path).catch(() => null)
-    if (current?.ino === owned.ino) await unlink(path)
+  }
+  try {
+    await chmod(path, 0o600)
+    const owned = await lstat(path)
+    return async () => {
+      await close()
+      const current = await lstat(path).catch(() => null)
+      if (current?.ino === owned.ino) await unlink(path)
+    }
+  } catch (error) {
+    await close()
+    throw error
   }
 }

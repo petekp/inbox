@@ -2,7 +2,9 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import type { Activation } from '../src/activation'
 import { makeServer } from '../src/server'
+import type { Handover } from '../src/server'
 
 export const NOW = 1_800_000_000_000
 export const CONV_A = 'conv-a'
@@ -17,6 +19,9 @@ export async function makeDesktopServer(
     tabHtml?: string
     dir?: string
     clock0?: number
+    startedAt?: number
+    handover?: Handover
+    activation?: Activation
     process?: string
     notify?: (message: Record<string, unknown>) => void
   } = {},
@@ -43,7 +48,7 @@ export async function makeDesktopServer(
     },
     version: '0.10.1',
     agyPid: 93562,
-    activation: async () => activation,
+    activation: async () => opts.activation ?? activation,
     hcs: ['hc'],
     every: () => () => undefined,
     followDesktopSaves: heard => {
@@ -53,7 +58,9 @@ export async function makeDesktopServer(
       }
     },
     tabHtml: opts.tabHtml ?? '<html><head></head><body>ok</body></html>',
-    build: 'abc123def456',
+    startedAt: opts.startedAt ?? clock,
+    ...(opts.handover ? { handover: opts.handover } : {}),
+    about: () => ({ serverBuild: 'abc123def456' }),
     ...(opts.notify ? { notify: opts.notify } : {}),
     log: () => undefined,
   })

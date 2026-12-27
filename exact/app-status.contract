@@ -5,7 +5,8 @@ members App
   state statusAsk = ""
   state statusAskOrder: string[] = []
   state statusClosedAsk = ""
-  derive statusAskIds = inbox.statusRows.filter(s => s.ask != "").map(s => s.ask)
+  derive statusAskRows = inbox.statusRows.filter(s => s.ask != "")
+  derive statusAskIds = statusAskRows.map(s => s.ask)
   derive statusAskAt = statusAskOrder.indexOf(statusAsk)
   derive statusSelected = statusAsk == "" or statusAskIds.includes(statusAsk) ? statusAsk : match first(statusAskOrder.slice(statusAskAt + 1).filter(id => statusAskIds.includes(id))) { case some(id) => id, case none => match statusAskOrder.slice(0, statusAskAt < 0 ? 0 : statusAskAt).filter(id => statusAskIds.includes(id)).at(-1) { case some(id) => id, case none => "" } }
   derive statusOpenAsk = statusSelected == statusClosedAsk ? "" : statusSelected
@@ -56,7 +57,7 @@ members App
     if item.action == "type-goal" and not item.disabled
       let id = `${inbox.key}:goal`
       let kept = draftFor(drafts, id)
-      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(id=id, row="goal", session=inbox.key, title="Goal", key=item.key, version="", text=kept.id == "" ? item.text : kept.text)])
+      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(revision=kept.revision, id=id, row="goal", session=inbox.key, title="Goal", key=item.key, version="", text=kept.id == "" ? item.text : kept.text)])
       drafts = nextDrafts
       send stored = saveDrafts(nextDrafts)
       replyId = id

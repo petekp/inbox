@@ -117,11 +117,7 @@ function memoryPlace(): HistoryPlace & { files: Record<string, string> } {
         Object.keys(files)
           .filter(p => p.startsWith(`${folder}/`))
           .map(p => ({ name: p.slice(folder.length + 1), mtimeMs: (files[p] ?? '').length })),
-      read: async path => {
-        const text = files[path]
-        if (text === undefined) throw new Error('ENOENT')
-        return text
-      },
+      read: async path => files[path] ?? null,
       write: async (path, text) => {
         files[path] = text
       },
@@ -141,7 +137,8 @@ describe('the shared question history', () => {
       const before = await host.read()
       await step()
       const after = await host.read()
-      await historyStep(place, 's1', before, after, 2_000_000)
+      const history = await historyStep(place, 's1', before, after, 2_000_000)
+      await history.record?.(history.session)
       return answers(after)
     }
 

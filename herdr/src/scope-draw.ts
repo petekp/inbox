@@ -1,3 +1,4 @@
+import type { HomeKey } from './session-homes'
 import type { SessionKey } from '../../core/domain/session-tree'
 import { rowAfterClose } from '../../core/view/action-plan'
 import type { ShownOrder } from '../../core/view/scoped-cards'
@@ -16,6 +17,7 @@ import { scopedViewOf } from './scope'
 
 /** What a finished draw of a list showed: its cursor, its open field, and what its presses and keys act on. */
 export type DrawnRows = {
+  homes: ReadonlyMap<SessionKey, HomeKey>
   selectedKey: string | null
   typing: string | null
   /** Its rows, or on a coordinator's page those of the tab the cursor is on. */
@@ -29,6 +31,7 @@ export type DrawnRows = {
 }
 
 export const NO_ROWS: DrawnRows = {
+  homes: new Map(),
   selectedKey: null,
   typing: null,
   rowIds: [],
@@ -73,13 +76,14 @@ function isBuiltFrom({ inputs: was, next, isCursorOnRow }: RowsDraw['read'], inp
  * session's header. It changes nothing, since Herdr can stop the draw.
  */
 function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
-  const { listed, tree, scope, tab, hasOwnRow, sessions, followedKey, resumeAll, lastRowIds } = inputs
-  const view = scopedViewOf({ ...listed, tree, followedKey }, scope)
+  const { listed, tree, scope, tab, hasOwnRow, sessions, settled, followedKey, resumeAll, lastRowIds } = inputs
+  const view = scopedViewOf({ ...listed, tree, followedKey }, scope, settled)
   const lookup = (key: SessionKey) => sessions.get(key)
   const isShown = (r: LocalResult) => r.state !== 'done' || clock.of(now => now - r.at < SETTLED_MS)
   const localResults = new Map([...inputs.localResults].filter(([, r]) => isShown(r)))
   const render = (selectedKey: string | null) => {
     const { collapsedRows, optionsShown, expandedFolds, shownOrder, isOpening, pressErrors, typing, drafts } = inputs
+    const { broughtBack } = inputs
     const screen: ListScreen = {
       view,
       followedKey,
@@ -91,6 +95,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
       shownOrder,
       isOpening,
       hasOwnRow,
+      broughtBack,
       pressErrors,
       localResults,
       typing,
@@ -124,11 +129,12 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const { offered = null, isResultShown = false } = result.resumeAll ?? {}
   const { resume, wakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock)
   const drawn = {
+    homes: new Map([...inputs.sessions].map(([key, session]) => [key, session.homeKey])),
     selectedKey: result.selectedKey ?? (result.under ? null : nextKey),
     typing: inputs.typing !== null && result.replyTargets.has(inputs.typing) ? inputs.typing : null,
     rowIds: nearRowIds(result),
     foldIds: scopedFoldsIn(result.blocks),
-    shownOrder: (result.page ?? result.under)?.order ?? inputs.shownOrder,
+    shownOrder: result.order ?? result.under?.order ?? inputs.shownOrder,
     actions: result.actions,
     replyTargets: result.replyTargets,
     resume,

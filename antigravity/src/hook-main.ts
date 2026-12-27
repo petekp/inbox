@@ -40,6 +40,7 @@ async function main() {
     cliDir: agyCliDir(env),
     dir,
     now: Date.now,
+    processStartedAt: performance.timeOrigin,
     run,
     activation: () =>
       hostActivation({ run, hc: hcs, agyPid, env, dir: join(dir, 'activation'), isRunning: isPidRunning }),

@@ -4,8 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { rowVersion } from '../../core/domain/preconditions'
-import type { StartedFile } from '../../core/remote/herdr-app'
-import type { HerdrFile } from '../../core/remote/herdr-press-file'
+import type { ApplyPress } from '../../core/remote/herdr-app'
 import { startTurn, turnStarted } from '../../core/runtime/session-turns'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { Activation } from '../src/activation'
@@ -29,7 +28,7 @@ afterEach(async () => {
 
 type Captured = {
   tick?: () => void
-  applyHerdr?: (sessionId: string, file: HerdrFile) => Promise<StartedFile>
+  applyHerdr?: ApplyPress
   heard?: (sessionId: string) => void
   activations: number
   herdrStarts: number
@@ -77,6 +76,7 @@ async function harness(options: Options = {}) {
   const timers: { at: number; fn: () => void }[] = []
   const deps: ServerDeps = {
     dir,
+    startedAt: NOW,
     now: () => clock.now,
     run: async (args, opts) => {
       runs.push(args)
@@ -268,7 +268,7 @@ test('types a press message into its terminal with hc send, and settles it once 
     press: { action: 'explain', id: row.id },
     holds: NO_HOLDS,
   })
-  const finishing = started.waiting?.()
+  const finishing = started?.waiting?.()
   await eventually(() => runs.some(args => args[1] === 'send'))
   await agyStore.updateState(
     dir,
@@ -342,7 +342,7 @@ async function draftAfterReply(root: string, open: readonly string[], pendingSen
     holds: NO_HOLDS,
   })
 
-  const finishing = started.waiting?.()
+  const finishing = started?.waiting?.()
   h.later(UNDO_WAIT_MS)
 
   return { ...h, row, heard, finishing }

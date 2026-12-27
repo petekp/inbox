@@ -51,20 +51,20 @@ Its [release checks](plans/antigravity-host.md#before-the-host-ships) are still 
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
-npm --prefix codex ci --ignore-scripts --no-audit --no-fund
 bun install --cwd antigravity --frozen-lockfile --ignore-scripts
 npm --prefix antigravity run build
 ```
 
-Root `npm ci` provides `esbuild`, and `npm --prefix codex ci` provides Preact for the shared MCP App tab.
+Root `npm ci` provides `esbuild`, and Preact for the shared MCP App tab. `bun install` provides the tools for the
+host's types and tests.
 
-This builds a local plugin under `antigravity/plugin/`. Git ignores that folder.
+This builds the plugin into `antigravity/plugin/dist`, with a copy of the Herdr mod in `herdr/mods/inbox`.
 [antigravity/README.md](../antigravity/README.md) says how to install it.
 
 ## Built bundles
 
 An install runs no build, so `next` and `main` commit the built bundles: `codex/plugin/dist`,
-`omp/dist` and `herdr/mods/inbox`. A pull request carries source only. Its CI fails when its
+`omp/dist`, `herdr/mods/inbox` and `antigravity/plugin/dist`. A pull request carries source only. Its CI fails when its
 commits change a bundle, and still fails when a bundle does not build. After each push to
 `next`, `.github/workflows/bundles.yml` rebuilds the bundles and commits any change to `next`
 as "Rebuild bundles for <short sha>". A release fast-forwards `main` to `next`, and CI on `main`
@@ -79,7 +79,7 @@ branch's commits change one.
 ## Checks
 
 `./scripts/check.sh` runs Prettier, a file-size check, `claude plugin validate`, a type check and
-the tests, and builds the Codex, omp and Herdr bundles. The type check needs the
+the tests, and builds the Codex, omp, Herdr and Antigravity bundles. The type check needs the
 types Claude Code writes to `.claude-plugin/types/` the first time it loads
 the mod. It takes Prettier, TypeScript and esbuild from the root `package.json`, so install
 those once:
@@ -94,3 +94,34 @@ the root and Herdr types, Exact types when set up, the Herdr runtime and
 a short fuzz run. [Checks](checks.md) lists the dependencies and coverage.
 Run `./scripts/check.sh` before asking for a merge. A new check that
 needs neither sign-in nor the Herdr app goes in both.
+
+## Performance benchmarks
+
+Run `node scripts/benchmark.mjs` to measure committed `HEAD`. Install the root development
+dependencies first. The full set uses Node, Bun and the Claude CLI. Run
+`node scripts/benchmark.mjs --help` for case names. The benchmarks use synthetic data
+and make no model calls.
+
+Compare with the commit where your branch diverged from `next` on the same idle Mac.
+
+```sh
+node scripts/benchmark.mjs --base "$(git merge-base HEAD origin/next)"
+node scripts/benchmark.mjs --base HEAD~1 --only core --only codex-turn --samples 12 --json
+```
+
+Use only trusted revisions. The runner extracts and executes their code in temporary
+folders. It ignores uncommitted edits. The same driver runs both versions in alternating
+order and checks that the measured results match.
+
+Each case starts six fresh processes per revision by default. The table shows the
+median of their warm median times in milliseconds. It also reports each process's
+peak memory footprint on macOS, including startup and output checks, as a median in MiB.
+The JavaScript heap reading follows garbage collection with the last result still in
+memory. The Claude runner does not expose it. Use `--json` for runtime versions and
+individual samples.
+
+The core and list cases use 100 questions. Codex reads a conversation or its last turn.
+Antigravity reads a transcript tail or checks a running turn through its desktop server.
+Claude’s plugin runner switches between Finds and Asks in each look. The omp and Herdr
+cases build terminal lines and pane blocks with test styles. Exact measures the shared
+helper, cache and selection code. To measure display time, use the running client.

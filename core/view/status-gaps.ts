@@ -20,7 +20,8 @@ export const isOneLineMilestone = (m: MilestoneRow): boolean => !m.text && !m.wa
  *
  * Two one-line rows sit `list` apart. A row under a parent sits `child` from the row above when either shows more than
  * its name. A top-level row sits `item` from the item above, a top-level row with the rows under it, when either takes
- * more than one line, so a parent's rows sit closer to each other than to the next item.
+ * more than one line, so a parent's rows sit closer to each other than to the next item. A fold of work sits `item`
+ * under the rows above it, and `list` under a shut fold. Its first row sits `list` under it.
  */
 export function statusGaps(rows: StatusRow[]): (number | null)[] {
   return rows.map((r, n) => {
@@ -28,6 +29,8 @@ export function statusGaps(rows: StatusRow[]): (number | null)[] {
     if (prev === undefined || prev.kind === 'part' || r.kind === 'part') return null
     const isPairOneLine = isOneLineStatusRow(prev) && isOneLineStatusRow(r)
     if (r.depth > 0) return isPairOneLine ? LIST_GAP_PT : CHILD_GAP_PT
+    if (prev.kind === 'work-fold') return LIST_GAP_PT
+    if (r.kind === 'work-fold') return ITEM_GAP_PT
     const itemStart = rows.findLastIndex((p, k) => k < n && p.depth === 0)
 
     return isPairOneLine && itemStart === n - 1 ? LIST_GAP_PT : ITEM_GAP_PT

@@ -9,42 +9,8 @@ const { layoutAtRest } = await import('./frames')
 
 const textOf = (n: Painted): string => (n.text ?? '') + n.kids.map(textOf).join('')
 
-function wrappedItemsOf(fold: Block): Painted[] {
-  const { placed } = layoutAtRest([fold])
-  const line = [...placed.keys()].find(n => n.id === `fold press ${fold.id}`)
-  if (line === undefined) throw new Error(`the fold ${fold.id} is not drawn`)
-  const row = allOf(line).find(n => n.style.isWrapping === true)
-  if (row === undefined) throw new Error(`the fold ${fold.id} draws its name as no wrapping row`)
-
-  return row.kids
-}
-
 const hasChevron = (n: Painted): boolean =>
   allOf(n).some(k => k.style.isAbsolute === true && k.kids.length === 0 && k.text === null)
-
-test("Other work's chevron is one item with its last count, so it follows that count when the counts wrap", () => {
-  const items = wrappedItemsOf({
-    kind: 'fold',
-    id: 'counts',
-    depth: 0,
-    text: 'Other work: 2 waiting, 1 working',
-    isOpen: false,
-    change: { toggleFold: 'counts' },
-    counts: {
-      label: 'Other work',
-      items: [
-        { mark: { text: '◎', tone: 'issue', isRunning: false }, text: '2' },
-        { mark: { text: '◇', tone: 'working', isRunning: false }, text: '1' },
-      ],
-    },
-  })
-  const tail = items.at(-1)
-  if (tail === undefined) throw new Error('the counts draw no parts')
-
-  expect(textOf(tail)).toContain('1')
-  expect(hasChevron(tail)).toBe(true)
-  expect(items.slice(0, -1).some(hasChevron)).toBe(false)
-})
 
 test("a Status parent's stall word and chevron are one item with its name's last word, so they follow that word when the name wraps, and drop below a word that fills its line whole", async () => {
   const { tabBlocks } = await import('../src/draw')

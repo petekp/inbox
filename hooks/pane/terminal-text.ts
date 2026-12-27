@@ -11,6 +11,7 @@ import {
 import { UNDO_KEY } from '../../core/view/help'
 import { COLLAPSED_TITLE_LINES } from '../../core/view/row-parts'
 import { DOT, ROW_COPY, settledLabel, type SettledState, type UndoLabel } from '../../core/view/rows'
+import { SETTLED_RESULT_MIN_CELLS, settledLine } from '../../core/view/settled-line'
 import { RESULT_MARK_CELLS } from './desktop-svg'
 import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
 import { spanLines } from '../../core/view/span-lines'
@@ -244,35 +245,40 @@ export function collapsedRowText(
   }
 }
 
+/** The narrowest result a desktop settled row draws beside its button. */
+const DESKTOP_RESULT_MIN_PT = 80
+
 /**
- * A settled row's title and result label as `fits` measures a line. Every look cuts a settled title to one line at a
- * word (`cutLine`). The label, cut to one line, follows `statusAfterTitle`.
+ * A desktop settled row's title and result, each cut at a word to one line (`cutLine`). They share a line when both fit
+ * beside the button's place, or beside the ages column on a row with no button. Otherwise the title keeps the width it
+ * has beside the ages column on an open row, and the result a line under it, which `settledLine` shares with the button.
  */
-function settledTitleLine(title: string, label: string, fits: (text: string) => boolean) {
-  const shown = cutLine(title, fits)
-  const cutLabel = cutLine(label, fits)
-
-  return { title: shown, after: statusAfterTitle(`${DOT}${cutLabel}`, shown, fits) }
-}
-
-/** A desktop settled row's title and label, measured against its text column, whose side keeps Undo's place. */
 export function desktopSettledLine(title: string, state: SettledState, listColumns: number) {
-  const sideCells = 1 + (state.offersUndo ? UNDO_CELLS : DESKTOP_SIDE_CELLS)
-  const linePt = (listColumns - DESKTOP_MARK_CELLS - sideCells) * DESKTOP_CELL_PT - 2 * FRAME_INSET_PT
+  const textPtBeside = (cells: number) =>
+    (listColumns - DESKTOP_MARK_CELLS - cells) * DESKTOP_CELL_PT - 2 * FRAME_INSET_PT
+  const rowPt = textPtBeside(1)
+  const sidePt = (state.offersUndo ? UNDO_CELLS : DESKTOP_SIDE_CELLS) * DESKTOP_CELL_PT
+  const fitsIn = (widthPt: number) => (text: string) => desktopTextPt(text) <= widthPt
   const label = settledLabel(state.label, state.delivery, state.reply)
+  const beside = statusAfterTitle(`${DOT}${label}`, title, fitsIn(rowPt - sidePt))
+  if (!beside.isUnder) return { title, result: beside.text, isResultUnder: false, isButtonUnder: false }
+  const line = settledLine(rowPt, { button: sidePt, gap: DESKTOP_CELL_PT, minResult: DESKTOP_RESULT_MIN_PT })
+  const resultPt = state.offersUndo ? line.resultRoom : rowPt
 
-  return settledTitleLine(title, label, text => desktopTextPt(text) <= linePt)
+  return {
+    title: cutLine(title, fitsIn(textPtBeside(DESKTOP_SIDE_CELLS))),
+    result: glued(cutLine(label, fitsIn(resultPt))),
+    isResultUnder: true,
+    isButtonUnder: state.offersUndo && line.isButtonUnder,
+  }
 }
 
-/**
- * A terminal settled row's title cut at a word to one line (`cutLine`): the cells right of its mark column, less the
- * cell its row keeps at the right edge.
- */
-export function terminalSettledTitle(title: string, listColumns: number): string {
-  return cutLine(title, text => cellWidth(text) <= terminalSettledCells(listColumns))
+/** A terminal settled title cut at a word to one line of `textCells` (`cutLine`). */
+export function terminalSettledTitle(title: string, textCells: number): string {
+  return cutLine(title, text => cellWidth(text) <= textCells)
 }
 
-/** The cells a terminal settled row's text has, right of its mark column. */
+/** The cells a terminal settled row's text has, right of its mark column, less the cell its row keeps at the right edge. */
 export const terminalSettledCells = (listColumns: number): number => listColumns - 1 - ROW_COLUMNS.tree.textAt
 
 /** What the button that takes a press back draws: ↺ before Undo, and the word alone for Cancel. */
@@ -282,11 +288,12 @@ export const terminalUndoText = (label: UndoLabel): string =>
   label === ROW_COPY.undo ? ` ↺ ${UNDO_KEY}: ${label} ` : ` ${UNDO_KEY}: ${label} `
 /** The cells Claude Code's terminal draws around a Button's label, as `[ Cancel ]`. */
 const BUTTON_FRAME_CELLS = 4
-/** The columns between a terminal settled row's result label and its Undo. */
-export const SETTLED_LINE_GAP = 2
-
-/** The fewest cells a cut result label keeps on one line, so the row still names what it sent. */
-const SETTLED_LABEL_MIN_CELLS = 24
+/** The cells a terminal settled row keeps for its Undo or Cancel, so the one that gives way to the other keeps its place. */
+export const SETTLED_BUTTON_CELLS =
+  Math.max(cellWidth(terminalUndoText(ROW_COPY.undo)), cellWidth(terminalUndoText(ROW_COPY.cancel))) +
+  BUTTON_FRAME_CELLS
+/** The columns between a terminal settled row's result and its button. */
+const SETTLED_LINE_GAP = 2
 
 /** `label` cut to `fits` as `cutLine` cuts it, or at any character of a next word that `breaksAnywhere` in `cells`. */
 function cutLabel(label: string, cells: number, fits: (text: string) => boolean): string {
@@ -298,31 +305,27 @@ function cutLabel(label: string, cells: number, fits: (text: string) => boolean)
 }
 
 /**
- * A terminal settled row's result label as its lines, cut by `cutLabel`, and whether its Undo or Cancel goes on
- * a line of its own under them. The label has one line, with the button beside it, unless the label does not fit there
- * and would keep fewer than `SETTLED_LABEL_MIN_CELLS`. It then takes up to two lines. `undo` is null when the row draws
- * neither.
+ * A terminal settled row's result as its lines, cut by `cutLabel`, and whether its button goes on a line of its own under
+ * them, as `settledLine` places it. The result takes one line beside the button, or on a row with no button. Over
+ * the button it takes up to two.
  */
 export function terminalSettledLabel(
   label: string,
   textCells: number,
-  hasMark: boolean,
-  undo: UndoLabel | null,
-): { lines: string[]; isUndoUnder: boolean } {
+  { hasMark, hasButton }: { hasMark: boolean; hasButton: boolean },
+): { lines: string[]; isButtonUnder: boolean } {
   const lineCells = textCells - (hasMark ? RESULT_MARK_CELLS : 0)
-  const undoCells = undo === null ? 0 : SETTLED_LINE_GAP + cellWidth(terminalUndoText(undo)) + BUTTON_FRAME_CELLS
-  const besideCells = lineCells - undoCells
-  const isBeside = cellWidth(label) <= besideCells || besideCells >= SETTLED_LABEL_MIN_CELLS
-  if (isBeside)
-    return { lines: [cutLabel(label, besideCells, text => cellWidth(text) <= besideCells)], isUndoUnder: false }
+  const { isButtonUnder, resultRoom } = hasButton
+    ? settledLine(lineCells, {
+        button: SETTLED_BUTTON_CELLS,
+        gap: SETTLED_LINE_GAP,
+        minResult: SETTLED_RESULT_MIN_CELLS,
+      })
+    : { isButtonUnder: false, resultRoom: lineCells }
+  const mostLines = isButtonUnder ? 2 : 1
+  const cut = cutLabel(label, resultRoom, text => wrapped(text, resultRoom).length <= mostLines)
 
-  return {
-    lines: wrapped(
-      cutLabel(label, lineCells, text => wrapped(text, lineCells).length <= 2),
-      lineCells,
-    ),
-    isUndoUnder: undo !== null,
-  }
+  return { lines: wrapped(cut, resultRoom), isButtonUnder }
 }
 
 /** A Status name or line as one span at its level: plain, muted or faint, on the selection color when `isOnSelection`. */

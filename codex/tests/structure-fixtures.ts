@@ -56,6 +56,7 @@ export function fixture(t: TestContext) {
   write('hooks/pane/row-client.tsx', 'export const value = 1\n')
   write('types/index.d.ts', 'export interface Value {}\n')
   write('codex/src/host.ts', 'export const value = 1\n')
+  write('node-host/handler-loader.ts', 'export function load(url: string) { return import(url) }\n')
   write('omp/src/host.ts', 'export const value = 1\n')
   write('omp/src/texts.ts', 'export const emptyEntries = () => null\n')
   write('omp/tests/.keep', '')
@@ -86,7 +87,7 @@ export function fixture(t: TestContext) {
   )
 
   const withFileRows = (unmapped: string[]) => {
-    const files = ['core', 'hooks', 'codex/src', 'omp/src', 'herdr/src', 'exact', 'exact/bridge']
+    const files = ['core', 'hooks', 'codex/src', 'omp/src', 'herdr/src', 'exact', 'exact/bridge', 'node-host']
       .filter(dir => existsSync(join(root, dir)))
       .flatMap(dir =>
         dir === 'exact'

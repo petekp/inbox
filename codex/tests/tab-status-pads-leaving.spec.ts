@@ -37,7 +37,7 @@ async function listSpacing(rows: StatusRow[], leaving: string[]) {
 
 test('while a Status list row leaves, a part beside it and the list top take the spacing they keep once it is dropped', async context => {
   await inTab(async () => {
-    const part: StatusRow = { kind: 'part', id: 'p', depth: 0, text: 'Other work', description: null, isTitle: false }
+    const part: StatusRow = { kind: 'part', id: 'p', depth: 0, text: 'Import', description: null }
     const [a, b, c] = [subject('a', 'where it stands'), subject('b', null), subject('c', 'more')]
 
     for (const rows of [

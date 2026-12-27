@@ -147,6 +147,72 @@ test('remote PR re-runs refresh their checks and retain the outcome across resta
   assert.deepEqual(f.delivered, [])
 })
 
+test('a completed command with an interrupted send is uncertain after restart and never resent', async () => {
+  const f = fixture(() => false)
+  const done = { ...f.command(), press: { action: 'done' as const, id: 'i1' } }
+  await f.run(done)
+  f.advance(f.host.settleWindowMs + 1)
+  let release = () => {}
+  const sending = new Promise<void>(resolve => {
+    release = resolve
+  })
+  let notify = () => {}
+  const sent = new Promise<void>(resolve => {
+    notify = resolve
+  })
+  const running = wakeAfterSettle({
+    ...f.host,
+    deliver: async () => {
+      notify()
+      await sending
+      return { state: 'unconfirmed', reason: 'interrupted' }
+    },
+  })
+  await sent
+  f.restart()
+  await wakeAfterSettle(f.host)
+  const recovered = f.state()
+  const receipt = await f.receipt(done.id)
+  const logged = (await f.commands.read()).commands[done.id]
+  release()
+  await running
+  assert.equal(recovered.sent.find(x => x.commandIds?.includes(done.id))?.phase, 'uncertain')
+  assert.equal(recovered.lastActions.i1?.delivery?.state, 'unconfirmed')
+  assert.equal(receipt?.state, 'uncertain')
+  assert.equal(logged?.state, 'uncertain')
+  assert.ok(receipt?.deliveryId)
+  await markArrived(f.commands, receipt.deliveryId)
+  assert.equal((await f.receipt(done.id))?.delivered, true)
+  assert.deepEqual(f.delivered, [])
+})
+
+test('a deferred Done that cannot confirm its saved attempt reopens the task without sending', async () => {
+  const f = fixture()
+  const done = { ...f.command(), press: { action: 'done' as const, id: 'i1' } }
+  await f.run(done)
+  assert.equal((await f.receipt(done.id))?.pendingDelivery, true)
+  f.advance(f.host.settleWindowMs + 1)
+  const unreadable = {
+    ...f.host,
+    readDurable: async () => {
+      throw new Error('store unavailable')
+    },
+  }
+  await wakeAfterSettle(unreadable)
+  f.restart()
+  await wakeAfterSettle(f.host)
+  assert.equal(
+    f.state().ledger.items.some(row => row.id === 'i1'),
+    true,
+  )
+  assert.equal(
+    f.state().sent.some(row => row.commandIds?.includes(done.id)),
+    false,
+  )
+  assert.equal((await f.receipt(done.id))?.state, 'failed')
+  assert.deepEqual(f.delivered, [])
+})
+
 test('remote PR commands reject changed sibling checks and extra payload fields', async () => {
   const f = fixture()
   await f.host.update(s => ({
@@ -435,59 +501,3 @@ for (const currentTurn of [false, true]) {
     assert.equal(f.delivered.length, currentTurn ? 1 : 0)
   })
 }
-
-test('Resume is durable, sends once, and refuses a changed or non-resumable stop', async () => {
-  const f = fixture()
-  f.host.supportsResume = true
-  await f.host.update(s => ({
-    ...s,
-    stop: { kind: 'api-error', apiError: null, detail: 'overloaded', resets: null, at: 999999 },
-    presence: { ...s.presence, isTurnRunning: false },
-  }))
-  const resume = {
-    ...f.command(),
-    press: { action: 'resume', id: 'session' },
-    expected: await remoteRowDigest(f.state(), 'session'),
-  } as RemoteCommand
-  assert.equal(pressFile(JSON.stringify(resume)).ok, true)
-  assert.equal(pressFile(JSON.stringify({ ...resume, press: { action: 'resume', id: 'i1' } })).ok, false)
-  await f.run(resume)
-  f.restart()
-  await f.run(resume)
-  assert.deepEqual(f.delivered, ['Continue'])
-  const repeated = { ...f.command(), press: resume.press, expected: await remoteRowDigest(f.state(), 'session') }
-  await f.run(repeated)
-  assert.equal(f.delivered.length, 1)
-  await f.host.update(s => ({
-    ...s,
-    stop: { kind: 'sign-in', apiError: null, detail: 'expired', resets: null, at: 1000010 },
-  }))
-  const denied = { ...f.command(), press: resume.press, expected: await remoteRowDigest(f.state(), 'session') }
-  await f.run(denied)
-  assert.equal(f.delivered.length, 1)
-  const stale = { ...f.command(), press: resume.press, expected: await remoteRowDigest(f.state(), 'session') }
-  await f.host.update(s => ({ ...s, stop: null }))
-  await f.run(stale)
-  assert.equal(f.delivered.length, 1)
-})
-
-test('a host without Resume support keeps its refusal after another command and a restart', async () => {
-  const f = fixture()
-  await f.host.update(s => ({
-    ...s,
-    stop: { kind: 'api-error', apiError: null, detail: 'overloaded', resets: null, at: 999999 },
-    presence: { ...s.presence, isTurnRunning: false },
-  }))
-  const command: RemoteCommand = {
-    ...f.command(),
-    press: { action: 'resume', id: 'session' },
-    expected: await remoteRowDigest(f.state(), 'session'),
-  }
-  await f.run(command)
-  const stale = { ...f.command(), expected: 'a different row version' }
-  await f.run(stale)
-  assert.equal((await f.receipt(stale.id))?.state, 'stale')
-  f.restart()
-  assert.equal(f.delivered.length, 0)
-  assert.equal((await f.receipt(command.id))?.state, 'refused')
-})

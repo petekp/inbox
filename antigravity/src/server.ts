@@ -1,10 +1,7 @@
-import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { UNSTARTABLE_CODE } from '../../core/domain/gh'
 import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
-import type { StartedFile } from '../../core/remote/herdr-app'
-import type { HerdrFile } from '../../core/remote/herdr-press-file'
+import type { ApplyPress } from '../../core/remote/herdr-app'
 import { isAgentTool } from '../../core/runtime/tools'
 import { MCP_TAB_ICONS, TAB_ADDRESS, TAB_MIME } from '../../core/view/mcp-tab'
 import { addsTabPr } from '../../core/runtime/host-prs'
@@ -19,17 +16,24 @@ import { stamped } from '../../node-host/mcp-tab'
 import { makeBackground } from '../../node-host/background'
 import type { Activation } from './activation'
 import { agySessions } from './server-host'
-import type { AgySessions, HostDeps } from './server-host'
-import { followTerminal } from './server-terminal'
+import type { HostDeps } from './server-host'
+import { serverFollowers } from './server-follow'
+import type { Running } from './server-follow'
 import type { EventStream } from './server-terminal'
-import { agentSessionOf, conversationOf, HERDR_TOOLS, isModelMeta, paneSessionOf } from './server-tools'
+import {
+  agentSessionOf,
+  callDesktopTool,
+  conversationOf,
+  HERDR_TOOLS,
+  isModelMeta,
+  paneSessionOf,
+} from './server-tools'
 import { sidePane } from './side-pane'
-import { callDesktopTool } from './desktop-host'
-import { applyTurnEvent, withClock, withTerminalStatus } from './session'
+import type { ServerAbout } from './desktop-view'
+import { openWork } from './open-work'
+import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
-import type { TerminalStatus } from './terminal-status'
-import { readHcGet } from './terminal-status'
 import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP, OPEN_TOOL } from './texts'
 import { NO_FOUND_PATHS } from '../../core/domain/record-input'
 import { nodeFoundPaths } from '../../node-host/found-paths'
@@ -38,8 +42,6 @@ import { nodeFoundPaths } from '../../node-host/found-paths'
 const OPENED = 'Inbox is open in the side pane.'
 const NOT_OPENED = 'Inbox did not open.'
 
-const CLOCK_MS = 1_000
-const HC_GET_TIMEOUT_MS = 5_000
 const ACTIVATION_RETRY_MS = 1_000
 const ACTIVATION_RETRY_MAX_MS = 30_000
 /** How long the session's end waits for saves, fetches and publishes in flight before the process exits. */
@@ -56,7 +58,7 @@ export type ServerDeps = HostDeps & {
   every: (ms: number, fn: () => void) => () => void
   /** Each session's previews pages. Without it, no page is written. */
   previewPages?: PreviewPages
-  followHerdrPresses?: (apply: (sessionId: string, file: HerdrFile) => Promise<StartedFile>) => (() => void) | null
+  followHerdrPresses?: (apply: ApplyPress) => (() => void) | null
   followLocalPresses?: (apply: LocalApply) => (() => void) | null
   /** Calls `heard` with each session whose saved state changed, as when a hook saved it. */
   followSaves?: (heard: (sessionId: string) => void) => (() => void) | null
@@ -71,8 +73,20 @@ export type ServerDeps = HostDeps & {
   /** Single-file SEP-1865 MCP App HTML for Antigravity desktop's `aux_pane`. */
   tabHtml?: string
   devPage?: () => Promise<string | null>
-  build?: string
-  isNextBuild?: boolean
+  /** When this process started. */
+  startedAt: number
+  /** What each view says about this server. */
+  about?: () => ServerAbout
+  /** What the server with an earlier build knew, when this one takes over from it. */
+  handover?: Handover | null
+}
+
+/** What a server passes to the one that takes over. The two can be of different builds. */
+export type Handover = {
+  /** What decided whether this process runs the host, null while nothing did. */
+  activation: Activation | null
+  /** The sessions the process served, whose running turns end with it. */
+  prepared: readonly string[]
 }
 
 type Message = { jsonrpc: '2.0'; id?: number | string; method?: string; params?: Record<string, unknown> }
@@ -81,160 +95,70 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const text = (t: string) => ({ content: [{ type: 'text', text: t }] })
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
-type Running =
-  | { mode: 'herdr'; sessions: AgySessions; terminal: string; hc: string | null; trackerPath: string }
-  | { mode: 'desktop'; sessions: AgySessions }
-
 /**
  * Answers one JSON-RPC message. `ready` resolves once activation decided, and the followers started when this process
  * runs the host. `end` is what the server does when agy closes its stdin.
+ * `stop` ends what it follows and leaves its sessions as they are, for a newer build that takes over once `isIdle`.
  */
 type Server = ((m: Message) => Promise<Record<string, unknown> | null>) & {
   ready: Promise<boolean>
   end(): Promise<void>
+  isIdle(): boolean
+  handover(): Handover
+  stop(): void
 }
 
 export function makeServer(given: ServerDeps): Server {
-  const { onWrite } = given
-  const deps = { ...given, onWrite: onWrite && (async (s: AgyState) => void onWrite(s).catch(() => undefined)) }
-  const { dir, now } = deps
   const work = makeBackground()
-  const tracked = <T>(p: Promise<T>): Promise<T> => {
-    work.track(p)
-    return p
-  }
+  const { onWrite } = given
+  const deps = { ...given, onWrite: onWrite && (async (s: AgyState) => work.track(onWrite(s))) }
+  const { dir, now } = deps
+  const open = openWork(deps.after)
+  const sessionDeps = { ...deps, after: open.after, during: open.during }
   const stops: (() => void)[] = []
-  const prepared = new Set<string>()
+  const prepared = new Set<string>(deps.handover?.prepared)
+  let decided: Activation | null = null
   let ending: Promise<void> | null = null
-
-  const hcGet = async (hc: string, terminal: string) =>
-    deps.run([hc, 'get', terminal, '--json'], { cwd: '/', timeoutMs: HC_GET_TIMEOUT_MS }).catch(() => null)
-
-  async function findHc(terminal: string): Promise<string | null> {
-    for (const hc of deps.hcs) {
-      const r = await hcGet(hc, terminal)
-      if (r !== null && r.code !== UNSTARTABLE_CODE) return hc
-    }
-
-    return null
-  }
-
-  async function currentRoot(r: Extract<Running, { mode: 'herdr' }>): Promise<string | null> {
-    const saved: unknown = await readFile(r.trackerPath, 'utf8')
-      .then(t => JSON.parse(t))
-      .catch(() => null)
-    const root = isRecord(saved) ? saved.root : null
-
-    return typeof root === 'string' && root !== '' ? root : null
-  }
+  let isStopped = false
+  let host: Running | null = null
 
   function prepare(r: Running, id: string): void {
-    if (prepared.has(id)) return
+    if (isStopped || prepared.has(id)) return
     prepared.add(id)
-    work.track(reconcileUpdateStatus(r.sessions.storeOf(id)))
+    work.track(reconcileUpdateStatus(r.sessions.storeOf(id, 'existing')))
     if (r.mode === 'desktop') work.track(r.sessions.reconcileDesktopTurn(id))
     work.track(agyStore.pruneSessions(dir, id))
   }
 
-  async function applyStatus(
-    r: Extract<Running, { mode: 'herdr' }>,
-    status: TerminalStatus,
-    foregroundPid: number | null,
-  ): Promise<void> {
-    if (status.reading.state === 'unreadable')
-      deps.log(`agy ${deps.version}: terminal status not read: ${JSON.stringify(status.reading.raw)}`)
-    const id = await currentRoot(r)
-    if (id === null) return
-    prepare(r, id)
-    const at = { now: now(), agyPid: deps.agyPid, foregroundPid }
-    await r.sessions.changed(id, s => (s.endedAt === null ? withTerminalStatus(s, status, at) : s))
-  }
+  const followers = serverFollowers(deps, work, open, prepare)
+  const { currentRoot, findHc } = followers
 
-  async function onStatus(r: Extract<Running, { mode: 'herdr' }>, status: TerminalStatus): Promise<void> {
-    const got = r.hc === null ? null : await hcGet(r.hc, r.terminal)
-    const foregroundPid = got?.code === 0 ? readHcGet(got.stdout).foregroundPid : null
-    await applyStatus(r, status, foregroundPid)
-  }
-
-  let isTicking = false
-  async function tick(r: Extract<Running, { mode: 'herdr' }>): Promise<void> {
-    if (isTicking) return
-    isTicking = true
-    try {
-      const id = await currentRoot(r)
-      if (id === null) return
-      prepare(r, id)
-      const s = await r.sessions.storeOf(id).read()
-      const isClockChange = s.endedAt === null && withClock(s, now()) !== s
-      if (isClockChange) await r.sessions.changed(id, x => (x.endedAt === null ? withClock(x, now()) : x))
-    } finally {
-      isTicking = false
-    }
-  }
-
-  const pane = sidePane({ notify: deps.notify, after: deps.after })
+  const pane = sidePane({ notify: deps.notify, after: open.after })
   const currentPage = async () => (await deps.devPage?.()) ?? deps.tabHtml ?? ''
-
-  function follow(r: Running): void {
-    const { sessions } = r
-    if (r.mode === 'desktop') {
-      const started = [
-        deps.followLocalPresses?.((id, file, record) => tracked(sessions.onLocalPress(id, file, record))),
-        (deps.followDesktopSaves ?? deps.followSaves)?.(id => work.track(sessions.heard(id))),
-      ]
-      for (const stop of started) if (stop) stops.push(stop)
-      stops.push(sessions.stopDeliveries)
-      return
-    }
-    const started = [
-      deps.followHerdrPresses?.((id, file) => tracked(sessions.onHerdrFile(id, file))),
-      deps.followLocalPresses?.((id, file, record) => tracked(sessions.onLocalPress(id, file, record))),
-      deps.followSaves?.(id => work.track(sessions.heard(id))),
-      deps.every(CLOCK_MS, () => work.track(tick(r))),
-    ]
-    const { spawn } = deps
-    if (spawn) {
-      const hcs = r.hc === null ? deps.hcs : [r.hc, ...deps.hcs.filter(hc => hc !== r.hc)]
-      const startedWith = async (hc: string) => {
-        r.hc = hc
-        const got = await hcGet(hc, r.terminal)
-        if (got?.code === 0) {
-          const { status, foregroundPid } = readHcGet(got.stdout)
-          await applyStatus(r, status, foregroundPid)
-        }
-      }
-      const terminal = { spawn, hcs, terminal: r.terminal, after: deps.after, log: deps.log }
-      const follower = {
-        ...terminal,
-        started: (hc: string) => tracked(startedWith(hc)),
-        status: (s: TerminalStatus) => tracked(onStatus(r, s)),
-      }
-      started.push(followTerminal(follower))
-    }
-    for (const stop of started) if (stop) stops.push(stop)
-    stops.push(sessions.stopDeliveries)
-  }
 
   /** One activation check: the running host, null when this process does not run it, or why it could not decide. */
   async function activate(): Promise<Running | null | { undecided: string }> {
-    const activation = await deps
+    const checkedNow = await deps
       .activation()
       .catch((err: unknown): Activation => ({ isHost: false, why: message(err), isUndecided: true }))
+    const activation = 'isUndecided' in checkedNow ? (deps.handover?.activation ?? checkedNow) : checkedNow
+    if (!('isUndecided' in activation)) decided = activation
     if (!activation.isHost) return 'isUndecided' in activation ? { undecided: activation.why } : null
     if (activation.mode === 'desktop') {
       const r: Running = {
         mode: 'desktop',
-        sessions: agySessions(deps, { mode: 'desktop' }, work, {
+        sessions: agySessions(sessionDeps, { mode: 'desktop' }, work, {
           currentPage,
           process: activation.process,
-          build: deps.build,
-          isNextBuild: deps.isNextBuild,
+          startedAt: deps.startedAt,
+          about: deps.about ?? (() => ({})),
         }),
       }
-      if (ending === null) {
+      if (!isStopped) {
         if (deps.sweep) work.track(deps.sweep())
-        follow(r)
+        stops.push(...followers.follow(r))
       }
+      host = r
       return r
     }
     const { terminal } = activation
@@ -243,16 +167,17 @@ export function makeServer(given: ServerDeps): Server {
     const trackerPath = join(dir, 'processes', `${activation.process}.json`)
     const r: Extract<Running, { mode: 'herdr' }> = {
       mode: 'herdr',
-      sessions: agySessions(deps, target, work),
+      sessions: agySessions(sessionDeps, target, work),
       terminal,
       hc,
       trackerPath,
     }
-    if (ending === null) {
+    if (!isStopped) {
       if (deps.sweep) work.track(deps.sweep())
       if (deps.startInHerdr) work.track(deps.startInHerdr())
-      follow(r)
+      stops.push(...followers.follow(r))
     }
+    host = r
 
     return r
   }
@@ -267,14 +192,16 @@ export function makeServer(given: ServerDeps): Server {
     for (let waitMs = ACTIVATION_RETRY_MS; ; waitMs = Math.min(waitMs * 2, ACTIVATION_RETRY_MAX_MS)) {
       const r = await checked
       if (r === null || !('undecided' in r)) {
-        if (wasUndecided && r?.mode === 'desktop' && deps.notify) {
-          deps.notify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
-          deps.notify({ jsonrpc: '2.0', method: 'notifications/resources/list_changed' })
+        if (r !== null && !isStopped) {
+          const isDesktopLate = r.mode === 'desktop' && wasUndecided
+          if (isDesktopLate || deps.handover)
+            deps.notify?.({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
+          if (isDesktopLate) deps.notify?.({ jsonrpc: '2.0', method: 'notifications/resources/list_changed' })
         }
         return r
       }
       wasUndecided = true
-      if (ending !== null) return null
+      if (isStopped) return null
       if (waitMs === ACTIVATION_RETRY_MS)
         deps.log(`agy ${deps.version}: activation undecided, retrying: ${r.undecided}`)
       await new Promise<void>(resolve => {
@@ -282,7 +209,7 @@ export function makeServer(given: ServerDeps): Server {
         stopRetry = () => (cancel(), resolve())
       })
       stopRetry = null
-      if (ending !== null) return null
+      if (isStopped) return null
       checked = activate()
     }
   })()
@@ -326,7 +253,7 @@ export function makeServer(given: ServerDeps): Server {
     let isUnseenAsk = false
     const answer = await toolCallText(name, async () => {
       const [delegate, earlier, below, foundPaths] = await Promise.all([
-        deps.delegate?.(id).catch(() => null) ?? null,
+        name === 'record' ? (deps.delegate?.(id).catch(() => null) ?? null) : null,
         name === 'record' ? agyStore.recordMatchesNow(args, now()) : [],
         name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
         name === 'record' ? nodeFoundPaths(args) : NO_FOUND_PATHS,
@@ -419,9 +346,17 @@ export function makeServer(given: ServerDeps): Server {
     return { jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } }
   }
 
-  async function endSession(): Promise<void> {
+  function stop(): void {
+    if (isStopped) return
+    isStopped = true
     stopRetry?.()
+    followers.stop()
+    pane.stop()
     for (const stop of stops.splice(0)) stop()
+  }
+
+  async function endSession(): Promise<void> {
+    stop()
     const r = await ready
     let timer: ReturnType<typeof setTimeout> | undefined
     const waited = new Promise<void>(resolve => (timer = setTimeout(resolve, END_WAIT_MS)))
@@ -429,18 +364,7 @@ export function makeServer(given: ServerDeps): Server {
     clearTimeout(timer)
     if (!r) return
     if (r.mode === 'desktop') {
-      for (const id of prepared) {
-        const store = r.sessions.storeOf(id)
-        const saved = await store.read().catch(() => null)
-        if (saved?.presence.isTurnRunning !== true) continue
-        await store
-          .update(s =>
-            s.presence.isTurnRunning
-              ? applyTurnEvent(s, { kind: 'turn-cut-off', session: id }, { now: now(), isOpen: false, reply: '' }).state
-              : s,
-          )
-          .catch(() => undefined)
-      }
+      for (const id of prepared) await r.sessions.endDesktopTurn(id).catch(error => deps.log(message(error)))
       return
     }
     const id = await currentRoot(r)
@@ -451,8 +375,17 @@ export function makeServer(given: ServerDeps): Server {
     await deps.removeSummary?.(id)
   }
 
-  return Object.assign(handle, {
+  const receive = (m: Message) => {
+    if (isStopped) return Promise.resolve(null)
+    const reply = open.during(() => handle(m))
+    work.track(reply)
+    return reply
+  }
+  return Object.assign(receive, {
     ready: ready.then(r => r !== null),
     end: () => (ending ??= endSession()),
+    isIdle: () => open.isIdle() && work.isIdle() && host?.sessions.isAwaitingArrival() !== true,
+    handover: () => ({ activation: decided, prepared: [...prepared] }),
+    stop,
   })
 }

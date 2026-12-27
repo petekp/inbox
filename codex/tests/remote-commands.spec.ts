@@ -307,12 +307,19 @@ test('a command whose delivery id the log cannot take sends nothing', async () =
   assert.equal(f.state().lastActions.i1?.delivery?.state, 'failed')
 })
 
-test('an unreadable command log is moved aside, and the log that replaces it refuses every earlier command', async () => {
+test('an unreadable log refuses earlier commands through a failed update and a successful replacement', async () => {
   const dir = tempDir()
   const store = lockedCommandStore(dir, 's1', () => 5_000)
   const path = commandsPath(dir, 's1')
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, '{ not a log')
+  await assert.rejects(
+    store.update(() => {
+      throw new Error('update failed')
+    }),
+    /update failed/,
+  )
+  assert.equal(readFileSync(path, 'utf8'), '{ not a log')
   assert.deepEqual(await store.read(), { ...EMPTY_LOG, floor: 5_000 })
   await store.update(log => log)
   assert.equal(readFileSync(`${path}.unreadable-5000`, 'utf8'), '{ not a log')

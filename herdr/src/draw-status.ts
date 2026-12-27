@@ -7,8 +7,6 @@ import { WAS_PREFIX } from '../../core/view/status-page'
 import { foldLevelOf, mergedLine, nameLevelOf, textLevelOf, WAS_LEVEL } from '../../core/view/status-page-parts'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
 import {
-  COUNTS_LABEL,
-  countsText,
   hasTreeDown,
   isParentCollapsed,
   milestoneRows,
@@ -143,20 +141,16 @@ function rowBlocks(row: StatusRow, isUnfolded: (id: string) => boolean, isCollap
   if (row.kind === 'part')
     return [
       { kind: 'gap', id: `gap ${row.id}` },
-      { kind: 'rule', id: row.id, text: row.text, ...(row.isTitle && row.text ? { isTitle: true as const } : {}) },
+      { kind: 'rule', id: row.id, text: row.text, ...(row.text ? { isTitle: true as const } : {}) },
       ...(row.description ? [{ ...note(`${row.id} description`, row.description, 'muted'), isAtEdge: true }] : []),
     ]
-  if (row.kind === 'counts')
+  if (row.kind === 'work-fold')
     return [
       {
         kind: 'fold',
         id: row.id,
         depth: row.depth,
-        text: countsText(row.counts),
-        counts: {
-          label: COUNTS_LABEL,
-          items: row.counts.map(c => ({ mark: markOf(c.mark, c.tone, false), text: c.text })),
-        },
+        text: row.text,
         isOpen: isUnfolded(row.id),
         change: { toggleFold: row.id },
       },

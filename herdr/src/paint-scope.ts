@@ -25,6 +25,7 @@ import { isSameBox, nextPageMemory, setOffSlide, slidingPage, takeListHeight } f
 import type { ListScroll } from './paint-list'
 import { blockEl } from './paint-blocks'
 import type { PaneContext } from './paint-context'
+import { ALL_FORM } from './all-form'
 import type { OpenField } from './paint-field'
 import { spacedRows } from './paint-space'
 import type { PaintEnv } from './paint-env'
@@ -39,7 +40,8 @@ import type { ReducedMotion } from './reduced-motion'
 import type { RefusalNotice } from './refusal-notice'
 import { helpVersionOf } from './screen'
 import { pagesAt, slideEndsAt } from './slide'
-import { LIST_INPUT_STEP_MS, statusDrawn } from './status-look'
+import { statusDrawn } from './status-look'
+import { LIST_INPUT_STEP_MS } from './view-inputs'
 import type { LookReports } from './look-reports'
 import { timeLeftDraws } from './time-left'
 import { nextDrawAt } from './wake'
@@ -124,7 +126,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     listHeight: next.listHeight,
   }
   const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null
-  const fit = fitted?.fit ?? paneFit(look, zoom, false, list && pages.top.is === 'all' ? CARD_EDGE : EDGE)
+  const isOnCards = list !== null && pages.top.is === 'all' && ALL_FORM.shown === 'cards'
+  const fit = fitted?.fit ?? paneFit(look, zoom, false, isOnCards ? CARD_EDGE : EDGE)
   const screen = fitted?.screen ?? null
   const inbox = screen?.is === 'inbox' ? screen : null
   const scoped = shownList
@@ -279,7 +282,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     }
   }
   next.message.forget()
-  const sourceBlocks = isHelpShown
+  const shown = isHelpShown
     ? helpBlocks(helpVersionOf(page.readSession))
     : scoped
       ? [
@@ -290,7 +293,6 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       : screen?.is === 'message' && runBlocks !== null
         ? messagePageBlocks(screen.message, runBlocks, ui.tab)
         : (inbox?.blocks ?? [])
-  const shown = next.spentLeaves.drew(sourceBlocks, now, isFirst)
   next.blocks = shown
   next.hints = fieldHints(shown)
   const thisDraw = drawOf(
@@ -337,6 +339,9 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
 
   const pagePlace: ListPlace = page.homeKey === null ? 'all' : (host.scroll?.placeOf(page.homeKey, ui.tab) ?? 'all')
   paint.selected = selectedIn(shown)
+  const { revealed } = page
+  /** The block to scroll into view as the page comes on screen, or null. */
+  const comesInto = () => (isInboxShown && revealed?.tab === ui.tab ? revealed.id : pages.cameFrom(moved.blocks))
   next.unseen.look(isHelpShown ? null : (host.scroll?.readAt(pagePlace) ?? null))
   let { near } = next
   if (listScroll) {
@@ -346,7 +351,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     paint.partsOf = items => {
       const read = listScroll.readAt(pagePlace)
       const height = read.height > 0 ? read.height : heightBeforeRead
-      const aim = listScroll.aimIn(pagePlace, paint.selected, rowSteps)
+      const aim = listScroll.aimIn(pagePlace, paint.selected, rowSteps) ?? (isNewPage ? comesInto() : null)
       const listView = { place: pagePlace, y: read.y, height, start: EDGE, end: END_SPACE, aim, wrapsAt }
       const isAgain = near !== next.near
       return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isNewPage && !isAgain)
@@ -354,14 +359,13 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   } else next.near.forget()
   const listInput = (listCx: PaneContext) => {
     steps.acted()
-    if (list) return list.sentReplies.useList()
-    if (runRows) under?.list.sentReplies.useList()
+    if (list) return list.useList()
+    if (runRows) under?.list.useList()
     const isNew = Date.now() - (page.ui.listInput?.last ?? 0) >= LIST_INPUT_STEP_MS
     if (isNew && isInboxShown) page.apply([{ type: 'list-input' }], listCx)
   }
 
   const listPlace = isHelpShown ? 'help' : pagePlace
-  const { revealed } = page
   const startsOver = host.scroll?.startsOver ?? []
   yield
   const spaced = yield* spacedRows(moved.blocks, paint, blockEl)
@@ -409,8 +413,6 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     shown: shownCx => {
       const isPickedAgain = memory !== next
       const { selected } = paint
-      const isRevealed = isInboxShown && revealed?.tab === ui.tab
-      const comesInto = isRevealed ? revealed.id : pages.cameFrom(moved.blocks)
       host.scroll?.drew(
         steps.scrollContextOf(shownCx),
         listPlace,
@@ -421,7 +423,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
           rowSteps,
           isMoving: !isAtRest(),
         },
-        isPickedAgain ? null : comesInto,
+        isPickedAgain ? null : comesInto(),
         isPickedAgain ? [] : startsOver,
       )
       if (isPickedAgain) return

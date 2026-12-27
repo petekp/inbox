@@ -3,7 +3,7 @@ import { waitingThreads } from '../domain/prs'
 import { prCheckId, prMarkId, prThreadId } from './pr-rows'
 import type { DrawnPr } from './pr-views'
 import { isDoneResult, type DoneResult, type Feedback } from './feedback'
-import { closedTitleTone, rowResultMark } from './rows'
+import { closedMarkTone, rowResultMark } from './rows'
 import { ROW_TABS } from './tabs'
 import type { InboxView } from './view'
 import type { RowView } from './rows'
@@ -181,11 +181,11 @@ const resultKey = (id: string, f: Feedback): string | null =>
   f.is === 'local' ? `${RESULT_KEY}${id}:${f.result.at}` : 'at' in f ? `${RESULT_KEY}${id}:${f.at}` : null
 
 /**
- * The clock of a closed row's title tint: the same hold and fade as a new row's, from when a look first drew the row
+ * The clock of a closed row's mark tint: the same hold and fade as a new row's, from when a look first drew the row
  * closed, so a look that learns of the close late never starts mid-fade. Undefined once the tint has gone, and for a
  * row closed longer ago than the tint lasts when the look first draws it.
  */
-export function closedTitleClock(seen: ClosedSeen, id: string, closedAt: number, now: number): NewRow | undefined {
+export function closedMarkClock(seen: ClosedSeen, id: string, closedAt: number, now: number): NewRow | undefined {
   const key = `${id}:${closedAt}`
   let shownAt = seen.get(key)
   if (shownAt === undefined) {
@@ -266,7 +266,7 @@ export function titleTintEndsAt(rows: NewRows, v: InboxView, seen: ClosedSeen, n
     ...[...seen].flatMap(([key, at]) => (key.startsWith(RESULT_KEY) ? [at + TINT_MS] : [])),
   ]
   for (const r of [...v.needsYou.questions, ...v.needsYou.tasks, ...v.findings.rows]) {
-    if (r.state.is !== 'settled' || closedTitleTone(r.state) === 'muted') continue
+    if (r.state.is !== 'settled' || closedMarkTone(r.state) === 'muted') continue
     const shownAt = seen.get(`${r.id}:${r.state.at}`) ?? (now - r.state.at < TINT_MS ? now : undefined)
     if (shownAt !== undefined) ends.push(shownAt + TINT_MS)
   }

@@ -87,6 +87,32 @@ test('resuming a session waits for its in-flight save before loading it', async 
   expect(await pane.find({ text: /New finding/ })).toBeDefined()
 })
 
+test('a record during a switch joins the new saved rows without replacing the old conversation', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.stored.set('s:session-1', JSON.stringify(SAVED_SESSION))
+  w.stored.set('s:session-2', JSON.stringify(SAVED_SESSION))
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
+  let release = () => {}
+  const blocked = new Promise<void>(resolve => {
+    release = resolve
+  })
+  w.storeHold = () => blocked
+  const loading = promptIn($, 'session-2')
+  await clock.settle()
+  const adding = $.tool.call({ tool: 'mcp__inbox__record', kind: 'task', ask: 'Sign in to npm' } as never)
+  await clock.settle()
+  release()
+  await Promise.all([loading, adding])
+  await clock.settle()
+  const questions = (id: string) =>
+    JSON.parse(w.stored.get(`s:${id}`) ?? '{}').ledger.items.map((i: { ask: string }) => i.ask)
+  expect(questions('session-1')).toEqual(['Use Node or Python?'])
+  expect(questions('session-2')).toEqual(['Use Node or Python?', 'Sign in to npm'])
+})
+
 test('a delayed saved-session read cannot replace a newer conversation', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
@@ -219,7 +245,7 @@ test('a 0.6.0 state loads into the controller once: its tab, cursor, open field 
     notes: {},
     unfolded: ['task'],
     closedAll: [],
-    statusUnfolded: ['other-counts'],
+    statusUnfolded: ['more-open-work'],
     optionsShown: ['i1'],
     isHelpShown: false,
   }
@@ -248,7 +274,7 @@ test('a 0.6.0 state loads into the controller once: its tab, cursor, open field 
     cursor: 'i2',
     typing: 'i2',
     drafts: { i2: { text: 'Python 3.12', since: 950_000 } },
-    statusUnfolded: ['other-counts'],
+    statusUnfolded: ['more-open-work'],
     optionsShown: ['i1'],
   })
   expect(await replyField(pane, 'i2')).toBeDefined()

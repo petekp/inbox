@@ -48,7 +48,6 @@ const placeOf = (panel: Panel) => {
 for (const { name, on, idOf } of PAGES) {
   test(`an answer key right after j on ${name} answers nothing until the new row shows`, async () => {
     const panel = await openAtFirstRow(on)
-    const next = on === 'all' ? 'd11' : 'd12'
     pressAll(panel, ['j', 'b'])
     await panel.settle()
     expect(pressesSent()).toEqual([])
@@ -56,8 +55,8 @@ for (const { name, on, idOf } of PAGES) {
     pressAll(panel, ['b'])
     await panel.settle()
 
-    expect(rowsOn(panel)[1]?.id).toBe(idOf(next))
-    expect(pressesSent()).toMatchObject([{ press: { action: 'answer', id: next } }])
+    expect(rowsOn(panel)[1]?.id).toBe(idOf('d12'))
+    expect(pressesSent()).toMatchObject([{ press: { action: 'answer', id: 'd12' } }])
   })
 
   test(`every j before a draw of ${name} moves to the next row or header`, async () => {

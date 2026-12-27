@@ -68,7 +68,7 @@ export type HerdrCalls = {
   stat: (path: string) => Promise<{ kind: 'file' | 'dir' | 'other'; isLink: boolean }>
   spawn: (argv: string[], options: { cwd: string }) => AsyncIterator<{ text: string }, unknown>
   now: () => Promise<number>
-  after: (ms: number, fn: () => void) => void
+  after: (ms: number, fn: () => void) => Timer
   every: (ms: number, fn: () => void) => Timer
   log: (text: string) => void
   pluginRoot: string
@@ -152,9 +152,10 @@ export async function openInHerdrAfterModCheck(calls: HerdrCalls): Promise<Herdr
  * install or update shows as a banner until the next turn-on, and `redraw` runs when that banner changes.
  */
 export async function startInHerdr(calls: HerdrCalls, redraw: () => unknown): Promise<void> {
-  askHost = { calls, redraw }
+  const host = { calls, redraw }
+  askHost = host
   const target = await targetOf(calls)
-  if (target?.kind !== 'terminal') return
+  if (askHost !== host || target?.kind !== 'terminal') return
   const result = await startInHerdrApp(
     calls.run,
     herdrFiles(calls),
@@ -163,6 +164,7 @@ export async function startInHerdr(calls: HerdrCalls, redraw: () => unknown): Pr
     await calls.now(),
     calls.log,
   )
+  if (askHost !== host) return
   const failure = result?.is === 'failed' ? result.text : null
   if (failure !== mod.herdrModFailure) {
     mod.herdrModFailure = failure
@@ -177,6 +179,11 @@ const bundledMod = (calls: HerdrCalls) => joinPath(calls.pluginRoot, 'herdr', 'm
 /** The calls the install question runs its presses with, and the pane's redraw, from the turn-on. */
 let askHost: { calls: HerdrCalls; redraw: () => unknown } | null = null
 let askCheck: Timer | null = null
+
+export function stopHerdrAsk() {
+  askHost = null
+  showAsk(null)
+}
 
 /**
  * Shows the install question in `ask` and redraws the pane. While it asks, it checks every `PRESS_POLL_MS` whether
@@ -199,7 +206,7 @@ function showAsk(ask: HerdrAsk | null) {
       })
     })
   }
-  if (ask?.is === 'answered') calls.after(SETTLED_MS, () => isShown() && showAsk(null))
+  if (ask?.is === 'answered') askCheck = calls.after(SETTLED_MS, () => isShown() && showAsk(null))
   redraw()
 }
 
@@ -207,10 +214,12 @@ function showAsk(ask: HerdrAsk | null) {
 export async function pressHerdrAsk(isYes: boolean): Promise<void> {
   const ask = mod.herdrAsk
   if (!askHost || ask?.is !== 'asking') return
-  const { calls } = askHost
+  const host = askHost
+  const { calls } = host
   showAsk(answeringOf(ask, isYes))
   const now = await calls.now()
   const answered = await answerHerdrAsk(herdrFiles(calls), ask, bundledMod(calls), isYes, now, 'Run /inbox herdr')
+  if (askHost !== host) return
   mod.herdrModFailure = answered.failure
   showAsk(answered.ask)
   await readHasMod(calls)
@@ -385,6 +394,7 @@ function followWakeLabel(calls: HerdrCalls, target: { terminal: string; hc: read
   let isStopped = false
   let events: AsyncIterator<{ text: string }, unknown> | null = null
   let lastWake: string | null = null
+  let retry: Timer | null = null
 
   const followWith = async (hc: string): Promise<boolean> => {
     let hasPrinted = false
@@ -393,6 +403,7 @@ function followWakeLabel(calls: HerdrCalls, target: { terminal: string; hc: read
       const stream = calls.spawn([hc, 'events', '--terminal', target.terminal], { cwd: '/' })
       events = stream
       for (let piece = await stream.next(); !piece.done; piece = await stream.next()) {
+        if (isStopped) break
         if (!hasPrinted) wake()
         hasPrinted = true
         const lines = (pending + piece.value.text).split('\n')
@@ -411,13 +422,14 @@ function followWakeLabel(calls: HerdrCalls, target: { terminal: string; hc: read
   }
   const follow = async () => {
     for (const hc of target.hc) if (isStopped || (await followWith(hc))) break
-    if (!isStopped) calls.after(PRESS_POLL_MS, () => void follow())
+    if (!isStopped) retry = calls.after(PRESS_POLL_MS, () => void follow())
   }
   void follow()
 
   return () => {
     isStopped = true
-    void events?.return?.()
+    retry?.cancel()
+    void events?.return?.().catch(() => undefined)
   }
 }
 
@@ -460,11 +472,16 @@ export function followDelegates(
   }
   if (!isShown) return stop()
   void checkDelegates(delegateCalls(), herdr).catch(() => undefined)
-  state.herdrCheckTimer ??= herdr.every(HERDR_CHECK_MS, () => {
+  if (state.herdrCheckTimer) return
+  const timer = herdr.every(HERDR_CHECK_MS, () => {
     const calls = delegateCalls()
     void calls
       .isStatusShown()
-      .then(isStillShown => (isStillShown ? checkDelegates(calls, herdr) : stop()))
+      .then(isStillShown => {
+        if (state.herdrCheckTimer !== timer) return
+        return isStillShown ? checkDelegates(calls, herdr) : stop()
+      })
       .catch(() => undefined)
   })
+  state.herdrCheckTimer = timer
 }

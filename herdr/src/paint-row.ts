@@ -158,16 +158,16 @@ const unseenWhile = (isUnseen: boolean, el: Element): Element => (isUnseen ? el.
  * title's column beside the age would be narrower than the title's widest word, so the text layout would break that
  * word inside itself, else `beside` it. Before the row's first measure, `measuring`, and the title's words and the age
  * draw hidden, so a broken word never shows. The mark and the tree's trunk still show. After that, a changed title
- * uses the widths last measured until its own arrive, so a row on screen never hides its words. Null when the rule does not apply: a row with
- * no age, and a row whose title draws on one line, cut with an ellipsis, which breaks no word.
+ * uses the widths last measured until its own arrive, so a row on screen never hides its words. A title that draws on
+ * one line, cut with an ellipsis, breaks no word, so its row waits for no measure. Null when the rule does not apply.
  */
 function ageFitOf(r: RowBlock, shown: RowBlock, p: Paint): 'beside' | 'under' | 'measuring' | null {
   if (shown.age === null) return null
   const swapFrom = p.motion.get(r.id)?.swap?.from ?? null
-  if (!isOpenRow(r) && shortTitleOf(r, swapFrom, p.heights).isOneLine) return null
   const word = p.heights.widthOf(widestWordKey(r.id))
   const age = p.heights.widthOf(widestAgeKey(r.id))
-  if (word === undefined || age === undefined) return 'measuring'
+  const isOneLine = !isOpenRow(r) && shortTitleOf(r, swapFrom, p.heights).isOneLine
+  if (word === undefined || age === undefined) return isOneLine ? null : 'measuring'
   const titleRoom = contentWidth(r, p) - (r.isAtEdge ? 0 : MARK_W)
 
   return word > titleRoom - INSET - age + 0.5 ? 'under' : 'beside'
@@ -204,10 +204,12 @@ function sourceEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Pai
 
 /**
  * A row's age, muted, beside its title, or on the line under it where the title's widest word would not fit beside the
- * age (`ageFitOf`), after the row's source when it has one.
+ * age (`ageFitOf`), after the row's source when it has one. A hidden age keeps its room beside the title, and takes
+ * none under it.
  */
 function ageEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint, isUnderTitle: boolean): Element[] {
-  if (shown.age === null) return []
+  const { isAgeHidden } = shown
+  if (shown.age === null || (isAgeHidden && isUnderTitle)) return []
   const followsSource = isUnderTitle && shown.source !== undefined
   const el = div()
     .id(`age ${r.id}`)
@@ -217,7 +219,7 @@ function ageEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint,
     .text_color(p.t.muted)
     .child(followsSource ? `${DOT}${shown.age}` : shown.age)
 
-  return [ageSwappedEl(swap, el)]
+  return [isAgeHidden ? el.opacity(0) : ageSwappedEl(swap, el)]
 }
 
 /**
@@ -268,9 +270,7 @@ function bodyEls(
     end = l.part
     const buttons = l.part === 'answers' ? answers : buttonOf(l.optionId)
 
-    const line = l.from
-      ? fromLineEl(l.from, above, p, isInert)
-      : bodyLineEl(l, above, p.t, isSelected, buttons, p, isInert)
+    const line = l.from ? fromLineEl(l.from, above, p) : bodyLineEl(l, above, p.t, isSelected, buttons, p, isInert)
 
     return [...(warning ? [warning] : []), line]
   })

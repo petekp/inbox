@@ -9,11 +9,11 @@ import { statusCarryText } from '../../core/domain/inbox-text'
 import { closeItem } from '../../core/domain/ledger-close'
 import { arrived, messageText, noteStored } from './mod-delivery'
 import { isPaneShown } from './mod-drawn'
-import { loadConversation, sessionMoved } from './mod-load'
+import { loadBoundConversation, sessionMoved } from './mod-load'
 import type { Mod } from './mod-ports'
-import { delegateWaits } from './mod-records'
+import { delegateWaits, retireChild } from './mod-records'
 import { commitLedger } from './mod-session-write'
-import { conversation, currentOwner } from './mod-sessions'
+import { conversation, currentOwner, isCurrent } from './mod-sessions'
 import { liftSendHold } from './mod-consent'
 import { mod, sessionState } from './mod-state'
 import { noteChild } from './mod-tool-calls'
@@ -106,19 +106,19 @@ async function inboxTextLeft(m: Mod): Promise<string | null> {
   const { inbox } = (await m.atoms.session.read()).told
   if (inbox === null) return null
   const messages = await m.conversation.requestMessages().catch(() => null)
-  const isHeld = (messages ?? []).some(message =>
-    message.content.some(block => blockTexts(block).some(t => t.includes(inbox))),
-  )
+  if (messages === null) return null
+  const found = messages.findLast(message => message.content.some(block => containsInbox(block, inbox)))
 
-  return messages === null || isHeld ? null : inbox
+  return found ? null : inbox
 }
 
-/** A block's text. A prompt sent after a tool's result reaches the request inside that `tool_result` block's `content`. */
-function blockTexts(block: ApiContentBlock): string[] {
+/** A prompt sent after a tool's result can be nested inside its `tool_result` block. */
+function containsInbox(block: ApiContentBlock, inbox: string): boolean {
   const { text, content } = block
-  if (typeof text === 'string') return [text]
-  if (typeof content === 'string') return [content]
-  return Array.isArray(content) ? content.flatMap(inner => (isBlock(inner) ? blockTexts(inner) : [])) : []
+  if (typeof text === 'string') return text.includes(inbox)
+  if (typeof content === 'string') return content.includes(inbox)
+
+  return Array.isArray(content) && content.some(inner => isBlock(inner) && containsInbox(inner, inbox))
 }
 
 const isBlock = (value: unknown): value is ApiContentBlock =>
@@ -142,22 +142,21 @@ async function promptNotes(m: Mod, e: PromptSubmitEvent): Promise<string[]> {
   void recheckAgentTools(m)
   // The engine skips a session.load hook that fails and swaps anyway, so the first prompt after /clear, /resume or
   // /branch checks the id too. A reload that session.load already did leaves the ids equal.
+  const generation = conversation.generation
   const sessionId = await m.conversation.id()
-  if (sessionId !== conversation.id) {
-    const reason = sessionState.endReason
-    sessionState.endReason = null
-    const parent = reason === 'resume' ? conversation.id : undefined
-    const isFirstLoad = conversation.id === ''
-    const by = isFirstLoad ? 'mod-start' : reason === 'clear' ? 'clear' : 'resume'
-    await loadConversation(m, sessionId, by, parent || undefined)
-  }
+  if (generation !== conversation.generation) return []
+  const needsLoad = sessionId !== '' && (sessionId !== conversation.id || sessionState.isConversationLoading)
+  if (needsLoad) await loadBoundConversation(m, sessionId)
+  if (sessionId !== conversation.id || generation !== conversation.generation) return []
   await sessionMoved(m)
+  if (sessionId !== conversation.id || generation !== conversation.generation) return []
   const origin = e.origin
   // send() already recorded this mod's own prompts.
   if (origin.kind === 'plugin' && origin.name === 'inbox') return []
   const notice = origin.kind === 'task-notification' ? taskNotice(e.text) : null
   if (notice) {
     const delegate = notice.ids.map(id => delegateWaits.get(id)).find(name => name !== undefined)
+    if (notice.hasEnded) for (const id of notice.ids) retireChild(id)
     await noteChild(m, (o, at) =>
       delegate && notice.hasEnded ? childEnded(o, delegateRef(delegate), at) : noticeApplied(o, notice, at),
     )
@@ -194,9 +193,10 @@ export async function ownMessageStored(m: Mod, e: SessionAppendEvent) {
 /** A reply is stored, which answers an Explain press that waits on it. */
 export async function replyStored(m: Mod, e: SessionAppendEvent) {
   if (!mod.isOn || e.agentId || messageText(e.message).trim() === '') return
+  const owner = currentOwner()
   const { lastActions } = await m.atoms.session.read()
-  if (withExplanationReply(lastActions, e.uuid) !== lastActions)
-    await m.commit(currentOwner(), s => ({ ...s, lastActions: withExplanationReply(s.lastActions, e.uuid) }))
+  if (isCurrent(owner) && withExplanationReply(lastActions, e.uuid) !== lastActions)
+    await m.commit(owner, s => ({ ...s, lastActions: withExplanationReply(s.lastActions, e.uuid) }))
 }
 
 /** A command row is stored: a shell command and its output, or a slash command such as /login and its output. */

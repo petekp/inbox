@@ -68,17 +68,25 @@ export function flattenConversation(turns: Turn[]): string {
 const CUT_END = `\n${CUT.replace(/[[\]]/g, '\\$&')}\n(?:${FENCE}\n)?(?=\n|$)`
 
 /** What `hc` typed into the session in the person's place: another agent's message, or a notice that a terminal ended. */
-const AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?>[^]*?(?:</hc>|${CUT_END})`, 'g')
+const AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, 'g')
 
 /** The tags Claude Code puts around a longer pasted message. */
-const PASTE_TAG = /<\/?pasted_content\b[^>]*>/g
+const PASTE_TAG = /<\/?pasted_content\b[^>]*(>|$)/g
+
+// An unfinished tag consumes the remaining text unchanged. Searching again at each nested opener takes quadratic time.
+function withoutAgentMessages(text: string, keepPositions: boolean): string {
+  return text.replace(AGENT_MESSAGE, (message, end: string) => {
+    if (!end) return message
+    return keepPositions ? message.replace(/[^\n]/g, ' ') : ''
+  })
+}
 
 /** Whether everything in a person's message `person` came from `hc`, pasted or not. */
 export function isAgentMessage(person: string | null): boolean {
   const text = person ?? ''
-  const typed = text.replace(AGENT_MESSAGE, '')
+  const typed = withoutAgentMessages(text, false)
 
-  return typed !== text && typed.replace(PASTE_TAG, '').trim() === ''
+  return typed !== text && typed.replace(PASTE_TAG, (tag, end: string) => (end ? '' : tag)).trim() === ''
 }
 
 /**
@@ -89,7 +97,7 @@ function personMessages(conversation: string): string[] {
   const [, ...messages] = `${NL}${conversation}`.split(`${NL}Person: `)
 
   return messages.map(text => {
-    const typed = text.replace(AGENT_MESSAGE, message => message.replace(/[^\n]/g, ' '))
+    const typed = withoutAgentMessages(text, true)
     const agentAt = typed.indexOf(`${NL}Agent`)
 
     return agentAt === -1 ? text : text.slice(0, agentAt)

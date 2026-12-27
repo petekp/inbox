@@ -2,7 +2,8 @@ import type { Timer } from 'claude-code'
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import type { EnvelopeSource } from '../core/remote/herdr-envelope'
-import { publishedText, PUBLISH_LIMIT_BYTES, startHerdrFile } from '../core/remote/herdr-app'
+import { publishedText, startHerdrFile } from '../core/remote/herdr-app'
+import { PUBLISH_LIMIT_BYTES } from '../core/remote/publish-limit'
 import { listenForHerdrPresses } from '../hooks/mod/mod-herdr'
 import type { HerdrCalls } from '../hooks/mod/mod-herdr'
 import { CLAUDE_CODE } from '../core/domain/model-text'
@@ -261,7 +262,7 @@ describe('listenForHerdrPresses', () => {
         return streams[argv[0]!]!.iterator
       },
       now: async () => 0,
-      after: () => undefined,
+      after: () => ({ cancel: () => undefined }) as unknown as Timer,
       every: () => ({ cancel: () => undefined }) as unknown as Timer,
       log: () => undefined,
       pluginRoot: '/plugin',

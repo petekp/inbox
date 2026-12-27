@@ -178,6 +178,8 @@ export type RowView = {
   /** The Herdr machine the session runs on, when a look on another computer shows it, else null. */
   otherMachine: OtherMachine | null
   state: RowState
+  /** When the age a settled row showed while it was open counts from, whose room its title keeps. Null on any other row. */
+  openAgeAt: number | null
   feedback: Feedback | null
   actions: ActionView[]
   /** The description of each answer button that has one, in button order. A folded button's is folded with it. */
@@ -417,11 +419,12 @@ export function settledMark({ closedAs, delivery }: Pick<SettledState, 'delivery
 }
 
 /**
- * The tone of a settled row's tint, which its title, mark and label take, from how the row closed: done once it was
- * handled, from the press on, whatever step its message is at; muted for a dismissed or lapsed row. A host that does
- * not hold a send until its run marks each send unconfirmed until it is accepted, so unconfirmed stays done.
+ * The tone of the tint a settled row's mark takes, from how the row closed: done once it was handled, from the press
+ * on, whatever step its message is at; muted for a dismissed or lapsed row. A host that does not hold a send until its
+ * run marks each send unconfirmed until it is accepted, so unconfirmed stays done. The row's words take no tint: its
+ * title keeps the color it had while open, and its result is muted throughout.
  */
-export function closedTitleTone(state: Pick<SettledState, 'closedAs'>): 'done' | 'muted' {
+export function closedMarkTone(state: Pick<SettledState, 'closedAs'>): 'done' | 'muted' {
   return state.closedAs === 'handled' ? 'done' : 'muted'
 }
 

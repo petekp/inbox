@@ -1,11 +1,35 @@
+import fs from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
+import type { TestContext } from 'node:test'
+
 import type { Feedback } from '../../core/view/feedback'
 import { makeServer } from '../src/server'
 import type { ServerDeps } from '../src/server'
-import { updateState } from '../src/state'
+import { statePath, updateState } from '../src/state'
 import { fakeRunner, ranHere, tempDir } from './helpers'
 import { prNodeOf, prsAnswerOf } from '../../tests/gh-answers'
 import type { ThreadsJson, ViewJson } from '../../tests/gh-answers'
 import type { GhSync } from '../../core/view/sync-state'
+
+export function blockSessionWrites(t: TestContext, dir: string) {
+  const path = statePath(dir, 's1')
+  const rename = fs.rename
+  const blocked = t.mock.method(
+    fs,
+    'rename',
+    async (from: Parameters<typeof rename>[0], to: Parameters<typeof rename>[1]) => {
+      if (to === path) throw new Error('The session could not be saved.')
+      return rename(from, to)
+    },
+  )
+  syncBuiltinESMExports()
+  const restore = () => {
+    blocked.mock.restore()
+    syncBuiltinESMExports()
+  }
+  t.after(restore)
+  return restore
+}
 
 export async function setup(
   queueCode: number,

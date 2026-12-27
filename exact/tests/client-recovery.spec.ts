@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import {
   prepareSubmission,
   readPending,
+  nextRecovery,
   settlePending,
   storeDrafts,
   loadSavedDrafts,
@@ -134,7 +135,7 @@ test('a replaced unconfirmed reply does not come back as a saved reply once its 
     const storage = diskStorage(root)
     const draft = {
       ...{ id: 'draft-i1', row: 'i1', session: 'a'.repeat(64), title: 'Question' },
-      ...{ key: 'b'.repeat(64), version: '', text: 'old' },
+      ...{ key: 'b'.repeat(64), version: '', revision: 0, text: 'old' },
     }
     await storeDrafts(storage, [draft])
     const reply = { session: draft.session, key: draft.key, row: draft.row, draft: draft.id }
@@ -183,6 +184,12 @@ test('an unconfirmed action on one row is replaced while another row’s unconfi
     const onSecond = await prepareSubmission(storage, { ...press, row: 'i2', key: 'c'.repeat(64) })
     if (onFirst.kind !== 'send' || onSecond.kind !== 'send') throw new Error('Missing intents')
     const both = unconfirmed(onFirst.action.id, onSecond.action.id)
+    const chosen = await nextRecovery(storage, press.session, onFirst.action.id, async action =>
+      action.id === onSecond.action.id ? 'confirmed' : 'unconfirmed',
+    )
+    expect(chosen).toMatchObject({ id: onSecond.action.id, ready: true, hasOthers: true })
+    const unresolved = await nextRecovery(storage, press.session, onSecond.action.id, async () => 'unconfirmed')
+    expect(unresolved).toMatchObject({ id: onSecond.action.id, ready: false, hasOthers: true })
 
     const again = await prepareSubmission(storage, { ...press, row: 'i1', key: 'd'.repeat(64) }, both)
     if (again.kind !== 'send') throw new Error('Missing replacement intent')
@@ -198,13 +205,16 @@ test('Undo can cancel an unresolved action without allowing another ordinary act
   try {
     const storage = diskStorage(root)
     const input = { session: 'a'.repeat(64), key: 'b'.repeat(64), row: 'i1', draft: '', text: '' }
-    const original = await prepareSubmission(storage, input)
+    const [original, repeat] = await Promise.all([prepareSubmission(storage, input), prepareSubmission(storage, input)])
+    expect(repeat).toEqual(original)
     const undo = await prepareSubmission(storage, { ...input, key: 'c'.repeat(64), undo: true })
     if (original.kind !== 'send' || undo.kind !== 'send') throw new Error('Missing intent')
     expect(undo.action.id).not.toBe(original.action.id)
     expect(await prepareSubmission(storage, { ...input, key: 'd'.repeat(64), undo: true })).toEqual(undo)
     await expect(prepareSubmission(storage, { ...input, key: 'e'.repeat(64) })).rejects.toThrow('awaiting confirmation')
     expect((await readPending(storage)).length).toBe(2)
+    await settlePending(storage, undo.action.id, true)
+    expect(await readdir(join(root, 'pending'))).toEqual([original.action.journal + '.json'])
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -215,7 +225,7 @@ test('legacy drafts retry after directory failure without overwriting a newer sa
   try {
     const storage = diskStorage(root)
     const old = {
-      ...{ id: 'legacy:i1', session: 'legacy', row: 'i1', key: 'key', version: '' },
+      ...{ id: 'legacy:i1', session: 'legacy', row: 'i1', key: 'key', version: '', revision: 0 },
       ...{ title: 'Question', text: 'Earlier text' },
     }
     await storeDrafts(storage, [old])
@@ -282,6 +292,7 @@ test('discarded pending text stays discarded after reload and final refusal', as
       title: 'Question',
       key: 'b'.repeat(64),
       version: '',
+      revision: 0,
       text: 'Discard this pending reply',
     }
     await storeDrafts(storage, [draft])
@@ -300,6 +311,130 @@ test('discarded pending text stays discarded after reload and final refusal', as
     expect(await loadSavedDrafts(restarted, async () => ({ entries: [] }))).toEqual([])
     await storeDrafts(restarted, [])
     expect(await readPending(restarted)).toEqual([])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a restarted client keeps pending replies separate through a failure and a confirmation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'inbox-queued-drafts-'))
+  try {
+    const storage = diskStorage(root)
+    const session = 'a'.repeat(64)
+    const drafts = ['i1', 'i2'].map((row, i) => ({
+      id: session + ':' + row,
+      session,
+      row,
+      key: (i ? 'c' : 'b').repeat(64),
+      title: row,
+      text: 'Reply ' + row,
+      version: '',
+      revision: 0,
+    }))
+    await storeDrafts(storage, drafts)
+    const ids: string[] = []
+    for (const draft of drafts) {
+      const action = await prepareSubmission(storage, {
+        session,
+        row: draft.row,
+        text: draft.text,
+        key: draft.key,
+        draft: draft.id,
+      })
+      if (action.kind !== 'send') throw new Error('Missing queued reply')
+      ids.push(action.action.id)
+    }
+    const [first, second] = ids
+    if (!first || !second) throw new Error('Missing receipt')
+    const restarted = diskStorage(root)
+    const pending = await nextRecovery(restarted, session, first, async () => 'submitted')
+    expect(pending.queued.map(d => [d.draft, d.text]).sort()).toEqual(drafts.map(d => [d.id, d.text]))
+    const mixed = await nextRecovery(restarted, session, second, async a => (a.id === first ? 'failed' : 'submitted'))
+    expect(mixed.queued.map(d => d.id)).toEqual([second])
+    await settlePending(restarted, first, false)
+    await settlePending(restarted, second, true)
+    expect(await loadSavedDrafts(restarted, async () => ({ entries: [] }))).toEqual(drafts.slice(0, 1))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test.each(['', '  \n'])(
+  'a refusal restores a reply after a blank edit of %j and leaves other edits intact',
+  async text => {
+    const root = await mkdtemp(join(tmpdir(), 'inbox-empty-edit-'))
+    try {
+      const storage = diskStorage(root)
+      const session = 'a'.repeat(64)
+      const sent = {
+        id: session + ':i1',
+        session,
+        row: 'i1',
+        key: 'b'.repeat(64),
+        title: 'Plan',
+        version: '',
+        text: 'Use plan A',
+        revision: 1,
+      }
+      await storeDrafts(storage, [sent])
+      const intent = await prepareSubmission(storage, { ...sent, draft: sent.id })
+      if (intent.kind !== 'send') throw new Error('Missing reply')
+      const edit = { ...sent, text: 'x', revision: 2 }
+      await storeDrafts(storage, [edit])
+      const blank = { ...edit, text, revision: 3 }
+      await storeDrafts(storage, [blank])
+      const restart = () => loadSavedDrafts(diskStorage(root), async () => ({ entries: [] }))
+      expect(await restart()).toEqual([blank])
+      await settlePending(storage, intent.action.id, false)
+      await storeDrafts(storage, [blank])
+      expect((await restart()).map(d => d.text)).toEqual([sent.text])
+      await storeDrafts(diskStorage(root), [edit])
+      expect(await restart()).toEqual([edit])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  },
+)
+
+test('retyping the same words on two waiting rows keeps both new drafts after the original receipts arrive', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'inbox-edited-replies-'))
+  try {
+    const storage = diskStorage(root)
+    const session = 'a'.repeat(64)
+    const drafts = ['i1', 'i2'].map((row, i) => ({
+      id: session + ':' + row,
+      session,
+      row,
+      key: (i ? 'c' : 'b').repeat(64),
+      title: row,
+      text: 'Keep these words',
+      version: '',
+      revision: 1,
+    }))
+    await storeDrafts(storage, drafts)
+    const ids: string[] = []
+    for (const d of drafts) {
+      const action = await prepareSubmission(storage, {
+        session,
+        row: d.row,
+        text: d.text,
+        draft: d.id,
+        key: d.key,
+        revision: d.revision,
+      })
+      if (action.kind !== 'send') throw new Error('Missing reply')
+      ids.push(action.action.id)
+    }
+    const edited = drafts.map(d => ({ ...d, revision: 2 }))
+    await storeDrafts(storage, edited)
+    const restarted = diskStorage(root)
+    const pending = await nextRecovery(restarted, session, '', async () => 'submitted')
+    expect(pending.queued.map(d => d.revision)).toEqual([1, 1])
+    for (const id of ids) await settlePending(restarted, id, true)
+    const next = diskStorage(root)
+    expect(await loadSavedDrafts(next, async () => ({ entries: [] }))).toEqual(edited)
+    await storeDrafts(next, edited)
+    expect(await readdir(join(root, 'pending'))).toEqual([])
   } finally {
     await rm(root, { recursive: true, force: true })
   }

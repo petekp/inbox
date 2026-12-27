@@ -5,7 +5,7 @@ import type { RowBlock } from '../src/blocks'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { RowClock } from '../src/row-clock'
 
-test('an open Herdr row names the session it came from above its buttons, cut at its end, as a press only when its terminal is known', async () => {
+test('an open Herdr row names the session it came from above its buttons, cut at its end, with no press', async () => {
   const now = 50_000
   const metaKey = sessionKeyOf('herdr', 'local', 's-meta')
   const domKey = sessionKeyOf('herdr', 'local', 's-dom')
@@ -108,27 +108,30 @@ test('an open Herdr row names the session it came from above its buttons, cut at
     })
     const row = drawn.blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === wrkAskId)
     if (!row) throw new Error('Missing the worker’s row')
-    return { row, actions: drawn.actions }
+    return row
   }
-  const closed = rowOn(domAskId, 't-wrk').row
+  const closed = rowOn(domAskId, 't-wrk')
   expect([closed.source, closed.body]).toEqual([undefined, []])
 
   const { layoutAtRest } = await import('./frames')
+  const { allOf } = await import('./gpui-stand-in')
   const drawnTexts = (row: RowBlock) => {
     const nodes = [...layoutAtRest([row], {}, 320).placed.keys()]
-    const link = nodes.find(n => n.id?.startsWith('from '))
-    return { nodes, link, name: nodes.find(n => n.text === 'Very Long Delegate Worker Name') }
+    const name = nodes.find(n => n.text === 'Very Long Delegate Worker Name')
+    const isInLine = (n: (typeof nodes)[number]) => {
+      const texts = allOf(n).map(kid => kid.text)
+      return texts.includes('Very Long Delegate Worker Name') && !texts.includes(row.title)
+    }
+    return { nodes, name, linePresses: nodes.filter(n => isInLine(n) && n.click !== null) }
   }
-  const { row: open, actions } = rowOn(wrkAskId, 't-wrk')
-  const pressable = drawnTexts(open)
-  expect(pressable.name?.style.isTruncated).toBe(true)
-  expect(pressable.link?.click).toBeTruthy()
-  expect(actions.get(open.body.find(l => l.from)?.from?.press?.id ?? '')?.focusTerminal).toBe('t-wrk')
-  expect(pressable.nodes.find(n => n.id === `age ${open.id}`)?.text).toBe(open.age ?? '')
+  const open = rowOn(wrkAskId, 't-wrk')
+  const reachable = drawnTexts(open)
+  expect(reachable.name?.style.isTruncated).toBe(true)
+  expect(reachable.linePresses).toEqual([])
+  expect(reachable.nodes.find(n => n.id === `age ${open.id}`)?.text).toBe(open.age ?? '')
 
-  const unreachable = drawnTexts(rowOn(wrkAskId, undefined).row)
+  const unreachable = drawnTexts(rowOn(wrkAskId, undefined))
   expect(unreachable.name?.style.isTruncated).toBe(true)
-  expect(unreachable.link).toBeUndefined()
 })
 
 test('A narrow pane cuts a session group heading’s name to one line', async () => {

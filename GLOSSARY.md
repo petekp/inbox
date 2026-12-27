@@ -97,13 +97,10 @@ While its message is on its way to the agent it stays, whichever tab shows. It
 stays past that time while a press is under way on a row of its tab. It waits while the person uses
 the list, until `FOLD_QUIET_MS` after their last press, key, scroll or
 pointer move. An unconfirmed message does not hold it. When its message is
-refused, the row opens again and says why. Its title and mark take a tint that shows how it closed, from
-the press on. The tint is in the done tone once the row was handled (answered,
-done, or closed by the agent), at every step of its message's way. There is
-none once the row was dismissed or lapsed (`closedTitleTone`). It holds then fades back to the title's own
-color on the clock of a new row's tint, from when a look first draws the row
-closed (`closedTitleClock`). After that its muted mark and label carry the state. A
-settled PR takes no tint.
+refused, the row opens again and says why. Its title keeps the color it had while
+open, and its result stays muted. Its ✓ takes the done tone once the row was
+handled (`closedMarkTone`), then fades to muted on the clock of a new row's tint,
+from when a look first draws the row closed (`closedMarkClock`).
 
 **Mark**:
 The glyph before a row that says where its work stands or what kind it is, such
@@ -146,7 +143,7 @@ against the open and finished subjects, so it moves on when the work does,
 even across many small exchanges. When the work it names is done and nothing
 else is working, it stays. While a goal runs, it is the goal's Now line. While
 no goal is set, or once the goal is met, it is the heading of the list after the
-goal, in the place of "Other work", with its one line under it. While no goal is
+goal, with its one line under it. While no goal is
 set and the session has one open subject, a title named like that subject is left
 out, and the line under it stays. A Now line that names a working subject is left
 out too.
@@ -202,8 +199,9 @@ done or not.
 **Milestone**:
 An outcome a goal needs, such as "Sync fixed". Subjects link to it with SERVES,
 only when finishing the subject is part of the milestone's outcome. A subject
-the goal does not need sits under Other work, and so does one not linked to a
-milestone yet, while the goal shows milestones. Code closes a milestone
+the goal does not need, which the model's text calls Other work, sits behind the
+line that counts more open work, and so does one not linked to a milestone yet,
+while the goal has an open milestone. Code closes a milestone
 once all its linked subjects are closed and one is done, and the model opens it
 again when work is left. Code opens it again while an open ask holds it up,
 itself or through a subject that serves it, or while an open PR it is linked to
@@ -239,8 +237,8 @@ The last time the person left the Status after it showed for at least five
 seconds. A shorter pass through the tab counts nothing. A row counts as seen
 when the last look that showed it came after its last change. A seen row leaves
 out its merged and Prev lines. A seen done or dropped row leaves the page, and so does
-any seen finished delegate. A seen open row may fold into "○ N more". Under Other work, a seen open row the goal does not need folds into the
-count of its mark, or leaves the page when it is queued. The code keeps its
+any seen finished delegate. A seen open row may fold into "○ N more". While a goal is open, open work outside it folds into one line, as "27 more open", and
+its finished work into "3 done". The code keeps its
 time in `lastLookAt`, and the rows it did not show in `missedInLastLook`.
 _Avoid_: Seen line, look line
 

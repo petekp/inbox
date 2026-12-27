@@ -12,13 +12,15 @@ type RowMark = PageRow & { isMeasured: boolean }
 const ROUNDING = 1
 
 /**
- * An unseen child of the list over the selected row `item` and the room the edge fades cover around it, which `j` and
- * `k` scroll to. It is as tall as the row at rest, so the list scrolls to where the row ends up while it still opens. In
- * a list whose window is `room` high between its fades it is no taller than that, so a taller row shows from its top.
+ * An unseen child of the list over the selected row and the room the edge fades cover around it, which `j`, `k` and an
+ * opened field scroll to. It is as tall as the row at rest, so the list scrolls to where the row ends up while it still opens. In
+ * a list whose window is `room` high between its fades it is no taller than that, so a taller row shows from its top,
+ * or while its field is open to its end, where the field and its buttons are.
  */
-export function rowMark({ above, height = 0, isSettled }: Omit<ListItem, 'block'>, room: number | null): RowMark {
+export function rowMark({ block, above, height = 0, isSettled }: ListItem, room: number | null): RowMark {
+  const hasField = block.kind === 'row' && block.field !== null
   const shown = room === null ? height : Math.max(0, Math.min(height, Math.floor(room) - ROUNDING))
-  const top = above - EDGE
+  const top = above - EDGE + (hasField ? height - shown : 0)
   const tall = EDGE + shown + END_SPACE
 
   return {

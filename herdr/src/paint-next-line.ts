@@ -38,7 +38,7 @@ function lineEl(id: string, to: NextSession, next: DrawnNext, p: Paint, isInert:
         .on_mouse_move(() => next.over(true)),
     )
 
-  return sessionLinkEl(link, to.sessionKey, p, isInert, next.tab)
+  return sessionLinkEl(link, { key: to.sessionKey, tab: next.tab }, p, isInert)
 }
 
 /**

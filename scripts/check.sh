@@ -15,8 +15,8 @@
 # pane is a rounded box, with scripts/check-fill-shape.mjs, its types with tsc, and its tests with
 # `claude plugin test`. Then that no Status replay pattern's short last word also matches longer words, with
 # scripts/check-replay-patterns.ts. Then the Codex plugin in codex/, the omp extension in
-# omp/, the Herdr look in herdr/ (each built into the working tree), the Exact
-# client tests in exact/tests, and, when the Herdr app is installed, a load of
+# omp/, the Herdr look in herdr/, the Antigravity host in antigravity/ (each
+# built into the working tree), the Exact client tests in exact/tests, and, when the Herdr app is installed, a load of
 # the built Herdr mod in the app's own runtime with `herdr-app check`. Then a short fixed-seed fuzz run of the Herdr
 # look, the omp panel and the shared row stepper, with scripts/fuzz.sh. Last, on a branch other than next or
 # main, that the branch's commits change no built bundle, with
@@ -157,19 +157,6 @@ else
     check "omp tests" bun test --cwd "$DIR/omp" tests
 fi
 
-# Antigravity builds its local plugin (into gitignored antigravity/plugin/) and runs its type check and tests here.
-if ! command -v bun >/dev/null 2>&1; then
-    echo "  x antigravity: not checked. Install Bun: https://bun.sh"
-    status=1
-elif [ ! -d "$DIR/antigravity/node_modules" ]; then
-    echo "  x antigravity: not checked. Install its tools once: bun install --cwd $DIR/antigravity --frozen-lockfile --ignore-scripts"
-    status=1
-else
-    check "antigravity build" npm --prefix "$DIR/antigravity" run --silent build
-    check "antigravity types" npm --prefix "$DIR/antigravity" run --silent types
-    check "antigravity tests" bun test --cwd "$DIR/antigravity" tests
-fi
-
 # The Herdr look in herdr/: its mod builds, its types and its tests, which load the built mod. Its types check against
 # the type files of the Herdr app installed here, which herdr/herdr-types.ts copies in.
 if ! command -v bun >/dev/null 2>&1; then
@@ -182,6 +169,20 @@ else
     check "herdr build" npm --prefix "$DIR/herdr" run --silent build
     check "herdr types" npm --prefix "$DIR/herdr" run --silent types
     check "herdr tests" bun test --cwd "$DIR/herdr" tests
+fi
+
+# The Antigravity host in antigravity/: its plugin builds, its types and its tests. The build copies the Herdr mod built
+# above.
+if ! command -v bun >/dev/null 2>&1; then
+    echo "  x antigravity: not checked. Install Bun: https://bun.sh"
+    status=1
+elif [ ! -d "$DIR/antigravity/node_modules" ]; then
+    echo "  x antigravity: not checked. Install its tools once: bun install --cwd $DIR/antigravity --frozen-lockfile --ignore-scripts"
+    status=1
+else
+    check "antigravity build" npm --prefix "$DIR/antigravity" run --silent build
+    check "antigravity types" npm --prefix "$DIR/antigravity" run --silent types
+    check "antigravity tests" bun test --cwd "$DIR/antigravity" tests
 fi
 
 # The Exact Web and iOS clients in exact/: types and unit tests for bridge projection, recovery, motion and local actions.

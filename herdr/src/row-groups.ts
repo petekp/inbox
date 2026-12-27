@@ -1,7 +1,7 @@
 import { FINDING_GROUPS } from '../../core/view/help'
 import { NEEDS_YOU_GROUPS } from '../../core/view/rows'
 import type { Finding } from '../../types'
-import type { Block } from './blocks'
+import { isSettledRow, type Block } from './blocks'
 
 /** A group of Asks or of Finds. */
 export type GroupKind = 'question' | 'task' | Finding['kind']
@@ -16,6 +16,9 @@ export const FIND_GROUPS = (Object.keys(FINDING_GROUPS) as (keyof typeof FINDING
   kind,
   title: FINDING_GROUPS[kind].title,
 }))
+
+/** How many of `rows` count in their heading: every one but those a press settled. */
+export const openCount = (rows: readonly Block[]): number => rows.filter(b => !isSettledRow(b)).length
 
 /** A group's heading, with the count that waits. */
 export const groupHeading = ({ kind, title }: RowGroup, count: number): Block => ({

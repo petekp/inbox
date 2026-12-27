@@ -545,9 +545,3 @@ textarea {
 .title-tint.tint-done {
   --tone: var(--done);
 }
-.title-tint.tint-muted {
-  --tone: var(--muted);
-}
-.title-tint.tint-error {
-  --tone: var(--error-mark);
-}

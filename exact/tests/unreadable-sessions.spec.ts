@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 
 import { publishedSessionPath } from '../../core/remote/herdr'
-import { PUBLISH_LIMIT_BYTES } from '../../core/remote/herdr-app'
+import { PUBLISH_LIMIT_BYTES } from '../../core/remote/publish-limit'
 import type { Unreadable } from '../../core/remote/unreadable'
 import type { ScopedUnavailableCause } from '../../core/view/degraded'
 import { federatedScopedView, NEW_SESSION_GRACE_MS } from '../bridge/federation'

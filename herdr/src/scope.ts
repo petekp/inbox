@@ -9,6 +9,7 @@ import { unreadableOf } from '../../core/remote/unreadable'
 import { buildScopedView, type ScopedView } from '../../core/view/scoped-view'
 import type { HerdrProvider } from './herdr-provider'
 import type { LiveSessions } from './nav-stack'
+import type { SettledBySession } from './settled-views'
 
 /** Every session the look lists, with the tree that says which runs which. */
 export type Sessions = LiveSessions & ReturnType<HerdrProvider['list']>
@@ -27,7 +28,11 @@ export function sessionsAt(provider: HerdrProvider, followedKey: SessionKey | nu
 }
 
 /** What All, or the page of one coordinator, shows of `sessions`. */
-export const scopedViewOf = (sessions: Omit<Sessions, 'isUnreadable'>, scope: Scope): ScopedView =>
+export const scopedViewOf = (
+  sessions: Omit<Sessions, 'isUnreadable'>,
+  scope: Scope,
+  settled?: SettledBySession,
+): ScopedView =>
   buildScopedView(
     {
       summaries: sessions.summaries,
@@ -37,6 +42,7 @@ export const scopedViewOf = (sessions: Omit<Sessions, 'isUnreadable'>, scope: Sc
       terminals: sessions.terminals,
       mode: 'desktop',
       focusedSessionKey: sessions.followedKey,
+      settled,
     },
     sessions.tree,
   )

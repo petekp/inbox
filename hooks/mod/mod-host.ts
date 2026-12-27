@@ -5,7 +5,7 @@ import { scrollFailure } from './explanation-reply'
 import { ghIn } from '../../core/domain/gh'
 import { callReport, MODEL } from './inbox-model'
 import { isGhUnstartable, runOf, sessionFolder } from './mod-commands'
-import { settleRewrite, stored } from './mod-delivery'
+import { beginSubmission, endSubmission, settleRewrite, storedSince } from './mod-delivery'
 import { comparePagePath } from './mod-plugin-files'
 import type { Mod } from './mod-ports'
 import { prSharedStore } from './mod-pr-shared'
@@ -105,46 +105,50 @@ async function deliver(
   deliveryId: string,
 ): Promise<SendOutcome> {
   if (!isCurrent(owner)) return { state: 'rejected', reason: 'the conversation changed first' }
-  const since = stored.count
-  type Submitted = { entered: string } | { notSent: string }
-  const act = takeConsent(deliveryId, pressesOfDelivery(s, deliveryId))
-  const sent = await m.conversation.submit(text, act?.words).then(
-    (r): Submitted => (r.drop === undefined ? { entered: r.text } : { notSent: r.drop }),
-    (err: unknown): Submitted =>
-      (stored.at.get(text) ?? 0) > since
-        ? { entered: text }
-        : { notSent: (err instanceof Error ? err.message : String(err)) || 'the session refused it' },
-  )
-  act?.settled()
-  if ('notSent' in sent) {
-    const reason = refusalReason(sent.notSent)
-    if (reason === STOPPED_REASON) sessionState.isSendHeld = true
-    return { state: 'rejected', reason }
-  }
-  liftSendHold()
-  const entered = sent.entered
-  if (entered === text) return { state: 'accepted', queuedId: null }
-  let outcome: SendOutcome = { state: 'accepted', queuedId: null, entered }
-  const { heldRows } = await m.atoms.session.read()
-  let isArrived = false
-  await changeSession(
-    m,
-    owner,
-    s => {
-      const settled = settleRewrite(s, deliveryId, text, entered, since)
-      outcome = settled?.outcome ?? { state: 'accepted', queuedId: null, entered }
-      isArrived = settled?.outcome.state === 'accepted'
-      return settled?.state ?? s
-    },
-    new Set(heldRows),
-  )
-  if (isArrived)
-    await markArrived(
-      m.saves.commands?.(owner.id, () => void m.publishStatus()),
-      deliveryId,
+  const since = beginSubmission()
+  try {
+    type Submitted = { entered: string } | { notSent: string }
+    const act = takeConsent(deliveryId, pressesOfDelivery(s, deliveryId))
+    const sent = await m.conversation.submit(text, act?.words).then(
+      (r): Submitted => (r.drop === undefined ? { entered: r.text } : { notSent: r.drop }),
+      (err: unknown): Submitted =>
+        storedSince(text, since)
+          ? { entered: text }
+          : { notSent: (err instanceof Error ? err.message : String(err)) || 'the session refused it' },
     )
+    act?.settled()
+    if ('notSent' in sent) {
+      const reason = refusalReason(sent.notSent)
+      if (isCurrent(owner) && reason === STOPPED_REASON) sessionState.isSendHeld = true
+      return { state: 'rejected', reason }
+    }
+    if (isCurrent(owner)) liftSendHold()
+    const entered = sent.entered
+    if (entered === text) return { state: 'accepted', queuedId: null }
+    let outcome: SendOutcome = { state: 'accepted', queuedId: null, entered }
+    const { heldRows } = await m.atoms.session.read()
+    let isArrived = false
+    await changeSession(
+      m,
+      owner,
+      s => {
+        const settled = settleRewrite(s, deliveryId, text, entered, since)
+        outcome = settled?.outcome ?? { state: 'accepted', queuedId: null, entered }
+        isArrived = settled?.outcome.state === 'accepted'
+        return settled?.state ?? s
+      },
+      new Set(heldRows),
+    )
+    if (isArrived)
+      await markArrived(
+        m.saves.commands?.(owner.id, () => void m.publishStatus()),
+        deliveryId,
+      )
 
-  return outcome
+    return outcome
+  } finally {
+    endSubmission(since)
+  }
 }
 
 /** The mod's SessionHost for the conversation `owner`, with copies going to `surface`. */

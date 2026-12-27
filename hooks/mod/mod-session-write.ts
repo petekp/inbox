@@ -2,7 +2,7 @@ import type { Ledger, Session } from '../../types'
 import { readUi } from './mod-drawn'
 import { withHistory } from './mod-history'
 import type { Mod } from './mod-ports'
-import { changeSaved, save } from './mod-saves'
+import { changeSaved, pendingDrawnSave, save } from './mod-saves'
 import {
   type Changed,
   type Committed,
@@ -50,17 +50,16 @@ export async function changeSession(
   change: (s: Session) => Session | Promise<Session>,
   held: Set<string>,
 ): Promise<Changed> {
-  change = withHistory(m.history, owner.id, change)
   for (let tries = 0; tries < MAX_TRIES; tries++) {
     // A change for no conversation, made before the first load, is not saved: the load replaced its session.
     if (!isCurrent(owner) && owner.id === '')
       return { before: emptySession(), after: emptySession(), isDrawn: false, unsaved: null }
-    if (!isCurrent(owner)) return changeSaved(m.saves, owner.id, change)
+    if (!isCurrent(owner)) return changeSaved(m.saves, owner.id, change, m.history)
     const drawn = await m.atoms.session.read()
     // A hot reload can leave a session an earlier build wrote. The fetch that is running still runs.
     const upgraded = upgradeSession(drawn)
     const before = { ...upgraded, prViews: { ...upgraded.prViews, isFetching: drawn.prViews.isFetching } }
-    const changed = await change(before)
+    const { session: changed, record } = await withHistory(m.history, owner.id, before, await change(before))
     if (changed === before) return { before, after: before, isDrawn: true, unsaved: null }
     // A resume drops the running turn, so a write that changes only the turn, such as each tool call's activity,
     // leaves the saved copy alone.
@@ -74,23 +73,25 @@ export async function changeSession(
       await m.clock.now(),
       leases,
     )
-    let landed: ModSession | null = null
-    await m.writeSession(cur => {
-      if (!isCurrent(owner) || cur.revision !== drawn.revision) {
-        landed = null
-        return cur
-      }
-      landed = { ...kept, revision: drawn.revision + 1 }
-      return landed
-    })
-    const written = landed as ModSession | null
-    if (!written) continue
-    // Before a conversation loads, the drawn session belongs to none, and the load replaces it.
-    const hasConversation = owner.id !== ''
-    const needsSave = hasConversation && !isTurnOnly
+    const needsSave = owner.id !== '' && !isTurnOnly
     const isUnreadable = needsSave && (await m.atoms.unreadable.read()) === owner.id
-    const unsaved = !needsSave ? null : isUnreadable ? 'unreadable' : await save(m.saves, owner, written)
-    return { before, after: written, isDrawn: isCurrent(owner), unsaved }
+    let landed: ModSession | null = null
+    const writing = m
+      .writeSession(cur => {
+        if (!isCurrent(owner) || cur.revision !== drawn.revision) {
+          landed = null
+          return cur
+        }
+        landed = { ...kept, revision: drawn.revision + 1 }
+        return landed
+      })
+      .then(async (): Promise<Changed | null> => {
+        if (!landed) return null
+        const unsaved = !needsSave ? null : isUnreadable ? 'unreadable' : await save(m.saves, owner, landed, record)
+        return { before, after: landed, isDrawn: isCurrent(owner), unsaved }
+      })
+    const committed = await (needsSave ? pendingDrawnSave(owner.id, writing) : writing)
+    if (committed) return committed
   }
   throw new Error('The session kept changing under this write.')
 }

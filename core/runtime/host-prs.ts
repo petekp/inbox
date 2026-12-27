@@ -63,13 +63,12 @@ export function addsTabPr(before: Pick<Session, 'ledger'>, after: Pick<Session, 
  */
 export function isPrFetchDue(s: Session, lastFetchedAt: number | undefined, now: number, isTabShown: boolean): boolean {
   if (lastFetchedAt === undefined) return true
-  const hasNewPr = untriedPrs(s).some(ref =>
-    forgeOfRef(ref) === 'gitlab' ? !s.prViews.isGlabMissing : !s.prViews.isGhMissing,
-  )
-  const hasReplySince = (s.presence.lastReplyAt ?? 0) > lastFetchedAt
-  const refreshMs = isTabShown ? PRS_REFRESH_MS : PRS_HIDDEN_REFRESH_MS
+  const elapsed = now - lastFetchedAt
+  if (elapsed >= (isTabShown ? PRS_REFRESH_MS : PRS_HIDDEN_REFRESH_MS)) return true
+  if (elapsed < NEW_PR_FETCH_MS) return false
+  if ((s.presence.lastReplyAt ?? 0) > lastFetchedAt) return true
 
-  return now - lastFetchedAt >= refreshMs || ((hasNewPr || hasReplySince) && now - lastFetchedAt >= NEW_PR_FETCH_MS)
+  return untriedPrs(s).some(ref => (forgeOfRef(ref) === 'gitlab' ? !s.prViews.isGlabMissing : !s.prViews.isGhMissing))
 }
 
 /**
@@ -90,7 +89,7 @@ export function isPrPollDue(
 /** The fetch that runs once a session's running fetch ends, with the run it shares among the asks for it. */
 type Following = { run: Promise<void>; fetch: () => Promise<void>; isPress: boolean }
 
-/** Which sessions have a PR fetch running, and when each last ended. `onChange` hears each start and end, by session. */
+/** Which sessions have a PR fetch running, and when each last ended. `onChange` hears changes between busy and idle. */
 export function prFetchTracker(
   now: () => number,
   onChange: (id: string) => void = () => undefined,
@@ -113,15 +112,23 @@ export function prFetchTracker(
   const following = new Map<string, Following>()
   const endedAt = new Map<string, number>()
   const start = (id: string, fetch: () => Promise<void>) => {
-    const run = fetch()
+    const wasFetching = running.has(id)
+    const run = new Promise<void>(resolve => resolve(fetch()))
       .catch(() => undefined)
-      .finally(() => {
-        endedAt.set(id, now())
+      .then(() => {
+        if (following.has(id)) return
+        const at = now()
+        for (const [key, ended] of endedAt) {
+          if (at - ended < PRS_HIDDEN_REFRESH_MS) break
+          endedAt.delete(key)
+        }
+        endedAt.delete(id)
+        endedAt.set(id, at)
         running.delete(id)
         onChange(id)
       })
     running.set(id, run)
-    onChange(id)
+    if (!wasFetching) onChange(id)
 
     return run
   }
@@ -143,7 +150,7 @@ export function prFetchTracker(
         isPress,
         run: current.then((): Promise<void> => {
           following.delete(id)
-          return running.get(id) ?? start(id, next.fetch)
+          return start(id, next.fetch)
         }),
       }
       following.set(id, next)

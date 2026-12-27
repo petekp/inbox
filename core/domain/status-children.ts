@@ -202,13 +202,15 @@ export type ShownRows = Record<string, number> | 'all'
 /** Work a look can show, with when it last changed. A look showed it when `ShownRows` holds its id. */
 type SeeableWork = { id: string; changedAt: number }
 
-/** Each subject, each finished delegate and each finished milestone. */
+/** Each subject, each finished delegate, and each finished or dropped milestone. */
 function seeableWork(o: SessionStatus): SeeableWork[] {
   const subjects = o.subjects.filter(s => s.into === null).map(s => ({ id: s.id, changedAt: s.changedAt }))
   const finished = o.children.flatMap(c =>
     c.delegateState === 'finished' && c.endedAt !== null ? [{ id: c.id, changedAt: c.endedAt }] : [],
   )
-  const milestones = o.milestones.filter(m => m.status === 'done').map(m => ({ id: m.id, changedAt: m.changedAt }))
+  const milestones = o.milestones
+    .filter(m => m.status === 'done' || m.status === 'dropped')
+    .map(m => ({ id: m.id, changedAt: m.changedAt }))
 
   return [...subjects, ...finished, ...milestones]
 }
@@ -218,7 +220,7 @@ const isShownIn = (shown: Record<string, number>, w: SeeableWork) => (shown[w.id
 
 /**
  * The Status tab is no longer shown, at `at`. A look shorter than `LOOK_MIN_MS` counts nothing as seen. A longer
- * one counts each subject, finished delegate and finished milestone as seen when `shown` says it was on screen at any
+ * one counts each subject, finished delegate, and finished or dropped milestone as seen when `shown` says it was on screen at any
  * point after it last changed, even for a moment during a scroll. All other work keeps when the person last saw it. The look counts
  * as seeing the Status as it stood at `seenUpTo`, which is `at` unless the look drew an older Status.
  */

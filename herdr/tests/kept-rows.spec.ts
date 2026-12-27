@@ -283,6 +283,8 @@ const INPUT_CHANGES: Changes<Compared> = {
   tab: () => 'prs',
   hasOwnRow: hasOwnRow => !hasOwnRow,
   listed: listed => ({ ...listed, summaries: listed.summaries.slice(1) }),
+  settled: () => new Map([[WORKER, []]]),
+  broughtBack: rows => new Set([...rows, ROW]),
   followedKey: () => WORKER,
   selectedKey: () => ROW,
   typing: () => ROW,
@@ -305,6 +307,7 @@ const LISTED_CHANGES: Changes<RowInputs['listed']> = {
 }
 
 const SESSION_CHANGES: Changes<Omit<RowSession, 'queue' | 'held' | 'readable' | 'view'>> = {
+  homeKey: key => key + '-moved',
   terminal: () => 't-moved',
   machine: () => 'm2',
   ended: ended => !ended,

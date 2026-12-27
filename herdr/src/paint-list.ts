@@ -103,7 +103,10 @@ export class ListScroll {
   /** The block whose top a finished draw is to bring into view, once the draw before it brought in the end of what is under it. */
   private landing: { place: ListPlace; id: string } | null = null
   private readonly reads = new ReadGate(EDGE_READ_LEASE_MS)
-  /** How many times `j` or `k` asked for the selected row, and how many of them a finished draw has shown. */
+  /**
+   * How many times a key, or a reply field as it opened or its text changed, asked for the selected row, and how many of
+   * them a finished draw has shown.
+   */
   rowSteps = 0
   private shownSteps = 0
   private followed: Followed | null = null
@@ -136,7 +139,7 @@ export class ListScroll {
   /**
    * Scrolls `startedOver`, the places asked for before the draw was worked out, to their tops, and reads `place`, the
    * list a finished draw shows. A scroll moves the list on screen, so it waits for the draw that shows its place. `revealed` is the block
-   * the controller moved to since the last finished draw, or null. Within the list only `j` and `k` scroll it.
+   * the controller moved to since the last finished draw, or null. Within the list, only an ask for the selected row scrolls it.
    */
   drew(
     cx: ReadClock,

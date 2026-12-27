@@ -121,20 +121,26 @@ export function withArrival(
     a: LastAction,
   ): a is LastAction & { delivery: Extract<Delivery, { state: 'queued' | 'unconfirmed' }> } =>
     (a.delivery?.state === 'queued' || a.delivery?.state === 'unconfirmed') && a.delivery.message === message
-  const waiting = Object.values(lastActions).filter(
-    a => isWaiting(a) && (deliveryId ? a.delivery?.id === deliveryId : a.delivery?.id === undefined),
-  )
-  if (waiting.length === 0) return lastActions
-  const at = pressedAt ?? Math.min(...waiting.map(a => a.at))
-
-  return Object.fromEntries(
-    Object.entries(lastActions).map(([id, a]) => [
-      id,
-      isWaiting(a) && (deliveryId ? a.delivery?.id === deliveryId : a.delivery?.id === undefined && a.at === at)
-        ? { ...a, delivery: { state: 'arrived' as const } }
-        : a,
-    ]),
-  )
+  let at = pressedAt
+  if (!deliveryId && at === undefined) {
+    for (const action of Object.values(lastActions)) {
+      if (isWaiting(action) && action.delivery.id === undefined) at = Math.min(at ?? Infinity, action.at)
+    }
+  }
+  let next = lastActions
+  for (const [id, action] of Object.entries(lastActions)) {
+    const current =
+      isWaiting(action) &&
+      (deliveryId ? action.delivery.id === deliveryId : action.delivery.id === undefined && action.at === at)
+    const prior = action.priorReply
+    const earlier = deliveryId && prior?.id === deliveryId && !prior.arrived ? prior : null
+    if (!current && !earlier) continue
+    if (next === lastActions) next = { ...lastActions }
+    next[id] = earlier
+      ? { ...action, priorReply: { id: earlier.id, arrived: true } }
+      : { ...action, delivery: { state: 'arrived' } }
+  }
+  return next
 }
 
 /** Marks each message still in the agent's queue unconfirmed, or only those `isLost` picks, once it may never run. */

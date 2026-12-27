@@ -115,6 +115,14 @@ export const LIMIT_ANSWER = {
 }
 
 /** `gh api rate_limit`'s answer with the GraphQL limit resetting at `resetAt`, in ms. */
+export type GhAnswer = {
+  match: (argv: readonly string[]) => boolean
+  stdout: string
+  hold?: () => Promise<void>
+  fails?: string
+  exitCode?: number
+}
+
 export function rateLimitAnswer(resetAt: number): string {
   return JSON.stringify({
     resources: { graphql: { limit: 5000, used: 5000, remaining: 0, reset: Math.floor(resetAt / 1000) } },

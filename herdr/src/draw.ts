@@ -1,5 +1,5 @@
 import type { RowPress } from '../../core/domain/presses'
-import type { OutsideSession, ResultMark, RowView } from '../../core/view/rows'
+import type { RowView } from '../../core/view/rows'
 import {
   ROW_COPY,
   actionLabel,
@@ -8,13 +8,11 @@ import {
   isWaitingRow,
   rowMark,
   rowTitle,
-  settledLabel,
-  closedTitleTone,
   shortAgo,
   waitingCount,
 } from '../../core/view/rows'
-import { rowKeyPlan } from '../../core/view/action-plan'
-import type { RowWait } from '../../core/view/action-plan'
+import { rowKeyPlan, rowPlanWarning } from '../../core/view/action-plan'
+import type { RowKeyPlan, RowWait } from '../../core/view/action-plan'
 import { localEffects } from '../../core/domain/help-steps'
 import { bannerOf, tabBarBanners } from '../../core/view/banners'
 import { HOOKS_TRUST_TEXT } from '../../core/view/hooks-trust'
@@ -25,26 +23,26 @@ import type { PressReadingScreen } from './draw-press-reading'
 import type { StopScreen } from './draw-stop'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab, readingSessionsText } from '../../core/view/empty-tab'
-import { feedbackTone, rowAgeAt, rowFeedbackText, stoppedWarningOf } from '../../core/view/feedback'
+import { feedbackTone, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { earlierLineText } from '../../core/domain/earlier-answers'
 import type { SessionView } from '../../core/view/session-view'
 import { shownGroups } from '../../core/view/shown-groups'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
-import { SETTLED_MS, isDrawnInPlace } from '../../core/view/timing'
+import { isDrawnInPlace } from '../../core/view/timing'
 import { footerError } from '../../core/view/view'
 import type { Child, PressKind } from '../../types'
 import { answerBranches, onTree, sideBySideOf } from './answer-lines'
 import { button, emptyBlock, sessionButtons, spansOf } from './blocks'
-import { undoPlaceEndsAt } from '../../core/view/ui-controller-clock'
-import type { Block, BodyLine, Button, Does, Field, Mark, RowBlock } from './blocks'
+import type { Block, BodyLine, Button, Does, Field, RowBlock } from './blocks'
 import { outsideOf, prTabBlocks } from './draw-prs'
 import { runPrs, type CoordinatorRows } from './draw-coordinator'
 import { coordinatorStatus, withRunSessions } from './draw-run-sessions'
-import { ASK_GROUPS, FIND_GROUPS, groupHeading } from './row-groups'
+import { ASK_GROUPS, FIND_GROUPS, groupHeading, openCount } from './row-groups'
 import type { GroupKind } from './row-groups'
 import { prRowWaits } from '../../core/view/pr-rows'
 import { openPrViews } from '../../core/view/pr-views'
+import { markOf, settledRowBlock } from './draw-settled'
 import { statusBlocks } from './draw-status'
 import { GOAL_KEYS_ID, goalSubmitLabel } from '../../core/view/status-keys'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
@@ -92,9 +90,6 @@ export type LookScreen = {
   under: CoordinatorRows | null
 }
 
-const markOf = (m: ResultMark | null): Mark | null =>
-  m ? { text: m.text, tone: m.tone ?? 'muted', isRunning: m.isRunning } : null
-
 /** What a row's press does. A Local step lists its opens and copies, which the look runs itself. */
 function rowDoes(row: RowView, press: RowPress, kind: PressKind, agent: string): Does {
   if (press.action === 'type') return { is: 'type', rowId: row.id, text: '', hint: replyHint(row, agent) }
@@ -105,8 +100,7 @@ function rowDoes(row: RowView, press: RowPress, kind: PressKind, agent: string):
 }
 
 /** The row's buttons in the plan's order: its options, which the tree draws, then its keys, then its follow-ups. */
-function rowButtons(row: RowView, isAllShown: boolean, agent: string, outside: OutsideSession): Button[] {
-  const { options, keys, more, sessionKey } = rowKeyPlan(row, isAllShown, outside)
+function rowButtons(row: RowView, { options, keys, more, sessionKey }: RowKeyPlan, agent: string): Button[] {
   const answers = options.map((o, n): Button => ({
     ...button(
       `${row.id} ${n}`,
@@ -140,33 +134,6 @@ function rowButtons(row: RowView, isAllShown: boolean, agent: string, outside: O
   ]
 }
 
-/**
- * A settled row's Undo, as the plan's `undo` action gives it while Undo lasts. The panel draws it at the end of the
- * result line. Once Undo ends, the button keeps its place and its label, muted and taking no press, until the row
- * folds. A row whose message waits for the agent stays until the agent takes it, so from `undoPlaceEndsAt` its spent
- * Undo leaves: `SpentLeaves` fades it out.
- */
-function undoButtons(row: RowView, agent: string, now: number): Button[] {
-  if (row.state.is !== 'settled') return []
-  const id = `${row.id} undo`
-  const runsOutAt = row.state.at + SETTLED_MS
-  const undo = row.actions.find(a => a.press.action === 'undo')
-  if (undo)
-    return [
-      {
-        ...button(id, actionLabel(undo), undo.emphasis, rowDoes(row, undo.press, undo.kind, agent)),
-        isOut: undo.isOut,
-        runsOutAt,
-      },
-    ]
-
-  if (!row.state.offersUndo) return []
-  const leftAt = row.state.delivery === 'queued' ? undoPlaceEndsAt(row.state) : null
-  const leaving = leftAt !== null && now >= leftAt ? { leftAt } : {}
-
-  return [{ ...button(id, row.state.undoLabel, 'normal'), isSpent: true, ...leaving, runsOutAt }]
-}
-
 /** An open field's buttons: Discard for a held reply or Cancel, then Send or the goal's Save. */
 function fieldOf(rowId: string, isDiscard: boolean, send: string = ROW_COPY.send): Field {
   const leave = isDiscard ? ROW_COPY.discard : ROW_COPY.cancel
@@ -180,24 +147,7 @@ function fieldOf(rowId: string, isDiscard: boolean, send: string = ROW_COPY.send
   }
 }
 
-/** The kinds of the row's planned buttons, which say whether a press sends a message. */
-function plannedKinds(row: RowView, isAllShown: boolean, outside: OutsideSession): { kind: PressKind }[] {
-  const { options, keys, more } = rowKeyPlan(row, isAllShown, outside)
-
-  return [
-    ...options.map(o => ({ kind: o.action.kind })),
-    ...[...keys, ...more].flatMap(k =>
-      'action' in k ? [{ kind: k.action.kind }] : 'kind' in k ? [{ kind: k.kind }] : [],
-    ),
-  ]
-}
-
-const answersOf = (row: RowView, isAllShown: boolean) =>
-  rowKeyPlan(row, isAllShown).options.map((o, n) => ({ buttonId: `${row.id} ${n}`, note: o.note }))
-
-/** The row's lines under its title. */
-function rowBody(row: RowView, isAllShown: boolean): BodyLine[] {
-  const answers = answerBranches(answersOf(row, isAllShown))
+function rowBody(row: RowView, answers: ReturnType<typeof answerBranches>): BodyLine[] {
   const holdsUp: BodyLine[][] = row.holdsUpLine ? [[{ part: 'holdsUp', text: row.holdsUpLine, tone: 'muted' }]] : []
   const branches = onTree([...holdsUp, ...answers])
   const contextTree = answers.length > 0 ? { tree: 'trunk' as const } : {}
@@ -213,9 +163,8 @@ function rowBody(row: RowView, isAllShown: boolean): BodyLine[] {
   return lines.filter(l => l.text || l.lead || l.optionId)
 }
 
-/** How long ago the row's press was made, once it has an age, else how long ago the row arrived. A settled row draws none. */
+/** How long ago the row's press was made, once it has an age, else how long ago the row arrived. */
 function rowAge(row: RowView, now: number): string | null {
-  if (row.state.is === 'settled') return null
   const at = rowAgeAt(row.feedback, row.at)
 
   return at === null ? null : shortAgo(now - at)
@@ -223,16 +172,23 @@ function rowAge(row: RowView, now: number): string | null {
 
 function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: LookScreen): RowBlock {
   const { state, feedback: f } = row
-  const isSettled = state.is === 'settled'
   const isAllShown = ui.optionsShown.includes(row.id)
-  const text = rowFeedbackText(row, LOOK)
-  const isSelected = !isSettled && row.id === selected
   const isCollapsed = screen.view.collapsed.includes(row.id)
+  if (state.is === 'settled') {
+    const age = row.openAgeAt === null ? null : shortAgo(screen.now - row.openAgeAt)
+    const settled = settledRowBlock(row, state, { id: row.id, undoId: `${row.id} undo`, age })
+    const plan = rowKeyPlan(row, isAllShown, outsideOf(screen))
+    const buttons = [...rowButtons(row, plan, screen.agent), ...settled.buttons]
+    return { ...settled, ...(isCollapsed && { isCollapsed }), buttons }
+  }
+  const text = rowFeedbackText(row, LOOK)
+  const isSelected = row.id === selected
   const isOpen = isSelected && !isCollapsed
   const isTyping = ui.typing === row.id
-  const warning = isOpen
-    ? stoppedWarningOf(screen.isSendHeld, plannedKinds(row, isAllShown, outsideOf(screen)), text)
-    : null
+  const plan = isOpen ? rowKeyPlan(row, isAllShown, outsideOf(screen)) : null
+  const buttons = plan ? rowButtons(row, plan, screen.agent) : []
+  const answers = plan?.options.map((o, n) => ({ buttonId: `${row.id} ${n}`, note: o.note })) ?? []
+  const warning = plan ? rowPlanWarning(plan, screen.isSendHeld, text) : null
 
   return {
     kind: 'row',
@@ -242,24 +198,14 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
     title: rowTitle(row, LOOK),
     age: rowAge(row, screen.now),
     feedback: text && f ? { text, tone: feedbackTone(f), source: f } : null,
-    settled: isSettled
-      ? {
-          label: settledLabel(state.label, state.delivery, state.reply),
-          tint: closedTitleTone(state) === 'muted' ? null : closedTitleTone(state),
-          at: state.at,
-        }
-      : null,
-    isDim: isSettled,
-    isSelectable: !isSettled,
+    settled: null,
+    isDim: false,
+    isSelectable: true,
     isSelected,
     ...(isCollapsed && { isCollapsed }),
-    body: isOpen ? rowBody(row, isAllShown) : [],
-    ...(isOpen ? sideBySideOf(answersOf(row, isAllShown), rowKeyPlan(row, isAllShown).answerRow) : {}),
-    buttons: isSettled
-      ? [...rowButtons(row, isAllShown, screen.agent, outsideOf(screen)), ...undoButtons(row, screen.agent, screen.now)]
-      : isOpen
-        ? rowButtons(row, isAllShown, screen.agent, outsideOf(screen)).filter(b => !isTyping || b.isOption)
-        : [],
+    body: plan ? rowBody(row, answerBranches(answers)) : [],
+    ...(plan ? sideBySideOf(answers, plan.answerRow) : {}),
+    buttons: isTyping ? buttons.filter(b => b.isOption) : buttons,
     field: isOpen && isTyping ? fieldOf(row.id, fieldExit(row) === 'discard') : null,
     ...(warning && { warning }),
   }
@@ -272,7 +218,7 @@ function groupBlocks(g: Group, ui: LookUi, selected: string | null, screen: Look
   const runRows = screen.under?.groups[g.kind] ?? []
 
   return [
-    groupHeading(g, waitingCount(g.rows) + runRows.length),
+    groupHeading(g, waitingCount(g.rows) + openCount(runRows)),
     ...g.rows.map(r => rowBlock(r, ui, selected, screen)),
     ...runRows,
   ]

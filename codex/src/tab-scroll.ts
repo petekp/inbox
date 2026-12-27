@@ -1,4 +1,5 @@
 import { FRAME_MS, HEIGHT_SPRING, springStep } from '../../core/view/springs'
+import { instanceAbort } from './tab-state'
 import type { SpringState } from '../../core/view/springs'
 
 /**
@@ -17,6 +18,16 @@ type Scroll = {
 }
 
 let scroll: Scroll | null = null
+let requested: number | null = null
+
+function scheduleFrame() {
+  if (requested === null && !instanceAbort.signal.aborted) requested = requestAnimationFrame(frame)
+}
+
+instanceAbort.signal.addEventListener('abort', () => {
+  scroll = null
+  if (requested !== null) cancelAnimationFrame(requested)
+})
 
 /**
  * When the person last scrolled the page themselves, as `watchScrollInput` hears it, or the page went back to where
@@ -55,7 +66,7 @@ function watchScrollInput(win: Window | null) {
     scrolledAt = performance.now()
     scroll = null
   }
-  const options = { passive: true, capture: true }
+  const options = { passive: true, capture: true, signal: instanceAbort.signal }
   win.addEventListener('wheel', onInput, options)
   win.addEventListener('touchstart', onInput, options)
   win.addEventListener('pointerdown', e => isScrollBarPress(e) && onInput(), options)
@@ -96,6 +107,7 @@ function nearestTop(box: Element, el: Element, from: number): number {
 }
 
 function frame(now: number) {
+  requested = null
   const s = scroll
   if (!s) return
   if (!s.box.isConnected || !s.el.isConnected) {
@@ -117,7 +129,7 @@ function frame(now: number) {
   s.box.scrollTop = s.setTop
   s.setTop = s.box.scrollTop
   if (isDone) scroll = null
-  else requestAnimationFrame(frame)
+  else scheduleFrame()
 }
 
 /**
@@ -147,5 +159,5 @@ export function scrollToNearest(el: Element, isMoved: boolean) {
   const at = { x: box.scrollTop, v: 0 }
   const frameAt = performance.now()
   scroll = { box, el, lead: at, at, target, frameAt, setTop: box.scrollTop }
-  requestAnimationFrame(frame)
+  scheduleFrame()
 }

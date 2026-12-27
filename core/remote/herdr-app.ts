@@ -19,6 +19,7 @@ import type { StartedCommand } from './remote-commands'
 import { clipLabel } from '../domain/text'
 import { PRESS_LIFETIME_MS } from '../domain/preconditions'
 import { isMissingFile } from './press-file-checks'
+import { isOverPublishLimit, PUBLISH_LIMIT_BYTES } from './publish-limit'
 import { joinPath } from '../domain/local-paths'
 
 /**
@@ -61,21 +62,6 @@ export async function isPublishedHere(
   }
 }
 
-/** The most a published file may hold, since Herdr's `readTextFile` reads at most 1 MiB. */
-export const PUBLISH_LIMIT_BYTES = 1024 * 1024
-
-function utf8Bytes(text: string): number {
-  let bytes = 0
-  for (const char of text) {
-    const code = char.codePointAt(0) ?? 0
-    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4
-  }
-
-  return bytes
-}
-
-const isOverLimit = (text: string) => text.length * 3 > PUBLISH_LIMIT_BYTES && utf8Bytes(text) > PUBLISH_LIMIT_BYTES
-
 /**
  * `s` without the closed items and findings that no row draws in place, which the look folds under its closed count.
  * The rows a remote viewer holds stay.
@@ -102,11 +88,11 @@ function withoutFoldedClosed(s: Session, now: number, viewers: EnvelopeSource['v
 export function publishedText(source: EnvelopeSource, session: Session, log: (text: string) => void): string {
   const drawn = withDrawnPrData(session)
   const text = JSON.stringify(herdrEnvelope(source, drawn))
-  if (!isOverLimit(text)) return text
+  if (!isOverPublishLimit(text)) return text
   const trimmed = JSON.stringify(
     herdrEnvelope(source, withoutFoldedClosed(drawn, source.writtenAt, source.viewers), true),
   )
-  if (isOverLimit(trimmed))
+  if (isOverPublishLimit(trimmed))
     log(`Herdr publish is over ${PUBLISH_LIMIT_BYTES} bytes after trimming, so the look cannot read it`)
 
   return trimmed
@@ -338,18 +324,33 @@ export function followPresses(
   read: () => void = () => undefined,
 ): () => void {
   const failed = (err: unknown) => log(`Herdr presses not read: ${message(err)}`)
+  let stopped = false
   const wake = (found: PressFound) => {
+    if (stopped) return
     try {
-      void drain(found).then(read, failed)
+      void drain(found)
+        .then(() => {
+          if (!stopped) read()
+        })
+        .catch(failed)
     } catch (err) {
       failed(err)
     }
   }
-  wake('start')
   const stopPoll = every(PRESS_POLL_MS, () => wake('poll'))
-  const stopWakes = wakes(() => wake('wake'))
+  wake('start')
+  let stopWakes: () => void
+  try {
+    stopWakes = wakes(() => wake('wake'))
+  } catch (err) {
+    stopped = true
+    stopPoll()
+    throw err
+  }
 
   return () => {
+    if (stopped) return
+    stopped = true
     stopPoll()
     stopWakes()
   }

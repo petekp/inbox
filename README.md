@@ -157,13 +157,13 @@ Your provider bills each call at that model's rate.
 
 Runs in `Antigravity.app`'s side pane (`+` -> **Plugins** -> **Inbox**) or, for `agy` CLI,
 in a Herdr pane. Needs `agy` 1.5.30+ signed in (checked with 1.6.4 and the app 2.43.1) for
-inbox model calls, plus Git, Node.js 22+ and npm:
+inbox model calls, plus Git and Node.js 22+.
+
+After each reply, Inbox makes about two small model calls through your own `agy` sign-in, and they count toward your plan.
 
 ```sh
 git clone https://github.com/petekp/inbox
 cd inbox
-npm ci --ignore-scripts
-npm --prefix antigravity run build
 node antigravity/plugin/dist/install.mjs --home "$HOME"
 ```
 
@@ -199,14 +199,13 @@ of yours says so, and View opens it. Once you've seen finished work,
 it leaves the page.
 
 You can set a goal with a finish line, such as "2.5 in the store". The page
-then groups the work under the goal's milestones, and the inbox keeps the goal
-and its milestones current. You can edit or remove the goal at any time. One
-you typed stays until it is met. One the inbox inferred moves on when the work
-does.
+then groups the work under the goal's milestones. Work outside the
+goal and finished work fold to one line each. The inbox keeps the goal and its
+milestones current. You can edit or remove it any time. One you typed stays
+until it is met. One the inbox inferred moves on when the work does.
 
-The inbox updates Status after a reply. During a long turn it can also
-refresh Status on a tool call after ten minutes. A failed update shows on
-the page.
+In a long turn, Status can update on a tool call after ten minutes. A
+failed update shows on the page.
 
 ### Asks
 

@@ -82,19 +82,20 @@ for (const tab of ['needsYou', 'findings'] as const)
   test(`an empty ${tab} tab names the next session, whose press opens it on that tab, and Back returns`, async () => {
     const { rowsAt, heading, what } = tabs[tab]
     const panel = await onEmptyPage(WORKER, rowsAt(now() - 38 * MINUTE))
+    const ownName = titleOf(panel)
     toTab(panel, tab)
     later(1_000)
     expect(textOf(panel.paint())).toContain(heading)
     expect(textOf(lineOn(panel))).toBe(`${WORKER.address}${what}`)
 
     panel.click(lineOn(panel), {}, 2)
-    expect(titleOf(panel)).toBe(HERE.id)
+    expect(titleOf(panel)).toBe(ownName)
     panel.click(lineOn(panel))
     await panel.settle()
     expect([titleOf(panel), panel.panel.page.ui.tab]).toEqual([WORKER.address, tab])
 
     panel.click(found(panel.paint(), 'back'))
-    expect([titleOf(panel), panel.panel.page.ui.tab]).toEqual([HERE.id, tab])
+    expect([titleOf(panel), panel.panel.page.ui.tab]).toEqual([ownName, tab])
     expect(panel.panel.pages.stack.leftKey).toBe(keyOf(WORKER))
     expect(lineOn(panel).id).toContain(keyOf(WORKER))
   })

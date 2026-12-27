@@ -16,14 +16,7 @@ import {
 import { isSpacedAbove, LATER_TEXT, workJoints } from '../../core/view/status-path'
 import type { GoalBar } from '../../core/view/goal-bar'
 import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
-import {
-  countsText,
-  countsUnits,
-  hasTreeDown,
-  milestoneRows,
-  shownMilestones,
-  unfoldedRows,
-} from '../../core/view/status-folds'
+import { hasTreeDown, milestoneRows, shownMilestones, unfoldedRows } from '../../core/view/status-folds'
 import { goalKeyPlan, goalSubmitLabel, statusKeyRows, GOAL_FIELD } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import type { EmptyTab } from '../../core/view/empty-tab'
@@ -120,6 +113,7 @@ export function projectStatus(
     jointBeside: '',
     foldOpen: false,
     foldCount: 0,
+    // Installed clients on this `VIEW_SCHEMA` still require the field.
     countMarks: [],
     actions: plans.get(id) ?? [],
     ask: '',
@@ -171,19 +165,13 @@ export function projectStatus(
         branch: r.branch ?? '',
         ...extras,
       })
-    if (r.kind === 'counts')
-      return line(r.id, countsText(r.counts), {
-        kind: r.kind,
+    if (r.kind === 'work-fold')
+      return line(r.id, r.text, {
+        // Installed clients on this `VIEW_SCHEMA` open and shut a line only under this kind.
+        kind: 'counts',
         depth: r.depth,
+        isMutedName: true,
         foldOpen: unfolded(r.id),
-        countMarks: countsUnits(r.counts).flatMap((unit, ui) =>
-          unit.map((part, pi) => ({
-            id: `${ui}-${pi}`,
-            text: ui > 0 && pi === 0 ? part.text : part.text.replace(/ $/, '\u00a0'),
-            color: toneColor(part.tone === 'plain' ? null : part.tone),
-            isMark: ui > 0 && pi === 0,
-          })),
-        ),
         ...extras,
       })
     if (r.kind === 'more')
@@ -194,10 +182,10 @@ export function projectStatus(
       depth: r.depth,
       mark: 'mark' in r ? r.mark : '',
       color: toneColor('tone' in r ? r.tone : undefined),
-      bold: r.kind === 'part' && r.isTitle,
+      bold: r.kind === 'part',
       isMutedName: 'mark' in r ? nameLevelOf(r, 'muted') === 'muted' : true,
       level: 'mark' in r ? textLevelOf(r) : 'muted',
-      isPartTitle: r.kind === 'part' && r.isTitle,
+      isPartTitle: r.kind === 'part',
       detail: r.kind === 'part' ? (r.description ?? '') : '',
       ...extras,
     })
@@ -269,11 +257,12 @@ export function projectStatus(
   }
   const list = unfoldedRows(page.rows, unfolded, collapsed)
   const listPads = statusRowPads(list)
+  const isListUnderGoalLines = shown.length > 0 || milestonesLine !== null
   for (const [index, r] of list.entries()) {
     if (r.kind === 'part') {
       const aboveBelow = index === 0 ? prevBelow : listPads[index - 1]!.below
       const nextAbove = listPads[index + 1]?.above ?? LIST_GAP_PT / 2
-      const needsSectionGap = index > 0 || shown.length > 0 || milestonesLine !== null
+      const needsSectionGap = index > 0 || isListUnderGoalLines
       rows.push(
         row(r, {
           padTop: 0,
@@ -282,7 +271,10 @@ export function projectStatus(
         }),
       )
     } else {
-      rows.push(row(r, { padTop: listPads[index]!.above, padBottom: listPads[index]!.below }))
+      const { above, below } = listPads[index]!
+      const isAfterGoal = index === 0 && isListUnderGoalLines
+      const spaceAbove = isAfterGoal ? Math.max(0, SECTION_GAP_PT - prevBelow - above) : 0
+      rows.push(row(r, { padTop: above, padBottom: below, spaceAbove }))
     }
   }
   const mapGoalKey = (key: StatusKey) => {

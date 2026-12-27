@@ -129,13 +129,15 @@ export type GoalRefusal = {
     | 'moved'
     /** No open subject is outside the goal, so there is no work for a new one. */
     | 'no-work'
+    /** The only open work the GOAL line gives the new goal is idle, as a leftover from before the last goal was met. */
+    | 'idle-work'
     /** The GOAL line restates the goal, the goal before it or a removed goal. */
     | 'restates'
     /** The GOAL line names under `MILESTONES_MIN` milestones. */
     | 'few-milestones'
   /**
    * For a GOAL line that cut part of the goal, the ids of the open subjects it held that the line neither kept under a
-   * milestone it named again nor sent to Other work.
+   * milestone it named again nor marked as work the goal does not need.
    */
   unplaced?: string[]
 }
@@ -350,7 +352,14 @@ export type LastAction = {
   text: string
   /** The words the person typed, on a reply. Missing on a reply saved before the inbox kept them, which reads without them. */
   reply?: string
+  /** A later press can replace a reply before the agent takes it. Keep the receipt without retaining the text. */
+  priorReply?: { id: string; arrived: boolean }
   at: number
+  /**
+   * When the age its row showed before this press counted from, when an earlier press set that age. A row this press
+   * settles keeps that age's room. Missing when no earlier press did, and on a press saved before the inbox kept it.
+   */
+  priorAgeAt?: number
   /** Order of presses in the Claude host while their saves may overlap. */
   pressOrder?: number
   /** The turns started when it was pressed, so a handed-off row folds until the update for a later turn applies. */
@@ -449,6 +458,8 @@ export type Finding = {
   askedAs?: string
   /** When the question that had replaced it closed with the work undone, which reopened it. */
   reopenedAt?: number
+  /** The item whose close restored this finding. Null if an old save had no unique match before Undo or pruning. */
+  reopenedBy?: string | null
 }
 
 export type ClosedFinding = Finding & Pick<Closed, 'how' | 'outcome'> & { closedAt: number }
@@ -1041,6 +1052,7 @@ export type SentReply = {
   /** The row's last action's `at` when the reply was pressed, or null when it had none. */
   atBefore: number | null
   isConfirmed: boolean
+  deliveryId?: string
   /** Whether its words left the row's draft while a host held them. They come back when the reply does not arrive. */
   isDraftCleared?: boolean
 }

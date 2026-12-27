@@ -18,7 +18,10 @@ let kept: { from: TabView; shown: readonly ShownPress[]; holds: string; view: Ta
  */
 export function withShownPresses(v: TabView): TabView {
   const shown = shownPresses()
-  if (shown.length === 0) return v
+  if (shown.length === 0) {
+    kept = null
+    return v
+  }
   const now = Date.now()
   const holds = holdsOf(tabState.ui, now)
   const holdsKey = JSON.stringify(holds)

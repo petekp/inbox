@@ -80,7 +80,7 @@ export const runUpdates = (
     delegate,
     ...(asksBelow ? { asksBelow } : {}),
     ...(previews ? { previews } : {}),
-    catchUp: async s => {
+    catchUp: async (s, canAsk) => {
       const steps = await readTranscriptSteps(s.transcriptPath, CATCH_UP_BYTES, log)
 
       return askOverConversation(
@@ -89,6 +89,7 @@ export const runUpdates = (
         s,
         await screenOf(dir, sessionId, now()),
         steps ? flattenConversation(conversationTurns(steps)) : null,
+        canAsk,
       )
     },
   })
