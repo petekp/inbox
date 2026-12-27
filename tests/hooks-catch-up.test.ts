@@ -7,7 +7,7 @@ import { appliedCatchUp } from '../core/runtime/session-status'
 import { cutOffTurn, noteActivity, recordPrompt, startTurn, turnStarted } from '../core/runtime/session-turns'
 import { emptySession } from '../core/view/session-files'
 import { w, world } from './hooks-world'
-import { PANE } from './hooks-helpers'
+import { PANE, SAVED_SESSION, promptIn } from './hooks-helpers'
 
 test('resumed into a conversation it cannot fork yet, it catches up from the transcript before any reply', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -361,3 +361,50 @@ test('turnStarted clears cutOff on a resumed no-prompt turn so later steered pro
   expect(steered.turn.activity).toEqual(['Ran npm test'])
   expect(steered.presence.ledgerState).toBe('current')
 })
+
+for (const call of ['ledger', 'Status'] as const) {
+  test(`a ${call} answer for the temporary inbox cannot change the saved rows after Try again`, async ($, on) => {
+    const clock = mock.clock(on, { now: 1_000_000 })
+    const prompts: string[] = []
+    world($, on, prompts)
+    w.stored.set('s:session-1', JSON.stringify(SAVED_SESSION))
+    w.storeRefusal = 'the store is busy'
+    let release = () => {}
+    const hold = new Promise<void>(r => (release = r))
+    if (call === 'ledger') w.ledgerHold = hold
+    else w.statusHold = hold
+    w.ledgerReply = 'NEW: do | - | Feed the cat | - | -'
+    w.statusReply = call === 'ledger' ? 'NO CHANGE' : ['HEAD: Feeding the cat | Buying cat food', 'NO CHANGE']
+    w.transcriptRows = [
+      { role: 'user', text: 'Prepare the release.', toolUses: [] },
+      { role: 'assistant', text: 'Rotate the signing key.', toolUses: [] },
+    ]
+    on('model.fork', () => ({
+      value: {
+        isAnswered: true,
+        text: 'NEW: do | - | Rotate the signing key | - | -',
+        usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+      },
+    }))
+    await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+    await promptIn($, 'session-1')
+    await $.turn.complete({
+      answer: 'Please feed the cat.',
+      durationMs: 5,
+      isAborted: false,
+      turnId: 't1',
+      reason: 'answer',
+    })
+    await clock.settle()
+    expect(call === 'ledger' ? prompts : w.statusPrompts).toHaveLength(1)
+    const pane = await $.ui.mount(PANE)
+    w.storeRefusal = undefined
+    await pane.press({ key: 'read-again' })
+    await clock.settle()
+    release()
+    await clock.settle()
+    const { ledger } = JSON.parse(w.stored.get('s:session-1') ?? '{}')
+    expect(ledger.items.map((i: { ask: string }) => i.ask)).toEqual(['Use Node or Python?', 'Rotate the signing key'])
+    expect(ledger.overview?.head?.title).toBeUndefined()
+  })
+}

@@ -277,6 +277,15 @@ function bodyEls(
 const swapFadeEl = (swap: SwapMotion | null, el: Element): Element =>
   swap ? el.opacity(swap.opacity).transition('opacity', { duration: swap.fadeMs, easing: 'ease-out' }) : el
 
+function replyField(row: RowBlock, p: Paint) {
+  const { field } = row
+  const pending = row.feedback?.pendingReply
+  if (!field || !pending || p.input(field.rowId)?.value().trim() !== pending) return field
+  const buttons = field.buttons.map(b => (b.does.is === 'send' ? { ...b, isOut: true } : b))
+
+  return { ...field, buttons }
+}
+
 /**
  * A row's panel: its body, its buttons or text field, and a status its buttons put under them, each `partGap` under
  * the part above. A closing row keeps the panel of its open form drawn, without clicks, while it fades, and a row that
@@ -313,6 +322,7 @@ function panelEl(
   const opening = controlsOpening(controlsKey, m?.field ?? null, p, isInert, under.length > 0)
   const firstControl = actions.length ? 'buttons' : 'field'
   const innerGap = (part: typeof next) => (under.length && part === firstControl ? 0 : gapOf(part))
+  const field = replyField(from, p)
   const fieldRadius = isOnCards(p) ? FILL_RADIUS : BOX_RADIUS
   const endGap = under.length === 0 ? LINE_LEADING_PT : undefined
   const actionsEndGap = from.field ? undefined : endGap
@@ -331,9 +341,9 @@ function panelEl(
           ),
         ]
       : []),
-    ...(from.field
+    ...(field
       ? [
-          fieldEl(from.field, p, partX('field', x), isInert, opening, r.id, fieldRadius)
+          fieldEl(field, p, partX('field', x), isInert, opening, r.id, fieldRadius)
             .pt(innerGap('field'))
             .mb(endGap ?? 0),
         ]

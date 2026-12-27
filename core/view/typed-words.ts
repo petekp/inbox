@@ -60,14 +60,12 @@ export function asDrafts(typed: TypedWords | null | undefined, now: number): Typ
   return orNull({ drafts: { ...typed.drafts, ...Object.fromEntries(sent) }, sent: {} })
 }
 
-/**
- * `ui` with its words as drafts, none of them sent, each under its row's id in `newIds` when it has one there. The rows
- * a look draws are about to change, so no field stays open.
- */
 export function withRowsRenamed(ui: UiState, typed: TypedWords | null, newIds: Record<string, string>): UiState {
-  const drafts = Object.entries(typed?.drafts ?? {}).map(([row, draft]) => [newIds[row] ?? row, draft] as const)
+  const rename = <T>(records: Record<string, T>) =>
+    Object.fromEntries(Object.entries(records).map(([row, record]) => [newIds[row] ?? row, record]))
+  const fresh = { ...ui, typing: null, drafts: {}, sentReplies: {}, discarded: {} }
 
-  return { ...ui, typing: null, drafts: Object.fromEntries(drafts), sentReplies: {}, discarded: {} }
+  return typed ? withTypedWords(fresh, { drafts: rename(typed.drafts), sent: rename(typed.sent) }) : fresh
 }
 
 /**
