@@ -101,6 +101,15 @@ test('Status offers Tell the agent to continue for a lost turn only when the hos
   expect((await project(lostTurn(), [], REMOTE_ACTIONS)).snapshot.statusStop.key).toBe('')
 })
 
+test('Asks shows the stop its count is for, with Resume, when the agent closed in the middle of a turn', async () => {
+  const s = lostTurn()
+  const { snapshot, allowed } = await project({ ...s, ledger: { ...s.ledger, items: [] } })
+  const stop = snapshot.banners.find(b => b.id === 'stopped')
+  expect(stop).toMatchObject({ title: 'Stopped', body: 'The agent closed before it finished.', label: 'Resume' })
+  expect(allowed.get(stop?.key ?? '')?.press).toEqual({ action: 'resume', id: 'session' })
+  expect(snapshot.asksEmptyTitle).toBe('')
+})
+
 test('the helper sends a press of Tell the agent to continue after a lost turn', async () => {
   const fixture = await startFixture({ lostTurn: true })
   try {

@@ -2,7 +2,7 @@ import type { ActiveTurn } from '../../types'
 import type { Run } from '../../core/domain/gh'
 import { lostTurn, openTurn, RUNNER_START_SLACK_MS } from '../../core/domain/presence'
 import { turnSeen } from '../../core/runtime/session-presence'
-import { isPidRunning, isProcessRunning, processStartedAt } from '../../node-host/pid'
+import { isPidRunning, isProcessRunning, processStartedAt, THIS_MACHINE } from '../../node-host/pid'
 import { ancestorCodex } from './cli'
 import type { TurnEvent } from './rollout-turns'
 import type { SessionState } from './state'
@@ -14,7 +14,7 @@ type Runner = ActiveTurn['runner']
 export async function turnRunner(run: Run, parentPid: number): Promise<Runner> {
   const codex = await ancestorCodex(run, parentPid)
 
-  return codex && { pid: codex.pid, startedAt: await processStartedAt(codex.pid) }
+  return codex && { pid: codex.pid, startedAt: await processStartedAt(codex.pid), machine: THIS_MACHINE }
 }
 
 /** Saves that the turn a prompt began is still active. */
@@ -35,14 +35,18 @@ function unendedTurn(s: SessionState, newest: TurnEvent | null | 'unread'): Acti
   return isUnended ? open : null
 }
 
+/** The process of `turn`, or null when it is not known or runs on another machine or in a container. */
+const runnerHere = (turn: ActiveTurn | null): Runner => (turn?.runner?.machine === THIS_MACHINE ? turn.runner : null)
+
 /** The id of the turn a Codex that has ended left without its end, as a chat opens again, or null. */
 export async function lostTurnId(s: SessionState, rolloutPath: string | null): Promise<string | null> {
-  if (rolloutPath === null || !openTurn(s.presence)?.runner) return null
+  if (rolloutPath === null || runnerHere(openTurn(s.presence)) === null) return null
   const turn = unendedTurn(s, await newestTurnEvent(rolloutPath))
-  if (!turn?.runner) return null
-  const isRunning = await isProcessRunning(turn.runner.pid, turn.runner.startedAt, RUNNER_START_SLACK_MS)
+  const runner = runnerHere(turn)
+  if (runner === null) return null
+  const isRunning = await isProcessRunning(runner.pid, runner.startedAt, RUNNER_START_SLACK_MS)
 
-  return isRunning ? null : (turn.id ?? null)
+  return isRunning ? null : (turn?.id ?? null)
 }
 
 /**
@@ -52,7 +56,7 @@ export async function lostTurnId(s: SessionState, rolloutPath: string | null): P
 export function turnNow(s: SessionState, newest: TurnEvent): { isRunning: boolean; isLost: boolean } {
   const isStarted = newest.kind === 'started'
   const isKnownLost = isStarted && lostTurn(s.presence)?.id === newest.id
-  const runner = unendedTurn(s, newest)?.runner
+  const runner = runnerHere(unendedTurn(s, newest))
   const isLost = runner ? !isPidRunning(runner.pid) : false
 
   return { isRunning: isStarted && !isKnownLost && !isLost, isLost }

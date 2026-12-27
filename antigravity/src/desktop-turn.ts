@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises'
 
 import { openTurn, undecidedTurn } from '../../core/domain/presence'
+import { THIS_MACHINE } from '../../node-host/pid'
 import { readStopLog } from './app-log'
 import type { AgyState } from './state'
 import { didTranscriptTurnEnd } from './transcript-file'
@@ -57,7 +58,7 @@ export async function hasNoLoggedStop(s: AgyState, home: string, now: number): P
 
 /**
  * Whether a turn an earlier server kept undecided was lost: its app has ended and its transcript has no end. Null when
- * there is no such turn or its app still runs.
+ * there is no such turn, its app still runs, or it ran on another machine or in a container.
  */
 export async function undecidedTurnLost(
   s: AgyState,
@@ -65,6 +66,7 @@ export async function undecidedTurnLost(
 ): Promise<boolean | null> {
   const owner = s.turnProcess
   if (undecidedTurn(s.presence) === null || owner === undefined || owner === process) return null
+  if (s.turnMachine !== THIS_MACHINE) return null
   if (!(await ownerEnded(owner))) return null
   if (!s.transcriptPath) return false
 

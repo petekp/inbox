@@ -1,10 +1,9 @@
 import { ago } from '../../core/domain/text'
 import { takesRemoteResume } from '../../core/remote/remote-commands'
-import { asksStop, resumeOf, stopBanner } from '../../core/view/banners'
-import type { SignInHost } from '../../core/view/banners'
+import { asksStop, resumeOf, shownStopOf, stopBanner } from '../../core/view/banners'
+import type { ShownStop, SignInHost } from '../../core/view/banners'
 import { deliveryLabel, DOT, resumeLabel } from '../../core/view/rows'
 import type { ReadSession } from '../../core/remote/herdr-read'
-import type { Stop } from '../../types'
 import type { Block } from './blocks'
 import { button } from './blocks'
 
@@ -17,7 +16,7 @@ export const STOP_ID = 'session'
  * says the host gave up waiting to see it arrive.
  */
 export type StopScreen = {
-  stop: Stop
+  stop: ShownStop
   client: SignInHost
   canResume: boolean
   isResumeSent: boolean
@@ -27,9 +26,9 @@ export type StopScreen = {
 
 export function stopScreenOf(read: Extract<ReadSession, { is: 'read' }>): StopScreen | null {
   const { session } = read
-  const stop = asksStop(session.stop)
+  const stop = asksStop(shownStopOf(session))
   if (!stop) return null
-  const resume = resumeOf(session.stop, session.lastActions, session.presence.turnsStarted, session.sent)
+  const resume = resumeOf(stop, session.lastActions, session.presence.turnsStarted, session.sent)
 
   return {
     stop,

@@ -45,7 +45,8 @@ export function turnSeen<S extends Session>(s: S, runner: ActiveTurn['runner'], 
     saved?.turn === turnsStarted &&
     saved.id === id &&
     saved.runner?.pid === runner?.pid &&
-    saved.runner?.startedAt === runner?.startedAt
+    saved.runner?.startedAt === runner?.startedAt &&
+    saved.runner?.machine === runner?.machine
   if (isSameRun && !saved?.isLost && now - (saved?.at ?? 0) < TURN_SEEN_MS) return s
   const activeTurn: ActiveTurn = { turn: turnsStarted, runner, at: now, ...(id === undefined ? {} : { id }) }
 

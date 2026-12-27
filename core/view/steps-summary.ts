@@ -1,4 +1,4 @@
-import type { Session } from '../../types'
+import type { Dialog, Session } from '../../types'
 import { lostTurn, newestTurnEnd } from '../domain/presence'
 import { resumableStop, resumeOf, stopText } from './banners'
 import { momentText } from './moment-text'
@@ -35,7 +35,7 @@ export function stoppedOf(s: Session): StepsStop | null {
   }
 }
 
-/** What holds up a step that waits on no ask. `text` is null for a PR, whose row under the step says it. */
+/** What holds up a step that waits on no ask. `text` is null when a row under the step says it. */
 export type StepHold = { text: string | null }
 
 type SummaryInput = {
@@ -56,8 +56,23 @@ type SummaryInput = {
   runningUnseen: string | null
   /** Whether an open ask holds up a step. */
   isStepHeld: boolean
-  /** Whether all that could need the person was read. A coordinator's sessions can still be on their way. */
-  isAllRead: boolean
+  /** Whether the page can promise that nothing else needs the person, from `StepsKnown`. */
+  isNothingElsewhere: boolean
+  openDialog: Dialog['kind'] | null
+}
+
+const NOTHING_NEEDED_SENTENCE = 'Nothing needs you now.'
+
+const DIALOG_SENTENCE: Record<Dialog['kind'], string> = {
+  permission: 'The agent waits for your permission.',
+  question: 'The agent waits for your answer.',
+}
+
+/** `summary` without its promise that nothing needs the person, for a look that lost touch with the session after it was built. */
+export function summaryOutOfTouch(summary: string | null): string | null {
+  const rest = (summary ?? '').replace(NOTHING_NEEDED_SENTENCE, '').trim()
+
+  return rest === '' ? null : rest
 }
 
 function stopSentences({ stop, now, isAnythingRunning }: SummaryInput): string[] {
@@ -80,8 +95,8 @@ function hasUnreadAnswer({ presence, ledger }: Session): boolean {
 }
 
 /** Says that nothing needs the person, except while a hold stops the goal, since it may be theirs to clear. */
-function nothingNeededSentences({ s, isAllRead }: SummaryInput, hold: StepHold | null): string[] {
-  const nothing = hold === null && isAllRead ? ['Nothing needs you now.'] : []
+function nothingNeededSentences({ s, isNothingElsewhere }: SummaryInput, hold: StepHold | null): string[] {
+  const nothing = hold === null && isNothingElsewhere ? [NOTHING_NEEDED_SENTENCE] : []
   const answered = hasUnreadAnswer(s) ? ['The agent has your answer.'] : []
 
   return [...nothing, ...answered]
@@ -89,7 +104,8 @@ function nothingNeededSentences({ s, isAllRead }: SummaryInput, hold: StepHold |
 
 /** What the work does now, or null when the steps show it or another sentence says it. */
 function goingText(x: SummaryInput, hold: StepHold | null): string | null {
-  if (x.goal === null || x.goal.isMet || !x.goal.hasSteps || x.stop !== null || x.isAgentShown) return null
+  if (x.goal === null || x.goal.isMet || !x.goal.hasSteps || x.stop !== null) return null
+  if (x.isAgentShown || x.openDialog !== null) return null
   const isWorking = x.isTurnRunning || x.isGoalWorkRunning
   if (isWorking && x.runningUnseen !== null) return `The agent is on “${x.runningUnseen}”.`
   if (x.isTurnRunning) return 'The agent is working.'
@@ -106,15 +122,17 @@ function goingText(x: SummaryInput, hold: StepHold | null): string | null {
 /**
  * The lines under the goal's bar, which say only what the page does not show at a glance. The bar and the steps show how
  * many are left, a step shows who has it, and an ask has its own row. Null when nothing is left to say. With no goal,
- * they show only while the agent has stopped.
+ * they show only while the agent has stopped or its own dialog waits on the person.
  */
 export function stepsSummary(x: SummaryInput): string | null {
   const isGoalOpen = x.goal !== null && !x.goal.isMet
   const isGoalIdle = isGoalOpen && x.stop === null && !x.isTurnRunning && !x.isGoalWorkRunning && !x.isAgentShown
   const hold = isGoalIdle && !x.isStepHeld ? x.hold : null
-  const isNothingNeeded = !x.isPersonNeeded && x.goal !== null && x.stop === null
+  const waitingDialog = x.stop === null ? x.openDialog : null
+  const isNothingNeeded = !x.isPersonNeeded && x.goal !== null && x.stop === null && waitingDialog === null
   const sentences = [
     ...(isGoalOpen && x.goal?.hasSteps === false ? ['No steps yet.'] : []),
+    ...(waitingDialog === null ? [] : [DIALOG_SENTENCE[waitingDialog]]),
     ...(isNothingNeeded ? nothingNeededSentences(x, hold) : []),
     ...stopSentences(x),
     goingText(x, hold),

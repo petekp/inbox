@@ -619,8 +619,11 @@ export type Ledger = {
 /** `turn` is the session's `turnsStarted` during the turn. `at` is when the host last saw it active, saved at most once a minute. */
 export type ActiveTurn = {
   turn: number
-  /** The process that runs the turn, or null when the host does not know it. */
-  runner: { pid: number; startedAt: number | null } | null
+  /**
+   * The process that runs the turn, or null when the host does not know it. `machine` names the machine or container
+   * whose process ids `pid` is one of. An earlier build saved none.
+   */
+  runner: { pid: number; startedAt: number | null; machine?: string } | null
   /** The host's own id for the turn, as Codex gives one. */
   id?: string
   at: number

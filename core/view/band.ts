@@ -1,5 +1,6 @@
-import type { Dialog, Stop, Tab } from '../../types'
+import type { Dialog, Tab } from '../../types'
 import { MAYBE_STALE_TEXT, NOTHING_NEEDED_TEXT } from './banners'
+import type { ShownStop } from './banners'
 import type { SessionView } from './session-view'
 import type { LedgerSync } from './sync-state'
 import { ROW_TABS } from './tabs'
@@ -14,7 +15,7 @@ export function isMaybeStale(ledger: LedgerSync): boolean {
  * Whether the band draws the session's sign-in stop in place of its no-count text. With nothing counted, that text
  * would read "May be out of date" for the cause the stop already names.
  */
-export function isSignInOnCountLine(stop: Stop | null, countCount: number): boolean {
+export function isSignInOnCountLine(stop: ShownStop | null, countCount: number): boolean {
   return stop?.kind === 'sign-in' && countCount === 0
 }
 

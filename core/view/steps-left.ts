@@ -2,31 +2,36 @@ import type { Child, Item, Milestone, Session, SessionStatus, Subject } from '..
 import { absenceOf } from '../domain/presence'
 import { isChildRunning } from '../domain/status-children'
 import { EMPTY_SESSION_STATUS, isOpen, OPEN_SUBJECTS } from '../domain/status-limits'
-import { prsHolding } from '../domain/status-prs'
 import { goalBar } from './goal-bar'
 import type { GoalBar } from './goal-bar'
 import { askMarkOf, SUBJECT_MARKS } from './help'
 import type { StatusTone } from './help'
-import { asksLinkedTo, goalPage, heldWorkOf } from './status-goal-page'
+import { goalPage, heldWorkOf } from './status-goal-page'
 import type { MilestoneRow } from './status-goal-page'
-import { linkRows, linksOf, NO_LINK_TARGETS, subjectLinksOf } from './status-links'
-import type { LinkTargets, StatusLink } from './status-links'
+import { linkRows, NO_LINK_TARGETS } from './status-links'
+import type { LinkTargets } from './status-links'
 import type { StatusRow } from './status-page'
 import { askRows, childRow, childrenOf, isChildWorking, partRows, textBeyondName } from './status-page-parts'
 import type { ListContext, StatusAskRow } from './status-page-parts'
 import { emptySession } from './session-files'
 import { isFinishedMilestone } from './status-work-folds'
+import { holdOf, isNamedLikeStep, linksOfWork, servingOf, stepLinks, waitingWorkOf } from './steps-holds'
+import type { Work } from './steps-holds'
+import type { StepsKnown } from './steps-known'
 import { stepsNote } from './steps-note'
 import type { StepsNote } from './steps-note'
-import { stepsSummary, stoppedOf } from './steps-summary'
-import type { StepHold, StepsStop } from './steps-summary'
+import { stepsSummary, stoppedOf, summaryOutOfTouch } from './steps-summary'
+import type { StepsStop } from './steps-summary'
 import { withTeam } from './steps-team'
 import type { StepsTeam, TeamNeed } from './steps-team'
 
 /** Who has a step: the person, in the tone of the ask that waits on them, or the agent. */
 export type StepOwner = { text: 'You' | 'Agent'; tone: 'needsYou' | 'tasks' | null }
 
-/** One step the goal still needs. Its `rows` hang under it: the ask that holds it up, its PRs, and a delegate that waits on the person. */
+/**
+ * One step the goal still needs. Its `rows` hang under it: the ask that holds it up, its PRs, its work that waits on
+ * someone else, and a delegate that waits on the person.
+ */
 export type StepRow = {
   id: string
   mark: string
@@ -83,11 +88,6 @@ const NOT_IN_GOAL_TEXT = 'Not part of this goal'
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
-type Work = { o: SessionStatus; items: readonly Item[]; now: number; targets: LinkTargets; isTurnRunning: boolean }
-
-const servingOf = (o: SessionStatus, m: Milestone): Subject[] =>
-  o.subjects.filter(x => x.into === null && o.serves[x.id] === m.id)
-
 /** `o` with each helper of work that was merged into other work linked to that work. */
 function withMergedWork(o: SessionStatus): SessionStatus {
   const byId = new Map(o.subjects.map(x => [x.id, x]))
@@ -105,30 +105,21 @@ const isBlocked = (c: Child): boolean => c.endedAt === null && c.delegateState =
 const isBlockedAlone = (c: Child, needs: readonly TeamNeed[]): boolean =>
   isBlocked(c) && !needs.some(n => n.childId === c.id)
 
-/** The PRs in the way of a step: its own, then those of its open work, each once. */
-function stepLinks(m: Milestone, { o, items, targets }: Work): StatusLink[] {
-  const ofWork = servingOf(o, m)
-    .filter(isOpen)
-    .flatMap(x => subjectLinksOf(x, asksLinkedTo(items, o.askSubjects, x.id).length > 0, targets, prsHolding(o, x.id)))
-  const all = [...linksOf(m, targets, prsHolding(o, m.id)), ...ofWork]
-
-  return all.filter((link, n) => all.findIndex(other => other.to.id === link.to.id) === n)
-}
-
-/** What holds up the first step that waits on a PR or on someone else. */
-function holdOf(openSteps: readonly Milestone[], work: Work): StepHold | null {
-  for (const m of openSteps) {
-    if (stepLinks(m, work).some(link => link.to.tab === 'prs')) return { text: null }
-    if (m.status === 'waits-on-other') return { text: `“${m.name}” waits on someone else.` }
-  }
-
-  return null
-}
-
 type HangingRow = Extract<StatusRow, { kind: 'ask' | 'link' | 'child' }>
 
 const askRowsOf = (stepId: string, item: Item): HangingRow[] =>
   askRows(stepId, { id: item.id, kind: item.kind }, [item], 1, null).map(r => ({ ...r, id: `${stepId}-${item.id}` }))
+
+const waitingRowOf = (x: Subject): HangingRow => ({
+  kind: 'child',
+  id: x.id,
+  depth: 1,
+  ...SUBJECT_MARKS['waits-on-other'],
+  isRunning: false,
+  name: x.name,
+  text: textBeyondName(x.name, x.text),
+  branch: null,
+})
 
 const needRowOf = (stepId: string, { mark, tone, text, ask, from }: TeamNeed): HangingRow => ({
   kind: 'ask',
@@ -154,6 +145,8 @@ function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, 
   const { asks, needs } = waits
   const children = servingOf(o, m).flatMap(x => childrenOf(o.children, x))
   const waiting = children.filter(c => isBlockedAlone(c, needs) && isChildRunning(c, now))
+  const waitingWork = waitingWorkOf(m, work)
+  const namedLikeStep = waitingWork.find(x => isNamedLikeStep(m, x))
   const isAgentOnIt = row.mark === SUBJECT_MARKS.working.mark
   const isPersonNeeded = waiting.length > 0 || needs.some(n => n.tone === 'needsYou')
   const needTone = isPersonNeeded ? 'needsYou' : needs.length > 0 ? 'tasks' : null
@@ -170,12 +163,13 @@ function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, 
     isRunning: isAgentOnIt,
     name: m.name,
     owner,
-    text: textBeyondName(m.name, row.text),
+    text: textBeyondName(m.name, row.text) ?? textBeyondName(m.name, namedLikeStep?.text),
     changedAwayAt: awaySince !== null && m.changedAt > awaySince ? m.changedAt : null,
     rows: joined([
       ...asks.flatMap(item => askRowsOf(m.id, item)),
       ...needs.map(n => needRowOf(m.id, n)),
       ...linkRows(m.id, stepLinks(m, work), 1, null),
+      ...waitingWork.filter(x => !isNamedLikeStep(m, x)).map(waitingRowOf),
       ...waiting.map(c => childRow(c, null, 1)),
     ]),
   }
@@ -225,7 +219,7 @@ function otherWork(
   isGoalOpen: boolean,
   sessions: StepsTeam['running'],
 ): StepsPart | null {
-  const { o, items, now, targets, isTurnRunning } = work
+  const { o, items, now, isTurnRunning } = work
   const stepIds = new Set(openSteps.map(m => m.id))
   const servesStep = (x: Subject) => stepIds.has(o.serves[x.id] ?? '')
   const open = o.subjects
@@ -239,7 +233,7 @@ function otherWork(
     holdKindsOf: () => [],
     askSettingMarkOf: () => null,
     items,
-    linksOf: x => subjectLinksOf(x, asksLinkedTo(items, o.askSubjects, x.id).length > 0, targets, prsHolding(o, x.id)),
+    linksOf: x => linksOfWork(x, work),
     milestoneLinksOf: () => [],
     running: [],
     isFinishedApart: true,
@@ -318,7 +312,7 @@ export function stepsPage(
   s: Session,
   now: number,
   targets: LinkTargets,
-  isTurnFresh: boolean,
+  known: StepsKnown,
   team: StepsTeam | null = null,
 ): StepsPage {
   const needs = team?.needs ?? []
@@ -327,7 +321,7 @@ export function stepsPage(
   const saved = linked !== null && team !== null ? withTeam(linked, team) : linked
   const o = saved ?? EMPTY_SESSION_STATUS
   const { items } = s.ledger
-  const isTurnRunning = s.presence.isTurnRunning && isTurnFresh
+  const isTurnRunning = s.presence.isTurnRunning && known.isTurnFresh
   const { goal } = goalPage(saved, items, isTurnRunning)
   const isGoalOpen = goal !== null && !goal.isMet
   const work: Work = { o, items, now, targets, isTurnRunning }
@@ -412,7 +406,8 @@ export function stepsPage(
       runningUnseen:
         steps.find(x => x.isRunning)?.name ?? (otherRunning.length === 1 ? (otherRunning[0]?.name ?? null) : null),
       isStepHeld: stepOfAsk.size > 0 || outsideNeeds.length < needs.length,
-      isAllRead: team?.isAllRead ?? true,
+      isNothingElsewhere: known.isNothingElsewhere,
+      openDialog: known.openDialog,
     }),
     stop,
     note: absence && saved ? stepsNote(saved, absence, now) : null,
@@ -426,9 +421,17 @@ export function stepsPage(
   }
 }
 
+/** `page` once its look lost touch with the session, so something may need the person that it can't show. */
+export const withoutNothingNeeded = (page: StepsPage): StepsPage => ({
+  ...page,
+  summary: summaryOutOfTouch(page.summary),
+})
+
+const NOTHING_KNOWN: StepsKnown = { isTurnFresh: false, openDialog: null, isNothingElsewhere: false }
+
 /** What the sessions a coordinator runs hold, for its page while its own Status can't be read. */
 export function teamParts(team: StepsTeam): Pick<StepsPage, 'needsYou' | 'other'> {
-  const { needsYou, other } = stepsPage(emptySession(), 0, NO_LINK_TARGETS, false, team)
+  const { needsYou, other } = stepsPage(emptySession(), 0, NO_LINK_TARGETS, NOTHING_KNOWN, team)
 
   return { needsYou, other }
 }

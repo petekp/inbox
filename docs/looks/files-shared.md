@@ -54,6 +54,7 @@ Part of [the look map](../looks.md#files).
 | `core/runtime/call-record.ts` | Shared module. Sends one model call and notes what the host reported, and saves a call with no usable answer, or the first usable answer after one, in its call's record in `callFailures`. Saves each call's latest answer text, cut to `ANSWER_CHARS`, with the turn it answered, in `lastAnswers`, which the Herdr look's published copy leaves out. |
 | `core/domain/inbox-text.ts` | Shared module. The `inbox:` texts beside a prompt, the state a new conversation starts with, and the question numbers a typed answer such as "1 yes" refers to. `screenText` tells the models whether the inbox is open, and on which tab. |
 | `core/domain/session-version.ts` | Shared module. The version every host writes on a session it saves, and `checkVersion`, which Codex, omp and agy run when they read one. |
+| `core/view/saved-presence.ts` | Shared module. `savedPresence`: a loaded session's `presence`, with each damaged turn, visit or time dropped. |
 | `core/view/session-files.ts` | Shared module. The empty session, a session's saved file name, which saved files may be deleted, and `upgradeSession`, which converts a session an earlier build saved to the current shape. |
 | `core/domain/question-history.ts` | Shared module. The question history's file shape, its version, the answers it keeps and how long, the history folder, and the baseline week during which matches are stored and not drawn. |
 | `core/runtime/file-batches.ts` | Reads a folder in small batches and keeps its listing order. |

@@ -202,9 +202,15 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
 
 /** What the sessions under the coordinator add to its Status, which lists the helpers in `children`. */
 export const teamUnder = (
-  { page, host, terminals, isMissingSome }: CoordinatorRows,
+  under: CoordinatorRows,
   children: readonly Child[],
-): StepsTeam => teamOf(page, children, host, terminals, isMissingSome)
+  ownRefs: readonly string[],
+): StepsTeam => {
+  const { page, host, terminals, isMissingSome } = under
+  const hasPrForPerson = runPrs(under, ownRefs).some(pr => pr.needsYou)
+
+  return teamOf(page, children, host, terminals, isMissingSome, hasPrForPerson)
+}
 
 /** The PRs the page lists after the coordinator's own, which draw in full whichever other session has them too. */
 export function runPrs(under: CoordinatorRows | null, ownRefs: readonly string[]): CoordinatorRows['prs'] {
@@ -255,7 +261,7 @@ export function messagePageBlocks(
     ...(under?.notices ?? []),
   ]
   if (under === null) return [...said, ...next]
-  if (tab === 'overview') return [...said, ...partBlocks(teamParts(teamUnder(under, [])), ALL_SHOWN)]
+  if (tab === 'overview') return [...said, ...partBlocks(teamParts(teamUnder(under, [], [])), ALL_SHOWN)]
   if (tab === 'prs')
     return [
       ...said,

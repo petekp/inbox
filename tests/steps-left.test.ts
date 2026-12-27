@@ -10,7 +10,8 @@ import { sessionView } from '../core/view/session-view'
 import { GOAL_KEYS_ID } from '../core/view/status-keys'
 import { CONTINUE_KEYS_ID, stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
 import { SETTLED_MS } from '../core/view/timing'
-import type { Milestone, PrView, Session, SessionStatus } from '../types'
+import { NO_SYNC_INPUTS } from '../core/view/sync-state'
+import type { Milestone, PrView, Session, SessionStatus, Subject } from '../types'
 import { askItem } from './status-helpers'
 import { LOOK, openOn, read, send } from './ui-controller-helpers'
 
@@ -56,6 +57,15 @@ const stepsOf = (s: Session) => sessionView(s, NOW, SETTLED_MS).steps
 
 const changedAfter = (then: Step[], now: Step[]) =>
   stepsOf(sessionOf(statusOf(now, LEFT + 1000), statusOf(then))).note?.changed ?? null
+
+const withWork = (s: Session, work: Pick<Subject, 'name' | 'status' | 'text'>, step = 'm1'): Session => {
+  const o = s.ledger.overview
+  if (o === null) throw new Error('the session has no Status')
+  const closedAt = work.status === 'done' ? NOW : null
+  const subject = { ...work, id: 's1', was: null, merged: null, into: null, createdAt: LEFT, changedAt: LEFT, closedAt }
+
+  return { ...s, ledger: { ...s.ledger, overview: { ...o, subjects: [subject], serves: { s1: step } } } }
+}
 
 const START: Step[] = [
   ['Fix sync', 'done'],
@@ -185,6 +195,37 @@ describe('what holds up a step no agent works on', () => {
     expect(summaryOf(s)).toBe('“Get the signature” waits on someone else.')
   })
 
+  test('work that waits on someone else is named under its step, whatever the step itself is saved as', () => {
+    for (const status of ['waits-on-other', 'working', 'queued'] as const) {
+      const s = withWork(sessionOf(statusOf([['Get the signature', status]])), {
+        name: 'Contract with the printer',
+        status: 'waits-on-other',
+        text: 'Sent to their lawyer',
+      })
+      const page = stepsOf(s)
+      expect(page.steps[0]?.rows).toMatchObject([
+        { kind: 'child', name: 'Contract with the printer', text: 'Sent to their lawyer' },
+      ])
+      expect(page.summary).toBeNull()
+    }
+  })
+
+  test('an open PR that finished work left behind stays under the step it serves', () => {
+    const s = held({ reviewDecision: 'REVIEW_REQUIRED' }, 'queued')
+    const worked = withWork(s, { name: 'Fix the export', status: 'done', text: '' }, 'm2')
+    const o = worked.ledger.overview
+    const linked = {
+      ...worked,
+      ledger: { ...worked.ledger, overview: o && { ...o, prSubjects: { [REF]: ['s1'] } } },
+    }
+    const page = stepsOf(linked)
+    expect(page.steps[0]?.rows[0]).toMatchObject({
+      kind: 'link',
+      to: { tab: 'prs', id: expect.stringContaining('31') },
+    })
+    expect(page.summary).toBeNull()
+  })
+
   test('a step nothing holds up reads as one nobody moves', () => {
     expect(summaryOf(sessionOf(statusOf([['Publish', 'queued']])))).toBe(
       'Nothing needs you now. Nothing is moving on the goal.',
@@ -194,10 +235,46 @@ describe('what holds up a step no agent works on', () => {
   test('a running turn, and an ask that holds up the step, say what happens instead', () => {
     const s = held({ mergeable: 'CONFLICTING' })
     const running = { ...s, presence: { ...s.presence, isTurnRunning: true, turnsStarted: 3 } }
-    expect(summaryOf(running)).toBe('Nothing needs you now. The agent is working.')
+    expect(summaryOf(running)).toBe('The agent is working.')
     const overview = s.ledger.overview && { ...s.ledger.overview, askSubjects: { i1: ['m2'] } }
     const asked = { ...s, ledger: { ...s.ledger, overview, items: [askItem('i1')] } }
     expect(summaryOf(asked)).toBe('The work waits for you.')
+  })
+})
+
+describe('"Nothing needs you now" shows only while the page knows that nothing does', () => {
+  const idle = sessionOf(statusOf([['Publish', 'queued']]))
+  const PROMISE = 'Nothing needs you now.'
+  const summaryWith = (s: Session, inputs: Partial<typeof NO_SYNC_INPUTS> = {}) =>
+    sessionView(s, NOW, SETTLED_MS, undefined, undefined, undefined, { ...NO_SYNC_INPUTS, ...inputs }).steps.summary
+
+  test('with all read and nothing open it does', () => {
+    expect(summaryWith(idle)).toContain(PROMISE)
+  })
+
+  test("the agent's own dialog is named instead, also with no goal and during a turn", () => {
+    const running = { ...idle, presence: { ...idle.presence, isTurnRunning: true, turnsStarted: 3 } }
+    for (const s of [idle, running, emptySession()]) {
+      expect(summaryWith(s, { openDialog: 'permission' })).toBe('The agent waits for your permission.')
+      expect(summaryWith(s, { openDialog: 'question' })).toBe('The agent waits for your answer.')
+    }
+  })
+
+  test('an update that failed, is behind, or could not be read leaves it out', () => {
+    const failed: Session = { ...idle, overviewFailure: { at: NOW - 1000, error: 'overloaded' } as never }
+    const behind = { ...idle, presence: { ...idle.presence, ledgerState: 'behind' as const } }
+    for (const summary of [summaryWith(failed), summaryWith(behind), summaryWith(idle, { isReadFailed: true })])
+      expect(summary ?? '').not.toContain(PROMISE)
+  })
+
+  test('a PR that waits on the person leaves it out, whether or not a turn runs', () => {
+    const { prViews } = demoSession(NOW, 'Claude')
+    const s = { ...idle, prViews }
+    const running = { ...s, presence: { ...s.presence, isTurnRunning: true, turnsStarted: 3 } }
+    for (const x of [s, running]) {
+      expect(sessionView(x, NOW, SETTLED_MS).prs.count).toBeGreaterThan(0)
+      expect(summaryWith(x) ?? '').not.toContain(PROMISE)
+    }
   })
 })
 

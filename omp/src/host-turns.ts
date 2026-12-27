@@ -369,20 +369,12 @@ export function turnHandlers(
     const reply = stop === null ? turnReply(texts, last ? textOfBlocks(last.content) : '') : ''
     // Escape on the ask dialog aborts the turn, so it ends with no reply text.
     const isDialogDismissed = event.messages.some(isDismissedAsk)
-    // Herdr and git are asked outside the change: each run can last its whole timeout, and the session's changes run
-    // one at a time.
-    const [inHerdr, git] = await Promise.all([
-      readState(dir, id)
-        .catch(() => null)
-        .then(saved => delegatesInHerdr(saved?.ledger.overview ?? null, run, deps.herdrTarget)),
-      gitPlaceIn(run, cwd),
-    ])
     const endedAt = deps.now()
     let addsPr = false
-    let isCleared = false
+    const isCleared = () => (clears.get(id) ?? 0) !== clearsAtEnd
+    // Saved before Herdr and git are asked: the person can quit meanwhile, and an open turn reads as cut off.
     const written = await change(id, s => {
-      isCleared = (clears.get(id) ?? 0) !== clearsAtEnd
-      if (isCleared) return s
+      if (isCleared()) return s
       const taken =
         editorAtEnd !== null
           ? withdrawnSends(s, editorAtEnd, host.commands)
@@ -393,11 +385,10 @@ export function turnHandlers(
       const how = last?.stopReason === 'aborted' ? 'cancelled' : stop === null ? 'finished' : 'failed'
       const ended = endedTurn(id, taken.state, reply, endedAt, { hostTasks, queuesEmptyReply, how })
       addsPr = addsTabPr(s, ended)
-      const settled = inHerdr ? statusChanged(ended, o => delegatesSettled(o, inHerdr, endedAt)) : ended
 
-      return { ...placedAt(settled, cwd, git), stop }
+      return { ...ended, stop }
     }).catch(() => null)
-    if (!written || isCleared) return
+    if (!written || isCleared()) return
     await reportWithdrawal?.()
     const sameSession = isCurrent()
     if (
@@ -408,9 +399,20 @@ export function turnHandlers(
       editor.ui.getEditorText() === editorAtEnd
     )
       editor.ui.setEditorText(remaining)
+    // Asked outside the change: each run can last its whole timeout, and the session's changes run one at a time.
+    const [inHerdr, git] = await Promise.all([
+      delegatesInHerdr(written.ledger.overview, run, deps.herdrTarget),
+      gitPlaceIn(run, cwd),
+    ])
+    await change(id, s => {
+      if (isCleared()) return s
+      const settled = inHerdr ? statusChanged(s, o => delegatesSettled(o, inHerdr, endedAt)) : s
+      return placedAt(settled, cwd, git)
+    }).catch(() => null)
+    if (isCleared()) return
     if (addsPr) host.fetchPrsInBackground()
     if (needsUpdate(written)) deps.background(runUpdates(updateHost))
-    if (sameSession) deps.background(wakeAfterSettle(host))
+    if (isCurrent()) deps.background(wakeAfterSettle(host))
   }
 
   /**

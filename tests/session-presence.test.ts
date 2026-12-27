@@ -16,7 +16,7 @@ import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
 import type { LastAction, Session, SessionStatus } from '../types'
 
 const T0 = 1_800_000_000_000
-const RUNNER = { pid: 100, startedAt: T0 - 60_000 }
+const RUNNER = { pid: 100, startedAt: T0 - 60_000, machine: 'mac' }
 
 const status = (first: 'working' | 'done'): SessionStatus => ({
   ...EMPTY_SESSION_STATUS,
@@ -41,6 +41,50 @@ const typed = (s: Session, at: number) => messageTyped(s, at, 'What is left?')
 const TEXTS = { comparePage: '', compareInBackground: false }
 const running = (at = T0) => turnSeen(turnStarted(startTurn(emptySession()), at), RUNNER, at)
 const lost = (at = T0) => cutOffTurn(running(at), at + 5 * 60_000, true)
+
+describe('a saved presence with damaged fields', () => {
+  const opened = (presence: object) =>
+    upgradeSession({ ...atLeaving(), presence: { ...atLeaving().presence, ...presence } as Session['presence'] })
+  const turn = { turn: 0, runner: null, at: T0, isLost: true }
+  const here = { at: T0, goalSetAt: 1, steps: { m1: 'open' } }
+
+  test('draws the Status without them', () => {
+    const damaged: object[] = [
+      ...[
+        'x',
+        7,
+        [],
+        {},
+        { turn: 0, isLost: true },
+        { ...turn, at: 'x' },
+        { ...turn, at: 1e20 },
+        { ...turn, runner: 1 },
+      ].map(activeTurn => ({ activeTurn })),
+      ...['x', {}, { at: T0 }, { ...here, steps: 'abc' }, { ...here, at: null }, { ...here, steps: { m1: 7 } }].flatMap(
+        v => [{ lastHere: v }, { back: v }, { back: { ...here, read: v } }],
+      ),
+      { back: here },
+      ...['x', { turn: 0, at: T0, how: 'toString' }].map(lastTurnEnd => ({ lastTurnEnd })),
+      { lastReplyAt: 'x', turnStartedAt: {}, lastTypedMessageAt: 'x' },
+    ]
+    for (const presence of damaged) {
+      const page = stepsAt(opened(presence), T0 + 2 * AWAY_MS)
+      expect(JSON.stringify(page)).not.toMatch(/Invalid|NaN|undefined/)
+      expect(page.stop).toBeNull()
+      expect(page.steps.map(x => x.name)).toEqual(['Fix sync', 'Publish'])
+    }
+  })
+
+  test('keeps the ones that are whole', () => {
+    const presence = {
+      activeTurn: { ...turn, runner: RUNNER, id: 't1' },
+      lastTurnEnd: { turn: 0, at: T0, how: 'finished' },
+      lastHere: here,
+      back: { ...here, steps: null, read: here },
+    }
+    expect(opened(presence).presence).toMatchObject(presence)
+  })
+})
 
 describe('what changed while the person was away', () => {
   test('a note shows once four hours pass, stays through the first message, and folds once the Status showed after it', () => {

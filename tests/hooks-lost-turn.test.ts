@@ -3,8 +3,10 @@ import type { Engine } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { lostTurn } from '../core/domain/presence'
 import type { Session } from '../types'
+import { isRunnerGone } from '../hooks/mod/mod-runner'
+import { MACHINE, ownLookup, psCommand } from './hooks-world-files'
 import { w, world } from './hooks-world'
-import { promptIn } from './hooks-helpers'
+import { BAND, PANE, promptIn } from './hooks-helpers'
 
 async function startedTurn($: Engine, on: Parameters<typeof mock.clock>[0], { ownPid = 100 } = {}) {
   const clock = mock.clock(on, { now: 1_000_000_000 })
@@ -43,6 +45,13 @@ test('a turn whose Claude Code process ended reads as stopped at the time it was
   await t.start()
   expect(t.isLost()).toBe(true)
   expect(t.read()?.presence.activeTurn?.at).toBe(1_000_061_000)
+  const pane = await $.ui.mount(PANE)
+  const band = await $.ui.mount({ plugin: 'inbox', surface: 'terminal', ...BAND })
+  for (const look of [pane, band]) {
+    expect(await look.find({ text: /closed before it finished/ })).toBeDefined()
+    expect(await look.find({ text: /Nothing needed/ })).toBeUndefined()
+    expect((await look.find({ key: 'resume' }))?.props.label).toBe('Resume')
+  }
 
   await $.turn.start({ text: 'Continue', turnId: 't2' })
   await t.clock.settle()
@@ -93,6 +102,39 @@ test('Esc, then quitting, says nothing', async ($, on) => {
   w.endedPids = [100]
   await t.start()
   expect(t.isLost()).toBe(false)
+})
+
+for (const reason of ['answer', 'aborted'] as const)
+  test(`quitting while git is still asked after a turn that ended with ${reason} says nothing`, async ($, on) => {
+    const t = await startedTurn($, on)
+    let isAsked = false
+    w.ghAnswers.push({
+      match: argv => argv[0] === 'git',
+      stdout: '',
+      hold: () => {
+        isAsked = true
+        return new Promise<void>(() => {})
+      },
+    })
+    const answer = reason === 'answer' ? 'Done.' : ''
+    void $.turn.complete({ answer, durationMs: 5, isAborted: reason === 'aborted', turnId: 't1', reason })
+    await t.clock.settle()
+    expect(isAsked).toBe(true)
+    await t.quit()
+    w.endedPids = [100]
+    w.ghAnswers = []
+    await t.start()
+    expect(t.isLost()).toBe(false)
+  })
+
+test('a process counts as ended only when it ran on this machine', async () => {
+  const processes = { endedPids: [100], processAgeMs: 0 }
+  const commands = {
+    now: async () => 1_000_000_000,
+    run: async (argv: readonly string[]) => ownLookup(argv, 1) ?? psCommand(argv, processes),
+  }
+  const isGone = (machine?: string) => isRunnerGone({ commands } as never, { pid: 100, startedAt: 1, machine })
+  expect([await isGone(MACHINE), await isGone('other-mac'), await isGone()]).toEqual([true, false, false])
 })
 
 test('a reload in the middle of a turn says nothing', async ($, on) => {

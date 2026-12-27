@@ -5,6 +5,7 @@ import { conversation, drawnSession } from './mod-sessions'
 import { paneState } from './mod-state'
 import { modUiOf } from './mod-ui'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
+import { shownStopOf, type ShownStop } from '../../core/view/banners'
 import { sessionView, type SessionView } from '../../core/view/session-view'
 import { withDialogRow } from '../../core/view/dialog-row'
 import { screenTabOf } from '../../core/view/tabs'
@@ -50,7 +51,9 @@ export async function drawnState(m: DrawnCalls, canScrollConversation = false) {
 export function drawnOf(
   reads: Awaited<ReturnType<typeof drawnReads>>,
   canScrollConversation = false,
-): DemoCopy & {
+): Omit<DemoCopy, 'stop'> & {
+  /** The stop to draw: the one Claude Code reported, or a turn whose process ended. */
+  stop: ShownStop | null
   view: SessionView
   ui: UiState
   isDemo: boolean
@@ -83,12 +86,14 @@ export function drawnOf(
   const shared = sessionView(drawnFrom, now, SETTLED_MS, holdsOf(ui, now), notes, canScrollConversation, {
     ...NO_SYNC_INPUTS,
     isReadFailed: isUnread,
+    openDialog: dialog?.kind ?? null,
     isDemo: demo !== null,
   })
   const view = withDialogRow(shared, dialog, CLAUDE_CODE.agent)
 
   return {
     ...drawn,
+    stop: demo === null ? shownStopOf(session) : drawn.stop,
     lastActions: view.lastActions,
     view,
     ui,

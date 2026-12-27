@@ -1,15 +1,15 @@
-import type { Dialog, Session, Stop } from '../../types'
+import type { Dialog, Session } from '../../types'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionView } from '../../core/view/session-view'
 import type { BannerTone, ToneName } from '../../core/view/tones'
 import { DEMO_NOTICE, bandStopLine, bannerOf, signInBanner, stopBanner, tabBarBanners } from '../../core/view/banners'
-import type { BannerView } from '../../core/view/banners'
+import type { BannerView, ShownStop } from '../../core/view/banners'
 import type { UnsavedResume } from '../../core/view/scoped-resume'
 import { shownTabs, isRowTab } from '../../core/view/tabs'
 import { bandCounts, bandIdleText, isSignInOnCountLine, nothingMark } from '../../core/view/band'
 import { footerError } from '../../core/view/view'
-import { withReadFailed } from '../../core/view/sync-state'
+import { withReadFailed } from '../../core/view/session-view'
 import { stepsKeyRows, stepsSelected } from '../../core/view/steps-keys'
 import { noticeOf } from '../../core/view/ui-controller'
 import { shownTab } from '../../core/view/ui-controller-tabs'
@@ -46,7 +46,7 @@ export type PanelScreen = {
   isGhMissing: boolean
   isFetchingPrs: boolean
   /** Why the last turn stopped, until the next turn starts. */
-  stop: Stop | null
+  stop: ShownStop | null
   /** The session's sends still being recorded, which tell a Resume still on its way from one that went unconfirmed. */
   sent?: Session['sent']
   /** The kind of omp's own dialog that waits on the person, or null. */
@@ -313,7 +313,7 @@ export function tallestTabHeight(
 
 /** The screen before a read of the session failed, with its asks and findings marked unreadable. */
 export function withScreenReadFailed(screen: PanelScreen): PanelScreen {
-  return { ...screen, isReadFailed: true, view: { ...screen.view, sync: withReadFailed(screen.view.sync) } }
+  return { ...screen, isReadFailed: true, view: withReadFailed(screen.view) }
 }
 
 /** The band above the prompt: the counts, and under them why the last turn stopped. */

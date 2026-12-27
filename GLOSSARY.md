@@ -219,7 +219,8 @@ _Avoid_: away mode
 
 **Lost turn**:
 A turn whose process ended before the turn did, as in a crash. The Status says "The agent stopped before it
-finished" and offers Tell the agent to continue. A host that cannot tell this from a cancel says nothing.
+finished" and offers Tell the agent to continue. Asks draws it as a stop, with Resume where it draws Resume for an API
+error. A host that cannot tell this from a cancel says nothing, and nor does one on another machine than the turn's.
 _Avoid_: crash, for a turn the person cancelled
 
 **Child**:
@@ -264,7 +265,7 @@ waiting for your permission", while the Asks tab lists the dialog as its first
 row. The
 terminal draws no band while Claude Code's dialog is open, so this shows in
 the desktop app and omp. When the session
-stops, a second line says why, with [Resume] after an API error. With no
+stops, a second line says why, with [Resume] after an API error or a lost turn. With no
 counts, a sign-in stop takes the place of the no-count text instead. Codex and
 the Antigravity app have no band. omp has a band with the same counts and no button, which says
 `/inbox` opens the panel.

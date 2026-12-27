@@ -18,6 +18,7 @@ import { sessionView } from '../../core/view/session-view'
 import { isMaybeStale } from '../../core/view/band'
 import { waitingCount, ROW_COPY } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
+import { shownStopOf } from '../../core/view/banners'
 import type { SignInHost } from '../../core/view/banners'
 import type { Holds } from '../../core/view/timing'
 import type { Session } from '../../types'
@@ -75,6 +76,7 @@ export async function projectInbox(
         isReadFailed: source.isReadFailed === true,
         isFetchingPrs: source.fetching,
         turnReadFailedAt: source.turnReadFailedAt ?? null,
+        openDialog: source.openDialog?.kind ?? null,
         isDemo: false,
       },
       source.otherMachine ?? null,
@@ -115,12 +117,13 @@ export async function projectInbox(
     source.agent,
     source.isSendHeld === true,
   )
+  const isCutOff = shownStopOf(state)?.kind === 'cut-off'
   const emptyFor = (tab: 'needsYou' | 'findings', listed: typeof groups.askGroups) =>
     emptyTab(view, {
       tab,
       agent: source.agent,
       drawn: listed.reduce((n, group) => n + group.rows.length, 0),
-      hasBlocker: tab === 'needsYou' && source.waiting,
+      hasBlocker: tab === 'needsYou' && (source.waiting || isCutOff),
     })
   const asksEmpty = emptyFor('needsYou', groups.askGroups)
   const findsEmpty = emptyFor('findings', groups.findingGroups)

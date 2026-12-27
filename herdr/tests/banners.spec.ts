@@ -47,7 +47,15 @@ type Published = {
   sent?: Session['sent']
   hooksTrust?: unknown
   isNotTakingPresses?: boolean
+  isCutOff?: boolean
 }
+
+const cutOffPresence = (p: Session['presence']): Session['presence'] => ({
+  ...p,
+  isTurnRunning: false,
+  lastReplyAt: NOW - 5 * 60_000,
+  activeTurn: { turn: p.turnsStarted, runner: null, at: NOW - 3 * 60_000, isLost: true },
+})
 
 function readFor(o: Published) {
   const s = demoSession(NOW, AGENT)
@@ -56,6 +64,7 @@ function readFor(o: Published) {
     stop: o.stop ?? null,
     lastActions: o.resumed ? { ...s.lastActions, session: o.resumed } : s.lastActions,
     sent: o.sent ?? s.sent,
+    presence: o.isCutOff ? cutOffPresence(s.presence) : s.presence,
   }
   const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW }
   const envelope = herdrEnvelope({ ...source, ...(o.remoteActions && { remoteActions: o.remoteActions }) }, session)
@@ -141,6 +150,19 @@ test('a stop Resume continues past draws at the top of Asks with how long ago it
   expect([unconfirmed?.buttons.map(b => [b.label, b.isOut]), unconfirmed?.feedback?.tone]).toEqual([
     [['Resume', false]],
     'muted',
+  ])
+})
+
+test('a turn whose agent closed draws as a stop, with Resume where the host takes it', () => {
+  const stop = stopOf(screenFor({ isCutOff: true, remoteActions: ['resume', 'resume-lost-turn'] }).blocks)
+  expect(stop?.banner).toMatchObject({ lead: 'Stopped', body: 'The agent closed before it finished.' })
+  expect(stop?.after).toBe(`${DOT}${ago(3 * 60_000)}`)
+  expect(stop?.buttons.map(b => b.label)).toEqual(['Resume'])
+
+  const older = stopOf(screenFor({ isCutOff: true, remoteActions: ['resume'] }).blocks)
+  expect([older?.banner.body, older?.buttons]).toEqual([
+    'The agent closed before it finished. Send a message to resume.',
+    [],
   ])
 })
 

@@ -1,4 +1,4 @@
-export const answer = (exitCode: number, stderr = '', stdout = '') => ({
+const answer = (exitCode: number, stderr = '', stdout = '') => ({
   exitCode,
   stdout,
   stderr,
@@ -42,7 +42,15 @@ const etimeOf = (ms: number) => {
   return `${Math.floor(s / 86_400)}-${parts.join(':')}`
 }
 
-export const isParentLookup = (argv: readonly string[]) => argv[0] === 'sh' && argv[2] === 'echo $PPID'
+export const MACHINE = 'test-mac'
+
+/** What the mod's look-ups of its own process and machine answer, or null for another command. */
+export function ownLookup(argv: readonly string[], ownPid: number) {
+  if (argv[0] !== 'sh') return null
+  if (argv[2] === 'echo $PPID') return answer(0, '', `${ownPid}\n`)
+
+  return argv[2]?.startsWith('uname -n') ? answer(0, '', `${MACHINE}\n`) : null
+}
 
 type Processes = { endedPids: readonly number[]; psExitCode?: number; processAgeMs: number }
 

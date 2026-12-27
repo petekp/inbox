@@ -26,11 +26,12 @@ const isLost = () => lostTurn(state().presence) !== null
 
 const ENDED_PID = 2_147_483_000
 
-function endProcess() {
+function endProcess(ranOn: object = {}) {
   const path = join(w.dir, 'sessions', 's1.json')
   const saved = JSON.parse(readFileSync(path, 'utf8'))
   const { activeTurn } = saved.presence
-  const presence = { ...saved.presence, activeTurn: { ...activeTurn, runner: { pid: ENDED_PID, startedAt: 1 } } }
+  const runner = { ...activeTurn.runner, pid: ENDED_PID, startedAt: 1, ...ranOn }
+  const presence = { ...saved.presence, activeTurn: { ...activeTurn, runner } }
   writeFileSync(path, JSON.stringify({ ...saved, presence }))
 }
 
@@ -45,6 +46,35 @@ test('a turn whose omp process ended reads as stopped once the session opens aga
 
   await beginTurn()
   expect(isLost()).toBe(false)
+})
+
+test('a turn that ran on another machine, or that names none, says nothing', async () => {
+  for (const ranOn of [{ machine: 'other-mac' }, { machine: undefined }]) {
+    await open()
+    await beginTurn()
+    endProcess(ranOn)
+    await open()
+    expect(isLost()).toBe(false)
+  }
+})
+
+test('quitting while git is still asked after a turn ended says nothing', async () => {
+  for (const stopReason of ['stop', 'aborted'] as const) {
+    await open()
+    await beginTurn()
+    const gitAsked = new Promise<void>(resolve => {
+      w.onGit = () => {
+        resolve()
+        return new Promise(() => {})
+      }
+    })
+    void call('agent_end', {
+      messages: [{ role: 'assistant', content: [{ type: 'text', text: 'Done.' }], stopReason }],
+    })
+    await gitAsked
+    expect(state().presence).toMatchObject({ isTurnRunning: false, activeTurn: null })
+    w.onGit = null
+  }
 })
 
 test('Esc, a reload in the same process, /clear and a switch to another session say nothing', async () => {

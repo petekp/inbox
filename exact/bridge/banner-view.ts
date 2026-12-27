@@ -3,6 +3,7 @@ import {
   bannerOf,
   isResumable,
   resumeOf,
+  shownStopOf,
   signInBanner,
   stopBanner,
   tabBarBanners,
@@ -35,7 +36,7 @@ export async function projectBanners(
   hooksTrust: HooksTrust | null = null,
   isTrimmed = false,
 ): Promise<Banner[]> {
-  const stop = asksStop(state.stop)
+  const stop = asksStop(shownStopOf(state))
   const host = [
     ...(hooksTrust ? [bannerOf('hooks-trust', HOOKS_TRUST_TEXT[hooksTrust])] : []),
     ...(stop ? [stopBanner(stop, client)] : []),
@@ -61,10 +62,10 @@ export async function projectBanners(
       label: '',
       disabled: true,
     })
-  if (state.stop && isResumable(state.stop)) {
+  if (stop && isResumable(stop)) {
     const banner = banners.find(row => row.id === 'stopped')
     if (banner) {
-      const resume = resumeOf(state.stop, state.lastActions, state.presence.turnsStarted, state.sent)
+      const resume = resumeOf(stop, state.lastActions, state.presence.turnsStarted, state.sent)
       const resuming = resume.isSent
       if (resume.failure !== null) banner.body += ` ${resume.failure}`
       if (resume.isUnconfirmed) banner.body += ` ${deliveryLabel('unconfirmed', resumeLabel(false))}.`

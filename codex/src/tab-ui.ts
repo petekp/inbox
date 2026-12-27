@@ -6,7 +6,7 @@ import type { RowPress } from '../../core/domain/presses'
 import type { Feedback } from '../../core/view/feedback'
 import { PRESS_TIMEOUT_MS } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
-import { asksStop } from '../../core/view/banners'
+import { asksStop, shownStopOf } from '../../core/view/banners'
 import { reduceUi, rowErrorOf } from '../../core/view/ui-controller'
 import { holdsOf } from '../../core/view/ui-controller-reply'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
@@ -47,7 +47,7 @@ import { withUnshownReplies } from '../../core/view/unshown-press'
 
 const hostFacts = (v: View): HostFacts => ({
   isFetchingPrs: v.isFetchingPrs,
-  hasAsksBlocker: v.heard !== 'heard' || asksStop(v.source?.session.stop ?? null) !== null,
+  hasAsksBlocker: v.heard !== 'heard' || asksStop(v.source ? shownStopOf(v.source.session) : null) !== null,
   lastTypedMessageAt: null,
 })
 

@@ -26,6 +26,7 @@ import { emptyTab, readingSessionsText, type NextTab } from '../../core/view/emp
 import { feedbackTone, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { earlierLineText } from '../../core/domain/earlier-answers'
 import { coordinatorSteps } from '../../core/view/session-view'
+import { withoutNothingNeeded } from '../../core/view/steps-left'
 import type { SessionView } from '../../core/view/session-view'
 import { shownGroups } from '../../core/view/shown-groups'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
@@ -87,6 +88,8 @@ export type LookScreen = {
   pressNote: { text: string; isError: boolean } | null
   /** The session's host stopped reading its presses, which every tab says at its top, or null. */
   pressReading: PressReadingScreen | null
+  /** Whether the session's machine has not answered since the view was read. */
+  isOutOfTouch: boolean
   /** The session as its host published it, which a coordinator's Status is built from again. */
   session: Session
   /** What the sessions it runs add to each tab, or null for a session that runs none. */
@@ -330,17 +333,20 @@ export function tabBlocks(screen: LookScreen, ui: LookUi): Block[] {
 /** The session's view, whose steps on a coordinator's page take in what the sessions it runs hold. */
 function withTeamSteps({ view, session, now, under }: LookScreen): SessionView {
   if (under === null) return view
-  const team = teamUnder(under, session.ledger.overview?.children ?? [])
+  const ownRefs = view.prs.drawn.map(d => d.pr.ref)
+  const team = teamUnder(under, session.ledger.overview?.children ?? [], ownRefs)
 
   return { ...view, steps: coordinatorSteps(view, session, now, team) }
 }
 
 function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
   if (ui.tab === 'overview') {
+    const current = withTeamSteps(screen)
+    const shown = screen.isOutOfTouch ? { ...current, steps: withoutNothingNeeded(current.steps) } : current
     const goalField =
       ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null
     const unread = screen.under?.page.unreadSessions ?? 0
-    const page = stepsBlocks(withTeamSteps(screen), {
+    const page = stepsBlocks(shown, {
       isUnfolded: (id: string) => ui.statusUnfolded.includes(id),
       goalField,
       canContinue: screen.canContinue,

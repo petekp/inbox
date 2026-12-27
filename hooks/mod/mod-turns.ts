@@ -1,6 +1,6 @@
 import type { Hook } from 'claude-code'
 
-import type { Stop, TurnEnd } from '../../types'
+import type { Session, Stop, TurnEnd } from '../../types'
 import { delegatesSettled, subagentsSettled } from '../../core/domain/children'
 import { stopOfMessage } from './claude'
 import { withApiError } from '../../core/domain/stops'
@@ -98,16 +98,26 @@ export async function noteTurnStart(m: Mod, agentId: string | undefined) {
   void findRunner(m).catch(() => undefined)
 }
 
+function withTurnOver(s: Session, endedAt: number, reason: TurnCompleteEvent['reason']): Session {
+  const turnOver = turnEnded(s, endedAt, undefined, TURN_ENDS[reason])
+  // A stop can take back what Claude Code queued, so a queued message may never run.
+  const queued = reason === 'aborted' ? withQueuedUnconfirmed(turnOver.lastActions) : turnOver.lastActions
+
+  return { ...turnOver, lastActions: withReplyWaitEnded(queued) }
+}
+
 /** The main agent's turn ended: its children settle, and an answered turn runs the inbox model's update. */
 export async function noteTurnEnd(m: Mod, e: TurnCompleteEvent) {
   if (e.agentId) return
   const owner = currentOwner()
   askedCalls.clear()
+  const isStopped = e.reason === 'aborted'
+  if (isStopped && mod.isOn) sessionState.isSendHeld = true
+  const endedAt = await m.clock.now()
+  // Saved before anything is looked up: the person can quit during a look-up, and an open turn reads as cut off.
+  if (mod.isOn) await m.commit(owner, s => withTurnOver(s, endedAt, e.reason))
   await closeDialogs(m, null)
   if (!mod.isOn || !isCurrent(owner)) return
-  const isStopped = e.reason === 'aborted'
-  if (isStopped) sessionState.isSendHeld = true
-  const endedAt = await m.clock.now()
   const [listed, inHerdr, place] = await Promise.all([
     m.conversation.agents().catch(() => null),
     m.atoms.session.read().then(s => delegatesAsked(m.herdr, upgradeSession(s).ledger.overview)),
@@ -115,11 +125,7 @@ export async function noteTurnEnd(m: Mod, e: TurnCompleteEvent) {
   ])
   const running = listed && new Set(listed.filter(a => a.status === 'running' || a.status === 'pending').map(a => a.id))
   await m.commit(owner, s => {
-    const turnOver = turnEnded(s, endedAt, undefined, TURN_ENDS[e.reason])
-    // A stop can take back what Claude Code queued, so a queued message may never run.
-    const queued = isStopped ? withQueuedUnconfirmed(turnOver.lastActions) : turnOver.lastActions
-    const ended = { ...turnOver, lastActions: withReplyWaitEnded(queued) }
-    const withSubagents = running ? statusChanged(ended, o => subagentsSettled(o, running, endedAt)) : ended
+    const withSubagents = running ? statusChanged(s, o => subagentsSettled(o, running, endedAt)) : s
     const withDelegates = inHerdr
       ? statusChanged(withSubagents, o => delegatesSettled(o, inHerdr, endedAt))
       : withSubagents
