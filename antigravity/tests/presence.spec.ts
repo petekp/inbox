@@ -83,7 +83,7 @@ test('reports each lock agy creates in the presence folder by its conversation i
   await mkdir(join(cli, 'presence'))
   const seen: string[] = []
   const waiting = new Map<string, () => void>()
-  const stop = lockWatcher(cli)(id => {
+  const stop = lockWatcher(cli).subscribe(id => {
     if (id === null) throw new Error('lock watch interrupted')
     seen.push(id)
     waiting.get(id)?.()
@@ -104,5 +104,5 @@ test('reports each lock agy creates in the presence folder by its conversation i
 })
 
 test('watches nothing, and says so, when the presence folder does not exist', () => {
-  expect(lockWatcher('/no/such/agy')(() => undefined)).toBeNull()
+  expect(lockWatcher('/no/such/agy').subscribe(() => undefined)).toBeNull()
 })

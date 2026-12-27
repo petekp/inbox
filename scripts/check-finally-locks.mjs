@@ -33,13 +33,7 @@ const DEFAULT_FOLDER = join(ROOT, 'herdr', 'src')
 const FOLDER = process.argv[2] ?? DEFAULT_FOLDER
 
 /** Resets that stay safe after Herdr stops a task. Each names its file, the text of the statement, and why. */
-const ALLOWED = [
-  {
-    file: 'press-queue.ts',
-    text: 'this.claimingSince.delete(out)',
-    why: 'claiming() ignores an entry older than READ_LEASE_MS, so an entry a stopped task left stops counting',
-  },
-]
+const ALLOWED = []
 
 const RESET = /^(?:this\.)?[\w.]+\s*=\s*(?:false|null)$|^[\w.]+\.(?:delete|clear)\(/
 

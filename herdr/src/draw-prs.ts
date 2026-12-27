@@ -172,19 +172,16 @@ function checkRow(screen: PrScreen, pr: PrView, c: PrCheck, presses: PressState)
 function settledPr(d: DrawnPr & { state: { is: 'settled' } }): RowBlock {
   const { pr, state } = d
   const id = prMarkId(pr.ref)
-  const undo = state.canUndo
-    ? [
-        {
-          ...button(`${id} undo`, ROW_COPY.undo, 'quiet', {
-            is: 'press',
-            press: { action: 'pr-undo', ref: pr.ref },
-            effects: [],
-            kind: null,
-          }),
-          runsOutAt: state.at + SETTLED_MS,
-        },
-      ]
-    : []
+  const undo: Button = {
+    ...button(`${id} undo`, ROW_COPY.undo, 'quiet', {
+      is: 'press',
+      press: { action: 'pr-undo', ref: pr.ref },
+      effects: [],
+      kind: null,
+    }),
+    ...(state.canUndo ? {} : { isSpent: true, does: { is: 'nothing' } }),
+    runsOutAt: state.at + SETTLED_MS,
+  }
   const mark = settledMark(state).text
   const label = settledLabel(state.label, state.delivery, state.reply)
 
@@ -197,12 +194,12 @@ function settledPr(d: DrawnPr & { state: { is: 'settled' } }): RowBlock {
     title: pr.title,
     age: prNumberText(pr.ref, pr.number),
     feedback: null,
-    settled: { label: mark ? `${mark} ${label}` : label, tint: null, at: state.at },
-    isDim: true,
+    settled: { label: mark ? `${mark} ${label}` : label, markTint: null, at: state.at },
+    isDim: false,
     isSelectable: false,
     isSelected: false,
     body: [],
-    buttons: undo,
+    buttons: [undo],
     field: null,
   }
 }

@@ -393,7 +393,7 @@ function glideTabs(widths: Drawing['tabWidths']) {
 
 /**
  * Starts to grow or shrink the list drawn under `data-motion="closed-<motion>"` after its fold opened or shut, as the
- * open work Other work's counts fold lists. Returns what runs after the caller's draw. `isOpen`
+ * list of a Status work fold. Returns what runs after the caller's draw. `isOpen`
  * reads whether the fold is open now, so a fold opened again before its list finished shrinking stays drawn.
  */
 export function foldMove(motion: string, isOpening: boolean, isOpen: () => boolean): () => void {

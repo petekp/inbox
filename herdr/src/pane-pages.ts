@@ -45,6 +45,9 @@ export type Bar = { title: string; back: { label: string } | null }
 /** A list of sessions' rows, with the sessions it lists. */
 type ShownRows = { list: ScopedList; scope: Scope }
 
+/** The rows of other sessions on a session's page. `hasRuns` says whether the session runs others, whose rows it lists. */
+type PageRows = ShownRows & { hasRuns: boolean }
+
 const EVERY_SESSION: Scope = { kind: 'all' }
 
 /**
@@ -67,15 +70,17 @@ export class PanePages {
   private entering: Move | null = null
   /** The way the last move brings its page in, or null for one that shows its page at once, as another terminal's does. */
   turn: Turn | null = null
-  /** The header on All whose press opened the page on top, until a finished draw shows that page. */
-  private pressedHeader: string | null = null
+  /** The block on All whose press opened the page on top, until a finished draw shows that page. */
+  private pressedLine: string | null = null
+  /** The block on All whose press last left it, or null when something else did. */
+  private leftLine: string | null = null
   /** All's list while All shows, or null on a session's page. */
   shown: ShownRows | null = null
   /**
-   * The rows of the sessions that the session on top runs, which its page draws among its own. Null when it runs none.
-   * They stay while a reply is open on one, though the last of those sessions ended.
+   * The rows of other sessions that the page on top draws, or null when no session has the page. Those of the sessions
+   * it runs stay while a reply is open on one, though the last of those sessions ended.
    */
-  under: ShownRows | null = null
+  under: PageRows | null = null
 
   constructor(private readonly pane: PagesPane) {
     this.page = new SessionPage(null, pane)
@@ -119,6 +124,7 @@ export class PanePages {
       [this.page, this.pane.page, this.leftPage],
       page => this.listedOf(page) !== undefined,
     )
+    this.pane.scopes.dropClosed(new Set([...this.kept.values()].map(page => page.key)))
   }
 
   /** The row whose text field is open on the page, for a session that can still take it, or null. */
@@ -126,7 +132,7 @@ export class PanePages {
     return this.fieldList ? this.fieldList.typing : this.typingOn(this.page)
   }
 
-  /** The list whose text field is open, or whose page has no other: All's, or that of the sessions run from here. */
+  /** The list whose text field is open, or whose page has no other: All's, or that of the other sessions' rows here. */
   get fieldList(): ScopedList | null {
     const { list, under } = this
     return list ?? (under !== null && under.list.typing !== null ? under.list : null)
@@ -187,19 +193,19 @@ export class PanePages {
   }
 
   /**
-   * Opens the page of session `key`, on `tab` when one is given. `header` is the header on All that was pressed, which
-   * has the cursor on the way back.
+   * Opens the page of session `key`. `line` is the block on All that was pressed, which the way back brings into view,
+   * with the cursor when `j` and `k` stop on it.
    */
-  open(key: SessionKey, cx: LookContext, header?: string, tab?: ShownTab): void {
+  open(key: SessionKey, cx: LookContext, line?: string): void {
     if (this.pane.scopes.provider.entryOf(key) === undefined) return
-    this.pressedHeader = header ?? null
+    this.pressedLine = line ?? null
     this.stack = openSession(this.stack, key, this.sessions)
-    this.settle('open', cx, tab)
+    this.settle('open', cx)
     this.turn = 'in'
   }
 
   back(cx: LookContext): void {
-    this.pressedHeader = null
+    this.pressedLine = null
     this.stack = goBack(this.stack, this.sessions)
     this.settle('back', cx)
     this.turn = 'back'
@@ -219,13 +225,16 @@ export class PanePages {
 
   /**
    * The block of `blocks` for the session the person came back from to All, or for the nearest session above it, or null
-   * once a draw showed All.
+   * once a draw showed All. A session has several on a list, and the one the person pressed comes first.
    */
   cameFrom(blocks: readonly Block[]): string | null {
     const { leftKey } = this.stack
     if (leftKey === null || this.top.is !== 'all' || !this.list?.isOpening) return null
     const above = liveAncestorsOf(this.sessions.tree, leftKey).map(node => node.summary.sessionKey)
-    const shown = [...above, leftKey].map(key => blocks.find(b => 'opens' in b && b.opens === key))
+    const keys = [...above, leftKey]
+    const pressed = blocks.find(b => b.id === this.leftLine && 'opens' in b && b.opens && keys.includes(b.opens))
+    if (pressed) return pressed.id
+    const shown = keys.map(key => blocks.find(b => 'opens' in b && b.opens === key))
     return shown.findLast(b => b !== undefined)?.id ?? null
   }
 
@@ -247,23 +256,23 @@ export class PanePages {
   }
 
   /** Works out the page to show and brings it into view. */
-  private settle(move: Move, cx: LookContext, tab?: ShownTab): void {
+  private settle(move: Move, cx: LookContext): void {
     const { stack, sessions, pane } = this
     const now = Date.now()
     this.path = pathOf(stack, sessions)
     for (const page of this.kept.values()) page.entry = this.listedOf(page) ?? page.entry
     const comesAs = move === 'open' && this.isTurnedBack ? 'back' : move
     this.show(this.top.is === 'session' ? this.top.key : null, comesAs, now)
-    if (tab !== undefined) this.page.settleOn(tab)
 
     const { page, top } = this
     const { key } = page
-    const runs = key === null ? null : pane.scopes.runBy(key)
     const runsOthers = key !== null && hasCoordinatorPage(sessions.tree, key)
+    const runs = key === null ? null : pane.scopes.runBy(key)
     const isReplying = runs !== null && runs.typing !== null
+    const hadRuns = this.under !== null && this.under.list === runs && this.under.hasRuns
     this.under =
-      key !== null && runs !== null && (runsOthers || isReplying)
-        ? { list: runs, scope: { kind: 'fleet', rootKey: key } }
+      key !== null && runs !== null
+        ? { list: runs, scope: { kind: 'fleet', rootKey: key }, hasRuns: runsOthers || (isReplying && hadRuns) }
         : null
     page.settleTab(runsOthers, sessions.unread.length === 0)
 
@@ -271,19 +280,24 @@ export class PanePages {
     const isCovered = stack.isHelpShown || this.shown !== null
     if (page.ui.isHelpShown !== isCovered) page.ui = helpShown(page.ui, isCovered, now)
     if (this.entering === null) return
-    page.enter(cx, this.entering === 'back' || tab !== undefined)
+    page.enter(cx, this.entering === 'back')
     this.entering = null
   }
 
   /** Leaves the page and the list `from` showed, once a finished draw shows these pages. */
   turned(from: PanePages): void {
+    // The person can already have turned back while this intermediate page waited to be drawn.
+    if (from.page !== this.page && from.page.isCurrent()) return
     const isListLeft = from.list !== this.list
     if (isListLeft && from.list !== null) {
       from.list.leave()
       from.list.isOpening = true
-      if (this.pressedHeader !== null) from.list.selectedKey = this.pressedHeader
+      const { pressedLine } = this
+      const isKeyStop = pressedLine !== null && from.list.drawn.rowIds.includes(pressedLine)
+      if (isKeyStop) from.list.selectedKey = pressedLine
+      this.leftLine = pressedLine
     }
-    this.pressedHeader = null
+    this.pressedLine = null
     if (isListLeft && this.list !== null) this.page.ui = { ...this.page.ui, typing: null }
     if (from.under !== null && from.under.list !== this.under?.list) {
       from.under.list.leave()
@@ -292,6 +306,11 @@ export class PanePages {
     if (from.page === this.page) return
     from.page.leave(Date.now())
     this.leftPage = from.page
+  }
+
+  /** Leaves `list` unless these pages show it, as after a press on a page that has gone. */
+  leaveUnshown(list: ScopedList): void {
+    if (list !== this.list && list !== this.under?.list) list.leave()
   }
 
   /** Stays on these pages, though `coming` was to show next. `tab` is the session's tab on screen, if one is. */

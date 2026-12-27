@@ -101,7 +101,7 @@ export const endsAt = (s: Pick<BlockSwap, 'inAt'>): number =>
   (s.inAt ?? Infinity) + NEXT_FRAME_MS + HEIGHT_SETTLE_MS + ENTER_FADE_MS
 
 /**
- * A note's, a rule's, a line's or a banner's text, which changes the whole block, or null for a block whose text has
+ * A note's, a rule's, a line's, a banner's or a top empty text's words, which change the whole block, or null for a block whose text has
  * motion of its own, as the goal's progress bar. A banner's `cause` stands in for its text, so a passing time in it changes in place. A rule's text
  * changes as the Status head does with no goal above it.
  */
@@ -112,7 +112,9 @@ const wordsOf = (b: Block): string | null =>
       ? `${b.text ?? ''}\n${b.under ?? ''}`
       : b.kind === 'banner'
         ? (b.cause ?? `${b.banner.lead}\n${b.banner.body ?? ''}`)
-        : null
+        : b.kind === 'empty' && b.isAtTop
+          ? `${b.empty.title}\n${b.empty.hint ?? ''}`
+          : null
 
 /**
  * The parts of `was` that change in `b`: null when the whole block changes, as when it changes kind or a note's or a
@@ -201,10 +203,11 @@ export function stepBlockSwap(
 }
 
 /**
- * Whether a block whose box still glides keeps its last drawn form, `was`, for now. While the box shows its content
- * (`isShown`), a change that would fade its form, as a Status head's new text, waits for the box to come to rest and
- * then fades as `stepBlockSwap` says, so the growing box never cuts new text that shows whole. A change the person's
- * input brings starts at once (`isSwapStartable`), and one in a box that hides its content draws at once.
+ * Whether a block whose box still glides keeps its last drawn form, `was`, for now, at its new place in the Status
+ * tree (`reshapedAs`). While the box shows its content (`isShown`), a change that would fade its form, as a Status
+ * head's new text, waits for the box to come to rest and then fades as `stepBlockSwap` says, so the growing box never
+ * cuts new text that shows whole. A change the person's input brings starts at once (`isSwapStartable`), and one in a
+ * box that hides its content draws at once.
  */
 export const waitsForBoxRest = (
   live: BlockSwap | null,

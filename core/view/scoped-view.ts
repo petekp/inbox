@@ -18,6 +18,7 @@ import {
   type TreeNode,
 } from '../domain/session-tree'
 import { consolidateDegraded, type DegradedSource, type ScopedDegradedSource } from './degraded'
+import { settledAsk, settledFinding, type SettledRow } from './scoped-settled'
 
 /** Globally unique key (`${sessionKey}/${rowId}`) for cross-session view reconciliation and motion. */
 type ScopedRowKey = string
@@ -43,6 +44,8 @@ export type ScopedAskRow = {
   canFocus: boolean
   autoExpand: boolean
   remoteActions?: readonly string[]
+  /** Set on a row of `settled.asks`. */
+  settled?: SettledRow
 }
 
 export type ScopedFindingRow = {
@@ -57,6 +60,8 @@ export type ScopedFindingRow = {
   shownAgent: string | null
   finding: SummaryFinding
   remoteActions?: readonly string[]
+  /** Set on a row of `settled.findings`. */
+  settled?: SettledRow
 }
 
 export type ScopedPrRow = {
@@ -136,6 +141,8 @@ export type ScopedView = {
   asks: ScopedAskRow[]
   findings: ScopedFindingRow[]
   prs: ScopedPrRow[]
+  /** The rows a press settled that keep their place for now. They wait on nobody, so no list or count above has them. */
+  settled: { asks: ScopedAskRow[]; findings: ScopedFindingRow[] }
   chips: ScopeChip[]
 }
 
@@ -177,6 +184,7 @@ export function buildScopedView(
     terminals?: readonly LiveTerminal[]
     mode?: 'desktop' | 'mobile'
     focusedSessionKey?: SessionKey | null
+    settled?: ReadonlyMap<SessionKey, readonly SettledRow[]>
   },
   fullTree = buildSessionTree(input.summaries),
 ): ScopedView {
@@ -207,6 +215,7 @@ export function buildScopedView(
 
   const rawAsks: ScopedAskRow[] = []
   const findings: ScopedFindingRow[] = []
+  const settled: ScopedView['settled'] = { asks: [], findings: [] }
   let running = 0
   let waiting = 0
   let activeSessions = 0
@@ -242,6 +251,22 @@ export function buildScopedView(
     }
   }
 
+  const toScopedFinding = (s: SessionSummary, finding: SummaryFinding): ScopedFindingRow => {
+    const lin = lineages.get(s.sessionKey)
+    return {
+      key: scopedRowKey(s.sessionKey, finding.id),
+      sessionKey: s.sessionKey,
+      sessionName: s.name,
+      shortName: sessionShortName(s.name, s.head),
+      lineage: lin?.names ?? [],
+      lineageKeys: lin?.keys ?? [],
+      host: s.host,
+      shownAgent: shownAgent(s.agent),
+      finding,
+      remoteActions: s.capabilities.remoteActions,
+    }
+  }
+
   for (const s of inScope) {
     if (s.state !== 'ended') {
       activeSessions++
@@ -250,20 +275,13 @@ export function buildScopedView(
         if (s.state === 'waiting' || s.asks.length > 0) waiting++
       }
       for (const ask of s.asks) rawAsks.push(toScopedAsk(s, ask))
-      for (const finding of s.findings) {
-        const lin = lineages.get(s.sessionKey)
-        findings.push({
-          key: scopedRowKey(s.sessionKey, finding.id),
-          sessionKey: s.sessionKey,
-          sessionName: s.name,
-          shortName: sessionShortName(s.name, s.head),
-          lineage: lin?.names ?? [],
-          lineageKeys: lin?.keys ?? [],
-          host: s.host,
-          shownAgent: shownAgent(s.agent),
-          finding,
-          remoteActions: s.capabilities.remoteActions,
-        })
+      for (const finding of s.findings) findings.push(toScopedFinding(s, finding))
+      const openIds = new Set([...s.asks, ...s.findings].map(r => r.id))
+      for (const r of input.settled?.get(s.sessionKey) ?? []) {
+        if (openIds.has(r.row.id)) continue
+        if (r.row.type === 'finding')
+          settled.findings.push({ ...toScopedFinding(s, settledFinding(r.row)), settled: r })
+        else settled.asks.push({ ...toScopedAsk(s, settledAsk(r.row)), settled: r })
       }
       for (const pr of s.prs) {
         const refKey = pr.ref.toLowerCase()
@@ -433,6 +451,7 @@ export function buildScopedView(
     asks,
     findings,
     prs,
+    settled,
     chips,
   }
 }

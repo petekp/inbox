@@ -24,8 +24,9 @@ const REPLY_FORM = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_u
 type DialogAnswer = { callId: string; index: number; answer: string }
 
 function parsed(text: unknown): unknown {
+  if (typeof text !== 'string') return null
   try {
-    return JSON.parse(typeof text === 'string' ? text : '')
+    return JSON.parse(text)
   } catch {
     return null
   }

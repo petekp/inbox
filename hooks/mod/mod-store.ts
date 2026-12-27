@@ -24,22 +24,25 @@ export type StoreVersions = {
 }
 
 /** The first Claude Code release whose `$.store` reads and writes versions. */
-const STORE_VERSIONS_SINCE = [2, 1, 333]
+const STORE_VERSIONS_SINCE = [2, 1, 333] as const
 
-/** Whether Claude Code at `release`, such as `2.1.337` or `2.1.337-dev`, reads and writes store versions. */
-export function hasStoreVersions(release: string): boolean {
+/** Whether Claude Code at `release`, such as `2.1.337` or `2.1.337-dev`, is `since` or later. False when `release` cannot be read. */
+export function isReleaseSince(release: string, since: readonly [number, number, number]): boolean {
   const parts = release.split(/[.-]/).slice(0, 3).map(Number)
   if (parts.length < 3 || parts.some(n => !Number.isInteger(n))) return false
-  for (const [i, since] of STORE_VERSIONS_SINCE.entries()) {
+  for (const [i, sincePart] of since.entries()) {
     const part = parts[i] ?? 0
-    if (part !== since) return part > since
+    if (part !== sincePart) return part > sincePart
   }
 
   return true
 }
 
+/** Whether Claude Code at `release` reads and writes store versions. */
+export const hasStoreVersions = (release: string) => isReleaseSince(release, STORE_VERSIONS_SINCE)
+
 /** How many times a versioned change reads and changes a key again after another session wrote it first. */
-const VERSION_MISS_TRIES = 5
+export const VERSION_MISS_TRIES = 5
 
 /** The store calls `changeKey` makes. `versions` resolves null on Claude Code before 2.1.333. */
 type KeyStore = {

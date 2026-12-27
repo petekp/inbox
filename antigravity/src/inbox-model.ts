@@ -49,14 +49,11 @@ const callsFolder = (dir: string) => join(modelFolder(dir), 'calls')
  * folder would delete every plugin's data, the inbox's own included. agy saves the call's conversation, summaries and
  * logs in the folder, so deleting it deletes them all. Its name starts with the pid of the process that made it.
  */
-async function makeCallFolder(dir: string, personCliDir: string): Promise<string> {
-  const folder = join(callsFolder(dir), `${process.pid}-${randomUUID()}`)
+async function prepareCallFolder(folder: string, personCliDir: string): Promise<void> {
   const cliDir = join(folder, 'antigravity-cli')
   await mkdir(join(folder, 'config'), { recursive: true, mode: 0o700 })
   await mkdir(cliDir, { mode: 0o700 })
   await symlink(join(personCliDir, SIGN_IN_FILE), join(cliDir, SIGN_IN_FILE))
-
-  return folder
 }
 
 /**
@@ -186,105 +183,117 @@ async function inAcpSession<T>(
     ),
   )
   const agent = await inboxAgent(workDir, system)
-  const geminiDir = await makeCallFolder(config.dir, config.personCliDir)
-  const args = ['acp', '--agent', agent, '--gemini-dir', geminiDir, '--disable-telemetry']
-  const child = spawn(args, { cwd: workDir, env })
-  // A call that ends early closes its stdin, and a write after that fails with EPIPE, which the exit already reports.
-  child.stdin.on('error', () => undefined)
-  let stderr = ''
-  child.stderr.setEncoding('utf8')
-  child.stderr.on('data', (chunk: string) => {
-    stderr = (stderr + chunk).slice(-STDERR_KEPT)
-  })
-  let isTimedOut = false
-  const ended = new Promise<Ended>(resolve => {
-    child.on('error', (err: { code?: string }) =>
-      resolve({ kind: 'ended', code: UNSTARTABLE_CODE, signal: null, errorCode: err.code ?? null }),
-    )
-    child.on('close', (code, signal) =>
-      resolve({
-        kind: 'ended',
-        code: isTimedOut ? TIMED_OUT_CODE : (code ?? UNSTARTABLE_CODE),
-        signal,
-        errorCode: null,
-      }),
-    )
-  })
-  let forceKill: ReturnType<typeof setTimeout> | undefined
-  const killHard = () => {
-    forceKill ??= setTimeout(() => child.kill('SIGKILL'), EXIT_GRACE_MS)
-  }
-  void ended.then(() => clearTimeout(forceKill))
-  const timer = setTimeout(() => {
-    isTimedOut = true
-    child.kill('SIGTERM')
-    killHard()
-  }, timeoutMs)
-  const rpc = connect(child)
-  const failedProcess = (e: Ended): null => {
-    const process: ProcessFailure = {
-      cli: config.agy,
-      code: e.code,
-      stderr: stderr.trim(),
-      signal: isTimedOut ? null : e.signal,
-      errorCode: e.errorCode,
-      timeoutMs: isTimedOut ? timeoutMs : null,
-    }
-    const how = isTimedOut ? `timed out after ${timeoutMs / 1000} s` : `ended with ${e.signal ?? `exit ${e.code}`}`
-    const isSignIn = !isTimedOut && SIGN_IN_REFUSED.test(stderr)
-    tell({
-      error: `agy acp ${how}${process.stderr ? `: ${process.stderr}` : ''}`,
-      cause: isSignIn ? 'sign-in' : 'process',
-      process,
-    })
-    return null
-  }
-  const failedCall = (method: string, e: RpcError): null => {
-    const isSignIn = e.code === AUTH_REQUIRED_CODE || SIGN_IN_REFUSED.test(messageOf(e))
-    tell({ error: `agy acp ${method}: ${messageOf(e)}`, cause: isSignIn ? 'sign-in' : 'error' })
-    return null
-  }
-  const step: Step = async (method, params) => {
-    const answer = await Promise.race([rpc.request(method, params), ended])
-    if ('kind' in answer) return failedProcess(answer)
-    if (answer.error) return failedCall(method, answer.error)
-    return typeof answer.result === 'object' && answer.result !== null ? answer.result : {}
-  }
+  const calls = callsFolder(config.dir)
+  const geminiDir = join(calls, `${process.pid}-${randomUUID()}`)
+  await mkdir(calls, { recursive: true, mode: 0o700 })
+  await mkdir(geminiDir, { mode: 0o700 })
   try {
-    if ((await step('initialize', { protocolVersion: 1, clientCapabilities: {} })) === null) return null
-    const made = await step('session/new', { cwd: workDir, mcpServers: [] })
-    if (made === null) return null
-    const id = made.sessionId
-    if (typeof id !== 'string') return failedCall('session/new', { message: 'no sessionId' })
-    const set = await step('session/set_config_option', { sessionId: id, configId: 'model', value: INBOX_MODEL })
-    if (set === null) return null
-    const isOtherThoughtLevel = ![null, INBOX_THOUGHT_LEVEL].includes(settingsOf(set).thoughtLevel)
-    const leveling = isOtherThoughtLevel
-      ? await Promise.race([
-          rpc.request('session/set_config_option', {
-            sessionId: id,
-            configId: 'thought_level',
-            value: INBOX_THOUGHT_LEVEL,
-          }),
-          ended,
-        ])
-      : null
-    if (leveling !== null && 'kind' in leveling) return failedProcess(leveling)
-    const leveled = leveling?.result && !leveling.error ? leveling.result : set
-
-    return await use({
-      id,
-      settings: settingsOf(leveled),
-      step,
-      reply: rpc.reply,
-      failedCall: (method, message) => failedCall(method, { message }),
-    })
+    await prepareCallFolder(geminiDir, config.personCliDir)
+    return await runSession()
   } finally {
-    clearTimeout(timer)
-    child.stdin.end()
-    killHard()
-    await ended
     await rm(geminiDir, { recursive: true, force: true }).catch(() => undefined)
+  }
+
+  async function runSession(): Promise<T | null> {
+    const args = ['acp', '--agent', agent, '--gemini-dir', geminiDir, '--disable-telemetry']
+    const child = spawn(args, { cwd: workDir, env })
+    // A call that ends early closes its stdin, and a write after that fails with EPIPE, which the exit already reports.
+    child.stdin.on('error', () => undefined)
+    let stderr = ''
+    child.stderr.setEncoding('utf8')
+    child.stderr.on('data', (chunk: string) => {
+      stderr = (stderr + chunk).slice(-STDERR_KEPT)
+    })
+    let isTimedOut = false
+    const ended = new Promise<Ended>(resolve => {
+      child.on('error', (err: { code?: string }) =>
+        resolve({ kind: 'ended', code: UNSTARTABLE_CODE, signal: null, errorCode: err.code ?? null }),
+      )
+      child.on('close', (code, signal) =>
+        resolve({
+          kind: 'ended',
+          code: isTimedOut ? TIMED_OUT_CODE : (code ?? UNSTARTABLE_CODE),
+          signal,
+          errorCode: null,
+        }),
+      )
+    })
+    let forceKill: ReturnType<typeof setTimeout> | undefined
+    const killHard = () => {
+      forceKill ??= setTimeout(() => child.kill('SIGKILL'), EXIT_GRACE_MS)
+    }
+    void ended.then(() => clearTimeout(forceKill))
+    const timer = setTimeout(() => {
+      isTimedOut = true
+      child.kill('SIGTERM')
+      killHard()
+    }, timeoutMs)
+    const rpc = connect(child)
+    const failedProcess = (e: Ended): null => {
+      const process: ProcessFailure = {
+        cli: config.agy,
+        code: e.code,
+        stderr: stderr.trim(),
+        signal: isTimedOut ? null : e.signal,
+        errorCode: e.errorCode,
+        timeoutMs: isTimedOut ? timeoutMs : null,
+      }
+      const how = isTimedOut ? `timed out after ${timeoutMs / 1000} s` : `ended with ${e.signal ?? `exit ${e.code}`}`
+      const isSignIn = !isTimedOut && SIGN_IN_REFUSED.test(stderr)
+      tell({
+        error: `agy acp ${how}${process.stderr ? `: ${process.stderr}` : ''}`,
+        cause: isSignIn ? 'sign-in' : 'process',
+        process,
+      })
+      return null
+    }
+    const failedCall = (method: string, e: RpcError): null => {
+      const isSignIn = e.code === AUTH_REQUIRED_CODE || SIGN_IN_REFUSED.test(messageOf(e))
+      tell({ error: `agy acp ${method}: ${messageOf(e)}`, cause: isSignIn ? 'sign-in' : 'error' })
+      return null
+    }
+    const step: Step = async (method, params) => {
+      const answer = await Promise.race([rpc.request(method, params), ended])
+      if ('kind' in answer) return failedProcess(answer)
+      if (answer.error) return failedCall(method, answer.error)
+      return typeof answer.result === 'object' && answer.result !== null ? answer.result : {}
+    }
+    try {
+      if ((await step('initialize', { protocolVersion: 1, clientCapabilities: {} })) === null) return null
+      const made = await step('session/new', { cwd: workDir, mcpServers: [] })
+      if (made === null) return null
+      const id = made.sessionId
+      if (typeof id !== 'string') return failedCall('session/new', { message: 'no sessionId' })
+      const set = await step('session/set_config_option', { sessionId: id, configId: 'model', value: INBOX_MODEL })
+      if (set === null) return null
+      const isOtherThoughtLevel = ![null, INBOX_THOUGHT_LEVEL].includes(settingsOf(set).thoughtLevel)
+      const leveling = isOtherThoughtLevel
+        ? await Promise.race([
+            rpc.request('session/set_config_option', {
+              sessionId: id,
+              configId: 'thought_level',
+              value: INBOX_THOUGHT_LEVEL,
+            }),
+            ended,
+          ])
+        : null
+      if (leveling !== null && 'kind' in leveling) return failedProcess(leveling)
+      const leveled = leveling?.result && !leveling.error ? leveling.result : set
+
+      return await use({
+        id,
+        settings: settingsOf(leveled),
+        step,
+        reply: rpc.reply,
+        failedCall: (method, message) => failedCall(method, { message }),
+      })
+    } finally {
+      clearTimeout(timer)
+      child.stdin.end()
+      killHard()
+      await ended
+      clearTimeout(forceKill)
+    }
   }
 }
 

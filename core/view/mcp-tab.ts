@@ -132,6 +132,8 @@ export type McpTabView<S extends Session = Session> = SessionView & {
   serverBuild?: string
   serverLoadError?: string
   isPluginFolderGone?: boolean
+  /** Whether the part of the server that never reloads is older than the installed build. */
+  isRestartNeeded?: boolean
   isNextBuild?: boolean
   isFetchingPrs: boolean
   isGhMissing: boolean

@@ -124,7 +124,13 @@ async function world(isGroup: boolean) {
   const scope = isGroup ? groupScope(LEAD) : ({ kind: 'all' } as const)
   const list = isGroup ? controller.runBy(LEAD) : controller.all
   const at = { now: NOW, followedKey: null as string | null, tab: 'needsYou' as ShownTab }
-  const tabRows = () => ({ tab: at.tab, hasOwnRow: false })
+  const tabRows = () => ({
+    tab: at.tab,
+    hasOwnRow: false,
+    hasRuns: isGroup,
+    nextUse: 'none' as const,
+    wasTabUsed: false,
+  })
   const sessions = () => sessionsAt(controller.provider, at.followedKey, at.now)
   const draw = () => {
     const rows = list.draw(sessions(), scope, tabRows(), at.now, false)
@@ -282,7 +288,11 @@ const INPUT_CHANGES: Changes<Compared> = {
   scope: () => groupScope(LEAD),
   tab: () => 'prs',
   hasOwnRow: hasOwnRow => !hasOwnRow,
+  hasRuns: hasRuns => !hasRuns,
+  nextUse: () => 'any',
   listed: listed => ({ ...listed, summaries: listed.summaries.slice(1) }),
+  settled: () => new Map([[WORKER, []]]),
+  broughtBack: rows => new Set([...rows, ROW]),
   followedKey: () => WORKER,
   selectedKey: () => ROW,
   typing: () => ROW,
@@ -295,6 +305,8 @@ const INPUT_CHANGES: Changes<Compared> = {
   localResults: results => new Map([...results, [ROW, { state: 'done', parts: [], at: NOW }]]),
   drafts: drafts => new Map([...drafts, [ROW, 'Ship it']]),
   resumeAll: resumeAll => ({ ...resumeAll, isIdle: false }),
+  wasTabUsed: wasUsed => !wasUsed,
+  lastNextByTab: () => ({ needsYou: { id: ROW, sessionKey: WORKER, isEarly: false } }),
 }
 
 const LISTED_CHANGES: Changes<RowInputs['listed']> = {
@@ -305,6 +317,7 @@ const LISTED_CHANGES: Changes<RowInputs['listed']> = {
 }
 
 const SESSION_CHANGES: Changes<Omit<RowSession, 'queue' | 'held' | 'readable' | 'view'>> = {
+  homeKey: key => key + '-moved',
   terminal: () => 't-moved',
   machine: () => 'm2',
   ended: ended => !ended,

@@ -5,7 +5,6 @@ import { h_flex, v_flex } from 'gpui-base'
 import { TASK_MARK } from '../../core/view/help'
 import { RUNNING_PULSE_MS } from '../../core/view/timing'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
-import { HOLD_MS } from './block-glide'
 import { actionLabel } from '../../core/view/rows'
 import type { Button, Mark } from './blocks'
 import {
@@ -41,9 +40,9 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
  * quiet button that starts a line puts its label where the text above it starts. A timed pill has a fixed width. A
  * quiet timed button is as wide as its label and padding, which its fill spans. A button whose press is out keeps its size, loses
  * its fill and border, and is the quietest thing in its row. A timed button's time left stays drawn and pauses while
- * its press is out. A spent Undo keeps its place and its label's, drawn with no border, as quiet as a button whose press is out. It carries its fade from its
- * first draw, so it fades out from where it shows when its leave first draws, and that fade ends by `leftAt + HOLD_MS`
- * however late that draw came. A row can be drawn after its page was worked out, as when a hidden pane comes back, so
+ * its press is out. A timed button carries a fade from its first draw, so once it is spent it fades out from where it
+ * shows, in the shape it had, and leaves its place empty. One in a form that is leaving holds the opacity it shows, so it
+ * goes with that form and never sooner. A row can be drawn after its page was worked out, as when a hidden pane comes back, so
  * a timed button whose time ended since draws spent. A button of a block that is leaving draws but
  * takes no clicks, so the block keeps its height as it fades. A button that takes no clicks shows no hover or pressed
  * change. A button that `canWrap` narrows to its line and wraps its label onto more lines, growing a line's height for
@@ -60,7 +59,8 @@ export function buttonEl(
   room?: number,
 ): Element {
   const { t } = p
-  const isTimeOver = planned.runsOutAt !== undefined && !planned.isOut && planned.runsOutAt <= p.drawnAt()
+  const drawnAt = p.drawnAt()
+  const isTimeOver = planned.runsOutAt !== undefined && !planned.isOut && planned.runsOutAt <= drawnAt
   const b: Button = isTimeOver ? { ...planned, isSpent: true } : planned
   const label = shownLabel(b, p, room)
   const isPill = b.emphasis !== 'quiet'
@@ -69,12 +69,12 @@ export function buttonEl(
   const isWrapping = canWrap && runsOutAt === undefined
   const isQuietTimed = runsOutAt !== undefined && !isPill && !b.isSpent
   const base = h_flex()
-    .id(b.isSpent ? `spent ${b.id}` : `button ${b.id}`)
+    .id(`button ${b.id}`)
     .when(!isWrapping, e => e.flex_none().h(runsOutAt === undefined ? BUTTON_H : TIMED_H))
     .when(isWrapping, e => e.flex_shrink_1().min_w(0).min_h(BUTTON_H).py(BUTTON_PAD_Y))
     .items_center()
     .when(isPill, e => e.justify_center())
-    .accessibility_label(b.label)
+    .when(!b.isSpent, e => e.accessibility_label(b.label))
     .when(runsOutAt !== undefined, e => e.relative())
     .when(runsOutAt !== undefined && isPill, e => e.w(TIMED_W))
     .when(isQuietTimed, e => e.on_size_change(p.sizeReport(quietTimedKey(b.id), true)))
@@ -96,32 +96,34 @@ export function buttonEl(
           .px(BUTTON_PAD_X)
           .rounded(BUTTON_H / 2)
           .border_1()
-      : base.rounded(TIMED_H / 2).when(!b.isSpent, e => e.border_1())
-  if (b.isSpent) {
-    const spent = shaped.text_color(t.muted).disabled(true)
-    if (b.leftAt === undefined) return fadeEl(spent, `spent ${b.id}`, SPENT_OPACITY, { duration: LEAVE_FADE_MS }, p)
-    const leaveMs = Math.min(LEAVE_FADE_MS, Math.max(0, b.leftAt + HOLD_MS - p.now))
-    return fadeEl(spent, `spent ${b.id}`, 0, { duration: leaveMs }, p)
-  }
+      : base.rounded(TIMED_H / 2).border_1()
+  // A row draws again on its own when a button's time runs out, up to `TIME_LEFT_STEP_MS` after the page's `now`.
+  const fadesFrom = { fades: p.fades, now: isTimeOver ? Math.max(p.now, drawnAt) : p.now }
+  const timedEl = (el: Element, opacity: number, duration: number) =>
+    runsOutAt === undefined
+      ? el.opacity(opacity)
+      : fadeEl(el, `timed ${b.id}`, opacity, { duration, isStopped: isInert }, fadesFrom)
   if (b.isOut && under) return shaped.border_color(t.input).text_color(supportingOf(t, under)).disabled(true)
-  if (b.isOut) return shaped.border_color(t.input).text_color(t.muted).opacity(SPENT_OPACITY).disabled(true)
-  const styled =
+  if (b.isOut) return timedEl(shaped.border_color(t.input).text_color(t.muted), OUT_OPACITY, 0).disabled(true)
+  const inTone =
     b.emphasis === 'primary'
       ? shaped.border_color(t.solid).bg(t.solid).text_color(t.solid_foreground)
       : b.emphasis === 'normal'
         ? shaped.border_color(t.input).text_color(t.foreground)
         : shaped.text_color(t.muted)
-  if (isInert) return styled
+  if (b.isSpent) return timedEl(inTone, 0, LEAVE_FADE_MS)
+  const shownEl = (el: Element) => (runsOutAt === undefined ? el : timedEl(el, 1, 0))
+  if (isInert) return shownEl(inTone)
   const live =
     b.emphasis === 'primary'
-      ? styled
+      ? inTone
           .hover(s => s.bg(filledHoverOf(t)).border_color(filledHoverOf(t)))
           .active(s => s.bg(filledPressedOf(t)).border_color(filledPressedOf(t)))
       : b.emphasis === 'normal'
-        ? styled.hover(s => s.bg(t.hover)).active(s => s.bg(pressedFillOf(t)))
-        : styled.hover(s => s.text_color(t.foreground)).active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
+        ? inTone.hover(s => s.bg(t.hover)).active(s => s.bg(pressedFillOf(t)))
+        : inTone.hover(s => s.text_color(t.foreground)).active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
 
-  return live.on_click((e, cx) => {
+  return shownEl(live).on_click((e, cx) => {
     cx.stop_propagation()
     // The first click of a multiple click may have moved this button under the pointer.
     const isSecondClick = e.click_count > 1
@@ -204,8 +206,8 @@ const labelEl = (b: Button): Element | string =>
         .children(b.labels.filter(l => l !== b.label).map(l => div().invisible().h(0).child(l)))
     : b.label
 
-/** How far a button whose press is out, or a spent Undo, fades back, so it is the quietest thing in its row. */
-const SPENT_OPACITY = 0.5
+/** How far a button whose press is out fades back, so it is the quietest thing in its row. */
+const OUT_OPACITY = 0.5
 
 /**
  * The buttons wrap by line, and a button wider than its line wraps its label. The quiet buttons that come last stay on

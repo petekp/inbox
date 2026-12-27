@@ -1,27 +1,43 @@
 import type { Scope, SessionKey, SessionTree } from '../../core/domain/session-tree'
 import type { ShownOrder } from '../../core/view/scoped-cards'
+import type { SettledRow } from '../../core/view/scoped-settled'
 import type { ShownTab } from '../../core/view/tabs'
 import type { LocalResult } from '../../types'
 import type { CachedSession } from './cached-session'
+import type { NextByTab } from './draw-next-row'
 import type { HerdrProvider } from './herdr-provider'
 import type { RowOut } from './out'
 import type { PressQueue } from './press-queue'
 import type { ResumeAllDraw } from './resume-all'
+import type { Sessions } from './scope'
+import type { SettledBySession, SettledViews } from './settled-views'
 
 type Listed = ReturnType<HerdrProvider['list']>
 type RowQueue = Readonly<Pick<PressQueue, 'lines'>> & { readonly outs: readonly RowOut[] }
 
 /** What a list's rows read of a session. The provider changes a `CachedSession` in place, so a draw copies these. */
 export type RowSession = Readonly<
-  Pick<CachedSession, 'terminal' | 'machine' | 'ended' | 'held' | 'readable' | 'view' | 'summary' | 'summarized'>
+  Pick<
+    CachedSession,
+    'homeKey' | 'terminal' | 'machine' | 'ended' | 'held' | 'readable' | 'view' | 'summary' | 'summarized'
+  >
 > & { readonly queue: RowQueue }
 
-/** Where a coordinator's page draws the rows of the sessions it runs. */
+/** Where a session's page draws rows of other sessions: those of the sessions it runs, and the next one that needs the person. */
 export type TabRows = {
   /** The tab it shows, which has only its own rows built. */
   tab: ShownTab
-  /** Whether the coordinator has a row of its own there, which the cursor is on until the person moves it. */
+  /** Whether the page has a row of its own there, which the cursor is on until the person moves it. */
   hasOwnRow: boolean
+  /** Whether the page's session runs others, whose rows it draws among its own. */
+  hasRuns: boolean
+  /**
+   * Which row of the sessions the page does not list it draws: none, the one it shows while the person uses it, or on a
+   * tab with no row of the page's session any that waits.
+   */
+  nextUse: 'none' | 'kept' | 'any'
+  /** Whether Herdr saved that some session once had a row for the tab. */
+  wasTabUsed: boolean
 }
 
 /**
@@ -34,6 +50,10 @@ export type RowInputs = TabRows & {
   listed: Listed
   tree: SessionTree
   sessions: ReadonlyMap<SessionKey, RowSession>
+  /** The rows a press settled that keep their place. */
+  settled: SettledBySession
+  /** The rows an Undo opened again, which All shows past a card's limit. */
+  broughtBack: ReadonlySet<string>
   /** The session on the terminal the look follows, whose rows offer no way to its terminal. */
   followedKey: SessionKey | null
   selectedKey: string | null
@@ -52,6 +72,28 @@ export type RowInputs = TabRows & {
   resumeAll: ResumeAllDraw
   /** The rows of the last finished draw, which say where the cursor of a row that closed goes. */
   lastRowIds: readonly string[]
+  /** The next session's row the last finished draws showed on each tab, which stays while it waits. */
+  lastNextByTab: NextByTab
+}
+
+export function sessionInputs(
+  { summaries, degraded, unread, terminals, tree, followedKey }: Sessions,
+  provider: HerdrProvider,
+  settled: SettledViews,
+) {
+  const sessions = new Map<SessionKey, CachedSession>()
+  for (const { sessionKey } of summaries) {
+    const entry = provider.entryOf(sessionKey)
+    if (entry) sessions.set(sessionKey, entry)
+  }
+  return {
+    listed: { summaries, degraded, unread, terminals },
+    sessions,
+    tree,
+    followedKey,
+    settled: settled.rowsBySession(sessions.values()),
+    broughtBack: settled.broughtBack,
+  }
 }
 
 /** How a draw keeps an input that changes in place, and whether an input is the same as the one kept. */
@@ -104,6 +146,7 @@ const fieldsOf = <T extends object>(rules: Rules<T>) => {
 }
 
 const SESSION: Rules<RowSession> = {
+  homeKey: replaced,
   terminal: replaced,
   machine: replaced,
   ended: replaced,
@@ -119,10 +162,15 @@ const INPUTS: Rules<RowInputs> = {
   scope: byText,
   tab: replaced,
   hasOwnRow: replaced,
+  hasRuns: replaced,
+  nextUse: replaced,
+  wasTabUsed: replaced,
   listed: fieldsOf<Listed>({ summaries: items, degraded: byText, unread: items, terminals: byText }),
   /** Built from the summaries of `listed` alone. */
   tree: { isSame: () => true },
   sessions: mapOf(fieldsOf(SESSION)),
+  settled: mapOf<readonly SettledRow[]>(replaced),
+  broughtBack: replaced,
   followedKey: replaced,
   selectedKey: replaced,
   typing: replaced,
@@ -138,9 +186,12 @@ const INPUTS: Rules<RowInputs> = {
   resumeAll: { isSame: (was, now) => was.isIdle && now.isIdle },
   /** Only a cursor on no row reads these, and `rowsFor` compares them then. */
   lastRowIds: { isSame: () => true },
+  lastNextByTab: byText,
 }
 
-const heldQueue = mapOf<RowSession>({ isSame: (was, now) => SESSION.queue.isSame(was.queue, now.queue) })
+const heldQueue = mapOf<RowSession>({
+  isSame: (was, now) => was.homeKey === now.homeKey && SESSION.queue.isSame(was.queue, now.queue),
+})
 
 /**
  * `now` with the sessions `was` had, for a try after one Herdr cut off, so files that keep changing cannot make each try
@@ -148,9 +199,9 @@ const heldQueue = mapOf<RowSession>({ isSame: (was, now) => SESSION.queue.isSame
  */
 export function withSessionsOf(was: RowInputs, now: RowInputs): RowInputs {
   if (!INPUTS.scope.isSame(was.scope, now.scope) || !heldQueue.isSame(was.sessions, now.sessions)) return now
-  const { listed, tree, sessions } = was
+  const { listed, tree, sessions, settled } = was
 
-  return { ...now, listed, tree, sessions }
+  return { ...now, listed, tree, sessions, settled }
 }
 
 /** The rules every input is kept and compared by. An input or a session field with no rule fails the type check. */

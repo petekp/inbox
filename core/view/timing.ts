@@ -4,7 +4,7 @@ import { isPrRowId } from '../domain/presses'
 import { RUNNING_FRAMES } from './help'
 import { textMark } from './marks'
 import type { ClosedDelivery, SettledState, RowView, ResultMark } from './rows'
-import { statusListRows } from './status-folds'
+import { everyStatusRow } from './status-folds'
 import type { StatusPage } from './status-page'
 import type { ViewInput } from './view'
 
@@ -238,7 +238,7 @@ export function keptDiscards(discarded: Record<string, number>, shownSince: numb
   return Object.fromEntries(Object.entries(discarded).filter(([, at]) => isShownSince(at, shownSince)))
 }
 
-const hasWords = (d: Draft) => d.text.trim() !== ''
+export const hasWords = (d: Draft) => d.text.trim() !== ''
 
 /** The rows whose draft holds words. */
 export function draftedRows(drafts: Record<string, Draft>): string[] {
@@ -271,8 +271,9 @@ export const RUNNING_FRAME_MS = 300
 /** One pulse of a running mark, which the Codex tab and the desktop pane draw as a fade. */
 export const RUNNING_PULSE_MS = RUNNING_FRAMES.length * RUNNING_FRAME_MS
 
+/** Whether a mark on the page runs, counting the rows behind a shut work fold, since each look keeps its own open folds. */
 export function hasRunningMark(page: StatusPage): boolean {
-  return statusListRows(page).some(r => (r.kind === 'subject' || r.kind === 'child') && r.isRunning)
+  return everyStatusRow(page).some(r => (r.kind === 'subject' || r.kind === 'child') && r.isRunning)
 }
 
 /** A running row's mark at `now`. Every mark on a page takes its frame from the clock, so all of them move together. */

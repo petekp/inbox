@@ -102,7 +102,7 @@ export function importTarget(root, project, path, dependency) {
 // Hot reload selects installed or dev handler URLs at runtime; see docs/looks/differences-hosts.md.
 function isHandlerReload(path, dependency) {
   return (
-    path === 'codex/src/server-main.ts' &&
+    path === 'node-host/handler-loader.ts' &&
     dependency.dynamicFunction === 'topLevelLoad' &&
     ts.isIdentifier(dependency.node) &&
     dependency.node.text === 'url'

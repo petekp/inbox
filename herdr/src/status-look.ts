@@ -3,7 +3,7 @@ import { PANEL_LABEL } from '../../core/remote/herdr-labels'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { LOOK_MIN_MS } from '../../core/domain/status-children'
 import type { ReportedLook } from '../../core/domain/status-children'
-import { statusListRows } from '../../core/view/status-folds'
+import { everyStatusRow } from '../../core/view/status-folds'
 import { seenMilestoneIds, seenWorkIds } from '../../core/view/status-page'
 import type { StatusPage } from '../../core/view/status-page'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
@@ -18,8 +18,6 @@ import { addressOn, machineOf } from './machine'
 import type { QueueIo } from './queue-io'
 import type { Place } from './place'
 
-/** How often a pointer moving or scrolling over the list counts as list use, so a move does not run the controller per frame. */
-export const LIST_INPUT_STEP_MS = 250
 /** How often the look checks whether its Status is on screen. A look ends at the last check that found it shown. */
 export const LOOK_TICK_MS = 1_000
 /** How often the look reads its session again when no folder change came, and how long it waits to watch again. */
@@ -103,7 +101,7 @@ export function statusPlaced(
   room: number,
 ): StatusPlaced | null {
   const milestones = (page.goal?.milestones ?? []).map(m => [m.id, seenMilestoneIds(m)] as const)
-  const work = new Map([...statusListRows(page).map(r => [r.id, seenWorkIds(r)] as const), ...milestones])
+  const work = new Map([...everyStatusRow(page).map(r => [r.id, seenWorkIds(r)] as const), ...milestones])
   const rows: StatusPlaced['rows'] = []
   let y = 0
   for (const { block, above } of spacesOf(blocks, () => false)) {
@@ -134,9 +132,14 @@ export const isSameHost = (a: Host | null, b: Host | null): boolean =>
 
 /** Writes `file` to the press folder of `host`, then wakes it on its terminal. */
 export async function writeReport({ sessionId, place, terminal }: Host, file: HerdrFile): Promise<void> {
-  const isWritten =
-    (await place.io.write(pressPath(place.appHome(), sessionId, file.id), JSON.stringify(file))) === null
-  if (isWritten) await place.io.wake(terminal, file.id)
+  const home = place.appHome()
+  const path = pressPath(home, sessionId, file.id)
+  const text = JSON.stringify(file)
+  let failure = await place.io.write(path, text)
+  // An ended look gets no periodic report. Only a definite refusal means the host could not have read it.
+  if ('look' in file && typeof failure === 'string' && place.appHome() === home)
+    failure = await place.io.write(path, text)
+  if (failure === null) await place.io.wake(terminal, file.id)
 }
 
 /**
@@ -166,6 +169,20 @@ export function statusDrawn(
   return { sessionId, place, terminal, writtenAt, placed }
 }
 
+function samePlaces(a: StatusPlaced | null, b: StatusPlaced | null): boolean {
+  if (a === b) return true
+  if (!a || !b || a.height !== b.height || a.room !== b.room || a.rows.length !== b.rows.length) return false
+  return a.rows.every((row, i) => {
+    const other = b.rows[i]
+    return (
+      other !== undefined &&
+      row.top === other.top &&
+      row.work.length === other.work.length &&
+      row.work.every((id, j) => id === other.work[j])
+    )
+  })
+}
+
 /** A look at a session's Status that ended, for its host. */
 type EndedLook = { host: Host; look: ReportedLook }
 
@@ -189,8 +206,8 @@ export class StatusLook {
   private run: Run | null = null
 
   drew(drawn: StatusDrawn | null, now: number): void {
-    const isSamePlaces = JSON.stringify(drawn?.placed ?? null) === JSON.stringify(this.drawn?.placed ?? null)
-    if (!isSamePlaces) this.restsFrom = now
+    if (!isSameHost(drawn, this.drawn) || !samePlaces(drawn?.placed ?? null, this.drawn?.placed ?? null))
+      this.restsFrom = now
     this.drawn = drawn
   }
 

@@ -32,7 +32,7 @@ component App
   state receiptId = ""
   state recoveredId = ""
   state submittedKey = ""
-  state sendingReply = false
+  state submittedRevision = 0
   state submittedDraft = ""
   state submittedText = ""
   state submittedRow = ""
@@ -68,15 +68,15 @@ component App
   derive matches = matchingSessions(directory.entries, selectedSession, draftSessions, search)
   derive matchingInbox = current(inbox) and inbox.key == selectedSession
   derive shownName = matchingInbox ? inbox.name : activePlace.name
-  resource recovery = loadRecovery(selectedSession) when selectedSession != "" as shape Recovery else empty()
+  resource recovery = loadRecovery(selectedSession, receiptId) when selectedSession != "" as shape Recovery else empty()
   resource savedDrafts = loadDrafts() as shape Draft[] else empty()
   resource receipt = loadReceipt(receiptId) when receiptId != "" as shape Receipt else empty()
   mutation sent as shape Receipt queue refreshes inbox, recovery, savedDrafts then sentPress
-  mutation stored as shape Receipt queue refreshes savedDrafts, recovery
+  mutation stored as shape Receipt queue
   mutation forgotten as shape Receipt queue refreshes recovery, savedDrafts
   derive selected = expandedRow((nav.tab == "findings" ? inbox.findings : inbox.asks), expanded, effectiveCollapsed)
   derive activeDraft = draftFor(drafts, replyId)
-  derive draft = activeDraft.text
+  derive draft = isSubmittedText and not replyIsGoal ? "" : activeDraft.text
   derive replyTitle = activeDraft.title
   derive liveReplyKey = activeDraft.row == "goal" ? (activeDraft.key == inbox.statusGoalKey ? inbox.statusGoalKey : "") : replyAction(inbox.asks.concat(inbox.findings), activeDraft.row)
   derive replyOpen = replyId != "" and activeDraft.session == selectedSession and draftsLoaded
@@ -85,7 +85,7 @@ component App
   derive replyIsDetached = (not matchingInbox or not hasOpenRow(inbox, activeDraft.row)) and not replyRowSettles and not replyIsGoal
   derive replyTabMatches = (nav.tab == "asks" and inbox.asks.map(r => r.id).includes(activeDraft.row)) or (nav.tab == "findings" and inbox.findings.map(r => r.id).includes(activeDraft.row))
   derive replyVisible = replyOpen and (replyIsDetached or (replyIsGoal and nav.tab == "status") or (nav.tab == "status" and statusOpenAsk == activeDraft.row) or (replyTabMatches and selected == activeDraft.row))
-  derive replyWaiting = submittedSession == selectedSession and receiptId != "" and not failed(receipt) and (receipt.state == "" or receipt.state == "submitted")
+  derive receiptWaiting = submittedSession == selectedSession and receiptId != "" and not failed(receipt) and (receipt.id != receiptId or receipt.state == "" or receipt.state == "submitted")
   derive replyAvailable = liveReplyKey != "" and activeDraft.session == inbox.key
   derive liveReplyVersion = rowVersionOf(inbox.asks.concat(inbox.findings), activeDraft.row)
   derive liveReplyTitle = rowTitleOf(inbox.asks.concat(inbox.findings), activeDraft.row)
@@ -100,7 +100,7 @@ component App
   derive wasSubmitted = match sent { case some(r) => r.ok, case none => false }
   derive mutationError = submittedSession != selectedSession ? "" : failed(sent) ? "Couldn’t confirm delivery. Refresh before trying again." : pressError
   derive hostHasNotApplied = submittedKey != "" and containsAction(inbox, submittedRow, submittedKey)
-  derive isSendingRow = submittedSession == selectedSession and not disconnected and not failed(sent) and sendError == "" and pressError == "" and (pending(sent) or replyWaiting or (wasSubmitted and hostHasNotApplied))
+  derive isSendingRow = submittedSession == selectedSession and not disconnected and not failed(sent) and sendError == "" and pressError == "" and (pending(sent) or receiptWaiting or (wasSubmitted and hostHasNotApplied))
 
   members "./app-connection.contract"
   task restoreNavigation when current(savedNavigation) and not pending(savedNavigation) and current(page) and not navigationLoaded
@@ -128,7 +128,7 @@ component App
     after(1, renewViewer)
   task heartbeat when connView.heartbeatActive
     every(15000, renewViewer)
-  task viewerChanged when selectedSession != "" key=`${selectedSession}:${disconnected}:${isVisible}:${isOnline}:${helpShown}:${nav.tab}:${heldReplies.join(",")}:${draftedReplies.join(",")}:${visibleStatus.join(",")}:${statusSample}`
+  task viewerChanged when selectedSession != "" key=`${selectedSession}:${inSessions}:${disconnected}:${isVisible}:${isOnline}:${helpShown}:${nav.tab}:${heldReplies.join(",")}:${draftedReplies.join(",")}:${visibleStatus.join(",")}:${statusSample}`
     after(1, renewViewer)
   task activity when interaction > 0 key=interaction
     after(1, interacted)
@@ -136,15 +136,20 @@ component App
     after(1000, quiet)
   task moving when recentInput
     every(500, renewViewer)
-  task statusVisibility when nav.tab == "status" and page.visibilityState == "visible" and not helpShown
+  task statusVisibility when nav.tab == "status" and page.visibilityState == "visible" and not inSessions and not helpShown
     every(500, sampleStatus)
-  task recover when not pending(sent) and current(recovery) and not pending(recovery) and recovery.id != "" and (submittedSession != selectedSession or (receiptId == "" and recoveredId != recovery.id)) key=`${selectedSession}:${recovery.id}`
+  derive otherReady = recovery.ready and recovery.id != receiptId and not hasConfirmedReceipt and not terminalReceipt(receipt.state)
+  derive canRecover = current(recovery) and not pending(recovery) and not pending(sent) and not pending(forgotten) and recovery.session == selectedSession and recovery.id != ""
+  derive needsRecovery = canRecover and (submittedSession != selectedSession or (receiptId == "" and recoveredId != recovery.id) or (receiptId != "" and otherReady))
+  task recover when needsRecovery key=`${selectedSession}:${recovery.id}`
     after(1, restorePending)
+  task otherReceipts when canRecover and recovery.hasOthers and isVisible and isOnline and not disconnected and not needsRecovery key=selectedSession
+    every(5000, refreshRecovery)
   task recoveryWake when selectedSession != "" and not disconnected key=selectedSession
     after(1, refreshRecovery)
   task pollReceipt when connView.pollReceipt
     every(500, refreshReceipt)
-  task rejected when receiptId != "" and current(receipt) and terminalReceipt(receipt.state) key=receipt.id
+  task rejected when (draftsLoaded or submittedDraft == "") and receiptId != "" and receipt.id == receiptId and current(receipt) and terminalReceipt(receipt.state) key=receipt.id
     after(1, settlePending)
   task confirmed when hasConfirmedReceipt key=receipt.id
     after(1, finishPress)
@@ -169,13 +174,14 @@ component App
     let bounds = frame(`content-${top(nav).id}`)
     visibleStatus = inbox.statusRows.filter(s => visible(frame(`content-${top(nav).id}-status-${s.id}`), bounds)).map(s => s.seen).flat()
   action restorePending
-    if not pending(sent)
+    if needsRecovery
       recoveredId = recovery.id
       submittedSession = recovery.session
       submittedKey = recovery.key
       submittedRow = recovery.row
       submittedDraft = recovery.draft
       submittedText = recovery.text
+      submittedRevision = recovery.revision
       receiptId = recovery.id
   members "./app-navigation.contract"
   action refreshRecovery

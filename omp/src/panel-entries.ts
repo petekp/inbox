@@ -194,10 +194,10 @@ function prEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
           isPrHead: true,
           mark: settledMark(state),
           title: pr.title,
-          isDim: true,
           settled: {
             label: settledLabel(state.label, state.delivery, state.reply),
-            tint: null,
+            markTint: null,
+            offersUndo: state.offersUndo,
             undo: state.canUndo ? { action: 'pr-undo', ref: pr.ref } : null,
             undoLabel: state.undoLabel,
             at: state.at,

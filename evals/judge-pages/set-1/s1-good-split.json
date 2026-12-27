@@ -2,7 +2,7 @@
   "id": "s1-good-split",
   "breaks": null,
   "na": ["child-labels", "was-lines"],
-  "note": "Good split: the crash fixes, route sharing and the submission serve 3.2 and sit in the main list; the Strava import spike and the icon refresh, which 3.2 does not need, sit under Other work.",
+  "note": "Good split: the resume crash and the submission serve 3.2 and sit under its milestones; the finished route sharing, the Strava import spike and the icon refresh sit after the goal block.",
   "page": {
     "now": 1793102400000,
     "overview": {

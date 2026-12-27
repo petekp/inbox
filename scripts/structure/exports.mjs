@@ -6,13 +6,17 @@ import { localTarget } from './imports.mjs'
 import { API, nameOf, ts } from './ts.mjs'
 
 /** Committed build output, and types/parts, which scripts/build-types.mjs joins into types/index.d.ts instead of importing. */
-const SKIPPED_DIRS = ['codex/plugin/dist', 'herdr/mods', 'omp/dist', 'types/parts']
+const SKIPPED_DIRS = ['antigravity/plugin', 'codex/plugin/dist', 'herdr/mods', 'omp/dist', 'types/parts']
 
 /**
  * Exports whose consumer is outside the repo's imports: a host or a tool loads the file, or a script reads it as text.
  * `names` lists the exports that consumer takes, or `'*'` for all of them.
  */
 const ENTRY_POINTS = {
+  'antigravity/src/server-handler.ts': {
+    names: '*',
+    why: 'antigravity/src/server-main.ts loads the built handler by URL.',
+  },
   'codex/src/server-handler.ts': { names: '*', why: 'codex/src/server-main.ts loads the built handler by URL.' },
   'codex/src/tab.tsx': { names: '*', why: 'codex/build.mjs bundles it as the tab page script.' },
   'evals/omp-probe.ts': { names: ['default'], why: 'The agent suite loads it into omp with -e.' },

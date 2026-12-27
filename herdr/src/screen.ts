@@ -22,6 +22,7 @@ import { chrome, rowWaits, tabBlocks, tabCells } from './draw'
 import type { RowWait } from '../../core/view/action-plan'
 import type { LookUi, TabCell } from './draw'
 import type { CoordinatorRows } from './draw-coordinator'
+import type { NextRows } from './draw-next-row'
 import type { ShownTab } from '../../core/view/tabs'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { Followed, PageFollowed } from './follow'
@@ -178,6 +179,8 @@ type LookPresses = {
   unreachable?: Unreachable | null
   /** The rows of the sessions the page's session runs, or null when it runs none. */
   under?: CoordinatorRows | null
+  /** The row of the next session that needs the person, or null on a tab that draws none. */
+  next?: NextRows | null
 }
 
 /** The host's inbox build as Help names it, or null when its file says none. */
@@ -212,6 +215,7 @@ export function screenOf(
     pressReading: pressReadingOf(read, o.queue.copies),
     helpers: read.session.ledger.overview?.children ?? [],
     under,
+    next: o.next ?? null,
   }
 
   const parts = chrome(screen, ui.tab)

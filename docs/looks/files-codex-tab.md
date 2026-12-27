@@ -25,6 +25,7 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-page-variables.ts` | Codex adapter. The shared spacing scale and motion lengths, set as the CSS variables the tab's styles read. |
 | `codex/src/tab-fold-all.ts` | Codex adapter. `toggleStatusFold` opens or shuts a Status fold, with `foldMotion`, its list's motion key. `foldAllHere` applies a fold-all to the tab's folds through each fold's own toggle, so each animates and saves as a single click would, and `clickFold` turns an Option-click on a fold into a fold-all. |
 | `codex/src/tab-title-cut.tsx` | Codex adapter. A row's title part, whose clamped form cuts the title at a word (`cutLine`), measured in a hidden copy at the part's width, and a settled row's title part, cut at a word to one line. |
+| `codex/src/tab-settled-line.tsx` | Codex adapter. A settled row's or PR's line: its title, then its result with Cancel or Undo at the end, beside the title when all three fit and on a line of their own when they do not. |
 | `codex/src/tab-title-tint.tsx` | Codex adapter. A row's title in a span whose tint a Web Animation fades from the clock's point, so a row drawn again mid-fade does not start over. |
 | `codex/src/tab-motion-keys.ts` | Codex adapter. The motion keys of the Status page's rows, and which row draws the same line in the other list. |
 | `codex/src/tab-line-move.ts` | Codex adapter. Moves a Status row that enters while the row for the same line in the other list leaves, as a subject does when Remove or Undo on the goal moves it, from the leaving row's box to its place, with its tree lines. |
@@ -37,8 +38,9 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-connectors.ts` | Codex adapter. Fades a Status connector in on the fade of the first row it joins, so the line waits with that row for its space to open. |
 | `codex/src/tab-status-steps.ts` | Codex adapter. Steps the Status page's lines, the goal's milestones and the lines under the goal's text with `stepLines`. |
 | `codex/src/tab-goal-bar.tsx` | Codex adapter. The bar under the goal: its segments, and a place for each milestone a goal may still gain. |
-| `codex/src/tab-counts-fold-steps.ts` | Codex adapter. Steps the rows of Other work's open counts fold through the row states, and provides them to the line that draws them. |
+| `codex/src/tab-work-fold-steps.ts` | Codex adapter. Steps the rows of an open fold of Status work through the row states, and provides them to the line that draws them. |
 | `codex/src/tab-swap.ts` | Codex adapter. The swap to the server's newer page, and the state the old page hands to it. |
+| `codex/src/tab-server-note.ts` | Codex adapter. `serverNoteOf`: the banner that says what keeps the server from running the installed build, or the page from matching it. |
 | `codex/src/tab-ui.ts` | Codex adapter. Runs the tab on the shared controller: `dispatch` sends each event to `reduceUi` and runs the commands it returns, `read` and `poll` read the view, `pressRow` sends a press, and one timer wakes the tab at the controller's `nextWakeAt`. A press on a row waits behind a press drawn applied on it. |
 | `codex/src/tab-press.ts` | Codex adapter. Reads of the presses out in the controller's state that need no rows: the press out on a row, the Undos under way, and when the oldest press began. |
 | `codex/src/tab-shown-press.ts` | Codex adapter. The tab view with the presses the tab draws applied before the server answers them, kept for as long as the view and those presses stay the same. |

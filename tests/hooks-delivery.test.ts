@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 import { PRESS_GUARD_MS, QUEUED_AFTER_MS, SETTLED_MS } from '../core/view/timing'
 import { RUNNING_FRAMES } from '../core/view/help'
 import { w, arrive, arriveFirst, world } from './hooks-world'
-import { BAND, PANE, selectRow, replyField, replyKey } from './hooks-helpers'
+import { BAND, PANE, SAVED_SESSION, selectRow, replyField, replyKey } from './hooks-helpers'
 
 test('a press whose submit stays pending through a turn reads Queued instead of Not confirmed until the message runs', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -251,4 +251,69 @@ test('a second Explain press while the first is out sends nothing, and the first
   await clock.settle()
   expect(await pane.find({ text: /Explaining…/ })).toBeDefined()
   expect(await pane.find({ text: /Not confirmed/ })).toBeUndefined()
+})
+
+for (const running of [true, false]) {
+  test(`two Fix presses both leave their Cancel window when the first submit ${running ? 'waits for a turn' : 'takes 400 ms'}`, async ($, on) => {
+    const clock = mock.clock(on, { now: 1_000_000 })
+    world($, on, [])
+    w.paneState = { isShown: true, isFocused: true }
+    await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+    await $.command.run({ command: 'inbox', args: '' } as never)
+    const pane = await $.ui.mount(PANE)
+    if (running) await $.prompt.submit({ text: 'Check the build', wait: false, origin: { kind: 'composer' } })
+    for (const title of ['Cache is stale', 'Search failed']) {
+      await $.tool.call({ tool: 'mcp__inbox__record', kind: 'finding', finding_kind: 'issue', title, detail: title })
+    }
+    await clock.settle()
+    await selectRow(pane, 'f1')
+    await clock.advance(PRESS_GUARD_MS)
+    w.submitAnswer = 'hold'
+    await pane.press({ key: 'address-f1-key' })
+    const gap = running ? 1000 : 300
+    await clock.advance(gap)
+    await pane.press({ key: 'address-f2' })
+    await clock.settle()
+    const saved = JSON.parse(w.stored.get('s:session-1') ?? '{}')
+    expect([saved.lastActions?.f1?.delivery?.state, saved.lastActions?.f2?.delivery?.state]).toEqual(['held', 'held'])
+    await clock.advance(SETTLED_MS - gap)
+    expect(w.sent).toHaveLength(1)
+    if (!running) {
+      await clock.advance(400)
+      await arriveFirst($)
+    }
+    await clock.advance(gap + 500)
+    expect(w.sent).toHaveLength(2)
+    expect(w.sent[0]).toContain('Cache is stale')
+    expect(w.sent[1]).toContain('Search failed')
+    await arrive($)
+    await clock.advance(SETTLED_MS)
+    expect(w.sent).toHaveLength(2)
+  })
+}
+
+test('after reload, three due Fix messages reach Claude in order even when saves are slow and the first submit waits', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.submitAnswer = 'hold'
+  const messages = ['Fix the cache', 'Fix the search', 'Fix the index']
+  const lastActions = Object.fromEntries(
+    messages.map((message, i) => {
+      const id = 'f' + (i + 1)
+      const delivery = { state: 'held', message, until: 1_001_000, by: { action: 'address', id } }
+      return [id, { action: 'address', kind: 'handoff', text: 'Fix', at: 1_001_000 - SETTLED_MS, delivery }]
+    }),
+  )
+  w.stored.set('s:session-1', JSON.stringify({ ...SAVED_SESSION, lastActions }))
+  on('state.set', { plugin: 'inbox', key: 'session' } as const, async (_$, e, next) => {
+    if (w.submitAnswer === 'hold' && e.value?.sent?.length) await clock.sleep(250)
+    return next(e)
+  })
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.advance(3000)
+  expect(w.sent).toEqual(messages)
+  w.submitAnswer = 'enter'
+  await arrive($)
+  await clock.advance(3000)
+  expect(w.sent).toEqual(messages)
 })

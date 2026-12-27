@@ -57,9 +57,12 @@ const isUnchanged = (news: News | undefined, c: RowCollapse) =>
 
 /** The rows that draw collapsed: those the person collapsed, still listed, with nothing new on them since. */
 export function collapsedRows(s: CollapseSource): string[] {
+  if (!s.collapsed) return []
+  const entries = Object.entries(s.collapsed)
+  if (entries.length === 0) return []
   const news = newsByRow(s)
 
-  return Object.entries(s.collapsed ?? {}).flatMap(([id, c]) => (isUnchanged(news.get(id), c) ? [id] : []))
+  return entries.flatMap(([id, c]) => (isUnchanged(news.get(id), c) ? [id] : []))
 }
 
 /**
@@ -68,10 +71,12 @@ export function collapsedRows(s: CollapseSource): string[] {
  * waits again counts as new.
  */
 export function settledCollapses<S extends CollapseSource>(s: S): S {
-  if (s.collapsed === undefined) return s
+  if (!s.collapsed) return s
+  const entries = Object.entries(s.collapsed)
+  if (entries.length === 0) return s
   const news = newsByRow(s)
   let isChanged = false
-  const kept = Object.entries(s.collapsed).flatMap(([id, c]): [string, RowCollapse][] => {
+  const kept = entries.flatMap(([id, c]): [string, RowCollapse][] => {
     const n = news.get(id)
     if (!isUnchanged(n, c)) {
       isChanged = true

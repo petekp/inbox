@@ -261,7 +261,7 @@ describe('listenForHerdrPresses', () => {
         return streams[argv[0]!]!.iterator
       },
       now: async () => 0,
-      after: () => undefined,
+      after: () => ({ cancel: () => undefined }) as unknown as Timer,
       every: () => ({ cancel: () => undefined }) as unknown as Timer,
       log: () => undefined,
       pluginRoot: '/plugin',

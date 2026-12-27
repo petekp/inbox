@@ -1,4 +1,10 @@
-import { hasLiveSession, sessionDisplayName, type SessionKey, type SessionTree } from '../domain/session-tree'
+import {
+  hasLiveSession,
+  nameUnderSession,
+  sessionDisplayName,
+  type SessionKey,
+  type SessionTree,
+} from '../domain/session-tree'
 import type { Child } from '../../types'
 import {
   blockedAgentsOf,
@@ -22,7 +28,8 @@ import type {
   ScopedStatusNode,
   ScopedView,
 } from './scoped-view'
-import type { StatusPage } from './status-page'
+import type { StatusPage, StatusRow } from './status-page'
+import { workFold } from './status-work-folds'
 
 /** Whether session `key` has a coordinator's page, by the rule `isCoordinator` in `scoped-cards.ts` gives All for its card. */
 export function hasCoordinatorPage(tree: SessionTree, key: SessionKey): boolean {
@@ -79,6 +86,7 @@ export type CoordinatorPage = {
   apiErrorStops: ScopedAskRow[]
   /** The helpers that wait in their own terminal, after `stops`. */
   blockedAgents: PageBlockedAgent[]
+  /** The questions, tasks, issues and opportunities each keep the place of a row a press settled, for now. */
   questions: ScopedAskRow[]
   tasks: ScopedAskRow[]
   issues: ScopedFindingRow[]
@@ -99,6 +107,9 @@ export type CoordinatorPage = {
 
 export const scopedFindingId = (row: ScopedFindingRow): string => `scoped:${row.key}`
 
+/** An ask's place in the kept order, by kind, since questions and tasks are separate lists. */
+const askPlace = (row: ScopedAskRow): string => `${row.ask.kind} ${scopedAskId(row)}`
+
 /** The sessions `node` runs. The ones an ended session left behind follow it, so the page still lists them. */
 const runBy = (node: ScopedStatusNode): ScopedStatusNode[] =>
   node.children.flatMap(child => [child, ...(child.state === 'ended' ? runBy(child) : [])])
@@ -113,8 +124,8 @@ const fromSession = <T extends ScopedAskRow | ScopedFindingRow>(row: T): T => ({
 
 /**
  * What the page of coordinator `rootKey` adds to its own tabs. `view` is the coordinator's group, and `order` what the
- * last draw kept, empty at first. Once every session was read, what shows holds its order, so a new ask comes last.
- * `isOpening` says the person comes to the page with this draw, which sorts it afresh.
+ * last draw kept, empty at first. Once every session was read, what shows holds its order, as `keepsShownOrder`
+ * says. `isOpening` says the person comes to the page with this draw, which sorts it afresh.
  */
 export function coordinatorPage(
   view: ScopedView,
@@ -131,8 +142,11 @@ export function coordinatorPage(
   const findings = view.findings.filter(isUnder).map(fromSession)
   const blocked = blockedAgentsOf(nodes, view.terminals, rootKey)
   const holders = new Set(blocked.map(a => a.opens))
-  const listedAsks = inShownOrder(asks.filter(row => !holdsUp(row)).sort(compareGroupedAsks), scopedAskId)
-  const listedFindings = inShownOrder(findings.sort(compareGroupedFindings), scopedFindingId)
+  const waitingAsks = asks.filter(row => !holdsUp(row))
+  const settledAsks = view.settled.asks.filter(isUnder).map(fromSession)
+  const settledFindings = view.settled.findings.filter(isUnder).map(fromSession)
+  const listedAsks = inShownOrder([...waitingAsks, ...settledAsks].sort(compareGroupedAsks), askPlace)
+  const listedFindings = inShownOrder([...findings, ...settledFindings].sort(compareGroupedFindings), scopedFindingId)
   const blockedAgents = inShownOrder(blocked, a => a.id).map(a => ({
     ...a,
     opens: a.opens === rootKey ? null : a.opens,
@@ -144,7 +158,9 @@ export function coordinatorPage(
     a.name.localeCompare(b.name) ||
     a.sessionKey.localeCompare(b.sessionKey)
   const ordered = (lines: RunSession[]) => inShownOrder(lines.sort(byNeed), s => s.sessionKey)
-  const lineOf = (node: ScopedStatusNode): RunSession => {
+  /** `above` names the sessions that lead down to this one, the coordinator's own first. */
+  const lineOf = (node: ScopedStatusNode, above: readonly string[]): RunSession => {
+    const name = sessionDisplayName(node.sessionName)
     const held = everyUnder(node)
     const isHelperBlocked = held.some(n => holders.has(n.sessionKey))
     const waitMark = waitMarkOf(
@@ -155,15 +171,17 @@ export function coordinatorPage(
     const isEnded = node.state === 'ended'
     return {
       sessionKey: node.sessionKey,
-      name: sessionDisplayName(node.sessionName),
+      name: nameUnderSession(name, above),
       mark: isReached && waitMark ? waitMark : sessionMark(node),
       isWaiting: waitMark !== null,
       isEnded,
       unread: unreadNoteOf([node], unreadable),
-      under: isEnded ? [] : ordered(runBy(node).map(lineOf)),
+      under: isEnded ? [] : ordered(runBy(node).map(under => lineOf(under, [...above, name]))),
     }
   }
-  const sessions = ordered(roots.flatMap(runBy).map(lineOf))
+  const sessions = ordered(
+    roots.flatMap(root => runBy(root).map(node => lineOf(node, [sessionDisplayName(root.sessionName)]))),
+  )
   const isRootUnread = roots.some(n => n.sessionKey === rootKey && n.isUnread && n.state !== 'ended')
 
   return {
@@ -176,11 +194,11 @@ export function coordinatorPage(
     opportunities: listedFindings.filter(row => row.finding.kind !== 'issue'),
     prs: view.prs,
     sessions,
-    counts: { needsYou: listedAsks.length, findings: findings.length },
+    counts: { needsYou: waitingAsks.length, findings: findings.length },
     unreadSessions: view.unreadSessions - Number(isRootUnread),
     order: orderWith([
       ...blockedAgents.map(a => a.id),
-      ...listedAsks.map(scopedAskId),
+      ...listedAsks.map(askPlace),
       ...listedFindings.map(scopedFindingId),
       ...sessions.flatMap(everyRunSession).map(s => s.sessionKey),
     ]),
@@ -224,14 +242,30 @@ export function helperNames(
 }
 
 /**
- * `page` without the rows of `helperIds` that sit under no piece of work, and without a heading they leave empty. The
- * list at the end of the coordinator's Status has those helpers' sessions.
+ * `page` without the rows of `helperIds` that sit under no piece of work, in a fold or not, and without a heading they
+ * leave empty. The list at the end of the coordinator's Status has those helpers' sessions. While a goal is set, a
+ * finished helper keeps its row when a piece of work had it, since the goal draws it apart from that work.
  */
-export function withoutLooseHelpers(page: StatusPage, helperIds: ReadonlySet<string>): StatusPage {
-  const isLooseHelper = (row: StatusPage['rows'][number]) =>
-    row.kind === 'child' && row.branch === null && helperIds.has(row.id)
-  const kept = page.rows.filter(row => !isLooseHelper(row))
-  if (kept.length === page.rows.length) return page
+export function withoutLooseHelpers(
+  page: StatusPage,
+  children: readonly Child[],
+  helperIds: ReadonlySet<string>,
+): StatusPage {
+  const isFinishedForWork = (id: string) =>
+    page.goal !== null && children.some(c => c.id === id && c.subjectId !== null && c.delegateState === 'finished')
+  const isLooseHelper = (row: StatusRow) =>
+    row.kind === 'child' && row.branch === null && helperIds.has(row.id) && !isFinishedForWork(row.id)
+  const isAnyLoose = page.rows.some(
+    row => isLooseHelper(row) || (row.kind === 'work-fold' && row.rows.some(isLooseHelper)),
+  )
+  if (!isAnyLoose) return page
+  const kept = page.rows.flatMap(row => {
+    if (row.kind !== 'work-fold') return isLooseHelper(row) ? [] : [row]
+    return workFold(
+      row.id,
+      row.rows.filter(r => !isLooseHelper(r)),
+    )
+  })
 
   return {
     ...page,

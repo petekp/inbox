@@ -224,17 +224,17 @@ const countedScreen = () => {
   return screenOf({ view: sessionView({ ...s, ledger }, NOW, SETTLED_MS, NO_HOLDS) })
 }
 
-test('on the Status page, Enter on the count of Other work lists its rows in the label column under v, and f folds them again', () => {
+test('on the Status page, Enter on the line that counts open work the goal does not need lists its rows in the label column under v, and f folds them again', () => {
   const screen = countedScreen()
-  expect(statusKeyRows(screen.view.statusPage).map(t => t.id)).toContain('other-counts')
-  const onFold = withCursorOn({ ...onPage }, 'other-counts')
+  expect(statusKeyRows(screen.view.statusPage).map(t => t.id)).toContain('more-open-work')
+  const onFold = withCursorOn({ ...onPage }, 'more-open-work')
   const folded = text(screen, onFold)
-  expect(folded).toContain('2 working ›')
+  expect(folded).toContain('2 more open ›')
   expect(folded).not.toContain('Lens notes')
 
   const unfolded = keys(screen, onFold, 'enter')
   const lines = text(screen, unfolded).split('\n')
-  const foldAt = lines.findIndex(l => l.includes('2 working v'))
+  const foldAt = lines.findIndex(l => l.includes('2 more open v'))
   const listed = lines.slice(foldAt + 1).filter(l => /Lens notes|Battery drain/.test(l))
   expect(foldAt).toBeGreaterThan(-1)
   expect(listed).toHaveLength(2)

@@ -101,27 +101,9 @@ test('a row’s error shows for SETTLED_MS, wakes the look when it ends, and a t
   expect(noticeOf(ended.ui, T0 + 20 + SETTLED_MS)).toBe(null)
 })
 
-test('an answer or Fix still queued when its Undo ends wakes the look once its message has waited QUEUED_AFTER_MS past when it left', () => {
+test('a Fix still queued when its Undo ends wakes the look once its message has waited QUEUED_AFTER_MS past when it left', () => {
   const at = T0
-  const answered = {
-    ...S,
-    ledger: closeItem(S.ledger, 'i1', { how: 'answered', outcome: 'Yes' }, at),
-    lastActions: {
-      i1: {
-        kind: 'mark' as const,
-        action: 'answer',
-        text: 'Yes',
-        at,
-        delivery: { state: 'queued' as const, message: 'Yes' },
-      },
-    },
-  }
   const { ui } = openOn(S, at - 100)
-  const afterUndo = at + SETTLED_MS + 1
-  const listed = send(ui, answered, { type: 'list-input' }, afterUndo - 2)
-  expect(readWakeAt(listed.ui, viewOf(answered, listed.ui, afterUndo), afterUndo)).toBe(
-    at + SETTLED_MS + QUEUED_AFTER_MS,
-  )
   const sentAt = at + SETTLED_MS + 300
   const fixed = {
     ...S,
@@ -198,11 +180,11 @@ test('a restored look keeps drafts, folds and cursors, and drops presses, timers
 test('a restored look keeps its cursors and folds, and drops the closes and arrivals it held while the list was in use', () => {
   const { ui } = openOn(S)
   const picked = send(ui, S, { type: 'select', tab: 'needsYou', id: 'i2', by: 'key' }, T0 + 10)
-  const folded = send(picked.ui, S, { type: 'status-fold', id: 'other-counts', isOpen: true }, T0 + 11)
+  const folded = send(picked.ui, S, { type: 'status-fold', id: 'more-open-work', isOpen: true }, T0 + 11)
   const closed = closedByAgent(S, 'i2', T0 + 20)
   const restored = restoredUi(read(folded.ui, closed, T0 + 20).ui)
   expect(restored.selection.needsYou.id).toBe('i2')
-  expect(restored.statusUnfolded).toEqual(['other-counts'])
+  expect(restored.statusUnfolded).toEqual(['more-open-work'])
   const quiet = T0 + 11 + FOLD_QUIET_MS
   expect(send(restored, closed, { type: 'tick' }, quiet).ui.selection.needsYou.id).toBe('i2')
   const empty = sessionWith({})

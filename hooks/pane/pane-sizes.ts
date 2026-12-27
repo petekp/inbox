@@ -11,6 +11,7 @@ import {
   SECTION_GAP_PT,
   TEXT_PILL_PAD_X_PT,
 } from '../../core/view/layout'
+import { isReleaseSince } from '../mod/mod-store'
 import { TAB_COUNT_GAP } from './tabs-client'
 
 /** The terminal field's height between one row and `REPLY_FIELD_LINES`. */
@@ -44,11 +45,28 @@ function fieldRows(text: string, lineRows: (line: string) => number, most: numbe
 }
 
 /**
+ * The first Claude Code release that wraps a focused field of several rows inside a Box narrower than its pane.
+ * Earlier ones wrap it at the pane's width and draw only its first row (anthropics/claude-code#106637).
+ */
+const FIELD_WRAPS_IN_BOX_SINCE = [2, 1, 337] as const
+
+/**
+ * The columns a terminal field's Box takes: its row's `textColumns`. Where the engine cannot wrap a field in a narrower
+ * Box, they run on to `edgeColumns`, the pane's width.
+ */
+export const terminalFieldColumns = (release: string, textColumns: number, edgeColumns: number) =>
+  isReleaseSince(release, FIELD_WRAPS_IN_BOX_SINCE) ? textColumns : edgeColumns
+
+/** The cells the engine leaves between a field's text and the hint beside it (Claude Code 2.1.337 and 2.1.358). */
+const FIELD_HINT_GAP = 2
+/** The fewest columns the engine leaves the text beside the hint's long form. With less room it draws the short form. */
+const FIELD_LONG_HINT_TEXT_MIN = 20
+
+/**
  * The rows a terminal field takes for `text`, beside the hint the engine draws for submit label `label`: 1 while it
  * fits one row of `textColumns` beside `⏎ label`, then `TERMINAL_FIELD_MIDDLE_ROWS`, then `REPLY_FIELD_LINES`. A
- * field of several rows wraps at its Box's `boxColumns` less the hint, and a line that fills that room wraps too
- * (Claude Code 2.1.337), so its lines count in one column less. The hint changes with the pane's width, so those rows
- * count beside its longest form, and a field may show a spare row rather than scroll early.
+ * field of several rows wraps at its Box's `boxColumns` less the hint. A line that fills that room may wrap too, so its
+ * lines count in one column less.
  */
 export function terminalFieldRows(
   text: string,
@@ -56,9 +74,12 @@ export function terminalFieldRows(
   { textColumns, boxColumns }: { textColumns: number; boxColumns: number },
   lineRows: (line: string, columns: number) => number,
 ): number {
-  const besideSubmit = Math.max(1, textColumns - cellWidth(`⏎ ${label}`) - 1)
+  const shortHint = cellWidth(`⏎ ${label}`) + FIELD_HINT_GAP
+  const longHint = cellWidth(`⏎ ${label} · \\⏎ new line`) + FIELD_HINT_GAP
+  const besideSubmit = Math.max(1, textColumns - shortHint)
   if (fieldRows(text, line => lineRows(line, besideSubmit), 2) === 1) return 1
-  const besideHint = Math.max(1, boxColumns - cellWidth(`⏎ ${label} · \\⏎ new line`) - 2)
+  const hint = boxColumns - longHint >= FIELD_LONG_HINT_TEXT_MIN ? longHint : shortHint
+  const besideHint = Math.max(1, boxColumns - hint - 1)
   const rows = fieldRows(text, line => lineRows(line, besideHint), REPLY_FIELD_LINES)
 
   return rows <= TERMINAL_FIELD_MIDDLE_ROWS ? TERMINAL_FIELD_MIDDLE_ROWS : REPLY_FIELD_LINES
@@ -160,6 +181,11 @@ export const DESKTOP_SECTION_SPACE = desktopPad((SECTION_GAP_PT - DESKTOP_HAIR_P
 export const TERMINAL_SECTION_GAP = Math.round(SECTION_GAP_PT / LINE_PT)
 /** A one-line Status row frame's padding on desktop: half of `LIST_GAP_PT` drawn above and below. */
 export const STATUS_PAD_Y = desktopPad(LIST_GAP_PT / 2)
+/**
+ * Set on a stacked desktop Box that can hold a Button. The Claude app 19.39161 adds 8 pt under a Box in a column when it
+ * or the next one holds a Button, unless the Box sets its own margin.
+ */
+export const NO_BUTTON_ROOM = { marginBottom: 0 }
 /** How far a row frame's transparent border insets its content on each side, in points, measured on app 3.6556.2. */
 export const FRAME_INSET_PT = 17.6
 export const DESKTOP_SIDE_CELLS = 5

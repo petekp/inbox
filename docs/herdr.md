@@ -47,13 +47,13 @@ machine. Run a Codex CLI session with `codex --no-daemon`.
   what every session under it has, and each such row names its session.
 
 The pane shows one page at a time: **All sessions**, then a session, then a
-session it runs. On All sessions each coordinator is a card with up to three
-things that wait on you, its own and those of the sessions it runs. Press the
-card's header, or the line that says how many more there are, to open the
-coordinator's inbox. Press another session's name to open its inbox in the
-pane. Press ‹ at the top, or backspace, to go back. Your terminal stays where it is. A
-page from another terminal has **Go there** beside its name, which takes you to
-that terminal.
+session it runs. All sessions lists what holds a session up first, then the
+questions and tasks under the name of the coordinator or session they belong
+to, then the active sessions. Answer a question where it stands. Press a
+session's name to open its inbox in the pane. Press ‹ at the top, or backspace, to go back. Your terminal stays where it is. On a
+page from another terminal, press the session's name, which has a ↗ after it, to
+go to that terminal. A session a coordinator started in the background has no pane, so
+its terminal opens over the tab you are in.
 
 These pages show only in the Herdr app pane. Claude Code, the ChatGPT app and
 omp list a coordinator's Herdr delegates in its Status, but not its child

@@ -39,6 +39,7 @@ test('turns that ended without a Stop, interrupted ones included, are caught up 
   assert.equal(dropped.coveredTurn, third)
   assert.equal(dropped.turn.person, 'SYNTHETIC: what do you suggest?')
 
+  rolloutThrough(41)
   await runUpdates(
     dir,
     's1',
@@ -47,6 +48,7 @@ test('turns that ended without a Stop, interrupted ones included, are caught up 
   )
   const caught = await readState(dir, 's1')
   assert.equal(prompts.length, 1)
+  assert.doesNotMatch(prompts[0] ?? '', /SYNTHETIC: what do you suggest/)
   assert.match(prompts[0] ?? '', /Person: Now add a subtract function to calc\.py/)
   assert.equal(caught.presence.ledgerState, 'current')
   assert.deepEqual(caught.pending, [])
@@ -239,4 +241,32 @@ test('UserPromptSubmit ends a missed rollout turn before withMissedTurns clears 
   const after = await readState(dir, 's1')
   assert.ok(after.lastActions['pr:acme/app#1']?.repliedAt !== undefined)
   assert.notEqual(after.presence.turnStartedAt, 100)
+})
+
+test('an active Codex turn with no matching start in the rollout defers catch-up without consuming earlier work', async () => {
+  const dir = tempDir()
+  const path = join(tempDir(), 'partial.jsonl')
+  writeFileSync(path, turnRow('task_started', 'other'))
+  await updateState(dir, 's1', s => ({
+    ...s,
+    transcriptPath: path,
+    presence: { ...s.presence, turnsStarted: 2, isTurnRunning: true, ledgerState: 'behind' },
+    turn: { ...s.turn, person: 'Still working' },
+    heard: { ...s.heard, promptTurns: ['active'] },
+  }))
+  const asked: string[] = []
+  await runUpdates(
+    dir,
+    's1',
+    async prompt => {
+      asked.push(prompt)
+      return CATCH_UP_REPLY
+    },
+    () => 10,
+  )
+  const saved = await readState(dir, 's1')
+  assert.deepEqual(asked, [])
+  assert.equal(saved.presence.ledgerState, 'behind')
+  assert.equal(saved.presence.isUpdating, false)
+  assert.equal(saved.presence.turnsApplied, 0)
 })

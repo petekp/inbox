@@ -5,10 +5,9 @@ import { join } from 'node:path'
 
 import type { ClientId } from '../core/domain/client-features'
 import { herdrTarget, pressFolder } from '../core/remote/herdr'
-import type { HerdrFile } from '../core/remote/herdr-press-file'
 import { followPresses, isPublishedHere, pressDrainer } from '../core/remote/herdr-app'
 import { isMissingFile } from '../core/remote/press-file-checks'
-import type { PressFound, StartedFile } from '../core/remote/herdr-app'
+import type { ApplyPress, PressFound } from '../core/remote/herdr-app'
 import { isSessionFile } from '../core/view/session-files'
 import { readClaim, runsHere } from './herdr-terminal'
 import { isPidRunning } from './pid'
@@ -42,7 +41,7 @@ export function followHerdrPresses(
   env: NodeJS.ProcessEnv,
   host: ClientId,
   dir: string,
-  apply: (sessionId: string, file: HerdrFile) => Promise<StartedFile>,
+  apply: ApplyPress,
   log: (text: string) => void,
   republish: (sessionId: string) => void = () => undefined,
 ): (() => void) | null {
@@ -51,6 +50,7 @@ export function followHerdrPresses(
   const { appHome, terminal } = target
   const root = join(appHome, 'inbox', 'presses')
 
+  let stopped = false
   const drain = pressDrainer(
     pressFiles,
     async id =>
@@ -64,16 +64,29 @@ export function followHerdrPresses(
       if (isMissingFile(err)) return []
       throw err
     })
+    if (stopped) return
     const ids = folders.filter(entry => entry.isDirectory() && isSessionFile(`${entry.name}.json`)).map(e => e.name)
     const drains = await Promise.allSettled(ids.map(id => drain(pressFolder(appHome, id), id, found)))
     const failures = drains.flatMap(d => (d.status === 'rejected' ? [message(d.reason)] : []))
     if (failures.length > 0) throw new Error(failures.join('; '))
   }
   const claimed = herdrClaimedSession(env, dir)
-  const reads = savedPressReads(dir, terminal, () => void claimed?.().then(id => id && republish(id)), log)
+  const reads = savedPressReads(
+    dir,
+    terminal,
+    () => {
+      void claimed?.()
+        .then(id => {
+          if (!stopped && id) republish(id)
+        })
+        .catch(error => log(message(error)))
+    },
+    log,
+  )
   const stop = followPresses(drainAll, watchedPresses(root, true, false, log), unrefEvery, log, reads.read)
 
   return () => {
+    stopped = true
     stop()
     reads.stop()
   }
@@ -93,27 +106,23 @@ export function followHerdrSaves(
   const target = herdrTarget(env)
   if (target?.kind !== 'terminal' || !target.appHome) return null
   const { appHome, terminal } = target
-  const root = join(dir, 'sessions')
-  const onChange = (name: string | null) => {
-    if (!name || !isSessionFile(name)) return
-    const id = name.slice(0, -'.json'.length)
-    void isPublishedHere(path => readFile(path, 'utf8'), appHome, id, host, terminal).then(isHere => {
-      if (isHere) heard(id)
-    })
-  }
-  let isStopped = false
-  let watcher: FSWatcher | null = null
-  void mkdir(root, { recursive: true })
-    .then(() => {
-      if (isStopped) return
-      watcher = watch(root, (_event, name) => onChange(name))
-      watcher.on('error', err => log(`Saves of ${host} sessions not watched: ${message(err)}`))
-    })
-    .catch((err: unknown) => log(`Saves of ${host} sessions not watched: ${message(err)}`))
+  let stopped = false
+  const stop = followSessionSaves(
+    dir,
+    host,
+    id => {
+      void isPublishedHere(path => readFile(path, 'utf8'), appHome, id, host, terminal)
+        .then(isHere => {
+          if (!stopped && isHere) heard(id)
+        })
+        .catch(error => log(message(error)))
+    },
+    log,
+  )
 
   return () => {
-    isStopped = true
-    watcher?.close()
+    stopped = true
+    stop()
   }
 }
 
@@ -134,7 +143,7 @@ export function followSessionSaves(
     .then(() => {
       if (isStopped) return
       watcher = watch(root, (_event, name) => {
-        if (!name || !isSessionFile(name)) return
+        if (isStopped || !name || !isSessionFile(name)) return
         heard(name.slice(0, -'.json'.length))
       })
       watcher.on('error', err => log(`Saves of ${host} sessions not watched: ${message(err)}`))

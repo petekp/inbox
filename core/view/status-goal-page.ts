@@ -1,4 +1,5 @@
 import type { Item, Milestone, SessionStatus, Subject } from '../../types'
+import { workSeenAt } from '../domain/status-children'
 import { isOpen as isOpenStatus } from '../domain/status-limits'
 import type { GoalBar } from './goal-bar'
 import { heldToneOf, IDLE_MARK, SUBJECT_MARKS } from './help'
@@ -62,8 +63,8 @@ export type GoalBlock = {
    */
   now: string | null
   /**
-   * The line that names a met goal's milestones, as "Release pass run, PRs merged", in their place once the person has
-   * seen each of them done and all their finished work. `shownMilestones` then gives none to draw. `statusPage` fills it.
+   * The line that names a met goal's milestones, as "Release pass run, PRs merged", in place of the fold of finished work
+   * once the person has seen each of them done and all their finished work. `statusPage` fills it.
    */
   milestonesLine: string | null
   /** The progress bar on the line under the goal's text, or null while the goal has no milestones. `statusPage` fills it. */
@@ -196,7 +197,11 @@ export function goalPage(o: SessionStatus | null, items: readonly Item[], isTurn
   const isWasShown = g.was !== null && (o.lastLookAt === null || g.setAt > o.lastLookAt)
   const drawn = o.milestones.map(m => withStatusOfWork(m, o))
   const kept = drawn.filter(m => m.status !== 'dropped')
-  const shown = drawn.filter(m => m.status !== 'dropped' || (o.lastLookAt !== null && m.changedAt > o.lastLookAt))
+  const isDropUnseen = (m: Milestone) => {
+    const seenAt = workSeenAt(o, m.id)
+    return seenAt !== null && m.changedAt > seenAt
+  }
+  const shown = drawn.filter(m => m.status !== 'dropped' || isDropUnseen(m))
   const isMet = g.metAt !== null
   const head = o.head
   const nowText = head ? head.description || head.title : null

@@ -97,4 +97,19 @@ export function childRefOf(agentId: string): string {
   return workflowTasks.get(id) ?? id
 }
 
+export function retireChild(id: string) {
+  const ended = [...spawnedBy.keys()].filter(agent => agent === id || childRefOf(agent) === id)
+  for (const agent of ended) spawnedBy.delete(agent)
+  for (const [tool, task] of workflowTasks) if (task === id || tool === id) workflowTasks.delete(tool)
+  delegateWaits.delete(id)
+}
+
+export function forgetConversationCalls() {
+  askedCalls.clear()
+  ranCalls.clear()
+  spawnedBy.clear()
+  workflowTasks.clear()
+  delegateWaits.clear()
+}
+
 export const isActivityWorthSaving = activityGate()

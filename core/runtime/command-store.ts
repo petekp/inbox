@@ -1,3 +1,4 @@
+import { rememberRecent } from './recent'
 import { sessionFile } from '../view/session-files'
 import type { Session } from '../../types'
 import { EMPTY_LOG, hasCommandRows, remoteCommandState, withLegacy, withoutLegacy } from './remote-command-state'
@@ -51,7 +52,7 @@ let tmpCount = 0
 
 /**
  * A command log kept in the file at `path`. Each change runs under `files.lock`, replaces the file through a temporary
- * file and a move, and reads it back. A change first moves an unreadable file aside and logs where. `onChange` runs
+ * file and a move, and reads it back. A failed replacement must leave an unreadable log in place. `onChange` runs
  * after each change it keeps.
  */
 export function fileCommandStore(
@@ -67,12 +68,8 @@ export function fileCommandStore(
     update: async change => {
       const result = await files.lock(path, async () => {
         const now = await opts.now()
-        const { log, isUnreadable } = parsedLog(await files.read(path), now)
-        if (isUnreadable) {
-          const aside = `${path}.unreadable-${now}`
-          await files.move(path, aside)
-          opts.log(`inbox: moved an unreadable command log aside to ${aside}`)
-        }
+        const previous = await files.read(path)
+        const { log, isUnreadable } = parsedLog(previous, now)
         const next = await change(log)
         if (next === log && !isUnreadable) return { log, isChanged: false }
         const saved = { ...next, writtenAt: Math.max(now, log.writtenAt + 1) }
@@ -80,6 +77,11 @@ export function fileCommandStore(
         const tmp = `${path}.${now.toString(36)}-${++tmpCount}.tmp`
         try {
           await files.write(tmp, text)
+          if (isUnreadable && previous !== null) {
+            const aside = `${path}.unreadable-${now}`
+            await files.write(aside, previous)
+            opts.log(`inbox: copied an unreadable command log to ${aside}`)
+          }
           await files.move(tmp, path)
         } catch (err) {
           await files.remove?.(tmp).catch(() => undefined)
@@ -126,9 +128,15 @@ export async function followCommandRows(
   s: Session,
   log: (text: string) => void,
 ): Promise<void> {
-  if (!hasCommandRows(s)) return
+  if (!hasCommandRows(s)) {
+    followed.delete(key)
+    return
+  }
   const facts = JSON.stringify([
     s.ledger.turn,
+    s.sent.flatMap(send =>
+      send.phase === 'uncertain' && send.commandIds?.length ? [[send.deliveryId, send.commandIds]] : [],
+    ),
     Object.entries(s.lastActions).flatMap(([row, a]) =>
       a.commandId ? [[row, a.commandId, a.action, a.delivery]] : [],
     ),
@@ -137,8 +145,9 @@ export async function followCommandRows(
   if (followed.get(key) === facts) return
   try {
     await store.update(current => remoteCommandState(current, s))
-    followed.set(key, facts)
+    rememberRecent(followed, key, facts)
   } catch (err) {
+    followed.delete(key)
     log(`inbox: the command log could not follow the session: ${err instanceof Error ? err.message : err}`)
   }
 }

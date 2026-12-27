@@ -221,7 +221,7 @@ test('the band is not drawn without a terminal UI', async () => {
   expect(widgets).toHaveLength(0)
 })
 
-test('/inbox hides the band while the panel shows, draws the session, presses, and brings the band back', async () => {
+test('/inbox hides the band while the panel shows, returns while it is open, draws the session, presses, and brings the band back on its close', async () => {
   createInbox(pi(), deps())
   const { ctx, widgets, components } = tuiCtx()
   await record({ kind: 'task', ask: 'Try the CLI by hand' }, ctx)
@@ -234,9 +234,10 @@ test('/inbox hides the band while the panel shows, draws the session, presses, a
   panel.handleInput('d')
   await until(() => state().ledger.closed.length > 0)
   expect(state().ledger.closed.map((c: { ask: string }) => c.ask)).toEqual(['Try the CLI by hand'])
-  panel.handleInput('\x1b')
   await opened
-  panel.dispose()
+  expect(widgets.at(-1)!.content).toBeUndefined()
+  panel.handleInput('\x1b')
+  await until(() => widgets.at(-1)!.content !== undefined)
   expect(widgets.at(-1)!.content).toBeInstanceOf(Function)
 })
 
@@ -428,7 +429,7 @@ const closePanel = async (opened: Promise<unknown>, panel: any) => {
 }
 
 test('a reply draft survives closing and reopening /inbox, and its row stays held while the panel is closed', async () => {
-  createInbox(pi(), deps())
+  const inbox = createInbox(pi(), deps())
   const { ctx, components } = tuiCtx()
   await record({ kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] }, ctx)
   const first = await openInboxPanel(ctx, components)
@@ -439,6 +440,9 @@ test('a reply draft survives closing and reopening /inbox, and its row stays hel
   await settle()
   expect(state().heldRows).toEqual(state().ledger.items.map((i: { id: string }) => i.id))
 
+  await inbox.openPanel(ctx, w.clock)
+  inbox.closePanel(ctx)
+  await settle()
   const second = await openInboxPanel(ctx, components)
   second.panel.handleInput('t')
   await until(() => second.panel.render(80).join('\n').includes('draft kept'))
@@ -458,6 +462,7 @@ test('a reply draft in a panel still open when the session shuts down is saved f
   await call('session_shutdown', { type: 'session_shutdown' }, ctx)
   panel.dispose()
   await settle()
+  expect(state().shownSince).toBeNull()
   expect(Object.values(state().ui.drafts).map((d: any) => d.text)).toEqual(['draft kept'])
   expect(state().heldRows).toEqual(state().ledger.items.map((i: { id: string }) => i.id))
 })

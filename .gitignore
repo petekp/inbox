@@ -42,6 +42,3 @@ videos/public/music
 videos/public/icons
 
 .derived-data/
-
-# The agy host's build, which stays out of Git until the release pass covers agy
-antigravity/plugin/

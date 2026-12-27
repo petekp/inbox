@@ -8,7 +8,6 @@ import { WAITS_ON_YOU_MARK } from '../../core/view/help'
 import { DOT } from '../../core/view/rows'
 import { emptySession } from '../../core/view/session-files'
 import { sessionView } from '../../core/view/session-view'
-import { countsText, countsUnits } from '../../core/view/status-folds'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import { contrastRatio } from '../../core/view/tones'
 import type { ViewerLeases } from '../../types'
@@ -291,7 +290,7 @@ describe('Parity PR B', () => {
     ).toContain('Your draft is kept')
   })
 
-  test('Item 2 (PARITY 13): Status subject weight, counts colored marks, and PR unlisted split', () => {
+  test('Item 2 (PARITY 13): Status subject weight, the line that counts more open work, and PR unlisted split', () => {
     const now = 1_700_000_000_000
     const state = fixtureSession(now)
     if (!state.ledger.overview) throw new Error('Expected overview in fixture')
@@ -324,20 +323,11 @@ describe('Parity PR B', () => {
     const openMilestone = status.statusRows.find(r => r.kind === 'milestone' && r.id === 'm2')
     expect(openMilestone?.bold).toBe(true)
 
-    const countsRow = status.statusRows.find(r => r.kind === 'counts')
-    const sourceCounts = view.statusPage.rows.find(r => r.kind === 'counts')
-    if (!countsRow || sourceCounts?.kind !== 'counts') throw new Error('Expected counts row in Status')
-    expect(countsRow.title).toBe(countsText(sourceCounts.counts))
-    const expectedUnits = countsUnits(sourceCounts.counts)
-    expect(countsRow.countMarks.length).toBe(expectedUnits.flat().length)
-    const markUnits = countsRow.countMarks.filter(u => u.isMark)
-    expect(markUnits.length).toBe(sourceCounts.counts.length)
-    expect(markUnits[0]?.color).toBe(toneColor(sourceCounts.counts[0]?.tone ?? null))
-    for (const [index, unit] of countsRow.countMarks.entries()) {
-      if (!unit.isMark) continue
-      expect(countsRow.countMarks[index - 1]?.text.endsWith('\u00a0')).toBe(true)
-      expect(countsRow.countMarks[index + 1]?.text.startsWith('\u00a0')).toBe(true)
-    }
+    const openFold = status.statusRows.find(r => r.id === 'more-open-work')
+    expect(openFold?.title).toBe('6 more open')
+    expect(status.statusRows.some(r => r.id === 's-extra-0')).toBe(false)
+    const unfolded = projectStatus(view.statusPage, { folds: ['more-open-work'], collapsed: [] })
+    expect(unfolded.statusRows.filter(r => r.id.startsWith('s-extra-'))).toHaveLength(6)
 
     const pr = projectPrs(view, state.prViews, 'Claude', now)
     const block = pr.prLines.find(l => l.id === 'pr:acme/visor#31')

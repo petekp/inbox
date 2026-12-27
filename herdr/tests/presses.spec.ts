@@ -8,15 +8,13 @@ import { pendingResult } from '../../core/view/pressed'
 import { demoSession } from '../../core/view/demo'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { sessionView } from '../../core/view/session-view'
-import { NO_HOLDS, QUEUED_AFTER_MS, SETTLED_MS } from '../../core/view/timing'
+import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import type { ListInput } from '../../core/view/timing'
 import { button } from '../src/blocks'
-import type { Block, Button, RowBlock } from '../src/blocks'
-import { HOLD_MS } from '../src/block-glide'
+import type { Block, RowBlock } from '../src/blocks'
 import { tabBlocks } from '../src/draw'
 import { keyMove } from '../src/keys'
 import { HERDR_LOOK, applyEvents } from '../src/controller'
-import { readWakeAt } from '../../core/view/ui-controller-clock'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { SessionView } from '../../core/view/session-view'
 import { SENDING } from '../../core/view/unshown-press'
@@ -25,7 +23,6 @@ import { pressFileText } from '../../core/remote/herdr-press-write'
 import { readSession } from '../../core/remote/herdr-read'
 import { screenOf } from '../src/screen'
 import { timeLeftDraws, timeLeftShare } from '../src/time-left'
-import { SpentLeaves } from '../src/spent-leaves'
 import { AGENT, NOW, demoScreen, dismissedPr, lookPresses, uiOn } from './fixtures'
 import { outOn } from './queue-fixtures'
 
@@ -97,10 +94,10 @@ test('keys switch tabs, step rows, press a selected row’s hotkey, go back, ope
   expect(keyMove('j', tabs, blocks, null)).toEqual({ is: 'event', event: { type: 'step', by: 1, ids } })
   expect(keyMove('k', tabs, blocks, null)).toEqual({ is: 'event', event: { type: 'step', by: -1, ids } })
   const picked = tabBlocks(screen, uiOn('needsYou', { selected: ids[0]! }))
-  const hotkeyed = rowsOf(picked)
-    .find(r => r.isSelected)!
-    .buttons.find(b => b.hotkey !== null)!
-  expect(keyMove(hotkeyed.hotkey!, tabs, picked, null)).toEqual({ is: 'press', button: hotkeyed })
+  const pickedRow = rowsOf(picked).find(r => r.isSelected)!
+  const hotkeyed = pickedRow.buttons.find(b => b.hotkey !== null)!
+  const pressed = { is: 'press' as const, button: hotkeyed, rowId: pickedRow.id }
+  expect(keyMove(hotkeyed.hotkey!, tabs, picked, null)).toEqual(pressed)
   expect(keyMove('escape', tabs, blocks, null)).toEqual({ is: 'leave' })
   expect(keyMove('backspace', tabs, blocks, null)).toEqual({ is: 'back' })
   expect(keyMove('?', tabs, blocks, null)).toEqual({ is: 'help' })
@@ -196,7 +193,7 @@ test('an Undo whose press is still out when its time ends stays drawn out in its
   expect(undoOf(drawOuts(blocks, [], {}), 'd8')?.isSpent).toBe(true)
 })
 
-test('a settled answer keeps its spent Cancel until its message has waited for the agent past Cancel’s end, then fades it out before its place closes however late its leave first draws, and the look draws again then', () => {
+test('a settled answer keeps the place of its spent Cancel for as long as its message waits for the agent', () => {
   const at = NOW - SETTLED_MS - 500
   const s = demoSession(NOW, AGENT)
   const item = s.ledger.items.find(i => i.id === 'd11')!
@@ -221,30 +218,21 @@ test('a settled answer keeps its spent Cancel until its message has waited for t
       lookPresses(read, holds, now),
     )
   }
-  const formOf = (b: Button) => (b.leftAt !== undefined ? 'leaving ' : b.isSpent ? 'spent ' : '')
   const queued = { state: 'queued' as const, message: 'Pinch' }
-  const placeEndsAt = at + SETTLED_MS + QUEUED_AFTER_MS
-  for (const leaveDrawnAt of [placeEndsAt, placeEndsAt + 200]) {
-    const leaves = new SpentLeaves()
-    const drawn = (delivery: Delivery, now: number) => {
-      const screen = screenAt(delivery, now)
-      const blocks = screen.is === 'inbox' ? leaves.drew(screen.blocks, now, false) : []
-      const row = rowsOf(blocks).find(r => r.id === 'd11')
-      return [row?.settled?.label, row?.buttons.map(b => `${formOf(b)}${b.label}`)]
-    }
-    const held = drawn({ state: 'held', message: 'Pinch', until: at + SETTLED_MS, by: null }, NOW)
-    const queuedAt = [NOW, leaveDrawnAt, leaveDrawnAt + HOLD_MS - 1, leaveDrawnAt + HOLD_MS]
-    expect([held, ...queuedAt.map(now => drawn(queued, now))]).toEqual([
-      ['Sending: Pinch', ['spent Cancel']],
-      ['Queued: Pinch', ['spent Cancel']],
-      ['Queued: Pinch', ['leaving Cancel']],
-      ['Queued: Pinch', ['leaving Cancel']],
-      ['Queued: Pinch', []],
-    ])
+  const drawn = (delivery: Delivery, now: number) => {
+    const screen = screenAt(delivery, now)
+    const row = rowsOf(screen.is === 'inbox' ? screen.blocks : []).find(r => r.id === 'd11')
+    return [row?.settled?.label, row?.buttons.map(b => `${b.isSpent ? 'spent ' : ''}${b.label}`)]
   }
-  const ui = freshUi(HERDR_LOOK)
-  const released = screenAt(queued, NOW)
-  expect(released.is === 'inbox' && readWakeAt(ui, released.view, placeEndsAt - 1)).toBe(placeEndsAt)
+  expect([
+    drawn({ state: 'held', message: 'Pinch', until: at + SETTLED_MS, by: null }, NOW),
+    drawn(queued, NOW),
+    drawn(queued, NOW + 60_000),
+  ]).toEqual([
+    ['Sending: Pinch', ['spent Cancel']],
+    ['Queued: Pinch', ['spent Cancel']],
+    ['Queued: Pinch', ['spent Cancel']],
+  ])
 })
 
 test('u presses a dismissed PR’s Undo, which runs out with the settle window', () => {
@@ -263,7 +251,7 @@ test('a dismissed PR’s Undo whose press is still out when its time ends stays 
   const out = outOn(prMarkId(ref), { action: 'pr-undo', label: 'Undo' })
   const kept = drawOuts(dismissedPr(ref, at, [prMarkId(ref)]).blocks, [out], {})
   expect(undoOf(kept, prMarkId(ref))).toMatchObject({ label: 'Undo', isOut: true })
-  expect(undoOf(dismissedPr(ref, at).blocks, prMarkId(ref))).toBeUndefined()
+  expect(undoOf(dismissedPr(ref, at).blocks, prMarkId(ref))).toMatchObject({ label: 'Undo', isSpent: true })
 })
 
 test('an Undo’s fill shows the whole of its time at the start, half in the middle, and none at the end or after', () => {

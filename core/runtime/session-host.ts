@@ -192,6 +192,8 @@ export type CatchUpReply =
   | { kind: 'failed'; heard: HeardCall | null }
   /** There is no conversation to read, so the pending exchanges run instead. */
   | { kind: 'unreadable' }
+  | { kind: 'superseded' }
+  | { kind: 'deferred' }
 
 export type UpdateHost<S extends Session> = Pick<SessionHost<S>, 'now' | 'read' | 'update' | 'exclusive' | 'ask'> & {
   /** The host's names, which the ledger call's system text uses. */
@@ -204,9 +206,11 @@ export type UpdateHost<S extends Session> = Pick<SessionHost<S>, 'now' | 'read' 
   asksBelow?(): Promise<readonly AskBelow[]>
   /**
    * Has the inbox model read the whole conversation, and returns its answer for `runUpdates` to apply. Absent when
-   * the host cannot read the conversation.
+   * the host cannot read the conversation. Check `canAsk` after reading, before sending a transcript that may include a new turn.
    */
-  catchUp?(s: S): Promise<CatchUpReply>
+  catchUp?(s: S, canAsk: () => Promise<boolean>): Promise<CatchUpReply>
+  /** The host can stop a history read at the start of a running turn. */
+  canReadBeforeTurn?: boolean
   /**
    * Runs `fn` once the session's earlier Status calls have finished, so each reads the Status the one before
    * wrote. The wait is for Status calls only: the lock and the ledger calls never queue behind it.
@@ -233,7 +237,9 @@ export async function askOverConversation(
   s: Session,
   screen: string,
   conversation: string | null,
+  canAsk?: () => Promise<boolean>,
 ): Promise<CatchUpReply> {
+  if (canAsk && !(await canAsk())) return { kind: 'superseded' }
   if (!conversation) return { kind: 'unreadable' }
   const prompt = transcriptCatchUpPrompt(s.ledger, screen, conversation)
   const heard = await heardCall(host.ask, prompt, systemText(names), CATCH_UP_CALL, () => host.now())
@@ -290,9 +296,11 @@ export async function reconcileUpdateStatus<S extends Session>(
 export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promise<void> {
   let canCatchUp = host.catchUp !== undefined
   const wantsCatchUp = (s: S) => canCatchUp && needsCatchUp(s)
-  const hasWork = (s: S) => s.pending.length > 0 || wantsCatchUp(s)
+  let beforeTurn = host.canReadBeforeTurn
+  const canRead = (s: S) => !s.presence.isTurnRunning || beforeTurn === true
+  const hasWork = (s: S) => (wantsCatchUp(s) ? canRead(s) : s.pending.length > 0)
   const writing: Promise<void>[] = []
-  /** Runs the Status call for an applied update, once the session's earlier Status calls have finished. A run that cannot catch up lets its answer clear a saved failure. */
+  /** A host that cannot catch up lets an ordinary Status answer clear a saved failure. */
   const writeStatus = (after: S, call: StatusCall, tasks: HostTask[]) =>
     host.inOrder(async () =>
       askAndWriteStatus(
@@ -309,19 +317,42 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
     else writing.push(settled)
   }
   const paged = (s: S) => (host.previews ? withPreviewPages(s, host.previews.place) : s)
+  let work = hasWork(await host.read())
+  if (!work) return
   const isDelegate = (await host.delegate().catch(() => null)) !== null
   const readBelow = async (): Promise<readonly AskBelow[]> =>
     isDelegate || !host.asksBelow ? [] : host.asksBelow().catch(() => [])
   try {
-    while (hasWork(await host.read())) {
+    while (work) {
       const held = await host.exclusive(async () => {
+        let needsCleanup = true
         try {
           for (;;) {
-            const s = await host.update(x => ({ ...x, presence: { ...x.presence, isUpdating: hasWork(x) } }))
-            if (!hasWork(s)) break
-            if (wantsCatchUp(s)) {
+            const s = await host.update(x => {
+              const active = hasWork(x)
+              return active === x.presence.isUpdating ? x : { ...x, presence: { ...x.presence, isUpdating: active } }
+            })
+            if (!hasWork(s)) {
+              needsCleanup = false
+              break
+            }
+            if (host.catchUp && wantsCatchUp(s)) {
               const askedAt = await host.now()
-              const reply = await host.catchUp!(s).catch((): CatchUpReply => ({ kind: 'failed', heard: null }))
+              const canAsk = async () => {
+                const current = await host.read()
+                return (
+                  current.presence.isTurnRunning === s.presence.isTurnRunning &&
+                  current.presence.turnsStarted === s.presence.turnsStarted &&
+                  wantsCatchUp(current)
+                )
+              }
+              const reply = await host.catchUp(s, canAsk).catch((): CatchUpReply => ({ kind: 'failed', heard: null }))
+              if (reply.kind === 'deferred') {
+                if (!s.presence.isTurnRunning) return 'stop' as const
+                beforeTurn = false
+                continue
+              }
+              if (reply.kind === 'superseded') continue
               if (reply.kind === 'unreadable') {
                 canCatchUp = false
                 await host.update(x => ({ ...x, presence: { ...x.presence, isConversationUnreadable: true } }))
@@ -401,10 +432,14 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
             if (after.pending[0]?.failed && !next.failed) return 'stop' as const
           }
         } finally {
-          await host.update(x => ({ ...x, presence: { ...x.presence, isUpdating: false } }))
+          if (needsCleanup)
+            await host.update(x =>
+              x.presence.isUpdating ? { ...x, presence: { ...x.presence, isUpdating: false } } : x,
+            )
         }
       })
       if (!held.acquired || held.value === 'stop') return
+      work = hasWork(await host.read())
     }
   } finally {
     await Promise.all(writing)

@@ -87,6 +87,8 @@ export type PaneBase = {
   Markdown: PaneElements['Markdown']
   Input: ElementConstructor<InputProps> | null
   look: ModLook
+  /** The Claude Code release the session runs, or '' when it cannot be told. */
+  release: string
   isNarrowDesktop: boolean
   isAgeInSide: boolean
   isAgeDropped: boolean
@@ -193,4 +195,4 @@ export type PaneStatusGoalCtx = PaneBase & PaneStatusLines & PaneRowLines & Pane
 export type PaneStatusCtx = PaneClient &
   PaneStatusGoalCtx &
   Pick<PaneAskTabs, 'emptyState'> &
-  Pick<PaneRowParts, 'sections' | 'section' | 'foldRow' | 'foldButton' | 'desktopFoldLinesOf'>
+  Pick<PaneRowParts, 'sections' | 'section' | 'foldRow' | 'foldButton'>

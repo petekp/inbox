@@ -35,9 +35,9 @@ export async function undoRegrows(context: TestContext, undoAfterFaintMs: number
       await settle()
       await after(leaveFaintMs(1) + undoAfterFaintMs)
       const shownOf = (el: HTMLElement) => opacityNow(fades.findLast(f => f.el === el)) ?? 1
-      const undo = entry().querySelector<HTMLElement>('.row.settled .key.undo')
-      if (!undo) throw new Error('the settled form draws no Undo')
-      const shown = shownOf(undo)
+      const result = entry().querySelector<HTMLElement>('.row.settled .settled-result')
+      if (!result) throw new Error('the settled form draws no result')
+      const shown = shownOf(result)
       const undoneAt = Date.now()
       buttonOf(entry(), 'Undo').click()
       await settle()

@@ -2,29 +2,32 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { withChild } from '../core/domain/status-children'
-import { statusListRows } from '../core/view/status-folds'
+import { everyStatusRow } from '../core/view/status-folds'
 import type { SessionStatus } from '../types'
 import { after, page } from './status-helpers'
 import { DONE_WORK, withGoal } from './status-repeats-fixtures'
 
-test('an open milestone over a done subject named alike draws that subject without its name while new, ahead of the named fold, and drops it once seen, even alone', () => {
-  const finished = (lines: string, look: number) => ({
-    ...after(withGoal(), `SERVES: s2 | m3\nSERVES: s3 | m3\n${lines}`, 30),
-    lastLookAt: look,
+test('an open milestone over a done subject named alike keeps its own row, and the subject sits in the fold of finished work under its own name while new, and leaves the page once seen', () => {
+  const finished = (lookAt: number) => ({
+    ...after(after(withGoal(), 'SERVES: s3 | m3\nDONE: s2 | script recorded', 30), DONE_WORK, 35),
+    lastLookAt: lookAt,
   })
-  const rowsOf = (o: SessionStatus) => page(o, 50).goal?.milestones.find(m => m.id === 'm3')?.rows ?? []
-  const fresh = page({ ...after(finished('DONE: s2 | script recorded', 20), DONE_WORK, 35), lastLookAt: 20 }, 50)
-  const m = fresh.goal?.milestones.find(x => x.id === 'm3')
+  const fresh = page(finished(20), 50)
+  const seen = page(finished(40), 50)
+  const demoRows = (p: ReturnType<typeof page>) =>
+    everyStatusRow(p).filter(r => r.kind === 'subject' && r.name === 'Demo script')
 
-  expect(m).toMatchObject({ name: 'Demo script', subject: null })
-  expect(m?.rows.find(r => r.id === 's2')).toMatchObject({ kind: 'subject', name: 'script recorded', text: null })
-  expect(m?.rows.flatMap(r => (r.kind === 'fold' ? [r.text] : []))).toEqual(['Done: Voice over'])
-  expect(statusListRows(fresh).filter(r => r.kind === 'subject' && r.name === 'Demo script')).toHaveLength(0)
-  expect(rowsOf(finished('DONE: s2 | script recorded', 40))).toMatchObject([{ kind: 'subject', id: 's3' }])
-  expect(rowsOf(finished('DONE: s2 | Demo script', 20)).map(r => r.id)).toEqual(['s3', 's2'])
+  for (const p of [fresh, seen])
+    expect(p.goal?.milestones.find(x => x.id === 'm3')).toMatchObject({
+      name: 'Demo script',
+      subject: null,
+      rows: [{ kind: 'subject', id: 's3' }],
+    })
+  expect(demoRows(fresh)).toMatchObject([{ id: 's2', text: 'script recorded' }])
+  expect(demoRows(seen)).toEqual([])
 })
 
-test('an open milestone’s new repeats keep each delegate row once, a new repeat that says nothing more keeps its name, and a done milestone’s subjects named alike keep their names', () => {
+test('finished work keeps each delegate row once in the fold of finished work, and a finished subject whose text only repeats its name draws its name alone', () => {
   const child = (ref: string, endedAt: number) => ({
     ref,
     kind: 'subagent' as const,
@@ -40,50 +43,17 @@ test('an open milestone’s new repeats keep each delegate row once, a new repea
         after(withChild(last, child(ref, 36), 36), `LINK: c${o.nextChildId + n} | ${subject}`, 36),
       o,
     )
-  const base = after(
-    after(withGoal(), 'SERVES: s2 | m3\nSERVES: s3 | m3\nDONE: s2 | script recorded', 30),
-    DONE_WORK,
-    35,
-  )
-  const withDelegates = {
-    ...linkedTo(base, [
-      ['a', 's2'],
-      ['b', 's4'],
-    ]),
-    lastLookAt: 20,
-  }
-  const ids = statusListRows(page(withDelegates, 50)).map(r => r.id)
-  const countOf = (id: string) => ids.filter(x => x === id).length
+  const recorded = after(withGoal(), 'SERVES: s2 | m3\nSERVES: s3 | m3\nDONE: s2 | script recorded', 30)
+  const pairs: [string, string][] = [
+    ['a', 's2'],
+    ['b', 's4'],
+  ]
+  const withDelegates = { ...linkedTo(after(recorded, DONE_WORK, 35), pairs), lastLookAt: 20 }
+  const repeated = after(withGoal(), 'SERVES: s2 | m3\nSERVES: s3 | m3\nDONE: s2 | Demo script', 35)
+  const bare = { ...linkedTo(repeated, [['a', 's2']]), lastLookAt: 20 }
+  const rowsNamed = (o: SessionStatus, id: string) => everyStatusRow(page(o, 50)).filter(r => r.id === id)
 
-  expect([countOf('c1'), countOf('c2'), countOf('s2')]).toEqual([1, 1, 1])
-  const bare = {
-    ...linkedTo(after(withGoal(), 'SERVES: s2 | m3\nSERVES: s3 | m3\nDONE: s2 | Demo script', 35), [['a', 's2']]),
-    lastLookAt: 20,
-  }
-  const bareRows = page(bare, 50).goal?.milestones.find(m => m.id === 'm3')?.rows ?? []
-  expect(bareRows.filter(r => r.id === 'c1')).toHaveLength(1)
-  expect(bareRows.find(r => r.id === 's2')).toMatchObject({ kind: 'subject', name: 'Demo script', text: null })
-
-  const three = {
-    ...after(
-      base,
-      'NEW: done | Demo script cut | trimmed\nSERVES: s6 | m3\nNEW: done | Demo script final | approved\nSERVES: s7 | m3',
-      36,
-    ),
-    lastLookAt: 20,
-  }
-  const threeRows = page(three, 50).goal?.milestones.find(m => m.id === 'm3')?.rows ?? []
-  expect(threeRows.flatMap(r => (r.kind === 'fold' ? [r.text] : []))).toEqual([
-    'Done: Demo script, Script outline, +1 more',
-  ])
-
-  const doneMilestone = {
-    ...after(base, 'NEW: done | Demo script cut | trimmed\nSERVES: s6 | m3\nDONE: m3 | approved', 36),
-    lastLookAt: 20,
-  }
-  const doneNames = (page(doneMilestone, 50).goal?.milestones.find(m => m.id === 'm3')?.rows ?? []).flatMap(r =>
-    r.kind === 'subject' ? [r.name] : [],
-  )
-  expect(doneNames).toContain('Demo script cut')
-  expect(doneNames).not.toContain('trimmed')
+  for (const id of ['c1', 'c2', 's2']) expect(rowsNamed(withDelegates, id)).toHaveLength(1)
+  expect(rowsNamed(bare, 'c1')).toHaveLength(1)
+  expect(rowsNamed(bare, 's2')).toMatchObject([{ kind: 'subject', name: 'Demo script', text: null }])
 })

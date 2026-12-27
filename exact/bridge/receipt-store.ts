@@ -1,10 +1,14 @@
-import { randomUUID } from 'node:crypto'
-import { readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
+import { readdir, readFile, stat, unlink } from 'node:fs/promises'
+import { mapFiles } from '../../core/runtime/file-batches'
+import { orderedKeys } from '../../core/runtime/session-host'
+import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import { join } from 'node:path'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { RowPress } from '../../core/domain/presses'
 import { pressFile } from '../../core/remote/herdr-press-file'
 import type { PrPress } from '../../core/view/pr-press'
+import { isFinalState } from '../client-view'
+import { isScopeId } from '../view-limits'
 import type { Result } from '../app.contract'
 import type { HostBinding } from './binding'
 
@@ -28,46 +32,29 @@ export type SavedReceipt = PreparedReceipt | RefusedReceipt
 export const RECEIPT_LIFETIME_MS = 24 * 60 * 60_000
 export const PRUNE_INTERVAL_MS = 5 * 60_000
 
-const locks = new Map<string, Promise<unknown>>()
+export const withReceiptLock = orderedKeys().run
 
-export function withReceiptLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
-  const previous = locks.get(id) ?? Promise.resolve()
-  const run = previous.catch(() => undefined).then(fn)
-  const tail = run.then(
-    () => undefined,
-    () => undefined,
-  )
-  locks.set(id, tail)
-  void tail.then(() => {
-    if (locks.get(id) === tail) locks.delete(id)
-  })
-  return run
-}
+export { atomicWritePrivateFile as atomicWrite }
 
-export const isFinalState = (state: Receipt['state']): boolean =>
-  state === 'confirmed' ||
-  state === 'stale' ||
-  state === 'failed' ||
-  state === 'cancelled' ||
-  state === 'refused' ||
-  state === 'expired'
+export { isFinalState }
 
 export async function pruneExpiredReceipts(dir: string, now = Date.now()): Promise<void> {
   const names = await readdir(dir).catch(() => [] as string[])
-  await Promise.all(
-    names.map(async name => {
-      if (!name.endsWith('.json')) return
+  await mapFiles(
+    names.filter(name => name.endsWith('.json')),
+    async name => {
       const id = name.slice(0, -'.json'.length)
       await withReceiptLock(id, async () => {
         const filePath = join(dir, name)
         try {
           const info = await stat(filePath)
           if (now - info.mtimeMs < RECEIPT_LIFETIME_MS) return
-          const saved = JSON.parse(await readFile(filePath, 'utf8')) as { state?: Receipt['state'] }
-          if (saved.state && isFinalState(saved.state)) await unlink(filePath).catch(() => undefined)
+          const saved = JSON.parse(await readFile(filePath, 'utf8')) as SavedReceipt
+          if (isFinalState(saved.state)) await unlink(filePath).catch(() => undefined)
+          else await storedReceipt(filePath, saved, now, info.mtimeMs)
         } catch {}
       })
-    }),
+    },
   )
 }
 
@@ -79,6 +66,24 @@ export function commandIssuedAt(saved: PreparedReceipt): number | null {
 
 export function publicReceipt(saved: Receipt): Receipt {
   return { ok: saved.ok, id: saved.id, state: saved.state, error: saved.error }
+}
+
+export async function storedReceipt(
+  path: string,
+  saved: SavedReceipt,
+  now = Date.now(),
+  modifiedAt?: number,
+): Promise<Receipt> {
+  const interruptedGroup =
+    saved.state === 'unconfirmed' &&
+    'press' in saved &&
+    saved.press.action === 'resume' &&
+    !saved.sent &&
+    isScopeId(saved.session)
+  if (!interruptedGroup) return publicReceipt(saved)
+  const started = saved.submittedAt ?? modifiedAt ?? (await stat(path)).mtimeMs
+  if (now - started < RECEIPT_LIFETIME_MS) return publicReceipt(saved)
+  return saveOutcome(path, saved, { ...saved, ok: false, state: 'expired' })
 }
 
 export function pendingReceipt(saved: PreparedReceipt): Receipt {
@@ -93,13 +98,8 @@ export function pendingReceipt(saved: PreparedReceipt): Receipt {
     : publicReceipt(saved)
 }
 
-export async function atomicWrite(path: string, text: string): Promise<void> {
-  const temporary = `${path}.${randomUUID()}.tmp`
-  try {
-    await writeFile(temporary, text, { mode: 0o600 })
-    await rename(temporary, path)
-  } catch (error) {
-    await unlink(temporary).catch(() => undefined)
-    throw error
-  }
+export async function saveOutcome(path: string, previous: SavedReceipt, next: SavedReceipt): Promise<Receipt> {
+  const changed = previous.state !== next.state || previous.ok !== next.ok || previous.error !== next.error
+  if (changed) await atomicWritePrivateFile(path, JSON.stringify(next))
+  return publicReceipt(next)
 }

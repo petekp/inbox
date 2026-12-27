@@ -1,4 +1,5 @@
-import type { SessionKey } from '../../core/domain/session-tree'
+import { resolveScope, type Scope, type SessionKey, type SessionTree } from '../../core/domain/session-tree'
+import type { CachedSession } from './cached-session'
 import type { ReadHooks } from './entry-reads'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
 import type { Place } from './place'
@@ -13,6 +14,11 @@ const SCOPED_REFRESH_MS = 3_000
 /** The one key of `refreshes`: a refresh reads every session. */
 const EVERY_SESSION = 'every-session'
 
+/** A page's lists of several sessions' rows, with the sessions Herdr lists. */
+type ListPages = Record<'shown' | 'under', { list: ScopedList; scope: Scope } | null> & {
+  sessions: { tree: SessionTree }
+}
+
 /** What the look does as a list changes, and as its sessions are read in the task of `cx`. */
 type ScopeHooks = Partial<Pick<ListHost, 'onField' | 'onMoved' | 'onRefused'>> & {
   readHooks?(cx: ScopeContext): ReadHooks
@@ -22,7 +28,7 @@ type ScopeHooks = Partial<Pick<ListHost, 'onField' | 'onMoved' | 'onRefused'>> &
   store?: SessionStore
 }
 
-/** The sessions Herdr lists, reread every 3 seconds, and the lists that show them: All's, and one for each coordinator. */
+/** The sessions Herdr lists, reread every 3 seconds, and the lists that show them: All's, and one for each session's page. */
 export class ScopeController implements ListHost {
   readonly provider: HerdrProvider
   readonly presses = { nextId: 1 }
@@ -47,11 +53,44 @@ export class ScopeController implements ListHost {
     })
   }
 
-  /** The rows of the sessions that session `rootKey` runs. */
+  /** The rows of other sessions on the page of session `rootKey`. */
   runBy(rootKey: SessionKey): ScopedList {
     const list = this.runs.get(rootKey) ?? new ScopedList(this)
     this.runs.set(rootKey, list)
     return list
+  }
+
+  dropClosed(pages: ReadonlySet<SessionKey | null>): void {
+    for (const [key, list] of this.runs) {
+      if (pages.has(key) || this.provider.entryOf(key)) continue
+      const inUse = list.typing !== null || list.drafts.size > 0 || list.sentReplies.hasPending()
+      if (!inUse) {
+        list.settled.leave()
+        this.runs.delete(key)
+      }
+    }
+  }
+
+  /** The lists that `pages` show, and the sessions whose rows each draws. A session's page draws its own itself. */
+  private shownOn({ shown, under, sessions }: ListPages): { list: ScopedList; entries: CachedSession[] }[] {
+    return [shown, under].flatMap(rows => {
+      if (rows === null) return []
+      const { list, scope } = rows
+      const ownKey = scope.kind === 'fleet' ? scope.rootKey : null
+      const keys = resolveScope(sessions.tree, scope).flatMap(s => (s.sessionKey === ownKey ? [] : [s.sessionKey]))
+      const { needsYou, findings } = list.drawn.nextByTab
+      const every = new Set([...keys, ...[needsYou, findings].flatMap(next => next?.sessionKey ?? [])])
+      return [{ list, entries: [...every].flatMap(key => this.provider.entryOf(key) ?? []) }]
+    })
+  }
+
+  /** Runs one part of the work that the lists on `pages` need before their next draw. Gives whether it ran one. */
+  preparePart(pages: ListPages, cx: ScopeContext): boolean {
+    if (this.provider.summarizePressed()) return true
+    const shown = this.shownOn(pages)
+    for (const list of this.lists) if (!shown.some(s => s.list === list)) list.settled.leave()
+
+    return shown.some(({ list, entries }) => list.settled.buildPart(entries, cx))
   }
 
   onField(isMove: boolean): void {

@@ -1,6 +1,7 @@
 import './gpui-stand-in'
-import { beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, test } from 'bun:test'
 
+import { ALL_FORM } from '../src/all-form'
 import { isKeyStop } from '../src/blocks'
 import { GIVE_UP_MS } from '../src/out'
 import {
@@ -34,9 +35,18 @@ const { framesOf } = await import('./frames')
 const { spacesOf } = await import('../src/paint-gaps')
 const { edgesOf } = await import('./box-edges')
 
-beforeEach(startedAfresh)
+beforeEach(() => {
+  startedAfresh()
+  ALL_FORM.shown = 'cards'
+})
+
+afterEach(() => {
+  ALL_FORM.shown = 'list'
+})
 
 const headerId = (a: Agent) => `card ${keyOf(a)}`
+const moreIn = (panel: Panel, a: Agent) =>
+  panel.panel.blocks.flatMap(b => (b.kind === 'cardMore' && b.opens === keyOf(a) ? [b.text] : []))[0]
 const selectedOn = (panel: Panel) => panel.panel.scopes.all.selectedKey
 const stopIds = (panel: Panel) => panel.panel.blocks.filter(isKeyStop).map(b => b.id)
 const settledIds = (panel: Panel) => {
@@ -138,7 +148,9 @@ test('a row whose answer was not taken shows past the three rows once the person
   openByName(panel, LEAD)
   toAll(panel)
   panel.paint()
-  expect(rowIds()).not.toContain(answered)
+  expect(rowIds()).toHaveLength(4)
+  expect(rowIds().at(-1)).toBe(answered)
+  expect(moreIn(panel, WORKER)).toBe('4 more for you')
   later(GIVE_UP_MS)
   await reread(panel)
   panel.paint()

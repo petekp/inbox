@@ -1,5 +1,4 @@
-import { View } from 'gpui-kit'
-import type { Context, Element, FocusHandle } from 'gpui-kit'
+import { View, type Context, type Element, type FocusHandle } from 'gpui-kit'
 import {
   appHome,
   exec,
@@ -8,7 +7,6 @@ import {
   home,
   panes,
   readTextFile,
-  run,
   settings,
   spaces,
   terminals,
@@ -28,6 +26,7 @@ import { drawnFacts } from './drawn-facts'
 import type { ReadHooks } from './entry-reads'
 import { follow, type Followed, type PageFollowed } from './follow'
 import { CodexDaemonAnswers } from './codex-daemon'
+import { goToTerminal } from './go-there'
 import { KeyMoves } from './key-moves'
 import { CollapseSaves } from './collapse'
 import type { SessionPage, PagePane } from './session-page'
@@ -56,6 +55,7 @@ import { LookReports } from './look-reports'
 import { isPaneShown, isTabInFront, ownPaneId } from './status-look'
 import { checkingOf, startBackground } from './background'
 import { startPanelRequests } from './panel-requests'
+import { UsedTabs } from './used-tabs'
 import { labelOwnPanel } from './own-panel-label'
 import { OwnTab } from './own-tab'
 import { terminalRecordsOf } from './terminal-records'
@@ -92,7 +92,7 @@ export default class Inbox extends View implements PagePane {
   notice = new RefusalNotice()
   readonly steps = new PaneSteps({
     prepare: cx =>
-      this.scopes.provider.summarizePressed() ||
+      this.scopes.preparePart(this.shownNext, cx) ||
       this.shownNext.page.prepareForStep(cx) ||
       this.drawn.fetched.preparePart(Date.now()),
     workOut: (cx, isShort) => this.workOut(cx, isShort),
@@ -106,6 +106,7 @@ export default class Inbox extends View implements PagePane {
   })
   private readonly keyMoves = new KeyMoves(this)
   look = new LookReports()
+  usedTabs = new UsedTabs(herdr)
   codexDaemon = new CodexDaemonAnswers(herdrRun)
   collapses = new CollapseSaves()
   scroll: ListScroll | null = null
@@ -322,8 +323,8 @@ export default class Inbox extends View implements PagePane {
   /**
    * Holds the open field to the controller's: lets go of one it closed, giving the keys to the look, and opens the one
    * it opened, with its draft. The new field takes the keys on the person's own move, or when the look holds them.
-   * `isByPerson` says the person closed the field, rather than its row or its session's file going. `takesKeys` says
-   * whether the look takes the keys of a field that closes. Help covers a field, which then takes none.
+   * `isByPerson` says the person closed it, not its row or its session's file going. `takesKeys` says whether the look
+   * takes the keys of a field that closes.
    */
   syncInput(isMove: boolean, isByPerson = isMove, takesKeys = isByPerson || this.input?.hasKeys === true): void {
     const { page, fieldList: list, typing, isHelpShown } = this.pages
@@ -336,7 +337,7 @@ export default class Inbox extends View implements PagePane {
       this.isFieldLost = !isByPerson
       return void this.focus?.focus()
     }
-    // Herdr drops what a field's letters run once the view whose event opened it goes, as a row can.
+    // Herdr drops what a field's letters run once the view whose event opened it goes.
     if (this.steps.isInRow) {
       this.focus?.focus()
       if (isMove) this.replyDue = typing
@@ -346,12 +347,16 @@ export default class Inbox extends View implements PagePane {
       })
     }
     const hasKeys = !isHelpShown && (isMove || this.focus?.is_focused() === true)
-    const onEdit = () => void (this.isTypedOn = true)
+    const onEdit = () => {
+      this.isTypedOn = true
+      this.scroll?.showSelected()
+    }
     const hint = this.drawn.hints[typing]
     const { steps } = this
     this.input = openField({ rowId: typing, page, list, hint, onEdit, steps }, hasKeys, focusedTerminal)
     this.replyDue = null
     if (hasKeys) this.input.state.focus()
+    if (isMove) this.scroll?.showSelected()
   }
 
   /** Whether the field is not this page's. */
@@ -443,9 +448,7 @@ export default class Inbox extends View implements PagePane {
         hereIo,
         isAll: by.isAll,
       })
-      const { list: all, under } = this.pages
-      if (list !== all && list !== under?.list) list.leave()
-      return
+      return this.pages.leaveUnshown(list)
     }
     if (does.is === 'focusTerminal') return this.focusTerminal(page.entry?.terminal)
     if (does.is === 'copy') return page.queue.copies.copy(does, cx)
@@ -480,10 +483,10 @@ export default class Inbox extends View implements PagePane {
     if (!this.keyMoves.run(drawn, key, typing, cx)) this.isTypedOn ||= typing !== null
   }
 
-  /** Gives focus to `terminal`, or the terminal the last finished draw followed. */
+  /** Goes to `terminal`, or the terminal the last finished draw followed. */
   focusTerminal(terminal?: string): void {
     const target = terminal ?? this.drawn.terminal
-    if (target) run('pane.focus', { terminal: target })
+    if (target) goToTerminal(herdr, target)
   }
 
   /** What a press's opens and copies in the look that shows several sessions run with, on the clipboard of `cx`. */

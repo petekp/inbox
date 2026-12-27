@@ -1,4 +1,6 @@
 import type { Item, Session } from '../../types'
+import { mapFiles } from './file-batches'
+import { rememberRecent } from './recent'
 import { answersInFlight } from '../domain/last-actions'
 import type { ClientId } from '../domain/client-features'
 import { answerIndex, bestEarlier, earlierOf, rankedEarlier } from '../domain/earlier-answers'
@@ -8,6 +10,7 @@ import {
   historyDocs,
   historyFileName,
   historyStart,
+  HISTORY_KEEP_MS,
   isEarlierShown,
   isHistoryChanged,
   mayReuseEarlier,
@@ -19,12 +22,12 @@ import type { HistoryFile } from '../domain/question-history'
 
 /**
  * The file calls the question history makes, which each host supplies: the mod through `$.fs`, Codex and omp through
- * `node:fs`. `list` answers [] for a missing folder, `read` rejects for a missing file, and `write` makes the folders
+ * `node:fs`. `list` answers [] for a missing folder, `read` returns null for a missing file, and `write` makes the folders
  * it needs and replaces the whole file.
  */
 export type HistoryFs = {
   list: (folder: string) => Promise<{ name: string; mtimeMs: number }[]>
-  read: (path: string) => Promise<string>
+  read: (path: string) => Promise<string | null>
   write: (path: string, text: string) => Promise<void>
 }
 
@@ -36,20 +39,27 @@ export type HistoryPlace = {
   keptSessions: () => Promise<{ id: string; session: Session }[]>
 }
 
-type Cache = {
-  files: Map<string, { mtimeMs: number; file: HistoryFile | null }>
-  index: { said: string; index: AnswerIndex } | null
-  isSeeded: boolean
+type SearchFile = { mtimeMs: number; created: number; docs: AnswerDoc[] }
+type History = {
+  files: Map<string, SearchFile>
+  start: number
+  readAt: number
+  validThrough: number
+  index?: AnswerIndex
 }
+type Cache = {
+  history?: History
+  reading?: Promise<History>
+  seed?: Promise<void>
+  repos: Map<string, Promise<string | null>>
+}
+const caches = new WeakMap<HistoryPlace, Cache>()
 
-const caches = new Map<string, Cache>()
-const repos = new Map<string, Promise<string | null>>()
-
-function cacheOf(folder: string): Cache {
-  const known = caches.get(folder)
+function cacheOf(place: HistoryPlace): Cache {
+  const known = caches.get(place)
   if (known) return known
-  const made: Cache = { files: new Map(), index: null, isSeeded: false }
-  caches.set(folder, made)
+  const made: Cache = { repos: new Map() }
+  caches.set(place, made)
   return made
 }
 
@@ -61,33 +71,53 @@ const parsed = (text: string): HistoryFile | null => {
   }
 }
 
-/** Every history file, reading again only the files whose time changed since this process last read them. */
-async function readHistory(place: Pick<HistoryPlace, 'fs' | 'folder'>): Promise<HistoryFile[]> {
-  const cache = cacheOf(place.folder)
+async function scan(place: HistoryPlace, previous: History | undefined, now: number): Promise<History> {
   const listed = (await place.fs.list(place.folder)).filter(e => e.name.endsWith('.json'))
-  const names = new Set(listed.map(e => e.name))
-  for (const name of cache.files.keys()) if (!names.has(name)) cache.files.delete(name)
-  await Promise.all(
-    listed.map(async e => {
-      if (cache.files.get(e.name)?.mtimeMs === e.mtimeMs) return
-      const text = await place.fs.read(`${place.folder}/${e.name}`).catch(() => null)
-      cache.files.set(e.name, { mtimeMs: e.mtimeMs, file: text === null ? null : parsed(text) })
-    }),
-  )
-
-  return [...cache.files.values()].flatMap(x => (x.file ? [x.file] : []))
+  const current = previous && now >= previous.readAt ? previous : undefined
+  const unchanged =
+    current &&
+    now <= current.validThrough &&
+    current.files.size === listed.length &&
+    listed.every(e => current.files.get(e.name)?.mtimeMs === e.mtimeMs)
+  if (unchanged) return current
+  const entries = await mapFiles(listed, async ({ name, mtimeMs }) => {
+    const cached = current?.files.get(name)
+    if (current && cached?.mtimeMs === mtimeMs) {
+      if (now <= current.validThrough) return [name, cached] as const
+      const docs = cached.docs.filter(d => now - d.at <= HISTORY_KEEP_MS)
+      return [name, { ...cached, docs }] as const
+    }
+    const text = await place.fs.read(`${place.folder}/${name}`).catch(() => null)
+    const file = text === null ? null : parsed(text)
+    if (!file) return null
+    return [name, { mtimeMs, created: file.created, docs: historyDocs([file], now) }] as const
+  })
+  const files = new Map(entries.filter(x => x !== null))
+  let validThrough = Infinity
+  for (const file of files.values())
+    for (const doc of file.docs) validThrough = Math.min(validThrough, doc.at + HISTORY_KEEP_MS)
+  return { files, start: historyStart([...files.values()], now), readAt: now, validThrough }
 }
 
-const DAY_MS = 24 * 60 * 60_000
+async function readHistory(place: HistoryPlace, now: number): Promise<History> {
+  const cache = cacheOf(place)
+  if (cache.reading) {
+    const shared = await cache.reading
+    if (now >= shared.readAt && now <= shared.validThrough) return shared
+  }
+  const reading = scan(place, cache.history, now)
+  cache.reading = reading
+  try {
+    const history = await reading
+    if (cache.reading === reading) cache.history = history
+    return history
+  } finally {
+    if (cache.reading === reading) cache.reading = undefined
+  }
+}
 
-function indexOf(place: Pick<HistoryPlace, 'folder'>, files: HistoryFile[], now: number): AnswerIndex {
-  const cache = cacheOf(place.folder)
-  const fileTimes = [...cache.files.entries()].map(([name, x]) => `${name}@${x.mtimeMs}`)
-  const said = [Math.floor(now / DAY_MS), ...fileTimes].join('|')
-  if (cache.index?.said === said) return cache.index.index
-  const index = answerIndex(historyDocs(files, now))
-  cache.index = { said, index }
-  return index
+function indexOf(history: History): AnswerIndex {
+  return (history.index ??= answerIndex([...history.files.values()].flatMap(file => file.docs)))
 }
 
 const parentOf = (path: string) => path.replace(/\/+[^/]*\/*$/, '') || '/'
@@ -108,11 +138,12 @@ function resolved(from: string, to: string): string {
  * The name of the repository holding `folder`, from its Git common directory, so a worktree reads as its repository.
  * Null outside a repository.
  */
-function repoName(fs: Pick<HistoryFs, 'read'>, folder: string): Promise<string | null> {
+function repoName(place: HistoryPlace, folder: string): Promise<string | null> {
+  const { repos } = cacheOf(place)
   const known = repos.get(folder)
   if (known) return known
-  const found = findRepo(fs, folder).catch(() => null)
-  repos.set(folder, found)
+  const found = findRepo(place.fs, folder).catch(() => null)
+  rememberRecent(repos, folder, found)
   return found
 }
 
@@ -137,31 +168,48 @@ async function findRepo(fs: Pick<HistoryFs, 'read'>, folder: string): Promise<st
   return null
 }
 
-async function writeHistory(place: HistoryPlace, id: string, s: Session, now: number): Promise<void> {
-  const path = `${place.folder}/${historyFileName(place.host, id)}`
-  const previous = parsed(await place.fs.read(path).catch(() => ''))
+async function writeHistory(place: HistoryPlace, id: string, s: Session, now: number, isSeed = false): Promise<void> {
+  const name = historyFileName(place.host, id)
+  const path = `${place.folder}/${name}`
+  const text = await place.fs.read(path)
+  const previous = text === null ? null : parsed(text)
+  if (text !== null && (isSeed || !previous || previous.session !== id || previous.host !== place.host)) return
   const isNothingToWrite = !previous && !s.ledger.closed.some(c => c.item?.kind === 'question')
   if (isNothingToWrite) return
-  const repo = s.place?.folder ? await repoName(place.fs, s.place.folder) : null
+  const repo = s.place?.folder ? await repoName(place, s.place.folder) : null
   const isReuse = s.ledger.closed.some(c => mayReuseEarlier(c, s))
-  const index = isReuse ? indexOf(place, await readHistory(place), now) : null
+  const index = isReuse ? indexOf(await readHistory(place, now)) : null
   const listedFor = (item: Item) =>
     index ? rankedEarlier(index, item, answerKey(place.host, id, item.id), RECORD_MATCHES).map(m => m.doc) : []
   const next = questionHistory(previous, s, { host: place.host, session: id, repo }, now, listedFor)
-  if (isHistoryChanged(previous, next)) await place.fs.write(path, JSON.stringify(next))
+  if (!isHistoryChanged(previous, next)) return
+  await place.fs.write(path, JSON.stringify(next))
+  const cache = cacheOf(place)
+  cache.reading = undefined
+  if (cache.history?.files.has(name)) {
+    const files = new Map(cache.history.files)
+    files.delete(name)
+    cache.history = { ...cache.history, files, index: undefined, start: historyStart([...files.values()], now) }
+  }
 }
 
 /** On the host's first history step in this process, writes the files of its kept sessions if it has none yet. */
-async function seeded(place: HistoryPlace, now: number): Promise<void> {
-  const cache = cacheOf(place.folder)
-  if (cache.isSeeded) return
+function seeded(place: HistoryPlace, now: number): Promise<void> {
+  const cache = cacheOf(place)
+  return (cache.seed ??= seed(place, now).catch((error: unknown) => {
+    cache.seed = undefined
+    throw error
+  }))
+}
+
+async function seed(place: HistoryPlace, now: number) {
   const listed = await place.fs.list(place.folder)
-  if (!listed.some(e => e.name.startsWith(`${place.host}-`)))
-    for (const { id, session } of await place.keptSessions()) await writeHistory(place, id, session, now)
-  cache.isSeeded = true
+  if (listed.some(e => e.name.startsWith(`${place.host}-`))) return
+  for (const { id, session } of await place.keptSessions()) await writeHistory(place, id, session, now, true)
 }
 
 function addedQuestions(before: Session, after: Session): Session['ledger']['items'] {
+  if (before.ledger.items === after.ledger.items) return []
   const known = new Set([...before.ledger.items, ...before.ledger.closed].map(x => x.id))
 
   return after.ledger.items.filter(i => i.kind === 'question' && !i.earlier && !known.has(i.id))
@@ -175,7 +223,9 @@ const inFlightOf = (s: Session) => [...answersInFlight(s.ledger.closed, s)].join
  * history file may need writing.
  */
 function isAnswersChanged(before: Session, after: Session): boolean {
-  return before.ledger.closed !== after.ledger.closed || inFlightOf(before) !== inFlightOf(after)
+  if (before.ledger.closed !== after.ledger.closed) return true
+  if (before.sent === after.sent && before.lastActions === after.lastActions) return false
+  return inFlightOf(before) !== inFlightOf(after)
 }
 
 /**
@@ -186,27 +236,25 @@ export function isHistoryStepNeeded(before: Session, after: Session): boolean {
   return isAnswersChanged(before, after) || addedQuestions(before, after).length > 0
 }
 
-/**
- * The step each host runs on a session it is about to save, from `before`, the session as it was saved. It searches
- * the history once for each question the change added and stores the top match on the item as `earlier`. When the
- * change closed or reopened a question, or an answer's message reached the agent, it writes the session's history
- * file. A failed search leaves the session as it was changed, and a failed write keeps the matches: the history never
- * stops a save.
- */
+export type RecordAnswers = (saved: Session) => Promise<void>
+export type HistoryStep<S extends Session> = { session: S; record?: RecordAnswers }
+
+/** Tag new questions before saving. Only the host that committed the change can publish its answers. */
 export async function historyStep<S extends Session>(
   place: HistoryPlace | null,
   id: string,
   before: Session,
   after: S,
   now: number,
-): Promise<S> {
-  if (!place || !isHistoryStepNeeded(before, after)) return after
+): Promise<HistoryStep<S>> {
+  if (!place) return { session: after }
   const added = addedQuestions(before, after)
+  const record = isAnswersChanged(before, after)
+  if (!record && !added.length) return { session: after }
   await seeded(place, now).catch(() => undefined)
-  const tagged = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after
-  if (isAnswersChanged(before, after)) await writeHistory(place, id, tagged, now).catch(() => undefined)
-
-  return tagged
+  const session = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after
+  if (!record) return { session }
+  return { session, record: saved => writeHistory(place, id, saved, now).catch(() => undefined) }
 }
 
 async function withEarlier<S extends Session>(
@@ -216,9 +264,9 @@ async function withEarlier<S extends Session>(
   added: Session['ledger']['items'],
   now: number,
 ): Promise<S> {
-  const files = await readHistory(place)
-  const index = indexOf(place, files, now)
-  const isShown = isEarlierShown(historyStart(files, now), now)
+  const history = await readHistory(place, now)
+  const index = indexOf(history)
+  const isShown = isEarlierShown(history.start, now)
   const matches = new Map(
     added.flatMap(item => {
       const match = bestEarlier(index, item, answerKey(place.host, id, item.id))
@@ -226,7 +274,10 @@ async function withEarlier<S extends Session>(
     }),
   )
   if (matches.size === 0) return s
-  const items = s.ledger.items.map(i => (matches.has(i.id) ? { ...i, earlier: matches.get(i.id)! } : i))
+  const items = s.ledger.items.map(i => {
+    const earlier = matches.get(i.id)
+    return earlier ? { ...i, earlier } : i
+  })
 
   return { ...s, ledger: { ...s.ledger, items } }
 }
@@ -248,10 +299,10 @@ export async function recordMatches(
   if (!place || input.kind !== 'question' || ask === '') return []
   const options = Array.isArray(input.options) ? input.options.filter(o => typeof o === 'string') : []
   try {
-    const files = await readHistory(place)
-    if (now - historyStart(files, now) < ROW_MEASUREMENT_MS) return []
+    const history = await readHistory(place, now)
+    if (now - history.start < ROW_MEASUREMENT_MS) return []
 
-    return rankedEarlier(indexOf(place, files, now), { ask, options }, '', RECORD_MATCHES).map(m => m.doc)
+    return rankedEarlier(indexOf(history), { ask, options }, '', RECORD_MATCHES).map(m => m.doc)
   } catch {
     return []
   }

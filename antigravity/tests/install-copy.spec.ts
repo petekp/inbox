@@ -29,6 +29,7 @@ test("an install copies each program agy runs, and the Herdr mod the server's st
       'hook.mjs',
       'approve.mjs',
       'server.mjs',
+      'server-handler.mjs',
       'update.mjs',
       'assets/logo.svg',
       'skills/report/SKILL.md',

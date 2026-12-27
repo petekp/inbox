@@ -46,12 +46,6 @@ export function goalOf(state: SessionState) {
   return goal
 }
 
-export function milestoneOf(state: SessionState, id: string) {
-  const m = goalOf(state).milestones.find(x => x.id === id)
-  if (!m) throw new Error(`no milestone ${id}`)
-  return m
-}
-
 export async function openStatus(
   kept: object,
   settle: () => Promise<void>,
@@ -77,6 +71,11 @@ export const holds = (id: string) => (el: HTMLElement | null) => {
   const row = workRow(id)
   return el !== null && row !== null && el.contains(row)
 }
+
+export const foldButton = (counted: 'done' | 'more open') =>
+  [...document.querySelectorAll<HTMLButtonElement>('main button')].find(b =>
+    new RegExp(`^\\d+ ${counted}`).test(b.textContent ?? ''),
+  )
 
 export const movedEl = (key: string) => document.querySelector<HTMLElement>(`[data-motion="${key}"]`)
 

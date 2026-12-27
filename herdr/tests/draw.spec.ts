@@ -198,15 +198,13 @@ test('the Status page draws the goal’s and each row’s buttons in their plans
   }
 })
 
-test('the Status page draws the goal’s milestones on a path: a seen done one as its name, the line from each to the next and beside its work, dashed into the next one, and Later above a queued one past it', () => {
+test('the Status page draws the goal’s milestones on a path: the line from each to the next and beside its work, dashed into the next one, and Later above a queued one past it', () => {
   const screen = demoScreen()
   const blocks = tabBlocks(screen, uiOn('overview'))
   const drawn = screen.view.statusPage.goal!.milestones.map(m => blocks.find(b => b.id === m.id)!)
-  expect(drawn.map(b => b.kind)).toEqual(['status', 'status', 'status', 'status', 'status'])
+  expect(drawn.map(b => b.kind)).toEqual(['status', 'status', 'status'])
   expect(drawn.map(b => ('path' in b ? b.path : null))).toEqual([
     { is: 'milestone', above: null, below: 'continues' },
-    { is: 'milestone', above: 'continues', below: 'continues' },
-    { is: 'milestone', above: 'continues', below: 'continues' },
     { is: 'milestone', above: 'continues', below: 'to-next' },
     { is: 'milestone', above: 'to-next', below: null },
   ])
@@ -266,11 +264,9 @@ test('the Status page joins each parent to the rows under it: work beside the pa
   expect(screen.view.statusPage.goal!.milestones.map(m => treeOf(m.id))).toEqual([
     undefined,
     undefined,
-    undefined,
-    undefined,
     [{ depth: 0, is: 'down' }],
   ])
-  expect(['s1', 'c1', 'c4', 's3', 's3-ask', 's2', 'c5'].map(treeOf)).toEqual([
+  expect(['s1', 'c1', 'c3', 's3', 's3-ask', 's2', 'c5'].map(treeOf)).toEqual([
     [
       { depth: 0, is: 'arm' },
       { depth: 1, is: 'down' },
@@ -293,7 +289,7 @@ test('the Status page joins each parent to the rows under it: work beside the pa
     const b = endedBlocks.find(b => b.id === id)
     return b && 'tree' in b ? b.tree : undefined
   }
-  expect(['s1', 'c1', 'c4'].map(endedTreeOf)).toEqual([
+  expect(['s1', 'c1', 'c3'].map(endedTreeOf)).toEqual([
     [
       { depth: 0, is: 'last' },
       { depth: 1, is: 'down' },
@@ -324,7 +320,7 @@ test('the PRs tab draws Clear merged and closed above the first PR, m presses it
     uiOn('prs', { selected: thread.id }),
   )
   expect(onThread.some(b => b.kind === 'row' && b.id === thread.id && b.isSelected)).toBe(true)
-  expect(keyMove('m', tabs, onThread, null)).toEqual({ is: 'press', button: line.buttons[0]! })
+  expect(keyMove('m', tabs, onThread, null)).toEqual({ is: 'press', button: line.buttons[0]!, rowId: null })
   const branchOnly = tabBlocks(finishedScreen({ 'acme/visor#31': 'MERGED' }), uiOn('prs'))
   expect(branchOnly.some(b => b.id === CLEAR_FINISHED_ID)).toBe(false)
 })

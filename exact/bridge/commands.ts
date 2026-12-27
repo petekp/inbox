@@ -1,4 +1,6 @@
 import { REMOTE_PRESS_EXPIRY_MS, withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
+import { missingAsNull } from '../../core/view/session-files'
+import { orderedKeys } from '../../core/runtime/session-host'
 import { drawnPreconditions } from '../../core/view/press-preconditions'
 import { isScopeId } from '../view-limits'
 import {
@@ -35,8 +37,10 @@ import {
   PRUNE_INTERVAL_MS,
   pruneExpiredReceipts,
   publicReceipt,
+  storedReceipt,
   RECEIPT_LIFETIME_MS,
   withReceiptLock,
+  saveOutcome,
   type PreparedReceipt,
   type Receipt,
   type RefusedReceipt,
@@ -55,7 +59,7 @@ type PressRequest = {
   text: string
   shownSince: number
 }
-let publication = Promise.resolve()
+const publications = orderedKeys()
 const reading = new Map<string, Promise<Receipt>>()
 let lastPruneAt = 0
 
@@ -119,15 +123,10 @@ async function ensureLegacyWritable(binding: HostBinding, shownSince: number): P
 }
 
 async function publish(request: PressRequest): Promise<Receipt> {
-  const id = request.operation
-    ? await submissionId(request.session!, request.operation)
-    : await legacySubmissionId(request.key, request.text)
-  return withReceiptLock(id, () => {
-    const resumeAll = resolveResumeAll(request.key, request.session)
-    return resumeAll
-      ? publishResumeAll(id, join(runtimeRoot, 'receipts', `${id}.json`), request, resumeAll, publish)
-      : publishLocked(id, request)
-  })
+  const { session, operation } = request
+  const id =
+    operation && session ? await submissionId(session, operation) : await legacySubmissionId(request.key, request.text)
+  return withReceiptLock(id, () => publishLocked(id, request))
 }
 
 async function publishLocked(id: string, request: PressRequest): Promise<Receipt> {
@@ -138,9 +137,11 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
     void pruneExpiredReceipts(receipts)
   }
   const path = join(receipts, `${id}.json`)
-  try {
-    const previous = JSON.parse(await readFile(path, 'utf8')) as SavedReceipt
+  const raw = await readFile(path, 'utf8').catch(missingAsNull)
+  if (raw !== null) {
+    const previous = JSON.parse(raw) as SavedReceipt
     if (previous.key !== request.key || previous.text !== request.text) throw new Error('The request identity changed.')
+    if (request.recover) return storedReceipt(path, previous)
     if (
       'protocol' in previous &&
       previous.protocol === 2 &&
@@ -162,11 +163,8 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
         void notifyInbox(previous.binding, previous.sent.pressId).catch(() => undefined)
       }
     }
-    const retryLegacyFailure =
-      !request.operation && !request.recover && ['refused', 'stale', 'failed'].includes(previous.state)
-    if (!retryLegacyFailure) return publicReceipt(previous)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    const retryLegacyFailure = !request.operation && ['refused', 'stale', 'failed'].includes(previous.state)
+    if (!retryLegacyFailure) return storedReceipt(path, previous)
   }
   const refuse = async (state: 'refused' | 'stale', error: string): Promise<Receipt> => {
     const receipt: RefusedReceipt = { ok: false, id, key: request.key, text: request.text, state, error }
@@ -176,6 +174,9 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
   if (request.recover) return refuse('refused', 'This reply was not sent. It is kept as a draft.')
   if (process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2' && !request.operation)
     return refuse('refused', 'Update Inbox before sending this reply.')
+  const resumeAll = resolveResumeAll(request.key, request.session)
+  if (resumeAll) return publishResumeAll(id, path, request, resumeAll, submitPress)
+
   let publicationBinding: HostBinding
   let now: number
   let fileId: string
@@ -210,6 +211,7 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
       if (target.catalogId === localCatalogId(target.sessionKey)) {
         const applied = await applyLocalScopedPress({
           id,
+          beforePublish: receipt => atomicWrite(path, JSON.stringify(receipt)),
           requestKey: request.key,
           requestText: request.text,
           sessionKey: target.sessionKey,
@@ -219,9 +221,16 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
           press,
         })
         if ('refused' in applied) return refuse('refused', applied.refused)
-        await atomicWrite(path, JSON.stringify(applied.saved))
         if (resumedSession) forgetResumeFailure(resumedSession)
-        return publicReceipt(applied.saved)
+        return atomicWrite(path, JSON.stringify(applied.saved)).then(
+          () => publicReceipt(applied.saved),
+          () => ({
+            ok: false,
+            id,
+            state: 'unconfirmed' as const,
+            error: 'Delivery is not confirmed. Your reply is kept.',
+          }),
+        )
       }
 
       const binding = await selectedBinding(target.catalogId)
@@ -342,12 +351,13 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
 
 export function submitPress(input: unknown): Promise<Receipt> {
   const request = readPressRequest(input)
-  const result = publication.then(() => publish(request))
-  publication = result.then(
-    () => undefined,
-    () => undefined,
-  )
-  return result
+  const session = request.session
+  if (session && isScopeId(session)) {
+    const target = resolveScopedAction(request.key, session)
+    if (target) return publications.run(target.catalogId, () => publish(request))
+    if (!resolveResumeAll(request.key, session)) return publish(request)
+  }
+  return publications.run(session ?? '', () => publish(request))
 }
 
 function reconcileReceipt(id: string): Promise<Receipt> {
@@ -358,12 +368,11 @@ function reconcileReceipt(id: string): Promise<Receipt> {
 async function reconcileReceiptLocked(id: string): Promise<Receipt> {
   const path = join(runtimeRoot, 'receipts', `${id}.json`)
   const receipt = JSON.parse(await readFile(path, 'utf8')) as SavedReceipt
-  if (isFinalState(receipt.state) || !('sent' in receipt) || !receipt.sent) return publicReceipt(receipt)
+  if (isFinalState(receipt.state) || !('sent' in receipt) || !receipt.sent) return storedReceipt(path, receipt)
   if (receipt.localSessionKey) {
     const res = await reconcileLocalPressReceipt(receipt)
     if (!res.done) return pendingReceipt(receipt)
-    await atomicWrite(path, JSON.stringify(res.updated))
-    return publicReceipt(res.updated)
+    return saveOutcome(path, receipt, res.updated)
   }
   const binding =
     receipt.binding ??
@@ -411,21 +420,19 @@ async function reconcileReceiptLocked(id: string): Promise<Receipt> {
             : outcome.state === 'uncertain' || outcome.state === 'attempting'
               ? 'unconfirmed'
               : 'submitted'
-    const completed = {
+    const completed: PreparedReceipt = {
       ...receipt,
       ok: state === 'confirmed' || state === 'submitted',
       state,
       error: outcome.error ?? (state === 'unconfirmed' ? 'Delivery is not confirmed. Your reply is kept.' : ''),
     }
-    await atomicWrite(path, JSON.stringify(completed))
-    return publicReceipt(completed)
+    return saveOutcome(path, receipt, completed)
   }
   const acknowledgement = current.envelope.lastPress
   if (acknowledgement?.id !== receipt.sent.pressId) return pendingReceipt(receipt)
   const completed = acknowledgedReceipt(receipt, acknowledgement, current.view.lastActions[receipt.sent.rowId])
   if (!completed) return pendingReceipt(receipt)
-  await atomicWrite(path, JSON.stringify(completed))
-  return publicReceipt(completed)
+  return saveOutcome(path, receipt, completed)
 }
 
 export function readReceipt(id: string): Promise<Receipt> {

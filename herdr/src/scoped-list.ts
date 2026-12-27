@@ -14,11 +14,15 @@ import { PressStart, type UnstartedEnd } from './press-start'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
 import type { HomeKey } from './session-homes'
-import { withSessionsOf, type RowInputs, type RowSession, type TabRows } from './row-inputs'
+import { sessionInputs, withSessionsOf, type RowInputs, type TabRows } from './row-inputs'
 import type { Sessions } from './scope'
 import { NO_ROWS, rowsFor, type DrawnRows, type RowsDraw } from './scope-draw'
 import { openHere } from './scoped-open-here'
 import { SentReplies } from './sent-replies'
+import { SettledViews } from './settled-views'
+
+const providerHomeMismatch = (provider: HerdrProvider, key: SessionKey, home: HomeKey | undefined) =>
+  provider.entryOf(key)?.homeKey !== home
 
 /** What the lists of several sessions share: the sessions, one count of press ids, and what the look does as a list changes. */
 export type ListHost = {
@@ -33,7 +37,7 @@ export type ListHost = {
   onRefused(blockId: string, reason: string): void
 }
 
-/** All's list, or that of the sessions one coordinator runs: its selection, folds, open field and drafts, and the presses made on it. */
+/** All's list, or that of the other sessions' rows on one session's page: its selection, folds, open field and drafts, and the presses made on it. */
 export class ScopedList {
   selectedKey: string | null = null
   readonly expandedFolds = new Set<string>()
@@ -46,12 +50,12 @@ export class ScopedList {
   typing: string | null = null
   typingHint: string | null = null
   readonly drafts = new Map<string, string>()
-  /** The session each draft was typed for, under the app home it had then. */
-  private readonly draftOwners = new Map<string, { sessionKey: SessionKey; homeKey: HomeKey }>()
   readonly pressErrors = new Map<string, string>()
   /** How the opens the look ran itself went, by row, from "Opening x…" to "✓ Opened x" or why one could not run. */
   readonly localResults = new Map<string, LocalResult>()
   readonly sentReplies = new SentReplies()
+  /** The rows a press settled, while they keep their place. */
+  readonly settled = new SettledViews()
   private readonly resumeAll = new ResumeAll()
   drawn: DrawnRows = NO_ROWS
   /** The rows last worked out, even when Herdr cut off the rest of that step, or null once the pane went to another page. */
@@ -62,9 +66,13 @@ export class ScopedList {
 
   constructor(private readonly host: ListHost) {}
 
-  /** Closes the open field as the pane goes to another page. Its draft stays. */
+  /** Closes the open field, and the next session's row, as the pane goes to another page. The draft stays. */
   leave(): void {
+    const { rowIds, nextByTab } = this.drawn
+    const { needsYou, findings } = nextByTab
+    if ([needsYou?.id, findings?.id].includes(this.selectedKey ?? '')) this.selectedKey = null
     this.lastRows = null
+    this.drawn = { ...NO_ROWS, rowIds, nextByTab }
     this.typing = null
     this.typingHint = null
     this.moves += 1
@@ -83,8 +91,15 @@ export class ScopedList {
     this.lastRows = null
   }
 
+  /** Notes a wheel or a pointer move over the list. */
+  useList(): void {
+    this.sentReplies.useList()
+    this.settled.use(Date.now())
+  }
+
   private moved(isPress = false): void {
     this.moves += 1
+    this.settled.use(Date.now())
     this.host.onMoved(isPress)
   }
 
@@ -96,6 +111,8 @@ export class ScopedList {
   }
 
   openField(blockId: string, hint: string, cx: ScopeContext): void {
+    const { provider } = this.host
+    this.sentReplies.clearWaiting(blockId, this.drafts, key => provider.entryOf(key))
     this.collapsedRows.delete(blockId)
     this.selectedKey = blockId
     this.typing = blockId
@@ -109,8 +126,9 @@ export class ScopedList {
     const prev = this.drafts.get(blockId) ?? ''
     if (text === '') this.drafts.delete(blockId)
     else this.drafts.set(blockId, text)
-    const entry = this.host.provider.entryOf(this.drawn.replyTargets.get(blockId)?.sessionKey ?? '')
-    if (entry) this.draftOwners.set(blockId, { sessionKey: entry.sessionKey, homeKey: entry.homeKey })
+    const key = this.drawn.replyTargets.get(blockId)?.sessionKey
+    const home = key && this.drawn.homes.get(key)
+    if (key && home) this.sentReplies.rememberHome(blockId, key, home)
     if (prev.trim().length > 0 !== text.trim().length > 0) cx?.notify()
   }
 
@@ -119,7 +137,16 @@ export class ScopedList {
     if (isDiscard) this.drafts.delete(this.typing)
     this.clearTyping()
     this.moved()
+    this.settleReplies()
     cx.notify()
+  }
+
+  private homeOf(rows: DrawnRows, key: SessionKey | undefined, row: string, cx: ScopeContext) {
+    const home = key && rows.homes.get(key)
+    if (key && home && !providerHomeMismatch(this.host.provider, key, home)) return home
+    this.refused(row, 'Not sent: this session is no longer open.')
+    cx.notify()
+    return null
   }
 
   /** Sends the draft of row `blockId`, as `rows` showed the row. */
@@ -127,10 +154,9 @@ export class ScopedList {
     const trimmed = (this.drafts.get(blockId) ?? '').trim()
     if (trimmed.length === 0) return
     const target = rows.replyTargets.get(blockId)
-    if (!target) {
-      this.refused(blockId, 'This item is no longer open.')
+    const homeKey = this.homeOf(rows, target?.sessionKey, blockId, cx)
+    if (!target || !homeKey) {
       this.clearTyping()
-      cx.notify()
       return
     }
     const { provider } = this.host
@@ -139,6 +165,7 @@ export class ScopedList {
     const press: RowPress = { action: 'type', id: target.rowId, text: trimmed }
     const apply = (runCx: ScopeContext, onTaken: () => void) =>
       provider.apply(target.sessionKey, press, {
+        homeKey,
         preconditions: target.preconditions,
         label: target.label,
         uiPressId,
@@ -176,11 +203,7 @@ export class ScopedList {
     this.host.onRefused(blockId, reason)
   }
 
-  /**
-   * Starts the task that sends a press, with the row's last error cleared. When Herdr refuses to start it, the press
-   * ends at once as not applied, with the reason on the row under `errorKey`, and the caller keeps what it shows. Herdr
-   * can refuse a click's task just after the click, and then `refusedLater` takes back what the caller showed.
-   */
+  /** Herdr may refuse a task after a click has returned. The later refusal must also take back the optimistic change. */
   private startPress(
     errorKey: string,
     cx: ScopeContext,
@@ -296,7 +319,7 @@ export class ScopedList {
     cx.notify()
   }
 
-  /** Runs what a key does in a list. The other events have no meaning here. */
+  /** Runs what a key does in a list. */
   apply(event: UiEvent, cx: ScopeContext): void {
     if (event.type === 'close-field') this.closeField(event.isDiscard, cx)
     else if (event.type === 'step') this.stepRow(event.ids, event.by, cx)
@@ -324,6 +347,7 @@ export class ScopedList {
       const { provider, presses } = this.host
       this.resumeAll.send(
         rows.resume.offered,
+        rows.homes,
         provider,
         this.pressErrors,
         () => presses.nextId++,
@@ -332,24 +356,30 @@ export class ScopedList {
       )
       return
     }
-    if (does.is === 'type') return this.openField(does.rowId, does.hint, cx)
+    if (does.is === 'type') {
+      const key = rows.replyTargets.get(does.rowId)?.sessionKey
+      if (this.homeOf(rows, key, does.rowId, cx)) this.openField(does.rowId, does.hint, cx)
+      return
+    }
     if (does.is === 'send') return this.sendDraft(does.rowId, cx, rows)
     if (does.is === 'leave') return this.closeField(does.isDiscard, cx)
     const target = rows.actions.get(button.id)
-    if (target) this.pressTarget(target, cx, hostActions)
+    if (target) this.pressTarget(target, rows, cx, hostActions)
   }
 
-  private pressTarget(target: ScopedActionTarget, cx: ScopeContext, hostActions?: HostActions): void {
+  pressTarget(target: ScopedActionTarget, rows: DrawnRows, cx: ScopeContext, hostActions?: HostActions): void {
     const { provider, presses } = this.host
+    const { press } = target
+    const errorKey = press ? `scoped:${target.sessionKey}/${pressRowId(press)}` : target.id
+    const homeKey = this.homeOf(rows, target.sessionKey, errorKey, cx)
+    if (!homeKey) return
     this.moved(true)
     if (target.focusTerminal) {
       hostActions?.focusTerminal?.(target.focusTerminal)
       cx.notify()
       return
     }
-    const { press } = target
     if (!press) return
-    const errorKey = `scoped:${target.sessionKey}/${pressRowId(press)}`
     if (target.opens) {
       const entry = provider.entryOf(target.sessionKey)
       const { opens } = target
@@ -365,11 +395,19 @@ export class ScopedList {
     const { sessionKey } = target
     const apply = (runCx: ScopeContext, onTaken: () => void) =>
       provider.apply(sessionKey, press, {
+        homeKey,
         preconditions: target.preconditions,
         label: target.label,
         uiPressId,
         now: Date.now(),
-        onSent: () => runCx.notify(),
+        holds: this.settled.holdsFor(press, Date.now()),
+        onSent: () => {
+          if (press.action === 'undo' && !providerHomeMismatch(provider, sessionKey, homeKey)) {
+            this.sentReplies.rememberHome(errorKey, sessionKey, homeKey)
+            this.reopen(errorKey, target.heldReply)
+          }
+          runCx.notify()
+        },
         onTaken,
       })
     const settle = async (outcome: PressOutcome, runCx: ScopeContext) => {
@@ -381,8 +419,22 @@ export class ScopedList {
     if (isStarted) cx.notify()
   }
 
+  /** Opens the row an Undo brought back, unless a field is open. */
+  private reopen(blockId: string, heldReply: ScopedActionTarget['heldReply']): void {
+    this.settled.bringBack(blockId)
+    if (heldReply && !this.drafts.get(blockId)?.trim()) this.drafts.set(blockId, heldReply.text)
+    if (this.typing !== null) return
+    this.collapsedRows.delete(blockId)
+    this.selectedKey = blockId
+    if (!heldReply) return
+    this.typing = blockId
+    this.typingHint = heldReply.hint
+    this.host.onField(true)
+  }
+
   /** Settles the sent replies and reopens the field of one that came back. Gives whether the look changed. */
   settleReplies(): boolean {
+    this.sentReplies.dropStrayDrafts(this, this.host.provider)
     const { drafts, pressErrors, typing, moves } = this
     const { provider, presses } = this.host
     const now = { drafts, pressErrors, typing, moves, nextPressId: presses.nextId }
@@ -397,38 +449,18 @@ export class ScopedList {
     return isChanged
   }
 
-  /** Drops each draft whose session id is now listed under another app home, which is another session. */
-  private dropStrayDrafts(): void {
-    for (const [blockId, { sessionKey, homeKey }] of this.draftOwners) {
-      const listed = this.host.provider.entryOf(sessionKey)
-      if (listed === undefined || listed.homeKey === homeKey) continue
-      this.drafts.delete(blockId)
-      if (this.typing === blockId) this.typing = this.typingHint = null
-      this.draftOwners.delete(blockId)
-    }
-  }
-
   /**
-   * What the rows of `scope` are built from now, on the tab of a coordinator's page. An open reply keeps the order,
+   * What the rows of `scope` are built from now, on the tab of a session's page. An open reply keeps the order,
    * whatever `isSortedAfresh` says.
    */
   inputsFor(sessions: Sessions, scope: Scope, at: TabRows, isSortedAfresh = false): RowInputs {
-    const { provider } = this.host
-    const { summaries, degraded, unread, terminals, tree, followedKey } = sessions
-    const entries = new Map<SessionKey, RowSession>()
-    for (const { sessionKey } of summaries) {
-      const entry = provider.entryOf(sessionKey)
-      if (entry) entries.set(sessionKey, entry)
-    }
+    const listed = sessionInputs(sessions, this.host.provider, this.settled)
     const { selectedKey, typing, collapsedRows, optionsShown, expandedFolds, shownOrder } = this
     const { pressErrors, localResults, drafts } = this
     return {
       scope,
       ...at,
-      listed: { summaries, degraded, unread, terminals },
-      tree,
-      sessions: entries,
-      followedKey,
+      ...listed,
       selectedKey,
       typing,
       collapsedRows,
@@ -439,8 +471,9 @@ export class ScopedList {
       pressErrors,
       localResults,
       drafts,
-      resumeAll: this.resumeAll.drawInput(key => entries.get(key), pressErrors),
+      resumeAll: this.resumeAll.drawInput(key => listed.sessions.get(key), pressErrors),
       lastRowIds: this.drawn.rowIds,
+      lastNextByTab: this.drawn.nextByTab,
     }
   }
 
@@ -456,7 +489,7 @@ export class ScopedList {
     isAfterCut: boolean,
     isSortedAfresh = false,
   ): RowsDraw {
-    this.dropStrayDrafts()
+    this.sentReplies.dropStrayDrafts(this, this.host.provider)
     const inputs = this.inputsFor(sessions, scope, at, isSortedAfresh)
     const last = this.lastRows?.read.inputs
     this.workedOutWith = { selectedKey: this.selectedKey, typing: this.typing }

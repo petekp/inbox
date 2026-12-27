@@ -28,7 +28,7 @@ export function fileCommand(argv: readonly string[], written: Record<string, str
   return answer(0)
 }
 
-export function psCommand(argv: readonly string[], endedPids: readonly number[]) {
+export function psCommand(argv: readonly string[], endedPids: readonly number[], exitCode?: number) {
   const live = (argv[2] ?? '').split(',').filter(pid => !endedPids.includes(Number(pid)))
-  return answer(live.length > 0 ? 0 : 1, '', live.map(pid => `  ${pid}\n`).join(''))
+  return answer(exitCode ?? (live.length > 0 ? 0 : 1), '', live.map(pid => `  ${pid}\n`).join(''))
 }

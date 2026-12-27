@@ -468,8 +468,8 @@ export async function selectedView(
       session: entry.session,
       name: entry.name,
       key: entry.id,
-      connectionState: failed.state === 'disconnected' ? 'disconnected' : entry.state,
-      readOnly: entry.readOnly,
+      connectionState: failed.state,
+      readOnly: true,
     }
   }
 }

@@ -38,6 +38,7 @@ Evidence tags in the four files: doc, local (types or repo code), live (checked 
 - [codex-plugins.md](codex-plugins.md): Codex plugins in the ChatGPT desktop app: packaging, marketplaces, hooks and trust, MCP hosting, the tab UI, ids, `codex queue`, the ChatGPT app's IPC socket, `codex exec`, app-server, config and transcripts.
 - [antigravity.md](antigravity.md): Antigravity CLI (agy) plugins: hooks and their payloads, the transcript, plugin MCP servers, headless `agy -p` runs and `hc send` into the agy terminal.
 - [antigravity-mcp.md](antigravity-mcp.md): how agy and Antigravity.app start a plugin's MCP server, call its tools and open its side pane.
+- [antigravity-transcript.md](antigravity-transcript.md): what agy's transcript records, what a fork copies, and where a turn stopped in `Antigravity.app` shows.
 - [antigravity-hooks.md](antigravity-hooks.md): agy's hook events, payloads and outputs, how a hook ends a turn, and how a plugin's skill is offered and sent.
 - [herdr-app.md](herdr-app.md): the Herdr app's facts the inbox relies on: the shape of `terminal.list` through `hc connect`, the globals a mod gets, and how long one call of a mod may run.
 - [task-lists.md](task-lists.md): whether Claude Code, Codex and omp show the agent's own task list to the inbox, and how each can be read.

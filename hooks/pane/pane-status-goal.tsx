@@ -46,6 +46,7 @@ export function paneStatusGoal(
   {
     e,
     look,
+    release,
     Box,
     Text,
     pal,
@@ -143,7 +144,7 @@ export function paneStatusGoal(
   const keysLine = (target: StatusKeyTarget) => keysRow(target, blockWidth)
   const isSelected = (id: string) => look === 'terminal' && !isTypingGoal && statusKeyRow?.id === id
   const { field } = paneGoalField(
-    { e, look, Box, Input, drafts, listColumns, statusMarkAt, desktopBlockWidth, fieldKeyRow },
+    { e, look, release, Box, Input, drafts, listColumns, statusMarkAt, desktopBlockWidth, fieldKeyRow },
     handlers,
     muted,
   )

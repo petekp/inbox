@@ -1,4 +1,4 @@
-import { isChildShown, isSubjectSeen } from '../core/domain/status-children'
+import { isChildRunning, isChildShown, isSubjectSeen } from '../core/domain/status-children'
 import { IDLE_AFTER_MS, isOpen, OPEN_SUBJECTS, stems } from '../core/domain/status-limits'
 import { askMarkOf, heldToneOf, IDLE_MARK, SUBJECT_MARKS, WAITS_ON_YOU_MARK } from '../core/view/help'
 import type { StatusPage, StatusRow } from '../core/view/status-page'
@@ -41,12 +41,10 @@ function collectDrawnSubjects(page: StatusPage): {
   drawn: Map<string, DrawnSubject>
   duplicates: string[]
   openFoldIds: Set<string>
-  countsSubjectIds: Set<string>
 } {
   const drawn = new Map<string, DrawnSubject>()
   const duplicates: string[] = []
   const openFoldIds = new Set<string>()
-  const countsSubjectIds = new Set<string>()
 
   const record = (row: StatusRow & { kind: 'subject' }, under: StatusRow[]) => {
     if (drawn.has(row.id)) duplicates.push(row.id)
@@ -58,9 +56,7 @@ function collectDrawnSubjects(page: StatusPage): {
       const r = rows[i]
       if (!r) continue
       if (r.kind === 'fold' && /(?:^|-)open$/.test(r.id)) openFoldIds.add(r.id)
-      if (r.kind === 'counts') {
-        for (const sub of r.rows) if (sub.kind === 'subject') countsSubjectIds.add(sub.id)
-      }
+      if (r.kind === 'work-fold') scanList(r.rows)
       if (r.kind !== 'subject') continue
       const under: StatusRow[] = []
       for (let j = i + 1; j < rows.length; j++) {
@@ -89,7 +85,7 @@ function collectDrawnSubjects(page: StatusPage): {
     }
   }
   scanList(page.rows)
-  return { drawn, duplicates, openFoldIds, countsSubjectIds }
+  return { drawn, duplicates, openFoldIds }
 }
 
 function checkSubjectRow(
@@ -180,7 +176,7 @@ function checkMilestones(
   page: StatusPage,
   items: readonly Item[],
   shownChildren: readonly Child[],
-  drawn: Map<string, DrawnSubject>,
+  runningChildren: readonly Child[],
 ): string[] {
   const problems: string[] = []
   const g = o.goal
@@ -188,14 +184,18 @@ function checkMilestones(
   const look = o.lastLookAt
   const eligible = o.milestones.filter(m => m.status !== 'dropped' || (look !== null && m.changedAt > look))
   const rendered = page.goal?.milestones ?? []
-  const renderedById = new Map(rendered.map(m => [m.id, m]))
-  const eligibleIds = new Set(eligible.map(m => m.id))
+  const line = page.goal?.milestonesLine ?? null
+  const renderedIds = new Set(rendered.map(m => m.id))
+  const openIds = new Set(eligible.filter(isOpen).map(m => m.id))
+  const afterGoal = page.rows.flatMap(r => (r.kind === 'work-fold' ? r.rows : [r]))
+  const idsAfterGoal = new Set(afterGoal.flatMap(r => (r.kind === 'subject' ? [r.id, r.standsFor] : [])))
 
   for (const m of eligible) {
-    if (!renderedById.has(m.id)) problems.push(`eligible milestone "${m.name}" is missing from rendered page`)
+    const isDrawn = isOpen(m) ? renderedIds.has(m.id) : line !== null || idsAfterGoal.has(m.id)
+    if (!isDrawn) problems.push(`eligible milestone "${m.name}" is missing from rendered page`)
   }
   for (const m of rendered) {
-    if (!eligibleIds.has(m.id)) problems.push(`ineligible milestone "${m.name}" appeared on rendered page`)
+    if (!openIds.has(m.id)) problems.push(`ineligible milestone "${m.name}" appeared on the goal's path`)
   }
 
   // Seen done milestones, and the line that names a met goal's milestones once the person has seen them all.
@@ -205,10 +205,10 @@ function checkMilestones(
     const hasShownChildren = shownChildren.some(c => serving.some(s => s.id === c.subjectId))
     return m.status === 'done' && look !== null && m.changedAt <= look && isWorkSeen && !hasShownChildren
   }
-  const wantLine = g.metAt !== null && rendered.length > 0 && eligible.every(isSeenDone)
-  const line = page.goal?.milestonesLine ?? null
+  const wantLine = g.metAt !== null && eligible.length > 0 && eligible.every(isSeenDone)
   if (wantLine) {
-    const wantText = namedList(rendered.map(m => m.name))
+    const inClosingOrder = [...eligible].sort((a, b) => (a.closedAt ?? a.changedAt) - (b.closedAt ?? b.changedAt))
+    const wantText = namedList(inClosingOrder.map(m => m.name))
     if (line !== wantText)
       problems.push(`met goal milestones line mismatch: got "${line ?? 'none'}", expected "${wantText}"`)
   } else if (line !== null) {
@@ -232,9 +232,7 @@ function checkMilestones(
     if (!m) continue
     const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => (to === m.id ? [id] : [])))
     const openServing = new Set(openSubjects.filter(s => servingIds.has(s.id)).map(s => s.id))
-    const allHolds = isOpen(m)
-      ? items.filter(i => (o.askSubjects[i.id] ?? []).some(id => id === m.id || servingIds.has(id)))
-      : []
+    const allHolds = items.filter(i => (o.askSubjects[i.id] ?? []).some(id => id === m.id || servingIds.has(id)))
     const ownHolds = allHolds.filter(i => {
       const owners = resolvedOwnersOf(i.id)
       return owners.includes(m.id) && !owners.some(id => openServing.has(id))
@@ -253,21 +251,14 @@ function checkMilestones(
     }
 
     // subjectInPlaceOf consistency.
-    const hasLoose = shownChildren.some(c => {
-      if (c.subjectId === null || drawn.has(c.subjectId)) return false
+    const hasLoose = runningChildren.some(c => {
       const sub = o.subjects.find(s => s.id === c.subjectId)
-      return sub !== undefined && sub.into === null && o.serves[sub.id] === m.id
+      return sub !== undefined && sub.into === null && !isOpen(sub) && o.serves[sub.id] === m.id
     })
     const directAsk = items.some(i => o.askSubjects[i.id]?.includes(m.id))
     const alike =
-      m.status !== 'dropped' && !hasLoose && !directAsk && ownHolds.length === 0
-        ? o.subjects.filter(
-            x =>
-              x.into === null &&
-              o.serves[x.id] === m.id &&
-              (isOpen(m) ? isOpen(x) : x.status === 'done') &&
-              isNamedAlike(m.name, x.name),
-          )
+      !hasLoose && !directAsk && ownHolds.length === 0
+        ? openSubjects.filter(x => o.serves[x.id] === m.id && isNamedAlike(m.name, x.name))
         : []
     const expectedInPlace = alike.length === 1 ? (alike[0] ?? null) : null
     if (expectedInPlace && mRow.subject?.id !== expectedInPlace.id) {
@@ -277,7 +268,7 @@ function checkMilestones(
       const sub = o.subjects.find(x => x.id === mRow.subject?.id && x.into === null)
       if (!sub || o.serves[sub.id] !== m.id)
         problems.push(`milestone "${m.name}" draws invalid subject ${mRow.subject.id} in its place`)
-      if (!isSeenDone(m) && mRow.text !== mRow.subject.text)
+      if (mRow.text !== mRow.subject.text)
         problems.push(`milestone "${m.name}" in-place text disagrees with subject text`)
       const markTone = MARK_TONES.get(mRow.mark) ?? null
       const wantTone = allHolds.length > 0 ? heldToneOf(allHolds.map(i => i.kind)) : markTone
@@ -299,52 +290,58 @@ export function renderedPageFailures(session: Session, page: StatusPage, now: nu
   const items = session.ledger.items
   const look = o.lastLookAt
   const shownChildren = o.children.filter(c => isChildShown(c, now, look))
-  const { drawn, duplicates, openFoldIds, countsSubjectIds } = collectDrawnSubjects(page)
+  const runningChildren = shownChildren.filter(c => isChildRunning(c, now))
+  const { drawn, duplicates, openFoldIds } = collectDrawnSubjects(page)
   const problems: string[] = duplicates.map(id => `subject ${id} is rendered more than once`)
 
   const subjects = o.subjects.filter(s => s.into === null)
-  const shownMilestoneIds = new Set((page.goal?.milestones ?? []).map(m => m.id))
-  const laterMilestoneIds = new Set((page.goal?.milestones ?? []).filter(m => m.place === 'later').map(m => m.id))
-  const hasMilestones = shownMilestoneIds.size > 0
+  const milestones = page.goal?.milestones ?? []
+  const openMilestoneIds = new Set(milestones.map(m => m.id))
+  const laterMilestoneIds = new Set(milestones.filter(m => m.place === 'later').map(m => m.id))
+  const isGoalOpen = o.goal !== null && o.goal.metAt === null
   const milestoneOf = (s: Subject): string | null => {
-    if (!o.goal) return null
-    const to = o.serves[s.id]
-    return to !== undefined && shownMilestoneIds.has(to) ? to : null
+    const to = o.goal ? o.serves[s.id] : undefined
+    return to !== undefined && openMilestoneIds.has(to) ? to : null
   }
-  const isUnneeded = (s: Subject) => o.goal !== null && o.serves[s.id] === 'none'
+  const isOutsideGoal = (s: Subject) => {
+    const to = o.serves[s.id]
+    const isServingFinished = o.milestones.some(m => m.id === to && !isOpen(m))
+    const isUnneeded = to === 'none' || isServingFinished || openMilestoneIds.size > 0
+    return isGoalOpen && milestoneOf(s) === null && isUnneeded
+  }
+  /** While a goal is open, its finished delegates draw in the fold of finished work, not under open work. */
+  const childrenUnder = (s: Subject) => (isGoalOpen && isOpen(s) ? runningChildren : shownChildren)
   const isHeld = (s: Subject) => isOpen(s) && items.some(i => o.askSubjects[i.id]?.includes(s.id))
   const isNew = (s: Subject) => !isSubjectSeen(o, s)
-  const hasShownChild = (s: Subject) => shownChildren.some(c => c.subjectId === s.id)
+  const hasShownChild = (s: Subject) => childrenUnder(s).some(c => c.subjectId === s.id)
+  const canFold = (s: Subject) => !isHeld(s) && !isNew(s) && !hasShownChild(s)
 
-  // Every open subject that is held, unseen, or has a shown child must be directly drawn.
-  // Seen non-held open subjects without children may fold only under Later, past OPEN_SUBJECTS, or under Other counts/queued.
+  // Open work past `OPEN_SUBJECTS`, and seen work under Later, may fold. Work outside an open goal takes no place here.
   const neededOpenCount = subjects.filter(
-    s =>
-      isOpen(s) &&
-      !isUnneeded(s) &&
-      !(laterMilestoneIds.has(milestoneOf(s) ?? '') && !isHeld(s) && !isNew(s) && !hasShownChild(s)),
+    s => isOpen(s) && !isOutsideGoal(s) && !(laterMilestoneIds.has(milestoneOf(s) ?? '') && canFold(s)),
   ).length
 
   for (const s of subjects) {
     const entry = drawn.get(s.id)
     if (entry) {
-      problems.push(...checkSubjectRow(s, entry, o, items, shownChildren, session.presence.isTurnRunning, now))
+      const isTurnRunning = session.presence.isTurnRunning
+      problems.push(...checkSubjectRow(s, entry, o, items, childrenUnder(s), isTurnRunning, now))
       continue
     }
     if (!isOpen(s)) continue
-    const mustBeDrawn = isHeld(s) || isNew(s) || hasShownChild(s)
-    if (mustBeDrawn) {
+    if (!canFold(s)) {
       problems.push(`open subject "${s.name}" is held/unseen/has children and has no rendered row`)
       continue
     }
-    if (isUnneeded(s)) {
-      if (s.status !== 'queued' && !countsSubjectIds.has(s.id))
-        problems.push(`seen open other-work subject "${s.name}" is neither drawn nor in counts`)
+    const mId = milestoneOf(s)
+    if (isGoalOpen && mId === null) {
+      problems.push(
+        `open subject "${s.name}" is under no milestone, and neither has a row nor is in the open work's fold`,
+      )
       continue
     }
-    const mId = milestoneOf(s)
     const canFoldHere = (mId !== null && laterMilestoneIds.has(mId)) || neededOpenCount > OPEN_SUBJECTS
-    const expectedFoldId = mId !== null ? `${mId}-open` : hasMilestones ? 'other-open' : 'open'
+    const expectedFoldId = mId !== null ? `${mId}-open` : 'open'
     if (!canFoldHere || !openFoldIds.has(expectedFoldId)) {
       problems.push(`open subject "${s.name}" has no rendered row and no valid open fold (${expectedFoldId})`)
     }
@@ -360,7 +357,7 @@ export function renderedPageFailures(session: Session, page: StatusPage, now: nu
   }
 
   problems.push(
-    ...checkMilestones(o, page, items, shownChildren, drawn),
+    ...checkMilestones(o, page, items, shownChildren, runningChildren),
     ...rowFailures(o, page, shownChildren, session.presence.isTurnRunning),
   )
   return problems

@@ -13,9 +13,17 @@ import { isHeldHandoff, isHeldSend } from './pressed'
 import { FINDING_GROUPS } from './help'
 import { isSettledInPlace, canUndoClose, isUndoLeft, pendingDeliveryAt, earliestOf } from './timing'
 import type { ListInput, TimeAway } from './timing'
-import { closedRowState, optionDescriptionsOf, isWaitingRow, shortOutcome, deliveryLabel, ROW_COPY } from './rows'
+import {
+  closedRowState,
+  optionDescriptionsOf,
+  isWaitingRow,
+  shortOutcome,
+  deliveryLabel,
+  holdsUpLineOf,
+  ROW_COPY,
+} from './rows'
 import type { RowView, RowState, SettledState } from './rows'
-import { doneLabel, feedbackOf, fixLabel, feedbackIn, pressUnderWaySince, pressFeedbackIn } from './feedback'
+import { doneLabel, feedbackOf, fixLabel, feedbackIn, pressUnderWaySince, pressFeedbackIn, rowAgeAt } from './feedback'
 import type { ShownTab } from './tabs'
 import type { StatusPage } from './status-page'
 import type { LedgerSync } from './sync-state'
@@ -83,13 +91,16 @@ export type InboxView = {
   collapsed: string[]
 }
 
-const HOLDS_UP_TEXT = 'Holds up'
-
 function needsYouOrder(ledger: Ledger): { questions: Item[]; tasks: Item[] } {
-  const newestReplyFirst = (kind: Item['kind']) =>
-    ledger.items.filter(i => i.kind === kind).sort((a, b) => b.turn - a.turn)
+  const questions: Item[] = []
+  const tasks: Item[] = []
+  for (const item of ledger.items) {
+    if (item.kind === 'question') questions.push(item)
+    else if (item.kind === 'task') tasks.push(item)
+  }
+  const newestReplyFirst = (a: Item, b: Item) => b.turn - a.turn
 
-  return { questions: newestReplyFirst('question'), tasks: newestReplyFirst('task') }
+  return { questions: questions.sort(newestReplyFirst), tasks: tasks.sort(newestReplyFirst) }
 }
 
 /** A settled row's state with `sentAt`, when its message is queued and the host has recorded when it left. */
@@ -122,17 +133,37 @@ export function inboxView({
   canScrollConversation = false,
   otherMachine = null,
 }: ViewInput): InboxView {
-  const isFindingId = (id: string) =>
-    ledger.findings.some(f => f.id === id) || ledger.closedFindings.some(f => f.id === id)
-  const isItemId = (id: string) => ledger.items.some(i => i.id === id) || ledger.closed.some(c => c.id === id)
-  const reportedAtOf = (id: string) =>
-    (ledger.items.find(i => i.id === id) ?? ledger.closed.find(c => c.id === id)?.item)?.reportedAt
-  const pressOutSinceWhere = (isOnTab: (id: string) => boolean) =>
-    earliestOf(
-      Object.entries(lastActions).map(([id, last]) =>
-        isOnTab(id) ? pressUnderWaySince(feedbackOf(id, last, undefined, turns, now, reportedAtOf(id))) : null,
-      ),
-    )
+  const actions = Object.entries(lastActions)
+  const hasClosed = ledger.closed.length > 0 || ledger.closedFindings.length > 0
+  const openIds = new Set<string>()
+  const items = new Map<string, Item | undefined>()
+  const findingIds = new Set<string>()
+  if (hasClosed || actions.length > 0) {
+    for (const item of ledger.items) {
+      if (hasClosed) openIds.add(item.id)
+      if (actions.length && !items.has(item.id)) items.set(item.id, item)
+    }
+    if (actions.length)
+      for (const { id, item } of ledger.closed) {
+        if (!items.has(id)) items.set(id, item)
+      }
+    for (const { id } of ledger.findings) {
+      if (hasClosed) openIds.add(id)
+      findingIds.add(id)
+    }
+    for (const { id } of ledger.closedFindings) findingIds.add(id)
+  }
+
+  const itemPresses: (number | null)[] = []
+  const findingPresses: (number | null)[] = []
+  for (const [id, last] of actions) {
+    const isItem = items.has(id)
+    const isFinding = findingIds.has(id)
+    if (!isItem && !isFinding) continue
+    const since = pressUnderWaySince(feedbackOf(id, last, undefined, turns, now, items.get(id)?.reportedAt))
+    if (isItem) itemPresses.push(since)
+    if (isFinding) findingPresses.push(since)
+  }
   const placingOn = (pressOutSince: number | null) => ({
     shownSince,
     timesAway,
@@ -144,8 +175,8 @@ export function inboxView({
     pressOutSince,
   })
   const placingFor = {
-    needsYou: placingOn(pressOutSinceWhere(isItemId)),
-    findings: placingOn(pressOutSinceWhere(isFindingId)),
+    needsYou: placingOn(earliestOf(itemPresses)),
+    findings: placingOn(earliestOf(findingPresses)),
   }
   /** A host that sends at once saves a message as unconfirmed while its send runs, and it is on its way until then. */
   const deliveryOf = (last: LastAction | undefined) =>
@@ -153,7 +184,7 @@ export function inboxView({
   const isInPlace = (id: string, at: number, canUndo: boolean, last?: LastAction, sentAt?: number) =>
     isSettledInPlace(
       { at, canUndo, delivery: deliveryOf(last), ...(sentAt !== undefined && { sentAt }) },
-      isFindingId(id) ? placingFor.findings : placingFor.needsYou,
+      findingIds.has(id) ? placingFor.findings : placingFor.needsYou,
       id,
     )
   const pressedSend = (c: Closed | ClosedFinding) => {
@@ -168,7 +199,6 @@ export function inboxView({
     const delivery = c.how === 'done' ? pressedSend(c)?.delivery : undefined
     return delivery && 'sentAt' in delivery ? delivery.sentAt : undefined
   }
-  const isOpen = (id: string) => ledger.items.some(i => i.id === id) || ledger.findings.some(f => f.id === id)
   /** A reply sent after the close that was not confirmed. While a draft still holds the row, the row stays held. */
   const unconfirmedReply = (c: Closed | ClosedFinding) => {
     const last = lastActions[c.id]
@@ -221,7 +251,7 @@ export function inboxView({
     )
   }
   const placedItems = new Map(
-    ledger.closed.filter(d => d.item && !isOpen(d.id) && isPlaced(d)).map(d => [d.id, d] as const),
+    ledger.closed.filter(d => d.item && !openIds.has(d.id) && isPlaced(d)).map(d => [d.id, d] as const),
   )
   /** Whether a Fix that left has folded its finding. A held one keeps it, since Cancel can still take the Fix back. */
   const isFixSettled = (id: string) => {
@@ -231,7 +261,9 @@ export function inboxView({
     return hasLeft && !isInPlace(id, last.at, isUndoLeft(last.at, now, settleWindowMs), last)
   }
   const placedFindings = new Map(
-    ledger.closedFindings.filter(f => !isOpen(f.id) && !isFixSettled(f.id) && isPlaced(f)).map(f => [f.id, f] as const),
+    ledger.closedFindings
+      .filter(f => !openIds.has(f.id) && !isFixSettled(f.id) && isPlaced(f))
+      .map(f => [f.id, f] as const),
   )
   const placed = [...placedFindings.keys()].reduce(reopenFinding, [...placedItems.keys()].reduce(reopenItem, ledger))
   const { questions, tasks } = needsYouOrder(placed)
@@ -249,8 +281,8 @@ export function inboxView({
   })
   const stateOf = (id: string): RowState => {
     const last = lastActions[id]
-    const finding = placed.findings.find(f => f.id === id)
-    const pressedLabel = finding && last?.action === 'address' ? fixLabel(finding) : last?.text
+    const finding = last?.action === 'address' ? placed.findings.find(f => f.id === id) : undefined
+    const pressedLabel = finding ? fixLabel(finding) : last?.text
     if (last && pressedLabel !== undefined && isHeldHandoff(last)) return handOffState(last, pressedLabel)
     const closed = placedItems.get(id) ?? placedFindings.get(id)
     if (closed) {
@@ -284,7 +316,14 @@ export function inboxView({
   const rowOf = (
     row: Omit<
       RowView,
-      'state' | 'feedback' | 'actions' | 'optionDescriptions' | 'holdsUpLine' | 'contextLine' | 'earlierLine'
+      | 'state'
+      | 'openAgeAt'
+      | 'feedback'
+      | 'actions'
+      | 'optionDescriptions'
+      | 'holdsUpLine'
+      | 'contextLine'
+      | 'earlierLine'
     >,
   ): RowView => {
     const state = stateOf(row.id)
@@ -301,14 +340,18 @@ export function inboxView({
     )
 
     const held = state.is === 'open' ? heldWorkOf(ledger.overview, row.id) : []
+    const isSettledByLast = state.is === 'settled' && last?.at === state.at
+    const lastWhileOpen = isSettledByLast ? null : feedbackOf(row.id, last, undefined, turns, now, row.item?.reportedAt)
+    const openAgeAt = (isSettledByLast ? last?.priorAgeAt : undefined) ?? rowAgeAt(lastWhileOpen, row.at)
 
     return {
       ...row,
       state,
+      openAgeAt: state.is === 'settled' ? openAgeAt : null,
       feedback,
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
-      holdsUpLine: held.length > 0 ? `${HOLDS_UP_TEXT} ${held.map(s => s.name).join(', ')}` : null,
+      holdsUpLine: holdsUpLineOf(held.map(s => s.name)),
       contextLine: state.is === 'open' ? (row.item?.context ?? row.item?.instructions ?? null) : null,
       earlierLine: state.is === 'open' ? earlierLineOf(row.item?.earlier, now) : null,
     }

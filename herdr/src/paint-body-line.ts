@@ -1,3 +1,4 @@
+import { div } from 'gpui-kit'
 import type { Color, Element } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
 import type { RowPart } from '../../core/view/row-parts'
@@ -10,10 +11,10 @@ import { ARM_END, answersEl, armEl, trunkEl } from './paint-tree'
 
 /**
  * A line under a row's title, `above` under the part above it, with its part of the tree that hangs from the row's mark.
- * `color` draws its text in place of its tone's color.
+ * `color` draws its text in place of its tone's color, and `isOneLine` cuts it to one line.
  */
 export const bodyLineEl = (
-  l: Omit<BodyLine, 'part'> & { part?: RowPart; color?: Color | null },
+  l: Omit<BodyLine, 'part'> & { part?: RowPart; color?: Color | null; isOneLine?: boolean },
   above: number,
   t: Theme,
   isSelected: boolean,
@@ -45,17 +46,20 @@ export const bodyLineEl = (
         : l.tree === 'last'
           ? [trunkEl(0, armAt + 1, t, isSelected), arm]
           : []
-  const line = l.words
-    ? styledTextEl(l.words, textColor, p?.mono ?? null, t)
-        .pl(MARK_W)
-        .pt(above)
-    : l.lead
-      ? h_flex()
-          .flex_wrap()
+  const textX = l.isOptionNote ? MARK_W + BUTTON_LABEL_X : l.isAtEdge ? 0 : MARK_W
+  const line = l.isOneLine
+    ? div().min_w(0).pl(textX).pt(above).text_color(textColor).child(div().truncate().child(l.text))
+    : l.words
+      ? styledTextEl(l.words, textColor, p?.mono ?? null, t)
           .pl(MARK_W)
           .pt(above)
-          .children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)])
-      : partedTextEl(l.text, textColor, l.isOptionNote ? MARK_W + BUTTON_LABEL_X : l.isAtEdge ? 0 : MARK_W, t).pt(above)
+      : l.lead
+        ? h_flex()
+            .flex_wrap()
+            .pl(MARK_W)
+            .pt(above)
+            .children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)])
+        : partedTextEl(l.text, textColor, textX, t).pt(above)
 
   return line.relative().children(strokes)
 }

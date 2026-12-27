@@ -111,7 +111,7 @@ export function restoredUi(ui: UiState): UiState {
 
 function read(ui: UiState, view: SessionView, host: UiState['host'], now: number): UiStep {
   const recorded = recordTabs(ui, view, host, now)
-  const settled = expired(releasedDrafts(expirePresses(recorded.ui, view, now), view), view, now)
+  const settled = expired(releasedDrafts(expirePresses(recorded.ui, view, now), view, now), view, now)
   const start = { ...settled, undoSeen: seenSettled(settled, view, now) }
 
   return chain(

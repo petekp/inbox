@@ -57,6 +57,7 @@ type PrTab = {
 export type SessionView = InboxView & {
   /** Each row's last press, by row id, which a look reads for its PR rows and blocks. */
   lastActions: Record<string, LastAction>
+  sendingReplies?: string[]
   /** The turn counts each row's feedback reads, as "Explaining…" until the reply to its press. */
   turns: Turns
   prs: PrTab
@@ -88,6 +89,7 @@ const STORED_KEYS: ReadonlySet<string> = new Set([
   'collapsed',
   'press',
   'drawnVersions',
+  'sendingReplies',
   'item',
   'finding',
   'option',
@@ -126,13 +128,14 @@ export function undrawableView(
   const sync = viewSync(s, now, inputs)
   const collapsed = collapsedRows(s)
 
+  const linked = sessionPrs(s)
   const inbox = inboxView({
     ledger: l,
     lastActions,
     sent: s.sent,
     notes,
     turns: s.presence,
-    sessionPrs: sessionPrs(s),
+    sessionPrs: linked,
     settleWindowMs,
     status: perTurnStatus(sync.ledger),
     now,
@@ -144,9 +147,19 @@ export function undrawableView(
   })
 
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh)
-  const { tracked, repo } = sessionPrs(s)
+  const { tracked, repo } = linked
   const rowIds = [...allRows(inbox).map(r => r.id), GOAL_KEYS_ID, 'session']
+  const sendingReplies = s.sent.flatMap(send => {
+    const last = send.row ? lastActions[send.row] : undefined
+    const isSending =
+      send.phase === 'attempting' &&
+      last?.action === 'type' &&
+      last.delivery?.state === 'unconfirmed' &&
+      last.delivery.id === send.deliveryId
+    return isSending && send.row ? [send.row] : []
+  })
   const undrawable: SessionView = {
+    ...(sendingReplies.length > 0 && { sendingReplies }),
     ...inbox,
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
