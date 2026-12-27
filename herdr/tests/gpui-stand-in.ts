@@ -150,7 +150,10 @@ function standInContext() {
     }),
     spawn: (run: (cx: unknown) => unknown) => tasks.spawn(cx, run),
     sleep: (ms?: number) => tasks.sleep(ms),
-    timer: { every: () => tasks.every(), after: (ms: number, fn: (cx: unknown) => void) => tasks.after(cx, ms, fn) },
+    timer: {
+      every: (ms: number, fn: (cx: unknown) => void) => tasks.every(cx, ms, fn),
+      after: (ms: number, fn: (cx: unknown) => void) => tasks.after(cx, ms, fn),
+    },
     write_to_clipboard() {},
     new: (View: NestedViewClass, props: unknown) => {
       if (isRendering) throw new Error('cx.new cannot run during render or layout')

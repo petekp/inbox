@@ -18,6 +18,7 @@ import {
   isReplySaved,
   isReplyUnsent,
   isReplyWaiting,
+  mayStillBeTaken,
   opensWithoutSentText,
   replyDeliveryId,
 } from './ui-controller-sent-reply'
@@ -303,10 +304,10 @@ export function expirePresses(ui: UiState, view: SessionView, now: number): UiSt
 type SentFate = 'wait' | 'release' | 'keep' | 'unconfirmed'
 
 /** What the view says about a sent reply: still on its way, arrived, refused, or not confirmed yet. */
-function sentFate(ui: UiState, view: SessionView, row: string): SentFate {
+function sentFate(ui: UiState, view: SessionView, row: string, now: number): SentFate {
   const sent = ui.sentReplies[row]
   if (sent === undefined) return 'keep'
-  const isOut = ui.pressesOut[sent.pressId]?.rowId === row
+  const isOut = ui.pressesOut[sent.pressId]?.rowId === row || mayStillBeTaken(sent, now)
 
   return replyFate(sent, view.lastActions[row], isOut)
 }
@@ -361,7 +362,7 @@ export function releasedDrafts(ui: UiState, view: SessionView, now: number): UiS
     const deliveryId = replyDeliveryId(prior, view.lastActions[row])
     if (deliveryId && deliveryId !== prior.deliveryId)
       next = { ...next, sentReplies: { ...next.sentReplies, [row]: { ...prior, deliveryId } } }
-    const fate = sentFate(next, view, row)
+    const fate = sentFate(next, view, row, now)
     if (fate === 'keep' || fate === 'unconfirmed') next = replyKept(next, view, row, fate === 'keep', now)
     const sent = next.sentReplies[row]
     const last = view.lastActions[row]

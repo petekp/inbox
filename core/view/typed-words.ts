@@ -65,6 +65,16 @@ export function asDrafts(typed: TypedWords | null | undefined, now: number): Typ
 }
 
 /**
+ * `ui` with its words as drafts, none of them sent, each under its row's id in `newIds` when it has one there. The rows
+ * a look draws are about to change, so no field stays open.
+ */
+export function withRowsRenamed(ui: UiState, typed: TypedWords | null, newIds: Record<string, string>): UiState {
+  const drafts = Object.entries(typed?.drafts ?? {}).map(([row, draft]) => [newIds[row] ?? row, draft] as const)
+
+  return { ...ui, typing: null, drafts: Object.fromEntries(drafts), sentReplies: {}, discarded: {} }
+}
+
+/**
  * `ui` with the words a session saved, as a look opens on it after a restart. Words the look already holds for a row
  * stay. It opens no field and sends nothing.
  */
@@ -127,7 +137,8 @@ const isSavedReply = (r: unknown): r is SavedReply =>
   isRecord(r) &&
   typeof r.isConfirmed === 'boolean' &&
   (r.atBefore === null || typeof r.atBefore === 'number') &&
-  (r.text === undefined || typeof r.text === 'string')
+  (r.text === undefined || typeof r.text === 'string') &&
+  (r.waitsUntil === undefined || typeof r.waitsUntil === 'number')
 
 /** `rows` as read from JSON, or null when they are not rows' words. */
 export function typedRowsOf(rows: unknown): TypedChanges | null {

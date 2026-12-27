@@ -1,3 +1,4 @@
+import { PRESS_LIFETIME_MS } from '../../core/domain/preconditions'
 import { sessionFile } from '../../core/view/session-files'
 import { isSameTyped, typedChanges, typedRowsOf, withTypedChanges } from '../../core/view/typed-words'
 import type { TypedWords } from '../../types'
@@ -70,6 +71,19 @@ function parsed(text: string | null): { typed: TypedWords | null; seenAt: number
 }
 
 /**
+ * `typed` as an earlier run of the app left it at `seenAt`. A host can take a press file it wrote until the press's
+ * lifetime ends, so each unconfirmed reply waits that long before its words count as not sent.
+ */
+function leftBefore(typed: TypedWords | null, seenAt: number): TypedWords | null {
+  if (typed === null) return null
+  const waiting = Object.entries(typed.sent).map(([row, sent]) => {
+    const waitsUntil = sent.waitsUntil ?? seenAt + PRESS_LIFETIME_MS
+    return [row, sent.isConfirmed ? sent : { ...sent, waitsUntil }] as const
+  })
+  return { ...typed, sent: Object.fromEntries(waiting) }
+}
+
+/**
  * The words the person typed in the look and has not sent, in one private file for each session, on the computer they
  * typed them on. Every pane of the app shares them. A second app that writes the same file is merged with, row by row.
  */
@@ -105,8 +119,9 @@ export class TypedFiles {
     if (text === undefined || file.isRead) return
     const held = parsed(text)
     if (held === null) return
-    const { typed, seenAt } = held
-    Object.assign(file, { text, saved: typed, typed, seenAt: seenAt ?? 0, isRead: true })
+    const seenAt = held.seenAt ?? 0
+    const typed = leftBefore(held.typed, seenAt)
+    Object.assign(file, { text, saved: typed, typed, seenAt, isRead: true })
   }
 
   private isDue(file: TypedFile, now: number): boolean {
@@ -137,22 +152,31 @@ export class TypedFiles {
       const seenAt = Date.now()
       const rows = typedChanges(null, typed)
       const text = rows === null ? '' : JSON.stringify({ format: TYPED_FORMAT, seenAt, rows })
-      const isWritten = await io.write(path, text, file.text).then(
+      const expected = file.text
+      const isWritten = await io.write(path, text, expected).then(
         () => true,
         () => false,
       )
       if (isWritten) Object.assign(file, { text, saved: typed, seenAt })
-      else if (!(await this.takeOther(file, { text, typed, seenAt }))) return
+      else if (!(await this.takeOther(file, expected, { text, typed, seenAt }))) return
       if (file.text !== '' || file.typed !== null) continue
       await io.removeEmpty(path)
       file.text = null
     }
   }
 
-  /** Takes in what another app wrote to the file meanwhile, or this write when it landed after all. Gives whether it did. */
-  private async takeOther(file: TypedFile, own: Pick<TypedFile, 'text' | 'typed' | 'seenAt'>): Promise<boolean> {
+  /**
+   * Takes in what another app wrote to the file since it held `expected`, or this write when it landed after all. Gives
+   * whether the file holds something else now, as it also does after another save of this app.
+   */
+  private async takeOther(
+    file: TypedFile,
+    expected: string,
+    own: Pick<TypedFile, 'text' | 'typed' | 'seenAt'>,
+  ): Promise<boolean> {
     const text = await this.io.read(file.path).catch(() => undefined)
-    if (text === undefined || text === file.text) return false
+    if (text === undefined) return false
+    if (text === file.text) return text !== expected
     if (text === own.text) {
       Object.assign(file, { text, saved: own.typed, seenAt: own.seenAt })
       return true

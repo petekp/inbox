@@ -1,7 +1,8 @@
-import type { Session } from '../../types'
+import type { Session, UiState } from '../../types'
 import { childrenCutOff } from '../../core/domain/children'
 import { withReplyWaitEnded } from './explanation-reply'
 import { isBlankLedger } from '../../core/domain/ledger'
+import { idsInSaved, savedReadAgain } from '../../core/domain/ledger-reading'
 import { placeChange, sessionFolder } from './mod-commands'
 import { isPrsTabShown, redraw, syncTheme } from './mod-drawn'
 import type { Mod } from './mod-ports'
@@ -21,12 +22,12 @@ import {
   withoutRowActions,
 } from './mod-sessions'
 import { cancelUndoScroll, mod, paneState, sessionState } from './mod-state'
-import { bringTypedBack, enterUi } from './mod-ui-loop'
+import { bringTypedBack, changeUiWithRows, enterUi } from './mod-ui-loop'
 import { catchUpNow } from './mod-updates'
 import { upgradeState } from './mod-upgrade'
 import { tabPrs } from '../../core/domain/pr-fetch'
 import { upgradeSession } from '../../core/view/session-files'
-import { asDrafts } from '../../core/view/typed-words'
+import { asDrafts, typedWords, withRowsRenamed, withTypedWords } from '../../core/view/typed-words'
 import { forkedFrom, statusChanged } from '../../core/runtime/session-status'
 import { cutOffTurn } from '../../core/runtime/session-turns'
 
@@ -246,22 +247,28 @@ async function bringBack(
     await m.atoms.away.update(a => (isLoading() ? { ...a, lastActiveAt: saved.savedAt, isAway: true } : a))
 }
 
-/** Brings back a saved ledger once the store reads it again, under the turns the session ran meanwhile. */
+/**
+ * Brings back a saved ledger and its words once the store reads it again, under the turns the session ran meanwhile. A
+ * row added meanwhile can have the id of a saved one. So a row the person typed on since comes along under a new id,
+ * with its words. The goal and a PR are the same row in both, and keep the words typed last.
+ */
 async function restore(m: Mod, saved: SavedRecord) {
   conversation.generation += 1
   const loaded = upgradeSession(saved).ledger
-  await Promise.all([
+  const [{ lastActions }, now] = await Promise.all([m.atoms.session.read(), m.clock.now()])
+  let newIds: Record<string, string> = {}
+  const change = (ui: UiState) => {
+    const typed = asDrafts(typedWords(ui, lastActions), now)
+    newIds = idsInSaved(loaded, Object.keys(typed?.drafts ?? {}))
+    return withTypedWords(withRowsRenamed(ui, typed, newIds), asDrafts(saved.typed, now))
+  }
+  const replaceRows = () =>
     replaceDrawn(m, s => ({
       ...s,
-      ledger: {
-        ...loaded,
-        turn: loaded.turn + s.ledger.turn,
-        personTurns: [...loaded.personTurns, ...s.ledger.personTurns.map(t => loaded.turn + t)],
-      },
+      ledger: savedReadAgain(loaded, s.ledger, newIds),
       lastActions: withoutRowActions(s.lastActions),
-    })),
-    m.sendUi([{ type: 'reset' }]),
-  ])
+    }))
+  await changeUiWithRows(m, change, replaceRows)
 }
 
 /** The turns the conversation ran before the mod loaded it. */
@@ -285,8 +292,7 @@ export async function readAgain(m: Mod) {
   if (saved !== null) {
     const current = (await m.atoms.session.read()).ledger
     const hasRun = current.turn !== 0 || !isBlankLedger(current)
-    const typed = saved.session?.typed
-    await bringTypedBack(m, hasRun ? asDrafts(typed, await m.clock.now()) : typed)
+    if (!hasRun) await bringTypedBack(m, saved.session?.typed)
     await m.atoms.unreadable.update(() => null)
     if (hasRun && saved.session) await restore(m, saved.session)
     else await bringBack(m, saved.session, () => conversation.id === id)

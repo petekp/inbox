@@ -5,6 +5,7 @@ import { TYPED_SAVE_MS } from '../core/view/typed-words'
 import type { TypedWords } from '../types'
 import { PANE, promptIn, replyField, replyKey, SAVED_SESSION } from './hooks-helpers'
 import { w, world } from './hooks-world'
+import { finding } from './ui-controller-helpers'
 
 const storedTyped = (): TypedWords | null | undefined => JSON.parse(w.stored.get('s:session-1') ?? '{}').typed
 
@@ -95,4 +96,48 @@ test('a sent reply that never arrived is back in its field once the saved sessio
   expect(storedTyped()?.drafts.i1?.text).toBe('Use Deno')
   await pane.press({ key: 'typekey-i1' })
   expect((await replyField(pane, 'i1'))?.props.value).toBe('Use Deno')
+})
+
+test('words typed while the saved session could not be read stay on their own finding, and so do the saved ones', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  const typed: TypedWords = { drafts: { f1: { text: 'Fix it later', since: 950_000 } }, sent: {} }
+  const findings = [{ ...finding('f1'), title: 'The build is slow' }]
+  const ledger = { ...SAVED_SESSION.ledger, items: [], findings }
+  w.stored.set('s:session-1', JSON.stringify({ ...SAVED_SESSION, ledger, typed }))
+  w.storeRefusal = 'the store is busy'
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await promptIn($, 'session-1')
+  await clock.settle()
+  const pane = await $.ui.mount(PANE)
+  await $.tool.call({
+    tool: 'mcp__inbox__record',
+    kind: 'finding',
+    finding_kind: 'issue',
+    title: 'README is stale',
+    detail: 'Old.',
+  })
+  await clock.settle()
+  await pane.press({ key: 'tab-findings' })
+  await clock.advance(SETTLED_MS)
+  await pane.press({ key: 'typekey-f1' })
+  await pane.input({ key: await replyKey(pane, 'f1'), text: 'Rewrite it', kind: 'change' })
+  await clock.settle()
+
+  w.storeRefusal = undefined
+  await pane.press({ key: 'tab-needsYou' })
+  await clock.advance(SETTLED_MS)
+  await pane.press({ key: 'read-again' })
+  await clock.advance(TYPED_SAVE_MS)
+  await clock.settle()
+  const stored = JSON.parse(w.stored.get('s:session-1') ?? '{}')
+  const wordsByTitle = stored.ledger.findings.map((f: { id: string; title: string }) => [
+    f.title,
+    stored.typed.drafts[f.id]?.text,
+  ])
+  expect(wordsByTitle).toEqual([
+    ['The build is slow', 'Fix it later'],
+    ['README is stale', 'Rewrite it'],
+  ])
+  expect(w.sent).toEqual([])
 })

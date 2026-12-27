@@ -152,6 +152,23 @@ export function bringTypedBack(m: UiLoopCalls, typed: TypedWords | null | undefi
 }
 
 /**
+ * Gives the pane's state `change`, then runs `replaceRows`, which puts other rows under it, with no event between. The
+ * pane then starts over, closed, with the words `change` left.
+ */
+export function changeUiWithRows(
+  m: UiLoopCalls,
+  change: (ui: UiState) => UiState,
+  replaceRows: () => Promise<unknown>,
+) {
+  return inUiQueue(async () => {
+    await m.atoms.ui.update(ui => (ui ? change(ui) : ui))
+    openFields.clear()
+    await replaceRows()
+    await applyUi(m, [{ type: 'reset' }])
+  })
+}
+
+/**
  * Takes the state kept for conversation `id`, else goes on from the current one with the words `typed` its session
  * saved. No press's answer survives a load. The pane opens on the conversation once the load ends.
  */

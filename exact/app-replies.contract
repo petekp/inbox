@@ -47,7 +47,7 @@ members App
       apartReply = replyId
   action noteFocus(field: string)
     focusedField = field
-  derive replyField = `reply-${replyIsDetached ? "apart" : "row"}-${nav.tab}`
+  derive replyField = `reply-${replyIsDetached or replyIsGoal ? "apart" : "row"}-${nav.tab}`
   derive isFocusLeftBehind = replyVisible and not replyIsGoal and focusedField.startsWith("reply-") and focusedField != replyField
   task replyFieldMoved when isFocusLeftBehind
     after(1, followReplyField)

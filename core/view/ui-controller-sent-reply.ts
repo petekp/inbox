@@ -13,6 +13,10 @@ export function isReplyWaiting(sent: SentReply, last: LastAction | undefined): b
   return isReplySaved(sent, last) && (state === 'held' || state === 'queued')
 }
 
+/** Whether a host may still take `sent`, which an earlier run of the look sent. */
+export const mayStillBeTaken = (sent: SentReply, now: number): boolean =>
+  sent.waitsUntil !== undefined && now < sent.waitsUntil
+
 export function replyDeliveryId(sent: SentReply, last: LastAction | undefined): string | undefined {
   if (sent.deliveryId || !isReplySaved(sent, last)) return sent.deliveryId
   return last?.delivery?.state === 'unconfirmed' ? last.delivery.id : undefined

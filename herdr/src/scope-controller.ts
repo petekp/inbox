@@ -108,6 +108,11 @@ export class ScopeController implements ListHost {
     return shown.some(({ list, entries }) => list.settled.buildPart(entries, cx))
   }
 
+  async saveTyped(key: SessionKey, cx: ScopeContext): Promise<void> {
+    const entry = this.provider.entryOf(key)
+    if (entry !== undefined) await this.typed?.saveBeforeSend(entry, cx)
+  }
+
   onField(isMove: boolean): void {
     this.hooks.onField?.(isMove)
   }

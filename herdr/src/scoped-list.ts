@@ -24,12 +24,16 @@ import { SettledViews } from './settled-views'
 const providerHomeMismatch = (provider: HerdrProvider, key: SessionKey, home: HomeKey | undefined) =>
   provider.entryOf(key)?.homeKey !== home
 
+type PressTerms = Omit<Parameters<HerdrProvider['apply']>[2], 'uiPressId' | 'now' | 'onSent' | 'onTaken'>
+
 /** What the lists of several sessions share: the sessions, one count of press ids, and what the look does as a list changes. */
 export type ListHost = {
   readonly provider: HerdrProvider
   readonly presses: { nextId: number }
   /** Reads every session once a press went out, and settles every list's sent replies. */
   readAfterPress(cx: ScopeContext): Promise<void>
+  /** Saves what the person typed for session `key`, before a press of it goes out. */
+  saveTyped(key: SessionKey, cx: ScopeContext): Promise<void>
   onField(isMove: boolean): void
   /** Runs as the person acts on the list. A press leaves its selection and folds as they are. */
   onMoved(isPress: boolean): void
@@ -162,18 +166,9 @@ export class ScopedList {
     const { provider } = this.host
     const uiPressId = this.host.presses.nextId++
     const hint = this.typingHint
-    const press: RowPress = { action: 'type', id: target.rowId, text: trimmed }
-    const apply = (runCx: ScopeContext, onTaken: () => void) =>
-      provider.apply(target.sessionKey, press, {
-        homeKey,
-        preconditions: target.preconditions,
-        label: target.label,
-        uiPressId,
-        now: Date.now(),
-        onSent: () => runCx.notify(),
-        onTaken,
-        keepsOutcome: true,
-      })
+    const { sessionKey, rowId, preconditions, label } = target
+    const press: RowPress = { action: 'type', id: rowId, text: trimmed }
+    const terms = { homeKey, preconditions, label, keepsOutcome: true }
     const settle = async (outcome: PressOutcome, runCx: ScopeContext) => {
       this.sentReplies.sendEnded(uiPressId, outcome.is === 'not-taken' ? outcome.reason : null)
       if (outcome.is === 'not-taken') this.host.onRefused(blockId, outcome.reason)
@@ -181,19 +176,18 @@ export class ScopedList {
       if (this.settleReplies()) runCx.notify()
       await this.host.readAfterPress(runCx)
     }
-    const sending = { sessionKey: target.sessionKey, press, uiPressId }
-    const isStarted = this.startSending(blockId, cx, sending, { apply, settle }, reason => {
+    this.moved(true)
+    const view = provider.entryOf(sessionKey)?.view
+    this.sentReplies.add({ blockId, sessionKey, rowId, uiPressId, text: trimmed, hint, moves: this.moves }, view)
+    const sending = { sessionKey, press, uiPressId }
+    const isStarted = this.startSending(blockId, cx, sending, { terms, settle }, reason => {
       this.sentReplies.sendEnded(uiPressId, reason)
       this.host.onRefused(blockId, reason)
       this.settleReplies()
     })
-    if (!isStarted) return
+    if (!isStarted) return this.sentReplies.drop(uiPressId)
     this.typing = null
     this.typingHint = null
-    this.moved(true)
-    const { sessionKey, rowId } = target
-    const view = provider.entryOf(sessionKey)?.view
-    this.sentReplies.add({ blockId, sessionKey, rowId, uiPressId, text: trimmed, hint, moves: this.moves }, view)
     this.host.onField(false)
     cx.notify()
   }
@@ -236,7 +230,8 @@ export class ScopedList {
     cx: ScopeContext,
     sent: { sessionKey: SessionKey; press: RowPress | PrPress; uiPressId: number },
     run: {
-      apply: (cx: ScopeContext, onTaken: () => void) => Promise<PressOutcome>
+      terms: PressTerms
+      onSent?: () => void
       settle: (outcome: PressOutcome, cx: ScopeContext) => Promise<void>
     },
     refusedLater = (reason: string) => this.refused(errorKey, reason),
@@ -258,7 +253,14 @@ export class ScopedList {
     }
     const start = new PressStart({ queue, sender: 'scoped', uiPressId, press }, cx, checked)
     const send = async (runCx: ScopeContext) => {
-      if (!start.isOver) await run.settle(await run.apply(runCx, start.taken), runCx)
+      if (start.isOver) return
+      const onSent = () => {
+        run.onSent?.()
+        runCx.notify()
+        return this.host.saveTyped(sessionKey, runCx)
+      }
+      const sending = { ...run.terms, uiPressId, now: Date.now(), onSent, onTaken: start.taken }
+      await run.settle(await this.host.provider.apply(sessionKey, press, sending), runCx)
     }
 
     const isStarted = this.startPress(errorKey, cx, send, reason => {
@@ -392,30 +394,19 @@ export class ScopedList {
       return
     }
     const uiPressId = presses.nextId++
-    const { sessionKey } = target
-    const apply = (runCx: ScopeContext, onTaken: () => void) =>
-      provider.apply(sessionKey, press, {
-        homeKey,
-        preconditions: target.preconditions,
-        label: target.label,
-        uiPressId,
-        now: Date.now(),
-        holds: this.settled.holdsFor(press, Date.now()),
-        onSent: () => {
-          if (press.action === 'undo' && !providerHomeMismatch(provider, sessionKey, homeKey)) {
-            this.sentReplies.rememberHome(errorKey, sessionKey, homeKey)
-            this.reopen(errorKey, target.heldReply)
-          }
-          runCx.notify()
-        },
-        onTaken,
-      })
+    const { sessionKey, preconditions, label } = target
+    const terms = { homeKey, preconditions, label, holds: this.settled.holdsFor(press, Date.now()) }
+    const onSent = () => {
+      if (press.action !== 'undo' || providerHomeMismatch(provider, sessionKey, homeKey)) return
+      this.sentReplies.rememberHome(errorKey, sessionKey, homeKey)
+      this.reopen(errorKey, target.heldReply)
+    }
     const settle = async (outcome: PressOutcome, runCx: ScopeContext) => {
       if (outcome.is === 'not-taken' || outcome.is === 'unknown') this.refused(errorKey, outcome.reason)
       await this.host.readAfterPress(runCx)
     }
     const sending = { sessionKey, press, uiPressId }
-    const isStarted = this.startSending(errorKey, cx, sending, { apply, settle })
+    const isStarted = this.startSending(errorKey, cx, sending, { terms, onSent, settle })
     if (isStarted) cx.notify()
   }
 

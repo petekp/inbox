@@ -437,8 +437,8 @@ export class HerdrProvider {
       label: string
       uiPressId: number
       now: number
-      /** Called once the press is out, so the scope draws it at once. */
-      onSent?: () => void
+      /** Called once the press is out, so the scope draws it at once. The press file waits for what it gives. */
+      onSent?: () => unknown
       /** Called as soon as the queue took the press or refused it, or the session is no longer open. */
       onTaken?: () => void
       /** Whether the caller takes how the press ends from the queue, as a sent reply's tracker does. */
@@ -467,12 +467,11 @@ export class HerdrProvider {
       queue.takeRefusalFor('scoped', uiPressId)
       return { is: 'not-taken', reason: queue.lines[pressRowId(press)]?.text ?? 'Refused.' }
     }
-    const finished = sent.finish(
+    await o.onSent?.()
+    await sent.finish(
       async (_effects, pending) => pending,
       () => undefined,
     )
-    o.onSent?.()
-    await finished
     const refusal = queue.takeRefusalFor('scoped', uiPressId)
     if (refusal !== null) return { is: 'not-taken', reason: refusal }
     if (!o.keepsOutcome) queue.forget('scoped', uiPressId)

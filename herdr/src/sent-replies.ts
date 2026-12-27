@@ -2,7 +2,12 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import { isPressConfirmed, noteText } from '../../core/view/press-reducer'
 import type { SessionView } from '../../core/view/session-view'
 import { replyFate } from '../../core/view/ui-controller-reply'
-import { isReplyUnsent, opensWithoutSentText, replyDeliveryId } from '../../core/view/ui-controller-sent-reply'
+import {
+  isReplyUnsent,
+  mayStillBeTaken,
+  opensWithoutSentText,
+  replyDeliveryId,
+} from '../../core/view/ui-controller-sent-reply'
 import type { UiState } from '../../types'
 import type { HomeKey } from './session-homes'
 import type { HerdrProvider } from './herdr-provider'
@@ -30,6 +35,7 @@ type SentReply = {
   isConfirmed: boolean
   deliveryId?: string
   isDraftCleared?: boolean
+  waitsUntil?: number
 }
 
 /** What the look holds when it settles its sent replies: drafts, press errors, the open field, moves and next press id. */
@@ -81,7 +87,8 @@ export class SentReplies {
     const held: Pick<UiState, 'drafts' | 'sentReplies'> = { drafts: {}, sentReplies: {} }
     for (const [blockId, text] of [...this.returning, ...drafts])
       if (blockId.startsWith(prefix)) held.drafts[blockId.slice(prefix.length)] = { text, since: 0 }
-    for (const [pressId, { blockId, rowId, text, atBefore, isConfirmed, deliveryId, isDraftCleared }] of this.sent)
+    for (const [pressId, reply] of this.sent) {
+      const { blockId, rowId, text, atBefore, isConfirmed, deliveryId, isDraftCleared, waitsUntil } = reply
       if (blockId.startsWith(prefix))
         held.sentReplies[rowId] = {
           pressId,
@@ -90,7 +97,9 @@ export class SentReplies {
           isConfirmed,
           ...(deliveryId === undefined ? {} : { deliveryId }),
           ...(isDraftCleared === undefined ? {} : { isDraftCleared }),
+          ...(waitsUntil === undefined ? {} : { waitsUntil }),
         }
+    }
 
     return held
   }
@@ -102,7 +111,7 @@ export class SentReplies {
     homeKey: HomeKey,
     reply: Pick<
       SentReply,
-      'rowId' | 'uiPressId' | 'text' | 'atBefore' | 'isConfirmed' | 'deliveryId' | 'isDraftCleared'
+      'rowId' | 'uiPressId' | 'text' | 'atBefore' | 'isConfirmed' | 'deliveryId' | 'isDraftCleared' | 'waitsUntil'
     > | null,
   ): void {
     this.forget(blockId)
@@ -170,6 +179,11 @@ export class SentReplies {
     })
   }
 
+  /** Forgets the reply under `uiPressId`, whose press Herdr refused to start. */
+  drop(uiPressId: number): void {
+    this.sent.delete(uiPressId)
+  }
+
   /** Notes that the look finished sending the reply under `uiPressId`, refused for `refusal` when it found that itself. */
   sendEnded(uiPressId: number, refusal: string | null): void {
     const reply = this.sent.get(uiPressId)
@@ -225,7 +239,7 @@ export class SentReplies {
       const last = session.view.lastActions[reply.rowId]
       reply.deliveryId = replyDeliveryId({ ...reply, pressId: uiPressId }, last)
       const sent = { ...reply, pressId: uiPressId }
-      const fate = replyFate(sent, last, false)
+      const fate = replyFate(sent, last, mayStillBeTaken(sent, Date.now()))
       if (fate === 'wait' || (fate === 'release' && now.typing === reply.blockId)) continue
       const isKept = fate === 'keep' || fate === 'unconfirmed'
       const isComingBack = isKept && isNewest && reply.isDraftCleared && isReplyUnsent(sent, last)

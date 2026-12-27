@@ -124,6 +124,8 @@ export type SentReply = {
   deliveryId?: string
   /** Whether its words left the row's draft while a host held them. They come back when the reply does not arrive. */
   isDraftCleared?: boolean
+  /** Until when its host may still take it, on a reply that an earlier run of the look sent. */
+  waitsUntil?: number
 }
 
 /**

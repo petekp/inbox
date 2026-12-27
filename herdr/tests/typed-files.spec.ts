@@ -25,12 +25,13 @@ import {
   startedAfresh,
   toAll,
 } from './agents'
-import { openPanel, sessionFiles, takenFiles, typeIn, writtenFiles } from './gpui-stand-in'
+import { hostTasks, openPanel, sessionFiles, takenFiles, typeIn, writtenFiles } from './gpui-stand-in'
 
 const ROW = 'd13'
 const OTHER_ROW = 'd11'
 const WORDS = 'Numbers only please'
 const DAY_MS = 24 * 60 * 60_000
+const REFRESH_MS = 3_000
 
 let appHome = ''
 let ran: string[] = []
@@ -66,8 +67,8 @@ const folder = () => join(appHome, 'inbox', 'drafts')
 const filesKept = () => readdir(folder()).catch(() => [])
 const modeOf = async (path: string) => ((await stat(path)).mode & 0o777).toString(8)
 
-const startedApp = () => {
-  const store = new SessionStore(herdrIo(calls).typedIo)
+const startedApp = (through = calls) => {
+  const store = new SessionStore(herdrIo(through).typedIo)
   return openedOn(HERE, () => openPanel(undefined, store))
 }
 
@@ -77,12 +78,30 @@ async function saved(panel: Panel) {
   await panel.panel.scopes.typed?.close()
 }
 
-async function typeOn(panel: Panel, row: string, text: string) {
+function typeIntoReply(panel: Panel, row: string, text: string) {
   panel.click(buttonOf(panel, row, 'Reply'))
   if (panel.panel.input === null) throw new Error('no reply is open')
   typeIn(panel.panel.input.state, text)
+}
+
+async function typeOn(panel: Panel, row: string, text: string) {
+  typeIntoReply(panel, row, text)
   await saved(panel)
 }
+
+async function until(isSo: () => Promise<boolean> | boolean) {
+  for (let tries = 0; !(await isSo()); tries += 1) {
+    if (tries === 400) throw new Error('it never came')
+    await Bun.sleep(5)
+  }
+}
+
+function aSecondPasses() {
+  later(TYPED_SAVE_MS)
+  hostTasks().runWaiting(TYPED_SAVE_MS)
+}
+
+const isInFile = async () => (await textAt(join(folder(), `${HERE.id}.json`)))?.includes(WORDS) === true
 
 const onPage = (panel: Panel) => panel.panel.page.ui.drafts[ROW]?.text
 const onAll = (panel: Panel) => panel.panel.scopes.all.drafts.get(scopedRow(HERE, ROW).replace('row ', ''))
@@ -97,6 +116,62 @@ test('words typed on a session page are there after Herdr restarts, and nothing 
   expect(panel.panel.input?.state.value()).toBe(WORDS)
   expect(pressesSent()).toEqual([])
 })
+
+test('words typed a second ago are there after Herdr quits without closing its pane', async () => {
+  typeIntoReply(await startedApp(), pageRow(ROW), WORDS)
+  aSecondPasses()
+  await until(isInFile)
+
+  const panel = await startedApp()
+  aSecondPasses()
+  expect(onPage(panel)).toBe(WORDS)
+})
+
+for (const { place, row, open, words } of [
+  { place: 'a session page', row: pageRow(ROW), open: () => undefined, words: onPage },
+  { place: 'the All page', row: scopedRow(HERE, ROW), open: toAll, words: onAll },
+])
+  test(`words sent from ${place} as Herdr quits stay until the agent takes them, and do not come back after`, async () => {
+    const first = await startedApp()
+    open(first)
+    typeIntoReply(first, row, WORDS)
+    aSecondPasses()
+    await until(isInFile)
+    first.click(buttonOf(first, row, 'Send'))
+    await until(() => pressesSent().length === 1)
+    const { path, id } = pressWritten()
+
+    const panel = await startedApp()
+    aSecondPasses()
+    open(panel)
+    for (let reads = 0; reads < 3; reads += 1) {
+      later(REFRESH_MS)
+      hostTasks().runWaiting(REFRESH_MS)
+      await reread(panel)
+    }
+    expect(words(panel)).toBe(WORDS)
+
+    await publishReply({ state: 'arrived' }, path, id)
+    await until(() => {
+      later(REFRESH_MS)
+      hostTasks().runWaiting(REFRESH_MS)
+      return words(panel) === undefined
+    })
+    await until(async () => (await filesKept()).length === 0)
+    expect(pressesSent()).toHaveLength(1)
+  })
+
+for (const { save, writeTextFile } of [
+  { save: 'fails', writeTextFile: () => Promise.reject(new Error('the disk is full')) },
+  { save: 'never ends', writeTextFile: () => new Promise<null>(() => undefined) },
+])
+  test(`a reply goes out when the save before it ${save}`, async () => {
+    const panel = await startedApp({ ...calls, writeTextFile })
+    typeIntoReply(panel, pageRow(ROW), WORDS)
+    aSecondPasses()
+    panel.click(buttonOf(panel, pageRow(ROW), 'Send'))
+    await until(() => (hostTasks().runWaiting(150), pressesSent().length === 1))
+  })
 
 test('words typed on the All page are there after Herdr restarts, and on the session page too', async () => {
   const first = await startedApp()
@@ -143,15 +218,20 @@ async function publishReply(delivery: LastAction['delivery'], path: string, id: 
   sessionFiles.set(pathOf(HERE), JSON.stringify({ ...envelope, lastPress: { id, outcome: 'applied' }, session }))
 }
 
-async function sendOnPage(panel: Panel) {
-  await typeOn(panel, pageRow(ROW), WORDS)
-  panel.click(buttonOf(panel, pageRow(ROW), 'Send'))
-  await panel.settle()
-  panel.panel.scopes.typed?.sync(panel.cx as never)
+function pressWritten() {
   const file = writtenFiles.at(-1)
   const id = file?.path.match(/([^/]+)\.json$/)?.[1]
   if (file === undefined || id === undefined) throw new Error('no press file written')
   return { path: file.path, id }
+}
+
+async function sendOnPage(panel: Panel) {
+  await typeOn(panel, pageRow(ROW), WORDS)
+  panel.click(buttonOf(panel, pageRow(ROW), 'Send'))
+  await until(() => pressesSent().length === 1)
+  await panel.settle()
+  panel.panel.scopes.typed?.sync(panel.cx as never)
+  return pressWritten()
 }
 
 test('a reply sent on a session page that then fails shows its words on the All page', async () => {

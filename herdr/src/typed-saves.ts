@@ -10,6 +10,7 @@ import {
 import type { TypedChanges, TypedWords } from '../../types'
 import type { CachedSession } from './cached-session'
 import type { HerdrProvider } from './herdr-provider'
+import { endsWithin } from './reads'
 import type { ScopeContext } from './scope-context'
 import type { ScopedList } from './scoped-list'
 import type { SessionPage } from './session-page'
@@ -19,6 +20,9 @@ type RowWords = TypedChanges[string]
 
 /** How long after its pane last ran a look still counts as the sender of a reply, since a pane can go without closing. */
 const SENDER_LEASE_MS = 10_000
+
+/** The longest a press waits for the save before it. */
+const SAVE_BEFORE_SEND_MS = 150
 
 /** Where the person types a session's replies: its own page, or a list of several sessions' rows. */
 type Look = {
@@ -42,7 +46,15 @@ const at = (typed: TypedWords | null, row: string): RowWords => ({
 })
 
 const sentKey = ({ sent }: RowWords) =>
-  sent && JSON.stringify([sent.isConfirmed, sent.atBefore, sent.deliveryId, sent.isDraftCleared === true, sent.text])
+  sent &&
+  JSON.stringify([
+    sent.isConfirmed,
+    sent.atBefore,
+    sent.deliveryId,
+    sent.isDraftCleared === true,
+    sent.text,
+    sent.waitsUntil,
+  ])
 
 /** Whether two looks hold the same words for a row. A list keeps no time for a draft, so the time does not count. */
 const isSameRow = (a: RowWords, b: RowWords): boolean => a.draft?.text === b.draft?.text && sentKey(a) === sentKey(b)
@@ -189,6 +201,18 @@ export class TypedSaves {
     const { every, live } = this.pane.provider
     this.files.save(every, cx)
     this.files.tidy(live, cx)
+  }
+
+  /**
+   * Saves the words of `entry` before a press of it goes out, so the file of a reply that went out always says it was
+   * sent. A save that fails or takes longer than `SAVE_BEFORE_SEND_MS` holds no press back.
+   */
+  async saveBeforeSend(entry: CachedSession, cx: ScopeContext): Promise<void> {
+    const save = async () => {
+      this.sync(cx)
+      await this.files.saveNow([entry])
+    }
+    await endsWithin(save(), SAVE_BEFORE_SEND_MS, cx.timer).catch(() => false)
   }
 
   /** Saves as the pane closes, and leaves its sent replies to the panes that stay. */
