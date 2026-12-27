@@ -16,7 +16,7 @@ The head fails when it does any of these:
 - Its title, or its `Now:` line, names one small part of the work in place of the focus: a step on the way that the focus does not need, or one stream of a coordinator whose focus covers more. In the two-line form, a description that names the step underway on the focus passes.
 - It names where one piece stands in place of the focus.
 - Its `Now:` line names only the goal's aim, in the goal's words or in others.
-- Its `Now:` line adds work that comes after the work underway, as `then shipping 3.0` does.
+- Its `Now:` line or its description adds work that comes after the work underway, as `then shipping 3.0` does.
 - It names the focus by an id or a tool's handle, in place of the person's words.
 - In the two-line form, the description only repeats the title, or the title is a sentence.
 - The page has no head while the facts give a focus.
@@ -32,6 +32,7 @@ Examples:
 - Fail: `Typo fix` over `Fixing a typo on the sign-in form`, while the focus is two-factor sign-in.
 - Fail: a coordinator's focus is the 5.0 release and its offline mode, and its head reads `Logo update`, a small stream it also runs.
 - Fail: `Two-factor sign-in` over `Recovery codes in review`.
+- Fail: `Two-factor sign-in` over `Adding recovery codes, then shipping 3.0`.
 - Fail: `Two-factor sign-in` over `Two-factor sign-in`.
 - Fail: the title `Let people sign in with a code sent to their phone`.
 

@@ -101,7 +101,9 @@ export function judgeLines(cases: GradedCase[], agents: Agent[]): string[] {
   const pages = judgedPages(cases)
   const read = pages.filter(p => isJudged(p.judge))
   const wrong = read.flatMap(p => failsOf(p.judge).map(v => wrongLine(p, v)))
-  const refused = pages.flatMap(p => (p.judge?.refused ?? []).map(r => `  ${r.check}: ${r.why} [${whereOf(p)}]`))
+  const refused = pages.flatMap(p =>
+    (p.judge?.refused ?? []).map(r => `  ${r.check ?? 'no check named'}: ${r.why} [${whereOf(p)}]`),
+  )
   const missed = pages.filter(p => !isJudged(p.judge))
   const stale = staleUntils(pages)
   const whyMissed = (judge: JudgeRecord | undefined) =>

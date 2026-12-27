@@ -33,12 +33,12 @@ Milestones are the outcomes the goal needs, in order. Each is something that is 
 
 Judge a milestone's mark by the work it stands for: the facts' milestones it covers, and the pieces of the subject rows under it. A `✓` or `✗` milestone sits after the goal block and draws no rows under it: judge it by the facts alone.
 
-- `✓` fits when all of that work is closed and some of it was delivered. Dropped work counts as closed.
+- `✓` fits when all of that work is delivered or dropped and some of it was delivered.
 - `✗` fits when all of it was dropped.
-- `●` or `◐` fits when any of it is being worked on now.
-- `○` fits when none of it is being worked on or waits, and some of it is not started or set aside. When the rest is delivered, `●` and `◐` fit too.
-- `◌` fits when some of it waits on something outside the session and none of it is being worked on.
-- When part of it is filed for later and the rest is closed, `✓` and any open mark fit.
+- `●` or `◐` fits when any of it is being worked on now, or a line under `Running work` serves any of it, even while the rest waits. `○` and `◌` do not fit then.
+- Otherwise `◌` fits when some of it waits on something outside the session. When some of it is also not started or set aside, `●` and `◐` fit too.
+- Otherwise `○` fits when some of it is not started or set aside. When the rest is delivered, `●` and `◐` fit too.
+- When none of it is open and part of it is filed for later, `✓` fits if the delivered work met the outcome, `✗` if the goal no longer needs the outcome, and `○` if neither is so. Filed work delivers nothing.
 - A milestone an open ask holds up, itself or through a piece that serves it, keeps the mark of its work.
 
 The words under a milestone's name say where that outcome stands. They must agree with the facts of the work it stands for. A count that code writes, as `0 of 1 done`, is not judged.
@@ -61,6 +61,7 @@ Examples:
 - Fail: `● Write recovery code tests`, a task.
 - Fail: `○ Store review`, a step on the way to 3.0 shipped.
 - Fail: `○ Recovery codes shown`, with `● Recovery codes` under it.
+- Pass: `● 3.0 shipped`, while the 3.0 release waits on a security review and a subagent under it writes the release notes.
 - Fail: `✓ SMS codes work`, when the facts say SMS codes work is not delivered.
 - Pass: `● SMS codes work`, while SMS codes is being worked on and the open question "Offer SMS codes outside the US?" holds it up.
 - Fail: `● Recovery codes shown`, with `shown after sign-up` under it, when the facts say recovery codes are generated and not shown yet.

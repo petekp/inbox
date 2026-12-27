@@ -19,10 +19,13 @@
 # a step in more than one run of three. The report also says which targeted steps reproduced their failure.
 # --judge also runs the judge on Opus at each replay's checkpoints, after the rules are reported. It advises, and
 # never changes the exit code. --judge-saved <results.json> judges a finished run's saved pages again without running
-# its sessions, and --unjudged takes only the pages with no verdict. --judge-pages <folder> runs only the judge, on each
+# its sessions, and --unjudged takes only the pages where a check has no verdict or a line was refused. Given the results
+# file of an earlier --judge-saved, it goes on from that file's judgments. --judge-pages <folder> runs only the judge, on each
 # page in that folder's set-1/ and set-2/. --judge-set 1 judges only set 1, as each revision of the judge's
-# instructions does, and --case with --runs repeats some pages. The judge's pages are in evals/judge-pages/. The last two
-# exit 0 when every page was judged, 2 when one was not, and 3 when the run stopped.
+# instructions does, and --case with --runs repeats some pages. The judge's pages are in evals/judge-pages/.
+# --judge-saved exits 2 when a page it judged still has such a check or line. --judge-pages exits 2 only when a bad page has
+# no verdict on the check it breaks, or a good page has none at all, and lists every other refused line. Both exit 3 when
+# the run stopped, and 0 otherwise.
 # Run the suite at each release, and after a
 # change to STATUS_SYSTEM, statusPrompt or the code that applies a Status answer.
 #

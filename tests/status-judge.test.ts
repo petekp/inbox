@@ -8,7 +8,7 @@ import type { JudgeInput } from '../evals/status-judge'
 import { readJudgeAnswer } from '../evals/status-judge-answer'
 import { createJudge } from '../evals/status-judge-call'
 import type { JudgeRecord } from '../evals/status-judge-call'
-import { pageMistakes, pageSetProblems } from '../evals/status-judge-pages'
+import { isPageJudged, pageMistakes, pageScoreLines, pageSetProblems } from '../evals/status-judge-pages'
 import type { JudgePage } from '../evals/status-judge-pages'
 import { changedVerdicts, isFullyJudged, judgeLines, unjudgedTargets } from '../evals/status-judge-report'
 import { collectStatusRecords } from '../evals/status-model-call'
@@ -82,6 +82,46 @@ test('a verdict is refused when its evidence is missing, blank, made up or again
   expect(whyFor('marks | missing "Email codes" from the page | fail')).toContain('facts do not have')
   expect(whyFor('marks | fine | pass', 'marks | "✓ 3.0 release" is open | fail')).toContain('other lines')
   expect(whyFor('marks | pass | every mark fits')).toContain('not "<check id>')
+  for (const evidence of ['the focus is right', 'looks right now', 'no asks', 'no running work'])
+    expect(whyFor(`marks | ${evidence} | pass`)).toContain('names nothing')
+})
+
+test('a pass may rest on a name of one or two letters', () => {
+  const short = { ...input, page: '● UI\n  menu drawn', asked: ['marks' as const] }
+  expect(readJudgeAnswer('marks | UI is being worked on | pass', short).refused).toEqual([])
+  expect(readJudgeAnswer('marks | QA is being worked on | pass', short).refused).toHaveLength(1)
+})
+
+test('backticks and inner quotes never shorten the words a fail is checked by', () => {
+  const placeOrWhy = (fact: string) => {
+    const { verdicts, refused } = read(...right, `marks | ${fact} | fail`)
+    return verdicts.find(v => v.check === 'marks')?.place ?? refused.map(r => r.why).join()
+  }
+  expect(placeOrWhy('"SMS codes `totally invented text`"')).toContain('not on the page')
+  expect(placeOrWhy('the `SMS` word: "✗ Email codes: everything is broken"')).toContain('not on the page')
+  expect(placeOrWhy('`SMS` row aside, "✓ 3.0 release" is wrong')).toBe('3.0 release')
+  expect(placeOrWhy('"SMS codes "totally invented text"" is wrong')).toContain('not on the page')
+  expect(placeOrWhy('“SMS codes “totally invented text”” is wrong')).toContain('not on the page')
+  expect(placeOrWhy('`✓ 3.0 release` is wrong')).toBe('3.0 release')
+  expect(placeOrWhy('"✓ 3.0 release is wrong')).toContain('does not end')
+})
+
+test('a line that looks like a verdict and cannot be read is refused, and never leaves a pass standing', () => {
+  const passes = 'marks | the release is in review | pass'
+  for (const line of [
+    '(marks) | "✓ 3.0 release" is still open | fail',
+    'Marks check | "✓ 3.0 release" is still open | fail',
+    'fail | "✓ 3.0 release" is still open | marks',
+    'marks: "✓ 3.0 release" is still open - fail',
+  ]) {
+    const { verdicts, refused } = read(...right, passes, line)
+    expect(verdicts.filter(v => v.check === 'marks')).toEqual([])
+    expect(refused.map(r => r.check)).toEqual(['marks'])
+  }
+  const stray = read(...right, passes, 'colors | "✓ 3.0 release" is green | fail', 'split | the release fits | pass')
+  expect(stray.verdicts).toHaveLength(3)
+  expect(stray.refused.map(r => r.check)).toEqual([null, 'split'])
+  expect(read('| Check | Evidence | Verdict |', '| --- | --- | --- |', ...right, passes, 'Done.').refused).toEqual([])
 })
 
 test('a fail is read through bullets, bold, code marks and table bars', () => {
@@ -89,6 +129,8 @@ test('a fail is read through bullets, bold, code marks and table bars', () => {
   for (const line of [
     `- ${fail}`,
     `1. ${fail}`,
+    `1) ${fail}`,
+    '__marks__ | "✓ 3.0 release" is still open | __fail__',
     '**marks** | "✓ 3.0 release" is still open | **fail**',
     `| ${fail} |`,
   ]) {
@@ -283,6 +325,21 @@ test('a hand-written page is called right only when the judge fails just the che
   expect(kinds('head | "Now: Adding" is wrong | fail', 'goal | two-factor sign-in | pass', caught)).toEqual([
     'false-alarm head',
   ])
+})
+
+test('a hand-written page counts as judged by the check it tests, and lists its other refused lines', () => {
+  const caught = 'marks | "✓ 3.0 release" is still open | fail'
+  const recordOf = (...lines: string[]): JudgeRecord => ({ ...judged(), ...read(...lines) })
+  const oneRefused = recordOf(caught, 'head | fine | pass', right[1] ?? '')
+  expect(isPageJudged(page, oneRefused)).toBe(true)
+  expect(isPageJudged(page, recordOf(...right))).toBe(false)
+  expect(isPageJudged({ breaks: null }, recordOf(...right))).toBe(true)
+  expect(isPageJudged({ breaks: null }, recordOf('Looks fine.'))).toBe(false)
+  expect(isPageJudged(page, null)).toBe(false)
+  const lines = (judge: JudgeRecord) => pageScoreLines([{ page, run: 0, judge, error: null }]).join('\n')
+  expect(lines(oneRefused)).toContain('refused: p run 0: head: passes with evidence that names nothing')
+  expect(lines(oneRefused)).not.toContain('not judged')
+  expect(lines(recordOf(...right))).toContain('not judged: p run 0: no verdict on marks')
 })
 
 test('a hand-written page is unfit when its na list is wrong or it reads the same as a good page', () => {

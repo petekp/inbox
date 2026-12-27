@@ -109,7 +109,7 @@ The person can trust a mark at a glance. A piece that is delivered, dropped or f
 - **Bad:** `○ Dark mode toggle: filed for later`. Filed work is closed.
 - **Bad:** nine pieces are open, and the page shows six, with no fold and no ✓ or ✗ for the other three.
 
-A milestone's mark follows the work that serves it. It reads as being worked on while any of that work is or a delegate works under it, `◐` while nothing runs for it right now, and as waiting while all of its open work waits. It closes once that work is closed and some of it was delivered. The person reads the goal block first, so a `○` milestone over a `●` row tells them nothing has started on it when it has.
+A milestone's mark follows the work that serves it. It reads as being worked on while any of that work is or a delegate works under it, `◐` while nothing runs for it right now. Otherwise it reads as waiting while all of its open work waits, or while any of it waits on a milestone not started yet. It closes once all of that work is delivered or dropped and some of it was delivered. Filed work alone never closes it: it then closes if the delivered work met its outcome, is dropped if the goal no longer needs it, and otherwise stays `○`. The person reads the goal block first, so a `○` milestone over a `●` row tells them nothing has started on it when it has.
 
 - **Good:** `● Under 100 ms`, over `● Search index: 0.3 s, the target is 100 ms`.
 - **Bad:** `○ Under 100 ms`, over `● Search index: 0.3 s, the target is 100 ms`.
@@ -198,7 +198,7 @@ When the session drops one approach for another, the person sees both until they
 
 #### 13. The page is current, and says when it is not
 
-The page covers the work up to the last reply, or up to about 10 minutes ago during a turn. When an update fails, the page says so. When five Status calls in a row read a reply with agent work and changed nothing, it says how long it has gone without a change. The only time a subject row shows is how long an open subject has been idle, past a day. The goal's current milestone shows how long it has been under way, past an hour, as `now · 3h`. Code writes both, so neither goes stale. The milestone's time replaces the rule that only an idle row shows a time. A row's place follows its status and when its work last changed, so on a current page a row that did not change stays where it was.
+The page covers the work up to the last reply, or up to about 10 minutes ago during a turn. When an update fails, the page says so. When five Status calls in a row read a reply with agent work and changed nothing, it says how long it has gone without a change. The only time a subject row shows is how long an open subject has been idle, past a day. Code writes it, so it never goes stale. A milestone shows no word or time. A row's place follows its status and when its work last changed, so on a current page a row that did not change stays where it was.
 
 - **Good:** three hours into a turn, `● Sync conflicts: cause unknown` stays where it was, because the last update found nothing new.
 - **Good:** `◌ 2.4 release: in store review`, while the build waits for review.

@@ -13,7 +13,7 @@ Write one line for each check in `<checks>` that passes, and one line for each w
 - For a fail, start with the wrong words, copied exactly from `<page>`, in double quotes. Include the row's name, so the line says which row is wrong. Then give the fact they break, in the facts' words.
 - When the page is wrong because it leaves something out, start with `missing`, then the words in `<facts>` that name what it leaves out, copied exactly, in double quotes.
 - For a pass, give the fact the pass rests on, in a few words. Name a row or a piece it is about, as the page or the facts name it.
-- Code refuses a verdict with no evidence, a pass whose evidence names nothing on the page or in the facts, and a fail whose quoted words are not on the page or in the facts.
+- Code refuses a verdict with no evidence, a pass whose evidence names nothing on the page or in the facts, and a fail whose quoted words are not on the page or in the facts. It also refuses a line about a check that is not in this form.
 - Keep each verdict on one line. Write nothing else.
 
 For example:

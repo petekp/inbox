@@ -63,9 +63,12 @@ export function pageMistakes(page: JudgePage, judged: Pick<JudgeRecord, 'verdict
   })
 }
 
+/** Whether the check a page was written to test has a verdict, or, on a good page, whether any check has. */
+export const isPageJudged = (page: Pick<JudgePage, 'breaks'>, judge: JudgeRecord | null): boolean =>
+  judge !== null && judge.verdicts.some(v => page.breaks === null || v.check === page.breaks)
+
 /** A mistake in words, without the page's text, so the judge's author can read it. */
-function mistakeText(page: Pick<JudgePage, 'breaks'>, m: PageMistake): string {
-  if (m.kind === 'no-verdict') return `${m.check}: ${m.why}`
+function mistakeText(page: Pick<JudgePage, 'breaks'>, m: Exclude<PageMistake, { kind: 'no-verdict' }>): string {
   if (m.kind === 'missed') return `${m.check}: passed a page that breaks it`
 
   return `${m.check}: failed a page that ${page.breaks === null ? 'is good' : `breaks only ${page.breaks}`}`
@@ -75,13 +78,16 @@ type JudgedHandPage = { page: JudgePage; run: number; judge: JudgeRecord | null;
 
 /**
  * How the judge did on the hand-written pages: for each check, the bad pages it caught and the good ones it failed. Then
- * each mistake, and each page it gave no verdict on.
+ * each mistake, each refused line, and each page with no verdict on the check it was written to test.
  */
 export function pageScoreLines(judged: JudgedHandPage[]): string[] {
   const read = judged.flatMap(({ page, run, judge }) =>
     judge && judge.verdicts.length > 0 ? [{ page, run, mistakes: pageMistakes(page, judge) }] : [],
   )
-  const unread = judged.filter(j => !j.judge || j.judge.verdicts.length === 0)
+  const unread = judged.filter(j => !isPageJudged(j.page, j.judge))
+  const refused = judged.flatMap(({ page, run, judge }) =>
+    (judge?.refused ?? []).map(r => `  refused: ${page.id} run ${run}: ${r.check ?? 'no check named'}: ${r.why}`),
+  )
   const perCheck = JUDGE_CHECKS.flatMap(({ id }) => {
     const asked = read.filter(r => r.page.asked.includes(id))
     if (asked.length === 0) return []
@@ -101,7 +107,14 @@ export function pageScoreLines(judged: JudgedHandPage[]): string[] {
   return [
     `The judge called ${right} of ${read.length} pages right on every check.`,
     ...perCheck,
-    ...read.flatMap(r => r.mistakes.map(m => `  x ${r.page.id} run ${r.run}: ${mistakeText(r.page, m)}`)),
-    ...unread.map(u => `  not judged: ${u.page.id} run ${u.run}: ${u.error ?? 'the answer could not be read'}`),
+    ...read.flatMap(r =>
+      r.mistakes.flatMap(m =>
+        m.kind === 'no-verdict' ? [] : [`  x ${r.page.id} run ${r.run}: ${mistakeText(r.page, m)}`],
+      ),
+    ),
+    ...refused,
+    ...unread.map(
+      u => `  not judged: ${u.page.id} run ${u.run}: ${u.error ?? `no verdict on ${u.page.breaks ?? 'any check'}`}`,
+    ),
   ]
 }
