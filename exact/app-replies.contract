@@ -57,6 +57,11 @@ members App
       setSelectionRange(replyField, draft.length, draft.length)
   task replyFieldOpened when isReplyJustOpened and replyVisible and focusedField == replyField
     after(1, placeCaretAtEnd)
+  task replyCovered when webKeyboard > 0 and replyVisible and focusedField == replyField key=`${replyField}:${webKeyboard}`
+    after(1, showReplyButtons)
+  action showReplyButtons
+    if webKeyboard > 0
+      scrollIntoView(replyField.replaceAll("reply-", "reply-pane-"), block="nearest")
   action placeCaretAtEnd
     isReplyJustOpened = false
     setSelectionRange(replyField, draft.length, draft.length)

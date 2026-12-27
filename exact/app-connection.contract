@@ -116,7 +116,9 @@ members App
     if pending(directory)
       dirPendingWas = true
 
-  task dirSettled when dirPendingWas and not pending(directory)
+  derive hasDirSettledWork = failed(directory) or lastDirReason != "" or lastDirMessage != "" or (selectedSession == "" and retryStep > 0)
+  // A good read that changes nothing leaves dirPendingWas set, so it redraws nothing. The next refresh sets it anyway.
+  task dirSettled when dirPendingWas and not pending(directory) and hasDirSettledWork
     after(1, handleDirSettled)
   action handleDirSettled
     if not pending(directory)
@@ -170,7 +172,7 @@ members App
       reconnectNow()
 
   task pollConnected when connView.pollLive
-    every(1000, refreshInbox)
+    every(1000, refreshInbox, wait=scrollend, max=4000)
   task retryFast when connView.retryFast
     every(3000, retryReconnect)
   task retryMedium when connView.retryMedium

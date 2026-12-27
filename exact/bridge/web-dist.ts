@@ -26,7 +26,7 @@ async function listSources(appDir: string, coreViewDir: string): Promise<{ path:
   const tools = await readdir(toolsDir, { withFileTypes: true }).catch(() => [])
   for (const entry of tools) {
     if (!entry.isFile()) continue
-    if (entry.name === 'prepare-client.ts' || entry.name.endsWith('-rules.ts'))
+    if (['prepare-client.ts', 'web-styles.ts'].includes(entry.name) || entry.name.endsWith('-rules.ts'))
       files.push({ path: resolve(toolsDir, entry.name), label: `exact/tools/${entry.name}` })
   }
 
