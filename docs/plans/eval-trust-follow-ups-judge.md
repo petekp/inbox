@@ -6,6 +6,7 @@ Status: building. Each item stays until the change that does it lands.
 
 Each item names what it would catch. Remove an item when the change that does it lands.
 
+- On `s2-bad-goal-misstated`, the Status judge accepted a goal about invoices when the person asked for payroll. Its explanation said the Goal line named payroll. That word occurs under Now, but the Goal line says invoices. Check that the judge reads the displayed goal itself even when the surrounding text describes the right work. A false pass here hides the wrong goal. See `inbox-0111-ad06ba0f6-judge.json`.
 - **The judge made three mistakes on the hand-written pages in the 0.5.0 release pass.** The results are `status-judge-2026-11-16T23-52-21.996Z.json` for the top folder and `status-judge-2026-11-16T23-53-28.735Z.json` for `goal/`. Sharper wording for each check in `evals/status-judge/`, run on these three pages, would catch the judge passing a broken page or blaming the wrong check.
   - `s1-bad-each-once`: the judge passed `each-once` on a page that breaks it. A judge that passes bad pages makes judged Status checks pass more often than they should.
   - `s2-bad-rows-are-work`: the judge failed `head` on a page that breaks only `rows-are-work`. 0.4.0's pass, at 3701e97c, made the same mistake.
