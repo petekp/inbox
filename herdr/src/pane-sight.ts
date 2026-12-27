@@ -63,8 +63,6 @@ export class PaneSight {
   private isAway = false
   /** Whether the person pressed, moved or scrolled in the pane since it was last hidden, and so knows its rows' order. */
   private isInUse = false
-  /** How many times the pane was hidden. */
-  timesHidden = 0
 
   get isOut(): boolean {
     return this.state === 'out'
@@ -118,7 +116,6 @@ export class PaneSight {
 
   private wasHidden(): void {
     this.isInUse = false
-    this.timesHidden += 1
   }
 
   /** Whether the person went to another tab than the pane's since the last call. */

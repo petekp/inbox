@@ -80,7 +80,7 @@ function stopLineOf(row: ScopedAskRow): RowBlock['feedback'] {
  * its note, the session it came from and its buttons, and pressing it again collapses it. `context` is that session's
  * goal, which the Status tree leaves to the session the row hangs under. A row in a card on All has `card`. Closed, it
  * says where it came from under its title, in `source`. Open, it says so on its "From" line, unless the card names its
- * session (`isOwn`).
+ * session (`isOwn`). A `source` that names no session (`isPlainSource`) stays under the title while the row is open.
  */
 export function askRowBlock(
   row: ScopedAskRow,
@@ -90,7 +90,7 @@ export function askRowBlock(
     actions: Map<string, ScopedActionTarget>
     entry: RowSession | undefined
     age: string | null
-    card?: { source: string | null; isOwn: boolean }
+    card?: { source: string | null; isOwn: boolean; isPlainSource?: true }
     /** The group whose heading the row is under. */
     group?: ScopedGroup
     opens?: SessionKey
@@ -109,7 +109,8 @@ export function askRowBlock(
   const answerTree = scopedAnswerTree(row, isAllShown)
   const answers = (answerTree?.notes ?? []).map((note, n) => ({ buttonId: answerButtonId(row.key, n), note }))
   const onTrunk = answerTree ? { tree: 'trunk' as const } : {}
-  const source = card?.isOwn === false && isOpen ? null : (card?.source ?? null)
+  const isNamedByFromLine = isOpen && card?.isOwn === false && !card.isPlainSource
+  const source = isNamedByFromLine ? null : (card?.source ?? null)
   const contextLine = (text: string | null): BodyLine[] =>
     text ? [{ part: 'context', text, tone: 'muted', ...onTrunk }] : []
   const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0
@@ -134,6 +135,7 @@ export function askRowBlock(
     title: row.ask.title,
     age: o.age,
     ...(source ? { source } : {}),
+    ...(card?.isPlainSource ? { isPlainSource: true as const } : {}),
     ...(o.opens ? { opens: o.opens } : {}),
     feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors, undefined, row.ask.feedback) ?? stopLineOf(row),
     settled: null,

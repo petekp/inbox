@@ -12,7 +12,6 @@ import { RUNNING_MARK } from '../../core/view/help'
 import { resultTintOf } from './paint-title-tint'
 import { controlsOpening, fieldEl } from './paint-field'
 import { fitEl, sizeEl } from './paint-space'
-import { nextLineEl } from './paint-next-line'
 
 /**
  * An empty tab's block, centred across and, at least as tall as the list's room, centred down it too. Its content sits
@@ -20,12 +19,49 @@ import { nextLineEl } from './paint-next-line'
  * moves with it.
  */
 export function emptyEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert: boolean): Element {
+  if (b.isAtTop) return topTextEl(b, p)
+
   return v_flex()
     .items_center()
     .justify_center()
     .when(p.listRoom !== null, e => e.min_h(p.listRoom ?? 0))
     .p(END_SPACE)
     .child(fitEl(contentKey(b), p, emptyContentEl(b, p, isInert)))
+}
+
+/**
+ * An empty tab's text at the start of the list, on the headings' edge. A title that stands alone is muted, so the
+ * heading of the next session's row under it leads. The mark follows the title, in a place kept while it does not run.
+ */
+function topTextEl({ empty, titleMark }: Extract<Block, { kind: 'empty' }>, p: Paint): Element {
+  const { t } = p
+  const isAlone = empty.hint === null
+  const mark = { text: titleMark?.isRunning ? RUNNING_MARK : '', tone: null, isRunning: titleMark?.isRunning === true }
+  const title = div()
+    .min_w(0)
+    .whitespace_normal()
+    .text_color(isAlone ? t.muted : t.foreground)
+    .when(!isAlone, e => e.font_semibold())
+    .child(empty.title)
+
+  return v_flex()
+    .px(p.edge)
+    .gap(INSIDE_GAP)
+    .child(
+      h_flex()
+        .items_start()
+        .gap(CONTROL_GAP)
+        .child(title)
+        .child(div().flex_none().child(markEl(mark, t))),
+    )
+    .when(!isAlone, e =>
+      e.child(
+        div()
+          .whitespace_normal()
+          .text_color(t.muted)
+          .child(empty.hint ?? ''),
+      ),
+    )
 }
 
 const contentKey = (b: Extract<Block, { kind: 'empty' }>): string => `${b.id} content`
@@ -122,7 +158,6 @@ function emptyContentEl(b: Extract<Block, { kind: 'empty' }>, p: Paint, isInert:
       ),
     )
     .children(feedback)
-    .children(p.next ? [nextLineEl(b.id, p.next, p, isInert)] : [])
 }
 
 /**

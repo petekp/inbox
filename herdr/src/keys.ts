@@ -13,7 +13,7 @@ export type KeyTab = { id: ShownTab; isSelected: boolean }
  */
 type KeyMove =
   | { is: 'event'; event: UiEvent }
-  | { is: 'press'; button: Button }
+  | { is: 'press'; button: Button; rowId: string | null }
   | { is: 'help' }
   | { is: 'back' }
   | { is: 'open'; key: SessionKey; line: string }
@@ -87,9 +87,9 @@ export function keyMove(
     b.kind === 'line' || b.kind === 'banner' ? b.buttons : b.kind === 'empty' ? (b.under?.buttons ?? []) : []
   const pressedOf = (buttons: readonly Button[]) => buttons.find(b => b.hotkey === key && !b.isOut)
   const pressed = pressedOf(selected?.buttons ?? [])
-  if (selected && pressed) return onShown(selected, { is: 'press', button: pressed })
+  if (selected && pressed) return onShown(selected, { is: 'press', button: pressed, rowId: selected.id })
   const line = blocks.find(b => pressedOf(lineButtons(b)))
   const linePressed = line && !isBehind(line.id) ? pressedOf(lineButtons(line)) : undefined
 
-  return linePressed ? { is: 'press', button: linePressed } : null
+  return linePressed ? { is: 'press', button: linePressed, rowId: null } : null
 }

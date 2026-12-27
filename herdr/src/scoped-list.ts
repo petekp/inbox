@@ -37,7 +37,7 @@ export type ListHost = {
   onRefused(blockId: string, reason: string): void
 }
 
-/** All's list, or that of the sessions one coordinator runs: its selection, folds, open field and drafts, and the presses made on it. */
+/** All's list, or that of the other sessions' rows on one session's page: its selection, folds, open field and drafts, and the presses made on it. */
 export class ScopedList {
   selectedKey: string | null = null
   readonly expandedFolds = new Set<string>()
@@ -66,10 +66,13 @@ export class ScopedList {
 
   constructor(private readonly host: ListHost) {}
 
-  /** Closes the open field as the pane goes to another page. Its draft stays. */
+  /** Closes the open field, and the next session's row, as the pane goes to another page. The draft stays. */
   leave(): void {
+    const { rowIds, nextByTab } = this.drawn
+    const { needsYou, findings } = nextByTab
+    if ([needsYou?.id, findings?.id].includes(this.selectedKey ?? '')) this.selectedKey = null
     this.lastRows = null
-    this.drawn = { ...NO_ROWS, rowIds: this.drawn.rowIds }
+    this.drawn = { ...NO_ROWS, rowIds, nextByTab }
     this.typing = null
     this.typingHint = null
     this.moves += 1
@@ -447,7 +450,7 @@ export class ScopedList {
   }
 
   /**
-   * What the rows of `scope` are built from now, on the tab of a coordinator's page. An open reply keeps the order,
+   * What the rows of `scope` are built from now, on the tab of a session's page. An open reply keeps the order,
    * whatever `isSortedAfresh` says.
    */
   inputsFor(sessions: Sessions, scope: Scope, at: TabRows, isSortedAfresh = false): RowInputs {
@@ -470,6 +473,7 @@ export class ScopedList {
       drafts,
       resumeAll: this.resumeAll.drawInput(key => listed.sessions.get(key), pressErrors),
       lastRowIds: this.drawn.rowIds,
+      lastNextByTab: this.drawn.nextByTab,
     }
   }
 

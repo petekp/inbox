@@ -224,7 +224,7 @@ export const ANTIGRAVITY: Client = {
     'next-session': {
       kind: 'different',
       reason:
-        'The side pane draws one conversation and points to no other session. The Herdr look draws the line for the sessions of the agy CLI.',
+        'The side pane draws one conversation and points to no other session. The Herdr look draws the next row for the sessions of the agy CLI.',
     },
   },
 }

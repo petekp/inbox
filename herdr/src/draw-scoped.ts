@@ -12,6 +12,7 @@ import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { Block } from './blocks'
 import type { TabCell } from './draw'
 import type { CoordinatorRows } from './draw-coordinator'
+import type { NextRows } from './draw-next-row'
 import { addReplyTarget, askGroupBlocks } from './draw-ask-groups'
 import { findingRowBlock, prRowBlock, type PageRows } from './draw-scoped-rows'
 import { degradedBanners, drawScopedStatus, emptyTabBlock, onlyOfItsKind } from './draw-scoped-tree'
@@ -57,6 +58,8 @@ export type ScopedDrawResult = {
   order?: ShownOrder
   /** On a coordinator's page, what the sessions it runs add to the tab shown. `blocks` has the same blocks in one list. */
   under?: CoordinatorRows
+  /** On a session's page, the row of the next session that needs the person, which `blocks` ends with. */
+  next?: NextRows
   /** The press Resume all sends if pressed now, and whether its last press's result drew. */
   resumeAll?: { offered: ResumeAllPress | null; isResultShown: boolean }
 }

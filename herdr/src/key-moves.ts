@@ -1,4 +1,5 @@
 import { shownTabs } from '../../core/view/tabs'
+import { PRESS_GUARD_MS } from '../../core/view/timing'
 import { isKeyStop, type Block, type Button } from './blocks'
 import type { DrawMemory } from './draw-memory'
 import { keyMove, rowStepOf, type KeyTab } from './keys'
@@ -17,6 +18,8 @@ type KeysPane = {
   readonly drawn: DrawMemory
   readonly blocks: Block[]
   readonly scroll: ListScroll | null
+  /** When the person last moved or pressed. */
+  readonly movedAt: number
   /** The pages the person's moves lead to, drawn or not. */
   nextPages(): PanePages
   movePage(place: string, move: (pages: PanePages) => void, cx: PaneContext): void
@@ -46,7 +49,28 @@ export class KeyMoves {
   /** How many rows down `j` and `k` moved on a page that is not drawn yet. Up counts below 0. */
   private rowsAhead = 0
 
+  /** The row a key last pressed a button of, and the pane's `movedAt` then. */
+  private pressed: { rowId: string; at: number; movedAt: number } | null = null
+
   constructor(private readonly pane: KeysPane) {}
+
+  /**
+   * Whether a key press on row `rowId` comes so soon after one on another row that the person can't have read it. Reply
+   * still opens its field, and the hold ends once the person moves.
+   */
+  private isTooSoonOn(rowId: string, button: Button): boolean {
+    if (this.pressed === null || button.does.is === 'type') return false
+    const { rowId: pressedId, at, movedAt } = this.pressed
+    const isJustPressed = Date.now() < at + PRESS_GUARD_MS && this.pane.movedAt === movedAt
+
+    return isJustPressed && rowId !== pressedId
+  }
+
+  private press(drawn: DrawnKeys, button: Button, rowId: string | null, cx: PaneContext): void {
+    if (rowId !== null && this.isTooSoonOn(rowId, button)) return
+    this.pane.pressButton(drawn, button, { isKey: true, isAll: false }, cx)
+    if (rowId !== null) this.pressed = { rowId, at: Date.now(), movedAt: this.pane.movedAt }
+  }
 
   /** Runs `key` on the page `drawn` shows. Gives whether the key does anything there. */
   run(drawn: DrawnKeys, key: string, typing: string | null, cx: PaneContext): boolean {
@@ -81,7 +105,7 @@ export class KeyMoves {
     else if (move.is === 'tab') toPage(pages => pages.pick(move.tab, cx))
     else if (move.is === 'leave') pane.focusTerminal()
     else if (move.is === 'show-selected') showSelected()
-    else if (move.is === 'press') pane.pressButton(drawn, move.button, { isKey: true, isAll: false }, cx)
+    else if (move.is === 'press') this.press(drawn, move.button, move.rowId, cx)
     else {
       applyKeyEvent(typing === null && ahead ? aheadOn(ahead) : drawn, move.event, cx)
       if (move.event.type === 'step') showSelected()

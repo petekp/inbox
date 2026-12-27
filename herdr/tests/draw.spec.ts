@@ -320,7 +320,7 @@ test('the PRs tab draws Clear merged and closed above the first PR, m presses it
     uiOn('prs', { selected: thread.id }),
   )
   expect(onThread.some(b => b.kind === 'row' && b.id === thread.id && b.isSelected)).toBe(true)
-  expect(keyMove('m', tabs, onThread, null)).toEqual({ is: 'press', button: line.buttons[0]! })
+  expect(keyMove('m', tabs, onThread, null)).toEqual({ is: 'press', button: line.buttons[0]!, rowId: null })
   const branchOnly = tabBlocks(finishedScreen({ 'acme/visor#31': 'MERGED' }), uiOn('prs'))
   expect(branchOnly.some(b => b.id === CLEAR_FINISHED_ID)).toBe(false)
 })

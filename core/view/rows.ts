@@ -260,6 +260,10 @@ export function rowHandle(row: Pick<RowView, 'number'>): string {
   return row.number === null ? '•' : `${row.number})`
 }
 
+/** Says which work waits for an ask, by the names of its subjects, or null when none does. */
+export const holdsUpLineOf = (names: readonly string[]): string | null =>
+  names.length > 0 ? `Holds up ${names.join(', ')}` : null
+
 /** A row's title as a look draws it. The terminal and omp start a numbered question's title with its number. */
 export function rowTitle(row: Pick<RowView, 'number' | 'title'>, look: Look): string {
   return isTerminalLike(look) && row.number !== null ? `${rowHandle(row)} ${row.title}` : row.title

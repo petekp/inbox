@@ -94,10 +94,10 @@ test('keys switch tabs, step rows, press a selected row’s hotkey, go back, ope
   expect(keyMove('j', tabs, blocks, null)).toEqual({ is: 'event', event: { type: 'step', by: 1, ids } })
   expect(keyMove('k', tabs, blocks, null)).toEqual({ is: 'event', event: { type: 'step', by: -1, ids } })
   const picked = tabBlocks(screen, uiOn('needsYou', { selected: ids[0]! }))
-  const hotkeyed = rowsOf(picked)
-    .find(r => r.isSelected)!
-    .buttons.find(b => b.hotkey !== null)!
-  expect(keyMove(hotkeyed.hotkey!, tabs, picked, null)).toEqual({ is: 'press', button: hotkeyed })
+  const pickedRow = rowsOf(picked).find(r => r.isSelected)!
+  const hotkeyed = pickedRow.buttons.find(b => b.hotkey !== null)!
+  const pressed = { is: 'press' as const, button: hotkeyed, rowId: pickedRow.id }
+  expect(keyMove(hotkeyed.hotkey!, tabs, picked, null)).toEqual(pressed)
   expect(keyMove('escape', tabs, blocks, null)).toEqual({ is: 'leave' })
   expect(keyMove('backspace', tabs, blocks, null)).toEqual({ is: 'back' })
   expect(keyMove('?', tabs, blocks, null)).toEqual({ is: 'help' })
