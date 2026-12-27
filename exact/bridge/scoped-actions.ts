@@ -1,5 +1,4 @@
 import { FINDING_GROUPS } from '../../core/view/help'
-import { PATH_MARK_CLEAR_PT } from '../../core/view/layout'
 import { shortAgo } from '../../core/view/rows'
 import { rowFrom, rowFromText } from '../../core/view/scoped-from'
 import type { ScopedGroup } from '../../core/view/scoped-groups'
@@ -33,7 +32,7 @@ export function makeStatusLine(id: string, title: string, values: Partial<Status
   return {
     id,
     seen: [],
-    kind: 'milestone',
+    kind: 'session',
     title,
     detail: '',
     was: '',
@@ -42,7 +41,6 @@ export function makeStatusLine(id: string, title: string, values: Partial<Status
     bold: false,
     isMutedName: false,
     level: 'plain',
-    isPartTitle: false,
     depth: 0,
     stall: '',
     merged: '',
@@ -51,16 +49,12 @@ export function makeStatusLine(id: string, title: string, values: Partial<Status
     padTop: 4,
     padBottom: 4,
     spaceAbove: 0,
-    inset: 0,
-    pathClear: PATH_MARK_CLEAR_PT,
-    pathLine: '',
-    pathAbove: '',
-    jointArm: '',
+    owner: '',
+    ownerColor: toneColor(null),
+    changedAt: 0,
     jointBeside: '',
     hasChildren: false,
-    foldCount: 0,
     foldOpen: true,
-    countMarks: [],
     actions: [],
     ask: '',
     ...values,

@@ -133,13 +133,20 @@ export async function showRow(m: PaneInputCalls, tab: Tab, id: string) {
   await m.sendUi([{ type: 'show-row', tab, id, by: 'click' }])
 }
 
-/** A set, not a toggle: a second click before the redraw posts the same state, so a double-click leaves it unfolded. */
+/**
+ * A set, not a toggle: a second click before the redraw posts the same state, so a double-click leaves it unfolded. The
+ * Status's note can start open, and its saved fold then says that the person shut it.
+ */
 export async function setFold(m: PaneInputCalls, key: string, isUnfolded: unknown, isAll?: unknown) {
   const id = foldIdOf(key)
   if (id === null || typeof isUnfolded !== 'boolean') return
-  await m.sendUi([
-    isAll ? { type: 'fold-all', isOpening: isUnfolded } : { type: 'status-fold', id, isOpen: isUnfolded },
-  ])
+  if (isAll) {
+    await m.sendUi([{ type: 'fold-all', isOpening: isUnfolded }])
+    return
+  }
+  const { note } = (await drawnState(m)).view.steps
+  const startsOpen = note?.foldId === id && note.isOpenAtFirst
+  await m.sendUi([{ type: 'status-fold', id, isOpen: isUnfolded !== startsOpen }])
 }
 
 export async function unlessGuarded(
@@ -177,13 +184,6 @@ export async function toggleHelp(m: PaneInputCalls) {
   await m.sendUi([{ type: 'show-help', isShown: !isHelpShown }])
   if (isHelpShown) await scrollToTabStart(m, tab)
   else await m.pane.scrollToStart().catch(() => undefined)
-}
-
-/** A press on a Status parent's name or its Fold key. With `isAll`, every fold of the page goes the same way. */
-export async function toggleParent(m: PaneInputCalls, id: string, isAll?: unknown) {
-  const { view } = await drawnState(m)
-  const isOpening = view.collapsed.includes(id)
-  await m.sendUi([isAll ? { type: 'fold-all', isOpening } : { type: 'collapse', id, isCollapsed: !isOpening }])
 }
 
 /** Saves row `id` collapsed or open, in the sample copy while the sample shows. */

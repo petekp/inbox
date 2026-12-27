@@ -27,6 +27,7 @@ import { boxFadeOf } from './paint-box-fade'
 import { kindFadeEl } from './paint-kind-fade'
 import { highlightOf } from './paint-highlight'
 import { frameEls, frameEndEls, isCardStart } from './paint-frame'
+import { sinceSurfaceEl } from './paint-since'
 
 /** Springs later changes of an element's height, or takes them within a frame when `isAtOnce`. */
 const springHeight = <E extends Element>(el: E, isAtOnce: boolean): E =>
@@ -293,13 +294,20 @@ export function* spacedRows(blocks: Block[], p: Paint, el: (b: Block, p: Paint) 
       const isKindFaded =
         m !== undefined && swap !== null && swap.parts === null && (!m.box || (m.isShown && m.state !== 'leaving'))
       const boxFadesAt = m?.box === 'open' && m.waitsForSpace ? (startsAt[i] ?? null) : undefined
+      const surfaceId = `surface ${key}`
+      const surface = b.kind === 'since' ? [fade(sinceSurfaceEl(surfaceId, p), surfaceId)] : []
       const drawing = isKindFaded ? kindFadeEl(drawn, key, swap, kindSizeOf(b, m, swap, p), boxFadesAt, p) : fade(drawn)
 
       const box = v_flex()
         .id(`box ${key}`)
         .flex_none()
         .child(spaceEl(s, p, [...frame('space', key), ...spaceColumns(key)]))
-        .child(contentEl(b, m, own, slide(drawing), over(key), fade, isSelectionTaken, frame('content', key)))
+        .child(
+          contentEl(b, m, own, slide(drawing), over(key), fade, isSelectionTaken, [
+            ...frame('content', key),
+            ...surface,
+          ]),
+        )
 
       return isEnd ? box.relative().children(frameEnd(key)) : box
     }

@@ -286,14 +286,17 @@ export function isButtonOut(outs: readonly RowOut[], press: RowPress | PrPress):
 }
 
 const withOutButtons = (buttons: Button[], outs: readonly Out[]): Button[] =>
-  buttons.map(b => (b.does.is === 'press' && isButtonOut(outs, b.does.press) ? { ...b, isOut: true } : b))
+  buttons.map(b =>
+    b.does.is === 'press' && isButtonOut(outs, b.does.press) ? { ...b, label: b.outLabel ?? b.label, isOut: true } : b,
+  )
 
 /**
  * The blocks with the look's presses drawn: a button whose own press is out draws out, as `isButtonOut` says, and the row's
  * line reads the press under way, how the look's own opens went, or why a press ended unreported, in place of the line
  * the publish gave. While the press is out, its line reads as the press under way, wherever a look places that, unless
  * its kind holds the row's status, as `holdsStatusWhileOut` says, or a later press on its row was refused, which reads
- * why it was not sent. A shown press draws as applied, so its row draws no press out. The goal's bar hides while a typed
+ * why it was not sent. A note's button says what its press did, so the note's line reads only how one failed. A shown
+ * press draws as applied, so its row draws no press out. The goal's bar hides while a typed
  * goal is out, as `isGoalBarShown` says, since the session still holds the old goal.
  */
 export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<string, RowLine>): Block[] {
@@ -325,6 +328,10 @@ export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<st
         ...(line ? { feedback: line } : {}),
       }
       return { ...b, under }
+    }
+    if (b.kind === 'note' && b.pressRow !== undefined) {
+      const feedback = lines[b.pressRow] ?? (byRow.has(b.pressRow) ? null : b.feedback)
+      return { ...b, buttons: withOutButtons(b.buttons ?? [], outs), feedback }
     }
     if (b.kind === 'status' || b.kind === 'heading') return { ...b, buttons: withOutButtons(b.buttons, outs) }
 

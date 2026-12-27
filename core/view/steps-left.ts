@@ -194,7 +194,6 @@ const doneRow = (row: MilestoneRow): StatusRow => ({
   merged: null,
   was: null,
   hasChildren: false,
-  foldCount: 0,
   standsFor: null,
   ask: null,
 })
@@ -389,7 +388,8 @@ export function stepsPage(
   )
   const working = o.children.filter(c => isChildRunning(c, now) && isChildWorking(c))
   const isAnythingRunning = isTurnRunning || working.length + sessions.length > 0
-  const isGoalWorkRunning = isTurnRunning || sessions.length > 0 || working.some(c => o.serves[c.subjectId ?? ''] !== 'none')
+  const isGoalWorkRunning =
+    isTurnRunning || sessions.length > 0 || working.some(c => o.serves[c.subjectId ?? ''] !== 'none')
   const otherRows = other === null ? [] : [...other.rows, ...other.folds.flatMap(f => f.rows)]
   const otherRunning = otherRows.filter(isRunningWork)
 
@@ -409,7 +409,8 @@ export function stepsPage(
       ),
       isTurnRunning,
       isAgentShown: steps.some(x => x.owner?.text === 'Agent'),
-      runningUnseen: steps.find(x => x.isRunning)?.name ?? (otherRunning.length === 1 ? (otherRunning[0]?.name ?? null) : null),
+      runningUnseen:
+        steps.find(x => x.isRunning)?.name ?? (otherRunning.length === 1 ? (otherRunning[0]?.name ?? null) : null),
       isStepHeld: stepOfAsk.size > 0 || outsideNeeds.length < needs.length,
       isAllRead: team?.isAllRead ?? true,
     }),

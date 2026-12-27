@@ -48,14 +48,14 @@ function heaviestRising<T extends { top: number }>(items: T[], weightOf: (item: 
 
 /**
  * Moves each Status row that enters in this draw while the row for the same line in the other list leaves, such as a
- * subject Remove on the goal takes out of the goal's milestones, from the leaving row's box to the place it rests in
- * once the draw settles. The two rows read as one line. A copy of the entering row is drawn over the page at the
+ * step that finishes while the fold of finished ones is open, from the leaving row's box to the place it rests in once
+ * the draw settles. The two rows read as one line. A copy of the entering row is drawn over the page at the
  * leaving row's box and, after `waitMs`, the wait of a block that leaves, moves on the height spring, its depth moving
  * with it, so its mark, text and tree lines travel together. The copy covers the rows it crosses. The rows themselves
  * stay hidden until it arrives. Lines that the other list sorts into a different order would cross on the way, so only
  * the longest run that keeps its order moves, and the rest enter and leave where they are. A draw that changes either
  * row of a move under way ends that move, so a line turned back never stays hidden and never draws two copies. A line
- * that turns back, such as on an Undo during Remove's glide, starts at once from where its copy was drawn, not from its
+ * that turns back, such as a step that reopens during its glide, starts at once from where its copy was drawn, not from its
  * row, and the run that moves keeps it over any number of lines that do not turn back, so its copy never vanishes
  * mid-air.
  */

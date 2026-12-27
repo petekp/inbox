@@ -11,13 +11,6 @@
   inherits: true;
   initial-value: 0px;
 }
-/* When a draw meets or reopens the goal, the step glides as the milestones slide, so the rows they hold move with them.
-   A change of width moves it at once. */
-:root.status-step-glides {
-  transition:
-    --status-step var(--settle),
-    --status-actions-outdent var(--settle);
-}
 .status-page .row {
   padding-left: calc(var(--mark-x) + var(--depth, 0) * var(--step));
 }

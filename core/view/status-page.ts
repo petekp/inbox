@@ -7,7 +7,7 @@ import { statusSync } from './sync-state'
 import type { StatusSync, TurnSync } from './sync-state'
 import type { StatusTone } from './help'
 import { askSettingMark, asksLinkedTo, goalPage } from './status-goal-page'
-import type { GoalParts, MilestoneRow } from './status-goal-page'
+import type { GoalParts } from './status-goal-page'
 import {
   childRow,
   childrenOf,
@@ -57,10 +57,8 @@ export type StatusRow = {
       merged: string | null
       /** The plan a reversal replaced, while the person has not seen it. */
       was: string | null
-      /** Whether link rows or rows of its children follow, so its tree line runs down from its mark while it is not folded. */
+      /** Whether link rows or rows of its children follow, so its tree line runs down from its mark. */
       hasChildren: boolean
-      /** Its children, which a fold on its name hides. 0 while it draws none, and its name then takes no press. */
-      foldCount: number
       /** The delegate named like it, or a finished milestone's subject named like it, that the row stands for, or null. A look that shows the row has shown it. */
       standsFor: string | null
       /** The open ask hung under it as its `ask` row, a question before a task. Null while no open ask holds it up. */
@@ -164,7 +162,6 @@ export function statusPage(
   },
   now: number,
   turn: TurnSync = { is: 'fresh' },
-  collapsed: readonly string[] = [],
   targets: LinkTargets = NO_LINK_TARGETS,
 ): StatusPage {
   const o = s.ledger.overview
@@ -321,19 +318,17 @@ export function statusPage(
   }
   const rows = isGoalOpen ? goalRows() : headedRows()
 
-  return withoutRepeatedNow(
-    {
-      isEmpty: rows.length === 0 && goal === null && !goalParts.canRestoreGoal,
-      head,
-      ...goalParts,
-      goal,
-      rows,
-      sync,
-      syncText: statusSyncText(sync, now),
-    },
-    o,
-    id => collapsed.includes(id),
-  )
+  const page: StatusPage = {
+    isEmpty: rows.length === 0 && goal === null && !goalParts.canRestoreGoal,
+    head,
+    ...goalParts,
+    goal,
+    rows,
+    sync,
+    syncText: statusSyncText(sync, now),
+  }
+
+  return withoutRepeatedNow(page, o)
 }
 
 /** The subjects and delegates a look counts as seen while `row` is on screen, by id. */
@@ -344,9 +339,4 @@ export function seenWorkIds(row: StatusRow): string[] {
   if (row.kind !== 'subject') return []
 
   return row.standsFor === null ? [row.id] : [row.id, row.standsFor]
-}
-
-/** The work a look counts as seen while the milestone's name is on screen: it, and the subject drawn in its place. */
-export function seenMilestoneIds(m: Pick<MilestoneRow, 'id' | 'subject'>): string[] {
-  return [m.id, ...(m.subject ? seenWorkIds(m.subject) : [])]
 }

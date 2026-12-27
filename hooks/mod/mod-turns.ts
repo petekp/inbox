@@ -30,7 +30,7 @@ import { endTurn, startTurn, turnEnded, turnStarted } from '../../core/runtime/s
 import { turnReply } from '../../core/domain/text'
 import { turnSeen } from '../../core/runtime/session-presence'
 import { resumableStop } from '../../core/view/banners'
-import { ownRunner } from './mod-runner'
+import { findRunner, ownRunner } from './mod-runner'
 
 type TurnCompleteEvent = Parameters<Hook<'turn.complete'>>[1]
 
@@ -95,6 +95,7 @@ export async function noteTurnStart(m: Mod, agentId: string | undefined) {
   const startedAt = await m.clock.now()
   await m.commit(owner, s => turnSeen(turnStarted(startTurn(s), startedAt), ownRunner(), startedAt))
   if (before.stop) void m.publishStatus()
+  void findRunner(m).catch(() => undefined)
 }
 
 /** The main agent's turn ended: its children settle, and an answered turn runs the inbox model's update. */

@@ -2,19 +2,7 @@ import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
-import {
-  AT_SHELL,
-  LEAD,
-  WORKER,
-  found,
-  goTo,
-  keyOf,
-  later,
-  openedOn,
-  startedAfresh,
-  terminalOf,
-  toAll,
-} from './agents'
+import { AT_SHELL, LEAD, WORKER, found, goTo, keyOf, later, openedOn, startedAfresh, terminalOf, toAll } from './agents'
 import type { Panel } from './agents'
 import { allOf, setExtraTerminals } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'

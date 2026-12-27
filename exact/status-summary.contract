@@ -1,0 +1,41 @@
+use StatusAction, StatusSince, StatusStop from "./model.contract"
+use ActionIcon from "./action-icon.contract"
+use ActionPill from "./action-button.contract"
+use rowLayout, textPillInset from "./motion.contract"
+
+component StatusSummary
+  props
+    summary: string
+    stop: StatusStop
+    since: StatusSince
+    isContinueOut: bool
+    compact: bool
+    pending: bool
+    readOnly: bool
+    reduced: bool
+    onAction: action
+    onChoose: action
+  derive isContinued = stop.isSent or isContinueOut
+  view
+    if summary != ""
+      text summary color="ink.primary" padding-top=4 testId="status-summary" -exact-layout-transition=rowLayout(reduced)
+    if stop.key != ""
+      row padding-top=4 -exact-layout-transition=rowLayout(reduced)
+        ActionPill(label=(isContinued ? stop.sentLabel : stop.label), icon="", emphasis="primary", compact=compact, disabled=(isContinued or stop.disabled or pending or readOnly), dimmed=false, testId="status-continue", onPress=onChoose(stop.key, false, "session", stop.label))
+    if stop.note != "" and not isContinueOut
+      text stop.note color=(stop.isFailure ? "tone.error" : "ink.muted") testId="status-continue-note" -exact-layout-transition=rowLayout(reduced)
+    if since.title != ""
+      column padding-top=8 gap=4 align-items="stretch" -exact-layout-transition=rowLayout(reduced)
+        row
+          button press=onAction(StatusAction(key="", action="toggle-fold", tab="", target=since.fold, label=since.title, text="", emphasis="quiet", disabled=false)) disabled=pending appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5 text-align="left" aria-expanded=since.isOpen testId="status-since"
+            :hover
+              background-color="transparent"
+            :active
+              background-color="surface.pressed"
+            row gap=4 align-items="center" flex-wrap="wrap"
+              text since.title font-weight=600 color="ink.primary"
+              ActionIcon(name=(since.isOpen ? "chevron-down" : "chevron-right"), color="ink.muted", size=12)
+        if since.isOpen
+          column gap=0
+            text since.label color="ink.muted"
+            text since.text color="ink.primary"

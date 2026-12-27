@@ -60,9 +60,9 @@ const drawnView = (v: View, ui: UiState): View => ({
 /** The server's view with the presses the tab draws applied, which the controller reads, or null before a read. */
 const controllerView = (): View | null => (tabState.serverView ? withShownPresses(tabState.serverView) : null)
 
-/** The tab drawn: the shown tab, or Asks in place of a Status while the view has no Status page, as from an older server. */
+/** The tab drawn: the shown tab, or Asks in place of a Status while the view has no steps to draw, as from an older server. */
 export function drawnTab(): ShownTab {
-  return tabState.ui.tab === 'overview' && !tabState.view?.statusPage ? 'needsYou' : tabState.ui.tab
+  return tabState.ui.tab === 'overview' && !tabState.view?.steps ? 'needsYou' : tabState.ui.tab
 }
 
 /** The reveal the controller asked for last, which waits while the row it moved off still leaves. */

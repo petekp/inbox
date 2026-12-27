@@ -70,6 +70,8 @@ export type Button = {
   label: string
   emphasis: ActionEmphasis
   isOut: boolean
+  /** What the button reads while its press is out, for one that says at once what the press did. */
+  outLabel?: string
   hotkey: string | null
   does: Does
   /** A follow-up, which a row draws in one group after its other buttons, so the group wraps to the next line as a unit. */
@@ -246,7 +248,7 @@ export const isSettledRow = (b: Block | undefined): boolean => b?.kind === 'row'
  */
 export type TreeStroke = { depth: number; is: 'down' | 'mid' | 'last' | 'past' }
 
-/** A line of the Status page: a subject, a milestone or a child. */
+/** A line of the Status page: a step, a subject or a child. */
 export type StatusLine = {
   kind: 'status'
   id: string
@@ -255,10 +257,10 @@ export type StatusLine = {
   name: string
   isBold: boolean
   /**
-   * The name's level: muted for a child, a plain line or a milestone that waits or was dropped, faint once its row is
-   * done (✓), supporting for a session listed under Sessions on a coordinator’s Status, else plain.
+   * The name's level: muted for a child, a plain line or a step that was dropped, faint once its row is
+   * done (✓), else plain.
    */
-  nameLevel: NameLevel | 'supporting'
+  nameLevel: NameLevel
   /** The name's color where it takes a tone in place of its level: an ask's words, in the tone of the ask's kind. */
   nameTone?: StatusAskRow['tone']
   /** A step's `changedAwayAt`, whose name takes the blue of what just changed for a moment. */

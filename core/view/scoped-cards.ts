@@ -206,10 +206,7 @@ const byName = (a: ScopedStatusNode, b: ScopedStatusNode): number =>
   a.sessionKey.localeCompare(b.sessionKey)
 
 /** Why `nodes` may miss something, or null once each was read. */
-function unreadNoteOf(
-  nodes: readonly ScopedStatusNode[],
-  unreadable: ReadonlySet<SessionKey>,
-): UnreadNote | null {
+function unreadNoteOf(nodes: readonly ScopedStatusNode[], unreadable: ReadonlySet<SessionKey>): UnreadNote | null {
   if (nodes.some(n => n.state === 'unreachable')) return 'unreachable'
   if (nodes.some(n => unreadable.has(n.sessionKey))) return "can't be read"
   return nodes.some(n => n.isUnread) ? 'reading' : null

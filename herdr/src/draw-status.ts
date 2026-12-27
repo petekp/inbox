@@ -30,7 +30,6 @@ function doesOf(k: StatusKey): Does {
   const p = k.press
   if (p.action === 'show-row') return { is: 'view', change: { showRow: { tab: p.tab, id: p.id } } }
   if (p.action === 'toggle-fold') return { is: 'view', change: { toggleFold: p.foldId } }
-  if (p.action === 'toggle-collapse') return { is: 'nothing' }
   if (p.action === 'type-goal') return { is: 'type', rowId: GOAL_KEYS_ID, text: p.text, hint: GOAL_FIELD.placeholder }
 
   return { is: 'press', press: { action: p.action, id: GOAL_KEYS_ID }, effects: [], kind: k.kind }

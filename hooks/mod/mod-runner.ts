@@ -1,11 +1,12 @@
 import type { ActiveTurn } from '../../types'
 import { RUNNER_START_SLACK_MS } from '../../core/domain/presence'
 import { etimeSeconds } from '../../core/remote/ps-etime'
+import { configFolder } from './mod-engine-calls'
 import type { Mod } from './mod-ports'
-import { findSummaryPid } from './mod-summary'
+import { hasSessionFile } from './running-sessions'
 
 type Runner = NonNullable<ActiveTurn['runner']>
-type RunnerCalls = Pick<Mod, 'commands' | 'history' | 'herdr'>
+type RunnerCalls = Pick<Mod, 'commands' | 'history'>
 
 const PS_TIMEOUT_MS = 5_000
 
@@ -39,10 +40,23 @@ async function startsOf(m: Pick<RunnerCalls, 'commands'>, pids: number[]): Promi
   return starts.has(FIRST_PID) ? starts : null
 }
 
-/** Finds this process from the session file that names conversation `id`, once. */
-export async function findRunner(m: RunnerCalls, id: string): Promise<void> {
+/**
+ * This process's pid: the parent of a command it runs, once a session file says that pid is a Claude Code process. The
+ * file alone cannot tell, since two processes can have one conversation open.
+ */
+async function ownPid({ commands, history }: RunnerCalls): Promise<number | null> {
+  const r = await commands.run(['sh', '-c', 'echo $PPID'], { cwd: '/', timeoutMs: PS_TIMEOUT_MS }).catch(() => null)
+  const pid = r?.exitCode === 0 ? Number(r.stdout.trim()) : NaN
+  if (!Number.isSafeInteger(pid) || pid <= FIRST_PID) return null
+  const files = { configFolder: () => configFolder(commands), read: (path: string) => history.fs.read(path) }
+
+  return (await hasSessionFile(files, pid)) ? pid : null
+}
+
+/** Finds this process, once. While it cannot tell, a later call looks again. */
+export async function findRunner(m: RunnerCalls): Promise<void> {
   if (own !== null) return
-  const pid = await findSummaryPid(m, id)
+  const pid = await ownPid(m)
   if (pid === null) return
   const starts = await startsOf(m, [pid])
   own ??= { pid, startedAt: starts?.get(pid) ?? null }

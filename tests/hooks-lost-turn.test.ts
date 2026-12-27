@@ -6,9 +6,10 @@ import type { Session } from '../types'
 import { w, world } from './hooks-world'
 import { promptIn } from './hooks-helpers'
 
-async function startedTurn($: Engine, on: Parameters<typeof mock.clock>[0]) {
+async function startedTurn($: Engine, on: Parameters<typeof mock.clock>[0], { ownPid = 100 } = {}) {
   const clock = mock.clock(on, { now: 1_000_000_000 })
   world($, on, [])
+  w.ownPid = ownPid
   let session: Session | null = null
   on('state.set', { plugin: 'inbox', key: 'session' } as const, (_$, e, next) => {
     session = e.value as never
@@ -71,6 +72,18 @@ test('a turn whose pid another process took since reads as stopped', async ($, o
   await t.start()
   expect(t.isLost()).toBe(true)
 })
+
+for (const [when, ownPid] of [
+  ['another process has the same session open', 200],
+  ['its own process id cannot be read', 0],
+] as const)
+  test(`a turn started while ${when} says nothing once that other process ends`, async ($, on) => {
+    const t = await startedTurn($, on, { ownPid })
+    await t.quit()
+    w.endedPids = [100]
+    await t.start()
+    expect(t.isLost()).toBe(false)
+  })
 
 test('Esc, then quitting, says nothing', async ($, on) => {
   const t = await startedTurn($, on)

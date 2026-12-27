@@ -38,7 +38,10 @@ function helperBySession(
   const ownHelper = new Map([...helpers].map(([id, key]) => [key, id]))
   const pairsOf = (s: RunSession, above: string | null): [SessionKey, string][] => {
     const id = ownHelper.get(s.sessionKey) ?? above
-    return [...(id === null ? [] : [[s.sessionKey, id] as [SessionKey, string]]), ...s.under.flatMap(u => pairsOf(u, id))]
+    return [
+      ...(id === null ? [] : [[s.sessionKey, id] as [SessionKey, string]]),
+      ...s.under.flatMap(u => pairsOf(u, id)),
+    ]
   }
 
   return new Map(sessions.flatMap(s => pairsOf(s, null)))

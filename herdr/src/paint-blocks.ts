@@ -261,6 +261,7 @@ export function blockEl(b: Block, p: Paint): Element {
       b,
       p,
       (b.buttons ?? []).map(x => buttonEl(x, p, isLeaving)),
+      b.feedback ? [feedbackEl(b.id, b.feedback, p)] : [],
     )
   if (b.kind === 'caption') return div().pl(p.edge).pr(p.edge).text_color(t.muted).child(b.text)
   if (b.kind === 'banner')

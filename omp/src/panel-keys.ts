@@ -6,8 +6,8 @@ import { CLEAR_FINISHED_ID, PR_REFRESH_ID, RANK_AGAIN_ID } from '../../core/view
 import { shownTabs, isRowTab } from '../../core/view/tabs'
 import { firstWaiting, steppedIndex } from '../../core/view/action-plan'
 import { COLLAPSE_KEY, FOLD_ALL_KEY, UNDO_KEY } from '../../core/view/help'
-import { GOAL_KEYS_ID, statusKeyRows, statusSelected } from '../../core/view/status-keys'
-import type { StatusKey, StatusKeyTarget } from '../../core/view/status-keys'
+import { GOAL_KEYS_ID } from '../../core/view/status-keys'
+import { stepsKeyRows, stepsSelected } from '../../core/view/steps-keys'
 import { reduceUi } from '../../core/view/ui-controller'
 import { collapsedOf, isGuardedPress } from '../../core/view/ui-controller-selection'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
@@ -15,7 +15,6 @@ import { withUnshownReplies } from '../../core/view/unshown-press'
 import { entriesOf } from './panel-entries'
 import { focusOf, isSelectable, isShut, linesOf, pageFocus, waitsOf } from './panel-lines'
 import type { Button, Line } from './panel-lines'
-import { collapsedIn } from './panel-text'
 import type { LocalPress, PanelScreen, PanelUi } from './panel'
 
 type Local = Pick<PanelUi, 'focus' | 'resuming' | 'resumeFailure' | 'opened' | 'pageTop' | 'pageReveal'>
@@ -252,41 +251,43 @@ export function handleKey(screen: PanelScreen, ui: PanelUi, key: string, now: nu
 }
 
 /**
- * A key on the Status page, or null when the page leaves it to the panel. While a target has buttons, j and k move the
+ * A key on the Status page, or null when the page leaves it to the panel. While a target has a press, j and k move the
  * selection between those targets and up and down still scroll. Enter and the buttons' keys press the selected
  * target's. View shows Asks, a goal button that types opens the goal's field with its text, and the rest are presses.
  */
 function pageKey(screen: PanelScreen, ui: PanelUi, key: string): KeyPlan | null {
-  const page = screen.view.statusPage
   const isUnfolded = (id: string) => ui.statusUnfolded.includes(id)
-  const isCollapsed = collapsedIn(screen.view)
-  const rows = statusKeyRows(page, isUnfolded, isCollapsed)
-  const row = statusSelected(page, ui.statusSelection, isUnfolded, isCollapsed)
+  const rows = stepsKeyRows(screen.view, isUnfolded, true)
+  const row = stepsSelected(rows, ui.statusSelection)
   if (!row) return null
   const select = (id: string): UiEvent => ({ type: 'select', tab: 'overview', id, by: 'key' })
   if (key === 'j' || key === 'k') {
     const at = rows.findIndex(r => r.id === row.id)
-    const to = rows[steppedIndex(at, key === 'k' ? -1 : 1, rows.length)]!.id
+    const to = rows[steppedIndex(at, key === 'k' ? -1 : 1, rows.length)]
+    if (!to) return null
 
-    return { events: [select(to)], patch: { focus: null, pageReveal: to } }
+    return { events: [select(to.id)], patch: { focus: null, pageReveal: to.id } }
   }
-  const keys = drawnKeys(row)
-  const fold = row.keys.find(k => k.press.action === 'toggle-collapse')
-  if (fold && (key === fold.hotkey || (key === 'enter' && keys.length === 0)))
-    return {
-      events: [select(row.id), { type: 'collapse', id: row.id, isCollapsed: !isCollapsed(row.id) }],
-      patch: { focus: null, pageReveal: row.id },
-    }
-  const drawn = { id: row.id, keys }
-  if ((key === 'left' || key === 'right') && keys.length > 0) {
-    const index = steppedIndex(pageFocus(drawn, ui), key === 'left' ? -1 : 1, keys.length)
+  const { keys } = row
+  if (key === 'left' || key === 'right') {
+    const index = steppedIndex(pageFocus(row, ui), key === 'left' ? -1 : 1, keys.length)
 
     return { events: [select(row.id)], patch: { focus: { rowId: row.id, index } } }
   }
-  const pressed = key === 'enter' ? keys[pageFocus(drawn, ui)] : keys.find(k => k.hotkey === key)
+  const pressed = key === 'enter' ? keys[pageFocus(row, ui)] : keys.find(k => k.hotkey === key)
   if (!pressed) return null
   const { press } = pressed
-  if (press.action === 'toggle-collapse') return null
+  if (press.action === 'resume') {
+    const { stop } = screen.view.steps
+    const isSending = !stop || ui.resuming?.stopAt === stop.at
+    if (isSending) return {}
+
+    return {
+      events: [select(row.id)],
+      patch: { focus: null, resuming: { stopAt: stop.at }, resumeFailure: null },
+      press,
+    }
+  }
   if (press.action === 'show-row') return { events: [{ type: 'show-row', tab: press.tab, id: press.id, by: 'key' }] }
   if (press.action === 'toggle-fold')
     return { events: [select(row.id), { type: 'status-fold', id: press.foldId, isOpen: !isUnfolded(press.foldId) }] }
@@ -305,7 +306,3 @@ function pageKey(screen: PanelScreen, ui: PanelUi, key: string): KeyPlan | null 
     patch: { focus: null, pageReveal: GOAL_KEYS_ID },
   }
 }
-
-/** A Status target's keys that draw as buttons: its fold is the parent's name line, not a button. */
-export const drawnKeys = (target: StatusKeyTarget): StatusKey[] =>
-  target.keys.filter(k => k.press.action !== 'toggle-collapse')

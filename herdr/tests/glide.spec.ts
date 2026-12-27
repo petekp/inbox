@@ -120,7 +120,9 @@ function glideOf(from: Block[], to: Block[]) {
 test('on the Status page, a row arriving under a step, a step getting an agent and a step finishing glide on their springs, with every connector joined across each gliding space', () => {
   const arrives = (o: Overview): Overview => ({
     ...o,
-    children: o.children.flatMap(c => (c.id === 'c3' ? [c, { ...c, id: 'c9', ref: 'demo-sensor', name: 'Sensor' }] : [c])),
+    children: o.children.flatMap(c =>
+      c.id === 'c3' ? [c, { ...c, id: 'c9', ref: 'demo-sensor', name: 'Sensor' }] : [c],
+    ),
   })
   const toNow = withMilestones(m =>
     m.id === 'm2' ? { ...m, status: 'done', closedAt: NOW } : m.id === 'm3' ? { ...m, status: 'working' } : m,

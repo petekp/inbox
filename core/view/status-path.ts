@@ -1,8 +1,5 @@
 import type { Milestone } from '../../types'
 import { stems } from '../domain/status-limits'
-import { milestoneRows } from './status-folds'
-import type { IsCollapsed } from './status-folds'
-import type { StatusRow } from './status-page'
 
 /**
  * Where a milestone sits on the goal's path: finished, under way, the one the work takes up next, queued after that
@@ -73,55 +70,4 @@ export function namesOnlyMilestoneUnderWay(nowText: string, milestones: readonly
         return [...said].every(w => row.has(w))
       })
   )
-}
-
-/**
- * Where a line of a milestone's work meets the column under the milestone's mark. `arm` is the branch from the column
- * to the row's mark on its first line: a `tee` while the column goes on below the row, an `elbow` where it ends there.
- * `beside` is what runs in the column past the arm: the nesting connector, which ties the work to its milestone, the
- * path's line where the path goes on through the work to the next milestone, or nothing.
- */
-export type WorkJoint = { arm: 'tee' | 'elbow' | null; beside: 'connector' | PathLine }
-
-/**
- * Each work row's joint with its milestone's column, in the order `milestoneRows` gives them. Rows one step in from
- * the milestone take an arm, and rows nested deeper pass beside the column. Where the path's line goes on through the
- * work, it is the column, so every arm is a tee. Otherwise the connector ends at the last arm, an elbow.
- */
-export function workJoints(rows: readonly StatusRow[], line: PathLine): WorkJoint[] {
-  const top = Math.min(...rows.map(r => r.depth))
-  const last = rows.findLastIndex(r => r.depth === top)
-
-  return rows.map((r, n) => {
-    const arm = r.depth !== top ? null : line === null && n === last ? 'elbow' : 'tee'
-    if (line !== null) return { arm, beside: line }
-
-    return { arm, beside: n < last ? 'connector' : null }
-  })
-}
-
-type SpacedMilestone = {
-  id: string
-  foldCount: number
-  rows: StatusRow[]
-  text: string | null
-  was: string | null
-}
-
-/**
- * Whether a look leaves a step's space above the milestone at `n`: under a milestone that draws more than its name, so a
- * milestone's work sits closer to its own name than to the next milestone. Under a milestone that draws only its name,
- * such as a done one the person has seen, the next sits on the adjacent line. The Later label always has space above it.
- */
-export function isSpacedAbove(
-  milestones: readonly (SpacedMilestone & { startsLater: boolean })[],
-  n: number,
-  isCollapsed: IsCollapsed = () => false,
-): boolean {
-  const drawsNameOnly = (m: SpacedMilestone) =>
-    m.text === null && m.was === null && milestoneRows(m, isCollapsed).length === 0
-  const above = milestones[n - 1]
-  const m = milestones[n]
-
-  return above === undefined || m === undefined || m.startsLater || !drawsNameOnly(above)
 }

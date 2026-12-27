@@ -1,5 +1,10 @@
 import type { SessionKey } from '../../core/domain/session-tree'
-import { coordinatorPage, prSessionNames, scopedFindingId, type CoordinatorPage } from '../../core/view/coordinator-page'
+import {
+  coordinatorPage,
+  prSessionNames,
+  scopedFindingId,
+  type CoordinatorPage,
+} from '../../core/view/coordinator-page'
 import { prMarkId } from '../../core/view/pr-rows'
 import { NEEDS_YOU_NOW } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'

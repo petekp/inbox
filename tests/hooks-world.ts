@@ -5,7 +5,7 @@ import { STATUS_SYSTEM } from '../core/domain/status-prompt'
 import { parseStatus } from '../core/domain/status'
 import { answersNextGoal } from '../core/domain/status-next-goal'
 import { prNodeOf, prsAnswerOf, queriedPrs } from './gh-answers'
-import { fileCommand, fileLookup, isFileLookup, psCommand } from './hooks-world-files'
+import { answer, fileCommand, fileLookup, isFileLookup, isParentLookup, psCommand } from './hooks-world-files'
 import type { GhAnswer, PrAnswer, ThreadsJson, ViewJson } from './gh-answers'
 
 export const LEDGER_REPLY = `NEW: decide | 1 | Use Node or Python? | Node / Python | Node
@@ -58,6 +58,7 @@ class World {
   isMoveFailing = false
   holdMove: ((argv: readonly string[]) => Promise<void>) | undefined
 
+  ownPid = 100
   sessionFiles: { pid: number; sessionId: string }[] | undefined
   endedPids: number[] = []
   isPsMissing = false
@@ -274,6 +275,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   w.written = {}
   w.isMoveFailing = false
   w.holdMove = undefined
+  w.ownPid = 100
   w.sessionFiles = undefined
   w.endedPids = []
   w.processAgeMs = 60_000
@@ -436,8 +438,8 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
     return { value: undefined }
   })
   on('process.run', async (_$, e) => {
-    if (e.argv[0] === 'ps')
-      return w.isPsMissing ? { deny: 'spawn ps ENOENT' } : { value: psCommand(e.argv, w) }
+    if (e.argv[0] === 'ps') return w.isPsMissing ? { deny: 'spawn ps ENOENT' } : { value: psCommand(e.argv, w) }
+    if (isParentLookup(e.argv)) return { value: answer(0, '', `${w.ownPid}\n`) }
     w.ran.push([...e.argv])
     const cwd = e.init?.cwd
     w.ranIn.push({ argv: [...e.argv], cwd })

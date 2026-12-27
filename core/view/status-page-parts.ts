@@ -128,9 +128,6 @@ const isSettled = (row: { mark: string }) => row.mark === SUBJECT_MARKS.done.mar
 /** The level of the line under a Status row's name: faint once the row is done, else muted. */
 export const textLevelOf = (row: { mark: string }): TextLevel => (isSettled(row) ? 'faint' : 'muted')
 
-/** The level of a Status parent's fold chevron and count: faint once the row is done, as its name is, else muted. */
-export const foldLevelOf = (row: { mark: string }): TextLevel => (isSettled(row) ? 'faint' : 'muted')
-
 /** The level of a Prev line, which says what a row or the goal was before it changed: faint under every row. */
 export const WAS_LEVEL: TextLevel = 'faint'
 
@@ -310,7 +307,6 @@ export function partRows(shown: Subject[], c: ListContext, depth: number): Statu
       merged: c.isNew(x) ? x.merged : null,
       was: c.isNew(x) ? x.was : null,
       hasChildren,
-      foldCount: lone === null ? under.length : 0,
       standsFor: lone?.id ?? null,
       ask: asks.length > 0 ? c.askSettingMarkOf(x) : null,
     })

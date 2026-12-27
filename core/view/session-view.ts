@@ -176,7 +176,7 @@ export function undrawableView(
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
-    statusPage: statusPage(s, now, sync.turn, collapsed, linkTargets),
+    statusPage: statusPage(s, now, sync.turn, linkTargets),
     steps: stepsPage(s, now, linkTargets, sync.turn.is === 'fresh'),
     sync,
     drawnVersions: drawnVersions(

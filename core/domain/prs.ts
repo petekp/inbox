@@ -68,7 +68,14 @@ export function readiness(
     const unlisted = status === 'ready' ? [] : reasonList.filter(r => !listed.includes(r))
     const [first] = status === 'ready' ? [] : reasonList
     const summary = first === undefined ? head : `${head}${joint}${first}`
-    return { status, text: reasons ? `${head}${joint}${reasons}` : head, head, summary, reason: first ?? null, unlisted }
+    return {
+      status,
+      text: reasons ? `${head}${joint}${reasons}` : head,
+      head,
+      summary,
+      reason: first ?? null,
+      unlisted,
+    }
   }
   const listed: string[] = []
   if (pr.state === 'MERGED') return result('merged', 'Merged')

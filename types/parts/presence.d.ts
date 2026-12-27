@@ -19,7 +19,11 @@ export type TurnEnd = { turn: number; at: number; how: 'finished' | 'failed' | '
  * Where the goal's steps stood at a time, by milestone id. `goalSetAt` says which goal. `steps` is null with no goal,
  * while the goal waits for its steps, and when an earlier build saved the time.
  */
-export type LastHere = { at: number; goalSetAt: number | null; steps: Record<string, 'open' | 'done' | 'dropped'> | null }
+export type LastHere = {
+  at: number
+  goalSetAt: number | null
+  steps: Record<string, 'open' | 'done' | 'dropped'> | null
+}
 
 /** Where the steps stood as the person left, and in `read` as they had read what changed. `read` is null until then. */
 export type Absence = LastHere & { read: LastHere | null }

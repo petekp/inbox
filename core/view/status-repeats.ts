@@ -1,6 +1,6 @@
 import type { Item, Milestone, SessionStatus, Subject } from '../../types'
 import { isNamedAlike, isOpen, stems } from '../domain/status-limits'
-import { statusListRows, type IsCollapsed } from './status-folds'
+import { statusListRows } from './status-folds'
 import { SUBJECT_MARKS, WAITS_ON_YOU_MARK } from './help'
 import type { StatusTone } from './help'
 import type { MilestoneRow } from './status-goal-page'
@@ -16,14 +16,14 @@ function holdsEveryWordOf(text: string, name: string): boolean {
 
 /**
  * The page with the goal's Now line left out when it only repeats a working subject the goal draws as a row: every key
- * word of the line is in that subject's name or where it stands. A subject outside the goal, behind a fold, or under a
- * parent `isCollapsed` names does not count, so the goal still says what is under way.
+ * word of the line is in that subject's name or where it stands. A subject outside the goal or behind a fold does not
+ * count, so the goal still says what is under way.
  */
-export function withoutRepeatedNow(page: StatusPage, o: SessionStatus | null, isCollapsed: IsCollapsed): StatusPage {
+export function withoutRepeatedNow(page: StatusPage, o: SessionStatus | null): StatusPage {
   const g = page.goal
   const nowText = o?.head ? o.head.description || o.head.title : null
   if (g === null || g.now === null || o === null || nowText === null) return page
-  const goalRows = statusListRows({ ...page, rows: [] }, isCollapsed)
+  const goalRows = statusListRows({ ...page, rows: [] })
   const drawnIds = new Set(goalRows.flatMap(r => (r.kind === 'subject' ? [r.id] : [])))
   const isRepeated = o.subjects.some(
     x => drawnIds.has(x.id) && x.status === 'working' && holdsEveryWordOf(`${x.name} ${x.text}`, nowText),
@@ -93,8 +93,7 @@ const isHeldTone = (tone: StatusTone) => tone === 'needsYou' || tone === 'tasks'
 /**
  * A milestone drawn as the subject in its place, from the rows `partRows` gives that subject at depth 0: the
  * subject's row takes the milestone's place on the path, and its ask row, links and children sit one step in, joined to the milestone's
- * column as loose work is. `rest` is the milestone's other work one step in, after them, and `restCount` the subjects
- * it holds, which its fold counts. The row keeps the milestone's own mark, which follows all its work. It takes the
+ * column as loose work is. `rest` is the milestone's other work one step in, after them. The row keeps the milestone's own mark, which follows all its work. It takes the
  * subject's mark while the subject stands for a delegate that waits on the person. While no piece has started and no delegate works, it draws ○, since its text is the subject's, such as
  * "not started". `others` are the milestone's other subjects. A milestone an open ask holds keeps its tone, which counts
  * the asks on all its work. The row draws whichever of the two names has more key words, and the milestone's on a tie.
@@ -103,7 +102,6 @@ export function milestoneAsSubject(
   m: MilestoneRow,
   subjectRows: StatusRow[],
   rest: StatusRow[] = [],
-  restCount = 0,
   others: readonly Subject[] = [],
 ): MilestoneRow {
   const [row, ...under] = subjectRows
@@ -120,7 +118,6 @@ export function milestoneAsSubject(
     mark,
     tone: isHeldTone(m.tone) ? m.tone : tone,
     name: widerName(m.name, row.name),
-    foldCount: work.length === 0 ? 0 : row.foldCount + restCount,
     text: row.text,
     was: row.was,
     rows: work,

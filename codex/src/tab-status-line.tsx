@@ -1,30 +1,29 @@
-import { Icon, RowActions } from './row-actions'
-import { seenWorkIds, STATUS_TEXT_LINES } from '../../core/view/status-page'
-import { mergedLine, textLevelOf } from '../../core/view/status-page-parts'
+import { useContext } from 'preact/hooks'
 import { GOAL_KEYS_ID, statusKeyPlan } from '../../core/view/status-keys'
-import { hasTreeDown } from '../../core/view/status-folds'
-import { statusRowPads } from '../../core/view/status-gaps'
-import { ITEM_GAP_PT, LIST_GAP_PT } from '../../core/view/layout'
 import type { StatusKey } from '../../core/view/status-keys'
-import type { StatusRow } from '../../core/view/status-page'
-import { tabState } from './tab-state'
+import { STATUS_TEXT_LINES } from '../../core/view/status-page'
+import { mergedLine, textLevelOf } from '../../core/view/status-page-parts'
+import { Icon, RowActions } from './row-actions'
+import { clickFold, foldMotion, toggleStatusFold } from './tab-fold-all'
+import { connectorOf, lineMotion, rowsUnder } from './tab-line-steps'
+import { foldedRowMotion } from './tab-motion-keys'
+import { markClassOf, MarkGlyph, pulseInStep } from './tab-parts'
+import { outOn } from './tab-press'
+import { WORK_ATTRIBUTE } from './tab-shown'
+import { drawnRows, tabState } from './tab-state'
 import type { Key } from './tab-state'
 import { NameLine, nameClassOf, WasLine } from './tab-status-name'
-import { chevronOf, isParentFolded, ParentName, toggleParentFold } from './tab-status-fold'
-import { WORK_ATTRIBUTE } from './tab-shown'
-import { clickFold, foldMotion, toggleStatusFold } from './tab-fold-all'
+import { listPads, rowPads } from './tab-status-pads'
+import type { RowPad } from './tab-status-pads'
+import { StepLine } from './tab-status-step'
+import type { StatusListRow } from './tab-status-steps'
 import { dispatch, pressRow } from './tab-ui'
-import { outOn } from './tab-press'
-import { pulseInStep, markClassOf, MarkGlyph } from './tab-parts'
-import { connectorClass, connectorMotion, isLeavingLine, lineMotion, rowsUnder } from './tab-line-steps'
-import { useContext } from 'preact/hooks'
-import { FoldedRows, foldedRowMotion } from './tab-work-fold-steps'
-import { padsWithoutLeaving } from '../../core/view/leave-hold'
+import { DrawnRows } from './tab-work-fold-steps'
 
 let measuring: CanvasRenderingContext2D | null | undefined
 
 /** Writes a subject's merged line into `el`, cut at a phrase to the one line `el` has room for. */
-export function fitMergedLine(el: HTMLElement | null, merged: string) {
+function fitMergedLine(el: HTMLElement | null, merged: string) {
   if (!el) return
   measuring ??= document.createElement('canvas').getContext('2d')
   const measure = measuring
@@ -39,9 +38,9 @@ const openGoalField = (text: string) => dispatch([{ type: 'open-field', id: GOAL
 function statusKey({ press, label, emphasis, kind }: StatusKey): Key {
   if (press.action === 'show-row')
     return { label, emphasis, run: by => dispatch([{ type: 'show-row', tab: press.tab, id: press.id, by }]) }
-  if (press.action === 'toggle-fold') return { label, emphasis, run: () => toggleStatusFold(press.foldId) }
-  if (press.action === 'toggle-collapse') return { label, emphasis, run: () => toggleParentFold(press.id) }
   if (press.action === 'type-goal') return { label, emphasis, run: () => openGoalField(press.text) }
+  if (press.action !== 'remove-goal' && press.action !== 'restore-goal')
+    throw new Error(`The Status page draws no button for ${press.action}`)
 
   return {
     label,
@@ -52,104 +51,48 @@ function statusKey({ press, label, emphasis, kind }: StatusKey): Key {
 }
 
 /** A row's depth, which the Status CSS reads to step the row in and to place its tree line. */
-const depthStyle = (row: StatusRow) => ({ '--depth': row.depth })
-const workAttribute = (row: StatusRow) => {
-  const work = seenWorkIds(row)
+const depthStyle = (row: StatusListRow) => ({ '--depth': row.depth })
 
-  return work.length > 0 ? { [WORK_ATTRIBUTE]: work.join(' ') } : {}
-}
-
-/** A row's padding as the Status CSS reads it. */
-export type RowPad = Record<string, string>
-
-const px = (pt: number) => `${pt}px`
-
-const isNotLeaving = (_row: StatusRow) => false
-
-/**
- * Each row's padding: half the gap `statusGaps` sets above it and below it. A part also gets the padding of the rows
- * beside it, which the space above and below its rule counts. Those are the nearest rows that stay, so the part's space
- * takes its new size as a row beside it starts to leave.
- */
-export function rowPads(rows: StatusRow[], pads = statusRowPads(rows), isLeaving = isNotLeaving): RowPad[] {
-  const nearest = (n: number, step: number) => {
-    let k = n + step
-    for (let row = rows[k]; row !== undefined && isLeaving(row); row = rows[k]) k += step
-    return pads[k]
-  }
-
-  return pads.map((p, n) => {
-    const own = { '--status-row-pad': px(p.above), '--status-row-pad-below': px(p.below) }
-    const above = nearest(n, -1)
-    const below = nearest(n, 1)
-    if (rows[n]?.kind !== 'part') return own
-
-    return {
-      ...own,
-      ...(above ? { '--row-above-pad': px(above.below) } : {}),
-      ...(below ? { '--row-below-pad': px(below.above) } : {}),
-    }
-  })
-}
-
-/**
- * The padding the list's first row draws above it, which the list's own top padding cancels: none for a part, which
- * cancels its own in CSS. A row that leaves from the top does not count, so the list's space takes the size it will
- * have once that row is gone.
- */
-export function firstRowPad(rows: StatusRow[], pads: { above: number }[], isLeaving = isNotLeaving): number {
-  const first = Math.max(
-    0,
-    rows.findIndex(r => !isLeaving(r)),
-  )
-
-  return rows[first]?.kind === 'part' ? 0 : (pads[first]?.above ?? 0)
-}
-
-/**
- * A subject's tree line runs down while its rows show, and while they leave or enter as the person folds or opens it.
- * `under` is the motion keys of the rows drawn under it.
- */
-function subjectConnector(row: Extract<StatusRow, { kind: 'subject' }>, under: string[] | undefined): string | null {
-  if (!row.hasChildren && row.ask === null) return null
-  if (under !== undefined && under.length > 0) return connectorClass(connectorMotion(under))
-
-  return hasTreeDown(row, isParentFolded) ? '' : null
-}
-
-export function StatusLine({
+/** A row of the page. `StepsPage` lists no `fold` and no `more` row, so neither draws. */
+function StatusLine({
   row,
   motion,
   under,
   pad,
-  isAboveFold = false,
+  isAboveFold,
 }: {
-  row: StatusRow
-  motion?: string
-  under?: string[]
-  pad?: RowPad | undefined
-  isAboveFold?: boolean
+  row: StatusListRow
+  motion: string
+  /** The motion keys of the rows drawn under it. */
+  under: string[]
+  pad: RowPad | undefined
+  isAboveFold: boolean
 }) {
-  const drawnFolded = useContext(FoldedRows)
+  const { folded: drawnFolded, seen } = useContext(DrawnRows)
   const rowStyle = { ...depthStyle(row), ...pad }
+  const isLeaving = drawnRows.get(motion)?.track.state === 'leaving'
+  const work = isLeaving ? [] : (seen.get(row.id) ?? [])
+  const workAttribute = work.length > 0 ? { [WORK_ATTRIBUTE]: work.join(' ') } : {}
+  if (row.kind === 'subject' && row.step)
+    return <StepLine step={row.step} under={under} style={rowStyle} {...workAttribute} {...lineMotion(motion)} />
   if (row.kind === 'subject') {
-    const connector = subjectConnector(row, under)
+    const connector = connectorOf(under)
     const merged = row.merged
 
     return (
       <div
         class={['row', connector === null ? '' : 'has-children', connector ?? ''].filter(Boolean).join(' ')}
         style={rowStyle}
-        {...workAttribute(row)}
+        {...workAttribute}
         {...lineMotion(motion)}
       >
         <span class={markClassOf(row.tone, row.isRunning)} ref={row.isRunning ? pulseInStep : undefined}>
           <MarkGlyph text={row.mark} />
         </span>
         <div class="content tight">
-          <ParentName id={row.id} foldCount={row.foldCount} class={nameClassOf(row, 'plain')}>
-            <NameLine name={row.name} stall={row.stall} chevron={chevronOf(row)} />
-          </ParentName>
+          <div class={nameClassOf(row, 'plain')}>
+            <NameLine name={row.name} stall={row.stall} />
+          </div>
           {row.text ? (
             <div class={`${textLevelOf(row)} clamp`} style={{ '--lines': STATUS_TEXT_LINES }}>
               {row.text}
@@ -177,6 +120,7 @@ export function StatusLine({
           <div class={row.kind === 'ask' ? `tone-${row.tone}` : 'muted'}>
             <NameLine name={row.text} stall={row.kind === 'link' ? row.state : null} />
           </div>
+          {row.kind === 'ask' && row.from ? <div class="muted">{row.from}</div> : null}
           <Keys keys={statusKeyPlan(row)} />
         </div>
       </div>
@@ -186,7 +130,7 @@ export function StatusLine({
       <div
         class={row.branch ? `row child branch-${row.branch}` : 'row'}
         style={rowStyle}
-        {...workAttribute(row)}
+        {...workAttribute}
         {...lineMotion(motion)}
       >
         <span class={markClassOf(row.tone, row.isRunning)} ref={row.isRunning ? pulseInStep : undefined}>
@@ -202,13 +146,6 @@ export function StatusLine({
             </div>
           ) : null}
         </div>
-      </div>
-    )
-  if (row.kind === 'more')
-    return (
-      <div class={row.branch ? `row child branch-${row.branch}` : 'row'} style={rowStyle} {...lineMotion(motion)}>
-        <span class="mark" />
-        <div class="content tight muted">{row.text}</div>
       </div>
     )
   if (row.kind === 'work-fold') {
@@ -235,7 +172,7 @@ export function StatusLine({
         </div>
         {folded ? (
           <div class="fold-rows" data-motion={`closed-${fold}`}>
-            <FoldRows rows={folded} isAboveFold={isAboveFold} />
+            <StatusRows rows={folded} motionOf={foldedRowMotion(row.id)} isAboveFold={isAboveFold} />
           </div>
         ) : null}
       </div>
@@ -245,31 +182,24 @@ export function StatusLine({
     return (
       <div class="row part-line" style={pad} {...lineMotion(motion)}>
         <div class={row.text ? 'part-rule part-title' : 'part-rule'}>{row.text}</div>
-        {row.description ? <div class="muted part-description">{row.description}</div> : null}
       </div>
     )
-  return (
-    <div class="row" style={rowStyle} {...workAttribute(row)} {...lineMotion(motion)}>
-      <span class={markClassOf(row.tone, false)}>
-        <MarkGlyph text={row.mark} />
-      </span>
-      <div class={`content tight ${nameClassOf(row, 'muted')}`}>{row.text}</div>
-    </div>
-  )
+
+  return null
 }
 
-/**
- * The rows a fold of work opens to, each padded by its neighbors once the rows that leave have gone. The last sits
- * `item` above a fold that follows, as `statusGaps` sets it.
- */
-function FoldRows({ rows, isAboveFold }: { rows: StatusRow[]; isAboveFold: boolean }) {
-  const isLeaving = isLeavingLine(foldedRowMotion)
-  const padsPt = padsWithoutLeaving(rows, isLeaving, statusRowPads)
-  const lastStaying = rows.findLastIndex(r => !isLeaving(r))
-  const spacedPt = padsPt.map((p, n) =>
-    isAboveFold && n === lastStaying ? { ...p, below: ITEM_GAP_PT - LIST_GAP_PT / 2 } : p,
-  )
-  const pads = rowPads(rows, spacedPt, isLeaving)
+/** A list of the page's rows, or the rows a fold opens to, each padded by its neighbors once the rows that leave have gone. */
+export function StatusRows({
+  rows,
+  motionOf,
+  isAboveFold = false,
+}: {
+  rows: StatusListRow[]
+  motionOf: (id: string) => string
+  /** Whether a fold follows the list. */
+  isAboveFold?: boolean
+}) {
+  const pads = rowPads(rows, listPads(rows, motionOf, isAboveFold), motionOf)
 
   return (
     <>
@@ -277,9 +207,10 @@ function FoldRows({ rows, isAboveFold }: { rows: StatusRow[]; isAboveFold: boole
         <StatusLine
           key={r.id}
           row={r}
-          motion={foldedRowMotion(r.id)}
-          under={rowsUnder(rows, n, foldedRowMotion)}
+          motion={motionOf(r.id)}
+          under={rowsUnder(rows, n, motionOf)}
           pad={pads[n]}
+          isAboveFold={rows[n + 1]?.kind === 'work-fold'}
         />
       ))}
     </>

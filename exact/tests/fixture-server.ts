@@ -34,6 +34,7 @@ export async function startFixture(
     protocol?: '1' | '2'
     agent?: string
     stopped?: boolean
+    lostTurn?: boolean
     openDialog?: boolean
     sendHeld?: boolean
     trimmed?: boolean
@@ -67,6 +68,7 @@ export async function startFixture(
           INBOX_DIST: join(root, 'unused-dist'),
           ...(options.agent && { INBOX_FIXTURE_AGENT: options.agent }),
           ...(options.stopped && { INBOX_FIXTURE_STOPPED: '1' }),
+          ...(options.lostTurn && { INBOX_FIXTURE_LOST_TURN: '1' }),
           ...(options.openDialog && { INBOX_FIXTURE_OPEN_DIALOG: '1' }),
           ...(options.sendHeld && { INBOX_FIXTURE_SEND_HELD: '1' }),
           ...(options.trimmed && { INBOX_FIXTURE_TRIMMED: '1' }),

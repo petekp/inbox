@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import {
   asksStop,
   bannerOf,
@@ -12,7 +11,7 @@ import { HOOKS_TRUST_TEXT, type HooksTrust } from '../../core/view/hooks-trust'
 import { TRIMMED_NOTE } from '../../core/view/degraded'
 import { deliveryLabel, resumeLabel } from '../../core/view/rows'
 import type { BannerView, SignInHost } from '../../core/view/banners'
-import { remoteRowDigest } from '../../core/remote/remote-commands'
+import { resumePress } from './resume-press'
 import type { Session } from '../../types'
 import type { ViewIdentity } from './row-view'
 import type { AllowedAction } from './row-view'
@@ -21,8 +20,7 @@ import type { Result } from '../app.contract'
 type Banner = Result<'loadInbox'>['banners'][number]
 
 /**
- * The banners `state` draws. Resume's version hashes `published`, the session as its host saved it, since that host
- * checks the version against its own copy.
+ * The banners `state` draws. `published` is the session as its host saved it.
  */
 export async function projectBanners(
   state: Session,
@@ -70,16 +68,11 @@ export async function projectBanners(
       const resuming = resume.isSent
       if (resume.failure !== null) banner.body += ` ${resume.failure}`
       if (resume.isUnconfirmed) banner.body += ` ${deliveryLabel('unconfirmed', resumeLabel(false))}.`
-      if (actions.includes('resume')) {
-        const version = await remoteRowDigest(published, 'session')
-        const press = { action: 'resume', id: 'session' } as const
-        banner.key = createHash('sha256')
-          .update(JSON.stringify([binding, version, press]))
-          .digest('hex')
+      const press = await resumePress({ state, published, binding, actions, versions, allowed }, resuming)
+      if (press) {
+        banner.key = press.key
         banner.label = resumeLabel(resuming)
-        banner.disabled = resuming || state.presence.isTurnRunning
-        versions.set('session', version)
-        allowed.set(banner.key, { press, disabled: banner.disabled })
+        banner.disabled = press.disabled
       } else banner.body += ' Resume in the agent’s app.'
     }
   }

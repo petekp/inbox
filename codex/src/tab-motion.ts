@@ -113,7 +113,7 @@ function leaveWaitAt(stepAt: number): number {
 
 /**
  * Sets `--leave-wait` to how long a space that a CSS transition moves in the draw stepped at `stepAt` waits for the
- * blocks that leave, as a glide does, such as the space above a milestone. A transition takes its delay as it starts,
+ * blocks that leave, as a glide does, such as the space above the steps. A transition takes its delay as it starts,
  * so this runs before the draw renders.
  */
 export const holdSpaces = (stepAt: number) => root.style.setProperty('--leave-wait', `${leaveWaitAt(stepAt)}ms`)

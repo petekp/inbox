@@ -1,4 +1,5 @@
 import { REMOTE_PRESS_EXPIRY_MS, withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
+import { takesRemoteResume } from '../../core/remote/remote-commands'
 import { missingAsNull } from '../../core/view/session-files'
 import { orderedKeys } from '../../core/runtime/session-host'
 import { drawnPreconditions } from '../../core/view/press-preconditions'
@@ -267,7 +268,10 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
     if (process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2' && !useProtocol)
       return refuse('refused', 'Update this session’s Inbox before replying.')
     if (!current.canPublish) return refuse('refused', 'Replies are paused until this host’s clock can be read.')
-    if (press.action === 'resume' && (!useProtocol || !current.envelope.remoteActions?.includes('resume')))
+    if (
+      press.action === 'resume' &&
+      !(useProtocol && takesRemoteResume(current.session, current.envelope.remoteActions))
+    )
       return refuse('refused', 'This session does not support remote Resume.')
     if (current.envelope.isNotTakingPresses) return refuse('refused', notTakingPressesReason(current.envelope.agent))
 

@@ -172,7 +172,7 @@ function seenClosed(ui: UiState, view: SessionView, now: number): Record<string,
 
 /** When the person first saw each step that changed while they were away, for its title tint. */
 const seenChangedSteps = (ui: UiState, view: SessionView, now: number): Record<string, number> =>
-  seenSteps(ui.closedSeen, view.steps.steps, isTabSeen(ui) && ui.tab === 'overview', now)
+  seenSteps(ui.closedSeen, view.steps?.steps ?? [], isTabSeen(ui) && ui.tab === 'overview', now)
 
 /** `ui` with a tint clock for each closed row and changed step in sight, such as one a return to the tab shows before the next read. */
 export const withSeenClosed = (ui: UiState, view: SessionView, now: number): UiState => ({

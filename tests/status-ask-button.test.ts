@@ -1,7 +1,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import { statusKeyRows } from '../core/view/status-keys'
+import { statusListRows } from '../core/view/status-folds'
+import { statusKeyPlan } from '../core/view/status-keys'
 import { after, askItem, page } from './status-helpers'
 
 const START = 'NEW: working | CSV import | bad rows skipped\nNEW: working | Dark mode | toggle drawn'
@@ -20,14 +21,13 @@ test('the View button on an ask row opens the ask that sets the mark above it: a
   const subject = milestone?.rows.find(r => r.id === 's1')
   const askRow = milestone?.rows.find(r => r.id === 's1-ask')
   const keysOf = (id: string) =>
-    statusKeyRows(p)
-      .find(k => k.id === id)
-      ?.keys.map(k => k.label)
+    statusListRows(p)
+      .filter(r => r.id === id)
+      .flatMap(r => statusKeyPlan(r).map(k => k.label))
 
   expect(milestone).toMatchObject({ mark: '◐', tone: 'needsYou' })
   expect(subject).toMatchObject({ mark: '◐', tone: 'needsYou' })
   expect(askRow).toMatchObject({ kind: 'ask', mark: '?', ask: { id: 'i2', kind: 'question' } })
   expect(keysOf('s1-ask')).toEqual(['View question'])
   expect(keysOf('s1')).not.toContain('View question')
-  expect(keysOf('m2')).toEqual(['Fold'])
 })

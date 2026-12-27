@@ -24,6 +24,9 @@ export type NoteBlock = {
   buttons?: Button[]
   /** The buttons always go under the text, as a long sentence's. */
   areButtonsUnder?: true
+  /** The row its buttons press. How a press that did not go through ended is its `feedback`, drawn under them. */
+  pressRow?: string
+  feedback?: { text: string; tone: Tone } | null
   tree?: TreeStroke[]
   gapAbove?: number
 }

@@ -7,6 +7,8 @@ import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
 import { demoSession } from '../core/view/demo'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
+import { GOAL_KEYS_ID } from '../core/view/status-keys'
+import { CONTINUE_KEYS_ID, stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
 import { SETTLED_MS } from '../core/view/timing'
 import type { Milestone, PrView, Session, SessionStatus } from '../types'
 import { askItem } from './status-helpers'
@@ -91,7 +93,11 @@ describe('the note of what changed', () => {
         for (const c of statuses)
           for (const d of statuses)
             for (const added of [null, ...statuses]) {
-              const then: Step[] = [['A', a], ['B', b], ['Last', 'queued']]
+              const then: Step[] = [
+                ['A', a],
+                ['B', b],
+                ['Last', 'queued'],
+              ]
               const now: Step[] = [['A', c], ['B', d], ['Last', 'queued'], ...(added ? [['New', added] as Step] : [])]
               const changed = changedAfter(then, now)
               const left =
@@ -146,7 +152,13 @@ describe('what holds up a step no agent works on', () => {
       fetchedAt: NOW,
       ...over,
     }
-    const overview = { ...statusOf([['Show right dates', 'done'], ['Merge the fix', status]]), prSubjects: { [REF]: ['m2'] } }
+    const overview = {
+      ...statusOf([
+        ['Show right dates', 'done'],
+        ['Merge the fix', status],
+      ]),
+      prSubjects: { [REF]: ['m2'] },
+    }
     const s = sessionOf(overview)
 
     return { ...s, prViews: { ...demo, branchRef: REF, views: { [REF]: pr } } }
@@ -205,7 +217,15 @@ describe('what the summary leaves to the page', () => {
     const s = at([['Publish', 'queued']], true)
     const o = s.ledger.overview
     if (o === null) throw new Error('the session has no Status')
-    const x = { id: 's1', name: 'Fix the site', status: 'working', text: '', was: null, merged: null, into: null } as const
+    const x = {
+      id: 's1',
+      name: 'Fix the site',
+      status: 'working',
+      text: '',
+      was: null,
+      merged: null,
+      into: null,
+    } as const
     const overview: SessionStatus = { ...o, subjects: [{ ...x, createdAt: NOW, changedAt: NOW, closedAt: null }] }
     const page = stepsOf({ ...s, ledger: { ...s.ledger, overview } })
     expect(page.summary).toBe('Nothing needs you now. The agent is on “Fix the site”.')
@@ -215,6 +235,21 @@ describe('what the summary leaves to the page', () => {
     const s = at(START, true)
     expect(stepsOf({ ...s, ledger: { ...s.ledger, items: [askItem('i1')] } }).summary).toBeNull()
   })
+})
+
+test('the keys go to Tell the agent to continue first, then to the ask, and never onto a step with no press', () => {
+  const s = sessionOf(statusOf(START))
+  const asked = { ...s, ledger: { ...s.ledger, items: [askItem('i1')] } }
+  const stop = { kind: 'api-error', apiError: null, detail: 'server_error', resets: null, at: NOW - 1000 } as const
+  const stopped = { ...asked, stop }
+  const targetsOf = (x: Session, canContinue = true) =>
+    stepsKeyRows(sessionView(x, NOW, SETTLED_MS), () => false, canContinue)
+  const ask = expect.stringMatching(/i1$/)
+
+  expect(targetsOf(stopped).map(t => t.id)).toEqual([GOAL_KEYS_ID, CONTINUE_KEYS_ID, 'steps-done', ask])
+  expect(stepsSelected(targetsOf(stopped), null)?.id).toBe(CONTINUE_KEYS_ID)
+  expect(stepsSelected(targetsOf(stopped, false), null)?.id).toEqual(ask)
+  expect(stepsSelected(targetsOf(asked), 'steps-done')?.id).toBe('steps-done')
 })
 
 test('a step that changed while the person was away is tinted once, from when they first see it on the Status', () => {

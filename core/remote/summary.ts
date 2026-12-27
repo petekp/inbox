@@ -204,7 +204,8 @@ const openAskRows = (view: SessionView): RowView[] =>
 
 /** What stopped session `s`, as a summary lists it: the stop its host reported, or a turn whose process ended. */
 function summaryStop(s: Session): { at: number; title: string; reason: string; kind?: SummaryAsk['stopKind'] } | null {
-  if (s.stop) return { at: s.stop.at, title: `Stopped: ${stopText(s.stop)}`, reason: stopText(s.stop), kind: s.stop.kind }
+  if (s.stop)
+    return { at: s.stop.at, title: `Stopped: ${stopText(s.stop)}`, reason: stopText(s.stop), kind: s.stop.kind }
   const lost = lostTurn(s.presence)
 
   return lost && { at: lost.at, title: 'Stopped before it finished', reason: 'stopped before it finished' }

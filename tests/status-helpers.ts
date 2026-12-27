@@ -45,8 +45,7 @@ export const page = (
   now: number,
   over: Partial<Session['presence']> = {},
   items: Item[] = [],
-  collapsed: readonly string[] = [],
-) => statusPage({ ledger: { overview: sessionStatus, items }, presence: presence(over) }, now, undefined, collapsed)
+) => statusPage({ ledger: { overview: sessionStatus, items }, presence: presence(over) }, now)
 
 const ARMS = { mid: '├ ', last: '└ ' } as const
 

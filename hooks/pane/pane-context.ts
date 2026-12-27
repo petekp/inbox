@@ -11,7 +11,7 @@ import type { Tab } from '../../types'
 import type { Draft, LastAction, PressKind, PrViews, RowNote, Stop, Turns } from '../../types'
 import type { AnswerRow, DrawnEntry, DrawnLists } from '../../core/view/action-plan'
 import type { GoalEdit } from '../../core/view/goal-bar'
-import type { statusSelected } from '../../core/view/status-keys'
+import type { stepsSelected } from '../../core/view/steps-keys'
 import type { PressState } from '../../core/view/feedback'
 import type { helpKeys } from '../../core/view/help'
 import type { Action, KeyAction, PressVia } from './pane-keys'
@@ -144,7 +144,7 @@ export type PaneBase = {
   collapsed: ReadonlySet<string>
   /** Whether row `rowId` is the cursor's row and its press guard still holds. */
   isRowGuarded: (rowId: string) => boolean
-  statusKeyRow: ReturnType<typeof statusSelected>
+  statusKeyRow: ReturnType<typeof stepsSelected>
   shownError: string | null
   /** The banner under the tab bar while the session is not signed in, or null. */
   signIn: BannerView | null
@@ -180,9 +180,10 @@ export type PaneHandlers = {
   editDraft: (id: string, text: string) => Promise<void>
   toggleHelp: () => Promise<void>
   setStatusFold: (id: string, isOpen: boolean) => Promise<void>
-  /** Folds the Status parent `id` by its name, or opens it. */
-  toggleParent: (id: string) => Promise<void>
 }
+
+/** What on the Status page has buttons: the goal, Tell the agent to continue, a fold or a row. */
+export type StatusTarget = NonNullable<PaneBase['statusKeyRow']>
 
 /** Shared context passed from `mod-pane-render` into `paneRowParts`. */
 export type PaneRowPartsCtx = PaneClient & PaneBase & PaneRowFrame & PaneRowLines

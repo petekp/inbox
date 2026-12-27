@@ -31,7 +31,7 @@ They do not want to learn a tool or maintain one, and they never need its hotkey
 
 ### 1. Agents do the upkeep
 
-The person never maintains the inbox. The agent and the inbox model keep every row, the Status page, the goal and its milestones current, without being asked. When work finishes, what it was for moves on: a milestone closes, a met goal makes way for the next one.
+The person never maintains the inbox. The agent and the inbox model keep every row, the Status page, the goal and its steps current, without being asked. When work finishes, what it was for moves on: a step closes, a met goal makes way for the next one.
 
 A state that moves only when the person acts is a bug. So is a task that hands the person work the agent could do itself, such as marking a PR ready or reloading a browser tab. The inbox shows only what truly needs the person.
 

@@ -47,6 +47,7 @@ The `herdr/src/paint-*.ts` files turn the blocks the other Herdr files decide on
 | `herdr/src/paint-tab-count.ts` | Herdr adapter. The count of a tab, in a box whose width springs. |
 | `herdr/src/paint-session-link.ts` | Herdr adapter. A session's row or label, as a press that opens its page, lit while it is the one the person came back from. |
 | `herdr/src/paint-notes.ts` | Herdr adapter. A rule's line and its optional text, and a note line, such as the session note or a strong heading line. |
+| `herdr/src/paint-since.ts` | Herdr adapter. The note on what changed while the person was away: its title, its text, and the fill under it, which springs with the block's space. |
 | `herdr/src/paint-goal-bar.ts` | Herdr adapter. The bar under the goal: each segment and its fill grow from the left on the height spring, and the other parts fade. |
 | `herdr/src/note-block.ts` | Herdr adapter. `NoteBlock`: a line of text between rows, or the goal's bar. |
 | `herdr/src/inset-wraps.ts` | Herdr adapter. `InsetWraps`: the inset a line's words wrap at while its left edge springs to a new inset, as a met goal's lines slide to the text column, or as a nested line's depth changes. A line that moves in wraps narrower at once. One that moves out keeps the narrower wrap until its spring comes to rest, and `nextAt` asks for the draw that widens it. |

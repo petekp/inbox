@@ -213,7 +213,7 @@ async function loadConversationRows(
   if (saved !== null) await bringBack(m, parent ?? saved.session, isLoading, parent !== undefined)
   if (!isLoading()) return
   void notePlace(m)
-  void findRunner(m, id).catch(() => undefined)
+  void findRunner(m).catch(() => undefined)
   endConversationLoad(m, revision)
   const { ledger, presence } = await m.atoms.session.read()
   const isEmpty = isBlankLedger(ledger)

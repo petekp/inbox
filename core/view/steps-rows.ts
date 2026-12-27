@@ -29,5 +29,7 @@ export function seenByLine(page: StepsPage): Map<string, string[]> {
 export function hasRunningStep(page: StepsPage): boolean {
   const rows = [...rowsOutsideFolds(page), ...stepsFolds(page).flatMap(f => f.rows)]
 
-  return page.steps.some(s => s.isRunning) || rows.some(r => (r.kind === 'subject' || r.kind === 'child') && r.isRunning)
+  return (
+    page.steps.some(s => s.isRunning) || rows.some(r => (r.kind === 'subject' || r.kind === 'child') && r.isRunning)
+  )
 }

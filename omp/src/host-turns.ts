@@ -124,7 +124,8 @@ export function turnHandlers(
     const delegate = await context.delegate(id).catch(() => DELEGATE_UNREAD)
     const isTyped = typedIds.has(id)
     const written = await change(id, s => {
-      const before = finishedReply === null ? s : begun(endedTurn(id, s, finishedReply, at, { hostTasks, how: 'finished' }), at)
+      const before =
+        finishedReply === null ? s : begun(endedTurn(id, s, finishedReply, at, { hostTasks, how: 'finished' }), at)
       const r = notePrompt(OMP, before, text, openPanels.has(id), delegate, isTyped)
       notes = r.notes
       arrival = r.sentBy?.deliveryId

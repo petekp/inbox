@@ -112,14 +112,10 @@ export const HERDR: LookTable = {
       reason: "The goal's buttons take clicks only, since the Status page selects no row.",
     },
     'goal-bar': { kind: 'full' },
-    'status-named-fold': { kind: 'full' },
     'status-faint-text': { kind: 'full' },
     'supporting-text': { kind: 'full' },
-    'status-parent-fold': {
-      kind: 'different',
-      reason:
-        "A parent's fold takes a click across its whole line, since the look paints each line as one block, and no key folds it.",
-    },
+    'status-away-note': { kind: 'full' },
+    'status-lost-turn': { kind: 'host' },
     'seen-on-screen': {
       kind: 'different',
       reason:

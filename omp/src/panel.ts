@@ -10,8 +10,7 @@ import { shownTabs, isRowTab } from '../../core/view/tabs'
 import { bandCounts, bandIdleText, isSignInOnCountLine, nothingMark } from '../../core/view/band'
 import { footerError } from '../../core/view/view'
 import { withReadFailed } from '../../core/view/sync-state'
-import { statusSelected } from '../../core/view/status-keys'
-import { seenWorkIds } from '../../core/view/status-page'
+import { stepsKeyRows, stepsSelected } from '../../core/view/steps-keys'
 import { noticeOf } from '../../core/view/ui-controller'
 import { shownTab } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
@@ -23,10 +22,9 @@ import { selectedLine, withShared, withUnshownChanges } from './panel-keys'
 import { AGENT, STOP_ID, linesOf } from './panel-lines'
 import { herdrAskBanner } from '../../core/remote/herdr-ask'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
-import { drawGoalPart, goalPartId, goalPartWorkIds, workRowLines } from './panel-goal'
-import { drawPageRow, PAGE_MARK_AT, PAGE_TEXT_AT, pageStep } from './panel-page'
+import { pageStep } from './panel-page'
 import { footer, pageWindow, pageWindowLines, scrolled, tabBar } from './panel-tabs'
-import { collapsedIn, fit, indented, spread } from './panel-text'
+import { fit, indented, spread } from './panel-text'
 
 /** Runs Resume through the session's host. The panel runs it, so the controller never sees it. */
 type ResumePress = { action: 'resume' }
@@ -170,7 +168,7 @@ export function drawPanel(
     width,
     now,
     style,
-    step: pageStep(width, screen.view.statusPage.goal?.isMet === true),
+    step: pageStep(width),
   }
   const entries = entriesOf(screen, ui, ui.tab, now)
   const selected = selectedLine(linesOf(entries), ui)
@@ -201,34 +199,22 @@ export function drawPanel(
   const pageSelected =
     isRowTab(ui.tab) || ui.typing !== null
       ? null
-      : statusSelected(
-          screen.view.statusPage,
+      : stepsSelected(
+          stepsKeyRows(screen.view, id => ui.statusUnfolded.includes(id), true),
           ui.statusSelection,
-          id => ui.statusUnfolded.includes(id),
-          collapsedIn(screen.view),
         )
   let pageSelectedAt: number[] | null = null
-  /** The line each subject and delegate a Status row stands for starts on. */
+  /** The line each step, subject and delegate a Status line stands for starts on. */
   const subjectAt: [string, number][] = []
   for (const e of entries) {
     if (e.kind === 'heading') {
       const title = `${' '.repeat(1 + (e.at ?? 0))}${style.bold(e.text)}${e.count ? style.dim(` ${e.count}`) : ''}`
       body.push(e.aside ? spread(title, `${style.dim(e.aside)} `, width) : title)
-    } else if (e.kind === 'page' || e.kind === 'goal') {
+    } else if (e.kind === 'page') {
       const start = body.length
-      const seen = e.kind === 'page' ? seenWorkIds(e.row) : goalPartWorkIds(e.part)
-      subjectAt.push(...seen.map(id => [id, start] as [string, number]))
-      const id = e.kind === 'page' ? e.row.id : goalPartId(e.part)
-      const isSelected = id !== null && id === pageSelected?.id
-      const at = e.isAtText ? PAGE_TEXT_AT - PAGE_MARK_AT : 0
-      const ed = { ...d, width: d.width - at }
-      const lines =
-        e.kind === 'page'
-          ? e.joint
-            ? workRowLines(w => drawPageRow(e.row, { ...ed, width: w }, isSelected), e.joint, ed)
-            : drawPageRow(e.row, ed, isSelected)
-          : drawGoalPart(e.part, ed, isSelected)
-      body.push(...(at === 0 ? lines : lines.map(l => (l === '' ? l : ' '.repeat(at) + l))))
+      subjectAt.push(...e.seen.map(id => [id, start] as [string, number]))
+      const isSelected = e.id !== null && e.id === pageSelected?.id
+      body.push(...e.draw(d, isSelected))
       if (isSelected) pageSelectedAt = [start, body.length - 1]
     } else if (e.kind === 'banner') body.push(...bannerLines(e.banner, width, style))
     else if (e.kind === 'key')

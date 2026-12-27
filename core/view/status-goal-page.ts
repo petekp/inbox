@@ -25,11 +25,6 @@ export type MilestoneRow = {
   isBold: boolean
   /** Whether its name draws muted: it waits under Later, or is done or dropped. */
   isMuted: boolean
-  /**
-   * The work under it, which a fold on its name hides: its subjects, folded ones too, and running work linked to none.
-   * 0 while it draws no rows, and its name then folds nothing. `statusPage` fills it.
-   */
-  foldCount: number
   /** Where it stands. Null when it says nothing. */
   text: string | null
   /** The plan a change replaced, while the person has not seen it. */
@@ -179,7 +174,6 @@ function milestoneRow(
     startsLater: step.startsLater,
     isBold: isOpen,
     isMuted: step.place === 'later' || step.place === 'dropped' || step.place === 'done',
-    foldCount: 0,
     text: textBeyondName(m.name, m.text) ?? workCountText(m, o),
     was: isChanged ? m.was : null,
     rows: isHeld ? askRows(m.id, askSettingMark(ownHolds), items, 1, null) : [],

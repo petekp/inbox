@@ -1,4 +1,4 @@
-const answer = (exitCode: number, stderr = '', stdout = '') => ({
+export const answer = (exitCode: number, stderr = '', stdout = '') => ({
   exitCode,
   stdout,
   stderr,
@@ -41,6 +41,8 @@ const etimeOf = (ms: number) => {
 
   return `${Math.floor(s / 86_400)}-${parts.join(':')}`
 }
+
+export const isParentLookup = (argv: readonly string[]) => argv[0] === 'sh' && argv[2] === 'echo $PPID'
 
 type Processes = { endedPids: readonly number[]; psExitCode?: number; processAgeMs: number }
 

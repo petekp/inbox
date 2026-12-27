@@ -128,7 +128,10 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
 
   test('a question from before its helper took on the step’s work, or from after it ended, sits under no step', () => {
     const looseWith = (at: number, changes: Changes) => {
-      const page = pageWith([session('Sails', ROOT, { asks: [ask('Which rope?', at)] }), session('Website', ROOT)], changes)
+      const page = pageWith(
+        [session('Sails', ROOT, { asks: [ask('Which rope?', at)] }), session('Website', ROOT)],
+        changes,
+      )
       expect(page.steps.flatMap(x => x.rows)).toEqual([])
       return page.needsYou?.asks.map(a => [a.name, a.text])
     }

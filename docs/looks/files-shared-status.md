@@ -4,7 +4,7 @@ Part of [the look map](../looks.md#files).
 
 | File | Role |
 | --- | --- |
-| `core/view/status-page.ts` | Shared module. `statusPage` builds the Status page's rows in order. |
+| `core/view/status-page.ts` | Shared module. `statusPage` builds the goal's block, which the looks draw, and the older page of milestones with their work, which the Status evals read. |
 | `core/view/status-page-build.ts` | Shared module. Builds each part's rows of open and unseen closed work, and the open milestones' rows, for `statusPage`. |
 | `core/view/status-work-folds.ts` | Shared module. Builds the folds of work under a goal: the line that counts the open work outside it, and the line that counts what it finished. |
 | `core/view/status-repeats.ts` | Shared module. When the Status page draws one piece of work once: the goal's Now line that repeats a working subject, the subject drawn in its milestone's place, an open milestone's done subjects named alike, and the head's title that repeats a subject while no goal is set. |
@@ -26,16 +26,21 @@ Part of [the look map](../looks.md#files).
 | `core/domain/status-milestone-work.ts` | Shared module. A milestone follows its linked work: it closes when that work closes and starts when that work is under way. Also `forgetSeenWas`, which drops a milestone's was line once the person has seen it. |
 | `core/domain/status-goal-gate.ts` | Shared module. When code takes a GOAL or RETIRE line, and why it refuses one: the work the goal still holds, when the session moved on from that work, when the goal last moved forward, how long the work has left it, and whether there is work for a new goal that is not only idle. |
 | `core/domain/status-goal-refused.ts` | Shared module. `refusedLine`: the line in `<goal>` that tells the Status call why code refused its last GOAL or RETIRE line. |
-| `core/view/status-folds.ts` | Shared module. Which Status rows a look draws while the folds of work and the parent folds are open or shut, the chevron after a parent's name, and what waits on the person under each parent, which reopens its fold. |
+| `core/view/status-folds.ts` | Shared module. Which Status rows a look draws while the folds of work are open or shut. |
 | `core/view/status-gaps.ts` | Shared module. The space between Status rows: `list` between two one-line rows, `child` under a parent, `item` between top-level items, and the padding each row takes from the gaps beside it. |
 | `core/view/fold-chevron.ts` | Shared module. The chevron every fold draws in the text looks, › folded and a lowercase v open. The Codex tab and the Herdr look draw an icon of the same path instead, turned down when open. |
 | `core/view/status-path.ts` | Shared module. The goal's milestones as a path: their order, the line below each, where Later starts, which milestones get space above, and when the head's Now line only names the milestone under way. |
 | `core/view/status-goal-page.ts` | Shared module. The goal's parts of the Status page: the goal block with its Now line and its milestone rows, the section's heading, and the line drawn while no goal is set. |
 | `core/view/status-milestone-mark.ts` | Shared module. The mark an open milestone draws: `withStatusOfWork` takes the status from its open work, and `isWorkRunningFor` says whether anything runs for it now. |
 | `core/view/steps-left.ts` | Shared module. `stepsPage`: what the Status tab shows of the steps the goal still needs, who has each, what hangs under it, what else needs the person, and the other work. A step's mark and its segment of the bar say the same thing. Their color says whether the step waits on the person, also while an agent still works on it. Their shape says whether work on it is under way. |
-| `core/view/steps-team.ts` | Shared module. What the sessions a coordinator runs add to its Status. A question hangs under a step only when its session was at work for that step when it asked. Any other sits under "Also needs you". |
+| `core/view/steps-team.ts` | Shared module. What the sessions a coordinator runs add to its Status. `teamOf` reads what waits on the person in them, which helper's work each is about, and which sessions work now. A question hangs under a step only when its session was at work for that step when it asked. Any other sits under "Also needs you". `withTeam` gives each helper the name of its session, and marks it blocked only while its session waits. |
 | `core/view/steps-summary.ts` | Shared module. The summary under the goal's bar, written from saved facts, and what a stopped agent's page says and offers. It says only what the page does not show at a glance: "saying how many steps are left when you can see the steps right there in the progress bar seems unnecessary". So it counts no steps, does not name the step with "Agent" beside it, does not count the asks, which each have a row, and does not say what holds up a PR, whose row says it. With nothing left to say it is null, and a look draws no line and no space for it. |
 | `core/view/steps-note.ts` | Shared module. The note on what changed while the person was away. It names every step that finished, was dropped, was added or opened again. |
+| `core/view/steps-rows.ts` | Shared module. The page's folds in draw order, the rows outside them, what each line shows for the look's record of what was seen, and whether a mark on the page runs. |
+| `core/view/steps-keys.ts` | Shared module. Everything on the page with a press, in draw order, and which one is selected. |
+| `core/domain/presence.ts` | Shared module. When the person was last here, when they count as away, and how the newest turn ended: finished, cancelled, or lost with its process. |
+| `core/domain/step-changes.ts` | Shared module. What happened to the goal's steps between two moments, by name. |
+| `core/runtime/session-presence.ts` | Shared module. Saves that the person is here, that they read the note on what changed, and that a turn is still active in its process. |
 | `core/view/moment-text.ts` | Shared module. A past moment in the person's clock, as "8:28 am" or "11:08 pm yesterday". |
 | `core/view/link-targets.ts` | Shared module. The PRs and findings a Status row can link to. |
 | `core/view/goal-bar.ts` | Shared module. The bar under the goal: a segment for each milestone with its state and tone, the spoken label, whether it shows while the goal is edited, and how many cells a segment takes in the terminal and omp. |

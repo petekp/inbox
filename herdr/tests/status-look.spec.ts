@@ -285,9 +285,10 @@ test('the Inbox view reports the Status rows it measured and drew when the perso
 
   const [first] = looks()
   expect(looks()).toHaveLength(1)
-  expect(Object.keys(first!.shown).sort()).toEqual(SHOWN_WORK)
-  expect(Object.values(first!.shown).every(shownAt => shownAt === NOW)).toBe(true)
-  expect(first!.drawnWrittenAt).toBe(NOW)
+  if (first === undefined) throw new Error('no look was saved')
+  expect(Object.keys(first.shown).sort()).toEqual(SHOWN_WORK)
+  expect(Object.values(first.shown).every(shownAt => shownAt === NOW)).toBe(true)
+  expect(first.drawnWrittenAt).toBe(NOW)
 
   click(tab('Status'))
   await shownFor(8_000)

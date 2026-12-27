@@ -11,8 +11,10 @@ import type { ShownTab } from '../../core/view/tabs'
 import type { LastAction, Session, Stop } from '../../types'
 import type { Block } from '../src/blocks'
 import { CommandCopies } from '../src/draw-press-reading'
+import { drawOuts, notAppliedText } from '../src/out'
 import { screenOf } from '../src/screen'
 import { AGENT, NOW, lookPresses, uiOn } from './fixtures'
+import { outOn } from './queue-fixtures'
 
 const FOLLOWED = {
   is: 'session',
@@ -245,4 +247,28 @@ test('the look forgets its Copy command result when a read of the session says t
   expect(queue.copies.of('s1')?.state).toBe('done')
   await publish(demoSession(NOW, AGENT), { isNotTakingPresses: false })
   expect(queue.copies.of('s1')).toBeNull()
+})
+
+test('Tell the agent to continue on Status says it was sent as soon as it is pressed, and why when it was not', () => {
+  const { blocks } = screenFor({ stop: OVERLOADED, remoteActions: ['resume'] }, 'overview')
+  const noteIn = (drawn: Block[]) => {
+    const note = drawn.find(b => b.kind === 'note' && b.pressRow === 'session')
+    if (note?.kind !== 'note') throw new Error('the page does not say that the agent stopped')
+    const [press] = note.buttons ?? []
+    return { label: press?.label, isOut: press?.isOut, line: note.feedback?.text ?? null }
+  }
+  const label = 'Tell the agent to continue'
+  const why = 'Not applied: no answer.'
+  const out = outOn('session', { action: 'resume', kind: 'handoff', label })
+  expect(noteIn(blocks)).toEqual({ label, isOut: false, line: null })
+  expect(noteIn(drawOuts(blocks, [out], {}))).toEqual({
+    label: '✓ Told the agent to continue',
+    isOut: true,
+    line: null,
+  })
+  expect(noteIn(drawOuts(blocks, [], { session: notAppliedText('no answer.') }))).toEqual({
+    label,
+    isOut: false,
+    line: why,
+  })
 })

@@ -5,16 +5,7 @@ import { STALL_GAP } from '../../core/view/status-page-parts'
 import { nameWords } from '../../core/domain/status-limits'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { Block, StatusLine } from './blocks'
-import {
-  CONTROL_GAP,
-  END_SPACE,
-  LINK_PAD,
-  SMALL_GAP,
-  colorOf,
-  faintOf,
-  supportingOf,
-  nestedButtonsX,
-} from './paint-theme'
+import { CONTROL_GAP, END_SPACE, LINK_PAD, SMALL_GAP, colorOf, faintOf, nestedButtonsX } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { buttonsEl, fadeEl, lineEl, lineEndButtonEls, markEl, nestedEl, slidEl } from './paint-parts'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
@@ -46,8 +37,7 @@ export const lastWordEl = (word: Element, after: Element[]): Element =>
 /** `el`, with its fill reaching `pad` past its text on each side, and its text where it would be with no fill. */
 const fillReachEl = <E extends Element>(el: E, pad: number): E => el.px(pad).mx(-pad)
 
-const nameColorOf = (level: StatusLine['nameLevel'], t: Theme) =>
-  level === 'faint' ? faintOf(t) : level === 'supporting' ? supportingOf(t) : t.muted
+const nameColorOf = (level: StatusLine['nameLevel'], t: Theme) => (level === 'faint' ? faintOf(t) : t.muted)
 
 /** A part of a Status line that does not change. */
 const SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS }

@@ -39,7 +39,7 @@ function firstWidth(node: unknown): number | undefined {
 }
 
 const BASE = {
-  markCells: 2,
+  textAt: 3,
   padY: 0,
   padBelow: 0,
   labelCells: 10,
@@ -56,7 +56,7 @@ test('a fold draws its chevron after a no-break space, so a narrow pane wraps th
   expect(open.join('')).toBe('25 more open\u00a0v')
 })
 
-test('a fold widens its mark column by a cell, as a Status row does', () => {
+test('a fold draws its label where the row’s text starts', () => {
   const fold = { ...BASE, label: 'Glances found by gaze', isUnfolded: false, chevron: '›' }
-  expect(firstWidth(draw(fold))).toBe(BASE.markCells + 1)
+  expect(firstWidth(draw(fold))).toBe(BASE.textAt)
 })

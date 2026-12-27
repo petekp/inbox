@@ -8,7 +8,11 @@ import { surfaceOf } from './paint-frame'
 import { FILL_RADIUS, INSIDE_GAP, LIST_GAP, pressedFillOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 
-/** The note's card, whose title starts where the page's other text does. The whole title line opens and shuts it. */
+/** The note's surface, behind its content. It fills the content's box, so it opens and shuts as the box springs. */
+export const sinceSurfaceEl = (id: string, p: Paint): Element =>
+  div().id(id).absolute().inset_0().rounded(FILL_RADIUS).bg(surfaceOf(p.t))
+
+/** The note's text, which starts where the page's other text does. The whole title line opens and shuts it. */
 export function sinceEl(b: SinceBlock, p: Paint, isInert: boolean): Element {
   const { t } = p
   const { partEl } = partsOf('since', b.id, null, p)
@@ -34,8 +38,6 @@ export function sinceEl(b: SinceBlock, p: Paint, isInert: boolean): Element {
   )
 
   return v_flex()
-    .rounded(FILL_RADIUS)
-    .bg(surfaceOf(t))
     .child(title)
     .child(
       partEl(

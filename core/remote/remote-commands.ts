@@ -166,7 +166,10 @@ const RESUME_LOST_TURN = 'resume-lost-turn'
 export const RESUMING_REMOTE_ACTIONS: readonly string[] = [...REMOTE_ACTIONS, RESUME_LOST_TURN]
 
 /** Whether a host that lists `remoteActions` takes Resume for what stopped `s`. A lost turn needs a newer host. */
-export function takesRemoteResume(s: Pick<Session, 'stop' | 'presence'>, remoteActions: readonly string[] = []): boolean {
+export function takesRemoteResume(
+  s: Pick<Session, 'stop' | 'presence'>,
+  remoteActions: readonly string[] = [],
+): boolean {
   return resumableStop(s) !== null && remoteActions.includes(s.stop === null ? RESUME_LOST_TURN : 'resume')
 }
 

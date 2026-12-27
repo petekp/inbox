@@ -33,7 +33,12 @@ export function ruleEl(b: Extract<Block, { kind: 'rule' }>, p: Paint): Element {
 /** How far a note or a field starts in from the edge: none at the edge, else to the text column. */
 export const lineInsetOf = (isAtEdge: boolean): number => (isAtEdge ? 0 : TEXT_X - EDGE)
 
-export function noteEl(b: Extract<Block, { kind: 'note' }>, p: Paint, buttons: Element[] = []): Element {
+export function noteEl(
+  b: Extract<Block, { kind: 'note' }>,
+  p: Paint,
+  buttons: Element[] = [],
+  feedback: Element[] = [],
+): Element {
   const { t } = p
   const line = nestedEl(h_flex(), `indent ${b.id}`, b.depth, p, lineInsetOf(b.isAtEdge)).pl(p.edge)
   if (b.bar) return line.child(goalBarEl(b.bar, b.isAtEdge, p))
@@ -48,9 +53,9 @@ export function noteEl(b: Extract<Block, { kind: 'note' }>, p: Paint, buttons: E
       v_flex()
         .flex_1()
         .min_w(0)
-        .gap(CONTROL_GAP)
         .child(text.whitespace_normal())
-        .when(buttons.length > 0, e => e.child(h_flex().gap(CONTROL_GAP).children(buttons))),
+        .when(buttons.length > 0, e => e.child(h_flex().pt(CONTROL_GAP).gap(CONTROL_GAP).children(buttons)))
+        .children(feedback),
     )
 
   return line

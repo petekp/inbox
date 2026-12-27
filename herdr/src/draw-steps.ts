@@ -1,6 +1,6 @@
 import type { SessionView } from '../../core/view/session-view'
 import { goalNotes } from '../../core/view/status-goal-page'
-import { statusKeyPlan } from '../../core/view/status-keys'
+import { looseAskKeys } from '../../core/view/steps-keys'
 import type { StatusRow } from '../../core/view/status-page'
 import { isNoteOpen, WHAT_CHANGED_TEXT } from '../../core/view/steps-note'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
@@ -12,13 +12,15 @@ import type { Block, Button } from './blocks'
 import { emptyStatusBlock, goalHeadBlocks, headNote, keyButtons, listBlocks, markOf, underLines } from './draw-status'
 import type { StatusUi } from './draw-status'
 
+const SENT_LABEL = `✓ ${CONTINUED_LABEL}`
+
 type FoldsUi = Pick<StatusUi, 'isUnfolded'>
 type StepsUi = FoldsUi & Pick<StatusUi, 'goalField'> & { canContinue: boolean }
 
 /** What the page shows between the goal's bar and its steps: the summary with Tell the agent to continue, and the note. */
 function summaryBlocks(page: StepsPage, isGoalMet: boolean, ui: StepsUi): Block[] {
   const { summary, stop, note } = page
-  const label = stop?.isContinueSent ? `✓ ${CONTINUED_LABEL}` : CONTINUE_LABEL
+  const label = stop?.isContinueSent ? SENT_LABEL : CONTINUE_LABEL
   const press: Button = {
     ...button(STOP_ID, label, 'primary', {
       is: 'press',
@@ -26,21 +28,22 @@ function summaryBlocks(page: StepsPage, isGoalMet: boolean, ui: StepsUi): Block[
       effects: [],
       kind: 'handoff',
     }),
-    labels: [CONTINUE_LABEL, `✓ ${CONTINUED_LABEL}`],
+    labels: [CONTINUE_LABEL, SENT_LABEL],
+    outLabel: SENT_LABEL,
     isOut: stop?.isContinueSent === true,
   }
-  const failure = stop?.failure
-    ? `Not sent: ${stop.failure}`
+  const feedback = stop?.failure
+    ? { text: `Not sent: ${stop.failure}`, tone: 'error' as const }
     : stop?.isUnconfirmed
-      ? deliveryLabel('unconfirmed', CONTINUE_LABEL)
+      ? { text: deliveryLabel('unconfirmed', CONTINUE_LABEL), tone: 'muted' as const }
       : null
 
   const blocks: Block[] = []
   if (summary !== null) {
-    const buttons = stop?.canContinue && ui.canContinue ? { buttons: [press], areButtonsUnder: true as const } : {}
-    blocks.push({ ...headNote('steps summary', summary, null), isAtEdge: !isGoalMet, ...buttons })
+    const buttons = stop?.canContinue && ui.canContinue ? [press] : []
+    const underText = stop ? { buttons, areButtonsUnder: true as const, pressRow: STOP_ID, feedback } : {}
+    blocks.push({ ...headNote('steps summary', summary, null), isAtEdge: !isGoalMet, ...underText })
   }
-  if (failure !== null) blocks.push(headNote('steps failure', failure, stop?.failure ? 'error' : 'muted'))
   if (note !== null) {
     const isOpen = isNoteOpen(note, ui.isUnfolded)
     blocks.push({
@@ -98,19 +101,7 @@ const looseAskBlock = (a: LooseAskRow): Block => ({
   nameLevel: 'plain',
   stall: null,
   under: underLines(a.text === null ? null : { text: a.text, level: 'muted' }, null),
-  buttons: keyButtons(
-    a.id,
-    statusKeyPlan({
-      kind: 'ask',
-      id: a.id,
-      depth: 0,
-      mark: a.mark,
-      tone: a.tone,
-      text: a.name,
-      ask: a.ask,
-      branch: null,
-    }),
-  ),
+  buttons: keyButtons(a.id, looseAskKeys(a)),
 })
 
 const partHead = (id: string, text: string | null): Block[] => [
