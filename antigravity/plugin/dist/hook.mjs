@@ -2961,6 +2961,7 @@ function dialogRow(dialog, agent) {
     steps: [],
     otherMachine: null,
     state: { is: "open" },
+    openAgeAt: null,
     feedback: null,
     actions: [],
     optionDescriptions: [],
@@ -4287,6 +4288,12 @@ function isFailure(f) {
   return f?.is === "notSent" || f?.is === "local" && f.result.state === "failed";
 }
 var feedbackTone = (f) => isFailure(f) ? "error" : "muted";
+function hasAge(f) {
+  return f.is === "done" || f.is === "working" || f.is === "stillOpen" || f.is === "noComparison" || f.is === "sending" || f.is === "queued" || f.is === "unconfirmed" || f.is === "closed";
+}
+function rowAgeAt(last, arrivedAt) {
+  return last && hasAge(last) ? last.at : arrivedAt;
+}
 function isPressOut(f) {
   return f?.is === "working" || f?.is === "sending" || f?.is === "queued" || f?.is === "unconfirmed" || f?.is === "local" && f.result.state === "pending";
 }
@@ -5636,9 +5643,13 @@ function inboxView({
       canScrollConversation
     );
     const held = state.is === "open" ? heldWorkOf(ledger.overview, row.id) : [];
+    const isSettledByLast = state.is === "settled" && last?.at === state.at;
+    const lastWhileOpen = isSettledByLast ? null : feedbackOf(row.id, last, void 0, turns, now, row.item?.reportedAt);
+    const openAgeAt = (isSettledByLast ? last?.priorAgeAt : void 0) ?? rowAgeAt(lastWhileOpen, row.at);
     return {
       ...row,
       state,
+      openAgeAt: state.is === "settled" ? openAgeAt : null,
       feedback,
       actions: actions2,
       optionDescriptions: optionDescriptionsOf(row.item, actions2),

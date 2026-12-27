@@ -4686,6 +4686,7 @@ function recordPress(kind, action, text, ctx, previous) {
     ...keptExplanation(previous)
   };
 }
+var setsAge = (last) => last.kind !== "local" && last.delivery?.state !== "failed";
 function isOver(last) {
   const hasArrived = last.delivery === undefined || last.delivery.state === "arrived";
   return last.kind !== "local" && hasArrived && !last.explanation?.isAwaitingReply;
@@ -4719,6 +4720,7 @@ function pressed(ledger, last, p, ctx) {
   const answerMessage = ctx.answerMessage ?? messages.answer;
   const record = (kind) => ({
     ...recordPress(kind, actionId(p), pressText(p), ctx, last),
+    ...last && setsAge(last) ? { priorAgeAt: last.at } : {},
     ...p.action === "type" ? { reply: p.text.trim() } : {}
   });
   const unchanged = { ledger, last: null, effects: [] };
@@ -6476,7 +6478,7 @@ function settledMark({ closedAs, delivery }) {
     return QUEUED_RESULT;
   return { text: delivery === null ? CLOSED_MARKS[closedAs] : "", isRunning: false };
 }
-function closedTitleTone(state) {
+function closedMarkTone(state) {
   return state.closedAs === "handled" ? "done" : "muted";
 }
 function settledLabel(label, delivery, reply) {
@@ -7142,6 +7144,7 @@ function dialogRow(dialog, agent) {
     steps: [],
     otherMachine: null,
     state: { is: "open" },
+    openAgeAt: null,
     feedback: null,
     actions: [],
     optionDescriptions: [],
@@ -11307,7 +11310,7 @@ var TITLE_TINT = 0.65;
 var RESULT_KEY = "result ";
 var resultAt = (f) => f.is === "local" ? f.result.at : f.at;
 var resultKey = (id, f) => f.is === "local" ? `${RESULT_KEY}${id}:${f.result.at}` : ("at" in f) ? `${RESULT_KEY}${id}:${f.at}` : null;
-function closedTitleClock(seen, id, closedAt, now) {
+function closedMarkClock(seen, id, closedAt, now) {
   const key = `${id}:${closedAt}`;
   let shownAt = seen.get(key);
   if (shownAt === undefined) {
@@ -11358,7 +11361,7 @@ function titleTintEndsAt(rows, v, seen, now) {
     ...[...seen].flatMap(([key, at]) => key.startsWith(RESULT_KEY) ? [at + TINT_MS] : [])
   ];
   for (const r of [...v.needsYou.questions, ...v.needsYou.tasks, ...v.findings.rows]) {
-    if (r.state.is !== "settled" || closedTitleTone(r.state) === "muted")
+    if (r.state.is !== "settled" || closedMarkTone(r.state) === "muted")
       continue;
     const shownAt = seen.get(`${r.id}:${r.state.at}`) ?? (now - r.state.at < TINT_MS ? now : undefined);
     if (shownAt !== undefined)
@@ -12220,9 +12223,13 @@ function inboxView({
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt);
     const actions = actionsOf(row, last, state, pressFeedbackIn(row.id, state, last, turns, now, row.item?.reportedAt), undoOut.includes(row.id), canScrollConversation);
     const held = state.is === "open" ? heldWorkOf(ledger.overview, row.id) : [];
+    const isSettledByLast = state.is === "settled" && last?.at === state.at;
+    const lastWhileOpen = isSettledByLast ? null : feedbackOf(row.id, last, undefined, turns, now, row.item?.reportedAt);
+    const openAgeAt = (isSettledByLast ? last?.priorAgeAt : undefined) ?? rowAgeAt(lastWhileOpen, row.at);
     return {
       ...row,
       state,
+      openAgeAt: state.is === "settled" ? openAgeAt : null,
       feedback,
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
@@ -14314,7 +14321,6 @@ function readTabs(ui, view, added, now) {
 var hasHeldArrivals = (ui) => Object.values(ui.heldArrivals).some((ids) => (ids ?? []).length > 0);
 
 // ../core/view/ui-controller-clock.ts
-var undoPlaceEndsAt = (state) => Math.max(state.at + SETTLED_MS, state.sentAt ?? 0) + QUEUED_AFTER_MS;
 function settledStates(view) {
   const rows = allRows(view).flatMap((r) => r.state.is === "settled" ? [{ id: r.id, state: r.state }] : []);
   const prs = view.prs.drawn.flatMap((d) => d.state.is === "settled" ? [{ id: prMarkId(d.pr.ref), state: d.state }] : []);
@@ -14355,7 +14361,6 @@ function readWakeAt(ui, view, now) {
     ...lasts.flatMap((l) => l.result === undefined ? [] : [l.result.at + (l.result.state === "pending" ? PRESS_TIMEOUT_MS : SETTLED_MS)]),
     ...pressEndsAt(ui, view),
     ...settled.flatMap(({ id, state }) => state.canUndo ? [isFirstRead ? (ui.undoSeen[id] ?? now) + SETTLED_MS : state.at + SETTLED_MS] : []),
-    ...settled.flatMap(({ state }) => state.offersUndo && isSendOnItsWay(state.delivery) ? [undoPlaceEndsAt(state)] : []),
     nextFoldAt(folding, {
       lastTypedMessageAt: ui.host.lastTypedMessageAt,
       listInput: ui.listInput,
@@ -14842,6 +14847,14 @@ async function askHerdrAgain(files, appHome, home) {
   return ask;
 }
 
+// ../core/view/settled-line.ts
+var SETTLED_RESULT_MIN_CELLS = 24;
+function settledLine(room, { button, gap, minResult }) {
+  const roomBeside = room - gap - button;
+  const isButtonUnder = roomBeside < minResult;
+  return { isButtonUnder, resultRoom: isButtonUnder ? room : roomBeside };
+}
+
 // ../core/view/inline.ts
 var INLINE = /`([^`\n]+)`|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g;
 function parseInline(text, outer = {}) {
@@ -14977,18 +14990,9 @@ function fit(s, width) {
   return out;
 }
 var MARKED_TITLE_CELLS = 12;
-var MARKED_LABEL_CELLS = 12;
 function cutTitle(title, room) {
   const cells = Math.max(MARKED_TITLE_CELLS, room);
   return cellWidth(title) <= cells ? title : `${cutToCells(title, cells - 1)}\u2026`;
-}
-function cutSettledLabel(label, room) {
-  const cells = Math.max(MARKED_LABEL_CELLS, room - MARKED_TITLE_CELLS);
-  return cutLine(label, (text) => cellWidth(text) <= cells);
-}
-function cutSettledTitle(title, room) {
-  const cells = Math.max(MARKED_TITLE_CELLS, room);
-  return cutLine(title, (text) => cellWidth(text) <= cells);
 }
 function spread(left, right, width) {
   const gap = width - visibleLength(left) - visibleLength(right);
@@ -15219,14 +15223,14 @@ function lineOfRow(row, isAllShown) {
     lead: { text: icon?.text ?? "", tone: icon?.tone ?? null },
     mark: rowResultMark(row),
     title: rowTitle(row, AGENT),
-    isDim: state.is === "settled",
     age: rowAgeAt(f, row.at),
     detail: row.detail,
     file: row.fileName,
     feedback: feedbackLabel && f ? { text: feedbackLabel, tone: feedbackToneOf(f), source: f } : null,
     settled: state.is === "settled" ? {
       label: settledLabel(state.label, state.delivery, state.reply),
-      tint: closedTitleTone(state) === "muted" ? null : closedTitleTone(state),
+      markTint: closedMarkTone(state) === "done" ? "done" : null,
+      offersUndo: state.offersUndo,
       undo: undo ? undo.press : null,
       undoLabel: state.undoLabel,
       at: state.at
@@ -15412,6 +15416,25 @@ function wholeStatus(text, mark, indent, room, paint) {
   const markCells = visibleLength(mark);
   return wrapText(text, Math.max(10, room - indent - markCells - 1)).map((l, n) => " ".repeat(indent) + (n === 0 ? mark : " ".repeat(markCells)) + paint(l));
 }
+var SETTLED_BUTTON_CELLS = Math.max(cellWidth(ROW_COPY.undo), cellWidth(ROW_COPY.cancel)) + UNDO_KEY.length + 1;
+var SETTLED_LINE_GAP = 2;
+function settledResultLines(settled, { mark, indent, room, s }) {
+  const at = indent + visibleLength(mark);
+  const lineRoom = room - at - 1;
+  const { isButtonUnder, resultRoom } = settled.offersUndo ? settledLine(lineRoom, {
+    button: SETTLED_BUTTON_CELLS,
+    gap: SETTLED_LINE_GAP,
+    minResult: SETTLED_RESULT_MIN_CELLS
+  }) : { isButtonUnder: false, resultRoom: lineRoom };
+  const mostLines = isButtonUnder ? 2 : 1;
+  const cut = cutLine(settled.label, (text) => wrapText(text, resultRoom).length <= mostLines);
+  const [first = "", ...rest] = wrapText(cut, resultRoom);
+  const result = `${" ".repeat(indent)}${mark}${s.dim(first)}`;
+  const button = settled.undo ? s.dim(`${UNDO_KEY} ${settled.undoLabel}`) : "";
+  if (!isButtonUnder)
+    return [button ? spread(result, `${button} `, room) : result];
+  return [result, ...rest.map((l) => " ".repeat(at) + s.dim(l)), `${" ".repeat(at)}${button}`];
+}
 function drawLine(line, isSelected, d) {
   const { ui, width, now, style: s } = d;
   const seen = new Map(Object.entries(ui.closedSeen));
@@ -15437,37 +15460,46 @@ function drawLine(line, isSelected, d) {
   const isFinishedLocal = source?.is === "local" && source.result.state !== "pending";
   const isLineItsOwnButton = line.buttons.length === 0;
   const statusUnder = line.feedback && line.settled === null && !isShut(line, ui) && isStatusUnderActions(source, isOpen) && !(isLineItsOwnButton && isFinishedLocal) ? line.feedback : null;
-  const clock = line.settled ? closedTitleClock(seen, line.id, line.settled.at, now) : line.isPrHead ? undefined : newRowIn(newRowsOf(ui), line.id, ui.tab);
-  const tint = tintOf(line.settled ? line.settled.tint : "key", clock, now);
-  const mark = markText(line.mark, now, s, line.settled ? tint : resultTint);
+  const newRowTint = tintOf("key", line.isPrHead ? undefined : newRowIn(newRowsOf(ui), line.id, ui.tab), now);
+  const settledMarkTint = line.settled ? tintOf(line.settled.markTint, closedMarkClock(seen, line.id, line.settled.at, now), now) : undefined;
+  const mark = markText(line.mark, now, s, line.settled ? settledMarkTint : resultTint);
   const cursor = isSelected ? s.tone("accent", "\u276F") : " ";
-  const lead = leadText(line.lead, s, tint ?? (line.lead?.isDone ? resultTint : undefined));
+  const lead = leadText(line.lead, s, newRowTint ?? (line.lead?.isDone ? resultTint : undefined));
   const head = isOnTree ? `${cursor}${s.dim(line.tree === "mid" ? "\u251C\u2500" : "\u2514\u2500")} ${lead}` : ` ${" ".repeat(pad)}${cursor} ${lead}`;
   const age = line.isSending ? s.dim(SENDING) : line.age !== null && line.settled === null ? s.dim(ago(now - line.age)) : "";
   const besideAge = age ? width - visibleLength(`  ${age} `) : width;
-  const undoText = line.settled?.undo ? `${UNDO_KEY} ${line.settled.undoLabel}` : null;
-  const settledLabel = line.settled ? cutSettledLabel(line.settled.label, besideAge - visibleLength(head) - visibleLength(`  ${mark}`) - (undoText ? visibleLength(`  ${undoText}`) : 0)) : "";
-  const after = line.settled ? `  ${mark}${resultPaint(null, s, tint)(settledLabel)}${undoText ? `  ${s.dim(undoText)}` : ""}` : line.feedback && !statusUnder ? `  ${mark}${paintFeedback(line.feedback.text)}` : "";
+  const after = line.feedback && !line.settled && !statusUnder ? `  ${mark}${paintFeedback(line.feedback.text)}` : "";
   const paintTitle = (text) => {
     const own = line.isDim ? s.dim(text) : isOpen ? s.bold(text) : text;
-    return tint ? s.tint(tint.tone, tint.share, own) : own;
+    return newRowTint ? s.tint(newRowTint.tone, newRowTint.share, own) : own;
   };
   const gutter = line.tree === "mid" ? ` ${s.dim("\u2502")} ` : line.tree === "last" ? "   " : "";
   const room = width - visibleLength(gutter);
   const leadAt = (isOnTree ? 4 : LEAD_AT + pad) - visibleLength(gutter);
   const indent = leadAt + (line.lead === null ? 0 : LEAD_CELLS);
   const titleRoom = besideAge - visibleLength(head);
-  const isRowLine = line.row !== null && line.settled === null && status === "";
+  const isRowLine = line.row !== null && status === "";
+  if (line.settled) {
+    const openAgeAt = line.row?.openAgeAt ?? null;
+    const heldAge = openAgeAt === null ? "" : `  ${ago(now - openAgeAt)} `;
+    const title = cutLine(line.title, (text) => cellWidth(text + heldAge) <= width - visibleLength(head));
+    const under = settledResultLines(line.settled, {
+      mark,
+      indent: visibleLength(head) - visibleLength(gutter),
+      room,
+      s
+    });
+    return [`${head}${paintTitle(title)}`, ...under.map((l) => gutter + l)];
+  }
   const wrapped = isRowLine && cellWidth(line.title) + visibleLength(after) > titleRoom ? titleLines(line.title, titleRoom, room - indent - 1, isOpen ? Infinity : COLLAPSED_TITLE_LINES) : null;
-  const cutMarked = line.settled ? cutSettledTitle : cutTitle;
-  const shownTitle = line.mark ? cutMarked(line.title, titleRoom - visibleLength(status) - visibleLength(after)) : line.title;
+  const shownTitle = line.mark ? cutTitle(line.title, titleRoom - visibleLength(status) - visibleLength(after)) : line.title;
   const first = wrapped ? spread(`${head}${paintTitle(wrapped[0])}`, `${age} `, width) : spread(fit(`${head}${paintTitle(shownTitle)}${status}${after}`, besideAge), `${age} `, width);
   const underTitle = wrapped ? [
     ...wrapped.slice(1).map((t) => " ".repeat(indent) + paintTitle(t)),
     ...statusUnder || !line.feedback ? [] : wholeStatus(line.feedback.text, mark, indent, room, paintFeedback)
   ] : [];
   const lines = (rest) => [first, ...[...underTitle, ...rest].map((l) => gutter + l)];
-  if (line.settled || isShut(line, ui))
+  if (isShut(line, ui))
     return lines([]);
   const out = [];
   const holdsUp = line.row?.holdsUpLine;
@@ -16006,10 +16038,10 @@ function prEntries(screen, ui, now) {
           isPrHead: true,
           mark: settledMark(state),
           title: pr.title,
-          isDim: true,
           settled: {
             label: settledLabel(state.label, state.delivery, state.reply),
-            tint: null,
+            markTint: null,
+            offersUndo: state.offersUndo,
             undo: state.canUndo ? { action: "pr-undo", ref: pr.ref } : null,
             undoLabel: state.undoLabel,
             at: state.at
