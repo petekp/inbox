@@ -40,6 +40,22 @@ async function startedTurn($: Engine, on: Parameters<typeof mock.clock>[0], { ow
   return { clock, start, quit, isLost, read: () => session, saved }
 }
 
+function heldGit() {
+  const held: (() => void)[] = []
+  w.ghAnswers.push({
+    match: argv => argv[0] === 'git',
+    stdout: '',
+    hold: () => new Promise<void>(resolve => held.push(resolve)),
+  })
+
+  return {
+    isAsked: () => held.length > 0,
+    release: () => {
+      for (const resolve of held.splice(0)) resolve()
+    },
+  }
+}
+
 test('a turn whose Claude Code process ended reads as stopped at the time it was last active once the session opens again, until the next turn', async ($, on) => {
   const t = await startedTurn($, on)
   await t.quit()
@@ -109,47 +125,35 @@ test('Esc, then quitting, says nothing', async ($, on) => {
 for (const reason of ['answer', 'aborted'] as const)
   test(`quitting while git is still asked after a turn that ended with ${reason} says nothing`, async ($, on) => {
     const t = await startedTurn($, on)
-    let isAsked = false
-    w.ghAnswers.push({
-      match: argv => argv[0] === 'git',
-      stdout: '',
-      hold: () => {
-        isAsked = true
-        return new Promise<void>(() => {})
-      },
-    })
+    const git = heldGit()
     const answer = reason === 'answer' ? 'Done.' : ''
-    void $.turn.complete({ answer, durationMs: 5, isAborted: reason === 'aborted', turnId: 't1', reason })
+    const ending = $.turn.complete({ answer, durationMs: 5, isAborted: reason === 'aborted', turnId: 't1', reason })
     await t.clock.settle()
-    expect(isAsked).toBe(true)
+    expect(git.isAsked()).toBe(true)
     await t.quit()
     w.endedPids = [100]
     w.ghAnswers = []
     await t.start()
     expect(t.isLost()).toBe(false)
+    git.release()
+    await ending
   })
 
 test('a turn an API error ended reads as stopped while git is still asked after it', async ($, on) => {
   const t = await startedTurn($, on)
-  let isAsked = false
-  w.ghAnswers.push({
-    match: argv => argv[0] === 'git',
-    stdout: '',
-    hold: () => {
-      isAsked = true
-      return new Promise<void>(() => {})
-    },
-  })
+  const git = heldGit()
   const savedBefore = t.saved.length
-  void $.turn.complete({ answer: '', durationMs: 5, isAborted: false, turnId: 't1', reason: 'error' })
+  const ending = $.turn.complete({ answer: '', durationMs: 5, isAborted: false, turnId: 't1', reason: 'error' })
   await t.clock.settle()
-  expect(isAsked).toBe(true)
+  expect(git.isAsked()).toBe(true)
   const ended = t.saved.slice(savedBefore).filter(s => !s.presence.isTurnRunning)
   expect(ended.length).toBeGreaterThan(0)
   expect(ended.every(s => s.stop?.kind === 'api-error')).toBe(true)
   const band = await $.ui.mount({ plugin: 'inbox', surface: 'terminal', ...BAND })
   expect(await band.find({ text: /Stopped/ })).toBeDefined()
   expect(await band.find({ text: /Nothing needed/ })).toBeUndefined()
+  git.release()
+  await ending
 })
 
 test('a process counts as ended only when it ran on this machine', async () => {
