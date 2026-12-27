@@ -378,12 +378,15 @@ function applyView(next: View, seq: number, answers: UiEvent[] = []) {
     return
   }
   let appliedAnswers = answers
-  if (tabState.thread !== null && next.thread !== tabState.thread) {
+  const generation = tabState.isDemo ? tabState.draftGeneration : (next.source?.session.draftGeneration ?? 0)
+  const isOther = next.thread !== tabState.thread || generation !== tabState.draftGeneration
+  if (tabState.thread !== null && isOther) {
     leaveTyped()
     resetForConversation()
     appliedAnswers = []
   }
   tabState.thread = next.thread
+  tabState.draftGeneration = generation
   tabState.shown = seq
   tabState.readError = null
   tabState.pollFailures = 0

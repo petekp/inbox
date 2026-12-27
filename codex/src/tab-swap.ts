@@ -21,6 +21,8 @@ const KEPT_KEY = 'inbox-tab-kept'
 export function keptOf(ui: UiState, isDemo: boolean): Kept {
   return {
     version: isRowTab(ui.tab) ? 1 : 2,
+    thread: tabState.thread,
+    draftGeneration: tabState.draftGeneration,
     isDemo,
     tab: ui.tab,
     selection: {
@@ -70,6 +72,12 @@ export function restoreState(incoming?: Kept): boolean {
     } catch {}
   }
   if (kept?.version !== 1 && kept?.version !== 2) return false
+  if (kept.thread) {
+    const isOther = kept.thread !== tabState.thread || (kept.draftGeneration ?? 0) !== tabState.draftGeneration
+    if (tabState.thread && isOther) return false
+    tabState.thread = kept.thread
+    tabState.draftGeneration = kept.draftGeneration ?? 0
+  }
   tabState.isDemo = kept.isDemo
   tabState.ui = uiOfKept(kept, Date.now())
   tabState.focusField = tabState.ui.typing

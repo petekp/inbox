@@ -150,7 +150,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const raiseEdge = { dimColor: false, color: pal.raised, inverse: false }
 
   const client: PaneClient = hasClient ? { hasClient: true, elements } : { hasClient: false, elements }
-  const handlers = paneHandlers(m)
+  const handlers = paneHandlers(m, e.surface)
   const isThreadSent = threadSentIn(lastActions)
   const presses = { lastActions, turns, now }
   const shownError = footerError(shownTab, view.status, view.statusPage)

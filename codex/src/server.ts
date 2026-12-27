@@ -12,10 +12,10 @@ import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import type { StartedFile } from '../../core/remote/herdr-app'
 import type { LocalApply } from '../../node-host/local-presses'
 import { withCollapse } from '../../core/view/collapse'
-import { typedPressOf, withTypedChanges } from '../../core/view/typed-words'
+import { typedPressOf } from '../../core/view/typed-words'
 import { lookOnView, noteToolCall, viewOf } from './core'
 import type { HooksTrust } from '../../core/view/hooks-trust'
-import { sessionStore } from './state'
+import { saveTyped, sessionStore } from './state'
 import type { OnWrite } from './host'
 import { makeCatchUpOnOpen } from './server-catch-up'
 import { makeDemo } from './server-demo'
@@ -220,18 +220,24 @@ export function makeServer(given: ServerDeps): Server {
       case 'inbox_tab_page':
         return { ...text('Tab page'), structuredContent: { html: stamped(await currentPage()) } }
       case 'inbox_press': {
-        const asked = args.press as { action?: unknown; isYes?: unknown; id?: unknown; isCollapsed?: unknown }
+        const asked = args.press as {
+          action?: unknown
+          isYes?: unknown
+          id?: unknown
+          isCollapsed?: unknown
+          draftGeneration?: unknown
+        }
         if (asked.action === 'herdr-ask' && deps.herdrAsk) {
           const r = await deps.herdrAsk.answer(asked.isYes === true)
           return { ...text(r.failure ?? 'Done'), structuredContent: r }
         }
         const typedRows = typedPressOf(asked)
-        if (typedRows && typeof args.thread === 'string') {
-          await sessionStore(dir, args.thread, now, deps.onWrite).update(s => ({
-            ...s,
-            typed: withTypedChanges(s.typed, typedRows),
-          }))
-          return { ...text('Done'), structuredContent: { isSaved: true } }
+        const thread = args.thread
+        const generation = asked.draftGeneration ?? 0
+        const canSave = args.demo !== true && typeof thread === 'string' && typeof generation === 'number'
+        if (typedRows && canSave) {
+          const isSaved = await saveTyped(dir, thread, typedRows, now, generation)
+          return { ...text('Done'), structuredContent: { isSaved } }
         }
         if (asked.action === 'collapse' && typeof asked.id === 'string' && asked.id !== '') {
           const [row, isCollapsed, holds] = [asked.id, asked.isCollapsed === true, holdsOf(args)]
@@ -283,6 +289,10 @@ export function makeServer(given: ServerDeps): Server {
         const name = String(params?.name ?? '')
         const args = (params?.arguments ?? {}) as Record<string, unknown>
         const session = sessionOf(params)
+        const meta = params?._meta
+        const fromModel = typeof meta === 'object' && meta !== null && 'x-codex-turn-metadata' in meta
+        const isPaneTool = name === 'inbox_view' || name === 'inbox_press'
+        if (fromModel && isPaneTool) return ok({ ...text('Only the Inbox tab can use this tool.'), isError: true })
         try {
           const result = ok(await callTool(name, args, session, turnOf(params)))
           if (session && !prunedFor.has(session)) {

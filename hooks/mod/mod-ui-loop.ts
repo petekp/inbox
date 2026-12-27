@@ -8,7 +8,7 @@ import { forgetPaneBuilds } from './mod-pane-reuse'
 import { revealRow } from './mod-pane-scroll'
 import type { Mod } from './mod-ports'
 import { runPress } from './mod-press-run'
-import { isCurrent } from './mod-sessions'
+import { currentOwner, isCurrent } from './mod-sessions'
 import { typedChanged } from './mod-typed-words'
 import { paneState } from './mod-state'
 import { applyUiEvents, hostFactsOf, isReadWake, undoStepAt, withPaneShown } from './mod-ui'
@@ -60,7 +60,9 @@ const withoutListInput = (ui: UiState) => JSON.stringify({ ...ui, listInput: nul
  * commands it started.
  */
 export function sendUi(m: UiLoopCalls, events: (UiEvent | 'read')[], surface?: UiPressArgument['surface']) {
-  return inUiQueue(() => applyUi(m, events, surface))
+  const editing = events.some(e => e !== 'read' && e.type === 'edit-draft')
+  const owner = editing ? currentOwner() : null
+  return inUiQueue(async () => (owner && !isCurrent(owner) ? [] : applyUi(m, events, surface)))
 }
 
 async function applyUi(
@@ -80,7 +82,7 @@ async function applyUi(
   paneState.listInput = applied.ui.listInput
   paneState.nextPressId = applied.ui.nextPressId
   if (withoutListInput(applied.ui) !== withoutListInput(drawn.ui)) await m.atoms.ui.update(() => applied.ui)
-  typedChanged(m, drawn.ui, applied.ui)
+  typedChanged(m, drawn.ui, applied.ui, surface === 'desktop')
   scheduleUiWake(m, applied.ui, drawn.view, applied.nextWakeAt, drawn.now)
   for (const c of applied.commands) void runUiCommand(m, c, surface).catch(() => undefined)
 

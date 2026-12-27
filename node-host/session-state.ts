@@ -8,7 +8,8 @@ import { pruned } from '../core/runtime/session-presses'
 import { orderedKeys } from '../core/runtime/session-host'
 import type { SessionHost } from '../core/runtime/session-host'
 import { missingAsNull } from '../core/view/session-files'
-import type { Session } from '../types'
+import { isSameTyped, withTypedChanges } from '../core/view/typed-words'
+import type { Session, TypedChanges } from '../types'
 import type { CommandStore } from '../core/runtime/remote-command-state'
 import { commandsLockPath, commandsPath, nodeCommandStore, removeCommands } from './command-log'
 import { herdrLog } from './herdr-log'
@@ -37,7 +38,7 @@ export function lockedCommandStore(
  * the file's lock. `empty` is the state of a session with none saved, and `upgrade` converts a saved state, of type
  * `Saved`, from an earlier build: it throws for one it cannot read.
  */
-export function sessionFileStore<S extends Session & { writtenAt?: number }, Saved>({
+export function sessionFileStore<S extends Session & { writtenAt?: number; draftGeneration?: number }, Saved>({
   empty,
   upgrade,
 }: {
@@ -177,7 +178,46 @@ export function sessionFileStore<S extends Session & { writtenAt?: number }, Sav
     }
   }
 
-  return { readState, updateState, pruneSessions, useQuestionHistory, recordMatchesNow, sessionStore }
+  const typedWrites = orderedKeys()
+  type Batch = { rows: TypedChanges; saved: Promise<boolean> }
+  const waiting = new Map<string, Batch>()
+
+  function saveTyped(dir: string, id: string, rows: TypedChanges, now: () => number, generation = 0) {
+    const path = statePath(dir, id)
+    const key = path + ':' + generation
+    const pending = waiting.get(key)
+    if (pending) {
+      pending.rows = { ...pending.rows, ...rows }
+      return pending.saved
+    }
+
+    const saved = typedWrites.run(path, async () => {
+      let accepted = false
+      try {
+        await updateState(
+          dir,
+          id,
+          state => {
+            waiting.delete(key)
+            if ((state.draftGeneration ?? 0) !== generation) return state
+            accepted = true
+            const typed = withTypedChanges(state.typed, batch.rows)
+            return isSameTyped(state.typed, typed) ? state : { ...state, typed }
+          },
+          now,
+          'existing',
+        )
+        return accepted
+      } finally {
+        if (waiting.get(key) === batch) waiting.delete(key)
+      }
+    })
+    const batch: Batch = { rows, saved }
+    waiting.set(key, batch)
+    return saved
+  }
+
+  return { readState, updateState, saveTyped, pruneSessions, useQuestionHistory, recordMatchesNow, sessionStore }
 }
 
 const resultsOrder = orderedKeys()

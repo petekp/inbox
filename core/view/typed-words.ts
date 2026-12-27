@@ -2,10 +2,6 @@ import type { Draft, LastAction, SavedReply, TypedChanges, TypedWords, UiState }
 import { hasTypedWords } from './timing'
 import { replyFate } from './ui-controller-reply'
 
-/**
- * How long after an edit a host saves what the person typed, so typing never waits on a save. A crash loses at most
- * this much typing. A host saves at once when the field closes or the session leaves the screen.
- */
 export const TYPED_SAVE_MS = 1_000
 
 type LastActions = Record<string, LastAction>
@@ -24,7 +20,7 @@ export function typedWords(ui: Pick<UiState, 'drafts' | 'sentReplies'>, lastActi
   const drafts = Object.fromEntries(Object.entries(ui.drafts).filter(([, d]) => hasTypedWords(d)))
   const sent: Record<string, SavedReply> = {}
   for (const [row, { pressId: _pressId, text, ...reply }] of Object.entries(ui.sentReplies)) {
-    if (drafts[row]?.text.trim() === text) sent[row] = reply
+    if (!reply.isDraftCleared && drafts[row]?.text.trim() === text) sent[row] = reply
     else if (!drafts[row] && reply.isDraftCleared) sent[row] = { ...reply, text }
   }
 
