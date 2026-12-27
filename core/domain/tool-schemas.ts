@@ -73,8 +73,7 @@ export const RECORD_SCHEMA = {
     steps: {
       type: 'array',
       items: { type: 'string' },
-      description:
-        'For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or a link, and up to 3 plain instructions, such as "Wake the test phone", which the user reads under the ask. Start a step meant for another computer with "On <computer>: ", as in "On the test Mac: sudo reboot". For a question: up to 3 files or links that help the user decide, such as a page comparing the options, each file as an absolute path. A link is https, or http to this computer or a private network.',
+      description: `For a task, use up to 3 plain instructions to say why the user is needed, what to do and how to reply. Together they can use at most ${RECORD_LIMITS.context} characters, including spaces and any periods Inbox adds. Up to 3 bare commands, file paths or links count separately. Start a step for another computer with "On <computer>: ", as in "On the test Mac: sudo reboot". For a question, give up to 3 files or links that help the user decide, each file as an absolute path. A link is https, or http to this computer or a private network. When editing by id, include every step you want to keep.`,
     },
     design_choice: {
       type: 'boolean',

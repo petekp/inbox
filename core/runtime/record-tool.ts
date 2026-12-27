@@ -3,6 +3,7 @@
 import { rewordedQuestion } from '../domain/ask-match'
 import type { AskBelow } from '../domain/ask-match'
 import type { AnswerDoc } from '../domain/earlier-answers'
+import { RECORD_LIMITS } from '../domain/field-limits'
 import { CLOSE_ID_RULE } from '../domain/inbox-text'
 import { findingsPastCap, recordedPastCap } from '../domain/ledger-expiry'
 import { addAgentItem, addFinding } from '../domain/ledger-update'
@@ -120,6 +121,25 @@ function keptOptionsText(id: string, given: unknown, kept: readonly string[], fi
     : ''
 }
 
+export function taskDetailsLeftOut(input: Record<string, unknown>, item: Item | undefined, fields: ToolFields): string {
+  if (!item) return ''
+  const omitted: string[] = []
+  if (trimmed(input.context)) omitted.push('context')
+  if (trimmed(input.why)) omitted.push('why')
+  const hasOptionNotes = Array.isArray(input.option_notes) && input.option_notes.some(note => trimmed(note))
+  if (hasOptionNotes) omitted.push('option_notes')
+  if (omitted.length === 0) return ''
+
+  const names = fieldList(omitted)
+  if (item.kind === 'question') return ` This matched an open question. The task call did not set ${names}.`
+
+  const canEdit = fields.record.includes('id') && fields.record.includes('steps')
+  const repair = canEdit
+    ? ` If the user needs those details, check that the task is still open, then update id ${item.id}. Put them in plain steps (${RECORD_LIMITS.context} characters total). Resend all steps to keep, including commands, files and links.`
+    : ' Give the user any missing details in your reply.'
+  return ` Inbox omitted ${names} from this task.${repair}`
+}
+
 export function recordItem(
   host: Host,
   ledger: Ledger,
@@ -142,9 +162,6 @@ export function recordItem(
   const rec = typeof input.rec === 'string' ? input.rec : null
   const recReason = rec ? trimmed(input.why).replace(/^because\s+/i, '') : ''
   const helps = read.steps.helps
-  const leftOut =
-    stepsLeftOutText(kind, read.steps) + (kind === 'question' ? previewsLeftOutText(input, options) : '') + ignored
-
   const isDesignChoice = kind === 'question' && input.design_choice === true
   const entry = { kind, ask, options, rec, helps, isDesignChoice, ...(recReason ? { recReason } : {}) }
   const body = kind === 'question' ? questionBody(input, options) : {}
@@ -156,6 +173,9 @@ export function recordItem(
   const after = before && withInstructions(withBody(before, body), instructions)
   const noCommand = after ? commandStepProblem(after, fields.record) : ''
   if (noCommand) return unchanged(ledger, refusalText([noCommand]) + ignored)
+  const omittedDetails =
+    kind === 'question' ? previewsLeftOutText(input, options) : taskDetailsLeftOut(input, after, fields)
+  const leftOut = stepsLeftOutText(kind, read.steps) + omittedDetails + ignored
   const rewordedAsk = reworded && r.is === 'open' && r.id === reworded.id ? { ask } : {}
   const recorded = {
     ...r.ledger,

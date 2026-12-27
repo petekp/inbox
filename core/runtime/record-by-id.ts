@@ -26,6 +26,7 @@ import {
   recordItem,
   repeatedBelowRefusal,
   settledRefusal,
+  taskDetailsLeftOut,
 } from './record-tool'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 import type { Closed, ClosedFinding, Finding, Item, Ledger, ToolFields } from '../../types'
@@ -152,7 +153,9 @@ function itemRecord(
   if (refusal) return { refusal: refusal + ignored }
   const leftOut =
     stepsLeftOutText(u.value.kind, read.steps) +
-    (u.value.kind === 'question' ? previewsLeftOutText(read.input, u.value.options) : '') +
+    (u.value.kind === 'question'
+      ? previewsLeftOutText(read.input, u.value.options)
+      : taskDetailsLeftOut(read.input, u.value, fields)) +
     ignored
   const whyDropped = u.isWhyDropped ? ' Its old why was dropped, since it was for the old rec.' : ''
   const kindDropped =
@@ -171,8 +174,10 @@ function recordItemById(ledger: Ledger, item: Item, call: ByIdCall): ToolAnswer 
   const r = itemRecord(ledger, item, call)
   if ('refusal' in r) return unchanged(ledger, r.refusal)
   const { value, changed } = r
-  if (changed.length === 0)
-    return unchanged(ledger, `Nothing changed: ${item.id}, "${item.ask}", has these fields.${r.leftOut}`)
+  if (changed.length === 0) {
+    const kept = value.kind === 'task' && r.leftOut ? '' : ', has these fields'
+    return unchanged(ledger, `Nothing changed: ${item.id}, "${item.ask}"${kept}.${r.leftOut}`)
+  }
 
   return {
     ledger: { ...ledger, items: ledger.items.map(i => (i === item ? value : i)) },
