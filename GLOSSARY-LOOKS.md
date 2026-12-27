@@ -15,8 +15,9 @@ _Avoid_: client, surface
 The program that runs the inbox code. Claude Code runs the mod, which draws
 the terminal and desktop looks. Codex runs the plugin, which draws the Codex
 tab. omp runs the extension in `omp/`, which draws the omp panel. The
-Antigravity CLI (agy) publishes its sessions to Herdr. The Herdr
-look has no host of its own: a host running in a Herdr app terminal publishes
+Antigravity app runs the plugin in `antigravity/`, which draws the Codex tab's
+page in its side pane, and the Antigravity CLI (agy) publishes its sessions to
+Herdr. The Herdr look has no host of its own: a host running in a Herdr app terminal publishes
 its session, and the Herdr app runs the mod in `herdr/`, which draws it.
 
 **Published session**:

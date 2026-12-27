@@ -1,6 +1,6 @@
 # The Herdr look
 
-Status: built. The Herdr pane ships on `main`. The design notes below record the original proposal and probes. See [using the pane](../../README.md#herdr-app-pane) and the [current file map](../looks/files-herdr.md).
+Status: built. The Herdr pane ships on `main`. The design notes below record the original proposal and probes. See [using the pane](../herdr.md) and the [current file map](../looks/files-herdr.md).
 
 ## Summary
 

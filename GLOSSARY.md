@@ -266,8 +266,8 @@ row. The
 terminal draws no band while Claude Code's dialog is open, so this shows in
 the desktop app and omp. When the session
 stops, a second line says why, with [Resume] after an API error. With no
-counts, a sign-in stop takes the place of the no-count text instead. Codex has
-no band. omp has a band with the same counts and no button, which says
+counts, a sign-in stop takes the place of the no-count text instead. Codex and
+the Antigravity app have no band. omp has a band with the same counts and no button, which says
 `/inbox` opens the panel.
 
 **Sync state**:
@@ -291,7 +291,7 @@ _Avoid_: alert, error strip, status line
 **Help**:
 The page a look shows in place of the shown tab's body: the keys the look
 takes, then what each mark means, then which inbox build runs. Desktop lists
-only the marks. The ? tab at the right end of the tab row opens it, and so does `?` in Codex and omp. Switching tabs or
+only the marks. The ? tab at the right end of the tab row opens it, and so does `?` in Codex, the Antigravity app and omp. Switching tabs or
 closing the inbox closes it.
 
 **Person's line**:
@@ -303,8 +303,8 @@ call, which Codex shows in place of the line. `personLine` in
 
 **Pane**:
 The `/inbox` panel beside the conversation in Claude Code, with its Status,
-Asks, Finds and PRs tabs. Codex shows the same tabs in its Inbox tab. omp
-shows them in an overlay that `/inbox` opens.
+Asks, Finds and PRs tabs. Codex shows the same tabs in its Inbox tab, and the
+Antigravity app in its side pane. omp shows them in an overlay that `/inbox` opens.
 
 **Tab symbol**:
 The emoji a tab shows in place of its words when the words don't fit,
