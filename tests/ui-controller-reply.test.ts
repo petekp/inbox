@@ -56,7 +56,13 @@ test('a reply closes its field, keeps its draft and sends the press with the hol
   const run = sent()
   expect(run.ui.typing).toBe(null)
   expect(run.ui.drafts.i1?.text).toBe('Use Node')
-  expect(run.ui.sentReplies.i1).toEqual({ pressId: 1, text: 'Use Node', atBefore: null, isConfirmed: false })
+  expect(run.ui.sentReplies.i1).toEqual({
+    pressId: 1,
+    text: 'Use Node',
+    draftSince: T0 + 10,
+    atBefore: null,
+    isConfirmed: false,
+  })
   const command = run.commands[0]
   expect(command?.kind).toBe('press')
   expect(command?.kind === 'press' && command.holds.replies).toEqual(holdsOf(run.before, T0 + 30).replies)
