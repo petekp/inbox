@@ -5,7 +5,7 @@ import { CallBudget } from './eval-budget'
 import { sha256 } from './eval-receipts'
 import { judgeInputText } from './status-judge'
 import type { JudgeRecord } from './status-judge-call'
-import { judgeRuns, judgeSaved } from './status-judge-run'
+import { judgeHandWritten, judgeRuns, judgeSaved } from './status-judge-run'
 import { REPLAYS } from './status-replays'
 import type { ReplayRun, StepRecord } from './status-report'
 import { statusSelection } from './status-selection'
@@ -108,6 +108,12 @@ export async function runJudgeSavedChecks(fail: (msg: string) => void, root: str
       ['a judged file whose run changed', await tryOn(moved, '--unjudged'), 'judged another run'],
       ['a hand-written pages file', await tryOn(handWritten), 'is not the results file'],
     )
+    const folder = join(root, 'evals', 'judge-pages')
+    for (const read of [join('set-1', 's1-good-1.json'), join('scenarios', 'quill-search.txt')]) {
+      const { values } = statusSelection(['--judge-pages', folder, '--dry-run', '--out', join(folder, read)])
+      const refusal = await judgeHandWritten(folder, values, root).then(String, (e: Error) => e.message)
+      if (!refusal.includes('would replace it')) fail(`--judge-pages with --out over ${read} said "${refusal}"`)
+    }
     if (existsSync(otherCase))
       answers.push(['an --out in other letter case', await tryOn(source, '--out', otherCase), 'would replace it'])
     if (!readFileSync(source, 'utf8').includes('"status"')) fail('--judge-saved changed the file it read')

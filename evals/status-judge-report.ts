@@ -24,6 +24,27 @@ export const isJudged = (judge: Pick<JudgeRecord, 'verdicts'> | undefined): bool
 export const isFullyJudged = (judge: Pick<JudgeRecord, 'verdicts' | 'refused'> | undefined): boolean =>
   judge !== undefined && isJudged(judge) && judge.refused.length === 0
 
+/**
+ * A page's judgment after it was judged again for the checks it had no verdict on. Each check keeps its old verdicts when
+ * the new answer gives none it can read.
+ */
+export function retriedJudgment(before: JudgeRecord | undefined, now: JudgeRecord): JudgeRecord {
+  if (!before || !isJudged(before)) return now
+  if (!isJudged(now)) return before
+  const isRead = (judge: JudgeRecord, check: JudgeCheckId) =>
+    judge.verdicts.some(v => v.check === check) && !judge.refused.some(r => r.check === check)
+  const from = (check: JudgeCheckId) => (isRead(now, check) || !isRead(before, check) ? now : before)
+
+  return {
+    ...now,
+    verdicts: JUDGE_CHECKS.flatMap(({ id }) => from(id).verdicts.filter(v => v.check === id)),
+    refused: [
+      ...JUDGE_CHECKS.flatMap(({ id }) => from(id).refused.filter(r => r.check === id)),
+      ...now.refused.filter(r => r.check === null),
+    ],
+  }
+}
+
 function judgedPages(cases: GradedCase[]): JudgedPage[] {
   return cases.flatMap(({ replay, runs }) =>
     runs.flatMap(run => {

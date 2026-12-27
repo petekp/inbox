@@ -1,5 +1,5 @@
-import { readFileSync, statSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 
 import { claude } from './claude-model'
 import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls } from './eval-budget'
@@ -16,7 +16,7 @@ import { createJudge } from './status-judge-call'
 import type { JudgeRecord } from './status-judge-call'
 import { isPageJudged, pageMistakes, pageScoreLines, pageSetProblems } from './status-judge-pages'
 import type { JudgePageSet, PageMistake } from './status-judge-pages'
-import { changedVerdicts, isFullyJudged, isJudged, judgeLines } from './status-judge-report'
+import { changedVerdicts, isFullyJudged, isJudged, judgeLines, retriedJudgment } from './status-judge-report'
 import { judgeSystemText, readJudgePages } from './status-judge-text'
 import { REPLAYS } from './status-replays'
 import type { ReplayRun, StepRecord } from './status-report'
@@ -84,7 +84,7 @@ const savedPages = (runs: ReplayRun[]): SavedPage[] =>
     }),
   )
 
-/** The runs with each page's new judgment in place of the one it had. A retry that got no verdict leaves the old one. */
+/** The runs with each page's new judgment in place of the one it had. On a retry, a check it could not read keeps its old one. */
 const withJudgments = (runs: ReplayRun[], done: PageJudgment[], isRetry: boolean): ReplayRun[] =>
   runs.map(run => ({
     ...run,
@@ -92,8 +92,8 @@ const withJudgments = (runs: ReplayRun[], done: PageJudgment[], isRetry: boolean
       const mine = done.find(
         d => d.agent === run.agent && d.name === run.name && d.run === run.run && d.page.step === i,
       )
-      const isKept = isRetry && isJudged(s.judge) && !isJudged(mine?.judge ?? undefined)
-      return mine?.judge && !isKept ? { ...s, judge: mine.judge } : s
+      if (!mine?.judge) return s
+      return { ...s, judge: isRetry ? retriedJudgment(s.judge, mine.judge) : mine.judge }
     }),
   }))
 
@@ -200,12 +200,19 @@ function isSameFile(a: string, b: string): boolean {
   return first !== undefined && second !== undefined && first.dev === second.dev && first.ino === second.ino
 }
 
+/** Stops a run whose `--out` is one of the files it reads, which its results would replace. */
+function refuseReplacing(out: string | undefined, read: string[]) {
+  const replaced = out === undefined ? undefined : read.find(path => isSameFile(path, out))
+  if (replaced !== undefined) throw new Error(`--out ${out} is ${replaced}, which this run reads, and would replace it`)
+}
+
 /** Judges the pages a replay run saved, without running its sessions again. Each file it reads is left as it was. */
 export async function judgeSaved(source: string, options: StatusOptions, root: string): Promise<number> {
   const read = readSavedRuns(source)
-  const { out } = options
-  const replaced = out === undefined ? undefined : read.files.find(f => isSameFile(f.path, out))
-  if (replaced) throw new Error(`--out ${out} is ${replaced.path}, which this run reads, and would replace it`)
+  refuseReplacing(
+    options.out,
+    read.files.map(f => f.path),
+  )
   const agents = options.agent === undefined ? null : selectAgents(options.agent)
   const replays = selectNamed(REPLAYS, options.replay, 'replay')
   const ofAgents = read.runs.filter(r => agents === null || agents.some(a => a === r.agent))
@@ -227,13 +234,16 @@ export async function judgeSaved(source: string, options: StatusOptions, root: s
   if (own === null) return 0
   const { done, stopped } = await judgeAll(pages, system, own.budget, so => writeResults(own.path, own.about, so))
   writeResults(own.path, own.about, done, stopped)
-  const judged = withJudgments(runs, done, options.unjudged === true)
+  const isRetry = options.unjudged === true
+  const settled = done.map(d => (isRetry && d.judge ? { ...d, judge: retriedJudgment(d.page.before, d.judge) } : d))
+  const judged = withJudgments(runs, settled, false)
   const cases = replays.map(replay => ({ replay, runs: judged.filter(r => r.name === replay.name) }))
   for (const line of judgeLines(cases, selectAgents('all'))) console.log(line)
-  for (const d of done)
+  for (const d of settled)
     for (const change of d.judge ? changedVerdicts(d.page.before, d.judge) : [])
       console.log(`changed: ${d.agent} ${d.name} run ${d.run} "${d.page.label}" ${change}`)
-  const { costUsd, unjudged } = totals(pages, done, isWholePageJudged)
+  const { costUsd } = totals(pages, done, isWholePageJudged)
+  const { unjudged } = totals(pages, settled, isWholePageJudged)
   console.log(`Judge calls cost ${costUsd.toFixed(2)} US dollars.`)
   if (stopped !== null) console.log(`Stopped: ${stopped}`)
   console.log(`Results: ${own.path}`)
@@ -246,6 +256,8 @@ export async function judgeHandWritten(folder: string, options: StatusOptions, r
   const chosen = options['judge-set'] === undefined ? [1, 2] : [Number(options['judge-set'])]
   if (!chosen.every((n): n is JudgePageSet['set'] => n === 1 || n === 2))
     throw new Error(`Unknown --judge-set ${options['judge-set']}. Use 1 or 2.`)
+  const paths = readdirSync(folder, { recursive: true, encoding: 'utf8' }).map(name => join(folder, name))
+  refuseReplacing(options.out, paths)
   const sets = readJudgePages(folder, chosen)
   const problems = sets.flatMap(pageSetProblems)
   if (problems.length > 0) throw new Error(`The judge's pages: ${problems.join('; ')}`)

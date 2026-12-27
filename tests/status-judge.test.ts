@@ -10,7 +10,13 @@ import { createJudge } from '../evals/status-judge-call'
 import type { JudgeRecord } from '../evals/status-judge-call'
 import { isPageJudged, pageMistakes, pageScoreLines, pageSetProblems } from '../evals/status-judge-pages'
 import type { JudgePage } from '../evals/status-judge-pages'
-import { changedVerdicts, isFullyJudged, judgeLines, unjudgedTargets } from '../evals/status-judge-report'
+import {
+  changedVerdicts,
+  isFullyJudged,
+  judgeLines,
+  retriedJudgment,
+  unjudgedTargets,
+} from '../evals/status-judge-report'
 import { collectStatusRecords } from '../evals/status-model-call'
 import { runReplay } from '../evals/status-replay'
 import { REPLAYS } from '../evals/status-replays'
@@ -82,13 +88,21 @@ test('a verdict is refused when its evidence is missing, blank, made up or again
   expect(whyFor('marks | missing "Email codes" from the page | fail')).toContain('facts do not have')
   expect(whyFor('marks | fine | pass', 'marks | "✓ 3.0 release" is open | fail')).toContain('other lines')
   expect(whyFor('marks | pass | every mark fits')).toContain('not "<check id>')
-  for (const evidence of ['the focus is right', 'looks right now', 'no asks', 'no running work'])
+  for (const evidence of [
+    'the focus is right',
+    'looks right now',
+    'no asks',
+    'no running work',
+    'every mark fits its state, and nothing being checked is left out',
+    'whether it works or not started, "live"',
+  ])
     expect(whyFor(`marks | ${evidence} | pass`)).toContain('names nothing')
 })
 
-test('a pass may rest on a name of one or two letters', () => {
-  const short = { ...input, page: '● UI\n  menu drawn', asked: ['marks' as const] }
+test('a pass may rest on a name of one or two letters, or on quoted words of the page', () => {
+  const short = { ...input, page: '● UI\n  on for all', asked: ['marks' as const] }
   expect(readJudgeAnswer('marks | UI is being worked on | pass', short).refused).toEqual([])
+  expect(readJudgeAnswer('marks | "on for all" fits its state | pass', short).refused).toEqual([])
   expect(readJudgeAnswer('marks | QA is being worked on | pass', short).refused).toHaveLength(1)
 })
 
@@ -102,6 +116,11 @@ test('backticks and inner quotes never shorten the words a fail is checked by', 
   expect(placeOrWhy('`SMS` row aside, "✓ 3.0 release" is wrong')).toBe('3.0 release')
   expect(placeOrWhy('"SMS codes "totally invented text"" is wrong')).toContain('not on the page')
   expect(placeOrWhy('“SMS codes “totally invented text”” is wrong')).toContain('not on the page')
+  expect(placeOrWhy('"SMS codes:"everything is broken"" is wrong')).toContain('not on the page')
+  expect(placeOrWhy('"SMS codes … live" is wrong')).toContain('not on the page')
+  expect(placeOrWhy('"SMS codes … Check the SMS tests" is wrong')).toBe('SMS codes')
+  expect(placeOrWhy('"● SMS codes " is wrong')).toBe('SMS codes')
+  expect(placeOrWhy('""SMS codes" row" is wrong')).toBe('SMS codes')
   expect(placeOrWhy('`✓ 3.0 release` is wrong')).toBe('3.0 release')
   expect(placeOrWhy('"✓ 3.0 release is wrong')).toContain('does not end')
 })
@@ -113,15 +132,25 @@ test('a line that looks like a verdict and cannot be read is refused, and never 
     'Marks check | "✓ 3.0 release" is still open | fail',
     'fail | "✓ 3.0 release" is still open | marks',
     'marks: "✓ 3.0 release" is still open - fail',
+    'marks: "✓ 3.0 release" is still open: fail (delivered)',
+    'marks — fail — "✓ 3.0 release" is still open',
+    'fail: marks "✓ 3.0 release" is still open',
   ]) {
     const { verdicts, refused } = read(...right, passes, line)
     expect(verdicts.filter(v => v.check === 'marks')).toEqual([])
     expect(refused.map(r => r.check)).toEqual(['marks'])
+    expect(refused[0]?.why).toContain('still open')
   }
   const stray = read(...right, passes, 'colors | "✓ 3.0 release" is green | fail', 'split | the release fits | pass')
   expect(stray.verdicts).toHaveLength(3)
   expect(stray.refused.map(r => r.check)).toEqual([null, 'split'])
-  expect(read('| Check | Evidence | Verdict |', '| --- | --- | --- |', ...right, passes, 'Done.').refused).toEqual([])
+  const extra = [
+    '| Check id | Evidence | Pass/Fail |',
+    '| --- | --- | --- |',
+    'Overall: 3 pass | 0 fail',
+    'All checks pass.',
+  ]
+  expect(read(...extra, ...right, passes, 'Goal, head and marks all pass.').refused).toEqual([])
 })
 
 test('a fail is read through bullets, bold, code marks and table bars', () => {
@@ -304,6 +333,26 @@ test('a target only the judge reads is listed until a page has a verdict for it'
       .length
   expect(listed(undefined)).toBe(2)
   expect(listed(judged({ place: 'Search' }))).toBe(1)
+})
+
+test('judging a page again keeps each verdict the new answer cannot read', () => {
+  const before = { ...judged({ place: 'Search' }), refused: [{ check: 'head' as const, why: 'has no line' }] }
+  const refusals = (['marks', 'goal'] as const).map(check => ({ check, why: 'has no line' }))
+  const headOnly: JudgeRecord = {
+    ...judged(),
+    verdicts: [{ check: 'head', verdict: 'pass', fact: 'fits' }],
+    refused: refusals,
+  }
+  const both = retriedJudgment(before, headOnly)
+  expect(both.verdicts.map(v => `${v.check} ${v.verdict}`).sort()).toEqual(['goal pass', 'head pass', 'marks fail'])
+  expect(isFullyJudged(both)).toBe(true)
+  expect(retriedJudgment(before, { ...headOnly, verdicts: [] })).toEqual(before)
+  expect(
+    retriedJudgment(before, judged())
+      .verdicts.map(v => v.check)
+      .sort(),
+  ).toEqual(['goal', 'marks'])
+  expect(retriedJudgment(undefined, headOnly)).toEqual(headOnly)
 })
 
 test('a second judgment reports each check whose verdict changed', () => {

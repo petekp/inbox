@@ -21,10 +21,15 @@ export type JudgeReading = { verdicts: JudgeVerdict[]; refused: RefusedVerdict[]
 const LEADING_MARKUP = /^[^\p{L}]+/u
 const TRAILING_MARKUP = /[\s*_`|.]+$/
 const LINE = /^([a-z-]+)[\s*_`]*\|(.*)\|[\s*_`]*(pass|fail|n\/a)$/i
-const VERDICT_END = /(?:^|[^\p{L}])(?:pass|passes|passed|fail|fails|failed|n\/a)$/iu
+/** A table field that gives a verdict. A header, as `Pass/Fail` or `pass or fail`, and a tally, as `0 fail`, give none. */
+const VERDICT_FIELD = /^[\s*_`(]*(?:pass|passes|passed|fail|fails|failed|n\/a)\b(?!\s*(?:\/|or\b))/i
+const VERDICT_WORD = /\b(?:pass|passes|passed|fail|fails|failed|n\/a)\b/i
+/** What sets a check's id apart from its verdict in a line with no bars. */
+const SEPARATOR = /[:—–"“]| - /
 const MARKS = '●◐○◌✓✗◆□'
 const TOKEN = new RegExp(`[\\p{L}\\p{N}]+|[${MARKS}]`, 'gu')
 const MARKED_ROW = new RegExp(`^[\\s├└]*[${MARKS}?]\\s+(.*)$`, 'u')
+const STARTS_WORD = new RegExp(`^[\\p{L}\\p{N}${MARKS}]`, 'u')
 const VERDICT_WORDS = new Set(['pass', 'passes', 'fail', 'fails', 'n', 'a', 'na', 'none', 'ok', 'yes', 'no'])
 /**
  * Words any page's evidence may use, so they show nothing about the page the judge read: plain English, the words the
@@ -38,35 +43,47 @@ const COMMON_WORDS = new Set(
     'goal milestone milestones prev now later more done focus piece pieces work works open asks ask holds',
     'finding rule task tasks running step makes next clear changed also called parts plan merged into serves',
     'does need being worked started yet set aside waits something outside session delivered dropped filed',
+    'after before out off over still from only left same than them they what which who when where into two both',
   ].flatMap(line => line.split(' ')),
 )
 
 const tokens = (text: string): string[] => text.toLowerCase().match(TOKEN) ?? []
 const withoutMarkup = (line: string) => line.replace(LEADING_MARKUP, '').replace(TRAILING_MARKUP, '')
 const withoutStall = (line: string) => line.split(STALL_GAP)[0] ?? line
-const isPhraseIn = (phrase: string[], words: string[]) =>
-  phrase.length > 0 && words.some((_, i) => phrase.every((word, k) => words[i + k] === word))
+const phraseAt = (phrase: string[], words: string[]) =>
+  phrase.length === 0 ? -1 : words.findIndex((_, i) => phrase.every((word, k) => words[i + k] === word))
+const isPhraseIn = (phrase: string[], words: string[]) => phraseAt(phrase, words) >= 0
 
-/** The check a line is about: the one its first field names in any spelling, else the one another field is. */
+/** The check a line is about: the first its first field names in any spelling, else the one another field is. */
 function checkOf(line: string): JudgeCheckId | null {
   const [first = [], ...rest] = line.split('|').map(tokens)
-  const named = JUDGE_CHECKS.find(c => isPhraseIn(tokens(c.id), first))
+  const named = JUDGE_CHECKS.map(c => ({ id: c.id, at: phraseAt(tokens(c.id), first) }))
+    .filter(c => c.at >= 0)
+    .sort((a, b) => a.at - b.at)[0]
   const isWhole = (field: string[], id: string) => field.join(' ') === tokens(id).join(' ')
 
-  return (named ?? JUDGE_CHECKS.find(c => rest.some(field => isWhole(field, c.id))))?.id ?? null
+  return named?.id ?? JUDGE_CHECKS.find(c => rest.some(field => isWhole(field, c.id)))?.id ?? null
 }
 
-/** Whether a line gives a verdict, or tries to: it has a bar and a check or a verdict, or starts with a check and ends in one. */
+/** Whether a line gives a verdict, or tries to. With bars, it names a check or has a verdict; with none, it has both, set apart. */
 function isVerdictLine(line: string): boolean {
-  const isEnded = VERDICT_END.test(line)
-  if (line.includes('|')) return isEnded || checkOf(line) !== null
+  if (line.includes('|')) return checkOf(line) !== null || line.split('|').some(field => VERDICT_FIELD.test(field))
 
-  return isEnded && JUDGE_CHECKS.some(c => tokens(c.id).every((word, i) => tokens(line)[i] === word))
+  return checkOf(line) !== null && VERDICT_WORD.test(line) && SEPARATOR.test(line)
+}
+
+/** The line after the last one that belongs with line `at`: a blank line ends it, and so does a row no deeper than it. */
+function blockEnd(lines: string[], at: number): number {
+  const indentOf = (line: string) => /^[\s├└]*/.exec(line)?.[0].length ?? 0
+  const indent = indentOf(lines[at] ?? '')
+  const end = lines.findIndex((l, i) => i > at && (l.trim() === '' || (MARKED_ROW.test(l) && indentOf(l) <= indent)))
+
+  return end < 0 ? lines.length : end
 }
 
 /**
- * The index of the line of `lines` where `quote`'s words start, or null when they are not there in that order. An
- * ellipsis in the quote stands for words left out.
+ * The index of the line of `lines` where `quote`'s words start, or null when no row or part of the page has them in that
+ * order. An ellipsis in the quote stands for words left out.
  */
 function lineWith(lines: string[], quote: string): number | null {
   const words = lines.flatMap((line, at) => tokens(line).map(word => ({ word, at })))
@@ -74,35 +91,37 @@ function lineWith(lines: string[], quote: string): number | null {
     .split(/…|\.{3}/)
     .map(tokens)
     .filter(part => part.length > 0)
-  let from = 0
-  let first: number | null = null
-  for (const part of parts) {
-    const start = words.findIndex((_, i) => i >= from && part.every((w, k) => words[i + k]?.word === w))
-    if (start < 0) return null
-    first ??= words[start]?.at ?? null
-    from = start + part.length
-  }
+  if (parts.length === 0) return null
+  const startsAt = (part: string[], i: number) => part.every((w, k) => words[i + k]?.word === w)
+  const found = words.find(({ at }, start) => {
+    const end = blockEnd(lines, at)
+    let from = start
+    return parts.every((part, n) => {
+      const i =
+        n === 0 ? (startsAt(part, start) ? start : -1) : words.findIndex((_, k) => k >= from && startsAt(part, k))
+      from = i + part.length
+      return i >= 0 && (words[from - 1]?.at ?? end) < end
+    })
+  })
 
-  return first
+  return found?.at ?? null
 }
 
 /**
- * The first quoted words in `fact`, with any quotes inside them. A quote mark after a space or a bracket opens and any
- * other closes, so words quoted inside do not end the quote early. Backticks count only where no quote mark is used.
+ * The words `fact` may be quoting from its first quote mark on, longest first, since words quoted inside a quote look like
+ * its end. A mark with a word right after it ends no quote. Backticks count only where no quote mark is used.
  */
-function quoteIn(fact: string): string | undefined {
+function quotesIn(fact: string): string[] {
   const start = fact.search(/["“]/)
-  if (start < 0) return /`([^`]+)`/.exec(fact)?.[1]
-  let depth = 0
-  for (let i = start; i < fact.length; i++) {
-    const mark = fact[i] ?? ''
-    if (!/["“”]/.test(mark)) continue
-    const isOpening = mark === '“' || (mark === '"' && (i === start || /[\s([]/.test(fact[i - 1] ?? '')))
-    depth += isOpening ? 1 : -1
-    if (depth === 0) return fact.slice(start + 1, i)
-  }
+  const open = start < 0 ? fact.indexOf('`') : start
+  if (open < 0) return []
+  const rest = fact.slice(open + 1)
+  const ends = [...rest.matchAll(start < 0 ? /`/g : /["”]/g)].map(m => m.index)
 
-  return undefined
+  return ends
+    .filter(end => !STARTS_WORD.test(rest.slice(end + 1)))
+    .map(end => rest.slice(0, end))
+    .reverse()
 }
 
 /** The row whose whole name `quote` starts with, the longest such name first, when the rest of the quote follows it there. */
@@ -131,36 +150,73 @@ function placeAt(lines: string[], at: number): string {
   return line.startsWith('Prev: ') ? 'Prev goal' : 'Goal'
 }
 
-/** Where on the page a fail's evidence points, or why it points nowhere. */
-function placeOf(fact: string, input: Pick<JudgeInput, 'page' | 'facts'>): { place: string } | { why: string } {
-  const quote = quoteIn(fact)
-  if (quote === undefined) return { why: `fails with no quoted words, or a quote that does not end: ${fact}` }
-  if (/^missing\b/i.test(fact)) {
-    const named = quote.replace(/^\s*(?:prev|merged in):/i, '').replace(new RegExp(`[${MARKS}]`, 'gu'), ' ')
-    return tokens(named).length === 0 || lineWith(input.facts.split('\n'), named) === null
-      ? { why: `says the page misses words the facts do not have: "${quote}"` }
-      : { place: `missing: ${quote}` }
-  }
-  const lines = input.page.split('\n')
+/** The place of quoted words on the page, or null when they are not there. */
+function placeOnPage(quote: string, page: string): string | null {
+  const lines = page.split('\n')
   const row = rowNamed(lines, quote)
-  if (row !== null) return { place: row }
+  if (row !== null) return row
   const at = lineWith(lines, quote) ?? lineWith(lines.map(withoutStall), quote)
 
-  return at === null ? { why: `quotes words that are not on the page: "${quote}"` } : { place: placeAt(lines, at) }
+  return at === null ? null : placeAt(lines, at)
 }
 
-/** Whether `fact` names a row or a piece, or uses a word of the page or its facts that is about this page alone. */
-function restsOnPage(fact: string, input: Pick<JudgeInput, 'page' | 'facts'>): boolean {
-  const rows = input.page.split('\n').map(line => withoutStall(MARKED_ROW.exec(line)?.[1] ?? ''))
-  const listed = input.facts.split('\n').map(line => /^- (.+?)(?: \(also called|: )/.exec(line)?.[1] ?? '')
-  const names = [...rows, ...listed].map(tokens).filter(name => name.some(word => !COMMON_WORDS.has(word)))
-  const known = new Set(tokens(`${input.page}\n${input.facts}`))
-  const said = tokens(fact)
+/** The place of words the page leaves out, or null when no line of the facts has them. */
+function placeInFacts(quote: string, facts: string): string | null {
+  const named = quote.replace(/^\s*(?:prev|merged in):/i, '').replace(new RegExp(`[${MARKS}]`, 'gu'), ' ')
 
-  return (
-    names.some(name => isPhraseIn(name, said)) ||
-    said.some(word => word.length > 2 && !COMMON_WORDS.has(word) && known.has(word))
+  return facts.split('\n').some(line => lineWith([line], named) !== null) ? `missing: ${quote}` : null
+}
+
+/** Where on the page a fail's evidence points, or why it points nowhere. */
+function placeOf(fact: string, input: Pick<JudgeInput, 'page' | 'facts'>): { place: string } | { why: string } {
+  const isMissing = /^missing\b/i.test(fact)
+  const quotes = quotesIn(fact)
+  for (const quote of quotes) {
+    const place = isMissing ? placeInFacts(quote, input.facts) : placeOnPage(quote, input.page)
+    if (place !== null) return { place }
+  }
+  const quote = quotes.at(-1)
+  if (quote === undefined) return { why: `fails with no quoted words, or a quote that does not end: ${fact}` }
+
+  return {
+    why: isMissing
+      ? `says the page misses words the facts do not have: "${quote}"`
+      : `quotes words that are not on the page: "${quote}"`,
+  }
+}
+
+const isDistinctive = (word: string) => word.length > 2 && !COMMON_WORDS.has(word)
+
+/** What the page and the facts name: rows, pieces and their other names, milestones, goals and the focus. */
+function namesIn({ page, facts }: Pick<JudgeInput, 'page' | 'facts'>): string[][] {
+  const lines = page.split('\n')
+  const rows = lines.map(line => withoutStall(MARKED_ROW.exec(line)?.[1] ?? ''))
+  const heads = lines.map(line => /^(?:Now: |── )(.+)$/.exec(line)?.[1] ?? '')
+  const goal = /^Goal\b/.test(lines[0] ?? '') ? [lines[1] ?? ''] : []
+  const listed = facts.split('\n').flatMap(line => {
+    const named = /^- (.+?)(?:: |$)/.exec(line)?.[1] ?? /^(?:Goal|Focus now): (.+)$/.exec(line)?.[1] ?? ''
+    return named.split(/ \(also called |, |\)/)
+  })
+
+  return [...rows, ...heads, ...goal, ...listed].map(tokens).filter(name => name.some(word => !COMMON_WORDS.has(word)))
+}
+
+/** Whether `fact` is about this page: it holds a name, a word of one, or words quoted or taken together from the page or its facts. */
+function restsOnPage(fact: string, input: Pick<JudgeInput, 'page' | 'facts'>): boolean {
+  const names = namesIn(input)
+  const nameWords = new Set(names.flat().filter(isDistinctive))
+  const known = tokens(`${input.page}\n${input.facts}`)
+  const said = tokens(fact)
+  const hasPair = said.some((word, i) => {
+    const next = said[i + 1]
+    return next !== undefined && isDistinctive(word) && isDistinctive(next) && isPhraseIn([word, next], known)
+  })
+
+  const isQuoted = quotesIn(fact).some(
+    quote => tokens(quote).length > 1 && (placeOnPage(quote, input.page) ?? placeInFacts(quote, input.facts)) !== null,
   )
+
+  return hasPair || isQuoted || said.some(word => nameWords.has(word)) || names.some(name => isPhraseIn(name, said))
 }
 
 function readLine(check: JudgeCheckId, line: string, input: JudgeInput): JudgeVerdict | RefusedVerdict {
@@ -198,9 +254,11 @@ export function readJudgeAnswer(answer: string, input: JudgeInput): JudgeReading
     const read = mine.map(l => readLine(check, l, input))
     const verdicts = read.flatMap(r => ('verdict' in r ? [r] : []))
     const refused = read.flatMap(r => ('why' in r ? [r] : []))
-    const saysPass = mine.some(l => LINE.exec(l)?.[3]?.toLowerCase() === 'pass')
-    if (saysPass && mine.length > 1)
-      return { verdicts: [], refused: [{ check, why: 'passes, and has other lines too' }] }
+    const pass = mine.find(l => LINE.exec(l)?.[3]?.toLowerCase() === 'pass')
+    if (pass !== undefined && mine.length > 1) {
+      const others = mine.filter((_, i) => i !== mine.indexOf(pass)).join(' / ')
+      return { verdicts: [], refused: [{ check, why: `passes, and has other lines too: ${others}` }] }
+    }
     const isFirst = (v: JudgeVerdict, i: number) =>
       verdicts.findIndex(x => x.place === v.place && x.fact === v.fact) === i
 

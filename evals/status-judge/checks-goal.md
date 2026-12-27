@@ -35,9 +35,9 @@ Judge a milestone's mark by the work it stands for: the facts' milestones it cov
 
 - `✓` fits when all of that work is delivered or dropped and some of it was delivered.
 - `✗` fits when all of it was dropped.
-- `●` or `◐` fits when any of it is being worked on now, or a line under `Running work` serves any of it, even while the rest waits. `○` and `◌` do not fit then.
-- Otherwise `◌` fits when some of it waits on something outside the session. When some of it is also not started or set aside, `●` and `◐` fit too.
-- Otherwise `○` fits when some of it is not started or set aside. When the rest is delivered, `●` and `◐` fit too.
+- `●` or `◐` fits when any of it is being worked on now, or a line under `Running work` serves any of it, even while the rest waits. `○` and `◌` do not fit while any of it is being worked on, or while the page shows such running work with `●`. Running work that finished, or that the page shows with `✓` or `◆`, does not rule them out.
+- When neither rules it out, `◌` fits when some of it waits on something outside the session. When some of it is also not started or set aside, `●` and `◐` fit too.
+- `○` fits when none of it is being worked on or waits, and some of it is not started or set aside. When the rest is delivered or dropped and some was delivered, `●` and `◐` fit too.
 - When none of it is open and part of it is filed for later, `✓` fits if the delivered work met the outcome, `✗` if the goal no longer needs the outcome, and `○` if neither is so. Filed work delivers nothing.
 - A milestone an open ask holds up, itself or through a piece that serves it, keeps the mark of its work.
 
