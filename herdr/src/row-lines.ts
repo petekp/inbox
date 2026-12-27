@@ -1,3 +1,8 @@
+import type { TypedWords } from '../../types'
+import { typedFate } from '../../core/view/typed-words'
+import { isReplySaved, mayStillBeTaken } from '../../core/view/ui-controller-sent-reply'
+import { responseLabel } from '../../core/view/rows'
+import type { SessionView } from '../../core/view/session-view'
 import { tintStepsAfter } from '../../core/view/arrivals'
 import { isDoneResult } from '../../core/view/feedback'
 import { besideUnsent, type RowLine } from './out'
@@ -7,6 +12,41 @@ export class RowLines {
   all: Readonly<Record<string, RowLine>> = {}
   /** When each line of opens the look ran with no host to tell leaves its row. */
   private readonly fadesAtOf = new Map<RowLine, number>()
+
+  private readonly restored = new Map<string, { text: string; waitsUntil: number; line: RowLine }>()
+
+  syncRestored(words: TypedWords | null, view: SessionView, now: number) {
+    if (words === null && this.restored.size === 0) return
+    const pending = (row: string) => {
+      const sent = words?.sent[row]
+      const text = words?.drafts[row]?.text.trim()
+      if (!text || !sent?.waitsUntil || !mayStillBeTaken(sent, now)) return null
+      if (isReplySaved({ text, atBefore: sent.atBefore }, view.lastActions[row])) return null
+      if (typedFate(words, row, view.lastActions, true) !== 'wait') return null
+
+      return { text, waitsUntil: sent.waitsUntil }
+    }
+    for (const [row, prior] of this.restored) {
+      const next = pending(row)
+      if (next?.text === prior.text && next.waitsUntil === prior.waitsUntil) continue
+      this.restored.delete(row)
+      if (this.all[row] === prior.line) this.clear(row)
+    }
+    for (const row of Object.keys(words?.sent ?? {})) {
+      if (this.restored.has(row)) continue
+      const reply = pending(row)
+      if (!reply) continue
+      const label = responseLabel('unconfirmed', reply.text)
+      const line: RowLine = { text: label, tone: 'muted', source: { is: 'unconfirmed', label, at: now } }
+      this.restored.set(row, { ...reply, line })
+      if (!this.all[row]) this.set(row, line)
+    }
+  }
+
+  pendingReply(rowId: string, text: string, now: number): boolean {
+    const prior = this.restored.get(rowId)
+    return prior !== undefined && mayStillBeTaken(prior, now) && prior.text === text.trim()
+  }
 
   clear(rowId: string): void {
     if (this.all[rowId] === undefined) return

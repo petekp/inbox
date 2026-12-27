@@ -182,6 +182,7 @@ export class TypedSaves {
       const { view } = entry
       if (view !== null) {
         file.typed = settledTyped(file.typed, view.lastActions)
+        entry.queue.restoreReplies(file.typed, view, now)
         this.freeEnded(looks, entry, view, file, now)
       }
       for (const look of looks) isTaken = this.take(look, file) || isTaken

@@ -4,6 +4,7 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { PRESS_LIFETIME_MS } from '../../core/domain/preconditions'
 import { TYPED_SAVE_MS } from '../../core/view/typed-words'
 import type { LastAction } from '../../types'
 import { herdrIo } from '../src/io'
@@ -25,7 +26,7 @@ import {
   startedAfresh,
   toAll,
 } from './agents'
-import { hostTasks, openPanel, sessionFiles, takenFiles, typeIn, writtenFiles } from './gpui-stand-in'
+import { allOf, hostTasks, openPanel, sessionFiles, takenFiles, typeIn, writtenFiles } from './gpui-stand-in'
 
 const ROW = 'd13'
 const OTHER_ROW = 'd11'
@@ -150,6 +151,28 @@ for (const { place, row, open, words } of [
       await reread(panel)
     }
     expect(words(panel)).toBe(WORDS)
+    expect(
+      allOf(panel.paint())
+        .map(n => n.text)
+        .join(' '),
+    ).toContain('Not confirmed')
+    panel.click(buttonOf(panel, row, 'Reply'))
+    const input = panel.panel.input
+    if (!input) throw new Error('the pending reply did not open')
+    expect(input.state.value()).toBe(WORDS)
+    panel.click(buttonOf(panel, row, 'Send'))
+    await panel.settle()
+    expect(panel.panel.input?.state.value()).toBe(WORDS)
+    const field = input.state as unknown as { submit(): void }
+    field.submit()
+    await panel.settle()
+    expect(
+      allOf(panel.paint())
+        .map(n => n.text)
+        .join(' '),
+    ).toContain('Not confirmed')
+    expect(pressesSent()).toHaveLength(1)
+    panel.press('escape')
 
     await publishReply({ state: 'arrived' }, path, id)
     await until(() => {
@@ -233,6 +256,27 @@ async function sendOnPage(panel: Panel) {
   panel.panel.scopes.typed?.sync(panel.cx as never)
   return pressWritten()
 }
+
+for (const retry of ['failure', 'expiry', 'edit'] as const)
+  test(`Herdr allows another send on a recovered reply after ${retry}`, async () => {
+    const { path, id } = await sendOnPage(await startedApp())
+    const next = await startedApp()
+    aSecondPasses()
+    if (retry === 'failure') await publishReply({ state: 'failed', reason: 'closed' }, path, id)
+    if (retry === 'expiry') {
+      later(PRESS_LIFETIME_MS)
+      sessionFiles.set(pathOf(HERE), fileOf(HERE, now()))
+    }
+    await reread(next)
+    aSecondPasses()
+    next.click(buttonOf(next, pageRow(ROW), 'Reply'))
+    const input = next.panel.input
+    if (!input) throw new Error('the saved reply did not open')
+    expect(input.state.value()).toBe(WORDS)
+    if (retry === 'edit') typeIn(input.state, 'Use percentages')
+    next.click(buttonOf(next, pageRow(ROW), 'Send'))
+    await until(() => pressesSent().length === 2)
+  })
 
 test('a reply sent on a session page that then fails shows its words on the All page', async () => {
   const panel = await startedApp()

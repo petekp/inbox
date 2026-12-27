@@ -1,18 +1,24 @@
 import type { Closed, Finding, Ledger } from '../../types'
 
-/**
- * A new id in `saved` for each question, task and finding of `rows`, by the id it had in a ledger that counted apart.
- * One whose row is gone gets one too, so nothing kept under its old id reaches the saved row with that id.
- */
+/** A close can name a row before or after the store recovers. Leave room for a burst of rows in the same millisecond. */
+export function withSeparateRowIds(ledger: Ledger, now: number): Ledger {
+  const idsPerMillisecond = 1_000
+
+  return { ...ledger, nextId: Math.max(ledger.nextId, Math.trunc(now) * idsPerMillisecond) }
+}
+
+/** A hot reload can bring rows from a build that started at one, even while the store could not be read. */
 export function idsInSaved(saved: Ledger, rows: readonly string[]): Record<string, string> {
   const counted = rows.filter(id => /^[if]\d+$/.test(id))
+  const areSeparate = counted.every(id => Number(id.slice(1)) >= saved.nextId)
+  if (areSeparate) return Object.fromEntries(counted.map(id => [id, id]))
 
   return Object.fromEntries(counted.map((id, i) => [id, `${id[0]}${saved.nextId + i}`]))
 }
 
 /**
  * The `saved` ledger once its store reads it again, under the turns the session ran `meanwhile`. Of the rows added
- * meanwhile, only those `newIds` names come along, each under its new id. The next update can add the others again.
+ * meanwhile, only those `newIds` names come along, each with its own id. The next update can add the others again.
  */
 export function savedReadAgain(saved: Ledger, meanwhile: Ledger, newIds: Record<string, string>): Ledger {
   const added = <Row extends { id: string }>(rows: readonly Row[]): Row[] =>
@@ -31,7 +37,7 @@ export function savedReadAgain(saved: Ledger, meanwhile: Ledger, newIds: Record<
     closed: [...saved.closed, ...closed],
     findings: [...saved.findings, ...added(meanwhile.findings).map(unlinked)],
     closedFindings: [...saved.closedFindings, ...added(meanwhile.closedFindings).map(unlinked)],
-    nextId: saved.nextId + Object.keys(newIds).length,
+    nextId: Math.max(saved.nextId + Object.keys(newIds).length, meanwhile.nextId),
     turn: saved.turn + meanwhile.turn,
     personTurns: [...saved.personTurns, ...meanwhile.personTurns.map(t => saved.turn + t)],
   }

@@ -348,6 +348,10 @@ export class SessionPage {
     }
     if (events.some(isPick)) this.waitingSteps = []
     const isEndHeard = this.hearEnds(cx)
+    const repeated = events.some(
+      e => e.type === 'press' && e.press.action === 'type' && this.queue.pendingReply(e.press.id, e.press.text),
+    )
+    if (repeated) return cx.notify()
     const isDrawn = this.advance(events, cx, from) || isEndHeard
     if (this.isCurrent()) this.viewCache.prepare(cx)
     if (isDrawn) cx.notify()

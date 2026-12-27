@@ -35,7 +35,6 @@ export type ListHost = {
   /** Saves what the person typed for session `key`, before a press of it goes out. */
   saveTyped(key: SessionKey, cx: ScopeContext): Promise<void>
   onField(isMove: boolean): void
-  /** Runs as the person acts on the list. A press leaves its selection and folds as they are. */
   onMoved(isPress: boolean): void
   /** Tells the look why a press on row `blockId` was not applied. */
   onRefused(blockId: string, reason: string): void
@@ -128,6 +127,7 @@ export class ScopedList {
 
   editDraft(blockId: string, text: string, cx?: ScopeContext): void {
     const prev = this.drafts.get(blockId) ?? ''
+    this.sentReplies.editDraft(blockId, prev, text, this.host.provider)
     if (text === '') this.drafts.delete(blockId)
     else this.drafts.set(blockId, text)
     const key = this.drawn.replyTargets.get(blockId)?.sessionKey
@@ -153,7 +153,6 @@ export class ScopedList {
     return null
   }
 
-  /** Sends the draft of row `blockId`, as `rows` showed the row. */
   sendDraft(blockId: string, cx: ScopeContext, rows = this.drawn): void {
     const trimmed = (this.drafts.get(blockId) ?? '').trim()
     if (trimmed.length === 0) return
@@ -163,7 +162,8 @@ export class ScopedList {
       this.clearTyping()
       return
     }
-    const { provider } = this.host
+    const entry = this.host.provider.entryOf(target.sessionKey)
+    if (entry?.queue.pendingReply(target.rowId, trimmed)) return cx.notify()
     const uiPressId = this.host.presses.nextId++
     const hint = this.typingHint
     const { sessionKey, rowId, preconditions, label } = target
@@ -177,7 +177,7 @@ export class ScopedList {
       await this.host.readAfterPress(runCx)
     }
     this.moved(true)
-    const view = provider.entryOf(sessionKey)?.view
+    const view = entry?.view
     this.sentReplies.add({ blockId, sessionKey, rowId, uiPressId, text: trimmed, hint, moves: this.moves }, view)
     const sending = { sessionKey, press, uiPressId }
     const isStarted = this.startSending(blockId, cx, sending, { terms, settle }, reason => {

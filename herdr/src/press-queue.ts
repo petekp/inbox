@@ -6,7 +6,7 @@ import type { RowPress } from '../../core/domain/presses'
 import type { SessionView } from '../../core/view/session-view'
 import { SETTLED_MS } from '../../core/view/timing'
 import { PRESS_LIFETIME_MS } from '../../core/domain/preconditions'
-import type { LocalResult, PressKind } from '../../types'
+import type { LocalResult, PressKind, TypedWords } from '../../types'
 import type { LastPress } from '../../core/remote/herdr-read'
 import {
   againKeyOf,
@@ -105,6 +105,14 @@ export class PressQueue {
     const shown = outs.flatMap(o => (o.shown ? [o.shown] : []))
     const isSame = shown.length === this.shown.length && shown.every((s, i) => s === this.shown[i])
     if (!isSame) this.shown = shown
+  }
+
+  restoreReplies(words: TypedWords | null, view: SessionView, now: number) {
+    this.rowLines.syncRestored(words, view, now)
+  }
+
+  pendingReply(rowId: string, text: string) {
+    return this.rowLines.pendingReply(rowId, text, this.io.now())
   }
 
   get lines(): Readonly<Record<string, RowLine>> {
