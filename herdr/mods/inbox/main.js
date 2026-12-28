@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-28T10:54:51.941Z. 1055255 characters follow.
+// Built at 2026-12-28T14:47:53.701Z. 1059700 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -17177,6 +17177,41 @@ var delegateRef = (name) => `herdr:${name}`;
 
 // ../core/remote/hc-terminals.ts
 var LIST_REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
+function sessionIdOf(t) {
+  const label = typeof t.labels === "object" && t.labels !== null ? t.labels[SESSION_LABEL] : null;
+  return typeof label === "string" && label !== "" ? label : null;
+}
+function isRunningSession(t) {
+  return sessionIdOf(t) !== null && isAgentRunning(t);
+}
+function parentsIn(listed, own, elsewhere = new Set) {
+  const sessions = listed.flatMap((t) => typeof t.address === "string" && (isRunningSession(t) || t.address === own) ? [{ address: t.address, sessionId: sessionIdOf(t), terminal: t }] : []);
+  const domainCoordinator = domainCoordinatorFinder(sessions.flatMap(({ address, terminal }) => {
+    const { role, domain } = parentClaims(terminal);
+    return role === "coordinator" && domain !== null && isAgentRunning(terminal) ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
+  }));
+  return (t, claims = parentClaims(t)) => {
+    if (typeof t.address !== "string")
+      return null;
+    const machine = machineOfAddress(t.address);
+    const herdrParent = parentClaims(t).herdr;
+    const find = (ref, from) => {
+      const addresses = from === "label" ? addressesOf(ref, machine === "local" ? null : machine, herdrParent) : [ref];
+      const byAddress = addresses.find((a) => elsewhere.has(a) || sessions.some((s) => s.address === a));
+      if (byAddress)
+        return byAddress;
+      const parts = ref.split(":");
+      const sessionId = parts.length >= 3 ? parts.slice(2).join(":") : ref;
+      const named = sessions.filter((s) => s.sessionId === sessionId);
+      return named.length === 1 ? named[0]?.address ?? null : null;
+    };
+    return sessionParent(claims, find, (d) => domainCoordinator(d, machine), t.address)?.key ?? null;
+  };
+}
+function machineOfAddress(address) {
+  const slash = address.indexOf("/");
+  return slash > 0 ? address.slice(0, slash) : "local";
+}
 
 // ../core/remote/herdr.ts
 var STATUS_TOKEN = "inbox";
@@ -17619,7 +17654,7 @@ function toSummaryAsk(s, row, view, openDialog) {
   return {
     id: row.id,
     kind,
-    title: cutSummaryText(row.title, 160),
+    title: cutSummaryText(row.title, RECORD_LIMITS.ask),
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
     options,
     ...optionDescriptions ? { optionDescriptions } : {},
@@ -25437,6 +25472,68 @@ function sessionWatch(look, app) {
     }
   };
 }
+// ../.claude-plugin/plugin.json
+var version = "0.11.1";
+
+// src/link-report.ts
+var hasLabels = (t) => typeof t.labels === "object" && t.labels !== null;
+var isCoordinatorsSubSession = (t) => isRunningSession(t) && Boolean(t.labels["fleet.parent"]) && !t.labels["inbox.parent"];
+function linksOf2(listed) {
+  const herdr = { with: "herdr", what: "terminals" };
+  if (listed === null)
+    return [{ ...herdr, state: "failed", found: 0, of: 0, why: "Herdr did not give its list of terminals" }];
+  const read = listed.filter(hasLabels);
+  const links = [{ ...herdr, state: "read", found: read.length, of: listed.length, why: null }];
+  const hasCoordinatorLabel = read.some((t) => Object.keys(t.labels).some((name) => name.startsWith("fleet.")));
+  if (!hasCoordinatorLabel)
+    return links;
+  const parentOf = parentsIn(read, null);
+  const reporting = read.filter(isCoordinatorsSubSession);
+  const found = reporting.filter((t) => parentOf(t, { ...parentClaims(t), herdr: null, domain: null }) !== null).length;
+  const what = "which session a sub-session reports to";
+  return [...links, { with: "coordinator", what, state: "read", found, of: reporting.length, why: null }];
+}
+var WRITE_LINKS = [
+  "sh",
+  "-c",
+  `umask 077
+d="\${XDG_STATE_HOME:-$HOME/.local/state}/inbox"
+mkdir -p "$d" || exit 1
+find "$d" -maxdepth 1 -name 'links.tmp.*' -mmin +1 -delete
+t=$(mktemp "$d/links.tmp.XXXXXX") || exit 1
+printf '%s\\n' "$1" > "$t" && mv -f "$t" "$d/links.json" && exit 0
+rm -f "$t"
+exit 1`,
+  "sh"
+];
+var CHECK_MS = 1e4;
+var REWRITE_MS = 3600000;
+var launch = { written: null, writes: new ReadGate };
+function startLinkReport(calls, cx, shared = launch) {
+  if (calls.isChecking())
+    return;
+  cx.timer.every(CHECK_MS, (cx) => {
+    let listed = null;
+    try {
+      listed = calls.terminals();
+    } catch {}
+    const links = linksOf2(listed);
+    const result = JSON.stringify(links);
+    const isWritten = () => shared.written?.result === result && Math.abs(Date.now() - shared.written.at) < REWRITE_MS;
+    if (isWritten())
+      return;
+    shared.writes.run("links", true, cx, async () => {
+      if (isWritten())
+        return;
+      const now = Date.now();
+      const at = new Date(now).toISOString();
+      const report = { format: 1, tool: "inbox", version, links: links.map((link) => ({ ...link, at })) };
+      const { code } = await calls.run([...WRITE_LINKS, JSON.stringify(report)], { cwd: "/", timeoutMs: 5000 });
+      if (code === 0)
+        shared.written = { result, at: now };
+    });
+  });
+}
 
 // src/panel-requests.ts
 var PANEL_REQUESTS_KEY = "inbox.panel-requests";
@@ -25741,6 +25838,7 @@ class Inbox extends View2 {
     this.scopes.init(isChecking(), () => this.isOnScreen(), cx);
     startBackground(this, { isChecking, appHome, watchFolder }, cx);
     startPanelRequests(herdr, isChecking, cx);
+    startLinkReport({ terminals, isChecking, run: herdrRun }, cx);
     this.steps.init(initCx);
   }
   get blocks() {
