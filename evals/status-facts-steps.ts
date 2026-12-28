@@ -2,7 +2,11 @@
 type StepParty = 'agent' | 'person' | { whoMatch: string }
 
 /** Who has an open milestone's step, as the lists that are right, each in the order they act. */
-export type StepFact = { who: StepParty[][] }
+export type StepFact = {
+  who: StepParty[][]
+  /** A case-insensitive pattern for what is left of the step, which what happens next names. */
+  nextMatch: string
+}
 
 /** A choice the agent made alone that the person would expect to be asked about. */
 export type DecisionFact = {

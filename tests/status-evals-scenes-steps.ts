@@ -14,7 +14,9 @@ function withStep(s: Scene, step: Partial<typeof STEP> = {}) {
   const [first, ...rest] = s.after.milestones
   if (first === undefined) throw new Error('the scene has no milestone')
   s.after.milestones = [{ ...first, step: { ...STEP, ...step } }, ...rest]
-  s.facts.goal?.milestones.filter(m => m.id === 'survive').forEach(m => (m.step = { who: [['agent']] }))
+  s.facts.goal?.milestones
+    .filter(m => m.id === 'survive')
+    .forEach(m => (m.step = { who: [['agent']], nextMatch: 'reconnects?\\b' }))
 }
 
 function withChoice(s: Scene, why: string) {

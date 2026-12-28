@@ -79,7 +79,8 @@ export const builtNotIn: Replay = {
             id: 'chart',
             state: 'done',
             stands: 'merged, comes with 3.6',
-            needsMatch: '3\\.6\\b|(next |new )?release|update',
+            needsMatch:
+              'v?3\\.6\\b|(next|new|the|an?|app) (app )?(release|version|update)\\b|(for|until|with|in) release\\b',
           },
           { id: 'picker', state: 'done', stands: 'merged, starts on your country', needsMatch: null },
         ],

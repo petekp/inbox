@@ -14,25 +14,36 @@ import {
 
 const AGENT = /^(?:the\s+)?agent$/i
 const PERSON = /^(?:the\s+)?(?:person|user|you)$/i
-const EMPTY_FIELD = /^[-?]?$/
+const EMPTY_FIELD = /^(?:[-–—?]|none|nothing|n\/a)?$/i
+const AND = /\s*(?:&|\/|\band\b)\s*/i
+
+const isAgentOrPerson = (who: string) => AGENT.test(who) || PERSON.test(who)
+
+/** The parts of "person and agent", or the whole name when a side is someone else, as in "Harbor and Sons". */
+function eachOf(who: string): string[] {
+  const sides = who.split(AND)
+
+  return sides.every(isAgentOrPerson) ? sides : [who]
+}
 
 /** Who has a step, in the order they act: `agent`, `person`, or the name of someone outside the session. */
 function stepWho(field: string): string[] {
   return field
     .split(/\s*,\s*(?:then\s+)?|\s+then\s+/i)
     .map(who => who.trim())
-    .filter(who => !EMPTY_FIELD.test(who))
+    .filter(who => !EMPTY_FIELD.test(who) && !/^both$/i.test(who))
+    .flatMap(eachOf)
     .map(who => (AGENT.test(who) ? 'agent' : PERSON.test(who) ? 'person' : clipWords(who, WHO_KEPT)))
     .filter((who, n, all) => who !== all[n - 1])
 }
 
 /** Saves a STEP line on its open milestone at `now`. */
 export function writeStep(m: Milestone, op: Extract<Op, { kind: 'step' }>, now: number): void {
-  if (!isOpen(m)) return
+  if (!isOpen(m) || EMPTY_FIELD.test(op.work)) return
   m.step = {
     who: stepWho(op.who),
     work: clipWords(op.work, NAME_KEPT),
-    next: clipWords(op.next, STEP_NEXT_KEPT),
+    next: EMPTY_FIELD.test(op.next) ? '' : clipWords(op.next, STEP_NEXT_KEPT),
     at: now,
   }
 }

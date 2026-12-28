@@ -1,4 +1,4 @@
-import { hasSameWords, isOpen, STEP_NEXT_WORDS } from '../core/domain/status-limits'
+import { hasSameWords, isOpen, STEP_NEXT_WORDS, stems } from '../core/domain/status-limits'
 import { stepOf } from '../core/domain/status-steps'
 import type { Milestone } from '../types'
 import { factPattern, isOpenPiece } from './status-facts'
@@ -16,6 +16,17 @@ const isRightWho = (who: string[], right: StepFact['who'][number]) =>
 const whoText = (right: StepFact['who']) =>
   right.map(list => list.map(p => (typeof p === 'string' ? p : `/${p.whoMatch}/`)).join(', then ')).join(' or ')
 
+const MAKE_IT_TRUE = /^(?:get|make|have|ensure|finish|complete)\b\s*(.*)$/i
+
+/** Whether `work` only asks for the outcome `name` to come true, as "Get the agenda working" does for "Agenda works". */
+function onlyRestates(work: string, name: string): boolean {
+  const wanted = MAKE_IT_TRUE.exec(work)?.[1]
+  if (wanted === undefined) return hasSameWords(work, name)
+  const inName = stems(name)
+
+  return [...stems(wanted)].every(word => inName.has(word))
+}
+
 /** What is wrong with the STEP line of milestone `x`, which stands for one whose facts give `fact`. */
 function stepFaults(x: Milestone, fact: StepFact): string[] {
   const step = stepOf(x)
@@ -24,8 +35,12 @@ function stepFaults(x: Milestone, fact: StepFact): string[] {
 
   return [
     ...(isWhoRight ? [] : [`"${x.name}" is with ${step.who.join(', then ') || 'nobody'}, not ${whoText(fact.who)}`]),
-    ...(hasSameWords(step.work, x.name) ? [`"${x.name}" gives its own name as the work to do`] : []),
-    ...(step.next === '' ? [`"${x.name}" does not say what happens next`] : []),
+    ...(onlyRestates(step.work, x.name)
+      ? [`"${x.name}" only restates its outcome as the work to do: ${step.work}`]
+      : []),
+    ...(factPattern(fact.nextMatch).test(step.next)
+      ? []
+      : [`"${x.name}" does not say what is left of it: ${step.next || 'nothing'}`]),
     ...(step.next.endsWith('…') ? [`"${x.name}" says what happens next in too many words: ${step.next}`] : []),
   ]
 }
@@ -48,7 +63,7 @@ export const STEP_RULES: Rule[] = [
     id: 'step-lines-true',
     reads: 'facts',
     property: 15,
-    text: "Each open milestone whose facts say who has its step has a current STEP line that names them in the order they act. The work to do is not the milestone's own name, and what happens next is there and not cut.",
+    text: "Each open milestone whose facts say who has its step has a current STEP line that names them in the order they act. The work to do does more than restate the milestone's outcome, and what happens next names what is left and is not cut.",
     opportunity: ctx => ctx.step.call !== undefined && checkedSteps(ctx).length > 0,
     failures: ctx => {
       const { facts, session } = ctx.result

@@ -4,7 +4,7 @@ import { tasksText } from './host-tasks'
 import { exchangeBlocks, NL, personText } from './ledger-prompt'
 import { asksText, idleText, NOT_SEEN, runningText, subjectsText } from './status-children'
 import { DESCRIPTION_WORDS, FILED_FOR_LATER, NAME_WORDS, OPEN_SUBJECTS, TEXT_WORDS } from './status-limits'
-import { DECIDED_LINE, DECIDED_RULE, DONE_LINE, NOT_IN_INPUT, NOT_IN_RULE } from './status-step-rules'
+import { DECIDED_LINE, DECIDED_RULE, DONE_LINES, NOT_IN_INPUT, NOT_IN_RULE } from './status-step-rules'
 import { stepBlocks } from './status-steps'
 import { GOAL_INPUT, GOAL_LINES, goalBlocks, goalRules, pendingChangeRule } from './status-prompt-goal'
 import type { GoalPartId } from './status-prompt-goal'
@@ -61,12 +61,12 @@ ${NOT_IN_INPUT}
 - <activity>: what the agent did this turn
 - <reply>: what the agent said this turn, in order
 
-Answer with lines only. No other text, and no corrections: every line you write is applied. The one way to change a line you wrote is to write NO CHANGE, then the whole answer again: NO CHANGE cancels every line before it. When the exchange changed nothing about where any subject stands, and the head still holds, answer with the one line NO CHANGE. Most exchanges change nothing.
+Answer with lines only. No other text, and no corrections: every line you write is applied. The one way to change a line you wrote is to write NO CHANGE, then the whole answer again: NO CHANGE cancels every line before it. When the exchange changed nothing about where any subject stands, the head still holds, each line in <steps> still holds and none ends in ?, and the agent made no choice alone, answer with the one line NO CHANGE. Most exchanges change nothing.
 
 Otherwise write only the lines that apply:
 NEW: status | name | where it stands
 SET: id or name | status | where it stands
-${DONE_LINE}
+${DONE_LINES}
 DROP: id or name | why
 DROP: id or name | why | INTO id or name
 WAS: id or name | the plan it replaces
@@ -87,7 +87,7 @@ Status is one of: working, queued, waits-on-other.
 - working: being worked on now, in this session or in a session it handed the work to, or stopped until the person answers an ask.${ownChildren} When the work stopped for another reason, it is queued, waits on something, or is done.
 - queued: planned and not started, or set aside to come back to in this session.
 - waits-on-other: it waits on something other than the person, such as a build, a review or another session.
-Nothing waits on the person unless an item in <asks> holds it up. Never write that a subject waits on the person, their check or their answer: when the work needs them, the agent asks, and the inbox shows the ask.
+No subject or milestone waits on the person unless an item in <asks> holds it up. Never write that a subject waits on the person, their check or their answer: when the work needs them, the agent asks, and the inbox shows the ask.
 
 Rules:
 - Change a subject by its id. Write NEW only when no subject in <subjects> covers it: first check each one for the same work under another name, such as the bug a fix is for. When the same work in <finished> marked ${NOT_SEEN} turns out not done or breaks again, as a fixed bug that breaks again, SET its id to reopen it. A new target or a higher bar for finished work is a NEW subject. Every other finished subject stays finished: work on it that comes back, new work on the same outcome, a follow-up or a release is a NEW subject, never that one set working again.

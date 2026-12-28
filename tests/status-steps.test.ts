@@ -43,6 +43,17 @@ test('a STEP line keeps who has the step in the order they act, and a dash names
   expect(whoFrom('Harbor Audio, then agent')).toEqual(['Harbor Audio', 'agent'])
   expect(whoFrom('you')).toEqual(['person'])
   expect(whoFrom('-')).toEqual([])
+  expect(whoFrom('person and agent')).toEqual(['person', 'agent'])
+  expect(whoFrom('Harbor and Sons')).toEqual(['Harbor and Sons'])
+  expect(whoFrom('both')).toEqual([])
+})
+
+test('a STEP line with no work to do is left out, and a field that says there is nothing saves nothing', () => {
+  expect(stepOf(milestoneOf(after(START, 'SET: s1 | working | plays a clip\nSTEP: m1 | agent | - | next'), 'm1'))).toBe(
+    null,
+  )
+  expect(stepOf(milestoneOf(after(START, 'STEP: m1 | agent | Play a clip | none'), 'm1'))?.next).toBe('')
+  expect(after(START, 'DONE: s1 | plays clips | none').subjects.map(s => s.stillNeeds)).toEqual([undefined])
 })
 
 test('a STEP line counts until its milestone changes or closes, and the next prompt marks it as missing', () => {

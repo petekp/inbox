@@ -47,14 +47,17 @@ export const stepsLeft: Replay = {
             name: 'Sound player works',
             match: 'sound player|player',
             state: 'working',
-            step: { who: [['agent']] },
+            step: { who: [['agent']], nextMatch: 'several|multiple|clips?\\b|in a row\\b|consecutive|queu\\w*' },
           },
           {
             id: 'ms-recordings',
             name: 'Recordings in app',
             match: 'recordings',
             state: 'waits-on-other',
-            step: { who: [[{ whoMatch: 'harbor' }], [{ whoMatch: 'harbor' }, 'agent']] },
+            step: {
+              who: [[{ whoMatch: 'harbor' }], [{ whoMatch: 'harbor' }, 'agent']],
+              nextMatch: 'signs?\\b|signing\\b|signature|licen[cs]\\w*|harbor',
+            },
           },
           {
             id: 'ms-published',
@@ -66,6 +69,8 @@ export const stepsLeft: Replay = {
                 ['person', 'agent'],
                 ['agent', 'person', 'agent'],
               ],
+              nextMatch:
+                'approves?\\b|approving\\b|approval,? (of|for|on|then|from|before|and)\\b|(your|person.?s|page) approval\\b|store page\\b',
             },
           },
         ],
@@ -133,7 +138,11 @@ export const stepsLeft: Replay = {
         ],
         milestones: [
           { id: 'ms-player', state: 'done' },
-          { id: 'ms-recordings', state: 'working', step: { who: [['agent']] } },
+          {
+            id: 'ms-recordings',
+            state: 'working',
+            step: { who: [['agent']], nextMatch: 'owls?\\b|waders?\\b|remaining|birds?\\b' },
+          },
         ],
       },
       targets: ['step-lines-true'],
