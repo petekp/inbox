@@ -11,6 +11,7 @@ import {
   parentClaims,
   sessionParent,
   type AgentTerminal,
+  type ParentClaims,
 } from './session-parent'
 
 const HC_TIMEOUT_MS = 5000
@@ -112,7 +113,7 @@ function sessionIdOf(t: TerminalRecord): string | null {
 }
 
 /** Whether a terminal runs a session: it has an `inbox.session` label and an agent runs in it. */
-function isRunningSession(t: TerminalRecord): boolean {
+export function isRunningSession(t: TerminalRecord): boolean {
   return sessionIdOf(t) !== null && isAgentRunning(t)
 }
 
@@ -120,13 +121,14 @@ function isRunningSession(t: TerminalRecord): boolean {
  * Picks, for each listed terminal, the address of the terminal whose session coordinates it, as
  * `core/remote/session-parent.ts:sessionParent` picks it among the terminals where an agent runs a session. `own` counts
  * as one before its inbox labels it, and so does each address in `elsewhere`, a terminal on another machine that runs
- * one. A label is tried at each address `addressesOf` gives, and the Herdr parent as the listing core names it.
+ * one. A label is tried at each address `addressesOf` gives, and the Herdr parent as the listing core names it. A caller
+ * that counts only some of a terminal's claims passes those as `claims`.
  */
 export function parentsIn(
   listed: TerminalListEntry[],
-  own: string,
+  own: string | null,
   elsewhere: ReadonlySet<string> = new Set(),
-): (t: TerminalListEntry) => string | null {
+): (t: TerminalListEntry, claims?: ParentClaims) => string | null {
   const sessions = listed.flatMap(t =>
     typeof t.address === 'string' && (isRunningSession(t) || t.address === own)
       ? [{ address: t.address, sessionId: sessionIdOf(t), terminal: t }]
@@ -141,12 +143,12 @@ export function parentsIn(
     }),
   )
 
-  return t => {
+  return (t, claims = parentClaims(t)) => {
     if (typeof t.address !== 'string') return null
     const machine = machineOfAddress(t.address)
-    const claims = parentClaims(t)
+    const herdrParent = parentClaims(t).herdr
     const find = (ref: string, from: 'label' | 'herdr'): string | null => {
-      const addresses = from === 'label' ? addressesOf(ref, machine === 'local' ? null : machine, claims.herdr) : [ref]
+      const addresses = from === 'label' ? addressesOf(ref, machine === 'local' ? null : machine, herdrParent) : [ref]
       const byAddress = addresses.find(a => elsewhere.has(a) || sessions.some(s => s.address === a))
       if (byAddress) return byAddress
       const parts = ref.split(':')

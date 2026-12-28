@@ -85,7 +85,10 @@ export type LocalPressOutcome = {
   reason?: string | null
 }
 
-/** Compact session snapshot (~750 B typical JSON) returned by `SessionProvider.list()`. */
+/**
+ * Compact session snapshot (~750 B typical JSON) returned by `SessionProvider.list()`. Other programs read the fields
+ * that `docs/for-other-tools.md` lists.
+ */
 export type SessionSummary = {
   format: 1
   sessionKey: SessionKey
