@@ -398,6 +398,8 @@ export type LastAction = {
   turnsStarted?: number
   /** When the turn that followed a hand-off press ended, answered or not. A PR's hand-off button reads "… again" only once a fetch has read the PR after it. */
   repliedAt?: number
+  /** That turn was cancelled or failed, where the host can tell, so the agent may not have done what was asked. */
+  isTurnCutOff?: true
   /** When the person last asked again for a review of this row's PR, kept on a later press of the row. */
   reviewAskedAt?: number
   /** The latest Local press's outcome: its opens and copies, pending until each has run. Talk, Hand-off and Mark presses clear it. */

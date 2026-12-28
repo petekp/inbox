@@ -136,7 +136,7 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
     expect(lineIn(pageOf({}))).toEqual(['No review for 2 days', 'Ask again'])
     const pressed = { kind: 'handoff', action: 'pr-ask-review', text: 'Ask again', at: NOW - 1 } as const
     expect(lineIn(pageOf({ [prMarkId(ref)]: { ...pressed, repliedAt: NOW } }))).toEqual([
-      '✓ Asked for a review again',
+      '✓ Told the agent to ask again',
       undefined,
     ])
     expect(lineIn(pageOf({ [prMarkId(ref)]: { ...pressed, turnsStarted: 0 } }))).toEqual([

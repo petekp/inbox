@@ -1,10 +1,12 @@
 import { expect } from 'claude-code/testing'
+import { CLAUDE_CODE } from '../core/domain/model-text'
 import type { PrNode } from '../core/domain/pr-query'
 import { readPrNode } from '../core/domain/pr-query'
 import { prompts } from '../core/domain/prs'
 import { press } from '../core/runtime/host-press'
 import type { SendOutcome } from '../core/runtime/session-presses'
 import { withFetchedPrs } from '../core/runtime/session-presses'
+import { notePrompt, turnEnded } from '../core/runtime/session-turns'
 import type { PrPress } from '../core/view/pr-press'
 import { prMarkId } from '../core/view/pr-rows'
 import { REVIEW_WAIT_MS, reviewWaitChangeAt, reviewWaitOf } from '../core/view/review-wait'
@@ -185,7 +187,7 @@ test('Ask again reads the PR, sends one message, and says each step of it with n
   expect(await t.line()).toEqual(['Asking for a review…', null, 'muted'])
 
   await t.reply()
-  expect(await t.line()).toEqual(['✓ Asked for a review again', null, 'muted'])
+  expect(await t.line()).toEqual(['✓ Told the agent to ask again', null, 'muted'])
 })
 
 test('Ask again comes back a day after the press, and a newer request puts the line back to waiting', async () => {
@@ -195,7 +197,7 @@ test('Ask again comes back a day after the press, and a newer request puts the l
   t.clock.now = NOW + DAY - 1
   await t.ask()
   expect(t.delivered.length).toBe(1)
-  expect(await t.line()).toEqual(['✓ Asked for a review again', null, 'muted'])
+  expect(await t.line()).toEqual(['✓ Told the agent to ask again', null, 'muted'])
 
   const { pr, last, s } = await t.saved()
   const askedAnew = { ...pr, reviewRequestedAt: NOW + DAY / 2 }
@@ -207,6 +209,18 @@ test('Ask again comes back a day after the press, and a newer request puts the l
   await t.ask()
   expect(t.delivered.length).toBe(2)
 })
+
+for (const how of ['cancelled', 'failed'] as const)
+  test(`a turn that was ${how} brings Ask again back`, async () => {
+    const t = await waitingHost()
+    await t.ask()
+    const [sent] = t.delivered
+    if (sent === undefined) throw new Error('nothing was sent')
+    await t.host.update(async s =>
+      turnEnded(notePrompt(CLAUDE_CODE, s, sent, false, null).state, NOW + 1, undefined, how),
+    )
+    expect(await t.line()).toEqual(['No review for 1 day', 'Ask again', 'muted'])
+  })
 
 test('two presses of Ask again at once send one message', async () => {
   const t = await waitingHost()
@@ -265,7 +279,7 @@ test('no other press on the PR lets the person ask twice in a day', async () => 
   await t.pressOn({ action: 'pr-undo', ref: FIX_REF })
   await t.ask()
   expect(t.delivered.length).toBe(1)
-  expect(await t.line()).toEqual(['✓ Asked for a review again', null, 'muted'])
+  expect(await t.line()).toEqual(['✓ Told the agent to ask again', null, 'muted'])
 })
 
 test('the line changes on the clock at each full day of the wait and a day after the press', () => {

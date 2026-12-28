@@ -75,7 +75,7 @@ export function reviewWaitOf(pr: PrView, on: WaitContext): ReviewWait | null {
     if (!isAskedSinceRequest) return muted(WAITING_TEXT)
     const isUnconfirmed = feedback?.is === 'unconfirmed'
 
-    return muted(isUnconfirmed ? feedbackText(feedback, 'desktop') : '✓ Asked for a review again')
+    return muted(isUnconfirmed ? feedbackText(feedback, 'desktop') : '✓ Told the agent to ask again')
   }
   const key = canAskReview(pr, on) ? askAgain(pr.ref) : null
   if (key !== null && feedback !== null && isFailure(feedback))

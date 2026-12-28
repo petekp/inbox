@@ -246,8 +246,12 @@ export const prompts = {
     ].join(NL),
   askReview: (pr: PrView) =>
     [
-      `Ask again for a review of ${named(pr)}. First check on GitHub that no review has come in since it was requested. If one has, ask nobody and tell me.`,
-      `Otherwise, post one short comment on the ${prNoun(pr.ref)} that asks the reviewer already requested there for a review. Post it only once, ask nobody else, and request no new reviewer.`,
+      `Ask again for a review of ${named(pr)}. First read its reviews, comments and open review requests on GitHub.`,
+      ...(pr.fetchedAt === undefined
+        ? []
+        : [`If a review came in after ${new Date(pr.fetchedAt).toISOString()}, ask nobody and tell me.`]),
+      'Ask only reviewers whose review request is still open. Leave out a reviewer whom a comment from the last 24 hours already asks for a review. If nobody is left, post nothing and tell me why.',
+      `Otherwise, post one short comment on the ${prNoun(pr.ref)} that asks them for a review. Post it only once, ask nobody else, and request no new reviewer.`,
       'Tell me whom you asked.',
     ].join(NL),
   address: (pr: PrView, threads: PrThread[]) =>

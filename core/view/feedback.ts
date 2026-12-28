@@ -188,7 +188,7 @@ const DONE_LABELS: Record<string, (text: string) => string> = {
   'thread-discuss': () => 'Discussed',
   'thread-draft': () => 'Drafted a reply',
   'pr-conflicts': () => 'Asked to resolve conflicts',
-  'pr-ask-review': () => 'Asked for a review again',
+  'pr-ask-review': () => 'Told the agent to ask again',
   'pr-merge': () => 'Asked to merge',
   'pr-address-all': text => text.replace(/^Address\b/, 'Addressed'),
   'check-fix': () => 'Asked to fix',
