@@ -334,6 +334,23 @@ function pageKey(screen: PanelScreen, ui: PanelUi, key: string): KeyPlan | null 
       events: [select(row.id), { type: 'open-field', id: GOAL_KEYS_ID, seed: press.text }],
       patch: { focus: null },
     }
+  if (press.action === 'type-choice')
+    return {
+      events: [select(row.id), { type: 'open-field', id: press.id }],
+      patch: { focus: null, pageReveal: row.id },
+    }
+
+  if (press.action === 'undo')
+    return {
+      events: [select(row.id), { type: 'press', press: { action: 'undo', id: press.id }, by: 'key' }],
+      patch: { focus: null, pageReveal: row.id },
+    }
+
+  if (press.action === 'pr-ask-review')
+    return {
+      events: [select(row.id), { type: 'press', press, by: 'key' }],
+      patch: { focus: null, pageReveal: row.id },
+    }
 
   // The goal's buttons change with the press, so the goal's place keeps the selection: Undo after Remove.
   const isGoalPress = press.action === 'remove-goal' || press.action === 'restore-goal'

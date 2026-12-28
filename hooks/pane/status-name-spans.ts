@@ -11,16 +11,16 @@ const NO_BREAK_SPACE = '\u00a0'
 
 /**
  * A name line's spans: the name's words in `name`'s style with a space that breaks between them, then the stall word,
- * muted. Desktop wraps a line's text itself, so its words hold no-break spaces.
+ * muted or in the error color. Desktop wraps a line's text itself, so its words hold no-break spaces.
  */
-function nameLineSpans(line: NameLine, name: TerminalSpan, look: ModLook): TerminalSpan[] {
+function nameLineSpans(line: NameLine, name: TerminalSpan, tone: StatusStall['tone'], look: ModLook): TerminalSpan[] {
   const whole = (text: string) => (look === 'desktop' ? text.replaceAll(' ', NO_BREAK_SPACE) : text)
   const runs = (words: string[], span: Omit<TerminalSpan, 'text'>): TerminalSpan[] =>
     words.flatMap((word, n) => [
       ...(n > 0 ? [{ ...span, text: ' ' }] : []),
       { ...span, text: whole(word), isUnbroken: true as const },
     ])
-  const stallSpans = runs(line.stallWords, { isMuted: true })
+  const stallSpans = runs(line.stallWords, tone === 'error' ? { isError: true } : { isMuted: true })
   const before: TerminalSpan =
     line.place === 'after-name' ? { text: whole(STALL_GAP), isMuted: true, isUnbroken: true } : { text: '\n' }
 
@@ -30,7 +30,7 @@ function nameLineSpans(line: NameLine, name: TerminalSpan, look: ModLook): Termi
 /** A row's name with its stall word as spans `width` wide, the name cut and the stall word placed by `nameBeforeStall`. */
 export function statusNameSpans(look: ModLook, name: TerminalSpan, stall: StatusStall, width: number): TerminalSpan[] {
   const lineCount = (line: NameLine) => {
-    const spans = nameLineSpans(line, name, look)
+    const spans = nameLineSpans(line, name, stall.tone, look)
     if (look === 'terminal') return terminalSpanLines(spans, width).length
     return spans
       .map(s => s.text)
@@ -41,5 +41,5 @@ export function statusNameSpans(look: ModLook, name: TerminalSpan, stall: Status
   const textWidth = (text: string) =>
     look === 'desktop' ? desktopTextPt(text.replaceAll(' ', NO_BREAK_SPACE)) : cellWidth(text)
 
-  return nameLineSpans(nameBeforeStall(name.text, stall.text, { width, textWidth, lineCount }), name, look)
+  return nameLineSpans(nameBeforeStall(name.text, stall.text, { width, textWidth, lineCount }), name, stall.tone, look)
 }

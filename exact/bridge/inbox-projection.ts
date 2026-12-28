@@ -22,6 +22,8 @@ import { shownStopOf } from '../../core/view/banners'
 import type { SignInHost } from '../../core/view/banners'
 import type { Holds } from '../../core/view/timing'
 import type { Session } from '../../types'
+import { choiceKeys } from './choice-keys'
+import { reviewAsks } from './review-ask-keys'
 import { resumePress } from './resume-press'
 import { projectStatus } from './status-view'
 import { sessionRowsVersion } from './render-version'
@@ -92,6 +94,8 @@ export async function projectInbox(
     for (const row of list) rowIds.add(row.id)
   }
   rowIds.add('goal')
+  const decided = view.steps.note?.decided ?? []
+  for (const choice of decided) rowIds.add(choice.id)
   const versions = await remoteRowDigests(source.published, rowIds)
   const prVersion = await remoteRowDigest(source.published, 'pr:remote')
   const remoteActions = source.actions
@@ -132,6 +136,7 @@ export async function projectInbox(
     { state, published: source.published, binding, actions: sessionActions, versions, allowed },
     view.steps.stop?.isContinueSent === true,
   )
+  const asks = reviewAsks(view.steps, { binding, actions: sessionActions, prVersion, versions, allowed })
   const statusEmpty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: false })
   return {
     view,
@@ -205,12 +210,17 @@ export async function projectInbox(
       asksEmptyHint: asksEmpty?.hint ?? '',
       findsEmptyTitle: findsEmpty?.title ?? '',
       findsEmptyHint: findsEmpty?.hint ?? '',
-      ...projectStatus(view, {
-        folds: preferences.folds,
-        command: { binding, version: versions.get('goal') ?? '', allowed, actions: remoteActions },
-        resume,
-        empty: statusEmpty,
-      }),
+      ...projectStatus(
+        { statusPage: view.statusPage, steps: asks.page },
+        {
+          folds: preferences.folds,
+          command: { binding, version: versions.get('goal') ?? '', allowed, actions: remoteActions },
+          resume,
+          choices: choiceKeys(decided, { binding, actions: sessionActions, versions, allowed }),
+          asks: asks.keys,
+          empty: statusEmpty,
+        },
+      ),
       questionCount: waitingCount(view.needsYou.questions),
       taskCount: waitingCount(view.needsYou.tasks),
     },
@@ -254,6 +264,17 @@ function readOnlySnapshot(snapshot: ProjectedSnapshot): ProjectedSnapshot {
     })),
     statusGoalKey: '',
     statusStop: { ...snapshot.statusStop, disabled: true },
+    statusSince: {
+      ...snapshot.statusSince,
+      decided: snapshot.statusSince.decided.map(choice => ({
+        ...choice,
+        key: '',
+        takeBackKey: '',
+        label: '',
+        command: '',
+        disabled: true,
+      })),
+    },
     statusActions: snapshot.statusActions.map(a => ({ ...a, disabled: true })),
     asks: askGroups.flatMap(group => group.rows),
     findings: findingGroups.flatMap(group => group.rows),

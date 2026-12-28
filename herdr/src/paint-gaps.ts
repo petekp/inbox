@@ -1,15 +1,10 @@
-import {
-  CARD_BORDER_PT,
-  CARD_COORDINATOR_GAP_PT,
-  CARD_GAP_PT,
-  CARD_PAD_TOP_PT,
-  ROW_PAD_PT,
-} from '../../core/view/layout'
+import { ROW_PAD_PT } from '../../core/view/layout'
 import type { Block, RowBlock } from './blocks'
 import {
   BANNER_GAP,
   CHILD_GAP,
   CONTROL_GAP,
+  GOAL_GAP,
   HEAD_GAP,
   INSIDE_GAP,
   ITEM_GAP,
@@ -18,8 +13,6 @@ import {
   LIST_MARGIN,
   SECTION_GAP,
 } from './paint-theme'
-import { isCardName } from './card-block'
-import { isCardStart } from './paint-frame'
 
 /** A PR's head in its dismissed form, which draws its title, its outcome and Undo. */
 const isSettledPr = (b: Block): boolean => b.kind === 'row' && b.settled !== null && b.id.startsWith('pr:')
@@ -27,22 +20,17 @@ const isSettledPr = (b: Block): boolean => b.kind === 'row' && b.settled !== nul
 /**
  * The padding a block keeps inside its own box, above and below. It counts toward the space. A dismissed PR pads
  * nothing, so it is no taller than the open PR it replaces and Undo shows whole while the box moves.
- * A session's label, and its name above a card on All, pad `LINK_PAD`, the edge their fill keeps around their text. A
- * name inside another's card pads as a row does. What a session does now pads more as the first row of a card.
+ * A session's label, and a project's name and a goal on All, pad `LINK_PAD`, the edge their fill keeps around their text.
  */
 export function padOf(b: Block): number {
   if (isSettledPr(b)) return 0
   if (b.kind === 'heading' && b.opens !== undefined) return LINK_PAD
-  if (b.kind === 'card') return b.isInside ? ROW_PAD_PT : LINK_PAD
-  if (b.kind === 'underway') return isCardStart(b) ? CARD_PAD_TOP_PT : ROW_PAD_PT
+  if (b.kind === 'project' || b.kind === 'goal') return LINK_PAD
 
   return PADDED_KINDS.has(b.kind) ? ROW_PAD_PT : 0
 }
 
-const PADDED_KINDS: ReadonlySet<Block['kind']> = new Set(['row', 'fold', 'cardMore'])
-
-/** From a block's top to its first line's, where its connectors meet its mark. */
-export const firstLineAt = (b: Block): number => padOf(b) + (isCardStart(b) ? CARD_BORDER_PT : 0)
+const PADDED_KINDS: ReadonlySet<Block['kind']> = new Set(['row', 'fold', 'work'])
 
 /** From a group's title, or the last line of its list, to the text of the next block: a row's padding past its box. */
 const LIST_MARGIN_TO_TEXT = LIST_MARGIN + ROW_PAD_PT
@@ -59,7 +47,7 @@ function isOneLine(b: Block): boolean {
   if (b.kind === 'status') return b.under.length === 0 && !b.was && b.buttons.length === 0
   if (b.kind === 'row') return isOneLineRow(b)
 
-  return b.kind === 'note' || b.kind === 'fold'
+  return b.kind === 'note' || b.kind === 'fold' || b.kind === 'work'
 }
 
 const depthOf = (b: Block): number => ('depth' in b ? b.depth : 0)
@@ -74,9 +62,23 @@ function itemGap(prev: Block, b: Block): number {
   return depthOf(b) > 0 ? CHILD_GAP : ITEM_GAP
 }
 
+/** Whether `b` starts a project on All: its name, or its one line. */
+const isProjectStart = (b: Block): boolean => b.kind === 'project' || (b.kind === 'work' && b.isProject)
+
+/** The space the eye sees around a project's name, its goals and its lines of work, or null between two other blocks. */
+function projectGap(prev: Block, b: Block): number | null {
+  if (isProjectStart(b))
+    return isProjectStart(prev) && prev.kind === 'work' && b.kind === 'work' ? LIST_GAP : SECTION_GAP
+  if (prev.kind === 'project' || prev.kind === 'goal') return INSIDE_GAP
+
+  return b.kind === 'goal' ? GOAL_GAP : null
+}
+
 /** The space the eye sees between one block's last line and the next block's first. */
 function gapBetween(prev: Block, b: Block): number {
   if ('gapAbove' in b && b.gapAbove !== undefined) return b.gapAbove
+  const besideProject = projectGap(prev, b)
+  if (besideProject !== null) return besideProject
   if (isTitle(prev)) return LIST_MARGIN_TO_TEXT
   const isLabelled = prev.kind === 'heading' || (prev.kind === 'rule' && prev.text !== null)
   if (isLabelled) return HEAD_GAP
@@ -89,23 +91,12 @@ function gapBetween(prev: Block, b: Block): number {
   return itemGap(prev, b)
 }
 
-/** The space above `b` after `prev`, both in one card. */
-function gapInCard(prev: Block, b: Block): number {
-  if (b.kind !== 'card') return 0
-  const isAmongOneLiners = b.isOneLine && prev.kind === 'card'
-
-  return isAmongOneLiners ? 0 : CARD_COORDINATOR_GAP_PT
-}
-
 /** The space above `b`, after `prev`: `section`, the space a gap block opened, or else the space between the two. */
 function aboveOf(prev: Block | null, b: Block, section: number | null): number {
   if (prev === null) return 0
-  if (b.cardId !== undefined && prev.cardId === b.cardId) return gapInCard(prev, b)
-  if (isCardName(prev)) return HEAD_GAP
-  if (isCardName(b) && prev.cardId !== undefined) return CARD_GAP_PT
   const gap = section ?? gapBetween(prev, b)
 
-  return Math.max(0, gap - padOf(prev) - firstLineAt(b))
+  return Math.max(0, gap - padOf(prev) - padOf(b))
 }
 
 /** A drawn block and the space above it. */

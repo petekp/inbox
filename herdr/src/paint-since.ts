@@ -1,20 +1,52 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import type { SinceBlock } from './since-block'
+import type { SinceBlock, SinceChoice } from './since-block'
+import { enterDelayMs } from '../../core/view/row-motion'
 import { nameWords } from '../../core/domain/status-limits'
 import { CHANGE_WORD_GAP } from '../../core/view/steps-note'
 import { lastWordEl, partsOf, statusPartEl } from './paint-status-line'
-import { markEl } from './paint-parts'
+import { fieldEl } from './paint-field'
+import { boxOpensAt, buttonsEl, markEl } from './paint-parts'
+import { sizeEl } from './paint-space'
 import { NO_BREAK_SPACE } from './styled-words'
 import { foldChevronEl } from './paint-chevron'
-import { surfaceOf } from './paint-frame'
-import { FILL_RADIUS, LIST_GAP, SMALL_GAP, pressedFillOf } from './paint-theme'
+import { feedbackEl, wordEls } from './paint-text'
+import { CHILD_GAP, CONTROL_GAP, FILL_RADIUS, LIST_GAP, SMALL_GAP, pressedFillOf } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 
-/** The note's surface, behind its content. It fills the content's box, so it opens and shuts as the box springs. */
-export const sinceSurfaceEl = (id: string, p: Paint): Element =>
-  div().id(id).absolute().inset_0().rounded(FILL_RADIUS).bg(surfaceOf(p.t))
+/** A choice the agent made alone, and then its reason, muted. */
+const choiceTextEl = ({ text, why }: SinceChoice, t: Theme): Element =>
+  why === null
+    ? div().min_w(0).whitespace_normal().child(text)
+    : h_flex()
+        .min_w(0)
+        .flex_wrap()
+        .whitespace_normal()
+        .children([...wordEls(text, t.foreground), ...wordEls(why, t.muted)])
+
+/**
+ * What is under a choice: how the person's reply to it went, then Change this or the field it opened. The field is
+ * measured under a key that reads 0 while none is drawn, so its buttons wait for the box to open, as an empty tab's do.
+ */
+function choiceEl(c: SinceChoice, p: Paint, isInert: boolean): Element {
+  const key = `${c.id} field`
+  const height = p.heights.get(key) ?? 0
+  const opening = { isOpen: height > 0, startsAt: boxOpensAt(p, key, height, enterDelayMs(height)) }
+  const field = c.field
+    ? div()
+        .w_full()
+        .pt(CONTROL_GAP)
+        .child(fieldEl(c.field, p, 0, isInert, opening, c.id))
+    : div()
+  const buttons = c.field === null ? c.buttons : []
+
+  return v_flex()
+    .child(choiceTextEl(c, p.t))
+    .children(c.feedback ? [feedbackEl(c.id, c.feedback, p)] : [])
+    .child(sizeEl(key, p, field).w_full())
+    .children(buttons.length > 0 ? [buttonsEl(buttons, p, 0, isInert)] : [])
+}
 
 /** One change: its mark, its name, and then its muted word, which wraps with the name's last word. */
 function changeEl({ mark, name, word }: SinceBlock['changes'][number], t: Theme): Element {
@@ -52,14 +84,25 @@ export function sinceEl(b: SinceBlock, p: Paint, isInert: boolean): Element {
     )
     .child(partEl('name', div().min_w(0).whitespace_normal().font_semibold().child(b.title)))
     .child(foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert }))
-  const changes = b.changes.map(c => changeEl(c, t))
+  const changes = v_flex()
+    .gap(SMALL_GAP)
+    .children(b.changes.map(c => changeEl(c, t)))
+  const decided = v_flex()
+    .gap(SMALL_GAP)
+    .children(b.decidedTitle === null ? [] : [div().text_color(t.muted).child(b.decidedTitle)])
+    .child(
+      v_flex()
+        .gap(CHILD_GAP)
+        .children(b.decided.map(c => choiceEl(c, p, isInert))),
+    )
+  const texts = [...(b.changes.length > 0 ? [changes] : []), ...(b.decided.length > 0 ? [decided] : [])]
 
   return v_flex()
     .child(title)
     .child(
       partEl(
         'under',
-        v_flex().when(changes.length > 0, e => e.px(p.edge).pb(LIST_GAP).gap(SMALL_GAP).children(changes)),
+        v_flex().when(texts.length > 0, e => e.px(p.edge).pb(LIST_GAP).gap(CONTROL_GAP).children(texts)),
       ),
     )
 }

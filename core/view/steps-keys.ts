@@ -1,8 +1,11 @@
+import { isChoiceId } from '../domain/choices'
 import type { SessionView } from './session-view'
 import { GOAL_KEYS_ID, goalKeyPlan, statusKeyPlan, toggleFold } from './status-keys'
 import type { StatusKey, StatusKeyTarget } from './status-keys'
 import type { StatusRow } from './status-page'
 import type { LooseAskRow, StepsFold } from './steps-left'
+import { isNoteOpen, NOTE_ID } from './steps-note'
+import type { StepsNote } from './steps-note'
 import { CONTINUE_LABEL } from './steps-summary'
 
 /** Tell the agent to continue, drawn under the summary. Each look sends it as its `resume` press on the session. */
@@ -26,6 +29,19 @@ export const looseAskKeys = ({ id, mark, tone, name, ask }: LooseAskRow): Status
   statusKeyPlan({ kind: 'ask', id, depth: 0, mark, tone, text: name, ask, branch: null })
 
 /**
+ * The note's title, which folds it, then each choice in it. A choice the person replied to has no button, and still keeps
+ * the selection, so sending a reply never moves it to another row.
+ */
+function noteTargets(note: StepsNote, isUnfolded: (id: string) => boolean): StepsKeyTarget[] {
+  const choices = isNoteOpen(note, isUnfolded) ? note.decided : []
+
+  return [
+    { id: note.id, keys: [toggleFold(note.foldId, note.title)] },
+    ...choices.map(({ id, reply }) => ({ id, keys: reply.key ? [reply.key] : [] })),
+  ]
+}
+
+/**
  * Everything on the page with a press, in the order the looks draw it: the targets j and k move between. `isUnfolded`
  * says whether the person pressed a fold. `canContinue` says whether the look can send Tell the agent to continue.
  */
@@ -44,19 +60,29 @@ export function stepsKeyRows(
   const targets: StepsKeyTarget[] = [
     { id: GOAL_KEYS_ID, keys: goalKeyPlan(statusPage) },
     ...(isContinueOffered ? [{ id: CONTINUE_KEYS_ID, keys: [CONTINUE] }] : []),
-    ...(note ? [{ id: note.id, keys: [toggleFold(note.foldId, note.title)] }] : []),
+    ...(note ? noteTargets(note, isUnfolded) : []),
     ...page.steps.flatMap(s => rowsOf(s.rows)),
     ...(page.done ? foldOf(page.done) : []),
     ...(needsYou ? [...needsYou.asks.map(a => ({ id: a.id, keys: looseAskKeys(a) })), ...rowsOf(needsYou.rows)] : []),
     ...(other ? [...rowsOf(other.rows), ...other.folds.flatMap(foldOf)] : []),
   ]
 
-  return targets.filter(t => t.keys.length > 0)
+  const choiceIds = new Set(note?.decided.map(c => c.id))
+
+  return targets.filter(t => t.keys.length > 0 || choiceIds.has(t.id))
+}
+
+/** Where the selection goes once choice `id` left the page: the last of the note it was in, else what follows the note. */
+function besideLeftChoice(targets: readonly StepsKeyTarget[], id: string | null): StepsKeyTarget | undefined {
+  if (id === null || !isChoiceId(id)) return undefined
+  const isAboveNote = (t: StepsKeyTarget) => t.id === GOAL_KEYS_ID || t.id === CONTINUE_KEYS_ID
+
+  return targets.findLast(t => t.id === NOTE_ID || isChoiceId(t.id)) ?? targets.find(t => !isAboveNote(t))
 }
 
 /**
- * The target whose keys work: the selected one while the page still has it, else Tell the agent to continue, else the
- * first that opens an ask, else the first that is not a fold, else the first.
+ * The target whose keys work: the selected one while the page still has it, else the one beside a choice that left, else
+ * Tell the agent to continue, else the first that opens an ask, else the first that is not a fold, else the first.
  */
 export function stepsSelected(targets: readonly StepsKeyTarget[], selectedId: string | null): StepsKeyTarget | null {
   const opensAsk = (t: StepsKeyTarget) => t.keys.some(k => k.press.action === 'show-row' && k.press.tab === 'needsYou')
@@ -64,6 +90,7 @@ export function stepsSelected(targets: readonly StepsKeyTarget[], selectedId: st
 
   return (
     targets.find(t => t.id === selectedId) ??
+    besideLeftChoice(targets, selectedId) ??
     targets.find(t => t.id === CONTINUE_KEYS_ID) ??
     targets.find(opensAsk) ??
     targets.find(t => !isFold(t)) ??

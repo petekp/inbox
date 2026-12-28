@@ -4,28 +4,29 @@ import { NEXT_FRAME_MS } from './block-glide'
 import type { RowTrack } from '../../core/view/row-motion'
 import type { Glide } from './block-glide'
 import type { Block, StatusLine } from './blocks'
-import type { CardBlock, UnderwayBlock } from './card-block'
+import type { GoalBlock, ProjectBlock, WorkBlock } from './project-block'
 import type { SinceBlock } from './since-block'
 
-/** The parts of a Status line, of a label heading, of the note about an absence, or of a session's name or underway row on All, that fade on their own as they change. */
-export type StatusPart = 'mark' | 'name' | 'note' | 'owner' | 'under' | 'was' | 'buttons'
+/** The parts of a Status line, of a label heading, of the note about an absence, or of a project, a goal or a line of work on All, that fade on their own as they change. */
+export type StatusPart = 'mark' | 'name' | 'owner' | 'under' | 'was' | 'buttons'
 
 type LabelHeading = Extract<Block, { kind: 'heading' }>
 
 /**
  * A block whose parts fade on their own as they change: a Status line, a label heading, as the goal's with its buttons,
- * the note about an absence, a session's name on All, or what it does now there.
+ * the note about an absence, or a project's name, a goal or a line of work on All.
  */
-type Parted = StatusLine | LabelHeading | SinceBlock | CardBlock | UnderwayBlock
+type Parted = StatusLine | LabelHeading | SinceBlock | ProjectBlock | GoalBlock | WorkBlock
 
 const isParted = (b: Block): b is Parted =>
   b.kind === 'status' ||
   b.kind === 'since' ||
-  b.kind === 'card' ||
-  b.kind === 'underway' ||
+  b.kind === 'project' ||
+  b.kind === 'goal' ||
+  b.kind === 'work' ||
   (b.kind === 'heading' && b.isLabel)
 
-const STATUS_PARTS: readonly StatusPart[] = ['mark', 'name', 'note', 'owner', 'under', 'was', 'buttons']
+const STATUS_PARTS: readonly StatusPart[] = ['mark', 'name', 'owner', 'under', 'was', 'buttons']
 
 const markKeyOf = (mark: StatusLine['mark']) => (mark ? `${mark.text} ${mark.tone}` : '')
 const labelsOf = (buttons: StatusLine['buttons']) => buttons.map(b => b.label).join('\n')
@@ -34,19 +35,16 @@ const labelsOf = (buttons: StatusLine['buttons']) => buttons.map(b => b.label).j
 function partTextsOf(s: Parted): Partial<Record<StatusPart, string>> {
   if (s.kind === 'heading') return { mark: markKeyOf(s.mark), name: s.text, buttons: labelsOf(s.buttons) }
   if (s.kind === 'since')
-    return { name: s.title, under: s.changes.map(c => `${c.mark.text} ${c.name} ${c.word ?? ''}`).join('\n') }
-  if (s.kind === 'underway')
     return {
-      mark: `${s.isWorking}`,
-      name: `${s.isWorking} ${s.text}`,
-      buttons: labelsOf(s.goThere ? [s.goThere] : []),
+      name: s.title,
+      under: [
+        ...s.changes.map(c => `${c.mark.text} ${c.name} ${c.word ?? ''}`),
+        ...s.decided.map(c => `${c.text} ${c.why ?? ''}`),
+      ].join('\n'),
     }
-  if (s.kind === 'card')
-    return {
-      name: `${s.name} ${s.isOneLine ? 'line' : s.isInside ? 'inside' : ''}`,
-      note: s.note ?? '',
-      under: `${s.origin ?? ''}\n${s.sentence ?? ''}\n${s.isOneLine ? `one line after ${s.note ?? ''}` : ''}`,
-    }
+  if (s.kind === 'project') return { name: s.name, owner: s.owner ?? '' }
+  if (s.kind === 'goal') return { name: s.text, owner: s.origin ?? '' }
+  if (s.kind === 'work') return { mark: `${s.isWorking}`, name: s.name ?? '', owner: s.aside ?? '', under: s.text }
 
   return {
     mark: markKeyOf(s.mark),
@@ -230,30 +228,32 @@ export const waitsForBoxRest = (
 /** `b` with the parts of `from` that fade out in place of its own. */
 function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
   const held = (part: StatusPart) => parts.includes(part)
-  if (b.kind === 'card' || from.kind === 'card') {
-    if (b.kind !== 'card' || from.kind !== 'card') return from
-    return {
-      ...b,
-      name: held('name') ? from.name : b.name,
-      isInside: held('name') ? from.isInside : b.isInside,
-      note: held('note') ? from.note : b.note,
-      origin: held('under') ? from.origin : b.origin,
-      sentence: held('under') ? from.sentence : b.sentence,
-      isOneLine: held('under') ? from.isOneLine : b.isOneLine,
-    }
+  if (b.kind === 'project' || from.kind === 'project') {
+    if (b.kind !== 'project' || from.kind !== 'project') return from
+    return { ...b, name: held('name') ? from.name : b.name, owner: held('owner') ? from.owner : b.owner }
   }
-  if (b.kind === 'underway' || from.kind === 'underway') {
-    if (b.kind !== 'underway' || from.kind !== 'underway') return from
+  if (b.kind === 'goal' || from.kind === 'goal') {
+    if (b.kind !== 'goal' || from.kind !== 'goal') return from
+    return { ...b, text: held('name') ? from.text : b.text, origin: held('owner') ? from.origin : b.origin }
+  }
+  if (b.kind === 'work' || from.kind === 'work') {
+    if (b.kind !== 'work' || from.kind !== 'work') return from
     return {
       ...b,
       isWorking: held('mark') ? from.isWorking : b.isWorking,
-      text: held('name') ? from.text : b.text,
-      goThere: held('buttons') ? from.goThere : b.goThere,
+      name: held('name') ? from.name : b.name,
+      aside: held('owner') ? from.aside : b.aside,
+      text: held('under') ? from.text : b.text,
     }
   }
   if (b.kind === 'since' || from.kind === 'since') {
     if (b.kind !== 'since' || from.kind !== 'since') return from
-    return { ...b, title: held('name') ? from.title : b.title, changes: held('under') ? from.changes : b.changes }
+    return {
+      ...b,
+      title: held('name') ? from.title : b.title,
+      changes: held('under') ? from.changes : b.changes,
+      decided: held('under') ? from.decided : b.decided,
+    }
   }
   if (b.kind === 'heading' || from.kind === 'heading') {
     if (b.kind !== 'heading' || from.kind !== 'heading') return from

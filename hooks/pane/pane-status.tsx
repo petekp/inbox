@@ -4,13 +4,14 @@ import type { KeyAction } from './pane-keys'
 import { DESKTOP_HAIR_LINES, DESKTOP_SECTION_SPACE, TERMINAL_SECTION_GAP } from './pane-sizes'
 import { emptyTab } from '../../core/view/empty-tab'
 import { paneStatusBlocks } from './pane-status-block'
+import { paneStatusField } from './pane-status-field'
 import { paneStatusGoal } from './pane-status-goal'
 import { paneStatusRow } from './pane-status-row'
 import { paneStatusSteps } from './pane-status-steps'
 import { paneStatusSummary } from './pane-status-summary'
 import { desktopButtonLines, desktopSpaceLines, exactly, stacked, stackedIn } from './pane-status-tops'
 import type { Drawn, RowTop } from './pane-status-tops'
-import { GOAL_KEYS_ID } from '../../core/view/status-keys'
+import { GOAL_KEYS_ID, isStatusField } from '../../core/view/status-keys'
 
 /** The Status tab in the terminal and desktop looks. */
 export function paneStatus(
@@ -77,27 +78,37 @@ export function paneStatus(
     const next = action === 'remove-goal' ? 'restore-goal' : 'type-goal'
     await selectStatusRow(GOAL_KEYS_ID, `${next}-${GOAL_KEYS_ID}`)
   }
-  const runKey = (press: StatusTarget['keys'][number]['press'], via: UiPressArgument) => {
+  const runKey = ({ press, kind }: StatusTarget['keys'][number], via: UiPressArgument) => {
     if (press.action === 'show-row') return showRow(press.tab, press.id)
     if (press.action === 'type-goal') return startTyping(GOAL_KEYS_ID, press.text)
+    if (press.action === 'type-choice') return startTyping(press.id)
+    if (press.action === 'undo') return runPress({ action: 'undo', id: press.id }, via)
     if (press.action === 'toggle-fold') return toggleFold(press.foldId)
     if (press.action === 'resume') return resume()
+    if (press.action === 'pr-ask-review') return runPress(press, via, kind)
     return pressGoal(press.action, via)
   }
+  const isTypingHere = typing !== null && isStatusField(typing)
   /** A target's buttons from its plan. Only the selected target's keys press it, so only that one names its keys. */
   const statusKeys = (t: StatusTarget): KeyAction[] =>
-    t.keys.map(({ press, label, kind, hotkey, emphasis }) => ({
-      key: `${press.action}-${t.id}`,
-      label,
-      kind,
-      emphasis,
-      ...(t.id === statusKeyRow?.id && typing !== GOAL_KEYS_ID ? { hotkey } : {}),
-      onPress: via => runKey(press, via),
-    }))
+    t.keys.map(statusKey => {
+      const { press, label, kind, hotkey, emphasis, isOut = false } = statusKey
+
+      return {
+        key: `${press.action}-${t.id}`,
+        label,
+        kind,
+        emphasis,
+        isOut,
+        ...(t.id === statusKeyRow?.id && !isTypingHere ? { hotkey } : {}),
+        onPress: via => runKey(statusKey, via),
+      }
+    })
   const keyFns = { keysRow, statusKeys, isUnfolded, toggleFold }
   const blocks = paneStatusBlocks(ctx)
-  const { goalBlock, setGoalBare } = paneStatusGoal(ctx, handlers, blocks, keyFns)
-  const summaryBlocks = paneStatusSummary(ctx, blocks, keyFns)
+  const statusField = paneStatusField(ctx, handlers, blocks.paragraph)
+  const { goalBlock, setGoalBare } = paneStatusGoal(ctx, blocks, { ...keyFns, statusField })
+  const summaryBlocks = paneStatusSummary(ctx, blocks, { ...keyFns, statusField })
   const stepsList = paneStatusSteps(ctx, { ...paneStatusRow(ctx, keyFns), ...keyFns })
   /** The padding a desktop section starts with, above its first part, in cells as written. */
   const sectionPadCells = isInline ? 0 : 1

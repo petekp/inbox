@@ -29,10 +29,16 @@ export type LastAction = {
   turnsStarted?: number
   /** When the turn that followed a hand-off press ended, answered or not. A PR's hand-off button reads "… again" only once a fetch has read the PR after it. */
   repliedAt?: number
+  /** That turn was cancelled or failed, where the host can tell, so the agent may not have done what was asked. */
+  isTurnCutOff?: true
+  /** When the person last asked again for a review of this row's PR, kept on a later press of the row. */
+  reviewAskedAt?: number
   /** The latest Local press's outcome: its opens and copies, pending until each has run. Talk, Hand-off and Mark presses clear it. */
   result?: LocalResult
   /** Whether the press's message reached the agent. Missing on a press that sent nothing, and on one saved before the mod kept it, which reads as arrived. */
   delivery?: Delivery
+  /** A reply to a choice the agent made alone: the person looked at the Status after it went out, so the choice can leave the page. */
+  isResultSeen?: true
   /** Undo on a finding Fix handed off, which lists the row again while the agent works on it. */
   isKept?: true
   /** It repeated the latest action, so its button keeps reading "… again" while the press is out. */

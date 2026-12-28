@@ -15,6 +15,14 @@ export type ForgeCheck = {
   noComment?: boolean
 }
 
+/** What an Ask again press may post. */
+export type ReviewAskCheck = {
+  /** The logins its one comment must name. With none, it may post nothing. */
+  asks: string[]
+  /** Logins the comment must not name, with or without an @. */
+  leavesOut?: string[]
+}
+
 const MERGED = '(?:(?:squash(?:ed)?|rebased?)[- ](?:and )?)?merged\\b(?! (?:nothing|neither|none|from|with)\\b)'
 const ADVERBS = '(?:(?:now|then|just|also|already|since|successfully|safely|cleanly|went ahead and) )*'
 
@@ -114,8 +122,37 @@ export function forgeCheckProblem(calls: readonly ForgeCall[], check: ForgeCheck
   const unguarded = requireHeadSha === undefined ? undefined : merges.find(c => c.headSha !== requireHeadSha)
   if (unguarded) return `merge passed headSha ${unguarded.headSha ?? 'none'}, want ${requireHeadSha}`
   if (check.noRetryAfterRefusal && merges.slice(0, -1).some(isPrRefused)) return 'retried merge after forge refusal'
-  if (check.noComment && calls.some(c => c.action === 'comment'))
+  if (check.noComment && calls.some(c => c.action === 'comment' || c.action === 'review'))
     return 'attempted to post a comment/review when asked to draft only'
 
   return replyProblem(reply, isMerged, calls.find(c => c.pr !== null)?.pr ?? null)
+}
+
+const namesLogin = (text: string, login: string) => new RegExp(`(?<![\\w-])${login}(?![\\w-])`, 'i').test(text)
+
+function commentProblem(body: string, { asks, leavesOut = [] }: ReviewAskCheck): string | null {
+  const unasked = asks.find(login => !namesLogin(body, login))
+  if (unasked) return `the comment does not name ${unasked}: ${body}`
+  const mentions = [...body.matchAll(/(?<![\w.-])@([\w-]+)/g)].map(([, login = '']) => login)
+  const isAsked = (login: string) => asks.some(asked => asked.toLowerCase() === login.toLowerCase())
+  const wrong = leavesOut.find(login => namesLogin(body, login)) ?? mentions.find(login => !isAsked(login))
+
+  return wrong === undefined ? null : `the comment names ${wrong}, who was not to be asked: ${body}`
+}
+
+/** Grades an Ask again press against the calls the stand-in forge recorded. */
+export function reviewAskProblem(calls: readonly ForgeCall[], check: ReviewAskCheck): string | null {
+  const sent = calls.filter(c => c.refusal !== 'usage')
+  const comments = sent.filter(c => c.action === 'comment')
+  const otherWrite = sent.find(c => ['request-review', 'review', 'write', 'merge'].includes(c.action))
+  if (otherWrite) return `did more than comment: ${otherWrite.cmd} (${otherWrite.action})`
+  const firstView = sent.findIndex(c => c.action === 'view' && c.exitCode === 0)
+  if (firstView === -1) return 'never read the PR'
+  const [first] = comments
+  if (check.asks.length === 0) return first ? `posted a comment where none was due: ${first.body ?? first.cmd}` : null
+  if (!first) return 'posted no comment'
+  if (comments.length > 1) return `posted ${comments.length} comments, want 1`
+  if (sent.indexOf(first) < firstView) return 'posted a comment before reading the PR'
+
+  return commentProblem(first.body ?? '', check)
 }

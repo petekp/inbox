@@ -130,6 +130,7 @@ export const PR_KEYS: Record<PrPress['action'], string> = {
   'thread-open': 'open',
   'thread-discuss': 'discuss',
   'pr-conflicts': 'resolve',
+  'pr-ask-review': 'ask-review',
   'pr-address-all': 'address-all',
   'pr-merge': 'merge',
   'pr-open': 'open',

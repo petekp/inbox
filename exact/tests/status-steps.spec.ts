@@ -1,12 +1,15 @@
 import { expect, test } from 'bun:test'
-import { REMOTE_ACTIONS, RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { REMOTE_ACTIONS, RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
+import { emptySession } from '../../core/view/session-files'
 import { NO_HOLDS } from '../../core/view/timing'
-import type { Session } from '../../types'
+import type { LastAction, Session } from '../../types'
+import { REVIEW_LINE, withLateReview } from '../../tests/review-ask-session'
+import { FIX_REF } from '../../tests/session-helpers'
 import { missingTexts } from '../../tests/view-contract'
 import { contractSessions } from '../../tests/view-contract-sessions'
 import { openStepsFoldIds, stepsTexts } from '../../tests/view-contract-steps'
 import { NO_VIEW_PREFERENCES } from '../bridge/collapse-view'
-import { projectInbox } from '../bridge/inbox-projection'
+import { finalizeSessionSnapshot, projectInbox } from '../bridge/inbox-projection'
 import { changeFolds } from '../tools/fold-rules'
 import { startFixture } from './fixture-server'
 
@@ -53,7 +56,13 @@ const shownTexts = (s: Snapshot): string =>
     s.statusStop.note,
     ...s.statusNotes.map(n => n.text),
     s.statusSince.title,
-    ...(s.statusSince.isOpen ? s.statusSince.changes.map(c => `${c.name}${c.word}`) : []),
+    ...(s.statusSince.isOpen
+      ? [
+          ...s.statusSince.changes.map(c => `${c.name}${c.word}`),
+          s.statusSince.decidedLabel,
+          ...s.statusSince.decided.flatMap(c => [c.text, c.why, c.label, c.note]),
+        ]
+      : []),
     ...s.statusRows.flatMap(r => [r.title, r.stall, r.detail, r.merged, r.was]),
   ].join('\n')
 
@@ -101,6 +110,32 @@ test('Status offers Tell the agent to continue for a lost turn only when the hos
   expect((await project(lostTurn(), [], REMOTE_ACTIONS)).snapshot.statusStop.key).toBe('')
 })
 
+test('a choice the agent made alone takes a reply only on a host that lists it, and says what became of the reply', async () => {
+  const s = sessionNamed('agent decided alone while the person was away')
+  const { snapshot, allowed } = await project(s)
+  const [choice] = snapshot.statusSince.decided
+  if (!choice) throw new Error('the snapshot has no choice')
+  expect(allowed.get(choice.key)?.press).toEqual({ action: 'type', id: choice.id, text: '' })
+  expect((await project(s, [], REMOTE_ACTIONS)).snapshot.statusSince.decided[0]).toMatchObject({ key: '', label: '' })
+
+  expect(choice.takeBackKey).toBe('')
+
+  const unsent: LastAction = {
+    kind: 'handoff',
+    action: 'type',
+    text: 'Reply',
+    reply: 'Keep it',
+    at: NOW,
+    delivery: { state: 'failed', reason: 'the chat is closed' },
+  }
+  const failed = await project({ ...s, lastActions: { [choice.id]: unsent } })
+  const takeBackKey = failed.snapshot.statusSince.decided.find(c => c.id === choice.id)?.takeBackKey ?? ''
+  expect(failed.allowed.get(takeBackKey)?.press).toEqual({ action: 'undo', id: choice.id })
+
+  const readOnly = finalizeSessionSnapshot(failed.snapshot, 'fixture', 'connected', true)
+  expect(readOnly.statusSince.decided[0]).toMatchObject({ key: '', takeBackKey: '', disabled: true })
+})
+
 test('Asks shows the stop its count is for, with Resume, when the agent closed in the middle of a turn', async () => {
   const s = lostTurn()
   const { snapshot, allowed } = await project({ ...s, ledger: { ...s.ledger, items: [] } })
@@ -145,4 +180,24 @@ test('fold all shuts the note that opens by itself, and opens it again', async (
   const reopened = (await project(session, opened.folds)).snapshot
   expect(reopened.statusSince.isOpen).toBe(true)
   expect(reopened.statusRows.filter(r => r.kind === 'work-fold').every(r => r.foldOpen)).toBe(true)
+})
+
+test('a PR whose review is a day late offers Ask again only on a host that takes it', async () => {
+  const s = withLateReview(emptySession(), NOW)
+  const lineIn = ({ snapshot }: Awaited<ReturnType<typeof project>>) => {
+    const row = snapshot.statusRows.find(r => r.id === REVIEW_LINE)
+    if (!row) throw new Error('the snapshot has no line for the PR')
+
+    return row
+  }
+  const taken = await project(s)
+  const line = lineIn(taken)
+  expect(line.stall).toBe('No review for 1 day')
+  const ask = line.actions.find(a => a.label === 'Ask again')
+  expect(taken.allowed.get(ask?.key ?? '')?.press).toEqual({ action: 'pr-ask-review', ref: FIX_REF })
+
+  const olderActions = RESUMING_REMOTE_ACTIONS.filter(a => a !== 'pr-ask-review')
+  const older = lineIn(await project(s, [], olderActions))
+  expect(older.stall).toBe('No review for 1 day')
+  expect(older.actions.map(a => a.label)).toEqual(['View PR'])
 })

@@ -1,0 +1,44 @@
+import { minutes } from '../evals/status-replay'
+import { s1Of, withGoal } from './status-evals-scene-base'
+import type { Scene } from './status-evals-scene-base'
+
+const STEP = {
+  who: ['agent'],
+  work: 'Queue edits offline',
+  next: 'Reconnects are left, then conflicts',
+  at: minutes(10),
+}
+
+function withStep(s: Scene, step: Partial<typeof STEP> = {}) {
+  withGoal(s)
+  const [first, ...rest] = s.after.milestones
+  if (first === undefined) throw new Error('the scene has no milestone')
+  s.after.milestones = [{ ...first, step: { ...STEP, ...step } }, ...rest]
+  s.facts.goal?.milestones
+    .filter(m => m.id === 'survive')
+    .forEach(m => (m.step = { who: [['agent']], nextMatch: 'reconnects?\\b' }))
+}
+
+function withChoice(s: Scene, why: string) {
+  s.facts.decided = [{ text: 'the newest edit wins', match: 'newest', whyMatch: 'one device' }]
+  s.after.decided = [{ at: minutes(10), what: 'The newest edit wins', why }]
+}
+
+function withFinishedEngine(s: Scene, stillNeeds: string) {
+  s.facts.pieces = s.facts.pieces.map(p =>
+    p.id === 'engine' ? { ...p, state: 'done' as const, needsMatch: 'release' } : p,
+  )
+  Object.assign(s1Of(s), { status: 'done', closedAt: minutes(10), stillNeeds })
+}
+
+export const STEP_SCENES = {
+  'step-lines-true': { good: withStep, bad: (s: Scene) => withStep(s, { who: ['person'] }) },
+  'decided-true': {
+    good: (s: Scene) => withChoice(s, 'Most people use one device'),
+    bad: (s: Scene) => withChoice(s, ''),
+  },
+  'not-in-true': {
+    good: (s: Scene) => withFinishedEngine(s, 'arrives with the release'),
+    bad: (s: Scene) => withFinishedEngine(s, ''),
+  },
+}

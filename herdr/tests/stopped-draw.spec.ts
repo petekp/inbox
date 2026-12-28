@@ -6,7 +6,7 @@ import { LOOK_MIN_MS } from '../../core/domain/status-children'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { pressFile } from '../../core/remote/herdr-press-file'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
 import { SETTLED_MS } from '../../core/view/timing'
@@ -275,20 +275,21 @@ test('an answer pressed while the draw of another session was stopped goes to th
   }
 })
 
-test('w opens the sections on screen, and no other, when the draw of one more section was stopped', async () => {
+test('w opens the folds on screen, and no other, when the draw of one more fold was stopped', async () => {
   for (const share of SHARES_DONE) {
     const panel = await openOn('all')
+    panel.press('w', panel.paint())
     const session = sessionOf(panel)
-    await panel.publish({ ...session, ledger: { ...session.ledger, findings: [] } })
+    await panel.publish({ ...session, ledger: { ...session.ledger, items: [], prs: [] } })
     panel.paint()
     later(SETTLED_MS)
     const onScreen = drawn(panel)
-    expect(allOf(onScreen.root).some(n => n.id === 'button all-finds-toggle')).toBe(false)
+    expect(allOf(onScreen.root).some(n => n.id === 'fold press more herdr:local:s1')).toBe(false)
     await panel.publish(session)
     stopStep(panel, share, onScreen.count)
     panel.press('w', onScreen.root)
 
-    expect([...panel.panel.scopes.all.expandedFolds]).toEqual(['all-prs'])
+    expect([...panel.panel.scopes.all.expandedFolds]).toEqual(['left herdr:local:s1'])
   }
 })
 

@@ -85,9 +85,16 @@ function isStatusStop(value: unknown): boolean {
 function isStatusSince(value: unknown): boolean {
   return (
     record(value) &&
-    strings(value, ['title', 'fold']) &&
+    strings(value, ['title', 'fold', 'decidedLabel', 'replyHint']) &&
     typeof value.isOpen === 'boolean' &&
-    list(value.changes, change => record(change) && strings(change, ['id', 'mark', 'color', 'name', 'word']))
+    list(value.changes, change => record(change) && strings(change, ['id', 'mark', 'color', 'name', 'word'])) &&
+    list(
+      value.decided,
+      choice =>
+        record(choice) &&
+        strings(choice, ['id', 'text', 'why', 'key', 'takeBackKey', 'label', 'note']) &&
+        ['disabled', 'isFailure'].every(k => typeof choice[k] === 'boolean'),
+    )
   )
 }
 function isStatusAction(value: unknown): boolean {
@@ -241,6 +248,7 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
           'was',
           'merged',
           'stall',
+          'stallColor',
           'level',
           'branch',
           'jointBeside',

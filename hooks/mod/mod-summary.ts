@@ -1,6 +1,6 @@
 import { localStateFolder } from '../../core/remote/local-provider'
 import { COPY_NO_REPLACE, NOT_CREATED } from '../../core/remote/copy-no-replace'
-import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import {
   pressOutcomeMap,
   removeSessionSummary,

@@ -1,4 +1,4 @@
-import type { PaneHandlers, PaneStatusGoalCtx, StatusTarget } from './pane-context'
+import type { PaneStatusGoalCtx, StatusTarget } from './pane-context'
 import type { KeyAction } from './pane-keys'
 import { DESKTOP_CELL_PT, DESKTOP_HAIR_LINES } from './pane-sizes'
 import { desktopButtonPt, desktopTextPt } from './desktop-metrics'
@@ -11,34 +11,16 @@ import type { GoalBlock } from '../../core/view/status-goal-page'
 import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
 import { isGoalBarShown } from '../../core/view/goal-bar'
 import { paneGoalBar } from './pane-goal-bar'
-import { paneGoalField, uncounted } from './pane-status-goal-field'
-import { GOAL_KEYS_ID, goalKeyPlan, type StatusKey } from '../../core/view/status-keys'
+import { uncounted } from './pane-status-field'
+import type { paneStatusField } from './pane-status-field'
+import { GOAL_FIELD, GOAL_KEYS_ID, goalKeyPlan, goalSubmitLabel, type StatusKey } from '../../core/view/status-keys'
 import type { StatusPage } from '../../core/view/status-page'
 import { WAS_PREFIX } from '../../core/view/status-page'
 import { STALL_GAP, WAS_LEVEL } from '../../core/view/status-page-parts'
 
 /** The goal, its bar and its text field, in the terminal and desktop looks. */
 export function paneStatusGoal(
-  {
-    e,
-    look,
-    release,
-    Box,
-    Text,
-    pal,
-    Input,
-    goalEdit,
-    drafts,
-    listColumns,
-    statusMarkAt,
-    svgCell,
-    desktopBlockWidth,
-    markGlyph,
-    keyRow,
-    fieldKeyRow,
-    terminalKeyCells,
-  }: PaneStatusGoalCtx,
-  handlers: Pick<PaneHandlers, 'editDraft' | 'closeField' | 'sendTyped' | 'sendDraft'>,
+  { look, Box, Text, pal, goalEdit, svgCell, markGlyph, keyRow, terminalKeyCells }: PaneStatusGoalCtx,
   {
     isTypingGoal,
     isBlockSelected,
@@ -53,17 +35,15 @@ export function paneStatusGoal(
   {
     keysRow,
     statusKeys,
+    statusField,
   }: {
     statusKeys: (t: StatusTarget) => KeyAction[]
     keysRow: (id: string, keys: KeyAction[], width: number) => Drawn[]
+    statusField: ReturnType<typeof paneStatusField>
   },
 ) {
-  const { field } = paneGoalField(
-    { e, look, release, Box, Input, drafts, listColumns, statusMarkAt, desktopBlockWidth, fieldKeyRow },
-    handlers,
-    paragraph,
-  )
-
+  const field = (inset: number, page: StatusPage) =>
+    statusField(inset, { id: GOAL_KEYS_ID, placeholder: GOAL_FIELD.placeholder, submit: goalSubmitLabel(page) })
   /** A cell's width in the units a heading measures in: one cell in the terminal, its points on desktop. */
   const markCellWidth = look === 'desktop' ? DESKTOP_CELL_PT : 1
   /** The cells the terminal draws `keys` in on one line, `STALL_GAP` between them, or the points desktop draws them in. */

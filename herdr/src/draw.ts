@@ -25,6 +25,7 @@ import type { BannerView } from '../../core/view/banners'
 import { emptyTab, readingSessionsText, type NextTab } from '../../core/view/empty-tab'
 import { feedbackTone, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { coordinatorSteps } from '../../core/view/session-view'
+import { withoutReviewAsks } from '../../core/view/steps-rows'
 import type { SessionView } from '../../core/view/session-view'
 import { shownGroups } from '../../core/view/shown-groups'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
@@ -44,6 +45,7 @@ import { prRowWaits } from '../../core/view/pr-rows'
 import { openPrViews } from '../../core/view/pr-views'
 import { markOf, settledRowBlock } from './draw-settled'
 import { stepsBlocks } from './draw-steps'
+import { isChoiceId } from '../../core/domain/choices'
 import { GOAL_KEYS_ID, goalSubmitLabel } from '../../core/view/status-keys'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 
@@ -52,7 +54,7 @@ const LOOK = 'herdr'
 
 /**
  * What the drawing reads of the look's state: the tab, the row its cursor is on, what the person unfolded, and the row
- * whose field is open, or `GOAL_KEYS_ID` for the goal's.
+ * whose field is open, or `GOAL_KEYS_ID` for the goal's. `heldRows` are the rows with an open field or a draft.
  */
 export type LookUi = {
   tab: ShownTab
@@ -60,6 +62,7 @@ export type LookUi = {
   optionsShown: string[]
   statusUnfolded: string[]
   typing: string | null
+  heldRows: string[]
 }
 
 /** What one draw of a session shows, from its published file. */
@@ -78,6 +81,10 @@ export type LookScreen = {
   stop: StopScreen | null
   /** Whether the session stopped where Resume can continue, on a host that takes that press from the look. */
   canContinue: boolean
+  /** Whether the session's host takes a reply to a choice the agent made alone. */
+  canChangeChoices: boolean
+  /** Whether the session's host takes Ask again on a PR that waits for a review. */
+  canAskReview: boolean
   /** The banner under the tabs while the session is not signed in, or null. */
   signIn: BannerView | null
   /** Why Codex does not run the inbox's hooks, from the published file, or null when it runs them or did not say. */
@@ -86,7 +93,7 @@ export type LookScreen = {
   pressNote: { text: string; isError: boolean } | null
   /** The session's host stopped reading its presses, which every tab says at its top, or null. */
   pressReading: PressReadingScreen | null
-  /** The session as its host published it, which a coordinator's Status is built from again. */
+  /** The session with the presses the look draws applied, which a coordinator's Status is built from again. */
   session: Session
   /** What the sessions it runs add to each tab, or null for a session that runs none. */
   under: CoordinatorRows | null
@@ -335,23 +342,33 @@ export function tabBlocks(screen: LookScreen, ui: LookUi): Block[] {
 }
 
 /** The session's view, whose steps on a coordinator's page take in what the sessions it runs hold. */
-function withTeamSteps({ view, session, now, under }: LookScreen): SessionView {
+function withTeamSteps({ view, session, now, under }: LookScreen, heldRows: readonly string[]): SessionView {
   if (under === null) return view
   const team = teamUnder(under, session.ledger.overview?.children ?? [])
 
-  return { ...view, steps: coordinatorSteps(view, session, now, team) }
+  return { ...view, steps: coordinatorSteps(view, session, now, team, heldRows) }
+}
+
+/** The view the Status tab draws, with only the presses its host takes on a PR line. */
+function statusViewOf(screen: LookScreen, heldRows: readonly string[]): SessionView {
+  const view = withTeamSteps(screen, heldRows)
+
+  return screen.canAskReview ? view : { ...view, steps: withoutReviewAsks(view.steps) }
 }
 
 function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
   if (ui.tab === 'overview') {
-    const shown = withTeamSteps(screen)
+    const shown = statusViewOf(screen, ui.heldRows)
     const goalField =
       ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null
+    const choiceField = ui.typing !== null && isChoiceId(ui.typing) ? fieldOf(ui.typing, false) : null
     const unread = screen.under?.page.unreadSessions ?? 0
     const page = stepsBlocks(shown, {
       isUnfolded: (id: string) => ui.statusUnfolded.includes(id),
       goalField,
+      choiceField,
       canContinue: screen.canContinue,
+      canChangeChoices: screen.canChangeChoices,
     })
 
     return unread > 0 ? [...page, readingNote(unread)] : page

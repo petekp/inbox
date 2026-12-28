@@ -118,13 +118,18 @@ export function prsEmptyHint(place: string): string {
 export type EmptyTabView = {
   sync: Pick<SessionView['sync'], 'ledger'>
   statusPage: Pick<SessionView['statusPage'], 'isEmpty' | 'goal' | 'canRestoreGoal'>
-  steps: Pick<SessionView['steps'], 'summary' | 'note' | 'needsYou' | 'other'>
+  steps: Pick<SessionView['steps'], 'summary' | 'note' | 'needsYou' | 'notIn' | 'other'>
   prs: Pick<SessionView['prs'], 'gh' | 'refresh'>
 }
 
-/** Whether the Status page has nothing to say: no goal, no work, nothing that needs the person, and no stop. */
+/** Whether the Status page has nothing to say: no goal, no work, nothing that needs the person, no finished work they lack, and no stop. */
 export const isStatusEmpty = ({ statusPage, steps }: Pick<EmptyTabView, 'statusPage' | 'steps'>): boolean =>
-  statusPage.isEmpty && steps.summary === null && steps.note === null && steps.needsYou === null && steps.other === null
+  statusPage.isEmpty &&
+  steps.summary === null &&
+  steps.note === null &&
+  steps.needsYou === null &&
+  steps.notIn === null &&
+  steps.other === null
 
 /**
  * The tab's empty state, or null while it has something to draw. Every look draws what this returns with its one empty

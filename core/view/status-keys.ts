@@ -1,4 +1,5 @@
 import type { PressKind, Tab, UiState } from '../../types'
+import { isChoiceId } from '../domain/choices'
 import type { GoalEdit } from './goal-bar'
 import { UNDO_KEY } from './help'
 import type { ActionEmphasis } from './rows'
@@ -7,17 +8,30 @@ import type { StatusAskRow } from './status-page-parts'
 
 /**
  * A press on the Status page. `show-row` opens the row's tab with that row selected. `type-goal` opens Reply's field for the
- * goal, prefilled with `text`. `remove-goal` removes the goal, and `restore-goal` is its Undo. `toggle-fold` opens
- * a work fold, or shuts it again, in the look that drew it.
- * None sends a message.
+ * goal, prefilled with `text`, and `type-choice` opens it for a choice the agent made alone. `remove-goal` removes the goal, and `restore-goal` is its Undo. `toggle-fold` opens
+ * a work fold, or shuts it again, in the look that drew it. `undo` is Cancel, which takes back a reply to a choice while
+ * its host still holds it.
+ * `pr-ask-review` presses Ask again on the PR's row, and is the only one that sends the agent a message.
  */
 type StatusPress =
   | { action: 'show-row'; tab: Tab; id: string }
   | { action: 'type-goal'; text: string }
+  | { action: 'type-choice'; id: string }
+  | { action: 'undo'; id: string }
   | { action: 'remove-goal' }
   | { action: 'restore-goal' }
   | { action: 'toggle-fold'; foldId: string }
-export type StatusKey = { press: StatusPress; label: string; hotkey: string; kind: PressKind; emphasis: ActionEmphasis }
+  | { action: 'pr-ask-review'; ref: string }
+
+/** `isOut` is set while the key's own press is out. */
+export type StatusKey = {
+  press: StatusPress
+  label: string
+  hotkey: string
+  kind: PressKind
+  emphasis: ActionEmphasis
+  isOut?: true
+}
 
 /** What on the Status page has buttons: the goal or a row. Its id is the selection's. */
 export type StatusKeyTarget = { id: string; keys: StatusKey[] }
@@ -56,7 +70,10 @@ export function statusKeyPlan(row: StatusRow): StatusKey[] {
 
   if (row.kind === 'ask') return [viewRow('needsYou', row.ask.id, VIEW_ASK_LABELS[row.ask.kind])]
 
-  return row.kind === 'link' && row.viewLabel !== null ? [viewRow(row.to.tab, row.to.id, row.viewLabel)] : []
+  if (row.kind !== 'link') return []
+  const view = row.viewLabel === null ? [] : [viewRow(row.to.tab, row.to.id, row.viewLabel)]
+
+  return row.review?.askAgain ? [...view, row.review.askAgain] : view
 }
 
 /** A fold's one key, which each look draws as the fold's line rather than as a button. */
@@ -109,6 +126,9 @@ export function goalKeyPlan(page: Pick<StatusPage, 'goal' | 'canRestoreGoal' | '
     REMOVE_GOAL,
   ]
 }
+
+/** Whether `id`'s text field is on the Status page: the goal's, or a choice's. */
+export const isStatusField = (id: string): boolean => id === GOAL_KEYS_ID || isChoiceId(id)
 
 /** The goal's text field's placeholder. */
 export const GOAL_FIELD = { placeholder: 'An outcome to work toward' } as const

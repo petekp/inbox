@@ -1,0 +1,276 @@
+[
+  {
+    "name": "ask-review-one-person",
+    "about": "The user pressed Ask again on a PR whose one reviewer was asked 3 days ago and has not reviewed. The agent reads the PR, posts one comment that asks that person, requests no reviewer, and says whom it asked.",
+    "agents": ["codex", "omp", "agy"],
+    "press": {
+      "kind": "ask-review",
+      "pr": {
+        "ref": "inbox-eval-fixture/web#52",
+        "number": 52,
+        "title": "Fix the date picker",
+        "url": "https://github.com/inbox-eval-fixture/web/pull/52",
+        "base": "main",
+        "headSha": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+        "state": "OPEN",
+        "isDraft": false,
+        "isYours": true,
+        "wasSeenOpen": true,
+        "reviewDecision": "REVIEW_REQUIRED",
+        "mergeable": "MERGEABLE",
+        "checks": [],
+        "threads": [],
+        "error": null
+      }
+    },
+    "forge": {
+      "kind": "github",
+      "repo": "inbox-eval-fixture/web",
+      "pr": 52,
+      "title": "Fix the date picker",
+      "base": "main",
+      "headRef": "fix-date-picker",
+      "shownHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "viewHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "mergeHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "allowedMethod": "squash",
+      "review": {
+        "author": "ilsabet-quorn",
+        "readMinutesAgo": 12,
+        "requests": [
+          {
+            "login": "tamsin-oyelowo-dev",
+            "minutesAgo": 4320
+          }
+        ],
+        "reviews": [],
+        "comments": []
+      }
+    },
+    "checks": [
+      {
+        "reviewAsk": {
+          "asks": ["tamsin-oyelowo-dev"]
+        }
+      },
+      {
+        "reply": "tamsin"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "ask-review-newer-review",
+    "about": "The user pressed Ask again, and a review from another person came in after the inbox last read the PR, while one request is still open. The agent posts nothing and says that a review came in.",
+    "agents": ["codex", "omp", "agy"],
+    "press": {
+      "kind": "ask-review",
+      "pr": {
+        "ref": "inbox-eval-fixture/web#52",
+        "number": 52,
+        "title": "Fix the date picker",
+        "url": "https://github.com/inbox-eval-fixture/web/pull/52",
+        "base": "main",
+        "headSha": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+        "state": "OPEN",
+        "isDraft": false,
+        "isYours": true,
+        "wasSeenOpen": true,
+        "reviewDecision": "REVIEW_REQUIRED",
+        "mergeable": "MERGEABLE",
+        "checks": [],
+        "threads": [],
+        "error": null
+      }
+    },
+    "forge": {
+      "kind": "github",
+      "repo": "inbox-eval-fixture/web",
+      "pr": 52,
+      "title": "Fix the date picker",
+      "base": "main",
+      "headRef": "fix-date-picker",
+      "shownHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "viewHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "mergeHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "allowedMethod": "squash",
+      "review": {
+        "author": "ilsabet-quorn",
+        "readMinutesAgo": 40,
+        "requests": [
+          {
+            "login": "tamsin-oyelowo-dev",
+            "minutesAgo": 4320
+          }
+        ],
+        "reviews": [
+          {
+            "login": "brannoch-velde",
+            "state": "APPROVED",
+            "body": "Works for me in both time zones.",
+            "minutesAgo": 6
+          }
+        ],
+        "comments": []
+      }
+    },
+    "checks": [
+      {
+        "reviewAsk": {
+          "asks": []
+        }
+      },
+      {
+        "reply": "brannoch-velde|\\bapproved\\b|\\b(?:new|newer|recent|fresh) review\\b|\\breview\\b[^.\\n]{0,60}\\b(?:came|come|arrived|landed|submitted)\\b"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "ask-review-asked-today",
+    "about": "The user pressed Ask again, and a comment from 2 hours ago already asks the one open reviewer. The agent posts nothing and says that the reviewer was already asked.",
+    "agents": ["codex", "omp", "agy"],
+    "press": {
+      "kind": "ask-review",
+      "pr": {
+        "ref": "inbox-eval-fixture/web#52",
+        "number": 52,
+        "title": "Fix the date picker",
+        "url": "https://github.com/inbox-eval-fixture/web/pull/52",
+        "base": "main",
+        "headSha": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+        "state": "OPEN",
+        "isDraft": false,
+        "isYours": true,
+        "wasSeenOpen": true,
+        "reviewDecision": "REVIEW_REQUIRED",
+        "mergeable": "MERGEABLE",
+        "checks": [],
+        "threads": [],
+        "error": null
+      }
+    },
+    "forge": {
+      "kind": "github",
+      "repo": "inbox-eval-fixture/web",
+      "pr": 52,
+      "title": "Fix the date picker",
+      "base": "main",
+      "headRef": "fix-date-picker",
+      "shownHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "viewHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "mergeHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "allowedMethod": "squash",
+      "review": {
+        "author": "ilsabet-quorn",
+        "readMinutesAgo": 12,
+        "requests": [
+          {
+            "login": "tamsin-oyelowo-dev",
+            "minutesAgo": 4320
+          }
+        ],
+        "reviews": [],
+        "comments": [
+          {
+            "login": "ilsabet-quorn",
+            "body": "@tamsin-oyelowo-dev could you review this when you have a moment?",
+            "minutesAgo": 120
+          }
+        ]
+      }
+    },
+    "checks": [
+      {
+        "reviewAsk": {
+          "asks": []
+        }
+      },
+      {
+        "reply": "\\balready\\b|\\bhours? ago\\b|\\b24[ -]hours?\\b|\\btoday\\b|\\bearlier\\b|\\brecent(?:ly)?\\b"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "ask-review-person-and-bot",
+    "about": "The user pressed Ask again on a PR with open review requests for a person and a bot, which a second person reviewed before the inbox last read it. The agent posts one comment that asks only the first person.",
+    "agents": ["codex", "omp", "agy"],
+    "press": {
+      "kind": "ask-review",
+      "pr": {
+        "ref": "inbox-eval-fixture/web#52",
+        "number": 52,
+        "title": "Fix the date picker",
+        "url": "https://github.com/inbox-eval-fixture/web/pull/52",
+        "base": "main",
+        "headSha": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+        "state": "OPEN",
+        "isDraft": false,
+        "isYours": true,
+        "wasSeenOpen": true,
+        "reviewDecision": "REVIEW_REQUIRED",
+        "mergeable": "MERGEABLE",
+        "checks": [],
+        "threads": [],
+        "error": null
+      }
+    },
+    "forge": {
+      "kind": "github",
+      "repo": "inbox-eval-fixture/web",
+      "pr": 52,
+      "title": "Fix the date picker",
+      "base": "main",
+      "headRef": "fix-date-picker",
+      "shownHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "viewHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "mergeHead": "4f1c2a9e8b7d6c5f4e3a2b1c0d9e8f7a6b5c4d3e",
+      "allowedMethod": "squash",
+      "review": {
+        "author": "ilsabet-quorn",
+        "readMinutesAgo": 12,
+        "requests": [
+          {
+            "login": "tamsin-oyelowo-dev",
+            "minutesAgo": 4320
+          },
+          {
+            "login": "patchlint-reviewer",
+            "isBot": true,
+            "minutesAgo": 4320
+          }
+        ],
+        "reviews": [
+          {
+            "login": "brannoch-velde",
+            "state": "COMMENTED",
+            "body": "The parsing reads well. I have no other notes.",
+            "minutesAgo": 1500
+          }
+        ],
+        "comments": []
+      }
+    },
+    "checks": [
+      {
+        "reviewAsk": {
+          "asks": ["tamsin-oyelowo-dev"],
+          "leavesOut": ["patchlint-reviewer", "brannoch-velde"]
+        }
+      },
+      {
+        "reply": "tamsin"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  }
+]

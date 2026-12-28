@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import type { RowPress } from '../../core/domain/presses'
 import { pressFileText } from '../../core/remote/herdr-press-write'
-import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { NO_HOLDS } from '../../core/view/timing'
 import { createInbox } from '../src/host'
 import { updateState } from '../src/state'

@@ -8,7 +8,7 @@ import { toneColors } from '../../core/view/tones'
 import type { ToneName } from '../../core/view/tones'
 import { parseInline } from '../../core/view/inline'
 import { FINDING_GROUPS } from '../../core/view/help'
-import { LEGACY_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { LEGACY_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import {
   ROW_COPY,
   allRows,

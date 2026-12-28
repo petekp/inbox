@@ -10,7 +10,7 @@ import { openPanel } from './gpui-stand-in'
 
 const CLAUDE_CODE = { program: { name: 'Claude Code', shell: false }, state: 'live', report: { app: 'claude-code' } }
 
-test("drawAllScreen lists a coordinator's asks once, under its name, and folds PRs, Finds and Quiet by default", async () => {
+test("drawAllScreen lists a coordinator's asks once, under its goal, with no Finds, and a quiet project on one line", () => {
   const now = 1_700_000_000_000
   const askRow = {
     key: 'herdr:local:active/a1',
@@ -60,6 +60,9 @@ test("drawAllScreen lists a coordinator's asks once, under its name, and folds P
           shownAgent: null,
           host: 'local',
           project: null,
+          repo: null,
+          steps: [],
+          writtenAt: now,
           depth: 0,
           isUnread: false,
           role: 'coordinator',
@@ -79,6 +82,9 @@ test("drawAllScreen lists a coordinator's asks once, under its name, and folds P
           shownAgent: null,
           host: 'local',
           project: null,
+          repo: null,
+          steps: [],
+          writtenAt: now,
           depth: 0,
           isUnread: false,
           role: 'standalone',
@@ -138,50 +144,20 @@ test("drawAllScreen lists a coordinator's asks once, under its name, and folds P
     chips: [],
   }
 
-  const collapsed = drawAllScreen({
+  const drawn = drawAllScreen({
     view,
     selectedKey: null,
     expandedFolds: new Set(),
     clock: new RowClock(now),
     lookup: () => undefined,
   })
+  const idsOf = (id: string) => drawn.blocks.filter(b => b.id === id)
 
-  expect(collapsed.blocks.some(b => b.id === 'scoped:herdr:local:active/a1')).toBe(true)
-  expect(collapsed.blocks.some(b => b.id === 'scoped-status-ask herdr:local:active/a1')).toBe(false)
-  expect(collapsed.blocks.some(b => b.id === 'scoped-node herdr:local:active')).toBe(true)
-  expect(collapsed.blocks.find(b => b.id === 'all-prs')).toMatchObject({ kind: 'heading', text: 'PRs', count: 1 })
-  expect(collapsed.blocks.find(b => b.id === 'all-finds')).toMatchObject({ kind: 'heading', text: 'Finds', count: 1 })
-  expect(collapsed.blocks.find(b => b.id === 'scoped-quiet')).toMatchObject({
-    kind: 'heading',
-    text: 'Quiet',
-    count: 1,
-  })
-  expect(collapsed.blocks.some(b => b.id === 'scoped:herdr:local:active/pr:owner/repo#42')).toBe(false)
-  expect(collapsed.blocks.some(b => b.id === 'scoped:herdr:local:active/f1')).toBe(false)
-  expect(collapsed.blocks.some(b => b.id === 'scoped-node herdr:local:quiet')).toBe(false)
-
-  const expanded = drawAllScreen({
-    view,
-    selectedKey: null,
-    expandedFolds: new Set(['all-prs', 'all-finds', 'scoped-quiet']),
-    clock: new RowClock(now),
-    lookup: () => undefined,
-  })
-  expect(expanded.blocks.some(b => b.id === 'scoped:herdr:local:active/pr:owner/repo#42')).toBe(true)
-  expect(expanded.blocks.some(b => b.id === 'scoped:herdr:local:active/f1')).toBe(true)
-  expect(expanded.blocks.some(b => b.id === 'scoped-node herdr:local:quiet')).toBe(true)
-
-  const panel = await openPanel()
-  const prsHeading = collapsed.blocks.find(b => b.id === 'all-prs')
-  const findsHeading = collapsed.blocks.find(b => b.id === 'all-finds')
-  expect(prsHeading?.kind === 'heading').toBe(true)
-  expect(findsHeading?.kind === 'heading').toBe(true)
-  if (prsHeading?.kind !== 'heading' || !prsHeading.buttons[0]) throw new Error('Missing prsHeading button')
-  panel.panel.scopes.all.handleButton(prsHeading.buttons[0], panel.panel.scopes.all.drawn, panel.cx as never)
-  if (findsHeading?.kind !== 'heading' || !findsHeading.buttons[0]) throw new Error('Missing findsHeading button')
-  panel.panel.scopes.all.handleButton(findsHeading.buttons[0], panel.panel.scopes.all.drawn, panel.cx as never)
-  expect(panel.panel.scopes.all.expandedFolds.has('all-prs')).toBe(true)
-  expect(panel.panel.scopes.all.expandedFolds.has('all-finds')).toBe(true)
+  expect(idsOf('scoped:herdr:local:active/a1')).toHaveLength(1)
+  expect(idsOf('scoped:herdr:local:active/f1')).toEqual([])
+  expect(idsOf('goal herdr:local:active')).toMatchObject([{ kind: 'goal', text: 'Ship UI polish' }])
+  expect(idsOf('project herdr:local:active')).toMatchObject([{ kind: 'project' }])
+  expect(idsOf('project herdr:local:quiet')).toMatchObject([{ kind: 'work', name: 'Quiet session' }])
 })
 
 test('HerdrProvider resolves named single-session tab ahead of stale OSC title, keeps it beside a shell split, and falls back on tabs shared with a session or another agent', () => {
@@ -277,6 +253,9 @@ test('Quiet status fold collapses idle sessions behind Quiet N and toggles via s
           shownAgent: null,
           host: 'local',
           project: null,
+          repo: null,
+          steps: [],
+          writtenAt: now,
           depth: 0,
           role: 'coordinator',
           hasCoordinatorLabel: true,
@@ -296,6 +275,9 @@ test('Quiet status fold collapses idle sessions behind Quiet N and toggles via s
           shownAgent: null,
           host: 'local',
           project: null,
+          repo: null,
+          steps: [],
+          writtenAt: now,
           depth: 0,
           role: 'standalone',
           state: 'idle',

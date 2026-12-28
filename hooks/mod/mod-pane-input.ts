@@ -10,7 +10,8 @@ import type { Mod } from './mod-ports'
 import { currentOwner } from './mod-sessions'
 import { paneState } from './mod-state'
 import { type Action, openFields } from '../pane/pane-keys'
-import { collapsedOf, isGuardedPress, openRowOf, selectRestored } from '../../core/view/ui-controller-selection'
+import { selectRestored } from '../../core/view/ui-controller-restored'
+import { collapsedOf, isGuardedPress, openRowOf } from '../../core/view/ui-controller-selection'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 
 type PaneInputCalls = Pick<

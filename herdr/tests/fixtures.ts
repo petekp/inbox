@@ -8,6 +8,7 @@ import type { ShownTab } from '../../core/view/tabs'
 import { applyPrPress } from '../../core/view/pr-tab'
 import { tabBlocks } from '../src/draw'
 import type { LookScreen, LookUi } from '../src/draw'
+import type { Effect } from '../../core/view/press-reducer'
 import type { Block } from '../src/blocks'
 import type { HeldRead } from '../src/reads'
 import { readView } from '../src/screen'
@@ -48,6 +49,8 @@ export function demoScreen(sample = readSample()): LookScreen {
     isSendHeld: false,
     stop: null,
     canContinue: true,
+    canChangeChoices: true,
+    canAskReview: true,
     signIn: null,
     hooksTrust: null,
     pressNote: null,
@@ -61,7 +64,7 @@ export const lookPresses = (read: HeldRead | null, holds: Holds = { ...NO_HOLDS,
   now,
   view: read?.is === 'read' ? readView(read, now, holds, {}, null) : null,
   shownSince: holds.shownSince,
-  queue: { outs: [], lines: {}, copies: new CommandCopies() },
+  queue: { outs: [], shown: [], lines: {}, copies: new CommandCopies() },
 })
 
 export const uiOn = (tab: ShownTab, changes: Partial<LookUi> = {}): LookUi => ({
@@ -70,6 +73,7 @@ export const uiOn = (tab: ShownTab, changes: Partial<LookUi> = {}): LookUi => ({
   optionsShown: [],
   statusUnfolded: [],
   typing: null,
+  heldRows: [],
   ...changes,
 })
 
@@ -137,7 +141,14 @@ export function withQuestion(
   return { ...s, ledger: { ...s.ledger, items: s.ledger.items.map(i => (i.id === id ? { ...i, ...fields } : i)) } }
 }
 
-export function outOn(open: Block[], rowId: string, action: string, label: string, kind: PressKind): Block[] {
+export function outOn(
+  open: Block[],
+  rowId: string,
+  action: string,
+  label: string,
+  kind: PressKind,
+  effects: readonly Effect[] = [],
+): Block[] {
   const out = {
     pressId: 'p5',
     sender: 'session' as const,
@@ -147,7 +158,7 @@ export function outOn(open: Block[], rowId: string, action: string, label: strin
     action,
     kind,
     label,
-    pending: unshownPressFeedback(kind, [], NOW),
+    pending: unshownPressFeedback(kind, effects, NOW),
     result: null,
     machine: null,
   }

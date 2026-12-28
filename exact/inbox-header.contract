@@ -45,6 +45,8 @@ component InboxHeader
     waits: bool
     banners: HostBanner[]
     busy: bool
+    submittedKey: string
+    isSendingRow: bool
     onAction: action
     connection: string
     canRetry: bool
@@ -82,4 +84,4 @@ component InboxHeader
             ErrorBanner(text=receiptError, testId="")
         for banner in visibleBanners key=banner.id
           column animation=rowPanelEntry(reduced, arriving.includes(banner.id), waits) -exact-exit-animation=rowExit(reduced)
-            ActionBanner(tone=banner.tone, title=banner.title, body=banner.body, label=(banner.key != "" ? banner.label : ""), disabled=(banner.disabled or readOnly), held=busy, testId="", onPress=onAction(banner.key, false, "session", banner.label))
+            ActionBanner(tone=banner.tone, title=banner.title, body=banner.body, label=(banner.key != "" ? banner.label : ""), disabled=(banner.disabled or readOnly or (isSendingRow and banner.key == submittedKey)), held=busy, testId="", onPress=onAction(banner.key, false, "session", banner.label))

@@ -1,4 +1,5 @@
 import { HEAD_GAP_PT, ITEM_GAP_PT, LIST_GAP_PT, SECTION_GAP_PT } from '../../core/view/layout'
+import { CHOICE_FIELD } from '../../core/view/choice-reply'
 import { deliveryLabel } from '../../core/view/rows'
 import { statusRowPads } from '../../core/view/status-gaps'
 import { statusKeyPlan, toggleFold } from '../../core/view/status-keys'
@@ -6,6 +7,7 @@ import type { StatusKey } from '../../core/view/status-keys'
 import { WAS_PREFIX } from '../../core/view/status-page'
 import type { StatusRow } from '../../core/view/status-page'
 import { mergedLine, nameLevelOf, textLevelOf } from '../../core/view/status-page-parts'
+import { prMarkId } from '../../core/view/pr-rows'
 import { looseAskKeys } from '../../core/view/steps-keys'
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
 import { CHANGE_WORD_GAP, isNoteOpen } from '../../core/view/steps-note'
@@ -13,6 +15,7 @@ import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUE_LABEL, CONTINUED_LABEL } from '../../core/view/steps-summary'
 import type { Tab } from '../../types'
 import type { Result } from '../app.contract'
+import type { ChoiceKeys } from './choice-keys'
 import { toneColor } from './row-view'
 
 type Inbox = Result<'loadInbox'>
@@ -24,14 +27,14 @@ type StepsProjection = Pick<Inbox, 'statusSummary' | 'statusStop' | 'statusSince
 export const NO_STEPS: Omit<StepsProjection, 'statusRows'> = {
   statusSummary: '',
   statusStop: { key: '', label: '', sentLabel: '', isSent: false, disabled: true, note: '', isFailure: false },
-  statusSince: { title: '', isOpen: false, fold: '', changes: [] },
+  statusSince: { title: '', isOpen: false, fold: '', changes: [], decidedLabel: '', replyHint: '', decided: [] },
 }
 
 /** The client's name for each row tab, as its address and `Place.tab` hold it. */
 const CLIENT_TABS: Record<Tab, string> = { needsYou: 'asks', findings: 'findings', prs: 'prs' }
 
 const targetOf = (press: StatusKey['press']): string =>
-  'foldId' in press ? press.foldId : 'id' in press ? press.id : ''
+  'foldId' in press ? press.foldId : 'ref' in press ? prMarkId(press.ref) : 'id' in press ? press.id : ''
 
 export const statusAction = ({ press, label, emphasis }: StatusKey): Inbox['statusActions'][number] => ({
   key: '',
@@ -58,6 +61,7 @@ const line = (id: string, title: string, values: Partial<Line> = {}): Line => ({
   was: '',
   merged: '',
   stall: '',
+  stallColor: '',
   level: 'muted',
   isMutedName: false,
   owner: '',
@@ -104,6 +108,7 @@ function rowLine(r: StatusRow): Line {
       depth: r.depth,
       isMutedName: r.kind === 'link',
       stall: r.kind === 'link' ? (r.state?.text ?? '') : '',
+      stallColor: r.kind === 'link' && r.state?.tone === 'error' ? toneColor('error') : '',
       detail: r.kind === 'ask' ? (r.from ?? '') : '',
       mark: r.mark,
       color: toneColor(r.tone),
@@ -181,7 +186,7 @@ function placedRows(page: StepsPage, isUnfolded: IsUnfolded): Placed[] {
   ]
   const partOf = (id: string, text: string | null): Placed =>
     placed({ kind: 'part', id, text, description: null, depth: 0 })
-  const { steps, done, needsYou, other } = page
+  const { steps, done, needsYou, notIn, other } = page
 
   return [
     ...steps.flatMap(s => [
@@ -208,6 +213,7 @@ function placedRows(page: StepsPage, isUnfolded: IsUnfolded): Placed[] {
           ...rowsOf(needsYou.rows),
         ]
       : []),
+    ...(notIn ? [partOf('not-in', notIn.text), ...rowsOf(notIn.rows)] : []),
     ...(other ? [partOf('other-work', other.text), ...rowsOf(other.rows), ...other.folds.flatMap(foldOf)] : []),
   ]
 }
@@ -233,11 +239,28 @@ function stepLines(page: StepsPage, isUnfolded: IsUnfolded): Line[] {
   })
 }
 
-/** What Status shows under the goal's bar. `resume` is the press that tells the agent to continue, or null when its host takes none. */
+/** `l` with its Ask again as a press on its PR's row, which `askKeys` holds the key of. */
+const withAskKey = (l: Line, askKeys: ReadonlyMap<string, string>): Line => ({
+  ...l,
+  actions: l.actions.map(a => {
+    if (a.action !== 'pr-ask-review') return a
+    const key = askKeys.get(a.target) ?? ''
+
+    return { ...a, action: 'press', key, disabled: key === '' }
+  }),
+})
+
+/**
+ * What Status shows under the goal's bar. `resume` is the press that tells the agent to continue, or null when its host
+ * takes none. `choiceKeys` holds the presses of each choice the agent made alone, for a host that takes them, and
+ * `askKeys` the key of each PR's Ask again, by the PR's row.
+ */
 export function projectSteps(
   page: StepsPage,
   isUnfolded: IsUnfolded,
   resume: { key: string; disabled: boolean } | null,
+  choiceKeys: ReadonlyMap<string, ChoiceKeys> = new Map(),
+  askKeys: ReadonlyMap<string, string> = new Map(),
 ): StepsProjection {
   const { summary, stop, note } = page
   const canContinue = stop?.canContinue === true && resume !== null
@@ -267,8 +290,26 @@ export function projectSteps(
             name,
             word: word === null ? '' : `${CHANGE_WORD_GAP}${word}`,
           })),
+          decidedLabel: note.decidedTitle ?? '',
+          replyHint: CHOICE_FIELD.placeholder,
+          decided: note.decided.map(({ id, text, why, reply }) => {
+            const { key, takeBackKey } = choiceKeys.get(id) ?? { key: '', takeBackKey: '' }
+
+            return {
+              id,
+              text,
+              why: why ?? '',
+              key,
+              takeBackKey,
+              label: key === '' ? '' : (reply.key?.label ?? ''),
+              command: key === '' ? '' : reply.key?.press.action === 'undo' ? 'undo' : 'reply',
+              disabled: key === '',
+              note: reply.result?.text ?? '',
+              isFailure: reply.result?.tone === 'error',
+            }
+          }),
         }
       : NO_STEPS.statusSince,
-    statusRows: stepLines(page, isUnfolded),
+    statusRows: stepLines(page, isUnfolded).map(l => withAskKey(l, askKeys)),
   }
 }

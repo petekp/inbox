@@ -4,7 +4,6 @@ import { AGENT_NAMES, agentNameOfApp } from '../core/domain/client-features'
 import { sessionKeyOf, type SessionSummary, type SummaryAsk } from '../core/domain/session-tree'
 import { DOT } from '../core/view/rows'
 import { rowFrom, rowFromText } from '../core/view/scoped-from'
-import { groupScopedAsks, scopedRowSource } from '../core/view/scoped-groups'
 import { buildScopedView, type ScopedView } from '../core/view/scoped-view'
 
 const ask = (id: string, at: number): SummaryAsk => ({
@@ -65,22 +64,6 @@ describe('the agent label on pages of several sessions', () => {
       ['coord', 'Claude'],
       ['elsewhere', 'Codex'],
     ])
-  })
-
-  test('a row in its coordinator’s card names the delegate and its agent, and leaves out the coordinator', () => {
-    const coord = session('Coordinator', 'Claude', { role: 'coordinator' })
-    const child = session('Worker', 'Codex', { role: 'delegate', explicitParentKey: coord.sessionKey })
-    const scope = { kind: 'all' } as const
-    const view = buildScopedView({ summaries: [coord, child], scope })
-    const [group] = groupScopedAsks(view.asks, scope)
-    if (!group) throw new Error('no ask group')
-    const source = (name: string) => {
-      const row = group.rows.find(r => r.sessionName === name)
-      if (!row) throw new Error(`no row for ${name}`)
-      return scopedRowSource(row, group)
-    }
-    expect(source('Worker')).toBe('Worker · Codex')
-    expect(source('Coordinator')).toBe('Claude')
   })
 
   test('an open row’s From line takes the title of its session’s Status, else its name, then the agent and machine that differ', () => {

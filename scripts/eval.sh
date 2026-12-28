@@ -35,12 +35,12 @@
 # model and status suites, agy's inbox model runs through the agy host's own acpAsk, as docs/agent-suite.md says.
 #
 # Usage: ./scripts/eval.sh [--suite model|agent|status] [--agent claude|codex|omp|agy|both|all] [--preflight]
-#                          [--dry-run] [--max-calls N]
+#                          [--dry-run] [--max-calls N] [--parallel N]
 #                          [--claude-model opus|haiku|...] [--omp-model provider/model] [--agy-model model]
 #                          [--runs N] [--case name,name] [--out results.json]
 #                          [--with first-results.json]
 #        ./scripts/eval.sh --suite status [--agent claude|codex|agy|both|all] [--runs N] [--replay name,name]
-#                          [--dry-run] [--max-calls N]
+#                          [--dry-run] [--max-calls N] [--parallel N]
 #                          [--judge] [--out results.json]
 #        ./scripts/eval.sh --suite status --judge-saved results.json [--unjudged] [--agent ...] [--replay ...]
 #        ./scripts/eval.sh --suite status --judge-pages folder [--judge-set 1|2] [--case page,page] [--runs N]
@@ -68,6 +68,8 @@
 # Runs default to 8 for the model suite and 5 for the agent suite.
 # --dry-run prints the planned calls and exits 0 without checking auth, CLIs, or preflights.
 # --max-calls stops launching new calls once the reserved budget is reached, exiting 2 if runs remain ungraded.
+# --parallel sets how many runs of the agent or Status suite go at once. It defaults to 6. Lower it when the account
+# limits its calls per minute, which shows as calls that take a minute or time out.
 # --regrade <model|agent|status> [--mode exact|migrate] <results.json>... regrades saved receipts offline with no
 # model calls and no CLI/auth checks, printing a flip report (pass->fail, fail->pass, changed, unchanged,
 # not-regradable). --mode exact (default) requires clean receipts, matching model-input hashes, complete expected runs

@@ -51,8 +51,8 @@ export function pageText(text: string, room: number, maxLines: number, paint: (t
 const GLUE = '\uE000'
 
 /**
- * One row of the Status's list: a mark and its name wrapped after it, with its stall word after `STALL_GAP` in the
- * muted on the line of the name's last word. Then where it stands, dim.
+ * One row of the Status's list: a mark and its name wrapped after it, with its stall word after `STALL_GAP` in its
+ * tone on the line of the name's last word. Then where it stands, dim.
  */
 export function pageLine(
   d: Draw,
@@ -100,15 +100,16 @@ function stalledName(
     lineCount: l => wrapped(l).flat().length,
   })
   const [nameLines = [], stallLines = []] = wrapped(line)
+  const stallPaint = (t: string) => (stall.tone === 'error' ? s.tone('error', t) : s.dim(t))
   const plain = (l: string) => l.replaceAll(GLUE, ' ')
 
   return [
     ...nameLines.map(l =>
       l.endsWith(tail)
-        ? namePaint(plain(l.slice(0, -tail.length))) + s.dim(STALL_GAP) + s.dim(stall.text)
+        ? namePaint(plain(l.slice(0, -tail.length))) + s.dim(STALL_GAP) + stallPaint(stall.text)
         : namePaint(plain(l)),
     ),
-    ...stallLines.map(l => s.dim(plain(l))),
+    ...stallLines.map(l => stallPaint(plain(l))),
   ]
 }
 
@@ -187,6 +188,7 @@ export function pageButtonLines(
     isRecommended: false,
     isFollowUp: false,
     ...(k.emphasis === 'quiet' ? { isQuiet: true } : {}),
+    ...(k.isOut ? { isOut: true } : {}),
   }))
   const focus = isSelected ? pageFocus(target, d.ui) : -1
   const focused = focus < target.keys.length ? focus : -1

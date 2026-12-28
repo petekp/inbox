@@ -14,7 +14,7 @@ import type { ScreenTab } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
 import type { GitPlace } from '../domain/gh'
 import { linkedPrs, sessionPrs } from '../domain/pr-fetch'
-import { openTurn } from '../domain/presence'
+import { lastHereOf, openTurn } from '../domain/presence'
 import { isDismissed } from '../view/pr-views'
 import { withDismissedPrsNamed, withPrsAskedBack } from '../view/pr-asked-back'
 import { withArrival, withUnconfirmed } from '../view/press-reducer'
@@ -222,20 +222,22 @@ export function turnEnded<S extends Session>(s: S, at: number | null, clock?: nu
 
   return {
     ...s,
-    lastActions: endedAt === undefined ? s.lastActions : repliedAtTurnEnd(s.lastActions, s.presence, endedAt),
+    lastActions: endedAt === undefined ? s.lastActions : repliedAtTurnEnd(s.lastActions, s.presence, endedAt, how),
     presence: { ...s.presence, isTurnRunning: false, turnStartedAt: null, lastReplyAt, ...end },
   }
 }
 
 /**
  * Notes that the person sent `text`, a message they typed, at `at`. A host never calls it for one a press sent. One that
- * another agent typed into the session through Herdr is not the person's, so it changes nothing. The rows that settled
+ * another agent typed into the session through Herdr is not the person's, so it changes nothing. A choice the agent made
+ * since the person was last here stays unseen, since an open Status does not show that they read it. The rows that settled
  * before it fold, as `core/view/timing.ts:isSettledInPlace` says.
  */
 export function messageTyped<S extends Session>(s: S, at: number, text: string): S {
   if (isAgentMessage(text)) return s
   const look = s.ledger.overview?.look ?? null
-  const here = personHere(look === null ? s : noteShown(s, look.startedAt, at), at)
+  const hereBefore = lastHereOf(s)?.at ?? -Infinity
+  const here = personHere(look === null ? s : noteShown(s, look.startedAt, at, hereBefore), at)
 
   return { ...here, presence: { ...here.presence, lastTypedMessageAt: at } }
 }

@@ -296,12 +296,12 @@ export function workedOut(f: StrokeFades, b: Block, passes: Column[], feeds: Col
 
 /**
  * The columns a parent that stays runs down to rows that leave, once its own form has lost them, as a fold shuts: those
- * the next block, while it leaves, runs in under the parent's mark. A card's header has no mark, so the column
- * starts under the header.
+ * the next block, while it leaves, runs in under the parent's mark. A project's name has no mark, so no column
+ * starts there.
  */
 export function feedsOf(blocks: Block[], moves: StrokeMove[]): Column[][] {
   return blocks.map((b, i) => {
-    if (b.kind === 'card' || moves[i]?.isMoving || moves[i]?.isGone) return []
+    if (b.kind === 'project' || moves[i]?.isMoving || moves[i]?.isGone) return []
     let next = i + 1
     while (moves[next]?.isGone === true) next++
     const below = blocks[next]

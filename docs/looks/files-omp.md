@@ -39,6 +39,7 @@ Part of [the look map](../looks.md#files).
 | `omp/src/panel-draw.ts` | omp adapter. Draws a line with its marks and buttons, a banner in its box, and the Herdr install question's answers under its banner. |
 | `omp/src/panel-page.ts` | omp adapter. Draws the Status page's rows: the columns they sit at, the tree, stall words, rules and buttons. |
 | `omp/src/panel-goal.ts` | omp adapter. Draws the Status page's goal section: its heading and buttons, the goal's text or its text field, the bar and the Prev line. |
+| `omp/src/panel-status-field.ts` | omp adapter. Draws the Status page's text field, for the goal and for a reply to a choice. |
 | `omp/src/panel-steps.ts` | omp adapter. The Status page's summary, continue button, note, steps, folds and other parts, in the shared order. |
 | `omp/src/panel-tabs.ts` | omp adapter. The tab bar, the footer, which names y and q while the Herdr install question asks, and scrolling. |
 | `omp/src/controller.ts` | omp adapter. The open panel: the cached screen, the controller state, the commands it runs, and the one wake timer `nextWakeAt` sets. |

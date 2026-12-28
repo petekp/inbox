@@ -30,8 +30,8 @@ const NEW_CLOSED_ROWS = 2
 /** Where a row under a subject sits in its tree: `last` ends the line that ties the rows to the subject. */
 export type StatusBranch = 'mid' | 'last'
 
-/** The muted words after a row's name: how long a subject has been idle, as "idle 2d", or where a linked PR stands. */
-export type StatusStall = { text: string; tone: 'muted' }
+/** The words after a row's name: how long a subject has been idle, as "idle 2d", or where a linked PR stands. An error is why a press on it failed. */
+export type StatusStall = { text: string; tone: 'muted' | 'error' }
 
 /**
  * One line of the Status's list, in the order to draw it. Each look lays out the parts; none chooses them. A subject

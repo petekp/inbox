@@ -11,7 +11,7 @@ import { buttonsEl, fadeEl, lineEl, lineEndButtonEls, markEl, nestedEl, slidEl }
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { swapPartFade } from './block-swap'
 import type { StatusPart } from './block-swap'
-import { fillOf, fillPadOf } from './paint-frame'
+import { FILL_PAD, ROW_FILL } from './paint-frame'
 import { stepTintOf } from './paint-title-tint'
 import { ruleLine } from './paint-notes'
 import { pageArrowEl } from './paint-chevron'
@@ -94,7 +94,7 @@ export function labelEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isIner
     .max_w_full()
     .gap(CONTROL_GAP)
     .items_center()
-    .children(lineEndButtonEls(b.buttons, p, isInert || areButtonsLeaving, fillPadOf(b, p)))
+    .children(lineEndButtonEls(b.buttons, p, isInert || areButtonsLeaving, FILL_PAD))
 
   if (b.opens !== undefined) return sessionLabelEl(b, b.opens, buttons, p, isInert)
   const isNameCut = p.isNarrow && b.isNameCut === true
@@ -126,7 +126,7 @@ function sessionLabelEl(
   isInert: boolean,
 ): Element {
   const { t } = p
-  const fill = fillOf(b, p)
+  const fill = ROW_FILL
   const line = h_flex()
     .id(`open ${b.id}`)
     .flex_1()
@@ -213,13 +213,13 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
       ? [nameEl, ...textEls]
       : [
           sessionLinkEl(
-            fillReachEl(v_flex().id(`open ${s.id}`), fillPadOf(s, p))
+            fillReachEl(v_flex().id(`open ${s.id}`), FILL_PAD)
               .child(nameEl.child(pageArrowEl(t.muted).ml(SMALL_GAP)))
               .children(textEls),
             { key: s.opens, line: s.id },
             p,
             isInert,
-          ).rounded(fillOf(s, p).radius),
+          ).rounded(ROW_FILL.radius),
         ]
 
   return nestedEl(v_flex(), `indent ${s.id}`, s.depth, p)

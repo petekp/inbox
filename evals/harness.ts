@@ -82,14 +82,23 @@ export function runCount(value: string): number {
   return n
 }
 
+/** How many runs go at once, from `--parallel`. Undefined leaves it to `runJobs`. */
+export function parallelCount(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined
+  const n = Number(value)
+  if (!Number.isInteger(n) || n < 1) throw new Error(`--parallel must be a positive whole number, not ${value}`)
+
+  return n
+}
+
 /** `unrun` builds the result for a run that could not be graded, from why. */
 export type Job<R extends Run> = { agent?: string; go: () => Promise<R>; unrun: (error: string) => R }
 
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 /**
- * Runs each job, `PARALLEL` at a time, and retries one whose call failed up to `retries` times, unless the run says
- * a retry would fail the same way. A job that throws becomes a run that could not be graded. An `IsolationError` is
+ * Runs each job, `parallel` at a time, or `PARALLEL` when not given, and retries one whose call failed up to
+ * `retries` times, unless the run says a retry would fail the same way. A job that throws becomes a run that could not be graded. An `IsolationError` is
  * never retried: it starts no more jobs, and its message is returned as `stopped`. Optional `budget` and `breaker`
  * cap total calls and stop hammering an agent after repeated auth/quota outages.
  */
@@ -97,7 +106,7 @@ export async function runJobs<R extends Run>(
   jobs: Job<R>[],
   onResult: (results: R[]) => void,
   retries = RETRIES,
-  opts?: { budget?: CallBudget; breaker?: HostCircuitBreaker },
+  opts?: { budget?: CallBudget; breaker?: HostCircuitBreaker; parallel?: number },
 ): Promise<{ results: R[]; stopped: string | null }> {
   const results: R[] = []
   let stopped: string | null = null
@@ -132,7 +141,7 @@ export async function runJobs<R extends Run>(
     }
   }
   await Promise.all(
-    Array.from({ length: PARALLEL }, async () => {
+    Array.from({ length: opts?.parallel ?? PARALLEL }, async () => {
       while (next < jobs.length && stopped === null) {
         const job = jobs[next++]
         if (!job) break

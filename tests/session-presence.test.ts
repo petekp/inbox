@@ -4,7 +4,7 @@ import { test } from './test-with-timeout'
 import { AWAY_MS, lostTurn, openTurn } from '../core/domain/presence'
 import { LOOK_MIN_MS } from '../core/domain/status-children'
 import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
-import { RESUMING_REMOTE_ACTIONS, takesRemoteResume } from '../core/remote/remote-commands'
+import { RESUMING_REMOTE_ACTIONS, takesRemoteResume } from '../core/remote/remote-actions'
 import { sessionSummaryOf } from '../core/remote/summary'
 import { sessionKeyOf } from '../core/domain/session-tree'
 import { noteShown, personHere, turnSeen } from '../core/runtime/session-presence'
@@ -137,6 +137,33 @@ describe('what changed while the person was away', () => {
   test('/clear forgets the absence, the last visit and the lost turn', () => {
     const { activeTurn, back, lastHere, lastTurnEnd } = cleared(lost()).presence
     expect([activeTurn, back, lastHere, lastTurnEnd]).toEqual([null, null, null, null])
+  })
+})
+
+describe('a choice the agent made alone', () => {
+  const madeAt = T0 + 60_000
+  const chosen = { ...status('working'), decided: [{ at: madeAt, what: 'Photos stay out', why: '' }] }
+  const choicesAt = (s: Session, now: number) => stepsAt(s, now).note?.decided.map(d => d.text) ?? []
+  const worked = withStatus(atLeaving(), chosen)
+
+  test('shows with no absence until the person has looked at it, and stays in the note of a later absence', () => {
+    expect(stepsAt(worked, madeAt + 1).note).toMatchObject({ title: 'Decided without you', isOpenAtFirst: true })
+    const glimpsed = noteShown(worked, madeAt, madeAt + LOOK_MIN_MS - 1)
+    expect(choicesAt(glimpsed, madeAt + LOOK_MIN_MS)).toEqual(['Photos stay out.'])
+    const lookedJustAsItCame = noteShown(worked, T0, madeAt + 1)
+    expect(choicesAt(lookedJustAsItCame, madeAt + LOOK_MIN_MS)).toEqual(['Photos stay out.'])
+
+    const seen = noteShown(worked, madeAt, madeAt + LOOK_MIN_MS)
+    expect(stepsAt(seen, madeAt + LOOK_MIN_MS).note).toBeNull()
+    expect(choicesAt(seen, T0 + AWAY_MS)).toEqual(['Photos stay out.'])
+    expect(choicesAt(upgradeSession(seen), madeAt + LOOK_MIN_MS)).toEqual([])
+  })
+
+  test('still shows after the first message sent with the Status open the whole time, and not after the second', () => {
+    const open = { ...chosen, look: { startedAt: T0 } } as SessionStatus
+    const first = typed(withStatus(atLeaving(), open), madeAt + 60_000)
+    expect(choicesAt(first, madeAt + 60_001)).toEqual(['Photos stay out.'])
+    expect(choicesAt(typed(first, madeAt + 120_000), madeAt + 120_001)).toEqual([])
   })
 })
 

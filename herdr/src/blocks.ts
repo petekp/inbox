@@ -7,7 +7,7 @@ import type { RowPress } from '../../core/domain/presses'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { ActionEmphasis, SessionKey as SessionButton } from '../../core/view/rows'
 import type { StatusStall } from '../../core/view/status-page'
-import type { StepOwner } from '../../core/view/steps-left'
+import type { StepOwner } from '../../core/view/steps-owner'
 import type { NameLevel, StatusAskRow, TextLevel } from '../../core/view/status-page-parts'
 import type { EmptyTab, EmptyText } from '../../core/view/empty-tab'
 import type { ShownTab } from '../../core/view/tabs'
@@ -15,8 +15,8 @@ import type { RowFrom } from '../../core/view/scoped-from'
 import type { Connector, RowPart } from '../../core/view/row-parts'
 import { drawnSpans } from '../../core/view/inline'
 import { withWholeFlags } from '../../core/domain/text'
-import type { CardBlock, CardEndBlock, CardMoreBlock, UnderwayBlock } from './card-block'
 import type { NoteBlock } from './note-block'
+import type { GoalBlock, ProjectBlock, WorkBlock } from './project-block'
 import type { SinceBlock } from './since-block'
 import type { PressLine } from './press-line'
 import { styledWordsOf } from './styled-words'
@@ -168,12 +168,14 @@ export type RowBlock = {
   age: string | null
   /** A settled row's: its age keeps its room beside the title and does not show, so the title is cut to one width in every form. */
   isAgeHidden?: true
-  /** Where a row in a card on All comes from, its session's path or its host, on the line under its title. */
+  /** The line under its title, such as the step it holds up on All, or its session. */
   source?: string
   /** The session a scoped row comes from, whose page enter and its `source` open. */
   opens?: SessionKey
   /** Whether `source` names no session, so a press on it is a press on the row. */
   isPlainSource?: true
+  /** Whether its title shows whole while the row is not open, where the page has the person decide without opening it. */
+  isTitleWhole?: true
   /**
    * The row's press status, with the press result it reads when it has one. `aged` is its
    * words and the time its age counts from, for a status that ends with its age, as a PR row's does.
@@ -241,8 +243,10 @@ export const isOpenRow = (r: RowBlock): boolean => r.isSelected && !r.isCollapse
 
 const isSelectableRow = (b: Block): b is RowBlock => b.kind === 'row' && b.isSelectable
 
-/** Whether `j` and `k` stop on the block: a row, or a session's name on All. */
-export const isKeyStop = (b: Block): b is RowBlock | CardBlock => b.kind === 'card' || isSelectableRow(b)
+const isPressableWork = (b: Block): b is WorkBlock => b.kind === 'work' && (b.opens !== null || b.toggle !== null)
+
+/** Whether `j` and `k` stop on the block: a row, or a project or session on one line on All. */
+export const isKeyStop = (b: Block): b is RowBlock | WorkBlock => isPressableWork(b) || isSelectableRow(b)
 
 /** The id of the block the look shows as selected, or null. */
 export const selectedIn = (blocks: readonly Block[]): string | null =>
@@ -303,6 +307,8 @@ export type StatusLine = {
 export type PrBlock = {
   kind: 'pr'
   id: string
+  /** Whether it starts where the text of the rows around it does, as among a goal's rows on All. */
+  isInTextColumn?: true
   number: string
   title: string
   /** Null while the PR reads ready from a view that is not fresh: `shownReadiness`. */
@@ -361,7 +367,7 @@ export type LineBlock = {
   feedback: PressLine | null
 }
 
-type BlockKind =
+export type Block =
   /**
    * A group's title with its count, or with `isLabel` a quiet label over a part, such as the goal's, ruled to its
    * buttons. A label's `mark` hangs in the mark column, and the label takes the mark's tone.
@@ -411,10 +417,9 @@ type BlockKind =
     }
   | NoteBlock
   | SinceBlock
-  | CardBlock
-  | UnderwayBlock
-  | CardMoreBlock
-  | CardEndBlock
+  | ProjectBlock
+  | GoalBlock
+  | WorkBlock
   /**
    * The goal's field while the person types a goal, in place of the goal's text: at the panel's edge, or at the text
    * column under a met goal's label.
@@ -441,6 +446,3 @@ type BlockKind =
       buttons: Button[]
       feedback: PressLine | null
     }
-
-/** A block. `cardId` is the card on All it is in, by the id of the card's first block. */
-export type Block = BlockKind & { cardId?: string }

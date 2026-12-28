@@ -1,0 +1,207 @@
+import type { Decision, Milestone, SessionStatus, StepLine, Subject, SubjectStatus } from '../../types'
+import { standingChoices } from './choices'
+import type { Op } from './status'
+import {
+  clipWords,
+  hasSameWords,
+  isOpen,
+  NAME_KEPT,
+  NL,
+  STEP_NEXT_KEPT,
+  TEXT_KEPT,
+  WHO_KEPT,
+  WHO_MAX,
+  words,
+} from './status-limits'
+import type { WorkLinks } from './status-work-links'
+
+const AGENT = /^(?:the\s+)?agent$/i
+const PERSON = /^(?:the\s+)?(?:person|user|you)$/i
+const EMPTY_FIELD = /^(?:[-–—?]|none|nothing|n\/a)?$/i
+const NOBODY = /^(?:both|nobody|no[- ]one)$/i
+const AND = /\s*(?:&|\/|\band\b)\s*/i
+
+const isAgentOrPerson = (who: string) => AGENT.test(who) || PERSON.test(who)
+
+/** The parts of "person and agent", or the whole name when a side is someone else, as in "Harbor and Sons". */
+function eachOf(who: string): string[] {
+  const sides = who.split(AND)
+
+  return sides.every(isAgentOrPerson) ? sides : [who]
+}
+
+/** Who has a step, in the order they act: `agent`, `person`, or the name of someone outside the session. */
+function stepWho(field: string): string[] {
+  return field
+    .split(/\s*,\s*(?:and\s+)?(?:then\s+)?|\s+(?:and\s+)?then\s+/i)
+    .map(who => who.trim())
+    .filter(who => !EMPTY_FIELD.test(who) && !NOBODY.test(who))
+    .flatMap(eachOf)
+    .map(who => (AGENT.test(who) ? 'agent' : PERSON.test(who) ? 'person' : clipWords(who, WHO_KEPT)))
+    .filter((who, n, all) => who !== all[n - 1])
+    .slice(0, WHO_MAX)
+}
+
+/** Saves a STEP line on its open milestone at `now`. */
+export function writeStep(m: Milestone, op: Extract<Op, { kind: 'step' }>, now: number): void {
+  if (!isOpen(m) || EMPTY_FIELD.test(op.work)) return
+  m.step = {
+    who: stepWho(op.who),
+    work: clipWords(op.work, NAME_KEPT),
+    next: EMPTY_FIELD.test(op.next) ? '' : clipWords(op.next, STEP_NEXT_KEPT),
+    at: now,
+  }
+}
+
+/** What is left of `m`, or null when it is closed, has no STEP line, or changed after its line was written. */
+export function stepOf(m: Milestone): StepLine | null {
+  const isCurrent = m.step !== undefined && m.step.at >= m.changedAt
+
+  return isCurrent && isOpen(m) ? (m.step ?? null) : null
+}
+
+/** `o` without the STEP lines of the milestones `isGone` picks. */
+function withoutStepsOf(o: SessionStatus, isGone: (m: Milestone) => boolean): SessionStatus {
+  if (!o.milestones.some(isGone)) return o
+
+  return {
+    ...o,
+    milestones: o.milestones.map(m => {
+      if (!isGone(m)) return m
+      const { step: _, ...rest } = m
+      return rest
+    }),
+  }
+}
+
+/**
+ * `o` without the STEP lines written before `now` for work that has since begun or stopped waiting on someone outside
+ * the session: who acts next is no longer what they say.
+ */
+export function withoutOutdatedSteps(o: SessionStatus, last: SessionStatus | null, now: number): SessionStatus {
+  const isWaiting = (status: SubjectStatus | undefined) => status === 'waits-on-other'
+  const statusBefore = new Map(last?.subjects.map(s => [s.id, s.status]))
+  const movedFor = new Set(
+    o.subjects.filter(s => isWaiting(s.status) !== isWaiting(statusBefore.get(s.id))).map(s => o.serves[s.id]),
+  )
+
+  return withoutStepsOf(o, m => m.step !== undefined && m.step.at < now && movedFor.has(m.id))
+}
+
+/** Whether an ask of `links` that `isPicked` picks holds milestone `m` up, itself or through work that serves it. */
+export const isHeldByAsk = (
+  o: SessionStatus,
+  m: Milestone,
+  links: Readonly<WorkLinks>,
+  isPicked: (ask: string) => boolean,
+): boolean =>
+  Object.entries(links).some(([ask, held]) => isPicked(ask) && held.some(id => id === m.id || o.serves[id] === m.id))
+
+/**
+ * `o` without the STEP lines that start with the person for a step that a closed ask of `links` held up: the person
+ * has answered. A line stays while another ask still holds its step up.
+ */
+export function withoutAnsweredSteps(
+  o: SessionStatus,
+  links: Readonly<WorkLinks>,
+  openAsks: ReadonlySet<string>,
+): SessionStatus {
+  const isOpenAsk = (ask: string) => openAsks.has(ask)
+  const isAnswered = (m: Milestone) =>
+    m.step?.who[0] === 'person' &&
+    isHeldByAsk(o, m, links, ask => !isOpenAsk(ask)) &&
+    !isHeldByAsk(o, m, o.askSubjects, isOpenAsk)
+
+  return withoutStepsOf(o, isAnswered)
+}
+
+/** Saves what must still happen before the person has the finished work `w`, or that they have it when `needs` is empty. Returns whether that changed. */
+export function writeStillNeeds(w: Subject | Milestone, needs = ''): boolean {
+  const before = w.stillNeeds ?? ''
+  const after = EMPTY_FIELD.test(needs) ? '' : clipWords(needs, TEXT_KEPT)
+  if (hasSameWords(before, after)) return false
+  if (after === '') delete w.stillNeeds
+  else w.stillNeeds = after
+
+  return true
+}
+
+/** The finished work under milestone `m`. */
+const doneUnder = (o: SessionStatus, m: Milestone): Subject[] =>
+  o.subjects.filter(s => s.status === 'done' && s.into === null && o.serves[s.id] === m.id)
+
+const isNeedOnWork = (o: SessionStatus, m: Milestone): boolean => doneUnder(o, m).some(s => s.stillNeeds)
+
+/** The Status once finished work `s` reached the person: the milestone it serves waits for nothing more either. */
+export function clearMilestoneNeed(o: SessionStatus, s: Subject): void {
+  const m = o.milestones.find(x => x.id === o.serves[s.id])
+  if (m && !isNeedOnWork(o, m)) delete m.stillNeeds
+}
+
+/** `o` with what each of its done milestones still needs saved on the work that finished it, before a change of goal takes the milestones away. */
+export function withNeedsOnWork(o: SessionStatus): SessionStatus {
+  const needOf = new Map(
+    o.milestones.flatMap(m => {
+      const work = doneUnder(o, m).at(-1)
+      const isMoved = m.status === 'done' && m.stillNeeds && work && !isNeedOnWork(o, m)
+      return isMoved ? [[work.id, m.stillNeeds] as const] : []
+    }),
+  )
+  if (needOf.size === 0) return o
+
+  return {
+    ...o,
+    subjects: o.subjects.map(s => {
+      const stillNeeds = needOf.get(s.id)
+      return stillNeeds === undefined ? s : { ...s, stillNeeds }
+    }),
+  }
+}
+
+/** The finished work the person does not have yet, with what must still happen. A milestone whose own work says so is left out. */
+export function notInYet(o: SessionStatus): { id: string; name: string; stillNeeds: string }[] {
+  const subjects = o.subjects.filter(s => s.into === null)
+  const milestones = o.milestones.filter(m => !isNeedOnWork(o, m))
+
+  return [...subjects, ...milestones].flatMap(({ id, name, status, stillNeeds }) =>
+    status === 'done' && stillNeeds ? [{ id, name, stillNeeds }] : [],
+  )
+}
+
+const inOrder = (text: string): string => [...words(text)].join(' ')
+
+/**
+ * The choices the agent made alone with the one `op` gives. One that stands in the same words stays as it was. The same
+ * words in another order can say the opposite, as "SQLite, not Postgres", so that choice stands in place of the one
+ * kept, as `standingChoices` says. A save drops what no longer stands, as `keptChoices` says.
+ */
+export function withDecision(kept: readonly Decision[], op: Extract<Op, { kind: 'decided' }>, now: number): Decision[] {
+  if (EMPTY_FIELD.test(op.what)) return [...kept]
+  const what = clipWords(op.what, STEP_NEXT_KEPT)
+  const isStanding = standingChoices(kept).some(d => inOrder(d.what) === inOrder(what))
+  if (isStanding) return [...kept]
+
+  return [...kept, { at: now, what, why: EMPTY_FIELD.test(op.why) ? '' : clipWords(op.why, STEP_NEXT_KEPT) }]
+}
+
+/** Whether an answer writes a choice the agent made alone, one already kept included. */
+export const hasChoiceIn = (ops: readonly Op[]): boolean =>
+  ops.some(op => op.kind === 'decided' && !EMPTY_FIELD.test(op.what))
+
+/** The input blocks for the steps left, the finished work the person lacks, and the choices already written. */
+export function stepBlocks(o: SessionStatus | null): string[] {
+  if (o === null) return []
+  const hasSteps = o.goal !== null && !o.goal.isAwaitingMilestones
+  const steps = (hasSteps ? o.milestones : []).filter(isOpen).map(m => {
+    const step = stepOf(m)
+    return step === null
+      ? `${m.id} | ?`
+      : [m.id, step.who.join(', then ') || '-', step.work, step.next || '-'].join(' | ')
+  })
+  const notIn = notInYet(o).map(w => [w.id, w.name, w.stillNeeds].join(' | '))
+  const choices = standingChoices(o.decided ?? []).map(d => `${d.what} | ${d.why || '-'}`)
+  const block = (tag: string, lines: string[]) =>
+    lines.length === 0 ? [] : [`<${tag}>${NL}${lines.join(NL)}${NL}</${tag}>`]
+
+  return [...block('steps', steps), ...block('not-in', notIn), ...block('decided', choices)]
+}

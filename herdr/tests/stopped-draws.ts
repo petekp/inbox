@@ -3,6 +3,7 @@ import { expect } from 'bun:test'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
+import { FOLD_ALL_KEY } from '../../core/view/help'
 import { emptySession } from '../../core/view/session-files'
 import type { Item, Session } from '../../types'
 import { toAll, toTab } from './agents'
@@ -138,7 +139,7 @@ export const agentAt = (address: string, labels: Record<string, string>) => ({
 
 export const openCounted = async (): Promise<Panel> => openPanel(await countedMod())
 
-export async function openOn(on: PageOn): Promise<Panel> {
+export async function openAsFirstShown(on: PageOn): Promise<Panel> {
   const panel = await openCounted()
   const lead = { [SESSION_LABEL]: 's-lead', [HOME_LABEL]: '/app', 'fleet.role': 'coordinator' }
   if (on === 'coordinator') {
@@ -162,6 +163,17 @@ export async function openOn(on: PageOn): Promise<Panel> {
   }
   panel.paint()
   await panel.settle()
+
+  return panel
+}
+
+export async function openOn(on: PageOn): Promise<Panel> {
+  const panel = await openAsFirstShown(on)
+  if (on === 'all') {
+    panel.press(FOLD_ALL_KEY, panel.paint())
+    panel.paint()
+    await panel.settle()
+  }
 
   return panel
 }

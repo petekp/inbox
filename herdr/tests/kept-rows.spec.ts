@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { demoSession } from '../../core/view/demo'
 import type { ShownTab } from '../../core/view/tabs'
@@ -393,6 +393,8 @@ test('a try after a cut shows the sessions the last try had, and the next draw t
 
 test('a try after a cut takes the sessions as they are once a press changed one', async () => {
   const w = await world(false)
+  w.draw()
+  w.list.toggleAllFolds(w.cx)
   const dismiss = w.buttonOn(ROW, 'Dismiss')
   w.cut()
   w.publish('halted', emptySession())

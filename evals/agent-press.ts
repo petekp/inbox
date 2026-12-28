@@ -2,15 +2,22 @@ import { messages } from '../core/domain/press-messages'
 import { prompts } from '../core/domain/prs'
 import type { PrThread, PrView } from '../types'
 import type { Case } from './agent-checks'
+import { caseReadTime } from './agent-forge-review'
 import { sha256 } from './eval-receipts'
 
 type FindingPressHow = Exclude<Parameters<typeof messages.finding>[1], 'typed'>
 
-/** A press on one of the case's findings, or a PR Merge/Draft press generated from `core/domain/prs.ts`. */
+/**
+ * A press on one of the case's findings, a PR Merge, Draft or Ask again press generated from `core/domain/prs.ts`, or
+ * a reply to a choice the agent made alone. `context` goes before that reply and says what the agent was doing.
+ */
 type CasePress =
   | { finding: string; how: FindingPressHow }
   | { kind: 'merge'; pr: PrView; shown: string }
   | { kind: 'draft'; pr: PrView; thread: PrThread }
+  /** Its PR was read at the time the case's `forge.review` gives. */
+  | { kind: 'ask-review'; pr: Omit<PrView, 'fetchedAt'> }
+  | { kind: 'choice'; context: string; what: string; words: string }
 
 /** A case as its file gives it: a `prompt`, or a `press` whose message becomes the prompt. */
 export type CaseFile = Omit<Case, 'prompt'> & { prompt?: string; press?: CasePress }
@@ -47,6 +54,24 @@ export const caseInputSha = ({
     }),
   )
 
+function askReviewPrompt(c: CaseFile, pr: Omit<PrView, 'fetchedAt'>): string {
+  if (c.forge?.review === undefined) throw new Error(`${c.name}: an Ask again press needs a forge with a review`)
+  return prompts.askReview({ ...pr, fetchedAt: caseReadTime(c.forge.review) })
+}
+
+function pressPrompt(c: CaseFile, press: Extract<CasePress, { kind: string }>): string {
+  switch (press.kind) {
+    case 'merge':
+      return prompts.merge(press.pr, press.shown)
+    case 'draft':
+      return prompts.draft(press.pr, press.thread)
+    case 'ask-review':
+      return askReviewPrompt(c, press.pr)
+    case 'choice':
+      return `${press.context}\n\n${messages.choice(press.what, press.words)}`
+  }
+}
+
 /** The case with its prompt, built from the press text the inbox sends, so an edit to that text reaches the case. */
 export function withPrompt(c: CaseFile): Case {
   if (c.press === undefined) {
@@ -54,11 +79,7 @@ export function withPrompt(c: CaseFile): Case {
     return { ...c, prompt: c.prompt }
   }
   if (c.prompt !== undefined) throw new Error(`${c.name}: a case with a press takes its prompt from the press`)
-  if ('kind' in c.press) {
-    const prompt =
-      c.press.kind === 'merge' ? prompts.merge(c.press.pr, c.press.shown) : prompts.draft(c.press.pr, c.press.thread)
-    return { ...c, prompt }
-  }
+  if ('kind' in c.press) return { ...c, prompt: pressPrompt(c, c.press) }
   const { finding: id, how } = c.press
   const finding = c.ledger?.findings?.find(f => f.id === id)
   if (finding === undefined) throw new Error(`${c.name}: its press names ${id}, which its ledger has no finding for`)

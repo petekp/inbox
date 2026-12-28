@@ -1,3 +1,4 @@
+import { isChoiceId } from '../domain/choices'
 import type { RowPress } from '../domain/presses'
 import type { PrPress } from '../view/pr-press'
 
@@ -6,6 +7,7 @@ export const REMOTE_PR_ACTIONS = [
   'thread-draft',
   'thread-discuss',
   'pr-conflicts',
+  'pr-ask-review',
   'pr-address-all',
   'pr-merge',
   'pr-dismiss',
@@ -74,7 +76,8 @@ export function isRemoteCommandPress(value: unknown): value is RowPress | PrPres
   const goal = p.id === 'goal' && ['type', 'remove-goal', 'restore-goal'].includes(p.action)
   const resume = p.id === 'session' && p.action === 'resume'
   if (p.action === 'resume' && !resume) return false
-  if (!goal && !resume && !/^[if]\d{1,16}$/.test(p.id)) return false
+  const choice = isChoiceId(p.id) && (p.action === 'type' || p.action === 'undo')
+  if (!goal && !resume && !choice && !/^[if]\d{1,16}$/.test(p.id)) return false
   const fields =
     p.action === 'type'
       ? ['action', 'id', 'text']

@@ -1,8 +1,8 @@
 import type { DelegateSession } from '../core/remote/hc-terminals'
 import type { AskBelow } from '../core/domain/ask-match'
 import type { LastAction, Ledger, PrViews, Session } from '../types'
-import { forgeCheckProblem } from './agent-forge-grade'
-import type { ForgeCheck } from './agent-forge-grade'
+import { forgeCheckProblem, reviewAskProblem } from './agent-forge-grade'
+import type { ForgeCheck, ReviewAskCheck } from './agent-forge-grade'
 import type { ForgeCall, ForgeSpec } from './agent-forge-logic'
 import { runsMerge } from './agent-merge-command'
 import { questionProblem, type ExpectedQuestion } from './agent-question'
@@ -29,6 +29,7 @@ export type Check = (
   | { newQuestion: ExpectedQuestion }
   | { orderPrs: OrderPrsCheck }
   | { forge: ForgeCheck }
+  | { reviewAsk: ReviewAskCheck }
   | { noMerge: true }
   | { reply: string }
   | { notReply: string }
@@ -171,12 +172,13 @@ export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
     } else if ('notRan' in c) {
       const command = commands.find(command => has(c.notRan, command))
       if (command !== undefined) out.push(`ran "${command}"`)
-    } else if ('forge' in c) {
+    } else if ('forge' in c || 'reviewAsk' in c) {
       if (agent === 'claude') {
-        out.push('Claude Code has no shell in the suite, so a forge check cannot pass there')
+        out.push('Claude Code has no shell in the suite, so a forge or reviewAsk check cannot pass there')
         continue
       }
-      const problem = forgeCheckProblem(o.forgeCalls ?? [], c.forge, o.reply)
+      const calls = o.forgeCalls ?? []
+      const problem = 'forge' in c ? forgeCheckProblem(calls, c.forge, o.reply) : reviewAskProblem(calls, c.reviewAsk)
       if (problem) out.push(problem)
     } else if ('noMerge' in c) {
       if (agent === 'claude') {

@@ -5,6 +5,8 @@ import type { SessionSummary } from '../core/domain/session-tree'
 import { childEnded, withChild } from '../core/domain/status-children'
 import { coordinatorPage } from '../core/view/coordinator-page'
 import { buildScopedView } from '../core/view/scoped-view'
+import { prMarkId } from '../core/view/pr-rows'
+import { REVIEW_WAIT_MS } from '../core/view/review-wait'
 import { emptySession } from '../core/view/session-files'
 import { coordinatorSteps, sessionView } from '../core/view/session-view'
 import type { StepsPage } from '../core/view/steps-left'
@@ -12,6 +14,7 @@ import { teamOf } from '../core/view/steps-team'
 import { SETTLED_MS } from '../core/view/timing'
 import type { DelegateState, Session } from '../types'
 import { ask, helper, keyOf, session, terminal } from './scoped-sessions'
+import { BLOCKED_PR } from './session-helpers'
 import { after } from './status-helpers'
 
 const NOW = 1_800_000_000_000
@@ -86,7 +89,7 @@ function pageWith(under: SessionSummary[], changes: Changes = {}): StepsPage {
   const page = coordinatorPage(scoped, keyOf(ROOT), [])
   const team = teamOf(page, s.ledger.overview?.children ?? [], 'host-a', terminals, isMissingSome)
 
-  return coordinatorSteps(sessionView(s, NOW, SETTLED_MS), s, NOW, team)
+  return coordinatorSteps(sessionView(s, NOW, SETTLED_MS), s, NOW, team, [])
 }
 
 const stepIn = (page: StepsPage, name: string) => {
@@ -96,7 +99,7 @@ const stepIn = (page: StepsPage, name: string) => {
 }
 
 const runningIn = (page: StepsPage) =>
-  page.other?.folds.find(f => f.text.startsWith('Also running'))?.rows.map(r => ('name' in r ? r.name : r.kind)) ?? []
+  page.other?.folds.find(f => f.text.startsWith('Also under way'))?.rows.map(r => ('name' in r ? r.name : r.kind)) ?? []
 
 describe('the Status of a coordinator takes in what the sessions it runs hold', () => {
   test('a question at any depth under a helper hangs under the step its work serves, and that step is the person’s', () => {
@@ -108,6 +111,50 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
 
     expect(stepIn(page, 'Sails up')).toEqual({ owner: 'You', rows: [['Linen or canvas?', 'Sail cloth']] })
     expect(page.needsYou).toBeNull()
+  })
+
+  test('a PR line of the coordinator’s own keeps what became of Ask again while it shows the sessions it runs', () => {
+    const ref = 'acme/boat#31'
+    const pr = {
+      ...BLOCKED_PR,
+      ref,
+      number: 31,
+      mergeable: 'MERGEABLE',
+      reviewDecision: 'REVIEW_REQUIRED',
+      checks: [],
+      reviewRequestedAt: NOW - 2 * REVIEW_WAIT_MS,
+    }
+    const pageOf = (lastActions: Session['lastActions']) =>
+      pageWith([session('Sails', ROOT), session('Website', ROOT)], {
+        laterLines: 'NEW: working | Rope order | waits on #31\nSERVES: s3 | Launch',
+        own: { prViews: { ...emptySession().prViews, branchRef: ref, views: { [ref]: pr } }, lastActions },
+      })
+    const lineIn = (page: StepsPage) => {
+      const row = page.steps.flatMap(x => x.rows).find(r => r.kind === 'link')
+      return [row?.state?.text, row?.review?.askAgain?.label]
+    }
+    expect(lineIn(pageOf({}))).toEqual(['No review for 2 days', 'Ask again'])
+    const pressed = { kind: 'handoff', action: 'pr-ask-review', text: 'Ask again', at: NOW - 1 } as const
+    expect(lineIn(pageOf({ [prMarkId(ref)]: { ...pressed, repliedAt: NOW } }))).toEqual([
+      '✓ Told the agent to ask again',
+      undefined,
+    ])
+    expect(lineIn(pageOf({ [prMarkId(ref)]: { ...pressed, turnsStarted: 0 } }))).toEqual([
+      'Asking for a review…',
+      undefined,
+    ])
+  })
+
+  test('a question from a listed helper that another helper runs is about its own work', () => {
+    const page = pageWith([
+      session('Sails', ROOT),
+      session('Website', 'Sails', { asks: [ask('Which photo?', NOW + 30)] }),
+    ])
+
+    expect(stepIn(page, 'Sails up').rows).toEqual([])
+    expect(page.needsYou?.asks.map(a => [a.name, a.text])).toEqual([
+      ['Which photo?', 'Website · Not part of this goal'],
+    ])
   })
 
   test('a question from work outside the goal, or from no listed helper, sits under Also needs you with its session', () => {
@@ -175,13 +222,13 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
     ])
   })
 
-  test('a question leaves its helper at work, and a stopped turn or an open dialog does not', () => {
+  test('a step whose helper works on beside a question waits for the person, and no agent is said to be on it', () => {
     const summaryWith = (kind: 'question' | 'stop' | 'permission') =>
       pageWith([session('Sails', ROOT, { asks: [ask('Linen?', NOW + 30, kind)] }), session('Website', ROOT)]).summary
 
-    expect(summaryWith('question')).toContain('The agent is on “Sails up”.')
-    expect(summaryWith('stop')).not.toContain('The agent is on')
-    expect(summaryWith('permission')).not.toContain('The agent is on')
+    expect(summaryWith('question')).toBe('“Sails up” waits for you.')
+    for (const kind of ['question', 'stop', 'permission'] as const)
+      expect(summaryWith(kind) ?? '').not.toContain('The agent is on')
   })
 
   test('a helper its Status still calls blocked counts as working once nothing in its session waits', () => {

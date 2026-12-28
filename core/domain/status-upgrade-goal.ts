@@ -1,5 +1,6 @@
 import type { GoalRefusal, GoalRemoved, Milestone, SessionStatus, StatusGoal, Subject } from '../../types'
 import { nameKey, namesOtherVersion, REMOVED_KEPT, STATUSES } from './status-limits'
+import { stepLineOf, stillNeedsOf } from './status-upgrade-steps'
 import { savedWorkLinks } from './status-work-links'
 
 type GoalFields = Pick<
@@ -79,6 +80,8 @@ function milestoneOf(saved: unknown): Milestone | null {
     closedAt: time(m.closedAt) ?? (status === 'done' || status === 'dropped' ? changedAt : null),
     ...(madeNextAt === null ? {} : { madeNextAt }),
     ...(keptOpenAt === null ? {} : { keptOpenAt }),
+    ...stepLineOf(m.step),
+    ...stillNeedsOf(m.stillNeeds),
   }
 }
 

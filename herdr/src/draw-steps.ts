@@ -15,7 +15,8 @@ import type { StatusUi } from './draw-status'
 const SENT_LABEL = `✓ ${CONTINUED_LABEL}`
 
 type FoldsUi = Pick<StatusUi, 'isUnfolded'>
-type StepsUi = FoldsUi & Pick<StatusUi, 'goalField'> & { canContinue: boolean }
+type StepsUi = FoldsUi &
+  Pick<StatusUi, 'goalField' | 'choiceField'> & { canContinue: boolean; canChangeChoices: boolean }
 
 /** What the page shows between the goal's bar and its steps: the summary with Tell the agent to continue, and the note. */
 function summaryBlocks(page: StepsPage, isGoalMet: boolean, ui: StepsUi): Block[] {
@@ -54,6 +55,17 @@ function summaryBlocks(page: StepsPage, isGoalMet: boolean, ui: StepsUi): Block[
       toggle: button(`${note.id} toggle`, note.title, 'quiet', { is: 'view', change: { toggleFold: note.foldId } }),
       changes: isOpen
         ? note.changes.map(({ id, mark, tone, name, word }) => ({ id, mark: markOf(mark, tone, false), name, word }))
+        : [],
+      decidedTitle: note.decidedTitle,
+      decided: isOpen
+        ? note.decided.map(({ id, text, why, reply }) => ({
+            id,
+            text,
+            why,
+            buttons: keyButtons(id, reply.key && ui.canChangeChoices ? [reply.key] : []),
+            field: ui.choiceField?.rowId === id ? ui.choiceField : null,
+            feedback: reply.result,
+          }))
         : [],
     })
   }
@@ -111,11 +123,15 @@ const partHead = (id: string, text: string | null): Block[] => [
   { kind: 'rule', id: `${id} rule`, text, ...(text === null ? {} : { isTitle: true as const }) },
 ]
 
-/** The parts after the steps: what else needs the person, then the other work. */
-export const partBlocks = ({ needsYou, other }: Pick<StepsPage, 'needsYou' | 'other'>, ui: FoldsUi): Block[] => [
+/** The parts after the steps: what else needs the person, the finished work they lack, then the other work. */
+export const partBlocks = (
+  { needsYou, notIn, other }: Pick<StepsPage, 'needsYou' | 'notIn' | 'other'>,
+  ui: FoldsUi,
+): Block[] => [
   ...(needsYou === null
     ? []
     : [...partHead('needs you', needsYou.text), ...needsYou.asks.map(looseAskBlock), ...rowsOf(needsYou.rows, ui)]),
+  ...(notIn === null ? [] : [...partHead('not in', notIn.text), ...rowsOf(notIn.rows, ui)]),
   ...(other === null
     ? []
     : [

@@ -2,15 +2,17 @@ import { expect, test } from 'bun:test'
 
 import { REMOTE_PRESS_EXPIRY_MS } from '../../core/domain/preconditions'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { pressFile } from '../../core/remote/herdr-press-file'
+import { FOLD_ALL_KEY } from '../../core/view/help'
 import { emptySession } from '../../core/view/session-files'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { HerdrProvider, type HerdrTerminalRecord } from '../src/herdr-provider'
 import type { PaneContext } from '../src/paint-context'
 import { placesOn } from '../src/place'
 import { RowClock } from '../src/row-clock'
+import type { ScopeContext } from '../src/scope-context'
 import { ScopeController } from '../src/scope-controller'
 import { openPanel, setExtraTerminals } from './gpui-stand-in'
 import { NO_WAIT } from './host-tasks'
@@ -187,7 +189,7 @@ test('a multi-session All page opens and answers each session’s asks, writes 2
   const { list, draw } = listOn(controller, { kind: 'all' })
   const initialDraw = draw(now)
   const askLines = initialDraw.blocks.filter(b => b.kind === 'row')
-  expect(askLines.map(b => b.id)).toEqual(['scoped:herdr:host-b:s-child/i1', 'scoped:herdr:local:s-coord/i1'])
+  expect(askLines.map(b => b.id)).toEqual(['scoped:herdr:local:s-coord/i1', 'scoped:herdr:host-b:s-child/i1'])
 
   list.selectRow('scoped:herdr:host-b:s-child/i1', cx)
 
@@ -486,14 +488,20 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
     now,
   )
   await controller.provider.refresh(NO_WAIT, true, now)
-  const treeDraw = listOn(controller, { kind: 'all' }).draw(now)
-  const depthsOf = treeDraw.blocks.flatMap(b => (b.kind === 'status' ? [[b.id, b.depth]] : []))
-  expect(depthsOf).toEqual([
-    ['scoped-node herdr:box-2:r1', 0],
-    ['scoped-node herdr:box-2:r4', 1],
-    ['scoped-node herdr:box-2:r2', 1],
-    ['scoped-node herdr:box-2:r3', 2],
+  const all = listOn(controller, { kind: 'all' })
+  const { blocks } = all.draw(now)
+  const placeOf = (b: (typeof blocks)[number]) => (b.kind === 'fold' ? b.text : b.id)
+  expect(blocks.filter(b => b.kind !== 'work').map(placeOf)).toEqual([
+    'project herdr:box-2:r1',
+    'goal herdr:box-2:r1',
+    'scoped:herdr:box-2:r1/i1',
+    'scoped:herdr:box-2:r2/i1',
+    'scoped:herdr:box-2:r3/i1',
+    '1 more open',
   ])
+  all.pressKey(FOLD_ALL_KEY, blocks, { notify() {} } as ScopeContext)
+  const opened = all.draw(now).blocks.flatMap(b => (b.kind === 'row' ? [b.id] : []))
+  expect(opened).toEqual(['r1', 'r2', 'r3', 'r4'].map(id => `scoped:herdr:box-2:${id}/i1`))
 
   const panel = await openPanel()
   const other = { address: 't3', labels: { [SESSION_LABEL]: 's-other' }, state: 'live', report: { app: 'claude-code' } }

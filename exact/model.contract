@@ -118,11 +118,26 @@ shape SinceChange
   name: string
   word: string
 
+shape SinceChoice
+  id: string
+  text: string
+  why: string
+  key: string
+  takeBackKey: string
+  label: string
+  command: string
+  disabled: bool
+  note: string
+  isFailure: bool
+
 shape StatusSince
   title: string
   isOpen: bool
   fold: string
   changes: SinceChange[]
+  decidedLabel: string
+  replyHint: string
+  decided: SinceChoice[]
 
 shape StatusLine
   seen: string[]
@@ -134,6 +149,7 @@ shape StatusLine
   was: string
   merged: string
   stall: string
+  stallColor: string
   level: string
   isMutedName: bool
   owner: string
@@ -291,6 +307,7 @@ fn draftFor(drafts: Draft[], id: string): Draft = match first(drafts.filter(d =>
 fn replyFieldId(isApart: bool, tab: string): string = `reply-${isApart ? "apart" : "row"}-${tab}`
 fn rowVersionOf(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => r.version, case none => "" }
 fn rowTitleOf(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => r.title, case none => "" }
+fn replyKey(inbox: Inbox, id: string): string = match first(inbox.statusSince.decided.filter(c => c.id == id)) { case some(c) => c.key, case none => replyAction(inbox.asks.concat(inbox.findings), id) }
 fn replyAction(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => match first(r.actions.filter(a => a.input)) { case some(a) => a.key, case none => "" }, case none => "" }
 
 shape SessionEntry
@@ -351,12 +368,13 @@ shape Page
   onLine: bool
 
 fn placeFor(places: Place[], id: string): Place = match first(places.filter(p => p.id == id)) { case some(p) => p, case none => Place(id=id, name="Agent session", tab="asks", asksExpanded="", findsExpanded="", prsExpanded="", asksTop=0, findsTop=0, statusTop=0, prsTop=0, reply="", options=[], folds=[], collapsed=[], collapses=[]) }
+fn toggled(ids: string[], id: string): string[] = ids.includes(id) ? ids.filter(x => x != id) : ids.concat([id])
 fn sessionName(rows: SessionEntry[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => r.name, case none => "Agent session" }
 fn sessionLabel(s: SessionEntry): string = (s.state == "active" or s.state == "working" or s.state == "waiting") ? (not s.fresh ? "May be out of date" : s.attention != "" ? `${s.attention}${s.state == "working" ? " · Working…" : ""}` : s.state == "working" ? "Working…" : s.state == "waiting" ? "Waiting for input" : "Nothing needed") : s.state == "ended" ? "Ended" : s.state == "disconnected" ? "Disconnected" : s.state == "unsupported" ? "Unsupported" : "Unavailable"
 
 
 
-fn containsAction(inbox: Inbox, row: string, key: string): bool = (row == "session" and inbox.banners.map(b => b.key).concat([inbox.statusStop.key]).includes(key)) or (row == "goal" and inbox.statusActions.map(a => a.key).includes(key)) or inbox.asks.concat(inbox.findings).filter(r => r.id == row).map(r => r.actions.concat(r.shownActions).map(a => a.key).includes(key)).includes(true) or inbox.askGroups.concat(inbox.findingGroups).filter(g => g.id == row).map(g => g.actions.map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.row == row).map(c => c.key).includes(key)).includes(true) or inbox.statusRows.map(r => r.actions.filter(a => a.target == row).map(a => a.key).includes(key)).includes(true)
+fn containsAction(inbox: Inbox, row: string, key: string): bool = (row == "session" and inbox.banners.map(b => b.key).concat([inbox.statusStop.key]).includes(key)) or (row == "goal" and inbox.statusActions.map(a => a.key).includes(key)) or inbox.asks.concat(inbox.findings).filter(r => r.id == row).map(r => r.actions.concat(r.shownActions).map(a => a.key).includes(key)).includes(true) or inbox.askGroups.concat(inbox.findingGroups).filter(g => g.id == row).map(g => g.actions.map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.row == row).map(c => c.key).includes(key)).includes(true) or inbox.statusRows.map(r => r.actions.filter(a => a.target == row).map(a => a.key).includes(key)).includes(true) or inbox.statusSince.decided.filter(c => c.id == row and (c.key == key or c.takeBackKey == key)).length > 0
 
 fn matchingSessions(entries: SessionEntry[], selected: string, drafts: string[], query: string): SessionEntry[] = entries.filter(s => (s.state != "ended" or s.id == selected or drafts.includes(s.id)) and `${s.name} ${s.project} ${s.host}`.toLowerCase().includes(query.toLowerCase()))
 
@@ -600,9 +618,14 @@ shape VisualFrame
   deadline: number
 
 fn expandedRow(rows: Row[], picked: string, collapsed: string[]): string = collapsed.includes(picked) ? "" : picked != "" ? picked : firstId(rows.filter(r => r.waiting and not collapsed.includes(r.id)))
-fn hasOpenRow(inbox: Inbox, id: string): bool = inbox.asks.concat(inbox.findings).filter(r => r.id == id and r.state != "settled").length > 0
-fn settledFeedback(inbox: Inbox): SettledRow[] = inbox.asks.concat(inbox.findings).filter(r => r.state == "settled").map(r => SettledRow(id=r.id, feedback=r.feedback))
-fn settledRows(inbox: Inbox): string[] = inbox.asks.concat(inbox.findings).filter(r => r.state == "settled").map(r => r.id)
+fn hasOpenRow(inbox: Inbox, id: string): bool = inbox.asks.concat(inbox.findings).filter(r => r.id == id and r.state != "settled").length > 0 or isOpenChoice(inbox, id)
+// A choice the agent made alone is open until its host takes the person's reply, and settled from then on.
+fn isOpenChoice(inbox: Inbox, id: string): bool = inbox.statusSince.decided.filter(c => c.id == id and c.command == "reply").length > 0
+fn settledChoices(inbox: Inbox): SinceChoice[] = inbox.statusSince.decided.filter(c => c.command != "reply" and c.note != "")
+fn takeBackKeyOf(inbox: Inbox, id: string): string = match first(inbox.statusSince.decided.filter(c => c.id == id)) { case some(c) => c.takeBackKey, case none => "" }
+fn choiceTitle(inbox: Inbox, id: string): string = match first(inbox.statusSince.decided.filter(c => c.id == id)) { case some(c) => c.text, case none => "" }
+fn settledFeedback(inbox: Inbox): SettledRow[] = inbox.asks.concat(inbox.findings).filter(r => r.state == "settled").map(r => SettledRow(id=r.id, feedback=r.feedback)).concat(settledChoices(inbox).map(c => SettledRow(id=c.id, feedback=c.note)))
+fn settledRows(inbox: Inbox): string[] = inbox.asks.concat(inbox.findings).filter(r => r.state == "settled").map(r => r.id).concat(settledChoices(inbox).map(c => c.id))
 
 shape LegendLine
   id: string
@@ -647,7 +670,7 @@ shape KeyMap
   collapse: string
   pressGuardMs: number
 
-fn isUndoAction(inbox: Inbox, key: string): bool = inbox.asks.concat(inbox.findings).map(r => r.allActions.concat(r.shownActions).filter(a => a.command == "undo").map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.command == "undo").map(c => c.key).includes(key)).includes(true)
+fn isUndoAction(inbox: Inbox, key: string): bool = inbox.asks.concat(inbox.findings).map(r => r.allActions.concat(r.shownActions).filter(a => a.command == "undo").map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.command == "undo").map(c => c.key).includes(key)).includes(true) or inbox.statusSince.decided.filter(c => (c.command == "undo" and c.key == key) or c.takeBackKey == key).length > 0
 
 
 shape FoldPlan

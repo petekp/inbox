@@ -2,11 +2,13 @@ import type { Child, Item, Milestone, Session, SessionStatus, Subject } from '..
 import { absenceOf } from '../domain/presence'
 import { isChildRunning } from '../domain/status-children'
 import { EMPTY_SESSION_STATUS, isOpen, OPEN_SUBJECTS } from '../domain/status-limits'
+import { notInYet, stepOf } from '../domain/status-steps'
+import { repliedChoices } from './choice-reply'
 import { goalBar } from './goal-bar'
 import type { GoalBar } from './goal-bar'
 import { askMarkOf, SUBJECT_MARKS } from './help'
 import type { StatusTone } from './help'
-import { goalPage, heldWorkOf } from './status-goal-page'
+import { isMilestoneRunning, goalPage, heldWorkOf } from './status-goal-page'
 import type { MilestoneRow } from './status-goal-page'
 import { linkRows, NO_LINK_TARGETS } from './status-links'
 import type { LinkTargets } from './status-links'
@@ -15,8 +17,19 @@ import { askRows, childRow, childrenOf, isChildWorking, partRows, textBeyondName
 import type { ListContext, StatusAskRow } from './status-page-parts'
 import { emptySession } from './session-files'
 import { isFinishedMilestone } from './status-work-folds'
-import { holdText, isNamedLikeStep, linksOfWork, servingOf, stepLinks, waitingWorkOf } from './steps-holds'
+import {
+  holdText,
+  isAskJustClosed,
+  isNamedLikeStep,
+  linksOfWork,
+  servingOf,
+  stepLinks,
+  stepName,
+  waitingWorkOf,
+} from './steps-holds'
 import type { Work } from './steps-holds'
+import { stepOwner } from './steps-owner'
+import type { StepOwner } from './steps-owner'
 import { stepsNote } from './steps-note'
 import type { StepsNote } from './steps-note'
 import { stepsSummary, stoppedOf } from './steps-summary'
@@ -24,9 +37,6 @@ import type { StepsStop } from './steps-summary'
 import { withTeam } from './steps-team'
 import type { StepsTeam, TeamNeed } from './steps-team'
 import type { ViewSync } from './sync-state'
-
-/** Who has a step: the person, in the tone of the ask that waits on them, or the agent. */
-export type StepOwner = { text: 'You' | 'Agent'; tone: 'needsYou' | 'tasks' | null }
 
 /**
  * One step the goal still needs. Its `rows` hang under it: the ask that holds it up, its PRs, its work that waits on
@@ -80,11 +90,14 @@ export type StepsPage = {
   done: StepsFold | null
   /** What needs the person and holds up no step. */
   needsYou: { text: string; asks: LooseAskRow[]; rows: StatusRow[] } | null
+  /** Finished work the person does not have yet, each with what must still happen. */
+  notIn: { text: string; rows: StatusRow[] } | null
   /** Work that serves no step the goal still needs. */
   other: StepsPart | null
 }
 
 const NOT_IN_GOAL_TEXT = 'Not part of this goal'
+const NOT_IN_TEXT = 'Built, not in use yet'
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
@@ -147,28 +160,36 @@ function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, 
   const waiting = children.filter(c => isBlockedAlone(c, needs) && isChildRunning(c, now))
   const waitingWork = waitingWorkOf(m, work)
   const namedLikeStep = waitingWork.find(x => isNamedLikeStep(m, x))
-  const isAgentOnIt = row.mark === SUBJECT_MARKS.working.mark
+  const isAgentOnIt = isMilestoneRunning(row)
   const isPersonNeeded = waiting.length > 0 || needs.some(n => n.tone === 'needsYou')
   const needTone = isPersonNeeded ? 'needsYou' : needs.length > 0 ? 'tasks' : null
   const ownTone = row.tone === 'needsYou' || row.tone === 'tasks' ? row.tone : null
   const heldTone = needTone === 'needsYou' ? needTone : (ownTone ?? needTone)
   const isHeld = asks.length + needs.length + waiting.length > 0
-  const owner: StepOwner | null =
-    isHeld && heldTone ? { text: 'You', tone: heldTone } : isAgentOnIt ? { text: 'Agent', tone: null } : null
+  const line = stepOf(m)
+  const name = stepName(m)
+  const links = stepLinks(m, work)
+  const owner = stepOwner(line?.who ?? [], {
+    heldTone: isHeld ? heldTone : null,
+    isAgentOnIt,
+    hasPersonAnswered: isAskJustClosed(m, work),
+    isReviewAwaited: links.some(link => link.review !== undefined),
+  })
 
   return {
     id: m.id,
     mark: row.mark,
     tone: needTone === null ? row.tone : heldTone,
     isRunning: isAgentOnIt,
-    name: m.name,
+    name,
     owner,
-    text: textBeyondName(m.name, row.text) ?? textBeyondName(m.name, namedLikeStep?.text),
+    text:
+      textBeyondName(name, line?.next) ?? textBeyondName(name, row.text) ?? textBeyondName(name, namedLikeStep?.text),
     changedAwayAt: awaySince !== null && m.changedAt > awaySince ? m.changedAt : null,
     rows: joined([
       ...asks.flatMap(item => askRowsOf(m.id, item)),
       ...needs.map(n => needRowOf(m.id, n)),
-      ...linkRows(m.id, stepLinks(m, work), 1, null),
+      ...linkRows(m.id, links, 1, null),
       ...waitingWork.filter(x => !isNamedLikeStep(m, x)).map(waitingRowOf),
       ...waiting.map(c => childRow(c, null, 1)),
     ]),
@@ -198,6 +219,29 @@ function doneFold(finished: MilestoneRow[]): StepsFold | null {
   const text = [...(done > 0 ? [`${done} done`] : []), ...(dropped > 0 ? [`${dropped} dropped`] : [])].join(', ')
 
   return finished.length === 0 ? null : { id: STEP_FOLD_IDS.done, text, rows: finished.map(doneRow) }
+}
+
+/** The finished work the person does not have yet. Work named like a step it finished has no row of its own. */
+function notInPart(o: SessionStatus): StepsPage['notIn'] {
+  const all = notInYet(o)
+  const shown = all.filter((w, n) => !all.slice(n + 1).some(later => textBeyondName(later.name, w.name) === null))
+  const rows = shown.map(({ id, name, stillNeeds }): StatusRow => ({
+    kind: 'subject',
+    id: `not-in-${id}`,
+    depth: 0,
+    ...SUBJECT_MARKS['waits-on-other'],
+    isRunning: false,
+    name,
+    text: stillNeeds,
+    stall: null,
+    merged: null,
+    was: null,
+    hasChildren: false,
+    standsFor: id,
+    ask: null,
+  }))
+
+  return rows.length === 0 ? null : { text: NOT_IN_TEXT, rows }
 }
 
 const sessionRow = ({ id, name }: StepsTeam['running'][number]): StatusRow => ({
@@ -264,7 +308,7 @@ function otherWork(
     const rows = [...rowsOf(shown), ...looseRows]
 
     return {
-      text: rows.length > 0 ? 'Running now' : null,
+      text: rows.length > 0 ? 'Under way' : null,
       rows,
       folds: restFold([...running.slice(OPEN_SUBJECTS), ...rest]),
     }
@@ -272,7 +316,13 @@ function otherWork(
   const runningFold: StepsFold[] =
     runningCount === 0
       ? []
-      : [{ id: STEP_FOLD_IDS.running, text: `Also running: ${runningCount}`, rows: [...rowsOf(running), ...looseRows] }]
+      : [
+          {
+            id: STEP_FOLD_IDS.running,
+            text: `Also under way: ${runningCount}`,
+            rows: [...rowsOf(running), ...looseRows],
+          },
+        ]
 
   return { text: null, rows: [], folds: [...runningFold, ...restFold(rest)] }
 }
@@ -310,13 +360,17 @@ const isRunningWork = (row: StatusRow): row is Extract<StatusRow, { kind: 'subje
 /** What the page reads of how current the session's sources are. */
 type StepsSync = Pick<ViewSync, 'turn' | 'openDialog'>
 
-/** The page of session `s`. `team` is what the sessions it runs hold, on a coordinator's own page. */
+/**
+ * The page of session `s`. `team` is what the sessions it runs hold, on a coordinator's own page. `heldRows` are the
+ * rows with an open field or a draft in the look.
+ */
 export function stepsPage(
   s: Session,
   now: number,
   targets: LinkTargets,
   sync: StepsSync,
   team: StepsTeam | null = null,
+  heldRows: readonly string[] = [],
 ): StepsPage {
   const needs = team?.needs ?? []
   const own = s.ledger.overview
@@ -330,6 +384,8 @@ export function stepsPage(
   const isGoalOpen = goal !== null && !goal.isMet
   const work: Work = { o, items, now, targets, isTurnRunning }
   const absence = absenceOf(s, now)
+  const { lastActions, sent } = s
+  const replies = { lastActions, sent, choices: repliedChoices(lastActions, now, heldRows) }
   const isReturning = absence !== null && absence.read === null
   const milestoneOf = (row: MilestoneRow) => o.milestones.find(m => m.id === row.id)
   const all = goal?.milestones ?? []
@@ -406,20 +462,21 @@ export function stepsPage(
         work,
       ),
       isTurnRunning,
-      isAgentShown: steps.some(x => x.owner?.text === 'Agent'),
-      runningUnseen:
-        steps.find(x => x.isRunning)?.name ?? (otherRunning.length === 1 ? (otherRunning[0]?.name ?? null) : null),
+      isAgentShown: steps.some(x => x.isRunning && x.owner !== null && x.owner.tone === null),
+      runningHeld: steps.find(x => x.isRunning && x.owner?.tone)?.name ?? null,
+      runningUnseen: otherRunning.length === 1 ? (otherRunning[0]?.name ?? null) : null,
       isStepHeld: stepOfAsk.size > 0 || outsideNeeds.length < needs.length,
       openDialog: sync.openDialog,
     }),
     stop,
-    note: absence && saved ? stepsNote(saved, absence, now, new Map(steps.map(x => [x.id, x]))) : null,
+    note: saved ? stepsNote(saved, absence, now, new Map(steps.map(x => [x.id, x])), replies) : null,
     steps,
     done: isGoalOpen ? doneFold(finished) : null,
     needsYou:
       asks.length + blocked.length === 0
         ? null
         : { text: isGoalOpen ? 'Also needs you' : 'Needs you', asks, rows: blocked },
+    notIn: notInPart(o),
     other,
   }
 }
@@ -427,8 +484,8 @@ export function stepsPage(
 const NO_TURN: StepsSync = { turn: { is: 'fresh' }, openDialog: null }
 
 /** What the sessions a coordinator runs hold, for its page while its own Status can't be read. */
-export function teamParts(team: StepsTeam): Pick<StepsPage, 'needsYou' | 'other'> {
-  const { needsYou, other } = stepsPage(emptySession(), 0, NO_LINK_TARGETS, NO_TURN, team)
+export function teamParts(team: StepsTeam): Pick<StepsPage, 'needsYou' | 'notIn' | 'other'> {
+  const { needsYou, notIn, other } = stepsPage(emptySession(), 0, NO_LINK_TARGETS, NO_TURN, team)
 
-  return { needsYou, other }
+  return { needsYou, notIn, other }
 }

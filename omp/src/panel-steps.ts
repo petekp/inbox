@@ -2,18 +2,19 @@ import { cellWidth } from '../../core/domain/text'
 import { stepClock, steppedTitleTint } from '../../core/view/arrivals'
 import { resumeOf } from '../../core/view/banners'
 import { MIN_TEXT_COLUMN_CELLS } from '../../core/view/layout'
-import { deliveryLabel } from '../../core/view/rows'
+import { CHOICE_FIELD } from '../../core/view/choice-reply'
+import { deliveryLabel, ROW_COPY } from '../../core/view/rows'
 import { STATUS_TEXT_LINES } from '../../core/view/status-page'
 import type { StatusRow } from '../../core/view/status-page'
 import { goalEditOf } from '../../core/view/status-keys'
 import { CONTINUE_KEYS_ID, looseAskKeys } from '../../core/view/steps-keys'
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
 import { isNoteOpen } from '../../core/view/steps-note'
-import type { StepsNote } from '../../core/view/steps-note'
+import type { NoteChoice, StepsNote } from '../../core/view/steps-note'
 import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
 import type { StepsStop } from '../../core/view/steps-summary'
-import { faceLines, paintMark } from './panel-draw'
+import { faceLines, feedbackPaint, paintMark } from './panel-draw'
 import type { Draw } from './panel-draw'
 import { goalEntries } from './panel-goal'
 import type { Entry } from './panel-lines'
@@ -30,7 +31,8 @@ import {
   partHeading,
   withTree,
 } from './panel-page'
-import { indented, spread } from './panel-text'
+import { statusFieldLines } from './panel-status-field'
+import { indented, indentedWithReason, spread } from './panel-text'
 import type { PanelScreen, PanelUi } from './panel'
 
 const BLANK: Entry = { kind: 'note', text: '' }
@@ -68,12 +70,13 @@ export function stepsEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
   return [
     ...goalEntries(statusPage, page.goal?.bar ?? null, goalEditOf(ui)),
     ...summaryEntries(screen, ui),
-    ...(page.note === null ? [] : [BLANK, noteEntry(page.note, isNoteOpen(page.note, isUnfolded))]),
+    ...(page.note === null ? [] : [BLANK, ...noteEntries(page.note, isNoteOpen(page.note, isUnfolded))]),
     ...steps,
     ...done,
     ...(page.needsYou === null
       ? []
       : [partEntry(page.needsYou.text), ...page.needsYou.asks.map(looseAskEntry), ...rowEntries(page.needsYou.rows)]),
+    ...(page.notIn === null ? [] : [partEntry(page.notIn.text), ...rowEntries(page.notIn.rows)]),
     ...(page.other === null
       ? []
       : [partEntry(page.other.text), ...rowEntries(page.other.rows), ...page.other.folds.flatMap(foldEntries)]),
@@ -143,12 +146,48 @@ function continueFailure(screen: PanelScreen, ui: PanelUi, stop: StepsStop): { t
   return stop.isUnconfirmed ? { text: deliveryLabel('unconfirmed', CONTINUE_LABEL), isError: false } : null
 }
 
-function noteEntry(note: StepsNote, isOpen: boolean): Entry {
-  return entry(note.id, (d, isSelected) => {
-    const title = foldLine(d, note.title, { isOpen, isSelected, at: PAGE_MARK_AT, paint: t => t })
-    const body = isOpen ? note.changes.flatMap(c => changeLines(c, d)) : []
+function noteEntries(note: StepsNote, isOpen: boolean): Entry[] {
+  const title = entry(note.id, (d, isSelected) => {
+    const { width, style: s } = d
+    const head = foldLine(d, note.title, { isOpen, isSelected, at: PAGE_MARK_AT, paint: t => t })
+    const decidedHead =
+      note.decided.length === 0
+        ? []
+        : [
+            ...(note.changes.length === 0 ? [] : ['']),
+            ...(note.decidedTitle === null
+              ? []
+              : indented(note.decidedTitle, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim)),
+          ]
+    const body = isOpen ? [...note.changes.flatMap(c => changeLines(c, d)), ...decidedHead] : []
 
-    return [...title, ...body]
+    return [...head, ...body]
+  })
+
+  return [title, ...(isOpen ? note.decided.flatMap((c, at) => [...(at === 0 ? [] : [BLANK]), choiceEntry(c)]) : [])]
+}
+
+/** A choice and its reason, then what became of the person's reply to it, then Change this or the field it opened. */
+function choiceEntry(choice: NoteChoice): Entry {
+  const { id, reply } = choice
+  const target = { id, keys: reply.key ? [reply.key] : [] }
+
+  return entry(id, (d, isSelected) => {
+    const { width, ui, style: s } = d
+    const result = reply.result
+      ? indented(
+          reply.result.text,
+          PAGE_MARK_AT,
+          width,
+          Infinity,
+          reply.result.tone === 'error' ? feedbackPaint('error', s) : s.dim,
+        )
+      : []
+    const field = { id, placeholder: CHOICE_FIELD.placeholder, submit: ROW_COPY.send }
+    const under =
+      ui.typing === id ? statusFieldLines(field, PAGE_MARK_AT, d) : pageButtonLines(target, d, isSelected, PAGE_MARK_AT)
+
+    return [...indentedWithReason(choice, PAGE_MARK_AT, width, s), ...result, ...under]
   })
 }
 

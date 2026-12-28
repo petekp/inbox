@@ -1,5 +1,5 @@
 import { localStateFolder } from '../../core/remote/local-provider'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { REMOTE_ACTIONS, REPLY_TO_CHOICE } from '../../core/remote/remote-actions'
 import { sweepLocalState } from '../../core/remote/session-summary'
 import type { PressOutcomes } from '../../core/remote/session-summary'
 import { herdrLog } from '../../node-host/herdr-log'
@@ -12,7 +12,10 @@ import type { SessionState } from './state'
 import { CODEX } from './texts'
 
 /** The presses a Codex chat takes from another inbox. Codex has no call that resumes a stopped turn. */
-export const CODEX_REMOTE_ACTIONS = REMOTE_ACTIONS.filter(action => action !== 'resume')
+export const CODEX_REMOTE_ACTIONS: readonly string[] = [
+  ...REMOTE_ACTIONS.filter(action => action !== 'resume'),
+  REPLY_TO_CHOICE,
+]
 
 /**
  * Writes the session summary of each state written, as `summaryPublisher` says. A chat `SessionEnd` ended gets none.

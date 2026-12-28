@@ -51,7 +51,9 @@ type SummaryInput = {
   isTurnRunning: boolean
   /** Whether a step shows "Agent" beside it. */
   isAgentShown: boolean
-  /** The work under way that no step shows with "Agent" beside it, by name. Null with none, or with several behind a fold. */
+  /** The step whose work runs while it waits on the person, by name, or null. */
+  runningHeld: string | null
+  /** The work that runs and serves no step, by name. Null with none, or with several behind a fold. */
   runningUnseen: string | null
   /** Whether an open ask holds up a step. */
   isStepHeld: boolean
@@ -95,6 +97,7 @@ function goingText(x: SummaryInput): string | null {
   if (x.goal === null || x.goal.isMet || !x.goal.hasSteps || x.stop !== null) return null
   if (x.isAgentShown || x.openDialog !== null) return null
   const isWorking = x.isTurnRunning || x.isGoalWorkRunning
+  if (isWorking && x.runningHeld !== null) return `“${x.runningHeld}” waits for you.`
   if (isWorking && x.runningUnseen !== null) return `The agent is on “${x.runningUnseen}”.`
   if (x.isTurnRunning) return 'The agent is working.'
   if (x.isGoalWorkRunning) return null

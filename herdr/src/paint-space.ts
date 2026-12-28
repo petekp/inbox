@@ -6,7 +6,7 @@ import type { Block, RowBlock } from './blocks'
 import type { RowMotion } from './motion'
 import { TEXT_PILL_PAD_X } from './paint-theme'
 import type { Paint } from './paint-theme'
-import { firstLineAt, spacesOf } from './paint-gaps'
+import { padOf, spacesOf } from './paint-gaps'
 import type { Space } from './paint-gaps'
 import type { ListPart } from './near-view'
 import type { PageRow, PageWork } from './paint-page'
@@ -26,8 +26,7 @@ import { goingEl, stillEl } from './paint-parts'
 import { boxFadeOf } from './paint-box-fade'
 import { kindFadeEl } from './paint-kind-fade'
 import { highlightOf } from './paint-highlight'
-import { frameEls, frameEndEls, isCardStart } from './paint-frame'
-import { sinceSurfaceEl } from './paint-since'
+import { sinceSurfaceEl } from './paint-frame'
 
 /** Springs later changes of an element's height, or takes them within a frame when `isAtOnce`. */
 const springHeight = <E extends Element>(el: E, isAtOnce: boolean): E =>
@@ -258,28 +257,11 @@ export function* spacedRows(blocks: Block[], p: Paint, el: (b: Block, p: Paint) 
     const { wasLeftOut } = p
     const intoSpace = [...comesIn, ...passes.filter(c => !comesIn.some(o => o.depth === c.depth))]
     const spaceColumns = (key: string) => intoSpace.map(c => spaceColumnEl(key, b, c, f, p))
-    const lineAt = Math.round(firstLineAt(b))
-    const cardLook = b.cardId ? looks[drawn.findIndex(x => x.id === b.cardId)] : undefined
-    const { fade: frameFade } = cardLook ?? look
-    const frame = b.cardId
-      ? (part: 'space' | 'content', key: string) =>
-          frameEls(b, part, key, p).map(e => frameFade(e, `frame ${part} ${key}`))
-      : () => []
-    const frameEnd = (key: string) => frameEndEls(b, key, p).map(e => frameFade(e, `frame end ${key}`))
-    const isStart = isCardStart(b)
-    const isEnd = b.kind === 'cardEnd'
-    /** What draws over the content: its connectors, and on a card's first block the top of the frame. */
-    const over = (key: string) => [
-      ...contentStrokeEls(key, b, lineAt, p, f, passes, fed),
-      ...(isStart ? frameEnd(key) : []),
-    ]
+    const lineAt = Math.round(padOf(b))
+    const over = (key: string) => contentStrokeEls(key, b, lineAt, p, f, passes, fed)
     if (part.is === 'box') {
       const key = look.m?.springId ?? b.id
-      const columns = () => [...frame('space', key), ...spaceColumns(key)]
-      return () => {
-        const box = emptyBoxEl(s, heights[i] ?? part.height, p, columns(), [...frame('content', key), ...over(key)])
-        return isEnd ? box.relative().children(frameEnd(key)) : box
-      }
+      return () => emptyBoxEl(s, heights[i] ?? part.height, p, spaceColumns(key), over(key))
     }
     return () => {
       const own: Paint = {
@@ -298,18 +280,11 @@ export function* spacedRows(blocks: Block[], p: Paint, el: (b: Block, p: Paint) 
       const surface = b.kind === 'since' ? [fade(sinceSurfaceEl(surfaceId, p), surfaceId)] : []
       const drawing = isKindFaded ? kindFadeEl(drawn, key, swap, kindSizeOf(b, m, swap, p), boxFadesAt, p) : fade(drawn)
 
-      const box = v_flex()
+      return v_flex()
         .id(`box ${key}`)
         .flex_none()
-        .child(spaceEl(s, p, [...frame('space', key), ...spaceColumns(key)]))
-        .child(
-          contentEl(b, m, own, slide(drawing), over(key), fade, isSelectionTaken, [
-            ...frame('content', key),
-            ...surface,
-          ]),
-        )
-
-      return isEnd ? box.relative().children(frameEnd(key)) : box
+        .child(spaceEl(s, p, spaceColumns(key)))
+        .child(contentEl(b, m, own, slide(drawing), over(key), fade, isSelectionTaken, surface))
     }
   }
   const keyOf = (part: ListPart): string => {

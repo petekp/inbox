@@ -1,10 +1,16 @@
 import type { PressKind } from '../../types'
-import { holdsStatusWhileOut, rowAgeAt } from './feedback'
+import { feedbackText, holdsStatusWhileOut, rowAgeAt } from './feedback'
 import type { Feedback } from './feedback'
+import { cancelReply } from './choice-reply'
+import { readFirstEffect } from './pr-press'
 import { pendingResult } from './pressed'
 import type { Effect } from './press-reducer'
 import { lastActionKey, type SessionView } from './session-view'
 import type { RowView } from './rows'
+import type { StatusKey } from './status-keys'
+import type { StepsPage } from './steps-left'
+import { withLinkRows } from './steps-rows'
+import type { NoteChoice, StepsNote } from './steps-note'
 import type { PressOut } from './ui-controller-types'
 
 /** What a press that sends reads on its row from the moment of the press until the host records it. */
@@ -49,10 +55,56 @@ function unshownReplyFeedback(
 }
 
 /**
- * `view` with each row whose reply is out reading `unshownReplyFeedback` in place of its own status. The row keeps its
- * age until its host records the reply, as `rowAgeAt` gives it.
+ * `note` with each choice whose reply is out reading `SENDING`, until its host records it. Cancel is drawn out from
+ * then on, and while it is out itself, so no line under it moves.
  */
-export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | 'needsYou' | 'findings'>>(
+function withUnshownChoices(
+  note: StepsNote,
+  view: Pick<SessionView, 'lastActions'>,
+  pressesOut: Readonly<Record<number, PressOut>>,
+): StepsNote {
+  const withPressOut = (c: NoteChoice): NoteChoice => {
+    // An older server sends a newer tab a choice with no reply.
+    if (!('reply' in c)) return { ...(c as Omit<NoteChoice, 'reply'>), reply: { key: null, result: null } }
+    const cancelOut: StatusKey = { ...cancelReply(c.id), isOut: true }
+    if (unshownReplyFeedback(pressesOut, view, c.id) !== null)
+      return { ...c, reply: { key: cancelOut, result: { text: SENDING, tone: 'muted' } } }
+    const isCancelOut = Object.values(pressesOut).some(p => p.rowId === c.id && p.action === 'undo')
+    const isTakenBack = c.reply.key?.press.action === 'type-choice'
+
+    return isCancelOut && !isTakenBack ? { ...c, reply: { ...c.reply, key: cancelOut } } : c
+  }
+
+  return { ...note, decided: note.decided.map(withPressOut) }
+}
+
+/** `steps` with each PR line whose Ask again is out reading "Refreshing PR #12…", with no button, until its host records it. */
+function withUnshownAsks(
+  steps: StepsPage,
+  view: Pick<SessionView, 'lastActions'>,
+  pressesOut: Readonly<Record<number, PressOut>>,
+): StepsPage {
+  return withLinkRows(steps, row => {
+    const press = row.review?.askAgain?.press
+    if (press?.action !== 'pr-ask-review') return row
+    const out = unshownPressOut(pressesOut, view, row.to.id)
+    if (out?.action !== press.action) return row
+    const result = pendingResult([readFirstEffect({ ref: press.ref })], out.at)
+
+    return {
+      ...row,
+      state: { text: feedbackText({ is: 'local', result }, 'desktop'), tone: 'muted' },
+      review: { askAgain: null },
+    }
+  })
+}
+
+/**
+ * `view` with each PR line whose Ask again is out as `withUnshownAsks` gives it, and each row whose reply is out
+ * reading `unshownReplyFeedback` in place of its own status. The row keeps its age until its host records the reply, as
+ * `rowAgeAt` gives it.
+ */
+export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | 'needsYou' | 'findings' | 'steps'>>(
   view: V,
   pressesOut: Readonly<Record<number, PressOut>>,
 ): V {
@@ -63,6 +115,9 @@ export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | '
     return { ...r, feedback: { ...feedback, at: rowAgeAt(r.feedback, r.at) ?? feedback.at } }
   }
 
+  // An older Codex server sends a view with no steps to a newer tab.
+  const steps = view.steps && withUnshownAsks(view.steps, view, pressesOut)
+
   return {
     ...view,
     needsYou: {
@@ -71,6 +126,9 @@ export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | '
       tasks: view.needsYou.tasks.map(sending),
     },
     findings: { ...view.findings, rows: view.findings.rows.map(sending) },
+    ...(steps && {
+      steps: { ...steps, note: steps.note && withUnshownChoices(steps.note, view, pressesOut) },
+    }),
   }
 }
 

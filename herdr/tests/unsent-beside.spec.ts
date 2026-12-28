@@ -7,7 +7,7 @@ import { SETTLED_MS } from '../../core/view/timing'
 import type { QueueIo } from '../src/queue-io'
 import { PressQueue } from '../src/press-queue'
 import { GIVE_UP_MS, NEVER_STARTED, besideUnsent, neverStartedLine } from '../src/out'
-import { toAll } from './agents'
+import { toAll, toTab } from './agents'
 import { fakeIo, opts, rowId, target } from './queue-fixtures'
 import { PAGES, buttonIn, nodeIn, openOn, sessionOf, type PageOn, type Panel } from './stopped-draws'
 import {
@@ -25,7 +25,6 @@ import {
   stopBeforeTaken,
   textsOf,
   untilChecked,
-  withFreshPr,
   wrapSend,
 } from './stopped-presses'
 
@@ -36,7 +35,7 @@ const WHY = 'This changed before your press'
 
 async function withStoppedReply(on: PageOn, row: string, stop: (typeof STOPS)[string]): Promise<Panel> {
   const panel = await openOn(on)
-  if (on === 'all') panel.panel.scopes.all.expandedFolds.add('all-finds')
+  if (row.endsWith('/d23')) toTab(panel, 'findings')
   if (rowAt(panel) !== row) panel.click(nodeIn(panel.paint(), n => n.id === `row ${row}`, row))
   await pass(panel, SETTLED_MS)
   await openReply(panel, row)
@@ -121,9 +120,9 @@ for (const { name, on, idOf } of PAGES)
     expect(queueOf(panel).lines).toEqual({})
   })
 
-test('a reply on the All page shows beside a Fix whose remote write was not confirmed', async () => {
+test('a reply on a coordinator’s page shows beside a Fix whose remote write was not confirmed', async () => {
   const row = 'scoped:herdr:local:s1/d23'
-  const panel = await withStoppedReply('all', row, stopBeforeTaken)
+  const panel = await withStoppedReply('coordinator', row, stopBeforeTaken)
   writeAs(panel, async () => ({ unsure: 'ssh timeout' }))
   panel.click(buttonIn(panel.paint(), row, 'Fix'))
   await drawFrames(panel)
@@ -136,28 +135,25 @@ test('a reply on the All page shows beside a Fix whose remote write was not conf
   expect(textsOf(panel, row)).toContain(`Remote host did not confirm write. · ${UNSENT}`)
 })
 
-test('the row of a Merge that Herdr stopped shows on the All page how an Open PR pressed there went', async () => {
+test('the row of a Resolve conflicts that Herdr stopped shows on the All page, past the limit, and how an Open PR pressed there went', async () => {
   const panel = await openOn('session')
   panel.click(nodeIn(panel.paint(), n => n.id === 'tab prs', 'the PRs tab'))
-  await panel.publish(withFreshPr(sessionOf(panel)))
-  await drawFrames(panel)
-  const merge = nodeIn(panel.paint(), n => n.id === 'button acme/visor#29 0', 'Merge')
+  const resolve = nodeIn(panel.paint(), n => n.label === 'Resolve conflicts', 'Resolve conflicts')
   wrapSend(queueOf(panel), stopBeforeTaken)
-  await runStopped(panel, () => panel.click(merge))
+  await runStopped(panel, () => panel.click(resolve))
   await untilChecked(panel)
-  panel.panel.scopes.all.expandedFolds.add('all-prs')
   toAll(panel)
   await drawFrames(panel)
   const lineOf = () => {
     panel.paint()
-    const pr = panel.panel.blocks.find(b => b.kind === 'pr' && b.id.endsWith('pr:acme/visor#29'))
+    const pr = panel.panel.blocks.find(b => b.kind === 'pr' && b.id.endsWith('pr:acme/visor#31'))
     return JSON.stringify(pr)
   }
-  expect(lineOf()).toContain(`Merge not sent: ${NEVER_STARTED}`)
+  expect(lineOf()).toContain(`Not sent: ${NEVER_STARTED}`)
 
-  panel.click(nodeIn(panel.paint(), n => n.id === 'button herdr:local:s1/pr:acme/visor#29 pr-open', 'Open PR'))
+  panel.click(nodeIn(panel.paint(), n => n.id === 'button herdr:local:s1/pr:acme/visor#31 pr-open', 'Open PR'))
   await panel.settle()
-  expect(lineOf()).toContain('✓ Opened PR #29')
+  expect(lineOf()).toContain('✓ Opened PR #31')
 })
 
 test('a press whose file was not written leaves its row to a press made after it that is still out', async () => {

@@ -1,12 +1,14 @@
 import type { Closed, LastAction, Ledger, LocalResult, Press } from '../../types'
 import { stepEffects, stepsOf } from '../domain/help-steps'
 import type { SessionPrs } from '../domain/help-steps'
+import { reviewAskedAt } from '../domain/last-actions'
 import { closeFinding, closeItem, reopenFinding, reopenItem } from '../domain/ledger-close'
 import { actionId, pressText } from '../domain/press-labels'
 import { messages } from '../domain/press-messages'
 import type { AnswerMessage, PressTexts } from '../domain/press-messages'
 import type { Effect, PressResult } from './press-reducer'
 import type { RowPress } from '../domain/presses'
+import { choiceOf, isChoiceId } from '../domain/choices'
 import { goalPressed } from '../domain/goal-press'
 import { previewEffects } from '../domain/option-previews'
 import { GOAL_KEYS_ID } from './status-keys'
@@ -41,14 +43,18 @@ export function localLast(
 
   return last && last.kind !== 'local'
     ? { ...last, result }
-    : { kind: 'local', ...pressed, at: result.at, result, ...keptExplanation(last) }
+    : { kind: 'local', ...pressed, at: result.at, result, ...keptFrom(last) }
 }
 
-/** The row's explanation, kept on a later press so Show explanation stays while that press is out. */
-function keptExplanation(previous: LastAction | undefined): Pick<LastAction, 'explanation'> {
+/**
+ * What a later press keeps of the row's last one: its explanation, so Show explanation stays while that press is out,
+ * and when the person last asked again for a review, so no other press on the PR lets them ask twice in a day.
+ */
+function keptFrom(previous: LastAction | undefined): Pick<LastAction, 'explanation' | 'reviewAskedAt'> {
   const replyId = previous?.explanation?.replyId
+  const askedAt = reviewAskedAt(previous)
 
-  return replyId ? { explanation: { replyId } } : {}
+  return { ...(replyId ? { explanation: { replyId } } : {}), ...(askedAt === null ? {} : { reviewAskedAt: askedAt }) }
 }
 
 export function retryOf(id: string, last: LastAction): RowPress | null {
@@ -116,7 +122,7 @@ export function recordPress(
     ...(action !== 'type' && priorReply && { priorReply }),
     turnsStarted: ctx.turnsStarted,
     ...(isRepeatOf(previous, action) ? { isRepeat: true as const } : {}),
-    ...keptExplanation(previous),
+    ...keptFrom(previous),
   }
 }
 
@@ -151,6 +157,10 @@ function held(
 
   return { ...last, delivery: { state: 'held', message, until: ctx.now + ctx.holdMs, by, ...kept } }
 }
+
+/** Whether `last` is a reply that failed, or that nothing says arrived. */
+const isUnsentReply = (last: LastAction | undefined): boolean =>
+  last?.action === 'type' && (last.delivery?.state === 'failed' || last.delivery?.state === 'unconfirmed')
 
 /** What Cancel leaves as the row's last press: the one before the held press, or none. */
 function lastBeforeHeld(last: LastAction): { last: LastAction } | { dropLast: true } {
@@ -210,6 +220,7 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
         ? { ...takenBack, ledger: reopenItem(ledger, closedByPress.id), reopenedId: closedByPress.id }
         : takenBack
     }
+    if (isChoiceId(p.id) && isUnsentReply(last)) return { ...unchanged, last: record('mark') }
     if (ledger.items.some(i => i.id === p.id) || isOpenFinding) return stale
     const closed = ledger.closed.findLast(c => c.id === p.id)
     if (closed?.item && isUndoable(closed)) return { ...unchanged, ledger: reopenItem(ledger, p.id), reopenedId: p.id }
@@ -233,6 +244,13 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
     last: held(record('handoff'), text, by, ctx, last),
     effects: [] as Effect[],
   })
+  if (isChoiceId(p.id)) {
+    const choice = choiceOf(ledger.overview, p.id)
+    if (choice === null || p.action !== 'type') return stale
+    const words = p.text.trim()
+
+    return words ? handOff(messages.choice(choice.what, words)) : unchanged
+  }
   const finding = ledger.findings.find(f => f.id === p.id)
   if (finding) {
     const askAbout = (action: 'explain' | 'discuss') => ({
