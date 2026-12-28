@@ -227,8 +227,9 @@ export function createPanel(deps: PanelDeps): Panel {
         }
     }
     if (isFirst) apply([{ type: 'opened' }], deps.openedAt)
+    const before = ui
     apply([{ type: 'read', host: hostFacts(next) }, ...settled.splice(0)])
-    const closed = closeLostField(next, ui, deps.now())
+    const closed = closeLostField(next, before, ui, deps.now())
     if (closed && !isDisposed) settle(closed)
     if (isFirst) source.shown(ui.tab, holdsOf(ui, deps.now()))
     deps.requestRender()

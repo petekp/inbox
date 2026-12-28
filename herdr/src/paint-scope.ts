@@ -1,4 +1,5 @@
 import type { Context, Element, FocusHandle } from 'gpui-kit'
+import { ROW_COPY } from '../../core/view/rows'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import { selectedIn, type Block, type Button } from './blocks'
 import { takesSizes } from './box-heights'
@@ -31,7 +32,7 @@ import { spacedRows } from './paint-space'
 import type { PaintEnv } from './paint-env'
 import { CARD_EDGE, EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
 import type { Paint } from './paint-theme'
-import { FIELD_LOST, bannersOf, terminalNotes } from './pane-notes'
+import { bannersOf, terminalNotes } from './pane-notes'
 import type { PanePages } from './pane-pages'
 import type { Page, PageRow, PageWork, PaneSteps } from './paint-steps'
 import type { PaneSight } from './pane-sight'
@@ -239,7 +240,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     ),
     tabs,
     banners: bannersOf(inbox?.banners ?? [], refusal),
-    note: host.isFieldLost ? FIELD_LOST : (inbox?.trimmedNote ?? null),
+    note: host.isFieldLost ? ROW_COPY.fieldLost : (inbox?.trimmedNote ?? null),
   })
   const showed = (shownCx: Context) => {
     host.look.status = status

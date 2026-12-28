@@ -66,7 +66,7 @@ export function withShared(before: PanelUi, shared: UiState): PanelUi {
     resuming: before.resuming,
     resumeFailure: before.resumeFailure,
     opened: before.opened === cursor && !isTabChanged ? before.opened : null,
-    lostField: before.lostField === cursor && !isTabChanged ? before.lostField : null,
+    lostField: shared.typing === null && !isTabChanged ? before.lostField : null,
     pageTop: isTabChanged ? 0 : before.pageTop,
     pageReveal: isTabChanged ? (isRowTab(shared.tab) ? null : true) : before.pageReveal,
   }
@@ -109,16 +109,24 @@ export function selectedLine(lines: Line[], ui: PanelUi): Line | null {
   return lines.find(l => l.id === waiting) ?? lines.filter(isSelectable).find(l => l.id !== CLEAR_FINISHED_ID) ?? null
 }
 
-/** Closes an open field whose row draws none, because it settled or left the list. The field's draft stays. */
-export function closeLostField(screen: PanelScreen, ui: PanelUi, now: number): KeyResult | null {
+/** Whether the shown tab draws the open field of `typing`: the goal's on the Status page, else the cursor's open row's. */
+function isFieldDrawn(screen: PanelScreen, ui: PanelUi, typing: string, now: number): boolean {
+  if (!isRowTab(ui.tab)) return typing === GOAL_KEYS_ID
+  const line = selectedLine(linesOf(entriesOf(withUnshownChanges(screen, ui), ui, ui.tab, now)), ui)
+
+  return line?.id === typing && line.settled === null && line.isCollapsed !== true
+}
+
+/**
+ * Closes a field open after a read that the panel no longer draws, so it takes no keys unseen. Its draft stays. `before`
+ * is the state before the read, which says whether the person was in that field.
+ */
+export function closeLostField(screen: PanelScreen, before: PanelUi, ui: PanelUi, now: number): KeyResult | null {
   const { typing } = ui
-  if (typing === null || !isRowTab(ui.tab)) return null
-  const line = linesOf(entriesOf(withUnshownChanges(screen, ui), ui, ui.tab, now)).find(l => l.id === typing)
-  const isDrawn = line !== undefined && line.settled === null
-  if (isDrawn) return null
+  if (typing === null || isFieldDrawn(screen, ui, typing, now)) return null
   const closed = applyEvents(screen, ui, [{ type: 'close-field', id: typing, isDiscard: false }], now)
 
-  return { ...closed, ui: { ...closed.ui, lostField: typing } }
+  return { ...closed, ui: { ...closed.ui, lostField: before.typing === typing ? typing : null } }
 }
 
 function activate(screen: PanelScreen, ui: PanelUi, line: Line, button: Button): KeyPlan {
@@ -161,6 +169,16 @@ function typingKey(ui: PanelUi, line: Line | undefined, id: string, key: string,
   if (text !== undefined) return edit(draft + drawableText(text.replace(/\r\n?/g, '\n')))
 
   return {}
+}
+
+/** A key while the field the person typed in is lost: Escape and keys that type nothing give the panel its keys back. */
+function lostFieldKey(key: string, text: string | undefined, plan: () => KeyPlan): KeyPlan {
+  if (key === 'escape') return { patch: { lostField: null } }
+  const isFieldKey = text !== undefined || key === 'enter' || key === 'backspace' || NEW_LINE_KEYS.includes(key)
+  if (isFieldKey) return {}
+  const next = plan()
+
+  return { ...next, patch: { ...next.patch, lostField: null } }
 }
 
 const isUpKey = (key: string) => key === 'up' || key === 'k'
@@ -249,10 +267,13 @@ export function handleKey(screen: PanelScreen, ui: PanelUi, key: string, now: nu
   const shown = withUnshownChanges(screen, ui)
   const lines = linesOf(entriesOf(shown, ui, ui.tab, now))
   const typingLine = lines.find(l => l.id === ui.typing)
+  const planned = (): KeyPlan => planKey(shown, ui, lines, selectedLine(lines, ui), key, now)
   const plan: KeyPlan =
     ui.typing !== null
       ? typingKey(ui, typingLine, ui.typing, key, text)
-      : planKey(shown, ui, lines, selectedLine(lines, ui), key, now)
+      : ui.lostField !== null
+        ? lostFieldKey(key, text, planned)
+        : planned()
   const events = plan.events && plan.events.length > 0 ? plan.events : [{ type: 'list-input' } as UiEvent]
   const result = applyEvents(screen, ui, events, now)
   const local = plan.patch ?? {}

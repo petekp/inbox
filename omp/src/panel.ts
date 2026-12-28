@@ -108,7 +108,10 @@ type PanelLocal = {
   resumeFailure: UnsavedResume | null
   /** A folded PR row the person opened with Enter. Moving the cursor off it folds it again. */
   opened: string | null
-  /** The row whose open field its settling closed. The cursor stays on it until the person or the controller moves it. */
+  /**
+   * The row whose open field a read closed under the person. The keys a field takes then do nothing until they press
+   * Escape or a key that moves.
+   */
   lostField: string | null
   /** How many lines of the Status page are scrolled above the panel. Drawing clamps it to the page's end. */
   pageTop: number
