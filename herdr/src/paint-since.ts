@@ -12,7 +12,7 @@ import { sizeEl } from './paint-space'
 import { NO_BREAK_SPACE } from './styled-words'
 import { foldChevronEl } from './paint-chevron'
 import { feedbackEl, wordEls } from './paint-text'
-import { CONTROL_GAP, FILL_RADIUS, LIST_GAP, SMALL_GAP, pressedFillOf } from './paint-theme'
+import { CHILD_GAP, CONTROL_GAP, FILL_RADIUS, LIST_GAP, SMALL_GAP, pressedFillOf } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 
 /** A choice the agent made alone, and then its reason, muted. */
@@ -90,7 +90,11 @@ export function sinceEl(b: SinceBlock, p: Paint, isInert: boolean): Element {
   const decided = v_flex()
     .gap(SMALL_GAP)
     .child(div().text_color(t.muted).child(DECIDED_TEXT))
-    .children(b.decided.map(c => choiceEl(c, p, isInert)))
+    .child(
+      v_flex()
+        .gap(CHILD_GAP)
+        .children(b.decided.map(c => choiceEl(c, p, isInert))),
+    )
   const texts = [...(b.changes.length > 0 ? [changes] : []), ...(b.decided.length > 0 ? [decided] : [])]
 
   return v_flex()

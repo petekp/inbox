@@ -230,6 +230,9 @@ html[data-goal-measure] .status-page .status-head.goal {
 .status-page .since-choice {
   display: flow-root;
 }
+.status-page .since-decided > .since-choice + .since-choice {
+  margin-top: var(--child-gap);
+}
 /* The steps start `section` under the text above them, counting the first step's padding, and `item` under the note's
    box. The space grows from none as the steps enter and closes as they all leave, so the rows below never jump by it. */
 .status-page .list.steps {

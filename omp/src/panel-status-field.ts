@@ -13,7 +13,7 @@ export function statusFieldLines({ id, placeholder, submit }: StatusField, at: n
   const { ui, width, style: s } = d
 
   return [
-    ' '.repeat(at) + s.dim(`${placeholder}:`),
+    ' '.repeat(at) + s.dim(placeholder.endsWith('?') ? placeholder : `${placeholder}:`),
     ...fieldTextLines(ui.drafts[id]?.text ?? '', at, width, s),
     fieldKeysLine({ leave: ROW_COPY.cancel, submit }, at, width, s),
   ]

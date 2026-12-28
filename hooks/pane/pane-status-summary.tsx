@@ -9,7 +9,7 @@ import { desktopFrameLines, desktopSpaceLines, desktopTextLines, exactly, plus, 
 import type { Drawn } from './pane-status-tops'
 import { resumeOf } from '../../core/view/banners'
 import { foldGlyph } from '../../core/view/fold-chevron'
-import { CONTROL_GAP_PT, DESKTOP_LINE_PT, ITEM_GAP_PT } from '../../core/view/layout'
+import { CHILD_GAP_PT, CONTROL_GAP_PT, DESKTOP_LINE_PT, ITEM_GAP_PT } from '../../core/view/layout'
 import { CHOICE_FIELD } from '../../core/view/choice-reply'
 import { deliveryLabel, ROW_COPY } from '../../core/view/rows'
 import { CONTINUE_KEYS_ID, stepsKeyRows } from '../../core/view/steps-keys'
@@ -154,10 +154,14 @@ export function paneStatusSummary(
 
     return [line, ...result, ...(isTyping ? statusField(isInset ? markInset : 0, field) : keys)]
   }
-  const decidedPad = look === 'desktop' ? desktopPad(CONTROL_GAP_PT) : 1
-  const decidedSpace: Drawn = {
-    el: <Box key="status-note-space" flexShrink={0} paddingTop={decidedPad} />,
-    lines: exactly(look === 'desktop' ? desktopSpaceLines(decidedPad) : 1),
+  /** A space inside the note, of `pt` in the Claude app and one line in the terminal. */
+  const space = (key: string, pt: number): Drawn => {
+    const pad = look === 'desktop' ? desktopPad(pt) : 1
+
+    return {
+      el: <Box key={key} flexShrink={0} paddingTop={pad} />,
+      lines: exactly(look === 'desktop' ? desktopSpaceLines(pad) : 1),
+    }
   }
   /** What changed while the person was away: a fold whose title opens and shuts it. */
   const noteBlock = (note: StepsNote): Drawn => {
@@ -166,15 +170,23 @@ export function paneStatusSummary(
     const decidedHead =
       note.decided.length === 0
         ? []
-        : [...(note.changes.length === 0 ? [] : [decidedSpace]), paragraph('status-note-decided', DECIDED_TEXT, width)]
-    const choices = note.decided.map(c => ({ id: c.id, lines: choiceLines(c) }))
+        : [
+            ...(note.changes.length === 0 ? [] : [space('status-note-space', CONTROL_GAP_PT)]),
+            paragraph('status-note-decided', DECIDED_TEXT, width),
+          ]
+    const choices = note.decided.map((c, at) => ({
+      id: c.id,
+      gap: at === 0 ? [] : [space(`status-${c.id}-gap`, CHILD_GAP_PT)],
+      lines: choiceLines(c),
+    }))
     const body = isOpen ? [...note.changes.map(changeLine), ...decidedHead] : []
     const key = `status-${note.id}`
     if (look === 'terminal') {
       const head = block(key, placed('status-note-inset', [title, ...body]), isBlockSelected(note.id))
-      const choiceBlocks = choices.map(({ id, lines }) =>
+      const choiceBlocks = choices.flatMap(({ id, gap, lines }) => [
+        ...gap,
         block(`status-${id}`, placed(`status-${id}-inset`, lines), isBlockSelected(id)),
-      )
+      ])
 
       return stackedIn(
         <Box key={`${key}-blocks`} flexDirection="column">
@@ -183,7 +195,7 @@ export function paneStatusSummary(
         [head, ...(isOpen ? choiceBlocks : [])],
       )
     }
-    const opened = [...body, ...choices.flatMap(c => c.lines)]
+    const opened = [...body, ...choices.flatMap(c => [...c.gap, ...c.lines])]
     const parts = [title, ...(isOpen ? [block('status-note-body', placed('status-note-inset', opened))] : [])]
     const padBelow = isOpen ? STATUS_PAD_Y : 0
 

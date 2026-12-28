@@ -162,7 +162,7 @@ function noteEntries(note: StepsNote, isOpen: boolean): Entry[] {
     return [...head, ...body]
   })
 
-  return [title, ...(isOpen ? note.decided.map(choiceEntry) : [])]
+  return [title, ...(isOpen ? note.decided.flatMap((c, at) => [...(at === 0 ? [] : [BLANK]), choiceEntry(c)]) : [])]
 }
 
 /** A choice and its reason, then what became of the person's reply to it, then Change this or the field it opened. */
