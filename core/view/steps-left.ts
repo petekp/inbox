@@ -2,6 +2,7 @@ import type { Child, Item, Milestone, Session, SessionStatus, Subject } from '..
 import { absenceOf } from '../domain/presence'
 import { isChildRunning } from '../domain/status-children'
 import { EMPTY_SESSION_STATUS, isOpen, OPEN_SUBJECTS } from '../domain/status-limits'
+import { stepOf } from '../domain/status-steps'
 import { goalBar } from './goal-bar'
 import type { GoalBar } from './goal-bar'
 import { askMarkOf, SUBJECT_MARKS } from './help'
@@ -15,7 +16,7 @@ import { askRows, childRow, childrenOf, isChildWorking, partRows, textBeyondName
 import type { ListContext, StatusAskRow } from './status-page-parts'
 import { emptySession } from './session-files'
 import { isFinishedMilestone } from './status-work-folds'
-import { holdText, isNamedLikeStep, linksOfWork, servingOf, stepLinks, waitingWorkOf } from './steps-holds'
+import { holdText, isNamedLikeStep, linksOfWork, servingOf, stepLinks, stepName, waitingWorkOf } from './steps-holds'
 import type { Work } from './steps-holds'
 import { stepsNote } from './steps-note'
 import type { StepsNote } from './steps-note'
@@ -25,8 +26,8 @@ import { withTeam } from './steps-team'
 import type { StepsTeam, TeamNeed } from './steps-team'
 import type { ViewSync } from './sync-state'
 
-/** Who has a step: the person, in the tone of the ask that waits on them, or the agent. */
-export type StepOwner = { text: 'You' | 'Agent'; tone: 'needsYou' | 'tasks' | null }
+/** Who has a step: the person, in the tone of the ask that waits on them, or each one who still acts on it, in order. */
+export type StepOwner = { text: string; tone: 'needsYou' | 'tasks' | null }
 
 /**
  * One step the goal still needs. Its `rows` hang under it: the ask that holds it up, its PRs, its work that waits on
@@ -140,6 +141,16 @@ const joined = (rows: HangingRow[]): StatusRow[] =>
 /** What waits on the person under a step: this session's asks, and what the sessions it runs hold. */
 type StepWaits = { asks: Item[]; needs: TeamNeed[] }
 
+const AGENT_TEXT = 'Agent'
+
+/** Who the STEP line says still acts, as "Agent, then you". A step under way is the agent's now, whatever the line says. */
+function ownerText(who: readonly string[], isAgentOnIt: boolean): string | null {
+  if (isAgentOnIt && who[0] !== 'agent') return AGENT_TEXT
+  const text = who.map(x => (x === 'person' ? 'you' : x)).join(', then ')
+
+  return text === '' ? null : text.charAt(0).toUpperCase() + text.slice(1)
+}
+
 function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, awaySince: number | null): StepRow {
   const { o, now } = work
   const { asks, needs } = waits
@@ -153,17 +164,21 @@ function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, 
   const ownTone = row.tone === 'needsYou' || row.tone === 'tasks' ? row.tone : null
   const heldTone = needTone === 'needsYou' ? needTone : (ownTone ?? needTone)
   const isHeld = asks.length + needs.length + waiting.length > 0
+  const line = stepOf(m)
+  const name = stepName(m)
+  const acting = ownerText(line?.who ?? [], isAgentOnIt)
   const owner: StepOwner | null =
-    isHeld && heldTone ? { text: 'You', tone: heldTone } : isAgentOnIt ? { text: 'Agent', tone: null } : null
+    isHeld && heldTone ? { text: 'You', tone: heldTone } : acting === null ? null : { text: acting, tone: null }
 
   return {
     id: m.id,
     mark: row.mark,
     tone: needTone === null ? row.tone : heldTone,
     isRunning: isAgentOnIt,
-    name: m.name,
+    name,
     owner,
-    text: textBeyondName(m.name, row.text) ?? textBeyondName(m.name, namedLikeStep?.text),
+    text:
+      textBeyondName(name, line?.next) ?? textBeyondName(name, row.text) ?? textBeyondName(name, namedLikeStep?.text),
     changedAwayAt: awaySince !== null && m.changedAt > awaySince ? m.changedAt : null,
     rows: joined([
       ...asks.flatMap(item => askRowsOf(m.id, item)),
@@ -406,7 +421,7 @@ export function stepsPage(
         work,
       ),
       isTurnRunning,
-      isAgentShown: steps.some(x => x.owner?.text === 'Agent'),
+      isAgentShown: steps.some(x => x.isRunning && x.owner !== null && x.owner.tone === null),
       runningUnseen:
         steps.find(x => x.isRunning)?.name ?? (otherRunning.length === 1 ? (otherRunning[0]?.name ?? null) : null),
       isStepHeld: stepOfAsk.size > 0 || outsideNeeds.length < needs.length,

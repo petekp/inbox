@@ -319,6 +319,36 @@ test('the agent has an answer pressed in the inbox once its message arrived', ()
   expect(stepsOf(answeredWith({ state: 'arrived' })).summary).toBe('The agent has your answer.')
 })
 
+describe('a step with a current STEP line', () => {
+  const lined = (status: Milestone['status'], who: string[], at = LEFT) => {
+    const o = statusOf([['Upgrade tested', status]])
+    const step = { who, work: 'Test the upgrade', next: 'Large libraries are left', at }
+    const s = sessionOf({ ...o, milestones: o.milestones.map(m => ({ ...m, step })) })
+    const isTurnRunning = status === 'working'
+    const turnsStarted = isTurnRunning ? 3 : 2
+    return stepsOf({ ...s, presence: { ...s.presence, isTurnRunning, turnsStarted } }).steps[0]
+  }
+
+  test('shows the work to do, what happens next and each one who still acts', () => {
+    expect(lined('queued', ['person', 'agent'])).toMatchObject({
+      name: 'Test the upgrade',
+      text: 'Large libraries are left',
+      owner: { text: 'You, then agent', tone: null },
+    })
+    expect(lined('waits-on-other', ['Harbor Audio', 'agent'])?.owner?.text).toBe('Harbor Audio, then agent')
+    expect(lined('queued', [])?.owner).toBeNull()
+  })
+
+  test('is with the agent while the agent works on it, whoever the line names first', () => {
+    expect(lined('working', ['person', 'agent'])?.owner?.text).toBe('Agent')
+    expect(lined('working', ['agent', 'person'])?.owner?.text).toBe('Agent, then you')
+  })
+
+  test('shows its outcome again once it moved after the line was written', () => {
+    expect(lined('queued', ['person'], LEFT - 5000)).toMatchObject({ name: 'Upgrade tested', owner: null })
+  })
+})
+
 describe('what the summary leaves to the page', () => {
   const at = (steps: Step[], isTurnRunning: boolean): Session => {
     const s = sessionOf(statusOf(steps))

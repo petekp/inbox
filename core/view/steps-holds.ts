@@ -1,6 +1,7 @@
 import type { Item, Milestone, SessionStatus, Subject } from '../../types'
 import { isOpen } from '../domain/status-limits'
 import { prsHolding } from '../domain/status-prs'
+import { stepOf } from '../domain/status-steps'
 import { asksLinkedTo } from './status-goal-page'
 import { linksOf, subjectLinksOf } from './status-links'
 import type { LinkTargets, StatusLink } from './status-links'
@@ -51,6 +52,9 @@ export function waitingWorkOf(m: Milestone, work: Work): Subject[] {
   })
 }
 
+/** What the page calls step `m`: the work to do while its STEP line holds, else its outcome. */
+export const stepName = (m: Milestone): string => stepOf(m)?.work ?? m.name
+
 /** Whether work `x` has the name of its step, whose row then stands for both. */
 export const isNamedLikeStep = (m: Milestone, x: Subject): boolean => textBeyondName(m.name, x.name) === null
 
@@ -60,7 +64,7 @@ export function holdText(openSteps: readonly Milestone[], work: Work): string | 
     const hasPr = stepLinks(m, work).some(link => link.to.tab === 'prs')
     const isWaitNamed = waitingWorkOf(m, work).some(x => !isNamedLikeStep(m, x))
     if (hasPr || isWaitNamed) return null
-    if (withStatusOfWork(m, work.o).status === 'waits-on-other') return `“${m.name}” waits on someone else.`
+    if (withStatusOfWork(m, work.o).status === 'waits-on-other') return `“${stepName(m)}” waits on someone else.`
   }
 
   return null
