@@ -415,11 +415,19 @@ export async function openPanel(built?: InboxClass, store = new SessionStore()) 
   await settle()
   let motionIds: MotionIds | null = null
   let fieldDrawn: StandInField | 'panel' | null = null
+  let observeDraw: ((root: Painted) => void) | undefined
+  const onDraw = (observe: (root: Painted) => void) => {
+    observeDraw = observe
+    return () => {
+      observeDraw = undefined
+    }
+  }
   const drawOnce = () => {
     const root = rendered(() => nodeOf(panel.render(cx as never))) as Painted
     const isKeysDrawn = allOf(root).some(n => n.field !== null && n.field === keys)
     if (!isKeysDrawn && keys !== null && keys === fieldDrawn) giveKeysElsewhere()
     fieldDrawn = isKeysDrawn ? keys : null
+    observeDraw?.(root)
     return root
   }
   const drawAsked = () => {
@@ -497,5 +505,5 @@ export async function openPanel(built?: InboxClass, store = new SessionStore()) 
 
   const run = (events: UiEvent[]) => panel.page.apply(events, panel.steps.contextOf(cx as never))
 
-  return { panel, paint, drawOnce, drawAsked, mouseDown, click, press, settle, measure, publish, run, cx }
+  return { panel, paint, onDraw, drawOnce, drawAsked, mouseDown, click, press, settle, measure, publish, run, cx }
 }
