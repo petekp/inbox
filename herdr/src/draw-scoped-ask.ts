@@ -1,5 +1,5 @@
 import type { SessionKey, SummaryRowFeedback } from '../../core/domain/session-tree'
-import { feedbackText } from '../../core/view/feedback'
+import { feedbackText, isDoneResult } from '../../core/view/feedback'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { ROW_COPY } from '../../core/view/rows'
 import { ownRowOf, scopedAnswerTree, scopedAskButtons, scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
@@ -58,7 +58,8 @@ export function rowFeedbackOf(
   const line = entry?.queue.lines[rowId]
   if (local && failed === null) {
     const ran = resultLine(local, entry?.machine ?? null)
-    return line?.unsent ? besideUnsent(ran, { ...line, text: line.unsent }) : ran
+    const isDone = isDoneResult(ran.source)
+    return line?.unsent && !isDone ? besideUnsent(ran, { ...line, text: line.unsent }) : ran
   }
   if (failed && line?.unsent) return besideUnsent(failed, { ...line, text: line.unsent })
   if (failed) return failed
