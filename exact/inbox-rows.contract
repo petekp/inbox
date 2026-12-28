@@ -125,4 +125,4 @@ component InboxRows
                       ResultText(line=(r.localText != "" ? r.localText : r.row.id == submittedRow and isSendingRow and r.row.state != "settled" ? "Sending…" : r.row.feedback), color=(r.localFailed or r.row.feedbackTone == "error" ? "tone.error" : "ink.muted"), testId=`feedback-${r.row.id}`)
                     if r.row.state == "settled"
                       column flex-shrink=0 margin="-4px 0"
-                        RowActions(item=r.row, optionsShown=optionsShown.includes(r.id), compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=(pending or r.guarded), localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
+                        RowActions(item=r.row, optionsShown=optionsShown.includes(r.id), compact=compact, session=session, isListGliding=isListGliding, disconnected=disconnected, pending=(pending or r.guarded), localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, fieldFollows=false, onChoose=onChoose, onLocal=onLocal, onSelection=noteSelection)
