@@ -213,8 +213,8 @@ left and shows which ones need your input. You can open the question or
 task that’s holding up a step.
 
 After four hours away, you can see what changed while you were gone.
-If the agent stopped unexpectedly, Status tells you when. When the agent
-can take a message, you can ask it to continue from there.
+If the agent stopped unexpectedly, Status says so. You can
+ask it to continue once it can take a message.
 
 ## Cost
 
@@ -367,8 +367,14 @@ Inbox in managed settings.
 <details id="omp-model">
 <summary><strong>Choose a model for omp</strong></summary>
 
-Inbox uses your `@inbox` model if you’ve set one. Otherwise it looks for
-the newest available Sonnet, then falls back to `@smol`.
+Inbox picks the first model omp can use in this order.
+
+1. Your `@inbox` model.
+2. The newest Sonnet from the `anthropic` provider.
+3. The newest Sonnet from your other providers.
+4. Your `@smol` model.
+
+If a call fails, Inbox doesn’t retry it with another provider.
 
 To set `@inbox`, add it under `modelRoles` in omp's `config.yml`, then restart
 omp:
