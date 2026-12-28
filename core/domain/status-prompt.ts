@@ -21,15 +21,11 @@ import {
 } from './status-plan-rules'
 
 /** The host flags that choose which rules the Status call's system text holds. */
-type StatusSystemParts = Pick<
-  Host,
-  'splitsPlanIntoSubjects' | 'keepsFollowUpsOutsideDoneMilestones' | 'keepsHeldResultsOpen'
->
+type StatusSystemParts = Pick<Host, 'splitsPlanIntoSubjects' | 'keepsFollowUpsOutsideDoneMilestones'>
 
 const NO_PARTS: StatusSystemParts = {
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
-  keepsHeldResultsOpen: false,
 }
 
 /**
@@ -39,7 +35,6 @@ const NO_PARTS: StatusSystemParts = {
 export function statusSystem(without: readonly GoalPartId[] = [], parts: StatusSystemParts = NO_PARTS): string {
   const planParts = parts.splitsPlanIntoSubjects ? PARTS_RULE : NAMED_PIECES_RULE
   const ownChildren = parts.splitsPlanIntoSubjects ? OWN_CHILDREN_RULE : ''
-  const heldResult = parts.keepsHeldResultsOpen ? HELD_RESULT_RULE : ''
 
   return `You keep the Overview of a coding session: one list of the subjects its work is about, for the person who works with the agent. They read it when they come back, to see what the work is for, where each part stands, and what changed.
 
@@ -94,7 +89,7 @@ Rules:
 - When work started and finished in this exchange, or <reply> says the agent finished work that no subject in <subjects> or <finished> covers, such as closing an issue, write NEW for it, then DONE with its name. A test run, a finding or work the reply only retells gets no line.
 - When <reply> says work is finished, merged, pushed to the main branch, published or shipped, even in passing or at the end of a long reply, write DONE for each open subject and milestone that work finishes, by its id, and HEAD when the head's description names that work. When it says nothing waits on the person, no subject waits on them. NO CHANGE is wrong then.
 - Write SET only when where a subject stands changed, or when its text says only what a running item is doing. Never reword a subject otherwise. When <reply> or an ask's reason reports something that happened to a subject's work since its text was written, such as a build that broke, where it stands changed: write SET, even when you also LINK an ask to it. Write the news, never the ask. An explanation or a detail is not news.
-- Write DONE when a subject is finished, and DROP when it is abandoned or no longer true, with the reason. A subject is finished when all the work its name names is done. Work that goes through PRs is done once its last PR merges, not when its delegate finishes, its review comes back clean or its checks pass. A release is done when it is published. Work its name does not cover, such as a release or another change, is a NEW subject with a name that does not repeat the finished one's.${heldResult}
+- Write DONE when a subject is finished, and DROP when it is abandoned or no longer true, with the reason. A subject is finished when all the work its name names is done. Work that goes through PRs is done once its last PR merges, not when its delegate finishes, its review comes back clean or its checks pass. A release is done when it is published. Work its name does not cover, such as a release or another change, is a NEW subject with a name that does not repeat the finished one's.${HELD_RESULT_RULE}
 ${NOT_IN_RULE}
 - Answer for each subject in <ended-prs> with one line, and for each milestone in it that no open subject serves. Write DONE for one of these when the PR that merged was the last of its work. Write SET with what is left when more of its work is still to come, such as another PR. When the PR closed without merging, write SET with where the work goes now, or DROP with why when it was left behind. An ended PR alone is no reason to close a subject it is not linked to.
 - Answer for each subject in <idle> with one line. Write DONE when its work is finished, as the exchange or where it stands says. Write DROP with why, such as "work moved on", when it was left behind. Write SET to keep it: working with where it stands now when this exchange works on it, queued when it is set aside to come back to in this session, or waits-on-other with what it waits on when it still waits on something outside the session, such as a vendor or a review.
@@ -113,7 +108,6 @@ export const STATUS_SYSTEM = statusSystem()
 export const PARTS_STATUS_SYSTEM = statusSystem([], {
   splitsPlanIntoSubjects: true,
   keepsFollowUpsOutsideDoneMilestones: true,
-  keepsHeldResultsOpen: true,
 })
 
 /** The Status call's system text for the host whose names are `names`. */
