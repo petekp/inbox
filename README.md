@@ -1,45 +1,84 @@
 # Inbox
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/inbox-in-six-apps-dark.png">
+  <img src="docs/images/inbox-in-six-apps-light.png" width="880" alt="Inbox in six apps. Codex asks how long to keep a guest’s cart and recommends 30 days.">
+</picture>
+
 I have ADHD. Working with an agent in a chat thread format is very cognitively taxing. The number of things you're having to hold in your head begins to compound the longer the session goes on. The questions, bugs, ideas, and tasks all begin to pile up and intermix making it difficult to keep everything in line.
 
-Inbox provides immediately apparent relief here by giving your agent an organized, stable place to surface everything that needs a decision. Inbox also makes sure your agent always provides a proactive, anticipatory set of quick actions on each item, including a recommended action.
+Inbox provides immediately apparent relief here by giving your agent an organized, stable place to surface everything that needs a decision.
+
+Go back through one of your longer sessions and read just *your* half of the conversation. How much of it do you think the agent could've written for you?
+
+Say my agent asks me whether I'd prefer tabs or a sidebar. I have no idea. I haven't seen either. But I can tell you with a fairly high degree of certainty what my next prompt is going to be.
+
+"Can you show me both?"
+
+Today I can hit **Compare** in Inbox and ask my agent to try both approaches in my project. It puts together a page comparing the two and tells me which it recommends and why.
+
+But why should I even have to hit Compare? I'd love to get to the point where I come back to two working versions of the app I can play with.
+
+Inbox is a plugin for Claude Code, Codex, Antigravity and omp. In [Herdr](#several-agents-at-once), I can answer all of them from the same pane.
+
+[Install Inbox](#install) · [Watch the demo](#how-it-works) · [Try it](#using-it) · [Cost](#cost) · [What Inbox can access](#what-it-runs-sends-and-changes)
 
 Even better, Inbox provides your agent a place to surface latent issues and opportunities, ones that it might otherwise gloss over in the interest of exclusively addressing the task at hand.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/inbox-in-six-apps-dark.png">
-  <img src="docs/images/inbox-in-six-apps-light.png" width="880" alt="Six overlapping inbox panes: Codex in front, then Antigravity, the Claude desktop app, Claude Code, omp and Herdr. Codex's asks how long to keep a guest's cart.">
-</picture>
+Say I've asked my agent to add guest checkout. In the process it discovers a way to use the same coupon twice. I'd very much like to know about that. I'd also like it to finish guest checkout.
 
-Inbox is available for Claude Code in the terminal and desktop app, Codex in the ChatGPT desktop app, Antigravity in its desktop app or its CLI inside Herdr, and omp in the terminal. In the Herdr app, it can also open in a pane beside the terminal. Each variant is uniquely crafted for each platform, but works in the same fundamental way in all of them.
+The agent puts the bug in **Finds** and keeps going. Tomorrow morning, when I may well have forgotten all about the coupon, I can hit **Fix** and the agent gets the details.
 
 ## How it works
+
 https://github.com/user-attachments/assets/44672164-e88c-4c9a-97a4-56b87d38ab69
 
+Each conversation has its own inbox. Your agent keeps it up to date as
+it works. Inbox also checks each reply for questions you might have missed.
+
+Answer in Inbox and your agent gets the message just as if you’d typed
+it in chat. You can keep answering in chat, too. Once you’ve answered a
+question or finished a task, it comes off the list.
+
+| Tab | What you’ll find |
+| --- | --- |
+| **Status** | What’s done, what’s next and where the agent needs your help. |
+| **Asks** | Questions and steps only you can take, like signing in. For design choices, **Compare** asks your agent to show the options side by side. |
+| **Finds** | Bugs and ideas your agent noticed outside its current task. You decide whether to follow up. |
+| **PRs** | Review comments, failed checks and merge conflicts. Ask your agent to fix a check or draft a reply. |
 
 ## Install
 
-If you're like me, just paste a link to this Github repo to your agent and ask it to install.
+Inbox normally makes [two extra model calls](#cost) after each reply. They
+count toward your plan or your provider’s bill. [See what gets sent](#what-it-runs-sends-and-changes).
+
+If you're like me, just paste a link to this GitHub repo to your agent and ask it to install.
+
+> Install https://github.com/petekp/inbox for me and show me how to open it.
 
 If you want to do things the old way, proceed...
 
-### Claude Code
+<details id="claude-code">
+<summary><strong>Claude Code in the terminal</strong></summary>
 
-In a Claude Code session in the terminal, type:
+Install Inbox at the Claude Code prompt in your terminal. It needs Claude Code 2.1.333 or later.
 
-```
+```text
 /plugin install inbox --marketplace petekp/inbox
 ```
 
-Answer `y` to add the marketplace, then choose a scope. It starts working in
-that session. A user-scope install also covers Code sessions in the Claude
-desktop app on this machine.
+Answer `y` to add the marketplace. Choose the user scope to install Inbox
+for both your terminal and local Code sessions in the Claude desktop app.
 
-A desktop Code session over SSH ignores project and local scope plugins on
-your computer, so install the inbox on the remote host too. Whether it draws
-over SSH is not checked.
+Type `/inbox` to open the pane or [`/inbox demo`](#using-it) to try a sample inbox.
 
-To install from the Claude desktop app instead, open a Code session:
+</details>
+
+<details id="claude-desktop-app">
+<summary><strong>Claude desktop app</strong></summary>
+
+Open a local Code session. If you installed Inbox for your user account in
+the terminal, just type `/inbox`. Otherwise, follow these steps.
 
 1. Click **+** beside the prompt, then **Plugins**, then **Manage plugins**.
 2. On the Plugins page, click **Add** at the top right, then **Add
@@ -50,94 +89,292 @@ To install from the Claude desktop app instead, open a Code session:
    asks about a plugin that runs code.
 5. Go back to your session and type `/inbox` to open the pane.
 
-This installs it for your user account, so it works in the terminal too.
-`/plugin` does not run in the desktop app, and the inbox does not reach the
-app's cloud sessions.
+This also installs Inbox for your terminal sessions. Cloud sessions in the
+Claude app don’t support Inbox.
 
-If your organization manages Claude Code, an inbox you install yourself
-works with two differences. After `/clear` or a resume, it loads that
-conversation's list at your first message. A permission prompt reaches the
-inbox about a second and a half after it appears. To get everything, ask
-an admin to list the inbox in your organization's managed settings.
+</details>
 
-If your organization turns on `allowManagedModsOnly`, the inbox never
-appears, and nothing says why. Listing it in managed settings does not help.
-Ask an admin to ship it as one of your organization's mods.
+<details id="codex">
+<summary><strong>Codex in the ChatGPT desktop app (macOS)</strong></summary>
 
-Managed `allowedMcpServers` keeps the inbox's tools from Claude, even when
-the list names the inbox. The desktop app sets it on a third-party deployment
-whose admin turns off "Allow local MCP servers". The pane then shows a red
-banner.
-
-To update, run these, then `/reload-plugins` in any session that's already
-open:
-
-```sh
-claude plugin marketplace update inbox
-claude plugin update inbox
-```
-
-Auto-update is off for this marketplace by default. Turn it on in the
-**Marketplaces** tab of `/plugin`, and the desktop app also updates the
-inbox in local Code sessions.
-
-- It makes two Sonnet calls after each of Claude's replies, one for the rows and one for the Status tab. See [Cost](docs/cost.md).
-- It needs Claude Code 2.1.333 or later, and CI tests it with 2.1.333. `plugin.json` declares it, and Claude Code 2.1.332 refuses to install the inbox below it.
-
-### Codex
+Run these in a terminal on your Mac.
 
 ```sh
 codex plugin marketplace add petekp/inbox
 codex plugin add inbox@inbox
 ```
 
-If your shell says `command not found: codex`, use the copy inside the
-ChatGPT app in place of `codex` in both commands:
+1. In ChatGPT, go to **Settings → Hooks → Inbox** and select **Trust all**.
+   The hooks let Inbox follow the conversation and update after each reply.
+2. Start a new Codex chat. Open the side panel at the top right, then
+   choose **Inbox** on the new tab page. If the tile is missing, open
+   the **⋯** menu and choose **Inbox**.
+
+If your terminal can’t find `codex`, [use the copy inside ChatGPT](codex/README.md#install).
+To use Inbox with the Codex CLI, you’ll need [Herdr](#several-agents-at-once).
+
+</details>
+
+<details id="antigravity">
+<summary><strong>Antigravity desktop app and agy CLI</strong></summary>
+
+You need Git, Node.js 22 or later and `agy` 1.5.30 or later. Run `agy login`
+even if you only use the desktop app. The desktop app works on its own. To
+use Inbox in the `agy` CLI too, open [Herdr](#several-agents-at-once)
+once before installing.
 
 ```sh
-/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex
+git clone https://github.com/petekp/inbox
+cd inbox
+node antigravity/plugin/dist/install.mjs --home "$HOME"
 ```
 
-Then, in the ChatGPT desktop app, trust the plugin's hooks: open Settings,
-then Hooks, then Inbox, then Trust all. A hook icon beside the prompt's approval
-setting may also offer Allow all. Codex runs a plugin's
-hooks only after you trust them. On Codex 0.164.0 and later, an update stops
-the hooks, so trust them again after each update. To open the inbox, open the
-side panel. On its New tab page, click the Inbox tile, or if there is none,
-open the page's ⋯ menu and choose Inbox. This was checked on
-2026-11-21 in the ChatGPT app with Codex 0.171.
+Restart Antigravity and any running `agy` sessions. In the desktop app,
+choose **+ → Plugins → Inbox** in the side pane. In `agy`, start a new session
+in Herdr and send your first message, then type `/inbox` and press Enter twice.
 
-[codex/README.md](codex/README.md) covers updating and running the `codex`
-command from inside the app.
+[Antigravity setup and updates](antigravity/README.md)
 
-### omp
+</details>
+
+<details id="omp">
+<summary><strong>omp</strong></summary>
 
 ```sh
 omp plugin marketplace add petekp/inbox
 omp plugin install inbox@inbox-omp
 ```
 
-The inbox works with omp 18.12.3 through 19.4.10. `/clear` resets the inbox from
-omp 18.20.1. Older omp sends no event at `/clear`, so the cleared
-conversation's rows stay.
+Start a new omp session. Type `/inbox` to open the panel and press Esc to
+close it. [Choose which model updates Inbox](#omp-model).
 
-The inbox starts working in the next omp session. `omp plugin list` shows it
-as `inbox@inbox-omp`. It reads `.omp-plugin/marketplace.json`, which omp looks
-for before the `.claude-plugin/` folder that Claude Code reads.
+</details>
 
-To update, run these, then restart omp:
+<details id="several-agents-at-once">
+<summary><strong>Herdr · several agents at once</strong></summary>
+
+The [Herdr app](docs/herdr.md) can show Inbox beside your terminal. Install
+Inbox for each agent you use, then open it in a Herdr terminal.
+
+- In Claude Code or omp, type `/inbox`. Choose **Install** when prompted,
+  then type `/inbox` again.
+- For Codex, accept the offer to install the Herdr panel in the Inbox tab
+  in ChatGPT. Start `codex --no-daemon` in Herdr and send `$inbox:open` on its own.
+- For `agy`, use the [Antigravity installer](#antigravity). Send your first
+  message in a new session, then type `/inbox` and press Enter twice.
+
+The panel follows the terminal you’re using. Choose **All** to see the
+other sessions. Each answer goes to the agent that asked the question.
+[How to use Herdr with several agents](docs/herdr.md#several-agents-at-once)
+
+</details>
+
+<details id="web-and-iphone">
+<summary><strong>Web and iPhone (early alpha)</strong></summary>
+
+The [web and iPhone apps](exact/README.md) are early versions you build
+yourself. Connect the helper on your Mac to the sessions you want to see,
+then pair each device.
+
+</details>
+
+## Using it
+
+A new conversation starts with an empty inbox. In Claude Code or omp,
+`/inbox demo` lets you try the controls on sample items. Your answers stay in
+the demo. Run the command again in Claude Code or close the panel in omp to exit.
+
+To try Inbox in a real conversation, send your agent this message.
+
+> I want people to be able to check out without creating an account.
+> Ask me about the product decisions we need to make, one at a time.
+> Don’t change any files yet.
+
+Open **Asks** to see which decision your agent brings you first. Choose
+an answer, write your own or press **Explain** for more detail. You have a
+few seconds to press **Cancel** before Inbox sends your answer.
+
+If you quit while typing, open **Reply** on the same item to continue.
+
+If you dismiss something by mistake, press **Undo** within a few seconds.
+After that, ask your agent to bring it back. Open **Help** to see the keys for your app.
+
+### PRs
+
+To track pull requests, sign in to the GitHub CLI (`gh`). For GitLab merge
+requests, sign in to `glab`. Inbox tracks requests from your conversation
+and current branch. You can use the other tabs without either tool.
+
+### Status
+
+Inbox suggests a goal based on the conversation. You can edit or remove it,
+or set your own, like “Version 2.5 is in the store.” Status lists the steps
+left and shows which ones need your input. You can open the question or
+task that’s holding up a step.
+
+After four hours away, you can see what changed while you were gone.
+If the agent stopped unexpectedly, Status says so. You can
+ask it to continue once it can take a message.
+
+## Cost
+
+Inbox normally makes two extra model calls after each reply. One updates
+questions, tasks and findings. The other updates **Status**. On a long task,
+Status can also update while the agent works.
+
+Claude Code uses Sonnet. Codex and Antigravity use your Codex and `agy`
+sign-ins. In omp, your provider bills the calls at the selected model’s rate.
+[See token counts and cost estimates](docs/cost.md).
+
+## What it runs, sends and changes
+
+Inbox saves your list and unfinished replies locally.
+
+When a similar question comes up, Inbox can show you and your agent the
+earlier question, your answer and the project name. These can come from
+another project or app on the same computer.
+
+Your agent may use an earlier answer without asking again. Inbox tells it
+that a one-time approval covers only the original request.
+
+To update the list, Inbox sends your prompt, the agent’s reply and a summary
+of tool activity to a model through your account. If Inbox misses a reply in
+Claude Code, it can send the model the whole conversation to catch up.
+
+**Explain** asks your agent for more information. **Fix** asks it to do the
+work. **File issue** can create an issue in your tracker. These requests
+go to the agent as messages from you.
+
+Inbox reads pull requests using your `gh` or `glab` sign-in. Pressing
+**Re-run** on an eligible cancelled check asks GitHub or GitLab to run it again.
+
+Inbox doesn’t send your conversations to the plugin’s author. If you
+[report a problem with Inbox](docs/fault-reports.md), your agent asks
+you to approve the text before posting an issue on GitHub.
+
+<details>
+<summary>Model requests and local storage</summary>
+
+- Claude Code uses its connection to Anthropic. [Codex](codex/README.md)
+  runs `codex exec`. [Antigravity](antigravity/README.md) runs `agy acp`.
+  In omp, the calls go to your configured model provider.
+- In Claude Code, the first call reads the list and which tab you’re on.
+  The second reads Status, open questions and tasks, and any task list the
+  agent supplied. Long inputs are shortened.
+- Claude Code stores your items, tracked pull requests and unfinished replies
+  in plugin storage. It keeps up to 40 ended sessions, or fewer if storage fills.
+  Items can name people.
+- Inbox looks for previous answers in the last 180 days of local question
+  history.
+
+</details>
+
+<details>
+<summary>Claude Code hooks and permissions</summary>
+
+Inbox adds the `/inbox` command and gives Claude instructions and tools.
+It tells Claude when you answer a question or the list changes. After
+Claude shortens a long conversation, Inbox reminds it which items are open.
+
+- Inbox reads tool calls to summarize activity, show questions and find
+  pull requests opened with `gh pr create`. Its own tools run without a
+  permission prompt. They record and close items and order pull requests.
+- When Claude asks for permission to use a tool, Inbox can show the prompt.
+  It leaves the decision to you.
+- Inbox sees shell commands you run with `!` and their output. It uses them
+  to check whether you completed a task.
+- Inbox loads the conversation’s items after `/clear`, a resume or a fork.
+  It reads your theme setting to match your colors.
+- Pressing **Resume** after a stopped turn sends `Continue`. Marking a task
+  **Done** tells Claude after a few seconds or when its current turn ends.
+
+</details>
+
+<details>
+<summary>Programs and commands Inbox runs in Claude Code</summary>
+
+| Program | What Inbox uses it for |
+| --- | --- |
+| `git` | Read your current branch and remotes. |
+| `gh` | Read GitHub pull requests, review threads and rate limits. **Re-run** uses `gh run rerun --failed`. |
+| `glab` | Read GitLab merge requests. **Re-run** can retry a pipeline. |
+| `sh -c` | Check a file’s path and type before opening it, or list the GitLab hosts configured in `glab`. |
+| `ssh -G` | Resolve an SSH alias to a host name without connecting. |
+| `open` | Open links and files you select. Folders, executables and unknown file types appear in Finder. |
+| `herdr pane report-metadata` | Show counts in the Herdr sidebar when running in a Herdr pane. |
+
+The `gh` and `glab` tools handle authentication. Inbox doesn’t read their
+tokens. The other agents use the same queries to fill the PRs tab.
+
+</details>
+
+## Setup help
+
+<details id="update">
+<summary><strong>Update Inbox</strong></summary>
+
+For **Claude Code** and the **Claude desktop app**, run these in a terminal.
+
+```sh
+claude plugin marketplace update inbox
+claude plugin update inbox
+```
+
+Run `/reload-plugins` in open sessions and restart the Claude app. To turn on
+automatic updates, open `/plugin` in the terminal and select **Marketplaces**.
+
+For **Codex**, run these in a terminal.
+
+```sh
+codex plugin marketplace upgrade
+codex plugin add inbox@inbox
+```
+
+Restart ChatGPT, trust the Inbox hooks again and start a new chat.
+
+For **Antigravity** and **agy**, [run the installer again](antigravity/README.md#update).
+
+For **omp**, run these commands and restart omp.
 
 ```sh
 omp plugin marketplace update inbox-omp
 omp plugin upgrade inbox@inbox-omp
 ```
 
-After each reply, the inbox makes two model calls, one to update the rows and one to write the Status tab. It uses
-the first of these that your omp can run:
+The **Herdr** panel updates when you start an agent with the new plugin.
 
-1. The model your `@inbox` role names.
-2. The newest Sonnet from your providers, `anthropic` first.
-3. Your `@smol` role.
+</details>
+
+<details id="managed-claude-code">
+<summary><strong>Claude Code over SSH or on a managed computer</strong></summary>
+
+For SSH sessions, install Inbox on the remote host too. The pane hasn’t
+been verified over SSH.
+
+If your organization manages Claude Code, a personal install may wait for
+your first message after `/clear` or resume before loading the list.
+Permission prompts can take longer to appear. Ask your admin to include
+Inbox in managed settings.
+
+- If `allowManagedModsOnly` is on, an admin must distribute Inbox as a
+  managed mod. Listing it in settings alone won’t work.
+- Managed `allowedMcpServers` can block Inbox’s tools even if the list
+  includes Inbox. In the desktop app this can happen when the admin turns
+  off **Allow local MCP servers**.
+
+</details>
+
+<details id="omp-model">
+<summary><strong>Choose a model for omp</strong></summary>
+
+Inbox picks the first model omp can use in this order.
+
+1. Your `@inbox` model.
+2. The newest Sonnet from the `anthropic` provider.
+3. The newest Sonnet from your other providers.
+4. Your `@smol` model.
+
+If a call fails, Inbox doesn’t retry it with another provider.
 
 To set `@inbox`, add it under `modelRoles` in omp's `config.yml`, then restart
 omp:
@@ -147,261 +384,10 @@ modelRoles:
   inbox: anthropic/claude-sonnet-5-5
 ```
 
-Only Sonnet is tested. Another model may work, but nobody has checked how well.
+Only Sonnet is tested. [Model selection and costs](docs/cost.md#models-in-omp)
 
-Your provider bills each call at that model's rate.
-
-[docs/cost.md](docs/cost.md#models-in-omp) says what happens when a model fails.
-
-### Antigravity
-
-Runs in `Antigravity.app`'s side pane (`+` -> **Plugins** -> **Inbox**) or, for `agy` CLI,
-in a Herdr pane. Needs `agy` 1.5.30+ signed in (checked with 1.6.4 and the app 2.43.1) for
-inbox model calls, plus Git and Node.js 22+.
-
-After each reply, Inbox makes about two small model calls through your own `agy` sign-in, and they count toward your plan.
-
-```sh
-git clone https://github.com/petekp/inbox
-cd inbox
-node antigravity/plugin/dist/install.mjs --home "$HOME"
-```
-
-This also installs the Herdr mod when Herdr is present. See
-[antigravity/README.md](antigravity/README.md#open-the-inbox) for opening,
-updating and what keeps it off.
-
-### For all
-
-The PRs tab needs the GitHub CLI, `gh`, signed in. GitLab merge requests need
-the GitLab CLI, `glab`, signed in.
-
-## Using it
-
-Type `/inbox` in Claude Code, omp or Antigravity, or open the Inbox tab in the
-ChatGPT app. The inbox has four tabs: Status, Asks, Finds and PRs.
-
-A new session starts empty. As your agent works, it can record questions,
-tasks and findings. After a reply, the inbox updates the rows and Status.
-
-To see every part with sample items, run `/inbox demo` in Claude Code or omp.
-Presses on them change only the samples. In Claude Code, press Hide demo or run
-the command again to go back. `/inbox demo recording` leaves out the notices
-that mark the samples, for a video. In omp, they last until the panel closes.
-
-### Status
-
-What is left before the session's goal is met, for someone coming back to it
-cold. The page lists the steps left in order, and says which ones wait on you
-and which the agent has. A question or task of yours shows under the step it
-holds up, and View opens it. Finished steps and work outside the goal fold to
-one line each.
-
-After four hours away, the page says what changed since you left. If the agent
-crashed in the middle of its work, the page says when, and one press tells it to
-continue.
-
-A goal has a finish line, such as "2.5 in the store". The inbox keeps the goal
-and its steps current, and you can edit or remove it any time. One you typed
-stays until it is met. One the inbox inferred moves on when the work does.
-
-In a long turn, Status can update on a tool call after ten minutes. A
-failed update shows on the page.
-
-### Asks
-
-Questions the agent asked you, and tasks only you can do.
-
-The agent can record a question as it works. After a reply, the inbox also
-looks for unanswered questions. The recommended answer comes first.
-Press an answer and it goes to the agent as your message, a few seconds later,
-so Cancel can take back a wrong press. You can also type
-your own reply, or press Explain to have the agent say more before you decide.
-
-When a question is a design choice, such as two layouts or two ways to build a
-feature, Compare has the agent try each answer against your code and make a
-page that shows them side by side, which opens from the question. The page
-leads with the agent's pick, and the agent's reply gives the pick, its reason
-and the page's path. Where the agent can run a subagent in the background, the
-comparison runs there, so you can keep working. The question reads
-"Comparing…" until the agent reports back. After 30 minutes with no report, it
-reads "No comparison came back", and you can press Compare again.
-
-A task is something like signing in or adding an API key. It comes with
-buttons for its steps, such as copying a command or opening a file. In Claude
-Code, running the command with `!` closes the task once it succeeds. Dismiss
-drops a task you won't do, without a message to the agent.
-
-### Finds
-
-Bugs, risks and ideas the agent noticed outside the task it's working on. The
-agent records them and carries on with its task, and you decide later which
-ones to act on. Fix on an issue, or Do it on an idea, hands it to the agent.
-File issue has the agent file it in your issue tracker, such as Linear or
-GitHub, or link the issue that already covers it. Reply sends your own words
-about it. Explain has the agent say why it matters and what fixing it would
-involve, without acting. Discuss talks it through, and Dismiss drops it.
-
-### PRs
-
-The tab tracks GitHub pull requests and GitLab merge requests from the
-session and the current branch. It lists review comments, failed checks and
-merge conflicts. You can ask the agent to address comments, draft a reply,
-fix a check, resolve conflicts or merge. Failed checks offer Fix. A cancelled
-check can offer Re-run if no check in that run failed. When a PR merges or closes, you
-can press Undo to keep it on the tab. Clear merged and closed clears any
-that stay, except your current branch's own. To bring back a PR you
-dismissed, ask your agent for it by its number.
-
-Your agent can also put the PRs in an order, such as which to merge first. The
-tab lists them first, in that order, with the reason above them. When
-a ranked PR changes, the tab says so and offers Rank again.
-
-### It keeps itself up to date
-
-When you answer a question in your own message, a task gets done, or the
-agent fixes a finding, the inbox closes the item. A closed item shows how it
-ended for a few seconds, with Undo, then leaves the list. To bring one back
-later, ask your agent.
-
-The agent reads the inbox too. Beside each of your prompts, it sees what's
-still open and what you answered, even after the conversation is compacted.
-
-Every press shows what it did right away. Discuss reads "Discussing…" until
-the agent replies, then "✓ Discussed".
-
-### In each app
-
-Help lists the keys and what each mark means.
-
-- **Terminal:** each action shows the letter that runs it. The number keys
-  switch tabs, and `j` and `k` move up and down. On the Status, they move
-  between the rows that have a button, and the letter beside a button presses
-  it. ctrl+x tab moves focus from the prompt to the line above it, then to the
-  panel, then back to the prompt.
-- **Claude desktop app:** you click. Type `/inbox` to open the pane. Clicks in
-  the pane are checked on the Claude Code engine 2.1.309 and later.
-- **ChatGPT app:** you click, or press the same keys as in the terminal. The
-  tab shows no letters.
-- **Antigravity app:** type `/inbox` and press Enter twice, and the agent opens
-  Inbox in the side pane. To open it without a model call, click **+** in the
-  side pane, then **Plugins**, then **Inbox**. You click, or press the same keys
-  as in the terminal. The pane shows no letters.
-- **Herdr app and agy:** type `/inbox`, and in agy press Enter twice. The inbox
-  opens in a pane beside the terminal. [docs/herdr.md](docs/herdr.md) has the
-  first-time steps and the keys.
-- **omp:** `/inbox` opens the panel over the conversation, and esc closes it.
-  Each action shows the letter that runs it, and Reply is `t`. Arrow keys move
-  between rows and between a row's buttons, and enter presses the focused
-  button. Tab, or the number keys, switch tabs. On the Status, `j` and `k`
-  move between the rows that have a button, and the up and down arrows scroll
-  the page.
-
-Claude Code and omp show counts above the prompt and explain why a turn
-stopped. A sign-in problem replaces the empty count line. Claude Code has
-an Open inbox button. The ChatGPT and Antigravity apps show no counts there.
-
-### Several agents at once
-
-A coordinator is a session that starts others to do parts of its work. Their
-questions and tasks show in its inbox. In Herdr, its page
-also has the questions, tasks, finds and PRs of every session under it.
-[petekp/coordinator](https://github.com/petekp/coordinator) sets this up, and
-[docs/herdr.md](docs/herdr.md#several-agents-at-once) says how.
-
-## Cost
-
-The inbox makes two model calls after each reply, one for the rows and one
-for the Status tab. In Claude Code the two cost about 1¢ on a short
-exchange.
-[docs/cost.md](docs/cost.md) gives the token counts.
-
-## What it runs, sends and changes
-
-This covers the Claude Code mod. [codex/README.md](codex/README.md) covers
-the Codex plugin. The omp extension runs the same `gh` and `glab` queries. Its
-update request goes through omp's own connection to the provider of the model
-it uses, and holds the same things as the Claude Code request. The Antigravity
-plugin runs those queries too, and sends its requests through `agy acp` with
-your `agy` sign-in.
-
-**What leaves your machine.**
-
-- The inbox uses Claude Code's connection to Anthropic. After a reply,
-  both Sonnet calls include your prompt, the reply and a summary of tool
-  activity such as `ran: npm test`. Long inputs are shortened. The first
-  call reads the ledger and which tab is open. The second reads Status,
-  open questions and tasks, and any task list the agent supplied.
-  During a long turn, Status can update from the prompt and activity so
-  far. [Cost](docs/cost.md) gives examples of request sizes.
-- When the inbox may have missed a turn, it asks the same model, with the same two calls, to update it
-  from the whole conversation. It forks the conversation for this, or reads
-  the transcript after a resume.
-- To fill the PRs tab, it runs read-only `gh` queries: `gh pr view`,
-  `gh api graphql` for review threads, and `gh api rate_limit` for when a rate
-  limit resets. They reach GitHub under your own `gh` sign-in. The inbox never
-  reads your GitHub token.
-- For GitLab merge requests, it runs read-only queries: `glab api graphql` to
-  read them, and `glab api` to find your branch's. They reach your GitLab host
-  under your own `glab` sign-in. Only the host names in glab's config file reach
-  the inbox, never its tokens.
-- When you press Re-run on an eligible cancelled check, the inbox calls
-  `gh run rerun --failed` on GitHub or retries the GitLab pipeline with
-  `glab api -X POST projects/<project>/pipelines/<id>/retry`.
-
-**Programs it starts.**
-
-| Program | When |
-|---|---|
-| `git` | To read the current branch and the remotes (`git branch --show-current`, `git remote -v`), which say whose PRs the PRs tab shows |
-| `gh` | To fill the PRs tab, and to retry a cancelled check's workflow when you press Re-run |
-| `glab` | To fill the PRs tab with GitLab merge requests, and to retry a pipeline when you press Re-run |
-| `sh -c` | To list the GitLab hosts in glab's config file, for a remote or merge request on another host. Before opening a file, to find its real path and kind |
-| `ssh -G` | For such a remote on an SSH alias glab does not know, to find the host the alias points to. It connects to nothing. |
-| `open` | When you press a button that opens a link, file or folder. Folders, executable files and unknown types show in Finder |
-| `herdr pane report-metadata` | Only inside a Herdr pane, to show what waits on you and each tab's count in Herdr's sidebar |
-
-**Messages it sends as you.** When you press an answer or action button, the
-inbox sends Claude a message in your name. The message is the answer you
-chose, or a request about the item, such as asking Claude to fix a finding.
-Resume, on a stopped turn, sends `Continue`. Every message it sends starts
-from a press. When you mark a task Done that Claude is waiting on, the inbox
-tells Claude a few seconds later, or once Claude's running turn ends.
-
-**What it adds to Claude's context.**
-
-- Its instructions, about 1,350 tokens, in every request.
-- A note beside your prompt when you answer one of Claude's numbered
-  questions, or when the inbox changed since Claude last saw it.
-- Its open items after the conversation is compacted, so Claude keeps them.
-
-**What its hooks see.**
-
-- Tool calls. The inbox reads each call to write the tool lines above, to
-  show a question while Claude's question dialog is open, and to find a PR
-  this session opens with `gh pr create`. It passes other tools' calls on
-  unchanged. The inbox answers its own tools without a permission prompt.
-  `record` saves a question, task or finding, `close` closes an item, and
-  `order_prs` sets the PR order.
-- Permission prompts. While Claude Code asks you to approve a tool call, the
-  inbox shows a row for it, then passes the request on unchanged. It never
-  approves or denies a permission prompt.
-- Tool descriptions. It lists its own tools to Claude up front, instead
-  of behind tool search. It leaves other tools' descriptions alone.
-- Shell commands you run with `!`, and their output. A command that runs
-  with nothing on stderr closes a task that asked you to run it.
-- Session starts. After `/clear`, a resume or a fork, the inbox loads that
-  conversation's items. It passes the event on unchanged.
-- Your theme setting, to match its colors.
-
-**What it keeps.** Claude Code saves session items, tracked PRs and unsent
-replies locally in plugin storage. It keeps up to 40 ended sessions, or
-fewer if storage fills. Question history finds earlier answers
-across sessions for 180 days. Items can name people. Nothing goes to the
-plugin's author unless you approve a [fault report](docs/fault-reports.md).
-
-It also adds the `/inbox` command.
+</details>
 
 ## Developing
 
-[docs/developing.md](docs/developing.md) says how to run and build the inbox from a clone.
+[Build Inbox from source](docs/developing.md) · [Design principles](docs/principles.md) · [Report a problem](docs/fault-reports.md)
