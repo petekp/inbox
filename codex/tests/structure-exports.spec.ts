@@ -50,7 +50,8 @@ export default 3
   })
 
   assert.deepEqual(result.unused, [], result.output)
-  assert.equal(result.status, 0, result.output)
+  assert.equal(result.status, 1, result.output)
+  assert.ok(result.output.includes("hooks/register.tsx re-exports values from './lib.ts'"), result.output)
 })
 
 test('the exports gate fails on an export nothing imports, even in a file another export of which is an entry point', t => {

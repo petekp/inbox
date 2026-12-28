@@ -93,7 +93,7 @@ const openRows = <T extends ScopedAskRow | ScopedFindingRow>(rows: readonly T[])
 
 /** The rows of the sessions coordinator `rootKey` runs, for `tab` of its page to draw among its own. */
 export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: ShownTab): ScopedDrawResult {
-  const { view, selectedKey, clock, lookup, localResults, resumeAll } = o
+  const { view, selectedKey, clock, lookup, resumeAll } = o
   const page = coordinatorPage(view, rootKey, o.shownOrder ?? [], o.isOpening)
   const actions: ScopedDrawResult['actions'] = new Map()
   const replyTargets: ScopedDrawResult['replyTargets'] = new Map()
@@ -115,6 +115,7 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
     typing: o.typing ?? null,
     drafts: o.drafts,
     pressErrors: o.pressErrors ?? new Map(),
+    localResults: o.localResults ?? new Map(),
   }
   const rows: PageRows = { ui, actions, replyTargets, lookup, clock }
   const askBlock = (row: ScopedAskRow): Block => {
@@ -143,7 +144,6 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
         lookup,
         section: { actions, replyTargets },
         resumeAll,
-        localResults,
       })
     : null
   const sources = view.degradedSources.filter(d => d.affectedSessionKeys.some(key => key !== rootKey))
@@ -166,7 +166,7 @@ export function drawCoordinatorRows(o: ListScreen, rootKey: SessionKey, tab: Sho
   const prs = page.prs.flatMap(row => {
     const names = prSessionNames(row, rootKey)
     if (names.length === 0) return []
-    const block = tab === 'prs' ? prRowBlock(row, rows, localResults, names) : null
+    const block = tab === 'prs' ? prRowBlock(row, rows, names) : null
     return [{ ref: row.pr.ref.toLowerCase(), names, needsYou: row.pr.needsYou === true, block }]
   })
   const blocks = [...top, ...Object.values(groups).flat(), ...prs.flatMap(pr => pr.block ?? [])]

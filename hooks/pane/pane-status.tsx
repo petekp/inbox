@@ -85,7 +85,7 @@ export function paneStatus(
     if (press.action === 'undo') return runPress({ action: 'undo', id: press.id }, via)
     if (press.action === 'toggle-fold') return toggleFold(press.foldId)
     if (press.action === 'resume') return resume()
-    if (press.action === 'remove-goal' || press.action === 'restore-goal') return pressGoal(press.action, via)
+    return pressGoal(press.action, via)
   }
   const isTypingHere = typing !== null && isStatusField(typing)
   /** A target's buttons from its plan. Only the selected target's keys press it, so only that one names its keys. */

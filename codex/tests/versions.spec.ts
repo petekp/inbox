@@ -13,7 +13,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 function checkVersions(
   t: TestContext,
   versions: { claude: string; codex: string; omp: string; antigravity: string },
-  claudeCode = { range: '>=2.1.292', readme: '2.1.292' },
+  claudeCode = { range: '>=2.1.292', guide: '2.1.292' },
 ) {
   const root = tempDir()
   t.after(() => rmSync(root, { recursive: true, force: true }))
@@ -26,7 +26,8 @@ function checkVersions(
     version: versions.claude,
     engines: { 'claude-code': claudeCode.range },
   })
-  writeFileSync(join(root, 'README.md'), `- It needs Claude Code ${claudeCode.readme} or later.\n`)
+  mkdirSync(join(root, 'docs'))
+  writeFileSync(join(root, 'docs', 'guide.md'), `- It needs Claude Code ${claudeCode.guide} or later.\n`)
   write('codex/plugin/.codex-plugin/plugin.json', { name: 'inbox', version: versions.codex })
   write('omp/package.json', { name: 'inbox', version: versions.omp })
   write('antigravity/package.json', { name: 'inbox-antigravity', version: versions.antigravity })
@@ -48,13 +49,13 @@ test('the version check passes when the manifests agree, and names each manifest
   assert.doesNotMatch(differing.stderr, /omp\/package\.json/)
 })
 
-test('the version check fails when the Claude Code range in plugin.json differs from the README’s', t => {
+test('the version check fails when the Claude Code range in plugin.json differs from the guide’s', t => {
   const same = { claude: '1.2.3', codex: '1.2.3', omp: '1.2.3', antigravity: '1.2.3' }
-  const differing = checkVersions(t, same, { range: '>=2.1.292', readme: '2.1.300' })
+  const differing = checkVersions(t, same, { range: '>=2.1.292', guide: '2.1.300' })
   assert.equal(differing.status, 1)
   assert.match(
     differing.stderr,
-    /engines\["claude-code"\] ">=2\.1\.292", and README\.md says Claude Code 2\.1\.300 or later/,
+    /engines\["claude-code"\] ">=2\.1\.292", and docs\/guide\.md says Claude Code 2\.1\.300 or later/,
   )
-  assert.equal(checkVersions(t, same, { range: '>=2.1.300', readme: '2.1.300' }).status, 0)
+  assert.equal(checkVersions(t, same, { range: '>=2.1.300', guide: '2.1.300' }).status, 0)
 })

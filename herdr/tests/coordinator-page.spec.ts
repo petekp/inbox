@@ -5,9 +5,11 @@ import { choiceId } from '../../core/domain/choices'
 import { REMOTE_ACTIONS, RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
+import { SETTLED_MS } from '../../core/view/timing'
 import { contractSessions } from '../../tests/view-contract-sessions'
-import type { Session, Stop } from '../../types'
+import type { Help, Session, Stop } from '../../types'
 import {
+  HERE,
   LEAD,
   SAME_ID,
   WORKER,
@@ -15,6 +17,7 @@ import {
   changedWhileHidden,
   folderOf,
   found,
+  goTo,
   keyOf,
   later,
   now,
@@ -33,8 +36,9 @@ import {
   type Agent,
   type Panel,
 } from './agents'
-import { AGENT, NOW } from './fixtures'
-import { allOf, sessionFiles } from './gpui-stand-in'
+import { START_BY_MS } from '../src/out'
+import { AGENT, NOW, dismissedSession } from './fixtures'
+import { allOf, copiedByLook, copyPlace, hostTasks, openedByLook, sessionFiles } from './gpui-stand-in'
 
 beforeEach(startedAfresh)
 
@@ -275,4 +279,172 @@ test('a coordinator’s page never says that nothing is needed while a session i
     expect(idsOn(panel).some(id => id.includes('page-banner-'))).toBe(true)
     expect(textOn(panel).join(' ')).not.toContain('Nothing needed')
   }
+})
+
+const HELPS: Help[] = [
+  { kind: 'run', command: 'npm test', name: 'tests' },
+  { kind: 'link', url: 'https://example.com/guide', name: 'guide' },
+  { kind: 'open', path: '/work/plan.md' },
+  { kind: 'terminal', command: 'npm login', name: 'sign-in' },
+]
+const PR_PAGE = 'https://github.com/acme/visor/pull/31'
+
+function withSteps(id: string): Session {
+  const demo = demoSession(NOW, AGENT)
+  const items = demo.ledger.items
+    .filter(i => i.id === id)
+    .map(i => ({ ...i, context: 'It waits on acme/visor#31.', helps: HELPS }))
+  return { ...demo, ledger: { ...demo.ledger, items, findings: [] } }
+}
+
+function pressesDrawn(panel: Panel, row: string) {
+  const block = panel.panel.blocks.find(b => b.kind === 'row' && b.id === rowIdOf(row))
+  if (block?.kind !== 'row') throw new Error(`${row} is not drawn`)
+  return block.buttons.flatMap(({ label, hotkey, does }) => {
+    const isAskedOnlyThere = does.is === 'press' && does.press.action === 'compare'
+    return does.is === 'press' && !isAskedOnlyThere ? [[label, hotkey]] : []
+  })
+}
+
+function pressesOn(panel: Panel, row: string) {
+  buttonOf(panel, row, 'Reply')
+  return pressesDrawn(panel, row)
+}
+
+for (const [kind, id] of [
+  ['question', 'd11'],
+  ['task', 'd16'],
+] as const)
+  test(`a ${kind} offers the steps of its own session’s page, in their order, on an empty tab, All and a coordinator’s page`, async () => {
+    const panel = await openedOn(WORKER)
+    for (const a of [HERE, LEAD, SAME_ID]) save(a, emptySession())
+    save(WORKER, withSteps(id))
+    await reread(panel)
+    const own = pressesOn(panel, pageRow(id))
+    expect(own.map(([label]) => label)).toEqual(
+      expect.arrayContaining(['Run tests', 'Open guide', 'Open plan.md', 'Copy sign-in', 'Open PR #31']),
+    )
+
+    const elsewhere = scopedRow(WORKER, id)
+    for (const go of [() => goTo(panel, HERE), () => toAll(panel), () => goTo(panel, LEAD)]) {
+      await go()
+      later(SETTLED_MS)
+      expect(pressesOn(panel, elsewhere)).toEqual(own)
+      openedByLook.length = 0
+      panel.click(buttonOf(panel, elsewhere, 'Open PR #31'))
+      panel.click(buttonOf(panel, elsewhere, 'Open PR #31'))
+      expect(textOn(panel).join(' ')).toContain('Opening PR #31…')
+      await panel.settle()
+      expect(textOn(panel).join(' ')).toContain('✓ Opened PR #31')
+      expect(openedByLook).toEqual([PR_PAGE])
+    }
+    copiedByLook.length = 0
+    panel.click(buttonOf(panel, elsewhere, 'Copy sign-in'))
+    await panel.settle()
+    expect(copiedByLook).toEqual(['npm login'])
+    expect(pressesSent()).toEqual([])
+
+    panel.click(buttonOf(panel, elsewhere, 'Run tests'))
+    await panel.settle()
+    sentOnlyTo(WORKER, id)
+  })
+
+const ELSEWHERE = scopedRow(WORKER, 'd16')
+const OPEN_FAILED = 'Could not open PR #31: no browser'
+
+async function openedElsewhere(go: (panel: Panel) => void | Promise<void>): Promise<Panel> {
+  const panel = await openedOn(HERE)
+  for (const a of [HERE, LEAD, SAME_ID]) save(a, emptySession())
+  save(WORKER, withSteps('d16'))
+  await reread(panel)
+  await go(panel)
+  return panel
+}
+
+async function refusedOnItsOwnPage(panel: Panel, why: string): Promise<Session> {
+  if (panel.panel.pages.top.is === 'all') openByName(panel, WORKER)
+  else await goTo(panel, WORKER)
+  later(SETTLED_MS)
+  panel.click(buttonOf(panel, pageRow('d16'), 'Explain'))
+  await panel.settle()
+  const id = panel.panel.scopes.provider.entryOf(keyOf(WORKER))?.queue.outs.at(-1)?.pressId
+  if (id === undefined) throw new Error('Explain is not out')
+  return { ...withSteps('d16'), lastHerdrPress: { id, outcome: 'refused', why } }
+}
+
+async function failedInAnotherLook(_panel: Panel, reason: string): Promise<Session> {
+  const last = { kind: 'handoff', action: 'type', text: 'Ship', reply: 'Ship', at: now(), turnsStarted: 0 } as const
+  return { ...withSteps('d16'), lastActions: { d16: { ...last, delivery: { state: 'failed', reason } } } }
+}
+
+const goToAll = (panel: Panel) => toAll(panel)
+const goToLead = (panel: Panel) => goTo(panel, LEAD)
+
+for (const [page, go] of [
+  ['All', goToAll],
+  ['a coordinator’s page', goToLead],
+] as const)
+  for (const [how, failLater] of [
+    ['refused on its own page', refusedOnItsOwnPage],
+    ['not sent from another look', failedInAnotherLook],
+  ] as const)
+    test(`an open that failed on ${page} gives way to a later press ${how}`, async () => {
+      const panel = await openedElsewhere(go)
+      copyPlace.openError = 'no browser'
+      panel.click(buttonOf(panel, ELSEWHERE, 'Open PR #31'))
+      await panel.settle()
+      panel.paint()
+      later(60_000)
+      await reread(panel)
+      expect(textOn(panel).join(' ')).toContain(OPEN_FAILED)
+
+      save(WORKER, await failLater(panel, 'the turn was cancelled'))
+      await reread(panel)
+      await go(panel)
+      buttonOf(panel, ELSEWHERE, 'Reply')
+      const text = textOn(panel).join(' ')
+      expect(text).toContain('the turn was cancelled')
+      expect(text).not.toContain(OPEN_FAILED)
+    })
+
+test('an open whose task Herdr never ran says so after a while, and its button opens again', async () => {
+  const panel = await openedElsewhere(goToAll)
+  const open = buttonOf(panel, ELSEWHERE, 'Open PR #31')
+  const { spawn } = panel.cx
+  panel.cx.spawn = () => ({ cancel() {}, is_done: () => false })
+  openedByLook.length = 0
+  panel.click(open)
+  await panel.settle()
+  panel.cx.spawn = spawn
+  expect(textOn(panel).join(' ')).toContain('Opening PR #31…')
+
+  await panel.settle()
+  later(START_BY_MS)
+  hostTasks().runWaiting(START_BY_MS)
+  await panel.settle()
+  panel.paint()
+  later(SETTLED_MS)
+  expect(textOn(panel).join(' ')).toContain('Could not open PR #31: Herdr was too busy')
+  panel.click(buttonOf(panel, ELSEWHERE, 'Open PR #31'))
+  await panel.settle()
+  expect(openedByLook).toEqual([PR_PAGE])
+})
+
+test('a task that Undo brings back on All has its steps before its session answers', async () => {
+  const panel = await openedOn(WORKER)
+  for (const a of [HERE, LEAD, SAME_ID]) save(a, emptySession())
+  save(WORKER, withSteps('d16'))
+  await reread(panel)
+  toAll(panel)
+  const row = scopedRow(WORKER, 'd16')
+  const before = pressesOn(panel, row)
+  panel.click(buttonOf(panel, row, 'Dismiss'))
+  await panel.settle()
+  save(WORKER, dismissedSession('d16', now(), withSteps('d16')))
+  await reread(panel)
+  panel.click(buttonOf(panel, row, 'Undo'))
+  await panel.settle()
+  panel.paint()
+
+  expect(pressesDrawn(panel, row)).toEqual(before)
 })

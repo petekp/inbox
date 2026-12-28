@@ -201,7 +201,9 @@ export async function answerPanelRequests(calls: PanelRequestCalls, now: number)
     if (s.step === 'split') {
       try {
         calls.run('pane.split', { direction: 'right', pane: s.pane, mod: 'inbox', props: { beside: s.terminal } })
-      } catch {}
+      } catch {
+        /* Pane may have closed before the split ran. */
+      }
       continue
     }
     for (const pair of s.pairs) await calls.hc(['label', s.terminal, pair]).catch(() => null)

@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-28T03:56:52.966Z. 1046488 characters follow.
+// Built at 2026-12-28T05:01:21.027Z. 1049740 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -7062,7 +7062,18 @@ function explainButtons(id, actions, feedback) {
     }
   ];
 }
-function scopedAskButtons(row, canGoToSession, isAllShown = true) {
+var ownRowOf = (view, id) => (view ? allRows(view) : []).find((row) => row.id === id && row.state.is === "open") ?? null;
+function stepButtons(own, lettersUsed) {
+  let letters = lettersUsed;
+  return (own?.actions ?? []).flatMap((action) => {
+    const { press, label, emphasis, kind, isOut } = action;
+    if (press.action !== "step" && press.action !== "previews")
+      return [];
+    const hotkey = press.action === "step" ? CHOICE_KEYS[letters++] : action.hotkey;
+    return [{ is: "press", press, label, emphasis, hotkey: hotkey ?? null, pending: isOut, kind }];
+  });
+}
+function scopedAskButtons(row, canGoToSession, isAllShown = true, own = null) {
   const { ask } = row;
   const goToSession = canGoToSession ? [GO_TO_SESSION] : [];
   if (ask.kind === "stop") {
@@ -7071,6 +7082,9 @@ function scopedAskButtons(row, canGoToSession, isAllShown = true) {
   }
   const options = scopedAskOptions(row);
   const shown = shownOptions(options, isAllShown);
+  const isTask = ask.kind === "task";
+  const steps = stepButtons(own, isTask ? 0 : shown.length);
+  const lettersBeforeAnswers = isTask ? steps.length : 0;
   const answers = shown.map((option, i) => {
     const isRecommended = option === ask.rec;
     return {
@@ -7078,13 +7092,13 @@ function scopedAskButtons(row, canGoToSession, isAllShown = true) {
       press: { action: "answer", id: ask.id, option },
       label: actionLabel({ label: option, isPrimary: isRecommended }),
       emphasis: isRecommended ? "primary" : "normal",
-      hotkey: CHOICE_KEYS[i] ?? null,
+      hotkey: CHOICE_KEYS[lettersBeforeAnswers + i] ?? null,
       ...isRecommended ? { unmarkedLabel: option } : {}
     };
   });
   if (ask.kind === "dialog" || ask.kind === "permission")
     return canGoToSession ? goToSession : answers;
-  const isTaskWithoutOptions = options.length === 0 && ask.kind === "task";
+  const isTaskWithoutOptions = options.length === 0 && isTask;
   if (isTaskWithoutOptions)
     answers.push({
       is: "press",
@@ -7096,8 +7110,10 @@ function scopedAskButtons(row, canGoToSession, isAllShown = true) {
   const hasDirectAnswer = answers.length > 0;
   const allOptions = shown.length < options.length ? [{ is: "all-options", label: ROW_COPY.allOptions(options.length), emphasis: "quiet", hotkey: null }] : [];
   return [
+    ...isTask ? steps : [],
     ...answers,
     ...allOptions,
+    ...isTask ? [] : steps,
     { is: "reply", label: "Reply", emphasis: hasDirectAnswer ? "quiet" : "primary", hotkey: ACTION_KEYS.type ?? null },
     ...explainButtons(ask.id, row.remoteActions, ask.feedback),
     ...goToSession,
@@ -10202,6 +10218,123 @@ function rowFromText({ name, origin }) {
   return parts.length > 0 ? `${FROM} ${parts.join(DOT)}` : null;
 }
 
+// src/run-here.ts
+var isOpenedHere = (target, projectFolder, appHome) => /^https?:\/\//.test(target) || isAbsolutePathOn(appHome, target) || target.startsWith("~/") || projectFolder !== null;
+function isRunHere(effects, projectFolder, machine = null, appHome = null) {
+  return effects.length > 0 && effects.every((e) => e.kind === "copy" || e.kind === "open" && (machine !== null || isOpenedHere(e.target, projectFolder, appHome)));
+}
+var isOnlyThere = (target) => !/^https?:\/\//i.test(target) || isLoopbackLink(target);
+async function runHere(effects, pending, io) {
+  const parts = pending.parts.map((p) => ({ ...p }));
+  for (const [i, e] of effects.entries()) {
+    if (e.kind === "copy") {
+      io.copy(e.text);
+      continue;
+    }
+    const isElsewhere = io.machine !== null && isOnlyThere(e.target);
+    const error = isElsewhere ? `it is on ${io.machine}` : await openTarget(io.run, e.target, io.projectFolder ?? "/", io.home);
+    if (error === null)
+      continue;
+    parts[i] = { ...parts[i], error };
+    return { ...pending, state: "failed", parts: parts.slice(0, i + 1) };
+  }
+  return { ...pending, state: "done", parts };
+}
+var firstError = (r) => r.parts.find((p) => p.error !== null)?.error ?? null;
+var ranParts = (r) => r.parts.flatMap(({ kind, name, isCommand }) => kind === "open" || kind === "copy" ? [{ kind, name, isCommand }] : []);
+
+// src/press-start.ts
+class PressStart {
+  isTaken = false;
+  isEnded = false;
+  constructor(sent, cx, checked) {
+    const queue = sent?.queue;
+    const newestBefore = sent?.queue?.newestLike(sent.press);
+    const check = (later) => {
+      this.isEnded = !this.isTaken;
+      const { isTaken } = this;
+      const endHere = isTaken ? "went-out" : "not-sent";
+      checked(later, sent && queue ? queue.endUnstarted({ ...sent, isTaken, newestBefore }) : endHere);
+    };
+    try {
+      cx.timer.after(START_BY_MS, check);
+    } catch {}
+  }
+  taken = () => {
+    this.isTaken = true;
+  };
+  get isOver() {
+    return this.isEnded;
+  }
+}
+
+// src/scoped-open-here.ts
+var isRunningHere = (result, action) => result?.state === "pending" && result.action === action;
+function newsOf(entry, press) {
+  const rowId = pressRowId(press);
+  const last = entry?.view?.lastActions[rowId];
+  return {
+    newest: entry?.queue.newestLike(press),
+    line: entry?.queue.lines[rowId],
+    lastAt: Math.max(last?.at ?? 0, last?.result?.at ?? 0),
+    isFailed: last?.delivery?.state === "failed"
+  };
+}
+function endedNow(result, entry, press) {
+  const was = newsOf(entry, press);
+  const isPassed = () => {
+    const { newest, line, lastAt, isFailed } = newsOf(entry, press);
+    const hasLaterPress = newest !== was.newest || lastAt > Math.max(was.lastAt, result.at);
+    const hasNewLine = line !== undefined && line !== was.line;
+    return hasLaterPress || hasNewLine || isFailed && !was.isFailed;
+  };
+  return { ...result, isPassed };
+}
+function dropPassed(results) {
+  for (const [key, result] of results)
+    if (result.isPassed?.())
+      results.delete(key);
+}
+function openHere(results, key, press, opens, on) {
+  const action = outAction2(press);
+  if (isRunningHere(results.get(key), action))
+    return false;
+  const pending = { ...pendingResult(opens, Date.now()), action };
+  const end = (result, cx) => {
+    if (results.get(key) !== pending)
+      return false;
+    results.set(key, endedNow(result, on.entry, press));
+    cx.notify();
+    return true;
+  };
+  const failed = (error) => ({
+    ...pending,
+    state: "failed",
+    parts: pending.parts.slice(0, 1).map((p) => ({ ...p, error }))
+  });
+  const begun = new PressStart(null, on.cx, (later, how) => {
+    if (how === "not-sent")
+      end(failed("Herdr was too busy"), later);
+  });
+  const isStarted = on.start(async (runCx) => {
+    if (begun.isOver)
+      return;
+    begun.taken();
+    const result = await runHere(opens, pending, on.ioOf(runCx)).catch((e) => failed(String(e)));
+    if (!end(result, runCx))
+      return;
+    try {
+      await runCx.sleep(SETTLED_MS);
+    } catch {
+      return;
+    }
+    runCx.notify();
+  });
+  if (isStarted)
+    results.set(key, pending);
+  return isStarted;
+}
+
 // src/draw-scoped-buttons.ts
 function isPressOut2(rowId, press, entry) {
   return entry?.queue.outs.some((o) => o.rowId === rowId && !o.shown && o.action === outAction2(press)) ?? false;
@@ -10216,10 +10349,20 @@ function pressKindOf(press) {
 }
 var replyHintTo = (name) => `Reply to ${sessionDisplayName(name)}…`;
 var answerButtonId = (rowKey, n) => `${rowKey} opt-${n}`;
+function hereEffectsOf(press, { entry, own, openUrl, prNumber }) {
+  if (press.action === "pr-open")
+    return openUrl ? [{ kind: "open", name: prName(press.ref, prNumber), target: openUrl }] : [];
+  const effects = own ? localEffects(own, press) : [];
+  return isRunHere(effects, entry?.readable?.projectFolder ?? null, entry?.machine ?? null) ? effects : [];
+}
 function plannedButtons(planned, o) {
   const { rowKey, entry, actions } = o;
   let answers = 0;
-  const idOf = (press) => press.action === "answer" ? answerButtonId(rowKey, answers++) : `${rowKey} ${press.action}`;
+  const idOf = (press) => {
+    if (press.action === "answer")
+      return answerButtonId(rowKey, answers++);
+    return `${rowKey} ${outAction2(press)}`;
+  };
   return planned.map((step) => {
     const hotkey = step.hotkey ?? undefined;
     if (step.is === "reply")
@@ -10242,9 +10385,9 @@ function plannedButtons(planned, o) {
       });
       return button(id, GO_THERE, step.emphasis, { is: "focusTerminal" }, hotkey);
     }
-    const { press, label, emphasis } = step;
+    const { press, label, emphasis, kind = pressKindOf(press) } = step;
     const id = idOf(press);
-    const opens = press.action === "pr-open" && o.openUrl ? [{ kind: "open", name: prName(press.ref, o.prNumber), target: o.openUrl }] : [];
+    const opens = kind === "local" ? hereEffectsOf(press, o) : [];
     actions.set(id, {
       id,
       sessionKey: o.sessionKey,
@@ -10254,8 +10397,8 @@ function plannedButtons(planned, o) {
       ...opens.length > 0 ? { opens } : {}
     });
     return {
-      ...button(id, label, emphasis, { is: "press", press, effects: opens, kind: pressKindOf(press) }, hotkey),
-      isOut: step.pending || isPressOut2(press.action === "resume" ? "session" : o.rowId, press, entry),
+      ...button(id, label, emphasis, { is: "press", press, effects: opens, kind }, hotkey),
+      isOut: step.pending || isRunningHere(o.local, outAction2(press)) || isPressOut2(press.action === "resume" ? "session" : o.rowId, press, entry),
       ...press.action === "answer" && o.isTreeDrawn ? { isOption: true } : {},
       ...step.unmarkedLabel !== undefined ? { unmarkedLabel: step.unmarkedLabel } : {}
     };
@@ -10284,9 +10427,12 @@ function scopedFieldOf(rowId, isDiscard) {
 function rowFeedbackOf(blockId, rowId, entry, pressErrors, local, feedback) {
   const reason = pressErrors.get(blockId);
   const failed = reason ? { text: reason, tone: "error", source: { is: "notSent", reason, retry: null } } : null;
-  if (local && failed === null)
-    return resultLine(local, entry?.machine ?? null);
   const line = entry?.queue.lines[rowId];
+  if (local && failed === null) {
+    const ran = resultLine(local, entry?.machine ?? null);
+    const isDone = isDoneResult(ran.source);
+    return line?.unsent && !isDone ? besideUnsent(ran, { ...line, text: line.unsent }) : ran;
+  }
   if (failed && line?.unsent)
     return besideUnsent(failed, { ...line, text: line.unsent });
   if (failed)
@@ -10315,6 +10461,8 @@ function askRowBlock(row, o) {
   const isTyping = isOpen && ui.typing === blockId;
   const hasGoThere = entry?.terminal != null && holdsUp(row);
   const isAllShown = ui.optionsShown.has(blockId);
+  const own = isOpen ? ownRowOf(entry?.pressed?.view ?? entry?.view, row.ask.id) : null;
+  const local = ui.localResults.get(blockId);
   const answerTree = scopedAnswerTree(row, isAllShown);
   const answers = (answerTree?.notes ?? []).map((note, n) => ({ buttonId: answerButtonId(row.key, n), note }));
   const isNamedByFromLine = isOpen && card?.isOwn === false && !card.isPlainSource;
@@ -10339,7 +10487,7 @@ function askRowBlock(row, o) {
     ...source ? { source } : {},
     ...card?.isPlainSource ? { isPlainSource: true } : {},
     ...o.opens ? { opens: o.opens } : {},
-    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors, undefined, row.ask.feedback) ?? stopLineOf(row),
+    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors, local, row.ask.feedback) ?? stopLineOf(row),
     settled: null,
     isDim: false,
     isSelectable: true,
@@ -10347,7 +10495,7 @@ function askRowBlock(row, o) {
     ...isCollapsed ? { isCollapsed: true } : {},
     body,
     ...isOpen && answerTree ? sideBySideOf(answers, answerTree.answerRow) : {},
-    buttons: isOpen ? plannedButtons(scopedAskButtons(row, hasGoThere, isAllShown), {
+    buttons: isOpen ? plannedButtons(scopedAskButtons(row, hasGoThere, isAllShown, own), {
       rowKey: row.key,
       blockId,
       rowId: row.ask.id,
@@ -10356,6 +10504,8 @@ function askRowBlock(row, o) {
       entry,
       preconditions: rowPreconditions(row.ask.id, row.ask.rowVersion, entry),
       actions: o.actions,
+      own,
+      local,
       isTreeDrawn: answerTree !== null
     }).filter((b) => !isTyping || b.isOption) : [],
     field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
@@ -10427,31 +10577,6 @@ function scopedSettledBlock({ key, sessionKey, sessionName }, settled, { ui, act
   if (block.buttons.some((b) => !b.isSpent && !b.isOut))
     actions.set(undoId, undoTarget(settled, { id: undoId, sessionKey, sessionName }));
   return { ...block, ...place, opens: sessionKey, feedback: error ?? block.feedback };
-}
-
-// src/press-start.ts
-class PressStart {
-  isTaken = false;
-  isEnded = false;
-  constructor(sent, cx, checked) {
-    const { queue, ...of } = sent;
-    const newestBefore = queue?.newestLike(of.press);
-    const check = (later) => {
-      this.isEnded = !this.isTaken;
-      const { isTaken } = this;
-      const endHere = isTaken ? "went-out" : "not-sent";
-      checked(later, queue ? queue.endUnstarted({ ...of, isTaken, newestBefore }) : endHere);
-    };
-    try {
-      cx.timer.after(START_BY_MS, check);
-    } catch {}
-  }
-  taken = () => {
-    this.isTaken = true;
-  };
-  get isOver() {
-    return this.isEnded;
-  }
 }
 
 // src/resume-all.ts
@@ -10832,11 +10957,12 @@ function findingRowBlock(row, { ui, actions, replyTargets, lookup, clock }, isSe
     field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
   };
 }
-function prRowBlock(row, { ui, actions, lookup }, localResults, unlisted) {
+function prRowBlock(row, { ui, actions, lookup }, unlisted) {
   const blockId = `scoped:${row.key}`;
   const rowId = `pr:${row.pr.ref}`;
   const entry = lookup(row.owningSessionKey);
   const url = prPageOf(row.pr.url, row.pr.ref);
+  const local = ui.localResults.get(blockId);
   return {
     kind: "pr",
     id: blockId,
@@ -10856,9 +10982,10 @@ function prRowBlock(row, { ui, actions, lookup }, localResults, unlisted) {
       preconditions: [],
       actions,
       ...url ? { openUrl: url } : {},
-      prNumber: row.pr.number
+      prNumber: row.pr.number,
+      local
     }),
-    feedback: rowFeedbackOf(blockId, rowId, entry, ui.pressErrors, localResults?.get(blockId))
+    feedback: rowFeedbackOf(blockId, rowId, entry, ui.pressErrors, local)
   };
 }
 
@@ -10996,9 +11123,10 @@ function drawScopedScreen(o) {
   const optionsShown = o.optionsShown ?? new Set;
   const showQuietStatus = o.showQuietStatus ?? false;
   const pressErrors = o.pressErrors ?? new Map;
+  const localResults = o.localResults ?? new Map;
   const typing = o.typing ?? null;
   const drafts = o.drafts;
-  const rowUi = { selectedKey, collapsedRows, optionsShown, typing, drafts, pressErrors };
+  const rowUi = { selectedKey, collapsedRows, optionsShown, typing, drafts, pressErrors, localResults };
   const actions = o.section?.actions ?? new Map;
   const replyTargets = o.section?.replyTargets ?? new Map;
   const rows = { ui: rowUi, actions, replyTargets, lookup, clock };
@@ -11068,7 +11196,7 @@ function drawScopedScreen(o) {
     const block = emptyTabBlock(view, tab, clock.now());
     return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] };
   }
-  const blocks = view.prs.map((row) => prRowBlock(row, rows, o.localResults, [
+  const blocks = view.prs.map((row) => prRowBlock(row, rows, [
     sessionDisplayName(row.owningSessionName),
     ...row.alsoMentionedNames.length > 0 ? [`Also mentioned in ${row.alsoMentionedNames.map((n) => sessionDisplayName(n)).join(", ")}`] : []
   ]));
@@ -11503,7 +11631,7 @@ function withBlockedAgents(blocks, agents) {
 }
 var openRows = (rows) => rows.filter((r) => !r.settled);
 function drawCoordinatorRows(o, rootKey, tab) {
-  const { view, selectedKey, clock, lookup, localResults, resumeAll } = o;
+  const { view, selectedKey, clock, lookup, resumeAll } = o;
   const page = coordinatorPage(view, rootKey, o.shownOrder ?? [], o.isOpening);
   const actions = new Map;
   const replyTargets = new Map;
@@ -11524,7 +11652,8 @@ function drawCoordinatorRows(o, rootKey, tab) {
     optionsShown: o.optionsShown ?? new Set,
     typing: o.typing ?? null,
     drafts: o.drafts,
-    pressErrors: o.pressErrors ?? new Map
+    pressErrors: o.pressErrors ?? new Map,
+    localResults: o.localResults ?? new Map
   };
   const rows = { ui, actions, replyTargets, lookup, clock };
   const askBlock = (row) => {
@@ -11552,8 +11681,7 @@ function drawCoordinatorRows(o, rootKey, tab) {
     clock,
     lookup,
     section: { actions, replyTargets },
-    resumeAll,
-    localResults
+    resumeAll
   }) : null;
   const sources = view.degradedSources.filter((d) => d.affectedSessionKeys.some((key) => key !== rootKey));
   const runNodes = view.status.nodes.flatMap((n) => n.children);
@@ -11573,7 +11701,7 @@ function drawCoordinatorRows(o, rootKey, tab) {
     const names = prSessionNames(row, rootKey);
     if (names.length === 0)
       return [];
-    const block = tab === "prs" ? prRowBlock(row, rows, localResults, names) : null;
+    const block = tab === "prs" ? prRowBlock(row, rows, names) : null;
     return [{ ref: row.pr.ref.toLowerCase(), names, needsYou: row.pr.needsYou === true, block }];
   });
   const blocks = [...top, ...Object.values(groups).flat(), ...prs.flatMap((pr) => pr.block ?? [])];
@@ -17316,31 +17444,6 @@ function sessionNameOf(tree, key) {
   const node = tree.byKey.get(key);
   return node === undefined ? null : sessionDisplayName(node.summary.name);
 }
-
-// src/run-here.ts
-var isOpenedHere = (target, projectFolder, appHome) => /^https?:\/\//.test(target) || isAbsolutePathOn(appHome, target) || target.startsWith("~/") || projectFolder !== null;
-function isRunHere(effects, projectFolder, machine = null, appHome = null) {
-  return effects.length > 0 && effects.every((e) => e.kind === "copy" || e.kind === "open" && (machine !== null || isOpenedHere(e.target, projectFolder, appHome)));
-}
-var isOnlyThere = (target) => !/^https?:\/\//i.test(target) || isLoopbackLink(target);
-async function runHere(effects, pending, io) {
-  const parts = pending.parts.map((p) => ({ ...p }));
-  for (const [i, e] of effects.entries()) {
-    if (e.kind === "copy") {
-      io.copy(e.text);
-      continue;
-    }
-    const isElsewhere = io.machine !== null && isOnlyThere(e.target);
-    const error = isElsewhere ? `it is on ${io.machine}` : await openTarget(io.run, e.target, io.projectFolder ?? "/", io.home);
-    if (error === null)
-      continue;
-    parts[i] = { ...parts[i], error };
-    return { ...pending, state: "failed", parts: parts.slice(0, i + 1) };
-  }
-  return { ...pending, state: "done", parts };
-}
-var firstError = (r) => r.parts.find((p) => p.error !== null)?.error ?? null;
-var ranParts = (r) => r.parts.flatMap(({ kind, name, isCommand }) => kind === "open" || kind === "copy" ? [{ kind, name, isCommand }] : []);
 
 // src/look-presses.ts
 function timePress(page, pane, c, cx) {
@@ -23428,6 +23531,7 @@ var SESSION = {
   held: heard,
   readable: heard,
   view: heard,
+  pressed: heard,
   summary: replaced2,
   summarized: replaced2,
   queue: fieldsOf3({ lines: replaced2, outs: replaced2 })
@@ -23589,6 +23693,7 @@ function drawAllScreen(o) {
   const collapsedRows = o.collapsedRows ?? new Set;
   const optionsShown = o.optionsShown ?? new Set;
   const pressErrors = o.pressErrors ?? new Map;
+  const localResults = o.localResults ?? new Map;
   const typing = o.typing ?? null;
   const drafts = o.drafts;
   const actions = new Map;
@@ -23604,15 +23709,15 @@ function drawAllScreen(o) {
   const firstRowId = form.firstRowId ?? shownFindingIds[0] ?? null;
   const isShown = selectedKey !== null && [...stopIds, ...shownFindingIds].includes(selectedKey);
   const effectiveSelected = isShown ? selectedKey : form.order.length > 0 ? firstRowId : null;
-  const ui = { selectedKey: effectiveSelected, followedKey, collapsedRows, optionsShown, typing, drafts, pressErrors };
+  const selection = { selectedKey: effectiveSelected, followedKey, collapsedRows, optionsShown };
+  const ui = { ...selection, typing, drafts, pressErrors, localResults };
   const section = (tab) => drawScopedScreen({
     ...ui,
     view: { ...view, findings },
     tab,
     clock,
     lookup,
-    section: { actions, replyTargets },
-    localResults: o.localResults
+    section: { actions, replyTargets }
   });
   const tree = (nodes) => drawScopedStatus(view, showQuiet, { ui, actions, lookup, clock, section: nodes });
   const drawn = form.draw({ ui, actions, replyTargets, lookup, clock });
@@ -23914,9 +24019,10 @@ function drawPageRows(screen, pageKey, inputs, every) {
     return runs;
   const isKept = isInUse || !isOpening && lastNext?.isEarly === false;
   const kept = lastNext !== null && isKept ? { ...lastNext, isInUse } : null;
-  const { collapsedRows = new Set, optionsShown = new Set, pressErrors = new Map, typing = null, drafts } = screen;
+  const { collapsedRows = new Set, optionsShown = new Set, typing = null, drafts } = screen;
+  const { pressErrors = new Map, localResults = new Map } = screen;
   const next = drawNextRow({ view: every(), pageKey, tab, kept, isKeptOnly, wasTabUsed }, sessions, {
-    ui: { selectedKey, collapsedRows, optionsShown, pressErrors, typing, drafts },
+    ui: { selectedKey, collapsedRows, optionsShown, pressErrors, localResults, typing, drafts },
     actions: runs.actions,
     replyTargets: runs.replyTargets,
     lookup,
@@ -24002,31 +24108,6 @@ function drawRows(inputs, clock) {
     lastNextByTab: drawn.nextByTab
   };
   return { ...result, view, drawn, wakeAt, read: { inputs, next, isCursorOnRow, clock } };
-}
-
-// src/scoped-open-here.ts
-function openHere(results, key, opens, ioOf, start) {
-  const pending = pendingResult(opens, Date.now());
-  const isStarted = start(async (runCx) => {
-    const result = await runHere(opens, pending, ioOf(runCx)).catch((e) => ({
-      ...pending,
-      state: "failed",
-      parts: pending.parts.slice(0, 1).map((p) => ({ ...p, error: String(e) }))
-    }));
-    if (results.get(key) !== pending)
-      return;
-    results.set(key, result);
-    runCx.notify();
-    try {
-      await runCx.sleep(SETTLED_MS);
-    } catch {
-      return;
-    }
-    runCx.notify();
-  });
-  if (isStarted)
-    results.set(key, pending);
-  return isStarted;
 }
 
 // src/sent-replies.ts
@@ -24556,7 +24637,7 @@ class ScopedList {
         return;
       const ioOf = (runCx) => hereIo(entry?.readable?.projectFolder ?? null, entry?.machine ?? null, runCx);
       const start = (body) => this.startPress(errorKey, cx, body);
-      if (openHere(this.localResults, errorKey, opens, ioOf, start))
+      if (openHere(this.localResults, errorKey, press, opens, { entry, cx, ioOf, start }))
         cx.notify();
       return;
     }
@@ -24612,6 +24693,7 @@ class ScopedList {
     const listed = sessionInputs(sessions, this.host.provider, this.settled);
     const { selectedKey, typing, collapsedRows, optionsShown, expandedFolds, shownOrder } = this;
     const { pressErrors, localResults, drafts } = this;
+    dropPassed(localResults);
     return {
       scope,
       ...at,
