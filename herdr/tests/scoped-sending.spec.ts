@@ -204,7 +204,7 @@ const typesOnRow = (panel: Panel) => {
   if (!input) throw new Error('no reply is open')
   panel.paint()
   typeIn(input.state, 'Ship it')
-  return input.state
+  return input.state as unknown as { submit(): void }
 }
 
 for (const [where, open] of Object.entries({ 'All sessions': onAll, 'a coordinator’s page': onCoordinator })) {
