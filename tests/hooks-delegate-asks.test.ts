@@ -32,7 +32,7 @@ const storedAsks = () => {
 test('in a delegate’s Herdr app terminal, the record tool refuses questions and tasks and records findings, and the update adds no question', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], APP_TERMINAL)
-  terminalIs({ parent: 't1', labels: { 'fleet.domain': 'inbox', 'fleet.task': 'asks' } })
+  terminalIs({ parent: 't1', labels: { 'fleet.parent': 't1', 'fleet.task': 'asks' } })
   const call = async (input: Record<string, unknown>) =>
     String((await $.tool.call({ tool: 'mcp__inbox__record', ...input })).result)
 
@@ -84,7 +84,7 @@ test('in a coordinator’s Herdr app terminal, the record tool and the update ad
 test('a delegate resumed into a conversation its inbox has not read catches up at start and adds no question', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], APP_TERMINAL)
-  terminalIs({ parent: 't1', labels: { 'fleet.domain': 'inbox' } })
+  terminalIs({ parent: 't1', labels: { 'fleet.parent': 't1' } })
   on('session.turns', () => ({ value: 3 }))
   on('model.fork', () => ({ value: { isAnswered: false as const, reason: 'nothing-to-fork' as const } }))
   const said = (role: 'user' | 'assistant', text: string) => ({ role, text, toolUses: [] as never[] })

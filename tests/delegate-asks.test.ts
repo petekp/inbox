@@ -100,7 +100,7 @@ describe('applyUpdate', () => {
 describe('delegateSession', () => {
   test('reads a terminal with a parent label or fleet.domain and a running coordinator as a delegate’s, with its brief, and a coordinator’s or one only Herdr places as none', async () => {
     const cases: [object, unknown][] = [
-      [{ address: 't9', parent: 't1', labels: { 'fleet.domain': 'inbox', 'fleet.task': 'asks' } }, { parent: 't1' }],
+      [{ address: 't9', parent: 't1', labels: { 'fleet.domain': 'inbox', 'fleet.task': 'asks' } }, null],
       [{ address: 't9', parent: 't1', labels: {} }, null],
       [{ address: 't9', parent: null, labels: { 'inbox.parent': 's1' } }, { parent: 't1' }],
       [
@@ -148,7 +148,7 @@ describe('delegateSession', () => {
   })
 
   test('routes a delegate on a connected machine, whose core lists its terminals bare, to a coordinator on another machine while hc get shows it running, and gives its asks to the person when that read fails', async () => {
-    const own = (labels: object = { 'fleet.domain': 'inbox' }) => ({ address: 't9', parent: 'mac/t1', labels })
+    const own = (labels: object = { 'fleet.parent': 'mac/t1' }) => ({ address: 't9', parent: 'mac/t1', labels })
     const answers = (terminal: object, read: { code: number; stdout?: string; stderr?: string }) => {
       const reads: string[] = []
       const run: Run = async argv => {
@@ -308,7 +308,7 @@ describe('delegateSession', () => {
   })
 
   test('reads none outside a Herdr app terminal and counts a failed or unreadable hc as unread, and tries the next hc when one does not start', async () => {
-    const own = { address: 't9', parent: 't1', labels: { 'fleet.domain': 'x' } }
+    const own = { address: 't9', parent: 't1', labels: { 'fleet.parent': 't1' } }
     const pane = herdrTarget({ HERDR_PANE_ID: 'p1', HOME: '/home/person' })
     const outside = hcList([own, COORDINATOR])
     expect(await delegateSession(pane, outside.run)).toBeNull()
@@ -321,7 +321,7 @@ describe('delegateSession', () => {
     expect(await readDelegateSession(TERMINAL, hcList([own, COORDINATOR], 1).run)).toBe('unread')
     expect(await readDelegateSession(TERMINAL, hcList('not json').run)).toBe('unread')
     expect(await readDelegateSession(TERMINAL, hcList([COORDINATOR]).run)).toBe('unread')
-    expect(await readDelegateSession(TERMINAL, hcList([{ ...own, parent: null }, COORDINATOR]).run)).toBeNull()
+    expect(await readDelegateSession(TERMINAL, hcList([{ ...own, labels: {} }, COORDINATOR]).run)).toBeNull()
 
     const tried: string[] = []
     const listed = JSON.stringify({ jsonrpc: '2.0', id: 1, result: { terminals: [own, COORDINATOR] } })

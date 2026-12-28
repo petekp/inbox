@@ -6,7 +6,6 @@ import {
   addressesOf,
   domainCoordinatorFinder,
   isAgentRunning,
-  isAskingItsParent,
   isBlockedState,
   isDelegateClaims,
   parentClaims,
@@ -183,11 +182,12 @@ export async function delegateSession(target: HerdrTarget | null, run: Run): Pro
 }
 
 /**
- * The delegate session the Herdr app terminal `target` runs, from the terminals `terminalList` reads: one whose claims
- * `core/remote/session-parent.ts:isAskingItsParent` counts and for which `parentsIn` picks a running coordinator, as
- * the session tree groups it. `hc connect` reaches the core of the machine the terminal runs on, whose list holds that
- * machine's terminals only, so a claim that may name a terminal on another machine, as `<machine>/t7`, is read with
- * `hc get`. Null outside an app terminal, when only Herdr names a parent, and when no coordinator runs. `DELEGATE_UNREAD` when no `hc` answers with a
+ * The delegate session the Herdr app terminal `target` runs, from the terminals `terminalList` reads: one whose labels
+ * `core/remote/session-parent.ts:isDelegateClaims` counts and for which `parentsIn` picks a running coordinator. The
+ * parent Herdr names counts for neither, since a person can start their own agent from another agent's terminal. The
+ * session tree still groups by it. `hc connect` reaches the core of the machine the terminal runs on, whose list holds
+ * that machine's terminals only, so a label that may name a terminal on another machine, as `<machine>/t7`, is read with
+ * `hc get`. Null outside an app terminal and when no coordinator runs. `DELEGATE_UNREAD` when no `hc` answers with a
  * list that holds this terminal, or when no running coordinator was found and a claimed terminal could not be read.
  */
 export async function readDelegateSession(target: HerdrTarget | null, run: Run): Promise<DelegateRead> {
@@ -195,17 +195,14 @@ export async function readDelegateSession(target: HerdrTarget | null, run: Run):
   const listed = await terminalList(run, target.hc, target.terminal)
   const own = listed?.find(t => t.address === target.terminal)
   if (!listed || !own) return DELEGATE_UNREAD
-  const claims = parentClaims(own)
-  if (!isAskingItsParent(claims)) return null
-  const refs = [...claims.labels.flatMap(ref => addressesOf(ref, null, claims.herdr)), claims.herdr]
-  const unlisted = [
-    ...new Set(
-      refs.filter((ref): ref is string => ref?.includes('/') === true && !listed.some(t => t.address === ref)),
-    ),
-  ]
+  const { herdr, ...labelled } = parentClaims(own)
+  const claims = { ...labelled, herdr: null }
+  if (!isDelegateClaims(claims)) return null
+  const refs = claims.labels.flatMap(ref => addressesOf(ref, null, herdr))
+  const unlisted = [...new Set(refs.filter(ref => ref.includes('/') && !listed.some(t => t.address === ref)))]
   const reads = await Promise.all(unlisted.map(async ref => ({ ref, runs: await runsSession(run, target.hc, ref) })))
   const running = new Set(reads.filter(r => r.runs === true).map(r => r.ref))
-  const parent = parentsIn(listed, target.terminal, running)(own)
+  const parent = parentsIn(listed, target.terminal, running)(own, claims)
   const brief = textOf(own.labels['fleet.brief'])?.replace(/\p{Cc}+/gu, ' ')
   if (parent !== null) return brief ? { parent, brief } : { parent }
 
