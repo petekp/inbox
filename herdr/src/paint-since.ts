@@ -8,13 +8,24 @@ import { lastWordEl, partsOf, statusPartEl } from './paint-status-line'
 import { markEl } from './paint-parts'
 import { NO_BREAK_SPACE } from './styled-words'
 import { foldChevronEl } from './paint-chevron'
+import { wordEls } from './paint-text'
 import { surfaceOf } from './paint-frame'
-import { FILL_RADIUS, LIST_GAP, SMALL_GAP, pressedFillOf } from './paint-theme'
+import { CONTROL_GAP, FILL_RADIUS, LIST_GAP, SMALL_GAP, pressedFillOf } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 
 /** The note's surface, behind its content. It fills the content's box, so it opens and shuts as the box springs. */
 export const sinceSurfaceEl = (id: string, p: Paint): Element =>
   div().id(id).absolute().inset_0().rounded(FILL_RADIUS).bg(surfaceOf(p.t))
+
+/** A choice the agent made alone, and then its reason, muted. */
+const choiceEl = ({ text, why }: SinceBlock['decided'][number], t: Theme): Element =>
+  why === null
+    ? div().min_w(0).whitespace_normal().child(text)
+    : h_flex()
+        .min_w(0)
+        .flex_wrap()
+        .whitespace_normal()
+        .children([...wordEls(text, t.foreground), ...wordEls(why, t.muted)])
 
 /** One change: its mark, its name, and then its muted word, which wraps with the name's last word. */
 function changeEl({ mark, name, word }: SinceBlock['changes'][number], t: Theme): Element {
@@ -52,14 +63,21 @@ export function sinceEl(b: SinceBlock, p: Paint, isInert: boolean): Element {
     )
     .child(partEl('name', div().min_w(0).whitespace_normal().font_semibold().child(b.title)))
     .child(foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert }))
-  const changes = b.changes.map(c => changeEl(c, t))
+  const changes = v_flex()
+    .gap(SMALL_GAP)
+    .children(b.changes.map(c => changeEl(c, t)))
+  const decided = v_flex()
+    .gap(SMALL_GAP)
+    .children(b.decidedTitle === null ? [] : [div().text_color(t.muted).child(b.decidedTitle)])
+    .children(b.decided.map(c => choiceEl(c, t)))
+  const texts = [...(b.changes.length > 0 ? [changes] : []), ...(b.decided.length > 0 ? [decided] : [])]
 
   return v_flex()
     .child(title)
     .child(
       partEl(
         'under',
-        v_flex().when(changes.length > 0, e => e.px(p.edge).pb(LIST_GAP).gap(SMALL_GAP).children(changes)),
+        v_flex().when(texts.length > 0, e => e.px(p.edge).pb(LIST_GAP).gap(CONTROL_GAP).children(texts)),
       ),
     )
 }

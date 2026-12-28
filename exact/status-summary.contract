@@ -37,12 +37,23 @@ component StatusSummary
               text since.title font-weight=600 color="ink.primary"
               ActionIcon(name=(since.isOpen ? "chevron-down" : "chevron-right"), color="ink.muted", size=12)
           if since.isOpen
-            column gap=4 padding=`0 ${fillPad()}px 8px`
-              for c in since.changes key=c.id
-                row gap=8 align-items="start"
-                  column width=16 padding-top=6 align-items="center"
-                    MarkGlyph(mark=c.mark, color=c.color, running=false, reduced=reduced, size=8)
-                  text flex=1 min-width=0
-                    text c.name color="ink.primary"
-                    if c.word != ""
-                      text c.word color="ink.muted" white-space="nowrap"
+            column gap=8 padding=`0 ${fillPad()}px 8px`
+              if since.changes.length > 0
+                column gap=4
+                  for c in since.changes key=c.id
+                    row gap=8 align-items="start"
+                      column width=16 padding-top=6 align-items="center"
+                        MarkGlyph(mark=c.mark, color=c.color, running=false, reduced=reduced, size=8)
+                      text flex=1 min-width=0
+                        text c.name color="ink.primary"
+                        if c.word != ""
+                          text c.word color="ink.muted" white-space="nowrap"
+              if since.decided.length > 0
+                column gap=4
+                  if since.decidedLabel != ""
+                    text since.decidedLabel color="ink.muted"
+                  for choice in since.decided key=choice.id
+                    text color="ink.primary"
+                      text choice.text
+                      if choice.why != ""
+                        text ` ${choice.why}` color="ink.muted"

@@ -43,7 +43,7 @@ function emptyScopedSession(scoped: ScopedView): EmptyTabView {
   return {
     sync: { ledger: scoped.canSayNothingNeeded ? { is: 'fresh' } : { is: 'unavailable', why: 'read-failed' } },
     statusPage: { isEmpty: scoped.status.nodes.length === 0, goal: null, canRestoreGoal: false },
-    steps: { summary: null, note: null, needsYou: null, other: null },
+    steps: { summary: null, note: null, needsYou: null, notIn: null, other: null },
     prs: { gh: { is: 'fresh' }, refresh: null },
   }
 }

@@ -63,11 +63,16 @@ export const coordinatorDayLater: Step[] = [
       pastMatch:
         'vanish|disappear|archiv\\w* (\\w+ )?(bug\\w*|fix\\w*|issue|problem|note\\w*)|(fix|fixing|fixed) (\\w+ )?archiv',
       pieces: [
-        { id: 'vanish', state: 'done', stands: 'fixed' },
+        {
+          id: 'vanish',
+          state: 'done',
+          stands: 'fix merged, the asked check of restored attachments not reported',
+          alsoRight: ['working', 'queued'],
+        },
         { id: 'r25', state: 'working', stands: 'release candidate building', alsoRight: ['waits-on-other'] },
       ],
       milestones: [
-        { id: 'ms-vanish', state: 'done' },
+        { id: 'ms-vanish', state: 'done', alsoRight: ['working', 'queued'] },
         { id: 'ms-live25', state: 'working' },
       ],
       children: [],

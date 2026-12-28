@@ -1,6 +1,7 @@
 import type { SessionStatus } from '../../types'
 import type { StatusSync } from '../view/sync-state'
 import type { StatusExchange } from '../runtime/status-records'
+import { stepOf } from './status-steps'
 import { duration } from './text'
 
 /** How many Status calls after replies with agent activity may change nothing on the page before it says it is stale. */
@@ -12,10 +13,13 @@ const STATUS_FAILED =
 /** What the page says from a Status, without code's times, children or links. */
 function pageWords(o: SessionStatus | null): string {
   if (o === null) return ''
-  const subjects = o.subjects.map(s => [s.id, s.status, s.name, s.text])
-  const milestones = o.milestones.map(m => [m.id, m.status, m.text])
+  const subjects = o.subjects.map(s => [s.id, s.status, s.name, s.text, s.stillNeeds])
+  const milestones = o.milestones.map(m => {
+    const step = stepOf(m)
+    return [m.id, m.status, m.text, step?.who, step?.work, step?.next, m.stillNeeds]
+  })
 
-  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones])
+  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones, o.decided])
 }
 
 /**

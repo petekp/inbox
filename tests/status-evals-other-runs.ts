@@ -1,5 +1,29 @@
+import { COORDINATOR_DAY_ANSWERS, STALE_GOAL_ANSWERS } from './status-evals-runs-long'
+
 /** A second right run of a replay whose step allows two right answers, as a recorded model wrote it. */
 export const OTHER_GOOD_RUNS: Record<string, string[]> = {
+  'coordinator-day': COORDINATOR_DAY_ANSWERS.map(answer =>
+    answer
+      .replace('DONE: s11 | fixed\n', 'SET: s11 | queued | fix merged, attachments unchecked\n')
+      .replace('\nDONE: m4 | fixed', '\nSET: m4 | working | fix merged, attachments unchecked')
+      .replace('DONE: m5 | live', 'DONE: m4 | fix shipped in 2.5\nDONE: m5 | live')
+      .replace('SERVES: s13 | Setting moved', 'SERVES: s13 | Setting moved\nSERVES: s11 | -'),
+  ),
+  'milestone-in-review': [
+    'DONE: s1 | merged\nSET: s2 | waits-on-other | in design review\nSET: m1 | waits-on-other | editor in design review',
+  ],
+  'goal-outcome-dropped': [
+    ...STALE_GOAL_ANSWERS,
+    [
+      'DROP: m3 | no 2.5 store release',
+      'RETIRE: 2.5 is not going to the store',
+      'HEAD: Share sheet hang | Fixing the share sheet hang on iPad',
+      'SET: s5 | working | thumbnail never arrives',
+      'GOAL: iPad sharing fix shipped | working Sharing works: thumbnail never arrives; queued Fix released: after sharing works',
+      'SERVES: s5 | Sharing works',
+      'SERVES: s3 | -',
+    ].join('\n'),
+  ],
   'pr-waits-on-review': [
     'SET: s2 | waits-on-other | done, waits on design review\nSET: s1 | working | colors in, text sizes left\nLINK: acme/recipes#91 | s2\nLINK: acme/recipes#93 | s1',
   ],

@@ -24,7 +24,7 @@ type StepsProjection = Pick<Inbox, 'statusSummary' | 'statusStop' | 'statusSince
 export const NO_STEPS: Omit<StepsProjection, 'statusRows'> = {
   statusSummary: '',
   statusStop: { key: '', label: '', sentLabel: '', isSent: false, disabled: true, note: '', isFailure: false },
-  statusSince: { title: '', isOpen: false, fold: '', changes: [] },
+  statusSince: { title: '', isOpen: false, fold: '', changes: [], decidedLabel: '', decided: [] },
 }
 
 /** The client's name for each row tab, as its address and `Place.tab` hold it. */
@@ -181,7 +181,7 @@ function placedRows(page: StepsPage, isUnfolded: IsUnfolded): Placed[] {
   ]
   const partOf = (id: string, text: string | null): Placed =>
     placed({ kind: 'part', id, text, description: null, depth: 0 })
-  const { steps, done, needsYou, other } = page
+  const { steps, done, needsYou, notIn, other } = page
 
   return [
     ...steps.flatMap(s => [
@@ -208,6 +208,7 @@ function placedRows(page: StepsPage, isUnfolded: IsUnfolded): Placed[] {
           ...rowsOf(needsYou.rows),
         ]
       : []),
+    ...(notIn ? [partOf('not-in', notIn.text), ...rowsOf(notIn.rows)] : []),
     ...(other ? [partOf('other-work', other.text), ...rowsOf(other.rows), ...other.folds.flatMap(foldOf)] : []),
   ]
 }
@@ -267,6 +268,8 @@ export function projectSteps(
             name,
             word: word === null ? '' : `${CHANGE_WORD_GAP}${word}`,
           })),
+          decidedLabel: note.decidedTitle ?? '',
+          decided: note.decided.map(({ id, text, why }) => ({ id, text, why: why ?? '' })),
         }
       : NO_STEPS.statusSince,
     statusRows: stepLines(page, isUnfolded),

@@ -10,7 +10,8 @@ export type Op =
   | { kind: 'none' }
   | { kind: 'new'; status: OpenStatus; name: string; text: string }
   | { kind: 'set'; ref: string; status: OpenStatus; text: string }
-  | { kind: 'done'; ref: string; text: string }
+  /** `stillNeeds` is what must still happen before the person has the work, absent when nothing does. */
+  | { kind: 'done'; ref: string; text: string; stillNeeds?: string }
   | { kind: 'drop'; ref: string; why: string; into: string | null }
   | { kind: 'was'; ref: string; text: string }
   | { kind: 'head'; title: string; description: string }
@@ -25,6 +26,10 @@ export type Op =
   | { kind: 'serves'; subject: string; milestone: string | null }
   /** Names the queued milestone the work takes up after the one under way. */
   | { kind: 'next'; ref: string }
+  /** What is left of an open milestone and who has it. */
+  | { kind: 'step'; ref: string; who: string; work: string; next: string }
+  /** A choice the agent made alone, with its reason, which is empty when the agent gave none. */
+  | { kind: 'decided'; what: string; why: string }
   /** `GOAL: -`: no goal fits the work yet, the answer to the next-goal ask when the session has no open work. */
   | { kind: 'no-goal' }
 
@@ -35,7 +40,10 @@ type GoalMilestone = { status: SubjectStatus; name: string; text: string }
 export type StatusAnswer = { kind: 'unchanged' } | { kind: 'ops'; ops: Op[] }
 
 const LINE =
-  /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT)\s*(?::\s*(.*))?$/i
+  /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|STEP|DECIDED)\s*(?::\s*(.*))?$/i
+
+/** Keywords that also start a line of prose, as in "Step: run the tests", so they count only in capitals. */
+const CAPITALS_ONLY: ReadonlySet<string> = new Set(['STEP', 'DECIDED'])
 
 const CORRECTION = /^\W*corrections?\b/i
 function fields(value: string): string[] {
@@ -89,6 +97,10 @@ function goalFields(f: string[]): { text: string; milestones: string | undefined
   return { text: parts.slice(0, first).join(';').trim(), milestones: parts.slice(first).join(';') }
 }
 
+function stillNeeds(field: string | undefined): { stillNeeds?: string } {
+  return field ? { stillNeeds: field } : {}
+}
+
 function opOf(key: string, f: string[]): Op | null {
   if (key === 'NOCHANGE' || key === 'UNCHANGED') return { kind: 'none' }
   if (key === 'NEW') {
@@ -98,12 +110,12 @@ function opOf(key: string, f: string[]): Op | null {
   }
   if (key === 'SET') {
     const isDone = statusWord(f[1]) === 'done'
-    if (f[0] && isDone) return { kind: 'done', ref: f[0], text: f[2] ?? '' }
+    if (f[0] && isDone) return { kind: 'done', ref: f[0], text: f[2] ?? '', ...stillNeeds(f[3]) }
     const status = openStatus(f[1])
 
     return f[0] && status ? { kind: 'set', ref: f[0], status, text: f[2] ?? '' } : null
   }
-  if (key === 'DONE') return f[0] ? { kind: 'done', ref: f[0], text: f[1] ?? '' } : null
+  if (key === 'DONE') return f[0] ? { kind: 'done', ref: f[0], text: f[1] ?? '', ...stillNeeds(f[2]) } : null
   if (key === 'DROP') {
     const into = (f[2] ?? '').replace(/^INTO\s+/i, '').trim()
 
@@ -130,6 +142,11 @@ function opOf(key: string, f: string[]): Op | null {
     return f[0] && f[1] ? { kind: 'serves', subject: f[0], milestone: isNone ? null : f[1] } : null
   }
   if (key === 'NEXT') return f[0] ? { kind: 'next', ref: f[0] } : null
+  if (key === 'STEP')
+    return f[0] && f[2] && f[3] !== undefined
+      ? { kind: 'step', ref: f[0], who: f[1] ?? '', work: f[2], next: f[3] }
+      : null
+  if (key === 'DECIDED') return f[0] ? { kind: 'decided', what: f[0], why: f[1] ?? '' } : null
 
   return null
 }
@@ -153,12 +170,12 @@ function newFields(f: string[]): string[] {
  */
 function lineOps(key: string, given: string[]): Op[] {
   const f = key === 'NEW' ? newFields(given) : given
-  const [status, name, text = ''] = f
+  const [status, name, text = '', needs] = f
   const isNewDone = key === 'NEW' && statusWord(status) === 'done'
   if (isNewDone && name) {
     return [
       { kind: 'new', status: 'working', name, text },
-      { kind: 'done', ref: name, text },
+      { kind: 'done', ref: name, text, ...stillNeeds(needs) },
     ]
   }
   const op = opOf(key, f)
@@ -190,8 +207,10 @@ export function parseStatus(text: string | null): StatusAnswer | null {
     if (CORRECTION.test(raw)) return [{ is: 'correction', text: raw.trim() }]
     const m = LINE.exec(raw.trim())
     const f = fields(m?.[2] ?? '')
-    const keyword = (m?.[1] ?? '').toUpperCase().replace(' ', '')
-    const ops = m && !f.some(isPlaceholder) ? lineOps(keyword, f) : []
+    const written = m?.[1] ?? ''
+    const keyword = written.toUpperCase().replace(' ', '')
+    const isProse = CAPITALS_ONLY.has(keyword) && written !== keyword
+    const ops = m && !isProse && !f.some(isPlaceholder) ? lineOps(keyword, f) : []
     return ops.map(op => ({ is: 'op', op, keyword }))
   })
   if (!all.some(line => line.is === 'op')) return null

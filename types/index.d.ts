@@ -29,6 +29,8 @@ export type Subject = {
    * <idle> block leaves it out for a day after. Absent in a Status an earlier build saved.
    */
   keptAt?: number | null
+  /** What must still happen before the person has this finished work. Absent when they have it or nothing says. */
+  stillNeeds?: string
   /** The subject a DROP moved this one's work into. A subject with one never shows. */
   into: string | null
 }
@@ -94,6 +96,26 @@ export type StatusGoal = {
   source: GoalSource
 }
 
+/** What is left of an open milestone, which the page shows as a step. The Status call writes it. */
+export type StepLine = {
+  /** Who acts, in order: `agent`, `person`, or the name of someone outside the session. Empty when nothing says. */
+  who: string[]
+  /** The work to do, as a short label. */
+  work: string
+  /** What is left and who acts after it. Empty when the line gave none. */
+  next: string
+  /** When the Status call wrote it. It holds until the milestone changes after that. */
+  at: number
+}
+
+/** A choice the agent made without asking the person. */
+export type Decision = {
+  at: number
+  what: string
+  /** The reason the agent gave. Empty when it gave none. */
+  why: string
+}
+
 /** An outcome the goal needs. The Status call writes and moves it by id, as it does a subject. */
 export type Milestone = {
   id: string
@@ -109,6 +131,10 @@ export type Milestone = {
   madeNextAt?: number
   /** When an answer set it open while it moved some of its open work away. Linked work closed by then does not close it. */
   keptOpenAt?: number
+  /** What is left of it, as the Status call last wrote. Absent until it writes one, and in a Status an earlier build saved. */
+  step?: StepLine
+  /** What must still happen before the person has this finished outcome. Absent when they have it or nothing says. */
+  stillNeeds?: string
 }
 
 /** What a subject serves: one milestone by its id, or `none` for work the goal does not need. */
@@ -187,6 +213,10 @@ export type SessionStatus = {
    * Absent in a Status an earlier build saved.
    */
   noGoalFor?: string | null
+  /** The choices the agent made alone, oldest first. Absent until the Status call writes one, and in a Status an earlier build saved. */
+  decided?: Decision[]
+  /** The person has seen each choice in `decided` made at this time or before it. Absent until they have seen one. */
+  decidedSeenAt?: number
 
   /** When the person last looked: the last time a look ended. Null before the first look. */
   lastLookAt: number | null

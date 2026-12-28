@@ -2,6 +2,7 @@ import type { Op } from '../core/domain/status'
 import { isGoalMet } from '../core/domain/status-goal-gate'
 import { applyStatus } from '../core/domain/status-ops'
 import { isOpen } from '../core/domain/status-limits'
+import { stepOf } from '../core/domain/status-steps'
 import { statusPrsOf } from '../core/runtime/session-status'
 import type { Milestone, SessionStatus, Subject } from '../types'
 import { factPattern, orId, rightStatuses } from './status-facts'
@@ -62,12 +63,27 @@ export function subjectsFor(
   return rowsNamed(shownOf(o), p.match, others)
 }
 
-/** The piece's own subjects, or while it has none, the subjects of the piece its `partOf` names, in either form. */
+/**
+ * The piece's own subjects, or while it has none, those that hold the piece its `partOf` names, in either form. For a
+ * piece that `mustBeNamed`, only those that name it, or whose step does.
+ */
 export function subjectsHolding(p: Piece, facts: Pick<Facts, 'pieces'>, o: SessionStatus | null): Subject[] {
   const own = subjectsFor(p, facts.pieces, o)
   const isHolder = (x: Piece) => p.partOf !== undefined && (x.id === p.partOf || x.id === orId(p.partOf))
 
-  return own.length > 0 ? own : facts.pieces.filter(isHolder).flatMap(x => subjectsFor(x, facts.pieces, o))
+  if (own.length > 0) return own
+  const pattern = factPattern(p.match)
+  const stepWords = (s: Subject) => {
+    const m = milestonesOf(o).find(x => x.id === o?.serves[s.id])
+    const step = m ? stepOf(m) : null
+
+    return [m?.name, m?.text, step?.work, step?.next]
+  }
+  const isNaming = (s: Subject) => pattern.test([s.name, s.text, ...stepWords(s)].join(' '))
+
+  const holders = facts.pieces.filter(isHolder).flatMap(x => subjectsHolding(x, facts, o))
+
+  return p.mustBeNamed ? holders.filter(isNaming) : holders
 }
 
 /**

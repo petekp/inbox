@@ -13,6 +13,16 @@ export const OPEN_SUBJECTS = 6
 export const NAME_KEPT = 20
 export const TEXT_KEPT = 12
 export const DESCRIPTION_KEPT = 14
+/** The most words the call may write on what happens next in a step, and on a choice the agent made alone. */
+export const STEP_NEXT_WORDS = 12
+export const DECIDED_WORDS = 10
+/** Limits code holds those to, and the name of someone outside the session who has a step. */
+export const STEP_NEXT_KEPT = 20
+export const WHO_KEPT = 5
+/** The most names a step's owner line lists. */
+export const WHO_MAX = 3
+/** The choices the agent made alone that a session keeps. */
+export const DECIDED_KEPT = 10
 /** The words of each ask the call reads. */
 export const ASK_READ_WORDS = 30
 /** Finished subjects the call reads, so it does not add one again. */
@@ -154,6 +164,14 @@ export function words(text: string): Set<string> {
   const matches = text.toLowerCase().match(/[\p{L}\p{N}#.]+/gu) ?? []
 
   return new Set(matches.map(w => w.replace(/^\.+|\.+$/g, '')).filter(w => w !== '' && !STOP_WORDS.has(w)))
+}
+
+/** Whether two texts have the same content words, in any order. */
+export function hasSameWords(a: string, b: string): boolean {
+  const x = words(a)
+  const y = words(b)
+
+  return x.size === y.size && [...x].every(w => y.has(w))
 }
 
 /** The words that only say what kind of number follows, as in "PR 3655" or "issue #12". */

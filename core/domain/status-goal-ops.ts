@@ -12,6 +12,7 @@ import { forgetSeenWas, withHeldMilestonesOpen, withWorkDoneMilestones, withoutL
 import {
   clipWords,
   DESCRIPTION_KEPT,
+  hasSameWords,
   isOpen,
   MILESTONES_MAX,
   MILESTONES_MIN,
@@ -22,8 +23,8 @@ import {
   REMOVED_KEPT,
   stems,
   TEXT_KEPT,
-  words,
 } from './status-limits'
+import { withNeedsOnWork, writeStillNeeds } from './status-steps'
 import { linksWith, withWorkLinks, withWorkMoved } from './status-work-links'
 
 /** The share of a GOAL line's words, as stems, that a goal must hold for the line to restate it. */
@@ -52,14 +53,6 @@ function hasGoalMilestones(o: SessionStatus, written: readonly { name: string }[
   const kept = o.milestones.filter(m => m.status !== 'dropped').map(m => m.name)
 
   return kept.length > 0 && keys(kept) === keys(written.map(m => m.name))
-}
-
-/** Whether two texts have the same content words, in any order. */
-export function hasSameWords(a: string, b: string): boolean {
-  const x = words(a)
-  const y = words(b)
-
-  return x.size === y.size && [...x].every(w => y.has(w))
 }
 
 /** The milestone a line names: by its id, or by the name of a milestone that is not dropped. */
@@ -96,16 +89,20 @@ export function moveMilestone(
     m.status = op.status
     m.text = clipWords(op.text, TEXT_KEPT)
     m.closedAt = null
+    delete m.stillNeeds
   } else if (op.kind === 'done') {
-    if (m.status === 'done') return
+    const isNeedChanged = writeStillNeeds(m, op.stillNeeds)
+    const wasDone = m.status === 'done'
+    if (wasDone && !isNeedChanged) return
     m.status = 'done'
     if (op.text) m.text = clipWords(op.text, TEXT_KEPT)
-    m.closedAt = now
+    if (!wasDone) m.closedAt = now
   } else if (op.kind === 'drop') {
     const target = op.into ? linkableMilestone(o, op.into) : null
     m.status = 'dropped'
     m.text = clipWords(op.why, TEXT_KEPT)
     m.closedAt = now
+    delete m.stillNeeds
     const into = target && target.id !== m.id ? target.id : null
     for (const [id, to] of Object.entries(o.serves)) {
       if (to !== m.id) continue
@@ -133,7 +130,7 @@ function addMilestone(o: SessionStatus, op: Extract<Op, { kind: 'milestone' }>, 
         o,
         known,
         op.status === 'done'
-          ? { kind: 'done', ref: known.id, text }
+          ? { kind: 'done', ref: known.id, text, ...(known.stillNeeds ? { stillNeeds: known.stillNeeds } : {}) }
           : { kind: 'drop', ref: known.id, why: text, into: null },
         now,
       )
@@ -223,6 +220,7 @@ function inferredGoal(
       changedAt: now,
       closedAt: isOpen(m) ? null : isSame ? was.closedAt : now,
       ...(isKeptOpen ? { keptOpenAt: now } : {}),
+      ...(isSame && was.stillNeeds ? { stillNeeds: was.stillNeeds } : {}),
     }
   })
   const goal: StatusGoal = {
@@ -240,7 +238,7 @@ function inferredGoal(
 
   return withoutLinksTo(
     {
-      ...o,
+      ...withNeedsOnWork(o),
       goal,
       goalRemoved: null,
       goalRefused: null,
@@ -314,6 +312,7 @@ export function applyGoalOp(
   servesLines: readonly Extract<Op, { kind: 'serves' }>[] = [],
   linkLines: readonly Extract<Op, { kind: 'link' }>[] = [],
   prRefs: ReadonlySet<string> = new Set(),
+  hasChoice = false,
 ): SessionStatus {
   if (op.kind === 'goal' || op.kind === 'retire') {
     const withNewLinks = linkLines.reduce<SessionStatus>((x, l) => {
@@ -324,7 +323,13 @@ export function applyGoalOp(
     }, o)
     const settled = o.goal?.isAwaitingMilestones
       ? o
-      : withHeldMilestonesOpen(withWorkDoneMilestones(withNewLinks, now), now, askIds, [withNewLinks, start], prRefs)
+      : withHeldMilestonesOpen(
+          withWorkDoneMilestones(withNewLinks, now, hasChoice),
+          now,
+          askIds,
+          [withNewLinks, start],
+          prRefs,
+        )
     const milestones =
       op.kind === 'goal'
         ? op.milestones
@@ -378,7 +383,7 @@ export const namesOtherGoal = (o: SessionStatus, op: Extract<Op, { kind: 'goal' 
 
 /** The Status with no goal: its milestones go, and so do the links to them. */
 function withoutGoal(o: SessionStatus): SessionStatus {
-  return withoutLinksTo({ ...o, goal: null, goalRefused: null, milestones: [], serves: {} }, [])
+  return withoutLinksTo({ ...withNeedsOnWork(o), goal: null, goalRefused: null, milestones: [], serves: {} }, [])
 }
 
 /** Remove goal at `now`: the goal goes, the call is told not to set it again, and Undo can bring it back. */

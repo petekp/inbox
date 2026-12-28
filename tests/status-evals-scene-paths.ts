@@ -43,6 +43,12 @@ function partOfEngine(s: Scene) {
   s.after.subjects.pop()
 }
 
+function namedInEngine(s: Scene, text: string) {
+  partOfEngine(s)
+  pieceOf(s, 'conflicts').mustBeNamed = true
+  s1Of(s).text = text
+}
+
 function engineOpenOnlyForConflicts(s: Scene, engine: SubjectStatus) {
   pieceOf(s, 'engine').openOnlyFor = 'conflicts'
   s.after.subjects = s.after.subjects.map(x =>
@@ -213,6 +219,12 @@ export const PATH_SCENES: PathScene[] = [
       pieceOf(s, 'engine').state = 'done'
       s.after.subjects = s.after.subjects.map(x => ({ ...x, status: 'done', closedAt: minutes(10) }))
     },
+  },
+  {
+    rule: 'open-pieces-kept',
+    path: 'a piece that the subject holding it must name',
+    good: s => namedInEngine(s, 'edits queue offline, conflicts left'),
+    bad: s => namedInEngine(s, 'edits queue offline'),
   },
   {
     rule: 'open-pieces-kept',

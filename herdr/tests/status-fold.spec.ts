@@ -36,6 +36,8 @@ test('a press that shuts the note about an absence fades its text out before the
     isOpen: true,
     toggle,
     changes: [{ id: 'm1', mark: { text: '✓', tone: 'success', isRunning: false }, name: 'Fix sync', word: null }],
+    decidedTitle: null,
+    decided: [],
   }
   const shut: SinceBlock = { ...open, isOpen: false, changes: [] }
   const start = stepBlockSwap(null, open, shut, NOW, true, true, 80)

@@ -14,7 +14,7 @@ export type Line = Written | { is: 'correction'; text: string }
  */
 const ONLY_FOLLOWING =
   /\bonly\s+the\s+(?:(?:lines?|ones?)\s+)?following\b|\bonly the (?:lines|ones)\b[^.,;:]*\b(?:are|in|from) the following\b/i
-const KEYWORDS = 'NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT'
+const KEYWORDS = 'NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|STEP|DECIDED'
 const ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, 'g')
 /** A keyword as an answer writes it, in capitals, so the word in "the next line" is not one. */
 const KEYWORD = new RegExp(`^(?:${KEYWORDS})$`)
@@ -83,11 +83,14 @@ function target(op: Op): string | null {
     case 'done':
     case 'drop':
     case 'was':
+    case 'step':
       return op.ref.toLowerCase()
     case 'link':
       return `${op.ref} | ${nameKey(op.subject)}`.toLowerCase()
     case 'serves':
       return op.subject.toLowerCase()
+    case 'decided':
+      return nameKey(op.what) || null
     default:
       return ''
   }

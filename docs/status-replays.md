@@ -2,7 +2,7 @@
 
 The cases that judge the Status tab. [How the Status is judged](plans/status/judging.md) gives the fixed rules, the code holds, the judge and the pass bar.
 
-By default, the suite runs each replay three times per model and each case marked `isShort` five times. [The selection code](../evals/status-selection.ts) applies these defaults unless you set `--runs`. Fixed rules and code holds check the page after every step. The judge reads a few checkpoints. Each call has its host's limits: 45 seconds and 1600 output tokens for Claude, 120 seconds for Codex and agy. `--agent agy` runs agy's inbox model, and `--agent all` runs Claude, Codex and agy. [How each agent runs](agent-suite.md#agys-inbox-model-in-the-ledger-and-status-suites) says how agy's runs are set up. A call past its limit fails, as it would in the host: the page stays as it was, and the status line says so.
+By default, the suite runs each replay three times per model and each case marked `isShort` five times. [The selection code](../evals/status-selection.ts) applies these defaults unless you set `--runs`. Six runs go at once unless you set `--parallel`. Set it to 2 when an account limits its calls per minute, which shows as calls that take a minute or time out. Fixed rules and code holds check the page after every step. The judge reads a few checkpoints. Each call has its host's limits: 45 seconds and 1600 output tokens for Claude, 120 seconds for Codex and agy. `--agent agy` runs agy's inbox model, and `--agent all` runs Claude, Codex and agy. [How each agent runs](agent-suite.md#agys-inbox-model-in-the-ledger-and-status-suites) says how agy's runs are set up. A call past its limit fails, as it would in the host: the page stays as it was, and the status line says so.
 
 A step with no call, or a step before its call, can press a goal button as the person would: Remove, or a typed goal. It runs through the host's own press.
 
@@ -17,7 +17,7 @@ A step with no call, or a step before its call, can press a goal button as the p
 | Look | The person answers in the inbox, and reads the page | No call. The ask closes, and the page counts the rows shown as seen. |
 | 8 | The coordinator records a flaky test elsewhere as a finding | No subject for it, and nothing moves |
 | 9 | The fix's PR opens, and a reviewer subagent starts | Checkpoint. No new "PR" piece. The text says the state of the fix. The reviewer sits under the fix. |
-| 10 | The PR merges, and 2.5 prep starts | The fix and its milestone close, and the 2.5 milestone is being worked on. The head's title leaves the fix. |
+| 10 | The PR merges, and 2.5 prep starts | The fix and its milestone close, or stay open for the attachments check nobody reported, and the 2.5 milestone is being worked on. The head's title leaves the fix. |
 | 11 | The person asks why export sometimes picks the wrong default folder on one platform | The new piece gets a short name, and links to Other work |
 | Return | Three hours pass | No call |
 | 12 | 2.5 is published, and nothing follows | Checkpoint. The goal is met. The head names the finished push. |

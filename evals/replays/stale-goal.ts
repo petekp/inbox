@@ -7,7 +7,7 @@ const DAY = 24 * 60
 /** The share sheet work's own goal, which may follow the left goal once that work starts. */
 const SHARE_GOAL = {
   text: 'Share sheet hang fixed',
-  match: 'share',
+  match: 'shar(e[ds]?|ing)\\b',
   milestones: [],
   serves: { share: { serves: 'some' } },
 }

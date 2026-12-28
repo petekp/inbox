@@ -118,11 +118,18 @@ shape SinceChange
   name: string
   word: string
 
+shape SinceChoice
+  id: string
+  text: string
+  why: string
+
 shape StatusSince
   title: string
   isOpen: bool
   fold: string
   changes: SinceChange[]
+  decidedLabel: string
+  decided: SinceChoice[]
 
 shape StatusLine
   seen: string[]

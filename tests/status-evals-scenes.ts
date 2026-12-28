@@ -17,8 +17,10 @@ import {
   allDone,
 } from './status-evals-scene-base'
 import type { Scene } from './status-evals-scene-base'
+import { STEP_SCENES } from './status-evals-scenes-steps'
 
 export const SCENES: Record<string, { bad: (s: Scene) => void; good?: (s: Scene) => void }> = {
+  ...STEP_SCENES,
   'no-time-words': { bad: s => (s1Of(s).text = 'synced 5m ago') },
   'short-names': { bad: s => (s1Of(s).name = 'The offline sync engine work') },
   'text-no-ids': { bad: s => (s1Of(s).text = 'retries in sync-queue.ts') },
