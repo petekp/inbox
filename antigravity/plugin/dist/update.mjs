@@ -385,6 +385,10 @@ function isUnderWay(s) {
 function words2(text3) {
   return text3.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
+function sameText(a, b) {
+  const folded2 = (text3) => text3.normalize("NFKC").trim().toLowerCase();
+  return folded2(a) === folded2(b);
+}
 var FILLER = /* @__PURE__ */ new Set([
   "the",
   "and",
@@ -570,6 +574,100 @@ function rewordsRequest(item, candidate) {
   const leavesOutDetail = onlyB.length === 0 && (isSameChoice || isDetail(onlyA));
   const addsDetail = onlyA.length === 0 && isDetail(onlyB) && namesSameNumber;
   return leavesOutDetail || addsDetail;
+}
+
+// ../core/domain/field-limits.ts
+var RECORD_LIMITS = {
+  ask: 200,
+  context: 200,
+  options: 60,
+  option_notes: 120,
+  why: 120,
+  steps: 4e3,
+  title: 120,
+  detail: 240,
+  path: 300
+};
+var CLOSE_LIMITS = { answer: 80, reason: 80 };
+var MAX_OPTIONS = 8;
+
+// ../core/domain/local-paths.ts
+var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
+var BACKSLASH_ROOT = /^([A-Za-z]:\\|\\\\[^\\])/;
+function isAbsolutePath(path) {
+  return path.startsWith("/") || isWindowsPath(path);
+}
+function isWindowsPath(path) {
+  return WINDOWS_ROOT.test(path);
+}
+function isAbsolutePathOn(hostPath, path) {
+  return path.startsWith("/") || hostPath !== null && isWindowsPath(hostPath) && isWindowsPath(path);
+}
+function homeFolder(env) {
+  const { HOME, USERPROFILE } = env;
+  const isWindowsProfile = USERPROFILE !== void 0 && isWindowsPath(USERPROFILE);
+  const home = isWindowsProfile && !(HOME && isWindowsPath(HOME)) ? USERPROFILE : HOME || USERPROFILE;
+  return home && isAbsolutePath(home) ? home : null;
+}
+function pathSeparator(path) {
+  return BACKSLASH_ROOT.test(path) ? "\\" : "/";
+}
+function joinPath(base, ...names2) {
+  const separator = pathSeparator(base);
+  const folder = base.endsWith(separator) ? base.slice(0, -separator.length) : base;
+  return [folder, ...names2].join(separator);
+}
+
+// ../core/domain/other-machine.ts
+var LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(\.\d{1,3}){3})\])$/i;
+function isLoopbackLink(url) {
+  const host = /^https?:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(url)?.[1];
+  return host !== void 0 && LOOPBACK_HOST.test(host.replace(/\.$/, ""));
+}
+function pathThere(path, folder) {
+  const isFromAnywhere = isAbsolutePathOn(folder, path) || path.startsWith("~/") || folder === null;
+  return isFromAnywhere ? path : joinPath(folder, path.replace(/^\.\//, ""));
+}
+var pathCopy = (path, name, there) => ({
+  text: pathThere(path, there.projectFolder),
+  name: `path to ${name}`
+});
+var linkCopy = (url, name) => isLoopbackLink(url) || !/^https?:\/\//i.test(url) ? { text: url, name: `link to ${name}` } : null;
+
+// ../core/domain/option-previews.ts
+var OPEN_PREVIEWS_LABEL = "Open previews";
+var canOpenPreviews = (there) => there === null || there.canOpenFiles === true;
+var previewsLabel = (there) => canOpenPreviews(there) ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
+function hasPreviews(item) {
+  return item.options.some((o) => item.optionPreviews?.[o] !== void 0);
+}
+function previewEffects(item, there = null) {
+  if (!item.previewPage) return [];
+  return there === null || there.canOpenFiles ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
+}
+function previewPageData(item) {
+  const isRec = (o) => o === item.rec;
+  const options = [...item.options.filter(isRec), ...item.options.filter((o) => !isRec(o))];
+  return {
+    question: item.ask,
+    context: item.context ?? "",
+    pick: item.rec ?? "",
+    reason: item.recReason ?? "",
+    choices: options.map((name) => ({
+      name,
+      summary: item.optionDescriptions?.[name] ?? "",
+      preview: item.optionPreviews?.[name] ?? ""
+    }))
+  };
+}
+function previewPageText(template, item) {
+  return `${template}${JSON.stringify(previewPageData(item), null, 2)}
+`;
+}
+
+// ../core/domain/question-points.ts
+function isAnswerCurrent(point, answer) {
+  return answer.on.text === point.text && answer.on.preview === point.preview;
 }
 
 // ../core/domain/ask-match.ts
@@ -913,33 +1011,6 @@ function commandStepForm(help) {
   }
 }
 
-// ../core/domain/local-paths.ts
-var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
-var BACKSLASH_ROOT = /^([A-Za-z]:\\|\\\\[^\\])/;
-function isAbsolutePath(path) {
-  return path.startsWith("/") || isWindowsPath(path);
-}
-function isWindowsPath(path) {
-  return WINDOWS_ROOT.test(path);
-}
-function isAbsolutePathOn(hostPath, path) {
-  return path.startsWith("/") || hostPath !== null && isWindowsPath(hostPath) && isWindowsPath(path);
-}
-function homeFolder(env) {
-  const { HOME, USERPROFILE } = env;
-  const isWindowsProfile = USERPROFILE !== void 0 && isWindowsPath(USERPROFILE);
-  const home = isWindowsProfile && !(HOME && isWindowsPath(HOME)) ? USERPROFILE : HOME || USERPROFILE;
-  return home && isAbsolutePath(home) ? home : null;
-}
-function pathSeparator(path) {
-  return BACKSLASH_ROOT.test(path) ? "\\" : "/";
-}
-function joinPath(base, ...names2) {
-  const separator = pathSeparator(base);
-  const folder = base.endsWith(separator) ? base.slice(0, -separator.length) : base;
-  return [folder, ...names2].join(separator);
-}
-
 // ../core/domain/open-targets.ts
 function baseName(path) {
   return path.replace(/\/+$/, "").split("/").pop() ?? path;
@@ -974,22 +1045,6 @@ else kind=file
 fi
 printf '%s\\n%s\\nend' "$kind" "$real"
 `;
-
-// ../core/domain/other-machine.ts
-var LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(\.\d{1,3}){3})\])$/i;
-function isLoopbackLink(url) {
-  const host = /^https?:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(url)?.[1];
-  return host !== void 0 && LOOPBACK_HOST.test(host.replace(/\.$/, ""));
-}
-function pathThere(path, folder) {
-  const isFromAnywhere = isAbsolutePathOn(folder, path) || path.startsWith("~/") || folder === null;
-  return isFromAnywhere ? path : joinPath(folder, path.replace(/^\.\//, ""));
-}
-var pathCopy = (path, name, there) => ({
-  text: pathThere(path, there.projectFolder),
-  name: `path to ${name}`
-});
-var linkCopy = (url, name) => isLoopbackLink(url) || !/^https?:\/\//i.test(url) ? { text: url, name: `link to ${name}` } : null;
 
 // ../core/domain/private-host.ts
 function ipv4Of(host) {
@@ -2337,37 +2392,6 @@ function timedOutText(forge) {
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
 
-// ../core/domain/option-previews.ts
-var OPEN_PREVIEWS_LABEL = "Open previews";
-var canOpenPreviews = (there) => there === null || there.canOpenFiles === true;
-var previewsLabel = (there) => canOpenPreviews(there) ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
-function hasPreviews(item) {
-  return item.options.some((o) => item.optionPreviews?.[o] !== void 0);
-}
-function previewEffects(item, there = null) {
-  if (!item.previewPage) return [];
-  return there === null || there.canOpenFiles ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
-}
-function previewPageData(item) {
-  const isRec = (o) => o === item.rec;
-  const options = [...item.options.filter(isRec), ...item.options.filter((o) => !isRec(o))];
-  return {
-    question: item.ask,
-    context: item.context ?? "",
-    pick: item.rec ?? "",
-    reason: item.recReason ?? "",
-    choices: options.map((name) => ({
-      name,
-      summary: item.optionDescriptions?.[name] ?? "",
-      preview: item.optionPreviews?.[name] ?? ""
-    }))
-  };
-}
-function previewPageText(template, item) {
-  return `${template}${JSON.stringify(previewPageData(item), null, 2)}
-`;
-}
-
 // ../core/domain/press-labels.ts
 function actionId(p) {
   return p.action === "step" ? `step-${p.step}` : p.action;
@@ -2377,6 +2401,261 @@ function capitalized(text3) {
 }
 var ISSUE_LABEL = "File issue";
 var SHOW_EXPLANATION_LABEL = "Show explanation";
+
+// ../core/domain/catch-up-text.ts
+var CATCH_UP = "The ledger below may have missed turns. Write a CLOSED line for every item in <open> that the conversation shows answered, done, dealt with, or no longer relevant, and a FIXED line for every finding in <findings> that it shows was fixed. Add as NEW only what still waits on the user and is not already in <open> or <findings>. A dialog the conversation shows the user dismissed without answering is not settled: add one NEW line for each of its questions that is not in <open> and that the conversation does not later show answered, done or no longer relevant.";
+function transcriptCatchUpPrompt(ledger, screen, transcript) {
+  return [
+    `Treat the conversation in <conversation> as the exchange. Its start may be cut. ${CATCH_UP}`,
+    ...ledgerBlocks(ledger),
+    `<conversation>${NL4}${numberBlocks(transcript)}${NL4}</conversation>`,
+    `<screen>${NL4}${screen}${NL4}</screen>`
+  ].join(NL4);
+}
+var DIALOG_QUESTIONS_SHOWN = 3;
+var DIALOG_QUESTION_MAX = 200;
+var DIALOG_OPTIONS_SHOWN = 6;
+var DIALOG_OPTION_MAX = 60;
+var DIALOG_ANSWER_MAX = 400;
+var RECOMMENDED_SUFFIX = /\s*\(recommended\)\s*$/i;
+function dialogQuestions(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((q) => {
+    const fields2 = q ?? {};
+    const text3 = [fields2.question, fields2.title].find((v) => typeof v === "string" && v.trim() !== "");
+    if (!text3) return [];
+    const options = (Array.isArray(fields2.options) ? fields2.options : []).flatMap((o, i) => {
+      const option = typeof o === "string" ? { label: o } : o ?? {};
+      const plain = typeof option.label === "string" ? option.label.trim() : "";
+      const isMarked = i === fields2.recommended && !RECOMMENDED_SUFFIX.test(plain);
+      const label = isMarked ? `${plain} (Recommended)` : plain;
+      const description = typeof option.description === "string" ? option.description.trim() : "";
+      return plain === "" ? [] : [{ label, description }];
+    });
+    return [
+      {
+        question: text3.trim(),
+        options: options.map((o) => o.label),
+        descriptions: Object.fromEntries(options.filter((o) => o.description !== "").map((o) => [o.label, o.description]))
+      }
+    ];
+  });
+}
+function dialogQuestionText(q) {
+  const shown = q.options.slice(0, DIALOG_OPTIONS_SHOWN).map((label) => {
+    const plain = label.replace(RECOMMENDED_SUFFIX, "");
+    const text3 = clip(plain, DIALOG_OPTION_MAX);
+    return plain === label ? text3 : `${text3} (recommended)`;
+  });
+  const more = q.options.length > shown.length ? ` / and ${q.options.length - shown.length} more` : "";
+  const options = shown.length > 0 ? ` (options: ${shown.join(" / ")}${more})` : "";
+  return `"${clip(q.question.replaceAll('"', "'"), DIALOG_QUESTION_MAX)}"${options}`;
+}
+function dialogActivity(questions, outcome) {
+  const shown = questions.slice(0, DIALOG_QUESTIONS_SHOWN).map(dialogQuestionText);
+  const more = questions.length - shown.length;
+  const asked = shown.length > 0 ? `: ${shown.join("; ")}${more > 0 ? `; and ${more} more` : ""}` : "";
+  const head = `asked the user in a dialog${asked}`;
+  switch (outcome.kind) {
+    case "answered":
+      return `${head}; answer: ${clip(outcome.answer, DIALOG_ANSWER_MAX)}`;
+    case "timed-out":
+      return `${head}; it timed out while the user was away, so the user did not answer; it went on with: ${clip(outcome.answer, DIALOG_ANSWER_MAX)}`;
+    case "dismissed":
+      return `${head}; the user dismissed it without answering`;
+    case "open":
+      return `${head}; still open, waiting on the user's answer`;
+  }
+}
+
+// ../core/domain/dialogs.ts
+var OPTION_LABEL = /^\s*\(?(?:[a-z]|\d{1,2})\s*(?:[.):]|[—–-])\s+/i;
+function optionKey(option) {
+  return option.replace(RECOMMENDED_SUFFIX, "").replace(OPTION_LABEL, "").trim().toLowerCase();
+}
+function optionsKey(options) {
+  return options.map(optionKey).sort().join("\n");
+}
+function hasSameOptions(item, q) {
+  return item.options.length > 0 && optionsKey(item.options) === optionsKey(q.options);
+}
+function copyOf(q, items, questions) {
+  const byOptions = items.filter((i) => hasSameOptions(i, q));
+  const [only] = byOptions;
+  if (only && byOptions.length === 1 && questions.filter((o) => hasSameOptions(only, o)).length === 1) return only;
+  const pool = byOptions.length > 0 ? byOptions : items;
+  const byAsk = pool.filter((i) => restates(i.ask, q.question));
+  const [asked] = byAsk;
+  if (!asked || byAsk.length !== 1) return null;
+  const restated = questions.filter((o) => restates(asked.ask, o.question));
+  return restated.length === 1 ? asked : null;
+}
+function descriptionsFor(options, descriptions) {
+  const byKey = new Map(Object.entries(descriptions).map(([label, text3]) => [optionKey(label), text3]));
+  const matched = options.flatMap((o) => {
+    const text3 = byKey.get(optionKey(o));
+    return text3 === void 0 ? [] : [[o, text3]];
+  });
+  return matched.length > 0 ? Object.fromEntries(matched) : null;
+}
+function asCopyOf(item, q) {
+  const descriptions = descriptionsFor(item.options, q.descriptions);
+  return {
+    ...item,
+    ...q.callId === null ? {} : { dialog: { callId: q.callId, index: q.index, question: q.question } },
+    ...descriptions ? { optionDescriptions: { ...descriptions, ...item.optionDescriptions } } : {}
+  };
+}
+function linkDialogs(s, now = Date.now()) {
+  if (s.dialogQuestions.length === 0) return s;
+  let items = s.ledger.items;
+  const linked = new Set(s.dialogQuestions.flatMap((q) => q.itemId ?? []));
+  const questions = s.dialogQuestions.map((q) => {
+    if (q.itemId !== null) return q;
+    const turnItems = items.filter((i) => i.kind === "question" && i.turn === q.turn);
+    const copy = copyOf(
+      q,
+      turnItems,
+      s.dialogQuestions.filter((o) => o.turn === q.turn)
+    );
+    if (!copy || copy.dialog || linked.has(copy.id)) return q;
+    if (q.answer !== void 0 && !restates(copy.ask, q.question)) return q;
+    linked.add(copy.id);
+    items = items.map((i) => i.id === copy.id ? asCopyOf(i, q) : i);
+    return { ...q, itemId: copy.id };
+  });
+  const kept2 = questions.filter((q) => q.turn === s.ledger.turn || s.pending.some((p) => p.ex.turn === q.turn));
+  const ledger = questions.reduce(
+    (l, q) => q.answer !== void 0 && q.itemId !== null && l.items.some((i) => i.id === q.itemId) ? closeItem(l, q.itemId, { how: "answered", outcome: q.answer }, now) : l,
+    { ...s.ledger, items }
+  );
+  return { ...s, ledger, dialogQuestions: kept2 };
+}
+
+// ../core/domain/tool-schemas.ts
+function withLimits(properties) {
+  const fields2 = Object.keys(RECORD_LIMITS);
+  const limited = fields2.map((name) => {
+    const field = properties[name];
+    const atMost = field.type === "array" ? "Each at most" : "At most";
+    const description = `${field.description} ${atMost} ${RECORD_LIMITS[name]} characters.`;
+    return [name, { ...field, description }];
+  });
+  return { ...properties, ...Object.fromEntries(limited) };
+}
+var RECORD_SCHEMA = {
+  type: "object",
+  properties: withLimits({
+    id: {
+      type: "string",
+      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them. A new rec drops the old why, so give why with it. Give kind to turn a question into a task or back."
+    },
+    kind: {
+      type: "string",
+      enum: ["question", "task", "finding"],
+      description: "question: a decision only the user can make. task: a step only the user can do. finding: something outside the current task that deserves their attention."
+    },
+    ask: {
+      type: "string",
+      description: "For a question or task: what you need from the user, in at most 12 plain words, readable without your reply. Name the app a screen or feature belongs to, the user's own included."
+    },
+    context: {
+      type: "string",
+      description: "For a question: why it came up, in at most 20 plain words, so the user can answer without reading back through the conversation."
+    },
+    options: {
+      type: "array",
+      items: { type: "string" },
+      description: "For a question: the likely answers, which the user can pick in one press, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
+    },
+    option_notes: {
+      type: "array",
+      items: { type: "string" },
+      description: "For a question: one note for each option, in the order of options, saying what picking it does, in at most 12 words each."
+    },
+    previews: {
+      type: "array",
+      items: { type: "string" },
+      description: 'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side.'
+    },
+    rec: {
+      type: "string",
+      description: "For a question: the option you recommend, copied from options. Leave it out when you recommend none."
+    },
+    why: {
+      type: "string",
+      description: 'For a question with rec: why you recommend it, as a short clause of at most 12 words, such as "it keeps the old API".'
+    },
+    steps: {
+      type: "array",
+      items: { type: "string" },
+      description: 'For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or a link, and up to 3 plain instructions, such as "Wake the test phone", which the user reads under the ask. Start a step meant for another computer with "On <computer>: ", as in "On the test Mac: sudo reboot". For a question: up to 3 files or links that help the user decide, such as a page comparing the options, each file as an absolute path. A link is https, or http to this computer or a private network.'
+    },
+    design_choice: {
+      type: "boolean",
+      description: "For a question: true when its options are designs or approaches you could try and show side by side, such as two layouts or two ways to build a feature. The user can then ask you to compare them. Leave it out for a fact, an approval or a preference."
+    },
+    finding_kind: {
+      type: "string",
+      enum: ["issue", "opportunity"],
+      description: "For a finding. issue: something wrong or risky. opportunity: something that could be better."
+    },
+    title: { type: "string", description: "For a finding: what it is, in at most 12 plain words." },
+    detail: {
+      type: "string",
+      description: "For a finding: why it matters, then what you would do and where, in at most 25 words. Keep what triggers the problem. Leave out how you found it and what the title already says."
+    },
+    path: { type: "string", description: "For a finding: the file it is about, if one." }
+  }),
+  required: ["kind"]
+};
+var CLOSE_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "string", description: "The id of the open item or finding, such as i35 or f32." },
+    answer: {
+      type: "string",
+      description: `The user's answer, at most 8 words and ${CLOSE_LIMITS.answer} characters, when their own message answered it. Use their words, but when they picked by position or pointing, as "the second one", give the option they picked.`
+    },
+    reason: {
+      type: "string",
+      description: `Otherwise, why it is closed, in at most 8 words and ${CLOSE_LIMITS.reason} characters, such as "no longer applies: Inbox kept".`
+    }
+  },
+  required: ["id"]
+};
+var ORDER_SCHEMA = {
+  type: "object",
+  properties: {
+    repo: { type: "string", description: "The repository, as owner/name." },
+    numbers: {
+      type: "array",
+      items: { type: "integer" },
+      description: `The PR numbers, first to last, at most ${MAX_ORDERED_PRS}. Give an empty list to clear the order.`
+    },
+    label: {
+      type: "string",
+      description: 'What the user does with the order, in at most 4 words, such as "Merge in this order" or "Review in this order". Required to set an order.'
+    },
+    why: {
+      type: "string",
+      description: "The reason for this order, in one sentence, such as a PR that waits on another. Not a summary of each PR. Required to set an order."
+    }
+  },
+  required: ["numbers"]
+};
+var TOOL_FIELDS = {
+  record: Object.keys(RECORD_SCHEMA.properties),
+  close: Object.keys(CLOSE_SCHEMA.properties),
+  order_prs: Object.keys(ORDER_SCHEMA.properties)
+};
+
+// ../core/domain/record-input.ts
+var MAX_STEPS = 3;
+var READ_STEPS = MAX_STEPS + 3;
+function fieldList(changed) {
+  return changed.length < 2 ? changed.join("") : `${changed.slice(0, -1).join(", ")} and ${changed.at(-1)}`;
+}
 
 // ../core/domain/press-messages.ts
 function findingBody(finding) {
@@ -2408,12 +2687,52 @@ ${quotedAsk(item)}
 
 My question about it: ${answer}`;
 }
+var steppedIn = (text3) => text3.trim().replace(/\n/g, "\n  ");
+function pointLines(item, answers) {
+  const given = Object.entries(answers);
+  const points = (item.points ?? []).map((point, i) => {
+    const now = given.find(([name]) => sameText(name, point.name))?.[1];
+    const isNowOutdatedOk = now?.comment === null && !isAnswerCurrent(point, now);
+    const isSentCurrent = point.answer !== void 0 && isAnswerCurrent(point, point.answer);
+    const latest2 = isNowOutdatedOk && isSentCurrent ? point.answer : now ?? point.answer;
+    const isCurrent = latest2 !== void 0 && isAnswerCurrent(point, latest2);
+    return {
+      label: `${i + 1} ${point.name}`,
+      number: i + 1,
+      isOk: isCurrent && latest2.comment === null,
+      isOkNow: isCurrent && latest2 === now && now?.comment === null,
+      comment: now?.comment ?? null,
+      isCurrent,
+      isOkOutdated: latest2?.comment === null && !isCurrent,
+      isAnswered: isCurrent || typeof now?.comment === "string"
+    };
+  });
+  const removed = given.flatMap(
+    ([name, { comment }]) => comment === null || item.points?.some((p) => sameText(p.name, name)) ? [] : [{ name, comment }]
+  );
+  if (points.every((p) => p.isOk) && removed.length === 0) return [`OK: all ${points.length}.`];
+  const oks = points.filter((p) => p.isOkNow);
+  const open2 = points.filter((p) => !p.isAnswered);
+  const outdated = points.filter((p) => p.isOkOutdated).map((p) => String(p.number));
+  return [
+    ...oks.length > 0 ? [`OK: ${oks.map((p) => p.label).join(", ")}.`] : [],
+    ...points.flatMap(
+      (p) => p.comment === null ? [] : [`Comment on ${p.label}${p.isCurrent ? "" : ", from before you changed it"}: ${steppedIn(p.comment)}`]
+    ),
+    ...removed.map((r) => `Comment on "${r.name}", which you removed: ${steppedIn(r.comment)}`),
+    ...open2.length > 0 ? [
+      `Not answered: ${open2.map((p) => p.label).join(", ")}.${outdated.length > 0 ? ` You changed ${fieldList(outdated)} after my OK.` : ""}`
+    ] : []
+  ];
+}
 var messages = {
   /**
    * A typed question back goes as a question about the ask, so the agent answers it instead of closing the ask with it.
    * The person's text comes last, so line breaks in it cannot run into the quoted ask.
    */
   answer: (item, answer) => isQuestionBack(answer) ? questionBackMessage(item, answer) : `Re "${item.ask}": ${answer}`,
+  /** The person's answers to a question's points, by point name. */
+  points: (item, answers) => [`Re "${item.ask}":`, ...pointLines(item, answers)].join("\n"),
   explain: (item) => {
     const what = item.kind === "task" ? "this task you left for me is about: why it came up, and what doing it involves" : "this question you asked me is about: why it came up, what each choice would do, and which you would pick";
     return `Remind me what ${what}. ${EXPLAIN_REPLY_FORM} Don't act on it yet.
@@ -4147,21 +4466,6 @@ function rowVersions(s, ids) {
   return Object.fromEntries(Array.from(unique, (id) => [id, versionOf(read(id))]));
 }
 
-// ../core/domain/field-limits.ts
-var RECORD_LIMITS = {
-  ask: 200,
-  context: 200,
-  options: 60,
-  option_notes: 120,
-  why: 120,
-  steps: 4e3,
-  title: 120,
-  detail: 240,
-  path: 300
-};
-var CLOSE_LIMITS = { answer: 80, reason: 80 };
-var MAX_OPTIONS = 8;
-
 // ../core/domain/earlier-answers.ts
 var K1 = 1.2;
 var B = 0.75;
@@ -5570,13 +5874,13 @@ function isAnswerForOther(item, answer, open2) {
   };
   return !fits2(item) && open2.some((o) => o.id !== item.id && fits2(o));
 }
-var sameText = (a, b) => a.trim().toLowerCase().replace(/\s+/g, " ") === b.trim().toLowerCase().replace(/\s+/g, " ");
+var sameText2 = (a, b) => a.trim().toLowerCase().replace(/\s+/g, " ") === b.trim().toLowerCase().replace(/\s+/g, " ");
 var AGENT_CLOSE = /^closed by \w+: /i;
 function repeatsEarlierOutcome(closed, close) {
   const work = (outcome2) => outcome2.replace(AGENT_CLOSE, "");
   const outcome = work(close.outcome);
   const isSpecific = isWorkOutcome(outcome) && namesThing(outcome);
-  return isSpecific && closed.some((c) => c.id !== close.id && sameText(work(c.outcome), outcome));
+  return isSpecific && closed.some((c) => c.id !== close.id && sameText2(work(c.outcome), outcome));
 }
 function isPersonsAnswer(outcome) {
   return outcome.trim() !== "" && !isWorkOutcome(outcome);
@@ -5603,7 +5907,7 @@ function groundedUpdates(ledger, updated, isSaid) {
   return updated.map((change) => {
     const item = ledger.items.find((i) => i.id === change.id);
     if (item?.from !== "record") return change;
-    const isNew = (option) => !item.options.some((o) => sameText(o, option));
+    const isNew = (option) => !item.options.some((o) => sameText2(o, option));
     const options = change.options && change.options.filter(isNew).every(isSaid) ? change.options : null;
     const named2 = recommendedOption(options ?? item.options, change.rec);
     const rec = change.rec && (withdrawsRec(change.rec, options ?? item.options) || named2 === item.rec || isSaid(change.rec)) ? change.rec : null;
@@ -7163,258 +7467,6 @@ function remoteViewerReceipts(leases) {
   );
 }
 
-// ../core/domain/catch-up-text.ts
-var CATCH_UP = "The ledger below may have missed turns. Write a CLOSED line for every item in <open> that the conversation shows answered, done, dealt with, or no longer relevant, and a FIXED line for every finding in <findings> that it shows was fixed. Add as NEW only what still waits on the user and is not already in <open> or <findings>. A dialog the conversation shows the user dismissed without answering is not settled: add one NEW line for each of its questions that is not in <open> and that the conversation does not later show answered, done or no longer relevant.";
-function transcriptCatchUpPrompt(ledger, screen, transcript) {
-  return [
-    `Treat the conversation in <conversation> as the exchange. Its start may be cut. ${CATCH_UP}`,
-    ...ledgerBlocks(ledger),
-    `<conversation>${NL4}${numberBlocks(transcript)}${NL4}</conversation>`,
-    `<screen>${NL4}${screen}${NL4}</screen>`
-  ].join(NL4);
-}
-var DIALOG_QUESTIONS_SHOWN = 3;
-var DIALOG_QUESTION_MAX = 200;
-var DIALOG_OPTIONS_SHOWN = 6;
-var DIALOG_OPTION_MAX = 60;
-var DIALOG_ANSWER_MAX = 400;
-var RECOMMENDED_SUFFIX = /\s*\(recommended\)\s*$/i;
-function dialogQuestions(raw) {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((q) => {
-    const fields2 = q ?? {};
-    const text3 = [fields2.question, fields2.title].find((v) => typeof v === "string" && v.trim() !== "");
-    if (!text3) return [];
-    const options = (Array.isArray(fields2.options) ? fields2.options : []).flatMap((o, i) => {
-      const option = typeof o === "string" ? { label: o } : o ?? {};
-      const plain = typeof option.label === "string" ? option.label.trim() : "";
-      const isMarked = i === fields2.recommended && !RECOMMENDED_SUFFIX.test(plain);
-      const label = isMarked ? `${plain} (Recommended)` : plain;
-      const description = typeof option.description === "string" ? option.description.trim() : "";
-      return plain === "" ? [] : [{ label, description }];
-    });
-    return [
-      {
-        question: text3.trim(),
-        options: options.map((o) => o.label),
-        descriptions: Object.fromEntries(options.filter((o) => o.description !== "").map((o) => [o.label, o.description]))
-      }
-    ];
-  });
-}
-function dialogQuestionText(q) {
-  const shown = q.options.slice(0, DIALOG_OPTIONS_SHOWN).map((label) => {
-    const plain = label.replace(RECOMMENDED_SUFFIX, "");
-    const text3 = clip(plain, DIALOG_OPTION_MAX);
-    return plain === label ? text3 : `${text3} (recommended)`;
-  });
-  const more = q.options.length > shown.length ? ` / and ${q.options.length - shown.length} more` : "";
-  const options = shown.length > 0 ? ` (options: ${shown.join(" / ")}${more})` : "";
-  return `"${clip(q.question.replaceAll('"', "'"), DIALOG_QUESTION_MAX)}"${options}`;
-}
-function dialogActivity(questions, outcome) {
-  const shown = questions.slice(0, DIALOG_QUESTIONS_SHOWN).map(dialogQuestionText);
-  const more = questions.length - shown.length;
-  const asked = shown.length > 0 ? `: ${shown.join("; ")}${more > 0 ? `; and ${more} more` : ""}` : "";
-  const head = `asked the user in a dialog${asked}`;
-  switch (outcome.kind) {
-    case "answered":
-      return `${head}; answer: ${clip(outcome.answer, DIALOG_ANSWER_MAX)}`;
-    case "timed-out":
-      return `${head}; it timed out while the user was away, so the user did not answer; it went on with: ${clip(outcome.answer, DIALOG_ANSWER_MAX)}`;
-    case "dismissed":
-      return `${head}; the user dismissed it without answering`;
-    case "open":
-      return `${head}; still open, waiting on the user's answer`;
-  }
-}
-
-// ../core/domain/dialogs.ts
-var OPTION_LABEL = /^\s*\(?(?:[a-z]|\d{1,2})\s*(?:[.):]|[—–-])\s+/i;
-function optionKey(option) {
-  return option.replace(RECOMMENDED_SUFFIX, "").replace(OPTION_LABEL, "").trim().toLowerCase();
-}
-function optionsKey(options) {
-  return options.map(optionKey).sort().join("\n");
-}
-function hasSameOptions(item, q) {
-  return item.options.length > 0 && optionsKey(item.options) === optionsKey(q.options);
-}
-function copyOf(q, items, questions) {
-  const byOptions = items.filter((i) => hasSameOptions(i, q));
-  const [only] = byOptions;
-  if (only && byOptions.length === 1 && questions.filter((o) => hasSameOptions(only, o)).length === 1) return only;
-  const pool = byOptions.length > 0 ? byOptions : items;
-  const byAsk = pool.filter((i) => restates(i.ask, q.question));
-  const [asked] = byAsk;
-  if (!asked || byAsk.length !== 1) return null;
-  const restated = questions.filter((o) => restates(asked.ask, o.question));
-  return restated.length === 1 ? asked : null;
-}
-function descriptionsFor(options, descriptions) {
-  const byKey = new Map(Object.entries(descriptions).map(([label, text3]) => [optionKey(label), text3]));
-  const matched = options.flatMap((o) => {
-    const text3 = byKey.get(optionKey(o));
-    return text3 === void 0 ? [] : [[o, text3]];
-  });
-  return matched.length > 0 ? Object.fromEntries(matched) : null;
-}
-function asCopyOf(item, q) {
-  const descriptions = descriptionsFor(item.options, q.descriptions);
-  return {
-    ...item,
-    ...q.callId === null ? {} : { dialog: { callId: q.callId, index: q.index, question: q.question } },
-    ...descriptions ? { optionDescriptions: { ...descriptions, ...item.optionDescriptions } } : {}
-  };
-}
-function linkDialogs(s, now = Date.now()) {
-  if (s.dialogQuestions.length === 0) return s;
-  let items = s.ledger.items;
-  const linked = new Set(s.dialogQuestions.flatMap((q) => q.itemId ?? []));
-  const questions = s.dialogQuestions.map((q) => {
-    if (q.itemId !== null) return q;
-    const turnItems = items.filter((i) => i.kind === "question" && i.turn === q.turn);
-    const copy = copyOf(
-      q,
-      turnItems,
-      s.dialogQuestions.filter((o) => o.turn === q.turn)
-    );
-    if (!copy || copy.dialog || linked.has(copy.id)) return q;
-    if (q.answer !== void 0 && !restates(copy.ask, q.question)) return q;
-    linked.add(copy.id);
-    items = items.map((i) => i.id === copy.id ? asCopyOf(i, q) : i);
-    return { ...q, itemId: copy.id };
-  });
-  const kept2 = questions.filter((q) => q.turn === s.ledger.turn || s.pending.some((p) => p.ex.turn === q.turn));
-  const ledger = questions.reduce(
-    (l, q) => q.answer !== void 0 && q.itemId !== null && l.items.some((i) => i.id === q.itemId) ? closeItem(l, q.itemId, { how: "answered", outcome: q.answer }, now) : l,
-    { ...s.ledger, items }
-  );
-  return { ...s, ledger, dialogQuestions: kept2 };
-}
-
-// ../core/domain/tool-schemas.ts
-function withLimits(properties) {
-  const fields2 = Object.keys(RECORD_LIMITS);
-  const limited = fields2.map((name) => {
-    const field = properties[name];
-    const atMost = field.type === "array" ? "Each at most" : "At most";
-    const description = `${field.description} ${atMost} ${RECORD_LIMITS[name]} characters.`;
-    return [name, { ...field, description }];
-  });
-  return { ...properties, ...Object.fromEntries(limited) };
-}
-var RECORD_SCHEMA = {
-  type: "object",
-  properties: withLimits({
-    id: {
-      type: "string",
-      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them. A new rec drops the old why, so give why with it. Give kind to turn a question into a task or back."
-    },
-    kind: {
-      type: "string",
-      enum: ["question", "task", "finding"],
-      description: "question: a decision only the user can make. task: a step only the user can do. finding: something outside the current task that deserves their attention."
-    },
-    ask: {
-      type: "string",
-      description: "For a question or task: what you need from the user, in at most 12 plain words, readable without your reply. Name the app a screen or feature belongs to, the user's own included."
-    },
-    context: {
-      type: "string",
-      description: "For a question: why it came up, in at most 20 plain words, so the user can answer without reading back through the conversation."
-    },
-    options: {
-      type: "array",
-      items: { type: "string" },
-      description: "For a question: the likely answers, which the user can pick in one press, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
-    },
-    option_notes: {
-      type: "array",
-      items: { type: "string" },
-      description: "For a question: one note for each option, in the order of options, saying what picking it does, in at most 12 words each."
-    },
-    previews: {
-      type: "array",
-      items: { type: "string" },
-      description: 'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side.'
-    },
-    rec: {
-      type: "string",
-      description: "For a question: the option you recommend, copied from options. Leave it out when you recommend none."
-    },
-    why: {
-      type: "string",
-      description: 'For a question with rec: why you recommend it, as a short clause of at most 12 words, such as "it keeps the old API".'
-    },
-    steps: {
-      type: "array",
-      items: { type: "string" },
-      description: 'For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or a link, and up to 3 plain instructions, such as "Wake the test phone", which the user reads under the ask. Start a step meant for another computer with "On <computer>: ", as in "On the test Mac: sudo reboot". For a question: up to 3 files or links that help the user decide, such as a page comparing the options, each file as an absolute path. A link is https, or http to this computer or a private network.'
-    },
-    design_choice: {
-      type: "boolean",
-      description: "For a question: true when its options are designs or approaches you could try and show side by side, such as two layouts or two ways to build a feature. The user can then ask you to compare them. Leave it out for a fact, an approval or a preference."
-    },
-    finding_kind: {
-      type: "string",
-      enum: ["issue", "opportunity"],
-      description: "For a finding. issue: something wrong or risky. opportunity: something that could be better."
-    },
-    title: { type: "string", description: "For a finding: what it is, in at most 12 plain words." },
-    detail: {
-      type: "string",
-      description: "For a finding: why it matters, then what you would do and where, in at most 25 words. Keep what triggers the problem. Leave out how you found it and what the title already says."
-    },
-    path: { type: "string", description: "For a finding: the file it is about, if one." }
-  }),
-  required: ["kind"]
-};
-var CLOSE_SCHEMA = {
-  type: "object",
-  properties: {
-    id: { type: "string", description: "The id of the open item or finding, such as i35 or f32." },
-    answer: {
-      type: "string",
-      description: `The user's answer, at most 8 words and ${CLOSE_LIMITS.answer} characters, when their own message answered it. Use their words, but when they picked by position or pointing, as "the second one", give the option they picked.`
-    },
-    reason: {
-      type: "string",
-      description: `Otherwise, why it is closed, in at most 8 words and ${CLOSE_LIMITS.reason} characters, such as "no longer applies: Inbox kept".`
-    }
-  },
-  required: ["id"]
-};
-var ORDER_SCHEMA = {
-  type: "object",
-  properties: {
-    repo: { type: "string", description: "The repository, as owner/name." },
-    numbers: {
-      type: "array",
-      items: { type: "integer" },
-      description: `The PR numbers, first to last, at most ${MAX_ORDERED_PRS}. Give an empty list to clear the order.`
-    },
-    label: {
-      type: "string",
-      description: 'What the user does with the order, in at most 4 words, such as "Merge in this order" or "Review in this order". Required to set an order.'
-    },
-    why: {
-      type: "string",
-      description: "The reason for this order, in one sentence, such as a PR that waits on another. Not a summary of each PR. Required to set an order."
-    }
-  },
-  required: ["numbers"]
-};
-var TOOL_FIELDS = {
-  record: Object.keys(RECORD_SCHEMA.properties),
-  close: Object.keys(CLOSE_SCHEMA.properties),
-  order_prs: Object.keys(ORDER_SCHEMA.properties)
-};
-
-// ../core/domain/record-input.ts
-var MAX_STEPS = 3;
-var READ_STEPS = MAX_STEPS + 3;
-
 // ../core/view/pr-press.ts
 var RERUN_LABEL = "Re-run";
 var PR_FIX_LABELS = {
@@ -7721,7 +7773,7 @@ function keptFor(options, byOption) {
   return kept2.length > 0 ? Object.fromEntries(kept2) : void 0;
 }
 function withOptions(item, options) {
-  const { optionDescriptions, optionPreviews, recReason, previewPage, ...rest } = item;
+  const { optionDescriptions, optionPreviews, recReason, previewPage, points, ...rest } = item;
   const notes = keptFor(options, optionDescriptions);
   const previews = keptFor(options, optionPreviews);
   const rec = item.rec !== null && options.includes(item.rec) ? item.rec : null;
@@ -7733,7 +7785,8 @@ function withOptions(item, options) {
     ...notes ? { optionDescriptions: notes } : {},
     ...previews ? { optionPreviews: previews } : {},
     ...rec && recReason ? { recReason } : {},
-    ...page ? { previewPage: page } : {}
+    ...page ? { previewPage: page } : {},
+    ...points && options.length === 0 ? { points } : {}
   };
 }
 function changesDialogQuestion(before, after) {
@@ -7886,7 +7939,7 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
 }
 function withUpdate(item, updated) {
   const change = updated.findLast((c) => c.id === item.id);
-  if (!change || item.kind !== "question") return item;
+  if (!change || item.kind !== "question" || item.points) return item;
   const options = change.options ?? item.options;
   const ask = change.options && change.ask ? change.ask : item.ask;
   if (changesDialogQuestion(item, { ask, options })) return item;
@@ -8880,7 +8933,7 @@ var REPLY_FORM = " reply ";
 var asSentence = (text3) => /[.!?…]$/.test(text3) ? text3 : `${text3}.`;
 var movedAt = (x) => x.status === "dropped" ? x.changedAt : x.closedAt ?? x.changedAt;
 var newestFirst = (all) => [...all].sort((x, y) => movedAt(y) - movedAt(x));
-var choicesOf = (decided, now, replies) => [...decided].sort((x, y) => y.at - x.at).map((d) => {
+var choicesOf2 = (decided, now, replies) => [...decided].sort((x, y) => y.at - x.at).map((d) => {
   const id = choiceId(d);
   return {
     id,
@@ -8907,7 +8960,7 @@ function choicesNote(open2, now, replies) {
     foldId: `${NOTE_ID} choices ${Math.max(...open2.map((d) => d.at))}`,
     changes: [],
     decidedTitle: null,
-    decided: choicesOf(open2, now, replies)
+    decided: choicesOf2(open2, now, replies)
   };
 }
 function stepsNote(o, absence, now, stepMarks, replies) {
@@ -8958,7 +9011,7 @@ function absenceNote(o, absence, now, stepMarks, replies) {
     ...newestFirst(steps2.reopened).map((m) => openLineOf(m, "reopened"))
   ];
   const { shown, unseen, replied } = noteChoices(o, replies);
-  const decided = choicesOf(
+  const decided = choicesOf2(
     shown.filter((d) => isInAbsence(d.at) || unseen.includes(d) || replied.includes(d)),
     now,
     replies
