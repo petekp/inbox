@@ -6506,6 +6506,7 @@ var ROW_COPY = {
   discard: "Discard",
   draftKept: "Your draft is kept",
   clickField: "Click the field to type",
+  fieldLost: "Your reply field closed. Press esc to use the keys.",
   relevantFile: "Relevant file: ",
   allOptions: (count) => `All ${count} options`,
   undo: "Undo"
@@ -14614,6 +14615,24 @@ function undoEnded(ui, id, isConfirmed, now) {
   return { ...ui, typing, restoring: isRestoring ? null : ui.restoring };
 }
 var isUndoPress = (p) => p.action === "undo" || p.action === "pr-undo";
+var SPEAKS_FOR_ROW = new Set([
+  "answer",
+  "explain",
+  "compare",
+  "done",
+  "dismiss",
+  "address",
+  "issue",
+  "discuss",
+  "step"
+]);
+function isSendingReply(ui, id) {
+  const sentId = ui.sentReplies[id]?.pressId;
+  if (sentId === undefined)
+    return false;
+  const isCancelled = Object.values(ui.pressesOut).some((o) => o.rowId === id && o.action === "undo" && o.pressId > sentId);
+  return ui.pressesOut[sentId] !== undefined && !isCancelled;
+}
 function press(ui, view, p, by, now) {
   const rowId = pressRowId(p);
   const action = actionId(p);
@@ -14621,7 +14640,8 @@ function press(ui, view, p, by, now) {
   const isOtherReply = isReply && ui.sentReplies[rowId]?.text !== p.text.trim();
   const isRepeat = !isOtherReply && Object.values(ui.pressesOut).some((o) => o.rowId === rowId && o.action === action);
   const isBlank = isReply && p.text.trim() === "";
-  if (isRepeat || isBlank || isGuardedPress(ui, ui.tab, rowId, by, now))
+  const isOverReply = SPEAKS_FOR_ROW.has(p.action) && !ui.config.canLoseSends && isSendingReply(ui, rowId);
+  if (isRepeat || isBlank || isOverReply || isGuardedPress(ui, ui.tab, rowId, by, now))
     return withCommands(ui);
   const holds = holdsOf(ui, now);
   const pressId = ui.nextPressId;
@@ -17478,6 +17498,7 @@ function withShared(before, shared) {
     resuming: before.resuming,
     resumeFailure: before.resumeFailure,
     opened: before.opened === cursor && !isTabChanged ? before.opened : null,
+    lostField: shared.typing === null ? before.lostField : null,
     pageTop: isTabChanged ? 0 : before.pageTop,
     pageReveal: isTabChanged ? isRowTab(shared.tab) ? null : true : before.pageReveal
   };
@@ -17500,13 +17521,27 @@ function selectedLine(lines, ui) {
   const id = ui.selection[ui.tab].id;
   const current = id === null ? undefined : lines.find((l) => l.id === id);
   const isCloseHeld = current !== undefined && ui.heldClose[ui.tab] === current.id;
+  const hasLostField = current !== undefined && ui.lostField === current.id;
   const isPrTabLine = id !== null && PR_TAB_LINE_IDS.includes(id);
-  if (current && (isSelectable(current) || isCloseHeld || isPrTabLine))
+  if (current && (isSelectable(current) || isCloseHeld || hasLostField || isPrTabLine))
     return current;
   if (isPrTabLine)
     return null;
   const waiting = firstWaiting(waitsOf(lines));
   return lines.find((l) => l.id === waiting) ?? lines.filter(isSelectable).find((l) => l.id !== CLEAR_FINISHED_ID) ?? null;
+}
+function isFieldDrawn(screen, ui, typing, now) {
+  if (!isRowTab(ui.tab))
+    return typing === GOAL_KEYS_ID;
+  const line = selectedLine(linesOf(entriesOf(withUnshownChanges(screen, ui), ui, ui.tab, now)), ui);
+  return line?.id === typing && line.settled === null && line.isCollapsed !== true;
+}
+function closeLostField(screen, before, ui, now) {
+  const { typing } = ui;
+  if (typing === null || isFieldDrawn(screen, ui, typing, now))
+    return null;
+  const closed = applyEvents(screen, ui, [{ type: "close-field", id: typing, isDiscard: false }], now);
+  return { ...closed, ui: { ...closed.ui, lostField: before.typing === typing ? typing : null } };
 }
 function activate(screen, ui, line, button) {
   const { press } = button;
@@ -17549,6 +17584,15 @@ function typingKey(ui, line, id, key, text) {
     return edit(draft + drawableText(text.replace(/\r\n?/g, `
 `)));
   return {};
+}
+var LEAVING_KEYS = ["up", "down", "tab", "shift+tab"];
+function lostFieldKey(key, plan) {
+  if (key === "escape")
+    return { patch: { lostField: null } };
+  if (!LEAVING_KEYS.includes(key))
+    return {};
+  const next = plan();
+  return { ...next, patch: { ...next.patch, lostField: null } };
 }
 var isUpKey = (key) => key === "up" || key === "k";
 var isStepKey = (key) => isUpKey(key) || key === "down" || key === "j";
@@ -17634,7 +17678,8 @@ function handleKey(screen, ui, key, now, text) {
   const shown = withUnshownChanges(screen, ui);
   const lines = linesOf(entriesOf(shown, ui, ui.tab, now));
   const typingLine = lines.find((l) => l.id === ui.typing);
-  const plan = ui.typing !== null ? typingKey(ui, typingLine, ui.typing, key, text) : planKey(shown, ui, lines, selectedLine(lines, ui), key, now);
+  const planned = () => planKey(shown, ui, lines, selectedLine(lines, ui), key, now);
+  const plan = ui.typing !== null ? typingKey(ui, typingLine, ui.typing, key, text) : ui.lostField !== null ? lostFieldKey(key, planned) : planned();
   const events = plan.events && plan.events.length > 0 ? plan.events : [{ type: "list-input" }];
   const result = applyEvents(screen, ui, events, now);
   const local = plan.patch ?? {};
@@ -17736,7 +17781,8 @@ function footer(d, isPageScrolling) {
   const keyHints = ui.typing !== null ? [`\u21E7\u21B5/^J ${ROW_COPY.newLine}`] : ui.isHelpShown ? [...isPageScrolling ? ["\u2191\u2193 scroll"] : [], "esc close help"] : isRowTab(ui.tab) ? ["\u2190\u2192 pick", "\u21B5 press", "\u2191\u2193 move", "tab switch", "? help"] : [...statusHints(screen.view, ui), ...isPageScrolling ? ["\u2191\u2193 scroll"] : [], "tab switch", "? help"];
   const hints = [...askHints, ...keyHints];
   const model = `${inboxModelText(screen)} `;
-  const hintLine = ` ${hints.map((h) => s.dim(h)).join(` ${s.tone("sep", "\xB7")} `)}`;
+  const isFieldLost = ui.lostField !== null;
+  const hintLine = isFieldLost ? ` ${ROW_COPY.fieldLost}` : ` ${hints.map((h) => s.dim(h)).join(` ${s.tone("sep", "\xB7")} `)}`;
   const fitsBesideHints = width - visibleLength(hintLine) - visibleLength(model) >= 2;
   if (fitsBesideHints)
     out.push(spread(hintLine, s.dim(model), width));
@@ -17799,13 +17845,23 @@ var NO_LOCAL = {
   resuming: null,
   resumeFailure: null,
   opened: null,
+  lostField: null,
   pageTop: 0,
   pageReveal: null
 };
 var INITIAL_UI = { ...freshUi(OMP_LOOK), shownSince: 0, ...NO_LOCAL };
 function sharedOf(ui) {
-  const { focus: _f, resuming: _r, resumeFailure: _rf, opened: _o, pageTop: _t, pageReveal: _p, ...shared } = ui;
-  return shared;
+  const {
+    focus: _f,
+    resuming: _r,
+    resumeFailure: _rf,
+    opened: _o,
+    lostField: _l,
+    pageTop: _t,
+    pageReveal: _p,
+    ...rest
+  } = ui;
+  return rest;
 }
 function drawPanel(screen, ui, width, now, style, height, minHeight = 0) {
   screen = withUnshownChanges(screen, ui);
@@ -18048,7 +18104,11 @@ function createPanel(deps) {
     }
     if (isFirst)
       apply([{ type: "opened" }], deps.openedAt);
+    const before = ui;
     apply([{ type: "read", host: hostFacts(next) }, ...settled.splice(0)]);
+    const closed = closeLostField(next, before, ui, deps.now());
+    if (closed && !isDisposed)
+      settle(closed);
     if (isFirst)
       source.shown(ui.tab, holdsOf(ui, deps.now()));
     deps.requestRender();

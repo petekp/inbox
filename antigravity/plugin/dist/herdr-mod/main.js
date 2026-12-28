@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-28T16:44:05.486Z. 1079888 characters follow.
+// Built at 2026-12-28T17:45:57.046Z. 1080642 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -2118,6 +2118,7 @@ var ROW_COPY = {
   discard: "Discard",
   draftKept: "Your draft is kept",
   clickField: "Click the field to type",
+  fieldLost: "Your reply field closed. Press esc to use the keys.",
   relevantFile: "Relevant file: ",
   allOptions: (count) => `All ${count} options`,
   undo: "Undo"
@@ -8924,6 +8925,24 @@ function undoEnded(ui, id, isConfirmed, now) {
   return { ...ui, typing, restoring: isRestoring ? null : ui.restoring };
 }
 var isUndoPress = (p) => p.action === "undo" || p.action === "pr-undo";
+var SPEAKS_FOR_ROW = new Set([
+  "answer",
+  "explain",
+  "compare",
+  "done",
+  "dismiss",
+  "address",
+  "issue",
+  "discuss",
+  "step"
+]);
+function isSendingReply(ui, id) {
+  const sentId = ui.sentReplies[id]?.pressId;
+  if (sentId === undefined)
+    return false;
+  const isCancelled = Object.values(ui.pressesOut).some((o) => o.rowId === id && o.action === "undo" && o.pressId > sentId);
+  return ui.pressesOut[sentId] !== undefined && !isCancelled;
+}
 function press(ui, view, p, by, now) {
   const rowId = pressRowId(p);
   const action = actionId(p);
@@ -8931,7 +8950,8 @@ function press(ui, view, p, by, now) {
   const isOtherReply = isReply && ui.sentReplies[rowId]?.text !== p.text.trim();
   const isRepeat = !isOtherReply && Object.values(ui.pressesOut).some((o) => o.rowId === rowId && o.action === action);
   const isBlank = isReply && p.text.trim() === "";
-  if (isRepeat || isBlank || isGuardedPress(ui, ui.tab, rowId, by, now))
+  const isOverReply = SPEAKS_FOR_ROW.has(p.action) && !ui.config.canLoseSends && isSendingReply(ui, rowId);
+  if (isRepeat || isBlank || isOverReply || isGuardedPress(ui, ui.tab, rowId, by, now))
     return withCommands(ui);
   const holds = holdsOf(ui, now);
   const pressId = ui.nextPressId;
@@ -9841,7 +9861,8 @@ var HERDR_LOOK = {
   runningMarks: "pulse",
   titleTint: "steps",
   undoClock: "session",
-  countsClicks: true
+  countsClicks: true,
+  canLoseSends: true
 };
 function applyEvents(ui, view, events, now) {
   let applied = { ui, commands: [], nextWakeAt: null };
@@ -17424,12 +17445,15 @@ class KeyMoves {
     const isJustPressed = Date.now() < at + PRESS_GUARD_MS && this.pane.movedAt === movedAt;
     return isJustPressed && rowId !== pressedId;
   }
+  pressedOn(rowId) {
+    this.pressed = { rowId, at: Date.now(), movedAt: this.pane.movedAt };
+  }
   press(drawn, button, rowId, cx) {
     if (rowId !== null && this.isTooSoonOn(rowId, button))
       return;
     this.pane.pressButton(drawn, button, { isKey: true, isAll: false }, cx);
     if (rowId !== null)
-      this.pressed = { rowId, at: Date.now(), movedAt: this.pane.movedAt };
+      this.pressedOn(rowId);
   }
   run(drawn, key, typing, cx) {
     const { pane } = this;
@@ -17675,7 +17699,7 @@ function typeAhead(of, { keystroke, key_char }, cx) {
     editDraft2(of, draft + key_char, cx);
   return isBackspace || isLetter;
 }
-function openField2({ hint, onEdit, steps, ...of }, hasKeys, focusedTerminal) {
+function openField2({ hint, onEdit, onSubmit, steps, ...of }, hasKeys, focusedTerminal) {
   const { rowId, page, list } = of;
   const draft = draftOf(of);
   const state = TextareaState.new({ placeholder: (list ? list.typingHint : hint) ?? "", value: draft });
@@ -17714,6 +17738,7 @@ function openField2({ hint, onEdit, steps, ...of }, hasKeys, focusedTerminal) {
       list.sendDraft(rowId, cx);
     else
       page.apply(buttonEvents({ is: "send", rowId }, page.ui, "key"), cx);
+    onSubmit();
   });
   state.on("focus", () => {
     field.hasKeys = true;
@@ -21949,7 +21974,6 @@ var terminalNotes = (at) => at.is === "no-inbox" && at.isCodexOnSharedDaemon ? [
     depth: 0
   }
 ] : [];
-var FIELD_LOST = "Your reply field closed. Press esc to use the keys.";
 var bannersOf = (own, refusal) => refusal === null ? own : [bannerOf("press-failed", refusal), ...own];
 
 // src/status-look.ts
@@ -22211,7 +22235,7 @@ function* workOutPage(host, env, cx, isShort) {
     }, topPaint()),
     tabs,
     banners: bannersOf(inbox?.banners ?? [], refusal),
-    note: host.isFieldLost ? FIELD_LOST : inbox?.trimmedNote ?? null
+    note: host.isFieldLost ? ROW_COPY.fieldLost : inbox?.trimmedNote ?? null
   });
   const showed = (shownCx) => {
     host.look.status = status;
@@ -26421,9 +26445,10 @@ class Inbox extends View2 {
       this.isTypedOn = true;
       this.scroll?.showSelected();
     };
+    const onSubmit = () => this.keyMoves.pressedOn(typing);
     const hint = this.drawn.hints[typing];
     const { steps } = this;
-    this.input = openField2({ rowId: typing, page, list, hint, onEdit, steps }, hasKeys, focusedTerminal);
+    this.input = openField2({ rowId: typing, page, list, hint, onEdit, onSubmit, steps }, hasKeys, focusedTerminal);
     this.replyDue = null;
     if (hasKeys)
       this.input.state.focus();

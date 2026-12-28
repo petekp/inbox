@@ -13,7 +13,7 @@ import type { HostFacts, SettledOutcome, UiCommand, UiEvent, UiState } from '../
 import type { RowNote } from '../../types'
 import { INITIAL_UI, NO_LOCAL, OMP_LOOK, drawPanel, sharedOf, tallestTabHeight, withScreenReadFailed } from './panel'
 import type { LocalPress, PanelScreen, PanelUi, Style } from './panel'
-import { applyEvents, handleKey } from './panel-keys'
+import { applyEvents, closeLostField, handleKey } from './panel-keys'
 import type { KeyResult } from './panel-keys'
 
 /** What the panel needs from a session, so the live inbox and the demo can both supply it. */
@@ -227,7 +227,10 @@ export function createPanel(deps: PanelDeps): Panel {
         }
     }
     if (isFirst) apply([{ type: 'opened' }], deps.openedAt)
+    const before = ui
     apply([{ type: 'read', host: hostFacts(next) }, ...settled.splice(0)])
+    const closed = closeLostField(next, before, ui, deps.now())
+    if (closed && !isDisposed) settle(closed)
     if (isFirst) source.shown(ui.tab, holdsOf(ui, deps.now()))
     deps.requestRender()
   }

@@ -356,9 +356,10 @@ export default class Inbox extends View implements PagePane {
       this.isTypedOn = true
       this.scroll?.showSelected()
     }
+    const onSubmit = () => this.keyMoves.pressedOn(typing)
     const hint = this.drawn.hints[typing]
     const { steps } = this
-    this.input = openField({ rowId: typing, page, list, hint, onEdit, steps }, hasKeys, focusedTerminal)
+    this.input = openField({ rowId: typing, page, list, hint, onEdit, onSubmit, steps }, hasKeys, focusedTerminal)
     this.replyDue = null
     if (hasKeys) this.input.state.focus()
     if (isMove) this.scroll?.showSelected()
