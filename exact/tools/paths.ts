@@ -9,7 +9,7 @@ export const sdkRoot = resolve(buildRoot, 'exact-framework')
 export const runtimeRoot = resolve(process.env.INBOX_RUNTIME_ROOT ?? resolve(repoRoot, '.scratch/exact-prototype'))
 export const sdkRevision = 'bb6e5a8c9d9eef3e9f28a534ab06451339d15d63'
 
-function buildEnvironment(): NodeJS.ProcessEnv {
+export function buildEnvironment(): NodeJS.ProcessEnv {
   return {
     ...process.env,
     PATH: `${resolve(buildRoot, 'exact-cargo/bin')}:${process.env.PATH ?? ''}`,
