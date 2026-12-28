@@ -39,6 +39,9 @@ const BESIDE_TYPES: Record<string, string> = {
   ogg: 'audio/ogg',
 }
 
+/** The name endings of the files a page may load from beside itself. */
+export const BESIDE_ENDINGS = Object.keys(BESIDE_TYPES)
+
 const TEXT_FILE =
   /\.(txt|md|markdown|json|jsonl|csv|log|diff|patch|xml|yaml|yml|toml|ini|conf|env|js|mjs|jsx|ts|tsx|css|scss|sh|py|go|rs|swift|sql|contract)$/i
 const TEXT_NAME = /^(readme|license|makefile|dockerfile)$/i
@@ -79,6 +82,7 @@ export function kindOf(name: string, bytes: Buffer): PreviewKind {
  * the opened file's folder instead, and follows no link on the way. With a last one, that folder must still be the same
  * folder, which its `folder` answer names. `ownFolder` says whether the folder is the page's
  * own: not a home, a Desktop, Documents or Downloads folder, a synced folder, a temporary folder's top or a repo's top.
+ * It compares folders by their number on disk, since a Mac's disk takes a path in any letter case.
  */
 const READ_FILE = `import os,sys,stat,json,base64,tempfile
 path,beside,project,limit,known=sys.argv[1],sys.argv[2],sys.argv[3],int(sys.argv[4]),sys.argv[5]
@@ -87,14 +91,23 @@ if not os.path.isabs(path):
  if not project or not os.path.isabs(project): raise ValueError('The host did not publish a project folder.')
  path=os.path.join(project,path)
 folder=os.path.realpath(os.path.dirname(path))
+def number(p):
+ try: s=os.stat(p)
+ except OSError: return None
+ return (s.st_dev,s.st_ino)
 def own(d):
  home=os.path.realpath(os.path.expanduser('~'))
- temp={os.path.realpath(p) for p in ('/tmp','/var/tmp',tempfile.gettempdir())}
- plain={'/',home,os.path.dirname(home)}|temp|{os.path.join(home,n) for n in ('Desktop','Documents','Downloads')}
- if d in plain or os.path.exists(os.path.join(d,'.git')): return False
- parts=os.path.relpath(d,home).split(os.sep)
- synced=parts[0]=='Library' and len(parts)>1 and parts[1] in ('CloudStorage','Mobile Documents')
- return not synced and not parts[0].lower().startswith(('dropbox','onedrive','google drive','box','icloud'))
+ inHome=lambda *names:{number(os.path.join(home,n)) for n in names}
+ plain={number(p) for p in ('/',home,os.path.dirname(home),'/tmp','/var/tmp',tempfile.gettempdir())}
+ plain|=inHome('Desktop','Documents','Downloads')
+ synced=inHome('Library/CloudStorage','Library/Mobile Documents')
+ if number(d) in plain or os.path.exists(os.path.join(d,'.git')): return False
+ while d!=os.path.dirname(d):
+  up=os.path.dirname(d)
+  named=os.path.basename(d).lower().startswith(('dropbox','onedrive','google drive','box','icloud'))
+  if number(d) in synced or (named and number(up)==number(home)): return False
+  d=up
+ return True
 flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK
 at=os.open(folder,os.O_RDONLY|os.O_DIRECTORY)
 opened='%d:%d'%(os.fstat(at).st_dev,os.fstat(at).st_ino)
@@ -126,10 +139,12 @@ export class TooLargeError extends Error {}
 let reading = 0
 const waiting: (() => void)[] = []
 
-async function inTurn<T>(read: () => Promise<T>): Promise<T> {
+/** Runs `read` when fewer than `READS_AT_ONCE` run, unless `isWanted` says by then that nobody waits for it. */
+async function inTurn<T>(isWanted: () => boolean, read: () => Promise<T>): Promise<T> {
   if (reading >= READS_AT_ONCE) await new Promise<void>(resolve => waiting.push(resolve))
   else reading += 1
   try {
+    if (!isWanted()) throw new Error('This file is no longer wanted.')
     return await read()
   } finally {
     const next = waiting.shift()
@@ -142,17 +157,20 @@ const inMegabytes = (bytes: number) => Math.ceil((bytes / MB) * 10) / 10
 
 /**
  * The file at `path`, or the one at `beside.path` under its folder, while that is still the folder `beside.folder` names.
- * `path` may start at the session's project folder.
+ * `path` may start at the session's project folder. `isWanted` is asked when the read's turn comes.
  */
 export async function readAgentFile(
   binding: HostBinding,
   path: string,
   projectFolder: string | null,
-  beside = { path: '', folder: '' },
+  {
+    beside = { path: '', folder: '' },
+    isWanted = () => true,
+  }: { beside?: { path: string; folder: string }; isWanted?: () => boolean } = {},
 ): Promise<ReadFile> {
   const endpoint = binding.source === 'codex' ? null : binding
   const limit = endpoint?.machineId ? FILE_LIMIT.remote : FILE_LIMIT.local
-  const reply = await inTurn(() =>
+  const reply = await inTurn(isWanted, () =>
     agentExec(
       endpoint,
       ['python3', '-c', READ_FILE, path, beside.path, projectFolder ?? '', String(limit), beside.folder],

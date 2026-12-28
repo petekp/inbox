@@ -1,5 +1,5 @@
 import { expectedUser, localOrigins, origin, port } from './connection-settings'
-import { isDeviceKey } from './devices'
+import { hashOf, isDevice } from './devices'
 import { accessPage, linkedPage, pairPage, unreadablePage } from './access-pages'
 import { UnreadablePathError } from './private-files'
 
@@ -7,7 +7,8 @@ import { UnreadablePathError } from './private-files'
 export type Entrance = 'local' | 'private'
 
 export type Refusal = { ok: false; status: number; error: string; code?: string; page: string | null }
-type CallerCheck = { ok: true; origin: string } | Refusal
+/** `isPaired` asks again whether the device that made the request still has its key. */
+type CallerCheck = { ok: true; origin: string; isPaired: () => Promise<boolean> } | Refusal
 
 export const COOKIE = `inbox-${port}`
 const DEVICE_REFUSAL = 'This device cannot access this Inbox.'
@@ -81,14 +82,16 @@ function keysOf(request: Request): string[] {
   return [...cookies.map(part => part.slice(prefix.length)), ...(bearer === undefined ? [] : [bearer])]
 }
 
-async function keyStateOf(request: Request): Promise<'paired' | 'not-paired' | 'unreadable'> {
-  let state: 'not-paired' | 'unreadable' = 'not-paired'
-  for (const key of keysOf(request))
+type KeyState = { is: 'paired'; device: string } | { is: 'not-paired' | 'unreadable' }
+
+async function keyStateOf(request: Request): Promise<KeyState> {
+  let state: KeyState = { is: 'not-paired' }
+  for (const device of keysOf(request).map(hashOf))
     try {
-      if (await isDeviceKey(key)) return 'paired'
+      if (await isDevice(device)) return { is: 'paired', device }
     } catch (error) {
       if (!(error instanceof UnreadablePathError)) throw error
-      state = 'unreadable'
+      state = { is: 'unreadable' }
     }
   return state
 }
@@ -114,15 +117,14 @@ export async function checkCaller(request: Request, entrance: Entrance | null): 
   const refusal = checkSender(request, entrance)
   if (refusal !== null) return refusal
   const isPrivate = entrance === 'private'
-  const allowed = {
-    ok: true as const,
-    origin: isPrivate ? origin : `http://${request.headers.get('host')?.toLowerCase()}`,
-  }
-  if (isPreviewFile(request) || (isPrivate && isKeyless(request))) return allowed
+  const ownOrigin = isPrivate ? origin : `http://${request.headers.get('host')?.toLowerCase()}`
+  if (isPreviewFile(request) || (isPrivate && isKeyless(request)))
+    return { ok: true, origin: ownOrigin, isPaired: async () => false }
 
   const keyState = await keyStateOf(request)
-  if (keyState === 'paired') return allowed
-  if (keyState === 'unreadable')
+  if (keyState.is === 'paired')
+    return { ok: true, origin: ownOrigin, isPaired: () => isDevice(keyState.device).catch(() => false) }
+  if (keyState.is === 'unreadable')
     return { ok: false, ...UNREADABLE_REFUSAL, page: isPageLoad(request) ? unreadablePage() : null }
   const browserRefusal = isPrivate ? PRIVATE_BROWSER_REFUSAL : LOCAL_BROWSER_REFUSAL
   const page = isPrivate ? pairPage() : accessPage()

@@ -15,6 +15,8 @@ members App
   action closePreview
     send previewEnded = endPreview(previewAddress)
     previewAddress = ""
+  action openPreviewLink(link: FrameNewWindow)
+    openURL(link.url)
 
 component PreviewPane
   props
@@ -23,6 +25,7 @@ component PreviewPane
     from: string
     isPdf: bool
     onClose: action
+    onLink: action
   view
     if address != ""
       column position="absolute" inset=0 z-index=40 display="flex" flex-direction="column" padding-top="var(--exact-safe-area-inset-top)" background-color="surface.bg" testId="preview-pane"
@@ -33,6 +36,6 @@ component PreviewPane
           button press=onClose aria-label="Close and go back to the row" testId="close-preview" min-height=36
             text "Done" font-weight=600
         if isPdf
-          iframe src=address width="100%" flex=1 min-height=0 aria-label=title testId="preview-frame"
+          iframe src=address newwindow=onLink width="100%" flex=1 min-height=0 aria-label=title testId="preview-frame"
         else
           iframe src=address sandbox="allow-scripts" hatch="preview" width="100%" flex=1 min-height=0 aria-label=title testId="preview-frame"

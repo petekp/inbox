@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { writeFile } from 'node:fs/promises'
+import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { Result } from '../app.contract'
 import { PRIVATE, SERVE_HEADERS, startFixture } from './fixture-server'
 
 const TAB_LOAD = {
@@ -9,6 +10,7 @@ const TAB_LOAD = {
   'sec-fetch-dest': 'document',
   accept: 'text/html',
 }
+const SAME_PAGE = { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' }
 const SEALED = { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' }
 
 let fixture: Awaited<ReturnType<typeof startFixture>>
@@ -96,6 +98,17 @@ test('the row learns that its tab opened, could not show the file, or never came
   expect(await opened('blocked')).toEqual({ name: '', error: expect.stringContaining('Allow pop-ups') })
 }, 15000)
 
+test('a press that copies a line and opens a file gives a browser both', async () => {
+  const headers = { ...SAME_PAGE, cookie: fixture.cookie, 'content-type': 'application/json' }
+  const press = Object.fromEntries(pressOf('Copy setup line and open sample-setup.txt'))
+  const body = JSON.stringify({ ...press, operation: 'a'.repeat(32) })
+  const work = (await (await send('/api/local', headers, { method: 'POST', body })).json()) as Result<'prepareLocal'>
+  const [copy, tab] = work.effects
+  expect([copy?.kind, copy?.value, tab?.kind]).toEqual(['copy', 'MODE=glance', 'tab'])
+  const opened = await send(`${tab?.value}&opening=both`, { ...TAB_LOAD, cookie: fixture.cookie })
+  expect(opened.status).toBe(303)
+})
+
 test('closing a preview ends its address', async () => {
   const { tab } = await openTab()
   expect((await send(tab, { cookie: fixture.cookie }, { method: 'DELETE' })).status).toBe(200)
@@ -109,4 +122,11 @@ test('a file no page can show is downloaded in the tab', async () => {
   expect(download.status).toBe(200)
   expect(download.headers.get('content-disposition')).toBe("attachment; filename*=UTF-8''sample-note.txt")
   expect(new Uint8Array(await download.arrayBuffer())).toEqual(new Uint8Array([0, 255, 1]))
+})
+
+test('an open page ends when its device is removed', async () => {
+  const { tab } = await openTab()
+  expect((await send(filesOf(tab), SEALED)).status).toBe(200)
+  await rm(join(fixture.root, 'devices'), { recursive: true })
+  expect((await send(filesOf(tab), SEALED)).status).toBe(404)
 })

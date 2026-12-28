@@ -1,8 +1,8 @@
 import { pressRowId } from '../../core/view/pr-press'
 import { isRemoteRowDigest } from '../../core/remote/remote-commands'
 import { keepDownload } from './artifacts'
-import { openPreview, type PreviewSource } from './previews'
-import { opensFile } from './row-view'
+import { openPreview, type Opener, type PreviewSource } from './previews'
+import { isFilePath } from './row-view'
 import { currentView } from './view'
 import { selectedBinding } from './catalog'
 import { bridgeLocalProvider } from './local-sessions'
@@ -85,23 +85,24 @@ async function requestedAction(request: PressIdentity): Promise<LocalAction> {
 
 function sourceOf(files: LocalAction['files'], path: string): PreviewSource {
   if (!files) throw new Error('This file must be opened on the agent’s computer.')
-  if (!path || path.includes('\0') || /^[a-z][a-z0-9+.-]*:/i.test(path))
-    throw new Error('This file target is unsupported.')
+  if (!path || path.includes('\0') || !isFilePath(path)) throw new Error('This file target is unsupported.')
   return { ...files, path }
 }
 
 /** The file a row's button opens and the row's name for it, for the browser tab the press opened. */
 export async function filePressOf(value: unknown): Promise<{ source: PreviewSource; name: string }> {
   const { effects, files } = await requestedAction(identityOf(value))
-  const [effect, ...others] = effects
-  if (effect?.kind !== 'open' || others.length > 0 || !opensFile([effect]))
-    throw new Error('This button opens no file.')
-  return { source: sourceOf(files, effect.target), name: effect.name }
+  const [file, ...others] = effects.flatMap(effect =>
+    effect.kind === 'open' && isFilePath(effect.target) ? [effect] : [],
+  )
+  if (!file || others.length > 0) throw new Error('This button opens no file.')
+  return { source: sourceOf(files, file.target), name: file.name }
 }
 
-async function fileEffect(source: PreviewSource, name: string): Promise<Work['effects'][number]> {
-  const preview = await openPreview(source, true)
-  const { token, title, from, kind } = preview
+async function fileEffect(source: PreviewSource, name: string, opener: Opener): Promise<Work['effects'][number]> {
+  const preview = await openPreview(source, opener)
+  const { token, title, kind, hasUnreadNames } = preview
+  const from = hasUnreadNames ? `${preview.from}. It names too many files to show them all.` : preview.from
   const shown = { name, title, from, isCommand: false }
   if (kind === 'other') return { ...shown, kind: 'open', value: keepDownload(preview) }
   return kind === 'pdf'
@@ -109,8 +110,12 @@ async function fileEffect(source: PreviewSource, name: string): Promise<Work['ef
     : { ...shown, kind: 'preview', value: `/api/previews/${token}/frame` }
 }
 
-/** `isInApp` says whether the iPhone app asked. A browser opens a file in a tab instead, through `filePressOf`. */
-export async function prepareLocal(value: unknown, isInApp: boolean): Promise<Work> {
+/** The address of the tab a browser opens for a press, whose file `filePressOf` finds. */
+const tabAddress = ({ session, key, row, version }: PressIdentity) =>
+  `/preview/open?${new URLSearchParams({ session, key, row, version })}`
+
+/** The iPhone app gets each file at once. A browser gets the address of a tab that opens it. */
+export async function prepareLocal(value: unknown, opener: Opener): Promise<Work> {
   const request = requestOf(value)
   const action = await requestedAction(request)
   const effects: Work['effects'] = []
@@ -120,8 +125,12 @@ export async function prepareLocal(value: unknown, isInApp: boolean): Promise<Wo
       effects.push({ ...NO_HEADER, kind: 'copy', value: effect.text, name: effect.name, isCommand: effect.isCommand })
     } else if (effect.kind === 'open') {
       if (!/^https:/i.test(effect.target)) {
-        if (!isInApp) throw new Error('A browser opens this file in a tab.')
-        effects.push(await fileEffect(sourceOf(action.files, effect.target), effect.name))
+        const source = sourceOf(action.files, effect.target)
+        effects.push(
+          opener.isInApp
+            ? await fileEffect(source, effect.name, opener)
+            : { ...NO_HEADER, kind: 'tab', value: tabAddress(request), name: effect.name, isCommand: false },
+        )
         continue
       }
       const url = new URL(effect.target)

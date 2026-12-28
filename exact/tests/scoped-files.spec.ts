@@ -56,7 +56,7 @@ test('every row in All sessions offers the files, links and copies its own sessi
 test("a file, a question's previews, a finding's file and a link open from All sessions", async () => {
   expect(await openedText('Open sample-note.txt')).toContain('A private fixture note.')
   expect(await openedText('Open previews')).toContain('Pinch')
-  expect(await openedText('Open file', 'sample-finding.txt')).toContain('A private fixture finding.')
+  expect(await openedText('Open file', 'sample-finding.txt:42')).toContain('A private fixture finding.')
   const link = (await (await prepare('Open pairing guide')).json()) as Result<'prepareLocal'>
   expect(link.effects.map(effect => effect.value)).toEqual(['https://example.com/inbox-check'])
 })

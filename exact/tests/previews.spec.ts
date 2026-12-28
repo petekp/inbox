@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { HostBinding } from '../bridge/binding'
+import { MOST_NAMES } from '../bridge/named-files'
 import { readAgentFile } from '../bridge/preview-files'
 import { previewFileRoute, previewTabRoute } from '../bridge/preview-routes'
 import { endPreview, openPreview, PREVIEW_TTL_MS, type Preview } from '../bridge/previews'
 
 const ORIGIN = 'http://127.0.0.1:8877'
 const binding = { source: 'codex' } as HostBinding
+const opener = { isInApp: true, isPaired: async () => true }
 let folder = ''
 let opened: Preview[] = []
 beforeEach(async () => {
@@ -26,7 +29,7 @@ async function put(path: string, content: string | Uint8Array = 'x') {
 }
 async function open(path: string, { isInApp = true, optionPreviews = null as string[] | null } = {}) {
   const source = { binding, path: join(folder, path), projectFolder: null, session: 'Garden', optionPreviews }
-  const preview = await openPreview(source, isInApp)
+  const preview = await openPreview(source, { ...opener, isInApp })
   opened.push(preview)
   return preview
 }
@@ -94,6 +97,16 @@ test('a folder people keep other things in offers only the pictures its page nam
   const inHome = join(homedir(), `.inbox-preview-check-${process.pid}.txt`)
   await writeFile(inHome, 'x')
   const read = await readAgentFile(binding, inHome, null).finally(() => rm(inHome))
+  expect(read.isOwnFolder).toBe(false)
+})
+
+const TEMPORARY_IN_CAPITALS = tmpdir().toUpperCase()
+test.if(existsSync(TEMPORARY_IN_CAPITALS))('a folder is the same one in any letter case', async () => {
+  const name = `inbox-preview-check-${process.pid}.txt`
+  await writeFile(join(tmpdir(), name), 'x')
+  const read = await readAgentFile(binding, join(TEMPORARY_IN_CAPITALS, name), null).finally(() =>
+    rm(join(tmpdir(), name)),
+  )
   expect(read.isOwnFolder).toBe(false)
 })
 
@@ -167,7 +180,7 @@ test('a script file beside a page is off where the page could send out what the 
     const preview = await open('page.html', { isInApp })
     const headers = { 'sec-fetch-dest': 'script', 'user-agent': agent }
     const script = await load(preview, 'files/config.js', headers)
-    const note = await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}/note`), ORIGIN)
+    const note = await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}/note`), ORIGIN, opener)
     expect([agent, script.status, await note?.json()]).toEqual([agent, status, { text }])
   }
 })
@@ -180,7 +193,7 @@ test('a preview ends after its time, and a reload says how to open it again', as
   expect((await page(preview)).status).toBe(200)
   clock.mockReturnValue(now + PREVIEW_TTL_MS + 1000)
   const late = await page(preview)
-  const tab = await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}`), ORIGIN)
+  const tab = await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}`), ORIGIN, opener)
   clock.mockRestore()
   expect(late.status).toBe(404)
   expect([tab?.status, await tab?.text()]).toEqual([404, expect.stringContaining('Open it again from its row')])
@@ -200,7 +213,7 @@ test('the tab names the file and its session, and says how many files were left 
   const preview = await open('<page>.html')
   await Promise.all(names.map(name => beside(preview, name)))
   const get = async (part = '') =>
-    (await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}${part}`), ORIGIN)) ?? new Response()
+    (await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}${part}`), ORIGIN, opener)) ?? new Response()
   const tab = await get()
   const html = await tab.text()
   expect(html).toContain('<h1>&lt;page&gt;.html</h1><p>Page from Garden</p>')
@@ -214,7 +227,7 @@ test('a PDF opens only behind the key', async () => {
   await put('plan.pdf', '%PDF-1.7 plan')
   const preview = await open('plan.pdf')
   expect((await page(preview)).status).toBe(404)
-  const file = await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}/file`), ORIGIN)
+  const file = await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}/file`), ORIGIN, opener)
   expect([file?.headers.get('content-type'), await file?.text()]).toEqual(['application/pdf', '%PDF-1.7 plan'])
 })
 
@@ -279,6 +292,31 @@ test('an address ends after its time even when the Mac slept through it', async 
   const response = await page(preview)
   clock.mockRestore()
   expect(response.status).toBe(404)
+})
+
+test('a page with a long script still loads its files, and one that names too many says so', async () => {
+  const noteOf = async (preview: Preview) => {
+    const note = await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}/note`), ORIGIN, opener)
+    return ((await note?.json()) as { text: string }).text
+  }
+  await put('script.html', `<script>${'list.map(x);'.repeat(MOST_NAMES + 1)}</script><img src="art/a.png">`)
+  await put('art/a.png')
+  const long = await open('script.html')
+  expect([(await beside(long, 'art/a.png')).status, await noteOf(long)]).toEqual([200, ''])
+  await put('many.html', '<img src="b.png">'.repeat(MOST_NAMES + 1))
+  expect(await noteOf(await open('many.html'))).toStartWith('This page names more files than Inbox reads')
+})
+
+test('closing a page drops the files still waiting to be read', async () => {
+  const names = Array.from({ length: 20 }, (_, index) => `p${index}.png`)
+  await put('page.html', names.map(name => `<img src="${name}">`).join(''))
+  await Promise.all(names.map(name => put(name)))
+  const preview = await open('page.html')
+  const asked = names.map(name => beside(preview, name))
+  await Bun.sleep(5)
+  endPreview(preview.token)
+  const read = (await Promise.all(asked)).filter(({ status }) => status === 200)
+  expect(read.length).toBeLessThan(5)
 })
 
 test('a page that names thousands of files opens at once', async () => {

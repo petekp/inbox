@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { json } from './access-routes'
 import { downloadOf } from './artifacts'
 import { filePressOf } from './local-actions'
-import { besideFile, endPreview, openPreview, previewAt, type Preview } from './previews'
+import { besideFile, endPreview, openPreview, previewAt, type Opener, type Preview } from './previews'
 import { framePage, optionPage, picturePage, TAB_SCRIPT, tabPage, tabProblemPage, textPage } from './preview-html'
 
 const TAB = /^\/preview\/([a-f0-9]{64})(\/note|\/file)?$/
@@ -12,6 +12,8 @@ const ENDED = 'This page has closed. Open it again from its row in Inbox.'
 const BLOCKED = 'The browser did not open it. Allow pop-ups for Inbox, then try again.'
 /** The oldest Chrome checked to close WebRTC for a page with `Connection-Allowlist`. */
 const CHROME_THAT_CLOSES_WEBRTC = 159
+/** The files beside a page that stay off where its script can send out what they hold. */
+const OFF_WHERE_SENT = { types: /^text\/javascript/, words: 'script files' }
 const TAB_ARRIVAL_MS = 5000
 const OPENING_KEPT_MS = 60_000
 
@@ -99,14 +101,14 @@ export async function openedTab(value: unknown): Promise<TabResult> {
   return opening.hasArrived ? opening.ended : { name: '', error: BLOCKED }
 }
 
-async function openTab(url: URL): Promise<Response> {
+async function openTab(url: URL, opener: Opener): Promise<Response> {
   const { opening: at, ...press } = Object.fromEntries(url.searchParams)
   const opening = openingOf(openingId(press.key, at))
   opening.hasArrived = true
   opening.arrive()
   try {
     const { source, name } = await filePressOf(press)
-    const preview = await openPreview(source, false)
+    const preview = await openPreview(source, { ...opener, isInApp: false })
     opening.end({ name, error: '' })
     if (preview.kind === 'other') {
       endPreview(preview.token)
@@ -121,9 +123,10 @@ async function openTab(url: URL): Promise<Response> {
   }
 }
 
-function noteOf({ leftOut, hasScriptOff }: Preview): string {
+function noteOf({ leftOut, hasFilesOff, hasUnreadNames }: Preview): string {
   return [
-    hasScriptOff ? 'This page’s script files are off in this browser, so some buttons may not work.' : '',
+    hasFilesOff ? `This page’s ${OFF_WHERE_SENT.words} are off in this browser, so some buttons may not work.` : '',
+    hasUnreadNames ? 'This page names more files than Inbox reads, so some may not show.' : '',
     leftOut > 0 ? `${leftOut === 1 ? '1 file was' : `${leftOut} files were`} too large or too many to show.` : '',
   ]
     .filter(Boolean)
@@ -131,9 +134,9 @@ function noteOf({ leftOut, hasScriptOff }: Preview): string {
 }
 
 /** The routes that need a device's key: opening a file in a tab, the tab itself, and a PDF's bytes. */
-export async function previewTabRoute(request: Request, origin: string): Promise<Response | null> {
+export async function previewTabRoute(request: Request, origin: string, opener: Opener): Promise<Response | null> {
   const url = new URL(request.url)
-  if (request.method === 'GET' && url.pathname === '/preview/open') return openTab(url)
+  if (request.method === 'GET' && url.pathname === '/preview/open') return openTab(url, opener)
   const [, token = '', part] = TAB.exec(url.pathname) ?? []
   if (token === '') return null
   if (request.method === 'DELETE' && part === undefined) {
@@ -209,9 +212,9 @@ export async function previewFileRoute(request: Request, origin: string): Promis
     }
     const file = await besideFile(preview, path)
     if (file === null) return refused()
-    if (file.type.startsWith('text/javascript') && canSendOut(preview, request)) {
+    if (OFF_WHERE_SENT.types.test(file.type) && canSendOut(preview, request)) {
       const tab = preview.parent ?? preview
-      tab.hasScriptOff = true
+      tab.hasFilesOff = true
       return refused()
     }
     const isReadAcrossSeal = use === 'font' || use === 'script'

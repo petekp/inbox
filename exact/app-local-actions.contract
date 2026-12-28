@@ -6,6 +6,7 @@ members App
   state localSession = ""
   state localRow = ""
   state localVersion = ""
+  state localKey = ""
   state localActive = false
   state localReady = false
   state localIndex = 0
@@ -29,6 +30,7 @@ members App
       localSession = session
       localRow = row
       localVersion = version
+      localKey = item.key
       localIndex = 0
       localEffects = []
       localErrors = []
@@ -36,20 +38,24 @@ members App
       localReady = false
       localFeedbacks = localFeedbacks.filter(f => f.session != session or f.row != row).concat([LocalFeedback(sequence=sequence, session=session, row=row, version=version, text=item.pendingText, pending=true, failed=false)])
       if item.opensFile and page.navigationType != ""
-        let opening = `${time.epochAtZero + performanceNow()}`
-        openURL(`${apiOrigin.origin}/preview/open?session=${encodeURIComponent(session)}&key=${item.key}&row=${encodeURIComponent(row)}&version=${encodeURIComponent(version)}&opening=${opening}`)
-        send tabOpened = openedTab(sequence, item.key, opening)
+        openTab(`${apiOrigin.origin}/preview/open?session=${encodeURIComponent(session)}&key=${item.key}&row=${encodeURIComponent(row)}&version=${encodeURIComponent(version)}`, sequence, item.key)
       else
         send localWork = prepareLocal(sequence, session, item.key, row, version)
+  action openTab(address: string, sequence: number, key: string)
+    let opening = `${time.epochAtZero + performanceNow()}`
+    openURL(`${address}&opening=${opening}`)
+    send tabOpened = openedTab(sequence, key, opening)
   action tabChecked
     match tabOpened
       case some(result)
         if localActive and result.sequence == localSequence
-          if result.error == ""
-            localEffects = [LocalEffect(kind="open", value="", name=result.name, title="", from="", isCommand=false)]
-            send localFormatted = formatLocal(localSequence, localSession, localRow, localVersion, localEffects, [""], true)
-          else
+          let isOnlyEffect = localEffects.length == 0
+          if isOnlyEffect and result.error != ""
             failLocal(result.error)
+          else
+            if isOnlyEffect
+              localEffects = [LocalEffect(kind="tab", value="", name=result.name, title="", from="", isCommand=false)]
+            finishLocalPart(result.error)
       case none
         if localActive
           failLocal("The browser tab could not be checked.")
@@ -78,6 +84,8 @@ members App
             else if effect.kind == "preview" or effect.kind == "pdf"
               openPreview(effect)
               finishLocalPart("")
+            else if effect.kind == "tab"
+              openTab(effect.value, localSequence, localKey)
             else
               openURL(effect.value, `local-open-${localSequence}-${localIndex}`)
           case none

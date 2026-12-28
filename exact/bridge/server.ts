@@ -31,7 +31,8 @@ const server = Bun.serve({
     const caller = await checkCaller(request, entrance)
     if (!caller.ok) return refusalResponse(caller)
     if (isPreviewFile(request)) return previewFileRoute(request, caller.origin)
-    const previewTab = await previewTabRoute(request, caller.origin)
+    const opener = { isInApp: !isFromBrowser(request), isPaired: caller.isPaired }
+    const previewTab = await previewTabRoute(request, caller.origin, opener)
     if (previewTab !== null) return previewTab
     const url = new URL(request.url)
     if (request.method === 'GET' && url.pathname === '/assets/runtime-origin.json')
@@ -43,9 +44,7 @@ const server = Bun.serve({
         return json({ error: 'Use a JSON request.' }, 415)
       try {
         const value: unknown = await request.json()
-        return json(
-          await (url.pathname === '/api/opened' ? openedTab(value) : prepareLocal(value, !isFromBrowser(request))),
-        )
+        return json(await (url.pathname === '/api/opened' ? openedTab(value) : prepareLocal(value, opener)))
       } catch (error) {
         return json({ error: error instanceof Error ? error.message : 'This action could not be prepared.' }, 400)
       }

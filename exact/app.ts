@@ -31,7 +31,7 @@ import {
   changeFolds,
   planConnection,
 } from './client-shared.js'
-import { localEffects, previewPathOf, withPdfFile } from './client-local-work'
+import { localEffects, PDF_PATH, previewPathOf, withPdfFile } from './client-local-work'
 import { record, strings, isReceipt, isSnapshot } from './client-view'
 import { HELPER_HEADER, VIEW_SCHEMA, VIEW_SCHEMA_HEADER } from './wire-schema'
 import type { Answer, Result, Sources, Store } from './app.contract.d.ts'
@@ -208,8 +208,9 @@ const sources: Sources = {
       }
     }
   },
-  endPreview: async ([address]) => {
-    await endPreview(address)
+  endPreview: async ([address], _store, storage) => {
+    if (address === PDF_PATH) await storage.fs.rm(PDF_PATH).catch(() => undefined)
+    else await endPreview(address)
     return { ok: true, id: '', state: 'stored', error: '' }
   },
   copyLocal: async ([sequence, index, text]) => {

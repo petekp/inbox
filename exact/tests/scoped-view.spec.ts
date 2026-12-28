@@ -547,7 +547,7 @@ test('scoped snapshots set key=scopeId, format Fleet names, isolate scope keys, 
       row: openControl.row,
       version: openControl.version,
     },
-    true,
+    { isInApp: true, isPaired: async () => true },
   )
   expect(localPrepared.ok).toBe(true)
   expect(localPrepared.effects[0]?.kind).toBe('open')

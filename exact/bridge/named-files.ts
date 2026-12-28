@@ -1,10 +1,10 @@
 import { posix } from 'node:path'
-import { besideType } from './preview-files'
+import { BESIDE_ENDINGS, besideType } from './preview-files'
 
 const LONGEST_NAME = 300
 /** How many names are read from one file, so that a long one cannot hold up the helper. */
-const MOST_NAMES = 5000
-const FILE_END = /\.[a-z0-9]{2,5}(?=[\s"'`()<>,;?#\\]|$)/gi
+export const MOST_NAMES = 5000
+const FILE_END = new RegExp(`\\.(?:${BESIDE_ENDINGS.join('|')})(?=[\\s"'\`()<>,;?#\\\\]|$)`, 'gi')
 /** What may stand before a file's name: a quote or bracket for one with spaces, any of these for one without. */
 const QUOTED_START = /["'`()<>\n]/
 const BARE_START = /[\s"'`()<>=,;\\]/
@@ -35,23 +35,26 @@ export function besidePath(path: string): string | null {
   return isHidden || besideType(clean) === null ? null : clean
 }
 
-/** The files beside a page that `text` names, as paths from the page's folder. `from` is the naming file's own path. */
-export function namedFiles(text: string, from = ''): Set<string> {
+/**
+ * The files beside a page that `text` names, as paths from the page's folder, and whether it names more than are read.
+ * `from` is the naming file's own path.
+ */
+export function namedFiles(text: string, from = ''): { names: Set<string>; hasMore: boolean } {
   const plain = text.replaceAll('&amp;', '&')
   const written: string[] = []
-  let looked = 0
+  let found = 0
   for (const match of plain.matchAll(FILE_END)) {
-    if (++looked > MOST_NAMES) break
+    if (++found > MOST_NAMES) break
     const end = match.index + match[0].length
-    if (besideType(match[0]) !== null)
-      written.push(nameEndingAt(plain, end, QUOTED_START), nameEndingAt(plain, end, BARE_START))
+    written.push(nameEndingAt(plain, end, QUOTED_START), nameEndingAt(plain, end, BARE_START))
   }
   const folder = posix.dirname(from)
-  return new Set(
+  const names = new Set(
     written.flatMap(name => {
       const isElsewhere = /^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(name)
       const path = isElsewhere ? null : besidePath(posix.join(folder, decoded(name)))
       return path === null ? [] : [path]
     }),
   )
+  return { names, hasMore: found > MOST_NAMES }
 }

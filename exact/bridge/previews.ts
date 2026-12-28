@@ -40,6 +40,8 @@ const KIND_WORDS: Record<PreviewKind, string> = {
   other: 'File',
 }
 
+/** The device that opened a file. `isPaired` says whether it still has its key, without which the file's address ends. */
+export type Opener = { isInApp: boolean; isPaired: () => Promise<boolean> }
 type BesideFile = { content: Blob; type: string }
 export type Preview = {
   token: string
@@ -54,6 +56,7 @@ export type Preview = {
   isComparison: boolean
   /** Whether the iPhone app opened it, whose web view closes what Safari leaves open to a page's script. */
   isInApp: boolean
+  isPaired: () => Promise<boolean>
   /** The previews page that shows this one as an option, or null. */
   parent: Preview | null
   /** A closed preview's children end with it. */
@@ -66,8 +69,10 @@ export type Preview = {
   files: Map<string, Promise<BesideFile | null>>
   usedBytes: number
   leftOut: number
-  /** Whether a script file the page names was refused, because the page could send out what the file holds. */
-  hasScriptOff: boolean
+  /** Whether the page or its CSS names more files than `namedFiles` reads. */
+  hasUnreadNames: boolean
+  /** Whether a file the page names was refused, because the page could send out what the file holds. */
+  hasFilesOff: boolean
   hasEnded: () => boolean
 }
 type Option = { parent: Preview; path: string; opened?: Promise<Preview | null> }
@@ -87,6 +92,7 @@ function prune() {
   for (const preview of [...previews.values()]) if (preview.hasEnded()) endPreview(preview.token)
 }
 
+const isOpen = (preview: Preview) => previews.get(preview.token) === preview
 const usedByAll = () => [...previews.values()].reduce((sum, preview) => sum + preview.usedBytes, 0)
 const opened = () => [...previews.values()].filter(preview => preview.parent === null)
 
@@ -102,26 +108,30 @@ const newToken = () => randomBytes(32).toString('hex')
 
 async function readPreview(
   source: PreviewSource,
-  { token, isInApp, parent }: { token: string; isInApp: boolean; parent: Preview | null },
+  { token, isInApp, isPaired, parent }: Opener & { token: string; parent: Preview | null },
 ): Promise<Preview> {
-  const { bytes, isOwnFolder, folder } = await readAgentFile(source.binding, source.path, source.projectFolder)
+  const { bytes, isOwnFolder, folder } = await readAgentFile(source.binding, source.path, source.projectFolder, {
+    isWanted: () => parent === null || isOpen(parent),
+  })
   const name = basename(source.path)
   const kind = kindOf(name, bytes)
   const isOptionPage = source.optionPreviews !== null
   const text = kind === 'page' ? pageText(bytes) : ''
   const content = new Blob([kind === 'page' ? text : new Uint8Array(bytes)])
   const comparison = kind === 'page' ? comparisonIn(bytes) : null
+  const { names, hasMore } = namedFiles(comparison === null ? text : '')
   const preview: Preview = {
-    ...{ token, name, kind, content, isInApp, parent, source, isOwnFolder, folder },
+    ...{ token, name, kind, content, isInApp, isPaired, parent, source, isOwnFolder, folder },
     title: isOptionPage ? 'Previews' : name,
     from: isOptionPage ? `From ${source.session}` : `${KIND_WORDS[kind]} from ${source.session}`,
     isComparison: comparison !== null,
     children: [],
-    named: kind === 'page' && comparison === null ? namedFiles(text) : new Set(),
+    named: names,
     files: new Map(),
     usedBytes: content.size,
     leftOut: 0,
-    hasScriptOff: false,
+    hasUnreadNames: hasMore,
+    hasFilesOff: false,
     hasEnded: parent?.hasEnded ?? endsAfter(PREVIEW_TTL_MS),
   }
   if (comparison !== null) preview.content = new Blob([await comparisonPage(withOptions(preview, comparison))])
@@ -155,9 +165,9 @@ function withOptions(page: Preview, comparison: Comparison): Comparison {
 }
 
 /** Reads a row's file and gives it an address that works for `PREVIEW_TTL_MS`. */
-export async function openPreview(source: PreviewSource, isInApp: boolean): Promise<Preview> {
+export async function openPreview(source: PreviewSource, opener: Opener): Promise<Preview> {
   prune()
-  const preview = await readPreview(source, { token: newToken(), isInApp, parent: null })
+  const preview = await readPreview(source, { ...opener, token: newToken(), parent: null })
   makeRoom(preview.usedBytes)
   previews.set(preview.token, preview)
   setTimeout(() => endPreview(preview.token), PREVIEW_TTL_MS).unref()
@@ -166,13 +176,14 @@ export async function openPreview(source: PreviewSource, isInApp: boolean): Prom
 
 async function openOption(token: string, { parent, path }: Option): Promise<Preview | null> {
   const source = { ...parent.source, path, optionPreviews: null }
-  const preview = await readPreview(source, { token, isInApp: parent.isInApp, parent }).catch(() => null)
-  const isParentOpen = previews.get(parent.token) === parent
-  const hasRoom = preview !== null && isParentOpen && usedByAll() + preview.usedBytes <= MAX_BYTES_ALL
+  const { isInApp, isPaired } = parent
+  const preview = await readPreview(source, { token, isInApp, isPaired, parent }).catch(() => null)
+  const hasRoom = preview !== null && isOpen(parent) && usedByAll() + preview.usedBytes <= MAX_BYTES_ALL
   if (preview === null || !hasRoom) {
     parent.leftOut += 1
     return null
   }
+  parent.hasUnreadNames ||= preview.hasUnreadNames
   previews.set(token, preview)
   return preview
 }
@@ -180,8 +191,10 @@ async function openOption(token: string, { parent, path }: Option): Promise<Prev
 export async function previewAt(token: string): Promise<Preview | null> {
   prune()
   const preview = previews.get(token)
-  if (preview) return preview
   const option = options.get(token)
+  const opener = preview ?? option?.parent
+  if (!opener || !(await opener.isPaired())) return null
+  if (preview) return preview
   if (!option) return null
   option.opened ??= openOption(token, option)
   return option.opened
@@ -192,8 +205,8 @@ async function readBeside(preview: Preview, path: string, type: string): Promise
   let bytes: Buffer
   try {
     ;({ bytes } = await readAgentFile(binding, preview.source.path, projectFolder, {
-      path,
-      folder: preview.folder,
+      beside: { path, folder: preview.folder },
+      isWanted: () => isOpen(preview),
     }))
   } catch (error) {
     if (error instanceof TooLargeError) preview.leftOut += 1
@@ -205,7 +218,12 @@ async function readBeside(preview: Preview, path: string, type: string): Promise
     return null
   }
   preview.usedBytes += bytes.length
-  if (type.startsWith('text/css')) for (const name of namedFiles(bytes.toString('utf8'), path)) preview.named.add(name)
+  if (type.startsWith('text/css')) {
+    const { names, hasMore } = namedFiles(bytes.toString('utf8'), path)
+    for (const name of names) preview.named.add(name)
+    const tab = preview.parent ?? preview
+    tab.hasUnreadNames ||= hasMore
+  }
   return { content: new Blob([new Uint8Array(bytes)]), type }
 }
 

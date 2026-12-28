@@ -4,11 +4,12 @@ import type { Result } from './app.contract.d.ts'
 type Work = Result<'prepareLocal'>
 type Effect = Work['effects'][number]
 
-const PDF_PATH = 'app:/tmp/preview.pdf'
+export const PDF_PATH = 'app:/tmp/preview.pdf'
 const ADDRESSES: Record<string, RegExp> = {
   open: /^\/api\/artifacts\/[a-f0-9]{64}$/,
   preview: /^\/api\/previews\/[a-f0-9]{64}\/frame$/,
   pdf: /^\/preview\/[a-f0-9]{64}\/file$/,
+  tab: /^\/preview\/open\?[^#]+$/,
 }
 
 /** The helper's path that ends a preview, from any address of it, or null for another address. */
