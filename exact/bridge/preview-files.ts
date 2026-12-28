@@ -69,6 +69,12 @@ export function pageText(bytes: Buffer): string {
   return decodedAs(marked, bytes) ?? decodedAs(declared ?? 'windows-1252', bytes) ?? bytes.toString('latin1')
 }
 
+/** The type of a file the iPhone's own viewer shows, or null for one that needs the sealed frame, as an SVG does. */
+export function viewerType(kind: PreviewKind, name: string): string | null {
+  if (kind === 'pdf') return 'application/pdf'
+  return kind === 'picture' && extensionOf(name) !== 'svg' ? besideType(name) : null
+}
+
 export function kindOf(name: string, bytes: Buffer): PreviewKind {
   if (/^html?$/.test(extensionOf(name))) return 'page'
   if (isPicture(name)) return 'picture'

@@ -54,6 +54,7 @@ import type { HereIo } from './run-here'
 import { LookReports } from './look-reports'
 import { isPaneShown, isTabInFront, ownPaneId } from './status-look'
 import { checkingOf, startBackground } from './background'
+import { startLinkReport } from './link-report'
 import { startPanelRequests } from './panel-requests'
 import { UsedTabs } from './used-tabs'
 import { labelOwnPanel } from './own-panel-label'
@@ -174,6 +175,7 @@ export default class Inbox extends View implements PagePane {
     this.scopes.init(isChecking(), () => this.isOnScreen(), cx)
     startBackground(this, { isChecking, appHome, watchFolder }, cx)
     startPanelRequests(herdr, isChecking, cx)
+    startLinkReport({ terminals, isChecking, run: herdrRun }, cx)
     this.steps.init(initCx)
   }
 

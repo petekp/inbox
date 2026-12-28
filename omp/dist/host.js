@@ -7233,13 +7233,13 @@ function parentsIn(listed, own, elsewhere = new Set) {
     const { role, domain } = parentClaims(terminal);
     return role === "coordinator" && domain !== null && isAgentRunning(terminal) ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
   }));
-  return (t) => {
+  return (t, claims = parentClaims(t)) => {
     if (typeof t.address !== "string")
       return null;
     const machine = machineOfAddress(t.address);
-    const claims = parentClaims(t);
+    const herdrParent = parentClaims(t).herdr;
     const find = (ref, from) => {
-      const addresses = from === "label" ? addressesOf(ref, machine === "local" ? null : machine, claims.herdr) : [ref];
+      const addresses = from === "label" ? addressesOf(ref, machine === "local" ? null : machine, herdrParent) : [ref];
       const byAddress = addresses.find((a) => elsewhere.has(a) || sessions.some((s) => s.address === a));
       if (byAddress)
         return byAddress;
@@ -22640,7 +22640,7 @@ function toSummaryAsk(s, row, view, openDialog) {
   return {
     id: row.id,
     kind,
-    title: cutSummaryText(row.title, 160),
+    title: cutSummaryText(row.title, RECORD_LIMITS.ask),
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
     options,
     ...optionDescriptions ? { optionDescriptions } : {},

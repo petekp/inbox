@@ -255,4 +255,4 @@ component App
       if not wideWeb
         ScopeSheet(open=(inSessions and not needsPairing), entries=matches, search=search, selected=selectedSession, error=(pageReportsOutage and selectedSession != "" ? "" : dirError), unread=connView.isSessionListUnread, canRetry=connView.canRetry, onRetry=reconnectNow, loading=(not current(directory) and dirError == ""), restoreTop=listRestore, onScrollEnd=keepListPlace, onSearch=searchSessions, onSelect=selectSession, onClose=closeSessions)
         TabBar(hidden=needsPairing, helpShown=helpShown, onHelp=toggleHelp, asksBadge=(matchingInbox ? inbox.asksBadge : ""), findsBadge=(matchingInbox ? inbox.findsBadge : ""), prsBadge=(matchingInbox ? inbox.prsBadge : ""), tab=nav.tab, connection=connectionLabel, readOnly=(matchingInbox and inbox.readOnly), wideWeb=false, onPick=pick)
-      PreviewPane(address=previewAddress, title=previewTitle, from=previewFrom, isPdf=previewIsPdf, onClose=closePreview, onLink=openPreviewLink)
+      PreviewPane(address=previewAddress, title=previewTitle, from=previewFrom, onClose=closePreview)

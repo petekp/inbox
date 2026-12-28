@@ -4,28 +4,33 @@ members App
   state previewAddress = ""
   state previewTitle = ""
   state previewFrom = ""
-  state previewIsPdf = false
   mutation previewEnded as shape Receipt queue
+  mutation viewerClosed as shape Receipt queue then viewerAnswered
   action openPreview(effect: LocalEffect)
     blur()
     previewAddress = effect.value
     previewTitle = effect.title
     previewFrom = effect.from
-    previewIsPdf = effect.kind == "pdf"
   action closePreview
     send previewEnded = endPreview(previewAddress)
     previewAddress = ""
-  action openPreviewLink(link: FrameNewWindow)
-    openURL(link.url)
+  action openViewer(effect: LocalEffect, button: string)
+    blur()
+    send viewerClosed = showDownload(effect.title, button)
+  action viewerAnswered
+    match viewerClosed
+      case some(result)
+        if not result.ok
+          failLocal(result.error)
+      case none
+        failLocal("The file could not be opened.")
 
 component PreviewPane
   props
     address: string
     title: string
     from: string
-    isPdf: bool
     onClose: action
-    onLink: action
   view
     if address != ""
       column position="absolute" inset=0 z-index=40 display="flex" flex-direction="column" padding-top="var(--exact-safe-area-inset-top)" background-color="surface.bg" testId="preview-pane"
@@ -35,7 +40,4 @@ component PreviewPane
             text from font-size=13 color="ink.muted" testId="preview-from"
           button press=onClose aria-label="Close and go back to the row" testId="close-preview" min-height=36
             text "Done" font-weight=600
-        if isPdf
-          iframe src=address newwindow=onLink width="100%" flex=1 min-height=0 aria-label=title testId="preview-frame"
-        else
-          iframe src=address sandbox="allow-scripts" hatch="preview" width="100%" flex=1 min-height=0 aria-label=title testId="preview-frame"
+        iframe src=address sandbox="allow-scripts" hatch="preview" width="100%" flex=1 min-height=0 aria-label=title testId="preview-frame"
