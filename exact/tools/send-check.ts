@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { SavedReceipt } from '../bridge/receipt-store'
 import { startFixture } from '../tests/fixture-server'
+import { missingCompilerTool } from './missing-tools'
 import { appRoot, buildEnvironment, buildRoot, sdkRoot } from './paths'
 import { prepareClient } from './prepare-client'
 import { rewriteWebStyles } from './web-styles'
@@ -46,7 +47,7 @@ type LaunchTools = {
   chromium: (options: { environment: NodeJS.ProcessEnv }) => BrowserBuild
   suiteBrowser: (engine: 'chromium', options: Record<string, unknown>) => Promise<Browser>
 }
-type RustTools = { hostTriple: () => string; rustMissing: (env: NodeJS.ProcessEnv) => boolean }
+type RustTools = { hostTriple: () => string }
 
 const launchTools = (): Promise<LaunchTools> => import(resolve(sdkRoot, 'scripts/agent-launch.mjs'))
 
@@ -59,18 +60,11 @@ async function browserBuild(): Promise<BrowserBuild> {
 }
 
 async function missingTool(): Promise<string> {
-  if (!existsSync(resolve(sdkRoot, 'scripts/agent-launch.mjs')))
-    return 'the Exact framework is not installed here. Set it up once: bun run --cwd exact setup'
-  if (!existsSync(resolve(appRoot, 'node_modules/@exact')))
-    return 'the packages of exact/ are not installed here. Install them: bun install --cwd exact --frozen-lockfile'
-  if (!['playwright-core', 'rolldown'].every(name => existsSync(resolve(sdkRoot, 'node_modules', name))))
-    return `the packages of the Exact framework are not installed here. Install them: bun install --cwd ${sdkRoot} --frozen-lockfile`
-  const { hostTriple, rustMissing }: RustTools = await import(resolve(sdkRoot, 'scripts/tools.mjs'))
+  const missing = await missingCompilerTool()
+  if (missing) return missing
+  const { hostTriple }: RustTools = await import(resolve(sdkRoot, 'scripts/tools.mjs'))
   const { WEB_TOOLCHAIN }: { WEB_TOOLCHAIN: string } = await import(resolve(sdkRoot, 'scripts/cargo-check.mjs'))
-  const env = buildEnvironment()
-  if (rustMissing(env))
-    return 'the Rust 1.99.1 toolchain is not installed here. Install it: rustup toolchain install 1.99.1 --profile minimal'
-  const toolchains = resolve(env.RUSTUP_HOME ?? join(homedir(), '.rustup'), 'toolchains')
+  const toolchains = resolve(buildEnvironment().RUSTUP_HOME ?? join(homedir(), '.rustup'), 'toolchains')
   if (!existsSync(join(toolchains, `${WEB_TOOLCHAIN}-${hostTriple()}`)))
     return `the Rust ${WEB_TOOLCHAIN} toolchain is not installed here. Install it: rustup toolchain install ${WEB_TOOLCHAIN} --profile minimal --component rust-src --component llvm-tools`
   return (await browserBuild()).unavailable ?? ''
