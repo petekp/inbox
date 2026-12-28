@@ -21,10 +21,10 @@ Times are targets. Each caption stays on screen at least 2 seconds.
 | 9 | 39.9–48.4 s | A click on Finds shows two things the agent noticed outside its task: an issue, open with Fix, File issue and Discuss, and an opportunity below it. A click on Fix hands the issue to the agent, and the opportunity opens with Do it and Discuss. A click on Asks leads into beat 10. | Your agent has somewhere it can surface issues and opportunities, with next steps. |
 | 10 | 48.4–54.9 s | Back on Asks, you answer the other question in the chat instead. When the agent replies, the row closes on its own. | Your agent keeps track of what's been completed so it doesn't hang around. |
 | 11 | 54.9–60.8 s | A click on Status shows the goal, a step done, and one in progress with the question it waits on. The camera's push-in lands on the music's hit at 57.6 s. | Status gives you a higher-level view, with goals and milestones that keep you and your agents focused. |
-| 12 | 60.8–76.8 s | The three apps side by side, each labeled. See below. | Same inbox. At home in each app. |
+| 12 | 60.8–76.8 s | Four apps side by side, each labeled. See below. | Same inbox. At home in each app. |
 | 13 | 76.8–82.8 s | End card: the streams of light that left beat 12's rows flow across the frame and braid together through the word "inbox", in mono type with a blinking block cursor. The repo's address appears under it. |  |
 
-Every beat with footage names its app in a band above the picture: "Claude Code in Herdr", "Claude Code in Terminal", "Claude app" or "Codex in the ChatGPT app". In the VM, Codex runs inside the ChatGPT app, and Pete chose that name for the video. The drawn thread in beats 1 to 6 has no label: its window is drawn as Herdr with Claude Code in it, so the video opens in the app beats 7 to 11 show. It has no inbox pane, since beats 1 to 6 are about what gets lost in the chat.
+Every beat with footage names its app in a band above the picture: "Claude Code in Herdr", "Claude Code", "Claude desktop app", "Codex" or "Antigravity". In the VM, Codex runs inside the ChatGPT app. The drawn thread in beats 1 to 6 has no label: its window is drawn as Herdr with Claude Code in it, so the video opens in the app beats 7 to 11 show. It has no inbox pane, since beats 1 to 6 are about what gets lost in the chat.
 
 The video starts on the chat with no title or intro before it, which Pete asked for. Frame 0 is a whole picture because GitHub shows a video's first frame until someone plays it. The prompt, the agent's reply and the caption are clear of a play button in the middle.
 
@@ -56,25 +56,25 @@ No beat changes on a hard cut. Elements enter and leave on their own:
 - **The drawn thread to the footage.** In beat 7's first 0.35 s, the drawn window shrinks and fades. Herdr's window arrives as it goes, so the two barely overlap.
 - **Footage** dissolves over 0.25 s wherever the take jumps forward, inside a beat or between beats.
 - **The camera in beats 7 to 11** frames the part of the window that changes, so the inbox's text reads: a close-up on the inbox in beats 7 and 8, the rows and the reply beside them in beat 9, the prompt while the answer is typed in beat 10, and the Status in beat 11. It pulls back to the whole window at the end of beat 11.
-- **The three apps to the end card.** The end card starts 0.8 s before its beat. Each column's rows dim, blur and sink back, left first. As they go, lines of text in the rows light up, one stream to a line. Each starts flat along its line and in focus, then bends away, grows toward both edges and drifts to its own depth. The end card's background fades in under them. `ROW_LINES` in `timeline.ts` holds where those lines are, measured from the current footage.
-- **Beat 11 to the three apps.** Herdr's window slides off to the left over 1.2 s, with its label and pointer. The three apps come in from the right side by side, close behind it, and land together at 1.23 s, on a beat of the music. Some window is on screen all through the change. Herdr leaves the frame because beat 12 shows other apps, and shrinking it into the terminal's column would read as one app turning into another.
+- **The four apps to the end card.** The end card starts 0.8 s before its beat. Each column's rows dim, blur and sink back, left first. As they go, lines of text in the rows light up, one stream to a line. Each starts flat along its line and in focus, then bends away, grows toward both edges and drifts to its own depth. The end card's background fades in under them. `ROW_LINES` in `timeline.ts` holds where those lines are, measured from the current footage.
+- **Beat 11 to the four apps.** Herdr's window slides off to the left over 1.2 s, with its label and pointer. The four apps come in from the right side by side, close behind it, and land together at 1.23 s, on a beat of the music. Some window is on screen all through the change. Herdr leaves the frame because beat 12 shows other apps, and shrinking it into the terminal's column would read as one app turning into another.
 
 Reasons for beat 7: viewers have never seen the inbox, and beats 1 to 6 already show Herdr with a chat in it. So the pane has to be the thing that changes on screen. It arrives on its own, carries its name, and receives the amber mark viewers learned in beats 2 and 3 as "a question you'd miss".
 
 ## The side-by-side beat
 
-Three columns, left to right: Claude Code in Terminal, the Claude app, Codex in the ChatGPT app. A label above each column names its app, and stays there until the end card starts. All three show the same rows, and every click lands on the same frame in all three.
+Four columns, left to right: Claude Code in Ghostty, the Claude app, Codex in the ChatGPT app and Antigravity. A label above each column names its app, and stays there until the end card starts. All four show the same rows, and every click's result shows at the same moment in all four. Each window is about as wide as it is tall, so a column 480 px wide is filled with rows to the bottom of the frame.
 
-Reason for this order: it moves from the most familiar host to the newest, and puts the two Claude apps next to each other, so the step from terminal to desktop reads as one product in two forms.
+Reason for this order: it moves from the most familiar host to the newest, and puts the two Claude apps next to each other, so the step from terminal to desktop reads as one product in two forms. Pete picked four columns from mocks when Antigravity joined.
 
 | Time in beat | Picture |
 | --- | --- |
-| 0–2 s | Herdr's window from beat 11 leaves to the left, and the three apps slide in together right behind it. Each window is whole, so the viewer recognizes each app by its chrome. |
+| 0–2 s | Herdr's window from beat 11 leaves to the left, and the four apps slide in together right behind it. Each window is whole, so the viewer recognizes each app by its chrome. |
 | 2–4 s | Each column pushes in to its inbox. The columns appear left to right, 0.3 s apart. |
-| 4.3–5.8 s | All three answer the same question with a click on the same frame. The terminal draws the ✓ row in monospace. The desktop app draws it beside native buttons. Codex animates the row closed. In all three the next row opens. |
-| 5.8–7.2 s | A click on Finds in all three. It opens the same finding in each. |
-| 7.2–14 s | A click back on Asks at 7.2 s, a click on the same task at 8 s, and a click on Done at 8.9 s. The pointer then fades out in place. The caption comes in at 10 s, under the middle column. Undo drains in each, drawn the way that app draws it, and the task leaves. |
-| 14–15.2 s | Hold on the three settled lists. |
+| 4.3–5.8 s | All four answer the same question at the same moment. The answered row folds to its title, "Sending: Pinch" and Cancel, and stays that way through the next clicks. In all four the next row opens. |
+| 5.8–7.2 s | A click on Finds in all four. It opens the same finding in each. |
+| 7.2–14 s | A click back on Asks at 7.2 s, a click on the same task at 8 s, and a click on Done at 8.9 s. The pointer then fades out in place. The caption comes in at 10 s, centered at the bottom. Undo drains in each, drawn the way that app draws it, and the task leaves. |
+| 14–15.2 s | Hold on the four settled lists. |
 | 15.2–16 s | The rows dim and blur as the end card's streams pull out of them. |
 
-What the viewer should take from it: the same rows, in the same order, with the same actions and the same results. Only the drawing differs, and each one matches its app: monospace in the terminal, native buttons in the desktop app, a web panel with motion in Codex.
+What the viewer should take from it: the same rows, in the same order, with the same actions and the same results. Only the drawing differs, and each one matches its app: monospace in the terminal, native buttons in the desktop app, a web panel with motion in Codex and Antigravity.

@@ -16,15 +16,15 @@ const still = (look: ColumnLook, state: string) => `launch/stills/${look}/${stat
 
 /** Where each app's click lands in beat 12, in VM screen points, by the still the click leads to. */
 const CLICKS: Record<ColumnLook, Record<string, Point>> = {
-  terminal: { answered: [646, 336], findings: [792, 97], back: [701, 97], 'task-open': [720, 502], done: [830, 488] },
-  desktop: { answered: [627, 338], findings: [772, 101], back: [662, 101], 'task-open': [690, 432], done: [715, 418] },
-  codex: { answered: [640, 328], findings: [692, 99], back: [614, 99], 'task-open': [700, 421], done: [725, 400] },
+  terminal: { answered: [744, 258], findings: [806, 93], back: [718, 93], 'task-open': [760, 692], done: [835, 603] },
+  desktop: { answered: [712, 310], findings: [802, 101], back: [698, 101], 'task-open': [753, 765], done: [776, 610] },
+  codex: { answered: [643, 276], findings: [691, 100], back: [616, 100], 'task-open': [680, 684], done: [721, 552] },
   antigravity: {
-    answered: [640, 328],
-    findings: [692, 99],
-    back: [614, 99],
-    'task-open': [700, 421],
-    done: [725, 400],
+    answered: [650, 270],
+    findings: [699, 93],
+    back: [622, 93],
+    'task-open': [687, 678],
+    done: [727, 546],
   },
 }
 
@@ -38,10 +38,10 @@ const AWAY: Record<ColumnLook, Point> = {
 
 /** Seconds from a click until each app shows its result in the VM, by the still it leads to, measured from takes. */
 const LEADS: Record<ColumnLook, Record<string, number>> = {
-  terminal: { answered: 0.32, findings: 0.23, back: 0.21, 'task-open': 0.21, done: 0.26 },
-  desktop: { answered: 0.27, findings: 0.19, back: 0.17, 'task-open': 0.18, done: 0.3 },
-  codex: { answered: 0.15, findings: 0.16, back: 0.15, 'task-open': 0.16, done: 0.2 },
-  antigravity: { answered: 0.15, findings: 0.16, back: 0.15, 'task-open': 0.16, done: 0.2 },
+  terminal: { answered: 0.24, findings: 0.2, back: 0.29, 'task-open': 0.25, done: 0.25 },
+  desktop: { answered: 0.18, findings: 0.18, back: 0.16, 'task-open': 0.25, done: 0.24 },
+  codex: { answered: 0.24, findings: 0.24, back: 0.18, 'task-open': 0.25, done: 0.31 },
+  antigravity: { answered: 0.24, findings: 0.24, back: 0.18, 'task-open': 0.25, done: 0.31 },
 }
 const DEFAULT_LEAD = 0.1
 
@@ -92,7 +92,7 @@ export function sideBySide(): SideBySideBeat {
     { ...clicked(look, 'findings', findings), label: 'Finds, which opens "Pinned glances drift in a dim room"' },
     {
       ...clicked(look, 'back', back),
-      label: 'Back on Asks. The answered row has left, and the next question is open',
+      label: 'Back on Asks. The answered row still reads "Sending: Pinch", and the next question is open',
     },
     { ...clicked(look, 'task-open', task), label: 'The task "Put on the glasses and pair them with this Mac" opens' },
     {

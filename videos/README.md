@@ -71,6 +71,7 @@ The launch video's takes were recorded this way, in the `inbox-ui` tart VM. Its 
 - `record/hand.js` runs in the VM and posts each key or click it reads over SSH within a few milliseconds.
 - `record/drive.py <video> <beat> [look] [cut]` records a beat's take and plays its clicks at the timeline's times.
 - `record/act.py <video> <take> <command>` sends commands during a long take and logs each one.
+- `record/tall-sample.mjs <copy>` adds rows to the demo's sample in a copy of the repo, so a tall window is full.
 
 `VM` names the tart VM, `inbox-ui` by default, and `VM_HOST` its SSH address. Set `VM_VNC` to the VM's VNC address to send mouse input that way, which Herdr needs.
 

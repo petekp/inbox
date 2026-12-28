@@ -43,27 +43,27 @@ export const WINDOWS: Record<Look, { width: number; height: number; inbox: Rect;
   },
   terminal: {
     width: 2620,
-    height: 2980,
-    inbox: { x: 1443, y: 74, w: 1108, h: 2700 },
-    rows: { x: 1466, y: 162, w: 1064, h: 2600 },
+    height: 2970,
+    inbox: { x: 1446, y: 77, w: 1158, h: 2725 },
+    rows: { x: 1479, y: 134, w: 1105, h: 2600 },
   },
   desktop: {
     width: 2620,
-    height: 2980,
-    inbox: { x: 1300, y: 115, w: 1300, h: 2855 },
-    rows: { x: 1323, y: 156, w: 1205, h: 2800 },
+    height: 2970,
+    inbox: { x: 1415, y: 115, w: 1203, h: 2850 },
+    rows: { x: 1479, y: 156, w: 1049, h: 2800 },
   },
   codex: {
     width: 2620,
-    height: 2980,
-    inbox: { x: 1300, y: 115, w: 1300, h: 2855 },
-    rows: { x: 1315, y: 148, w: 1246, h: 2820 },
+    height: 2970,
+    inbox: { x: 1274, y: 117, w: 1344, h: 2848 },
+    rows: { x: 1294, y: 148, w: 1267, h: 2820 },
   },
   antigravity: {
     width: 2620,
-    height: 2980,
-    inbox: { x: 1300, y: 100, w: 1310, h: 2870 },
-    rows: { x: 1330, y: 133, w: 1210, h: 2830 },
+    height: 2970,
+    inbox: { x: 1292, y: 103, w: 1307, h: 2845 },
+    rows: { x: 1311, y: 133, w: 1231, h: 2540 },
   },
 }
 
@@ -152,9 +152,10 @@ export type Placed = Beat & { start: number }
  * one of these lines.
  */
 export const ROW_LINES: RowLines = [
-  { from: 90, to: 531, ys: [239, 262, 309, 333, 380, 404, 568, 639, 757] },
-  { from: 704, to: 1104, ys: [232, 273, 315, 451, 490, 532, 587, 611, 653] },
-  { from: 1350, to: 1713, ys: [223, 260, 298, 421, 460, 504, 547, 570, 608] },
+  { from: 89, to: 390, ys: [198, 288, 409, 529, 634, 738, 843] },
+  { from: 533, to: 854, ys: [216, 307, 416, 541, 646, 757, 871] },
+  { from: 1010, to: 1289, ys: [191, 277, 434, 505, 571, 664, 755] },
+  { from: 1494, to: 1776, ys: [191, 278, 436, 508, 573, 668, 760] },
 ]
 
 /**
@@ -398,7 +399,7 @@ function marksOf(placed: Placed[], captions: CaptionSpan[]): Cut['marks'] {
     if (beat.kind === 'side-by-side') {
       marks.push({ at: beat.start + beat.pushInAt + beat.pushInLength / 2, name: `b${beat.number}-pushing-in` })
       marks.push({
-        at: beat.start + beat.pushInAt + 2 * beat.stagger + beat.pushInLength,
+        at: beat.start + beat.pushInAt + (COLUMNS.length - 1) * beat.stagger + beat.pushInLength,
         name: `b${beat.number}-pushed-in`,
       })
     }

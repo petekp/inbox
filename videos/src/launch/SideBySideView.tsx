@@ -68,7 +68,9 @@ export function SideBySideView(props: {
         const margin = window.width * WIDE_MARGIN
         const whole = { x: -margin, y: -margin, w: window.width + 2 * margin, h: window.height + 2 * margin }
         // Each app's rows end at the same width, with the top of its tabs at the same height, so the four line up.
-        const span = window.rows.w / ROWS_SHARE
+        // A window that would end inside its column is drawn a little larger, so its bottom edge stays out of the frame.
+        const toBottom = window.height - WINDOW_CORNER - window.rows.y
+        const span = Math.min(window.rows.w / ROWS_SHARE, (toBottom * width) / (height - ROWS_TOP))
         const rows = {
           x: window.rows.x - (span - window.rows.w) / 2,
           y: window.rows.y - (ROWS_TOP * span) / width,
