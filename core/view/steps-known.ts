@@ -1,17 +1,15 @@
-import type { Child, Dialog, NothingNeeded, Session } from '../../types'
-import { openPrViews, splitLinked } from '../domain/pr-fetch'
-import { isDelegateSettled } from '../domain/status-children'
+import type { Dialog, Session } from '../../types'
+import { splitLinked } from '../domain/pr-fetch'
 import { shownStopOf } from './banners'
 import type { SessionView } from './session-view'
 import type { StepsTeam } from './steps-team'
-import { PR_HIDDEN_FRESH_MS } from './sync-state'
 
 /** What the Status page knows beyond the session's Status. */
 export type StepsKnown = {
   isTurnFresh: boolean
   /** The agent's own dialog that waits on the person, or null. */
   openDialog: Dialog['kind'] | null
-  /** Whether nothing needs the person in the session or in one it runs, by `needsNothing`. */
+  /** Whether nothing needs the person, by `needsNothing`. */
   isNothingNeeded: boolean
 }
 
@@ -21,14 +19,10 @@ type KnownParts = Pick<SessionView, 'sync'> & {
 }
 
 /** Everything in a session that can need the person. */
-type NeedSource = 'asks' | 'dialog' | 'stop' | 'turn' | 'status' | 'prs'
-
-/** Which page says that nothing is needed: the session's own, or the one of the session that runs it. */
-type SaidOn = 'own-page' | 'coordinator-page'
+type NeedSource = 'asks' | 'replies' | 'dialog' | 'stop' | 'turn' | 'status' | 'prs' | 'delegates'
 
 /** Whether every PR the session tracks is merged, closed, or open and read lately. A PR it leaves out is not known. */
-function isEveryPrKnown(s: Session, sync: SessionView['sync'], on: SaidOn): boolean {
-  const reads = on === 'own-page' ? sync.prs : sync.prsWhileHidden
+function isEveryPrKnown(s: Session, sync: SessionView['sync']): boolean {
   const { branchRef, views } = s.prViews
   const { tracked, older } = splitLinked(s.prViews, s.ledger)
   const refs = branchRef === null ? tracked : [...tracked, branchRef]
@@ -36,7 +30,7 @@ function isEveryPrKnown(s: Session, sync: SessionView['sync'], on: SaidOn): bool
     const view = views[ref]
     if (view === undefined || view.error) return false
     const isFinished = view.state !== 'OPEN'
-    const isReadNow = sync.gh.is === 'fresh' && reads[ref]?.is === 'fresh'
+    const isReadNow = sync.gh.is === 'fresh' && sync.prs[ref]?.is === 'fresh'
     return isFinished || isReadNow
   }
 
@@ -44,56 +38,53 @@ function isEveryPrKnown(s: Session, sync: SessionView['sync'], on: SaidOn): bool
 }
 
 /**
- * Whether nothing in the session itself needs the person. "Nothing needs you now" is a promise, so a source counts only
- * once it was read, is current and holds nothing for them. What its delegates hold is not here. A coordinator's page
- * takes PRs read as rarely as a hidden session's are.
+ * Whether the inbox model has read every turn that ended. Until then a question in the last reply is no ask yet. The mod
+ * saves a turn as ended before its reply joins `pending`, so the count of turns read decides too.
  */
-export function needsNothing(s: Session, { sync, needsYou, prs }: KnownParts, on: SaidOn): boolean {
+function isEveryReplyRead({ pending, presence }: Session): boolean {
+  const { isTurnRunning, turnsStarted, turnsApplied } = presence
+  const turnsEnded = isTurnRunning ? turnsStarted - 1 : turnsStarted
+
+  return pending.length === 0 && turnsApplied >= turnsEnded
+}
+
+/**
+ * Whether the session has no delegate and is none. A delegate's questions go to the session that runs it, and one it
+ * only wrote in its reply shows in no inbox, so neither page can say that nothing needs the person.
+ */
+function isWithoutDelegates(s: Session, team: StepsTeam | null): boolean {
+  const hasDelegate = s.ledger.overview?.children.some(c => c.kind === 'delegate') === true
+  const mayRunSessions = team !== null && team.mayRunSessions
+
+  return s.presence.isDelegate === false && !hasDelegate && !mayRunSessions
+}
+
+/**
+ * Whether nothing in the session needs the person. "Nothing needs you now" is a promise, so a source counts only once
+ * it was read, is current and holds nothing for them.
+ */
+function needsNothing(s: Session, { sync, needsYou, prs }: KnownParts, team: StepsTeam | null): boolean {
   const isClear: Record<NeedSource, boolean> = {
     asks: sync.ledger.is === 'fresh' && needsYou.count === 0,
+    replies: isEveryReplyRead(s),
     dialog: sync.openDialog === null,
     stop: shownStopOf(s) === null,
     turn: sync.turn.is === 'fresh',
     status: !s.overviewFailure,
-    prs: prs.count === 0 && isEveryPrKnown(s, sync, on),
+    prs: prs.count === 0 && isEveryPrKnown(s, sync),
+    delegates: isWithoutDelegates(s, team),
   }
 
   return Object.values(isClear).every(Boolean)
 }
 
-const delegatesOf = (s: Session): Child[] => s.ledger.overview?.children.filter(c => c.kind === 'delegate') ?? []
-
-/**
- * What session `s` tells the session that runs it: that nothing in it or in its own delegates needs the person, and
- * until when that holds, or null when it cannot say so. A running turn takes the word back, so that word is never one
- * from before the turn's last reply was read.
- */
-export function nothingNeeded(s: Session, view: KnownParts, now: number): NothingNeeded | null {
-  const delegates = delegatesOf(s)
-  const isClear =
-    !s.presence.isTurnRunning &&
-    needsNothing(s, view, 'coordinator-page') &&
-    delegates.every(c => isDelegateSettled(c, now))
-  if (!isClear) return null
-  const ends = [
-    ...openPrViews(s).map(pr => (pr.fetchedAt ?? 0) + PR_HIDDEN_FRESH_MS),
-    ...delegates.flatMap(c => c.nothingNeeded?.until ?? []),
-  ]
-
-  return { until: ends.length === 0 ? null : Math.min(...ends) }
-}
-
-/**
- * What the page of session `s` knows. `team` is what the sessions it runs hold, or null in a look that does not read
- * them, where each delegate must be settled before the page can say that nothing is needed.
- */
-export function stepsKnown(s: Session, view: KnownParts, now: number, team: StepsTeam | null = null): StepsKnown {
+/** What the page of session `s` knows. `team` is what the sessions it runs hold, or null in a look that does not read them. */
+export function stepsKnown(s: Session, view: KnownParts, team: StepsTeam | null = null): StepsKnown {
   const { sync } = view
-  const areDelegatesClear = team === null ? delegatesOf(s).every(c => isDelegateSettled(c, now)) : team.needsNothing
 
   return {
     isTurnFresh: sync.turn.is === 'fresh',
     openDialog: sync.openDialog,
-    isNothingNeeded: needsNothing(s, view, 'own-page') && areDelegatesClear,
+    isNothingNeeded: needsNothing(s, view, team),
   }
 }

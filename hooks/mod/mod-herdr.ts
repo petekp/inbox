@@ -317,7 +317,7 @@ export async function publishToHerdr(
         ...NO_SYNC_INPUTS,
         isReadFailed: isUnread,
       })
-      const tokens = herdrTokens(session, view, dialogs, now)
+      const tokens = herdrTokens(session.ledger, session.stop, view, dialogs)
 
       return { target, tokens, session: isPublished ? id : null }
     },

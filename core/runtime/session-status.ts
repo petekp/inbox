@@ -260,6 +260,7 @@ export function appliedCatchUp<S extends Session>(
       hasDroppedReply: answer ? false : s.presence.hasDroppedReply,
       failedAttempts: answer ? 0 : s.presence.failedAttempts + 1,
       isConversationUnreadable: false,
+      isDelegate,
       turnsApplied: Math.max(s.presence.turnsApplied, begun.presence.turnsStarted),
     },
   })

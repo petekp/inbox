@@ -2,7 +2,7 @@ import { tintStepsAfter, titleTintEndsAt } from './arrivals'
 import { prMarkId } from './pr-rows'
 import { allRows, type SettledState } from './rows'
 import { PRESS_TIMEOUT_MS, showsRunningMark, type SessionView } from './session-view'
-import { PR_FRESH_MS, PR_HIDDEN_FRESH_MS } from './sync-state'
+import { PR_FRESH_MS } from './sync-state'
 import { isRowTab } from './tabs'
 import {
   earliestOf,
@@ -63,15 +63,11 @@ function frameWakeAt(ui: UiState, view: SessionView, now: number): number | null
   return isRunning ? nextBoundary(now, RUNNING_FRAME_MS) : null
 }
 
-/** When each open PR's read counts as old, which the session's Status page and then its coordinator's no longer go by. */
+/** When each open PR's read counts as old, which the Status page then no longer goes by. */
 const prReadsEndAt = ({ prs, sync }: SessionView): number[] =>
-  prs.drawn.flatMap(({ pr: { ref, state, fetchedAt } }) => {
-    if (state !== 'OPEN' || !fetchedAt) return []
-    return [
-      ...(sync.prs[ref]?.is === 'fresh' ? [fetchedAt + PR_FRESH_MS] : []),
-      ...(sync.prsWhileHidden[ref]?.is === 'fresh' ? [fetchedAt + PR_HIDDEN_FRESH_MS] : []),
-    ]
-  })
+  prs.drawn.flatMap(({ pr }) =>
+    pr.state === 'OPEN' && pr.fetchedAt && sync.prs[pr.ref]?.is === 'fresh' ? [pr.fetchedAt + PR_FRESH_MS] : [],
+  )
 
 /**
  * When the view changes on the clock alone, or the controller has work due, after `now`: every wake but a running-mark
@@ -110,7 +106,6 @@ export function readWakeAt(ui: UiState, view: SessionView, now: number): number 
     ...Object.values(ui.collapses).map(c => c.at + COLLAPSE_WAIT_MS),
     ...ui.demoReplies.map(d => d.dueAt),
     ...prReadsEndAt(view),
-    ...view.sync.delegatesClearUntil,
   ]
 
   return earliestOf(times.filter(t => t !== null && t > now))

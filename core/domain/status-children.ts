@@ -30,19 +30,6 @@ function isFinishedAfter(c: Child, at: number | null): boolean {
   return c.delegateState === 'finished' && isEndedAfter(c, at)
 }
 
-/**
- * Whether delegate `c` holds nothing for the person: it finished and its own inbox says so, or it ended so long ago
- * that `withChild` lets it go. An inbox that was asked and did not say so may hold something, however long ago. One that
- * ended any other way may have been cut off.
- */
-export function isDelegateSettled(c: Child, now: number): boolean {
-  if (c.endedAt === null || c.nothingNeeded === null) return false
-  const until = c.nothingNeeded?.until ?? Infinity
-  const saysNothingNeeded = c.delegateState === 'finished' && c.nothingNeeded !== undefined && now < until
-
-  return saysNothingNeeded || now - c.endedAt >= CHILD_KEPT_MS
-}
-
 /** Whether the page shows `c`: it runs, or it is a delegate that finished after the person last saw it, at `seenAt`. */
 export function isChildShown(c: Child, now: number, seenAt: number | null): boolean {
   return isChildRunning(c, now) || isFinishedAfter(c, seenAt)
@@ -66,9 +53,7 @@ export function withChild(last: SessionStatus | null, c: ChildReport, now: numbe
     const isSubjectWorking = o.subjects.some(s => s.id === known.subjectId && s.status === 'working')
     const subjectId = isGivenNewWork && !isSubjectWorking ? null : known.subjectId
 
-    const { nothingNeeded: _, ...held } = known
-
-    return { ...o, children: kept.map(x => (x === known ? { ...held, ...c, subjectId } : x)) }
+    return { ...o, children: kept.map(x => (x === known ? { ...x, ...c, subjectId } : x)) }
   }
 
   return {

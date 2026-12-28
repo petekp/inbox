@@ -333,7 +333,7 @@ export function tabBlocks(screen: LookScreen, ui: LookUi): Block[] {
 /** The session's view, whose steps on a coordinator's page take in what the sessions it runs hold. */
 function withTeamSteps({ view, session, now, under }: LookScreen): SessionView {
   if (under === null) return view
-  const team = teamUnder(under, session.ledger.overview?.children ?? [], now)
+  const team = teamUnder(under, session.ledger.overview?.children ?? [])
 
   return { ...view, steps: coordinatorSteps(view, session, now, team) }
 }

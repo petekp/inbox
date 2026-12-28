@@ -192,17 +192,13 @@ test('in a Herdr pane, each change reports the tab counts, a stop replaces them 
     inbox: null,
     'inbox-stop': null,
     'inbox-focus': null,
-    'inbox-nothing-needed': null,
     'inbox-needs-you': null,
     'inbox-findings': null,
     'inbox-prs': null,
   }
   await call('session_start', { type: 'session_start' })
   await settle()
-  expect(herdrReports().at(-1)).toEqual({
-    target: 'pane report-metadata p1 --source inbox',
-    tokens: { ...cleared, 'inbox-nothing-needed': 'yes' },
-  })
+  expect(herdrReports().at(-1)).toEqual({ target: 'pane report-metadata p1 --source inbox', tokens: cleared })
 
   await record({ kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] })
   await record({ kind: 'finding', title: 'The retry loop never ends', detail: 'It retries forever on a 401.' })

@@ -1,26 +1,15 @@
-import type { Dialog, NothingNeeded, Session, SessionStatus, StatusHead, Stop } from '../../types'
+import type { Dialog, Ledger, SessionStatus, StatusHead, Stop, Tab } from '../../types'
 import { bandCounts, isMaybeStale } from '../view/band'
 import { MAYBE_STALE_TEXT } from '../view/banners'
-import { delegateRef, hasDelegateToFollow, onceEvery } from '../domain/children'
+import { delegateRef, hasRunningDelegate, onceEvery } from '../domain/children'
 import { delegatesInHc } from './hc-terminals'
-import {
-  COUNT_TOKENS,
-  HOME_LABEL,
-  labelOf,
-  NOTHING_NEEDED_TOKEN,
-  nothingNeededByTokens,
-  nothingNeededText,
-  SESSION_LABEL,
-  STATUS_TOKEN,
-  STOP_TOKEN,
-} from './herdr-labels'
+import { HOME_LABEL, SESSION_LABEL } from './herdr-labels'
 import { sessionFile } from '../view/session-files'
 import { UNSTARTABLE_CODE } from '../domain/gh'
 import type { Run } from '../domain/gh'
 import type { SessionView } from '../view/session-view'
 import { isWaitingRow } from '../view/rows'
 import { dialogTitle } from '../view/dialog-row'
-import { nothingNeeded } from '../view/steps-known'
 import { ROW_TABS } from '../view/tabs'
 import { clipLabel, drawableText } from '../domain/text'
 import { homeFolder, isAbsolutePathOn, joinPath } from '../domain/local-paths'
@@ -32,6 +21,11 @@ import { homeFolder, isAbsolutePathOn, joinPath } from '../domain/local-paths'
  */
 type HerdrTokens = Record<string, string | null>
 
+/** What waits on the person, in one line: a stop, a dialog, the first item's ask, or the session's focus from the Status head. */
+const STATUS_TOKEN = 'inbox'
+
+const STOP_TOKEN = 'inbox-stop'
+
 /**
  * What the session is focused on, from the Status head, whatever waits on the person. No sidebar row needs it: a
  * session that runs this one as a Herdr delegate reads it to name the delegate's row.
@@ -41,12 +35,16 @@ const FOCUS_TOKEN = 'inbox-focus'
 /** The longest token value Herdr takes. */
 const HERDR_VALUE_CHARS = 80
 
+/** Each row tab's token, which holds the tab's count alone, as "2". The README's Herdr config colors each count by its tab. */
+const COUNT_TOKENS: Record<Tab, string> = {
+  needsYou: 'inbox-needs-you',
+  findings: 'inbox-findings',
+  prs: 'inbox-prs',
+}
+
 /** Every token cleared, for a session that ends. */
 export const CLEARED_TOKENS: HerdrTokens = Object.fromEntries(
-  [STATUS_TOKEN, STOP_TOKEN, FOCUS_TOKEN, NOTHING_NEEDED_TOKEN, ...Object.values(COUNT_TOKENS)].map(name => [
-    name,
-    null,
-  ]),
+  [STATUS_TOKEN, STOP_TOKEN, FOCUS_TOKEN, ...Object.values(COUNT_TOKENS)].map(name => [name, null]),
 )
 
 const HERDR_TIMEOUT_MS = 5000
@@ -63,24 +61,18 @@ export type HerdrStatus = 'idle' | 'working' | 'blocked' | 'done' | 'unknown'
 const HERDR_STATUSES: readonly HerdrStatus[] = ['idle', 'working', 'blocked', 'done', 'unknown']
 
 /**
- * What Herdr shows about an agent: what it does, the focus its session publishes if it runs the inbox, and its last note, if Herdr shows one. `nothingNeeded`
- * is its inbox's word that nothing in it needs the person, and missing or null when it does not say so. `isChild` is set for an agent the host knows started under this session, so a running one gets a row when the Status has none.
+ * What Herdr shows about an agent: what it does, the focus its session publishes if it runs the inbox, and its last note, if Herdr shows one. `isChild`
+ * is set for an agent the host knows started under this session, so a running one gets a row when the Status has none.
  */
-export type HerdrAgent = {
-  status: HerdrStatus
-  focus: string | null
-  note?: string | null
-  nothingNeeded?: NothingNeeded | null
-  isChild?: boolean
-}
+export type HerdrAgent = { status: HerdrStatus; focus: string | null; note?: string | null; isChild?: boolean }
 
 /** How often a host asks Herdr about running delegates while its Status shows. */
 export const HERDR_CHECK_MS = 30_000
 
 /**
  * What Herdr shows about each named agent. In a Herdr app terminal it lists the terminal's children through `hc`, every
- * time, since the session may hold none yet. Otherwise it asks Herdr only when `hasDelegateToFollow` says so. Null when
- * it did not ask, or Herdr gave no answer. Herdr finds its session from the pane's environment, not the folder, so the
+ * time, since the session may hold none yet. Otherwise it asks Herdr only while `o` holds a running delegate. Null when
+ * none runs, or Herdr gave no answer. Herdr finds its session from the pane's environment, not the folder, so the
  * command runs in `/`, which always exists.
  */
 export async function delegatesInHerdr(
@@ -94,7 +86,7 @@ export async function delegatesInHerdr(
       run,
       name => o?.children.some(c => c.ref === delegateRef(name) && c.endedAt === null) ?? false,
     )
-  if (!hasDelegateToFollow(o)) return null
+  if (!hasRunningDelegate(o)) return null
   const r = await run(HERDR_AGENT_LIST, { cwd: '/', timeoutMs: HERDR_TIMEOUT_MS })
 
   return r.code === 0 ? herdrAgents(r.stdout) : null
@@ -111,7 +103,6 @@ function herdrAgents(stdout: string): Map<string, HerdrAgent> | null {
       return {
         status: HERDR_STATUSES.find(s => s === a?.agent_status) ?? 'unknown',
         focus: typeof focus === 'string' && focus.trim() ? focus.trim() : null,
-        nothingNeeded: nothingNeededByTokens(a?.tokens ?? {}),
       }
     }
 
@@ -175,8 +166,12 @@ function focusOf(head: StatusHead | null): string | null {
  * stop clears every count: Herdr shortens a token to fit its row, and a 25-column sidebar cuts the stop to "! Signe…"
  * beside two counts.
  */
-export function herdrTokens(s: Session, view: SessionView, dialogs: readonly Dialog[], now: number): HerdrTokens {
-  const { ledger, stop } = s
+export function herdrTokens(
+  ledger: Ledger,
+  stop: Stop | null,
+  view: SessionView,
+  dialogs: readonly Dialog[],
+): HerdrTokens {
   const input: StatusInput = {
     firstAsk: [...view.needsYou.questions, ...view.needsYou.tasks].find(isWaitingRow)?.title ?? null,
     asks: view.needsYou.count,
@@ -195,7 +190,6 @@ export function herdrTokens(s: Session, view: SessionView, dialogs: readonly Dia
     [STATUS_TOKEN]: statusLine(stop, dialogs, input) || null,
     [STOP_TOKEN]: stop ? stopLine(stop) : null,
     [FOCUS_TOKEN]: focus,
-    [NOTHING_NEEDED_TOKEN]: nothingNeededText(dialogs.length > 0 ? null : nothingNeeded(s, view, now)),
     ...Object.fromEntries(counts),
   }
 }
@@ -394,7 +388,12 @@ export function herdrTarget(env: Readonly<Record<string, string | undefined>>): 
  * `inbox-` becomes `inbox.`, as in `inbox.needs-you`. An empty value removes its label.
  */
 export function herdrLabels(tokens: HerdrTokens): Record<string, string> {
-  return Object.fromEntries(Object.entries(tokens).map(([name, value]) => [labelOf(name), value ?? '']))
+  return Object.fromEntries(
+    Object.entries(tokens).map(([name, value]) => [
+      name === STATUS_TOKEN ? 'inbox.status' : name.replace(/^inbox-/, 'inbox.'),
+      value ?? '',
+    ]),
+  )
 }
 
 /** The format of the session file a host publishes and of the press file the Herdr look writes. */

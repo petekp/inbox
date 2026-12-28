@@ -43,8 +43,6 @@ export type RunSession = {
   /** Its agent works, and nothing in it waits on the person. */
   isRunning: boolean
   isEnded: boolean
-  /** It says that nothing in it needs the person, and each delegate in its Status is a session of the page. */
-  needsNothing: boolean
   under: RunSession[]
 }
 
@@ -131,9 +129,6 @@ export function coordinatorPage(
     opens: a.opens === rootKey ? null : a.opens,
   }))
 
-  const isDelegateRead = (host: string, ref: string | undefined) =>
-    ref !== undefined && nodes.has(sessionOfHelper(ref, host, view.terminals) ?? '')
-
   const byName = (a: RunSession, b: RunSession) =>
     a.name.localeCompare(b.name) || a.sessionKey.localeCompare(b.sessionKey)
   /** `above` names the sessions that lead down to this one, the coordinator's own first. */
@@ -145,8 +140,6 @@ export function coordinatorPage(
       name: nameUnderSession(name, above),
       isRunning: sessionMark(node).isRunning && !holders.has(node.sessionKey),
       isEnded,
-      needsNothing:
-        node.needsNothing && node.delegates.every(d => d.isSettled === true || isDelegateRead(node.host, d.ref)),
       under: isEnded ? [] : runBy(node).map(under => runSessionOf(under, [...above, name])),
     }
   }

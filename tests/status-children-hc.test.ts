@@ -2,14 +2,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { delegatesRan, delegatesSettled, delegatesStarted } from '../core/domain/children'
-import {
-  childEnded,
-  isDelegateSettled,
-  lookEnded,
-  lookStarted,
-  LOOK_MIN_MS,
-  withChild,
-} from '../core/domain/status-children'
+import { childEnded, lookEnded, lookStarted, LOOK_MIN_MS, withChild } from '../core/domain/status-children'
 import { startHerdrFile } from '../core/remote/herdr-app'
 import type { HerdrFileHost } from '../core/remote/herdr-app'
 import { delegatesInHerdr, HERDR_FORMAT, herdrTarget } from '../core/remote/herdr'
@@ -80,40 +73,6 @@ test('a delegate listed under an hc terminal ends finished once hc shows it read
   expect(done!.children.map(c => [c.endedAt !== null, c.delegateState])).toEqual([[true, 'finished']])
   const again = await at(done, 'working', 50 * MIN)
   expect(again!.children.map(c => [c.endedAt === null, c.delegateState])).toEqual([[true, 'working']])
-})
-
-test('a finished delegate is settled only while Herdr shows it ready and its own inbox says that nothing needs the person, in an hc label or a Herdr pane token', async () => {
-  const o = delegatesStarted(after(null, 'NEW: working | Export | layout next', 10), 'herdr agent start pdf', 20)
-  const inPane = (agent_status: string, tokens: object): Run => {
-    const stdout = JSON.stringify({ result: { agents: [{ name: 'pdf', agent_status, tokens }] } })
-
-    return async () => ({ code: 0, stdout, stderr: '' })
-  }
-  const inTerminal = (state: string, labels: object) => hcList([agent('t1', state, { name: 'pdf', labels })])
-  for (const [target, listed, name] of [
-    [null, inPane, 'inbox-nothing-needed'],
-    [HC_TARGET, inTerminal, 'inbox.nothing-needed'],
-  ] as const) {
-    const at = async (x: SessionStatus | null, run: Run, now: number) => {
-      const agents = await delegatesInHerdr(x, run, target)
-      if (!agents) throw new Error('Herdr was not asked')
-      return delegatesSettled(x, agents, now)
-    }
-    const working = await at(o, listed('working', { [name]: 'yes' }), 30 * MIN)
-    const isSettledAfter = async (status: string, value: string | null) => {
-      const x = await at(working, listed('idle', { [name]: 'yes' }), 40 * MIN)
-      const [c] = (await at(x, listed(status, value === null ? {} : { [name]: value }), 50 * MIN))?.children ?? []
-      return c !== undefined && c.id === working?.children[0]?.id && isDelegateSettled(c, 50 * MIN)
-    }
-
-    expect(await isSettledAfter('idle', 'yes')).toBe(true)
-    expect(await isSettledAfter('idle', `until ${51 * MIN}`)).toBe(true)
-    expect(await isSettledAfter('idle', `until ${50 * MIN}`)).toBe(false)
-    expect(await isSettledAfter('idle', null)).toBe(false)
-    expect(await isSettledAfter('idle', 'soon')).toBe(false)
-    expect(await isSettledAfter('working', 'yes')).toBe(false)
-    expect(await isSettledAfter('blocked', 'yes')).toBe(false)
-  }
 })
 
 test('a wait on a delegate that ended keeps its link whatever its subject says, and a new prompt keeps it only while its subject is working', () => {

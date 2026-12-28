@@ -149,7 +149,7 @@ export function herdrPublisher<S extends ReportedSession>(
       const isFirstAsk = host.opensPanelAtFirstAsk === true && isPublished && !s.herdrPanelOpened && hasWaitingAsk
       if (isFirstAsk) await host.save(id, saved => ({ ...saved, herdrPanelOpened: true }))
       isPanelDue = isFirstAsk && !isShown
-      const tokens = herdrTokens(s, view, host.dialogs(s), at)
+      const tokens = herdrTokens(s.ledger, s.stop, view, host.dialogs(s))
       const r = { target, tokens, session: isPublished ? id : null, seq }
       const key = herdrReportKey(r)
       if (key === s.herdrReport?.key) return

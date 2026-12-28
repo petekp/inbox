@@ -21,8 +21,6 @@ import { threadSentIn } from '../view/pr-rows'
 import type { RowView } from '../view/rows'
 import type { SessionView } from '../view/session-view'
 import { heldWorkOf } from '../view/status-goal-page'
-import { needsNothing } from '../view/steps-known'
-import { isDelegateSettled } from '../domain/status-children'
 import type { Session } from '../../types'
 
 type SummaryInput = {
@@ -175,17 +173,16 @@ function latestOutcomes(
 }
 const MAX_SUMMARY_DELEGATES = 12
 
-const delegatesOf = (s: Session) => (s.ledger.overview?.children ?? []).filter(c => c.kind === 'delegate')
-
 /** The session's helpers, up to `MAX_SUMMARY_DELEGATES`. Past that many, finished ones go first and blocked ones last. */
-function toSummaryDelegates(s: Session, now: number): SummaryDelegate[] {
-  const all = delegatesOf(s).map((c): SummaryDelegate => ({
-    name: c.name,
-    status: c.endedAt !== null ? 'finished' : (c.delegateState ?? 'working'),
-    summary: c.summary ? cutSummaryText(c.summary, 100) : null,
-    ref: c.ref,
-    ...(isDelegateSettled(c, now) ? { isSettled: true as const } : {}),
-  }))
+function toSummaryDelegates(s: Session): SummaryDelegate[] {
+  const all = (s.ledger.overview?.children ?? [])
+    .filter(c => c.kind === 'delegate')
+    .map((c): SummaryDelegate => ({
+      name: c.name,
+      status: c.endedAt !== null ? 'finished' : (c.delegateState ?? 'working'),
+      summary: c.summary ? cutSummaryText(c.summary, 100) : null,
+      ref: c.ref,
+    }))
   const inStatus = (is: (status: SummaryDelegate['status']) => boolean) => all.filter(d => is(d.status))
   const byNeed = [
     ...inStatus(s => s === 'blocked'),
@@ -268,7 +265,7 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
 
   const prs = view.prs.drawn.filter(d => d.state.is === 'open').map(d => toSummaryPr(s, view, input.agent, d))
 
-  const delegates = toSummaryDelegates(s, input.writtenAt)
+  const delegates = toSummaryDelegates(s)
   const inferredRole: SessionRole =
     input.role ?? (delegates.length > 0 ? 'coordinator' : input.nativeParentKey ? 'delegate' : 'standalone')
 
@@ -283,11 +280,6 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     : null
 
   const pressOutcomes = latestOutcomes(input.pressOutcomes, 16)
-  const isReachable = state !== 'unreachable' && !input.unreachableSince
-  const unsettled = delegatesOf(s).filter(c => !isDelegateSettled(c, input.writtenAt))
-  const isEveryUnsettledListed = delegates.filter(d => !d.isSettled).length === unsettled.length
-  const isNothingNeeded =
-    isReachable && isEveryUnsettledListed && asks.length === 0 && needsNothing(s, view, 'coordinator-page')
 
   return {
     format: 1,
@@ -319,7 +311,6 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     findings,
     prs,
     delegates,
-    ...(isNothingNeeded ? { needsNothing: true as const } : {}),
     ...(input.role === 'coordinator' ? { hasCoordinatorLabel: true as const } : {}),
     unreachableSince: input.unreachableSince ?? null,
     unreachableWhy: input.unreachableWhy ?? null,
