@@ -1,4 +1,5 @@
-import { inferTerminalRole, type SessionRole } from '../domain/session-tree'
+import { inferTerminalRole } from '../domain/session-role'
+import type { SessionRole } from '../domain/session-tree'
 
 /**
  * What a Herdr app terminal says about the session that coordinates it. `labels` are the `inbox.parent` and then the
