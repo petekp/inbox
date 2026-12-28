@@ -32,6 +32,10 @@
 
 set -eu
 
+# A computer can hold a script that says when a full run may not start, such as while someone works on it.
+guard=$HOME/.agents/scripts/before-full-tests
+if [ -x "$guard" ]; then "$guard" || exit; fi
+
 DIR=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 TOOLS="$DIR/node_modules/.bin"
 if [ ! -x "$TOOLS/prettier" ] || [ ! -x "$TOOLS/tsc" ] || [ ! -x "$TOOLS/esbuild" ]; then
