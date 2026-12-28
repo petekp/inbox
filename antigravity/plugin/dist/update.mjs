@@ -6900,6 +6900,7 @@ function workCountText(m, o) {
   const isUnsaid = isOpen(m) && m.text.trim() === "" && done < work.length;
   return isUnsaid ? `${done} of ${work.length} done` : null;
 }
+var reachesMilestone = (o, links, id) => links.some((link2) => link2 === id || o.serves[link2] === id);
 function heldWorkOf(o, askId) {
   const links = o?.askSubjects[askId];
   if (!o || !links?.length) return [];
@@ -6915,10 +6916,7 @@ function milestoneRow(step, o, items, heldWork, isTurnRunning) {
   const isOpen2 = isOpen(m);
   const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => to === m.id ? [id] : []));
   const openServing = new Set(o.subjects.filter((s) => servingIds.has(s.id) && isOpen(s)).map((s) => s.id));
-  const holds = items.filter((i) => {
-    const to = o.askSubjects[i.id] ?? [];
-    return to.some((id) => id === m.id || servingIds.has(id));
-  });
+  const holds = items.filter((i) => reachesMilestone(o, o.askSubjects[i.id] ?? [], m.id));
   const isHeld = isOpen2 && holds.length > 0;
   const ownHolds = holds.filter((i) => {
     const owners = heldWork.get(i.id) ?? [];
@@ -7146,7 +7144,7 @@ function inboxView({
     closedAs: "handled",
     ...last.reply !== void 0 ? { reply: last.reply } : {}
   });
-  const stateOf2 = (id) => {
+  const stateOf = (id) => {
     const last = lastActions[id];
     const finding = last?.action === "address" ? placed.findings.find((f) => f.id === id) : void 0;
     const pressedLabel = finding ? fixLabel(finding) : last?.text;
@@ -7177,7 +7175,7 @@ function inboxView({
     return isHandedOff(last, turns) ? { is: "handedOff" } : { is: "open" };
   };
   const rowOf = (row) => {
-    const state = stateOf2(row.id);
+    const state = stateOf(row.id);
     const last = lastThere(lastActions[row.id], row);
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt);
     const actions2 = actionsOf(
@@ -7447,14 +7445,14 @@ function milestoneAsSubject(m, subjectRows, rest = [], others = []) {
 }
 
 // ../core/view/goal-bar.ts
-var stateOf = (m) => m.place === "done" ? "done" : m.place === "now" ? "under-way" : "to-come";
+var segmentStateOf = (m) => m.place === "done" ? "done" : m.place === "now" ? "under-way" : "to-come";
 var heldTone = (m) => m.tone === "needsYou" || m.tone === "tasks" ? m.tone : null;
 function goalBar(milestones, isMet) {
   const kept2 = milestones.filter((m) => m.place !== "dropped");
   if (kept2.length === 0) return null;
   const done = kept2.filter((m) => m.place === "done").length;
   return {
-    segments: kept2.map((m) => ({ state: stateOf(m), tone: isMet ? "success" : heldTone(m) })),
+    segments: kept2.map((m) => ({ state: segmentStateOf(m), tone: isMet ? "success" : heldTone(m) })),
     slots: Math.max(MILESTONES_MAX, kept2.length),
     label: `${done} of ${kept2.length} ${kept2.length === 1 ? "step" : "steps"} done`
   };
@@ -8533,6 +8531,20 @@ function takesRemoteResume(s, remoteActions = []) {
   return resumableStop(s) !== null && remoteActions.includes(s.stop === null ? RESUME_LOST_TURN : "resume");
 }
 
+// ../core/remote/summary-steps.ts
+var MAX_STEP_NAME = 80;
+function stepLinksOf(s) {
+  const { overview, items } = s.ledger;
+  const { goal } = goalPage(overview, items, s.presence.isTurnRunning);
+  const steps2 = (goal?.milestones ?? []).filter((m) => m.place !== "dropped").map((m) => ({ id: m.id, name: clipLabel(m.name.trim(), MAX_STEP_NAME), state: segmentStateOf(m) }));
+  const linkedTo = (links) => overview ? steps2.filter((step) => step.state !== "done" && reachesMilestone(overview, links, step.id)).map((step) => step.id) : [];
+  return {
+    steps: steps2,
+    heldUpBy: (askId) => linkedTo(overview?.askSubjects[askId] ?? []),
+    servedBy: ({ subjectId }) => subjectId === null ? null : linkedTo([subjectId])[0] ?? null
+  };
+}
+
 // ../core/remote/summary.ts
 function cutSummaryText(text3, max = 140) {
   return clipLabel(text3.replace(/\s+/g, " ").trim(), max);
@@ -8561,7 +8573,7 @@ function toOptionDescriptions(options, descriptions) {
   });
   return noted.length > 0 ? Object.fromEntries(noted) : null;
 }
-function toSummaryAsk(s, row, view, openDialog) {
+function toSummaryAsk(s, row, view, openDialog, links) {
   const item = row.item;
   const isDialog = row.type === "dialog";
   const underAsk = item?.context ?? item?.instructions ?? (isDialog ? row.contextLine : null);
@@ -8585,6 +8597,7 @@ function toSummaryAsk(s, row, view, openDialog) {
     desktopOnly,
     at: isDialog ? row.at ?? 0 : row.at ?? s.presence.lastReplyAt ?? 0,
     holdsUp: holdsUpSubjectsOf(s, row.id),
+    steps: links.heldUpBy(row.id),
     actions: row.actions.map((a) => a.label).slice(0, 6),
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...feedback ? { feedback } : {}
@@ -8657,12 +8670,15 @@ function latestOutcomes(outcomes, max = 16) {
   return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max));
 }
 var MAX_SUMMARY_DELEGATES = 12;
-function toSummaryDelegates(s) {
+function toSummaryDelegates(s, links) {
   const all = (s.ledger.overview?.children ?? []).filter((c) => c.kind === "delegate").map((c) => ({
     name: c.name,
     status: c.endedAt !== null ? "finished" : c.delegateState ?? "working",
     summary: c.summary ? cutSummaryText(c.summary, 100) : null,
-    ref: c.ref
+    ref: c.ref,
+    step: links.servedBy(c),
+    since: Math.max(c.startedAt, c.movedAt ?? -Infinity),
+    endedAt: c.endedAt
   }));
   const inStatus = (is) => all.filter((d) => is(d.status));
   const byNeed = [
@@ -8687,6 +8703,7 @@ function summaryStop(s) {
 function sessionSummaryOf(input) {
   const { session: s } = input;
   const view = withOpenDialog(input.view, input.openDialog ?? null, input.agent);
+  const links = stepLinksOf(s);
   const asks = [];
   const stop = summaryStop(s);
   if (stop) {
@@ -8704,6 +8721,7 @@ function sessionSummaryOf(input) {
       desktopOnly: false,
       at: stop.at,
       holdsUp: [],
+      steps: [],
       actions: canResume ? ["Resume"] : [],
       rowVersion: view.drawnVersions.rows.session ?? null,
       ...stop.kind === void 0 ? {} : { stopKind: stop.kind },
@@ -8714,11 +8732,11 @@ function sessionSummaryOf(input) {
       } : null
     });
   }
-  for (const r of openAskRows(view)) asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
+  for (const r of openAskRows(view)) asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null, links));
   const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s)).filter((f) => f !== null);
   const handedOff = toSummaryHandedOff(s, new Set([...asks, ...findings].map((row) => row.id)));
   const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
-  const delegates = toSummaryDelegates(s);
+  const delegates = toSummaryDelegates(s, links);
   const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : input.nativeParentKey ? "delegate" : "standalone");
   const state = input.state ?? (stop ? "stopped" : asks.length > 0 ? "waiting" : s.presence.isTurnRunning ? "running" : "idle");
   const head = view.statusPage.head ? {
@@ -8735,6 +8753,7 @@ function sessionSummaryOf(input) {
     host: input.host,
     name: cutSummaryText(input.name, 80),
     project: input.project,
+    repo: s.place?.repo ?? null,
     agent: input.agent,
     role: inferredRole,
     explicitParentKey: input.explicitParentKey ?? null,
@@ -8743,6 +8762,7 @@ function sessionSummaryOf(input) {
     writtenAt: input.writtenAt,
     pid: input.pid ?? null,
     goal: s.ledger.overview?.goal?.text ? cutSummaryText(s.ledger.overview.goal.text, 120) : null,
+    steps: links.steps,
     head,
     isTurnRunning: s.presence.isTurnRunning,
     isStopped: stop !== null,
