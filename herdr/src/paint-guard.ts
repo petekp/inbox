@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { ANSWER_REACH_PT, CONTROL_REACH_PT, TEXT_PILL_PAD_X_PT } from '../../core/view/layout'
+import { CONTROL_REACH_PT, TEXT_PILL_PAD_X_PT } from '../../core/view/layout'
 import type { Button } from './blocks'
 import type { Paint } from './paint-theme'
 
@@ -60,10 +60,6 @@ export const buttonGuardEl = (
 
   return guardBox(box, el, { ...sideReach(b), y: reachY }, p, isInert)
 }
-
-/** An answer's guard, which reaches further above and below, to meet the next answer's. */
-export const answerGuardEl = (el: Element, b: Button, p: Paint, isInert: boolean, isWrapping: boolean) =>
-  buttonGuardEl(el, b, p, isInert, isWrapping, ANSWER_REACH_PT)
 
 /**
  * The guards above and below the follow-ups' group, as strips over its top and bottom edges. Its lines touch, so a

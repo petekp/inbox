@@ -12,8 +12,19 @@ export type RowCase = {
   notes: boolean
   reason: boolean
   file: boolean
+  results: boolean
   typing: boolean
   feedback: FeedbackPlace
+}
+
+export const baseIdOf = ({ kind, results }: Pick<RowCase, 'kind' | 'results'>): string =>
+  kind === 'question' ? 'd12' : kind === 'finding' ? 'd23' : results ? 'd16' : 'd14'
+
+export function baseOf(c: Pick<RowCase, 'kind' | 'results'>, rows: RowView[]): RowView {
+  const base = rows.find(r => r.id === baseIdOf(c))
+  if (!base) throw new Error(`the demo has no row ${baseIdOf(c)}`)
+
+  return base
 }
 
 const BOTH = [false, true] as const
@@ -21,11 +32,11 @@ const PLACES: FeedbackPlace[] = ['none', 'above', 'under']
 
 const OPTIONAL: Record<RowKind, (keyof RowCase)[]> = {
   question: ['holdsUp', 'context', 'notes', 'reason', 'typing'],
-  task: ['holdsUp', 'context', 'typing'],
+  task: ['holdsUp', 'context', 'results', 'typing'],
   finding: ['file', 'typing'],
 }
 
-const OFF = { holdsUp: false, context: false, notes: false, reason: false, file: false, typing: false }
+const OFF = { holdsUp: false, context: false, notes: false, reason: false, file: false, results: false, typing: false }
 
 export function rowCases(kinds: RowKind[] = ['question', 'task', 'finding']): RowCase[] {
   return kinds.flatMap(kind => {
@@ -44,7 +55,7 @@ export const caseName = (c: RowCase): string =>
   [
     c.kind,
     c.isWide ? 'wide' : 'narrow',
-    ...(['holdsUp', 'context', 'notes', 'reason', 'file', 'typing'] as const).filter(f => c[f]),
+    ...(['holdsUp', 'context', 'notes', 'reason', 'file', 'results', 'typing'] as const).filter(f => c[f]),
     c.feedback === 'none' ? null : `feedback ${c.feedback}`,
   ]
     .filter(Boolean)

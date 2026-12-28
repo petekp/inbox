@@ -2,11 +2,11 @@ import type { UiPressArgument } from 'claude-code'
 
 import type { PressKind } from '../../types'
 import { rowKeyPlan } from '../../core/view/action-plan'
-import type { AnswerRow, PlannedKey, PlannedOption } from '../../core/view/action-plan'
+import type { PlannedKey, PlannedOption } from '../../core/view/action-plan'
 import { ACTION_GLYPHS } from './pane-keys'
-import type { KeyAction, PressVia } from './pane-keys'
+import type { KeyAction, PressVia, RowKeyActions } from './pane-keys'
 import type { RowPress } from '../../core/domain/presses'
-import type { RowView } from '../../core/view/rows'
+import type { ActionIcon, RowView } from '../../core/view/rows'
 
 /** What a row's key actions do when pressed; the mod's engine supplies each. */
 type RowKeyEffects = {
@@ -16,11 +16,13 @@ type RowKeyEffects = {
   showAllOptions: (id: string) => void
 }
 
-export function rowKeyActions(
-  fx: RowKeyEffects,
-  r: RowView,
-  isAllShown: boolean,
-): { options: KeyAction[]; keys: KeyAction[]; more: KeyAction[]; answerRow: AnswerRow | null } {
+const iconFields = (icon: ActionIcon | undefined): Pick<KeyAction, 'icon' | 'opens'> => {
+  const glyph = icon && ACTION_GLYPHS[icon]
+
+  return { ...(glyph ? { icon: glyph } : {}), ...(icon === 'open' ? { opens: true } : {}) }
+}
+
+export function rowKeyActions(fx: RowKeyEffects, r: RowView, isAllShown: boolean): RowKeyActions {
   const { id, item, finding } = r
   const keyAction = (k: PlannedKey): KeyAction => {
     switch (k.slot) {
@@ -44,7 +46,6 @@ export function rowKeyActions(
       case 'choice': {
         const { action: a, hotkey } = k
         const p = a.press
-        const icon = a.icon && ACTION_GLYPHS[a.icon]
         return {
           label: a.label,
           kind: a.kind,
@@ -52,14 +53,14 @@ export function rowKeyActions(
           isOut: a.isOut,
           ...(hotkey ? { hotkey } : {}),
           onPress: (press: UiPressArgument) => fx.runPress(p, press, a.kind),
-          ...(icon ? { icon } : {}),
+          ...iconFields(a.icon),
           key: p.action === 'step' ? `help-${id}-${p.step}` : `result-${id}-${(item?.options ?? []).indexOf(p.option)}`,
         }
       }
       case 'action': {
         const { action: a, hotkey } = k
         const p = a.press
-        const presentation = { emphasis: a.emphasis, isOut: a.isOut }
+        const presentation = { emphasis: a.emphasis, isOut: a.isOut, ...iconFields(a.icon) }
         if (p.action === 'type')
           return {
             label: a.label,
@@ -89,7 +90,7 @@ export function rowKeyActions(
       }
     }
   }
-  const { options, keys, more, answerRow } = rowKeyPlan(r, isAllShown)
+  const { options, results, keys, more, answerRow, connector } = rowKeyPlan(r, isAllShown)
 
   const answerAction = ({ action: a, note, hotkey }: PlannedOption): KeyAction => ({
     label: a.label,
@@ -105,8 +106,10 @@ export function rowKeyActions(
 
   return {
     options: options.map(answerAction),
+    results: results.map(keyAction),
     keys: keys.map(keyAction),
     more: more.map(keyAction),
     answerRow,
+    connector,
   }
 }

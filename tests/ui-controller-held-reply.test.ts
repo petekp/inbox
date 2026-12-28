@@ -1,6 +1,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { rowKeyPlan } from '../core/view/action-plan'
 import { FOLD_QUIET_MS } from '../core/view/timing'
 import { restoredUi } from '../core/view/ui-controller'
 import { allRows } from '../core/view/rows'
@@ -41,6 +42,22 @@ test('a row whose field the person closed with a draft keeps the cursor when the
   expect(run.ui.heldClose.needsYou).toBeUndefined()
   expect(run.commands.filter(c => c.kind === 'reveal')).toEqual([])
   expect(rowState(CLOSED, run.ui, LATER, 'i2')).toMatchObject({ is: 'held', label: 'Handled · Your draft is kept' })
+})
+
+test('a row held under its open field keeps the connector its answers had, and a row with no answers stays without one', () => {
+  const kept = [['Node', 'Deno'], []].map(options => {
+    const asked = sessionWith({ items: [{ ...question('i1'), options }] })
+    const { ui } = send(openOn(asked).ui, asked, { type: 'open-field', id: 'i1' }, T0 + 10)
+    const closed = closedByAgent(asked, 'i1', LATER)
+    const row = allRows(viewOf(closed, read(ui, closed, LATER).ui, LATER)).find(r => r.id === 'i1')
+    if (!row) throw new Error('the held row is drawn')
+
+    return [row.state.is, rowKeyPlan(row, false).connector]
+  })
+  expect(kept).toEqual([
+    ['held', 'answers'],
+    ['held', null],
+  ])
 })
 
 test('a new ask takes the cursor from a held row, which stays held with its draft, across a reload too, until the person picks it again', () => {

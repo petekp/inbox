@@ -308,7 +308,10 @@ test('tasks with result options project result buttons in shared order without D
   const allowed = new Map<string, { press: RowPress; disabled: boolean }>()
   const groups = projectRowGroups(binding, view, new Map([[task.id, await remoteRowDigest(state, task.id)]]), allowed)
   const row = groups.askGroups.flatMap(group => group.rows).find(r => r.id === task.id)!
-  expect(row.options).toEqual([])
+  expect(row.hasTree).toBe(true)
+  const results = row.options.map(option => option.label)
+  expect(results.slice(-2)).toEqual(['Hola', 'Hello'])
+  expect(row.options.map(option => option.button)).toEqual(row.shownActions.slice(0, results.length))
   const labels = row.shownActions.map(action => action.label)
   expect(labels.indexOf('Hola')).toBeGreaterThanOrEqual(0)
   expect(labels.indexOf('Hello')).toBe(labels.indexOf('Hola') + 1)

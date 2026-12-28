@@ -13,7 +13,7 @@ import type { TabsProps } from '../hooks/pane/tabs-client'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { inboxView, perTurnStatus } from '../core/view/view'
 import { NO_SESSION_PRS } from '../core/domain/help-steps'
-import { caseName, rowCases } from './row-part-cases'
+import { baseIdOf, caseName, rowCases } from './row-part-cases'
 import type { RowCase, RowKind } from './row-part-cases'
 import { w, world } from './hooks-world'
 import { click, PANE } from './hooks-helpers'
@@ -23,7 +23,6 @@ type Look = 'desktop' | 'terminal'
 type Seeded = { ledger: Ledger; lastActions: Record<string, LastAction> }
 
 const NOW = 1_000_000
-const BASE_ID = { question: 'd12', task: 'd14', finding: 'd23' } as const
 const WIDE_COLUMNS = 80
 const NARROW_COLUMNS = 24
 const ROWS_PER_SESSION = 16
@@ -34,7 +33,7 @@ const ENTRY_PART: [RegExp, RowPart][] = [
   [/^context$/, 'context'],
   [/^option-\d+$/, 'answer'],
   [/^reason-\d+$/, 'note'],
-  [/^options$/, 'answers'],
+  [/^(options|results-\d+)$/, 'answers'],
   [/^reason-options$/, 'reason'],
   [/^detail$/, 'detail'],
   [/^file$/, 'file'],
@@ -85,8 +84,7 @@ function caseItem(c: RowCase, base: Item, id: string): Item {
 
 function seeded(cases: RowCase[], kind: RowKind): Seeded {
   const d = demoView(NOW, 'Claude')
-  const item = d.ledger.items.find(i => i.id === BASE_ID[kind])
-  const finding = d.ledger.findings.find(f => f.id === BASE_ID[kind])
+  const finding = d.ledger.findings.find(f => f.id === baseIdOf({ kind, results: false }))
   const lastActions = Object.fromEntries(
     cases.flatMap((c, n) => {
       const f = feedbackOf(c)
@@ -101,7 +99,11 @@ function seeded(cases: RowCase[], kind: RowKind): Seeded {
         ...d.ledger.overview,
         askSubjects: Object.fromEntries(cases.flatMap((c, n) => (c.holdsUp ? [[idOf(n), ['s1']]] : []))),
       },
-      items: item ? cases.map((c, n) => caseItem(c, item, idOf(n))) : [],
+      items: cases.flatMap((c, n) => {
+        const item = d.ledger.items.find(i => i.id === baseIdOf(c))
+
+        return item ? [caseItem(c, item, idOf(n))] : []
+      }),
       findings: finding ? cases.map((c, n) => ({ ...finding, id: idOf(n), path: c.file ? finding.path : null })) : [],
       nextId: cases.length + 1,
     },
@@ -131,14 +133,16 @@ function rowsOf({ ledger, lastActions }: Seeded, now: number): RowView[] {
 }
 
 function answersOf(row: RowView, isWide: boolean): AnswersForm | null {
-  const { options, answerRow } = rowKeyPlan(row, false)
-  if (options.length === 0) return null
+  const { options, answerRow, connector } = rowKeyPlan(row, false)
+  if (connector === null) return null
+  if (connector === 'results') return { is: 'side by side', hasReason: false }
   if (answerRow && isWide) return { is: 'side by side', hasReason: answerRow.recLine !== null }
 
   return { is: 'stacked', hasNotes: options.map(o => o.note !== null) }
 }
 
 function expectedSpaces(look: Look, c: RowCase, row: RowView): string[] {
+  const { connector } = rowKeyPlan(row, false)
   const parts = rowParts(row, {
     answers: answersOf(row, c.isWide),
     hasTitleStatus: c.feedback === 'above',
@@ -152,7 +156,15 @@ function expectedSpaces(look: Look, c: RowCase, row: RowView): string[] {
   return partPairs(parts).map(([above, below]) => {
     const space = look === 'desktop' ? partPt(above, below) : partRows(above, below, true)
 
-    return `${above} ${below} ${space} ${levelName(isSteppedIn(below))}`
+    return `${above} ${below} ${space} ${levelName(isSteppedIn(below, connector))}`
+  })
+}
+
+function wrappedSpaces(look: Look): string[] {
+  return (['answers', 'buttons'] as const).map(part => {
+    const space = look === 'desktop' ? partPt(part, part) : partRows(part, part, true)
+
+    return `${part} ${part} ${space} ${levelName(true)}`
   })
 }
 
@@ -193,7 +205,7 @@ function contentLeft(n: Node): number {
 function partOf(n: Node, title: string, typing: boolean): RowPart | null {
   const key = keyOf(n)
   if (key === title) return 'title'
-  if (key === 'actions') return typing ? 'field' : 'buttons'
+  if (/^actions(-\d+)?$/.test(key)) return typing ? 'field' : 'buttons'
   if (/^row-.+-title$/.test(key)) return 'title'
 
   return ENTRY_PART.find(([re]) => re.test(key))?.[1] ?? null
@@ -313,10 +325,13 @@ for (const look of ['desktop', 'terminal'] as const)
             await settle()
           }
           const row = (await pane.find({ type: 'Box', key: `row-${id}` })) as Node | undefined
+          const wrapped = wrappedSpaces(look)
           drawn.push({
             name: caseName(c),
             spaces: row
-              ? drawnSpaces(row, `collapse-${id}`, c.typing, look === 'desktop' ? DESKTOP_LINE_PT / 2 : 1)
+              ? drawnSpaces(row, `collapse-${id}`, c.typing, look === 'desktop' ? DESKTOP_LINE_PT / 2 : 1).filter(
+                  space => !wrapped.includes(space),
+                )
               : ['no row'],
           })
           expected.push({

@@ -1,4 +1,4 @@
-import { partPt, type RowPart } from '../../core/view/row-parts'
+import { partPt, type Connector, type RowPart } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
 import { lineMotion } from './tab-line-steps'
 import { Sep } from './tab-parted'
@@ -27,11 +27,16 @@ export function StatusLines({
   line,
   above,
   under,
+  connector,
+  isOnTrunk,
   hasMotion = true,
 }: {
   line: StatusLine
   above: RowPart
   under: Exclude<RowPart, 'title'>
+  connector: Connector
+  /** The row's connector passes the block on its way to the buttons under it. */
+  isOnTrunk: boolean
   /** The block moves on its own; the form a row leaves draws a still copy that fades with it. */
   hasMotion?: boolean
 }) {
@@ -39,10 +44,10 @@ export function StatusLines({
 
   return (
     <div
-      class="status-lines"
+      class={isOnTrunk ? 'status-lines on-trunk' : 'status-lines'}
       data-rest={partPt(above, under) - partPt('status', under)}
       {...(hasMotion ? lineMotion(statusMotion(line.id)) : {})}
-      {...partAttrs(above, 'status')}
+      {...partAttrs(above, 'status', connector)}
     >
       {foldNote ? (
         <div class="muted parted">

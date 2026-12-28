@@ -6,12 +6,12 @@ import { h, render } from 'preact'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import { demoSession } from '../../core/view/demo'
 import { MARK_PT } from '../../core/view/layout'
-import { isSteppedIn, partPairs, partPt, rowParts } from '../../core/view/row-parts'
+import { connectorOf, isSteppedIn, partPairs, partPt, rowParts } from '../../core/view/row-parts'
 import type { AnswersForm } from '../../core/view/row-parts'
 import type { RowView } from '../../core/view/rows'
 import { sessionView } from '../../core/view/session-view'
 import { SETTLED_MS } from '../../core/view/timing'
-import { caseName, caseRow, rowCases } from '../../tests/row-part-cases'
+import { baseOf, caseName, caseRow, rowCases } from '../../tests/row-part-cases'
 import type { RowCase } from '../../tests/row-part-cases'
 import { emptyState } from '../src/state'
 import { viewOf } from '../src/core'
@@ -20,7 +20,6 @@ import type { TabView } from '../src/core'
 const ANSWER_W = 60
 const WIDE_ROOM = 1000
 const NARROW_ROOM = 100
-const BASE_ID = { question: 'd12', task: 'd14', finding: 'd23' } as const
 const TAB_CSS = new URL('../src/tab-css/', import.meta.url)
 const OWN_SPACING = ['paddingBottom', 'marginTop', 'marginBottom'] as const
 const CHILD_SPACING = ['gap', 'rowGap'] as const
@@ -53,7 +52,7 @@ function strays(part: HTMLElement): string[] {
 }
 
 function leftOf(part: HTMLElement): number {
-  let left = 0
+  let left = parseFloat(getComputedStyle(part).paddingLeft) || 0
   for (let at: HTMLElement | null = part; at && !at.classList.contains('panel'); at = at.parentElement)
     left += parseFloat(getComputedStyle(at).marginLeft) || 0
 
@@ -61,7 +60,8 @@ function leftOf(part: HTMLElement): number {
 }
 
 function answersOf(row: RowView, isWide: boolean): AnswersForm | null {
-  const { options, answerRow } = rowKeyPlan(row, false)
+  const { options, answerRow, results } = rowKeyPlan(row, false)
+  if (results.length > 0) return { is: 'side by side', hasReason: false }
   if (options.length === 0) return null
   if (answerRow && isWide) return { is: 'side by side', hasReason: answerRow.recLine !== null }
 
@@ -69,6 +69,8 @@ function answersOf(row: RowView, isWide: boolean): AnswersForm | null {
 }
 
 function expected(c: RowCase, row: RowView, hasCopy: boolean): string[] {
+  const { options, results } = rowKeyPlan(row, false)
+  const connector = connectorOf(row.type, options.length + results.length)
   const parts = rowParts(row, {
     answers: answersOf(row, c.isWide),
     hasTitleStatus: false,
@@ -80,7 +82,7 @@ function expected(c: RowCase, row: RowView, hasCopy: boolean): string[] {
   })
 
   return partPairs(parts).map(
-    ([above, below]) => `${below} ${partPt(above, below)}px, ${isSteppedIn(below) ? MARK_PT : 0} in`,
+    ([above, below]) => `${below} ${partPt(above, below)}px, ${isSteppedIn(below, connector) ? MARK_PT : 0} in`,
   )
 }
 
@@ -169,11 +171,7 @@ test('the Codex tab pads each part of an open question, task and finding partGap
       [false, true].map(hasCopy => ({
         c,
         hasCopy,
-        row: caseRow(
-          c,
-          bases.find(r => r.id === BASE_ID[c.kind])!,
-          now,
-        ),
+        row: caseRow(c, baseOf(c, bases), now),
       })),
     )
     const nameOf = (c: RowCase, hasCopy: boolean) => `${caseName(c)}${hasCopy ? ', copy' : ''}`
