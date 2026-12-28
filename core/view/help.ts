@@ -166,6 +166,9 @@ export const COLLAPSE_KEY = 'z'
  */
 export const FOLD_ALL_KEY = 'w'
 
+/** Presses the button on All that opens the inbox of the terminal in front. No row's key can take it, since those are letters. */
+export const HERE_KEY = '.'
+
 /** The PRs tab's own keys, which `core/view/pr-order.ts:prOrderActions` and `core/view/pr-tab.ts:prClearActions` bind from any row of the tab. */
 const PR_TAB_HELP_KEYS: HelpKey[] = [
   { keys: 'g', does: 'On PRs, rank the PRs again, once a ranked PR changed' },
@@ -228,6 +231,7 @@ export function helpKeys(look: Look): HelpKey[] {
         { keys: 'j k', does: 'Select the next or previous row' },
         { keys: '↵', does: 'Open the session the selected row names' },
         { keys: '⌫', does: 'Go back to the page above' },
+        { keys: HERE_KEY, does: 'On All sessions, open the inbox of the terminal you are in' },
         collapseKey,
         foldAllKey,
         undoKey,

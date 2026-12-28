@@ -107,8 +107,8 @@ export const button = (
 
 export const GO_THERE = 'Go there'
 
-/** The name the way back gives All. */
-export const BACK_TO_ALL = 'All'
+/** All's name in the bar of a page under it. */
+export const LEVEL_ALL = 'All'
 
 /** Go there, when a plan gives its `sessionKey`, as the first button of the row or line `id`. */
 export const sessionButtons = (id: string, key: SessionButton | null): Button[] =>

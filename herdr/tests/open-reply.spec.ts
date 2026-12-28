@@ -110,7 +110,7 @@ test('All stays when a session starts in the followed terminal under an open rep
   expect(panel.panel.pages.top).toEqual({ is: 'all' })
   expect(pressesSent().map(p => p.folder)).toEqual([folderOf(WORKER)])
   openByName(panel, WORKER)
-  expect(panel.panel.pages.bar.back?.label).toBe('All')
+  expect(panel.panel.pages.bar.above.map(level => level.label)).toEqual(['All', LEAD.address])
 })
 
 test('Help over All with an open reply closes onto All, though a session started in the followed terminal', async () => {

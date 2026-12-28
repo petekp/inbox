@@ -231,9 +231,10 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       {
         bar,
         isHelpShown,
-        onBack: on => host.movePage(place, to => to.back(inputCx(on)), inputCx(on)),
+        onBack: (page, on) => host.movePage(place, to => to.back(inputCx(on), page), inputCx(on)),
         onHelp: on => host.movePage(place, to => to.toggleHelp(inputCx(on)), inputCx(on)),
         onGo: otherTerminal !== null && !isHelpShown ? () => host.focusTerminal(otherTerminal) : null,
+        onHere: (key, on) => host.movePage(place, to => to.openHere(key, inputCx(on)), inputCx(on)),
       },
       topPaint(),
     ),
