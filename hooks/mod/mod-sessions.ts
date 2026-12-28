@@ -147,14 +147,16 @@ export function withLoadedToolFields<S extends Session>(
 
 /**
  * `loaded`, a saved session, brought back into the drawn conversation `drawn`. A message it still waited on reads
- * unconfirmed, and its sent records go.
+ * unconfirmed, and its sent records go. `isTurnLost` says the process of its running turn ended before the turn did.
  */
-export function broughtBack(drawn: Session, loaded: Session): Session {
+export function broughtBack(drawn: Session, loaded: Session, isTurnLost: boolean): Session {
   const lastActions = withQueuedUnconfirmed(loaded.lastActions)
   // The turn and most stops belong to the process that saved them. A sign-in stop holds for every process on the
   // same login. Whether a turn runs now is this process's.
   const { isTurnRunning } = drawn.presence
   const stop = loaded.stop?.kind === 'sign-in' ? loaded.stop : null
+  const saved = loaded.presence.activeTurn
+  const lostTurn = saved && (isTurnLost || saved.isLost) ? { ...saved, isLost: true as const } : null
 
   return cutOffUpdate({
     ...loaded,
@@ -162,6 +164,6 @@ export function broughtBack(drawn: Session, loaded: Session): Session {
     sent: [],
     stop,
     turn: emptySession().turn,
-    presence: { ...loaded.presence, isTurnRunning },
+    presence: { ...loaded.presence, isTurnRunning, activeTurn: lostTurn },
   })
 }

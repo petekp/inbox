@@ -5,13 +5,13 @@ import type { Result } from '../app.contract'
 
 export function projectFolds(view: SessionView, capture: (id: string) => string): Result<'loadInbox'>['foldPlans'] {
   return shownTabs().map(tab => {
-    const { statusFolds, parents, rows } = tabFolds(view, tab.id)
+    const { statusFolds, openAtFirst = [], rows } = tabFolds(view, tab.id)
     return {
       statusFolds,
-      parents,
+      openAtFirst: [...openAtFirst],
       rows,
       tab: tab.id === 'overview' ? 'status' : tab.id === 'needsYou' ? 'asks' : tab.id,
-      records: [...new Set([...parents, ...rows])].map(id => ({ id, value: capture(id) })),
+      records: [...new Set(rows)].map(id => ({ id, value: capture(id) })),
     }
   })
 }

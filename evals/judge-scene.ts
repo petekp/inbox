@@ -1,6 +1,7 @@
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import { emptySession } from '../core/view/session-files'
 import { statusPage } from '../core/view/status-page'
+import type { StatusPage } from '../core/view/status-page'
 import type { Item, Session } from '../types'
 import { pageText } from './status-page-text'
 
@@ -11,7 +12,9 @@ export type JudgeScene = {
   items?: Pick<Item, 'id' | 'kind' | 'ask'>[]
 }
 
-export function drawJudgeScene(scene: JudgeScene): string {
+type DrawnScene = { text: string; page: StatusPage; milestoneIds: ReadonlySet<string> }
+
+export function drawJudgeScene(scene: JudgeScene): DrawnScene {
   const session = emptySession()
   const overview = upgradeStatus(scene.overview)
   if (!overview || !Number.isFinite(scene.now)) throw new Error('Invalid saved Status judge scene')
@@ -25,14 +28,14 @@ export function drawJudgeScene(scene: JudgeScene): string {
     at: null,
     from: 'record',
   }))
-  return pageText(
-    statusPage(
-      {
-        ...session,
-        ledger: { ...session.ledger, overview, items },
-        presence: { ...session.presence, ...scene.presence },
-      },
-      scene.now,
-    ),
+  const page = statusPage(
+    {
+      ...session,
+      ledger: { ...session.ledger, overview, items },
+      presence: { ...session.presence, ...scene.presence },
+    },
+    scene.now,
   )
+
+  return { text: pageText(page), page, milestoneIds: new Set((overview.milestones ?? []).map(m => m.id)) }
 }

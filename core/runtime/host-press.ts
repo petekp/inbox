@@ -40,6 +40,7 @@ import type { RowNote, Session } from '../../types'
 import type { SessionHost } from './session-host'
 import type { PressFile } from '../remote/herdr-press-file'
 import { checkPrFirst, isPlanRunByLook, withoutCheck } from './host-press-checks'
+import { personHere } from './session-presence'
 
 /**
  * Runs what waited for the settle window to pass: the messages held for Cancel, then the Done message.
@@ -283,7 +284,7 @@ export async function startPress<S extends Session>(
       firstSend && deliveryId ? withDeliveryId(lasts, Object.keys(lasts), at, firstSend.text, deliveryId) : lasts
     const undoneId = !isPrPress(p) && p.action === 'undo' ? undoneCommand(s, rowId) : undefined
     const next: S = {
-      ...s,
+      ...personHere(s, at),
       ledger:
         commandId && p.action === 'done'
           ? {

@@ -1,114 +1,23 @@
-import type { Ledger } from '../../types'
-import { foldGlyph } from './fold-chevron'
 import type { GoalBlock, MilestoneRow } from './status-goal-page'
 import type { StatusPage, StatusRow } from './status-page'
 
-/**
- * Status parents and what waits on the person under each, by parent id. A parent is a subject with a delegate under it,
- * or a milestone of the goal that a subject serves, which the person can fold by its name. Under a subject, what waits
- * is each running delegate of it that Herdr shows blocked. Under a milestone, it is each open ask that holds up a subject
- * serving it, and each blocked delegate of such a subject. An ask that holds up the parent itself shows in the ask row
- * under it, which shows while the parent is folded, so it waits on no fold.
- */
-export function waitingUnderParents(ledger: Pick<Ledger, 'overview' | 'items'>): Map<string, string[]> {
-  const o = ledger.overview
-  if (!o) return new Map()
-  const blockedOf = (subjectId: string) =>
-    o.children
-      .filter(c => c.subjectId === subjectId && c.endedAt === null && c.delegateState === 'blocked')
-      .map(c => c.id)
-  const asksOf = (subjectId: string) =>
-    ledger.items.filter(i => o.askSubjects[i.id]?.includes(subjectId)).map(i => i.id)
-  const subjects = o.subjects.filter(x => x.into === null)
-  const delegating = subjects.filter(x => o.children.some(c => c.subjectId === x.id))
-  const milestones = o.goal ? o.milestones.filter(m => subjects.some(x => o.serves[x.id] === m.id)) : []
-
-  return new Map<string, string[]>([
-    ...delegating.map((x): [string, string[]] => [x.id, blockedOf(x.id)]),
-    ...milestones.map((m): [string, string[]] => {
-      const serving = subjects.filter(x => o.serves[x.id] === m.id)
-      return [m.id, [...new Set(serving.flatMap(x => [...asksOf(x.id), ...blockedOf(x.id)]))]]
-    }),
-  ])
-}
-
-/** What follows a parent's name: v while its rows show, else › and how many rows of work its fold hides. */
-export const parentChevron = (isCollapsed: boolean, foldCount: number) =>
-  isCollapsed ? `${foldGlyph(false)} ${foldCount}` : foldGlyph(true)
-
-/** Whether `id` names a parent the person folded, as a look reads its view's `collapsed`. */
-export type IsCollapsed = (id: string) => boolean
-
-const NONE_COLLAPSED: IsCollapsed = () => false
-
-/**
- * `rows` without the rows under each subject `isCollapsed` names, which sit deeper than it until the next row at its
- * depth. Its ask row stays, as the last row under it.
- */
-function withoutCollapsed(rows: StatusRow[], isCollapsed: IsCollapsed): StatusRow[] {
-  let hiddenBelow: number | null = null
-
-  return rows.flatMap(r => {
-    if (hiddenBelow !== null && r.depth > hiddenBelow)
-      return r.kind === 'ask' && r.depth === hiddenBelow + 1 ? [{ ...r, branch: 'last' as const }] : []
-    hiddenBelow = r.kind === 'subject' && isParentCollapsed(r, isCollapsed) ? r.depth : null
-    return [r]
-  })
-}
-
-/** A milestone's own ask rows, one step in from it, which show while the person folded it. */
-const askRowsOf = (rows: StatusRow[]) => rows.filter(r => r.kind === 'ask' && r.depth === 1)
-
-/**
- * Whether a subject's tree line runs down from its mark: an ask hangs under it, or rows of its children follow and the
- * person has not folded it.
- */
-export const hasTreeDown = (r: StatusRow & { kind: 'subject' }, isCollapsed: IsCollapsed): boolean =>
-  r.ask !== null || (r.hasChildren && !isParentCollapsed(r, isCollapsed))
-
-/**
- * `rows` as a look draws them: each work fold that `isUnfolded` names by id followed by the rows it holds, and none of
- * the rows under a subject `isCollapsed` names.
- */
-export function unfoldedRows(
-  rows: StatusRow[],
-  isUnfolded: (id: string) => boolean,
-  isCollapsed: IsCollapsed = NONE_COLLAPSED,
-): StatusRow[] {
-  const opened = rows.flatMap(r => (r.kind === 'work-fold' && isUnfolded(r.id) ? [r, ...r.rows] : [r]))
-
-  return withoutCollapsed(opened, isCollapsed)
+/** `rows` with each work fold that `isUnfolded` names by id followed by the rows it holds. */
+export function unfoldedRows(rows: StatusRow[], isUnfolded: (id: string) => boolean): StatusRow[] {
+  return rows.flatMap(r => (r.kind === 'work-fold' && isUnfolded(r.id) ? [r, ...r.rows] : [r]))
 }
 
 /** The milestones a look draws: none while one line names them. */
 export const shownMilestones = (g: GoalBlock | null): MilestoneRow[] =>
   g === null || g.milestonesLine !== null ? [] : g.milestones
 
-/** Whether a subject's or milestone's rows are folded behind its name. */
-export const isParentCollapsed = (p: { id: string; foldCount: number }, isCollapsed: IsCollapsed) =>
-  p.foldCount > 0 && isCollapsed(p.id)
-
-/** The rows a look draws under a milestone: only its ask row while the person folded it, else its rows. */
-export function milestoneRows(
-  m: Pick<MilestoneRow, 'id' | 'foldCount' | 'rows'>,
-  isCollapsed: IsCollapsed = NONE_COLLAPSED,
-): StatusRow[] {
-  return isParentCollapsed(m, isCollapsed) ? askRowsOf(m.rows) : withoutCollapsed(m.rows, isCollapsed)
-}
-
 /**
- * Every row of the Status's list in the order the looks draw them, with the work folds shut: the rows of each milestone
- * a look draws, after the subject drawn in its place, then the list after the goal. The milestone's fold holds that
- * subject's rows, so the subject's own saved fold hides none. The rows of parents the person folded are included unless
- * `isCollapsed` names them.
+ * Every row of the Status page's list in its order, with the work folds shut: the rows of each shown milestone, after
+ * the subject drawn in its place, then the list after the goal.
  */
-export function statusListRows(page: StatusPage, isCollapsed: IsCollapsed = NONE_COLLAPSED): StatusRow[] {
-  const underGoal = shownMilestones(page.goal).flatMap(m => [
-    ...(m.subject ? [{ ...m.subject, foldCount: 0 }] : []),
-    ...milestoneRows(m, isCollapsed),
-  ])
+export function statusListRows(page: StatusPage): StatusRow[] {
+  const underGoal = shownMilestones(page.goal).flatMap(m => [...(m.subject ? [m.subject] : []), ...m.rows])
 
-  return [...underGoal, ...withoutCollapsed(page.rows, isCollapsed)]
+  return [...underGoal, ...page.rows]
 }
 
 /** `statusListRows` with the rows of every work fold after its line, whether or not the person has it open. */

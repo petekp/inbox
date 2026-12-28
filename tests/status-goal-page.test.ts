@@ -3,14 +3,13 @@ import { test } from './test-with-timeout'
 
 import { IDLE_MARK, SUBJECT_MARKS } from '../core/view/help'
 import { EMPTY } from '../core/domain/ledger'
-import { collapsedRows, settledCollapses, withCollapse } from '../core/view/collapse'
 import { allRows } from '../core/view/rows'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { withChild } from '../core/domain/status-children'
 import { setTypedGoal } from '../core/domain/status-goal-ops'
-import { statusKeyRows } from '../core/view/status-keys'
-import { everyStatusRow, milestoneRows, shownMilestones, unfoldedRows } from '../core/view/status-folds'
+import { goalKeyPlan, statusKeyPlan } from '../core/view/status-keys'
+import { everyStatusRow, shownMilestones, statusListRows, unfoldedRows } from '../core/view/status-folds'
 import { MORE_OPEN_ID } from '../core/view/status-work-folds'
 import { NO_HOLDS } from '../core/view/timing'
 import type { SessionStatus } from '../types'
@@ -35,7 +34,13 @@ const linked = (): SessionStatus =>
     new Set(['i1']),
   )
 
-test('a goal shows its open milestones as a path with its finished one after them, its Edit comes before its milestones in the order j and k move, and the head draws as its Now line', () => {
+const keyedRows = (p: ReturnType<typeof page>) =>
+  statusListRows(p).flatMap(r => {
+    const labels = statusKeyPlan(r).map(k => k.label)
+    return labels.length > 0 ? [[r.id, labels]] : []
+  })
+
+test('a goal shows its open milestones as a path with its finished one after them, and the head draws as its Now line', () => {
   const p = page(linked(), 40, {}, [askItem('i1')])
 
   expect(p.goal).toMatchObject({ label: 'Goal' })
@@ -45,9 +50,8 @@ test('a goal shows its open milestones as a path with its finished one after the
   expect(p.head).not.toBeNull()
   expect(p.goal?.milestones.map(m => `${m.mark} ${m.name}`)).toEqual(['◐ Errors explained', '○ Demo script'])
   expect(shape(p.rows)).toEqual(['2 more open ›', '✓ Parsing works'])
-  expect(statusKeyRows(p).map(t => [t.id, t.keys.map(k => k.label)])).toEqual([
-    ['goal', ['Edit', 'Remove']],
-    ['m2', ['Fold']],
+  expect(goalKeyPlan(p).map(k => k.label)).toEqual(['Edit', 'Remove'])
+  expect(keyedRows(p)).toEqual([
     ['s2-ask', ['View question']],
     ['more-open-work', ['2 more open']],
   ])
@@ -211,11 +215,7 @@ test('a typed goal waits for its milestones, and a goal whose milestones are all
   expect(shape(page(met, 55).rows).slice(0, 3)).toEqual(['3 done ›', '== Import', '◐ CSV import: bad rows skipped'])
   expect(page(linked(), 40).rows.some(r => r.kind === 'part')).toBe(false)
   expect(page(linked(), 40).goal).toMatchObject({ mark: null, milestonesLine: null })
-  expect(
-    statusKeyRows(page(met, 55))
-      .find(t => t.id === 'goal')
-      ?.keys.map(k => k.label),
-  ).toEqual(['Set a goal', 'Remove'])
+  expect(goalKeyPlan(page(met, 55)).map(k => k.label)).toEqual(['Set a goal', 'Remove'])
 })
 
 test('a met goal keeps its milestones drawn while work under them is open or held', () => {
@@ -223,11 +223,7 @@ test('a met goal keeps its milestones drawn while work under them is open or hel
   const held = page(met, 55, {}, [askItem('i1')])
 
   expect(held.goal?.milestonesLine).toBeNull()
-  expect(
-    statusKeyRows(held)
-      .find(t => t.id === 's2-ask')
-      ?.keys.map(k => k.label),
-  ).toEqual(['View question'])
+  expect(keyedRows(held)).toContainEqual(['s2-ask', ['View question']])
 })
 
 test('a met goal keeps its milestones behind the fold of finished work until the person has seen a delegate under them finish, then names them in one line, and a delegate that waits on the person stays a row', () => {
@@ -273,7 +269,7 @@ test('a met goal keeps its milestones and their finished work behind one line un
   expect(everyStatusRow(fresh).map(r => r.id)).toEqual(expect.arrayContaining(['m1', 'm2', 'm3', 's1', 's2']))
   expect(seen.goal?.milestonesLine).toBe('Parsing works, Errors explained, +1 more')
   expect(shownMilestones(seen.goal)).toEqual([])
-  expect(statusKeyRows(seen).map(t => t.id)).toEqual(['goal'])
+  expect(keyedRows(seen)).toEqual([])
 
   const added = after(looked, 'MILESTONE: queued | Docs written | not started', 60)
   expect(page(added, 61).goal?.milestonesLine).toBeNull()
@@ -304,108 +300,4 @@ test('an ask linked to a milestone names it as what it holds up, and a milestone
   const changed = after(o, 'WAS: m2 | demo by hand', 50, new Set(['i1']))
   expect(wasOf(changed)).toEqual(['demo by hand', null])
   expect(wasOf({ ...changed, lastLookAt: 55 })).toEqual([null, null])
-})
-
-const withDelegate = (o: SessionStatus, delegateState: 'working' | 'blocked') =>
-  after(
-    withChild(
-      o,
-      {
-        ref: 'review',
-        kind: 'subagent',
-        name: 'Review bot',
-        startedAt: 32,
-        endedAt: null,
-        lastActivityAt: 33,
-        delegateState,
-      },
-      34,
-    ),
-    'LINK: c1 | s1',
-    34,
-    new Set(['i1']),
-  )
-const asked = [askItem('i1')]
-const sessionOf = (status: SessionStatus, items = asked) => ({
-  ...emptySession(),
-  ledger: { ...EMPTY, overview: status, items },
-})
-const foldPress = (id: string) => ({ action: 'toggle-collapse', id })
-
-test('a milestone or a subject with rows under it folds by its name, which hides its rows from the list and from j and k', () => {
-  const o = withDelegate(linked(), 'working')
-  const p = page(o, 40, {}, asked)
-  const m2 = p.goal?.milestones.find(m => m.id === 'm2')
-  const s1 = m2?.rows.find(r => r.id === 's1')
-  const folded = new Set(['m2', 's1'])
-  const isCollapsed = (id: string) => folded.has(id)
-
-  expect(m2?.foldCount).toBe(2)
-  expect(s1).toMatchObject({ kind: 'subject', foldCount: 1 })
-  expect(milestoneRows(m2!, isCollapsed)).toEqual([])
-  expect(
-    unfoldedRows(
-      m2!.rows,
-      () => false,
-      id => id === 's1',
-    ).map(r => r.id),
-  ).toEqual(['s2', 's2-ask', 's1'])
-  expect(statusKeyRows(p).map(t => t.id)).toEqual(['goal', 'm2', 's2-ask', 's1', MORE_OPEN_ID])
-  expect(statusKeyRows(p, () => false, isCollapsed).map(t => [t.id, t.keys.map(k => k.press)])).toEqual([
-    ['goal', [{ action: 'type-goal', text: 'Import ready to demo' }, { action: 'remove-goal' }]],
-    ['m2', [foldPress('m2')]],
-    [MORE_OPEN_ID, [{ action: 'toggle-fold', foldId: MORE_OPEN_ID }]],
-  ])
-})
-
-test('a parent’s fold opens once something new under it waits on the person, and stays open after it stops waiting', () => {
-  const o = withDelegate(linked(), 'working')
-  const blocked = withDelegate(linked(), 'blocked')
-  const askedAgain = after(o, 'LINK: i2 | s1', 45, new Set(['i1', 'i2']))
-  const collapsed = withCollapse(withCollapse(sessionOf(o), 'm2', true, 41), 's1', true, 41)
-
-  expect(collapsedRows(collapsed).sort()).toEqual(['m2', 's1'])
-  expect(collapsedRows({ ...collapsed, ledger: sessionOf(blocked).ledger })).toEqual([])
-  const reopened = settledCollapses({ ...collapsed, ledger: sessionOf(askedAgain, [...asked, askItem('i2')]).ledger })
-  expect(collapsedRows(reopened)).toEqual(['s1'])
-  expect(collapsedRows({ ...reopened, ledger: sessionOf(o).ledger })).toEqual(['s1'])
-})
-
-test('a fold made while a delegate waits opens when that delegate waits again, and goes once its subject has no work under it', () => {
-  const blocked = withDelegate(linked(), 'blocked')
-  const working = withDelegate(linked(), 'working')
-  const folded = withCollapse(sessionOf(blocked), 's1', true, 41)
-  expect(collapsedRows(folded)).toEqual(['s1'])
-  const unblocked = settledCollapses({ ...folded, ledger: sessionOf(working).ledger })
-  expect(collapsedRows(unblocked)).toEqual(['s1'])
-  expect(collapsedRows({ ...unblocked, ledger: sessionOf(blocked).ledger })).toEqual([])
-  expect(settledCollapses({ ...folded, ledger: sessionOf(linked()).ledger }).collapsed).toEqual({})
-})
-
-test('every milestone with work under it folds by its name before it is done: the one under way, the next and one under Later', () => {
-  const goal =
-    'GOAL: Import ready to demo | done Parsing works; working Errors explained; queued Demo script; queued Docs written'
-  const o = after(
-    after(after(null, START, 10), goal, 20),
-    'SERVES: s1 | m2\nSERVES: s2 | m3\nSERVES: s4 | m4\nSERVES: s3 | -',
-    30,
-  )
-  const p = page(o, 40)
-  const open = (p.goal?.milestones ?? []).filter(m => m.mark !== '✓')
-  const folded = new Set(open.map(m => m.id))
-  const targets = statusKeyRows(
-    p,
-    () => false,
-    id => folded.has(id),
-  )
-
-  expect(open.map(m => [m.place, m.foldCount > 0])).toEqual([
-    ['now', true],
-    ['next', true],
-    ['later', true],
-  ])
-  for (const m of open) {
-    expect(milestoneRows(m, id => folded.has(id))).toEqual([])
-    expect(targets.find(t => t.id === m.id)?.keys.map(k => k.press)).toContainEqual(foldPress(m.id))
-  }
 })

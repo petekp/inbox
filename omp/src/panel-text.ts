@@ -1,4 +1,3 @@
-import type { IsCollapsed } from '../../core/view/status-folds'
 import { cellWidth, cutForEllipsis, cutLine, cutToCells } from '../../core/domain/text'
 import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
 import { spanLines } from '../../core/view/span-lines'
@@ -164,9 +163,3 @@ export function inlineIndented(
 
   return lines.map(line => ' '.repeat(indent) + line.map(span => spanText(span, paint, s)).join(''))
 }
-
-/** Whether the person folded the Status parent `id`, as the view's saved `collapsed` says. */
-export const collapsedIn =
-  (view: { collapsed: string[] }): IsCollapsed =>
-  id =>
-    view.collapsed.includes(id)

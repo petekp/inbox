@@ -1,49 +1,25 @@
 import type { UiPressArgument } from 'claude-code'
-import { foldKey } from './fold-keys'
-import type { PaneHandlers, PaneStatusCtx } from './pane-context'
+import type { PaneHandlers, PaneStatusCtx, StatusTarget } from './pane-context'
 import type { KeyAction } from './pane-keys'
-import {
-  DESKTOP_HAIR_LINES,
-  DESKTOP_MARK_CELLS,
-  desktopFrameEdge,
-  desktopPad,
-  desktopPads,
-  DESKTOP_SECTION_SPACE,
-  STATUS_PAD_Y,
-  TERMINAL_SECTION_GAP,
-} from './pane-sizes'
+import { DESKTOP_HAIR_LINES, DESKTOP_SECTION_SPACE, TERMINAL_SECTION_GAP } from './pane-sizes'
 import { emptyTab } from '../../core/view/empty-tab'
+import { paneStatusBlocks } from './pane-status-block'
 import { paneStatusGoal } from './pane-status-goal'
-import { paneStatusParent } from './pane-status-parent'
-import { paneStatusPart } from './pane-status-part'
-import { paneStatusPath } from './pane-status-path'
-import {
-  desktopButtonLines,
-  desktopFrameLines,
-  desktopSpaceLines,
-  desktopTextLines,
-  exactly,
-  inkLines,
-  plus,
-  spacedItems,
-  stacked,
-  stackedIn,
-} from './pane-status-tops'
+import { paneStatusRow } from './pane-status-row'
+import { paneStatusSteps } from './pane-status-steps'
+import { paneStatusSummary } from './pane-status-summary'
+import { desktopButtonLines, desktopSpaceLines, exactly, stacked, stackedIn } from './pane-status-tops'
 import type { Drawn, RowTop } from './pane-status-tops'
-import { GOAL_KEYS_ID, statusKeyPlan, type StatusKeyTarget } from '../../core/view/status-keys'
-import { seenMilestoneIds, seenWorkIds, type StatusRow, WAS_PREFIX } from '../../core/view/status-page'
-import { mergedLine, nameLevelOf, textLevelOf, WAS_LEVEL } from '../../core/view/status-page-parts'
-import { hasTreeDown, isParentCollapsed, unfoldedRows } from '../../core/view/status-folds'
-import { foldGlyph } from '../../core/view/fold-chevron'
-import { statusRowPads } from '../../core/view/status-gaps'
-import { askSpan, levelSpan, SELECTION_BAR } from './terminal-text'
+import { GOAL_KEYS_ID } from '../../core/view/status-keys'
 
+/** The Status tab in the terminal and desktop looks. */
 export function paneStatus(
   ctx: PaneStatusCtx,
   handlers: Pick<
     PaneHandlers,
     | 'showRow'
     | 'runPress'
+    | 'resume'
     | 'editDraft'
     | 'closeField'
     | 'sendTyped'
@@ -51,151 +27,32 @@ export function paneStatus(
     | 'startTyping'
     | 'selectStatusRow'
     | 'setStatusFold'
-    | 'toggleParent'
   >,
 ) {
   const {
-    hasClient,
-    elements,
-    terminalText,
-    Button,
-    listColumns,
     look,
     Box,
-    Text,
-    pal,
     statusKeyRow,
     view,
     isInline,
-    statusMarkAt,
-    statusFrameEdge,
-    statusNameLine,
-    nameLineSpans,
-    statusPageText,
-    statusTextWidth,
-    desktopBlockWidth,
-    fitsStatusLine,
-    statusTree,
-    statusStep,
-    markWidth,
-    markGlyph,
-    desktopFrame,
     keyRow,
     keyLines,
     typing,
     emptyState,
     sections,
     section,
-    foldRow,
-    foldButton,
     statusUnfolded,
   } = ctx
-  const { showRow, runPress, startTyping, selectStatusRow, setStatusFold, toggleParent } = handlers
+  const { showRow, runPress, resume, startTyping, selectStatusRow, setStatusFold } = handlers
   const isUnfolded = (id: string) => statusUnfolded.includes(id)
-  const isCollapsed = (id: string) => view.collapsed.includes(id)
-  const { parentName } = paneStatusParent(
-    {
-      // Rebuilt in each branch so TypeScript keeps `hasClient` paired with `elements`.
-      ...(hasClient ? { hasClient, elements } : { hasClient, elements }),
-      look,
-      Box,
-      Text,
-      Button,
-      pal,
-      terminalText,
-      statusNameLine,
-      nameLineSpans,
-      statusTextWidth,
-    },
-    handlers,
-  )
-  const toggleFold = (id: string) => void setStatusFold(id, !statusUnfolded.includes(id))
-  const { statusPartLine } = paneStatusPart({
-    look,
-    Box,
-    Text,
-    pal,
-    listColumns,
-    statusMarkAt,
-    statusFrameEdge,
-    desktopBlockWidth,
-  })
-  /** One line of the Status tab's list: a mark and its text, `depth` steps in. Each step sits under the text of the row it hangs from. */
-  const statusRowLine = ({
-    key,
-    depth = 0,
-    mark,
-    content,
-    tree = null,
-    isSelected = false,
-    padY = STATUS_PAD_Y,
-    padBelow = padY,
-  }: {
-    key: string
-    depth?: number
-    mark: JSX.Element | null
-    content: Drawn | Drawn[]
-    tree?: JSX.Element | null
-    /** The row whose keys work, which the terminal marks with the selection bar, as on a row tab. */
-    isSelected?: boolean
-    padY?: number
-    padBelow?: number
-  }): Drawn => {
-    const parts = Array.isArray(content) ? content : [content]
-    const children = parts.map(p => p.el)
-    const el =
-      look === 'desktop' ? (
-        desktopFrame({
-          key,
-          indent: DESKTOP_MARK_CELLS * (depth * 2),
-          isMarkHung: false,
-          padY,
-          padBelow,
-          hasSide: false,
-          mark,
-          tree,
-          children,
-        })
-      ) : (
-        <Box
-          key={key}
-          flexDirection="row"
-          alignItems="flex-start"
-          overflow="hidden"
-          backgroundColor={isSelected ? pal.selection : undefined}
-        >
-          <Box width={statusMarkAt + statusStep * depth} flexShrink={0} />
-          <Box width={markWidth} flexShrink={0}>
-            {mark}
-          </Box>
-          <Box flexDirection="column" flexShrink={1} flexGrow={1}>
-            {children}
-          </Box>
-          {tree}
-          {isSelected ? (
-            <Box position="absolute" top={0} bottom={0} left={0} width={1}>
-              {pal.selection ? null : <Text color={pal.key}>{SELECTION_BAR}</Text>}
-            </Box>
-          ) : null}
-        </Box>
-      )
-
-    const textLines = stacked(parts).lines
-
-    return {
-      el,
-      lines: look === 'desktop' ? plus(textLines, desktopFrameLines(padY, padBelow)) : textLines,
-      ...(look !== 'desktop' && isSelected ? { isSelected } : {}),
-    }
-  }
+  const toggleFold = (id: string) => void setStatusFold(id, !isUnfolded(id))
   /**
    * A key row in a column `width` wide, in cells on the terminal and points on desktop. The terminal knows its lines
    * when one cell more would not wrap it differently.
    */
-  const keysRow = (t: StatusKeyTarget, width: number): Drawn[] => {
-    const keys = statusKeys(t)
+  const keysRow = (id: string, keys: KeyAction[], width: number): Drawn[] => {
     if (keys.length === 0) return []
-    const el = <Box key={`${t.id}-keys`}>{keyRow(t.id, keys)}</Box>
+    const el = <Box key={`${id}-keys`}>{keyRow(id, keys)}</Box>
     if (look === 'desktop')
       return [
         {
@@ -211,11 +68,6 @@ export function paneStatus(
 
     return [{ el, lines: isKnown ? exactly(lines) : null }]
   }
-  /** Plain text that Claude Code or desktop wraps, `depth` steps in. */
-  const plainText = (el: JSX.Element, text: string, depth: number): Drawn => ({
-    el,
-    lines: look === 'desktop' ? desktopTextLines(text, statusTextWidth(depth)) : inkLines(text, statusTextWidth(depth)),
-  })
   /**
    * Removes the goal and selects its Undo, or brings it back and selects Edit, then scrolls to the button and focuses it. The pressed button is gone, and the terminal would move its focus to the next button
    * drawn.
@@ -225,202 +77,34 @@ export function paneStatus(
     const next = action === 'remove-goal' ? 'restore-goal' : 'type-goal'
     await selectStatusRow(GOAL_KEYS_ID, `${next}-${GOAL_KEYS_ID}`)
   }
+  const runKey = (press: StatusTarget['keys'][number]['press'], via: UiPressArgument) => {
+    if (press.action === 'show-row') return showRow(press.tab, press.id)
+    if (press.action === 'type-goal') return startTyping(GOAL_KEYS_ID, press.text)
+    if (press.action === 'toggle-fold') return toggleFold(press.foldId)
+    if (press.action === 'resume') return resume()
+    return pressGoal(press.action, via)
+  }
   /** A target's buttons from its plan. Only the selected target's keys press it, so only that one names its keys. */
-  const statusKeys = (t: StatusKeyTarget): KeyAction[] =>
+  const statusKeys = (t: StatusTarget): KeyAction[] =>
     t.keys.map(({ press, label, kind, hotkey, emphasis }) => ({
       key: `${press.action}-${t.id}`,
       label,
       kind,
       emphasis,
       ...(t.id === statusKeyRow?.id && typing !== GOAL_KEYS_ID ? { hotkey } : {}),
-      onPress: (p: UiPressArgument) =>
-        press.action === 'show-row'
-          ? showRow(press.tab, press.id)
-          : press.action === 'type-goal'
-            ? startTyping(GOAL_KEYS_ID, press.text)
-            : press.action === 'toggle-fold'
-              ? toggleFold(press.foldId)
-              : press.action === 'toggle-collapse'
-                ? void toggleParent(press.id)
-                : pressGoal(press.action, p),
+      onPress: via => runKey(press, via),
     }))
-  const { goalSection, setGoalBare, isTypingGoal, goalPadBelow } = paneStatusGoal(ctx, handlers, {
-    statusRowLine,
-    drawRows: (rows, pads) => drawStatusRows(rows, pads),
-    keysRow,
-    statusKeys,
-    statusPartLine,
-    isCollapsed,
-    parentName,
-    seenTops: (m, padY) => seenTops(seenMilestoneIds(m), padY),
-    pathAt: depth =>
-      paneStatusPath(
-        {
-          look,
-          Box,
-          Text,
-          pal,
-          statusStep,
-          statusMarkAt,
-          statusFrameEdge,
-        },
-        depth,
-      ),
-  })
-  const statusMark = (r: Pick<StatusRow & { kind: 'subject' }, 'id' | 'mark' | 'tone' | 'isRunning'>) =>
-    markGlyph(
-      { text: r.mark, isRunning: r.isRunning },
-      r.id,
-      r.tone ? pal.mark[r.tone] : pal.muted,
-      r.tone ?? undefined,
-    )
-  // On desktop a row's first line starts under its frame's border and padding.
-  const firstLine = (padY: number) => (look === 'desktop' ? desktopSpaceLines(desktopFrameEdge(padY)) : 0)
-  const seenTops = (ids: string[], padY = STATUS_PAD_Y) =>
-    ids.map(id => [id, exactly(firstLine(padY))] as [string, RowTop])
-  const statusRow = (r: StatusRow, n: number, pad: { padY: number; padBelow: number }, rowAbovePad: number) => {
-    if (r.kind === 'subject') {
-      const mark = statusMark(r)
-      const isFolded = isParentCollapsed(r, isCollapsed)
-      const isRowSelected = look === 'terminal' && r.id === statusKeyRow?.id
-      const name = levelSpan(r.name, nameLevelOf(r, 'plain'), isRowSelected)
-      const content = [
-        r.foldCount > 0
-          ? parentName(r, name, r.stall, r.depth, isFolded)
-          : statusNameLine(`status-${r.id}-name`, name, r.stall, r.depth),
-        ...(r.text
-          ? [statusPageText(`status-${r.id}-text`, [levelSpan(r.text, textLevelOf(r), isRowSelected)], r.depth)]
-          : []),
-        ...(r.merged
-          ? [
-              statusPageText(
-                `status-${r.id}-merged`,
-                [{ text: mergedLine(r.merged, fitsStatusLine(r.depth)), isMuted: true }],
-                r.depth,
-              ),
-            ]
-          : []),
-        ...(r.was
-          ? [
-              statusPageText(
-                `status-${r.id}-was`,
-                [levelSpan(`${WAS_PREFIX}${r.was}`, WAS_LEVEL, isRowSelected)],
-                r.depth,
-              ),
-            ]
-          : []),
-      ]
-      const line = statusRowLine({
-        key: `status-${r.id}`,
-        depth: r.depth,
-        mark,
-        content,
-        tree: hasTreeDown(r, isCollapsed)
-          ? statusTree(`status-${r.id}-tree`, 'down', r.depth, pad.padY, pad.padBelow)
-          : null,
-        isSelected: isRowSelected,
-        ...pad,
-      })
-
-      return { ...line, tops: seenTops(seenWorkIds(r), pad.padY) }
-    }
-    if (r.kind === 'child') {
-      const mark = statusMark(r)
-      const line = statusRowLine({
-        key: `status-${r.id}`,
-        depth: r.depth,
-        mark,
-        content: [
-          statusNameLine(`status-${r.id}-name`, levelSpan(r.name, nameLevelOf(r, 'muted')), null, r.depth),
-          ...(r.text ? [statusPageText(`status-${r.id}-text`, [levelSpan(r.text, textLevelOf(r))], r.depth)] : []),
-        ],
-        tree: r.branch ? statusTree(`status-${r.id}-tree`, r.branch, r.depth - 1, pad.padY, pad.padBelow) : null,
-        ...pad,
-      })
-
-      return { ...line, tops: seenTops(seenWorkIds(r), pad.padY) }
-    }
-    if (r.kind === 'ask' || r.kind === 'link') {
-      const isRowSelected = look === 'terminal' && r.id === statusKeyRow?.id
-
-      return statusRowLine({
-        key: `status-${r.id}`,
-        depth: r.depth,
-        mark: r.tone ? markGlyph({ text: r.mark, isRunning: false }, r.id, pal.mark[r.tone], r.tone) : null,
-        content: [
-          r.kind === 'ask'
-            ? statusPageText(`status-${r.id}-text`, [askSpan(r)], r.depth)
-            : statusNameLine(`status-${r.id}-text`, levelSpan(r.text, 'muted', isRowSelected), r.state, r.depth),
-          ...keysRow({ id: r.id, keys: statusKeyPlan(r) }, statusTextWidth(r.depth)),
-        ],
-        tree: r.branch ? statusTree(`status-${r.id}-tree`, r.branch, r.depth - 1, pad.padY, pad.padBelow) : null,
-        isSelected: isRowSelected,
-        ...pad,
-      })
-    }
-    if (r.kind === 'more')
-      return statusRowLine({
-        key: `status-${r.id}`,
-        depth: r.depth,
-        mark: null,
-        content: plainText(<Text color={pal.muted}>{r.text}</Text>, r.text, r.depth),
-        tree: r.branch ? statusTree(`status-${r.id}-tree`, r.branch, r.depth - 1, pad.padY, pad.padBelow) : null,
-        ...pad,
-      })
-    if (r.kind === 'work-fold') {
-      const key = foldKey(r.id)
-      const toggle = () => toggleFold(r.id)
-      const line = `${r.text} ${foldGlyph(isUnfolded(r.id))}`
-
-      return look === 'desktop'
-        ? {
-            el: (
-              <Box key={`status-${r.id}`} paddingLeft={DESKTOP_MARK_CELLS * 2 * r.depth}>
-                {foldRow(key, r.text, isUnfolded(r.id), toggle, pad)}
-              </Box>
-            ),
-            lines: plus(desktopTextLines(line, statusTextWidth(r.depth)), desktopFrameLines(pad.padY, pad.padBelow)),
-          }
-        : statusRowLine({
-            key: `status-${r.id}`,
-            depth: r.depth,
-            mark: null,
-            content: plainText(foldButton(key, r.text, isUnfolded(r.id), toggle), line, r.depth),
-            isSelected: r.id === statusKeyRow?.id,
-            ...pad,
-          })
-    }
-    if (r.kind === 'part') return statusPartLine(r.id, r.text, n === 0, { description: r.description }, rowAbovePad)
-    const fold = statusRowLine({
-      key: `status-${r.id}`,
-      depth: r.depth,
-      mark: <Text color={r.tone ? pal.mark[r.tone] : pal.muted}>{r.mark}</Text>,
-      content: plainText(
-        <Text color={nameLevelOf(r, 'muted') === 'faint' ? pal.faint : pal.muted}>{r.text}</Text>,
-        r.text,
-        r.depth,
-      ),
-      ...pad,
-    })
-
-    return { ...fold, tops: seenTops(seenWorkIds(r), pad.padY) }
-  }
-  /** Status rows, each padded as `pads` says, by default half the gap beside it. */
-  const drawStatusRows = (rows: StatusRow[], pads = statusRowPads(rows)): Drawn[] => {
-    return pads.map((p, n) => statusRow(rows[n] as StatusRow, n, desktopPads(p), pads[n - 1]?.below ?? 0))
-  }
-  const statusRows = (shown: StatusRow[]): Drawn[] => {
-    const drawn = drawStatusRows(shown)
-    if (look === 'desktop' || isInline) return drawn
-
-    return spacedItems(shown, drawn, n => ({ el: <Box key={`gap-${n}`} height={1} />, lines: exactly(1) }))
-  }
+  const keyFns = { keysRow, statusKeys, isUnfolded, toggleFold }
+  const blocks = paneStatusBlocks(ctx)
+  const { goalBlock, setGoalBare } = paneStatusGoal(ctx, handlers, blocks, keyFns)
+  const summaryBlocks = paneStatusSummary(ctx, blocks, keyFns)
+  const stepsList = paneStatusSteps(ctx, { ...paneStatusRow(ctx, keyFns), ...keyFns })
   /** The padding a desktop section starts with, above its first part, in cells as written. */
   const sectionPadCells = isInline ? 0 : 1
-  /** The Status page, and the first line of each subject's and delegate's row, from the page's top. */
+  /** The Status page, and the first line of each step's, subject's and delegate's row, from the page's top. */
   const drawStatus = (): { el: JSX.Element; tops: Map<string, RowTop> } => {
     const page = view.statusPage
-    const empty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: isTypingGoal })
+    const empty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: blocks.isTypingGoal })
     if (empty) {
       const below = empty.under?.is === 'set-goal' ? setGoalBare(empty.under, page).map(p => p.el) : []
 
@@ -433,14 +117,11 @@ export function paneStatus(
         tops: new Map(),
       }
     }
-    const shownRows = unfoldedRows(page.rows, isUnfolded, isCollapsed)
-    const rows = statusRows(shownRows)
-    // The space above the list counts its first line's padding, so that line sits `SECTION_GAP_PT` under the goal. A
-    // part pads its line as a one-line row does, so a part that starts the list counts the same way.
-    const listPadTop = Math.max(0, sectionPadCells - desktopPad(statusRowPads(shownRows)[0]?.above ?? 0))
+    const list = stepsList()
     const shown = [
-      { lines: goalSection(page), padTop: sectionPadCells },
-      { lines: rows, padTop: listPadTop },
+      { lines: [goalBlock(page, view.steps.goal?.bar ?? null), ...summaryBlocks()], padTop: sectionPadCells },
+      // The space above the list counts its first line's padding, so that line sits `SECTION_GAP_PT` under the head.
+      { lines: list.lines, padTop: Math.max(0, sectionPadCells - list.padAbove) },
     ]
       .filter(s => s.lines.length > 0)
       .map(({ lines, padTop }) =>
@@ -457,23 +138,17 @@ export function paneStatus(
           ],
         ),
       )
-    // A desktop hairline sits a margin under the goal's section, less its last milestone's padding, and the list starts
-    // a margin under it, less its own padding, which `padTop` counts.
-    const goalTrim = desktopPad(goalPadBelow(page.goal))
     const desktopSectionGap =
       DESKTOP_HAIR_LINES +
-      desktopSpaceLines(DESKTOP_SECTION_SPACE - goalTrim) +
+      desktopSpaceLines(DESKTOP_SECTION_SPACE) +
       desktopSpaceLines(DESKTOP_SECTION_SPACE - sectionPadCells)
     const sectionGap = look === 'desktop' ? desktopSectionGap : TERMINAL_SECTION_GAP
-    // The goal's section and the list after it draw no hairline between them. With no goal, a heading's own rule sets
-    // the list apart.
-    const isUnruledAfterGoal = (page.goal !== null || page.rows[0]?.kind === 'part') && rows.length > 0
 
     return {
+      // No hairline sits between the head and the list: with no goal the list starts with a part's own rule.
       el: sections(
         shown.map(p => p.el),
-        isUnruledAfterGoal ? [shown.length - 1] : [],
-        [0, goalTrim],
+        [1],
       ),
       tops: new Map(stacked(shown, sectionGap).tops),
     }
@@ -481,8 +156,8 @@ export function paneStatus(
   let drawn: ReturnType<typeof drawStatus> | null = null
   const drawnStatus = () => (drawn ??= drawStatus())
   const statusView = () => drawnStatus().el
-  /** The first line of each subject's and delegate's row, from the top of `statusView`. */
+  /** The first line of each step's, subject's and delegate's row, from the top of `statusView`. */
   const statusTops = () => drawnStatus().tops
 
-  return { statusRowLine, statusKeys, statusView, statusTops }
+  return { statusKeys, statusView, statusTops }
 }

@@ -4,6 +4,52 @@ import { createRequire } from 'node:module'; const require = createRequire(impor
 import { dirname as dirname5, join as join17 } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// ../core/domain/presence.ts
+var AWAY_MS = 4 * 60 * 6e4;
+function openTurn(p) {
+  const t = p.activeTurn;
+  if (!t || t.isLost || !p.isTurnRunning) return null;
+  return t.turn === p.turnsStarted ? t : null;
+}
+function cutTurn(p) {
+  const t = p.activeTurn;
+  if (!t || p.isTurnRunning) return null;
+  const isNewestTurn = t.turn === p.turnsStarted;
+  const hasEndedSince = p.lastReplyAt !== null && p.lastReplyAt >= t.at;
+  return isNewestTurn && !hasEndedSince ? t : null;
+}
+function lostTurn(p) {
+  const t = cutTurn(p);
+  return t?.isLost ? t : null;
+}
+function newestTurnEnd(p) {
+  const e = p.lastTurnEnd;
+  if (!e || p.isTurnRunning) return null;
+  return e.turn === p.turnsStarted && e.at === p.lastReplyAt ? e : null;
+}
+function stepsAt(overview, at2) {
+  const goal = overview?.goal ?? null;
+  if (overview === null || goal === null) return { at: at2, goalSetAt: null, steps: null };
+  if (goal.isAwaitingMilestones) return { at: at2, goalSetAt: goal.setAt, steps: null };
+  const steps2 = overview.milestones.map(
+    (m) => [m.id, m.status === "done" || m.status === "dropped" ? m.status : "open"]
+  );
+  return { at: at2, goalSetAt: goal.setAt, steps: Object.fromEntries(steps2) };
+}
+var PR_DISMISS = "pr-dismiss";
+function lastHereOf({ presence, lastActions }) {
+  const saved = presence.lastHere ?? null;
+  const presses = Object.values(lastActions).filter((a) => a.action !== PR_DISMISS);
+  const at2 = Math.max(presence.lastTypedMessageAt ?? -Infinity, ...presses.map((a) => a.at));
+  if (saved && saved.at >= at2) return saved;
+  return at2 === -Infinity ? null : { at: at2, goalSetAt: null, steps: null };
+}
+function absenceOf(s, now) {
+  const here = lastHereOf(s);
+  const isAway = here !== null && now - here.at >= AWAY_MS;
+  return isAway ? { ...here, read: null } : s.presence.back ?? null;
+}
+
 // ../core/domain/local-paths.ts
 var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
 var BACKSLASH_ROOT = /^([A-Za-z]:\\|\\\\[^\\])/;
@@ -169,13 +215,23 @@ function ago(ms) {
 function plural(count, one, many) {
   return `${count} ${count === 1 ? one : many}`;
 }
+var UNASKED_SECONDS = /^0?(\d{1,2}:\d{2}):\d{2}/;
 function clockTime(ms) {
-  return new Date(ms).toLocaleTimeString(void 0, { hour: "numeric", minute: "2-digit" });
+  return new Date(ms).toLocaleTimeString(void 0, { hour: "numeric", minute: "2-digit" }).replace(UNASKED_SECONDS, "$1");
 }
 
 // ../core/view/banners.ts
+function shownStopOf(s) {
+  if (s.stop !== null) return s.stop;
+  const lost = lostTurn(s.presence);
+  return lost && { kind: "cut-off", at: lost.at };
+}
 function isResumable(stop) {
-  return stop.kind === "api-error";
+  return stop.kind === "api-error" || stop.kind === "cut-off";
+}
+function resumableStop(s) {
+  const stop = shownStopOf(s);
+  return stop !== null && isResumable(stop) ? { at: stop.at } : null;
 }
 function resumeOf(stop, lastActions, turnsStarted, sent = []) {
   const last = lastActions.session;
@@ -191,6 +247,8 @@ function resumeOf(stop, lastActions, turnsStarted, sent = []) {
 }
 function stopText(stop) {
   switch (stop.kind) {
+    case "cut-off":
+      return "the agent closed before it finished";
     case "sign-in":
       return "not signed in";
     case "billing":
@@ -658,9 +716,9 @@ function prLinkOf(url, ref, schemes = WEB_SCHEMES) {
   const link2 = webLinkOf(url, schemes);
   const own = webLinkOf(prUrlOf(ref), WEB_SCHEMES);
   if (!link2 || !own) return "";
-  const { hostname, port } = new URL(own);
+  const { hostname: hostname2, port } = new URL(own);
   const page = new URL(link2);
-  return page.hostname === hostname && (port === "" || page.port === port) ? page.href : "";
+  return page.hostname === hostname2 && (port === "" || page.port === port) ? page.href : "";
 }
 function webLinkOf(url, schemes) {
   try {
@@ -856,9 +914,9 @@ function stepThere(s, there) {
   const step = s.step.map((h) => helpThere(h, there));
   if (step.every((h, n) => h === s.step[n])) return s;
   const [first, second] = s.step;
-  const kept = s.step.length === 2 && first?.kind === "copy" && second?.kind === "open" ? [first] : step;
-  const [only] = kept;
-  return { label: only && kept.length === 1 ? helpLabel(only) : s.label, step: kept, hostLabel: s.label };
+  const kept2 = s.step.length === 2 && first?.kind === "copy" && second?.kind === "open" ? [first] : step;
+  const [only] = kept2;
+  return { label: only && kept2.length === 1 ? helpLabel(only) : s.label, step: kept2, hostLabel: s.label };
 }
 function stepsOf(item, prs, there = null) {
   const all = [...steps(item.helps.map((h) => withLinkName(h, prs))), ...prSteps(item, prs)];
@@ -1034,18 +1092,18 @@ function isChildShown(c, now, seenAt) {
 }
 function withChild(last, c, now, isSameWork = false) {
   const o = last ?? EMPTY_SESSION_STATUS;
-  const kept = o.children.filter((x) => x.ref === c.ref || x.endedAt === null || now - x.endedAt < CHILD_KEPT_MS);
-  const known = kept.find((x) => x.ref === c.ref);
+  const kept2 = o.children.filter((x) => x.ref === c.ref || x.endedAt === null || now - x.endedAt < CHILD_KEPT_MS);
+  const known = kept2.find((x) => x.ref === c.ref);
   if (known) {
     const isGivenNewWork = !isSameWork && known.endedAt !== null && c.endedAt === null;
     const isSubjectWorking = o.subjects.some((s) => s.id === known.subjectId && s.status === "working");
     const subjectId = isGivenNewWork && !isSubjectWorking ? null : known.subjectId;
-    return { ...o, children: kept.map((x) => x === known ? { ...x, ...c, subjectId } : x) };
+    return { ...o, children: kept2.map((x) => x === known ? { ...x, ...c, subjectId } : x) };
   }
   return {
     ...o,
     nextChildId: o.nextChildId + 1,
-    children: [...kept, { delegateState: null, ...c, id: `c${o.nextChildId}`, subjectId: null }].slice(-CHILDREN_KEPT)
+    children: [...kept2, { delegateState: null, ...c, id: `c${o.nextChildId}`, subjectId: null }].slice(-CHILDREN_KEPT)
   };
 }
 function changedChild(o, ref, change) {
@@ -1063,6 +1121,7 @@ function subjectTouched(o, id, at2) {
 function childActive(o, ref, at2) {
   return changedChild(o, ref, (c) => ({ lastActivityAt: Math.max(c.lastActivityAt ?? at2, at2) }));
 }
+var LOOK_MIN_MS = 5e3;
 function workSeenAt(o, id) {
   return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
 }
@@ -1075,11 +1134,11 @@ function isSubjectSeen(o, s) {
 function savedWorkLinks(saved, gone = /* @__PURE__ */ new Set()) {
   const links = typeof saved === "object" && saved !== null && !Array.isArray(saved) ? Object.entries(saved) : [];
   const lists = links.map(([key, to]) => [key, [to].flat()]);
-  const kept = lists.map(([key, ids]) => [
+  const kept2 = lists.map(([key, ids]) => [
     key,
     ids.filter((id) => typeof id === "string" && !gone.has(id))
   ]);
-  return Object.fromEntries(kept.filter(([, ids]) => ids.length > 0));
+  return Object.fromEntries(kept2.filter(([, ids]) => ids.length > 0));
 }
 
 // ../core/view/help.ts
@@ -1175,47 +1234,6 @@ var MARK_LEGEND = [
     words: "Opportunity: something that could be better"
   }
 ];
-
-// ../core/view/status-folds.ts
-function waitingUnderParents(ledger) {
-  const o = ledger.overview;
-  if (!o) return /* @__PURE__ */ new Map();
-  const blockedOf = (subjectId) => o.children.filter((c) => c.subjectId === subjectId && c.endedAt === null && c.delegateState === "blocked").map((c) => c.id);
-  const asksOf = (subjectId) => ledger.items.filter((i) => o.askSubjects[i.id]?.includes(subjectId)).map((i) => i.id);
-  const subjects = o.subjects.filter((x) => x.into === null);
-  const delegating = subjects.filter((x) => o.children.some((c) => c.subjectId === x.id));
-  const milestones = o.goal ? o.milestones.filter((m) => subjects.some((x) => o.serves[x.id] === m.id)) : [];
-  return new Map([
-    ...delegating.map((x) => [x.id, blockedOf(x.id)]),
-    ...milestones.map((m) => {
-      const serving = subjects.filter((x) => o.serves[x.id] === m.id);
-      return [m.id, [...new Set(serving.flatMap((x) => [...asksOf(x.id), ...blockedOf(x.id)]))]];
-    })
-  ]);
-}
-var NONE_COLLAPSED = () => false;
-function withoutCollapsed(rows, isCollapsed) {
-  let hiddenBelow = null;
-  return rows.flatMap((r) => {
-    if (hiddenBelow !== null && r.depth > hiddenBelow)
-      return r.kind === "ask" && r.depth === hiddenBelow + 1 ? [{ ...r, branch: "last" }] : [];
-    hiddenBelow = r.kind === "subject" && isParentCollapsed(r, isCollapsed) ? r.depth : null;
-    return [r];
-  });
-}
-var askRowsOf = (rows) => rows.filter((r) => r.kind === "ask" && r.depth === 1);
-var shownMilestones = (g) => g === null || g.milestonesLine !== null ? [] : g.milestones;
-var isParentCollapsed = (p, isCollapsed) => p.foldCount > 0 && isCollapsed(p.id);
-function milestoneRows(m, isCollapsed = NONE_COLLAPSED) {
-  return isParentCollapsed(m, isCollapsed) ? askRowsOf(m.rows) : withoutCollapsed(m.rows, isCollapsed);
-}
-function statusListRows(page, isCollapsed = NONE_COLLAPSED) {
-  const underGoal = shownMilestones(page.goal).flatMap((m) => [
-    ...m.subject ? [{ ...m.subject, foldCount: 0 }] : [],
-    ...milestoneRows(m, isCollapsed)
-  ]);
-  return [...underGoal, ...withoutCollapsed(page.rows, isCollapsed)];
-}
 
 // ../core/view/status-keys.ts
 var GOAL_KEYS_ID = "goal";
@@ -1521,8 +1539,8 @@ async function glabHostsIn(run2, folder) {
 async function sshHostnameIn(run2, folder, alias) {
   if (alias.startsWith("-")) return null;
   const r = await run2(["ssh", "-G", alias], { cwd: folder, timeoutMs: 5e3 });
-  const hostname = r.code === 0 ? /^hostname\s+(\S+)\s*$/m.exec(r.stdout)?.[1] : void 0;
-  return hostname ? hostKey(hostname) : null;
+  const hostname2 = r.code === 0 ? /^hostname\s+(\S+)\s*$/m.exec(r.stdout)?.[1] : void 0;
+  return hostname2 ? hostKey(hostname2) : null;
 }
 
 // ../core/domain/gh.ts
@@ -1777,6 +1795,7 @@ function childOf(saved) {
   const c = saved;
   const kind = CHILD_KINDS.find((k) => k === c?.kind);
   const startedAt = time2(c?.startedAt);
+  const movedAt2 = time2(c?.movedAt);
   if (!c || typeof c.id !== "string" || typeof c.ref !== "string" || !kind || startedAt === null) return null;
   return {
     id: c.id,
@@ -1788,7 +1807,8 @@ function childOf(saved) {
     endedAt: time2(c.endedAt),
     lastActivityAt: time2(c.lastActivityAt),
     delegateState: DELEGATE_STATES.find((state) => state === c.delegateState) ?? null,
-    ...typeof c.summary === "string" && c.summary.trim() ? { summary: c.summary } : {}
+    ...typeof c.summary === "string" && c.summary.trim() ? { summary: c.summary } : {},
+    ...movedAt2 === null ? {} : { movedAt: movedAt2 }
   };
 }
 var OLD_STATUS = {
@@ -2208,10 +2228,10 @@ function upgradedLastAction(key, old) {
   const found = renames.find(([pattern]) => pattern.test(old.action));
   const action = found ? typeof found[1] === "function" ? found[1](old.action) : found[1] : null;
   if (action === null) return null;
-  const { isHandoff, ...kept } = old;
+  const { isHandoff, ...kept2 } = old;
   const isHandedOff2 = isHandoff ?? HANDOFF_IDS.test(action);
   return {
-    ...kept,
+    ...kept2,
     kind: isHandedOff2 ? "handoff" : "talk",
     action,
     // Earlier builds saved "Explain sent" or "Sent to Claude to fix"; a last action is now the label pressed.
@@ -2313,7 +2333,14 @@ function readiness(pr, isSent = () => false, agent = "Claude") {
     const unlisted = status === "ready" ? [] : reasonList.filter((r) => !listed.includes(r));
     const [first] = status === "ready" ? [] : reasonList;
     const summary = first === void 0 ? head : `${head}${joint}${first}`;
-    return { status, text: reasons ? `${head}${joint}${reasons}` : head, head, summary, unlisted };
+    return {
+      status,
+      text: reasons ? `${head}${joint}${reasons}` : head,
+      head,
+      summary,
+      reason: first ?? null,
+      unlisted
+    };
   };
   const listed = [];
   if (pr.state === "MERGED") return result("merged", "Merged");
@@ -2636,6 +2663,60 @@ function withCheckKeys(s, views) {
   };
 }
 
+// ../core/view/saved-presence.ts
+var MAX_DATE_MS = 864e13;
+var fieldsOf = (v) => typeof v === "object" && v !== null && !Array.isArray(v) ? v : null;
+var isNumber = (v) => typeof v === "number" && Number.isFinite(v);
+var isTime = (v) => isNumber(v) && Math.abs(v) <= MAX_DATE_MS;
+var isAbsentOr = (v, type) => v === void 0 || typeof v === type;
+function isRunner(v) {
+  if (v === null) return true;
+  const runner = fieldsOf(v);
+  if (runner === null) return false;
+  const isStartKnown = runner.startedAt === null || isTime(runner.startedAt);
+  return isNumber(runner.pid) && isStartKnown && isAbsentOr(runner.machine, "string");
+}
+function isActiveTurn(v) {
+  const t = fieldsOf(v);
+  return t !== null && isNumber(t.turn) && isTime(t.at) && isRunner(t.runner) && isAbsentOr(t.id, "string");
+}
+var HOW_ENDED = { finished: true, failed: true, cancelled: true };
+function isTurnEnd(v) {
+  const e = fieldsOf(v);
+  return e !== null && isNumber(e.turn) && isTime(e.at) && typeof e.how === "string" && Object.hasOwn(HOW_ENDED, e.how);
+}
+var STEP_STATES = ["open", "done", "dropped"];
+function isLastHere(v) {
+  const here = fieldsOf(v);
+  if (here === null) return false;
+  const steps2 = fieldsOf(here.steps);
+  const isStepsKnown = steps2 !== null && Object.values(steps2).every((x) => STEP_STATES.includes(x));
+  const isGoalKnown = here.goalSetAt === null || isTime(here.goalSetAt);
+  return isTime(here.at) && isGoalKnown && (here.steps === null || isStepsKnown);
+}
+function isAbsence(v) {
+  const read = fieldsOf(v)?.read;
+  return isLastHere(v) && (read === null || isLastHere(read));
+}
+function kept(saved, key, isWhole) {
+  const v = saved[key];
+  if (v === void 0) return {};
+  return { [key]: v === null || isWhole(v) ? v : null };
+}
+function savedPresence(saved) {
+  const { statedStep: _statedStep, ...fields } = fieldsOf(saved) ?? {};
+  return {
+    ...fields,
+    ...kept(fields, "turnStartedAt", isTime),
+    ...kept(fields, "lastReplyAt", isTime),
+    ...kept(fields, "lastTypedMessageAt", isTime),
+    ...kept(fields, "activeTurn", isActiveTurn),
+    ...kept(fields, "lastTurnEnd", isTurnEnd),
+    ...kept(fields, "lastHere", isLastHere),
+    ...kept(fields, "back", isAbsence)
+  };
+}
+
 // ../core/domain/stops.ts
 function apiErrorOf(detail) {
   if (detail === "rate_limit") return { cause: "rate-limit", text: null };
@@ -2713,10 +2794,6 @@ function savedToolFields(saved) {
   const fields = saved;
   return fields && isNames(fields.record) && isNames(fields.close) && isNames(fields.order_prs) ? fields : null;
 }
-function withoutStatedStep(presence) {
-  const { statedStep: _statedStep, ...rest } = presence ?? {};
-  return rest;
-}
 function upgradeSession(saved) {
   const views = saved.prViews?.views ?? {};
   return withCheckKeys(sessionFields(saved, views), views);
@@ -2727,7 +2804,7 @@ function sessionFields(saved, views) {
     ledger: saved.ledger ? { ...base.ledger, ...upgradeLedger({ ...saved.ledger, items: saved.ledger.items ?? [] }) } : base.ledger,
     turn: { ...base.turn, ...saved.turn },
     told: { ...base.told, ...saved.told },
-    presence: { ...base.presence, ...withoutStatedStep(saved.presence) },
+    presence: { ...base.presence, ...savedPresence(saved.presence) },
     place: saved.place ?? null,
     pending: (saved.pending ?? []).map((p) => ({ ...p, ex: { ...p.ex, tasks: p.ex.tasks ?? [] } })),
     sent: (saved.sent ?? []).map((x) => ({
@@ -3291,7 +3368,7 @@ function indexedRows(ledger) {
     closedFindings: byId(ledger.closedFindings, "last")
   };
 }
-function fieldsOf(s, id, rows) {
+function fieldsOf2(s, id, rows) {
   if (id === "session") return [s.stop, s.presence.turnsStarted];
   const l = s.ledger;
   if (id === "goal") {
@@ -3310,7 +3387,7 @@ var versionOf = (fields) => hash(canonical(fields));
 function rowFieldReader(s, ids) {
   const ordinary = ids.size - Number(ids.has("session")) - Number(ids.has("goal"));
   const rows = ordinary > 1 ? indexedRows(s.ledger) : void 0;
-  return (id) => fieldsOf(s, id, rows);
+  return (id) => fieldsOf2(s, id, rows);
 }
 function rowVersions(s, ids) {
   const unique = new Set(ids);
@@ -3750,6 +3827,8 @@ var nodePublishFiles = {
 
 // ../node-host/pid.ts
 import { execFile } from "node:child_process";
+import { readlinkSync } from "node:fs";
+import { hostname } from "node:os";
 
 // ../core/remote/ps-etime.ts
 function etimeSeconds(etime) {
@@ -3761,6 +3840,16 @@ function etimeSeconds(etime) {
 
 // ../node-host/pid.ts
 var PS_TIMEOUT_MS = 2e3;
+var START_SLACK_MS = 2e3;
+var PID_NAMESPACE = "/proc/self/ns/pid";
+function pidNamespace() {
+  try {
+    return readlinkSync(PID_NAMESPACE);
+  } catch {
+    return "";
+  }
+}
+var THIS_MACHINE = `${hostname()} ${pidNamespace()}`.trim();
 function isPidRunning(pid) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false;
   try {
@@ -3778,6 +3867,11 @@ function processStartedAt(pid) {
       resolve3(seconds === null ? null : Date.now() - seconds * 1e3);
     });
   });
+}
+async function isProcessRunning(pid, startedAt, slackMs = START_SLACK_MS) {
+  if (!isPidRunning(pid)) return false;
+  const runsSince = startedAt === null ? null : await processStartedAt(pid);
+  return startedAt === null || runsSince === null || runsSince <= startedAt + slackMs;
 }
 
 // ../node-host/summary-files.ts
@@ -3943,7 +4037,7 @@ var latest = (...times) => Math.max(-Infinity, ...times.filter((t) => typeof t =
 function newsByRow({ ledger, prViews, lastActions }) {
   const pressed2 = (id) => lastActions[id]?.at;
   const prs = Object.values(prViews.views);
-  const timed = (at2, untimedUrl = null) => ({ at: at2, untimedUrl, waiting: [] });
+  const timed = (at2, untimedUrl = null) => ({ at: at2, untimedUrl });
   return new Map([
     ...ledger.items.map((i) => [i.id, timed(latest(i.reportedAt, pressed2(i.id)))]),
     ...ledger.findings.map((f) => [f.id, timed(latest(f.reopenedAt, pressed2(f.id)))]),
@@ -3960,13 +4054,10 @@ function newsByRow({ ledger, prViews, lastActions }) {
         const untimedUrl = c.finishedAt === void 0 ? c.url ?? "" : null;
         return [id, timed(latest(c.finishedAt, pressed2(id)), untimedUrl)];
       })
-    ),
-    ...[...waitingUnderParents(ledger)].map(
-      ([id, waiting]) => [id, { at: -Infinity, untimedUrl: null, waiting }]
     )
   ]);
 }
-var isUnchanged = (news, c) => news !== void 0 && news.at <= c.at && news.untimedUrl === (c.untimedUrl ?? null) && news.waiting.every((id) => c.waiting?.includes(id));
+var isUnchanged = (news, c) => news !== void 0 && news.at <= c.at && news.untimedUrl === (c.untimedUrl ?? null);
 function collapsedRows(s) {
   if (!s.collapsed) return [];
   const entries = Object.entries(s.collapsed);
@@ -3979,20 +4070,8 @@ function settledCollapses(s) {
   const entries = Object.entries(s.collapsed);
   if (entries.length === 0) return s;
   const news = newsByRow(s);
-  let isChanged = false;
-  const kept = entries.flatMap(([id, c]) => {
-    const n = news.get(id);
-    if (!isUnchanged(n, c)) {
-      isChanged = true;
-      return [];
-    }
-    const waiting = c.waiting?.filter((w) => n?.waiting.includes(w)) ?? [];
-    if (waiting.length === (c.waiting?.length ?? 0)) return [[id, c]];
-    isChanged = true;
-    const settled = { at: c.at, ...c.untimedUrl !== void 0 && { untimedUrl: c.untimedUrl } };
-    return [[id, waiting.length > 0 ? { ...settled, waiting } : settled]];
-  });
-  return isChanged ? { ...s, collapsed: Object.fromEntries(kept) } : s;
+  const kept2 = entries.filter(([id, c]) => isUnchanged(news.get(id), c));
+  return kept2.length === entries.length ? s : { ...s, collapsed: Object.fromEntries(kept2) };
 }
 
 // ../core/domain/ask-subject.ts
@@ -4341,8 +4420,8 @@ function withLegacy(log, s) {
   const isSessionFloorKept = s.remoteCommands !== void 0 || log.writtenAt === 0;
   const floor = isSessionFloorKept ? Math.max(log.floor, s.remoteCommandFloor ?? 0) : log.floor;
   const further = Object.entries(legacy).filter(([id, c]) => {
-    const kept = log.commands[id];
-    return !kept || kept.state === "accepted" && c.state !== "accepted";
+    const kept2 = log.commands[id];
+    return !kept2 || kept2.state === "accepted" && c.state !== "accepted";
   });
   if (further.length === 0 && floor === log.floor) return log;
   return { ...log, floor, commands: { ...log.commands, ...Object.fromEntries(further) } };
@@ -4615,12 +4694,12 @@ function linkDialogs(s, now = Date.now()) {
     items = items.map((i) => i.id === copy.id ? asCopyOf(i, q) : i);
     return { ...q, itemId: copy.id };
   });
-  const kept = questions.filter((q) => q.turn === s.ledger.turn || s.pending.some((p) => p.ex.turn === q.turn));
+  const kept2 = questions.filter((q) => q.turn === s.ledger.turn || s.pending.some((p) => p.ex.turn === q.turn));
   const ledger = questions.reduce(
     (l, q) => q.answer !== void 0 && q.itemId !== null && l.items.some((i) => i.id === q.itemId) ? closeItem(l, q.itemId, { how: "answered", outcome: q.answer }, now) : l,
     { ...s.ledger, items }
   );
-  return { ...s, ledger, dialogQuestions: kept };
+  return { ...s, ledger, dialogQuestions: kept2 };
 }
 var PAIR_FORMS = [
   { head: /^Your questions have been answered: /, tail: /\. You can now continue with these answers in mind\.$/ },
@@ -4917,8 +4996,8 @@ function keptPrViews({ prViews, ledger, lastActions, shownSince }, now) {
     const at2 = dismissedAt(lastActions, ref);
     return at2 !== null && (now - at2 < DISMISSED_VIEW_KEPT_MS || isShownSince(at2, shownSince));
   };
-  const kept = entries.filter(([ref]) => isViewKept(ref));
-  return kept.length === entries.length ? prViews : { ...prViews, views: Object.fromEntries(kept) };
+  const kept2 = entries.filter(([ref]) => isViewKept(ref));
+  return kept2.length === entries.length ? prViews : { ...prViews, views: Object.fromEntries(kept2) };
 }
 function openPrViews(drawn) {
   return drawn.filter((d) => d.state.is === "open").map((d) => d.pr);
@@ -5162,19 +5241,6 @@ var NEW_HOLD_MS = 1500;
 var NEW_FADE_MS = 3e3;
 var TINT_MS = NEW_HOLD_MS + NEW_FADE_MS;
 
-// ../core/view/pr-ended.ts
-function endedLinkedPrs(s) {
-  return Object.keys(s.ledger.overview?.prSubjects ?? {}).flatMap((ref) => {
-    const view = s.prViews.views[ref];
-    if (view !== void 0)
-      return view.state === "OPEN" ? [] : [{ ref, title: view.title, how: view.state === "MERGED" ? "merged" : "closed" }];
-    const mark = dismissal(s.lastActions, ref);
-    if (mark === null) return [];
-    const { how } = prCloseOf(mark);
-    return how === "dismissed" ? [] : [{ ref, title: mark.prTitle ?? null, how: how === "update" ? "merged" : "closed" }];
-  });
-}
-
 // ../core/view/status-links.ts
 var NO_LINK_TARGETS = { prs: [], endedPrs: [], knownPrs: [], findings: [], repo: null };
 var LINK_ROWS = 2;
@@ -5331,9 +5397,8 @@ function partRows(shown, c, depth) {
       merged: c.isNew(x) ? x.merged : null,
       was: c.isNew(x) ? x.was : null,
       hasChildren,
-      foldCount: lone === null ? under.length : 0,
       standsFor: lone?.id ?? null,
-      ask: asks[0]?.ask ?? null
+      ask: asks.length > 0 ? c.askSettingMarkOf(x) : null
     });
     rows.push(...asks, ...links);
     if (lone === null)
@@ -5341,17 +5406,14 @@ function partRows(shown, c, depth) {
         ...shownUnder.map((ch, n) => childRow(ch, n === shownUnder.length - 1 && !isMore ? "last" : "mid", depth + 1))
       );
     const hidden = under.slice(CHILD_ROWS);
-    const live = hidden.filter((ch) => ch.delegateState !== "finished");
-    const isEveryHiddenRunning = live.length === hidden.length;
+    const isEveryHiddenRunning = hidden.every((ch) => ch.delegateState !== "finished");
     if (isMore)
       rows.push({
         kind: "more",
         id: `${x.id}-more`,
         depth: depth + 1,
         text: `+ ${hidden.length} more${isEveryHiddenRunning ? " running" : ""}`,
-        branch: "last",
-        live: live.map((ch, n) => childRow(ch, n === hidden.length - 1 ? "last" : "mid", depth + 1)),
-        finishedCount: hidden.length - live.length
+        branch: "last"
       });
   }
   return rows;
@@ -5467,7 +5529,6 @@ function milestoneRow(step, o, items, heldWork, isTurnRunning) {
     startsLater: step.startsLater,
     isBold: isOpen2,
     isMuted: step.place === "later" || step.place === "dropped" || step.place === "done",
-    foldCount: 0,
     text: textBeyondName(m.name, m.text) ?? workCountText(m, o),
     was: isChanged ? m.was : null,
     rows: isHeld ? askRows(m.id, askSettingMark(ownHolds), items, 1, null) : [],
@@ -5479,7 +5540,7 @@ function goalPage(o, items, isTurnRunning) {
   if (o === null || g === null) return { goal: null, canRestoreGoal: o?.goalRemoved != null };
   const isWasShown = g.was !== null && (o.lastLookAt === null || g.setAt > o.lastLookAt);
   const drawn = o.milestones.map((m) => withStatusOfWork(m, o));
-  const kept = drawn.filter((m) => m.status !== "dropped");
+  const kept2 = drawn.filter((m) => m.status !== "dropped");
   const isDropUnseen = (m) => {
     const seenAt = workSeenAt(o, m.id);
     return seenAt !== null && m.changedAt > seenAt;
@@ -5488,7 +5549,7 @@ function goalPage(o, items, isTurnRunning) {
   const isMet = g.metAt !== null;
   const head = o.head;
   const nowText = head ? head.description || head.title : null;
-  const isNowSaid = nowText !== null && namesOnlyMilestoneUnderWay(nowText, g.isAwaitingMilestones ? [] : kept);
+  const isNowSaid = nowText !== null && namesOnlyMilestoneUnderWay(nowText, g.isAwaitingMilestones ? [] : kept2);
   const heldWork = new Map(items.map((i) => [i.id, heldWorkOf(o, i.id)]));
   const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map((step) => milestoneRow(step, o, items, heldWork, isTurnRunning));
   return {
@@ -5812,6 +5873,7 @@ var NO_SYNC_INPUTS = {
   isReadFailed: false,
   isFetchingPrs: false,
   turnReadFailedAt: null,
+  openDialog: null,
   isDemo: false
 };
 var FRESH = { is: "fresh" };
@@ -5868,12 +5930,20 @@ function viewSync(s, now, inputs) {
     status: statusSync(s),
     turn: turnSync(s, inputs),
     gh: ghSync(s.prViews),
-    prs
+    prs,
+    openDialog: inputs.openDialog ?? null
   };
 }
 
 // ../core/domain/status-prs.ts
 var prsHolding = (o, id) => Object.entries(o?.prSubjects ?? {}).flatMap(([ref, ids]) => ids.includes(id) ? [ref] : []);
+
+// ../core/view/status-folds.ts
+var shownMilestones = (g) => g === null || g.milestonesLine !== null ? [] : g.milestones;
+function statusListRows(page) {
+  const underGoal = shownMilestones(page.goal).flatMap((m) => [...m.subject ? [m.subject] : [], ...m.rows]);
+  return [...underGoal, ...page.rows];
+}
 
 // ../core/view/status-repeats.ts
 function holdsEveryWordOf(text3, name) {
@@ -5881,11 +5951,11 @@ function holdsEveryWordOf(text3, name) {
   const words3 = stems(name);
   return words3.size > 0 && [...words3].every((w) => said.has(w));
 }
-function withoutRepeatedNow(page, o, isCollapsed) {
+function withoutRepeatedNow(page, o) {
   const g = page.goal;
   const nowText = o?.head ? o.head.description || o.head.title : null;
   if (g === null || g.now === null || o === null || nowText === null) return page;
-  const goalRows = statusListRows({ ...page, rows: [] }, isCollapsed);
+  const goalRows = statusListRows({ ...page, rows: [] });
   const drawnIds = new Set(goalRows.flatMap((r) => r.kind === "subject" ? [r.id] : []));
   const isRepeated = o.subjects.some(
     (x) => drawnIds.has(x.id) && x.status === "working" && holdsEveryWordOf(`${x.name} ${x.text}`, nowText)
@@ -5917,7 +5987,7 @@ function headPart(head, goal, subjects, rows) {
   return (rows.length > 0 || isPageSubject) && (title ?? head.description) !== null ? [{ kind: "part", id: "head", depth: 0, text: title, description: head.description }] : [];
 }
 var isHeldTone = (tone) => tone === "needsYou" || tone === "tasks";
-function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0, others = []) {
+function milestoneAsSubject(m, subjectRows, rest = [], others = []) {
   const [row, ...under] = subjectRows;
   if (row?.kind !== "subject") return m;
   const isDelegateBlocked = row.mark === WAITS_ON_YOU_MARK.mark;
@@ -5930,7 +6000,6 @@ function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0, others = [
     mark,
     tone: isHeldTone(m.tone) ? m.tone : tone,
     name: widerName(m.name, row.name),
-    foldCount: work.length === 0 ? 0 : row.foldCount + restCount,
     text: row.text,
     was: row.was,
     rows: work,
@@ -5942,13 +6011,13 @@ function milestoneAsSubject(m, subjectRows, rest = [], restCount = 0, others = [
 var stateOf = (m) => m.place === "done" ? "done" : m.place === "now" ? "under-way" : "to-come";
 var heldTone = (m) => m.tone === "needsYou" || m.tone === "tasks" ? m.tone : null;
 function goalBar(milestones, isMet) {
-  const kept = milestones.filter((m) => m.place !== "dropped");
-  if (kept.length === 0) return null;
-  const done = kept.filter((m) => m.place === "done").length;
+  const kept2 = milestones.filter((m) => m.place !== "dropped");
+  if (kept2.length === 0) return null;
+  const done = kept2.filter((m) => m.place === "done").length;
   return {
-    segments: kept.map((m) => ({ state: stateOf(m), tone: isMet ? "success" : heldTone(m) })),
-    slots: Math.max(MILESTONES_MAX, kept.length),
-    label: `${done} of ${kept.length} ${kept.length === 1 ? "milestone" : "milestones"} done`
+    segments: kept2.map((m) => ({ state: stateOf(m), tone: isMet ? "success" : heldTone(m) })),
+    slots: Math.max(MILESTONES_MAX, kept2.length),
+    label: `${done} of ${kept2.length} ${kept2.length === 1 ? "step" : "steps"} done`
   };
 }
 
@@ -6001,14 +6070,12 @@ function buildGoalWithRows(args) {
         m,
         subjectRows,
         [...ownLinks([...subjectRows, ...restRows]), ...restRows],
-        rest.open.length + rest.foldedOpen.length,
         o?.subjects.filter((x) => x.into === null && isOther(x) && o.serves[x.id] === m.id)
       );
     }
     const drawn = workRows(work);
     const rows = [...m.rows, ...ownLinks(drawn), ...loose, ...drawn];
-    const workCount = work.open.length + work.foldedOpen.length + loose.length;
-    return { ...m, rows, foldCount: rows.length === 0 ? 0 : workCount };
+    return { ...m, rows };
   };
   const milestones = openMilestones.map(withRows);
   const isAllSeen = g.isMet && !hasUnseenWork && g.milestones.every(isSeen);
@@ -6044,11 +6111,11 @@ function finishedFold(args) {
     const milestone = o.milestones.find((m) => m.id === row.id);
     return milestone ? [{ row, milestone }] : [];
   });
-  const newestFirst = saved.sort(
+  const newestFirst2 = saved.sort(
     (x, y) => (y.milestone.closedAt ?? y.milestone.changedAt) - (x.milestone.closedAt ?? x.milestone.changedAt)
   );
   const sharing = /* @__PURE__ */ new Set();
-  const milestoneRows2 = newestFirst.flatMap(({ row, milestone }) => {
+  const milestoneRows = newestFirst2.flatMap(({ row, milestone }) => {
     const alike = subjectInPlaceOf(o, milestone, items);
     const isAlikeUnseen = work.some((w) => w.kind === "subject" && w.subject.id === alike?.id);
     if (alike && isAlikeUnseen) {
@@ -6073,7 +6140,6 @@ function finishedFold(args) {
         merged: null,
         was: isSeen ? null : row.was,
         hasChildren: false,
-        foldCount: 0,
         standsFor: null,
         ask: null
       }
@@ -6082,7 +6148,7 @@ function finishedFold(args) {
   const workRows = work.flatMap(
     (w) => w.kind === "delegate" ? [childRow(w.child, null, 0, finishedLine(w.child, ctx.now))] : sharing.has(w.subject.id) ? [] : partRows([w.subject], ctx, 0)
   );
-  return workFold(FINISHED_ID, [...milestoneRows2, ...workRows]);
+  return workFold(FINISHED_ID, [...milestoneRows, ...workRows]);
 }
 
 // ../core/view/status-page.ts
@@ -6091,7 +6157,7 @@ var WAS_LABEL = "Prev: ";
 var WAS_MARK = "\u21A9";
 var WAS_PREFIX = `${WAS_MARK} ${WAS_LABEL}`;
 var STATUS_PLACES = ["held", "working", "waits-on-other", "queued", "closed"];
-function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO_LINK_TARGETS) {
+function statusPage(s, now, turn = { is: "fresh" }, targets = NO_LINK_TARGETS) {
   const o = s.ledger.overview;
   const sync = statusSync(s);
   const subjects = (o?.subjects ?? []).filter((x) => x.into === null);
@@ -6190,11 +6256,11 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
     work: goalWork,
     ctx: { ...goalCtx, running: finished }
   });
-  const isBlocked = (c) => c.delegateState === "blocked";
+  const isBlocked2 = (c) => c.delegateState === "blocked";
   const apart = looseUnder(null);
   const looseOutside = apart.filter((c) => isOutsideGoal(holderOf(c)));
   const outside = subjects.filter((x) => isOpen(x) && isOutsideGoal(x)).sort(pageOrder);
-  const waitsOnPerson = (x) => isHeld(x) || childrenOf(live, x).some(isBlocked);
+  const waitsOnPerson = (x) => isHeld(x) || childrenOf(live, x).some(isBlocked2);
   const listed = openIn(subjects.filter((x) => milestoneOf2(x) === null && !isOutsideGoal(x)));
   const looseListed = looseRows(
     apart.filter((c) => !isOutsideGoal(holderOf(c))),
@@ -6203,11 +6269,11 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
   const goalRows = () => [
     ...looseListed,
     ...partRows(listed.open, goalCtx, 0),
-    ...looseRows(looseOutside.filter(isBlocked), 0),
+    ...looseRows(looseOutside.filter(isBlocked2), 0),
     ...partRows(outside.filter(waitsOnPerson), goalCtx, 0),
     ...workFold(MORE_OPEN_ID, [
       ...looseRows(
-        looseOutside.filter((c) => !isBlocked(c)),
+        looseOutside.filter((c) => !isBlocked2(c)),
         0
       ),
       ...partRows([...listed.foldedOpen, ...outside.filter((x) => !waitsOnPerson(x))].sort(pageOrder), goalCtx, 0)
@@ -6221,19 +6287,586 @@ function statusPage(s, now, turn = { is: "fresh" }, collapsed = [], targets = NO
     return [...finishedRows, ...headPart(head, goalParts.goal, subjects, list), ...list];
   };
   const rows = isGoalOpen ? goalRows() : headedRows();
-  return withoutRepeatedNow(
-    {
-      isEmpty: rows.length === 0 && goal === null && !goalParts.canRestoreGoal,
-      head,
-      ...goalParts,
-      goal,
-      rows,
-      sync,
-      syncText: statusSyncText(sync, now)
-    },
-    o,
-    (id) => collapsed.includes(id)
+  const page = {
+    isEmpty: rows.length === 0 && goal === null && !goalParts.canRestoreGoal,
+    head,
+    ...goalParts,
+    goal,
+    rows,
+    sync,
+    syncText: statusSyncText(sync, now)
+  };
+  return withoutRepeatedNow(page, o);
+}
+
+// ../core/view/steps-holds.ts
+var servingOf2 = (o, m) => o.subjects.filter((x) => x.into === null && o.serves[x.id] === m.id);
+var linksOfWork = (x, { o, items, targets }) => subjectLinksOf(x, asksLinkedTo(items, o.askSubjects, x.id).length > 0, targets, prsHolding(o, x.id));
+var openPrsOf = (x, { o, targets }) => linksOf({ name: "", text: "" }, { ...targets, endedPrs: [] }, prsHolding(o, x.id));
+function stepLinks(m, work) {
+  const { o, targets } = work;
+  const serving = servingOf2(o, m);
+  const all = [
+    ...linksOf(m, targets, prsHolding(o, m.id)),
+    ...serving.filter(isOpen).flatMap((x) => linksOfWork(x, work)),
+    ...serving.filter((x) => x.status === "done").flatMap((x) => openPrsOf(x, work))
+  ];
+  return all.filter((link2, n) => all.findIndex((other) => other.to.id === link2.to.id) === n);
+}
+function waitingWorkOf(m, work) {
+  const { o, items } = work;
+  const isPr = (link2) => link2.to.tab === "prs";
+  return servingOf2(o, m).filter((x) => {
+    const isWaiting = isOpen(x) && x.status === "waits-on-other";
+    const isSaidByAsk = asksLinkedTo(items, o.askSubjects, x.id).length > 0;
+    return isWaiting && !isSaidByAsk && !linksOfWork(x, work).some(isPr);
+  });
+}
+var isNamedLikeStep = (m, x) => textBeyondName(m.name, x.name) === null;
+function holdText(openSteps, work) {
+  for (const m of openSteps) {
+    const hasPr = stepLinks(m, work).some((link2) => link2.to.tab === "prs");
+    const isWaitNamed = waitingWorkOf(m, work).some((x) => !isNamedLikeStep(m, x));
+    if (hasPr || isWaitNamed) return null;
+    if (withStatusOfWork(m, work.o).status === "waits-on-other") return `\u201C${m.name}\u201D waits on someone else.`;
+  }
+  return null;
+}
+
+// ../core/domain/step-changes.ts
+function stepChanges(o, absence, now) {
+  const after = absence.read ?? stepsAt(o, now);
+  const isSameGoal = absence.goalSetAt !== null && absence.goalSetAt === after.goalSetAt;
+  if (!isSameGoal || absence.steps === null || after.steps === null) return null;
+  const then = absence.steps;
+  const since = after.steps;
+  const stepIds = new Set(o.milestones.map((m) => m.id));
+  const isAnyGone = Object.keys(then).some((id) => !(id in since)) || Object.keys(since).some((id) => !stepIds.has(id));
+  if (isAnyGone) return null;
+  const stepsWhere = (test) => o.milestones.filter((m) => m.id in since && test(then[m.id], since[m.id]));
+  return {
+    finished: stepsWhere((was, is) => was !== "done" && is === "done"),
+    dropped: stepsWhere((was, is) => was !== "dropped" && is === "dropped"),
+    added: stepsWhere((was, is) => was === void 0 && is === "open"),
+    reopened: stepsWhere((was, is) => was !== void 0 && was !== "open" && is === "open")
+  };
+}
+
+// ../core/view/moment-text.ts
+var DAYS_NAMED = 6;
+var WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+var startOfDay = (at2) => new Date(at2).setHours(0, 0, 0, 0);
+var daysBetween = (at2, now) => Math.round((startOfDay(now) - startOfDay(at2)) / (24 * 60 * 6e4));
+function momentText(at2, now) {
+  const time3 = clockTime(at2).replace(/:00(?=\s?[AP]M$)/, "").replace(/[AP]M$/, (half) => half.toLowerCase());
+  const days = daysBetween(at2, now);
+  if (days <= 0) return time3;
+  if (days === 1) return `${time3} yesterday`;
+  const date = new Date(at2);
+  if (days <= DAYS_NAMED) return `${time3} ${WEEKDAYS[date.getDay()]}`;
+  return `${time3} on ${MONTHS[date.getMonth()]} ${date.getDate()}`;
+}
+
+// ../core/view/steps-note.ts
+var NOTE_ID = "since-you-left";
+var movedAt = (x) => x.status === "dropped" ? x.changedAt : x.closedAt ?? x.changedAt;
+var newestFirst = (all) => [...all].sort((x, y) => movedAt(y) - movedAt(x));
+function stepsNote(o, absence, now, stepMarks) {
+  const until = absence.read?.at ?? now;
+  const isInAbsence = (at2) => at2 > absence.at && at2 <= until;
+  const milestones = o.goal && !o.goal.isAwaitingMilestones ? o.milestones : [];
+  const closedAs = (all, status) => all.filter((x) => x.status === status && isInAbsence(movedAt(x)));
+  const steps2 = stepChanges(o, absence, now) ?? {
+    finished: closedAs(milestones, "done"),
+    dropped: closedAs(milestones, "dropped"),
+    added: [],
+    reopened: []
+  };
+  const closedSteps = [...steps2.finished, ...steps2.dropped];
+  const listedSteps = [...closedSteps, ...steps2.added, ...steps2.reopened];
+  const work = o.subjects.filter((x) => {
+    const isSaidByStep = closedSteps.some((m) => m.id === o.serves[x.id]) || listedSteps.some((m) => isNamedLikeStep(m, x));
+    return x.into === null && !isSaidByStep;
+  });
+  const lineOf = ({ id, name }, { mark, tone }, word) => ({
+    id,
+    mark,
+    tone,
+    name,
+    word
+  });
+  const openMarkOf = (m) => stepMarks.get(m.id) ?? SUBJECT_MARKS.queued;
+  const added = [...steps2.added].sort((x, y) => idNumber(y.id) - idNumber(x.id));
+  const changes = [
+    ...newestFirst([...steps2.finished, ...closedAs(work, "done")]).map((x) => lineOf(x, SUBJECT_MARKS.done, null)),
+    ...newestFirst([...steps2.dropped, ...closedAs(work, "dropped")]).map(
+      (x) => lineOf(x, SUBJECT_MARKS.dropped, "dropped")
+    ),
+    ...added.map((m) => lineOf(m, openMarkOf(m), "added")),
+    ...newestFirst(steps2.reopened).map((m) => lineOf(m, openMarkOf(m), "reopened"))
+  ];
+  if (changes.length === 0) return null;
+  return {
+    id: NOTE_ID,
+    title: `Since ${momentText(absence.at, now)}`,
+    isOpenAtFirst: absence.read === null,
+    foldId: `${NOTE_ID} ${absence.at} ${absence.read === null ? "new" : "read"}`,
+    changes
+  };
+}
+
+// ../core/view/steps-summary.ts
+function stoppedOf(s) {
+  const lost = s.stop === null ? lostTurn(s.presence) : null;
+  const at2 = s.stop?.at ?? lost?.at;
+  if (at2 === void 0) return null;
+  const press = resumeOf({ at: at2 }, s.lastActions, s.presence.turnsStarted, s.sent);
+  return {
+    at: at2,
+    why: s.stop && stopText(s.stop),
+    canContinue: resumableStop(s) !== null,
+    isContinueSent: press.isSent,
+    isUnconfirmed: press.isUnconfirmed,
+    failure: press.failure
+  };
+}
+var DIALOG_SENTENCE = {
+  permission: "The agent waits for your permission.",
+  question: "The agent waits for your answer."
+};
+function stopSentences({ stop, now, isAllWorkEnded }) {
+  if (stop === null) return [];
+  const time3 = momentText(stop.at, now);
+  const what = stop.why === null ? `The agent stopped before it finished, some time after ${time3}.` : `The agent stopped at ${time3}: ${stop.why}.`;
+  const isWaitingToContinue = stop.canContinue && !stop.isContinueSent && isAllWorkEnded;
+  return isWaitingToContinue ? [what, "Nothing moves until you tell it to continue."] : [what];
+}
+function hasUnreadAnswer({ presence, ledger, lastActions }) {
+  const lastReplyAt = presence.lastReplyAt ?? -Infinity;
+  return ledger.closed.some((c) => {
+    const last = lastActions[c.id];
+    const isPressed = last?.at === c.at;
+    const hasArrived = !isPressed || last.delivery?.state === "arrived";
+    return c.how === "answered" && c.at > lastReplyAt && hasArrived;
+  });
+}
+function goingText(x) {
+  if (x.goal === null || x.goal.isMet || !x.goal.hasSteps || x.stop !== null) return null;
+  if (x.isAgentShown || x.openDialog !== null) return null;
+  const isWorking = x.isTurnRunning || x.isGoalWorkRunning;
+  if (isWorking && x.runningUnseen !== null) return `The agent is on \u201C${x.runningUnseen}\u201D.`;
+  if (x.isTurnRunning) return "The agent is working.";
+  if (x.isGoalWorkRunning) return null;
+  if (!x.isStepHeld) return x.hold;
+  const end = newestTurnEnd(x.s.presence);
+  const isWaiting = x.isAllWorkEnded && end?.how === "finished";
+  return isWaiting ? `The work stopped at ${momentText(end.at, x.now)} and waits for you.` : null;
+}
+function stepsSummary(x) {
+  const isGoalOpen = x.goal !== null && !x.goal.isMet;
+  const waitingDialog = x.stop === null ? x.openDialog : null;
+  const isAnswerNews = !x.isPersonNeeded && x.goal !== null && x.stop === null && waitingDialog === null && hasUnreadAnswer(x.s);
+  const sentences = [
+    ...isGoalOpen && x.goal?.hasSteps === false ? ["No steps yet."] : [],
+    ...waitingDialog === null ? [] : [DIALOG_SENTENCE[waitingDialog]],
+    ...isAnswerNews ? ["The agent has your answer."] : [],
+    ...stopSentences(x),
+    goingText(x)
+  ].filter((t) => t !== null);
+  return sentences.length === 0 ? null : sentences.join(" ");
+}
+
+// ../core/view/degraded.ts
+var OWN_INBOX_AGENTS = [AGENT_NAMES["claude-code"], AGENT_NAMES.omp];
+var OPEN_HERE_COMMAND = "/inbox here";
+var HERDR_SIZE_TEXT = "Herdr can only read files up to 1\xA0MB";
+var WINDOWS_TEXT = "Reading an inbox on a Windows machine from another machine is not supported yet.";
+var UPDATE_PANEL_TEXT = "Update the inbox on this computer, then start an agent in Herdr to update this panel.";
+function openThereText(isOne, canOpen) {
+  if (canOpen)
+    return isOne ? `In its terminal, type "${OPEN_HERE_COMMAND}" to open it there.` : `In each terminal, type "${OPEN_HERE_COMMAND}" to open it there.`;
+  return isOne ? "To see what its agent needs, read its terminal." : "To see what each agent needs, read its terminal.";
+}
+var MAY_MISS_ROWS = "This page may be missing its latest rows.";
+var EXACT_SIZE_TEXT = "Inbox only reads session files up to 1\xA0MB";
+var UPDATE_HELPER_TEXT = "Update and restart the Inbox helper on your Mac.";
+var UNREADABLE_NOTICES = {
+  newer: ({ names, isOne, surface }) => surface === "exact" ? {
+    lead: `The Inbox helper on your Mac is too old to read the ${isOne ? "inbox" : "inboxes"} for ${names}.`,
+    body: `${MAY_MISS_ROWS} ${UPDATE_HELPER_TEXT}`
+  } : {
+    lead: `This panel is too old to read the ${isOne ? "inbox" : "inboxes"} for ${names}.`,
+    body: `${MAY_MISS_ROWS} ${UPDATE_PANEL_TEXT}`
+  },
+  "too-large": ({ names, isOne, canOpen, surface }) => ({
+    lead: isOne ? `The inbox for ${names} is too large to show here.` : `The inboxes for ${names} are too large to show here.`,
+    body: `${surface === "exact" ? EXACT_SIZE_TEXT : HERDR_SIZE_TEXT}, so this page may be missing its latest rows. ${openThereText(isOne, canOpen)}`
+  }),
+  damaged: ({ names, isOne }) => ({
+    lead: isOne ? `The inbox file for ${names} is damaged.` : `The inbox files for ${names} are damaged.`,
+    body: `${MAY_MISS_ROWS} ${isOne ? "Send its agent a message, and it writes a new file after it replies." : "Send each agent a message, and it writes a new file after it replies."}`
+  }),
+  "read-failed": ({ names, isOne, canOpen, surface }) => ({
+    lead: surface === "exact" ? `Couldn't read the ${isOne ? "inbox" : "inboxes"} for ${names}.` : `Herdr couldn't read the ${isOne ? "inbox" : "inboxes"} for ${names}.`,
+    body: `${MAY_MISS_ROWS} It keeps trying. ${openThereText(isOne, canOpen)}`
+  }),
+  unsupported: ({ names, isOne, canOpen, surface }) => ({
+    lead: surface === "exact" ? `Can't read the ${isOne ? "inbox" : "inboxes"} for ${names} from this Mac.` : `Herdr can't read the ${isOne ? "inbox" : "inboxes"} for ${names} from this computer.`,
+    body: `${WINDOWS_TEXT} ${openThereText(isOne, canOpen)}`
+  })
+};
+var SCOPED_UNAVAILABLE_NOTICES = {
+  missing: ({ names, isOne, canOpen }) => ({
+    lead: isOne ? `No inbox file was found for ${names}.` : `No inbox files were found for ${names}.`,
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+  }),
+  "no-identity": ({ names, isOne, canOpen }) => ({
+    lead: isOne ? `${names} hasn't published a valid Inbox identity.` : `${names} haven't published valid Inbox identities.`,
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+  }),
+  "unverified-agent": ({ names, isOne, canOpen }) => ({
+    lead: isOne ? `Couldn't verify that the agent in ${names} is running.` : `Couldn't verify that the agents in ${names} are running.`,
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+  }),
+  "unsupported-agent": ({ names, isOne }) => ({
+    lead: isOne ? `${names} runs an agent that Inbox doesn't support yet.` : `${names} run agents that Inbox doesn't support yet.`,
+    body: `${MAY_MISS_ROWS} ${openThereText(isOne, false)}`
+  }),
+  "unsupported-host": ({ names, isOne, canOpen }) => ({
+    lead: isOne ? `Can't read the inbox for ${names} on this remote host.` : `Can't read the inboxes for ${names} on this remote host.`,
+    body: `This remote host needs its own Inbox connection. ${MAY_MISS_ROWS} ${openThereText(isOne, canOpen)}`
+  })
+};
+var ALL_NOTICES = {
+  ...UNREADABLE_NOTICES,
+  ...SCOPED_UNAVAILABLE_NOTICES
+};
+var CAUSES = Object.keys(ALL_NOTICES);
+
+// ../core/view/scoped-plan.ts
+var TERMINAL_WAIT_MARK = {
+  text: WAITS_ON_YOU_MARK.mark,
+  tone: WAITS_ON_YOU_MARK.tone,
+  isRunning: false
+};
+
+// ../core/view/steps-team.ts
+function withTeam(o, { names, needs }) {
+  const held = new Set(needs.flatMap((n) => n.isHolding && n.childId !== null ? [n.childId] : []));
+  return {
+    ...o,
+    children: o.children.map((c) => {
+      const isStaleBlock = c.delegateState === "blocked" && !held.has(c.id);
+      const delegateState = held.has(c.id) ? "blocked" : isStaleBlock ? "working" : c.delegateState;
+      return { ...c, name: names.get(c.id) ?? c.name, delegateState };
+    })
+  };
+}
+
+// ../core/view/steps-left.ts
+var STEP_FOLD_IDS = { done: "steps-done", running: "also-running", open: "more-open" };
+var NOT_IN_GOAL_TEXT = "Not part of this goal";
+var oneLine = (text3) => text3.replace(/\s+/g, " ").trim();
+function withMergedWork(o) {
+  const byId = new Map(o.subjects.map((x) => [x.id, x]));
+  const keptOf = (id, passed = []) => {
+    const into = byId.get(id)?.into ?? null;
+    return into === null || passed.includes(into) ? id : keptOf(into, [...passed, id]);
+  };
+  return { ...o, children: o.children.map((c) => c.subjectId === null ? c : { ...c, subjectId: keptOf(c.subjectId) }) };
+}
+var isBlocked = (c) => c.endedAt === null && c.delegateState === "blocked";
+var isBlockedAlone = (c, needs) => isBlocked(c) && !needs.some((n) => n.childId === c.id);
+var askRowsOf = (stepId, item) => askRows(stepId, { id: item.id, kind: item.kind }, [item], 1, null).map((r) => ({ ...r, id: `${stepId}-${item.id}` }));
+var waitingRowOf = (x) => ({
+  kind: "child",
+  id: x.id,
+  depth: 1,
+  ...SUBJECT_MARKS["waits-on-other"],
+  isRunning: false,
+  name: x.name,
+  text: textBeyondName(x.name, x.text),
+  branch: null
+});
+var needRowOf = (stepId, { mark, tone, text: text3, ask, from }) => ({
+  kind: "ask",
+  id: `${stepId}-${ask.id}`,
+  depth: 1,
+  mark,
+  tone,
+  text: oneLine(text3),
+  ask,
+  ...from === null ? {} : { from },
+  branch: null
+});
+var joined = (rows) => rows.map((r, n) => ({ ...r, branch: n === rows.length - 1 ? "last" : "mid" }));
+function stepRow(row, m, waits, work, awaySince) {
+  const { o, now } = work;
+  const { asks, needs } = waits;
+  const children = servingOf2(o, m).flatMap((x) => childrenOf(o.children, x));
+  const waiting = children.filter((c) => isBlockedAlone(c, needs) && isChildRunning(c, now));
+  const waitingWork = waitingWorkOf(m, work);
+  const namedLikeStep = waitingWork.find((x) => isNamedLikeStep(m, x));
+  const isAgentOnIt = row.mark === SUBJECT_MARKS.working.mark;
+  const isPersonNeeded = waiting.length > 0 || needs.some((n) => n.tone === "needsYou");
+  const needTone = isPersonNeeded ? "needsYou" : needs.length > 0 ? "tasks" : null;
+  const ownTone = row.tone === "needsYou" || row.tone === "tasks" ? row.tone : null;
+  const heldTone2 = needTone === "needsYou" ? needTone : ownTone ?? needTone;
+  const isHeld = asks.length + needs.length + waiting.length > 0;
+  const owner = isHeld && heldTone2 ? { text: "You", tone: heldTone2 } : isAgentOnIt ? { text: "Agent", tone: null } : null;
+  return {
+    id: m.id,
+    mark: row.mark,
+    tone: needTone === null ? row.tone : heldTone2,
+    isRunning: isAgentOnIt,
+    name: m.name,
+    owner,
+    text: textBeyondName(m.name, row.text) ?? textBeyondName(m.name, namedLikeStep?.text),
+    changedAwayAt: awaySince !== null && m.changedAt > awaySince ? m.changedAt : null,
+    rows: joined([
+      ...asks.flatMap((item) => askRowsOf(m.id, item)),
+      ...needs.map((n) => needRowOf(m.id, n)),
+      ...linkRows(m.id, stepLinks(m, work), 1, null),
+      ...waitingWork.filter((x) => !isNamedLikeStep(m, x)).map(waitingRowOf),
+      ...waiting.map((c) => childRow(c, null, 1))
+    ])
+  };
+}
+var doneRow = (row) => ({
+  kind: "subject",
+  id: row.id,
+  depth: 0,
+  mark: row.mark,
+  tone: row.tone,
+  isRunning: false,
+  name: row.name,
+  text: null,
+  stall: null,
+  merged: null,
+  was: null,
+  hasChildren: false,
+  standsFor: null,
+  ask: null
+});
+function doneFold(finished) {
+  const dropped = finished.filter((m) => m.place === "dropped").length;
+  const done = finished.length - dropped;
+  const text3 = [...done > 0 ? [`${done} done`] : [], ...dropped > 0 ? [`${dropped} dropped`] : []].join(", ");
+  return finished.length === 0 ? null : { id: STEP_FOLD_IDS.done, text: text3, rows: finished.map(doneRow) };
+}
+var sessionRow = ({ id, name }) => ({
+  kind: "child",
+  id,
+  depth: 0,
+  ...SUBJECT_MARKS.working,
+  isRunning: true,
+  name,
+  text: null,
+  branch: null
+});
+function otherWork(work, openSteps, listedAsks, isGoalOpen, sessions) {
+  const { o, items, now, isTurnRunning } = work;
+  const stepIds = new Set(openSteps.map((m) => m.id));
+  const servesStep = (x) => stepIds.has(o.serves[x.id] ?? "");
+  const open3 = o.subjects.filter((x) => x.into === null && isOpen(x) && !servesStep(x)).sort((x, y) => y.changedAt - x.changedAt);
+  const live = o.children.filter((c) => isChildRunning(c, now) && c.delegateState !== "finished");
+  const isRunning2 = (x) => x.status === "working" || childrenOf(live, x).some(isChildWorking);
+  const ctx = {
+    isNew: () => false,
+    isHeld: () => false,
+    holdKindsOf: () => [],
+    askSettingMarkOf: () => null,
+    items,
+    linksOf: (x) => linksOfWork(x, work),
+    milestoneLinksOf: () => [],
+    running: [],
+    isFinishedApart: true,
+    isTurnRunning,
+    now
+  };
+  const rowsOf = (subjects) => partRows(subjects, ctx, 0).map(
+    (r) => r.kind === "subject" ? { ...r, isRunning: r.isRunning || live.some((c) => c.subjectId === r.id && isChildWorking(c)) } : r
   );
+  const holderOf = (c) => o.subjects.find((x) => x.id === c.subjectId);
+  const loose = live.filter((c) => {
+    const holder = holderOf(c);
+    return isChildWorking(c) && (holder === void 0 || !isOpen(holder) && !servesStep(holder));
+  });
+  const running = open3.filter(isRunning2);
+  const isShownByAsk = (x) => listedAsks.some((i) => (o.askSubjects[i.id] ?? []).includes(x.id));
+  const rest = open3.filter((x) => !isRunning2(x) && !isShownByAsk(x));
+  const restFold = (more) => more.length === 0 ? [] : [{ id: STEP_FOLD_IDS.open, text: `${more.length} more open`, rows: rowsOf(more) }];
+  const looseRows = [...loose.map((c) => childRow(c, null, 0)), ...sessions.map(sessionRow)];
+  const runningCount = running.length + looseRows.length;
+  if (runningCount + rest.length === 0) return null;
+  if (!isGoalOpen) {
+    const shown = running.slice(0, OPEN_SUBJECTS);
+    const rows = [...rowsOf(shown), ...looseRows];
+    return {
+      text: rows.length > 0 ? "Running now" : null,
+      rows,
+      folds: restFold([...running.slice(OPEN_SUBJECTS), ...rest])
+    };
+  }
+  const runningFold = runningCount === 0 ? [] : [{ id: STEP_FOLD_IDS.running, text: `Also running: ${runningCount}`, rows: [...rowsOf(running), ...looseRows] }];
+  return { text: null, rows: [], folds: [...runningFold, ...restFold(rest)] };
+}
+function looseAsks(work, isGoalOpen) {
+  const { o, items } = work;
+  return items.map((item) => {
+    const links = o.askSubjects[item.id] ?? [];
+    const isOutside = links.length > 0 && links.every((id) => o.serves[id] === "none");
+    return {
+      id: `loose-${item.id}`,
+      ...askMarkOf(item.kind),
+      name: oneLine(item.ask),
+      text: isGoalOpen && isOutside ? NOT_IN_GOAL_TEXT : null,
+      ask: { id: item.id, kind: item.kind }
+    };
+  });
+}
+var looseNeeds = (needs, work, isGoalOpen) => needs.map(({ mark, tone, text: text3, ask, from, childId }) => {
+  const subjectId = work.o.children.find((c) => c.id === childId)?.subjectId;
+  const isOutside = isGoalOpen && subjectId != null && work.o.serves[subjectId] === "none";
+  const notes = [...from === null ? [] : [from], ...isOutside ? [NOT_IN_GOAL_TEXT] : []];
+  return { id: `loose-${ask.id}`, mark, tone, name: oneLine(text3), text: notes.join(" \xB7 ") || null, ask };
+});
+var isRunningWork = (row) => row.kind === "subject" && row.isRunning;
+function stepsPage(s, now, targets, sync, team = null) {
+  const needs = team?.needs ?? [];
+  const own = s.ledger.overview;
+  const linked = own && withMergedWork(own);
+  const saved = linked !== null && team !== null ? withTeam(linked, team) : linked;
+  const o = saved ?? EMPTY_SESSION_STATUS;
+  const { items } = s.ledger;
+  const isTurnKnown = sync.turn.is === "fresh";
+  const isTurnRunning = s.presence.isTurnRunning && isTurnKnown;
+  const { goal } = goalPage(saved, items, isTurnRunning);
+  const isGoalOpen = goal !== null && !goal.isMet;
+  const work = { o, items, now, targets, isTurnRunning };
+  const absence = absenceOf(s, now);
+  const isReturning = absence !== null && absence.read === null;
+  const milestoneOf2 = (row) => o.milestones.find((m) => m.id === row.id);
+  const all = goal?.milestones ?? [];
+  const openSteps = isGoalOpen ? all.filter((row) => !isFinishedMilestone(row)).flatMap((row) => {
+    const m = milestoneOf2(row);
+    return m ? [{ row, m }] : [];
+  }) : [];
+  const stepOfAsk = new Map(
+    items.flatMap((item) => {
+      const held = heldWorkOf(o, item.id).map((w) => w.id);
+      const step = openSteps.find(({ m }) => held.some((id) => id === m.id || o.serves[id] === m.id));
+      return step ? [[item.id, step.m.id]] : [];
+    })
+  );
+  const stepOfNeed = ({ childId }) => {
+    const subjectId = o.children.find((c) => c.id === childId)?.subjectId;
+    return openSteps.find(({ m }) => subjectId != null && o.serves[subjectId] === m.id)?.m.id ?? null;
+  };
+  const steps2 = openSteps.map(
+    ({ row, m }) => stepRow(
+      row,
+      m,
+      { asks: items.filter((i) => stepOfAsk.get(i.id) === m.id), needs: needs.filter((n) => stepOfNeed(n) === m.id) },
+      work,
+      isReturning ? absence.at : null
+    )
+  );
+  const toneOf = new Map(steps2.map((x) => [x.id, x.tone]));
+  const barRows = all.map((row) => ({ ...row, tone: toneOf.get(row.id) ?? row.tone }));
+  const outsideAsks = items.filter((i) => !stepOfAsk.has(i.id));
+  const outsideNeeds = needs.filter((n) => stepOfNeed(n) === null);
+  const asks = [
+    ...looseAsks({ ...work, items: outsideAsks }, isGoalOpen),
+    ...looseNeeds(outsideNeeds, work, isGoalOpen)
+  ];
+  const openStepIds = new Set(openSteps.map(({ m }) => m.id));
+  const waitingDelegates = o.children.filter((c) => isBlockedAlone(c, needs) && isChildRunning(c, now));
+  const blocked = waitingDelegates.filter((c) => !openStepIds.has(o.serves[c.subjectId ?? ""] ?? "")).map((c) => childRow(c, null, 0));
+  const finished = all.filter(isFinishedMilestone);
+  const stop = stoppedOf(s);
+  const sessions = team?.running ?? [];
+  const other = otherWork(
+    work,
+    openSteps.map(({ m }) => m),
+    outsideAsks,
+    isGoalOpen,
+    sessions
+  );
+  const working = o.children.filter((c) => isChildRunning(c, now) && isChildWorking(c));
+  const isEveryHelperEnded = o.children.every((c) => c.endedAt !== null) && team?.mayRunSessions !== true;
+  const isGoalWorkRunning = isTurnRunning || sessions.length > 0 || working.some((c) => o.serves[c.subjectId ?? ""] !== "none");
+  const otherRows = other === null ? [] : [...other.rows, ...other.folds.flatMap((f) => f.rows)];
+  const otherRunning = otherRows.filter(isRunningWork);
+  return {
+    goal: goal && { text: goal.text, isMet: goal.isMet, was: goal.was, bar: goalBar(barRows, goal.isMet) },
+    summary: stepsSummary({
+      s,
+      now,
+      goal: goal && { isMet: goal.isMet, hasSteps: all.some((m) => m.place !== "dropped") },
+      isPersonNeeded: items.length + needs.length + waitingDelegates.length > 0,
+      stop,
+      isAllWorkEnded: isTurnKnown && !isTurnRunning && isEveryHelperEnded,
+      isGoalWorkRunning,
+      hold: holdText(
+        openSteps.map(({ m }) => m),
+        work
+      ),
+      isTurnRunning,
+      isAgentShown: steps2.some((x) => x.owner?.text === "Agent"),
+      runningUnseen: steps2.find((x) => x.isRunning)?.name ?? (otherRunning.length === 1 ? otherRunning[0]?.name ?? null : null),
+      isStepHeld: stepOfAsk.size > 0 || outsideNeeds.length < needs.length,
+      openDialog: sync.openDialog
+    }),
+    stop,
+    note: absence && saved ? stepsNote(saved, absence, now, new Map(steps2.map((x) => [x.id, x]))) : null,
+    steps: steps2,
+    done: isGoalOpen ? doneFold(finished) : null,
+    needsYou: asks.length + blocked.length === 0 ? null : { text: isGoalOpen ? "Also needs you" : "Needs you", asks, rows: blocked },
+    other
+  };
+}
+
+// ../core/view/pr-ended.ts
+function endedLinkedPrs(s) {
+  return Object.keys(s.ledger.overview?.prSubjects ?? {}).flatMap((ref) => {
+    const view = s.prViews.views[ref];
+    if (view !== void 0)
+      return view.state === "OPEN" ? [] : [{ ref, title: view.title, how: view.state === "MERGED" ? "merged" : "closed" }];
+    const mark = dismissal(s.lastActions, ref);
+    if (mark === null) return [];
+    const { how } = prCloseOf(mark);
+    return how === "dismissed" ? [] : [{ ref, title: mark.prTitle ?? null, how: how === "update" ? "merged" : "closed" }];
+  });
+}
+
+// ../core/view/link-targets.ts
+function linkTargetsOf(s, { prs, findings, lastActions, sync }) {
+  const { tracked, repo } = sessionPrs(s);
+  return {
+    prs: openPrViews(prs.drawn).filter((pr) => pr.state === "OPEN").map((pr) => ({
+      id: prMarkId(pr.ref),
+      ref: pr.ref,
+      number: pr.number,
+      title: pr.title,
+      isDraft: pr.isDraft,
+      summary: prSummary(pr, prSyncOf(sync, pr.ref), threadSentIn(lastActions)),
+      isOnTab: true
+    })),
+    endedPrs: endedLinkedPrs(s).map((pr) => ({
+      id: prMarkId(pr.ref),
+      ref: pr.ref,
+      number: Number(parseRef(pr.ref).number),
+      title: pr.title ?? "",
+      isDraft: false,
+      summary: pr.how === "merged" ? PR_MERGED_LABEL : PR_CLOSED_LABEL,
+      isOnTab: prs.drawn.some((d) => d.pr.ref === pr.ref)
+    })),
+    knownPrs: [...new Set(tracked.map((pr) => pr.ref))],
+    findings: findings.rows.flatMap((r) => r.finding && r.state.is !== "settled" ? [r.finding] : []),
+    repo
+  };
 }
 
 // ../core/view/session-view.ts
@@ -6285,42 +6918,21 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
     otherMachine
   });
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
-  const { tracked, repo } = linked;
   const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, "session"];
   const sendingReplies = s.sent.flatMap((send) => {
     const last = send.row ? lastActions[send.row] : void 0;
     const isSending = send.phase === "attempting" && last?.action === "type" && last.delivery?.state === "unconfirmed" && last.delivery.id === send.deliveryId;
     return isSending && send.row ? [send.row] : [];
   });
+  const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync });
   const undrawable = {
     ...sendingReplies.length > 0 && { sendingReplies },
     ...inbox,
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
-    statusPage: statusPage(s, now, sync.turn, collapsed, {
-      prs: openPrViews(prs.drawn).filter((pr) => pr.state === "OPEN").map((pr) => ({
-        id: prMarkId(pr.ref),
-        ref: pr.ref,
-        number: pr.number,
-        title: pr.title,
-        isDraft: pr.isDraft,
-        summary: prSummary(pr, prSyncOf(sync, pr.ref), threadSentIn(lastActions)),
-        isOnTab: true
-      })),
-      endedPrs: endedLinkedPrs(s).map((pr) => ({
-        id: prMarkId(pr.ref),
-        ref: pr.ref,
-        number: Number(parseRef(pr.ref).number),
-        title: pr.title ?? "",
-        isDraft: false,
-        summary: pr.how === "merged" ? PR_MERGED_LABEL : PR_CLOSED_LABEL,
-        isOnTab: prs.drawn.some((d) => d.pr.ref === pr.ref)
-      })),
-      knownPrs: [...new Set(tracked.map((pr) => pr.ref))],
-      findings: inbox.findings.rows.flatMap((r) => r.finding && r.state.is !== "settled" ? [r.finding] : []),
-      repo
-    }),
+    statusPage: statusPage(s, now, sync.turn, linkTargets),
+    steps: stepsPage(s, now, linkTargets, sync),
     sync,
     drawnVersions: drawnVersions(
       versionsOf,
@@ -6452,6 +7064,32 @@ function pruned(s, now = Date.now(), viewers = {}) {
 // ../core/runtime/host-prs.ts
 var PRS_HIDDEN_REFRESH_MS = 10 * 6e4;
 
+// ../core/runtime/session-presence.ts
+var TURN_SEEN_MS = 6e4;
+function personHere(s, at2) {
+  const before = lastHereOf(s);
+  if (before !== null && at2 < before.at) return s;
+  const isBack = before !== null && at2 - before.at >= AWAY_MS;
+  const back = isBack ? { back: { ...before, read: null } } : {};
+  return { ...s, presence: { ...s.presence, ...back, lastHere: stepsAt(s.ledger.overview, at2) } };
+}
+function noteShown(s, startedAt, endedAt) {
+  const { back } = s.presence;
+  if (!back || back.read !== null) return s;
+  const isLook = endedAt - startedAt >= LOOK_MIN_MS;
+  const isAfterAbsence = endedAt - back.at >= AWAY_MS;
+  if (!isLook || !isAfterAbsence) return s;
+  return { ...s, presence: { ...s.presence, back: { ...back, read: stepsAt(s.ledger.overview, endedAt) } } };
+}
+function turnSeen(s, runner, now, id) {
+  const { activeTurn: saved, isTurnRunning, turnsStarted } = s.presence;
+  if (!isTurnRunning) return s;
+  const isSameRun2 = saved?.turn === turnsStarted && saved.id === id && saved.runner?.pid === runner?.pid && saved.runner?.startedAt === runner?.startedAt && saved.runner?.machine === runner?.machine;
+  if (isSameRun2 && !saved?.isLost && now - (saved?.at ?? 0) < TURN_SEEN_MS) return s;
+  const activeTurn = { turn: turnsStarted, runner, at: now, ...id === void 0 ? {} : { id } };
+  return { ...s, presence: { ...s.presence, activeTurn } };
+}
+
 // ../core/runtime/session-status.ts
 var STATUS_REFRESH_MS = 10 * 6e4;
 function claimedStatusRefresh(s, now) {
@@ -6503,6 +7141,11 @@ var REMOTE_ACTIONS = [
   "restore-goal",
   "resume"
 ];
+var RESUME_LOST_TURN = "resume-lost-turn";
+var RESUMING_REMOTE_ACTIONS = [...REMOTE_ACTIONS, RESUME_LOST_TURN];
+function takesRemoteResume(s, remoteActions = []) {
+  return resumableStop(s) !== null && remoteActions.includes(s.stop === null ? RESUME_LOST_TURN : "resume");
+}
 
 // ../core/remote/press-file-checks.ts
 var PRESS_FILE_LIMIT_BYTES = 64 * 1024;
@@ -7247,25 +7890,48 @@ function uncertainArrival(s, firstAt, sameText) {
 }
 function turnStarted(s, at2) {
   const startedAt = s.presence.isTurnRunning ? s.presence.turnStartedAt ?? at2 : at2;
-  const turn = s.turn.cutOff ? (({ cutOff: _cutOff, ...kept }) => kept)(s.turn) : s.turn;
-  return { ...s, turn, presence: { ...s.presence, isTurnRunning: true, turnStartedAt: startedAt } };
+  const turn = s.turn.cutOff ? (({ cutOff: _cutOff, ...kept2 }) => kept2)(s.turn) : s.turn;
+  const activeTurn = s.presence.isTurnRunning ? s.presence.activeTurn : null;
+  return {
+    ...s,
+    turn,
+    presence: {
+      ...s.presence,
+      isTurnRunning: true,
+      turnStartedAt: startedAt,
+      ...activeTurn === void 0 ? {} : { activeTurn }
+    }
+  };
 }
-function turnEnded(s, at2, clock) {
+function turnEnded(s, at2, clock, how) {
   const lastReplyAt = at2 ?? s.presence.lastReplyAt;
   const endedAt = at2 ?? clock;
+  const lastTurnEnd = at2 === null || how === void 0 ? null : { turn: s.presence.turnsStarted, at: at2, how };
+  const hasEndedBefore = !s.presence.isTurnRunning && at2 === null;
+  const end = hasEndedBefore ? {} : { activeTurn: null, lastTurnEnd };
   return {
     ...s,
     lastActions: endedAt === void 0 ? s.lastActions : repliedAtTurnEnd(s.lastActions, s.presence, endedAt),
-    presence: { ...s.presence, isTurnRunning: false, turnStartedAt: null, lastReplyAt }
+    presence: { ...s.presence, isTurnRunning: false, turnStartedAt: null, lastReplyAt, ...end }
   };
 }
-function messageTyped(s, at2) {
-  return { ...s, presence: { ...s.presence, lastTypedMessageAt: at2 } };
+function messageTyped(s, at2, text3) {
+  if (isAgentMessage(text3)) return s;
+  const look = s.ledger.overview?.look ?? null;
+  const here = personHere(look === null ? s : noteShown(s, look.startedAt, at2), at2);
+  return { ...here, presence: { ...here.presence, lastTypedMessageAt: at2 } };
 }
-function cutOffTurn(s, now) {
-  if (!s.presence.isTurnRunning) return s;
+function cutOffTurn(s, now, isRunnerGone = false) {
+  const { isTurnRunning, turnsStarted } = s.presence;
+  if (!isTurnRunning) return s;
   const ended = turnEnded(s, null, now);
-  return { ...ended, turn: { ...ended.turn, cutOff: { turnsStarted: s.presence.turnsStarted, isRead: false } } };
+  const open3 = openTurn(s.presence);
+  const lost = isRunnerGone && open3 ? { ...open3, isLost: true } : null;
+  return {
+    ...ended,
+    turn: { ...ended.turn, cutOff: { turnsStarted, isRead: false } },
+    presence: { ...ended.presence, activeTurn: lost }
+  };
 }
 function withoutCutOffTurn(s) {
   const { cutOff: cutOff2 } = s.turn;
@@ -7565,13 +8231,7 @@ function orderedKeys() {
 import { readFile as readFile4, rename as rename5 } from "node:fs/promises";
 import { join as join5 } from "node:path";
 var RUNNER = { id: String(process.pid), startedAt: Date.now() };
-var START_SLACK_MS = 2e3;
-async function isRunning(runner) {
-  const pid = Number(runner.id);
-  if (!isPidRunning(pid)) return false;
-  const startedAt = await processStartedAt(pid);
-  return startedAt === null || startedAt <= runner.startedAt + START_SLACK_MS;
-}
+var isRunning = (runner) => isProcessRunning(Number(runner.id), runner.startedAt);
 function commandsPath(dir, sessionId) {
   return commandLogPath(join5(dir, "sessions"), sessionId);
 }
@@ -8247,36 +8907,43 @@ function toSummaryDelegates(s) {
     ...inStatus((s2) => s2 !== "blocked" && s2 !== "finished"),
     ...inStatus((s2) => s2 === "finished")
   ];
-  const kept = new Set(byNeed.slice(0, MAX_SUMMARY_DELEGATES));
-  return all.filter((d) => kept.has(d));
+  const kept2 = new Set(byNeed.slice(0, MAX_SUMMARY_DELEGATES));
+  return all.filter((d) => kept2.has(d));
 }
 function withOpenDialog(view, openDialog, agent) {
   const hasDialogRow = view.needsYou.questions.some((r) => r.type === "dialog");
   return openDialog && !hasDialogRow ? withDialogRow(view, openDialog, agent) : view;
 }
 var openAskRows = (view) => [...view.needsYou.questions, ...view.needsYou.tasks].filter((r) => r.state.is === "open");
+function summaryStop(s) {
+  if (s.stop)
+    return { at: s.stop.at, title: `Stopped: ${stopText(s.stop)}`, reason: stopText(s.stop), kind: s.stop.kind };
+  const lost = lostTurn(s.presence);
+  return lost && { at: lost.at, title: "Stopped before it finished", reason: "stopped before it finished" };
+}
 function sessionSummaryOf(input) {
   const { session: s } = input;
   const view = withOpenDialog(input.view, input.openDialog ?? null, input.agent);
   const asks = [];
-  if (s.stop) {
-    const resume = resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent);
-    const canResume = isResumable(s.stop) && (input.remoteActions?.includes("resume") ?? false) && !resume.isSent;
+  const stop = summaryStop(s);
+  if (stop) {
+    const resume = resumeOf(stop, s.lastActions, s.presence.turnsStarted, s.sent);
+    const canResume = takesRemoteResume(s, input.remoteActions) && !resume.isSent;
     asks.push({
       id: "session",
       kind: "stop",
-      title: `Stopped: ${stopText(s.stop)}`,
+      title: stop.title,
       context: null,
       options: [],
       rec: null,
       recReason: null,
       isDesignChoice: false,
       desktopOnly: false,
-      at: s.stop.at,
+      at: stop.at,
       holdsUp: [],
       actions: canResume ? ["Resume"] : [],
       rowVersion: view.drawnVersions.rows.session ?? null,
-      stopKind: s.stop.kind,
+      ...stop.kind === void 0 ? {} : { stopKind: stop.kind },
       lastResume: resume.pressedAt !== null ? {
         at: resume.pressedAt,
         failure: resume.failure,
@@ -8289,7 +8956,7 @@ function sessionSummaryOf(input) {
   const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
   const delegates = toSummaryDelegates(s);
   const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : input.nativeParentKey ? "delegate" : "standalone");
-  const state = input.state ?? (s.stop ? "stopped" : asks.length > 0 ? "waiting" : s.presence.isTurnRunning ? "running" : "idle");
+  const state = input.state ?? (stop ? "stopped" : asks.length > 0 ? "waiting" : s.presence.isTurnRunning ? "running" : "idle");
   const head = view.statusPage.head ? {
     title: cutSummaryText(view.statusPage.head.title, 100),
     description: view.statusPage.head.description ? cutSummaryText(view.statusPage.head.description, 140) : null
@@ -8314,8 +8981,8 @@ function sessionSummaryOf(input) {
     goal: s.ledger.overview?.goal?.text ? cutSummaryText(s.ledger.overview.goal.text, 120) : null,
     head,
     isTurnRunning: s.presence.isTurnRunning,
-    isStopped: s.stop !== null,
-    stopReason: s.stop ? stopText(s.stop) : null,
+    isStopped: stop !== null,
+    stopReason: stop?.reason ?? null,
     counts: {
       needsYou: asks.length,
       findings: findings.length,
@@ -8356,10 +9023,10 @@ async function isPressUnsettled(files2, stateFolder, sessionId, outcomes, now) {
 async function writeSessionSummary(files2, stateFolder, source, s, view, now, pid, outcomes = {}) {
   try {
     const path = localSummaryPath(stateFolder, source.client, source.sessionId);
-    const kept = readLocalSummary(await files2.read(path));
-    const owner = pid ?? kept?.pid ?? null;
+    const kept2 = readLocalSummary(await files2.read(path));
+    const owner = pid ?? kept2?.pid ?? null;
     if (owner === null) return false;
-    const pressOutcomes = newest({ ...kept?.pressOutcomes, ...outcomes });
+    const pressOutcomes = newest({ ...kept2?.pressOutcomes, ...outcomes });
     if (await isPressUnsettled(files2, stateFolder, source.sessionId, pressOutcomes, now)) return false;
     const { role, explicitParentKey } = topologyFromEnv(source.env);
     const summary = sessionSummaryOf({
@@ -8390,7 +9057,7 @@ async function writeSessionSummary(files2, stateFolder, source, s, view, now, pi
     );
     if (!isWritten) return false;
     await pruneEnded(files2, stateFolder, source.client, path, now);
-    return kept?.pid !== owner;
+    return kept2?.pid !== owner;
   } catch (error) {
     files2.log(`inbox: the session summary could not be written: ${error instanceof Error ? error.message : error}`);
     return false;
@@ -8406,7 +9073,7 @@ async function summariesOf(files2, stateFolder, client, own) {
     })
   );
   return read.flatMap(
-    ({ path, text: text3, kept }) => kept && text3 !== null ? [{ path, text: text3, sessionId: kept.sessionId, pid: kept.pid }] : []
+    ({ path, text: text3, kept: kept2 }) => kept2 && text3 !== null ? [{ path, text: text3, sessionId: kept2.sessionId, pid: kept2.pid }] : []
   );
 }
 async function pruneEnded(files2, stateFolder, client, own, now) {
@@ -8423,8 +9090,8 @@ async function pruneEnded(files2, stateFolder, client, own, now) {
 async function removeSessionSummary(files2, stateFolder, client, sessionId, pid) {
   try {
     const path = localSummaryPath(stateFolder, client, sessionId);
-    const kept = readLocalSummary(await files2.read(path));
-    const isOwned = pid === void 0 || kept?.pid === pid;
+    const kept2 = readLocalSummary(await files2.read(path));
+    const isOwned = pid === void 0 || kept2?.pid === pid;
     if (isOwned) await files2.removeFiles([path, `${stateFolder}/registry/${client}-${sessionFile(sessionId)}`]);
   } catch (error) {
     files2.log(`inbox: the session summary could not be removed: ${error instanceof Error ? error.message : error}`);
@@ -9580,7 +10247,7 @@ function applyTurnEvent(s, e, {
       const r = notePrompt(host, base, e.text, isOpen2, delegate);
       const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0;
       const next = {
-        ...r.sentBy === null ? messageTyped(r.state, now) : r.state,
+        ...r.sentBy === null ? messageTyped(r.state, now, e.text) : r.state,
         turnStartStep,
         isCommandTurn: false
       };
@@ -9851,7 +10518,8 @@ async function handleHook(stdin, deps) {
       if (delegates) x = statusChanged(x, (o) => delegatesSettled(o, delegates, now()));
       if (activation2.agyPath !== null && x.agyPath !== activation2.agyPath) x = { ...x, agyPath: activation2.agyPath };
       const turnProcess = x.presence.isTurnRunning ? activation2.process : void 0;
-      if (isRootHook && x.turnProcess !== turnProcess) x = { ...x, turnProcess };
+      if (isRootHook && x.turnProcess !== turnProcess) x = { ...x, turnProcess, turnMachine: THIS_MACHINE };
+      if (isDesktop && isRootHook && !x.isCommandTurn) x = turnSeen(x, null, now());
       if (isCommand && stepsBeforeTurn !== null) x = { ...x, turnStartStep: stepsBeforeTurn };
       if (!isDesktop && isCommand && !x.herdrPanelOpened) {
         x = { ...x, herdrPanelOpened: true };
@@ -9967,7 +10635,7 @@ function herdrOnWrite(env, run2, dir, now, pluginRoot, version) {
     source: (s) => ({
       host: "antigravity",
       agent: ANTIGRAVITY2.agent,
-      remoteActions: REMOTE_ACTIONS,
+      remoteActions: RESUMING_REMOTE_ACTIONS,
       projectFolder: s.root ?? void 0,
       isFetchingPrs: isPrFetchRunning(s),
       ...s.openDialog && { openDialog: s.openDialog.kind, openDialogText: s.openDialog.text },
@@ -9987,7 +10655,7 @@ function summaryOnWrite(env, dir, now, pid, outcomes = null) {
     {
       client: "antigravity",
       agent: ANTIGRAVITY2.agent,
-      remoteActions: REMOTE_ACTIONS,
+      remoteActions: RESUMING_REMOTE_ACTIONS,
       read: (id) => agyStore.readState(dir, id),
       projectFolder: (s) => s.root,
       openDialog: (s) => s.openDialog ? { kind: s.openDialog.kind, text: s.openDialog.text } : null,
@@ -10023,7 +10691,7 @@ async function main() {
     activation: () => hostActivation({ run, hc: hcs, agyPid, env, dir: join17(dir, "activation"), isRunning: isPidRunning }),
     startUpdate,
     onWrite: eachOnWrite(
-      herdrOnWrite(env, run, dir, Date.now, pluginRoot, "0.11.0"),
+      herdrOnWrite(env, run, dir, Date.now, pluginRoot, "0.11.1"),
       summaryOnWrite(env, dir, Date.now, agyPid, null)
     ),
     herdrTerminal: herdrTerminal(env, "antigravity", run, dir, agyPid, log),
@@ -10036,9 +10704,9 @@ async function main() {
       stateFolder: localStateFolder(env),
       localFiles: summaryFiles(log)
     }),
-    log: (text3) => log(`agy ${"0.11.0"}: ${text3}`)
+    log: (text3) => log(`agy ${"0.11.1"}: ${text3}`)
   }).catch((err) => {
-    log(`agy ${"0.11.0"}: hook failed: ${err instanceof Error ? err.message : String(err)}`);
+    log(`agy ${"0.11.1"}: hook failed: ${err instanceof Error ? err.message : String(err)}`);
     return {};
   });
   process.stdout.write(JSON.stringify(out));

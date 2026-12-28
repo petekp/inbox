@@ -19,6 +19,14 @@ document.addEventListener('DOMContentLoaded', () => {
     return el
   }
   const text = v => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '')
+  // The helper of the phone and web apps gives an option's file its own address. No other value of these fields is used.
+  const HELPER_ADDRESS = /^\.\.\/\.\.\/[a-f0-9]{64}\/(?:option$|files\/)/
+  const helperAddress = v => {
+    const address = text(v)
+    if (!HELPER_ADDRESS.test(address)) return ''
+    const written = new URL('../../', document.baseURI).href + address.slice('../../'.length)
+    return new URL(address, document.baseURI).href === written ? address : ''
+  }
   const list = v => (Array.isArray(v) ? v : v === null || v === undefined || v === '' ? [] : [v])
   const keyOf = name => text(name).toLowerCase().replace(/\s+/g, ' ')
   const inline = s => s.split(/`([^`\n]+)`/).map((part, i) => (i % 2 === 1 ? h('code', null, part) : part))
@@ -40,7 +48,14 @@ document.addEventListener('DOMContentLoaded', () => {
   const previews = list(data.previews).filter(p => p && typeof p === 'object')
   let choices = list(data.choices)
     .map(c => (typeof c === 'string' ? { name: c } : c && typeof c === 'object' ? c : {}))
-    .map(c => ({ name: text(c.name), summary: text(c.summary), preview: text(c.preview) }))
+    .map(c => ({
+      name: text(c.name),
+      summary: text(c.summary),
+      preview: text(c.preview),
+      shown: helperAddress(c.shown),
+      full: helperAddress(c.full),
+      elsewhere: text(c.elsewhere),
+    }))
     .filter(c => c.name)
   if (choices.length === 0) {
     problems.push('The data lists no choices.')
@@ -58,7 +73,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const question = text(data.question)
   const context = text(data.context)
-  const hasChoicePreviews = choices.some(c => c.preview)
+  const hasChoicePreviews = choices.some(c => c.preview || c.elsewhere)
   const isGalleryOnly = hasChoicePreviews && measures.length === 0
   const pick = text(data.pick) ? choiceNamed(data.pick, 'the pick') : undefined
   const pickName = pick ? pick.name : text(data.pick)
@@ -258,24 +273,27 @@ document.addEventListener('DOMContentLoaded', () => {
   const IMAGE_FILE = /\.(?:png|jpe?g|gif|webp|avif|svg)(?:[?#].*)?$/i
   const PAGE_FILE = /\.html?$/i
   const fileUrl = path => 'file://' + path.split('/').map(encodeURIComponent).join('/')
-  const previewUrl = preview =>
-    preview.startsWith('/') ? fileUrl(preview) : /^https:\/\//i.test(preview) ? preview : ''
+  const urlOf = preview => (preview.startsWith('/') ? fileUrl(preview) : /^https:\/\//i.test(preview) ? preview : '')
+  // The phone and web apps' helper gives `shown` and `full`, addresses their page can load, or `elsewhere` for a file
+  // it cannot show. Their page has no tabs, so its links open in place.
+  const previewUrl = choice => choice.shown || urlOf(choice.preview || '')
+  const linkTo = choice => ({ href: choice.full || urlOf(choice.preview), target: choice.full ? null : '_blank' })
   function media(choice) {
-    const preview = choice.preview
+    const preview = choice.preview || choice.elsewhere
     if (!preview) return h('div', { class: 'media is-empty' }, 'No preview')
-    const url = previewUrl(preview)
+    const url = previewUrl(choice)
     const name = preview.split('/').pop() || preview
     if (!url) return h('div', { class: 'media is-empty' }, name)
     const alt = `Preview of ${choice.name}`
     if (IMAGE_FILE.test(preview))
-      return h('a', { class: 'media', href: url, target: '_blank' }, h('img', { src: url, alt, loading: 'lazy' }))
+      return h('a', { class: 'media', ...linkTo(choice) }, h('img', { src: url, alt, loading: 'lazy' }))
     if (preview.startsWith('/') && PAGE_FILE.test(preview))
       return h(
         'div',
         { class: 'media is-page' },
         h('iframe', { src: url, title: alt, loading: 'lazy', sandbox: 'allow-scripts' }),
       )
-    return h('a', { class: 'media is-link', href: url, target: '_blank' }, name)
+    return h('a', { class: 'media is-link', ...linkTo(choice) }, name)
   }
   const gallery =
     hasChoicePreviews &&
@@ -292,8 +310,7 @@ document.addEventListener('DOMContentLoaded', () => {
             null,
             h('span', { class: 'shot-name' }, choice.name, isPick(choice) && tag()),
             choice.summary && h('p', { class: 'summary' }, inline(choice.summary)),
-            previewUrl(choice.preview) &&
-              h('a', { class: 'full', href: previewUrl(choice.preview), target: '_blank' }, 'Open full size'),
+            previewUrl(choice) && h('a', { class: 'full', ...linkTo(choice) }, 'Open full size'),
           ),
         ),
       ),

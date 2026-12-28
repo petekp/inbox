@@ -1,5 +1,5 @@
 import { deliveryLabel, DOT, NEEDS_YOU_GROUPS, resumeLabel, waitingCount } from '../../core/view/rows'
-import { asksStop, isResumable, resumeOf, stopBanner } from '../../core/view/banners'
+import { asksStop, isResumable, resumeOf, shownStopOf, stopBanner } from '../../core/view/banners'
 import { ago } from '../../core/domain/text'
 import { emptyTab } from '../../core/view/empty-tab'
 import { shownGroups } from '../../core/view/shown-groups'
@@ -39,7 +39,7 @@ function notHeardText(v: View): [string, string?] | null {
 }
 
 function StopBannerSection({ v, now }: { v: View; now: number }) {
-  const stop = asksStop(v.source?.session.stop ?? null)
+  const stop = asksStop(v.source ? shownStopOf(v.source.session) : null)
   if (!stop) return null
   const resume = resumeOf(stop, v.lastActions, v.turns.turnsStarted, v.source?.session.sent)
   const canResume = v.supportsResume === true && isResumable(stop)
@@ -75,7 +75,7 @@ type TabProps = { v: View; lists: Lists; now: number }
 
 export function NeedsYou({ v, lists, now }: TabProps) {
   const notHeard = notHeardText(v)
-  const hasStop = asksStop(v.source?.session.stop ?? null) !== null
+  const hasStop = asksStop(v.source ? shownStopOf(v.source.session) : null) !== null
   const empty = emptyTab(v, {
     tab: 'needsYou',
     agent: TAB_CONFIG.agent,

@@ -50,7 +50,12 @@ export function buildDesktopView(
   meta: DesktopMeta,
 ): McpTabView<AgyState> {
   const session: AgyState = { ...s, prViews: { ...s.prViews, isGhMissing: !isDemo && meta.isGhMissing } }
-  const inputs = { ...NO_SYNC_INPUTS, isFetchingPrs: !isDemo && meta.isFetchingPrs, isDemo }
+  const inputs = {
+    ...NO_SYNC_INPUTS,
+    isFetchingPrs: !isDemo && meta.isFetchingPrs,
+    openDialog: s.openDialog?.kind ?? null,
+    isDemo,
+  }
   const built = sessionView(session, now, DESKTOP_SETTLE_WINDOW_MS, holds, {}, false, inputs)
   const view = withDialogRow(built, s.openDialog, ANTIGRAVITY.agent)
 

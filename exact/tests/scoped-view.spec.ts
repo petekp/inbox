@@ -528,10 +528,10 @@ test('scoped snapshots set key=scopeId, format Fleet names, isolate scope keys, 
   const roAsk = view.asks.find(a => a.title === 'Read only ask?')!
   expect(roAsk.actions.every(a => a.disabled)).toBe(true)
 
-  // Inline Status rows emit branch + empty jointArm + distinct press action keys.
+  // Inline Status rows emit branch + distinct press action keys.
   const inlineStatuses = view.statusRows.filter(r => r.kind === 'ask')
   expect(inlineStatuses.length).toBeGreaterThan(0)
-  expect(inlineStatuses.every(r => r.jointArm === '' && (r.branch === 'mid' || r.branch === 'last'))).toBe(true)
+  expect(inlineStatuses.every(r => r.branch === 'mid' || r.branch === 'last')).toBe(true)
 
   // Open PR passes row-sha256-v2 version, PrLine.id === control.row, and rejects cross-scope keys.
   const prLine = view.prLines[0]!
@@ -540,13 +540,16 @@ test('scoped snapshots set key=scopeId, format Fleet names, isolate scope keys, 
   expect(isRemoteRowDigest(openControl.version)).toBe(true)
   expect(resolveScopedAction(openControl.key, SCOPE_ALL_ID)).toBeUndefined()
   expect(resolveScopedAction(openControl.key, fleetId)?.rowId).toBe(openControl.row)
-  const localPrepared = await prepareLocal({
-    session: fleetId,
-    key: openControl.key,
-    operation: 'a'.repeat(32),
-    row: openControl.row,
-    version: openControl.version,
-  })
+  const localPrepared = await prepareLocal(
+    {
+      session: fleetId,
+      key: openControl.key,
+      operation: 'a'.repeat(32),
+      row: openControl.row,
+      version: openControl.version,
+    },
+    { isInApp: true, isPaired: async () => true },
+  )
   expect(localPrepared.ok).toBe(true)
   expect(localPrepared.effects[0]?.kind).toBe('open')
 })

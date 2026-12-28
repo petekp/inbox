@@ -5,6 +5,9 @@ import { copyFile as copyFile2, mkdir as mkdir4, readFile as readFile2, rm as rm
 import { dirname as dirname4, join as join3, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// ../core/domain/presence.ts
+var AWAY_MS = 4 * 60 * 6e4;
+
 // ../core/domain/local-paths.ts
 var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
 var BACKSLASH_ROOT = /^([A-Za-z]:\\|\\\\[^\\])/;
@@ -937,7 +940,7 @@ async function main() {
       name: "inbox",
       displayName: "Inbox",
       description: "Questions, tasks, findings, PRs, and Status beside your Antigravity conversation.",
-      version: "0.11.0",
+      version: "0.11.1",
       logo: "assets/logo.svg"
     })
   );
@@ -953,7 +956,7 @@ async function main() {
     join3(root, "mcp_config.json"),
     json({ mcpServers: { inbox: { command: "/bin/sh", args: [runNode, join3(dist, "server.mjs")] } } })
   );
-  console.log(`Installed inbox ${"0.11.0"} for agy in ${root}`);
+  console.log(`Installed inbox ${"0.11.1"} for agy in ${root}`);
   if (isRestartNeeded)
     console.log(
       "Quit and reopen Antigravity, and each running agy, once. This update changes a part of the inbox that only a restart loads."

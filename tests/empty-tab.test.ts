@@ -160,6 +160,16 @@ describe('emptyTab', () => {
     const page = { ...VIEW.statusPage, isEmpty: false }
     expect(emptyTab({ ...VIEW, statusPage: page }, { tab: 'overview', isGoalFieldOpen: false })).toBeNull()
   })
+
+  test('a Status page with no goal and no work still says that the agent stopped', () => {
+    const stopped = sessionView(
+      { ...emptySession(), stop: { kind: 'billing', apiError: null, detail: 'billing_error', resets: null, at: 500 } },
+      1000,
+      0,
+    )
+    expect(stopped.statusPage.isEmpty).toBe(true)
+    expect(emptyTab(stopped, { tab: 'overview', isGoalFieldOpen: false })).toBeNull()
+  })
 })
 
 describe('withDialogRow', () => {

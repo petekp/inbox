@@ -1,6 +1,6 @@
 import type { Hook } from 'claude-code'
 
-import type { Stop } from '../../types'
+import type { Session, Stop, TurnEnd } from '../../types'
 import { delegatesSettled, subagentsSettled } from '../../core/domain/children'
 import { stopOfMessage } from './claude'
 import { withApiError } from '../../core/domain/stops'
@@ -28,8 +28,18 @@ import { upgradeSession } from '../../core/view/session-files'
 import { statusChanged } from '../../core/runtime/session-status'
 import { endTurn, startTurn, turnEnded, turnStarted } from '../../core/runtime/session-turns'
 import { turnReply } from '../../core/domain/text'
+import { turnSeen } from '../../core/runtime/session-presence'
+import { resumableStop } from '../../core/view/banners'
+import { findRunner, ownRunner } from './mod-runner'
 
 type TurnCompleteEvent = Parameters<Hook<'turn.complete'>>[1]
+
+const TURN_ENDS: Record<TurnCompleteEvent['reason'], TurnEnd['how']> = {
+  aborted: 'cancelled',
+  error: 'failed',
+  refusal: 'failed',
+  answer: 'finished',
+}
 
 const RESUME_PRESS: RowPress = { action: 'resume', id: 'session' }
 
@@ -40,13 +50,17 @@ export async function setStop(m: Mod, stop: Stop | null) {
   void m.publishStatus()
 }
 
-/** Sets the stop from the error text the transcript ends on. */
-async function setStopFromLastReply(m: Mod) {
+/**
+ * Gives the stop of the turn that ended at `at` its cause, from the error text the transcript ends on. The next turn can
+ * start while the transcript is read, and its start clears the stop, so a stop that is gone or another turn's stays.
+ */
+async function setStopFromLastReply(m: Mod, at: number) {
   const owner = currentOwner()
   const last = (await m.conversation.messages().catch(() => [])).at(-1)
+  if (!isCurrent(owner)) return
   const message = last?.role === 'assistant' ? last.text : ''
-  const at = await m.clock.now()
-  if (isCurrent(owner)) await setStop(m, withApiError({ ...stopOfMessage(message), at }))
+  await m.commit(owner, s => (s.stop?.at === at ? { ...s, stop: withApiError({ ...stopOfMessage(message), at }) } : s))
+  void m.publishStatus()
 }
 
 /**
@@ -64,8 +78,9 @@ export async function resume(m: Mod) {
     if (!isCurrent(owner)) return null
     return (await press(m.hostOf(owner), RESUME_PRESS, false, holdsOf(ui, at))).error
   })().catch((err: unknown) => `Not sent: ${err instanceof Error ? err.message : String(err)}`)
-  if (error === null || !s?.stop || !isCurrent(owner)) return
-  sessionState.resumeFailure = { stopAt: s.stop.at, at, turnsStarted: s.presence.turnsStarted, text: error }
+  const stop = s && resumableStop(s)
+  if (error === null || !stop || !isCurrent(owner)) return
+  sessionState.resumeFailure = { stopAt: stop.at, at, turnsStarted: s.presence.turnsStarted, text: error }
   await redraw(m).catch(() => undefined)
 }
 
@@ -82,8 +97,19 @@ export async function noteTurnStart(m: Mod, agentId: string | undefined) {
   const owner = currentOwner()
   const before = await m.atoms.session.read()
   const startedAt = await m.clock.now()
-  await m.commit(owner, s => turnStarted(startTurn(s), startedAt))
+  await m.commit(owner, s => turnSeen(turnStarted(startTurn(s), startedAt), ownRunner(), startedAt))
   if (before.stop) void m.publishStatus()
+  void findRunner(m).catch(() => undefined)
+}
+
+function withTurnOver(s: Session, endedAt: number, { reason, answer }: TurnCompleteEvent): Session {
+  const turnOver = turnEnded(s, endedAt, undefined, TURN_ENDS[reason])
+  // A stop can take back what Claude Code queued, so a queued message may never run.
+  const queued = reason === 'aborted' ? withQueuedUnconfirmed(turnOver.lastActions) : turnOver.lastActions
+
+  const stop = reason === 'error' ? withApiError({ ...stopOfMessage(answer), at: endedAt }) : turnOver.stop
+
+  return { ...turnOver, stop, lastActions: withReplyWaitEnded(queued) }
 }
 
 /** The main agent's turn ended: its children settle, and an answered turn runs the inbox model's update. */
@@ -91,11 +117,15 @@ export async function noteTurnEnd(m: Mod, e: TurnCompleteEvent) {
   if (e.agentId) return
   const owner = currentOwner()
   askedCalls.clear()
+  const isStopped = e.reason === 'aborted'
+  if (isStopped && mod.isOn) sessionState.isSendHeld = true
+  const endedAt = await m.clock.now()
+  // Saved before anything is looked up: the person can quit during a look-up, and an open turn reads as cut off. The
+  // stop of an error is saved with it, and `setStopFromLastReply` gives it its cause.
+  if (mod.isOn) await m.commit(owner, s => withTurnOver(s, endedAt, e))
   await closeDialogs(m, null)
   if (!mod.isOn || !isCurrent(owner)) return
-  const isStopped = e.reason === 'aborted'
-  if (isStopped) sessionState.isSendHeld = true
-  const endedAt = await m.clock.now()
+  if (e.reason === 'error') await setStopFromLastReply(m, endedAt)
   const [listed, inHerdr, place] = await Promise.all([
     m.conversation.agents().catch(() => null),
     m.atoms.session.read().then(s => delegatesAsked(m.herdr, upgradeSession(s).ledger.overview)),
@@ -103,18 +133,12 @@ export async function noteTurnEnd(m: Mod, e: TurnCompleteEvent) {
   ])
   const running = listed && new Set(listed.filter(a => a.status === 'running' || a.status === 'pending').map(a => a.id))
   await m.commit(owner, s => {
-    const turnOver = turnEnded(s, endedAt)
-    // A stop can take back what Claude Code queued, so a queued message may never run.
-    const queued = isStopped ? withQueuedUnconfirmed(turnOver.lastActions) : turnOver.lastActions
-    const ended = { ...turnOver, lastActions: withReplyWaitEnded(queued) }
-    const withSubagents = running ? statusChanged(ended, o => subagentsSettled(o, running, endedAt)) : ended
+    const withSubagents = running ? statusChanged(s, o => subagentsSettled(o, running, endedAt)) : s
     const withDelegates = inHerdr
       ? statusChanged(withSubagents, o => delegatesSettled(o, inHerdr, endedAt))
       : withSubagents
     return place ? place(withDelegates) : withDelegates
   })
-  if (!isCurrent(owner)) return
-  if (e.reason === 'error') await setStopFromLastReply(m)
   if (!isCurrent(owner)) return
   void wakeAfterSettle(m).catch(() => undefined)
   wakeLocalPresses()

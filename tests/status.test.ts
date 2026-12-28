@@ -192,6 +192,14 @@ test('a name before its stall word keeps as many words as fit, cut at a word wit
   })
 })
 
+test('a name that fits a line of its own does not break early to keep a long stall word beside its last word', () => {
+  expect(cut('Search under 100 ms', 20, 'Blocked: conflicts')).toEqual({
+    shown: 'Search under 100 ms',
+    place: 'own-line',
+    stallWords: ['Blocked: conflicts'],
+  })
+})
+
 test('at each cut of a name, its stall word stays after the last word when that fits, else takes its own line whole, at the text widths of 26, 27 and 28 column terminals', () => {
   expect(cut('Search under 100 ms', 40)).toEqual({
     shown: 'Search under 100 ms',

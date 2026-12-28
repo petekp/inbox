@@ -32,14 +32,6 @@ export function setOverview(state: SessionState, overview: Overview) {
   state.ledger = { ...state.ledger, overview }
 }
 
-export function withSecondUnderFade(overview: Overview, now: number): Overview {
-  return {
-    ...overview,
-    subjects: [...overview.subjects, finished('s12', 'Fade curve', now - 2 * HOUR)],
-    serves: { ...overview.serves, s12: 'm1' },
-  }
-}
-
 export function goalOf(state: SessionState) {
   const goal = viewOf(state, Date.now()).statusPage.goal
   if (!goal) throw new Error('the Status has no goal')

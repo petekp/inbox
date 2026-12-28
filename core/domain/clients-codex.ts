@@ -166,13 +166,13 @@ export const CODEX: Client = {
         "The goal's buttons take clicks only, as View does: the Codex Status has no row selection and is used by clicking.",
     },
     'goal-bar': { kind: 'full' },
-    'status-named-fold': { kind: 'full' },
     'status-faint-text': { kind: 'full' },
     'supporting-text': { kind: 'full' },
-    'status-parent-fold': {
+    'status-away-note': { kind: 'full' },
+    'status-lost-turn': {
       kind: 'different',
       reason:
-        "A parent's fold takes a click, or Enter or Space on focus, with no hotkey: the Codex Status has no row selection.",
+        'Codex writes its own end for a turn when the app quits, as it does at Escape, so the Status names a crash and not a quit. Codex reports no API error to the inbox.',
     },
     'seen-on-screen': { kind: 'full' },
     'status-idle-age': { kind: 'full' },

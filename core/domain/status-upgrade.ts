@@ -74,6 +74,7 @@ function childOf(saved: unknown): Child | null {
   const c = saved as Partial<Record<keyof Child, unknown>> | null
   const kind = CHILD_KINDS.find(k => k === c?.kind)
   const startedAt = time(c?.startedAt)
+  const movedAt = time(c?.movedAt)
   if (!c || typeof c.id !== 'string' || typeof c.ref !== 'string' || !kind || startedAt === null) return null
 
   return {
@@ -87,6 +88,7 @@ function childOf(saved: unknown): Child | null {
     lastActivityAt: time(c.lastActivityAt),
     delegateState: DELEGATE_STATES.find(state => state === c.delegateState) ?? null,
     ...(typeof c.summary === 'string' && c.summary.trim() ? { summary: c.summary } : {}),
+    ...(movedAt === null ? {} : { movedAt }),
   }
 }
 

@@ -1,7 +1,7 @@
 import { PRESS_LIFETIME_MS } from '../../core/domain/preconditions'
 import { sessionFile } from '../../core/view/session-files'
 import { isSameTyped, typedChanges, typedRowsOf, withTypedChanges } from '../../core/view/typed-words'
-import type { TypedWords } from '../../types'
+import type { TypedChanges, TypedWords } from '../../types'
 import type { CachedSession } from './cached-session'
 import { hostOf } from './machine'
 import { ReadGate, type ReadContext } from './reads'
@@ -32,6 +32,17 @@ const TIDY_MS = 60 * 60_000
 const SAVE_LEASE_MS = 10_000
 const MOST_TRIES = 3
 
+export type RecoveredReply = {
+  requestId?: string
+  text: string
+  atBefore: number | null
+  waitsUntil: number
+}
+
+const NO_REQUESTS: ReadonlyMap<string, RecoveredReply> = new Map()
+
+type SavedRows = Record<string, TypedChanges[string] & { requestId?: string }>
+
 /** One session's typed words: as its file holds them, and as the panes have them now. */
 export type TypedFile = {
   readonly path: string
@@ -39,6 +50,8 @@ export type TypedFile = {
   text: string | null
   saved: TypedWords | null
   typed: TypedWords | null
+  recovered: ReadonlyMap<string, RecoveredReply>
+  savedRequests: ReadonlyMap<string, RecoveredReply>
   /** When Herdr last listed the session as running, as the file says. */
   seenAt: number
   isRead: boolean
@@ -47,7 +60,8 @@ export type TypedFile = {
   readonly senders: Map<string, { look: object; at: number }>
 }
 
-type SessionPlace = Pick<CachedSession, 'machine' | 'sessionId' | 'place' | 'ended'>
+type SessionPlace = Pick<CachedSession, 'machine' | 'sessionId' | 'place' | 'ended'> &
+  Partial<Pick<CachedSession, 'queue'>>
 
 /** Two machines, or two app homes on one, can hold the same session id, so a file for another machine names both. */
 export function typedFileName({ machine, sessionId, place }: Omit<SessionPlace, 'ended'>): string {
@@ -57,30 +71,53 @@ export function typedFileName({ machine, sessionId, place }: Omit<SessionPlace, 
 }
 
 /** What a file's text holds, or null for one another version of the look wrote, which stays as it is. */
-function parsed(text: string | null): { typed: TypedWords | null; seenAt: number | null } | null {
-  const nothing = { typed: null, seenAt: null }
+function parsed(text: string | null) {
+  const recovered = new Map<string, RecoveredReply>()
+  const nothing = { typed: null, seenAt: null, recovered }
   try {
     const file = JSON.parse(text || 'null') as { format?: unknown; rows?: unknown; seenAt?: unknown } | null
     if (file === null) return nothing
     if (file.format !== TYPED_FORMAT) return null
     const rows = typedRowsOf(file.rows)
-    return { typed: rows && withTypedChanges(null, rows), seenAt: typeof file.seenAt === 'number' ? file.seenAt : null }
+    if (!rows) return nothing
+    const seenAt = typeof file.seenAt === 'number' ? file.seenAt : 0
+    for (const [id, row] of Object.entries(rows)) {
+      const { sent, draft } = row
+      if (!sent || sent.isConfirmed) continue
+      const text = sent.text ?? draft?.text.trim()
+      if (!text) continue
+      const requestId = 'requestId' in row && typeof row.requestId === 'string' ? row.requestId : undefined
+      const waitsUntil = sent.waitsUntil ?? seenAt + PRESS_LIFETIME_MS
+      recovered.set(id, { requestId, text, waitsUntil, atBefore: sent.atBefore })
+      // When the request has its own text, the draft alongside it was typed later.
+      row.sent = draft && sent.text !== undefined ? null : { ...sent, waitsUntil }
+    }
+    return { typed: withTypedChanges(null, rows), seenAt, recovered }
   } catch {
     return nothing
   }
 }
 
-/**
- * `typed` as an earlier run of the app left it at `seenAt`. A host can take a press file it wrote until the press's
- * lifetime ends, so each unconfirmed reply waits that long before its words count as not sent.
- */
-function leftBefore(typed: TypedWords | null, seenAt: number): TypedWords | null {
-  if (typed === null) return null
-  const waiting = Object.entries(typed.sent).map(([row, sent]) => {
-    const waitsUntil = sent.waitsUntil ?? seenAt + PRESS_LIFETIME_MS
-    return [row, sent.isConfirmed ? sent : { ...sent, waitsUntil }] as const
-  })
-  return { ...typed, sent: Object.fromEntries(waiting) }
+function savedRows(typed: TypedWords | null, file: TypedFile, queue: SessionPlace['queue']): SavedRows | null {
+  const rows: SavedRows | null = typedChanges(null, typed)
+  if (!rows) return null
+  for (const [id, prior] of file.recovered) {
+    const row = rows[id]
+    if (!row || (row.sent && row.sent.waitsUntil !== prior.waitsUntil)) continue
+    const { requestId, ...sent } = prior
+    row.requestId = requestId
+    row.sent ??= { ...sent, isDraftCleared: true, isConfirmed: false }
+  }
+  // Only a restart needs this deadline. While the pane is open the press queue owns delivery and cancellation.
+  for (const out of queue?.outs ?? []) {
+    const row = rows[out.rowId]
+    if (!row?.sent || row.sent.isConfirmed || out.reply === undefined) continue
+    const text = row.sent.text ?? row.draft?.text.trim()
+    if (text !== out.reply) continue
+    row.requestId = out.pressId
+    row.sent = { ...row.sent, waitsUntil: out.expiresAt }
+  }
+  return rows
 }
 
 /**
@@ -101,6 +138,8 @@ export class TypedFiles {
       text: null,
       saved: null,
       typed: null,
+      recovered: NO_REQUESTS,
+      savedRequests: NO_REQUESTS,
       seenAt: 0,
       isRead: false,
       isRunning: true,
@@ -120,45 +159,48 @@ export class TypedFiles {
     const held = parsed(text)
     if (held === null) return
     const seenAt = held.seenAt ?? 0
-    const typed = leftBefore(held.typed, seenAt)
-    Object.assign(file, { text, saved: typed, typed, seenAt, isRead: true })
+    const { typed, recovered } = held
+    Object.assign(file, { text, saved: typed, typed, recovered, savedRequests: recovered, seenAt, isRead: true })
   }
 
   private isDue(file: TypedFile, now: number): boolean {
     const isSeenDue = file.isRunning && file.typed !== null && now - file.seenAt >= DAY_MS
-    return file.isRead && (isSeenDue || file.text === '' || !isSameTyped(file.saved, file.typed))
+    const requestChanged = file.savedRequests !== file.recovered && file.typed !== null
+    return file.isRead && (isSeenDue || requestChanged || file.text === '' || !isSameTyped(file.saved, file.typed))
   }
 
   /** Saves the words of each of `sessions` that changed, each in a task of its own. */
   save<C>(sessions: readonly SessionPlace[], cx: ReadContext<C>): void {
-    for (const file of sessions.map(s => this.at(s)))
-      if (this.isDue(file, Date.now())) this.saves.run(file.path, true, cx, () => this.write(file))
+    for (const session of sessions) {
+      const file = this.at(session)
+      if (this.isDue(file, Date.now())) this.saves.run(file.path, true, cx, () => this.write(file, session.queue))
+    }
   }
 
   /** Saves in the caller's own time, as when the pane closes. */
   async saveNow(sessions: readonly SessionPlace[]): Promise<void> {
-    const due = sessions.map(s => this.at(s)).filter(file => this.isDue(file, Date.now()))
-    await Promise.all(due.map(file => this.write(file)))
+    await Promise.all(sessions.map(session => this.write(this.at(session), session.queue)))
   }
 
-  private async write(file: TypedFile): Promise<void> {
+  private async write(file: TypedFile, queue: SessionPlace['queue']): Promise<void> {
     const { io } = this
     for (let tries = 0; tries < MOST_TRIES && this.isDue(file, Date.now()); tries += 1) {
-      const { path, typed } = file
+      const { path } = file
       if (file.text === null) {
         if (!(await io.make(path).catch(() => false))) return
         file.text = ''
       }
+      const { typed, recovered } = file
       const seenAt = Date.now()
-      const rows = typedChanges(null, typed)
+      const rows = savedRows(typed, file, queue)
       const text = rows === null ? '' : JSON.stringify({ format: TYPED_FORMAT, seenAt, rows })
       const expected = file.text
       const isWritten = await io.write(path, text, expected).then(
         () => true,
         () => false,
       )
-      if (isWritten) Object.assign(file, { text, saved: typed, seenAt })
-      else if (!(await this.takeOther(file, expected, { text, typed, seenAt }))) return
+      if (isWritten) Object.assign(file, { text, saved: typed, seenAt, savedRequests: recovered })
+      else if (!(await this.takeOther(file, expected, { text, typed, seenAt, recovered }))) return
       if (file.text !== '' || file.typed !== null) continue
       await io.removeEmpty(path)
       file.text = null
@@ -172,20 +214,44 @@ export class TypedFiles {
   private async takeOther(
     file: TypedFile,
     expected: string,
-    own: Pick<TypedFile, 'text' | 'typed' | 'seenAt'>,
+    own: Pick<TypedFile, 'text' | 'typed' | 'seenAt' | 'recovered'>,
   ): Promise<boolean> {
     const text = await this.io.read(file.path).catch(() => undefined)
     if (text === undefined) return false
     if (text === file.text) return text !== expected
     if (text === own.text) {
-      Object.assign(file, { text, saved: own.typed, seenAt: own.seenAt })
+      Object.assign(file, { text, saved: own.typed, seenAt: own.seenAt, savedRequests: own.recovered })
       return true
     }
     const theirs = parsed(text)
     if (theirs === null) return false
     const changes = typedChanges(file.saved, file.typed)
     const typed = changes === null ? theirs.typed : withTypedChanges(theirs.typed, changes)
-    Object.assign(file, { text, saved: theirs.typed, seenAt: theirs.seenAt ?? 0, typed })
+    const recovered = new Map(theirs.recovered)
+    for (const [id, prior] of file.savedRequests) {
+      const other = recovered.get(id)
+      if (
+        !file.recovered.has(id) &&
+        other &&
+        other.requestId === prior.requestId &&
+        other.waitsUntil === prior.waitsUntil
+      )
+        recovered.delete(id)
+    }
+    for (const id of Object.keys(changes ?? {})) {
+      const local = file.recovered.get(id)
+      if (local) recovered.set(id, local)
+      else recovered.delete(id)
+    }
+    const hasLocalChange = changes !== null || recovered.size !== theirs.recovered.size
+    Object.assign(file, {
+      text,
+      saved: theirs.typed,
+      seenAt: theirs.seenAt ?? 0,
+      typed,
+      savedRequests: theirs.recovered,
+      recovered: hasLocalChange ? recovered : theirs.recovered,
+    })
     return true
   }
 
@@ -208,7 +274,14 @@ export class TypedFiles {
         await this.io.write(path, '', text)
         await this.io.removeEmpty(path)
         const file = this.files.get(path)
-        if (file) Object.assign(file, { text: null, saved: null, typed: null })
+        if (file)
+          Object.assign(file, {
+            text: null,
+            saved: null,
+            typed: null,
+            recovered: NO_REQUESTS,
+            savedRequests: NO_REQUESTS,
+          })
       }
     })
   }

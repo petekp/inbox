@@ -249,6 +249,13 @@ export class PanePages {
     else page.apply([{ type: 'show-tab', tab }], cx)
   }
 
+  /** Shows row `id` of a session the page's session runs, on `tab`, with the cursor on it. */
+  showRunRow(tab: ShownTab, id: string, cx: LookContext): void {
+    this.pick(tab, cx)
+    this.under?.list.selectRow(id, cx)
+    this.page.revealed = { tab, id }
+  }
+
   /** The entry of the page's session while Herdr lists it under the app home the page was opened for. */
   private listedOf(page: SessionPage) {
     const listed = page.key === null ? undefined : this.pane.scopes.provider.entryOf(page.key)

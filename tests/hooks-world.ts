@@ -5,7 +5,8 @@ import { STATUS_SYSTEM } from '../core/domain/status-prompt'
 import { parseStatus } from '../core/domain/status'
 import { answersNextGoal } from '../core/domain/status-next-goal'
 import { prNodeOf, prsAnswerOf, queriedPrs } from './gh-answers'
-import { fileCommand, fileLookup, isFileLookup, psCommand } from './hooks-world-files'
+import { fileCommand, fileLookup, isFileLookup, messagesOf, ownLookup, psCommand } from './hooks-world-files'
+import type { ChatRow } from './hooks-world-files'
 import type { GhAnswer, PrAnswer, ThreadsJson, ViewJson } from './gh-answers'
 
 export const LEDGER_REPLY = `NEW: decide | 1 | Use Node or Python? | Node / Python | Node
@@ -38,7 +39,8 @@ class World {
   toolVerdict: 'allow' | 'ask' | 'deny' = 'allow'
   toolHold: Promise<void> | null = null
   stepAnswers: { answer: string; callsTool?: true }[] = []
-  transcriptRows: { role: 'user' | 'assistant'; text: string; toolUses: never[] }[] = []
+  messagesHold: Promise<void> | null = null
+  transcriptRows: ChatRow[] = []
   requestMessages: ApiMessage[] = []
 
   dialogAnswer: Record<string, unknown> = { result: 'ok', text: 'ok' }
@@ -58,10 +60,12 @@ class World {
   isMoveFailing = false
   holdMove: ((argv: readonly string[]) => Promise<void>) | undefined
 
+  ownPid = 100
   sessionFiles: { pid: number; sessionId: string }[] | undefined
   endedPids: number[] = []
   isPsMissing = false
   psExitCode?: number
+  processAgeMs = 60_000
 
   copied: string[] = []
   toasts: string[] = []
@@ -253,6 +257,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   w.toolVerdict = 'allow'
   w.toolHold = null
   w.stepAnswers = []
+  w.messagesHold = null
   w.transcriptRows = []
   w.requestMessages = []
   w.dialogAnswer = { result: 'ok', text: 'ok' }
@@ -273,8 +278,10 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   w.written = {}
   w.isMoveFailing = false
   w.holdMove = undefined
+  w.ownPid = 100
   w.sessionFiles = undefined
   w.endedPids = []
+  w.processAgeMs = 60_000
   w.isPsMissing = false
   w.psExitCode = undefined
   w.copied = []
@@ -434,8 +441,9 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
     return { value: undefined }
   })
   on('process.run', async (_$, e) => {
-    if (e.argv[0] === 'ps')
-      return w.isPsMissing ? { deny: 'spawn ps ENOENT' } : { value: psCommand(e.argv, w.endedPids, w.psExitCode) }
+    if (e.argv[0] === 'ps') return w.isPsMissing ? { deny: 'spawn ps ENOENT' } : { value: psCommand(e.argv, w) }
+    const own = ownLookup(e.argv, w.ownPid)
+    if (own) return { value: own }
     w.ran.push([...e.argv])
     const cwd = e.init?.cwd
     w.ranIn.push({ argv: [...e.argv], cwd })
@@ -518,7 +526,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
       usage: null,
     }
   })
-  on('session.messages', (_$, e) => ({ value: e.as === 'api' ? w.requestMessages : w.transcriptRows }))
+  on('session.messages', (_$, e) => messagesOf(w, e))
   const toolAnswer = async (e: { tool: string; tool_use_id?: string }) => {
     await w.toolHold
     const answer = e.tool === 'AskUserQuestion' ? w.dialogAnswer : w.otherToolAnswer

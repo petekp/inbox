@@ -15,6 +15,7 @@ import { isRowTab } from './tabs'
 import { draftedRows, hasTypedWords, hasWords, heldReplies, keptDiscards, SETTLED_MS, type Holds } from './timing'
 import { isGuardedPress, selectedOf, selectRestored, tabWaits, withCursor } from './ui-controller-selection'
 import {
+  editsSentReply,
   isReplySaved,
   isReplyUnsent,
   isReplyWaiting,
@@ -86,9 +87,7 @@ export function openField(ui: UiState, view: SessionView, id: string, seed: stri
 export function editDraft(ui: UiState, id: string, text: string, now: number): UiState {
   const previous = ui.drafts[id]
   const drafts = { ...ui.drafts, [id]: { ...previous, text, since: previous?.since ?? now } }
-  const areWordsChanged = previous?.text.trim() !== text.trim()
-  const isEditingSentText = areWordsChanged && isSentDraft(ui, id) && !ui.sentReplies[id]?.isDraftCleared
-  if (!isEditingSentText) return { ...ui, drafts }
+  if (!editsSentReply(ui.sentReplies[id], previous?.text, text)) return { ...ui, drafts }
   const { [id]: _sent, ...sentReplies } = ui.sentReplies
   return { ...ui, drafts, sentReplies }
 }
@@ -231,7 +230,7 @@ const isNotSentShown = (view: SessionView, id: string) =>
 
 /**
  * What a press's answer does: notes, errors, a reopened field, Undo's restored row, the demo's reply. A Resume press's
- * answer does none of these, since the stop banner draws its failure from the session's last action.
+ * answer only reports an error the session did not save, since the page draws a saved one from the last action.
  */
 export function pressSettled(
   ui: UiState,
@@ -244,7 +243,8 @@ export function pressSettled(
   if (out === undefined) return withCommands(ui)
   const { [pressId]: _out, ...pressesOut } = ui.pressesOut
   let next: UiState = { ...ui, pressesOut }
-  if (out.action === 'resume') return withCommands(next)
+  const isFailureShown = (view.steps.stop?.failure ?? null) !== null
+  if (out.action === 'resume' && (outcome.error === null || isFailureShown)) return withCommands(next)
   const row = out.rowId
   const isUndo = out.action === 'undo' || out.action === 'pr-undo'
   const hasUndoTimeEnded = isUndo && !isUndoShown(ui, view, row, now)

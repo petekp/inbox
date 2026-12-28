@@ -1,3 +1,4 @@
+import { isReplySaved, mayStillBeTaken } from '../../core/view/ui-controller-sent-reply'
 import type { SessionView } from '../../core/view/session-view'
 import {
   settledTyped,
@@ -14,7 +15,7 @@ import { endsWithin } from './reads'
 import type { ScopeContext } from './scope-context'
 import type { ScopedList } from './scoped-list'
 import type { SessionPage } from './session-page'
-import type { TypedFile, TypedFiles } from './typed-files'
+import type { RecoveredReply, TypedFile, TypedFiles } from './typed-files'
 
 type RowWords = TypedChanges[string]
 
@@ -171,6 +172,24 @@ export class TypedSaves {
     return true
   }
 
+  private settleRecovered(entry: CachedSession, file: TypedFile, view: SessionView, now: number) {
+    const last = entry.readable?.lastPress
+    let waiting: Map<string, RecoveredReply> | undefined
+    for (const [id, reply] of file.recovered) {
+      const refused = last && last.id === reply.requestId && last.outcome !== 'applied'
+      const onItsWay = mayStillBeTaken(reply, now) && !isReplySaved(reply, view.lastActions[id])
+      if (!refused && onItsWay) continue
+      waiting ??= new Map(file.recovered)
+      waiting.delete(id)
+      const sent = file.typed?.sent[id]
+      if (refused && sent?.waitsUntil === reply.waitsUntil) {
+        const draft = file.typed?.drafts[id] ?? { text: reply.text, since: now }
+        file.typed = withTypedChanges(file.typed, { [id]: { draft, sent: null } })
+      }
+    }
+    if (waiting) file.recovered = waiting
+  }
+
   /** Shares what changed on each page and list since the last call, and draws when one took words in. */
   sync(cx?: ScopeContext, now = Date.now()): void {
     let isTaken = false
@@ -182,6 +201,10 @@ export class TypedSaves {
       const { view } = entry
       if (view !== null) {
         file.typed = settledTyped(file.typed, view.lastActions)
+        const lines = entry.queue.lines
+        this.settleRecovered(entry, file, view, now)
+        entry.queue.restoreReplies(file.recovered, entry.readable?.lastPress ?? null, now)
+        if (lines !== entry.queue.lines) isTaken = true
         this.freeEnded(looks, entry, view, file, now)
       }
       for (const look of looks) isTaken = this.take(look, file) || isTaken

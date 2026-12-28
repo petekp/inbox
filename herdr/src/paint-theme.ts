@@ -32,7 +32,7 @@ import {
   FILL_RADIUS_PT,
   STATUS_INDENT_PT,
   actionsOutdent,
-  pointNesting,
+  indentStep,
 } from '../../core/view/layout'
 import type { ClosedSeen, NewRows } from '../../core/view/arrivals'
 import type { Context } from 'gpui-kit'
@@ -46,7 +46,6 @@ import type { RowMotion } from './motion'
 import type { TimeLeft } from './time-left'
 import type { BoxAims } from './box-aims'
 import type { WrapsAt } from './inset-wraps'
-import type { ReflowHold } from './reflow-hold'
 import type { HeldFades } from './held-fades'
 import type { UnseenSpace } from './unseen-space'
 
@@ -258,17 +257,13 @@ export const END_SPACE = 2 * EDGE
 
 /**
  * Marks hang in a column at the edge, and text after a mark starts at `TEXT_X`. A nested item's mark column starts
- * where its parent's text does, or closer in a narrow pane (`statusNesting`).
+ * where its parent's text does, or closer in a narrow pane (`statusStep`).
  */
 export const MARK_W = MARK_PT
 export const TEXT_X = EDGE + MARK_W
 
-/**
- * How Status rows nest in a pane `paneWidth` wide at zoom 1 (`pointNesting`). A met goal's milestones sit further in,
- * so `isGoalMet` leaves their deepest rows the same text column.
- */
-export const statusNesting = (paneWidth: number, isGoalMet = false) =>
-  pointNesting(paneWidth, STATUS_INDENT_PT, isGoalMet)
+/** How far each depth of Status rows steps in, in a pane `paneWidth` wide at zoom 1. */
+export const statusStep = (paneWidth: number): number => indentStep(paneWidth, STATUS_INDENT_PT)
 
 /** Where a Status line's buttons start, from its mark's column: less than its text as the step shrinks. */
 export const nestedButtonsX = (step: number) => MARK_W - actionsOutdent(step, STATUS_INDENT_PT)
@@ -369,10 +364,8 @@ export type Paint = {
   rowTextRoom: number
   /** How far from the pane's sides the list's text starts, and its ages, arrows and buttons end: `CARD_EDGE` on All. */
   edge: number
-  /** How far each depth of nesting steps in (`statusNesting`). */
+  /** How far each depth of nesting steps in (`statusStep`). */
   step: number
-  /** How far in a met goal's milestones and their connectors sit (`isAtText`), from their place. */
-  statusInset: number
   /** The width the tab row holds between the rows' fills' edges. */
   tabRowRoom: number
   /** The look's fades, held across draws so that gpui-kit gets no delay. */
@@ -381,8 +374,6 @@ export type Paint = {
   boxes: BoxAims
   /** The inset each line wraps at while its left edge springs to a new inset. */
   insets: WrapsAt
-  /** Holds the lines where they are while the boxes they rewrap into open. */
-  reflow: ReflowHold
   /** The leaving blocks whose space closes at once, since it is outside the window. */
   unseen: UnseenSpace
   /** The block the page shows as selected, which `rowMark` marks, or null. */
@@ -391,38 +382,21 @@ export type Paint = {
   partsOf: ((items: readonly ListItem[]) => ListPart[]) | null
   /** Whether the last draw left block `id` out of the list, so its content has yet to show in its box. */
   wasLeftOut: (id: string) => boolean
-  /**
-   * What each moving element's name starts with: empty in the panel, and the copy's name in a hidden copy (`ReflowHold`),
-   * since gpui-kit springs an element by its own name, and a copy's same-named elements would pull the held lines early.
-   */
-  idScope: string
 }
-
-/** Element `id`'s name as paint `p` draws it (`Paint.idScope`). */
-export const scopedId = (id: string, p: Pick<Paint, 'idScope'>): string =>
-  p.idScope === '' ? id : `${p.idScope} ${id}`
 
 /**
  * Whether the pane is narrow and the list's room, at zoom 1, from the pane's width and the list's height as the app
- * reported them, which its zoom has already scaled. `isGoalMet` says the pane shows a Status page whose goal is met, and
- * `edge` is as in `Paint`.
+ * reported them, which its zoom has already scaled. `edge` is as in `Paint`.
  */
-export const paneFit = (
-  reported: { paneWidth: number; listHeight: number | null },
-  zoom: number,
-  isGoalMet: boolean,
-  edge = EDGE,
-) => {
+export const paneFit = (reported: { paneWidth: number; listHeight: number | null }, zoom: number, edge = EDGE) => {
   const width = reported.paneWidth / zoom
-  const nesting = statusNesting(width, isGoalMet)
 
   return {
     isNarrow: width < NARROW_PANE,
     listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
     rowTextRoom: Math.max(0, width - MARK_W - 2 * edge),
     edge,
-    step: nesting.step,
-    statusInset: nesting.inset,
+    step: statusStep(width),
     tabRowRoom: Math.max(0, width - 2 * FILL_INSET),
   }
 }

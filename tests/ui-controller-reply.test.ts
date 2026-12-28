@@ -8,7 +8,7 @@ import { noticeOf, rowErrorOf } from '../core/view/ui-controller'
 import { holdsOf } from '../core/view/ui-controller-reply'
 import { SENDING, withUnshownReplies } from '../core/view/unshown-press'
 import { DEMO_REPLY_MS, type SettledOutcome } from '../core/view/ui-controller-types'
-import type { Session } from '../types'
+import type { LastAction, Session } from '../types'
 import {
   kinds,
   openOn,
@@ -216,12 +216,27 @@ test('a press whose row is gone reports its error or stale note under the tabs i
   expect(stale.ui.notes.i2).toEqual({ note: 'stale', at: T0 + 20 })
 })
 
-test('a refused Resume reports nothing under the tabs, since the stop banner shows its failure', () => {
-  const { ui } = openOn(S)
-  const pressed = send(ui, S, { type: 'press', press: { action: 'resume', id: 'session' }, by: 'click' }, T0 + 10)
+test('a refused Resume reports its error under the tabs unless the session saved a failure for this stop', () => {
+  const stopped = { ...S, stop: { kind: 'api-error', apiError: null, detail: '', resets: null, at: T0 } as const }
+  const { ui } = openOn(stopped)
+  const pressed = send(ui, stopped, { type: 'press', press: { action: 'resume', id: 'session' }, by: 'click' }, T0 + 10)
   expect(Object.values(pressed.ui.pressesOut).map(o => o.action)).toEqual(['resume'])
-  const refused = send(pressed.ui, S, { type: 'press-settled', pressId: 1, outcome: REFUSED }, T0 + 20)
-  expect([noticeOf(refused.ui, T0 + 20), refused.ui.pressesOut]).toEqual([null, {}])
+  const settled = { type: 'press-settled', pressId: 1, outcome: REFUSED } as const
+  const failedAt = (at: number): LastAction => ({
+    kind: 'handoff',
+    action: 'resume',
+    text: 'Resume',
+    at,
+    turnsStarted: stopped.presence.turnsStarted,
+    delivery: { state: 'failed', reason: 'the session is closed' },
+  })
+  const settledWith = (session: LastAction | null) =>
+    send(pressed.ui, { ...stopped, lastActions: session ? { session } : {} }, settled, T0 + 20).ui
+  const unsaved = { text: REFUSED.error, at: T0 + 20, isError: true }
+  expect(noticeOf(settledWith(null), T0 + 20)).toEqual(unsaved)
+  expect(noticeOf(settledWith(failedAt(T0 - 10)), T0 + 20)).toEqual(unsaved)
+  const saved = settledWith(failedAt(T0 + 10))
+  expect([noticeOf(saved, T0 + 20), saved.pressesOut]).toEqual([null, {}])
 })
 
 test('a new press on a row clears the error and stale note of its last press', () => {

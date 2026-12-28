@@ -36,8 +36,9 @@ export function nameLineRuns(line: NameLine, stall: string | null): string[] {
 /**
  * A row's name and its stall word, or null for a row with none, as one name line. The name shows as many words as fit, whole or cut at a word with an
  * ellipsis, so that no run is wider than the column and the line takes at most `STATUS_TEXT_LINES` lines. At each cut,
- * the stall word stays after the name's last word when it fits there, else it takes its own line. When no cut fits, the
- * name keeps its first word and the stall word takes its own line.
+ * the stall word takes its own line when that needs no more lines, so the name does not break early to stay beside it.
+ * Else it stays after the name's last word when it fits there. When no cut fits, the name keeps its first word and the
+ * stall word takes its own line.
  */
 export function nameBeforeStall(name: string, stall: string | null, measure: NameLineMeasure): NameLine {
   const words = nameWords(name)
@@ -50,7 +51,13 @@ export function nameBeforeStall(name: string, stall: string | null, measure: Nam
     const kept = words.slice(0, words.length - n)
     return n === 0 ? kept : [...kept.slice(0, -1), `${kept.at(-1) ?? ''}…`]
   })
-  const lines = cuts.flatMap(cut => places.map((place: StallPlace) => ({ words: cut, place, stallWords })))
+  const lines = cuts.flatMap(cut => {
+    const placed = places.map((place: StallPlace) => ({ words: cut, place, stallWords })).filter(fits)
+    const [first, ownLine] = placed
+    const isOwnLineAsShort = first && ownLine && measure.lineCount(ownLine) <= measure.lineCount(first)
 
-  return lines.find(fits) ?? { words: cuts.at(-1) ?? [name], place: places.at(-1) ?? 'own-line', stallWords }
+    return isOwnLineAsShort ? [ownLine] : placed
+  })
+
+  return lines[0] ?? { words: cuts.at(-1) ?? [name], place: places.at(-1) ?? 'own-line', stallWords }
 }

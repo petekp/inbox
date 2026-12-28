@@ -4,7 +4,7 @@ This doc says what the inbox is for and how to decide how it should behave. Read
 
 ## What the inbox is
 
-People now run many agent sessions at once, in the terminal, the Claude app, Codex, omp and Herdr. Each session is a long, noisy thread. The important parts are easy to miss: a question the agent asked an hour ago, a risk it noticed in passing, a PR waiting on review, how far along the work is. The person can't hold all of it in their head.
+People now run many agent sessions at once, in the terminal, the Claude app, Codex, Antigravity, omp and Herdr. Each session is a long, noisy thread. The important parts are easy to miss: a question the agent asked an hour ago, a risk it noticed in passing, a PR waiting on review, how far along the work is. The person can't hold all of it in their head.
 
 The inbox holds it for them. Next to each session it shows what waits on the person, what the agent noticed that deserves their attention, and where the work stands against its goal. The agent keeps it current. The person glances at it, acts in one press when something needs them, and goes back to their other work.
 
@@ -31,7 +31,7 @@ They do not want to learn a tool or maintain one, and they never need its hotkey
 
 ### 1. Agents do the upkeep
 
-The person never maintains the inbox. The agent and the inbox model keep every row, the Status page, the goal and its milestones current, without being asked. When work finishes, what it was for moves on: a milestone closes, a met goal makes way for the next one.
+The person never maintains the inbox. The agent and the inbox model keep every row, the Status page, the goal and its steps current, without being asked. When work finishes, what it was for moves on: a step closes, a met goal makes way for the next one.
 
 A state that moves only when the person acts is a bug. So is a task that hands the person work the agent could do itself, such as marking a PR ready or reloading a browser tab. The inbox shows only what truly needs the person.
 

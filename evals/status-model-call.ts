@@ -10,9 +10,11 @@ import { isAuthOrQuotaError } from './eval-isolation'
 import { limitMs } from './model-agents'
 import type { Agent } from './model-agents'
 import { factsText } from './status-facts'
-import type { JudgeVerdict } from './status-judge'
+import { judgeInputText } from './status-judge'
+import type { SavedJudgeInput } from './status-judge'
+import { checksToAsk } from './status-judge-applies'
 import { blockingFailures } from './status-grade'
-import { checkpointIssue, stepName } from './status-report'
+import { stepName } from './status-report'
 import type { StepRecord } from './status-report'
 import type { CallAnswer, ModelCall, Replay, StepResult } from './status-replay'
 import type { RuleResult } from './status-rules'
@@ -106,70 +108,48 @@ export function createStatusModelCall(deps: StatusCallDeps): ModelCall {
   }
 }
 
-type JudgeFn = (input: {
-  page: string
-  previous: string | null
-  facts: string
-}) => Promise<{ answer: string | null; verdicts: JudgeVerdict[] | null; costUsd: number | null }>
+/** What the judge reads of `step`'s page, saved so the page can be judged later. */
+function judgeInputOf(step: StepResult, previous: string | null, hash: (text: string) => string): SavedJudgeInput {
+  const milestoneIds = new Set((step.session.ledger.overview?.milestones ?? []).map(m => m.id))
+  const facts = factsText(step.facts)
+  const input = { page: step.text, previous, facts, asked: checksToAsk(step.page, milestoneIds, facts) }
+
+  return { previous, facts, asked: input.asked, sha256: hash(judgeInputText(input)) }
+}
 
 /**
- * Builds `StepRecord[]` from finished replay steps, optionally judging unmuted checkpoints. A thrown judge call is
- * caught so finished steps and their rule failures stay in the tally while the run is marked incomplete for exit 2.
+ * Builds `StepRecord[]` from finished replay steps. With `hash`, each checkpoint before an operational failure also
+ * saves what the judge reads, whether or not the run judges it. No judge call runs here, so none can lose a run.
  */
-export async function collectStatusRecords(opts: {
-  agent: Agent
+export function collectStatusRecords(opts: {
   replay: Replay
   steps: StepResult[]
   graded: RuleResult[][]
-  isJudging: boolean
-  judge: JudgeFn
-  breaker: HostCircuitBreaker
-}): Promise<{
-  records: StepRecord[]
-  failed: string[]
-  error: string | null
-  incompleteReason: string | null
-}> {
-  const { agent, replay, steps, graded, isJudging, judge, breaker } = opts
-  const records: StepRecord[] = []
-  let previous: string | null = null
-  let hadOpFailure = false
-  let judgeError: string | null = null
-  let judgeThrowAt: number | null = null
-  for (const [i, s] of steps.entries()) {
-    if (s.isOperationalFailure) hadOpFailure = true
-    const record: StepRecord = {
+  hash?: (text: string) => string
+}): { records: StepRecord[]; failed: string[]; incompleteReason: string | null } {
+  const { replay, steps, graded, hash } = opts
+  const firstFailure = steps.findIndex(s => s.isOperationalFailure)
+  const isMuted = (i: number) => firstFailure >= 0 && i >= firstFailure
+  const checkpoints = steps.flatMap((_, i) => (replay.steps[i]?.checkpoint && !isMuted(i) ? [i] : []))
+  const records = steps.map((s, i): StepRecord => {
+    const n = checkpoints.indexOf(i)
+    const previous = steps[checkpoints[n - 1] ?? -1]?.text ?? null
+    return {
       label: s.label,
       page: s.text,
       calls: s.calls,
       isStatusFailed: s.isStatusFailed,
       ...(s.isOperationalFailure ? { isOperationalFailure: true } : {}),
-      rules: graded[i]!,
+      rules: graded[i] ?? [],
+      ...(hash && n >= 0 ? { judgeInput: judgeInputOf(s, previous, hash) } : {}),
     }
-    if (isJudging && replay.steps[i]!.checkpoint && !hadOpFailure && judgeError === null) {
-      try {
-        record.judge = await judge({ page: s.text, previous, facts: factsText(s.facts) })
-        previous = s.text
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e)
-        judgeError = `judge failed at "${s.label}": ${msg}`
-        judgeThrowAt = i
-        if (agent === 'claude' && isAuthOrQuotaError(msg)) breaker.recordFailure(agent)
-      }
-    }
-    records.push(record)
-  }
+  })
   const failed = records.flatMap((r, i) =>
     blockingFailures(r.rules).map(x => `${stepName(replay, i)} ${x.rule}: ${x.failures.join('; ')}`),
   )
-  const opStep = steps.find(s => s.isOperationalFailure)
+  const opStep = steps[firstFailure]
   const opDetail = opStep?.calls.find(c => c.error)?.error ?? opStep?.calls.find(c => c.overLimit)?.overLimit
-  const opReason = opStep ? `operational failure at "${opStep.label}"${opDetail ? `: ${opDetail}` : ''}` : null
-  const checked = judgeThrowAt === null ? records : records.slice(0, judgeThrowAt)
-  const issue = checkpointIssue({ ...replay, steps: replay.steps.slice(0, checked.length) }, checked, isJudging)
-  const error = issue?.kind === 'invalid' ? issue.message : null
-  const unreadable = issue?.kind === 'unreadable' ? issue.message : null
-  const incompleteReason = [opReason, judgeError, unreadable].filter(Boolean).join('; ') || null
+  const incompleteReason = opStep ? `operational failure at "${opStep.label}"${opDetail ? `: ${opDetail}` : ''}` : null
 
-  return { records, failed, error, incompleteReason }
+  return { records, failed, incompleteReason }
 }

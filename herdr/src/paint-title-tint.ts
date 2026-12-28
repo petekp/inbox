@@ -1,7 +1,7 @@
 import type { Color } from 'gpui-kit'
-import { closedMarkClock, newRowIn, resultClock, steppedTitleTint } from '../../core/view/arrivals'
+import { closedMarkClock, newRowIn, resultClock, stepClock, steppedTitleTint } from '../../core/view/arrivals'
 import { SUBJECT_MARKS } from '../../core/view/help'
-import type { RowBlock } from './blocks'
+import type { RowBlock, StatusLine } from './blocks'
 import { shownResultOf } from './press-line'
 import type { PressLine } from './press-line'
 import { colorOf, mixInto } from './paint-theme'
@@ -34,6 +34,13 @@ export function titleColorOf(r: RowBlock, p: Paint) {
   const tint = newRowTint(r, p)
 
   return tint ? mixInto(tint.tone, own, tint.share) : own
+}
+
+/** The color of a step's name while the tint of a change made with the person away lasts, or null when it draws in its own. */
+export function stepTintOf({ id, changedAwayAt = null }: StatusLine, p: Paint): Color | null {
+  const share = steppedTitleTint(stepClock(p.closedSeen, { id, changedAwayAt }), p.now)
+
+  return share > 0 ? mixInto(p.t.ansi4, p.t.foreground, share) : null
 }
 
 /** The color of the done press result `f` on row `id` while its tint lasts, or null when it draws in its own tone. */

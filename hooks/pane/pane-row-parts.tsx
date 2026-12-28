@@ -163,15 +163,22 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
       label
     )
   /** The terminal's fold control: `label`, a space and the chevron, one Button. */
-  const foldButton = (key: string, label: string, isUnfolded: boolean, toggle: () => void) => (
-    <Button plain dimColor key={`fold-${key}`} label={`${label}\u00a0${foldGlyph(isUnfolded)}`} onPress={toggle}>
+  const foldButton = (key: string, label: string, isUnfolded: boolean, toggle: () => void, isMuted = true) => (
+    <Button
+      plain
+      dimColor={isMuted}
+      key={`fold-${key}`}
+      label={`${label}\u00a0${foldGlyph(isUnfolded)}`}
+      onPress={toggle}
+    >
       {`${label}\u00a0${foldGlyph(isUnfolded)}`}
     </Button>
   )
   // On desktop a Client takes a click on every cell of the line, where a Button takes one only on its label.
   /**
    * A fold's line: `label`, then the chevron. Desktop posts its click under `fold-` and `key`, and pads the line by
-   * `pad`, as written on a pane Box.
+   * `pad`, as written on a pane Box. There `textAt` is the label's column, by default a row's text column. The label is muted
+   * unless `isMuted` is false.
    */
   const foldRow = (
     key: string,
@@ -179,11 +186,12 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
     isUnfolded: boolean,
     toggle: () => void,
     pad: { padY: number; padBelow: number },
+    { textAt = DESKTOP_MARK_CELLS + 1, isMuted = true }: { textAt?: number; isMuted?: boolean } = {},
   ) =>
     hasClient ? (
       <Box key={`fold-row-${key}`} position="relative" width="100%">
         {foldClient(elements, `fold-${key}`, {
-          markCells: DESKTOP_MARK_CELLS,
+          textAt,
           label,
           isUnfolded,
           chevron: foldGlyph(isUnfolded),
@@ -191,7 +199,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
           padBelow: pad.padBelow / PANE_PAD_PER_CLIENT_PAD,
           colors: {
             rest: isInline ? null : (pal.card ?? null),
-            text: pal.age,
+            text: isMuted ? pal.age : null,
             hoverText: 'text',
             pressed: pal.pressed ?? null,
           },
@@ -201,7 +209,7 @@ export function paneRowParts(ctx: PaneRowPartsCtx, { runPress }: Pick<PaneHandle
       treeRow(
         null,
         null,
-        <Box flexDirection="row">{foldButton(key, label, isUnfolded, toggle)}</Box>,
+        <Box flexDirection="row">{foldButton(key, label, isUnfolded, toggle, isMuted)}</Box>,
         `fold-row-${key}`,
         0,
         ROW_COLUMNS.tree.textAt,

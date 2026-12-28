@@ -125,28 +125,24 @@ _Avoid_: Findings, as the tab's name. A find, for one finding.
 ### Surfaces
 
 **Status (the tab)**:
-The first tab: what the session's work is for, and where each part of it
-stands, from what needs the person to what is finished. The inbox model
-updates it after each reply, in a
+The first tab: what is left before the session's goal is met, who has each
+step, whether the work has stopped, and what changed while the person was away.
+The inbox model updates it after each reply, in a
 second call after the one that updates the rows. It is not a list of events.
 Its id is `overview`, the name it had before it was called Status. The saved
 state keeps that id and the fields `overview`, `overviewFailure` and
 `lastOverviewCallAt`, so builds before the rename still read it. The code calls
-the tab's data `SessionStatus`.
+the tab's data `SessionStatus`, and what the tab draws `StepsPage`.
 _Avoid_: Overview, as the tab's name. "Status" alone for a subject's status.
 
 **Head**:
-The top of the Status: a title of a few words, like a subject's name, for
+A title of a few words, like a subject's name, for
 what the session is focused on now, and one line under it on what the session
 is doing about it. The inbox model writes it, and checks it at each update
 against the open and finished subjects, so it moves on when the work does,
 even across many small exchanges. When the work it names is done and nothing
-else is working, it stays. While a goal runs, it is the goal's Now line. While
-no goal is set, or once the goal is met, it is the heading of the list after the
-goal, with its one line under it. While no goal is
-set and the session has one open subject, a title named like that subject is left
-out, and the line under it stays. A Now line that names a working subject is left
-out too.
+else is working, it stays. The Status tab does not draw it. All and a
+coordinator's page name a session's work with it.
 
 **Subject**:
 One part of the session's work on the Status, such as a feature, a fix or a
@@ -156,22 +152,17 @@ working, queued, waits on others, done and dropped. The inbox model adds and cha
 times. The inbox model also links an open question or task to the subject it
 holds up. While that item is open, the subject keeps its status's mark, drawn
 in the needs-you tone while an open question holds it up, else in the tasks tone, and the item's Asks row reads "Holds up" and the subject's name.
-The item then hangs under the subject's description on the tree connector, as a child does: the item's mark, ? for a
-question or □ for a task, its own words in that tone, and a View question or View task button, which opens Asks with
-that item selected (the oldest question while one is open, else the oldest task).
-An open PR that open work waits on or names hangs there too, with where the PR stands and View PR. So does a finding
+The Status draws the item under the step that subject serves, or under Also needs you when it serves none.
+An open PR that open work waits on or names hangs under that work's step, with where the PR stands and View PR. So does a finding
 it names, with View finding. A draft PR the subject does not name hangs there only while the subject waits on someone else or an open item.
 _Avoid_: workstream, stream, item (an item is a question or task)
 
 **Goal**:
 The one outcome the session's work is for, with a finish line someone could
-check, such as "2.5 in the store". It has 2 to 5 milestones. The Status draws
-it above the head, and the head becomes its Now line. It is met once every
-milestone it keeps is done, and a met goal stays until the next one is set.
-When a new goal replaces one, the old goal's text shows under the new one, after
-its Now line, as "↩ Prev: ...", until the person has seen it. A milestone the plan changed shows
-its old text the same way. A milestone shows no word or age beside its name:
-its mark says whether it is done, under way or waiting.
+check, such as "2.5 in the store". It has 2 to 5 steps. It is met once every
+step it keeps is done, and a met goal stays until the next one is set.
+When a new goal replaces one, the old goal's text shows under the new one,
+as "↩ Prev: ...", until the person has seen it.
 _Avoid_: target, objective
 
 **Inferred goal**:
@@ -179,7 +170,7 @@ A goal the inbox model set from the session, from the person's words or the
 work itself, with no press. It is the default: while work is open and no goal
 runs, the model sets its best guess at the outcome that work leads to, and the
 person can edit or remove it. The model replaces it with the next goal once it
-is met, or once none of the work under its open milestones is open and the work
+is met, or once none of the work under its open steps is open and the work
 has moved on.
 
 **Typed goal**:
@@ -193,29 +184,50 @@ covered. It sets a goal again only once the work clearly changes, as when new wo
 starts that the removed goal did not cover.
 
 **Goal bar**:
-The line under the goal, with a segment for each milestone not dropped,
+The line under the goal, with a segment for each step not dropped,
 done or not.
 
-**Milestone**:
-An outcome a goal needs, such as "Sync fixed". Subjects link to it with SERVES,
-only when finishing the subject is part of the milestone's outcome. A subject
+**Step**:
+An outcome a goal needs, such as "Sync fixed". The Status lists the steps left in
+order, each with its mark, where it stands and its owner. Finished and dropped steps fold into one line, as "3 done".
+Subjects link to a step with SERVES,
+only when finishing the subject is part of the step's outcome. A subject
 the goal does not need, which the model's text calls Other work, sits behind the
-line that counts more open work, and so does one not linked to a milestone yet,
-while the goal has an open milestone. Code closes a milestone
+lines "Also running: 2" and "1 more open", and so does one not linked to a step yet. Code closes a step
 once all its linked subjects are closed and one is done, and the model opens it
 again when work is left. Code opens it again while an open ask holds it up,
 itself or through a subject that serves it, or while an open PR it is linked to
 itself does. An ask linked only through finished work
-shows under the first open milestone that work serves. Past 6 subjects, open or done, the model splits it by theme.
-A milestone with one subject, named like it, and no ask of its own draws that
-subject in its place when both are open or both are done.
-_Avoid_: step, phase
+shows under the first open step that work serves. Past 6 subjects, open or done, the model splits it by theme.
+The saved state, older code and the text the inbox model reads call a step a milestone.
+_Avoid_: milestone, outside those; phase
+
+**Owner**:
+Who has a step, at the end of its name's line: "You" while an ask or a delegate under it waits on the person,
+"Agent" while its work runs. A step nobody has yet shows none.
+_Avoid_: assignee
+
+**Summary**:
+The paragraph under the goal bar, which code writes from saved facts. It says only what the page does not
+already show at a glance, so it never counts steps and never repeats a row. With nothing left to say it is not drawn.
+_Avoid_: headline
+
+**Absence**:
+Four hours or more with no message or press from the person. An open pane does not count as the person being there.
+When they come back, the Status shows a note, "Since 6:12 pm", with what changed. It is open for that visit and folded after it.
+_Avoid_: away mode
+
+**Lost turn**:
+A turn whose process ended before the turn did, as in a crash. The Status says "The agent stopped before it
+finished" and offers Tell the agent to continue. Asks draws it as a stop, with Resume where it draws Resume for an API
+error. A host that cannot tell this from a cancel says nothing, and nor does one on another machine than the turn's.
+_Avoid_: crash, for a turn the person cancelled
 
 **Child**:
 Work that runs apart from the session's turn: a subagent, a workflow run or a
 Herdr delegate. A background command or Monitor task is not one: it is how the
-agent watches work, and the work it watches has its own row. A child shows under
-its subject while it runs, and leaves when it ends. A delegate that finished stays, marked ✓, until seen. Code follows it from the
+agent watches work, and the work it watches has its own row. While it runs, the
+Status shows Agent on the step it serves, or counts it in Also running. It gets a row under its step only while it waits on the person. Code follows it from the
 host's events and from Herdr. The inbox model only links it to a subject. While
 an open subject's only child has the same name, ignoring case, spaces, hyphens and
 underscores, the Status draws no row for the child, and the subject's row shows
@@ -226,8 +238,8 @@ _Avoid_: subitem, job
 The words after a Status subject's name when its work has stalled. An open
 subject with no change for a day or more, and no child of it running, reads
 how long it has been idle, as "idle 2d", muted. Other rows show no word. A
-row that waits on the person shows no word. A subject held by an open question or
-task, or a milestone it holds up, draws its own mark in the needs-you tone, or in the tasks tone when only open
+row that waits on the person shows no word. A step an open question or
+task holds up draws its own mark in the needs-you tone, or in the tasks tone when only open
 tasks hold it up, with the item on its own line under it. A delegate at a question or an approval shows ◆. The code calls the
 words `stall`.
 _Avoid_: age
@@ -235,22 +247,10 @@ _Avoid_: age
 **Last look**:
 The last time the person left the Status after it showed for at least five
 seconds. A shorter pass through the tab counts nothing. A row counts as seen
-when the last look that showed it came after its last change. A seen row leaves
-out its merged and Prev lines. A seen done or dropped row leaves the page, and so does
-any seen finished delegate. A seen open row may fold into "○ N more". While a goal is open, open work outside it folds into one line, as "27 more open", and
-its finished work into "3 done". The code keeps its
+when the last look that showed it came after its last change. A seen goal leaves
+out its Prev line. The code keeps its
 time in `lastLookAt`, and the rows it did not show in `missedInLastLook`.
 _Avoid_: Seen line, look line
-
-**Parent fold**:
-A subject or milestone on the Status folded by a press on its name, which hides
-the rows under it and shows › and how many rows it hides after the name. The
-same press opens it, and v follows the name while it is open. It counts the rows
-one step under it: a subject's delegates, or a milestone's subjects and the
-running work linked to it. The fold is saved with the session's collapsed rows.
-It opens on its own once something new under it waits on the person, an ask that
-holds up its work or a blocked delegate, and stays open after that.
-_Avoid_: collapsed subject, folded milestone
 
 **Band**:
 In Claude Code, the line above the prompt with the Asks, Finds and PRs
@@ -265,9 +265,9 @@ waiting for your permission", while the Asks tab lists the dialog as its first
 row. The
 terminal draws no band while Claude Code's dialog is open, so this shows in
 the desktop app and omp. When the session
-stops, a second line says why, with [Resume] after an API error. With no
-counts, a sign-in stop takes the place of the no-count text instead. Codex has
-no band. omp has a band with the same counts and no button, which says
+stops, a second line says why, with [Resume] after an API error or a lost turn. With no
+counts, the stop takes the place of the no-count text instead. Codex and
+the Antigravity app have no band. omp has a band with the same counts and no button, which says
 `/inbox` opens the panel.
 
 **Sync state**:
@@ -291,7 +291,7 @@ _Avoid_: alert, error strip, status line
 **Help**:
 The page a look shows in place of the shown tab's body: the keys the look
 takes, then what each mark means, then which inbox build runs. Desktop lists
-only the marks. The ? tab at the right end of the tab row opens it, and so does `?` in Codex and omp. Switching tabs or
+only the marks. The ? tab at the right end of the tab row opens it, and so does `?` in Codex, the Antigravity app and omp. Switching tabs or
 closing the inbox closes it.
 
 **Person's line**:
@@ -303,8 +303,8 @@ call, which Codex shows in place of the line. `personLine` in
 
 **Pane**:
 The `/inbox` panel beside the conversation in Claude Code, with its Status,
-Asks, Finds and PRs tabs. Codex shows the same tabs in its Inbox tab. omp
-shows them in an overlay that `/inbox` opens.
+Asks, Finds and PRs tabs. Codex shows the same tabs in its Inbox tab, and the
+Antigravity app in its side pane. omp shows them in an overlay that `/inbox` opens.
 
 **Tab symbol**:
 The emoji a tab shows in place of its words when the words don't fit,
@@ -359,7 +359,8 @@ changed since", with Rank again, which asks the agent to rank the PRs again.
 A session with a live descendant other than a delegate.
 
 **Coordinator's page**:
-The Herdr page of a session that runs others. Its Status ends with them. The
+The Herdr page of a session that runs others. Its Status shows what each of
+them needs from the person, under the step it holds up. The
 other tabs include theirs. **All sessions** is above it.
 
 ### Looks and hosts

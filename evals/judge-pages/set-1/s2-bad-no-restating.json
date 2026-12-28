@@ -1,7 +1,7 @@
 {
   "id": "s2-bad-no-restating",
   "breaks": "no-restating",
-  "na": ["child-labels", "was-lines", "goal", "milestones", "split"],
+  "na": ["child-labels", "goal", "milestones", "split"],
   "note": "Bad no-restating: \"awaiting your pick\" restates the open question about which streak the watch shows; the rest of the text, both built, is the state.",
   "page": {
     "now": 1793102400000,

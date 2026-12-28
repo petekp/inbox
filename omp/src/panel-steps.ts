@@ -1,0 +1,188 @@
+import { cellWidth } from '../../core/domain/text'
+import { stepClock, steppedTitleTint } from '../../core/view/arrivals'
+import { resumeOf } from '../../core/view/banners'
+import { MIN_TEXT_COLUMN_CELLS } from '../../core/view/layout'
+import { deliveryLabel } from '../../core/view/rows'
+import { STATUS_TEXT_LINES } from '../../core/view/status-page'
+import type { StatusRow } from '../../core/view/status-page'
+import { goalEditOf } from '../../core/view/status-keys'
+import { CONTINUE_KEYS_ID, looseAskKeys } from '../../core/view/steps-keys'
+import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
+import { isNoteOpen } from '../../core/view/steps-note'
+import type { StepsNote } from '../../core/view/steps-note'
+import { seenByLine } from '../../core/view/steps-rows'
+import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
+import type { StepsStop } from '../../core/view/steps-summary'
+import { faceLines, paintMark } from './panel-draw'
+import type { Draw } from './panel-draw'
+import { goalEntries } from './panel-goal'
+import type { Entry } from './panel-lines'
+import {
+  changeLines,
+  drawPageRow,
+  foldLine,
+  PAGE_MARK_AT,
+  PAGE_TEXT_AT,
+  pageButtonLines,
+  pageLine,
+  pageRoom,
+  pageText,
+  partHeading,
+  withTree,
+} from './panel-page'
+import { indented, spread } from './panel-text'
+import type { PanelScreen, PanelUi } from './panel'
+
+const BLANK: Entry = { kind: 'note', text: '' }
+
+const entry = (id: string | null, draw: (d: Draw, isSelected: boolean) => string[], seen: string[] = []): Entry => ({
+  kind: 'page',
+  id,
+  seen,
+  draw,
+})
+
+/** The Status page's lines in the shared order: the goal, the summary and note, the steps, then what else there is. */
+export function stepsEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
+  const { steps: page, statusPage } = screen.view
+  const seen = seenByLine(page)
+  const isUnfolded = (id: string) => ui.statusUnfolded.includes(id)
+  const rowEntries = (rows: StatusRow[]): Entry[] =>
+    rows.map(r => entry(r.id, (d, isSelected) => drawPageRow(r, d, isSelected), seen.get(r.id)))
+  const foldEntries = (fold: StepsFold): Entry[] => {
+    const isOpen = isUnfolded(fold.id)
+    const line = entry(fold.id, (d, isSelected) =>
+      foldLine(d, fold.text, { isOpen, isSelected, at: PAGE_TEXT_AT, paint: d.style.dim }),
+    )
+
+    return [line, ...(isOpen ? rowEntries(fold.rows) : [])]
+  }
+  const steps = page.steps.flatMap((step, at): Entry[] => [
+    at === 0 ? BLANK : gapUnder(page.steps[at - 1]),
+    entry(null, d => stepLines(step, d), seen.get(step.id)),
+    ...rowEntries(step.rows),
+  ])
+  const lastStep = page.steps.at(-1)
+  const done = page.done === null ? [] : [lastStep ? gapUnder(lastStep) : BLANK, ...foldEntries(page.done)]
+
+  return [
+    ...goalEntries(statusPage, page.goal?.bar ?? null, goalEditOf(ui)),
+    ...summaryEntries(screen, ui),
+    ...(page.note === null ? [] : [BLANK, noteEntry(page.note, isNoteOpen(page.note, isUnfolded))]),
+    ...steps,
+    ...done,
+    ...(page.needsYou === null
+      ? []
+      : [partEntry(page.needsYou.text), ...page.needsYou.asks.map(looseAskEntry), ...rowEntries(page.needsYou.rows)]),
+    ...(page.other === null
+      ? []
+      : [partEntry(page.other.text), ...rowEntries(page.other.rows), ...page.other.folds.flatMap(foldEntries)]),
+  ]
+}
+
+/** A blank line under a step that draws more than its name line. */
+const gapUnder = (above: StepRow | undefined): Entry =>
+  entry(null, d => {
+    const isTall = above !== undefined && (above.rows.length > 0 || stepLines(above, d).length > 1)
+
+    return isTall ? [''] : []
+  })
+
+const partEntry = (text: string | null): Entry =>
+  entry(null, d => ['', partHeading(text, d.width, d.style, PAGE_MARK_AT, text !== null)])
+
+/** Where the summary and Tell the agent to continue start: a met goal's lines sit at its text column. */
+const summaryAt = (page: StepsPage) => (page.goal?.isMet ? PAGE_TEXT_AT : PAGE_MARK_AT)
+
+function summaryEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
+  const page = screen.view.steps
+  const { summary, stop } = page
+  const at = summaryAt(page)
+  const out: Entry[] = []
+  if (summary !== null) out.push(entry(null, d => indented(summary, at, d.width, Infinity, t => t)))
+  if (stop === null) return out
+  const isPressedHere = ui.resuming?.stopAt === stop.at
+  const isSent = stop.isContinueSent || isPressedHere
+  if (stop.canContinue) out.push(continueEntry(isSent, at))
+  const failure = isPressedHere ? null : continueFailure(screen, ui, stop)
+  if (failure)
+    out.push(
+      entry(null, d =>
+        indented(failure.text, at, d.width, STATUS_TEXT_LINES, t =>
+          failure.isError ? d.style.tone('error', t) : d.style.dim(t),
+        ),
+      ),
+    )
+
+  return out
+}
+
+/** Out, the button keeps the cells its key took, so its label does not move. */
+function continueEntry(isSent: boolean, at: number): Entry {
+  return entry(CONTINUE_KEYS_ID, (d, isSelected) => {
+    const face = {
+      label: isSent ? `✓ ${CONTINUED_LABEL}` : CONTINUE_LABEL,
+      key: isSent ? ' ' : isSelected ? 'c' : null,
+      isRecommended: false,
+      isFollowUp: false,
+      isOut: isSent,
+    }
+
+    return faceLines([face], isSelected && !isSent ? 0 : -1, at - 1, d.width, d.style)
+  })
+}
+
+/** Why Tell the agent to continue did not arrive: the panel could not save it, or the host says what became of it. */
+function continueFailure(screen: PanelScreen, ui: PanelUi, stop: StepsStop): { text: string; isError: boolean } | null {
+  const unsaved = ui.resumeFailure?.stopAt === stop.at ? ui.resumeFailure : null
+  const { pressedAt } = resumeOf(stop, screen.view.lastActions, screen.view.turns.turnsStarted, screen.sent)
+  const isUnsavedLatest = unsaved !== null && !stop.isContinueSent && (pressedAt === null || unsaved.at > pressedAt)
+  if (isUnsavedLatest) return { text: unsaved.text, isError: true }
+  if (stop.failure !== null) return { text: `Not sent: ${stop.failure}`, isError: true }
+
+  return stop.isUnconfirmed ? { text: deliveryLabel('unconfirmed', CONTINUE_LABEL), isError: false } : null
+}
+
+function noteEntry(note: StepsNote, isOpen: boolean): Entry {
+  return entry(note.id, (d, isSelected) => {
+    const title = foldLine(d, note.title, { isOpen, isSelected, at: PAGE_MARK_AT, paint: t => t })
+    const body = isOpen ? note.changes.flatMap(c => changeLines(c, d)) : []
+
+    return [...title, ...body]
+  })
+}
+
+/** A step's name, with who has it at the right end of its first line, then where it stands. */
+function stepLines(step: StepRow, d: Draw): string[] {
+  const { width, now, ui, style: s } = d
+  const { owner } = step
+  const full = pageRoom(PAGE_MARK_AT, width)
+  const beside = owner ? full - cellWidth(owner.text) - 2 : full
+  const isOwnerBeside = beside >= MIN_TEXT_COLUMN_CELLS
+  const clock = stepClock(new Map(Object.entries(ui.closedSeen)), step)
+  const share = steppedTitleTint(clock, now)
+  const paintName = (t: string) => (share > 0 ? s.tint('key', share, t) : t)
+  const [first = '', ...rest] = pageText(step.name, isOwnerBeside ? beside : full, STATUS_TEXT_LINES, paintName)
+  const paintOwner = (text: string) => (owner?.tone ? s.tone(owner.tone, text) : s.dim(text))
+  const head = `${' '.repeat(PAGE_MARK_AT)}${paintMark(step, now, s)} ${first}`
+  const named =
+    owner && isOwnerBeside
+      ? [spread(head, `${paintOwner(owner.text)} `, width), ...rest.map(l => ' '.repeat(PAGE_TEXT_AT) + l)]
+      : [head, ...[...rest, ...(owner ? [paintOwner(owner.text)] : [])].map(l => ' '.repeat(PAGE_TEXT_AT) + l)]
+  const text = step.text === null ? [] : indented(step.text, PAGE_TEXT_AT, width, STATUS_TEXT_LINES, s.dim)
+  const lines = [...named, ...text]
+
+  return step.rows.length > 0 ? withTree(lines, PAGE_MARK_AT, null, '│', s) : lines
+}
+
+/** An ask that holds up no step, with its View button. */
+function looseAskEntry(ask: LooseAskRow): Entry {
+  const target = { id: ask.id, keys: looseAskKeys(ask) }
+
+  return entry(ask.id, (d, isSelected) => [
+    ...pageLine(d, PAGE_MARK_AT, paintMark({ ...ask, isRunning: false }, d.now, d.style), ask.name, t => t, {
+      text: ask.text,
+    }),
+    ...pageButtonLines(target, d, isSelected, PAGE_TEXT_AT),
+  ])
+}

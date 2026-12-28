@@ -3,7 +3,8 @@ import { sessionView } from '../../core/view/session-view'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import type { Session } from '../../types'
 import { contractSessions } from '../../tests/view-contract-sessions'
-import { drawnGaps, missingTexts, rowTexts, statusFoldIds, statusTexts } from '../../tests/view-contract'
+import { drawnGaps, missingTexts, rowTexts } from '../../tests/view-contract'
+import { openStepsFoldIds, stepsTexts } from '../../tests/view-contract-steps'
 import type { Expected } from '../../tests/view-contract'
 import { INITIAL_UI } from '../src/panel'
 import type { PanelScreen, PanelUi } from '../src/panel'
@@ -55,10 +56,10 @@ for (const { name, session } of contractSessions(NOW, 'Claude')) {
 
   test(`the omp panel draws every field of the Status page with its folds open: ${name}`, () => {
     const screen = screenOf(session)
-    const page = screen.view.statusPage
-    const open = statusFoldIds(page)
+    const page = screen.view.steps
+    const open = openStepsFoldIds(page)
     const drawn = text(screen, { ...INITIAL_UI, tab: 'overview', statusUnfolded: open }, WIDE)
-    const expected = statusTexts(page, { look: 'omp', now: NOW }, id => open.includes(id))
+    const expected = stepsTexts(page, { look: 'omp', now: NOW }, id => open.includes(id))
     expect(failures(expected, drawn)).toEqual({ missing: [], gapsDrawn: [] })
   })
 }

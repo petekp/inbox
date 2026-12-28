@@ -83,7 +83,6 @@ export function finishedFold(args: {
         merged: null,
         was: isSeen ? null : row.was,
         hasChildren: false,
-        foldCount: 0,
         standsFor: null,
         ask: null,
       },

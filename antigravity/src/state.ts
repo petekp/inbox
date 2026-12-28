@@ -65,6 +65,8 @@ export type AgyState = Session & {
   lookRows: Record<string, number>
   /** The activation process identity (`<pid>-<start>`) that owns the currently running turn, if any. */
   turnProcess?: string
+  /** The machine or container that process runs on, as `THIS_MACHINE` names it. */
+  turnMachine?: string
   /** Whether the running turn is the person's `/inbox` in Antigravity.app, which the session keeps no record of. */
   isCommandTurn?: boolean
   /** The transcript step the last turn began at, from its hook's `initialNumSteps`, if known. */

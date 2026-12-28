@@ -295,7 +295,6 @@ test('3-level Status preserves multi-depth ancestor rails, opens each ask as its
   expect(domANode?.actions).toEqual([
     {
       key: '',
-      collapse: '',
       action: 'select-session',
       tab: '',
       target: localCatalogId(domAKey),

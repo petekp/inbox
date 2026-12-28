@@ -5,7 +5,6 @@ import { sessionSummaryOf } from '../../core/remote/summary'
 import { STOPPED_WARNING } from '../../core/view/feedback'
 import { FINDING_GROUPS } from '../../core/view/help'
 import { HOOKS_TRUST_TEXT } from '../../core/view/hooks-trust'
-import { PATH_MARK_CLEAR_PT } from '../../core/view/layout'
 import { rankedStatusOf } from '../../core/view/pr-order'
 import { prThreadId } from '../../core/view/pr-rows'
 import { emptySession } from '../../core/view/session-files'
@@ -201,7 +200,6 @@ test('scoped asks, findings, PRs, and status use shared ages, inline markdown, F
   expect(statusAsk?.title).toBe('Ship v2 with shortAgo?')
   const statusNode = view.statusRows.find(r => r.id === `scoped-node ${s1.sessionKey}`)
   expect(statusNode?.detail).toBe('Ship v2 with exact')
-  expect(statusNode?.pathClear).toBe(PATH_MARK_CLEAR_PT)
   const statusDel = view.statusRows.find(r => r.kind === 'child')
   expect(statusDel?.title).toBe('Check lint')
   expect(statusDel?.detail).toBe('Passed all checks')

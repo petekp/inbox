@@ -1,6 +1,6 @@
 import type { GoalBar } from '../../core/view/goal-bar'
 import type { TextLevel } from '../../core/view/status-page-parts'
-import type { Button, PathSide, Tone, TreeStroke } from './blocks'
+import type { Button, Tone, TreeStroke } from './blocks'
 
 /**
  * A line of text. `isHead` keeps it close to the head's other lines, as the Status page's head does. `isAtEdge` starts it
@@ -22,7 +22,11 @@ export type NoteBlock = {
   bar?: GoalBar
   /** Buttons drawn after the text on its last line, or under it when they do not fit. */
   buttons?: Button[]
-  path?: PathSide
+  /** The buttons always go under the text, as a long sentence's. */
+  areButtonsUnder?: true
+  /** The row its buttons press. How a press that did not go through ended is its `feedback`, drawn under them. */
+  pressRow?: string
+  feedback?: { text: string; tone: Tone } | null
   tree?: TreeStroke[]
   gapAbove?: number
 }

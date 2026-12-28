@@ -4,7 +4,8 @@ import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { Session } from '../../types'
 import { contractSessions } from '../../tests/view-contract-sessions'
-import { drawnGaps, missingTexts, rowTexts, statusFoldIds, statusTexts } from '../../tests/view-contract'
+import { drawnGaps, missingTexts, rowTexts } from '../../tests/view-contract'
+import { openStepsFoldIds, stepsTexts } from '../../tests/view-contract-steps'
 import type { Expected } from '../../tests/view-contract'
 import { columnOf } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
@@ -80,10 +81,10 @@ for (const { name, session } of contractSessions(NOW, AGENT)) {
   })
 
   test(`the Herdr look draws every field of the Status page with its folds open: ${name}`, () => {
-    const page = drawn(session, uiOn('overview')).view.statusPage
-    const open = statusFoldIds(page)
+    const page = drawn(session, uiOn('overview')).view.steps
+    const open = openStepsFoldIds(page)
     const { text } = drawn(session, uiOn('overview', { statusUnfolded: open }))
-    const expected = statusTexts(page, { look: 'herdr', now: NOW }, id => open.includes(id))
+    const expected = stepsTexts(page, { look: 'herdr', now: NOW }, id => open.includes(id))
     expect(failures(expected, text)).toEqual({ missing: [], gapsDrawn: [] })
   })
 }

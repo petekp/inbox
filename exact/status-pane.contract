@@ -3,6 +3,7 @@ use MarkGlyph from "./mark-glyph.contract"
 use ActionPill from "./action-button.contract"
 use GoalBarView from "./goal-bar.contract"
 use StatusRowView from "./status-row.contract"
+use StatusSummary from "./status-summary.contract"
 use buttonWeight, quietLabelInk, rowEntry, rowExit, rowLayout, textPillInset from "./motion.contract"
 
 component StatusPane
@@ -14,6 +15,7 @@ component StatusPane
     reduced: bool
     onAction: action
     openAsk: string
+    panelAsks: string[]
     optionsShown: string[]
     guarded: bool
     session: string
@@ -24,6 +26,8 @@ component StatusPane
     isGoalSending: bool
     isBarShown: bool
     isBarArriving: bool
+    isContinueOut: bool
+    tintedRows: string[]
     onChoose: action
     onLocal: action
     replyOpen: bool
@@ -52,7 +56,7 @@ component StatusPane
               ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or pending or (a.key != "" and readOnly)), dimmed=false, testId=`status-empty-${a.action}`, onPress=onAction(a))
     else
       column gap=0 padding-top=2
-        column padding="4px 16px 6px 16px" gap=6
+        column padding="4px 16px 0 16px" gap=6
           row gap=8 align-items="center"
             if inbox.statusMark != ""
               column width=16 align-items="center"
@@ -60,7 +64,7 @@ component StatusPane
             text inbox.statusLabel font-size=(compact ? 13 : 14) color=(inbox.statusIsMet ? inbox.statusMarkColor : "ink.muted")
             box flex=1 height=1 background-color="surface.soft"
             if inbox.statusHeadingActions.length > 0
-              row gap=6 align-items="center"
+              row gap=6 align-items="center" margin-right=textPillInset(-1)
                 for a, ai in inbox.statusHeadingActions key=a.action
                   if ai > 0
                     text "·" font-size=(compact ? 13 : 14) color="ink.faint"
@@ -82,9 +86,10 @@ component StatusPane
               column animation=rowEntry(reduced, isBarArriving) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced)
                 GoalBarView(segments=inbox.statusSegments, label=inbox.statusBarLabel, reduced=reduced)
             for n in inbox.statusNotes key=n.kind
-              text n.text color=(n.kind == "was" ? "ink.faint" : "ink.muted") -exact-layout-transition=rowLayout(reduced)
+              text n.text color="ink.faint" -exact-layout-transition=rowLayout(reduced)
             if inbox.statusDetail != ""
               text inbox.statusDetail color="ink.muted" -exact-layout-transition=rowLayout(reduced)
-        column gap=0 padding-top=(inbox.statusHasGoal ? 6 : 2) -exact-layout-transition=rowLayout(reduced)
+            StatusSummary(summary=inbox.statusSummary, stop=inbox.statusStop, since=inbox.statusSince, isContinueOut=isContinueOut, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, onChoose=onChoose)
+        column gap=0 -exact-layout-transition=rowLayout(reduced)
           for s in inbox.statusRows key=s.id
-            StatusRowView(s=s, prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, asks=(s.ask == "" ? [] : inbox.asks.filter(r => r.id == s.ask)), open=(s.ask != "" and s.ask == openAsk), optionsShown=optionsShown, guarded=guarded, session=session, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyOpen=replyOpen, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+            StatusRowView(s=s, tinted=tintedRows.includes(s.id), prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, asks=(s.ask == "" ? [] : inbox.asks.filter(r => r.id == s.ask)), open=(s.ask != "" and s.ask == openAsk), hasPanel=(s.ask != "" and panelAsks.includes(s.ask)), optionsShown=optionsShown, guarded=guarded, session=session, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyOpen=replyOpen, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)

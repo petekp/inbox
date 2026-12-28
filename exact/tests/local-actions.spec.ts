@@ -1,4 +1,4 @@
-import { startFixture, type FixtureFetch } from './fixture-server'
+import { framedPage, startFixture, type FixtureFetch } from './fixture-server'
 import { advanceMotion } from '../tools/motion-rules'
 import { advanceSelection } from '../tools/selection-rules'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
@@ -74,8 +74,8 @@ test('shared local feedback preserves partial failure and attempt identity', () 
     'i1',
     'version',
     [
-      { kind: 'copy', value: 'fixture', name: 'snippet', isCommand: false },
-      { kind: 'open', value: 'https://example.com', name: 'guide', isCommand: false },
+      { kind: 'copy', value: 'fixture', name: 'snippet', title: '', from: '', isCommand: false },
+      { kind: 'open', value: 'https://example.com', name: 'guide', title: '', from: '', isCommand: false },
     ],
     ['', 'The device could not open it.'],
     true,
@@ -208,52 +208,47 @@ test('visual rows retain outgoing panels until they leave', () => {
   expect(prGone.prs.some(line => line.id === pr.id)).toBe(false)
 })
 
-test('file opening snapshots one authorized file and refuses active content and symlinks', async () => {
-  const prepared = await post('/api/local', request('Open sample-note.txt'))
-  expect(prepared.status).toBe(200)
-  const work = (await prepared.json()) as Result<'prepareLocal'>
-  const path = work.effects[0]!.value
-  const file = await read(path)
-  expect(await file.text()).toBe('A private fixture note.')
-  expect(file.headers.get('content-disposition')).toStartWith('inline;')
-  expect(file.headers.get('content-type')).toBe('text/plain; charset=utf-8')
-  expect(file.headers.get('cache-control')).toBe('no-store')
-  expect((await read(path, { headers: { origin: 'https://other.example' } })).status).toBe(403)
-  await writeFile(join(root, 'sample-note.txt'), 'Changed after the snapshot.')
-  expect(await (await read(path)).text()).toBe('A private fixture note.')
-  await writeFile(join(root, 'sample-note.txt'), new Uint8Array([0, 255, 1]))
-  const binary = (await (await post('/api/local', request('Open sample-note.txt'))).json()) as Result<'prepareLocal'>
-  const download = await read(binary.effects[0]!.value)
-  expect(download.headers.get('content-type')).toBe('application/octet-stream')
+test('opening a file shows it as it was then, and refuses a missing file, a link and a file past the limit', async () => {
+  const note = join(root, 'sample-note.txt')
+  const open = async () => {
+    const response = await post('/api/local', request('Open sample-note.txt'))
+    return (await response.json()) as Result<'prepareLocal'>
+  }
+  const [effect] = (await open()).effects
+  expect(effect).toMatchObject({ kind: 'preview', title: 'sample-note.txt', from: 'File from Release planning' })
+  await writeFile(note, 'Changed after it was opened.')
+  const shown = await framedPage(read, effect)
+  expect(await shown.text()).toContain('<pre>A private fixture note.</pre>')
+  expect(shown.headers.get('content-security-policy')).toContain('; sandbox; ')
+
+  await writeFile(note, new Uint8Array([0, 255, 1]))
+  const binary = (await open()).effects[0]
+  const download = await read(binary?.value ?? '')
+  expect([binary?.kind, download.headers.get('content-type')]).toEqual(['open', 'application/octet-stream'])
   expect(download.headers.get('content-disposition')).toStartWith('attachment;')
-  await rm(join(root, 'sample-note.txt'))
-  const missing = await post('/api/local', request('Open sample-note.txt'))
-  expect(missing.status).toBe(400)
-  expect(await missing.json()).toEqual({ error: 'Couldn’t read this file on the agent’s computer.' })
-  await symlink(join(root, 'sample-comparison.html'), join(root, 'sample-note.txt'))
-  expect((await post('/api/local', request('Open sample-note.txt'))).status).toBe(400)
-  await rm(join(root, 'sample-note.txt'))
-  await writeFile(join(root, 'sample-note.txt'), '')
-  await truncate(join(root, 'sample-note.txt'), 5 * 1024 * 1024 + 1)
-  expect((await post('/api/local', request('Open sample-note.txt'))).status).toBe(400)
-  const comparison = (await (
+  await rm(note)
+  expect((await open()).error).toBe('Couldn’t read this file on the agent’s computer.')
+  await symlink(join(root, 'sample-comparison.html'), note)
+  expect((await open()).ok).not.toBe(true)
+  await rm(note)
+  await writeFile(note, '')
+  await truncate(note, 25 * 1024 * 1024 + 1)
+  expect((await open()).error).toBe('This file is 25.1 MB. Inbox shows files up to 25 MB.')
+  await writeFile(note, 'A private fixture note.')
+}, 15000)
+
+test('a comparison an agent wrote is drawn by Inbox’s own page', async () => {
+  const work = (await (
     await post('/api/local', request('Open sample-comparison.html'))
   ).json()) as Result<'prepareLocal'>
-  const rendered = await read(comparison.effects[0]!.value)
-  const html = await rendered.text()
-  expect(rendered.headers.get('content-type')).toBe('text/html; charset=utf-8')
-  expect(rendered.headers.get('content-security-policy')).toContain("sandbox allow-scripts; default-src 'none'")
-  expect(rendered.headers.get('content-security-policy')).not.toContain('allow-same-origin')
+  const shown = await framedPage(read, work.effects[0])
+  const html = await shown.text()
+  const policy = shown.headers.get('content-security-policy')
+  expect(policy).toContain("default-src 'none'")
+  expect(policy).toMatch(/sandbox allow-scripts; script-src 'sha256-[^']+';/)
   expect(html).not.toContain('UNTRUSTED_FIXTURE_SCRIPT')
   expect(html).toContain('North')
-  await writeFile(
-    join(root, 'sample-comparison.html'),
-    '<plaintext id="compare-data" hidden>' +
-      JSON.stringify({ pick: 'North', choices: Array.from({ length: 9 }, () => ({ name: 'North' })) }),
-  )
-  expect((await post('/api/local', request('Open sample-comparison.html'))).status).toBe(400)
-  expect((await read('/api/artifacts/' + '0'.repeat(64))).status).toBe(404)
-}, 15000)
+})
 
 test('a PR button uses the durable command route and its duplicate retains one outcome', async () => {
   const control = view.prLines
@@ -288,8 +283,8 @@ test('a PR button uses the durable command route and its duplicate retains one o
 
 test('browser open feedback reports the request without claiming success or failure', () => {
   const effects = [
-    { kind: 'copy', value: 'fixture', name: 'snippet', isCommand: false },
-    { kind: 'open', value: 'https://example.com', name: 'guide', isCommand: false },
+    { kind: 'copy', value: 'fixture', name: 'snippet', title: '', from: '', isCommand: false },
+    { kind: 'open', value: 'https://example.com', name: 'guide', title: '', from: '', isCommand: false },
   ]
   const browser = formatLocal([1, 'session', 'i1', 'v', effects, ['', ''], false])
   expect(browser.failed).toBe(false)
@@ -310,18 +305,11 @@ test('runtime-origin discovery returns the local origin on loopback and refuses 
   expect(forbidden.status).toBe(403)
 })
 
-test('Open previews prepares and serves the question preview page with sandbox CSP', async () => {
-  const response = await post('/api/local', request('Open previews'))
-  expect(response.status).toBe(200)
-  const work = (await response.json()) as Result<'prepareLocal'>
-  expect(work.ok).toBe(true)
+test('Open previews shows the question’s page', async () => {
+  const work = (await (await post('/api/local', request('Open previews'))).json()) as Result<'prepareLocal'>
   expect(work.effects).toHaveLength(1)
-  expect(work.effects[0]!.kind).toBe('open')
-  const served = await read(work.effects[0]!.value)
-  expect(served.status).toBe(200)
-  expect(served.headers.get('content-type')).toBe('text/html; charset=utf-8')
-  expect(served.headers.get('content-security-policy')).toContain("sandbox allow-scripts; default-src 'none'")
-  const html = await served.text()
+  expect(work.effects[0]).toMatchObject({ kind: 'preview', title: 'Previews', from: 'From Release planning' })
+  const html = await (await framedPage(read, work.effects[0])).text()
   expect(html).toContain('Pinch')
   expect(html).toContain('Flick')
 })

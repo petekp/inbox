@@ -1,11 +1,15 @@
 import { drawnLists, latestUndo, steppedIndex, tabUndos } from '../../core/view/action-plan'
+import { isScopedRowId } from '../../core/view/scoped-plan'
 import type { SessionView } from '../../core/view/session-view'
+import type { ShownTab } from '../../core/view/tabs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import { openRowOf, selectedOf } from '../../core/view/ui-controller-selection'
-import { titleClickEvents } from './controller'
+import type { Block, Button } from './blocks'
+import { buttonEvents, reopenEvents, titleClickEvents } from './controller'
 import { isOwnTabEmpty } from './draw'
 import { stopScreenOf } from './draw-stop'
 import type { LookContext } from './look-presses'
+import type { PanePages } from './pane-pages'
 import type { TabRows } from './row-inputs'
 import type { DrawnRows } from './scope-draw'
 import type { ScopedList } from './scoped-list'
@@ -72,7 +76,30 @@ export function clickOwnTitle(
     runs.list.yieldCursor()
     return cx.notify()
   }
-  page.apply(titleClickEvents(page.ui, id, isCollapsed, isAll), cx)
+  page.apply(titleClickEvents(id, isCollapsed, isAll), cx)
+}
+
+/** The row of another session that a button on the page's Status shows on another tab, or null. */
+function runRowShownBy({ does }: Button): { tab: ShownTab; id: string } | null {
+  const shown = does.is === 'view' && 'showRow' in does.change ? does.change.showRow : null
+
+  return shown !== null && isScopedRowId(shown.id) ? shown : null
+}
+
+/** Presses `button` of the page itself. `blocks` are those on screen, whose open row opens again for its field. */
+export function pressOwnButton(
+  { page, view }: DrawnOn,
+  button: Button,
+  by: { isKey: boolean; isAll: boolean },
+  { blocks, pages }: { blocks: readonly Block[]; pages: Pick<PanePages, 'showRunRow'> },
+  cx: LookContext,
+): void {
+  const { does } = button
+  const runRow = runRowShownBy(button)
+  if (runRow !== null) return pages.showRunRow(runRow.tab, runRow.id, cx)
+  const reopened = does.is === 'type' ? reopenEvents(blocks, page.ui, page.view, does.rowId) : []
+  const events = buttonEvents(does, page.ui, by.isKey ? 'key' : 'click', by.isAll)
+  page.apply([...reopened, ...events], cx, { button, view })
 }
 
 /** The list that has the open text field, or null when the page has it or none is open. */

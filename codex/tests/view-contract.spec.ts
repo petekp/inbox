@@ -6,7 +6,8 @@ import { h, render } from 'preact'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { Session } from '../../types'
 import { contractSessions } from '../../tests/view-contract-sessions'
-import { drawnGaps, missingTexts, rowTexts, statusFoldIds, statusTexts } from '../../tests/view-contract'
+import { drawnGaps, missingTexts, rowTexts } from '../../tests/view-contract'
+import { openStepsFoldIds, stepsTexts } from '../../tests/view-contract-steps'
 import type { Expected } from '../../tests/view-contract'
 import { emptyState } from '../src/state'
 import { viewOf } from '../src/core'
@@ -126,10 +127,15 @@ test('the Codex tab draws every field of each open row and of the Status page wi
           return { name, part: row.id, ...failures(rowTexts(row, { look: 'codex', now }), drawn(v, tab)) }
         }),
       )
-      const open = statusFoldIds(v.statusPage)
+      const open = openStepsFoldIds(v.steps)
       tabState.ui = { ...tabState.ui, statusUnfolded: open }
-      const expected = statusTexts(v.statusPage, { look: 'codex', now }, id => open.includes(id))
+      const expected = stepsTexts(v.steps, { look: 'codex', now }, id => open.includes(id))
       const status = { name, part: 'Status', ...failures(expected, drawn(v, 'overview')) }
+      const owners = [...root.querySelectorAll('.step-owner')].map(el => el.textContent)
+      assert.deepEqual(
+        owners,
+        v.steps.steps.flatMap(s => (s.owner ? [s.owner.text] : [])),
+      )
 
       return [...rows, status]
     })

@@ -152,31 +152,3 @@ test('a review thread’s fold note draws each of its parts on its own, so its l
   expect(texts).not.toContain(note)
   expect(texts).toEqual(expect.arrayContaining(note.split(DOT)))
 })
-
-test('milestones that draw only their name sit the same distance apart', () => {
-  const screen = demoScreen()
-  const page = screen.view.statusPage
-  const ahead = page.goal?.milestones.at(-1)
-  if (!page.goal || !ahead) throw new Error('the demo has no open milestone')
-  const names = ['One', 'Two', 'Three', 'Four', 'Five']
-  const milestones = names.map((name, n) => ({
-    ...ahead,
-    startsLater: false,
-    foldCount: 0,
-    rows: [],
-    text: null,
-    id: `pitch-${n}`,
-    name,
-    line: n < names.length - 1 ? ('continues' as const) : null,
-  }))
-  const view = { ...screen.view, statusPage: { ...page, goal: { ...page.goal, milestones } } }
-  const { placed } = layoutAtRest(tabBlocks({ ...screen, view }, uiOn('overview')))
-  const tops = names.map(name => {
-    const node = [...placed.keys()].find(n => n.text === name)
-    if (!node) throw new Error(`no line for ${name}`)
-    return placed.get(node)?.top ?? NaN
-  })
-  const pitches = tops.slice(1).map((top, n) => top - (tops[n] ?? NaN))
-
-  expect(pitches).toEqual(pitches.map(() => pitches[0] ?? NaN))
-})

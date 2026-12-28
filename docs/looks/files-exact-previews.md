@@ -1,0 +1,19 @@
+# Files: a row's file in the Exact Web and iOS looks
+
+Part of [the look map](../looks.md#files). The rest of the Exact app is in [its own list](files-exact.md).
+
+A row's file opens over the app on the iPhone and in a browser tab on the web. The helper reads the file, keeps it for 30 minutes and serves it at an address with a random token. The page runs in a sealed frame that cannot reach Inbox or the helper's other addresses. It cannot reach the network either, except in Safari and other browsers that leave WebRTC open. [The web differences](differences-exact-web.md) say what a hostile page can do there.
+
+| File | Role |
+| --- | --- |
+| `exact/bridge/preview-routes.ts` | Exact helper host. `previewTabRoute` answers what needs a device's key: opening a file in a tab, the tab, its note and a PDF. `previewFileRoute` answers what needs only the token: the file and what it shows. `answer` builds each answer's policy from nothing allowed. `canSendOut` names the browsers where a page's script files are off, and `OFF_WHERE_SENT` which files those are. `openedTab` tells the row whether its tab arrived. |
+| `exact/bridge/previews.ts` | Exact helper host. Keeps the open files and their limits (`openPreview`, `besideFile`, `endPreview`). A question's previews page gets an address for each option's file the question recorded. |
+| `exact/bridge/preview-files.ts` | Exact helper host. `readAgentFile` reads a file on the agent's machine, up to its size limit, and follows no link for a file beside a page. Says whether the page has its folder to itself, and which kind of file it is. |
+| `exact/bridge/named-files.ts` | Exact helper host. `namedFiles` lists the files a page or its CSS names, and `besidePath` refuses a path outside the page's folder, a hidden one and one of another type. |
+| `exact/bridge/comparison-page.ts` | Exact helper host. `comparisonIn` reads the comparison in a file an agent wrote, and `comparisonPage` draws it with Inbox's own page. |
+| `exact/bridge/preview-html.ts` | Exact helper host. The tab with its header, the frame the iPhone app shows, an option at full size, and the pages for a picture and for text. On a phone or a tablet, `TAB_SCRIPT` gives a PDF the whole tab. |
+| `exact/bridge/time-limit.ts` | Exact helper host. `endsAfter` ends an address on time even when the Mac slept. |
+| `exact/bridge/artifacts.ts` | Exact helper host. Answers a file no page can show as a download (`downloadOf`). For the iPhone app, which hands it to Safari, it keeps the file at an address for five minutes (`keepDownload`, `artifactResponse`). |
+| `exact/client-local-work.ts` | Exact client adapter. `localEffects` checks what the helper asks this device to do, and `withPdfFile` saves a PDF on the iPhone, since its frame cannot send the key. `deletePdf` removes it on Done and when the app starts. |
+| `exact/app-preview.contract` | The iPhone app's pane: the file's name, its session and Done, over the frame. |
+| `exact/modules/apple/Inbox.swift` | Exact iOS module. Before the pane's web view loads, turns on Lockdown Mode for it and lets it load only a preview's address. A page's scripts stay off until those rules are in place. |

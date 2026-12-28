@@ -297,7 +297,12 @@ export function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`
 }
 
+/** The seconds and the leading zero of a time such as "04:46:09 PM", which Herdr's mod runtime writes whatever it is asked. */
+const UNASKED_SECONDS = /^0?(\d{1,2}:\d{2}):\d{2}/
+
 /** A time of day in the person's locale, as "4:46 PM". */
 export function clockTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  return new Date(ms)
+    .toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    .replace(UNASKED_SECONDS, '$1')
 }

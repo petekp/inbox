@@ -37,7 +37,6 @@ export function scopedFoldAll(open: Set<string>, drawn: readonly string[], isOpe
  * (false). Null when the button is no fold.
  */
 export function foldClickOpens(does: Does, ui: Pick<UiState, 'statusUnfolded'>): boolean | null {
-  if (does.is === 'collapse') return !does.isCollapsed
   if (does.is !== 'view') return null
   if ('toggleFold' in does.change) return !ui.statusUnfolded.includes(does.change.toggleFold)
 

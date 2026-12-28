@@ -4,7 +4,7 @@ import type { GoalBar, GoalSegment } from '../../core/view/goal-bar'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import { fadeEl } from './paint-parts'
-import { EDGE, LINE_HEIGHT, SMALL_GAP, TEXT_X, colorOf, faintOf, scopedId } from './paint-theme'
+import { EDGE, LINE_HEIGHT, SMALL_GAP, TEXT_X, colorOf, faintOf } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 
 /** A segment's height, and the space between two. */
@@ -34,7 +34,7 @@ function slotEl(s: GoalSegment | undefined, n: number, bar: GoalBar, room: numbe
   const fading = (part: string, isShown: boolean, el: Element) => {
     const name = `goal segment ${n} ${part}`
 
-    return fadeEl(el.id(scopedId(name, p)), name, isShown ? 1 : 0, { duration: LEAVE_FADE_MS }, p)
+    return fadeEl(el.id(name), name, isShown ? 1 : 0, { duration: LEAVE_FADE_MS }, p)
   }
   const layer = () =>
     div()
@@ -52,7 +52,7 @@ function slotEl(s: GoalSegment | undefined, n: number, bar: GoalBar, room: numbe
     .h(1)
     .bg(restColorOf(s, t))
   const fill = div()
-    .id(scopedId(`goal segment ${n} fill ${p.rowTextRoom}`, p))
+    .id(`goal segment ${n} fill ${p.rowTextRoom}`)
     .absolute()
     .top(0)
     .left(0)
@@ -64,7 +64,7 @@ function slotEl(s: GoalSegment | undefined, n: number, bar: GoalBar, room: numbe
     .child(fading('green', s?.tone === 'success', layer().bg(colorOf(t, 'success'))))
 
   return div()
-    .id(scopedId(`goal segment ${n} ${p.rowTextRoom}`, p))
+    .id(`goal segment ${n} ${p.rowTextRoom}`)
     .absolute()
     .top((LINE_HEIGHT - SEGMENT_H) / 2)
     .left(left)

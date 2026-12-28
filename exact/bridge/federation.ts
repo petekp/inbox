@@ -10,7 +10,7 @@ import type { HostBinding, SessionBinding } from './binding'
 import type { Terminal } from './core'
 import { desktopBinding, desktopDirectory } from './desktop'
 import { bridgeLocalProvider, localCatalogId } from './local-sessions'
-import { registerScopedActions } from './scoped-actions'
+import { ownRowsOf, registerScopedActions, type OwnRow } from './scoped-actions'
 import { projectScopedSnapshot } from './scoped-view'
 import { withParents, type HerdrMember } from './session-parents'
 import { MissingInbox, UnreadableInbox } from './read-inbox'
@@ -167,6 +167,7 @@ export async function federatedScopedView(opts: {
   const idByKey = new Map<SessionKey, string>()
   const knownSessionIds = new Set<string>()
   const expectedDigests = new Map<SessionKey, Map<string, string>>()
+  const ownRows = new Map<SessionKey, Map<string, OwnRow>>()
   const readOnlyKeys = new Set<SessionKey>()
   const notTakingPressesKeys = new Set<SessionKey>()
   const degradedBySource = new Map<string, DegradedSource>()
@@ -291,6 +292,7 @@ export async function federatedScopedView(opts: {
         const current = await currentView(0, binding, false, '', undefined, false)
         if (!current) throw new Error('The Inbox is unavailable.')
         expectedDigests.set(sessionKey, current.versions)
+        ownRows.set(sessionKey, ownRowsOf(current))
         const isReadOnly =
           process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2'
             ? !current.canPublish || current.envelope.remoteProtocol !== 2
@@ -385,6 +387,7 @@ export async function federatedScopedView(opts: {
               const current = await currentView(0, binding, false, '', undefined, false)
               if (!current) throw new Error('The desktop Inbox is unavailable.')
               expectedDigests.set(sessionKey, current.versions)
+              ownRows.set(sessionKey, ownRowsOf(current))
               if (!current.canPublish) readOnlyKeys.add(sessionKey)
               summaries.push(
                 sessionSummaryOf({
@@ -467,6 +470,7 @@ export async function federatedScopedView(opts: {
     isReadOnlySession: s => readOnlyKeys.has(s.sessionKey),
     isNotTakingPresses: key => notTakingPressesKeys.has(key),
     expectedDigestOf: (key, rowId) => expectedDigests.get(key)?.get(rowId),
+    ownRowOf: (key, rowId) => ownRows.get(key)?.get(rowId),
   })
   registerScopedActions(actions)
   return view

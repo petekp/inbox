@@ -54,9 +54,9 @@ export async function listDevices(root = runtimeRoot): Promise<{ devices: Device
   return { devices: devices.sort((a, b) => a.madeAt - b.madeAt), damaged }
 }
 
-/** Whether a device holds `key`. Read from its file each time, so a removed device stops at its next request. */
-export async function isDeviceKey(key: string, root = runtimeRoot): Promise<boolean> {
-  return (await hasPrivateFolder(folderOf(root))) && (await readDevice(root, hashOf(key))) !== null
+/** Whether `hash` is a device's. Read from its file each time, so a removed device stops at its next request. */
+export async function isDevice(hash: string, root = runtimeRoot): Promise<boolean> {
+  return (await hasPrivateFolder(folderOf(root))) && (await readDevice(root, hash)) !== null
 }
 
 export async function addDevice({ hash, ...device }: Device, root = runtimeRoot): Promise<void> {

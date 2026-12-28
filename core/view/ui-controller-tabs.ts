@@ -8,6 +8,7 @@ import {
   prRowIds,
   recordRows,
   seenResults,
+  seenSteps,
   showNewRows,
   TINT_MS,
   type NewRows,
@@ -169,10 +170,14 @@ function seenClosed(ui: UiState, view: SessionView, now: number): Record<string,
   return seen
 }
 
-/** `ui` with a tint clock for each closed row in sight, such as one a return to the tab shows before the next read. */
+/** When the person first saw each step that changed while they were away, for its title tint. */
+const seenChangedSteps = (ui: UiState, view: SessionView, now: number): Record<string, number> =>
+  seenSteps(ui.closedSeen, view.steps?.steps ?? [], isTabSeen(ui) && ui.tab === 'overview', now)
+
+/** `ui` with a tint clock for each closed row and changed step in sight, such as one a return to the tab shows before the next read. */
 export const withSeenClosed = (ui: UiState, view: SessionView, now: number): UiState => ({
   ...ui,
-  closedSeen: { ...ui.closedSeen, ...seenClosed(ui, view, now) },
+  closedSeen: { ...ui.closedSeen, ...seenClosed(ui, view, now), ...seenChangedSteps(ui, view, now) },
 })
 
 /** The press result each row and each PR, thread and check shows, and the press whose result an open, copy or note covers. */
@@ -190,12 +195,15 @@ function resultsIn(view: SessionView, now: number): ShownResult[] {
   })
 }
 
-/** The clocks of the closed rows' and done results' tints after a read of `view`. */
+/** The clocks of the closed rows', changed steps' and done results' tints after a read of `view`. */
 function seenTints(ui: UiState, view: SessionView, now: number): Pick<UiState, 'closedSeen' | 'pendingResults'> {
   const was = { seen: new Map(Object.entries(ui.closedSeen)), pending: ui.pendingResults }
   const results = seenResults(was, resultsIn(view, now), isTabSeen(ui), now)
 
-  return { closedSeen: { ...seenClosed(ui, view, now), ...results.seen }, pendingResults: results.pending }
+  return {
+    closedSeen: { ...seenClosed(ui, view, now), ...seenChangedSteps(ui, view, now), ...results.seen },
+    pendingResults: results.pending,
+  }
 }
 
 /** The rows each tab lists, and the new ones since the last read. One that arrives out of sight waits to be tinted. */

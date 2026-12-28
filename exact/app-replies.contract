@@ -1,13 +1,15 @@
-use isUndoAction, terminalReceipt, hasOpenRow, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, rowVersionOf from "./model.contract"
+use isUndoAction, terminalReceipt, hasOpenRow, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf from "./model.contract"
 use showsGoalBar from "./motion.contract"
 
 members App
   state savesGoal = false
   state goalSettles = false
+  state continueSettles = false
   state barHidIn = ""
   derive isSaveUnconfirmed = receiptId != "" and receipt.id == receiptId and receipt.state == "unconfirmed"
   derive isGoalSending = submittedRow == "goal" and isSendOut and not isSaveUnconfirmed
   derive savingGoal = submittedSession == selectedSession and submittedRow == "goal" and ((savesGoal and isGoalSending) or goalSettles)
+  derive isContinueOut = submittedSession == selectedSession and submittedRow == "session" and ((isSendOut and not isSaveUnconfirmed) or continueSettles)
   derive isGoalBarShown = showsGoalBar(replyVisible and replyIsGoal, savingGoal)
   derive isStatusDrawn = nav.tab == "status" and not helpShown and not inSessions
   derive isGoalBarArriving = barHidIn != "" and barHidIn == selectedSession
@@ -20,11 +22,12 @@ members App
     after(1, forgetBarHid)
   action forgetBarHid
     barHidIn = ""
-  task goalSettled when goalSettles and not pending(inbox)
-    after(1, settleGoal)
-  action settleGoal
+  task pressSettled when (goalSettles or continueSettles) and not pending(inbox)
+    after(1, settlePress)
+  action settlePress
     if not pending(inbox)
       goalSettles = false
+      continueSettles = false
   derive queuedOnRow = recovery.session == selectedSession ? recovery.queued.filter(q => q.id != receiptId and q.draft == replyId) : []
   derive submittedReply = submittedDraft != "" and (receiptId != "" or pending(sent) or failed(sent)) ? [QueuedReply(id=receiptId, draft=submittedDraft, text=submittedText, revision=submittedRevision)] : []
   derive isDeliveryStuck = disconnected or mutationError != "" or (submittedSession == selectedSession and receiptId != "" and receiptError != "")
@@ -47,7 +50,7 @@ members App
       apartReply = replyId
   action noteFocus(field: string)
     focusedField = field
-  derive replyField = `reply-${replyIsDetached or replyIsGoal ? "apart" : "row"}-${nav.tab}`
+  derive replyField = replyFieldId(replyIsDetached or replyIsGoal, nav.tab)
   derive isFocusLeftBehind = replyVisible and not replyIsGoal and focusedField.startsWith("reply-") and focusedField != replyField
   task replyFieldMoved when isFocusLeftBehind
     after(1, followReplyField)
@@ -57,6 +60,59 @@ members App
       setSelectionRange(replyField, draft.length, draft.length)
   task replyFieldOpened when isReplyJustOpened and replyVisible and focusedField == replyField
     after(1, placeCaretAtEnd)
+  // Safari reports a shorter keyboard, or none, while the page is zoomed in, which makes the page both narrower and
+  // shorter. So the space kept for the keyboard only grows while the reply has focus.
+  state keyboardSpace = 0
+  state replyPageWidth = 0
+  state replyPageHeight = 0
+  derive isReplyFocused = replyVisible and focusedField == replyField
+  derive isPageZoomedIn = viewport.width < replyPageWidth and viewport.height < replyPageHeight
+  derive isPageTurned = replyPageWidth > 0 and viewport.width != replyPageWidth and not isPageZoomedIn
+  derive isReplyPageUnknown = isReplyFocused and replyPageWidth == 0
+  derive isKeyboardTaller = isReplyFocused and webKeyboard > keyboardSpace
+  derive isKeyboardTurned = isReplyFocused and webKeyboard > 0 and isPageTurned
+  derive isKeyboardUp = webKeyboard >= 120
+  derive isKeyboardGone = replyPageWidth > 0 and not isKeyboardUp and not isReplyFocused
+  task replyPageShown when isReplyPageUnknown
+    after(1, keepReplyPage)
+  action keepReplyPage
+    replyPageWidth = viewport.width
+    replyPageHeight = viewport.height
+  task keyboardShown when isKeyboardTaller
+    after(1, growKeyboardSpace)
+  action growKeyboardSpace
+    if isKeyboardTaller
+      keyboardSpace = webKeyboard
+  // Safari may slide the whole page up to the field before it reports a keyboard. It then reports a shorter page and no
+  // keyboard, and Send can still be covered.
+  state isReplyRaised = false
+  derive isPageSlidUp = keyboardSpace == 0 and viewport.width == replyPageWidth and viewport.height < replyPageHeight
+  derive isReplyLeftLow = isReplyFocused and isPageSlidUp and not isReplyRaised
+  task pageSlidUp when isReplyLeftLow
+    after(1, raiseReply)
+  action raiseReply
+    if isReplyLeftLow
+      isReplyRaised = true
+      showReplyButtons()
+  // Safari reports a wrong height for up to 0.7 seconds after the device turns, often one that is too tall.
+  task keyboardTurned when isKeyboardTurned key=webKeyboard
+    after(1000, fitKeyboardSpace)
+  action fitKeyboardSpace
+    if isKeyboardTurned
+      keyboardSpace = webKeyboard
+      keepReplyPage()
+  task keyboardHidden when isKeyboardGone
+    after(1, removeKeyboardSpace)
+  action removeKeyboardSpace
+    if isKeyboardGone
+      keyboardSpace = 0
+      replyPageWidth = 0
+      replyPageHeight = 0
+      isReplyRaised = false
+  task replyCovered when keyboardSpace > 0 and isReplyFocused key=`${replyField}:${keyboardSpace}:${replyPageWidth}`
+    after(1, showReplyButtons)
+  action showReplyButtons
+    scrollIntoView(replyField.replaceAll("reply-", "reply-pane-"), block="nearest")
   action placeCaretAtEnd
     isReplyJustOpened = false
     setSelectionRange(replyField, draft.length, draft.length)
@@ -95,6 +151,9 @@ members App
       apartReply = ""
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=id, collapsed=activePlace.collapsed.filter(x => x != row), asksExpanded=nav.tab == "asks" ? row : activePlace.asksExpanded, findsExpanded=nav.tab == "findings" ? row : activePlace.findsExpanded)])
       navigationRevision = navigationRevision + 1
+      // `autofocus` skips the field while a row or the box around a button has the focus, and Safari on iPhone shows the
+      // keyboard only for a focus asked for during the tap.
+      focus(replyFieldId(false, nav.tab))
     else if not disconnected and not inbox.readOnly
       receiptId = ""
       submittedDraft = ""
@@ -198,6 +257,7 @@ members App
           replyId = ""
       send forgotten = forgetPending(receiptId, true)
       goalSettles = savesGoal
+      continueSettles = submittedRow == "session"
       savesGoal = false
       receiptId = ""
       submittedDraft = ""
