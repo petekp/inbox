@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-28T05:01:21.027Z. 1049740 characters follow.
+// Built at 2026-12-28T06:59:41.552Z. 1050340 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -417,8 +417,19 @@ function withDrawableText(value, isKept) {
   }
   return drawn ?? value;
 }
+function sliceHead(text, max) {
+  if (max <= 0)
+    return "";
+  let end = Math.min(text.length, max);
+  if (end < text.length) {
+    const code = text.charCodeAt(end - 1);
+    if (code >= 55296 && code <= 56319)
+      end -= 1;
+  }
+  return text.slice(0, end);
+}
 function clipLabel(text, max) {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+  return text.length > max ? `${sliceHead(text, max - 1)}…` : text;
 }
 function cutForEllipsis(line, fits) {
   const parts = graphemesOf(line);
@@ -5998,7 +6009,7 @@ function liveAncestorsOf(tree, sessionKey) {
 function cleanDisplayCandidate(raw) {
   if (!raw)
     return "";
-  let text = raw.replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
+  let text = drawableText(raw).replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
   const withoutAgent = text.replace(TRAILING_AGENT_SUFFIX, "").trim();
   if (withoutAgent)
     text = withoutAgent;
@@ -6022,16 +6033,22 @@ var GENERIC_TAB_NAMES = new Set([
   "antigravity"
 ]);
 function explicitTabCandidate(tabName, where, programName) {
-  const direct = tabName === undefined ? undefined : tabName?.trim() ?? "";
-  const candidate = direct !== undefined ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ").trim() : "";
-  if (!candidate || /^\d+$/.test(candidate))
+  const direct = tabName === undefined ? undefined : tabName ?? "";
+  const raw = direct !== undefined ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ") : "";
+  const cleaned = cleanDisplayCandidate(raw);
+  if (!cleaned || /^\d+$/.test(cleaned))
     return "";
-  const lower = candidate.toLowerCase();
+  const lower = cleaned.toLowerCase();
   if (GENERIC_TAB_NAMES.has(lower))
     return "";
-  if (programName && lower === programName.trim().toLowerCase())
-    return "";
-  return cleanDisplayCandidate(candidate);
+  if (programName) {
+    const rawNorm = drawableText(raw).replace(/\s+/g, " ").trim().toLowerCase();
+    const progNorm = drawableText(programName).replace(/\s+/g, " ").trim().toLowerCase();
+    const progClean = cleanDisplayCandidate(programName).toLowerCase();
+    if (lower === progClean || rawNorm === progNorm)
+      return "";
+  }
+  return cleaned;
 }
 function sessionDisplayName(raw, fallback) {
   const cleaned = cleanDisplayCandidate(raw);
@@ -6060,7 +6077,10 @@ function herdrSessionTitle(opts) {
     if (tab)
       return tab;
   }
-  return sessionDisplayName(opts.title || opts.name, opts.fallback);
+  const title = cleanDisplayCandidate(opts.title);
+  if (title)
+    return title;
+  return sessionDisplayName(opts.name, opts.fallback);
 }
 function normalizeSessionRole(raw) {
   const role = raw?.trim();

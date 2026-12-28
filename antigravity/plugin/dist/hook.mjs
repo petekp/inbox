@@ -157,11 +157,20 @@ function withDrawableText(value, isKept) {
   }
   return drawn ?? value;
 }
+function sliceHead(text3, max) {
+  if (max <= 0) return "";
+  let end = Math.min(text3.length, max);
+  if (end < text3.length) {
+    const code = text3.charCodeAt(end - 1);
+    if (code >= 55296 && code <= 56319) end -= 1;
+  }
+  return text3.slice(0, end);
+}
 function clip(text3, max) {
-  return text3.length <= max ? text3 : text3.slice(0, max) + " \u2026[cut]";
+  return text3.length <= max ? text3 : sliceHead(text3, max) + " \u2026[cut]";
 }
 function clipLabel(text3, max) {
-  return text3.length > max ? `${text3.slice(0, max - 1)}\u2026` : text3;
+  return text3.length > max ? `${sliceHead(text3, max - 1)}\u2026` : text3;
 }
 function cutForEllipsis(line, fits) {
   const parts = graphemesOf(line);
