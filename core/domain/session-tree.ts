@@ -57,6 +57,8 @@ export type SummaryFinding = {
   feedback?: SummaryRowFeedback | null
 }
 
+export type SummaryHandedOff = Pick<SummaryAsk, 'title' | 'at'> & { kind: 'question' | 'task' | 'finding' }
+
 export type SummaryPr = {
   ref: string
   number: number
@@ -115,6 +117,8 @@ export type SessionSummary = {
   counts: { needsYou: number; findings: number; prs: number }
   asks: readonly SummaryAsk[]
   findings: readonly SummaryFinding[]
+  /** Absent from an earlier build's summary. */
+  handedOff?: readonly SummaryHandedOff[]
   prs: readonly SummaryPr[]
   delegates: readonly SummaryDelegate[]
   /** The session carries the coordinator label. `role` also says coordinator for one that only ran a helper. */

@@ -47,8 +47,18 @@ function valuesAt(value: unknown, path: string): unknown[] {
 
 const STOP: Stop = { kind: 'usage-limit', apiError: null, detail: 'rate_limit', resets: '7:33pm', at: NOW }
 
+function handedOffSession(): Session {
+  const demo = demoSession(NOW, 'Claude')
+  const { turnsStarted } = demo.presence
+  const last = { kind: 'handoff', action: 'type', text: 'Reply', at: NOW, turnsStarted } as const
+  const rows = [...demo.ledger.items, ...demo.ledger.findings]
+
+  return { ...demo, lastActions: Object.fromEntries(rows.map(({ id }) => [id, last])) }
+}
+
 const SESSIONS: { id: string; session: Session; openDialog: OpenDialog | null }[] = [
   { id: 'demo', session: demoSession(NOW, 'Claude'), openDialog: null },
+  { id: 'handed-off', session: handedOffSession(), openDialog: null },
   { id: 'stopped', session: { ...emptySession(), stop: STOP }, openDialog: null },
   { id: 'permission', session: emptySession(), openDialog: { kind: 'permission', text: 'npm test' } },
   { id: 'dialog', session: emptySession(), openDialog: { kind: 'question', text: 'Which database?' } },
@@ -108,12 +118,14 @@ test('a written summary has every field listed for other tools, with the type li
   }
 })
 
-test('the page lists every kind of ask and every client a summary can hold', async () => {
+test('the page lists every kind of ask and of handed-off row, and every client, that a summary can hold', async () => {
   const listed = (field: string) =>
     alternativesIn(typesUnder('Session summaries').find(({ name }) => name === field)?.type ?? '').sort()
-  const kinds = (await writtenSummaries()).flatMap(summary => valuesAt(summary, 'asks[].kind'))
-
-  assert.deepEqual([...new Set(kinds.map(kind => JSON.stringify(kind)))].sort(), listed('asks[].kind'))
+  const summaries = await writtenSummaries()
+  for (const field of ['asks[].kind', 'handedOff[].kind']) {
+    const kinds = summaries.flatMap(summary => valuesAt(summary, field))
+    assert.deepEqual([...new Set(kinds.map(kind => JSON.stringify(kind)))].sort(), listed(field))
+  }
   assert.deepEqual(
     Object.keys(AGENT_NAMES)
       .map(id => JSON.stringify(id))

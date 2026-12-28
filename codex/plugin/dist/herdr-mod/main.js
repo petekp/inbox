@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-28T14:47:53.701Z. 1059700 characters follow.
+// Built at 2026-12-28T15:22:01.003Z. 1062415 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -359,6 +359,9 @@ function reopenFinding(ledger, id) {
 var OVERTAKEN_OUTCOMES = "no longer applies|replaced|superseded|moot";
 var OVERTAKEN = new RegExp(`^(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES})`, "i");
 var WORK_OUTCOME = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, "i");
+function isWorkOutcome(outcome) {
+  return WORK_OUTCOME.test(outcome);
+}
 function closedState(d) {
   if (d.how === "dismissed")
     return "dismissed";
@@ -2500,6 +2503,14 @@ function isUnconfirmedSendRunning(last, sent) {
   const { delivery } = last;
   return delivery?.state === "unconfirmed" && sent.some((x) => x.deliveryId === delivery.id && x.phase === "attempting");
 }
+function isMessageOnItsWay(last, { sent, presence }) {
+  const state = last.delivery?.state;
+  if (state === "queued")
+    return presence.isTurnRunning || isAwaitingReply(last, presence);
+  if (state === "unconfirmed")
+    return isUnconfirmedSendRunning(last, sent) || isAwaitingReply(last, presence);
+  return state === "held";
+}
 function isFoldingPress(id, last) {
   return !id.startsWith("pr:") && last?.kind === "handoff" && last.action !== "address";
 }
@@ -2749,8 +2760,14 @@ var BARE_ANSWER_WORDS = new Set(`yes yeah yep sure okay fine good great sounds a
 not yet now later nope never mind skip both neither either none recommended recommendation option first second third
 last one two three done did finished completed ran please thanks thank keep leave that this them those go
 user person they said says answered chose picked wants asked confirmed`.split(/\s+/).map(stem));
+function isPersonsAnswer(outcome) {
+  return outcome.trim() !== "" && !isWorkOutcome(outcome);
+}
 
 // ../core/view/press-reducer.ts
+function isDoneNoticeDue(c, turn) {
+  return c.how === "done" && c.outcome === "done" && !c.isSentToAgent && !c.doneNotification && c.item?.turn === turn;
+}
 var STALE_TEXT = "This changed before your press. Nothing was sent.";
 function noteText() {
   return STALE_TEXT;
@@ -2767,6 +2784,20 @@ function withQueued(last, effects) {
   return send ? { ...last, delivery: { state: "queued", message: send.text } } : last;
 }
 var PERSONS_CLOSES = new Set(["answered", "done", "dismissed"]);
+function reopenOnFailure(ledger, id, at) {
+  const isOpen = ledger.items.some((i) => i.id === id) || ledger.findings.some((f) => f.id === id);
+  if (isOpen)
+    return ledger;
+  const closed = ledger.closed.findLast((c) => c.id === id);
+  if (closed) {
+    const isClosedByPress = closed.how === "answered" && closed.at === at;
+    const isAnsweredInChat = closed.how === "update" && isPersonsAnswer(closed.outcome);
+    const reopens = isClosedByPress || closed.at >= at && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat;
+    return closed.item && reopens ? reopenItem(ledger, id) : ledger;
+  }
+  const finding = ledger.closedFindings.findLast((f) => f.id === id);
+  return finding && finding.closedAt >= at && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger;
+}
 
 // ../core/view/feedback.ts
 function markedFeedbackText(f, isMarkDone, look) {
@@ -17669,6 +17700,7 @@ function toSummaryAsk(s, row, view, openDialog) {
     ...feedback ? { feedback } : {}
   };
 }
+var MAX_FINDING_TITLE = 140;
 function toSummaryFinding(row, view, s) {
   if (!row.finding)
     return null;
@@ -17676,13 +17708,39 @@ function toSummaryFinding(row, view, s) {
   return {
     id: row.id,
     kind: row.finding.kind,
-    title: cutSummaryText(row.title, 140),
+    title: cutSummaryText(row.title, MAX_FINDING_TITLE),
     detail: row.detail ? cutSummaryText(row.detail, 140) : null,
     path: row.finding.path,
     at: row.at ?? row.finding.at,
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...feedback ? { feedback } : {}
   };
+}
+function toSummaryHandedOff(s, listed) {
+  const { items, findings, closed, closedFindings, turn } = s.ledger;
+  const askOf = (kind, ask, at) => ({
+    kind,
+    title: cutSummaryText(drawableText(ask), RECORD_LIMITS.ask),
+    at: at ?? s.presence.lastReplyAt ?? 0
+  });
+  const findingOf = (title, at) => ({
+    kind: "finding",
+    title: cutSummaryText(drawableText(title), MAX_FINDING_TITLE),
+    at
+  });
+  const canReopen = (c) => {
+    const last = s.lastActions[c.id];
+    if (last === undefined || !isMessageOnItsWay(last, s))
+      return false;
+    return c.how === "done" ? last.action === "done" : reopenOnFailure(s.ledger, c.id, last.at) !== s.ledger;
+  };
+  const byId = new Map([
+    ...closed.filter((c) => canReopen(c) || isDoneNoticeDue(c, turn)).map((c) => [c.id, askOf(c.kind, c.ask, c.item?.at)]),
+    ...closedFindings.filter(canReopen).map((f) => [f.id, findingOf(f.title, f.at)]),
+    ...items.map((i) => [i.id, askOf(i.kind, i.ask, i.at)]),
+    ...findings.map((f) => [f.id, findingOf(f.title, f.at)])
+  ]);
+  return [...byId].flatMap(([id, row]) => listed.has(id) ? [] : [row]);
 }
 function toSummaryPr(s, view, agent, d) {
   const isSent = threadSentIn(view.lastActions);
@@ -17774,6 +17832,7 @@ function sessionSummaryOf(input) {
   for (const r of openAskRows(view))
     asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
   const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s)).filter((f) => f !== null);
+  const handedOff = toSummaryHandedOff(s, new Set([...asks, ...findings].map((row) => row.id)));
   const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
   const delegates = toSummaryDelegates(s);
   const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : input.nativeParentKey ? "delegate" : "standalone");
@@ -17811,6 +17870,7 @@ function sessionSummaryOf(input) {
     },
     asks,
     findings,
+    handedOff,
     prs,
     delegates,
     ...input.role === "coordinator" ? { hasCoordinatorLabel: true } : {},
