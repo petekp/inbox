@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util'
 
-import { runCount } from './harness'
+import { parallelCount, runCount } from './harness'
 import { selectNamed } from './selection'
 import { selectAgents } from './model-agents'
 import type { Replay } from './status-replay'
@@ -43,10 +43,7 @@ export function statusSelection(args: string[]) {
   const agents = selectAgents(values.agent ?? 'both')
   const replays = selectNamed(REPLAYS, values.replay, 'replay')
   const runsOf = (replay: Replay) => (values.runs !== undefined ? runCount(values.runs) : replay.isShort ? 5 : 3)
-  const parallel = values.parallel === undefined ? undefined : Number(values.parallel)
-  if (parallel !== undefined && (!Number.isInteger(parallel) || parallel < 1))
-    throw new Error(`--parallel must be a positive whole number, not ${values.parallel}`)
-  return { values, agents, replays, runsOf, parallel }
+  return { values, agents, replays, runsOf, parallel: parallelCount(values.parallel) }
 }
 
 /** The Status suite's options, as given. */

@@ -32,7 +32,7 @@ import { IsolationError } from './eval-errors'
 import { isPathWithin } from './eval-isolation'
 import { earlierRuns, provenance, resultsPath, writeResults } from './eval-receipts'
 import { assertCodexOffersOnlyProbe, codexEnv } from './codex-isolation'
-import { finish, readCases, report, runCount, runJobs, selectCases } from './harness'
+import { finish, parallelCount, readCases, report, runCount, runJobs, selectCases } from './harness'
 import type { Job, Run } from './harness'
 
 const MIN = 0.75
@@ -56,6 +56,7 @@ const { values } = parseArgs({
     preflight: { type: 'boolean', default: false },
     'dry-run': { type: 'boolean', default: false },
     'max-calls': { type: 'string' },
+    parallel: { type: 'string' },
   },
 })
 const AGENTS: Record<string, Agent[]> = {
@@ -70,6 +71,7 @@ const selected = AGENTS[values.agent]
 if (!selected) throw new Error(`Unknown --agent ${values.agent}. Use claude, codex, omp, agy, both or all.`)
 const agents: Agent[] = selected
 const runs = runCount(values.runs)
+const parallel = parallelCount(values.parallel)
 const caseFiles = readCases<CaseFile>(values.cases)
 const allCases: Case[] = caseFiles.cases.map(withPrompt)
 const cases: Case[] = selectCases(allCases, values.case)
@@ -331,7 +333,7 @@ const jobs: Job<Result>[] = agents.flatMap(a =>
 )
 const { results, stopped } =
   preflight === null
-    ? await runJobs(jobs, so => writeResults(path, about, so), undefined, { budget, breaker })
+    ? await runJobs(jobs, so => writeResults(path, about, so), undefined, { budget, breaker, parallel })
     : { results: [] as Result[], stopped: preflight.code === 3 ? preflight.msg : null }
 if (preflight && preflight.code === 2) console.log(preflight.msg)
 const cliChanged = preflight === null ? changedCliSnapshots(cliBefore, snapshotClis(cliSpecs)) : []
