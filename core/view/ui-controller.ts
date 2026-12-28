@@ -41,7 +41,7 @@ import {
   visible,
   withSeenClosed,
 } from './ui-controller-tabs'
-import { withChoiceFieldDrawn } from './choice-field'
+import { withChoiceFieldDrawn, withEmptiedReplyTakenBack, withLeftChoiceUnselected } from './choice-field'
 import {
   chain,
   freshUi,
@@ -228,9 +228,9 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
     case 'open-field':
       return openField(ui, view, e.id, e.seed, now)
     case 'edit-draft':
-      return withCommands(editDraft(ui, e.id, e.text, now))
+      return withEmptiedReplyTakenBack(withCommands(editDraft(ui, e.id, e.text, now)), view, e.id, now)
     case 'close-field':
-      return closeField(ui, view, e.id, e.isDiscard, now)
+      return withEmptiedReplyTakenBack(closeField(ui, view, e.id, e.isDiscard, now), view, e.id, now)
     case 'press':
       return press(ui, view, e.press, e.by, now)
     case 'undo-key':
@@ -256,9 +256,10 @@ export function reduceUi(
   now: number,
 ): UiStep & { nextWakeAt: number | null } {
   const noted = PERSON_EVENTS.has(event.type) ? { ...ui, listInput: withListInput(ui.listInput, now) } : ui
-  const result = withHoldsRead(ui, due(handle(noted, view, event, now), view, now), now)
+  const step = withHoldsRead(ui, due(handle(noted, view, event, now), view, now), now)
+  const next = withLeftChoiceUnselected(ui, step.ui, view)
 
-  return { ...result, nextWakeAt: nextWakeAt(result.ui, view, now) }
+  return { ui: next, commands: step.commands, nextWakeAt: nextWakeAt(next, view, now) }
 }
 
 export const notesOf = (ui: UiState): Record<string, RowNote> => ui.notes

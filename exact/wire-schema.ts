@@ -13,7 +13,7 @@ export const HELPER_HEADER = 'x-inbox-helper'
 export const WIRE_ROOT_SHAPES = ['Inbox', 'Directory', 'Receipt', 'ViewerAck', 'LocalWork', 'HelpInfo'] as const
 
 /** SHA-256 hex digest of `canonicalWireSchema(model.contract)` for `VIEW_SCHEMA`. */
-export const WIRE_SHAPE_FINGERPRINT = '463533a76d267c9f6882dab6ba034ac4c100af26952f75f100db23fb950308d6'
+export const WIRE_SHAPE_FINGERPRINT = '9615ba86a5508eb8c8c69697c14e087caaa59fae6284d8ba9cabd4cc4f7d2ac8'
 
 type ContractShapes = Record<string, Record<string, string>>
 

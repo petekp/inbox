@@ -94,7 +94,7 @@ function isStatusSince(value: unknown): boolean {
       value.decided,
       choice =>
         record(choice) &&
-        strings(choice, ['id', 'text', 'why', 'key', 'label', 'note']) &&
+        strings(choice, ['id', 'text', 'why', 'key', 'takeBackKey', 'label', 'note']) &&
         ['disabled', 'isFailure'].every(k => typeof choice[k] === 'boolean'),
     )
   )

@@ -263,6 +263,7 @@ function readOnlySnapshot(snapshot: ProjectedSnapshot): ProjectedSnapshot {
       decided: snapshot.statusSince.decided.map(choice => ({
         ...choice,
         key: '',
+        takeBackKey: '',
         label: '',
         command: '',
         disabled: true,

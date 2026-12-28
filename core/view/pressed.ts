@@ -153,6 +153,10 @@ function held(
   return { ...last, delivery: { state: 'held', message, until: ctx.now + ctx.holdMs, by, ...kept } }
 }
 
+/** Whether `last` is a reply that failed, or that nothing says arrived. */
+const isUnsentReply = (last: LastAction | undefined): boolean =>
+  last?.action === 'type' && (last.delivery?.state === 'failed' || last.delivery?.state === 'unconfirmed')
+
 /** What Cancel leaves as the row's last press: the one before the held press, or none. */
 function lastBeforeHeld(last: LastAction): { last: LastAction } | { dropLast: true } {
   const previous = last.delivery?.state === 'held' ? last.delivery.previous : undefined
@@ -211,6 +215,7 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
         ? { ...takenBack, ledger: reopenItem(ledger, closedByPress.id), reopenedId: closedByPress.id }
         : takenBack
     }
+    if (isChoiceId(p.id) && isUnsentReply(last)) return { ...unchanged, last: record('mark') }
     if (ledger.items.some(i => i.id === p.id) || isOpenFinding) return stale
     const closed = ledger.closed.findLast(c => c.id === p.id)
     if (closed?.item && isUndoable(closed)) return { ...unchanged, ledger: reopenItem(ledger, p.id), reopenedId: p.id }

@@ -14,6 +14,7 @@ import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUE_LABEL, CONTINUED_LABEL } from '../../core/view/steps-summary'
 import type { Tab } from '../../types'
 import type { Result } from '../app.contract'
+import type { ChoiceKeys } from './choice-keys'
 import { toneColor } from './row-view'
 
 type Inbox = Result<'loadInbox'>
@@ -237,13 +238,13 @@ function stepLines(page: StepsPage, isUnfolded: IsUnfolded): Line[] {
 
 /**
  * What Status shows under the goal's bar. `resume` is the press that tells the agent to continue, or null when its host
- * takes none. `choiceKeys` holds the press each choice the agent made alone offers, for a host that takes one.
+ * takes none. `choiceKeys` holds the presses of each choice the agent made alone, for a host that takes them.
  */
 export function projectSteps(
   page: StepsPage,
   isUnfolded: IsUnfolded,
   resume: { key: string; disabled: boolean } | null,
-  choiceKeys: ReadonlyMap<string, string> = new Map(),
+  choiceKeys: ReadonlyMap<string, ChoiceKeys> = new Map(),
 ): StepsProjection {
   const { summary, stop, note } = page
   const canContinue = stop?.canContinue === true && resume !== null
@@ -276,13 +277,14 @@ export function projectSteps(
           decidedLabel: note.decidedTitle ?? '',
           replyHint: CHOICE_FIELD.placeholder,
           decided: note.decided.map(({ id, text, why, reply }) => {
-            const key = reply.key === null ? '' : (choiceKeys.get(id) ?? '')
+            const { key, takeBackKey } = choiceKeys.get(id) ?? { key: '', takeBackKey: '' }
 
             return {
               id,
               text,
               why: why ?? '',
               key,
+              takeBackKey,
               label: key === '' ? '' : (reply.key?.label ?? ''),
               command: key === '' ? '' : reply.key?.press.action === 'undo' ? 'undo' : 'reply',
               disabled: key === '',

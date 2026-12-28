@@ -41,7 +41,8 @@ export const isReplySent = (last: LastAction, now: number): boolean =>
 
 /**
  * The choices the page keeps for the person's reply, whatever the agent writes meanwhile: those among `rows`, which
- * hold an open field or a draft, and those whose reply waits, failed, or went out with no look at the Status since.
+ * hold an open field or a draft, and those whose reply waits, failed, or went out with no look at the Status since. One
+ * whose unsent reply the person took back stays until their next look too.
  */
 export function repliedChoices(
   lastActions: Readonly<Record<string, LastAction>>,
@@ -61,7 +62,8 @@ export function choiceReply(
   now: number,
 ): ChoiceReply {
   const last: LastAction | undefined = lastActions[id]
-  if (last === undefined) return { key: changeThis(id), result: null }
+  const isTakenBack = last?.action === 'undo'
+  if (last === undefined || isTakenBack) return { key: changeThis(id), result: null }
   const words = oneLine(last.reply ?? '')
   if (last.delivery?.state === 'failed')
     return { key: changeThis(id), result: { text: `Not sent: ${last.delivery.reason}`, tone: 'error' } }

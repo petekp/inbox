@@ -1,5 +1,6 @@
 import { renderVersion } from './render-version'
 import { createHash } from 'node:crypto'
+import type { ChoiceKeys } from './choice-keys'
 import { toneColor } from './row-view'
 import type { AllowedAction, ViewIdentity } from './row-view'
 import { NO_STEPS, projectSteps, statusAction } from './steps-view'
@@ -21,7 +22,7 @@ type StatusOptions = {
     actions: readonly string[]
   }
   resume?: { key: string; disabled: boolean } | null
-  choices?: ReadonlyMap<string, string>
+  choices?: ReadonlyMap<string, ChoiceKeys>
   empty?: EmptyTab | null
 }
 
