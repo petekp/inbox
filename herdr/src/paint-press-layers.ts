@@ -12,6 +12,8 @@ type Pressable = {
   /** `isAll` is set while Option is held. */
   press: (cx: Context, isAll: boolean) => void
   isSelected: boolean
+  /** Whether it opens the session the person came back from, which lights it until their next move. */
+  isCameFrom: boolean
 }
 
 /**
@@ -20,7 +22,7 @@ type Pressable = {
  * its own hover.
  */
 export function pressLayers(
-  { b, label, press, isSelected }: Pressable,
+  { b, label, press, isSelected, isCameFrom }: Pressable,
   bright: Element[],
   p: Paint,
   isInert: boolean,
@@ -31,10 +33,11 @@ export function pressLayers(
   const under = layer()
     .id(`press ${b.id}`)
     .rounded(fill.radius)
+    .when(isCameFrom && !isSelected, e => e.bg(t.raised))
     .when(!isInert, e =>
       e
         .accessibility_label(label)
-        .when(!isSelected, h => h.hover(s => s.bg(t.hover)))
+        .when(!isSelected && !isCameFrom, h => h.hover(s => s.bg(t.hover)))
         .active(s => s.bg(isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t)))
         .on_click((e, cx) => {
           const isSecondClick = e.click_count > 1

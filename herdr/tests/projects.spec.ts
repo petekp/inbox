@@ -77,6 +77,14 @@ test('a project with nothing for the person takes one line, a press on it opens 
   expect(selectedOn(panel)).toBe(projectId(LEAD))
 })
 
+test('All lights the project of the session the person came back from until their next move', async () => {
+  const panel = await onAll(LEAD)
+  const isLit = () => found(panel.paint(), `press ${projectId(LEAD)}`).style.isFilled === true
+  expect(isLit()).toBe(true)
+  panel.press('j')
+  expect(isLit()).toBe(false)
+})
+
 test('a goal shows three things that wait, and a press shows the rest in place', async () => {
   const panel = await onAll(HERE)
   const more = `more ${keyOf(HERE)}`

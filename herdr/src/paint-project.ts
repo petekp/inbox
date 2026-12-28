@@ -72,7 +72,13 @@ export function projectEl(b: ProjectBlock, p: Paint, isInert: boolean): Element 
     .when(opens !== null, e => e.child(pageArrowEl(faintOf(t)).h(HEAD_LINE_PT).ml(INSET)))
   if (opens === null) return line
   const layers = pressLayers(
-    { b, label: `Open: ${b.name}`, press: cx => p.open(opens, cx, b.id), isSelected: false },
+    {
+      b,
+      label: `Open: ${b.name}`,
+      press: cx => p.open(opens, cx, b.id),
+      isSelected: false,
+      isCameFrom: p.leftKey === opens,
+    },
     [],
     p,
     isInert,
@@ -116,6 +122,7 @@ export function goalEl(b: GoalBlock, p: Paint, isInert: boolean): Element {
       label: [b.text, b.bar?.label].filter(Boolean).join(', '),
       press: (cx, isAll) => p.press(toggle, cx, isAll),
       isSelected: false,
+      isCameFrom: false,
     },
     [],
     p,
@@ -194,7 +201,8 @@ export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
   const isPressable = opens !== null || toggle !== null
   if (!isPressable) return line
   const label = [b.name, b.aside, b.text, b.isWorking ? 'working' : 'not working'].filter(Boolean).join(', ')
-  const layers = pressLayers({ b, label, press, isSelected: b.isSelected }, [], p, isInert)
+  const isCameFrom = opens !== null && p.leftKey === opens
+  const layers = pressLayers({ b, label, press, isSelected: b.isSelected, isCameFrom }, [], p, isInert)
 
   return div().relative().child(layers.under).child(line)
 }
