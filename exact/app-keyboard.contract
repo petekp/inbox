@@ -38,6 +38,7 @@ members App
           places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, collapsed=effectiveCollapsed.filter(x => x != id), asksExpanded=nav.tab == "asks" ? id : activePlace.asksExpanded, findsExpanded=nav.tab == "findings" ? id : activePlace.findsExpanded)])
           navigationRevision = navigationRevision + 1
           scrollIntoView(`content-${top(nav).id}-row-${id}`, block="nearest")
+          revealOpened(nav.tab, id)
         case none
           interaction = interaction
       preventDefault()

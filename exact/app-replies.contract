@@ -113,6 +113,15 @@ members App
     after(1, showReplyButtons)
   action showReplyButtons
     scrollIntoView(replyField.replaceAll("reply-", "reply-pane-"), block="nearest")
+  // The browser scrolls to the text field alone, and before the row has made room for it.
+  derive isWebReplyFocused = page.navigationType != "" and isReplyFocused
+  task replyAtRest when isWebReplyFocused key=replyField
+    after(320, glideToReplyButtons)
+  action glideToReplyButtons
+    if drawsAtRest
+      showReplyButtons()
+    else if isWebReplyFocused
+      scrollIntoView(replyField.replaceAll("reply-", "reply-pane-"), block="nearest", behavior="smooth")
   action placeCaretAtEnd
     isReplyJustOpened = false
     setSelectionRange(replyField, draft.length, draft.length)

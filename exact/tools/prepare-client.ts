@@ -147,6 +147,7 @@ export async function prepareClient(): Promise<void> {
     '  50% opacity=0.3',
     '',
     `fn rowLayout(still: bool): string = still ? "none" : "${layout}"`,
+    `fn rowLayoutLasts(): number = ${HEIGHT_SPRING.response}`,
     `fn rowPanelFade(still: bool): string = still ? "none" : "opacity ${ENTER_FADE_MS}ms ease-out"`,
     `fn rowPanelEntry(still: bool, opening: bool): string = still or not opening ? "none" : "panelEnter ${ENTER_FADE_MS}ms ease-out"`,
     `fn rowBgFade(still: bool): string = still ? "none" : "background-color ${LEAVE_FADE_MS}ms ease-out"`,
