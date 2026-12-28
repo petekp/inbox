@@ -19,6 +19,8 @@ export const DECIDED_WORDS = 10
 /** Limits code holds those to, and the name of someone outside the session who has a step. */
 export const STEP_NEXT_KEPT = 20
 export const WHO_KEPT = 5
+/** The most names a step's owner line lists. */
+export const WHO_MAX = 3
 /** The choices the agent made alone that a session keeps. */
 export const DECIDED_KEPT = 10
 /** The words of each ask the call reads. */

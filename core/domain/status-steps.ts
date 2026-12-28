@@ -1,4 +1,4 @@
-import type { Decision, Milestone, SessionStatus, StepLine, Subject } from '../../types'
+import type { Decision, Milestone, SessionStatus, StepLine, Subject, SubjectStatus } from '../../types'
 import type { Op } from './status'
 import {
   clipWords,
@@ -10,11 +10,14 @@ import {
   STEP_NEXT_KEPT,
   TEXT_KEPT,
   WHO_KEPT,
+  WHO_MAX,
+  words,
 } from './status-limits'
 
 const AGENT = /^(?:the\s+)?agent$/i
 const PERSON = /^(?:the\s+)?(?:person|user|you)$/i
 const EMPTY_FIELD = /^(?:[-–—?]|none|nothing|n\/a)?$/i
+const NOBODY = /^(?:both|nobody|no[- ]one)$/i
 const AND = /\s*(?:&|\/|\band\b)\s*/i
 
 const isAgentOrPerson = (who: string) => AGENT.test(who) || PERSON.test(who)
@@ -29,12 +32,13 @@ function eachOf(who: string): string[] {
 /** Who has a step, in the order they act: `agent`, `person`, or the name of someone outside the session. */
 function stepWho(field: string): string[] {
   return field
-    .split(/\s*,\s*(?:then\s+)?|\s+then\s+/i)
+    .split(/\s*,\s*(?:and\s+)?(?:then\s+)?|\s+(?:and\s+)?then\s+/i)
     .map(who => who.trim())
-    .filter(who => !EMPTY_FIELD.test(who) && !/^both$/i.test(who))
+    .filter(who => !EMPTY_FIELD.test(who) && !NOBODY.test(who))
     .flatMap(eachOf)
     .map(who => (AGENT.test(who) ? 'agent' : PERSON.test(who) ? 'person' : clipWords(who, WHO_KEPT)))
     .filter((who, n, all) => who !== all[n - 1])
+    .slice(0, WHO_MAX)
 }
 
 /** Saves a STEP line on its open milestone at `now`. */
@@ -55,6 +59,29 @@ export function stepOf(m: Milestone): StepLine | null {
   return isCurrent && isOpen(m) ? (m.step ?? null) : null
 }
 
+/**
+ * `o` without the STEP lines written before `now` for work that has since begun or stopped waiting on someone outside
+ * the session: who acts next is no longer what they say.
+ */
+export function withoutOutdatedSteps(o: SessionStatus, last: SessionStatus | null, now: number): SessionStatus {
+  const isWaiting = (status: SubjectStatus | undefined) => status === 'waits-on-other'
+  const statusBefore = new Map(last?.subjects.map(s => [s.id, s.status]))
+  const movedFor = new Set(
+    o.subjects.filter(s => isWaiting(s.status) !== isWaiting(statusBefore.get(s.id))).map(s => o.serves[s.id]),
+  )
+  const isOutdated = (m: Milestone) => m.step !== undefined && m.step.at < now && movedFor.has(m.id)
+  if (!o.milestones.some(isOutdated)) return o
+
+  return {
+    ...o,
+    milestones: o.milestones.map(m => {
+      if (!isOutdated(m)) return m
+      const { step: _, ...rest } = m
+      return rest
+    }),
+  }
+}
+
 /** Saves what must still happen before the person has the finished work `w`, or that they have it when `needs` is empty. Returns whether that changed. */
 export function writeStillNeeds(w: Subject | Milestone, needs = ''): boolean {
   const before = w.stillNeeds ?? ''
@@ -66,22 +93,63 @@ export function writeStillNeeds(w: Subject | Milestone, needs = ''): boolean {
   return true
 }
 
-/** The finished work the person does not have yet, with what must still happen. */
+/** The finished work under milestone `m`. */
+const doneUnder = (o: SessionStatus, m: Milestone): Subject[] =>
+  o.subjects.filter(s => s.status === 'done' && s.into === null && o.serves[s.id] === m.id)
+
+const isNeedOnWork = (o: SessionStatus, m: Milestone): boolean => doneUnder(o, m).some(s => s.stillNeeds)
+
+/** The Status once finished work `s` reached the person: the milestone it serves waits for nothing more either. */
+export function clearMilestoneNeed(o: SessionStatus, s: Subject): void {
+  const m = o.milestones.find(x => x.id === o.serves[s.id])
+  if (m && !isNeedOnWork(o, m)) delete m.stillNeeds
+}
+
+/** `o` with what each of its done milestones still needs saved on the work that finished it, before a change of goal takes the milestones away. */
+export function withNeedsOnWork(o: SessionStatus): SessionStatus {
+  const needOf = new Map(
+    o.milestones.flatMap(m => {
+      const work = doneUnder(o, m).at(-1)
+      const isMoved = m.status === 'done' && m.stillNeeds && work && !isNeedOnWork(o, m)
+      return isMoved ? [[work.id, m.stillNeeds] as const] : []
+    }),
+  )
+  if (needOf.size === 0) return o
+
+  return {
+    ...o,
+    subjects: o.subjects.map(s => {
+      const stillNeeds = needOf.get(s.id)
+      return stillNeeds === undefined ? s : { ...s, stillNeeds }
+    }),
+  }
+}
+
+/** The finished work the person does not have yet, with what must still happen. A milestone whose own work says so is left out. */
 export function notInYet(o: SessionStatus): { id: string; name: string; stillNeeds: string }[] {
   const subjects = o.subjects.filter(s => s.into === null)
+  const milestones = o.milestones.filter(m => !isNeedOnWork(o, m))
 
-  return [...subjects, ...o.milestones].flatMap(({ id, name, status, stillNeeds }) =>
+  return [...subjects, ...milestones].flatMap(({ id, name, status, stillNeeds }) =>
     status === 'done' && stillNeeds ? [{ id, name, stillNeeds }] : [],
   )
 }
 
-/** The choices the agent made alone with the one `op` gives, the newest `DECIDED_KEPT`. One already kept in the same words stays as it was. */
-export function withDecision(kept: readonly Decision[], op: Extract<Op, { kind: 'decided' }>, now: number): Decision[] {
-  const what = clipWords(op.what, STEP_NEXT_KEPT)
-  const isKept = kept.some(d => hasSameWords(d.what, what))
-  if (isKept) return [...kept]
+const inOrder = (text: string): string => [...words(text)].join(' ')
 
-  return [...kept, { at: now, what, why: EMPTY_FIELD.test(op.why) ? '' : clipWords(op.why, STEP_NEXT_KEPT) }].slice(
+/**
+ * The choices the agent made alone with the one `op` gives, the newest `DECIDED_KEPT`. One already kept in the same
+ * words stays as it was. The same words in another order can say the opposite, as "SQLite, not Postgres", so that
+ * choice replaces the one kept.
+ */
+export function withDecision(kept: readonly Decision[], op: Extract<Op, { kind: 'decided' }>, now: number): Decision[] {
+  if (EMPTY_FIELD.test(op.what)) return [...kept]
+  const what = clipWords(op.what, STEP_NEXT_KEPT)
+  const isKept = kept.some(d => inOrder(d.what) === inOrder(what))
+  if (isKept) return [...kept]
+  const others = kept.filter(d => !hasSameWords(d.what, what))
+
+  return [...others, { at: now, what, why: EMPTY_FIELD.test(op.why) ? '' : clipWords(op.why, STEP_NEXT_KEPT) }].slice(
     -DECIDED_KEPT,
   )
 }

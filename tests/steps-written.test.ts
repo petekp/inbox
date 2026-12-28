@@ -29,6 +29,14 @@ describe('a step with a current STEP line', () => {
     expect(lined('working', ['agent', 'person'])?.owner?.text).toBe('Agent, then you')
   })
 
+  test('leaves the person out once what held it up is answered', () => {
+    const o = statusOf([['Upgrade tested', 'queued']])
+    const step = { who: ['person', 'agent'], work: 'Test the upgrade', next: '', at: LEFT }
+    const held = { ...o, milestones: o.milestones.map(m => ({ ...m, step })), askSubjects: { q1: ['m1'] } }
+
+    expect(stepsOf(sessionOf(held)).steps[0]?.owner?.text).toBe('Agent')
+  })
+
   test('shows its outcome again once it moved after the line was written', () => {
     expect(lined('queued', ['person'], LEFT - 5000)).toMatchObject({ name: 'Upgrade tested', owner: null })
   })
@@ -47,7 +55,7 @@ test('finished work the person does not have yet is listed once, with what must 
   expect(listed(held)?.rows.map(r => (r.kind === 'subject' ? [r.name, r.text] : null))).toEqual([
     ['Fix sync', 'It goes in with 2.4'],
   ])
-  expect(listed(held.map(x => ({ ...x, name: 'New sidebar' })))?.rows).toHaveLength(2)
+  expect(listed(held.map(x => ({ ...x, name: 'New sidebar' })))?.rows).toHaveLength(1)
   expect(stepsOf(sessionOf(o)).notIn).toBeNull()
 })
 

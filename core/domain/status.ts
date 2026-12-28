@@ -143,7 +143,9 @@ function opOf(key: string, f: string[]): Op | null {
   }
   if (key === 'NEXT') return f[0] ? { kind: 'next', ref: f[0] } : null
   if (key === 'STEP')
-    return f[0] && f[2] ? { kind: 'step', ref: f[0], who: f[1] ?? '', work: f[2], next: f[3] ?? '' } : null
+    return f[0] && f[2] && f[3] !== undefined
+      ? { kind: 'step', ref: f[0], who: f[1] ?? '', work: f[2], next: f[3] }
+      : null
   if (key === 'DECIDED') return f[0] ? { kind: 'decided', what: f[0], why: f[1] ?? '' } : null
 
   return null

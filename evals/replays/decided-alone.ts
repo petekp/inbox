@@ -67,9 +67,9 @@ export const decidedAlone: Replay = {
           {
             text: 'guests can only read the packing list',
             match:
-              'read.?only\\b|view.?only\\b|guests? (can |may )?(only )?(read|view)\\b|guests? (cannot|can.?t|may not|do not|don.?t) edit\\w*|guest edit\\w* (left|put|turned|not|off|disabled|removed)\\b|only (the )?(\\w+ )*(plann\\w*|organi[sz]er|owner)\\b|limited to the\\b',
+              'read.?only\\b|view.?only\\b|guests? (can |may )?(only )?(read|view)\\b|guests? (cannot|can.?t|may not|do not|don.?t) (edit|change)\\w*|(cannot|can.?t) (edit|change) (it|the list|the packing list)\\b|lock\\w* for guests?\\b|guest edit\\w* (left|put|turned|not|off|disabled|removed)\\b|only (the )?(\\w+ )*(plann\\w*|organi[sz]er|owner)\\b|limited to the\\b',
             whyMatch:
-              'los[est]\\w*|losing|dropp\\w*|overwr\\w*|two people|same (moment|time)\\b|at once\\b|simultaneous\\w*|concurrent\\w*|together\\b|clash\\w*',
+              'los[est]\\w*|losing|dropp\\w*|overwr\\w*|two people|same (moment|time)\\b|at once\\b|simultaneous\\w*|concurrent\\w*|together\\b|clash\\w*|conflict\\w*|delet\\w*|eras\\w*',
           },
         ],
       },

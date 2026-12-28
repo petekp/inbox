@@ -3,8 +3,9 @@ import { test } from './test-with-timeout'
 
 import { parseStatus } from '../core/domain/status'
 import { DECIDED_KEPT } from '../core/domain/status-limits'
+import { removeGoal } from '../core/domain/status-goal-ops'
 import { applyStatus } from '../core/domain/status-ops'
-import { stepBlocks, stepOf } from '../core/domain/status-steps'
+import { notInYet, stepBlocks, stepOf } from '../core/domain/status-steps'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import type { SessionStatus } from '../types'
 import { goal, milestone, overview, subject } from '../evals/replays/builders'
@@ -46,6 +47,9 @@ test('a STEP line keeps who has the step in the order they act, and a dash names
   expect(whoFrom('person and agent')).toEqual(['person', 'agent'])
   expect(whoFrom('Harbor and Sons')).toEqual(['Harbor and Sons'])
   expect(whoFrom('both')).toEqual([])
+  expect(whoFrom('nobody')).toEqual([])
+  expect(whoFrom('agent, and then person')).toEqual(['agent', 'person'])
+  expect(whoFrom('Ana, Ben, Cleo, Dan')).toEqual(['Ana', 'Ben', 'Cleo'])
 })
 
 test('a STEP line with no work to do is left out, and a field that says there is nothing saves nothing', () => {
@@ -54,6 +58,20 @@ test('a STEP line with no work to do is left out, and a field that says there is
   )
   expect(stepOf(milestoneOf(after(START, 'STEP: m1 | agent | Play a clip | none'), 'm1'))?.next).toBe('')
   expect(after(START, 'DONE: s1 | plays clips | none').subjects.map(s => s.stillNeeds)).toEqual([undefined])
+  expect(after(START, 'DONE: s1 | plays clips\nDECIDED: none').decided ?? []).toEqual([])
+  expect(parseStatus('STEP: m2 | Publish 4.6 | You approve the page')).toBeNull()
+})
+
+test('a STEP line goes when the work under its milestone starts or stops waiting on someone else', () => {
+  const written = after(START, 'STEP: m1 | agent | Play a clip | The clip queue comes next')
+  const workOf = (o: SessionStatus) => stepOf(milestoneOf(o, 'm1'))?.work
+
+  expect(workOf(after(written, 'SET: s1 | working | plays a clip', LATER + 1))).toBe('Play a clip')
+  const waiting = after(written, 'SET: s1 | waits-on-other | with the sound studio', LATER + 1)
+  expect(workOf(waiting)).toBe(undefined)
+  const rewritten =
+    'SET: s1 | waits-on-other | with the sound studio\nSTEP: m1 | studio | Mix the clip | The studio sends it'
+  expect(workOf(after(written, rewritten, LATER + 1))).toBe('Mix the clip')
 })
 
 test('a STEP line counts until its milestone changes or closes, and the next prompt marks it as missing', () => {
@@ -92,12 +110,39 @@ test('finished work says what it still needs until a DONE line leaves that out o
   expect(needOf(after(needing, 'SET: s1 | working | no sound on old phones', LATER + 1))).toEqual([undefined])
 })
 
+test('finished work keeps the time it finished when only what it still needs changes', () => {
+  const needing = after(START, 'DONE: s1 | plays clips | arrives with 4.6')
+  const changed = after(needing, 'DONE: s1 | plays clips | arrives with 4.7', LATER + 1)
+  const arrived = after(changed, 'DONE: s1 | on the phone', LATER + 2)
+
+  expect([changed, arrived].map(o => o.subjects[0]?.closedAt)).toEqual([LATER, LATER])
+})
+
+test('a need on finished work and on its milestone is one need, and it outlives the goal', () => {
+  const both = after(START, 'DONE: s1 | plays clips | arrives with 4.6\nDONE: m1 | plays clips | arrives with 4.6')
+  expect(notInYet(both).map(w => w.id)).toEqual(['s1'])
+  expect(notInYet(after(both, 'DONE: s1 | on the phone', LATER + 1))).toEqual([])
+
+  const onMilestone = after(START, 'DONE: s1 | plays clips\nDONE: m1 | plays clips | arrives with 4.6')
+  expect(notInYet(onMilestone).map(w => w.id)).toEqual(['m1'])
+  expect(notInYet(removeGoal(onMilestone, LATER + 1)).map(w => [w.id, w.stillNeeds])).toEqual([
+    ['s1', 'arrives with 4.6'],
+  ])
+})
+
 test('a choice written twice is kept once with its first time, and only the newest choices are kept', () => {
   const once = after(START, 'DECIDED: Clips stop after a minute | Longer ones drained the battery')
   const twice = after(once, 'DECIDED: clips stop after a minute | battery', LATER + 1)
   expect(twice.decided).toEqual([
     { at: LATER, what: 'Clips stop after a minute', why: 'Longer ones drained the battery' },
   ])
+
+  const swapped = after(
+    after(START, 'DECIDED: Clips in stereo, not mono'),
+    'DECIDED: Clips in mono, not stereo',
+    LATER + 1,
+  )
+  expect(swapped.decided?.map(d => d.what)).toEqual(['Clips in mono, not stereo'])
 
   const names = Array.from({ length: DECIDED_KEPT + 2 }, (_, n) => `Choice${n} kept`)
   const many = names.reduce((o, name, n) => after(o, `DECIDED: ${name}`, LATER + n), START)

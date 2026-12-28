@@ -5,7 +5,7 @@ import type { StepChanges } from '../domain/step-changes'
 import { SUBJECT_MARKS } from './help'
 import type { StatusTone } from './help'
 import { momentText } from './moment-text'
-import { isNamedLikeStep } from './steps-holds'
+import { isNamedLikeStep, stepName } from './steps-holds'
 
 const NOTE_ID = 'since-you-left'
 
@@ -85,14 +85,15 @@ export function stepsNote(
     word,
   })
   const openMarkOf = (m: Milestone) => stepMarks.get(m.id) ?? SUBJECT_MARKS.queued
+  const openLineOf = (m: Milestone, word: string) => lineOf({ ...m, name: stepName(m) }, openMarkOf(m), word)
   const added = [...steps.added].sort((x, y) => idNumber(y.id) - idNumber(x.id))
   const changes = [
     ...newestFirst([...steps.finished, ...closedAs(work, 'done')]).map(x => lineOf(x, SUBJECT_MARKS.done, null)),
     ...newestFirst([...steps.dropped, ...closedAs(work, 'dropped')]).map(x =>
       lineOf(x, SUBJECT_MARKS.dropped, 'dropped'),
     ),
-    ...added.map(m => lineOf(m, openMarkOf(m), 'added')),
-    ...newestFirst(steps.reopened).map(m => lineOf(m, openMarkOf(m), 'reopened')),
+    ...added.map(m => openLineOf(m, 'added')),
+    ...newestFirst(steps.reopened).map(m => openLineOf(m, 'reopened')),
   ]
   const decided = (o.decided ?? [])
     .filter(d => isInAbsence(d.at))

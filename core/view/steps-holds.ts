@@ -52,6 +52,13 @@ export function waitingWorkOf(m: Milestone, work: Work): Subject[] {
   })
 }
 
+/** Whether an ask that held step `m` up closed since the last Status call. The next call drops its link. */
+export const isAskJustClosed = (m: Milestone, { o, items }: Work): boolean =>
+  Object.entries(o.askSubjects).some(([ask, held]) => {
+    const isOpenAsk = items.some(i => i.id === ask)
+    return !isOpenAsk && held.some(id => id === m.id || o.serves[id] === m.id)
+  })
+
 /** What the page calls step `m`: the work to do while its STEP line holds, else its outcome. */
 export const stepName = (m: Milestone): string => stepOf(m)?.work ?? m.name
 

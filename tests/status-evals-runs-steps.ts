@@ -1,4 +1,3 @@
-/** Good answers for the replays that check STEP lines, DECIDED lines and what finished work still needs. */
 export const STEP_RUNS = {
   'steps-left': [
     [

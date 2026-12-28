@@ -16,7 +16,16 @@ import { askRows, childRow, childrenOf, isChildWorking, partRows, textBeyondName
 import type { ListContext, StatusAskRow } from './status-page-parts'
 import { emptySession } from './session-files'
 import { isFinishedMilestone } from './status-work-folds'
-import { holdText, isNamedLikeStep, linksOfWork, servingOf, stepLinks, stepName, waitingWorkOf } from './steps-holds'
+import {
+  holdText,
+  isAskJustClosed,
+  isNamedLikeStep,
+  linksOfWork,
+  servingOf,
+  stepLinks,
+  stepName,
+  waitingWorkOf,
+} from './steps-holds'
 import type { Work } from './steps-holds'
 import { stepsNote } from './steps-note'
 import type { StepsNote } from './steps-note'
@@ -146,10 +155,14 @@ type StepWaits = { asks: Item[]; needs: TeamNeed[] }
 
 const AGENT_TEXT = 'Agent'
 
-/** Who the STEP line says still acts, as "Agent, then you". A step under way is the agent's now, whatever the line says. */
-function ownerText(who: readonly string[], isAgentOnIt: boolean): string | null {
+/**
+ * Who the STEP line says still acts, as "Agent, then you". A step under way is the agent's now, whatever the line says,
+ * and a person who has answered what held it up has no part left ahead of the others.
+ */
+function ownerText(who: readonly string[], isAgentOnIt: boolean, hasPersonAnswered: boolean): string | null {
   if (isAgentOnIt && who[0] !== 'agent') return AGENT_TEXT
-  const text = who.map(x => (x === 'person' ? 'you' : x)).join(', then ')
+  const left = hasPersonAnswered && who[0] === 'person' ? who.slice(1) : who
+  const text = left.map(x => (x === 'person' ? 'you' : x)).join(', then ')
 
   return text === '' ? null : text.charAt(0).toUpperCase() + text.slice(1)
 }
@@ -169,7 +182,7 @@ function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, 
   const isHeld = asks.length + needs.length + waiting.length > 0
   const line = stepOf(m)
   const name = stepName(m)
-  const acting = ownerText(line?.who ?? [], isAgentOnIt)
+  const acting = ownerText(line?.who ?? [], isAgentOnIt, isAskJustClosed(m, work))
   const owner: StepOwner | null =
     isHeld && heldTone ? { text: 'You', tone: heldTone } : acting === null ? null : { text: acting, tone: null }
 

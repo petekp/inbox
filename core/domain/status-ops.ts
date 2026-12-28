@@ -30,7 +30,7 @@ import { openedAtOf, settleGoal, withKeptOpenMilestones } from './status-milesto
 import { withNoGoalNoted } from './status-next-goal'
 import { holdingPrRefs, linkedPrRef, NO_PRS } from './status-prs'
 import type { StatusPrs } from './status-prs'
-import { withDecision, writeStep, writeStillNeeds } from './status-steps'
+import { clearMilestoneNeed, withDecision, withoutOutdatedSteps, writeStep, writeStillNeeds } from './status-steps'
 import { linksOfOpen, linksWith, linksWithout, withWorkMoved } from './status-work-links'
 
 /**
@@ -257,8 +257,10 @@ export function applyOps(
       if (op.kind === 'set') set(s, op.status, op.text)
       else if (op.kind === 'done') {
         const isNeedChanged = writeStillNeeds(s, op.stillNeeds)
-        if (s.status === 'done' && !isNeedChanged) continue
-        const isRealWorkDropped = s.closedAt !== null && openedAtOf(s) < s.closedAt
+        const wasDone = s.status === 'done'
+        if (wasDone && !isNeedChanged) continue
+        if (isNeedChanged && !s.stillNeeds) clearMilestoneNeed(o, s)
+        const isRealWorkDropped = !wasDone && s.closedAt !== null && openedAtOf(s) < s.closedAt
         if (isOpen(s) || isRealWorkDropped) s.closedAt = now
         s.status = 'done'
         unfold(s)
@@ -293,7 +295,7 @@ export function applyOps(
   }
   o = withStaleDescriptionCleared(o, last, now)
   const kept = withKeptOpenMilestones(o, last, setOpen, now)
-  const settled = settleGoal(kept, now, readSetAt, named, askIds, last ?? o, heldPrs)
+  const settled = withoutOutdatedSteps(settleGoal(kept, now, readSetAt, named, askIds, last ?? o, heldPrs), last, now)
 
   return nextRef === null ? settled : withNextMilestone(settled, nextRef, now)
 }

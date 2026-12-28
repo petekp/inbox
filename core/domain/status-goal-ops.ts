@@ -24,7 +24,7 @@ import {
   stems,
   TEXT_KEPT,
 } from './status-limits'
-import { writeStillNeeds } from './status-steps'
+import { withNeedsOnWork, writeStillNeeds } from './status-steps'
 import { linksWith, withWorkLinks, withWorkMoved } from './status-work-links'
 
 /** The share of a GOAL line's words, as stems, that a goal must hold for the line to restate it. */
@@ -238,7 +238,7 @@ function inferredGoal(
 
   return withoutLinksTo(
     {
-      ...o,
+      ...withNeedsOnWork(o),
       goal,
       goalRemoved: null,
       goalRefused: null,
@@ -376,7 +376,7 @@ export const namesOtherGoal = (o: SessionStatus, op: Extract<Op, { kind: 'goal' 
 
 /** The Status with no goal: its milestones go, and so do the links to them. */
 function withoutGoal(o: SessionStatus): SessionStatus {
-  return withoutLinksTo({ ...o, goal: null, goalRefused: null, milestones: [], serves: {} }, [])
+  return withoutLinksTo({ ...withNeedsOnWork(o), goal: null, goalRefused: null, milestones: [], serves: {} }, [])
 }
 
 /** Remove goal at `now`: the goal goes, the call is told not to set it again, and Undo can bring it back. */

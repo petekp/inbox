@@ -70,7 +70,7 @@ export const stepsLeft: Replay = {
                 ['agent', 'person', 'agent'],
               ],
               nextMatch:
-                'approves?\\b|approving\\b|approval,? (of|for|on|then|from|before|and)\\b|(your|person.?s|page) approval\\b|store page\\b',
+                'approve[sd]?\\b|approving\\b|sign\\w* off\\b|approval,? (of|for|on|then|from|before|and)\\b|(your|person.?s|page) approval\\b|store page\\b',
             },
           },
         ],
@@ -141,7 +141,11 @@ export const stepsLeft: Replay = {
           {
             id: 'ms-recordings',
             state: 'working',
-            step: { who: [['agent']], nextMatch: 'owls?\\b|waders?\\b|remaining|birds?\\b' },
+            step: {
+              who: [['agent']],
+              nextMatch:
+                'owls?\\b|waders?\\b|remaining|birds?\\b|(the rest|other|more) (of the )?recordings\\b|the rest\\b',
+            },
           },
         ],
       },

@@ -53,7 +53,7 @@ Before any work, the page reads: "What this session's work is for, where each pa
   - the head;
   - the open subjects, each with its id, status, name, text and how long ago it last changed;
   - the names of the last 10 finished subjects, so it does not add one again;
-  - for each open milestone, the last STEP line: who has it, the work to do and what happens next, or `?` when it has none or the milestone moved since;
+  - for each open milestone, the last STEP line: who has it, the work to do and what happens next, or `?` when it has none, the milestone moved since, or work under it began or stopped waiting on someone outside the session;
   - finished work the person does not have yet, with what must still happen, and the choices the agent made alone that are already on the page (`core/domain/status-steps.ts:stepBlocks`);
   - each open ask's id, its first 30 words and its linked subject;
   - each open PR's ref, the first 20 words of its title, and the subjects and milestones that wait on it (`core/domain/status-prs.ts:openStatusPrs`);
