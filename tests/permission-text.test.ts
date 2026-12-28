@@ -13,6 +13,9 @@ test('a permission names the file, site, skill or agent its call gives, in words
   expect(titleOf('Skill', { skill: 'deploy' })).toBe('Claude to use the deploy skill')
   expect(titleOf('Grep', { pattern: 'TODO', path: '/repo/src' })).toBe('Claude to search files for "TODO" in src')
   expect(titleOf('EnterWorktree')).toBe('Claude to work in a separate copy of the project')
+  expect(titleOf('EnterWorktree', { path: '/repo/worktrees/fix-login' })).toBe(
+    'Claude to work in a separate copy of the project named fix-login',
+  )
   expect(titleOf('ExitWorktree', { action: 'remove', discard_changes: true })).toBe(
     'Claude to delete its separate copy of the project and the unsaved work in it',
   )

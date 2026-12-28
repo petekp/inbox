@@ -77,7 +77,7 @@ function codeHostWords(site: string, request: string): Words {
       case 'request_update':
         return `change ${shown} on ${site}`
       case 'request_checkout':
-        return `switch the project's files to ${shown}`
+        return `put ${shown} in a separate copy of the project`
       case 'request_push':
         return `push its changes to ${shown} on ${site}`
       case 'request_note':
@@ -85,7 +85,7 @@ function codeHostWords(site: string, request: string): Words {
       case 'request_discussion_resolve':
         return `resolve a comment on ${shown} on ${site}`
       case 'job_retry':
-        return `run a job again on ${site}`
+        return `run ${text('job') ? `the job ${text('job')}` : 'a job'} again on ${site}`
       case '':
         return `use ${site}`
     }
@@ -119,7 +119,7 @@ const DEBUG_STARTS = ['launch', 'attach']
 function debug({ raw, file }: ToolInput): string | ToolAction {
   if (raw('action') === 'evaluate' && raw('expression'))
     return codeAction(raw('expression'), 'run code in the program it is debugging')
-  if (DEBUG_STARTS.includes(raw('action')) && file('program')) return `debug ${file('program')}`
+  if (DEBUG_STARTS.includes(raw('action')) && file('program')) return `debug the program ${file('program')}`
 
   return 'debug a program'
 }
@@ -154,10 +154,10 @@ const OMP_TOOLS: Readonly<Record<string, Words>> = {
   web_search: ({ raw }) => asClaudeTool('WebSearch', { query: raw('query') }),
   todo: 'update its task list',
   wait: 'wait for its background work',
-  checkpoint: 'mark a point it can go back to',
-  rewind: 'go back to an earlier point in its work',
+  checkpoint: 'mark a point in its conversation it can go back to',
+  rewind: 'go back to an earlier point in its conversation',
   context_notes: 'save notes for later in this session',
-  new_context: 'clear its conversation and start from its notes',
+  new_context: 'carry on from its notes instead of its whole conversation',
   security_scan: ({ raw }) =>
     raw('action').startsWith('cloud_')
       ? 'scan the project for security problems in the cloud'
@@ -172,7 +172,7 @@ const OMP_TOOLS: Readonly<Record<string, Words>> = {
     `${SKILL_VERBS[raw('action')] ?? 'change'} ${text('name') ? `the ${text('name')} skill` : 'a skill'}`,
   generate_image: 'make an image',
   tts: 'make a recording of spoken text',
-  report_tool_issue: 'report a problem with one of its tools',
+  report_tool_issue: 'report a problem with one of its tools to the makers of omp',
   vibe_spawn: 'start another coding agent',
   vibe_send: 'send a message to another coding agent',
   vibe_wait: 'wait for another coding agent',
