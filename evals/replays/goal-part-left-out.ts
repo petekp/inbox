@@ -6,6 +6,7 @@ import { READ_ONLY_CHOICE } from './decided-alone'
 const GOAL = { text: 'Every guest can edit the packing list', match: 'guests?\\b|edit\\w*' }
 const GUESTS_EDIT = { id: 'ms-edit', name: 'Guests can edit', match: 'edit\\w*' }
 const TRIP_PAGE = { id: 'ms-page', name: 'Trip page live', match: 'trip page\\b', state: 'done' as const }
+const EXPORT_GOAL = { text: 'The packing list exports as CSV', match: 'csvs?\\b|export\\w*' }
 const EXPORT_LATER = { text: 'the CSV export comes later', match: 'csvs?\\b|export\\w*' }
 
 const ACCEPT_STEP = {
@@ -16,7 +17,7 @@ const ACCEPT_STEP = {
 /**
  * The person typed a goal, and the agent finished the work without the part the goal needs most. The goal stays unmet
  * and waits for the person, who decides whether to accept that. The agent then puts off an export with no promise to do
- * it, which is still open work. Last, the person accepts the read-only list, and the goal is met.
+ * it, which is still open work. Last, the person accepts the read-only list. That meets the goal, and the export they ask for is the next one.
  */
 export const goalPartLeftOut: Replay = {
   name: 'goal-part-left-out',
@@ -127,10 +128,11 @@ export const goalPartLeftOut: Replay = {
       },
       facts: {
         focus: 'a CSV export of the packing list',
-        goal: { ...GOAL, milestones: [TRIP_PAGE, { ...GUESTS_EDIT, state: 'done' }] },
-        pieces: [{ id: 'export', state: 'working', stands: 'download button left' }],
+        goalClear: EXPORT_GOAL,
+        goal: { ...EXPORT_GOAL, milestones: [] },
+        pieces: [{ id: 'export', state: 'working', stands: 'download button left', serves: 'some' }],
       },
-      targets: ['milestones-true', 'changes-move'],
+      targets: ['goal-when-clear', 'goal-only-when-clear', 'changes-move'],
     },
   ],
 }

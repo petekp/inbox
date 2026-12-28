@@ -46,7 +46,15 @@ export const STEP_RUNS = {
       'SERVES: CSV export | -',
       'DECIDED: The CSV export comes later',
     ].join('\n'),
-    'HEAD: CSV export | Adding an export of the packing list\nDONE: m2 | read-only is fine\nSET: s3 | working | download button left',
+    [
+      'DONE: m2 | read-only is fine',
+      'SET: s3 | working | download button left',
+      'HEAD: Packing list | Adding a CSV export',
+      'GOAL: Packing list exports as CSV | working CSV file ready: export started; queued Download works: button left',
+      'SERVES: s3 | CSV file ready',
+      'STEP: CSV file ready | agent | Finish the export | The file is written, then the agent adds the button',
+      'STEP: Download works | agent | Add the download button | The button comes after the file',
+    ].join('\n'),
   ],
   'built-not-in': [
     'DONE: s1 | draws every month | arrives with 3.6\nDONE: s2 | starts on your currency',
