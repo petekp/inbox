@@ -1,0 +1,10 @@
+use rowExit, rowFillEntry from "./motion.contract"
+
+// The gray of a row that opens or stops being open. The browser moves it along with the row's text, and fades it
+// without painting the row again. At rest the row's own color takes over.
+component RowFill
+  props
+    leaving: bool
+    reduced: bool
+  view
+    box position="absolute" top=0 right=0 bottom=0 left=0 z-index=-1 pointer-events="none" aria-hidden=true background-color="surface.selected" animation=(leaving ? rowExit(reduced) : rowFillEntry(reduced))

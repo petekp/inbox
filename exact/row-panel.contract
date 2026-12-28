@@ -35,13 +35,16 @@ component RowPanel
     onEdit: action
     onDiscard: action
     onCancel: action
+    onFieldLeft: action
     onSend: action
     onSelection: action
   derive context = panel.contextParts.filter(part => showContext)
+  // With the context shown, the title above this panel draws what the row holds up.
+  derive holdsUp = panel.holdsUpParts.filter(part => not showContext)
   view
     column position="relative" min-width=0 gap=0 padding-left=24 padding-bottom=controlReach() margin-bottom=-controlReach() animation=rowPanelEntry(reduced, opening, waits) -exact-exit-animation=rowExit(reduced)
-      TitleText(parts=panel.holdsUpParts, part="holdsUp", isFirst=true, color="ink.supporting", onSelection=onSelection)
-      TitleText(parts=context, part="context", isFirst=(panel.holdsUpParts.length == 0), color="ink.supporting", onSelection=onSelection)
+      TitleText(parts=holdsUp, part="holdsUp", isFirst=true, color="ink.supporting", onSelection=onSelection)
+      TitleText(parts=context, part="context", isFirst=(holdsUp.length == 0 and panel.holdsUpParts.length == 0), color="ink.supporting", onSelection=onSelection)
       if panel.detailParts.length > 0
         column color="ink.supporting" white-space="pre-line" padding-top=(panel.holdsUpParts.length > 0 or context.length > 0 ? 6 : 4)
           SelectableText(para="detail", parts=panel.detailParts, onSelection=onSelection)
@@ -55,7 +58,7 @@ component RowPanel
         column position="relative" padding-left=partStep("field", panel.hasTree) padding-top=8 -exact-exit-animation=rowExit(reduced)
           if panel.hasTree
             FieldBranch(above=8)
-          ReplyPane(discardLabel=discardLabel, hint=panel.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isHeld=(pending or guarded), isListGliding=isListGliding, arriving=replyArriving, waits=waits, holds=holds, message=replyMessage, tab=replyTab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+          ReplyPane(discardLabel=discardLabel, hint=panel.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isHeld=(pending or guarded), isListGliding=isListGliding, arriving=replyArriving, waits=waits, holds=holds, message=replyMessage, tab=replyTab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
       for a in panel.shownActions.filter(x => x.reason != "") key=a.key
         text a.reason selectionchange=onSelection(a.key) font-size=12 color="ink.muted" padding-left=partStep("result", panel.hasTree) padding-top=4
 

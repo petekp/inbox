@@ -26,6 +26,7 @@ component ReplyPane
     onEdit: action
     onDiscard: action
     onCancel: action
+    onFieldLeft: action
     onSend: action
   resource viewport = exactViewport() as shape Viewport
   resource page = exactPage() as shape Page
@@ -34,6 +35,13 @@ component ReplyPane
   // On iPhone, Exact scrolls this section to 8 points above the keyboard, where the list's fade would cover Send.
   derive fadeRoom = page.navigationType == "" ? scrollFadeBottom() - 8 : 0
   derive isButtonHeld = isHeld or isListGliding
+  derive isSendUnavailable = isButtonHeld or not canSend
+  action sendIfAvailable
+    if not isSendUnavailable
+      onSend()
+  action discardIfAvailable
+    if not isButtonHeld
+      onDiscard()
   action typedKey(k: string, event: KeyboardEvent)
     if not event.isComposing and k == "Escape"
       onCancel()
@@ -49,15 +57,15 @@ component ReplyPane
       if title != ""
         text title font-weight=600 color="ink.primary"
       PressGuard(answer=false, isText=false)
-        textarea autofocus id=replyFieldId(detached, tab) key=typedKey value=draft input=onEdit placeholder=hint aria-label=(goalReply ? "Goal" : hint) rows=3 width="100%" box-sizing="border-box" border-width=1 border-style="solid" border-color="border.input" border-radius=10 background-color="transparent" color="ink.primary" padding="8px 12px" font="inherit" font-size=fieldSize testId=`reply-${tab}`
+        textarea autofocus id=replyFieldId(detached, tab) key=typedKey blur=onFieldLeft value=draft input=onEdit placeholder=hint aria-label=(goalReply ? "Goal" : hint) rows=3 width="100%" box-sizing="border-box" border-width=1 border-style="solid" border-color="border.input" border-radius=10 background-color="transparent" color="ink.primary" padding="8px 12px" font="inherit" font-size=fieldSize testId=`reply-${tab}`
       row gap=8 align-items="center"
         PressGuard(answer=false, isText=false)
-          button press=onSend disabled=(isButtonHeld or not canSend) appearance="none" border-width=0 border-radius=14 background-color="ink.primary" padding="3px 14px" min-height=28 box-sizing="border-box" opacity=(canSend ? 1 : 0.4) testId=`send-${tab}`
+          button press=sendIfAvailable aria-disabled=isSendUnavailable appearance="none" border-width=0 border-radius=14 background-color="ink.primary" padding="3px 14px" min-height=28 box-sizing="border-box" opacity=(canSend ? 1 : 0.4) testId=`send-${tab}`
             :active
-              background-color=(isButtonHeld or not canSend ? "ink.primary" : "surface.primary-pressed")
+              background-color=(isSendUnavailable ? "ink.primary" : "surface.primary-pressed")
             ButtonLabel(label=submitLabel, icon="", color="ink.on-primary")
         PressGuard(answer=false, isText=false)
-          button press=onDiscard disabled=isButtonHeld appearance="none" border-width=0 background-color="transparent" padding=`4px ${textPillInset(1)}px` box-sizing="border-box" opacity=1 testId=`discard-${tab}`
+          button press=discardIfAvailable aria-disabled=isButtonHeld appearance="none" border-width=0 background-color="transparent" padding=`4px ${textPillInset(1)}px` box-sizing="border-box" opacity=1 testId=`discard-${tab}`
             :active
               background-color=(isButtonHeld ? "transparent" : "surface.pressed")
             ButtonLabel(label=discardLabel, icon="", color=quietLabelInk())

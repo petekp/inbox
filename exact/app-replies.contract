@@ -5,6 +5,8 @@ members App
   state savesGoal = false
   state goalSettles = false
   state continueSettles = false
+  state settlingKey = ""
+  state hasSettleWaited = false
   state barHidIn = ""
   derive isSaveUnconfirmed = receiptId != "" and receipt.id == receiptId and receipt.state == "unconfirmed"
   derive isGoalSending = submittedRow == "goal" and isSendOut and not isSaveUnconfirmed
@@ -22,12 +24,22 @@ members App
     after(1, forgetBarHid)
   action forgetBarHid
     barHidIn = ""
-  task pressSettled when (goalSettles or continueSettles) and not pending(inbox)
+  // A pressed button stays out until the list no longer offers it, or for a second when it still does.
+  derive isPressSettled = settlingKey != "" and (hasSettleWaited or not hostHasNotApplied)
+  task pressWaited when settlingKey != "" key=recoveredId
+    after(1000, stopWaiting)
+  action stopWaiting
+    hasSettleWaited = true
+  task pressSettled when (goalSettles or continueSettles or isPressSettled) and not pending(inbox)
     after(1, settlePress)
   action settlePress
     if not pending(inbox)
       goalSettles = false
       continueSettles = false
+      if isPressSettled and submittedKey == settlingKey and receiptId == "" and not pending(sent)
+        submittedKey = ""
+      if isPressSettled
+        settlingKey = ""
   derive queuedOnRow = recovery.session == selectedSession ? recovery.queued.filter(q => q.id != receiptId and q.draft == replyId) : []
   derive submittedReply = submittedDraft != "" and (receiptId != "" or pending(sent) or failed(sent)) ? [QueuedReply(id=receiptId, draft=submittedDraft, text=submittedText, revision=submittedRevision)] : []
   derive isDeliveryStuck = disconnected or mutationError != "" or (submittedSession == selectedSession and receiptId != "" and receiptError != "")
@@ -41,7 +53,7 @@ members App
   derive isReplyRowOpen = not replyRowSettles and ((nav.tab == "status" and statusOpenAsk == activeDraft.row) or (replyTabMatches and selected == activeDraft.row))
   derive replyVisible = replyOpen and ((replyIsDetached and (hasText(activeDraft) or apartReply == replyId)) or (replyIsGoal and nav.tab == "status") or isReplyRowOpen)
   derive replyIsClosed = matchingInbox and not replyIsGoal and (replyRowSettles or not hasOpenRow(inbox, activeDraft.row))
-  derive replyNotice = draftError != "" ? draftError : replyWaiting ? (activeDraft.row == "goal" ? "Saving goal…" : "Waiting for the agent…") : connectionLabel == "Reconnecting…" ? "Reconnecting… Your reply is kept." : disconnected ? "Reconnect to send. Your reply is kept." : replyIsClosed ? "This has closed. Copy your words to use them elsewhere, or discard them." : not replyAvailable ? "This item changed. Your draft is kept." : heldReply != "" and heldReply == replyId ? heldReplyWhy : ""
+  derive replyNotice = draftError != "" ? draftError : replyWaiting ? (activeDraft.row == "goal" ? "Saving goal…" : "Waiting for the agent…") : connectionLabel == "Reconnecting…" ? "Reconnecting… Your reply is kept." : disconnected ? "Reconnect to send. Your reply is kept." : replyIsClosed ? (replyIsDetached ? "This has closed. Copy your words to use them elsewhere, or discard them." : "") : not replyAvailable ? "This item changed. Your draft is kept." : heldReply != "" and heldReply == replyId ? heldReplyWhy : ""
   derive isWritingToSettledRow = replyOpen and matchingInbox and replyIsDetached and apartReply != replyId and draft.trim() != ""
   task replyRowSettled when isWritingToSettledRow
     after(1, keepReplyOpen)
@@ -50,6 +62,13 @@ members App
       apartReply = replyId
   action noteFocus(field: string)
     focusedField = field
+  // A field that is removed leaves its name here, so the field that takes its place gets the focus.
+  derive isFieldGone = not replyVisible and focusedField.startsWith("reply-")
+  task replyFieldClosed when isFieldGone
+    after(1, forgetField)
+  action forgetField
+    if isFieldGone
+      focusedField = ""
   derive replyField = replyFieldId(replyIsDetached or replyIsGoal, nav.tab)
   derive isFocusLeftBehind = replyVisible and not replyIsGoal and focusedField.startsWith("reply-") and focusedField != replyField
   task replyFieldMoved when isFocusLeftBehind
@@ -272,5 +291,6 @@ members App
       receiptId = ""
       submittedDraft = ""
       submittedText = ""
-      submittedKey = ""
+      settlingKey = submittedKey
+      hasSettleWaited = false
       refresh inbox

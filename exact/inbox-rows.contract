@@ -1,7 +1,8 @@
 use RowActions from "./row-actions.contract"
-use partStep, rowLayout, rowBgFade, rowEntry, rowExit, rowLeave, rowPanelEntry, rowSettledEntry, rowTitleEntry, rowTitleExit, textPillInset, centeredMarkLeft from "./motion.contract"
+use partStep, rowLayout, rowEntry, rowExit, rowLeave, rowPanelEntry, rowSettledEntry, rowTitleEntry, rowTitleExit, textPillInset, centeredMarkLeft from "./motion.contract"
+use RowFill from "./row-fill.contract"
 use ResultText from "./result-text.contract"
-use RowPanel from "./row-panel.contract"
+use RowPanel, TitleText from "./row-panel.contract"
 use InlineSpan, isGroupNew, isGroupWaiting, Row, VisualGroup, VisualRow from "./model.contract"
 use InlineText, ClampedInlineText from "./inline-text.contract"
 use MarkGlyph from "./mark-glyph.contract"
@@ -15,6 +16,15 @@ fn isRowOpen(row: VisualRow, replyRow: string): bool = row.row.state != "settled
 fn feedbackLine(row: VisualRow): string = row.localText != "" ? row.localText : row.isSending and row.row.state != "settled" ? "Sending…" : row.row.feedback
 
 fn hasResultBox(row: VisualRow): bool = feedbackLine(row) != "" or row.row.state == "settled" or ["opening", "closing", "settling"].includes(row.phase)
+
+component RowAge
+  props
+    age: string
+    waits: bool
+    reduced: bool
+  view
+    if age != ""
+      text age font-size=12 color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" padding-left=16 animation=rowSettledEntry(reduced, waits)
 
 component RowFeedback
   props
@@ -37,6 +47,7 @@ component InboxRows
     onEdit: action
     onDiscard: action
     onCancel: action
+    onFieldLeft: action
     onSend: action
     groups: VisualGroup[]
     holds: bool
@@ -108,12 +119,16 @@ component InboxRows
                     text part.text font-size=(compact ? 13 : 14) color=part.color white-space="nowrap"
               for a in g.actions key=a.label
                 ActionPill(label=(a.key == submittedKey and isSendingRow and a.pendingText != "" ? a.pendingText : a.label), icon=a.icon, emphasis=a.emphasis, compact=true, disabled=(a.disabled or disconnected or (a.key == submittedKey and isSendingRow)), held=pending, dimmed=(a.out or (a.key == submittedKey and isSendingRow)), testId=`group-action-${g.id}`, onPress=onChoose(a.key, false, g.id, g.title))
-            for r in g.rows key=r.id
-              column id=`${prefix}-row-${r.id}` press=pressRow(isRowOpen(r, replyRow), r.row.id, r.row.collapse, `${prefix}-select-${r.id}`) pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" gap=0 padding="6px 16px" background-color=(isRowOpen(r, replyRow) ? "surface.selected" : "transparent") transition=rowBgFade(reduced) overflow="hidden" animation=rowEntry(reduced, r.arriving, r.waits) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds) testId=`row-${r.row.id}`
+            for r in g.rows key=`${r.id}:${r.place}`
+              column id=`${prefix}-row-${r.id}` press=pressRow(isRowOpen(r, replyRow), r.row.id, r.row.collapse, `${prefix}-select-${r.id}`) pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" gap=0 padding="6px 16px" background-color=(isRowOpen(r, replyRow) and r.phase != "opening" ? "surface.selected" : "transparent") position="relative" z-index=0 overflow="hidden" animation=rowEntry(reduced, r.arriving, r.waits) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds) testId=`row-${r.row.id}`
                 :hover
                   box-shadow="none"
                 :active
                   background-color=(isRowOpen(r, replyRow) ? "surface.pressed" : "transparent")
+                if not reduced and r.hasPanel and not isRowOpen(r, replyRow) and (r.phase == "closing" or r.phase == "settling")
+                  RowFill(leaving=true, reduced=reduced)
+                if isRowOpen(r, replyRow) and r.phase == "opening"
+                  RowFill(leaving=false, reduced=reduced)
                 button id=`${prefix}-select-${r.id}` press=onToggle(r.row.id, r.row.collapse) appearance="none" background-color="transparent" border-width=0 padding=`0 ${textPillInset(1)}px` margin=`0 ${textPillInset(-1)}px` width=`calc(100% + ${textPillInset(2)}px)` box-sizing="border-box" text-align="left" border-radius=5 pointer-events=(isRowOpen(r, replyRow) ? "none" : "auto") aria-expanded=isRowOpen(r, replyRow) color="ink.primary" testId=`select-${r.row.id}` min-height=(compact ? 24 : 36)
                   :hover
                     background-color="transparent"
@@ -123,23 +138,28 @@ component InboxRows
                     column width=16 padding-top=(r.row.mark == "□" ? 4 : r.row.mark == "?" or r.row.mark == "!" ? 2 : 6) align-items="center"
                       if r.row.mark != "" or r.row.running
                         MarkGlyph(mark=r.row.mark, color=r.row.markColor, running=r.row.running, reduced=reduced, size=(r.row.mark == "□" ? 13 : 8))
+                    // Each title holds its own age, so a leaving title keeps its line breaks when the next one has no age.
                     column flex=1 min-width=0 gap=0
                       if isRowOpen(r, replyRow)
-                        column animation=rowTitleEntry(reduced, r.phase == "opening", false) -exact-exit-animation=rowTitleExit(reduced, false)
-                          ClampedInlineText(parts=r.row.titleParts, maxLines=0, bold=true)
+                        row align-items="start" animation=rowTitleEntry(reduced, r.phase == "opening", false) -exact-exit-animation=rowTitleExit(reduced, false)
+                          column flex=1 min-width=0
+                            ClampedInlineText(parts=r.row.titleParts, maxLines=0, bold=true)
+                            column animation=rowSettledEntry(reduced, r.leavesSettled and r.phase == "opening")
+                              TitleText(parts=r.row.holdsUpParts, part="holdsUp", isFirst=true, color="ink.supporting", onSelection=noteSelection)
+                          RowAge(age=r.row.age, waits=(r.leavesSettled and r.phase == "opening"), reduced=reduced)
                       else
-                        column animation=rowTitleEntry(reduced, false, r.phase == "closing" or r.phase == "settling") -exact-exit-animation=rowTitleExit(reduced, true)
-                          ClampedInlineText(parts=r.row.titleParts, maxLines=2, bold=false)
-                          if r.row.holdsUpParts.length > 0
-                            column color="ink.muted" animation=rowSettledEntry(reduced, r.phase == "closing")
-                              ClampedInlineText(parts=r.row.holdsUpParts, maxLines=1, bold=false)
-                    if r.row.age != ""
-                      text r.row.age font-size=12 color="ink.faint" font-variant-numeric="tabular-nums" white-space="nowrap" padding-left=8
+                        row align-items="start" animation=rowTitleEntry(reduced, false, r.hasPanel and (r.phase == "closing" or r.phase == "settling")) -exact-exit-animation=rowTitleExit(reduced, true)
+                          column flex=1 min-width=0
+                            ClampedInlineText(parts=r.row.titleParts, maxLines=2, bold=false)
+                            if r.row.holdsUpParts.length > 0
+                              column color="ink.muted" animation=rowSettledEntry(reduced, r.leavesSettled and r.phase == "closing")
+                                ClampedInlineText(parts=r.row.holdsUpParts, maxLines=1, bold=false)
+                          RowAge(age=r.row.age, waits=(r.leavesSettled and r.phase == "closing"), reduced=reduced)
                 // This box holds a leaving panel in place when the title above it changes height.
                 if isRowOpen(r, replyRow) or r.phase == "closing" or r.phase == "settling"
                   column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
                     if isRowOpen(r, replyRow)
-                      RowPanel(panel=r.row, opening=(r.phase != "open" and r.phase != "closing"), waits=r.waits, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=r.guarded, isListGliding=isListGliding, showContext=true, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.row.id), replyArriving=replyArriving, replyTab=(findings ? "findings" : "asks"), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend, onSelection=noteSelection)
+                      RowPanel(panel=r.row, opening=(r.phase != "open" and r.phase != "closing"), waits=r.waits, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=r.guarded, isListGliding=isListGliding, showContext=true, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.row.id), replyArriving=replyArriving, replyTab=(findings ? "findings" : "asks"), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
                 // This box holds a leaving result in place while the panel above it comes or goes.
                 if hasResultBox(r)
                   column position="relative" -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)

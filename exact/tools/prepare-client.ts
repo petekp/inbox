@@ -164,6 +164,7 @@ export async function prepareClient(): Promise<void> {
     `fn heldDim(held: bool): string = held ? "opacity ${ENTER_FADE_MS}ms ease-out 1000ms" : "none"`,
     `fn rowBgFade(still: bool): string = still ? "none" : "background-color ${LEAVE_FADE_MS}ms ease-out"`,
     `fn rowEntry(still: bool, arriving: bool, waits: bool): string = still or not arriving ? "none" : waits ? "inboxEnter ${ENTER_FADE_MS}ms ease-out ${LEAVE_FADE_MS + spaceOpenMs}ms both" : "inboxEnter ${ENTER_FADE_MS}ms ease-out ${spaceOpenMs}ms both"`,
+    `fn rowFillEntry(still: bool): string = still ? "none" : "fadeIn ${LEAVE_FADE_MS}ms ease-out"`,
     `fn rowExit(still: bool): string = still ? "none" : "inboxLeave ${LEAVE_FADE_MS}ms ease-out both"`,
     `fn rowLeave(still: bool): string = still ? "none" : "rowLeave ${LEAVE_FADE_MS}ms ease-out both"`,
     `fn endRoomClose(still: bool, holds: bool): string = still or holds ? "none" : "height ${layout}"`,

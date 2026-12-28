@@ -8,26 +8,38 @@ members App
   state restPartsHeight = 0
   state endRoom = 0
   state hasEndRoom = false
+  state isEndRoomClosed = false
   derive isWebPage = page.navigationType != ""
   derive restingPage = `${top(nav).id}:${nav.tab}`
-  derive keptPageHeight = isWebPage and holds and not hasEndRoom and restPage == restingPage ? restPageHeight : 0
+  derive isPageHeld = isWebPage and holds and restPage == restingPage
+  derive keptPageHeight = isPageHeld and not hasEndRoom ? restPageHeight : 0
   task pageRests when isWebPage and matchingInbox and not holds and not hasEndRoom key=`${restingPage}:${visualFrame.signature}:${partsKey}:${idsKey(activePlace.options)}:${viewport.width}`
     after(1, noteRestingPage)
   action noteRestingPage
     restPage = restingPage
     restPageHeight = frame(`content-${top(nav).id}-page`).height
     restPartsHeight = frame(`content-${top(nav).id}-parts`).height
-  task pageHeld when keptPageHeight > 0
+  task pageHeld when isPageHeld key=`${visualFrame.signature}:${partsKey}`
     after(1, keepEndRoom)
   action keepEndRoom
     let list = frame(`content-${top(nav).id}`)
     let rows = frame(`content-${top(nav).id}-page`)
     let lost = restPartsHeight - frame(`content-${top(nav).id}-parts`).height
     let below = rows.y + restPageHeight - list.y - list.height
-    endRoom = lost > below ? max(0, lost) : 0
-    hasEndRoom = true
-  task pageMoves when hasEndRoom and not holds
-    after(1, giveUpEndRoom)
+    if lost > below and lost > 0
+      endRoom = lost
+      hasEndRoom = true
+      isEndRoomClosed = false
+  // The room closes as the boxes start to move.
+  task pageMoves when endRoom > 0
+    after(120, giveUpEndRoom)
   action giveUpEndRoom
     endRoom = 0
+  task endRoomCloses when hasEndRoom and endRoom == 0 and not isEndRoomClosed
+    after(320, noteEndRoomClosed)
+  action noteEndRoomClosed
+    isEndRoomClosed = true
+  task endRoomGone when hasEndRoom and isEndRoomClosed and not holds
+    after(1, dropEndRoom)
+  action dropEndRoom
     hasEndRoom = false

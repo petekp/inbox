@@ -1,4 +1,4 @@
-use Inbox from "./model.contract"
+use Inbox, StatusAction from "./model.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionPill from "./action-button.contract"
 use GoalBarView from "./goal-bar.contract"
@@ -14,6 +14,7 @@ component StatusPane
     prefix: string
     reduced: bool
     onAction: action
+    onItem: action
     holds: bool
     openAsk: string
     opening: bool
@@ -43,8 +44,12 @@ component StatusPane
     onEdit: action
     onDiscard: action
     onCancel: action
+    onFieldLeft: action
     onSend: action
   derive readOnly = inbox.readOnly or not inbox.connected or isGoalSending
+  action pressHeading(a: StatusAction)
+    if not (a.disabled or pending or (a.key != "" and readOnly))
+      onItem(a)
   derive isEmptyStatus = not inbox.statusHasGoal and inbox.statusLabel == "" and inbox.statusRows.length == 0 and inbox.statusDetail != ""
   view
     if isEmptyStatus
@@ -56,7 +61,7 @@ component StatusPane
         if inbox.statusHeadingActions.length > 0
           row gap=8 padding-top=4
             for a in inbox.statusHeadingActions key=a.action
-              ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or (a.key != "" and readOnly)), held=pending, dimmed=false, testId=`status-empty-${a.action}`, onPress=onAction(a))
+              ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or (a.key != "" and readOnly)), held=pending, dimmed=false, testId=`status-empty-${a.action}`, onPress=onItem(a))
     else
       column gap=0 padding-top=2
         column padding="4px 16px 0 16px" gap=6
@@ -71,7 +76,7 @@ component StatusPane
                 for a, ai in inbox.statusHeadingActions key=a.action
                   if ai > 0
                     text "·" font-size=(compact ? 13 : 14) color="ink.faint"
-                  button press=onAction(a) disabled=(a.disabled or pending or (a.key != "" and readOnly)) appearance="none" border-width=0 background-color="transparent" padding=`2px ${textPillInset(1)}px` border-radius=5 box-sizing="border-box" opacity=(a.disabled or (a.key != "" and readOnly) ? 0.4 : 1)
+                  button press=pressHeading(a) aria-disabled=(a.disabled or pending or (a.key != "" and readOnly)) appearance="none" border-width=0 background-color="transparent" padding=`2px ${textPillInset(1)}px` border-radius=5 box-sizing="border-box" opacity=(a.disabled or (a.key != "" and readOnly) ? 0.4 : 1)
                     :hover
                       background-color="transparent"
                     :active
@@ -95,4 +100,4 @@ component StatusPane
             StatusSummary(summary=inbox.statusSummary, stop=inbox.statusStop, since=inbox.statusSince, isContinueOut=isContinueOut, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, holds=holds, onAction=onAction, onChoose=onChoose)
         column gap=0 -exact-layout-transition=rowLayout(reduced, holds)
           for s in inbox.statusRows key=s.id
-            StatusRowView(s=s, tinted=tintedRows.includes(s.id), prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, asks=(s.ask == "" ? [] : inbox.asks.filter(r => r.id == s.ask)), open=(s.ask != "" and s.ask == openAsk), holds=holds, opening=opening, waits=waits, optionsShown=optionsShown, guarded=guarded, isListGliding=isListGliding, session=session, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+            StatusRowView(s=s, tinted=tintedRows.includes(s.id), prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, onItem=onItem, asks=(s.ask == "" ? [] : inbox.asks.filter(r => r.id == s.ask)), open=(s.ask != "" and s.ask == openAsk), holds=holds, opening=opening, waits=waits, optionsShown=optionsShown, guarded=guarded, isListGliding=isListGliding, session=session, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
