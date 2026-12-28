@@ -10,7 +10,7 @@ From top to bottom, a project that needs the person has:
 
 1. Its name, with a › only when it has one session or coordinator to open.
 2. For each coordinator, and each session with no coordinator, the goal, with the goal bar at the end of the line. Pressing the goal lists the steps left. In a project with several, that list ends in the session's name with a ›, which opens its page. A goal with no steps left to list opens the page at once.
-3. The rows that wait on the person. A question or task has "Holds up:" and the step under its title. A permission or a stopped turn has no such line. A stopped turn names its session when the project has several.
+3. The rows that wait on the person. A row that holds up a known step has "Holds up:" and the step under its title. A stopped turn names its session when the project has several.
 4. A line for each step under way that no row holds up.
 
 A block of rows shows at most three, then "2 more", which opens the rest in place. A row the person just settled, one with an open reply and one whose press failed show past that limit, as today.
@@ -47,7 +47,7 @@ A new shared module in `core/view`, `projects-page.ts`, owns the rules below. It
 
 **Rows.** They are the questions, tasks, stopped turns and open dialogs, and each helper or coordinator that waits in its own terminal, from `blockedAgentsOf`. A helper with no session of its own is a row under the coordinator that started it.
 
-**What a row holds up.** A row of the session that has the goal names the steps in `asks[].steps`. A row of a session under it, at any depth, names the step of the helper that leads to it. `teamOf` in `core/view/steps-team.ts` has that rule for a coordinator's Status: it matches by terminal and leaves out a row from before the helper's work or after it. The two pages share it. With no match the row has no such line. A summary lists at most 12 helpers, finished ones dropped first, so a row under a 13th can lack the line.
+**What a row holds up.** A row of the session that has the goal names the steps in `asks[].steps`. A row of a session under it, at any depth, names the step of the helper that leads to it. `teamOf` in `core/view/steps-team.ts` has that rule for a coordinator's Status: it matches by terminal and leaves out a row from before the helper's work or after it. The two pages share it. A stopped turn, an open dialog and a waiting helper hold up a step this way too, so the row says why the bar marks that step. With no match the row has no such line. A summary lists at most 12 helpers, finished ones dropped first, so a row under a 13th can lack the line.
 
 **The bar.** It uses `GoalBar` and its colors from `core/view/goal-bar.ts`. A step is held while a question or task on the page holds it up, or while a helper whose step it is stopped or waits at a dialog. When the last such row closes, the segment goes back to its own color and the step's line appears.
 
@@ -55,7 +55,7 @@ A new shared module in `core/view`, `projects-page.ts`, owns the rules below. It
 
 **Quiet sessions.** In a project that needs the person, sessions with no open work are behind one line, "Quiet", which opens in place. A project that needs nothing is one line: a dot, its name, and what its busiest or latest session does now. It opens that session's page, or lists its sessions in place when it has several.
 
-**Order.** Projects with a stopped turn, a permission, an open dialog or a waiting helper come first, then those with questions, then tasks, then those that work, then the rest. The newest row breaks a tie. The page sorts only as the person comes to it. Until they come again, `keepsShownOrder` holds the order, and a project that needed them stays open after its last row closes, so Undo stays in reach.
+**Order.** Projects with a stopped turn, a permission, an open dialog or a waiting helper come first, then those with questions, then tasks, then PRs, then those that work, then the rest. The newest row breaks a tie. The page sorts only as the person comes to it. Until they come again, `keepsShownOrder` holds the order, and a project that needed them stays open after its last row closes, so Undo stays in reach.
 
 **Apps.** The app's name follows a goal only when the page's sessions run more than one app and the project has several goals.
 
@@ -63,8 +63,8 @@ A new shared module in `core/view`, `projects-page.ts`, owns the rules below. It
 
 ### What leaves the page
 
-- PRs and Finds. Each session's own page and each coordinator's page have them. A PR ready to merge becomes a row by the rule in [#1950](https://github.com/petekp/inbox/issues/1950): the agent asked, or a day has passed. That rule needs the time a PR became ready, which nothing saves yet, and it applies to every page with Asks. So it belongs to that issue. Its rows then show here with no change to this page. Until it lands, a PR with a conflict or a failed check shows on its session's page only, which is less than All shows today.
-- The groups of asks, Active, and the Quiet fold for the whole page.
+- Finds. Each session's own page and each coordinator's page have them.
+- PRs that wait on nobody, which those pages have too. A PR with a conflict, a failed check or open review comments stays, as one row under its project after the questions and tasks, with what today's row on All says and does. [#1950](https://github.com/petekp/inbox/issues/1950) replaces that row. A PR ready to merge becomes a row by the rule in [#1950](https://github.com/petekp/inbox/issues/1950): the agent asked, or a day has passed. That rule needs the time a PR became ready, which nothing saves yet, and it applies to every page with Asks. So it belongs to that issue. Its rows then show here with no change to this page.- The groups of asks, Active, and the Quiet fold for the whole page.
 
 A permission row still says where to answer. Allow and Deny are not part of this work.
 
