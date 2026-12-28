@@ -198,19 +198,20 @@ test('words typed on a choice stay on the page once the choice counts as seen', 
   expect(textsOf(await view(holding(id)))).toEqual([`${choice.what}.`])
 })
 
-test('a choice a later one turns around keeps its place while the person replies to it, and the page never shows both', async () => {
+test('a choice that turns around one the person is replying to shows beside it', async () => {
   const { host, choice, id, view, settle, look, decide } = await away(ACCEPTED, withNoAbsence)
   await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
   await decide('DECIDED: Glances stay out of photos')
-  expect(textsOf(await view())).toContain(`${choice.what}.`)
-  expect(textsOf(await view())).not.toContain('Glances stay out of photos.')
+  const sending = await view()
+  expect(textsOf(sending)).toEqual(expect.arrayContaining(['Glances stay out of photos.', `${choice.what}.`]))
+  expect(sending.steps.note?.decided.find(c => c.id === id)?.reply.result?.text).toBe('Sending: Keep the photos')
 
   await settle()
   await look()
   expect(textsOf(await view())).toEqual([])
 })
 
-test('a choice kept for an unsent reply, and made again since, lets newer choices leave once the person has seen them', async () => {
+test('a choice kept for an unsent reply, and turned around since, lets newer choices leave once the person has seen them', async () => {
   const { host, clock, choice, id, view, settle, look, decide } = await away(REJECTED, withNoAbsence)
   await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
   await settle()

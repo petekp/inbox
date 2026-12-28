@@ -25,7 +25,7 @@ export function personHere<S extends Watched>(s: S, at: number): S {
 
 /**
  * `s` with each choice the agent made alone counted as seen when it was made by `madeBy` and showed for `LOOK_MIN_MS`
- * before `endedAt`. One the page leaves out, since it says again a choice kept for the person's reply, counts too.
+ * before `endedAt`.
  */
 function choicesShown<S extends Watched>(s: S, endedAt: number, madeBy: number): S {
   const o = s.ledger.overview

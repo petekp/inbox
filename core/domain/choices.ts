@@ -18,17 +18,12 @@ export function standingChoices(decided: readonly Decision[]): Decision[] {
   return decided.filter((d, n) => !isSaidLater(d, n)).slice(-DECIDED_KEPT)
 }
 
-/** The choices a save keeps: those that stand, and those `held` names, which the person is replying to. */
+/**
+ * The choices a save keeps and the page can show: those that stand, and those `held` names, which the person is
+ * replying to. A held one shows beside a later one that turns it around.
+ */
 export function keptChoices(decided: readonly Decision[], held: ReadonlySet<string>): Decision[] {
   const standing = standingChoices(decided)
 
   return decided.filter(d => standing.includes(d) || held.has(choiceId(d)))
-}
-
-/** The choices the page can show: a held one in place of the later one that says it again. */
-export function shownChoices(decided: readonly Decision[], held: ReadonlySet<string>): Decision[] {
-  const replied = decided.filter(d => held.has(choiceId(d)))
-  const isHidden = (d: Decision) => !replied.includes(d) && replied.some(r => hasSameWords(r.what, d.what))
-
-  return keptChoices(decided, held).filter(d => !isHidden(d))
 }
