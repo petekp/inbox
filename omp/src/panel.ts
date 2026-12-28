@@ -9,7 +9,7 @@ import type { UnsavedResume } from '../../core/view/scoped-resume'
 import { shownTabs, isRowTab } from '../../core/view/tabs'
 import { bandCounts, bandIdleText, isStopOnCountLine, nothingMark } from '../../core/view/band'
 import { footerError } from '../../core/view/view'
-import { withReadFailed } from '../../core/view/session-view'
+import { withReadFailed } from '../../core/view/sync-state'
 import { stepsKeyRows, stepsSelected } from '../../core/view/steps-keys'
 import { noticeOf } from '../../core/view/ui-controller'
 import { shownTab } from '../../core/view/ui-controller-tabs'
@@ -313,7 +313,7 @@ export function tallestTabHeight(
 
 /** The screen before a read of the session failed, with its asks and findings marked unreadable. */
 export function withScreenReadFailed(screen: PanelScreen): PanelScreen {
-  return { ...screen, isReadFailed: true, view: withReadFailed(screen.view) }
+  return { ...screen, isReadFailed: true, view: { ...screen.view, sync: withReadFailed(screen.view.sync) } }
 }
 
 /** The band above the prompt: the counts, and under them why the last turn stopped, or that alone with nothing counted. */

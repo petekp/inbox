@@ -196,16 +196,6 @@ export function holdsOf(args: Record<string, unknown>): Holds {
   }
 }
 
-/**
- * The tab whose PRs a page that shows `tab` keeps read, as `isPrFetchDue` takes it. A page asks for its view while it
- * is hidden too, and then its last time away has no end, so a Status nobody can see keeps none.
- */
-export function followedTab(tab: ShownTab | null, { timesAway }: Pick<Holds, 'timesAway'>): ShownTab | null {
-  const isOutOfSight = timesAway?.at(-1)?.to === null
-
-  return tab === 'overview' && isOutOfSight ? null : tab
-}
-
 /** The tab the page says it shows, or null for anything that is not a tab. */
 export function shownTabOf(raw: unknown): ShownTab | null {
   return isShownTab(raw) ? raw : null

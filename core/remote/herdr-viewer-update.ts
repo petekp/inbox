@@ -2,19 +2,12 @@ import type { Session } from '../../types'
 import { lookReportedOn } from '../runtime/session-status'
 import { updateRemoteViewer } from '../runtime/remote-viewers'
 import type { RemoteViewerUpdate } from '../runtime/remote-viewers'
-import { refreshStatusPrs } from '../runtime/host-prs'
 import type { HerdrFileHost } from './herdr-app'
-
-/** What the host does while another look shows the session's Status: it follows the delegates, and the open PRs. */
-export async function applyStatusShown<S extends Session>(host: HerdrFileHost<S>): Promise<void> {
-  await host.checkDelegatesIfDue?.()
-  await refreshStatusPrs(host)
-}
 
 /**
  * Applies a viewer's heartbeat to the viewer store, which leaves the saved session alone. When a viewer stops showing
  * the Status, its look is counted as `lookReportedOn` counts it, and that is saved before the lease, so a failed save
- * leaves the heartbeat to be applied again. A viewer on the PRs tab makes the host read the session's PRs if they are due, and one on the Status does what `applyStatusShown` says.
+ * leaves the heartbeat to be applied again. A viewer on the PRs tab makes the host read the session's PRs if they are due, and one on the Status makes it ask Herdr about the session's delegates if a check is due.
  */
 export async function applyViewerUpdate<S extends Session>(
   host: HerdrFileHost<S>,
@@ -47,6 +40,6 @@ export async function applyViewerUpdate<S extends Session>(
     )
   }
   await host.viewers.update(current => updateRemoteViewer(current, file, now))
-  if (!viewer.released && viewer.tab === 'prs') await host.refreshPrsIfDue?.('prs')
-  if (!viewer.released && viewer.tab === 'overview') await applyStatusShown(host)
+  if (!viewer.released && viewer.tab === 'prs') await host.refreshPrsIfDue?.()
+  if (!viewer.released && viewer.tab === 'overview') await host.checkDelegatesIfDue?.()
 }

@@ -72,7 +72,7 @@ test('opening the panel finds gh signed out, and a later fetch that gh answers w
 
   w.execResults.set('gh', { code: 1, stderr: 'no pull requests found for branch "main"' })
   w.clock += 130_000
-  inbox.fetchPrsWhenDue(makeCtx(), 'prs')
+  inbox.fetchPrsWhenDue(makeCtx(), true)
   await settle()
   expect((await inbox.screen(makeCtx())).view.prs.gh).not.toEqual({ is: 'unavailable', why: 'gh-signed-out' })
 })
@@ -87,16 +87,16 @@ test('opening the panel finds gh and fetches PRs again only after the refresh in
   expect(ghCalls('pr')).toBe(1)
   expect((await inbox.screen(makeCtx())).isGhMissing).toBe(false)
 
-  inbox.fetchPrsWhenDue(makeCtx(), 'prs')
+  inbox.fetchPrsWhenDue(makeCtx(), true)
   await settle()
   expect(ghCalls('pr')).toBe(1)
 
   w.clock += 130_000
-  inbox.fetchPrsWhenDue(makeCtx(), null)
+  inbox.fetchPrsWhenDue(makeCtx(), false)
   await settle()
   expect(ghCalls('pr')).toBe(1)
 
-  inbox.fetchPrsWhenDue(makeCtx(), 'prs')
+  inbox.fetchPrsWhenDue(makeCtx(), true)
   await settle()
   expect(ghCalls('pr')).toBe(2)
   expect(ghCalls('--version')).toBe(1)
@@ -111,7 +111,7 @@ test('while gh is missing, a PR the session tracks but never read sends the show
     content: [{ type: 'text', text: 'https://github.com/acme/app/pull/12\n' }],
     isError: false,
   })
-  inbox.fetchPrsWhenDue(makeCtx(), 'prs')
+  inbox.fetchPrsWhenDue(makeCtx(), true)
   await settle()
   expect(state().ledger.prs).toEqual(['acme/app#12'])
   const looks = () => w.execCalls.filter(c => c.args[0] === '--version').length
@@ -119,7 +119,7 @@ test('while gh is missing, a PR the session tracks but never read sends the show
   expect(perLook).toBeGreaterThan(0)
   for (let n = 0; n < 40; n++) {
     w.clock += 15_000
-    inbox.fetchPrsWhenDue(makeCtx(), 'prs')
+    inbox.fetchPrsWhenDue(makeCtx(), true)
     await settle()
   }
   expect(looks() / perLook).toBeLessThanOrEqual(6)

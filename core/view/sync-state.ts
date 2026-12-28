@@ -1,6 +1,6 @@
 import type { CallRecord, Dialog, PrFetchFailure, PrView, Session } from '../../types'
 import { GH_TIMEOUT_MS } from '../domain/gh'
-import { ageOf, PR_POLL_MS, PR_SHARED_MS, PRS_REFRESH_MS } from '../domain/pr-fetch'
+import { PR_POLL_MS, PR_SHARED_MS, PRS_REFRESH_MS } from '../domain/pr-fetch'
 import { isStatusQuiet } from '../domain/status-freshness'
 
 /**
@@ -137,7 +137,13 @@ function ghSync(prViews: Session['prViews']): GhSync {
 function prSync(view: PrView, failure: PrFetchFailure | null | undefined, isFetching: boolean, now: number): PrSync {
   const readAt = view.fetchedAt ?? null
   const isFailedSince = failure != null && (readAt === null || failure.at > readAt)
-  const why = view.error ? 'error' : isFailedSince ? 'fetch-failed' : ageOf(readAt, now) >= PR_FRESH_MS ? 'old' : null
+  const why = view.error
+    ? 'error'
+    : isFailedSince
+      ? 'fetch-failed'
+      : readAt === null || now - readAt >= PR_FRESH_MS
+        ? 'old'
+        : null
   if (why === null) return FRESH
 
   return isFetching ? { is: 'checking' } : { is: 'stale', since: readAt, why }
@@ -161,4 +167,9 @@ export function viewSync(s: Session, now: number, inputs: SyncInputs): ViewSync 
     prs,
     openDialog: inputs.openDialog ?? null,
   }
+}
+
+/** The view's sync once the host could not read the saved inbox again, as omp learns after it drew the view. */
+export function withReadFailed(sync: ViewSync): ViewSync {
+  return { ...sync, ledger: { is: 'unavailable', why: 'read-failed' } }
 }

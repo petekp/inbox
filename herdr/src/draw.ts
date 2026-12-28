@@ -26,7 +26,6 @@ import { emptyTab, readingSessionsText, type NextTab } from '../../core/view/emp
 import { feedbackTone, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { earlierLineText } from '../../core/domain/earlier-answers'
 import { coordinatorSteps } from '../../core/view/session-view'
-import { withoutNothingNeeded } from '../../core/view/steps-left'
 import type { SessionView } from '../../core/view/session-view'
 import { shownGroups } from '../../core/view/shown-groups'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
@@ -88,8 +87,6 @@ export type LookScreen = {
   pressNote: { text: string; isError: boolean } | null
   /** The session's host stopped reading its presses, which every tab says at its top, or null. */
   pressReading: PressReadingScreen | null
-  /** Whether the session's machine has not answered since the view was read. */
-  isOutOfTouch: boolean
   /** The session as its host published it, which a coordinator's Status is built from again. */
   session: Session
   /** What the sessions it runs add to each tab, or null for a session that runs none. */
@@ -340,8 +337,7 @@ function withTeamSteps({ view, session, now, under }: LookScreen): SessionView {
 
 function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
   if (ui.tab === 'overview') {
-    const current = withTeamSteps(screen)
-    const shown = screen.isOutOfTouch ? { ...current, steps: withoutNothingNeeded(current.steps) } : current
+    const shown = withTeamSteps(screen)
     const goalField =
       ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null
     const unread = screen.under?.page.unreadSessions ?? 0

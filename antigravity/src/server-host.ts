@@ -21,8 +21,8 @@ import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { startLocalPress } from '../../core/remote/local-press'
 import { wakeAfterSettle } from '../../core/runtime/host-press'
 import type { PressOutcome } from '../../core/runtime/host-press'
-import { fetchPrs, prFetchTracker, type TabOnScreen } from '../../core/runtime/host-prs'
-import { viewedPrTab } from '../../core/runtime/remote-viewers'
+import { fetchPrs, prFetchTracker } from '../../core/runtime/host-prs'
+import { isPrsTabViewed } from '../../core/runtime/remote-viewers'
 import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import { NO_CONVERSATION_SCROLL, orderedKeys } from '../../core/runtime/session-host'
 import type { SessionHost } from '../../core/runtime/session-host'
@@ -223,7 +223,7 @@ export function agySessions(
           : e.kind === 'copy'
             ? copyToClipboard(e.text, run)
             : openTarget(run, e.target, s.root ?? '', deps.home),
-      refreshPrsIfDue: async tab => fetchPrsWhenDue(id, await store.read(), tab),
+      refreshPrsIfDue: async () => fetchPrsWhenDue(id, await store.read(), true),
       checkDelegatesIfDue: () => checkDelegatesWhenDue(id),
       refreshPrs: () => prFetches.fetchNow(id, () => fetchPrs(hostFor(id, 'existing'), true, true), true),
       fetchPrsInBackground: () => fetchPrsNow(id),
@@ -255,9 +255,9 @@ export function agySessions(
     work.track(prFetches.fetchNow(id, () => fetchPrs(hostFor(id, 'existing'), true)))
   }
 
-  function fetchPrsWhenDue(id: string, s: AgyState, tab: TabOnScreen): void {
+  function fetchPrsWhenDue(id: string, s: AgyState, isTabShown: boolean): void {
     const seen = { ...s, prViews: { ...s.prViews, isGhMissing } }
-    const fetching = prFetches.fetchWhenDue(id, seen, tab, () => fetchPrs(hostFor(id, 'existing'), true))
+    const fetching = prFetches.fetchWhenDue(id, seen, isTabShown, () => fetchPrs(hostFor(id, 'existing'), true))
     if (fetching) work.track(fetching)
   }
 
@@ -344,7 +344,7 @@ export function agySessions(
       desktopHost?.onSaved(id, s)
       const isTurnIdle = !s.presence.isTurnRunning && s.endedAt === null
       if (isTurnIdle) void desktopHost?.wakeInBackground(id)
-      fetchPrsWhenDue(id, s, s.shownTab === 'prs' ? 'prs' : null)
+      fetchPrsWhenDue(id, s, s.shownTab === 'prs')
       work.track(linkedPrs.heard(id))
       return
     }
@@ -353,7 +353,7 @@ export function agySessions(
     await deliveryOf(id).onSaved(s)
     const isTurnIdle = !s.presence.isTurnRunning && s.endedAt === null
     if (isTurnIdle) await wake(id)
-    fetchPrsWhenDue(id, s, viewedPrTab((await readViewers(dir, id)).leases, now()))
+    fetchPrsWhenDue(id, s, isPrsTabViewed((await readViewers(dir, id)).leases, now()))
     work.track(linkedPrs.heard(id))
   })
 

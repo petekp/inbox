@@ -5,23 +5,20 @@ import { NEW_HOLD_MS, TINT_MS } from '../core/view/arrivals'
 import { AWAY_MS, stepsAt } from '../core/domain/presence'
 import { withChild } from '../core/domain/status-children'
 import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
-import { CLAUDE_CODE } from '../core/domain/model-text'
-import { applied, endTurn, startTurn, turnEnded, turnStarted } from '../core/runtime/session-turns'
 import { demoSession } from '../core/view/demo'
-import { emptySession, upgradeSession } from '../core/view/session-files'
+import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { GOAL_KEYS_ID } from '../core/view/status-keys'
 import { CONTINUE_KEYS_ID, stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
 import { SETTLED_MS } from '../core/view/timing'
-import { NO_SYNC_INPUTS, PR_FRESH_MS } from '../core/view/sync-state'
-import type { Child, Milestone, PrView, Session, SessionStatus, Subject } from '../types'
+import { NO_SYNC_INPUTS } from '../core/view/sync-state'
+import type { Child, LastAction, Milestone, PrView, Session, SessionStatus, Subject, TurnEnd } from '../types'
 import { askItem } from './status-helpers'
 import { LOOK, openOn, read, send } from './ui-controller-helpers'
 
 const NOW = 1_800_000_000_000
 const LEFT = NOW - 2 * AWAY_MS
 const REF = 'acme/visor#31'
-const NO_CHANGE = { closed: [], added: [], helped: [], updated: [], asked: [], todos: [] }
 
 type Step = [name: string, status: Milestone['status']]
 
@@ -57,7 +54,6 @@ const sessionOf = (now: SessionStatus, then: SessionStatus | null = null): Sessi
       ...s.presence,
       turnsStarted: 2,
       turnsApplied: 2,
-      isDelegate: false,
       lastReplyAt: LEFT + 1000,
       lastHere,
     },
@@ -153,6 +149,22 @@ describe('the note of what changed', () => {
   })
 })
 
+const STOPPED_AND_WAITS = /^The work stopped at .+ and waits for you\.$/
+
+const ended = (s: Session, how: TurnEnd['how'] = 'finished'): Session => {
+  const { turnsStarted, lastReplyAt } = s.presence
+  if (lastReplyAt === null) throw new Error('the session has no reply')
+  return { ...s, presence: { ...s.presence, lastTurnEnd: { turn: turnsStarted, at: lastReplyAt, how } } }
+}
+
+const askedAbout = (s: Session, step: string): Session => {
+  const overview = s.ledger.overview && { ...s.ledger.overview, askSubjects: { i1: [step] } }
+  return { ...s, ledger: { ...s.ledger, overview, items: [askItem('i1')] } }
+}
+
+const summaryWith = (s: Session, inputs: Partial<typeof NO_SYNC_INPUTS> = {}) =>
+  sessionView(s, NOW, SETTLED_MS, undefined, undefined, undefined, { ...NO_SYNC_INPUTS, ...inputs }).steps.summary
+
 describe('what holds up a step no agent works on', () => {
   const held = (over: Partial<PrView>, status: Milestone['status'] = 'waits-on-other'): Session => {
     const demo = demoSession(NOW, 'Claude').prViews
@@ -186,7 +198,7 @@ describe('what holds up a step no agent works on', () => {
   }
   const summaryOf = (s: Session) => stepsOf(s).summary
 
-  test('a PR in the way shows on its row, and the summary neither repeats it nor says nothing is needed', () => {
+  test('a PR in the way shows on its row, and the summary does not repeat it', () => {
     const cases: [Session, string][] = [
       [held({ mergeable: 'CONFLICTING' }), 'conflicts with main'],
       [held({ mergeable: 'CONFLICTING' }, 'queued'), 'conflicts with main'],
@@ -237,112 +249,74 @@ describe('what holds up a step no agent works on', () => {
     expect(page.summary).toBeNull()
   })
 
-  test('a step nothing holds up reads as one nobody moves', () => {
-    expect(summaryOf(sessionOf(statusOf([['Publish', 'queued']])))).toBe(
-      'Nothing needs you now. Nothing is moving on the goal.',
-    )
+  test('a goal nothing visibly moves, with nothing asked, gets no sentence', () => {
+    expect(summaryOf(ended(sessionOf(statusOf([['Publish', 'queued']]))))).toBeNull()
   })
 
-  test('a running turn, and an ask that holds up the step, say what happens instead', () => {
+  test("a running turn, the agent's own dialog and a step that waits on the person each say what is known", () => {
     const s = held({ mergeable: 'CONFLICTING' })
     const running = { ...s, presence: { ...s.presence, isTurnRunning: true, turnsStarted: 3 } }
     expect(summaryOf(running)).toBe('The agent is working.')
-    const overview = s.ledger.overview && { ...s.ledger.overview, askSubjects: { i1: ['m2'] } }
-    const asked = { ...s, ledger: { ...s.ledger, overview, items: [askItem('i1')] } }
-    expect(summaryOf(asked)).toBe('The work waits for you.')
+    expect(summaryOf(ended(askedAbout(s, 'm2')))).toMatch(STOPPED_AND_WAITS)
+    for (const x of [s, running, emptySession()]) {
+      expect(summaryWith(x, { openDialog: 'permission' })).toBe('The agent waits for your permission.')
+      expect(summaryWith(x, { openDialog: 'question' })).toBe('The agent waits for your answer.')
+    }
   })
 })
 
-describe('"Nothing needs you now" shows only while the page knows that nothing does', () => {
-  const idle = sessionOf(statusOf([['Publish', 'queued']]))
-  const PROMISE = 'Nothing needs you now.'
-  const summaryWith = (s: Session, inputs: Partial<typeof NO_SYNC_INPUTS> = {}) =>
-    sessionView(s, NOW, SETTLED_MS, undefined, undefined, undefined, { ...NO_SYNC_INPUTS, ...inputs }).steps.summary
+describe('the summary says that the work stopped only once every end was reported', () => {
+  const asked = askedAbout(sessionOf(statusOf([['Publish', 'queued']])), 'm1')
+  const withHelper = (s: Session, endedAt: number | null, delegateState: Child['delegateState']): Session => {
+    const child = { kind: 'delegate', ref: 'pane-2', name: 'Docs', startedAt: LEFT, lastActivityAt: LEFT } as const
+    const overview = withChild(s.ledger.overview, { ...child, endedAt, delegateState }, NOW)
+    return { ...s, ledger: { ...s.ledger, overview } }
+  }
+  const stop = { kind: 'api-error', apiError: null, detail: 'server_error', resets: null, at: NOW - 1000 } as const
+  const NOTHING_MOVES = 'Nothing moves until you tell it to continue.'
 
-  test('with all read and nothing open it does', () => {
-    expect(summaryWith(idle)).toContain(PROMISE)
+  test('a turn whose end was not saved, was cancelled, or can no longer be read leaves it out', () => {
+    expect(summaryWith(ended(asked))).toMatch(STOPPED_AND_WAITS)
+    expect(summaryWith(asked)).toBeNull()
+    expect(summaryWith(ended(asked, 'cancelled'))).toBeNull()
+    const running = { ...asked, presence: { ...asked.presence, isTurnRunning: true, turnsStarted: 3 } }
+    expect(summaryWith(ended(running), { turnReadFailedAt: NOW - 1000 })).toBeNull()
   })
 
-  test("the agent's own dialog is named instead, also with no goal and during a turn", () => {
-    const running = { ...idle, presence: { ...idle.presence, isTurnRunning: true, turnsStarted: 3 } }
-    for (const s of [idle, running, emptySession()]) {
-      expect(summaryWith(s, { openDialog: 'permission' })).toBe('The agent waits for your permission.')
-      expect(summaryWith(s, { openDialog: 'question' })).toBe('The agent waits for your answer.')
-    }
+  test('a delegate that only looks idle leaves it out, and one that ended does not', () => {
+    expect(summaryWith(withHelper(ended(asked), null, null))).toBeNull()
+    expect(summaryWith(withHelper(ended(asked), NOW - 1000, 'finished'))).toMatch(STOPPED_AND_WAITS)
   })
 
-  test('an update that failed, is behind, or could not be read leaves it out', () => {
-    const failed: Session = { ...idle, overviewFailure: { at: NOW - 1000, error: 'overloaded' } as never }
-    const behind = { ...idle, presence: { ...idle.presence, ledgerState: 'behind' as const } }
-    for (const summary of [summaryWith(failed), summaryWith(behind), summaryWith(idle, { isReadFailed: true })])
-      expect(summary ?? '').not.toContain(PROMISE)
+  test('a stopped agent says that nothing moves only while no delegate may still work', () => {
+    const stopped = { ...ended(asked, 'failed'), stop }
+    expect(summaryWith(stopped)).toContain(NOTHING_MOVES)
+    const beside = summaryWith(withHelper(stopped, null, null))
+    expect(beside).toContain('The agent stopped at')
+    expect(beside).not.toContain(NOTHING_MOVES)
   })
+})
 
-  test('a reply leaves it out from the moment its turn ends until the inbox model has read it', () => {
-    const running = turnStarted(startTurn(idle), NOW - 60_000)
-    const turnOver = turnEnded(running, NOW - 5000)
-    const waiting = endTurn(CLAUDE_CODE, turnOver, 'Delete the old table?', false)
-    const beingRead = { ...waiting, presence: { ...waiting.presence, isUpdating: true } }
-    const failedOnce = applied(waiting, null, NOW, NOW, false)
-    for (const unread of [turnOver, waiting, beingRead, failedOnce])
-      expect(summaryWith(unread) ?? '').not.toContain(PROMISE)
-
-    const nextTurn = endTurn(CLAUDE_CODE, startTurn(failedOnce), 'The table stays.', false)
-    const readOne = applied(nextTurn, NO_CHANGE, NOW, NOW, false)
-    expect(summaryWith(readOne) ?? '').not.toContain(PROMISE)
-    expect(summaryWith(applied(readOne, NO_CHANGE, NOW, NOW, false))).toContain(PROMISE)
+test('the agent has an answer pressed in the inbox once its message arrived', () => {
+  const s = sessionOf(statusOf([['Publish', 'queued']]))
+  const at = NOW - 1000
+  const answeredWith = (delivery: LastAction['delivery']): Session => ({
+    ...s,
+    ledger: {
+      ...s.ledger,
+      closed: [{ id: 'i1', kind: 'question', ask: 'Which?', how: 'answered', outcome: 'Blue', at }],
+    },
+    lastActions: { i1: { kind: 'mark', action: 'answer', text: 'Blue', at, delivery } },
   })
-
-  test('a PR read too long ago leaves it out, and a merged one does not', () => {
-    const { prViews } = demoSession(NOW, 'Claude')
-    const open = Object.values(prViews.views)[0]
-    if (!open) throw new Error('the demo has no PR')
-    const withPr = (changes: Partial<PrView>): Session => ({
-      ...idle,
-      ledger: { ...idle.ledger, prs: [REF] },
-      prViews: {
-        ...idle.prViews,
-        views: { [REF]: { ...open, ref: REF, mergeable: 'MERGEABLE', checks: [], threads: [], ...changes } },
-      },
-    })
-    const readAt = NOW - PR_FRESH_MS
-    expect(summaryWith(withPr({ fetchedAt: readAt + 1 }))).toContain(PROMISE)
-    expect(summaryWith(withPr({ fetchedAt: readAt })) ?? '').not.toContain(PROMISE)
-    expect(summaryWith(withPr({ fetchedAt: readAt, state: 'MERGED' }))).toContain(PROMISE)
-  })
-
-  test('a session that has a delegate, also one that finished, leaves it out', () => {
-    const child = { ref: 'pane-2', name: 'Docs', startedAt: LEFT, lastActivityAt: LEFT } as const
-    const withHelper = (changes: Pick<Child, 'kind' | 'endedAt'> & Partial<Child>) =>
-      sessionOf(withChild(statusOf([['Publish', 'queued']]), { ...child, ...changes }, NOW))
-    for (const delegate of [
-      { kind: 'delegate', endedAt: null, delegateState: 'working' },
-      { kind: 'delegate', endedAt: NOW - 1000, delegateState: 'finished' },
-    ] as const)
-      expect(summaryWith(withHelper(delegate)) ?? '').not.toContain(PROMISE)
-    expect(summaryWith(withHelper({ kind: 'subagent', endedAt: NOW - 1000 }))).toContain(PROMISE)
-  })
-
-  test('a delegate leaves it out once an update knows it is one, and so does a session an older Inbox saved until its next update', () => {
-    const waiting = endTurn(CLAUDE_CODE, startTurn(idle), 'Delete the old table?', false)
-    expect(summaryWith(applied(waiting, NO_CHANGE, NOW, NOW, true)) ?? '').not.toContain(PROMISE)
-
-    const { isDelegate: _, ...presence } = idle.presence
-    const older = upgradeSession({ ...idle, presence })
-    expect(summaryWith(older) ?? '').not.toContain(PROMISE)
-    const replied = endTurn(CLAUDE_CODE, startTurn(older), 'Done.', false)
-    expect(summaryWith(applied(replied, NO_CHANGE, NOW, NOW, false))).toContain(PROMISE)
-  })
-
-  test('a PR that waits on the person leaves it out, whether or not a turn runs', () => {
-    const { prViews } = demoSession(NOW, 'Claude')
-    const s = { ...idle, prViews }
-    const running = { ...s, presence: { ...s.presence, isTurnRunning: true, turnsStarted: 3 } }
-    for (const x of [s, running]) {
-      expect(sessionView(x, NOW, SETTLED_MS).prs.count).toBeGreaterThan(0)
-      expect(summaryWith(x) ?? '').not.toContain(PROMISE)
-    }
-  })
+  const message = 'Blue'
+  for (const delivery of [
+    { state: 'held', message, until: NOW + 1000, by: null },
+    { state: 'queued', message },
+    { state: 'unconfirmed', message },
+    { state: 'failed', reason: 'gone' },
+  ] as const)
+    expect(stepsOf(answeredWith(delivery)).summary).toBeNull()
+  expect(stepsOf(answeredWith({ state: 'arrived' })).summary).toBe('The agent has your answer.')
 })
 
 describe('what the summary leaves to the page', () => {
@@ -354,7 +328,7 @@ describe('what the summary leaves to the page', () => {
   test('it counts no steps and does not name the one that shows "Agent" beside it', () => {
     const page = sessionView(at(START, true), NOW, SETTLED_MS).steps
     expect(page.steps.find(x => x.name === 'Test the upgrade')?.owner?.text).toBe('Agent')
-    expect(page.summary).toBe('Nothing needs you now.')
+    expect(page.summary).toBeNull()
   })
 
   test('it names the work under way behind a fold', () => {
@@ -372,7 +346,7 @@ describe('what the summary leaves to the page', () => {
     } as const
     const overview: SessionStatus = { ...o, subjects: [{ ...x, createdAt: NOW, changedAt: NOW, closedAt: null }] }
     const page = stepsOf({ ...s, ledger: { ...s.ledger, overview } })
-    expect(page.summary).toBe('Nothing needs you now. The agent is on “Fix the site”.')
+    expect(page.summary).toBe('The agent is on “Fix the site”.')
   })
 
   test('with nothing left to say it is null', () => {

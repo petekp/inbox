@@ -304,8 +304,6 @@ export type Session = {
     failedAttempts: number
     /** The last catch-up could not read the conversation. The next update tries again, and a catch-up that reads it clears this. */
     isConversationUnreadable: boolean
-    /** Whether the session was a delegate at the last inbox update, which then added none of its asks. Missing until an update looked. */
-    isDelegate?: boolean
     isUpdating: boolean
     /** Whether the main agent's turn runs. A subagent's turn does not set it. */
     isTurnRunning: boolean

@@ -474,7 +474,6 @@ export function applied<S extends Session>(
       hasDroppedReply,
       failedAttempts: isCurrent ? 0 : failedAttempts,
       isConversationUnreadable: isCurrent ? false : s.presence.isConversationUnreadable,
-      isDelegate,
       turnsApplied: Math.max(s.presence.turnsApplied, next.turnsStarted),
     },
   })

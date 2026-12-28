@@ -279,7 +279,7 @@ for (const [why, answer] of [
     const start = { ...base, ledger: { ...base.ledger, prs: ['acme/app#1'] } }
     const run = async (args: string[]) => (args[1] === 'rate_limit' ? { ...UNREACHABLE, stderr: 'HTTP 500' } : answer)
     const { host, state } = hostOf(run, start, () => NOW)
-    const isDue = () => isPrFetchDue(state(), NOW, NOW + 15_000, 'prs')
+    const isDue = () => isPrFetchDue(state(), NOW, NOW + 15_000, true)
 
     await fetchPrs(host, false)
     expect(isDue()).toBe(false)

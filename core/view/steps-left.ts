@@ -15,15 +15,15 @@ import { askRows, childRow, childrenOf, isChildWorking, partRows, textBeyondName
 import type { ListContext, StatusAskRow } from './status-page-parts'
 import { emptySession } from './session-files'
 import { isFinishedMilestone } from './status-work-folds'
-import { holdOf, isNamedLikeStep, linksOfWork, servingOf, stepLinks, waitingWorkOf } from './steps-holds'
+import { holdText, isNamedLikeStep, linksOfWork, servingOf, stepLinks, waitingWorkOf } from './steps-holds'
 import type { Work } from './steps-holds'
-import type { StepsKnown } from './steps-known'
 import { stepsNote } from './steps-note'
 import type { StepsNote } from './steps-note'
-import { stepsSummary, stoppedOf, summaryOutOfTouch } from './steps-summary'
+import { stepsSummary, stoppedOf } from './steps-summary'
 import type { StepsStop } from './steps-summary'
 import { withTeam } from './steps-team'
 import type { StepsTeam, TeamNeed } from './steps-team'
+import type { ViewSync } from './sync-state'
 
 /** Who has a step: the person, in the tone of the ask that waits on them, or the agent. */
 export type StepOwner = { text: 'You' | 'Agent'; tone: 'needsYou' | 'tasks' | null }
@@ -307,12 +307,15 @@ const looseNeeds = (needs: readonly TeamNeed[], work: Work, isGoalOpen: boolean)
 const isRunningWork = (row: StatusRow): row is Extract<StatusRow, { kind: 'subject' }> =>
   row.kind === 'subject' && row.isRunning
 
+/** What the page reads of how current the session's sources are. */
+type StepsSync = Pick<ViewSync, 'turn' | 'openDialog'>
+
 /** The page of session `s`. `team` is what the sessions it runs hold, on a coordinator's own page. */
 export function stepsPage(
   s: Session,
   now: number,
   targets: LinkTargets,
-  known: StepsKnown,
+  sync: StepsSync,
   team: StepsTeam | null = null,
 ): StepsPage {
   const needs = team?.needs ?? []
@@ -321,7 +324,8 @@ export function stepsPage(
   const saved = linked !== null && team !== null ? withTeam(linked, team) : linked
   const o = saved ?? EMPTY_SESSION_STATUS
   const { items } = s.ledger
-  const isTurnRunning = s.presence.isTurnRunning && known.isTurnFresh
+  const isTurnKnown = sync.turn.is === 'fresh'
+  const isTurnRunning = s.presence.isTurnRunning && isTurnKnown
   const { goal } = goalPage(saved, items, isTurnRunning)
   const isGoalOpen = goal !== null && !goal.isMet
   const work: Work = { o, items, now, targets, isTurnRunning }
@@ -381,7 +385,7 @@ export function stepsPage(
     sessions,
   )
   const working = o.children.filter(c => isChildRunning(c, now) && isChildWorking(c))
-  const isAnythingRunning = isTurnRunning || working.length + sessions.length > 0
+  const isEveryHelperEnded = o.children.every(c => c.endedAt !== null) && team?.mayRunSessions !== true
   const isGoalWorkRunning =
     isTurnRunning || sessions.length > 0 || working.some(c => o.serves[c.subjectId ?? ''] !== 'none')
   const otherRows = other === null ? [] : [...other.rows, ...other.folds.flatMap(f => f.rows)]
@@ -395,9 +399,9 @@ export function stepsPage(
       goal: goal && { isMet: goal.isMet, hasSteps: all.some(m => m.place !== 'dropped') },
       isPersonNeeded: items.length + needs.length + waitingDelegates.length > 0,
       stop,
-      isAnythingRunning,
+      isAllWorkEnded: isTurnKnown && !isTurnRunning && isEveryHelperEnded,
       isGoalWorkRunning,
-      hold: holdOf(
+      hold: holdText(
         openSteps.map(({ m }) => m),
         work,
       ),
@@ -406,8 +410,7 @@ export function stepsPage(
       runningUnseen:
         steps.find(x => x.isRunning)?.name ?? (otherRunning.length === 1 ? (otherRunning[0]?.name ?? null) : null),
       isStepHeld: stepOfAsk.size > 0 || outsideNeeds.length < needs.length,
-      isNothingNeeded: known.isNothingNeeded,
-      openDialog: known.openDialog,
+      openDialog: sync.openDialog,
     }),
     stop,
     note: absence && saved ? stepsNote(saved, absence, now) : null,
@@ -421,17 +424,11 @@ export function stepsPage(
   }
 }
 
-/** `page` once its look lost touch with the session, so something may need the person that it can't show. */
-export const withoutNothingNeeded = (page: StepsPage): StepsPage => ({
-  ...page,
-  summary: summaryOutOfTouch(page.summary),
-})
-
-const NOTHING_KNOWN: StepsKnown = { isTurnFresh: false, openDialog: null, isNothingNeeded: false }
+const NO_TURN: StepsSync = { turn: { is: 'fresh' }, openDialog: null }
 
 /** What the sessions a coordinator runs hold, for its page while its own Status can't be read. */
 export function teamParts(team: StepsTeam): Pick<StepsPage, 'needsYou' | 'other'> {
-  const { needsYou, other } = stepsPage(emptySession(), 0, NO_LINK_TARGETS, NOTHING_KNOWN, team)
+  const { needsYou, other } = stepsPage(emptySession(), 0, NO_LINK_TARGETS, NO_TURN, team)
 
   return { needsYou, other }
 }

@@ -6,7 +6,6 @@ import { linksOf, subjectLinksOf } from './status-links'
 import type { LinkTargets, StatusLink } from './status-links'
 import { withStatusOfWork } from './status-milestone-mark'
 import { textBeyondName } from './status-page-parts'
-import type { StepHold } from './steps-summary'
 
 /** The Status with what its steps are drawn from. */
 export type Work = {
@@ -55,13 +54,13 @@ export function waitingWorkOf(m: Milestone, work: Work): Subject[] {
 /** Whether work `x` has the name of its step, whose row then stands for both. */
 export const isNamedLikeStep = (m: Milestone, x: Subject): boolean => textBeyondName(m.name, x.name) === null
 
-/** What holds up the first step that waits on a PR or on someone else. */
-export function holdOf(openSteps: readonly Milestone[], work: Work): StepHold | null {
+/** Names the first step that waits on someone else. Null with none, or once a row under a step says what it waits on. */
+export function holdText(openSteps: readonly Milestone[], work: Work): string | null {
   for (const m of openSteps) {
     const hasPr = stepLinks(m, work).some(link => link.to.tab === 'prs')
     const isWaitNamed = waitingWorkOf(m, work).some(x => !isNamedLikeStep(m, x))
-    if (hasPr || isWaitNamed) return { text: null }
-    if (withStatusOfWork(m, work.o).status === 'waits-on-other') return { text: `“${m.name}” waits on someone else.` }
+    if (hasPr || isWaitNamed) return null
+    if (withStatusOfWork(m, work.o).status === 'waits-on-other') return `“${m.name}” waits on someone else.`
   }
 
   return null
