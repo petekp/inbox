@@ -19,8 +19,8 @@ function previewTarget(text: string): string | null {
 }
 
 /**
- * Each option's preview from a record's `previews`, which lists one for each option in the order of `options`. An empty
- * entry gives that option none. `isAnyLeftOut` says an entry was neither an absolute file path nor an https link.
+ * Each option's preview from a record's `previews`, which lists one for each option in the order of `options`. For a
+ * question with points, `options` are the points' names. An empty entry gives that option none. `isAnyLeftOut` says an entry was neither an absolute file path nor an https link.
  */
 export function previewsOf(
   input: Record<string, unknown>,
@@ -39,9 +39,10 @@ export function previewsOf(
   }
 }
 
-/** What a record's answer says when some of its `previews` were left out. */
-export function previewsLeftOutText(input: Record<string, unknown>, options: string[]): string {
-  return previewsOf(input, options).isAnyLeftOut
+/** What a record's answer says when some of its `previews`, one for each of `choices`, the question's options or
+ * points, were left out. */
+export function previewsLeftOutText(input: Record<string, unknown>, choices: string[]): string {
+  return previewsOf(input, choices).isAnyLeftOut
     ? ' Some previews were not an absolute file path or an https link, so they are left out.'
     : ''
 }

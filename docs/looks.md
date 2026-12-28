@@ -52,6 +52,7 @@ Change a rule in its owner. Do not change it in a reader.
 - [A page of several sessions](looks/owners-several-sessions.md)
 - [Rows, presses and feedback](looks/owners-rows-and-feedback.md)
 - [A question's parts on its row](looks/owners-question-rows.md)
+- [A question's points](looks/owners-question-points.md)
 - [Rows: folds, keys, marks, and where Cancel and Undo go](looks/owners-rows-folds-and-keys.md)
 - [Presses: their messages, status and reducer](looks/owners-presses.md)
 - [The Status page](looks/owners-status.md)

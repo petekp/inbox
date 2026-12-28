@@ -4,6 +4,13 @@ export function words(text: string): string[] {
   return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
 }
 
+/** Whether two texts are the same but for case, outer spaces and the form of their characters. */
+export function sameText(a: string, b: string): boolean {
+  const folded = (text: string) => text.normalize('NFKC').trim().toLowerCase()
+
+  return folded(a) === folded(b)
+}
+
 export const FILLER = new Set([
   'the',
   'and',

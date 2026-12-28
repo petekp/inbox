@@ -8,6 +8,7 @@ import { settledRepeatOf } from '../domain/ledger-update'
 import type { Host } from '../domain/model-text'
 import { previewsLeftOutText } from '../domain/option-previews'
 import { commandStepProblem, missingText } from '../domain/question-checks'
+import { choicesOf } from '../domain/question-points'
 import {
   fieldList,
   ignoredText,
@@ -141,7 +142,7 @@ function itemRecord(
   item: Item,
   { raw, now, fields, foundPaths, below, unsent }: ByIdCall,
 ): { refusal: string } | { value: Item; changed: string[]; leftOut: string; notes: string } {
-  const read = readRecordInput(raw, item, foundPaths)
+  const read = readRecordInput(raw, item, foundPaths, fields)
   const ignored = ignoredText(read.ignored)
   if (read.problems.length > 0) return { refusal: refusalText(read.problems) + ignored }
   const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now)
@@ -152,7 +153,7 @@ function itemRecord(
   if (refusal) return { refusal: refusal + ignored }
   const leftOut =
     stepsLeftOutText(u.value.kind, read.steps) +
-    (u.value.kind === 'question' ? previewsLeftOutText(read.input, u.value.options) : '') +
+    (u.value.kind === 'question' ? previewsLeftOutText(read.input, choicesOf(u.value)) : '') +
     ignored
   const whyDropped = u.isWhyDropped ? ' Its old why was dropped, since it was for the old rec.' : ''
   const kindDropped =
