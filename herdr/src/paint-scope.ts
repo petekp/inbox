@@ -1,4 +1,5 @@
 import type { Context, Element, FocusHandle } from 'gpui-kit'
+import { ROW_COPY } from '../../core/view/rows'
 import { newRowsOf } from '../../core/view/ui-controller-tabs'
 import { selectedIn, type Block, type Button } from './blocks'
 import { takesSizes } from './box-heights'
@@ -31,7 +32,7 @@ import { spacedRows } from './paint-space'
 import type { PaintEnv } from './paint-env'
 import { CARD_EDGE, EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
 import type { Paint } from './paint-theme'
-import { FIELD_LOST, bannersOf, terminalNotes } from './pane-notes'
+import { bannersOf, terminalNotes } from './pane-notes'
 import type { PanePages } from './pane-pages'
 import type { Page, PageRow, PageWork, PaneSteps } from './paint-steps'
 import type { PaneSight } from './pane-sight'
@@ -231,15 +232,16 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       {
         bar,
         isHelpShown,
-        onBack: on => host.movePage(place, to => to.back(inputCx(on)), inputCx(on)),
+        onBack: (page, on) => host.movePage(place, to => to.back(inputCx(on), page), inputCx(on)),
         onHelp: on => host.movePage(place, to => to.toggleHelp(inputCx(on)), inputCx(on)),
         onGo: otherTerminal !== null && !isHelpShown ? () => host.focusTerminal(otherTerminal) : null,
+        onHere: (key, on) => host.movePage(place, to => to.openHere(key, inputCx(on)), inputCx(on)),
       },
       topPaint(),
     ),
     tabs,
     banners: bannersOf(inbox?.banners ?? [], refusal),
-    note: host.isFieldLost ? FIELD_LOST : (inbox?.trimmedNote ?? null),
+    note: host.isFieldLost ? ROW_COPY.fieldLost : (inbox?.trimmedNote ?? null),
   })
   const showed = (shownCx: Context) => {
     host.look.status = status

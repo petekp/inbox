@@ -14,6 +14,7 @@ import type { ShownTab } from '../../core/view/tabs'
 import type { RowFrom } from '../../core/view/scoped-from'
 import type { Connector, RowPart } from '../../core/view/row-parts'
 import { drawnSpans } from '../../core/view/inline'
+import { withWholeFlags } from '../../core/domain/text'
 import type { CardBlock, CardEndBlock, CardMoreBlock, UnderwayBlock } from './card-block'
 import type { NoteBlock } from './note-block'
 import type { SinceBlock } from './since-block'
@@ -106,8 +107,8 @@ export const button = (
 
 export const GO_THERE = 'Go there'
 
-/** The name the way back gives All. */
-export const BACK_TO_ALL = 'All'
+/** All's name in the bar of a page under it. */
+export const LEVEL_ALL = 'All'
 
 /** Go there, when a plan gives its `sessionKey`, as the first button of the row or line `id`. */
 export const sessionButtons = (id: string, key: SessionButton | null): Button[] =>
@@ -123,6 +124,13 @@ export function spansOf(text: string): { words?: StyledWord[] } {
 
   return isStyled ? { words: styledWordsOf(spans) } : {}
 }
+
+/** The line of a row that quotes the command its agent asks to run, which holds no Markdown. */
+export const commandLine = (command: string): BodyLine => ({
+  part: 'command',
+  text: withWholeFlags(command),
+  tone: 'muted',
+})
 
 export type BodyLine = {
   part: BodyPart
@@ -140,7 +148,7 @@ export type BodyLine = {
 /** The parts of a row the look draws as lines under its title. A PR row's lines are its `prText`. */
 type BodyPart = Extract<
   RowPart,
-  'holdsUp' | 'context' | 'detail' | 'prText' | 'file' | 'answer' | 'note' | 'answers' | 'reason' | 'from'
+  'command' | 'holdsUp' | 'context' | 'detail' | 'prText' | 'file' | 'answer' | 'note' | 'answers' | 'reason' | 'from'
 >
 
 export type RowBlock = {

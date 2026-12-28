@@ -242,7 +242,11 @@ async function publish() {
       receipts: remoteReceipts(log),
       viewers: remoteViewerReceipts(viewers.peek(session)),
       ...(process.env.INBOX_FIXTURE_OPEN_DIALOG === '1'
-        ? { openDialog: 'permission' as const, openDialogText: 'npm test' }
+        ? {
+            openDialog: 'permission' as const,
+            openDialogText: `${agent} to run the tests`,
+            openDialogCommand: 'npm test',
+          }
         : {}),
       ...(process.env.INBOX_FIXTURE_SEND_HELD === '1' ? { isSendHeld: true } : {}),
       ...(fixtureHooksTrust ? { hooksTrust: fixtureHooksTrust } : {}),

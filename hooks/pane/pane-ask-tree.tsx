@@ -12,7 +12,7 @@ export type AskEntry = {
   key: string
   part: Extract<
     RowPart,
-    'holdsUp' | 'context' | 'answer' | 'note' | 'answers' | 'reason' | 'status' | 'buttons' | 'field'
+    'command' | 'holdsUp' | 'context' | 'answer' | 'note' | 'answers' | 'reason' | 'status' | 'buttons' | 'field'
   >
   /** The trunk's shape beside a part it leads to or passes, or null for a line of text and past the last branch. */
   pos: TreePos | null
@@ -31,11 +31,11 @@ export type AskEntry = {
 }
 
 /**
- * An open question's or task's Holds up line and context, then what its connector leads to. The answers hang from a trunk
- * that starts under the text over them and ends at the last line of buttons under them. Answers that `answerRow` lets sit
- * side by side and that fit `width` share one branch, with the recommendation's reason under them. A task's steps and
- * results wrap, with a branch to each line. The terminal draws the trunk with box characters, and `paneDesktopCard` with
- * hairlines.
+ * An open question's or task's command, Holds up line and context, then what its connector leads to. The answers hang
+ * from a trunk that starts under the text over them and ends at the last line of buttons under them. Answers that
+ * `answerRow` lets sit side by side and that fit `width` share one branch, with the recommendation's reason under
+ * them. A task's steps and results wrap, with a branch to each line. The terminal draws the trunk with box
+ * characters, and `paneDesktopCard` with hairlines.
  */
 export function paneAskTree(
   { Box, Text, pal, space }: Pick<PaneBase, 'Box' | 'Text' | 'pal' | 'space'>,
@@ -102,6 +102,7 @@ export function paneAskTree(
     if (view.type === 'finding' || view.state.is === 'settled') return []
     const holdsUp = view.state.is === 'open' ? view.holdsUpLine : null
     const texts: AskEntry[] = [
+      ...(view.commandLine ? [{ key: 'command', part: 'command' as const, pos: null, rest: view.commandLine }] : []),
       ...(holdsUp ? [{ key: 'holds-up', part: 'holdsUp' as const, pos: null, rest: holdsUp }] : []),
       ...(view.contextLine ? [{ key: 'context', part: 'context' as const, pos: null, rest: view.contextLine }] : []),
     ]

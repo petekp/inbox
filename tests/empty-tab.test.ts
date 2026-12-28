@@ -2,6 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { dialogRowId, withDialogRow } from '../core/view/dialog-row'
+import type { OpenDialog } from '../core/view/dialog-row'
 import { EMPTY_STATUS_TEXT, emptyTab, prsEmptyHint, readingSessionsText } from '../core/view/empty-tab'
 import { waitingCount } from '../core/view/rows'
 import { GH_MISSING_TEXT, GH_SIGNED_OUT_TEXT } from '../core/view/pr-rows'
@@ -180,7 +181,8 @@ describe('withDialogRow', () => {
     expect(row).toMatchObject({
       id: dialogRowId({ kind: 'permission', text: 'npm test' }),
       title: 'Allow npm test?',
-      contextLine: "Allow or deny it in Claude's dialog.",
+      commandLine: null,
+      contextLine: "Answer in Claude's dialog.",
       actions: [],
     })
     expect(rest.map(r => r.id)).toEqual([ITEM.id])
@@ -188,12 +190,24 @@ describe('withDialogRow', () => {
     expect(waitingCount(view.needsYou.questions)).toBe(1)
     expect(withDialogRow(VIEW, { kind: 'question', text: 'Which port?' }, 'omp').needsYou.questions[0]).toMatchObject({
       title: 'Which port?',
-      contextLine: "Answer the question in omp's dialog.",
+      contextLine: "Answer in omp's dialog.",
     })
     expect(withDialogRow(VIEW, { kind: 'question', text: null }, 'Claude').needsYou.questions[0]?.title).toBe(
       'Claude is waiting for your answer',
     )
     expect(withDialogRow(VIEW, null, 'Claude')).toBe(VIEW)
+  })
+
+  test('a permission’s row shows the command under the words that describe it, and words for a tool an older Inbox named', () => {
+    const rowOf = (dialog: OpenDialog) => withDialogRow(VIEW, dialog, 'Claude').needsYou.questions[0]
+    expect(
+      rowOf({ kind: 'permission', text: 'Claude to push main to origin', command: 'git push origin main' }),
+    ).toMatchObject({ title: 'Allow Claude to push main to origin?', commandLine: 'git push origin main' })
+    expect(rowOf({ kind: 'permission', text: 'EnterWorktree' })).toMatchObject({
+      id: dialogRowId({ kind: 'permission', text: 'EnterWorktree' }),
+      title: 'Allow Claude to work in a separate copy of the project?',
+    })
+    expect(rowOf({ kind: 'question', text: 'Allow Edit?' })?.title).toBe('Allow Edit?')
   })
 
   test('each dialog’s row has its own id, so a fold of one does not carry to the next', () => {

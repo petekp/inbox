@@ -41,6 +41,8 @@ const load = (preview: Preview, path: string, headers: Record<string, string>) =
 const page = (preview: Preview) => load(preview, 'files/', { 'sec-fetch-dest': 'iframe' })
 const beside = (preview: Preview, path: string, use = 'image') =>
   load(preview, `files/${path}`, { 'sec-fetch-dest': use })
+const keyedFile = (preview: Preview) =>
+  previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}/file`), ORIGIN, opener)
 const policyOf = (response: Response) => response.headers.get('content-security-policy') ?? ''
 
 test('a page loads the files it and its styles name, and pictures in its own folder', async () => {
@@ -259,8 +261,16 @@ test('a PDF opens only behind the key', async () => {
   await put('plan.pdf', '%PDF-1.7 plan')
   const preview = await open('plan.pdf')
   expect((await page(preview)).status).toBe(404)
-  const file = await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}/file`), ORIGIN, opener)
+  const file = await keyedFile(preview)
   expect([file?.headers.get('content-type'), await file?.text()]).toEqual(['application/pdf', '%PDF-1.7 plan'])
+})
+
+test('the iPhone’s own viewer gets a picture, and no SVG, page or text', async () => {
+  await Promise.all(['shot.png', 'drawing.svg', 'page.html', 'notes.txt', 'plan.pdf'].map(path => put(path)))
+  const picture = await keyedFile(await open('shot.png'))
+  expect([picture?.headers.get('content-type'), await picture?.text()]).toEqual(['image/png', 'x'])
+  for (const path of ['drawing.svg', 'page.html', 'notes.txt', 'plan.pdf'])
+    expect([path, (await keyedFile(await open(path)))?.status]).toEqual([path, 404])
 })
 
 test('a download ends when the device that opened it is removed', async () => {

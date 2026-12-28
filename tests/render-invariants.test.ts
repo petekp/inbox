@@ -2,7 +2,17 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { herdrSessionTitle, sessionDisplayName } from '../core/domain/session-tree'
-import { cellWidth, clip, clipLabel, clipMiddle, cutToCells, drawableText, graphemesOf } from '../core/domain/text'
+import {
+  cellWidth,
+  clip,
+  clipLabel,
+  clipMiddle,
+  cutToCells,
+  drawableText,
+  graphemesOf,
+  sliceHead,
+  sliceTail,
+} from '../core/domain/text'
 
 const ADVERSARIAL_STRINGS = [
   '',
@@ -83,6 +93,17 @@ describe('render invariants', () => {
     const tailCut = clipMiddle('abcdefgh😀xy', 6, 3)
     expect(tailCut).toBe('abc\n…[cut]\nxy')
     expect(hasLoneSurrogate(tailCut)).toBe(false)
+  })
+
+  test('a cut keeps a joined emoji, a flag and an accented letter whole or leaves it out', () => {
+    for (const character of ['👨‍👩‍👧‍👦', '👩🏽‍💻', '🇺🇸', 'e\u{301}']) {
+      const text = `ab${character}cd`
+      for (let max = 0; max <= text.length; max++) {
+        const isWithin = max >= 2 && max < 2 + character.length
+        expect(sliceHead(text, max)).toBe(isWithin ? 'ab' : text.slice(0, max))
+        expect(sliceTail(text, max)).toBe(isWithin ? 'cd' : text.slice(text.length - max))
+      }
+    }
   })
 
   test('sessionDisplayName and herdrSessionTitle strip terminal controls before filtering candidates', () => {

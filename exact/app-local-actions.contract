@@ -81,8 +81,11 @@ members App
           case some(effect)
             if effect.kind == "copy"
               send localCopy = copyLocal(localSequence, localIndex, effect.value)
-            else if effect.kind == "preview" or effect.kind == "pdf"
+            else if effect.kind == "preview"
               openPreview(effect)
+              finishLocalPart("")
+            else if effect.kind == "pdf" or effect.kind == "picture"
+              openViewer(effect, `action-${localKey}`)
               finishLocalPart("")
             else if effect.kind == "tab"
               openTab(effect.value, localSequence, localKey)

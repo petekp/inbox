@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-28T10:54:51.941Z. 1055255 characters follow.
+// Built at 2026-12-28T17:45:57.046Z. 1080642 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -359,6 +359,9 @@ function reopenFinding(ledger, id) {
 var OVERTAKEN_OUTCOMES = "no longer applies|replaced|superseded|moot";
 var OVERTAKEN = new RegExp(`^(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES})`, "i");
 var WORK_OUTCOME = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, "i");
+function isWorkOutcome(outcome) {
+  return WORK_OUTCOME.test(outcome);
+}
 function closedState(d) {
   if (d.how === "dismissed")
     return "dismissed";
@@ -417,20 +420,39 @@ function withDrawableText(value, isKept) {
   }
   return drawn ?? value;
 }
-function sliceHead(text, max) {
-  if (max <= 0)
-    return "";
-  let end = Math.min(text.length, max);
-  if (end < text.length) {
-    const code = text.charCodeAt(end - 1);
-    if (code >= 55296 && code <= 56319)
-      end -= 1;
+function startsCharacter(text, at) {
+  const code = text.charCodeAt(at);
+  return code >= 32 && code <= 126;
+}
+function characterEdges(text, at) {
+  if (at <= 0)
+    return { before: 0, after: 0 };
+  if (at >= text.length)
+    return { before: text.length, after: text.length };
+  if (startsCharacter(text, at))
+    return { before: at, after: at };
+  let start = at;
+  while (start > 0 && !startsCharacter(text, start))
+    start -= 1;
+  let end = at;
+  while (end < text.length && !startsCharacter(text, end))
+    end += 1;
+  let edge = start;
+  for (const character of graphemesOf(text.slice(start, end))) {
+    const next = edge + character.length;
+    if (next > at)
+      return { before: edge, after: edge === at ? at : next };
+    edge = next;
   }
-  return text.slice(0, end);
+  return { before: edge, after: edge };
+}
+function sliceHead(text, max) {
+  return text.slice(0, characterEdges(text, max).before);
 }
 function clipLabel(text, max) {
   return text.length > max ? `${sliceHead(text, max - 1)}…` : text;
 }
+var withWholeFlags = (command) => command.replace(/(^|\s)-[\w-]+/g, (flag) => flag.replace(/-(?=[\w-])/g, "-⁠"));
 function cutForEllipsis(line, fits) {
   const parts = graphemesOf(line);
   while (parts.length > 0 && !fits(`${parts.join("")}…`))
@@ -1546,6 +1568,7 @@ var helpVersionText = (version, isNextBuild) => `${HELP_COPY.version} ${versionL
 var UNDO_KEY = "u";
 var COLLAPSE_KEY = "z";
 var FOLD_ALL_KEY = "w";
+var HERE_KEY = ".";
 var PR_TAB_HELP_KEYS = [
   { keys: "g", does: "On PRs, rank the PRs again, once a ranked PR changed" },
   { keys: "m", does: "On PRs, clear the merged and closed PRs" }
@@ -1600,6 +1623,7 @@ function helpKeys(look) {
         { keys: "j k", does: "Select the next or previous row" },
         { keys: "↵", does: "Open the session the selected row names" },
         { keys: "⌫", does: "Go back to the page above" },
+        { keys: HERE_KEY, does: "On All sessions, open the inbox of the terminal you are in" },
         collapseKey,
         foldAllKey,
         undoKey,
@@ -2094,6 +2118,7 @@ var ROW_COPY = {
   discard: "Discard",
   draftKept: "Your draft is kept",
   clickField: "Click the field to type",
+  fieldLost: "Your reply field closed. Press esc to use the keys.",
   relevantFile: "Relevant file: ",
   allOptions: (count) => `All ${count} options`,
   undo: "Undo"
@@ -2500,6 +2525,14 @@ function isUnconfirmedSendRunning(last, sent) {
   const { delivery } = last;
   return delivery?.state === "unconfirmed" && sent.some((x) => x.deliveryId === delivery.id && x.phase === "attempting");
 }
+function isMessageOnItsWay(last, { sent, presence }) {
+  const state = last.delivery?.state;
+  if (state === "queued")
+    return presence.isTurnRunning || isAwaitingReply(last, presence);
+  if (state === "unconfirmed")
+    return isUnconfirmedSendRunning(last, sent) || isAwaitingReply(last, presence);
+  return state === "held";
+}
 function isFoldingPress(id, last) {
   return !id.startsWith("pr:") && last?.kind === "handoff" && last.action !== "address";
 }
@@ -2749,8 +2782,14 @@ var BARE_ANSWER_WORDS = new Set(`yes yeah yep sure okay fine good great sounds a
 not yet now later nope never mind skip both neither either none recommended recommendation option first second third
 last one two three done did finished completed ran please thanks thank keep leave that this them those go
 user person they said says answered chose picked wants asked confirmed`.split(/\s+/).map(stem));
+function isPersonsAnswer(outcome) {
+  return outcome.trim() !== "" && !isWorkOutcome(outcome);
+}
 
 // ../core/view/press-reducer.ts
+function isDoneNoticeDue(c, turn) {
+  return c.how === "done" && c.outcome === "done" && !c.isSentToAgent && !c.doneNotification && c.item?.turn === turn;
+}
 var STALE_TEXT = "This changed before your press. Nothing was sent.";
 function noteText() {
   return STALE_TEXT;
@@ -2767,6 +2806,20 @@ function withQueued(last, effects) {
   return send ? { ...last, delivery: { state: "queued", message: send.text } } : last;
 }
 var PERSONS_CLOSES = new Set(["answered", "done", "dismissed"]);
+function reopenOnFailure(ledger, id, at) {
+  const isOpen = ledger.items.some((i) => i.id === id) || ledger.findings.some((f) => f.id === id);
+  if (isOpen)
+    return ledger;
+  const closed = ledger.closed.findLast((c) => c.id === id);
+  if (closed) {
+    const isClosedByPress = closed.how === "answered" && closed.at === at;
+    const isAnsweredInChat = closed.how === "update" && isPersonsAnswer(closed.outcome);
+    const reopens = isClosedByPress || closed.at >= at && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat;
+    return closed.item && reopens ? reopenItem(ledger, id) : ledger;
+  }
+  const finding = ledger.closedFindings.findLast((f) => f.id === id);
+  return finding && finding.closedAt >= at && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger;
+}
 
 // ../core/view/feedback.ts
 function markedFeedbackText(f, isMarkDone, look) {
@@ -4084,9 +4137,18 @@ var REPLY_FIELD_LINES = 6;
 var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
 
 // ../core/view/row-parts.ts
-var SUPPORTING_PARTS = ["holdsUp", "context", "detail", "note", "reason"];
+var SUPPORTING_PARTS = ["command", "holdsUp", "context", "detail", "note", "reason"];
 var isSupportingPart = (part) => SUPPORTING_PARTS.includes(part);
-var TITLE_LEVEL_PARTS = ["title", "titleStatus", "holdsUp", "context", "detail", "file", "prText"];
+var TITLE_LEVEL_PARTS = [
+  "title",
+  "titleStatus",
+  "command",
+  "holdsUp",
+  "context",
+  "detail",
+  "file",
+  "prText"
+];
 var connectorOf = (type, optionCount) => optionCount === 0 ? null : type === "task" ? "results" : "answers";
 var isSteppedIn = (part, connector) => connector !== null && !TITLE_LEVEL_PARTS.includes(part);
 var GROUP_STEPS = { inside: INSIDE_GAP_PT, list: LIST_GAP_PT };
@@ -4099,6 +4161,7 @@ var UNDER_TITLE = gap("inside");
 var UNDER_TEXT = gap("control", 1);
 var GAP_ABOVE = {
   titleStatus: () => UNDER_TITLE,
+  command: () => UNDER_TITLE,
   holdsUp: () => UNDER_TITLE,
   context: (above) => TITLE_PARTS.includes(above) ? UNDER_TITLE : gap("child"),
   detail: () => gap("list"),
@@ -4617,6 +4680,7 @@ function inboxView({
       feedback,
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
+      commandLine: null,
       holdsUpLine: holdsUpLineOf(held.map((s) => s.name)),
       contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null
     };
@@ -6182,22 +6246,6 @@ function herdrSessionTitle(opts) {
     return title;
   return sessionDisplayName(opts.name, opts.fallback);
 }
-function normalizeSessionRole(raw) {
-  const role = raw?.trim();
-  if (role === "meta-coordinator")
-    return "coordinator";
-  if (role === "standalone" || role === "coordinator" || role === "delegate")
-    return role;
-  return null;
-}
-function inferTerminalRole(opts) {
-  const explicit = normalizeSessionRole(opts.explicitRole ?? undefined);
-  if (explicit === "coordinator")
-    return explicit;
-  if (opts.namesParent)
-    return "delegate";
-  return explicit ?? (opts.hasTask ? "delegate" : null);
-}
 function askUrgencyTier(ask) {
   if (ask.kind === "stop" || ask.kind === "permission" || ask.kind === "dialog")
     return 1;
@@ -6384,6 +6432,256 @@ function resolveScope(tree, scope) {
   if (single)
     out.push(single.summary);
   return out;
+}
+
+// ../core/domain/permission-text.ts
+var COMMAND_CHARS = 100;
+var DESCRIPTION_CHARS = 80;
+var TITLE_CHARS = 160;
+var QUOTE_CHARS = 40;
+var oneLine = (text) => text.replace(/\s+/g, " ").trim();
+function toolInput(input) {
+  const raw = (key) => typeof input[key] === "string" ? input[key] : "";
+  const text = (key) => clipLabel(oneLine(raw(key)), DESCRIPTION_CHARS);
+  return {
+    raw,
+    text,
+    file: (key) => baseName(text(key)),
+    list: (key) => Array.isArray(input[key]) ? input[key] : [],
+    object: (key) => ({ ...input[key] }),
+    is: (key, otherwise = false) => typeof input[key] === "boolean" ? input[key] : otherwise
+  };
+}
+function permissionAsk(agent, { does, command }) {
+  return { text: clipLabel(`${agent} to ${does}`, TITLE_CHARS), ...command ? { command } : {} };
+}
+var quoted = (text) => `"${clipLabel(oneLine(text), QUOTE_CHARS)}"`;
+function describedAction(description) {
+  const said = clipLabel(oneLine(description).replace(/[.?!:;,\s]+$/, ""), DESCRIPTION_CHARS);
+  return /^[A-Z][a-z]/.test(said) ? said.charAt(0).toLowerCase() + said.slice(1) : said;
+}
+function commandAction(command, description = "") {
+  const shown = clipLabel(oneLine(command), COMMAND_CHARS);
+  const said = describedAction(description);
+  if (shown === "")
+    return { does: said || "run a command" };
+  const saysOnlyTheCommand = [shown, `run ${shown}`].some((same) => same.toLowerCase() === said.toLowerCase());
+  return said && !saysOnlyTheCommand ? { does: said, command: shown } : { does: `run ${shown}` };
+}
+function codeAction(code, does) {
+  return { does, command: clipLabel(oneLine(code), COMMAND_CHARS) };
+}
+var siteOf = (url) => /^(?:https?|wss?):\/\/(?:[^/?#]*@)?(\[[^\]]*\]|[^/?#:]+)/i.exec(url.trim())?.[1] ?? null;
+function filesAction(verb, paths) {
+  const [first, ...rest] = paths.flatMap((path) => typeof path === "string" && path.trim() ? [baseName(path.trim()) || path.trim()] : []);
+  if (first === undefined)
+    return `${verb} files`;
+  return rest.length === 0 ? `${verb} ${first}` : `${verb} ${first} and ${rest.length} more`;
+}
+function wordsOfName(name) {
+  return name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[\s_-]+/).filter(Boolean);
+}
+function namingOperation(does, operation) {
+  const words = wordsOfName(operation).join(" ").toLowerCase();
+  return words ? `${does}: ${words}` : does;
+}
+var isSameWord = (a, b) => a?.toLowerCase() === b?.toLowerCase();
+function serverName(server) {
+  const words = wordsOfName(server.replace(/^(?:claude_ai|plugin)_/, ""));
+  const named = words.filter((word, n) => !isSameWord(word, "mcp") && !isSameWord(word, words[n - 1]));
+  const [first = server, ...rest] = named;
+  return [first.charAt(0).toUpperCase() + first.slice(1), ...rest].join(" ");
+}
+function serverToolAction(server, tool) {
+  const name = serverName(server);
+  const nameWords = name.split(" ");
+  const words = wordsOfName(tool);
+  const startsWithServer = words.length > nameWords.length && nameWords.every((word, n) => isSameWord(word, words[n]));
+  const does = (startsWithServer ? words.slice(nameWords.length) : words).join(" ").toLowerCase();
+  return { does: `use ${name}: ${does}` };
+}
+var otherToolAction = (tool) => ({
+  does: `use its ${wordsOfName(tool).join(" ").toLowerCase()} tool`
+});
+
+// ../core/domain/claude-tool-words.ts
+var named = (verb, name, otherwise) => name ? `${verb} ${name}` : otherwise;
+var shell = ({ raw }) => commandAction(raw("command"), raw("description"));
+var helperAgent = ({ raw }) => named("start a helper agent:", describedAction(raw("description")), "start a helper agent");
+function searchFor({ file, raw }, everything, matching) {
+  const place = file("path");
+  if (!raw("pattern"))
+    return place ? `search ${place}` : everything;
+  return `${matching} ${quoted(raw("pattern"))}${place ? ` in ${place}` : ""}`;
+}
+function fetchPage({ raw }) {
+  const site = siteOf(raw("url"));
+  return site ? `read a page on ${site}` : "read a web page";
+}
+function leaveWorktree({ raw, is }) {
+  if (raw("action") === "keep")
+    return "leave its separate copy of the project";
+  if (raw("action") !== "remove")
+    return "leave or delete its separate copy of the project";
+  return is("discard_changes") ? "delete its separate copy of the project and the unsaved work in it" : "delete its separate copy of the project";
+}
+function watch({ raw, object }) {
+  const said = describedAction(raw("description"));
+  if (raw("command"))
+    return commandAction(raw("command"), said && `watch ${said}`);
+  const site = siteOf(toolInput(object("ws")).raw("url"));
+  const watched = said || "for changes";
+  return site ? `watch ${watched} on ${site}` : `watch ${watched}`;
+}
+var READS_CLOUD_TASKS = "read your scheduled tasks in the cloud";
+var CLOUD_TASKS = {
+  "": "read or change your scheduled tasks in the cloud",
+  create: "create a scheduled task in the cloud",
+  update: "change a scheduled task in the cloud",
+  run: "run a scheduled task in the cloud now",
+  create_webhook_trigger: "let another service start a task in the cloud",
+  list: READS_CLOUD_TASKS,
+  get: READS_CLOUD_TASKS,
+  list_runs: READS_CLOUD_TASKS,
+  get_run_log: READS_CLOUD_TASKS
+};
+var LSP_LOOKUPS = [
+  "",
+  "goToDefinition",
+  "findReferences",
+  "hover",
+  "documentSymbol",
+  "workspaceSymbol",
+  "goToImplementation",
+  "prepareCallHierarchy",
+  "incomingCalls",
+  "outgoingCalls"
+];
+var CODE_LOOKUP = "use its code lookup tool";
+function codeLookup({ raw, file }) {
+  return LSP_LOOKUPS.includes(raw("operation")) ? named("look up code in", file("filePath"), "look up code") : namingOperation(CODE_LOOKUP, raw("operation"));
+}
+function scheduleTask({ raw, is }) {
+  if (!raw("cron"))
+    return "schedule a task";
+  return is("recurring", true) ? "schedule a task that repeats" : "schedule a task for later";
+}
+function artifact(input) {
+  const page = input.raw("title") || input.file("file_path");
+  switch (input.raw("action")) {
+    case "":
+      return page ? `publish ${quoted(page)} as a page on claude.ai` : "publish or read your pages on claude.ai";
+    case "publish":
+      return page ? `publish ${quoted(page)} as a page on claude.ai` : "publish a page on claude.ai";
+    case "upload_asset":
+      return `${filesAction("upload", [input.raw("file_path")])} to a page on claude.ai`;
+    case "delete_asset":
+      return "delete a file from a page on claude.ai";
+    case "watch":
+      return "follow changes to a page on claude.ai";
+    case "unwatch":
+      return "stop following changes to a page on claude.ai";
+    case "pin":
+      return "pin a page on claude.ai";
+    case "unpin":
+      return "unpin a page on claude.ai";
+    case "share":
+      return "share a page on claude.ai with other people";
+    case "list":
+    case "read":
+    case "list_types":
+    case "status":
+    case "list_assets":
+    case "read_asset":
+      return "read your pages on claude.ai";
+    default:
+      return namingOperation("work with your pages on claude.ai", input.raw("action"));
+  }
+}
+var CLAUDE_TOOLS = {
+  Bash: shell,
+  PowerShell: shell,
+  REPL: ({ raw }) => codeAction(raw("code"), describedAction(raw("description")) || "run a script"),
+  Monitor: watch,
+  Edit: ({ raw }) => filesAction("edit", [raw("file_path")]),
+  MultiEdit: ({ raw }) => filesAction("edit", [raw("file_path")]),
+  Write: ({ raw }) => filesAction("write", [raw("file_path")]),
+  NotebookEdit: ({ raw }) => filesAction("edit", [raw("notebook_path")]),
+  Read: ({ raw }) => filesAction("read", [raw("file_path")]),
+  LS: ({ file }) => named("list the files in", file("path"), "list files"),
+  Glob: (input) => searchFor(input, "look for files", "look for files named"),
+  Grep: (input) => searchFor(input, "search files", "search files for"),
+  LSP: codeLookup,
+  WebFetch: fetchPage,
+  WebSearch: ({ raw }) => raw("query") ? `search the web for ${quoted(raw("query"))}` : "search the web",
+  Skill: ({ text }) => text("skill") ? `use the ${text("skill")} skill` : "use a skill",
+  Agent: helperAgent,
+  Task: helperAgent,
+  Workflow: ({ raw, text }) => named("start a group of helper agents:", describedAction(raw("description")) || text("name"), "start a group of helper agents"),
+  SendMessage: ({ text }) => text("to") ? `send a message to the agent ${text("to")}` : "send a message to another agent",
+  ListAgents: "list your other agents",
+  TaskStop: "stop a task that runs in the background",
+  TaskOutput: "read the output of a task that runs in the background",
+  McpTaskCheck: "check on a task that runs in the background",
+  EnterWorktree: ({ raw, file }) => named("work in a separate copy of the project named", raw("name") || file("path"), "work in a separate copy of the project"),
+  ExitWorktree: leaveWorktree,
+  EnterPlanMode: "make a plan before it changes anything",
+  ExitPlanMode: "carry out its plan",
+  TodoWrite: "update its task list",
+  TaskCreate: "add to its task list",
+  TaskUpdate: "update its task list",
+  TaskGet: "read its task list",
+  TaskList: "read its task list",
+  CronCreate: scheduleTask,
+  CronDelete: "cancel a scheduled task",
+  CronList: "list its scheduled tasks",
+  ScheduleWakeup: ({ is }) => is("stop") ? "stop starting again by itself" : "start again by itself later",
+  RemoteTrigger: ({ raw }) => CLOUD_TASKS[raw("action")] ?? namingOperation("work with your scheduled tasks in the cloud", raw("action")),
+  Artifact: artifact,
+  ArtifactCheck: "check a page on claude.ai",
+  ArtifactComments: "read or change the comments on a page on claude.ai",
+  ArtifactData: "read or change the data of a page on claude.ai",
+  Projects: ({ raw }) => namingOperation("work with your projects on claude.ai", raw("method").replace(/^project_/, "")),
+  SendToProject: ({ text }) => named("send a message to your claude.ai project", text("project_name"), "send a message to a project on claude.ai"),
+  SendToProjectContext: "read what it can send to a project on claude.ai",
+  SavePlugin: "save a plugin to your claude.ai account",
+  PushNotification: "send you a notification",
+  SendUserFile: ({ list }) => filesAction("send you", list("files")),
+  SendUserMessage: "send you a message",
+  AskUserQuestion: "ask you a question",
+  FetchInboxMessage: "read a message sent to this session",
+  ReadNotifications: "read this session's notifications",
+  ListMcpResourcesTool: ({ raw }) => serverFiles("list", raw("server")),
+  ReadMcpResourceTool: ({ raw }) => serverFiles("read", raw("server")),
+  ReadMcpResourceDirTool: ({ raw }) => serverFiles("list", raw("server")),
+  RefreshMcpTools: "reload the tools of its connected apps",
+  WaitForMcpServers: "wait for its connected apps",
+  ToolSearch: "look up its other tools",
+  Config: "change its settings",
+  OfferChromeSetup: "offer to set up Claude in Chrome",
+  ReportFindings: "show you what its review found",
+  EndConversation: "end this conversation"
+};
+function serverFiles(verb, server) {
+  const what = verb === "list" ? "list the files" : "read a file";
+  return server ? `${what} in ${serverName(server)}` : `${what} in its connected apps`;
+}
+function claudeToolAction(tool, input) {
+  const [, server, serverTool] = /^mcp__(.+?)__(.+)$/.exec(tool) ?? [];
+  if (server && serverTool)
+    return serverToolAction(server, serverTool);
+  const words = Object.hasOwn(CLAUDE_TOOLS, tool) ? CLAUDE_TOOLS[tool] : undefined;
+  if (words === undefined)
+    return otherToolAction(tool);
+  const action = typeof words === "string" ? words : words(toolInput(input));
+  return typeof action === "string" ? { does: action } : action;
+}
+var claudeAsk = (agent, tool, input) => permissionAsk(agent, claudeToolAction(tool, input));
+function withToolInWords(title, agent) {
+  const tool = /^Allow (\w+)\?$/.exec(title)?.[1];
+  if (tool === undefined || !Object.hasOwn(CLAUDE_TOOLS, tool))
+    return title;
+  return `Allow ${claudeAsk(agent, tool, {}).text}?`;
 }
 
 // ../core/domain/client-features.ts
@@ -6625,9 +6923,11 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
   let waiting = 0;
   let activeSessions = 0;
   const prMap = new Map;
+  const inWords = (s, ask) => ask.kind === "permission" ? { ...ask, title: withToolInWords(ask.title, agentName(s.agent) ?? "the agent") } : ask;
   const toScopedAsk = (s, ask) => {
     const lin = lineages.get(s.sessionKey);
     const lineage = lin?.names ?? [];
+    const isPermission = ask.kind === "permission";
     return {
       key: scopedRowKey(s.sessionKey, ask.id),
       sessionKey: s.sessionKey,
@@ -6637,10 +6937,10 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
       lineage,
       lineageKeys: lin?.keys ?? [],
       host: s.host,
-      shownAgent: shownAgent(s.agent),
-      goal: s.goal,
+      shownAgent: isPermission ? null : shownAgent(s.agent),
+      goal: isPermission ? null : s.goal,
       tier: askUrgencyTier(ask),
-      ask,
+      ask: inWords(s, ask),
       canFocus: s.capabilities.canFocus,
       autoExpand: false,
       remoteActions: s.capabilities.remoteActions
@@ -7745,7 +8045,7 @@ function withTeam(o, { names, needs }) {
 // ../core/view/steps-left.ts
 var STEP_FOLD_IDS = { done: "steps-done", running: "also-running", open: "more-open" };
 var NOT_IN_GOAL_TEXT = "Not part of this goal";
-var oneLine = (text) => text.replace(/\s+/g, " ").trim();
+var oneLine2 = (text) => text.replace(/\s+/g, " ").trim();
 function withMergedWork(o) {
   const byId = new Map(o.subjects.map((x) => [x.id, x]));
   const keptOf = (id, passed = []) => {
@@ -7773,7 +8073,7 @@ var needRowOf = (stepId, { mark, tone, text, ask, from }) => ({
   depth: 1,
   mark,
   tone,
-  text: oneLine(text),
+  text: oneLine2(text),
   ask,
   ...from === null ? {} : { from },
   branch: null
@@ -7897,7 +8197,7 @@ function looseAsks(work, isGoalOpen) {
     return {
       id: `loose-${item.id}`,
       ...askMarkOf(item.kind),
-      name: oneLine(item.ask),
+      name: oneLine2(item.ask),
       text: isGoalOpen && isOutside ? NOT_IN_GOAL_TEXT : null,
       ask: { id: item.id, kind: item.kind }
     };
@@ -7907,7 +8207,7 @@ var looseNeeds = (needs, work, isGoalOpen) => needs.map(({ mark, tone, text, ask
   const subjectId = work.o.children.find((c) => c.id === childId)?.subjectId;
   const isOutside = isGoalOpen && subjectId != null && work.o.serves[subjectId] === "none";
   const notes = [...from === null ? [] : [from], ...isOutside ? [NOT_IN_GOAL_TEXT] : []];
-  return { id: `loose-${ask.id}`, mark, tone, name: oneLine(text), text: notes.join(" · ") || null, ask };
+  return { id: `loose-${ask.id}`, mark, tone, name: oneLine2(text), text: notes.join(" · ") || null, ask };
 });
 var isRunningWork = (row) => row.kind === "subject" && row.isRunning;
 function stepsPage(s, now, targets, sync, team = null) {
@@ -8625,6 +8925,24 @@ function undoEnded(ui, id, isConfirmed, now) {
   return { ...ui, typing, restoring: isRestoring ? null : ui.restoring };
 }
 var isUndoPress = (p) => p.action === "undo" || p.action === "pr-undo";
+var SPEAKS_FOR_ROW = new Set([
+  "answer",
+  "explain",
+  "compare",
+  "done",
+  "dismiss",
+  "address",
+  "issue",
+  "discuss",
+  "step"
+]);
+function isSendingReply(ui, id) {
+  const sentId = ui.sentReplies[id]?.pressId;
+  if (sentId === undefined)
+    return false;
+  const isCancelled = Object.values(ui.pressesOut).some((o) => o.rowId === id && o.action === "undo" && o.pressId > sentId);
+  return ui.pressesOut[sentId] !== undefined && !isCancelled;
+}
 function press(ui, view, p, by, now) {
   const rowId = pressRowId(p);
   const action = actionId(p);
@@ -8632,7 +8950,8 @@ function press(ui, view, p, by, now) {
   const isOtherReply = isReply && ui.sentReplies[rowId]?.text !== p.text.trim();
   const isRepeat = !isOtherReply && Object.values(ui.pressesOut).some((o) => o.rowId === rowId && o.action === action);
   const isBlank = isReply && p.text.trim() === "";
-  if (isRepeat || isBlank || isGuardedPress(ui, ui.tab, rowId, by, now))
+  const isOverReply = SPEAKS_FOR_ROW.has(p.action) && !ui.config.canLoseSends && isSendingReply(ui, rowId);
+  if (isRepeat || isBlank || isOverReply || isGuardedPress(ui, ui.tab, rowId, by, now))
     return withCommands(ui);
   const holds = holdsOf(ui, now);
   const pressId = ui.nextPressId;
@@ -9316,13 +9635,18 @@ var styledWordsOf = (spans) => cutAtSpaces(spans).map(styledWord);
 // src/blocks.ts
 var button = (id, label, emphasis, does = { is: "nothing" }, hotkey = null) => ({ id, label, emphasis, isOut: false, hotkey, does });
 var GO_THERE = "Go there";
-var BACK_TO_ALL = "All";
+var LEVEL_ALL = "All";
 var sessionButtons = (id, key) => key ? [button(`${id} session`, GO_THERE, key.emphasis, { is: "focusTerminal" })] : [];
 function spansOf(text) {
   const spans = drawnSpans(text);
   const isStyled = spans.some((s) => s.bold || s.italic || s.strike || s.code || s.link);
   return isStyled ? { words: styledWordsOf(spans) } : {};
 }
+var commandLine = (command) => ({
+  part: "command",
+  text: withWholeFlags(command),
+  tone: "muted"
+});
 var isOpenRow2 = (r) => r.isSelected && !r.isCollapsed;
 var isSelectableRow = (b) => b.kind === "row" && b.isSelectable;
 var isKeyStop = (b) => b.kind === "card" || isSelectableRow(b);
@@ -9537,7 +9861,8 @@ var HERDR_LOOK = {
   runningMarks: "pulse",
   titleTint: "steps",
   undoClock: "session",
-  countsClicks: true
+  countsClicks: true,
+  canLoseSends: true
 };
 function applyEvents(ui, view, events, now) {
   let applied = { ui, commands: [], nextWakeAt: null };
@@ -9737,15 +10062,14 @@ function dialogRowId(dialog) {
 function dialogTitle(dialog) {
   return drawableText(dialog.kind === "permission" ? `Allow ${dialog.text}?` : dialog.text);
 }
-function answerPlace(agent, kind) {
-  return kind === "question" ? `Answer the question in ${agent}'s dialog.` : `Allow or deny it in ${agent}'s dialog.`;
-}
 function dialogRow(dialog, agent) {
+  const { kind, text } = dialog;
+  const title = text ? dialogTitle({ kind, text }) : dialogWaitText(agent, kind);
   return {
     id: dialogRowId(dialog),
     type: "dialog",
     number: null,
-    title: dialog.text ? dialogTitle({ kind: dialog.kind, text: dialog.text }) : dialogWaitText(agent, dialog.kind),
+    title: kind === "permission" ? withToolInWords(title, agent) : title,
     at: null,
     detail: null,
     fileName: null,
@@ -9759,8 +10083,9 @@ function dialogRow(dialog, agent) {
     feedback: null,
     actions: [],
     optionDescriptions: [],
+    commandLine: dialog.command ? drawableText(dialog.command) : null,
     holdsUpLine: null,
-    contextLine: answerPlace(agent, dialog.kind)
+    contextLine: `Answer in ${agent}'s dialog.`
   };
 }
 function withDialogRow(view, dialog, agent) {
@@ -10640,6 +10965,7 @@ function askRowBlock(row, o) {
     connector
   }).filter((b) => !isTyping || b.isOption) : [];
   const body = isOpen ? [
+    ...row.ask.command ? [commandLine(row.ask.command)] : [],
     ...contextLine(o.context),
     ...contextLine(row.ask.context),
     ...connector === "results" ? [resultsLine(buttons)] : answerLines(answers),
@@ -12228,6 +12554,7 @@ function fieldOf(rowId, isDiscard, send = ROW_COPY.send) {
 }
 function rowBody(row, answers) {
   const lines = [
+    ...row.commandLine ? [commandLine(row.commandLine)] : [],
     { part: "holdsUp", text: row.holdsUpLine ?? "", tone: "muted" },
     { part: "context", text: row.contextLine ?? "", tone: "muted" },
     { part: "detail", text: row.detail ?? "", ...spansOf(row.detail ?? ""), tone: null },
@@ -16542,6 +16869,24 @@ var PANEL_REQUEST_LABEL = "inbox.panel-request";
 var PANEL_OPENED_LABEL = "inbox.panel-opened";
 var PRESS_LABEL = "inbox.press";
 
+// ../core/domain/session-role.ts
+function normalizeSessionRole(raw) {
+  const role = raw?.trim();
+  if (role === "meta-coordinator")
+    return "coordinator";
+  if (role === "standalone" || role === "coordinator" || role === "delegate")
+    return role;
+  return null;
+}
+function inferTerminalRole(opts) {
+  const explicit = normalizeSessionRole(opts.explicitRole ?? undefined);
+  if (explicit === "coordinator")
+    return explicit;
+  if (opts.namesParent)
+    return "delegate";
+  return explicit ?? (opts.hasTask ? "delegate" : null);
+}
+
 // ../core/remote/session-parent.ts
 function text2(value) {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
@@ -16951,6 +17296,8 @@ function keyMove(key, tabs, blocks, typing, isHelpShown = false, isBehind = () =
     return { is: "help" };
   if (key === "backspace")
     return { is: "back" };
+  if (key === HERE_KEY)
+    return { is: "here" };
   if (key === "left" || key === "right") {
     const tab = stepTab(tabs, key === "right" ? 1 : -1);
     return tab ? { is: "tab", tab } : null;
@@ -17098,12 +17445,15 @@ class KeyMoves {
     const isJustPressed = Date.now() < at + PRESS_GUARD_MS && this.pane.movedAt === movedAt;
     return isJustPressed && rowId !== pressedId;
   }
+  pressedOn(rowId) {
+    this.pressed = { rowId, at: Date.now(), movedAt: this.pane.movedAt };
+  }
   press(drawn, button, rowId, cx) {
     if (rowId !== null && this.isTooSoonOn(rowId, button))
       return;
     this.pane.pressButton(drawn, button, { isKey: true, isAll: false }, cx);
     if (rowId !== null)
-      this.pressed = { rowId, at: Date.now(), movedAt: this.pane.movedAt };
+      this.pressedOn(rowId);
   }
   run(drawn, key, typing, cx) {
     const { pane } = this;
@@ -17120,7 +17470,9 @@ class KeyMoves {
     const isBehind = (blockId) => pane.steps.isBehind(blockId) || blockId === undefined && drawn.page.hasNewPress;
     const isOutOfView = (blockId) => pane.scroll?.isInView(blockId) === false;
     const move = keyMove(key, tabs, drawn.blocks, typing, isHelpShown, isBehind, isOutOfView);
-    if (move === null)
+    const { here } = (ahead ?? pane.pages).bar;
+    const hasNothingToDo = move === null || move.is === "here" && here === null;
+    if (hasNothingToDo)
       return false;
     cx.stop_propagation();
     const showSelected = () => {
@@ -17135,6 +17487,8 @@ class KeyMoves {
       toPage((pages) => pages.toggleHelp(cx));
     else if (move.is === "back")
       toPage((pages) => pages.back(cx));
+    else if (move.is === "here")
+      toPage((pages) => here && pages.openHere(here.key, cx));
     else if (move.is === "open")
       toPage((pages) => pages.open(move.key, cx, move.line));
     else if (move.is === "tab")
@@ -17177,6 +17531,41 @@ var delegateRef = (name) => `herdr:${name}`;
 
 // ../core/remote/hc-terminals.ts
 var LIST_REQUEST = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "terminal.list", params: {} });
+function sessionIdOf(t) {
+  const label = typeof t.labels === "object" && t.labels !== null ? t.labels[SESSION_LABEL] : null;
+  return typeof label === "string" && label !== "" ? label : null;
+}
+function isRunningSession(t) {
+  return sessionIdOf(t) !== null && isAgentRunning(t);
+}
+function parentsIn(listed, own, elsewhere = new Set) {
+  const sessions = listed.flatMap((t) => typeof t.address === "string" && (isRunningSession(t) || t.address === own) ? [{ address: t.address, sessionId: sessionIdOf(t), terminal: t }] : []);
+  const domainCoordinator = domainCoordinatorFinder(sessions.flatMap(({ address, terminal }) => {
+    const { role, domain } = parentClaims(terminal);
+    return role === "coordinator" && domain !== null && isAgentRunning(terminal) ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
+  }));
+  return (t, claims = parentClaims(t)) => {
+    if (typeof t.address !== "string")
+      return null;
+    const machine = machineOfAddress(t.address);
+    const herdrParent = parentClaims(t).herdr;
+    const find = (ref, from) => {
+      const addresses = from === "label" ? addressesOf(ref, machine === "local" ? null : machine, herdrParent) : [ref];
+      const byAddress = addresses.find((a) => elsewhere.has(a) || sessions.some((s) => s.address === a));
+      if (byAddress)
+        return byAddress;
+      const parts = ref.split(":");
+      const sessionId = parts.length >= 3 ? parts.slice(2).join(":") : ref;
+      const named = sessions.filter((s) => s.sessionId === sessionId);
+      return named.length === 1 ? named[0]?.address ?? null : null;
+    };
+    return sessionParent(claims, find, (d) => domainCoordinator(d, machine), t.address)?.key ?? null;
+  };
+}
+function machineOfAddress(address) {
+  const slash = address.indexOf("/");
+  return slash > 0 ? address.slice(0, slash) : "local";
+}
 
 // ../core/remote/herdr.ts
 var STATUS_TOKEN = "inbox";
@@ -17310,7 +17699,7 @@ function typeAhead(of, { keystroke, key_char }, cx) {
     editDraft2(of, draft + key_char, cx);
   return isBackspace || isLetter;
 }
-function openField2({ hint, onEdit, steps, ...of }, hasKeys, focusedTerminal) {
+function openField2({ hint, onEdit, onSubmit, steps, ...of }, hasKeys, focusedTerminal) {
   const { rowId, page, list } = of;
   const draft = draftOf(of);
   const state = TextareaState.new({ placeholder: (list ? list.typingHint : hint) ?? "", value: draft });
@@ -17349,6 +17738,7 @@ function openField2({ hint, onEdit, steps, ...of }, hasKeys, focusedTerminal) {
       list.sendDraft(rowId, cx);
     else
       page.apply(buttonEvents({ is: "send", rowId }, page.ui, "key"), cx);
+    onSubmit();
   });
   state.on("focus", () => {
     field.hasKeys = true;
@@ -17424,19 +17814,26 @@ function keptPages(pages, recent, isListed) {
 }
 
 // src/nav-stack.ts
-var HOME = { base: "home", opened: [], isHelpShown: false, leftKey: null };
-var isShowable = (key, { tree, isUnreadable }) => {
-  const node = tree.byKey.get(key);
-  return node !== undefined && node.summary.state !== "ended" && !isUnreadable(key);
+var HOME = { at: "home", isHelpShown: false, leftKey: null };
+var isLive = (key, tree) => {
+  const state = tree.byKey.get(key)?.summary.state;
+  return state !== undefined && state !== "ended";
 };
-function homeKeys({ tree, followedKey }) {
-  if (followedKey === null)
-    return [];
-  return [...liveAncestorsOf(tree, followedKey).map((node) => node.summary.sessionKey), followedKey];
+var isShowable = (key, { tree, isUnreadable }) => isLive(key, tree) && !isUnreadable(key);
+var ancestorsOf = (key, tree) => liveAncestorsOf(tree, key).map((node) => node.summary.sessionKey);
+function topKeyOf({ at }, { followedKey }) {
+  if (at === "home")
+    return followedKey;
+  return at === "all" ? null : at.key;
 }
 function sessionsOf(stack, live) {
-  const keys = [...stack.base === "home" ? homeKeys(live) : [], ...stack.opened];
-  return keys.filter((key, at) => at === keys.length - 1 || keys.lastIndexOf(key) === at && isShowable(key, live));
+  const { at } = stack;
+  const top = topKeyOf(stack, live);
+  if (top === null)
+    return [];
+  const isEndedAfterOpen = typeof at === "object" && !isLive(top, live.tree);
+  const above = isEndedAfterOpen ? at.above : ancestorsOf(top, live.tree);
+  return [...above.filter((key) => isShowable(key, live)), top];
 }
 function pathOf2(stack, live) {
   const keys = sessionsOf(stack, live);
@@ -17448,34 +17845,27 @@ function pathOf2(stack, live) {
   ];
   return pages.length > 0 ? pages : [{ is: "none" }];
 }
-function settled(next, live) {
-  const isHome = JSON.stringify(pathOf2(next, live)) === JSON.stringify(pathOf2(HOME, live));
-  return isHome ? { ...HOME, leftKey: next.leftKey } : next;
-}
 function openSession(stack, key, live) {
-  if (sessionsOf(stack, live).at(-1) === key)
+  if (topKeyOf(stack, live) === key)
     return { ...stack, isHelpShown: false };
-  return settled({ ...stack, opened: [...stack.opened, key], isHelpShown: false, leftKey: null }, live);
+  return key === live.followedKey ? HOME : { ...HOME, at: { key, above: ancestorsOf(key, live.tree) } };
+}
+function goUpTo(stack, page, live) {
+  const leftKey = topKeyOf(stack, live);
+  const isUnderHelp = stack.isHelpShown && JSON.stringify(page) === JSON.stringify(pathOf2(stack, live).at(-1));
+  if (isUnderHelp)
+    return { ...stack, isHelpShown: false };
+  if (page.is === "session")
+    return { ...openSession(HOME, page.key, live), leftKey };
+  return { ...HOME, at: live.followedKey === null ? "home" : "all", leftKey };
 }
 function goBack(stack, live) {
-  if (stack.isHelpShown)
-    return { ...stack, isHelpShown: false };
-  const keys = sessionsOf(stack, live);
-  const leftKey = keys.at(-1);
-  if (leftKey === undefined || pathOf2(stack, live).length < 2)
-    return stack;
-  const rest = keys.slice(0, -1);
-  const homeAt = stack.base === "home" && live.followedKey !== null ? rest.indexOf(live.followedKey) : -1;
-  if (homeAt >= 0)
-    return { base: "home", opened: rest.slice(homeAt + 1), isHelpShown: false, leftKey };
-  return settled({ base: "all", opened: rest, isHelpShown: false, leftKey }, live);
+  const above = pathOf2(stack, live).at(stack.isHelpShown ? -1 : -2);
+  return above === undefined ? stack : goUpTo(stack, above, live);
 }
 var moved = (stack) => stack.leftKey === null ? stack : { ...stack, leftKey: null };
 var toggleHelp = (stack) => ({ ...stack, isHelpShown: !stack.isHelpShown });
-function followTerminal(stack, live) {
-  const isAllChosen = stack.base === "all" && sessionsOf(stack, live).length === 0;
-  return isAllChosen ? stack : HOME;
-}
+var followTerminal = (stack) => stack.at === "all" ? stack : HOME;
 
 // src/scope.ts
 function sessionsAt(provider, followedKey, now) {
@@ -17578,8 +17968,7 @@ function checkOuts(page, queue, cx) {
 
 // ../core/remote/summary.ts
 function cutSummaryText(text, max = 140) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`;
+  return clipLabel(text.replace(/\s+/g, " ").trim(), max);
 }
 function holdsUpSubjectsOf(s, itemId) {
   return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
@@ -17619,7 +18008,8 @@ function toSummaryAsk(s, row, view, openDialog) {
   return {
     id: row.id,
     kind,
-    title: cutSummaryText(row.title, 160),
+    title: cutSummaryText(row.title, RECORD_LIMITS.ask),
+    ...row.commandLine ? { command: cutSummaryText(row.commandLine, 160) } : {},
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
     options,
     ...optionDescriptions ? { optionDescriptions } : {},
@@ -17634,6 +18024,7 @@ function toSummaryAsk(s, row, view, openDialog) {
     ...feedback ? { feedback } : {}
   };
 }
+var MAX_FINDING_TITLE = 140;
 function toSummaryFinding(row, view, s) {
   if (!row.finding)
     return null;
@@ -17641,13 +18032,39 @@ function toSummaryFinding(row, view, s) {
   return {
     id: row.id,
     kind: row.finding.kind,
-    title: cutSummaryText(row.title, 140),
+    title: cutSummaryText(row.title, MAX_FINDING_TITLE),
     detail: row.detail ? cutSummaryText(row.detail, 140) : null,
     path: row.finding.path,
     at: row.at ?? row.finding.at,
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...feedback ? { feedback } : {}
   };
+}
+function toSummaryHandedOff(s, listed) {
+  const { items, findings, closed, closedFindings, turn } = s.ledger;
+  const askOf = (kind, ask, at) => ({
+    kind,
+    title: cutSummaryText(drawableText(ask), RECORD_LIMITS.ask),
+    at: at ?? s.presence.lastReplyAt ?? 0
+  });
+  const findingOf = (title, at) => ({
+    kind: "finding",
+    title: cutSummaryText(drawableText(title), MAX_FINDING_TITLE),
+    at
+  });
+  const canReopen = (c) => {
+    const last = s.lastActions[c.id];
+    if (last === undefined || !isMessageOnItsWay(last, s))
+      return false;
+    return c.how === "done" ? last.action === "done" : reopenOnFailure(s.ledger, c.id, last.at) !== s.ledger;
+  };
+  const byId = new Map([
+    ...closed.filter((c) => canReopen(c) || isDoneNoticeDue(c, turn)).map((c) => [c.id, askOf(c.kind, c.ask, c.item?.at)]),
+    ...closedFindings.filter(canReopen).map((f) => [f.id, findingOf(f.title, f.at)]),
+    ...items.map((i) => [i.id, askOf(i.kind, i.ask, i.at)]),
+    ...findings.map((f) => [f.id, findingOf(f.title, f.at)])
+  ]);
+  return [...byId].flatMap(([id, row]) => listed.has(id) ? [] : [row]);
 }
 function toSummaryPr(s, view, agent, d) {
   const isSent = threadSentIn(view.lastActions);
@@ -17739,6 +18156,7 @@ function sessionSummaryOf(input) {
   for (const r of openAskRows(view))
     asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
   const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s)).filter((f) => f !== null);
+  const handedOff = toSummaryHandedOff(s, new Set([...asks, ...findings].map((row) => row.id)));
   const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
   const delegates = toSummaryDelegates(s);
   const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : input.nativeParentKey ? "delegate" : "standalone");
@@ -17776,6 +18194,7 @@ function sessionSummaryOf(input) {
     },
     asks,
     findings,
+    handedOff,
     prs,
     delegates,
     ...input.role === "coordinator" ? { hasCoordinatorLabel: true } : {},
@@ -18478,6 +18897,7 @@ class SessionPage {
 }
 
 // src/pane-pages.ts
+var HERE_BUTTON = "page-here";
 var EVERY_SESSION = { kind: "all" };
 
 class PanePages {
@@ -18516,10 +18936,12 @@ class PanePages {
     const { place } = this;
     this.sessions = sessionsAt(this.pane.scopes.provider, followedKey, now);
     if (isMoved)
-      this.stack = followTerminal(this.stack, this.sessions);
+      this.stack = followTerminal(this.stack);
+    if (isMoved && this.leftLine === HERE_BUTTON)
+      this.leftLine = null;
     const isLeavingAll = this.top.is === "all" && pathOf2(this.stack, this.sessions).at(-1)?.is !== "all";
     if (!isMoved && isLeavingAll && this.isReplyOpen)
-      this.stack = { ...this.stack, base: "all" };
+      this.stack = { ...this.stack, at: "all" };
     this.settle("follow", cx);
     if (this.place !== place)
       this.turn = null;
@@ -18578,14 +19000,18 @@ class PanePages {
   open(key, cx, line) {
     if (this.pane.scopes.provider.entryOf(key) === undefined)
       return;
+    const depth = this.path.length;
     this.pressedLine = line ?? null;
     this.stack = openSession(this.stack, key, this.sessions);
     this.settle("open", cx);
-    this.turn = "in";
+    this.turn = this.path.length < depth ? "back" : "in";
   }
-  back(cx) {
+  openHere(key, cx) {
+    this.open(key, cx, HERE_BUTTON);
+  }
+  back(cx, page) {
     this.pressedLine = null;
-    this.stack = goBack(this.stack, this.sessions);
+    this.stack = page ? goUpTo(this.stack, page, this.sessions) : goBack(this.stack, this.sessions);
     this.settle("back", cx);
     this.turn = "back";
   }
@@ -18601,15 +19027,19 @@ class PanePages {
   }
   cameFrom(blocks) {
     const { leftKey } = this.stack;
-    if (leftKey === null || this.top.is !== "all" || !this.list?.isOpening)
+    const isLeftInPlace = this.leftLine === HERE_BUTTON;
+    if (leftKey === null || isLeftInPlace || this.top.is !== "all" || !this.list?.isOpening)
       return null;
-    const above = liveAncestorsOf(this.sessions.tree, leftKey).map((node) => node.summary.sessionKey);
-    const keys = [...above, leftKey];
-    const pressed = blocks.find((b) => b.id === this.leftLine && ("opens" in b) && b.opens && keys.includes(b.opens));
+    const keys = [...this.aboveIn(leftKey), leftKey];
+    const isInLine = (key) => keys.includes(key) || this.aboveIn(key).includes(leftKey);
+    const pressed = blocks.find((b) => b.id === this.leftLine && ("opens" in b) && b.opens && isInLine(b.opens));
     if (pressed)
       return pressed.id;
     const shown = keys.map((key) => blocks.find((b) => ("opens" in b) && b.opens === key));
     return shown.findLast((b) => b !== undefined)?.id ?? null;
+  }
+  aboveIn(key) {
+    return liveAncestorsOf(this.sessions.tree, key).map((node) => node.summary.sessionKey);
   }
   pick(tab, cx) {
     const { page } = this;
@@ -18745,11 +19175,15 @@ class PanePages {
     return page.is === "session" ? sessionNameOf(this.sessions.tree, page.key) ?? ownName : ownName;
   }
   get bar() {
-    const { top, isHelpShown } = this;
-    const above = isHelpShown ? top : this.path.at(-2);
+    const { top, isHelpShown, sessions } = this;
+    const { followedKey } = sessions;
+    const above = isHelpShown ? this.path : this.path.slice(0, -1);
+    const isAtTerminal = this.pane.atTerminal.is === "session" && followedKey !== null && isShowable(followedKey, sessions);
+    const isHereShown = top.is === "all" && !isHelpShown && isAtTerminal;
     return {
       title: isHelpShown ? HELP_COPY.name : this.nameOf(top),
-      back: above ? { label: above.is === "all" ? BACK_TO_ALL : this.nameOf(above) } : null
+      above: above.map((page) => ({ page, label: page.is === "all" ? LEVEL_ALL : this.nameOf(page) })),
+      here: isHereShown ? { key: followedKey, label: this.nameOf({ is: "session", key: followedKey }) } : null
     };
   }
 }
@@ -19069,7 +19503,11 @@ function readSession(text) {
     isSendHeld: file.isSendHeld === true,
     isNotTakingPresses: file.isNotTakingPresses === true,
     turnReadFailedAt: typeof file.turnReadFailedAt === "number" ? file.turnReadFailedAt : null,
-    openDialog: file.openDialog === "question" || file.openDialog === "permission" ? { kind: file.openDialog, text: typeof file.openDialogText === "string" ? file.openDialogText : null } : null
+    openDialog: file.openDialog === "question" || file.openDialog === "permission" ? {
+      kind: file.openDialog,
+      text: typeof file.openDialogText === "string" ? file.openDialogText : null,
+      ...typeof file.openDialogCommand === "string" ? { command: file.openDialogCommand } : {}
+    } : null
   };
 }
 var TORN_RETRY_MS = 30;
@@ -20410,19 +20848,66 @@ var ownTabCells = (view, under, ui) => tabCells(view && withUnshownReplies(view,
 // src/paint-bar.ts
 import { div as div22 } from "gpui-kit";
 import { h_flex as h_flex10 } from "gpui-base";
-var BACK_MAX_W = 130;
+var HERE_MAX_W = 130;
+var LEVEL_MIN_W = 12 * SPACE_UNIT;
+var HERE_MIN_W = 8 * SPACE_UNIT;
+var LETTER_W = 7;
+var LEVEL_SHRINK = 1000;
+var MORE = "…";
 var helpIconEl = (t, isSelected) => h_flex10().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
-var barButtonEl = (id, onClick, { t }) => h_flex10().id(id).h(BUTTON_H).px(FILL_PAD_X_PT).ml(-FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onClick(cx));
-function backEl(back, onBack, p) {
-  const isBare = p.isNarrow && back.label !== BACK_TO_ALL;
-  return barButtonEl("back", onBack, p).flex_none().mr(EDGE).text_color(p.t.muted).accessibility_label(`Back to ${back.label}`).child(div22().flex_none().max_w(BACK_MAX_W).truncate().child(isBare ? "‹" : `‹ ${back.label}`));
+var fillButtonEl = (id, onClick, { t }) => h_flex10().id(id).h(BUTTON_H).px(FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onClick(cx));
+var barButtonEl = (id, onClick, p) => fillButtonEl(id, onClick, p).ml(-FILL_PAD_X_PT);
+var nameWidthOf = (name, least) => Math.min([...name].length * LETTER_W, least);
+function pathSteps({ above, title }, hasArrow, room) {
+  const fillW = 2 * FILL_PAD_X_PT;
+  const levelWidth = ({ label }) => fillW + nameWidthOf(label, LEVEL_MIN_W) + PAGE_ARROW_W;
+  const titleWidth = (least) => fillW + nameWidthOf(title, least) + (hasArrow ? SMALL_GAP + TERMINAL_ARROW + CONTROL_GAP : 0);
+  const all = above.filter(({ page }) => page.is === "all");
+  const between = above.filter(({ page }) => page.is !== "all");
+  const stepsWith = (left) => {
+    const lowestLeft = between[left - 1];
+    const more = lowestLeft ? [{ ...lowestLeft, isMore: true }] : [];
+    return [
+      ...all.map((level) => ({ ...level, isMore: false })),
+      ...more,
+      ...between.slice(left).map((level) => ({ ...level, isMore: false }))
+    ];
+  };
+  const isFit = (steps, leastTitle) => {
+    const widths = steps.map((step) => levelWidth({ label: step.isMore ? MORE : step.label }));
+    return widths.reduce((sum, w) => sum + w, titleWidth(leastTitle)) <= room;
+  };
+  const fitting = [...between.keys()].map(stepsWith).find((steps) => isFit(steps, MIN_TEXT_COLUMN_PT));
+  const shortest = stepsWith(between.length);
+  return fitting ?? (isFit(shortest, LEVEL_MIN_W) ? shortest : stepsWith(0).slice(0, all.length));
 }
+function isAllTitleWhole(title, hereLabel, room) {
+  const hereWidth = 2 * (CONTROL_GAP + FILL_PAD_X_PT) + nameWidthOf(hereLabel, HERE_MIN_W) + SMALL_GAP + PAGE_ARROW_W;
+  return FILL_PAD_X_PT + [...title].length * LETTER_W + hereWidth <= room;
+}
+function levelEl(step, isNearest, isFirst, onBack, p) {
+  const { page, label, isMore } = step;
+  const text = isMore ? MORE : label;
+  const isShort = isMore || page.is === "all" || nameWidthOf(label, LEVEL_MIN_W) < LEVEL_MIN_W;
+  const id = isNearest ? "back" : `back to ${page.is === "session" ? page.key : page.is}`;
+  return [
+    fillButtonEl(id, (cx) => onBack(page, cx), p).when(isFirst, (e) => e.ml(-FILL_PAD_X_PT)).when(isShort, (e) => e.flex_none()).when(!isShort, (e) => e.flex_shrink(LEVEL_SHRINK).min_w(2 * FILL_PAD_X_PT + LEVEL_MIN_W)).text_color(p.t.muted).accessibility_label(`Back to ${label}`).when(isMore, (e) => e.tooltip(label)).child(div22().min_w(0).truncate().child(text)),
+    pageArrowEl(p.t.muted)
+  ];
+}
+var hereEl = ({ key, label }, onHere, p) => fillButtonEl("page-here", (cx) => onHere(key, cx), p).min_w(0).mx(CONTROL_GAP).gap(SMALL_GAP).text_color(p.t.muted).accessibility_label(`Open ${label}, the inbox of this terminal`).child(div22().min_w(0).max_w(HERE_MAX_W).truncate().child(label)).child(pageArrowEl(p.t.muted));
 var nameEl = (name) => div22().id("page-title").min_w(0).truncate().font_semibold().child(name);
 var goThereEl = (name, onGo, p) => barButtonEl("go-there", onGo, p).relative().min_w(0).gap(SMALL_GAP).accessibility_label(`${name}, go to its terminal`).child(nameEl(name)).child(terminalArrowEl(p.t.muted)).child(h_flex10().id("go-there bright").absolute().top(0).bottom(0).left(0).right(0).pr(FILL_PAD_X_PT).items_center().justify_end().opacity(0).hover((s) => s.opacity(1)).child(terminalArrowEl(p.t.foreground)));
 function barEl(parts, p) {
-  const { bar, isHelpShown, onBack, onHelp, onGo } = parts;
+  const { bar, isHelpShown, onBack, onHelp, onGo, onHere } = parts;
   const { t } = p;
-  return h_flex10().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().children(bar.back ? [backEl(bar.back, onBack, p)] : []).child(h_flex10().flex_1().min_w(0).items_center().when(onGo !== null, (e) => e.mr(CONTROL_GAP)).child(onGo ? goThereEl(bar.title, onGo, p) : nameEl(bar.title))).child(h_flex10().id("help").flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).mr(-FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
+  const helpW = HELP_ICON + 2 * FILL_PAD_X_PT;
+  const room = p.tabRowRoom - helpW;
+  const steps = pathSteps(bar, onGo !== null, room);
+  const hasPath = steps.length > 0;
+  const isTitleWhole = bar.here === null || isAllTitleWhole(bar.title, bar.here.label, room);
+  const title = isTitleWhole ? bar.title : LEVEL_ALL;
+  return h_flex10().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().children(steps.flatMap((step, at) => levelEl(step, at === steps.length - 1, at === 0, onBack, p))).child(h_flex10().min_w(0).items_center().when(hasPath, (e) => e.pl(FILL_PAD_X_PT)).when(bar.here !== null, (e) => e.flex_none()).when(onGo !== null, (e) => e.mr(CONTROL_GAP)).child(onGo ? goThereEl(title, onGo, p) : nameEl(title))).child(div22().flex_1()).children(bar.here ? [hereEl(bar.here, onHere, p)] : []).child(h_flex10().id("help").flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).mr(-FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
 }
 
 // src/paint-screen.ts
@@ -21489,7 +21974,6 @@ var terminalNotes = (at) => at.is === "no-inbox" && at.isCodexOnSharedDaemon ? [
     depth: 0
   }
 ] : [];
-var FIELD_LOST = "Your reply field closed. Press esc to use the keys.";
 var bannersOf = (own, refusal) => refusal === null ? own : [bannerOf("press-failed", refusal), ...own];
 
 // src/status-look.ts
@@ -21744,13 +22228,14 @@ function* workOutPage(host, env, cx, isShort) {
     bar: barEl({
       bar,
       isHelpShown,
-      onBack: (on) => host.movePage(place, (to) => to.back(inputCx(on)), inputCx(on)),
+      onBack: (page, on) => host.movePage(place, (to) => to.back(inputCx(on), page), inputCx(on)),
       onHelp: (on) => host.movePage(place, (to) => to.toggleHelp(inputCx(on)), inputCx(on)),
-      onGo: otherTerminal !== null && !isHelpShown ? () => host.focusTerminal(otherTerminal) : null
+      onGo: otherTerminal !== null && !isHelpShown ? () => host.focusTerminal(otherTerminal) : null,
+      onHere: (key, on) => host.movePage(place, (to) => to.openHere(key, inputCx(on)), inputCx(on))
     }, topPaint()),
     tabs,
     banners: bannersOf(inbox?.banners ?? [], refusal),
-    note: host.isFieldLost ? FIELD_LOST : inbox?.trimmedNote ?? null
+    note: host.isFieldLost ? ROW_COPY.fieldLost : inbox?.trimmedNote ?? null
   });
   const showed = (shownCx) => {
     host.look.status = status;
@@ -23953,8 +24438,7 @@ function elsewhereOf(view, pageKey, tab, kept) {
 var hasHadRows = ({ items, closed, findings, closedFindings }, tab) => tab === "needsYou" ? items.length + closed.length > 0 : findings.length + closedFindings.length > 0;
 
 // src/draw-next-row.ts
-var waitsInTerminal = ({ ask }) => ask.kind === "permission" || ask.kind === "dialog";
-var sourceOf = (row) => waitsInTerminal(row) ? SESSION_CARD_COPY.waitsInItsTerminal : holdsUpLineOf(row.ask.holdsUp);
+var sourceOf = ({ ask }) => ask.kind === "dialog" ? SESSION_CARD_COPY.waitsInItsTerminal : holdsUpLineOf(ask.holdsUp);
 function askBlock(row, group, o) {
   if (row.settled)
     return scopedSettledBlock(row, row.settled, o);
@@ -25437,6 +25921,68 @@ function sessionWatch(look, app) {
     }
   };
 }
+// ../.claude-plugin/plugin.json
+var version = "0.11.1";
+
+// src/link-report.ts
+var hasLabels = (t) => typeof t.labels === "object" && t.labels !== null;
+var isCoordinatorsSubSession = (t) => isRunningSession(t) && Boolean(t.labels["fleet.parent"]) && !t.labels["inbox.parent"];
+function linksOf2(listed) {
+  const herdr = { with: "herdr", what: "terminals" };
+  if (listed === null)
+    return [{ ...herdr, state: "failed", found: 0, of: 0, why: "Herdr did not give its list of terminals" }];
+  const read = listed.filter(hasLabels);
+  const links = [{ ...herdr, state: "read", found: read.length, of: listed.length, why: null }];
+  const hasCoordinatorLabel = read.some((t) => Object.keys(t.labels).some((name) => name.startsWith("fleet.")));
+  if (!hasCoordinatorLabel)
+    return links;
+  const parentOf = parentsIn(read, null);
+  const reporting = read.filter(isCoordinatorsSubSession);
+  const found = reporting.filter((t) => parentOf(t, { ...parentClaims(t), herdr: null, domain: null }) !== null).length;
+  const what = "which session a sub-session reports to";
+  return [...links, { with: "coordinator", what, state: "read", found, of: reporting.length, why: null }];
+}
+var WRITE_LINKS = [
+  "sh",
+  "-c",
+  `umask 077
+d="\${XDG_STATE_HOME:-$HOME/.local/state}/inbox"
+mkdir -p "$d" || exit 1
+find "$d" -maxdepth 1 -name 'links.tmp.*' -mmin +1 -delete
+t=$(mktemp "$d/links.tmp.XXXXXX") || exit 1
+printf '%s\\n' "$1" > "$t" && mv -f "$t" "$d/links.json" && exit 0
+rm -f "$t"
+exit 1`,
+  "sh"
+];
+var CHECK_MS = 1e4;
+var REWRITE_MS = 3600000;
+var launch = { written: null, writes: new ReadGate };
+function startLinkReport(calls, cx, shared = launch) {
+  if (calls.isChecking())
+    return;
+  cx.timer.every(CHECK_MS, (cx) => {
+    let listed = null;
+    try {
+      listed = calls.terminals();
+    } catch {}
+    const links = linksOf2(listed);
+    const result = JSON.stringify(links);
+    const isWritten = () => shared.written?.result === result && Math.abs(Date.now() - shared.written.at) < REWRITE_MS;
+    if (isWritten())
+      return;
+    shared.writes.run("links", true, cx, async () => {
+      if (isWritten())
+        return;
+      const now = Date.now();
+      const at = new Date(now).toISOString();
+      const report = { format: 1, tool: "inbox", version, links: links.map((link) => ({ ...link, at })) };
+      const { code } = await calls.run([...WRITE_LINKS, JSON.stringify(report)], { cwd: "/", timeoutMs: 5000 });
+      if (code === 0)
+        shared.written = { result, at: now };
+    });
+  });
+}
 
 // src/panel-requests.ts
 var PANEL_REQUESTS_KEY = "inbox.panel-requests";
@@ -25741,6 +26287,7 @@ class Inbox extends View2 {
     this.scopes.init(isChecking(), () => this.isOnScreen(), cx);
     startBackground(this, { isChecking, appHome, watchFolder }, cx);
     startPanelRequests(herdr, isChecking, cx);
+    startLinkReport({ terminals, isChecking, run: herdrRun }, cx);
     this.steps.init(initCx);
   }
   get blocks() {
@@ -25898,9 +26445,10 @@ class Inbox extends View2 {
       this.isTypedOn = true;
       this.scroll?.showSelected();
     };
+    const onSubmit = () => this.keyMoves.pressedOn(typing);
     const hint = this.drawn.hints[typing];
     const { steps } = this;
-    this.input = openField2({ rowId: typing, page, list, hint, onEdit, steps }, hasKeys, focusedTerminal);
+    this.input = openField2({ rowId: typing, page, list, hint, onEdit, onSubmit, steps }, hasKeys, focusedTerminal);
     this.replyDue = null;
     if (hasKeys)
       this.input.state.focus();

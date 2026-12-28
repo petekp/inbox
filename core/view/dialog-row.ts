@@ -2,13 +2,15 @@ import type { Dialog } from '../../types'
 import { dialogWaitText } from './band'
 import type { RowView } from './rows'
 import type { SessionView } from './session-view'
+import { withToolInWords } from '../domain/claude-tool-words'
+import { askedAction } from '../domain/permission-text'
 import { drawableText } from '../domain/text'
 
 /**
  * The agent's own dialog that waits on the person, as a host knows it. `text` is null from a Herdr publisher that
  * names only the dialog's kind.
  */
-export type OpenDialog = { kind: Dialog['kind']; text: string | null }
+export type OpenDialog = Pick<Dialog, 'kind' | 'command'> & { text: string | null }
 
 /**
  * The id of the dialog's row. Each dialog gets its own, so a fold of one dialog's row does not carry to the next. No
@@ -18,26 +20,29 @@ export function dialogRowId(dialog: OpenDialog): string {
   return `dialog:${dialog.kind}:${dialog.text ?? ''}`
 }
 
-/** What the dialog asks, in one line: "Allow npm test?" for a permission, else the question. */
+/** What the dialog asks, in one line: "Allow Claude to edit README.md?" for a permission, else the question. */
 export function dialogTitle(dialog: Pick<Dialog, 'kind' | 'text'>): string {
   return drawableText(dialog.kind === 'permission' ? `Allow ${dialog.text}?` : dialog.text)
 }
 
-/** Where the person answers the dialog, which the row's context line says. */
-function answerPlace(agent: string, kind: Dialog['kind']): string {
-  return kind === 'question' ? `Answer the question in ${agent}'s dialog.` : `Allow or deny it in ${agent}'s dialog.`
+/** The dialog's title for a narrow line beside the agent's own name, as Herdr's sidebar: "Allow: edit README.md?". */
+export function dialogLine(dialog: Pick<Dialog, 'kind' | 'text'>): string {
+  return dialog.kind === 'permission' ? drawableText(`Allow: ${askedAction(dialog.text)}?`) : dialogTitle(dialog)
 }
 
 /**
- * The Asks row of the agent's own dialog: what it waits for, and on the row's context line where to answer it. It has
- * no presses, since the answer goes in the dialog and no host lets the inbox answer or focus it.
+ * The Asks row of the agent's own dialog: what it asks, the command it is for when the title does not quote it, and
+ * where to answer it. It has no presses, since the answer goes in the dialog and no host lets the inbox answer or focus it.
  */
 function dialogRow(dialog: OpenDialog, agent: string): RowView {
+  const { kind, text } = dialog
+  const title = text ? dialogTitle({ kind, text }) : dialogWaitText(agent, kind)
+
   return {
     id: dialogRowId(dialog),
     type: 'dialog',
     number: null,
-    title: dialog.text ? dialogTitle({ kind: dialog.kind, text: dialog.text }) : dialogWaitText(agent, dialog.kind),
+    title: kind === 'permission' ? withToolInWords(title, agent) : title,
     at: null,
     detail: null,
     fileName: null,
@@ -51,8 +56,9 @@ function dialogRow(dialog: OpenDialog, agent: string): RowView {
     feedback: null,
     actions: [],
     optionDescriptions: [],
+    commandLine: dialog.command ? drawableText(dialog.command) : null,
     holdsUpLine: null,
-    contextLine: answerPlace(agent, dialog.kind),
+    contextLine: `Answer in ${agent}'s dialog.`,
   }
 }
 

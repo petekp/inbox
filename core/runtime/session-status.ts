@@ -4,6 +4,7 @@ import { reopenItem } from '../domain/ledger-close'
 import { answersInFlight } from '../domain/last-actions'
 import { applyCatchUp, withoutNewAsks } from '../domain/ledger-update'
 import { conversationRead } from '../domain/conversation'
+import { sliceHead } from '../domain/text'
 import type { Update } from '../domain/reply-parse'
 import type { AskBelow } from '../domain/ask-match'
 import { lookEnded, lookReported, lookStarted } from '../domain/status-children'
@@ -102,7 +103,7 @@ export function failedStatus<S extends Session>(
   const failure: StatusFailure =
     text === null
       ? { at: now, cause: 'no-answer', answer: null, ...tries }
-      : { at: now, cause: 'refused', answer: text.slice(0, REFUSED_ANSWER_CHARS), ...tries }
+      : { at: now, cause: 'refused', answer: sliceHead(text, REFUSED_ANSWER_CHARS), ...tries }
 
   return { ...s, overviewFailure: failure, lastOverviewCallAt: now, overviewTurn: appliedAfter }
 }

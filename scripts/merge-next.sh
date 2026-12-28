@@ -18,8 +18,8 @@
 # merge, for a round of merges that runs check.sh once at the end. It exits 1 when it stops before that. It never
 # pushes.
 #
-# Installs a look's tools, with the commands check.sh names, when they are missing or the merge changed the look's
-# lockfile, so check.sh builds with next's tools. Needs git, npm and bun.
+# Installs a look's tools from its lockfile when they are missing or the merge changed that lockfile, so check.sh
+# builds with next's tools. Needs git, npm and bun.
 #
 # Usage: ./scripts/merge-next.sh [--from <ref>] [--no-check]
 #        ./scripts/merge-next.sh --continue [--no-check]
@@ -177,7 +177,7 @@ elif git diff --cached --quiet; then
 else
     git commit -m "Take the bundles from $from"
 fi
-install_tools || fail "Installing the tools failed. The merge is committed. Install them with the commands check.sh names."
+install_tools || fail "Installing the tools failed. The merge is committed. Install them with npm ci --ignore-scripts in the repo's root and codex/, and bun install --frozen-lockfile --ignore-scripts in omp/, herdr/ and antigravity/."
 
 if [ "$check" = 0 ]; then
     echo "Skipped ./scripts/check.sh (--no-check)."

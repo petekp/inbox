@@ -45,11 +45,9 @@ export type NextRows = {
 
 type NextGroup = { id: string; title: string; sessionKey: SessionKey }
 
-const waitsInTerminal = ({ ask }: ScopedAskRow): boolean => ask.kind === 'permission' || ask.kind === 'dialog'
-
-/** The line under an ask's title: that only its terminal can answer it, or the work it holds up. */
-const sourceOf = (row: ScopedAskRow): string | null =>
-  waitsInTerminal(row) ? SESSION_CARD_COPY.waitsInItsTerminal : holdsUpLineOf(row.ask.holdsUp)
+/** The line under an ask's title: that only its terminal can answer a question dialog, or the work the ask holds up. */
+const sourceOf = ({ ask }: ScopedAskRow): string | null =>
+  ask.kind === 'dialog' ? SESSION_CARD_COPY.waitsInItsTerminal : holdsUpLineOf(ask.holdsUp)
 
 function askBlock(row: ScopedAskRow, group: NextGroup, o: PageRows): Block {
   if (row.settled) return scopedSettledBlock(row, row.settled, o)

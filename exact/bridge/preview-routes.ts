@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { json } from './access-routes'
 import { downloadOf } from './artifacts'
 import { filePressOf } from './local-actions'
+import { viewerType } from './preview-files'
 import { besideFile, endPreview, openPreview, previewAt, type Opener, type Preview } from './previews'
 import { framePage, optionPage, picturePage, TAB_SCRIPT, tabPage, tabProblemPage, textPage } from './preview-html'
 
@@ -133,7 +134,7 @@ function noteOf({ leftOut, hasFilesOff, hasUnreadNames }: Preview): string {
     .join(' ')
 }
 
-/** The routes that need a device's key: opening a file in a tab, the tab itself, and a PDF's bytes. */
+/** The routes that need a device's key: opening a file in a tab, the tab itself, and a picture's or a PDF's bytes. */
 export async function previewTabRoute(request: Request, origin: string, opener: Opener): Promise<Response | null> {
   const url = new URL(request.url)
   if (request.method === 'GET' && url.pathname === '/preview/open') return openTab(url, opener)
@@ -149,8 +150,9 @@ export async function previewTabRoute(request: Request, origin: string, opener: 
   if (preview === null) return problem('This page has closed', 'Open it again from its row in Inbox.', 404)
   const isPdf = preview.kind === 'pdf'
   if (part === '/file') {
-    if (!isPdf) return refused()
-    return answer(preview.content, { type: 'application/pdf', policy: "frame-ancestors 'self'" })
+    const type = viewerType(preview.kind, preview.name)
+    if (type === null) return refused()
+    return answer(preview.content, { type, policy: isPdf ? "frame-ancestors 'self'" : 'sandbox' })
   }
   const address = isPdf ? `/preview/${token}/file` : `/api/previews/${token}/files/`
   const frames = isPdf ? origin + address : `${origin}/api/previews/`

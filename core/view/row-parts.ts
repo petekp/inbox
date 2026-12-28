@@ -6,7 +6,8 @@ import type { RowView } from './rows'
  * - `title`: the title's line, with its age.
  * - `titleStatus`: the status the Herdr look draws on its own lines under the title. The terminal and desktop looks draw
  *   a failed send there, and any other status in the title's line, where the Codex tab and omp draw every one.
- * - `holdsUp`, `context`: the Holds up line, and why the agent asked.
+ * - `command`: the command the agent's own dialog asks about.
+ * - `holdsUp`, `context`: the Holds up line, and why the agent asked or where its dialog is answered.
  * - `detail`, `file`: a finding's detail and its relevant file.
  * - `answer`, `note`: one answer's button, stacked, and the note under it.
  * - `answers`, `reason`: the answers side by side on one line, and the recommendation's reason under them. A task's steps
@@ -22,6 +23,7 @@ import type { RowView } from './rows'
 export const ROW_PARTS = [
   'title',
   'titleStatus',
+  'command',
   'holdsUp',
   'context',
   'detail',
@@ -40,17 +42,26 @@ export const ROW_PARTS = [
 export type RowPart = (typeof ROW_PARTS)[number] | 'prText' | 'from'
 
 /**
- * The parts of an open row that draw at the supporting text level of `core/view/tones.ts`: the Holds up line, why the
- * agent asked, a finding's detail, and each answer's note or the recommendation's reason. A PR row's lines take their own
- * colors, and the other lines under the title draw muted.
+ * The parts of an open row that draw at the supporting text level of `core/view/tones.ts`: a dialog's command, the
+ * Holds up line, why the agent asked, a finding's detail, and each answer's note or the recommendation's reason. A PR
+ * row's lines take their own colors, and the other lines under the title draw muted.
  */
-const SUPPORTING_PARTS: readonly RowPart[] = ['holdsUp', 'context', 'detail', 'note', 'reason']
+const SUPPORTING_PARTS: readonly RowPart[] = ['command', 'holdsUp', 'context', 'detail', 'note', 'reason']
 
 /** Whether `part` draws at the supporting text level, a step brighter than muted. */
 export const isSupportingPart = (part: RowPart): boolean => SUPPORTING_PARTS.includes(part)
 
 /** The title and the text that explains it, which share the row's left edge. */
-const TITLE_LEVEL_PARTS: readonly RowPart[] = ['title', 'titleStatus', 'holdsUp', 'context', 'detail', 'file', 'prText']
+const TITLE_LEVEL_PARTS: readonly RowPart[] = [
+  'title',
+  'titleStatus',
+  'command',
+  'holdsUp',
+  'context',
+  'detail',
+  'file',
+  'prText',
+]
 
 /**
  * What an open row's connector, the line from its text down to its buttons, leads to: a question's `answers`, or a task's
@@ -105,6 +116,7 @@ const UNDER_TEXT = gap('control', 1)
 /** The gap above each part, given the part above it. The title is always first, so nothing sits above it. */
 const GAP_ABOVE: Record<Exclude<RowPart, 'title'>, (above: RowPart) => PartGap> = {
   titleStatus: () => UNDER_TITLE,
+  command: () => UNDER_TITLE,
   holdsUp: () => UNDER_TITLE,
   context: above => (TITLE_PARTS.includes(above) ? UNDER_TITLE : gap('child')),
   detail: () => gap('list'),
@@ -161,7 +173,7 @@ type ShownParts = {
 
 /** The parts an open row draws, in order. Every look draws a row's parts in this order, each `partGap` apart. */
 export function rowParts(
-  view: Pick<RowView, 'holdsUpLine' | 'contextLine' | 'detail' | 'fileName'>,
+  view: Pick<RowView, 'commandLine' | 'holdsUpLine' | 'contextLine' | 'detail' | 'fileName'>,
   shown: ShownParts,
 ): RowPart[] {
   const { answers } = shown
@@ -176,6 +188,7 @@ export function rowParts(
   return [
     'title',
     ...has('titleStatus', shown.hasTitleStatus),
+    ...has('command', view.commandLine),
     ...has('holdsUp', view.holdsUpLine),
     ...has('context', view.contextLine),
     ...has('detail', view.detail),

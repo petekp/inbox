@@ -33,7 +33,7 @@ import { isDrawnInPlace } from '../../core/view/timing'
 import { footerError } from '../../core/view/view'
 import type { PressKind, Session } from '../../types'
 import { answerLines, resultsLine, sideBySideOf } from './answer-lines'
-import { button, emptyBlock, sessionButtons, spansOf } from './blocks'
+import { button, commandLine, emptyBlock, sessionButtons, spansOf } from './blocks'
 import type { Block, BodyLine, Button, Does, Field, RowBlock } from './blocks'
 import { outsideOf, prTabBlocks } from './draw-prs'
 import { runPrs, teamUnder, type CoordinatorRows } from './draw-coordinator'
@@ -160,6 +160,7 @@ function fieldOf(rowId: string, isDiscard: boolean, send: string = ROW_COPY.send
 
 function rowBody(row: RowView, answers: BodyLine[]): BodyLine[] {
   const lines: BodyLine[] = [
+    ...(row.commandLine ? [commandLine(row.commandLine)] : []),
     { part: 'holdsUp', text: row.holdsUpLine ?? '', tone: 'muted' },
     { part: 'context', text: row.contextLine ?? '', tone: 'muted' },
     { part: 'detail', text: row.detail ?? '', ...spansOf(row.detail ?? ''), tone: null },

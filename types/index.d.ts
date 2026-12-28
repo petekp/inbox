@@ -654,7 +654,10 @@ export type Stop = {
 
 export type Dialog = {
   kind: 'permission' | 'question'
+  /** The question, or what a permission title says after "Allow": "Claude to edit README.md". */
   text: string
+  /** The command the permission is for, cut to what the row shows, when `text` describes it instead of quoting it. */
+  command?: string
   /** The tool call it is for, so it closes when that call ends. */
   key: string
 }
@@ -1068,6 +1071,11 @@ export type LookConfig = {
   undoClock: 'session' | 'first-read'
   /** Whether the look's clicks carry the system's click count, so it drops a second click itself and no click needs the press guard. */
   countsClicks: boolean
+  /**
+   * Set when the app can stop a send without an error. A row whose reply it stopped still offers its answers, so they
+   * act while the reply counts as out.
+   */
+  canLoseSends?: true
 }
 
 /** What the host last said about itself. */

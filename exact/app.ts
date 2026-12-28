@@ -31,7 +31,14 @@ import {
   changeFolds,
   planConnection,
 } from './client-shared.js'
-import { deletePdf, localEffects, PDF_PATH, previewPathOf, withPdfFile } from './client-local-work'
+import {
+  deleteDownload,
+  downloadFile,
+  isViewerFile,
+  localEffects,
+  previewPathOf,
+  showDownload,
+} from './client-local-work'
 import { record, strings, isReceipt, isSnapshot } from './client-view'
 import { HELPER_HEADER, VIEW_SCHEMA, VIEW_SCHEMA_HEADER } from './wire-schema'
 import type { Answer, Result, Sources, Store } from './app.contract.d.ts'
@@ -74,7 +81,7 @@ function resolveApi(forceReset = false): Promise<string> {
   resolvingApi = lookup
   return lookup
 }
-export const grants = `net.fetch ${CONFIGURED_API}\nnet.fetch http://127.0.0.1:8877\nnet.fetch http://localhost:8877\nfs.read app:/data/drafts.json\nfs.write app:/data/drafts.json\nfs.read app:/data/navigation.json\nfs.read app:/data/navigation-v2.json\nfs.write app:/data/navigation-v2.json\nfs.read app:/data/pending\nfs.write app:/data/pending\nfs.read app:/data/views.json\nfs.write app:/data/views.json\nfs.write app:/tmp/preview.pdf\nsecret.keep inbox-device-key`
+export const grants = `net.fetch ${CONFIGURED_API}\nnet.fetch http://127.0.0.1:8877\nnet.fetch http://localhost:8877\nfs.read app:/data/drafts.json\nfs.write app:/data/drafts.json\nfs.read app:/data/navigation.json\nfs.read app:/data/navigation-v2.json\nfs.write app:/data/navigation-v2.json\nfs.read app:/data/pending\nfs.write app:/data/pending\nfs.read app:/data/views.json\nfs.write app:/data/views.json\nfs.write app:/tmp/preview.download\nsecret.keep inbox-device-key`
 let deviceStore: Store | null = null
 let viewing: { session: string; since: number } | null = null
 
@@ -177,10 +184,13 @@ const sources: Sources = {
     try {
       const api = await resolveApi()
       const body = JSON.stringify({ session, key, row, version, operation })
-      const value = await request('/api/local', { method: 'POST', body }, { origin: api })
-      const planned = localEffects(value, asked, api)
-      const effects = await Promise.all(planned.map(effect => withPdfFile(effect, deviceKeyHeader(deviceStore, api))))
-      await Promise.all(planned.map(effect => (effect.kind === 'pdf' ? endPreview(effect.value) : null)))
+      const value = await request('/api/local?picture-viewer', { method: 'POST', body }, { origin: api })
+      const effects = localEffects(value, asked, api)
+      const viewerFile = effects.find(isViewerFile)
+      if (viewerFile) {
+        await downloadFile(viewerFile, deviceKeyHeader(deviceStore, api))
+        void endPreview(viewerFile.value)
+      }
       return { ...asked, ok: true, error: '', sequence, effects }
     } catch (error) {
       return {
@@ -208,10 +218,20 @@ const sources: Sources = {
       }
     }
   },
-  endPreview: async ([address], _store, storage) => {
-    if (address === PDF_PATH) await deletePdf(storage)
-    else await endPreview(address)
+  endPreview: async ([address]) => {
+    await endPreview(address)
     return { ok: true, id: '', state: 'stored', error: '' }
+  },
+  showDownload: async ([name, button], _store, storage, native) => {
+    try {
+      await showDownload(native, name, button)
+      return { ok: true, id: '', state: 'stored', error: '' }
+    } catch (error) {
+      const words = error instanceof Error ? error.message : 'The file could not be opened.'
+      return { ok: false, id: '', state: 'refused', error: words }
+    } finally {
+      await deleteDownload(storage)
+    }
   },
   copyLocal: async ([sequence, index, text]) => {
     try {
@@ -375,7 +395,7 @@ const sources: Sources = {
     )
   },
   loadNavigation: async (_args, _store, storage) => {
-    await deletePdf(storage)
+    await deleteDownload(storage)
     return loadSavedNavigation(storage)
   },
   saveNavigation: async ([selected, search, places, tab, listTop], _store, storage) => {

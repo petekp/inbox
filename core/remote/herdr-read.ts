@@ -115,7 +115,11 @@ export function readSession(text: string | null): ReadSession {
     turnReadFailedAt: typeof file.turnReadFailedAt === 'number' ? file.turnReadFailedAt : null,
     openDialog:
       file.openDialog === 'question' || file.openDialog === 'permission'
-        ? { kind: file.openDialog, text: typeof file.openDialogText === 'string' ? file.openDialogText : null }
+        ? {
+            kind: file.openDialog,
+            text: typeof file.openDialogText === 'string' ? file.openDialogText : null,
+            ...(typeof file.openDialogCommand === 'string' ? { command: file.openDialogCommand } : {}),
+          }
         : null,
   }
 }

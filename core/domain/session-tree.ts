@@ -22,6 +22,8 @@ export type SummaryAsk = {
   id: string
   kind: 'stop' | 'permission' | 'dialog' | 'question' | 'task'
   title: string
+  /** The command a permission is for, when the title does not quote it. Absent on other asks and from an older summary. */
+  command?: string
   context: string | null
   options: readonly string[]
   /** What each option does, by option, for those with a note. Absent when none has one, and from an older summary. */
@@ -54,6 +56,8 @@ export type SummaryFinding = {
   rowVersion?: string | null
   feedback?: SummaryRowFeedback | null
 }
+
+export type SummaryHandedOff = Pick<SummaryAsk, 'title' | 'at'> & { kind: 'question' | 'task' | 'finding' }
 
 export type SummaryPr = {
   ref: string
@@ -113,6 +117,8 @@ export type SessionSummary = {
   counts: { needsYou: number; findings: number; prs: number }
   asks: readonly SummaryAsk[]
   findings: readonly SummaryFinding[]
+  /** Absent from an earlier build's summary. */
+  handedOff?: readonly SummaryHandedOff[]
   prs: readonly SummaryPr[]
   delegates: readonly SummaryDelegate[]
   /** The session carries the coordinator label. `role` also says coordinator for one that only ran a helper. */
@@ -318,41 +324,6 @@ export function herdrSessionTitle(opts: {
   const title = cleanDisplayCandidate(opts.title)
   if (title) return title
   return sessionDisplayName(opts.name, opts.fallback)
-}
-
-/** Normalizes explicit role labels (`meta-coordinator` maps to `coordinator`). */
-function normalizeSessionRole(raw: string | undefined): SessionRole | null {
-  const role = raw?.trim()
-  if (role === 'meta-coordinator') return 'coordinator'
-  if (role === 'standalone' || role === 'coordinator' || role === 'delegate') return role
-  return null
-}
-
-/**
- * A terminal's role. A coordinator label wins. Otherwise a terminal that names a parent or a domain is a delegate in the
- * session tree, whatever other role its label gives. `readDelegateSession` says whether its asks go to its parent.
- */
-export function inferTerminalRole(opts: {
-  explicitRole?: string | null
-  namesParent: boolean
-  hasTask?: boolean
-}): SessionRole | null {
-  const explicit = normalizeSessionRole(opts.explicitRole ?? undefined)
-  if (explicit === 'coordinator') return explicit
-  if (opts.namesParent) return 'delegate'
-  return explicit ?? (opts.hasTask ? 'delegate' : null)
-}
-
-/** Reads explicit cross-platform topology overrides from `INBOX_PARENT` and `INBOX_ROLE`. */
-export function topologyFromEnv(env: Readonly<Record<string, string | undefined>>): {
-  explicitParentKey: string | null
-  role: SessionRole | null
-} {
-  const rawParent = env.INBOX_PARENT?.trim() ?? ''
-  return {
-    explicitParentKey: rawParent.length > 0 && !/[\u0000-\u001f]/.test(rawParent) ? rawParent : null,
-    role: normalizeSessionRole(env.INBOX_ROLE),
-  }
 }
 
 /** Tier 1 = stops/permissions/dialogs; Tier 3 = design choices & desktop-only tasks; Tier 2 = quick asks & tasks. */
