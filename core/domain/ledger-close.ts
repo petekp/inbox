@@ -186,7 +186,8 @@ export function pruneClosed(ledger: Ledger, keep: ReadonlySet<string>): Ledger {
     : { ...ledger, closed, closedFindings }
 }
 
-function idNumber(id: string): number {
+/** The number in an id, which goes up with each new record. */
+export function idNumber(id: string): number {
   return Number(id.match(/\d+/)?.[0] ?? Number.NaN)
 }
 

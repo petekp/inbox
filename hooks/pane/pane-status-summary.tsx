@@ -2,7 +2,7 @@ import { resumeNoteHere } from '../mod/mod-state'
 import type { PaneStatusCtx, StatusTarget } from './pane-context'
 import type { KeyAction } from './pane-keys'
 import { foldKey } from './fold-keys'
-import { STATUS_PAD_Y } from './pane-sizes'
+import { DESKTOP_CELL_PT, STATUS_PAD_Y } from './pane-sizes'
 import type { PaneStatusBlocks } from './pane-status-block'
 import { desktopFrameLines, desktopSpaceLines, desktopTextLines, exactly, plus, stackedIn } from './pane-status-tops'
 import type { Drawn } from './pane-status-tops'
@@ -11,8 +11,8 @@ import { foldGlyph } from '../../core/view/fold-chevron'
 import { DESKTOP_LINE_PT, ITEM_GAP_PT } from '../../core/view/layout'
 import { deliveryLabel } from '../../core/view/rows'
 import { CONTINUE_KEYS_ID, stepsKeyRows } from '../../core/view/steps-keys'
-import { isNoteOpen, WHAT_CHANGED_TEXT } from '../../core/view/steps-note'
-import type { StepsNote } from '../../core/view/steps-note'
+import { CHANGE_WORD_GAP, isNoteOpen } from '../../core/view/steps-note'
+import type { NoteChange, StepsNote } from '../../core/view/steps-note'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
 import type { StepsStop } from '../../core/view/steps-summary'
 
@@ -25,7 +25,13 @@ export function paneStatusSummary(
     view,
     foldRow,
     foldButton,
-  }: Pick<PaneStatusCtx, 'look' | 'Box' | 'pal' | 'view' | 'foldRow' | 'foldButton'>,
+    markGlyph,
+    markWidth,
+    statusSpans,
+  }: Pick<
+    PaneStatusCtx,
+    'look' | 'Box' | 'pal' | 'view' | 'foldRow' | 'foldButton' | 'markGlyph' | 'markWidth' | 'statusSpans'
+  >,
   { isBlockSelected, block, blockWidth, markInset, insetWidth, inset, wrapped, paragraph }: PaneStatusBlocks,
   {
     keysRow,
@@ -95,16 +101,33 @@ export function paneStatusSummary(
       lines: plus(desktopTextLines(line, width), desktopFrameLines(STATUS_PAD_Y)),
     }
   }
+  /** The width of a change's text, past its mark. The terminal keeps the last column clear, as the list does. */
+  const changeWidth = look === 'desktop' ? width - markInset * DESKTOP_CELL_PT : width - markWidth - 1
+  const changeLine = ({ id, mark, tone, name, word }: NoteChange): Drawn => {
+    const key = `status-note-${id}`
+    const words =
+      word === null ? [] : [{ text: `${CHANGE_WORD_GAP}${word}`, isMuted: true as const, isUnbroken: true as const }]
+    const text = statusSpans(`${key}-text`, [{ text: name }, ...words], changeWidth)
+
+    return {
+      el: (
+        <Box key={key} flexDirection="row" alignItems="flex-start">
+          <Box width={markInset} flexShrink={0}>
+            {markGlyph({ text: mark, isRunning: false }, key, tone ? pal.mark[tone] : pal.muted, tone ?? undefined)}
+          </Box>
+          <Box flexDirection="column" flexShrink={1} flexGrow={1}>
+            {text.el}
+          </Box>
+        </Box>
+      ),
+      lines: text.lines,
+    }
+  }
   /** What changed while the person was away: a fold whose title opens and shuts it. */
   const noteBlock = (note: StepsNote): Drawn => {
     const isOpen = isNoteOpen(note, isUnfolded)
     const title = noteTitle(note, isOpen)
-    const body = isOpen
-      ? [
-          paragraph('status-note-label', WHAT_CHANGED_TEXT, width),
-          paragraph('status-note-changed', note.changed, width, null),
-        ]
-      : []
+    const body = isOpen ? note.changes.map(changeLine) : []
     const key = `status-${note.id}`
     if (look === 'terminal') return block(key, placed('status-note-inset', [title, ...body]), isBlockSelected(note.id))
     const parts = [title, ...(isOpen ? [block('status-note-body', placed('status-note-inset', body))] : [])]

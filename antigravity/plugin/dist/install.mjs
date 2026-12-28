@@ -5,6 +5,9 @@ import { copyFile as copyFile2, mkdir as mkdir4, readFile as readFile2, rm as rm
 import { dirname as dirname4, join as join3, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// ../core/domain/presence.ts
+var AWAY_MS = 4 * 60 * 6e4;
+
 // ../core/domain/local-paths.ts
 var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
 var BACKSLASH_ROOT = /^([A-Za-z]:\\|\\\\[^\\])/;

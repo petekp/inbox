@@ -53,7 +53,7 @@ const shownTexts = (s: Snapshot): string =>
     s.statusStop.note,
     ...s.statusNotes.map(n => n.text),
     s.statusSince.title,
-    ...(s.statusSince.isOpen ? [s.statusSince.label, s.statusSince.text] : []),
+    ...(s.statusSince.isOpen ? s.statusSince.changes.map(c => `${c.name}${c.word}`) : []),
     ...s.statusRows.flatMap(r => [r.title, r.stall, r.detail, r.merged, r.was]),
   ].join('\n')
 

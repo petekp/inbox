@@ -1,6 +1,7 @@
 use StatusAction, StatusSince, StatusStop from "./model.contract"
 use ActionIcon from "./action-icon.contract"
 use ActionPill from "./action-button.contract"
+use MarkGlyph from "./mark-glyph.contract"
 use fillInset, fillPad, fillRadius, rowLayout from "./motion.contract"
 
 component StatusSummary
@@ -36,6 +37,12 @@ component StatusSummary
               text since.title font-weight=600 color="ink.primary"
               ActionIcon(name=(since.isOpen ? "chevron-down" : "chevron-right"), color="ink.muted", size=12)
           if since.isOpen
-            column gap=0 padding=`0 ${fillPad()}px 8px`
-              text since.label color="ink.muted"
-              text since.text color="ink.primary"
+            column gap=4 padding=`0 ${fillPad()}px 8px`
+              for c in since.changes key=c.id
+                row gap=8 align-items="start"
+                  column width=16 padding-top=6 align-items="center"
+                    MarkGlyph(mark=c.mark, color=c.color, running=false, reduced=reduced, size=8)
+                  text flex=1 min-width=0
+                    text c.name color="ink.primary"
+                    if c.word != ""
+                      text c.word color="ink.muted" white-space="nowrap"

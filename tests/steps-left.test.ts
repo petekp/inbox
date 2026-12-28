@@ -10,6 +10,7 @@ import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { GOAL_KEYS_ID } from '../core/view/status-keys'
 import { CONTINUE_KEYS_ID, stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
+import type { StepsPage } from '../core/view/steps-left'
 import { SETTLED_MS } from '../core/view/timing'
 import { NO_SYNC_INPUTS } from '../core/view/sync-state'
 import type { Child, LastAction, Milestone, PrView, Session, SessionStatus, Subject, TurnEnd } from '../types'
@@ -62,16 +63,24 @@ const sessionOf = (now: SessionStatus, then: SessionStatus | null = null): Sessi
 
 const stepsOf = (s: Session) => sessionView(s, NOW, SETTLED_MS).steps
 
+const changesIn = (page: StepsPage) =>
+  (page.note?.changes ?? []).map(c => (c.word === null ? c.name : `${c.name}, ${c.word}`))
+
 const changedAfter = (then: Step[], now: Step[]) =>
-  stepsOf(sessionOf(statusOf(now, LEFT + 1000), statusOf(then))).note?.changed ?? null
+  changesIn(stepsOf(sessionOf(statusOf(now, LEFT + 1000), statusOf(then))))
 
 const withWork = (s: Session, work: Pick<Subject, 'name' | 'status' | 'text'>, step = 'm1'): Session => {
   const o = s.ledger.overview
   if (o === null) throw new Error('the session has no Status')
-  const closedAt = work.status === 'done' ? NOW : null
-  const subject = { ...work, id: 's1', was: null, merged: null, into: null, createdAt: LEFT, changedAt: LEFT, closedAt }
+  const closedAt = work.status === 'done' || work.status === 'dropped' ? NOW : null
+  const changedAt = closedAt ?? LEFT
+  const subject = { ...work, id: 's1', was: null, merged: null, into: null, createdAt: LEFT, changedAt, closedAt }
+  const isStepDropped = o.milestones.some(m => m.id === step && m.status === 'dropped')
 
-  return { ...s, ledger: { ...s.ledger, overview: { ...o, subjects: [subject], serves: { s1: step } } } }
+  return {
+    ...s,
+    ledger: { ...s.ledger, overview: { ...o, subjects: [subject], serves: isStepDropped ? {} : { s1: step } } },
+  }
 }
 
 const START: Step[] = [
@@ -88,22 +97,20 @@ const with_ = (changes: Record<string, Milestone['status']>, added: Step[] = [])
 ]
 
 describe('the note of what changed', () => {
-  test('a step finished, dropped, added, opened again, or both added and finished is named as such', () => {
-    expect(changedAfter(START, with_({ 'Test the upgrade': 'done', 'Photo import': 'dropped' }))).toBe(
-      'Finished: Test the upgrade. Dropped: Photo import.',
-    )
-    expect(changedAfter(START, with_({ 'Fix sync': 'working' }, [['Write the notes', 'queued']]))).toBe(
-      'Added: Write the notes. Opened again: Fix sync.',
-    )
-    expect(changedAfter(START, with_({}, [['Write the notes', 'done']]))).toBe('Added and finished: Write the notes.')
+  test('a step finished, dropped, added, opened again, or both added and finished has a line of its own', () => {
+    expect(changedAfter(START, with_({ 'Test the upgrade': 'done', 'Photo import': 'dropped' }))).toEqual([
+      'Test the upgrade',
+      'Photo import, dropped',
+    ])
+    expect(changedAfter(START, with_({ 'Fix sync': 'working' }, [['Write the notes', 'queued']]))).toEqual([
+      'Write the notes, added',
+      'Fix sync, reopened',
+    ])
+    expect(changedAfter(START, with_({}, [['Write the notes', 'done']]))).toEqual(['Write the notes'])
   })
 
   test('the named changes account for each step that is open now and was not, or was and is not', () => {
     const statuses: Milestone['status'][] = ['queued', 'done', 'dropped']
-    const countIn = (changed: string | null, label: string) => {
-      const list = (changed ?? '').split('. ').find(x => x.startsWith(`${label}: `))
-      return list ? list.split(', ').length : 0
-    }
     const isOpen = (status: string) => status === 'queued'
     for (const a of statuses)
       for (const b of statuses)
@@ -117,12 +124,12 @@ describe('the note of what changed', () => {
               ]
               const now: Step[] = [['A', c], ['B', d], ['Last', 'queued'], ...(added ? [['New', added] as Step] : [])]
               const changed = changedAfter(then, now)
+              const isClosed = (name: string) => changed.includes(name) || changed.includes(`${name}, dropped`)
               const left =
                 then.filter(x => isOpen(x[1])).length -
-                countIn(changed, 'Finished') -
-                countIn(changed, 'Dropped') +
-                countIn(changed, 'Added') +
-                countIn(changed, 'Opened again')
+                then.filter(([name, was]) => isOpen(was) && isClosed(name)).length +
+                changed.filter(x => x.endsWith(', added')).length +
+                changed.filter(x => x.endsWith(', reopened')).length
               expect(left).toBe(now.filter(x => isOpen(x[1])).length)
             }
   })
@@ -135,7 +142,7 @@ describe('the note of what changed', () => {
     const old = sessionOf(now)
     const older = { ...old, presence: { ...old.presence, lastTypedMessageAt: LEFT } }
     for (const page of [stepsOf(sessionOf(moved, statusOf(START))), stepsOf(older)])
-      expect(page.note?.changed).toBe('Finished: Test the upgrade.')
+      expect(changesIn(page)).toEqual(['Test the upgrade'])
   })
 
   test('once read, the note keeps what it said', () => {
@@ -145,7 +152,26 @@ describe('the note of what changed', () => {
     const back = { ...stepsAt(statusOf(START), LEFT), read: stepsAt(read, NOW - 1000) }
     const page = stepsOf({ ...s, presence: { ...s.presence, lastHere: stepsAt(later, NOW), back } })
 
-    expect(page.note).toMatchObject({ isOpenAtFirst: false, changed: 'Finished: Test the upgrade.' })
+    expect(page.note?.isOpenAtFirst).toBe(false)
+    expect(changesIn(page)).toEqual(['Test the upgrade'])
+
+    const reopened = sessionOf(statusOf(with_({ 'Test the upgrade': 'working' }), NOW - 500))
+    const after = stepsOf({ ...reopened, presence: { ...reopened.presence, lastHere: stepsAt(later, NOW), back } })
+    expect(after.note?.changes).toEqual(page.note?.changes)
+  })
+
+  test('work with the name of its step is listed once, and still listed when only the work changed', () => {
+    const before = statusOf(START)
+    const withPhotoImport = (steps: Step[], status: 'done' | 'dropped') =>
+      changesIn(
+        stepsOf(
+          withWork(sessionOf(statusOf(steps, LEFT + 1000), before), { name: 'Photo import', status, text: '' }, 'm3'),
+        ),
+      )
+
+    expect(withPhotoImport(with_({ 'Photo import': 'dropped' }), 'dropped')).toEqual(['Photo import, dropped'])
+    expect(withPhotoImport(with_({ 'Photo import': 'done' }), 'done')).toEqual(['Photo import'])
+    expect(withPhotoImport(START, 'done')).toEqual(['Photo import'])
   })
 })
 
