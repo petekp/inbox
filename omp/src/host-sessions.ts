@@ -32,7 +32,7 @@ import {
   runUpdates,
 } from '../../core/runtime/session-host'
 import type { SessionHost, UpdateHost } from '../../core/runtime/session-host'
-import { fetchPrs } from '../../core/runtime/host-prs'
+import { fetchPrs, isStatusLeftOpen, type TabOnScreen } from '../../core/runtime/host-prs'
 import { wakeAfterSettle } from '../../core/runtime/host-press'
 import { nodeStatusRecords } from '../../node-host/status-record-files'
 import { screenTabOf } from '../../core/view/tabs'
@@ -289,7 +289,7 @@ export function sessionCalls(context: HostContext) {
           : effect.kind === 'copy'
             ? deps.copy(effect.text)
             : openTarget(run, effect.target, cwd, deps.home),
-      refreshPrsIfDue: async () => fetchPrsWhenDue(ctx, true),
+      refreshPrsIfDue: async tab => fetchPrsWhenDue(ctx, tab),
       checkDelegatesIfDue: async () => checkDelegatesWhenDue(ctx),
       refreshPrs: () =>
         prFetches.fetchNow(
@@ -431,15 +431,16 @@ export function sessionCalls(context: HostContext) {
     deps.background(prFetches.fetchNow(sessionIdOf(ctx), () => fetchPrs(host, true)))
   }
 
-  function fetchPrsWhenDue(ctx: OmpContext, isTabShown: boolean): void {
+  function fetchPrsWhenDue(ctx: OmpContext, tab: TabOnScreen): void {
     const id = sessionIdOf(ctx)
     if (prFetches.isFetching(id)) return
     deps.background(
       (async () => {
         const host = hostFor(ctx)
         const s = await host.read()
+        if (isStatusLeftOpen(s, tab, deps.now())) return
         const seen = { ...s, prViews: { ...s.prViews, isGhMissing: memory.isGhMissing } }
-        await prFetches.fetchWhenDue(id, seen, isTabShown, () => fetchPrs(host, true))
+        await prFetches.fetchWhenDue(id, seen, tab, () => fetchPrs(host, true))
       })(),
     )
   }

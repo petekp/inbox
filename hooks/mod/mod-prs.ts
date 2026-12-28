@@ -1,5 +1,10 @@
-import { fetchPrs as fetchSessionPrs, isPrPollDue } from '../../core/runtime/host-prs'
-import { isPrsTabShown } from './mod-drawn'
+import {
+  fetchPrs as fetchSessionPrs,
+  isPrPollDue,
+  isStatusLeftOpen,
+  type TabOnScreen,
+} from '../../core/runtime/host-prs'
+import { isPrsTabShown, tabOnScreen } from './mod-drawn'
 import type { Mod } from './mod-ports'
 import { isPrFetchBusy, queuePrFetch } from './mod-pr-queue'
 import { commitLedger } from './mod-session-write'
@@ -68,19 +73,25 @@ async function fetchPrsNow(m: PrCalls, ask: FetchAsk) {
   void m.sendUi(['read']).catch(() => undefined)
 }
 
-export async function pollPrs(m: PrCalls, remote = false) {
-  const [away, session, isTabShown, now] = await Promise.all([
+/**
+ * Reads the PRs when they are due. `remoteTab` is the tab another look shows, which counts as the person being around. A
+ * Status this pane was left open on counts as the person being away.
+ */
+export async function pollPrs(m: PrCalls, remoteTab: TabOnScreen = null) {
+  const [away, session, ownTab, now] = await Promise.all([
     m.atoms.away.read(),
     m.atoms.session.read(),
-    isPrsTabShown(m),
+    tabOnScreen(m),
     m.clock.now(),
   ])
+  const isLeftOpen = isStatusLeftOpen(session, ownTab, now)
   const poll = {
     lastFetchedAt: mod.prFetchEndedAt,
     now,
-    isTabShown: isTabShown || remote,
-    isAway: away.isAway && !remote,
+    tab: ownTab === 'prs' ? ownTab : (remoteTab ?? (isLeftOpen ? null : ownTab)),
+    isAway: remoteTab === null && (away.isAway || isLeftOpen),
   }
   const isFetching = isPrFetchBusy()
-  if (isPrPollDue({ ...session, prViews: { ...session.prViews, isFetching } }, poll)) await m.fetchPrs(poll.isTabShown)
+  if (isPrPollDue({ ...session, prViews: { ...session.prViews, isFetching } }, poll))
+    await m.fetchPrs(poll.tab === 'prs')
 }

@@ -17,12 +17,51 @@ import { type MrHostRefusal, mrHostReader, mrsByHost } from '../domain/mr-hosts'
 import { rerunArgs } from '../view/pr-press'
 import type { Effect } from '../view/press-reducer'
 import { withFetchedPrs, withoutNoPrs } from './session-presses'
+import { AWAY_MS, lastHereOf } from '../domain/presence'
 import type { Session } from '../../types'
 import type { SessionHost } from './session-host'
 
-/** How old the PRs may get while the PRs tab is not shown, where they only feed the counts. */
+/** How old the PRs may get while no look on screen follows them, where they only feed the counts. */
 export const PRS_HIDDEN_REFRESH_MS = 10 * 60_000
 const NEW_PR_FETCH_MS = 15_000
+
+/** The tab a look has on screen now, or null while none is, as when the pane is hidden or folded. */
+export type TabOnScreen = string | null
+
+/** Whether the session tracks a PR that was open when last read. */
+function hasOpenPr(s: Pick<Session, 'ledger' | 'prViews'>): boolean {
+  const { views, branchRef } = s.prViews
+  const { tracked } = splitLinked(s.prViews, s.ledger)
+  const refs = branchRef === null ? tracked : [...tracked, branchRef]
+
+  return refs.some(ref => views[ref]?.state === 'OPEN')
+}
+
+/**
+ * Whether the Status on screen has an open PR to follow. It says that nothing needs the person only while each open PR
+ * was read within `PR_FRESH_MS`, so without these reads that line would come and go in a quiet hour.
+ */
+function isStatusFollowingPrs(s: Pick<Session, 'ledger' | 'prViews'>, tab: TabOnScreen): boolean {
+  return tab === 'overview' && hasOpenPr(s)
+}
+
+/**
+ * Whether a terminal was left open on its Status: for `AWAY_MS` the person typed and pressed nothing in the session and
+ * the Status did not come on screen. A terminal cannot tell that its window is behind another one, so its host stops
+ * reading the PRs on a timer then, or each terminal left open would read them all night.
+ */
+export function isStatusLeftOpen(s: Session, tab: TabOnScreen, now: number): boolean {
+  const here = Math.max(lastHereOf(s)?.at ?? -Infinity, s.ledger.overview?.look?.startedAt ?? -Infinity)
+
+  return tab === 'overview' && now - here >= AWAY_MS
+}
+
+/** Reads the PRs, when they are due, for a look that shows the Status through another host. */
+export async function refreshStatusPrs<S extends Session>(
+  host: Pick<SessionHost<S>, 'read' | 'refreshPrsIfDue'>,
+): Promise<void> {
+  if (host.refreshPrsIfDue && hasOpenPr(await host.read())) await host.refreshPrsIfDue('overview')
+}
 
 /** The tracked PRs no fetch has tried: those with no view and no `unread` entry. */
 export function untriedPrs(s: Pick<Session, 'ledger' | 'prViews'>): string[] {
@@ -57,14 +96,15 @@ export function addsTabPr(before: Pick<Session, 'ledger'>, after: Pick<Session, 
  * True when the PRs are due for a fetch: none was fetched yet, the last is old, or, once `NEW_PR_FETCH_MS` has passed
  * since the last, a tracked PR no fetch has tried waits for its first read or the agent replied since, as after a push
  * that fixed a PR. A PR a fetch could not read is in `unread`, so it waits for the PRs to be old, and so does every GitHub
- * PR while the mod's `isGhMissing` is set, and every GitLab merge request while `isGlabMissing` is. The last is old after `PRS_REFRESH_MS` while the PRs tab is shown, and after
- * `PRS_HIDDEN_REFRESH_MS` while it is not, since every session spends from one GitHub budget and a hidden tab's PRs
- * only feed the counts.
+ * PR while the mod's `isGhMissing` is set, and every GitLab merge request while `isGlabMissing` is. The last is old after `PRS_REFRESH_MS` while the PRs tab is on screen, or the Status with an open PR, and after
+ * `PRS_HIDDEN_REFRESH_MS` otherwise, since every session spends from one GitHub budget and the PRs then only feed the
+ * counts.
  */
-export function isPrFetchDue(s: Session, lastFetchedAt: number | undefined, now: number, isTabShown: boolean): boolean {
+export function isPrFetchDue(s: Session, lastFetchedAt: number | undefined, now: number, tab: TabOnScreen): boolean {
   if (lastFetchedAt === undefined) return true
   const elapsed = now - lastFetchedAt
-  if (elapsed >= (isTabShown ? PRS_REFRESH_MS : PRS_HIDDEN_REFRESH_MS)) return true
+  const isFollowing = tab === 'prs' || isStatusFollowingPrs(s, tab)
+  if (elapsed >= (isFollowing ? PRS_REFRESH_MS : PRS_HIDDEN_REFRESH_MS)) return true
   if (elapsed < NEW_PR_FETCH_MS) return false
   if ((s.presence.lastReplyAt ?? 0) > lastFetchedAt) return true
 
@@ -72,18 +112,19 @@ export function isPrFetchDue(s: Session, lastFetchedAt: number | undefined, now:
 }
 
 /**
- * Whether the mod's poll tick fetches: the person is around, the session tracks a PR or shows its PRs tab, no fetch
- * runs or waits, as `prViews.isFetching` says, and `isPrFetchDue` says the PRs are due. A fetch queued behind a running
- * one would read the PRs again as soon as that one ends.
+ * Whether the mod's poll tick fetches: the person is around or the Status on screen follows an open PR, the session
+ * tracks a PR or shows its PRs tab, no fetch runs or waits, as `prViews.isFetching` says, and `isPrFetchDue` says the
+ * PRs are due. A fetch queued behind a running one would read the PRs again as soon as that one ends.
  */
 export function isPrPollDue(
   s: Session,
-  poll: { lastFetchedAt: number | undefined; now: number; isTabShown: boolean; isAway: boolean },
+  poll: { lastFetchedAt: number | undefined; now: number; tab: TabOnScreen; isAway: boolean },
 ): boolean {
-  const hasNothingToRead = !poll.isTabShown && tabPrs(s.ledger).length === 0 && s.prViews.branchRef === null
-  if (poll.isAway || hasNothingToRead || s.prViews.isFetching) return false
+  const hasNothingToRead = poll.tab !== 'prs' && tabPrs(s.ledger).length === 0 && s.prViews.branchRef === null
+  const isPaused = poll.isAway && !isStatusFollowingPrs(s, poll.tab)
+  if (isPaused || hasNothingToRead || s.prViews.isFetching) return false
 
-  return isPrFetchDue(s, poll.lastFetchedAt, poll.now, poll.isTabShown)
+  return isPrFetchDue(s, poll.lastFetchedAt, poll.now, poll.tab)
 }
 
 /** The fetch that runs once a session's running fetch ends, with the run it shares among the asks for it. */
@@ -96,10 +137,10 @@ export function prFetchTracker(
 ): {
   isFetching(id: string): boolean
   /**
-   * Runs `fetch` when no fetch is running for `id` and `isPrFetchDue` says the PRs are due, with `isTabShown` saying
-   * whether the session's PRs tab is shown. Returns the run, which never rejects, or null when nothing started.
+   * Runs `fetch` when no fetch is running for `id` and `isPrFetchDue` says the PRs are due for `tab`. Returns the
+   * run, which never rejects, or null when nothing started.
    */
-  fetchWhenDue(id: string, s: Session, isTabShown: boolean, fetch: () => Promise<void>): Promise<void> | null
+  fetchWhenDue(id: string, s: Session, tab: TabOnScreen, fetch: () => Promise<void>): Promise<void> | null
   /**
    * Runs `fetch` as a press, an open of a PR's page or a new PR on the tab asks: now, or once the fetch running for `id`
    * ends, since that fetch may have read the PRs before the ask. Asks during one running fetch share the fetch after
@@ -135,8 +176,8 @@ export function prFetchTracker(
 
   return {
     isFetching: id => running.has(id),
-    fetchWhenDue: (id, s, isTabShown, fetch) =>
-      running.has(id) || !isPrFetchDue(s, endedAt.get(id), now(), isTabShown) ? null : start(id, fetch),
+    fetchWhenDue: (id, s, tab, fetch) =>
+      running.has(id) || !isPrFetchDue(s, endedAt.get(id), now(), tab) ? null : start(id, fetch),
     fetchNow: (id, fetch, isPress = false) => {
       const current = running.get(id)
       if (!current) return start(id, fetch)

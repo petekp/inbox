@@ -106,9 +106,11 @@ export function viewedTab(leases: ViewerLeases, now: number): string | null {
   return live.sort((a, b) => b.expiresAt - a.expiresAt)[0]?.tab ?? null
 }
 
-/** Whether a live viewer shows the PRs tab, so the host reads the session's PRs when they are due. */
-export function isPrsTabViewed(leases: ViewerLeases, now: number): boolean {
-  return Object.values(leases).some(viewer => viewer.tab === 'prs' && !viewer.released && viewer.expiresAt > now)
+/** The tab a live viewer shows whose PRs the host keeps read: the PRs tab first, then the Status. Null when none does. */
+export function viewedPrTab(leases: ViewerLeases, now: number): 'prs' | 'overview' | null {
+  const live = Object.values(leases).filter(viewer => !viewer.released && viewer.expiresAt > now)
+
+  return (['prs', 'overview'] as const).find(tab => live.some(viewer => viewer.tab === tab)) ?? null
 }
 
 export function remoteViewerReceipts(leases: ViewerLeases) {

@@ -76,6 +76,61 @@ test('while the PRs tab shows, the poll fetches the PRs again between 2 and 2.5 
   }
 })
 
+for (const isShown of [true, false])
+  test(`while the Status ${isShown ? 'shows' : 'is hidden'}, an open PR is read ${isShown ? 'every 2 to 2.5' : 'at most every 10'} minutes, also once the person has been away a while`, async ($, on) => {
+    const clock = mock.clock(on, { now: 1_000_000 })
+    world($, on, [])
+    const startedAt: number[] = []
+    w.ghAnswers.push(
+      { match: isPr12View, stdout: PR_12_VIEW, hold: async () => void startedAt.push(clock.now()) },
+      NO_THREADS,
+    )
+
+    await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+    await linkPr12($)
+    const pane = await $.ui.mount(PANE)
+    w.paneState = { isShown, isFocused: isShown }
+    await pane.press({ key: 'tab-overview' })
+    await clock.settle()
+    const from = startedAt.length - 1
+    await minutes(clock, 40)
+    const reads = startedAt.slice(from)
+    const gaps = reads.flatMap((at, n) => (n === 0 ? [] : [at - (reads[n - 1] ?? at)]))
+
+    if (isShown) {
+      expect(gaps.length).toBeGreaterThanOrEqual(15)
+      expect(Math.max(...gaps)).toBeLessThanOrEqual(150_000)
+    } else {
+      expect(gaps.length).toBeLessThanOrEqual(2)
+    }
+  })
+
+test('a terminal left open on its Status stops reading an open PR after 4 hours with nothing typed or pressed, and reads again once the person is back', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  let reads = 0
+  w.ghAnswers.push({ match: isPr12View, stdout: PR_12_VIEW, hold: async () => void reads++ }, NO_THREADS)
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await linkPr12($)
+  const pane = await $.ui.mount(PANE)
+  w.paneState = { isShown: true, isFocused: true }
+  await pane.press({ key: 'tab-overview' })
+  await minutes(clock, 10)
+  const whileHere = reads
+  await clock.advance(4 * 60 * 60_000)
+  await clock.settle()
+  const onceGone = reads
+  await minutes(clock, 30)
+  const afterGone = reads
+  await $.prompt.submit({ text: 'is it in?', wait: false, origin: { kind: 'composer' } })
+  await minutes(clock, 3)
+
+  expect(whileHere).toBeGreaterThanOrEqual(4)
+  expect(afterGone).toBe(onceGone)
+  expect(reads).toBeGreaterThan(afterGone)
+})
+
 for (const isTabShown of [true, false]) {
   const tab = isTabShown ? 'shows' : 'is hidden'
   const most = isTabShown ? 6 : 2

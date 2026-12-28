@@ -9,7 +9,7 @@ import type { RowPress } from '../../core/domain/presses'
 import type { Precondition } from '../../core/domain/preconditions'
 import { cutOffTurn, turnStarted } from '../../core/runtime/session-turns'
 import type { SendOutcome } from '../../core/runtime/session-presses'
-import { fetchPrs, prFetchTracker } from '../../core/runtime/host-prs'
+import { fetchPrs, prFetchTracker, type TabOnScreen } from '../../core/runtime/host-prs'
 import type { Background } from '../../node-host/background'
 import { NO_PR_SHARED } from '../../core/domain/pr-fetch'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
@@ -127,7 +127,7 @@ export function makeSessionHost(
           : e.kind === 'copy'
             ? copyToClipboard(e.text, deps.exec)
             : open(s, e.target),
-      refreshPrsIfDue: async () => fetchPrsWhenDue(id, await readState(dir, id), true),
+      refreshPrsIfDue: async tab => fetchPrsWhenDue(id, await readState(dir, id), tab),
       checkDelegatesIfDue: async () => checkDelegatesWhenDue(id, await readState(dir, id), true),
       refreshPrs: () => prFetches.fetchNow(id, () => fetchPrs(hostFor(id), true, true), true),
       fetchPrsInBackground: () => fetchPrsNow(id),
@@ -215,9 +215,9 @@ export function makeSessionHost(
     )
   }
 
-  function fetchPrsWhenDue(id: string, s: SessionState, shown = s.shownTab === 'prs') {
+  function fetchPrsWhenDue(id: string, s: SessionState, tab: TabOnScreen) {
     const seen = { ...s, prViews: { ...s.prViews, isGhMissing } }
-    const run = prFetches.fetchWhenDue(id, seen, shown, () => fetchPrs(hostFor(id), true))
+    const run = prFetches.fetchWhenDue(id, seen, tab, () => fetchPrs(hostFor(id), true))
     if (run) background.track(run)
   }
 

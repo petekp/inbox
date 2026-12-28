@@ -1,6 +1,7 @@
 import type { DemoCopy, Dialog } from '../../types'
 import { type ScreenTab, screenText } from '../../core/domain/inbox-text'
 import type { Mod } from './mod-ports'
+import type { TabOnScreen } from '../../core/runtime/host-prs'
 import { conversation, drawnSession } from './mod-sessions'
 import { paneState } from './mod-state'
 import { modUiOf } from './mod-ui'
@@ -110,8 +111,13 @@ export async function isPaneShown(m: DrawnCalls) {
   return (await m.pane.find().catch(() => undefined))?.isShown === true
 }
 
+/** The tab the person can see in the pane, or null while the pane is hidden. */
+export async function tabOnScreen(m: DrawnCalls): Promise<TabOnScreen> {
+  return (await isPaneShown(m)) ? (await readUi(m)).tab : null
+}
+
 export async function isPrsTabShown(m: DrawnCalls) {
-  return (await readUi(m)).tab === 'prs' && (await isPaneShown(m))
+  return (await tabOnScreen(m)) === 'prs'
 }
 
 /** The tab the pane shows, as the inbox model is told: the page tab when one shows, else the row tab. */

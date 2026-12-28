@@ -127,7 +127,7 @@ export type SessionHost<S extends Session> = {
    * fetches as a poll does: a limit error stops it until the limit resets.
    */
   fetchPrsInBackground(): void
-  refreshPrsIfDue?(): Promise<void>
+  refreshPrsIfDue?(tab: 'prs' | 'overview'): Promise<void>
   /** Asks Herdr what the session's delegates do, at most each `HERDR_CHECK_MS`, as while a look shows the Status. */
   checkDelegatesIfDue?(): Promise<void>
   gh: {

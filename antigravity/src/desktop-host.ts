@@ -9,7 +9,8 @@ import type { SessionHost, UpdateHost } from '../../core/runtime/session-host'
 import { withAttemptsUncertain, withHolds } from '../../core/runtime/session-presses'
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import { withCollapse } from '../../core/view/collapse'
-import { replyTooLongError } from '../../core/view/mcp-tab'
+import { followedTab, replyTooLongError } from '../../core/view/mcp-tab'
+import type { TabOnScreen } from '../../core/runtime/host-prs'
 import type { McpPressReply, McpTabView } from '../../core/view/mcp-tab'
 import { isPrPress } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
@@ -83,7 +84,7 @@ export function createDesktopHandlers({
   hostFor: (id: string) => Omit<SessionHost<AgyState>, 'ask'>
   wake: (id: string) => Promise<void>
   wakeAfterPress: (id: string, outcome: PressOutcome) => void
-  fetchPrsWhenDue: (id: string, s: AgyState, isTabShown: boolean) => void
+  fetchPrsWhenDue: (id: string, s: AgyState, tab: TabOnScreen) => void
   isFetchingPrs: (id: string) => boolean
   isGhMissing: () => boolean
   log: (text: string) => void
@@ -320,7 +321,7 @@ export function createDesktopHandlers({
       const wakeRun = wakeInBackground(id)
       await Promise.race([enqueued, wakeRun]).finally(unsub)
     }
-    fetchPrsWhenDue(id, s, s.shownTab === 'prs')
+    fetchPrsWhenDue(id, s, followedTab(s.shownTab, holds))
     return viewOf(id, holds, didWake ? undefined : s)
   }
 
