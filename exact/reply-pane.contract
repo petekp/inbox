@@ -1,7 +1,7 @@
 use quietLabelInk, rowExit, rowLayout, textPillInset from "./motion.contract"
 use ButtonLabel from "./action-button.contract"
 use PressGuard from "./press-guard.contract"
-use Page, Viewport from "./model.contract"
+use Page, Viewport, replyFieldId from "./model.contract"
 
 component ReplyPane
   props
@@ -40,7 +40,7 @@ component ReplyPane
       if title != ""
         text title font-weight=600 color="ink.primary"
       PressGuard(answer=false)
-        textarea autofocus id=`reply-${detached ? "apart" : "row"}-${tab}` key=typedKey value=draft input=onEdit placeholder=hint aria-label=(goalReply ? "Goal" : hint) rows=3 width="100%" box-sizing="border-box" border-width=1 border-style="solid" border-color="border.input" border-radius=10 background-color="transparent" color="ink.primary" padding="8px 12px" font="inherit" font-size=fieldSize testId=`reply-${tab}`
+        textarea autofocus id=replyFieldId(detached, tab) key=typedKey value=draft input=onEdit placeholder=hint aria-label=(goalReply ? "Goal" : hint) rows=3 width="100%" box-sizing="border-box" border-width=1 border-style="solid" border-color="border.input" border-radius=10 background-color="transparent" color="ink.primary" padding="8px 12px" font="inherit" font-size=fieldSize testId=`reply-${tab}`
       row gap=8 align-items="center"
         PressGuard(answer=false)
           button press=onSend disabled=(not canSend) appearance="none" border-width=0 border-radius=14 background-color="ink.primary" padding="3px 14px" min-height=28 box-sizing="border-box" opacity=(not canSend ? 0.4 : 1) testId=`send-${tab}`
