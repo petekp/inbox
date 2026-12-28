@@ -61,7 +61,6 @@ test('row transport preserves both shared action plans and their authorized pres
   )
   expect(row.allActions.some(button => button.command === 'options')).toBe(false)
   expect(row.contextParts.map(span => span.text).join('')).toBe(question.context!)
-  expect(row.earlierParts.map(span => span.text).join('')).toContain(question.earlier!.answer)
   expect(
     row.allOptions.find(option => option.label === 'Voice')?.body.some(span => span.bold && span.text === 'dismiss'),
   ).toBe(true)

@@ -29,7 +29,6 @@ import type { ShownTab } from './tabs'
 import type { StatusPage } from './status-page'
 import type { LedgerSync } from './sync-state'
 import { actionsOf } from './action-plan'
-import { earlierLineOf } from '../domain/earlier-answers'
 
 /** `error`: why the asks and findings may be missing some, as the line under the tabs says it, or null. */
 type ItemStatus = { error: string | null }
@@ -317,14 +316,7 @@ export function inboxView({
   const rowOf = (
     row: Omit<
       RowView,
-      | 'state'
-      | 'openAgeAt'
-      | 'feedback'
-      | 'actions'
-      | 'optionDescriptions'
-      | 'holdsUpLine'
-      | 'contextLine'
-      | 'earlierLine'
+      'state' | 'openAgeAt' | 'feedback' | 'actions' | 'optionDescriptions' | 'holdsUpLine' | 'contextLine'
     >,
   ): RowView => {
     const state = stateOf(row.id)
@@ -354,7 +346,6 @@ export function inboxView({
       optionDescriptions: optionDescriptionsOf(row.item, actions),
       holdsUpLine: holdsUpLineOf(held.map(s => s.name)),
       contextLine: state.is === 'open' ? (row.item?.context ?? row.item?.instructions ?? null) : null,
-      earlierLine: state.is === 'open' ? earlierLineOf(row.item?.earlier, now) : null,
     }
   }
   const itemRow = (item: Item): RowView => {

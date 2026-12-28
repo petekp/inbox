@@ -1,4 +1,3 @@
-import { earlierLineText } from '../core/domain/earlier-answers'
 import { rowFeedbackText } from '../core/view/feedback'
 import { responseWords } from '../core/view/response'
 import type { Look, RowView } from '../core/view/rows'
@@ -61,7 +60,6 @@ const ROW_FIELDS: Rules<RowView> & { pressAge: FieldRule<RowView> } = {
   optionDescriptions: text(r => r.optionDescriptions.filter(o => !o.isFolded).flatMap(o => [o.description, o.reason])),
   holdsUpLine: text(r => [r.holdsUpLine]),
   contextLine: text(r => [r.contextLine]),
-  earlierLine: text(r => [r.earlierLine && earlierLineText(r.earlierLine)]),
 }
 
 type Kind<K extends StatusRow['kind']> = Extract<StatusRow, { kind: K }>

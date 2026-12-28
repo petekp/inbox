@@ -24,7 +24,6 @@ import type { StopScreen } from './draw-stop'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab, readingSessionsText, type NextTab } from '../../core/view/empty-tab'
 import { feedbackTone, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
-import { earlierLineText } from '../../core/domain/earlier-answers'
 import { coordinatorSteps } from '../../core/view/session-view'
 import type { SessionView } from '../../core/view/session-view'
 import { shownGroups } from '../../core/view/shown-groups'
@@ -156,7 +155,6 @@ function rowBody(row: RowView, answers: BodyLine[]): BodyLine[] {
   const lines: BodyLine[] = [
     { part: 'holdsUp', text: row.holdsUpLine ?? '', tone: 'muted' },
     { part: 'context', text: row.contextLine ?? '', tone: 'muted' },
-    { part: 'earlier', text: row.earlierLine ? earlierLineText(row.earlierLine) : '', tone: 'muted' },
     { part: 'detail', text: row.detail ?? '', ...spansOf(row.detail ?? ''), tone: null },
     { part: 'file', text: row.fileName ? `${ROW_COPY.relevantFile}${row.fileName}` : '', tone: 'muted' },
     ...answers,

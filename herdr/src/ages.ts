@@ -1,4 +1,3 @@
-import { agoText } from '../../core/domain/earlier-answers'
 import { ago } from '../../core/domain/text'
 import { rowAgeAt } from '../../core/view/feedback'
 import { allRows } from '../../core/view/rows'
@@ -31,7 +30,6 @@ function agesOf({ ledger, stop }: Session, view: SessionView): [(ms: number) => 
 
   return [
     [ago, agos],
-    [agoText, ledger.items.map(i => i.earlier?.at)],
     [wholeDays, (ledger.overview?.subjects ?? []).map(s => s.changedAt)],
     [isPrReadOld, prs.map(pr => pr.fetchedAt)],
   ]

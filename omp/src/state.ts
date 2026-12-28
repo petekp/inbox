@@ -80,8 +80,8 @@ export function statusCallsInOrder<T>(dir: string, sessionId: string, fn: () => 
 let questionHistory: HistoryPlace | null = null
 
 /**
- * Turns on the question history for this process's saves: each save then searches it for the questions it adds and
- * records the questions it closes. Only the entry points turn it on, so a test never reaches the person's history.
+ * Turns on the question history for this process's saves: each save then records the questions it closes. Only the entry
+ * points turn it on, so a test never reaches the person's history.
  */
 export function useQuestionHistory(place: HistoryPlace | null): void {
   questionHistory = place
@@ -103,13 +103,8 @@ export async function updateState(
 
   return updates.run(path, async () => {
     const { state: current, isSaved } = await readSaved(dir, sessionId)
-    const { session: changed, record } = await historyStep(
-      questionHistory,
-      sessionId,
-      current,
-      await change(current),
-      Date.now(),
-    )
+    const changed = await change(current)
+    const record = await historyStep(questionHistory, sessionId, current, changed, Date.now())
     if (isSaved && changed === current) return current
     const commands = ompCommandStore(dir, sessionId, now)
     const log = herdrLog(dir)

@@ -7,7 +7,6 @@ import { rowAgeAt, rowFeedbackText, feedbackTone } from '../../core/view/feedbac
 import { toneColors } from '../../core/view/tones'
 import type { ToneName } from '../../core/view/tones'
 import { parseInline } from '../../core/view/inline'
-import { earlierLineText } from '../../core/domain/earlier-answers'
 import { FINDING_GROUPS } from '../../core/view/help'
 import { LEGACY_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import {
@@ -288,8 +287,7 @@ function projectRow(
   const mark = rowMark(row)
   const tone = mark?.tone ?? null
   const hasOptions = plan.options.length > 0
-  const hasTree =
-    row.type === 'question' && !settled && Boolean(row.holdsUpLine || row.contextLine || row.earlierLine || hasOptions)
+  const hasTree = row.type === 'question' && !settled && Boolean(row.holdsUpLine || row.contextLine || hasOptions)
   return {
     latestUndo: false,
     next: '',
@@ -316,7 +314,6 @@ function projectRow(
     detailParts: inlineParts(row.detail ?? ''),
     contextParts: inlineParts(row.contextLine ?? ''),
     holdsUpParts: inlineParts(row.holdsUpLine ?? ''),
-    earlierParts: inlineParts(row.earlierLine ? earlierLineText(row.earlierLine) : ''),
     options,
     allOptions,
     replyHint: replyHint(row, agent),

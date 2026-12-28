@@ -6,7 +6,7 @@ import type { RowView } from './rows'
  * - `title`: the title's line, with its age.
  * - `titleStatus`: the status the Herdr look draws on its own lines under the title. The terminal and desktop looks draw
  *   a failed send there, and any other status in the title's line, where the Codex tab and omp draw every one.
- * - `holdsUp`, `context`, `earlier`: the Holds up line, why the agent asked, and the person's earlier answer.
+ * - `holdsUp`, `context`: the Holds up line, and why the agent asked.
  * - `detail`, `file`: a finding's detail and its relevant file.
  * - `answer`, `note`: one answer's button, stacked, and the note under it.
  * - `answers`, `reason`: the answers side by side on one line, and the recommendation's reason under them.
@@ -23,7 +23,6 @@ export const ROW_PARTS = [
   'titleStatus',
   'holdsUp',
   'context',
-  'earlier',
   'detail',
   'file',
   'answer',
@@ -50,16 +49,7 @@ const SUPPORTING_PARTS: readonly RowPart[] = ['holdsUp', 'context', 'detail', 'n
 export const isSupportingPart = (part: RowPart): boolean => SUPPORTING_PARTS.includes(part)
 
 /** The title and the text that explains it, which share the row's left edge. */
-const TITLE_LEVEL_PARTS: readonly RowPart[] = [
-  'title',
-  'titleStatus',
-  'holdsUp',
-  'context',
-  'earlier',
-  'detail',
-  'file',
-  'prText',
-]
+const TITLE_LEVEL_PARTS: readonly RowPart[] = ['title', 'titleStatus', 'holdsUp', 'context', 'detail', 'file', 'prText']
 
 /**
  * Whether `part` sits one step in from the row's title: what the person can act on, and the lines that go with it. Each
@@ -101,7 +91,6 @@ const GAP_ABOVE: Record<Exclude<RowPart, 'title'>, (above: RowPart) => PartGap> 
   titleStatus: () => UNDER_TITLE,
   holdsUp: () => UNDER_TITLE,
   context: above => (TITLE_PARTS.includes(above) ? UNDER_TITLE : gap('child')),
-  earlier: above => (TITLE_PARTS.includes(above) ? UNDER_TITLE : gap('child')),
   detail: () => gap('list'),
   prText: () => UNDER_TITLE,
   from: above => (TITLE_PARTS.includes(above) ? UNDER_TITLE : gap('child')),
@@ -156,7 +145,7 @@ type ShownParts = {
 
 /** The parts an open row draws, in order. Every look draws a row's parts in this order, each `partGap` apart. */
 export function rowParts(
-  view: Pick<RowView, 'holdsUpLine' | 'contextLine' | 'earlierLine' | 'detail' | 'fileName'>,
+  view: Pick<RowView, 'holdsUpLine' | 'contextLine' | 'detail' | 'fileName'>,
   shown: ShownParts,
 ): RowPart[] {
   const { answers } = shown
@@ -173,7 +162,6 @@ export function rowParts(
     ...has('titleStatus', shown.hasTitleStatus),
     ...has('holdsUp', view.holdsUpLine),
     ...has('context', view.contextLine),
-    ...has('earlier', view.earlierLine),
     ...has('detail', view.detail),
     ...has('file', view.fileName),
     ...answerParts,

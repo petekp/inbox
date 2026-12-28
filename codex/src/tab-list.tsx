@@ -139,7 +139,6 @@ const panelLinesOf = (row: Row): string =>
       row.view.optionDescriptions,
       row.view.holdsUpLine,
       row.view.contextLine,
-      row.view.earlierLine,
     ],
     row.holdsUp,
     [row.options, row.keys, row.more].map(keys => keys.map(k => k.label)),

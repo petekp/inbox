@@ -215,9 +215,9 @@ sign-ins. In omp, your provider bills the calls at the selected model’s rate.
 
 Inbox saves your list and unfinished replies locally.
 
-When a similar question comes up, Inbox can show you and your agent the
-earlier question, your answer and the project name. These can come from
-another project or app on the same computer.
+When a similar question comes up, Inbox can show your agent the earlier
+question, your answer and the project name. These can come from another
+project or app on the same computer.
 
 Your agent may use an earlier answer without asking again. Inbox tells it
 that a one-time approval covers only the original request.

@@ -47,7 +47,6 @@ const drawnBlankRows = (c: RowCase, row: RowView): number =>
 const START_OF: Partial<Record<RowPart, (row: RowView) => string | null | undefined>> = {
   holdsUp: row => row.holdsUpLine,
   context: row => row.contextLine,
-  earlier: row => row.earlierLine?.lead,
   detail: row => row.detail,
   file: row => row.fileName,
   answer: row => rowKeyPlan(row, true).options[0]?.action.label,
