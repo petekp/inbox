@@ -115,12 +115,15 @@ function stalledName(
 /** A change in the note about the person's absence: its mark, its name, and then its muted word. */
 export function changeLines({ mark, tone, name, word }: NoteChange, d: Draw): string[] {
   const { width, now, style: s } = d
+  const room = pageRoom(PAGE_MARK_AT, width)
   const tail = word === null ? '' : `${GLUE.repeat(CHANGE_WORD_GAP.length)}${word}`
-  const lines = wrapText(`${name}${tail}`, pageRoom(PAGE_MARK_AT, width))
-  const [first = '', ...rest] = lines.map(l => {
+  const lastWord = name.slice(name.lastIndexOf(' ') + 1)
+  const isWordOnOwnLine = word !== null && cellWidth(`${lastWord}${tail}`) > room
+  const nameLines = wrapText(isWordOnOwnLine ? name : `${name}${tail}`, room).map(l => {
     const isWordHere = tail !== '' && l.endsWith(tail)
     return isWordHere ? l.slice(0, -tail.length) + s.dim(tail.replaceAll(GLUE, ' ')) : l.replaceAll(GLUE, ' ')
   })
+  const [first = '', ...rest] = isWordOnOwnLine ? [...nameLines, s.dim(word)] : nameLines
 
   return [
     `${' '.repeat(PAGE_MARK_AT)}${paintMark({ mark, tone, isRunning: false }, now, s)} ${first}`,

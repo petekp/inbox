@@ -84,6 +84,24 @@ describe('the note of what changed', () => {
 
     expect(page.note?.isOpenAtFirst).toBe(false)
     expect(changesIn(page)).toEqual(['Test the upgrade'])
+
+    const reopened = sessionOf(statusOf(with_({ 'Test the upgrade': 'working' }), NOW - 500))
+    const after = stepsOf({ ...reopened, presence: { ...reopened.presence, lastHere: stepsAt(later, NOW), back } })
+    expect(after.note?.changes).toEqual(page.note?.changes)
+  })
+
+  test('work with the name of its step is listed once, and still listed when only the work changed', () => {
+    const before = statusOf(START)
+    const withPhotoImport = (steps: Step[], status: 'done' | 'dropped') =>
+      changesIn(
+        stepsOf(
+          withWork(sessionOf(statusOf(steps, LEFT + 1000), before), { name: 'Photo import', status, text: '' }, 'm3'),
+        ),
+      )
+
+    expect(withPhotoImport(with_({ 'Photo import': 'dropped' }), 'dropped')).toEqual(['Photo import, dropped'])
+    expect(withPhotoImport(with_({ 'Photo import': 'done' }), 'done')).toEqual(['Photo import'])
+    expect(withPhotoImport(START, 'done')).toEqual(['Photo import'])
   })
 })
 

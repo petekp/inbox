@@ -53,10 +53,15 @@ export const stepsOf = (s: Session) => sessionView(s, NOW, SETTLED_MS).steps
 export const withWork = (s: Session, work: Pick<Subject, 'name' | 'status' | 'text'>, step = 'm1'): Session => {
   const o = s.ledger.overview
   if (o === null) throw new Error('the session has no Status')
-  const closedAt = work.status === 'done' ? NOW : null
-  const subject = { ...work, id: 's1', was: null, merged: null, into: null, createdAt: LEFT, changedAt: LEFT, closedAt }
+  const closedAt = work.status === 'done' || work.status === 'dropped' ? NOW : null
+  const changedAt = closedAt ?? LEFT
+  const subject = { ...work, id: 's1', was: null, merged: null, into: null, createdAt: LEFT, changedAt, closedAt }
+  const isStepDropped = o.milestones.some(m => m.id === step && m.status === 'dropped')
 
-  return { ...s, ledger: { ...s.ledger, overview: { ...o, subjects: [subject], serves: { s1: step } } } }
+  return {
+    ...s,
+    ledger: { ...s.ledger, overview: { ...o, subjects: [subject], serves: isStepDropped ? {} : { s1: step } } },
+  }
 }
 
 export const START: Step[] = [
