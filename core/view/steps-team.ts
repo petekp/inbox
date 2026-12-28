@@ -47,14 +47,21 @@ function helperBySession(
   return new Map(sessions.flatMap(s => pairsOf(s, null)))
 }
 
+/** When a helper began the work its Status links it to, and when its last run ended, or null while it runs. */
+type WorkTimes = { since: number; endedAt: number | null }
+
+const workTimesOf = (c: Child): WorkTimes => ({
+  since: Math.max(c.startedAt, c.movedAt ?? -Infinity),
+  endedAt: c.endedAt,
+})
+
 /**
- * Whether `row`, from the session of helper `c` or one it runs, is about the work the Status links `c` to. A row from
+ * Whether `row`, from the session of a helper or one it runs, is about the helper's work of `times`. A row from
  * before that work, or from after its last run, is about something the Status does not know.
  */
-function isAboutWorkOf(c: Child, row: ScopedAskRow): boolean {
-  const isHeldUpNow = holdsUp(row) && c.endedAt === null
-  const workStartedAt = Math.max(c.startedAt, c.movedAt ?? -Infinity)
-  const isWithinRun = row.ask.at >= workStartedAt && (c.endedAt === null || row.ask.at <= c.endedAt)
+export function isAboutWork({ since, endedAt }: WorkTimes, row: ScopedAskRow): boolean {
+  const isHeldUpNow = holdsUp(row) && endedAt === null
+  const isWithinRun = row.ask.at >= since && (endedAt === null || row.ask.at <= endedAt)
 
   return isHeldUpNow || isWithinRun
 }
@@ -73,7 +80,7 @@ export function teamOf(
   const nameOf = new Map(all.map(s => [s.sessionKey, s.name]))
   const helperFor = (row: ScopedAskRow) => {
     const helper = children.find(c => c.id === helperOf.get(row.sessionKey))
-    return helper && isAboutWorkOf(helper, row) ? helper.id : null
+    return helper && isAboutWork(workTimesOf(helper), row) ? helper.id : null
   }
   const askNeed = (row: ScopedAskRow): TeamNeed => {
     const { mark, tone, kind } = {

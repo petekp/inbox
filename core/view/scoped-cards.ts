@@ -113,7 +113,7 @@ const runsOthers = (node: ScopedStatusNode): boolean =>
   node.children.some(child => child.state !== 'ended' || runsOthers(child))
 
 /** A session is a coordinator by its label too, so it stays one between tasks, while it runs no session. */
-const isCoordinator = (node: ScopedStatusNode): boolean =>
+export const isCoordinator = (node: ScopedStatusNode): boolean =>
   runsOthers(node) || (node.hasCoordinatorLabel === true && node.state !== 'ended')
 
 const heldBy = (node: ScopedStatusNode): ScopedStatusNode[] => [

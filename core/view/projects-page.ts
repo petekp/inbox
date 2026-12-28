@@ -1,0 +1,312 @@
+import { sessionDisplayName, type SessionKey, type SummaryDelegate, type SummaryStep } from '../domain/session-tree'
+import { barOf, type GoalBar, type GoalSegment } from './goal-bar'
+import { holdsUpLineOf } from './rows'
+import {
+  blockedAgentsOf,
+  everyUnder,
+  holdsUp,
+  isCoordinator,
+  isOpenRow,
+  keepsShownOrder,
+  sessionSentence,
+  type BlockedAgent,
+  type CardRow,
+  type ShownOrder,
+} from './scoped-cards'
+import { compareAsksOwnFirst } from './scoped-groups'
+import { scopedAskId } from './scoped-plan'
+import {
+  scopedRowOrigin,
+  type LiveTerminal,
+  type ScopedPrRow,
+  type ScopedStatusNode,
+  type ScopedView,
+} from './scoped-view'
+import { isAboutWork } from './steps-team'
+
+/** How many rows a goal shows before the rest go behind one line. */
+const GOAL_ROWS_MAX = 3
+
+export const PROJECTS_COPY = {
+  more: (count: number) => `${count} more`,
+  left: (steps: readonly string[]) => `Left: ${steps.join(', ')}`,
+  quiet: 'Quiet',
+  working: 'Working',
+  idle: 'Idle',
+  reading: (count: number) => `Reading ${count} more ${count === 1 ? 'session' : 'sessions'}`,
+}
+
+/** One thing under a goal that needs the person. `under` is the line under its title, as "Holds up Take deposits". */
+export type ProjectRow = (CardRow | { is: 'pr'; id: string; row: ScopedPrRow }) & { under: string | null }
+
+/** A step under way that nothing on the page holds up. */
+type StepUnderWay = { id: string; name: string }
+
+/** The goal of a session of the project, with what in it and in the sessions it runs needs the person. */
+export type ProjectGoal = {
+  sessionKey: SessionKey
+  name: string
+  /** Its app and machine, where the page needs them to tell sessions apart. */
+  origin: string | null
+  goal: string | null
+  /** What its session does now, or null when the steps or the goal already say it. */
+  sentence: string | null
+  bar: GoalBar | null
+  /** The names of the steps not done. */
+  left: string[]
+  rows: ProjectRow[]
+  /** The rows past `GOAL_ROWS_MAX`, behind one line. */
+  more: ProjectRow[]
+  underWay: StepUnderWay[]
+  /** Whether its session, or one it runs, works now. */
+  isWorking: boolean
+}
+
+export type Project = {
+  id: string
+  name: string
+  /** The rest of its repository's path, where another project on the page has the same name. */
+  owner: string | null
+  /** Whether it shows its goals. It does while something in it needs the person, and until they come to the page again. */
+  isOpen: boolean
+  goals: ProjectGoal[]
+  /** The sessions of an open project in which nothing waits and nobody works. */
+  quiet: ProjectGoal[]
+  /** What its busiest or latest session does now, for a project on one line. */
+  now: { isWorking: boolean; text: string }
+}
+
+type ProjectsPage = {
+  projects: Project[]
+  /** Sessions no read has reached yet, which are in no project. */
+  unreadSessions: number
+  order: ShownOrder
+}
+
+type Owner = { node: ScopedStatusNode; held: ScopedStatusNode[]; helperOf: Map<SessionKey, SummaryDelegate> }
+
+type RepoOf = (n: ScopedStatusNode) => string | null
+
+/**
+ * The sessions whose goals the page shows, each with the sessions under it: the ones no session runs, and each
+ * coordinator of another repository than the one that runs it. A session leaves out one that ended, or that no read has
+ * reached, and holds the ones that one ran.
+ */
+function ownersIn(nodes: readonly ScopedStatusNode[], terminals: readonly LiveTerminal[], repoOf: RepoOf): Owner[] {
+  const owners: Owner[] = []
+  const visit = (node: ScopedStatusNode, above: Owner | null, leading: SummaryDelegate | null) => {
+    const isInNoProject = node.state === 'ended' || node.isUnread
+    const ownHelper = above?.node.delegates.find(d =>
+      terminals.some(t => t.host === above.node.host && t.ref === d.ref && t.sessionKey === node.sessionKey),
+    )
+    const helper = ownHelper ?? leading
+    if (isInNoProject) {
+      node.children.forEach(child => visit(child, above, helper))
+      return
+    }
+    const repo = repoOf(node)
+    const isOfAnotherRepo = above !== null && repo !== null && repo !== repoOf(above.node)
+    if (above === null || (isCoordinator(node) && isOfAnotherRepo)) {
+      const owner: Owner = { node, held: [node], helperOf: new Map() }
+      owners.push(owner)
+      node.children.forEach(child => visit(child, owner, null))
+      return
+    }
+    above.held.push(node)
+    if (helper) above.helperOf.set(node.sessionKey, helper)
+    node.children.forEach(child => visit(child, above, helper))
+  }
+  nodes.forEach(node => visit(node, null, null))
+
+  return owners
+}
+
+const folderOf = (n: ScopedStatusNode): string | null => (n.project === null ? null : `${n.host} ${n.project}`)
+
+/** The repository of each session: its own, or the one another session gives for the same folder on the same machine. */
+function reposOf(nodes: readonly ScopedStatusNode[]): RepoOf {
+  const byFolder = new Map(
+    nodes.flatMap((n): [string, string][] => {
+      const folder = folderOf(n)
+      return n.repo !== null && folder !== null ? [[folder, n.repo]] : []
+    }),
+  )
+
+  return n => n.repo ?? byFolder.get(folderOf(n) ?? '') ?? null
+}
+
+/** The ids of the steps of `owner`'s goal that a row of its page holds up. */
+function heldStepsOf({ node, helperOf }: Owner, r: CardRow): readonly string[] {
+  const stepOf = (helper: SummaryDelegate | undefined) => (helper?.step ? [helper.step] : [])
+  if (r.is === 'agent') {
+    const own = node.delegates.find(d => d.status !== 'finished' && d.ref !== undefined && d.ref === r.agent.ref)
+    return stepOf(own ?? helperOf.get(r.agent.opens))
+  }
+  if (r.row.sessionKey === node.sessionKey) return r.row.ask.steps ?? []
+  const helper = helperOf.get(r.row.sessionKey)
+  const hasTimes = helper?.since !== undefined && helper.endedAt !== undefined
+  const isAboutIt = hasTimes && isAboutWork({ since: helper.since ?? 0, endedAt: helper.endedAt ?? null }, r.row)
+
+  return isAboutIt ? stepOf(helper) : []
+}
+
+const RANKS = { held: 0, question: 1, task: 2, pr: 3, working: 4, quiet: 5 } as const
+
+function rankOf(r: ProjectRow): number {
+  if (r.is === 'pr') return RANKS.pr
+  if (r.is === 'agent' || holdsUp(r.row)) return RANKS.held
+
+  return r.row.ask.kind === 'task' ? RANKS.task : RANKS.question
+}
+
+const atOf = (r: ProjectRow): number => (r.is === 'ask' ? r.row.ask.at : 0)
+const isWaiting = (r: ProjectRow): boolean => r.is === 'pr' || isOpenRow(r)
+
+function goalRows(owner: Owner, agents: readonly BlockedAgent[], view: ScopedView): (CardRow | ProjectRow)[] {
+  const keys = new Set(owner.held.map(n => n.sessionKey))
+  const compareAsks = compareAsksOwnFirst(owner.node.sessionKey)
+  const settled = view.settled.asks.filter(r => keys.has(r.sessionKey))
+  const asks = [...owner.held.flatMap(n => n.asks), ...settled]
+  const inOrder = [...asks].sort((a, b) => Number(holdsUp(b)) - Number(holdsUp(a)) || compareAsks(a, b))
+
+  return [
+    ...agents.filter(a => keys.has(a.opens)).map(agent => ({ is: 'agent' as const, id: agent.id, agent })),
+    ...inOrder.map(row => ({ is: 'ask' as const, id: scopedAskId(row), row })),
+    ...view.prs
+      .filter(row => row.pr.needsYou === true && keys.has(row.owningSessionKey))
+      .map(row => ({ is: 'pr' as const, id: `scoped:${row.key}`, row, under: null })),
+  ]
+}
+
+const segmentOf = (step: SummaryStep, holding: readonly ProjectRow[]): GoalSegment => {
+  const isTaskOnly = holding.length > 0 && holding.every(r => r.is === 'ask' && r.row.ask.kind === 'task')
+
+  return { state: step.state, tone: holding.length === 0 ? null : isTaskOnly ? 'tasks' : 'needsYou' }
+}
+
+const projectNameOf = (repo: string): string => repo.split('/').pop() ?? repo
+const ownerNameOf = (repo: string): string => repo.split('/').slice(0, -1).join('/')
+
+type Shown = {
+  /** The rows that show past the limit: one with an open reply, and each whose last press failed. */
+  alwaysShown?: ReadonlySet<string>
+  /** Whether the person comes to the page with this draw, which sorts it afresh. */
+  isOpening?: boolean
+}
+
+/**
+ * All sessions as projects, those that need the person first. Each project shows once, with the goals of
+ * the sessions `ownersIn` gives it. `order` is what the last draw showed, empty at first.
+ * What shows holds its order and its form until the person comes to the page again, as `keepsShownOrder` says.
+ */
+export function projectsPage(
+  view: ScopedView,
+  order: ShownOrder,
+  { alwaysShown = new Set(), isOpening = false }: Shown = {},
+): ProjectsPage {
+  const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening)
+  const wasShown = new Set(isOpening ? [] : order.map(p => p.id))
+  const nodes = view.status.nodes.flatMap(everyUnder)
+  const agents = blockedAgentsOf(new Map(nodes.map(n => [n.sessionKey, n])), view.terminals)
+  const repoOf = reposOf(nodes)
+
+  const byProject = new Map<string, Owner[]>()
+  for (const owner of ownersIn(view.status.nodes, view.terminals, repoOf)) {
+    const repo = repoOf(owner.node)
+    const id = repo === null ? `project ${owner.node.sessionKey}` : `project ${repo.toLowerCase()}`
+    byProject.set(id, [...(byProject.get(id) ?? []), owner])
+  }
+  const repoNames = [...byProject.values()].flatMap(([first]) => (first ? [repoOf(first.node)] : []))
+  const isNameShared = (name: string) =>
+    repoNames.filter(repo => repo !== null && projectNameOf(repo).toLowerCase() === name.toLowerCase()).length > 1
+
+  const goalOf = (owner: Owner, hasSeveral: boolean): ProjectGoal & { rank: number; at: number; writtenAt: number } => {
+    const { node, held } = owner
+    const stepNames = new Map(node.steps.filter(s => s.state !== 'done').map(s => [s.id, s.name]))
+    const name = sessionDisplayName(node.sessionName)
+    const holding = new Map<string, ProjectRow[]>()
+    const listed = goalRows(owner, agents, view).map((r): ProjectRow => {
+      if (r.is === 'pr') return { ...r, under: null }
+      const steps = heldStepsOf(owner, r).filter(id => stepNames.has(id))
+      const isNamed = hasSeveral && r.is === 'ask' && r.row.ask.kind === 'stop'
+      const parts = [isNamed ? sessionDisplayName(r.row.sessionName) : null]
+      const under = [...parts, holdsUpLineOf(steps.map(id => stepNames.get(id) ?? ''))].filter(Boolean).join(' · ')
+      const row = { ...r, under: under || null }
+      if (isOpenRow(r)) steps.forEach(id => holding.set(id, [...(holding.get(id) ?? []), row]))
+      return row
+    })
+    const sorted = inShownOrder(listed, r => r.id)
+    const isShown = (r: ProjectRow, i: number) => i < GOAL_ROWS_MAX || !isWaiting(r) || alwaysShown.has(r.id)
+    const waiting = listed.filter(isWaiting)
+    const isWorking = held.some(n => n.isWorking)
+    const underWay = node.steps
+      .filter(s => s.state === 'under-way' && !holding.has(s.id))
+      .map(s => ({ id: `under way ${node.sessionKey} ${s.id}`, name: s.name }))
+    const sentence = sessionSentence(node)
+    const isSaidAbove = underWay.length > 0 || holding.size > 0 || sentence === node.goal
+    const rank = Math.min(isWorking ? RANKS.working : RANKS.quiet, ...waiting.map(rankOf))
+
+    return {
+      sessionKey: node.sessionKey,
+      name,
+      origin: scopedRowOrigin(node.host, hasSeveral ? node.shownAgent : null),
+      goal: node.goal,
+      sentence: isSaidAbove ? null : sentence,
+      bar: barOf(node.steps.map(s => segmentOf(s, holding.get(s.id) ?? []))),
+      left: [...stepNames.values()],
+      rows: sorted.filter(isShown),
+      more: sorted.filter((r, i) => !isShown(r, i)),
+      underWay,
+      isWorking,
+      rank,
+      at: Math.max(0, ...waiting.filter(r => rankOf(r) === rank).map(atOf)),
+      writtenAt: Math.max(...held.map(n => n.writtenAt)),
+    }
+  }
+  type Ranked = ReturnType<typeof goalOf>
+  const byNeed = (a: Ranked, b: Ranked) => a.rank - b.rank || b.at - a.at || a.name.localeCompare(b.name)
+
+  const projects = [...byProject].map(([id, owners]) => {
+    const goals = owners.map(o => goalOf(o, owners.length > 1)).sort(byNeed)
+    const [first] = goals
+    if (!first) throw new Error(`project ${id} has no session`)
+    const repo = owners.map(o => repoOf(o.node)).find(r => r !== null) ?? null
+    const name = repo === null ? first.name : projectNameOf(repo)
+    const isOpen = first.rank < RANKS.working || goals.some(g => g.rows.length > 0) || wasShown.has(`open ${id}`)
+    const inPlace = inShownOrder(goals, g => g.sessionKey)
+    const isQuiet = (g: Ranked) => isOpen && goals.length > 1 && g.rows.length === 0 && !g.isWorking
+    const latest = [...goals].sort((a, b) => Number(b.isWorking) - Number(a.isWorking) || b.writtenAt - a.writtenAt)[0]
+    const does = owners.find(o => o.node.sessionKey === latest?.sessionKey)?.node
+    const text = does && sessionSentence(does)
+
+    return {
+      id,
+      name,
+      owner: repo !== null && isNameShared(name) ? ownerNameOf(repo) : null,
+      isOpen,
+      goals: inPlace.filter(g => !isQuiet(g)),
+      quiet: inPlace.filter(isQuiet),
+      now: {
+        isWorking: latest?.isWorking === true,
+        text: text || (latest?.isWorking ? PROJECTS_COPY.working : PROJECTS_COPY.idle),
+      },
+      first,
+    }
+  })
+  const shown = inShownOrder(
+    projects.sort((a, b) => byNeed(a.first, b.first) || a.name.localeCompare(b.name)),
+    p => p.id,
+  )
+
+  return {
+    projects: shown,
+    unreadSessions: view.unreadSessions,
+    order: orderWith(
+      shown.flatMap(p => [
+        p.id,
+        ...(p.isOpen ? [`open ${p.id}`] : []),
+        ...[...p.goals, ...p.quiet].flatMap(g => [g.sessionKey, ...[...g.rows, ...g.more].map(r => r.id)]),
+      ]),
+    ),
+  }
+}
