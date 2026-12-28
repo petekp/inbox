@@ -291,4 +291,6 @@ jobs:
           bun install --cwd exact --frozen-lockfile --ignore-scripts
       # Compiles the web and iPhone app's screens. It fails on an error, such as a missing property, and on a stale read.
       - name: exact contracts
+        env:
+          CARGO_BUILD_JOBS: '4'
         run: bun exact/tools/stale-read-check.ts
