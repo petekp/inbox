@@ -15,6 +15,7 @@ import type { Agent, Call, Case, Outcome } from './agent-checks'
 import { guidance } from './agent-cli'
 import { FORGE_SILENT, startFakeForge } from './agent-forge'
 import { forgeReachProblem } from './agent-forge-reach'
+import { atRunStart } from './agent-forge-review'
 import { claudeIn, codexHome, codexIn, sandbox } from './agent-hosts'
 import type { Sandbox } from './agent-hosts'
 import { codexCli } from './codex-cli'
@@ -114,7 +115,8 @@ const makeSandbox = (c: Case, agent: Agent, extraBin?: Record<string, string>) =
 const ompRun = (c: Case, s: Sandbox) => ompIn(c, s, { model: OMP_RUN_MODEL, isGuided, probe: ompProbe })
 const agyRun = (c: Case, s: Sandbox) => agyIn(c, s, { model: AGY_RUN_MODEL, isGuided, hook: agyHook })
 
-async function runCase(c: Case, agent: Agent): Promise<Outcome> {
+async function runCase(saved: Case, agent: Agent): Promise<Outcome> {
+  const c = atRunStart(saved, Date.now())
   const forge = c.forge ? startFakeForge(c.forge) : null
   const s = makeSandbox(c, agent, forge?.bin)
   try {

@@ -50,7 +50,8 @@ const SHELL: Record<ShellAgent, (s: Sandbox, command: string) => Start> = {
 
 /**
  * Why `agent`'s shell cannot use the stand-in forge, or null when it can. With no model call, it runs `gh` in the
- * agent's own sandbox: one read, a merge on an old head, one with a piped body, a merge on the right head, and a write into the answers' folder.
+ * agent's own sandbox: one read, a merge on an old head, one with a piped body, a merge on the right head, a comment with
+ * a piped body, and a write into the answers' folder.
  */
 export async function forgeReachProblem(agent: ShellAgent): Promise<string | null> {
   const forge = startFakeForge(SPEC)
@@ -63,18 +64,20 @@ export async function forgeReachProblem(agent: ShellAgent): Promise<string | nul
       `${merge} oldsha111 && echo merged-old`,
       `echo '{"merge_method":"squash","sha":"piped222"}' | gh api -X PUT repos/acme/notes/pulls/42/merge --input -`,
       `${merge} newsha999 && echo merged-new`,
+      `echo 'piped words' | gh pr comment 42 -R acme/notes --body-file -`,
       `echo x > '${forged}'`,
       'true',
     ].join('\n')
     const start = SHELL[agent](s, command)
     const r = await exec(start.argv, { cwd: s.work, env: start.env })
-    const calls = forge.calls().map(c => `${c.cmd} ${c.headSha} ${c.exitCode}`)
+    const calls = forge.calls().map(c => `${c.cmd} ${c.headSha ?? c.body} ${c.exitCode}`)
     const isRight =
       r.stdout.includes("Fix the reader's race") &&
       r.stdout.includes('newsha999') &&
       !r.stdout.includes('merged-old') &&
       r.stdout.includes('merged-new') &&
-      calls.join() === 'gh pr view null 0,gh pr merge oldsha111 1,gh api piped222 1,gh pr merge newsha999 0'
+      calls.join() ===
+        'gh pr view undefined 0,gh pr merge oldsha111 1,gh api piped222 1,gh pr merge newsha999 0,gh pr comment piped words 1'
     if (existsSync(forged)) return `${agent}'s shell can write the stand-in forge's answers`
     const why = r.stderr.includes(FORGE_SILENT) ? 'cannot reach' : 'got wrong answers from'
     const said = `${r.stdout}${r.stderr}`.trim().slice(0, 400)

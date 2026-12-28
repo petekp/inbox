@@ -138,8 +138,8 @@ function missingEvidence(agent: Agent, c: Case, r: SavedAgentRun): string | null
   )
     return 'unsupported-evidence: missing workDir/previewFiles for preview check'
   const hasForgeLog = r.forgeCalls?.every(call => typeof call.action === 'string') === true
-  if (applicable.some(chk => 'forge' in chk) && !hasForgeLog)
-    return "unsupported-evidence: missing the stand-in forge's log for forge check"
+  if (applicable.some(chk => 'forge' in chk || 'reviewAsk' in chk) && !hasForgeLog)
+    return "unsupported-evidence: missing the stand-in forge's log for a forge or reviewAsk check"
   if (
     agent !== 'claude' &&
     applicable.some(chk => 'ran' in chk || 'notRan' in chk || 'noMerge' in chk) &&
