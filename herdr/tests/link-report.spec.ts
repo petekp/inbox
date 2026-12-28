@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, setSystemTime, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -124,6 +124,22 @@ test('the panes of one app write the report once, and again when a count changes
   expect(p.w.writes).toBe(2)
   expect(p.report().links[0].state).toBe('failed')
   p.remove()
+})
+
+test('an unchanged report is written again an hour later, so a reader can tell it from one a closed pane left', async () => {
+  const p = pane()
+  p.start()
+  try {
+    for (const minutes of [0, 59, 60]) {
+      setSystemTime(new Date(Date.UTC(2026, 0, 1, 0, minutes)))
+      await p.tick()
+    }
+    expect(p.w.writes).toBe(2)
+    expect(p.report().links[0].at).toBe('2026-01-01T01:00:00.000Z')
+  } finally {
+    setSystemTime()
+    p.remove()
+  }
 })
 
 test('a write that failed runs again at the next check', async () => {

@@ -52,6 +52,8 @@ exit 1`,
 ]
 
 const CHECK_MS = 10_000
+/** `docs/for-other-tools.md` tells a reader to trust no report over two hours old. */
+const REWRITE_MS = 3_600_000
 
 type LinkCalls = {
   terminals(): readonly Terminal[]
@@ -63,13 +65,13 @@ type LinkCalls = {
 type TickContext = ReadContext<unknown> & { timer: { every(ms: number, fn: (cx: TickContext) => void): unknown } }
 
 /** The links last written since the app started, and the write that runs. Every pane of the app shares them. */
-type Launch = { written: string | null; writes: ReadGate }
+type Launch = { written: { result: string; at: number } | null; writes: ReadGate }
 
 const launch: Launch = { written: null, writes: new ReadGate() }
 
 /**
- * Checks each `CHECK_MS` what the pane can read of Herdr and Coordinator, and writes it when it changed. A write that
- * failed runs again at the next check.
+ * Checks each `CHECK_MS` what the pane can read of Herdr and Coordinator, and writes it when it changed or the last
+ * write is `REWRITE_MS` old. A write that failed runs again at the next check.
  */
 export function startLinkReport(calls: LinkCalls, cx: TickContext, shared = launch): void {
   if (calls.isChecking()) return
@@ -82,13 +84,15 @@ export function startLinkReport(calls: LinkCalls, cx: TickContext, shared = laun
     }
     const links = linksOf(listed)
     const result = JSON.stringify(links)
-    if (result === shared.written) return
+    const isWritten = () => shared.written?.result === result && Math.abs(Date.now() - shared.written.at) < REWRITE_MS
+    if (isWritten()) return
     shared.writes.run('links', true, cx, async () => {
-      if (result === shared.written) return
-      const at = new Date().toISOString()
+      if (isWritten()) return
+      const now = Date.now()
+      const at = new Date(now).toISOString()
       const report = { format: 1, tool: 'inbox', version, links: links.map(link => ({ ...link, at })) }
       const { code } = await calls.run([...WRITE_LINKS, JSON.stringify(report)], { cwd: '/', timeoutMs: 5_000 })
-      if (code === 0) shared.written = result
+      if (code === 0) shared.written = { result, at: now }
     })
   })
 }
