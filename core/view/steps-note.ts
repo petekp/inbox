@@ -1,15 +1,25 @@
-import type { Absence, SessionStatus } from '../../types'
+import type { Absence, Milestone, SessionStatus, Subject } from '../../types'
+import { idNumber } from '../domain/ledger-close'
 import { stepChanges } from '../domain/step-changes'
 import type { StepChanges } from '../domain/step-changes'
-import { isOpen } from '../domain/status-limits'
+import { SUBJECT_MARKS } from './help'
+import type { StatusTone } from './help'
 import { momentText } from './moment-text'
-import { namedList } from './status-page-parts'
+import { isNamedLikeStep } from './steps-holds'
 
 const NOTE_ID = 'since-you-left'
-export const WHAT_CHANGED_TEXT = 'What changed'
+
+/** The mark a step or a piece of work has on the page. */
+type NoteMark = { mark: string; tone: StatusTone }
+
+/** Between a change's name and its word. It never breaks, so the word stays on the line of the name's last word. */
+export const CHANGE_WORD_GAP = '\u00a0\u00a0'
+
+/** One change, on a line of its own. `word` follows the name, muted, and says what the mark does not. */
+export type NoteChange = NoteMark & { id: string; name: string; word: string | null }
 
 /**
- * What changed while the person was away. It opens by itself until they have read it, and then folds to its title.
+ * Every change while the person was away. It opens by itself until they have read it, and then folds to its title.
  * `foldId` names one absence and one of those two forms, so a press on one never folds or opens the next.
  */
 export type StepsNote = {
@@ -17,49 +27,67 @@ export type StepsNote = {
   title: string
   isOpenAtFirst: boolean
   foldId: string
-  changed: string
+  changes: NoteChange[]
 }
 
 /** Whether the note is open. A press on its title adds its `foldId` to the folds that differ from how they start. */
 export const isNoteOpen = (note: StepsNote, isUnfolded: (id: string) => boolean): boolean =>
   note.isOpenAtFirst !== isUnfolded(note.foldId)
 
-/** The note for `absence`, or null when nothing changed in it. */
-export function stepsNote(o: SessionStatus, absence: Absence, now: number): StepsNote | null {
+/** When work or a step took the status it has. Finished work that is dropped later keeps the time it finished as `closedAt`. */
+const movedAt = (x: Milestone | Subject): number => (x.status === 'dropped' ? x.changedAt : (x.closedAt ?? x.changedAt))
+
+const newestFirst = <T extends Milestone | Subject>(all: readonly T[]): T[] =>
+  [...all].sort((x, y) => movedAt(y) - movedAt(x))
+
+/** The note for `absence`, or null when nothing changed in it. `stepMarks` holds the mark each open step has on the page. */
+export function stepsNote(
+  o: SessionStatus,
+  absence: Absence,
+  now: number,
+  stepMarks: ReadonlyMap<string, NoteMark>,
+): StepsNote | null {
   const until = absence.read?.at ?? now
-  const isInAbsence = (at: number | null) => at !== null && at > absence.at && at <= until
+  const isInAbsence = (at: number) => at > absence.at && at <= until
   const milestones = o.goal && !o.goal.isAwaitingMilestones ? o.milestones : []
-  const openStepIds = new Set(milestones.filter(isOpen).map(m => m.id))
-  const stepIds = new Set(milestones.map(m => m.id))
-  const closedAs = (status: 'done' | 'dropped') =>
-    milestones.filter(m => m.status === status && isInAbsence(m.closedAt)).map(m => m.name)
+  const closedAs = <T extends Milestone | Subject>(all: readonly T[], status: 'done' | 'dropped') =>
+    all.filter(x => x.status === status && isInAbsence(movedAt(x)))
   const steps: StepChanges = stepChanges(o, absence, now) ?? {
-    finished: closedAs('done'),
-    dropped: closedAs('dropped'),
+    finished: closedAs(milestones, 'done'),
+    dropped: closedAs(milestones, 'dropped'),
     added: [],
     reopened: [],
-    addedAndFinished: [],
   }
-  const finishedWork = o.subjects.filter(x => x.into === null && x.status === 'done' && isInAbsence(x.closedAt))
-  const towardSteps = finishedWork.filter(x => openStepIds.has(o.serves[x.id] ?? '')).map(x => x.name)
-  const outside = finishedWork.filter(x => !stepIds.has(o.serves[x.id] ?? '')).map(x => x.name)
-  const lists: [string, string[]][] = [
-    ['Finished', steps.finished],
-    ['Dropped', steps.dropped],
-    ['Added', steps.added],
-    ['Added and finished', steps.addedAndFinished],
-    ['Opened again', steps.reopened],
-    ['Finished for a step still open', towardSteps],
-    [o.goal === null ? 'Finished' : 'Finished outside the goal', outside],
+  const closedSteps = [...steps.finished, ...steps.dropped]
+  const listedSteps = [...closedSteps, ...steps.added, ...steps.reopened]
+  const work = o.subjects.filter(x => {
+    const isSaidByStep = closedSteps.some(m => m.id === o.serves[x.id]) || listedSteps.some(m => isNamedLikeStep(m, x))
+    return x.into === null && !isSaidByStep
+  })
+  const lineOf = ({ id, name }: Milestone | Subject, { mark, tone }: NoteMark, word: string | null): NoteChange => ({
+    id,
+    mark,
+    tone,
+    name,
+    word,
+  })
+  const openMarkOf = (m: Milestone) => stepMarks.get(m.id) ?? SUBJECT_MARKS.queued
+  const added = [...steps.added].sort((x, y) => idNumber(y.id) - idNumber(x.id))
+  const changes = [
+    ...newestFirst([...steps.finished, ...closedAs(work, 'done')]).map(x => lineOf(x, SUBJECT_MARKS.done, null)),
+    ...newestFirst([...steps.dropped, ...closedAs(work, 'dropped')]).map(x =>
+      lineOf(x, SUBJECT_MARKS.dropped, 'dropped'),
+    ),
+    ...added.map(m => lineOf(m, openMarkOf(m), 'added')),
+    ...newestFirst(steps.reopened).map(m => lineOf(m, openMarkOf(m), 'reopened')),
   ]
-  const sentences = lists.flatMap(([label, names]) => (names.length > 0 ? [`${label}: ${namedList(names)}.`] : []))
-  if (sentences.length === 0) return null
+  if (changes.length === 0) return null
 
   return {
     id: NOTE_ID,
     title: `Since ${momentText(absence.at, now)}`,
     isOpenAtFirst: absence.read === null,
     foldId: `${NOTE_ID} ${absence.at} ${absence.read === null ? 'new' : 'read'}`,
-    changed: sentences.join(' '),
+    changes,
   }
 }

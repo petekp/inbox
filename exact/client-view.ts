@@ -85,7 +85,12 @@ function isStatusStop(value: unknown): boolean {
   )
 }
 function isStatusSince(value: unknown): boolean {
-  return record(value) && strings(value, ['title', 'label', 'text', 'fold']) && typeof value.isOpen === 'boolean'
+  return (
+    record(value) &&
+    strings(value, ['title', 'fold']) &&
+    typeof value.isOpen === 'boolean' &&
+    list(value.changes, change => record(change) && strings(change, ['id', 'mark', 'color', 'name', 'word']))
+  )
 }
 function isStatusAction(value: unknown): boolean {
   return (

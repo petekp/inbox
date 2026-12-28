@@ -4,6 +4,8 @@ import { statusKeyPlan } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import { STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
 import { mergedLine, nameLevelOf, STALL_GAP } from '../../core/view/status-page-parts'
+import { CHANGE_WORD_GAP } from '../../core/view/steps-note'
+import type { NoteChange } from '../../core/view/steps-note'
 import { nameBeforeStall } from '../../core/view/status-name-line'
 import type { NameLine } from '../../core/view/status-name-line'
 import type { StatusBranch, StatusRow, StatusStall } from '../../core/view/status-page'
@@ -45,7 +47,7 @@ export function pageText(text: string, room: number, maxLines: number, paint: (t
   return lines.map(l => paint(l))
 }
 
-/** Stands in for each space that joins a name's last word, `STALL_GAP` and the stall word, so a wrap never splits them. */
+/** Stands in for each space that joins a name's last word and the words after it, so a wrap never splits them. */
 const GLUE = '\uE000'
 
 /**
@@ -107,6 +109,25 @@ function stalledName(
         : namePaint(plain(l)),
     ),
     ...stallLines.map(l => s.dim(plain(l))),
+  ]
+}
+
+/** A change in the note about the person's absence: its mark, its name, and then its muted word. */
+export function changeLines({ mark, tone, name, word }: NoteChange, d: Draw): string[] {
+  const { width, now, style: s } = d
+  const room = pageRoom(PAGE_MARK_AT, width)
+  const tail = word === null ? '' : `${GLUE.repeat(CHANGE_WORD_GAP.length)}${word}`
+  const lastWord = name.slice(name.lastIndexOf(' ') + 1)
+  const isWordOnOwnLine = word !== null && cellWidth(`${lastWord}${tail}`) > room
+  const nameLines = wrapText(isWordOnOwnLine ? name : `${name}${tail}`, room).map(l => {
+    const isWordHere = tail !== '' && l.endsWith(tail)
+    return isWordHere ? l.slice(0, -tail.length) + s.dim(tail.replaceAll(GLUE, ' ')) : l.replaceAll(GLUE, ' ')
+  })
+  const [first = '', ...rest] = isWordOnOwnLine ? [...nameLines, s.dim(word)] : nameLines
+
+  return [
+    `${' '.repeat(PAGE_MARK_AT)}${paintMark({ mark, tone, isRunning: false }, now, s)} ${first}`,
+    ...rest.map(l => ' '.repeat(PAGE_TEXT_AT) + l),
   ]
 }
 
