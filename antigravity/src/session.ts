@@ -24,6 +24,7 @@ import type { SentBy } from '../../core/runtime/session-turns'
 import type { Stop } from '../../types'
 import { LEFT_REASON } from './deliver'
 import type { TurnEvent } from './hook-events'
+import { agyAsk } from './permission-words'
 import type { AgyState } from './state'
 import { SIGN_IN_SETTLE_MS, STOP_GRACE_MS, turnEndSign } from './terminal-status'
 import type { TerminalStatus } from './terminal-status'
@@ -91,7 +92,9 @@ function subagentIdOf(result: string): string | null {
         const id = (parsed as Record<string, unknown>).conversationId
         if (typeof id === 'string' && id.trim() !== '') return id.trim()
       }
-    } catch {}
+    } catch {
+      /* Fall back to regex extraction for non-JSON error output. */
+    }
   }
   const match = /"conversationId"\s*:\s*"([^"]+)"/.exec(result)
 
@@ -115,21 +118,13 @@ function stopOfTurnEnd(terminationReason: string, error: string, at: number): St
   return stopOfError(message || terminationReason, at)
 }
 
-function permissionText(raw: string): string {
-  return raw
-    .trim()
-    .replace(/^Approve\s+/i, '')
-    .replace(/\?+$/, '')
-    .trim()
-}
-
 function openDialogOf(status: TerminalStatus, now: number): AgyState['openDialog'] {
   if (status.reading.state !== 'blocked') return null
   const { dialog } = status.reading
   if (dialog.kind === 'auth') return null
-  const dialogText = dialog.kind === 'permission' ? permissionText(dialog.text) : dialog.text.trim()
+  const asked = dialog.kind === 'permission' ? agyAsk(dialog.text) : { text: dialog.text.trim() }
 
-  return { kind: dialog.kind, text: dialogText, since: status.changedAt ?? now }
+  return { kind: dialog.kind, ...asked, since: status.changedAt ?? now }
 }
 
 function applyTurnSign(
@@ -273,7 +268,7 @@ export function applyTurnEvent(
       const r = notePrompt(host, base, e.text, isOpen, delegate)
       const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
       const next = {
-        ...(r.sentBy === null ? messageTyped(r.state, now) : r.state),
+        ...(r.sentBy === null ? messageTyped(r.state, now, e.text) : r.state),
         turnStartStep,
         isCommandTurn: false,
       }

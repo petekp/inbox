@@ -3,7 +3,6 @@ import { test } from './test-with-timeout'
 import { roundedFill } from '../hooks/pane/client-copy'
 import Fold from '../hooks/pane/fold-client'
 import Links from '../hooks/pane/links-client'
-import Parent from '../hooks/pane/parent-client'
 import Press from '../hooks/pane/press-client'
 import Row from '../hooks/pane/row-client'
 import Tabs from '../hooks/pane/tabs-client'
@@ -67,7 +66,7 @@ const CLIENTS: { name: string; module: Module; props: object; at: Point; past?: 
     at: { x: 3, y: 0 },
     past: { x: 12, y: 0 },
     props: {
-      markCells: 2,
+      textAt: 3,
       label: '3 done',
       isUnfolded: false,
       chevron: '›',
@@ -78,17 +77,6 @@ const CLIENTS: { name: string; module: Module; props: object; at: Point; past?: 
       fill: roundedFill(1),
       frameInsetCells: 0,
       colors: { rest: null, text: null, hoverText: null, pressed: PRESSED },
-    },
-  },
-  {
-    name: 'Status parent',
-    module: Parent as Module,
-    at: { x: 3, y: 0 },
-    props: {
-      parts: [{ text: 'Release', tone: 'plain', bold: true }],
-      pad: 1,
-      fill: roundedFill(1),
-      colors: { muted: null, faint: null, needsYou: null, hoverText: null, pressed: PRESSED },
     },
   },
   {

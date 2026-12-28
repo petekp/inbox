@@ -1,10 +1,47 @@
+/* The tabs stay at the top while the page scrolls the list under them. The copies that glide over the page, and the
+   fade at the list's bottom, draw under the tabs. */
 nav {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg);
   container: tab-bar / inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--list-gap) var(--edge);
-  padding: calc(3 * var(--unit)) calc(3 * var(--unit)) 0;
+  padding: calc(3 * var(--unit)) calc(3 * var(--unit)) var(--control-gap);
+}
+/* The list fades into the page's background at an edge it goes on past, as `tab-window.ts` notes. */
+nav::after,
+#app::after {
+  content: '';
+  left: 0;
+  right: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--scroll-fade-out);
+}
+nav::after {
+  position: absolute;
+  top: 100%;
+  height: var(--scroll-fade-top);
+  background: linear-gradient(to bottom, var(--bg), transparent);
+}
+#app::after {
+  position: fixed;
+  z-index: 1;
+  bottom: 0;
+  height: var(--scroll-fade-bottom);
+  background: linear-gradient(to top, var(--bg), transparent);
+}
+.rows-above nav::after,
+.rows-below #app::after {
+  opacity: 1;
+  transition: opacity var(--scroll-fade-in);
+}
+.page-switching :is(nav, #app)::after {
+  transition: none;
 }
 .tabs {
   display: flex;

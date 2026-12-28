@@ -5,29 +5,16 @@ import { STALL_GAP } from '../../core/view/status-page-parts'
 import { nameWords } from '../../core/domain/status-limits'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { Block, StatusLine } from './blocks'
-import {
-  CONTROL_GAP,
-  END_SPACE,
-  LINK_PAD,
-  FILL_RADIUS,
-  SMALL_GAP,
-  colorOf,
-  faintOf,
-  supportingOf,
-  nestedButtonsX,
-  pressedFillOf,
-} from './paint-theme'
-import { scopedId } from './paint-theme'
+import { CONTROL_GAP, END_SPACE, LINK_PAD, SMALL_GAP, colorOf, faintOf, nestedButtonsX } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { buttonsEl, fadeEl, lineEl, lineEndButtonEls, markEl, nestedEl, slidEl } from './paint-parts'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { swapPartFade } from './block-swap'
-import { countFade, leaveFade } from './count-left'
-import type { CountLeft } from './count-left'
 import type { StatusPart } from './block-swap'
 import { fillOf, fillPadOf } from './paint-frame'
+import { stepTintOf } from './paint-title-tint'
 import { ruleLine } from './paint-notes'
-import { foldChevronEl, pageArrowEl } from './paint-chevron'
+import { pageArrowEl } from './paint-chevron'
 import { contentBoxId } from './box-heights'
 import { helpLineEl } from './paint-help-line'
 import { sessionLinkEl } from './paint-session-link'
@@ -50,8 +37,7 @@ export const lastWordEl = (word: Element, after: Element[]): Element =>
 /** `el`, with its fill reaching `pad` past its text on each side, and its text where it would be with no fill. */
 const fillReachEl = <E extends Element>(el: E, pad: number): E => el.px(pad).mx(-pad)
 
-const nameColorOf = (level: StatusLine['nameLevel'], t: Theme) =>
-  level === 'faint' ? faintOf(t) : level === 'supporting' ? supportingOf(t) : t.muted
+const nameColorOf = (level: StatusLine['nameLevel'], t: Theme) => (level === 'faint' ? faintOf(t) : t.muted)
 
 /** A part of a Status line that does not change. */
 const SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS }
@@ -73,7 +59,7 @@ export function partsOf(prefix: string, id: string, mark: StatusLine['mark'], p:
   const partEl = (part: StatusPart, el: Element): Element => {
     const name = `${prefix} ${part} ${id}`
     const fade = swap?.parts?.includes(part) && !(part === 'mark' && isMarkKept) ? swapPartFade(swap, inAt) : SHOWN_PART
-    return fadeEl(el.id(scopedId(name, p)), name, fade.opacity, fade, p)
+    return fadeEl(el.id(name), name, fade.opacity, fade, p)
   }
 
   return { partEl, areButtonsLeaving: swap?.isOut === true && swap.parts?.includes('buttons') === true }
@@ -162,69 +148,28 @@ function sessionLabelEl(
     .when(b.buttons.length > 0, e => e.child(buttons.ml(CONTROL_GAP)))
 }
 
-/** A fold the line drew that went, without clicks, fading out with its chevron and count. */
-function foldLeftEls(id: string, left: CountLeft | null, p: Paint): Element[] {
-  if (left?.fold == null) return []
-  const fade = leaveFade(left, p.now)
-  const fadeOf = (name: string) => (el: Element) => fadeEl(el.id(name), name, fade.opacity, fade, p)
-  const countId = `fold count ${id}`
-  const count = left.count === null ? {} : { count: { id: countId, value: left.count, fade: fadeOf(countId) } }
-
-  return [
-    foldChevronEl(p.t, {
-      isOpen: left.fold.isOpen,
-      isLive: false,
-      level: left.fold.level,
-      chevronFade: fadeOf(`fold chevron ${id}`),
-      ...count,
-    }),
-  ]
-}
-
 /**
  * A Status line. While its parts change, the parts that change fade out, and then the new ones fade in (`partsOf`).
- * The count of rows its fold hides fades out as the line unfolds (`countFade`), and a fold that goes fades out whole
- * (`foldLeftEls`). Its indent springs, as `nestedEl`
- * sets it.
+ * Its indent springs, as `nestedEl` sets it.
  */
 export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
   const { t } = p
   if (s.does !== undefined) return helpLineEl(s, s.does, p)
   const { partEl, areButtonsLeaving } = partsOf('status', s.id, s.mark, p)
+  const changedTint = stepTintOf(s, p)
   const words = nameWords(s.name).map(word => word.replaceAll(' ', NO_BREAK_SPACE))
   const nameWordEl = (text: string) =>
     statusPartEl(text)
       .when(s.isBold, e => e.font_semibold())
       .when(s.nameLevel !== 'plain', e => e.text_color(nameColorOf(s.nameLevel, t)))
       .when(s.nameTone !== undefined, e => e.text_color(colorOf(t, s.nameTone ?? 'needsYou')))
-  const stall = s.stall ? [statusPartEl(s.stall.text).text_color(colorOf(t, s.stall.tone))] : []
-  const toggle = s.fold?.toggle
-  const left = p.motion.get(s.id)?.countLeft ?? null
-  const count = countFade(s.fold?.isFolded === true ? s.fold.count : null, left, p.now)
-  const countId = `fold count ${s.id}`
-  const chevron = s.fold
-    ? [
-        foldChevronEl(t, {
-          isOpen: !s.fold.isFolded,
-          isLive: toggle !== undefined && !isInert,
-          level: s.fold.level,
-          ...(count
-            ? { count: { id: countId, value: count.count, fade: el => fadeEl(el, countId, count.opacity, count, p) } }
-            : {}),
-        }),
-      ]
-    : foldLeftEls(s.id, left, p)
-
+      .when(changedTint !== null, e => e.text_color(changedTint ?? t.foreground))
+  const stallWordEl = (text: string) => statusPartEl(text).text_color(colorOf(t, s.stall?.tone ?? 'muted'))
+  const stallWords = s.stall?.isPhrase ? s.stall.text.split(' ') : s.stall ? [s.stall.text] : []
+  const [firstStallWord] = stallWords
+  const lastNameEl = nameWordEl(`${words.at(-1) ?? ''}${s.stall ? STALL_GAP : ''}`)
   const nameEl = h_flex()
-    .id(`fold ${s.id}`)
     .items_start()
-    .rounded(FILL_RADIUS)
-    .when(toggle !== undefined && !isInert, e =>
-      e
-        .active(s => s.bg(pressedFillOf(t)))
-        // The second click of a double-click would fold again what the first one opened.
-        .on_click((e, cx) => (toggle && e.click_count <= 1 ? p.press(toggle, cx, e.modifiers.alt) : undefined)),
-    )
     .child(partEl('mark', markEl(s.mark, t)))
     .child(
       partEl(
@@ -235,7 +180,28 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
           .min_w(0)
           .flex_wrap()
           .children(words.slice(0, -1).map(word => nameWordEl(`${word}${NO_BREAK_SPACE}`)))
-          .child(lastWordEl(nameWordEl(`${words.at(-1) ?? ''}${s.stall ? STALL_GAP : ''}`), [...stall, ...chevron])),
+          .children(
+            firstStallWord === undefined || stallWords.length === 1
+              ? [lastWordEl(lastNameEl, stallWords.map(stallWordEl))]
+              : [
+                  lastWordEl(lastNameEl, [stallWordEl(`${firstStallWord}${NO_BREAK_SPACE}`)]),
+                  ...stallWords.slice(1, -1).map(word => stallWordEl(`${word}${NO_BREAK_SPACE}`)),
+                  stallWordEl(stallWords.at(-1) ?? ''),
+                ],
+          ),
+      ),
+    )
+    .child(
+      partEl(
+        'owner',
+        div()
+          .flex_none()
+          .when(s.owner !== undefined, e =>
+            e
+              .ml(CONTROL_GAP)
+              .text_color(colorOf(t, s.owner?.tone ?? 'muted'))
+              .child(s.owner?.text ?? ''),
+          ),
       ),
     )
   const textEls = [
@@ -244,10 +210,10 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
   ]
   const headEls =
     s.opens === undefined
-      ? [fillReachEl(nameEl, fillPadOf(s, p)), ...textEls]
+      ? [nameEl, ...textEls]
       : [
           sessionLinkEl(
-            fillReachEl(v_flex().id(scopedId(`open ${s.id}`, p)), fillPadOf(s, p))
+            fillReachEl(v_flex().id(`open ${s.id}`), fillPadOf(s, p))
               .child(nameEl.child(pageArrowEl(t.muted).ml(SMALL_GAP)))
               .children(textEls),
             { key: s.opens, line: s.id },

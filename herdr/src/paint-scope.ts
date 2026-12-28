@@ -135,7 +135,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   }
   const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null
   const isOnCards = list !== null && pages.top.is === 'all' && ALL_FORM.shown === 'cards'
-  const fit = fitted?.fit ?? paneFit(look, zoom, false, isOnCards ? CARD_EDGE : EDGE)
+  const fit = fitted?.fit ?? paneFit(look, zoom, isOnCards ? CARD_EDGE : EDGE)
   const screen = fitted?.screen ?? null
   const inbox = screen?.is === 'inbox' ? screen : null
   const scoped = shownList
@@ -209,12 +209,10 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     fades: next.fades,
     boxes: next.boxes,
     insets: next.insets,
-    reflow: next.reflow,
     unseen: next.unseen,
     selected: null,
     partsOf: null,
     wasLeftOut: () => false,
-    idScope: '',
   }
   host.width.windowWidth = window.viewport_size().width
   const takeWidth = onSize(host, 'paneWidth', s => s.width)
@@ -233,9 +231,10 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       {
         bar,
         isHelpShown,
-        onBack: on => host.movePage(place, to => to.back(inputCx(on)), inputCx(on)),
+        onBack: (page, on) => host.movePage(place, to => to.back(inputCx(on), page), inputCx(on)),
         onHelp: on => host.movePage(place, to => to.toggleHelp(inputCx(on)), inputCx(on)),
         onGo: otherTerminal !== null && !isHelpShown ? () => host.focusTerminal(otherTerminal) : null,
+        onHere: (key, on) => host.movePage(place, to => to.openHere(key, inputCx(on)), inputCx(on)),
       },
       topPaint(),
     ),
@@ -379,7 +378,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const spaced = yield* spacedRows(moved.blocks, paint, blockEl)
   const leavesOutRows = isShort && next.near.nextAt !== null
   const isAtRest = () => {
-    const ownWakes = [held.nextAt, next.tabCounts.nextAt, next.insets.nextAt, next.reflow.nextAt]
+    const ownWakes = [held.nextAt, next.tabCounts.nextAt, next.insets.nextAt]
     return (
       !isShort &&
       nextDrawAt(now, moved, ownWakes) === null &&
@@ -448,7 +447,6 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
         held.nextAt,
         next.tabCounts.nextAt,
         next.insets.nextAt,
-        next.reflow.nextAt,
         scoped?.wakeAt ?? null,
         runRows?.wakeAt ?? null,
         refusal?.endsAt ?? null,

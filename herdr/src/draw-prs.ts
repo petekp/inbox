@@ -396,7 +396,7 @@ export function prTabBlocks(screen: LookScreen, ui: Pick<LookUi, 'selected'>): B
     place: PLACE,
     drawn: shownCount,
     isFetchingPrs: screen.isFetchingPrs,
-    unreadSessions: under?.unreadSessions ?? 0,
+    unreadSessions: under?.page.unreadSessions ?? 0,
   })
   if (empty) {
     const refresh = empty.under?.is === 'pr-refresh' ? refreshParts(screen, empty.under.refresh) : null

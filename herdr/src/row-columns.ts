@@ -1,5 +1,5 @@
 import { openRowColumns } from '../../core/view/layout'
-import type { RowPart } from '../../core/view/row-parts'
+import type { Connector, RowPart } from '../../core/view/row-parts'
 import { isSteppedIn } from '../../core/view/row-parts'
 import type { RowBlock } from './blocks'
 import { MARK_W } from './paint-theme'
@@ -7,9 +7,16 @@ import type { Paint } from './paint-theme'
 
 /**
  * Where a row's parts sit across it, from its mark's left edge: `text`, its title and the text under it, `controls`, the
- * parts one step in, `controlsRoom`, the width those have, and the trunk and arms of its answers.
+ * parts its `connector` leads to, `controlsRoom`, the width those have, and the connector's trunk and arms.
  */
-export type RowColumns = { text: number; controls: number; controlsRoom: number; trunk: number; armEnd: number }
+export type RowColumns = {
+  text: number
+  controls: number
+  controlsRoom: number
+  trunk: number
+  armEnd: number
+  connector: Connector
+}
 
 /** How far a row steps in per depth: a row on a tree's arm by the tree's step, other rows by a mark. */
 export const rowStep = (r: RowBlock, p: Paint) => (r.tree ? p.step : MARK_W)
@@ -28,8 +35,9 @@ export function rowColumns(r: RowBlock, p: Paint): RowColumns {
     controlsRoom: Math.max(0, textRoom - step),
     trunk: text + trunk,
     armEnd: text + armEnd,
+    connector: r.connector ?? null,
   }
 }
 
 /** Where `part` starts in a row with columns `x`. */
-export const partX = (part: RowPart, x: RowColumns): number => (isSteppedIn(part) ? x.controls : x.text)
+export const partX = (part: RowPart, x: RowColumns): number => (isSteppedIn(part, x.connector) ? x.controls : x.text)

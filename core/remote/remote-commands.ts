@@ -3,6 +3,7 @@ import { withDrawnPrData } from './herdr-pr-data'
 import { isPrPress, pressRowId } from '../view/pr-press'
 import type { PrPress } from '../view/pr-press'
 import { isPrRowId } from '../domain/presses'
+import { sliceHead } from '../domain/text'
 import {
   blockRemoteDeferred,
   confirmRemoteDelivery,
@@ -18,6 +19,7 @@ import type { RowPress } from '../domain/presses'
 import type { PressHost, PressOutcome } from '../runtime/host-press'
 import { startPress } from '../runtime/host-press'
 import { pressOn } from '../runtime/session-presses'
+import { resumableStop } from '../view/banners'
 import { isHeldSend } from '../view/pressed'
 import { isCancelOfHeld } from '../view/press-preconditions'
 import { NO_HOLDS } from '../view/timing'
@@ -158,6 +160,20 @@ export const REMOTE_ACTIONS: readonly (RowPress | PrPress)['action'][] = [
   'resume',
 ]
 
+/** What a host lists beside its remote actions once its Resume also continues past a turn whose process ended. */
+const RESUME_LOST_TURN = 'resume-lost-turn'
+
+/** The remote actions of a host whose Resume continues past an API error and past a turn whose process ended. */
+export const RESUMING_REMOTE_ACTIONS: readonly string[] = [...REMOTE_ACTIONS, RESUME_LOST_TURN]
+
+/** Whether a host that lists `remoteActions` takes Resume for what stopped `s`. A lost turn needs a newer host. */
+export function takesRemoteResume(
+  s: Pick<Session, 'stop' | 'presence'>,
+  remoteActions: readonly string[] = [],
+): boolean {
+  return resumableStop(s) !== null && remoteActions.includes(s.stop === null ? RESUME_LOST_TURN : 'resume')
+}
+
 function supportsRemotePress(p: RowPress | PrPress, host: Pick<PressHost<Session>, 'supportsResume'>): boolean {
   if (p.action === 'resume') return host.supportsResume === true
   return isPrPress(p) ? isRemotePrPress(p) : REMOTE_ACTIONS.includes(p.action)
@@ -239,7 +255,7 @@ async function settled<S extends Session>(
     const state =
       outcome.note === 'stale' ? 'stale' : outcome.isUnconfirmed ? 'uncertain' : outcome.error ? 'failed' : 'applied'
     return remoteCommandState(
-      withRecord(log, command.id, { ...c, state, error: outcome.error?.slice(0, 256) ?? null, runner: null }),
+      withRecord(log, command.id, { ...c, state, error: outcome.error && sliceHead(outcome.error, 256), runner: null }),
       s,
     )
   })
@@ -256,7 +272,7 @@ async function refused(
   await store.update(log => {
     const c = log.commands[id]
     return c?.state === from
-      ? withRecord(log, id, { ...c, state: 'refused', error: why.slice(0, 256), runner: null })
+      ? withRecord(log, id, { ...c, state: 'refused', error: sliceHead(why, 256), runner: null })
       : log
   })
   return done({ ...rejected(why), isUnconfirmed: false })

@@ -1,5 +1,5 @@
 import { prNeedsYou, readiness } from '../domain/prs'
-import { MAX_OPTIONS } from '../domain/field-limits'
+import { RECORD_LIMITS, MAX_OPTIONS } from '../domain/field-limits'
 import type {
   LocalPressOutcome,
   SessionKey,
@@ -9,17 +9,23 @@ import type {
   SummaryAsk,
   SummaryDelegate,
   SummaryFinding,
+  SummaryHandedOff,
   SummaryPr,
   SummaryRowFeedback,
 } from '../domain/session-tree'
-import { isResumable, resumeOf, stopText } from '../view/banners'
+import { isMessageOnItsWay } from '../domain/last-actions'
+import { lostTurn } from '../domain/presence'
+import { clipLabel, drawableText } from '../domain/text'
+import { resumeOf, stopText } from '../view/banners'
+import { takesRemoteResume } from './remote-commands'
 import { withDialogRow, type OpenDialog } from '../view/dialog-row'
 import { feedbackText, feedbackTone, isAgain, outAction, pressOutAction } from '../view/feedback'
 import { threadSentIn } from '../view/pr-rows'
+import { isDoneNoticeDue, reopenOnFailure } from '../view/press-reducer'
 import type { RowView } from '../view/rows'
 import type { SessionView } from '../view/session-view'
 import { heldWorkOf } from '../view/status-goal-page'
-import type { Session } from '../../types'
+import type { Closed, ClosedFinding, Session } from '../../types'
 
 type SummaryInput = {
   sessionKey: SessionKey
@@ -47,8 +53,7 @@ type SummaryInput = {
 }
 
 function cutSummaryText(text: string, max = 140): string {
-  const clean = text.replace(/\s+/g, ' ').trim()
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`
+  return clipLabel(text.replace(/\s+/g, ' ').trim(), max)
 }
 
 function holdsUpSubjectsOf(s: Session, itemId: string): string[] {
@@ -108,7 +113,8 @@ function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: O
   return {
     id: row.id,
     kind,
-    title: cutSummaryText(row.title, 160),
+    title: cutSummaryText(row.title, RECORD_LIMITS.ask),
+    ...(row.commandLine ? { command: cutSummaryText(row.commandLine, 160) } : {}),
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
     options,
     ...(optionDescriptions ? { optionDescriptions } : {}),
@@ -124,19 +130,55 @@ function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: O
   }
 }
 
+const MAX_FINDING_TITLE = 140
+
 function toSummaryFinding(row: RowView, view: SessionView, s: Session): SummaryFinding | null {
   if (!row.finding) return null
   const feedback = toSummaryRowFeedback(row, s)
   return {
     id: row.id,
     kind: row.finding.kind,
-    title: cutSummaryText(row.title, 140),
+    title: cutSummaryText(row.title, MAX_FINDING_TITLE),
     detail: row.detail ? cutSummaryText(row.detail, 140) : null,
     path: row.finding.path,
     at: row.at ?? row.finding.at,
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...(feedback ? { feedback } : {}),
   }
+}
+
+/**
+ * The questions, tasks and findings that are not finished and wait on the agent, so no ask or finding in `listed` names
+ * them. A closed row counts while its message is on its way and a refusal would open it again.
+ */
+function toSummaryHandedOff(s: Session, listed: ReadonlySet<string>): SummaryHandedOff[] {
+  const { items, findings, closed, closedFindings, turn } = s.ledger
+  const askOf = (kind: 'question' | 'task', ask: string, at: number | null | undefined): SummaryHandedOff => ({
+    kind,
+    title: cutSummaryText(drawableText(ask), RECORD_LIMITS.ask),
+    at: at ?? s.presence.lastReplyAt ?? 0,
+  })
+  const findingOf = (title: string, at: number): SummaryHandedOff => ({
+    kind: 'finding',
+    title: cutSummaryText(drawableText(title), MAX_FINDING_TITLE),
+    at,
+  })
+  const canReopen = (c: Closed | ClosedFinding) => {
+    const last = s.lastActions[c.id]
+    if (last === undefined || !isMessageOnItsWay(last, s)) return false
+
+    return c.how === 'done' ? last.action === 'done' : reopenOnFailure(s.ledger, c.id, last.at) !== s.ledger
+  }
+  const byId = new Map([
+    ...closed
+      .filter(c => canReopen(c) || isDoneNoticeDue(c, turn))
+      .map(c => [c.id, askOf(c.kind, c.ask, c.item?.at)] as const),
+    ...closedFindings.filter(canReopen).map(f => [f.id, findingOf(f.title, f.at)] as const),
+    ...items.map(i => [i.id, askOf(i.kind, i.ask, i.at)] as const),
+    ...findings.map(f => [f.id, findingOf(f.title, f.at)] as const),
+  ])
+
+  return [...byId].flatMap(([id, row]) => (listed.has(id) ? [] : [row]))
 }
 
 function toSummaryPr(s: Session, view: SessionView, agent: string, d: SessionView['prs']['drawn'][number]): SummaryPr {
@@ -200,12 +242,21 @@ function withOpenDialog(view: SessionView, openDialog: OpenDialog | null, agent:
 const openAskRows = (view: SessionView): RowView[] =>
   [...view.needsYou.questions, ...view.needsYou.tasks].filter(r => r.state.is === 'open')
 
+/** What stopped session `s`, as a summary lists it: the stop its host reported, or a turn whose process ended. */
+function summaryStop(s: Session): { at: number; title: string; reason: string; kind?: SummaryAsk['stopKind'] } | null {
+  if (s.stop)
+    return { at: s.stop.at, title: `Stopped: ${stopText(s.stop)}`, reason: stopText(s.stop), kind: s.stop.kind }
+  const lost = lostTurn(s.presence)
+
+  return lost && { at: lost.at, title: 'Stopped before it finished', reason: 'stopped before it finished' }
+}
+
 /**
  * How many asks a summary of session `s` lists: its stop, its open questions and tasks, and an open dialog `view`
  * draws no row for. A session list counts asks this way, so a Fleet's count matches the Fleet once opened.
  */
 export function summaryAskCount(s: Session, view: SessionView, openDialog: OpenDialog | null, agent: string): number {
-  return (s.stop ? 1 : 0) + openAskRows(withOpenDialog(view, openDialog, agent)).length
+  return (summaryStop(s) ? 1 : 0) + openAskRows(withOpenDialog(view, openDialog, agent)).length
 }
 
 /**
@@ -216,24 +267,25 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
   const { session: s } = input
   const view = withOpenDialog(input.view, input.openDialog ?? null, input.agent)
   const asks: SummaryAsk[] = []
-  if (s.stop) {
-    const resume = resumeOf(s.stop, s.lastActions, s.presence.turnsStarted, s.sent)
-    const canResume = isResumable(s.stop) && (input.remoteActions?.includes('resume') ?? false) && !resume.isSent
+  const stop = summaryStop(s)
+  if (stop) {
+    const resume = resumeOf(stop, s.lastActions, s.presence.turnsStarted, s.sent)
+    const canResume = takesRemoteResume(s, input.remoteActions) && !resume.isSent
     asks.push({
       id: 'session',
       kind: 'stop',
-      title: `Stopped: ${stopText(s.stop)}`,
+      title: stop.title,
       context: null,
       options: [],
       rec: null,
       recReason: null,
       isDesignChoice: false,
       desktopOnly: false,
-      at: s.stop.at,
+      at: stop.at,
       holdsUp: [],
       actions: canResume ? ['Resume'] : [],
       rowVersion: view.drawnVersions.rows.session ?? null,
-      stopKind: s.stop.kind,
+      ...(stop.kind === undefined ? {} : { stopKind: stop.kind }),
       lastResume:
         resume.pressedAt !== null
           ? {
@@ -251,6 +303,8 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     .map(r => toSummaryFinding(r, view, s))
     .filter((f): f is SummaryFinding => f !== null)
 
+  const handedOff = toSummaryHandedOff(s, new Set([...asks, ...findings].map(row => row.id)))
+
   const prs = view.prs.drawn.filter(d => d.state.is === 'open').map(d => toSummaryPr(s, view, input.agent, d))
 
   const delegates = toSummaryDelegates(s)
@@ -258,7 +312,7 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     input.role ?? (delegates.length > 0 ? 'coordinator' : input.nativeParentKey ? 'delegate' : 'standalone')
 
   const state: SessionState =
-    input.state ?? (s.stop ? 'stopped' : asks.length > 0 ? 'waiting' : s.presence.isTurnRunning ? 'running' : 'idle')
+    input.state ?? (stop ? 'stopped' : asks.length > 0 ? 'waiting' : s.presence.isTurnRunning ? 'running' : 'idle')
 
   const head = view.statusPage.head
     ? {
@@ -288,8 +342,8 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     goal: s.ledger.overview?.goal?.text ? cutSummaryText(s.ledger.overview.goal.text, 120) : null,
     head,
     isTurnRunning: s.presence.isTurnRunning,
-    isStopped: s.stop !== null,
-    stopReason: s.stop ? stopText(s.stop) : null,
+    isStopped: stop !== null,
+    stopReason: stop?.reason ?? null,
     counts: {
       needsYou: asks.length,
       findings: findings.length,
@@ -297,6 +351,7 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     },
     asks,
     findings,
+    handedOff,
     prs,
     delegates,
     ...(input.role === 'coordinator' ? { hasCoordinatorLabel: true as const } : {}),

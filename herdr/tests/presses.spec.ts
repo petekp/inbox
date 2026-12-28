@@ -100,6 +100,7 @@ test('keys switch tabs, step rows, press a selected row’s hotkey, go back, ope
   expect(keyMove(hotkeyed.hotkey!, tabs, picked, null)).toEqual(pressed)
   expect(keyMove('escape', tabs, blocks, null)).toEqual({ is: 'leave' })
   expect(keyMove('backspace', tabs, blocks, null)).toEqual({ is: 'back' })
+  expect(keyMove('.', tabs, blocks, null)).toEqual({ is: 'here' })
   expect(keyMove('?', tabs, blocks, null)).toEqual({ is: 'help' })
   expect(['?', 'backspace', 'escape', 'right', 'j'].map(key => keyMove(key, tabs, blocks, null, true)?.is)).toEqual([
     'help',

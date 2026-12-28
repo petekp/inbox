@@ -6,9 +6,8 @@ import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { NO_HOLDS } from '../core/view/timing'
 import { allRows } from '../core/view/rows'
-import { collapsedRows, withCollapse } from '../core/view/collapse'
 import { everyStatusRow, statusListRows } from '../core/view/status-folds'
-import { statusKeyRows } from '../core/view/status-keys'
+import { statusKeyPlan } from '../core/view/status-keys'
 import type { SessionStatus } from '../types'
 import { after, askItem, MIN, page } from './status-helpers'
 import { DONE_WORK, GOAL, started, withGoal } from './status-repeats-fixtures'
@@ -30,13 +29,6 @@ test('under a goal, the Now line hides while every key word of it is in a workin
 
 test('under a goal, the Now line stays while the working subject it repeats serves nothing the goal needs', () => {
   expect(page(after(withGoal(), REPEAT, 30), 40).goal?.now).toBe('Now: Skipping bad CSV rows')
-})
-
-test('under a goal, the Now line stays while the working subject it repeats sits under a milestone the person folded', () => {
-  const both = after(served(), 'SERVES: s3 | m2', 35)
-
-  expect(page(both, 40).goal?.now).toBeNull()
-  expect(page(both, 40, {}, [], ['m2']).goal?.now).toBe('Now: Skipping bad CSV rows')
 })
 
 test('under a goal, the Now line hides while it repeats a working subject drawn in its milestone’s place', () => {
@@ -86,7 +78,6 @@ test('a milestone whose only subject is named alike, with no ask naming the mile
     { kind: 'child', name: 'Draft script', branch: null },
   ])
   expect(statusListRows(p).map(r => r.id)).toContain('s2')
-  expect(statusListRows(p, id => id === 's2')).toEqual(statusListRows(p))
 })
 
 test('a milestone keeps its own row when an ask names it, when its one subject is named otherwise, when it is done while its subject is open, or when its subject named alike was dropped, and merges once done beside a dropped subject', () => {
@@ -148,7 +139,7 @@ test('an open milestone draws its one open subject named alike in its place, and
   const m = p.goal?.milestones.find(x => x.subject !== null)
 
   expect(p.goal?.milestones.map(x => x.id)).toEqual(['m2', 'm3'])
-  expect(m).toMatchObject({ id: 'm3', name: 'Demo script', foldCount: 0, rows: [], subject: { id: 's2' } })
+  expect(m).toMatchObject({ id: 'm3', name: 'Demo script', rows: [], subject: { id: 's2' } })
   expect(statusListRows(p).filter(r => r.kind === 'subject' && r.name === 'Demo script')).toHaveLength(1)
 })
 
@@ -163,29 +154,10 @@ test('a done milestone and its unseen done subject named alike share one row in 
   expect(named(page(o, 50))).toMatchObject([{ id: 'm3', mark: '✓', text: null }])
 })
 
-test('folding the merged row is saved by its id and hides the work under it, and the keys fold and unfold the row', () => {
-  const p = page(beside('SERVES: s3 | m3'), 50)
-  const isFolded = (id: string) => id === 'm3'
-  const foldKey = (collapsed: (id: string) => boolean) =>
-    statusKeyRows(p, () => false, collapsed)
-      .find(t => t.id === 'm3')
-      ?.keys.find(k => k.press.action === 'toggle-collapse')?.label
-
-  expect(statusListRows(p).map(r => r.id)).toContain('s3')
-  expect(statusListRows(p, isFolded).map(r => r.id)).not.toContain('s3')
-  expect(statusKeyRows(p).map(t => t.id)).toEqual(['goal', 'm3'])
-  expect(statusKeyRows(p, () => false, isFolded).map(t => t.id)).toEqual(['goal', 'm3'])
-  expect([foldKey(() => false), foldKey(isFolded)]).toEqual(['Fold', 'Unfold'])
-  const session = emptySession()
-  const withStatus = { ...session, ledger: { ...session.ledger, overview: beside('SERVES: s3 | m3') } }
-  expect(collapsedRows(withCollapse(withStatus, 'm3', true, 50))).toEqual(['m3'])
-})
-
 test('an open milestone keeps the merged row beside a second open subject named otherwise, nested under it and with the tone of that subject’s work or of a question on it, and draws its own row again once its subject finishes before other work, a second subject named alike opens, or its own ask hangs on it through done work', () => {
   const other = merged(beside('SERVES: s3 | m3'))
 
   expect(other?.rows).toMatchObject([{ kind: 'subject', id: 's3', depth: 1 }])
-  expect(other?.foldCount).toBe(1)
   expect(other?.tone).toBe('working')
   const asked = merged(after(beside('SERVES: s3 | m3'), 'LINK: i1 | s3', 45, new Set(['i1'])), ['i1'])
   expect(asked).toMatchObject({ id: 'm3', tone: 'needsYou', subject: { id: 's2' } })
@@ -212,7 +184,7 @@ test('a question or task held through finished work stays actionable on the open
     expect(milestone).toMatchObject({ mark: '◐', tone, subject: null })
     const askRows = statusListRows(p).filter(row => row.kind === 'ask' && row.ask.id === 'i1')
     expect(askRows.map(row => row.id)).toEqual(['m3-ask'])
-    expect(statusKeyRows(p).find(row => row.id === 'm3-ask')?.keys).toMatchObject([
+    expect(askRows.flatMap(statusKeyPlan)).toMatchObject([
       { label, press: { action: 'show-row', tab: 'needsYou', id: 'i1' } },
     ])
   }

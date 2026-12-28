@@ -1,22 +1,18 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import type { Earlier, Item, Session } from '../types'
-import { demoSession } from '../core/view/demo'
+import type { Item, Session } from '../types'
 import { noteAnsweredDialog } from '../core/domain/dialogs'
-import { answerIndex, bestEarlier, earlierLineOf, earlierLineText, earlierOf } from '../core/domain/earlier-answers'
-import type { AnswerDoc } from '../core/domain/earlier-answers'
+import { answerIndex, rankedEarlier } from '../core/domain/earlier-answers'
+import type { AnswerDoc, AnswerIndex } from '../core/domain/earlier-answers'
 import { historyStep, recordMatches } from '../core/runtime/history-store'
 import type { HistoryPlace } from '../core/runtime/history-store'
-import { inboxText } from '../core/domain/inbox-text'
 import { EMPTY } from '../core/domain/ledger'
 import { closeByAgent, closeItem } from '../core/domain/ledger-close'
 import { CLAUDE_CODE } from '../core/domain/model-text'
-import { BASELINE_MS, historyFileName, questionHistory, ROW_MEASUREMENT_MS } from '../core/domain/question-history'
+import { historyFileName, questionHistory, RECORD_LIST_AFTER_MS } from '../core/domain/question-history'
 import type { HistoryFile } from '../core/domain/question-history'
 import { emptySession } from '../core/view/session-files'
-import { sessionView } from '../core/view/session-view'
-import { SETTLED_MS } from '../core/view/timing'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { recordItem } from '../core/runtime/record-tool'
 
@@ -38,7 +34,7 @@ const HISTORY = [
   doc('d', 'Ship the menu redesign this week?', 'Next week'),
 ]
 
-const question = (id: string, ask: string, options: string[], earlier?: Earlier): Item => ({
+const question = (id: string, ask: string, options: string[]): Item => ({
   id,
   kind: 'question',
   label: null,
@@ -49,17 +45,10 @@ const question = (id: string, ask: string, options: string[], earlier?: Earlier)
   helps: [],
   turn: 1,
   at: NOW - 60_000,
-  ...(earlier ? { earlier } : {}),
 })
 
-const earlier = (answer: string, isShown = true): Earlier => ({
-  ask: 'Should the kiosk lock after five idle minutes?',
-  answer,
-  at: NOW - 3 * DAY,
-  repo: 'kiosk',
-  score: 0.5,
-  isShown,
-})
+const bestEarlier = (index: AnswerIndex, asked: Pick<Item, 'ask' | 'options'>, skip: string) =>
+  rankedEarlier(index, asked, skip, 1)[0] ?? null
 
 describe('the search for an earlier answer', () => {
   const index = answerIndex(HISTORY)
@@ -197,8 +186,8 @@ function memoryPlace(files: Record<string, string>): HistoryPlace & { writes: st
 }
 
 async function saveAnswers(place: HistoryPlace, id: string, before: Session, after: Session, now: number) {
-  const step = await historyStep(place, id, before, after, now)
-  await step.record?.(step.session)
+  const record = await historyStep(place, id, before, after, now)
+  await record?.(after)
 }
 
 function seededPlace(created: number) {
@@ -220,8 +209,6 @@ function seededPlace(created: number) {
         answeredAt: NOW - 3 * DAY,
         how: 'answered',
         isAfterReply: false,
-        earlier: null,
-        isAnsweredWithEarlier: false,
       },
     ],
   }
@@ -237,33 +224,24 @@ describe('the history step on a save', () => {
     ledger: { ...before.ledger, items: [question('i1', 'Lock the kiosk after idle minutes?', ['Five', 'Ten'])] },
   })
 
-  test('stores a match on a new question, drawn only once the baseline week has passed', async () => {
-    const during = await historyStep(seededPlace(NOW - BASELINE_MS + DAY), 's1', before, added(), NOW)
-    expect(during.session.ledger.items[0]?.earlier).toMatchObject({
-      answer: 'Yes, after five',
-      repo: 'kiosk',
-      isShown: false,
-    })
-    const after = await historyStep(seededPlace(NOW - BASELINE_MS - DAY), 's1', before, added(), NOW)
-    expect(after.session.ledger.items[0]?.earlier?.isShown).toBe(true)
-  })
-
   test('writes the session’s file when a question closes, and leaves a save that adds and closes nothing alone', async () => {
     const place = seededPlace(NOW - 30 * DAY)
     const open = added()
-    expect((await historyStep(place, 's1', open, open, NOW)).session).toBe(open)
+    expect(await historyStep(place, 's1', before, open, NOW)).toBeUndefined()
     const closed = { ...open, ledger: closeItem(open.ledger, 'i1', { how: 'answered', outcome: 'Five' }, NOW) }
-    const step = await historyStep(place, 's1', open, closed, NOW)
+    const record = await historyStep(place, 's1', open, closed, NOW)
     expect(place.writes).toEqual([])
-    await step.record?.(step.session)
+    await record?.(closed)
     expect(place.writes).toEqual([`${place.folder}/${historyFileName('codex', 's1')}`])
   })
 
-  test('leaves the save as it was changed when the history cannot be read', async () => {
+  test('does not fail a save when the history cannot be read', async () => {
     const seeded = seededPlace(NOW - 30 * DAY)
     const place = { ...seeded, fs: { ...seeded.fs, list: () => Promise.reject(new Error('locked')) } }
-    const changed = added()
-    expect((await historyStep(place, 's1', before, changed, NOW)).session).toBe(changed)
+    const open = added()
+    const closed = { ...open, ledger: closeItem(open.ledger, 'i1', { how: 'answered', outcome: 'Five' }, NOW) }
+    const record = await historyStep(place, 's1', open, closed, NOW)
+    expect(await record?.(closed)).toBeUndefined()
   })
 })
 
@@ -335,76 +313,13 @@ describe('the date of an answer the agent reused', () => {
   })
 })
 
-describe('a long earlier answer', () => {
-  const typed =
-    'Use the staging box for the first week, then move the whole queue over once the backfill has caught up, the alerts have stayed quiet for two full days, and the on-call engineer has signed off on the plan in writing'
-  const match = { doc: doc('long', 'Where should it run?', typed), score: 0.5 }
-
-  test('is cut on the item, and a repeat of it still counts as the same answer', () => {
-    const earlier = earlierOf(match, true)
-    expect(earlier.answer.length).toBeLessThanOrEqual(200)
-    expect(earlier.answer.endsWith('…')).toBe(true)
-    const item = { ...question('i1', 'Where should it run?', ['staging', 'production']), earlier }
-    const ledger = closeItem({ ...EMPTY, items: [item] }, 'i1', { how: 'answered', outcome: typed }, NOW)
-    const file = questionHistory(null, { ...emptySession(), ledger }, { host: 'codex', session: 's1', repo: null }, NOW)
-    expect(file.questions.map(q => q.isAnsweredWithEarlier)).toEqual([true])
-  })
-
-  test('counts a repeat as the same answer when the item saved the earlier answer whole', () => {
-    const item = {
-      ...question('i1', 'Where should it run?', ['staging', 'production']),
-      earlier: { ...earlierOf(match, true), answer: typed },
-    }
-    const ledger = closeItem({ ...EMPTY, items: [item] }, 'i1', { how: 'answered', outcome: typed }, NOW)
-    const file = questionHistory(null, { ...emptySession(), ledger }, { host: 'codex', session: 's1', repo: null }, NOW)
-    expect(file.questions.map(q => q.isAnsweredWithEarlier)).toEqual([true])
-  })
-
-  test('is cut at a word with an ellipsis where the row draws it', () => {
-    const line = earlierLineOf(earlierOf(match, true), NOW)
-    expect(line?.answer.endsWith('…')).toBe(true)
-    expect(line?.answer.length).toBeLessThanOrEqual(200)
-    expect(typed.startsWith(line?.answer.slice(0, -1) ?? '')).toBe(true)
-    expect(typed.charAt((line?.answer.length ?? 0) - 1)).toBe(' ')
-  })
-})
-
-describe('the earlier answer on a row', () => {
-  const rowOf = (item: Item) => {
-    const s = { ...emptySession(), ledger: { ...EMPTY, items: [item] } }
-    return sessionView(s, NOW, SETTLED_MS).needsYou.questions[0]!
-  }
-
-  test('reads as one line with the answer, its age, its project and the earlier question', () => {
-    const line = rowOf(question('i1', 'Lock the kiosk?', ['Yes', 'No'], earlier('Yes'))).earlierLine
-    expect(line && earlierLineText(line)).toBe(
-      'You answered Yes 3 days ago, in kiosk, to “Should the kiosk lock after five idle minutes?”',
-    )
-  })
-
-  test('shows nothing during the baseline week', () => {
-    expect(rowOf(question('i1', 'Lock the kiosk?', ['Yes', 'No'], earlier('Yes', false))).earlierLine).toBeNull()
-    expect(earlierLineOf(earlier('Yes', false), NOW)).toBeNull()
-  })
-
-  test('stays out of the inbox text the agent reads', () => {
-    const ledger = { ...EMPTY, items: [question('i1', 'Lock the kiosk?', ['Yes', 'No'], earlier('After five'))] }
-    expect(inboxText(CLAUDE_CODE, ledger, true)).not.toContain('After five')
-  })
-
-  test('the demo shows it', () => {
-    const view = sessionView(demoSession(NOW, 'Claude'), NOW, SETTLED_MS)
-    expect(view.needsYou.questions.some(r => r.earlierLine?.answer === 'Flick')).toBe(true)
-  })
-})
-
 describe('earlier answers in the record answer', () => {
   const lockAsk = { kind: 'question', ask: 'Lock the kiosk after idle minutes?', options: ['Five', 'Ten'] }
 
-  test('lists nothing until the row’s measurement ends, then the matching answer, and never for a task', async () => {
-    const during = seededPlace(NOW - ROW_MEASUREMENT_MS + DAY)
+  test('lists nothing in the history’s first weeks, then the matching answer, and never for a task', async () => {
+    const during = seededPlace(NOW - RECORD_LIST_AFTER_MS + DAY)
     expect(await recordMatches(during, lockAsk, NOW)).toEqual([])
-    const after = seededPlace(NOW - ROW_MEASUREMENT_MS - DAY)
+    const after = seededPlace(NOW - RECORD_LIST_AFTER_MS - DAY)
     expect((await recordMatches(after, lockAsk, NOW)).map(d => d.answer)).toEqual(['Yes, after five'])
     expect(await recordMatches(after, { ...lockAsk, kind: 'task' }, NOW)).toEqual([])
   })

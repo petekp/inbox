@@ -86,7 +86,7 @@ export function settleLayout() {
 const stateOf = (el: HTMLElement) => drawnRows.get(el.dataset.motion ?? '')?.track.state
 
 /**
- * Holds out of sight each Status row that enters far from the place it rests in, such as the lower list's rows while
+ * Holds out of sight each Status row that enters far from the place it rests in, such as the parts' rows while
  * the goal's space closes above them, and fades it in where it rests once the draw settles. Rows on the other tabs
  * fade in as their space opens. A shown Status row that leaves that far from where it is drawn fades where it is
  * (`keepInPlace`). So no Status row slides across the page. A kept row that a draw turns back, or one faded out of a
@@ -200,7 +200,7 @@ export function restoreLanded() {
 function restoreLine(line: HeldLine) {
   heldLines.delete(line)
   line.hold.cancel()
-  if (line.el.isConnected && !line.el.matches('.connector-leaving, .arm-leaving')) {
+  if (line.el.isConnected && !line.el.matches('.connector-leaving')) {
     line.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ENTER_FADE_MS, pseudoElement: line.pseudo })
   }
 }

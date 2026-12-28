@@ -69,7 +69,9 @@ export function restoreState(incoming?: Kept): boolean {
       const raw = sessionStorage.getItem(KEPT_KEY)
       sessionStorage.removeItem(KEPT_KEY)
       kept ??= raw ? (JSON.parse(raw) as Kept) : null
-    } catch {}
+    } catch {
+      /* Corrupt or unavailable sessionStorage; start fresh. */
+    }
   }
   if (kept?.version !== 1 && kept?.version !== 2) return false
   if (kept.thread) {
@@ -210,7 +212,9 @@ export async function swapPage(target: string) {
       if (!committed) {
         try {
           staged.dispose?.()
-        } catch {}
+        } catch {
+          /* Best-effort cleanup of an aborted swap stage. */
+        }
       }
     }
     if (!committed) nextScript?.remove()

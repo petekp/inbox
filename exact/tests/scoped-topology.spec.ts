@@ -4,7 +4,8 @@ import { resolve } from 'node:path'
 
 import { findCoordinatorRoots } from '../bridge/coordinator-roots'
 import { localCatalogId } from '../bridge/local-sessions'
-import { projectScopedSnapshot, registerScopedActions, resolveScopedAction } from '../bridge/scoped-view'
+import { registerScopedActions, resolveScopedAction } from '../bridge/scoped-actions'
+import { projectScopedSnapshot } from '../bridge/scoped-view'
 import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
 import { fleetScopeId } from '../view-limits'
 
@@ -294,7 +295,6 @@ test('3-level Status preserves multi-depth ancestor rails, opens each ask as its
   expect(domANode?.actions).toEqual([
     {
       key: '',
-      collapse: '',
       action: 'select-session',
       tab: '',
       target: localCatalogId(domAKey),
@@ -477,13 +477,7 @@ test('projectScopedSnapshot matches exact model.contract shapes with zero excess
     assertShape(row, 'Row')
     for (const btn of [...row.actions, ...row.shownActions, ...row.allActions]) assertShape(btn, 'Button')
     for (const opt of [...row.options, ...row.allOptions]) assertShape(opt, 'OptionLine')
-    for (const span of [
-      ...row.titleParts,
-      ...row.detailParts,
-      ...row.contextParts,
-      ...row.holdsUpParts,
-      ...row.earlierParts,
-    ]) {
+    for (const span of [...row.titleParts, ...row.detailParts, ...row.contextParts, ...row.holdsUpParts]) {
       assertShape(span, 'InlineSpan')
     }
   }

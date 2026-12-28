@@ -1,6 +1,6 @@
 import { EMPTY_LOG, remoteCommandState, remoteReceipts, withLegacy } from '../../core/runtime/remote-command-state'
 import type { RecordAnswers } from '../../core/runtime/history-store'
-import { withHistory, type HistoryEngine } from './mod-history'
+import { historyRecord, type HistoryEngine } from './mod-history'
 import type { ModCommandStore } from './mod-command-log'
 import { followCommandRows, movedLegacyCommands } from '../../core/runtime/command-store'
 import { remoteViewerReceipts } from '../../core/runtime/remote-viewers'
@@ -215,7 +215,8 @@ export function changeSaved(e: SaveEngine, id: string, change: Change, history?:
         result.unsaved = 'unreadable'
         return
       }
-      const { session: after, record } = await withHistory(history, id, read.session, await change(read.session))
+      const after = await change(read.session)
+      const record = await historyRecord(history, id, read.session, after)
       const leases = viewerLeases.peek(id)
       result = {
         before: read.session,

@@ -60,9 +60,7 @@ function isRow(value: unknown): boolean {
     list(value.actions, isButton) &&
     list(value.shownActions, isButton) &&
     list(value.allActions, isButton) &&
-    ['titleParts', 'detailParts', 'contextParts', 'holdsUpParts', 'earlierParts'].every(key =>
-      list(value[key], isSpan),
-    ) &&
+    ['titleParts', 'detailParts', 'contextParts', 'holdsUpParts'].every(key => list(value[key], isSpan)) &&
     list(value.options, isOption) &&
     list(value.allOptions, isOption)
   )
@@ -77,13 +75,25 @@ function isGroup(value: unknown): boolean {
     list(value.result, part => record(part) && strings(part, ['text', 'color']))
   )
 }
-function isStatusCountUnit(value: unknown): boolean {
-  return record(value) && strings(value, ['id', 'text', 'color']) && typeof value.isMark === 'boolean'
+function isStatusStop(value: unknown): boolean {
+  return (
+    record(value) &&
+    strings(value, ['key', 'label', 'sentLabel', 'note']) &&
+    ['isSent', 'disabled', 'isFailure'].every(key => typeof value[key] === 'boolean')
+  )
+}
+function isStatusSince(value: unknown): boolean {
+  return (
+    record(value) &&
+    strings(value, ['title', 'fold']) &&
+    typeof value.isOpen === 'boolean' &&
+    list(value.changes, change => record(change) && strings(change, ['id', 'mark', 'color', 'name', 'word']))
+  )
 }
 function isStatusAction(value: unknown): boolean {
   return (
     record(value) &&
-    strings(value, ['key', 'collapse', 'action', 'tab', 'target', 'label', 'text', 'emphasis']) &&
+    strings(value, ['key', 'action', 'tab', 'target', 'label', 'text', 'emphasis']) &&
     typeof value.disabled === 'boolean'
   )
 }
@@ -121,6 +131,7 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
       'statusGoalKey',
       'statusSubmitLabel',
       'statusBarLabel',
+      'statusSummary',
       'statusLabel',
       'statusMark',
       'statusMarkColor',
@@ -152,7 +163,7 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
       plan =>
         record(plan) &&
         typeof plan.tab === 'string' &&
-        ['statusFolds', 'parents', 'rows'].every(key => list(plan[key], id => typeof id === 'string')) &&
+        ['statusFolds', 'openAtFirst', 'rows'].every(key => list(plan[key], id => typeof id === 'string')) &&
         list(plan.records, collapseEntry),
     ) &&
     list(value.collapsed, id => typeof id === 'string') &&
@@ -209,6 +220,8 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
     list(value.statusHeadingActions, isStatusAction) &&
     list(value.statusActions, isStatusAction) &&
     list(value.statusSegments, s => record(s) && strings(s, ['id', 'state', 'color'])) &&
+    isStatusStop(value.statusStop) &&
+    isStatusSince(value.statusSince) &&
     list(value.statusNotes, note => record(note) && strings(note, ['kind', 'text'])) &&
     list(value.asks, isRow) &&
     list(value.findings, isRow) &&
@@ -230,19 +243,13 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
           'stall',
           'level',
           'branch',
-          'pathLine',
-          'pathAbove',
-          'jointArm',
           'jointBeside',
+          'owner',
+          'ownerColor',
         ]) &&
-        ['depth', 'padTop', 'padBottom', 'spaceAbove', 'inset', 'pathClear', 'foldCount'].every(
-          k => typeof row[k] === 'number',
-        ) &&
-        ['bold', 'running', 'isMutedName', 'isPartTitle', 'hasChildren', 'foldOpen'].every(
-          k => typeof row[k] === 'boolean',
-        ) &&
+        ['depth', 'padTop', 'padBottom', 'spaceAbove', 'changedAt'].every(k => typeof row[k] === 'number') &&
+        ['bold', 'running', 'isMutedName', 'hasChildren', 'foldOpen'].every(k => typeof row[k] === 'boolean') &&
         list(row.seen, id => typeof id === 'string') &&
-        list(row.countMarks, isStatusCountUnit) &&
         list(row.actions, isStatusAction),
     )
   )

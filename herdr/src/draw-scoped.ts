@@ -91,9 +91,10 @@ export function drawScopedScreen(o: {
   const optionsShown = o.optionsShown ?? new Set<string>()
   const showQuietStatus = o.showQuietStatus ?? false
   const pressErrors = o.pressErrors ?? new Map<string, string>()
+  const localResults = o.localResults ?? new Map<string, LocalResult>()
   const typing = o.typing ?? null
   const drafts = o.drafts
-  const rowUi = { selectedKey, collapsedRows, optionsShown, typing, drafts, pressErrors }
+  const rowUi = { selectedKey, collapsedRows, optionsShown, typing, drafts, pressErrors, localResults }
   const actions = o.section?.actions ?? new Map<string, ScopedActionTarget>()
   const replyTargets = o.section?.replyTargets ?? new Map<string, ScopedReplyTarget>()
   const rows: PageRows = { ui: rowUi, actions, replyTargets, lookup, clock }
@@ -170,7 +171,7 @@ export function drawScopedScreen(o: {
     return { tabs, banners, actions, replyTargets, selectedKey: null, blocks: block ? [block] : [] }
   }
   const blocks = view.prs.map(row =>
-    prRowBlock(row, rows, o.localResults, [
+    prRowBlock(row, rows, [
       sessionDisplayName(row.owningSessionName),
       ...(row.alsoMentionedNames.length > 0
         ? [`Also mentioned in ${row.alsoMentionedNames.map(n => sessionDisplayName(n)).join(', ')}`]

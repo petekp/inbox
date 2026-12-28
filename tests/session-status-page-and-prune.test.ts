@@ -2,15 +2,17 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { EMPTY } from '../core/domain/ledger'
+import { MAX_CLOSED } from '../core/domain/ledger-close'
 import { applyUpdate } from '../core/domain/ledger-update'
 import { parseReply } from '../core/domain/reply-parse'
 import { parseStatus } from '../core/domain/status'
 import { applyStatus } from '../core/domain/status-ops'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { emptySession, upgradeSession } from '../core/view/session-files'
-import { startContext } from '../core/runtime/session-turns'
+import { notePrompt, startContext, turnEnded, turnStarted } from '../core/runtime/session-turns'
 import { appliedCatchUp, forkedFrom, hasLedger, isUnseen } from '../core/runtime/session-status'
-import { pruned } from '../core/runtime/session-presses'
+import { pruned, recorded } from '../core/runtime/session-presses'
+import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import { sessionView } from '../core/view/session-view'
 import type { Item, Session } from '../types'
 import { allRows } from '../core/view/rows'
@@ -19,7 +21,10 @@ import { prMarkId } from '../core/view/pr-rows'
 import { DISMISSED_VIEW_KEPT_MS } from '../core/view/pr-views'
 import { demoSession, demoView, isDemoCopy } from '../core/view/demo'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
-import { answer } from './session-helpers'
+import { sessionSummaryOf } from '../core/remote/summary'
+import { sessionKeyOf } from '../core/domain/session-tree'
+import { answer, finishTurn } from './session-helpers'
+import { fakeHost } from './session-fake-host'
 
 const ITEM: Item = {
   id: 'i1',
@@ -192,4 +197,84 @@ test('a prune keeps the closed records of held rows and of rows closed since the
   const left = pruned(unshown, 30 + DISMISSED_VIEW_KEPT_MS)
   expect(closedIds(left)).toEqual(ids.slice(2))
   expect(Object.keys(left.prViews.views)).toEqual([linked])
+
+  const delivery = { state: 'unconfirmed' as const, message: 'Done: Task 0 of the export' }
+  const pressed = { kind: 'mark' as const, action: 'done', text: 'Done', at: 20, turnsStarted: 1, delivery }
+  const after = (turnsApplied: number) =>
+    pruned({
+      ...unshown,
+      presence: { ...s.presence, turnsStarted: 2, turnsApplied },
+      lastActions: { [ids[0] ?? '']: pressed },
+    })
+  expect(closedIds(after(1))).toEqual([ids[0], ...ids.slice(2)])
+  expect(closedIds(after(2))).toEqual(ids.slice(2))
+})
+
+const TASK_COUNT = 14
+
+test('Done on more tasks than a save keeps closed records for tells the agent about each one, and a later save drops the extra records', async () => {
+  let clock = 1_000_000
+  const sent: string[] = []
+  const scripted = fakeHost(async () => null).host
+  const host = {
+    ...scripted,
+    now: () => clock,
+    update: (change: Parameters<typeof scripted.update>[0]) =>
+      scripted.update(async s => pruned(await change(s), clock)),
+    deliver: async (_s: unknown, text: string) => {
+      sent.push(text)
+      return { state: 'accepted' as const, queuedId: null }
+    },
+  }
+  const record = async (name: string) => {
+    const asks = Array.from({ length: TASK_COUNT }, (_, n) => `${name} ${n + 1}.`)
+    for (const ask of asks)
+      await host.update(s => recorded(CLAUDE_CODE, s, 'record', { kind: 'task', ask }, clock, TOOL_FIELDS, null).state)
+    return asks
+  }
+  const doneAll = async () => {
+    for (const { id } of (await host.read()).ledger.items) await press(host, { action: 'done', id }, false, NO_HOLDS)
+  }
+  const prompt = async (text: string) => {
+    let notes: string[] = []
+    await host.update(s => {
+      const noted = notePrompt(CLAUDE_CODE, s, text, false, null)
+      notes = noted.notes
+      return turnStarted(noted.state, clock)
+    })
+    return notes.join('\n')
+  }
+  const handedOff = async () => {
+    const session = await host.read()
+    return sessionSummaryOf({
+      ...{ sessionKey: sessionKeyOf('local', 'local', 's'), sessionId: 's', provider: 'local', client: 'claude-code' },
+      ...{ host: 'local', name: 's', project: null, agent: 'Claude', writtenAt: clock, session },
+      view: sessionView(session, clock, host.settleWindowMs, NO_HOLDS),
+    }).handedOff
+  }
+  const missingFrom = (text: string | undefined, asks: string[]) => asks.filter(ask => !text?.includes(ask))
+  const closedCount = async () => (await host.read()).ledger.closed.length
+
+  await prompt('go')
+  const exports = await record('Check export')
+  await doneAll()
+  await host.update(s => turnEnded(s, clock))
+  clock += host.settleWindowMs
+  await wakeAfterSettle(host)
+  expect(sent).toHaveLength(1)
+  expect(missingFrom(sent[0], exports)).toEqual([])
+  expect(await handedOff()).toHaveLength(TASK_COUNT)
+
+  await prompt(sent[0] ?? '')
+  const keys = await record('Rotate key')
+  await host.update(s => finishTurn(s, 'ok'))
+  expect(await closedCount()).toBe(MAX_CLOSED)
+
+  await prompt('Now the keys')
+  await host.update(s => turnEnded(s, clock))
+  await doneAll()
+  expect(missingFrom(await prompt('Go on'), keys)).toEqual([])
+  await host.update(s => s)
+  expect(await closedCount()).toBe(MAX_CLOSED)
+  expect(sent).toHaveLength(1)
 })

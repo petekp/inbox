@@ -2,7 +2,7 @@ import { checkVersion, SESSION_VERSION } from '../../core/domain/session-version
 import { emptySession, upgradeSession } from '../../core/view/session-files'
 import type { SavedSession } from '../../core/view/session-files'
 import type { ShownTab } from '../../core/view/tabs'
-import type { Session } from '../../types'
+import type { Dialog, Session } from '../../types'
 import { sessionFileStore } from '../../node-host/session-state'
 import type { HeldMessage } from './deliver'
 import type { TerminalStatus } from './terminal-status'
@@ -25,7 +25,7 @@ export type AgyState = Session & {
   /** When the terminal showed the running turn done or failed while its Stop has not come, and the failure's message. */
   stopAwaited: { since: number; error: string | null } | null
   /** agy's dialog that waits on the person, or null. A sign-in dialog shows as a stop, not here. */
-  openDialog: { kind: 'permission' | 'question'; text: string; since: number } | null
+  openDialog: (Omit<Dialog, 'key'> & { since: number }) | null
   /** When a blocked sign-in status began, while it is not yet shown. */
   signInSince: number | null
   /**
@@ -65,6 +65,8 @@ export type AgyState = Session & {
   lookRows: Record<string, number>
   /** The activation process identity (`<pid>-<start>`) that owns the currently running turn, if any. */
   turnProcess?: string
+  /** The machine or container that process runs on, as `THIS_MACHINE` names it. */
+  turnMachine?: string
   /** Whether the running turn is the person's `/inbox` in Antigravity.app, which the session keeps no record of. */
   isCommandTurn?: boolean
   /** The transcript step the last turn began at, from its hook's `initialNumSteps`, if known. */

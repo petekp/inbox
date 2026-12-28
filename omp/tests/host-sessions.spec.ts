@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 import type { RowPress } from '../../core/domain/presses'
 import { pressFileText } from '../../core/remote/herdr-press-write'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { NO_HOLDS } from '../../core/view/timing'
 import { createInbox } from '../src/host'
 import { updateState } from '../src/state'
@@ -325,7 +325,7 @@ test('the session omp shows has a session summary with its counts, which moves t
     sessionId: 's1',
     pid: process.pid,
     project: '/work',
-    capabilities: { canFocus: false, remoteActions: REMOTE_ACTIONS },
+    capabilities: { canFocus: false, remoteActions: RESUMING_REMOTE_ACTIONS },
     counts: { needsYou: 1 },
   })
 

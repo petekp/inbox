@@ -20,7 +20,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
 import type { Block, Button } from './blocks'
-import { buttonEvents, hasField, reopenEvents } from './controller'
+import { hasField } from './controller'
 import { copied, firstMemory, type DrawMemory } from './draw-memory'
 import { drawnFacts } from './drawn-facts'
 import type { ReadHooks } from './entry-reads'
@@ -41,7 +41,7 @@ import type { LookContext } from './look-presses'
 import type { PaneContext } from './paint-context'
 import { PaneWidth } from './pane-width'
 import { ListScroll } from './paint-list'
-import { hasOwnRow, listOf, typingListOf, type DrawnOn } from './page-rows'
+import { hasOwnRow, listOf, pressOwnButton, typingListOf, type DrawnOn } from './page-rows'
 import { paintEnvOf } from './paint-env'
 import { workOutPage, type DrawnKeys } from './paint-scope'
 import type { TypedKey } from './paint-screen'
@@ -54,6 +54,7 @@ import type { HereIo } from './run-here'
 import { LookReports } from './look-reports'
 import { isPaneShown, isTabInFront, ownPaneId } from './status-look'
 import { checkingOf, startBackground } from './background'
+import { startLinkReport } from './link-report'
 import { startPanelRequests } from './panel-requests'
 import { UsedTabs } from './used-tabs'
 import { labelOwnPanel } from './own-panel-label'
@@ -164,7 +165,7 @@ export default class Inbox extends View implements PagePane {
     return this.pages.followed
   }
 
-  init(_props: unknown, initCx: Context): void {
+  override init(_props: unknown, initCx: Context): void {
     const cx = this.steps.contextOf(initCx)
     this.focus = cx.focus_handle()
     this.scroll = new ListScroll(
@@ -174,6 +175,7 @@ export default class Inbox extends View implements PagePane {
     this.scopes.init(isChecking(), () => this.isOnScreen(), cx)
     startBackground(this, { isChecking, appHome, watchFolder }, cx)
     startPanelRequests(herdr, isChecking, cx)
+    startLinkReport({ terminals, isChecking, run: herdrRun }, cx)
     this.steps.init(initCx)
   }
 
@@ -395,7 +397,7 @@ export default class Inbox extends View implements PagePane {
     await this.look.check(isShown, page, Date.now(), this.scroll?.statusY(page.homeKey))
   }
 
-  async close(): Promise<void> {
+  override async close(): Promise<void> {
     this.width.close()
     this.steps.close()
     await Promise.all([this.scopes.typed?.close(), this.checkLook(true)])
@@ -436,7 +438,7 @@ export default class Inbox extends View implements PagePane {
   }
 
   pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: LookContext): void {
-    const { page, view } = on
+    const { page } = on
     const from = listOf(on, button.id)
     const { does } = button
     if (does.is === 'type') this.stay()
@@ -451,11 +453,7 @@ export default class Inbox extends View implements PagePane {
     }
     if (does.is === 'focusTerminal') return this.focusTerminal(page.entry?.terminal)
     if (does.is === 'copy') return page.queue.copies.copy(does, cx)
-    const reopened = does.is === 'type' ? reopenEvents(this.blocks, page.ui, page.view, does.rowId) : []
-    page.apply([...reopened, ...buttonEvents(does, page.ui, by.isKey ? 'key' : 'click', by.isAll)], cx, {
-      button,
-      view,
-    })
+    pressOwnButton(on, button, by, this, cx)
   }
 
   /**

@@ -14,7 +14,7 @@ import type { BannerView } from '../../core/view/banners'
 import { HERDR_ASK_BUTTONS } from '../../core/remote/herdr-ask'
 import type { ResultMark } from '../../core/view/rows'
 import { SETTLED_RESULT_MIN_CELLS, settledLine } from '../../core/view/settled-line'
-import { askTreeLines } from './panel-ask-tree'
+import { answerBranches, askTextLines, connectorLines, type Branch } from './panel-ask-tree'
 import { AGENT, LEAD_AT, LEAD_CELLS, focusOf, isShut } from './panel-lines'
 import type { ButtonFace, Lead, Line } from './panel-lines'
 import { partsAt } from './panel-row-parts'
@@ -141,15 +141,14 @@ function labelMark(b: ButtonFace, room: number, s: Style): string {
   return actionLabel({ label: b.label, isPrimary: b.isRecommended, isOut: b.isOut }, fits).slice(b.label.length)
 }
 
-/** The buttons under the tree: all but the answers, which the tree draws. */
-function buttonLines(line: Line, ui: PanelUi, indent: number, width: number, s: Style): string[] {
-  const answers = line.buttons.filter(b => b.option).length
-  const focused = focusOf(line, ui)
+/** The line's buttons from `from` up to `to`, laid out in `room`, with the one at `focused` in the line drawn focused. */
+function buttonGroups(line: Line, focused: number, [from, to]: [number, number], room: number, s: Style): string[][] {
+  const isFocusHere = focused >= from && focused < to
 
-  return faceLines(line.buttons.slice(answers), focused < answers ? -1 : focused - answers, indent, width, s)
+  return faceGroups(line.buttons.slice(from, to), isFocusHere ? focused - from : -1, room, s)
 }
 
-/** Buttons laid out in lines from `indent`, the one at `focused` drawn focused. -1 focuses none. */
+/** `faceGroups` from column `indent` of a panel `width` wide. */
 export function faceLines(
   buttons: ButtonFace[],
   focused: number,
@@ -158,7 +157,16 @@ export function faceLines(
   s: Style,
   between = '',
 ): string[] {
-  const room = width - indent
+  return faceGroups(buttons, focused, width - indent, s, between)
+    .flat()
+    .map(l => ' '.repeat(indent) + l)
+}
+
+/**
+ * Buttons laid out in lines of `room` cells, the one at `focused` drawn focused. -1 focuses none. A button whose label
+ * wraps has a line of its own, given as the lines of its cell.
+ */
+function faceGroups(buttons: ButtonFace[], focused: number, room: number, s: Style, between = ''): string[][] {
   const cells = buttons.map((b, i) => buttonCellLines(b, i === focused, s, labelMark(b, Infinity, s), room))
   const sizes = cells.map(c => (c.length > 1 ? room : visibleLength(c[0]!)))
   const firstFollowUp = buttons.findIndex(b => b.isFollowUp)
@@ -169,11 +177,11 @@ export function faceLines(
     separator: 0,
   })
 
-  return lines.flatMap(at =>
-    at.length === 1 && cells[at[0]!]!.length > 1
-      ? cells[at[0]!]!.map(l => ' '.repeat(indent) + l)
-      : [' '.repeat(indent) + at.map(i => cells[i]![0]).join(between)],
-  )
+  return lines.map(at => {
+    const [only, ...others] = at.map(i => cells[i] ?? [])
+
+    return only && others.length === 0 ? only : [at.map(i => cells[i]?.[0] ?? '').join(between)]
+  })
 }
 
 /** `text` in a lead's tone. */
@@ -361,8 +369,9 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
   const focused = ui.typing === line.id ? -1 : focusOf(line, ui)
   const answerCell = (b: ButtonFace, n: number, cellRoom: number) =>
     buttonCellLines(b, n === focused, s, labelMark(b, Infinity, s), cellRoom)
-  const partAt = partsAt(indent, room - indent - 1, KEYED_LABEL_CELLS)
-  if (isOpen) out.push(...askTreeLines(line, partAt, room, s, answerCell, buttonLabelCells))
+  const { connector } = line
+  const partAt = partsAt(indent, room - indent - 1, KEYED_LABEL_CELLS, connector)
+  if (isOpen) out.push(...askTextLines(line, partAt, room, s))
   else if (holdsUp) out.push(fit(`${' '.repeat(indent)}${s.dim(holdsUp)}`, room))
   if (line.body && isOpen) out.push(...inlineIndented(line.body, partAt('prText'), room, BODY_LINES, t => t, s))
   const isAgentDetail = line.row !== null
@@ -375,20 +384,34 @@ export function drawLine(line: Line, isSelected: boolean, d: Draw): string[] {
     )
   if (!isOpen) return lines(out)
   if (line.file) out.push(' '.repeat(partAt('file')) + s.tone('accent', line.file))
-  // As in the terminal, an open reply field replaces the row's buttons: Enter sends, so no button reads as focused.
-  if (line.buttons.some(b => !b.option) && ui.typing !== line.id)
-    out.push(...buttonLines(line, ui, partAt('buttons'), room, s))
-  if (ui.typing === line.id) {
+  const buttonRoom = room - partAt('buttons')
+  const fieldLines = (): Branch => {
     const hint = line.row ? replyHint(line.row, AGENT) : 'Your reply'
     const text = ui.drafts[line.id]?.text ?? ''
     const leave = line.row ? ROW_COPY[fieldExit(line.row)] : ROW_COPY.cancel
-    const fieldAt = partAt('field')
-    out.push(
-      ' '.repeat(fieldAt) + s.dim(`${hint}:`),
-      ...fieldTextLines(text, fieldAt, room, s),
-      fieldKeysLine({ leave, submit: ROW_COPY.send }, fieldAt, room, s),
-    )
+    // After an arm, the field lines up with the text of a button's cell, which starts one space in.
+    const at = connector === null ? 0 : 1
+
+    return [
+      ' '.repeat(at) + s.dim(`${hint}:`),
+      ...fieldTextLines(text, at, buttonRoom, s),
+      fieldKeysLine({ leave, submit: ROW_COPY.send }, at, buttonRoom, s),
+    ]
   }
+  const branched = line.buttons.filter(b => b.option || b.isResult).length
+  const answers =
+    connector === 'answers'
+      ? answerBranches(line, Math.max(10, buttonRoom - 1), s, answerCell, buttonLabelCells)
+      : buttonGroups(line, focused, [0, branched], buttonRoom, s)
+  // As in the terminal, an open reply field replaces the row's other buttons: Enter sends, so no button reads as focused.
+  const underAnswers =
+    ui.typing === line.id ? [fieldLines()] : buttonGroups(line, focused, [branched, line.buttons.length], buttonRoom, s)
+  const branches = [...answers, ...underAnswers]
+  out.push(
+    ...(connector === null
+      ? branches.flat().map(l => ' '.repeat(partAt('buttons')) + l)
+      : connectorLines(branches, partAt, s)),
+  )
   if (statusUnder) {
     const resultAt = partAt('result')
     const markCells = mark ? 2 : 0

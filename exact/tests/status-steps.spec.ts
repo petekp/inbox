@@ -1,0 +1,148 @@
+import { expect, test } from 'bun:test'
+import { REMOTE_ACTIONS, RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { NO_HOLDS } from '../../core/view/timing'
+import type { Session } from '../../types'
+import { missingTexts } from '../../tests/view-contract'
+import { contractSessions } from '../../tests/view-contract-sessions'
+import { openStepsFoldIds, stepsTexts } from '../../tests/view-contract-steps'
+import { NO_VIEW_PREFERENCES } from '../bridge/collapse-view'
+import { projectInbox } from '../bridge/inbox-projection'
+import { changeFolds } from '../tools/fold-rules'
+import { startFixture } from './fixture-server'
+
+const NOW = 1_700_000_000_000
+const AGENT = 'Claude'
+const binding = {
+  source: 'demo' as const,
+  socket: '/fixture/core.sock',
+  appHome: '/fixture/app',
+  session: 'fixture',
+  terminal: 't1',
+}
+
+const project = (state: Session, folds: string[] = [], actions: readonly string[] = RESUMING_REMOTE_ACTIONS) =>
+  projectInbox(
+    binding,
+    state,
+    {
+      sessionId: binding.session,
+      published: state,
+      agent: AGENT,
+      signInHost: 'claude-code',
+      name: 'Fixture',
+      connected: true,
+      waiting: false,
+      writtenAt: NOW,
+      fetching: false,
+      reliable: true,
+      canPublish: true,
+      durable: true,
+      actions,
+    },
+    NOW,
+    NO_HOLDS,
+    { ...NO_VIEW_PREFERENCES, folds },
+  )
+
+type Snapshot = Awaited<ReturnType<typeof project>>['snapshot']
+
+const shownTexts = (s: Snapshot): string =>
+  [
+    s.statusTitle,
+    s.statusSummary,
+    s.statusStop.note,
+    ...s.statusNotes.map(n => n.text),
+    s.statusSince.title,
+    ...(s.statusSince.isOpen ? s.statusSince.changes.map(c => `${c.name}${c.word}`) : []),
+    ...s.statusRows.flatMap(r => [r.title, r.stall, r.detail, r.merged, r.was]),
+  ].join('\n')
+
+function sessionNamed(name: string): Session {
+  const found = contractSessions(NOW, AGENT).find(s => s.name === name)
+  if (!found) throw new Error(`no contract session is named ${name}`)
+
+  return found.session
+}
+
+const STOPPED = 'agent stopped while the person was away'
+
+for (const { name, session } of contractSessions(NOW, AGENT))
+  test(`the Exact snapshot holds every field of the Status page with its folds open: ${name}`, async () => {
+    const page = (await project(session)).view.steps
+    const open = openStepsFoldIds(page)
+    const { snapshot } = await project(session, open)
+    const expected = stepsTexts(page, { look: 'codex', now: NOW }, id => open.includes(id))
+
+    expect(missingTexts('codex', expected, shownTexts(snapshot))).toEqual([])
+    expect(snapshot.statusRows.filter(r => r.kind === 'step').map(r => [r.title, r.owner])).toEqual(
+      page.steps.map(s => [s.name, s.owner?.text ?? '']),
+    )
+  })
+
+function lostTurn(): Session {
+  const s = sessionNamed(STOPPED)
+  const { session: _continued, ...lastActions } = s.lastActions
+
+  const activeTurn = { turn: s.presence.turnsStarted, runner: null, at: NOW - 60_000, isLost: true as const }
+
+  return {
+    ...s,
+    stop: null,
+    lastActions,
+    presence: { ...s.presence, isTurnRunning: false, lastReplyAt: NOW - 120_000, activeTurn },
+  }
+}
+
+test('Status offers Tell the agent to continue for a lost turn only when the host takes it', async () => {
+  const taken = await project(lostTurn())
+  const { key, disabled } = taken.snapshot.statusStop
+  expect(disabled).toBe(false)
+  expect(taken.allowed.get(key)?.press).toEqual({ action: 'resume', id: 'session' })
+  expect((await project(lostTurn(), [], REMOTE_ACTIONS)).snapshot.statusStop.key).toBe('')
+})
+
+test('Asks shows the stop its count is for, with Resume, when the agent closed in the middle of a turn', async () => {
+  const s = lostTurn()
+  const { snapshot, allowed } = await project({ ...s, ledger: { ...s.ledger, items: [] } })
+  const stop = snapshot.banners.find(b => b.id === 'stopped')
+  expect(stop).toMatchObject({ title: 'Stopped', body: 'The agent closed before it finished.', label: 'Resume' })
+  expect(allowed.get(stop?.key ?? '')?.press).toEqual({ action: 'resume', id: 'session' })
+  expect(snapshot.asksEmptyTitle).toBe('')
+})
+
+test('the helper sends a press of Tell the agent to continue after a lost turn', async () => {
+  const fixture = await startFixture({ lostTurn: true })
+  try {
+    const { key, disabled } = fixture.view.statusStop
+    expect(disabled).toBe(false)
+    const response = await fixture.fetch('/api/press', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ session: fixture.session, key, text: '', operation: '7'.repeat(32), shownSince: 0 }),
+    })
+    expect(await response.json()).toMatchObject({ state: 'submitted' })
+  } finally {
+    await fixture.stop()
+  }
+})
+
+test('a Continue that failed says why and can be pressed again', async () => {
+  const { statusStop } = (await project(sessionNamed(STOPPED))).snapshot
+  expect(statusStop).toMatchObject({ isSent: false, disabled: false, isFailure: true })
+  expect(statusStop.note).toBe('Not sent: the chat is closed')
+})
+
+test('fold all shuts the note that opens by itself, and opens it again', async () => {
+  const session = sessionNamed(STOPPED)
+  const { snapshot, view } = await project(session)
+  expect(snapshot.statusSince.isOpen).toBe(view.steps.note?.isOpenAtFirst ?? false)
+  const plan = snapshot.foldPlans.find(p => p.tab === 'status')
+  if (!plan) throw new Error('Status has no fold plan')
+  const place = { folds: [], collapsed: [], collapses: [] } as unknown as Parameters<typeof changeFolds>[0][3]
+  const shut = changeFolds(['s', 'fixture', plan, place, 'close'])
+  expect((await project(session, shut.folds)).snapshot.statusSince.isOpen).toBe(false)
+  const opened = changeFolds(['s', 'fixture', plan, { ...place, folds: shut.folds }, 'open'])
+  const reopened = (await project(session, opened.folds)).snapshot
+  expect(reopened.statusSince.isOpen).toBe(true)
+  expect(reopened.statusRows.filter(r => r.kind === 'work-fold').every(r => r.foldOpen)).toBe(true)
+})

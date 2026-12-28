@@ -6,8 +6,12 @@ import { dispatch } from './tab-ui'
 /** The motion key of a work fold's list. */
 export const foldMotion = (id: string) => `status-${id}`
 
-/** The motion keys of the open folds' lists. */
-const openLists = (ui: UiState) => new Set(ui.statusUnfolded.map(foldMotion))
+/**
+ * The motion keys of the open folds' lists. The note on what changed is left out: its text is a line of its own, which
+ * `stepStatus` steps.
+ */
+const openLists = (ui: UiState) =>
+  new Set(ui.statusUnfolded.filter(id => id !== tabState.view?.steps.note?.foldId).map(foldMotion))
 
 /** Sends `events` to the controller, and moves the list of each fold they opened or shut as it draws. */
 function sendFolds(events: UiEvent[]) {

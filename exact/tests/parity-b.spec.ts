@@ -150,7 +150,7 @@ describe('Parity PR B', () => {
     const soloFinding = view.findings.find(row => row.title === 'Unused timeout constant')
 
     expect(permRow?.source).toBe(`From API Server${DOT}build-box`)
-    expect(permRow?.context).toBe('Ship schema v4')
+    expect(permRow?.context).toBe('')
     expect(stopRow?.source).toBe(`From API Server${DOT}build-box`)
     expect(soloAsk?.source).toBe('')
     expect(soloFinding?.source).toBe('')
@@ -290,7 +290,7 @@ describe('Parity PR B', () => {
     ).toContain('Your draft is kept')
   })
 
-  test('Item 2 (PARITY 13): Status subject weight, the line that counts more open work, and PR unlisted split', () => {
+  test('Item 2 (PARITY 13): the fold of more open work, and PR unlisted split', () => {
     const now = 1_700_000_000_000
     const state = fixtureSession(now)
     if (!state.ledger.overview) throw new Error('Expected overview in fixture')
@@ -315,19 +315,14 @@ describe('Parity PR B', () => {
     openPr.mergeable = 'CONFLICTING'
     openPr.reviewDecision = 'CHANGES_REQUESTED'
     const view = sessionView(state, now, SETTLED_MS, NO_HOLDS)
-    const status = projectStatus(view.statusPage)
+    const status = projectStatus(view)
 
-    const subjects = status.statusRows.filter(r => r.kind === 'subject')
-    expect(subjects.length).toBeGreaterThan(0)
-    expect(subjects.every(r => r.bold === false)).toBe(true)
-    const openMilestone = status.statusRows.find(r => r.kind === 'milestone' && r.id === 'm2')
-    expect(openMilestone?.bold).toBe(true)
-
-    const openFold = status.statusRows.find(r => r.id === 'more-open-work')
-    expect(openFold?.title).toBe('6 more open')
+    const openFold = status.statusRows.find(r => r.id === 'more-open')
+    expect(openFold).toMatchObject({ kind: 'work-fold', foldOpen: false })
     expect(status.statusRows.some(r => r.id === 's-extra-0')).toBe(false)
-    const unfolded = projectStatus(view.statusPage, { folds: ['more-open-work'], collapsed: [] })
-    expect(unfolded.statusRows.filter(r => r.id.startsWith('s-extra-'))).toHaveLength(6)
+    const unfolded = projectStatus(view, { folds: ['more-open'] })
+    expect(unfolded.statusRows.find(r => r.id === 'more-open')?.foldOpen).toBe(true)
+    expect(unfolded.statusRows.some(r => r.id === 's-extra-5')).toBe(true)
 
     const pr = projectPrs(view, state.prViews, 'Claude', now)
     const block = pr.prLines.find(l => l.id === 'pr:acme/visor#31')

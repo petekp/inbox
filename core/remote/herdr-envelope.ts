@@ -31,8 +31,10 @@ export type EnvelopeSource = {
   isSendHeld?: boolean
   /** The kind of the agent's own dialog that waits on the person, while one is open. */
   openDialog?: Dialog['kind']
-  /** What that dialog asks: the permission's action, as "npm test", or the question. */
+  /** What that dialog asks: the question, or a permission title's words after "Allow", as "Claude to run npm test". */
   openDialogText?: string
+  /** The command that permission is for, when the text does not quote it. */
+  openDialogCommand?: string
   /** When Codex first failed to read whether the running turn still runs, so the look draws its working marks still. */
   turnReadFailedAt?: number
   /** Whether the host had not read the session's Herdr press folder for 30 seconds when it published. */
@@ -44,6 +46,18 @@ export type EnvelopeSource = {
   /** Why Codex does not run the inbox's hooks, while Codex's own list of hooks names a cause. Only Codex sets it. */
   hooksTrust?: HooksTrust
 }
+
+/** The fields that publish the agent's open dialog, or none while no dialog is open. */
+export const publishedDialog = (
+  dialog: Pick<Dialog, 'kind' | 'text' | 'command'> | null | undefined,
+): Pick<EnvelopeSource, 'openDialog' | 'openDialogText' | 'openDialogCommand'> =>
+  dialog
+    ? {
+        openDialog: dialog.kind,
+        openDialogText: dialog.text,
+        ...(dialog.command ? { openDialogCommand: dialog.command } : {}),
+      }
+    : {}
 
 /**
  * The file a host publishes for the Herdr look. It has `projectFolder` only when that is an absolute path. `trimmed` is set when the host left out closed items the view does not

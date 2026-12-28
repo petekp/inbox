@@ -8,12 +8,12 @@ import { statusPage } from '../core/view/status-page'
 import { w, world } from './hooks-world'
 import { click, PANE } from './hooks-helpers'
 
-test('a look starts when the Status page shows, the page shows the head and the subjects in place of rows, binds only the held subject’s ask row View key, j and k wrap past its last and first rows, View shows Asks with its ask selected, and an ask names the subject it holds up', async ($, on) => {
+test('a look starts when the Status page shows, the page shows the goal’s steps in place of rows, binds only the View key of the ask that holds a step, j and k wrap past its last and first rows, View shows Asks with its ask selected, and an ask names the subject it holds up', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
   w.statusReply =
-    'HEAD: Adding a greeting CLI | Building a CLI that greets by name\nNEW: working | Runtime | Node or Python\nLINK: i1 | Runtime\nNEW: working | Plan | being written\nDONE: s2 | written'
+    'NEW: working | Runtime | Node or Python\nLINK: i1 | Runtime\nGOAL: Greeting CLI on npm | working Runtime chosen; queued Published\nSERVES: s1 | m1'
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
@@ -31,55 +31,37 @@ test('a look starts when the Status page shows, the page shows the head and the 
   await pane.press({ key: 'tab-key-overview' })
   await clock.settle()
   expect(lookOf()).not.toBeNull()
-  expect((await pane.find({ key: 'status-head' }))?.text).toMatch(
-    /^Adding a greeting CLI ─+Building a CLI that greets by name$/,
-  )
-  expect((await pane.find({ key: 'status-s1-name' }))?.text).toBe('Runtime')
-  expect((await pane.find({ key: 'status-s1-ask-text' }))?.text).toBe('Use Node or Python?')
-  expect((await pane.find({ key: 'status-s1-ask' }))?.text).toContain('?')
-  expect((await pane.find({ key: 'status-s1-text' }))?.text).toBe('Node or Python')
-  expect((await pane.find({ key: 'status-s1' }))?.text).not.toContain('◆')
-  expect((await pane.find({ key: 'status-s2-text' }))?.text).toBe('written')
+  expect((await pane.find({ key: 'status-m1-name' }))?.text).toMatch(/^Runtime chosen\s*You$/)
+  expect((await pane.find({ key: 'status-m1-i1-text' }))?.text).toBe('Use Node or Python?')
+  expect((await pane.find({ key: 'status-m1-i1' }))?.text).toContain('?')
+  expect((await pane.find({ key: 'status-m2-name' }))?.text).toBe('Published')
   expect(await pane.find({ key: 'answer-i1-0' })).toBeUndefined()
   const rowKeys = async () =>
     (await pane.findAll({ type: 'Button' }))
       .map(b => b.key ?? '')
-      .filter(k => k.endsWith('-key') && !k.startsWith('tab-'))
-  expect(await rowKeys()).toEqual(['show-row-s1-ask-key', 'no-row-d-key', 'no-row-x-key', 'last-undo-key'])
-  expect((await pane.find({ key: 'show-row-s1-ask' }))?.text).toBe('v: View question')
-  expect(await pane.find({ key: 'show-row-s2-ask' })).toBeUndefined()
-  await pane.press({ key: 'next' })
-  expect(await rowKeys()).toEqual(['type-goal-goal-key', 'no-row-d-key', 'no-row-x-key', 'last-undo-key'])
+      .filter(k => /^(show-row|toggle-fold|type-goal|remove-goal)-.*-key$/.test(k))
+  expect(await rowKeys()).toEqual(['show-row-m1-i1-key'])
+  expect((await pane.find({ key: 'show-row-m1-i1' }))?.text).toBe('v: View question')
   await pane.press({ key: 'previous' })
-  expect(await rowKeys()).toEqual(['show-row-s1-ask-key', 'no-row-d-key', 'no-row-x-key', 'last-undo-key'])
-  await pane.press({ key: 'no-row-d-key' })
-  await $.tool.call({
-    tool: 'mcp__inbox__record',
-    kind: 'finding',
-    finding_kind: 'issue',
-    title: 'No lint script',
-    detail: 'Only tests run.',
-  })
-  await clock.settle()
-  expect(await pane.find({ key: 'status-head' })).toBeDefined()
-  expect(await rowKeys()).toEqual(['show-row-s1-ask-key', 'no-row-d-key', 'no-row-x-key', 'last-undo-key'])
+  expect(await rowKeys()).toEqual(['type-goal-goal-key', 'remove-goal-goal-key'])
+  await pane.press({ key: 'previous' })
+  expect(await rowKeys()).toEqual(['show-row-loose-i2-key'])
+  await pane.press({ key: 'next' })
+  await pane.press({ key: 'next' })
+  expect(await rowKeys()).toEqual(['show-row-m1-i1-key'])
 
-  await pane.press({ key: 'show-row-s1-ask-key' })
+  await pane.press({ key: 'show-row-m1-i1-key' })
   await clock.settle()
   expect(lookOf()).toBeNull()
-  expect(await pane.find({ key: 'status-head' })).toBeUndefined()
+  expect(await pane.find({ key: 'goal-heading' })).toBeUndefined()
   expect(await pane.find({ key: 'view-i1' })).toBeDefined()
   expect(await pane.find({ key: 'answer-i1-0' })).toBeDefined()
-  await pane.press({ key: 'tab-findings' })
-  expect(await pane.find({ key: 'address-f3' })).toBeDefined()
 
   await $.tool.call({ tool: 'mcp__inbox__close', id: 'i1', answer: 'Node' })
   await pane.press({ key: 'tab-key-overview' })
   await clock.settle()
-  expect((await pane.find({ key: 'status-s1' }))?.text).not.toContain('◆')
-  expect(await pane.find({ key: 'show-row-s1-ask' })).toBeUndefined()
-  expect(await rowKeys()).toEqual(['type-goal-goal-key', 'no-row-d-key', 'no-row-x-key', 'last-undo-key'])
-  expect((await pane.find({ key: 'type-goal-goal' }))?.text).toBe('s: Set a goal')
+  expect(await pane.find({ key: 'status-m1-name' })).toBeDefined()
+  expect(await pane.find({ key: 'show-row-m1-i1' })).toBeUndefined()
 })
 
 test('a look at the Status that ends while a Status call is out keeps its time, and the answer that lands after it stays unseen', async ($, on) => {
@@ -149,9 +131,7 @@ test('a release build, with no next-build mark, keys Status, Asks, Finds and PRs
   const pane = await $.ui.mount(PANE)
   await clock.settle()
   expect(w.files).toEqual([])
-  expect((await pane.find({ key: 'status-head' }))?.text).toMatch(
-    /^Adding a greeting CLI ─+Building a CLI that greets by name$/,
-  )
+  expect((await pane.find({ key: 'status-s1-name' }))?.text).toBe('Runtime')
   expect(await pane.find({ key: 'answer-i1-0' })).toBeUndefined()
   const tabKeys = (await pane.findAll({ type: 'Button' }))
     .filter(b => (b.key ?? '').startsWith('tab-key-'))
@@ -197,7 +177,7 @@ test('a release build draws the row tab it saved, with the Status one key away',
   await clock.settle()
   const pane = await $.ui.mount(PANE)
   expect(await pane.find({ key: 'address-f1' })).toBeDefined()
-  expect(await pane.find({ key: 'status-head' })).toBeUndefined()
+  expect(await pane.find({ key: 'goal-heading' })).toBeUndefined()
   await pane.press({ key: 'tab-key-overview' })
   expect(await pane.find({ text: /once the work starts\./ })).toBeDefined()
 })
@@ -231,8 +211,9 @@ for (const look of ['terminal', 'desktop'] as const)
       return click(pane, { x: before.reduce((sum, t) => sum + t.width + gap, 0), y: 1, in: 'tabs' })
     }
     for (const [button, landed] of [
-      ['show-row-s1-pr:acme/visor#31', 'view-pr:acme/visor#31'],
-      ['show-row-s2-ask', 'view-d17'],
+      ['show-row-m2-pr:acme/visor#31', 'view-pr:acme/visor#31'],
+      ['show-row-m3-d11', 'view-d11'],
+      ['show-row-loose-d17', 'view-d17'],
     ] as const) {
       await showStatus()
       await clock.settle()
@@ -255,44 +236,12 @@ test('the Status page says what it is for before the session has any work', asyn
   expect(await desktop.find({ text: /once the work starts\./ })).toBeDefined()
 })
 
-test('finished work shows until a look ends, then leaves the page in the terminal and on desktop', async ($, on) => {
-  const clock = mock.clock(on, { now: 1_000_000 })
-  world($, on, [])
-  w.paneState = { isShown: true, isFocused: true }
-  w.statusReply =
-    'HEAD: Adding a greeting CLI | Building a CLI that greets by name\nNEW: working | Runtime | Node chosen\nNEW: working | Plan | being written\nNEW: working | Build | tested\nDONE: s2 | written\nDONE: s3 | passes'
-  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
-  await $.prompt.submit({ text: 'add a greeting cli', wait: false, origin: { kind: 'composer' } })
-  await $.turn.complete({ answer: 'Plan ready.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
-  await clock.settle()
-  const pane = await $.ui.mount(PANE)
-  await pane.press({ key: 'tab-key-overview' })
-  await clock.settle()
-  expect(await pane.find({ key: 'status-s2' })).toBeDefined()
-  await clock.advance(LOOK_MIN_MS)
-  expect(await pane.find({ key: 'status-s2' })).toBeDefined()
-  await pane.press({ key: 'tab-key-needsYou' })
-  await clock.settle()
-  await pane.press({ key: 'tab-key-overview' })
-  await clock.settle()
-
-  const desktop = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
-  await clock.settle()
-  for (const look of [pane, desktop]) {
-    expect(await look.find({ key: 'status-s1' })).toBeDefined()
-    expect(await look.find({ key: 'status-s2' })).toBeUndefined()
-    expect(await look.find({ key: 'status-s3' })).toBeUndefined()
-    expect(await look.find({ text: /\bdone\b/ })).toBeUndefined()
-  }
-})
-
 test('a press unfolds the line that counts open work the goal does not need and a second folds it, j selects it so f unfolds it, and desktop’s fold line takes its click and keeps a Status row’s mark column', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   w.paneState = { isShown: true, isFocused: true }
   w.statusReply =
-    'HEAD: Pilot | Shipping the pilot\nNEW: working | Fixes | built\nNEW: working | Docs | drafted\nNEW: working | Icons | drawn\nGOAL: Pilot ready to announce | working Fixes built; queued Announced\nSERVES: s1 | m1\nSERVES: s2 | -\nSERVES: s3 | -'
+    'HEAD: Pilot | Shipping the pilot\nNEW: working | Fixes | built\nNEW: queued | Docs | drafted\nNEW: queued | Icons | drawn\nGOAL: Pilot ready to announce | working Fixes built; queued Announced\nSERVES: s1 | m1\nSERVES: s2 | -\nSERVES: s3 | -'
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await $.prompt.submit({ text: 'get the pilot ready', wait: false, origin: { kind: 'composer' } })
   await $.turn.complete({ answer: 'Under way.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
@@ -307,18 +256,18 @@ test('a press unfolds the line that counts open work the goal does not need and 
   await clock.settle()
 
   expect(await pane.find({ key: 'status-s2' })).toBeUndefined()
-  await pane.press({ key: 'fold-status-more-open-work' })
+  await pane.press({ key: 'fold-status-more-open' })
   await clock.settle()
   expect(await pane.find({ key: 'status-s2' })).toBeDefined()
-  await pane.press({ key: 'fold-status-more-open-work' })
+  await pane.press({ key: 'fold-status-more-open' })
   await clock.settle()
   expect(await pane.find({ key: 'status-s2' })).toBeUndefined()
 
-  for (let n = 0; n < 9 && !(await pane.find({ key: 'toggle-fold-more-open-work-key' })); n++) {
+  for (let n = 0; n < 9 && !(await pane.find({ key: 'toggle-fold-more-open-key' })); n++) {
     await pane.press({ key: 'next' })
     await clock.settle()
   }
-  await pane.press({ key: 'toggle-fold-more-open-work-key' })
+  await pane.press({ key: 'toggle-fold-more-open-key' })
   await clock.settle()
   expect(await pane.find({ key: 'status-s2' })).toBeDefined()
 
@@ -326,10 +275,10 @@ test('a press unfolds the line that counts open work the goal does not need and 
   await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
   await clock.settle()
   const desktopFold = async () =>
-    (await desktop.find({ key: 'fold-status-more-open-work' }))?.props.props as FoldProps | undefined
-  expect(await desktop.find({ key: 'fold-status-more-open-work' })).toMatchObject({ type: 'Client' })
+    (await desktop.find({ key: 'fold-status-more-open' }))?.props.props as FoldProps | undefined
+  expect(await desktop.find({ key: 'fold-status-more-open' })).toMatchObject({ type: 'Client' })
   expect(await desktopFold()).toMatchObject({ isUnfolded: true })
-  await desktop.post({ isUnfolded: false }, { in: 'fold-status-more-open-work' })
+  await desktop.post({ isUnfolded: false }, { in: 'fold-status-more-open' })
   await clock.settle()
   expect((await desktopFold())?.isUnfolded).toBe(false)
   expect(await desktop.find({ key: 'status-s2' })).toBeUndefined()

@@ -1,7 +1,7 @@
 import type { DialogQuestion, Ledger } from '../../types'
 import { ledgerBlocks, NL, systemText } from './ledger-prompt'
 import type { Host } from './model-text'
-import { clip, numberBlocks } from './text'
+import { clip, numberBlocks, sliceHead } from './text'
 
 const CATCH_UP =
   'The ledger below may have missed turns. Write a CLOSED line for every item in <open> that the conversation shows answered, done, dealt with, or no longer relevant, and a FIXED line for every finding in <findings> that it shows was fixed. Add as NEW only what still waits on the user and is not already in <open> or <findings>. A dialog the conversation shows the user dismissed without answering is not settled: add one NEW line for each of its questions that is not in <open> and that the conversation does not later show answered, done or no longer relevant.'
@@ -41,7 +41,7 @@ export function toolActivity(tool: string, input: Record<string, unknown>): stri
   const text = (key: string) => (typeof input[key] === 'string' ? (input[key] as string) : '')
   switch (tool) {
     case 'Bash':
-      return `${input.run_in_background ? 'started in background' : 'ran'}: ${text('command').slice(0, 140)}`
+      return `${input.run_in_background ? 'started in background' : 'ran'}: ${sliceHead(text('command'), 140)}`
     case 'Edit':
     case 'Write':
       return `edited ${text('file_path')}`

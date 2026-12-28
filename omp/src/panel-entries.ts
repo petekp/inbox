@@ -40,12 +40,9 @@ import { FINDING_GROUPS, HELP_COPY, helpKeys, helpVersionText, MARK_LEGEND } fro
 import { isDrawnInPlace, runningMark } from '../../core/view/timing'
 import { isRowTab } from '../../core/view/tabs'
 import { goalEditOf } from '../../core/view/status-keys'
-import type { GoalEdit } from '../../core/view/goal-bar'
-import type { SessionView } from '../../core/view/session-view'
-import { goalSection, setGoal } from './panel-goal'
+import { setGoal } from './panel-goal'
 import { PAGE_TEXT_AT } from './panel-page'
-import { collapsedIn } from './panel-text'
-import { unfoldedRows } from '../../core/view/status-folds'
+import { stepsEntries } from './panel-steps'
 import type { ShownTab } from '../../core/view/tabs'
 import {
   AGENT,
@@ -339,17 +336,13 @@ function orderEntries(screen: PanelScreen, order: PrOrderView, now: number): Ent
   return out
 }
 
-function pageEntries(view: SessionView, goalEdit: GoalEdit, isUnfolded: (id: string) => boolean, now: number): Entry[] {
-  const isCollapsed = collapsedIn(view)
-  const page = view.statusPage
-  const blank: Entry = { kind: 'note', text: '' }
-  const empty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: goalEdit === 'typing' })
+function pageEntries(screen: PanelScreen, ui: PanelUi, now: number): Entry[] {
+  const { view } = screen
+  const isGoalFieldOpen = goalEditOf(ui) === 'typing'
+  const empty = emptyTab(view, { tab: 'overview', isGoalFieldOpen })
   if (empty) return emptyEntries(empty, now, empty.under?.is === 'set-goal' ? setGoal(empty.under) : [])
-  const top = goalSection(page, goalEdit, isCollapsed)
-  const rows = unfoldedRows(page.rows, isUnfolded, isCollapsed).map((row): Entry => ({ kind: 'page', row }))
-  const isGapNeeded = top.length > 0 && rows.length > 0 && page.rows[0]?.kind !== 'part'
 
-  return isGapNeeded ? [...top, blank, ...rows] : [...top, ...rows]
+  return stepsEntries(screen, ui)
 }
 
 /** Help in place of the tab's lines: the keys the panel takes, what each mark means, then each tab's symbol. Which inbox build this is sits at the right end of the Keys title. */
@@ -375,7 +368,7 @@ function helpEntries(screen: PanelScreen): Entry[] {
 /** A tab's entries. */
 export function entriesOf(screen: PanelScreen, ui: PanelUi, tab: ShownTab, now: number): Entry[] {
   if (ui.isHelpShown && tab === ui.tab) return helpEntries(screen)
-  if (!isRowTab(tab)) return pageEntries(screen.view, goalEditOf(ui), id => ui.statusUnfolded.includes(id), now)
+  if (!isRowTab(tab)) return pageEntries(screen, ui, now)
 
   const collapsed = new Set(screen.view.collapsed)
   const entries = tab === 'prs' ? prEntries(screen, ui, now) : rowEntries(screen, ui, tab, now)

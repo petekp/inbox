@@ -29,11 +29,18 @@ export async function openedBrowser(origin: string, root: string): Promise<strin
   return cookie
 }
 
+/** The page inside a preview the iPhone app was given, asked for as that page's frame asks. */
+export function framedPage(read: FixtureFetch, effect: { kind: string; value: string } | undefined): Promise<Response> {
+  if (effect?.kind !== 'preview') throw new Error('The action opened no preview.')
+  return read(effect.value.replace(/frame$/, 'files/'), { headers: { cookie: '', 'sec-fetch-dest': 'iframe' } })
+}
+
 export async function startFixture(
   options: {
     protocol?: '1' | '2'
     agent?: string
     stopped?: boolean
+    lostTurn?: boolean
     openDialog?: boolean
     sendHeld?: boolean
     trimmed?: boolean
@@ -41,6 +48,7 @@ export async function startFixture(
     longAges?: boolean
     sharedTab?: boolean
     privateEntrance?: { origin: string; user: string }
+    dist?: string
   } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), 'inbox-client-fixture-'))
@@ -64,9 +72,10 @@ export async function startFixture(
           INBOX_FIXTURE_ROOT: root,
           INBOX_EXPERIMENTAL_PROTOCOL: options.protocol ?? '2',
           INBOX_PORT: String(port),
-          INBOX_DIST: join(root, 'unused-dist'),
+          INBOX_DIST: options.dist ?? join(root, 'unused-dist'),
           ...(options.agent && { INBOX_FIXTURE_AGENT: options.agent }),
           ...(options.stopped && { INBOX_FIXTURE_STOPPED: '1' }),
+          ...(options.lostTurn && { INBOX_FIXTURE_LOST_TURN: '1' }),
           ...(options.openDialog && { INBOX_FIXTURE_OPEN_DIALOG: '1' }),
           ...(options.sendHeld && { INBOX_FIXTURE_SEND_HELD: '1' }),
           ...(options.trimmed && { INBOX_FIXTURE_TRIMMED: '1' }),

@@ -7,6 +7,7 @@ import { closedMarkTone, rowResultMark } from './rows'
 import { ROW_TABS } from './tabs'
 import type { InboxView } from './view'
 import type { RowView } from './rows'
+import type { StepRow } from './steps-left'
 import type { Tab } from '../../types'
 
 type RowRecord<T extends string> = Partial<Record<T, ReadonlySet<string>>>
@@ -167,12 +168,13 @@ export function tintStepsAfter(shownAt: number, now: number): number[] {
 export const TITLE_TINT = 0.65
 
 /**
- * When a look first drew each closed row, keyed `${id}:${closedAt}`, so a row closed again after Undo gets a new clock,
+ * When a look first drew each step that changed while the person was away, keyed by `stepKey`, and each closed row, keyed `${id}:${closedAt}`, so a row closed again after Undo gets a new clock,
  * and each done press result, keyed by `resultKey`.
  */
 export type ClosedSeen = Map<string, number>
 
 const RESULT_KEY = 'result '
+const STEP_KEY = 'step '
 
 const resultAt = (f: DoneResult): number => (f.is === 'local' ? f.result.at : f.at)
 
@@ -196,6 +198,32 @@ export function closedMarkClock(seen: ClosedSeen, id: string, closedAt: number, 
 
   return clockFrom(shownAt, now)
 }
+
+type ChangedStep = Pick<StepRow, 'id' | 'changedAwayAt'>
+
+const stepKey = (s: ChangedStep): string => `${STEP_KEY}${s.id}:${s.changedAwayAt}`
+
+/**
+ * When a look first showed each step of `steps` that changed while the person was away. A step keeps its clock past the
+ * end of its tint, for as long as the page counts it as changed, so it is tinted once.
+ */
+export function seenSteps(
+  seen: Readonly<Record<string, number>>,
+  steps: readonly ChangedStep[],
+  isShown: boolean,
+  now: number,
+): Record<string, number> {
+  return Object.fromEntries(
+    steps.flatMap(s => {
+      const at = s.changedAwayAt === null ? undefined : (seen[stepKey(s)] ?? (isShown ? now : undefined))
+      return at === undefined ? [] : [[stepKey(s), at]]
+    }),
+  )
+}
+
+/** The clock of a step's tint: a new row's hold and fade. Undefined for a step that did not change while the person was away. */
+export const stepClock = (seen: ClosedSeen, s: ChangedStep): NewRow | undefined =>
+  s.changedAwayAt === null ? undefined : { tab: 'overview', shownAt: seen.get(stepKey(s)) ?? null }
 
 const clockFrom = (shownAt: number, now: number): NewRow | undefined =>
   now - shownAt < TINT_MS ? { tab: '', shownAt } : undefined
@@ -256,14 +284,14 @@ export function steppedTitleTint(clock: NewRow | undefined, now: number): number
 }
 
 /**
- * When the next tint in `rows`, in `v`'s closed rows and in the done results of `seen` ends, or null when none is left,
+ * When the next tint in `rows`, in `v`'s closed rows and in the steps and done results of `seen` ends, or null when none is left,
  * so a look redraws until then. A new row whose tab is not yet shown has no end. A closed row no look has drawn yet counts as ending a whole
  * tint from now, since its clock starts at its first draw, which this does not start.
  */
 export function titleTintEndsAt(rows: NewRows, v: InboxView, seen: ClosedSeen, now: number): number | null {
   const ends = [
     ...[...rows.values()].flatMap(r => (r.shownAt === null ? [] : [r.shownAt + TINT_MS])),
-    ...[...seen].flatMap(([key, at]) => (key.startsWith(RESULT_KEY) ? [at + TINT_MS] : [])),
+    ...[...seen].flatMap(([key, at]) => (key.startsWith(RESULT_KEY) || key.startsWith(STEP_KEY) ? [at + TINT_MS] : [])),
   ]
   for (const r of [...v.needsYou.questions, ...v.needsYou.tasks, ...v.findings.rows]) {
     if (r.state.is !== 'settled' || closedMarkTone(r.state) === 'muted') continue

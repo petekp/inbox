@@ -17,6 +17,7 @@ import {
   LINE_HEIGHT,
   MARK_W,
   FILL_RADIUS,
+  SMALL_GAP,
   TEXT_PILL_PAD_X,
   colorOf,
   filledHoverOf,
@@ -24,8 +25,8 @@ import {
   pressedFillOf,
   quietLabelOf,
 } from './paint-theme'
-import { scopedId } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
+import { terminalArrowEl } from './paint-chevron'
 import { checkboxEl } from './paint-checkbox'
 import { besidePillCount, buttonWidthKey } from './button-widths'
 import { buttonGuardEl, edgeGuardEls } from './paint-guard'
@@ -67,6 +68,13 @@ export function buttonEl(
   const runsOutAt = b.runsOutAt
   const left = b.isSpent ? undefined : p.timeLeft.get(b.id)
   const isWrapping = canWrap && runsOutAt === undefined
+  const labelColor = b.isOut
+    ? t.muted
+    : b.emphasis === 'primary'
+      ? t.solid_foreground
+      : isPill
+        ? t.foreground
+        : quietLabelOf(t, under)
   const isQuietTimed = runsOutAt !== undefined && !isPill && !b.isSpent
   const base = h_flex()
     .id(`button ${b.id}`)
@@ -90,6 +98,7 @@ export function buttonEl(
       )
     })
     .child(isWrapping ? div().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label }))
+    .when(b.isOpening === true, e => e.gap(SMALL_GAP).child(terminalArrowEl(labelColor)))
   const shaped = !isPill
     ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS)
     : runsOutAt === undefined
@@ -104,14 +113,14 @@ export function buttonEl(
     runsOutAt === undefined
       ? el.opacity(opacity)
       : fadeEl(el, `timed ${b.id}`, opacity, { duration, isStopped: isInert }, fadesFrom)
-  if (b.isOut && under) return shaped.border_color(t.input).text_color(t.muted).disabled(true)
-  if (b.isOut) return timedEl(shaped.border_color(t.input).text_color(t.muted), OUT_OPACITY, 0).disabled(true)
+  if (b.isOut && under) return shaped.border_color(t.input).text_color(labelColor).disabled(true)
+  if (b.isOut) return timedEl(shaped.border_color(t.input).text_color(labelColor), OUT_OPACITY, 0).disabled(true)
   const inTone =
     b.emphasis === 'primary'
-      ? shaped.border_color(t.solid).bg(t.solid).text_color(t.solid_foreground)
-      : b.emphasis === 'normal'
-        ? shaped.border_color(t.input).text_color(t.foreground)
-        : shaped.text_color(quietLabelOf(t, under))
+      ? shaped.border_color(t.solid).bg(t.solid).text_color(labelColor)
+      : isPill
+        ? shaped.border_color(t.input).text_color(labelColor)
+        : shaped.text_color(labelColor)
   if (b.isSpent) return timedEl(inTone, 0, LEAVE_FADE_MS)
   const shownEl = (el: Element) => (runsOutAt === undefined ? el : timedEl(el, 1, 0))
   if (isInert) return shownEl(inTone)
@@ -327,13 +336,13 @@ export function nestedEl(
   el: Element,
   id: string,
   depth: number,
-  p: Pick<Paint, 'insets' | 'now' | 'step' | 'edge' | 'idScope'>,
+  p: Pick<Paint, 'insets' | 'now' | 'step' | 'edge'>,
   inset = 0,
 ): Element {
   const at = depth * p.step + inset
 
   return el
-    .id(scopedId(id, p))
+    .id(id)
     .relative()
     .left(at)
     .spring('left', HEIGHT_SPRING)
@@ -344,9 +353,9 @@ export function nestedEl(
  * `el` in a box named `id`, `x` in from where it starts. The box's left edge springs as `x` changes, so `el` slides, and
  * its right edge stays where it was, with `el` wrapping where `p.insets` says while it slides.
  */
-export const slidEl = (el: Element, id: string, x: number, p: Pick<Paint, 'insets' | 'now' | 'idScope'>): Element =>
+export const slidEl = (el: Element, id: string, x: number, p: Pick<Paint, 'insets' | 'now'>): Element =>
   div()
-    .id(scopedId(id, p))
+    .id(id)
     .relative()
     .left(x)
     .spring('left', HEIGHT_SPRING)

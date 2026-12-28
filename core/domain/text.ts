@@ -89,13 +89,56 @@ export function withDrawableText<T>(value: T, isKept: (key: string) => boolean):
   return (drawn ?? value) as T
 }
 
+/** Whether a character a reader sees always starts at `text[at]`: printable ASCII never joins what comes before it. */
+function startsCharacter(text: string, at: number): boolean {
+  const code = text.charCodeAt(at)
+
+  return code >= 0x20 && code <= 0x7e
+}
+
+/** The nearest places at or before `at`, and at or after it, that split no character a reader sees, such as an emoji. */
+function characterEdges(text: string, at: number): { before: number; after: number } {
+  if (at <= 0) return { before: 0, after: 0 }
+  if (at >= text.length) return { before: text.length, after: text.length }
+  if (startsCharacter(text, at)) return { before: at, after: at }
+  let start = at
+  while (start > 0 && !startsCharacter(text, start)) start -= 1
+  let end = at
+  while (end < text.length && !startsCharacter(text, end)) end += 1
+  let edge = start
+  for (const character of graphemesOf(text.slice(start, end))) {
+    const next = edge + character.length
+    if (next > at) return { before: edge, after: edge === at ? at : next }
+    edge = next
+  }
+
+  return { before: edge, after: edge }
+}
+
+/** Slices at most `max` UTF-16 code units from the start without splitting a character a reader sees. */
+export function sliceHead(text: string, max: number): string {
+  return text.slice(0, characterEdges(text, max).before)
+}
+
+/** Slices at most `count` UTF-16 code units from the end without splitting a character a reader sees. */
+export function sliceTail(text: string, count: number): string {
+  return text.slice(characterEdges(text, text.length - Math.max(0, count)).after)
+}
+
 export function clip(text: string, max: number): string {
-  return text.length <= max ? text : text.slice(0, max) + ' …[cut]'
+  return text.length <= max ? text : sliceHead(text, max) + ' …[cut]'
 }
 
 export function clipLabel(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text
+  return text.length > max ? `${sliceHead(text, max - 1)}…` : text
 }
+
+/**
+ * `command` for a look that can break a line after a hyphen, with each flag kept whole. A word joiner, which draws
+ * nothing, follows each hyphen inside a flag. Only for text the person cannot select, since a copy would hold the joiners.
+ */
+export const withWholeFlags = (command: string): string =>
+  command.replace(/(^|\s)-[\w-]+/g, flag => flag.replace(/-(?=[\w-])/g, '-\u{2060}'))
 
 /** The longest start of `line` that `fits` with an ellipsis after it, with no space or punctuation before the ellipsis. */
 export function cutForEllipsis(line: string, fits: (withEllipsis: string) => boolean): string {
@@ -156,7 +199,7 @@ export const CUT = '…[cut]'
 export function clipMiddle(text: string, max: number, head: number): string {
   if (text.length <= max) return text
 
-  return `${text.slice(0, head)}${NL}${CUT}${NL}${text.slice(text.length - (max - head))}`
+  return `${sliceHead(text, head)}${NL}${CUT}${NL}${sliceTail(text, max - head)}`
 }
 
 const segmenter =
@@ -275,7 +318,12 @@ export function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`
 }
 
+/** The seconds and the leading zero of a time such as "04:46:09 PM", which Herdr's mod runtime writes whatever it is asked. */
+const UNASKED_SECONDS = /^0?(\d{1,2}:\d{2}):\d{2}/
+
 /** A time of day in the person's locale, as "4:46 PM". */
 export function clockTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  return new Date(ms)
+    .toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    .replace(UNASKED_SECONDS, '$1')
 }

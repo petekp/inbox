@@ -72,8 +72,7 @@ export const contentBoxId = (id: string, m: RowMotion | undefined): string => `f
 
 /**
  * The height block `b`'s content box springs to in this draw, as `contentEl` says, or undefined for its content's, as
- * when it was left out and has no measured height. `measured` is its `fitHeight`. It is never under the height its lines rewrap to as they move (`ReflowHold`).
- */
+ * when it was left out and has no measured height. `measured` is its `fitHeight`. */
 export function contentBoxHeight(
   b: Block,
   m: RowMotion | undefined,
@@ -84,9 +83,8 @@ export function contentBoxHeight(
   const atRest = isAtOnce || (b.kind === 'empty' && !b.isAtTop) ? undefined : measured
   const isOpeningFromNone = m?.box === 'open' && !isAtOnce && !p.wasLeftOut(b.id)
   const height = m?.box === 'shut' ? 0 : isOpeningFromNone ? (measured ?? 0) : atRest
-  const floor = m?.box === 'shut' ? undefined : p.reflow.floorOf(b.id, p)
 
-  return height === undefined || floor === undefined ? height : Math.max(height, floor)
+  return height
 }
 
 /** Half of a banner's border: the most a banner's box may still hide as its new form starts to fade in. */

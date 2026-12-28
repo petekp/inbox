@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { rowKeyPlan } from '../../core/view/action-plan'
+import type { PlannedKey } from '../../core/view/action-plan'
 import { CLEAR_FINISHED_ID, prMarkId, prThreadId, RANK_AGAIN_ID } from '../../core/view/pr-rows'
 import { rankAgainPlan } from '../../core/view/pr-order'
 import { actionLabel, STOPPED_REASON } from '../../core/view/rows'
@@ -10,6 +11,7 @@ import { closeItem } from '../../core/domain/ledger-close'
 import { reopenRefusedDone } from '../../core/view/press-reducer'
 import { sessionView } from '../../core/view/session-view'
 import { goalKeyPlan, statusKeyPlan } from '../../core/view/status-keys'
+import { rowsOutsideFolds, stepsFolds } from '../../core/view/steps-rows'
 import { shownTabs } from '../../core/view/tabs'
 import { SETTLED_MS } from '../../core/view/timing'
 import type { Block, RowBlock } from '../src/blocks'
@@ -23,12 +25,15 @@ import { freshUi } from '../../core/view/ui-controller-types'
 import { HERDR_LOOK, lookUiOf } from '../src/controller'
 import { AGENT, NOW, demoEnvelopeText, demoScreen, finishedScreen, uiOn } from './fixtures'
 
+const labelOf = (k: PlannedKey) => (k.slot === 'allOptions' || k.slot === 'retry' ? k.label : actionLabel(k.action))
+
 const plannedLabels = (row: RowView, isAllShown: boolean) => {
-  const { options, keys, more, sessionKey } = rowKeyPlan(row, isAllShown, { isSendHeld: false })
+  const { options, results, keys, more, sessionKey } = rowKeyPlan(row, isAllShown, { isSendHeld: false })
   return [
     ...options.map(o => actionLabel(o.action)),
+    ...results.map(labelOf),
     ...(sessionKey ? [sessionKey.label] : []),
-    ...[...keys, ...more].map(k => (k.slot === 'allOptions' || k.slot === 'retry' ? k.label : actionLabel(k.action))),
+    ...[...keys, ...more].map(labelOf),
   ]
 }
 
@@ -158,27 +163,20 @@ test('a selected question draws why it came up under its title, and a collapsed 
   expect(collapsed.body.some(l => l.text === question.contextLine)).toBe(false)
 })
 
-test('a selected question with described answers draws its context and earlier answer over its answers, and joins only the answers to the trunk, which the last one ends', () => {
+test('a selected question with described answers draws its context over its answers, and joins its answers with a connector', () => {
   const screen = demoScreen()
   const question = screen.view.needsYou.questions.find(r => r.id === 'd11')!
   const selected = rowsOf(tabBlocks(screen, uiOn('needsYou', { selected: question.id }))).find(
     b => b.id === question.id,
   )!
-  const texts = selected.body.map(l => l.optionId ?? l.text)
+  const texts = selected.body.map(l => l.optionIds?.join() ?? l.text)
   const pinch = selected.buttons.find(b => b.label.startsWith('Pinch'))!
   expect(texts[0]).toBe(question.holdsUpLine ?? question.contextLine ?? undefined)
-  const earlier = texts.indexOf(
-    'You answered Flick 3 days ago, in glasses-app, to “Which gesture should clear a glance?”',
-  )
-  expect([earlier > 0, earlier < texts.indexOf(pinch.id)]).toEqual([true, true])
   expect(pinch.isOption).toBe(true)
   const note = selected.body[texts.indexOf(pinch.id) + 1]!
   expect(note.tone).toBe('muted')
   expect(note.text).toContain('Recommended: a flick fires by accident while walking')
-  const onTrunk = selected.body.filter(l => l.tree !== undefined)
-  expect(new Set(onTrunk.map(l => l.part))).toEqual(new Set(['answer', 'note']))
-  expect(onTrunk.at(-1)?.tree).toBe('last')
-  expect(onTrunk.slice(0, -1).every(l => l.tree === 'tee' || l.tree === 'trunk')).toBe(true)
+  expect(selected.connector).toBe('answers')
 })
 
 test('the tabs follow the shared tab plan, with their counts', () => {
@@ -189,114 +187,69 @@ test('the tabs follow the shared tab plan, with their counts', () => {
 
 test('the Status page draws the goal’s and each row’s buttons in their plans’ order', () => {
   const screen = demoScreen()
-  const page = screen.view.statusPage
-  const blocks = tabBlocks(screen, uiOn('overview'))
+  const { steps, statusPage } = screen.view
+  const blocks = tabBlocks(screen, uiOn('overview', { statusUnfolded: stepsFolds(steps).map(f => f.id) }))
   const heading = blocks.find(b => b.kind === 'heading' && b.id === 'goal heading')
-  expect(heading?.kind === 'heading' && heading.buttons.map(b => b.label)).toEqual(goalKeyPlan(page).map(k => k.label))
-  for (const row of page.rows.filter(r => r.kind === 'subject')) {
+  expect(heading?.kind === 'heading' && heading.buttons.map(b => b.label)).toEqual(
+    goalKeyPlan(statusPage).map(k => k.label),
+  )
+  const rows = [...rowsOutsideFolds(steps), ...stepsFolds(steps).flatMap(f => f.rows)]
+  expect(rows.some(r => statusKeyPlan(r).length > 0)).toBe(true)
+  for (const row of rows) {
     const drawn = blocks.find(b => b.kind === 'status' && b.id === row.id)
     expect(drawn?.kind === 'status' && drawn.buttons.map(b => b.label)).toEqual(statusKeyPlan(row).map(k => k.label))
   }
 })
 
-test('the Status page draws the goal’s milestones on a path: the line from each to the next and beside its work, dashed into the next one, and Later above a queued one past it', () => {
-  const screen = demoScreen()
-  const blocks = tabBlocks(screen, uiOn('overview'))
-  const drawn = screen.view.statusPage.goal!.milestones.map(m => blocks.find(b => b.id === m.id)!)
-  expect(drawn.map(b => b.kind)).toEqual(['status', 'status', 'status'])
-  expect(drawn.map(b => ('path' in b ? b.path : null))).toEqual([
-    { is: 'milestone', above: null, below: 'continues' },
-    { is: 'milestone', above: 'continues', below: 'to-next' },
-    { is: 'milestone', above: 'to-next', below: null },
-  ])
-  expect(blocks.find(b => b.id === 's5')).toMatchObject({ path: { is: 'work', line: 'to-next' } })
+test('a met goal draws a ✓ in the success tone beside its Goal met label, its lines and its field at the text column, and no steps', () => {
   const s = demoSession(NOW, AGENT)
   const o = s.ledger.overview
-  if (!o) throw new Error('the demo has no Status')
-  const subjects = o.subjects.map(x => (x.id === 's5' ? { ...x, status: 'queued' as const } : x))
-  const queued = tabBlocks(
-    demoScreen({ ...s, ledger: { ...s.ledger, overview: { ...o, subjects } } }),
-    uiOn('overview'),
-  )
-  expect(queued.findIndex(b => b.id === 'goal later')).toBe(queued.findIndex(b => b.id === 'm5') - 1)
-})
-
-test('a met goal draws a ✓ in the success tone beside its Goal met label, its lines at the text column, and one line that names its milestones in place of them, and its field at the text column', () => {
-  const s = demoSession(NOW, AGENT)
-  const o = s.ledger.overview!
+  if (!o?.goal) throw new Error('the demo has no goal')
   const met = {
     ...o,
-    goal: { ...o.goal!, metAt: NOW },
+    goal: { ...o.goal, metAt: NOW },
     milestones: o.milestones.map(m => ({ ...m, status: 'done' as const })),
-    subjects: o.subjects.map(x => (x.id === 's2' ? x : { ...x, status: 'done' as const, closedAt: NOW - 1 })),
-    serves: { ...o.serves, s2: 'none' },
     children: [],
-    lastLookAt: NOW,
   }
   const holds = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
-  const view = sessionView({ ...s, ledger: { ...s.ledger, overview: met } }, NOW, SETTLED_MS, holds)
+  const view = sessionView({ ...s, ledger: { ...s.ledger, items: [], overview: met } }, NOW, SETTLED_MS, holds)
   const screen = { ...demoScreen(), view }
-  const names = view.statusPage.goal?.milestonesLine
   const drawn = tabBlocks(screen, uiOn('overview'))
-  const milestoneIds = view.statusPage.goal!.milestones.map(m => m.id)
+  const milestoneIds = met.milestones.map(m => m.id)
 
   expect(drawn.find(b => b.id === 'goal heading')).toMatchObject({
     text: 'Goal met',
     mark: { text: '✓', tone: 'success' },
   })
   expect(drawn.find(b => b.id === 'goal text')).toMatchObject({ isAtEdge: false })
-  expect(names).toBeTruthy()
-  expect(drawn.filter(b => 'text' in b && b.text === names)).toHaveLength(1)
-  expect(drawn.some(b => b.kind === 'fold')).toBe(false)
-  expect(drawn.some(b => milestoneIds.includes(b.id))).toBe(false)
-  expect(drawn.find(b => b.id === 'head')).toMatchObject({ kind: 'rule', isTitle: true })
+  expect(drawn.find(b => b.id === 'steps summary')).toMatchObject({ isAtEdge: false })
+  expect(drawn.some(b => milestoneIds.includes(b.id) || b.id === 'steps-done')).toBe(false)
   expect(tabBlocks(screen, uiOn('overview', { typing: 'goal' })).find(b => b.id === 'goal field')).toMatchObject({
     isAtEdge: false,
   })
 })
 
-test('the Status page joins each parent to the rows under it: work beside the path’s line by an arm, other work by the milestone’s connector down to an elbow at its last row with nothing past it, and a subject’s children by its own connector', () => {
+test('the Status page draws each step with who has it, and a connector from it down to an elbow at its last row, also for the work behind a fold', () => {
   const screen = demoScreen()
-  const blocks = tabBlocks(screen, uiOn('overview'))
-  const treeOf = (id: string) => {
-    const b = blocks.find(b => b.id === id)
-    return b && 'tree' in b ? b.tree : undefined
+  const blocks = tabBlocks(screen, uiOn('overview', { statusUnfolded: ['also-running'] }))
+  const statusOf = (id: string) => {
+    const b = blocks.find(x => x.id === id)
+    if (b?.kind !== 'status') throw new Error(`no ${id} is drawn`)
+    return b
   }
-  expect(screen.view.statusPage.goal!.milestones.map(m => treeOf(m.id))).toEqual([
+  const steps = ['m2', 'm5', 'm3'].map(statusOf)
+
+  expect(steps.map(b => b.owner)).toEqual([
+    { text: 'You', tone: 'needsYou' },
     undefined,
-    undefined,
-    [{ depth: 0, is: 'down' }],
+    { text: 'You', tone: 'needsYou' },
   ])
-  expect(['s1', 'c1', 'c3', 's3', 's3-ask', 's2', 'c5'].map(treeOf)).toEqual([
-    [
-      { depth: 0, is: 'arm' },
-      { depth: 1, is: 'down' },
-    ],
-    [{ depth: 1, is: 'mid' }],
-    [{ depth: 1, is: 'last' }],
-    [
-      { depth: 0, is: 'last' },
-      { depth: 1, is: 'down' },
-    ],
-    [{ depth: 1, is: 'last' }],
-    [{ depth: 0, is: 'down' }],
+  expect(steps.map(b => b.tree)).toEqual(steps.map(() => [{ depth: 0, is: 'down' }]))
+  expect(['m2-pr:acme/visor#31', 'c3', 's5', 'm3-d11'].map(id => statusOf(id).tree)).toEqual([
+    [{ depth: 0, is: 'mid' }],
     [{ depth: 0, is: 'last' }],
-  ])
-  const page = screen.view.statusPage
-  const milestones = page.goal!.milestones.map(m => (m.rows.some(r => r.id === 's1') ? { ...m, line: null } : m))
-  const ended = { ...screen, view: { ...screen.view, statusPage: { ...page, goal: { ...page.goal!, milestones } } } }
-  const endedBlocks = tabBlocks(ended, uiOn('overview'))
-  const endedTreeOf = (id: string) => {
-    const b = endedBlocks.find(b => b.id === id)
-    return b && 'tree' in b ? b.tree : undefined
-  }
-  expect(['s1', 'c1', 'c3'].map(endedTreeOf)).toEqual([
-    [
-      { depth: 0, is: 'last' },
-      { depth: 1, is: 'down' },
-    ],
-    [{ depth: 1, is: 'mid' }],
-    [{ depth: 1, is: 'last' }],
+    [{ depth: 0, is: 'last' }],
+    [{ depth: 0, is: 'last' }],
   ])
 })
 
@@ -326,16 +279,31 @@ test('the PRs tab draws Clear merged and closed above the first PR, m presses it
   expect(branchOnly.some(b => b.id === CLEAR_FINISHED_ID)).toBe(false)
 })
 
-test('an ask hangs under the work it holds up, on its tree, with its mark, words in its tone and View', () => {
-  const asks = tabBlocks(demoScreen(), uiOn('overview')).flatMap(b => (b.kind === 'status' && b.nameTone ? [b] : []))
+test('an ask hangs under the step it holds up, with its words in its tone, or draws apart with its mark alone in tone, and both offer View', () => {
+  const { steps, needsYou } = demoScreen().view.steps
+  const blocks = tabBlocks(demoScreen(), uiOn('overview'))
+  const drawnOf = (id: string) => {
+    const b = blocks.find(x => x.id === id)
+    if (b?.kind !== 'status') throw new Error(`no ${id} is drawn`)
+    return b
+  }
+  const hanging = steps.flatMap(s => s.rows.filter(r => r.kind === 'ask')).map(r => drawnOf(r.id))
+  const apart = (needsYou?.asks ?? []).map(a => drawnOf(a.id))
 
-  expect(asks.length).toBeGreaterThan(0)
-  for (const ask of asks) {
+  expect(hanging.length).toBeGreaterThan(0)
+  expect(apart.length).toBeGreaterThan(0)
+  for (const ask of [...hanging, ...apart]) {
     const isQuestion = ask.mark?.text === '?'
     expect(isQuestion || ask.mark?.text === '□').toBe(true)
-    expect(ask.mark?.tone).toBe(ask.nameTone)
     expect(ask.buttons.map(b => b.label)).toEqual([isQuestion ? 'View question' : 'View task'])
+  }
+  for (const ask of hanging) {
+    expect(ask.mark?.tone).toBe(ask.nameTone ?? null)
     expect(ask.tree).toHaveLength(1)
+  }
+  for (const ask of apart) {
+    expect(ask.nameTone).toBeUndefined()
+    expect(ask.tree).toBeUndefined()
   }
 })
 

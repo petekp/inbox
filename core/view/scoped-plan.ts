@@ -1,13 +1,19 @@
 import type { SummaryRowFeedback } from '../domain/session-tree'
 import type { RowPress } from '../domain/presses'
 import { ACTION_KEYS, CHOICE_KEYS, answerRowOf, isOptionFolded, type AnswerRow } from './action-plan'
+import { connectorOf, type Connector } from './row-parts'
 import { QUESTION_MARK, TASK_MARK, WAITS_ON_YOU_MARK } from './help'
 import { openPrLabel, type PrPress } from './pr-press'
 import { fixLabel } from './feedback'
-import { ROW_COPY, actionLabel, answerDescriptionOf, optionNote } from './rows'
+import { ROW_COPY, actionLabel, allRows, answerDescriptionOf, optionNote, type ActionIcon, type RowView } from './rows'
 import type { ScopedAskRow, ScopedFindingRow, ScopedPrRow } from './scoped-view'
+import type { SessionView } from './session-view'
+import type { PressKind } from '../../types'
 
 export const scopedAskId = (row: ScopedAskRow): string => `scoped:${row.key}`
+
+/** Whether `id` is a row of another session than the page's, as `scopedAskId` and `BlockedAgent` name them. */
+export const isScopedRowId = (id: string): boolean => id.startsWith('scoped')
 
 /** The mark of a wait the person ends in a session's own terminal, as by answering a permission dialog. */
 export const TERMINAL_WAIT_MARK = {
@@ -33,8 +39,12 @@ export type ScopedPlanButton<P extends RowPress | PrPress = RowPress> =
       pending?: boolean
       /** A recommended answer's label without the "(recommended)" `label` adds, for a look that drops it where it does not fit. */
       unmarkedLabel?: string
+      /** A step's kind on its own session's page: a `local` one runs on the device that draws it, any other goes to that session. */
+      kind?: PressKind
+      icon?: ActionIcon
+      isResult?: boolean
     }
-  | { is: 'all-options'; label: string; emphasis: 'quiet'; hotkey: null }
+  | { is: 'all-options'; label: string; emphasis: 'quiet'; hotkey: null; isResult?: boolean }
   | { is: 'reply'; label: 'Reply'; emphasis: 'primary' | 'quiet'; hotkey: string | null }
   | { is: 'go-to-session'; label: 'Go to session'; emphasis: 'normal'; hotkey: null }
 
@@ -56,6 +66,23 @@ function explainButtons(
   ]
 }
 
+/** Row `id` as the page of its own session draws it, or null when that page has no open row for it. */
+export const ownRowOf = (view: SessionView | null | undefined, id: string): RowView | null =>
+  (view ? allRows(view) : []).find(row => row.id === id && row.state.is === 'open') ?? null
+
+/** The steps of `own` with their letters, which count on from `lettersUsed`, as `rowKeyPlan` counts them. */
+function stepButtons(own: RowView | null, lettersUsed: number): ScopedPlanButton[] {
+  let letters = lettersUsed
+  return (own?.actions ?? []).flatMap((action): ScopedPlanButton[] => {
+    const { press, label, emphasis, kind, isOut, icon } = action
+    if (press.action !== 'step' && press.action !== 'previews') return []
+    const hotkey = press.action === 'step' ? CHOICE_KEYS[letters++] : action.hotkey
+    return [
+      { is: 'press', press, label, emphasis, hotkey: hotkey ?? null, pending: isOut, kind, ...(icon ? { icon } : {}) },
+    ]
+  })
+}
+
 /**
  * The buttons of a scoped ask, in the order every look draws them: its answers, with the recommended one first, or
  * Done for a task, then Reply, Explain where supported, Go to session and Dismiss. A stopped session offers Resume and Go to session. A dialog or
@@ -63,9 +90,17 @@ function explainButtons(
  * `canGoToSession` false. A question or task whose open row names its session on a line of its own (`rowFrom`) passes
  * false too, since the name on that line is the way there. Keys are the ones every other look's rows use: the choice letters for answers and the action
  * letters for the rest. Go to session has none, as elsewhere. With `isAllShown` false, a long list of answers ends in
- * "All N options", which stands for those `rowKeyPlan` folds on the session's own page.
+ * "All N options", which stands for those `rowKeyPlan` folds on the session's own page. `own` is the row from
+ * `ownRowOf`, whose steps go where that page has them: before a task's answers and after a question's. A summary says
+ * only what a step is called, so a row with no `own` has none. A button with `isResult` is one of the steps and results
+ * the row's connector leads to, as `results` of `rowKeyPlan` are.
  */
-export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean, isAllShown = true): ScopedPlanButton[] {
+export function scopedAskButtons(
+  row: ScopedAskRow,
+  canGoToSession: boolean,
+  isAllShown = true,
+  own: RowView | null = null,
+): ScopedPlanButton[] {
   const { ask } = row
   const goToSession: ScopedPlanButton[] = canGoToSession ? [GO_TO_SESSION] : []
   if (ask.kind === 'stop') {
@@ -76,6 +111,9 @@ export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean, isA
   }
   const options = scopedAskOptions(row)
   const shown = shownOptions(options, isAllShown)
+  const isTask = ask.kind === 'task'
+  const steps = stepButtons(own, isTask ? 0 : shown.length)
+  const lettersBeforeAnswers = isTask ? steps.length : 0
   const answers: ScopedPlanButton[] = shown.map((option, i) => {
     const isRecommended = option === ask.rec
     return {
@@ -83,12 +121,12 @@ export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean, isA
       press: { action: 'answer', id: ask.id, option },
       label: actionLabel({ label: option, isPrimary: isRecommended }),
       emphasis: isRecommended ? 'primary' : 'normal',
-      hotkey: CHOICE_KEYS[i] ?? null,
+      hotkey: CHOICE_KEYS[lettersBeforeAnswers + i] ?? null,
       ...(isRecommended ? { unmarkedLabel: option } : {}),
     }
   })
   if (ask.kind === 'dialog' || ask.kind === 'permission') return canGoToSession ? goToSession : answers
-  const isTaskWithoutOptions = options.length === 0 && ask.kind === 'task'
+  const isTaskWithoutOptions = options.length === 0 && isTask
   if (isTaskWithoutOptions)
     answers.push({
       is: 'press',
@@ -102,9 +140,11 @@ export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean, isA
     shown.length < options.length
       ? [{ is: 'all-options', label: ROW_COPY.allOptions(options.length), emphasis: 'quiet', hotkey: null }]
       : []
+  const isResults = scopedConnector(row, isAllShown) === 'results'
+  const choices = [...(isTask ? steps : []), ...answers, ...allOptions]
   return [
-    ...answers,
-    ...allOptions,
+    ...(isResults ? choices.map(b => ({ ...b, isResult: true })) : choices),
+    ...(isTask ? [] : steps),
     { is: 'reply', label: 'Reply', emphasis: hasDirectAnswer ? 'quiet' : 'primary', hotkey: ACTION_KEYS.type ?? null },
     ...explainButtons(ask.id, row.remoteActions, ask.feedback),
     ...goToSession,
@@ -119,16 +159,27 @@ export function scopedAskButtons(row: ScopedAskRow, canGoToSession: boolean, isA
 }
 
 /**
+ * What a scoped ask's connector leads to, as `rowKeyPlan` says for a row of the session's own page. A dialog's and a
+ * permission prompt's answers, which a look offers only when it cannot show the session, sit among its plain buttons.
+ */
+export function scopedConnector(row: ScopedAskRow, isAllShown: boolean): Connector {
+  const { kind } = row.ask
+  return kind === 'question' || kind === 'task'
+    ? connectorOf(kind, shownOptions(scopedAskOptions(row), isAllShown).length)
+    : null
+}
+
+/**
  * What a question's tree draws for its answers, in the order `scopedAskButtons` gives them: each one's note, or null, and
  * whether they may share a line, as `rowKeyPlan` gives both for a row of the session's own page. Null for an ask with
- * no answers, and for a task, whose options stay among its buttons. `isAllShown` is as in `scopedAskButtons`.
+ * no answers, and for a task, whose results share lines on its connector. `isAllShown` is as in `scopedAskButtons`.
  */
 export function scopedAnswerTree(
   row: ScopedAskRow,
   isAllShown: boolean,
 ): { notes: (string | null)[]; answerRow: AnswerRow | null } | null {
   const options = shownOptions(scopedAskOptions(row), isAllShown)
-  if (row.ask.kind !== 'question' || options.length === 0) return null
+  if (scopedConnector(row, isAllShown) !== 'answers') return null
   const described = options.map(option => answerDescriptionOf(row.ask, option))
 
   return { notes: described.map(optionNote), answerRow: answerRowOf(described) }

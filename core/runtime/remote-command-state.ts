@@ -1,5 +1,6 @@
 import { isDoneNoticeDue, reopenOnFailure, reopenRefusedDone } from '../view/press-reducer'
 import { reopenItem } from '../domain/ledger-close'
+import { sliceHead } from '../domain/text'
 import type { Delivery, LastAction, RemoteCommandRecord, Session } from '../../types'
 
 /**
@@ -87,7 +88,7 @@ export function remoteCommandState(log: CommandLog, s: Session): CommandLog {
         delivery?.state === 'queued' ||
         delivery?.state === 'unconfirmed' ||
         (last.action === 'done' && !delivery && isDoneAwaited(s, row)))
-    const error = delivery?.state === 'failed' ? delivery.reason.slice(0, 256) : command.error
+    const error = delivery?.state === 'failed' ? sliceHead(delivery.reason, 256) : command.error
     const state = delivery?.state === 'failed' ? 'failed' : command.state
     if (
       deliveryId === command.deliveryId &&
@@ -223,7 +224,7 @@ export async function saveDeliveryOutcome(
           state: outcome.state === 'rejected' ? 'failed' : c.state,
           delivered,
           pendingDelivery: outcome.state !== 'rejected' && !delivered,
-          error: outcome.reason?.slice(0, 256) ?? c.error,
+          error: outcome.reason === undefined ? c.error : sliceHead(outcome.reason, 256),
         })
       }, log),
     )

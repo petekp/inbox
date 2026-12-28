@@ -1,4 +1,4 @@
-import type { Earlier, Item } from '../../types'
+import type { Item } from '../../types'
 import { RECORD_LIMITS } from './field-limits'
 import { cutLine } from './text'
 
@@ -16,18 +16,17 @@ export type AnswerIndex = {
 const K1 = 1.2
 const B = 0.75
 /**
- * The least share of the best score a question could reach that a match needs before the row or the `record` answer
- * shows it. docs/plans/repeated-questions.md gives the measurement it was set on.
+ * The least share of the best score a question could reach that a match needs before the `record` answer lists it. docs/plans/repeated-questions.md gives the measurement it was set on.
  */
 const RELATIVE_FLOOR = 0.21
 /**
- * The most characters of an earlier ask or answer an item keeps and a row draws: the `record` limit on an ask. An ask
- * and an answer can be longer, since a typed dialog answer and the ledger model's closing text have no limit, so a
- * longer one is cut at a word with an ellipsis, as `field-limits.ts` refuses a longer `record` field and shows why.
+ * The most characters of an earlier ask or answer the `record` answer lists: the `record` limit on an ask. An ask and
+ * an answer can be longer, since a typed dialog answer and the ledger model's closing text have no limit, so a longer
+ * one is cut at a word with an ellipsis.
  */
 const EARLIER_TEXT_CHARS = RECORD_LIMITS.ask
 
-/** `text` as an item keeps it, and as an earlier answer is compared with a repeat of it. */
+/** `text` as the `record` answer lists it, and as an earlier answer is compared with a repeat of it. */
 export const shortText = (text: string) => cutLine(text.trim(), t => t.length <= EARLIER_TEXT_CHARS)
 
 const STOP_WORDS = new Set(
@@ -132,29 +131,6 @@ export function rankedEarlier(
     .slice(0, top)
 }
 
-/** The best of `rankedEarlier`, or null when none reaches the floor. */
-export function bestEarlier(
-  index: AnswerIndex,
-  question: Pick<Item, 'ask' | 'options'>,
-  skip: string,
-): { doc: AnswerDoc; score: number } | null {
-  return rankedEarlier(index, question, skip, 1)[0] ?? null
-}
-
-/** The match as an item keeps it. */
-export function earlierOf(match: { doc: AnswerDoc; score: number }, isShown: boolean): Earlier {
-  const { doc } = match
-
-  return {
-    ask: shortText(doc.ask),
-    answer: shortText(doc.answer),
-    at: doc.at,
-    repo: doc.repo,
-    score: Math.round(match.score * 1000) / 1000,
-    isShown,
-  }
-}
-
 const DAY_MS = 24 * 60 * 60_000
 
 export function agoText(ms: number): string {
@@ -165,26 +141,4 @@ export function agoText(ms: number): string {
   const days = Math.round(ms / DAY_MS)
 
   return days === 1 ? 'yesterday' : `${days} days ago`
-}
-
-/**
- * The open row's line about its earlier answer, as "You answered Flick 3 days ago, in glasses-app, to "Which gesture
- * should clear a glance?"". A look draws `answer` as it draws an option's label, and the rest muted.
- */
-export type EarlierLine = { lead: string; answer: string; rest: string }
-
-export function earlierLineOf(earlier: Earlier | undefined, now: number): EarlierLine | null {
-  if (!earlier?.isShown) return null
-  const where = earlier.repo ? `, in ${earlier.repo},` : ''
-
-  return {
-    lead: 'You answered ',
-    answer: shortText(earlier.answer),
-    rest: ` ${agoText(now - earlier.at)}${where} to “${shortText(earlier.ask)}”`,
-  }
-}
-
-/** The line as one string, for a look that draws it in one tone. */
-export function earlierLineText(line: EarlierLine): string {
-  return `${line.lead}${line.answer}${line.rest}`
 }

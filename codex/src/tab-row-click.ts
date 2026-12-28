@@ -12,7 +12,7 @@ export function isByControl({ clientX: x, clientY: y }: MouseEvent, row: Element
   return Array.from(row.querySelectorAll('button:not(.line, .link), textarea')).some(control => {
     const r = control.getBoundingClientRect()
     if (r.width === 0 || control.closest('[inert]')) return false
-    const reachY = control.closest('.option-button') ? ANSWER_REACH_PT : CONTROL_REACH_PT
+    const reachY = control.closest('[data-part="answer"]') ? ANSWER_REACH_PT : CONTROL_REACH_PT
     const isBeside = x >= r.left - CONTROL_REACH_PT && x <= r.right + CONTROL_REACH_PT
 
     return isBeside && y >= r.top - reachY && y <= r.bottom + reachY

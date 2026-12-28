@@ -5,7 +5,6 @@ import { noteShown } from './held-clients'
 import { linksTree, type LinksProps } from './links-client'
 import type { PaneClient } from './pane-context'
 import { DESKTOP_CELL_PT, DESKTOP_FRAME_BORDER_CELLS, DESKTOP_PILL_PAD_CELLS, FRAME_INSET_PT } from './pane-sizes'
-import { parentTree, type ParentProps } from './parent-client'
 import { rowTree, type RowProps } from './row-client'
 import { titleTree, type TitleProps } from './title-client'
 
@@ -80,22 +79,5 @@ export function linksClient(elements: Elements, key: string, props: LinksProps) 
     <elements.Client key={key} module="./links-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
     () =>
       linksTree(props, { Box, Text }, { hover: null, pressed: null }, props.fallbackColumns, inPaneUnits(props.fill)),
-  )
-}
-
-/** A Status parent's name line, which folds the parent's rows or opens them on a click. */
-export function parentClient(elements: Elements, key: string, props: ParentProps) {
-  const isNew = isClientNew(key)
-  const { Box, Text } = elements
-
-  return (
-    <Box key={`${key}-pad`} marginLeft={-props.pad} marginRight={-props.pad}>
-      {withCopy(
-        Box,
-        isNew,
-        <elements.Client key={key} module="./parent-client.tsx" width="100%" props={{ ...props, isOverCopy: isNew }} />,
-        () => parentTree(props, { Box, Text }, AT_REST, inPaneUnits(props.fill)),
-      )}
-    </Box>
   )
 }

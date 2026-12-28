@@ -1,4 +1,4 @@
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import type { Timer } from 'claude-code'
 import type { Dialog, Session, SessionStatus } from '../../types'
 import type { Run } from '../../core/domain/gh'
@@ -14,6 +14,7 @@ import {
 } from '../../core/remote/herdr'
 import type { HerdrAgent, HerdrTarget } from '../../core/remote/herdr'
 import { homeFolder, joinPath } from '../../core/domain/local-paths'
+import { publishedDialog } from '../../core/remote/herdr-envelope'
 import type { EnvelopeSource } from '../../core/remote/herdr-envelope'
 import { PRESS_LABEL } from '../../core/remote/herdr-labels'
 import {
@@ -290,7 +291,7 @@ export async function publishToHerdr(
             receipts,
             viewers,
             remoteProtocol: 2,
-            remoteActions: REMOTE_ACTIONS,
+            remoteActions: RESUMING_REMOTE_ACTIONS,
             remoteHistoryAfter,
             host: 'claude-code',
             agent: CLAUDE_CODE.agent,
@@ -302,7 +303,7 @@ export async function publishToHerdr(
             isReadFailed: isUnread,
             isSendHeld,
             isNotTakingPresses: isNotTakingPresses(read.pressesReadAt, now),
-            ...(dialogs[0] && { openDialog: dialogs[0].kind, openDialogText: dialogs[0].text }),
+            ...publishedDialog(dialogs[0]),
             ...(mod.version ? { version: mod.version, isNextBuild: mod.isNextBuild } : {}),
           },
           session,

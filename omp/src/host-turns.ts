@@ -15,10 +15,12 @@ import {
   cutOffTurn,
 } from '../../core/runtime/session-turns'
 import { needsUpdate, statusChanged } from '../../core/runtime/session-status'
-import { childrenCutOff, delegatesSettled } from '../../core/domain/children'
+import { delegatesSettled } from '../../core/domain/children'
 import { runUpdates } from '../../core/runtime/session-host'
 import { wakeAfterSettle } from '../../core/runtime/host-press'
-import { withQueueLost } from '../../core/runtime/session-presses'
+import { turnSeen } from '../../core/runtime/session-presence'
+import { OWN_PROCESS } from './own-process'
+import { queueRecovery, turnCutOff } from './turn-recovery'
 import { addsTabPr } from '../../core/runtime/host-prs'
 import { turnReply } from '../../core/domain/text'
 import { readState } from './state'
@@ -28,7 +30,6 @@ import { markArrived } from '../../core/runtime/remote-command-state'
 import { OMP } from './texts'
 import { isDismissedAsk } from './tool-calls'
 import { isRunContinuing, isUnattended, sessionIdOf, sessionOwner } from './host-context'
-import { keptUi } from './host-panel'
 import type { HostContext, OmpContext } from './host-context'
 import type { SessionCalls } from './host-sessions'
 import { lastAssistant, stopOf, textOfBlocks, userText } from './omp-messages'
@@ -45,6 +46,8 @@ export const MESSAGE_TYPE = 'inbox'
 function placedAt<S extends OmpState>(s: S, cwd: string, git: GitPlace): S {
   return placed(s.place?.folder === cwd ? s : { ...s, place: null }, cwd, git)
 }
+
+const begun = (s: OmpState, at: number) => turnSeen(turnStarted(s, at), OWN_PROCESS, at)
 
 export function turnHandlers(
   context: HostContext,
@@ -121,7 +124,8 @@ export function turnHandlers(
     const delegate = await context.delegate(id).catch(() => DELEGATE_UNREAD)
     const isTyped = typedIds.has(id)
     const written = await change(id, s => {
-      const before = finishedReply === null ? s : turnStarted(endedTurn(id, s, finishedReply, at, { hostTasks }), at)
+      const before =
+        finishedReply === null ? s : begun(endedTurn(id, s, finishedReply, at, { hostTasks, how: 'finished' }), at)
       const r = notePrompt(OMP, before, text, openPanels.has(id), delegate, isTyped)
       notes = r.notes
       arrival = r.sentBy?.deliveryId
@@ -151,7 +155,6 @@ export function turnHandlers(
 
   const start = async (ctx: OmpContext, parentFile?: string) => {
     if (isUnattended(ctx)) return dropTools()
-    // No turn runs as a session starts, so a running turn saved here was cut off by a process that ended.
     const id = sessionIdOf(ctx)
     const isFirstStart = !startedIds.has(id)
     context.presses.stop()
@@ -169,21 +172,9 @@ export function turnHandlers(
     const abandoned = running !== id ? running : null
     if (abandoned !== null) context.openDialogs.delete(abandoned)
     reportCounts(id, left === id ? undefined : left)
-    // omp keeps its queue in its process, so what an ended process was sending or had queued may never arrive.
     const saved = await readState(dir, id).catch(() => null)
-    const needsRecovery =
-      isFirstStart &&
-      saved &&
-      (saved.shownSince !== null ||
-        saved.ledger.overview?.look ||
-        saved.sent.some(x => x.phase === 'attempting') ||
-        Object.values(saved.lastActions).some(a => a.delivery?.state === 'queued'))
-    if (needsRecovery)
-      await change(id, s => {
-        const lost = withQueueLost(s)
-        const stopped = statusChanged(lost, o => (o?.look ? { ...o, look: null } : o))
-        return { ...stopped, ...keptUi(s.ui), shownSince: null }
-      }).catch(() => undefined)
+    const recovery = isFirstStart && saved ? queueRecovery(saved) : null
+    if (recovery) await change(id, recovery).catch(() => undefined)
     if (!isCurrent()) return
     await continueFork(ctx, parentFile).catch(() => undefined)
     if (!isCurrent()) return
@@ -200,12 +191,8 @@ export function turnHandlers(
       if (agentTexts?.id === abandoned) agentTexts = null
       await change(abandoned, s => cutOffTurn(s, deps.now())).catch(() => undefined)
     }
-    // Subagents run in this process, so the ones a saved session lists running ended with the process that ran them.
-    const isCutOff = saved?.presence.isTurnRunning || saved?.ledger.overview?.children.some(c => c.endedAt === null)
-    if (isCutOff)
-      await change(id, s => statusChanged(cutOffTurn(s, deps.now()), o => childrenCutOff(o, deps.now()))).catch(
-        () => undefined,
-      )
+    const cutOff = saved && (await turnCutOff(saved, deps.now))
+    if (cutOff) await change(id, cutOff).catch(() => undefined)
     if (!isCurrent()) return
     prepare(ctx)
     showBand(ctx)
@@ -278,11 +265,11 @@ export function turnHandlers(
 
   // omp fires `input` with source `interactive` only for what the person submits in its editor. `sendUserMessage`,
   // which a press sends with, fires no `input` event.
-  const onInput = async (event: { source: string }, ctx: OmpContext) => {
+  const onInput = async (event: { source: string; text: string }, ctx: OmpContext) => {
     if (isUnattended(ctx) || event.source !== 'interactive') return
     const at = deps.now()
     typedIds.add(sessionIdOf(ctx))
-    await change(sessionIdOf(ctx), s => messageTyped(s, at)).catch(() => undefined)
+    await change(sessionIdOf(ctx), s => messageTyped(s, at, event.text)).catch(() => undefined)
   }
 
   // Not before_agent_start, which can run twice for one prompt and does not run for a queued message.
@@ -298,7 +285,7 @@ export function turnHandlers(
     const isPrompted = prompted === id
     prompted = null
     const startedAt = deps.now()
-    await change(id, s => turnStarted(isPrompted ? s : startTurn(s), startedAt)).catch(() => undefined)
+    await change(id, s => begun(isPrompted ? s : startTurn(s), startedAt)).catch(() => undefined)
   }
 
   const onTurnStart = async (_event: unknown, ctx: OmpContext) => {
@@ -382,33 +369,26 @@ export function turnHandlers(
     const reply = stop === null ? turnReply(texts, last ? textOfBlocks(last.content) : '') : ''
     // Escape on the ask dialog aborts the turn, so it ends with no reply text.
     const isDialogDismissed = event.messages.some(isDismissedAsk)
-    // Herdr and git are asked outside the change: each run can last its whole timeout, and the session's changes run
-    // one at a time.
-    const [inHerdr, git] = await Promise.all([
-      readState(dir, id)
-        .catch(() => null)
-        .then(saved => delegatesInHerdr(saved?.ledger.overview ?? null, run, deps.herdrTarget)),
-      gitPlaceIn(run, cwd),
-    ])
     const endedAt = deps.now()
     let addsPr = false
-    let isCleared = false
+    const isCleared = () => (clears.get(id) ?? 0) !== clearsAtEnd
+    // Saved before Herdr and git are asked: the person can quit meanwhile, and an open turn reads as cut off.
     const written = await change(id, s => {
-      isCleared = (clears.get(id) ?? 0) !== clearsAtEnd
-      if (isCleared) return s
+      if (isCleared()) return s
       const taken =
         editorAtEnd !== null
           ? withdrawnSends(s, editorAtEnd, host.commands)
           : { state: s, editorText: null, report: undefined }
       reportWithdrawal = taken.report
       remaining = taken.editorText
-      const ended = endedTurn(id, taken.state, reply, endedAt, { hostTasks, queuesEmptyReply: isDialogDismissed })
+      const queuesEmptyReply = isDialogDismissed
+      const how = last?.stopReason === 'aborted' ? 'cancelled' : stop === null ? 'finished' : 'failed'
+      const ended = endedTurn(id, taken.state, reply, endedAt, { hostTasks, queuesEmptyReply, how })
       addsPr = addsTabPr(s, ended)
-      const settled = inHerdr ? statusChanged(ended, o => delegatesSettled(o, inHerdr, endedAt)) : ended
 
-      return { ...placedAt(settled, cwd, git), stop }
+      return { ...ended, stop }
     }).catch(() => null)
-    if (!written || isCleared) return
+    if (!written || isCleared()) return
     await reportWithdrawal?.()
     const sameSession = isCurrent()
     if (
@@ -419,9 +399,20 @@ export function turnHandlers(
       editor.ui.getEditorText() === editorAtEnd
     )
       editor.ui.setEditorText(remaining)
+    // Asked outside the change: each run can last its whole timeout, and the session's changes run one at a time.
+    const [inHerdr, git] = await Promise.all([
+      delegatesInHerdr(written.ledger.overview, run, deps.herdrTarget),
+      gitPlaceIn(run, cwd),
+    ])
+    await change(id, s => {
+      if (isCleared()) return s
+      const settled = inHerdr ? statusChanged(s, o => delegatesSettled(o, inHerdr, endedAt)) : s
+      return placedAt(settled, cwd, git)
+    }).catch(() => null)
+    if (isCleared()) return
     if (addsPr) host.fetchPrsInBackground()
     if (needsUpdate(written)) deps.background(runUpdates(updateHost))
-    if (sameSession) deps.background(wakeAfterSettle(host))
+    if (isCurrent()) deps.background(wakeAfterSettle(host))
   }
 
   /**

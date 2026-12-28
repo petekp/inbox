@@ -21,7 +21,7 @@ test('a stop and an open permission prompt lead the sidebar line until they clea
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await openPermissionDialog($, 'u1', { command: 'git push', description: 'Push main to origin' })
   await clock.settle()
-  expect(sidebarLines().at(-1)).toBe('Allow push main to origin?')
+  expect(sidebarLines().at(-1)).toBe('Allow: push main to origin?')
   await $.tool.call({
     tool: 'Bash',
     command: 'git push',
@@ -194,6 +194,35 @@ test('a turn an API error ended shows its stop from the error text in the transc
   expect(await band.find({ text: /the API is limiting requests/ })).toBeDefined()
 })
 
+test('a stop does not come back when the next turn starts before its transcript is read', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  const band = await $.ui.mount({ plugin: 'inbox', surface: 'terminal', ...BAND })
+  const isStopShown = async () => (await band.find({ text: /Stopped|Resume after/ })) !== undefined
+  let release: () => void = () => undefined
+  w.messagesHold = new Promise<void>(resolve => (release = resolve))
+  w.transcriptRows = [
+    { role: 'assistant', text: "You've hit your limit · resets 7:33pm (America/Los_Angeles)", toolUses: [] },
+  ]
+
+  await $.turn.start({ text: 'go', turnId: 't1' })
+  const ending = $.turn.complete({ answer: '', durationMs: 5, isAborted: false, turnId: 't1', reason: 'error' })
+  await clock.settle()
+  expect(await isStopShown()).toBe(true)
+
+  await clock.advance(1_000)
+  await $.turn.start({ text: 'go on', turnId: 't2' })
+  release()
+  await ending
+  await clock.settle()
+  expect(await isStopShown()).toBe(false)
+
+  await $.turn.complete({ answer: 'Done.', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' })
+  await clock.settle()
+  expect(await isStopShown()).toBe(false)
+})
+
 test('while a permission prompt is open, the band says Claude waits and the Asks tab lists the prompt, then Nothing needed once it clears', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
@@ -206,13 +235,13 @@ test('while a permission prompt is open, the band says Claude waits and the Asks
   await clock.settle()
   for (const band of [terminalBand, desktopBand])
     expect(await band.find({ text: /^Claude is waiting for your permission$/ })).toBeDefined()
-  expect(await pane.find({ text: /Allow git push\?/ })).toBeDefined()
-  expect(await pane.find({ text: /Allow or deny it in Claude's dialog\./ })).toBeDefined()
+  expect(await pane.find({ text: /Allow Claude to run git push\?/ })).toBeDefined()
+  expect(await pane.find({ text: /^Answer in Claude's dialog\.$/ })).toBeDefined()
   for (const drawn of [pane, terminalBand, desktopBand])
     expect(await drawn.find({ text: /^Nothing needed$/ })).toBeUndefined()
   await $.tool.call({ tool: 'Bash', command: 'git push', tool_use_id: 'u1' } as never)
   await clock.settle()
-  expect(await pane.find({ text: /Allow git push\?/ })).toBeUndefined()
+  expect(await pane.find({ text: /Allow Claude to run git push\?/ })).toBeUndefined()
   for (const drawn of [pane, terminalBand, desktopBand]) {
     expect(await drawn.find({ text: /^Claude is waiting for your permission$/ })).toBeUndefined()
     expect(await drawn.find({ text: /^Nothing needed$/ })).toBeDefined()
@@ -230,7 +259,7 @@ test('while a permission prompt is open and a row waits, the band keeps its coun
   await openPermissionDialog($, 'u1', { command: 'git push' })
   await clock.settle()
   const texts = (await pane.findAll({ type: 'Text' })).map(t => t.text ?? '')
-  const promptAt = texts.findIndex(t => /Allow git push\?/.test(t))
+  const promptAt = texts.findIndex(t => /Allow Claude to run git push\?/.test(t))
   expect(promptAt).toBeGreaterThanOrEqual(0)
   expect(promptAt).toBeLessThan(texts.findIndex(t => /Sign in to npm/.test(t)))
   expect((await pane.findAll({ type: 'Button' })).some(b => /^done-/.test(b.key ?? ''))).toBe(true)

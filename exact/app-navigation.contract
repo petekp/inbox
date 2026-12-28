@@ -1,4 +1,4 @@
-use Place, placeFor, sessionName, sessionPath, sessionTab, settledRows, draftFor, CollapseEntry from "./model.contract"
+use Place, placeFor, sessionName, sessionPath, sessionTab, settledRows, hasOpenRow, draftFor, replyFieldId, CollapseEntry from "./model.contract"
 
 members App
   action restoreListLayout
@@ -50,13 +50,17 @@ members App
     scrollOwner = ""
     restoreRevision = restoreRevision + 1
     navigationRevision = navigationRevision + 1
+  derive isListReady = listReady and navigationLoaded and current(directory) and (wideWeb or inSessions)
   action keepListPlace
+    if isListReady
+      measureList()
+      navigationRevision = navigationRevision + 1
+  action measureList
     let port = frame(wideWeb ? "rail-list" : "sessions-list")
     let content = frame(wideWeb ? "rail-list-page" : "sessions-list-page")
     let isMeasured = not port.unavailable and not port.provisional and not content.unavailable and not content.provisional
-    if isMeasured and listReady and navigationLoaded and current(directory) and (wideWeb or inSessions)
+    if isMeasured and isListReady
       listTop = max(0, port.y - content.y)
-      navigationRevision = navigationRevision + 1
   action searchSessions(value: string)
     search = value
     listTop = 0
@@ -71,13 +75,13 @@ members App
     restoreRevision = restoreRevision + 1
     pickingSession = true
   action closeSessions
-    keepListPlace()
+    measureList()
     pickingSession = false
     navigationRevision = navigationRevision + 1
   action toggleSessions
-    keepListPlace()
     keepPlace(places)
     if inSessions
+      measureList()
       pickingSession = false
     else
       helpShown = false
@@ -87,20 +91,18 @@ members App
       restoreRevision = restoreRevision + 1
       pickingSession = true
   action pick(tab: string)
-    keepListPlace()
+    measureList()
     helpShown = false
     revealId = ""
-    if not wideWeb
-      listRestore = listTop
-    scrollOwner = ""
     restoreRevision = restoreRevision + 1
-    if tab == "sessions" or selectedSession == ""
+    if selectedSession == ""
       keepPlace(places)
       pickingSession = true
     else
       pickingSession = false
       keepPlace(places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=tab)]))
       nav = replace(select(nav, tab), sessionPath(tab, selectedSession))
+    scrollOwner = ""
   action toggle(id: string, captured: string)
     foldError = ""
     interaction = interaction + 1
@@ -108,6 +110,8 @@ members App
     let canKeep = isClosing and captured != ""
     let value = isClosing and not canKeep ? "closed" : id
     let collapsed = canKeep ? effectiveCollapsed.filter(x => x != id).concat([id]) : effectiveCollapsed.filter(x => x != id)
+    if not isClosing
+      revealOpened(nav.tab, id)
     let records = activePlace.collapses.filter(entry => entry.id != id)
     let kept = canKeep ? records.concat([CollapseEntry(id=id, value=captured)]) : records
     let nextReply = isClosing and activeDraft.row == id ? "" : replyId
@@ -120,7 +124,7 @@ members App
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, folds=activePlace.folds.includes(id) ? activePlace.folds.filter(x => x != id) : activePlace.folds.concat([id]))])
     navigationRevision = navigationRevision + 1
   action selectSession(id: string)
-    keepListPlace()
+    measureList()
     helpShown = false
     revealId = ""
     pickingSession = false
@@ -148,6 +152,8 @@ members App
     apartReply = matchingInbox and settledRows(inbox).includes(saved.row) ? id : ""
     keepPlace(places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=tab, reply=id, collapsed=activePlace.collapsed.filter(x => x != saved.row), asksExpanded=tab == "asks" ? saved.row : activePlace.asksExpanded, findsExpanded=tab == "findings" ? saved.row : activePlace.findsExpanded)]))
     nav = open(nav, sessionPath(tab, selectedSession))
+    let isApart = saved.row == "goal" or not matchingInbox or not hasOpenRow(inbox, saved.row)
+    focus(replyFieldId(isApart, tab))
   action restoreScroll
     let place = nav.tab == "status" ? activePlace.statusTop : nav.tab == "findings" ? activePlace.findsTop : nav.tab == "prs" ? activePlace.prsTop : activePlace.asksTop
     restoredTop = place

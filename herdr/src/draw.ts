@@ -12,7 +12,7 @@ import {
   waitingCount,
 } from '../../core/view/rows'
 import { rowKeyPlan, rowPlanWarning } from '../../core/view/action-plan'
-import type { RowKeyPlan, RowWait } from '../../core/view/action-plan'
+import type { PlannedKey, RowKeyPlan, RowWait } from '../../core/view/action-plan'
 import { localEffects } from '../../core/domain/help-steps'
 import { bannerOf, tabBarBanners } from '../../core/view/banners'
 import { HOOKS_TRUST_TEXT } from '../../core/view/hooks-trust'
@@ -24,27 +24,26 @@ import type { StopScreen } from './draw-stop'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab, readingSessionsText, type NextTab } from '../../core/view/empty-tab'
 import { feedbackTone, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
-import { earlierLineText } from '../../core/domain/earlier-answers'
+import { coordinatorSteps } from '../../core/view/session-view'
 import type { SessionView } from '../../core/view/session-view'
 import { shownGroups } from '../../core/view/shown-groups'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
 import { isDrawnInPlace } from '../../core/view/timing'
 import { footerError } from '../../core/view/view'
-import type { Child, PressKind } from '../../types'
-import { answerLines, sideBySideOf } from './answer-lines'
-import { button, emptyBlock, sessionButtons, spansOf } from './blocks'
+import type { PressKind, Session } from '../../types'
+import { answerLines, resultsLine, sideBySideOf } from './answer-lines'
+import { button, commandLine, emptyBlock, sessionButtons, spansOf } from './blocks'
 import type { Block, BodyLine, Button, Does, Field, RowBlock } from './blocks'
 import { outsideOf, prTabBlocks } from './draw-prs'
-import { runPrs, type CoordinatorRows } from './draw-coordinator'
+import { runPrs, teamUnder, type CoordinatorRows } from './draw-coordinator'
 import type { NextRows } from './draw-next-row'
-import { coordinatorStatus, withRunSessions } from './draw-run-sessions'
 import { ASK_GROUPS, FIND_GROUPS, groupHeading, openCount } from './row-groups'
 import type { GroupKind } from './row-groups'
 import { prRowWaits } from '../../core/view/pr-rows'
 import { openPrViews } from '../../core/view/pr-views'
 import { markOf, settledRowBlock } from './draw-settled'
-import { statusBlocks } from './draw-status'
+import { stepsBlocks } from './draw-steps'
 import { GOAL_KEYS_ID, goalSubmitLabel } from '../../core/view/status-keys'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 
@@ -77,6 +76,8 @@ export type LookScreen = {
   isSendHeld: boolean
   /** The turn's stop, which the Asks tab draws at its top, or null while the session runs or has not stopped. */
   stop: StopScreen | null
+  /** Whether the session stopped where Resume can continue, on a host that takes that press from the look. */
+  canContinue: boolean
   /** The banner under the tabs while the session is not signed in, or null. */
   signIn: BannerView | null
   /** Why Codex does not run the inbox's hooks, from the published file, or null when it runs them or did not say. */
@@ -85,8 +86,8 @@ export type LookScreen = {
   pressNote: { text: string; isError: boolean } | null
   /** The session's host stopped reading its presses, which every tab says at its top, or null. */
   pressReading: PressReadingScreen | null
-  /** The helpers the session's Status can list, from the published file. */
-  helpers: readonly Child[]
+  /** The session as its host published it, which a coordinator's Status is built from again. */
+  session: Session
   /** What the sessions it runs add to each tab, or null for a session that runs none. */
   under: CoordinatorRows | null
   /** The row of the next session that needs the person, or null on a tab that draws none. */
@@ -102,8 +103,12 @@ function rowDoes(row: RowView, press: RowPress, kind: PressKind, agent: string):
   return { is: 'press', press, effects, kind }
 }
 
-/** The row's buttons in the plan's order: its options, which the tree draws, then its keys, then its follow-ups. */
-function rowButtons(row: RowView, { options, keys, more, sessionKey }: RowKeyPlan, agent: string): Button[] {
+/**
+ * The row's buttons in the plan's order: its options or its results, which the connector leads to, then its keys, then
+ * its follow-ups.
+ */
+function rowButtons(row: RowView, plan: RowKeyPlan, agent: string): Button[] {
+  const { options, results, keys, more, sessionKey } = plan
   const answers = options.map((o, n): Button => ({
     ...button(
       `${row.id} ${n}`,
@@ -117,23 +122,26 @@ function rowButtons(row: RowView, { options, keys, more, sessionKey }: RowKeyPla
     ...(o.action.isPrimary ? { unmarkedLabel: o.action.label } : {}),
   }))
 
+  const keyButton = (k: PlannedKey, n: number): Button => {
+    const id = `${row.id} ${options.length + n}`
+    if (k.slot === 'allOptions') return button(id, k.label, k.emphasis, { is: 'view', change: { showOptions: row.id } })
+    if (k.slot === 'retry') return button(id, k.label, k.emphasis, rowDoes(row, k.press, k.kind, agent))
+    const { action } = k
+    const does = rowDoes(row, action.press, action.kind, agent)
+
+    return {
+      ...button(id, actionLabel(action), action.emphasis, does, k.hotkey ?? null),
+      isOut: action.isOut,
+      ...(action.isFollowUp ? { isFollowUp: true as const } : {}),
+      ...(action.icon === 'open' ? { isOpening: true as const } : {}),
+    }
+  }
+
   return [
     ...answers,
+    ...results.map((k, n): Button => ({ ...keyButton(k, n), isOption: true })),
     ...sessionButtons(row.id, sessionKey),
-    ...[...keys, ...more].map((k, n): Button => {
-      const id = `${row.id} ${options.length + n}`
-      if (k.slot === 'allOptions')
-        return button(id, k.label, k.emphasis, { is: 'view', change: { showOptions: row.id } })
-      if (k.slot === 'retry') return button(id, k.label, k.emphasis, rowDoes(row, k.press, k.kind, agent))
-      const { action } = k
-      const does = rowDoes(row, action.press, action.kind, agent)
-
-      return {
-        ...button(id, actionLabel(action), action.emphasis, does, k.hotkey ?? null),
-        isOut: action.isOut,
-        ...(action.isFollowUp ? { isFollowUp: true as const } : {}),
-      }
-    }),
+    ...[...keys, ...more].map((k, n) => keyButton(k, results.length + n)),
   ]
 }
 
@@ -152,15 +160,15 @@ function fieldOf(rowId: string, isDiscard: boolean, send: string = ROW_COPY.send
 
 function rowBody(row: RowView, answers: BodyLine[]): BodyLine[] {
   const lines: BodyLine[] = [
+    ...(row.commandLine ? [commandLine(row.commandLine)] : []),
     { part: 'holdsUp', text: row.holdsUpLine ?? '', tone: 'muted' },
     { part: 'context', text: row.contextLine ?? '', tone: 'muted' },
-    { part: 'earlier', text: row.earlierLine ? earlierLineText(row.earlierLine) : '', tone: 'muted' },
     { part: 'detail', text: row.detail ?? '', ...spansOf(row.detail ?? ''), tone: null },
     { part: 'file', text: row.fileName ? `${ROW_COPY.relevantFile}${row.fileName}` : '', tone: 'muted' },
     ...answers,
   ]
 
-  return lines.filter(l => l.text || l.lead || l.optionId)
+  return lines.filter(l => l.text || l.lead || l.optionIds)
 }
 
 /** How long ago the row's press was made, once it has an age, else how long ago the row arrived. */
@@ -203,7 +211,8 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
     isSelectable: true,
     isSelected,
     ...(isCollapsed && { isCollapsed }),
-    body: plan ? rowBody(row, answerLines(answers)) : [],
+    body: plan ? rowBody(row, plan.results.length > 0 ? [resultsLine(buttons)] : answerLines(answers)) : [],
+    ...(plan?.connector ? { connector: plan.connector } : {}),
     ...(plan ? sideBySideOf(answers, plan.answerRow) : {}),
     buttons: isTyping ? buttons.filter(b => b.isOption) : buttons,
     field: isOpen && isTyping ? fieldOf(row.id, fieldExit(row) === 'discard') : null,
@@ -268,7 +277,7 @@ function rowTabBlocks(screen: LookScreen, ui: LookUi, tab: 'needsYou' | 'finding
   const { under, next } = screen
   const top = tab === 'needsYou' ? [...stopBlocks(screen.stop, screen.now), ...(under?.top ?? [])] : []
   const shown = shownGroups(groups, g => g.rows.length + (under?.groups[g.kind] ?? []).length)
-  const unreadSessions = under?.unreadSessions ?? 0
+  const unreadSessions = under?.page.unreadSessions ?? 0
   const empty = emptyTab(screen.view, {
     tab,
     agent: screen.agent,
@@ -298,8 +307,8 @@ export type TabCell = { id: ShownTab; label: string; symbol: string; badge: stri
 export function tabCells(view: SessionView | null, under: CoordinatorRows | null, tab: ShownTab): TabCell[] {
   const ownRefs = view?.prs.drawn.map(d => d.pr.ref) ?? []
   const counts = {
-    needsYou: (view?.needsYou.count ?? 0) + (under?.counts.needsYou ?? 0),
-    findings: (view?.findings.count ?? 0) + (under?.counts.findings ?? 0),
+    needsYou: (view?.needsYou.count ?? 0) + (under?.page.counts.needsYou ?? 0),
+    findings: (view?.findings.count ?? 0) + (under?.page.counts.findings ?? 0),
     prs: (view?.prs.count ?? 0) + runPrs(under, ownRefs).filter(pr => pr.needsYou).length,
   }
 
@@ -325,20 +334,27 @@ export function tabBlocks(screen: LookScreen, ui: LookUi): Block[] {
   return [...pressReadingBlocks(screen.pressReading), ...(screen.under?.notices ?? []), ...tabListBlocks(screen, ui)]
 }
 
+/** The session's view, whose steps on a coordinator's page take in what the sessions it runs hold. */
+function withTeamSteps({ view, session, now, under }: LookScreen): SessionView {
+  if (under === null) return view
+  const team = teamUnder(under, session.ledger.overview?.children ?? [])
+
+  return { ...view, steps: coordinatorSteps(view, session, now, team) }
+}
+
 function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
   if (ui.tab === 'overview') {
+    const shown = withTeamSteps(screen)
     const goalField =
       ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null
-    const { under } = screen
-    const view = under === null ? screen.view : coordinatorStatus(screen.view, screen.helpers, under)
-    const own = statusBlocks(view, {
-      isUnfolded: id => ui.statusUnfolded.includes(id),
-      isCollapsed: id => screen.view.collapsed.includes(id),
+    const unread = screen.under?.page.unreadSessions ?? 0
+    const page = stepsBlocks(shown, {
+      isUnfolded: (id: string) => ui.statusUnfolded.includes(id),
       goalField,
-      hasMoreUnder: (under?.sessions.length ?? 0) > 0,
+      canContinue: screen.canContinue,
     })
 
-    return under === null ? own : withRunSessions(own, view, screen.helpers, under)
+    return unread > 0 ? [...page, readingNote(unread)] : page
   }
   if (ui.tab === 'prs') return prTabBlocks(screen, ui)
 

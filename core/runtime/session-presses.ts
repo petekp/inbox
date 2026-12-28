@@ -1,4 +1,4 @@
-import { isResumable, isResumeRequested, RESUME_TEXT } from '../view/banners'
+import { isResumeRequested, resumableStop, RESUME_TEXT } from '../view/banners'
 import { settledCollapses } from '../view/collapse'
 import { remoteHeldRows } from './remote-viewers'
 import type { SessionHost } from './session-host'
@@ -17,7 +17,7 @@ import { keptPrViews } from '../view/pr-views'
 import { sessionPrs } from '../domain/pr-fetch'
 import { withOrderStatuses } from '../view/pr-order'
 import type { Applied, PrPress } from '../view/pr-press'
-import { isUnconfirmedSendRunning } from '../domain/last-actions'
+import { isMessageOnItsWay } from '../domain/last-actions'
 import { actionId } from '../domain/press-labels'
 import {
   applyPress,
@@ -76,8 +76,8 @@ export function pressOn(
   localPressId?: string,
 ): Pressed | { stale: true } {
   if (p.action === 'resume') {
-    if (p.id !== 'session' || !s.stop || !isResumable(s.stop) || s.presence.isTurnRunning || isResumeRequested(s))
-      return { stale: true }
+    const canResume = resumableStop(s) !== null && !s.presence.isTurnRunning && !isResumeRequested(s)
+    if (p.id !== 'session' || !canResume) return { stale: true }
     return {
       ledger: s.ledger,
       lasts: {
@@ -337,8 +337,10 @@ export function withHolds<S extends Session>(s: S, holds: Holds): S {
 }
 
 /**
- * The rows a look still draws in place: the rows `heldRows` names or a saved draft is for, the rows closed or pressed since `shownSince`, the
- * rows whose message is still on its way, and the rows the live viewer leases in `viewers` hold.
+ * The rows whose closed records a save keeps. A look still draws some of them in place: the rows `heldRows` names or a
+ * saved draft is for, the rows closed or pressed since `shownSince`, and the rows the live viewer leases in `viewers`
+ * hold. The others are rows whose message is still on its way, and rows closed with Done that no message or inbox note
+ * has told the agent about.
  */
 export function rowsInPlace(
   s: Session,
@@ -352,9 +354,11 @@ export function rowsInPlace(
     ...pendingCommandRows(s),
   ])
   for (const [id, last] of Object.entries(s.lastActions)) {
-    const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isUnconfirmedSendRunning(last, s.sent)
+    const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isMessageOnItsWay(last, s)
     if (isSending || isShownSince(last.at, s.shownSince)) rows.add(id)
   }
+  const told = new Set(s.told.closed)
+  for (const c of s.ledger.closed) if (c.how === 'done' && !c.isSentToAgent && !told.has(c.id)) rows.add(c.id)
   if (s.shownSince !== null) {
     for (const records of [s.ledger.closed, s.ledger.closedFindings])
       for (const closed of records) if (isShownSince(closedAt(closed), s.shownSince)) rows.add(closed.id)

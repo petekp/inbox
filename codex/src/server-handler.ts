@@ -36,13 +36,6 @@ function devPageIn(dir: string): () => Promise<string | null> {
 }
 
 /**
- * `loadError` says why the loader could not
- * load a newer build of this module, while this one keeps running. `isPluginFolderGone` says the loader found no
- * installed copy of this module at all. A loader that is already running calls this signature, so a change to it
- * needs Codex restarted, and a loader from before `isPluginFolderGone` passes only the first two. `startUpdate` starts
- * an update outside this process; a loader from before it passes none, and a tab then opens without catching its chat up.
- */
-/**
  * Where the running handler keeps how to stop its press watcher and its watch on the saved sessions, so a reloaded
  * handler stops the ones before it. A handler from before keeps the watch's stop as `{ stop }`.
  */

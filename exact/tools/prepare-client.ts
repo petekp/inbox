@@ -1,16 +1,23 @@
 import { isGoalBarShown } from '../../core/view/goal-bar'
 import { isSteppedIn, ROW_PARTS } from '../../core/view/row-parts'
 import { ENTER_FADE_MS, LEAVE_FADE_MS, SLIDE_PX } from '../../core/view/row-motion'
+import { FIRST_LINE_END_PT, SCROLL_FADE_PT } from '../../core/view/scroll-fades'
+import { NEW_HOLD_MS, TINT_MS, TITLE_TINT } from '../../core/view/arrivals'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import {
   ANSWER_REACH_PT,
   CENTERED_MARK_LEFT_PT,
+  CONTROL_GAP_PT,
   CONTROL_REACH_PT,
+  FILL_INSET_PT,
+  FILL_PAD_X_PT,
+  FILL_RADIUS_PT,
   LINE_PT,
   MARK_PT,
   OPEN_ARM_GAP_PT,
   OPEN_TRUNK_TOP_PT,
   OPEN_TRUNK_X_PT,
+  PATH_MARK_CLEAR_PT,
   RESPONSE_GAP_PT,
   RESPONSE_ICON_PT,
   TEXT_PILL_PAD_X_PT,
@@ -103,6 +110,7 @@ export function buildForma(): string {
     `  ink.faint = ${lightDark(faintAtContrast(lightMuted, lightSelected, MIN_TEXT_CONTRAST), faintAtContrast(darkMuted, darkSelected, MIN_TEXT_CONTRAST))}`,
     `  ink.age = ${lightDark(fadedOver(lightMuted, lightBg, 0.9), fadedOver(darkMuted, darkBg, 0.85))}`,
     `  ink.on-primary = ${lightDark(lightBg, darkBg)}`,
+    `  ink.changed = ${lightDark(fadedOver(LIGHT_TONES.key, lightInk, TITLE_TINT), fadedOver(DARK_TONES.key, darkInk, TITLE_TINT))}`,
     ...toneTokens,
     ...bannerTokens,
     '',
@@ -110,7 +118,7 @@ export function buildForma(): string {
 }
 
 const TITLE_LEVEL_TEST = ([...ROW_PARTS, 'prText', 'from'] as const)
-  .filter(part => !isSteppedIn(part))
+  .filter(part => !isSteppedIn(part, 'answers'))
   .map(part => `part == "${part}"`)
   .join(' or ')
 
@@ -127,10 +135,20 @@ export async function prepareClient(): Promise<void> {
     'keyframes inboxLeave',
     '  to opacity=0',
     '',
+    'keyframes fadeIn',
+    '  from opacity=0',
+    '  to opacity=1',
+    '',
+    'keyframes changedFade',
+    '  from color="ink.changed"',
+    `  ${Math.round((NEW_HOLD_MS / TINT_MS) * 100)}% color="ink.changed"`,
+    '  to color="ink.primary"',
+    '',
     'keyframes runningPulse',
     '  50% opacity=0.3',
     '',
     `fn rowLayout(still: bool): string = still ? "none" : "${layout}"`,
+    `fn rowLayoutLasts(): number = ${HEIGHT_SPRING.response}`,
     `fn rowPanelFade(still: bool): string = still ? "none" : "opacity ${ENTER_FADE_MS}ms ease-out"`,
     `fn rowPanelEntry(still: bool, opening: bool): string = still or not opening ? "none" : "panelEnter ${ENTER_FADE_MS}ms ease-out"`,
     `fn rowBgFade(still: bool): string = still ? "none" : "background-color ${LEAVE_FADE_MS}ms ease-out"`,
@@ -139,11 +157,21 @@ export async function prepareClient(): Promise<void> {
     `fn rowSlide(hidden: bool): string = hidden ? "0px -${SLIDE_PX}px" : "0px 0px"`,
     `fn barSlide(still: bool): string = still ? "none" : "translate ${layout}, background-color ${layout}"`,
     'fn markPulse(still: bool, running: bool): string = still or not running ? "none" : "runningPulse 1800ms ease-in-out infinite"',
+    `fn changedTint(still: bool, tinted: bool): string = still or not tinted ? "none" : "changedFade ${TINT_MS}ms ease-in-out"`,
+    `fn tintLasts(): number = ${TINT_MS}`,
+    `fn trunkClear(): number = ${PATH_MARK_CLEAR_PT}`,
     `fn textPillInset(times: number): number = times * ${TEXT_PILL_PAD_X_PT}`,
+    `fn fillInset(times: number): number = times * ${FILL_INSET_PT}`,
+    `fn fillPad(): number = ${FILL_PAD_X_PT}`,
+    `fn fillRadius(): number = ${FILL_RADIUS_PT}`,
     `fn centeredMarkLeft(): number = ${CENTERED_MARK_LEFT_PT}`,
     `fn controlReach(): number = ${CONTROL_REACH_PT}`,
     `fn answerReach(): number = ${ANSWER_REACH_PT}`,
-    `fn partStep(part: string): number = ${TITLE_LEVEL_TEST} ? 0 : ${MARK_PT}`,
+    `fn partStep(part: string, connected: bool): number = not connected or ${TITLE_LEVEL_TEST} ? 0 : ${MARK_PT}`,
+    `fn controlGap(): number = ${CONTROL_GAP_PT}`,
+    `fn scrollFadeTop(): number = ${SCROLL_FADE_PT.top}`,
+    `fn scrollFadeBottom(): number = ${SCROLL_FADE_PT.bottom}`,
+    `fn firstLineEnd(): number = ${FIRST_LINE_END_PT}`,
     `fn openTrunk(): number = ${OPEN_TRUNK_X_PT}`,
     `fn openTrunkTop(): number = ${OPEN_TRUNK_TOP_PT}`,
     `fn openArmEnd(): number = ${MARK_PT - OPEN_ARM_GAP_PT}`,

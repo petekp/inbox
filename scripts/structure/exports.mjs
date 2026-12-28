@@ -101,22 +101,71 @@ function dynamicImportNames(call) {
   return names.includes(null) ? ['*'] : names
 }
 
+/**
+ * Value re-export barrels that intentionally re-export from another module (e.g. a bundle entry point).
+ * Type-only re-exports (`export type { ... } from '...'`) are always allowed.
+ */
+const REEXPORT_BARRELS = {
+  'codex/src/server-tools.ts': 'Server tool module facade re-exporting shared MCP tab helpers.',
+  'codex/src/state.ts': 'Codex state module facade re-exporting statePath from node-host/session-state.',
+  'codex/src/tab-status-steps.ts': 'Tab status motion facade re-exporting goal/status motion helpers.',
+  'core/view/row-motion.ts': 'Row motion facade re-exporting fade constants and helpers from row-fade.',
+  'evals/agent-cli.ts': 'Agent CLI facade re-exporting PROBE from probe-tools.',
+  'exact/bridge/commands.ts': 'Exact commands facade re-exporting pruneExpiredReceipts from receipt-store.',
+  'exact/bridge/receipt-store.ts': 'Receipt store facade re-exporting atomicWritePrivateFile and isFinalState.',
+  'exact/tools/client-rules.ts': 'prepare-client.ts bundles these functions for app.ts as client-shared.js.',
+  'hooks/pane/pane-sizes.ts': 'Pane sizes facade re-exporting DESKTOP_LINE_PT from core/view/layout.',
+  'node-host/session-state.ts': 'Session state facade re-exporting statePath from session-files.',
+  'omp/src/state.ts': 'omp state module facade re-exporting statePath from node-host/session-files.',
+}
+
 /** The names a file exports itself, and each module it takes names from: `'*'` for every name. */
 function scan(source) {
   const exported = []
   const uses = []
+  const valueReexports = []
+  const importedValueFrom = new Map()
   const use = (specifier, names) => {
     if (specifier && (ts.isStringLiteral(specifier) || ts.isNoSubstitutionTemplateLiteral(specifier)))
       uses.push({ from: specifier.text, names })
   }
   for (const statement of source.statements) {
+    if (ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier)) {
+      const clause = statement.importClause
+      if (clause && !clause.isTypeOnly) {
+        const mod = statement.moduleSpecifier.text
+        if (clause.name) importedValueFrom.set(clause.name.text, mod)
+        const nb = clause.namedBindings
+        if (nb && ts.isNamespaceImport(nb)) importedValueFrom.set(nb.name.text, mod)
+        else if (nb && ts.isNamedImports(nb)) {
+          for (const el of nb.elements) if (!el.isTypeOnly) importedValueFrom.set(el.name.text, mod)
+        }
+      }
+    }
+  }
+  for (const statement of source.statements) {
     if (ts.isModuleDeclaration(statement)) continue
-    if (ts.isExportAssignment(statement)) exported.push('default')
-    else if (ts.isExportDeclaration(statement)) {
+    if (ts.isExportAssignment(statement)) {
+      exported.push('default')
+      if (!statement.isExportEquals && ts.isIdentifier(statement.expression)) {
+        const from = importedValueFrom.get(statement.expression.text)
+        if (from) valueReexports.push(from)
+      }
+    } else if (ts.isExportDeclaration(statement)) {
       const specifiers =
         statement.exportClause && ts.isNamedExports(statement.exportClause) ? statement.exportClause.elements : null
-      if (statement.moduleSpecifier)
+      if (statement.moduleSpecifier) {
         use(statement.moduleSpecifier, specifiers ? specifiers.map(s => nameOf(s.propertyName ?? s.name)) : ['*'])
+        const isAllTypeOnly = statement.isTypeOnly || (specifiers !== null && specifiers.every(s => s.isTypeOnly))
+        if (!isAllTypeOnly) valueReexports.push(statement.moduleSpecifier.text)
+      } else if (!statement.isTypeOnly && specifiers) {
+        for (const s of specifiers) {
+          if (s.isTypeOnly) continue
+          const local = nameOf(s.propertyName ?? s.name)
+          const from = local ? importedValueFrom.get(local) : undefined
+          if (from) valueReexports.push(from)
+        }
+      }
       if (specifiers) exported.push(...specifiers.map(s => nameOf(s.name)))
     } else if (isExported(statement)) {
       if (ts.isVariableStatement(statement))
@@ -151,7 +200,7 @@ function scan(source) {
   }
   visit(source)
 
-  return { exported, uses }
+  return { exported, uses, valueReexports: [...new Set(valueReexports)] }
 }
 
 /** The mod's hooks modules, as hooks/hooks.json names them. The engine calls their exports. */
@@ -166,6 +215,7 @@ export function checkExports(root, errors) {
   const files = sourceFiles(rootDir)
   const used = new Map(files.map(path => [path, new Set()]))
   const exportsOf = new Map()
+  const reexportsOf = new Map()
   const api = new API({ cwd: rootDir })
   try {
     const snapshot = api.updateSnapshot({ openFiles: files.map(path => join(rootDir, path)) })
@@ -173,8 +223,10 @@ export function checkExports(root, errors) {
       const absolute = join(rootDir, path)
       const source = snapshot.getDefaultProjectForFile(absolute)?.program.getSourceFile(absolute)
       if (!source) throw new Error(`Cannot parse ${path}.`)
-      const { exported, uses } = scan(source)
+      const { exported, uses, valueReexports } = scan(source)
       exportsOf.set(path, exported)
+      if (valueReexports.length > 0 && !path.includes('tests/') && !path.endsWith('.spec.ts'))
+        reexportsOf.set(path, valueReexports)
       for (const { from, names } of uses) {
         if (!from.startsWith('.')) continue
         const target = localTarget(resolve(dirname(absolute), from))
@@ -188,6 +240,18 @@ export function checkExports(root, errors) {
   for (const path of hooksModules(rootDir)) used.get(path)?.add('*')
   for (const [path, { names }] of Object.entries(ENTRY_POINTS))
     for (const name of [names].flat()) used.get(path)?.add(name)
+  for (const [path, targets] of reexportsOf) {
+    if (REEXPORT_BARRELS[path]) continue
+    for (const from of targets)
+      errors.push(
+        `${path} re-exports values from '${from}'. Import directly from the declaring module instead of adding a re-export bridge.`,
+      )
+  }
+  if (existsSync(join(rootDir, 'exact/tools/client-rules.ts'))) {
+    for (const path of Object.keys(REEXPORT_BARRELS))
+      if (!reexportsOf.has(path))
+        errors.push(`REEXPORT_BARRELS lists ${path}, which no longer re-exports values; remove stale entry.`)
+  }
   for (const [path, exported] of exportsOf) {
     const names = used.get(path)
     for (const name of exported)

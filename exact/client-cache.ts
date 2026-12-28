@@ -78,7 +78,9 @@ function stateFor(storage: Storage, origin: string) {
           value.views.every(isSnapshot)
         )
           return { origin, views: value.views, ...(isDirectory(value.directory) ? { directory: value.directory } : {}) }
-      } catch {}
+      } catch {
+        /* Corrupt or unavailable cached view snapshot; start empty. */
+      }
       return { origin, views: [] }
     })()
     state = { origin, loaded, writing, saved: '', requests: new Map() }

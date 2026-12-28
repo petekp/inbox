@@ -3,7 +3,11 @@ import { root } from './tab-state'
 import { fade, glides, isRunning } from './tab-glide'
 
 /** A text field's buttons, such as the goal field's Save and Cancel, and an open row's buttons. */
-const KEYS = '.field-keys, .panel > .actions > .keys'
+const KEYS = '.field-keys, .panel > .actions > .keys, .panel > .actions > .branches'
+
+/** What fades in for `keys`: all of it, or only the buttons where a connector leads to them. */
+const withoutConnector = (keys: HTMLElement) =>
+  keys.matches('.branches') ? keys.querySelectorAll<HTMLElement>('.branch-keys') : [keys]
 
 /** The buttons a draw starts with. */
 export const drawnKeys = (): Set<Element> => new Set(root.querySelectorAll(KEYS))
@@ -27,6 +31,7 @@ export function showNewKeys(keysBefore: Set<Element>, blocksBefore: Map<string, 
     if (panel && was.openPart !== panel) continue
     const g = glides.get(box)
     const isGrowing = g !== undefined && isRunning(g.anim) && g.to > g.from.x
-    fade(keys, 0, 1, ENTER_FADE_MS, false, false, isGrowing ? g.delay + enterDelayMs(g.to, g.from) : 0)
+    const delay = isGrowing ? g.delay + enterDelayMs(g.to, g.from) : 0
+    for (const el of withoutConnector(keys)) fade(el, 0, 1, ENTER_FADE_MS, false, false, delay)
   }
 }

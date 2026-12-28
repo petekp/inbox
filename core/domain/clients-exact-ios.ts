@@ -21,8 +21,7 @@ export const EXACT_IOS: LookTable = {
     'gitlab-mrs': { kind: 'full' },
     'link-open-rule': {
       kind: 'different',
-      reason:
-        'Opens only HTTPS URLs and bounded helper-served file/comparison snapshots via native openURL with delivery status.',
+      reason: 'Opens only HTTPS links and the files a row offers, which the helper serves to a sealed pane in the app.',
     },
     'fork-ledger': { kind: 'host' },
     'band-and-stop-rows': {
@@ -81,7 +80,6 @@ export const EXACT_IOS: LookTable = {
         'Stacks each answer option as its own branch under the question tree rather than placing short answers side by side.',
     },
     'asks-context-line': { kind: 'full' },
-    'earlier-answers': { kind: 'full' },
     'status-mid-turn-refresh': { kind: 'host' },
     'ran-call-activity': { kind: 'host' },
     'ran-call-delegates': { kind: 'host' },
@@ -110,13 +108,10 @@ export const EXACT_IOS: LookTable = {
       reason: "The goal's buttons take taps only, since Status is touch-driven on iOS.",
     },
     'goal-bar': { kind: 'full' },
-    'status-named-fold': { kind: 'full' },
     'status-faint-text': { kind: 'full' },
     'supporting-text': { kind: 'full' },
-    'status-parent-fold': {
-      kind: 'different',
-      reason: 'A parent fold toggles on tap across its header, with no key on Status.',
-    },
+    'status-away-note': { kind: 'full' },
+    'status-lost-turn': { kind: 'host' },
     'seen-on-screen': { kind: 'full' },
     'status-idle-age': { kind: 'full' },
     'question-back-stays-open': { kind: 'host' },

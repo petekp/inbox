@@ -21,6 +21,11 @@ const ROUTES: [string, { method?: string; body?: string }][] = [
   ['/api/press', { method: 'POST', body: PRESS }],
   ['/api/viewer', { method: 'POST', body: '{}' }],
   ['/api/local', { method: 'POST', body: '{}' }],
+  ['/api/opened', { method: 'POST', body: '{}' }],
+  ['/preview/open?key=a&opening=1', {}],
+  [`/preview/${'0'.repeat(64)}`, {}],
+  [`/preview/${'0'.repeat(64)}`, { method: 'DELETE' }],
+  [`/preview/${'0'.repeat(64)}/file`, {}],
   ['/api/receipt?id=1', {}],
 ]
 const ARTIFACT = '/api/artifacts/' + '0'.repeat(64)

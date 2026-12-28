@@ -1,4 +1,5 @@
 import { REMOTE_PRESS_EXPIRY_MS, withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
+import { takesRemoteResume } from '../../core/remote/remote-commands'
 import { missingAsNull } from '../../core/view/session-files'
 import { orderedKeys } from '../../core/runtime/session-host'
 import { drawnPreconditions } from '../../core/view/press-preconditions'
@@ -9,7 +10,7 @@ import {
   localCatalogId,
   reconcileLocalPressReceipt,
 } from './local-sessions'
-import { resolveScopedAction } from './scoped-view'
+import { resolveScopedAction } from './scoped-actions'
 import { forgetResumeFailure, publishResumeAll, resolveResumeAll } from './resume-all'
 import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
@@ -22,7 +23,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pressFileText } from '../../core/remote/herdr-press-write'
 import { sessionKeyOf } from '../../core/domain/session-tree'
-import { acknowledgedReceipt } from './receipt-outcome'
+import { acknowledgedReceipt, commandReceiptState } from './receipt-outcome'
 import type { RowPress } from '../../core/domain/presses'
 import { NO_HOLDS } from '../../core/view/timing'
 import { runtimeRoot } from '../tools/paths'
@@ -199,7 +200,8 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
       const target = resolveScopedAction(request.key, request.session)
       if (!target) return refuse('stale', 'This changed before your press. Refresh and try again.')
       if (target.readOnly) return refuse('refused', 'This session is read-only.')
-      if (target.localEffects) return refuse('refused', 'This action runs on the viewing device.')
+      const runsOnDevice = target.localEffects !== undefined || target.sessionButton !== undefined
+      if (runsOnDevice) return refuse('refused', 'This action runs on the viewing device.')
       const resolved = applyReplyText(target.press, request.text)
       if ('emptyReply' in resolved) return refuse('refused', 'Write a reply first.')
       press = resolved.press
@@ -267,7 +269,10 @@ async function publishLocked(id: string, request: PressRequest): Promise<Receipt
     if (process.env.INBOX_EXPERIMENTAL_PROTOCOL === '2' && !useProtocol)
       return refuse('refused', 'Update this session’s Inbox before replying.')
     if (!current.canPublish) return refuse('refused', 'Replies are paused until this host’s clock can be read.')
-    if (press.action === 'resume' && (!useProtocol || !current.envelope.remoteActions?.includes('resume')))
+    if (
+      press.action === 'resume' &&
+      !(useProtocol && takesRemoteResume(current.session, current.envelope.remoteActions))
+    )
       return refuse('refused', 'This session does not support remote Resume.')
     if (current.envelope.isNotTakingPresses) return refuse('refused', notTakingPressesReason(current.envelope.agent))
 
@@ -406,20 +411,8 @@ async function reconcileReceiptLocked(id: string): Promise<Receipt> {
       await atomicWrite(path, JSON.stringify(ended))
       return publicReceipt(ended)
     }
-    const confirmed = outcome.state === 'applied' && !outcome.pendingDelivery
-    const state =
-      outcome.delivered || confirmed
-        ? 'confirmed'
-        : outcome.state === 'cancelled'
-          ? 'cancelled'
-          : outcome.state === 'stale' ||
-              outcome.state === 'failed' ||
-              outcome.state === 'refused' ||
-              outcome.state === 'expired'
-            ? outcome.state
-            : outcome.state === 'uncertain' || outcome.state === 'attempting'
-              ? 'unconfirmed'
-              : 'submitted'
+    const issuedAt = commandIssuedAt(receipt)
+    const state = commandReceiptState(outcome, issuedAt === null ? 0 : current.snapshot.serverNow - issuedAt)
     const completed: PreparedReceipt = {
       ...receipt,
       ok: state === 'confirmed' || state === 'submitted',

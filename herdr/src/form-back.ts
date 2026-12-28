@@ -5,10 +5,11 @@ import type { FormSwap } from './form-swap'
 /** The lines an open row draws under its title, in its panel: its body, its buttons, its field and its warning. */
 const panelLinesOf = (r: RowBlock): string =>
   JSON.stringify([
-    r.body.map(l => [l.part, l.lead, l.text, l.tree, l.optionId]),
+    r.body.map(l => [l.part, l.lead, l.text, l.optionIds]),
     r.buttons.map(b => [b.id, b.label]),
     r.field !== null,
     r.warning ?? null,
+    r.connector ?? null,
     r.sideBySide ?? null,
   ])
 

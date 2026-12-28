@@ -144,11 +144,6 @@ export const ANTIGRAVITY: Client = {
         'In agy CLI (Herdr), answers that may fit draw side by side until gpui-kit reports their widths. In Antigravity.app, the shared MCP App side pane wraps in CSS as the Codex tab does.',
     },
     'asks-context-line': { kind: 'full' },
-    'earlier-answers': {
-      kind: 'different',
-      reason:
-        'In agy CLI (Herdr), draws in one muted tone since gpui-kit lacks inline spans. In Antigravity.app, the shared MCP App side pane styles it as the Codex tab does.',
-    },
     'status-mid-turn-refresh': { kind: 'full' },
     'ran-call-activity': { kind: 'full' },
     'ran-call-delegates': { kind: 'full' },
@@ -181,11 +176,11 @@ export const ANTIGRAVITY: Client = {
         "In agy CLI (Herdr), the goal's buttons take clicks only since Status selects no row. In Antigravity.app, the shared MCP App side pane supports the Codex tab behavior.",
     },
     'goal-bar': { kind: 'full' },
-    'status-named-fold': { kind: 'full' },
-    'status-parent-fold': {
+    'status-away-note': { kind: 'full' },
+    'status-lost-turn': {
       kind: 'different',
       reason:
-        "In agy CLI (Herdr), a parent's fold takes a click across its whole line with no key. In Antigravity.app, the shared MCP App side pane behaves as the Codex tab does.",
+        'The agy CLI runs no hook at Escape or as it exits, so it cannot tell a crash from a cancel and says nothing. Antigravity.app says it only when its log covers the turn.',
     },
     'status-faint-text': { kind: 'full' },
     'supporting-text': { kind: 'full' },

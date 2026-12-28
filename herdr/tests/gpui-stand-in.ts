@@ -112,6 +112,7 @@ export const copyPlace = {
   shared: new Map<string, unknown>(),
   agentTitle: null as string | null,
   agentSession: 's1',
+  openError: null as string | null,
   isReadHeld: false,
   isZoomed: false,
 }
@@ -154,7 +155,7 @@ function standInContext() {
       every: (ms: number, fn: (cx: unknown) => void) => tasks.every(cx, ms, fn),
       after: (ms: number, fn: (cx: unknown) => void) => tasks.after(cx, ms, fn),
     },
-    write_to_clipboard() {},
+    write_to_clipboard: (text: string) => void copiedByLook.push(text),
     new: (View: NestedViewClass, props: unknown) => {
       if (isRendering) throw new Error('cx.new cannot run during render or layout')
       return new StandInEntity<Painted>(View, props)
@@ -287,6 +288,8 @@ type HostCall = { on?: string | null }
 export const writtenFiles: { path: string; text: string; on: string }[] = []
 export const sessionFiles = new Map<string, string>()
 export const wokenTerminals: string[] = []
+export const openedByLook: string[] = []
+export const copiedByLook: string[] = []
 export const focusedByLook: string[] = []
 export const peekedByLook: string[] = []
 const fileAt = (path: string, on: string | null | undefined) => sessionFiles.get(`${on ?? 'here'} ${path}`)
@@ -356,6 +359,9 @@ export const appModules = {
     exec: (command: string, args: readonly string[], options?: HostCall) =>
       tasks.call(async () => {
         const [path = '', last = ''] = [args.at(-2), args.at(-1)]
+        if (command === 'open' && copyPlace.openError !== null)
+          return { code: 1, stdout: '', stderr: copyPlace.openError }
+        if (command === 'open') openedByLook.push(last)
         if (command === 'sh' && last.startsWith('{')) writtenFiles.push({ path, text: last, on: options?.on ?? 'here' })
         if (last === REMOTE_APP_HOME.at(-1)) return { code: 0, stdout: fileAt('home', options?.on) ?? '', stderr: '' }
         if (command === 'cksum')
@@ -397,6 +403,7 @@ export async function openPanel(built?: InboxClass, store = new SessionStore()) 
     shellLabels: {},
     shared: new Map(),
     agentTitle: null,
+    openError: null,
     isReadHeld: false,
     isZoomed: false,
   })

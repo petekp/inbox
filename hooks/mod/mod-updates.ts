@@ -17,6 +17,8 @@ import { claimedStatusRefresh } from '../../core/runtime/session-status'
 import { noteActivity as noteTurnActivity } from '../../core/runtime/session-turns'
 import { refreshStatus, type StatusCall, type StatusRecords } from '../../core/runtime/status-records'
 import { modSessionPreviews } from './mod-preview-pages'
+import { turnSeen } from '../../core/runtime/session-presence'
+import { ownRunner } from './mod-runner'
 
 type UpdateCalls = Pick<
   Mod,
@@ -75,7 +77,7 @@ export async function noteActivity(m: UpdateCalls, line: string) {
   let isClaimed = false
   await m
     .commit(owner, s => {
-      const noted = noteTurnActivity(s, line)
+      const noted = noteTurnActivity(turnSeen(s, ownRunner(), now), line)
       const claimed = claimedStatusRefresh(noted, now)
       isClaimed = claimed !== noted
       return claimed

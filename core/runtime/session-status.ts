@@ -4,6 +4,7 @@ import { reopenItem } from '../domain/ledger-close'
 import { answersInFlight } from '../domain/last-actions'
 import { applyCatchUp, withoutNewAsks } from '../domain/ledger-update'
 import { conversationRead } from '../domain/conversation'
+import { sliceHead } from '../domain/text'
 import type { Update } from '../domain/reply-parse'
 import type { AskBelow } from '../domain/ask-match'
 import { lookEnded, lookReported, lookStarted } from '../domain/status-children'
@@ -14,6 +15,7 @@ import type { StatusPrs } from '../domain/status-prs'
 import type { StatusAnswer } from '../domain/status'
 import { endedLinkedPrs } from '../view/pr-ended'
 import type { Ledger, SessionStatus, StatusFailure, Session } from '../../types'
+import { noteShown } from './session-presence'
 
 /**
  * Whether a Status call made for `appliedAfter` applied turns may still write. It may not when the session now has
@@ -101,7 +103,7 @@ export function failedStatus<S extends Session>(
   const failure: StatusFailure =
     text === null
       ? { at: now, cause: 'no-answer', answer: null, ...tries }
-      : { at: now, cause: 'refused', answer: text.slice(0, REFUSED_ANSWER_CHARS), ...tries }
+      : { at: now, cause: 'refused', answer: sliceHead(text, REFUSED_ANSWER_CHARS), ...tries }
 
   return { ...s, overviewFailure: failure, lastOverviewCallAt: now, overviewTurn: appliedAfter }
 }
@@ -145,19 +147,28 @@ export function needsUpdate(s: Session): boolean {
   return s.pending.length > 0 || s.presence.ledgerState !== 'current'
 }
 
+type Looked = { ledger: Ledger; presence: Session['presence'] }
+
 /** The Status tab is shown: a look starts. */
 function lookStartedOn<S extends { ledger: Ledger }>(s: S, now: number): S {
   return statusChanged(s, o => lookStarted(o, now))
 }
 
 /** The Status tab stopped being shown at `at`: the look ends, and counts the subjects `shown` names as seen. */
-export function lookEndedOn<S extends { ledger: Ledger }>(s: S, at: number, shown: ShownRows): S {
-  return statusChanged(s, o => lookEnded(o, at, shown))
+export function lookEndedOn<S extends Looked>(s: S, at: number, shown: ShownRows): S {
+  const look = s.ledger.overview?.look ?? null
+  const ended = statusChanged(s, o => lookEnded(o, at, shown))
+
+  return look === null ? ended : noteShown(ended, look.startedAt, at)
 }
 
 /** Counts a look another program reported, as the Herdr look does, and keeps the look this host has in progress. */
-export function lookReportedOn<S extends { ledger: Ledger }>(s: S, look: ReportedLook): S {
-  return statusChanged(s, o => lookReported(o, look))
+export function lookReportedOn<S extends Looked>(s: S, look: ReportedLook): S {
+  return noteShown(
+    statusChanged(s, o => lookReported(o, look)),
+    look.startedAt,
+    look.endedAt,
+  )
 }
 
 /** The session with its Status after `change`, or the same session when the Status did not change. */
@@ -171,7 +182,7 @@ export function statusChanged<S extends { ledger: Ledger }>(
 }
 
 /** Starts a look while the Status is shown, and ends it otherwise, with the rows `shown` says it showed. */
-export function withLook<S extends { ledger: Ledger }>(s: S, isStatusShown: boolean, now: number, shown: ShownRows): S {
+export function withLook<S extends Looked>(s: S, isStatusShown: boolean, now: number, shown: ShownRows): S {
   return isStatusShown ? lookStartedOn(s, now) : lookEndedOn(s, now, shown)
 }
 

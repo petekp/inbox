@@ -3,6 +3,7 @@ import {
   newRowIn,
   newRowShare,
   resultClock,
+  stepClock,
   steppedTitleTint,
   TITLE_TINT,
   type NewRow,
@@ -33,6 +34,13 @@ function tintColor({ look, pal, now }: TintArgs, tone: string, rest: string | un
 export function newTitleTint(args: TintArgs & Pick<PaneBase, 'shownTab'>) {
   return (id: string, rest = args.pal.text) =>
     tintColor(args, args.pal.key, rest, newRowIn(newRowsOf(args.ui), id, args.shownTab))
+}
+
+/** The key color for the name of a step that changed while the person was away, or undefined once the tint has gone. */
+export function stepNameTint(args: TintArgs) {
+  const seen = new Map(Object.entries(args.ui.closedSeen))
+
+  return (step: Parameters<typeof stepClock>[1]) => tintColor(args, args.pal.key, args.pal.text, stepClock(seen, step))
 }
 
 /** A closed row's mark color in the tone of how it closed, or undefined once the tint has gone. */

@@ -6,7 +6,7 @@ import type { RowPress } from '../../core/domain/presses'
 import type { Feedback } from '../../core/view/feedback'
 import { PRESS_TIMEOUT_MS } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
-import { asksStop } from '../../core/view/banners'
+import { asksStop, shownStopOf } from '../../core/view/banners'
 import { reduceUi, rowErrorOf } from '../../core/view/ui-controller'
 import { holdsOf } from '../../core/view/ui-controller-reply'
 import { readWakeAt } from '../../core/view/ui-controller-clock'
@@ -47,7 +47,7 @@ import { withUnshownReplies } from '../../core/view/unshown-press'
 
 const hostFacts = (v: View): HostFacts => ({
   isFetchingPrs: v.isFetchingPrs,
-  hasAsksBlocker: v.heard !== 'heard' || asksStop(v.source?.session.stop ?? null) !== null,
+  hasAsksBlocker: v.heard !== 'heard' || asksStop(v.source ? shownStopOf(v.source.session) : null) !== null,
   lastTypedMessageAt: null,
 })
 
@@ -60,9 +60,9 @@ const drawnView = (v: View, ui: UiState): View => ({
 /** The server's view with the presses the tab draws applied, which the controller reads, or null before a read. */
 const controllerView = (): View | null => (tabState.serverView ? withShownPresses(tabState.serverView) : null)
 
-/** The tab drawn: the shown tab, or Asks in place of a Status while the view has no Status page, as from an older server. */
+/** The tab drawn: the shown tab, or Asks in place of a Status while the view has no steps to draw, as from an older server. */
 export function drawnTab(): ShownTab {
-  return tabState.ui.tab === 'overview' && !tabState.view?.statusPage ? 'needsYou' : tabState.ui.tab
+  return tabState.ui.tab === 'overview' && !tabState.view?.steps ? 'needsYou' : tabState.ui.tab
 }
 
 /** The reveal the controller asked for last, which waits while the row it moved off still leaves. */

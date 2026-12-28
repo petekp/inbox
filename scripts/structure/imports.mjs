@@ -265,7 +265,7 @@ export function checkImports(root, errors) {
             errors.push(`${relative} imports '${from}', which is the mod's own code. omp can only use core/.`)
           if (target?.startsWith(codex) || target?.startsWith(herdr) || target?.startsWith(exact))
             errors.push(`${relative} imports '${from}'. omp does not import from codex/, herdr/ or exact/.`)
-          if (target?.startsWith(sharedTests) && !relative.startsWith('omp/tests/'))
+          if (target?.startsWith(sharedTests) && !relative.startsWith('omp/tests/') && !relative.startsWith('tests/'))
             errors.push(`${relative} imports '${from}'. Only omp's tests import the shared session test.`)
           if (from.startsWith('@oh-my-pi/') && relative !== 'omp/src/host.ts')
             errors.push(`${relative} imports '${from}'. Only omp/src/host.ts imports omp's packages.`)
@@ -296,7 +296,7 @@ export function checkImports(root, errors) {
             errors.push(`${relative} imports '${from}', which is the mod's own code. Exact can only use core/.`)
           if (target?.startsWith(codex) || target?.startsWith(omp) || target?.startsWith(herdr))
             errors.push(`${relative} imports '${from}'. Exact does not import from codex/, omp/ or herdr/.`)
-          if (target?.startsWith(sharedTests) && !relative.startsWith('exact/tests/'))
+          if (target?.startsWith(sharedTests) && !relative.startsWith('exact/tests/') && !relative.startsWith('tests/'))
             errors.push(`${relative} imports '${from}'. Only exact's tests import shared tests.`)
         } else if (mode === 'antigravity') {
           const isTest = relative.startsWith('antigravity/tests/')

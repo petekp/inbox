@@ -3,7 +3,6 @@ import { clipLabel } from '../../core/domain/text'
 import { replyHint, ROW_COPY, shortAgo } from '../../core/view/rows'
 import { Sep } from './tab-parted'
 import { drawnLists } from '../../core/view/action-plan'
-import type { AnswerRow } from '../../core/view/action-plan'
 import { isRowTab } from '../../core/view/tabs'
 import { feedbackOf } from '../../core/view/feedback'
 import { earliestOf, heldReplies, isDrawnInPlace } from '../../core/view/timing'
@@ -77,8 +76,8 @@ export function pressCollapseKey(id: string | null) {
 
 const sendReply = (id: string, text: string) => pressRow({ action: 'type', id, text }, 'key')
 
-function rowKeys(r: RowView): { options: Key[]; keys: Key[]; more: Key[]; answerRow: AnswerRow | null } {
-  const actions = ledgerActions(r, tabState.ui.optionsShown.includes(r.id), outOn(r.id)?.action ?? null, {
+function rowKeys(r: RowView) {
+  return ledgerActions(r, tabState.ui.optionsShown.includes(r.id), outOn(r.id)?.action ?? null, {
     press: (p, kind, by) => {
       const effects = kind === 'local' ? localEffects(r, p) : []
       const pending: Feedback | null =
@@ -89,7 +88,6 @@ function rowKeys(r: RowView): { options: Key[]; keys: Key[]; more: Key[]; answer
     discard: () => dispatch([{ type: 'close-field', id: r.id, isDiscard: true }]),
     showOptions: () => dispatch([{ type: 'show-options', id: r.id }]),
   })
-  return actions
 }
 
 /** The row of a question, a task or the agent's own dialog. A dialog's row takes no reply, since its answer goes in the dialog. */
@@ -106,7 +104,7 @@ function askRow(v: View, r: RowView): Row {
     title: r.title,
     ...(r.holdsUpLine ? { holdsUp: r.holdsUpLine } : {}),
     age: r.at === null ? undefined : shortAgo(v.at - r.at),
-    ...askTree(r, actions.options, answerRow),
+    ...askTree(r, actions.options, answerRow, actions.connector),
     ...actions,
     ...(r.item
       ? { typing: { hint: replyHint(r, TAB_CONFIG.agent), send: (text: string) => sendReply(id, text) } }

@@ -1,13 +1,12 @@
 import type { Hook } from 'claude-code'
 
-import { pressTitle, setFold, toggleHelp, toggleParent } from './mod-pane-input'
+import { pressTitle, setFold, toggleHelp } from './mod-pane-input'
 import { redraw } from './mod-drawn'
 import { showTab } from './mod-pane-open'
 import { forgetPaneBuilds } from './mod-pane-reuse'
 import { type Mod, PANE } from './mod-ports'
 import { cancelUndoScroll, paneState, suspendUndoReveal } from './mod-state'
 import { focusHintFor, followUpPresses, paneHasKeys } from '../pane/pane-keys'
-import { PARENT_PREFIX } from '../pane/pane-status-parent'
 import { isShownTab } from '../../core/view/tabs'
 
 type PaneEventCalls = Pick<
@@ -52,7 +51,7 @@ export async function paneScrolled(m: PaneEventCalls, isByPerson: boolean) {
   await m.sendUi([{ type: 'list-input' }])
 }
 
-/** A message a Client in the pane posted: a tab, Help, fold, title or parent press, or a press it passes on. */
+/** A message a Client in the pane posted: a tab, Help, fold or title press, or a press it passes on. */
 export async function paneMessaged(m: PaneEventCalls, e: UiMessageEvent) {
   if (e.requestId !== PANE) return
   const data = e.data as {
@@ -96,8 +95,6 @@ export async function paneMessaged(m: PaneEventCalls, e: UiMessageEvent) {
       surface: e.surface,
     })
   } else if (/^(select|collapse)-/.test(e.element)) await pressTitle(m, e.element.replace(/^\w+-/, ''), data?.isAll)
-  else if (e.element.startsWith(PARENT_PREFIX))
-    await toggleParent(m, e.element.slice(PARENT_PREFIX.length), data?.isAll)
   else if (e.element.startsWith('fold-'))
     await setFold(m, e.element.slice('fold-'.length), data?.isUnfolded, data?.isAll)
 }

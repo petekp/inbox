@@ -2,6 +2,7 @@ import type { Place } from './status'
 import type { TurnDialogQuestion } from './items'
 import type { LastAction, RowNote, TypedWords } from './press'
 import type { Ledger, PrView } from './ledger'
+import type { Absence, ActiveTurn, LastHere, TurnEnd } from './presence'
 
 /** Why an API error stopped a turn. `text` holds the error's own word or code when the cause is `other`. */
 export type ApiError = { cause: 'rate-limit' | 'overloaded' | 'other'; text: string | null }
@@ -23,7 +24,10 @@ export type Stop = {
 
 export type Dialog = {
   kind: 'permission' | 'question'
+  /** The question, or what a permission title says after "Allow": "Claude to edit README.md". */
   text: string
+  /** The command the permission is for, cut to what the row shows, when `text` describes it instead of quoting it. */
+  command?: string
   /** The tool call it is for, so it closes when that call ends. */
   key: string
 }
@@ -58,10 +62,9 @@ export type Cursor = { id: string | null; index: number; openedAt: number }
 
 /**
  * A row's collapse: when, and the address of the row's newest entry GitHub gave no time, as it was then. A new such
- * entry has another address, so it counts as new. A Status parent, a subject or a milestone, also keeps the ids of the
- * asks and delegates under it that waited on the person then, so one that starts waiting after counts as new.
+ * entry has another address, so it counts as new.
  */
-export type RowCollapse = { at: number; untimedUrl?: string; waiting?: string[] }
+export type RowCollapse = { at: number; untimedUrl?: string }
 
 export type PrViews = {
   views: Record<string, PrView>
@@ -316,6 +319,17 @@ export type Session = {
      * it folds, once its Undo ends.
      */
     lastTypedMessageAt: number | null
+    /**
+     * The turn the host last saw run. It stays after a turn that ended with no end event, so the next load can tell
+     * that the turn was lost. Null once a turn ends. Absent in a session an earlier build saved.
+     */
+    activeTurn?: ActiveTurn | null
+    /** How the last turn ended. Absent in a session an earlier build saved. */
+    lastTurnEnd?: TurnEnd | null
+    /** The person's last message or press here. Absent in a session an earlier build saved. */
+    lastHere?: LastHere | null
+    /** The person's last absence of `AWAY_MS` or longer, once they came back. */
+    back?: Absence | null
   }
   /** Where the session runs. Null until the host names it. */
   place: Place | null
@@ -372,8 +386,8 @@ export type Session = {
   /** The rows the person's replies in progress held at the latest view or press. Every write keeps their closed records. */
   heldRows: string[]
   /**
-   * The rows the person collapsed, each with when, by row id: rows of the Asks, Finds and PRs tabs, and Status parents
-   * folded by their name. A row stays collapsed until something new arrives on it, as
+   * The rows the person collapsed, each with when, by row id: rows of the Asks, Finds and PRs tabs. A row stays
+   * collapsed until something new arrives on it, as
    * `core/view/collapse.ts:collapsedRows` decides.
    */
   collapsed: Record<string, RowCollapse>

@@ -7,7 +7,7 @@ import { isHooksTrust } from '../../core/view/hooks-trust'
 import { previewPageText } from '../../core/domain/option-previews'
 import { publishSession, pressDrainer, startedFile, startHerdrFile } from '../../core/remote/herdr-app'
 import { pressFolder } from '../../core/remote/herdr'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { followCommandRows, movedLegacyCommands } from '../../core/runtime/command-store'
 import { commandsOf, remoteReceipts } from '../../core/runtime/remote-command-state'
 import { memoryViewerStores, remoteViewerReceipts } from '../../core/runtime/remote-viewers'
@@ -87,6 +87,11 @@ if (process.env.INBOX_FIXTURE_STOPPED === '1')
     ...{ kind: 'api-error', apiError: { cause: 'overloaded', text: null }, detail: 'overloaded_error' },
     ...{ resets: null, at: Date.now() - 60_000 },
   }
+if (process.env.INBOX_FIXTURE_LOST_TURN === '1') {
+  const at = Date.now() - 60_000
+  const activeTurn = { turn: state.presence.turnsStarted, runner: null, at, isLost: true as const }
+  state.presence = { ...state.presence, isTurnRunning: false, lastReplyAt: at - 60_000, activeTurn }
+}
 if (process.env.INBOX_FIXTURE_LONG_AGES === '1') {
   const aged = state.ledger.items.find(item => item.kind === 'question')
   if (aged) {
@@ -126,7 +131,8 @@ if (process.env.INBOX_FIXTURE_WORK_FOLD === '1' && state.ledger.overview) {
   }
   state.ledger.overview.lastLookAt = now
 }
-await writeFile(join(root, 'sample-note.txt'), 'A private fixture note.')
+const noteFile = join(root, 'sample-note.txt')
+await writeFile(noteFile, 'A private fixture note.')
 await writeFile(
   join(root, 'sample-comparison.html'),
   '<script>UNTRUSTED_FIXTURE_SCRIPT()</script><plaintext id="compare-data" hidden>' +
@@ -141,9 +147,20 @@ await writeFile(
 const artifactTask = state.ledger.items.find(item => item.id === 'i17')!
 artifactTask.turn = state.ledger.turn
 artifactTask.helps = [
-  { kind: 'open', path: join(root, 'sample-note.txt') },
+  { kind: 'run', command: 'npm run calibrate', name: 'calibration' },
+  { kind: 'open', path: noteFile },
   { kind: 'open', path: join(root, 'sample-comparison.html') },
 ]
+const setupTask = state.ledger.items.find(item => item.id === 'i18')
+if (!setupTask) throw new Error('The fixture has no setup task.')
+const setupFile = join(root, 'sample-setup.txt')
+await writeFile(setupFile, 'A private fixture setup.')
+setupTask.helps.push({ kind: 'copy', text: 'MODE=glance', name: 'setup line' }, { kind: 'open', path: setupFile })
+const fileFinding = state.ledger.findings[0]
+if (!fileFinding) throw new Error('The fixture has no finding.')
+const findingFile = join(root, 'sample-finding.txt')
+fileFinding.path = `${findingFile}:42`
+await writeFile(findingFile, 'A private fixture finding.')
 const previewQuestion = state.ledger.items.find(item => item.previewPage)
 if (previewQuestion) {
   const compareTemplate = await readFile(join(repo, 'hooks/compare-page.html'), 'utf8')
@@ -220,12 +237,16 @@ async function publish() {
       terminal: 't1',
       writtenAt: Date.now(),
       remoteProtocol: 2,
-      remoteActions: REMOTE_ACTIONS,
+      remoteActions: RESUMING_REMOTE_ACTIONS,
       remoteHistoryAfter: log.floor,
       receipts: remoteReceipts(log),
       viewers: remoteViewerReceipts(viewers.peek(session)),
       ...(process.env.INBOX_FIXTURE_OPEN_DIALOG === '1'
-        ? { openDialog: 'permission' as const, openDialogText: 'npm test' }
+        ? {
+            openDialog: 'permission' as const,
+            openDialogText: `${agent} to run the tests`,
+            openDialogCommand: 'npm test',
+          }
         : {}),
       ...(process.env.INBOX_FIXTURE_SEND_HELD === '1' ? { isSendHeld: true } : {}),
       ...(fixtureHooksTrust ? { hooksTrust: fixtureHooksTrust } : {}),
@@ -248,6 +269,24 @@ const drain = pressDrainer(
   },
   () => {},
 )
+/** Once a test writes `sample-other.txt`, the task that offers the note offers that file instead. */
+async function followReplacedNote() {
+  const replacement = join(root, 'sample-other.txt')
+  const offersNote = state.ledger.items.some(item => item.helps.some(help => 'path' in help && help.path === noteFile))
+  if (!offersNote || !(await Bun.file(replacement).exists())) return
+  await built.host.update(s => ({
+    ...s,
+    ledger: {
+      ...s.ledger,
+      items: s.ledger.items.map(item => ({
+        ...item,
+        helps: item.helps.map(help =>
+          'path' in help && help.path === noteFile ? { ...help, path: replacement } : help,
+        ),
+      })),
+    },
+  }))
+}
 let polling = false
 const timer = setInterval(async () => {
   if (polling) return
@@ -255,6 +294,7 @@ const timer = setInterval(async () => {
   try {
     await drain(pressFolder(appHome, session), session)
     await wakeAfterSettle(built.host)
+    await followReplacedNote()
     await publish()
   } catch (error) {
     console.error(error)
