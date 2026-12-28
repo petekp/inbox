@@ -6,6 +6,7 @@ shape Button
   out: bool
   disabled: bool
   input: bool
+  opensFile: bool
   reason: string
   command: string
   icon: string
@@ -476,6 +477,8 @@ shape LocalEffect
   kind: string
   value: string
   name: string
+  title: string
+  from: string
   isCommand: bool
 
 shape LocalWork
@@ -487,6 +490,11 @@ shape LocalWork
   row: string
   version: string
   effects: LocalEffect[]
+
+shape OpenedTab
+  sequence: number
+  name: string
+  error: string
 
 shape LocalCopy
   sequence: number

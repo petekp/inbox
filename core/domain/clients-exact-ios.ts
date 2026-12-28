@@ -21,8 +21,7 @@ export const EXACT_IOS: LookTable = {
     'gitlab-mrs': { kind: 'full' },
     'link-open-rule': {
       kind: 'different',
-      reason:
-        'Opens only HTTPS URLs and bounded helper-served file/comparison snapshots via native openURL with delivery status.',
+      reason: 'Opens only HTTPS links and the files a row offers, which the helper serves to a sealed pane in the app.',
     },
     'fork-ledger': { kind: 'host' },
     'band-and-stop-rows': {

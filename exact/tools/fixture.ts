@@ -144,6 +144,16 @@ artifactTask.helps = [
   { kind: 'open', path: join(root, 'sample-note.txt') },
   { kind: 'open', path: join(root, 'sample-comparison.html') },
 ]
+const setupTask = state.ledger.items.find(item => item.id === 'i18')
+if (!setupTask) throw new Error('The fixture has no setup task.')
+const setupFile = join(root, 'sample-setup.txt')
+await writeFile(setupFile, 'A private fixture setup.')
+setupTask.helps.push({ kind: 'copy', text: 'MODE=glance', name: 'setup line' }, { kind: 'open', path: setupFile })
+const fileFinding = state.ledger.findings[0]
+if (!fileFinding) throw new Error('The fixture has no finding.')
+const findingFile = join(root, 'sample-finding.txt')
+fileFinding.path = `${findingFile}:42`
+await writeFile(findingFile, 'A private fixture finding.')
 const previewQuestion = state.ledger.items.find(item => item.previewPage)
 if (previewQuestion) {
   const compareTemplate = await readFile(join(repo, 'hooks/compare-page.html'), 'utf8')
