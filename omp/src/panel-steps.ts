@@ -172,7 +172,7 @@ function choiceEntry(choice: NoteChoice): Entry {
   const { id, reply } = choice
   const target = { id, keys: reply.key ? [reply.key] : [] }
 
-  return entry(reply.key ? id : null, (d, isSelected) => {
+  return entry(id, (d, isSelected) => {
     const { width, ui, style: s } = d
     const result = reply.result
       ? indented(

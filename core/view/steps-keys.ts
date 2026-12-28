@@ -27,7 +27,10 @@ const CONTINUE: ContinueKey = {
 export const looseAskKeys = ({ id, mark, tone, name, ask }: LooseAskRow): StatusKey[] =>
   statusKeyPlan({ kind: 'ask', id, depth: 0, mark, tone, text: name, ask, branch: null })
 
-/** The note's title, which folds it, then each choice in it the person can still change. */
+/**
+ * The note's title, which folds it, then each choice in it. A choice the person replied to has no button, and still keeps
+ * the selection, so sending a reply never moves it to another row.
+ */
 function noteTargets(note: StepsNote, isUnfolded: (id: string) => boolean): StepsKeyTarget[] {
   const choices = isNoteOpen(note, isUnfolded) ? note.decided : []
 
@@ -63,7 +66,9 @@ export function stepsKeyRows(
     ...(other ? [...rowsOf(other.rows), ...other.folds.flatMap(foldOf)] : []),
   ]
 
-  return targets.filter(t => t.keys.length > 0)
+  const choiceIds = new Set(note?.decided.map(c => c.id))
+
+  return targets.filter(t => t.keys.length > 0 || choiceIds.has(t.id))
 }
 
 /**

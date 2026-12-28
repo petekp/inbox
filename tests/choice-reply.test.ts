@@ -3,8 +3,10 @@ import { choiceId } from '../core/domain/choices'
 import { rowVersion } from '../core/domain/preconditions'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import type { SendOutcome } from '../core/runtime/session-presses'
-import { sessionView } from '../core/view/session-view'
+import { lastActionKey, sessionView } from '../core/view/session-view'
+import { stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
 import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
+import { SENDING, withUnshownReplies } from '../core/view/unshown-press'
 import type { Session } from '../types'
 import { fakeHost } from './session-fake-host'
 import { test } from './test-with-timeout'
@@ -30,16 +32,14 @@ async function away(answer: SendOutcome = { state: 'accepted', queuedId: null, i
   const [choice] = found.session.ledger.overview?.decided ?? []
   if (!choice) throw new Error('the session has no choice')
   const id = choiceId(choice)
-  const reply = async () => {
-    const view = sessionView(await host.read(), clock.now, SETTLED_MS, NO_HOLDS)
-    return view.steps.note?.decided.find(c => c.id === id)?.reply
-  }
+  const view = async () => sessionView(await host.read(), clock.now, SETTLED_MS, NO_HOLDS)
+  const reply = async () => (await view()).steps.note?.decided.find(c => c.id === id)?.reply
   const settle = async () => {
     clock.now += SETTLED_MS + 1
     await wakeAfterSettle(host)
   }
 
-  return { host, delivered, choice, id, reply, settle }
+  return { host, delivered, choice, id, view, reply, settle }
 }
 
 test('a reply to a choice the agent made alone waits for Cancel, then goes out with the choice in it, and its line says what was sent', async () => {
@@ -58,6 +58,37 @@ test('a reply to a choice the agent made alone waits for Cancel, then goes out w
     `About this choice you made without me:\n"${choice.what}"\n\nWhat to do instead: Keep the photos`,
   ])
   expect(await reply()).toEqual({ key: null, result: { text: '✓ Sent: Keep the photos', tone: 'muted' } })
+})
+
+test('a reply to a choice draws Cancel in its place from the press on, and pressable once the host has it', async () => {
+  const { host, id, view } = await away()
+  const out = {
+    pressId: 1,
+    rowId: id,
+    tab: 'overview',
+    action: 'type',
+    isReply: true,
+    by: 'key',
+    at: NOW,
+    lastBefore: lastActionKey(await view(), id),
+  } as const
+  const drawn = async () =>
+    withUnshownReplies(await view(), { 1: out }).steps.note?.decided.find(c => c.id === id)?.reply
+  expect(await drawn()).toMatchObject({ key: { label: 'Cancel', isOut: true }, result: { text: SENDING } })
+
+  await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
+  const held = await drawn()
+  expect(held?.key?.label).toBe('Cancel')
+  expect(held?.key?.isOut).toBeUndefined()
+})
+
+test('a choice keeps the selection after the reply to it went out', async () => {
+  const { host, id, view, settle } = await away()
+  await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
+  await settle()
+  const targets = stepsKeyRows(await view(), () => false, true)
+
+  expect(stepsSelected(targets, id)).toEqual({ id, keys: [] })
 })
 
 test('Cancel takes back a reply to a choice, and the choice offers Change this again', async () => {
