@@ -124,13 +124,60 @@ function checkFloatingPromises(rootDir, errors) {
         }
         const text = readFileSync(abs, 'utf8')
         const lineOf = pos => text.slice(0, pos).split('\n').length
+        const seenDiscarded = new Set()
+        const checkDiscarded = expr => {
+          while (ts.isParenthesizedExpression(expr)) expr = expr.expression
+          if (seenDiscarded.has(expr)) return
+          seenDiscarded.add(expr)
+          if (isHandledPromiseExpression(project.checker, expr)) return
+          if (ts.isBinaryExpression(expr)) {
+            const op = expr.operatorToken.kind
+            if (
+              op === ts.SyntaxKind.CommaToken ||
+              op === ts.SyntaxKind.AmpersandAmpersandToken ||
+              op === ts.SyntaxKind.BarBarToken ||
+              op === ts.SyntaxKind.QuestionQuestionToken
+            ) {
+              checkDiscarded(expr.left)
+              checkDiscarded(expr.right)
+              return
+            }
+          }
+          if (ts.isConditionalExpression(expr)) {
+            checkDiscarded(expr.whenTrue)
+            checkDiscarded(expr.whenFalse)
+            return
+          }
+          const type = project.checker.getTypeAtLocation(expr)
+          if (isPromiseLike(project.checker, type)) {
+            errors.push(
+              `${relative(rootDir, abs)}:${lineOf(expr.getStart(source))} drops a Promise without await, .catch(), or explicit \`void\`.`,
+            )
+          }
+        }
         const visit = node => {
-          if (ts.isExpressionStatement(node) && !isHandledPromiseExpression(project.checker, node.expression)) {
-            const type = project.checker.getTypeAtLocation(node.expression)
-            if (isPromiseLike(project.checker, type)) {
-              errors.push(
-                `${relative(rootDir, abs)}:${lineOf(node.getStart(source))} drops a Promise without await, .catch(), or explicit \`void\`.`,
-              )
+          if (ts.isExpressionStatement(node)) {
+            checkDiscarded(node.expression)
+          } else if (
+            ts.isBinaryExpression(node) &&
+            node.operatorToken.kind === ts.SyntaxKind.CommaToken &&
+            !ts.isExpressionStatement(node.parent)
+          ) {
+            checkDiscarded(node.left)
+          } else if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) {
+            const ctx = project.checker.getContextualType(node)
+            const sigs = ctx ? project.checker.getSignaturesOfType(ctx, SignatureKind.Call) : []
+            const expectsVoid =
+              sigs.length > 0 &&
+              sigs.every(s => project.checker.typeToString(project.checker.getReturnTypeOfSignature(s)) === 'void')
+            if (expectsVoid) {
+              if (ts.isArrowFunction(node) && !ts.isBlock(node.body)) {
+                checkDiscarded(node.body)
+              } else if (node.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword) && ts.isBlock(node.body)) {
+                errors.push(
+                  `${relative(rootDir, abs)}:${lineOf(node.getStart(source))} passes an async callback where a void function is expected, dropping its Promise.`,
+                )
+              }
             }
           }
           node.forEachChild(visit)

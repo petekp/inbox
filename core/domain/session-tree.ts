@@ -255,8 +255,12 @@ function explicitTabCandidate(
   if (!cleaned || /^\d+$/.test(cleaned)) return ''
   const lower = cleaned.toLowerCase()
   if (GENERIC_TAB_NAMES.has(lower)) return ''
-  const cleanProgram = programName ? drawableText(programName).trim().toLowerCase() : ''
-  if (cleanProgram && lower === cleanProgram) return ''
+  if (programName) {
+    const rawNorm = drawableText(raw).replace(/\s+/g, ' ').trim().toLowerCase()
+    const progNorm = drawableText(programName).replace(/\s+/g, ' ').trim().toLowerCase()
+    const progClean = cleanDisplayCandidate(programName).toLowerCase()
+    if (lower === progClean || rawNorm === progNorm) return ''
+  }
   return cleaned
 }
 

@@ -107,6 +107,19 @@ describe('render invariants', () => {
     expect(herdrSessionTitle({ tabName: '\x1b[32m123\x1b[0m', title: 'Fix timeout', fallback: 'Fallback' })).toBe(
       'Fix timeout',
     )
+    expect(herdrSessionTitle({ tabName: 'Worker (Codex)', programName: 'Worker (Codex)', title: 'Fix timeout' })).toBe(
+      'Fix timeout',
+    )
+    expect(herdrSessionTitle({ tabName: 'Worker  App', programName: 'Worker App', title: 'Fix timeout' })).toBe(
+      'Fix timeout',
+    )
+    expect(
+      herdrSessionTitle({
+        tabName: '\x1b[32mWorker  (Codex)\x1b[0m',
+        programName: 'Worker (Codex)',
+        title: 'Fix timeout',
+      }),
+    ).toBe('Fix timeout')
     expect(herdrSessionTitle({ title: '\x1b[31m\x00', name: 'Usable name', fallback: 'Fallback' })).toBe('Usable name')
   })
 })

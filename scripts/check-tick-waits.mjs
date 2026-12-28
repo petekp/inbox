@@ -22,7 +22,9 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const ROOT = process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..')
+const DEFAULT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const ROOT = process.argv[2] ?? DEFAULT_ROOT
+const IS_FULL_REPO = ROOT === DEFAULT_ROOT
 
 const SCOPES = [
   { dir: 'codex/tests', isHostTest: /server-fixtures|makeServer/, settled: "the server's settled()" },
@@ -203,8 +205,7 @@ for (const { dir, isHostTest, settled } of SCOPES) {
 
 for (const [i, entry] of ALLOWED.entries()) {
   const scopeDir = dirname(join(ROOT, entry.file))
-  if (!existsSync(scopeDir)) continue
-  if (!existsSync(join(ROOT, entry.file))) continue
+  if (!IS_FULL_REPO && (!existsSync(scopeDir) || !existsSync(join(ROOT, entry.file)))) continue
   const count = matchedCounts.get(i) ?? 0
   if (count === 0)
     failures.push(`ALLOWED[${i}] (${entry.file}: "${entry.text}") matched no tick-wait hit; remove stale entry.`)

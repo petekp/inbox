@@ -172,7 +172,8 @@ describe('domain invariants: Ledger', () => {
     let now = 10_000
     let sawClosedItems = false
     let sawClosedFindings = false
-    let sawReopened = false
+    let sawReopenedItemSurvived = false
+    let sawReopenedFinding = false
 
     for (let turn = 1; turn <= 50; turn++) {
       now += 1_000
@@ -193,8 +194,9 @@ describe('domain invariants: Ledger', () => {
       let agentReply = `Reply ${turn}`
       const openItem = ledger.items[0]
       const openFinding = ledger.findings[0]
-      const closedItem = ledger.closed[0]
-      const closedFinding = ledger.closedFindings[0]
+      const closedItem = ledger.closed.at(-1)
+      const closedFinding = ledger.closedFindings.at(-1)
+      let reopenedItemId: string | null = null
 
       if (roll < 0.35) {
         const ask = `Use strategy ${turn} for auth?`
@@ -208,10 +210,14 @@ describe('domain invariants: Ledger', () => {
         agentReply = `Fixed ${openFinding.title} in the module.`
       } else if (roll < 0.88 && closedItem) {
         ledger = reopenItem(ledger, closedItem.id)
-        sawReopened = true
+        expect(ledger.items.some(i => i.id === closedItem.id)).toBe(true)
+        expect(ledger.closed.some(c => c.id === closedItem.id)).toBe(false)
+        reopenedItemId = closedItem.id
       } else if (roll < 0.96 && closedFinding) {
         ledger = reopenFinding(ledger, closedFinding.id)
-        sawReopened = true
+        expect(ledger.findings.some(f => f.id === closedFinding.id)).toBe(true)
+        expect(ledger.closedFindings.some(f => f.id === closedFinding.id)).toBe(false)
+        sawReopenedFinding = true
       }
 
       const exchange = {
@@ -230,6 +236,7 @@ describe('domain invariants: Ledger', () => {
       ledger = applyExchangeUpdate(ledger, parsed, exchange, now + 500, now + 100)
       if (ledger.closed.length > prevClosedItems) sawClosedItems = true
       if (ledger.closedFindings.length > prevClosedFindings) sawClosedFindings = true
+      if (reopenedItemId && ledger.items.some(i => i.id === reopenedItemId)) sawReopenedItemSurvived = true
 
       const openIds = new Set(ledger.items.map(i => i.id))
       const closedIds = new Set(ledger.closed.map(c => c.id))
@@ -245,9 +252,76 @@ describe('domain invariants: Ledger', () => {
       expect(twice).toEqual(once)
     }
 
+    const recentAsk = 'Keep recent reopened question?'
+    const addExchange = {
+      turn: 51,
+      person: 'Status check',
+      trigger: 'person' as const,
+      reply: `${recentAsk} Yes or No? I recommend Yes.`,
+      press: null,
+      screen: 'needsYou' as const,
+      activity: [],
+      tasks: [],
+    }
+    ledger = withPersonTurn({ ...ledger, turn: 51 }, 51)
+    ledger = applyExchangeUpdate(
+      ledger,
+      must(parseReply(`NEW: question | - | ${recentAsk} | Yes / No | Yes`, addExchange), 'add recent'),
+      addExchange,
+      now + 2_000,
+      now + 1_500,
+    )
+    const added = must(
+      ledger.items.find(i => i.ask === recentAsk),
+      'recent added item',
+    )
+    const closeExchange = {
+      turn: 52,
+      person: `Yes for ${recentAsk}`,
+      trigger: 'person' as const,
+      reply: 'Noted.',
+      press: null,
+      screen: 'needsYou' as const,
+      activity: [],
+      tasks: [],
+    }
+    ledger = withPersonTurn({ ...ledger, turn: 52 }, 52)
+    ledger = applyExchangeUpdate(
+      ledger,
+      must(parseReply(`CLOSED: ${added.id} | Yes`, closeExchange), 'close recent'),
+      closeExchange,
+      now + 3_000,
+      now + 2_500,
+    )
+    expect(ledger.closed.some(c => c.id === added.id)).toBe(true)
+    ledger = reopenItem(ledger, added.id)
+    expect(ledger.items.some(i => i.id === added.id)).toBe(true)
+    expect(ledger.closed.some(c => c.id === added.id)).toBe(false)
+    const settleExchange = {
+      turn: 53,
+      person: 'Continue',
+      trigger: 'person' as const,
+      reply: 'Continuing.',
+      press: null,
+      screen: 'needsYou' as const,
+      activity: [],
+      tasks: [],
+    }
+    ledger = withPersonTurn({ ...ledger, turn: 53 }, 53)
+    ledger = applyExchangeUpdate(
+      ledger,
+      must(parseReply('NONE', settleExchange), 'settle after reopen'),
+      settleExchange,
+      now + 4_000,
+      now + 3_500,
+    )
+    expect(ledger.items.some(i => i.id === added.id)).toBe(true)
+    sawReopenedItemSurvived = true
+
     expect(sawClosedItems).toBe(true)
     expect(sawClosedFindings).toBe(true)
-    expect(sawReopened).toBe(true)
+    expect(sawReopenedItemSurvived).toBe(true)
+    expect(sawReopenedFinding).toBe(true)
   })
 
   test('recorded asks and findings never expire under the inbox-model cap', () => {

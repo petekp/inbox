@@ -26,7 +26,8 @@ const ALLOWED_DOUBLE_CASTS = [
   },
 ]
 
-const TS_SUPPRESSION = /^\s*(?:\/\/+|\/\*+|\*)\s*(@ts-(?:ignore|nocheck|expect-error))\b/
+const TS_LINE_SUPPRESSION = /^\s*\/\/+\s*(@ts-(?:ignore|nocheck|expect-error))\b/
+const TS_BLOCK_SUPPRESSION = /^\s*\**\s*(@ts-(?:ignore|nocheck|expect-error))\b/
 
 function exactTopFiles(root) {
   if (!existsSync(join(root, 'exact'))) return []
@@ -62,9 +63,17 @@ function literalValueOf(node) {
 
 function checkSuppressions(path, source, text, errors) {
   for (const comment of commentsOf(source, text)) {
-    const commentLines = comment.raw.split('\n')
+    if (comment.raw.startsWith('//')) {
+      const match = TS_LINE_SUPPRESSION.exec(comment.raw)
+      if (match) {
+        errors.push(`${path}:${comment.line} uses ${match[1]}. Fix the type error instead of suppressing it.`)
+      }
+      continue
+    }
+    const inner = comment.raw.replace(/^\/\*+/, '').replace(/\*\/$/, '')
+    const commentLines = inner.split('\n')
     for (let i = 0; i < commentLines.length; i++) {
-      const match = TS_SUPPRESSION.exec(commentLines[i])
+      const match = TS_BLOCK_SUPPRESSION.exec(commentLines[i])
       if (match) {
         errors.push(`${path}:${comment.line + i} uses ${match[1]}. Fix the type error instead of suppressing it.`)
       }
@@ -154,19 +163,26 @@ function checkExhaustiveSwitches(rootDir, errors) {
                 for (const clause of node.caseBlock.clauses) {
                   if (!ts.isCaseClause(clause)) continue
                   const caseExpr = unwrapParens(clause.expression)
-                  let val = literalValueOf(caseExpr)
-                  if (val === null) {
-                    const caseType = project.checker.getTypeAtLocation(caseExpr)
-                    if (
-                      caseType &&
-                      ((typeof caseType.isStringLiteralType === 'function' && caseType.isStringLiteralType()) ||
-                        (typeof caseType.isNumberLiteralType === 'function' && caseType.isNumberLiteralType()))
-                    ) {
-                      val = caseType.value
-                    }
+                  const direct = literalValueOf(caseExpr)
+                  if (direct !== null) {
+                    covered.add(direct)
+                    continue
                   }
-                  if (val === null) hasDynamicCase = true
-                  else covered.add(val)
+                  const caseType = project.checker.getTypeAtLocation(caseExpr)
+                  if (
+                    caseType &&
+                    ((typeof caseType.isStringLiteralType === 'function' && caseType.isStringLiteralType()) ||
+                      (typeof caseType.isNumberLiteralType === 'function' && caseType.isNumberLiteralType()))
+                  ) {
+                    covered.add(caseType.value)
+                    continue
+                  }
+                  const unionVals = closedUnionLiterals(caseType)
+                  if (unionVals) {
+                    for (const v of unionVals) covered.add(v)
+                    continue
+                  }
+                  hasDynamicCase = true
                 }
                 if (!hasDynamicCase) {
                   const missing = literals.filter(v => !covered.has(v))

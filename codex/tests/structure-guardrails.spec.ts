@@ -70,7 +70,7 @@ export const bad = 1
   assert.ok(result.stdout.includes('regex-stacked.ts:2 has a stacked JSDoc'), result.stdout)
 })
 
-test('type-safety rejects as any, parenthesized any, angle-bracket double casts, and real suppressions only', t => {
+test('type-safety rejects as any, parenthesized any, angle-bracket double casts, and real suppressions including multiline', t => {
   const f = fixture(t)
   f.write(
     'core/domain/ts-bad.ts',
@@ -79,17 +79,23 @@ export const a = 1 as any
 export const b = 2 as unknown as string
 export const c = 3 as (any)
 export const d = <string><unknown>4
+/* reason
+ @ts-expect-error */
+export const e: number = 'string'
 `,
   )
   f.write(
     'core/domain/ts-str-ok.ts',
     `export const example = '// @ts-ignore'
 export const tmpl = \`// @ts-expect-error\`
+/* explains @ts-expect-error */
+export const prose = 1
 `,
   )
   const result = f.check()
   assert.equal(result.status, 1, result.stdout + result.stderr)
   assert.ok(result.stdout.includes('@ts-ignore'), result.stdout)
+  assert.ok(result.stdout.includes('@ts-expect-error'), result.stdout)
   assert.ok(!result.stdout.includes('ts-str-ok.ts'), result.stdout)
   assert.equal((result.stdout.match(/casts `as any`/g) ?? []).length, 2, result.stdout)
   assert.ok(result.stdout.includes('`as unknown as`'), result.stdout)
@@ -210,18 +216,34 @@ test('check-exports accepts type-only and empty re-exports while rejecting direc
   assert.ok(badResult.stdout.includes("src/b2.ts re-exports values from './a'"), badResult.stdout)
 })
 
-test('check-finally-locks rejects unsafe resets inside try/finally, after re-set, and accepts ReadGate and local sets', t => {
+test('check-finally-locks rejects early-return bypass, Set key mismatch, try/finally, and re-set, and accepts ReadGate and local sets', t => {
   const dir = tempDir()
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(
     join(dir, 'busy.ts'),
     `let busy = false
+const seen = new Set<string>()
 async function step(): Promise<void> {}
 function log(): void {}
 export async function bare(): Promise<void> {
   busy = true
   await step()
   busy = false
+}
+export async function earlyReturn(fast: boolean): Promise<void> {
+  busy = true
+  if (fast) {
+    busy = false
+    return
+  }
+  await step()
+  busy = false
+}
+export async function setMismatch(a: string, b: string): Promise<void> {
+  seen.add(a)
+  seen.delete(b)
+  await step()
+  seen.delete(a)
 }
 export async function fakeTry(): Promise<void> {
   busy = true
@@ -239,10 +261,10 @@ export async function reSet(): Promise<void> {
   busy = true
 }
 export async function safeLocal(): Promise<void> {
-  const seen = new Set<string>()
-  seen.add('a')
+  const localSeen = new Set<string>()
+  localSeen.add('a')
   await step()
-  seen.delete('a')
+  localSeen.delete('a')
 }
 export async function safeLease(): Promise<void> {
   const gate = { release: () => undefined }
@@ -258,9 +280,14 @@ export async function safeLease(): Promise<void> {
   assert.equal(result.status, 1, result.stdout + result.stderr)
   assert.equal(
     (result.stderr.match(/resets `busy` after an await without a finally block/g) ?? []).length,
-    3,
+    4,
     result.stderr,
   )
-  assert.ok(!result.stderr.includes('seen'), result.stderr)
+  assert.equal(
+    (result.stderr.match(/resets `seen` after an await without a finally block/g) ?? []).length,
+    1,
+    result.stderr,
+  )
+  assert.ok(!result.stderr.includes('localSeen'), result.stderr)
   assert.ok(!result.stderr.includes('gate'), result.stderr)
 })

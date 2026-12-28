@@ -22,7 +22,7 @@ const CORE_TSCONFIG = JSON.stringify({
   include: ['core/**/*.ts', 'node-host/**/*.ts'],
 })
 
-test('type-safety resolves named const cases inside exhaustive switch checking', t => {
+test('type-safety resolves named const and finite-union cases inside exhaustive switch checking', t => {
   const f = fixture(t)
   f.write('tsconfig.core.json', CORE_TSCONFIG)
   f.write(
@@ -50,6 +50,14 @@ export function badConst(mode: Mode): number {
   return 0
 }
 
+export function badUnionCase(mode: Mode, key: 'a' | 'b'): number {
+  switch (mode) {
+    case key:
+      return 1
+  }
+  return 0
+}
+
 export function good(mode: Mode): number {
   switch (mode) {
     case A:
@@ -64,7 +72,7 @@ export function good(mode: Mode): number {
   )
   const result = f.check()
   assert.equal(result.status, 1, result.stdout + result.stderr)
-  assert.equal((result.stdout.match(/non-exhaustive switch missing: "c"/g) ?? []).length, 2, result.stdout)
+  assert.equal((result.stdout.match(/non-exhaustive switch missing: "c"/g) ?? []).length, 3, result.stdout)
 })
 
 test('error-handling loads tsconfig.core.json rather than falling back to tsconfig.json', t => {
@@ -90,7 +98,7 @@ export function run(): void {
   assert.ok(result.stdout.includes('node-host/core-only.ts:3 drops a Promise'), result.stdout)
 })
 
-test('error-handling catches PromiseLike, custom thenables, and unhandled rejection chains', t => {
+test('error-handling catches PromiseLike, custom thenables, unhandled chains, comma, and void callbacks', t => {
   const f = fixture(t)
   f.write('tsconfig.core.json', CORE_TSCONFIG)
   f.write(
@@ -102,13 +110,16 @@ declare function nonThenable(): { then(text: string): void }
 function cleanup(): void {}
 function report(_err: unknown): void {}
 
-export async function sample(): Promise<void> {
+export async function sample(ready: boolean, ids: string[]): Promise<void> {
   work()
   likeWork()
   customThenable()
   work().finally(cleanup)
   work().catch()
   work().then(cleanup, undefined)
+  ids.forEach(_id => work())
+  work(), cleanup()
+  ready && work().catch(report)
   nonThenable()
   await work()
   await work().finally(cleanup)
@@ -122,7 +133,7 @@ export async function sample(): Promise<void> {
   )
   const result = f.check()
   assert.equal(result.status, 1, result.stdout + result.stderr)
-  assert.equal((result.stdout.match(/drops a Promise/g) ?? []).length, 6, result.stdout)
+  assert.equal((result.stdout.match(/drops a Promise/g) ?? []).length, 8, result.stdout)
 })
 
 test('tool-descriptions checks DESKTOP_TOOLS in addition to HERDR_TOOLS', t => {
@@ -154,15 +165,24 @@ test('check-tick-waits enforces exact match and count on Antigravity exemptions'
   const agyTests = join(dir, 'antigravity/tests')
   mkdirSync(agyTests, { recursive: true })
   const original = readFileSync(join(ROOT, 'antigravity/tests/reload.spec.ts'), 'utf8')
+  const permitted = 'while (!s.server.isIdle() && performance.now() < startupDeadline) await Bun.sleep(5)'
   writeFileSync(join(agyTests, 'reload.spec.ts'), original)
   const ok = spawnSync(process.execPath, [join(ROOT, 'scripts/check-tick-waits.mjs'), dir], { encoding: 'utf8' })
   assert.equal(ok.status, 0, ok.stdout + ok.stderr)
 
   writeFileSync(
     join(agyTests, 'reload.spec.ts'),
-    `${original}\nasync function extra() {\n  for (let i = 0; i < 5; i++) {\n    await Bun.sleep(5)\n  }\n}\n`,
+    `${original}\nasync function dup(s: any, startupDeadline: number) {\n  ${permitted}\n  ${permitted}\n}\n`,
   )
-  const bad = spawnSync(process.execPath, [join(ROOT, 'scripts/check-tick-waits.mjs'), dir], { encoding: 'utf8' })
-  assert.equal(bad.status, 1, bad.stdout + bad.stderr)
-  assert.ok(bad.stderr.includes('antigravity/tests/reload.spec.ts'), bad.stderr)
+  const dup = spawnSync(process.execPath, [join(ROOT, 'scripts/check-tick-waits.mjs'), dir], { encoding: 'utf8' })
+  assert.equal(dup.status, 1, dup.stdout + dup.stderr)
+  assert.ok(dup.stderr.includes('exceeds ALLOWED'), dup.stderr)
+
+  writeFileSync(
+    join(agyTests, 'reload.spec.ts'),
+    `${original}\nasync function extra() {\n  for (let i = 0; i < 1; i++) { ${permitted} }\n}\n`,
+  )
+  const modified = spawnSync(process.execPath, [join(ROOT, 'scripts/check-tick-waits.mjs'), dir], { encoding: 'utf8' })
+  assert.equal(modified.status, 1, modified.stdout + modified.stderr)
+  assert.ok(modified.stderr.includes('antigravity/tests/reload.spec.ts'), modified.stderr)
 })
