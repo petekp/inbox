@@ -83,10 +83,6 @@ export const HERDR: LookTable = {
         'Answers that may fit draw side by side until each button reports its width, since gpui-kit reports a size only after a draw.',
     },
     'asks-context-line': { kind: 'full' },
-    'earlier-answers': {
-      kind: 'different',
-      reason: 'The earlier answer draws in one muted tone, since gpui-kit has no inline text span to weight one word.',
-    },
     'status-mid-turn-refresh': { kind: 'host' },
     'ran-call-activity': { kind: 'host' },
     'ran-call-delegates': { kind: 'host' },

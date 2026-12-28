@@ -114,7 +114,7 @@ export const pageArrowEl = (color: Color): Element =>
     .items_center()
     .child(window.paint_path(PAGE_ARROW_PATH, color).w(PAGE_ARROW_W).h(PAGE_ARROW_H))
 
-const TERMINAL_ARROW = 2 * SPACE_UNIT
+export const TERMINAL_ARROW = 2 * SPACE_UNIT
 const TERMINAL_ARROW_PATH = PathBuilder.stroke(STROKE_PX)
   .move_to('12.5%', '87.5%')
   .line_to('87.5%', '12.5%')

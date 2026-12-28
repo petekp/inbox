@@ -1,4 +1,5 @@
 import type { Run } from '../../core/domain/gh'
+import { publishedDialog } from '../../core/remote/herdr-envelope'
 import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import type { PressOutcomes } from '../../core/remote/session-summary'
 import { SETTLED_MS } from '../../core/view/timing'
@@ -17,7 +18,7 @@ export type OnWrite = (s: AgyState) => Promise<void>
 
 /** agy's open dialog as the Herdr sidebar line names it. */
 function dialogsOf(s: AgyState): Dialog[] {
-  return s.openDialog ? [{ kind: s.openDialog.kind, text: s.openDialog.text, key: `agy:${s.openDialog.since}` }] : []
+  return s.openDialog ? [{ ...s.openDialog, key: `agy:${s.openDialog.since}` }] : []
 }
 
 const isPrFetchRunning = (s: AgyState) => s.prFetchPid !== undefined && isPidRunning(s.prFetchPid)
@@ -41,7 +42,7 @@ export function herdrOnWrite(
       remoteActions: RESUMING_REMOTE_ACTIONS,
       projectFolder: s.root ?? undefined,
       isFetchingPrs: isPrFetchRunning(s),
-      ...(s.openDialog && { openDialog: s.openDialog.kind, openDialogText: s.openDialog.text }),
+      ...publishedDialog(s.openDialog),
       version,
     }),
     dialogs: dialogsOf,
@@ -69,7 +70,7 @@ export function summaryOnWrite(
       remoteActions: RESUMING_REMOTE_ACTIONS,
       read: id => agyStore.readState(dir, id),
       projectFolder: s => s.root,
-      openDialog: s => (s.openDialog ? { kind: s.openDialog.kind, text: s.openDialog.text } : null),
+      openDialog: s => s.openDialog,
       view: (s, at) => sessionView(s, at, SETTLED_MS),
     },
     pid,

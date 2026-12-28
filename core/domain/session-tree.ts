@@ -22,6 +22,8 @@ export type SummaryAsk = {
   id: string
   kind: 'stop' | 'permission' | 'dialog' | 'question' | 'task'
   title: string
+  /** The command a permission is for, when the title does not quote it. Absent on other asks and from an older summary. */
+  command?: string
   context: string | null
   options: readonly string[]
   /** What each option does, by option, for those with a note. Absent when none has one, and from an older summary. */
@@ -37,6 +39,8 @@ export type SummaryAsk = {
   feedback?: SummaryRowFeedback | null
   /** A stop's kind, which says whether Resume can continue past it. Absent on other asks and from an older summary. */
   stopKind?: 'sign-in' | 'billing' | 'usage-limit' | 'api-error'
+  /** The ids of the goal's unfinished steps it holds up. Absent from an older summary. */
+  steps?: readonly string[]
   /**
    * The last Resume pressed for a stop since it stopped: when, why its message could not be sent, or null, and whether
    * its host gave up waiting to see the message arrive.
@@ -55,6 +59,8 @@ export type SummaryFinding = {
   feedback?: SummaryRowFeedback | null
 }
 
+export type SummaryHandedOff = Pick<SummaryAsk, 'title' | 'at'> & { kind: 'question' | 'task' | 'finding' }
+
 export type SummaryPr = {
   ref: string
   number: number
@@ -71,12 +77,21 @@ export type SummaryPr = {
   needsYou?: boolean
 }
 
+/** A step of the session's goal, as the goal bar's segment for it says. */
+export type SummaryStep = { id: string; name: string; state: 'done' | 'under-way' | 'to-come' }
+
 export type SummaryDelegate = {
   name: string
   status: 'working' | 'blocked' | 'finished'
   summary: string | null
   /** The helper's id in its session's Status, which the `ref` of its `LiveTerminal` equals. */
   ref?: string
+  /** The id of the unfinished step its work serves, or null. Absent from an older summary. */
+  step?: string | null
+  /** When it began the work it is linked to. Absent from an older summary. */
+  since?: number
+  /** When its last run ended, or null while it runs. Absent from an older summary. */
+  endedAt?: number | null
 }
 
 export type LocalPressOutcome = {
@@ -85,7 +100,10 @@ export type LocalPressOutcome = {
   reason?: string | null
 }
 
-/** Compact session snapshot (~750 B typical JSON) returned by `SessionProvider.list()`. */
+/**
+ * Compact session snapshot (~750 B typical JSON) returned by `SessionProvider.list()`. Other programs read the fields
+ * that `docs/for-other-tools.md` lists.
+ */
 export type SessionSummary = {
   format: 1
   sessionKey: SessionKey
@@ -95,6 +113,8 @@ export type SessionSummary = {
   host: string
   name: string
   project: string | null
+  /** The repository, as `Place.repo` has it, or null when none is known. Absent from an older summary. */
+  repo?: string | null
   agent: string
   role: SessionRole
   explicitParentKey: SessionKey | null
@@ -103,6 +123,8 @@ export type SessionSummary = {
   writtenAt: number
   pid: number | null
   goal: string | null
+  /** The goal's steps in the order its Status draws them. Absent from an older summary. */
+  steps?: readonly SummaryStep[]
   head: { title: string; description: string | null } | null
   isTurnRunning: boolean
   isStopped: boolean
@@ -110,6 +132,8 @@ export type SessionSummary = {
   counts: { needsYou: number; findings: number; prs: number }
   asks: readonly SummaryAsk[]
   findings: readonly SummaryFinding[]
+  /** Absent from an earlier build's summary. */
+  handedOff?: readonly SummaryHandedOff[]
   prs: readonly SummaryPr[]
   delegates: readonly SummaryDelegate[]
   /** The session carries the coordinator label. `role` also says coordinator for one that only ran a helper. */
@@ -315,41 +339,6 @@ export function herdrSessionTitle(opts: {
   const title = cleanDisplayCandidate(opts.title)
   if (title) return title
   return sessionDisplayName(opts.name, opts.fallback)
-}
-
-/** Normalizes explicit role labels (`meta-coordinator` maps to `coordinator`). */
-function normalizeSessionRole(raw: string | undefined): SessionRole | null {
-  const role = raw?.trim()
-  if (role === 'meta-coordinator') return 'coordinator'
-  if (role === 'standalone' || role === 'coordinator' || role === 'delegate') return role
-  return null
-}
-
-/**
- * A terminal's role. A coordinator label wins. Otherwise a terminal that names a parent or a domain sends its asks to
- * that coordinator, so it is a delegate in the session tree as in routing, whatever other role its label gives.
- */
-export function inferTerminalRole(opts: {
-  explicitRole?: string | null
-  namesParent: boolean
-  hasTask?: boolean
-}): SessionRole | null {
-  const explicit = normalizeSessionRole(opts.explicitRole ?? undefined)
-  if (explicit === 'coordinator') return explicit
-  if (opts.namesParent) return 'delegate'
-  return explicit ?? (opts.hasTask ? 'delegate' : null)
-}
-
-/** Reads explicit cross-platform topology overrides from `INBOX_PARENT` and `INBOX_ROLE`. */
-export function topologyFromEnv(env: Readonly<Record<string, string | undefined>>): {
-  explicitParentKey: string | null
-  role: SessionRole | null
-} {
-  const rawParent = env.INBOX_PARENT?.trim() ?? ''
-  return {
-    explicitParentKey: rawParent.length > 0 && !/[\u0000-\u001f]/.test(rawParent) ? rawParent : null,
-    role: normalizeSessionRole(env.INBOX_ROLE),
-  }
 }
 
 /** Tier 1 = stops/permissions/dialogs; Tier 3 = design choices & desktop-only tasks; Tier 2 = quick asks & tasks. */

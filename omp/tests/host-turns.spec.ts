@@ -135,7 +135,7 @@ test('in a Herdr app terminal, the shown session is published and labelled, a sw
   expect(readdirSync(join(appHome, 'inbox/sessions'))).toEqual([])
 })
 
-test('in a Herdr app terminal, the published session names the open ask dialog omp shows, the first a reply started, until its call ends', async () => {
+test('in a Herdr app terminal, the published session names the open dialog omp shows, the first a reply started, until its call ends', async () => {
   const appHome = join(w.dir, 'herdr-app')
   const target = { kind: 'terminal', terminal: 't1', appHome, hc: ['hc'], herdrApp: ['herdr-app'] } as const
   createInbox(pi(), { ...deps(), herdrTarget: target })
@@ -157,6 +157,16 @@ test('in a Herdr app terminal, the published session names the open ask dialog o
   await settle()
   expect(published().openDialog).toBeUndefined()
   expect(published().openDialogText).toBeUndefined()
+
+  const args = { command: 'npm test', description: 'Run the tests' }
+  await call('tool_execution_start', { toolCallId: 'b1', toolName: 'bash', args })
+  await call('tool_approval_requested', { toolCallId: 'b1', toolName: 'bash' })
+  await settle()
+  expect(published()).toMatchObject({
+    openDialog: 'permission',
+    openDialogText: 'omp to run the tests',
+    openDialogCommand: 'npm test',
+  })
 })
 
 test('in a Herdr pane, a tool approval omp waits on leads the sidebar line until it is answered', async () => {
@@ -165,7 +175,7 @@ test('in a Herdr pane, a tool approval omp waits on leads the sidebar line until
   await call('tool_execution_start', { toolCallId: 'b1', toolName: 'bash', args: { command: 'npm test' } })
   await call('tool_approval_requested', { type: 'tool_approval_requested', toolCallId: 'b1', toolName: 'bash' })
   await settle()
-  expect(herdrReports().at(-1)?.tokens.inbox).toBe('Allow npm test?')
+  expect(herdrReports().at(-1)?.tokens.inbox).toBe('Allow: run npm test?')
   await call('tool_approval_resolved', { type: 'tool_approval_resolved', toolCallId: 'b1', approved: true })
   await settle()
   expect(herdrReports().at(-1)?.tokens.inbox).toBeNull()

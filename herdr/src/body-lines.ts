@@ -15,7 +15,7 @@ const DROPPED_MS = HOLD_MS + HEIGHT_SETTLE_MS
 export const hasActions = (r: RowBlock): boolean => r.buttons.length > 0 || r.field !== null
 
 /** A body line as an open row's draws compare it: its part, and the option it draws or its words. */
-export const bodyKey = (l: BodyLine): string => `${l.part} ${l.optionId ?? l.text}`
+export const bodyKey = (l: BodyLine): string => `${l.part} ${l.optionIds?.join(' ') ?? l.text}`
 
 /**
  * Where the lines a row added start in `keys`: the place they were added at, or -1 once the lines there changed. An
@@ -73,7 +73,7 @@ function stepDropped(
   while (tail < keys.length - head && keys[keys.length - 1 - tail] === lastKeys[lastKeys.length - 1 - tail]) tail++
 
   const lines = last.slice(head, last.length - tail)
-  const isPlain = lines.every(l => l.optionId === undefined && !l.isOptionNote)
+  const isPlain = lines.every(l => l.optionIds === undefined && !l.isOptionNote)
 
   return head + tail < keys.length || !isPlain ? null : { lines, at: head, keys, leftAt: now }
 }

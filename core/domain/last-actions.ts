@@ -72,6 +72,19 @@ export function isUnconfirmedSendRunning(last: LastAction, sent: Session['sent']
 }
 
 /**
+ * Whether the agent may not have `last`'s message yet. A message that is queued or was not confirmed counts until the
+ * inbox has read a later turn, since it may never arrive. A queued one also counts while a turn runs, which it can wait
+ * behind.
+ */
+export function isMessageOnItsWay(last: LastAction, { sent, presence }: Pick<Session, 'sent' | 'presence'>): boolean {
+  const state = last.delivery?.state
+  if (state === 'queued') return presence.isTurnRunning || isAwaitingReply(last, presence)
+  if (state === 'unconfirmed') return isUnconfirmedSendRunning(last, sent) || isAwaitingReply(last, presence)
+
+  return state === 'held'
+}
+
+/**
  * The ids of `unsentAnswers`, and of the answers whose send is still running, which the shared question history and a
  * fork leave out. A host that sends at once marks an answer unconfirmed while its send runs. A stop marks an answer
  * Claude Code held unconfirmed too, and the inbox note then lists it, so only the history and a fork wait for that send.

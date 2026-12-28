@@ -1,4 +1,4 @@
-# Cost
+# Model usage and cost estimates
 
 These figures are for Claude Code. Each call sends fixed instructions, then
 a prompt that holds the new exchange. The instructions are marked for the
@@ -44,8 +44,8 @@ No agy run has been measured.
 ## Models in omp
 
 In omp, the inbox tries your `@inbox` role, then the newest Sonnet, then your
-`@smol` role. The [omp setup instructions](guide.md#omp-model) show how to
-set `@inbox`.
+`@smol` role. The README's [omp setup instructions](../README.md#omp-model) show how to set
+`@inbox`.
 
 If `@inbox` is unset, or names a model omp cannot use, such as an unknown model
 or one you are not signed in to, the inbox uses the next choice. The panel's

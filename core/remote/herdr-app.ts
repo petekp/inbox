@@ -63,8 +63,8 @@ export async function isPublishedHere(
 }
 
 /**
- * `s` without the closed items and findings that no row draws in place, which the look folds under its closed count.
- * The rows a remote viewer holds stay.
+ * `s` without the closed items and findings `rowsInPlace` leaves out, which the look folds under its closed count. The
+ * rows a remote viewer holds stay.
  */
 function withoutFoldedClosed(s: Session, now: number, viewers: EnvelopeSource['viewers']): Session {
   const inPlace = rowsInPlace(s, now, viewers)

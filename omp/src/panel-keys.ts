@@ -17,7 +17,7 @@ import { focusOf, isSelectable, isShut, linesOf, pageFocus, waitsOf } from './pa
 import type { Button, Line } from './panel-lines'
 import type { LocalPress, PanelScreen, PanelUi } from './panel'
 
-type Local = Pick<PanelUi, 'focus' | 'resuming' | 'resumeFailure' | 'opened' | 'pageTop' | 'pageReveal'>
+type Local = Pick<PanelUi, 'focus' | 'resuming' | 'resumeFailure' | 'opened' | 'lostField' | 'pageTop' | 'pageReveal'>
 
 /** What one key does: controller events, then the panel's own fields, a press the panel runs itself, or a close. */
 type KeyPlan = { events?: UiEvent[]; patch?: Partial<Local>; press?: LocalPress; close?: true }
@@ -66,6 +66,7 @@ export function withShared(before: PanelUi, shared: UiState): PanelUi {
     resuming: before.resuming,
     resumeFailure: before.resumeFailure,
     opened: before.opened === cursor && !isTabChanged ? before.opened : null,
+    lostField: shared.typing === null ? before.lostField : null,
     pageTop: isTabChanged ? 0 : before.pageTop,
     pageReveal: isTabChanged ? (isRowTab(shared.tab) ? null : true) : before.pageReveal,
   }
@@ -88,22 +89,44 @@ export function applyEvents(screen: PanelScreen, ui: PanelUi, events: UiEvent[],
 
 /**
  * The line the shown row tab's cursor is on. A cursor on no row, or on a line it cannot land on, rests on the first
- * line that waits, which may be the stop, else the first line the cursor can land on. A row
- * the agent closed keeps the cursor while the person's keys hold the close. One of the PRs tab's own lines keeps the
- * cursor after its press while it draws, though its button is gone. Once it is gone, the cursor rests on no line, so the
- * first waiting PR's Merge never sits one Enter after Refresh PRs.
+ * line that waits, which may be the stop, else the first line the cursor can land on. A row the agent closed keeps the
+ * cursor while the person's keys hold the close. A row whose open field closed under the person keeps it too, so keys
+ * meant for that field reach no other row. One of the PRs tab's own lines keeps the cursor after its press while it
+ * draws, though its button is gone. Once it is gone, the cursor rests on no line, so the first waiting PR's Merge never
+ * sits one Enter after Refresh PRs.
  */
-export function selectedLine(lines: Line[], ui: UiState): Line | null {
+export function selectedLine(lines: Line[], ui: PanelUi): Line | null {
   if (!isRowTab(ui.tab)) return null
   const id = ui.selection[ui.tab].id
   const current = id === null ? undefined : lines.find(l => l.id === id)
   const isCloseHeld = current !== undefined && ui.heldClose[ui.tab] === current.id
+  const hasLostField = current !== undefined && ui.lostField === current.id
   const isPrTabLine = id !== null && PR_TAB_LINE_IDS.includes(id)
-  if (current && (isSelectable(current) || isCloseHeld || isPrTabLine)) return current
+  if (current && (isSelectable(current) || isCloseHeld || hasLostField || isPrTabLine)) return current
   if (isPrTabLine) return null
   const waiting = firstWaiting(waitsOf(lines))
 
   return lines.find(l => l.id === waiting) ?? lines.filter(isSelectable).find(l => l.id !== CLEAR_FINISHED_ID) ?? null
+}
+
+/** Whether the shown tab draws the open field of `typing`: the goal's on the Status page, else the cursor's open row's. */
+function isFieldDrawn(screen: PanelScreen, ui: PanelUi, typing: string, now: number): boolean {
+  if (!isRowTab(ui.tab)) return typing === GOAL_KEYS_ID
+  const line = selectedLine(linesOf(entriesOf(withUnshownChanges(screen, ui), ui, ui.tab, now)), ui)
+
+  return line?.id === typing && line.settled === null && line.isCollapsed !== true
+}
+
+/**
+ * Closes a field open after a read that the panel no longer draws, so it takes no keys unseen. Its draft stays. `before`
+ * is the state before the read, which says whether the person was in that field.
+ */
+export function closeLostField(screen: PanelScreen, before: PanelUi, ui: PanelUi, now: number): KeyResult | null {
+  const { typing } = ui
+  if (typing === null || isFieldDrawn(screen, ui, typing, now)) return null
+  const closed = applyEvents(screen, ui, [{ type: 'close-field', id: typing, isDiscard: false }], now)
+
+  return { ...closed, ui: { ...closed.ui, lostField: before.typing === typing ? typing : null } }
 }
 
 function activate(screen: PanelScreen, ui: PanelUi, line: Line, button: Button): KeyPlan {
@@ -146,6 +169,18 @@ function typingKey(ui: PanelUi, line: Line | undefined, id: string, key: string,
   if (text !== undefined) return edit(draft + drawableText(text.replace(/\r\n?/g, '\n')))
 
   return {}
+}
+
+/** The keys that move to another row or tab and that nobody presses to edit a reply. */
+const LEAVING_KEYS = ['up', 'down', 'tab', 'shift+tab']
+
+/** A key while the field the person typed in is lost: only Escape and the leaving keys give the panel its keys back. */
+function lostFieldKey(key: string, plan: () => KeyPlan): KeyPlan {
+  if (key === 'escape') return { patch: { lostField: null } }
+  if (!LEAVING_KEYS.includes(key)) return {}
+  const next = plan()
+
+  return { ...next, patch: { ...next.patch, lostField: null } }
 }
 
 const isUpKey = (key: string) => key === 'up' || key === 'k'
@@ -234,10 +269,13 @@ export function handleKey(screen: PanelScreen, ui: PanelUi, key: string, now: nu
   const shown = withUnshownChanges(screen, ui)
   const lines = linesOf(entriesOf(shown, ui, ui.tab, now))
   const typingLine = lines.find(l => l.id === ui.typing)
+  const planned = (): KeyPlan => planKey(shown, ui, lines, selectedLine(lines, ui), key, now)
   const plan: KeyPlan =
     ui.typing !== null
       ? typingKey(ui, typingLine, ui.typing, key, text)
-      : planKey(shown, ui, lines, selectedLine(lines, ui), key, now)
+      : ui.lostField !== null
+        ? lostFieldKey(key, planned)
+        : planned()
   const events = plan.events && plan.events.length > 0 ? plan.events : [{ type: 'list-input' } as UiEvent]
   const result = applyEvents(screen, ui, events, now)
   const local = plan.patch ?? {}

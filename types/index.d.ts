@@ -293,20 +293,7 @@ export type Item = {
   optionPreviews?: Record<string, string>
   /** The absolute path of the page its host wrote with every option's preview side by side. Set while one is written. */
   previewPage?: string
-  /**
-   * The closest answer the person gave to an earlier question, found once when the question was added. Missing on a
-   * task, on a question with no match over the floor, and on an item saved before the search ran.
-   */
-  earlier?: Earlier
 }
-
-/**
- * An earlier question's answer that matched a new question. `ask` and `answer` are the earlier texts, each cut at a word with an ellipsis when over 200 characters. A copy an earlier build saved may be whole. `repo` is the
- * earlier session's repository name, null when its folder was not in a Git repository. `score` is the match's BM25 score
- * divided by the best score the new question could reach. `isShown` is false during the first week of the question
- * history, when the match is recorded and not drawn.
- */
-export type Earlier = { ask: string; answer: string; at: number; repo: string | null; score: number; isShown: boolean }
 
 /**
  * A question in a Codex `request_user_input_async` dialog: the call's `call_id`, the question's index in the call's
@@ -709,7 +696,10 @@ export type Stop = {
 
 export type Dialog = {
   kind: 'permission' | 'question'
+  /** The question, or what a permission title says after "Allow": "Claude to edit README.md". */
   text: string
+  /** The command the permission is for, cut to what the row shows, when `text` describes it instead of quoting it. */
+  command?: string
   /** The tool call it is for, so it closes when that call ends. */
   key: string
 }
@@ -1123,6 +1113,11 @@ export type LookConfig = {
   undoClock: 'session' | 'first-read'
   /** Whether the look's clicks carry the system's click count, so it drops a second click itself and no click needs the press guard. */
   countsClicks: boolean
+  /**
+   * Set when the app can stop a send without an error. A row whose reply it stopped still offers its answers, so they
+   * act while the reply counts as out.
+   */
+  canLoseSends?: true
 }
 
 /** What the host last said about itself. */

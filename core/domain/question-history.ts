@@ -1,4 +1,4 @@
-import type { Closed, Earlier, Item, Session } from '../../types'
+import type { Closed, Item, Session } from '../../types'
 import type { ClientId } from './client-features'
 import { shortText } from './earlier-answers'
 import type { AnswerDoc } from './earlier-answers'
@@ -7,8 +7,7 @@ import { OVERTAKEN_OUTCOMES } from './ledger-close'
 
 /**
  * The question history: one file per session in a folder every host shares, written only by that session's host. It
- * holds the answers the person gave, which `core/domain/earlier-answers.ts` searches when a question is added, and for each
- * one the earlier answer its row matched, which the report in `scripts/earlier-answers-report.mjs` reads.
+ * holds the answers the person gave, which `core/domain/earlier-answers.ts` searches when an agent records a question.
  */
 const HISTORY_VERSION = 1
 
@@ -22,8 +21,6 @@ type HistoryQuestion = {
   answeredAt: number
   how: 'answered' | 'update'
   isAfterReply: boolean
-  earlier: Earlier | null
-  isAnsweredWithEarlier: boolean
 }
 
 /** `created` is when the host first wrote the file, so the oldest file's tells when the history began. */
@@ -40,14 +37,8 @@ export type HistoryFile = {
 const DAY_MS = 24 * 60 * 60_000
 /** How long an answer stays in the history. */
 export const HISTORY_KEEP_MS = 180 * DAY_MS
-/** How long after the history began the rows draw no earlier answer: the week that gives the baseline. */
-export const BASELINE_MS = 7 * DAY_MS
-/**
- * How long after the history began the `record` answer lists no earlier answers: the baseline week and the two weeks
- * that `scripts/earlier-answers-report.mjs` measures the row's line over. An agent that closes a repeat before it
- * reaches a row would change those weeks.
- */
-export const ROW_MEASUREMENT_MS = 21 * DAY_MS
+/** How long after the history began the `record` answer starts to list earlier answers. */
+export const RECORD_LIST_AFTER_MS = 21 * DAY_MS
 
 /** An update close that is not an answer: the forms the ledger prompt gives a close of work done or overtaken. */
 const NOT_AN_ANSWER = new RegExp(`^(?:done:|fix sent for |(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES}))`, 'i')
@@ -157,10 +148,6 @@ export function questionHistory(
           ...given,
           how: c.how,
           isAfterReply: c.how === 'update' && s.lastActions[c.id]?.action === 'type',
-          earlier: c.item?.earlier ?? null,
-          isAnsweredWithEarlier: c.item?.earlier
-            ? sameAnswer(shortText(given.answer), shortText(c.item.earlier.answer))
-            : false,
         },
       ]
     })
@@ -239,11 +226,6 @@ export function answerKey(host: string, session: string, id: string): string {
 /** When the history began: the oldest file's `created`, or `now` when there is none. */
 export function historyStart(files: readonly Pick<HistoryFile, 'created'>[], now: number): number {
   return files.reduce((start, f) => Math.min(start, f.created), now)
-}
-
-/** Whether a match found now is drawn: once the baseline week since the history began has passed. */
-export function isEarlierShown(start: number, now: number): boolean {
-  return now - start >= BASELINE_MS
 }
 
 /** The inbox's state folder: `$XDG_STATE_HOME/inbox`, else `~/.local/state/inbox`. Null with neither. */

@@ -25,7 +25,7 @@ test('the Status page draws the goal, the summary, the steps with who has each, 
     ...steps.steps.map(s => s.name),
     steps.done?.text ?? '',
     steps.needsYou?.text ?? '',
-    'Also running',
+    'Also under way',
   ].map(s => lineAt(lines, s))
 
   expect(order.every(n => n >= 0)).toBe(true)

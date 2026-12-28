@@ -165,7 +165,7 @@ test('a click anywhere on an open row folds it, except on or just beside a butto
     click('.row button.line')
     assert.ok(isOpen(), 'a click on the folded row opens it')
   }
-  const answer = '.row.selected .option-button button'
+  const answer = '.row.selected .branch-buttons button'
   const isAnswered = () => tab.document.querySelector('.row.settled') !== null
   try {
     await tab.until(isOpen)
@@ -174,15 +174,15 @@ test('a click anywhere on an open row folds it, except on or just beside a butto
       assert.ok(!isOpen(), `a click on ${whole} folds the row`)
       reopen()
     }
-    place('.row.selected .option-button button')
+    place('.row.selected .branch-buttons button')
     for (const [x, y, where] of [
       [182, 114, 'just right of an answer'],
-      [140, 95, 'just above an answer'],
+      [140, 97, 'just above an answer'],
     ] as const) {
-      click('.row.selected .option-choice', { clientX: x, clientY: y })
+      click('.row.selected .branch', { clientX: x, clientY: y })
       assert.ok(isOpen(), `a click ${where} leaves the row open`)
     }
-    click('.row.selected .option-choice', { clientX: 300, clientY: 114 })
+    click('.row.selected .branch', { clientX: 300, clientY: 114 })
     assert.ok(!isOpen(), 'a click on the blank space beside an answer folds the row')
     reopen()
     click('.row button.line', { detail: 2 })

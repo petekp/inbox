@@ -61,8 +61,8 @@ export function sessionFileStore<S extends Session & { writtenAt?: number; draft
   let questionHistory: HistoryPlace | null = null
 
   /**
-   * Turns on the question history for this process's saves: each save then searches it for the questions it adds and
-   * records the questions it closes. Only the entry points turn it on, so a test never reaches the person's history.
+   * Turns on the question history for this process's saves: each save then records the questions it closes. Only the
+   * entry points turn it on, so a test never reaches the person's history.
    */
   function useQuestionHistory(place: HistoryPlace | null): void {
     questionHistory = place
@@ -86,13 +86,8 @@ export function sessionFileStore<S extends Session & { writtenAt?: number; draft
     return withLock(`${path}.lock`, async () => {
       const { state: current, isSaved } = await readSaved(dir, sessionId)
       if (!isSaved && mode === 'existing') return current
-      const { session: changed, record } = await historyStep(
-        questionHistory,
-        sessionId,
-        current,
-        await change(current),
-        Date.now(),
-      )
+      const changed = await change(current)
+      const record = await historyStep(questionHistory, sessionId, current, changed, Date.now())
       if (isSaved && changed === current) return current
       const commands = lockedCommandStore(dir, sessionId, now)
       const log = herdrLog(dir)

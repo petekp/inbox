@@ -127,6 +127,10 @@ function workCountText(m: Milestone, o: SessionStatus): string | null {
   return isUnsaid ? `${done} of ${work.length} done` : null
 }
 
+/** Whether one of `links` is milestone `id`, or a subject that serves it. */
+export const reachesMilestone = (o: SessionStatus, links: readonly string[], id: string): boolean =>
+  links.some(link => link === id || o.serves[link] === id)
+
 export function heldWorkOf(o: SessionStatus | null, askId: string): (Subject | Milestone)[] {
   const links = o?.askSubjects[askId]
   if (!o || !links?.length) return []
@@ -151,10 +155,7 @@ function milestoneRow(
   const openServing = new Set(o.subjects.filter(s => servingIds.has(s.id) && isOpenStatus(s)).map(s => s.id))
   // Any open ask linked to the milestone or its (even finished) serving work holds the milestone's tone;
   // `ownHolds` below uses `heldWork` so the actionable ask row itself renders once on its resolved owner.
-  const holds = items.filter(i => {
-    const to = o.askSubjects[i.id] ?? []
-    return to.some(id => id === m.id || servingIds.has(id))
-  })
+  const holds = items.filter(i => reachesMilestone(o, o.askSubjects[i.id] ?? [], m.id))
   const isHeld = isOpen && holds.length > 0
   const ownHolds = holds.filter(i => {
     const owners = heldWork.get(i.id) ?? []

@@ -13,6 +13,7 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/hook-main.ts` | Antigravity host. `hook.mjs`, which agy runs for each hook. Prints `{}` and logs why when the hook fails. |
 | `antigravity/src/approve-main.ts` | Antigravity host. `approve.mjs`, the PreToolUse hook for `call_mcp_tool`, which prints `{"decision":"auto_approve"}` for the inbox's own tools and `{"decision":"ask"}` for any other call. |
 | `antigravity/src/hooks-registration.ts` | Antigravity host. `hooksJson`: the plugin's `hooks.json`. |
+| `antigravity/src/permission-words.ts` | Antigravity host. What agy's permission prompt asks, in plain words, from the message agy gives the terminal. |
 | `antigravity/src/session.ts` | Antigravity host. `applyTurnEvent` applies one turn event to a session. `withTerminalStatus` and `withClock` apply Herdr's terminal status: a turn's end, an open dialog and a sign-in stop. |
 | `antigravity/src/terminal-status.ts` | Antigravity host. Reads `hc events` and `hc get`. `turnEndSign` interprets a turn’s status. `readAgyPrompt` checks the foreground process and reads the visible prompt before sending, also while a background command keeps agy at `working`. |
 | `antigravity/src/presence.ts` | Antigravity host. Watches the presence folder and identifies the conversation whose lock the agy process holds open. |

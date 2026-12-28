@@ -1,13 +1,14 @@
 import type { Item, PressKind, Finding, LastAction, Tab } from '../../types'
 import { actionId, ISSUE_LABEL, SHOW_EXPLANATION_LABEL } from '../domain/press-labels'
 import { stepIconKind } from '../domain/help-steps'
-import { previewsLabel } from '../domain/option-previews'
+import { canOpenPreviews, previewsLabel } from '../domain/option-previews'
 import type { HelpStep } from '../domain/help-steps'
 import type { OtherMachine } from '../domain/other-machine'
 import type { RowPress } from '../domain/presses'
 import type { PrPress } from './pr-press'
 import type { DrawnPr } from './pr-views'
 import { FINDING_GROUPS } from './help'
+import { connectorOf, type Connector } from './row-parts'
 import {
   ROW_COPY,
   OPTIONS_FOLD_AT,
@@ -18,7 +19,7 @@ import {
   sessionKeyOf,
   type OutsideSession,
 } from './rows'
-import type { AnswerDescription, RowState, ActionView, RowView, SettledState, SessionKey } from './rows'
+import type { ActionIcon, AnswerDescription, RowState, ActionView, RowView, SettledState, SessionKey } from './rows'
 import { pressOutAction, outAction, isAgain, fixLabel, stoppedWarningOf } from './feedback'
 import type { Feedback } from './feedback'
 import type { InboxView } from './view'
@@ -100,6 +101,12 @@ export function actionsOf(
   const out = outAction(last, feedback)
   const isFirstExplanationOut = last?.explanation?.isFirstReply === true && pressing === 'explain'
   const isExplanationShown = canScrollConversation && last?.explanation?.replyId !== undefined && !isFirstExplanationOut
+  const iconOf = (press: RowPress): ActionIcon | undefined => {
+    if (press.action === 'done') return 'done'
+    if (press.action === 'previews') return canOpenPreviews(row.otherMachine) ? 'open' : 'copy'
+
+    return press.action === 'step' ? stepIconKind(steps[press.step]) : undefined
+  }
   const action = (
     press: RowPress,
     label: string,
@@ -107,8 +114,7 @@ export function actionsOf(
     flags: Partial<Pick<ActionView, 'isPrimary' | 'isFolded'>> = {},
   ): ActionView => {
     const pressAction = actionId(press)
-    const icon =
-      press.action === 'done' ? 'done' : press.action === 'step' ? stepIconKind(steps[press.step]) : undefined
+    const icon = iconOf(press)
 
     return {
       press,
@@ -341,18 +347,22 @@ export type PlannedOption = {
 
 export type RowKeyPlan = {
   options: PlannedOption[]
+  /** A task's steps and results, side by side on its connector, which wrap with a branch to each line. */
+  results: PlannedKey[]
   keys: PlannedKey[]
   more: ActionKey[]
   answerRow: AnswerRow | null
   sessionKey: SessionKey | null
+  connector: Connector
 }
 
 /**
- * A row's options, then its keys, then its follow-ups. A look draws each option as its button in the question's tree
- * with its note under it, in this order. Then it draws the keys, and the follow-ups in one group after them. A task's
- * results are keys after its steps, since a task has no tree of answers. A look `outside` the session, as the Herdr
+ * A row's options or results, then its keys, then its follow-ups. A look draws each option as its button on the
+ * question's connector with its note under it, in this order, or a task's results. Then it draws the keys, and the
+ * follow-ups in one group after them, on the connector's last branch when the row has one. A look `outside` the session, as the Herdr
  * look is, draws `sessionKey` first among the keys on a row whose message did not send because the person stopped the
- * session, and gets no Try again there while Claude Code still holds its messages.
+ * session, and gets no Try again there while Claude Code still holds its messages. A held row offers no answers and keeps
+ * the connector it had, so the reply field stays where it was when the agent closes the row under it.
  */
 export function rowKeyPlan(r: RowView, isAllShown: boolean, outside: OutsideSession | null = null): RowKeyPlan {
   const actions = r.actions
@@ -361,7 +371,13 @@ export function rowKeyPlan(r: RowView, isAllShown: boolean, outside: OutsideSess
   const lastOption = hasFolded ? shown.findLastIndex(a => a.press.action === 'answer') : -1
   const options: PlannedOption[] = []
   const described: (AnswerDescription | undefined)[] = []
+  const connector = connectorOf(
+    r.type,
+    r.state.is === 'held' ? (r.item?.options.length ?? 0) : shown.filter(a => a.press.action === 'answer').length,
+  )
+  const results: PlannedKey[] = []
   const keys: PlannedKey[] = []
+  const choices = connector === 'results' ? results : keys
   const more: ActionKey[] = []
   const retry = r.feedback?.is === 'notSent' && !isRetryRefused(r.feedback.reason, outside) ? r.feedback.retry : null
   if (retry) {
@@ -380,10 +396,10 @@ export function rowKeyPlan(r: RowView, isAllShown: boolean, outside: OutsideSess
         described.push(detail)
         const note = optionNote(detail)
         options.push({ action: { ...a, press }, note, ...hotkey })
-      } else keys.push({ slot: 'choice', action: { ...a, press }, ...hotkey })
+      } else choices.push({ slot: 'choice', action: { ...a, press }, ...hotkey })
       if (n === lastOption) {
         const count = actions.filter(x => x.press.action === 'answer').length
-        keys.push({ slot: 'allOptions', count, label: ROW_COPY.allOptions(count), emphasis: 'quiet' })
+        choices.push({ slot: 'allOptions', count, label: ROW_COPY.allOptions(count), emphasis: 'quiet' })
       }
     } else if (a.hotkey)
       (a.isFollowUp ? more : keys).push({
@@ -396,14 +412,14 @@ export function rowKeyPlan(r: RowView, isAllShown: boolean, outside: OutsideSess
   const refusal = r.feedback?.is === 'notSent' ? r.feedback.reason : null
   const sessionKey = sessionKeyOf(refusal, outside)
 
-  return { options, keys, more, answerRow: answerRowOf(described), sessionKey }
+  return { options, results, keys, more, answerRow: answerRowOf(described), sessionKey, connector }
 }
 
 export function rowPlanWarning(plan: RowKeyPlan, isSendHeld: boolean, shown: string | null): string | null {
   if (!isSendHeld) return null
   const buttons = [
     ...plan.options.map(o => o.action),
-    ...plan.keys.flatMap((k): { kind: PressKind }[] => {
+    ...[...plan.results, ...plan.keys].flatMap((k): { kind: PressKind }[] => {
       if (k.slot === 'allOptions') return []
       return [k.slot === 'retry' ? k : k.action]
     }),

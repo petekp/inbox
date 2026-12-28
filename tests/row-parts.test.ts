@@ -7,28 +7,25 @@ import type { RowPart } from '../core/view/row-parts'
 import type { RowView } from '../core/view/rows'
 import { sessionView } from '../core/view/session-view'
 import { SETTLED_MS } from '../core/view/timing'
-import { caseRow, rowCases } from './row-part-cases'
+import { baseIdOf, baseOf, caseRow, commandCases, rowCases } from './row-part-cases'
 
 const NOW = 1_000_000
-const BASE_ID = { question: 'd12', task: 'd14', finding: 'd23' } as const
 
 function casePartLists(): RowPart[][] {
   const demo = sessionView(demoSession(NOW, 'Claude'), NOW, SETTLED_MS)
   const bases: RowView[] = [...demo.needsYou.questions, ...demo.needsYou.tasks, ...demo.findings.rows]
 
-  return rowCases().flatMap(c => {
-    const row = caseRow(
-      c,
-      bases.find(r => r.id === BASE_ID[c.kind])!,
-      NOW,
-    )
-    const { options, answerRow } = rowKeyPlan(row, false)
+  return [...rowCases(), ...commandCases()].flatMap(c => {
+    const row = caseRow(c, baseOf(c, bases), NOW)
+    const { options, answerRow, connector } = rowKeyPlan(row, false)
     const answers =
-      options.length === 0
+      connector === null
         ? null
-        : answerRow && c.isWide
-          ? { is: 'side by side' as const, hasReason: answerRow.recLine !== null }
-          : { is: 'stacked' as const, hasNotes: options.map(o => o.note !== null) }
+        : connector === 'results'
+          ? { is: 'side by side' as const, hasReason: false }
+          : answerRow && c.isWide
+            ? { is: 'side by side' as const, hasReason: answerRow.recLine !== null }
+            : { is: 'stacked' as const, hasNotes: options.map(o => o.note !== null) }
 
     return [false, true].map(isOn =>
       rowParts(row, {
@@ -54,20 +51,19 @@ const DRAWN = {
   'answers → field': { pt: 8, rows: 1 },
   'answers → reason': { pt: 4, rows: 0 },
   'answers → status': { pt: 8, rows: 1 },
+  'command → buttons': { pt: 8, rows: 1 },
+  'command → context': { pt: 8, rows: 0 },
   'buttons → copy': { pt: 8, rows: 0 },
   'buttons → result': { pt: 4, rows: 0 },
   'context → answer': { pt: 8, rows: 0 },
   'context → answers': { pt: 8, rows: 0 },
   'context → buttons': { pt: 8, rows: 1 },
-  'context → earlier': { pt: 8, rows: 0 },
   'context → field': { pt: 8, rows: 1 },
   'context → status': { pt: 8, rows: 1 },
   'detail → buttons': { pt: 8, rows: 1 },
   'detail → field': { pt: 8, rows: 1 },
   'detail → file': { pt: 4, rows: 0 },
   'detail → status': { pt: 8, rows: 1 },
-  'earlier → answer': { pt: 8, rows: 0 },
-  'earlier → answers': { pt: 8, rows: 0 },
   'field → copy': { pt: 8, rows: 0 },
   'field → result': { pt: 4, rows: 0 },
   'file → buttons': { pt: 8, rows: 1 },
@@ -77,7 +73,6 @@ const DRAWN = {
   'holdsUp → answers': { pt: 8, rows: 0 },
   'holdsUp → buttons': { pt: 8, rows: 1 },
   'holdsUp → context': { pt: 8, rows: 0 },
-  'holdsUp → earlier': { pt: 8, rows: 0 },
   'holdsUp → field': { pt: 8, rows: 1 },
   'holdsUp → status': { pt: 8, rows: 1 },
   'note → answer': { pt: 12, rows: 0 },
@@ -93,9 +88,9 @@ const DRAWN = {
   'title → answer': { pt: 8, rows: 0 },
   'title → answers': { pt: 8, rows: 0 },
   'title → buttons': { pt: 8, rows: 1 },
+  'title → command': { pt: 0, rows: 0 },
   'title → context': { pt: 0, rows: 0 },
   'title → detail': { pt: 4, rows: 0 },
-  'title → earlier': { pt: 0, rows: 0 },
   'title → field': { pt: 8, rows: 1 },
   'title → holdsUp': { pt: 0, rows: 0 },
   'title → status': { pt: 8, rows: 1 },
@@ -103,9 +98,9 @@ const DRAWN = {
   'titleStatus → answer': { pt: 8, rows: 0 },
   'titleStatus → answers': { pt: 8, rows: 0 },
   'titleStatus → buttons': { pt: 8, rows: 1 },
+  'titleStatus → command': { pt: 0, rows: 0 },
   'titleStatus → context': { pt: 0, rows: 0 },
   'titleStatus → detail': { pt: 4, rows: 0 },
-  'titleStatus → earlier': { pt: 0, rows: 0 },
   'titleStatus → field': { pt: 8, rows: 1 },
   'titleStatus → holdsUp': { pt: 0, rows: 0 },
   'titleStatus → status': { pt: 8, rows: 1 },
@@ -125,19 +120,47 @@ test('each pair of neighboring parts in the row cases draws the gap listed for i
   expect(drawn).toEqual(DRAWN)
 })
 
-test('an open row’s title and the text that explains it share one level, and everything else sits a step in', () => {
+test('a row with a connector steps in everything but its title and the text that explains it, and a row without one steps in nothing', () => {
   const parts: RowPart[] = [...ROW_PARTS, 'prText', 'from']
 
-  expect(parts.filter(part => !isSteppedIn(part))).toEqual([
+  expect(parts.filter(part => isSteppedIn(part, null))).toEqual([])
+  expect(parts.filter(part => !isSteppedIn(part, 'results'))).toEqual(
+    parts.filter(part => !isSteppedIn(part, 'answers')),
+  )
+  expect(parts.filter(part => !isSteppedIn(part, 'answers'))).toEqual([
     'title',
     'titleStatus',
+    'command',
     'holdsUp',
     'context',
-    'earlier',
     'detail',
     'file',
     'prText',
   ])
+})
+
+test('a question’s answers and a task’s results give the row a connector, and a row with nothing to pick from has none', () => {
+  const demo = sessionView(demoSession(NOW, 'Claude'), NOW, SETTLED_MS)
+  const planOf = (id: string) => {
+    const row = [...demo.needsYou.questions, ...demo.needsYou.tasks, ...demo.findings.rows].find(r => r.id === id)
+    if (!row) throw new Error(`the demo has no row ${id}`)
+
+    return {
+      row,
+      plan: rowKeyPlan(row, false),
+      done: rowKeyPlan({ ...row, actions: row.actions.filter(a => a.press.action !== 'answer') }, false),
+    }
+  }
+  const [question, task, finding] = [
+    { kind: 'question' as const, results: false },
+    { kind: 'task' as const, results: true },
+    { kind: 'finding' as const, results: false },
+  ].map(c => planOf(baseIdOf(c)))
+
+  expect([question, task, finding].map(r => r?.plan.connector)).toEqual(['answers', 'results', null])
+  expect([question, task].map(r => r?.done.connector)).toEqual([null, null])
+  expect(task?.done.results).toEqual([])
+  expect(partPt('buttons', 'buttons')).toBe(partPt('answers', 'answers'))
 })
 
 test('each gap that joins two parts into a group is smaller than each gap between groups', () => {

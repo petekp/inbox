@@ -9,7 +9,7 @@ import { UNSTARTABLE_CODE } from '../domain/gh'
 import type { Run } from '../domain/gh'
 import type { SessionView } from '../view/session-view'
 import { isWaitingRow } from '../view/rows'
-import { dialogTitle } from '../view/dialog-row'
+import { dialogLine } from '../view/dialog-row'
 import { ROW_TABS } from '../view/tabs'
 import { clipLabel, drawableText } from '../domain/text'
 import { homeFolder, isAbsolutePathOn, joinPath } from '../domain/local-paths'
@@ -148,7 +148,7 @@ type StatusInput = {
 function statusLine(stop: Stop | null, dialogs: readonly Dialog[], input: StatusInput): string {
   if (stop) return stopLine(stop)
   const dialog = dialogs[0]
-  if (dialog) return dialogTitle(dialog)
+  if (dialog) return clipLabel(dialogLine(dialog), HERDR_VALUE_CHARS)
   const { firstAsk, asks, findings, focus, stale } = input
   if (firstAsk !== null) return asks > 1 ? `${asks} · ${firstAsk}` : firstAsk
   const findingsText = findings === 0 ? null : `${findings} finding${findings === 1 ? '' : 's'}`

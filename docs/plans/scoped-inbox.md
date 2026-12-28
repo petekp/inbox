@@ -30,8 +30,8 @@ The [shared modules](../looks/files-shared-scoped.md) build the session tree and
 - Herdr reads local and remote publishes through `herdr/src/herdr-provider.ts`.
 - Exact combines Herdr publishes, Codex companion sessions and local summaries in `exact/bridge/federation.ts`. It skips a local summary when another source already lists that session.
 - `core/remote/session-parent.ts:sessionParent` checks the `inbox.parent` label, then `fleet.parent`, then Herdr's parent terminal. A non-coordinator can fall back to the coordinator for its `fleet.domain`.
-- `core/domain/session-tree.ts` reads `INBOX_PARENT` and `INBOX_ROLE` for local summaries and resolves cycles and missing parents.
+- `core/domain/session-role.ts` reads `INBOX_PARENT` and `INBOX_ROLE` for local summaries. `core/domain/session-tree.ts` resolves cycles and missing parents.
 
 ## Where the controls appear
 
-In Herdr the way back at the top of a page leads to All, and a coordinator's page has the four tabs every session has. Exact's session picker selects the scope. The Claude Code pane, Codex tab and omp panel publish sessions and accept scoped presses through their hosts. They have no scope bar of their own. The agy host on `next` uses Herdr's pane.
+In Herdr the bar at the top of a page names every page above it, All first, and a coordinator's page has the four tabs every session has. Exact's session picker selects the scope. The Claude Code pane, Codex tab and omp panel publish sessions and accept scoped presses through their hosts. They have no scope bar of their own. The agy host on `next` uses Herdr's pane.

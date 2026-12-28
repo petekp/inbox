@@ -174,7 +174,7 @@ test('the Codex tab opens on Status and stays there as new rows and keys arrive,
     assert.equal(sentTabs[0], 'overview')
     assert.deepEqual(
       [...root.querySelectorAll('.part-title')].map(t => t.textContent),
-      ['Needs you', 'Running now'],
+      ['Needs you', 'Under way'],
     )
     const listed = () =>
       [...root.querySelectorAll('main .row:not(.part-line)')].map(r => [

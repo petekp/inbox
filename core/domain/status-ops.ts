@@ -34,6 +34,7 @@ import {
   clearMilestoneNeed,
   hasChoiceIn,
   withDecision,
+  withoutAnsweredSteps,
   withoutOutdatedSteps,
   writeStep,
   writeStillNeeds,
@@ -331,14 +332,15 @@ function isRemovedSinceRead(o: SessionStatus, readRemovedAt: number | null): boo
  * An answer whose only lines are `GOAL: -` changes nothing but the note of the work it judged.
  */
 export function applyStatus(
-  last: SessionStatus | null,
+  read: SessionStatus | null,
   answer: StatusAnswer,
   now: number,
   askIds: ReadonlySet<string>,
-  readSetAt: number | null = last?.goal?.setAt ?? null,
-  readRemovedAt: number | null = last?.goalRemoved?.removedAt ?? null,
+  readSetAt: number | null = read?.goal?.setAt ?? null,
+  readRemovedAt: number | null = read?.goalRemoved?.removedAt ?? null,
   prs: StatusPrs = NO_PRS,
 ): SessionStatus | null {
+  const last = read && withoutAnsweredSteps(read, read.askSubjects, askIds)
   const isNoGoalOnly = answer.kind === 'ops' && answer.ops.every(op => op.kind === 'no-goal')
   const changes = answer.kind === 'ops' && !isNoGoalOnly ? answer.ops : null
   const hasDeadLinks =

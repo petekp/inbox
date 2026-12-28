@@ -162,6 +162,15 @@ test('a page Herdr cuts off while it hears of a read is told of that read again'
 })
 
 type Panel = Awaited<ReturnType<typeof openPanel>>
+async function writtenPress(panel: Panel['panel']) {
+  const deadline = performance.now() + 3_000
+  while (!panel.page.queue.outs[0]?.isWritten) {
+    if (performance.now() >= deadline) throw new Error('No press reached the session file')
+    await Bun.sleep(2)
+  }
+  return panel.page.queue.outs[0]
+}
+
 const refreshOf = (panel: Panel['panel'], cx: Panel['cx']) =>
   panel.scopes.provider.refresh(RUNNING_CLOCK, true, Date.now(), panel.readHooks(cx as never))
 
@@ -172,10 +181,7 @@ test('the open page hears how a press went after Herdr cut it off as it heard', 
     [{ type: 'press', press: { action: 'dismiss', id: 'd13' }, by: 'key' } as never],
     panel.steps.contextOf(cx as never),
   )
-  await new Promise(resolve => setTimeout(resolve, 20))
-  const { queue } = panel.page
-  const [out] = queue.outs
-  if (!out) throw new Error('the press is not out')
+  const out = await writtenPress(panel)
   const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW + 1 }
   const lastPress = { id: out.pressId, outcome: 'refused', why: 'This changed before your press' }
   sessionFiles.set(
@@ -223,10 +229,8 @@ test('a second reply its host queued folds its row, though Herdr cuts off the pa
   expect(isOpen()).toBe(true)
   const press = { action: 'type' as const, id: 'd13', text: 'Ship it after lunch' }
   panel.page.apply([{ type: 'press', press, by: 'key' }], pane)
-  await new Promise(resolve => setTimeout(resolve, 20))
+  const out = await writtenPress(panel)
   expect(isOpen()).toBe(true)
-  const [out] = panel.page.queue.outs
-  if (!out) throw new Error('the reply is not out')
   publish(press.text, clock, { id: out.pressId, outcome: 'applied' })
   const cuts = spyOn(panel.page.queue, 'takeEnded').mockImplementation(() => cutOff())
   try {

@@ -16,11 +16,13 @@ test('on exit, a Herdr report that is still running does not hold back clearing 
   expect(file).toBeDefined()
 
   let release = () => {}
+  const report = new Promise<void>(resolve => (release = resolve))
+  const initialLabels = labelCalls().length
   w.ghAnswers = [
     {
       match: argv => argv[0] === 'hc' && argv[1] === 'label',
       stdout: '',
-      hold: () => new Promise<void>(r => (release = r)),
+      hold: () => report,
     },
   ]
   await $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] })
@@ -28,10 +30,17 @@ test('on exit, a Herdr report that is still running does not hold back clearing 
   const ended = $.session.end({ reason: 'other', sessionId: 'session-1' } as never)
   await clock.settle()
 
-  expect(w.written[file!]).toBeUndefined()
-  expect(labelCalls().some(isSessionLabelCleared)).toBe(true)
-  release()
-  await ended
+  try {
+    if (!file) throw new Error('Missing the published session file')
+    expect(w.written[file]).toBeUndefined()
+    const duringExit = labelCalls().slice(initialLabels)
+    expect(duringExit.some(argv => !isSessionLabelCleared(argv))).toBe(true)
+    expect(duringExit.some(isSessionLabelCleared)).toBe(true)
+  } finally {
+    release()
+    await ended
+    await clock.settle()
+  }
 })
 
 test('after exit, a later change does not publish the session again', async ($, on) => {

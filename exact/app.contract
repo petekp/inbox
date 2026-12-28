@@ -1,11 +1,12 @@
 use LocalOpenTarget from "./app-local-actions.contract"
 use PreviewPane from "./app-preview.contract"
 use InboxBody from "./inbox-body.contract"
+use ClearArea, ScrollFade from "./scroll-fade.contract"
 use TabBar from "./tab-bar.contract"
 use PairScreen from "./pair-screen.contract"
 use SessionList from "./session-list.contract"
 use ScopePill, ScopeSheet from "./scope-sheet.contract"
-use ApiOrigin, CollapseEntry, expandedRow, settledRows, LocalFeedback, terminalReceipt, statusSampleVersion, visible, Clock, ViewerAck, sessionPath, Recovery, Inbox, Receipt, Draft, Directory, Place, Navigation, Viewport, Page, firstId, hasText, SavedReplies, draftFor, replyKey, rowVersionOf, rowTitleOf, placeFor, sessionName, containsAction, matchingSessions, urlTab from "./model.contract"
+use ApiOrigin, CollapseEntry, expandedRow, settledRows, LocalFeedback, terminalReceipt, statusSampleVersion, isMeasured, isReadable, Clock, ViewerAck, sessionPath, Recovery, Inbox, Receipt, Draft, Directory, Place, Navigation, Viewport, Page, firstId, hasText, SavedReplies, draftFor, replyKey, rowVersionOf, rowTitleOf, placeFor, sessionName, containsAction, matchingSessions, urlTab from "./model.contract"
 
 routes nav
   tab asks "/"
@@ -175,8 +176,13 @@ component App
       send viewerAck = heartbeat(selectedSession, isVisible and isOnline and not inSessions and not helpShown, nav.tab, heldReplies, draftedReplies, (nav.tab == "status" and matchingInbox and statusSample == statusSampleKey ? visibleStatus : []), inbox.updatedAt, time.epochAtZero + performanceNow(), listActive)
   action sampleStatus
     statusSample = statusSampleKey
-    let bounds = frame(`content-${top(nav).id}`)
-    visibleStatus = inbox.statusRows.filter(s => visible(frame(`content-${top(nav).id}-status-${s.id}`), bounds)).map(s => s.seen).flat()
+    let list = frame(`content-${top(nav).id}`)
+    let clear = frame(`clear-${top(nav).id}`)
+    let rows = frame(`content-${top(nav).id}-page`)
+    let first = max(list.y, clear.y)
+    let last = min(list.y + list.height, clear.y + clear.height)
+    let canRead = isMeasured(list) and isMeasured(clear) and isMeasured(rows)
+    visibleStatus = canRead ? inbox.statusRows.filter(s => isReadable(frame(`content-${top(nav).id}-status-${s.id}`), rows, first, last)).map(s => s.seen).flat() : []
   action restorePending
     if needsRecovery
       recoveredId = recovery.id
@@ -227,9 +233,9 @@ component App
           for t in nav.tabs key=t.name
             column role="tabpanel" id=`panel-${t.name}` position="absolute" inset=0
               for e in t.stack key=e.id
-                column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` navigationSplit="none" position="absolute" inset=0
+                column navigationKey=`${e.id}` navigationScroll=`content-${e.id}` navigationSplit="none" position="absolute" inset=0 timeline-scope="--rows"
                   display="flex" flex-direction="column"
-                  header display=(wideWeb ? "none" : "flex") align-items="center" gap=8 padding="8px 12px" background-color="surface.bg" border-bottom="1px solid surface.soft"
+                  header display=(wideWeb ? "none" : "flex") align-items="center" gap=8 padding="8px 12px" background-color="surface.bg" border-width=0
                     ScopePill(name=(matchingInbox and inbox.name != "" ? inbox.name : shownName), asks=(matchingInbox ? inbox.asksBadge : ""), open=inSessions, onOpen=toggleSessions)
                     row flex=1
                     button press=toggleHelp aria-label=(helpShown ? "Close help" : "Help") testId=`help-${t.name}`
@@ -241,9 +247,12 @@ component App
                   if e.name == "sessions" and wideWeb
                     text "Choose a session from the list." padding=24 color="-exact-secondary-label"
                   else
-                    InboxBody(isGoalSending=isGoalSending, isContinueOut=isContinueOut, tintedRows=tintedRows, isGoalBarShown=isGoalBarShown, isGoalBarArriving=isGoalBarArriving, wideWeb=wideWeb, prFrameReady=prFrameReady, sendLabel=keyMap.sendLabel, discardLabel=keyMap.discardLabel, selectedPr=selectedPr, prGuarded=prGuarded, onPrAction=prAction, collapsed=effectiveCollapsed, onPrFold=clickPrFold, helpShown=helpShown, helpInfo=helpInfo, helpLoading=not current(helpInfo), helpFailed=failed(helpInfo), visual=visualFrame, reduced=(drawsAtRest or t.name != nav.tab), inbox=inbox, canRetry=connView.canRetry, onRetry=manualRefresh, compact=compact, localActive=localActive, onLocal=startLocal, onStatus=statusPressed, tab=t.name, contentId=`content-${e.id}`, top=restoredTop, keyboardHeight=keyboardSpace, matching=matchingInbox and visualFrame.session == selectedSession, isReadingReplies=(not draftsLoaded and not hasRepliesFailed), connection=connectionLabel, readError=readError, actionError=(foldErrorSession == selectedSession and foldError != "" ? foldError : replyBlocked != "" ? replyBlocked : mutationError), receiptError=(submittedSession == selectedSession and receiptId != "" ? receiptError : ""), selected=selected, openAsk=statusOpenAsk, panelAsks=statusPanelAsks, statusGuarded=statusGuarded, optionsShown=activePlace.options, submittedRow=submittedRow, submittedKey=submittedKey, isSendingRow=isSendingRow, disconnected=disconnected, busy=(pending(sent) or pending(forgotten)), saved=replyPlan.lines, isReplyDetached=replyIsDetached, replyOpen=replyVisible, replyTitle=replyTitle, replyRow=activeDraft.row, goalReply=activeDraft.row == "goal", replyText=draft, canSend=canSendReply, replyMessage=replyNotice, onScroll=scrolled(e.id), onScrollEnd=scrollEnded, onToggle=clickRow, onChoose=choose, onOpen=openSavedReply, onEdit=edit, onDiscard=discard, onCancel=cancelReply, onSend=sendReply, onFocusMoved=noteFocus)
+                    ClearArea(areaId=`clear-${e.id}`)
+                    ScrollFade(edge="top", isUnderBar=(page.navigationType == ""))
+                    InboxBody(isGoalSending=isGoalSending, isContinueOut=isContinueOut, tintedRows=tintedRows, isGoalBarShown=isGoalBarShown, isGoalBarArriving=isGoalBarArriving, wideWeb=wideWeb, prFrameReady=prFrameReady, sendLabel=keyMap.sendLabel, discardLabel=keyMap.discardLabel, selectedPr=selectedPr, prGuarded=(prGuarded or isListGliding), onPrAction=prAction, collapsed=effectiveCollapsed, onPrFold=clickPrFold, helpShown=helpShown, helpInfo=helpInfo, helpLoading=not current(helpInfo), helpFailed=failed(helpInfo), visual=visualFrame, reduced=(drawsAtRest or t.name != nav.tab), inbox=inbox, canRetry=connView.canRetry, onRetry=manualRefresh, compact=compact, localActive=localActive, onLocal=startLocal, onStatus=statusPressed, tab=t.name, contentId=`content-${e.id}`, top=restoredTop, keyboardHeight=keyboardSpace, matching=matchingInbox and visualFrame.session == selectedSession, isReadingReplies=(not draftsLoaded and not hasRepliesFailed), connection=connectionLabel, readError=readError, actionError=(foldErrorSession == selectedSession and foldError != "" ? foldError : replyBlocked != "" ? replyBlocked : mutationError), receiptError=(submittedSession == selectedSession and receiptId != "" ? receiptError : ""), selected=selected, openAsk=statusOpenAsk, panelAsks=statusPanelAsks, statusGuarded=statusGuarded, optionsShown=activePlace.options, submittedRow=submittedRow, submittedKey=submittedKey, isSendingRow=isSendingRow, disconnected=disconnected, busy=(pending(sent) or pending(forgotten)), saved=replyPlan.lines, isReplyDetached=replyIsDetached, replyOpen=replyVisible, replyTitle=replyTitle, replyRow=activeDraft.row, goalReply=activeDraft.row == "goal", replyText=draft, canSend=canSendReply, replyMessage=replyNotice, onScroll=scrolled(e.id), onScrollEnd=scrollEnded, onPersonScroll=dropReveal, isListGliding=isListGliding, onToggle=clickRow, onChoose=choose, onOpen=openSavedReply, onEdit=edit, onDiscard=discard, onCancel=cancelReply, onSend=sendReply, onFocusMoved=noteFocus)
+                    ScrollFade(edge="bottom", isUnderBar=(page.navigationType == ""))
       LocalOpenTarget(sequence=localSequence, index=localIndex, onOpened=localOpened)
       if not wideWeb
         ScopeSheet(open=(inSessions and not needsPairing), entries=matches, search=search, selected=selectedSession, error=(pageReportsOutage and selectedSession != "" ? "" : dirError), unread=connView.isSessionListUnread, canRetry=connView.canRetry, onRetry=reconnectNow, loading=(not current(directory) and dirError == ""), restoreTop=listRestore, onScrollEnd=keepListPlace, onSearch=searchSessions, onSelect=selectSession, onClose=closeSessions)
         TabBar(hidden=needsPairing, helpShown=helpShown, onHelp=toggleHelp, asksBadge=(matchingInbox ? inbox.asksBadge : ""), findsBadge=(matchingInbox ? inbox.findsBadge : ""), prsBadge=(matchingInbox ? inbox.prsBadge : ""), tab=nav.tab, connection=connectionLabel, readOnly=(matchingInbox and inbox.readOnly), wideWeb=false, onPick=pick)
-      PreviewPane(address=previewAddress, title=previewTitle, from=previewFrom, isPdf=previewIsPdf, onClose=closePreview, onLink=openPreviewLink)
+      PreviewPane(address=previewAddress, title=previewTitle, from=previewFrom, onClose=closePreview)

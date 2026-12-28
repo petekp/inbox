@@ -400,6 +400,9 @@ var RESPONSE_ARROW_D = (({ stem: stem2, head }) => `M${at(stem2.from)}L${at(stem
   RESPONSE_ARROW
 );
 
+// ../core/view/marks.ts
+var NO_BREAK_SPACE = String.fromCharCode(160);
+
 // ../core/view/timing.ts
 var COMPARE_LIMIT_MS = 30 * 6e4;
 function listInputOf(raw) {

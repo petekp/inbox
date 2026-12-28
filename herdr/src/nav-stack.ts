@@ -1,11 +1,16 @@
 import { liveAncestorsOf, type SessionKey, type SessionTree } from '../../core/domain/session-tree'
 
+/** The session page a press opened. */
+type OpenedSession = {
+  key: SessionKey
+  /** The sessions above it as it opened, root first, which stay above it once it ended. */
+  above: readonly SessionKey[]
+}
+
 /** Where the person is among the pane's pages. `pathOf` works the pages out from it and the live sessions. */
 export type Stack = {
-  /** `home` is the followed terminal's page with the pages above it. `all` is All, after the person went there. */
-  base: 'home' | 'all'
-  /** The sessions opened by a press, bottom to top. */
-  opened: readonly SessionKey[]
+  /** `home` is the followed terminal's page. `all` is All, after the person went there. Else it is an opened session. */
+  at: 'home' | 'all' | OpenedSession
   /** Whether Help covers the page. */
   isHelpShown: boolean
   /** The session the person came back from, which its line highlights until their next move. */
@@ -15,7 +20,7 @@ export type Stack = {
 /** One page of the stack. `none` is a terminal with no session while no session is live anywhere. */
 export type Page = { is: 'all' } | { is: 'session'; key: SessionKey } | { is: 'none' }
 
-export const HOME: Stack = { base: 'home', opened: [], isHelpShown: false, leftKey: null }
+export const HOME: Stack = { at: 'home', isHelpShown: false, leftKey: null }
 
 /** The sessions as the look holds them, with the followed terminal's. */
 export type LiveSessions = {
@@ -25,27 +30,38 @@ export type LiveSessions = {
   isUnreadable: (key: SessionKey) => boolean
 }
 
-const isShowable = (key: SessionKey, { tree, isUnreadable }: LiveSessions): boolean => {
-  const node = tree.byKey.get(key)
-  return node !== undefined && node.summary.state !== 'ended' && !isUnreadable(key)
+const isLive = (key: SessionKey, tree: SessionTree): boolean => {
+  const state = tree.byKey.get(key)?.summary.state
+  return state !== undefined && state !== 'ended'
 }
 
-/** The followed terminal's session under the sessions that run it. */
-function homeKeys({ tree, followedKey }: LiveSessions): SessionKey[] {
-  if (followedKey === null) return []
-  return [...liveAncestorsOf(tree, followedKey).map(node => node.summary.sessionKey), followedKey]
+/** Whether session `key` is live and its page has something to show. */
+export const isShowable = (key: SessionKey, { tree, isUnreadable }: LiveSessions): boolean =>
+  isLive(key, tree) && !isUnreadable(key)
+
+const ancestorsOf = (key: SessionKey, tree: SessionTree): SessionKey[] =>
+  liveAncestorsOf(tree, key).map(node => node.summary.sessionKey)
+
+function topKeyOf({ at }: Stack, { followedKey }: LiveSessions): SessionKey | null {
+  if (at === 'home') return followedKey
+  return at === 'all' ? null : at.key
 }
 
 /**
- * The sessions of the stack, bottom to top. One under the top is left out while it ended or can't be read. The top one
- * stays, so its page can say what happened.
+ * The sessions of the stack, root first: the one on top under the sessions that run it. One above the top is left out
+ * while it ended or can't be read. The top one stays, so its page can say what happened.
  */
 function sessionsOf(stack: Stack, live: LiveSessions): SessionKey[] {
-  const keys = [...(stack.base === 'home' ? homeKeys(live) : []), ...stack.opened]
-  return keys.filter((key, at) => at === keys.length - 1 || (keys.lastIndexOf(key) === at && isShowable(key, live)))
+  const { at } = stack
+  const top = topKeyOf(stack, live)
+  if (top === null) return []
+  const isEndedAfterOpen = typeof at === 'object' && !isLive(top, live.tree)
+  const above = isEndedAfterOpen ? at.above : ancestorsOf(top, live.tree)
+
+  return [...above.filter(key => isShowable(key, live)), top]
 }
 
-/** The pages of the stack, bottom to top. All is left out when it would show no session but the top one. */
+/** The pages of the stack, All first. All is left out when it would show no session but the top one. */
 export function pathOf(stack: Stack, live: LiveSessions): Page[] {
   const keys = sessionsOf(stack, live)
   const top = keys.at(-1)
@@ -58,28 +74,26 @@ export function pathOf(stack: Stack, live: LiveSessions): Page[] {
   return pages.length > 0 ? pages : [{ is: 'none' }]
 }
 
-/** `next`, or `HOME` when it shows the same pages, so a new session in the followed terminal takes the old one's place. */
-function settled(next: Stack, live: LiveSessions): Stack {
-  const isHome = JSON.stringify(pathOf(next, live)) === JSON.stringify(pathOf(HOME, live))
-  return isHome ? { ...HOME, leftKey: next.leftKey } : next
+/** The followed terminal's own page is `HOME`, so a new session in that terminal takes the old one's place. */
+export function openSession(stack: Stack, key: SessionKey, live: LiveSessions): Stack {
+  if (topKeyOf(stack, live) === key) return { ...stack, isHelpShown: false }
+  return key === live.followedKey ? HOME : { ...HOME, at: { key, above: ancestorsOf(key, live.tree) } }
 }
 
-export function openSession(stack: Stack, key: SessionKey, live: LiveSessions): Stack {
-  if (sessionsOf(stack, live).at(-1) === key) return { ...stack, isHelpShown: false }
-  return settled({ ...stack, opened: [...stack.opened, key], isHelpShown: false, leftKey: null }, live)
+/** Goes up to `page`, one of the pages above the top one, or closes Help over the top one. */
+export function goUpTo(stack: Stack, page: Page, live: LiveSessions): Stack {
+  const leftKey = topKeyOf(stack, live)
+  const isUnderHelp = stack.isHelpShown && JSON.stringify(page) === JSON.stringify(pathOf(stack, live).at(-1))
+  if (isUnderHelp) return { ...stack, isHelpShown: false }
+  if (page.is === 'session') return { ...openSession(HOME, page.key, live), leftKey }
+
+  return { ...HOME, at: live.followedKey === null ? 'home' : 'all', leftKey }
 }
 
 /** Closes Help, else leaves the top page for the one above it. */
 export function goBack(stack: Stack, live: LiveSessions): Stack {
-  if (stack.isHelpShown) return { ...stack, isHelpShown: false }
-  const keys = sessionsOf(stack, live)
-  const leftKey = keys.at(-1)
-  if (leftKey === undefined || pathOf(stack, live).length < 2) return stack
-  const rest = keys.slice(0, -1)
-  const homeAt = stack.base === 'home' && live.followedKey !== null ? rest.indexOf(live.followedKey) : -1
-  if (homeAt >= 0) return { base: 'home', opened: rest.slice(homeAt + 1), isHelpShown: false, leftKey }
-
-  return settled({ base: 'all', opened: rest, isHelpShown: false, leftKey }, live)
+  const above = pathOf(stack, live).at(stack.isHelpShown ? -1 : -2)
+  return above === undefined ? stack : goUpTo(stack, above, live)
 }
 
 /** `stack` once the person moved on the page they came back to, which then highlights no session. */
@@ -88,7 +102,4 @@ export const moved = (stack: Stack): Stack => (stack.leftKey === null ? stack : 
 export const toggleHelp = (stack: Stack): Stack => ({ ...stack, isHelpShown: !stack.isHelpShown })
 
 /** The person focused another terminal. All stays when they went to it, and any other page gives way to the terminal's. */
-export function followTerminal(stack: Stack, live: LiveSessions): Stack {
-  const isAllChosen = stack.base === 'all' && sessionsOf(stack, live).length === 0
-  return isAllChosen ? stack : HOME
-}
+export const followTerminal = (stack: Stack): Stack => (stack.at === 'all' ? stack : HOME)

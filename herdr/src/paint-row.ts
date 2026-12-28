@@ -1,13 +1,19 @@
 import { div } from 'gpui-kit'
-import type { Element } from 'gpui-kit'
+import type { Color, Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { CONTROL_REACH_PT, LINE_LEADING_PT, OPEN_TRUNK_TOP_PT, TEXT_END_BEARING_PT } from '../../core/view/layout'
-import { isSteppedIn, partPt } from '../../core/view/row-parts'
+import {
+  ANSWER_REACH_PT,
+  CONTROL_REACH_PT,
+  LINE_LEADING_PT,
+  OPEN_TRUNK_TOP_PT,
+  TEXT_END_BEARING_PT,
+} from '../../core/view/layout'
+import { partPt } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
 import type { RowPart } from '../../core/view/row-parts'
 import { LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
-import type { BodyLine, RowBlock } from './blocks'
+import type { BodyLine, Field, RowBlock } from './blocks'
 import { BOX_RADIUS, FILL_RADIUS, INSET, pressedFillOf, pressedOverOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { controlsOpening, fieldEl } from './paint-field'
@@ -25,9 +31,17 @@ import { titleTextEl } from './paint-title-text'
 import { shortTitleOf } from './title-cut'
 import { addedLinesEls, isOnSettledLine, settledLineEl, titleLineEls } from './paint-row-lines'
 import { withDropped } from './body-lines'
-import { isSideBySide, trunkEl } from './paint-tree'
+import {
+  branchEls,
+  branchLines,
+  connectorColor,
+  controlBranchEls,
+  fieldBranchEl,
+  isSideBySide,
+  trunkEl,
+} from './paint-tree'
 import { ownPressEl } from './paint-guard'
-import { answerLineEl, bodyLineEl } from './paint-body-line'
+import { bodyLineEl } from './paint-body-line'
 import { fromLineEl } from './paint-from-line'
 import { panelFadeEl } from './paint-panel-fade'
 import { isWarningDrawn, rowWarningEl, warningBoxEl } from './paint-warning'
@@ -211,10 +225,11 @@ function ageEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint,
 
 /**
  * A row's body lines, each `partGap` under the part above, from `titleEnd`, the title's last part. Answers that
- * `isSideBySide` lets share the first answer's line, as the last branch, with the recommendation's reason on one line
- * under them in place of each answer's note. The stopped warning's box, from `warn`, goes above the answers. The trunk
- * to the answers starts `OPEN_TRUNK_TOP_PT` under the text above the first of them. Returns the lines, the last part they
- * draw and whether they hold the warning's box.
+ * `isSideBySide` lets share the first answer's line, with the recommendation's reason on one line under them in place of
+ * each answer's note. The stopped warning's box, from `warn`, goes above the answers. The connector starts
+ * `OPEN_TRUNK_TOP_PT` under the text above the first of them, passes every line after it, and ends at the last branch
+ * unless controls follow (`hasControls`). Returns the lines, the last part they draw and whether they hold the
+ * warning's box.
  */
 function bodyEls(
   from: RowBlock,
@@ -224,16 +239,16 @@ function bodyEls(
   isInert: boolean,
   titleEnd: RowPart,
   warn: (gap: number, gapBelow: number, isOverAnswers: boolean) => Element | null,
+  hasControls: boolean,
+  color: Color,
 ): { els: Element[]; end: RowPart; isWarned: boolean } {
-  const buttonOf = (id: string | undefined) => from.buttons.filter(b => b.id === id)
   const sideBySide = isSideBySide(from, p, x) ? from.sideBySide : null
-  const answers = sideBySide ? from.buttons.filter(b => sideBySide.optionIds.includes(b.id)) : []
-  const first = from.body.find(l => l.optionId)
+  const first = from.body.find(l => l.optionIds)
   const shown: BodyLine[] = sideBySide
     ? from.body.flatMap((l): BodyLine[] => {
         if (l === first)
           return [
-            { ...l, part: 'answers', tree: 'last' },
+            { ...l, part: 'answers', optionIds: sideBySide.optionIds },
             ...(sideBySide.recLine
               ? [
                   {
@@ -246,25 +261,39 @@ function bodyEls(
               : []),
           ]
 
-        return l.optionId || l.isOptionNote ? [] : [l]
+        return l.optionIds || l.isOptionNote ? [] : [l]
       })
     : withDropped(from, from.body)
+  const connectorEnd = hasControls ? shown.length : shown.findLastIndex(l => l.optionIds)
   let end = titleEnd
   let isWarned = false
-  const els = shown.map(l => {
-    const isAnswer = l.optionId !== undefined
-    const isFirstAnswer = !isWarned && isAnswer
+  const els = shown.map((l, n) => {
+    const { optionIds } = l
+    const isFirstAnswer = !isWarned && optionIds !== undefined
+    const isOnTrunk = isWarned && n < connectorEnd
     const warning = isFirstAnswer ? warn(partPt(end, l.part), partPt('status', l.part), true) : null
     const above = warning ? 0 : partPt(end, l.part)
     const trunkTop = isFirstAnswer && !warning ? OPEN_TRUNK_TOP_PT : 0
     isWarned ||= isFirstAnswer
     end = l.part
-    if (l.from) return [fromLineEl(l.from, above, p, x)]
-    if (!isAnswer) return [bodyLineEl(l, above, p, x, isSelected)]
-    const buttons = l.part === 'answers' ? answers : buttonOf(l.optionId)
-    const line = answerLineEl(l, buttons, above, p, x, isSelected, isInert, trunkTop)
+    if (!optionIds) {
+      const trunk = isOnTrunk ? trunkEl(x, color, 0, null) : null
 
-    return [...(warning ? [warning] : []), line]
+      return [l.from ? fromLineEl(l.from, above, p, x, trunk) : bodyLineEl({ ...l, trunk }, above, p, x, isSelected)]
+    }
+    const buttons = from.buttons.filter(b => optionIds.includes(b.id))
+    const lines = from.connector === 'results' ? branchLines(buttons, p, x) : [buttons]
+    const place = {
+      above,
+      between: partPt('answers', 'answers'),
+      trunkTop,
+      isEnd: n === connectorEnd,
+      color,
+      isInert,
+      reach: l.part === 'answer' ? ANSWER_REACH_PT : CONTROL_REACH_PT,
+    }
+
+    return [...(warning ? [warning] : []), ...branchEls(lines, place, p, x)]
   })
 
   return { els: addedLinesEls(from, shown, els, p, isInert), end, isWarned }
@@ -297,11 +326,15 @@ function panelEl(
   shown: RowBlock,
   m: RowMotion | undefined,
   p: Paint,
-  x: RowColumns,
+  columns: RowColumns,
   isLeaving: boolean,
   titleEnd: RowPart,
 ): Element[] {
   const from = m?.closing ?? shown
+  const x: RowColumns = { ...columns, connector: from.connector ?? null }
+  const isConnected = x.connector !== null
+  const color = connectorColor(p.t, r.isSelected)
+  const controlsTrunkTop = from.body.some(l => l.optionIds) ? 0 : OPEN_TRUNK_TOP_PT
   const isInert = isLeaving || from !== r
   const actions = from.buttons.filter(b => !b.isOption && !(from.settled && isOnSettledLine(b)))
   const warn = (gap: number, gapBelow: number, isOverAnswers: boolean) => {
@@ -309,9 +342,10 @@ function panelEl(
     const line = (text: string) =>
       bodyLineEl({ part: 'status', text, tone: 'error' }, 0, p, x, r.isSelected).pb(gapBelow)
     const box = warningBoxEl(r.id, from.warning ?? null, p, line, from !== r)
-    return rowWarningEl(box, gap, isOverAnswers ? trunkEl(x, OPEN_TRUNK_TOP_PT, null, p.t, r.isSelected) : null)
+    return rowWarningEl(box, gap, isOverAnswers ? trunkEl(x, color, OPEN_TRUNK_TOP_PT, null) : null)
   }
-  const body = bodyEls(from, r.isSelected, p, x, isInert, titleEnd, warn)
+  const hasControls = actions.length > 0 || from.field !== null
+  const body = bodyEls(from, r.isSelected, p, x, isInert, titleEnd, warn, hasControls, color)
   const end: RowPart = from.field ? 'field' : actions.length > 0 ? 'buttons' : body.end
   const next = from.field ? 'field' : 'buttons'
   const warning =
@@ -322,13 +356,19 @@ function panelEl(
   const opening = controlsOpening(controlsKey, m?.field ?? null, p, isInert, under.length > 0)
   const firstControl = actions.length ? 'buttons' : 'field'
   const innerGap = (part: typeof next) => (under.length && part === firstControl ? 0 : gapOf(part))
+  const placeOf = (part: typeof next) => ({
+    above: innerGap(part),
+    trunkTop: under.length ? 0 : controlsTrunkTop,
+    color,
+  })
   const field = replyField(from, p)
   const fieldRadius = isOnCards(p) ? FILL_RADIUS : BOX_RADIUS
   const endGap = under.length === 0 ? LINE_LEADING_PT : undefined
   const actionsEndGap = from.field ? undefined : endGap
-  const controls = [
-    ...(actions.length > 0
-      ? [
+  const buttonLines = () =>
+    isConnected
+      ? controlBranchEls(actions, { ...placeOf('buttons'), endGap: actionsEndGap ?? 0 }, p, x, isInert)
+      : [
           buttonsEl(
             actions,
             p,
@@ -340,22 +380,21 @@ function panelEl(
             actionsEndGap,
           ),
         ]
-      : []),
-    ...(field
-      ? [
-          fieldEl(field, p, partX('field', x), isInert, opening, r.id, fieldRadius)
-            .pt(innerGap('field'))
-            .mb(endGap ?? 0),
-        ]
-      : []),
-  ]
+  const fieldLines = (f: Field) => {
+    const el = fieldEl(f, p, partX('field', x), isInert, opening, r.id, fieldRadius)
+
+    return (isConnected ? fieldBranchEl(el, placeOf('field'), x) : el.pt(innerGap('field'))).mb(endGap ?? 0)
+  }
+  const controls = [...(actions.length > 0 ? buttonLines() : []), ...(field ? [fieldLines(field)] : [])]
   const parts = [
     ...body.els,
     ...(warning ? [warning] : []),
     ...(under.length && controls.length
       ? [
           div()
+            .relative()
             .pt(gapOf(firstControl))
+            .children(isConnected ? [trunkEl(x, color, controlsTrunkTop, gapOf(firstControl) - controlsTrunkTop)] : [])
             .child(fitEl(controlsKey, p, v_flex().py(CONTROL_REACH_PT).children(controls)).my(-CONTROL_REACH_PT)),
         ]
       : controls),
@@ -372,8 +411,7 @@ function panelEl(
  * the box holds, as `underMotion` says. A row drawn with no motion, as a tab's first draw, shows it at rest. The form a
  * row leaves as it changes form, `from`, fades its status out from the opacity it shows, while the row's box holds its
  * height, so a status still fading in, as Undo's "Sending…" when the row comes back, never shows whole. A status at rest
- * there fades out with the form's lines. It starts where `above` does, the part it stands under: one step in under the
- * buttons, and at the title's edge in a folded row.
+ * there fades out with the form's lines.
  */
 function underEls(
   r: RowBlock,
@@ -394,11 +432,10 @@ function underEls(
   const height = p.heights.get(key)
   const startsAt = u.startsAt ?? boxOpensAt(p, key, height, enterDelayMs(height ?? 0))
 
-  const part = isSteppedIn(above) ? 'result' : 'titleStatus'
   const color = resultTintOf(r.id, u.line, p)
 
   return [
-    bodyLineEl({ ...u.line, part, color }, partPt(above, 'result'), p, x, r.isSelected)
+    bodyLineEl({ ...u.line, part: 'result', color }, partPt(above, 'result'), p, x, r.isSelected)
       .id(key)
       .on_size_change(p.sizeReport(key))
       .when(u.opacity !== null, e => fadeEl(e, key, u.opacity ?? 1, { duration: u.fadeMs, startsAt }, p)),

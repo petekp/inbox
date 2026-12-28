@@ -81,7 +81,6 @@ export const CLAUDE_CODE: Client = {
     'asks-tree': { kind: 'full' },
     'answers-side-by-side': { kind: 'full' },
     'asks-context-line': { kind: 'full' },
-    'earlier-answers': { kind: 'full' },
     'status-mid-turn-refresh': { kind: 'full' },
     'ran-call-activity': { kind: 'full' },
     'ran-call-delegates': { kind: 'full' },

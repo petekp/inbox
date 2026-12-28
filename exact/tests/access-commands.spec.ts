@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { chmod, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { isCodeKnown, makeCode } from '../bridge/access-codes'
+import { endCode, isCodeKnown, makeCode } from '../bridge/access-codes'
 import { addDevice, hashOf, listDevices, type Device } from '../bridge/devices'
 import { helperAt } from '../tools/access-offer'
 import { HELPER_HEADER } from '../wire-schema'
@@ -105,7 +105,7 @@ test('the helper that reads the code, one of another folder, an older one and no
     expect(await helperAt(other.url.origin, id)).toBe('none')
     expect(await helperAt(unusedAddress, id)).toBe('none')
   } finally {
-    await Promise.all([older.stop(true), olderWithPage.stop(true), other.stop(true)])
+    await Promise.all([endCode(id, fixture.root), older.stop(true), olderWithPage.stop(true), other.stop(true)])
   }
 })
 
@@ -127,6 +127,7 @@ test('pair and open say why when the helper cannot take their code, and leave ot
     }
     expect(await isCodeKnown(id, fixture.root)).toBe(true)
   } finally {
+    await endCode(id, fixture.root)
     await rm(root, { recursive: true, force: true })
   }
 })

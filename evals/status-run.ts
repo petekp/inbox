@@ -51,7 +51,7 @@ const ROOT = process.env.INBOX_EVAL_ROOT ?? process.cwd()
 const CALL_RETRIES = 2
 const CALL_RETRY_WAIT_MS = 10_000
 
-const { values, agents, replays, runsOf } = statusSelection(process.argv.slice(2))
+const { values, agents, replays, runsOf, parallel } = statusSelection(process.argv.slice(2))
 if (values['judge-pages'] !== undefined) process.exit(await judgeHandWritten(values['judge-pages'], values, ROOT))
 if (values['judge-saved'] !== undefined) process.exit(await judgeSaved(values['judge-saved'], values, ROOT))
 const without = (values.without?.split(',') ?? []) as GoalPartId[]
@@ -261,7 +261,7 @@ const jobs: Job<RunRecord>[] = agents.flatMap(agent =>
     })),
   ),
 )
-const { results, stopped } = await runJobs(jobs, so => writeResults(path, about, so), 0, { breaker })
+const { results, stopped } = await runJobs(jobs, so => writeResults(path, about, so), 0, { breaker, parallel })
 const cliChanged = changedCliSnapshots(cliBefore, snapshotClis(cliSpecs))
 for (const change of cliChanged) console.log(`CLI changed: ${change}`)
 writeResults(path, about, results, stopped)

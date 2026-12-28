@@ -49,7 +49,7 @@ export class KeyMoves {
   /** How many rows down `j` and `k` moved on a page that is not drawn yet. Up counts below 0. */
   private rowsAhead = 0
 
-  /** The row a key last pressed a button of, and the pane's `movedAt` then. */
+  /** The row a key last pressed a button of or submitted the reply of, and the pane's `movedAt` then. */
   private pressed: { rowId: string; at: number; movedAt: number } | null = null
 
   constructor(private readonly pane: KeysPane) {}
@@ -66,10 +66,15 @@ export class KeyMoves {
     return isJustPressed && rowId !== pressedId
   }
 
+  /** Notes that a key just pressed a button of row `rowId` or submitted its reply. */
+  pressedOn(rowId: string): void {
+    this.pressed = { rowId, at: Date.now(), movedAt: this.pane.movedAt }
+  }
+
   private press(drawn: DrawnKeys, button: Button, rowId: string | null, cx: PaneContext): void {
     if (rowId !== null && this.isTooSoonOn(rowId, button)) return
     this.pane.pressButton(drawn, button, { isKey: true, isAll: false }, cx)
-    if (rowId !== null) this.pressed = { rowId, at: Date.now(), movedAt: this.pane.movedAt }
+    if (rowId !== null) this.pressedOn(rowId)
   }
 
   /** Runs `key` on the page `drawn` shows. Gives whether the key does anything there. */
@@ -89,7 +94,9 @@ export class KeyMoves {
       pane.steps.isBehind(blockId) || (blockId === undefined && drawn.page.hasNewPress)
     const isOutOfView = (blockId: string) => pane.scroll?.isInView(blockId) === false
     const move = keyMove(key, tabs, drawn.blocks, typing, isHelpShown, isBehind, isOutOfView)
-    if (move === null) return false
+    const { here } = (ahead ?? pane.pages).bar
+    const hasNothingToDo = move === null || (move.is === 'here' && here === null)
+    if (hasNothingToDo) return false
     cx.stop_propagation()
     const showSelected = () => {
       pane.scroll?.showSelected()
@@ -101,6 +108,7 @@ export class KeyMoves {
     }
     if (move.is === 'help') toPage(pages => pages.toggleHelp(cx))
     else if (move.is === 'back') toPage(pages => pages.back(cx))
+    else if (move.is === 'here') toPage(pages => here && pages.openHere(here.key, cx))
     else if (move.is === 'open') toPage(pages => pages.open(move.key, cx, move.line))
     else if (move.is === 'tab') toPage(pages => pages.pick(move.tab, cx))
     else if (move.is === 'leave') pane.focusTerminal()

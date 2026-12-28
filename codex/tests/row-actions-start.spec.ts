@@ -82,13 +82,15 @@ test('the built tab starts without randomUUID and reloads without losing its hos
         ? Promise.resolve({ jsonrpc: '2.0', id: request.id, result: {} })
         : handle({ ...request, params: { ...request.params, _meta: { thread_id: 'renderer' } } })
     if (request.params?.name === 'inbox_view') void response.then(() => pollsAnswered++)
+    const args = request.params?.arguments as { press?: { action?: string } } | undefined
+    const isUserPress = request.params?.name === 'inbox_press' && args?.press?.action !== 'keep-typed'
     const deliver = async () => {
       const data = await response
       queueMicrotask(() => host.dispatchEvent(new host.MessageEvent('message', { data })))
       await pause(0)
+      if (isUserPress) pressesAnswered++
     }
-    if (request.params?.name === 'inbox_press') void response.then(() => pressesAnswered++)
-    if (holdPresses && request.params?.name === 'inbox_press') heldPresses.push(deliver)
+    if (holdPresses && isUserPress) heldPresses.push(deliver)
     else void deliver()
   }
   const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
@@ -168,11 +170,11 @@ test('the built tab starts without randomUUID and reloads without losing its hos
     second.dispatchEvent(new host.Event('input', { bubbles: true }))
     button('Send')!.click()
     await until(() => heldPresses.length === 2)
-    let isFirstTaken = false
-    void heldPresses[0]!().then(() => (isFirstTaken = true))
-    await until(() => isFirstTaken)
+    const [explain, send] = heldPresses
+    assert.ok(explain && send)
+    await explain()
     assert.match(document.querySelector('.row.settled')?.textContent ?? '', /Sending: A reply that overlaps Explain/)
-    void heldPresses[1]!()
+    await send()
   } finally {
     await host.happyDOM.close()
     await handle.settled()

@@ -9,6 +9,7 @@ import { startFixture } from './fixture-server'
 let fixture: Awaited<ReturnType<typeof startFixture>>
 let address: ReturnType<typeof Bun.serve>
 let answer: typeof appAnswer
+const previousBase = process.env.API_BASE_URL
 let grants = ''
 let instead: (() => Response) | null = null
 beforeAll(async () => {
@@ -35,7 +36,8 @@ beforeAll(async () => {
   grants = app.grants
 })
 afterAll(async () => {
-  delete process.env.API_BASE_URL
+  if (previousBase === undefined) delete process.env.API_BASE_URL
+  else process.env.API_BASE_URL = previousBase
   await Promise.all([fixture.stop(), address.stop(true)])
 })
 
@@ -92,6 +94,7 @@ test('the app follows no redirect, and an answer without a key leaves the saved 
     },
   })
   const app = appWith(`${address.url.origin} ${fixture.cookie.split('=')[1]}`)
+  await expect(app.sessions()).resolves.toMatchObject({ defaultId: fixture.session })
   const before = app.kept()
   instead = () => Response.redirect(elsewhere.url.href, 307)
   try {

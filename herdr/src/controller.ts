@@ -20,12 +20,16 @@ import { foldClickOpens } from './fold-all'
 import type { SendOptions } from './press-queue'
 import type { HeldRead } from './reads'
 
-/** The Herdr look pulses running marks on the GPU, steps title tints, and times Undo from the session's close. */
+/**
+ * The Herdr look pulses running marks on the GPU, steps title tints, and times Undo from the session's close. Herdr can
+ * stop the task that sends a press.
+ */
 export const HERDR_LOOK: LookConfig = {
   runningMarks: 'pulse',
   titleTint: 'steps',
   undoClock: 'session',
   countsClicks: true,
+  canLoseSends: true,
 }
 
 type Applied = { ui: UiState; commands: UiCommand[]; nextWakeAt: number | null }

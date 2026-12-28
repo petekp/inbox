@@ -341,11 +341,15 @@ for (const { name, on, idOf } of PAGES) {
       panel.panel.focus?.focus()
       hostTasks().roundsPerDraw = 1
       const slow = spyOn(Date, 'now').mockImplementation(() => (clock += SLOW_READ_MS))
-      if (by === 't') panel.press('t', onScreen.root)
-      else panel.click(buttonIn(onScreen.root, idOf('d11'), 'Reply'))
-      const before = panel.drawOnce()
-      slow.mockRestore()
-      hostTasks().roundsPerDraw = Infinity
+      let before: ReturnType<typeof panel.drawOnce>
+      try {
+        if (by === 't') panel.press('t', onScreen.root)
+        else panel.click(buttonIn(onScreen.root, idOf('d11'), 'Reply'))
+        before = panel.drawOnce()
+      } finally {
+        slow.mockRestore()
+        hostTasks().roundsPerDraw = Infinity
+      }
       later(0)
       expect([showsField(before, idOf('d11')), keysHolder()]).toEqual([false, fieldOn(panel)])
 

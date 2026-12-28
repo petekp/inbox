@@ -23,13 +23,15 @@
 # the built Herdr mod in the app's own runtime with `herdr-app check`. Then a short fixed-seed fuzz run of the Herdr
 # look, the omp panel and the shared row stepper, with scripts/fuzz.sh, and the fuzz harness types with tsc. Last, on a
 # branch other than next or
-# main, that the branch's commits change no built bundle, with
+# main, that the branch keeps the fields other programs read, with
+# scripts/check-listed-fields.mjs, and that its commits change no built bundle, with
 # scripts/bundles.sh. Exits 1 if a required check fails or cannot run, and with the guard's status when the computer
 # refuses a full run.
 #
 # Needs node, bun, the claude CLI and the Herdr app, whose type files the
 # Herdr look's types check against. Prettier, TypeScript and esbuild come from
-# the root package.json, at the versions the pull request checks run.
+# the root package.json, at the versions the pull request checks run. Packages
+# missing from a folder are installed from its lockfile.
 #
 # Usage: ./scripts/check.sh
 
@@ -39,11 +41,17 @@ set -eu
 guard=${HOME:-}/.agents/scripts/before-full-tests
 if [ -x "$guard" ]; then "$guard" || exit; fi
 
+# Bun's installer puts it here, which a background job's or an SSH command's PATH can lack.
+PATH="$PATH:${HOME:-}/.bun/bin"
+
 DIR=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 TOOLS="$DIR/node_modules/.bin"
 if [ ! -x "$TOOLS/prettier" ] || [ ! -x "$TOOLS/tsc" ] || [ ! -x "$TOOLS/esbuild" ]; then
-    echo "  x not checked. Install the root tools once: npm --prefix $DIR ci --ignore-scripts"
-    exit 1
+    echo "  - installing the root packages"
+    if ! npm --prefix "$DIR" ci --ignore-scripts --no-audit --no-fund; then
+        echo "  x not checked. The root packages could not be installed."
+        exit 1
+    fi
 fi
 status=0
 log=$(mktemp)
@@ -78,6 +86,27 @@ check() {
         status=1
     fi
 }
+
+# When folder $1 has no packages, installs them with the command that follows. A failed install leaves none, so the
+# next run tries again.
+install_missing() {
+    packages="$DIR/$1/node_modules"
+    [ ! -d "$packages" ] || return 0
+    label="$1 packages"
+    shift
+    before=$status
+    status=0
+    check "$label" "$@"
+    if [ "$status" = 0 ]; then status=$before; else rm -rf "$packages"; fi
+}
+
+# First, since the core types step reads the Node types in codex/node_modules.
+install_missing codex npm --prefix "$DIR/codex" ci --ignore-scripts --no-audit --no-fund
+if command -v bun >/dev/null 2>&1; then
+    for folder in omp herdr antigravity; do
+        install_missing "$folder" bun install --cwd "$DIR/$folder" --frozen-lockfile --ignore-scripts
+    done
+fi
 
 # Prettier reads .prettierignore and .gitignore from the folder it runs in.
 cd "$DIR"
@@ -148,9 +177,6 @@ if [ -d "$DIR/codex/node_modules" ]; then
     check "codex build" npm --prefix "$DIR/codex" run --silent build
     check "codex types" npm --prefix "$DIR/codex" run --silent types
     check "codex tests" npm --prefix "$DIR/codex" test --silent
-else
-    echo "  x codex: not checked. Install its tools once: npm --prefix $DIR/codex ci"
-    status=1
 fi
 
 # The omp extension in omp/: its bundle builds, its types and its tests. omp runs on Bun, and its
@@ -158,10 +184,7 @@ fi
 if ! command -v bun >/dev/null 2>&1; then
     echo "  x omp: not checked. Install Bun: https://bun.sh"
     status=1
-elif [ ! -d "$DIR/omp/node_modules" ]; then
-    echo "  x omp: not checked. Install its tools once: bun install --cwd $DIR/omp --frozen-lockfile --ignore-scripts"
-    status=1
-else
+elif [ -d "$DIR/omp/node_modules" ]; then
     check "omp build" npm --prefix "$DIR/omp" run --silent build
     check "omp types" npm --prefix "$DIR/omp" run --silent types
     check "omp tests" bun test --cwd "$DIR/omp" tests
@@ -172,10 +195,7 @@ fi
 if ! command -v bun >/dev/null 2>&1; then
     echo "  x herdr: not checked. Install Bun: https://bun.sh"
     status=1
-elif [ ! -d "$DIR/herdr/node_modules" ]; then
-    echo "  x herdr: not checked. Install its tools once: bun install --cwd $DIR/herdr --frozen-lockfile --ignore-scripts"
-    status=1
-else
+elif [ -d "$DIR/herdr/node_modules" ]; then
     check "herdr build" npm --prefix "$DIR/herdr" run --silent build
     check "herdr types" npm --prefix "$DIR/herdr" run --silent types
     check "herdr tests" bun test --cwd "$DIR/herdr" tests
@@ -189,10 +209,7 @@ fi
 if ! command -v bun >/dev/null 2>&1; then
     echo "  x antigravity: not checked. Install Bun: https://bun.sh"
     status=1
-elif [ ! -d "$DIR/antigravity/node_modules" ]; then
-    echo "  x antigravity: not checked. Install its tools once: bun install --cwd $DIR/antigravity --frozen-lockfile --ignore-scripts"
-    status=1
-else
+elif [ -d "$DIR/antigravity/node_modules" ]; then
     check "antigravity build" npm --prefix "$DIR/antigravity" run --silent build
     check "antigravity types" npm --prefix "$DIR/antigravity" run --silent types
     check "antigravity tests" bun test --cwd "$DIR/antigravity" tests
@@ -288,15 +305,17 @@ if command -v bun >/dev/null 2>&1 && [ -d "$DIR/omp/node_modules" ] && [ -d "$DI
     check "fuzz" "$DIR/scripts/fuzz.sh" --seed 1 --runs 12 --shrinks 0
 fi
 
-# A pull request carries source only, and a bot commits the rebuilt bundles to next after it merges.
+# A pull request keeps the fields docs/for-other-tools.md lists. It carries source only, and a bot commits the rebuilt
+# bundles to next after it merges.
 branch=$(git -C "$DIR" symbolic-ref -q --short HEAD || true)
 case $branch in
-'' | next | main) echo "  - source only: skipped, HEAD is ${branch:-detached}" ;;
+'' | next | main) echo "  - listed fields, source only: skipped, HEAD is ${branch:-detached}" ;;
 *)
     if git -C "$DIR" rev-parse -q --verify origin/next >/dev/null; then
+        check "listed fields" node "$DIR/scripts/check-listed-fields.mjs" origin/next
         check "source only" "$DIR/scripts/bundles.sh" source-only origin/next
     else
-        echo "  x source only: not checked. Fetch next first: git fetch origin next"
+        echo "  x listed fields, source only: not checked. Fetch next first: git fetch origin next"
         status=1
     fi
     ;;

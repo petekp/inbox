@@ -1,15 +1,16 @@
 import type { ComponentChildren } from 'preact'
+import { withWholeFlags } from '../../core/domain/text'
 import { answersFitLine } from '../../core/view/action-plan'
 import type { AnswerRow } from '../../core/view/action-plan'
-import type { RowPart } from '../../core/view/row-parts'
+import type { Connector, RowPart } from '../../core/view/row-parts'
 import type { RowView } from '../../core/view/rows'
-import { ActionButton } from './row-actions'
+import { Branch, BranchLines } from './tab-branches'
 import { partAttrs } from './tab-part-gap'
 import type { Key, Row } from './tab-state'
 
 /** A line of text over the answers, the part `part`. */
 type Entry = {
-  part: 'holdsUp' | 'context' | 'earlier'
+  part: 'command' | 'holdsUp' | 'context'
   draw: (above: RowPart) => ComponentChildren
 }
 
@@ -18,6 +19,8 @@ type AnswersProps = {
   options: Key[]
   answerRow: AnswerRow | null
   above: RowPart
+  /** The row's connector ends at the last answer, since no buttons follow. */
+  isEnd: boolean
 }
 
 /** The attribute on a tree whose answers may sit side by side, naming its row. */
@@ -26,17 +29,20 @@ const ANSWERS_ATTRIBUTE = 'data-answers'
 /** Whether each row's answers last fit one line, by row id. A row not yet measured draws them side by side. */
 let wrappedAnswers = new Set<string>()
 
+const widthsOf = (el: HTMLElement, selector: string): number[] =>
+  Array.from(el.querySelectorAll<HTMLElement>(selector), b => b.getBoundingClientRect().width)
+
+/** The space between two buttons on a line under `el`. */
+const controlGap = (el: HTMLElement): number => parseFloat(getComputedStyle(el).getPropertyValue('--control-gap')) || 0
+
 /** Whether the answers' buttons, as drawn in `tree`, fit side by side on one line of it. */
 function fitsOneLine(tree: HTMLElement): boolean {
-  const line = tree.querySelector<HTMLElement>('.option-choice')
-  const widths = Array.from(
-    tree.querySelectorAll<HTMLElement>('.option-choice > .option-button > .key'),
-    b => b.getBoundingClientRect().width,
-  )
-  const gap = parseFloat(getComputedStyle(tree).getPropertyValue('--control-gap')) || 0
+  const line = tree.querySelector<HTMLElement>('.branch')
 
-  return line !== null && answersFitLine(widths, gap, line.clientWidth)
+  return line !== null && answersFitLine(widthsOf(tree, '.key'), controlGap(tree), line.clientWidth)
 }
+
+const answerTrees = (root: HTMLElement) => root.querySelectorAll<HTMLElement>(`[${ANSWERS_ATTRIBUTE}]`)
 
 /**
  * Measures the answers of every tree under `root` that may draw them side by side, in the form they are drawn in now.
@@ -45,7 +51,7 @@ function fitsOneLine(tree: HTMLElement): boolean {
 export function settleAnswers(root: HTMLElement): boolean {
   let isChanged = false
   const wrapped = new Set<string>()
-  for (const tree of root.querySelectorAll<HTMLElement>(`[${ANSWERS_ATTRIBUTE}]`)) {
+  for (const tree of answerTrees(root)) {
     const rowId = tree.getAttribute(ANSWERS_ATTRIBUTE)
     if (rowId === null) continue
     const wraps = !fitsOneLine(tree)
@@ -78,49 +84,43 @@ export function watchAnswerWidths(root: HTMLElement, redraw: () => void, signal:
 
   return () => {
     observer.disconnect()
-    for (const tree of root.querySelectorAll<HTMLElement>(`[${ANSWERS_ATTRIBUTE}]`)) observer.observe(tree)
+    for (const tree of answerTrees(root)) observer.observe(tree)
   }
 }
 
 /**
- * A question's answers, the branches of its tree. When `answerRow` lets them, and their buttons last fit one line
- * of the tree, they share one branch with the recommendation's reason under them. Otherwise each answer is its own
+ * A question's answers, the first branches of its connector. When `answerRow` lets them, and their buttons last fit one
+ * line of the tree, they share one branch with the recommendation's reason under them. Otherwise each answer is its own
  * branch with its note under it. `settleAnswers` measures them.
  */
-function Answers({ rowId, options, answerRow, above }: AnswersProps) {
+function Answers({ rowId, options, answerRow, above, isEnd }: AnswersProps) {
   if (isSideBySide(rowId, answerRow))
     return (
-      <p class="option-choice option-row" {...partAttrs(above, 'answers')}>
-        <span class="option-button">
-          {options.map((o, n) => (
-            <ActionButton key={n} action={o} />
-          ))}
-        </span>
+      <Branch actions={options} part={partAttrs(above, 'answers', 'answers')} isStart isEnd={isEnd}>
         {answerRow.recLine ? (
-          <span class="supporting option-note" {...partAttrs('answers', 'reason')}>
+          <span class="supporting branch-note" {...partAttrs('answers', 'reason', 'answers')}>
             {answerRow.recLine}
           </span>
         ) : null}
-      </p>
+      </Branch>
     )
 
   return (
     <>
       {options.map((o, n) => (
-        <p
+        <Branch
           key={n}
-          class="option-choice"
-          {...partAttrs(n === 0 ? above : options[n - 1]!.note ? 'note' : 'answer', 'answer')}
+          actions={[o]}
+          part={partAttrs(n === 0 ? above : options[n - 1]?.note ? 'note' : 'answer', 'answer', 'answers')}
+          isStart={n === 0}
+          isEnd={isEnd && n === options.length - 1}
         >
-          <span class="option-button">
-            <ActionButton action={o} />
-          </span>
           {o.note ? (
-            <span class="supporting option-note" {...partAttrs('answer', 'note')}>
+            <span class="supporting branch-note" {...partAttrs('answer', 'note', 'answers')}>
               {o.note}
             </span>
           ) : null}
-        </p>
+        </Branch>
       ))}
     </>
   )
@@ -137,16 +137,35 @@ function answersEnd(rowId: string, options: Key[], answerRow: AnswerRow | null):
 }
 
 /**
- * An open question's Holds up line, context, earlier answer and answers, in that order, as the body of its panel. The
- * answers hang from a trunk that starts under the text over them and ends at the last one.
+ * An open question's or task's command, Holds up line, context and what it offers to pick from, in that order, as the
+ * body of its panel. The `options`, a question's answers or a task's steps and results, hang from the row's connector,
+ * which starts under the text over them.
  */
-export function askTree(r: RowView, options: Key[], answerRow: AnswerRow | null): Pick<Row, 'body' | 'bodyEnd'> {
+export function askTree(
+  r: RowView,
+  options: Key[],
+  answerRow: AnswerRow | null,
+  connector: Connector,
+): Pick<Row, 'body' | 'bodyEnd'> {
   const holdsUp = r.state.is === 'open' ? r.holdsUpLine : null
-  const earlier = r.earlierLine
-  const hasAnswers = options.length > 0
-  if (!hasAnswers && !holdsUp && !r.contextLine && !earlier) return {}
+  const drawn = options.length > 0 ? connector : null
+  const command = r.commandLine ? withWholeFlags(r.commandLine) : null
+  const hasText = Boolean(command || holdsUp || r.contextLine)
+  if (drawn === null && !hasText) return {}
 
   const entries: Entry[] = [
+    ...(command
+      ? [
+          {
+            part: 'command' as const,
+            draw: (above: RowPart) => (
+              <p class="supporting" {...partAttrs(above, 'command')}>
+                {command}
+              </p>
+            ),
+          },
+        ]
+      : []),
     ...(holdsUp
       ? [
           {
@@ -171,30 +190,30 @@ export function askTree(r: RowView, options: Key[], answerRow: AnswerRow | null)
           },
         ]
       : []),
-    ...(earlier
-      ? [
-          {
-            part: 'earlier' as const,
-            draw: (above: RowPart) => (
-              <p class="context-line muted" {...partAttrs(above, 'earlier')}>
-                {earlier.lead}
-                <strong class="option-label">{earlier.answer}</strong>
-                {earlier.rest}
-              </p>
-            ),
-          },
-        ]
-      : []),
   ]
   const textEnd: RowPart = entries.at(-1)?.part ?? 'title'
 
   return {
-    body: () => (
+    body: isConnectorEnd => (
       <div class="tree" {...(answerRow ? { [ANSWERS_ATTRIBUTE]: r.id } : {})}>
         {entries.map((e, n) => e.draw(entries[n - 1]?.part ?? 'title'))}
-        {hasAnswers ? <Answers rowId={r.id} options={options} answerRow={answerRow} above={textEnd} /> : null}
+        {drawn === 'answers' ? (
+          <Answers rowId={r.id} options={options} answerRow={answerRow} above={textEnd} isEnd={isConnectorEnd} />
+        ) : null}
+        {drawn === 'results' ? (
+          <BranchLines
+            keys={options}
+            more={[]}
+            above={textEnd}
+            part="answers"
+            connector={drawn}
+            isStart
+            isEnd={isConnectorEnd}
+          />
+        ) : null}
       </div>
     ),
-    bodyEnd: () => (hasAnswers ? answersEnd(r.id, options, answerRow) : textEnd),
+    bodyEnd: () =>
+      drawn === 'answers' ? answersEnd(r.id, options, answerRow) : drawn === 'results' ? 'answers' : textEnd,
   }
 }

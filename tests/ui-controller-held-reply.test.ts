@@ -1,6 +1,8 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import type { RowPress } from '../core/domain/presses'
+import { rowKeyPlan } from '../core/view/action-plan'
 import { FOLD_QUIET_MS } from '../core/view/timing'
 import { restoredUi } from '../core/view/ui-controller'
 import { allRows } from '../core/view/rows'
@@ -43,6 +45,22 @@ test('a row whose field the person closed with a draft keeps the cursor when the
   expect(rowState(CLOSED, run.ui, LATER, 'i2')).toMatchObject({ is: 'held', label: 'Handled · Your draft is kept' })
 })
 
+test('a row held under its open field keeps the connector its answers had, and a row with no answers stays without one', () => {
+  const kept = [['Node', 'Deno'], []].map(options => {
+    const asked = sessionWith({ items: [{ ...question('i1'), options }] })
+    const { ui } = send(openOn(asked).ui, asked, { type: 'open-field', id: 'i1' }, T0 + 10)
+    const closed = closedByAgent(asked, 'i1', LATER)
+    const row = allRows(viewOf(closed, read(ui, closed, LATER).ui, LATER)).find(r => r.id === 'i1')
+    if (!row) throw new Error('the held row is drawn')
+
+    return [row.state.is, rowKeyPlan(row, false).connector]
+  })
+  expect(kept).toEqual([
+    ['held', 'answers'],
+    ['held', null],
+  ])
+})
+
 test('a new ask takes the cursor from a held row, which stays held with its draft, across a reload too, until the person picks it again', () => {
   const held = read(draftLeftOnI2(), CLOSED, LATER).ui
   const arrived = read(held, WITH_NEW_ASK, LATER + 10)
@@ -76,4 +94,33 @@ test('a row held by an open field with no words does not say a draft is kept, un
   const typed = send(held, CLOSED, { type: 'edit-draft', id: 'i2', text: 'Call it hello' }, LATER + 10)
   expect(typed.commands).toContainEqual({ kind: 'read' })
   expect(rowState(CLOSED, typed.ui, LATER + 10, 'i2')).toMatchObject({ label: 'Handled · Your draft is kept' })
+})
+
+test('while a row’s own reply is out, no other button answers or closes the row until Cancel, and other words and other rows still go out', () => {
+  const typing = send(openOn(THREE).ui, THREE, { type: 'open-field', id: 'i1' }, T0 + 10)
+  const reply = { action: 'type', id: 'i1', text: 'Use Node' } as const
+  const { ui } = send(typing.ui, THREE, { type: 'press', press: reply, by: 'key' }, T0 + 20)
+  const pressed = (press: RowPress) =>
+    send(ui, THREE, { type: 'press', press, by: 'key' }, T0 + 30).commands.flatMap(c =>
+      c.kind === 'press' ? [c.press] : [],
+    )
+  const over: RowPress[] = [
+    { action: 'answer', id: 'i1', option: 'Yes' },
+    { action: 'done', id: 'i1' },
+    { action: 'dismiss', id: 'i1' },
+    { action: 'explain', id: 'i1' },
+  ]
+  expect(over.flatMap(pressed)).toEqual([])
+
+  const allowed: RowPress[] = [
+    { action: 'undo', id: 'i1' },
+    { action: 'type', id: 'i1', text: 'Use Bun' },
+    { action: 'answer', id: 'i2', option: 'Yes' },
+  ]
+  expect(allowed.flatMap(pressed)).toEqual(allowed)
+
+  const cancelled = send(ui, THREE, { type: 'press', press: { action: 'undo', id: 'i1' }, by: 'click' }, T0 + 30)
+  const answer: RowPress = { action: 'answer', id: 'i1', option: 'Yes' }
+  const answered = send(cancelled.ui, THREE, { type: 'press', press: answer, by: 'click' }, T0 + 1_000)
+  expect(answered.commands).toContainEqual(expect.objectContaining({ kind: 'press', press: answer }))
 })

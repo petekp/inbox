@@ -4,14 +4,14 @@ import { HELP_COPY } from '../../core/view/help'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { ShownTab } from '../../core/view/tabs'
 import { helpShown, shownTab } from '../../core/view/ui-controller-tabs'
-import { BACK_TO_ALL } from './blocks'
+import { LEVEL_ALL } from './blocks'
 import type { Block } from './blocks'
 import { HERDR_LOOK } from './controller'
 import type { Followed, PageFollowed } from './follow'
 import type { LookContext } from './look-presses'
 import { keptPages } from './kept-pages'
 import { appHomeOf } from './machine'
-import { HOME, followTerminal, goBack, moved, openSession, pathOf, toggleHelp } from './nav-stack'
+import { HOME, followTerminal, goBack, goUpTo, isShowable, moved, openSession, pathOf, toggleHelp } from './nav-stack'
 import type { Page, Stack } from './nav-stack'
 import { sessionNameOf, sessionsAt, type Sessions } from './scope'
 import type { ScopeController } from './scope-controller'
@@ -39,8 +39,20 @@ type PagesPane = PagePane & {
 /** How a page came into view, which says where it is scrolled and whether it may open on Asks. */
 type Move = 'open' | 'back' | 'follow'
 
-/** The bar at the top of every page: its name, and the name of the page above it. */
-export type Bar = { title: string; back: { label: string } | null }
+/** A page above the one that shows, as the bar names it. */
+export type Level = { page: Page; label: string }
+
+/** The bar at the top of every page. */
+export type Bar = {
+  title: string
+  /** The pages above it, All first. */
+  above: Level[]
+  /** On All, the session on the terminal the look follows, or null when it has none with an inbox. */
+  here: { key: SessionKey; label: string } | null
+}
+
+/** Stands for the bar's button on All where a block's id says which line's press left All. */
+const HERE_BUTTON = 'page-here'
 
 /** A list of sessions' rows, with the sessions it lists. */
 type ShownRows = { list: ScopedList; scope: Scope }
@@ -51,8 +63,9 @@ type PageRows = ShownRows & { hasRuns: boolean }
 const EVERY_SESSION: Scope = { kind: 'all' }
 
 /**
- * The pages of the pane: All, the sessions that run the followed terminal's, that session, and the sessions the person
- * opened. One shows at a time, and each session keeps its own `SessionPage`, so a press goes to the session it was made on.
+ * The pages of the pane: All, then the sessions that run the one on top, then that one, which is the followed terminal's or
+ * one the person opened. One shows at a time, and each session keeps its own `SessionPage`, so a press goes to the session
+ * it was made on.
  *
  * Herdr can stop a draw and keep the tree before it on screen. So a move or a draw changes a copy, and the pane takes that
  * copy, and leaves the page it turned from, as a draw of it finishes.
@@ -72,7 +85,7 @@ export class PanePages {
   turn: Turn | null = null
   /** The block on All whose press opened the page on top, until a finished draw shows that page. */
   private pressedLine: string | null = null
-  /** The block on All whose press last left it, or null when something else did. */
+  /** The block on All whose press last left it, `HERE_BUTTON` for the bar's button, or null when something else did. */
   private leftLine: string | null = null
   /** All's list while All shows, or null on a session's page. */
   shown: ShownRows | null = null
@@ -114,9 +127,10 @@ export class PanePages {
   sync(followedKey: SessionKey | null, isMoved: boolean, now: number, cx: LookContext): void {
     const { place } = this
     this.sessions = sessionsAt(this.pane.scopes.provider, followedKey, now)
-    if (isMoved) this.stack = followTerminal(this.stack, this.sessions)
+    if (isMoved) this.stack = followTerminal(this.stack)
+    if (isMoved && this.leftLine === HERE_BUTTON) this.leftLine = null
     const isLeavingAll = this.top.is === 'all' && pathOf(this.stack, this.sessions).at(-1)?.is !== 'all'
-    if (!isMoved && isLeavingAll && this.isReplyOpen) this.stack = { ...this.stack, base: 'all' }
+    if (!isMoved && isLeavingAll && this.isReplyOpen) this.stack = { ...this.stack, at: 'all' }
     this.settle('follow', cx)
     if (this.place !== place) this.turn = null
     this.kept = keptPages(
@@ -198,15 +212,22 @@ export class PanePages {
    */
   open(key: SessionKey, cx: LookContext, line?: string): void {
     if (this.pane.scopes.provider.entryOf(key) === undefined) return
+    const depth = this.path.length
     this.pressedLine = line ?? null
     this.stack = openSession(this.stack, key, this.sessions)
     this.settle('open', cx)
-    this.turn = 'in'
+    this.turn = this.path.length < depth ? 'back' : 'in'
   }
 
-  back(cx: LookContext): void {
+  /** Opens the followed terminal's session `key` from the bar's button on All, which All comes back from where it was. */
+  openHere(key: SessionKey, cx: LookContext): void {
+    this.open(key, cx, HERE_BUTTON)
+  }
+
+  /** Goes up to `page`, one of the pages above the top one, or up one page without it. Under Help, the top page is above. */
+  back(cx: LookContext, page?: Page): void {
     this.pressedLine = null
-    this.stack = goBack(this.stack, this.sessions)
+    this.stack = page ? goUpTo(this.stack, page, this.sessions) : goBack(this.stack, this.sessions)
     this.settle('back', cx)
     this.turn = 'back'
   }
@@ -225,17 +246,24 @@ export class PanePages {
 
   /**
    * The block of `blocks` for the session the person came back from to All, or for the nearest session above it, or null
-   * once a draw showed All. A session has several on a list, and the one the person pressed comes first.
+   * once a draw showed All or the bar's button left it. A session has several on a list, and the one the person pressed
+   * comes first, also when they came up through the sessions that run the one it opened.
    */
   cameFrom(blocks: readonly Block[]): string | null {
     const { leftKey } = this.stack
-    if (leftKey === null || this.top.is !== 'all' || !this.list?.isOpening) return null
-    const above = liveAncestorsOf(this.sessions.tree, leftKey).map(node => node.summary.sessionKey)
-    const keys = [...above, leftKey]
-    const pressed = blocks.find(b => b.id === this.leftLine && 'opens' in b && b.opens && keys.includes(b.opens))
+    const isLeftInPlace = this.leftLine === HERE_BUTTON
+    if (leftKey === null || isLeftInPlace || this.top.is !== 'all' || !this.list?.isOpening) return null
+    const keys = [...this.aboveIn(leftKey), leftKey]
+    const isInLine = (key: SessionKey) => keys.includes(key) || this.aboveIn(key).includes(leftKey)
+    const pressed = blocks.find(b => b.id === this.leftLine && 'opens' in b && b.opens && isInLine(b.opens))
     if (pressed) return pressed.id
     const shown = keys.map(key => blocks.find(b => 'opens' in b && b.opens === key))
     return shown.findLast(b => b !== undefined)?.id ?? null
+  }
+
+  /** The live sessions that run session `key`, root first. */
+  private aboveIn(key: SessionKey): SessionKey[] {
+    return liveAncestorsOf(this.sessions.tree, key).map(node => node.summary.sessionKey)
   }
 
   /** Shows `tab` of the session on top. */
@@ -381,11 +409,17 @@ export class PanePages {
   }
 
   get bar(): Bar {
-    const { top, isHelpShown } = this
-    const above = isHelpShown ? top : this.path.at(-2)
+    const { top, isHelpShown, sessions } = this
+    const { followedKey } = sessions
+    const above = isHelpShown ? this.path : this.path.slice(0, -1)
+    const isAtTerminal =
+      this.pane.atTerminal.is === 'session' && followedKey !== null && isShowable(followedKey, sessions)
+    const isHereShown = top.is === 'all' && !isHelpShown && isAtTerminal
+
     return {
       title: isHelpShown ? HELP_COPY.name : this.nameOf(top),
-      back: above ? { label: above.is === 'all' ? BACK_TO_ALL : this.nameOf(above) } : null,
+      above: above.map(page => ({ page, label: page.is === 'all' ? LEVEL_ALL : this.nameOf(page) })),
+      here: isHereShown ? { key: followedKey, label: this.nameOf({ is: 'session', key: followedKey }) } : null,
     }
   }
 }

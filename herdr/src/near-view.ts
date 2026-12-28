@@ -92,6 +92,11 @@ export class NearView {
     return this.last?.forms ?? null
   }
 
+  /** Whether the last draw took the list to be scrolled to `y`. */
+  isScrolledTo(y: number): boolean {
+    return this.view.y === y
+  }
+
   /** Whether the list moved to `y` since the last draw, near blocks that draw left out. */
   isShortAt(place: ListPlace, y: number, height: number): boolean {
     if (this.last?.place !== place || this.isAt(y, height)) return false
@@ -217,6 +222,11 @@ export class NearView {
 
     return parts
   }
+}
+
+/** Whether the draw before the one `near` picks next left out a block. */
+export const leftOutOf = ({ lastDrawn }: NearView): ((id: string) => boolean) => {
+  return id => lastDrawn !== null && !lastDrawn.has(id)
 }
 
 /** Whether nothing of a block moves or is about to. */

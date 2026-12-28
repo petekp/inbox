@@ -7,7 +7,6 @@ import { rowAgeAt, rowFeedbackText, feedbackTone } from '../../core/view/feedbac
 import { toneColors } from '../../core/view/tones'
 import type { ToneName } from '../../core/view/tones'
 import { parseInline } from '../../core/view/inline'
-import { earlierLineText } from '../../core/domain/earlier-answers'
 import { FINDING_GROUPS } from '../../core/view/help'
 import { LEGACY_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import {
@@ -77,6 +76,11 @@ export function inlineParts(text: string): Row['titleParts'] {
   }))
 }
 
+/** A command as code, which holds no Markdown. */
+export function commandParts(command: string): Row['titleParts'] {
+  return [{ id: '0', text: command, bold: false, italic: false, code: true, strike: false, href: '' }]
+}
+
 function keyFor(
   binding: ViewIdentity,
   generation: string,
@@ -126,7 +130,12 @@ function projectActions(
   const keys: Key[] =
     row.state.is === 'settled'
       ? row.actions.map(action => ({ slot: 'action', action, hotkey: UNDO_KEY }))
-      : [...plan.options.map(option => ({ slot: 'answer' as const, ...option })), ...plan.keys, ...plan.more]
+      : [
+          ...plan.options.map(option => ({ slot: 'answer' as const, ...option })),
+          ...plan.results,
+          ...plan.keys,
+          ...plan.more,
+        ]
   const buttons = keys.map((p, index): Button => {
     if (p.slot === 'allOptions')
       return {
@@ -195,7 +204,7 @@ function projectActions(
       0,
       fileButton,
     )
-  const options: Row['options'] = plan.options.map((option, index) => {
+  const answers: Row['options'] = plan.options.map((option, index) => {
     const button = buttons[index]
     if (!button) throw new Error('Missing button for answer option')
 
@@ -208,7 +217,11 @@ function projectActions(
     }
   })
 
-  return { plan, buttons, options }
+  const results: Row['options'] = buttons
+    .slice(plan.options.length, plan.options.length + plan.results.length)
+    .map((button, index) => ({ id: `${index}:${button.label}`, label: button.label, button, body: [], reason: [] }))
+
+  return { plan, buttons, options: [...answers, ...results] }
 }
 
 /** `buttons` as `actions` gives them, for a released client that cannot run one on its own device. */
@@ -287,9 +300,9 @@ function projectRow(
   }
   const mark = rowMark(row)
   const tone = mark?.tone ?? null
-  const hasOptions = plan.options.length > 0
-  const hasTree =
-    row.type === 'question' && !settled && Boolean(row.holdsUpLine || row.contextLine || row.earlierLine || hasOptions)
+  const hasTree = settled === null && plan.connector !== null
+  // The page draws `detail` under `context`, and a dialog's command goes over the line that says where to answer it.
+  const [context, detail] = row.commandLine ? [row.commandLine, row.contextLine] : [row.contextLine, row.detail]
   return {
     latestUndo: false,
     next: '',
@@ -299,8 +312,8 @@ function projectRow(
     version,
     kind: row.type,
     title: row.title,
-    detail: row.detail ?? '',
-    context: row.contextLine ?? '',
+    detail: detail ?? '',
+    context: context ?? '',
     recommendation: plan.options
       .flatMap(option => (option.note ? [`${option.action.label}: ${option.note}`] : []))
       .join('\n'),
@@ -313,10 +326,9 @@ function projectRow(
     shownActions,
     allActions,
     titleParts: inlineParts(row.title),
-    detailParts: inlineParts(row.detail ?? ''),
-    contextParts: inlineParts(row.contextLine ?? ''),
+    detailParts: inlineParts(detail ?? ''),
+    contextParts: row.commandLine ? commandParts(row.commandLine) : inlineParts(context ?? ''),
     holdsUpParts: inlineParts(row.holdsUpLine ?? ''),
-    earlierParts: inlineParts(row.earlierLine ? earlierLineText(row.earlierLine) : ''),
     options,
     allOptions,
     replyHint: replyHint(row, agent),

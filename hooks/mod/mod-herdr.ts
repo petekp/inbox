@@ -14,6 +14,7 @@ import {
 } from '../../core/remote/herdr'
 import type { HerdrAgent, HerdrTarget } from '../../core/remote/herdr'
 import { homeFolder, joinPath } from '../../core/domain/local-paths'
+import { publishedDialog } from '../../core/remote/herdr-envelope'
 import type { EnvelopeSource } from '../../core/remote/herdr-envelope'
 import { PRESS_LABEL } from '../../core/remote/herdr-labels'
 import {
@@ -302,7 +303,7 @@ export async function publishToHerdr(
             isReadFailed: isUnread,
             isSendHeld,
             isNotTakingPresses: isNotTakingPresses(read.pressesReadAt, now),
-            ...(dialogs[0] && { openDialog: dialogs[0].kind, openDialogText: dialogs[0].text }),
+            ...publishedDialog(dialogs[0]),
             ...(mod.version ? { version: mod.version, isNextBuild: mod.isNextBuild } : {}),
           },
           session,

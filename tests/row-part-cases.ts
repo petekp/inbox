@@ -7,26 +7,46 @@ type FeedbackPlace = 'none' | 'above' | 'under'
 export type RowCase = {
   kind: RowKind
   isWide: boolean
+  command: boolean
   holdsUp: boolean
   context: boolean
-  earlier: boolean
   notes: boolean
   reason: boolean
   file: boolean
+  results: boolean
   typing: boolean
   feedback: FeedbackPlace
+}
+
+export const baseIdOf = ({ kind, results }: Pick<RowCase, 'kind' | 'results'>): string =>
+  kind === 'question' ? 'd12' : kind === 'finding' ? 'd23' : results ? 'd16' : 'd14'
+
+export function baseOf(c: Pick<RowCase, 'kind' | 'results'>, rows: RowView[]): RowView {
+  const base = rows.find(r => r.id === baseIdOf(c))
+  if (!base) throw new Error(`the demo has no row ${baseIdOf(c)}`)
+
+  return base
 }
 
 const BOTH = [false, true] as const
 const PLACES: FeedbackPlace[] = ['none', 'above', 'under']
 
 const OPTIONAL: Record<RowKind, (keyof RowCase)[]> = {
-  question: ['holdsUp', 'context', 'earlier', 'notes', 'reason', 'typing'],
-  task: ['holdsUp', 'context', 'typing'],
+  question: ['holdsUp', 'context', 'notes', 'reason', 'typing'],
+  task: ['holdsUp', 'context', 'results', 'typing'],
   finding: ['file', 'typing'],
 }
 
-const OFF = { holdsUp: false, context: false, earlier: false, notes: false, reason: false, file: false, typing: false }
+const OFF = {
+  command: false,
+  holdsUp: false,
+  context: false,
+  notes: false,
+  reason: false,
+  file: false,
+  results: false,
+  typing: false,
+}
 
 export function rowCases(kinds: RowKind[] = ['question', 'task', 'finding']): RowCase[] {
   return kinds.flatMap(kind => {
@@ -41,11 +61,16 @@ export function rowCases(kinds: RowKind[] = ['question', 'task', 'finding']): Ro
   })
 }
 
+export const commandCases = (): RowCase[] =>
+  BOTH.flatMap(isWide =>
+    BOTH.map(context => ({ kind: 'task', isWide, ...OFF, command: true, context, feedback: 'none' }) as RowCase),
+  )
+
 export const caseName = (c: RowCase): string =>
   [
     c.kind,
     c.isWide ? 'wide' : 'narrow',
-    ...(['holdsUp', 'context', 'earlier', 'notes', 'reason', 'file', 'typing'] as const).filter(f => c[f]),
+    ...(['command', 'holdsUp', 'context', 'notes', 'reason', 'file', 'results', 'typing'] as const).filter(f => c[f]),
     c.feedback === 'none' ? null : `feedback ${c.feedback}`,
   ]
     .filter(Boolean)
@@ -69,9 +94,9 @@ export function caseRow(c: RowCase, base: RowView, now: number): RowView {
 
   return {
     ...base,
+    commandLine: c.command ? 'git push origin main' : null,
     holdsUpLine: c.holdsUp ? 'Holds up Pinch to dismiss' : null,
     contextLine: c.context ? 'Testers asked whether a glance they cleared should come back.' : null,
-    earlierLine: c.earlier ? { lead: 'You answered ', answer: 'Keep it', rest: ' on Nov 3' } : null,
     detail: c.kind === 'finding' ? (base.detail ?? 'The retry loop never backs off.') : null,
     fileName: c.file ? 'retry.ts' : null,
     finding: base.finding && { ...base.finding, path: c.file ? 'hooks/retry.ts' : null },

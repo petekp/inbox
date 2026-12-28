@@ -13,7 +13,7 @@ import { without } from './shrink'
 export type CodexCase = { look: 'codex'; theme: 'light' | 'dark'; width: number; isReduced: boolean; events: CodexEv[] }
 
 const PORT = 4795
-const SESSION = 'inbox-fuzz-codex'
+const SESSION = 'f' + process.pid.toString(36)
 const REST_MS = 1500
 const SHRINK_TRIES = 12
 const KEYS = [
@@ -103,15 +103,23 @@ const isNotRun = (r: CaseRun): r is { notRun: string } => 'notRun' in r
 
 /** Runs one case in a fresh demo, a new thread id, and returns what the page found. */
 async function runCase(c: CodexCase, freezeOn?: string): Promise<CaseRun> {
-  await browse('set', 'viewport', String(c.width), '900')
-  await browse('set', 'media', c.theme, ...(c.isReduced ? ['reduced-motion'] : []))
-  await browse('open', `http://127.0.0.1:${PORT}/?theme=${c.theme}&thread=fuzz-${Date.now()}-${thread++}`)
-  for (let i = 0; i < 25; i++) {
-    const n = await browse(
-      'eval',
-      "document.getElementById('tab')?.contentDocument?.querySelectorAll('[data-motion]').length ?? 0",
-    )
-    if (Number(n.stdout.toString().trim()) > 0) break
+  const url = `http://127.0.0.1:${PORT}/?theme=${c.theme}&thread=fuzz-${Date.now()}-${thread++}`
+  const setup = [
+    ['set', 'viewport', String(c.width), '900'],
+    ['set', 'media', c.theme, ...(c.isReduced ? ['reduced-motion'] : [])],
+    ['open', url],
+  ]
+  for (const args of setup) {
+    const result = await browse(...args)
+    if (result.exitCode !== 0)
+      return { notRun: `Could not ${args.join(' ')}. ${result.stderr.toString().slice(0, 150)}` }
+  }
+  const ready = `location.href === ${JSON.stringify(url)} && !!document.getElementById('tab')?.contentDocument?.querySelector('[data-motion]')`
+  const deadline = performance.now() + 7500
+  while (true) {
+    const result = await browse('eval', ready)
+    if (result.exitCode === 0 && result.stdout.toString().trim() === 'true') break
+    if (performance.now() >= deadline) return { notRun: 'The new Codex tab did not draw any rows.' }
     await Bun.sleep(300)
   }
   await Bun.sleep(600)
@@ -124,6 +132,7 @@ async function runCase(c: CodexCase, freezeOn?: string): Promise<CaseRun> {
     freezeOn,
   }
   const out = await browse('eval', `(${drive.toString()})(${JSON.stringify(spec)})`)
+  if (out.exitCode !== 0) return { notRun: out.stderr.toString().trim().slice(0, 200) || 'The browser command failed.' }
   try {
     return JSON.parse(out.stdout.toString()) as PageRun
   } catch {

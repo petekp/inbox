@@ -55,7 +55,7 @@ test('a coordinator’s Status lists what its sessions need and what runs, and n
   )
   const need = blocks.find(b => b.kind === 'status' && b.name === 'Linen or silk?')
 
-  expect(namesIn(blocks)).toEqual(['Sails up', 'Launch', 'Linen or silk?', 'Also running: 2'])
+  expect(namesIn(blocks)).toEqual(['Sails up', 'Launch', 'Linen or silk?', 'Also under way: 2'])
   expect(need?.kind === 'status' && need.buttons.map(b => b.label)).toEqual(['View question'])
   expect(need?.kind === 'status' && need.under.map(line => line.text)).toEqual(['Sail thread'])
 })

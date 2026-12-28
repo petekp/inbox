@@ -12,7 +12,7 @@ import {
   waitingCount,
 } from '../../core/view/rows'
 import { rowKeyPlan, rowPlanWarning } from '../../core/view/action-plan'
-import type { RowKeyPlan, RowWait } from '../../core/view/action-plan'
+import type { PlannedKey, RowKeyPlan, RowWait } from '../../core/view/action-plan'
 import { localEffects } from '../../core/domain/help-steps'
 import { bannerOf, tabBarBanners } from '../../core/view/banners'
 import { HOOKS_TRUST_TEXT } from '../../core/view/hooks-trust'
@@ -24,7 +24,6 @@ import type { StopScreen } from './draw-stop'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab, readingSessionsText, type NextTab } from '../../core/view/empty-tab'
 import { feedbackTone, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
-import { earlierLineText } from '../../core/domain/earlier-answers'
 import { coordinatorSteps } from '../../core/view/session-view'
 import { withoutReviewAsks } from '../../core/view/steps-rows'
 import type { SessionView } from '../../core/view/session-view'
@@ -34,8 +33,8 @@ import type { ShownTab } from '../../core/view/tabs'
 import { isDrawnInPlace } from '../../core/view/timing'
 import { footerError } from '../../core/view/view'
 import type { PressKind, Session } from '../../types'
-import { answerLines, sideBySideOf } from './answer-lines'
-import { button, emptyBlock, sessionButtons, spansOf } from './blocks'
+import { answerLines, resultsLine, sideBySideOf } from './answer-lines'
+import { button, commandLine, emptyBlock, sessionButtons, spansOf } from './blocks'
 import type { Block, BodyLine, Button, Does, Field, RowBlock } from './blocks'
 import { outsideOf, prTabBlocks } from './draw-prs'
 import { runPrs, teamUnder, type CoordinatorRows } from './draw-coordinator'
@@ -111,8 +110,12 @@ function rowDoes(row: RowView, press: RowPress, kind: PressKind, agent: string):
   return { is: 'press', press, effects, kind }
 }
 
-/** The row's buttons in the plan's order: its options, which the tree draws, then its keys, then its follow-ups. */
-function rowButtons(row: RowView, { options, keys, more, sessionKey }: RowKeyPlan, agent: string): Button[] {
+/**
+ * The row's buttons in the plan's order: its options or its results, which the connector leads to, then its keys, then
+ * its follow-ups.
+ */
+function rowButtons(row: RowView, plan: RowKeyPlan, agent: string): Button[] {
+  const { options, results, keys, more, sessionKey } = plan
   const answers = options.map((o, n): Button => ({
     ...button(
       `${row.id} ${n}`,
@@ -126,23 +129,26 @@ function rowButtons(row: RowView, { options, keys, more, sessionKey }: RowKeyPla
     ...(o.action.isPrimary ? { unmarkedLabel: o.action.label } : {}),
   }))
 
+  const keyButton = (k: PlannedKey, n: number): Button => {
+    const id = `${row.id} ${options.length + n}`
+    if (k.slot === 'allOptions') return button(id, k.label, k.emphasis, { is: 'view', change: { showOptions: row.id } })
+    if (k.slot === 'retry') return button(id, k.label, k.emphasis, rowDoes(row, k.press, k.kind, agent))
+    const { action } = k
+    const does = rowDoes(row, action.press, action.kind, agent)
+
+    return {
+      ...button(id, actionLabel(action), action.emphasis, does, k.hotkey ?? null),
+      isOut: action.isOut,
+      ...(action.isFollowUp ? { isFollowUp: true as const } : {}),
+      ...(action.icon === 'open' ? { isOpening: true as const } : {}),
+    }
+  }
+
   return [
     ...answers,
+    ...results.map((k, n): Button => ({ ...keyButton(k, n), isOption: true })),
     ...sessionButtons(row.id, sessionKey),
-    ...[...keys, ...more].map((k, n): Button => {
-      const id = `${row.id} ${options.length + n}`
-      if (k.slot === 'allOptions')
-        return button(id, k.label, k.emphasis, { is: 'view', change: { showOptions: row.id } })
-      if (k.slot === 'retry') return button(id, k.label, k.emphasis, rowDoes(row, k.press, k.kind, agent))
-      const { action } = k
-      const does = rowDoes(row, action.press, action.kind, agent)
-
-      return {
-        ...button(id, actionLabel(action), action.emphasis, does, k.hotkey ?? null),
-        isOut: action.isOut,
-        ...(action.isFollowUp ? { isFollowUp: true as const } : {}),
-      }
-    }),
+    ...[...keys, ...more].map((k, n) => keyButton(k, results.length + n)),
   ]
 }
 
@@ -161,15 +167,15 @@ function fieldOf(rowId: string, isDiscard: boolean, send: string = ROW_COPY.send
 
 function rowBody(row: RowView, answers: BodyLine[]): BodyLine[] {
   const lines: BodyLine[] = [
+    ...(row.commandLine ? [commandLine(row.commandLine)] : []),
     { part: 'holdsUp', text: row.holdsUpLine ?? '', tone: 'muted' },
     { part: 'context', text: row.contextLine ?? '', tone: 'muted' },
-    { part: 'earlier', text: row.earlierLine ? earlierLineText(row.earlierLine) : '', tone: 'muted' },
     { part: 'detail', text: row.detail ?? '', ...spansOf(row.detail ?? ''), tone: null },
     { part: 'file', text: row.fileName ? `${ROW_COPY.relevantFile}${row.fileName}` : '', tone: 'muted' },
     ...answers,
   ]
 
-  return lines.filter(l => l.text || l.lead || l.optionId)
+  return lines.filter(l => l.text || l.lead || l.optionIds)
 }
 
 /** How long ago the row's press was made, once it has an age, else how long ago the row arrived. */
@@ -212,7 +218,8 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
     isSelectable: true,
     isSelected,
     ...(isCollapsed && { isCollapsed }),
-    body: plan ? rowBody(row, answerLines(answers)) : [],
+    body: plan ? rowBody(row, plan.results.length > 0 ? [resultsLine(buttons)] : answerLines(answers)) : [],
+    ...(plan?.connector ? { connector: plan.connector } : {}),
     ...(plan ? sideBySideOf(answers, plan.answerRow) : {}),
     buttons: isTyping ? buttons.filter(b => b.isOption) : buttons,
     field: isOpen && isTyping ? fieldOf(row.id, fieldExit(row) === 'discard') : null,

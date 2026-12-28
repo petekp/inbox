@@ -80,7 +80,6 @@ export const EXACT_IOS: LookTable = {
         'Stacks each answer option as its own branch under the question tree rather than placing short answers side by side.',
     },
     'asks-context-line': { kind: 'full' },
-    'earlier-answers': { kind: 'full' },
     'status-mid-turn-refresh': { kind: 'host' },
     'ran-call-activity': { kind: 'host' },
     'ran-call-delegates': { kind: 'host' },

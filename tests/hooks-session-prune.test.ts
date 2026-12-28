@@ -260,6 +260,31 @@ test('a press a scoped inbox wrote is applied while the summary names this proce
   })
 })
 
+test('the summary moves a finding to the handed-off list at its Fix press and keeps it there once the Fix has left the Finds tab', async ($, on) => {
+  const now = 1_000_000
+  const clock = mock.clock(on, { now })
+  world($, on, [], { XDG_STATE_HOME: '/state' })
+  w.sessionFiles = filesOf([])
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.tool.call(FINDING)
+  await clock.settle()
+  const lists = () => ({ findings: summaryOf().findings.length, handedOff: summaryOf().handedOff })
+  expect(lists()).toEqual({ findings: 1, handedOff: [] })
+
+  const pressId = `${now}-a-1`
+  const press: RowPress = { action: 'address', id: 'f1' }
+  w.written[`/state/inbox/presses/session-1/${pressId}.json`] = pressFileText(pressId, now, press, NO_HOLDS)
+  await clock.advance(PRESS_POLL_MS)
+  await clock.settle()
+  const handedOff = [{ kind: 'finding', title: FINDING.title, at: now }]
+  expect(lists()).toEqual({ findings: 0, handedOff })
+
+  await clock.advance(60_000)
+  await clock.settle()
+  expect(w.sent.at(-1)).toContain('Please address this finding you recorded')
+  expect(lists()).toEqual({ findings: 0, handedOff })
+})
+
 test('a press a scoped inbox wrote before the conversation loaded is read once the summary names this process, before the poll', async ($, on) => {
   const now = 1_000_000
   const clock = mock.clock(on, { now })

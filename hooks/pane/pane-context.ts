@@ -9,12 +9,12 @@ import type {
 } from 'claude-code'
 import type { Tab } from '../../types'
 import type { Draft, LastAction, PressKind, PrViews, RowNote, Turns } from '../../types'
-import type { AnswerRow, DrawnEntry, DrawnLists } from '../../core/view/action-plan'
+import type { DrawnEntry, DrawnLists } from '../../core/view/action-plan'
 import type { GoalEdit } from '../../core/view/goal-bar'
 import type { stepsSelected } from '../../core/view/steps-keys'
 import type { PressState } from '../../core/view/feedback'
 import type { helpKeys } from '../../core/view/help'
-import type { Action, KeyAction, PressVia } from './pane-keys'
+import type { Action, KeyAction, PressVia, RowKeyActions } from './pane-keys'
 import type { settledLayoutId } from './pane-selection'
 import type { RowPress } from '../../core/domain/presses'
 import type { BannerView, ShownStop } from '../../core/view/banners'
@@ -65,10 +65,8 @@ export type Row = {
   clippedBody?: (lines: number, width: number) => JSX.Element | null
   /** The body as the terminal draws it in `width` cells, for a body whose lines depend on the width. */
   bodyAt?: (fits: (text: string) => boolean) => JSX.Element
-  /** The answers, which the question's tree draws. */
-  optionKeys?: () => KeyAction[]
-  /** Whether the answers may sit side by side, as `rowKeyPlan` offers it. */
-  answerRow?: () => AnswerRow | null
+  /** What an Asks row's connector leads to, and how, as `rowKeyPlan` gives it. */
+  branches?: () => Pick<RowKeyActions, 'options' | 'results' | 'answerRow' | 'connector'>
   keys: () => KeyAction[]
   moreKeys?: () => KeyAction[]
   typeHint?: string
@@ -136,6 +134,8 @@ export type PaneBase = {
   tabTone: (id: ShownTab) => string | undefined
   tabText: (id: ShownTab, name: string) => string
   hasRail: boolean
+  /** The terminal's tabs stay in place while the list under them scrolls. */
+  areTabsFixed: boolean
   railWidth: number
   listColumns: number
   indexOf: Map<string, number>
@@ -156,10 +156,7 @@ export type PaneBase = {
 
 /** The render's calls that need `$`, each a function the hooks module builds around it. */
 export type PaneHandlers = {
-  rowKeyActions: (
-    r: RowView,
-    isAllShown: boolean,
-  ) => { options: KeyAction[]; keys: KeyAction[]; more: KeyAction[]; answerRow: AnswerRow | null }
+  rowKeyActions: (r: RowView, isAllShown: boolean) => RowKeyActions
   unlessGuarded: (rowId: string, press: UiPressArgument, onPress: Action['onPress']) => Promise<void>
   sendDraft: (id: string, surface: UiPressArgument['surface']) => Promise<void>
   discardReply: (id: string) => Promise<void>
