@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { parseStatus } from '../../core/domain/status'
 import { STATUS_SYSTEM } from '../../core/domain/status-prompt'
 import { answersNextGoal } from '../../core/domain/status-next-goal'
+import { isUnattended, sessionIdOf, type OmpContext } from '../src/host-context'
 import type { HostDeps } from '../src/host'
 
 type Handler = (event: any, ctx: any) => unknown
@@ -31,6 +32,7 @@ type World = {
   dir: string
   clock: number
   handlers: Map<string, Handler>
+  active: Map<Handler, OmpContext>
   tools: Map<string, any>
   commands: Map<string, any>
   sent: { text: string; options: unknown }[]
@@ -77,6 +79,7 @@ export function startWorld() {
     dir: mkdtempSync(join(tmpdir(), 'inbox-omp-host-')),
     clock: 1_000_000,
     handlers: new Map(),
+    active: new Map(),
     tools: new Map(),
     commands: new Map(),
     sent: [],
@@ -114,13 +117,34 @@ export function isPending(isReady: () => boolean) {
   return true
 }
 
-export function endWorld() {
-  rmSync(w.dir, { recursive: true, force: true })
+export async function endWorld() {
+  try {
+    for (const [stop, ctx] of w.active) await stop({ type: 'session_shutdown' }, ctx)
+    await settle()
+  } finally {
+    rmSync(w.dir, { recursive: true, force: true })
+  }
 }
 
-export const pi = () =>
-  ({
-    on: (name: string, handler: Handler) => w.handlers.set(name, handler),
+export const pi = () => {
+  let stop: Handler | undefined
+  return {
+    on: (name: string, handler: Handler) => {
+      if (name === 'session_shutdown') stop = handler
+      const startsSession = name === 'session_start' || name === 'session_switch' || name === 'session_branch'
+      if (!startsSession && name !== 'session_shutdown') {
+        w.handlers.set(name, handler)
+        return
+      }
+      w.handlers.set(name, (event: unknown, ctx: OmpContext) => {
+        if (stop && startsSession && !isUnattended(ctx)) w.active.set(stop, ctx)
+        if (stop && name === 'session_shutdown') {
+          const active = w.active.get(stop)
+          if (active && sessionIdOf(active) === sessionIdOf(ctx)) w.active.delete(stop)
+        }
+        return handler(event, ctx)
+      })
+    },
     events: {
       on: (channel: string, handler: Handler) => {
         w.handlers.set(channel, handler)
@@ -149,7 +173,8 @@ export const pi = () =>
     setActiveTools: async (names: string[]) => {
       w.activeTools = names
     },
-  }) as never
+  } as never
+}
 
 export const makeCtx = (id = 's1') =>
   ({

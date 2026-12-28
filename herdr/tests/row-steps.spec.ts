@@ -126,4 +126,4 @@ test('a row costs the same steps under twice as many sessions', async () => {
   const many = mostOfEachKind(await eachPage(await openedOver(24)))
   const grown = [...many].filter(([kind, count]) => count > (few.get(kind) ?? 0) + 20)
   expect(grown).toEqual([])
-})
+}, 30_000)

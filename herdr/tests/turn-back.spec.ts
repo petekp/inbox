@@ -31,13 +31,13 @@ const isHeld = (panel: { opacity: number }[]) =>
       f.opacity === panel[i - 2]?.opacity,
   )
 
-test('a row the person opens again while it closes fades its panel from the opacity it shows to full as its space comes to rest, with no hold', () => {
-  const open = asks(ALL, 'd11')
-  const closes: Step[] = [
-    [0, open],
-    [0, asks(ALL, 'd11', null, ['d11']), 'input'],
-  ]
-  for (const backAt of [60, 130, 150, 170, 200, 260, 300]) {
+for (const backAt of [60, 130, 150, 170, 200, 260, 300])
+  test(`a row reopened at ${backAt} ms fades from its current opacity to full as the space settles, without a hold`, () => {
+    const open = asks(ALL, 'd11')
+    const closes: Step[] = [
+      [0, open],
+      [0, asks(ALL, 'd11', null, ['d11']), 'input'],
+    ]
     const frames = framesOf([...closes, [backAt, open, 'input']], 1200)
     const panel = frames.fading.filter(f => f.id === 'panel d11' && f.at > backAt)
     const fullFor = (panel.find(f => f.opacity > 0.99)?.at ?? Infinity) - backAt
@@ -60,10 +60,8 @@ test('a row the person opens again while it closes fades its panel from the opac
       isCutBrief: true,
     })
     expect(panel.at(-1)?.opacity).toBeCloseTo(1)
-  }
-  const held = framesOf([...closes, [150, open, 'input']], 900)
-  expect(Math.min(...held.heights)).toBeGreaterThan((held.heights[0] ?? 0) - 0.5)
-})
+    if (backAt === 150) expect(Math.min(...frames.heights)).toBeGreaterThan((frames.heights[0] ?? 0) - 0.5)
+  })
 
 test('a fade that eases in holds where a running fade shows for a frame before it starts, and starts at once over a finished one', () => {
   const fades = new HeldFades()

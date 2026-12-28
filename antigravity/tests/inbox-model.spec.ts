@@ -1,5 +1,5 @@
-import { expect, test } from 'bun:test'
-import { spawn } from 'node:child_process'
+import { expect, jest, test } from 'bun:test'
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import {
   chmodSync,
   existsSync,
@@ -27,16 +27,32 @@ async function call(mode: string, timeoutMs?: number, isCheck = false) {
   mkdirSync(join(person, 'plugin_data', 'inbox'), { recursive: true })
   writeFileSync(join(person, 'plugin_data', 'inbox', 'state.json'), '{}')
   const log = join(dir, 'acp.jsonl')
+  const signals: string[] = []
   const config = {
     agy: 'agy',
     dir,
     personCliDir: person,
     env: { HC_TERMINAL_ID: 't31', FAKE_ACP_MODE: mode, FAKE_ACP_LOG: log },
-    spawn: (args: string[], opts: { cwd: string; env: Record<string, string> }) =>
-      spawn(process.execPath, [FAKE, ...args], opts),
+    spawn: (args: string[], opts: { cwd: string; env: Record<string, string> }) => {
+      if (timeoutMs === undefined) return spawn(process.execPath, [FAKE, ...args], opts)
+      if (!('advanceTimersToNextTimer' in jest) || typeof jest.advanceTimersToNextTimer !== 'function')
+        throw new Error('This test needs Bun with timer control')
+      const advance = jest.advanceTimersToNextTimer.bind(jest)
+      const child = spawn(process.execPath, [FAKE, ...args], {
+        ...opts,
+        stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
+      }) as ChildProcessWithoutNullStreams
+      child.on('message', message => {
+        if (message !== 'waiting' && message !== 'ignored') return
+        signals.push(message)
+        advance()
+      })
+      return child
+    },
     timeoutMs,
   }
   const reports: CallReport[] = []
+  if (timeoutMs !== undefined) jest.useFakeTimers()
   try {
     const answer = isCheck
       ? await acpCheck(config)('the system text', r => reports.push(r))
@@ -51,8 +67,9 @@ async function call(mode: string, timeoutMs?: number, isCheck = false) {
     const left = readdirSync(join(dir, 'model', 'calls'))
     const personData = readdirSync(join(person, 'plugin_data', 'inbox'))
 
-    return { answer, reports, received, left, personData, person, agent }
+    return { answer, reports, received, left, personData, person, agent, signals }
   } finally {
+    if (timeoutMs !== undefined) jest.useRealTimers()
     rmSync(dir, { recursive: true, force: true })
   }
 }
@@ -175,9 +192,11 @@ test('a process that dies or hangs reports the process', async () => {
   expect(hung.reports[0]?.cause).toBe('process')
   expect(hung.reports[0]?.process?.code).toBe(TIMED_OUT_CODE)
   expect(hung.reports[0]?.process?.timeoutMs).toBe(300)
+  expect(hung.signals).toEqual(['waiting'])
   expect(hung.left).toEqual([])
   const unkillable = await call('ignores-sigterm', 300)
   expect(unkillable.reports[0]?.process?.code).toBe(TIMED_OUT_CODE)
+  expect(unkillable.signals).toEqual(['waiting', 'ignored'])
   expect(unkillable.left).toEqual([])
 })
 

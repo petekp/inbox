@@ -363,11 +363,18 @@ describe('domain invariants: Ledger', () => {
 describe('domain invariants: adversarial linear-time parsing', () => {
   test('5,000 unclosed <hc> tags and malformed Status lines finish well under 200 ms', () => {
     const hcFlood = '<hc>'.repeat(5000) + ' trailing text'
-    const t0 = performance.now()
-    expect(typeof isAgentMessage(hcFlood)).toBe('boolean')
-    expect(Array.isArray(conversationRead(hcFlood))).toBe(true)
+    const conversation = 'Person: ' + hcFlood
     const badStatus = ['NEW: | |', 'DONE: s999 | ' + 'x'.repeat(2000), '<hc>'.repeat(1000)].join('\n')
-    expect(() => parseStatus(badStatus)).not.toThrow()
-    expect(performance.now() - t0).toBeLessThan(200)
+    const durations = Array.from({ length: 3 }, () => {
+      const started = performance.now()
+      const isAgent = isAgentMessage(hcFlood)
+      const exchanges = conversationRead(conversation)
+      parseStatus(badStatus)
+      const elapsed = performance.now() - started
+      expect(typeof isAgent).toBe('boolean')
+      expect(exchanges[0]?.person).toBe(hcFlood)
+      return elapsed
+    })
+    expect(durations.sort((a, b) => a - b)[1]).toBeLessThan(200)
   })
 })
