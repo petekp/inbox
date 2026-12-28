@@ -1,5 +1,6 @@
 import { tintStepsAfter, titleTintEndsAt } from './arrivals'
 import { prMarkId } from './pr-rows'
+import { reviewWaitChangeAt } from './review-wait'
 import { allRows, type SettledState } from './rows'
 import { PRESS_TIMEOUT_MS, showsRunningMark, type SessionView } from './session-view'
 import { isRowTab } from './tabs'
@@ -90,6 +91,7 @@ export function readWakeAt(ui: UiState, view: SessionView, now: number): number 
       settleWindowMs: SETTLED_MS,
     }),
     timedChangeAt(view.lastActions, now),
+    ...view.prs.drawn.map(({ pr }) => reviewWaitChangeAt(pr, view.lastActions[prMarkId(pr.ref)], now)),
     isHolding && ui.listInput !== null ? ui.listInput.last + FOLD_QUIET_MS : null,
     cursor?.guard ? cursor.guard.at + PRESS_GUARD_MS : null,
     ...Object.values(ui.notes).map(n => n.at + SETTLED_MS),

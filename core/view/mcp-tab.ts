@@ -57,7 +57,15 @@ const ROW_PLAIN_ACTIONS = new Set([
 ])
 const PR_TAB_ACTIONS = new Set(['pr-rank-again', 'pr-refresh', 'pr-clear-finished'])
 const PR_THREAD_ACTIONS = new Set(['thread-address', 'thread-draft', 'thread-discuss', 'thread-open'])
-const PR_PLAIN_ACTIONS = new Set(['pr-conflicts', 'pr-address-all', 'pr-merge', 'pr-open', 'pr-dismiss', 'pr-undo'])
+const PR_PLAIN_ACTIONS = new Set([
+  'pr-conflicts',
+  'pr-ask-review',
+  'pr-address-all',
+  'pr-merge',
+  'pr-open',
+  'pr-dismiss',
+  'pr-undo',
+])
 const PR_CHECK_ACTIONS = new Set(['check-fix', 'check-rerun', 'log'])
 
 /** Validates the shape and types of a `RowPress` or `PrPress` received from an MCP App tab before calling `startPress`. */

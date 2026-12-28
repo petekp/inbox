@@ -25,7 +25,10 @@ export const PR_REFRESH: Effect = { kind: 'refresh-prs', name: 'PRs' }
 
 export type PrPress =
   | { action: 'thread-address' | 'thread-draft' | 'thread-discuss' | 'thread-open'; ref: string; thread: string }
-  | { action: 'pr-conflicts' | 'pr-address-all' | 'pr-merge' | 'pr-open' | 'pr-dismiss' | 'pr-undo'; ref: string }
+  | {
+      action: 'pr-conflicts' | 'pr-ask-review' | 'pr-address-all' | 'pr-merge' | 'pr-open' | 'pr-dismiss' | 'pr-undo'
+      ref: string
+    }
   /** `check` is the check's `checkKey`. */
   | { action: 'check-fix' | 'check-rerun' | 'log'; ref: string; check: string }
   /** The tab's own presses, on its lines above the PR blocks. */
@@ -112,10 +115,11 @@ export function openPrLabel(ref: string): string {
 type PrFixPress = { action: 'pr-conflicts'; ref: string } | { action: 'check-fix'; ref: string; check: string }
 
 /**
- * A PR press that reads the PR from GitHub first: a fix press, and Re-run. The saved view can predate a push, or a
- * re-run someone started on GitHub.
+ * A PR press that reads the PR from GitHub first: a fix press, Re-run and Ask again. The saved view can predate a push,
+ * a re-run someone started on GitHub, or a review.
  */
-export type PrReadFirstPress = PrFixPress | { action: 'check-rerun'; ref: string; check: string }
+export type PrReadFirstPress =
+  PrFixPress | { action: 'check-rerun'; ref: string; check: string } | { action: 'pr-ask-review'; ref: string }
 
 /** The labels of the buttons that hand a PR's fix to the agent. */
 export const PR_FIX_LABELS: Record<PrFixPress['action'], string> = {
@@ -131,6 +135,7 @@ export type PrStaleReadPress =
 export const PR_READ_FIRST_LABELS: Record<PrReadFirstPress['action'] | PrStaleReadPress['action'], string> = {
   ...PR_FIX_LABELS,
   'check-rerun': RERUN_LABEL,
+  'pr-ask-review': 'Ask again',
   'pr-address-all': 'Address all',
   'pr-merge': 'Merge',
   'thread-address': 'Address',
@@ -141,7 +146,12 @@ export function isPrStaleReadPress(p: PrPress): p is PrStaleReadPress {
 }
 
 export function isPrReadFirstPress(p: PrPress): p is PrReadFirstPress {
-  return p.action === 'pr-conflicts' || p.action === 'check-fix' || p.action === 'check-rerun'
+  return (
+    p.action === 'pr-conflicts' ||
+    p.action === 'check-fix' ||
+    p.action === 'check-rerun' ||
+    p.action === 'pr-ask-review'
+  )
 }
 
 /** The refresh a press runs before it applies, so its row reads "Refreshing PR #12…". */

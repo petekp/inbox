@@ -7,6 +7,7 @@ export const REMOTE_PR_ACTIONS = [
   'thread-draft',
   'thread-discuss',
   'pr-conflicts',
+  'pr-ask-review',
   'pr-address-all',
   'pr-merge',
   'pr-dismiss',

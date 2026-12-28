@@ -100,6 +100,7 @@ const PRESS_TARGETS: Record<RowPress['action'] | PrPress['action'], 'id' | 'ref'
   'thread-discuss': 'ref',
   'thread-open': 'ref',
   'pr-conflicts': 'ref',
+  'pr-ask-review': 'ref',
   'pr-address-all': 'ref',
   'pr-merge': 'ref',
   'pr-open': 'ref',

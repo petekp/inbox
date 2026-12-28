@@ -4,14 +4,22 @@ import { parseRef } from '../domain/pr-refs'
 import { endedLinkedPrs } from './pr-ended'
 import { prMarkId, prSummary, prSyncOf, threadSentIn } from './pr-rows'
 import { openPrViews, PR_CLOSED_LABEL, PR_MERGED_LABEL } from './pr-views'
+import { reviewWaitOf } from './review-wait'
 import type { SessionView } from './session-view'
 import type { LinkTargets } from './status-links'
 
-type LinkedTabs = Pick<SessionView, 'findings' | 'lastActions' | 'sync'> & { prs: Pick<SessionView['prs'], 'drawn'> }
+type LinkedTabs = Pick<SessionView, 'findings' | 'lastActions' | 'sync' | 'turns'> & {
+  prs: Pick<SessionView['prs'], 'drawn'>
+}
 
 /** The rows of session `s` on its PRs and Finds tabs that its Status can name. */
-export function linkTargetsOf(s: Session, { prs, findings, lastActions, sync }: LinkedTabs): LinkTargets {
+export function linkTargetsOf(
+  s: Session,
+  { prs, findings, lastActions, sync, turns }: LinkedTabs,
+  now: number,
+): LinkTargets {
   const { tracked, repo } = sessionPrs(s)
+  const isSent = threadSentIn(lastActions)
 
   return {
     prs: openPrViews(prs.drawn)
@@ -22,7 +30,8 @@ export function linkTargetsOf(s: Session, { prs, findings, lastActions, sync }: 
         number: pr.number,
         title: pr.title,
         isDraft: pr.isDraft,
-        summary: prSummary(pr, prSyncOf(sync, pr.ref), threadSentIn(lastActions)),
+        summary: prSummary(pr, prSyncOf(sync, pr.ref), isSent),
+        review: reviewWaitOf(pr, { last: lastActions[prMarkId(pr.ref)], turns, isSent, now }),
         isOnTab: true,
       })),
     endedPrs: endedLinkedPrs(s).map(pr => ({
@@ -32,6 +41,7 @@ export function linkTargetsOf(s: Session, { prs, findings, lastActions, sync }: 
       title: pr.title ?? '',
       isDraft: false,
       summary: pr.how === 'merged' ? PR_MERGED_LABEL : PR_CLOSED_LABEL,
+      review: null,
       isOnTab: prs.drawn.some(d => d.pr.ref === pr.ref),
     })),
     knownPrs: [...new Set(tracked.map(pr => pr.ref))],

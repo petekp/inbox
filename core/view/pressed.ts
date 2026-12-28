@@ -1,6 +1,7 @@
 import type { Closed, LastAction, Ledger, LocalResult, Press } from '../../types'
 import { stepEffects, stepsOf } from '../domain/help-steps'
 import type { SessionPrs } from '../domain/help-steps'
+import { reviewAskedAt } from '../domain/last-actions'
 import { closeFinding, closeItem, reopenFinding, reopenItem } from '../domain/ledger-close'
 import { actionId, pressText } from '../domain/press-labels'
 import { messages } from '../domain/press-messages'
@@ -42,14 +43,18 @@ export function localLast(
 
   return last && last.kind !== 'local'
     ? { ...last, result }
-    : { kind: 'local', ...pressed, at: result.at, result, ...keptExplanation(last) }
+    : { kind: 'local', ...pressed, at: result.at, result, ...keptFrom(last) }
 }
 
-/** The row's explanation, kept on a later press so Show explanation stays while that press is out. */
-function keptExplanation(previous: LastAction | undefined): Pick<LastAction, 'explanation'> {
+/**
+ * What a later press keeps of the row's last one: its explanation, so Show explanation stays while that press is out,
+ * and when the person last asked again for a review, so no other press on the PR lets them ask twice in a day.
+ */
+function keptFrom(previous: LastAction | undefined): Pick<LastAction, 'explanation' | 'reviewAskedAt'> {
   const replyId = previous?.explanation?.replyId
+  const askedAt = reviewAskedAt(previous)
 
-  return replyId ? { explanation: { replyId } } : {}
+  return { ...(replyId ? { explanation: { replyId } } : {}), ...(askedAt === null ? {} : { reviewAskedAt: askedAt }) }
 }
 
 export function retryOf(id: string, last: LastAction): RowPress | null {
@@ -117,7 +122,7 @@ export function recordPress(
     ...(action !== 'type' && priorReply && { priorReply }),
     turnsStarted: ctx.turnsStarted,
     ...(isRepeatOf(previous, action) ? { isRepeat: true as const } : {}),
-    ...keptExplanation(previous),
+    ...keptFrom(previous),
   }
 }
 

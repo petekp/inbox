@@ -1,4 +1,5 @@
 import type { LastAction, Ledger, PrViews } from '../../types'
+import { PR_READ_FIRST_LABELS } from './pr-press'
 import { prMarkId } from './pr-rows'
 import { dismissal, trackedPrRefs } from './pr-views'
 
@@ -19,19 +20,33 @@ export function withUndismissed(ledger: Ledger, ref: string, wasLinked: boolean)
   }
 }
 
+/** The row's last press once `dismissed` is undone: the person's last Ask again, which still holds back the next one, or null. */
+export function pressBeforeDismiss(dismissed: LastAction): LastAction | null {
+  const at = dismissed.reviewAskedAt
+
+  return at === undefined
+    ? null
+    : { kind: 'handoff', action: 'pr-ask-review', text: PR_READ_FIRST_LABELS['pr-ask-review'], at }
+}
+
 /**
- * Undo on a settled PR block: the PR back on the tab, and its Dismiss record dropped. Null when the PR is on the tab, no
- * Dismiss took it off, or the session no longer keeps its view, as `isViewKept` says.
+ * Undo on a settled PR block: the PR back on the tab, and its Dismiss record gone, as `pressBeforeDismiss` says. Null
+ * when the PR is on the tab, no Dismiss took it off, or the session no longer keeps its view, as `isViewKept` says.
  */
 export function undoneDismiss(
   ledger: Ledger,
   prState: PrViews,
   lastActions: Record<string, LastAction>,
   ref: string,
-): { ledger: Ledger; drop: string[] } | null {
+): { ledger: Ledger; lasts: Record<string, LastAction>; drop: string[] } | null {
   const dismissed = dismissal(lastActions, ref)
   const isOnTab = trackedPrRefs(prState, ledger).has(ref)
   if (dismissed === null || isOnTab || prState.views[ref] === undefined) return null
 
-  return { ledger: withUndismissed(ledger, ref, dismissed.isUnlinked !== true), drop: [prMarkId(ref)] }
+  const before = pressBeforeDismiss(dismissed)
+
+  return {
+    ledger: withUndismissed(ledger, ref, dismissed.isUnlinked !== true),
+    ...(before ? { lasts: { [prMarkId(ref)]: before }, drop: [] } : { lasts: {}, drop: [prMarkId(ref)] }),
+  }
 }

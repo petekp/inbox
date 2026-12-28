@@ -35,6 +35,7 @@ export type PrActionId =
   | 'thread-open'
   | 'thread-discuss'
   | 'pr-conflicts'
+  | 'pr-ask-review'
   | 'pr-address-all'
   | 'pr-merge'
   | 'pr-open'
