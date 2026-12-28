@@ -51,8 +51,8 @@ export type ProjectRow = (CardRow | { is: 'pr'; id: string; row: ScopedPrRow }) 
   holds: readonly string[]
 }
 
-/** Why what the page shows of a session can be out of date. */
-type UnreadNote = 'unreachable' | "can't be read"
+/** What the page says of a session it cannot read now. */
+const UNREAD_NOTES = ['unreachable', "can't be read"] as const
 
 /** A step under way that nothing on the page holds up. `step` is its id in the goal. */
 type StepUnderWay = { id: string; step: string; name: string }
@@ -63,8 +63,8 @@ export type ProjectGoal = {
   name: string
   /** Its app and machine, where the page needs them to tell sessions apart. */
   origin: string | null
-  /** Said when its session, or one it runs, does not answer. */
-  unread: UnreadNote | null
+  /** Said when its session does not answer. One that it runs is named. */
+  unread: string | null
   goal: string | null
   /** What its session does now, or null when the steps or the goal already say it. */
   sentence: string | null
@@ -90,7 +90,7 @@ export type Project = {
   /** The sessions of an open project in which nothing waits, and nobody worked as the person came to the page. */
   quiet: ProjectGoal[]
   /** What its busiest or latest session does now, for a project on one line. */
-  now: { isWorking: boolean; text: string | null; unread: UnreadNote | null }
+  now: { isWorking: boolean; text: string | null; unread: string | null }
 }
 
 type ProjectsPage = {
@@ -217,11 +217,24 @@ const segmentOf = (step: SummaryStep, holding: readonly ProjectRow[]): GoalSegme
   return { state: step.state, tone: holding.length === 0 ? null : isTaskOnly ? 'tasks' : 'needsYou' }
 }
 
-/** Why what `nodes` hold can be out of date, or null when each one answers. */
-function unreadNoteOf(nodes: readonly ScopedStatusNode[], unreadable: ReadonlySet<SessionKey>): UnreadNote | null {
-  if (nodes.some(n => n.state === 'unreachable')) return 'unreachable'
+/** What a line says when it shows `nodes` and some do not answer. It names each one, except `own`, whose name the line has. */
+function unreadTextOf(
+  own: ScopedStatusNode | null,
+  nodes: readonly ScopedStatusNode[],
+  unreadable: ReadonlySet<SessionKey>,
+): string | null {
+  const noteOf = (n: ScopedStatusNode) => {
+    if (n.state === 'unreachable') return UNREAD_NOTES[0]
+    return unreadable.has(n.sessionKey) ? UNREAD_NOTES[1] : null
+  }
+  const ownNote = own && noteOf(own)
+  if (ownNote) return ownNote
+  const texts = UNREAD_NOTES.flatMap(note => {
+    const names = nodes.filter(n => noteOf(n) === note).map(n => sessionDisplayName(n.sessionName))
+    return names.length > 0 ? [`${note}: ${names.join(', ')}`] : []
+  })
 
-  return nodes.some(n => unreadable.has(n.sessionKey)) ? "can't be read" : null
+  return texts.join(' · ') || null
 }
 
 /** What the shown order says of the form an item had, so it keeps that form while the person stays. */
@@ -311,7 +324,7 @@ export function projectsPage(
       sessionKey: node.sessionKey,
       name,
       origin: scopedRowOrigin(node.host, hasSeveralGoals ? node.shownAgent : null),
-      unread: unreadNoteOf(held, unreadable),
+      unread: unreadTextOf(node, held, unreadable),
       goal: node.goal,
       sentence: isSaidAbove ? null : sentence,
       bar: barOf(node.steps.map(s => segmentOf(s, holding.get(s.id) ?? []))),
@@ -328,9 +341,10 @@ export function projectsPage(
   const byNeed = (a: Ranked, b: Ranked) => a.rank - b.rank || b.at - a.at || a.name.localeCompare(b.name)
 
   const projects = [...byProject].map(([id, owners]) => {
+    const everyHeld = owners.flatMap(o => o.held)
     const among = {
       hasSeveralGoals: owners.length > 1,
-      hasSeveralSessions: owners.flatMap(o => o.held).length > 1,
+      hasSeveralSessions: everyHeld.length > 1,
     }
     const goals = owners.map(o => goalOf(o, among)).sort(byNeed)
     const [first] = goals
@@ -347,7 +361,7 @@ export function projectsPage(
     }
     const latest = [...goals].sort((a, b) => Number(b.isWorking) - Number(a.isWorking) || b.writtenAt - a.writtenAt)[0]
     const does = owners.find(o => o.node.sessionKey === latest?.sessionKey)?.node
-    const unread = goals.map(g => g.unread).find(note => note !== null) ?? null
+    const unread = among.hasSeveralGoals ? unreadTextOf(null, everyHeld, unreadable) : first.unread
     const idle = unread === null ? PROJECTS_COPY.idle : null
     const text = does && sessionSentence(does)
 

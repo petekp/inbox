@@ -312,10 +312,17 @@ describe('projects-page', () => {
           ],
         }),
         session('Search', 'Lead', { repo: HARBOR }),
+        session('Checkout review', 'Lead', { repo: HARBOR }),
         session('Search review', 'Search', { repo: HARBOR }),
       ],
       [],
-      { terminals: [terminal('search', 'Search', false), terminal('reviewer', 'Search review', true)] },
+      {
+        terminals: [
+          terminal('search', 'Search', false),
+          terminal('reviewer', 'Checkout review', false),
+          terminal('reviewer', 'Search review', true),
+        ],
+      },
     )
 
     expect(goalIn(projectIn(projects, 'harbor'), 'Lead').rows.map(r => r.under)).toEqual(['Holds up: Search'])
@@ -369,5 +376,16 @@ describe('projects-page', () => {
       atlas: ['Idle', null],
       Scratch: [null, "can't be read"],
     })
+  })
+
+  test('names a helper that does not answer, and not the coordinator that does', () => {
+    const { projects } = pageOf([
+      session('Harbor', null, { repo: HARBOR, goal: 'Owners book', hasCoordinatorLabel: true, asks: [ask('i1', 5)] }),
+      session('Tides', 'Harbor', { repo: HARBOR, state: 'unreachable' }),
+    ])
+
+    expect(projects.map(p => [p.now.unread, ...p.goals.map(g => g.unread)])).toEqual([
+      ['unreachable: Tides', 'unreachable: Tides'],
+    ])
   })
 })

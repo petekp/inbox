@@ -33,9 +33,10 @@ export type StepsTeam = {
 type WithRef = { ref?: string | null }
 
 /**
- * The helper that leads to each session under the one that started `helpers`, by the session's key. `sessions` are those
- * right under it, on machine `host`, and each leads to every one that `underOf` gives. Only a session right under it can
- * be its helper's own, since one further down can have a helper of the same name.
+ * The helper that leads to each session under the one that started `helpers`, by the session's key: its own, or the one
+ * that leads to the session it is under. `sessions` are those right under it, on machine `host`, and `underOf` gives the
+ * next. When sessions at both depths have a helper's name, it is the one right under it, since the other was started by
+ * a helper.
  */
 export function helperBySession<H extends WithRef, S extends { sessionKey: SessionKey }>(
   helpers: readonly H[],
@@ -44,15 +45,16 @@ export function helperBySession<H extends WithRef, S extends { sessionKey: Sessi
   sessions: readonly S[],
   underOf: (s: S) => readonly S[],
 ): ReadonlyMap<SessionKey, H> {
-  const keysOf = (s: S): SessionKey[] => [s.sessionKey, ...underOf(s).flatMap(keysOf)]
+  const refsOf = (s: S) => terminals.filter(t => t.host === host && t.sessionKey === s.sessionKey).map(t => t.ref)
+  const refsRightUnder = new Set(sessions.flatMap(refsOf))
+  const pairsOf = (s: S, above: H | undefined, isRightUnder: boolean): [SessionKey, H][] => {
+    const refs = refsOf(s).filter(ref => isRightUnder || !refsRightUnder.has(ref))
+    const helper = helpers.find(h => h.ref && refs.includes(h.ref)) ?? above
+    const own: [SessionKey, H][] = helper ? [[s.sessionKey, helper]] : []
+    return [...own, ...underOf(s).flatMap(u => pairsOf(u, helper, false))]
+  }
 
-  return new Map(
-    sessions.flatMap((s): [SessionKey, H][] => {
-      const refs = terminals.filter(t => t.host === host && t.sessionKey === s.sessionKey).map(t => t.ref)
-      const helper = helpers.find(h => h.ref && refs.includes(h.ref))
-      return helper ? keysOf(s).map(key => [key, helper]) : []
-    }),
-  )
+  return new Map(sessions.flatMap(s => pairsOf(s, undefined, true)))
 }
 
 /**

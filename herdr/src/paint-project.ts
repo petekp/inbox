@@ -97,7 +97,9 @@ export function goalEl(b: GoalBlock, p: Paint, isInert: boolean): Element {
       partEl(
         'owner',
         div()
-          .flex_none()
+          .min_w(0)
+          .max_w_full()
+          .whitespace_normal()
           .text_color(t.muted)
           .child(b.origin ?? ''),
       ),
