@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Result } from '../app.contract'
 import { SCOPE_ALL_ID } from '../view-limits'
@@ -85,12 +85,13 @@ test('a file button in All sessions is refused for another row, another version,
 
 test('a file button drawn before its row changed opens nothing', async () => {
   const drawn = { ...request('Open sample-note.txt'), operation: 'c'.repeat(32) }
-  const published = join(fixture.root, 'app-home/inbox/sessions')
-  for (const name of await readdir(published)) {
-    const path = join(published, name)
-    const text = await readFile(path, 'utf8')
-    await writeFile(path, text.replaceAll('sample-note.txt', 'sample-other.txt'))
-  }
   await writeFile(join(fixture.root, 'sample-other.txt'), 'A file the row did not offer when it was drawn.')
+  const offersOther = async () =>
+    (await viewOf(SCOPE_ALL_ID)).asks.some(row => row.allActions.some(({ label }) => label === 'Open sample-other.txt'))
+  const giveUpAt = Date.now() + 4_000
+  while (!(await offersOther())) {
+    if (Date.now() > giveUpAt) throw new Error('The row never offered the other file.')
+    await Bun.sleep(25)
+  }
   expect((await post('/api/local', drawn)).status).toBe(400)
 })
