@@ -1,5 +1,5 @@
 import { prNeedsYou, readiness } from '../domain/prs'
-import { MAX_OPTIONS } from '../domain/field-limits'
+import { RECORD_LIMITS, MAX_OPTIONS } from '../domain/field-limits'
 import type {
   LocalPressOutcome,
   SessionKey,
@@ -110,7 +110,7 @@ function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: O
   return {
     id: row.id,
     kind,
-    title: cutSummaryText(row.title, 160),
+    title: cutSummaryText(row.title, RECORD_LIMITS.ask),
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
     options,
     ...(optionDescriptions ? { optionDescriptions } : {}),

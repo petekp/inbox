@@ -27,7 +27,7 @@ running session with Inbox, in `$XDG_STATE_HOME/inbox/summaries`, else
 | `counts.findings` | number | How many entries `findings` has. |
 | `asks[].id` | string | Names the entry within its session. |
 | `asks[].kind` | `"stop"`, `"permission"`, `"dialog"`, `"question"` or `"task"` | What waits on the person. `stop` is a session that stopped, such as at a usage limit. `permission` and `dialog` are open in the agent's own app. |
-| `asks[].title` | string | The question or task in one line, cut at 160 characters. |
+| `asks[].title` | string | What waits, in one line, cut at 200 characters. Inbox takes no longer question or task from `record`. |
 | `asks[].at` | number | When it was added, in milliseconds since 1970, or 0 when not known. For an entry saved without a time, it is the time of the last reply. |
 | `asks[].rowVersion` | string or null | Changes when the entry changes. Compare it only with another `rowVersion` of the same entry. |
 | `findings[].title` | string | The finding in one line, cut at 140 characters. |
@@ -73,7 +73,8 @@ changes or drops a row without a higher `format`.
 While an Inbox pane is open in Herdr, it writes what it could read of other
 tools to `$XDG_STATE_HOME/inbox/links.json`, else
 `~/.local/state/inbox/links.json`. It writes the file once after Herdr starts,
-and again when a result changes. Without the pane, the file is missing or old.
+when a result changes, and at least once an hour. Without the pane, the file is
+missing or old. Take a link whose `at` is over two hours old as not known.
 
 ```json
 {
