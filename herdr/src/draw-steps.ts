@@ -52,7 +52,10 @@ function summaryBlocks(page: StepsPage, isGoalMet: boolean, ui: StepsUi): Block[
       title: note.title,
       isOpen,
       toggle: button(`${note.id} toggle`, note.title, 'quiet', { is: 'view', change: { toggleFold: note.foldId } }),
-      parts: isOpen ? note.parts : [],
+      changes: isOpen
+        ? note.changes.map(({ id, mark, tone, name, word }) => ({ id, mark: markOf(mark, tone, false), name, word }))
+        : [],
+      decided: isOpen ? note.decided : [],
     })
   }
 

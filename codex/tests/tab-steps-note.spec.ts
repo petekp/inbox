@@ -27,11 +27,15 @@ test('the note on what changed opens by itself, and a press on its title fades i
       return found
     }
     const text = () =>
-      [...document.querySelectorAll<HTMLElement>('main [data-motion]')].findLast(el =>
-        el.textContent?.startsWith('What changed'),
+      [...document.querySelectorAll<HTMLElement>('main [data-motion]')].findLast(
+        el => el.querySelector(':scope > .since-change') !== null,
       )
     const shut = text()
-    assert.match(shut?.textContent ?? '', /Finished: /)
+    const finished = overview.milestones.filter(m => m.status === 'done')
+    assert.deepEqual(
+      [...(shut?.querySelectorAll('.since-change') ?? [])].map(el => el.textContent).sort(),
+      finished.map(m => `✓${m.name}`).sort(),
+    )
     assert.equal(title().getAttribute('aria-expanded'), 'true')
 
     fades.length = 0

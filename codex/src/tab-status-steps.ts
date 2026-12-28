@@ -5,7 +5,7 @@ import { goalEditOf } from '../../core/view/status-keys'
 import type { StatusRow } from '../../core/view/status-page'
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
 import { isNoteOpen } from '../../core/view/steps-note'
-import type { NotePart, StepsNote } from '../../core/view/steps-note'
+import type { NoteChange, NoteChoice, StepsNote } from '../../core/view/steps-note'
 import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUE_LABEL } from '../../core/view/steps-summary'
 import type { StepsStop } from '../../core/view/steps-summary'
@@ -34,8 +34,8 @@ export type HeadLine =
 /** The note on what changed while the person was away. */
 type NoteTitle = { id: string; note: StepsNote; isOpen: boolean }
 
-/** The note's text while it is open. */
-export type NoteText = { id: string; parts: NotePart[] }
+/** The note's text, which comes and goes whole as it opens and shuts. */
+export type NoteText = { id: string; changes: NoteChange[]; decided: NoteChoice[] }
 
 /**
  * The Status page as the tab draws it, with the lines still leaving in the places they had: the goal's bar and the
@@ -164,7 +164,11 @@ export function stepStatus(page: StepsPage, now: number, changed: Set<string>, k
     bar: step(bar === null ? [] : [{ id: 'progress', bar }], last?.bar, barMotion),
     head: step(headLines(page), last?.head, goalHeadMotion),
     note: step(note === null ? [] : [{ id: note.id, note, isOpen }], last?.note, noteMotion),
-    noteText: step(note !== null && isOpen ? [{ id: note.id, parts: note.parts }] : [], last?.noteText, noteTextMotion),
+    noteText: step(
+      note !== null && isOpen ? [{ id: note.id, changes: note.changes, decided: note.decided }] : [],
+      last?.noteText,
+      noteTextMotion,
+    ),
     steps,
     parts,
     folded: stepFolded([...steps, ...parts], last?.folded, now, changed, kept),

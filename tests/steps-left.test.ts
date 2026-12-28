@@ -9,6 +9,7 @@ import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { GOAL_KEYS_ID } from '../core/view/status-keys'
 import { CONTINUE_KEYS_ID, stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
+import type { StepsPage } from '../core/view/steps-left'
 import { SETTLED_MS } from '../core/view/timing'
 import { NO_SYNC_INPUTS } from '../core/view/sync-state'
 import type { Child, LastAction, Milestone, PrView, Session, SessionStatus, TurnEnd } from '../types'
@@ -19,31 +20,27 @@ import type { Step } from './steps-helpers'
 
 const REF = 'acme/visor#31'
 
-const changedAfter = (then: Step[], now: Step[]) =>
-  stepsOf(sessionOf(statusOf(now, LEFT + 1000), statusOf(then))).note?.parts[0]?.lines[0]?.text ?? null
+const changesIn = (page: StepsPage) =>
+  (page.note?.changes ?? []).map(c => (c.word === null ? c.name : `${c.name}, ${c.word}`))
 
-const FINISHED_UPGRADE = {
-  label: 'What changed',
-  lines: [{ id: 'changed', text: 'Finished: Test the upgrade.', why: null }],
-}
+const changedAfter = (then: Step[], now: Step[]) =>
+  changesIn(stepsOf(sessionOf(statusOf(now, LEFT + 1000), statusOf(then))))
 
 describe('the note of what changed', () => {
-  test('a step finished, dropped, added, opened again, or both added and finished is named as such', () => {
-    expect(changedAfter(START, with_({ 'Test the upgrade': 'done', 'Photo import': 'dropped' }))).toBe(
-      'Finished: Test the upgrade. Dropped: Photo import.',
-    )
-    expect(changedAfter(START, with_({ 'Fix sync': 'working' }, [['Write the notes', 'queued']]))).toBe(
-      'Added: Write the notes. Opened again: Fix sync.',
-    )
-    expect(changedAfter(START, with_({}, [['Write the notes', 'done']]))).toBe('Added and finished: Write the notes.')
+  test('a step finished, dropped, added, opened again, or both added and finished has a line of its own', () => {
+    expect(changedAfter(START, with_({ 'Test the upgrade': 'done', 'Photo import': 'dropped' }))).toEqual([
+      'Test the upgrade',
+      'Photo import, dropped',
+    ])
+    expect(changedAfter(START, with_({ 'Fix sync': 'working' }, [['Write the notes', 'queued']]))).toEqual([
+      'Write the notes, added',
+      'Fix sync, reopened',
+    ])
+    expect(changedAfter(START, with_({}, [['Write the notes', 'done']]))).toEqual(['Write the notes'])
   })
 
   test('the named changes account for each step that is open now and was not, or was and is not', () => {
     const statuses: Milestone['status'][] = ['queued', 'done', 'dropped']
-    const countIn = (changed: string | null, label: string) => {
-      const list = (changed ?? '').split('. ').find(x => x.startsWith(`${label}: `))
-      return list ? list.split(', ').length : 0
-    }
     const isOpen = (status: string) => status === 'queued'
     for (const a of statuses)
       for (const b of statuses)
@@ -57,12 +54,12 @@ describe('the note of what changed', () => {
               ]
               const now: Step[] = [['A', c], ['B', d], ['Last', 'queued'], ...(added ? [['New', added] as Step] : [])]
               const changed = changedAfter(then, now)
+              const isClosed = (name: string) => changed.includes(name) || changed.includes(`${name}, dropped`)
               const left =
                 then.filter(x => isOpen(x[1])).length -
-                countIn(changed, 'Finished') -
-                countIn(changed, 'Dropped') +
-                countIn(changed, 'Added') +
-                countIn(changed, 'Opened again')
+                then.filter(([name, was]) => isOpen(was) && isClosed(name)).length +
+                changed.filter(x => x.endsWith(', added')).length +
+                changed.filter(x => x.endsWith(', reopened')).length
               expect(left).toBe(now.filter(x => isOpen(x[1])).length)
             }
   })
@@ -75,7 +72,7 @@ describe('the note of what changed', () => {
     const old = sessionOf(now)
     const older = { ...old, presence: { ...old.presence, lastTypedMessageAt: LEFT } }
     for (const page of [stepsOf(sessionOf(moved, statusOf(START))), stepsOf(older)])
-      expect(page.note?.parts).toEqual([FINISHED_UPGRADE])
+      expect(changesIn(page)).toEqual(['Test the upgrade'])
   })
 
   test('once read, the note keeps what it said', () => {
@@ -85,7 +82,8 @@ describe('the note of what changed', () => {
     const back = { ...stepsAt(statusOf(START), LEFT), read: stepsAt(read, NOW - 1000) }
     const page = stepsOf({ ...s, presence: { ...s.presence, lastHere: stepsAt(later, NOW), back } })
 
-    expect(page.note).toMatchObject({ isOpenAtFirst: false, parts: [FINISHED_UPGRADE] })
+    expect(page.note?.isOpenAtFirst).toBe(false)
+    expect(changesIn(page)).toEqual(['Test the upgrade'])
   })
 })
 

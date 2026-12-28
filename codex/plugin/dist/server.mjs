@@ -280,6 +280,9 @@ function timedOutText(forge) {
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
 
+// ../core/domain/presence.ts
+var AWAY_MS = 4 * 60 * 6e4;
+
 // ../core/view/tabs.ts
 var TAB_NAMES = [
   { id: "overview", label: "Status", symbol: "\u{1F9ED}" },

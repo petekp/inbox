@@ -77,7 +77,7 @@ for (const look of ['terminal', 'desktop'] as const)
   test(`in the ${look} look, the note of what changed while the person was away starts open, and its title shuts it and opens it again`, async ($, on) => {
     const { clock, pane } = await statusOf($, on, look, awaySession())
     const key = await noteKeyOf(pane)
-    const isOpen = async () => (await pane.find({ text: /^What changed$/ })) !== undefined
+    const isOpen = async () => (await pane.find({ key: 'status-note-m1' })) !== undefined
     const pressTitle = async () => {
       if (look === 'terminal') await pane.press({ key })
       else {

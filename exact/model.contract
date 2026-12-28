@@ -110,20 +110,25 @@ shape StatusStop
   note: string
   isFailure: bool
 
-shape NoteLine
+shape SinceChange
+  id: string
+  mark: string
+  color: string
+  name: string
+  word: string
+
+shape SinceChoice
   id: string
   text: string
   why: string
 
-shape NotePart
-  label: string
-  lines: NoteLine[]
-
 shape StatusSince
   title: string
   isOpen: bool
-  parts: NotePart[]
   fold: string
+  changes: SinceChange[]
+  decidedLabel: string
+  decided: SinceChoice[]
 
 shape StatusLine
   seen: string[]

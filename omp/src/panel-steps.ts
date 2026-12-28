@@ -8,7 +8,7 @@ import type { StatusRow } from '../../core/view/status-page'
 import { goalEditOf } from '../../core/view/status-keys'
 import { CONTINUE_KEYS_ID, looseAskKeys } from '../../core/view/steps-keys'
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
-import { isNoteOpen } from '../../core/view/steps-note'
+import { DECIDED_TEXT, isNoteOpen } from '../../core/view/steps-note'
 import type { StepsNote } from '../../core/view/steps-note'
 import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
@@ -18,6 +18,7 @@ import type { Draw } from './panel-draw'
 import { goalEntries } from './panel-goal'
 import type { Entry } from './panel-lines'
 import {
+  changeLines,
   drawPageRow,
   foldLine,
   PAGE_MARK_AT,
@@ -147,12 +148,14 @@ function noteEntry(note: StepsNote, isOpen: boolean): Entry {
   return entry(note.id, (d, isSelected) => {
     const { width, style: s } = d
     const title = foldLine(d, note.title, { isOpen, isSelected, at: PAGE_MARK_AT, paint: t => t })
-    const body = isOpen
-      ? note.parts.flatMap(({ label, lines }) => [
-          ...indented(label, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim),
-          ...lines.flatMap(l => indentedWithReason(l, PAGE_MARK_AT, width, s)),
-        ])
-      : []
+    const decided =
+      note.decided.length === 0
+        ? []
+        : [
+            ...indented(DECIDED_TEXT, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim),
+            ...note.decided.flatMap(c => indentedWithReason(c, PAGE_MARK_AT, width, s)),
+          ]
+    const body = isOpen ? [...note.changes.flatMap(c => changeLines(c, d)), ...decided] : []
 
     return [...title, ...body]
   })

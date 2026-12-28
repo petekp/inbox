@@ -36,7 +36,10 @@ function partTextsOf(s: Parted): Partial<Record<StatusPart, string>> {
   if (s.kind === 'since')
     return {
       name: s.title,
-      under: s.parts.flatMap(p => [p.label, ...p.lines.map(l => `${l.text} ${l.why ?? ''}`)]).join('\n'),
+      under: [
+        ...s.changes.map(c => `${c.mark.text} ${c.name} ${c.word ?? ''}`),
+        ...s.decided.map(c => `${c.text} ${c.why ?? ''}`),
+      ].join('\n'),
     }
   if (s.kind === 'underway')
     return {
@@ -256,7 +259,7 @@ function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
   }
   if (b.kind === 'since' || from.kind === 'since') {
     if (b.kind !== 'since' || from.kind !== 'since') return from
-    return { ...b, title: held('name') ? from.title : b.title, parts: held('under') ? from.parts : b.parts }
+    return { ...b, title: held('name') ? from.title : b.title, changes: held('under') ? from.changes : b.changes }
   }
   if (b.kind === 'heading' || from.kind === 'heading') {
     if (b.kind !== 'heading' || from.kind !== 'heading') return from

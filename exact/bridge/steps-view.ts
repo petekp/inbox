@@ -8,7 +8,7 @@ import type { StatusRow } from '../../core/view/status-page'
 import { mergedLine, nameLevelOf, textLevelOf } from '../../core/view/status-page-parts'
 import { looseAskKeys } from '../../core/view/steps-keys'
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
-import { isNoteOpen } from '../../core/view/steps-note'
+import { CHANGE_WORD_GAP, DECIDED_TEXT, isNoteOpen } from '../../core/view/steps-note'
 import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUE_LABEL, CONTINUED_LABEL } from '../../core/view/steps-summary'
 import type { Tab } from '../../types'
@@ -24,7 +24,7 @@ type StepsProjection = Pick<Inbox, 'statusSummary' | 'statusStop' | 'statusSince
 export const NO_STEPS: Omit<StepsProjection, 'statusRows'> = {
   statusSummary: '',
   statusStop: { key: '', label: '', sentLabel: '', isSent: false, disabled: true, note: '', isFailure: false },
-  statusSince: { title: '', isOpen: false, parts: [], fold: '' },
+  statusSince: { title: '', isOpen: false, fold: '', changes: [], decidedLabel: '', decided: [] },
 }
 
 /** The client's name for each row tab, as its address and `Place.tab` hold it. */
@@ -260,11 +260,16 @@ export function projectSteps(
       ? {
           title: note.title,
           isOpen: isNoteOpen(note, isUnfolded),
-          parts: note.parts.map(({ label, lines }) => ({
-            label,
-            lines: lines.map(({ id, text, why }) => ({ id, text, why: why ?? '' })),
-          })),
           fold: note.foldId,
+          changes: note.changes.map(({ id, mark, tone, name, word }) => ({
+            id,
+            mark,
+            color: toneColor(tone),
+            name,
+            word: word === null ? '' : `${CHANGE_WORD_GAP}${word}`,
+          })),
+          decidedLabel: note.decided.length === 0 ? '' : DECIDED_TEXT,
+          decided: note.decided.map(({ id, text, why }) => ({ id, text, why: why ?? '' })),
         }
       : NO_STEPS.statusSince,
     statusRows: stepLines(page, isUnfolded),

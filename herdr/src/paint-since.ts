@@ -2,19 +2,23 @@ import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import type { SinceBlock } from './since-block'
-import { partsOf } from './paint-status-line'
+import { nameWords } from '../../core/domain/status-limits'
+import { CHANGE_WORD_GAP, DECIDED_TEXT } from '../../core/view/steps-note'
+import { lastWordEl, partsOf, statusPartEl } from './paint-status-line'
+import { markEl } from './paint-parts'
+import { NO_BREAK_SPACE } from './styled-words'
 import { foldChevronEl } from './paint-chevron'
 import { wordEls } from './paint-text'
 import { surfaceOf } from './paint-frame'
-import { FILL_RADIUS, INSIDE_GAP, LIST_GAP, pressedFillOf } from './paint-theme'
+import { FILL_RADIUS, INSIDE_GAP, LIST_GAP, SMALL_GAP, pressedFillOf } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
-import type { NoteLine } from '../../core/view/steps-note'
 
 /** The note's surface, behind its content. It fills the content's box, so it opens and shuts as the box springs. */
 export const sinceSurfaceEl = (id: string, p: Paint): Element =>
   div().id(id).absolute().inset_0().rounded(FILL_RADIUS).bg(surfaceOf(p.t))
 
-const lineOf = ({ text, why }: NoteLine, t: Theme): Element =>
+/** A choice the agent made alone, and then its reason, muted. */
+const choiceEl = ({ text, why }: SinceBlock['decided'][number], t: Theme): Element =>
   why === null
     ? div().min_w(0).whitespace_normal().child(text)
     : h_flex()
@@ -22,6 +26,24 @@ const lineOf = ({ text, why }: NoteLine, t: Theme): Element =>
         .flex_wrap()
         .whitespace_normal()
         .children([...wordEls(text, t.foreground), ...wordEls(why, t.muted)])
+
+/** One change: its mark, its name, and then its muted word, which wraps with the name's last word. */
+function changeEl({ mark, name, word }: SinceBlock['changes'][number], t: Theme): Element {
+  const words = nameWords(name).map(w => w.replaceAll(' ', NO_BREAK_SPACE))
+  const last = statusPartEl(`${words.at(-1) ?? ''}${word === null ? '' : CHANGE_WORD_GAP}`)
+
+  return h_flex()
+    .items_start()
+    .child(markEl(mark, t))
+    .child(
+      h_flex()
+        .flex_1()
+        .min_w(0)
+        .flex_wrap()
+        .children(words.slice(0, -1).map(w => statusPartEl(`${w}${NO_BREAK_SPACE}`)))
+        .child(lastWordEl(last, word === null ? [] : [statusPartEl(word).text_color(t.muted)])),
+    )
+}
 
 /** The note's text, which starts where the page's other text does. The whole title line opens and shuts it. */
 export function sinceEl(b: SinceBlock, p: Paint, isInert: boolean): Element {
@@ -41,19 +63,21 @@ export function sinceEl(b: SinceBlock, p: Paint, isInert: boolean): Element {
     )
     .child(partEl('name', div().min_w(0).whitespace_normal().font_semibold().child(b.title)))
     .child(foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert }))
-  const parts = b.parts.map(part =>
-    v_flex()
-      .gap(INSIDE_GAP)
-      .child(div().text_color(t.muted).child(part.label))
-      .children(part.lines.map(l => lineOf(l, t))),
-  )
+  const changes = v_flex()
+    .gap(SMALL_GAP)
+    .children(b.changes.map(c => changeEl(c, t)))
+  const decided = v_flex()
+    .gap(INSIDE_GAP)
+    .child(div().text_color(t.muted).child(DECIDED_TEXT))
+    .children(b.decided.map(c => choiceEl(c, t)))
+  const texts = [...(b.changes.length > 0 ? [changes] : []), ...(b.decided.length > 0 ? [decided] : [])]
 
   return v_flex()
     .child(title)
     .child(
       partEl(
         'under',
-        v_flex().when(parts.length > 0, e => e.px(p.edge).pb(LIST_GAP).gap(LIST_GAP).children(parts)),
+        v_flex().when(texts.length > 0, e => e.px(p.edge).pb(LIST_GAP).gap(LIST_GAP).children(texts)),
       ),
     )
 }

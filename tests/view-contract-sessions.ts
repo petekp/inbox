@@ -183,7 +183,10 @@ function stoppedWhileAway(now: number, agent: string): Session {
   const o = s.ledger.overview
   if (!o?.goal) throw new Error('the demo session has no goal')
   const goal = { ...o.goal, setAt: now - 8 * 60 * MIN }
-  const steps = Object.fromEntries(o.milestones.map(m => [m.id, m.id === 'm4' ? ('done' as const) : ('open' as const)]))
+  const added = o.milestones.findLast(m => m.status === 'queued')
+  const steps = Object.fromEntries(
+    o.milestones.filter(m => m !== added).map(m => [m.id, m.id === 'm4' ? ('done' as const) : ('open' as const)]),
+  )
   const continued: LastAction = {
     kind: 'handoff',
     action: 'resume',

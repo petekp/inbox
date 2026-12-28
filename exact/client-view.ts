@@ -84,17 +84,13 @@ function isStatusStop(value: unknown): boolean {
     ['isSent', 'disabled', 'isFailure'].every(key => typeof value[key] === 'boolean')
   )
 }
-function isNotePart(value: unknown): boolean {
-  return (
-    record(value) && strings(value, ['label']) && list(value.lines, l => record(l) && strings(l, ['id', 'text', 'why']))
-  )
-}
 function isStatusSince(value: unknown): boolean {
   return (
     record(value) &&
-    strings(value, ['title', 'fold']) &&
+    strings(value, ['title', 'fold', 'decidedLabel']) &&
     typeof value.isOpen === 'boolean' &&
-    list(value.parts, isNotePart)
+    list(value.changes, change => record(change) && strings(change, ['id', 'mark', 'color', 'name', 'word'])) &&
+    list(value.decided, choice => record(choice) && strings(choice, ['id', 'text', 'why']))
   )
 }
 function isStatusAction(value: unknown): boolean {

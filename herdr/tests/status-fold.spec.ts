@@ -35,13 +35,14 @@ test('a press that shuts the note about an absence fades its text out before the
     title: 'Since 9:40 pm',
     isOpen: true,
     toggle,
-    parts: [{ label: 'What changed', lines: [{ id: 'changed', text: 'Finished: Fix sync.', why: null }] }],
+    changes: [{ id: 'm1', mark: { text: '✓', tone: 'success', isRunning: false }, name: 'Fix sync', word: null }],
+    decided: [],
   }
-  const shut: SinceBlock = { ...open, isOpen: false, parts: [] }
+  const shut: SinceBlock = { ...open, isOpen: false, changes: [] }
   const start = stepBlockSwap(null, open, shut, NOW, true, true, 80)
   const drawn = swapDrawn(start, shut)
   const after = stepBlockSwap(start, shut, shut, NOW + 1000, true, false, 80)
 
-  expect(drawn).toEqual({ ...shut, parts: open.parts })
+  expect(drawn).toEqual({ ...shut, changes: open.changes })
   expect(swapDrawn(after, shut)).toEqual(shut)
 })

@@ -75,6 +75,9 @@ export function paneStatusLines({
       lines: count,
     }
   }
+  /** `spans` whole, wrapped to `width`. */
+  const statusSpans = (key: string, spans: TerminalSpan[], width: number): Drawn =>
+    wrappedText(key, look === 'desktop' ? [spans] : terminalSpanLines(spans, width), width)
   /** One text of a Status line, wrapped to at most `limit` lines and cut with an ellipsis past them. */
   const statusPageText = (key: string, spans: TerminalSpan[], depth: number, limit = STATUS_TEXT_LINES): Drawn =>
     wrappedText(
@@ -91,9 +94,8 @@ export function paneStatusLines({
   const statusNameLine = (key: string, name: TerminalSpan, stall: StatusStall | null, depth: number): Drawn => {
     if (!stall) return statusPageText(key, [name], depth)
     const width = statusTextWidth(depth)
-    const spans = statusNameSpans(look, name, stall, width)
 
-    return wrappedText(key, look === 'desktop' ? [spans] : terminalSpanLines(spans, width), width)
+    return statusSpans(key, statusNameSpans(look, name, stall, width), width)
   }
   /**
    * A step's name with `owner`, who has it, at the right end of its first line. In a column too narrow for both, the
@@ -167,6 +169,7 @@ export function paneStatusLines({
     fitsStatusLine,
     statusTextWidth,
     desktopBlockWidth,
+    statusSpans,
     statusPageText,
     statusNameLine,
     statusStepName,
