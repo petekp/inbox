@@ -35,7 +35,7 @@ export type HeadLine =
 type NoteTitle = { id: string; note: StepsNote; isOpen: boolean }
 
 /** The note's text, which comes and goes whole as it opens and shuts. */
-export type NoteText = { id: string; changes: NoteChange[]; decided: NoteChoice[] }
+export type NoteText = { id: string; changes: NoteChange[]; decidedTitle: string | null; decided: NoteChoice[] }
 
 /**
  * The Status page as the tab draws it, with the lines still leaving in the places they had: the goal's bar and the
@@ -165,7 +165,9 @@ export function stepStatus(page: StepsPage, now: number, changed: Set<string>, k
     head: step(headLines(page), last?.head, goalHeadMotion),
     note: step(note === null ? [] : [{ id: note.id, note, isOpen }], last?.note, noteMotion),
     noteText: step(
-      note !== null && isOpen ? [{ id: note.id, changes: note.changes, decided: note.decided }] : [],
+      note !== null && isOpen
+        ? [{ id: note.id, changes: note.changes, decidedTitle: note.decidedTitle, decided: note.decided }]
+        : [],
       last?.noteText,
       noteTextMotion,
     ),

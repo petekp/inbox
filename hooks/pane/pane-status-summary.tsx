@@ -11,7 +11,7 @@ import { foldGlyph } from '../../core/view/fold-chevron'
 import { CONTROL_GAP_PT, DESKTOP_LINE_PT, ITEM_GAP_PT } from '../../core/view/layout'
 import { deliveryLabel } from '../../core/view/rows'
 import { CONTINUE_KEYS_ID, stepsKeyRows } from '../../core/view/steps-keys'
-import { CHANGE_WORD_GAP, DECIDED_TEXT, isNoteOpen } from '../../core/view/steps-note'
+import { CHANGE_WORD_GAP, isNoteOpen } from '../../core/view/steps-note'
 import type { NoteChange, NoteChoice, StepsNote } from '../../core/view/steps-note'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
 import type { StepsStop } from '../../core/view/steps-summary'
@@ -143,7 +143,7 @@ export function paneStatusSummary(
         ? []
         : [
             ...(note.changes.length === 0 ? [] : [decidedSpace]),
-            paragraph('status-note-decided', DECIDED_TEXT, width),
+            ...(note.decidedTitle === null ? [] : [paragraph('status-note-decided', note.decidedTitle, width)]),
             ...note.decided.map(choiceLine),
           ]
     const body = isOpen ? [...note.changes.map(changeLine), ...decided] : []

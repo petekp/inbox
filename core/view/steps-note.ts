@@ -1,5 +1,6 @@
-import type { Absence, Milestone, SessionStatus, Subject } from '../../types'
+import type { Absence, Decision, Milestone, SessionStatus, Subject } from '../../types'
 import { idNumber } from '../domain/ledger-close'
+import { unseenDecisions } from '../domain/status-steps'
 import { stepChanges } from '../domain/step-changes'
 import type { StepChanges } from '../domain/step-changes'
 import { SUBJECT_MARKS } from './help'
@@ -9,8 +10,8 @@ import { isNamedLikeStep, stepName } from './steps-holds'
 
 const NOTE_ID = 'since-you-left'
 
-/** The heading over the choices the agent made alone. */
-export const DECIDED_TEXT = 'Decided without you'
+/** The heading over the choices the agent made alone, and the title of a note that holds nothing else. */
+const DECIDED_TEXT = 'Decided without you'
 
 /** The mark a step or a piece of work has on the page. */
 type NoteMark = { mark: string; tone: StatusTone }
@@ -28,6 +29,7 @@ export type NoteChoice = { id: string; text: string; why: string | null }
  * Every change, and every choice the agent made alone, while the person was away. It opens by itself until they have
  * read it, and then folds to its title.
  * `foldId` names one absence and one of those two forms, so a press on one never folds or opens the next.
+ * `decidedTitle` is the heading over the choices, or null when there are none or the note's own title says it.
  */
 export type StepsNote = {
   id: typeof NOTE_ID
@@ -35,6 +37,7 @@ export type StepsNote = {
   isOpenAtFirst: boolean
   foldId: string
   changes: NoteChange[]
+  decidedTitle: string | null
   decided: NoteChoice[]
 }
 
@@ -50,11 +53,51 @@ const movedAt = (x: Milestone | Subject): number => (x.status === 'dropped' ? x.
 const newestFirst = <T extends Milestone | Subject>(all: readonly T[]): T[] =>
   [...all].sort((x, y) => movedAt(y) - movedAt(x))
 
+const choicesOf = (decided: readonly Decision[]): NoteChoice[] =>
+  [...decided]
+    .sort((x, y) => y.at - x.at)
+    .map(({ at, what, why }) => ({
+      id: `decided ${at} ${what}`,
+      text: asSentence(what),
+      why: why === '' ? null : asSentence(why),
+    }))
+
+/** The note for choices the person has not seen, while no absence has a note to hold them. */
+function choicesNote(unseen: readonly Decision[]): StepsNote | null {
+  if (unseen.length === 0) return null
+
+  return {
+    id: NOTE_ID,
+    title: DECIDED_TEXT,
+    isOpenAtFirst: true,
+    foldId: `${NOTE_ID} choices ${Math.max(...unseen.map(d => d.at))}`,
+    changes: [],
+    decidedTitle: null,
+    decided: choicesOf(unseen),
+  }
+}
+
 /**
- * The note for `absence`, or null when nothing changed and the agent decided nothing in it. `stepMarks` holds the
- * mark each open step has on the page.
+ * The page's note, or null when it has nothing to say. A choice the agent made alone shows until the person has seen
+ * it, however short their absence. The rest waits for an absence. `stepMarks` holds the mark each open step has on the
+ * page.
  */
 export function stepsNote(
+  o: SessionStatus,
+  absence: Absence | null,
+  now: number,
+  stepMarks: ReadonlyMap<string, NoteMark>,
+): StepsNote | null {
+  const unseen = unseenDecisions(o)
+  const isAbsenceUnread = absence !== null && absence.read === null
+  const isChoiceFirst = !isAbsenceUnread && unseen.length > 0
+  if (absence === null || isChoiceFirst) return choicesNote(unseen)
+
+  return absenceNote(o, absence, now, stepMarks)
+}
+
+/** The note for `absence`, or null when nothing changed and the agent decided nothing in it. */
+function absenceNote(
   o: SessionStatus,
   absence: Absence,
   now: number,
@@ -95,14 +138,8 @@ export function stepsNote(
     ...added.map(m => openLineOf(m, 'added')),
     ...newestFirst(steps.reopened).map(m => openLineOf(m, 'reopened')),
   ]
-  const decided = (o.decided ?? [])
-    .filter(d => isInAbsence(d.at))
-    .sort((x, y) => y.at - x.at)
-    .map(({ at, what, why }) => ({
-      id: `decided ${at} ${what}`,
-      text: asSentence(what),
-      why: why === '' ? null : asSentence(why),
-    }))
+  const unseen = unseenDecisions(o)
+  const decided = choicesOf((o.decided ?? []).filter(d => isInAbsence(d.at) || unseen.includes(d)))
   if (changes.length === 0 && decided.length === 0) return null
 
   return {
@@ -111,6 +148,7 @@ export function stepsNote(
     isOpenAtFirst: absence.read === null,
     foldId: `${NOTE_ID} ${absence.at} ${absence.read === null ? 'new' : 'read'}`,
     changes,
+    decidedTitle: decided.length === 0 ? null : DECIDED_TEXT,
     decided,
   }
 }

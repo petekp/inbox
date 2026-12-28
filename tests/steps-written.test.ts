@@ -66,7 +66,7 @@ test('the note gives each choice the agent made alone in the absence with its re
     { at: LEFT + 2000, what: 'Help comes later', why: '' },
   ]
   const o = statusOf(START)
-  const { note } = stepsOf(sessionOf({ ...o, decided }, o))
+  const { note } = stepsOf(sessionOf({ ...o, decided, decidedSeenAt: LEFT - 500 }, o))
 
   expect(note?.changes).toEqual([])
   expect(note?.decided).toEqual([

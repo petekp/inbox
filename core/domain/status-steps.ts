@@ -154,6 +154,13 @@ export function withDecision(kept: readonly Decision[], op: Extract<Op, { kind: 
   )
 }
 
+/** The choices the agent made alone that the person has not seen on the page. */
+export function unseenDecisions(o: SessionStatus): Decision[] {
+  const seenAt = o.decidedSeenAt ?? -Infinity
+
+  return (o.decided ?? []).filter(d => d.at > seenAt)
+}
+
 /** The input blocks for the steps left, the finished work the person lacks, and the choices already written. */
 export function stepBlocks(o: SessionStatus | null): string[] {
   if (o === null) return []

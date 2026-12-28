@@ -8,7 +8,7 @@ import type { StatusRow } from '../../core/view/status-page'
 import { goalEditOf } from '../../core/view/status-keys'
 import { CONTINUE_KEYS_ID, looseAskKeys } from '../../core/view/steps-keys'
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
-import { DECIDED_TEXT, isNoteOpen } from '../../core/view/steps-note'
+import { isNoteOpen } from '../../core/view/steps-note'
 import type { StepsNote } from '../../core/view/steps-note'
 import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
@@ -153,7 +153,9 @@ function noteEntry(note: StepsNote, isOpen: boolean): Entry {
         ? []
         : [
             ...(note.changes.length === 0 ? [] : ['']),
-            ...indented(DECIDED_TEXT, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim),
+            ...(note.decidedTitle === null
+              ? []
+              : indented(note.decidedTitle, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim)),
             ...note.decided.flatMap(c => indentedWithReason(c, PAGE_MARK_AT, width, s)),
           ]
     const body = isOpen ? [...note.changes.flatMap(c => changeLines(c, d)), ...decided] : []

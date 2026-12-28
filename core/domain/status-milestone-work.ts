@@ -1,4 +1,4 @@
-import type { Milestone, SessionStatus, Subject } from '../../types'
+import type { Decision, Milestone, SessionStatus, Subject } from '../../types'
 import { isFiledForLater, isOpen, MILESTONES_MAX } from './status-limits'
 import { withWorkLinks } from './status-work-links'
 
@@ -13,6 +13,16 @@ export function forgetSeenWas(m: Milestone, lastLookAt: number | null): void {
 }
 
 /**
+ * Milestone `m` kept open at `now` for the person to say whether `choice` will do. A STEP line of the same answer
+ * stays, and else the step says what was chosen.
+ */
+function heldForPerson(m: Milestone, choice: Decision, now: number): Milestone {
+  const step = m.step?.at === now ? m.step : { who: ['person'], work: m.name, next: choice.what, at: now }
+
+  return { ...m, status: 'queued', keptOpenAt: now, changedAt: now, step }
+}
+
+/**
  * Closes each open milestone whose linked work closed: at least one subject is linked, every one is closed, none was
  * filed for later, one is done, and one that was open before this answer closed no earlier than the milestone last
  * changed and after any answer kept it open, as `withKeptOpenMilestones` says. Work that opened and closed in one
@@ -21,9 +31,13 @@ export function forgetSeenWas(m: Milestone, lastLookAt: number | null): void {
  * leaves part of the outcome undone, so the Status call decides that milestone. A milestone an earlier answer opened
  * again after its work closed stays open until another linked subject closes. A milestone this closes drops its text,
  * which said what was left.
+ *
+ * In an answer that writes a new choice the agent made alone, the finished work may lack the part that choice left out.
+ * Such an answer closes no milestone this way: `heldForPerson` leaves it to the person. A DONE line for it still does.
  */
 export function withWorkDoneMilestones(o: SessionStatus, now: number): SessionStatus {
   let isChanged = false
+  const choice = (o.decided ?? []).findLast(d => d.at === now)
   const milestones = o.milestones.map(m => {
     if (!isOpen(m)) return m
     const linked = o.subjects.filter(s => o.serves[s.id] === m.id)
@@ -39,6 +53,7 @@ export function withWorkDoneMilestones(o: SessionStatus, now: number): SessionSt
       linked.some(isClosedSinceJudged)
     if (!isWorkDone) return m
     isChanged = true
+    if (choice) return heldForPerson(m, choice, now)
     return { ...m, status: 'done' as const, text: '', closedAt: now, changedAt: now, was: null }
   })
 

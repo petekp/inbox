@@ -213,6 +213,6 @@ export function upgradeStatus(saved: unknown): SessionStatus | null {
     changedAt: time(o.changedAt),
     quietCalls: time(o.quietCalls) ?? 0,
     ...goal,
-    ...decisionsOf(o.decided),
+    ...decisionsOf(o.decided, o.decidedSeenAt),
   }
 }

@@ -54,6 +54,7 @@ The goal adds these:
 - A goal set with no press restates neither the goal before it nor a goal the person removed, as `restatesGoal` judges it.
 - The goal shows met exactly while every milestone that is not dropped is done.
 - A milestone that code closes because its linked work closed, with no line of the answer closing it, shows no text.
+- An answer that writes a new choice the agent made alone closes no milestone that way. The milestone stays open with the person, and only a DONE line for it closes it.
 - A milestone draws its mark in a held color exactly while it is open and an open ask holds it up, itself or through a subject that serves it: the needs-you color while an open question does, else the tasks color.
 - A milestone an open ask holds up, itself or through a subject that serves it, is not done.
 - No row that waits on the person sits behind the line that counts the open work outside the goal.

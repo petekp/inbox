@@ -213,6 +213,8 @@ export type SessionStatus = {
   noGoalFor?: string | null
   /** The choices the agent made alone, oldest first. Absent until the Status call writes one, and in a Status an earlier build saved. */
   decided?: Decision[]
+  /** The person has seen each choice in `decided` made at this time or before it. Absent until they have seen one. */
+  decidedSeenAt?: number
 
   /** When the person last looked: the last time a look ended. Null before the first look. */
   lastLookAt: number | null

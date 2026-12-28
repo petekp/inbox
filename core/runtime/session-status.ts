@@ -167,6 +167,7 @@ export function lookReportedOn<S extends Looked>(s: S, look: ReportedLook): S {
     statusChanged(s, o => lookReported(o, look)),
     look.startedAt,
     look.endedAt,
+    Math.min(look.endedAt, look.drawnWrittenAt),
   )
 }
 

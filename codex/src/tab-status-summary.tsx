@@ -1,4 +1,4 @@
-import { CHANGE_WORD_GAP, DECIDED_TEXT } from '../../core/view/steps-note'
+import { CHANGE_WORD_GAP } from '../../core/view/steps-note'
 import type { NoteChange, StepsNote } from '../../core/view/steps-note'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
 import { WAS_LEVEL } from '../../core/view/status-page-parts'
@@ -96,7 +96,7 @@ export function SinceNote({ note, isOpen, text }: { note: StepsNote; isOpen: boo
             ))}
             {l.decided.length === 0 ? null : (
               <div class="since-decided">
-                <div class="muted">{DECIDED_TEXT}</div>
+                {l.decidedTitle === null ? null : <div class="muted">{l.decidedTitle}</div>}
                 {l.decided.map(({ id, text, why }) => (
                   <div key={id}>
                     {text}

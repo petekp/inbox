@@ -36,8 +36,11 @@ const NOTE: Rules<StepsNote> = {
   isOpenAtFirst: STYLE,
   foldId: KEY,
   changes: NESTED,
+  decidedTitle: NESTED,
   decided: NESTED,
 }
+
+const CHOICES: Rules<Pick<StepsNote, 'decidedTitle'>> = { decidedTitle: text(n => [n.decidedTitle]) }
 
 const CHANGE: Rules<NoteChange> = {
   id: KEY,
@@ -86,6 +89,7 @@ export function stepsTexts(page: StepsPage, d: Drawn, isUnfolded: (id: string) =
     ...(isNoteShown
       ? [
           ...note.changes.flatMap(c => textsOf('steps note change', CHANGE, c, d)),
+          ...textsOf('steps note choices', CHOICES, { decidedTitle: note.decidedTitle }, d),
           ...note.decided.flatMap(c => textsOf('steps note choice', CHOICE, c, d)),
         ]
       : []),

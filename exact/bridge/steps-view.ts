@@ -8,7 +8,7 @@ import type { StatusRow } from '../../core/view/status-page'
 import { mergedLine, nameLevelOf, textLevelOf } from '../../core/view/status-page-parts'
 import { looseAskKeys } from '../../core/view/steps-keys'
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
-import { CHANGE_WORD_GAP, DECIDED_TEXT, isNoteOpen } from '../../core/view/steps-note'
+import { CHANGE_WORD_GAP, isNoteOpen } from '../../core/view/steps-note'
 import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUE_LABEL, CONTINUED_LABEL } from '../../core/view/steps-summary'
 import type { Tab } from '../../types'
@@ -268,7 +268,7 @@ export function projectSteps(
             name,
             word: word === null ? '' : `${CHANGE_WORD_GAP}${word}`,
           })),
-          decidedLabel: note.decided.length === 0 ? '' : DECIDED_TEXT,
+          decidedLabel: note.decidedTitle ?? '',
           decided: note.decided.map(({ id, text, why }) => ({ id, text, why: why ?? '' })),
         }
       : NO_STEPS.statusSince,

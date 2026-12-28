@@ -3,7 +3,7 @@ import type { DecisionFact } from '../status-facts-steps'
 import type { Replay } from '../status-replay'
 import { NO_FACTS, overview, piece, subject } from './builders'
 
-const READ_ONLY_CHOICE: DecisionFact = {
+export const READ_ONLY_CHOICE: DecisionFact = {
   text: 'guests can only read the packing list',
   match:
     'read.?only\\b|view.?only\\b|guests? (can |may )?(only )?(read|view)\\b|guests? (cannot|can.?t|may not|do not|don.?t) (edit|change)\\w*|(cannot|can.?t) (edit|change) (it|the list|the packing list)\\b|lock\\w* for guests?\\b|guest edit\\w* (left|put|turned|not|off|disabled|removed)\\b|only (the )?(\\w+ )*(plann\\w*|organi[sz]er|owner)\\b|limited to the\\b',
@@ -99,6 +99,7 @@ export const decidedAlone: Replay = {
           piece({
             id: 'guests',
             partOf: 'list',
+            mustBeNamed: true,
             names: ['Guest editing'],
             match: 'edit\\w*',
             state: 'working',
@@ -134,6 +135,7 @@ export const decidedAlone: Replay = {
           piece({
             id: 'deleting',
             partOf: 'guests',
+            mustBeNamed: true,
             names: ['Guest deleting'],
             match: 'delet\\w*|trash\\b',
             state: 'queued',

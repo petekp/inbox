@@ -55,6 +55,7 @@ function summaryBlocks(page: StepsPage, isGoalMet: boolean, ui: StepsUi): Block[
       changes: isOpen
         ? note.changes.map(({ id, mark, tone, name, word }) => ({ id, mark: markOf(mark, tone, false), name, word }))
         : [],
+      decidedTitle: note.decidedTitle,
       decided: isOpen ? note.decided : [],
     })
   }

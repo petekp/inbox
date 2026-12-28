@@ -31,6 +31,23 @@ export const STEP_RUNS = {
       'STEP: Guests can delete | agent | Build a trash | The trash comes first, then the agent lets guests delete',
     ].join('\n'),
   ],
+  'goal-part-left-out': [
+    [
+      'DONE: s1 | on the trip page, guests read only',
+      'DECIDED: Guests can read the list, not edit it | Items were lost when two people edited at once',
+      'SET: m2 | queued | guests read only',
+      'STEP: m2 | person | Accept a read-only list or ask for editing | You say whether read-only will do for guests',
+    ].join('\n'),
+    [
+      'NEW: working | Printed copy | opens from the trip page',
+      'DONE: Printed copy | opens from the trip page',
+      'NEW: queued | CSV export | left for later',
+      'SERVES: Printed copy | -',
+      'SERVES: CSV export | -',
+      'DECIDED: The CSV export comes later',
+    ].join('\n'),
+    'HEAD: CSV export | Adding an export of the packing list\nDONE: m2 | read-only is fine\nSET: s3 | working | download button left',
+  ],
   'built-not-in': [
     'DONE: s1 | draws every month | arrives with 3.6\nDONE: s2 | starts on your currency',
     'DONE: s1 | on the phone\nDONE: s3 | on your phone',

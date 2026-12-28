@@ -5,6 +5,30 @@ import { parseStatus } from '../core/domain/status'
 import { applyOps, applyStatus } from '../core/domain/status-ops'
 import { after, NO_ASKS, opsOf } from './status-helpers'
 
+test('work finished beside a choice the agent made alone leaves its milestone to the person until a DONE line for it', () => {
+  const running = after(
+    null,
+    'GOAL: Every guest can edit the list | working Guests can edit; done List built\nNEW: working | Packing list | on the page\nSERVES: Packing list | Guests can edit',
+    100,
+  )
+  const held = after(
+    running,
+    'DONE: s1 | guests read only\nDECIDED: Guests can only read the list | Edits were lost',
+    200,
+  )
+  const edit = held.milestones.find(m => m.name === 'Guests can edit')
+
+  expect(edit).toMatchObject({
+    status: 'queued',
+    step: { who: ['person'], work: 'Guests can edit', next: 'Guests can only read the list', at: 200 },
+  })
+  expect(held.goal?.metAt).toBeNull()
+
+  const unrelated = after(held, 'NEW: done | Docs typo | fixed', 300)
+  expect(unrelated.goal?.metAt).toBeNull()
+  expect(after(unrelated, `DONE: ${edit?.id} | read-only is fine`, 400).goal?.metAt).toBe(400)
+})
+
 test('a SERVES line places work the same answer started and finished under its milestone, and that work alone never closes the milestone or meets the goal', () => {
   const answer = [
     'GOAL: Notes support images and PDFs | done Images usable; working PDFs usable',

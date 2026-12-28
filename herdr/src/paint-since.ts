@@ -3,7 +3,7 @@ import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import type { SinceBlock } from './since-block'
 import { nameWords } from '../../core/domain/status-limits'
-import { CHANGE_WORD_GAP, DECIDED_TEXT } from '../../core/view/steps-note'
+import { CHANGE_WORD_GAP } from '../../core/view/steps-note'
 import { lastWordEl, partsOf, statusPartEl } from './paint-status-line'
 import { markEl } from './paint-parts'
 import { NO_BREAK_SPACE } from './styled-words'
@@ -68,7 +68,7 @@ export function sinceEl(b: SinceBlock, p: Paint, isInert: boolean): Element {
     .children(b.changes.map(c => changeEl(c, t)))
   const decided = v_flex()
     .gap(SMALL_GAP)
-    .child(div().text_color(t.muted).child(DECIDED_TEXT))
+    .children(b.decidedTitle === null ? [] : [div().text_color(t.muted).child(b.decidedTitle)])
     .children(b.decided.map(c => choiceEl(c, t)))
   const texts = [...(b.changes.length > 0 ? [changes] : []), ...(b.decided.length > 0 ? [decided] : [])]
 

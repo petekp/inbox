@@ -97,7 +97,7 @@ export type StepsPage = {
 }
 
 const NOT_IN_GOAL_TEXT = 'Not part of this goal'
-const NOT_IN_APP_TEXT = 'Built, not in your app yet'
+const NOT_IN_TEXT = 'Built, not in use yet'
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
@@ -251,7 +251,7 @@ function notInPart(o: SessionStatus): StepsPage['notIn'] {
     ask: null,
   }))
 
-  return rows.length === 0 ? null : { text: NOT_IN_APP_TEXT, rows }
+  return rows.length === 0 ? null : { text: NOT_IN_TEXT, rows }
 }
 
 const sessionRow = ({ id, name }: StepsTeam['running'][number]): StatusRow => ({
@@ -467,7 +467,7 @@ export function stepsPage(
       openDialog: sync.openDialog,
     }),
     stop,
-    note: absence && saved ? stepsNote(saved, absence, now, new Map(steps.map(x => [x.id, x]))) : null,
+    note: saved ? stepsNote(saved, absence, now, new Map(steps.map(x => [x.id, x]))) : null,
     steps,
     done: isGoalOpen ? doneFold(finished) : null,
     needsYou:
