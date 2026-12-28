@@ -5,6 +5,7 @@ import { chmod, mkdir, readdir, rm, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../../core/domain/gh'
+import { sliceTail } from '../../core/domain/text'
 import type { Ask, CallReport } from '../../core/runtime/session-host'
 import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import type { ProcessFailure } from '../../types'
@@ -202,7 +203,7 @@ async function inAcpSession<T>(
     let stderr = ''
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (chunk: string) => {
-      stderr = (stderr + chunk).slice(-STDERR_KEPT)
+      stderr = sliceTail(stderr + chunk, STDERR_KEPT)
     })
     let isTimedOut = false
     const ended = new Promise<Ended>(resolve => {

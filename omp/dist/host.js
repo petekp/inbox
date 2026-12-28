@@ -858,27 +858,37 @@ function withDrawableText(value, isKept) {
   }
   return drawn ?? value;
 }
-function sliceHead(text, max) {
-  if (max <= 0)
-    return "";
-  let end = Math.min(text.length, max);
-  if (end < text.length) {
-    const code = text.charCodeAt(end - 1);
-    if (code >= 55296 && code <= 56319)
-      end -= 1;
+function startsCharacter(text, at) {
+  const code = text.charCodeAt(at);
+  return code >= 32 && code <= 126;
+}
+function characterEdges(text, at) {
+  if (at <= 0)
+    return { before: 0, after: 0 };
+  if (at >= text.length)
+    return { before: text.length, after: text.length };
+  if (startsCharacter(text, at))
+    return { before: at, after: at };
+  let start = at;
+  while (start > 0 && !startsCharacter(text, start))
+    start -= 1;
+  let end = at;
+  while (end < text.length && !startsCharacter(text, end))
+    end += 1;
+  let edge = start;
+  for (const character of graphemesOf(text.slice(start, end))) {
+    const next = edge + character.length;
+    if (next > at)
+      return { before: edge, after: edge === at ? at : next };
+    edge = next;
   }
-  return text.slice(0, end);
+  return { before: edge, after: edge };
+}
+function sliceHead(text, max) {
+  return text.slice(0, characterEdges(text, max).before);
 }
 function sliceTail(text, count) {
-  if (count <= 0)
-    return "";
-  let start = Math.max(0, text.length - count);
-  if (start > 0) {
-    const code = text.charCodeAt(start);
-    if (code >= 56320 && code <= 57343)
-      start += 1;
-  }
-  return text.slice(start);
+  return text.slice(characterEdges(text, text.length - Math.max(0, count)).after);
 }
 function clip(text, max) {
   return text.length <= max ? text : sliceHead(text, max) + " \u2026[cut]";
@@ -8389,7 +8399,7 @@ var FENCE2 = "```";
 function cutMessage(text, { start, end }) {
   if (text.length <= start + end)
     return text;
-  const [head, tail] = [text.slice(0, start), text.slice(text.length - end)];
+  const [head, tail] = [sliceHead(text, start), sliceTail(text, end)];
   const isOpen = (part) => part.split(FENCE2).length % 2 === 0;
   const mark = [CUT];
   if (isOpen(head) && !isOpen(tail))
@@ -9168,7 +9178,7 @@ function remoteCommandState(log, s) {
     const deliveryId = delivery && "id" in delivery ? delivery.id ?? command.deliveryId : command.deliveryId;
     const delivered = command.delivered || delivery?.state === "arrived";
     const pendingDelivery = !delivered && (delivery?.state === "held" || delivery?.state === "queued" || delivery?.state === "unconfirmed" || last.action === "done" && !delivery && isDoneAwaited(s, row));
-    const error = delivery?.state === "failed" ? delivery.reason.slice(0, 256) : command.error;
+    const error = delivery?.state === "failed" ? sliceHead(delivery.reason, 256) : command.error;
     const state = delivery?.state === "failed" ? "failed" : command.state;
     if (deliveryId === command.deliveryId && delivered === command.delivered && pendingDelivery === command.pendingDelivery && error === command.error && state === command.state)
       continue;
@@ -9261,7 +9271,7 @@ async function saveDeliveryOutcome(store, carried, deliveryId, outcome) {
       state: outcome.state === "rejected" ? "failed" : c.state,
       delivered,
       pendingDelivery: outcome.state !== "rejected" && !delivered,
-      error: outcome.reason?.slice(0, 256) ?? c.error
+      error: outcome.reason === undefined ? c.error : sliceHead(outcome.reason, 256)
     });
   }, log)).catch(() => {
     return;
@@ -9381,7 +9391,7 @@ function toolActivity(tool, input) {
   const text = (key) => typeof input[key] === "string" ? input[key] : "";
   switch (tool) {
     case "Bash":
-      return `${input.run_in_background ? "started in background" : "ran"}: ${text("command").slice(0, 140)}`;
+      return `${input.run_in_background ? "started in background" : "ran"}: ${sliceHead(text("command"), 140)}`;
     case "Edit":
     case "Write":
       return `edited ${text("file_path")}`;
@@ -15028,10 +15038,14 @@ function rowsInPlace(s, now = Date.now(), viewers = {}) {
     ...pendingCommandRows(s)
   ]);
   for (const [id, last] of Object.entries(s.lastActions)) {
-    const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isUnconfirmedSendRunning(last, s.sent);
+    const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isMessageOnItsWay(last, s);
     if (isSending || isShownSince(last.at, s.shownSince))
       rows.add(id);
   }
+  const told = new Set(s.told.closed);
+  for (const c of s.ledger.closed)
+    if (c.how === "done" && !c.isSentToAgent && !told.has(c.id))
+      rows.add(c.id);
   if (s.shownSince !== null) {
     for (const records of [s.ledger.closed, s.ledger.closedFindings])
       for (const closed of records)
@@ -19796,7 +19810,7 @@ function failedStatus(s, text, appliedAfter, now, isCatchUp = false) {
     return s;
   const before = s.overviewFailure;
   const tries = isCatchUp ? { catchUpsFailed: (before?.catchUpsFailed ?? 0) + 1, catchUpTurn: s.presence.turnsStarted } : before?.catchUpsFailed ? { catchUpsFailed: before.catchUpsFailed, catchUpTurn: before.catchUpTurn ?? 0 } : {};
-  const failure = text === null ? { at: now, cause: "no-answer", answer: null, ...tries } : { at: now, cause: "refused", answer: text.slice(0, REFUSED_ANSWER_CHARS), ...tries };
+  const failure = text === null ? { at: now, cause: "no-answer", answer: null, ...tries } : { at: now, cause: "refused", answer: sliceHead(text, REFUSED_ANSWER_CHARS), ...tries };
   return { ...s, overviewFailure: failure, lastOverviewCallAt: now, overviewTurn: appliedAfter };
 }
 var STATUS_REFRESH_MS = 10 * 60000;
@@ -20832,7 +20846,7 @@ function failureOf(kind, heard, isParsed, at) {
     isRetry: "isRetry" in kind ? kind.isRetry : null,
     cause,
     model: report?.model ?? null,
-    error: text === null && reason ? reason.slice(0, ERROR_CHARS) : null,
+    error: text === null && reason ? sliceHead(reason, ERROR_CHARS) : null,
     answerChars: text === null ? null : text.length,
     ms: heard.ms,
     process: text === null ? report?.process ?? null : null
@@ -20848,7 +20862,7 @@ function withAnswer(s, kind, heard, isParsed, at, turn) {
     turn,
     reads: kind.reads,
     isParsed,
-    text: text.slice(0, ANSWER_CHARS),
+    text: sliceHead(text, ANSWER_CHARS),
     chars: text.length
   };
   return { ...s, lastAnswers: { ...s.lastAnswers, [kind.call]: answer } };
@@ -22699,14 +22713,14 @@ async function settled(host, store, command, outcome) {
     if (!c)
       return log;
     const state = outcome.note === "stale" ? "stale" : outcome.isUnconfirmed ? "uncertain" : outcome.error ? "failed" : "applied";
-    return remoteCommandState(withRecord(log, command.id, { ...c, state, error: outcome.error?.slice(0, 256) ?? null, runner: null }), s);
+    return remoteCommandState(withRecord(log, command.id, { ...c, state, error: outcome.error && sliceHead(outcome.error, 256), runner: null }), s);
   });
   return outcome;
 }
 async function refused(store, id, from, why) {
   await store.update((log) => {
     const c = log.commands[id];
-    return c?.state === from ? withRecord(log, id, { ...c, state: "refused", error: why.slice(0, 256), runner: null }) : log;
+    return c?.state === from ? withRecord(log, id, { ...c, state: "refused", error: sliceHead(why, 256), runner: null }) : log;
   });
   return done({ ...rejected(why), isUnconfirmed: false });
 }
@@ -22875,8 +22889,7 @@ async function startRemoteCommand(host, command, sessionId) {
 
 // ../core/remote/summary.ts
 function cutSummaryText(text, max = 140) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}\u2026`;
+  return clipLabel(text.replace(/\s+/g, " ").trim(), max);
 }
 function holdsUpSubjectsOf(s, itemId) {
   return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);

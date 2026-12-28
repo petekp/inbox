@@ -352,14 +352,31 @@ function withDrawableText(value, isKept) {
   }
   return drawn ?? value;
 }
-function sliceHead(text3, max) {
-  if (max <= 0) return "";
-  let end = Math.min(text3.length, max);
-  if (end < text3.length) {
-    const code = text3.charCodeAt(end - 1);
-    if (code >= 55296 && code <= 56319) end -= 1;
+function startsCharacter(text3, at2) {
+  const code = text3.charCodeAt(at2);
+  return code >= 32 && code <= 126;
+}
+function characterEdges(text3, at2) {
+  if (at2 <= 0) return { before: 0, after: 0 };
+  if (at2 >= text3.length) return { before: text3.length, after: text3.length };
+  if (startsCharacter(text3, at2)) return { before: at2, after: at2 };
+  let start = at2;
+  while (start > 0 && !startsCharacter(text3, start)) start -= 1;
+  let end = at2;
+  while (end < text3.length && !startsCharacter(text3, end)) end += 1;
+  let edge = start;
+  for (const character of graphemesOf(text3.slice(start, end))) {
+    const next = edge + character.length;
+    if (next > at2) return { before: edge, after: edge === at2 ? at2 : next };
+    edge = next;
   }
-  return text3.slice(0, end);
+  return { before: edge, after: edge };
+}
+function sliceHead(text3, max) {
+  return text3.slice(0, characterEdges(text3, max).before);
+}
+function sliceTail(text3, count) {
+  return text3.slice(characterEdges(text3, text3.length - Math.max(0, count)).after);
 }
 function clip(text3, max) {
   return text3.length <= max ? text3 : sliceHead(text3, max) + " \u2026[cut]";
@@ -4194,7 +4211,7 @@ var KEPT = { person: { start: 6e3, end: 0 }, agent: { start: 8e3, end: 16e3 } };
 var FENCE = "```";
 function cutMessage(text3, { start, end }) {
   if (text3.length <= start + end) return text3;
-  const [head, tail] = [text3.slice(0, start), text3.slice(text3.length - end)];
+  const [head, tail] = [sliceHead(text3, start), sliceTail(text3, end)];
   const isOpen2 = (part) => part.split(FENCE).length % 2 === 0;
   const mark = [CUT];
   if (isOpen2(head) && !isOpen2(tail)) mark.push(FENCE);
@@ -4552,7 +4569,7 @@ function remoteCommandState(log, s) {
     const deliveryId = delivery && "id" in delivery ? delivery.id ?? command.deliveryId : command.deliveryId;
     const delivered = command.delivered || delivery?.state === "arrived";
     const pendingDelivery = !delivered && (delivery?.state === "held" || delivery?.state === "queued" || delivery?.state === "unconfirmed" || last.action === "done" && !delivery && isDoneAwaited(s, row));
-    const error = delivery?.state === "failed" ? delivery.reason.slice(0, 256) : command.error;
+    const error = delivery?.state === "failed" ? sliceHead(delivery.reason, 256) : command.error;
     const state = delivery?.state === "failed" ? "failed" : command.state;
     if (deliveryId === command.deliveryId && delivered === command.delivered && pendingDelivery === command.pendingDelivery && error === command.error && state === command.state)
       continue;
@@ -4706,7 +4723,7 @@ function toolActivity(tool, input) {
   const text3 = (key) => typeof input[key] === "string" ? input[key] : "";
   switch (tool) {
     case "Bash":
-      return `${input.run_in_background ? "started in background" : "ran"}: ${text3("command").slice(0, 140)}`;
+      return `${input.run_in_background ? "started in background" : "ran"}: ${sliceHead(text3("command"), 140)}`;
     case "Edit":
     case "Write":
       return `edited ${text3("file_path")}`;
@@ -7159,9 +7176,11 @@ function rowsInPlace(s, now = Date.now(), viewers = {}) {
     ...pendingCommandRows(s)
   ]);
   for (const [id, last] of Object.entries(s.lastActions)) {
-    const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isUnconfirmedSendRunning(last, s.sent);
+    const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isMessageOnItsWay(last, s);
     if (isSending || isShownSince(last.at, s.shownSince)) rows.add(id);
   }
+  const told = new Set(s.told.closed);
+  for (const c of s.ledger.closed) if (c.how === "done" && !c.isSentToAgent && !told.has(c.id)) rows.add(c.id);
   if (s.shownSince !== null) {
     for (const records of [s.ledger.closed, s.ledger.closedFindings])
       for (const closed of records) if (isShownSince(closedAt(closed), s.shownSince)) rows.add(closed.id);
@@ -7236,8 +7255,7 @@ function takesRemoteResume(s, remoteActions = []) {
 
 // ../core/remote/summary.ts
 function cutSummaryText(text3, max = 140) {
-  const clean = text3.replace(/\s+/g, " ").trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}\u2026`;
+  return clipLabel(text3.replace(/\s+/g, " ").trim(), max);
 }
 function holdsUpSubjectsOf(s, itemId) {
   return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
@@ -8975,7 +8993,8 @@ var DIAGNOSTIC = new RegExp(
 );
 var WARNING = new RegExp(`${TIME}(?:WARNING:|warning:|WARN\\s)`);
 function diagnosticLines(stderr) {
-  return stderr.split("\n").map((line) => line.replace(ANSI_STYLE, "").trimEnd()).filter((line) => DIAGNOSTIC.test(line)).join("\n").slice(-DIAGNOSTIC_CHARS);
+  const lines = stderr.split("\n").map((line) => line.replace(ANSI_STYLE, "").trimEnd()).filter((line) => DIAGNOSTIC.test(line));
+  return sliceTail(lines.join("\n"), DIAGNOSTIC_CHARS);
 }
 
 // src/state.ts
