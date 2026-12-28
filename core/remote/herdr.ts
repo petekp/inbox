@@ -1,4 +1,4 @@
-import type { Dialog, Ledger, SessionStatus, StatusHead, Stop } from '../../types'
+import type { Dialog, NothingNeeded, Session, SessionStatus, StatusHead, Stop } from '../../types'
 import { bandCounts, isMaybeStale } from '../view/band'
 import { MAYBE_STALE_TEXT } from '../view/banners'
 import { delegateRef, hasDelegateToFollow, onceEvery } from '../domain/children'
@@ -6,8 +6,10 @@ import { delegatesInHc } from './hc-terminals'
 import {
   COUNT_TOKENS,
   HOME_LABEL,
-  isWaitingByTokens,
   labelOf,
+  NOTHING_NEEDED_TOKEN,
+  nothingNeededByTokens,
+  nothingNeededText,
   SESSION_LABEL,
   STATUS_TOKEN,
   STOP_TOKEN,
@@ -18,6 +20,7 @@ import type { Run } from '../domain/gh'
 import type { SessionView } from '../view/session-view'
 import { isWaitingRow } from '../view/rows'
 import { dialogTitle } from '../view/dialog-row'
+import { nothingNeeded } from '../view/steps-known'
 import { ROW_TABS } from '../view/tabs'
 import { clipLabel, drawableText } from '../domain/text'
 import { homeFolder, isAbsolutePathOn, joinPath } from '../domain/local-paths'
@@ -40,7 +43,10 @@ const HERDR_VALUE_CHARS = 80
 
 /** Every token cleared, for a session that ends. */
 export const CLEARED_TOKENS: HerdrTokens = Object.fromEntries(
-  [STATUS_TOKEN, STOP_TOKEN, FOCUS_TOKEN, ...Object.values(COUNT_TOKENS)].map(name => [name, null]),
+  [STATUS_TOKEN, STOP_TOKEN, FOCUS_TOKEN, NOTHING_NEEDED_TOKEN, ...Object.values(COUNT_TOKENS)].map(name => [
+    name,
+    null,
+  ]),
 )
 
 const HERDR_TIMEOUT_MS = 5000
@@ -57,14 +63,14 @@ export type HerdrStatus = 'idle' | 'working' | 'blocked' | 'done' | 'unknown'
 const HERDR_STATUSES: readonly HerdrStatus[] = ['idle', 'working', 'blocked', 'done', 'unknown']
 
 /**
- * What Herdr shows about an agent: what it does, the focus its session publishes if it runs the inbox, and its last note, if Herdr shows one. `isWaiting` is set
- * when its inbox reports a stop, or a question, a task or a PR that waits on the person. `isChild` is set for an agent the host knows started under this session, so a running one gets a row when the Status has none.
+ * What Herdr shows about an agent: what it does, the focus its session publishes if it runs the inbox, and its last note, if Herdr shows one. `nothingNeeded`
+ * is its inbox's word that nothing in it needs the person, and missing or null when it does not say so. `isChild` is set for an agent the host knows started under this session, so a running one gets a row when the Status has none.
  */
 export type HerdrAgent = {
   status: HerdrStatus
   focus: string | null
   note?: string | null
-  isWaiting?: boolean
+  nothingNeeded?: NothingNeeded | null
   isChild?: boolean
 }
 
@@ -105,7 +111,7 @@ function herdrAgents(stdout: string): Map<string, HerdrAgent> | null {
       return {
         status: HERDR_STATUSES.find(s => s === a?.agent_status) ?? 'unknown',
         focus: typeof focus === 'string' && focus.trim() ? focus.trim() : null,
-        isWaiting: isWaitingByTokens(a?.tokens ?? {}),
+        nothingNeeded: nothingNeededByTokens(a?.tokens ?? {}),
       }
     }
 
@@ -169,12 +175,8 @@ function focusOf(head: StatusHead | null): string | null {
  * stop clears every count: Herdr shortens a token to fit its row, and a 25-column sidebar cuts the stop to "! Signe…"
  * beside two counts.
  */
-export function herdrTokens(
-  ledger: Ledger,
-  stop: Stop | null,
-  view: SessionView,
-  dialogs: readonly Dialog[],
-): HerdrTokens {
+export function herdrTokens(s: Session, view: SessionView, dialogs: readonly Dialog[], now: number): HerdrTokens {
+  const { ledger, stop } = s
   const input: StatusInput = {
     firstAsk: [...view.needsYou.questions, ...view.needsYou.tasks].find(isWaitingRow)?.title ?? null,
     asks: view.needsYou.count,
@@ -193,6 +195,7 @@ export function herdrTokens(
     [STATUS_TOKEN]: statusLine(stop, dialogs, input) || null,
     [STOP_TOKEN]: stop ? stopLine(stop) : null,
     [FOCUS_TOKEN]: focus,
+    [NOTHING_NEEDED_TOKEN]: nothingNeededText(dialogs.length > 0 ? null : nothingNeeded(s, view, now)),
     ...Object.fromEntries(counts),
   }
 }

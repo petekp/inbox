@@ -48,6 +48,7 @@ function coordinator({ helperState = 'working', laterLines, sailsEndedAt }: Chan
           endedAt: null,
           lastActivityAt: NOW,
           delegateState: helperState,
+          ...(helperState === 'finished' ? { nothingNeeded: { until: null } } : {}),
         },
         NOW,
       ),

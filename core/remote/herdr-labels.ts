@@ -1,4 +1,4 @@
-import type { Tab } from '../../types'
+import type { NothingNeeded, Tab } from '../../types'
 import { isSessionFile } from '../view/session-files'
 
 /** What waits on the person, in one line: a stop, a dialog, the first item's ask, or the session's focus from the Status head. */
@@ -13,25 +13,39 @@ export const COUNT_TOKENS: Record<Tab, string> = {
   prs: 'inbox-prs',
 }
 
-/** The tokens that say something in the session waits on the person. */
-const WAITING_TOKENS = [STOP_TOKEN, COUNT_TOKENS.needsYou, COUNT_TOKENS.prs]
+/**
+ * The session's own word that nothing in it needs the person: `yes`, or `until <ms>` when that holds only until a PR
+ * must be read again. A session that runs this one as a delegate reads it. A missing token means that nobody knows, as
+ * the other tokens are also empty while an update runs or failed.
+ */
+export const NOTHING_NEEDED_TOKEN = 'inbox-nothing-needed'
 
-const isSet = (value: unknown) => typeof value === 'string' && value.trim() !== ''
+export function nothingNeededText(nothingNeeded: NothingNeeded | null): string | null {
+  if (nothingNeeded === null) return null
+
+  return nothingNeeded.until === null ? 'yes' : `until ${nothingNeeded.until}`
+}
+
+function nothingNeededIn(value: unknown): NothingNeeded | null {
+  if (typeof value !== 'string') return null
+  if (value.trim() === 'yes') return { until: null }
+  const until = /^until (\d+)$/.exec(value.trim())?.[1]
+
+  return until === undefined ? null : { until: Number(until) }
+}
 
 /** The Herdr app label for a pane token: `inbox` becomes `inbox.status`, and `inbox-needs-you` `inbox.needs-you`. */
 export function labelOf(token: string): string {
   return token === STATUS_TOKEN ? 'inbox.status' : token.replace(/^inbox-/, 'inbox.')
 }
 
-/** Whether an agent's pane tokens say that something in its session waits on the person. */
-export function isWaitingByTokens(tokens: Readonly<Record<string, unknown>>): boolean {
-  return WAITING_TOKENS.some(name => isSet(tokens[name]))
-}
+/** What an agent's pane tokens say of its session, or null when they do not say that nothing in it needs the person. */
+export const nothingNeededByTokens = (tokens: Readonly<Record<string, unknown>>) =>
+  nothingNeededIn(tokens[NOTHING_NEEDED_TOKEN])
 
-/** Whether a terminal's labels say that something in its session waits on the person. */
-export function isWaitingByLabels(labels: Readonly<Record<string, unknown>>): boolean {
-  return WAITING_TOKENS.some(name => isSet(labels[labelOf(name)]))
-}
+/** What a terminal's labels say of its session, or null when they do not say that nothing in it needs the person. */
+export const nothingNeededByLabels = (labels: Readonly<Record<string, unknown>>) =>
+  nothingNeededIn(labels[labelOf(NOTHING_NEEDED_TOKEN)])
 
 /** The label that names the session a terminal runs, so the Herdr look can find its published file. */
 export const SESSION_LABEL = 'inbox.session'

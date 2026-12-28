@@ -33,6 +33,8 @@ export const PRS_REFRESH_MS = 120_000
 export const PRS_HIDDEN_REFRESH_MS = 10 * 60_000
 /** How often a host asks `isPrFetchDue`. Far under `PRS_REFRESH_MS`, since that counts from when the last fetch ended, after the tick that started it. */
 export const PR_POLL_MS = 15_000
+/** How far two machines' clocks may differ before a time after now counts as not known. */
+const CLOCK_DIFFERENCE_MS = 5_000
 
 /** How often a closed PR is read again, since one can be reopened, but rarely and never in a hurry. */
 export const CLOSED_PR_REFRESH_MS = 60 * 60_000
@@ -139,15 +141,25 @@ export function isLimitInForce(limit: Extract<PrFetchFailure, { kind: 'limit' }>
 }
 
 /**
+ * How long ago `at` was. `Infinity` when it is not known, or lies further after `now` than two clocks differ, as once
+ * a clock was set back.
+ */
+export function ageOf(at: number | null | undefined, now: number): number {
+  const isKnown = at !== null && at !== undefined && at - now <= CLOCK_DIFFERENCE_MS
+
+  return isKnown ? now - at : Infinity
+}
+
+/**
  * Whether a session no look shows has an open PR due for a read, from its saved state: `PRS_HIDDEN_REFRESH_MS` passed
  * since the read and since any fetch that failed after it, and no limit stops fetches.
  */
 export function isHiddenPrReadDue(s: Pick<Session, 'ledger' | 'prViews'>, now: number): boolean {
   const { failure = null } = s.prViews
   const isLimited = failure?.kind === 'limit' && isLimitInForce(failure, now)
-  const triedAt = (view: PrView) => Math.max(view.fetchedAt ?? 0, failure?.at ?? 0)
+  const sinceTried = (view: PrView) => Math.min(ageOf(view.fetchedAt, now), ageOf(failure?.at, now))
 
-  return !isLimited && openPrViews(s).some(view => now - triedAt(view) >= PRS_HIDDEN_REFRESH_MS)
+  return !isLimited && openPrViews(s).some(view => sinceTried(view) >= PRS_HIDDEN_REFRESH_MS)
 }
 
 /**
@@ -158,7 +170,7 @@ function isSettledView(view: PrView | undefined, ask: FetchAsk, now: number): bo
   if (!view || view.error !== null) return false
   if (view.state === 'MERGED') return true
 
-  return view.state !== 'OPEN' && !ask.isPress && now - (view.fetchedAt ?? 0) < CLOSED_PR_REFRESH_MS
+  return view.state !== 'OPEN' && !ask.isPress && ageOf(view.fetchedAt, now) < CLOSED_PR_REFRESH_MS
 }
 
 /**
@@ -175,7 +187,7 @@ function isSharedFresh(
   if (view === undefined || ask.isPress) return false
   const readAt = view.fetchedAt ?? 0
 
-  return now - readAt < PR_SHARED_MS && readAt > (previous?.fetchedAt ?? 0)
+  return ageOf(readAt, now) < PR_SHARED_MS && readAt > (previous?.fetchedAt ?? 0)
 }
 
 type Fetched = {

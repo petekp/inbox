@@ -82,7 +82,7 @@ export async function publishStatus(m: PublishCalls, isEnding = false, isExit = 
 
 const pressHost = (m: PublishCalls, id: string) => ({
   ...m.hostOf(currentOwner(), 'terminal'),
-  refreshPrsIfDue: (shown: ShownElsewhere) => pollPrs(m, shown),
+  refreshPrsIfDue: async (shown: ShownElsewhere) => void pollPrs(m, shown).catch(() => undefined),
   checkDelegatesIfDue: async () => void checkDelegatesIfDue(m).catch(() => undefined),
   viewers: viewerLeases.of(id, () => void m.publishStatus()),
   commands: m.saves.commands?.(id, () => void m.publishStatus()),

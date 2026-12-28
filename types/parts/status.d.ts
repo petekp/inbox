@@ -37,6 +37,9 @@ export type Subject = {
  */
 export type ChildKind = 'subagent' | 'workflow' | 'delegate'
 
+/** A session's own word that nothing in it needs the person. It holds until `until`, when an open PR's read is too old, or with null until the session says otherwise. */
+export type NothingNeeded = { until: number | null }
+
 /** Work that runs apart from the turn. Code sets every field from the host's events except `subjectId`, which the Status call links. */
 export type Child = {
   id: string
@@ -55,8 +58,11 @@ export type Child = {
    * kinds, and for a delegate nothing has shown working yet.
    */
   delegateState: DelegateState | null
-  /** Herdr shows a delegate that finished still waiting on the person: a question, a task, a PR or a stop in its own inbox. */
-  leftOpen?: true
+  /**
+   * What a finished delegate's own inbox said when Herdr was last asked: that nothing in it needs the person, or null
+   * when it did not say so. Absent when nobody asked since it finished.
+   */
+  nothingNeeded?: NothingNeeded | null
   /** A delegate's last note, which Herdr shows beside its terminal. Missing or null until one reports it. */
   summary?: string | null
   /** When a LINK line last moved it from one subject to another. What its session asked before then was about the other. */

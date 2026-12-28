@@ -286,7 +286,7 @@ describe('"Nothing needs you now" shows only while the page knows that nothing d
     expect(summaryWith(withPr({ fetchedAt: readAt, state: 'MERGED' }))).toContain(PROMISE)
   })
 
-  test('a delegate leaves it out while it runs, may have been cut off or left something open, and not once it finished or a day has passed', () => {
+  test('a delegate leaves it out while it runs, may have been cut off or has not said that nothing needs the person, and not once it said so or a day has passed', () => {
     const DAY = 24 * 3_600_000
     const child = { ref: 'pane-2', name: 'Docs', startedAt: LEFT, lastActivityAt: LEFT } as const
     const withHelper = (changes: Pick<Child, 'kind' | 'endedAt'> & Partial<Child>, at = NOW) =>
@@ -295,14 +295,17 @@ describe('"Nothing needs you now" shows only while the page knows that nothing d
     for (const unsettled of [
       { kind: 'delegate', endedAt: null, delegateState: 'working' },
       { ...ended, delegateState: 'working' },
-      { ...ended, delegateState: 'finished', leftOpen: true },
+      { ...ended, delegateState: 'finished' },
+      { ...ended, delegateState: 'finished', nothingNeeded: null },
+      { ...ended, delegateState: 'finished', nothingNeeded: { until: NOW } },
     ] as const)
       expect(summaryWith(withHelper(unsettled)) ?? '').not.toContain(PROMISE)
 
     const longAgo = { ...ended, endedAt: NOW - DAY, delegateState: 'working' } as const
     for (const settled of [
       withHelper({ kind: 'subagent', endedAt: NOW - 1000 }),
-      withHelper({ ...ended, delegateState: 'finished' }),
+      withHelper({ ...ended, delegateState: 'finished', nothingNeeded: { until: null } }),
+      withHelper({ ...ended, delegateState: 'finished', nothingNeeded: { until: NOW + 1 } }),
       withHelper(longAgo, NOW - DAY),
     ])
       expect(summaryWith(settled)).toContain(PROMISE)

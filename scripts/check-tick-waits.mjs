@@ -67,6 +67,11 @@ const ALLOWED = [
     why: "polls for the outcomes of presses the host's local press watcher or its poll picks up, outside deps.background",
   },
   {
+    file: 'omp/tests/host-pr-reads.spec.ts',
+    text: 'await Bun.sleep(10)',
+    why: "polls for a session file or a drained queue folder that the host's files appear in outside deps.background",
+  },
+  {
     file: 'omp/tests/host-presses.spec.ts',
     text: 'await Bun.sleep(10)',
     why: "polls for a session file or a drained queue folder that the host's files appear in outside deps.background",

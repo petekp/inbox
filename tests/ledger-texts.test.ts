@@ -260,7 +260,8 @@ describe("the person's own commands", () => {
 
 describe('the Herdr status line', () => {
   const statusOf = (ledger: Ledger, stop: Stop | null, dialogs: Dialog[]) =>
-    herdrTokens(ledger, stop, sessionView({ ...emptySession(), ledger }, 3, 0), dialogs).inbox ?? ''
+    herdrTokens({ ...emptySession(), ledger, stop }, sessionView({ ...emptySession(), ledger }, 3, 0), dialogs, 3)
+      .inbox ?? ''
 
   test('names the first waiting item after the count, and what the session is focused on when nothing waits', () => {
     const waiting = applyUpdate(EMPTY, parseReply(REPLY)!, 1, 1)
@@ -299,7 +300,9 @@ describe('the Herdr status line', () => {
     const described = { ...waiting, overview: { ...EMPTY_SESSION_STATUS, head } }
     const stop = { kind: 'sign-in' as const, apiError: null, detail: 'authentication_failed', resets: null, at: 1 }
     const focusOf = (ledger: Ledger, s: Stop | null) =>
-      herdrTokens(ledger, s, sessionView({ ...emptySession(), ledger }, 3, 0), [])['inbox-focus']
+      herdrTokens({ ...emptySession(), ledger, stop: s }, sessionView({ ...emptySession(), ledger }, 3, 0), [], 3)[
+        'inbox-focus'
+      ]
 
     expect(focusOf(described, null)).toBe('Lay out the PDF export')
     expect(focusOf(described, stop)).toBe('Lay out the PDF export')

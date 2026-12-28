@@ -20,7 +20,7 @@ test('a question’s handle is the number a typed answer reaches, and the band c
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await clock.settle()
-  expect(sidebarTokens()).toEqual({ inbox: null, ...NO_COUNTS })
+  expect(sidebarTokens()).toEqual({ inbox: null, ...NO_COUNTS, 'inbox-nothing-needed': 'yes' })
   await reply('add a greeting cli', 't1')
   w.ledgerReply = [
     'NEW: decide | 1 | Add a --loud flag? | yes / no | yes',
@@ -295,7 +295,7 @@ test('a sidebar report Herdr fails to take is sent again after each wait in HERD
   await clock.advance(HERDR_RETRY_MS[1]!)
   await clock.settle()
   expect(sidebarLines()).toHaveLength(failed + 2)
-  expect(sidebarTokens()).toEqual({ inbox: null, ...NO_COUNTS })
+  expect(sidebarTokens()).toEqual({ inbox: null, ...NO_COUNTS, 'inbox-nothing-needed': 'yes' })
 
   await clock.advance(HERDR_RETRY_MS[2]!)
   await clock.settle()

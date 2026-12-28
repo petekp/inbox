@@ -1,8 +1,11 @@
 import { beforeEach, expect, test } from 'bun:test'
 import { EMPTY_SESSION_STATUS } from '../../core/domain/status-limits'
+import { herdrTokens } from '../../core/remote/herdr'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { emptySession } from '../../core/view/session-files'
+import { sessionView } from '../../core/view/session-view'
+import { SETTLED_MS } from '../../core/view/timing'
 import { PR_FRESH_MS, PR_HIDDEN_FRESH_MS } from '../../core/view/sync-state'
 import { pressFile } from '../../core/remote/herdr-press-file'
 import { PRS_HIDDEN_REFRESH_MS, PRS_REFRESH_MS } from '../../core/domain/pr-fetch'
@@ -23,6 +26,7 @@ import {
   WORKER,
 } from './agents'
 import type { Panel } from './agents'
+import type { LookReports as Reports } from '../src/look-reports'
 import { AGENT, NOW } from './fixtures'
 import { allOf, openPanel, sessionFiles, setExtraTerminals, writtenFiles } from './gpui-stand-in'
 
@@ -83,6 +87,7 @@ const NOT_CLEAR: Record<string, Saved & { inWorker?: Saved }> = {
     session: withPr({ fetchedAt: NOW - PR_FRESH_MS }),
     inWorker: { session: withPr({ fetchedAt: NOW - PR_HIDDEN_FRESH_MS }) },
   },
+  'a PR read at a time still to come': { session: withPr({ fetchedAt: NOW + 60_000 }) },
   'a PR whose last read failed': { session: withPr({ fetchedAt: NOW - PRS_REFRESH_MS }, { failure: FAILURE }) },
   'gh signed out': { session: withPr({}, { isGhSignedOut: true }) },
   'an inbox update that failed': { session: present({ ledgerState: 'failed', failedAttempts: 2, turnsApplied: 0 }) },
@@ -140,6 +145,30 @@ test("a coordinator's page says that nothing needs the person once its own sessi
   expect(await leadPageWith({ session: withPr({}) }, withMerged)).toContain(PROMISE)
 })
 
+const saidBy = ({ session, openDialog }: Saved): string | null => {
+  const dialogs = openDialog ? [{ kind: openDialog, text: 'npm publish', key: 'k' }] : []
+  const view = sessionView(session, NOW, SETTLED_MS)
+
+  return herdrTokens(session, view, dialogs, NOW)['inbox-nothing-needed'] ?? null
+}
+
+test('a session says in its pane token that nothing needs the person, until its open PR must be read again', () => {
+  expect(saidBy({ session: CLEAR })).toBe('yes')
+  expect(saidBy({ session: withPr({ state: 'MERGED', fetchedAt: NOW - 10 * PR_FRESH_MS }) })).toBe('yes')
+  expect(saidBy({ session: withPr({ fetchedAt: NOW - 1000 }) })).toBe(`until ${NOW - 1000 + PR_HIDDEN_FRESH_MS}`)
+  expect(saidBy({ session: withPr({ fetchedAt: NOW + 2000 }) })).not.toBeNull()
+})
+
+const WITH_RUNNING_TURN: typeof NOT_CLEAR = {
+  ...NOT_CLEAR,
+  'a running turn': { session: present({ isTurnRunning: true, turnsStarted: 2 }) },
+}
+
+for (const [name, saved] of Object.entries(WITH_RUNNING_TURN))
+  test(`a session's pane token does not say so with ${name}`, () => {
+    expect(saidBy(saved.inWorker ?? saved)).toBeNull()
+  })
+
 for (const [name, saved] of Object.entries(NOT_CLEAR))
   test(`a coordinator's page leaves that out with ${name}, in its own session or its worker's`, async () => {
     for (const [lead, worker] of [
@@ -188,4 +217,46 @@ test("while a coordinator's Status shows, a worker's host hears so once the work
   panel.paint()
   await checkAfter(1_000)
   expect(reports()).toMatchObject([{ statusShown: { isOnCoordinatorPage: true } }])
+})
+
+const { LookReports } = await import('../src/look-reports')
+
+type Runs = Parameters<Reports['check']>[2]
+
+const COORDINATOR_PAGE = { ui: { tab: 'overview' }, entry: null, read: null }
+
+const runOf = (sessionId: string, session: Session, write: () => Promise<null>) =>
+  ({
+    sessionId,
+    place: { appHome: () => '/app', io: { random: () => 0.5, write, wake: async () => undefined } },
+    ended: false,
+    held: { unreachable: null, read: { is: 'read', session, envelope: { terminal: 't7' }, isNotTakingPresses: false } },
+  }) as unknown as Runs[number]
+
+const LONG_READ = { fetchedAt: NOW - PR_HIDDEN_FRESH_MS }
+
+for (const [name, session, most] of [
+  ['with gh signed out', withPr(LONG_READ, { isGhSignedOut: true }), 9],
+  ['whose PR GitHub answers with an error', withPr({ ...LONG_READ, error: 'not found' }), 9],
+  ['whose PR was read at a time still to come', withPr({ fetchedAt: NOW + 24 * 3_600_000 }), 9],
+] as const)
+  test(`a worker ${name} that never reads it hears at most ${most} reports in an hour`, async () => {
+    let written = 0
+    const runs = [runOf('s-worker', session, async () => (written++, null))]
+    const look = new LookReports()
+    for (let at = NOW; at < NOW + 3_600_000; at += 1_000) await look.check(true, COORDINATOR_PAGE, runs, at)
+
+    expect(written).toBeGreaterThan(0)
+    expect(written).toBeLessThanOrEqual(most)
+  })
+
+test('a machine that never answers a report holds up neither the check nor the reports to other sessions', async () => {
+  const told: string[] = []
+  const due = withPr(LONG_READ)
+  const slow = runOf('s-slow', due, () => (told.push('slow'), new Promise(() => undefined)))
+  const quick = runOf('s-quick', due, async () => (told.push('quick'), null))
+  const check = new LookReports().check(true, COORDINATOR_PAGE, [slow, quick], NOW).then(() => 'checked')
+
+  expect(await Promise.race([check, Bun.sleep(100).then(() => 'held up')])).toBe('checked')
+  expect(told).toEqual(['slow', 'quick'])
 })

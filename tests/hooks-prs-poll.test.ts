@@ -6,6 +6,7 @@ import { PANE } from './hooks-helpers'
 import { BLOCKED_PR } from './session-helpers'
 import { prSharedStore } from '../hooks/mod/mod-pr-shared'
 import type { PrShared } from '../core/domain/pr-fetch'
+import { PRESS_POLL_MS } from '../core/remote/herdr-app'
 
 const PR_12_VIEW = JSON.stringify({
   number: 12,
@@ -156,6 +157,51 @@ test('while Herdr shows the Status of the session’s coordinator, a hidden sess
   expect(gaps.length).toBeGreaterThanOrEqual(5)
   expect(Math.min(...gaps)).toBeGreaterThanOrEqual(600_000)
   expect(Math.max(...gaps)).toBeLessThanOrEqual(630_000)
+})
+
+test('in a Herdr app terminal, a press is applied while a PR read that a Status report asked for still runs, and a second report starts no other read', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [], { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: '/app', HOME: '/home/person' })
+  let started = 0
+  let ended = 0
+  w.ghAnswers.push(
+    {
+      match: isPr12View,
+      stdout: PR_12_VIEW,
+      hold: async () => {
+        started++
+        await clock.sleep(18_000)
+        ended++
+      },
+    },
+    NO_THREADS,
+  )
+  const tasks = (): { id: string; kind: string }[] =>
+    JSON.parse(w.written['/app/inbox/sessions/session-1.json'] ?? '{}').session.ledger.items.filter(
+      (i: { kind: string }) => i.kind === 'task',
+    )
+  const send = (id: string, file: object) => {
+    w.written[`/app/inbox/presses/session-1/${id}.json`] = JSON.stringify({ format: 1, id, ...file })
+  }
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await linkPr12($)
+  await $.tool.call({ tool: 'mcp__inbox__record', kind: 'task', ask: 'Ship it' })
+  await minutes(clock, 4)
+  const before = started
+  expect([ended, tasks().length]).toEqual([before, 1])
+  const holds = { replies: {}, discarded: {}, shownSince: null }
+  send('p1', { statusShown: { at: clock.now() } })
+  send('p2', { statusShown: { at: clock.now() } })
+  send('p3', { pressedAt: clock.now() + 1, press: { action: 'done', id: tasks()[0]?.id }, holds })
+  await clock.advance(PRESS_POLL_MS)
+  await clock.settle()
+
+  expect([started, ended]).toEqual([before + 1, before])
+  expect(tasks()).toEqual([])
+  await clock.advance(60_000)
+  await clock.settle()
+  expect([started, ended]).toEqual([before + 1, before + 1])
 })
 
 for (const isTabShown of [true, false]) {
