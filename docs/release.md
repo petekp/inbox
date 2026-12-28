@@ -42,9 +42,9 @@ Run `git log --oneline v<last version>..next`. With hundreds of commits, read th
 Use a Mac or a macOS VM other than the one you work on, so the pass cannot touch your real inbox. It needs Claude Code, the Claude desktop app and the ChatGPT app, each signed in, and `gh` installed and signed in. It also needs a sample project whose GitHub remote has an open PR, for the PRs check. Install the previous release there and use it in at least four sessions, so each look can open a different one with saved state. omp needs to be installed and signed in to a provider. agy needs to be installed and signed in. The Herdr app needs to be installed with no inbox mod in its `mods/` folder, so the install check has a mod to install. Its app home is `~/.config/herdr-app`, or `HERDR_APP_HOME`.
 
 1. Copy the saved state aside. The mod keeps it in `~/.claude/plugins/store/`, in the file whose name starts with `inbox`. Codex keeps one file per session in `~/.codex/plugins/data/inbox-inbox/sessions/`. Note which version wrote them.
-2. Fast-forward `main` to the `next` commit you checked, and push it with `git push origin <commit>:main`. Then install `main` as the README's Install section says. Remove the plugin first in both agents, since an install with the same version label does not update.
+2. Fast-forward `main` to the `next` commit you checked, and push it with `git push origin <commit>:main`. Then [install `main`](guide.md#install). Remove the plugin first in both agents, since an install with the same version label does not update.
 3. Confirm each agent runs `main`. Compare a few installed files with `git show main:<path>`: Claude Code's copy is at the `installPath` in `~/.claude/plugins/installed_plugins.json`, and Codex's is in `~/.codex/plugins/cache/inbox/inbox/<version>/`. The ChatGPT app reinstalls the plugin from GitHub when it opens, so check Codex's copy after the app is open.
-4. Trust the Codex plugin's hooks, as the README says.
+4. [Trust the Codex plugin’s hooks](guide.md#codex).
 
 An agent on the test machine may have real connectors, such as an issue tracker. Deny any write it asks to approve during the pass.
 
