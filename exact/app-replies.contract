@@ -160,7 +160,10 @@ members App
       // `autofocus` skips the field while a row or the box around a button has the focus, and Safari on iPhone shows the
       // keyboard only for a focus asked for during the tap.
       focus(replyFieldId(false, nav.tab))
-    else if not disconnected and not inbox.readOnly
+    else
+      pressOnRow(key, row)
+  action pressOnRow(key: string, row: string)
+    if not disconnected and not inbox.readOnly
       receiptId = ""
       submittedDraft = ""
       submittedText = ""
@@ -182,7 +185,7 @@ members App
   action takeBackUnsent(row: string)
     let key = takeBackKeyOf(inbox, row)
     if key != "" and matchingInbox and not pending(sent)
-      choose(key, false, row, "")
+      pressOnRow(key, row)
   action sendReply
     foldError = ""
     heldReply = ""
