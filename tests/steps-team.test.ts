@@ -32,6 +32,7 @@ type Changes = {
   isMissingSome?: boolean
   isSailsBlocked?: boolean
   helpers?: string[]
+  own?: Partial<Session>
 }
 
 const HOUR = 3_600_000
@@ -41,6 +42,7 @@ function coordinator({
   laterLines,
   sailsEndedAt,
   helpers: names = ['Sails', 'Website'],
+  own = {},
 }: Changes): Session {
   const helpers = names.reduce<Session['ledger']['overview']>(
     (o, name) =>
@@ -65,11 +67,7 @@ function coordinator({
   const later = laterLines === undefined ? linked : after(linked, laterLines, NOW + HOUR)
   const overview = sailsEndedAt === undefined ? later : childEnded(later, 'Sails', sailsEndedAt)
 
-  return {
-    ...base,
-    ledger: { ...base.ledger, overview },
-    presence: { ...base.presence, isDelegate: false },
-  }
+  return { ...base, ledger: { ...base.ledger, overview }, ...own }
 }
 
 function pageWith(under: SessionSummary[], changes: Changes = {}): StepsPage {
@@ -110,7 +108,6 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
 
     expect(stepIn(page, 'Sails up')).toEqual({ owner: 'You', rows: [['Linen or canvas?', 'Sail cloth']] })
     expect(page.needsYou).toBeNull()
-    expect(page.summary).not.toContain('needs you')
   })
 
   test('a question from work outside the goal, or from no listed helper, sits under Also needs you with its session', () => {
@@ -197,7 +194,6 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
     const page = pageWith([session('Website', ROOT)], { helperState: 'blocked', isSailsBlocked: true })
 
     expect(stepIn(page, 'Sails up')).toEqual({ owner: 'You', rows: [['Sails waits in its terminal', undefined]] })
-    expect(page.summary ?? '').not.toContain('Nothing needs you')
   })
 
   test('a session that works and is no helper of the Status counts among what also runs', () => {
@@ -208,14 +204,20 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
     ).toContain('Buoys')
   })
 
-  test('a coordinator that runs a session, or may run one no look could read, never says that nothing needs the person', () => {
-    const sails = session('Sails', ROOT)
+  test('a stopped coordinator says that nothing moves only while no session it runs may still work', () => {
+    const stop = { kind: 'api-error', apiError: null, detail: 'server_error', resets: null, at: NOW } as const
     const summaryOf = (under: SessionSummary[], changes: Changes = {}) =>
-      pageWith(under, { ...changes, helpers: [] }).summary ?? ''
+      pageWith(under, { ...changes, helpers: [], own: { stop } }).summary
+    const sails = session('Sails', ROOT)
 
-    expect(summaryOf([])).toContain('Nothing needs you now.')
-    expect(summaryOf([sails])).not.toContain('Nothing needs you')
-    expect(summaryOf([sails], { unread: ['Sails'] })).not.toContain('Nothing needs you')
-    expect(summaryOf([], { isMissingSome: true })).not.toContain('Nothing needs you')
+    expect(summaryOf([])).toContain('Nothing moves until you tell it to continue.')
+    for (const summary of [
+      summaryOf([sails]),
+      summaryOf([sails], { unread: ['Sails'] }),
+      summaryOf([], { isMissingSome: true }),
+    ]) {
+      expect(summary).toContain('The agent stopped at')
+      expect(summary).not.toContain('Nothing moves')
+    }
   })
 })

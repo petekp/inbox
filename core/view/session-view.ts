@@ -23,8 +23,7 @@ import { allRows } from './rows'
 import { GOAL_KEYS_ID } from './status-keys'
 import { collapsedRows } from './collapse'
 import { statusPage } from './status-page'
-import { stepsKnown } from './steps-known'
-import { stepsPage, withoutNothingNeeded } from './steps-left'
+import { stepsPage } from './steps-left'
 import type { StepsPage } from './steps-left'
 import { hasRunningStep } from './steps-rows'
 import type { StepsTeam } from './steps-team'
@@ -119,16 +118,9 @@ export function drawableView({ undrawable }: UndrawableView): SessionView {
 
 /** The Status of coordinator `s`, whose `view` every look draws, with what the sessions in `team` hold. */
 export function coordinatorSteps(view: SessionView, s: Session, now: number, team: StepsTeam): StepsPage {
-  const page = stepsPage(s, now, linkTargetsOf(s, view), stepsKnown(s, view, team), team)
+  const page = stepsPage(s, now, linkTargetsOf(s, view), view.sync, team)
 
   return withDrawableText(page, key => STORED_KEYS.has(key))
-}
-
-/** `view` once the host could not read the saved inbox again, as omp learns after it drew the view. */
-export function withReadFailed(view: SessionView): SessionView {
-  const sync: ViewSync = { ...view.sync, ledger: { is: 'unavailable', why: 'read-failed' } }
-
-  return { ...view, sync, steps: withoutNothingNeeded(view.steps) }
 }
 
 /** The first part of `sessionView`, for a host that has too little time in one call to do it all. */
@@ -185,7 +177,7 @@ export function undrawableView(
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
     statusPage: statusPage(s, now, sync.turn, linkTargets),
-    steps: stepsPage(s, now, linkTargets, stepsKnown(s, { sync, prs, needsYou: inbox.needsYou })),
+    steps: stepsPage(s, now, linkTargets, sync),
     sync,
     drawnVersions: drawnVersions(
       versionsOf,

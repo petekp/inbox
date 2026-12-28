@@ -26,7 +26,7 @@ export type StepsTeam = {
   needs: readonly TeamNeed[]
   /** The sessions that work now and are no helper in the Status. */
   running: readonly { id: string; name: string }[]
-  /** Whether the coordinator runs a session, or its look could not read them all. */
+  /** Whether the coordinator runs a session, or its look could not read them all, so work may go on that no row shows. */
   mayRunSessions: boolean
 }
 

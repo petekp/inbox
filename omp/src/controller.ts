@@ -1,5 +1,4 @@
 import { HERDR_CHECK_MS } from '../../core/remote/herdr'
-import type { TabOnScreen } from '../../core/runtime/host-prs'
 import { PR_POLL_MS } from '../../core/domain/pr-fetch'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
@@ -37,7 +36,7 @@ export type PanelSource = {
   keepUi(ui: UiState, holds: Holds): void
   /** Sends the demo's stand-in reply to press `pressId`. */
   demoReply?(pressId: number): void
-  fetchPrsWhenDue(tab: TabOnScreen): void
+  fetchPrsWhenDue(isTabShown: boolean): void
   /** Asks Herdr about the running delegates, when a check is due. */
   checkDelegatesWhenDue(): void
   /**
@@ -271,7 +270,7 @@ export function createPanel(deps: PanelDeps): Panel {
     async start() {
       if (isDisposed || stops.length > 0) return
       stops.push(source.onChange(() => void refresh()))
-      const prs = timers.every(() => source.fetchPrsWhenDue(ui.tab), PR_POLL_MS)
+      const prs = timers.every(() => source.fetchPrsWhenDue(ui.tab === 'prs'), PR_POLL_MS)
       stops.push(() => timers.stop(prs))
       const delegates = timers.every(() => {
         if (ui.tab === 'overview') source.checkDelegatesWhenDue()

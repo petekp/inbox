@@ -97,7 +97,6 @@ test('pending exchanges reach the ledger in order, a failed one waits for the ne
     turnStartedAt: null,
     lastReplyAt: null,
     lastTypedMessageAt: null,
-    isDelegate: false,
   })
   assert.match(
     viewOf(kept, 5).status.error ?? '',
@@ -128,7 +127,6 @@ test('pending exchanges reach the ledger in order, a failed one waits for the ne
     turnStartedAt: null,
     lastReplyAt: null,
     lastTypedMessageAt: null,
-    isDelegate: false,
   })
   assert.match(
     viewOf(dropped, 6).status.error ?? '',

@@ -10,7 +10,7 @@ import { press } from '../../core/runtime/host-press'
 import type { RowPress } from '../../core/domain/presses'
 import { holdsOf } from '../../core/view/ui-controller-reply'
 import { closeDialogs } from './mod-dialogs'
-import { isPaneShown, readUi, redraw, shownScreenTab, tabOnScreen } from './mod-drawn'
+import { isPaneShown, isPrsTabShown, readUi, redraw, shownScreenTab } from './mod-drawn'
 import { delegatesAsked } from './mod-herdr'
 import { placeNow } from './mod-load'
 import { wakeLocalPresses } from './mod-local-presses'
@@ -162,6 +162,6 @@ export async function noteTurnEnd(m: Mod, e: TurnCompleteEvent) {
   const after = await m.atoms.session.read()
   const addsPr = addsTabPr(before, after)
   const tracksPrs = tabPrs(after.ledger).length > 0 || after.prViews.branchRef !== null
-  const tab = await tabOnScreen(m)
-  if (addsPr || (tracksPrs && isPrFetchDue(after, mod.prFetchEndedAt, now, tab))) void m.fetchPrs(tab === 'prs')
+  const isTabShown = await isPrsTabShown(m)
+  if (addsPr || (tracksPrs && isPrFetchDue(after, mod.prFetchEndedAt, now, isTabShown))) void m.fetchPrs(isTabShown)
 }

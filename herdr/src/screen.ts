@@ -208,7 +208,6 @@ export function screenOf(
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null,
     pressReading: pressReadingOf(read, o.queue.copies),
-    isOutOfTouch: unreachable !== null,
     session: read.session,
     under,
     next: o.next ?? null,

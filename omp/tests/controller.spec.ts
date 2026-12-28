@@ -187,8 +187,8 @@ test('for a session that tracks no PR, while the PRs tab is hidden, the panel fe
   const startedAt: number[] = []
   const running: { endsAt: number; end: () => void }[] = []
   const { panel, timers, advance } = open({
-    fetchPrsWhenDue: tab =>
-      void prFetches.fetchWhenDue('session', emptySession(), tab, () => {
+    fetchPrsWhenDue: isTabShown =>
+      void prFetches.fetchWhenDue('session', emptySession(), isTabShown, () => {
         startedAt.push(now())
         return new Promise<void>(end => running.push({ endsAt: now() + 3000, end }))
       }),

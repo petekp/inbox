@@ -10,7 +10,7 @@ import type { HeldRead } from './reads'
  */
 const SHOWN_REPORT_MS: Record<ReportedTab, number> = { prs: 30_000, overview: HERDR_CHECK_MS / 2 }
 
-/** The tabs whose showing the host acts on: the PRs tab, whose PRs it reads, and the Status, whose delegates and open PRs it follows. */
+/** The tabs whose showing the host acts on: the PRs tab, whose PRs it reads, and the Status, whose delegates it follows. */
 type ReportedTab = 'prs' | 'overview'
 
 type ShownTarget = { host: Host; tab: ReportedTab }
