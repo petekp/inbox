@@ -9,7 +9,7 @@ import { API_ERROR_STOPS } from '../../core/view/scoped-resume'
 import type { ScopedAskRow, ScopedPrRow, ScopedView } from '../../core/view/scoped-view'
 import type { Block } from './blocks'
 import { askGroupHeading } from './draw-ask-groups'
-import { projectsItems } from './draw-projects'
+import { moreFoldId, projectsItems } from './draw-projects'
 import type { ScopedActionTarget, ScopedDrawResult, ScopedReplyTarget } from './draw-scoped'
 import { rowFeedbackOf } from './draw-scoped-ask'
 import { prFeedbackOf } from './draw-scoped-rows'
@@ -109,6 +109,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup).map(onlyOfItsKind)]
   const { projects, unreadSessions, order } = projectsPage(view, o.shownOrder ?? [], {
     alwaysShown: alwaysShownRows(o),
+    isMoreShown: key => expandedFolds.has(moreFoldId(key)),
     isOpening: o.isOpening,
   })
 

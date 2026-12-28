@@ -188,7 +188,8 @@ function rankOf(r: ProjectRow): number {
 }
 
 const atOf = (r: ProjectRow): number => (r.is === 'ask' ? r.row.ask.at : 0)
-const isWaiting = (r: ProjectRow): boolean => r.is === 'pr' || isOpenRow(r)
+/** Whether a row still waits on the person, unlike one a press settled that shows its result. */
+export const isWaiting = (r: ProjectRow): boolean => r.is === 'pr' || isOpenRow(r)
 
 function goalRows(owner: Owner, agents: readonly BlockedAgent[], view: ScopedView): (CardRow | ProjectRow)[] {
   const keys = new Set(owner.held.map(n => n.sessionKey))
@@ -221,6 +222,8 @@ const ownerNameOf = (repo: string): string => repo.split('/').slice(0, -1).join(
 type Shown = {
   /** The rows that show past the limit: one with an open reply, and each whose last press failed. */
   alwaysShown?: ReadonlySet<string>
+  /** Whether the rows past the limit of a session's goal are open, so each stays where it is. */
+  isMoreShown?: (sessionKey: string) => boolean
   /** Whether the person comes to the page with this draw, which sorts it afresh. */
   isOpening?: boolean
 }
@@ -233,7 +236,7 @@ type Shown = {
 export function projectsPage(
   view: ScopedView,
   order: ShownOrder,
-  { alwaysShown = new Set(), isOpening = false }: Shown = {},
+  { alwaysShown = new Set(), isMoreShown = () => false, isOpening = false }: Shown = {},
 ): ProjectsPage {
   const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening)
   const wasShown = new Set(isOpening ? [] : order.map(p => p.id))
@@ -268,8 +271,8 @@ export function projectsPage(
       return row
     })
     const sorted = inShownOrder(listed, r => r.id)
-    const isShown = (r: ProjectRow, i: number) =>
-      i < GOAL_ROWS_MAX || !isWaiting(r) || alwaysShown.has(r.id) || wasShown.has(pastLimitId(r))
+    const showsPastLimit = (r: ProjectRow) => !isMoreShown(node.sessionKey) && (!isWaiting(r) || alwaysShown.has(r.id))
+    const isShown = (r: ProjectRow, i: number) => i < GOAL_ROWS_MAX || showsPastLimit(r) || wasShown.has(pastLimitId(r))
     const waiting = listed.filter(isWaiting)
     const isWorking = held.some(n => n.isWorking)
     const underWay = node.steps

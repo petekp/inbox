@@ -13,7 +13,7 @@ From top to bottom, a project that needs the person has:
 3. The rows that wait on the person. A row that holds up a known step has "Holds up:" and the step under its title. A title shows whole while its row is closed, since the person decides here without opening it. A question is 200 characters at most. The step's name takes up to two lines. A stopped turn names its session when the project has several.
 4. A line for each step under way that no row holds up.
 
-A block of rows shows at most three, then "2 more open", which opens the rest in place. These rows show past that limit until the person comes to the page again: one they just settled, one with an open reply, one whose press failed or may be lost, and one that Undo brought back.
+A block of rows shows at most three, then "2 more open", which opens the rest in place. These rows show past that limit until the person comes to the page again: one they just settled, one with an open reply, one whose press failed or may be lost, and one that Undo brought back. While that line is open, each row stays under it, so a press never moves the row it is on.
 
 A › at the right edge of a line in the list opens a page. A › after a line's words opens a fold in place and turns down when open, as every fold in Herdr does.
 

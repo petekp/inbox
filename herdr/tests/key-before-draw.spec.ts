@@ -45,18 +45,19 @@ const placeOf = (panel: Panel) => {
   return { page: pages.top.is, tab: pages.list ? 'list' : pages.page.ui.tab, isHelpShown: pages.isHelpShown }
 }
 
-for (const { name, on, idOf } of PAGES) {
+for (const { name, on } of PAGES) {
   test(`an answer key right after j on ${name} answers nothing until the new row shows`, async () => {
     const panel = await openAtFirstRow(on)
     pressAll(panel, ['j', 'b'])
     await panel.settle()
     expect(pressesSent()).toEqual([])
     drawnLater(panel)
+    const second = rowsOn(panel)[1]
+    expect(second?.isSelected).toBe(true)
     pressAll(panel, ['b'])
     await panel.settle()
 
-    expect(rowsOn(panel)[1]?.id).toBe(idOf('d12'))
-    expect(pressesSent()).toMatchObject([{ press: { action: 'answer', id: 'd12' } }])
+    expect(pressesSent()).toMatchObject([{ press: { action: 'answer', id: second?.id.split('/').at(-1) } }])
   })
 
   test(`every j before a draw of ${name} moves to the next row or header`, async () => {

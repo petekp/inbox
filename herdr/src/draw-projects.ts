@@ -1,5 +1,6 @@
 import { sessionDisplayName } from '../../core/domain/session-tree'
 import {
+  isWaiting,
   PROJECTS_COPY,
   stepsLeftText,
   type Project,
@@ -112,9 +113,12 @@ const rowItem = (r: ProjectRow, g: ProjectGoal): ProjectItem => ({
   block: o => rowBlock(r, g, o),
 })
 
+/** The fold over the rows past the limit of a session's goal. */
+export const moreFoldId = (sessionKey: string): string => `more ${sessionKey}`
+
 function goalItems(g: ProjectGoal, isOnlyOne: boolean, folds: ReadonlySet<string>): ProjectItem[] {
   const leftId = `left ${g.sessionKey}`
-  const moreId = `more ${g.sessionKey}`
+  const moreId = moreFoldId(g.sessionKey)
   const isMoreShown = folds.has(moreId)
   const stepsLeft = stepsLeftText(g, isMoreShown)
   const unfolds = stepsLeft !== null || !isOnlyOne
@@ -152,7 +156,7 @@ function goalItems(g: ProjectGoal, isOnlyOne: boolean, folds: ReadonlySet<string
       : []),
     ...(folds.has(leftId) && !isOnlyOne ? [goalSessionItem(g)] : []),
     ...g.rows.map(r => rowItem(r, g)),
-    ...(g.more.length > 0 ? [foldItem(moreId, PROJECTS_COPY.more(g.more.length), isMoreShown)] : []),
+    ...(g.more.length > 0 ? [foldItem(moreId, PROJECTS_COPY.more(g.more.filter(isWaiting).length), isMoreShown)] : []),
     ...(isMoreShown ? g.more.map(r => rowItem(r, g)) : []),
     ...g.underWay.map(step => workItem({ id: step.id, isWorking: g.isWorking, text: step.name })),
     ...((isSentenceApart || holdsNothing) && does !== null

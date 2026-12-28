@@ -3,6 +3,7 @@ import { expect } from 'bun:test'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
+import { FOLD_ALL_KEY } from '../../core/view/help'
 import { emptySession } from '../../core/view/session-files'
 import type { Item, Session } from '../../types'
 import { toAll, toTab } from './agents'
@@ -162,6 +163,11 @@ export async function openOn(on: PageOn): Promise<Panel> {
   }
   panel.paint()
   await panel.settle()
+  if (on === 'all') {
+    panel.press(FOLD_ALL_KEY, panel.paint())
+    panel.paint()
+    await panel.settle()
+  }
 
   return panel
 }

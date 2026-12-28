@@ -278,6 +278,7 @@ test('an answer pressed while the draw of another session was stopped goes to th
 test('w opens the folds on screen, and no other, when the draw of one more fold was stopped', async () => {
   for (const share of SHARES_DONE) {
     const panel = await openOn('all')
+    panel.press('w', panel.paint())
     const session = sessionOf(panel)
     await panel.publish({ ...session, ledger: { ...session.ledger, items: [], prs: [] } })
     panel.paint()

@@ -12,7 +12,10 @@ type Order = ReturnType<typeof projectsPage>['order']
 const pageOf = (
   summaries: SessionSummary[],
   order: Order = [],
-  o: { isOpening?: boolean; alwaysShown?: ReadonlySet<string>; unread?: string[]; terminals?: LiveTerminal[] } = {},
+  o: Pick<Parameters<typeof projectsPage>[2] & object, 'isOpening' | 'alwaysShown' | 'isMoreShown'> & {
+    unread?: string[]
+    terminals?: LiveTerminal[]
+  } = {},
 ) =>
   projectsPage(
     buildScopedView({
@@ -182,22 +185,24 @@ describe('projects-page', () => {
     expect(stepsLeftText(goalWith({ steps: [step('m3', 'to-come')] }), false)).toBe('Left: m3')
   })
 
-  test('keeps the rows past three behind one line, except one with an open reply', () => {
+  test('keeps the rows past three behind one line, except one with an open reply while that line is closed', () => {
     const asks = ['a', 'b', 'c', 'd', 'e'].map((id, i) => ask(id, 50 - i))
     const summaries = [session('Harbor', null, { repo: HARBOR, asks })]
     const first = goalIn(projectIn(pageOf(summaries).projects, 'harbor'), 'Harbor')
     const last = first.more.at(-1)
     if (!last) throw new Error('No row past the limit')
-    const typing = goalIn(
-      projectIn(pageOf(summaries, [], { alwaysShown: new Set([last.id]) }).projects, 'harbor'),
-      'Harbor',
-    )
+    const typingWhile = (isMoreShown: boolean) => {
+      const { projects } = pageOf(summaries, [], { alwaysShown: new Set([last.id]), isMoreShown: () => isMoreShown })
+      return goalIn(projectIn(projects, 'harbor'), 'Harbor')
+    }
+    const typing = typingWhile(false)
 
     expect([first.rows.map(wordOf), first.more.map(wordOf)]).toEqual([
       ['a', 'b', 'c'],
       ['d', 'e'],
     ])
     expect([typing.rows.map(wordOf), typing.more.map(wordOf)]).toEqual([['a', 'b', 'c', 'e'], ['d']])
+    expect(typingWhile(true).more.map(wordOf)).toEqual(['d', 'e'])
   })
 
   test('puts what stops a session first, then questions, then tasks, then PRs that need the person', () => {
