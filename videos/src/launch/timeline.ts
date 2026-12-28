@@ -29,42 +29,46 @@ export const LOOK_NAMES: Record<Look, string> = {
 export const appIcon = (look: Look) => `icons/${look}.png`
 
 /**
- * Each app's window still, in pixels, and where its inbox sits in it. `rows` runs from the left edge of the tabs to
- * the right edge of an open row, and from the top of the tabs, measured from the side-by-side takes. Beat 12 pushes
- * in from the whole window to the rows. The sizes are those of the takes' clips, and the stills in public/stills/ are
- * frames from them.
+ * Each app's window still, in pixels, and where its inbox sits in it. The sizes are those of the takes' clips, and
+ * the stills in public/stills/ are frames from them.
  */
-export const WINDOWS: Record<Look, { width: number; height: number; inbox: Rect; rows: Rect }> = {
+export const WINDOWS: Record<Look, { width: number; height: number; inbox: Rect }> = {
   herdr: {
     width: 2620,
     height: 1760,
     inbox: { x: 1496, y: 96, w: 1112, h: 1646 },
-    rows: { x: 1516, y: 190, w: 1072, h: 1400 },
   },
   terminal: {
     width: 2620,
     height: 2970,
     inbox: { x: 1446, y: 77, w: 1158, h: 2725 },
-    rows: { x: 1479, y: 134, w: 1105, h: 2600 },
   },
   desktop: {
     width: 2620,
     height: 2970,
     inbox: { x: 1415, y: 115, w: 1203, h: 2850 },
-    rows: { x: 1479, y: 156, w: 1049, h: 2800 },
   },
   codex: {
     width: 2620,
     height: 2970,
     inbox: { x: 1274, y: 117, w: 1344, h: 2848 },
-    rows: { x: 1294, y: 148, w: 1267, h: 2820 },
   },
   antigravity: {
     width: 2620,
     height: 2970,
     inbox: { x: 1292, y: 103, w: 1307, h: 2845 },
-    rows: { x: 1311, y: 133, w: 1231, h: 2540 },
   },
+}
+
+/**
+ * What beat 12 pushes in to, in each take's clip, in pixels: from the inbox pane's left edge, `w` wide, starting just
+ * above the inbox's own tabs. The app's bar above them stays out of the frame. Measured from the side-by-side takes.
+ */
+export const PANES: Record<ColumnLook, { x: number; w: number; tabsTop: number }> = {
+  terminal: { x: 1454, w: 1150, tabsTop: 134 },
+  desktop: { x: 1412, w: 1190, tabsTop: 156 },
+  codex: { x: 1271, w: 1338, tabsTop: 148 },
+  antigravity: { x: 1290, w: 1285, tabsTop: 133 },
 }
 
 /** A window's corner radius in a take's clip, in pixels. Outside it the clip holds the VM's desktop. */
@@ -152,10 +156,10 @@ export type Placed = Beat & { start: number }
  * one of these lines.
  */
 export const ROW_LINES: RowLines = [
-  { from: 89, to: 390, ys: [198, 288, 409, 529, 634, 738, 843] },
-  { from: 533, to: 854, ys: [216, 307, 416, 541, 646, 757, 871] },
-  { from: 1010, to: 1289, ys: [191, 277, 434, 505, 571, 664, 755] },
-  { from: 1494, to: 1776, ys: [191, 278, 436, 508, 573, 668, 760] },
+  { from: 80, to: 398, ys: [178, 274, 403, 531, 690, 787, 898] },
+  { from: 535, to: 840, ys: [187, 278, 383, 506, 716, 773, 885] },
+  { from: 999, to: 1250, ys: [167, 256, 314, 417, 557, 702, 796] },
+  { from: 1480, to: 1735, ys: [171, 263, 324, 431, 577, 727, 825] },
 ]
 
 /**

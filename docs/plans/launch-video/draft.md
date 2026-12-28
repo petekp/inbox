@@ -42,7 +42,7 @@ The tools are in `videos/record/`. The takes are in `videos/takes/launch/` and t
 
 ### After a new take
 
-- After any new beat 12 take, measure the rows' lines of text in the frame at 75.7 s and update `ROW_LINES` in `videos/src/launch/timeline.ts`, so each stream still starts on a line.
+- After any new beat 12 take, measure the rows' lines of text in the frame at 75.7 s and update `ROW_LINES` in `videos/src/launch/timeline.ts`, so each stream still starts on a line. Measure `PANES` there too: each pane's left edge, its width and the top of its tabs.
 
 ## Review of the second draft, 2026-10-15
 

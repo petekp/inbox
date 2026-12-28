@@ -63,14 +63,14 @@ Reasons for beat 7: viewers have never seen the inbox, and beats 1 to 6 already 
 
 ## The side-by-side beat
 
-Four columns, left to right: Claude Code in Ghostty, the Claude app, Codex in the ChatGPT app and Antigravity. A label above each column names its app, and stays there until the end card starts. All four show the same rows, and every click's result shows at the same moment in all four. Each window is about as wide as it is tall, so a column 480 px wide is filled with rows to the bottom of the frame.
+Four columns, left to right: Claude Code in Ghostty, the Claude app, Codex in the ChatGPT app and Antigravity. The app's plain name sits above each column, with no icon, and stays there until the end card starts. All four show the same rows, and every click's result shows at the same moment in all four. Each window is about as wide as it is tall, so a column 480 px wide is filled with rows to the bottom of the frame.
 
 Reason for this order: it moves from the most familiar host to the newest, and puts the two Claude apps next to each other, so the step from terminal to desktop reads as one product in two forms. Pete picked four columns from mocks when Antigravity joined.
 
 | Time in beat | Picture |
 | --- | --- |
 | 0–2 s | Herdr's window from beat 11 leaves to the left, and the four apps slide in together right behind it. Each window is whole, so the viewer recognizes each app by its chrome. |
-| 2–4 s | Each column pushes in to its inbox. The columns appear left to right, 0.3 s apart. |
+| 2–4 s | Each column pushes in to its inbox, starting just above the inbox's own tabs, so the app's bar is out of the frame. The columns push in left to right, 0.2 s apart, so all four are at rest, with their pointers showing, before the first click. |
 | 4.3–5.8 s | All four answer the same question at the same moment. The answered row folds to its title, "Sending: Pinch" and Cancel, and stays that way through the next clicks. In all four the next row opens. |
 | 5.8–7.2 s | A click on Finds in all four. It opens the same finding in each. |
 | 7.2–14 s | A click back on Asks at 7.2 s, a click on the same task at 8 s, and a click on Done at 8.9 s. The pointer then fades out in place. The caption comes in at 10 s, centered at the bottom. Undo drains in each, drawn the way that app draws it, and the task leaves. |

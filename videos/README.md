@@ -28,7 +28,7 @@ The videos so far:
 | File | What it draws or does |
 | --- | --- |
 | `Caption.tsx` | A caption that rises in word by word on a dark pill, and leaves 0.3 s before its beat ends. Under footage it sits in its own band. |
-| `AppLabel.tsx` | An app's icon and name, in the band above footage. |
+| `AppLabel.tsx` | An app's name, with its icon if given one, in the band above footage. |
 | `Pointer.tsx` | A macOS arrow that glides to each click and dips with a ring. |
 | `Footage.tsx` | Stretches of a recorded take, each dissolving into the next under a brief blur. |
 | `TerminalTake.tsx` | A terminal take from `record/term.py`, drawn cell by cell in the app's own colors. |

@@ -118,7 +118,7 @@ export function sideBySide(): SideBySideBeat {
     landAt: 1.23,
     pushInAt: 2,
     pushInLength: 1.4,
-    stagger: 0.3,
+    stagger: 0.2,
     states: {
       terminal: states('terminal'),
       desktop: states('desktop'),

@@ -13,16 +13,16 @@ import { continuing } from '../shared/terminal-time'
 import { END_CARD_LEAD, FPS, frames, HEIGHT, WIDTH } from '../shared/video'
 import { label, Picture } from './Picture'
 import { TAKE_INFO, toClip } from './SoloView'
-import { COLUMNS, takeClip, WINDOW_CORNER, WINDOWS } from './timeline'
+import { COLUMNS, LOOK_NAMES, PANES, takeClip, WINDOW_CORNER, WINDOWS } from './timeline'
 import type { Placed, SideBySideBeat, SoloBeat } from './timeline'
 
 /** The space around each window in beat 12's wide shot, as a share of the window's width. */
 const WIDE_MARGIN = 0.05
 
-/** The share of its column's width each app's rows fill once beat 12 has pushed in. */
-const ROWS_SHARE = 0.9
-/** The space above the tabs once beat 12 has pushed in, in pixels. */
-const ROWS_TOP = 36
+/** The space above the inbox's tabs once beat 12 has pushed in, in pixels. */
+const TABS_GAP = 10
+/** How far each column fades out at the frame's bottom, in pixels, so no line of text is cut in half there. */
+const BOTTOM_FADE = 72
 /** How far above its window an app's label sits in beat 12's wide shot, to the label's middle, in pixels. */
 const LABEL_GAP = 44
 /**
@@ -67,17 +67,10 @@ export function SideBySideView(props: {
         })
         const margin = window.width * WIDE_MARGIN
         const whole = { x: -margin, y: -margin, w: window.width + 2 * margin, h: window.height + 2 * margin }
-        // Each app's rows end at the same width, with the top of its tabs at the same height, so the four line up.
-        // A window that would end inside its column is drawn a little larger, so its bottom edge stays out of the frame.
-        const toBottom = window.height - WINDOW_CORNER - window.rows.y
-        const span = Math.min(window.rows.w / ROWS_SHARE, (toBottom * width) / (height - ROWS_TOP))
-        const rows = {
-          x: window.rows.x - (span - window.rows.w) / 2,
-          y: window.rows.y - (ROWS_TOP * span) / width,
-          w: span,
-          h: (span * height) / width,
-        }
-        const shown = between(whole, rows, progress)
+        // Each pane fills its column, with the top of its tabs at the same height, so the four line up.
+        const { x: left, w: across, tabsTop } = PANES[look]
+        const pane = { x: left, y: tabsTop - (TABS_GAP * across) / width, w: across, h: (across * height) / width }
+        const shown = between(whole, pane, progress)
         const { scale, x, y } = fit({ x: 0, y: 0, w: width, h: height }, shown)
         // As the end card starts, each column's rows dim, blur and sink back, left first, as its streams pull out.
         const fading = easeInOut((t - (beat.length - END_CARD_LEAD) - i * 0.12) / 0.6)
@@ -102,12 +95,22 @@ export function SideBySideView(props: {
             }}
           >
             <AppLabel
-              {...label(look)}
+              name={LOOK_NAMES[look]}
               left={i * width}
               width={width}
               middle={Math.max(BAND / 2, BAND + y - LABEL_GAP)}
             />
-            <div style={{ position: 'absolute', left: i * width, top: BAND, width, height, overflow: 'hidden' }}>
+            <div
+              style={{
+                position: 'absolute',
+                left: i * width,
+                top: BAND,
+                width,
+                height,
+                overflow: 'hidden',
+                maskImage: `linear-gradient(to top, transparent, black ${BOTTOM_FADE}px)`,
+              }}
+            >
               <div
                 style={{
                   position: 'absolute',
