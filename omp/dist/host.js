@@ -4597,6 +4597,7 @@ var helpVersionText = (version, isNextBuild) => `${HELP_COPY.version} ${versionL
 var UNDO_KEY = "u";
 var COLLAPSE_KEY = "z";
 var FOLD_ALL_KEY = "w";
+var HERE_KEY = ".";
 var PR_TAB_HELP_KEYS = [
   { keys: "g", does: "On PRs, rank the PRs again, once a ranked PR changed" },
   { keys: "m", does: "On PRs, clear the merged and closed PRs" }
@@ -4651,6 +4652,7 @@ function helpKeys(look) {
         { keys: "j k", does: "Select the next or previous row" },
         { keys: "\u21B5", does: "Open the session the selected row names" },
         { keys: "\u232B", does: "Go back to the page above" },
+        { keys: HERE_KEY, does: "On All sessions, open the inbox of the terminal you are in" },
         collapseKey,
         foldAllKey,
         undoKey,

@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-28T15:40:06.345Z. 1075055 characters follow.
+// Built at 2026-12-28T16:11:14.248Z. 1079323 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -1550,6 +1550,7 @@ var helpVersionText = (version, isNextBuild) => `${HELP_COPY.version} ${versionL
 var UNDO_KEY = "u";
 var COLLAPSE_KEY = "z";
 var FOLD_ALL_KEY = "w";
+var HERE_KEY = ".";
 var PR_TAB_HELP_KEYS = [
   { keys: "g", does: "On PRs, rank the PRs again, once a ranked PR changed" },
   { keys: "m", does: "On PRs, clear the merged and closed PRs" }
@@ -1604,6 +1605,7 @@ function helpKeys(look) {
         { keys: "j k", does: "Select the next or previous row" },
         { keys: "↵", does: "Open the session the selected row names" },
         { keys: "⌫", does: "Go back to the page above" },
+        { keys: HERE_KEY, does: "On All sessions, open the inbox of the terminal you are in" },
         collapseKey,
         foldAllKey,
         undoKey,
@@ -9595,7 +9597,7 @@ var styledWordsOf = (spans) => cutAtSpaces(spans).map(styledWord);
 // src/blocks.ts
 var button = (id, label, emphasis, does = { is: "nothing" }, hotkey = null) => ({ id, label, emphasis, isOut: false, hotkey, does });
 var GO_THERE = "Go there";
-var BACK_TO_ALL = "All";
+var LEVEL_ALL = "All";
 var sessionButtons = (id, key) => key ? [button(`${id} session`, GO_THERE, key.emphasis, { is: "focusTerminal" })] : [];
 function spansOf(text) {
   const spans = drawnSpans(text);
@@ -17255,6 +17257,8 @@ function keyMove(key, tabs, blocks, typing, isHelpShown = false, isBehind = () =
     return { is: "help" };
   if (key === "backspace")
     return { is: "back" };
+  if (key === HERE_KEY)
+    return { is: "here" };
   if (key === "left" || key === "right") {
     const tab = stepTab(tabs, key === "right" ? 1 : -1);
     return tab ? { is: "tab", tab } : null;
@@ -17424,7 +17428,9 @@ class KeyMoves {
     const isBehind = (blockId) => pane.steps.isBehind(blockId) || blockId === undefined && drawn.page.hasNewPress;
     const isOutOfView = (blockId) => pane.scroll?.isInView(blockId) === false;
     const move = keyMove(key, tabs, drawn.blocks, typing, isHelpShown, isBehind, isOutOfView);
-    if (move === null)
+    const { here } = (ahead ?? pane.pages).bar;
+    const hasNothingToDo = move === null || move.is === "here" && here === null;
+    if (hasNothingToDo)
       return false;
     cx.stop_propagation();
     const showSelected = () => {
@@ -17439,6 +17445,8 @@ class KeyMoves {
       toPage((pages) => pages.toggleHelp(cx));
     else if (move.is === "back")
       toPage((pages) => pages.back(cx));
+    else if (move.is === "here")
+      toPage((pages) => here && pages.openHere(here.key, cx));
     else if (move.is === "open")
       toPage((pages) => pages.open(move.key, cx, move.line));
     else if (move.is === "tab")
@@ -17763,19 +17771,26 @@ function keptPages(pages, recent, isListed) {
 }
 
 // src/nav-stack.ts
-var HOME = { base: "home", opened: [], isHelpShown: false, leftKey: null };
-var isShowable = (key, { tree, isUnreadable }) => {
-  const node = tree.byKey.get(key);
-  return node !== undefined && node.summary.state !== "ended" && !isUnreadable(key);
+var HOME = { at: "home", isHelpShown: false, leftKey: null };
+var isLive = (key, tree) => {
+  const state = tree.byKey.get(key)?.summary.state;
+  return state !== undefined && state !== "ended";
 };
-function homeKeys({ tree, followedKey }) {
-  if (followedKey === null)
-    return [];
-  return [...liveAncestorsOf(tree, followedKey).map((node) => node.summary.sessionKey), followedKey];
+var isShowable = (key, { tree, isUnreadable }) => isLive(key, tree) && !isUnreadable(key);
+var ancestorsOf = (key, tree) => liveAncestorsOf(tree, key).map((node) => node.summary.sessionKey);
+function topKeyOf({ at }, { followedKey }) {
+  if (at === "home")
+    return followedKey;
+  return at === "all" ? null : at.key;
 }
 function sessionsOf(stack, live) {
-  const keys = [...stack.base === "home" ? homeKeys(live) : [], ...stack.opened];
-  return keys.filter((key, at) => at === keys.length - 1 || keys.lastIndexOf(key) === at && isShowable(key, live));
+  const { at } = stack;
+  const top = topKeyOf(stack, live);
+  if (top === null)
+    return [];
+  const isEndedAfterOpen = typeof at === "object" && !isLive(top, live.tree);
+  const above = isEndedAfterOpen ? at.above : ancestorsOf(top, live.tree);
+  return [...above.filter((key) => isShowable(key, live)), top];
 }
 function pathOf2(stack, live) {
   const keys = sessionsOf(stack, live);
@@ -17787,34 +17802,27 @@ function pathOf2(stack, live) {
   ];
   return pages.length > 0 ? pages : [{ is: "none" }];
 }
-function settled(next, live) {
-  const isHome = JSON.stringify(pathOf2(next, live)) === JSON.stringify(pathOf2(HOME, live));
-  return isHome ? { ...HOME, leftKey: next.leftKey } : next;
-}
 function openSession(stack, key, live) {
-  if (sessionsOf(stack, live).at(-1) === key)
+  if (topKeyOf(stack, live) === key)
     return { ...stack, isHelpShown: false };
-  return settled({ ...stack, opened: [...stack.opened, key], isHelpShown: false, leftKey: null }, live);
+  return key === live.followedKey ? HOME : { ...HOME, at: { key, above: ancestorsOf(key, live.tree) } };
+}
+function goUpTo(stack, page, live) {
+  const leftKey = topKeyOf(stack, live);
+  const isUnderHelp = stack.isHelpShown && JSON.stringify(page) === JSON.stringify(pathOf2(stack, live).at(-1));
+  if (isUnderHelp)
+    return { ...stack, isHelpShown: false };
+  if (page.is === "session")
+    return { ...openSession(HOME, page.key, live), leftKey };
+  return { ...HOME, at: live.followedKey === null ? "home" : "all", leftKey };
 }
 function goBack(stack, live) {
-  if (stack.isHelpShown)
-    return { ...stack, isHelpShown: false };
-  const keys = sessionsOf(stack, live);
-  const leftKey = keys.at(-1);
-  if (leftKey === undefined || pathOf2(stack, live).length < 2)
-    return stack;
-  const rest = keys.slice(0, -1);
-  const homeAt = stack.base === "home" && live.followedKey !== null ? rest.indexOf(live.followedKey) : -1;
-  if (homeAt >= 0)
-    return { base: "home", opened: rest.slice(homeAt + 1), isHelpShown: false, leftKey };
-  return settled({ base: "all", opened: rest, isHelpShown: false, leftKey }, live);
+  const above = pathOf2(stack, live).at(stack.isHelpShown ? -1 : -2);
+  return above === undefined ? stack : goUpTo(stack, above, live);
 }
 var moved = (stack) => stack.leftKey === null ? stack : { ...stack, leftKey: null };
 var toggleHelp = (stack) => ({ ...stack, isHelpShown: !stack.isHelpShown });
-function followTerminal(stack, live) {
-  const isAllChosen = stack.base === "all" && sessionsOf(stack, live).length === 0;
-  return isAllChosen ? stack : HOME;
-}
+var followTerminal = (stack) => stack.at === "all" ? stack : HOME;
 
 // src/scope.ts
 function sessionsAt(provider, followedKey, now) {
@@ -18847,6 +18855,7 @@ class SessionPage {
 }
 
 // src/pane-pages.ts
+var HERE_BUTTON = "page-here";
 var EVERY_SESSION = { kind: "all" };
 
 class PanePages {
@@ -18885,10 +18894,12 @@ class PanePages {
     const { place } = this;
     this.sessions = sessionsAt(this.pane.scopes.provider, followedKey, now);
     if (isMoved)
-      this.stack = followTerminal(this.stack, this.sessions);
+      this.stack = followTerminal(this.stack);
+    if (isMoved && this.leftLine === HERE_BUTTON)
+      this.leftLine = null;
     const isLeavingAll = this.top.is === "all" && pathOf2(this.stack, this.sessions).at(-1)?.is !== "all";
     if (!isMoved && isLeavingAll && this.isReplyOpen)
-      this.stack = { ...this.stack, base: "all" };
+      this.stack = { ...this.stack, at: "all" };
     this.settle("follow", cx);
     if (this.place !== place)
       this.turn = null;
@@ -18947,14 +18958,18 @@ class PanePages {
   open(key, cx, line) {
     if (this.pane.scopes.provider.entryOf(key) === undefined)
       return;
+    const depth = this.path.length;
     this.pressedLine = line ?? null;
     this.stack = openSession(this.stack, key, this.sessions);
     this.settle("open", cx);
-    this.turn = "in";
+    this.turn = this.path.length < depth ? "back" : "in";
   }
-  back(cx) {
+  openHere(key, cx) {
+    this.open(key, cx, HERE_BUTTON);
+  }
+  back(cx, page) {
     this.pressedLine = null;
-    this.stack = goBack(this.stack, this.sessions);
+    this.stack = page ? goUpTo(this.stack, page, this.sessions) : goBack(this.stack, this.sessions);
     this.settle("back", cx);
     this.turn = "back";
   }
@@ -18970,15 +18985,19 @@ class PanePages {
   }
   cameFrom(blocks) {
     const { leftKey } = this.stack;
-    if (leftKey === null || this.top.is !== "all" || !this.list?.isOpening)
+    const isLeftInPlace = this.leftLine === HERE_BUTTON;
+    if (leftKey === null || isLeftInPlace || this.top.is !== "all" || !this.list?.isOpening)
       return null;
-    const above = liveAncestorsOf(this.sessions.tree, leftKey).map((node) => node.summary.sessionKey);
-    const keys = [...above, leftKey];
-    const pressed = blocks.find((b) => b.id === this.leftLine && ("opens" in b) && b.opens && keys.includes(b.opens));
+    const keys = [...this.aboveIn(leftKey), leftKey];
+    const isInLine = (key) => keys.includes(key) || this.aboveIn(key).includes(leftKey);
+    const pressed = blocks.find((b) => b.id === this.leftLine && ("opens" in b) && b.opens && isInLine(b.opens));
     if (pressed)
       return pressed.id;
     const shown = keys.map((key) => blocks.find((b) => ("opens" in b) && b.opens === key));
     return shown.findLast((b) => b !== undefined)?.id ?? null;
+  }
+  aboveIn(key) {
+    return liveAncestorsOf(this.sessions.tree, key).map((node) => node.summary.sessionKey);
   }
   pick(tab, cx) {
     const { page } = this;
@@ -19114,11 +19133,15 @@ class PanePages {
     return page.is === "session" ? sessionNameOf(this.sessions.tree, page.key) ?? ownName : ownName;
   }
   get bar() {
-    const { top, isHelpShown } = this;
-    const above = isHelpShown ? top : this.path.at(-2);
+    const { top, isHelpShown, sessions } = this;
+    const { followedKey } = sessions;
+    const above = isHelpShown ? this.path : this.path.slice(0, -1);
+    const isAtTerminal = this.pane.atTerminal.is === "session" && followedKey !== null && isShowable(followedKey, sessions);
+    const isHereShown = top.is === "all" && !isHelpShown && isAtTerminal;
     return {
       title: isHelpShown ? HELP_COPY.name : this.nameOf(top),
-      back: above ? { label: above.is === "all" ? BACK_TO_ALL : this.nameOf(above) } : null
+      above: above.map((page) => ({ page, label: page.is === "all" ? LEVEL_ALL : this.nameOf(page) })),
+      here: isHereShown ? { key: followedKey, label: this.nameOf({ is: "session", key: followedKey }) } : null
     };
   }
 }
@@ -20783,19 +20806,66 @@ var ownTabCells = (view, under, ui) => tabCells(view && withUnshownReplies(view,
 // src/paint-bar.ts
 import { div as div22 } from "gpui-kit";
 import { h_flex as h_flex10 } from "gpui-base";
-var BACK_MAX_W = 130;
+var HERE_MAX_W = 130;
+var LEVEL_MIN_W = 12 * SPACE_UNIT;
+var HERE_MIN_W = 8 * SPACE_UNIT;
+var LETTER_W = 7;
+var LEVEL_SHRINK = 1000;
+var MORE = "…";
 var helpIconEl = (t, isSelected) => h_flex10().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
-var barButtonEl = (id, onClick, { t }) => h_flex10().id(id).h(BUTTON_H).px(FILL_PAD_X_PT).ml(-FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onClick(cx));
-function backEl(back, onBack, p) {
-  const isBare = p.isNarrow && back.label !== BACK_TO_ALL;
-  return barButtonEl("back", onBack, p).flex_none().mr(EDGE).text_color(p.t.muted).accessibility_label(`Back to ${back.label}`).child(div22().flex_none().max_w(BACK_MAX_W).truncate().child(isBare ? "‹" : `‹ ${back.label}`));
+var fillButtonEl = (id, onClick, { t }) => h_flex10().id(id).h(BUTTON_H).px(FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onClick(cx));
+var barButtonEl = (id, onClick, p) => fillButtonEl(id, onClick, p).ml(-FILL_PAD_X_PT);
+var nameWidthOf = (name, least) => Math.min([...name].length * LETTER_W, least);
+function pathSteps({ above, title }, hasArrow, room) {
+  const fillW = 2 * FILL_PAD_X_PT;
+  const levelWidth = ({ label }) => fillW + nameWidthOf(label, LEVEL_MIN_W) + PAGE_ARROW_W;
+  const titleWidth = (least) => fillW + nameWidthOf(title, least) + (hasArrow ? SMALL_GAP + TERMINAL_ARROW + CONTROL_GAP : 0);
+  const all = above.filter(({ page }) => page.is === "all");
+  const between = above.filter(({ page }) => page.is !== "all");
+  const stepsWith = (left) => {
+    const lowestLeft = between[left - 1];
+    const more = lowestLeft ? [{ ...lowestLeft, isMore: true }] : [];
+    return [
+      ...all.map((level) => ({ ...level, isMore: false })),
+      ...more,
+      ...between.slice(left).map((level) => ({ ...level, isMore: false }))
+    ];
+  };
+  const isFit = (steps, leastTitle) => {
+    const widths = steps.map((step) => levelWidth({ label: step.isMore ? MORE : step.label }));
+    return widths.reduce((sum, w) => sum + w, titleWidth(leastTitle)) <= room;
+  };
+  const fitting = [...between.keys()].map(stepsWith).find((steps) => isFit(steps, MIN_TEXT_COLUMN_PT));
+  const shortest = stepsWith(between.length);
+  return fitting ?? (isFit(shortest, LEVEL_MIN_W) ? shortest : stepsWith(0).slice(0, all.length));
 }
+function isAllTitleWhole(title, hereLabel, room) {
+  const hereWidth = 2 * (CONTROL_GAP + FILL_PAD_X_PT) + nameWidthOf(hereLabel, HERE_MIN_W) + SMALL_GAP + PAGE_ARROW_W;
+  return FILL_PAD_X_PT + [...title].length * LETTER_W + hereWidth <= room;
+}
+function levelEl(step, isNearest, isFirst, onBack, p) {
+  const { page, label, isMore } = step;
+  const text = isMore ? MORE : label;
+  const isShort = isMore || page.is === "all" || nameWidthOf(label, LEVEL_MIN_W) < LEVEL_MIN_W;
+  const id = isNearest ? "back" : `back to ${page.is === "session" ? page.key : page.is}`;
+  return [
+    fillButtonEl(id, (cx) => onBack(page, cx), p).when(isFirst, (e) => e.ml(-FILL_PAD_X_PT)).when(isShort, (e) => e.flex_none()).when(!isShort, (e) => e.flex_shrink(LEVEL_SHRINK).min_w(2 * FILL_PAD_X_PT + LEVEL_MIN_W)).text_color(p.t.muted).accessibility_label(`Back to ${label}`).when(isMore, (e) => e.tooltip(label)).child(div22().min_w(0).truncate().child(text)),
+    pageArrowEl(p.t.muted)
+  ];
+}
+var hereEl = ({ key, label }, onHere, p) => fillButtonEl("page-here", (cx) => onHere(key, cx), p).min_w(0).mx(CONTROL_GAP).gap(SMALL_GAP).text_color(p.t.muted).accessibility_label(`Open ${label}, the inbox of this terminal`).child(div22().min_w(0).max_w(HERE_MAX_W).truncate().child(label)).child(pageArrowEl(p.t.muted));
 var nameEl = (name) => div22().id("page-title").min_w(0).truncate().font_semibold().child(name);
 var goThereEl = (name, onGo, p) => barButtonEl("go-there", onGo, p).relative().min_w(0).gap(SMALL_GAP).accessibility_label(`${name}, go to its terminal`).child(nameEl(name)).child(terminalArrowEl(p.t.muted)).child(h_flex10().id("go-there bright").absolute().top(0).bottom(0).left(0).right(0).pr(FILL_PAD_X_PT).items_center().justify_end().opacity(0).hover((s) => s.opacity(1)).child(terminalArrowEl(p.t.foreground)));
 function barEl(parts, p) {
-  const { bar, isHelpShown, onBack, onHelp, onGo } = parts;
+  const { bar, isHelpShown, onBack, onHelp, onGo, onHere } = parts;
   const { t } = p;
-  return h_flex10().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().children(bar.back ? [backEl(bar.back, onBack, p)] : []).child(h_flex10().flex_1().min_w(0).items_center().when(onGo !== null, (e) => e.mr(CONTROL_GAP)).child(onGo ? goThereEl(bar.title, onGo, p) : nameEl(bar.title))).child(h_flex10().id("help").flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).mr(-FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
+  const helpW = HELP_ICON + 2 * FILL_PAD_X_PT;
+  const room = p.tabRowRoom - helpW;
+  const steps = pathSteps(bar, onGo !== null, room);
+  const hasPath = steps.length > 0;
+  const isTitleWhole = bar.here === null || isAllTitleWhole(bar.title, bar.here.label, room);
+  const title = isTitleWhole ? bar.title : LEVEL_ALL;
+  return h_flex10().id("page-bar").flex_none().px(EDGE).py(CONTROL_GAP).items_center().children(steps.flatMap((step, at) => levelEl(step, at === steps.length - 1, at === 0, onBack, p))).child(h_flex10().min_w(0).items_center().when(hasPath, (e) => e.pl(FILL_PAD_X_PT)).when(bar.here !== null, (e) => e.flex_none()).when(onGo !== null, (e) => e.mr(CONTROL_GAP)).child(onGo ? goThereEl(title, onGo, p) : nameEl(title))).child(div22().flex_1()).children(bar.here ? [hereEl(bar.here, onHere, p)] : []).child(h_flex10().id("help").flex_none().h(BUTTON_H).px(FILL_PAD_X_PT).mr(-FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(HELP_COPY.name).when(isHelpShown, (e) => e.text_color(t.foreground)).when(!isHelpShown, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).on_click((_e, cx) => onHelp(cx)).child(helpIconEl(t, isHelpShown)));
 }
 
 // src/paint-screen.ts
@@ -22117,9 +22187,10 @@ function* workOutPage(host, env, cx, isShort) {
     bar: barEl({
       bar,
       isHelpShown,
-      onBack: (on) => host.movePage(place, (to) => to.back(inputCx(on)), inputCx(on)),
+      onBack: (page, on) => host.movePage(place, (to) => to.back(inputCx(on), page), inputCx(on)),
       onHelp: (on) => host.movePage(place, (to) => to.toggleHelp(inputCx(on)), inputCx(on)),
-      onGo: otherTerminal !== null && !isHelpShown ? () => host.focusTerminal(otherTerminal) : null
+      onGo: otherTerminal !== null && !isHelpShown ? () => host.focusTerminal(otherTerminal) : null,
+      onHere: (key, on) => host.movePage(place, (to) => to.openHere(key, inputCx(on)), inputCx(on))
     }, topPaint()),
     tabs,
     banners: bannersOf(inbox?.banners ?? [], refusal),
