@@ -20,6 +20,13 @@ export type RowCase = {
 export const baseIdOf = ({ kind, results }: Pick<RowCase, 'kind' | 'results'>): string =>
   kind === 'question' ? 'd12' : kind === 'finding' ? 'd23' : results ? 'd16' : 'd14'
 
+export function baseOf(c: Pick<RowCase, 'kind' | 'results'>, rows: RowView[]): RowView {
+  const base = rows.find(r => r.id === baseIdOf(c))
+  if (!base) throw new Error(`the demo has no row ${baseIdOf(c)}`)
+
+  return base
+}
+
 const BOTH = [false, true] as const
 const PLACES: FeedbackPlace[] = ['none', 'above', 'under']
 

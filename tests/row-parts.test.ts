@@ -7,7 +7,7 @@ import type { RowPart } from '../core/view/row-parts'
 import type { RowView } from '../core/view/rows'
 import { sessionView } from '../core/view/session-view'
 import { SETTLED_MS } from '../core/view/timing'
-import { baseIdOf, caseRow, rowCases } from './row-part-cases'
+import { baseIdOf, baseOf, caseRow, rowCases } from './row-part-cases'
 
 const NOW = 1_000_000
 
@@ -16,11 +16,7 @@ function casePartLists(): RowPart[][] {
   const bases: RowView[] = [...demo.needsYou.questions, ...demo.needsYou.tasks, ...demo.findings.rows]
 
   return rowCases().flatMap(c => {
-    const row = caseRow(
-      c,
-      bases.find(r => r.id === baseIdOf(c))!,
-      NOW,
-    )
+    const row = caseRow(c, baseOf(c, bases), NOW)
     const { options, answerRow, connector } = rowKeyPlan(row, false)
     const answers =
       connector === null

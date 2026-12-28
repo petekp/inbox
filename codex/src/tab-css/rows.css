@@ -275,6 +275,7 @@
    however many lines a label takes. It starts under the text over the first branch, and each part draws it down to the
    next. On the last branch the trunk stops at the buttons' top, and their wrapper draws it on to the arm. */
 .branch,
+.branches,
 .branch-field,
 .status-lines.on-trunk {
   --stroke: 1.5px;
@@ -293,6 +294,7 @@
   padding-left: var(--open-step);
 }
 .branch::before,
+.branches[data-end='false']::before,
 .branch-field::before,
 .status-lines.on-trunk::before {
   content: '';
@@ -303,7 +305,8 @@
   border-left: var(--stroke) solid var(--tree-line);
   pointer-events: none;
 }
-.branch[data-start='true']::before {
+.branch[data-start='true']::before,
+.branches[data-start='true']::before {
   top: var(--open-trunk-top);
 }
 .branch[data-end='true']::before {
@@ -335,6 +338,47 @@
   height: 50%;
   border-left: var(--stroke) solid var(--tree-line);
   pointer-events: none;
+}
+/* Buttons that wrap onto as many lines as they need. Each draws an arm to its own middle, out at the trunk, so the arms
+   of one line meet as one and no line goes without. */
+.branches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--control-gap);
+}
+.branched {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+/* With no `top`, a stroke sits at its button's middle, while `left` counts from the whole block. */
+.branched::before,
+.branches[data-end='true'] > .branched:last-child::after,
+.branches[data-end='true'] > .follow-ups > .branched:last-child::after {
+  content: '';
+  position: absolute;
+  left: var(--trunk-left);
+  pointer-events: none;
+}
+.branched::before {
+  width: calc(var(--open-arm-end) - var(--open-trunk) + var(--stroke) / 2);
+  border-top: var(--stroke) solid var(--tree-line);
+}
+/* The trunk ends at the last button's arm. It runs up from there past the block's top, where the block cuts it. */
+.branches[data-end='true'] {
+  --trunk-reach: 100vh;
+  clip-path: inset(0 -100vw -100vh);
+}
+.branches[data-end='true'][data-start='true'] {
+  clip-path: inset(var(--open-trunk-top) -100vw -100vh);
+}
+.branches[data-end='true'] > .branched:last-child::after,
+.branches[data-end='true'] > .follow-ups > .branched:last-child::after {
+  height: var(--trunk-reach);
+  margin-bottom: var(--trunk-reach);
+  border-left: var(--stroke) solid var(--tree-line);
 }
 /* The reply field grows by the line, so the last arm meets its first line, which is as tall as a button. */
 .branch-field {

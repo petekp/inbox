@@ -33,7 +33,7 @@ import { rowActions, stepLists } from './tab-list'
 import { NeedsYou, Findings } from './tab-groups'
 import { prClearKeys, prOrderKeys, Prs } from './tab-prs'
 import { StatusTab } from './tab-status'
-import { settleConnectors, watchConnectorWidths } from './tab-ask-tree'
+import { settleAnswers, watchAnswerWidths } from './tab-ask-tree'
 import { BannerStack, HelpPage, Status, TabBar, toggleDemo } from './tab-chrome'
 
 let isLoadingShown = false
@@ -127,9 +127,9 @@ function draw() {
   placeGoal()
   const app = () => <App lists={tabState.lastLists} prs={tabState.lastPrs} status={tabState.lastStatus} />
   render(app(), root)
-  if (settleConnectors(root)) render(app(), root)
+  if (settleAnswers(root)) render(app(), root)
   wakeForMoves()
-  watchConnectors()
+  watchAnswers()
   holdGoalSpace()
   animateDraw(before, step?.changed ?? new Set(), step?.drawnAt ?? Date.now())
   fadeGoalLabel(goalLabel)
@@ -156,7 +156,7 @@ function endPageSwitch() {
   root.getBoundingClientRect()
   document.documentElement.classList.remove('page-switching')
 }
-const watchConnectors = watchConnectorWidths(root, draw, instanceAbort.signal)
+const watchAnswers = watchAnswerWidths(root, draw, instanceAbort.signal)
 
 /** Notes the Status subject rows on screen now, while the tab shows the real Status, for the look under way. The demo's ids name sample rows. */
 function noteStatusInView() {

@@ -5,7 +5,9 @@ use ActionPill from "./action-button.contract"
 use Button, Row from "./model.contract"
 
 fn trunkLeft(): number = openTrunk() - 0.75
-fn buttonMiddle(compact: bool): number = compact ? 14 : 18
+fn armWidth(): number = openArmEnd() - openTrunk() + 0.75
+// Past the tallest connector and the widest page.
+fn clipReach(): number = 4000
 
 component RowActions
   props
@@ -19,6 +21,7 @@ component RowActions
     localActive: bool
     submittedKey: string
     isSendingRow: bool
+    fieldFollows: bool
     onChoose: action
     onLocal: action
     onSelection: action
@@ -28,17 +31,18 @@ component RowActions
   derive followUps = buttons.filter(button => not answerKeys.includes(button.key))
   derive firstFollowUpQuiet = match first(followUps) { case some(b) => b.emphasis == "quiet", case none => false }
   derive isStacked = item.kind != "task"
-  derive middle = buttonMiddle(compact)
   derive answerGap = controlGap()
-  derive followUpGap = answers.length == 0 ? (item.hasTree ? answerGap : 0) : item.source != "" ? 0 : isStacked ? 12 : controlGap()
+  derive followUpGap = item.source != "" ? 8 : answers.length == 0 ? (item.hasTree ? answerGap : 0) : isStacked ? 12 : answerGap
+  derive endsAtAnswers = followUps.length == 0 and not fieldFollows
+  derive endsAtFollowUps = item.hasTree and not fieldFollows
   view
     column gap=0
       if isStacked
         for option, oi in answers key=option.id
-          column position="relative" gap=4 align-items="start" padding-left=partStep("answer", item.hasTree) padding-top=(oi == 0 ? answerGap : 0) padding-bottom=(oi == answers.length - 1 ? 0 : 12)
-            Trunk(top=(oi == 0 ? openTrunkTop() : 0), bottom=(oi == answers.length - 1 and followUps.length == 0 ? middle : 0), fromTop=(oi == answers.length - 1 and followUps.length == 0 ? middle + (oi == 0 ? answerGap : 0) : 0))
-            Arms(count=1, above=(oi == 0 ? answerGap : 0), compact=compact)
-            PressGuard(answer=true)
+          column position="relative" gap=4 align-items="start" padding-left=partStep("answer", item.hasTree) padding-top=(oi == 0 ? answerGap : 12) clip-path=clipAbove(oi == answers.length - 1 and endsAtAnswers, oi == 0 ? openTrunkTop() : 0)
+            if oi < answers.length - 1 or not endsAtAnswers
+              Trunk(top=(oi == 0 ? openTrunkTop() : 0))
+            Branched(hasArm=true, isLast=(oi == answers.length - 1 and endsAtAnswers), answer=true)
               RowActionButton(isListGliding=isListGliding, a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
             if option.body.length > 0 or option.reason.length > 0
               column color="ink.supporting" padding-left=13 gap=2
@@ -47,47 +51,64 @@ component RowActions
                 if option.reason.length > 0
                   SelectableText(para=`reason-${option.id}`, parts=option.reason, onSelection=onSelection)
       else if answers.length > 0
-        column position="relative" padding-left=partStep("answers", item.hasTree) padding-top=answerGap
-          Trunk(top=openTrunkTop(), bottom=(followUps.length == 0 ? middle : 0), fromTop=0)
-          Arms(count=answers.length, above=answerGap, compact=compact)
+        column position="relative" padding-left=partStep("answers", item.hasTree) padding-top=answerGap clip-path=clipAbove(endsAtAnswers, openTrunkTop())
+          if not endsAtAnswers
+            Trunk(top=openTrunkTop())
           row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap()
-            for option in answers key=option.id
-              PressGuard(answer=false)
+            for option, oi in answers key=option.id
+              Branched(hasArm=true, isLast=(oi == answers.length - 1 and endsAtAnswers), answer=false)
                 RowActionButton(isListGliding=isListGliding, a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
       if item.source != ""
-        column position="relative" padding-left=partStep("from", item.hasTree) padding-top=(answers.length > 0 ? 12 : 0) padding-bottom=(followUps.length > 0 ? 8 : 0)
-          if item.hasTree and followUps.length > 0
-            Trunk(top=0, bottom=0, fromTop=0)
+        column position="relative" padding-left=partStep("from", item.hasTree) padding-top=(answers.length > 0 ? 12 : 0)
+          if item.hasTree and (followUps.length > 0 or fieldFollows)
+            Trunk(top=0)
           text item.source selectionchange=onSelection("source") color="ink.muted" line-clamp=1 text-overflow="ellipsis"
       if followUps.length > 0
-        column position="relative" padding-left=partStep("buttons", item.hasTree) padding-top=followUpGap
-          if item.hasTree
-            Trunk(top=(answers.length == 0 ? openTrunkTop() : 0), bottom=middle, fromTop=0)
-            Arms(count=followUps.length, above=followUpGap, compact=compact)
+        column position="relative" padding-left=partStep("buttons", item.hasTree) padding-top=followUpGap clip-path=clipAbove(endsAtFollowUps, answers.length == 0 ? openTrunkTop() : 0)
+          if item.hasTree and fieldFollows
+            Trunk(top=(answers.length == 0 ? openTrunkTop() : 0))
           row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap() margin-left=(firstFollowUpQuiet ? textPillInset(-1) : 0)
-            for a in followUps key=a.key
-              PressGuard(answer=false)
+            for a, ai in followUps key=a.key
+              Branched(hasArm=item.hasTree, isLast=(ai == followUps.length - 1 and endsAtFollowUps), answer=false)
                 RowActionButton(isListGliding=isListGliding, a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
 
-// The connector's trunk, from `top` down to `bottom` above the end of its part, or to `fromTop` when that is given.
+// Cuts the last part's trunk, which runs up from its last button, at `top` and nowhere else.
+fn clipAbove(isEnd: bool, top: number): string = isEnd ? `path('M ${-clipReach()} ${top} L ${clipReach()} ${top} L ${clipReach()} ${clipReach()} L ${-clipReach()} ${clipReach()} Z')` : "none"
+
+// The connector's trunk, from `top` to the end of its part.
 component Trunk
   props
     top: number
-    bottom: number
-    fromTop: number
   view
-    box position="absolute" left=trunkLeft() top=top height=(fromTop > 0 ? `${fromTop - top}px` : `calc(100% - ${top + bottom}px)`) border-left="1.5px solid tree.row"
+    box position="absolute" left=trunkLeft() top=top bottom=0 border-left="1.5px solid tree.row"
 
-// An arm to the middle of each line of buttons, one line tall each. A box as tall as the lines clips the arms past the last.
-component Arms
+// A button with an arm to its own middle, however many lines its label takes. The strokes give no `top`, so they sit at
+// the button's middle, while `left` counts from the part around the buttons. The arms of buttons on one line meet as one.
+component Branched
   props
-    count: number
-    above: number
-    compact: bool
+    hasArm: bool
+    isLast: bool
+    answer: bool
+  slot
   view
-    box position="absolute" left=trunkLeft() top=above bottom=0 width=(openArmEnd() - openTrunk() + 0.75) overflow="hidden"
-      for n in range(count) key=n
-        box position="absolute" left=0 right=0 top=(buttonMiddle(compact) - 0.75 + n * (2 * buttonMiddle(compact) + controlGap())) border-top="1.5px solid tree.row"
+    row appearance="none" align-items="center" min-width=0 max-width="100%"
+      if hasArm
+        box position="absolute" left=trunkLeft() width=armWidth() border-top="1.5px solid tree.row"
+      if isLast
+        box position="absolute" left=trunkLeft() height=clipReach() margin-bottom=clipReach() border-left="1.5px solid tree.row"
+      PressGuard(answer=answer)
+        children
+
+// The connector's end at a reply field `above` under the buttons. A hidden line as tall as the field's first puts the arm
+// at its middle at any text size.
+component FieldBranch
+  props
+    above: number
+  view
+    row position="absolute" left=0 top=above padding="9px 0" aria-hidden=true pointer-events="none"
+      text "0" opacity=0
+      box position="absolute" left=trunkLeft() top=-above bottom="50%" border-left="1.5px solid tree.row"
+      box position="absolute" left=trunkLeft() top="calc(50% - 0.75px)" width=armWidth() border-top="1.5px solid tree.row"
 
 component RowActionButton
   props

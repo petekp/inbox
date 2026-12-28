@@ -363,7 +363,6 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
       {isDialog ? null : trunk && !isTyping ? (
         <div class="actions connected">
           <BranchLines
-            rowId={row.id}
             keys={keys}
             more={more}
             above={actionsAbove}

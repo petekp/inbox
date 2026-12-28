@@ -3,7 +3,7 @@ import { answersFitLine } from '../../core/view/action-plan'
 import type { AnswerRow } from '../../core/view/action-plan'
 import type { Connector, RowPart } from '../../core/view/row-parts'
 import type { RowView } from '../../core/view/rows'
-import { Branch, BranchLines, branchGroups, controlGap, settleBranchLines, widthsOf } from './tab-branches'
+import { Branch, BranchLines } from './tab-branches'
 import { partAttrs } from './tab-part-gap'
 import type { Key, Row } from './tab-state'
 
@@ -28,6 +28,12 @@ const ANSWERS_ATTRIBUTE = 'data-answers'
 /** Whether each row's answers last fit one line, by row id. A row not yet measured draws them side by side. */
 let wrappedAnswers = new Set<string>()
 
+const widthsOf = (el: HTMLElement, selector: string): number[] =>
+  Array.from(el.querySelectorAll<HTMLElement>(selector), b => b.getBoundingClientRect().width)
+
+/** The space between two buttons on a line under `el`. */
+const controlGap = (el: HTMLElement): number => parseFloat(getComputedStyle(el).getPropertyValue('--control-gap')) || 0
+
 /** Whether the answers' buttons, as drawn in `tree`, fit side by side on one line of it. */
 function fitsOneLine(tree: HTMLElement): boolean {
   const line = tree.querySelector<HTMLElement>('.branch')
@@ -37,7 +43,11 @@ function fitsOneLine(tree: HTMLElement): boolean {
 
 const answerTrees = (root: HTMLElement) => root.querySelectorAll<HTMLElement>(`[${ANSWERS_ATTRIBUTE}]`)
 
-function settleAnswers(root: HTMLElement): boolean {
+/**
+ * Measures the answers of every tree under `root` that may draw them side by side, in the form they are drawn in now.
+ * True when a row's form changed, so the caller draws again before it measures the rows for their glides.
+ */
+export function settleAnswers(root: HTMLElement): boolean {
   let isChanged = false
   const wrapped = new Set<string>()
   for (const tree of answerTrees(root)) {
@@ -53,29 +63,17 @@ function settleAnswers(root: HTMLElement): boolean {
 }
 
 /**
- * Measures the buttons of every connector under `root`, in the form they are drawn in now: whether a question's answers
- * fit one line, and the lines the other buttons take. True when a row's form changed, so the caller draws again before it
- * measures the rows for their glides.
+ * Calls `redraw` in the next frame when a tree's width changes its answers' form, as a window resize does. A redraw
+ * inside the observer's callback would resize the trees it observes, which the browser reports as a ResizeObserver loop
+ * error. Returns the call that watches the trees drawn now, which each draw makes.
  */
-export function settleConnectors(root: HTMLElement): boolean {
-  const areAnswersChanged = settleAnswers(root)
-  const areLinesChanged = settleBranchLines(root)
-
-  return areAnswersChanged || areLinesChanged
-}
-
-/**
- * Calls `redraw` in the next frame when a connector's width changes its buttons' form, as a window resize does. A redraw
- * inside the observer's callback would resize the rows it observes, which the browser reports as a ResizeObserver loop
- * error. Returns the call that watches the connectors drawn now, which each draw makes.
- */
-export function watchConnectorWidths(root: HTMLElement, redraw: () => void, signal: AbortSignal): () => void {
+export function watchAnswerWidths(root: HTMLElement, redraw: () => void, signal: AbortSignal): () => void {
   let frame: number | null = null
   const observer = new ResizeObserver(() => {
     if (frame !== null || signal.aborted) return
     frame = requestAnimationFrame(() => {
       frame = null
-      if (!signal.aborted && settleConnectors(root)) redraw()
+      if (!signal.aborted && settleAnswers(root)) redraw()
     })
   })
   signal.addEventListener('abort', () => {
@@ -85,14 +83,14 @@ export function watchConnectorWidths(root: HTMLElement, redraw: () => void, sign
 
   return () => {
     observer.disconnect()
-    for (const el of [...answerTrees(root), ...branchGroups(root)]) observer.observe(el)
+    for (const tree of answerTrees(root)) observer.observe(tree)
   }
 }
 
 /**
  * A question's answers, the first branches of its connector. When `answerRow` lets them, and their buttons last fit one
  * line of the tree, they share one branch with the recommendation's reason under them. Otherwise each answer is its own
- * branch with its note under it. `settleConnectors` measures them.
+ * branch with its note under it. `settleAnswers` measures them.
  */
 function Answers({ rowId, options, answerRow, above, isEnd }: AnswersProps) {
   if (isSideBySide(rowId, answerRow))
@@ -189,7 +187,6 @@ export function askTree(
         ) : null}
         {drawn === 'results' ? (
           <BranchLines
-            rowId={r.id}
             keys={options}
             more={[]}
             above={textEnd}
