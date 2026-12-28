@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { acknowledgedReceipt } from '../bridge/receipt-outcome'
+import { acknowledgedReceipt, commandReceiptState } from '../bridge/receipt-outcome'
 import type { PreparedReceipt } from '../bridge/receipt-store'
 
 const sent = (press: PreparedReceipt['press'] & { id: string }, text: string): PreparedReceipt => ({
@@ -18,4 +18,12 @@ test('a press its host refused for a row that changed ends refused with the host
       state: 'refused',
       error: why,
     })
+})
+
+test('a press its host is still running reads as sent, and as unconfirmed once it has run too long', () => {
+  const running = { state: 'attempting' as const, delivered: false, pendingDelivery: false }
+
+  expect(commandReceiptState(running, 30_000)).toBe('submitted')
+  expect(commandReceiptState(running, 60_000)).toBe('unconfirmed')
+  expect(commandReceiptState({ ...running, state: 'uncertain' }, 0)).toBe('unconfirmed')
 })
