@@ -273,6 +273,8 @@ shape Draft
 fn hasText(d: Draft): bool = d.text.trim() != ""
 fn firstId(rows: Row[]): string = match first(rows) { case some(r) => r.id, case none => "" }
 fn draftFor(drafts: Draft[], id: string): Draft = match first(drafts.filter(d => d.id == id)) { case some(d) => d, case none => Draft(revision=0, id="", row="", session="", title="", key="", version="", start="", text="") }
+// The id of the field a reply is typed in: apart is above the rows, and otherwise it is in its own row.
+fn replyFieldId(isApart: bool, tab: string): string = `reply-${isApart ? "apart" : "row"}-${tab}`
 fn rowVersionOf(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => r.version, case none => "" }
 fn rowTitleOf(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => r.title, case none => "" }
 fn replyAction(rows: Row[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => match first(r.actions.filter(a => a.input)) { case some(a) => a.key, case none => "" }, case none => "" }

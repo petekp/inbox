@@ -1,4 +1,4 @@
-use isUndoAction, terminalReceipt, hasOpenRow, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, rowVersionOf from "./model.contract"
+use isUndoAction, terminalReceipt, hasOpenRow, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf from "./model.contract"
 use showsGoalBar from "./motion.contract"
 
 members App
@@ -47,7 +47,7 @@ members App
       apartReply = replyId
   action noteFocus(field: string)
     focusedField = field
-  derive replyField = `reply-${replyIsDetached or replyIsGoal ? "apart" : "row"}-${nav.tab}`
+  derive replyField = replyFieldId(replyIsDetached or replyIsGoal, nav.tab)
   derive isFocusLeftBehind = replyVisible and not replyIsGoal and focusedField.startsWith("reply-") and focusedField != replyField
   task replyFieldMoved when isFocusLeftBehind
     after(1, followReplyField)
@@ -148,6 +148,9 @@ members App
       apartReply = ""
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=id, collapsed=activePlace.collapsed.filter(x => x != row), asksExpanded=nav.tab == "asks" ? row : activePlace.asksExpanded, findsExpanded=nav.tab == "findings" ? row : activePlace.findsExpanded)])
       navigationRevision = navigationRevision + 1
+      // `autofocus` skips the field while a row or the box around a button has the focus, and Safari on iPhone shows the
+      // keyboard only for a focus asked for during the tap.
+      focus(replyFieldId(false, nav.tab))
     else if not disconnected and not inbox.readOnly
       receiptId = ""
       submittedDraft = ""
