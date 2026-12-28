@@ -6,7 +6,7 @@ The inbox of your coding agent, drawn in a Herdr pane beside its terminal. It li
 
 ## Before you add it
 
-The mod only draws. The inbox itself runs inside Claude Code, Codex, omp or agy and writes the session the mod reads. Install the inbox in one of them first, as the [README](../README.md#install) describes. Without it, the pane says there is no inbox in the terminal.
+The mod only draws. The inbox itself runs inside Claude Code, Codex, omp or agy and writes the session the mod reads. [Install the inbox](../docs/guide.md#install) in one of them first. Without it, the pane says there is no inbox in the terminal.
 
 The mod reads and writes files and runs two programs, on the computer where the agent's host runs:
 

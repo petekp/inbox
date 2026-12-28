@@ -44,8 +44,8 @@ No agy run has been measured.
 ## Models in omp
 
 In omp, the inbox tries your `@inbox` role, then the newest Sonnet, then your
-`@smol` role. The README's [omp section](../README.md#omp) shows how to set
-`@inbox`.
+`@smol` role. The [omp setup instructions](guide.md#omp-model) show how to
+set `@inbox`.
 
 If `@inbox` is unset, or names a model omp cannot use, such as an unknown model
 or one you are not signed in to, the inbox uses the next choice. The panel's
