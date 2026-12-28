@@ -170,7 +170,7 @@ test('a refused reply shows its error on the row and reopens its field when the 
 
 test('a refused reply leaves its field closed once the person pressed something after it, in the same millisecond too', () => {
   const run = sent()
-  const answer = { action: 'answer', id: 'i1', option: 'Yes' } as const
+  const answer = { action: 'answer', id: 'i2', option: 'Yes' } as const
   const pressed = send(run.ui, S, { type: 'press', press: answer, by: 'click' }, T0 + 30)
   const refused = send(pressed.ui, S, { type: 'press-settled', pressId: 1, outcome: REFUSED }, T0 + 30)
   expect(refused.ui.typing).toBe(null)
