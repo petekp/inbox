@@ -18,10 +18,10 @@ export type PaneContext = Omit<Context, 'spawn' | 'timer'> & {
 }
 
 /** `ask` runs at each `notify()` of this context, and `askLater` at those of what it starts. */
-export function paneContext(cx: Context, ask: () => void, askLater = ask): PaneContext {
+export function paneContext(cx: Context | PaneContext, ask: () => void, askLater = ask): PaneContext {
   const later =
     <T>(run: (own: PaneContext) => T) =>
-    (own: Context): T =>
+    (own: Context | PaneContext): T =>
       run(paneContext(own, askLater))
   const { timer } = cx
   const spawn: PaneContext['spawn'] = body => cx.spawn(later(body))

@@ -95,7 +95,8 @@ var linkCopy = (url, name) => isLoopbackLink(url) || !/^https?:\/\//i.test(url) 
 
 // ../core/domain/option-previews.ts
 var OPEN_PREVIEWS_LABEL = "Open previews";
-var previewsLabel = (there) => there === null || there.canOpenFiles ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
+var canOpenPreviews = (there) => there === null || there.canOpenFiles === true;
+var previewsLabel = (there) => canOpenPreviews(there) ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
 function previewEffects(item, there = null) {
   if (!item.previewPage) return [];
   return there === null || there.canOpenFiles ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
@@ -157,14 +158,28 @@ function withDrawableText(value, isKept) {
   }
   return drawn ?? value;
 }
-function sliceHead(text3, max) {
-  if (max <= 0) return "";
-  let end = Math.min(text3.length, max);
-  if (end < text3.length) {
-    const code = text3.charCodeAt(end - 1);
-    if (code >= 55296 && code <= 56319) end -= 1;
+function startsCharacter(text3, at2) {
+  const code = text3.charCodeAt(at2);
+  return code >= 32 && code <= 126;
+}
+function characterEdges(text3, at2) {
+  if (at2 <= 0) return { before: 0, after: 0 };
+  if (at2 >= text3.length) return { before: text3.length, after: text3.length };
+  if (startsCharacter(text3, at2)) return { before: at2, after: at2 };
+  let start = at2;
+  while (start > 0 && !startsCharacter(text3, start)) start -= 1;
+  let end = at2;
+  while (end < text3.length && !startsCharacter(text3, end)) end += 1;
+  let edge = start;
+  for (const character of graphemesOf(text3.slice(start, end))) {
+    const next = edge + character.length;
+    if (next > at2) return { before: edge, after: edge === at2 ? at2 : next };
+    edge = next;
   }
-  return text3.slice(0, end);
+  return { before: edge, after: edge };
+}
+function sliceHead(text3, max) {
+  return text3.slice(0, characterEdges(text3, max).before);
 }
 function clip(text3, max) {
   return text3.length <= max ? text3 : sliceHead(text3, max) + " \u2026[cut]";
@@ -577,11 +592,11 @@ function recommendedOption(options, rec) {
   if (!rec) return null;
   const exact = options.find((option) => option === rec) ?? options.find((option) => folded(option) === folded(rec));
   if (exact !== void 0) return exact;
-  const named = new Set(words2(rec));
+  const named2 = new Set(words2(rec));
   let best = null;
   for (const option of options) {
     const w = words2(option);
-    if (w.length > words2(best ?? "").length && w.every((x) => named.has(x))) best = option;
+    if (w.length > words2(best ?? "").length && w.every((x) => named2.has(x))) best = option;
   }
   const label = (text3) => text3.match(/^\s*\(?([a-z]|\d{1,2})\s*[:.)]/i)?.[1]?.toLowerCase();
   const byLabel = /^\s*(?:option\s+)?([a-z]|\d{1,2})\s*[.!]?\s*$/i.exec(rec)?.[1]?.toLowerCase();
@@ -807,25 +822,25 @@ function mentionedPrs(text3, known, repo) {
   });
   const repoForge = repo ? forgeOfRepo(repo) : null;
   let lastEnd = -1;
-  const named = [];
+  const named2 = [];
   for (const m of [...links, ...github, ...gitlab].toSorted((a, b) => a.at - b.at)) {
     const isListed = lastEnd >= 0 && LIST_JOIN.test(text3.slice(lastEnd, m.at));
     const isPrWord = PR_WORD_BEFORE[m.forge].test(text3.slice(0, m.at)) || isListed;
     const isLinked = linked.has(`${m.forge}:${m.number}`);
     const isInRepo = isPrWord && repo !== null && repoForge === m.forge && !hasTwinIn(onForge(m.forge), m.number);
     const ref = !m.isBare ? m.ref : isLinked ? null : tracked(m.number, m.forge) ?? (isInRepo && repo ? refOf(repo, m.number) : null);
-    if (ref) named.push({ ref, isBare: m.isBare });
+    if (ref) named2.push({ ref, isBare: m.isBare });
     if (ref || isLinked) lastEnd = m.end;
   }
-  return named;
+  return named2;
 }
 function gitlabProjectOf(path, known, repo) {
   const host = gitlabHostOf(path, known, repo);
   if (host) return `${host}/${path}`;
   const [first = "", ...rest] = path.split("/");
   const isProjectPath = rest.length > 1;
-  const named = isProjectPath ? gitlabHostsIn(known, repo).find((h) => glabHostname(h) === first.toLowerCase()) : void 0;
-  return named ? `${named}/${rest.join("/")}` : null;
+  const named2 = isProjectPath ? gitlabHostsIn(known, repo).find((h) => glabHostname(h) === first.toLowerCase()) : void 0;
+  return named2 ? `${named2}/${rest.join("/")}` : null;
 }
 function gitlabHostsIn(known, repo) {
   const repos = [...repo ? [repo] : [], ...known.map((ref) => splitRef(ref).repo)];
@@ -896,7 +911,7 @@ function prSteps(item, { tracked, repo }) {
     const linked = h.kind === "link" ? linkRef(h.url) : null;
     return h.kind === "link" && (h.url === url || linked !== null && isSameRef(linked, ref));
   });
-  const named = namedPrs(
+  const named2 = namedPrs(
     [item.ask, item.context ?? "", item.instructions ?? ""].join("\n"),
     [...urls.keys()],
     repo
@@ -904,14 +919,14 @@ function prSteps(item, { tracked, repo }) {
     const url = prPageOf(urls.get(ref), ref);
     return isLinked(ref, url) ? [] : [{ ref, url }];
   });
-  const links = named.map(({ ref, url }) => ({
+  const links = named2.map(({ ref, url }) => ({
     kind: "link",
     url,
     name: prLinkName(ref, urls.has(ref), repo)
   }));
   const [only] = links;
   if (!only) return [];
-  const isAllTracked = named.every(({ ref }) => urls.has(ref));
+  const isAllTracked = named2.every(({ ref }) => urls.has(ref));
   const label = links.length === 1 ? helpLabel(only) : isAllTracked ? `Open ${links.length} PRs` : clipLabel(`Open ${links.map((l) => l.name).join(", ")}`, COMMAND_LABEL_CHARS);
   return [{ label, step: links }];
 }
@@ -1297,6 +1312,9 @@ function isHeldHandoff(last) {
 function isPrRowId(id) {
   return id.startsWith("pr:") || id.includes(" ");
 }
+
+// ../core/view/marks.ts
+var NO_BREAK_SPACE = String.fromCharCode(160);
 
 // ../core/view/timing.ts
 var SETTLED_MS = 5120;
@@ -2134,7 +2152,8 @@ function delegateRoute(delegate) {
 }
 var DELEGATE_LINE_START = "This is a delegate session:";
 function delegateLine(delegate) {
-  return `${DELEGATE_LINE_START} record only findings, and send questions and tasks to ${delegateRoute(delegate)}. When that session relays the user's answer to an open item, close the item with that answer.`;
+  const [route, parent] = delegate.brief ? [`put questions and tasks where your brief, ${delegate.brief}, says`, "the session that started this one"] : [`send questions and tasks to ${delegateRoute(delegate)}`, "that session"];
+  return `${DELEGATE_LINE_START} record only findings, and ${route}. When ${parent} relays the user's answer to an open item, close the item with that answer.`;
 }
 function inboxText(host, ledger, isOpen2, delegate = null) {
   return [
@@ -2199,6 +2218,12 @@ function unsentAnswers(closed, lastActions) {
 function isUnconfirmedSendRunning(last, sent) {
   const { delivery } = last;
   return delivery?.state === "unconfirmed" && sent.some((x) => x.deliveryId === delivery.id && x.phase === "attempting");
+}
+function isMessageOnItsWay(last, { sent, presence }) {
+  const state = last.delivery?.state;
+  if (state === "queued") return presence.isTurnRunning || isAwaitingReply(last, presence);
+  if (state === "unconfirmed") return isUnconfirmedSendRunning(last, sent) || isAwaitingReply(last, presence);
+  return state === "held";
 }
 function answersInFlight(closed, sends) {
   const unsent = unsentAnswers(closed, sends.lastActions);
@@ -2553,6 +2578,8 @@ var ROW_COPY = {
   /** Added to a held row's closed line, so a collapsed held row says its draft waits. */
   draftKept: "Your draft is kept",
   clickField: "Click the field to type",
+  /** Says why keys do nothing once the open field went while the person typed in it. */
+  fieldLost: "Your reply field closed. Press esc to use the keys.",
   relevantFile: "Relevant file: ",
   allOptions: (count) => `All ${count} options`,
   undo: "Undo"
@@ -2642,8 +2669,8 @@ function threadSentIn(lastActions) {
 // ../core/view/saved-check-keys.ts
 function savedCheckKey(checks, name) {
   if (checks.some((c) => checkKey(c) === name)) return name;
-  const named = checks.filter((c) => c.name === name);
-  return named.length === 1 ? checkKey(named[0]) : name;
+  const named2 = checks.filter((c) => c.name === name);
+  return named2.length === 1 ? checkKey(named2[0]) : name;
 }
 var CHECK_ROW_ID = /^(\S+) check (.+)$/;
 function savedRowId(id, views) {
@@ -2878,10 +2905,7 @@ var SESSION_LABEL = "inbox.session";
 var PANEL_LABEL = "inbox.panel";
 var HOME_LABEL = "inbox.home";
 
-// ../core/domain/session-tree.ts
-function sessionKeyOf(provider, host, sessionId) {
-  return `${provider}:${host}:${sessionId}`;
-}
+// ../core/domain/session-role.ts
 function normalizeSessionRole(raw) {
   const role = raw?.trim();
   if (role === "meta-coordinator") return "coordinator";
@@ -2931,11 +2955,11 @@ function reportedApp(t) {
   return typeof report?.app === "string" ? report.app : null;
 }
 function sessionParent(claims, find, domainCoordinator, self) {
-  const named = [
+  const named2 = [
     ...claims.labels.map((ref) => [ref, "label"]),
     ...claims.herdr === null ? [] : [[claims.herdr, "herdr"]]
   ];
-  for (const [ref, from] of named) {
+  for (const [ref, from] of named2) {
     const key = find(ref, from === "herdr" ? "herdr" : "label");
     if (key !== null && key !== self) return { key, from };
   }
@@ -3006,18 +3030,18 @@ function parentsIn(listed, own, elsewhere = /* @__PURE__ */ new Set()) {
       return role === "coordinator" && domain !== null && isAgentRunning(terminal) ? [{ key: address, machine: machineOfAddress(address), domain }] : [];
     })
   );
-  return (t) => {
+  return (t, claims = parentClaims(t)) => {
     if (typeof t.address !== "string") return null;
     const machine = machineOfAddress(t.address);
-    const claims = parentClaims(t);
+    const herdrParent = parentClaims(t).herdr;
     const find = (ref, from) => {
-      const addresses = from === "label" ? addressesOf(ref, machine === "local" ? null : machine, claims.herdr) : [ref];
+      const addresses = from === "label" ? addressesOf(ref, machine === "local" ? null : machine, herdrParent) : [ref];
       const byAddress = addresses.find((a) => elsewhere.has(a) || sessions.some((s) => s.address === a));
       if (byAddress) return byAddress;
       const parts = ref.split(":");
       const sessionId = parts.length >= 3 ? parts.slice(2).join(":") : ref;
-      const named = sessions.filter((s) => s.sessionId === sessionId);
-      return named.length === 1 ? named[0]?.address ?? null : null;
+      const named2 = sessions.filter((s) => s.sessionId === sessionId);
+      return named2.length === 1 ? named2[0]?.address ?? null : null;
     };
     return sessionParent(claims, find, (d) => domainCoordinator(d, machine), t.address)?.key ?? null;
   };
@@ -3028,18 +3052,18 @@ async function readDelegateSession(target, run2) {
   const listed = await terminalList(run2, target.hc, target.terminal);
   const own = listed?.find((t) => t.address === target.terminal);
   if (!listed || !own) return DELEGATE_UNREAD;
-  const claims = parentClaims(own);
+  const { herdr, ...labelled } = parentClaims(own);
+  const starter = parentClaims(listed.find((t) => t.address === herdr));
+  const isStartedByDomain = labelled.domain !== null && starter.role === "coordinator" && starter.domain === labelled.domain;
+  const claims = { ...labelled, herdr: isStartedByDomain ? herdr : null };
   if (!isDelegateClaims(claims)) return null;
-  const refs = [...claims.labels.flatMap((ref) => addressesOf(ref, null, claims.herdr)), claims.herdr];
-  const unlisted = [
-    ...new Set(
-      refs.filter((ref) => ref?.includes("/") === true && !listed.some((t) => t.address === ref))
-    )
-  ];
+  const refs = claims.labels.flatMap((ref) => addressesOf(ref, null, herdr));
+  const unlisted = [...new Set(refs.filter((ref) => ref.includes("/") && !listed.some((t) => t.address === ref)))];
   const reads = await Promise.all(unlisted.map(async (ref) => ({ ref, runs: await runsSession(run2, target.hc, ref) })));
   const running = new Set(reads.filter((r) => r.runs === true).map((r) => r.ref));
-  const parent = parentsIn(listed, target.terminal, running)(own);
-  if (parent !== null) return { parent };
+  const parent = parentsIn(listed, target.terminal, running)(own, claims);
+  const brief = textOf(own.labels["fleet.brief"])?.replace(new RegExp("\\p{Cc}+", "gu"), " ");
+  if (parent !== null) return brief ? { parent, brief } : { parent };
   return reads.some((r) => r.runs === null) ? DELEGATE_UNREAD : null;
 }
 async function runsSession(run2, hcs, address) {
@@ -3085,6 +3109,257 @@ function childAgents(listed, own, isRunning2) {
   return agents;
 }
 
+// ../core/domain/permission-text.ts
+var COMMAND_CHARS = 100;
+var DESCRIPTION_CHARS = 80;
+var TITLE_CHARS = 160;
+var QUOTE_CHARS = 40;
+var oneLine = (text3) => text3.replace(/\s+/g, " ").trim();
+function toolInput(input) {
+  const raw = (key) => typeof input[key] === "string" ? input[key] : "";
+  const text3 = (key) => clipLabel(oneLine(raw(key)), DESCRIPTION_CHARS);
+  return {
+    raw,
+    text: text3,
+    file: (key) => baseName(text3(key)),
+    list: (key) => Array.isArray(input[key]) ? input[key] : [],
+    object: (key) => ({ ...input[key] }),
+    is: (key, otherwise = false) => typeof input[key] === "boolean" ? input[key] : otherwise
+  };
+}
+function permissionAsk(agent, { does, command }) {
+  return { text: clipLabel(`${agent} to ${does}`, TITLE_CHARS), ...command ? { command } : {} };
+}
+var askedAction = (text3) => text3.replace(/^\S+ to /, "");
+var quoted = (text3) => `"${clipLabel(oneLine(text3), QUOTE_CHARS)}"`;
+function describedAction(description) {
+  const said = clipLabel(oneLine(description).replace(/[.?!:;,\s]+$/, ""), DESCRIPTION_CHARS);
+  return /^[A-Z][a-z]/.test(said) ? said.charAt(0).toLowerCase() + said.slice(1) : said;
+}
+function commandAction(command, description = "") {
+  const shown = clipLabel(oneLine(command), COMMAND_CHARS);
+  const said = describedAction(description);
+  if (shown === "") return { does: said || "run a command" };
+  const saysOnlyTheCommand = [shown, `run ${shown}`].some((same) => same.toLowerCase() === said.toLowerCase());
+  return said && !saysOnlyTheCommand ? { does: said, command: shown } : { does: `run ${shown}` };
+}
+function codeAction(code, does) {
+  return { does, command: clipLabel(oneLine(code), COMMAND_CHARS) };
+}
+var siteOf = (url) => /^(?:https?|wss?):\/\/(?:[^/?#]*@)?(\[[^\]]*\]|[^/?#:]+)/i.exec(url.trim())?.[1] ?? null;
+function filesAction(verb, paths) {
+  const [first, ...rest] = paths.flatMap(
+    (path) => typeof path === "string" && path.trim() ? [baseName(path.trim()) || path.trim()] : []
+  );
+  if (first === void 0) return `${verb} files`;
+  return rest.length === 0 ? `${verb} ${first}` : `${verb} ${first} and ${rest.length} more`;
+}
+function wordsOfName(name) {
+  return name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[\s_-]+/).filter(Boolean);
+}
+function namingOperation(does, operation) {
+  const words3 = wordsOfName(operation).join(" ").toLowerCase();
+  return words3 ? `${does}: ${words3}` : does;
+}
+var isSameWord = (a, b) => a?.toLowerCase() === b?.toLowerCase();
+function serverName(server) {
+  const words3 = wordsOfName(server.replace(/^(?:claude_ai|plugin)_/, ""));
+  const named2 = words3.filter((word, n) => !isSameWord(word, "mcp") && !isSameWord(word, words3[n - 1]));
+  const [first = server, ...rest] = named2;
+  return [first.charAt(0).toUpperCase() + first.slice(1), ...rest].join(" ");
+}
+function serverToolAction(server, tool) {
+  const name = serverName(server);
+  const nameWords = name.split(" ");
+  const words3 = wordsOfName(tool);
+  const startsWithServer = words3.length > nameWords.length && nameWords.every((word, n) => isSameWord(word, words3[n]));
+  const does = (startsWithServer ? words3.slice(nameWords.length) : words3).join(" ").toLowerCase();
+  return { does: `use ${name}: ${does}` };
+}
+var otherToolAction = (tool) => ({
+  does: `use its ${wordsOfName(tool).join(" ").toLowerCase()} tool`
+});
+
+// ../core/domain/claude-tool-words.ts
+var named = (verb, name, otherwise) => name ? `${verb} ${name}` : otherwise;
+var shell = ({ raw }) => commandAction(raw("command"), raw("description"));
+var helperAgent = ({ raw }) => named("start a helper agent:", describedAction(raw("description")), "start a helper agent");
+function searchFor({ file, raw }, everything, matching) {
+  const place = file("path");
+  if (!raw("pattern")) return place ? `search ${place}` : everything;
+  return `${matching} ${quoted(raw("pattern"))}${place ? ` in ${place}` : ""}`;
+}
+function fetchPage({ raw }) {
+  const site = siteOf(raw("url"));
+  return site ? `read a page on ${site}` : "read a web page";
+}
+function leaveWorktree({ raw, is }) {
+  if (raw("action") === "keep") return "leave its separate copy of the project";
+  if (raw("action") !== "remove") return "leave or delete its separate copy of the project";
+  return is("discard_changes") ? "delete its separate copy of the project and the unsaved work in it" : "delete its separate copy of the project";
+}
+function watch({ raw, object }) {
+  const said = describedAction(raw("description"));
+  if (raw("command")) return commandAction(raw("command"), said && `watch ${said}`);
+  const site = siteOf(toolInput(object("ws")).raw("url"));
+  const watched = said || "for changes";
+  return site ? `watch ${watched} on ${site}` : `watch ${watched}`;
+}
+var READS_CLOUD_TASKS = "read your scheduled tasks in the cloud";
+var CLOUD_TASKS = {
+  "": "read or change your scheduled tasks in the cloud",
+  create: "create a scheduled task in the cloud",
+  update: "change a scheduled task in the cloud",
+  run: "run a scheduled task in the cloud now",
+  create_webhook_trigger: "let another service start a task in the cloud",
+  list: READS_CLOUD_TASKS,
+  get: READS_CLOUD_TASKS,
+  list_runs: READS_CLOUD_TASKS,
+  get_run_log: READS_CLOUD_TASKS
+};
+var LSP_LOOKUPS = [
+  "",
+  "goToDefinition",
+  "findReferences",
+  "hover",
+  "documentSymbol",
+  "workspaceSymbol",
+  "goToImplementation",
+  "prepareCallHierarchy",
+  "incomingCalls",
+  "outgoingCalls"
+];
+var CODE_LOOKUP = "use its code lookup tool";
+function codeLookup({ raw, file }) {
+  return LSP_LOOKUPS.includes(raw("operation")) ? named("look up code in", file("filePath"), "look up code") : namingOperation(CODE_LOOKUP, raw("operation"));
+}
+function scheduleTask({ raw, is }) {
+  if (!raw("cron")) return "schedule a task";
+  return is("recurring", true) ? "schedule a task that repeats" : "schedule a task for later";
+}
+function artifact(input) {
+  const page = input.raw("title") || input.file("file_path");
+  switch (input.raw("action")) {
+    case "":
+      return page ? `publish ${quoted(page)} as a page on claude.ai` : "publish or read your pages on claude.ai";
+    case "publish":
+      return page ? `publish ${quoted(page)} as a page on claude.ai` : "publish a page on claude.ai";
+    case "upload_asset":
+      return `${filesAction("upload", [input.raw("file_path")])} to a page on claude.ai`;
+    case "delete_asset":
+      return "delete a file from a page on claude.ai";
+    case "watch":
+      return "follow changes to a page on claude.ai";
+    case "unwatch":
+      return "stop following changes to a page on claude.ai";
+    case "pin":
+      return "pin a page on claude.ai";
+    case "unpin":
+      return "unpin a page on claude.ai";
+    case "share":
+      return "share a page on claude.ai with other people";
+    case "list":
+    case "read":
+    case "list_types":
+    case "status":
+    case "list_assets":
+    case "read_asset":
+      return "read your pages on claude.ai";
+    default:
+      return namingOperation("work with your pages on claude.ai", input.raw("action"));
+  }
+}
+var CLAUDE_TOOLS = {
+  Bash: shell,
+  PowerShell: shell,
+  REPL: ({ raw }) => codeAction(raw("code"), describedAction(raw("description")) || "run a script"),
+  Monitor: watch,
+  Edit: ({ raw }) => filesAction("edit", [raw("file_path")]),
+  MultiEdit: ({ raw }) => filesAction("edit", [raw("file_path")]),
+  Write: ({ raw }) => filesAction("write", [raw("file_path")]),
+  NotebookEdit: ({ raw }) => filesAction("edit", [raw("notebook_path")]),
+  Read: ({ raw }) => filesAction("read", [raw("file_path")]),
+  LS: ({ file }) => named("list the files in", file("path"), "list files"),
+  Glob: (input) => searchFor(input, "look for files", "look for files named"),
+  Grep: (input) => searchFor(input, "search files", "search files for"),
+  LSP: codeLookup,
+  WebFetch: fetchPage,
+  WebSearch: ({ raw }) => raw("query") ? `search the web for ${quoted(raw("query"))}` : "search the web",
+  Skill: ({ text: text3 }) => text3("skill") ? `use the ${text3("skill")} skill` : "use a skill",
+  Agent: helperAgent,
+  Task: helperAgent,
+  Workflow: ({ raw, text: text3 }) => named(
+    "start a group of helper agents:",
+    describedAction(raw("description")) || text3("name"),
+    "start a group of helper agents"
+  ),
+  SendMessage: ({ text: text3 }) => text3("to") ? `send a message to the agent ${text3("to")}` : "send a message to another agent",
+  ListAgents: "list your other agents",
+  TaskStop: "stop a task that runs in the background",
+  TaskOutput: "read the output of a task that runs in the background",
+  McpTaskCheck: "check on a task that runs in the background",
+  EnterWorktree: ({ raw, file }) => named(
+    "work in a separate copy of the project named",
+    raw("name") || file("path"),
+    "work in a separate copy of the project"
+  ),
+  ExitWorktree: leaveWorktree,
+  EnterPlanMode: "make a plan before it changes anything",
+  ExitPlanMode: "carry out its plan",
+  TodoWrite: "update its task list",
+  TaskCreate: "add to its task list",
+  TaskUpdate: "update its task list",
+  TaskGet: "read its task list",
+  TaskList: "read its task list",
+  CronCreate: scheduleTask,
+  CronDelete: "cancel a scheduled task",
+  CronList: "list its scheduled tasks",
+  ScheduleWakeup: ({ is }) => is("stop") ? "stop starting again by itself" : "start again by itself later",
+  RemoteTrigger: ({ raw }) => CLOUD_TASKS[raw("action")] ?? namingOperation("work with your scheduled tasks in the cloud", raw("action")),
+  Artifact: artifact,
+  ArtifactCheck: "check a page on claude.ai",
+  ArtifactComments: "read or change the comments on a page on claude.ai",
+  ArtifactData: "read or change the data of a page on claude.ai",
+  Projects: ({ raw }) => namingOperation("work with your projects on claude.ai", raw("method").replace(/^project_/, "")),
+  SendToProject: ({ text: text3 }) => named("send a message to your claude.ai project", text3("project_name"), "send a message to a project on claude.ai"),
+  SendToProjectContext: "read what it can send to a project on claude.ai",
+  SavePlugin: "save a plugin to your claude.ai account",
+  PushNotification: "send you a notification",
+  SendUserFile: ({ list }) => filesAction("send you", list("files")),
+  SendUserMessage: "send you a message",
+  AskUserQuestion: "ask you a question",
+  FetchInboxMessage: "read a message sent to this session",
+  ReadNotifications: "read this session's notifications",
+  ListMcpResourcesTool: ({ raw }) => serverFiles("list", raw("server")),
+  ReadMcpResourceTool: ({ raw }) => serverFiles("read", raw("server")),
+  ReadMcpResourceDirTool: ({ raw }) => serverFiles("list", raw("server")),
+  RefreshMcpTools: "reload the tools of its connected apps",
+  WaitForMcpServers: "wait for its connected apps",
+  ToolSearch: "look up its other tools",
+  Config: "change its settings",
+  OfferChromeSetup: "offer to set up Claude in Chrome",
+  ReportFindings: "show you what its review found",
+  EndConversation: "end this conversation"
+};
+function serverFiles(verb, server) {
+  const what = verb === "list" ? "list the files" : "read a file";
+  return server ? `${what} in ${serverName(server)}` : `${what} in its connected apps`;
+}
+function claudeToolAction(tool, input) {
+  const [, server, serverTool] = /^mcp__(.+?)__(.+)$/.exec(tool) ?? [];
+  if (server && serverTool) return serverToolAction(server, serverTool);
+  const words3 = Object.hasOwn(CLAUDE_TOOLS, tool) ? CLAUDE_TOOLS[tool] : void 0;
+  if (words3 === void 0) return otherToolAction(tool);
+  const action = typeof words3 === "string" ? words3 : words3(toolInput(input));
+  return typeof action === "string" ? { does: action } : action;
+}
+var claudeAsk = (agent, tool, input) => permissionAsk(agent, claudeToolAction(tool, input));
+function withToolInWords(title, agent) {
+  const tool = /^Allow (\w+)\?$/.exec(title)?.[1];
+  if (tool === void 0 || !Object.hasOwn(CLAUDE_TOOLS, tool)) return title;
+  return `Allow ${claudeAsk(agent, tool, {}).text}?`;
+}
+
 // ../core/view/dialog-row.ts
 function dialogRowId(dialog) {
   return `dialog:${dialog.kind}:${dialog.text ?? ""}`;
@@ -3092,15 +3367,17 @@ function dialogRowId(dialog) {
 function dialogTitle(dialog) {
   return drawableText(dialog.kind === "permission" ? `Allow ${dialog.text}?` : dialog.text);
 }
-function answerPlace(agent, kind) {
-  return kind === "question" ? `Answer the question in ${agent}'s dialog.` : `Allow or deny it in ${agent}'s dialog.`;
+function dialogLine(dialog) {
+  return dialog.kind === "permission" ? drawableText(`Allow: ${askedAction(dialog.text)}?`) : dialogTitle(dialog);
 }
 function dialogRow(dialog, agent) {
+  const { kind, text: text3 } = dialog;
+  const title = text3 ? dialogTitle({ kind, text: text3 }) : dialogWaitText(agent, kind);
   return {
     id: dialogRowId(dialog),
     type: "dialog",
     number: null,
-    title: dialog.text ? dialogTitle({ kind: dialog.kind, text: dialog.text }) : dialogWaitText(agent, dialog.kind),
+    title: kind === "permission" ? withToolInWords(title, agent) : title,
     at: null,
     detail: null,
     fileName: null,
@@ -3114,8 +3391,9 @@ function dialogRow(dialog, agent) {
     feedback: null,
     actions: [],
     optionDescriptions: [],
+    commandLine: dialog.command ? drawableText(dialog.command) : null,
     holdsUpLine: null,
-    contextLine: answerPlace(agent, dialog.kind)
+    contextLine: `Answer in ${agent}'s dialog.`
   };
 }
 function withDialogRow(view, dialog, agent) {
@@ -3184,7 +3462,7 @@ function stopLine(stop) {
 function statusLine(stop, dialogs, input) {
   if (stop) return stopLine(stop);
   const dialog = dialogs[0];
-  if (dialog) return dialogTitle(dialog);
+  if (dialog) return clipLabel(dialogLine(dialog), HERDR_VALUE_CHARS);
   const { firstAsk, asks, findings, focus, stale } = input;
   if (firstAsk !== null) return asks > 1 ? `${asks} \xB7 ${firstAsk}` : firstAsk;
   const findingsText = findings === 0 ? null : `${findings} finding${findings === 1 ? "" : "s"}`;
@@ -3308,8 +3586,8 @@ function reportProblem(r, result) {
 }
 function herdrAppHome(env) {
   const home = homeFolder(env);
-  const named = env.HERDR_APP_HOME;
-  return named ? isAbsolutePathOn(home, named) ? named : null : home && joinPath(home, ".config", "herdr-app");
+  const named2 = env.HERDR_APP_HOME;
+  return named2 ? isAbsolutePathOn(home, named2) ? named2 : null : home && joinPath(home, ".config", "herdr-app");
 }
 function herdrTarget(env) {
   const pane = env.HERDR_PANE_ID;
@@ -3339,6 +3617,11 @@ function publishedSessionPath(appHome, sessionId) {
 function pressFolder(appHome, sessionId) {
   sessionFile(sessionId);
   return joinPath(appHome, "inbox", "presses", sessionId);
+}
+
+// ../core/domain/session-tree.ts
+function sessionKeyOf(provider, host, sessionId) {
+  return `${provider}:${host}:${sessionId}`;
 }
 
 // ../core/domain/preconditions.ts
@@ -3931,6 +4214,11 @@ function presentedSession(session) {
 }
 
 // ../core/remote/herdr-envelope.ts
+var publishedDialog = (dialog) => dialog ? {
+  openDialog: dialog.kind,
+  openDialogText: dialog.text,
+  ...dialog.command ? { openDialogCommand: dialog.command } : {}
+} : {};
 function herdrEnvelope(source, session, isTrimmed = false) {
   const shared = presentedSession(session);
   const { lastHerdrPress } = session;
@@ -4420,7 +4708,7 @@ function remoteCommandState(log, s) {
     const deliveryId = delivery && "id" in delivery ? delivery.id ?? command.deliveryId : command.deliveryId;
     const delivered = command.delivered || delivery?.state === "arrived";
     const pendingDelivery = !delivered && (delivery?.state === "held" || delivery?.state === "queued" || delivery?.state === "unconfirmed" || last.action === "done" && !delivery && isDoneAwaited(s, row));
-    const error = delivery?.state === "failed" ? delivery.reason.slice(0, 256) : command.error;
+    const error = delivery?.state === "failed" ? sliceHead(delivery.reason, 256) : command.error;
     const state = delivery?.state === "failed" ? "failed" : command.state;
     if (deliveryId === command.deliveryId && delivered === command.delivered && pendingDelivery === command.pendingDelivery && error === command.error && state === command.state)
       continue;
@@ -4477,7 +4765,7 @@ async function saveDeliveryOutcome(store, carried, deliveryId, outcome) {
         state: outcome.state === "rejected" ? "failed" : c.state,
         delivered,
         pendingDelivery: outcome.state !== "rejected" && !delivered,
-        error: outcome.reason?.slice(0, 256) ?? c.error
+        error: outcome.reason === void 0 ? c.error : sliceHead(outcome.reason, 256)
       });
     }, log)
   ).catch(() => void 0);
@@ -5101,6 +5389,56 @@ var NAMED_RESULTS_ASK = new RegExp(
 // ../core/runtime/order-prs-tool.ts
 var MAX_NAMED = Math.floor(MAX_ORDERED_PRS / 2);
 
+// ../core/view/layout.ts
+var SPACE_UNIT = 4;
+var LINE_PT = 5 * SPACE_UNIT;
+var INSIDE_GAP_PT = 0;
+var LIST_GAP_PT = SPACE_UNIT;
+var ITEM_GAP_PT = 3 * SPACE_UNIT;
+var CHILD_GAP_PT = 2 * SPACE_UNIT;
+var HEAD_GAP_PT = 2 * SPACE_UNIT;
+var CONTROL_GAP_PT = 2 * SPACE_UNIT;
+var CONTROL_REACH_PT = CONTROL_GAP_PT / 2;
+var ANSWER_REACH_PT = ITEM_GAP_PT / 2;
+var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
+var BUTTON_BORDER_PT = 1;
+var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
+var FILL_INSET_PT = 2 * SPACE_UNIT;
+var FILL_PAD_X_PT = 2 * SPACE_UNIT;
+var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
+var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
+var SECTION_GAP_PT = 6 * SPACE_UNIT;
+var EDGE_PT = 4 * SPACE_UNIT;
+var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
+var MARK_PT = 6 * SPACE_UNIT;
+var CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2;
+var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
+var MIN_STEP_PT = 3 * SPACE_UNIT;
+var RESPONSE_ICON_PT = 3 * SPACE_UNIT;
+var RESPONSE_GAP_PT = 1.5 * SPACE_UNIT;
+var RESPONSE_LEAD_PT = RESPONSE_ICON_PT + RESPONSE_GAP_PT;
+var OPEN_MIN_TEXT_PT = 38 * SPACE_UNIT;
+var OPEN_TRUNK_X_PT = 1.5 * SPACE_UNIT;
+var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
+var ROW_PAD_PT = ITEM_GAP_PT / 2;
+var CARD_RADIUS_PT = 2.5 * SPACE_UNIT;
+var CARD_PAD_X_PT = 3 * SPACE_UNIT;
+var CARD_PAD_TOP_PT = CARD_PAD_X_PT - SPACE_UNIT;
+var CARD_GAP_PT = 5 * SPACE_UNIT;
+var NAME_PAD_X_PT = 2 * SPACE_UNIT;
+var CARD_COORDINATOR_GAP_PT = 2 * SPACE_UNIT;
+var NAME_TO_SENTENCE_PT = 2.5 * SPACE_UNIT;
+var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
+
+// ../core/view/row-parts.ts
+var GROUP_STEPS = { inside: INSIDE_GAP_PT, list: LIST_GAP_PT };
+var BETWEEN_STEPS = { child: CHILD_GAP_PT, control: CONTROL_GAP_PT, item: ITEM_GAP_PT };
+var STEP_PT = { ...GROUP_STEPS, ...BETWEEN_STEPS };
+var gap = (step, rows = 0) => ({ step, rows });
+var WRAPPED_LINE = gap("control");
+var UNDER_TITLE = gap("inside");
+var UNDER_TEXT = gap("control", 1);
+
 // ../core/view/action-plan.ts
 var CHOICE_KEYS = [..."abcfghilm"];
 function showsCompare(item) {
@@ -5137,9 +5475,14 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
   const out = outAction(last, feedback);
   const isFirstExplanationOut = last?.explanation?.isFirstReply === true && pressing === "explain";
   const isExplanationShown = canScrollConversation && last?.explanation?.replyId !== void 0 && !isFirstExplanationOut;
+  const iconOf = (press) => {
+    if (press.action === "done") return "done";
+    if (press.action === "previews") return canOpenPreviews(row.otherMachine) ? "open" : "copy";
+    return press.action === "step" ? stepIconKind(steps2[press.step]) : void 0;
+  };
   const action = (press, label, kind, flags = {}) => {
     const pressAction = actionId(press);
-    const icon = press.action === "done" ? "done" : press.action === "step" ? stepIconKind(steps2[press.step]) : void 0;
+    const icon = iconOf(press);
     return {
       press,
       label: press.action !== "type" && isAgain(last, pressAction, pressing === pressAction) ? `${label} again` : label,
@@ -5225,9 +5568,9 @@ function namesFinding(name, title) {
 var COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\s+[#!]\d+/gi;
 function linksOf(work, targets, waitsOn = []) {
   const text3 = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, " ");
-  const named = namedPrs(text3, targets.knownPrs, targets.repo);
+  const named2 = namedPrs(text3, targets.knownPrs, targets.repo);
   const prsFor = (refs, among) => refs.flatMap((ref) => among.filter((pr) => pr.ref.toLowerCase() === ref.toLowerCase()));
-  const linked = /* @__PURE__ */ new Set([...prsFor(waitsOn, [...targets.prs, ...targets.endedPrs]), ...prsFor(named, targets.prs)]);
+  const linked = /* @__PURE__ */ new Set([...prsFor(waitsOn, [...targets.prs, ...targets.endedPrs]), ...prsFor(named2, targets.prs)]);
   const prs = [...linked].map((pr) => ({
     mark: "",
     tone: null,
@@ -5267,8 +5610,8 @@ function namedList(names) {
 var NAMED_FOLD_TEXT = { done: "Done: ", dropped: "Dropped: " };
 var closedAtOf = (w) => w.kind === "subject" ? w.subject.closedAt ?? w.subject.changedAt : w.child.endedAt ?? w.child.startedAt;
 var newestClosedFirst = (work) => [...work].sort((x, y) => closedAtOf(y) - closedAtOf(x));
-var namedFolds = (prefix, named, depth) => ["done", "dropped"].flatMap((status) => {
-  const closed = named.filter((w) => (w.kind === "subject" ? w.subject.status : "done") === status).map((w) => w.kind === "subject" ? w.subject : w.child);
+var namedFolds = (prefix, named2, depth) => ["done", "dropped"].flatMap((status) => {
+  const closed = named2.filter((w) => (w.kind === "subject" ? w.subject.status : "done") === status).map((w) => w.kind === "subject" ? w.subject : w.child);
   return closed.length === 0 ? [] : [
     {
       kind: "fold",
@@ -5463,6 +5806,7 @@ function workCountText(m, o) {
   const isUnsaid = isOpen(m) && m.text.trim() === "" && done < work.length;
   return isUnsaid ? `${done} of ${work.length} done` : null;
 }
+var reachesMilestone = (o, links, id) => links.some((link2) => link2 === id || o.serves[link2] === id);
 function heldWorkOf(o, askId) {
   const links = o?.askSubjects[askId];
   if (!o || !links?.length) return [];
@@ -5478,10 +5822,7 @@ function milestoneRow(step, o, items, heldWork, isTurnRunning) {
   const isOpen2 = isOpen(m);
   const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => to === m.id ? [id] : []));
   const openServing = new Set(o.subjects.filter((s) => servingIds.has(s.id) && isOpen(s)).map((s) => s.id));
-  const holds = items.filter((i) => {
-    const to = o.askSubjects[i.id] ?? [];
-    return to.some((id) => id === m.id || servingIds.has(id));
-  });
+  const holds = items.filter((i) => reachesMilestone(o, o.askSubjects[i.id] ?? [], m.id));
   const isHeld = isOpen2 && holds.length > 0;
   const ownHolds = holds.filter((i) => {
     const owners = heldWork.get(i.id) ?? [];
@@ -5709,7 +6050,7 @@ function inboxView({
     closedAs: "handled",
     ...last.reply !== void 0 ? { reply: last.reply } : {}
   });
-  const stateOf2 = (id) => {
+  const stateOf = (id) => {
     const last = lastActions[id];
     const finding = last?.action === "address" ? placed2.findings.find((f) => f.id === id) : void 0;
     const pressedLabel = finding ? fixLabel(finding) : last?.text;
@@ -5740,7 +6081,7 @@ function inboxView({
     return isHandedOff(last, turns) ? { is: "handedOff" } : { is: "open" };
   };
   const rowOf = (row) => {
-    const state = stateOf2(row.id);
+    const state = stateOf(row.id);
     const last = lastThere(lastActions[row.id], row);
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt);
     const actions2 = actionsOf(
@@ -5762,6 +6103,7 @@ function inboxView({
       feedback,
       actions: actions2,
       optionDescriptions: optionDescriptionsOf(row.item, actions2),
+      commandLine: null,
       holdsUpLine: holdsUpLineOf(held.map((s) => s.name)),
       contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null
     };
@@ -5978,14 +6320,14 @@ function milestoneAsSubject(m, subjectRows, rest = [], others = []) {
 }
 
 // ../core/view/goal-bar.ts
-var stateOf = (m) => m.place === "done" ? "done" : m.place === "now" ? "under-way" : "to-come";
+var segmentStateOf = (m) => m.place === "done" ? "done" : m.place === "now" ? "under-way" : "to-come";
 var heldTone = (m) => m.tone === "needsYou" || m.tone === "tasks" ? m.tone : null;
 function goalBar(milestones, isMet) {
   const kept2 = milestones.filter((m) => m.place !== "dropped");
   if (kept2.length === 0) return null;
   const done = kept2.filter((m) => m.place === "done").length;
   return {
-    segments: kept2.map((m) => ({ state: stateOf(m), tone: isMet ? "success" : heldTone(m) })),
+    segments: kept2.map((m) => ({ state: segmentStateOf(m), tone: isMet ? "success" : heldTone(m) })),
     slots: Math.max(MILESTONES_MAX, kept2.length),
     label: `${done} of ${kept2.length} ${kept2.length === 1 ? "step" : "steps"} done`
   };
@@ -6537,7 +6879,7 @@ function withTeam(o, { names, needs }) {
 // ../core/view/steps-left.ts
 var STEP_FOLD_IDS = { done: "steps-done", running: "also-running", open: "more-open" };
 var NOT_IN_GOAL_TEXT = "Not part of this goal";
-var oneLine = (text3) => text3.replace(/\s+/g, " ").trim();
+var oneLine2 = (text3) => text3.replace(/\s+/g, " ").trim();
 function withMergedWork(o) {
   const byId = new Map(o.subjects.map((x) => [x.id, x]));
   const keptOf = (id, passed = []) => {
@@ -6565,7 +6907,7 @@ var needRowOf = (stepId, { mark, tone, text: text3, ask, from }) => ({
   depth: 1,
   mark,
   tone,
-  text: oneLine(text3),
+  text: oneLine2(text3),
   ask,
   ...from === null ? {} : { from },
   branch: null
@@ -6690,7 +7032,7 @@ function looseAsks(work, isGoalOpen) {
     return {
       id: `loose-${item.id}`,
       ...askMarkOf(item.kind),
-      name: oneLine(item.ask),
+      name: oneLine2(item.ask),
       text: isGoalOpen && isOutside ? NOT_IN_GOAL_TEXT : null,
       ask: { id: item.id, kind: item.kind }
     };
@@ -6700,7 +7042,7 @@ var looseNeeds = (needs, work, isGoalOpen) => needs.map(({ mark, tone, text: tex
   const subjectId = work.o.children.find((c) => c.id === childId)?.subjectId;
   const isOutside = isGoalOpen && subjectId != null && work.o.serves[subjectId] === "none";
   const notes = [...from === null ? [] : [from], ...isOutside ? [NOT_IN_GOAL_TEXT] : []];
-  return { id: `loose-${ask.id}`, mark, tone, name: oneLine(text3), text: notes.join(" \xB7 ") || null, ask };
+  return { id: `loose-${ask.id}`, mark, tone, name: oneLine2(text3), text: notes.join(" \xB7 ") || null, ask };
 });
 var isRunningWork = (row) => row.kind === "subject" && row.isRunning;
 function stepsPage(s, now, targets, sync, team = null) {
@@ -7013,9 +7355,11 @@ function rowsInPlace(s, now = Date.now(), viewers = {}) {
     ...pendingCommandRows(s)
   ]);
   for (const [id, last] of Object.entries(s.lastActions)) {
-    const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isUnconfirmedSendRunning(last, s.sent);
+    const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isMessageOnItsWay(last, s);
     if (isSending || isShownSince(last.at, s.shownSince)) rows.add(id);
   }
+  const told = new Set(s.told.closed);
+  for (const c of s.ledger.closed) if (c.how === "done" && !c.isSentToAgent && !told.has(c.id)) rows.add(c.id);
   if (s.shownSince !== null) {
     for (const records of [s.ledger.closed, s.ledger.closedFindings])
       for (const closed of records) if (isShownSince(closedAt(closed), s.shownSince)) rows.add(closed.id);
@@ -7753,8 +8097,8 @@ function namedAmong(s, refs, text3) {
   if (refs.length === 0) return [];
   const { tracked, repo } = sessionPrs(s);
   const known = [.../* @__PURE__ */ new Set([...tracked.map((t) => t.ref), ...refs])];
-  const named = new Set(namedPrs(proseOf(text3), known, repo).map((ref) => ref.toLowerCase()));
-  return refs.filter((ref) => named.has(ref.toLowerCase()));
+  const named2 = new Set(namedPrs(proseOf(text3), known, repo).map((ref) => ref.toLowerCase()));
+  return refs.filter((ref) => named2.has(ref.toLowerCase()));
 }
 function withDismissedPrsNamed(s, message2) {
   const marks = namedAmong(s, dismissedPrs(s), message2).flatMap((ref) => {
@@ -7954,17 +8298,17 @@ function noteCommandOutput(s, command, output) {
 function endTurn(host, ended, reply, isOpen2, { tab = null, queuesEmptyReply = false } = {}) {
   const s = withPrsAskedBack(ended, reply);
   const { tracked, repo } = sessionPrs(s);
-  const named = replyPrRefs(
+  const named2 = replyPrRefs(
     reply,
     repo,
     tracked.map((t) => t.ref)
   );
   const isKept = (ref) => !isDismissed(s.lastActions, ref);
-  const links = named.links.filter(isKept);
+  const links = named2.links.filter(isKept);
   const linked = links.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, links) } : s.ledger;
   const base = {
     ...s,
-    ledger: withNewPrRefs(linked, named.bare.filter(isKept)),
+    ledger: withNewPrRefs(linked, named2.bare.filter(isKept)),
     turn: NO_TURN
   };
   if (reply.trim() === "" && !queuesEmptyReply) return base;
@@ -8734,10 +9078,23 @@ function exitCodeOf(err) {
   return typeof err.code === "number" ? err.code : UNSTARTABLE_CODE;
 }
 
+// ../core/remote/summary-steps.ts
+var MAX_STEP_NAME = 80;
+function stepLinksOf(s) {
+  const { overview, items } = s.ledger;
+  const { goal } = goalPage(overview, items, s.presence.isTurnRunning);
+  const steps2 = (goal?.milestones ?? []).filter((m) => m.place !== "dropped").map((m) => ({ id: m.id, name: clipLabel(m.name.trim(), MAX_STEP_NAME), state: segmentStateOf(m) }));
+  const linkedTo = (links) => overview ? steps2.filter((step) => step.state !== "done" && reachesMilestone(overview, links, step.id)).map((step) => step.id) : [];
+  return {
+    steps: steps2,
+    heldUpBy: (askId) => linkedTo(overview?.askSubjects[askId] ?? []),
+    servedBy: ({ subjectId }) => subjectId === null ? null : linkedTo([subjectId])[0] ?? null
+  };
+}
+
 // ../core/remote/summary.ts
 function cutSummaryText(text3, max = 140) {
-  const clean = text3.replace(/\s+/g, " ").trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}\u2026`;
+  return clipLabel(text3.replace(/\s+/g, " ").trim(), max);
 }
 function holdsUpSubjectsOf(s, itemId) {
   return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
@@ -8763,7 +9120,7 @@ function toOptionDescriptions(options, descriptions) {
   });
   return noted.length > 0 ? Object.fromEntries(noted) : null;
 }
-function toSummaryAsk(s, row, view, openDialog) {
+function toSummaryAsk(s, row, view, openDialog, links) {
   const item = row.item;
   const isDialog = row.type === "dialog";
   const underAsk = item?.context ?? item?.instructions ?? (isDialog ? row.contextLine : null);
@@ -8776,7 +9133,8 @@ function toSummaryAsk(s, row, view, openDialog) {
   return {
     id: row.id,
     kind,
-    title: cutSummaryText(row.title, 160),
+    title: cutSummaryText(row.title, RECORD_LIMITS.ask),
+    ...row.commandLine ? { command: cutSummaryText(row.commandLine, 160) } : {},
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
     options,
     ...optionDescriptions ? { optionDescriptions } : {},
@@ -8786,24 +9144,51 @@ function toSummaryAsk(s, row, view, openDialog) {
     desktopOnly,
     at: isDialog ? row.at ?? 0 : row.at ?? s.presence.lastReplyAt ?? 0,
     holdsUp: holdsUpSubjectsOf(s, row.id),
+    steps: links.heldUpBy(row.id),
     actions: row.actions.map((a) => a.label).slice(0, 6),
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...feedback ? { feedback } : {}
   };
 }
+var MAX_FINDING_TITLE = 140;
 function toSummaryFinding(row, view, s) {
   if (!row.finding) return null;
   const feedback = toSummaryRowFeedback(row, s);
   return {
     id: row.id,
     kind: row.finding.kind,
-    title: cutSummaryText(row.title, 140),
+    title: cutSummaryText(row.title, MAX_FINDING_TITLE),
     detail: row.detail ? cutSummaryText(row.detail, 140) : null,
     path: row.finding.path,
     at: row.at ?? row.finding.at,
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...feedback ? { feedback } : {}
   };
+}
+function toSummaryHandedOff(s, listed) {
+  const { items, findings, closed, closedFindings, turn } = s.ledger;
+  const askOf = (kind, ask, at2) => ({
+    kind,
+    title: cutSummaryText(drawableText(ask), RECORD_LIMITS.ask),
+    at: at2 ?? s.presence.lastReplyAt ?? 0
+  });
+  const findingOf = (title, at2) => ({
+    kind: "finding",
+    title: cutSummaryText(drawableText(title), MAX_FINDING_TITLE),
+    at: at2
+  });
+  const canReopen = (c) => {
+    const last = s.lastActions[c.id];
+    if (last === void 0 || !isMessageOnItsWay(last, s)) return false;
+    return c.how === "done" ? last.action === "done" : reopenOnFailure(s.ledger, c.id, last.at) !== s.ledger;
+  };
+  const byId = new Map([
+    ...closed.filter((c) => canReopen(c) || isDoneNoticeDue(c, turn)).map((c) => [c.id, askOf(c.kind, c.ask, c.item?.at)]),
+    ...closedFindings.filter(canReopen).map((f) => [f.id, findingOf(f.title, f.at)]),
+    ...items.map((i) => [i.id, askOf(i.kind, i.ask, i.at)]),
+    ...findings.map((f) => [f.id, findingOf(f.title, f.at)])
+  ]);
+  return [...byId].flatMap(([id, row]) => listed.has(id) ? [] : [row]);
 }
 function toSummaryPr(s, view, agent, d) {
   const isSent = threadSentIn(view.lastActions);
@@ -8832,12 +9217,15 @@ function latestOutcomes(outcomes, max = 16) {
   return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max));
 }
 var MAX_SUMMARY_DELEGATES = 12;
-function toSummaryDelegates(s) {
+function toSummaryDelegates(s, links) {
   const all = (s.ledger.overview?.children ?? []).filter((c) => c.kind === "delegate").map((c) => ({
     name: c.name,
     status: c.endedAt !== null ? "finished" : c.delegateState ?? "working",
     summary: c.summary ? cutSummaryText(c.summary, 100) : null,
-    ref: c.ref
+    ref: c.ref,
+    step: links.servedBy(c),
+    since: Math.max(c.startedAt, c.movedAt ?? -Infinity),
+    endedAt: c.endedAt
   }));
   const inStatus = (is) => all.filter((d) => is(d.status));
   const byNeed = [
@@ -8862,6 +9250,7 @@ function summaryStop(s) {
 function sessionSummaryOf(input) {
   const { session: s } = input;
   const view = withOpenDialog(input.view, input.openDialog ?? null, input.agent);
+  const links = stepLinksOf(s);
   const asks = [];
   const stop = summaryStop(s);
   if (stop) {
@@ -8879,6 +9268,7 @@ function sessionSummaryOf(input) {
       desktopOnly: false,
       at: stop.at,
       holdsUp: [],
+      steps: [],
       actions: canResume ? ["Resume"] : [],
       rowVersion: view.drawnVersions.rows.session ?? null,
       ...stop.kind === void 0 ? {} : { stopKind: stop.kind },
@@ -8889,10 +9279,11 @@ function sessionSummaryOf(input) {
       } : null
     });
   }
-  for (const r of openAskRows(view)) asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
+  for (const r of openAskRows(view)) asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null, links));
   const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s)).filter((f) => f !== null);
+  const handedOff = toSummaryHandedOff(s, new Set([...asks, ...findings].map((row) => row.id)));
   const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
-  const delegates = toSummaryDelegates(s);
+  const delegates = toSummaryDelegates(s, links);
   const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : input.nativeParentKey ? "delegate" : "standalone");
   const state = input.state ?? (stop ? "stopped" : asks.length > 0 ? "waiting" : s.presence.isTurnRunning ? "running" : "idle");
   const head = view.statusPage.head ? {
@@ -8909,6 +9300,7 @@ function sessionSummaryOf(input) {
     host: input.host,
     name: cutSummaryText(input.name, 80),
     project: input.project,
+    repo: s.place?.repo ?? null,
     agent: input.agent,
     role: inferredRole,
     explicitParentKey: input.explicitParentKey ?? null,
@@ -8917,6 +9309,7 @@ function sessionSummaryOf(input) {
     writtenAt: input.writtenAt,
     pid: input.pid ?? null,
     goal: s.ledger.overview?.goal?.text ? cutSummaryText(s.ledger.overview.goal.text, 120) : null,
+    steps: links.steps,
     head,
     isTurnRunning: s.presence.isTurnRunning,
     isStopped: stop !== null,
@@ -8928,6 +9321,7 @@ function sessionSummaryOf(input) {
     },
     asks,
     findings,
+    handedOff,
     prs,
     delegates,
     ...input.role === "coordinator" ? { hasCoordinatorLabel: true } : {},
@@ -9938,7 +10332,7 @@ function lastReply(steps2, turnStartStep = 0) {
 function agyToolActivity(name, args) {
   switch (name) {
     case "run_command":
-      return `ran: ${textArg(args, "CommandLine").slice(0, 140)}`;
+      return `ran: ${sliceHead(textArg(args, "CommandLine"), 140)}`;
     case "edit_file":
     case "write_file":
       return `edited ${textArg(args, "Path", "path", "file_path")}`;
@@ -10562,7 +10956,7 @@ function herdrPublisher(env, run2, dir, now, host, log = herdrLog(dir)) {
 
 // src/host.ts
 function dialogsOf(s) {
-  return s.openDialog ? [{ kind: s.openDialog.kind, text: s.openDialog.text, key: `agy:${s.openDialog.since}` }] : [];
+  return s.openDialog ? [{ ...s.openDialog, key: `agy:${s.openDialog.since}` }] : [];
 }
 var isPrFetchRunning = (s) => s.prFetchPid !== void 0 && isPidRunning(s.prFetchPid);
 function herdrOnWrite(env, run2, dir, now, pluginRoot, version) {
@@ -10576,7 +10970,7 @@ function herdrOnWrite(env, run2, dir, now, pluginRoot, version) {
       remoteActions: RESUMING_REMOTE_ACTIONS,
       projectFolder: s.root ?? void 0,
       isFetchingPrs: isPrFetchRunning(s),
-      ...s.openDialog && { openDialog: s.openDialog.kind, openDialogText: s.openDialog.text },
+      ...publishedDialog(s.openDialog),
       version
     }),
     dialogs: dialogsOf,
@@ -10596,7 +10990,7 @@ function summaryOnWrite(env, dir, now, pid, outcomes = null) {
       remoteActions: RESUMING_REMOTE_ACTIONS,
       read: (id) => agyStore.readState(dir, id),
       projectFolder: (s) => s.root,
-      openDialog: (s) => s.openDialog ? { kind: s.openDialog.kind, text: s.openDialog.text } : null,
+      openDialog: (s) => s.openDialog,
       view: (s, at2) => sessionView(s, at2, SETTLED_MS)
     },
     pid,

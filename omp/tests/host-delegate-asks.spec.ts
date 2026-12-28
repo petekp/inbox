@@ -21,7 +21,7 @@ const QUESTION = { kind: 'question', ask: 'Which cache should the API use?', opt
 const FINDING = { kind: 'finding', finding_kind: 'issue', title: 'No lint script', detail: 'Only tests run.' }
 
 test('in a delegate’s Herdr app terminal, omp’s record tool refuses a question or task, records a finding, and the update adds no question', async () => {
-  inTerminal({ 'fleet.domain': 'inbox', 'fleet.task': 'asks' })
+  inTerminal({ 'fleet.parent': 't1', 'fleet.task': 'asks' })
   const notes = await prompt('Add a greeting CLI')
 
   expect(JSON.stringify(notes)).toContain('This is a delegate session: record only findings')

@@ -1,5 +1,5 @@
 import type { Exchange } from '../../types'
-import { CUT } from './text'
+import { CUT, sliceHead, sliceTail } from './text'
 
 const NL = '\n'
 
@@ -22,7 +22,7 @@ export type Turn = { role: 'person' | 'agent'; text: string; activity: string[];
  */
 function cutMessage(text: string, { start, end }: { start: number; end: number }): string {
   if (text.length <= start + end) return text
-  const [head, tail] = [text.slice(0, start), text.slice(text.length - end)]
+  const [head, tail] = [sliceHead(text, start), sliceTail(text, end)]
   const isOpen = (part: string) => part.split(FENCE).length % 2 === 0
   const mark = [CUT]
   if (isOpen(head) && !isOpen(tail)) mark.push(FENCE)

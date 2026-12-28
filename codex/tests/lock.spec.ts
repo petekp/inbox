@@ -15,8 +15,10 @@ const childMode = process.env.INBOX_STATE_LOCK_CHILD
 if (childMode) {
   const path = process.argv[2]!
   const hold = async () => {
+    const disconnected = once(process, 'disconnect')
     process.send?.('ready')
-    await new Promise(() => {})
+    await disconnected
+    process.exit(0)
   }
   if (childMode === 'prepare') {
     await mkdir(`${path}.owner-${process.pid}-${randomUUID()}`, { recursive: true })
@@ -46,9 +48,11 @@ async function lockChild(path: string, mode: 'prepare' | 'hold' | 'recover') {
 }
 
 async function kill(child: ReturnType<typeof fork>) {
-  const exited = once(child, 'exit')
-  child.kill('SIGKILL')
-  await exited
+  assert.equal(child.exitCode, null)
+  assert.equal(child.signalCode, null)
+  const exited = once(child, 'exit', { signal: AbortSignal.timeout(5_000) })
+  assert.equal(child.kill('SIGKILL'), true)
+  assert.deepEqual(await exited, [null, 'SIGKILL'])
 }
 
 test('a live writer keeps its lock after fifteen seconds and a waiting writer preserves both updates', async t => {

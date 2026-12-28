@@ -7,7 +7,9 @@ import { addAgentItem } from '../core/domain/ledger-update'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { recordClose, toolAnswer } from '../core/runtime/tools'
 import { promptNotes } from '../core/domain/inbox-text'
+import { recorded } from '../core/runtime/session-presses'
 import { toolCallText } from '../core/runtime/tool-answer'
+import { emptySession } from '../core/view/session-files'
 import type { Ledger } from '../types'
 
 const NO_PR_VIEWS = { views: {}, branchRef: null }
@@ -323,6 +325,22 @@ describe('the record tool', () => {
     expect(notes).toContain(
       'Recently closed:\n- "Which cache should the API use?" → Redis\nClosed since you last read the inbox:\n- "Wake the test phone"',
     )
+  })
+
+  test('a delegate with a brief is told, beside its prompt and when a question is refused, to put it where the brief says', () => {
+    const delegate = { parent: 't1', brief: '/w/BRIEF.md' }
+    const prompt = { text: 'go on', isPress: false, isOpen: false }
+    const { notes } = promptNotes(CLAUDE_CODE, EMPTY, prompt, { inbox: null, closed: [] }, new Set(), delegate)
+    const ask = { kind: 'question', ask: 'Use Redis?', options: ['Yes', 'No'] }
+    const refused = recorded(CLAUDE_CODE, emptySession(), 'record', ask, 1, TOOL_FIELDS, delegate)
+
+    expect(notes.join('\n')).toContain(
+      "This is a delegate session: record only findings, and put questions and tasks where your brief, /w/BRIEF.md, says. When the session that started this one relays the user's answer to an open item, close the item with that answer.",
+    )
+    expect(refused.result).toMatch(
+      /^Not recorded: .* Put this one where your brief, \/w\/BRIEF\.md, says\. Findings are still/,
+    )
+    expect([...notes, refused.result].join('\n')).not.toContain('hc send')
   })
 
   test('a delegate lookup that could not read keeps the delegate line the agent last read, and a no drops it', () => {

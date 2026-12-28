@@ -56,8 +56,9 @@ A coordinator is a session that starts other sessions, its delegates, to do
 parts of its work. Each session must run in a Herdr app terminal on the same
 machine. Run a Codex CLI session with `codex --no-daemon`.
 
-- A delegate's questions and tasks show in its coordinator's inbox, not its
-  own, while the coordinator runs. When none runs, they show in its own.
+- When a delegate has a parent label or a `fleet.domain`, its questions and
+  tasks go to the session that label names, or to the coordinator of its
+  domain, while that session runs. When none runs, they show in its own inbox.
 - A coordinator keeps its own questions and tasks, even when another session
   started it. Its Status lists its running delegates.
 - A coordinator's page opens on **Status**, which ends with the sessions it
@@ -68,10 +69,15 @@ The pane shows one page at a time: **All sessions**, then a session, then a
 session it runs. All sessions lists what holds a session up first, then the
 questions and tasks under the name of the coordinator or session they belong
 to, then the active sessions. Answer a question where it stands. Press a
-session's name to open its inbox in the pane. Press ‹ at the top, or backspace, to go back. Your terminal stays where it is. On a
-page from another terminal, press the session's name, which has a ↗ after it, to
-go to that terminal. A session a coordinator started in the background has no pane, so
-its terminal opens over the tab you are in.
+session's name to open its inbox in the pane. Your terminal stays where it is.
+
+The bar at the top names every page above this one, such as **All ›**. Press a
+name to open that page, or press backspace to go up one. On All sessions, the
+button at the right of the bar names the session in the terminal you are in.
+Press it, or `.`, to open that session's inbox. On a page from another
+terminal, press the session's name, which has a ↗ after it, to go to that
+terminal. A session a coordinator started in the background has no pane, so its
+terminal opens over the tab you are in.
 
 These pages show only in the Herdr app pane. Claude Code, the ChatGPT app and
 omp list a coordinator's Herdr delegates in its Status, but not its child
@@ -84,15 +90,24 @@ The inbox reads each session's place from its Herdr terminal's labels:
 | `inbox.parent` or `fleet.parent` | The terminal of the session that started this one |
 | `inbox.role` or `fleet.role` | `coordinator` makes the session a coordinator |
 | `fleet.domain` | The area of work, such as a repo. A session with no parent label belongs to the coordinator of its domain. |
+| `fleet.brief` | The path of the file that tells a delegate what to do |
 
 Herdr also records which terminal started each terminal. The inbox reads
 that as the parent when no parent label names one. A session with a parent
 or a `fleet.domain`, and no `coordinator` role, is a delegate. A parent
 counts only while its terminal is live and runs an agent with the inbox.
 So an agent you start from the terminal of an agent that runs the inbox
-becomes its delegate.
+shows under it as its delegate.
 
-The inbox does not set these labels.
+Only a parent label or a `fleet.domain` sends a delegate's questions and tasks
+to another session: the one the label names, or the coordinator of the domain.
+The inbox tells that agent to record only findings, and to put its questions
+where its `fleet.brief` says. With no such label, it tells the agent to send
+them to that session. A delegate with neither a parent label nor a domain
+records its own questions in your inbox.
+
+The inbox does not set these labels. [What other tools may read](for-other-tools.md)
+lists the ones it sets, for a program that reads them.
 [petekp/coordinator](https://github.com/petekp/coordinator) sets them. Its
 `/coordinator` skill starts delegates, and `/meta-coordinator` starts
 coordinators under a supervisor. To set them by hand, run

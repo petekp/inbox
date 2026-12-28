@@ -1,8 +1,10 @@
-import { expect, test } from 'bun:test'
+import { afterEach, expect, test } from 'bun:test'
 
 import type { PromptReading } from '../src/terminal-status'
-import { afterReplyThenIdle, harness, wait } from './deliver-harness'
+import { afterReplyThenIdle, deliveryClock, harness, stopDeliveries, wait } from './deliver-harness'
 import type { Conversations } from './deliver-harness'
+
+afterEach(stopDeliveries)
 
 const UNREADABLE: Conversations[] = [
   { open: null, recheckMs: 10 },
@@ -51,13 +53,15 @@ test('a prompt that stays unrecognized refuses the answer with why, and nothing 
 })
 
 test('a prompt recognized again within the wait sends the answer', async () => {
+  const advance = deliveryClock()
   const c: Conversations = { open: ['root'], recheckMs: 5, prompt: NO_FOOTER, unrecognizedPromptMs: 200 }
   const h = harness([0], 1000, 'hc', c)
   const outcome = h.press('d1', 'answer')
-  await wait(20)
+  await advance(20)
   expect(h.calls).toEqual([])
   c.prompt = { is: 'empty' }
-  await h.sent
+  await advance(5)
+  expect(h.calls.map(call => call[3])).toEqual(['answer'])
   await h.arrived('d1')
   expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
 })
@@ -104,17 +108,21 @@ test('a forced send stops once a dialog or a review opens, where a plain send le
 })
 
 test('a turn restarts the unrecognized-prompt window, so one bad read after it refuses nothing', async () => {
+  const advance = deliveryClock()
   const c: Conversations = { open: ['root'], recheckMs: 5, prompt: NO_FOOTER, unrecognizedPromptMs: 40 }
   const h = harness([0], 1000, 'hc', c)
   const outcome = h.press('d1', 'answer')
-  await wait(15)
+  await advance(15)
   await h.save(s => ({ ...s, presence: { ...s.presence, isTurnRunning: true } }))
-  await wait(60)
+  await advance(60)
   await h.turnEnded()
-  await wait(10)
-  expect(await h.settled(outcome)).toBe('pending')
+  await advance(10)
+  const pending = h.settled(outcome)
+  await advance(5)
+  expect(await pending).toBe('pending')
   c.prompt = { is: 'empty' }
-  await h.sent
+  await advance(5)
+  expect(h.calls.map(call => call[3])).toEqual(['answer'])
   await h.arrived('d1')
   expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
 })
@@ -132,16 +140,17 @@ test('answers held behind one unrecognized screen are all refused with why, and 
 })
 
 test('a draft cleared after the locks confirm the conversation sends at the next recheck, not after the longer reread wait', async () => {
+  const advance = deliveryClock()
   const c: Conversations = { open: null, recheckMs: 20, draft: true }
   const h = harness([0], 1000, 'hc', c)
   await h.save(afterReplyThenIdle)
   const outcome = h.press('d1', 'answer')
   for (let saves = 0; saves < 4; saves++) await h.save(s => ({ ...s }))
-  await wait(30)
+  await advance(30)
   await h.save(s => ({ ...s, conversationUnknownSince: null }))
-  await wait(5)
+  await advance(5)
   c.draft = false
-  await Promise.race([h.sent, wait(80)])
+  await advance(80)
   expect(h.calls.map(call => call[3])).toEqual(['answer'])
   await h.arrived('d1')
   expect(await outcome).toEqual({ state: 'accepted', queuedId: null })

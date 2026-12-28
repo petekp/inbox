@@ -1,5 +1,6 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
+import { topologyFromEnv } from '../core/domain/session-role'
 import {
   askUrgencyTier,
   buildSessionTree,
@@ -12,7 +13,6 @@ import {
   scopeKeyOf,
   sessionDisplayName,
   sessionKeyOf,
-  topologyFromEnv,
   type SessionSummary,
   type SessionTree,
   type SummaryAsk,

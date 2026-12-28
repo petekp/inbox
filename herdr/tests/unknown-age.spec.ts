@@ -62,7 +62,7 @@ test('Herdr scoped Asks and Status omit age when a dialog ask has no known times
   expect(first?.kind === 'row' ? first.age : 'missing').toBeNull()
   expect(second?.kind === 'row' ? second.mark : null).toEqual({ text: '!', tone: 'error', isRunning: false })
   expect(asks.selectedKey).toBe(first?.id ?? null)
-  expect(first?.kind === 'row' && first.body.some(l => l.text === "Allow or deny it in Claude's dialog.")).toBe(true)
+  expect(first?.kind === 'row' && first.body.some(l => l.text === "Answer in Claude's dialog.")).toBe(true)
 
   const status = drawScopedScreen({
     view: scoped,

@@ -248,6 +248,7 @@ test('a coordinator’s page opened again draws the rows at its top at once, whe
   toAll(panel)
   panel.paint()
   later(60_000)
+  hostTasks().runWaiting(60_000)
   panel.paint()
   openByName(panel, LEAD)
   expect([isDrawn(panel, goal), isDrawn(panel, goal)]).toEqual([true, true])

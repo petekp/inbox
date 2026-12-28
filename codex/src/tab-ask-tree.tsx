@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact'
+import { withWholeFlags } from '../../core/domain/text'
 import { answersFitLine } from '../../core/view/action-plan'
 import type { AnswerRow } from '../../core/view/action-plan'
 import type { Connector, RowPart } from '../../core/view/row-parts'
@@ -9,7 +10,7 @@ import type { Key, Row } from './tab-state'
 
 /** A line of text over the answers, the part `part`. */
 type Entry = {
-  part: 'holdsUp' | 'context'
+  part: 'command' | 'holdsUp' | 'context'
   draw: (above: RowPart) => ComponentChildren
 }
 
@@ -136,9 +137,9 @@ function answersEnd(rowId: string, options: Key[], answerRow: AnswerRow | null):
 }
 
 /**
- * An open question's or task's Holds up line, context and what it offers to pick from, in that order, as the body of its
- * panel. The `options`, a question's answers or a task's steps and results, hang from the row's connector, which starts
- * under the text over them.
+ * An open question's or task's command, Holds up line, context and what it offers to pick from, in that order, as the
+ * body of its panel. The `options`, a question's answers or a task's steps and results, hang from the row's connector,
+ * which starts under the text over them.
  */
 export function askTree(
   r: RowView,
@@ -148,9 +149,23 @@ export function askTree(
 ): Pick<Row, 'body' | 'bodyEnd'> {
   const holdsUp = r.state.is === 'open' ? r.holdsUpLine : null
   const drawn = options.length > 0 ? connector : null
-  if (drawn === null && !holdsUp && !r.contextLine) return {}
+  const command = r.commandLine ? withWholeFlags(r.commandLine) : null
+  const hasText = Boolean(command || holdsUp || r.contextLine)
+  if (drawn === null && !hasText) return {}
 
   const entries: Entry[] = [
+    ...(command
+      ? [
+          {
+            part: 'command' as const,
+            draw: (above: RowPart) => (
+              <p class="supporting" {...partAttrs(above, 'command')}>
+                {command}
+              </p>
+            ),
+          },
+        ]
+      : []),
     ...(holdsUp
       ? [
           {

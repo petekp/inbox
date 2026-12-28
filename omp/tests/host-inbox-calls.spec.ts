@@ -171,15 +171,18 @@ test('a ledger update shows before its Status call returns', async () => {
   await settle()
   let release: () => void = () => undefined
   w.statusHold = new Promise<void>(resolve => (release = resolve))
-  w.statusReply = 'HEAD: Scaffolding the command | Laying out the greet command'
-  w.reply = 'CLOSED: i1 | Node chosen'
-  await prompt('Use Node')
-  await endAgent('Scaffolded the command with Node.')
-  while (isPending(() => w.statusCompletions.length >= 2)) await new Promise(resolve => setTimeout(resolve, 10))
-  expect(w.statusCompletions).toHaveLength(2)
-  expect(state().ledger.items).toEqual([])
-  expect(state().ledger.overview).toBeNull()
-  release()
+  try {
+    w.statusReply = 'HEAD: Scaffolding the command | Laying out the greet command'
+    w.reply = 'CLOSED: i1 | Node chosen'
+    await prompt('Use Node')
+    await endAgent('Scaffolded the command with Node.')
+    while (isPending(() => w.statusCompletions.length >= 2)) await new Promise(resolve => setTimeout(resolve, 10))
+    expect(w.statusCompletions).toHaveLength(2)
+    expect(state().ledger.items).toEqual([])
+    expect(state().ledger.overview).toBeNull()
+  } finally {
+    release()
+  }
   await settle()
   expect(state().ledger.overview.head?.title).toBe('Scaffolding the command')
 })
@@ -199,19 +202,22 @@ test('the next ledger update does not wait for an earlier Status call, and Statu
   createInbox(pi(), deps())
   let release: () => void = () => undefined
   w.statusHold = new Promise<void>(resolve => (release = resolve))
-  w.statusReply = 'HEAD: Scaffolding the command | Laying out the greet command'
-  w.reply = 'NEW: do | - | Water the plants | - | -'
-  await prompt('Add a greeting CLI')
-  await endAgent('Plan written.')
-  while (isPending(() => w.statusCompletions.length >= 1)) await new Promise(resolve => setTimeout(resolve, 10))
-  w.reply = 'NEW: do | - | Feed the cat | - | -'
-  await prompt('And a name')
-  await endAgent('Named it.')
-  while (isPending(() => w.completions.length >= 2)) await new Promise(resolve => setTimeout(resolve, 10))
-  while (isPending(() => state().ledger.items.length >= 2)) await new Promise(resolve => setTimeout(resolve, 10))
-  expect(state().ledger.items.map((i: { ask: string }) => i.ask)).toEqual(['Water the plants', 'Feed the cat'])
-  expect(w.statusCompletions).toHaveLength(1)
-  release()
+  try {
+    w.statusReply = 'HEAD: Scaffolding the command | Laying out the greet command'
+    w.reply = 'NEW: do | - | Water the plants | - | -'
+    await prompt('Add a greeting CLI')
+    await endAgent('Plan written.')
+    while (isPending(() => w.statusCompletions.length >= 1)) await new Promise(resolve => setTimeout(resolve, 10))
+    w.reply = 'NEW: do | - | Feed the cat | - | -'
+    await prompt('And a name')
+    await endAgent('Named it.')
+    while (isPending(() => w.completions.length >= 2)) await new Promise(resolve => setTimeout(resolve, 10))
+    while (isPending(() => state().ledger.items.length >= 2)) await new Promise(resolve => setTimeout(resolve, 10))
+    expect(state().ledger.items.map((i: { ask: string }) => i.ask)).toEqual(['Water the plants', 'Feed the cat'])
+    expect(w.statusCompletions).toHaveLength(1)
+  } finally {
+    release()
+  }
   await settle()
   while (isPending(() => w.statusCompletions.length >= 2)) await new Promise(resolve => setTimeout(resolve, 10))
   expect(w.statusCompletions).toHaveLength(2)

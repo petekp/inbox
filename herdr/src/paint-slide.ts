@@ -2,11 +2,22 @@ import { div } from 'gpui-kit'
 import type { Context, Element, Entity } from 'gpui-kit'
 import { v_flex } from 'gpui-base'
 import { NEXT_FRAME_MS } from './block-glide'
-import { nextMemory, type DrawMemory } from './draw-memory'
-import type { Page, PageRow } from './paint-steps'
-import type { Theme } from './paint-theme'
+import { nextMemory, type DrawMemory, type LeftSizes } from './draw-memory'
+import type { Page, PageRow } from './paint-page'
+import type { Paint, Theme } from './paint-theme'
 import type { PanePages } from './pane-pages'
-import { SLIDE_MS, atRest, leftOf, movedTo, pagesAt, setOffAt, topOf, type Slide, type SlidingPage } from './slide'
+import {
+  SLIDE_MS,
+  atRest,
+  glidingAt,
+  leftOf,
+  movedTo,
+  pagesAt,
+  setOffAt,
+  topOf,
+  type Slide,
+  type SlidingPage,
+} from './slide'
 
 /** How wide the line down a sliding page's edge is. */
 const EDGE_LINE = 1
@@ -32,6 +43,19 @@ type SlideHost = {
   paneWidth: number
 }
 
+/** How many of the pages the person left last keep their sizes. */
+const MOST_LEFT = 8
+
+/** The sizes of the pages left before, with those of the page `last` drew on top. */
+function leftWith(last: DrawMemory, width: number): DrawMemory['left'] {
+  const { place } = topOf(last.slide)
+  const others = [...last.left].filter(([left]) => left !== place)
+  const { heights, listHeight } = last
+  const sizes: LeftSizes = { heights, listHeight, width }
+
+  return new Map([...others, [place, sizes] as const].slice(-MOST_LEFT))
+}
+
 /**
  * What the page worked out for `pages` begins from, with the pages on the pane once it shows. The page swaps at once in a
  * pane that is out of sight or not measured yet, with reduced motion on, and when it `isShort` (`PaneSteps`).
@@ -42,11 +66,18 @@ export function nextPageMemory(host: SlideHost, pages: PanePages, isShort: boole
   const canSlide = !host.sight.isOut && !host.reducedMotion.isOn && Number.isFinite(host.paneWidth) && !isShort
   const move = { to: place, turn: canSlide ? pages.turn : null, view: host.steps.onScreen?.leaving ?? null }
   const shown = host.sight.isOut ? atRest(last.slide) : pagesAt(last.slide, now)
-  const slide = place === topOf(last.slide).place ? shown : movedTo(last.slide, move, now)
+  const isSamePage = place === topOf(last.slide).place
+  const slide = isSamePage ? shown : movedTo(last.slide, move, now)
   const turnedBack = last.slide.find(page => page.view !== null && page.box === topOf(slide).box)?.view
-  const { heights, listHeight, fades, boxes, insets } = turnedBack?.memory ?? last
+  const { fades, boxes, insets } = turnedBack?.memory ?? last
+  const left = isSamePage ? last.left : leftWith(last, host.paneWidth)
+  const sizesLeft = isSamePage ? undefined : left.get(place)
+  // gpui-kit reports no size again for an element that stays, so a page in the box of the one before goes on from its sizes.
+  const isInNewBox = topOf(slide).box !== topOf(last.slide).box
+  const wrapsAlike = sizesLeft?.width === host.paneWidth && sizesLeft.heights.isAtZoomOf(last.heights)
+  const { heights, listHeight } = turnedBack?.memory ?? (isInNewBox && wrapsAlike ? sizesLeft : last)
 
-  return { ...nextMemory({ ...last, heights, listHeight, fades, boxes, insets }), slide }
+  return { ...nextMemory({ ...last, heights, listHeight, fades, boxes, insets }), left, slide }
 }
 
 const stop = (_event: unknown, cx: Context): void => cx.stop_propagation()
@@ -112,6 +143,7 @@ export function slidingPage(parts: PageParts): Pick<Page, 'memory' | 'rows' | 'l
     rows: [...rows, ...leaving.flatMap(page => page.rows)],
     leaving: { rows: rows.map(({ key, draw }) => ({ key, draw })), els: views => els(views, true), memory },
     screen: views => {
+      memory.slide = glidingAt(memory.slide, Date.now())
       const pages = pagesAt(memory.slide, Date.now())
       const isSliding = pages.length > 1
 
@@ -137,7 +169,7 @@ export function setOffSlide(memory: DrawMemory, cx: Context): void {
 }
 
 /** Whether two draws have the same box on top, so what the elements of one report holds for the other. */
-export const isSameBox = (a: { slide: Slide<unknown> }, b: { slide: Slide<unknown> }): boolean =>
+const isSameBox = (a: { slide: Slide<unknown> }, b: { slide: Slide<unknown> }): boolean =>
   topOf(a.slide).box === topOf(b.slide).box
 
 /** Keeps the `height` Herdr gave the list of the page drawn with `memory`. Only the page on top is drawn again for it. */
@@ -150,3 +182,25 @@ export function takeListHeight(host: SlideHost, memory: DrawMemory, height: numb
   if (waiting && isSameBox(waiting, memory)) waiting.listHeight = height
   if (isOnTop) cx.notify()
 }
+
+type SizedHost = { readonly drawn: DrawMemory; steps: { page: Page | null; sized(isDrawDue: boolean): void } }
+
+/** What takes the sizes Herdr reports for the elements of the page drawn with `memory`. */
+export const sizeReportsOf =
+  (host: SizedHost, memory: DrawMemory, zoom: number): Paint['sizeReport'] =>
+  (key, isWidthDrawn, blockId) => {
+    const { steps } = host
+    memory.heights.drawn(key)
+    return (size, rowCx) => {
+      const isOnTop = isSameBox(host.drawn, memory)
+      const { heights } = isOnTop ? host.drawn : memory
+      // Herdr reports a size once, so a finished page that waits for its draw takes it too.
+      const waiting = steps.page && isSameBox(steps.page.memory, memory) ? steps.page.memory.heights : heights
+      const isFirstWidth = isWidthDrawn === true && heights.widthOf(key) === undefined
+      const isDrawDue = heights.measure(key, size, zoom, isWidthDrawn, blockId)
+      if (waiting !== heights) waiting.measure(key, size, zoom, isWidthDrawn, blockId)
+      // A row that hides its words until their widths are known shows them in the next frame, not after a whole step.
+      if (isFirstWidth) rowCx.notify()
+      if (isOnTop) steps.sized(isDrawDue)
+    }
+  }

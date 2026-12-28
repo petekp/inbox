@@ -6,7 +6,7 @@ import { isSteppedIn, partPairs, partPt, rowParts } from '../../core/view/row-pa
 import type { AnswersForm, RowPart } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
 import type { RowView } from '../../core/view/rows'
-import { baseIdOf, caseName, caseRow, rowCases } from '../../tests/row-part-cases'
+import { baseIdOf, caseName, caseRow, commandCases, rowCases } from '../../tests/row-part-cases'
 import type { RowCase } from '../../tests/row-part-cases'
 import { allOf } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
@@ -132,7 +132,7 @@ function expectedLeft(part: RowPart, c: RowCase): number {
 }
 
 test('each part of an open question, task and finding sits partGap under the part above, wide and narrow', () => {
-  const cases = rowCases()
+  const cases = [...rowCases(), ...commandCases()]
 
   expect(cases.map(c => ({ name: caseName(c), gaps: drawnParts(c).gaps }))).toEqual(
     cases.map(c => ({ name: caseName(c), gaps: expectedGaps(c) })),
@@ -140,7 +140,7 @@ test('each part of an open question, task and finding sits partGap under the par
 })
 
 test('the text that explains an open row starts at its title’s left edge, and its answers and buttons one step in only when a connector leads to them', () => {
-  const cases = rowCases()
+  const cases = [...rowCases(), ...commandCases()]
 
   expect(cases.map(c => ({ name: caseName(c), lefts: drawnParts(c).lefts }))).toEqual(
     cases.map(c => ({

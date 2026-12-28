@@ -1,4 +1,5 @@
-import { inferTerminalRole, type SessionRole } from '../domain/session-tree'
+import { inferTerminalRole } from '../domain/session-role'
+import type { SessionRole } from '../domain/session-tree'
 
 /**
  * What a Herdr app terminal says about the session that coordinates it. `labels` are the `inbox.parent` and then the
@@ -39,10 +40,7 @@ export function parentClaims(t: ClaimingTerminal | null | undefined): ParentClai
   return { labels, herdr, role, domain }
 }
 
-/**
- * Whether a terminal's asks go to a coordinator rather than to the person: it names a parent or a `fleet.domain`,
- * and is no coordinator itself. A coordinator's own asks are the person's even when another session started it.
- */
+/** Whether a terminal's session is another's delegate: it names a parent or a `fleet.domain`, and is no coordinator itself. */
 export function isDelegateClaims(claims: ParentClaims): boolean {
   const namesParent = claims.labels.length > 0 || claims.herdr !== null || claims.domain !== null
 
@@ -82,7 +80,8 @@ export function reportedApp(t: AgentTerminal): string | null {
  * or Herdr made it, since the two name a connected machine's terminals differently (`addressesOf`). A claim it cannot
  * turn into one, such as a terminal that is gone or back at its shell, falls through to the next. So does a claim that
  * names `self`. Routing a delegate's asks and grouping the session tree both decide here, and both give `find` only the
- * terminals where an agent still runs, so the two never disagree.
+ * terminals where an agent still runs. Routing leaves the Herdr parent out of `claims`,
+ * unless it coordinates the terminal's `fleet.domain`.
  */
 export function sessionParent<K>(
   claims: ParentClaims,

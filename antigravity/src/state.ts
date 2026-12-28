@@ -2,7 +2,7 @@ import { checkVersion, SESSION_VERSION } from '../../core/domain/session-version
 import { emptySession, upgradeSession } from '../../core/view/session-files'
 import type { SavedSession } from '../../core/view/session-files'
 import type { ShownTab } from '../../core/view/tabs'
-import type { Session } from '../../types'
+import type { Dialog, Session } from '../../types'
 import { sessionFileStore } from '../../node-host/session-state'
 import type { HeldMessage } from './deliver'
 import type { TerminalStatus } from './terminal-status'
@@ -25,7 +25,7 @@ export type AgyState = Session & {
   /** When the terminal showed the running turn done or failed while its Stop has not come, and the failure's message. */
   stopAwaited: { since: number; error: string | null } | null
   /** agy's dialog that waits on the person, or null. A sign-in dialog shows as a stop, not here. */
-  openDialog: { kind: 'permission' | 'question'; text: string; since: number } | null
+  openDialog: (Omit<Dialog, 'key'> & { since: number }) | null
   /** When a blocked sign-in status began, while it is not yet shown. */
   signInSince: number | null
   /**

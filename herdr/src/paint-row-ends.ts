@@ -1,5 +1,5 @@
 import type { Context, Entity } from 'gpui-kit'
-import type { PageRow } from './paint-steps'
+import type { PageRow } from './paint-page'
 
 /** Has Herdr draw a row anew once a button's time on it ends. A hidden pane may get no page by then. */
 export class RowEnds {

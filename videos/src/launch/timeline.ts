@@ -15,49 +15,60 @@ export const VARIANTS = ['launch', 'launch-captions-off'] as const
 export type Variant = (typeof VARIANTS)[number]
 
 /** The apps beat 12 shows side by side, left to right. */
-export type ColumnLook = 'terminal' | 'desktop' | 'codex'
-export const COLUMNS: ColumnLook[] = ['terminal', 'desktop', 'codex']
+export type ColumnLook = 'terminal' | 'desktop' | 'codex' | 'antigravity'
+export const COLUMNS: ColumnLook[] = ['terminal', 'desktop', 'codex', 'antigravity']
 export type Look = 'herdr' | ColumnLook
 export const LOOK_NAMES: Record<Look, string> = {
   herdr: 'Claude Code in Herdr',
-  terminal: 'Claude Code in Terminal',
-  desktop: 'Claude app',
-  codex: 'Codex in the ChatGPT app',
+  terminal: 'Claude Code',
+  desktop: 'Claude desktop app',
+  codex: 'Codex',
+  antigravity: 'Antigravity',
 }
 /** An app's icon in public/icons/. */
 export const appIcon = (look: Look) => `icons/${look}.png`
 
 /**
- * Each app's window still, in pixels, and where its inbox sits in it. `rows` runs from the left edge of the tabs to
- * the right edge of an open row, and from the top of the tabs, measured from the side-by-side takes. Beat 12 pushes
- * in from the whole window to the rows. The sizes are those of the takes' clips, and the stills in public/stills/ are
- * frames from them.
+ * Each app's window still, in pixels, and where its inbox sits in it. The sizes are those of the takes' clips, and
+ * the stills in public/stills/ are frames from them.
  */
-export const WINDOWS: Record<Look, { width: number; height: number; inbox: Rect; rows: Rect }> = {
+export const WINDOWS: Record<Look, { width: number; height: number; inbox: Rect }> = {
   herdr: {
     width: 2620,
     height: 1760,
     inbox: { x: 1496, y: 96, w: 1112, h: 1646 },
-    rows: { x: 1516, y: 190, w: 1072, h: 1400 },
   },
   terminal: {
     width: 2620,
-    height: 1740,
-    inbox: { x: 1443, y: 74, w: 1108, h: 1479 },
-    rows: { x: 1466, y: 162, w: 1064, h: 1391 },
+    height: 2970,
+    inbox: { x: 1446, y: 77, w: 1158, h: 2725 },
   },
   desktop: {
     width: 2620,
-    height: 1758,
-    inbox: { x: 1300, y: 115, w: 1300, h: 1635 },
-    rows: { x: 1323, y: 156, w: 1205, h: 1590 },
+    height: 2970,
+    inbox: { x: 1415, y: 115, w: 1203, h: 2850 },
   },
   codex: {
     width: 2620,
-    height: 1760,
-    inbox: { x: 1300, y: 115, w: 1300, h: 1635 },
-    rows: { x: 1315, y: 148, w: 1246, h: 1600 },
+    height: 2970,
+    inbox: { x: 1274, y: 117, w: 1344, h: 2848 },
   },
+  antigravity: {
+    width: 2620,
+    height: 2970,
+    inbox: { x: 1292, y: 103, w: 1307, h: 2845 },
+  },
+}
+
+/**
+ * What beat 12 pushes in to, in each take's clip, in pixels: from the inbox pane's left edge, `w` wide, starting just
+ * above the inbox's own tabs. The app's bar above them stays out of the frame. Measured from the side-by-side takes.
+ */
+export const PANES: Record<ColumnLook, { x: number; w: number; tabsTop: number }> = {
+  terminal: { x: 1454, w: 1150, tabsTop: 134 },
+  desktop: { x: 1412, w: 1190, tabsTop: 156 },
+  codex: { x: 1271, w: 1338, tabsTop: 148 },
+  antigravity: { x: 1290, w: 1285, tabsTop: 133 },
 }
 
 /** A window's corner radius in a take's clip, in pixels. Outside it the clip holds the VM's desktop. */
@@ -106,7 +117,7 @@ export type Introduction = {
   rowAt: number
 }
 
-/** Beat 12: the three apps side by side, each click on the same frame in all three. */
+/** Beat 12: the four apps side by side, each click on the same frame in all four. */
 export type SideBySideBeat = {
   kind: 'side-by-side'
   id: string
@@ -119,7 +130,7 @@ export type SideBySideBeat = {
   pushInAt: number
   pushInLength: number
   /**
-   * When the three columns have arrived in their places, in seconds into the beat. They come in from the right side by
+   * When the four columns have arrived in their places, in seconds into the beat. They come in from the right side by
    * side, right behind beat 11's window as it leaves to the left. They land on a beat of the music.
    */
   landAt: number
@@ -145,9 +156,10 @@ export type Placed = Beat & { start: number }
  * one of these lines.
  */
 export const ROW_LINES: RowLines = [
-  { from: 90, to: 531, ys: [239, 262, 309, 333, 380, 404, 568, 639, 757] },
-  { from: 704, to: 1104, ys: [232, 273, 315, 451, 490, 532, 587, 611, 653] },
-  { from: 1350, to: 1713, ys: [223, 260, 298, 421, 460, 504, 547, 570, 608] },
+  { from: 80, to: 398, ys: [178, 274, 403, 531, 690, 787, 898] },
+  { from: 535, to: 840, ys: [187, 278, 383, 506, 716, 773, 885] },
+  { from: 999, to: 1250, ys: [167, 256, 314, 417, 557, 702, 796] },
+  { from: 1480, to: 1735, ys: [171, 263, 324, 431, 577, 727, 825] },
 ]
 
 /**
@@ -391,7 +403,7 @@ function marksOf(placed: Placed[], captions: CaptionSpan[]): Cut['marks'] {
     if (beat.kind === 'side-by-side') {
       marks.push({ at: beat.start + beat.pushInAt + beat.pushInLength / 2, name: `b${beat.number}-pushing-in` })
       marks.push({
-        at: beat.start + beat.pushInAt + 2 * beat.stagger + beat.pushInLength,
+        at: beat.start + beat.pushInAt + (COLUMNS.length - 1) * beat.stagger + beat.pushInLength,
         name: `b${beat.number}-pushed-in`,
       })
     }

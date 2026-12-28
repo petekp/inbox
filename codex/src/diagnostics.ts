@@ -1,3 +1,5 @@
+import { sliceTail } from '../../core/domain/text'
+
 /** How much of a failed call's diagnostic lines is kept: their end, where codex prints the error. */
 const DIAGNOSTIC_CHARS = 2000
 
@@ -29,10 +31,10 @@ export function failureLine(diagnostics: string): string {
  * model's reasoning and reply, so every line that is not a diagnostic is left out.
  */
 export function diagnosticLines(stderr: string): string {
-  return stderr
+  const lines = stderr
     .split('\n')
     .map(line => line.replace(ANSI_STYLE, '').trimEnd())
     .filter(line => DIAGNOSTIC.test(line))
-    .join('\n')
-    .slice(-DIAGNOSTIC_CHARS)
+
+  return sliceTail(lines.join('\n'), DIAGNOSTIC_CHARS)
 }

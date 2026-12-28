@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Result } from '../app.contract'
@@ -38,11 +38,11 @@ const openedText = async (label: string, fileName?: string) => {
   return (await framedPage(fixture.fetch, work.effects[0])).text()
 }
 
-beforeAll(async () => {
+beforeEach(async () => {
   fixture = await startFixture()
   all = await viewOf(SCOPE_ALL_ID)
 })
-afterAll(() => fixture.stop())
+afterEach(() => fixture.stop())
 
 test('every row in All sessions offers the steps its own session page offers, in their order', () => {
   const own = [...fixture.view.asks, ...fixture.view.findings].filter(row => row.state === 'open')

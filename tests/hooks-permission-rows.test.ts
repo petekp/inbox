@@ -6,11 +6,11 @@ import { sidebarLines } from './hooks-helpers'
 
 const PUSH = { command: 'git push', description: 'Push main to origin' }
 
-const PUSH_ROW = 'Allow push main to origin?'
+const PUSH_ROW = 'Allow: push main to origin?'
 
 const OTHER = { command: 'ls', description: 'List files' }
 
-const OTHER_ROW = 'Allow list files?'
+const OTHER_ROW = 'Allow: list files?'
 
 function permissionCalls($: Engine) {
   return {
@@ -27,8 +27,7 @@ function permissionCalls($: Engine) {
       return $.tool.call({ tool: 'Bash', ...input, tool_use_id: use } as never)
     },
     started(use: string, input: Record<string, string>) {
-      w.toolHold = new Promise<void>(() => undefined)
-      void $.tool.run({ tool: 'Bash', ...input, tool_use_id: use } as never)
+      return $.tool.run({ tool: 'Bash', ...input, tool_use_id: use } as never)
     },
     dialog() {
       return $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
@@ -59,6 +58,23 @@ test('an ask shows its row only while session.state reports a permission dialog,
   await $.session.state({ status: 'waiting', waitingFor: 'input needed' })
   await clock.settle()
   expect(sidebarLines().at(-1)).toBe('')
+})
+
+test('in a Herdr app terminal, the published session holds what the open dialog asks and the command it is for', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [], { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: '/app', HOME: '/home/person' })
+  const calls = permissionCalls($)
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await calls.ask('u1')
+  await calls.dialog()
+  await clock.settle()
+  const path = Object.keys(w.written).find(p => p.startsWith('/app/inbox/sessions/')) ?? ''
+  expect(JSON.parse(w.written[path] ?? '{}')).toMatchObject({
+    openDialog: 'permission',
+    openDialogText: 'Claude to push main to origin',
+    openDialogCommand: 'git push',
+  })
 })
 
 test('a dialog reported before the verdict query answers shows the row once it answers ask', async ($, on) => {
@@ -103,7 +119,7 @@ test('a dialog no noted call accounts for shows a row that names no call, and bu
   await calls.ask(null)
   await calls.dialog()
   await clock.settle()
-  expect(sidebarLines().at(-1)).toBe('Allow a tool call?')
+  expect(sidebarLines().at(-1)).toBe('Allow: use a tool?')
   await calls.busy()
   await clock.settle()
   expect(sidebarLines().at(-1)).toBe('')
@@ -155,10 +171,18 @@ test('a call allowed to run clears its row before the tool returns, and another 
   await calls.dialog()
   await clock.settle()
   expect(sidebarLines().at(-1)).toBe(PUSH_ROW)
-  calls.started('other', OTHER)
-  await clock.settle()
-  expect(sidebarLines().at(-1)).toBe(PUSH_ROW)
-  calls.started('u1', PUSH)
-  await clock.settle()
-  expect(sidebarLines().at(-1)).toBe('')
+  let release = () => {}
+  w.toolHold = new Promise<void>(resolve => (release = resolve))
+  const running = [calls.started('other', OTHER)]
+  try {
+    await clock.settle()
+    expect(sidebarLines().at(-1)).toBe(PUSH_ROW)
+    running.push(calls.started('u1', PUSH))
+    await clock.settle()
+    expect(sidebarLines().at(-1)).toBe('')
+  } finally {
+    release()
+    await Promise.all(running)
+    w.toolHold = null
+  }
 })
