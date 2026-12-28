@@ -2,7 +2,10 @@ import { expect, test } from 'bun:test'
 
 import { choiceId } from '../../core/domain/choices'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
+import { emptySession } from '../../core/view/session-files'
 import { sessionView } from '../../core/view/session-view'
+import { REVIEW_LINE, withLateReview } from '../../tests/review-ask-session'
+import { FIX_REF } from '../../tests/session-helpers'
 import { contractSessions } from '../../tests/view-contract-sessions'
 import { keyed, keys, NOW, onPage, screenOf, text, withCursorOn } from './panel-harness'
 
@@ -38,4 +41,14 @@ test('u on a choice whose reply is held cancels it', () => {
   expect(text(screen, on)).toContain('Sending: No')
   expect(text(screen, on)).toContain('Cancel')
   expect(keyed(screen, on, 'u', NOW).press).toEqual({ action: 'undo', id })
+})
+
+test('a on a PR whose review is a day late asks for the review again', () => {
+  const session = withLateReview(emptySession(), NOW)
+  const screen = screenOf({ view: sessionView(session, NOW, SETTLED_MS, NO_HOLDS) })
+  const on = withCursorOn(onPage, REVIEW_LINE)
+
+  expect(text(screen, on)).toContain('No review for 1 day')
+  expect(text(screen, on)).toContain('Ask again')
+  expect(keyed(screen, on, 'a').press).toEqual({ action: 'pr-ask-review', ref: FIX_REF })
 })

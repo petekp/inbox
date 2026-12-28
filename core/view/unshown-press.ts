@@ -1,12 +1,15 @@
 import type { PressKind } from '../../types'
-import { holdsStatusWhileOut, rowAgeAt } from './feedback'
+import { feedbackText, holdsStatusWhileOut, rowAgeAt } from './feedback'
 import type { Feedback } from './feedback'
 import { cancelReply } from './choice-reply'
+import { readFirstEffect } from './pr-press'
 import { pendingResult } from './pressed'
 import type { Effect } from './press-reducer'
 import { lastActionKey, type SessionView } from './session-view'
 import type { RowView } from './rows'
 import type { StatusKey } from './status-keys'
+import type { StepsPage } from './steps-left'
+import { withLinkRows } from './steps-rows'
 import type { NoteChoice, StepsNote } from './steps-note'
 import type { PressOut } from './ui-controller-types'
 
@@ -75,9 +78,31 @@ function withUnshownChoices(
   return { ...note, decided: note.decided.map(withPressOut) }
 }
 
+/** `steps` with each PR line whose Ask again is out reading "Refreshing PR #12…", with no button, until its host records it. */
+function withUnshownAsks(
+  steps: StepsPage,
+  view: Pick<SessionView, 'lastActions'>,
+  pressesOut: Readonly<Record<number, PressOut>>,
+): StepsPage {
+  return withLinkRows(steps, row => {
+    const press = row.review?.askAgain?.press
+    if (press?.action !== 'pr-ask-review') return row
+    const out = unshownPressOut(pressesOut, view, row.to.id)
+    if (out?.action !== press.action) return row
+    const result = pendingResult([readFirstEffect({ ref: press.ref })], out.at)
+
+    return {
+      ...row,
+      state: { text: feedbackText({ is: 'local', result }, 'desktop'), tone: 'muted' },
+      review: { askAgain: null },
+    }
+  })
+}
+
 /**
- * `view` with each row whose reply is out reading `unshownReplyFeedback` in place of its own status. The row keeps its
- * age until its host records the reply, as `rowAgeAt` gives it.
+ * `view` with each PR line whose Ask again is out as `withUnshownAsks` gives it, and each row whose reply is out
+ * reading `unshownReplyFeedback` in place of its own status. The row keeps its age until its host records the reply, as
+ * `rowAgeAt` gives it.
  */
 export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | 'needsYou' | 'findings' | 'steps'>>(
   view: V,
@@ -90,6 +115,9 @@ export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | '
     return { ...r, feedback: { ...feedback, at: rowAgeAt(r.feedback, r.at) ?? feedback.at } }
   }
 
+  // An older Codex server sends a view with no steps to a newer tab.
+  const steps = view.steps && withUnshownAsks(view.steps, view, pressesOut)
+
   return {
     ...view,
     needsYou: {
@@ -98,8 +126,9 @@ export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | '
       tasks: view.needsYou.tasks.map(sending),
     },
     findings: { ...view.findings, rows: view.findings.rows.map(sending) },
-    // An older Codex server sends a view with no steps to a newer tab.
-    ...(view.steps?.note && { steps: { ...view.steps, note: withUnshownChoices(view.steps.note, view, pressesOut) } }),
+    ...(steps && {
+      steps: { ...steps, note: steps.note && withUnshownChoices(steps.note, view, pressesOut) },
+    }),
   }
 }
 

@@ -5,6 +5,7 @@ import type { CallKind } from '../types'
 import { failures as agentFailures } from './agent-checks'
 import type { Agent as AgentName, Call, Outcome } from './agent-checks'
 import { FORGE_SILENT, startFakeForge } from './agent-forge'
+import { atRunStart } from './agent-forge-review'
 import { claudeIn, codexIn, sandbox } from './agent-hosts'
 import { safeJoin } from './agent-path'
 import type { CaseFile } from './agent-press'
@@ -172,7 +173,7 @@ async function runAgentTrial(
   const side = arm === 'candidate' ? ctx.candidate : ctx.control
   const probes = side.probes
   if (!probes) throw new Error(`Missing agent probe paths for ${arm} arm`)
-  const c = side.slice.agentWithPrompt(cf)
+  const c = atRunStart(side.slice.agentWithPrompt(cf), Date.now())
   const forge = c.forge ? startFakeForge(c.forge) : null
   const s = sandbox(c, agent, ctx.isGuided, probes.probe, forge?.bin)
   const baseJob = {

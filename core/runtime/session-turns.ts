@@ -222,7 +222,7 @@ export function turnEnded<S extends Session>(s: S, at: number | null, clock?: nu
 
   return {
     ...s,
-    lastActions: endedAt === undefined ? s.lastActions : repliedAtTurnEnd(s.lastActions, s.presence, endedAt),
+    lastActions: endedAt === undefined ? s.lastActions : repliedAtTurnEnd(s.lastActions, s.presence, endedAt, how),
     presence: { ...s.presence, isTurnRunning: false, turnStartedAt: null, lastReplyAt, ...end },
   }
 }

@@ -149,6 +149,7 @@ shape StatusLine
   was: string
   merged: string
   stall: string
+  stallColor: string
   level: string
   isMutedName: bool
   owner: string

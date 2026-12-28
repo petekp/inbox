@@ -85,6 +85,12 @@ export type PrView = {
    * on a GitHub PR, and when nothing else stops the merge.
    */
   mergeBlocker?: { text: string; isOnPerson: boolean }
+  /**
+   * When the newest review request still open on the PR was made. Absent when none is open, only bots are asked, the
+   * person running gh is asked, or GitHub gave no time, on a GitLab merge request, and on a view saved before the inbox
+   * kept it.
+   */
+  reviewRequestedAt?: number
 }
 
 /** Where a PR stands, as its block's status line names it. `core/domain/prs.ts:readiness` reads it. */

@@ -49,6 +49,8 @@ function threadsWaiting(count: number): string {
   return `${count} ${count === 1 ? 'thread' : 'threads'} waiting on you`
 }
 
+const NEEDS_APPROVAL = 'needs approval'
+
 /**
  * "Blocked" names only what waits on the person,
  * since the rows under the block list each check and thread. Once nothing does, "Waiting" names what waits on
@@ -103,7 +105,7 @@ export function readiness(
   const onOthers = [
     row(sent > 0 ? `${plural(sent, 'thread', 'threads')} sent to ${agent}` : null),
     row(changed > 0 ? `${plural(changed, 'thread', 'threads')} on changed lines` : null),
-    pr.reviewDecision === 'REVIEW_REQUIRED' ? 'needs approval' : null,
+    pr.reviewDecision === 'REVIEW_REQUIRED' ? NEEDS_APPROVAL : null,
     pending > 0 ? `${pending} ${pending === 1 ? 'check' : 'checks'} running` : null,
     pr.mergeable === 'UNKNOWN' ? `${forgeName(forgeOfRef(pr.ref))} is still checking for conflicts` : null,
     blocker && !blocker.isOnPerson ? blocker.text : null,
@@ -122,6 +124,13 @@ export function readiness(
     [...(isApproved ? ['approved'] : []), passing > 0 ? 'checks pass' : 'no checks ran', 'no threads waiting on you'],
     isApproved ? ': ' : ', ',
   )
+}
+
+/** Whether an approval is the first thing an open PR waits on, with nothing left for the person to do. */
+export function waitsForApproval(pr: PrView, isSent: IsThreadSent): boolean {
+  const { status, reason } = readiness(pr, isSent)
+
+  return status === 'waiting' && reason === NEEDS_APPROVAL
 }
 
 const STATUS_ORDER: Record<PrStatus, number> = { blocked: 0, ready: 1, draft: 2, waiting: 3, merged: 4, closed: 5 }
@@ -234,6 +243,16 @@ export const prompts = {
     [
       `${named(pr)} conflicts with ${pr.base}. Update its branch from ${pr.base}, resolve the conflicts, and verify.`,
       'Tell me how you resolved each conflict.',
+    ].join(NL),
+  askReview: (pr: PrView) =>
+    [
+      `Ask again for a review of ${named(pr)}. First read its reviews, comments and open review requests on GitHub.`,
+      ...(pr.fetchedAt === undefined
+        ? []
+        : [`If a review came in after ${new Date(pr.fetchedAt).toISOString()}, ask nobody and tell me.`]),
+      'Ask only people whose review request is still open, never a bot. Leave out a reviewer whom a comment from the last 24 hours already asks for a review. If nobody is left, post nothing and tell me why.',
+      `Otherwise, post one short comment on the ${prNoun(pr.ref)} that asks them for a review. Post it only once, ask nobody else, and request no new reviewer.`,
+      'Tell me whom you asked.',
     ].join(NL),
   address: (pr: PrView, threads: PrThread[]) =>
     [

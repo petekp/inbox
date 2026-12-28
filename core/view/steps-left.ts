@@ -28,6 +28,8 @@ import {
   waitingWorkOf,
 } from './steps-holds'
 import type { Work } from './steps-holds'
+import { stepOwner } from './steps-owner'
+import type { StepOwner } from './steps-owner'
 import { stepsNote } from './steps-note'
 import type { StepsNote } from './steps-note'
 import { stepsSummary, stoppedOf } from './steps-summary'
@@ -35,9 +37,6 @@ import type { StepsStop } from './steps-summary'
 import { withTeam } from './steps-team'
 import type { StepsTeam, TeamNeed } from './steps-team'
 import type { ViewSync } from './sync-state'
-
-/** Who has a step: the person, in the tone of the ask that waits on them, or each one who still acts on it, in order. */
-export type StepOwner = { text: string; tone: 'needsYou' | 'tasks' | null }
 
 /**
  * One step the goal still needs. Its `rows` hang under it: the ask that holds it up, its PRs, its work that waits on
@@ -154,20 +153,6 @@ const joined = (rows: HangingRow[]): StatusRow[] =>
 /** What waits on the person under a step: this session's asks, and what the sessions it runs hold. */
 type StepWaits = { asks: Item[]; needs: TeamNeed[] }
 
-const AGENT_TEXT = 'Agent'
-
-/**
- * Who the STEP line says still acts, as "Agent, then you". A step under way is the agent's now, whatever the line says,
- * and a person who has answered what held it up has no part left ahead of the others.
- */
-function ownerText(who: readonly string[], isAgentOnIt: boolean, hasPersonAnswered: boolean): string | null {
-  if (isAgentOnIt && who[0] !== 'agent') return AGENT_TEXT
-  const left = hasPersonAnswered && who[0] === 'person' ? who.slice(1) : who
-  const text = left.map(x => (x === 'person' ? 'you' : x)).join(', then ')
-
-  return text === '' ? null : text.charAt(0).toUpperCase() + text.slice(1)
-}
-
 function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, awaySince: number | null): StepRow {
   const { o, now } = work
   const { asks, needs } = waits
@@ -183,9 +168,13 @@ function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, 
   const isHeld = asks.length + needs.length + waiting.length > 0
   const line = stepOf(m)
   const name = stepName(m)
-  const acting = ownerText(line?.who ?? [], isAgentOnIt, isAskJustClosed(m, work))
-  const owner: StepOwner | null =
-    isHeld && heldTone ? { text: 'You', tone: heldTone } : acting === null ? null : { text: acting, tone: null }
+  const links = stepLinks(m, work)
+  const owner = stepOwner(line?.who ?? [], {
+    heldTone: isHeld ? heldTone : null,
+    isAgentOnIt,
+    hasPersonAnswered: isAskJustClosed(m, work),
+    isReviewAwaited: links.some(link => link.review !== undefined),
+  })
 
   return {
     id: m.id,
@@ -200,7 +189,7 @@ function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, 
     rows: joined([
       ...asks.flatMap(item => askRowsOf(m.id, item)),
       ...needs.map(n => needRowOf(m.id, n)),
-      ...linkRows(m.id, stepLinks(m, work), 1, null),
+      ...linkRows(m.id, links, 1, null),
       ...waitingWork.filter(x => !isNamedLikeStep(m, x)).map(waitingRowOf),
       ...waiting.map(c => childRow(c, null, 1)),
     ]),

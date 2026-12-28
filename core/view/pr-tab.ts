@@ -21,6 +21,7 @@ import type { PrSync } from './sync-state'
 import { PR_REFRESH_LABEL } from './pr-refresh'
 import { trackedPrRefs, PR_CLOSED_LABEL, PR_DISMISSED_LABEL, PR_MERGED_LABEL } from './pr-views'
 import { undoneDismiss } from './pr-undo'
+import { canAskReview } from './review-wait'
 import { splitLinked, tabPrs } from '../domain/pr-fetch'
 import type { PrLinks } from '../domain/pr-fetch'
 import { changedRankedPrs, RANK_AGAIN_LABEL } from './pr-order'
@@ -30,6 +31,7 @@ import {
   lastPressOf,
   logEffect,
   PR_FIX_LABELS,
+  PR_READ_FIRST_LABELS,
   PR_REFRESH,
   openPrLabel,
   prPageEffect,
@@ -432,6 +434,14 @@ export function applyPrPress(
         lasts: { [markId]: record(markId, 'handoff', p.action, PR_FIX_LABELS[p.action]) },
         effects: [send(prompts.resolve(pr))],
       })
+    case 'pr-ask-review': {
+      const on = { last: lastActions[markId], isSent: threadSentIn(lastActions), now: ctx.now }
+      if (!canAskReview(pr, on)) return stale
+      return applied({
+        lasts: { [markId]: record(markId, 'handoff', p.action, PR_READ_FIRST_LABELS[p.action]) },
+        effects: [send(prompts.askReview(pr))],
+      })
+    }
     case 'pr-address-all': {
       const waiting = threadsOnYou(pr, threadSentIn(lastActions))
       if (waiting.length === 0) return stale

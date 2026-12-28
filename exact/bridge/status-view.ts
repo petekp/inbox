@@ -23,6 +23,7 @@ type StatusOptions = {
   }
   resume?: { key: string; disabled: boolean } | null
   choices?: ReadonlyMap<string, ChoiceKeys>
+  asks?: ReadonlyMap<string, string>
   empty?: EmptyTab | null
 }
 
@@ -42,7 +43,7 @@ function segmentsOf(bar: GoalBar | null) {
 
 export function projectStatus(
   { statusPage: page, steps }: Pick<SessionView, 'statusPage' | 'steps'>,
-  { folds = [], command, resume = null, choices, empty: emptyTab = null }: StatusOptions = {},
+  { folds = [], command, resume = null, choices, asks, empty: emptyTab = null }: StatusOptions = {},
 ) {
   const hasParts = steps.needsYou !== null || steps.other !== null
   const empty = hasParts ? null : emptyTab
@@ -84,7 +85,7 @@ export function projectStatus(
           .map(n => ({ kind: n.kind, text: WAS_PREFIX + n.text })),
     statusHeadingActions,
     statusActions: statusHeadingActions,
-    ...(empty ? { ...NO_STEPS, statusRows: [] } : projectSteps(steps, id => folds.includes(id), resume, choices)),
+    ...(empty ? { ...NO_STEPS, statusRows: [] } : projectSteps(steps, id => folds.includes(id), resume, choices, asks)),
   }
   return { ...projection, statusVersion: renderVersion(projection) }
 }

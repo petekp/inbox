@@ -79,6 +79,7 @@ export type TerminalSpan = DrawnSpan & {
   isOnSelection?: true
   isNeedsYou?: true
   isTasks?: true
+  isError?: true
   isUnbroken?: true
   /** The span's own color, before any of the levels above, such as a changed name's tint. */
   color?: string
