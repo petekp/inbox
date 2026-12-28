@@ -21,7 +21,7 @@ import {
   type ScopedStatusNode,
   type ScopedView,
 } from './scoped-view'
-import { isAboutWork } from './steps-team'
+import { helperBySession, helperOfAgent, isAboutWork } from './steps-team'
 
 /** How many rows a goal shows before the rest go behind one line. */
 const GOAL_ROWS_MAX = 3
@@ -30,7 +30,8 @@ const GOAL_ROWS_MAX = 3
 export const HELD_STEP_LINES = 2
 
 export const PROJECTS_COPY = {
-  more: (count: number) => `${count} more open`,
+  /** `open` of the `rows` behind the line still wait. A settled row keeps the line, so the press that settled it moves nothing. */
+  more: (open: number, rows: number) => (open > 0 ? `${open} more open` : `${rows} more`),
   left: (steps: readonly string[]) => `Left: ${steps.join(', ')}`,
   alsoLeft: (steps: readonly string[]) => `Also left: ${steps.join(', ')}`,
   holdsUp: (steps: readonly string[]) => `Holds up: ${steps.join(', ')}`,
@@ -50,6 +51,9 @@ export type ProjectRow = (CardRow | { is: 'pr'; id: string; row: ScopedPrRow }) 
   holds: readonly string[]
 }
 
+/** Why what the page shows of a session can be out of date. */
+type UnreadNote = 'unreachable' | "can't be read"
+
 /** A step under way that nothing on the page holds up. `step` is its id in the goal. */
 type StepUnderWay = { id: string; step: string; name: string }
 
@@ -59,6 +63,8 @@ export type ProjectGoal = {
   name: string
   /** Its app and machine, where the page needs them to tell sessions apart. */
   origin: string | null
+  /** Said when its session, or one it runs, does not answer. */
+  unread: UnreadNote | null
   goal: string | null
   /** What its session does now, or null when the steps or the goal already say it. */
   sentence: string | null
@@ -66,7 +72,7 @@ export type ProjectGoal = {
   /** The steps not done. */
   left: { id: string; name: string }[]
   rows: ProjectRow[]
-  /** The rows past `GOAL_ROWS_MAX`, behind one line. */
+  /** The rows behind one line. */
   more: ProjectRow[]
   underWay: StepUnderWay[]
   /** Whether its session, or one it runs, works now. */
@@ -81,10 +87,10 @@ export type Project = {
   /** Whether it shows its goals. It does while something in it needs the person, and until they come to the page again. */
   isOpen: boolean
   goals: ProjectGoal[]
-  /** The sessions of an open project in which nothing waits and nobody works. */
+  /** The sessions of an open project in which nothing waits, and nobody worked as the person came to the page. */
   quiet: ProjectGoal[]
   /** What its busiest or latest session does now, for a project on one line. */
-  now: { isWorking: boolean; text: string }
+  now: { isWorking: boolean; text: string | null; unread: UnreadNote | null }
 }
 
 type ProjectsPage = {
@@ -104,7 +110,8 @@ export function stepsLeftText({ left, rows, more, underWay }: ProjectGoal, isMor
   return others.length === left.length ? PROJECTS_COPY.left(others) : PROJECTS_COPY.alsoLeft(others)
 }
 
-type Owner = { node: ScopedStatusNode; held: ScopedStatusNode[]; helperOf: Map<SessionKey, SummaryDelegate> }
+/** `helperOf` is the helper of `node` that leads to each session under it. */
+type Owner = { node: ScopedStatusNode; held: ScopedStatusNode[]; helperOf: ReadonlyMap<SessionKey, SummaryDelegate> }
 
 type RepoOf = (n: ScopedStatusNode) => string | null
 
@@ -115,29 +122,25 @@ type RepoOf = (n: ScopedStatusNode) => string | null
  */
 function ownersIn(nodes: readonly ScopedStatusNode[], terminals: readonly LiveTerminal[], repoOf: RepoOf): Owner[] {
   const owners: Owner[] = []
-  const visit = (node: ScopedStatusNode, above: Owner | null, leading: SummaryDelegate | null) => {
+  const visit = (node: ScopedStatusNode, above: Owner | null) => {
     const isInNoProject = node.state === 'ended' || node.isUnread
-    const ownHelper = above?.node.delegates.find(d =>
-      terminals.some(t => t.host === above.node.host && t.ref === d.ref && t.sessionKey === node.sessionKey),
-    )
-    const helper = ownHelper ?? leading
     if (isInNoProject) {
-      node.children.forEach(child => visit(child, above, helper))
+      node.children.forEach(child => visit(child, above))
       return
     }
     const repo = repoOf(node)
     const isOfAnotherRepo = above !== null && repo !== null && repo !== repoOf(above.node)
     if (above === null || (isCoordinator(node) && isOfAnotherRepo)) {
-      const owner: Owner = { node, held: [node], helperOf: new Map() }
+      const helperOf = helperBySession(node.delegates, node.host, terminals, node.children, n => n.children)
+      const owner: Owner = { node, held: [node], helperOf }
       owners.push(owner)
-      node.children.forEach(child => visit(child, owner, null))
+      node.children.forEach(child => visit(child, owner))
       return
     }
     above.held.push(node)
-    if (helper) above.helperOf.set(node.sessionKey, helper)
-    node.children.forEach(child => visit(child, above, helper))
+    node.children.forEach(child => visit(child, above))
   }
-  nodes.forEach(node => visit(node, null, null))
+  nodes.forEach(node => visit(node, null))
 
   return owners
 }
@@ -167,8 +170,9 @@ function stepsHaltedIn({ steps, delegates }: ScopedStatusNode): readonly string[
 function heldStepsOf({ node, helperOf }: Owner, r: CardRow): readonly string[] {
   const stepOf = (helper: SummaryDelegate | undefined) => (helper?.step ? [helper.step] : [])
   if (r.is === 'agent') {
-    const own = node.delegates.find(d => d.status !== 'finished' && d.ref !== undefined && d.ref === r.agent.ref)
-    return stepOf(own ?? helperOf.get(r.agent.opens))
+    const isOwn = r.agent.startedBy?.sessionKey === node.sessionKey
+    const running = node.delegates.filter(d => d.status !== 'finished')
+    return stepOf(helperOfAgent(r.agent, isOwn, running, helperOf))
   }
   if (r.row.sessionKey === node.sessionKey) return holdsUp(r.row) ? stepsHaltedIn(node) : (r.row.ask.steps ?? [])
   const helper = helperOf.get(r.row.sessionKey)
@@ -213,8 +217,21 @@ const segmentOf = (step: SummaryStep, holding: readonly ProjectRow[]): GoalSegme
   return { state: step.state, tone: holding.length === 0 ? null : isTaskOnly ? 'tasks' : 'needsYou' }
 }
 
-/** What the shown order says of a row that shows past the limit, so it stays when its reason to show ends. */
-const pastLimitId = (r: ProjectRow): string => `past limit ${r.id}`
+/** Why what `nodes` hold can be out of date, or null when each one answers. */
+function unreadNoteOf(nodes: readonly ScopedStatusNode[], unreadable: ReadonlySet<SessionKey>): UnreadNote | null {
+  if (nodes.some(n => n.state === 'unreachable')) return 'unreachable'
+
+  return nodes.some(n => unreadable.has(n.sessionKey)) ? "can't be read" : null
+}
+
+/** What the shown order says of the form an item had, so it keeps that form while the person stays. */
+const FORM = {
+  openProject: (p: Pick<Project, 'id'>) => `open ${p.id}`,
+  goal: (g: ProjectGoal) => `goal ${g.sessionKey}`,
+  quiet: (g: ProjectGoal) => `quiet ${g.sessionKey}`,
+  /** A row above the line that holds the others. */
+  row: (r: ProjectRow) => `above ${r.id}`,
+}
 
 const projectNameOf = (repo: string): string => repo.split('/').pop() ?? repo
 const ownerNameOf = (repo: string): string => repo.split('/').slice(0, -1).join('/')
@@ -239,7 +256,8 @@ export function projectsPage(
   { alwaysShown = new Set(), isMoreShown = () => false, isOpening = false }: Shown = {},
 ): ProjectsPage {
   const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening)
-  const wasShown = new Set(isOpening ? [] : order.map(p => p.id))
+  const shownBefore = new Set(isOpening ? [] : order.map(p => p.id))
+  const unreadable = new Set(view.degradedSources.flatMap(d => d.affectedSessionKeys))
   const nodes = view.status.nodes.flatMap(everyUnder)
   const agents = blockedAgentsOf(new Map(nodes.map(n => [n.sessionKey, n])), view.terminals)
   const repoOf = reposOf(nodes)
@@ -254,7 +272,9 @@ export function projectsPage(
   const isNameShared = (name: string) =>
     repoNames.filter(repo => repo !== null && projectNameOf(repo).toLowerCase() === name.toLowerCase()).length > 1
 
-  const goalOf = (owner: Owner, hasSeveral: boolean): ProjectGoal & { rank: number; at: number; writtenAt: number } => {
+  type Among = { hasSeveralGoals: boolean; hasSeveralSessions: boolean }
+  type Ranked = ProjectGoal & { rank: number; at: number; writtenAt: number }
+  const goalOf = (owner: Owner, { hasSeveralGoals, hasSeveralSessions }: Among): Ranked => {
     const { node, held } = owner
     const stepNames = new Map(node.steps.filter(s => s.state !== 'done').map(s => [s.id, s.name]))
     const name = sessionDisplayName(node.sessionName)
@@ -262,7 +282,7 @@ export function projectsPage(
     const listed = goalRows(owner, agents, view).map((r): ProjectRow => {
       if (r.is === 'pr') return { ...r, under: null, holds: [] }
       const steps = heldStepsOf(owner, r).filter(id => stepNames.has(id))
-      const isNamed = hasSeveral && r.is === 'ask' && r.row.ask.kind === 'stop'
+      const isNamed = hasSeveralSessions && r.is === 'ask' && r.row.ask.kind === 'stop'
       const parts = [isNamed ? sessionDisplayName(r.row.sessionName) : null]
       const held = steps.length > 0 ? PROJECTS_COPY.holdsUp(steps.map(id => stepNames.get(id) ?? '')) : null
       const under = [...parts, held].filter(Boolean).join(' · ')
@@ -271,8 +291,13 @@ export function projectsPage(
       return row
     })
     const sorted = inShownOrder(listed, r => r.id)
-    const showsPastLimit = (r: ProjectRow) => !isMoreShown(node.sessionKey) && (!isWaiting(r) || alwaysShown.has(r.id))
-    const isShown = (r: ProjectRow, i: number) => i < GOAL_ROWS_MAX || showsPastLimit(r) || wasShown.has(pastLimitId(r))
+    const isLineOpen = isMoreShown(node.sessionKey)
+    const showsPastLimit = (r: ProjectRow) => !isLineOpen && (!isWaiting(r) || alwaysShown.has(r.id))
+    const isShown = (r: ProjectRow, i: number) => {
+      const wasAbove = shownBefore.has(FORM.row(r))
+      const isUnderOpenLine = isLineOpen && shownBefore.has(r.id)
+      return wasAbove || (!isUnderOpenLine && (i < GOAL_ROWS_MAX || showsPastLimit(r)))
+    }
     const waiting = listed.filter(isWaiting)
     const isWorking = held.some(n => n.isWorking)
     const underWay = node.steps
@@ -285,7 +310,8 @@ export function projectsPage(
     return {
       sessionKey: node.sessionKey,
       name,
-      origin: scopedRowOrigin(node.host, hasSeveral ? node.shownAgent : null),
+      origin: scopedRowOrigin(node.host, hasSeveralGoals ? node.shownAgent : null),
+      unread: unreadNoteOf(held, unreadable),
       goal: node.goal,
       sentence: isSaidAbove ? null : sentence,
       bar: barOf(node.steps.map(s => segmentOf(s, holding.get(s.id) ?? []))),
@@ -299,20 +325,30 @@ export function projectsPage(
       writtenAt: Math.max(...held.map(n => n.writtenAt)),
     }
   }
-  type Ranked = ReturnType<typeof goalOf>
   const byNeed = (a: Ranked, b: Ranked) => a.rank - b.rank || b.at - a.at || a.name.localeCompare(b.name)
 
   const projects = [...byProject].map(([id, owners]) => {
-    const goals = owners.map(o => goalOf(o, owners.length > 1)).sort(byNeed)
+    const among = {
+      hasSeveralGoals: owners.length > 1,
+      hasSeveralSessions: owners.flatMap(o => o.held).length > 1,
+    }
+    const goals = owners.map(o => goalOf(o, among)).sort(byNeed)
     const [first] = goals
     if (!first) throw new Error(`project ${id} has no session`)
     const repo = owners.map(o => repoOf(o.node)).find(r => r !== null) ?? null
     const name = repo === null ? first.name : projectNameOf(repo)
-    const isOpen = first.rank < RANKS.working || goals.some(g => g.rows.length > 0) || wasShown.has(`open ${id}`)
+    const hasRows = (g: ProjectGoal) => g.rows.length > 0 || g.more.length > 0
+    const isOpen = first.rank < RANKS.working || goals.some(hasRows) || shownBefore.has(FORM.openProject({ id }))
     const inPlace = inShownOrder(goals, g => g.sessionKey)
-    const isQuiet = (g: Ranked) => isOpen && goals.length > 1 && g.rows.length === 0 && !g.isWorking
+    const isQuiet = (g: Ranked) => {
+      const wasOnShow = shownBefore.has(FORM.goal(g))
+      const isStill = shownBefore.has(FORM.quiet(g)) || !g.isWorking
+      return isOpen && among.hasSeveralGoals && !hasRows(g) && !wasOnShow && isStill
+    }
     const latest = [...goals].sort((a, b) => Number(b.isWorking) - Number(a.isWorking) || b.writtenAt - a.writtenAt)[0]
     const does = owners.find(o => o.node.sessionKey === latest?.sessionKey)?.node
+    const unread = goals.map(g => g.unread).find(note => note !== null) ?? null
+    const idle = unread === null ? PROJECTS_COPY.idle : null
     const text = does && sessionSentence(does)
 
     return {
@@ -324,7 +360,8 @@ export function projectsPage(
       quiet: inPlace.filter(isQuiet),
       now: {
         isWorking: latest?.isWorking === true,
-        text: text || (latest?.isWorking ? PROJECTS_COPY.working : PROJECTS_COPY.idle),
+        text: text || (latest?.isWorking ? PROJECTS_COPY.working : idle),
+        unread,
       },
       first,
     }
@@ -340,11 +377,11 @@ export function projectsPage(
     order: orderWith(
       shown.flatMap(p => [
         p.id,
-        ...(p.isOpen ? [`open ${p.id}`] : []),
+        ...(p.isOpen ? [FORM.openProject(p), ...p.goals.map(FORM.goal), ...p.quiet.map(FORM.quiet)] : []),
         ...[...p.goals, ...p.quiet].flatMap(g => [
           g.sessionKey,
           ...[...g.rows, ...g.more].map(r => r.id),
-          ...g.rows.slice(GOAL_ROWS_MAX).map(pastLimitId),
+          ...g.rows.map(FORM.row),
         ]),
       ]),
     ),

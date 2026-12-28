@@ -1,6 +1,6 @@
 import { API_ERROR_STOPS, isApiErrorStop } from './scoped-resume'
 import { sessionDisplayName, type Scope, type SessionKey } from '../domain/session-tree'
-import { scopedRowOrigin, type ScopedAskRow, type ScopedFindingRow } from './scoped-view'
+import type { ScopedAskRow, ScopedFindingRow } from './scoped-view'
 
 export type ScopedGroup = {
   id: string
@@ -14,24 +14,6 @@ export const NEEDS_YOU_NOW = { id: 'urgent', title: 'Needs you now' } as const
 
 export type ScopedAskGroup = ScopedGroup & { urgent: boolean; rows: ScopedAskRow[] }
 type ScopedFindingGroup = ScopedGroup & { rows: ScopedFindingRow[] }
-
-export function scopedSubLineage(row: ScopedAskRow | ScopedFindingRow, group?: ScopedGroup): string[] {
-  if (group?.direct || group?.sessionKey === row.sessionKey) return []
-  const parent = group?.sessionKey
-  const index = parent ? (row.lineageKeys?.indexOf(parent) ?? -1) : -1
-  return [...row.lineage.slice(index + 1), row.sessionName].map(name => sessionDisplayName(name))
-}
-
-/**
- * Where a row in `group` came from, as Herdr's cards say it under the row's title: the sessions below the group's
- * heading, then the row's origin, its agent on a page of several agents and its host when not this machine. Null when
- * there is neither.
- */
-export function scopedRowSource(row: ScopedAskRow | ScopedFindingRow, group: ScopedGroup): string | null {
-  const parts = [...scopedSubLineage(row, group), scopedRowOrigin(row.host, row.shownAgent)].filter(Boolean)
-
-  return parts.length > 0 ? parts.join(' · ') : null
-}
 
 function scopedGroupKey(
   row: Pick<ScopedAskRow, 'sessionKey' | 'sessionName' | 'lineage' | 'lineageKeys'>,

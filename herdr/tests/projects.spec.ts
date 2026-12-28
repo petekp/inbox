@@ -176,6 +176,43 @@ test('a row whose answer was not taken shows past the three rows once the person
   expect(rowsOf(panel, HERE)).toContain(answered)
 })
 
+test('a reply stays open past the three rows of the goal its session moves under', async () => {
+  const panel = await onAll(LEAD)
+  const row = scopedRow(HERE, 'd13')
+  panel.click(buttonOf(panel, row, 'Reply'))
+  const field = panel.panel.input?.state
+  const { 'fleet.role': _role, ...labels } = terminalOf(HERE).labels
+  setExtraTerminals([{ ...terminalOf(HERE), labels }, terminalOf(LEAD), terminalOf(SAME_ID), terminalOf(WORKER)])
+  for (let draws = 0; draws < 3; draws += 1) panel.paint()
+  await panel.settle()
+  const { blocks } = panel.panel
+  const goal = blocks.findIndex(b => b.id === `goal ${keyOf(LEAD)}`)
+  const fold = blocks.findIndex(b => b.id === `more ${keyOf(LEAD)}`)
+  const above = blocks.slice(goal, fold).map(b => `row ${b.id}`)
+  expect(blockOf(panel, projectId(HERE))).toBeUndefined()
+  expect(above).toContain(row)
+  expect(above).not.toContain(scopedRow(HERE, 'd14'))
+  expect(field).toBeDefined()
+  expect(panel.panel.input?.state).toBe(field)
+})
+
+test('the line over rows that are all settled does not call them open', async () => {
+  const panel = await onAll(HERE)
+  const file = JSON.parse(fileOf(HERE, now()))
+  const { ledger } = file.session
+  ledger.items = ledger.items.filter((i: { id: string }) => ['d11', 'd12', 'd13'].includes(i.id))
+  file.session.prViews = { ...file.session.prViews, views: {}, branchRef: null }
+  sessionFiles.set(pathOf(HERE), JSON.stringify(file))
+  await reread(panel)
+  panel.paint()
+  const more = `more ${keyOf(HERE)}`
+  expect(foldText(panel, more)).toBe('1 more open')
+  panel.click(buttonOf(panel, scopedRow(HERE, 'd13'), 'Dismiss'))
+  await panel.settle()
+  panel.paint()
+  expect(foldText(panel, more)).toBe('1 more')
+})
+
 test('a session has a row in its project while its terminal is blocked, with no file read, and none once it ended or is back at its shell', async () => {
   const panel = await onAll(LEAD)
   const row = `row scoped-blocked ${WORKER.address}`

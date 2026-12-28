@@ -30,21 +30,44 @@ export type StepsTeam = {
   mayRunSessions: boolean
 }
 
-/** The helper that leads to each session, by the session's key: its own, or the one that runs it at any depth. */
-function helperBySession(
-  helpers: ReadonlyMap<string, SessionKey>,
-  sessions: readonly RunSession[],
-): ReadonlyMap<SessionKey, string> {
-  const ownHelper = new Map([...helpers].map(([id, key]) => [key, id]))
-  const pairsOf = (s: RunSession, above: string | null): [SessionKey, string][] => {
-    const id = ownHelper.get(s.sessionKey) ?? above
-    return [
-      ...(id === null ? [] : [[s.sessionKey, id] as [SessionKey, string]]),
-      ...s.under.flatMap(u => pairsOf(u, id)),
-    ]
-  }
+type WithRef = { ref?: string | null }
 
-  return new Map(sessions.flatMap(s => pairsOf(s, null)))
+/**
+ * The helper that leads to each session under the one that started `helpers`, by the session's key. `sessions` are those
+ * right under it, on machine `host`, and each leads to every one that `underOf` gives. Only a session right under it can
+ * be its helper's own, since one further down can have a helper of the same name.
+ */
+export function helperBySession<H extends WithRef, S extends { sessionKey: SessionKey }>(
+  helpers: readonly H[],
+  host: string,
+  terminals: readonly LiveTerminal[],
+  sessions: readonly S[],
+  underOf: (s: S) => readonly S[],
+): ReadonlyMap<SessionKey, H> {
+  const keysOf = (s: S): SessionKey[] => [s.sessionKey, ...underOf(s).flatMap(keysOf)]
+
+  return new Map(
+    sessions.flatMap((s): [SessionKey, H][] => {
+      const refs = terminals.filter(t => t.host === host && t.sessionKey === s.sessionKey).map(t => t.ref)
+      const helper = helpers.find(h => h.ref && refs.includes(h.ref))
+      return helper ? keysOf(s).map(key => [key, helper]) : []
+    }),
+  )
+}
+
+/**
+ * The helper whose work a waiting agent is about: itself, when the page's session started it (`isOwn`), or the one that
+ * leads to its session. `running` are the helpers of the page's session that have not finished.
+ */
+export function helperOfAgent<H extends WithRef>(
+  { ref, opens }: Pick<PageBlockedAgent, 'ref' | 'opens'>,
+  isOwn: boolean,
+  running: readonly H[],
+  bySession: ReadonlyMap<SessionKey, H>,
+): H | undefined {
+  const own = isOwn && ref !== null ? running.find(h => h.ref === ref) : undefined
+
+  return own ?? (opens === null ? undefined : bySession.get(opens))
 }
 
 /** When a helper began the work its Status links it to, and when its last run ended, or null while it runs. */
@@ -75,11 +98,12 @@ export function teamOf(
 ): StepsTeam {
   const { sessions } = page
   const helpers = helperSessions(children, host, terminals)
-  const helperOf = helperBySession(helpers, sessions)
+  const delegates = children.filter(c => c.kind === 'delegate')
+  const helperOf = helperBySession(delegates, host, terminals, sessions, s => s.under)
   const all = sessions.flatMap(everyRunSession)
   const nameOf = new Map(all.map(s => [s.sessionKey, s.name]))
   const helperFor = (row: ScopedAskRow) => {
-    const helper = children.find(c => c.id === helperOf.get(row.sessionKey))
+    const helper = helperOf.get(row.sessionKey)
     return helper && isAboutWork(workTimesOf(helper), row) ? helper.id : null
   }
   const askNeed = (row: ScopedAskRow): TeamNeed => {
@@ -99,16 +123,14 @@ export function teamOf(
     }
   }
   const agentNeed = (a: PageBlockedAgent): TeamNeed => {
-    const isOwnHelper = a.startedBy === null
-    const own = isOwnHelper ? children.find(c => c.endedAt === null && c.ref === a.ref) : undefined
-    const bySession = a.opens === null ? undefined : helperOf.get(a.opens)
+    const running = children.filter(c => c.endedAt === null)
     return {
       mark: a.mark.text,
       tone: a.mark.tone,
       text: a.title,
       ask: { id: a.id, kind: 'other' },
       from: a.startedBy?.name ?? null,
-      childId: own?.id ?? bySession ?? null,
+      childId: helperOfAgent(a, a.startedBy === null, running, helperOf)?.id ?? null,
       isHolding: true,
     }
   }

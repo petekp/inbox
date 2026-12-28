@@ -167,7 +167,7 @@ export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
                 ),
               ),
           )
-          .when(b.text !== '', e =>
+          .when(b.text !== '' || toggle !== null, e =>
             e.child(
               h_flex()
                 .flex_1()

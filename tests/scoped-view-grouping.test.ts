@@ -1,8 +1,8 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import { sessionKeyOf, type SessionSummary, type SummaryAsk } from '../core/domain/session-tree'
-import { groupScopedAsks, groupScopedFindings, scopedSubLineage } from '../core/view/scoped-groups'
-import { buildScopedView, type ScopedAskRow } from '../core/view/scoped-view'
+import { groupScopedAsks, groupScopedFindings } from '../core/view/scoped-groups'
+import { buildScopedView } from '../core/view/scoped-view'
 
 function ask(overrides: Partial<SummaryAsk> = {}): SummaryAsk {
   return {
@@ -107,17 +107,6 @@ describe('scoped-view grouping & sub-lineage', () => {
       allFindingGroups.map(g => [g.title, Boolean(g.direct), g.sessionKey, g.rows.map(r => r.finding.id)]),
     ).toEqual([['Release Meta', false, meta.sessionKey, ['f-web', 'f-api', 'f-meta', 'f-worker']]])
 
-    const byId = (rows: readonly ScopedAskRow[], id: string) => {
-      const row = rows.find(r => r.ask.id === id)
-      if (!row) throw new Error('Missing ask ' + id)
-      return row
-    }
-    expect(scopedSubLineage(byId(allView.asks, 'q-meta'), allAskGroups[0])).toEqual([])
-    expect(scopedSubLineage(byId(allView.asks, 'q-web'), allAskGroups[0])).toEqual(['Web Coord'])
-    const worker = byId(allView.asks, 'q-worker')
-    expect(scopedSubLineage(worker, allAskGroups[0])).toEqual(['Web Coord', 'CSS Worker'])
-    expect(scopedSubLineage({ ...worker, sessionName: meta.name }, allAskGroups[0])).toEqual(['Web Coord', meta.name])
-
     const metaFleet = buildScopedView({
       summaries: [meta, web, webWorker, api],
       scope: { kind: 'fleet', rootKey: meta.sessionKey },
@@ -136,10 +125,6 @@ describe('scoped-view grouping & sub-lineage', () => {
       ['Web Coord', false, web.sessionKey, ['f-web', 'f-worker']],
       ['API Coord', false, api.sessionKey, ['f-api']],
     ])
-
-    expect(scopedSubLineage(byId(metaFleet.asks, 'q-meta'), metaAskGroups[0])).toEqual([])
-    expect(scopedSubLineage(byId(metaFleet.asks, 'q-web'), metaAskGroups[1])).toEqual([])
-    expect(scopedSubLineage(byId(metaFleet.asks, 'q-worker'), metaAskGroups[1])).toEqual(['CSS Worker'])
 
     const webFleet = buildScopedView({
       summaries: [meta, web, webWorker, api],

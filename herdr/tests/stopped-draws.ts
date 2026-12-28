@@ -139,7 +139,7 @@ export const agentAt = (address: string, labels: Record<string, string>) => ({
 
 export const openCounted = async (): Promise<Panel> => openPanel(await countedMod())
 
-export async function openOn(on: PageOn): Promise<Panel> {
+export async function openAsFirstShown(on: PageOn): Promise<Panel> {
   const panel = await openCounted()
   const lead = { [SESSION_LABEL]: 's-lead', [HOME_LABEL]: '/app', 'fleet.role': 'coordinator' }
   if (on === 'coordinator') {
@@ -163,6 +163,12 @@ export async function openOn(on: PageOn): Promise<Panel> {
   }
   panel.paint()
   await panel.settle()
+
+  return panel
+}
+
+export async function openOn(on: PageOn): Promise<Panel> {
+  const panel = await openAsFirstShown(on)
   if (on === 'all') {
     panel.press(FOLD_ALL_KEY, panel.paint())
     panel.paint()

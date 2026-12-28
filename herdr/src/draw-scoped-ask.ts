@@ -27,7 +27,7 @@ import type { LocalResult } from '../../types'
 /** What the scoped look keeps about its rows: the selected one, those collapsed, those with every answer shown, the open field, drafts, failed presses and what its presses opened. */
 export type ScopedRowUi = {
   selectedKey: string | null
-  /** The session on the terminal the look follows, whose card on All offers no way to its terminal. */
+  /** The session on the terminal the look follows, whose rows on All offer no way to its terminal. */
   followedKey?: SessionKey | null
   collapsedRows: ReadonlySet<string>
   /** The rows whose long list of answers shows in full. */
@@ -91,10 +91,9 @@ function stopLineOf(row: ScopedAskRow): RowBlock['feedback'] {
 /**
  * An ask's row as the Asks tab, the Status tree and All draw it: selecting it opens its command, its context, its
  * answers, each with its note, the session it came from and its buttons, and pressing it again collapses it.
- * `context` is that session's goal, which the Status tree leaves to the session the row hangs under. A row in a card
- * on All has `card`. Closed, it says where it came from under its title, in `source`. Open, it says so on its "From"
- * line, unless the card names its session (`isOwn`). A `source` that names no session (`isPlainSource`) stays under
- * the title while the row is open.
+ * `context` is that session's goal, which the Status tree leaves to the session the row hangs under. A row on All, and
+ * the next session's row on an empty tab, has `card`: `source` is the line under its title, which stays while the row is
+ * open when it `isPlainSource`, and `isOwn` leaves out the "From" line of a row whose session the page names above it.
  */
 export function askRowBlock(
   row: ScopedAskRow,

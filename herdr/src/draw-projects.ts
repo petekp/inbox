@@ -64,6 +64,17 @@ const goalSessionItem = (g: ProjectGoal): ProjectItem =>
     opens: g.sessionKey,
   })
 
+/** The muted text after a name: what tells it apart, then why what it says can be out of date. */
+const asideOf = (apart: string | null, unread: string | null): string | null =>
+  [apart, unread].filter(Boolean).join(' · ') || null
+
+/** What a goal's session does, where neither the goal nor its rows say it. */
+const doesOf = ({ isWorking, unread }: ProjectGoal): string => {
+  if (isWorking) return PROJECTS_COPY.working
+
+  return unread === null ? PROJECTS_COPY.idle : ''
+}
+
 /**
  * A session with nothing for the person, which opens its page. Among a project's goals it is a link. `at` nests it under
  * a project on one line.
@@ -75,8 +86,8 @@ const sessionItem = (g: ProjectGoal, at?: { depth: number; tree: TreeStroke[] })
     id: `session ${g.sessionKey}`,
     isWorking: g.isWorking,
     name: g.name,
-    aside: g.origin,
-    text: g.sentence ?? g.goal ?? (g.isWorking ? PROJECTS_COPY.working : PROJECTS_COPY.idle),
+    aside: asideOf(g.origin, g.unread),
+    text: g.sentence ?? g.goal ?? doesOf(g),
     opens: g.sessionKey,
   })
 
@@ -122,10 +133,11 @@ function goalItems(g: ProjectGoal, isOnlyOne: boolean, folds: ReadonlySet<string
   const isMoreShown = folds.has(moreId)
   const stepsLeft = stepsLeftText(g, isMoreShown)
   const unfolds = stepsLeft !== null || !isOnlyOne
-  const text = g.goal ?? g.sentence ?? (isOnlyOne ? null : g.name)
+  const isNamed = !isOnlyOne || g.unread !== null
+  const text = g.goal ?? g.sentence ?? (isNamed ? g.name : null)
   const isSentenceApart = g.goal !== null && g.sentence !== null
-  const holdsNothing = text === null && g.rows.length === 0 && g.underWay.length === 0
-  const does = holdsNothing ? (g.isWorking ? PROJECTS_COPY.working : PROJECTS_COPY.idle) : g.sentence
+  const holdsNothing = text === null && g.rows.length === 0 && g.more.length === 0 && g.underWay.length === 0
+  const does = holdsNothing ? doesOf(g) : g.sentence
 
   return [
     ...(text === null
@@ -135,7 +147,7 @@ function goalItems(g: ProjectGoal, isOnlyOne: boolean, folds: ReadonlySet<string
             kind: 'goal',
             id: `goal ${g.sessionKey}`,
             text,
-            origin: g.origin,
+            origin: asideOf(g.origin, g.unread),
             bar: g.bar,
             toggle: unfolds ? toggleOf(leftId, text) : null,
           }),
@@ -156,7 +168,9 @@ function goalItems(g: ProjectGoal, isOnlyOne: boolean, folds: ReadonlySet<string
       : []),
     ...(folds.has(leftId) && !isOnlyOne ? [goalSessionItem(g)] : []),
     ...g.rows.map(r => rowItem(r, g)),
-    ...(g.more.length > 0 ? [foldItem(moreId, PROJECTS_COPY.more(g.more.filter(isWaiting).length), isMoreShown)] : []),
+    ...(g.more.length > 0
+      ? [foldItem(moreId, PROJECTS_COPY.more(g.more.filter(isWaiting).length, g.more.length), isMoreShown)]
+      : []),
     ...(isMoreShown ? g.more.map(r => rowItem(r, g)) : []),
     ...g.underWay.map(step => workItem({ id: step.id, isWorking: g.isWorking, text: step.name })),
     ...((isSentenceApart || holdsNothing) && does !== null
@@ -178,8 +192,8 @@ function quietItems(p: Project, folds: ReadonlySet<string>): ProjectItem[] {
       isProject: true,
       isWorking: p.now.isWorking,
       name: p.name,
-      aside: p.owner,
-      text: p.now.text,
+      aside: asideOf(p.owner, p.now.unread),
+      text: p.now.text ?? '',
       opens: hasSeveral ? null : (first?.sessionKey ?? null),
       toggle: hasSeveral ? toggleOf(foldId, p.name) : null,
       isUnfolded,

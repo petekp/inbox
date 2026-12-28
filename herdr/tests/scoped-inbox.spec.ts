@@ -5,12 +5,14 @@ import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { pressFile } from '../../core/remote/herdr-press-file'
+import { FOLD_ALL_KEY } from '../../core/view/help'
 import { emptySession } from '../../core/view/session-files'
 import { drawScopedScreen } from '../src/draw-scoped'
 import { HerdrProvider, type HerdrTerminalRecord } from '../src/herdr-provider'
 import type { PaneContext } from '../src/paint-context'
 import { placesOn } from '../src/place'
 import { RowClock } from '../src/row-clock'
+import type { ScopeContext } from '../src/scope-context'
 import { ScopeController } from '../src/scope-controller'
 import { openPanel, setExtraTerminals } from './gpui-stand-in'
 import { NO_WAIT } from './host-tasks'
@@ -486,8 +488,20 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
     now,
   )
   await controller.provider.refresh(NO_WAIT, true, now)
-  const { blocks } = listOn(controller, { kind: 'all' }).draw(now)
-  expect(blocks.flatMap(b => (b.kind === 'project' ? [b.id] : []))).toEqual(['project herdr:box-2:r1'])
+  const all = listOn(controller, { kind: 'all' })
+  const { blocks } = all.draw(now)
+  const placeOf = (b: (typeof blocks)[number]) => (b.kind === 'fold' ? b.text : b.id)
+  expect(blocks.filter(b => b.kind !== 'work').map(placeOf)).toEqual([
+    'project herdr:box-2:r1',
+    'goal herdr:box-2:r1',
+    'scoped:herdr:box-2:r1/i1',
+    'scoped:herdr:box-2:r2/i1',
+    'scoped:herdr:box-2:r3/i1',
+    '1 more open',
+  ])
+  all.pressKey(FOLD_ALL_KEY, blocks, { notify() {} } as ScopeContext)
+  const opened = all.draw(now).blocks.flatMap(b => (b.kind === 'row' ? [b.id] : []))
+  expect(opened).toEqual(['r1', 'r2', 'r3', 'r4'].map(id => `scoped:herdr:box-2:${id}/i1`))
 
   const panel = await openPanel()
   const other = { address: 't3', labels: { [SESSION_LABEL]: 's-other' }, state: 'live', report: { app: 'claude-code' } }

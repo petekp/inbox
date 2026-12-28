@@ -3,7 +3,7 @@ import { test } from './test-with-timeout'
 import type { SessionSummary, SummaryPr, SummaryStep } from '../core/domain/session-tree'
 import { projectsPage, stepsLeftText, type Project, type ProjectRow } from '../core/view/projects-page'
 import { buildScopedView, type LiveTerminal } from '../core/view/scoped-view'
-import { ask, helper, keyOf, session, terminal } from './scoped-sessions'
+import { ask, damaged, helper, keyOf, session, terminal } from './scoped-sessions'
 
 const HARBOR = 'tidehouse/harbor'
 const ATLAS = 'tidehouse/atlas'
@@ -15,6 +15,7 @@ const pageOf = (
   o: Pick<Parameters<typeof projectsPage>[2] & object, 'isOpening' | 'alwaysShown' | 'isMoreShown'> & {
     unread?: string[]
     terminals?: LiveTerminal[]
+    unreadable?: string[]
   } = {},
 ) =>
   projectsPage(
@@ -23,6 +24,7 @@ const pageOf = (
       scope: { kind: 'all' },
       unreadSessionKeys: (o.unread ?? []).map(keyOf),
       terminals: o.terminals,
+      degradedSources: (o.unreadable ?? []).map(damaged),
     }),
     order,
     o,
@@ -261,5 +263,111 @@ describe('projects-page', () => {
 
     expect([project.goals.map(g => g.name), project.quiet.map(g => g.name)]).toEqual([['Welcome'], ['Search']])
     expect(page.unreadSessions).toBe(1)
+  })
+
+  test('keeps every row it has shown in its goal until the person comes again', () => {
+    const asks = [1, 2, 3, 4, 5].map(n => ask(`i${n}`, 50 - n))
+    const shownWith = (order: Order, ids: string[], isOpening = false) => {
+      const own = asks.filter(a => ids.includes(a.id))
+      const page = pageOf([session('Harbor', null, { repo: HARBOR, asks: own })], order, { isOpening })
+      const goal = goalIn(projectIn(page.projects, 'harbor'), 'Harbor')
+      return { order: page.order, rows: goal.rows.map(wordOf), more: goal.more.map(wordOf) }
+    }
+    const first = shownWith([], ['i1', 'i2', 'i3', 'i4'], true)
+    const answered = shownWith(first.order, ['i2', 'i3', 'i4'])
+    const undone = shownWith(answered.order, ['i1', 'i2', 'i3', 'i4'])
+    const asked = shownWith(answered.order, ['i2', 'i3', 'i4', 'i5'])
+    const cameBack = shownWith(asked.order, ['i2', 'i3', 'i4', 'i5'], true)
+
+    expect(first).toMatchObject({ rows: ['i1', 'i2', 'i3'], more: ['i4'] })
+    expect(answered).toMatchObject({ rows: ['i2', 'i3', 'i4'], more: [] })
+    expect(undone).toMatchObject({ rows: ['i1', 'i2', 'i3', 'i4'], more: [] })
+    expect(asked).toMatchObject({ rows: ['i5', 'i2', 'i3', 'i4'], more: [] })
+    expect(cameBack).toMatchObject({ rows: ['i2', 'i3', 'i4'], more: ['i5'] })
+  })
+
+  test('leaves a row under the open line when one above it goes', () => {
+    const asks = ['a', 'b', 'c', 'd', 'e'].map((id, i) => ask(id, 50 - i))
+    const openWith = (order: Order, left: typeof asks) => {
+      const page = pageOf([session('Harbor', null, { repo: HARBOR, asks: left })], order, { isMoreShown: () => true })
+      return { order: page.order, goal: goalIn(projectIn(page.projects, 'harbor'), 'Harbor') }
+    }
+    const { goal } = openWith(openWith([], asks).order, asks.slice(1))
+
+    expect([goal.rows.map(wordOf), goal.more.map(wordOf)]).toEqual([
+      ['b', 'c'],
+      ['d', 'e'],
+    ])
+  })
+
+  test('says what a waiting helper holds up by its own session, also when another session has a helper of that name', () => {
+    const { projects } = pageOf(
+      [
+        session('Lead', null, {
+          repo: HARBOR,
+          steps: [step('m1', 'under-way', 'Checkout'), step('m2', 'under-way', 'Search')],
+          delegates: [
+            { ...helper('reviewer', 'working'), step: 'm1' },
+            { ...helper('search', 'working'), step: 'm2' },
+          ],
+        }),
+        session('Search', 'Lead', { repo: HARBOR }),
+        session('Search review', 'Search', { repo: HARBOR }),
+      ],
+      [],
+      { terminals: [terminal('search', 'Search', false), terminal('reviewer', 'Search review', true)] },
+    )
+
+    expect(goalIn(projectIn(projects, 'harbor'), 'Lead').rows.map(r => r.under)).toEqual(['Holds up: Search'])
+  })
+
+  test('names the session of each stopped turn when its project has several', () => {
+    const stopped = { repo: HARBOR, asks: [ask('stopped', 10, 'stop')] }
+    const { projects } = pageOf([
+      session('Lead', null, { repo: HARBOR }),
+      session('Deposits', 'Lead', stopped),
+      session('Reminders', 'Lead', stopped),
+      session('Scratch', null, { ...stopped, repo: ATLAS }),
+    ])
+    const underOf = (project: string, goal: string) => goalIn(projectIn(projects, project), goal).rows.map(r => r.under)
+
+    expect(underOf('harbor', 'Lead').sort()).toEqual(['Deposits', 'Reminders'])
+    expect(underOf('atlas', 'Scratch')).toEqual([null])
+  })
+
+  test('puts a session that finishes behind the quiet line only once the person comes again', () => {
+    const withSearch = (state: SessionSummary['state'], order: Order, isOpening = false) => {
+      const asking = session('Welcome', null, { repo: ATLAS, asks: [ask('pictures', 30)] })
+      const page = pageOf([asking, session('Search', null, { repo: ATLAS, state })], order, { isOpening })
+      const { goals, quiet } = projectIn(page.projects, 'atlas')
+      return { order: page.order, goals: goals.map(g => g.name), quiet: quiet.map(g => g.name) }
+    }
+    const working = withSearch('running', [], true)
+    const finished = withSearch('idle', working.order)
+    const cameBack = withSearch('idle', finished.order, true)
+    const startedAgain = withSearch('running', cameBack.order)
+
+    expect(working).toMatchObject({ goals: ['Welcome', 'Search'], quiet: [] })
+    expect(finished).toMatchObject({ goals: ['Welcome', 'Search'], quiet: [] })
+    expect(cameBack).toMatchObject({ goals: ['Welcome'], quiet: ['Search'] })
+    expect(startedAgain).toMatchObject({ goals: ['Welcome'], quiet: ['Search'] })
+  })
+
+  test('notes a session that does not answer, or cannot be read, on its own project only', () => {
+    const { projects } = pageOf(
+      [
+        session('Harbor', null, { repo: HARBOR, state: 'unreachable' }),
+        session('Atlas', null, { repo: ATLAS, state: 'idle' }),
+        session('Scratch', null, { state: 'idle' }),
+      ],
+      [],
+      { unreadable: ['Scratch'] },
+    )
+
+    expect(Object.fromEntries(projects.map(p => [p.name, [p.now.text, p.now.unread]]))).toEqual({
+      harbor: [null, 'unreachable'],
+      atlas: ['Idle', null],
+      Scratch: [null, "can't be read"],
+    })
   })
 })

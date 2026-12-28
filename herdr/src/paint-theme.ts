@@ -361,7 +361,7 @@ export type Paint = {
   listRoom: number | null
   /** The width of a top-level row's text column, from the text's left edge to the pane's padding. */
   rowTextRoom: number
-  /** How far from the pane's sides the list's text starts, and its ages, arrows and buttons end: `CARD_EDGE` on All. */
+  /** How far from the pane's sides the list's text starts, and its ages, arrows and buttons end. */
   edge: number
   /** How far each depth of nesting steps in (`statusStep`). */
   step: number

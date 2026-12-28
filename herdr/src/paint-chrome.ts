@@ -135,7 +135,7 @@ export const bannerFillOf = (b: BannerView, t: Theme) => tint(toneOf(b, t), 0.09
  * A message in a box tinted with the tone of what it says, from edge to edge. The buttons that act on its problem draw
  * at its right end, as the Codex tab's banner draws its key, or under the text when `areButtonsUnder`, so a long text
  * keeps the box's width. `under`, such as a press's result, goes below the text and the buttons, so the buttons stay
- * still when it appears. The box lines up with the rows' fills, and on All with the cards, and its text with theirs.
+ * still when it appears. The box lines up with the rows' fills, and its text with theirs.
  */
 export function bannerEl(
   b: BannerView,

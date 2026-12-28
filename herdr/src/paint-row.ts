@@ -172,7 +172,7 @@ function ageFitOf(r: RowBlock, shown: RowBlock, p: Paint): 'beside' | 'under' | 
 const ageSwappedEl = (swap: SwapMotion | null, el: Element): Element => (swap?.isAgeSwapped ? swapFadeEl(swap, el) : el)
 
 /**
- * The source of a row in a card, muted, on the line under its title. A session's name keeps to one line. A step it
+ * The source of a row, muted, on the line under its title. A session's name keeps to one line. A step it
  * holds up wraps, to `HELD_STEP_LINES` lines while the row is closed.
  */
 function sourceEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint): Element[] {

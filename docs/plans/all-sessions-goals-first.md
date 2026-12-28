@@ -13,7 +13,7 @@ From top to bottom, a project that needs the person has:
 3. The rows that wait on the person. A row that holds up a known step has "Holds up:" and the step under its title. A title shows whole while its row is closed, since the person decides here without opening it. A question is 200 characters at most. The step's name takes up to two lines. A stopped turn names its session when the project has several.
 4. A line for each step under way that no row holds up.
 
-A block of rows shows at most three, then "2 more open", which opens the rest in place. These rows show past that limit until the person comes to the page again: one they just settled, one with an open reply, one whose press failed or may be lost, and one that Undo brought back. While that line is open, each row stays under it, so a press never moves the row it is on.
+A block of rows shows at most three, then "2 more open", which opens the rest in place. These rows show past that limit too: one they just settled, one with an open reply, one whose press failed or may be lost, and one that Undo brought back. A row that has shown above the line stays there until the person comes to the page again, so none goes out of sight as they read. A row stays under the line while the line is open, also when one above it goes, so a press never moves the row it is on. When all the rows under the line are settled, it reads "2 more".
 
 A › at the right edge of a line in the list opens a page. A › after a line's words opens a fold in place and turns down when open, as every fold in Herdr does.
 
@@ -57,7 +57,7 @@ When the session that has the goal stops, or waits at a permission or another di
 
 **Steps under way.** Each has a line, unless a row holds it up. The dot is filled while the session or one it runs works, and hollow otherwise.
 
-**Quiet sessions.** In a project that needs the person, sessions with no open work are behind one line, "Quiet", which opens in place. A project that needs nothing is one line: a dot, its name, and what its busiest or latest session does now. It opens that session's page, or lists its sessions in place when it has several.
+**Quiet sessions.** In a project that needs the person, sessions with no open work are behind one line, "Quiet", which opens in place. A session that finishes while the person is on the page keeps its place until they come again. A project that needs nothing is one line: a dot, its name, and what its busiest or latest session does now. A session that does not answer has "unreachable" or "can't be read" after its name, and is never called idle. It opens that session's page, or lists its sessions in place when it has several.
 
 **Order.** Projects with a stopped turn, a permission, an open dialog or a waiting helper come first, then those with questions, then tasks, then PRs, then those that work, then the rest. The newest row breaks a tie. The page sorts only as the person comes to it. Until they come again, `keepsShownOrder` holds the order, and a project that needed them stays open after its last row closes, so Undo stays in reach.
 

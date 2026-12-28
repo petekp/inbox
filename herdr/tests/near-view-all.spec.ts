@@ -31,6 +31,7 @@ const { HOLD_MS } = await import('../src/block-glide')
 beforeEach(startedAfresh)
 
 const FAR = 100_000
+const MEASURED_PER_DRAW = 12
 const ROW = scopedRow(WORKER, 'd12')
 
 const listOn = (panel: Panel) => {
@@ -234,6 +235,25 @@ test('rows that open out of sight on All glide in empty boxes, and show their wo
   }
 })
 
+test('rows that open out of sight on a coordinator’s page keep the connectors to their step in empty boxes', async () => {
+  const panel = await openedOn(LEAD)
+  await writeAsks(panel, LEAD, false)
+  for (let draws = 0; draws < 10; draws += 1) measure(panel)
+  later(60_000)
+  Object.assign(listOn(panel).scroll, { viewport: 40, content: FAR, y: 0 })
+  panel.panel.scroll?.read()
+  measure(panel)
+  await writeAsks(panel, LEAD, true)
+  measure(panel)
+  later(HOLD_MS)
+  measure(panel)
+  later(20)
+  const boxes = allOf(panel.paint()).filter(n => n.id?.startsWith('box '))
+  const empty = boxes.map(allOf).filter(nodes => nodes.every(n => !n.text))
+  const connected = empty.filter(nodes => nodes.some(n => n.id && STROKE.test(n.id)))
+  expect(connected.map(nodes => nodes[0]?.id)).toContain('box m3-d11')
+})
+
 test('a coordinator’s page opened again draws the rows at its top at once, wherever it was scrolled before', async () => {
   const panel = await openedOn(LEAD)
   Object.assign(listOn(panel).scroll, { viewport: 40, content: FAR })
@@ -284,12 +304,17 @@ test('a list whose rows report their sizes a few at a time is worked out no more
   setExtraTerminals([terminalOf(LEAD), ...terminals])
   await reread(panel)
   toAll(panel)
+  panel.paint()
+  await reread(panel)
+  panel.paint()
+  later(60_000)
+  panel.paint()
   Object.assign(listOn(panel).scroll, { viewport: 200, content: FAR })
   panel.panel.scroll?.read()
   panel.paint()
   const { rows, pages } = measuredByItself(panel)
-  expect(rows).toBeGreaterThan(12)
-  expect(pages).toBeLessThan(6)
+  expect(rows).toBeGreaterThan(50)
+  expect(pages).toBeLessThan(rows / MEASURED_PER_DRAW)
   const { heights } = panel.panel.drawn
   panel.panel.steps.scrollContextOf(panel.cx as never).notify()
   panel.drawAsked()

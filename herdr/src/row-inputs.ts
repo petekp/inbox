@@ -52,7 +52,7 @@ export type RowInputs = TabRows & {
   sessions: ReadonlyMap<SessionKey, RowSession>
   /** The rows a press settled that keep their place. */
   settled: SettledBySession
-  /** The rows an Undo opened again, which All shows past a card's limit. */
+  /** The rows an Undo opened again, which All shows past a goal's three rows. */
   broughtBack: ReadonlySet<string>
   /** The session on the terminal the look follows, whose rows offer no way to its terminal. */
   followedKey: SessionKey | null
