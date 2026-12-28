@@ -64,7 +64,7 @@ component StatusPane
             text inbox.statusLabel font-size=(compact ? 13 : 14) color=(inbox.statusIsMet ? inbox.statusMarkColor : "ink.muted")
             box flex=1 height=1 background-color="surface.soft"
             if inbox.statusHeadingActions.length > 0
-              row gap=6 align-items="center"
+              row gap=6 align-items="center" margin-right=textPillInset(-1)
                 for a, ai in inbox.statusHeadingActions key=a.action
                   if ai > 0
                     text "·" font-size=(compact ? 13 : 14) color="ink.faint"
