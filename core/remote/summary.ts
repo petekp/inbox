@@ -25,6 +25,7 @@ import { isDoneNoticeDue, reopenOnFailure } from '../view/press-reducer'
 import type { RowView } from '../view/rows'
 import type { SessionView } from '../view/session-view'
 import { heldWorkOf } from '../view/status-goal-page'
+import { stepLinksOf, type StepLinks } from './summary-steps'
 import type { Closed, ClosedFinding, Session } from '../../types'
 
 type SummaryInput = {
@@ -89,7 +90,13 @@ function toOptionDescriptions(
   return noted.length > 0 ? Object.fromEntries(noted) : null
 }
 
-function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: OpenDialog | null): SummaryAsk {
+function toSummaryAsk(
+  s: Session,
+  row: RowView,
+  view: SessionView,
+  openDialog: OpenDialog | null,
+  links: StepLinks,
+): SummaryAsk {
   const item = row.item
   const isDialog = row.type === 'dialog'
   const underAsk = item?.context ?? item?.instructions ?? (isDialog ? row.contextLine : null)
@@ -124,6 +131,7 @@ function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: O
     desktopOnly,
     at: isDialog ? (row.at ?? 0) : (row.at ?? s.presence.lastReplyAt ?? 0),
     holdsUp: holdsUpSubjectsOf(s, row.id),
+    steps: links.heldUpBy(row.id),
     actions: row.actions.map(a => a.label).slice(0, 6),
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...(feedback ? { feedback } : {}),
@@ -214,7 +222,7 @@ function latestOutcomes(
 const MAX_SUMMARY_DELEGATES = 12
 
 /** The session's helpers, up to `MAX_SUMMARY_DELEGATES`. Past that many, finished ones go first and blocked ones last. */
-function toSummaryDelegates(s: Session): SummaryDelegate[] {
+function toSummaryDelegates(s: Session, links: StepLinks): SummaryDelegate[] {
   const all = (s.ledger.overview?.children ?? [])
     .filter(c => c.kind === 'delegate')
     .map((c): SummaryDelegate => ({
@@ -222,6 +230,9 @@ function toSummaryDelegates(s: Session): SummaryDelegate[] {
       status: c.endedAt !== null ? 'finished' : (c.delegateState ?? 'working'),
       summary: c.summary ? cutSummaryText(c.summary, 100) : null,
       ref: c.ref,
+      step: links.servedBy(c),
+      since: Math.max(c.startedAt, c.movedAt ?? -Infinity),
+      endedAt: c.endedAt,
     }))
   const inStatus = (is: (status: SummaryDelegate['status']) => boolean) => all.filter(d => is(d.status))
   const byNeed = [
@@ -266,6 +277,7 @@ export function summaryAskCount(s: Session, view: SessionView, openDialog: OpenD
 export function sessionSummaryOf(input: SummaryInput): SessionSummary {
   const { session: s } = input
   const view = withOpenDialog(input.view, input.openDialog ?? null, input.agent)
+  const links = stepLinksOf(s)
   const asks: SummaryAsk[] = []
   const stop = summaryStop(s)
   if (stop) {
@@ -283,6 +295,7 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
       desktopOnly: false,
       at: stop.at,
       holdsUp: [],
+      steps: [],
       actions: canResume ? ['Resume'] : [],
       rowVersion: view.drawnVersions.rows.session ?? null,
       ...(stop.kind === undefined ? {} : { stopKind: stop.kind }),
@@ -296,7 +309,7 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
           : null,
     })
   }
-  for (const r of openAskRows(view)) asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null))
+  for (const r of openAskRows(view)) asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null, links))
 
   const findings = view.findings.rows
     .filter(r => r.state.is === 'open')
@@ -307,7 +320,7 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
 
   const prs = view.prs.drawn.filter(d => d.state.is === 'open').map(d => toSummaryPr(s, view, input.agent, d))
 
-  const delegates = toSummaryDelegates(s)
+  const delegates = toSummaryDelegates(s, links)
   const inferredRole: SessionRole =
     input.role ?? (delegates.length > 0 ? 'coordinator' : input.nativeParentKey ? 'delegate' : 'standalone')
 
@@ -332,6 +345,7 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     host: input.host,
     name: cutSummaryText(input.name, 80),
     project: input.project,
+    repo: s.place?.repo ?? null,
     agent: input.agent,
     role: inferredRole,
     explicitParentKey: input.explicitParentKey ?? null,
@@ -340,6 +354,7 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     writtenAt: input.writtenAt,
     pid: input.pid ?? null,
     goal: s.ledger.overview?.goal?.text ? cutSummaryText(s.ledger.overview.goal.text, 120) : null,
+    steps: links.steps,
     head,
     isTurnRunning: s.presence.isTurnRunning,
     isStopped: stop !== null,

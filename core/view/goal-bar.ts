@@ -27,7 +27,7 @@ export type GoalBar = {
   label: string
 }
 
-const stateOf = (m: MilestoneRow): GoalSegmentState =>
+export const segmentStateOf = (m: MilestoneRow): GoalSegmentState =>
   m.place === 'done' ? 'done' : m.place === 'now' ? 'under-way' : 'to-come'
 
 const heldTone = (m: MilestoneRow): StatusTone => (m.tone === 'needsYou' || m.tone === 'tasks' ? m.tone : null)
@@ -48,7 +48,7 @@ export function goalBar(milestones: readonly MilestoneRow[], isMet: boolean): Go
   const done = kept.filter(m => m.place === 'done').length
 
   return {
-    segments: kept.map(m => ({ state: stateOf(m), tone: isMet ? 'success' : heldTone(m) })),
+    segments: kept.map(m => ({ state: segmentStateOf(m), tone: isMet ? 'success' : heldTone(m) })),
     slots: Math.max(MILESTONES_MAX, kept.length),
     label: `${done} of ${kept.length} ${kept.length === 1 ? 'step' : 'steps'} done`,
   }
