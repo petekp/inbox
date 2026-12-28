@@ -9,7 +9,7 @@ import type { Button } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
 import { isScopedFold, scopedFoldAll } from './fold-all'
 import type { HerdrProvider } from './herdr-provider'
-import { neverStartedLine, notAppliedText, outAction } from './out'
+import { neverStartedLine, notAppliedText } from './out'
 import { PressStart, type UnstartedEnd } from './press-start'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
@@ -17,7 +17,7 @@ import type { HomeKey } from './session-homes'
 import { sessionInputs, withSessionsOf, type RowInputs, type TabRows } from './row-inputs'
 import type { Sessions } from './scope'
 import { NO_ROWS, rowsFor, type DrawnRows, type RowsDraw } from './scope-draw'
-import { openHere } from './scoped-open-here'
+import { dropPassed, openHere } from './scoped-open-here'
 import { SentReplies } from './sent-replies'
 import { SettledViews } from './settled-views'
 
@@ -389,7 +389,7 @@ export class ScopedList {
       const ioOf = (runCx: ScopeContext) =>
         hereIo(entry?.readable?.projectFolder ?? null, entry?.machine ?? null, runCx)
       const start = (body: (runCx: ScopeContext) => Promise<void>) => this.startPress(errorKey, cx, body)
-      if (openHere(this.localResults, errorKey, outAction(press), opens, ioOf, start)) cx.notify()
+      if (openHere(this.localResults, errorKey, press, opens, { entry, cx, ioOf, start })) cx.notify()
       return
     }
     const uiPressId = presses.nextId++
@@ -447,6 +447,7 @@ export class ScopedList {
     const listed = sessionInputs(sessions, this.host.provider, this.settled)
     const { selectedKey, typing, collapsedRows, optionsShown, expandedFolds, shownOrder } = this
     const { pressErrors, localResults, drafts } = this
+    dropPassed(localResults)
     return {
       scope,
       ...at,

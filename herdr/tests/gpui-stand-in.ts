@@ -112,6 +112,7 @@ export const copyPlace = {
   shared: new Map<string, unknown>(),
   agentTitle: null as string | null,
   agentSession: 's1',
+  openError: null as string | null,
   isReadHeld: false,
   isZoomed: false,
 }
@@ -358,6 +359,8 @@ export const appModules = {
     exec: (command: string, args: readonly string[], options?: HostCall) =>
       tasks.call(async () => {
         const [path = '', last = ''] = [args.at(-2), args.at(-1)]
+        if (command === 'open' && copyPlace.openError !== null)
+          return { code: 1, stdout: '', stderr: copyPlace.openError }
         if (command === 'open') openedByLook.push(last)
         if (command === 'sh' && last.startsWith('{')) writtenFiles.push({ path, text: last, on: options?.on ?? 'here' })
         if (last === REMOTE_APP_HOME.at(-1)) return { code: 0, stdout: fileAt('home', options?.on) ?? '', stderr: '' }
@@ -400,6 +403,7 @@ export async function openPanel(built?: InboxClass, store = new SessionStore()) 
     shellLabels: {},
     shared: new Map(),
     agentTitle: null,
+    openError: null,
     isReadHeld: false,
     isZoomed: false,
   })
