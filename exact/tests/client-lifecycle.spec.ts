@@ -394,18 +394,21 @@ test('the first legacy retry replaces its expired refusal while the server prune
       await writeFile(path, JSON.stringify(refused))
       await utimes(path, old, old)
     }
-    const retry = await fixture.fetch('/api/press', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...body, recover: false }),
-    })
-    expect(await retry.json()).toMatchObject({ id, state: 'submitted' })
+    const press = async (recover: boolean) => {
+      const response = await fixture.fetch('/api/press', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...body, recover }),
+      })
+      return response.json()
+    }
+    expect(await press(false)).toMatchObject({ id, state: 'submitted' })
     const deadline = performance.now() + 2000
     while ((await readdir(dir)).includes(other + '.json')) {
       if (performance.now() > deadline) throw new Error('The server did not prune the unrelated receipt')
       await Bun.sleep(10)
     }
-    expect(JSON.parse(await readFile(join(dir, id + '.json'), 'utf8'))).toMatchObject({ id, state: 'submitted' })
+    expect(await press(true)).toMatchObject({ id, state: 'submitted' })
   } finally {
     await fixture.stop()
   }
