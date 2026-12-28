@@ -286,7 +286,8 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
   const isReachable = state !== 'unreachable' && !input.unreachableSince
   const unsettled = delegatesOf(s).filter(c => !isDelegateSettled(c, input.writtenAt))
   const isEveryUnsettledListed = delegates.filter(d => !d.isSettled).length === unsettled.length
-  const isNothingNeeded = isReachable && isEveryUnsettledListed && asks.length === 0 && needsNothing(s, view)
+  const isNothingNeeded =
+    isReachable && isEveryUnsettledListed && asks.length === 0 && needsNothing(s, view, 'coordinator-page')
 
   return {
     format: 1,

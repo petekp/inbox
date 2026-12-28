@@ -3,13 +3,12 @@ import { test } from 'node:test'
 
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../../core/domain/gh'
 import { feedbackOf, feedbackText } from '../../core/view/feedback'
-import { GH_TIMED_OUT_TEXT } from '../../core/domain/pr-fetch'
+import { GH_TIMED_OUT_TEXT, PRS_HIDDEN_REFRESH_MS } from '../../core/domain/pr-fetch'
 import { ghNoticeOf, PR_REFRESH_ID } from '../../core/view/pr-rows'
 import type { LastAction, Session } from '../../types'
 import { readState, updateState } from '../src/state'
 import { run } from '../../node-host/run'
 import { ghAnswer, PRS_STALE_MS, prServer, viewAfterFetch } from './server-fixtures'
-import { PRS_HIDDEN_REFRESH_MS } from '../../core/runtime/host-prs'
 import { LIMIT_ANSWER } from '../../tests/gh-answers'
 
 test('a view starts a fetch of the session’s PRs through gh in its folder, and the next view shows them', async () => {

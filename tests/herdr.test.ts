@@ -365,13 +365,18 @@ describe('a report that the Herdr look shows the Status', () => {
         checkDelegatesIfDue: async () => void (checks += 1),
         refreshPrsIfDue: async (tab: string) => void reads.push(`${state} ${tab}`),
       }) as unknown as HerdrFileHost<Session>
-    const file = pressFile(JSON.stringify(REPORT))
-    if (!file.ok) throw new Error(file.reason)
+    const show = async (state: string, statusShown: object) => {
+      const file = pressFile(JSON.stringify({ ...REPORT, statusShown }))
+      if (!file.ok) throw new Error(file.reason)
+      await startHerdrFile(hostOf(state), file.file, 's1')
+    }
 
-    await startHerdrFile(hostOf('MERGED'), file.file, 's1')
-    await startHerdrFile(hostOf('OPEN'), file.file, 's1')
-
+    await show('MERGED', { at: 10 })
+    await show('OPEN', { at: 10 })
     expect([checks, updates, reads]).toEqual([2, 0, ['OPEN overview']])
+
+    await show('OPEN', { at: 10, isOnCoordinatorPage: true })
+    expect([checks, updates, reads]).toEqual([2, 0, ['OPEN overview', 'OPEN coordinator-page']])
   })
 })
 

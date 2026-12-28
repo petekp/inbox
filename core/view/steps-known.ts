@@ -22,8 +22,12 @@ type KnownParts = Pick<SessionView, 'sync'> & {
 /** Everything in a session that can need the person. */
 type NeedSource = 'asks' | 'dialog' | 'stop' | 'turn' | 'status' | 'prs'
 
+/** Which page says that nothing is needed: the session's own, or the one of the session that runs it. */
+type SaidOn = 'own-page' | 'coordinator-page'
+
 /** Whether every PR the session tracks is merged, closed, or open and read lately. A PR it leaves out is not known. */
-function isEveryPrKnown(s: Session, sync: SessionView['sync']): boolean {
+function isEveryPrKnown(s: Session, sync: SessionView['sync'], on: SaidOn): boolean {
+  const reads = on === 'own-page' ? sync.prs : sync.prsWhileHidden
   const { branchRef, views } = s.prViews
   const { tracked, older } = splitLinked(s.prViews, s.ledger)
   const refs = branchRef === null ? tracked : [...tracked, branchRef]
@@ -31,7 +35,7 @@ function isEveryPrKnown(s: Session, sync: SessionView['sync']): boolean {
     const view = views[ref]
     if (view === undefined || view.error) return false
     const isFinished = view.state !== 'OPEN'
-    const isReadNow = sync.gh.is === 'fresh' && sync.prs[ref]?.is === 'fresh'
+    const isReadNow = sync.gh.is === 'fresh' && reads[ref]?.is === 'fresh'
     return isFinished || isReadNow
   }
 
@@ -40,16 +44,17 @@ function isEveryPrKnown(s: Session, sync: SessionView['sync']): boolean {
 
 /**
  * Whether nothing in the session itself needs the person. "Nothing needs you now" is a promise, so a source counts only
- * once it was read, is current and holds nothing for them. What its delegates hold is not here.
+ * once it was read, is current and holds nothing for them. What its delegates hold is not here. A coordinator's page
+ * takes PRs read as rarely as a hidden session's are.
  */
-export function needsNothing(s: Session, { sync, needsYou, prs }: KnownParts): boolean {
+export function needsNothing(s: Session, { sync, needsYou, prs }: KnownParts, on: SaidOn): boolean {
   const isClear: Record<NeedSource, boolean> = {
     asks: sync.ledger.is === 'fresh' && needsYou.count === 0,
     dialog: sync.openDialog === null,
     stop: shownStopOf(s) === null,
     turn: sync.turn.is === 'fresh',
     status: !s.overviewFailure,
-    prs: prs.count === 0 && isEveryPrKnown(s, sync),
+    prs: prs.count === 0 && isEveryPrKnown(s, sync, on),
   }
 
   return Object.values(isClear).every(Boolean)
@@ -67,6 +72,6 @@ export function stepsKnown(s: Session, view: KnownParts, now: number, team: Step
   return {
     isTurnFresh: sync.turn.is === 'fresh',
     openDialog: sync.openDialog,
-    isNothingNeeded: needsNothing(s, view) && areDelegatesClear,
+    isNothingNeeded: needsNothing(s, view, 'own-page') && areDelegatesClear,
   }
 }

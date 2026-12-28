@@ -5,7 +5,9 @@ import {
   isLimitInForce,
   NO_PR_SHARED,
   PR_SHARED_MS,
+  PRS_HIDDEN_REFRESH_MS,
   PRS_REFRESH_MS,
+  openPrViews,
   tabPrs,
   timedOutText,
 } from '../domain/pr-fetch'
@@ -21,21 +23,15 @@ import { AWAY_MS, lastHereOf } from '../domain/presence'
 import type { Session } from '../../types'
 import type { SessionHost } from './session-host'
 
-/** How old the PRs may get while no look on screen follows them, where they only feed the counts. */
-export const PRS_HIDDEN_REFRESH_MS = 10 * 60_000
 const NEW_PR_FETCH_MS = 15_000
 
 /** The tab a look has on screen now, or null while none is, as when the pane is hidden or folded. */
 export type TabOnScreen = string | null
 
-/** Whether the session tracks a PR that was open when last read. */
-function hasOpenPr(s: Pick<Session, 'ledger' | 'prViews'>): boolean {
-  const { views, branchRef } = s.prViews
-  const { tracked } = splitLinked(s.prViews, s.ledger)
-  const refs = branchRef === null ? tracked : [...tracked, branchRef]
+/** What another look can have on screen that a host reads PRs for. A coordinator's page counts the PRs of each session it runs. */
+export type ShownElsewhere = 'prs' | 'overview' | 'coordinator-page'
 
-  return refs.some(ref => views[ref]?.state === 'OPEN')
-}
+const hasOpenPr = (s: Pick<Session, 'ledger' | 'prViews'>): boolean => openPrViews(s).length > 0
 
 /**
  * Whether the Status on screen has an open PR to follow. It says that nothing needs the person only while each open PR
@@ -56,11 +52,12 @@ export function isStatusLeftOpen(s: Session, tab: TabOnScreen, now: number): boo
   return tab === 'overview' && now - here >= AWAY_MS
 }
 
-/** Reads the PRs, when they are due, for a look that shows the Status through another host. */
+/** Reads the open PRs, when they are due, for a look elsewhere that shows the session's Status or its coordinator's. */
 export async function refreshStatusPrs<S extends Session>(
   host: Pick<SessionHost<S>, 'read' | 'refreshPrsIfDue'>,
+  shown: 'overview' | 'coordinator-page',
 ): Promise<void> {
-  if (host.refreshPrsIfDue && hasOpenPr(await host.read())) await host.refreshPrsIfDue('overview')
+  if (host.refreshPrsIfDue && hasOpenPr(await host.read())) await host.refreshPrsIfDue(shown)
 }
 
 /** The tracked PRs no fetch has tried: those with no view and no `unread` entry. */

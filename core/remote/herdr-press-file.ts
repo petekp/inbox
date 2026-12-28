@@ -47,8 +47,15 @@ export type CollapseFile = {
 /** A report, written while the Herdr look shows a session's PRs tab, that it shows it at `at`. */
 type PrsShownFile = { format: typeof HERDR_FORMAT; id: string; prsShown: { at: number } }
 
-/** A report, written while the Herdr look shows a session's Status, that it shows it at `at`. */
-type StatusShownFile = { format: typeof HERDR_FORMAT; id: string; statusShown: { at: number } }
+/**
+ * A report, written while the Herdr look shows a session's Status, that it shows it at `at`. `isOnCoordinatorPage`:
+ * the Status on screen is the one of the session that runs it, which says whether anything in this one needs the person.
+ */
+type StatusShownFile = {
+  format: typeof HERDR_FORMAT
+  id: string
+  statusShown: { at: number; isOnCoordinatorPage?: true }
+}
 
 /** A file the Herdr look writes to a session's press folder. */
 export type HerdrFile =

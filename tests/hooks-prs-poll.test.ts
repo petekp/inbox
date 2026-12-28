@@ -131,6 +131,33 @@ test('a terminal left open on its Status stops reading an open PR after 4 hours 
   expect(reads).toBeGreaterThan(afterGone)
 })
 
+test('while Herdr shows the Status of the session’s coordinator, a hidden session reads its open PR every 10 to 10.5 minutes, also once the person has been away a while', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [], { HC_TERMINAL_ID: 't1', HERDR_APP_HOME: '/app', HOME: '/home/person' })
+  const startedAt: number[] = []
+  w.ghAnswers.push(
+    { match: isPr12View, stdout: PR_12_VIEW, hold: async () => void startedAt.push(clock.now()) },
+    NO_THREADS,
+  )
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await linkPr12($)
+  await clock.settle()
+  const from = startedAt.length - 1
+  for (let n = 0; n < 60 * 4; n++) {
+    const statusShown = { at: clock.now(), isOnCoordinatorPage: true }
+    w.written[`/app/inbox/presses/session-1/c${n}.json`] = JSON.stringify({ format: 1, id: `c${n}`, statusShown })
+    await clock.advance(15_000)
+    await clock.settle()
+  }
+  const reads = startedAt.slice(from)
+  const gaps = reads.flatMap((at, n) => (n === 0 ? [] : [at - (reads[n - 1] ?? at)]))
+
+  expect(gaps.length).toBeGreaterThanOrEqual(5)
+  expect(Math.min(...gaps)).toBeGreaterThanOrEqual(600_000)
+  expect(Math.max(...gaps)).toBeLessThanOrEqual(630_000)
+})
+
 for (const isTabShown of [true, false]) {
   const tab = isTabShown ? 'shows' : 'is hidden'
   const most = isTabShown ? 6 : 2

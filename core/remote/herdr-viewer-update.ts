@@ -5,10 +5,17 @@ import type { RemoteViewerUpdate } from '../runtime/remote-viewers'
 import { refreshStatusPrs } from '../runtime/host-prs'
 import type { HerdrFileHost } from './herdr-app'
 
-/** What the host does while another look shows the session's Status: it follows the delegates, and the open PRs. */
-export async function applyStatusShown<S extends Session>(host: HerdrFileHost<S>): Promise<void> {
+/**
+ * What the host does while another look shows the session's Status: it follows the delegates, and the open PRs. For the
+ * Status of the session's coordinator it only reads the open PRs, as rarely as for a hidden session.
+ */
+export async function applyStatusShown<S extends Session>(
+  host: HerdrFileHost<S>,
+  { isOnCoordinatorPage = false }: { isOnCoordinatorPage?: boolean } = {},
+): Promise<void> {
+  if (isOnCoordinatorPage) return refreshStatusPrs(host, 'coordinator-page')
   await host.checkDelegatesIfDue?.()
-  await refreshStatusPrs(host)
+  await refreshStatusPrs(host, 'overview')
 }
 
 /**

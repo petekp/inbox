@@ -2,7 +2,7 @@ import {
   fetchPrs as fetchSessionPrs,
   isPrPollDue,
   isStatusLeftOpen,
-  type TabOnScreen,
+  type ShownElsewhere,
 } from '../../core/runtime/host-prs'
 import { isPrsTabShown, tabOnScreen } from './mod-drawn'
 import type { Mod } from './mod-ports'
@@ -74,10 +74,10 @@ async function fetchPrsNow(m: PrCalls, ask: FetchAsk) {
 }
 
 /**
- * Reads the PRs when they are due. `remoteTab` is the tab another look shows, which counts as the person being around. A
+ * Reads the PRs when they are due. `shownElsewhere` is what another look shows, which counts as the person being around. A
  * Status this pane was left open on counts as the person being away.
  */
-export async function pollPrs(m: PrCalls, remoteTab: TabOnScreen = null) {
+export async function pollPrs(m: PrCalls, shownElsewhere: ShownElsewhere | null = null) {
   const [away, session, ownTab, now] = await Promise.all([
     m.atoms.away.read(),
     m.atoms.session.read(),
@@ -88,8 +88,8 @@ export async function pollPrs(m: PrCalls, remoteTab: TabOnScreen = null) {
   const poll = {
     lastFetchedAt: mod.prFetchEndedAt,
     now,
-    tab: ownTab === 'prs' ? ownTab : (remoteTab ?? (isLeftOpen ? null : ownTab)),
-    isAway: remoteTab === null && (away.isAway || isLeftOpen),
+    tab: ownTab === 'prs' ? ownTab : (shownElsewhere ?? (isLeftOpen ? null : ownTab)),
+    isAway: shownElsewhere === null && (away.isAway || isLeftOpen),
   }
   const isFetching = isPrFetchBusy()
   if (isPrPollDue({ ...session, prViews: { ...session.prViews, isFetching } }, poll))

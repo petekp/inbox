@@ -12,6 +12,7 @@ import { needsCatchUp, appliedCatchUp } from './session-status'
 import type { SendOutcome } from './session-presses'
 import type { CommandStore } from './remote-command-state'
 import type { CallKind, ProcessFailure, Session, HostTask } from '../../types'
+import type { ShownElsewhere } from './host-prs'
 import { askAndWriteStatus, readForStatus } from './status-records'
 import { withSignInStop } from '../domain/stops'
 import { askedCall, heardCall, withAnswer, withCall } from './call-record'
@@ -127,8 +128,8 @@ export type SessionHost<S extends Session> = {
    * fetches as a poll does: a limit error stops it until the limit resets.
    */
   fetchPrsInBackground(): void
-  refreshPrsIfDue?(tab: 'prs' | 'overview'): Promise<void>
-  /** Asks Herdr what the session's delegates do, at most each `HERDR_CHECK_MS`, as while a look shows the Status. */
+  refreshPrsIfDue?(shown: ShownElsewhere): Promise<void>
+  /** Asks Herdr what the session's delegates do, at most each `HERDR_CHECK_MS`, while a look shows the Status. */
   checkDelegatesIfDue?(): Promise<void>
   gh: {
     /**

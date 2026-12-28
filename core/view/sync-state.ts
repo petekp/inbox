@@ -1,6 +1,6 @@
 import type { CallRecord, Dialog, PrFetchFailure, PrView, Session } from '../../types'
 import { GH_TIMEOUT_MS } from '../domain/gh'
-import { PR_POLL_MS, PR_SHARED_MS, PRS_REFRESH_MS } from '../domain/pr-fetch'
+import { PR_POLL_MS, PR_SHARED_MS, PRS_HIDDEN_REFRESH_MS, PRS_REFRESH_MS } from '../domain/pr-fetch'
 import { isStatusQuiet } from '../domain/status-freshness'
 
 /**
@@ -48,6 +48,8 @@ export type ViewSync = {
   turn: TurnSync
   gh: GhSync
   prs: Record<string, PrSync>
+  /** `prs` for a coordinator's page, which counts the PRs of a session it runs while no look shows that session. */
+  prsWhileHidden: Record<string, PrSync>
   /** The kind of the agent's own dialog that waits on the person, or null while none is open or the host can't tell. */
   openDialog: Dialog['kind'] | null
 }
@@ -76,11 +78,16 @@ export const NO_SYNC_INPUTS: SyncInputs = {
 const FRESH = { is: 'fresh' } as const
 
 /**
- * How old a PR's read may be and still count as current: the age of a view a fetch takes from another session, one
- * refresh while the PRs tab shows, the poll tick that notices it is due, and the longest a fetch runs. A read is older
- * only once its next fetch is late.
+ * How old a PR's read may be and still count as current, for PRs read again every `refreshMs`: the age of a view a
+ * fetch takes from another session, one refresh, the poll tick that notices it is due, and the longest a fetch runs. A
+ * read is older only once its next fetch is late.
  */
-export const PR_FRESH_MS = PR_SHARED_MS + PRS_REFRESH_MS + PR_POLL_MS + GH_TIMEOUT_MS
+const freshFor = (refreshMs: number): number => PR_SHARED_MS + refreshMs + PR_POLL_MS + GH_TIMEOUT_MS
+
+/** How old a PR's read may be on the page of its own session. */
+export const PR_FRESH_MS = freshFor(PRS_REFRESH_MS)
+/** How old a PR's read may be on the page of its session's coordinator. */
+export const PR_HIDDEN_FRESH_MS = freshFor(PRS_HIDDEN_REFRESH_MS)
 
 /** Whether a call's last failure was a refusal for want of a sign-in, with no answer from it since. */
 function isRefusedForSignIn(record: CallRecord | undefined): boolean {
@@ -134,14 +141,20 @@ function ghSync(prViews: Session['prViews']): GhSync {
   return failure ? { is: 'stale', since: failure.at, why: { kind: 'fetch-failed', failure } } : FRESH
 }
 
-function prSync(view: PrView, failure: PrFetchFailure | null | undefined, isFetching: boolean, now: number): PrSync {
+function prSync(
+  view: PrView,
+  failure: PrFetchFailure | null | undefined,
+  isFetching: boolean,
+  now: number,
+  freshMs: number,
+): PrSync {
   const readAt = view.fetchedAt ?? null
   const isFailedSince = failure != null && (readAt === null || failure.at > readAt)
   const why = view.error
     ? 'error'
     : isFailedSince
       ? 'fetch-failed'
-      : readAt === null || now - readAt >= PR_FRESH_MS
+      : readAt === null || now - readAt >= freshMs
         ? 'old'
         : null
   if (why === null) return FRESH
@@ -152,19 +165,21 @@ function prSync(view: PrView, failure: PrFetchFailure | null | undefined, isFetc
 /** Each source's state, from the saved session and what the host knows besides. */
 export function viewSync(s: Session, now: number, inputs: SyncInputs): ViewSync {
   const isFetchingPrs = inputs.isFetchingPrs || s.prViews.isFetching === true
-  const prs = Object.fromEntries(
-    Object.values(s.prViews.views).map(v => [
-      v.ref,
-      inputs.isDemo ? FRESH : prSync(v, s.prViews.failure, isFetchingPrs, now),
-    ]),
-  )
+  const prsWithin = (freshMs: number) =>
+    Object.fromEntries(
+      Object.values(s.prViews.views).map(v => [
+        v.ref,
+        inputs.isDemo ? FRESH : prSync(v, s.prViews.failure, isFetchingPrs, now, freshMs),
+      ]),
+    )
 
   return {
     ledger: ledgerSync(s, inputs),
     status: statusSync(s),
     turn: turnSync(s, inputs),
     gh: ghSync(s.prViews),
-    prs,
+    prs: prsWithin(PR_FRESH_MS),
+    prsWhileHidden: prsWithin(PR_HIDDEN_FRESH_MS),
     openDialog: inputs.openDialog ?? null,
   }
 }

@@ -2,6 +2,7 @@ import { startedFile, type StartedFile, startHerdrFile } from '../../core/remote
 import { startLocalPress } from '../../core/remote/local-press'
 import type { LocalPressOutcome } from '../../core/domain/session-tree'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
+import type { ShownElsewhere } from '../../core/runtime/host-prs'
 import { sessionFolder } from './mod-commands'
 import { publishToHerdr } from './mod-herdr'
 import { wakeLocalPresses } from './mod-local-presses'
@@ -81,7 +82,7 @@ export async function publishStatus(m: PublishCalls, isEnding = false, isExit = 
 
 const pressHost = (m: PublishCalls, id: string) => ({
   ...m.hostOf(currentOwner(), 'terminal'),
-  refreshPrsIfDue: (tab: 'prs' | 'overview') => pollPrs(m, tab),
+  refreshPrsIfDue: (shown: ShownElsewhere) => pollPrs(m, shown),
   checkDelegatesIfDue: async () => void checkDelegatesIfDue(m).catch(() => undefined),
   viewers: viewerLeases.of(id, () => void m.publishStatus()),
   commands: m.saves.commands?.(id, () => void m.publishStatus()),
