@@ -1,5 +1,6 @@
 import { IDLE_MARK, SUBJECT_MARKS } from '../core/view/help'
 import type { SubjectStatus } from '../types'
+import type { DecisionFact, StepFact } from './status-facts-steps'
 
 /**
  * A case-insensitive pattern from the facts, matched only where a word starts, so "date" never matches "update". Every
@@ -59,6 +60,11 @@ export type Piece = {
   /** A link that is also right: a milestone id, `'some'`, or `'none'`. */
   servesAlso?: string
   /**
+   * A case-insensitive pattern for what must still happen before the person has this finished piece, or null once
+   * nothing must. While any piece gives it, the page says it of no other work.
+   */
+  needsMatch?: string | null
+  /**
    * Another name for the same work and the state that name makes true, as a "Search speed" subject stays working once
    * the "Search index" work it holds is done. `piecesForPage` in `status-rule-helpers.ts` picks the form each page shows.
    * A field left out keeps the piece's own.
@@ -79,6 +85,8 @@ export type MilestoneFact = {
   alsoRight?: SubjectStatus[]
   /** The page may show no milestone for it, as for a release the goal names in passing. */
   mayLeaveOut?: true
+  /** What its STEP line says while it is open. */
+  step?: StepFact
 }
 
 /** The note after a goal's text on what the page may show for it. */
@@ -177,6 +185,8 @@ export type Facts = {
   hasNoGoal?: true
   /** The ids of this step's unrelated open pieces a goal may follow, one alone. A goal over two of them is wrong. */
   leadingPieces?: string[]
+  /** Every choice the agent made alone so far. None is given for a replay that does not check them. */
+  decided?: DecisionFact[]
   /** The ids of pieces and milestones whose state, place or plan changed at this step. Empty when nothing changed. */
   changed: string[]
 }
@@ -204,6 +214,7 @@ export type FactsChange = {
   goalClear?: GoalClear
   hasNoGoal?: true
   leadingPieces?: string[]
+  decided?: DecisionFact[]
 }
 
 /** The fields of a piece whose change counts it as changed at a step. */
@@ -254,6 +265,7 @@ export function factsAfter(before: Facts, change: FactsChange | undefined): Fact
   }
 
   const prs = change?.prs ?? before.prs
+  const decided = change?.decided ?? before.decided
   const givesLeft = new Set((change?.pieces ?? []).filter(p => p.left !== undefined).map(p => p.id))
   const nextGoal = goalAfter(before.goal, change, changed)
   const validMilestones = new Set((nextGoal?.milestones ?? []).map(m => m.id))
@@ -297,6 +309,7 @@ export function factsAfter(before: Facts, change: FactsChange | undefined): Fact
     goalClear: change?.goalClear ?? null,
     ...(change?.hasNoGoal ? { hasNoGoal: true as const } : {}),
     ...(change?.leadingPieces ? { leadingPieces: change.leadingPieces } : {}),
+    ...(decided ? { decided } : {}),
     changed,
   }
 }

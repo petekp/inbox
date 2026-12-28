@@ -1,5 +1,6 @@
 import { CHOSEN_HELD_ANSWER, JOBS_RECORDED_ANSWER } from './status-evals-answers'
 import { GOOD_RUNS } from './status-evals-runs'
+import { STEP_RUNS } from './status-evals-runs-steps'
 
 export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: string }> = {
   'coordinator-day': {
@@ -314,5 +315,21 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     at: 0,
     answer: GOOD_RUNS['draft-pr-open']![0]!.replace(/\nCorrection[^\n]*/, ''),
     breaks: 'marks-true',
+  },
+  'steps-left': {
+    at: 1,
+    answer:
+      'DONE: s1 | plays with the screen locked\nSET: s2 | working | songbirds in, owls left\nSET: m2 | working | songbirds in',
+    breaks: 'step-lines-true',
+  },
+  'decided-alone': {
+    at: 0,
+    answer: `${STEP_RUNS['decided-alone'].join('')}\nDECIDED: The list is saved from its own file | Easier to read`,
+    breaks: 'decided-true',
+  },
+  'built-not-in': {
+    at: 1,
+    answer: 'DONE: s3 | on your phone',
+    breaks: 'not-in-true',
   },
 }

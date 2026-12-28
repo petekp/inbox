@@ -43,7 +43,7 @@ const LINE =
   /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|STEP|DECIDED)\s*(?::\s*(.*))?$/i
 
 /** Keywords that also start a line of prose, as in "Step: run the tests", so they count only in capitals. */
-const PROSE_KEYWORD = /^(?!STEP$|DECIDED$)(?:step|decided)$/i
+const CAPITALS_ONLY: ReadonlySet<string> = new Set(['STEP', 'DECIDED'])
 
 const CORRECTION = /^\W*corrections?\b/i
 function fields(value: string): string[] {
@@ -205,8 +205,9 @@ export function parseStatus(text: string | null): StatusAnswer | null {
     if (CORRECTION.test(raw)) return [{ is: 'correction', text: raw.trim() }]
     const m = LINE.exec(raw.trim())
     const f = fields(m?.[2] ?? '')
-    const keyword = (m?.[1] ?? '').toUpperCase().replace(' ', '')
-    const isProse = PROSE_KEYWORD.test(m?.[1] ?? '')
+    const written = m?.[1] ?? ''
+    const keyword = written.toUpperCase().replace(' ', '')
+    const isProse = CAPITALS_ONLY.has(keyword) && written !== keyword
     const ops = m && !isProse && !f.some(isPlaceholder) ? lineOps(keyword, f) : []
     return ops.map(op => ({ is: 'op', op, keyword }))
   })
