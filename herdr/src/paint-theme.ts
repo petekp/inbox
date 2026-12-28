@@ -34,6 +34,7 @@ import {
   actionsOutdent,
   indentStep,
 } from '../../core/view/layout'
+import { SCROLL_FADE_PT } from '../../core/view/scroll-fades'
 import type { ClosedSeen, NewRows } from '../../core/view/arrivals'
 import type { Context } from 'gpui-kit'
 import type { TextareaState } from 'gpui-base'
@@ -253,7 +254,7 @@ export const CARD_EDGE = FILL_INSET_PT + CARD_PAD_X_PT
 /** The corner of every hover and press fill, but for the rows and headers of All (`fillOf`). */
 export const FILL_RADIUS = FILL_RADIUS_PT
 /** The space under the list's last block, around an empty tab's words, the list's bottom fade and a labelled rule's shortest line. */
-export const END_SPACE = 2 * EDGE
+export const END_SPACE = SCROLL_FADE_PT.bottom
 
 /**
  * Marks hang in a column at the edge, and text after a mark starts at `TEXT_X`. A nested item's mark column starts

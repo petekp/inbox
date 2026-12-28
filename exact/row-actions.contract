@@ -12,6 +12,7 @@ component RowActions
     optionsShown: bool
     compact: bool
     session: string
+    isListGliding: bool
     disconnected: bool
     pending: bool
     localActive: bool
@@ -35,7 +36,7 @@ component RowActions
           box position="absolute" left=trunkLeft top=(oi == 0 ? openTrunkTop() : 0) height=(oi == answers.length - 1 ? `${buttonMiddle + (oi == 0 ? answerGap - openTrunkTop() : 0)}px` : `calc(100% - ${oi == 0 ? openTrunkTop() : 0}px)`) border-left="1.5px solid tree.row"
           box position="absolute" left=trunkLeft top=(buttonMiddle + (oi == 0 ? answerGap : 0) - 0.75) width=(openArmEnd() - openTrunk() + 0.75) border-top="1.5px solid tree.row"
           PressGuard(answer=true)
-            RowActionButton(a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
+            RowActionButton(isListGliding=isListGliding, a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
           if option.body.length > 0 or option.reason.length > 0
             column color="ink.supporting" padding-left=13 gap=2
               if option.body.length > 0
@@ -48,7 +49,7 @@ component RowActions
         row appearance="none" flex-wrap="wrap" align-items="center" gap=8 padding-top=(answers.length > 0 and item.source == "" ? 12 : 0) margin-left=(actionStep(item, "buttons") + (firstFollowUpQuiet ? textPillInset(-1) : 0))
           for a in followUps key=a.key
             PressGuard(answer=false)
-              RowActionButton(a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
+              RowActionButton(isListGliding=isListGliding, a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
 
 component RowActionButton
   props
@@ -56,6 +57,7 @@ component RowActionButton
     item: Row
     compact: bool
     session: string
+    isListGliding: bool
     disconnected: bool
     pending: bool
     localActive: bool
@@ -64,7 +66,9 @@ component RowActionButton
     onChoose: action
     onLocal: action
   derive isOutState = a.out or (a.key == submittedKey and isSendingRow)
-  derive isDisabled = a.command == "local" ? (a.disabled or disconnected or pending or localActive) : (a.disabled or disconnected or (pending and a.command != "options") or (a.key == submittedKey and isSendingRow))
+  // A press that only opens something can be taken back, so it need not wait while the list moves.
+  derive actsAtOnce = not a.input and a.command != "options" and a.command != "local"
+  derive isDisabled = (isListGliding and actsAtOnce) or (a.command == "local" ? (a.disabled or disconnected or pending or localActive) : (a.disabled or disconnected or (pending and a.command != "options") or (a.key == submittedKey and isSendingRow)))
   view
     if a.command == "local"
       ActionPill(label=a.label, icon=a.icon, emphasis=a.emphasis, compact=compact, disabled=isDisabled, dimmed=isOutState, testId=`action-${a.key}`, onPress=onLocal(a, session, item.id, item.version))

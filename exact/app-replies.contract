@@ -111,10 +111,20 @@ members App
       isReplyRaised = false
   task replyCovered when keyboardSpace > 0 and isReplyFocused key=`${replyField}:${keyboardSpace}:${replyPageWidth}`
     after(1, showReplyButtons)
+  derive replyPane = replyField.replaceAll("reply-", "reply-pane-")
   action showReplyButtons
-    scrollIntoView(replyField.replaceAll("reply-", "reply-pane-"), block="nearest")
+    scrollIntoView(replyPane, block="nearest")
+  // The browser scrolls to a field it opens before the row has made room for it, and to the field alone.
+  state isReplyUnseen = false
+  derive isReplyLow = page.navigationType != "" and isReplyFocused and isReplyUnseen
+  task replyAtRest when isReplyLow key=replyField
+    after(320, glideToReplyButtons)
+  action glideToReplyButtons
+    isReplyUnseen = false
+    bringIntoView(replyPane, not drawsAtRest)
   action placeCaretAtEnd
     isReplyJustOpened = false
+    isReplyUnseen = true
     setSelectionRange(replyField, draft.length, draft.length)
   state hasRepliesFailed = false
   state isReplyAsked = false

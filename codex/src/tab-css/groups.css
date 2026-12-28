@@ -1,7 +1,7 @@
 main {
   display: flex;
   flex-direction: column;
-  padding: var(--control-gap) 0 var(--unit);
+  padding-bottom: var(--unit);
 }
 section {
   position: relative;
