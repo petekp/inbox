@@ -151,5 +151,9 @@ export const EXACT_WEB: LookTable = {
       kind: 'unsupported',
       reason: 'An empty tab points to no session. The session picker opens another one.',
     },
+    'question-points': {
+      kind: 'unsupported',
+      reason: 'Draws no page for the points yet, and no agent can record any.',
+    },
   },
 }

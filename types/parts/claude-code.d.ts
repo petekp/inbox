@@ -1,4 +1,5 @@
-import type { Draft, LastAction, RowNote, SentPrompt, SentReply } from './press'
+import type { Draft, LastAction, PointsPageUi, RowNote, SentPrompt, SentReply } from './press'
+import type { PointAnswer } from './items'
 import type { Ledger } from './ledger'
 import type { Away, Cursor, DemoCopy, Dialog, OldPresence, PageTab, PrViews, Session, Stop, Tab } from './session'
 
@@ -89,7 +90,7 @@ export type UiState = {
   waitingSeen: Partial<Record<Tab, string[]>>
   heldClose: Partial<Record<Tab, string>>
   /** The row an Undo brings back, which the cursor selects once it waits again, guarded when a click pressed Undo. */
-  restoring: { id: string; at: number; by: InputKind; reply?: string } | null
+  restoring: { id: string; at: number; by: InputKind; reply?: string; points?: Record<string, PointAnswer> } | null
   collapses: Record<string, { isCollapsed: boolean; at: number }>
   /**
    * The row whose reply waits on the agent that the person opened on `tab`. Such a row draws collapsed until they open
@@ -105,6 +106,8 @@ export type UiState = {
   optionsShown: string[]
 
   typing: string | null
+  /** The question whose points page is open. Null, or absent, while none is. */
+  pointsPage?: PointsPageUi | null
   drafts: Record<string, Draft>
   discarded: Record<string, number>
   /** While the sample shows, what the person typed in the real inbox. The rows of both can share an id. */

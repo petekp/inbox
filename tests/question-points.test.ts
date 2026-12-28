@@ -57,7 +57,7 @@ function answerTo(item: Item, name: string, comment: string | null): PointAnswer
 function withSent(ledger: Ledger, answers: Record<string, PointAnswer>): Ledger {
   const sent = (p: Point): Point => {
     const answer = answers[p.name]
-    return answer ? { ...p, answer } : p
+    return answer ? { ...p, answer: { ...answer, at: 1 } } : p
   }
 
   return { ...ledger, items: ledger.items.map(i => (i.points ? { ...i, points: i.points.map(sent) } : i)) }

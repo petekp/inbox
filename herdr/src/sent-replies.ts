@@ -1,7 +1,7 @@
 import type { SessionKey } from '../../core/domain/session-tree'
 import { isPressConfirmed, noteText } from '../../core/view/press-reducer'
 import type { SessionView } from '../../core/view/session-view'
-import { replyFate } from '../../core/view/ui-controller-reply'
+import { replyFate } from '../../core/view/ui-controller-sent-drafts'
 import {
   editsSentReply,
   isReplyUnsent,

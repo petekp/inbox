@@ -1,6 +1,6 @@
 import type { LocalResult, RowNote, LastAction, Turns, Finding, PressKind } from '../../types'
 import { isAwaitingReply, isFoldingPress } from '../domain/last-actions'
-import { isPrRowId } from '../domain/presses'
+import { isPrRowId, isReplyAction } from '../domain/presses'
 import type { RowPress } from '../domain/presses'
 import { retryOf, isRepeatOf } from './pressed'
 import { noteText } from './press-reducer'
@@ -139,7 +139,7 @@ export function feedbackIn(
   if (state.is === 'settled') return null
   const f = feedbackOf(id, last, note, turns, now, reportedAt)
   if (state.is !== 'held') return f
-  const isFailedReply = f?.is === 'notSent' && last?.action === 'type' && last.at >= state.at
+  const isFailedReply = f?.is === 'notSent' && last !== undefined && isReplyAction(last.action) && last.at >= state.at
 
   return f?.is === 'note' || isFailedReply ? f : { is: 'closed', label: state.label, at: state.at }
 }
@@ -279,7 +279,7 @@ export function pressOutAction(last: LastAction | undefined, f: Feedback | null)
 export function outAction(last: LastAction | undefined, f: Feedback | null): string | null {
   const action = f?.is === 'unconfirmed' ? null : pressOutAction(last, f)
 
-  return action === 'type' ? null : action
+  return action !== null && isReplyAction(action) ? null : action
 }
 
 /**

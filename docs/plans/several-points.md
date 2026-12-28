@@ -1,6 +1,6 @@
 # Answering a question with several points
 
-Status: building. The first pull request below is built. "Every rule on one page" was picked on 2026-12-28 from four mocks.
+Status: building. The first two pull requests below are built. "Every rule on one page" was picked on 2026-12-28 from four mocks.
 
 An agent sometimes asks for one decision on several things at once, such as seven design rules to approve. Today the person reads them in the chat or in a browser page, and types one long reply. This plan lets the agent hand over the points with the question. Inbox then opens them on one page that slides in over the list. Each point has its text, its picture, OK and Comment. One Send answers all of them.
 
@@ -128,25 +128,28 @@ The iPhone app and Safari pass with changes, on an iPhone 17 Pro simulator with 
 | Rule | Owner |
 | --- | --- |
 | The field and its limits | `core/domain/tool-schemas.ts`, `core/domain/field-limits.ts`, `core/domain/record-input.ts` |
-| A point's name, when an answer still counts, and which points All good covers | `core/domain/question-points.ts` (new) |
+| A point's name | `core/domain/question-points.ts` |
+| When an answer still counts, which points All good covers, and saving and taking back answers | `core/domain/point-answers.ts` |
 | The message | `core/domain/press-messages.ts` |
 | How a record replaces the points, and what its answer asks for | `core/domain/record-update.ts`, `core/domain/question-checks.ts`, `core/domain/option-previews.ts` |
 | The points in the agent's text, and what may close the question | `core/domain/inbox-text.ts`, `core/domain/ledger-update.ts:applyUpdate` |
 | Copying and removing pictures | `core/runtime/point-pictures.ts` (new), with a file copy from each host |
-| The page: order, labels, buttons, first point without an answer | `core/view/points-page.ts` (new) |
-| Opening the page, answering and leaving | `core/view/ui-controller-points.ts` (new) |
-| What counts as a draft, and saving it | `core/view/timing.ts`, `core/view/typed-words.ts` |
-| A draft's life around a send | `core/view/ui-controller-reply.ts`, `core/view/ui-controller-sent-reply.ts` |
-| The press `answer-points`, applying it, and its Cancel | `core/domain/presses.ts`, `core/view/pressed.ts` |
-| The row's button and count | `core/view/action-plan.ts:rowKeyPlan` |
+| The page: order, labels, buttons, first point without an answer | `core/view/points-page.ts` |
+| Opening the page, answering and leaving | `core/view/ui-controller-points.ts` |
+| What counts as a draft, and saving it | `core/view/timing.ts`, `core/view/draft-parts.ts`, `core/view/typed-words.ts` |
+| A draft's life around a send | `core/view/ui-controller-sent-drafts.ts`, `core/view/ui-controller-sent-reply.ts` |
+| The press `answer-points`, applying it, and its Cancel | `core/domain/presses.ts`, `core/view/pressed.ts`, `core/view/pressed-points.ts` |
+| The row's button and count | `core/view/points-page.ts:pointsButton` |
 
 ## Pull requests
 
-The agent gets the field last. Until then the shared demo session and the tests hold a question with points, so each page can be seen and tested. No real question then depends on an app that cannot show it.
+The agent gets the field last. Until then the shared demo session, from pull request 3 on, and the tests hold a question with points, so each page can be seen and tested. No real question then depends on an app that cannot show it.
 
 1. Built. The points, their limits, the message, and how a record replaces them, in `core/domain`. Nothing a person sees changes, since an agent's points are read only once its `record` tool has the field. It touches the same record files as [#2113](https://github.com/petekp/inbox/pull/2113).
-2. The page's plan, the controller, the drafts, the new press and the picture copies. It adds the `FeatureId` `question-points`, with an entry and a "Differences on purpose" row for each client that has no page yet. The row's button shows only where a client has the page. Waits for [#2207](https://github.com/petekp/inbox/pull/2207), which adds a press of its own in `presses.ts` and `pressed.ts`.
-3. Herdr's page. Waits for 2. The person sees this first real page before 4 to 7 start. It also carries points through `typed-saves.ts`, `typed-files.ts` and `core/remote/summary.ts`, which hold text alone today.
+2. Built. The page's plan, the controller, the drafts and the new press. It adds the `FeatureId` `question-points`, with an entry and a "Differences on purpose" row for each client that has no page yet. The row's button shows only where a client has the page.
+
+   Two parts follow in a pull request of their own, before 3: the picture copies, and the press that opens a point's page or link.
+3. Herdr's page. Waits for the picture copies. It adds a question with points to the shared demo session, which until then no look could draw. The person sees this first real page before 4 to 7 start. It also carries points through `typed-saves.ts`, `typed-files.ts` and `core/remote/summary.ts`, which hold text alone today.
 4. The Claude Code terminal and desktop page. Waits for 2.
 5. The Codex tab's page, which Antigravity's app also shows. Waits for 2.
 6. omp's page. Waits for 2.

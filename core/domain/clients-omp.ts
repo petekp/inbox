@@ -169,5 +169,9 @@ export const OMP: Client = {
       kind: 'unsupported',
       reason: 'The panel draws one omp session and knows of no other, so an empty tab points to none.',
     },
+    'question-points': {
+      kind: 'unsupported',
+      reason: 'Draws no page for the points yet, and no agent can record any.',
+    },
   },
 }

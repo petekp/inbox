@@ -1,6 +1,9 @@
 import type { Draft, LastAction, SavedReply, TypedChanges, TypedWords, UiState } from '../../types'
+import { arePointAnswers } from '../domain/point-answers'
+import { holdsPart, holdsSent, withDraft, withoutPart, withPart } from './draft-parts'
+import type { SentPart } from './draft-parts'
 import { hasTypedWords } from './timing'
-import { replyFate } from './ui-controller-reply'
+import { replyFate } from './ui-controller-sent-drafts'
 
 export const TYPED_SAVE_MS = 1_000
 
@@ -9,8 +12,17 @@ type LastActions = Record<string, LastAction>
 const orNull = (typed: TypedWords): TypedWords | null =>
   Object.keys(typed.drafts).length + Object.keys(typed.sent).length === 0 ? null : typed
 
-const sentTextOf = (typed: TypedWords, row: string): string | undefined =>
-  typed.sent[row]?.text ?? typed.drafts[row]?.text.trim()
+/** What row `row`'s saved reply carried. A typed one whose words are in its draft is saved without them. */
+function sentPartOf(typed: TypedWords, row: string): SentPart | null {
+  const reply = typed.sent[row]
+  const text = reply?.text ?? typed.drafts[row]?.text.trim()
+  if (!reply || text === undefined) return null
+
+  return reply.points ? { text, points: reply.points } : { text }
+}
+
+/** Whether what `reply` carried is in its row's draft too. */
+const isInDraft = (reply: SavedReply) => (reply.points ? !reply.isDraftCleared : reply.text === undefined)
 
 /**
  * What a session saves of a look's state `ui`, or null when the person typed nothing the agent has yet to receive. It
@@ -20,8 +32,10 @@ export function typedWords(ui: Pick<UiState, 'drafts' | 'sentReplies'>, lastActi
   const drafts = Object.fromEntries(Object.entries(ui.drafts).filter(([, d]) => hasTypedWords(d)))
   const sent: Record<string, SavedReply> = {}
   for (const [row, { pressId: _pressId, text, ...reply }] of Object.entries(ui.sentReplies)) {
-    if (!reply.isDraftCleared && drafts[row]?.text.trim() === text) sent[row] = reply
-    else if (!drafts[row] && reply.isDraftCleared) sent[row] = { ...reply, text }
+    const isOver = !reply.points && holdsPart(drafts[row], { text })
+    if (!reply.isDraftCleared && holdsSent(drafts[row], { ...reply, text }))
+      sent[row] = reply.points ? { ...reply, text } : reply
+    else if (!isOver && reply.isDraftCleared) sent[row] = { ...reply, text }
   }
 
   return settledTyped({ drafts, sent }, lastActions)
@@ -30,9 +44,9 @@ export function typedWords(ui: Pick<UiState, 'drafts' | 'sentReplies'>, lastActi
 /** How row `row`'s sent reply went, as `lastActions` shows it while its press `isOut` or not, or null when it has none. */
 export function typedFate(typed: TypedWords | null, row: string, lastActions: LastActions, isOut = false) {
   const reply = typed?.sent[row]
-  const text = typed ? sentTextOf(typed, row) : undefined
+  const part = typed ? sentPartOf(typed, row) : null
 
-  return reply && text !== undefined ? replyFate({ ...reply, text, pressId: 0 }, lastActions[row], isOut) : null
+  return reply && part ? replyFate({ ...reply, ...part, pressId: 0 }, lastActions[row], isOut) : null
 }
 
 /** `typed` without the replies `lastActions` shows arrived, or whose row is gone after its reply was confirmed. */
@@ -41,9 +55,10 @@ export function settledTyped(typed: TypedWords | null, lastActions: LastActions)
   const isOver = (row: string) => [null, 'release'].includes(typedFate(typed, row, lastActions))
   const arrived = Object.entries(typed.sent).filter(([row]) => isOver(row))
   if (arrived.length === 0) return orNull(typed)
-  const [drafts, sent] = [{ ...typed.drafts }, { ...typed.sent }]
+  let drafts = typed.drafts
+  const sent = { ...typed.sent }
   for (const [row, reply] of arrived) {
-    if (reply.text === undefined) delete drafts[row]
+    if (isInDraft(reply)) drafts = withDraft(drafts, row, withoutPart(drafts[row], reply))
     delete sent[row]
   }
 
@@ -53,9 +68,12 @@ export function settledTyped(typed: TypedWords | null, lastActions: LastActions)
 /** `typed` with each sent reply as a draft, for a session that no longer knows how its replies went. */
 export function asDrafts(typed: TypedWords | null | undefined, now: number): TypedWords | null {
   if (!typed) return null
-  const sent = Object.entries(typed.sent).flatMap(([row, { text }]) =>
-    text === undefined || typed.drafts[row] ? [] : [[row, { text, since: now }] as const],
-  )
+  const sent = Object.entries(typed.sent).flatMap(([row, reply]) => {
+    const part = sentPartOf(typed, row)
+    const isOver = part !== null && !part.points && holdsPart(typed.drafts[row], part)
+
+    return part === null || isInDraft(reply) || isOver ? [] : [[row, withPart(typed.drafts[row], part, now)] as const]
+  })
 
   return orNull({ drafts: { ...typed.drafts, ...Object.fromEntries(sent) }, sent: {} })
 }
@@ -63,7 +81,7 @@ export function asDrafts(typed: TypedWords | null | undefined, now: number): Typ
 export function withRowsRenamed(ui: UiState, typed: TypedWords | null, newIds: Record<string, string>): UiState {
   const rename = <T>(records: Record<string, T>) =>
     Object.fromEntries(Object.entries(records).map(([row, record]) => [newIds[row] ?? row, record]))
-  const fresh = { ...ui, typing: null, drafts: {}, sentReplies: {}, discarded: {} }
+  const fresh = { ...ui, typing: null, pointsPage: null, drafts: {}, sentReplies: {}, discarded: {} }
 
   return typed ? withTypedWords(fresh, { drafts: rename(typed.drafts), sent: rename(typed.sent) }) : fresh
 }
@@ -83,8 +101,8 @@ export function withTypedWords(ui: UiState, typed: TypedWords | null | undefined
   }
   for (const [row, draft] of Object.entries(typed.drafts)) if (!isHeldHere(row)) drafts[row] = draft
   for (const [row, reply] of Object.entries(typed.sent)) {
-    const text = sentTextOf(typed, row)
-    if (text !== undefined && !isHeldHere(row)) sentReplies[row] = { ...reply, text, pressId: nextPressId++ }
+    const part = sentPartOf(typed, row)
+    if (part && !isHeldHere(row)) sentReplies[row] = { ...reply, ...part, pressId: nextPressId++ }
   }
 
   return { ...ui, drafts, sentReplies, nextPressId }
@@ -125,13 +143,15 @@ const isDraft = (d: unknown): d is Draft =>
   isRecord(d) &&
   typeof d.text === 'string' &&
   typeof d.since === 'number' &&
-  (d.seed === undefined || typeof d.seed === 'string')
+  (d.seed === undefined || typeof d.seed === 'string') &&
+  (d.points === undefined || arePointAnswers(d.points))
 
 const isSavedReply = (r: unknown): r is SavedReply =>
   isRecord(r) &&
   typeof r.isConfirmed === 'boolean' &&
   (r.atBefore === null || typeof r.atBefore === 'number') &&
   (r.text === undefined || typeof r.text === 'string') &&
+  (r.points === undefined || arePointAnswers(r.points)) &&
   (r.waitsUntil === undefined || typeof r.waitsUntil === 'number')
 
 /** `rows` as read from JSON, or null when they are not rows' words. */

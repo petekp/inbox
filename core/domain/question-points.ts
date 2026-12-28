@@ -1,7 +1,6 @@
-// The points of a question that asks for one decision on several things: reading them from a `record` call, and which
-// answers still count after the agent changes them.
+// The points of a question that asks for one decision on several things, as a `record` call gives them.
 
-import type { Item, Point, PointAnswer } from '../../types'
+import type { Item, Point } from '../../types'
 import { sameText } from './ask-words'
 import { MAX_POINTS, MIN_POINTS, POINT_LIMITS } from './field-limits'
 import { previewsOf } from './option-previews'
@@ -123,9 +122,4 @@ export function recordedPoints(
 /** What a person can answer a question with, or about: the names of its points, else its options. */
 export function choicesOf(item: { options: string[]; points?: readonly PointText[] }): string[] {
   return item.points?.map(p => p.name) ?? item.options
-}
-
-/** Whether `answer` was given to `point` as it is now, with the same text and preview. */
-export function isAnswerCurrent(point: Point, answer: PointAnswer): boolean {
-  return answer.on.text === point.text && answer.on.preview === point.preview
 }

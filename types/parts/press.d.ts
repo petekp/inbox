@@ -15,6 +15,8 @@ export type LastAction = {
   text: string
   /** The words the person typed, on a reply. Missing on a reply saved before the inbox kept them, which reads without them. */
   reply?: string
+  /** The answers a reply to a question's points carried, by point name. Its `reply` then says how many points are answered. */
+  points?: Record<string, PointAnswer>
   /** A later press can replace a reply before the agent takes it. Keep the receipt without retaining the text. */
   priorReply?: { id: string; arrived: boolean }
   at: number
@@ -118,12 +120,22 @@ export type Draft = {
   since: number
   /** The text the field opened with, as Edit's goal. A draft that still equals it holds nothing the person typed. */
   seed?: string
+  /** The answers to a question's points, by point name. A comment can be blank while its field is open. */
+  points?: Record<string, DraftPointAnswer>
 }
 
 /** A sent reply whose draft waits for the view to say how the reply went. */
+/**
+ * The page of question `id`'s points, while it is open, and the point whose comment field is. `on` is that point as it
+ * was when its field opened, which the comment is about.
+ */
+export type PointsPageUi = { id: string; field: { name: string; on: PointAnswer['on'] } | null }
+
 export type SentReply = {
   pressId: number
   text: string
+  /** The answers it carried, on a reply to a question's points. Its `text` then says how many points are answered. */
+  points?: Record<string, PointAnswer>
   /** The row's last action's `at` when the reply was pressed, or null when it had none. */
   atBefore: number | null
   isConfirmed: boolean
@@ -135,8 +147,8 @@ export type SentReply = {
 }
 
 /**
- * A sent reply as a session keeps it for the next process. `text` is saved only while the words are in no draft: they
- * left the field for a host that still holds them. Missing, the row's draft has the same words.
+ * A sent reply as a session keeps it for the next process. A typed reply's `text` is saved only while the words are in
+ * no draft: they left the field for a host that still holds them. Missing, the row's draft has the same words.
  */
 export type SavedReply = Omit<SentReply, 'pressId' | 'text'> & { text?: string }
 

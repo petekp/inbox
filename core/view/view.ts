@@ -3,6 +3,7 @@ import { closedAt, reopenFinding, reopenItem, closedState } from '../domain/ledg
 import { heldWorkOf } from './status-goal-page'
 import { questionNumbers } from '../domain/inbox-text'
 import { capitalized } from '../domain/press-labels'
+import { isReplyAction } from '../domain/presses'
 import { baseName } from '../domain/open-targets'
 import { stepsOf } from '../domain/help-steps'
 import type { SessionPrs } from '../domain/help-steps'
@@ -199,17 +200,19 @@ export function inboxView({
     const delivery = c.how === 'done' ? pressedSend(c)?.delivery : undefined
     return delivery && 'sentAt' in delivery ? delivery.sentAt : undefined
   }
+  const isReplyAfter = (c: Closed | ClosedFinding, last: LastAction) =>
+    isReplyAction(last.action) && last.kind !== 'mark' && last.at >= closedAt(c)
   /** A reply sent after the close that was not confirmed. While a draft still holds the row, the row stays held. */
   const unconfirmedReply = (c: Closed | ClosedFinding) => {
     const last = lastActions[c.id]
 
-    return last?.action === 'type' && last.at >= closedAt(c) && last.delivery?.state === 'unconfirmed' ? last : null
+    return last !== undefined && isReplyAfter(c, last) && last.delivery?.state === 'unconfirmed' ? last : null
   }
   const replyAfter = (c: Closed | ClosedFinding) => {
     const last = lastActions[c.id]
 
-    return last?.action === 'type' &&
-      last.at >= closedAt(c) &&
+    return last !== undefined &&
+      isReplyAfter(c, last) &&
       last.delivery?.state !== 'failed' &&
       !(unconfirmedReply(c) && isHeld(c)) &&
       isInPlace(c.id, last.at, false, last)

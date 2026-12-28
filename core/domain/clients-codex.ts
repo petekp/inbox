@@ -220,5 +220,9 @@ export const CODEX: Client = {
       kind: 'unsupported',
       reason: 'The tab draws one chat and knows of no other session, so an empty tab points to none.',
     },
+    'question-points': {
+      kind: 'unsupported',
+      reason: 'Draws no page for the points yet, and no agent can record any.',
+    },
   },
 }

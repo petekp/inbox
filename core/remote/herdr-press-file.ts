@@ -80,6 +80,7 @@ export const fileTime = (file: HerdrFile) =>
 const PRESS_TARGETS: Record<RowPress['action'] | PrPress['action'], 'id' | 'ref' | null> = {
   resume: 'id',
   answer: 'id',
+  'answer-points': 'id',
   type: 'id',
   explain: 'id',
   'show-explanation': 'id',

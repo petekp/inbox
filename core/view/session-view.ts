@@ -10,7 +10,7 @@ import type { PrRefreshView } from './pr-refresh'
 import { prClearActions } from './pr-tab'
 import type { PrAction } from './pr-press'
 import { prNeedsYou } from '../domain/prs'
-import { isPrRowId } from '../domain/presses'
+import { isPrRowId, isReplyAction } from '../domain/presses'
 import { feedbackOf, prTabHoldSince } from './feedback'
 import { MARK_LEGEND } from './help'
 import { earliestOf, NO_HOLDS } from './timing'
@@ -169,7 +169,8 @@ export function undrawableView(
     const last = send.row ? lastActions[send.row] : undefined
     const isSending =
       send.phase === 'attempting' &&
-      last?.action === 'type' &&
+      last !== undefined &&
+      isReplyAction(last.action) &&
       last.delivery?.state === 'unconfirmed' &&
       last.delivery.id === send.deliveryId
     return isSending && send.row ? [send.row] : []

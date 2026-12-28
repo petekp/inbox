@@ -11,6 +11,7 @@ export function pressText(p: RowPress): string {
     case 'answer':
       return p.option
     case 'type':
+    case 'answer-points':
       return 'Reply'
     case 'issue':
       return ISSUE_LABEL

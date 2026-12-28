@@ -1,18 +1,21 @@
 import type { RowView } from './rows'
 import type { SessionView } from './session-view'
-import type { LastAction, SentReply, UiState } from '../../types'
+import type { Draft, LastAction, SentReply, UiState } from '../../types'
+import { holdsSent, isSamePart } from './draft-parts'
 
-export function editsSentReply(
-  sent: Pick<SentReply, 'text' | 'isDraftCleared'> | undefined,
-  previous: string | undefined,
-  text: string,
-): boolean {
-  return sent !== undefined && !sent.isDraftCleared && previous?.trim() === sent.text && text.trim() !== sent.text
+/** Whether the change of a row's draft from `before` to `after` edits the reply last sent on it. */
+export function editsSentReply(sent: SentReply | undefined, before: Draft | undefined, after: Draft): boolean {
+  return sent !== undefined && !sent.isDraftCleared && holdsSent(before, sent) && !holdsSent(after, sent)
 }
 
 /** Whether `last`, a row's last action as its host published it, is `sent`. */
-export const isReplySaved = (sent: Pick<SentReply, 'atBefore' | 'text'>, last: LastAction | undefined): boolean =>
-  last !== undefined && last.at !== sent.atBefore && last.reply?.trim() === sent.text
+export const isReplySaved = (
+  sent: Pick<SentReply, 'atBefore' | 'text' | 'points'>,
+  last: LastAction | undefined,
+): boolean =>
+  last?.reply !== undefined &&
+  last.at !== sent.atBefore &&
+  isSamePart({ text: last.reply.trim(), ...(last.points ? { points: last.points } : {}) }, sent)
 
 /** Whether the host saved `sent` and still holds it, for its Cancel or until the agent can take it. */
 export function isReplyWaiting(sent: SentReply, last: LastAction | undefined): boolean {

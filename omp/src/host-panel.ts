@@ -83,7 +83,7 @@ const RESUME_PRESS: RowPress = { action: 'resume', id: 'session' }
  * reply on its way.
  */
 export function keptUi(kept: UiState | null): { heldRows: string[]; ui: UiState | null } {
-  const heldRows = Object.keys(heldReplies(null, kept?.drafts ?? {}))
+  const heldRows = Object.keys(heldReplies({ typing: null, drafts: kept?.drafts ?? {} }))
   return { heldRows, ui: kept !== null && isUiWorthKeeping(kept) ? kept : null }
 }
 
@@ -195,7 +195,7 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
       uiStates.set(id, ui)
       if (ui.drafts !== prior?.drafts || ui.sentReplies !== prior.sentReplies) typedChanged(ctx, id, ui)
       if (prior && prior.shownSince === holds.shownSince) {
-        const before = Object.keys(heldReplies(prior.typing, prior.drafts))
+        const before = Object.keys(heldReplies(prior))
         const after = Object.keys(holds.replies)
         if (before.length === after.length && before.every((row, index) => row === after[index])) return
       }

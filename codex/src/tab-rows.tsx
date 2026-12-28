@@ -282,7 +282,7 @@ export function tabRows(v: View, t: Tab): Row[] {
 }
 
 export function listsOf(v: View, drawn: ReadonlySet<string>): Lists {
-  const held = heldReplies(tabState.ui.typing, tabState.ui.drafts)
+  const held = heldReplies(tabState.ui)
 
   return drawnLists(
     v,
