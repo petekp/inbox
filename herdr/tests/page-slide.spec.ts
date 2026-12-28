@@ -18,6 +18,7 @@ import {
   pageRow,
   startedAfresh,
   selectAsk,
+  toAll,
 } from './agents'
 import { allOf, hostTasks, typeIn } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
@@ -92,6 +93,26 @@ test('a page opens from the right over the page it came from, and back takes it 
     ],
     [[LEAD.address, 0]],
   ])
+})
+
+test("All's button opens the terminal's page from the right, and a press on All over a level takes it out the same way", async () => {
+  const panel = await openedOn(WORKER)
+  toAll(panel)
+  measure(panel)
+  pressOnTop(panel, panel.paint(), 'page-here')
+  const opens = [panel.drawOnce(), drawAfter(panel, FRAME_MS), drawAfter(panel, SLIDE_MS * 2)].map(lefts)
+  pressOnTop(panel, panel.paint(), 'back to all')
+  const backs = [panel.drawOnce(), drawAfter(panel, FRAME_MS), drawAfter(panel, SLIDE_MS * 2)].map(lefts)
+  const atRest = [
+    ['All sessions', 0],
+    [WORKER.address, WIDTH],
+  ]
+  const covered = [
+    ['All sessions', -WIDTH / 4],
+    [WORKER.address, 0],
+  ]
+  expect(opens).toEqual([atRest, covered, [[WORKER.address, 0]]])
+  expect(backs).toEqual([covered, atRest, [['All sessions', 0]]])
 })
 
 test('back partway through a slide turns the same two pages round', async () => {

@@ -1,5 +1,5 @@
 import type { SessionKey } from '../../core/domain/session-tree'
-import { COLLAPSE_KEY, FOLD_ALL_KEY, UNDO_KEY } from '../../core/view/help'
+import { COLLAPSE_KEY, FOLD_ALL_KEY, HERE_KEY, UNDO_KEY } from '../../core/view/help'
 import { shownTabs, type ShownTab } from '../../core/view/tabs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import { isKeyStop, type Block, type Button, type RowBlock } from './blocks'
@@ -16,6 +16,7 @@ type KeyMove =
   | { is: 'press'; button: Button; rowId: string | null }
   | { is: 'help' }
   | { is: 'back' }
+  | { is: 'here' }
   | { is: 'open'; key: SessionKey; line: string }
   | { is: 'tab'; tab: ShownTab }
   | { is: 'leave' }
@@ -36,7 +37,7 @@ function stepTab(tabs: KeyTab[], by: 1 | -1): ShownTab | null {
 const event = (e: UiEvent): KeyMove => ({ is: 'event', event: e })
 
 /**
- * The move a key makes, as the Herdr look's Help lists: backspace goes back to the page above, enter opens the session of
+ * The move a key makes, as the Herdr look's Help lists: backspace goes back to the page above, . presses All's button for the terminal's inbox, enter opens the session of
  * the selected row or header, ? opens or closes Help, ← → and the number keys switch tabs, j k move between rows, z collapses or
  * expands the selected row, w folds or opens every fold, u presses the Undo of the row that closed last, a selected
  * row's hotkeys press its buttons, the tab's own keys such as g press its line's buttons, and escape leaves the look.
@@ -59,6 +60,7 @@ export function keyMove(
   if (key === 'escape') return { is: 'leave' }
   if (key === '?') return { is: 'help' }
   if (key === 'backspace') return { is: 'back' }
+  if (key === HERE_KEY) return { is: 'here' }
   if (key === 'left' || key === 'right') {
     const tab = stepTab(tabs, key === 'right' ? 1 : -1)
     return tab ? { is: 'tab', tab } : null

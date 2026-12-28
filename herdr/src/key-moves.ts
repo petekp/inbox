@@ -89,7 +89,9 @@ export class KeyMoves {
       pane.steps.isBehind(blockId) || (blockId === undefined && drawn.page.hasNewPress)
     const isOutOfView = (blockId: string) => pane.scroll?.isInView(blockId) === false
     const move = keyMove(key, tabs, drawn.blocks, typing, isHelpShown, isBehind, isOutOfView)
-    if (move === null) return false
+    const { here } = (ahead ?? pane.pages).bar
+    const hasNothingToDo = move === null || (move.is === 'here' && here === null)
+    if (hasNothingToDo) return false
     cx.stop_propagation()
     const showSelected = () => {
       pane.scroll?.showSelected()
@@ -101,6 +103,7 @@ export class KeyMoves {
     }
     if (move.is === 'help') toPage(pages => pages.toggleHelp(cx))
     else if (move.is === 'back') toPage(pages => pages.back(cx))
+    else if (move.is === 'here') toPage(pages => here && pages.openHere(here.key, cx))
     else if (move.is === 'open') toPage(pages => pages.open(move.key, cx, move.line))
     else if (move.is === 'tab') toPage(pages => pages.pick(move.tab, cx))
     else if (move.is === 'leave') pane.focusTerminal()

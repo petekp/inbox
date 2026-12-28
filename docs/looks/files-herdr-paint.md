@@ -43,7 +43,7 @@ The `herdr/src/paint-*.ts` files turn the blocks the other Herdr files decide on
 | `herdr/src/button-widths.ts` | Herdr adapter. How many of a line's quiet buttons fit beside its last pill, from the widths the buttons last measured (`besidePillCount`), which `buttonsEl` in `herdr/src/paint-parts.ts` reads. |
 | `herdr/src/paint-guard.ts` | Herdr adapter. The guard boxes around an open row's buttons, answers and reply field, which keep a press on or just beside one from the row (`buttonGuardEl`, `edgeGuardEls`, `fieldGuardEl`). |
 | `herdr/src/paint-chrome.ts` | Herdr adapter. Draws session tabs, banners, notes and scroll fades. |
-| `herdr/src/paint-bar.ts` | Herdr adapter. The bar at the top of every page, with the way back, the page's name, which on another terminal's session is a button to that terminal, and Help. |
+| `herdr/src/paint-bar.ts` | Herdr adapter. The bar at the top of every page, with the pages above, the page's name, which on another terminal's session is a button to that terminal, All's button for the terminal in front, and Help. |
 | `herdr/src/paint-tab-count.ts` | Herdr adapter. The count of a tab, in a box whose width springs. |
 | `herdr/src/paint-session-link.ts` | Herdr adapter. A session's row or label, as a press that opens its page, lit while it is the one the person came back from. |
 | `herdr/src/paint-notes.ts` | Herdr adapter. A rule's line and its optional text, and a note line, such as the session note or a strong heading line. |

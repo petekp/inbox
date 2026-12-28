@@ -34,4 +34,4 @@ The [shared modules](../looks/files-shared-scoped.md) build the session tree and
 
 ## Where the controls appear
 
-In Herdr the way back at the top of a page leads to All, and a coordinator's page has the four tabs every session has. Exact's session picker selects the scope. The Claude Code pane, Codex tab and omp panel publish sessions and accept scoped presses through their hosts. They have no scope bar of their own. The agy host on `next` uses Herdr's pane.
+In Herdr the bar at the top of a page names every page above it, All first, and a coordinator's page has the four tabs every session has. Exact's session picker selects the scope. The Claude Code pane, Codex tab and omp panel publish sessions and accept scoped presses through their hosts. They have no scope bar of their own. The agy host on `next` uses Herdr's pane.

@@ -2,18 +2,23 @@
 
 Status: building
 
-The Herdr pane shows one page at a time from a stack: All sessions, then a session, then a session it runs. Each page has one bar with back, the page's name and ?. On another terminal's session, the name is a button that goes to that terminal. Pressing a session's name opens its inbox in the pane. A coordinator is a session that runs other sessions, and its page also holds what they have. This replaces the footer, the page of a coordinator's group and the "This session" link. Only the Herdr look changes, since the other looks show one session.
+The Herdr pane shows one page at a time from a stack: All sessions, then a session, then a session it runs. Each page has one bar with the pages above it, the page's name and ?. A press on a page above opens it. On All, the bar also has a button that opens the inbox of the terminal the person is in. On another terminal's session, the name is a button that goes to that terminal. Pressing a session's name opens its inbox in the pane. A coordinator is a session that runs other sessions, and its page also holds what they have. This replaces the footer, the page of a coordinator's group and the "This session" link. Only the Herdr look changes, since the other looks show one session.
 
 ## The state
 
 A new file, `nav-stack.ts`, holds the stack and makes no Herdr calls:
 
 ```ts
+/** The session page a press opened. */
+type OpenedSession = {
+  key: SessionKey
+  /** The sessions above it as it opened, root first, which stay above it once it ended. */
+  above: readonly SessionKey[]
+}
+
 type Stack = {
-  /** `home` is the followed terminal's page with the pages above it. `all` is All, after the person went there. */
-  base: 'home' | 'all'
-  /** The sessions opened by a press, bottom to top. */
-  opened: readonly SessionKey[]
+  /** `home` is the followed terminal's page. `all` is All, after the person went there. Else it is an opened session. */
+  at: 'home' | 'all' | OpenedSession
   isHelpShown: boolean
   /** The session the person came back from, which All or a coordinator's page highlights. */
   leftKey: SessionKey | null
@@ -22,10 +27,11 @@ type Stack = {
 
 The pages are worked out from this and the live sessions each time they are read:
 
-- With `home`: All, the live ancestors of the followed terminal's session, that session, then `opened`.
-- With `all`: All, then `opened`.
+- With `home`: All, the live ancestors of the followed terminal's session, then that session.
+- With `all`: All.
+- With an opened session: All, its live ancestors, then that session.
 
-So a parent whose label arrives late joins the path, and a new session in the followed terminal replaces the old one, with no event of their own. A session under the top page is left out while it is ended or its file can't be read, and comes back when that changes. One that no read has reached yet stays, since its label gives its name.
+So the pages above a session are the sessions that run it, wherever it was opened from. A parent whose label arrives late joins the path, and a new session in the followed terminal replaces the old one, with no event of their own. The page of an opened session that ended keeps the sessions that ran it as it opened. A session under the top page is left out while it is ended or its file can't be read, and comes back when that changes. One that no read has reached yet stays, since its label gives its name.
 
 A session is named by its `SessionKey`, which holds its machine. On another machine its page and press queue are also named by its app home, since two terminals there can run one session id under two. The followed session's key comes from its terminal's own labels, since the provider keeps one terminal per session.
 
@@ -33,13 +39,14 @@ A session is named by its `SessionKey`, which holds its machine. On another mach
 
 | Event | The stack |
 | --- | --- |
-| The pane opens | `home`, nothing opened |
-| A session's name is pressed on All or a coordinator's page | Added to `opened` |
-| Back from an opened session | It leaves `opened`, and `leftKey` names it |
-| Back from the followed terminal's session | `all`, with its ancestors as `opened`, and `leftKey` names it |
+| The pane opens | `home` |
+| A session's name is pressed on All or a coordinator's page | At that session, or `home` when it is the followed terminal's |
+| All's button for the terminal in front is pressed | `home`. The way back finds All where it was, with nothing highlighted |
+| A page above is pressed in the bar | At that page, and `leftKey` names the session left |
+| Back | The same, at the nearest page above |
 | ? | Help shows over the page, or closes |
-| The person focuses another terminal in the tab, with All shown under `all` | No change |
-| The person focuses another terminal in the tab, otherwise | `home`, nothing opened, Help closed |
+| The person focuses another terminal in the tab, with All shown under `all` | No change. All's button names that terminal's session |
+| The person focuses another terminal in the tab, otherwise | `home`, Help closed |
 | The person works in another tab for a second or more | The same as focusing another terminal, so the pane shows its own terminal's session when they come back |
 | The followed terminal closes, so the look follows another | No change to the stack. Only a page of `home` changes |
 | **Go there** is pressed | Herdr focuses that terminal's pane, and the focus does the rest. A terminal with no pane opens over the tab, and the page stays |
@@ -52,7 +59,14 @@ A session is named by its `SessionKey`, which holds its machine. On another mach
 
 All under `home` is not a choice. After a stop at a plain terminal, the next terminal with a session shows that session.
 
-Back is not drawn when All would show no session but this one. Its number counts the live asks on the page above that are not on this page. A supervisor counts the asks of the sessions it runs as its own. The asks of this page are taken off only when the page above counts them.
+All is not drawn above a page when it would show no session but this one.
+
+### The bar
+
+- A page above draws its name in muted text with a › after it, and the page's own name keeps its weight. The names carry no count.
+- In a narrow pane the names between All and the page shorten first, then go into one …, the highest first. The … opens the lowest page it stands for. All always shows, and the page's own name is cut last.
+- All's button draws at the right, before ?, with the name of the followed terminal's session and a ›. It draws only while that session is live and can be read. A long name is cut.
+- A press on a page above slides back, over however many levels. All's button slides in, as a press on a session's line does.
 
 A press on the bar, a tab or a session's name acts only while the page it was drawn on is on top. So two quick clicks do not go back two pages. Go there is not held to this, since it goes to the terminal of the page it was drawn on.
 
@@ -63,6 +77,7 @@ When a row closes while the person types on it, or its session ends or its file 
 ### Keys
 
 - `backspace` goes back, and `enter` opens the session of the selected row on All, or of another session's row on a coordinator's page. Today `enter` does nothing on a selected row there: the look handles no such key, and no row button has it as its hotkey. In an open reply field both keys go to the field, as today. The keys Herdr binds by default all use cmd, ctrl, alt or a function key, so both reach the look.
+- `.` presses All's button for the terminal in front. Every letter can be a row's key and the digits are tabs, and in a shell `.` names the folder you are in. It does nothing where the button does not draw.
 - 1 to 4 open Status to PRs on every session page. No number opens All, which `backspace` reaches.
 - ← and → move between the tabs of one page. They do nothing under Help, which is a page with no tabs. Escape closes Help, and elsewhere returns to the terminal, as today.
 - A session with no ask or finding has no row to select, so only a click opens it from All.
