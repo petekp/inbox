@@ -263,50 +263,65 @@
 .body .reason-line {
   display: block;
 }
-/* A part one step in from its row's title: its answers, its buttons and what a press on them shows. A part inside
-   another, such as an answer's note, takes the step once. */
+/* A part one step in from its row's title: what the row's connector leads to and the lines that go with it. A part
+   inside another, such as an answer's note, takes the step once. */
 [data-stepped-in] {
   margin-left: var(--open-step);
 }
 [data-stepped-in] [data-stepped-in] {
   margin-left: 0;
 }
-/* An answer is its button with its note a list step under it, the note starting at the button's label. The answers hang
-   from a trunk just right of the title's left edge. It starts under the text over the first answer, and each answer
-   draws it down to the next. The button's wrapper draws the arm to the button's middle, however many lines the label
-   takes. On the last answer the trunk stops at the button's top, and the wrapper draws it on to the arm. */
-.body .tree > .option-choice {
+/* A row's connector is a trunk just right of the title's left edge, with an arm to the middle of each line of buttons,
+   however many lines a label takes. It starts under the text over the first branch, and each part draws it down to the
+   next. On the last branch the trunk stops at the buttons' top, and their wrapper draws it on to the arm. */
+.branch,
+.branches,
+.branch-field,
+.status-lines.on-trunk {
   --stroke: 1.5px;
   --trunk-left: calc(var(--open-trunk) - var(--open-step) - var(--stroke) / 2);
   position: relative;
+}
+.branch {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
 }
-.option-choice::before {
+/* The block clips what it draws outside its box, so its box holds the trunk and its padding the step. */
+.status-lines.on-trunk {
+  --trunk-left: calc(var(--open-trunk) - var(--stroke) / 2);
+  margin-left: 0;
+  padding-left: var(--open-step);
+}
+.branch::before,
+.branches[data-end='false']::before,
+.branch-field::before,
+.status-lines.on-trunk::before {
   content: '';
   position: absolute;
   left: var(--trunk-left);
-  top: var(--open-trunk-top);
+  top: 0;
   bottom: 0;
   border-left: var(--stroke) solid var(--tree-line);
+  pointer-events: none;
 }
-.option-choice + .option-choice::before {
-  top: 0;
+.branch[data-start='true']::before,
+.branches[data-start='true']::before {
+  top: var(--open-trunk-top);
 }
-.option-choice:last-child::before {
+.branch[data-end='true']::before {
   bottom: calc(100% - var(--above));
 }
-/* An answer and its note size to their text but stay within the column, so a word wider than it breaks. */
-.body .tree > p.option-choice > * {
+/* A line of buttons and a note size to their text but stay within the column, so a word wider than it breaks. */
+.branch > * {
   max-width: 100%;
 }
-.option-button {
+.branch-buttons {
   position: relative;
   display: flex;
-  max-width: 100%;
 }
-.option-button::before {
+.branch-buttons::before,
+.branch-field::after {
   content: '';
   position: absolute;
   left: var(--trunk-left);
@@ -315,7 +330,7 @@
   border-top: var(--stroke) solid var(--tree-line);
   pointer-events: none;
 }
-.option-choice:last-child > .option-button::after {
+.branch[data-end='true'] > .branch-buttons::after {
   content: '';
   position: absolute;
   left: var(--trunk-left);
@@ -324,16 +339,74 @@
   border-left: var(--stroke) solid var(--tree-line);
   pointer-events: none;
 }
-.option-choice .option-note {
+/* Buttons that wrap onto as many lines as they need. Each draws an arm to its own middle, out at the trunk, so the arms
+   of one line meet as one and no line goes without. */
+.branches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--control-gap);
+}
+.branched {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+/* With no `top`, a stroke sits at its button's middle, while `left` counts from the whole block. */
+.branched::before,
+.branches[data-end='true'] > .branched:last-child::after,
+.branches[data-end='true'] > .follow-ups > .branched:last-child::after {
+  content: '';
+  position: absolute;
+  left: var(--trunk-left);
+  pointer-events: none;
+}
+.branched::before {
+  width: calc(var(--open-arm-end) - var(--open-trunk) + var(--stroke) / 2);
+  border-top: var(--stroke) solid var(--tree-line);
+}
+/* The trunk ends at the last button's arm. It runs up from there past the block's top, where the block cuts it. */
+.branches[data-end='true'] {
+  --trunk-reach: 100vh;
+  clip-path: inset(0 -100vw -100vh);
+}
+.branches[data-end='true'][data-start='true'] {
+  clip-path: inset(var(--open-trunk-top) -100vw -100vh);
+}
+.branches[data-end='true'] > .branched:last-child::after,
+.branches[data-end='true'] > .follow-ups > .branched:last-child::after {
+  height: var(--trunk-reach);
+  margin-bottom: var(--trunk-reach);
+  border-left: var(--stroke) solid var(--tree-line);
+}
+/* The reply field grows by the line, so the last arm meets its first line, which is as tall as a button. */
+.branch-field {
+  --arm-top: calc(var(--above) + 3.5 * var(--unit));
+}
+.branch-field::before {
+  bottom: auto;
+  height: var(--arm-top);
+}
+.branch-field[data-start='true']::before {
+  top: var(--open-trunk-top);
+  height: calc(var(--arm-top) - var(--open-trunk-top));
+}
+.branch-field::after {
+  top: calc(var(--arm-top) - var(--stroke) / 2);
+}
+.branch-note {
   display: block;
   padding-left: calc(var(--button-border) + var(--button-pad-x));
 }
-/* Answers side by side share one wrapper, so its arm meets the line of buttons. Each button keeps its whole width, so
-   the tab measures what the line needs. */
-.option-row > .option-button {
+.branch-keys {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
   gap: var(--control-gap);
 }
-.option-row > .option-button > .key {
+/* Buttons that share a line each keep their whole width, so the tab measures what the line needs. */
+.branch[data-shared='true'] .key {
   flex: none;
 }
 code {
@@ -432,6 +505,9 @@ code {
   display: flex;
   flex-direction: column;
   gap: var(--control-gap);
+}
+.actions.connected {
+  gap: 0;
 }
 /* A text field spans the row up to the widest a field draws, with its buttons on the row under it at its right edge. */
 form {

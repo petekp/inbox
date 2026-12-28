@@ -7,6 +7,7 @@ import { HEIGHT_SPRING } from '../../core/view/springs'
 import {
   ANSWER_REACH_PT,
   CENTERED_MARK_LEFT_PT,
+  CONTROL_GAP_PT,
   CONTROL_REACH_PT,
   FILL_INSET_PT,
   FILL_PAD_X_PT,
@@ -117,7 +118,7 @@ export function buildForma(): string {
 }
 
 const TITLE_LEVEL_TEST = ([...ROW_PARTS, 'prText', 'from'] as const)
-  .filter(part => !isSteppedIn(part))
+  .filter(part => !isSteppedIn(part, 'answers'))
   .map(part => `part == "${part}"`)
   .join(' or ')
 
@@ -166,7 +167,8 @@ export async function prepareClient(): Promise<void> {
     `fn centeredMarkLeft(): number = ${CENTERED_MARK_LEFT_PT}`,
     `fn controlReach(): number = ${CONTROL_REACH_PT}`,
     `fn answerReach(): number = ${ANSWER_REACH_PT}`,
-    `fn partStep(part: string): number = ${TITLE_LEVEL_TEST} ? 0 : ${MARK_PT}`,
+    `fn partStep(part: string, connected: bool): number = not connected or ${TITLE_LEVEL_TEST} ? 0 : ${MARK_PT}`,
+    `fn controlGap(): number = ${CONTROL_GAP_PT}`,
     `fn scrollFadeTop(): number = ${SCROLL_FADE_PT.top}`,
     `fn scrollFadeBottom(): number = ${SCROLL_FADE_PT.bottom}`,
     `fn firstLineEnd(): number = ${FIRST_LINE_END_PT}`,

@@ -125,7 +125,12 @@ function projectActions(
   const keys: Key[] =
     row.state.is === 'settled'
       ? row.actions.map(action => ({ slot: 'action', action, hotkey: UNDO_KEY }))
-      : [...plan.options.map(option => ({ slot: 'answer' as const, ...option })), ...plan.keys, ...plan.more]
+      : [
+          ...plan.options.map(option => ({ slot: 'answer' as const, ...option })),
+          ...plan.results,
+          ...plan.keys,
+          ...plan.more,
+        ]
   const buttons = keys.map((p, index): Button => {
     if (p.slot === 'allOptions')
       return {
@@ -194,7 +199,7 @@ function projectActions(
       0,
       fileButton,
     )
-  const options: Row['options'] = plan.options.map((option, index) => {
+  const answers: Row['options'] = plan.options.map((option, index) => {
     const button = buttons[index]
     if (!button) throw new Error('Missing button for answer option')
 
@@ -207,7 +212,11 @@ function projectActions(
     }
   })
 
-  return { plan, buttons, options }
+  const results: Row['options'] = buttons
+    .slice(plan.options.length, plan.options.length + plan.results.length)
+    .map((button, index) => ({ id: `${index}:${button.label}`, label: button.label, button, body: [], reason: [] }))
+
+  return { plan, buttons, options: [...answers, ...results] }
 }
 
 /** `buttons` as `actions` gives them, for a released client that cannot run one on its own device. */
@@ -286,8 +295,7 @@ function projectRow(
   }
   const mark = rowMark(row)
   const tone = mark?.tone ?? null
-  const hasOptions = plan.options.length > 0
-  const hasTree = row.type === 'question' && !settled && Boolean(row.holdsUpLine || row.contextLine || hasOptions)
+  const hasTree = settled === null && plan.connector !== null
   return {
     latestUndo: false,
     next: '',

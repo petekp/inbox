@@ -9,7 +9,8 @@ import type { RowView } from './rows'
  * - `holdsUp`, `context`: the Holds up line, and why the agent asked.
  * - `detail`, `file`: a finding's detail and its relevant file.
  * - `answer`, `note`: one answer's button, stacked, and the note under it.
- * - `answers`, `reason`: the answers side by side on one line, and the recommendation's reason under them.
+ * - `answers`, `reason`: the answers side by side on one line, and the recommendation's reason under them. A task's steps
+ *   and results are `answers` too, which wrap.
  * - `status`: the status lines above the buttons, such as a hand-off's note.
  * - `buttons`: the row's other buttons, with its follow-ups, which wrap with them as one line.
  * - `field`: the reply field with its Send and Cancel, in place of the buttons.
@@ -52,10 +53,22 @@ export const isSupportingPart = (part: RowPart): boolean => SUPPORTING_PARTS.inc
 const TITLE_LEVEL_PARTS: readonly RowPart[] = ['title', 'titleStatus', 'holdsUp', 'context', 'detail', 'file', 'prText']
 
 /**
- * Whether `part` sits one step in from the row's title: what the person can act on, and the lines that go with it. Each
- * look draws the step with `openRowColumns` or `openRowCells` in `core/view/layout.ts`.
+ * What an open row's connector, the line from its text down to its buttons, leads to: a question's `answers`, or a task's
+ * steps and `results`. Null for a row with nothing to pick from, which draws no connector.
  */
-export const isSteppedIn = (part: RowPart): boolean => !TITLE_LEVEL_PARTS.includes(part)
+export type Connector = 'answers' | 'results' | null
+
+/** The connector of a row that shows `optionCount` answers or results. Every look and every kind of row asks here. */
+export const connectorOf = (type: RowView['type'], optionCount: number): Connector =>
+  optionCount === 0 ? null : type === 'task' ? 'results' : 'answers'
+
+/**
+ * Whether `part` sits one step in from the row's title: what a connector leads to, and the lines that go with it. On a
+ * row with no connector every part starts at the title's edge. Each look draws the step with `openRowColumns` or
+ * `openRowCells` in `core/view/layout.ts`.
+ */
+export const isSteppedIn = (part: RowPart, connector: Connector): boolean =>
+  connector !== null && !TITLE_LEVEL_PARTS.includes(part)
 
 /**
  * The steps of the scale a gap between two parts takes. `inside` and `list` join two parts into one group, as a title
@@ -78,6 +91,9 @@ const TITLE_PARTS: readonly RowPart[] = ['title', 'titleStatus']
 
 const gap = (step: GapStep, rows: 0 | 1 = 0): PartGap => ({ step, rows })
 
+/** A line of buttons that wrapped sits this far under the line before it, each line on its own branch of the connector. */
+const WRAPPED_LINE = gap('control')
+
 /** A line of text under the title is the title's own detail. */
 const UNDER_TITLE = gap('inside')
 /**
@@ -98,10 +114,10 @@ const GAP_ABOVE: Record<Exclude<RowPart, 'title'>, (above: RowPart) => PartGap> 
   answer: above =>
     TITLE_PARTS.includes(above) ? gap('control') : above === 'answer' || above === 'note' ? gap('item') : gap('child'),
   note: () => gap('list'),
-  answers: above => (TITLE_PARTS.includes(above) ? gap('control') : gap('child')),
+  answers: above => (above === 'answers' ? WRAPPED_LINE : TITLE_PARTS.includes(above) ? gap('control') : gap('child')),
   reason: () => gap('list'),
   status: () => UNDER_TEXT,
-  buttons: above => (above === 'status' ? gap('list') : UNDER_TEXT),
+  buttons: above => (above === 'buttons' ? WRAPPED_LINE : above === 'status' ? gap('list') : UNDER_TEXT),
   field: above => (above === 'status' ? gap('list') : UNDER_TEXT),
   result: () => gap('list'),
   copy: () => gap('control'),

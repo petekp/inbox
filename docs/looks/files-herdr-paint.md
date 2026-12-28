@@ -35,13 +35,13 @@ The `herdr/src/paint-*.ts` files turn the blocks the other Herdr files decide on
 | `herdr/src/paint-width-copy.ts` | Herdr adapter. A hidden, unwrapped copy of some text that measures its widest line, as a row's widest title word and age and a Help line's widest word. |
 | `herdr/src/paint-empty.ts` | Herdr adapter. An empty tab's block: its title, hint and any line, buttons, field or feedback under them, centred across and down the list's room, or at the top left where the next session's row can follow it. Its feedback line fades as `under-line.ts` steps it. |
 | `herdr/src/paint-message.ts` | Herdr adapter. The message for a terminal with no inbox, centred in the pane, in a box at its measured height that glides when the text changes, with the text faded as `herdr/src/message-swap.ts` says. |
-| `herdr/src/paint-body-line.ts` | Herdr adapter. Paints a line under a row's title with its part of the tree that starts under the text above the answers, or a row's answers' buttons in its place. |
+| `herdr/src/paint-body-line.ts` | Herdr adapter. Paints a line under a row's title with its part of the tree that starts under the text above the answers. |
 | `herdr/src/paint-from-line.ts` | Herdr adapter. Paints an open row's "From" line, which takes no press. |
-| `herdr/src/row-columns.ts` | Herdr adapter. Where a row's parts sit across it: its text, its answers and buttons one step in, and the trunk and arms of its answers, from `openRowColumns`. |
-| `herdr/src/paint-tree.ts` | Herdr adapter. Paints the parts of a row's tree: its trunk and arms, and its answers' buttons, stacked or side by side, with the test of whether they fit side by side. |
+| `herdr/src/row-columns.ts` | Herdr adapter. Where a row's parts sit across it: its text, what its connector leads to, one step in, and the connector's trunk and arms, from `openRowColumns`. |
+| `herdr/src/paint-tree.ts` | Herdr adapter. Paints a row's connector: its trunk and arms, and the buttons on each branch, with the test of whether answers fit side by side. |
 | `herdr/src/paint-parts.ts` | Herdr adapter. The small parts every block draws with: a button, a row of buttons, a mark, a line of text and a press's result line. |
 | `herdr/src/button-widths.ts` | Herdr adapter. How many of a line's quiet buttons fit beside its last pill, from the widths the buttons last measured (`besidePillCount`), which `buttonsEl` in `herdr/src/paint-parts.ts` reads. |
-| `herdr/src/paint-guard.ts` | Herdr adapter. The guard boxes around an open row's buttons, answers and reply field, which keep a press on or just beside one from the row (`buttonGuardEl`, `answerGuardEl`, `edgeGuardEls`, `fieldGuardEl`). |
+| `herdr/src/paint-guard.ts` | Herdr adapter. The guard boxes around an open row's buttons, answers and reply field, which keep a press on or just beside one from the row (`buttonGuardEl`, `edgeGuardEls`, `fieldGuardEl`). |
 | `herdr/src/paint-chrome.ts` | Herdr adapter. Draws session tabs, banners, notes and scroll fades. |
 | `herdr/src/paint-bar.ts` | Herdr adapter. The bar at the top of every page, with the way back, the page's name, which on another terminal's session is a button to that terminal, and Help. |
 | `herdr/src/paint-tab-count.ts` | Herdr adapter. The count of a tab, in a box whose width springs. |

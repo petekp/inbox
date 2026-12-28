@@ -56,12 +56,8 @@
   --title-x: var(--text-x);
   margin-top: var(--item-gap);
 }
-/* A PR's rows sit a mark further in, so their parts step in by the columns of a title with that much less room. */
 .pr-groups .list {
   --text-x: calc(var(--edge) + 2 * var(--mark));
-  --open-step: var(--pr-open-step);
-  --open-trunk: var(--pr-open-trunk);
-  --open-arm-end: var(--pr-open-arm-end);
 }
 .pr-group .list {
   padding-bottom: calc(var(--item-gap) / 2);

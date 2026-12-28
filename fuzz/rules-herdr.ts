@@ -25,10 +25,12 @@ const LOOK = 'herdr'
 const STILL_PX = 0.5
 
 const plannedLabels = (row: RowView, isAllShown: boolean) => {
-  const { options, keys, more } = rowKeyPlan(row, isAllShown)
+  const { options, results, keys, more } = rowKeyPlan(row, isAllShown)
   return [
     ...options.map(o => actionLabel(o.action)),
-    ...[...keys, ...more].map(k => (k.slot === 'allOptions' || k.slot === 'retry' ? k.label : actionLabel(k.action))),
+    ...[...results, ...keys, ...more].map(k =>
+      k.slot === 'allOptions' || k.slot === 'retry' ? k.label : actionLabel(k.action),
+    ),
   ]
 }
 

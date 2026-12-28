@@ -208,7 +208,16 @@ const drawnForm = (b: Block | undefined) =>
 const isOpenBlock = (b: Block | undefined) => b?.kind === 'row' && isOpenRow(b)
 
 /** The fields of a row that only its open form draws, or that open or close it. */
-const OPEN_PARTS = new Set(['isSelected', 'isCollapsed', 'body', 'buttons', 'field', 'sideBySide', 'warning'])
+const OPEN_PARTS = new Set([
+  'isSelected',
+  'isCollapsed',
+  'body',
+  'buttons',
+  'field',
+  'connector',
+  'sideBySide',
+  'warning',
+])
 
 /** A block's drawn form without its age and the parts only its open form draws, so an open and a close leave it alone. */
 const formWithoutOpen = (b: Block | undefined) =>

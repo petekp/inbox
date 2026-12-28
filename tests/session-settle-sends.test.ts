@@ -369,11 +369,11 @@ test("a task's result press closes it and sends its result, after its steps take
     ['explain', 'Explain', 'quiet'],
     ['dismiss', 'Dismiss', 'quiet'],
   ])
-  expect([plan.options, plan.answerRow, plan.keys.map(k => (k.slot === 'choice' ? k.action.label : k.slot))]).toEqual([
-    [],
-    null,
+  expect([plan.connector, plan.results.map(k => (k.slot === 'choice' ? k.action.label : k.slot))]).toEqual([
+    'results',
     ['Open localhost:3000', 'Comes back', 'Gone'],
   ])
+  expect([plan.options, plan.answerRow, plan.keys]).toEqual([[], null, []])
 
   await press(host, { action: 'answer', id: open.id, option: 'Gone' }, false, holds)
   clock += host.settleWindowMs

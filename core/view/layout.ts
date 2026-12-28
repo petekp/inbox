@@ -211,7 +211,7 @@ export const OPEN_ARM_GAP_PT = SPACE_UNIT
 
 /**
  * Where an open row's parts sit in the point looks, from its title's left edge: `step`, where the parts `isSteppedIn`
- * names start, `trunk`, where the line to its answers runs, and `armEnd`, where that line's arms stop.
+ * names start on a row with a connector, `trunk`, where the connector runs down, and `armEnd`, where that line's arms stop.
  */
 export type OpenRowColumns = { step: number; trunk: number; armEnd: number }
 
