@@ -815,11 +815,11 @@ function recommendedOption(options, rec) {
   if (!rec) return null;
   const exact = options.find((option) => option === rec) ?? options.find((option) => folded(option) === folded(rec));
   if (exact !== void 0) return exact;
-  const named = new Set(words2(rec));
+  const named2 = new Set(words2(rec));
   let best = null;
   for (const option of options) {
     const w = words2(option);
-    if (w.length > words2(best ?? "").length && w.every((x) => named.has(x))) best = option;
+    if (w.length > words2(best ?? "").length && w.every((x) => named2.has(x))) best = option;
   }
   const label = (text3) => text3.match(/^\s*\(?([a-z]|\d{1,2})\s*[:.)]/i)?.[1]?.toLowerCase();
   const byLabel = /^\s*(?:option\s+)?([a-z]|\d{1,2})\s*[.!]?\s*$/i.exec(rec)?.[1]?.toLowerCase();
@@ -1087,25 +1087,6 @@ function historyFolder(env) {
 function sessionKeyOf(provider, host, sessionId) {
   return `${provider}:${host}:${sessionId}`;
 }
-function normalizeSessionRole(raw) {
-  const role = raw?.trim();
-  if (role === "meta-coordinator") return "coordinator";
-  if (role === "standalone" || role === "coordinator" || role === "delegate") return role;
-  return null;
-}
-function inferTerminalRole(opts) {
-  const explicit = normalizeSessionRole(opts.explicitRole ?? void 0);
-  if (explicit === "coordinator") return explicit;
-  if (opts.namesParent) return "delegate";
-  return explicit ?? (opts.hasTask ? "delegate" : null);
-}
-function topologyFromEnv(env) {
-  const rawParent = env.INBOX_PARENT?.trim() ?? "";
-  return {
-    explicitParentKey: rawParent.length > 0 && !/[\u0000-\u001f]/.test(rawParent) ? rawParent : null,
-    role: normalizeSessionRole(env.INBOX_ROLE)
-  };
-}
 
 // ../core/runtime/file-batches.ts
 var FILE_BATCH_SIZE = 8;
@@ -1321,25 +1302,25 @@ function mentionedPrs(text3, known, repo) {
   });
   const repoForge = repo ? forgeOfRepo(repo) : null;
   let lastEnd = -1;
-  const named = [];
+  const named2 = [];
   for (const m of [...links, ...github, ...gitlab].toSorted((a, b) => a.at - b.at)) {
     const isListed = lastEnd >= 0 && LIST_JOIN.test(text3.slice(lastEnd, m.at));
     const isPrWord = PR_WORD_BEFORE[m.forge].test(text3.slice(0, m.at)) || isListed;
     const isLinked = linked.has(`${m.forge}:${m.number}`);
     const isInRepo = isPrWord && repo !== null && repoForge === m.forge && !hasTwinIn(onForge(m.forge), m.number);
     const ref = !m.isBare ? m.ref : isLinked ? null : tracked(m.number, m.forge) ?? (isInRepo && repo ? refOf(repo, m.number) : null);
-    if (ref) named.push({ ref, isBare: m.isBare });
+    if (ref) named2.push({ ref, isBare: m.isBare });
     if (ref || isLinked) lastEnd = m.end;
   }
-  return named;
+  return named2;
 }
 function gitlabProjectOf(path, known, repo) {
   const host = gitlabHostOf(path, known, repo);
   if (host) return `${host}/${path}`;
   const [first = "", ...rest] = path.split("/");
   const isProjectPath = rest.length > 1;
-  const named = isProjectPath ? gitlabHostsIn(known, repo).find((h) => glabHostname(h) === first.toLowerCase()) : void 0;
-  return named ? `${named}/${rest.join("/")}` : null;
+  const named2 = isProjectPath ? gitlabHostsIn(known, repo).find((h) => glabHostname(h) === first.toLowerCase()) : void 0;
+  return named2 ? `${named2}/${rest.join("/")}` : null;
 }
 function gitlabHostsIn(known, repo) {
   const repos = [...repo ? [repo] : [], ...known.map((ref) => splitRef(ref).repo)];
@@ -1410,7 +1391,7 @@ function prSteps(item, { tracked, repo }) {
     const linked = h.kind === "link" ? linkRef(h.url) : null;
     return h.kind === "link" && (h.url === url || linked !== null && isSameRef(linked, ref));
   });
-  const named = namedPrs(
+  const named2 = namedPrs(
     [item.ask, item.context ?? "", item.instructions ?? ""].join("\n"),
     [...urls.keys()],
     repo
@@ -1418,14 +1399,14 @@ function prSteps(item, { tracked, repo }) {
     const url = prPageOf(urls.get(ref), ref);
     return isLinked(ref, url) ? [] : [{ ref, url }];
   });
-  const links = named.map(({ ref, url }) => ({
+  const links = named2.map(({ ref, url }) => ({
     kind: "link",
     url,
     name: prLinkName(ref, urls.has(ref), repo)
   }));
   const [only] = links;
   if (!only) return [];
-  const isAllTracked = named.every(({ ref }) => urls.has(ref));
+  const isAllTracked = named2.every(({ ref }) => urls.has(ref));
   const label = links.length === 1 ? helpLabel(only) : isAllTracked ? `Open ${links.length} PRs` : clipLabel(`Open ${links.map((l) => l.name).join(", ")}`, COMMAND_LABEL_CHARS);
   return [{ label, step: links }];
 }
@@ -2951,8 +2932,8 @@ function threadSentIn(lastActions) {
 // ../core/view/saved-check-keys.ts
 function savedCheckKey(checks, name) {
   if (checks.some((c) => checkKey(c) === name)) return name;
-  const named = checks.filter((c) => c.name === name);
-  return named.length === 1 ? checkKey(named[0]) : name;
+  const named2 = checks.filter((c) => c.name === name);
+  return named2.length === 1 ? checkKey(named2[0]) : name;
 }
 var CHECK_ROW_ID = /^(\S+) check (.+)$/;
 function savedRowId(id, views) {
@@ -3322,6 +3303,27 @@ var SESSION_LABEL = "inbox.session";
 var PANEL_LABEL = "inbox.panel";
 var HOME_LABEL = "inbox.home";
 
+// ../core/domain/session-role.ts
+function normalizeSessionRole(raw) {
+  const role = raw?.trim();
+  if (role === "meta-coordinator") return "coordinator";
+  if (role === "standalone" || role === "coordinator" || role === "delegate") return role;
+  return null;
+}
+function inferTerminalRole(opts) {
+  const explicit = normalizeSessionRole(opts.explicitRole ?? void 0);
+  if (explicit === "coordinator") return explicit;
+  if (opts.namesParent) return "delegate";
+  return explicit ?? (opts.hasTask ? "delegate" : null);
+}
+function topologyFromEnv(env) {
+  const rawParent = env.INBOX_PARENT?.trim() ?? "";
+  return {
+    explicitParentKey: rawParent.length > 0 && !/[\u0000-\u001f]/.test(rawParent) ? rawParent : null,
+    role: normalizeSessionRole(env.INBOX_ROLE)
+  };
+}
+
 // ../core/remote/session-parent.ts
 function text2(value) {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
@@ -3351,11 +3353,11 @@ function reportedApp(t) {
   return typeof report?.app === "string" ? report.app : null;
 }
 function sessionParent(claims, find, domainCoordinator, self) {
-  const named = [
+  const named2 = [
     ...claims.labels.map((ref) => [ref, "label"]),
     ...claims.herdr === null ? [] : [[claims.herdr, "herdr"]]
   ];
-  for (const [ref, from] of named) {
+  for (const [ref, from] of named2) {
     const key = find(ref, from === "herdr" ? "herdr" : "label");
     if (key !== null && key !== self) return { key, from };
   }
@@ -3436,8 +3438,8 @@ function parentsIn(listed, own, elsewhere = /* @__PURE__ */ new Set()) {
       if (byAddress) return byAddress;
       const parts = ref.split(":");
       const sessionId = parts.length >= 3 ? parts.slice(2).join(":") : ref;
-      const named = sessions.filter((s) => s.sessionId === sessionId);
-      return named.length === 1 ? named[0]?.address ?? null : null;
+      const named2 = sessions.filter((s) => s.sessionId === sessionId);
+      return named2.length === 1 ? named2[0]?.address ?? null : null;
     };
     return sessionParent(claims, find, (d) => domainCoordinator(d, machine), t.address)?.key ?? null;
   };
@@ -3505,6 +3507,257 @@ function childAgents(listed, own, isRunning2) {
   return agents;
 }
 
+// ../core/domain/permission-text.ts
+var COMMAND_CHARS = 100;
+var DESCRIPTION_CHARS = 80;
+var TITLE_CHARS = 160;
+var QUOTE_CHARS = 40;
+var oneLine = (text3) => text3.replace(/\s+/g, " ").trim();
+function toolInput(input) {
+  const raw = (key) => typeof input[key] === "string" ? input[key] : "";
+  const text3 = (key) => clipLabel(oneLine(raw(key)), DESCRIPTION_CHARS);
+  return {
+    raw,
+    text: text3,
+    file: (key) => baseName(text3(key)),
+    list: (key) => Array.isArray(input[key]) ? input[key] : [],
+    object: (key) => ({ ...input[key] }),
+    is: (key, otherwise = false) => typeof input[key] === "boolean" ? input[key] : otherwise
+  };
+}
+function permissionAsk(agent, { does, command }) {
+  return { text: clipLabel(`${agent} to ${does}`, TITLE_CHARS), ...command ? { command } : {} };
+}
+var askedAction = (text3) => text3.replace(/^\S+ to /, "");
+var quoted = (text3) => `"${clipLabel(oneLine(text3), QUOTE_CHARS)}"`;
+function describedAction(description) {
+  const said = clipLabel(oneLine(description).replace(/[.?!:;,\s]+$/, ""), DESCRIPTION_CHARS);
+  return /^[A-Z][a-z]/.test(said) ? said.charAt(0).toLowerCase() + said.slice(1) : said;
+}
+function commandAction(command, description = "") {
+  const shown = clipLabel(oneLine(command), COMMAND_CHARS);
+  const said = describedAction(description);
+  if (shown === "") return { does: said || "run a command" };
+  const saysOnlyTheCommand = [shown, `run ${shown}`].some((same) => same.toLowerCase() === said.toLowerCase());
+  return said && !saysOnlyTheCommand ? { does: said, command: shown } : { does: `run ${shown}` };
+}
+function codeAction(code, does) {
+  return { does, command: clipLabel(oneLine(code), COMMAND_CHARS) };
+}
+var siteOf = (url) => /^(?:https?|wss?):\/\/(?:[^/?#]*@)?(\[[^\]]*\]|[^/?#:]+)/i.exec(url.trim())?.[1] ?? null;
+function filesAction(verb, paths) {
+  const [first, ...rest] = paths.flatMap(
+    (path) => typeof path === "string" && path.trim() ? [baseName(path.trim()) || path.trim()] : []
+  );
+  if (first === void 0) return `${verb} files`;
+  return rest.length === 0 ? `${verb} ${first}` : `${verb} ${first} and ${rest.length} more`;
+}
+function wordsOfName(name) {
+  return name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[\s_-]+/).filter(Boolean);
+}
+function namingOperation(does, operation) {
+  const words3 = wordsOfName(operation).join(" ").toLowerCase();
+  return words3 ? `${does}: ${words3}` : does;
+}
+var isSameWord = (a, b) => a?.toLowerCase() === b?.toLowerCase();
+function serverName(server) {
+  const words3 = wordsOfName(server.replace(/^(?:claude_ai|plugin)_/, ""));
+  const named2 = words3.filter((word, n) => !isSameWord(word, "mcp") && !isSameWord(word, words3[n - 1]));
+  const [first = server, ...rest] = named2;
+  return [first.charAt(0).toUpperCase() + first.slice(1), ...rest].join(" ");
+}
+function serverToolAction(server, tool) {
+  const name = serverName(server);
+  const nameWords = name.split(" ");
+  const words3 = wordsOfName(tool);
+  const startsWithServer = words3.length > nameWords.length && nameWords.every((word, n) => isSameWord(word, words3[n]));
+  const does = (startsWithServer ? words3.slice(nameWords.length) : words3).join(" ").toLowerCase();
+  return { does: `use ${name}: ${does}` };
+}
+var otherToolAction = (tool) => ({
+  does: `use its ${wordsOfName(tool).join(" ").toLowerCase()} tool`
+});
+
+// ../core/domain/claude-tool-words.ts
+var named = (verb, name, otherwise) => name ? `${verb} ${name}` : otherwise;
+var shell = ({ raw }) => commandAction(raw("command"), raw("description"));
+var helperAgent = ({ raw }) => named("start a helper agent:", describedAction(raw("description")), "start a helper agent");
+function searchFor({ file, raw }, everything, matching) {
+  const place = file("path");
+  if (!raw("pattern")) return place ? `search ${place}` : everything;
+  return `${matching} ${quoted(raw("pattern"))}${place ? ` in ${place}` : ""}`;
+}
+function fetchPage({ raw }) {
+  const site = siteOf(raw("url"));
+  return site ? `read a page on ${site}` : "read a web page";
+}
+function leaveWorktree({ raw, is }) {
+  if (raw("action") === "keep") return "leave its separate copy of the project";
+  if (raw("action") !== "remove") return "leave or delete its separate copy of the project";
+  return is("discard_changes") ? "delete its separate copy of the project and the unsaved work in it" : "delete its separate copy of the project";
+}
+function watch({ raw, object }) {
+  const said = describedAction(raw("description"));
+  if (raw("command")) return commandAction(raw("command"), said && `watch ${said}`);
+  const site = siteOf(toolInput(object("ws")).raw("url"));
+  const watched = said || "for changes";
+  return site ? `watch ${watched} on ${site}` : `watch ${watched}`;
+}
+var READS_CLOUD_TASKS = "read your scheduled tasks in the cloud";
+var CLOUD_TASKS = {
+  "": "read or change your scheduled tasks in the cloud",
+  create: "create a scheduled task in the cloud",
+  update: "change a scheduled task in the cloud",
+  run: "run a scheduled task in the cloud now",
+  create_webhook_trigger: "let another service start a task in the cloud",
+  list: READS_CLOUD_TASKS,
+  get: READS_CLOUD_TASKS,
+  list_runs: READS_CLOUD_TASKS,
+  get_run_log: READS_CLOUD_TASKS
+};
+var LSP_LOOKUPS = [
+  "",
+  "goToDefinition",
+  "findReferences",
+  "hover",
+  "documentSymbol",
+  "workspaceSymbol",
+  "goToImplementation",
+  "prepareCallHierarchy",
+  "incomingCalls",
+  "outgoingCalls"
+];
+var CODE_LOOKUP = "use its code lookup tool";
+function codeLookup({ raw, file }) {
+  return LSP_LOOKUPS.includes(raw("operation")) ? named("look up code in", file("filePath"), "look up code") : namingOperation(CODE_LOOKUP, raw("operation"));
+}
+function scheduleTask({ raw, is }) {
+  if (!raw("cron")) return "schedule a task";
+  return is("recurring", true) ? "schedule a task that repeats" : "schedule a task for later";
+}
+function artifact(input) {
+  const page = input.raw("title") || input.file("file_path");
+  switch (input.raw("action")) {
+    case "":
+      return page ? `publish ${quoted(page)} as a page on claude.ai` : "publish or read your pages on claude.ai";
+    case "publish":
+      return page ? `publish ${quoted(page)} as a page on claude.ai` : "publish a page on claude.ai";
+    case "upload_asset":
+      return `${filesAction("upload", [input.raw("file_path")])} to a page on claude.ai`;
+    case "delete_asset":
+      return "delete a file from a page on claude.ai";
+    case "watch":
+      return "follow changes to a page on claude.ai";
+    case "unwatch":
+      return "stop following changes to a page on claude.ai";
+    case "pin":
+      return "pin a page on claude.ai";
+    case "unpin":
+      return "unpin a page on claude.ai";
+    case "share":
+      return "share a page on claude.ai with other people";
+    case "list":
+    case "read":
+    case "list_types":
+    case "status":
+    case "list_assets":
+    case "read_asset":
+      return "read your pages on claude.ai";
+    default:
+      return namingOperation("work with your pages on claude.ai", input.raw("action"));
+  }
+}
+var CLAUDE_TOOLS = {
+  Bash: shell,
+  PowerShell: shell,
+  REPL: ({ raw }) => codeAction(raw("code"), describedAction(raw("description")) || "run a script"),
+  Monitor: watch,
+  Edit: ({ raw }) => filesAction("edit", [raw("file_path")]),
+  MultiEdit: ({ raw }) => filesAction("edit", [raw("file_path")]),
+  Write: ({ raw }) => filesAction("write", [raw("file_path")]),
+  NotebookEdit: ({ raw }) => filesAction("edit", [raw("notebook_path")]),
+  Read: ({ raw }) => filesAction("read", [raw("file_path")]),
+  LS: ({ file }) => named("list the files in", file("path"), "list files"),
+  Glob: (input) => searchFor(input, "look for files", "look for files named"),
+  Grep: (input) => searchFor(input, "search files", "search files for"),
+  LSP: codeLookup,
+  WebFetch: fetchPage,
+  WebSearch: ({ raw }) => raw("query") ? `search the web for ${quoted(raw("query"))}` : "search the web",
+  Skill: ({ text: text3 }) => text3("skill") ? `use the ${text3("skill")} skill` : "use a skill",
+  Agent: helperAgent,
+  Task: helperAgent,
+  Workflow: ({ raw, text: text3 }) => named(
+    "start a group of helper agents:",
+    describedAction(raw("description")) || text3("name"),
+    "start a group of helper agents"
+  ),
+  SendMessage: ({ text: text3 }) => text3("to") ? `send a message to the agent ${text3("to")}` : "send a message to another agent",
+  ListAgents: "list your other agents",
+  TaskStop: "stop a task that runs in the background",
+  TaskOutput: "read the output of a task that runs in the background",
+  McpTaskCheck: "check on a task that runs in the background",
+  EnterWorktree: ({ raw, file }) => named(
+    "work in a separate copy of the project named",
+    raw("name") || file("path"),
+    "work in a separate copy of the project"
+  ),
+  ExitWorktree: leaveWorktree,
+  EnterPlanMode: "make a plan before it changes anything",
+  ExitPlanMode: "carry out its plan",
+  TodoWrite: "update its task list",
+  TaskCreate: "add to its task list",
+  TaskUpdate: "update its task list",
+  TaskGet: "read its task list",
+  TaskList: "read its task list",
+  CronCreate: scheduleTask,
+  CronDelete: "cancel a scheduled task",
+  CronList: "list its scheduled tasks",
+  ScheduleWakeup: ({ is }) => is("stop") ? "stop starting again by itself" : "start again by itself later",
+  RemoteTrigger: ({ raw }) => CLOUD_TASKS[raw("action")] ?? namingOperation("work with your scheduled tasks in the cloud", raw("action")),
+  Artifact: artifact,
+  ArtifactCheck: "check a page on claude.ai",
+  ArtifactComments: "read or change the comments on a page on claude.ai",
+  ArtifactData: "read or change the data of a page on claude.ai",
+  Projects: ({ raw }) => namingOperation("work with your projects on claude.ai", raw("method").replace(/^project_/, "")),
+  SendToProject: ({ text: text3 }) => named("send a message to your claude.ai project", text3("project_name"), "send a message to a project on claude.ai"),
+  SendToProjectContext: "read what it can send to a project on claude.ai",
+  SavePlugin: "save a plugin to your claude.ai account",
+  PushNotification: "send you a notification",
+  SendUserFile: ({ list }) => filesAction("send you", list("files")),
+  SendUserMessage: "send you a message",
+  AskUserQuestion: "ask you a question",
+  FetchInboxMessage: "read a message sent to this session",
+  ReadNotifications: "read this session's notifications",
+  ListMcpResourcesTool: ({ raw }) => serverFiles("list", raw("server")),
+  ReadMcpResourceTool: ({ raw }) => serverFiles("read", raw("server")),
+  ReadMcpResourceDirTool: ({ raw }) => serverFiles("list", raw("server")),
+  RefreshMcpTools: "reload the tools of its connected apps",
+  WaitForMcpServers: "wait for its connected apps",
+  ToolSearch: "look up its other tools",
+  Config: "change its settings",
+  OfferChromeSetup: "offer to set up Claude in Chrome",
+  ReportFindings: "show you what its review found",
+  EndConversation: "end this conversation"
+};
+function serverFiles(verb, server) {
+  const what = verb === "list" ? "list the files" : "read a file";
+  return server ? `${what} in ${serverName(server)}` : `${what} in its connected apps`;
+}
+function claudeToolAction(tool, input) {
+  const [, server, serverTool] = /^mcp__(.+?)__(.+)$/.exec(tool) ?? [];
+  if (server && serverTool) return serverToolAction(server, serverTool);
+  const words3 = Object.hasOwn(CLAUDE_TOOLS, tool) ? CLAUDE_TOOLS[tool] : void 0;
+  if (words3 === void 0) return otherToolAction(tool);
+  const action = typeof words3 === "string" ? words3 : words3(toolInput(input));
+  return typeof action === "string" ? { does: action } : action;
+}
+var claudeAsk = (agent, tool, input) => permissionAsk(agent, claudeToolAction(tool, input));
+function withToolInWords(title, agent) {
+  const tool = /^Allow (\w+)\?$/.exec(title)?.[1];
+  if (tool === void 0 || !Object.hasOwn(CLAUDE_TOOLS, tool)) return title;
+  return `Allow ${claudeAsk(agent, tool, {}).text}?`;
+}
+
 // ../core/view/dialog-row.ts
 function dialogRowId(dialog) {
   return `dialog:${dialog.kind}:${dialog.text ?? ""}`;
@@ -3512,15 +3765,17 @@ function dialogRowId(dialog) {
 function dialogTitle(dialog) {
   return drawableText(dialog.kind === "permission" ? `Allow ${dialog.text}?` : dialog.text);
 }
-function answerPlace(agent, kind) {
-  return kind === "question" ? `Answer the question in ${agent}'s dialog.` : `Allow or deny it in ${agent}'s dialog.`;
+function dialogLine(dialog) {
+  return dialog.kind === "permission" ? drawableText(`Allow: ${askedAction(dialog.text)}?`) : dialogTitle(dialog);
 }
 function dialogRow(dialog, agent) {
+  const { kind, text: text3 } = dialog;
+  const title = text3 ? dialogTitle({ kind, text: text3 }) : dialogWaitText(agent, kind);
   return {
     id: dialogRowId(dialog),
     type: "dialog",
     number: null,
-    title: dialog.text ? dialogTitle({ kind: dialog.kind, text: dialog.text }) : dialogWaitText(agent, dialog.kind),
+    title: kind === "permission" ? withToolInWords(title, agent) : title,
     at: null,
     detail: null,
     fileName: null,
@@ -3534,8 +3789,9 @@ function dialogRow(dialog, agent) {
     feedback: null,
     actions: [],
     optionDescriptions: [],
+    commandLine: dialog.command ? drawableText(dialog.command) : null,
     holdsUpLine: null,
-    contextLine: answerPlace(agent, dialog.kind)
+    contextLine: `Answer in ${agent}'s dialog.`
   };
 }
 function withDialogRow(view, dialog, agent) {
@@ -3604,7 +3860,7 @@ function stopLine(stop) {
 function statusLine(stop, dialogs, input) {
   if (stop) return stopLine(stop);
   const dialog = dialogs[0];
-  if (dialog) return dialogTitle(dialog);
+  if (dialog) return clipLabel(dialogLine(dialog), HERDR_VALUE_CHARS);
   const { firstAsk, asks, findings, focus, stale } = input;
   if (firstAsk !== null) return asks > 1 ? `${asks} \xB7 ${firstAsk}` : firstAsk;
   const findingsText = findings === 0 ? null : `${findings} finding${findings === 1 ? "" : "s"}`;
@@ -3728,8 +3984,8 @@ function reportProblem(r, result) {
 }
 function herdrAppHome(env) {
   const home = homeFolder(env);
-  const named = env.HERDR_APP_HOME;
-  return named ? isAbsolutePathOn(home, named) ? named : null : home && joinPath(home, ".config", "herdr-app");
+  const named2 = env.HERDR_APP_HOME;
+  return named2 ? isAbsolutePathOn(home, named2) ? named2 : null : home && joinPath(home, ".config", "herdr-app");
 }
 function herdrTarget(env) {
   const pane = env.HERDR_PANE_ID;
@@ -5114,9 +5370,9 @@ function namesFinding(name, title) {
 var COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\s+[#!]\d+/gi;
 function linksOf(work, targets, waitsOn = []) {
   const text3 = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, " ");
-  const named = namedPrs(text3, targets.knownPrs, targets.repo);
+  const named2 = namedPrs(text3, targets.knownPrs, targets.repo);
   const prsFor = (refs, among) => refs.flatMap((ref) => among.filter((pr) => pr.ref.toLowerCase() === ref.toLowerCase()));
-  const linked = /* @__PURE__ */ new Set([...prsFor(waitsOn, [...targets.prs, ...targets.endedPrs]), ...prsFor(named, targets.prs)]);
+  const linked = /* @__PURE__ */ new Set([...prsFor(waitsOn, [...targets.prs, ...targets.endedPrs]), ...prsFor(named2, targets.prs)]);
   const prs = [...linked].map((pr) => ({
     mark: "",
     tone: null,
@@ -5156,8 +5412,8 @@ function namedList(names) {
 var NAMED_FOLD_TEXT = { done: "Done: ", dropped: "Dropped: " };
 var closedAtOf = (w) => w.kind === "subject" ? w.subject.closedAt ?? w.subject.changedAt : w.child.endedAt ?? w.child.startedAt;
 var newestClosedFirst = (work) => [...work].sort((x, y) => closedAtOf(y) - closedAtOf(x));
-var namedFolds = (prefix, named, depth) => ["done", "dropped"].flatMap((status) => {
-  const closed = named.filter((w) => (w.kind === "subject" ? w.subject.status : "done") === status).map((w) => w.kind === "subject" ? w.subject : w.child);
+var namedFolds = (prefix, named2, depth) => ["done", "dropped"].flatMap((status) => {
+  const closed = named2.filter((w) => (w.kind === "subject" ? w.subject.status : "done") === status).map((w) => w.kind === "subject" ? w.subject : w.child);
   return closed.length === 0 ? [] : [
     {
       kind: "fold",
@@ -5651,6 +5907,7 @@ function inboxView({
       feedback,
       actions: actions2,
       optionDescriptions: optionDescriptionsOf(row.item, actions2),
+      commandLine: null,
       holdsUpLine: holdsUpLineOf(held.map((s) => s.name)),
       contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null
     };
@@ -6426,7 +6683,7 @@ function withTeam(o, { names, needs }) {
 // ../core/view/steps-left.ts
 var STEP_FOLD_IDS = { done: "steps-done", running: "also-running", open: "more-open" };
 var NOT_IN_GOAL_TEXT = "Not part of this goal";
-var oneLine = (text3) => text3.replace(/\s+/g, " ").trim();
+var oneLine2 = (text3) => text3.replace(/\s+/g, " ").trim();
 function withMergedWork(o) {
   const byId = new Map(o.subjects.map((x) => [x.id, x]));
   const keptOf = (id, passed = []) => {
@@ -6454,7 +6711,7 @@ var needRowOf = (stepId, { mark, tone, text: text3, ask, from }) => ({
   depth: 1,
   mark,
   tone,
-  text: oneLine(text3),
+  text: oneLine2(text3),
   ask,
   ...from === null ? {} : { from },
   branch: null
@@ -6579,7 +6836,7 @@ function looseAsks(work, isGoalOpen) {
     return {
       id: `loose-${item.id}`,
       ...askMarkOf(item.kind),
-      name: oneLine(item.ask),
+      name: oneLine2(item.ask),
       text: isGoalOpen && isOutside ? NOT_IN_GOAL_TEXT : null,
       ask: { id: item.id, kind: item.kind }
     };
@@ -6589,7 +6846,7 @@ var looseNeeds = (needs, work, isGoalOpen) => needs.map(({ mark, tone, text: tex
   const subjectId = work.o.children.find((c) => c.id === childId)?.subjectId;
   const isOutside = isGoalOpen && subjectId != null && work.o.serves[subjectId] === "none";
   const notes = [...from === null ? [] : [from], ...isOutside ? [NOT_IN_GOAL_TEXT] : []];
-  return { id: `loose-${ask.id}`, mark, tone, name: oneLine(text3), text: notes.join(" \xB7 ") || null, ask };
+  return { id: `loose-${ask.id}`, mark, tone, name: oneLine2(text3), text: notes.join(" \xB7 ") || null, ask };
 });
 var isRunningWork = (row) => row.kind === "subject" && row.isRunning;
 function stepsPage(s, now, targets, sync, team = null) {
@@ -7020,6 +7277,7 @@ function toSummaryAsk(s, row, view, openDialog) {
     id: row.id,
     kind,
     title: cutSummaryText(row.title, RECORD_LIMITS.ask),
+    ...row.commandLine ? { command: cutSummaryText(row.commandLine, 160) } : {},
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
     options,
     ...optionDescriptions ? { optionDescriptions } : {},
@@ -7858,8 +8116,8 @@ function namedAmong(s, refs, text3) {
   if (refs.length === 0) return [];
   const { tracked, repo } = sessionPrs(s);
   const known = [.../* @__PURE__ */ new Set([...tracked.map((t) => t.ref), ...refs])];
-  const named = new Set(namedPrs(proseOf(text3), known, repo).map((ref) => ref.toLowerCase()));
-  return refs.filter((ref) => named.has(ref.toLowerCase()));
+  const named2 = new Set(namedPrs(proseOf(text3), known, repo).map((ref) => ref.toLowerCase()));
+  return refs.filter((ref) => named2.has(ref.toLowerCase()));
 }
 function withDismissedPrsNamed(s, message2) {
   const marks = namedAmong(s, dismissedPrs(s), message2).flatMap((ref) => {
@@ -8088,17 +8346,17 @@ function noteCommandOutput(s, command, output) {
 function endTurn(host, ended, reply, isOpen2, { tab = null, queuesEmptyReply = false } = {}) {
   const s = withPrsAskedBack(ended, reply);
   const { tracked, repo } = sessionPrs(s);
-  const named = replyPrRefs(
+  const named2 = replyPrRefs(
     reply,
     repo,
     tracked.map((t) => t.ref)
   );
   const isKept = (ref) => !isDismissed(s.lastActions, ref);
-  const links = named.links.filter(isKept);
+  const links = named2.links.filter(isKept);
   const linked = links.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, links) } : s.ledger;
   const base = {
     ...s,
-    ledger: withNewPrRefs(linked, named.bare.filter(isKept)),
+    ledger: withNewPrRefs(linked, named2.bare.filter(isKept)),
     turn: NO_TURN
   };
   if (reply.trim() === "" && !queuesEmptyReply) return base;
@@ -10278,8 +10536,8 @@ async function handleHook(input, deps) {
   const meta = await rolloutMeta(input.transcript_path);
   if (!env.INBOX_IN_EXEC && meta.isNonInteractive) return null;
   const { update: write, read } = sessionStore(dir, id, now, deps.onWrite);
-  const named = namedCli(env);
-  const cliPath = named ?? ((await read()).cliPath === null ? await ancestorCli(deps.run, deps.parentPid) : null);
+  const named2 = namedCli(env);
+  const cliPath = named2 ?? ((await read()).cliPath === null ? await ancestorCli(deps.run, deps.parentPid) : null);
   const withCli = (s) => cliPath && s.cliPath !== cliPath ? { ...s, cliPath } : s;
   const rolloutPath = input.agent_id ? null : input.transcript_path;
   const withRollout = (s) => rolloutPath !== null && s.transcriptPath !== rolloutPath ? { ...s, transcriptPath: rolloutPath } : s;
@@ -10393,8 +10651,8 @@ async function handleHook(input, deps) {
     case "PreToolUse": {
       if (input.review_only) return null;
       const tool = input.tool_name ?? "";
-      const toolInput = input.tool_input ?? {};
-      const command = typeof toolInput.command === "string" ? toolInput.command : "";
+      const toolInput2 = input.tool_input ?? {};
+      const command = typeof toolInput2.command === "string" ? toolInput2.command : "";
       if (tool === "apply_patch") {
         const files2 = patchFiles(command).map((f) => resolve4(input.cwd || "/", f));
         await write(
@@ -10405,7 +10663,7 @@ async function handleHook(input, deps) {
         );
         return null;
       }
-      const line = toolActivity(tool, toolInput);
+      const line = toolActivity(tool, toolInput2);
       const callId = input.tool_use_id;
       const withShellLine = (s) => line !== null && callId !== void 0 && NAMES_PATCH.test(command) ? { ...s, shellLines: { ...s.shellLines, [callId]: line } } : s;
       const agentId = input.agent_id;

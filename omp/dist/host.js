@@ -7040,78 +7040,7 @@ var SESSION_LABEL = "inbox.session";
 var PANEL_LABEL = "inbox.panel";
 var HOME_LABEL = "inbox.home";
 
-// ../core/domain/session-tree.ts
-function sessionKeyOf2(provider, host, sessionId) {
-  return `${provider}:${host}:${sessionId}`;
-}
-var LEADING_STATUS_GLYPHS = /^[\s\u2800-\u28ff\uFE0E\uFE0F\u2733\u2726\u2727\u2731\u2732\u2734\u2735\u2736\u2737\u2738\u2739\u25CF\u25CB\u25CC\u25CE\u25D0\u25D1\u25D2\u25D3\u25D4\u25D5\u23F3\uD83D\uDD04\u2022\u00B7\u25E6]+/u;
-var TRAILING_AGENT_SUFFIX = /\s+(?:[-\u2013\u2014\u00B7]\s+|\()(?:Claude(?:\s+Code)?|Codex)\)?$/i;
-var TRAILING_COORD_SESSION = /\s+coordinator\s+session$/i;
-function cleanDisplayCandidate(raw) {
-  if (!raw)
-    return "";
-  let text = drawableText(raw).replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
-  const withoutAgent = text.replace(TRAILING_AGENT_SUFFIX, "").trim();
-  if (withoutAgent)
-    text = withoutAgent;
-  const withoutCoordSession = text.replace(TRAILING_COORD_SESSION, "").trim();
-  if (withoutCoordSession)
-    text = withoutCoordSession;
-  return text;
-}
-var GENERIC_TAB_NAMES = new Set([
-  "zsh",
-  "bash",
-  "sh",
-  "fish",
-  "nu",
-  "claude",
-  "claude code",
-  "claude-code",
-  "codex",
-  "omp",
-  "agy",
-  "antigravity"
-]);
-function explicitTabCandidate(tabName, where, programName) {
-  const direct = tabName === undefined ? undefined : tabName ?? "";
-  const raw = direct !== undefined ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ") : "";
-  const cleaned = cleanDisplayCandidate(raw);
-  if (!cleaned || /^\d+$/.test(cleaned))
-    return "";
-  const lower = cleaned.toLowerCase();
-  if (GENERIC_TAB_NAMES.has(lower))
-    return "";
-  if (programName) {
-    const rawNorm = drawableText(raw).replace(/\s+/g, " ").trim().toLowerCase();
-    const progNorm = drawableText(programName).replace(/\s+/g, " ").trim().toLowerCase();
-    const progClean = cleanDisplayCandidate(programName).toLowerCase();
-    if (lower === progClean || rawNorm === progNorm)
-      return "";
-  }
-  return cleaned;
-}
-function sessionDisplayName(raw, fallback) {
-  const cleaned = cleanDisplayCandidate(raw);
-  if (cleaned)
-    return cleaned;
-  const cleanedFallback = cleanDisplayCandidate(fallback);
-  return cleanedFallback || "Session";
-}
-function herdrSessionTitle(opts) {
-  const explicit = cleanDisplayCandidate(opts.explicitTitle);
-  if (explicit)
-    return explicit;
-  if (!opts.sharedTab) {
-    const tab = explicitTabCandidate(opts.tabName, opts.where, opts.programName);
-    if (tab)
-      return tab;
-  }
-  const title = cleanDisplayCandidate(opts.title);
-  if (title)
-    return title;
-  return sessionDisplayName(opts.name, opts.fallback);
-}
+// ../core/domain/session-role.ts
 function normalizeSessionRole(raw) {
   const role = raw?.trim();
   if (role === "meta-coordinator")
@@ -7327,6 +7256,257 @@ function childAgents(listed, own, isRunning) {
   return agents;
 }
 
+// ../core/domain/permission-text.ts
+var COMMAND_CHARS = 100;
+var DESCRIPTION_CHARS = 80;
+var TITLE_CHARS = 160;
+var QUOTE_CHARS = 40;
+var oneLine = (text) => text.replace(/\s+/g, " ").trim();
+function toolInput(input) {
+  const raw = (key) => typeof input[key] === "string" ? input[key] : "";
+  const text = (key) => clipLabel(oneLine(raw(key)), DESCRIPTION_CHARS);
+  return {
+    raw,
+    text,
+    file: (key) => baseName(text(key)),
+    list: (key) => Array.isArray(input[key]) ? input[key] : [],
+    object: (key) => ({ ...input[key] }),
+    is: (key, otherwise = false) => typeof input[key] === "boolean" ? input[key] : otherwise
+  };
+}
+function permissionAsk(agent, { does, command }) {
+  return { text: clipLabel(`${agent} to ${does}`, TITLE_CHARS), ...command ? { command } : {} };
+}
+var askedAction = (text) => text.replace(/^\S+ to /, "");
+var quoted = (text) => `"${clipLabel(oneLine(text), QUOTE_CHARS)}"`;
+function describedAction(description) {
+  const said = clipLabel(oneLine(description).replace(/[.?!:;,\s]+$/, ""), DESCRIPTION_CHARS);
+  return /^[A-Z][a-z]/.test(said) ? said.charAt(0).toLowerCase() + said.slice(1) : said;
+}
+function commandAction(command, description = "") {
+  const shown = clipLabel(oneLine(command), COMMAND_CHARS);
+  const said = describedAction(description);
+  if (shown === "")
+    return { does: said || "run a command" };
+  const saysOnlyTheCommand = [shown, `run ${shown}`].some((same) => same.toLowerCase() === said.toLowerCase());
+  return said && !saysOnlyTheCommand ? { does: said, command: shown } : { does: `run ${shown}` };
+}
+function codeAction(code, does) {
+  return { does, command: clipLabel(oneLine(code), COMMAND_CHARS) };
+}
+var siteOf = (url) => /^(?:https?|wss?):\/\/(?:[^/?#]*@)?(\[[^\]]*\]|[^/?#:]+)/i.exec(url.trim())?.[1] ?? null;
+function filesAction(verb, paths) {
+  const [first, ...rest] = paths.flatMap((path) => typeof path === "string" && path.trim() ? [baseName(path.trim()) || path.trim()] : []);
+  if (first === undefined)
+    return `${verb} files`;
+  return rest.length === 0 ? `${verb} ${first}` : `${verb} ${first} and ${rest.length} more`;
+}
+function wordsOfName(name) {
+  return name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[\s_-]+/).filter(Boolean);
+}
+function namingOperation(does, operation) {
+  const words = wordsOfName(operation).join(" ").toLowerCase();
+  return words ? `${does}: ${words}` : does;
+}
+var isSameWord = (a, b) => a?.toLowerCase() === b?.toLowerCase();
+function serverName(server) {
+  const words = wordsOfName(server.replace(/^(?:claude_ai|plugin)_/, ""));
+  const named = words.filter((word, n) => !isSameWord(word, "mcp") && !isSameWord(word, words[n - 1]));
+  const [first = server, ...rest] = named;
+  return [first.charAt(0).toUpperCase() + first.slice(1), ...rest].join(" ");
+}
+function serverToolAction(server, tool) {
+  const name = serverName(server);
+  const nameWords = name.split(" ");
+  const words = wordsOfName(tool);
+  const startsWithServer = words.length > nameWords.length && nameWords.every((word, n) => isSameWord(word, words[n]));
+  const does = (startsWithServer ? words.slice(nameWords.length) : words).join(" ").toLowerCase();
+  return { does: `use ${name}: ${does}` };
+}
+var otherToolAction = (tool) => ({
+  does: `use its ${wordsOfName(tool).join(" ").toLowerCase()} tool`
+});
+
+// ../core/domain/claude-tool-words.ts
+var named2 = (verb, name, otherwise) => name ? `${verb} ${name}` : otherwise;
+var shell = ({ raw }) => commandAction(raw("command"), raw("description"));
+var helperAgent = ({ raw }) => named2("start a helper agent:", describedAction(raw("description")), "start a helper agent");
+function searchFor({ file, raw }, everything, matching) {
+  const place = file("path");
+  if (!raw("pattern"))
+    return place ? `search ${place}` : everything;
+  return `${matching} ${quoted(raw("pattern"))}${place ? ` in ${place}` : ""}`;
+}
+function fetchPage({ raw }) {
+  const site = siteOf(raw("url"));
+  return site ? `read a page on ${site}` : "read a web page";
+}
+function leaveWorktree({ raw, is }) {
+  if (raw("action") === "keep")
+    return "leave its separate copy of the project";
+  if (raw("action") !== "remove")
+    return "leave or delete its separate copy of the project";
+  return is("discard_changes") ? "delete its separate copy of the project and the unsaved work in it" : "delete its separate copy of the project";
+}
+function watch({ raw, object }) {
+  const said = describedAction(raw("description"));
+  if (raw("command"))
+    return commandAction(raw("command"), said && `watch ${said}`);
+  const site = siteOf(toolInput(object("ws")).raw("url"));
+  const watched = said || "for changes";
+  return site ? `watch ${watched} on ${site}` : `watch ${watched}`;
+}
+var READS_CLOUD_TASKS = "read your scheduled tasks in the cloud";
+var CLOUD_TASKS = {
+  "": "read or change your scheduled tasks in the cloud",
+  create: "create a scheduled task in the cloud",
+  update: "change a scheduled task in the cloud",
+  run: "run a scheduled task in the cloud now",
+  create_webhook_trigger: "let another service start a task in the cloud",
+  list: READS_CLOUD_TASKS,
+  get: READS_CLOUD_TASKS,
+  list_runs: READS_CLOUD_TASKS,
+  get_run_log: READS_CLOUD_TASKS
+};
+var LSP_LOOKUPS = [
+  "",
+  "goToDefinition",
+  "findReferences",
+  "hover",
+  "documentSymbol",
+  "workspaceSymbol",
+  "goToImplementation",
+  "prepareCallHierarchy",
+  "incomingCalls",
+  "outgoingCalls"
+];
+var CODE_LOOKUP = "use its code lookup tool";
+function codeLookup({ raw, file }) {
+  return LSP_LOOKUPS.includes(raw("operation")) ? named2("look up code in", file("filePath"), "look up code") : namingOperation(CODE_LOOKUP, raw("operation"));
+}
+function scheduleTask({ raw, is }) {
+  if (!raw("cron"))
+    return "schedule a task";
+  return is("recurring", true) ? "schedule a task that repeats" : "schedule a task for later";
+}
+function artifact(input) {
+  const page = input.raw("title") || input.file("file_path");
+  switch (input.raw("action")) {
+    case "":
+      return page ? `publish ${quoted(page)} as a page on claude.ai` : "publish or read your pages on claude.ai";
+    case "publish":
+      return page ? `publish ${quoted(page)} as a page on claude.ai` : "publish a page on claude.ai";
+    case "upload_asset":
+      return `${filesAction("upload", [input.raw("file_path")])} to a page on claude.ai`;
+    case "delete_asset":
+      return "delete a file from a page on claude.ai";
+    case "watch":
+      return "follow changes to a page on claude.ai";
+    case "unwatch":
+      return "stop following changes to a page on claude.ai";
+    case "pin":
+      return "pin a page on claude.ai";
+    case "unpin":
+      return "unpin a page on claude.ai";
+    case "share":
+      return "share a page on claude.ai with other people";
+    case "list":
+    case "read":
+    case "list_types":
+    case "status":
+    case "list_assets":
+    case "read_asset":
+      return "read your pages on claude.ai";
+    default:
+      return namingOperation("work with your pages on claude.ai", input.raw("action"));
+  }
+}
+var CLAUDE_TOOLS = {
+  Bash: shell,
+  PowerShell: shell,
+  REPL: ({ raw }) => codeAction(raw("code"), describedAction(raw("description")) || "run a script"),
+  Monitor: watch,
+  Edit: ({ raw }) => filesAction("edit", [raw("file_path")]),
+  MultiEdit: ({ raw }) => filesAction("edit", [raw("file_path")]),
+  Write: ({ raw }) => filesAction("write", [raw("file_path")]),
+  NotebookEdit: ({ raw }) => filesAction("edit", [raw("notebook_path")]),
+  Read: ({ raw }) => filesAction("read", [raw("file_path")]),
+  LS: ({ file }) => named2("list the files in", file("path"), "list files"),
+  Glob: (input) => searchFor(input, "look for files", "look for files named"),
+  Grep: (input) => searchFor(input, "search files", "search files for"),
+  LSP: codeLookup,
+  WebFetch: fetchPage,
+  WebSearch: ({ raw }) => raw("query") ? `search the web for ${quoted(raw("query"))}` : "search the web",
+  Skill: ({ text }) => text("skill") ? `use the ${text("skill")} skill` : "use a skill",
+  Agent: helperAgent,
+  Task: helperAgent,
+  Workflow: ({ raw, text }) => named2("start a group of helper agents:", describedAction(raw("description")) || text("name"), "start a group of helper agents"),
+  SendMessage: ({ text }) => text("to") ? `send a message to the agent ${text("to")}` : "send a message to another agent",
+  ListAgents: "list your other agents",
+  TaskStop: "stop a task that runs in the background",
+  TaskOutput: "read the output of a task that runs in the background",
+  McpTaskCheck: "check on a task that runs in the background",
+  EnterWorktree: ({ raw, file }) => named2("work in a separate copy of the project named", raw("name") || file("path"), "work in a separate copy of the project"),
+  ExitWorktree: leaveWorktree,
+  EnterPlanMode: "make a plan before it changes anything",
+  ExitPlanMode: "carry out its plan",
+  TodoWrite: "update its task list",
+  TaskCreate: "add to its task list",
+  TaskUpdate: "update its task list",
+  TaskGet: "read its task list",
+  TaskList: "read its task list",
+  CronCreate: scheduleTask,
+  CronDelete: "cancel a scheduled task",
+  CronList: "list its scheduled tasks",
+  ScheduleWakeup: ({ is }) => is("stop") ? "stop starting again by itself" : "start again by itself later",
+  RemoteTrigger: ({ raw }) => CLOUD_TASKS[raw("action")] ?? namingOperation("work with your scheduled tasks in the cloud", raw("action")),
+  Artifact: artifact,
+  ArtifactCheck: "check a page on claude.ai",
+  ArtifactComments: "read or change the comments on a page on claude.ai",
+  ArtifactData: "read or change the data of a page on claude.ai",
+  Projects: ({ raw }) => namingOperation("work with your projects on claude.ai", raw("method").replace(/^project_/, "")),
+  SendToProject: ({ text }) => named2("send a message to your claude.ai project", text("project_name"), "send a message to a project on claude.ai"),
+  SendToProjectContext: "read what it can send to a project on claude.ai",
+  SavePlugin: "save a plugin to your claude.ai account",
+  PushNotification: "send you a notification",
+  SendUserFile: ({ list }) => filesAction("send you", list("files")),
+  SendUserMessage: "send you a message",
+  AskUserQuestion: "ask you a question",
+  FetchInboxMessage: "read a message sent to this session",
+  ReadNotifications: "read this session's notifications",
+  ListMcpResourcesTool: ({ raw }) => serverFiles("list", raw("server")),
+  ReadMcpResourceTool: ({ raw }) => serverFiles("read", raw("server")),
+  ReadMcpResourceDirTool: ({ raw }) => serverFiles("list", raw("server")),
+  RefreshMcpTools: "reload the tools of its connected apps",
+  WaitForMcpServers: "wait for its connected apps",
+  ToolSearch: "look up its other tools",
+  Config: "change its settings",
+  OfferChromeSetup: "offer to set up Claude in Chrome",
+  ReportFindings: "show you what its review found",
+  EndConversation: "end this conversation"
+};
+function serverFiles(verb, server) {
+  const what = verb === "list" ? "list the files" : "read a file";
+  return server ? `${what} in ${serverName(server)}` : `${what} in its connected apps`;
+}
+function claudeToolAction(tool, input) {
+  const [, server, serverTool] = /^mcp__(.+?)__(.+)$/.exec(tool) ?? [];
+  if (server && serverTool)
+    return serverToolAction(server, serverTool);
+  const words = Object.hasOwn(CLAUDE_TOOLS, tool) ? CLAUDE_TOOLS[tool] : undefined;
+  if (words === undefined)
+    return otherToolAction(tool);
+  const action = typeof words === "string" ? words : words(toolInput(input));
+  return typeof action === "string" ? { does: action } : action;
+}
+var claudeAsk = (agent, tool, input) => permissionAsk(agent, claudeToolAction(tool, input));
+function withToolInWords(title, agent) {
+  const tool = /^Allow (\w+)\?$/.exec(title)?.[1];
+  if (tool === undefined || !Object.hasOwn(CLAUDE_TOOLS, tool))
+    return title;
+  return `Allow ${claudeAsk(agent, tool, {}).text}?`;
+}
+
 // ../core/view/dialog-row.ts
 function dialogRowId(dialog) {
   return `dialog:${dialog.kind}:${dialog.text ?? ""}`;
@@ -7334,15 +7514,17 @@ function dialogRowId(dialog) {
 function dialogTitle(dialog) {
   return drawableText(dialog.kind === "permission" ? `Allow ${dialog.text}?` : dialog.text);
 }
-function answerPlace(agent, kind) {
-  return kind === "question" ? `Answer the question in ${agent}'s dialog.` : `Allow or deny it in ${agent}'s dialog.`;
+function dialogLine(dialog) {
+  return dialog.kind === "permission" ? drawableText(`Allow: ${askedAction(dialog.text)}?`) : dialogTitle(dialog);
 }
 function dialogRow(dialog, agent) {
+  const { kind, text } = dialog;
+  const title = text ? dialogTitle({ kind, text }) : dialogWaitText(agent, kind);
   return {
     id: dialogRowId(dialog),
     type: "dialog",
     number: null,
-    title: dialog.text ? dialogTitle({ kind: dialog.kind, text: dialog.text }) : dialogWaitText(agent, dialog.kind),
+    title: kind === "permission" ? withToolInWords(title, agent) : title,
     at: null,
     detail: null,
     fileName: null,
@@ -7356,8 +7538,9 @@ function dialogRow(dialog, agent) {
     feedback: null,
     actions: [],
     optionDescriptions: [],
+    commandLine: dialog.command ? drawableText(dialog.command) : null,
     holdsUpLine: null,
-    contextLine: answerPlace(agent, dialog.kind)
+    contextLine: `Answer in ${agent}'s dialog.`
   };
 }
 function withDialogRow(view, dialog, agent) {
@@ -7429,7 +7612,7 @@ function statusLine(stop, dialogs, input) {
     return stopLine(stop);
   const dialog = dialogs[0];
   if (dialog)
-    return dialogTitle(dialog);
+    return clipLabel(dialogLine(dialog), HERDR_VALUE_CHARS);
   const { firstAsk, asks, findings, focus, stale } = input;
   if (firstAsk !== null)
     return asks > 1 ? `${asks} \xB7 ${firstAsk}` : firstAsk;
@@ -10438,7 +10621,7 @@ function bodyText(item, canSend) {
   const unnoted = canSend("option_notes") ? item.options.filter((o) => !item.optionDescriptions?.[o]) : [];
   const isUnnoted = unnoted.length > 0;
   const isContextMissing = !item.context && canSend("context");
-  const noNotes = unnoted.length === item.options.length ? "option_notes" : `note on ${quoted(unnoted)}`;
+  const noNotes = unnoted.length === item.options.length ? "option_notes" : `note on ${quoted2(unnoted)}`;
   const lacks = [...isContextMissing ? ["context"] : [], ...isUnnoted ? [noNotes] : []];
   const asks = [
     ...isContextMissing ? ["context (why it came up)"] : [],
@@ -10446,7 +10629,7 @@ function bodyText(item, canSend) {
   ];
   return lacks.length === 0 ? "" : ` It has no ${lacks.join(" or ")}: record it again with ${asks.join(" and ")}.`;
 }
-function quoted(options) {
+function quoted2(options) {
   return options.map((o) => `"${o}"`).join(" or ");
 }
 function recText(item, canSend) {
@@ -10494,7 +10677,7 @@ function numbersText(refs) {
   const first = numbers.slice(0, -1).join(", ");
   return first ? `${first} and ${numbers.at(-1)}` : `${numbers.at(-1)}`;
 }
-function named2(some, order) {
+function named3(some, order) {
   if (some.length <= MAX_NAMED)
     return numbersText(some);
   const rest = order.filter((ref) => !some.includes(ref));
@@ -10511,7 +10694,7 @@ function keptOffText(some, order, how) {
   if (some.length === 0)
     return "";
   const isOne = some.length === 1;
-  const subject = named2(some, order);
+  const subject = named3(some, order);
   if (how === "dismissed")
     return isOne ? ` ${subject} was dismissed from the tab and stays off it. If the user asks for it back, name it in your reply.` : ` ${subject} were dismissed from the tab and stay off it. If the user asks for one back, name it in your reply.`;
   if (how === "unmarked")
@@ -10561,8 +10744,8 @@ function orderPrs(host, ledger, input, now, lastActions, prViews) {
   const onTab = tabPrs(ledger);
   const added = refs.filter((ref) => !onTab.includes(ref) && !dismissed.includes(ref) && !leftOut.includes(ref) && !isBranchPr(ref));
   const isLongAndAllNew = added.length === refs.length && added.length > MAX_NAMED;
-  const addedText = added.length === 0 ? "" : added.length === 1 ? ` ${named2(added, refs)} was not in the tab yet. It shows after the tab's next refresh, if the user wrote it and it is open.` : ` ${isLongAndAllNew ? `None of the ${added.length} was` : `${named2(added, refs)} were not`} in the tab yet. They show after the tab's next refresh, if the user wrote them and they are open.`;
-  const leftOutText = leftOut.length === 0 ? "" : ` ${named2(leftOut, refs)} ${leftOut.length === 1 ? "does not show in the tab, since it is" : "do not show in the tab, since each is"} someone else's, or was already merged or closed.`;
+  const addedText = added.length === 0 ? "" : added.length === 1 ? ` ${named3(added, refs)} was not in the tab yet. It shows after the tab's next refresh, if the user wrote it and it is open.` : ` ${isLongAndAllNew ? `None of the ${added.length} was` : `${named3(added, refs)} were not`} in the tab yet. They show after the tab's next refresh, if the user wrote them and they are open.`;
+  const leftOutText = leftOut.length === 0 ? "" : ` ${named3(leftOut, refs)} ${leftOut.length === 1 ? "does not show in the tab, since it is" : "do not show in the tab, since each is"} someone else's, or was already merged or closed.`;
   const keptOffHows = ["dismissed", "unmarked", "merged", "closed"];
   const keptOffTexts = keptOffHows.map((how) => keptOffText(keptOff.filter((ref) => keptOffHow(lastActions, ref) === how), refs, how)).join("");
   const shown = refs.filter((ref) => !keptOff.includes(ref) && !leftOut.includes(ref));
@@ -10573,8 +10756,8 @@ function orderPrs(host, ledger, input, now, lastActions, prViews) {
     if (isOnePr)
       return `This PR shows first in ${host.prsIn}.`;
     if (shown.length === 1)
-      return `${named2(shown, refs)} shows first in ${host.prsIn}.`;
-    const subject = shown.length === refs.length ? `These ${shown.length} PRs` : named2(shown, refs);
+      return `${named3(shown, refs)} shows first in ${host.prsIn}.`;
+    const subject = shown.length === refs.length ? `These ${shown.length} PRs` : named3(shown, refs);
     return `${subject} show first in ${host.prsIn}, in this order.`;
   }
   return {
@@ -11436,7 +11619,16 @@ var REPLY_FIELD_LINES = 6;
 var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
 
 // ../core/view/row-parts.ts
-var TITLE_LEVEL_PARTS = ["title", "titleStatus", "holdsUp", "context", "detail", "file", "prText"];
+var TITLE_LEVEL_PARTS = [
+  "title",
+  "titleStatus",
+  "command",
+  "holdsUp",
+  "context",
+  "detail",
+  "file",
+  "prText"
+];
 var connectorOf = (type, optionCount) => optionCount === 0 ? null : type === "task" ? "results" : "answers";
 var isSteppedIn = (part, connector) => connector !== null && !TITLE_LEVEL_PARTS.includes(part);
 var GROUP_STEPS = { inside: INSIDE_GAP_PT, list: LIST_GAP_PT };
@@ -12614,6 +12806,7 @@ function inboxView({
       feedback,
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
+      commandLine: null,
       holdsUpLine: holdsUpLineOf(held.map((s) => s.name)),
       contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null
     };
@@ -13364,6 +13557,79 @@ function stepsSummary(x) {
   return sentences.length === 0 ? null : sentences.join(" ");
 }
 
+// ../core/domain/session-tree.ts
+function sessionKeyOf2(provider, host, sessionId) {
+  return `${provider}:${host}:${sessionId}`;
+}
+var LEADING_STATUS_GLYPHS = /^[\s\u2800-\u28ff\uFE0E\uFE0F\u2733\u2726\u2727\u2731\u2732\u2734\u2735\u2736\u2737\u2738\u2739\u25CF\u25CB\u25CC\u25CE\u25D0\u25D1\u25D2\u25D3\u25D4\u25D5\u23F3\uD83D\uDD04\u2022\u00B7\u25E6]+/u;
+var TRAILING_AGENT_SUFFIX = /\s+(?:[-\u2013\u2014\u00B7]\s+|\()(?:Claude(?:\s+Code)?|Codex)\)?$/i;
+var TRAILING_COORD_SESSION = /\s+coordinator\s+session$/i;
+function cleanDisplayCandidate(raw) {
+  if (!raw)
+    return "";
+  let text = drawableText(raw).replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
+  const withoutAgent = text.replace(TRAILING_AGENT_SUFFIX, "").trim();
+  if (withoutAgent)
+    text = withoutAgent;
+  const withoutCoordSession = text.replace(TRAILING_COORD_SESSION, "").trim();
+  if (withoutCoordSession)
+    text = withoutCoordSession;
+  return text;
+}
+var GENERIC_TAB_NAMES = new Set([
+  "zsh",
+  "bash",
+  "sh",
+  "fish",
+  "nu",
+  "claude",
+  "claude code",
+  "claude-code",
+  "codex",
+  "omp",
+  "agy",
+  "antigravity"
+]);
+function explicitTabCandidate(tabName, where, programName) {
+  const direct = tabName === undefined ? undefined : tabName ?? "";
+  const raw = direct !== undefined ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ") : "";
+  const cleaned = cleanDisplayCandidate(raw);
+  if (!cleaned || /^\d+$/.test(cleaned))
+    return "";
+  const lower = cleaned.toLowerCase();
+  if (GENERIC_TAB_NAMES.has(lower))
+    return "";
+  if (programName) {
+    const rawNorm = drawableText(raw).replace(/\s+/g, " ").trim().toLowerCase();
+    const progNorm = drawableText(programName).replace(/\s+/g, " ").trim().toLowerCase();
+    const progClean = cleanDisplayCandidate(programName).toLowerCase();
+    if (lower === progClean || rawNorm === progNorm)
+      return "";
+  }
+  return cleaned;
+}
+function sessionDisplayName(raw, fallback) {
+  const cleaned = cleanDisplayCandidate(raw);
+  if (cleaned)
+    return cleaned;
+  const cleanedFallback = cleanDisplayCandidate(fallback);
+  return cleanedFallback || "Session";
+}
+function herdrSessionTitle(opts) {
+  const explicit = cleanDisplayCandidate(opts.explicitTitle);
+  if (explicit)
+    return explicit;
+  if (!opts.sharedTab) {
+    const tab = explicitTabCandidate(opts.tabName, opts.where, opts.programName);
+    if (tab)
+      return tab;
+  }
+  const title = cleanDisplayCandidate(opts.title);
+  if (title)
+    return title;
+  return sessionDisplayName(opts.name, opts.fallback);
+}
+
 // ../core/domain/client-features.ts
 var AGENT_NAMES = {
   "claude-code": "Claude",
@@ -13472,7 +13738,7 @@ function withTeam(o, { names, needs }) {
 // ../core/view/steps-left.ts
 var STEP_FOLD_IDS = { done: "steps-done", running: "also-running", open: "more-open" };
 var NOT_IN_GOAL_TEXT = "Not part of this goal";
-var oneLine = (text) => text.replace(/\s+/g, " ").trim();
+var oneLine2 = (text) => text.replace(/\s+/g, " ").trim();
 function withMergedWork(o) {
   const byId = new Map(o.subjects.map((x) => [x.id, x]));
   const keptOf = (id, passed = []) => {
@@ -13500,7 +13766,7 @@ var needRowOf = (stepId, { mark, tone, text, ask, from }) => ({
   depth: 1,
   mark,
   tone,
-  text: oneLine(text),
+  text: oneLine2(text),
   ask,
   ...from === null ? {} : { from },
   branch: null
@@ -13624,7 +13890,7 @@ function looseAsks(work, isGoalOpen) {
     return {
       id: `loose-${item.id}`,
       ...askMarkOf(item.kind),
-      name: oneLine(item.ask),
+      name: oneLine2(item.ask),
       text: isGoalOpen && isOutside ? NOT_IN_GOAL_TEXT : null,
       ask: { id: item.id, kind: item.kind }
     };
@@ -13634,7 +13900,7 @@ var looseNeeds = (needs, work, isGoalOpen) => needs.map(({ mark, tone, text, ask
   const subjectId = work.o.children.find((c) => c.id === childId)?.subjectId;
   const isOutside = isGoalOpen && subjectId != null && work.o.serves[subjectId] === "none";
   const notes = [...from === null ? [] : [from], ...isOutside ? [NOT_IN_GOAL_TEXT] : []];
-  return { id: `loose-${ask.id}`, mark, tone, name: oneLine(text), text: notes.join(" \xB7 ") || null, ask };
+  return { id: `loose-${ask.id}`, mark, tone, name: oneLine2(text), text: notes.join(" \xB7 ") || null, ask };
 });
 var isRunningWork = (row) => row.kind === "subject" && row.isRunning;
 function stepsPage(s, now, targets, sync, team = null) {
@@ -22649,6 +22915,7 @@ function toSummaryAsk(s, row, view, openDialog) {
     id: row.id,
     kind,
     title: cutSummaryText(row.title, RECORD_LIMITS.ask),
+    ...row.commandLine ? { command: cutSummaryText(row.commandLine, 160) } : {},
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
     options,
     ...optionDescriptions ? { optionDescriptions } : {},
@@ -23280,7 +23547,7 @@ function normalized(text) {
   return text.replace(/[^\S\n]+/g, " ").replace(/ ?\n ?/g, `
 `).trim();
 }
-function oneLine2(text) {
+function oneLine3(text) {
   return text.replace(/\s+/g, " ").trim();
 }
 var isControl = (el) => CONTROLS.has(el.tag);
@@ -23486,7 +23753,7 @@ class FormReader {
     const label = wrapping ? wrapping : this.detachedLabel(control);
     const name = control.attrs.get("name") ?? "";
     if (control.tag === "select") {
-      const options = descendants(control).filter((el) => el.tag === "option").map((el) => ({ label: oneLine2(textOf3(el)), checked: el.attrs.has("selected") }));
+      const options = descendants(control).filter((el) => el.tag === "option").map((el) => ({ label: oneLine3(textOf3(el)), checked: el.attrs.has("selected") }));
       this.addField({ name, kind: "choice", select: true, label, options });
       return;
     }
@@ -23525,7 +23792,7 @@ class FormReader {
         if (block.kind === "field") {
           const { field } = block;
           const lone = field.kind === "choice" && field.options.length === 1 ? field.options[0].label : "";
-          questions.set(field, oneLine2(field.label || caption || section.title || lone || field.name));
+          questions.set(field, oneLine3(field.label || caption || section.title || lone || field.name));
           caption = "";
         } else {
           caption = block.kind === "text" ? block.text : "";
@@ -23557,45 +23824,11 @@ function readQuestions(html) {
     return [
       {
         question: questions.get(field) ?? field.name,
-        options: field.options.map((o) => ({ label: oneLine2(o.label) })),
+        options: field.options.map((o) => ({ label: oneLine3(o.label) })),
         ...recommended >= 0 ? { recommended } : {}
       }
     ];
   });
-}
-
-// ../core/domain/permission-text.ts
-function permissionText(tool, input) {
-  const text = (key) => typeof input[key] === "string" ? input[key] : "";
-  const file = (key) => baseName(text(key));
-  switch (tool) {
-    case "Bash": {
-      const said = text("description") || text("command");
-      return clipLabel(/^[A-Z][a-z]/.test(said) ? said.charAt(0).toLowerCase() + said.slice(1) : said, 60);
-    }
-    case "Edit":
-    case "MultiEdit":
-    case "Write":
-      return `edit ${file("file_path")}`;
-    case "NotebookEdit":
-      return `edit ${file("notebook_path")}`;
-    case "Read":
-      return `read ${file("file_path")}`;
-    case "Glob":
-    case "Grep":
-      return `search ${text("path") ? `${file("path")} ` : ""}for ${clipLabel(text("pattern"), 30)}`;
-    case "WebFetch":
-      return `fetch ${text("url").replace(/^https?:\/\//, "").split("/")[0]}`;
-    case "WebSearch":
-      return `search the web for ${clipLabel(text("query"), 30)}`;
-    case "Skill":
-      return `use the ${text("skill")} skill`;
-    case "Agent":
-    case "Task":
-      return text("description") ? `run an agent: ${text("description")}` : "run an agent";
-    default:
-      return tool.startsWith("mcp__") ? tool.slice(5).replace(/__/g, " ") : tool;
-  }
 }
 
 // src/tool-calls.ts
@@ -23608,22 +23841,6 @@ function activityOf(tool, input) {
       return toolActivity("Edit", { file_path: input.path ?? input.file_path });
   }
   return null;
-}
-function permissionOf(tool, input) {
-  const file = typeof (input.path ?? input.file_path) === "string" ? input.path ?? input.file_path : undefined;
-  switch (tool) {
-    case "bash":
-      return typeof input.description === "string" && input.description || typeof input.command === "string" && input.command ? permissionText("Bash", { description: input.description, command: input.command }) : permissionText(tool, {});
-    case "edit":
-    case "write":
-      return file ? permissionText("Edit", { file_path: file }) : permissionText(tool, {});
-    case "read":
-      return file ? permissionText("Read", { file_path: file }) : permissionText(tool, {});
-    case "grep":
-    case "glob":
-      return typeof input.pattern === "string" && input.pattern ? permissionText("Grep", { pattern: input.pattern, ...file ? { path: file } : {} }) : permissionText(tool, {});
-  }
-  return permissionText(tool, input);
 }
 function askQuestions(input) {
   if (Array.isArray(input.questions))
@@ -23649,6 +23866,208 @@ function isDismissedAsk(message) {
   const m = message;
   return m?.role === "toolResult" && m.toolName === "ask" && Array.isArray(m.content) && askOutcome({ content: m.content, isError: m.isError === true, details: m.details })?.kind === "dismissed";
 }
+
+// src/tool-words.ts
+function serverToolIn(listed, name) {
+  const known = (Array.isArray(listed) ? listed : []).find((tool) => tool?.name === name);
+  const { mcpServerName: server, mcpToolName: tool } = known ?? {};
+  return typeof server === "string" && typeof tool === "string" ? { server, tool } : null;
+}
+function scriptPaths(script) {
+  const pathsOf = (header) => [...new Set([...script.matchAll(header)].map((match) => match[1]))];
+  const headed = [/^\[(.+)#[0-9a-f]{4}\]\s*$/gim, /^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm, /^# (\S.*)$/gm];
+  return (headed.map(pathsOf).find((paths) => paths.length > 0) ?? []).filter((path) => path !== undefined);
+}
+var pathOf = ({ raw }) => raw("path") || raw("file_path");
+function editFiles(input) {
+  const path = pathOf(input);
+  return filesAction("edit", path ? [path] : scriptPaths(input.raw("input")));
+}
+var asClaudeTool = (tool, input) => claudeToolAction(tool, input).does;
+function writePath(input) {
+  const [, scheme, place = ""] = /^([a-z]+):\/\/(.*)$/i.exec(pathOf(input)) ?? [];
+  switch (scheme) {
+    case "proc":
+      return place.endsWith("/kill") ? "stop one of its background tasks" : "control one of its background tasks";
+    case "agent":
+      return "send a message to another agent";
+    case "cfg":
+      return "change its settings";
+    case "conflict":
+      return "resolve a merge conflict";
+    case "ssh":
+      return `${filesAction("write", [place])} on ${place.split("/")[0]}`;
+  }
+  return filesAction("write", [pathOf(input)]);
+}
+function readPath(input) {
+  const path = pathOf(input);
+  return siteOf(path) ? asClaudeTool("WebFetch", { url: path }) : filesAction("read", [path]);
+}
+var findFiles = (input) => asClaudeTool("Glob", input.raw("pattern") ? { pattern: input.raw("pattern"), path: pathOf(input) } : { pattern: pathOf(input) });
+var numbered2 = (thing, number) => number ? `${thing} ${number}` : `a ${thing}`;
+var CODE_HOST_READS = [
+  "repo_view",
+  "file_read",
+  "issue_view",
+  "mr_discussions",
+  "pipeline_list",
+  "pipeline_view",
+  "pipeline_watch",
+  "job_log",
+  "run_watch"
+];
+var CODE_HOST_SEARCHES = [
+  "search_issues",
+  "search_prs",
+  "search_mrs",
+  "search_code",
+  "search_commits",
+  "search_repos",
+  "search_projects"
+];
+function codeHostWords(site, request) {
+  return ({ raw, text }) => {
+    const op = raw("op");
+    const shown = numbered2(request, raw("pr") || raw("mr"));
+    const repo = text("repo") ? ` in ${text("repo")}` : "";
+    switch (op.replace(/^[mp]r_/, "request_")) {
+      case "request_create":
+        return `open a ${request} on ${site}${raw("title") ? `: ${text("title")}` : repo}`;
+      case "request_update":
+        return `change ${shown} on ${site}`;
+      case "request_checkout":
+        return `put ${shown} in a separate copy of the project`;
+      case "request_push":
+        return `push its changes to ${shown} on ${site}`;
+      case "request_note":
+        return `comment on ${shown} on ${site}`;
+      case "request_discussion_resolve":
+        return `resolve a comment on ${shown} on ${site}`;
+      case "job_retry":
+        return `run ${text("job") ? `the job ${text("job")}` : "a job"} again on ${site}`;
+      case "ci_lint":
+        return `check the project's CI setup on ${site}`;
+    }
+    if (CODE_HOST_SEARCHES.includes(op))
+      return `search ${site}${raw("query") ? ` for ${quoted(raw("query"))}` : ""}`;
+    if (CODE_HOST_READS.includes(op))
+      return text("repo") ? `read ${text("repo")} on ${site}` : `read from ${site}`;
+    return namingOperation(`use ${site}`, op);
+  };
+}
+var CODE_LOOKUPS = [
+  "diagnostics",
+  "definition",
+  "references",
+  "hover",
+  "symbols",
+  "type_definition",
+  "implementation",
+  "status",
+  "capabilities"
+];
+function codeServer({ raw, file, is, text }) {
+  const name = quoted(raw("symbol") || "a name");
+  const lookUp = () => asClaudeTool("LSP", { filePath: raw("file") });
+  switch (raw("action")) {
+    case "rename":
+      return text("new_name") ? `rename ${name} to ${quoted(raw("new_name"))} in the code` : "rename something in the code";
+    case "rename_file":
+      return file("file") ? `rename ${file("file")}` : "rename a file";
+    case "code_actions":
+      if (!is("apply"))
+        return lookUp();
+      return file("file") ? `apply a suggested fix to ${file("file")}` : "apply a suggested fix";
+    case "reload":
+      return "restart its code lookup tool";
+    case "request":
+      return "send a command to its code lookup tool";
+  }
+  return CODE_LOOKUPS.includes(raw("action")) ? lookUp() : namingOperation(CODE_LOOKUP, raw("action"));
+}
+var DEBUG_STARTS = ["launch", "attach"];
+function debug({ raw, file }) {
+  if (raw("action") === "evaluate" && raw("expression"))
+    return codeAction(raw("expression"), "run code in the program it is debugging");
+  if (DEBUG_STARTS.includes(raw("action")) && file("program"))
+    return `debug the program ${file("program")}`;
+  return "debug a program";
+}
+var SECURITY_SCANS = {
+  preflight: "plan a scan of the project for security problems",
+  start: "scan the project for security problems",
+  status: "check on a security scan",
+  cancel: "stop a security scan",
+  validate: "save whether a security problem it found is real",
+  cloud_scans: "list your security scans in the cloud",
+  cloud_start: "scan a repository for security problems in the cloud",
+  cloud_status: "check on a security scan in the cloud",
+  cloud_pull: "copy what a security scan in the cloud found to this computer"
+};
+var MEMORY_EDITS = {
+  update: "change something in its memory",
+  forget: "remove something from its memory",
+  invalidate: "remove something from its memory"
+};
+var SKILL_VERBS = { create: "create", update: "change", delete: "delete" };
+var OMP_TOOLS = {
+  bash: ({ raw }) => claudeToolAction("Bash", { command: raw("command"), description: raw("description") }),
+  edit: editFiles,
+  write: writePath,
+  read: readPath,
+  grep: (input) => asClaudeTool("Grep", { pattern: input.raw("pattern"), path: pathOf(input) }),
+  glob: findFiles,
+  find: ({ raw }) => raw("query") ? `search the project for ${quoted(raw("query"))}` : "search the project",
+  ast_grep: ({ raw, text }) => asClaudeTool("Grep", { pattern: raw("pat"), path: text("path") }),
+  ast_edit: ({ list }) => filesAction("edit", list("paths")),
+  lsp: codeServer,
+  eval: ({ raw }) => codeAction(raw("code"), describedAction(raw("title")) || "run a script"),
+  debug,
+  github: codeHostWords("GitHub", "pull request"),
+  gitlab: codeHostWords("GitLab", "merge request"),
+  task: ({ raw, list }) => list("tasks").length > 1 ? `start ${list("tasks").length} helper agents` : asClaudeTool("Agent", { description: raw("name") }),
+  ask: "ask you a question",
+  goal: "update its goal",
+  think: "think before it goes on",
+  yield: "hand back what it found",
+  video_read: "watch a video",
+  web_search: ({ raw }) => asClaudeTool("WebSearch", { query: raw("query") }),
+  todo: "update its task list",
+  wait: "wait for its background work",
+  checkpoint: "mark a point in its conversation it can go back to",
+  rewind: "go back to an earlier point in its conversation",
+  context_notes: "save notes for later in this session",
+  new_context: "carry on from its notes instead of its whole conversation",
+  security_scan: ({ raw }) => SECURITY_SCANS[raw("action")] ?? namingOperation("use its security scan tool", raw("action")),
+  retain: "save something to its memory",
+  learn: ({ object }) => {
+    const skill = toolInput(object("skill")).text("name");
+    return `save something to its memory${skill ? ` and write the ${skill} skill` : ""}`;
+  },
+  recall: "search its memory",
+  reflect: "search its memory",
+  memory_edit: ({ raw }) => MEMORY_EDITS[raw("op")] ?? "change or remove something in its memory",
+  manage_skill: ({ raw, text }) => `${SKILL_VERBS[raw("action")] ?? "change or delete"} ${text("name") ? `the ${text("name")} skill` : "a skill"}`,
+  generate_image: "make an image",
+  tts: "make a recording of spoken text",
+  report_tool_issue: "report a problem with one of its tools to the makers of omp",
+  vibe_spawn: "start another coding agent",
+  vibe_send: "send a message to another coding agent",
+  vibe_wait: "wait for another coding agent",
+  vibe_kill: "stop another coding agent",
+  vibe_list: "list its other coding agents"
+};
+function actionOf2(tool, input, serverTool) {
+  if (serverTool)
+    return serverToolAction(serverTool.server, serverTool.tool);
+  const words = Object.hasOwn(OMP_TOOLS, tool) ? OMP_TOOLS[tool] : undefined;
+  if (words === undefined)
+    return claudeToolAction(tool.replace(/^mcp__/, ""), input);
+  const action = typeof words === "string" ? words : words(toolInput(input));
+  return typeof action === "string" ? { does: action } : action;
+}
+var ompAsk = (tool, input, serverTool = null) => permissionAsk(OMP2.agent, actionOf2(tool, input, serverTool));
 
 // src/host-context.ts
 function isUnattended(ctx) {
@@ -23892,9 +24311,10 @@ function activityHandlers(context, sessions) {
       return;
     const id = sessionIdOf2(ctx);
     const call = runningCalls.get(event.toolCallId);
-    const text = permissionOf(event.toolName, call?.tool === event.toolName ? call.input : {});
+    const input = call?.tool === event.toolName ? call.input : {};
+    const ask = ompAsk(event.toolName, input, context.serverToolOf(event.toolName));
     const open = context.openDialogs.get(id) ?? [];
-    context.openDialogs.set(id, [...open, { kind: "permission", text, key: event.toolCallId }]);
+    context.openDialogs.set(id, [...open, { kind: "permission", ...ask, key: event.toolCallId }]);
     if (open.length === 0)
       notifyChanged(id);
   };
@@ -23996,6 +24416,11 @@ function presentedSession(session) {
 }
 
 // ../core/remote/herdr-envelope.ts
+var publishedDialog = (dialog) => dialog ? {
+  openDialog: dialog.kind,
+  openDialogText: dialog.text,
+  ...dialog.command ? { openDialogCommand: dialog.command } : {}
+} : {};
 function herdrEnvelope(source, session, isTrimmed = false) {
   const shared = presentedSession(session);
   const { lastHerdrPress } = session;
@@ -24660,7 +25085,7 @@ function localPressDrainer(files, owns, apply, record, settled, log, now = Date.
 }
 
 // ../node-host/press-files.ts
-import { watch } from "fs";
+import { watch as watch2 } from "fs";
 import { lstat, mkdir as mkdir2, readdir as readdir4, readFile as readFile6, rename as rename3, rm as rm2, stat as stat6, writeFile as writeFile3 } from "fs/promises";
 import { dirname as dirname2 } from "path";
 var pressFiles = {
@@ -24708,7 +25133,7 @@ function watchedPresses(folder, isRecursive, isPrivate, log) {
     (isPrivate ? ensurePrivateDir(folder) : mkdir2(folder, { recursive: true })).then(() => {
       if (isStopped)
         return;
-      watcher = watch(folder, { recursive: isRecursive }, changed);
+      watcher = watch2(folder, { recursive: isRecursive }, changed);
       watcher.on("error", (err) => log(`Presses not watched: ${message4(err)}`));
       wake();
       startRead = setTimeout(wake, WATCH_START_MS);
@@ -25389,7 +25814,7 @@ function sessionCalls(context) {
         projectFolder: memory.shownCwd?.(),
         isFetchingPrs: prFetches.isFetching(id),
         isNotTakingPresses: isNotTakingPresses(context.presses.herdrReadAt(), now),
-        ...openDialog && { openDialog: openDialog.kind, openDialogText: openDialog.text },
+        ...publishedDialog(openDialog),
         version,
         isNextBuild: deps.isNextBuild
       }, s, context.logHerdr);
@@ -25419,7 +25844,7 @@ function sessionCalls(context) {
       agent: OMP2.agent,
       projectFolder: memory.shownCwd?.() ?? null,
       remoteActions: RESUMING_REMOTE_ACTIONS,
-      openDialog: dialog ? { kind: dialog.kind, text: dialog.text } : null,
+      openDialog: dialog ?? null,
       env: process.env
     };
     const view = sessionView(s, now, deps.settleWindowMs);
@@ -26308,6 +26733,7 @@ function createInbox(pi, deps = defaultDeps) {
     },
     sendToAgent,
     askFor,
+    serverToolOf: (name) => serverToolIn(pi.getAllTools?.(), name),
     dropTools,
     showBand,
     inboxModelOf,
