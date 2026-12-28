@@ -4208,18 +4208,18 @@ async function readDelegateSession(target2, run2) {
   const listed = await terminalList(run2, target2.hc, target2.terminal);
   const own = listed?.find((t) => t.address === target2.terminal);
   if (!listed || !own) return DELEGATE_UNREAD;
-  const claims = parentClaims(own);
+  const { herdr, ...labelled } = parentClaims(own);
+  const starter = parentClaims(listed.find((t) => t.address === herdr));
+  const isStartedByDomain = labelled.domain !== null && starter.role === "coordinator" && starter.domain === labelled.domain;
+  const claims = { ...labelled, herdr: isStartedByDomain ? herdr : null };
   if (!isDelegateClaims(claims)) return null;
-  const refs = [...claims.labels.flatMap((ref) => addressesOf(ref, null, claims.herdr)), claims.herdr];
-  const unlisted = [
-    ...new Set(
-      refs.filter((ref) => ref?.includes("/") === true && !listed.some((t) => t.address === ref))
-    )
-  ];
+  const refs = claims.labels.flatMap((ref) => addressesOf(ref, null, herdr));
+  const unlisted = [...new Set(refs.filter((ref) => ref.includes("/") && !listed.some((t) => t.address === ref)))];
   const reads = await Promise.all(unlisted.map(async (ref) => ({ ref, runs: await runsSession(run2, target2.hc, ref) })));
   const running = new Set(reads.filter((r) => r.runs === true).map((r) => r.ref));
-  const parent = parentsIn(listed, target2.terminal, running)(own);
-  if (parent !== null) return { parent };
+  const parent = parentsIn(listed, target2.terminal, running)(own, claims);
+  const brief = textOf(own.labels["fleet.brief"])?.replace(new RegExp("\\p{Cc}+", "gu"), " ");
+  if (parent !== null) return brief ? { parent, brief } : { parent };
   return reads.some((r) => r.runs === null) ? DELEGATE_UNREAD : null;
 }
 async function runsSession(run2, hcs, address) {
@@ -4239,6 +4239,9 @@ async function runsSession(run2, hcs, address) {
 function machineOfAddress(address) {
   const slash = address.indexOf("/");
   return slash > 0 ? address.slice(0, slash) : "local";
+}
+function textOf(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 // ../core/domain/permission-text.ts
@@ -11856,7 +11859,7 @@ function resolveDelegateReader(source) {
 }
 
 // ../core/remote/asks-below.ts
-var textOf = (value) => typeof value === "string" && value.trim() ? value.trim() : null;
+var textOf2 = (value) => typeof value === "string" && value.trim() ? value.trim() : null;
 function terminalsBelow(listed, own) {
   const parentOf2 = parentsIn(listed, own);
   const below = [];
@@ -11883,10 +11886,10 @@ async function runningOnly(read, files2) {
 }
 function tabOf(t, address) {
   return herdrSessionTitle({
-    explicitTitle: textOf(t.labels["inbox.title"]),
-    where: textOf(t.labels.where),
-    title: textOf(t.title),
-    name: textOf(t.name),
+    explicitTitle: textOf2(t.labels["inbox.title"]),
+    where: textOf2(t.labels.where),
+    title: textOf2(t.title),
+    name: textOf2(t.name),
     fallback: address
   });
 }
@@ -11899,7 +11902,7 @@ async function asksBelow(target2, run2, files2, stateFolder) {
   const names2 = await files2.list(folder);
   const asks = await Promise.all(
     below.map(async (t) => {
-      const sessionId = textOf(t.labels[SESSION_LABEL]);
+      const sessionId = textOf2(t.labels[SESSION_LABEL]);
       if (sessionId === null || !isSessionFile(`${sessionId}.json`)) return [];
       const ending = `-${sessionFile(sessionId)}`;
       const read = await Promise.all(
@@ -12031,11 +12034,11 @@ function isExecMeta(meta) {
 }
 var isText = (v) => typeof v === "string";
 var record = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
-var textOf2 = (v) => isText(v) ? v : "";
-var contentText = (content) => (Array.isArray(content) ? content : []).map((part) => textOf2(record(part).text)).filter(Boolean).join("\n").trim();
+var textOf3 = (v) => isText(v) ? v : "";
+var contentText = (content) => (Array.isArray(content) ? content : []).map((part) => textOf3(record(part).text)).filter(Boolean).join("\n").trim();
 var jsonRecord = (raw) => {
   try {
-    return record(JSON.parse(textOf2(raw)));
+    return record(JSON.parse(textOf3(raw)));
   } catch {
     return {};
   }
@@ -12073,7 +12076,7 @@ function callCommand(p) {
 var literalValue = (literal) => {
   if (literal === void 0) return null;
   try {
-    return textOf2(JSON.parse(literal));
+    return textOf3(JSON.parse(literal));
   } catch {
     return null;
   }
@@ -12098,10 +12101,10 @@ var shellLines = (command) => {
 };
 var editLines = (patch, cwd) => patchFiles(patch).map((file) => `edited ${resolve2(cwd || "/", file)}`);
 function callLines(p, hasCommandRows2, cwd) {
-  const name = textOf2(p.name);
+  const name = textOf3(p.name);
   if (p.type === "local_shell_call") return hasCommandRows2 ? [] : shellLines(callCommand(p));
   if (p.type === "custom_tool_call" && name === "exec") {
-    const input = textOf2(p.input);
+    const input = textOf3(p.input);
     const patch = literalValue(PATCH_ARGUMENT.exec(input)?.[1]);
     const command = scriptCommand(input);
     return [...patch ? editLines(patch, cwd) : [], ...command && !hasCommandRows2 ? shellLines(command) : []];
@@ -12109,12 +12112,12 @@ function callLines(p, hasCommandRows2, cwd) {
   if (p.type !== "function_call") return [];
   if (SHELL_CALLS.has(name)) return hasCommandRows2 ? [] : shellLines(callCommand(p));
   const args = jsonRecord(p.arguments);
-  if (name === "apply_patch") return editLines(textOf2(args.input ?? args.patch ?? args.command), cwd);
+  if (name === "apply_patch") return editLines(textOf3(args.input ?? args.patch ?? args.command), cwd);
   if (name === "spawn_agent") {
-    const line2 = toolActivity("Agent", { description: textOf2(args.task_name) });
+    const line2 = toolActivity("Agent", { description: textOf3(args.task_name) });
     return line2 ? [line2] : [];
   }
-  const line = toolActivity(textOf2(p.namespace).startsWith("mcp__") ? textOf2(p.namespace) + name : name, {});
+  const line = toolActivity(textOf3(p.namespace).startsWith("mcp__") ? textOf3(p.namespace) + name : name, {});
   return line ? [line] : [];
 }
 
@@ -12141,7 +12144,7 @@ function declinedScriptCommand(script, error) {
   return unrecorded.length === 1 ? unrecorded[0] ?? "" : "";
 }
 function scriptError(output) {
-  const parts = Array.isArray(output) ? output.map((part) => textOf2(record(part).text)) : [];
+  const parts = Array.isArray(output) ? output.map((part) => textOf3(record(part).text)) : [];
   const isFailed = parts.length > 1 && parts[0]?.startsWith(SCRIPT_FAILED) === true;
   const last = isFailed ? parts.at(-1) ?? "" : "";
   const prefix = SCRIPT_ERROR.exec(last)?.[0];
@@ -12181,17 +12184,17 @@ function unranCalls(rows) {
         noteCommand(command, !isDeclined);
         scripts.forEach((script) => (isDeclined ? script.declined : script.recorded).add(command));
       } else if (item.type === "FileChange") note(editedLines(item.changes), !isDeclined);
-      else if (item.type === "McpToolCall") note(toolLines(`mcp__${textOf2(item.server)}__${textOf2(item.tool)}`), true);
+      else if (item.type === "McpToolCall") note(toolLines(`mcp__${textOf3(item.server)}__${textOf3(item.tool)}`), true);
       continue;
     }
     if (row.type !== "response_item") continue;
-    const callId = textOf2(p.call_id);
+    const callId = textOf3(p.call_id);
     let block = { commands: [], lines: [] };
     const isScript = p.type === "custom_tool_call" && p.name === "exec";
     if (p.type === "function_call" || p.type === "local_shell_call" || p.type === "custom_tool_call") {
       if (openCalls.size > 0) scripts.forEach((script) => script.isShared = true);
       if (isScript) {
-        const commands = scriptCommands(textOf2(p.input));
+        const commands = scriptCommands(textOf3(p.input));
         scripts.set(callId, { commands, recorded: /* @__PURE__ */ new Set(), declined: /* @__PURE__ */ new Set(), isShared: openCalls.size > 0 });
       }
       const command = isScript ? "" : callCommand(p);
@@ -12249,8 +12252,8 @@ var TURN_EVENT_KINDS = /* @__PURE__ */ new Map([
 ]);
 function turnEventOfRow(row) {
   const p = record(row.payload);
-  const kind = row.type === "event_msg" ? TURN_EVENT_KINDS.get(textOf2(p.type)) : void 0;
-  return kind === void 0 ? null : { id: textOf2(p.turn_id) || textOf2(record(p.turn_attribution).turn_id), kind };
+  const kind = row.type === "event_msg" ? TURN_EVENT_KINDS.get(textOf3(p.type)) : void 0;
+  return kind === void 0 ? null : { id: textOf3(p.turn_id) || textOf3(record(p.turn_attribution).turn_id), kind };
 }
 function turnEventOf(line) {
   if (!line.includes('"task_') && !line.includes('"turn_aborted"')) return null;
@@ -12260,7 +12263,7 @@ function turnEventOf(line) {
     return null;
   }
 }
-var isItem = (row, ...kinds) => row.type === "event_msg" && record(row.payload).type === "item_completed" && kinds.includes(textOf2(record(record(row.payload).item).type));
+var isItem = (row, ...kinds) => row.type === "event_msg" && record(row.payload).type === "item_completed" && kinds.includes(textOf3(record(record(row.payload).item).type));
 function recordDialogAnswers(answers, row) {
   const p = record(row.payload);
   let text3;
@@ -12303,7 +12306,7 @@ function turnsOf(rows, cwd, answers, isInterrupted) {
         turns.push({ role: "agent", text: contentText(p.content), activity: [] });
       else if (p.type === "function_call" && p.name === DIALOG_TOOL) {
         const questions = dialogQuestions(jsonRecord(p.arguments).questions);
-        const callId = textOf2(p.call_id);
+        const callId = textOf3(p.call_id);
         act(dialogLines({ questions, answers: (callId === "" ? void 0 : answers.get(callId)) ?? {} }, isInterrupted));
       } else act(callLines(p, hasCommandRows2, cwd));
     }

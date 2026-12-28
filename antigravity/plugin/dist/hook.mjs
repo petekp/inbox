@@ -2152,7 +2152,8 @@ function delegateRoute(delegate) {
 }
 var DELEGATE_LINE_START = "This is a delegate session:";
 function delegateLine(delegate) {
-  return `${DELEGATE_LINE_START} record only findings, and send questions and tasks to ${delegateRoute(delegate)}. When that session relays the user's answer to an open item, close the item with that answer.`;
+  const [route, parent] = delegate.brief ? [`put questions and tasks where your brief, ${delegate.brief}, says`, "the session that started this one"] : [`send questions and tasks to ${delegateRoute(delegate)}`, "that session"];
+  return `${DELEGATE_LINE_START} record only findings, and ${route}. When ${parent} relays the user's answer to an open item, close the item with that answer.`;
 }
 function inboxText(host, ledger, isOpen2, delegate = null) {
   return [
@@ -3051,18 +3052,18 @@ async function readDelegateSession(target, run2) {
   const listed = await terminalList(run2, target.hc, target.terminal);
   const own = listed?.find((t) => t.address === target.terminal);
   if (!listed || !own) return DELEGATE_UNREAD;
-  const claims = parentClaims(own);
+  const { herdr, ...labelled } = parentClaims(own);
+  const starter = parentClaims(listed.find((t) => t.address === herdr));
+  const isStartedByDomain = labelled.domain !== null && starter.role === "coordinator" && starter.domain === labelled.domain;
+  const claims = { ...labelled, herdr: isStartedByDomain ? herdr : null };
   if (!isDelegateClaims(claims)) return null;
-  const refs = [...claims.labels.flatMap((ref) => addressesOf(ref, null, claims.herdr)), claims.herdr];
-  const unlisted = [
-    ...new Set(
-      refs.filter((ref) => ref?.includes("/") === true && !listed.some((t) => t.address === ref))
-    )
-  ];
+  const refs = claims.labels.flatMap((ref) => addressesOf(ref, null, herdr));
+  const unlisted = [...new Set(refs.filter((ref) => ref.includes("/") && !listed.some((t) => t.address === ref)))];
   const reads = await Promise.all(unlisted.map(async (ref) => ({ ref, runs: await runsSession(run2, target.hc, ref) })));
   const running = new Set(reads.filter((r) => r.runs === true).map((r) => r.ref));
-  const parent = parentsIn(listed, target.terminal, running)(own);
-  if (parent !== null) return { parent };
+  const parent = parentsIn(listed, target.terminal, running)(own, claims);
+  const brief = textOf(own.labels["fleet.brief"])?.replace(new RegExp("\\p{Cc}+", "gu"), " ");
+  if (parent !== null) return brief ? { parent, brief } : { parent };
   return reads.some((r) => r.runs === null) ? DELEGATE_UNREAD : null;
 }
 async function runsSession(run2, hcs, address) {

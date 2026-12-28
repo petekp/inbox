@@ -3856,18 +3856,18 @@ async function readDelegateSession(target2, run2) {
   const listed = await terminalList(run2, target2.hc, target2.terminal);
   const own = listed?.find((t) => t.address === target2.terminal);
   if (!listed || !own) return DELEGATE_UNREAD;
-  const claims = parentClaims(own);
+  const { herdr, ...labelled } = parentClaims(own);
+  const starter = parentClaims(listed.find((t) => t.address === herdr));
+  const isStartedByDomain = labelled.domain !== null && starter.role === "coordinator" && starter.domain === labelled.domain;
+  const claims = { ...labelled, herdr: isStartedByDomain ? herdr : null };
   if (!isDelegateClaims(claims)) return null;
-  const refs = [...claims.labels.flatMap((ref) => addressesOf(ref, null, claims.herdr)), claims.herdr];
-  const unlisted = [
-    ...new Set(
-      refs.filter((ref) => ref?.includes("/") === true && !listed.some((t) => t.address === ref))
-    )
-  ];
+  const refs = claims.labels.flatMap((ref) => addressesOf(ref, null, herdr));
+  const unlisted = [...new Set(refs.filter((ref) => ref.includes("/") && !listed.some((t) => t.address === ref)))];
   const reads = await Promise.all(unlisted.map(async (ref) => ({ ref, runs: await runsSession(run2, target2.hc, ref) })));
   const running = new Set(reads.filter((r) => r.runs === true).map((r) => r.ref));
-  const parent = parentsIn(listed, target2.terminal, running)(own);
-  if (parent !== null) return { parent };
+  const parent = parentsIn(listed, target2.terminal, running)(own, claims);
+  const brief = textOf(own.labels["fleet.brief"])?.replace(new RegExp("\\p{Cc}+", "gu"), " ");
+  if (parent !== null) return brief ? { parent, brief } : { parent };
   return reads.some((r) => r.runs === null) ? DELEGATE_UNREAD : null;
 }
 async function runsSession(run2, hcs, address) {
@@ -3887,6 +3887,9 @@ async function runsSession(run2, hcs, address) {
 function machineOfAddress(address) {
   const slash = address.indexOf("/");
   return slash > 0 ? address.slice(0, slash) : "local";
+}
+function textOf(value) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 // ../core/domain/preconditions.ts
@@ -4800,7 +4803,7 @@ function resolveDelegateReader(source) {
 }
 
 // ../core/remote/asks-below.ts
-var textOf = (value) => typeof value === "string" && value.trim() ? value.trim() : null;
+var textOf2 = (value) => typeof value === "string" && value.trim() ? value.trim() : null;
 function terminalsBelow(listed, own) {
   const parentOf2 = parentsIn(listed, own);
   const below = [];
@@ -4827,10 +4830,10 @@ async function runningOnly(read, files2) {
 }
 function tabOf(t, address) {
   return herdrSessionTitle({
-    explicitTitle: textOf(t.labels["inbox.title"]),
-    where: textOf(t.labels.where),
-    title: textOf(t.title),
-    name: textOf(t.name),
+    explicitTitle: textOf2(t.labels["inbox.title"]),
+    where: textOf2(t.labels.where),
+    title: textOf2(t.title),
+    name: textOf2(t.name),
     fallback: address
   });
 }
@@ -4843,7 +4846,7 @@ async function asksBelow(target2, run2, files2, stateFolder) {
   const names2 = await files2.list(folder);
   const asks = await Promise.all(
     below.map(async (t) => {
-      const sessionId = textOf(t.labels[SESSION_LABEL]);
+      const sessionId = textOf2(t.labels[SESSION_LABEL]);
       if (sessionId === null || !isSessionFile(`${sessionId}.json`)) return [];
       const ending = `-${sessionFile(sessionId)}`;
       const read = await Promise.all(
