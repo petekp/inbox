@@ -1,7 +1,19 @@
+use Viewport from "./model.contract"
 use scrollFadeTop, scrollFadeBottom, fadeIn from "./motion.contract"
 
 // The blank space above a list's first row.
 fn listStart(): number = 4
+
+// How far the system's bottom bar covers the list. The keyboard shortens the page from the bottom, where the bar is.
+fn bottomBarHeight(viewport: Viewport): string = `max(0px, calc(var(--exact-safe-area-inset-bottom) - ${viewport.keyboardHeight}px))`
+
+// The part of the page no system bar covers, for which rows show.
+component ClearArea
+  props
+    areaId: string
+  resource viewport = exactViewport() as shape Viewport
+  view
+    view id=areaId position="absolute" left=0 width=1 top="var(--exact-safe-area-inset-top)" bottom=bottomBarHeight(viewport) pointer-events="none" aria-hidden=true
 
 // The list's fade into the page at one edge. It has the page's color, so it shows only where a row is under it.
 // A list ends in a space as tall as the bottom fade, which leaves the last row clear once no more rows follow.
@@ -12,12 +24,13 @@ component ScrollFade
   props
     edge: string
     isUnderBar: bool
+  resource viewport = exactViewport() as shape Viewport
   view
     if edge == "bottom"
-      view position=(isUnderBar ? "absolute" : "relative") bottom=(isUnderBar ? "var(--exact-safe-area-inset-bottom)" : "0px") left=0 right=0 height=0 z-index=1 pointer-events="none"
+      view position=(isUnderBar ? "absolute" : "relative") bottom=(isUnderBar ? bottomBarHeight(viewport) : "0px") left=0 right=0 height=0 z-index=1 pointer-events="none"
         view position="absolute" bottom=0 left=0 right=0 height=scrollFadeBottom() background-image="linear-gradient(to top, surface.bg, transparent)" testId="fade-bottom"
         if isUnderBar
-          view position="absolute" top=0 left=0 right=0 height="var(--exact-safe-area-inset-bottom)" background-color="surface.bg"
+          view position="absolute" top=0 left=0 right=0 height=bottomBarHeight(viewport) background-color="surface.bg"
     else if isUnderBar
       view position="absolute" top=0 left=0 right=0 height=`calc(var(--exact-safe-area-inset-top) - ${scrollFadeTop() - listStart()}px)` background-color="surface.bg" z-index=1 pointer-events="none"
         view position="absolute" top="100%" left=0 right=0 height=scrollFadeTop() background-image="linear-gradient(to bottom, surface.bg, transparent)" testId="fade-top"

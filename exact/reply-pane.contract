@@ -1,4 +1,4 @@
-use quietLabelInk, rowExit, rowLayout, textPillInset from "./motion.contract"
+use quietLabelInk, rowExit, rowLayout, scrollFadeBottom, textPillInset from "./motion.contract"
 use ButtonLabel from "./action-button.contract"
 use PressGuard from "./press-guard.contract"
 use Page, Viewport, replyFieldId from "./model.contract"
@@ -25,6 +25,8 @@ component ReplyPane
   resource page = exactPage() as shape Page
   // Safari on iPhone zooms the page to a field whose text is under 16px, which leaves Send and Discard off screen.
   derive fieldSize = page.navigationType != "" and viewport.pointer == "coarse" ? "16px" : "inherit"
+  // On iPhone, Exact scrolls this section to 8 points above the keyboard, where the list's fade would cover Send.
+  derive fadeRoom = page.navigationType == "" ? scrollFadeBottom() - 8 : 0
   action typedKey(k: string, event: KeyboardEvent)
     if not event.isComposing and k == "Escape"
       onCancel()
@@ -36,7 +38,7 @@ component ReplyPane
       preventDefault()
     stopPropagation()
   view
-    section id=`reply-pane-${detached ? "apart" : "row"}-${tab}` display="flex" flex-direction="column" gap=8 padding=(detached ? "6px 16px 12px 40px" : "0") -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced)
+    section id=`reply-pane-${detached ? "apart" : "row"}-${tab}` display="flex" flex-direction="column" gap=8 padding=(detached ? `6px 16px ${12 + fadeRoom}px 40px` : `0 0 ${fadeRoom}px 0`) margin-bottom=-fadeRoom -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced)
       if title != ""
         text title font-weight=600 color="ink.primary"
       PressGuard(answer=false)
