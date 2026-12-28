@@ -13,7 +13,7 @@ Inbox provides immediately apparent relief here by giving your agent an organize
 
 ## How it works
 
-https://github.com/user-attachments/assets/44672164-e88c-4c9a-97a4-56b87d38ab69
+https://github.com/user-attachments/assets/3f23d2c2-12da-4a89-8694-bc8b692efc77
 
 Each conversation has its own inbox. Your agent keeps it up to date as
 it works. Inbox also checks each reply for questions you might have missed.
