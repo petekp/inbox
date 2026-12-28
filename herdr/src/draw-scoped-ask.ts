@@ -90,10 +90,11 @@ function stopLineOf(row: ScopedAskRow): RowBlock['feedback'] {
 
 /**
  * An ask's row as the Asks tab, the Status tree and All draw it: selecting it opens its command, its context, its
- * answers, each with its note, the session it came from and its buttons, and pressing it again collapses it. `context`
- * is that session's goal, which the Status tree leaves to the session the row hangs under. A row in a card on All has `card`. Closed, it
- * says where it came from under its title, in `source`. Open, it says so on its "From" line, unless the card names its
- * session (`isOwn`). A `source` that names no session (`isPlainSource`) stays under the title while the row is open.
+ * answers, each with its note, the session it came from and its buttons, and pressing it again collapses it.
+ * `context` is that session's goal, which the Status tree leaves to the session the row hangs under. A row in a card
+ * on All has `card`. Closed, it says where it came from under its title, in `source`. Open, it says so on its "From"
+ * line, unless the card names its session (`isOwn`). A `source` that names no session (`isPlainSource`) stays under
+ * the title while the row is open.
  */
 export function askRowBlock(
   row: ScopedAskRow,

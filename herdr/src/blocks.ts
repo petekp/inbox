@@ -14,6 +14,7 @@ import type { ShownTab } from '../../core/view/tabs'
 import type { RowFrom } from '../../core/view/scoped-from'
 import type { Connector, RowPart } from '../../core/view/row-parts'
 import { drawnSpans } from '../../core/view/inline'
+import { withWholeFlags } from '../../core/domain/text'
 import type { CardBlock, CardEndBlock, CardMoreBlock, UnderwayBlock } from './card-block'
 import type { NoteBlock } from './note-block'
 import type { SinceBlock } from './since-block'
@@ -125,7 +126,11 @@ export function spansOf(text: string): { words?: StyledWord[] } {
 }
 
 /** The line of a row that quotes the command its agent asks to run, which holds no Markdown. */
-export const commandLine = (command: string): BodyLine => ({ part: 'command', text: command, tone: 'muted' })
+export const commandLine = (command: string): BodyLine => ({
+  part: 'command',
+  text: withWholeFlags(command),
+  tone: 'muted',
+})
 
 export type BodyLine = {
   part: BodyPart

@@ -3,6 +3,7 @@ import {
   commandAction,
   describedAction,
   filesAction,
+  namingOperation,
   otherToolAction,
   permissionAsk,
   quoted,
@@ -58,6 +59,7 @@ function watch({ raw, object }: ToolInput): string | ToolAction {
 
 const READS_CLOUD_TASKS = 'read your scheduled tasks in the cloud'
 const CLOUD_TASKS: Readonly<Record<string, string>> = {
+  '': 'read or change your scheduled tasks in the cloud',
   create: 'create a scheduled task in the cloud',
   update: 'change a scheduled task in the cloud',
   run: 'run a scheduled task in the cloud now',
@@ -68,6 +70,27 @@ const CLOUD_TASKS: Readonly<Record<string, string>> = {
   get_run_log: READS_CLOUD_TASKS,
 }
 
+const LSP_LOOKUPS = [
+  '',
+  'goToDefinition',
+  'findReferences',
+  'hover',
+  'documentSymbol',
+  'workspaceSymbol',
+  'goToImplementation',
+  'prepareCallHierarchy',
+  'incomingCalls',
+  'outgoingCalls',
+]
+
+export const CODE_LOOKUP = 'use its code lookup tool'
+
+function codeLookup({ raw, file }: ToolInput): string {
+  return LSP_LOOKUPS.includes(raw('operation'))
+    ? named('look up code in', file('filePath'), 'look up code')
+    : namingOperation(CODE_LOOKUP, raw('operation'))
+}
+
 function scheduleTask({ raw, is }: ToolInput): string {
   if (!raw('cron')) return 'schedule a task'
 
@@ -75,11 +98,12 @@ function scheduleTask({ raw, is }: ToolInput): string {
 }
 
 function artifact(input: ToolInput): string {
-  const page = quoted(input.raw('title') || input.file('file_path'))
+  const page = input.raw('title') || input.file('file_path')
   switch (input.raw('action')) {
     case '':
+      return page ? `publish ${quoted(page)} as a page on claude.ai` : 'publish or read your pages on claude.ai'
     case 'publish':
-      return page === '""' ? 'publish or read your pages on claude.ai' : `publish ${page} as a page on claude.ai`
+      return page ? `publish ${quoted(page)} as a page on claude.ai` : 'publish a page on claude.ai'
     case 'upload_asset':
       return `${filesAction('upload', [input.raw('file_path')])} to a page on claude.ai`
     case 'delete_asset':
@@ -102,7 +126,7 @@ function artifact(input: ToolInput): string {
     case 'read_asset':
       return 'read your pages on claude.ai'
     default:
-      return 'work with your pages on claude.ai'
+      return namingOperation('work with your pages on claude.ai', input.raw('action'))
   }
 }
 
@@ -120,7 +144,7 @@ const CLAUDE_TOOLS: Readonly<Record<string, Words>> = {
   LS: ({ file }) => named('list the files in', file('path'), 'list files'),
   Glob: input => searchFor(input, 'look for files', 'look for files named'),
   Grep: input => searchFor(input, 'search files', 'search files for'),
-  LSP: ({ file }) => named('look up code in', file('filePath'), 'look up code'),
+  LSP: codeLookup,
   WebFetch: fetchPage,
   WebSearch: ({ raw }) => (raw('query') ? `search the web for ${quoted(raw('query'))}` : 'search the web'),
   Skill: ({ text }) => (text('skill') ? `use the ${text('skill')} skill` : 'use a skill'),
@@ -156,12 +180,14 @@ const CLAUDE_TOOLS: Readonly<Record<string, Words>> = {
   CronDelete: 'cancel a scheduled task',
   CronList: 'list its scheduled tasks',
   ScheduleWakeup: ({ is }) => (is('stop') ? 'stop starting again by itself' : 'start again by itself later'),
-  RemoteTrigger: ({ raw }) => CLOUD_TASKS[raw('action')] ?? 'read or change your scheduled tasks in the cloud',
+  RemoteTrigger: ({ raw }) =>
+    CLOUD_TASKS[raw('action')] ?? namingOperation('work with your scheduled tasks in the cloud', raw('action')),
   Artifact: artifact,
   ArtifactCheck: 'check a page on claude.ai',
-  ArtifactComments: 'read or answer the comments on a page on claude.ai',
+  ArtifactComments: 'read or change the comments on a page on claude.ai',
   ArtifactData: 'read or change the data of a page on claude.ai',
-  Projects: 'work with your projects on claude.ai',
+  Projects: ({ raw }) =>
+    namingOperation('work with your projects on claude.ai', raw('method').replace(/^project_/, '')),
   SendToProject: ({ text }) =>
     named('send a message to your claude.ai project', text('project_name'), 'send a message to a project on claude.ai'),
   SendToProjectContext: 'read what it can send to a project on claude.ai',

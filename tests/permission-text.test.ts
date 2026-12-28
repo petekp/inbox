@@ -33,6 +33,14 @@ test('a call that does not say which of a tool’s actions it takes gets words t
   expect(titleOf('CronCreate', { cron: '0 9 * * *', prompt: 'x' })).toBe('Claude to schedule a task that repeats')
 })
 
+test('an operation nobody listed is named, and never said to read, search, list or look up', () => {
+  const call = { operation: 'purgeAll', action: 'purge_all', method: 'purge_all', filePath: '/repo/a.ts' }
+  for (const tool of ['LSP', 'RemoteTrigger', 'Artifact', 'Projects', 'ExitWorktree'])
+    expect(titleOf(tool, call)).not.toMatch(/\b(read|search|list|look up)\b/)
+  expect(titleOf('RemoteTrigger', call)).toBe('Claude to work with your scheduled tasks in the cloud: purge all')
+  expect(titleOf('LSP', { ...call, operation: 'hover' })).toBe('Claude to look up code in a.ts')
+})
+
 test('a tool the Inbox has no words for reads as its name in words, and a server’s tool names its server once', () => {
   expect(titleOf('ReviewArtifact')).toBe('Claude to use its review artifact tool')
   expect(titleOf('toString')).toBe('Claude to use its to string tool')

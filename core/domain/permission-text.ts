@@ -93,6 +93,13 @@ function wordsOfName(name: string): string[] {
     .filter(Boolean)
 }
 
+/** `does`, and in its own words an operation the Inbox has no words for: "use GitHub: pr merge". */
+export function namingOperation(does: string, operation: string): string {
+  const words = wordsOfName(operation).join(' ').toLowerCase()
+
+  return words ? `${does}: ${words}` : does
+}
+
 const isSameWord = (a: string | undefined, b: string | undefined): boolean => a?.toLowerCase() === b?.toLowerCase()
 
 /**

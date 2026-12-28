@@ -31,11 +31,11 @@ export type AskEntry = {
 }
 
 /**
- * An open question's or task's command, Holds up line and context, then what its connector leads to. The answers hang from a trunk
- * that starts under the text over them and ends at the last line of buttons under them. Answers that `answerRow` lets sit
- * side by side and that fit `width` share one branch, with the recommendation's reason under them. A task's steps and
- * results wrap, with a branch to each line. The terminal draws the trunk with box characters, and `paneDesktopCard` with
- * hairlines.
+ * An open question's or task's command, Holds up line and context, then what its connector leads to. The answers hang
+ * from a trunk that starts under the text over them and ends at the last line of buttons under them. Answers that
+ * `answerRow` lets sit side by side and that fit `width` share one branch, with the recommendation's reason under
+ * them. A task's steps and results wrap, with a branch to each line. The terminal draws the trunk with box
+ * characters, and `paneDesktopCard` with hairlines.
  */
 export function paneAskTree(
   { Box, Text, pal, space }: Pick<PaneBase, 'Box' | 'Text' | 'pal' | 'space'>,

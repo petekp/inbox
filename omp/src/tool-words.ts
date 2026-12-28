@@ -1,8 +1,9 @@
-import { claudeToolAction } from '../../core/domain/claude-tool-words'
+import { claudeToolAction, CODE_LOOKUP } from '../../core/domain/claude-tool-words'
 import {
   codeAction,
   describedAction,
   filesAction,
+  namingOperation,
   permissionAsk,
   quoted,
   serverToolAction,
@@ -84,6 +85,27 @@ const findFiles = (input: ToolInput) =>
 
 const numbered = (thing: string, number: string): string => (number ? `${thing} ${number}` : `a ${thing}`)
 
+const CODE_HOST_READS = [
+  'repo_view',
+  'file_read',
+  'issue_view',
+  'mr_discussions',
+  'pipeline_list',
+  'pipeline_view',
+  'pipeline_watch',
+  'job_log',
+  'run_watch',
+]
+const CODE_HOST_SEARCHES = [
+  'search_issues',
+  'search_prs',
+  'search_mrs',
+  'search_code',
+  'search_commits',
+  'search_repos',
+  'search_projects',
+]
+
 /** What an operation of the `github` or `gitlab` tool does. `request` is what the site calls a change under review. */
 function codeHostWords(site: string, request: string): Words {
   return ({ raw, text }) => {
@@ -105,20 +127,31 @@ function codeHostWords(site: string, request: string): Words {
         return `resolve a comment on ${shown} on ${site}`
       case 'job_retry':
         return `run ${text('job') ? `the job ${text('job')}` : 'a job'} again on ${site}`
-      case '':
-        return `use ${site}`
+      case 'ci_lint':
+        return `check the project's CI setup on ${site}`
     }
+    if (CODE_HOST_SEARCHES.includes(op)) return `search ${site}${raw('query') ? ` for ${quoted(raw('query'))}` : ''}`
+    if (CODE_HOST_READS.includes(op)) return text('repo') ? `read ${text('repo')} on ${site}` : `read from ${site}`
 
-    return op.startsWith('search_')
-      ? `search ${site}${raw('query') ? ` for ${quoted(raw('query'))}` : ''}`
-      : text('repo')
-        ? `read ${text('repo')} on ${site}`
-        : `read from ${site}`
+    return namingOperation(`use ${site}`, op)
   }
 }
 
+const CODE_LOOKUPS = [
+  'diagnostics',
+  'definition',
+  'references',
+  'hover',
+  'symbols',
+  'type_definition',
+  'implementation',
+  'status',
+  'capabilities',
+]
+
 function codeServer({ raw, file, is, text }: ToolInput): string {
   const name = quoted(raw('symbol') || 'a name')
+  const lookUp = () => asClaudeTool('LSP', { filePath: raw('file') })
   switch (raw('action')) {
     case 'rename':
       return text('new_name')
@@ -127,17 +160,16 @@ function codeServer({ raw, file, is, text }: ToolInput): string {
     case 'rename_file':
       return file('file') ? `rename ${file('file')}` : 'rename a file'
     case 'code_actions':
-      if (is('apply')) return file('file') ? `apply a suggested fix to ${file('file')}` : 'apply a suggested fix'
-      break
+      if (!is('apply')) return lookUp()
+
+      return file('file') ? `apply a suggested fix to ${file('file')}` : 'apply a suggested fix'
     case 'reload':
       return 'restart its code lookup tool'
     case 'request':
       return 'send a command to its code lookup tool'
-    case '':
-      return 'use its code lookup tool'
   }
 
-  return asClaudeTool('LSP', { filePath: raw('file') })
+  return CODE_LOOKUPS.includes(raw('action')) ? lookUp() : namingOperation(CODE_LOOKUP, raw('action'))
 }
 
 const DEBUG_STARTS = ['launch', 'attach']
@@ -148,6 +180,18 @@ function debug({ raw, file }: ToolInput): string | ToolAction {
   if (DEBUG_STARTS.includes(raw('action')) && file('program')) return `debug the program ${file('program')}`
 
   return 'debug a program'
+}
+
+const SECURITY_SCANS: Readonly<Record<string, string>> = {
+  preflight: 'plan a scan of the project for security problems',
+  start: 'scan the project for security problems',
+  status: 'check on a security scan',
+  cancel: 'stop a security scan',
+  validate: 'save whether a security problem it found is real',
+  cloud_scans: 'list your security scans in the cloud',
+  cloud_start: 'scan a repository for security problems in the cloud',
+  cloud_status: 'check on a security scan in the cloud',
+  cloud_pull: 'copy what a security scan in the cloud found to this computer',
 }
 
 const MEMORY_EDITS: Readonly<Record<string, string>> = {
@@ -191,9 +235,7 @@ const OMP_TOOLS: Readonly<Record<string, Words>> = {
   context_notes: 'save notes for later in this session',
   new_context: 'carry on from its notes instead of its whole conversation',
   security_scan: ({ raw }) =>
-    raw('action').startsWith('cloud_')
-      ? 'scan the project for security problems in the cloud'
-      : 'scan the project for security problems',
+    SECURITY_SCANS[raw('action')] ?? namingOperation('use its security scan tool', raw('action')),
   retain: 'save something to its memory',
   learn: ({ object }) => {
     const skill = toolInput(object('skill')).text('name')
@@ -204,7 +246,7 @@ const OMP_TOOLS: Readonly<Record<string, Words>> = {
   reflect: 'search its memory',
   memory_edit: ({ raw }) => MEMORY_EDITS[raw('op')] ?? 'change or remove something in its memory',
   manage_skill: ({ raw, text }) =>
-    `${SKILL_VERBS[raw('action')] ?? 'change'} ${text('name') ? `the ${text('name')} skill` : 'a skill'}`,
+    `${SKILL_VERBS[raw('action')] ?? 'change or delete'} ${text('name') ? `the ${text('name')} skill` : 'a skill'}`,
   generate_image: 'make an image',
   tts: 'make a recording of spoken text',
   report_tool_issue: 'report a problem with one of its tools to the makers of omp',

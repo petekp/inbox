@@ -203,7 +203,10 @@ test('a published open dialog draws first in the Asks tab, with where to answer 
   })
 
   expect(asking.rows[0]).toMatchObject({ id: dialogRowId(PERMISSION), title: 'Allow npm test?', buttons: [] })
-  expect(asking.rows[0]?.body.map(l => l.text)).toEqual(['npm test -- --ci', `Answer in ${AGENT}'s dialog.`])
+  expect(asking.rows[0]?.body.map(l => l.text)).toEqual([
+    'npm test -\u{2060}- -\u{2060}-\u{2060}ci',
+    `Answer in ${AGENT}'s dialog.`,
+  ])
   expect(asking.rows.slice(1).map(r => r.id)).toEqual(without.rows.map(r => r.id))
   expect(asking.tabs).toEqual(without.tabs)
   expect(screenWith({ openDialog: 'question' }).rows[0]?.title).toBe(`${AGENT} is waiting for your answer`)

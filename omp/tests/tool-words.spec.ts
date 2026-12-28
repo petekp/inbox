@@ -25,6 +25,16 @@ test('an approval says what omp wants to do, with the file, page or change it na
   expect(titleOf('video_trim')).toBe('omp to use its video trim tool')
 })
 
+test('an operation nobody listed is named, and never said to read, search, list or look up', () => {
+  const tools = ['github', 'gitlab', 'lsp', 'security_scan', 'debug', 'goal', 'memory_edit', 'manage_skill']
+  for (const tool of tools)
+    expect(titleOf(tool, { op: 'pr_merge', action: 'pr_merge', repo: 'acme/web', file: 'a.ts' })).not.toMatch(
+      /\b(read|search|list|look up)\b/,
+    )
+  expect(titleOf('github', { op: 'pr_merge', repo: 'acme/web' })).toBe('omp to use GitHub: pr merge')
+  expect(titleOf('github', { op: 'run_watch', repo: 'acme/web' })).toBe('omp to read acme/web on GitHub')
+})
+
 test('code an approval runs shows under the words for it, and a connected server’s tool names its server', () => {
   expect(ompAsk('eval', { code: 'print(1)' }, null)).toEqual({ text: 'omp to run a script', command: 'print(1)' })
   const listed = [{ name: 'mcp__linear_create_issue', mcpServerName: 'linear', mcpToolName: 'create_issue' }]
