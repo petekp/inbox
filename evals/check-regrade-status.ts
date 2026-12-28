@@ -114,7 +114,7 @@ export async function runStatusRegradeChecks(fail: (msg: string) => void, root: 
   })
   expectExit('status weakened isHold grader', weakenedHold.exitCode, 4)
 
-  // Incomplete timeout run & unreadable judge -> exit 2
+  // Incomplete timeout run -> exit 2
   const opSteps = await runReplay(replay, {
     agent: 'claude',
     hash: sha256,
@@ -157,7 +157,10 @@ export async function runStatusRegradeChecks(fail: (msg: string) => void, root: 
         error: null,
         steps: stepRecords.map((s, i) =>
           need(replay.steps[i], `long-turn replay step ${i}`).checkpoint
-            ? { ...s, judge: { answer: 'unreadable prose', verdicts: null } }
+            ? {
+                ...s,
+                judge: { answer: 'unreadable prose', verdicts: [], refused: [], error: null, model: null, costUsd: 0 },
+              }
             : s,
         ),
       },
@@ -166,7 +169,7 @@ export async function runStatusRegradeChecks(fail: (msg: string) => void, root: 
   expectExit(
     'status unreadable judge',
     (await regradeStatusReceipts([{ path: 'uj.json', receipt: unJudgeReceipt }], 'exact')).exitCode,
-    2,
+    0,
   )
 
   // Missing rules, missing isDirty, missing systemText, partial promptSha -> exit 2

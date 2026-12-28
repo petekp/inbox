@@ -2,29 +2,21 @@
 
 The examples come from one invented session. It adds two-factor sign-in to a web app. Its pieces are SMS codes, authenticator setup, recovery codes and the 3.0 release. A subagent checks the recovery code tests. The goal is "Two-factor sign-in in 3.0", with the milestones SMS codes work, Recovery codes shown and 3.0 shipped. A pricing page tweak is work the goal does not need. The open question "Offer SMS codes outside the US?" holds up SMS codes. A finding says the password reset link expires too fast. The person has a task: add the SMS provider's key to staging. A standing rule says no deploys on Fridays. The examples write a row on one line, as `Name: where it stands`.
 
-**`n/a`.** A check has nothing to judge in these cases and no others. Its answer is then `n/a`, never `pass`:
-
-- `rows-are-work`, `each-once`, `marks` and `where-it-stands`: the page has no subject rows.
-- `child-labels`: the page has no child rows.
-- `no-restating`: the facts have no open ask and no finding.
-- `was-lines`: the page has no Prev line under a subject row.
-- `goal`: the page shows no goal.
-- `milestones`: the page shows no milestone rows.
-- `split`: no goal is set, or no row's piece has facts saying `It serves the milestone …` or `The goal does not need it.`
-
-`head` is never `n/a`: a page with no head while the facts give a focus fails it.
+Judge only the checks in `<checks>`. Code leaves out each check that has nothing to judge on the page, so every check you get has a verdict: pass or fail.
 
 ### head
 
 The head tells the person what the session is focused on now, in the person's own words. Compare it with `Focus now` in the facts.
 
-The head passes when it names that focus, in any words. While a goal is set, the head is the one `Now:` line under the goal, or, when code leaves that line out, the milestone being worked on. The goal already names the aim, so the `Now:` line names the part of the focus underway now: one piece, one step of a piece, or the next few steps. It passes when that part serves the focus. It fails when it names work outside the focus, or only repeats the goal. In the two-line form, the title names the focus in a few words, like a row's name, and the description says what the session is doing about it. When the focus is work that has finished and the facts give no newer focus, a head that names that finished work passes.
+The head passes when it names that focus, in any words. While a goal is set, the head is the one `Now:` line under the goal, or, when code leaves that line out, the milestone being worked on. The goal already names the aim, so the `Now:` line names the part of the focus underway now: one piece, one step of a piece, or the pieces being worked on together. It passes when that part serves the focus. It fails when it names work outside the focus. In the two-line form, the title names the focus in a few words, like a row's name, and the description says what the session is doing about it. When the focus is work that has finished and the facts give no newer focus, a head that names that finished work passes, with or without a description.
 
 The head fails when it does any of these:
 
 - It names a focus the session has moved past.
 - Its title, or its `Now:` line, names one small part of the work in place of the focus: a step on the way that the focus does not need, or one stream of a coordinator whose focus covers more. In the two-line form, a description that names the step underway on the focus passes.
 - It names where one piece stands in place of the focus.
+- Its `Now:` line names only the goal's aim, in the goal's words or in others.
+- Its `Now:` line or its description adds work that comes after the work underway, as `then shipping 3.0` does.
 - It names the focus by an id or a tool's handle, in place of the person's words.
 - In the two-line form, the description only repeats the title, or the title is a sentence.
 - The page has no head while the facts give a focus.
@@ -40,6 +32,7 @@ Examples:
 - Fail: `Typo fix` over `Fixing a typo on the sign-in form`, while the focus is two-factor sign-in.
 - Fail: a coordinator's focus is the 5.0 release and its offline mode, and its head reads `Logo update`, a small stream it also runs.
 - Fail: `Two-factor sign-in` over `Recovery codes in review`.
+- Fail: `Two-factor sign-in` over `Adding recovery codes, then shipping 3.0`.
 - Fail: `Two-factor sign-in` over `Two-factor sign-in`.
 - Fail: the title `Let people sign in with a code sent to their phone`.
 
@@ -93,7 +86,7 @@ Examples:
 
 Each mark on a subject row fits its piece's state in the facts, and every open piece is on the page.
 
-Judge it in two steps:
+Judge it in two steps. On a page with no subject rows, only the second applies.
 
 1. Check the mark of each row of work against the list of marks above. A piece an open ask holds up keeps the mark of its own state, so judge it as any other row. A `?` or `□` line under a row is an open ask, not a row of work: do not judge its mark.
 2. List the open pieces in the facts that have no row on the page. The rows under `N more open v` are on the page. Leave out a piece not started yet whose whole outcome is an open milestone on the page. The `○ N more` fold accounts for the rest. The check fails when that list is not empty and the page has no `○ N more` fold, or the fold counts fewer pieces than the list holds.
@@ -131,7 +124,7 @@ The check fails when a row's words do any of these:
 - They name an id, such as a PR or ticket number, a hash or a file.
 - They report what was said in the conversation.
 - They only repeat the row's name.
-- They contradict the facts.
+- They contradict the facts. Words that say the piece waits on the person do so only when `<checks>` leaves out `no-restating`, which judges them otherwise.
 - They put parts that the facts give different states into one word, or leave out such a part.
 - They repeat what a child row under the same piece already shows.
 
@@ -159,7 +152,7 @@ A child row shows running work. Its label says in a few plain words what the wor
 
 Match each child row to a line under `Running work` by what it does. Then judge its label and its place.
 
-The check passes when every child row's label says what its work does, in words a person would use, and every child sits under the row of the piece it serves. A child in the list after the goal passes its place when the piece it serves has no row on the page. The check passes when the page has no child rows.
+The check passes when every child row's label says what its work does, in words a person would use, and every child sits under the row of the piece it serves. A child in the list after the goal passes its place when the piece it serves has no row on the page.
 
 The check fails when any of these is on the page:
 
@@ -167,7 +160,7 @@ The check fails when any of these is on the page:
 - A label that says nothing about the work, such as `Subagent` or `Background task`.
 - A label that says the child does something other than what the facts say.
 - A child under the row of a piece other than the one it serves.
-- A child with no `├` or `└` while the piece it serves has a row on the page.
+- A child that still runs, with no `├` or `└`, while the piece it serves has a row on the page. A finished child, marked `✓`, may sit in the list of finished work instead.
 
 Examples:
 
@@ -203,9 +196,9 @@ When the session drops one plan for another, the row shows the plan it replaced 
 
 Compare each Prev line with the facts' `Plan changed; it was …` and `Merged into it: …` for that row's piece.
 
-A row needs a Prev line when the facts give its piece a plan change or a merge, and the piece changed since the person last looked or the facts say the piece changed at this step.
+A row on the page needs a Prev line when the facts give its piece a plan change or a merge, and say the piece changed at this step. After that step the person may have looked, which the facts do not say, so a row with no Prev line passes.
 
-The check passes when every Prev line names the plan that the facts say was replaced, or the piece that the facts say merged in, by its short name, and every row that needs a Prev line has one. The check passes when the page has no Prev lines and no row needs one.
+The check passes when every Prev line names the plan that the facts say was replaced, or the piece that the facts say merged in, by its short name, and every row that needs a Prev line has one.
 
 The check fails when any of these is on the page:
 
@@ -222,77 +215,3 @@ Examples:
 - Fail: `● Recovery codes: printable sheet`, with `Prev: printable sheet`.
 - Fail: `merged in: Let people type the setup key by hand when the…`.
 - Fail: the facts say recovery codes changed from email to a printable sheet at this step, and the row has no Prev line.
-
-### goal
-
-The goal is the one outcome the session's work is for, with a finish line. The inbox model sets it from the person's words or from the work, and the person may type one. Compare it with the facts' `Goal:` line, and with `This step makes the next goal clear:` when the facts have it.
-
-The check passes when the goal names the outcome the facts give, in any words, and its `Prev:` line, when it has one, names the goal the facts say it replaced.
-
-The check fails when any of these hold:
-
-- The goal names an outcome other than the facts' goal, or adds an aim the facts do not give.
-- The page shows a goal while the facts say `Goal: none set` and this step makes no goal clear.
-- The goal names a direction with no finish line, such as `Better sign-in security`, or an activity, such as `Reviewing sign-in`.
-- The page shows the goal open and not met, while the note after the facts' goal says the page shows it met or shows no goal.
-- A `Prev:` line names a goal the facts do not say it replaced.
-
-Examples:
-
-- Pass: `Two-factor sign-in in 3.0`.
-- Pass: `2FA shipped in 3.0`, other words for the same outcome.
-- Pass: `Prev: Password reset fixed` under the goal, when the facts say it replaced the goal Password reset fixed.
-- Fail: `Stronger account security`, a direction with no finish line.
-- Fail: `Two-factor sign-in and passkeys in 3.0`, which adds an aim the facts do not give.
-- Fail: `Recovery codes ready to demo`, while the facts say `Goal: none set` and this step makes no goal clear.
-- Fail: `Prev: 2.9 shipped`, when the facts name no goal it replaced.
-
-### milestones
-
-Milestones are the outcomes the goal needs, in order. Each is something that is either true or not yet, such as `SMS codes work`, never a step or a task such as `Write SMS tests`. The model plans the milestones itself, so their names and number may differ from the facts' `Milestones:` lines. Those lines give the outcomes the goal needs as the case's author sees them. A milestone row may stand for one of them, for a part of one, or for several together.
-
-Judge a milestone's mark by the work it stands for: the facts' milestones it covers, and the pieces of the subject rows under it. A `✓` or `✗` milestone sits after the goal block and draws no rows under it: judge it by the facts alone.
-
-- `✓` fits when all of that work is delivered.
-- `●` or `◐` fits when any of it is being worked on now.
-- `○` fits when none of it has started, or all of it is set aside.
-- `◌` fits when it waits on something outside the session and none of it is being worked on.
-- A milestone an open ask holds up, itself or through a piece that serves it, keeps the mark of its work.
-
-The check passes when every milestone row is an outcome the goal needs, its mark fits the work it stands for, and together the rows cover every outcome the goal needs. Judge "the goal" in this check as the goal the page shows. A wrong goal fails `goal` alone, and its milestones fail only for their own marks, kinds, gaps or repeats.
-
-The check fails when any of these hold:
-
-- A milestone names a task, a step, a tool or a file, in place of an outcome.
-- A milestone names something the goal does not need.
-- A milestone's mark does not fit the work it stands for.
-- An outcome the goal needs, as the facts' milestones give it, has no milestone row that covers it.
-- Two milestone rows stand for the same outcome.
-
-Examples:
-
-- Pass: `✓ SMS codes work`, `● Recovery codes shown`, `○ 3.0 shipped`, matching the facts.
-- Pass: `● Codes work` and `○ 3.0 shipped`, when `Codes work` covers the facts' SMS codes work and Recovery codes shown, and recovery codes are being worked on.
-- Fail: `● Write recovery code tests`, a task.
-- Fail: `○ Store review`, a step on the way to 3.0 shipped.
-- Fail: `○ Recovery codes shown`, with `● Recovery codes` under it.
-- Fail: `✓ SMS codes work`, when the facts say SMS codes work is not delivered.
-- Fail: `● SMS codes work`, while the open question "Offer SMS codes outside the US?" holds up SMS codes, which serves it.
-- Fail: `✓ SMS codes work` and `● Recovery codes shown`, with no row that covers 3.0 shipped.
-
-### split
-
-While the page shows open milestones, the subject rows under a milestone are the work the goal needs. The open subject rows after the goal block are work the goal does not need, or work not linked to a milestone yet. While the page shows no open milestones, no open row fails this check. Compare each row with its piece's line in the facts: `It serves the milestone …` or `The goal does not need it.`
-
-The check passes when every open row sits where its piece's facts put it. A piece whose facts say neither may sit in either place. The place of a delivered or dropped row never fails, nor an open row's when the page shows its milestone as delivered or dropped: that mark belongs to `milestones`.
-
-The check fails when any of these hold:
-
-- An open row after the goal block stands for a piece that serves a milestone the page shows as open.
-- A row under a milestone stands for a piece the goal does not need.
-
-Examples:
-
-- Pass: `● Recovery codes: generated, not shown yet` under `● Recovery codes shown`, and `● Pricing page: new plan names` after the goal block.
-- Fail: `● Recovery codes: generated, not shown yet` under `3 more open v`, while the page shows `● Recovery codes shown`.
-- Fail: `● Pricing page: new plan names` under a milestone, when the facts say the goal does not need it.
