@@ -67,7 +67,7 @@ export function writeStillNeeds(w: Subject | Milestone, needs = ''): boolean {
 }
 
 /** The finished work the person does not have yet, with what must still happen. */
-function notInYet(o: SessionStatus): { id: string; name: string; stillNeeds: string }[] {
+export function notInYet(o: SessionStatus): { id: string; name: string; stillNeeds: string }[] {
   const subjects = o.subjects.filter(s => s.into === null)
 
   return [...subjects, ...o.milestones].flatMap(({ id, name, status, stillNeeds }) =>

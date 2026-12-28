@@ -2,7 +2,7 @@ import type { Child, Item, Milestone, Session, SessionStatus, Subject } from '..
 import { absenceOf } from '../domain/presence'
 import { isChildRunning } from '../domain/status-children'
 import { EMPTY_SESSION_STATUS, isOpen, OPEN_SUBJECTS } from '../domain/status-limits'
-import { stepOf } from '../domain/status-steps'
+import { notInYet, stepOf } from '../domain/status-steps'
 import { goalBar } from './goal-bar'
 import type { GoalBar } from './goal-bar'
 import { askMarkOf, SUBJECT_MARKS } from './help'
@@ -81,11 +81,14 @@ export type StepsPage = {
   done: StepsFold | null
   /** What needs the person and holds up no step. */
   needsYou: { text: string; asks: LooseAskRow[]; rows: StatusRow[] } | null
+  /** Finished work the person does not have yet, each with what must still happen. */
+  notIn: { text: string; rows: StatusRow[] } | null
   /** Work that serves no step the goal still needs. */
   other: StepsPart | null
 }
 
 const NOT_IN_GOAL_TEXT = 'Not part of this goal'
+const NOT_IN_APP_TEXT = 'Built, not in your app yet'
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
 
@@ -213,6 +216,29 @@ function doneFold(finished: MilestoneRow[]): StepsFold | null {
   const text = [...(done > 0 ? [`${done} done`] : []), ...(dropped > 0 ? [`${dropped} dropped`] : [])].join(', ')
 
   return finished.length === 0 ? null : { id: STEP_FOLD_IDS.done, text, rows: finished.map(doneRow) }
+}
+
+/** The finished work the person does not have yet. Work named like a step it finished has no row of its own. */
+function notInPart(o: SessionStatus): StepsPage['notIn'] {
+  const all = notInYet(o)
+  const shown = all.filter((w, n) => !all.slice(n + 1).some(later => textBeyondName(later.name, w.name) === null))
+  const rows = shown.map(({ id, name, stillNeeds }): StatusRow => ({
+    kind: 'subject',
+    id: `not-in-${id}`,
+    depth: 0,
+    ...SUBJECT_MARKS['waits-on-other'],
+    isRunning: false,
+    name,
+    text: stillNeeds,
+    stall: null,
+    merged: null,
+    was: null,
+    hasChildren: false,
+    standsFor: id,
+    ask: null,
+  }))
+
+  return rows.length === 0 ? null : { text: NOT_IN_APP_TEXT, rows }
 }
 
 const sessionRow = ({ id, name }: StepsTeam['running'][number]): StatusRow => ({
@@ -435,6 +461,7 @@ export function stepsPage(
       asks.length + blocked.length === 0
         ? null
         : { text: isGoalOpen ? 'Also needs you' : 'Needs you', asks, rows: blocked },
+    notIn: notInPart(o),
     other,
   }
 }
@@ -442,8 +469,8 @@ export function stepsPage(
 const NO_TURN: StepsSync = { turn: { is: 'fresh' }, openDialog: null }
 
 /** What the sessions a coordinator runs hold, for its page while its own Status can't be read. */
-export function teamParts(team: StepsTeam): Pick<StepsPage, 'needsYou' | 'other'> {
-  const { needsYou, other } = stepsPage(emptySession(), 0, NO_LINK_TARGETS, NO_TURN, team)
+export function teamParts(team: StepsTeam): Pick<StepsPage, 'needsYou' | 'notIn' | 'other'> {
+  const { needsYou, notIn, other } = stepsPage(emptySession(), 0, NO_LINK_TARGETS, NO_TURN, team)
 
-  return { needsYou, other }
+  return { needsYou, notIn, other }
 }

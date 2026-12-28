@@ -33,7 +33,11 @@ const labelsOf = (buttons: StatusLine['buttons']) => buttons.map(b => b.label).j
 /** What each part of `s` shows, for the parts it has. */
 function partTextsOf(s: Parted): Partial<Record<StatusPart, string>> {
   if (s.kind === 'heading') return { mark: markKeyOf(s.mark), name: s.text, buttons: labelsOf(s.buttons) }
-  if (s.kind === 'since') return { name: s.title, under: s.parts.map(part => `${part.label}\n${part.text}`).join('\n') }
+  if (s.kind === 'since')
+    return {
+      name: s.title,
+      under: s.parts.flatMap(p => [p.label, ...p.lines.map(l => `${l.text} ${l.why ?? ''}`)]).join('\n'),
+    }
   if (s.kind === 'underway')
     return {
       mark: `${s.isWorking}`,

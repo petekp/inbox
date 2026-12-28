@@ -204,7 +204,7 @@ _Avoid_: milestone, outside those; phase
 
 **Owner**:
 Who has a step, at the end of its name's line: "You" while an ask or a delegate under it waits on the person,
-"Agent" while its work runs. A step nobody has yet shows none.
+"Agent" while its work runs. Otherwise it names who still acts, in order, as "Agent, then you". A step nobody has yet shows none.
 _Avoid_: assignee
 
 **Summary**:

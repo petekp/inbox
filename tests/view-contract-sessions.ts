@@ -1,4 +1,4 @@
-import type { Child, Closed, LastAction, Session, Subject } from '../types'
+import type { Child, Closed, LastAction, Milestone, Session, Subject } from '../types'
 import { demoSession } from '../core/view/demo'
 
 const MIN = 60_000
@@ -212,6 +212,39 @@ function stoppedWhileAway(now: number, agent: string): Session {
   }
 }
 
+function decidedWhileAway(now: number, agent: string): Session {
+  const s = demoSession(now, agent)
+  const o = s.ledger.overview
+  if (!o?.goal) throw new Error('the demo session has no goal')
+  const goal = { ...o.goal, setAt: now - 8 * 60 * MIN }
+  const steps = Object.fromEntries(o.milestones.map(m => [m.id, m.id === 'm4' ? ('done' as const) : ('open' as const)]))
+  const lines: Record<string, Milestone['step']> = {
+    m2: { who: ['agent', 'person'], work: 'Tune the pinch', next: 'You try it on the glasses', at: now },
+    m5: { who: ['Lens lab', 'agent'], work: 'Send the beta build', next: 'The lab returns the lenses', at: now },
+  }
+
+  return {
+    ...s,
+    ledger: {
+      ...s.ledger,
+      overview: {
+        ...o,
+        goal,
+        milestones: o.milestones.map(m => ({
+          ...m,
+          ...(lines[m.id] ? { step: lines[m.id] } : {}),
+          ...(m.id === 'm4' ? { stillNeeds: 'The next glasses update brings it' } : {}),
+        })),
+        decided: [
+          { at: now - 50 * MIN, what: 'Photos stay out of glances', why: 'They slowed the fade' },
+          { at: now - 45 * MIN, what: 'The beta goes to ten testers', why: '' },
+        ],
+      },
+    },
+    presence: { ...s.presence, back: { at: now - 6 * 60 * MIN, goalSetAt: goal.setAt, steps, read: null } },
+  }
+}
+
 function distinctAges<T extends { at: number | null }>(rows: T[], now: number, used: Set<number>): T[] {
   return rows.map(row => {
     if (row.at === null) return row
@@ -273,5 +306,6 @@ export function contractSessions(now: number, agent: string): { name: string; se
     { name: 'goal just set', session: justSet(now, agent) },
     { name: 'subjects in milestones’ places', session: inPlace(now, agent) },
     { name: 'agent stopped while the person was away', session: stoppedWhileAway(now, agent) },
+    { name: 'agent decided alone while the person was away', session: decidedWhileAway(now, agent) },
   ].map(({ name, session }) => ({ name, session: distinct(session, now) }))
 }

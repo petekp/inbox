@@ -8,7 +8,7 @@ import type { StatusRow } from '../../core/view/status-page'
 import { goalEditOf } from '../../core/view/status-keys'
 import { CONTINUE_KEYS_ID, looseAskKeys } from '../../core/view/steps-keys'
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
-import { isNoteOpen, WHAT_CHANGED_TEXT } from '../../core/view/steps-note'
+import { isNoteOpen } from '../../core/view/steps-note'
 import type { StepsNote } from '../../core/view/steps-note'
 import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
@@ -29,7 +29,7 @@ import {
   partHeading,
   withTree,
 } from './panel-page'
-import { indented, spread } from './panel-text'
+import { indented, indentedWithReason, spread } from './panel-text'
 import type { PanelScreen, PanelUi } from './panel'
 
 const BLANK: Entry = { kind: 'note', text: '' }
@@ -73,6 +73,7 @@ export function stepsEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
     ...(page.needsYou === null
       ? []
       : [partEntry(page.needsYou.text), ...page.needsYou.asks.map(looseAskEntry), ...rowEntries(page.needsYou.rows)]),
+    ...(page.notIn === null ? [] : [partEntry(page.notIn.text), ...rowEntries(page.notIn.rows)]),
     ...(page.other === null
       ? []
       : [partEntry(page.other.text), ...rowEntries(page.other.rows), ...page.other.folds.flatMap(foldEntries)]),
@@ -147,10 +148,10 @@ function noteEntry(note: StepsNote, isOpen: boolean): Entry {
     const { width, style: s } = d
     const title = foldLine(d, note.title, { isOpen, isSelected, at: PAGE_MARK_AT, paint: t => t })
     const body = isOpen
-      ? [
-          ...indented(WHAT_CHANGED_TEXT, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim),
-          ...indented(note.changed, PAGE_MARK_AT, width, Infinity, t => t),
-        ]
+      ? note.parts.flatMap(({ label, lines }) => [
+          ...indented(label, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim),
+          ...lines.flatMap(l => indentedWithReason(l, PAGE_MARK_AT, width, s)),
+        ])
       : []
 
     return [...title, ...body]

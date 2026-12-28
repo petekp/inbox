@@ -8,7 +8,7 @@ import type { StatusRow } from '../../core/view/status-page'
 import { mergedLine, nameLevelOf, textLevelOf } from '../../core/view/status-page-parts'
 import { looseAskKeys } from '../../core/view/steps-keys'
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
-import { isNoteOpen, WHAT_CHANGED_TEXT } from '../../core/view/steps-note'
+import { isNoteOpen } from '../../core/view/steps-note'
 import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUE_LABEL, CONTINUED_LABEL } from '../../core/view/steps-summary'
 import type { Tab } from '../../types'
@@ -24,7 +24,7 @@ type StepsProjection = Pick<Inbox, 'statusSummary' | 'statusStop' | 'statusSince
 export const NO_STEPS: Omit<StepsProjection, 'statusRows'> = {
   statusSummary: '',
   statusStop: { key: '', label: '', sentLabel: '', isSent: false, disabled: true, note: '', isFailure: false },
-  statusSince: { title: '', isOpen: false, label: '', text: '', fold: '' },
+  statusSince: { title: '', isOpen: false, parts: [], fold: '' },
 }
 
 /** The client's name for each row tab, as its address and `Place.tab` hold it. */
@@ -181,7 +181,7 @@ function placedRows(page: StepsPage, isUnfolded: IsUnfolded): Placed[] {
   ]
   const partOf = (id: string, text: string | null): Placed =>
     placed({ kind: 'part', id, text, description: null, depth: 0 })
-  const { steps, done, needsYou, other } = page
+  const { steps, done, needsYou, notIn, other } = page
 
   return [
     ...steps.flatMap(s => [
@@ -208,6 +208,7 @@ function placedRows(page: StepsPage, isUnfolded: IsUnfolded): Placed[] {
           ...rowsOf(needsYou.rows),
         ]
       : []),
+    ...(notIn ? [partOf('not-in', notIn.text), ...rowsOf(notIn.rows)] : []),
     ...(other ? [partOf('other-work', other.text), ...rowsOf(other.rows), ...other.folds.flatMap(foldOf)] : []),
   ]
 }
@@ -259,8 +260,10 @@ export function projectSteps(
       ? {
           title: note.title,
           isOpen: isNoteOpen(note, isUnfolded),
-          label: WHAT_CHANGED_TEXT,
-          text: note.changed,
+          parts: note.parts.map(({ label, lines }) => ({
+            label,
+            lines: lines.map(({ id, text, why }) => ({ id, text, why: why ?? '' })),
+          })),
           fold: note.foldId,
         }
       : NO_STEPS.statusSince,

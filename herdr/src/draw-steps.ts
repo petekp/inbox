@@ -2,7 +2,7 @@ import type { SessionView } from '../../core/view/session-view'
 import { goalNotes } from '../../core/view/status-goal-page'
 import { looseAskKeys } from '../../core/view/steps-keys'
 import type { StatusRow } from '../../core/view/status-page'
-import { isNoteOpen, WHAT_CHANGED_TEXT } from '../../core/view/steps-note'
+import { isNoteOpen } from '../../core/view/steps-note'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
 import { deliveryLabel } from '../../core/view/rows'
@@ -52,7 +52,7 @@ function summaryBlocks(page: StepsPage, isGoalMet: boolean, ui: StepsUi): Block[
       title: note.title,
       isOpen,
       toggle: button(`${note.id} toggle`, note.title, 'quiet', { is: 'view', change: { toggleFold: note.foldId } }),
-      parts: isOpen ? [{ label: WHAT_CHANGED_TEXT, text: note.changed }] : [],
+      parts: isOpen ? note.parts : [],
     })
   }
 
@@ -109,11 +109,15 @@ const partHead = (id: string, text: string | null): Block[] => [
   { kind: 'rule', id: `${id} rule`, text, ...(text === null ? {} : { isTitle: true as const }) },
 ]
 
-/** The parts after the steps: what else needs the person, then the other work. */
-export const partBlocks = ({ needsYou, other }: Pick<StepsPage, 'needsYou' | 'other'>, ui: FoldsUi): Block[] => [
+/** The parts after the steps: what else needs the person, the finished work they lack, then the other work. */
+export const partBlocks = (
+  { needsYou, notIn, other }: Pick<StepsPage, 'needsYou' | 'notIn' | 'other'>,
+  ui: FoldsUi,
+): Block[] => [
   ...(needsYou === null
     ? []
     : [...partHead('needs you', needsYou.text), ...needsYou.asks.map(looseAskBlock), ...rowsOf(needsYou.rows, ui)]),
+  ...(notIn === null ? [] : [...partHead('not in', notIn.text), ...rowsOf(notIn.rows, ui)]),
   ...(other === null
     ? []
     : [

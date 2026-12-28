@@ -2,9 +2,8 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { NEW_HOLD_MS, TINT_MS } from '../core/view/arrivals'
-import { AWAY_MS, stepsAt } from '../core/domain/presence'
+import { stepsAt } from '../core/domain/presence'
 import { withChild } from '../core/domain/status-children'
-import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
 import { demoSession } from '../core/view/demo'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
@@ -12,80 +11,21 @@ import { GOAL_KEYS_ID } from '../core/view/status-keys'
 import { CONTINUE_KEYS_ID, stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
 import { SETTLED_MS } from '../core/view/timing'
 import { NO_SYNC_INPUTS } from '../core/view/sync-state'
-import type { Child, LastAction, Milestone, PrView, Session, SessionStatus, Subject, TurnEnd } from '../types'
+import type { Child, LastAction, Milestone, PrView, Session, SessionStatus, TurnEnd } from '../types'
 import { askItem } from './status-helpers'
 import { LOOK, openOn, read, send } from './ui-controller-helpers'
+import { LEFT, NOW, sessionOf, START, statusOf, stepsOf, with_, withWork } from './steps-helpers'
+import type { Step } from './steps-helpers'
 
-const NOW = 1_800_000_000_000
-const LEFT = NOW - 2 * AWAY_MS
 const REF = 'acme/visor#31'
 
-type Step = [name: string, status: Milestone['status']]
-
-const statusOf = (steps: Step[], changedAt = LEFT - 1000): SessionStatus => ({
-  ...EMPTY_SESSION_STATUS,
-  goal: {
-    text: 'Publish 2.4',
-    setAt: 1,
-    metAt: null,
-    was: null,
-    isAwaitingMilestones: false,
-    source: 'inferred',
-  },
-  milestones: steps.map(([name, status], n) => ({
-    id: `m${n + 1}`,
-    name,
-    status,
-    text: '',
-    was: null,
-    changedAt,
-    closedAt: status === 'done' || status === 'dropped' ? changedAt : null,
-  })),
-})
-
-const sessionOf = (now: SessionStatus, then: SessionStatus | null = null): Session => {
-  const s = emptySession()
-  const lastHere = then && stepsAt(then, LEFT)
-
-  return {
-    ...s,
-    ledger: { ...s.ledger, overview: now },
-    presence: {
-      ...s.presence,
-      turnsStarted: 2,
-      turnsApplied: 2,
-      lastReplyAt: LEFT + 1000,
-      lastHere,
-    },
-  }
-}
-
-const stepsOf = (s: Session) => sessionView(s, NOW, SETTLED_MS).steps
-
 const changedAfter = (then: Step[], now: Step[]) =>
-  stepsOf(sessionOf(statusOf(now, LEFT + 1000), statusOf(then))).note?.changed ?? null
+  stepsOf(sessionOf(statusOf(now, LEFT + 1000), statusOf(then))).note?.parts[0]?.lines[0]?.text ?? null
 
-const withWork = (s: Session, work: Pick<Subject, 'name' | 'status' | 'text'>, step = 'm1'): Session => {
-  const o = s.ledger.overview
-  if (o === null) throw new Error('the session has no Status')
-  const closedAt = work.status === 'done' ? NOW : null
-  const subject = { ...work, id: 's1', was: null, merged: null, into: null, createdAt: LEFT, changedAt: LEFT, closedAt }
-
-  return { ...s, ledger: { ...s.ledger, overview: { ...o, subjects: [subject], serves: { s1: step } } } }
+const FINISHED_UPGRADE = {
+  label: 'What changed',
+  lines: [{ id: 'changed', text: 'Finished: Test the upgrade.', why: null }],
 }
-
-const START: Step[] = [
-  ['Fix sync', 'done'],
-  ['Test the upgrade', 'working'],
-  ['Photo import', 'queued'],
-  ['Check on phone', 'queued'],
-  ['Publish', 'queued'],
-]
-
-const with_ = (changes: Record<string, Milestone['status']>, added: Step[] = []): Step[] => [
-  ...START.map(([name, status]): Step => [name, changes[name] ?? status]),
-  ...added,
-]
 
 describe('the note of what changed', () => {
   test('a step finished, dropped, added, opened again, or both added and finished is named as such', () => {
@@ -135,7 +75,7 @@ describe('the note of what changed', () => {
     const old = sessionOf(now)
     const older = { ...old, presence: { ...old.presence, lastTypedMessageAt: LEFT } }
     for (const page of [stepsOf(sessionOf(moved, statusOf(START))), stepsOf(older)])
-      expect(page.note?.changed).toBe('Finished: Test the upgrade.')
+      expect(page.note?.parts).toEqual([FINISHED_UPGRADE])
   })
 
   test('once read, the note keeps what it said', () => {
@@ -145,7 +85,7 @@ describe('the note of what changed', () => {
     const back = { ...stepsAt(statusOf(START), LEFT), read: stepsAt(read, NOW - 1000) }
     const page = stepsOf({ ...s, presence: { ...s.presence, lastHere: stepsAt(later, NOW), back } })
 
-    expect(page.note).toMatchObject({ isOpenAtFirst: false, changed: 'Finished: Test the upgrade.' })
+    expect(page.note).toMatchObject({ isOpenAtFirst: false, parts: [FINISHED_UPGRADE] })
   })
 })
 
@@ -317,36 +257,6 @@ test('the agent has an answer pressed in the inbox once its message arrived', ()
   ] as const)
     expect(stepsOf(answeredWith(delivery)).summary).toBeNull()
   expect(stepsOf(answeredWith({ state: 'arrived' })).summary).toBe('The agent has your answer.')
-})
-
-describe('a step with a current STEP line', () => {
-  const lined = (status: Milestone['status'], who: string[], at = LEFT) => {
-    const o = statusOf([['Upgrade tested', status]])
-    const step = { who, work: 'Test the upgrade', next: 'Large libraries are left', at }
-    const s = sessionOf({ ...o, milestones: o.milestones.map(m => ({ ...m, step })) })
-    const isTurnRunning = status === 'working'
-    const turnsStarted = isTurnRunning ? 3 : 2
-    return stepsOf({ ...s, presence: { ...s.presence, isTurnRunning, turnsStarted } }).steps[0]
-  }
-
-  test('shows the work to do, what happens next and each one who still acts', () => {
-    expect(lined('queued', ['person', 'agent'])).toMatchObject({
-      name: 'Test the upgrade',
-      text: 'Large libraries are left',
-      owner: { text: 'You, then agent', tone: null },
-    })
-    expect(lined('waits-on-other', ['Harbor Audio', 'agent'])?.owner?.text).toBe('Harbor Audio, then agent')
-    expect(lined('queued', [])?.owner).toBeNull()
-  })
-
-  test('is with the agent while the agent works on it, whoever the line names first', () => {
-    expect(lined('working', ['person', 'agent'])?.owner?.text).toBe('Agent')
-    expect(lined('working', ['agent', 'person'])?.owner?.text).toBe('Agent, then you')
-  })
-
-  test('shows its outcome again once it moved after the line was written', () => {
-    expect(lined('queued', ['person'], LEFT - 5000)).toMatchObject({ name: 'Upgrade tested', owner: null })
-  })
 })
 
 describe('what the summary leaves to the page', () => {

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { LEAVE_FADE_MS, ROW_STATE_MS } from '../../core/view/row-motion'
-import { WHAT_CHANGED_TEXT } from '../../core/view/steps-note'
 import { demoOverview, HOUR, openStatus, setOverview, waitOut } from './status-tab-fixture'
 import { inTab } from './tab-harness'
 
@@ -29,7 +28,7 @@ test('the note on what changed opens by itself, and a press on its title fades i
     }
     const text = () =>
       [...document.querySelectorAll<HTMLElement>('main [data-motion]')].findLast(el =>
-        el.textContent?.startsWith(WHAT_CHANGED_TEXT),
+        el.textContent?.startsWith('What changed'),
       )
     const shut = text()
     assert.match(shut?.textContent ?? '', /Finished: /)

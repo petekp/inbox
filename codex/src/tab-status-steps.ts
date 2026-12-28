@@ -5,12 +5,11 @@ import { goalEditOf } from '../../core/view/status-keys'
 import type { StatusRow } from '../../core/view/status-page'
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
 import { isNoteOpen } from '../../core/view/steps-note'
-import type { StepsNote } from '../../core/view/steps-note'
+import type { NotePart, StepsNote } from '../../core/view/steps-note'
 import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUE_LABEL } from '../../core/view/steps-summary'
 import type { StepsStop } from '../../core/view/steps-summary'
 import { stepLines } from './tab-line-steps'
-import type { TextLine } from './tab-line-steps'
 import { goalLineMotion, statusRowMotion } from './tab-motion-keys'
 import { outOn } from './tab-press'
 import { tabState } from './tab-state'
@@ -33,7 +32,10 @@ export type HeadLine =
   | { id: 'failure'; text: string; isError: boolean }
 
 /** The note on what changed while the person was away. */
-type NoteLine = { id: string; note: StepsNote; isOpen: boolean }
+type NoteTitle = { id: string; note: StepsNote; isOpen: boolean }
+
+/** The note's text while it is open. */
+export type NoteText = { id: string; parts: NotePart[] }
 
 /**
  * The Status page as the tab draws it, with the lines still leaving in the places they had: the goal's bar and the
@@ -43,8 +45,8 @@ type NoteLine = { id: string; note: StepsNote; isOpen: boolean }
 export type DrawnStatus = {
   bar: BarLine[]
   head: HeadLine[]
-  note: NoteLine[]
-  noteText: TextLine[]
+  note: NoteTitle[]
+  noteText: NoteText[]
   steps: StatusListRow[]
   parts: StatusListRow[]
   folded: DrawnFolded
@@ -119,10 +121,11 @@ const goalRows = ({ steps, done }: StepsPage): StatusListRow[] => [
   ...(done === null ? [] : [foldRow(done)]),
 ]
 
-const partRows = ({ needsYou, other }: StepsPage): StatusListRow[] => [
+const partRows = ({ needsYou, notIn, other }: StepsPage): StatusListRow[] => [
   ...(needsYou === null
     ? []
     : [partRow('needs-you', needsYou.text), ...needsYou.asks.map(looseAskRow), ...needsYou.rows]),
+  ...(notIn === null ? [] : [partRow('not-in', notIn.text), ...notIn.rows]),
   ...(other === null ? [] : [partRow('other-work', other.text), ...other.rows, ...other.folds.map(foldRow)]),
 ]
 
@@ -161,11 +164,7 @@ export function stepStatus(page: StepsPage, now: number, changed: Set<string>, k
     bar: step(bar === null ? [] : [{ id: 'progress', bar }], last?.bar, barMotion),
     head: step(headLines(page), last?.head, goalHeadMotion),
     note: step(note === null ? [] : [{ id: note.id, note, isOpen }], last?.note, noteMotion),
-    noteText: step(
-      note !== null && isOpen ? [{ id: note.id, text: note.changed }] : [],
-      last?.noteText,
-      noteTextMotion,
-    ),
+    noteText: step(note !== null && isOpen ? [{ id: note.id, parts: note.parts }] : [], last?.noteText, noteTextMotion),
     steps,
     parts,
     folded: stepFolded([...steps, ...parts], last?.folded, now, changed, kept),

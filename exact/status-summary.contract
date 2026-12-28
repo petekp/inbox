@@ -36,6 +36,12 @@ component StatusSummary
               text since.title font-weight=600 color="ink.primary"
               ActionIcon(name=(since.isOpen ? "chevron-down" : "chevron-right"), color="ink.muted", size=12)
           if since.isOpen
-            column gap=0 padding=`0 ${fillPad()}px 8px`
-              text since.label color="ink.muted"
-              text since.text color="ink.primary"
+            column gap=8 padding=`0 ${fillPad()}px 8px`
+              for part in since.parts key=part.label
+                column gap=0
+                  text part.label color="ink.muted"
+                  for line in part.lines key=line.id
+                    text color="ink.primary"
+                      text line.text
+                      if line.why != ""
+                        text ` ${line.why}` color="ink.muted"

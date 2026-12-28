@@ -6,13 +6,15 @@ import { STATUS_PAD_Y } from './pane-sizes'
 import type { PaneStatusBlocks } from './pane-status-block'
 import { desktopFrameLines, desktopSpaceLines, desktopTextLines, exactly, plus, stackedIn } from './pane-status-tops'
 import type { Drawn } from './pane-status-tops'
+import { terminalSpanLines } from './terminal-text'
+import type { TerminalSpan } from './terminal-text'
 import { resumeOf } from '../../core/view/banners'
 import { foldGlyph } from '../../core/view/fold-chevron'
 import { DESKTOP_LINE_PT, ITEM_GAP_PT } from '../../core/view/layout'
 import { deliveryLabel } from '../../core/view/rows'
 import { CONTINUE_KEYS_ID, stepsKeyRows } from '../../core/view/steps-keys'
-import { isNoteOpen, WHAT_CHANGED_TEXT } from '../../core/view/steps-note'
-import type { StepsNote } from '../../core/view/steps-note'
+import { isNoteOpen } from '../../core/view/steps-note'
+import type { NoteLine, StepsNote } from '../../core/view/steps-note'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
 import type { StepsStop } from '../../core/view/steps-summary'
 
@@ -21,11 +23,13 @@ export function paneStatusSummary(
   {
     look,
     Box,
+    Text,
     pal,
     view,
     foldRow,
     foldButton,
-  }: Pick<PaneStatusCtx, 'look' | 'Box' | 'pal' | 'view' | 'foldRow' | 'foldButton'>,
+    terminalText,
+  }: Pick<PaneStatusCtx, 'look' | 'Box' | 'Text' | 'pal' | 'view' | 'foldRow' | 'foldButton' | 'terminalText'>,
   { isBlockSelected, block, blockWidth, markInset, insetWidth, inset, wrapped, paragraph }: PaneStatusBlocks,
   {
     keysRow,
@@ -95,15 +99,28 @@ export function paneStatusSummary(
       lines: plus(desktopTextLines(line, width), desktopFrameLines(STATUS_PAD_Y)),
     }
   }
+  const noteLine = (key: string, { text, why }: NoteLine): Drawn => {
+    if (why === null) return paragraph(key, text, width, null)
+    const spans: TerminalSpan[] = [{ text: `${text} ` }, { text: why, isMuted: true }]
+    const lines = look === 'desktop' ? [spans] : terminalSpanLines(spans, width)
+
+    return wrapped(
+      <Box key={key}>
+        <Text wrap="wrap">{terminalText(lines)}</Text>
+      </Box>,
+      `${text} ${why}`,
+      width,
+    )
+  }
   /** What changed while the person was away: a fold whose title opens and shuts it. */
   const noteBlock = (note: StepsNote): Drawn => {
     const isOpen = isNoteOpen(note, isUnfolded)
     const title = noteTitle(note, isOpen)
     const body = isOpen
-      ? [
-          paragraph('status-note-label', WHAT_CHANGED_TEXT, width),
-          paragraph('status-note-changed', note.changed, width, null),
-        ]
+      ? note.parts.flatMap(({ label, lines }, n) => [
+          paragraph(`status-note-label-${n}`, label, width),
+          ...lines.map((l, at) => noteLine(`status-note-${n}-${at}`, l)),
+        ])
       : []
     const key = `status-${note.id}`
     if (look === 'terminal') return block(key, placed('status-note-inset', [title, ...body]), isBlockSelected(note.id))

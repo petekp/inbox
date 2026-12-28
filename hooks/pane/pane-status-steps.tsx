@@ -43,7 +43,10 @@ const tallSpacing = (id: string): StatusRow => ({
 const foldSpacing: StatusRow = { kind: 'work-fold', id: 'more-open-work', depth: 0, text: '', rows: [] }
 const partSpacing = (id: string): StatusRow => ({ kind: 'part', id, depth: 0, text: null, description: null })
 
-/** The Status page's list: the steps, the fold of finished steps, what else needs the person, then the other work. */
+/**
+ * The Status page's list: the steps, the fold of finished steps, what else needs the person, the finished work they
+ * lack, then the other work.
+ */
 export function paneStatusSteps(
   ctx: PaneStatusCtx,
   {
@@ -118,7 +121,7 @@ export function paneStatusSteps(
     draw: (_pad, isFirst, rowAbovePad) => statusPartLine(id, text, isFirst, rowAbovePad),
   })
   const listLines = (): ListLine[] => {
-    const { steps, done, needsYou, other } = view.steps
+    const { steps, done, needsYou, notIn, other } = view.steps
 
     return [
       ...steps.flatMap((s, n) => [
@@ -133,6 +136,7 @@ export function paneStatusSteps(
             ...rowLines(needsYou.rows),
           ]
         : []),
+      ...(notIn ? [partLine('not-in', notIn.text), ...rowLines(notIn.rows)] : []),
       ...(other
         ? [partLine('other-work', other.text), ...rowLines(other.rows), ...other.folds.flatMap(foldLines)]
         : []),

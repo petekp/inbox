@@ -1,5 +1,5 @@
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../core/view/steps-left'
-import type { StepsNote } from '../core/view/steps-note'
+import type { NoteLine, NotePart, StepsNote } from '../core/view/steps-note'
 import { isNoteOpen } from '../core/view/steps-note'
 import { stepsFolds } from '../core/view/steps-rows'
 import { WAS_PREFIX } from '../core/view/status-page'
@@ -19,6 +19,7 @@ const PAGE: Rules<StepsPage> = {
   steps: NESTED,
   done: NESTED,
   needsYou: NESTED,
+  notIn: NESTED,
   other: NESTED,
 }
 
@@ -34,8 +35,12 @@ const NOTE: Rules<StepsNote> = {
   title: text(n => [n.title]),
   isOpenAtFirst: STYLE,
   foldId: KEY,
-  changed: text(n => [n.changed]),
+  parts: NESTED,
 }
+
+const NOTE_PART: Rules<NotePart> = { label: text(p => [p.label]), lines: NESTED }
+
+const NOTE_LINE: Rules<NoteLine> = { id: KEY, text: text(l => [l.text]), why: text(l => [l.why]) }
 
 const STEP: Rules<StepRow> = {
   id: KEY,
@@ -43,7 +48,7 @@ const STEP: Rules<StepRow> = {
   tone: STYLE,
   isRunning: STYLE,
   name: text(s => [s.name]),
-  owner: notText('It is one of two words that repeat down the page, so the test of the steps checks it on each one.'),
+  owner: notText('It is a few words that repeat down the page, so the test of the steps checks it on each one.'),
   text: text(s => [s.text]),
   changedAwayAt: STYLE,
   rows: NESTED,
@@ -64,17 +69,22 @@ const PART: Rules<Part> = { text: text(p => [p.text]) }
 
 export function stepsTexts(page: StepsPage, d: Drawn, isUnfolded: (id: string) => boolean): Expected[] {
   const rowsOf = (rows: StatusRow[]) => unfoldedRows(rows, isUnfolded).flatMap(r => statusRowTexts(r, d))
-  const { goal, note, needsYou, other } = page
-  const isShut = note !== null && !isNoteOpen(note, isUnfolded)
+  const { goal, note, needsYou, notIn, other } = page
+  const noteParts = note !== null && isNoteOpen(note, isUnfolded) ? note.parts : []
 
   return [
     ...textsOf('steps page', PAGE, page, d),
     ...(goal ? textsOf('steps goal', GOAL, goal, d) : []),
-    ...(note ? textsOf('steps note', NOTE, note, d).filter(e => !isShut || e.text !== note.changed) : []),
+    ...(note ? textsOf('steps note', NOTE, note, d) : []),
+    ...noteParts.flatMap(p => [
+      ...textsOf('steps note part', NOTE_PART, p, d),
+      ...p.lines.flatMap(l => textsOf('steps note line', NOTE_LINE, l, d)),
+    ]),
     ...page.steps.flatMap(s => [...textsOf('steps step', STEP, s, d), ...rowsOf(s.rows)]),
     ...(needsYou ? textsOf('steps part', PART, needsYou, d) : []),
     ...(needsYou?.asks ?? []).flatMap(a => textsOf('steps ask', ASK, a, d)),
     ...rowsOf(needsYou?.rows ?? []),
+    ...(notIn ? [...textsOf('steps part', PART, notIn, d), ...rowsOf(notIn.rows)] : []),
     ...(other ? [...textsOf('steps part', PART, other, d), ...rowsOf(other.rows)] : []),
     ...stepsFolds(page).flatMap(f => [
       ...textsOf('steps fold', FOLD, f, d),
@@ -93,6 +103,8 @@ export const stepsTextFields = (): FieldName[] => [
   ...named('steps page', PAGE),
   ...named('steps goal', GOAL),
   ...named('steps note', NOTE),
+  ...named('steps note part', NOTE_PART),
+  ...named('steps note line', NOTE_LINE),
   ...named('steps step', STEP),
   ...named('steps ask', ASK),
   ...named('steps fold', FOLD),

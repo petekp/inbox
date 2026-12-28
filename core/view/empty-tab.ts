@@ -114,9 +114,14 @@ export function prsEmptyHint(place: string): string {
   return `Your PRs show here when this ${place} opens or links one, or when your branch has one.`
 }
 
-/** Whether the Status page has nothing to say: no goal, no work, nothing that needs the person, and no stop. */
+/** Whether the Status page has nothing to say: no goal, no work, nothing that needs the person, no finished work they lack, and no stop. */
 export const isStatusEmpty = ({ statusPage, steps }: Pick<SessionView, 'statusPage' | 'steps'>): boolean =>
-  statusPage.isEmpty && steps.summary === null && steps.note === null && steps.needsYou === null && steps.other === null
+  statusPage.isEmpty &&
+  steps.summary === null &&
+  steps.note === null &&
+  steps.needsYou === null &&
+  steps.notIn === null &&
+  steps.other === null
 
 /**
  * The tab's empty state, or null while it has something to draw. Every look draws what this returns with its one empty
