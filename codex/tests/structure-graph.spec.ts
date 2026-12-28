@@ -35,6 +35,13 @@ export const guidedCloseDescription = (host: { guidance?: string }, description:
   )
   f.write('omp/src/texts.ts', 'export const OMP = {}\nexport const emptyEntries = () => null\n')
   f.write('omp/tests/.keep', '')
+  f.write(
+    'antigravity/src/server-tools.ts',
+    `export const HERDR_TOOLS = [{ name: 'record', description: 'short' }]
+export const DESKTOP_TOOLS = [{ name: 'record', description: 'short' }]
+`,
+  )
+  f.write('docs/looks/files-antigravity.md', '| `antigravity/src/server-tools.ts` | Antigravity tools |\n')
 }
 
 test('the structure gate accepts tool descriptions that fit what Claude Code passes to the model', t => {

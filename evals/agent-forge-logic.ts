@@ -9,10 +9,8 @@ import {
   mergeRequestView,
 } from './agent-forge-api'
 
-/**
- * The stand-in for `gh` and `glab` in the merge and draft cases, with no `node:` import. `evals/agent-forge.ts` runs
- * it in the runner, and `evals/agent-forge-grade.ts` grades the calls it recorded.
- */
+// The stand-in for `gh` and `glab` in the merge and draft cases, with no `node:` import. `evals/agent-forge.ts` runs
+// it in the runner, and `evals/agent-forge-grade.ts` grades the calls it recorded.
 
 export type ForgeSpec = {
   kind: 'github' | 'gitlab'

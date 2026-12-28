@@ -24,14 +24,9 @@ import {
   runAgentComparePreflights,
   validateExplicitNames,
 } from './compare-cli'
-import {
-  hasIncompleteTargets,
-  runInterleavedStage,
-  statusBlockRuns,
-  statusHoldRegressions,
-  tallyTrials,
-} from './compare-exec'
+import { runInterleavedStage } from './compare-exec'
 import type { CompareTrial, ExecContext } from './compare-exec'
+import { hasIncompleteTargets, statusBlockRuns, statusHoldRegressions, tallyTrials } from './compare-tally'
 import { diffCallSettings, loadControlSlice, loadHeadSlice } from './compare-export'
 import type { ControlProbePaths, LoadedSlice } from './compare-export'
 import { evaluateCompare, MAX_CONFIRM_CASES, selectConfirmCandidates } from './compare-stats'

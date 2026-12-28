@@ -46,5 +46,7 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/app-log.ts` | Antigravity desktop host. `lastStopAt`: when the person last stopped a turn of a conversation, from the app's log. |
 | `antigravity/src/desktop-view.ts` | Antigravity desktop host. Builds `McpTabView` from `AgyState`, blank new-chat views, and per-conversation demo sessions. |
 | `antigravity/src/server-tools.ts` | Antigravity host. `HERDR_TOOLS`, `DESKTOP_TOOLS` (with `aux_pane` entrypoint and `hideFloatingComposer: true`), `agentSessionOf` and `paneSessionOf` for `_meta` routing, and `callDesktopTool` for pane requests. |
+| `antigravity/src/call-timeout.ts` | Antigravity host. `CALL_TIMEOUT_MS`: timeout for an inbox agy model call before it is stopped. |
+| `antigravity/src/side-pane.ts` | Antigravity desktop host. `sidePane`: briefly marks a tool with `PANE_META` across `tools/list_changed` so Antigravity.app opens its side pane without duplicating the plugin listing. |
 | `antigravity/src/tab-page.ts` | Antigravity desktop host. `TAB_HTML`: placeholder replaced at build time by `antigravity/build.mjs` with the bundled MCP App tab HTML. |
 | `antigravity/src/texts.ts` | Antigravity host. `ANTIGRAVITY`, the host's names in the texts the agent and the inbox model read. |

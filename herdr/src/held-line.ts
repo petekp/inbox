@@ -56,7 +56,6 @@ type Coming = { at: number; isAgain: boolean; isSwapped: boolean }
  * lets go. `bodies` gives each open row's body lines as last drawn, `added` the lines a row added while their box
  * opens, and `dropped` the lines it dropped while they fade out and their box shuts.
  */
-
 export type LinesAbove = {
   held: ReadonlyMap<string, HeldLine<LineAbove> | null>
   lineless: ReadonlySet<string>

@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
-import { projectScopedSnapshot, registerScopedActions, resolveScopedAction } from '../bridge/scoped-view'
+import { registerScopedActions, resolveScopedAction } from '../bridge/scoped-actions'
+import { projectScopedSnapshot } from '../bridge/scoped-view'
 import { isSnapshot } from '../client-view'
 import { SCOPE_ALL_ID } from '../view-limits'
 
