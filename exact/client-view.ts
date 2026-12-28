@@ -60,9 +60,7 @@ function isRow(value: unknown): boolean {
     list(value.actions, isButton) &&
     list(value.shownActions, isButton) &&
     list(value.allActions, isButton) &&
-    ['titleParts', 'detailParts', 'contextParts', 'holdsUpParts', 'earlierParts'].every(key =>
-      list(value[key], isSpan),
-    ) &&
+    ['titleParts', 'detailParts', 'contextParts', 'holdsUpParts'].every(key => list(value[key], isSpan)) &&
     list(value.options, isOption) &&
     list(value.allOptions, isOption)
   )

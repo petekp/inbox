@@ -71,7 +71,6 @@ describe('schema=5 view projections', () => {
     const questionWithTree = base.ledger.items.find(item => item.id === 'i11')!
     const questionWithoutTree = base.ledger.items.find(item => item.id === 'i15')!
     questionWithoutTree.context = undefined
-    questionWithoutTree.earlier = undefined
     const settledTask = base.ledger.items.find(item => item.kind === 'task')!
     const ledger = closeItem(base.ledger, settledTask.id, { how: 'done', outcome: 'done' }, now - 5_000)
     const state = {

@@ -159,7 +159,7 @@ test('a selected question draws why it came up under its title, and a collapsed 
   expect(collapsed.body.some(l => l.text === question.contextLine)).toBe(false)
 })
 
-test('a selected question with described answers draws its context and earlier answer over its answers, and joins only the answers to the trunk, which the last one ends', () => {
+test('a selected question with described answers draws its context over its answers, and joins only the answers to the trunk, which the last one ends', () => {
   const screen = demoScreen()
   const question = screen.view.needsYou.questions.find(r => r.id === 'd11')!
   const selected = rowsOf(tabBlocks(screen, uiOn('needsYou', { selected: question.id }))).find(
@@ -168,10 +168,6 @@ test('a selected question with described answers draws its context and earlier a
   const texts = selected.body.map(l => l.optionId ?? l.text)
   const pinch = selected.buttons.find(b => b.label.startsWith('Pinch'))!
   expect(texts[0]).toBe(question.holdsUpLine ?? question.contextLine ?? undefined)
-  const earlier = texts.indexOf(
-    'You answered Flick 3 days ago, in glasses-app, to “Which gesture should clear a glance?”',
-  )
-  expect([earlier > 0, earlier < texts.indexOf(pinch.id)]).toEqual([true, true])
   expect(pinch.isOption).toBe(true)
   const note = selected.body[texts.indexOf(pinch.id) + 1]!
   expect(note.tone).toBe('muted')

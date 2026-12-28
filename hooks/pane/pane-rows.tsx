@@ -21,6 +21,8 @@ import {
   DESKTOP_SIDE_CELLS,
   desktopFieldRows,
   FRAME_INSET_PT,
+  INLINE_TAB_ROWS,
+  REST_COUNT_ROWS,
   SELECTED_GAP_PT,
   TERMINAL_SIDE_CELLS,
   terminalFieldColumns,
@@ -59,6 +61,7 @@ export function paneRows(
     isAgeInSide,
     listColumns,
     isInline,
+    areTabsFixed,
     e,
     blankLine,
     Button,
@@ -213,6 +216,7 @@ export function paneRows(
     const bodyLines =
       isSelected && isInline && look === 'terminal' && row.clippedBody
         ? e.props.scroll.bodyRows -
+          (areTabsFixed ? INLINE_TAB_ROWS + REST_COUNT_ROWS : 0) -
           2 * space.rowPad -
           titleLines -
           (titleStatus ? lineCount(titleStatus.text, textWidth) : 0) -
@@ -409,6 +413,7 @@ export function paneRows(
             width={1}
           />
         ) : null}
+        {isSelected ? <Box key={`open-${row.id}`} position="absolute" top={0} bottom={0} left={0} width={1} /> : null}
         {/* What select() scrolls into view. Drawn on the selected row alone, so the key exists
           only once that row has redrawn expanded. */}
         {isSelected || isCursorMarked ? (

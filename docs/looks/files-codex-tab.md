@@ -18,6 +18,7 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-form-swap.ts` | Codex adapter. The fades of a row's change between its settled form and another: the form it leaves, drawn over the form it takes, fades out while the height holds, and the new form's lines fade in once the height moves. |
 | `codex/src/tab-wake.ts` | Codex adapter. The timed work after a draw: scrolling the open row into view, and the draw when the next move ends. |
 | `codex/src/tab-places.ts` | Codex adapter. Where the page was scrolled on each tab when the tab last showed, so a tab the person goes back to opens there, and a tab the look moved to or Help opens at its top. |
+| `codex/src/tab-window.ts` | Codex adapter. The list's window under the tabs: its edges, the classes that show a fade at each, and the part where a row can be read. |
 | `codex/src/tab-scroll.ts` | Codex adapter. Scrolls a row into view with the least move, on two of the row glides' springs in a row, so a scroll eases in and a new target keeps its speed. |
 | `codex/src/tab-glide.ts` | Codex adapter. The Web Animations each move plays: the spring glide of a height or offset, and fades, eased out unless a fade asks to ease in. |
 | `codex/src/tab-new-keys.ts` | Codex adapter. Fades in the buttons a draw brings into a block it drew before, such as a row's buttons that come back as its reply field closes, once the block's box has nearly grown to hold them. |
@@ -48,7 +49,7 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-shown-press.ts` | Codex adapter. The tab view with the presses the tab draws applied before the server answers them, kept for as long as the view and those presses stay the same. |
 | `codex/src/tab-rows.tsx` | Codex adapter. Each tab's rows, built from the view, with the actions each row's buttons press. |
 | `codex/src/tab-part-gap.ts` | Codex adapter. `partAttrs` names a part of an open row and sets its top padding, and `--above` for the tree's strokes, from `partGap`. |
-| `codex/src/tab-ask-tree.tsx` | Codex adapter. An open row's Holds up line, context and earlier answer, then its answers on the trunk under them, as the panel's `.tree`. |
+| `codex/src/tab-ask-tree.tsx` | Codex adapter. An open row's Holds up line and context, then its answers on the trunk under them, as the panel's `.tree`. |
 | `codex/src/tab-parts.tsx` | Codex adapter. Parts several views draw: marks, group titles, banners, key buttons, the Undo place, inline text, and a row's feedback. |
 | `codex/src/tab-parted.tsx` | Codex adapter. `Sep`, the ` · ` that leads each part of a `.parted` line, so a part that starts a line hides its dot. Its layout is in `tab-css/parted.css`. |
 | `codex/src/tab-list.tsx` | Codex adapter. A list's rows: the motion state of each, the row line, its open panel, and settled rows with Undo. |

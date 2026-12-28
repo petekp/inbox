@@ -144,11 +144,6 @@ export const ANTIGRAVITY: Client = {
         'In agy CLI (Herdr), answers that may fit draw side by side until gpui-kit reports their widths. In Antigravity.app, the shared MCP App side pane wraps in CSS as the Codex tab does.',
     },
     'asks-context-line': { kind: 'full' },
-    'earlier-answers': {
-      kind: 'different',
-      reason:
-        'In agy CLI (Herdr), draws in one muted tone since gpui-kit lacks inline spans. In Antigravity.app, the shared MCP App side pane styles it as the Codex tab does.',
-    },
     'status-mid-turn-refresh': { kind: 'full' },
     'ran-call-activity': { kind: 'full' },
     'ran-call-delegates': { kind: 'full' },

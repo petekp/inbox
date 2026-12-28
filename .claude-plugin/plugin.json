@@ -5,9 +5,9 @@
   "author": { "name": "Pete Petrash" },
   "repository": "https://github.com/petekp/inbox",
   "homepage": "https://github.com/petekp/inbox",
-  "documentationUrl": "https://github.com/petekp/inbox/blob/main/docs/guide.md",
+  "documentationUrl": "https://github.com/petekp/inbox#readme",
   "supportUrl": "https://github.com/petekp/inbox/issues",
-  "privacyPolicyUrl": "https://github.com/petekp/inbox/blob/main/docs/guide.md#what-it-runs-sends-and-changes",
+  "privacyPolicyUrl": "https://github.com/petekp/inbox#what-it-runs-sends-and-changes",
   "license": "MIT",
   "engines": { "claude-code": ">=2.1.333" },
   "types": "./types/index.d.ts"

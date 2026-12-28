@@ -25,9 +25,9 @@ under its title while the row is selected.
 _Avoid_: background, body
 
 **Earlier answer**:
-The answer the person gave before to the question most like a new one, found in
-the question history. The new question's row draws it on one line under its
-context while the row is open. Stored as `Item.earlier`.
+An answer the person gave before to a question like a new one, found in the
+question history. The `record` answer lists up to 3 of them to the agent. No
+row draws one.
 _Avoid_: duplicate, repeat
 
 **Question history**:

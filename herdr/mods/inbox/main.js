@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-28T05:01:21.027Z. 1049740 characters follow.
+// Built at 2026-12-28T07:55:48.312Z. 1050992 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -417,8 +417,19 @@ function withDrawableText(value, isKept) {
   }
   return drawn ?? value;
 }
+function sliceHead(text, max) {
+  if (max <= 0)
+    return "";
+  let end = Math.min(text.length, max);
+  if (end < text.length) {
+    const code = text.charCodeAt(end - 1);
+    if (code >= 55296 && code <= 56319)
+      end -= 1;
+  }
+  return text.slice(0, end);
+}
 function clipLabel(text, max) {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+  return text.length > max ? `${sliceHead(text, max - 1)}…` : text;
 }
 function cutForEllipsis(line, fits) {
   const parts = graphemesOf(line);
@@ -5998,7 +6009,7 @@ function liveAncestorsOf(tree, sessionKey) {
 function cleanDisplayCandidate(raw) {
   if (!raw)
     return "";
-  let text = raw.replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
+  let text = drawableText(raw).replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
   const withoutAgent = text.replace(TRAILING_AGENT_SUFFIX, "").trim();
   if (withoutAgent)
     text = withoutAgent;
@@ -6022,16 +6033,22 @@ var GENERIC_TAB_NAMES = new Set([
   "antigravity"
 ]);
 function explicitTabCandidate(tabName, where, programName) {
-  const direct = tabName === undefined ? undefined : tabName?.trim() ?? "";
-  const candidate = direct !== undefined ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ").trim() : "";
-  if (!candidate || /^\d+$/.test(candidate))
+  const direct = tabName === undefined ? undefined : tabName ?? "";
+  const raw = direct !== undefined ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ") : "";
+  const cleaned = cleanDisplayCandidate(raw);
+  if (!cleaned || /^\d+$/.test(cleaned))
     return "";
-  const lower = candidate.toLowerCase();
+  const lower = cleaned.toLowerCase();
   if (GENERIC_TAB_NAMES.has(lower))
     return "";
-  if (programName && lower === programName.trim().toLowerCase())
-    return "";
-  return cleanDisplayCandidate(candidate);
+  if (programName) {
+    const rawNorm = drawableText(raw).replace(/\s+/g, " ").trim().toLowerCase();
+    const progNorm = drawableText(programName).replace(/\s+/g, " ").trim().toLowerCase();
+    const progClean = cleanDisplayCandidate(programName).toLowerCase();
+    if (lower === progClean || rawNorm === progNorm)
+      return "";
+  }
+  return cleaned;
 }
 function sessionDisplayName(raw, fallback) {
   const cleaned = cleanDisplayCandidate(raw);
@@ -6060,7 +6077,10 @@ function herdrSessionTitle(opts) {
     if (tab)
       return tab;
   }
-  return sessionDisplayName(opts.title || opts.name, opts.fallback);
+  const title = cleanDisplayCandidate(opts.title);
+  if (title)
+    return title;
+  return sessionDisplayName(opts.name, opts.fallback);
 }
 function normalizeSessionRole(raw) {
   const role = raw?.trim();
@@ -8364,6 +8384,7 @@ function stepSelection(ui, view, by, ids, now) {
   const id = ids[next];
   return id === undefined ? ui : selectRow(ui, view, ui.tab, id, "key", now);
 }
+var revealOf = (tab, id) => ({ kind: "reveal", tab, id, closedId: null, isOpening: true });
 function collapseRow(ui, view, id, isCollapsed, now) {
   const tab = ui.tab;
   const isHandedOff = isRowTab(tab) && handedOffIds(ui, view).includes(id);
@@ -8382,16 +8403,20 @@ function collapseRow(ui, view, id, isCollapsed, now) {
     next = withCursor(next, tab, { id, index: tabWaits(ui, view, tab).findIndex((r) => r.id === id), guard: null });
   return withCommands(next, { kind: "save-collapse", id, isCollapsed });
 }
+function foldRow(ui, view, id, isCollapsed, now) {
+  const next = collapseRow(ui, view, id, isCollapsed, now);
+  return isCollapsed || !isRowTab(ui.tab) ? next : withCommands(next.ui, ...next.commands, revealOf(ui.tab, id));
+}
 function titlePress(ui, view, id, by, now) {
   const tab = ui.tab;
   if (!isRowTab(tab))
     return withCommands(ui);
   if (collapsedOf(ui, view).includes(id)) {
-    const expanded = collapseRow(ui, view, id, false, now);
+    const expanded = foldRow(ui, view, id, false, now);
     return { ...expanded, ui: selectRow(expanded.ui, view, tab, id, by, now) };
   }
   if (selectedOf(ui, view, tab) !== id)
-    return withCommands(selectRow(ui, view, tab, id, by, now));
+    return withCommands(selectRow(ui, view, tab, id, by, now), revealOf(tab, id));
   return isGuardedPress(ui, tab, id, by, now) ? withCommands(ui) : collapseRow(ui, view, id, true, now);
 }
 var withOnly = (list, x, isIn) => isIn ? list.includes(x) ? [...list] : [...list, x] : list.filter((y) => y !== x);
@@ -9070,7 +9095,7 @@ function handle(ui, view, e, now) {
     case "title-press":
       return titlePress(ui, view, e.id, e.by, now);
     case "collapse":
-      return collapseRow(ui, view, e.id, e.isCollapsed, now);
+      return foldRow(ui, view, e.id, e.isCollapsed, now);
     case "status-fold":
       return withCommands(setStatusFold(ui, e.id, e.isOpen));
     case "show-options":
@@ -12560,6 +12585,104 @@ function partPt(above, below) {
 }
 var COLLAPSED_TITLE_LINES = 2;
 
+// ../core/view/easing.ts
+function bezier(ax, ay, bx, by, x) {
+  if (x <= 0)
+    return 0;
+  if (x >= 1)
+    return 1;
+  const at = (t, a, b) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t ** 3;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0;i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    if (at(mid, ax, bx) < x)
+      lo = mid;
+    else
+      hi = mid;
+  }
+  return at((lo + hi) / 2, ay, by);
+}
+var easeOut = (x) => bezier(0, 0, 0.58, 1, x);
+var eased = (x, isEasedIn = false) => isEasedIn ? bezier(0.42, 0, 1, 1, x) : easeOut(x);
+
+// ../core/view/turn-back-cut.ts
+var TURN_BACK_FADE = "turn-back";
+
+// ../core/view/row-fade.ts
+var FADE_MS = 200;
+var LEAVE_FADE_MS = 120;
+var ENTER_FADE_MS = 150;
+var SLIDE_PX = 8;
+var enterDelays = new Map;
+var ENTER_DELAYS_KEPT = 2000;
+function enterDelayMs(height, from = { x: 0, v: 0 }, slackPx = SLIDE_PX / 2) {
+  const key = `${height} ${from.x} ${from.v} ${slackPx}`;
+  const known = enterDelays.get(key);
+  if (known !== undefined)
+    return known;
+  const at = springFrames(from, height).findLastIndex((x) => height - x > slackPx) + 1;
+  const delay = Math.min(at * FRAME_MS, HEIGHT_SETTLE_MS - ENTER_FADE_MS);
+  if (enterDelays.size >= ENTER_DELAYS_KEPT)
+    enterDelays.clear();
+  enterDelays.set(key, delay);
+  return delay;
+}
+var CUT_OPACITY = 0.2;
+var FAINT_OPACITY = CUT_OPACITY / 2;
+var FAINT_FADE_MS = ENTER_FADE_MS * FAINT_OPACITY;
+function leaveFaintMs(shown) {
+  if (shown <= FAINT_OPACITY)
+    return 0;
+  const done = 1 - FAINT_OPACITY / shown;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0;i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    if (easeOut(mid) < done)
+      lo = mid;
+    else
+      hi = mid;
+  }
+  return Math.ceil(hi * LEAVE_FADE_MS);
+}
+var LEAVE_FAINT_MS = leaveFaintMs(1);
+var spaceRestMs = (height, from) => (springFrames(from, height).length - 1) * FRAME_MS;
+function turnBackFades(height, from, opacity) {
+  if (enterDelayMs(height, from) === 0)
+    return [{ to: 1, ms: ENTER_FADE_MS }];
+  const ms = Math.max(ENTER_FADE_MS, spaceRestMs(height, from));
+  return [opacity < CUT_OPACITY ? { to: 1, ms, isEasedIn: true, name: TURN_BACK_FADE } : { to: 1, ms }];
+}
+function faintWhileGrowingFades(height, from, slackPx = SLIDE_PX / 2) {
+  const dimMs = enterDelayMs(height, from, slackPx);
+  const full = { to: 1, ms: ENTER_FADE_MS };
+  const faintMs = Math.min(dimMs, FAINT_FADE_MS);
+  const holdMs = dimMs - faintMs;
+  const hold = holdMs > 0 ? [{ to: FAINT_OPACITY, ms: holdMs }] : [];
+  return dimMs > 0 ? [{ to: FAINT_OPACITY, ms: faintMs }, ...hold, full] : [full];
+}
+function faintCloseFades(opacity) {
+  const out = { to: 0, ms: LEAVE_FADE_MS };
+  return opacity > FAINT_OPACITY ? [{ to: FAINT_OPACITY, ms: 0 }, out] : [out];
+}
+var titleSwapMs = spaceRestMs;
+function titleFades(isOpening) {
+  const ms = isOpening ? ENTER_FADE_MS : LEAVE_FADE_MS;
+  return { taken: { delayMs: 0, ms }, left: { delayMs: ms / 2, ms: ms / 2 } };
+}
+var slideOffset = (opacity, slidePx = SLIDE_PX) => -slidePx * (1 - Math.min(1, Math.max(0, opacity)));
+
+// ../core/view/scroll-fades.ts
+var SCROLL_FADE_PT = { top: EDGE_PT, bottom: 2 * EDGE_PT };
+var SCROLL_FADE_MS = { enter: ENTER_FADE_MS, leave: LEAVE_FADE_MS };
+var END_SLACK_PT = 1;
+var listEdges = (y, height, contentHeight) => ({
+  isAbove: y > END_SLACK_PT,
+  isBelow: y + height < contentHeight - END_SLACK_PT
+});
+var FIRST_LINE_END_PT = ROW_PAD_PT + LINE_PT;
+
 // src/paint-theme.ts
 var TONE_COLORS = {
   issue: "ansi1",
@@ -12647,7 +12770,7 @@ var TEXT_PILL_PAD_X = TEXT_PILL_PAD_X_PT;
 var FILL_INSET = FILL_INSET_PT;
 var CARD_EDGE = FILL_INSET_PT + CARD_PAD_X_PT;
 var FILL_RADIUS = FILL_RADIUS_PT;
-var END_SPACE = 2 * EDGE;
+var END_SPACE = SCROLL_FADE_PT.bottom;
 var MARK_W = MARK_PT;
 var TEXT_X = EDGE + MARK_W;
 var statusStep = (paneWidth) => indentStep(paneWidth, STATUS_INDENT_PT);
@@ -12792,94 +12915,6 @@ class FetchedReads {
     return isAnswer || noted === null ? NONE_FETCHED : yield* fetchedIds(before, noted, now);
   }
 }
-
-// ../core/view/easing.ts
-function bezier(ax, ay, bx, by, x) {
-  if (x <= 0)
-    return 0;
-  if (x >= 1)
-    return 1;
-  const at = (t, a, b) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t ** 3;
-  let lo = 0;
-  let hi = 1;
-  for (let i = 0;i < 30; i++) {
-    const mid = (lo + hi) / 2;
-    if (at(mid, ax, bx) < x)
-      lo = mid;
-    else
-      hi = mid;
-  }
-  return at((lo + hi) / 2, ay, by);
-}
-var easeOut = (x) => bezier(0, 0, 0.58, 1, x);
-var eased = (x, isEasedIn = false) => isEasedIn ? bezier(0.42, 0, 1, 1, x) : easeOut(x);
-
-// ../core/view/turn-back-cut.ts
-var TURN_BACK_FADE = "turn-back";
-
-// ../core/view/row-fade.ts
-var FADE_MS = 200;
-var LEAVE_FADE_MS = 120;
-var ENTER_FADE_MS = 150;
-var SLIDE_PX = 8;
-var enterDelays = new Map;
-var ENTER_DELAYS_KEPT = 2000;
-function enterDelayMs(height, from = { x: 0, v: 0 }, slackPx = SLIDE_PX / 2) {
-  const key = `${height} ${from.x} ${from.v} ${slackPx}`;
-  const known = enterDelays.get(key);
-  if (known !== undefined)
-    return known;
-  const at = springFrames(from, height).findLastIndex((x) => height - x > slackPx) + 1;
-  const delay = Math.min(at * FRAME_MS, HEIGHT_SETTLE_MS - ENTER_FADE_MS);
-  if (enterDelays.size >= ENTER_DELAYS_KEPT)
-    enterDelays.clear();
-  enterDelays.set(key, delay);
-  return delay;
-}
-var CUT_OPACITY = 0.2;
-var FAINT_OPACITY = CUT_OPACITY / 2;
-var FAINT_FADE_MS = ENTER_FADE_MS * FAINT_OPACITY;
-function leaveFaintMs(shown) {
-  if (shown <= FAINT_OPACITY)
-    return 0;
-  const done = 1 - FAINT_OPACITY / shown;
-  let lo = 0;
-  let hi = 1;
-  for (let i = 0;i < 30; i++) {
-    const mid = (lo + hi) / 2;
-    if (easeOut(mid) < done)
-      lo = mid;
-    else
-      hi = mid;
-  }
-  return Math.ceil(hi * LEAVE_FADE_MS);
-}
-var LEAVE_FAINT_MS = leaveFaintMs(1);
-var spaceRestMs = (height, from) => (springFrames(from, height).length - 1) * FRAME_MS;
-function turnBackFades(height, from, opacity) {
-  if (enterDelayMs(height, from) === 0)
-    return [{ to: 1, ms: ENTER_FADE_MS }];
-  const ms = Math.max(ENTER_FADE_MS, spaceRestMs(height, from));
-  return [opacity < CUT_OPACITY ? { to: 1, ms, isEasedIn: true, name: TURN_BACK_FADE } : { to: 1, ms }];
-}
-function faintWhileGrowingFades(height, from, slackPx = SLIDE_PX / 2) {
-  const dimMs = enterDelayMs(height, from, slackPx);
-  const full = { to: 1, ms: ENTER_FADE_MS };
-  const faintMs = Math.min(dimMs, FAINT_FADE_MS);
-  const holdMs = dimMs - faintMs;
-  const hold = holdMs > 0 ? [{ to: FAINT_OPACITY, ms: holdMs }] : [];
-  return dimMs > 0 ? [{ to: FAINT_OPACITY, ms: faintMs }, ...hold, full] : [full];
-}
-function faintCloseFades(opacity) {
-  const out = { to: 0, ms: LEAVE_FADE_MS };
-  return opacity > FAINT_OPACITY ? [{ to: FAINT_OPACITY, ms: 0 }, out] : [out];
-}
-var titleSwapMs = spaceRestMs;
-function titleFades(isOpening) {
-  const ms = isOpening ? ENTER_FADE_MS : LEAVE_FADE_MS;
-  return { taken: { delayMs: 0, ms }, left: { delayMs: ms / 2, ms: ms / 2 } };
-}
-var slideOffset = (opacity, slidePx = SLIDE_PX) => -slidePx * (1 - Math.min(1, Math.max(0, opacity)));
 
 // ../core/view/row-motion.ts
 var drawsPanel = (track) => track.hasOpenForm && track.state !== "settling";
@@ -14231,9 +14266,9 @@ function scrollFadeEl(p, edge, isShown) {
   const isTop = edge === "top";
   const fade = Background.linear_gradient(isTop ? 180 : 0, tint(p.t.background, 1), tint(p.t.background, 0));
   const name = SCROLL_FADES[edge];
-  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS };
+  const glide = { duration: isShown ? SCROLL_FADE_MS.enter : SCROLL_FADE_MS.leave };
   const path = window.paint_path(FILL, fade).id(name);
-  return fadeEl(path, name, isShown ? 1 : 0, glide, p).absolute().left(0).right(0).when(isTop, (e) => e.top(0).h(EDGE)).when(!isTop, (e) => e.bottom(0).h(END_SPACE));
+  return fadeEl(path, name, isShown ? 1 : 0, glide, p).absolute().left(0).right(0).when(isTop, (e) => e.top(0).h(SCROLL_FADE_PT.top)).when(!isTop, (e) => e.bottom(0).h(SCROLL_FADE_PT.bottom));
 }
 
 // src/paint-space.ts
@@ -19601,14 +19636,7 @@ import { ScrollHandle, Scrollbar, v_flex as v_flex11 } from "gpui-base";
 var LIST_ID = "inbox-list";
 var BAR_LANE = 16;
 var UNREAD_EDGES = { isAbove: true, isBelow: true };
-var END_SLACK = 1;
-function edgesOf(scroll) {
-  const y = scroll.offset().y;
-  return {
-    isAbove: y > END_SLACK,
-    isBelow: y + scroll.viewport_size().height < scroll.content_size().height - END_SLACK
-  };
-}
+var edgesOf = (scroll) => listEdges(scroll.offset().y, scroll.viewport_size().height, scroll.content_size().height);
 var EDGES = "list edges";
 var EDGE_READ_LEASE_MS = 1000;
 var CHILDREN_BEFORE = 1;

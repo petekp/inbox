@@ -32,7 +32,6 @@ const ROUNDING_CELLS = 0.01
 const ENTRY_PART: [RegExp, RowPart][] = [
   [/^holds-up$/, 'holdsUp'],
   [/^context$/, 'context'],
-  [/^earlier$/, 'earlier'],
   [/^option-\d+$/, 'answer'],
   [/^reason-\d+$/, 'note'],
   [/^options$/, 'answers'],
@@ -81,18 +80,6 @@ function caseItem(c: RowCase, base: Item, id: string): Item {
       ? { optionDescriptions: Object.fromEntries(base.options.map(o => [o, `What picking ${o} does.`])) }
       : {}),
     ...(c.reason ? { rec: base.options[0]!, recReason: 'it keeps the old API' } : {}),
-    ...(c.earlier
-      ? {
-          earlier: {
-            ask: 'Keep cleared glances?',
-            answer: 'Keep it',
-            at: NOW - 86_400_000,
-            repo: null,
-            score: 1,
-            isShown: true,
-          },
-        }
-      : {}),
   }
 }
 

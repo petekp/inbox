@@ -8,26 +8,24 @@ import type { RowPart } from '../../core/view/row-parts'
 import type { RowView } from '../../core/view/rows'
 import type { TreePos } from './terminal-text'
 
-/** `lead` draws muted before `label`, which then draws bold, as the earlier answer's line reads "You answered **Flick**". */
 export type AskEntry = {
   key: string
-  part: Extract<RowPart, 'holdsUp' | 'context' | 'earlier' | 'answer' | 'note' | 'answers' | 'reason'>
+  part: Extract<RowPart, 'holdsUp' | 'context' | 'answer' | 'note' | 'answers' | 'reason'>
   /** The trunk's shape beside an answer and its note, or null for a line of text and past the last answer's button. */
   pos: TreePos | null
-  lead?: string
-  label: string
+  /** The line's text, empty where it draws buttons. */
   rest: string
-  /** An answer, drawn as its button in place of `label`. */
+  /** An answer, drawn as its button. */
   option?: KeyAction
-  /** The answers side by side, drawn as their buttons on one line in place of `label`. */
+  /** The answers side by side, drawn as their buttons on one line. */
   options?: KeyAction[]
   /** The answer this line is the note of, which it nests under at the answer's label. */
   noteOf?: KeyAction
 }
 
 /**
- * An open question's or task's Holds up line, context, earlier answer and answers, in that order. The answers hang from
- * a trunk that starts under the text over them and ends at the last one. Answers that `answerRow` lets sit side by side
+ * An open question's or task's Holds up line, context and answers, in that order. The answers hang from a trunk that
+ * starts under the text over them and ends at the last one. Answers that `answerRow` lets sit side by side
  * and that fit `width` share one branch, with the recommendation's reason under them. The terminal draws the trunk with
  * box characters, and `paneDesktopCard` with hairlines.
  */
@@ -38,14 +36,14 @@ export function paneAskTree(
   answersFit: (answers: KeyAction[], width: number) => boolean,
 ) {
   const sideBySide = (answers: KeyAction[], recLine: string | null): AskEntry[] => [
-    { key: 'options', part: 'answers', pos: 'mid', label: '', rest: '', options: answers },
+    { key: 'options', part: 'answers', pos: 'mid', rest: '', options: answers },
     ...(recLine
       ? [
           {
             key: 'reason-options',
             part: 'reason' as const,
             pos: 'pass' as const,
-            label: '',
+
             rest: recLine,
             noteOf: answers[0]!,
           },
@@ -54,14 +52,14 @@ export function paneAskTree(
   ]
   const stacked = (answers: KeyAction[]) =>
     answers.flatMap((option, n): AskEntry[] => [
-      { key: `option-${n}`, part: 'answer', pos: 'mid', label: option.label, rest: '', option },
+      { key: `option-${n}`, part: 'answer', pos: 'mid', rest: '', option },
       ...(option.note
         ? [
             {
               key: `reason-${n}`,
               part: 'note' as const,
               pos: 'pass' as const,
-              label: '',
+
               rest: option.note,
               noteOf: option,
             },
@@ -72,24 +70,9 @@ export function paneAskTree(
   const rowEntries = (view: RowView, answers: KeyAction[], answerRow: AnswerRow | null, width: number): AskEntry[] => {
     if (view.type === 'finding' || view.state.is === 'settled') return []
     const holdsUp = view.state.is === 'open' ? view.holdsUpLine : null
-    const earlier = view.earlierLine
     const texts: AskEntry[] = [
-      ...(holdsUp ? [{ key: 'holds-up', part: 'holdsUp' as const, pos: null, label: '', rest: holdsUp }] : []),
-      ...(view.contextLine
-        ? [{ key: 'context', part: 'context' as const, pos: null, label: '', rest: view.contextLine }]
-        : []),
-      ...(earlier
-        ? [
-            {
-              key: 'earlier',
-              part: 'earlier' as const,
-              pos: null,
-              lead: earlier.lead,
-              label: earlier.answer,
-              rest: earlier.rest,
-            },
-          ]
-        : []),
+      ...(holdsUp ? [{ key: 'holds-up', part: 'holdsUp' as const, pos: null, rest: holdsUp }] : []),
+      ...(view.contextLine ? [{ key: 'context', part: 'context' as const, pos: null, rest: view.contextLine }] : []),
     ]
     const options = answerRow && answersFit(answers, width) ? sideBySide(answers, answerRow.recLine) : stacked(answers)
     const last = options.findLastIndex(o => o.pos === 'mid')
@@ -98,18 +81,11 @@ export function paneAskTree(
   }
   const restColor = (e: AskEntry) => (isSupportingPart(e.part) ? pal.supporting : pal.muted)
   /** An entry with no button, its text wrapped. */
-  const entryText = (e: AskEntry) =>
-    e.lead || e.label ? (
-      <Text wrap="wrap">
-        {e.lead ? <Text color={pal.muted}>{e.lead}</Text> : null}
-        {e.label ? <Text bold={e.lead !== undefined}>{e.label}</Text> : null}
-        <Text color={restColor(e)}>{e.rest}</Text>
-      </Text>
-    ) : (
-      <Text wrap="wrap" color={restColor(e)}>
-        {e.rest}
-      </Text>
-    )
+  const entryText = (e: AskEntry) => (
+    <Text wrap="wrap" color={restColor(e)}>
+      {e.rest}
+    </Text>
+  )
   /**
    * Draws `entries` from `rowEntries`, each `partSpace` under the part above it, the first under `top`. An answer and
    * its note sit `step` cells in, in `width` cells, which an answer's label wraps to.

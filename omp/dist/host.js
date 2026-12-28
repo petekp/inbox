@@ -858,11 +858,33 @@ function withDrawableText(value, isKept) {
   }
   return drawn ?? value;
 }
+function sliceHead(text, max) {
+  if (max <= 0)
+    return "";
+  let end = Math.min(text.length, max);
+  if (end < text.length) {
+    const code = text.charCodeAt(end - 1);
+    if (code >= 55296 && code <= 56319)
+      end -= 1;
+  }
+  return text.slice(0, end);
+}
+function sliceTail(text, count) {
+  if (count <= 0)
+    return "";
+  let start = Math.max(0, text.length - count);
+  if (start > 0) {
+    const code = text.charCodeAt(start);
+    if (code >= 56320 && code <= 57343)
+      start += 1;
+  }
+  return text.slice(start);
+}
 function clip(text, max) {
-  return text.length <= max ? text : text.slice(0, max) + " \u2026[cut]";
+  return text.length <= max ? text : sliceHead(text, max) + " \u2026[cut]";
 }
 function clipLabel(text, max) {
-  return text.length > max ? `${text.slice(0, max - 1)}\u2026` : text;
+  return text.length > max ? `${sliceHead(text, max - 1)}\u2026` : text;
 }
 function cutForEllipsis(line, fits) {
   const parts = graphemesOf(line);
@@ -894,7 +916,7 @@ var CUT = "\u2026[cut]";
 function clipMiddle(text, max, head) {
   if (text.length <= max)
     return text;
-  return `${text.slice(0, head)}${NL}${CUT}${NL}${text.slice(text.length - (max - head))}`;
+  return `${sliceHead(text, head)}${NL}${CUT}${NL}${sliceTail(text, max - head)}`;
 }
 var segmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 var LEADING_JAMO = String.raw`[\u1100-\u115F\uA960-\uA97C]`;
@@ -7023,7 +7045,7 @@ var TRAILING_COORD_SESSION = /\s+coordinator\s+session$/i;
 function cleanDisplayCandidate(raw) {
   if (!raw)
     return "";
-  let text = raw.replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
+  let text = drawableText(raw).replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
   const withoutAgent = text.replace(TRAILING_AGENT_SUFFIX, "").trim();
   if (withoutAgent)
     text = withoutAgent;
@@ -7047,16 +7069,22 @@ var GENERIC_TAB_NAMES = new Set([
   "antigravity"
 ]);
 function explicitTabCandidate(tabName, where, programName) {
-  const direct = tabName === undefined ? undefined : tabName?.trim() ?? "";
-  const candidate = direct !== undefined ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ").trim() : "";
-  if (!candidate || /^\d+$/.test(candidate))
+  const direct = tabName === undefined ? undefined : tabName ?? "";
+  const raw = direct !== undefined ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ") : "";
+  const cleaned = cleanDisplayCandidate(raw);
+  if (!cleaned || /^\d+$/.test(cleaned))
     return "";
-  const lower = candidate.toLowerCase();
+  const lower = cleaned.toLowerCase();
   if (GENERIC_TAB_NAMES.has(lower))
     return "";
-  if (programName && lower === programName.trim().toLowerCase())
-    return "";
-  return cleanDisplayCandidate(candidate);
+  if (programName) {
+    const rawNorm = drawableText(raw).replace(/\s+/g, " ").trim().toLowerCase();
+    const progNorm = drawableText(programName).replace(/\s+/g, " ").trim().toLowerCase();
+    const progClean = cleanDisplayCandidate(programName).toLowerCase();
+    if (lower === progClean || rawNorm === progNorm)
+      return "";
+  }
+  return cleaned;
 }
 function sessionDisplayName(raw, fallback) {
   const cleaned = cleanDisplayCandidate(raw);
@@ -7074,7 +7102,10 @@ function herdrSessionTitle(opts) {
     if (tab)
       return tab;
   }
-  return sessionDisplayName(opts.title || opts.name, opts.fallback);
+  const title = cleanDisplayCandidate(opts.title);
+  if (title)
+    return title;
+  return sessionDisplayName(opts.name, opts.fallback);
 }
 function normalizeSessionRole(raw) {
   const role = raw?.trim();
@@ -14127,6 +14158,7 @@ function stepSelection(ui, view, by, ids, now) {
   const id = ids[next];
   return id === undefined ? ui : selectRow(ui, view, ui.tab, id, "key", now);
 }
+var revealOf = (tab, id) => ({ kind: "reveal", tab, id, closedId: null, isOpening: true });
 function collapseRow(ui, view, id, isCollapsed, now) {
   const tab = ui.tab;
   const isHandedOff = isRowTab(tab) && handedOffIds(ui, view).includes(id);
@@ -14145,16 +14177,20 @@ function collapseRow(ui, view, id, isCollapsed, now) {
     next = withCursor(next, tab, { id, index: tabWaits(ui, view, tab).findIndex((r) => r.id === id), guard: null });
   return withCommands(next, { kind: "save-collapse", id, isCollapsed });
 }
+function foldRow(ui, view, id, isCollapsed, now) {
+  const next = collapseRow(ui, view, id, isCollapsed, now);
+  return isCollapsed || !isRowTab(ui.tab) ? next : withCommands(next.ui, ...next.commands, revealOf(ui.tab, id));
+}
 function titlePress(ui, view, id, by, now) {
   const tab = ui.tab;
   if (!isRowTab(tab))
     return withCommands(ui);
   if (collapsedOf(ui, view).includes(id)) {
-    const expanded = collapseRow(ui, view, id, false, now);
+    const expanded = foldRow(ui, view, id, false, now);
     return { ...expanded, ui: selectRow(expanded.ui, view, tab, id, by, now) };
   }
   if (selectedOf(ui, view, tab) !== id)
-    return withCommands(selectRow(ui, view, tab, id, by, now));
+    return withCommands(selectRow(ui, view, tab, id, by, now), revealOf(tab, id));
   return isGuardedPress(ui, tab, id, by, now) ? withCommands(ui) : collapseRow(ui, view, id, true, now);
 }
 var withOnly = (list, x, isIn) => isIn ? list.includes(x) ? [...list] : [...list, x] : list.filter((y) => y !== x);
@@ -15344,7 +15380,7 @@ function handle(ui, view, e, now) {
     case "title-press":
       return titlePress(ui, view, e.id, e.by, now);
     case "collapse":
-      return collapseRow(ui, view, e.id, e.isCollapsed, now);
+      return foldRow(ui, view, e.id, e.isCollapsed, now);
     case "status-fold":
       return withCommands(setStatusFold(ui, e.id, e.isOpen));
     case "show-options":
@@ -20889,6 +20925,7 @@ async function runUpdates(host) {
             if (after.pending[0]?.failed && !next.failed)
               return "stop";
           }
+          return;
         } finally {
           if (needsCleanup)
             await host.update((x) => x.presence.isUpdating ? { ...x, presence: { ...x.presence, isUpdating: false } } : x);

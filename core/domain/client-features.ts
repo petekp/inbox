@@ -55,7 +55,6 @@ export type FeatureId =
   | 'asks-tree'
   | 'answers-side-by-side'
   | 'asks-context-line'
-  | 'earlier-answers'
   | 'status-mid-turn-refresh'
   | 'ran-call-activity'
   | 'ran-call-delegates'

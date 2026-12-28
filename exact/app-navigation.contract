@@ -110,6 +110,8 @@ members App
     let canKeep = isClosing and captured != ""
     let value = isClosing and not canKeep ? "closed" : id
     let collapsed = canKeep ? effectiveCollapsed.filter(x => x != id).concat([id]) : effectiveCollapsed.filter(x => x != id)
+    if not isClosing
+      revealOpened(nav.tab, id)
     let records = activePlace.collapses.filter(entry => entry.id != id)
     let kept = canKeep ? records.concat([CollapseEntry(id=id, value=captured)]) : records
     let nextReply = isClosing and activeDraft.row == id ? "" : replyId
