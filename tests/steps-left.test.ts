@@ -72,10 +72,15 @@ const changedAfter = (then: Step[], now: Step[]) =>
 const withWork = (s: Session, work: Pick<Subject, 'name' | 'status' | 'text'>, step = 'm1'): Session => {
   const o = s.ledger.overview
   if (o === null) throw new Error('the session has no Status')
-  const closedAt = work.status === 'done' ? NOW : null
-  const subject = { ...work, id: 's1', was: null, merged: null, into: null, createdAt: LEFT, changedAt: LEFT, closedAt }
+  const closedAt = work.status === 'done' || work.status === 'dropped' ? NOW : null
+  const changedAt = closedAt ?? LEFT
+  const subject = { ...work, id: 's1', was: null, merged: null, into: null, createdAt: LEFT, changedAt, closedAt }
+  const isStepDropped = o.milestones.some(m => m.id === step && m.status === 'dropped')
 
-  return { ...s, ledger: { ...s.ledger, overview: { ...o, subjects: [subject], serves: { s1: step } } } }
+  return {
+    ...s,
+    ledger: { ...s.ledger, overview: { ...o, subjects: [subject], serves: isStepDropped ? {} : { s1: step } } },
+  }
 }
 
 const START: Step[] = [
@@ -149,6 +154,24 @@ describe('the note of what changed', () => {
 
     expect(page.note?.isOpenAtFirst).toBe(false)
     expect(changesIn(page)).toEqual(['Test the upgrade'])
+
+    const reopened = sessionOf(statusOf(with_({ 'Test the upgrade': 'working' }), NOW - 500))
+    const after = stepsOf({ ...reopened, presence: { ...reopened.presence, lastHere: stepsAt(later, NOW), back } })
+    expect(after.note?.changes).toEqual(page.note?.changes)
+  })
+
+  test('work with the name of its step is listed once, and still listed when only the work changed', () => {
+    const before = statusOf(START)
+    const withPhotoImport = (steps: Step[], status: 'done' | 'dropped') =>
+      changesIn(
+        stepsOf(
+          withWork(sessionOf(statusOf(steps, LEFT + 1000), before), { name: 'Photo import', status, text: '' }, 'm3'),
+        ),
+      )
+
+    expect(withPhotoImport(with_({ 'Photo import': 'dropped' }), 'dropped')).toEqual(['Photo import, dropped'])
+    expect(withPhotoImport(with_({ 'Photo import': 'done' }), 'done')).toEqual(['Photo import'])
+    expect(withPhotoImport(START, 'done')).toEqual(['Photo import'])
   })
 })
 

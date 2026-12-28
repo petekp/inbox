@@ -105,7 +105,8 @@ export function paneStatusSummary(
   const changeWidth = look === 'desktop' ? width - markInset * DESKTOP_CELL_PT : width - markWidth - 1
   const changeLine = ({ id, mark, tone, name, word }: NoteChange): Drawn => {
     const key = `status-note-${id}`
-    const words = word === null ? [] : [{ text: `${CHANGE_WORD_GAP}${word}`, isMuted: true as const }]
+    const words =
+      word === null ? [] : [{ text: `${CHANGE_WORD_GAP}${word}`, isMuted: true as const, isUnbroken: true as const }]
     const text = statusSpans(`${key}-text`, [{ text: name }, ...words], changeWidth)
 
     return {

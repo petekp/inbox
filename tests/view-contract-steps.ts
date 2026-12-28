@@ -102,6 +102,7 @@ export const stepsTextFields = (): FieldName[] => [
   ...named('steps page', PAGE),
   ...named('steps goal', GOAL),
   ...named('steps note', NOTE),
+  ...named('steps note change', CHANGE),
   ...named('steps step', STEP),
   ...named('steps ask', ASK),
   ...named('steps fold', FOLD),
