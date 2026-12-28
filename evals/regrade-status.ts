@@ -21,7 +21,6 @@ import { blockingFailures, gradeReplay } from './status-grade'
 import { replayRecorded } from './status-recorded'
 import type { Replay } from './status-replay'
 import {
-  checkpointIssue,
   holdFailures,
   isBlocking,
   knownFailing,
@@ -104,7 +103,6 @@ async function regradeRun(
   replay: Replay,
   agent: Agent,
   run: SavedStatusRun,
-  judged: boolean,
   requirePromptSha: boolean,
   grade: typeof gradeReplay,
 ): Promise<
@@ -113,8 +111,6 @@ async function regradeRun(
 > {
   if (run.error !== null) return { reason: run.error ?? 'missing run outcome' }
   if (!Array.isArray(run.steps)) return { reason: 'missing saved steps' }
-  const issue = checkpointIssue(replay, run.steps, judged)
-  if (issue?.kind === 'invalid') return { reason: issue.message }
   let steps
   try {
     steps = await replayRecorded(replay, agent, run.steps, sha256, requirePromptSha)
@@ -145,8 +141,7 @@ async function regradeRun(
   const incomplete =
     Boolean(run.incompleteReason) ||
     run.steps.some(s => s.isOperationalFailure) ||
-    steps.some(s => s.isOperationalFailure) ||
-    issue?.kind === 'unreadable'
+    steps.some(s => s.isOperationalFailure)
   return {
     run: regraded,
     beforeFailed: blockingOf(replay, run),
@@ -201,9 +196,7 @@ export async function regradeStatusReceipts(
       if (!receipt.texts?.models || (sharedInputs && !isDeepStrictEqual(sharedInputs, inputs)))
         throw new Error('cannot combine receipts with missing or different model or prompt hashes')
       sharedInputs = inputs
-      const used = new Set(plan.agents)
-      if (plan.values.judge) used.add('claude')
-      for (const cli of used) {
+      for (const cli of plan.agents) {
         const version = receipt.clis?.[cli]
         if (!version || (cliVersions.has(cli) && cliVersions.get(cli) !== version))
           throw new Error(`cannot combine receipts with missing or different ${cli} CLI versions`)
@@ -259,7 +252,7 @@ export async function regradeStatusReceipts(
       }
       const runHasPromptSha = run.steps.some(s => s.calls.some(c => typeof c.promptSha === 'string'))
       const requirePromptSha = receiptHasAnyPromptSha || runHasPromptSha
-      const res = await regradeRun(replay, agent, run, plan.values.judge, requirePromptSha, grade)
+      const res = await regradeRun(replay, agent, run, requirePromptSha, grade)
       if ('reason' in res) {
         notRegradable(res.reason)
         continue
@@ -286,7 +279,7 @@ export async function regradeStatusReceipts(
 
   const groups = [...cases.values()]
   const agentList = [...agents]
-  const blocked = layerTests(groups, agentList, false).some(isBlocking) || holdFailures(groups).length > 0
+  const blocked = layerTests(groups, agentList).some(isBlocking) || holdFailures(groups).length > 0
   return { ...finishRegrade('status', mode, entries, caveats, blocked), groups, agents: agentList, regradedCount }
 }
 
@@ -301,7 +294,7 @@ export async function regradeStatus(paths: string[], mode: RegradeMode = 'exact'
   }
   const { report, groups, agents, regradedCount, exitCode } = res
   for (const line of report.lines) console.log(line)
-  const tests = layerTests(groups, agents, false)
+  const tests = layerTests(groups, agents)
   for (const line of layerLines(tests)) console.log(line)
   const holds = holdFailures(groups)
   console.log(`code holds: ${holds.length === 0 ? 'none failed' : `${holds.length} failed`}`)

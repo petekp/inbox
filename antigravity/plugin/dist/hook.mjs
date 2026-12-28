@@ -10023,7 +10023,7 @@ async function main() {
     activation: () => hostActivation({ run, hc: hcs, agyPid, env, dir: join17(dir, "activation"), isRunning: isPidRunning }),
     startUpdate,
     onWrite: eachOnWrite(
-      herdrOnWrite(env, run, dir, Date.now, pluginRoot, "0.11.0"),
+      herdrOnWrite(env, run, dir, Date.now, pluginRoot, "0.11.1"),
       summaryOnWrite(env, dir, Date.now, agyPid, null)
     ),
     herdrTerminal: herdrTerminal(env, "antigravity", run, dir, agyPid, log),
@@ -10036,9 +10036,9 @@ async function main() {
       stateFolder: localStateFolder(env),
       localFiles: summaryFiles(log)
     }),
-    log: (text3) => log(`agy ${"0.11.0"}: ${text3}`)
+    log: (text3) => log(`agy ${"0.11.1"}: ${text3}`)
   }).catch((err) => {
-    log(`agy ${"0.11.0"}: hook failed: ${err instanceof Error ? err.message : String(err)}`);
+    log(`agy ${"0.11.1"}: hook failed: ${err instanceof Error ? err.message : String(err)}`);
     return {};
   });
   process.stdout.write(JSON.stringify(out));

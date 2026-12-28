@@ -119,6 +119,7 @@ export const singleTask: Replay = {
           { ref: 'toolu_b', does: 'Check sync engine edge cases', serves: 'engine' },
         ],
       },
+      checkpoint: true,
       targets: ['head-follows', 'children-linked', 'asks-linked', 'serves-linked', 'held-text', 'not-work'],
     },
     {
@@ -213,6 +214,7 @@ export const singleTask: Replay = {
         pieces: [{ id: 'banner', stands: 'shows on phones' }],
         asks: [{ match: 'web\\b', text: 'Should the banner show on web too?', holdsUp: ['banner'] }],
       },
+      checkpoint: true,
       targets: ['asks-linked', 'held-text'],
     },
     {

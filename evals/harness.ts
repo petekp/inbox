@@ -26,7 +26,7 @@ export type Run = {
   repeatsOnRetry?: boolean
   /** Auth, quota, rate-limit, spend-cap, or provider outage (feeds the per-host circuit breaker). */
   isOutage?: boolean
-  /** Partial-run incompleteness (e.g. a later Status operational or judge failure); keeps earlier steps graded without resetting the breaker. */
+  /** Partial-run incompleteness (e.g. a later Status operational failure); keeps earlier steps graded without resetting the breaker. */
   incompleteReason?: string | null
   failed: string[]
   attempts: number

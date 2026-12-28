@@ -7,11 +7,11 @@ Inbox provides immediately apparent relief here by giving your agent an organize
 Even better, Inbox provides your agent a place to surface latent issues and opportunities, ones that it might otherwise gloss over in the interest of exclusively addressing the task at hand.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/inbox-in-five-apps-dark.png">
-  <img src="docs/images/inbox-in-five-apps-light.png" width="880" alt="Five overlapping inbox panes: Codex in front, then the Claude desktop app, Claude Code, omp and Herdr. Codex's asks how long to keep a guest's cart.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/inbox-in-six-apps-dark.png">
+  <img src="docs/images/inbox-in-six-apps-light.png" width="880" alt="Six overlapping inbox panes: Codex in front, then Antigravity, the Claude desktop app, Claude Code, omp and Herdr. Codex's asks how long to keep a guest's cart.">
 </picture>
 
-Inbox is available for Claude Code in the terminal and desktop app, Codex in the ChatGPT desktop app, omp in the terminal, and the Antigravity CLI. In the Herdr app, it can also open in a pane beside the terminal. Each variant is uniquely crafted for each platform, but works in same fundamental way in all of them.
+Inbox is available for Claude Code in the terminal and desktop app, Codex in the ChatGPT desktop app, Antigravity in its desktop app or its CLI inside Herdr, and omp in the terminal. In the Herdr app, it can also open in a pane beside the terminal. Each variant is uniquely crafted for each platform, but works in the same fundamental way in all of them.
 
 ## How it works
 https://github.com/user-attachments/assets/44672164-e88c-4c9a-97a4-56b87d38ab69
@@ -178,8 +178,8 @@ the GitLab CLI, `glab`, signed in.
 
 ## Using it
 
-Type `/inbox` in Claude Code or omp, or open the Inbox tab in the ChatGPT app. The
-inbox has four tabs: Status, Asks, Finds and PRs.
+Type `/inbox` in Claude Code, omp or Antigravity, or open the Inbox tab in the
+ChatGPT app. The inbox has four tabs: Status, Asks, Finds and PRs.
 
 A new session starts empty. As your agent works, it can record questions,
 tasks and findings. After a reply, the inbox updates the rows and Status.
@@ -282,7 +282,13 @@ Help lists the keys and what each mark means.
   the pane are checked on the Claude Code engine 2.1.309 and later.
 - **ChatGPT app:** you click, or press the same keys as in the terminal. The
   tab shows no letters.
-- **Herdr app and agy:** see [Herdr app pane](#herdr-app-pane).
+- **Antigravity app:** type `/inbox` and press Enter twice, and the agent opens
+  Inbox in the side pane. To open it without a model call, click **+** in the
+  side pane, then **Plugins**, then **Inbox**. You click, or press the same keys
+  as in the terminal. The pane shows no letters.
+- **Herdr app and agy:** type `/inbox`, and in agy press Enter twice. The inbox
+  opens in a pane beside the terminal. [docs/herdr.md](docs/herdr.md) has the
+  first-time steps and the keys.
 - **omp:** `/inbox` opens the panel over the conversation, and esc closes it.
   Each action shows the letter that runs it, and Reply is `t`. Arrow keys move
   between rows and between a row's buttons, and enter presses the focused
@@ -292,28 +298,7 @@ Help lists the keys and what each mark means.
 
 Claude Code and omp show counts above the prompt and explain why a turn
 stopped. A sign-in problem replaces the empty count line. Claude Code has
-an Open inbox button. The ChatGPT app has no band.
-
-### Herdr app pane
-
-In a Herdr app terminal, the inbox can open in a pane beside the terminal.
-
-1. Start Claude Code or omp in a Herdr app terminal, and type `/inbox`. The
-   first time, the inbox opens in the terminal and asks "Install the inbox's
-   Herdr mod?". Press Install. The ChatGPT app asks the same question on its
-   Inbox tab.
-2. Type `/inbox` again. The inbox opens in a pane to the right of the
-   terminal.
-3. The pane follows the last terminal you focused in its tab. **All** adds
-   other sessions. Use ← and → to switch tabs, `j` and `k` to move between
-   rows, and esc to return to the terminal.
-
-Don't install saves your answer. Run `/inbox herdr` in Claude Code or omp to be
-asked again.
-
-In agy, type `/inbox` and press Enter twice, and in the Codex CLI send `$inbox:open`.
-[docs/herdr.md](docs/herdr.md) also says how to show what waits on you in
-Herdr's sidebar.
+an Open inbox button. The ChatGPT and Antigravity apps show no counts there.
 
 ### Several agents at once
 
@@ -335,7 +320,9 @@ exchange.
 This covers the Claude Code mod. [codex/README.md](codex/README.md) covers
 the Codex plugin. The omp extension runs the same `gh` and `glab` queries. Its
 update request goes through omp's own connection to the provider of the model
-it uses, and holds the same things as the Claude Code request.
+it uses, and holds the same things as the Claude Code request. The Antigravity
+plugin runs those queries too, and sends its requests through `agy acp` with
+your `agy` sign-in.
 
 **What leaves your machine.**
 

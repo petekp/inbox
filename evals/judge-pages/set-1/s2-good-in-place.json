@@ -8,7 +8,7 @@
     "overview": {
       "head": {
         "title": "Fly.io move",
-        "description": "Porting the billing job, then switching DNS"
+        "description": "Porting the nightly billing job to Fly"
       },
       "subjects": [
         {

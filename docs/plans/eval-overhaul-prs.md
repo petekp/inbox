@@ -58,13 +58,10 @@ Part of [eval-overhaul.md](eval-overhaul.md) (overview, operating model, cuts, P
 
 ## PR 5 — Advisory Status Judge Repair *(0 live calls to build)*
 
-- **Split `evals/status-judge/checks.md`** first (currently **4,965/5,000 tokens**).
-- **Decouple judging from replays** (`evals/status-run.ts`): Persist `facts`, `previous`, `applicability`, and input hashes in `StepRecord` *before* judging; run `--judge-saved <receipt.json>` against saved pages independently so judge errors never discard completed replays; avoid multiplying `runJobs` retries on `checkJudge`; exit `2` on judge errors; include `judge.costUsd` in printed totals.
-- **Fix protocol & rubric** (`evals/status-judge.ts`, `evals/status-judge/*.md`, `tests/status-bar.test.ts`):
-  - Version verdict grammar: switch new output to evidence-before-verdict (`<check id> | <evidence> | pass|fail|n/a`), reject whitespace-only facts and impossible `n/a` verdicts via deterministic `expectedApplicability(page, facts)` (`head` never `n/a`, allow omission evidence when no page text exists to quote), rewrite `tests/status-bar.test.ts` (which currently treats all-`n/a` as valid), and fix `mistakeKind()` crash with a discriminated error type.
-  - Fix all three `checks.md` contradictions (`milestones`, `was-lines`, and `child-labels`) + add milestone-description truthfulness.
-  - Key judge carry-dedup by failure identity (`check + entity/target`); report judge results as an advisory diff / review table (not a blocking release gate).
-- **Checkpoints & calibration pages:** Add checkpoints with open asks and finished children (`single-task` steps 2 & 7, `ask-holds-two`, `children-finished`); update `s1-bad-goal-agent-words.json` and `s2-bad-goal-not-the-person.json` together with their scenario facts to match `GOAL_PARTS['goal-inferred']`; optionally shorten `blind-71.json` for production plausibility; replace single-shot `72/72` failure with per-check reporting + `--case <id> --runs N`.
+Built: judging saved pages on their own, the evidence-first answer, the rules without contradictions, and the added checkpoints. [How the Status is judged](status/judging.md) describes them. A judge error never changes the exit code of a `--judge` run, since the judge advises. Only `--judge-saved` and `--judge-pages` exit `2` for it. What is left:
+
+- **Rules for the "Steps left" page**, once the text its Status call writes is settled: what happens next, who has a later step, what was decided without the person and why, and what is built but not in the person's app.
+- **One run of the judge on its new rules**, as [the judge's follow-ups](eval-trust-follow-ups-judge.md) say.
 
 ## PR 6 — Flagship Host Fidelity & Fixture Hygiene *(incremental, after PRs 1–4)*
 
