@@ -1,14 +1,18 @@
 import { record, strings } from './client-view'
-import type { Result, Storage } from './app.contract.d.ts'
+import type { NativeModule, Result, Storage } from './app.contract.d.ts'
 
 type Work = Result<'prepareLocal'>
 type Effect = Work['effects'][number]
 
-export const PDF_PATH = 'app:/tmp/preview.pdf'
+const DOWNLOAD_NAME = 'preview.download'
+export const DOWNLOAD_PATH = `app:/tmp/${DOWNLOAD_NAME}`
+/** The kinds of file iOS's own viewer shows. The app saves one on the device first. */
+const VIEWER_KINDS = ['pdf', 'picture']
 const ADDRESSES: Record<string, RegExp> = {
   open: /^\/api\/artifacts\/[a-f0-9]{64}$/,
   preview: /^\/api\/previews\/[a-f0-9]{64}\/frame$/,
   pdf: /^\/preview\/[a-f0-9]{64}\/file$/,
+  picture: /^\/preview\/[a-f0-9]{64}\/file$/,
   tab: /^\/preview\/open\?[^#]+$/,
 }
 
@@ -50,12 +54,27 @@ export function localEffects(
   }))
 }
 
-export const deletePdf = (storage: Storage) => storage.fs.rm(PDF_PATH).catch(() => undefined)
+export const deleteDownload = (storage: Storage) => storage.fs.rm(DOWNLOAD_PATH).catch(() => undefined)
 
-/** `effect` with a PDF's file on this device in place of its address, which needs the device's key. */
-export async function withPdfFile(effect: Effect, headers: Record<string, string>): Promise<Effect> {
-  if (effect.kind !== 'pdf') return effect
-  const response = await fetch(effect.value, { exactBodyTo: PDF_PATH, exactTimeout: 45000, redirect: 'error', headers })
-  if (!response.ok) throw new Error('The PDF did not load. Try again.')
-  return { ...effect, value: PDF_PATH }
+export const isViewerFile = ({ kind }: Effect) => VIEWER_KINDS.includes(kind)
+
+/** Saves the file iOS's viewer shows on this device. Its address needs the device's key, which the viewer cannot send. */
+export async function downloadFile(effect: Effect, headers: Record<string, string>): Promise<void> {
+  const response = await fetch(effect.value, {
+    exactBodyTo: DOWNLOAD_PATH,
+    exactTimeout: 45000,
+    redirect: 'error',
+    headers,
+  })
+  if (!response.ok) throw new Error('The file did not load. Try again.')
+}
+
+/** Shows the saved file over the app, growing out of the button with `buttonId`, and resolves when it closes. */
+export async function showDownload(
+  native: NativeModule | null | undefined,
+  name: string,
+  buttonId: string,
+): Promise<void> {
+  if (!native?.available) throw new Error('This file opens in the Inbox iPhone app.')
+  await native.later({ download: DOWNLOAD_NAME, name, button: buttonId })
 }

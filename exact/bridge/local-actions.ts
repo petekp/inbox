@@ -2,6 +2,7 @@ import { pressRowId } from '../../core/view/pr-press'
 import { isRemoteRowDigest } from '../../core/remote/remote-commands'
 import { keepDownload } from './artifacts'
 import { openPreview, type Opener, type PreviewSource } from './previews'
+import { viewerType } from './preview-files'
 import { isFilePath } from './row-view'
 import { currentView } from './view'
 import { selectedBinding } from './catalog'
@@ -101,12 +102,13 @@ export async function filePressOf(value: unknown): Promise<{ source: PreviewSour
 
 async function fileEffect(source: PreviewSource, name: string, opener: Opener): Promise<Work['effects'][number]> {
   const preview = await openPreview(source, opener)
-  const { token, title, kind, hasUnreadNames } = preview
+  const { token, name: fileName, title, kind, hasUnreadNames } = preview
   const from = hasUnreadNames ? `${preview.from}. It names too many files to show them all.` : preview.from
   const shown = { name, title, from, isCommand: false }
   if (kind === 'other') return { ...shown, kind: 'open', value: keepDownload(preview) }
-  return kind === 'pdf'
-    ? { ...shown, kind: 'pdf', value: `/preview/${token}/file` }
+  const isForViewer = viewerType(kind, fileName) !== null
+  return isForViewer
+    ? { ...shown, kind, title: fileName, value: `/preview/${token}/file` }
     : { ...shown, kind: 'preview', value: `/api/previews/${token}/frame` }
 }
 
