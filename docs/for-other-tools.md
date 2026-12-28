@@ -22,7 +22,11 @@ running session with Inbox, in `$XDG_STATE_HOME/inbox/summaries`, else
 | `format` | `1` | The number of this list. |
 | `sessionId` | string | The id the agent's own app gives the session. |
 | `client` | `"claude-code"`, `"codex"`, `"omp"` or `"antigravity"` | The app the session runs in. |
+| `repo` | string or null | The repository the session works in, as `owner/name` on GitHub or `host/group/project` on GitLab. Null when Inbox knows of none. |
 | `goal` | string or null | The session's goal, cut at 120 characters. |
+| `steps[].id` | string | Names the step within its session. |
+| `steps[].name` | string | A step of the goal, cut at 80 characters. The list has them in the order Status shows them, without the dropped ones. |
+| `steps[].state` | `"done"`, `"under-way"` or `"to-come"` | Where the step is. |
 | `counts.needsYou` | number | How many entries `asks` has. |
 | `counts.findings` | number | How many entries `findings` has. |
 | `asks[].id` | string | Names the entry within its session. |
@@ -30,6 +34,7 @@ running session with Inbox, in `$XDG_STATE_HOME/inbox/summaries`, else
 | `asks[].title` | string | What waits, in one line, cut at 200 characters. Inbox takes no longer question or task from `record`. |
 | `asks[].at` | number | When it was added, in milliseconds since 1970, or 0 when not known. For an entry saved without a time, it is the time of the last reply. |
 | `asks[].rowVersion` | string or null | Changes when the entry changes. Compare it only with another `rowVersion` of the same entry. |
+| `asks[].steps[]` | string | The `id` of each unfinished step that a question or task holds up. |
 | `findings[].title` | string | The finding in one line, cut at 140 characters. |
 | `findings[].at` | number | When it was added, in milliseconds since 1970. |
 | `handedOff[].kind` | `"question"`, `"task"` or `"finding"` | What the entry is. |
@@ -51,8 +56,8 @@ Every question, task and finding that has not closed is in exactly one of the
 three lists. One whose message could not be sent is back in `asks` or
 `findings`.
 
-An older Inbox writes no `handedOff`. Take a summary without it as not known,
-never as empty.
+An older Inbox writes no `handedOff`, `repo` or `steps`. Take a summary without
+one of them as not known, never as empty.
 
 ## Labels on Herdr terminals
 
