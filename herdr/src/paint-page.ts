@@ -36,6 +36,8 @@ export type Page = {
   rest(): void
   /** Runs as the first draw of the page ends, and again when Herdr cut off that draw. Presses act on the page from then. */
   shown(cx: Context): void
+  /** Runs at each draw of the page after that. */
+  drawnAgain(cx: Context): void
   /** Runs once Herdr has drawn all its rows too. Gives when to work out the next page, or null. */
   drew(cx: PaneContext): number | null
   /** When to pick rows again so more of the list is measured, or null. */

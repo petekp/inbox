@@ -261,8 +261,9 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       isShort: false,
       pickedAgain: () => null,
       heldUntil: () => null,
-      picksAgainAt: () => slideEndsAt(next.slide),
+      picksAgainAt: () => slideEndsAt(next.slide, Date.now()),
       shown: showed,
+      drawnAgain: () => {},
       drew: () => {
         next.boxes.drew()
         next.insets.drew(now)
@@ -373,7 +374,8 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const isCentred = moved.blocks.some(b => b.kind === 'empty' && !b.isAtTop)
   const heldUntil = ({ slide }: DrawMemory) => {
     const canWait = isForming && !isCentred && !next.heights.isPageDue && isAtRest()
-    return canWait ? slideEndsAt(pagesAt(slide, Date.now())) : null
+    const heldAt = Date.now()
+    return canWait ? slideEndsAt(pagesAt(slide, heldAt), heldAt) : null
   }
   const hasMoreInView = (memory: DrawMemory) => {
     const read = listScroll?.readAt(pagePlace)
@@ -415,7 +417,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     },
     heldUntil: () => heldUntil(memory),
     // Each draw holds up the frames of a slide, so rows are picked again only once it ends.
-    picksAgainAt: () => slideEndsAt(memory.slide) ?? (leavesOutRows ? null : memory.near.nextAt),
+    picksAgainAt: () => slideEndsAt(memory.slide, Date.now()) ?? (leavesOutRows ? null : memory.near.nextAt),
     shown: shownCx => {
       const isPickedAgain = memory !== next
       const { selected } = paint
@@ -437,6 +439,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       if (nextRows?.isTabUsed) host.usedTabs.note(nextRows.tab, paneCx(shownCx))
       showed(shownCx)
     },
+    drawnAgain: againCx => host.scroll?.land(steps.scrollContextOf(againCx), listPlace, { blocks: moved.blocks, rows }),
     drew: () => {
       next.boxes.drew()
       next.insets.drew(now)

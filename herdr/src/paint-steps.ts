@@ -274,7 +274,7 @@ export class PaneSteps {
       if (latest.isAllNew) latest.leaving = [...this.going]
       undrawn.delete(PANE)
       this.stuck.delete(PANE)
-    }
+    } else page.drawnAgain(cx)
 
     return screen
   }

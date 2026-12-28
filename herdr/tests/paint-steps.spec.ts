@@ -83,6 +83,7 @@ function paneOn(clock: HostTasks) {
         pane.drawnPages.push(drawn)
         sight.shown()
       },
+      drawnAgain: () => {},
       drew: () => {
         const { nextAt } = pane
         pane.nextAt = null

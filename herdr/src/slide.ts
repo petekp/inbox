@@ -45,8 +45,11 @@ export const FIRST_PAGE: Slide<never> = [
 /** A frame for Herdr to start the glide after the draw that sets it off, and one to show its end. */
 const endOf = (startedAt: number): number => startedAt + SLIDE_MS + 2 * NEXT_FRAME_MS
 
+/** A clock set back puts `now` before the start of a glide, which then counts as over. */
+const isOver = (startedAt: number, now: number): boolean => now < startedAt || now >= endOf(startedAt)
+
 const hasLeft = <View>({ view, startedAt }: SlidingPage<View>, now: number): boolean =>
-  view !== null && startedAt !== null && now >= endOf(startedAt)
+  view !== null && startedAt !== null && isOver(startedAt, now)
 
 /** The page the person is on. */
 export function topOf<View>(slide: Slide<View>): SlidingPage<View> {
@@ -109,9 +112,12 @@ export function movedTo<View>(last: Slide<View>, { to, turn, view }: PageMove<Vi
   return moved.toSpliced(at, 0, entering)
 }
 
-/** When the next page to leave is gone, or null while none leaves. */
-export function slideEndsAt<View>(slide: Slide<View>): number | null {
-  const ends = slide.flatMap(({ view, startedAt }) => (view === null || startedAt === null ? [] : [endOf(startedAt)]))
+/** When the next page to leave is gone, which is `now` for one whose glide is over, or null while none leaves. */
+export function slideEndsAt<View>(slide: Slide<View>, now: number): number | null {
+  const ends = slide.flatMap(({ view, startedAt }) => {
+    if (view === null || startedAt === null) return []
+    return [isOver(startedAt, now) ? now : endOf(startedAt)]
+  })
 
   return ends.length === 0 ? null : Math.min(...ends)
 }

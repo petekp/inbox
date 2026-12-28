@@ -21,7 +21,7 @@ import {
   writeAsks,
   type Panel,
 } from './agents'
-import { allOf, hostTasks, sessionFiles, typeIn, writtenFiles } from './gpui-stand-in'
+import { allOf, focusTerminal, hostTasks, sessionFiles, typeIn, writtenFiles } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import { WIDTH, FRAME_MS, pagesOn, drawAfter, pressOnTop, measure, measuredOn, pageOf } from './page-slides'
 
@@ -44,9 +44,16 @@ async function slidingToAll(doOnPage = async (_panel: Panel) => {}): Promise<Pan
   return panel
 }
 
+const HOUR_MS = 3_600_000
+
 const isSliding = (root: Painted) => pagesOn(root).length > 1
 
 const isAskOn = (root: Painted) => allOf(root).some(n => n.id === ASK)
+
+const isNameOf =
+  ({ address }: typeof WORKER) =>
+  (n: Painted) =>
+    n.text === address
 
 async function changedInSlide(panel: Panel) {
   const list = found(pageOf(panel.drawOnce(), 'All sessions'), 'inbox-list')
@@ -68,15 +75,30 @@ test('what the person did not do waits for the slide to end, and then shows', as
   expect(isAskOn(drawAfter(panel, 60_000))).toBe(false)
 })
 
+test('a clock set back as a page slides in ends the wait', async () => {
+  const panel = await slidingToAll()
+  later(-HOUR_MS)
+  await changedInSlide(panel)
+  expect(isSliding(drawAfter(panel, FRAME_MS))).toBe(false)
+  expect(panel.panel.drawn.listHeight).toBe(1_960)
+  expect(isAskOn(drawAfter(panel, 60_000))).toBe(false)
+})
+
 const ROW_HEIGHT = 44
+const SHORT_ROW = 8
 
 const byName = (panel: Panel) => panel.click(nameOn(panel.paint(), WORKER))
 
-async function backToMeasuredAll(change = (_panel: Panel) => {}, open = byName, at = LEAD): Promise<Panel> {
+async function goingBackToAll(
+  change = (_panel: Panel) => {},
+  open = byName,
+  at = LEAD,
+  rowHeight = ROW_HEIGHT,
+): Promise<Panel> {
   const panel = await measuredOn(at)
   toAll(panel)
   for (let draws = 0; draws < 6; draws += 1) {
-    panel.measure(n => ({ width: WIDTH, height: n.id === 'inbox-list' ? 1_900 : ROW_HEIGHT }))
+    panel.measure(n => ({ width: WIDTH, height: n.id === 'inbox-list' ? 1_900 : rowHeight }))
     drawAfter(panel, SLIDE_MS * 2)
   }
   open(panel)
@@ -86,6 +108,11 @@ async function backToMeasuredAll(change = (_panel: Panel) => {}, open = byName, 
   measure(panel)
   change(panel)
   pressOnTop(panel, panel.drawOnce(), 'back to all')
+  return panel
+}
+
+async function backToMeasuredAll(...how: Parameters<typeof goingBackToAll>): Promise<Panel> {
+  const panel = await goingBackToAll(...how)
   panel.drawAsked()
   return panel
 }
@@ -140,6 +167,38 @@ for (const [when, change] of Object.entries(unlikeBefore)) {
   })
 }
 
+async function backWithRowInView() {
+  const panel = await goingBackToAll(undefined, byName, LEAD, SHORT_ROW)
+  const { scroll, wheel } = found(pageOf(panel.drawAsked(), 'All sessions'), 'inbox-list')
+  if (!scroll || !wheel) throw new Error('the list takes no wheel')
+  return { panel, scroll, wheel: () => wheel({}, panel.cx) }
+}
+
+async function drawnToSlideEnd(panel: Panel) {
+  for (let ms = 0; ms < SLIDE_MS * 2; ms += FRAME_MS) {
+    drawAfter(panel, FRAME_MS)
+    await panel.settle()
+  }
+  expect(isSliding(panel.drawOnce())).toBe(false)
+}
+
+test('All moves its list to the row the person left as the slide starts, and not as it ends', async () => {
+  const { panel, scroll } = await backWithRowInView()
+  scroll.scrolledTo = []
+  expect(isSliding(drawAfter(panel, FRAME_MS))).toBe(true)
+  expect(scroll.scrolledTo).toHaveLength(1)
+  await drawnToSlideEnd(panel)
+  expect(scroll.scrolledTo).toHaveLength(1)
+})
+
+test('a list the person scrolls as All slides in stays where they put it', async () => {
+  const { panel, scroll, wheel } = await backWithRowInView()
+  wheel()
+  scroll.scrolledTo = []
+  await drawnToSlideEnd(panel)
+  expect(scroll.scrolledTo).toEqual([])
+})
+
 const doneInSlide: Record<string, { act: (panel: Panel) => void; shows: (panel: Panel) => unknown }> = {
   'a key': {
     act: panel => panel.press('j'),
@@ -152,6 +211,17 @@ const doneInSlide: Record<string, { act: (panel: Panel) => void; shows: (panel: 
   'the answer to a press': {
     act: panel => panel.panel.steps.hand(cx => cx.notify()),
     shows: panel => panel.panel.drawn.heights,
+  },
+  'the answer to a key or a press in the bar': {
+    act: panel => {
+      const own = panel.panel.steps.inputContextOf(panel.cx as never)
+      own.spawn(async later => later.notify())
+    },
+    shows: panel => panel.panel.drawn.heights,
+  },
+  'the terminal they go to': {
+    act: () => focusTerminal(WORKER.address),
+    shows: panel => allOf(panel.drawOnce()).some(n => n.id === 'page-here' && allOf(n).some(isNameOf(WORKER))),
   },
 }
 
