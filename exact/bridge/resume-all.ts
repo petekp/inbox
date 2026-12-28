@@ -137,6 +137,7 @@ export function resumeAllGroupFields(
             out: button.isOut,
             disabled: button.isOut,
             input: false,
+            opensFile: false,
             reason: '',
             command: 'press',
             icon: '',

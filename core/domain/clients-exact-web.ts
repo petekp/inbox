@@ -22,7 +22,7 @@ export const EXACT_WEB: LookTable = {
     'link-open-rule': {
       kind: 'different',
       reason:
-        'Opens only HTTPS URLs and bounded helper-served file/comparison snapshots; browser opens stay unconfirmed without an open ack.',
+        'Opens only HTTPS links and the files a row offers, which the helper serves to a sealed browser tab. A link’s opening stays unconfirmed.',
     },
     'fork-ledger': { kind: 'host' },
     'band-and-stop-rows': {

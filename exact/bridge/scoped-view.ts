@@ -29,6 +29,7 @@ import {
   findingRowToInboxRow,
   makeStatusLine,
   projectScopedPrs,
+  type RowFiles,
   type ScopedActionTarget,
   type ScopedRow,
 } from './scoped-actions'
@@ -250,6 +251,7 @@ export function projectScopedSnapshot(input: {
   isReadOnlySession?: (summary: SessionSummary) => boolean
   isNotTakingPresses?: (key: SessionKey) => boolean
   expectedDigestOf?: (key: SessionKey, rowId: string) => string | undefined
+  rowFilesOf?: (key: SessionKey, rowId: string) => RowFiles | undefined
 }): { view: Inbox; actions: Map<string, ScopedActionTarget> } {
   const now = input.now ?? Date.now()
   const idOf = input.idOfSessionKey ?? ((k: SessionKey) => createHash('sha256').update(k).digest('hex'))
@@ -300,6 +302,7 @@ export function projectScopedSnapshot(input: {
         scopeId: input.scopeId,
         readOnly: isReadOnly(row.sessionKey),
         expectedDigest: input.expectedDigestOf?.(row.sessionKey, row.ask.id),
+        files: input.rowFilesOf?.(row.sessionKey, row.ask.id),
         group,
         localHost: input.localHost,
       })
@@ -332,6 +335,7 @@ export function projectScopedSnapshot(input: {
           scopeId: input.scopeId,
           readOnly: isReadOnly(f.sessionKey),
           expectedDigest: input.expectedDigestOf?.(f.sessionKey, f.finding.id),
+          files: input.rowFilesOf?.(f.sessionKey, f.finding.id),
           group,
           localHost: input.localHost,
         }),
