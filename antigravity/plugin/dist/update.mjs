@@ -249,6 +249,12 @@ var OPEN_SUBJECTS = 6;
 var NAME_KEPT = 20;
 var TEXT_KEPT = 12;
 var DESCRIPTION_KEPT = 14;
+var STEP_NEXT_WORDS = 12;
+var DECIDED_WORDS = 10;
+var STEP_NEXT_KEPT = 20;
+var WHO_KEPT = 5;
+var WHO_MAX = 3;
+var DECIDED_KEPT = 10;
 var ASK_READ_WORDS = 30;
 var FINISHED_READ = 10;
 var MILESTONES_MAX = 5;
@@ -323,6 +329,11 @@ function clipWords(text3, limit) {
 function words(text3) {
   const matches = text3.toLowerCase().match(/[\p{L}\p{N}#.]+/gu) ?? [];
   return new Set(matches.map((w) => w.replace(/^\.+|\.+$/g, "")).filter((w) => w !== "" && !STOP_WORDS.has(w)));
+}
+function hasSameWords(a, b) {
+  const x = words(a);
+  const y = words(b);
+  return x.size === y.size && [...x].every((w) => y.has(w));
 }
 var NUMBER_KINDS = /* @__PURE__ */ new Set(["pr", "prs", "pull", "request", "issue", "issues", "ticket", "gh"]);
 function isNumberOnly(name) {
@@ -1278,6 +1289,25 @@ function todoAsk(work) {
 }
 var CAPITALIZED_START = new RegExp("^\\p{Lu}[\\p{L}\\p{M}'\u2019-]*(?=[\\s,:;.!?]|$)", "u");
 
+// ../core/domain/status-upgrade-steps.ts
+var isText = (value) => typeof value === "string" && value.trim() !== "";
+var isTime = (value) => typeof value === "number" && Number.isFinite(value);
+function stillNeedsOf(saved) {
+  return isText(saved) ? { stillNeeds: saved } : {};
+}
+function stepLineOf(saved) {
+  const s = saved;
+  if (!isText(s?.work) || !isTime(s.at) || !Array.isArray(s.who)) return {};
+  return { step: { who: s.who.filter(isText), work: s.work, next: isText(s.next) ? s.next : "", at: s.at } };
+}
+function decisionsOf(saved, seenAt) {
+  const decided = (Array.isArray(saved) ? saved : []).flatMap((raw) => {
+    const d = raw;
+    return isText(d?.what) && isTime(d.at) ? [{ at: d.at, what: d.what, why: isText(d.why) ? d.why : "" }] : [];
+  });
+  return decided.length === 0 ? {} : { decided, ...isTime(seenAt) ? { decidedSeenAt: seenAt } : {} };
+}
+
 // ../core/domain/status-work-links.ts
 var linksWith = (ids, id) => ids.includes(id) ? [...ids] : [...ids, id];
 var movedLinks = (ids, from, into) => ids.includes(from) ? (into === null ? ids : linksWith(ids, into)).filter((id) => id !== from) : ids;
@@ -1359,7 +1389,9 @@ function milestoneOf(saved) {
     changedAt,
     closedAt: time(m.closedAt) ?? (status === "done" || status === "dropped" ? changedAt : null),
     ...madeNextAt === null ? {} : { madeNextAt },
-    ...keptOpenAt === null ? {} : { keptOpenAt }
+    ...keptOpenAt === null ? {} : { keptOpenAt },
+    ...stepLineOf(m.step),
+    ...stillNeedsOf(m.stillNeeds)
   };
 }
 function milestonesOf(saved) {
@@ -1456,6 +1488,7 @@ function subjectOf(saved) {
     closedAt: closedAt2,
     ...openedAt === null ? {} : { openedAt },
     ...keptAt === null ? {} : { keptAt },
+    ...stillNeedsOf(s.stillNeeds),
     into: typeof s.into === "string" ? s.into : null
   };
 }
@@ -1566,7 +1599,8 @@ function upgradeStatus(saved) {
     lastCallReadAt: "lastCallReadAt" in o ? time2(o.lastCallReadAt) : newestEnd(children),
     changedAt: time2(o.changedAt),
     quietCalls: time2(o.quietCalls) ?? 0,
-    ...goal
+    ...goal,
+    ...decisionsOf(o.decided, o.decidedSeenAt)
   };
 }
 
@@ -2510,14 +2544,136 @@ function localEffects(row, press) {
   return step ? stepEffects(row.item, step) : [];
 }
 
+// ../core/domain/status-steps.ts
+var AGENT = /^(?:the\s+)?agent$/i;
+var PERSON = /^(?:the\s+)?(?:person|user|you)$/i;
+var EMPTY_FIELD = /^(?:[-–—?]|none|nothing|n\/a)?$/i;
+var NOBODY = /^(?:both|nobody|no[- ]one)$/i;
+var AND = /\s*(?:&|\/|\band\b)\s*/i;
+var isAgentOrPerson = (who) => AGENT.test(who) || PERSON.test(who);
+function eachOf(who) {
+  const sides = who.split(AND);
+  return sides.every(isAgentOrPerson) ? sides : [who];
+}
+function stepWho(field) {
+  return field.split(/\s*,\s*(?:and\s+)?(?:then\s+)?|\s+(?:and\s+)?then\s+/i).map((who) => who.trim()).filter((who) => !EMPTY_FIELD.test(who) && !NOBODY.test(who)).flatMap(eachOf).map((who) => AGENT.test(who) ? "agent" : PERSON.test(who) ? "person" : clipWords(who, WHO_KEPT)).filter((who, n, all) => who !== all[n - 1]).slice(0, WHO_MAX);
+}
+function writeStep(m, op, now) {
+  if (!isOpen(m) || EMPTY_FIELD.test(op.work)) return;
+  m.step = {
+    who: stepWho(op.who),
+    work: clipWords(op.work, NAME_KEPT),
+    next: EMPTY_FIELD.test(op.next) ? "" : clipWords(op.next, STEP_NEXT_KEPT),
+    at: now
+  };
+}
+function stepOf(m) {
+  const isCurrent = m.step !== void 0 && m.step.at >= m.changedAt;
+  return isCurrent && isOpen(m) ? m.step ?? null : null;
+}
+function withoutStepsOf(o, isGone) {
+  if (!o.milestones.some(isGone)) return o;
+  return {
+    ...o,
+    milestones: o.milestones.map((m) => {
+      if (!isGone(m)) return m;
+      const { step: _, ...rest } = m;
+      return rest;
+    })
+  };
+}
+function withoutOutdatedSteps(o, last, now) {
+  const isWaiting = (status) => status === "waits-on-other";
+  const statusBefore = new Map(last?.subjects.map((s) => [s.id, s.status]));
+  const movedFor = new Set(
+    o.subjects.filter((s) => isWaiting(s.status) !== isWaiting(statusBefore.get(s.id))).map((s) => o.serves[s.id])
+  );
+  return withoutStepsOf(o, (m) => m.step !== void 0 && m.step.at < now && movedFor.has(m.id));
+}
+var isHeldByAsk = (o, m, links, isPicked) => Object.entries(links).some(([ask, held]) => isPicked(ask) && held.some((id) => id === m.id || o.serves[id] === m.id));
+function withoutAnsweredSteps(o, links, openAsks) {
+  const isOpenAsk = (ask) => openAsks.has(ask);
+  const isAnswered = (m) => m.step?.who[0] === "person" && isHeldByAsk(o, m, links, (ask) => !isOpenAsk(ask)) && !isHeldByAsk(o, m, o.askSubjects, isOpenAsk);
+  return withoutStepsOf(o, isAnswered);
+}
+function writeStillNeeds(w, needs = "") {
+  const before = w.stillNeeds ?? "";
+  const after = EMPTY_FIELD.test(needs) ? "" : clipWords(needs, TEXT_KEPT);
+  if (hasSameWords(before, after)) return false;
+  if (after === "") delete w.stillNeeds;
+  else w.stillNeeds = after;
+  return true;
+}
+var doneUnder = (o, m) => o.subjects.filter((s) => s.status === "done" && s.into === null && o.serves[s.id] === m.id);
+var isNeedOnWork = (o, m) => doneUnder(o, m).some((s) => s.stillNeeds);
+function clearMilestoneNeed(o, s) {
+  const m = o.milestones.find((x) => x.id === o.serves[s.id]);
+  if (m && !isNeedOnWork(o, m)) delete m.stillNeeds;
+}
+function withNeedsOnWork(o) {
+  const needOf = new Map(
+    o.milestones.flatMap((m) => {
+      const work = doneUnder(o, m).at(-1);
+      const isMoved = m.status === "done" && m.stillNeeds && work && !isNeedOnWork(o, m);
+      return isMoved ? [[work.id, m.stillNeeds]] : [];
+    })
+  );
+  if (needOf.size === 0) return o;
+  return {
+    ...o,
+    subjects: o.subjects.map((s) => {
+      const stillNeeds2 = needOf.get(s.id);
+      return stillNeeds2 === void 0 ? s : { ...s, stillNeeds: stillNeeds2 };
+    })
+  };
+}
+function notInYet(o) {
+  const subjects = o.subjects.filter((s) => s.into === null);
+  const milestones = o.milestones.filter((m) => !isNeedOnWork(o, m));
+  return [...subjects, ...milestones].flatMap(
+    ({ id, name, status, stillNeeds: stillNeeds2 }) => status === "done" && stillNeeds2 ? [{ id, name, stillNeeds: stillNeeds2 }] : []
+  );
+}
+var inOrder = (text3) => [...words(text3)].join(" ");
+function withDecision(kept2, op, now) {
+  if (EMPTY_FIELD.test(op.what)) return [...kept2];
+  const what = clipWords(op.what, STEP_NEXT_KEPT);
+  const isKept = kept2.some((d) => inOrder(d.what) === inOrder(what));
+  if (isKept) return [...kept2];
+  const others = kept2.filter((d) => !hasSameWords(d.what, what));
+  return [...others, { at: now, what, why: EMPTY_FIELD.test(op.why) ? "" : clipWords(op.why, STEP_NEXT_KEPT) }].slice(
+    -DECIDED_KEPT
+  );
+}
+var hasChoiceIn = (ops) => ops.some((op) => op.kind === "decided" && !EMPTY_FIELD.test(op.what));
+function unseenDecisions(o) {
+  const seenAt = o.decidedSeenAt ?? -Infinity;
+  return (o.decided ?? []).filter((d) => d.at > seenAt);
+}
+function stepBlocks(o) {
+  if (o === null) return [];
+  const hasSteps = o.goal !== null && !o.goal.isAwaitingMilestones;
+  const steps2 = (hasSteps ? o.milestones : []).filter(isOpen).map((m) => {
+    const step = stepOf(m);
+    return step === null ? `${m.id} | ?` : [m.id, step.who.join(", then ") || "-", step.work, step.next || "-"].join(" | ");
+  });
+  const notIn = notInYet(o).map((w) => [w.id, w.name, w.stillNeeds].join(" | "));
+  const choices = (o.decided ?? []).map((d) => `${d.what} | ${d.why || "-"}`);
+  const block = (tag, lines) => lines.length === 0 ? [] : [`<${tag}>${NL2}${lines.join(NL2)}${NL2}</${tag}>`];
+  return [...block("steps", steps2), ...block("not-in", notIn), ...block("decided", choices)];
+}
+
 // ../core/domain/status-freshness.ts
 var STALE_AFTER_CALLS = 5;
 var STATUS_FAILED = "The inbox couldn't update this page from one of the agent's replies. What changed in that reply may be missing. It will read the whole conversation to fix this after the next reply. If that fails, it waits longer before each new try.";
 function pageWords(o) {
   if (o === null) return "";
-  const subjects = o.subjects.map((s) => [s.id, s.status, s.name, s.text]);
-  const milestones = o.milestones.map((m) => [m.id, m.status, m.text]);
-  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones]);
+  const subjects = o.subjects.map((s) => [s.id, s.status, s.name, s.text, s.stillNeeds]);
+  const milestones = o.milestones.map((m) => {
+    const step = stepOf(m);
+    return [m.id, m.status, m.text, step?.who, step?.work, step?.next, m.stillNeeds];
+  });
+  return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones, o.decided]);
 }
 function isActiveReply(read) {
   return read.kind === "reply" && read.exchange.activity.length > 0;
@@ -2598,7 +2754,10 @@ function openedAtOf(s) {
 function forgetSeenWas(m, lastLookAt) {
   if (lastLookAt !== null && m.changedAt <= lastLookAt) m.was = null;
 }
-function withWorkDoneMilestones(o, now) {
+function keptOpen(m, now) {
+  return { ...m, status: "queued", keptOpenAt: now, changedAt: now };
+}
+function withWorkDoneMilestones(o, now, hasChoice) {
   let isChanged = false;
   const milestones = o.milestones.map((m) => {
     if (!isOpen(m)) return m;
@@ -2611,6 +2770,8 @@ function withWorkDoneMilestones(o, now) {
     const isWorkDone = linked.length > 0 && linked.every((s) => !isOpen(s) && !isFiledForLater(s)) && linked.some((s) => s.status === "done") && linked.some(isClosedSinceJudged);
     if (!isWorkDone) return m;
     isChanged = true;
+    const isPersonNext = m.step?.who[0] === "person";
+    if (hasChoice || isPersonNext) return keptOpen(m, now);
     return { ...m, status: "done", text: "", closedAt: now, changedAt: now, was: null };
   });
   return isChanged ? { ...o, milestones } : o;
@@ -2629,15 +2790,16 @@ function withKeptOpenMilestones(o, last, setOpen, now) {
 function withHeldMilestonesOpen(o, now, askIds, earlier, prRefs2) {
   const isHeld = (m) => {
     const ids = /* @__PURE__ */ new Set([m.id, ...o.subjects.filter((s) => o.serves[s.id] === m.id).map((s) => s.id)]);
-    const isHeldByAsk = Object.entries(o.askSubjects).some(([ask, to]) => askIds.has(ask) && to.some((id) => ids.has(id)));
-    return isHeldByAsk || Object.entries(o.prSubjects).some(([ref, to]) => prRefs2.has(ref) && to.includes(m.id));
+    const isHeldByAsk2 = Object.entries(o.askSubjects).some(([ask, to]) => askIds.has(ask) && to.some((id) => ids.has(id)));
+    return isHeldByAsk2 || Object.entries(o.prSubjects).some(([ref, to]) => prRefs2.has(ref) && to.includes(m.id));
   };
   const reopened = (m) => {
     const open2 = earlier.flatMap((e) => e.milestones.filter((x) => x.id === m.id && isOpen(x)))[0];
     if (open2) return { ...open2 };
     const work = o.subjects.filter((s) => isOpen(s) && o.serves[s.id] === m.id);
     const status = work.length === 0 || work.some((s) => s.status === "working") ? "working" : work.some((s) => s.status === "waits-on-other") ? "waits-on-other" : "queued";
-    return { ...m, status, text: "", was: null, changedAt: now, closedAt: null };
+    const { stillNeeds: _, ...rest } = m;
+    return { ...rest, status, text: "", was: null, changedAt: now, closedAt: null };
   };
   if (!o.milestones.some((m) => m.status === "done" && isHeld(m))) return o;
   return { ...o, milestones: o.milestones.map((m) => m.status === "done" && isHeld(m) ? reopened(m) : m) };
@@ -2670,12 +2832,12 @@ function withoutLinksTo(o, milestones) {
     ...withWorkLinks(o, (ids2) => ids2.filter(isKept))
   };
 }
-function settleGoal(saved, now, readSetAt, named2, askIds, before, prRefs2) {
+function settleGoal(saved, now, readSetAt, named2, askIds, before, prRefs2, hasChoice) {
   const g = saved.goal;
   if (g === null) return saved;
   const isAnswerForNewGoal = g.isAwaitingMilestones && readSetAt === g.setAt;
   const isCarrying = g.isAwaitingMilestones && !isAnswerForNewGoal;
-  const worked = isCarrying ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now), now);
+  const worked = isCarrying ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now, hasChoice), now);
   const o = isCarrying ? worked : withHeldMilestonesOpen(worked, now, askIds, [saved, before], prRefs2);
   const isSeen = o.lastLookAt !== null && g.setAt <= o.lastLookAt;
   const milestones = isAnswerForNewGoal ? o.milestones.filter((m) => named2.has(m.id) && m.status !== "dropped").sort((x, y) => named2.get(x.id) - named2.get(y.id)).slice(0, MILESTONES_MAX) : o.milestones;
@@ -2834,11 +2996,6 @@ function hasGoalMilestones(o, written) {
   const kept2 = o.milestones.filter((m) => m.status !== "dropped").map((m) => m.name);
   return kept2.length > 0 && keys(kept2) === keys(written.map((m) => m.name));
 }
-function hasSameWords(a, b) {
-  const x = words(a);
-  const y = words(b);
-  return x.size === y.size && [...x].every((w) => y.has(w));
-}
 function findMilestone(o, ref) {
   const key = nameKey(clipWords(ref, NAME_KEPT));
   return o.milestones.find((m) => m.id === ref) ?? o.milestones.find((m) => m.status !== "dropped" && nameKey(m.name) === key) ?? null;
@@ -2854,16 +3011,20 @@ function moveMilestone(o, m, op, now) {
     m.status = op.status;
     m.text = clipWords(op.text, TEXT_KEPT);
     m.closedAt = null;
+    delete m.stillNeeds;
   } else if (op.kind === "done") {
-    if (m.status === "done") return;
+    const isNeedChanged = writeStillNeeds(m, op.stillNeeds);
+    const wasDone = m.status === "done";
+    if (wasDone && !isNeedChanged) return;
     m.status = "done";
     if (op.text) m.text = clipWords(op.text, TEXT_KEPT);
-    m.closedAt = now;
+    if (!wasDone) m.closedAt = now;
   } else if (op.kind === "drop") {
     const target2 = op.into ? linkableMilestone(o, op.into) : null;
     m.status = "dropped";
     m.text = clipWords(op.why, TEXT_KEPT);
     m.closedAt = now;
+    delete m.stillNeeds;
     const into = target2 && target2.id !== m.id ? target2.id : null;
     for (const [id, to] of Object.entries(o.serves)) {
       if (to !== m.id) continue;
@@ -2888,7 +3049,7 @@ function addMilestone(o, op, now) {
       moveMilestone(
         o,
         known,
-        op.status === "done" ? { kind: "done", ref: known.id, text: text3 } : { kind: "drop", ref: known.id, why: text3, into: null },
+        op.status === "done" ? { kind: "done", ref: known.id, text: text3, ...known.stillNeeds ? { stillNeeds: known.stillNeeds } : {} } : { kind: "drop", ref: known.id, why: text3, into: null },
         now
       );
     else moveMilestone(o, known, { kind: "set", ref: known.id, status: op.status, text: text3 }, now);
@@ -2943,7 +3104,8 @@ function inferredGoal(o, text3, named2, now, isRevision) {
       was: null,
       changedAt: now,
       closedAt: isOpen(m) ? null : isSame ? was.closedAt : now,
-      ...isKeptOpen ? { keptOpenAt: now } : {}
+      ...isKeptOpen ? { keptOpenAt: now } : {},
+      ...isSame && was.stillNeeds ? { stillNeeds: was.stillNeeds } : {}
     };
   });
   const goal = {
@@ -2960,7 +3122,7 @@ function inferredGoal(o, text3, named2, now, isRevision) {
   });
   return withoutLinksTo(
     {
-      ...o,
+      ...withNeedsOnWork(o),
       goal,
       goalRemoved: null,
       goalRefused: null,
@@ -2987,7 +3149,7 @@ function goalLineRefusal(o, op, revisedFrom) {
   const isNextAfterMet = isGoalMet(o) && op.milestones.some((m) => m.status !== "done" && m.status !== "dropped");
   return revisedFrom !== null || isNextAfterMet || hasWorkForGoal(o) ? null : "no-work";
 }
-function applyGoalOp(o, op, now, findSubject2, askIds, start = o, servesLines = [], linkLines = [], prRefs2 = /* @__PURE__ */ new Set()) {
+function applyGoalOp(o, op, now, findSubject2, askIds, start = o, servesLines = [], linkLines = [], prRefs2 = /* @__PURE__ */ new Set(), hasChoice = false) {
   if (op.kind === "goal" || op.kind === "retire") {
     const withNewLinks = linkLines.reduce((x, l) => {
       const linked = findSubject2(l.subject) ?? linkableMilestone(o, l.subject);
@@ -2995,7 +3157,13 @@ function applyGoalOp(o, op, now, findSubject2, askIds, start = o, servesLines = 
       const key = askIds.has(l.ref) ? "askSubjects" : "prSubjects";
       return { ...x, [key]: { ...x[key], [l.ref]: linksWith(x[key][l.ref] ?? [], linked.id) } };
     }, o);
-    const settled = o.goal?.isAwaitingMilestones ? o : withHeldMilestonesOpen(withWorkDoneMilestones(withNewLinks, now), now, askIds, [withNewLinks, start], prRefs2);
+    const settled = o.goal?.isAwaitingMilestones ? o : withHeldMilestonesOpen(
+      withWorkDoneMilestones(withNewLinks, now, hasChoice),
+      now,
+      askIds,
+      [withNewLinks, start],
+      prRefs2
+    );
     const milestones = op.kind === "goal" ? op.milestones.slice(0, MILESTONES_MAX).map((m) => ({ name: clipWords(m.name, NAME_KEPT), status: m.status, text: clipWords(m.text, TEXT_KEPT) })) : [];
     const placed = new Map(
       servesLines.flatMap((l) => {
@@ -3027,7 +3195,7 @@ function isRefusedGoalPart(last, op) {
 }
 var namesOtherGoal = (o, op) => !namesGoal(o, op);
 function withoutGoal(o) {
-  return withoutLinksTo({ ...o, goal: null, goalRefused: null, milestones: [], serves: {} }, []);
+  return withoutLinksTo({ ...withNeedsOnWork(o), goal: null, goalRefused: null, milestones: [], serves: {} }, []);
 }
 
 // ../core/domain/status-next-goal.ts
@@ -3528,23 +3696,23 @@ function withCheckKeys(s, views) {
 var MAX_DATE_MS = 864e13;
 var fieldsOf = (v) => typeof v === "object" && v !== null && !Array.isArray(v) ? v : null;
 var isNumber = (v) => typeof v === "number" && Number.isFinite(v);
-var isTime = (v) => isNumber(v) && Math.abs(v) <= MAX_DATE_MS;
+var isTime2 = (v) => isNumber(v) && Math.abs(v) <= MAX_DATE_MS;
 var isAbsentOr = (v, type) => v === void 0 || typeof v === type;
 function isRunner(v) {
   if (v === null) return true;
   const runner = fieldsOf(v);
   if (runner === null) return false;
-  const isStartKnown = runner.startedAt === null || isTime(runner.startedAt);
+  const isStartKnown = runner.startedAt === null || isTime2(runner.startedAt);
   return isNumber(runner.pid) && isStartKnown && isAbsentOr(runner.machine, "string");
 }
 function isActiveTurn(v) {
   const t = fieldsOf(v);
-  return t !== null && isNumber(t.turn) && isTime(t.at) && isRunner(t.runner) && isAbsentOr(t.id, "string");
+  return t !== null && isNumber(t.turn) && isTime2(t.at) && isRunner(t.runner) && isAbsentOr(t.id, "string");
 }
 var HOW_ENDED = { finished: true, failed: true, cancelled: true };
 function isTurnEnd(v) {
   const e = fieldsOf(v);
-  return e !== null && isNumber(e.turn) && isTime(e.at) && typeof e.how === "string" && Object.hasOwn(HOW_ENDED, e.how);
+  return e !== null && isNumber(e.turn) && isTime2(e.at) && typeof e.how === "string" && Object.hasOwn(HOW_ENDED, e.how);
 }
 var STEP_STATES = ["open", "done", "dropped"];
 function isLastHere(v) {
@@ -3552,8 +3720,8 @@ function isLastHere(v) {
   if (here === null) return false;
   const steps2 = fieldsOf(here.steps);
   const isStepsKnown = steps2 !== null && Object.values(steps2).every((x) => STEP_STATES.includes(x));
-  const isGoalKnown = here.goalSetAt === null || isTime(here.goalSetAt);
-  return isTime(here.at) && isGoalKnown && (here.steps === null || isStepsKnown);
+  const isGoalKnown = here.goalSetAt === null || isTime2(here.goalSetAt);
+  return isTime2(here.at) && isGoalKnown && (here.steps === null || isStepsKnown);
 }
 function isAbsence(v) {
   const read = fieldsOf(v)?.read;
@@ -3568,9 +3736,9 @@ function savedPresence(saved) {
   const { statedStep: _statedStep, ...fields2 } = fieldsOf(saved) ?? {};
   return {
     ...fields2,
-    ...kept(fields2, "turnStartedAt", isTime),
-    ...kept(fields2, "lastReplyAt", isTime),
-    ...kept(fields2, "lastTypedMessageAt", isTime),
+    ...kept(fields2, "turnStartedAt", isTime2),
+    ...kept(fields2, "lastReplyAt", isTime2),
+    ...kept(fields2, "lastTypedMessageAt", isTime2),
     ...kept(fields2, "activeTurn", isActiveTurn),
     ...kept(fields2, "lastTurnEnd", isTurnEnd),
     ...kept(fields2, "lastHere", isLastHere),
@@ -7759,13 +7927,15 @@ function waitingWorkOf(m, work) {
     return isWaiting && !isSaidByAsk && !linksOfWork(x, work).some(isPr);
   });
 }
+var isAskJustClosed = (m, { o, items }) => isHeldByAsk(o, m, o.askSubjects, (ask) => !items.some((i) => i.id === ask));
+var stepName = (m) => stepOf(m)?.work ?? m.name;
 var isNamedLikeStep = (m, x) => textBeyondName(m.name, x.name) === null;
 function holdText(openSteps, work) {
   for (const m of openSteps) {
     const hasPr = stepLinks(m, work).some((link2) => link2.to.tab === "prs");
     const isWaitNamed = waitingWorkOf(m, work).some((x) => !isNamedLikeStep(m, x));
     if (hasPr || isWaitNamed) return null;
-    if (withStatusOfWork(m, work.o).status === "waits-on-other") return `\u201C${m.name}\u201D waits on someone else.`;
+    if (withStatusOfWork(m, work.o).status === "waits-on-other") return `\u201C${stepName(m)}\u201D waits on someone else.`;
   }
   return null;
 }
@@ -7807,9 +7977,35 @@ function momentText(at2, now) {
 
 // ../core/view/steps-note.ts
 var NOTE_ID = "since-you-left";
+var DECIDED_TEXT = "Decided without you";
+var asSentence = (text3) => /[.!?…]$/.test(text3) ? text3 : `${text3}.`;
 var movedAt = (x) => x.status === "dropped" ? x.changedAt : x.closedAt ?? x.changedAt;
 var newestFirst = (all) => [...all].sort((x, y) => movedAt(y) - movedAt(x));
+var choicesOf = (decided) => [...decided].sort((x, y) => y.at - x.at).map(({ at: at2, what, why }) => ({
+  id: `decided ${at2} ${what}`,
+  text: asSentence(what),
+  why: why === "" ? null : asSentence(why)
+}));
+function choicesNote(unseen) {
+  if (unseen.length === 0) return null;
+  return {
+    id: NOTE_ID,
+    title: DECIDED_TEXT,
+    isOpenAtFirst: true,
+    foldId: `${NOTE_ID} choices ${Math.max(...unseen.map((d) => d.at))}`,
+    changes: [],
+    decidedTitle: null,
+    decided: choicesOf(unseen)
+  };
+}
 function stepsNote(o, absence, now, stepMarks) {
+  const unseen = unseenDecisions(o);
+  const isAbsenceUnread = absence !== null && absence.read === null;
+  const isChoiceFirst = !isAbsenceUnread && unseen.length > 0;
+  if (absence === null || isChoiceFirst) return choicesNote(unseen);
+  return absenceNote(o, absence, now, stepMarks);
+}
+function absenceNote(o, absence, now, stepMarks) {
   const until = absence.read?.at ?? now;
   const isInAbsence = (at2) => at2 > absence.at && at2 <= until;
   const milestones = o.goal && !o.goal.isAwaitingMilestones ? o.milestones : [];
@@ -7834,22 +8030,27 @@ function stepsNote(o, absence, now, stepMarks) {
     word
   });
   const openMarkOf = (m) => stepMarks.get(m.id) ?? SUBJECT_MARKS.queued;
+  const openLineOf = (m, word) => lineOf({ ...m, name: stepName(m) }, openMarkOf(m), word);
   const added = [...steps2.added].sort((x, y) => idNumber(y.id) - idNumber(x.id));
   const changes = [
     ...newestFirst([...steps2.finished, ...closedAs(work, "done")]).map((x) => lineOf(x, SUBJECT_MARKS.done, null)),
     ...newestFirst([...steps2.dropped, ...closedAs(work, "dropped")]).map(
       (x) => lineOf(x, SUBJECT_MARKS.dropped, "dropped")
     ),
-    ...added.map((m) => lineOf(m, openMarkOf(m), "added")),
-    ...newestFirst(steps2.reopened).map((m) => lineOf(m, openMarkOf(m), "reopened"))
+    ...added.map((m) => openLineOf(m, "added")),
+    ...newestFirst(steps2.reopened).map((m) => openLineOf(m, "reopened"))
   ];
-  if (changes.length === 0) return null;
+  const unseen = unseenDecisions(o);
+  const decided = choicesOf((o.decided ?? []).filter((d) => isInAbsence(d.at) || unseen.includes(d)));
+  if (changes.length === 0 && decided.length === 0) return null;
   return {
     id: NOTE_ID,
     title: `Since ${momentText(absence.at, now)}`,
     isOpenAtFirst: absence.read === null,
     foldId: `${NOTE_ID} ${absence.at} ${absence.read === null ? "new" : "read"}`,
-    changes
+    changes,
+    decidedTitle: decided.length === 0 ? null : DECIDED_TEXT,
+    decided
   };
 }
 
@@ -7892,6 +8093,7 @@ function goingText(x) {
   if (x.goal === null || x.goal.isMet || !x.goal.hasSteps || x.stop !== null) return null;
   if (x.isAgentShown || x.openDialog !== null) return null;
   const isWorking = x.isTurnRunning || x.isGoalWorkRunning;
+  if (isWorking && x.runningHeld !== null) return `\u201C${x.runningHeld}\u201D waits for you.`;
   if (isWorking && x.runningUnseen !== null) return `The agent is on \u201C${x.runningUnseen}\u201D.`;
   if (x.isTurnRunning) return "The agent is working.";
   if (x.isGoalWorkRunning) return null;
@@ -8004,6 +8206,7 @@ function withTeam(o, { names: names2, needs }) {
 // ../core/view/steps-left.ts
 var STEP_FOLD_IDS = { done: "steps-done", running: "also-running", open: "more-open" };
 var NOT_IN_GOAL_TEXT = "Not part of this goal";
+var NOT_IN_TEXT = "Built, not in use yet";
 var oneLine2 = (text3) => text3.replace(/\s+/g, " ").trim();
 function withMergedWork(o) {
   const byId = new Map(o.subjects.map((x) => [x.id, x]));
@@ -8038,6 +8241,13 @@ var needRowOf = (stepId, { mark, tone, text: text3, ask, from }) => ({
   branch: null
 });
 var joined = (rows) => rows.map((r, n) => ({ ...r, branch: n === rows.length - 1 ? "last" : "mid" }));
+var AGENT_TEXT = "Agent";
+function ownerText(who, isAgentOnIt, hasPersonAnswered) {
+  if (isAgentOnIt && who[0] !== "agent") return AGENT_TEXT;
+  const left = hasPersonAnswered && who[0] === "person" ? who.slice(1) : who;
+  const text3 = left.map((x) => x === "person" ? "you" : x).join(", then ");
+  return text3 === "" ? null : text3.charAt(0).toUpperCase() + text3.slice(1);
+}
 function stepRow(row, m, waits, work, awaySince) {
   const { o, now } = work;
   const { asks, needs } = waits;
@@ -8051,15 +8261,18 @@ function stepRow(row, m, waits, work, awaySince) {
   const ownTone = row.tone === "needsYou" || row.tone === "tasks" ? row.tone : null;
   const heldTone2 = needTone === "needsYou" ? needTone : ownTone ?? needTone;
   const isHeld = asks.length + needs.length + waiting.length > 0;
-  const owner = isHeld && heldTone2 ? { text: "You", tone: heldTone2 } : isAgentOnIt ? { text: "Agent", tone: null } : null;
+  const line = stepOf(m);
+  const name = stepName(m);
+  const acting = ownerText(line?.who ?? [], isAgentOnIt, isAskJustClosed(m, work));
+  const owner = isHeld && heldTone2 ? { text: "You", tone: heldTone2 } : acting === null ? null : { text: acting, tone: null };
   return {
     id: m.id,
     mark: row.mark,
     tone: needTone === null ? row.tone : heldTone2,
     isRunning: isAgentOnIt,
-    name: m.name,
+    name,
     owner,
-    text: textBeyondName(m.name, row.text) ?? textBeyondName(m.name, namedLikeStep?.text),
+    text: textBeyondName(name, line?.next) ?? textBeyondName(name, row.text) ?? textBeyondName(name, namedLikeStep?.text),
     changedAwayAt: awaySince !== null && m.changedAt > awaySince ? m.changedAt : null,
     rows: joined([
       ...asks.flatMap((item) => askRowsOf(m.id, item)),
@@ -8091,6 +8304,26 @@ function doneFold(finished) {
   const done = finished.length - dropped;
   const text3 = [...done > 0 ? [`${done} done`] : [], ...dropped > 0 ? [`${dropped} dropped`] : []].join(", ");
   return finished.length === 0 ? null : { id: STEP_FOLD_IDS.done, text: text3, rows: finished.map(doneRow) };
+}
+function notInPart(o) {
+  const all = notInYet(o);
+  const shown = all.filter((w, n) => !all.slice(n + 1).some((later) => textBeyondName(later.name, w.name) === null));
+  const rows = shown.map(({ id, name, stillNeeds: stillNeeds2 }) => ({
+    kind: "subject",
+    id: `not-in-${id}`,
+    depth: 0,
+    ...SUBJECT_MARKS["waits-on-other"],
+    isRunning: false,
+    name,
+    text: stillNeeds2,
+    stall: null,
+    merged: null,
+    was: null,
+    hasChildren: false,
+    standsFor: id,
+    ask: null
+  }));
+  return rows.length === 0 ? null : { text: NOT_IN_TEXT, rows };
 }
 var sessionRow = ({ id, name }) => ({
   kind: "child",
@@ -8141,12 +8374,18 @@ function otherWork(work, openSteps, listedAsks, isGoalOpen, sessions) {
     const shown = running.slice(0, OPEN_SUBJECTS);
     const rows = [...rowsOf(shown), ...looseRows];
     return {
-      text: rows.length > 0 ? "Running now" : null,
+      text: rows.length > 0 ? "Under way" : null,
       rows,
       folds: restFold([...running.slice(OPEN_SUBJECTS), ...rest])
     };
   }
-  const runningFold = runningCount === 0 ? [] : [{ id: STEP_FOLD_IDS.running, text: `Also running: ${runningCount}`, rows: [...rowsOf(running), ...looseRows] }];
+  const runningFold = runningCount === 0 ? [] : [
+    {
+      id: STEP_FOLD_IDS.running,
+      text: `Also under way: ${runningCount}`,
+      rows: [...rowsOf(running), ...looseRows]
+    }
+  ];
   return { text: null, rows: [], folds: [...runningFold, ...restFold(rest)] };
 }
 function looseAsks(work, isGoalOpen) {
@@ -8251,16 +8490,18 @@ function stepsPage(s, now, targets, sync, team = null) {
         work
       ),
       isTurnRunning,
-      isAgentShown: steps2.some((x) => x.owner?.text === "Agent"),
-      runningUnseen: steps2.find((x) => x.isRunning)?.name ?? (otherRunning.length === 1 ? otherRunning[0]?.name ?? null : null),
+      isAgentShown: steps2.some((x) => x.isRunning && x.owner !== null && x.owner.tone === null),
+      runningHeld: steps2.find((x) => x.isRunning && x.owner?.tone)?.name ?? null,
+      runningUnseen: otherRunning.length === 1 ? otherRunning[0]?.name ?? null : null,
       isStepHeld: stepOfAsk.size > 0 || outsideNeeds.length < needs.length,
       openDialog: sync.openDialog
     }),
     stop,
-    note: absence && saved ? stepsNote(saved, absence, now, new Map(steps2.map((x) => [x.id, x]))) : null,
+    note: saved ? stepsNote(saved, absence, now, new Map(steps2.map((x) => [x.id, x]))) : null,
     steps: steps2,
     done: isGoalOpen ? doneFold(finished) : null,
     needsYou: asks.length + blocked.length === 0 ? null : { text: isGoalOpen ? "Also needs you" : "Needs you", asks, rows: blocked },
+    notIn: notInPart(o),
     other
   };
 }
@@ -9301,7 +9542,6 @@ var CLAUDE_CODE2 = {
   closeTool: "mcp__inbox__close",
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
-  keepsHeldResultsOpen: false,
   askRules: null,
   intro: "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox pane, and your findings, in the pane's Finds tab. A band above their prompt counts these, and their PRs that wait on them."
 };
@@ -9444,6 +9684,8 @@ var OP_ORDER = {
   link: 4,
   serves: 4,
   next: 4,
+  step: 4,
+  decided: 4,
   "no-goal": 4
 };
 function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedAt = last?.goalRemoved?.removedAt ?? null, prs = NO_PRS2) {
@@ -9493,6 +9735,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
     s.status = status;
     s.text = clipWords(text3, TEXT_KEPT);
     s.closedAt = null;
+    delete s.stillNeeds;
     unfold(s);
     forgetSeenWas2(s);
     s.changedAt = now;
@@ -9506,6 +9749,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
   };
   const servesLines = ops.flatMap((op) => op.kind === "serves" ? [op] : []);
   const heldPrs = holdingPrRefs(prs);
+  const hasChoice = hasChoiceIn(ops);
   const linkLines = ops.flatMap((op) => {
     if (op.kind !== "link") return [];
     const ref = askIds.has(op.ref) ? op.ref : linkedPrRef(op.ref, prs.open);
@@ -9516,9 +9760,21 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
   const judged = isGoalRemovedSinceRead ? ops.filter((op) => op.kind !== "goal" && op.kind !== "retire") : ops;
   const ordered = withRestatedGoalAsMilestones(last, judged, readSetAt).map((op, n) => ({ op, n })).sort((x, y) => OP_ORDER[x.op.kind] - OP_ORDER[y.op.kind] || x.n - y.n);
   const keptRef = (ref) => replacedMilestones.get(ref) ?? ref;
+  const writeStepOf = (op) => {
+    const milestone = findMilestone(o, op.ref);
+    if (milestone) writeStep(milestone, op, now);
+  };
   for (const { op: written, n } of ordered) {
-    const op = written.kind === "next" || written.kind === "was" ? { ...written, ref: keptRef(written.ref) } : written.kind === "link" ? { ...written, subject: keptRef(written.subject) } : written;
+    const op = written.kind === "next" || written.kind === "was" || written.kind === "step" ? { ...written, ref: keptRef(written.ref) } : written.kind === "link" ? { ...written, subject: keptRef(written.subject) } : written;
     if (op.kind === "none" || op.kind === "no-goal") continue;
+    if (op.kind === "decided") {
+      o.decided = withDecision(o.decided ?? [], op, now);
+      continue;
+    }
+    if (op.kind === "step") {
+      writeStepOf(op);
+      continue;
+    }
     if (op.kind === "next") {
       markNamed(findMilestone(o, op.ref), n);
       nextRef = op.ref;
@@ -9529,8 +9785,11 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
       if (isOfRefusedGoal) continue;
       const found = o;
       const line = op.kind === "serves" && op.milestone !== null ? { ...op, milestone: keptRef(op.milestone) } : op;
-      if (op.kind === "goal" || op.kind === "retire") o = withKeptOpenMilestones(o, last, setOpen, now);
-      o = applyGoalOp(o, line, now, findPlaced, askIds, last ?? o, servesLines, linkLines, heldPrs);
+      if (op.kind === "goal" || op.kind === "retire") {
+        for (const each of ops) if (each.kind === "step") writeStepOf(each);
+        o = withKeptOpenMilestones(o, last, setOpen, now);
+      }
+      o = applyGoalOp(o, line, now, findPlaced, askIds, last ?? o, servesLines, linkLines, heldPrs, hasChoice);
       if (op.kind === "goal") isOtherGoalRefused = o.goalRefused?.line === "goal" && namesOtherGoal(found, op);
       if (op.kind === "goal" && o.milestones !== found.milestones)
         for (const m of found.milestones) replacedMilestones.set(m.id, m.name);
@@ -9586,8 +9845,11 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
       if (!s) continue;
       if (op.kind === "set") set(s, op.status, op.text);
       else if (op.kind === "done") {
-        if (s.status === "done") continue;
-        const isRealWorkDropped = s.closedAt !== null && openedAtOf(s) < s.closedAt;
+        const isNeedChanged = writeStillNeeds(s, op.stillNeeds);
+        const wasDone = s.status === "done";
+        if (wasDone && !isNeedChanged) continue;
+        if (isNeedChanged && !s.stillNeeds) clearMilestoneNeed(o, s);
+        const isRealWorkDropped = !wasDone && s.closedAt !== null && openedAtOf(s) < s.closedAt;
         if (isOpen(s) || isRealWorkDropped) s.closedAt = now;
         s.status = "done";
         unfold(s);
@@ -9601,6 +9863,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
         if (wasOpen) s.closedAt = now;
         unfold(s);
         s.status = "dropped";
+        delete s.stillNeeds;
         s.text = clipWords(op.why, TEXT_KEPT);
         s.into = target2 && target2.id !== s.id ? target2.id : null;
         s.changedAt = now;
@@ -9621,13 +9884,18 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
   }
   o = withStaleDescriptionCleared(o, last, now);
   const kept2 = withKeptOpenMilestones(o, last, setOpen, now);
-  const settled = settleGoal(kept2, now, readSetAt, named2, askIds, last ?? o, heldPrs);
+  const settled = withoutOutdatedSteps(
+    settleGoal(kept2, now, readSetAt, named2, askIds, last ?? o, heldPrs, hasChoice),
+    last,
+    now
+  );
   return nextRef === null ? settled : withNextMilestone(settled, nextRef, now);
 }
 function isRemovedSinceRead(o, readRemovedAt) {
   return o.goalRemoved !== null && o.goalRemoved.removedAt !== readRemovedAt;
 }
-function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedAt = last?.goalRemoved?.removedAt ?? null, prs = NO_PRS2) {
+function applyStatus(read, answer, now, askIds, readSetAt = read?.goal?.setAt ?? null, readRemovedAt = read?.goalRemoved?.removedAt ?? null, prs = NO_PRS2) {
+  const last = read && withoutAnsweredSteps(read, read.askSubjects, askIds);
   const isNoGoalOnly = answer.kind === "ops" && answer.ops.every((op) => op.kind === "no-goal");
   const changes = answer.kind === "ops" && !isNoGoalOnly ? answer.ops : null;
   const hasDeadLinks = last !== null && (Object.keys(last.askSubjects).some((ask) => !askIds.has(ask)) || Object.keys(last.prSubjects).some((ref) => prs.ended.has(ref)));
@@ -9641,7 +9909,7 @@ function applyStatus(last, answer, now, askIds, readSetAt = last?.goal?.setAt ??
   } : last;
   const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedAt, prs) : pruned2;
   if (o === null) return null;
-  const settled = changes ? o : settleGoal(o, now, readSetAt, /* @__PURE__ */ new Map(), askIds, o, holdingPrRefs(prs));
+  const settled = changes ? o : settleGoal(o, now, readSetAt, /* @__PURE__ */ new Map(), askIds, o, holdingPrRefs(prs), false);
   const isUndoKept = settled.goalRemoved === null || isRemovedSinceRead(settled, readRemovedAt);
   const kept2 = isUndoKept ? settled : { ...settled, goalRemoved: null };
   return withNoGoalNoted(kept2, answer, askIds);
@@ -9655,6 +9923,11 @@ function statusPrsOf(s, readEnded = endedLinkedPrs(s).map((pr) => pr.ref)) {
   const ended = endedLinkedPrs(s).map((pr) => pr.ref);
   return { open: openStatusPrs(s), ended: new Set(ended.filter((ref) => readEnded.includes(ref))) };
 }
+function withLateAnswers(s, applied2, readAt, askIds) {
+  const closedLate = new Set(s.ledger.closed.filter((c) => c.at > readAt).map((c) => c.id));
+  const links = linksOfOpen(s.ledger.overview?.askSubjects ?? {}, closedLate);
+  return withoutAnsweredSteps(applied2, links, askIds);
+}
 function appliedStatus(s, answer, appliedAfter, now, readSetAt = s.ledger.overview?.goal?.setAt ?? null, isCatchUp = false, readAt = now, readRemovedAt = s.ledger.overview?.goalRemoved?.removedAt ?? null, readEnded) {
   if (!isStatusCallCurrent(s, appliedAfter)) return s;
   const askIds = new Set(s.ledger.items.map((i) => i.id));
@@ -9667,9 +9940,10 @@ function appliedStatus(s, answer, appliedAfter, now, readSetAt = s.ledger.overvi
     readRemovedAt,
     statusPrsOf(s, readEnded)
   );
+  const overview = applied2 && withLateAnswers(s, applied2, readAt ?? now, askIds);
   return {
     ...s,
-    ledger: { ...s.ledger, overview: applied2 && { ...applied2, lastCallReadAt: readAt } },
+    ledger: { ...s.ledger, overview: overview && { ...overview, lastCallReadAt: readAt } },
     overviewFailure: isCatchUp ? null : s.overviewFailure,
     lastOverviewCallAt: now,
     overviewTurn: appliedAfter
@@ -9717,7 +9991,7 @@ function appliedCatchUp(s, begun, answer, now, isDelegate, below = []) {
 
 // ../core/domain/status-corrections.ts
 var ONLY_FOLLOWING = /\bonly\s+the\s+(?:(?:lines?|ones?)\s+)?following\b|\bonly the (?:lines|ones)\b[^.,;:]*\b(?:are|in|from) the following\b/i;
-var KEYWORDS = "NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT";
+var KEYWORDS = "NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|STEP|DECIDED";
 var ANY_KEYWORD = new RegExp(`\\b(?:${KEYWORDS})\\b`, "g");
 var KEYWORD = new RegExp(`^(?:${KEYWORDS})$`);
 var EARLIER_LINES = [
@@ -9757,11 +10031,14 @@ function target(op) {
     case "done":
     case "drop":
     case "was":
+    case "step":
       return op.ref.toLowerCase();
     case "link":
       return `${op.ref} | ${nameKey(op.subject)}`.toLowerCase();
     case "serves":
       return op.subject.toLowerCase();
+    case "decided":
+      return nameKey(op.what) || null;
     default:
       return "";
   }
@@ -9833,7 +10110,8 @@ function afterCorrections(lines) {
 }
 
 // ../core/domain/status.ts
-var LINE = /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT)\s*(?::\s*(.*))?$/i;
+var LINE = /^\s*[-*]?\s*(NO CHANGE|NOCHANGE|UNCHANGED|NEW|SET|DONE|DROP|WAS|HEAD|LINK|GOAL|RETIRE|MILESTONE|SERVES|NEXT|STEP|DECIDED)\s*(?::\s*(.*))?$/i;
+var CAPITALS_ONLY = /* @__PURE__ */ new Set(["STEP", "DECIDED"]);
 var CORRECTION = /^\W*corrections?\b/i;
 function fields(value) {
   return value.split("|").map((f) => f.trim());
@@ -9866,6 +10144,9 @@ function goalFields2(f) {
   if (!isTextAlone) return { text: f[0] ?? "", milestones: f[1] };
   return { text: parts.slice(0, first).join(";").trim(), milestones: parts.slice(first).join(";") };
 }
+function stillNeeds(field) {
+  return field ? { stillNeeds: field } : {};
+}
 function opOf(key, f) {
   if (key === "NOCHANGE" || key === "UNCHANGED") return { kind: "none" };
   if (key === "NEW") {
@@ -9874,11 +10155,11 @@ function opOf(key, f) {
   }
   if (key === "SET") {
     const isDone = statusWord(f[1]) === "done";
-    if (f[0] && isDone) return { kind: "done", ref: f[0], text: f[2] ?? "" };
+    if (f[0] && isDone) return { kind: "done", ref: f[0], text: f[2] ?? "", ...stillNeeds(f[3]) };
     const status = openStatus(f[1]);
     return f[0] && status ? { kind: "set", ref: f[0], status, text: f[2] ?? "" } : null;
   }
-  if (key === "DONE") return f[0] ? { kind: "done", ref: f[0], text: f[1] ?? "" } : null;
+  if (key === "DONE") return f[0] ? { kind: "done", ref: f[0], text: f[1] ?? "", ...stillNeeds(f[2]) } : null;
   if (key === "DROP") {
     const into = (f[2] ?? "").replace(/^INTO\s+/i, "").trim();
     return f[0] ? { kind: "drop", ref: f[0], why: f[1] ?? "", into: into || null } : null;
@@ -9901,6 +10182,9 @@ function opOf(key, f) {
     return f[0] && f[1] ? { kind: "serves", subject: f[0], milestone: isNone ? null : f[1] } : null;
   }
   if (key === "NEXT") return f[0] ? { kind: "next", ref: f[0] } : null;
+  if (key === "STEP")
+    return f[0] && f[2] && f[3] !== void 0 ? { kind: "step", ref: f[0], who: f[1] ?? "", work: f[2], next: f[3] } : null;
+  if (key === "DECIDED") return f[0] ? { kind: "decided", what: f[0], why: f[1] ?? "" } : null;
   return null;
 }
 function newFields(f) {
@@ -9910,12 +10194,12 @@ function newFields(f) {
 }
 function lineOps(key, given) {
   const f = key === "NEW" ? newFields(given) : given;
-  const [status, name, text3 = ""] = f;
+  const [status, name, text3 = "", needs] = f;
   const isNewDone = key === "NEW" && statusWord(status) === "done";
   if (isNewDone && name) {
     return [
       { kind: "new", status: "working", name, text: text3 },
-      { kind: "done", ref: name, text: text3 }
+      { kind: "done", ref: name, text: text3, ...stillNeeds(needs) }
     ];
   }
   const op = opOf(key, f);
@@ -9932,8 +10216,10 @@ function parseStatus(text3) {
     if (CORRECTION.test(raw)) return [{ is: "correction", text: raw.trim() }];
     const m = LINE.exec(raw.trim());
     const f = fields(m?.[2] ?? "");
-    const keyword = (m?.[1] ?? "").toUpperCase().replace(" ", "");
-    const ops2 = m && !f.some(isPlaceholder) ? lineOps(keyword, f) : [];
+    const written = m?.[1] ?? "";
+    const keyword = written.toUpperCase().replace(" ", "");
+    const isProse = CAPITALS_ONLY.has(keyword) && written !== keyword;
+    const ops2 = m && !isProse && !f.some(isPlaceholder) ? lineOps(keyword, f) : [];
     return ops2.map((op) => ({ is: "op", op, keyword }));
   });
   if (!all.some((line) => line.is === "op")) return null;
@@ -9994,6 +10280,20 @@ async function askStatus(ask, retryFor = () => null) {
   return { answer: merged, text: text3, last: again2, unanswered: retried === null ? retry.finishedFor : [] };
 }
 
+// ../core/domain/status-step-rules.ts
+var STEP_LINE = "STEP: milestone id or name | who | the work to do | what happens next";
+var DONE_LINES = `DONE: id or name | where it ended
+DONE: id or name | where it ended | what must still happen, only when the exchange says the person does not have the work yet`;
+var DECIDED_LINE = "DECIDED: what was chosen | why";
+var STEP_INPUT = `- <steps>: the last STEP line of each open milestone, one per line: id | who | the work to do | what happens next, or id | ? when it has none or moved since`;
+var NOT_IN_INPUT = `- <not-in>: finished work the person does not have yet, one per line: id | name | what must still happen
+- <decided>: the choices you already wrote as DECIDED, one per line: what was chosen | why`;
+var STEP_RULE = `While a goal is set, write STEP for each milestone marked ? in <steps>, each open one this answer adds, sets, writes WAS for or starts work on, and each one whose line no longer holds, even when nothing else changed. The work to do is a label of at most ${TEXT_WORDS} words that starts with a verb and names the work left: for "Agenda works", write "Correct the agenda view", not "Get the agenda working". Who is each one who still acts on this step, in order, joined by ", then ": "agent", or "person, then agent" when the person picks a logo and the agent then draws it. Never write "both". Name anyone else the step waits on exactly as the session names them, never by a role the session does not mention. Write - when nothing says who. Give the person only what the plan or the agent leaves to them, such as an approval. What happens next is at most ${STEP_NEXT_WORDS} words: the part of this step still to do, named as the exchange names it, then who acts after it, as "Tablet alarms come next, then the agent packages 5.2". Never write only that the step gets finished, as "The agent finishes the agenda view". Write you for the person. When an item in <asks> holds the step up, name the person first and write only what follows the answer, as "person, then agent | Draw the logo | The agent draws the one you chose".`;
+var DECIDED_RULE = `- Write DECIDED when the agent made a choice alone that the person would expect to be asked about, even when nothing else changed: it left out or put off a part they asked for, changed the plan, or gave them something other than they asked for. Say what was chosen in at most ${DECIDED_WORDS} words, then the reason the agent gave, as "Agenda view shows five days, not seven | Seven made the rows too tiny". When it gave no reason, leave the reason out. Never write it for a choice the person made, asked for or approved, one an item in <asks> asks about, one in <decided>, or how the agent does the work, such as a library, a file name or running tests.
+- A part the agent put off, as "the month view can wait", is still open work, promised or not: its subject is queued. A part it left out for good is not: write no new subject, head, goal, milestone or STEP for it, DROP a subject that is only that part, and write DONE, not SET, for the subject whose other work is finished. It is open work again when the person asks for it once more or the agent says it will do it.
+- A goal or milestone set before that needs the part left out stays open until the person accepts the choice, whether the goal is typed or not: write no DONE or DROP for that milestone and no RETIRE. SET it queued, and write its STEP with the person, as "STEP: m2 | person | Accept five days or ask for seven | You say whether five days will do". When the person accepts the choice, write DONE for it. When the choice leaves out nothing a milestone needs and its work is finished, write DONE for that milestone by its id.`;
+var NOT_IN_RULE = `- Finished work can still be missing from what the person uses, as when it waits for a release or an update. When the exchange says so, end its DONE line with what must still happen, in at most ${TEXT_WORDS} words, as "DONE: s4 | alarm rings once | arrives with 5.2". Never guess it because work merged. Write it on the subject, or on the milestone when no subject covers the work. When the exchange shows that work in <not-in> reached the person, write DONE with its id and no last field. When something else must happen first now, write DONE with its id and the new one.`;
+
 // ../core/domain/status-goal-refused.ts
 function refusedLine(o, now) {
   const r = o.goalRefused;
@@ -10037,12 +10337,14 @@ GOAL: - when <next-goal> asks and no goal fits the work
 MILESTONE: status | name | where it stands
 NEXT: milestone id or name
 SERVES: subject id or name | milestone id or name, or - when the goal does not need it
+${STEP_LINE}
 GOAL sets the goal, with ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones, in order, each written as its status, its name, then where it stands: ${GOAL_LINE_EXAMPLE}. It holds no date or time. RETIRE clears the goal and sets none. GOAL: - sets nothing. SET, DONE, DROP, WAS and LINK take a milestone's id as they take a subject's.`;
 var GOAL_INPUT = `- <goal>: the outcome the session's work is for, when one is set. It says (typed) when the person typed it, (met) when every milestone is done, (just set) when the person just typed it, so the milestones shown still belong to the goal before it, and (no work for 2h) once none of its work is open and nothing has moved it for that long. A second line says when code refused the last answer's GOAL or RETIRE line, and why. Fix the cause before writing that line again.
 - <milestones>: the outcomes the goal needs, in the plan's order, one per line: id | status | name | where it stands, then its marks: ${NEXT_MARK} on the queued milestone the work takes up next, ${NO_OPEN_WORK} when no open subject serves it, and ${tooBigMark(9, 2)} when it holds too much work for one outcome and the goal can take 2 more milestones.
 - <removed>: goals the person removed, as their key words, one per line
 - <next-goal>: there when no goal runs, to ask for the goal
-- While a goal is set, each line in <subjects> ends with the milestone the subject serves, - when the goal does not need it, or ? when it is not linked yet.`;
+- While a goal is set, each line in <subjects> ends with the milestone the subject serves, - when the goal does not need it, or ? when it is not linked yet.
+${STEP_INPUT}`;
 var milestonesAreOutcomes = (doneRule) => `A milestone is an outcome the goal needs, never a task or a step: "Agenda added", not "Add the agenda". The milestones cover every outcome the goal names, a release or version included, and nothing it does not need: "Agenda view in 5.3" needs one for the agenda view and one for 5.3 published. Work the goal does not need gets no milestone. Subjects that only together reach one of those outcomes serve one milestone, as a calendar view and its reminders both serve "Calendar works" in "Calendar in 5.2": never write a milestone for each. Never give a milestone the bare name of a subject: its name says what is true once all its work is done, as "Agenda cached" for the subject "Agenda caching". A milestone's name and where it stands follow a subject's rules. Code starts a milestone when its linked work starts and closes it when all that work is done. ${doneRule} Write SET, DONE, DROP or WAS for one by its id when where it stands changed, and SET to open it again when part of it still has work left, with NEW for that work. Write MILESTONE for an outcome the goal now needs that none covers. Never write a count: code counts what is done.`;
 var FOLLOW_UPS_OUTSIDE_MILESTONES_ARE_OUTCOMES = milestonesAreOutcomes(
   `When the exchange shows a milestone's outcome happened, write DONE for it. A follow-up fix belongs to the outcome that still needs it, or under Other work.`
@@ -10058,6 +10360,7 @@ var GOAL_PARTS = {
   "milestones-are-outcomes": milestonesAreOutcomes(
     `When the exchange shows a milestone's outcome happened, write DONE for it, even while a subject that serves it stays open for a follow-up fix, such as a test that broke after its work landed.`
   ),
+  "step-lines": STEP_RULE,
   "next-milestone": `NEXT names the queued milestone the work takes up after the one under way. Write it when the plan changes which comes next, naming a milestone this answer adds by its name. Leave it out while the milestone marked ${NEXT_MARK} is right.`,
   "milestone-split": `A milestone marked too big holds more work than the person can read as one outcome: split it by theme. Write MILESTONE for each outcome its open subjects are for, such as "Agenda layout corrected", no more than the room the mark gives. Then write SERVES to move each open subject to its new milestone, or to - when the goal does not need it. Its done subjects stay with it. When none of its subjects is left open, write DONE for it, or DROP with why when none is done. A split changes milestones only, so it applies to a typed goal too.`,
   "milestone-no-work": `For a milestone marked ${NO_OPEN_WORK}, write SERVES for an open subject whose work is part of it, DONE when the exchange or the work done for it shows it done, or DROP when the goal no longer needs it. Otherwise leave a queued milestone as it is until its work starts. Never link other work just to fill it.`,
@@ -10146,13 +10449,11 @@ var HEAD_FOCUS_RULES = `- A head title that is the name of a subject in <finishe
 // ../core/domain/status-prompt.ts
 var NO_PARTS = {
   splitsPlanIntoSubjects: false,
-  keepsFollowUpsOutsideDoneMilestones: false,
-  keepsHeldResultsOpen: false
+  keepsFollowUpsOutsideDoneMilestones: false
 };
 function statusSystem(without = [], parts = NO_PARTS) {
   const planParts = parts.splitsPlanIntoSubjects ? PARTS_RULE : NAMED_PIECES_RULE;
   const ownChildren = parts.splitsPlanIntoSubjects ? OWN_CHILDREN_RULE : "";
-  const heldResult = parts.keepsHeldResultsOpen ? HELD_RESULT_RULE : "";
   return `You keep the Overview of a coding session: one list of the subjects its work is about, for the person who works with the agent. They read it when they come back, to see what the work is for, where each part stands, and what changed.
 
 You read the list as it is and one exchange, and answer with the changes the exchange makes. Code keeps the list, its order and every time. You never write the whole list.
@@ -10168,21 +10469,23 @@ Input:
 - <idle>: the subjects working or waiting on something that have not changed for a day or more and that no item in <asks> or <running> holds up, one per line: id | status | name | how long since it changed
 - <tasks>: the agent's own task list, when it keeps one. It is evidence, not the list: write each subject at the level of the feature. A pending task for another part of the product, one the person would name on its own, is a queued subject. A completed task's work is done, even while a later task, such as running its tests, is still pending.
 ${GOAL_INPUT}
+${NOT_IN_INPUT}
 - <person>: what the person just sent
 - <activity>: what the agent did this turn
 - <reply>: what the agent said this turn, in order
 
-Answer with lines only. No other text, and no corrections: every line you write is applied. The one way to change a line you wrote is to write NO CHANGE, then the whole answer again: NO CHANGE cancels every line before it. When the exchange changed nothing about where any subject stands, and the head still holds, answer with the one line NO CHANGE. Most exchanges change nothing.
+Answer with lines only. No other text, and no corrections: every line you write is applied. The one way to change a line you wrote is to write NO CHANGE, then the whole answer again: NO CHANGE cancels every line before it. When the exchange changed nothing about where any subject stands, the head still holds, each line in <steps> still holds and none ends in ?, and the agent made no choice alone, answer with the one line NO CHANGE. Most exchanges change nothing.
 
 Otherwise write only the lines that apply:
 NEW: status | name | where it stands
 SET: id or name | status | where it stands
-DONE: id or name | where it ended
+${DONE_LINES}
 DROP: id or name | why
 DROP: id or name | why | INTO id or name
 WAS: id or name | the plan it replaces
 LINK: running or ask id, or PR ref | subject id or name
 HEAD: title | description
+${DECIDED_LINE}
 ${GOAL_LINES}
 
 A subject is one piece of the work that the person would name: a feature, a fix, a release, or a stream of work handed to another session. Keep at most ${OPEN_SUBJECTS} open.${planParts} A fix, an option, a review or a question inside a larger piece of work belongs to that subject: change its text instead, as in "critique points: 4 done". A problem, the fix for it and the fix's PR are one subject, whatever words the conversation uses for them, and so are a feature and the PR that builds it. A subject is never a command, a file, a commit, a test run or a tool call. A question to the person is never a subject of its own, and neither is a problem the agent noticed outside the work: the inbox shows those. A piece of work the person asked the agent to do in this exchange that no subject covers is its own subject, even when the agent stopped at once with a question or a task for the person about it.
@@ -10197,18 +10500,20 @@ Status is one of: working, queued, waits-on-other.
 - working: being worked on now, in this session or in a session it handed the work to, or stopped until the person answers an ask.${ownChildren} When the work stopped for another reason, it is queued, waits on something, or is done.
 - queued: planned and not started, or set aside to come back to in this session.
 - waits-on-other: it waits on something other than the person, such as a build, a review or another session.
-Nothing waits on the person unless an item in <asks> holds it up. Never write that a subject waits on the person, their check or their answer: when the work needs them, the agent asks, and the inbox shows the ask.
+No subject or milestone waits on the person unless an item in <asks> holds it up. Never write that a subject waits on the person, their check or their answer: when the work needs them, the agent asks, and the inbox shows the ask.
 
 Rules:
 - Change a subject by its id. Write NEW only when no subject in <subjects> covers it: first check each one for the same work under another name, such as the bug a fix is for. When the same work in <finished> marked ${NOT_SEEN} turns out not done or breaks again, as a fixed bug that breaks again, SET its id to reopen it. A new target or a higher bar for finished work is a NEW subject. Every other finished subject stays finished: work on it that comes back, new work on the same outcome, a follow-up or a release is a NEW subject, never that one set working again.
 - When work started and finished in this exchange, or <reply> says the agent finished work that no subject in <subjects> or <finished> covers, such as closing an issue, write NEW for it, then DONE with its name. A test run, a finding or work the reply only retells gets no line.
 - When <reply> says work is finished, merged, pushed to the main branch, published or shipped, even in passing or at the end of a long reply, write DONE for each open subject and milestone that work finishes, by its id, and HEAD when the head's description names that work. When it says nothing waits on the person, no subject waits on them. NO CHANGE is wrong then.
 - Write SET only when where a subject stands changed, or when its text says only what a running item is doing. Never reword a subject otherwise. When <reply> or an ask's reason reports something that happened to a subject's work since its text was written, such as a build that broke, where it stands changed: write SET, even when you also LINK an ask to it. Write the news, never the ask. An explanation or a detail is not news.
-- Write DONE when a subject is finished, and DROP when it is abandoned or no longer true, with the reason. A subject is finished when all the work its name names is done. Work that goes through PRs is done once its last PR merges, not when its delegate finishes, its review comes back clean or its checks pass. A release is done when it is published. Work its name does not cover, such as a release or another change, is a NEW subject with a name that does not repeat the finished one's.${heldResult}
+- Write DONE when a subject is finished, and DROP when it is abandoned or no longer true, with the reason. A subject is finished when all the work its name names is done. Work that goes through PRs is done once its last PR merges, not when its delegate finishes, its review comes back clean or its checks pass. A release is done when it is published. Work its name does not cover, such as a release or another change, is a NEW subject with a name that does not repeat the finished one's.${HELD_RESULT_RULE}
+${NOT_IN_RULE}
 - Answer for each subject in <ended-prs> with one line, and for each milestone in it that no open subject serves. Write DONE for one of these when the PR that merged was the last of its work. Write SET with what is left when more of its work is still to come, such as another PR. When the PR closed without merging, write SET with where the work goes now, or DROP with why when it was left behind. An ended PR alone is no reason to close a subject it is not linked to.
 - Answer for each subject in <idle> with one line. Write DONE when its work is finished, as the exchange or where it stands says. Write DROP with why, such as "work moved on", when it was left behind. Write SET to keep it: working with where it stands now when this exchange works on it, queued when it is set aside to come back to in this session, or waits-on-other with what it waits on when it still waits on something outside the session, such as a vendor or a review.
 - When the person files a piece for later, out of this session's plan, as into an issue or a backlog, write DONE with "${FILED_FOR_LATER}". Filed work does not finish a milestone: when filing leaves a milestone with no open work, write DONE for it when the work delivered for it met its outcome, DROP with "${FILED_FOR_LATER}" when the goal no longer needs its outcome, else SET it queued. A piece the person sets aside to come back to in this session stays queued.
 - When the plan for a subject reverses, or another subject takes its work, write WAS with the plan it replaces. Use DROP with INTO when the work moved into another subject.
+${DECIDED_RULE}
 ${LINK_RULES}
 - Check the head on every exchange against <subjects> and <finished>, not only against this exchange: work often moves on over many small exchanges with no one saying so. Write HEAD when <head> is empty, when it has no description while a subject is working, when the person asks for work that is not part of what the head names, or when a subject is working that is not part of what the head names, as when the work the head names finished and the session started on other work. Write HEAD too when its description says the session is doing work that <finished> shows done, or work it is no longer doing: when the title still names the focus, keep it word for word and write a new description.
 ${HEAD_FOCUS_RULES}
@@ -10219,8 +10524,7 @@ ${goalRules(without, parts)}`;
 var STATUS_SYSTEM = statusSystem();
 var PARTS_STATUS_SYSTEM = statusSystem([], {
   splitsPlanIntoSubjects: true,
-  keepsFollowUpsOutsideDoneMilestones: true,
-  keepsHeldResultsOpen: true
+  keepsFollowUpsOutsideDoneMilestones: true
 });
 function hostStatusSystem(names2) {
   return statusSystem([], names2);
@@ -10239,6 +10543,7 @@ function statusBlocks({ last, asks, prs = [], endedPrs = [], tasks, now }) {
   const idle = idleText(last, asks, now);
   return [
     ...goalBlocks(last, now),
+    ...stepBlocks(last && withoutAnsweredSteps(last, last.askSubjects, new Set(asks.map((a) => a.id)))),
     `<head>${NL4}${headText(last)}${NL4}</head>`,
     `<subjects>${NL4}${open2}${NL4}</subjects>`,
     ...finished === "" ? [] : [`<finished>${NL4}${finished}${NL4}</finished>`],
@@ -11726,7 +12031,6 @@ var ANTIGRAVITY2 = {
   closeTool: inboxToolCall("close"),
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
-  keepsHeldResultsOpen: false,
   askRules: "Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it. When the user asks you to record a question, leave it open, even when the record answer lists an earlier answer like it.",
   intro: "The inbox shows the user what waits on them: your open questions and the tasks only they can do, in the inbox pane in Herdr, and your findings, in the pane's Finds tab."
 };
