@@ -89,26 +89,40 @@ export function withDrawableText<T>(value: T, isKept: (key: string) => boolean):
   return (drawn ?? value) as T
 }
 
-/** Slices at most `max` UTF-16 code units from the start without splitting a surrogate pair. */
-function sliceHead(text: string, max: number): string {
-  if (max <= 0) return ''
-  let end = Math.min(text.length, max)
-  if (end < text.length) {
-    const code = text.charCodeAt(end - 1)
-    if (code >= 0xd800 && code <= 0xdbff) end -= 1
-  }
-  return text.slice(0, end)
+/** Whether a character a reader sees always starts at `text[at]`: printable ASCII never joins what comes before it. */
+function startsCharacter(text: string, at: number): boolean {
+  const code = text.charCodeAt(at)
+
+  return code >= 0x20 && code <= 0x7e
 }
 
-/** Slices at most `count` UTF-16 code units from the end without splitting a surrogate pair. */
-function sliceTail(text: string, count: number): string {
-  if (count <= 0) return ''
-  let start = Math.max(0, text.length - count)
-  if (start > 0) {
-    const code = text.charCodeAt(start)
-    if (code >= 0xdc00 && code <= 0xdfff) start += 1
+/** The nearest places at or before `at`, and at or after it, that split no character a reader sees, such as an emoji. */
+function characterEdges(text: string, at: number): { before: number; after: number } {
+  if (at <= 0) return { before: 0, after: 0 }
+  if (at >= text.length) return { before: text.length, after: text.length }
+  if (startsCharacter(text, at)) return { before: at, after: at }
+  let start = at
+  while (start > 0 && !startsCharacter(text, start)) start -= 1
+  let end = at
+  while (end < text.length && !startsCharacter(text, end)) end += 1
+  let edge = start
+  for (const character of graphemesOf(text.slice(start, end))) {
+    const next = edge + character.length
+    if (next > at) return { before: edge, after: edge === at ? at : next }
+    edge = next
   }
-  return text.slice(start)
+
+  return { before: edge, after: edge }
+}
+
+/** Slices at most `max` UTF-16 code units from the start without splitting a character a reader sees. */
+export function sliceHead(text: string, max: number): string {
+  return text.slice(0, characterEdges(text, max).before)
+}
+
+/** Slices at most `count` UTF-16 code units from the end without splitting a character a reader sees. */
+export function sliceTail(text: string, count: number): string {
+  return text.slice(characterEdges(text, text.length - Math.max(0, count)).after)
 }
 
 export function clip(text: string, max: number): string {

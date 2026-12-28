@@ -15,7 +15,7 @@ import type {
 } from '../domain/session-tree'
 import { isMessageOnItsWay } from '../domain/last-actions'
 import { lostTurn } from '../domain/presence'
-import { drawableText } from '../domain/text'
+import { clipLabel, drawableText } from '../domain/text'
 import { resumeOf, stopText } from '../view/banners'
 import { takesRemoteResume } from './remote-commands'
 import { withDialogRow, type OpenDialog } from '../view/dialog-row'
@@ -53,8 +53,7 @@ type SummaryInput = {
 }
 
 function cutSummaryText(text: string, max = 140): string {
-  const clean = text.replace(/\s+/g, ' ').trim()
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`
+  return clipLabel(text.replace(/\s+/g, ' ').trim(), max)
 }
 
 function holdsUpSubjectsOf(s: Session, itemId: string): string[] {

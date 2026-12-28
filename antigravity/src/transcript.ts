@@ -1,7 +1,7 @@
 import { dialogActivity, dialogQuestions } from '../../core/domain/catch-up-text'
 import type { DialogOutcome } from '../../core/domain/catch-up-text'
 import type { Turn } from '../../core/domain/conversation'
-import { clip, turnReply } from '../../core/domain/text'
+import { clip, sliceHead, turnReply } from '../../core/domain/text'
 import { commandFindings } from '../../core/runtime/session-turns'
 import type { DialogQuestion } from '../../types'
 import { INBOX_SERVER } from './texts'
@@ -182,7 +182,7 @@ export function isTranscriptTurnEnded(steps: readonly TranscriptStep[], minStepI
 export function agyToolActivity(name: string, args: Record<string, unknown>): string | null {
   switch (name) {
     case 'run_command':
-      return `ran: ${textArg(args, 'CommandLine').slice(0, 140)}`
+      return `ran: ${sliceHead(textArg(args, 'CommandLine'), 140)}`
     case 'edit_file':
     case 'write_file':
       return `edited ${textArg(args, 'Path', 'path', 'file_path')}`

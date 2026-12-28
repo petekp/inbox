@@ -180,14 +180,14 @@ def take(purpose, pid, wait, kind):
 
 def release(pid):
     terminal = os.environ.get("HC_TERMINAL_ID")
-    if not terminal and pid is None:
-        raise Refused("HC_TERMINAL_ID is not set; pass --pid with the process the hold tracks")
     with locked():
         current = holder()
         if current is None:
             write(None)
             print("the slot is free")
             return
+        if not terminal and pid is None:
+            raise Refused("HC_TERMINAL_ID is not set; pass --pid with the process the hold tracks")
         is_mine = (pid is not None and current["pid"] == pid) or (pid is None and current["terminal"] == terminal)
         if current["kind"] != "take" or not is_mine:
             raise Refused(f"the slot is held by {describe(current)}, and no take of yours made that hold")
