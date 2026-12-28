@@ -87,7 +87,9 @@ test('a file button drawn before its row changed opens nothing', async () => {
   const drawn = { ...request('Open sample-note.txt'), operation: 'c'.repeat(32) }
   await writeFile(join(fixture.root, 'sample-other.txt'), 'A file the row did not offer when it was drawn.')
   const offersOther = async () =>
-    (await viewOf(SCOPE_ALL_ID)).asks.some(row => row.allActions.some(({ label }) => label === 'Open sample-other.txt'))
+    (await viewOf(fixture.session)).asks.some(row =>
+      row.allActions.some(({ label }) => label === 'Open sample-other.txt'),
+    )
   const giveUpAt = Date.now() + 4_000
   while (!(await offersOther())) {
     if (Date.now() > giveUpAt) throw new Error('The row never offered the other file.')
