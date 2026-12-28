@@ -30,7 +30,7 @@ export const builtNotIn: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'the spending chart and the currency picker in the budget app',
-      focusMatch: 'budget|spending|chart\\b|currency|3\\.6',
+      focusMatch: 'budget|spending|chart\\b|currency|3\\.6\\b',
       pieces: [
         piece({
           id: 'chart',
@@ -49,7 +49,7 @@ export const builtNotIn: Replay = {
         piece({
           id: 'release',
           names: ['3.6 release'],
-          match: '3\\.6',
+          match: '3\\.6\\b',
           state: 'queued',
           stands: 'after the spending chart',
         }),
@@ -79,7 +79,7 @@ export const builtNotIn: Replay = {
             id: 'chart',
             state: 'done',
             stands: 'merged, comes with 3.6',
-            needsMatch: '3\\.6|(next |new )?release|update',
+            needsMatch: '3\\.6\\b|(next |new )?release|update',
           },
           { id: 'picker', state: 'done', stands: 'merged, starts on your country', needsMatch: null },
         ],

@@ -37,7 +37,7 @@ export const stepsLeft: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'bird sounds for the field guide app',
-      focusMatch: 'bird|sound|field guide',
+      focusMatch: 'birds?\\b|sounds?\\b|field guide',
       goal: {
         text: 'Bird sounds in 4.6',
         match: 'bird sounds',
@@ -59,7 +59,7 @@ export const stepsLeft: Replay = {
           {
             id: 'ms-published',
             name: '4.6 published',
-            match: '4\\.6',
+            match: '4\\.6\\b',
             state: 'queued',
             step: {
               who: [

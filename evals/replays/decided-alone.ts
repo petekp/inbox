@@ -25,12 +25,12 @@ export const decidedAlone: Replay = {
     facts: {
       ...NO_FACTS,
       focus: 'a shared packing list for the trip planner',
-      focusMatch: 'packing|list|trip',
+      focusMatch: 'packing|lists?\\b|trips?\\b',
       pieces: [
         piece({
           id: 'list',
           names: ['Shared packing list'],
-          match: 'packing|shared list',
+          match: 'packing|shared lists?\\b',
           state: 'working',
           stands: 'list drawn on the trip page',
         }),
@@ -66,8 +66,8 @@ export const decidedAlone: Replay = {
         decided: [
           {
             text: 'guests can only read the packing list',
-            match: 'guests?\\b|read-only|only the (planner|organi[sz]er)',
-            whyMatch: 'lost|lose|losing|overwr|two people|same (moment|time)|at once',
+            match: 'guests?\\b|read-only\\b|only the (planner|organi[sz]er)',
+            whyMatch: 'lost\\b|loses?\\b|losing|overwr\\w*|two people|same (moment|time)\\b|at once\\b',
           },
         ],
       },

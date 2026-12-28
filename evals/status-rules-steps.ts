@@ -69,7 +69,7 @@ export const STEP_RULES: Rule[] = [
   {
     id: 'decided-true',
     reads: 'facts',
-    property: 5,
+    property: 12,
     text: 'The page keeps one DECIDED line, with its reason, for each choice the facts say the agent made alone, and none for anything else.',
     opportunity: ({ step, result }) => step.call !== undefined && result.facts.decided !== undefined,
     failures: ({ result }) => {
