@@ -197,7 +197,10 @@ export function paneStatusSummary(
     }
     const opened = [...body, ...choices.flatMap(c => [...c.gap, ...c.lines])]
     const parts = [title, ...(isOpen ? [block('status-note-body', placed('status-note-inset', opened))] : [])]
-    const padBelow = isOpen ? STATUS_PAD_Y : 0
+    const lastChoice = note.decided.at(-1)
+    const endsInButton = lastChoice !== undefined && (lastChoice.reply.key !== null || typing === lastChoice.id)
+    const openPadBelow = endsInButton ? desktopPad(CONTROL_GAP_PT) : STATUS_PAD_Y
+    const padBelow = isOpen ? openPadBelow : 0
 
     return stackedIn(
       <Box key={key} flexDirection="column" paddingBottom={padBelow} backgroundColor={pal.selection}>
