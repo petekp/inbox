@@ -76,6 +76,11 @@ export function inlineParts(text: string): Row['titleParts'] {
   }))
 }
 
+/** A command as code, which holds no Markdown. */
+export function commandParts(command: string): Row['titleParts'] {
+  return [{ id: '0', text: command, bold: false, italic: false, code: true, strike: false, href: '' }]
+}
+
 function keyFor(
   binding: ViewIdentity,
   generation: string,
@@ -296,6 +301,8 @@ function projectRow(
   const mark = rowMark(row)
   const tone = mark?.tone ?? null
   const hasTree = settled === null && plan.connector !== null
+  // The page draws `detail` under `context`, and a dialog's command goes over the line that says where to answer it.
+  const [context, detail] = row.commandLine ? [row.commandLine, row.contextLine] : [row.contextLine, row.detail]
   return {
     latestUndo: false,
     next: '',
@@ -305,8 +312,8 @@ function projectRow(
     version,
     kind: row.type,
     title: row.title,
-    detail: row.detail ?? '',
-    context: row.contextLine ?? '',
+    detail: detail ?? '',
+    context: context ?? '',
     recommendation: plan.options
       .flatMap(option => (option.note ? [`${option.action.label}: ${option.note}`] : []))
       .join('\n'),
@@ -319,8 +326,8 @@ function projectRow(
     shownActions,
     allActions,
     titleParts: inlineParts(row.title),
-    detailParts: inlineParts(row.detail ?? ''),
-    contextParts: inlineParts(row.contextLine ?? ''),
+    detailParts: inlineParts(detail ?? ''),
+    contextParts: row.commandLine ? commandParts(row.commandLine) : inlineParts(context ?? ''),
     holdsUpParts: inlineParts(row.holdsUpLine ?? ''),
     options,
     allOptions,

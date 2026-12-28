@@ -188,6 +188,8 @@ export type RowView = {
   actions: ActionView[]
   /** The description of each answer button that has one, in button order. A folded button's is folded with it. */
   optionDescriptions: OptionDescription[]
+  /** The command the agent's own dialog asks about, when the title does not quote it. */
+  commandLine: string | null
   /**
    * "Holds up" and the names of the open subjects an open ask holds up, comma-separated, as the Status call linked them.
    */

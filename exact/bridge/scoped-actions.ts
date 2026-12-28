@@ -22,7 +22,7 @@ import type { Effect } from '../../core/view/press-reducer'
 import type { ScopedAskRow, ScopedFindingRow, ScopedView } from '../../core/view/scoped-view'
 import type { SessionView } from '../../core/view/session-view'
 import type { Result } from '../app.contract'
-import { inlineParts, toneColor, withoutLocalActions, type AllowedAction } from './row-view'
+import { commandParts, inlineParts, toneColor, withoutLocalActions, type AllowedAction } from './row-view'
 
 type LocalEffect = Extract<Effect, { kind: 'open' | 'copy' }>
 
@@ -321,7 +321,7 @@ export function askRowToInboxRow(
     kind: ask.kind === 'task' ? 'task' : 'question',
     title: ask.title,
     detail: ask.context ?? '',
-    context: row.goal ?? '',
+    context: ask.command ?? row.goal ?? '',
     recommendation: ask.recReason ? `${ask.rec ?? 'Recommended'}: ${ask.recReason}` : '',
     feedback: ask.feedback?.text ?? '',
     feedbackTone: ask.feedback?.tone ?? '',
@@ -333,7 +333,7 @@ export function askRowToInboxRow(
     allActions: buttons,
     titleParts: inlineParts(ask.title),
     detailParts: ask.context ? inlineParts(ask.context) : [],
-    contextParts: row.goal ? inlineParts(row.goal) : [],
+    contextParts: ask.command ? commandParts(ask.command) : inlineParts(row.goal ?? ''),
     holdsUpParts: ask.holdsUp.length > 0 ? inlineParts(`Holds up ${ask.holdsUp.join(', ')}`) : [],
     options: builtOptions,
     allOptions: builtOptions,

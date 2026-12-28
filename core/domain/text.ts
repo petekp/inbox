@@ -119,6 +119,13 @@ export function clipLabel(text: string, max: number): string {
   return text.length > max ? `${sliceHead(text, max - 1)}…` : text
 }
 
+/**
+ * `command` for a look that can break a line after a hyphen, with each flag kept whole. A word joiner, which draws
+ * nothing, follows each hyphen inside a flag. Only for text the person cannot select, since a copy would hold the joiners.
+ */
+export const withWholeFlags = (command: string): string =>
+  command.replace(/(^|\s)-[\w-]+/g, flag => flag.replace(/-(?=[\w-])/g, '-\u{2060}'))
+
 /** The longest start of `line` that `fits` with an ellipsis after it, with no space or punctuation before the ellipsis. */
 export function cutForEllipsis(line: string, fits: (withEllipsis: string) => boolean): string {
   const parts = graphemesOf(line)

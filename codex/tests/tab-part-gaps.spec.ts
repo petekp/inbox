@@ -11,7 +11,7 @@ import type { AnswersForm } from '../../core/view/row-parts'
 import type { RowView } from '../../core/view/rows'
 import { sessionView } from '../../core/view/session-view'
 import { SETTLED_MS } from '../../core/view/timing'
-import { baseOf, caseName, caseRow, rowCases } from '../../tests/row-part-cases'
+import { baseOf, caseName, caseRow, commandCases, rowCases } from '../../tests/row-part-cases'
 import type { RowCase } from '../../tests/row-part-cases'
 import { emptyState } from '../src/state'
 import { viewOf } from '../src/core'
@@ -167,7 +167,7 @@ test('the Codex tab pads each part of an open question, task and finding partGap
         ...strays(el),
       ])
     }
-    const cases = rowCases().flatMap(c =>
+    const cases = [...rowCases(), ...commandCases()].flatMap(c =>
       [false, true].map(hasCopy => ({
         c,
         hasCopy,

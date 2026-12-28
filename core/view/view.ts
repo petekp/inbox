@@ -316,7 +316,14 @@ export function inboxView({
   const rowOf = (
     row: Omit<
       RowView,
-      'state' | 'openAgeAt' | 'feedback' | 'actions' | 'optionDescriptions' | 'holdsUpLine' | 'contextLine'
+      | 'state'
+      | 'openAgeAt'
+      | 'feedback'
+      | 'actions'
+      | 'optionDescriptions'
+      | 'commandLine'
+      | 'holdsUpLine'
+      | 'contextLine'
     >,
   ): RowView => {
     const state = stateOf(row.id)
@@ -344,6 +351,7 @@ export function inboxView({
       feedback,
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
+      commandLine: null,
       holdsUpLine: holdsUpLineOf(held.map(s => s.name)),
       contextLine: state.is === 'open' ? (row.item?.context ?? row.item?.instructions ?? null) : null,
     }

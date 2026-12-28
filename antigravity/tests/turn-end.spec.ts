@@ -177,13 +177,13 @@ test('when hc get omits the foreground pid, the last known agy pid stands, and H
   expect(r.at(1060)).toEqual({ at: 1060, isRunning: false, exchanges: 0, isCutOff: true })
 })
 
-test('permission dialogs drop leading Approve so dialogTitle renders Allow once, and sign-in settles and clears without touching model sign-in stops', () => {
+test('a permission dialog says what agy asks to do, with Allow once, and sign-in settles and clears without touching model sign-in stops', () => {
   const perm = play([
     { at: 1000, status: { state: 'blocked', kind: 'permission', msg: 'Approve McpTool: inbox_inbox/record' } },
   ])
-  expect(perm.s.openDialog).toEqual({ kind: 'permission', text: 'McpTool: inbox_inbox/record', since: 1000 })
+  expect(perm.s.openDialog).toEqual({ kind: 'permission', text: 'Antigravity to use Inbox: record', since: 1000 })
   expect(dialogTitle({ kind: 'permission', text: perm.s.openDialog?.text ?? '' })).toBe(
-    'Allow McpTool: inbox_inbox/record?',
+    'Allow Antigravity to use Inbox: record?',
   )
 
   const cleared = withTerminalStatus(

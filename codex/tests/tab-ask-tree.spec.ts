@@ -20,5 +20,5 @@ test('the tab draws the agent’s open dialog first, with where to answer it, an
   assert.deepEqual([first.row.options, first.row.keys, first.row.more, first.row.typing], [[], [], [], undefined])
   const root = window.document.createElement('div')
   render(first.row.body!(true), root as never)
-  assert.equal(root.textContent, "Answer the question in Antigravity's dialog.")
+  assert.equal(root.textContent, "Answer in Antigravity's dialog.")
 })
