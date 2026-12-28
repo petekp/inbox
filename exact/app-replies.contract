@@ -148,8 +148,8 @@ members App
       apartReply = ""
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=id, collapsed=activePlace.collapsed.filter(x => x != row), asksExpanded=nav.tab == "asks" ? row : activePlace.asksExpanded, findsExpanded=nav.tab == "findings" ? row : activePlace.findsExpanded)])
       navigationRevision = navigationRevision + 1
-      // `autofocus` skips the field while a row or the box around a button has the focus, and iOS shows the keyboard only
-      // for a focus asked for during the tap.
+      // `autofocus` skips the field while a row or the box around a button has the focus, and Safari on iPhone shows the
+      // keyboard only for a focus asked for during the tap.
       focus(replyFieldId(false, nav.tab))
     else if not disconnected and not inbox.readOnly
       receiptId = ""

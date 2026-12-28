@@ -31,7 +31,7 @@ component ReplyPane
       blur()
       preventDefault()
     else if not event.isComposing and k == "Enter" and not event.shiftKey
-      if canSend
+      if canSend and not event.repeat
         onSend()
       preventDefault()
     stopPropagation()
