@@ -169,7 +169,7 @@ export function openLines(ledger: Ledger): string[] {
   ]
 }
 
-/** Where a delegate session sends its questions and tasks: the session that started it, and the command that reaches it. */
+/** Where a delegate session with no brief sends its questions and tasks: the session that started it, and the command that reaches it. */
 export function delegateRoute(delegate: DelegateSession): string {
   return delegate.parent
     ? `the session in Herdr terminal ${delegate.parent}, with \`hc send ${delegate.parent}\``
@@ -179,7 +179,11 @@ export function delegateRoute(delegate: DelegateSession): string {
 const DELEGATE_LINE_START = 'This is a delegate session:'
 
 function delegateLine(delegate: DelegateSession): string {
-  return `${DELEGATE_LINE_START} record only findings, and send questions and tasks to ${delegateRoute(delegate)}. When that session relays the user's answer to an open item, close the item with that answer.`
+  const [route, parent] = delegate.brief
+    ? [`put questions and tasks where your brief, ${delegate.brief}, says`, 'the session that started this one']
+    : [`send questions and tasks to ${delegateRoute(delegate)}`, 'that session']
+
+  return `${DELEGATE_LINE_START} record only findings, and ${route}. When ${parent} relays the user's answer to an open item, close the item with that answer.`
 }
 
 /** `delegate` names the session that started this one, or is null when this is not a delegate session. */

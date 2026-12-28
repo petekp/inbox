@@ -98,12 +98,15 @@ describe('applyUpdate', () => {
 })
 
 describe('delegateSession', () => {
-  test('reads a terminal whose parent, parent label or fleet.domain names a running coordinator as a delegate’s, and a coordinator’s or one no claim places as none', async () => {
+  test('reads a terminal with a parent label or fleet.domain and a running coordinator as a delegate’s, with its brief, and a coordinator’s or one only Herdr places as none', async () => {
     const cases: [object, unknown][] = [
       [{ address: 't9', parent: 't1', labels: { 'fleet.domain': 'inbox', 'fleet.task': 'asks' } }, { parent: 't1' }],
-      [{ address: 't9', parent: 't1', labels: {} }, { parent: 't1' }],
+      [{ address: 't9', parent: 't1', labels: {} }, null],
       [{ address: 't9', parent: null, labels: { 'inbox.parent': 's1' } }, { parent: 't1' }],
-      [{ address: 't9', parent: null, labels: { 'fleet.parent': 't1' } }, { parent: 't1' }],
+      [
+        { address: 't9', labels: { 'fleet.parent': 't1', 'fleet.brief': '/w/B.md\n' } },
+        { parent: 't1', brief: '/w/B.md' },
+      ],
       [{ address: 't9', parent: null, labels: { 'fleet.domain': 'inbox' } }, null],
       [{ address: 't9', parent: 't1', labels: { 'fleet.domain': 'inbox', 'fleet.role': 'coordinator' } }, null],
       [{ address: 't9', parent: 't1', labels: { 'inbox.role': 'meta-coordinator' } }, null],
@@ -144,8 +147,8 @@ describe('delegateSession', () => {
     ).toEqual({ parent: 't5' })
   })
 
-  test('routes a delegate on a connected machine, whose own core lists that machine’s terminals bare, to a coordinator on another machine while hc get shows it running a session, and gives its asks to the person when that read fails', async () => {
-    const own = (labels: object = {}) => ({ address: 't9', parent: 'mac/t1', labels })
+  test('routes a delegate on a connected machine, whose core lists its terminals bare, to a coordinator on another machine while hc get shows it running, and gives its asks to the person when that read fails', async () => {
+    const own = (labels: object = { 'fleet.domain': 'inbox' }) => ({ address: 't9', parent: 'mac/t1', labels })
     const answers = (terminal: object, read: { code: number; stdout?: string; stderr?: string }) => {
       const reads: string[] = []
       const run: Run = async argv => {
@@ -305,7 +308,7 @@ describe('delegateSession', () => {
   })
 
   test('reads none outside a Herdr app terminal and counts a failed or unreadable hc as unread, and tries the next hc when one does not start', async () => {
-    const own = { address: 't9', parent: 't1', labels: {} }
+    const own = { address: 't9', parent: 't1', labels: { 'fleet.domain': 'x' } }
     const pane = herdrTarget({ HERDR_PANE_ID: 'p1', HOME: '/home/person' })
     const outside = hcList([own, COORDINATOR])
     expect(await delegateSession(pane, outside.run)).toBeNull()
