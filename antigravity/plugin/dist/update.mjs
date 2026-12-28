@@ -11348,7 +11348,7 @@ async function main() {
   const { agyPath } = await agyStore.readState(dir, sessionId);
   const ask = acpAsk({ agy: resolveAgyBinary(agyPath), dir, personCliDir: agyCliDir(process.env), env: process.env });
   const onWrite = eachOnWrite(
-    herdrOnWrite(process.env, run, dir, Date.now, pluginRoot, "0.11.0"),
+    herdrOnWrite(process.env, run, dir, Date.now, pluginRoot, "0.11.1"),
     summaryOnWrite(process.env, dir, Date.now, null)
   );
   const isNextBuild = existsSync2(join15(pluginRoot, NEXT_BUILD_MARK));
@@ -11386,7 +11386,7 @@ async function main() {
     );
   }
 }
-var versioned = (text3) => herdrLog(dataDir(process.env))(`agy ${"0.11.0"}: ${text3}`);
+var versioned = (text3) => herdrLog(dataDir(process.env))(`agy ${"0.11.1"}: ${text3}`);
 var LOG_WAIT_MS = 500;
 main().catch((err) => {
   versioned(`update failed: ${err instanceof Error ? err.message : String(err)}`);

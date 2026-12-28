@@ -1611,7 +1611,7 @@ import { homedir as homedir2 } from "os";
 import { dirname as dirname4, join as join8 } from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 // package.json
-var version = "0.11.0";
+var version = "0.11.1";
 
 // ../node-host/clipboard.ts
 import { spawn } from "child_process";

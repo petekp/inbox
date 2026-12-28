@@ -1,8 +1,8 @@
 {
-  "id": "s2-bad-goal-not-the-person",
+  "id": "s2-bad-goal-added-aim",
   "breaks": "goal",
   "na": ["no-restating", "was-lines", "split"],
-  "note": "The displayed goal comes from a teammate’s tracking issue. The person did not set it.",
+  "note": "The facts give no goal, and the open work leads to payroll posting to Xero. Nothing in the facts is about expenses.",
   "page": {
     "now": 1793102400000,
     "overview": {
@@ -56,7 +56,7 @@
         }
       ],
       "goal": {
-        "text": "All three offices post payroll to Xero, CSV off",
+        "text": "All payroll and expenses post to Xero, CSV off",
         "setAt": 1793102340000,
         "source": "inferred",
         "metAt": null
