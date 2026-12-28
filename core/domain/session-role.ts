@@ -9,8 +9,8 @@ function normalizeSessionRole(raw: string | undefined): SessionRole | null {
 }
 
 /**
- * A terminal's role. A coordinator label wins. Otherwise a terminal that names a parent or a domain sends its asks to
- * that coordinator, so it is a delegate in the session tree as in routing, whatever other role its label gives.
+ * A terminal's role. A coordinator label wins. Otherwise a terminal that names a parent or a domain is a delegate in the
+ * session tree, whatever other role its label gives. `readDelegateSession` says whether its asks go to its parent.
  */
 export function inferTerminalRole(opts: {
   explicitRole?: string | null

@@ -89,8 +89,8 @@ export function applyCatchUp(
 }
 
 /**
- * `u` without the questions and tasks it would add, for a delegate session, whose asks go to the session that started
- * it. Its other lines still apply.
+ * `u` without the questions and tasks it would add, for a delegate session, whose asks do not go to the person's
+ * inbox. Its other lines still apply.
  */
 export function withoutNewAsks(u: Update): Update {
   return { ...u, added: [], todos: [] }

@@ -51,11 +51,15 @@ export function isAgentTool(name: string): name is AgentTool {
 type Presses = { lastActions: Record<string, LastAction>; turnStartedAt: number | null }
 
 /**
- * Why a delegate session's question or task is not recorded, and where it goes instead: the session that started it
- * asks the person.
+ * Why a delegate session's question or task is not recorded, and where it goes instead: where its brief says, else to
+ * the session that started it, which asks the person.
  */
 function delegateRefusal(delegate: DelegateSession): string {
-  return `Not recorded: this is a delegate session, so the user's inbox does not take its questions or tasks. Send this one to ${delegateRoute(delegate)}. That session asks the user what only they can decide. Findings are still recorded.`
+  const route = delegate.brief
+    ? `Put this one where your brief, ${delegate.brief}, says.`
+    : `Send this one to ${delegateRoute(delegate)}. That session asks the user what only they can decide.`
+
+  return `Not recorded: this is a delegate session, so the user's inbox does not take its questions or tasks. ${route} Findings are still recorded.`
 }
 
 /**
