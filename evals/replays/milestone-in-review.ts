@@ -87,6 +87,7 @@ export const milestoneInReview: Replay = {
             alsoRight: ['working'],
           },
         ],
+        milestones: [{ id: 'ms-themed', alsoRight: ['waits-on-other'] }],
       },
       targets: ['milestones-true'],
     },
