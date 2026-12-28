@@ -1,12 +1,14 @@
-import { expect, test } from 'bun:test'
+import { afterEach, expect, test } from 'bun:test'
 
 import { HC_BLOCKED_EXIT, LEFT_REASON } from '../src/deliver'
 import { withTerminalStatus } from '../src/session'
 import { emptyAgyState } from '../src/state'
 import type { AgyState } from '../src/state'
 import { refusedUnread, unreadIds } from '../src/unread'
-import { afterReplyThenIdle, harness, wait } from './deliver-harness'
+import { afterReplyThenIdle, deliveryClock, harness, stopDeliveries, wait } from './deliver-harness'
 import type { Conversations } from './deliver-harness'
+
+afterEach(stopDeliveries)
 
 test('an idle agy gets the exact text through plain hc send, and the press resolves once its prompt arrives', async () => {
   const h = harness([0])
@@ -226,17 +228,18 @@ test('an answer held behind a draft reads Not sent once /clear opens another con
 })
 
 test('an answer held while agy holds two conversations rereads them less often, and goes once only its own is open', async () => {
+  const advance = deliveryClock()
   let reads = 0
   const conversations: Conversations = { open: ['root', 'new'], recheckMs: 10, onRead: () => void reads++ }
   const h = harness([0], 1000, 'hc', conversations)
   await h.save(afterReplyThenIdle)
   const outcome = h.press('d1', 'answer')
-  await wait(100)
+  await advance(100)
   expect(reads).toBeGreaterThan(1)
   expect(reads).toBeLessThan(6)
   expect(h.calls).toEqual([])
   conversations.open = ['root']
-  await h.sent
+  await advance(200)
   expect(h.calls.map(c => c[3])).toEqual(['answer'])
   await h.arrived('d1')
   expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
@@ -261,6 +264,7 @@ test('an answer held while two conversations are open waits through a failed loc
 })
 
 test('two open conversations hold the answer, rereading less often, while the locks cannot be watched', async () => {
+  const advance = deliveryClock()
   let reads = 0
   const conversations: Conversations = {
     open: ['root', 'new'],
@@ -270,12 +274,12 @@ test('two open conversations hold the answer, rereading less often, while the lo
   }
   const h = harness([0], 1000, 'hc', conversations)
   const outcome = h.press('d1', 'answer')
-  await wait(100)
+  await advance(100)
   expect(reads).toBeGreaterThan(1)
   expect(reads).toBeLessThan(6)
   expect(h.calls).toEqual([])
   conversations.open = ['root']
-  await h.sent
+  await advance(200)
   expect(h.calls.map(c => c[3])).toEqual(['answer'])
   await h.arrived('d1')
   expect(await outcome).toEqual({ state: 'accepted', queuedId: null })

@@ -263,8 +263,11 @@ test('a device is listed by one of a fixed set of names, and files with other na
   ]
   await writeFile(join(fixture.root, 'devices', `${'a'.repeat(64)}.json.1.tmp`), 'left over')
   for (const [agent, name] of names) {
-    await pairWith(await pairCode(), { ...FROM_PAGE, 'user-agent': agent })
-    expect((await pairedNames()).at(-1)).toBe(name)
+    const response = await pairWith(await pairCode(), { ...FROM_PAGE, 'user-agent': agent })
+    const key = response.headers.get('set-cookie')?.split(';')[0]?.split('=')[1]
+    if (!key) throw new Error('Pairing did not return a browser key')
+    const { devices } = await listDevices(fixture.root)
+    expect(devices.find(device => device.hash === hashOf(key))?.name).toBe(name)
   }
   expect((await listDevices(fixture.root)).damaged).toEqual([])
 })

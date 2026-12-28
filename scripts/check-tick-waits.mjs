@@ -107,13 +107,6 @@ const ALLOWED = [
     count: 1,
     why: 'eventually() helper polling for async server side effects outside a settled() promise',
   },
-  {
-    file: 'antigravity/tests/side-pane.spec.ts',
-    text: 'await settled()',
-    exact: true,
-    count: 2,
-    why: 'flushes pending promises between simulated fake-clock steps in side-pane tests',
-  },
 ]
 
 const TICK_PROMISE = /new\s+Promise(<[^>]*>)?\(.*\b(setImmediate|setTimeout)\b|\bBun\.sleep\(/

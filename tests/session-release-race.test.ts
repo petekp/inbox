@@ -1,4 +1,4 @@
-import { expect } from 'claude-code/testing'
+import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { CLAUDE_CODE } from '../core/domain/model-text'
@@ -10,23 +10,28 @@ import type { Session } from '../types'
 import { orderedKeys } from '../core/runtime/session-host'
 import { fakeHost } from './session-fake-host'
 
-test('a Discuss pressed while a held Fix is being sent waits, so the Fix goes with its row and a late refusal marks it Not sent', async () => {
+test('a Discuss pressed while a held Fix is being sent waits, so the Fix goes with its row and a late refusal marks it Not sent', async (_, on) => {
+  const tasks = mock.clock(on, { now: 1_000_000 })
   let clock = 1_000_000
   const scripted = fakeHost(async () => null).host
   let openSave = () => {}
+  const saving = new Promise<void>(resolve => (openSave = resolve))
   let isSaveGated = false
   const events: string[] = []
   let failedReason: string | undefined
   let refuseFix = () => {}
+  const refused = new Promise<void>(resolve => (refuseFix = resolve))
   let id = ''
   const host = {
     ...scripted,
     now: () => clock,
     update: async (change: (s: Session) => Session | Promise<Session>) => {
       const next = await scripted.update(change)
+      const delivery = next.lastActions[id]?.delivery
+      if (delivery?.state === 'failed') failedReason = delivery.reason
       if (isSaveGated) {
         isSaveGated = false
-        await new Promise<void>(resolve => (openSave = resolve))
+        await saving
       }
       return next
     },
@@ -36,7 +41,7 @@ test('a Discuss pressed while a held Fix is being sent waits, so the Fix goes wi
       const isOnRow = delivery !== undefined && 'id' in delivery && delivery.id === deliveryId
       events.push(`${press} sent ${isOnRow ? 'with' : 'without'} its row`)
       if (press === 'Discuss') return { state: 'accepted' as const, queuedId: null }
-      await new Promise<void>(resolve => (refuseFix = resolve))
+      await refused
       return { state: 'rejected' as const, reason: 'the session was stopped' }
     },
   }
@@ -54,22 +59,18 @@ test('a Discuss pressed while a held Fix is being sent waits, so the Fix goes wi
   clock += host.settleWindowMs
   isSaveGated = true
   const releasing = wakeAfterSettle(host)
-  for (let i = 0; i < 100; i++) await Promise.resolve()
+  await tasks.settle()
+  expect(isSaveGated).toBe(false)
   const pressing = press(host, { action: 'discuss', id }, false, NO_HOLDS).then(() => {
     events.push('Discuss pressed')
   })
-  for (let i = 0; i < 100; i++) await Promise.resolve()
-  const watching = (async () => {
-    while (!events.includes('Discuss pressed')) {
-      const delivery = (await host.read()).lastActions[id]?.delivery
-      if (delivery?.state === 'failed') failedReason = delivery.reason
-      await Promise.resolve()
-    }
-  })()
+  await tasks.settle()
+  expect(events).toEqual([])
   openSave()
-  for (let i = 0; i < 100; i++) await Promise.resolve()
+  await tasks.settle()
+  expect(events).toEqual(['Fix sent with its row'])
   refuseFix()
-  await Promise.all([releasing, pressing, watching])
+  await Promise.all([releasing, pressing])
 
   expect(events).toEqual(['Fix sent with its row', 'Discuss sent with its row', 'Discuss pressed'])
   expect(failedReason).toBe('the session was stopped')
@@ -98,7 +99,7 @@ test('two simultaneous typed replies reach the same row in order', async () => {
   ])
 })
 
-async function turnRunning() {
+function turnRunning(on: Parameters<typeof mock.clock>[0]) {
   let clock = 1_000_000
   let startNextTurn = () => {}
   const nextTurnStarts = new Promise<void>(resolve => (startNextTurn = resolve))
@@ -138,9 +139,8 @@ async function turnRunning() {
   const record = async (input: Record<string, unknown>) => {
     await host.update(s => recorded(CLAUDE_CODE, s, 'record', input, clock, TOOL_FIELDS, null).state)
   }
-  const settled = async () => {
-    for (let i = 0; i < 200; i++) await Promise.resolve()
-  }
+  const tasks = mock.clock(on, { now: clock })
+  const settled = () => tasks.settle()
   const isSettled = (pressing: Promise<unknown>) =>
     Promise.race([pressing.then(() => true), settled().then(() => false)])
   const nextTurn = async () => {
@@ -169,8 +169,8 @@ async function turnRunning() {
   }
 }
 
-test('a Discuss pressed while the agent works, on a finding whose Fix went after its Undo, is saved before the turn ends', async () => {
-  const turn = await turnRunning()
+test('a Discuss pressed while the agent works, on a finding whose Fix went after its Undo, is saved before the turn ends', async (_, on) => {
+  const turn = turnRunning(on)
   await turn.record({
     kind: 'finding',
     title: 'The cache test is flaky',
@@ -197,8 +197,8 @@ test('a Discuss pressed while the agent works, on a finding whose Fix went after
   expect(turn.events.map(e => e.endsWith('sent with its row'))).toEqual([true, true])
 })
 
-test('an Undo of the later of two answers settles while the agent works, and sends the earlier answer with its row', async () => {
-  const turn = await turnRunning()
+test('an Undo of the later of two answers settles while the agent works, and sends the earlier answer with its row', async (_, on) => {
+  const turn = turnRunning(on)
   for (const ask of ['Use Node?', 'Use Postgres?']) await turn.record({ kind: 'question', ask, options: ['Yes', 'No'] })
   const [node, postgres] = (await turn.host.read()).ledger.items.map(i => i.id)
   if (!node || !postgres) throw new Error('the questions were not recorded')
@@ -220,8 +220,8 @@ test('an Undo of the later of two answers settles while the agent works, and sen
   await undoing
 })
 
-test('an Undo that leaves an answer and a Done notice due sends the notice only after the answer, which starts a turn, so it waits', async () => {
-  const turn = await turnRunning()
+test('an Undo that leaves an answer and a Done notice due sends the notice only after the answer, which starts a turn, so it waits', async (_, on) => {
+  const turn = turnRunning(on)
   await turn.record({ kind: 'question', ask: 'Use Node?', options: ['Yes', 'No'] })
   await turn.record({ kind: 'task', ask: 'Sign in to npm' })
   await turn.record({ kind: 'question', ask: 'Use Postgres?', options: ['Yes', 'No'] })

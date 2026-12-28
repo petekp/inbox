@@ -1,9 +1,36 @@
+import { jest } from 'bun:test'
+
 import { agyDelivery, HC_BLOCKED_EXIT, LEFT_REASON } from '../src/deliver'
 import type { PromptReading } from '../src/terminal-status'
 import { withTerminalStatus } from '../src/session'
 import { emptyAgyState } from '../src/state'
 import type { AgyState } from '../src/state'
 import { refusedUnread, unreadIds } from '../src/unread'
+
+const deliveries = new Set<() => void>()
+let usingClock = false
+
+export function stopDeliveries() {
+  for (const stop of deliveries) stop()
+  deliveries.clear()
+  if (usingClock) jest.useRealTimers()
+  usingClock = false
+}
+
+export function deliveryClock() {
+  jest.useFakeTimers()
+  usingClock = true
+  if (!('advanceTimersByTime' in jest) || typeof jest.advanceTimersByTime !== 'function')
+    throw new Error('This test needs Bun with timer control')
+  const advance = jest.advanceTimersByTime.bind(jest)
+  return async (ms: number) => {
+    await new Promise<void>(resolve => setImmediate(resolve))
+    for (let elapsed = 0; elapsed < ms; elapsed += 5) {
+      advance(Math.min(5, ms - elapsed))
+      await new Promise<void>(resolve => setImmediate(resolve))
+    }
+  }
+}
 
 type Exit = { code: number; stdout: string; stderr: string }
 
@@ -93,6 +120,7 @@ export function harness(
       : {}),
     arrivalWaitMs,
   })
+  deliveries.add(delivery.stop)
   const lockCreated = (id: string | null) => {
     for (const changed of [...lockWatchers]) changed(id)
   }

@@ -118,9 +118,11 @@ test('sessions with the same cause share a notice, which names three at most', a
   const start = Date.now()
   let ticks = 0
   const clock = spyOn(Date, 'now').mockImplementation(() => start + ticks++)
-  const laterReads = await bannersOf(names(5))
-  clock.mockRestore()
-  expect(laterReads[0]).toContain('"A", "B" and 3 more')
+  try {
+    expect((await bannersOf(names(5)))[0]).toContain('"A", "B" and 3 more')
+  } finally {
+    clock.mockRestore()
+  }
 })
 
 test('only an agent with an inbox in its own terminal is offered /inbox here', async () => {

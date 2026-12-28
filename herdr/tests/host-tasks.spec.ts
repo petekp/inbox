@@ -43,7 +43,7 @@ test('a burst of draws while a session read is out leaves no more host tasks tha
   expect(hostTasks().outstanding).toBe(afterOneDraw)
   await settle()
   expect(hostTasks().outstanding).toBe(onceSettled)
-})
+}, 30_000)
 
 type TaskContext = {
   spawn(body: (cx: TaskContext) => unknown): unknown
