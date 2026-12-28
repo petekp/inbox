@@ -14158,6 +14158,7 @@ function stepSelection(ui, view, by, ids, now) {
   const id = ids[next];
   return id === undefined ? ui : selectRow(ui, view, ui.tab, id, "key", now);
 }
+var revealOf = (tab, id) => ({ kind: "reveal", tab, id, closedId: null, isOpening: true });
 function collapseRow(ui, view, id, isCollapsed, now) {
   const tab = ui.tab;
   const isHandedOff = isRowTab(tab) && handedOffIds(ui, view).includes(id);
@@ -14176,16 +14177,20 @@ function collapseRow(ui, view, id, isCollapsed, now) {
     next = withCursor(next, tab, { id, index: tabWaits(ui, view, tab).findIndex((r) => r.id === id), guard: null });
   return withCommands(next, { kind: "save-collapse", id, isCollapsed });
 }
+function foldRow(ui, view, id, isCollapsed, now) {
+  const next = collapseRow(ui, view, id, isCollapsed, now);
+  return isCollapsed || !isRowTab(ui.tab) ? next : withCommands(next.ui, ...next.commands, revealOf(ui.tab, id));
+}
 function titlePress(ui, view, id, by, now) {
   const tab = ui.tab;
   if (!isRowTab(tab))
     return withCommands(ui);
   if (collapsedOf(ui, view).includes(id)) {
-    const expanded = collapseRow(ui, view, id, false, now);
+    const expanded = foldRow(ui, view, id, false, now);
     return { ...expanded, ui: selectRow(expanded.ui, view, tab, id, by, now) };
   }
   if (selectedOf(ui, view, tab) !== id)
-    return withCommands(selectRow(ui, view, tab, id, by, now));
+    return withCommands(selectRow(ui, view, tab, id, by, now), revealOf(tab, id));
   return isGuardedPress(ui, tab, id, by, now) ? withCommands(ui) : collapseRow(ui, view, id, true, now);
 }
 var withOnly = (list, x, isIn) => isIn ? list.includes(x) ? [...list] : [...list, x] : list.filter((y) => y !== x);
@@ -15375,7 +15380,7 @@ function handle(ui, view, e, now) {
     case "title-press":
       return titlePress(ui, view, e.id, e.by, now);
     case "collapse":
-      return collapseRow(ui, view, e.id, e.isCollapsed, now);
+      return foldRow(ui, view, e.id, e.isCollapsed, now);
     case "status-fold":
       return withCommands(setStatusFold(ui, e.id, e.isOpen));
     case "show-options":
