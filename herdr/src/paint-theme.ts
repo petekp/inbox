@@ -14,7 +14,6 @@ import {
   BANNER_GAP_PT,
   BUTTON_BORDER_PT,
   BUTTON_PAD_X_PT,
-  CARD_PAD_X_PT,
   CHILD_GAP_PT,
   CONTROL_GAP_PT,
   EDGE_PT,
@@ -29,6 +28,7 @@ import {
   SPACE_UNIT,
   TEXT_PILL_PAD_X_PT,
   FILL_INSET_PT,
+  GOAL_GAP_PT,
   FILL_RADIUS_PT,
   STATUS_INDENT_PT,
   actionsOutdent,
@@ -212,7 +212,8 @@ export const TEXT = 13
 export const LINE_HEIGHT = LINE_PT
 export const LINE = `${LINE_HEIGHT}px`
 export const HEAD_TEXT = 15
-export const HEAD_LINE = '24px'
+export const HEAD_LINE_PT = 24
+export const HEAD_LINE = `${HEAD_LINE_PT}px`
 
 // The spacing roles, each a step of the shared scale in `core/view/layout.ts`, so every look spaces its blocks alike. The
 // vertical gaps rise from `INSIDE_GAP` to `SECTION_GAP`, so space shows what belongs together.
@@ -224,6 +225,8 @@ export const LIST_GAP = LIST_GAP_PT
 export const CHILD_GAP = CHILD_GAP_PT
 /** Two Status items when either has more than one line. */
 export const ITEM_GAP = ITEM_GAP_PT
+/** Two goals of one project on All. */
+export const GOAL_GAP = GOAL_GAP_PT
 /** A heading to what it heads, so it reads as that part's label. */
 export const HEAD_GAP = HEAD_GAP_PT
 /** A list's rows to its group's title above, from the title's line. */
@@ -249,9 +252,7 @@ export const BUTTON_LABEL_X = BUTTON_BORDER_PT + BUTTON_PAD_X
 export const TEXT_PILL_PAD_X = TEXT_PILL_PAD_X_PT
 /** How far a row's fill sits in from the panel's edges. */
 export const FILL_INSET = FILL_INSET_PT
-/** Where text starts in a card on All, and its ages and arrows end, from the panel's edges. */
-export const CARD_EDGE = FILL_INSET_PT + CARD_PAD_X_PT
-/** The corner of every hover and press fill, but for the rows and headers of All (`fillOf`). */
+/** The corner of every hover and press fill. */
 export const FILL_RADIUS = FILL_RADIUS_PT
 /** The space under the list's last block, around an empty tab's words, the list's bottom fade and a labelled rule's shortest line. */
 export const END_SPACE = SCROLL_FADE_PT.bottom
@@ -292,9 +293,6 @@ export const helpWordKey = (id: string): string => `help word ${id}`
 export const HELP_ICON = 14
 /** The question mark inside the Help control's circle. */
 export const HELP_ICON_TEXT = 10
-
-/** The separator between a session’s origin and what it does. */
-export const SEP = ' · '
 
 /** What a paint needs besides the blocks: the theme, the look's handlers, each row's move, and the open field. */
 export type Paint = {
@@ -363,7 +361,7 @@ export type Paint = {
   listRoom: number | null
   /** The width of a top-level row's text column, from the text's left edge to the pane's padding. */
   rowTextRoom: number
-  /** How far from the pane's sides the list's text starts, and its ages, arrows and buttons end: `CARD_EDGE` on All. */
+  /** How far from the pane's sides the list's text starts, and its ages, arrows and buttons end. */
   edge: number
   /** How far each depth of nesting steps in (`statusStep`). */
   step: number
@@ -387,16 +385,16 @@ export type Paint = {
 
 /**
  * Whether the pane is narrow and the list's room, at zoom 1, from the pane's width and the list's height as the app
- * reported them, which its zoom has already scaled. `edge` is as in `Paint`.
+ * reported them, which its zoom has already scaled.
  */
-export const paneFit = (reported: { paneWidth: number; listHeight: number | null }, zoom: number, edge = EDGE) => {
+export const paneFit = (reported: { paneWidth: number; listHeight: number | null }, zoom: number) => {
   const width = reported.paneWidth / zoom
 
   return {
     isNarrow: width < NARROW_PANE,
     listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
-    rowTextRoom: Math.max(0, width - MARK_W - 2 * edge),
-    edge,
+    rowTextRoom: Math.max(0, width - MARK_W - 2 * EDGE),
+    edge: EDGE,
     step: statusStep(width),
     tabRowRoom: Math.max(0, width - 2 * FILL_INSET),
   }

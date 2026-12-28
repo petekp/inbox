@@ -42,6 +42,9 @@ export type MilestoneRow = {
   subject: (StatusRow & { kind: 'subject' }) | null
 }
 
+/** Whether work on the milestone runs now, as its mark says. */
+export const isMilestoneRunning = (m: Pick<MilestoneRow, 'mark'>): boolean => m.mark === SUBJECT_MARKS.working.mark
+
 /** The goal and where the work stands against it. */
 export type GoalBlock = {
   /** The section's heading: `GOAL_HEADING`, or "Goal met". */

@@ -25,8 +25,9 @@ running session with Inbox, in `$XDG_STATE_HOME/inbox/summaries`, else
 | `repo` | string or null | The repository the session works in, as `owner/name` on GitHub or `host/group/project` on GitLab. Null when Inbox knows of none. |
 | `goal` | string or null | The session's goal, cut at 120 characters. |
 | `steps[].id` | string | Names the step within its session. |
-| `steps[].name` | string | A step of the goal, cut at 80 characters. The list has them in the order Status shows them, without the dropped ones. |
+| `steps[].name` | string | A step of the goal, as Status names it: the work left while the step is open and Status knows it, else the step's outcome. Cut at 80 characters. The list has them in the order Status shows them, without the dropped ones. |
 | `steps[].state` | `"done"`, `"under-way"` or `"to-come"` | Where the step is. |
+| `steps[].isRunning` | boolean | Whether work on the step runs now. A step under way can wait with nothing running. |
 | `counts.needsYou` | number | How many entries `asks` has. |
 | `counts.findings` | number | How many entries `findings` has. |
 | `asks[].id` | string | Names the entry within its session. |

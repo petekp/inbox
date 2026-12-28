@@ -2,9 +2,9 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { BannerView } from '../../core/view/banners'
 import { emptyTab } from '../../core/view/empty-tab'
 import { degradedNotices } from '../../core/view/degraded'
-import { scopedNodeTitle, type ScopedStatusNode, type ScopedView } from '../../core/view/scoped-view'
+import { scopedNodeTitle, type ScopedView } from '../../core/view/scoped-view'
 import { scopedAskId } from '../../core/view/scoped-plan'
-import { SCOPED_QUIET_FOLD_ID, scopedStatusRows, scopedTreeRows } from '../../core/view/scoped-status'
+import { SCOPED_QUIET_FOLD_ID, scopedStatusRows } from '../../core/view/scoped-status'
 import { emptySession } from '../../core/view/session-files'
 import { sessionView, type SessionView } from '../../core/view/session-view'
 import type { ShownTab } from '../../core/view/tabs'
@@ -25,7 +25,6 @@ type TreeAsks = {
   actions: Map<string, ScopedActionTarget>
   lookup: (k: SessionKey) => RowSession | undefined
   clock: RowClock
-  section?: readonly ScopedStatusNode[]
 }
 
 /**
@@ -92,7 +91,7 @@ export function emptyTabBlock(view: ScopedView, tab: ShownTab, now: number): Blo
 }
 
 export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, asks: TreeAsks): Block[] {
-  const rows = asks.section ? scopedTreeRows(asks.section, false) : scopedStatusRows(view, showQuietStatus)
+  const rows = scopedStatusRows(view, showQuietStatus)
   return rows.map((row): Block => {
     if (row.kind === 'quiet') {
       return {
@@ -168,7 +167,6 @@ export function drawScopedStatus(view: ScopedView, showQuietStatus: boolean, ask
             : null,
       under,
       buttons: [],
-      ...(asks.section ? { opens: node.sessionKey } : {}),
       ...(tree.length > 0 ? { tree } : {}),
     }
   })

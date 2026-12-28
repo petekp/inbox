@@ -111,7 +111,7 @@ const MEASURE_WAIT_MS = 100
 /** The age a row shows, or null for a row with none or whose age is hidden. */
 const shownAgeOf = (r: RowBlock): string | null => (r.isAgeHidden ? null : r.age)
 
-/** Whether the age a row shows, or the source a card's row draws under its title, differs between two of its forms. */
+/** Whether the age a row shows, or the source it draws under its title, differs between two of its forms. */
 const isAgeChanged = (a: RowBlock, b: RowBlock): boolean => shownAgeOf(a) !== shownAgeOf(b) || a.source !== b.source
 
 /**

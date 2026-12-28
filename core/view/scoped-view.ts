@@ -15,6 +15,7 @@ import {
   type SummaryDelegate,
   type SummaryFinding,
   type SummaryPr,
+  type SummaryStep,
   type TreeNode,
 } from '../domain/session-tree'
 import { withToolInWords } from '../domain/claude-tool-words'
@@ -85,7 +86,13 @@ export type ScopedStatusNode = {
   /** The session's agent, named only on a page whose sessions run more than one agent. */
   shownAgent: string | null
   host: string
+  /** Its folder. */
   project: string | null
+  repo: string | null
+  /** The steps of its goal. Empty while it has none, or when an older Inbox wrote its summary. */
+  steps: readonly SummaryStep[]
+  /** When its summary was last written. */
+  writtenAt: number
   depth: number
   role: SessionSummary['role']
   state: SessionState
@@ -328,6 +335,9 @@ export function buildScopedView(
     shownAgent: shownAgent(node.summary.agent),
     host: node.summary.host,
     project: node.summary.project,
+    repo: node.summary.repo ?? null,
+    steps: node.summary.steps ?? [],
+    writtenAt: node.summary.writtenAt,
     depth,
     role: node.summary.role,
     state: node.summary.state,

@@ -1,18 +1,21 @@
 import type { ResumeAllDraw } from './resume-all'
 import type { LocalResult } from '../../types'
 import type { SessionKey } from '../../core/domain/session-tree'
+import { PROJECTS_COPY, projectsPage } from '../../core/view/projects-page'
 import type { ShownOrder } from '../../core/view/scoped-cards'
-import { groupScopedFindings } from '../../core/view/scoped-groups'
-import type { ScopedStatusNode, ScopedView } from '../../core/view/scoped-view'
-import { SCOPED_QUIET_FOLD_ID } from '../../core/view/scoped-status'
-import { ALL_FORM } from './all-form'
+import { groupScopedAsks } from '../../core/view/scoped-groups'
+import { scopedAskId } from '../../core/view/scoped-plan'
+import { API_ERROR_STOPS } from '../../core/view/scoped-resume'
+import type { ScopedAskRow, ScopedPrRow, ScopedView } from '../../core/view/scoped-view'
 import type { Block } from './blocks'
-import { button } from './blocks'
-import { cardsForm } from './draw-all-cards'
-import { listForm } from './draw-all-list'
-import { drawScopedScreen, type ScopedActionTarget, type ScopedDrawResult, type ScopedReplyTarget } from './draw-scoped'
-import { degradedBanners, emptyTabBlock, drawScopedStatus, onlyOfItsKind } from './draw-scoped-tree'
+import { askGroupHeading } from './draw-ask-groups'
+import { moreFoldId, projectsItems } from './draw-projects'
+import type { ScopedActionTarget, ScopedDrawResult, ScopedReplyTarget } from './draw-scoped'
+import { rowFeedbackOf } from './draw-scoped-ask'
+import { prFeedbackOf } from './draw-scoped-rows'
+import { degradedBanners, emptyTabBlock, onlyOfItsKind } from './draw-scoped-tree'
 import { notTakingPressesBanners } from './draw-press-reading'
+import { isResumeResultDue } from './resume-all'
 import type { RowClock } from './row-clock'
 import type { RowSession } from './row-inputs'
 
@@ -20,7 +23,7 @@ import type { RowSession } from './row-inputs'
 export type ListScreen = {
   view: ScopedView
   selectedKey: string | null
-  /** The session on the terminal the look follows, whose card offers no way to its terminal. */
+  /** The session on the terminal the look follows. */
   followedKey?: SessionKey | null
   localResults?: ReadonlyMap<string, LocalResult>
   resumeAll?: ResumeAllDraw
@@ -41,137 +44,110 @@ export type ListScreen = {
   lookup: (key: SessionKey) => RowSession | undefined
 }
 
+/**
+ * The line above the projects that resumes every stopped turn at once, or null. A single stop has Resume on its own row,
+ * so the line shows for two or more, and while its press is out or its result shows.
+ */
+function resumeLineOf(view: ScopedView, draw: ResumeAllDraw | undefined, clock: RowClock) {
+  const isResultDue = isResumeResultDue(draw, clock)
+  const group = groupScopedAsks(view.asks, view.scope, isResultDue).find(g => g.id === API_ERROR_STOPS.id)
+  if (!group) return null
+  const heading = askGroupHeading(group, draw, clock)
+  const isPressOut = heading.block.buttons.some(b => b.isOut)
+
+  return group.rows.length > 1 || isPressOut || isResultDue ? heading : null
+}
+
+/**
+ * The rows a goal shows past its limit: one with an open reply, each an Undo opened again, and each whose last press
+ * failed or may be lost, so the person sees it.
+ */
+function alwaysShownRows({
+  view,
+  typing,
+  pressErrors = new Map(),
+  broughtBack,
+  lookup,
+}: ListScreen): ReadonlySet<string> {
+  const mayBeLost = (row: ScopedAskRow) => {
+    const line = rowFeedbackOf(
+      scopedAskId(row),
+      row.ask.id,
+      lookup(row.sessionKey),
+      pressErrors,
+      undefined,
+      row.ask.feedback,
+    )
+    return line?.tone === 'error' || line?.source?.is === 'unconfirmed'
+  }
+
+  const hasFailedPress = (row: ScopedPrRow) => prFeedbackOf(row, lookup, pressErrors)?.tone === 'error'
+
+  return new Set([
+    ...view.asks.filter(mayBeLost).map(scopedAskId),
+    ...view.prs.filter(hasFailedPress).map(row => `scoped:${row.key}`),
+    ...(broughtBack ?? []),
+    ...(typing ? [typing] : []),
+  ])
+}
+
+const mutedLine = (id: string, text: string): Block => ({
+  kind: 'note',
+  id,
+  text,
+  tone: 'muted',
+  isHead: false,
+  isAtEdge: true,
+  isStrong: false,
+  depth: 0,
+})
+
 export function drawAllScreen(o: ListScreen): ScopedDrawResult {
-  const { view, selectedKey, expandedFolds, clock, lookup } = o
-  const followedKey = o.followedKey ?? null
-  const collapsedRows = o.collapsedRows ?? new Set<string>()
-  const optionsShown = o.optionsShown ?? new Set<string>()
-  const pressErrors = o.pressErrors ?? new Map<string, string>()
-  const localResults = o.localResults ?? new Map<string, LocalResult>()
-  const typing = o.typing ?? null
-  const drafts = o.drafts
+  const { view, selectedKey, expandedFolds, clock, lookup, resumeAll } = o
   const actions = new Map<string, ScopedActionTarget>()
   const replyTargets = new Map<string, ScopedReplyTarget>()
   const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup).map(onlyOfItsKind)]
+  const { projects, unreadSessions, order } = projectsPage(view, o.shownOrder ?? [], {
+    alwaysShown: alwaysShownRows(o),
+    isMoreShown: key => expandedFolds.has(moreFoldId(key)),
+    isOpening: o.isOpening,
+  })
 
-  const showPrs = expandedFolds.has('all-prs')
-  const showFinds = expandedFolds.has('all-finds')
-  const showQuiet = expandedFolds.has(SCOPED_QUIET_FOLD_ID)
-
-  const form = (ALL_FORM.shown === 'cards' ? cardsForm : listForm)(o)
-  const { stopIds, quiet } = form
-
-  const findings = showFinds ? [...view.findings, ...view.settled.findings] : view.findings
-  const shownFindingIds = showFinds
-    ? groupScopedFindings(findings, view.scope).flatMap(g => g.rows.filter(r => !r.settled).map(r => `scoped:${r.key}`))
-    : []
-  const firstRowId = form.firstRowId ?? shownFindingIds[0] ?? null
-  const isShown = selectedKey !== null && [...stopIds, ...shownFindingIds].includes(selectedKey)
-  const effectiveSelected = isShown ? selectedKey : form.order.length > 0 ? firstRowId : null
-
-  const selection = { selectedKey: effectiveSelected, followedKey, collapsedRows, optionsShown }
-  const ui = { ...selection, typing, drafts, pressErrors, localResults }
-  const section = (tab: 'findings' | 'prs') =>
-    drawScopedScreen({
-      ...ui,
-      view: { ...view, findings },
-      tab,
-      clock,
-      lookup,
-      section: { actions, replyTargets },
-    })
-  const tree = (nodes: readonly ScopedStatusNode[]) =>
-    drawScopedStatus(view, showQuiet, { ui, actions, lookup, clock, section: nodes })
-  const drawn = form.draw({ ui, actions, replyTargets, lookup, clock })
-  const isTopEmpty = drawn.blocks.length === 0
-
-  if (isTopEmpty && view.prs.length === 0 && findings.length === 0 && quiet.length === 0) {
+  if (projects.length === 0) {
     const empty = emptyTabBlock(view, 'needsYou', clock.now())
     return { tabs: [], banners, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [] }
   }
 
-  const blocks: Block[] = [...drawn.blocks]
-
-  if (isTopEmpty && view.canSayNothingNeeded) {
-    blocks.push({
-      kind: 'note',
-      id: 'all-clear',
-      text:
-        view.counts.sessions > 0
-          ? `Nothing waiting across ${view.counts.sessions} ${view.counts.sessions === 1 ? 'session' : 'sessions'}.`
-          : 'Nothing waiting.',
-      tone: 'muted',
-      isHead: false,
-      isAtEdge: true,
-      isStrong: false,
-      depth: 0,
-    })
+  const items = projectsItems(projects, expandedFolds)
+  const isShown = items.some(i => i.stop !== null && i.id === selectedKey)
+  const firstRow = items.find(i => i.stop === 'row')
+  const effectiveSelected = isShown ? selectedKey : (firstRow?.id ?? null)
+  const ui = {
+    selectedKey: effectiveSelected,
+    followedKey: o.followedKey ?? null,
+    collapsedRows: o.collapsedRows ?? new Set<string>(),
+    optionsShown: o.optionsShown ?? new Set<string>(),
+    typing: o.typing ?? null,
+    drafts: o.drafts,
+    pressErrors: o.pressErrors ?? new Map<string, string>(),
+    localResults: o.localResults ?? new Map<string, LocalResult>(),
   }
-
-  if (view.prs.length > 0) {
-    blocks.push({
-      kind: 'heading',
-      id: 'all-prs',
-      text: 'PRs',
-      count: view.prs.length,
-      mark: null,
-      buttons: [
-        button('all-prs-toggle', showPrs ? 'Hide' : 'Show', 'quiet', {
-          is: 'view',
-          change: { toggleFold: 'all-prs' },
-        }),
-      ],
-      isLabel: true,
-    })
-    if (showPrs) {
-      blocks.push(...section('prs').blocks)
-    }
-  }
-
-  if (findings.length > 0) {
-    blocks.push({
-      kind: 'heading',
-      id: 'all-finds',
-      text: 'Finds',
-      count: view.findings.length || null,
-      mark: null,
-      buttons: [
-        button('all-finds-toggle', showFinds ? 'Hide' : 'Show', 'quiet', {
-          is: 'view',
-          change: { toggleFold: 'all-finds' },
-        }),
-      ],
-      isLabel: true,
-    })
-    if (showFinds) blocks.push(...section('findings').blocks)
-  }
-
-  if (quiet.length > 0) {
-    blocks.push({
-      kind: 'heading',
-      id: SCOPED_QUIET_FOLD_ID,
-      text: 'Quiet',
-      count: quiet.length,
-      mark: null,
-      buttons: [
-        button('scoped-quiet-toggle', showQuiet ? 'Hide' : 'Show', 'quiet', {
-          is: 'view',
-          change: { toggleFold: SCOPED_QUIET_FOLD_ID },
-        }),
-      ],
-      isLabel: true,
-    })
-    if (showQuiet) blocks.push(...tree(quiet))
-  }
+  const resumeLine = resumeLineOf(view, resumeAll, clock)
+  const isAllClear = view.canSayNothingNeeded && !projects.some(p => p.isOpen)
 
   return {
     tabs: [],
     banners,
-    blocks,
+    blocks: [
+      ...(resumeLine ? [resumeLine.block] : []),
+      ...(isAllClear ? [mutedLine('all-clear', PROJECTS_COPY.clear)] : []),
+      ...items.map(i => i.block({ ui, actions, replyTargets, lookup, clock })),
+      ...(unreadSessions > 0 ? [mutedLine('all-reading', PROJECTS_COPY.reading(unreadSessions))] : []),
+    ],
     actions,
     replyTargets,
     selectedKey: effectiveSelected,
-    resumeAll: drawn.resumeAll,
-    order: form.order,
+    resumeAll: resumeLine?.resumeAll,
+    order,
   }
 }

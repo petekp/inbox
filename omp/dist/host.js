@@ -3488,6 +3488,10 @@ ${quotedAsk(item)}`,
 ${command}
 \`\`\``,
   taskReply: (item, words) => isQuestionBack(words) ? questionBackMessage(item, words) : `Re the task you left for me, "${item.ask}": ${words}`,
+  choice: (what, words) => `About this choice you made without me:
+"${what}"
+
+${isQuestionBack(words) ? "My question about it" : "What to do instead"}: ${words}`,
   done: (asks) => asks.length === 1 ? `Done: ${asks[0]}` : `Done:
 ${asks.map((a) => `- ${a}`).join(`
 `)}`,
@@ -3776,6 +3780,33 @@ function isLapsed(d) {
   return closedState(d) !== "handled";
 }
 
+// ../core/domain/short-hash.ts
+function shortHash(text) {
+  let h1 = 3735928559;
+  let h2 = 1103547991;
+  for (let i = 0;i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
+  h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+
+// ../core/domain/choices.ts
+var choiceId = ({ at, what }) => `choice-${shortHash(`${at} ${what}`)}`;
+var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
+var choiceOf = (o, id) => o?.decided?.find((d) => choiceId(d) === id) ?? null;
+function standingChoices(decided) {
+  const isSaidLater = (d, n) => decided.slice(n + 1).some((later) => hasSameWords(later.what, d.what));
+  return decided.filter((d, n) => !isSaidLater(d, n)).slice(-DECIDED_KEPT);
+}
+function keptChoices(decided, held) {
+  const standing = standingChoices(decided);
+  return decided.filter((d) => standing.includes(d) || held.has(choiceId(d)));
+}
+
 // ../core/domain/status-steps.ts
 var AGENT = /^(?:the\s+)?agent$/i;
 var PERSON = /^(?:the\s+)?(?:person|user|you)$/i;
@@ -3873,17 +3904,12 @@ function withDecision(kept, op, now) {
   if (EMPTY_FIELD.test(op.what))
     return [...kept];
   const what = clipWords(op.what, STEP_NEXT_KEPT);
-  const isKept = kept.some((d) => inOrder(d.what) === inOrder(what));
-  if (isKept)
+  const isStanding = standingChoices(kept).some((d) => inOrder(d.what) === inOrder(what));
+  if (isStanding)
     return [...kept];
-  const others = kept.filter((d) => !hasSameWords(d.what, what));
-  return [...others, { at: now, what, why: EMPTY_FIELD.test(op.why) ? "" : clipWords(op.why, STEP_NEXT_KEPT) }].slice(-DECIDED_KEPT);
+  return [...kept, { at: now, what, why: EMPTY_FIELD.test(op.why) ? "" : clipWords(op.why, STEP_NEXT_KEPT) }];
 }
 var hasChoiceIn = (ops) => ops.some((op) => op.kind === "decided" && !EMPTY_FIELD.test(op.what));
-function unseenDecisions(o) {
-  const seenAt = o.decidedSeenAt ?? -Infinity;
-  return (o.decided ?? []).filter((d) => d.at > seenAt);
-}
 function stepBlocks(o) {
   if (o === null)
     return [];
@@ -3893,7 +3919,7 @@ function stepBlocks(o) {
     return step === null ? `${m.id} | ?` : [m.id, step.who.join(", then ") || "-", step.work, step.next || "-"].join(" | ");
   });
   const notIn = notInYet(o).map((w) => [w.id, w.name, w.stillNeeds].join(" | "));
-  const choices = (o.decided ?? []).map((d) => `${d.what} | ${d.why || "-"}`);
+  const choices = standingChoices(o.decided ?? []).map((d) => `${d.what} | ${d.why || "-"}`);
   const block = (tag, lines) => lines.length === 0 ? [] : [`<${tag}>${NL3}${lines.join(NL3)}${NL3}</${tag}>`];
   return [...block("steps", steps), ...block("not-in", notIn), ...block("decided", choices)];
 }
@@ -4971,6 +4997,7 @@ function held(last, message, by, ctx, previous) {
   const kept = previous && isOver(previous) ? { previous } : {};
   return { ...last, delivery: { state: "held", message, until: ctx.now + ctx.holdMs, by, ...kept } };
 }
+var isUnsentReply = (last) => last?.action === "type" && (last.delivery?.state === "failed" || last.delivery?.state === "unconfirmed");
 function lastBeforeHeld(last) {
   const previous = last.delivery?.state === "held" ? last.delivery.previous : undefined;
   return previous ? { last: previous } : { dropLast: true };
@@ -5010,6 +5037,8 @@ function pressed(ledger, last, p, ctx) {
       const takenBack = { ...unchanged, ...lastBeforeHeld(last) };
       return closedByPress ? { ...takenBack, ledger: reopenItem(ledger, closedByPress.id), reopenedId: closedByPress.id } : takenBack;
     }
+    if (isChoiceId(p.id) && isUnsentReply(last))
+      return { ...unchanged, last: record("mark") };
     if (ledger.items.some((i) => i.id === p.id) || isOpenFinding)
       return stale;
     const closed = ledger.closed.findLast((c) => c.id === p.id);
@@ -5033,6 +5062,13 @@ function pressed(ledger, last, p, ctx) {
     last: held(record("handoff"), text, by, ctx, last),
     effects: []
   });
+  if (isChoiceId(p.id)) {
+    const choice = choiceOf(ledger.overview, p.id);
+    if (choice === null || p.action !== "type")
+      return stale;
+    const words = p.text.trim();
+    return words ? handOff(messages.choice(choice.what, words)) : unchanged;
+  }
   const finding = ledger.findings.find((f) => f.id === p.id);
   if (finding) {
     const askAbout = (action) => ({
@@ -11753,12 +11789,56 @@ function recordClose(host, ledger, input, now, presses) {
 var STAYS_OPEN = /^\W*(?:(?:it|this|that|i|we|the (?:question|task|finding|row))(?:['\u2019](?:s|ll|m|ve)|\s+(?:is|was|has|will|am))?\s+)?(?:kept|keep(?:ing)?|leav(?:e|ing)|left|stays?|still|remains?|been\s+(?:kept|left))(?:\s+(?:it|this|that))?\s+open(?:\s+(?:for now|until\b[^;.]*))?\W*$/i;
 var ABOUT_OPEN_OR_CLOSE = /\b(?:re)?open(?:s|ed|ing)?\b|\bclos(?:e|es|ed|ing)\b/i;
 
+// ../core/view/choice-reply.ts
+var CHOICE_FIELD = { placeholder: "What should it do instead?" };
+var changeThis = (id) => ({
+  press: { action: "type-choice", id },
+  label: "Change this",
+  hotkey: "c",
+  kind: "view",
+  emphasis: "quiet"
+});
+var cancelReply = (id) => ({
+  press: { action: "undo", id },
+  label: ROW_COPY.cancel,
+  hotkey: UNDO_KEY,
+  kind: "view",
+  emphasis: "quiet"
+});
+var oneLine2 = (words) => words.replace(/\s+/g, " ").trim();
+var isReplySent = (last, now) => last.delivery?.state !== "failed" && pendingDeliveryAt(last, now) === null;
+function repliedChoices(lastActions, now, rows) {
+  const replied = Object.entries(lastActions).flatMap(([id, last]) => isReplySent(last, now) && last.isResultSeen === true ? [] : [id]);
+  return new Set([...rows, ...replied].filter(isChoiceId));
+}
+function choiceReply(id, { lastActions, sent }, now) {
+  const last = lastActions[id];
+  const isTakenBack = last?.action === "undo";
+  if (last === undefined || isTakenBack)
+    return { key: changeThis(id), result: null };
+  const words = oneLine2(last.reply ?? "");
+  if (last.delivery?.state === "failed")
+    return { key: changeThis(id), result: { text: `Not sent: ${last.delivery.reason}`, tone: "error" } };
+  const pending = pendingDeliveryAt(last, now);
+  const isUnconfirmed = pending === "unconfirmed" && !isUnconfirmedSendRunning(last, sent);
+  if (isUnconfirmed)
+    return { key: changeThis(id), result: { text: deliveryLabel("unconfirmed", words), tone: "muted" } };
+  if (pending === null)
+    return { key: null, result: { text: `\u2713 Sent: ${words}`, tone: "muted" } };
+  const canCancel = last.delivery?.state === "held" && now < last.delivery.until;
+  return {
+    key: canCancel ? cancelReply(id) : null,
+    result: { text: deliveryLabel(pending === "queued" ? "queued" : "sending", words), tone: "muted" }
+  };
+}
+
 // ../core/view/layout.ts
 var SPACE_UNIT = 4;
 var LINE_PT = 5 * SPACE_UNIT;
 var INSIDE_GAP_PT = 0;
 var LIST_GAP_PT = SPACE_UNIT;
 var ITEM_GAP_PT = 3 * SPACE_UNIT;
+var GOAL_GAP_PT = 5 * SPACE_UNIT;
 var CHILD_GAP_PT = 2 * SPACE_UNIT;
 var HEAD_GAP_PT = 2 * SPACE_UNIT;
 var CONTROL_GAP_PT = 2 * SPACE_UNIT;
@@ -11793,13 +11873,8 @@ var OPEN_TRUNK_X_PT = 1.5 * SPACE_UNIT;
 var openRowCells = (textColumns, noteInset) => cellStep(textColumns, noteInset, (step) => step, OPEN_MIN_TEXT_CELLS);
 var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
-var CARD_RADIUS_PT = 2.5 * SPACE_UNIT;
-var CARD_PAD_X_PT = 3 * SPACE_UNIT;
-var CARD_PAD_TOP_PT = CARD_PAD_X_PT - SPACE_UNIT;
-var CARD_GAP_PT = 5 * SPACE_UNIT;
-var NAME_PAD_X_PT = 2 * SPACE_UNIT;
-var CARD_COORDINATOR_GAP_PT = 2 * SPACE_UNIT;
-var NAME_TO_SENTENCE_PT = 2.5 * SPACE_UNIT;
+var SMALL_SEGMENT_PT = 4 * SPACE_UNIT;
+var NAME_TO_TEXT_PT = 2 * SPACE_UNIT;
 var REPLY_FIELD_LINES = 6;
 var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
 
@@ -12279,18 +12354,6 @@ function canonical(value) {
   const fields = Object.keys(value).filter((key) => value[key] !== undefined).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`);
   return `{${fields.join(",")}}`;
 }
-function hash(text) {
-  let h1 = 3735928559;
-  let h2 = 1103547991;
-  for (let i = 0;i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 2654435761);
-    h2 = Math.imul(h2 ^ c, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
-  h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
-}
 function indexedRows(ledger) {
   const byId = (rows, which) => {
     const found = new Map;
@@ -12317,6 +12380,8 @@ function fieldsOf2(s, id, rows) {
     const o = l.overview;
     return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null];
   }
+  if (isChoiceId(id))
+    return [choiceOf(l.overview, id)];
   const item = rows ? rows.items.get(id) : l.items.find((row) => row.id === id);
   return [
     item ? { ...item, dialog: undefined } : null,
@@ -12325,7 +12390,7 @@ function fieldsOf2(s, id, rows) {
     (rows ? rows.closedFindings.get(id) : l.closedFindings.findLast((row) => row.id === id)) ?? null
   ];
 }
-var versionOf = (fields) => hash(canonical(fields));
+var versionOf = (fields) => shortHash(canonical(fields));
 function rowFieldReader(s, ids) {
   const ordinary = ids.size - Number(ids.has("session")) - Number(ids.has("goal"));
   const rows = ordinary > 1 ? indexedRows(s.ledger) : undefined;
@@ -12673,6 +12738,7 @@ function namesOnlyMilestoneUnderWay(nowText, milestones) {
 }
 
 // ../core/view/status-goal-page.ts
+var isMilestoneRunning = (m) => m.mark === SUBJECT_MARKS.working.mark;
 var goalNotes = (g) => [
   ...g?.now ? [{ kind: "now", text: g.now }] : [],
   ...g?.was ? [{ kind: "was", text: g.was }] : []
@@ -13257,16 +13323,19 @@ function milestoneAsSubject(m, subjectRows, rest = [], others = []) {
 var segmentStateOf = (m) => m.place === "done" ? "done" : m.place === "now" ? "under-way" : "to-come";
 var heldTone = (m) => m.tone === "needsYou" || m.tone === "tasks" ? m.tone : null;
 var isGoalBarShown = (edit) => edit === null;
+function barOf(segments) {
+  if (segments.length === 0)
+    return null;
+  const done = segments.filter((s) => s.state === "done").length;
+  return {
+    segments,
+    slots: Math.max(MILESTONES_MAX, segments.length),
+    label: `${done} of ${segments.length} ${segments.length === 1 ? "step" : "steps"} done`
+  };
+}
 function goalBar(milestones, isMet) {
   const kept = milestones.filter((m) => m.place !== "dropped");
-  if (kept.length === 0)
-    return null;
-  const done = kept.filter((m) => m.place === "done").length;
-  return {
-    segments: kept.map((m) => ({ state: segmentStateOf(m), tone: isMet ? "success" : heldTone(m) })),
-    slots: Math.max(MILESTONES_MAX, kept.length),
-    label: `${done} of ${kept.length} ${kept.length === 1 ? "step" : "steps"} done`
-  };
+  return barOf(kept.map((m) => ({ state: segmentStateOf(m), tone: isMet ? "success" : heldTone(m) })));
 }
 var SEGMENT_GAP_CELLS = 1;
 var SEGMENT_LINES = { done: "\u2501", "under-way": "\u2501", "to-come": "\u2500" };
@@ -13625,38 +13694,56 @@ function momentText(at, now) {
 // ../core/view/steps-note.ts
 var NOTE_ID = "since-you-left";
 var DECIDED_TEXT = "Decided without you";
+var REPLY_FORM = " reply ";
+function readFoldOfReply(foldId) {
+  const at = foldId.startsWith(`${NOTE_ID} `) ? foldId.indexOf(REPLY_FORM) : -1;
+  return at < 0 ? null : `${foldId.slice(0, at)} read`;
+}
 var CHANGE_WORD_GAP = "\xA0\xA0";
 var asSentence = (text) => /[.!?\u2026]$/.test(text) ? text : `${text}.`;
 var isNoteOpen = (note, isUnfolded) => note.isOpenAtFirst !== isUnfolded(note.foldId);
 var movedAt = (x) => x.status === "dropped" ? x.changedAt : x.closedAt ?? x.changedAt;
 var newestFirst = (all) => [...all].sort((x, y) => movedAt(y) - movedAt(x));
-var choicesOf = (decided) => [...decided].sort((x, y) => y.at - x.at).map(({ at, what, why }) => ({
-  id: `decided ${at} ${what}`,
-  text: asSentence(what),
-  why: why === "" ? null : asSentence(why)
-}));
-function choicesNote(unseen) {
-  if (unseen.length === 0)
+var choicesOf = (decided, now, replies) => [...decided].sort((x, y) => y.at - x.at).map((d) => {
+  const id = choiceId(d);
+  return {
+    id,
+    text: asSentence(d.what),
+    why: d.why === "" ? null : asSentence(d.why),
+    reply: choiceReply(id, replies, now)
+  };
+});
+function noteChoices(o, { choices }) {
+  const shown = keptChoices(o.decided ?? [], choices);
+  const seenAt = o.decidedSeenAt ?? -Infinity;
+  return {
+    shown,
+    unseen: shown.filter((d) => d.at > seenAt),
+    replied: shown.filter((d) => choices.has(choiceId(d)))
+  };
+}
+function choicesNote(open, now, replies) {
+  if (open.length === 0)
     return null;
   return {
     id: NOTE_ID,
     title: DECIDED_TEXT,
     isOpenAtFirst: true,
-    foldId: `${NOTE_ID} choices ${Math.max(...unseen.map((d) => d.at))}`,
+    foldId: `${NOTE_ID} choices ${Math.max(...open.map((d) => d.at))}`,
     changes: [],
     decidedTitle: null,
-    decided: choicesOf(unseen)
+    decided: choicesOf(open, now, replies)
   };
 }
-function stepsNote(o, absence, now, stepMarks) {
-  const unseen = unseenDecisions(o);
+function stepsNote(o, absence, now, stepMarks, replies) {
+  const { shown, unseen, replied } = noteChoices(o, replies);
   const isAbsenceUnread = absence !== null && absence.read === null;
   const isChoiceFirst = !isAbsenceUnread && unseen.length > 0;
   if (absence === null || isChoiceFirst)
-    return choicesNote(unseen);
-  return absenceNote(o, absence, now, stepMarks);
+    return choicesNote(shown.filter((d) => unseen.includes(d) || replied.includes(d)), now, replies);
+  return absenceNote(o, absence, now, stepMarks, replies);
 }
-function absenceNote(o, absence, now, stepMarks) {
+function absenceNote(o, absence, now, stepMarks, replies) {
   const until = absence.read?.at ?? now;
   const isInAbsence = (at) => at > absence.at && at <= until;
   const milestones = o.goal && !o.goal.isAwaitingMilestones ? o.milestones : [];
@@ -13689,15 +13776,17 @@ function absenceNote(o, absence, now, stepMarks) {
     ...added.map((m) => openLineOf(m, "added")),
     ...newestFirst(steps.reopened).map((m) => openLineOf(m, "reopened"))
   ];
-  const unseen = unseenDecisions(o);
-  const decided = choicesOf((o.decided ?? []).filter((d) => isInAbsence(d.at) || unseen.includes(d)));
+  const { shown, unseen, replied } = noteChoices(o, replies);
+  const decided = choicesOf(shown.filter((d) => isInAbsence(d.at) || unseen.includes(d) || replied.includes(d)), now, replies);
   if (changes.length === 0 && decided.length === 0)
     return null;
+  const isUnread = absence.read === null;
+  const readForm = replied.length === 0 ? "read" : `${REPLY_FORM.trim()} ${replied.map(choiceId).join(" ")}`;
   return {
     id: NOTE_ID,
     title: `Since ${momentText(absence.at, now)}`,
-    isOpenAtFirst: absence.read === null,
-    foldId: `${NOTE_ID} ${absence.at} ${absence.read === null ? "new" : "read"}`,
+    isOpenAtFirst: isUnread || replied.length > 0,
+    foldId: `${NOTE_ID} ${absence.at} ${isUnread ? "new" : readForm}`,
     changes,
     decidedTitle: decided.length === 0 ? null : DECIDED_TEXT,
     decided
@@ -13925,6 +14014,13 @@ var ALL_NOTICES = {
 };
 var CAUSES = Object.keys(ALL_NOTICES);
 
+// ../core/view/scoped-plan.ts
+var TERMINAL_WAIT_MARK = {
+  text: WAITS_ON_YOU_MARK.mark,
+  tone: WAITS_ON_YOU_MARK.tone,
+  isRunning: false
+};
+
 // ../core/view/scoped-resume.ts
 function resumeNote(stopAt, resumed, unsaved) {
   const isUnsavedLatest = unsaved !== null && unsaved.stopAt === stopAt && !resumed.isSent && (resumed.pressedAt === null || unsaved.at > resumed.pressedAt);
@@ -13934,13 +14030,6 @@ function resumeNote(stopAt, resumed, unsaved) {
     return { text: `Not sent: ${resumed.failure}`, tone: "error" };
   return resumed.isUnconfirmed ? { text: deliveryLabel("unconfirmed", resumeLabel(false)), tone: "muted" } : null;
 }
-
-// ../core/view/scoped-plan.ts
-var TERMINAL_WAIT_MARK = {
-  text: WAITS_ON_YOU_MARK.mark,
-  tone: WAITS_ON_YOU_MARK.tone,
-  isRunning: false
-};
 
 // ../core/view/steps-team.ts
 function withTeam(o, { names, needs }) {
@@ -13959,7 +14048,7 @@ function withTeam(o, { names, needs }) {
 var STEP_FOLD_IDS = { done: "steps-done", running: "also-running", open: "more-open" };
 var NOT_IN_GOAL_TEXT = "Not part of this goal";
 var NOT_IN_TEXT = "Built, not in use yet";
-var oneLine2 = (text) => text.replace(/\s+/g, " ").trim();
+var oneLine3 = (text) => text.replace(/\s+/g, " ").trim();
 function withMergedWork(o) {
   const byId = new Map(o.subjects.map((x) => [x.id, x]));
   const keptOf = (id, passed = []) => {
@@ -13987,7 +14076,7 @@ var needRowOf = (stepId, { mark, tone, text, ask, from }) => ({
   depth: 1,
   mark,
   tone,
-  text: oneLine2(text),
+  text: oneLine3(text),
   ask,
   ...from === null ? {} : { from },
   branch: null
@@ -14008,7 +14097,7 @@ function stepRow(row, m, waits, work, awaySince) {
   const waiting = children.filter((c) => isBlockedAlone(c, needs) && isChildRunning(c, now));
   const waitingWork = waitingWorkOf(m, work);
   const namedLikeStep = waitingWork.find((x) => isNamedLikeStep(m, x));
-  const isAgentOnIt = row.mark === SUBJECT_MARKS.working.mark;
+  const isAgentOnIt = isMilestoneRunning(row);
   const isPersonNeeded = waiting.length > 0 || needs.some((n) => n.tone === "needsYou");
   const needTone = isPersonNeeded ? "needsYou" : needs.length > 0 ? "tasks" : null;
   const ownTone = row.tone === "needsYou" || row.tone === "tasks" ? row.tone : null;
@@ -14148,7 +14237,7 @@ function looseAsks(work, isGoalOpen) {
     return {
       id: `loose-${item.id}`,
       ...askMarkOf(item.kind),
-      name: oneLine2(item.ask),
+      name: oneLine3(item.ask),
       text: isGoalOpen && isOutside ? NOT_IN_GOAL_TEXT : null,
       ask: { id: item.id, kind: item.kind }
     };
@@ -14158,10 +14247,10 @@ var looseNeeds = (needs, work, isGoalOpen) => needs.map(({ mark, tone, text, ask
   const subjectId = work.o.children.find((c) => c.id === childId)?.subjectId;
   const isOutside = isGoalOpen && subjectId != null && work.o.serves[subjectId] === "none";
   const notes = [...from === null ? [] : [from], ...isOutside ? [NOT_IN_GOAL_TEXT] : []];
-  return { id: `loose-${ask.id}`, mark, tone, name: oneLine2(text), text: notes.join(" \xB7 ") || null, ask };
+  return { id: `loose-${ask.id}`, mark, tone, name: oneLine3(text), text: notes.join(" \xB7 ") || null, ask };
 });
 var isRunningWork = (row) => row.kind === "subject" && row.isRunning;
-function stepsPage(s, now, targets, sync, team = null) {
+function stepsPage(s, now, targets, sync, team = null, heldRows = []) {
   const needs = team?.needs ?? [];
   const own = s.ledger.overview;
   const linked = own && withMergedWork(own);
@@ -14174,6 +14263,8 @@ function stepsPage(s, now, targets, sync, team = null) {
   const isGoalOpen = goal !== null && !goal.isMet;
   const work = { o, items, now, targets, isTurnRunning };
   const absence = absenceOf(s, now);
+  const { lastActions, sent } = s;
+  const replies = { lastActions, sent, choices: repliedChoices(lastActions, now, heldRows) };
   const isReturning = absence !== null && absence.read === null;
   const milestoneOf = (row) => o.milestones.find((m) => m.id === row.id);
   const all = goal?.milestones ?? [];
@@ -14230,7 +14321,7 @@ function stepsPage(s, now, targets, sync, team = null) {
       openDialog: sync.openDialog
     }),
     stop,
-    note: saved ? stepsNote(saved, absence, now, new Map(steps.map((x) => [x.id, x]))) : null,
+    note: saved ? stepsNote(saved, absence, now, new Map(steps.map((x) => [x.id, x])), replies) : null,
     steps,
     done: isGoalOpen ? doneFold(finished) : null,
     needsYou: asks.length + blocked.length === 0 ? null : { text: isGoalOpen ? "Also needs you" : "Needs you", asks, rows: blocked },
@@ -14354,13 +14445,15 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
     otherMachine
   });
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
-  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, "session"];
   const sendingReplies = s.sent.flatMap((send) => {
     const last = send.row ? lastActions[send.row] : undefined;
     const isSending = send.phase === "attempting" && last?.action === "type" && last.delivery?.state === "unconfirmed" && last.delivery.id === send.deliveryId;
     return isSending && send.row ? [send.row] : [];
   });
   const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync });
+  const steps = stepsPage(s, now, linkTargets, sync, null, Object.keys(holds.replies));
+  const choiceIds = steps.note?.decided.map((d) => d.id) ?? [];
+  const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, ...choiceIds, "session"];
   const undrawable = {
     ...sendingReplies.length > 0 && { sendingReplies },
     ...inbox,
@@ -14368,7 +14461,7 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
     statusPage: statusPage(s, now, sync.turn, linkTargets),
-    steps: stepsPage(s, now, linkTargets, sync),
+    steps,
     sync,
     drawnVersions: drawnVersions(versionsOf, rowIds, prs.drawn.map((d) => d.pr))
   };
@@ -14765,7 +14858,10 @@ function titlePress(ui, view, id, by, now) {
 }
 var withOnly = (list, x, isIn) => isIn ? list.includes(x) ? [...list] : [...list, x] : list.filter((y) => y !== x);
 function setStatusFold(ui, id, isOpen) {
-  return { ...ui, statusUnfolded: withOnly(ui.statusUnfolded, id, isOpen) };
+  const pressed = withOnly(ui.statusUnfolded, id, isOpen);
+  const readForm = readFoldOfReply(id);
+  const isShut = isOpen;
+  return { ...ui, statusUnfolded: readForm === null ? pressed : withOnly(pressed, readForm, !isShut) };
 }
 function foldAll2(ui, view, isOpening, now) {
   const drawn = { statusUnfolded: ui.statusUnfolded, collapsed: collapsedOf(ui, view) };
@@ -14778,12 +14874,15 @@ function foldAll2(ui, view, isOpening, now) {
     return { ui: next.ui, commands: [...acc.commands, ...next.commands] };
   }, withCommands(start));
 }
+
+// ../core/view/ui-controller-restored.ts
 function selectRestored(ui, view, now) {
   const restoring = ui.restoring;
   if (restoring === null)
     return withCommands(ui);
   const tab = ROW_TAB_IDS.find((t) => tabWaits(ui, view, t).some((r) => r.id === restoring.id && r.isWaiting));
-  if (tab === undefined)
+  const isChoiceBack = view.steps?.note?.decided.some((c) => c.id === restoring.id && c.reply.key?.press.action === "type-choice");
+  if (tab === undefined && !isChoiceBack)
     return withCommands(ui);
   const { id, reply } = restoring;
   const draft = ui.drafts[id];
@@ -14792,11 +14891,13 @@ function selectRestored(ui, view, now) {
   const cleared = { ...ui, drafts, restoring: null };
   if (ui.typing !== null && ui.typing !== id)
     return withCommands(cleared);
+  const focus = reply === undefined ? [] : [{ kind: "focus-field", id }];
+  const typing = reply === undefined ? ui.typing : id;
+  if (tab === undefined)
+    return withCommands({ ...cleared, typing }, ...focus);
   const index = tabWaits(ui, view, tab).findIndex((r) => r.id === id);
   const guard = restoring.by === "click" ? { by: "click", at: now } : null;
-  const typing = reply === undefined ? ui.typing : id;
   const moved = withCursor({ ...cleared, typing }, tab, { id, index, guard });
-  const focus = reply === undefined ? [] : [{ kind: "focus-field", id }];
   return withCommands(moved, ...ui.tab === tab ? [{ kind: "reveal", tab, id, closedId: null }] : [], ...focus);
 }
 
@@ -15322,10 +15423,18 @@ function rowsInPlace(s, now = Date.now(), viewers = {}) {
   }
   return rows;
 }
+function withKeptChoices(ledger, replied) {
+  const o = ledger.overview;
+  const decided = o?.decided ?? [];
+  const kept = keptChoices(decided, replied);
+  return o === null || kept.length === decided.length ? ledger : { ...ledger, overview: { ...o, decided: kept } };
+}
 function pruned(s, now = Date.now(), viewers = {}) {
+  const inPlace = rowsInPlace(s, now, viewers);
+  const replied = repliedChoices(s.lastActions, now, inPlace);
   return settledCollapses({
     ...s,
-    ledger: pruneClosed(s.ledger, rowsInPlace(s, now, viewers)),
+    ledger: withKeptChoices(pruneClosed(s.ledger, inPlace), replied),
     prViews: keptPrViews(s, now),
     typed: settledTyped(s.typed, s.lastActions)
   });
@@ -15846,6 +15955,33 @@ function dueDemoReplies(ui, now) {
   return withCommands({ ...ui, demoReplies: ui.demoReplies.filter((d) => d.dueAt > now) }, ...commands);
 }
 
+// ../core/view/choice-field.ts
+var choiceIn = (view, id) => view.steps.note?.decided.find((c) => c.id === id);
+function withChoiceFieldDrawn(ui, view) {
+  if (ui.typing === null || !isChoiceId(ui.typing))
+    return ui;
+  const { note } = view.steps;
+  const isOpen = note !== null && isNoteOpen(note, (id) => ui.statusUnfolded.includes(id));
+  const isDrawn = isOpen && choiceIn(view, ui.typing) !== undefined;
+  return isDrawn ? ui : { ...ui, typing: null };
+}
+function withEmptiedReplyTakenBack(step, view, id, now) {
+  const reply = isChoiceId(id) ? choiceIn(view, id)?.reply : undefined;
+  const isUnsent = reply?.key?.press.action === "type-choice" && reply.result !== null;
+  const draft = step.ui.drafts[id];
+  const isEmpty = draft === undefined || !hasWords(draft);
+  return isUnsent && isEmpty ? chain(step, (ui) => press(ui, view, { action: "undo", id }, "key", now)) : step;
+}
+var isStatusSeen = (ui) => ui.tab === "overview" && ui.isVisible && ui.shownSince !== null;
+function withLeftChoiceUnselected(before, after, view) {
+  const id = after.statusSelection;
+  if (id === null || !isChoiceId(id) || choiceIn(view, id) !== undefined)
+    return after;
+  const isJustBack = before.isOpening || before.opensOnAsks || before.shownSince !== after.shownSince;
+  const isSameVisit = isStatusSeen(before) && isStatusSeen(after) && !isJustBack;
+  return isSameVisit ? after : { ...after, statusSelection: null };
+}
+
 // ../core/view/ui-controller.ts
 var PERSON_EVENTS = new Set([
   "show-tab",
@@ -15912,7 +16048,7 @@ function read(ui, view, host, now) {
   return chain(withCommands(start), (next) => readCursors(next, view, recorded.added, now), (next) => readTabs(next, view, recorded.added, now), (next) => selectRestored(next, view, now));
 }
 function due(step, view, now) {
-  return chain({ ...step, ui: withSeenClosed(expired(expirePresses(step.ui, view, now), view, now), view, now) }, (next) => moveOnFromReply(next, view, now), (next) => settleHeldClose(next, view, now), (next) => hasHeldArrivals(next) ? follow(next, view, {}, now) : withCommands(next), (next) => dueDemoReplies(next, now));
+  return chain({ ...step, ui: withSeenClosed(expired(expirePresses(step.ui, view, now), view, now), view, now) }, (next) => withCommands(withChoiceFieldDrawn(next, view)), (next) => moveOnFromReply(next, view, now), (next) => settleHeldClose(next, view, now), (next) => hasHeldArrivals(next) ? follow(next, view, {}, now) : withCommands(next), (next) => dueDemoReplies(next, now));
 }
 var heldKeys = (ui, now) => {
   const holds = holdsOf(ui, now);
@@ -15983,9 +16119,9 @@ function handle(ui, view, e, now) {
     case "open-field":
       return openField(ui, view, e.id, e.seed, now);
     case "edit-draft":
-      return withCommands(editDraft(ui, e.id, e.text, now));
+      return withEmptiedReplyTakenBack(withCommands(editDraft(ui, e.id, e.text, now)), view, e.id, now);
     case "close-field":
-      return closeField(ui, view, e.id, e.isDiscard, now);
+      return withEmptiedReplyTakenBack(closeField(ui, view, e.id, e.isDiscard, now), view, e.id, now);
     case "press":
       return press(ui, view, e.press, e.by, now);
     case "undo-key":
@@ -16000,8 +16136,9 @@ function handle(ui, view, e, now) {
 }
 function reduceUi(ui, view, event, now) {
   const noted = PERSON_EVENTS.has(event.type) ? { ...ui, listInput: withListInput(ui.listInput, now) } : ui;
-  const result = withHoldsRead(ui, due(handle(noted, view, event, now), view, now), now);
-  return { ...result, nextWakeAt: nextWakeAt(result.ui, view, now) };
+  const step = withHoldsRead(ui, due(handle(noted, view, event, now), view, now), now);
+  const next = withLeftChoiceUnselected(ui, step.ui, view);
+  return { ui: next, commands: step.commands, nextWakeAt: nextWakeAt(next, view, now) };
 }
 var notesOf = (ui) => ui.notes;
 function rowErrorOf(ui, id, now) {
@@ -16023,6 +16160,13 @@ var CONTINUE = {
   emphasis: "primary"
 };
 var looseAskKeys = ({ id, mark, tone, name, ask }) => statusKeyPlan({ kind: "ask", id, depth: 0, mark, tone, text: name, ask, branch: null });
+function noteTargets(note, isUnfolded) {
+  const choices = isNoteOpen(note, isUnfolded) ? note.decided : [];
+  return [
+    { id: note.id, keys: [toggleFold(note.foldId, note.title)] },
+    ...choices.map(({ id, reply }) => ({ id, keys: reply.key ? [reply.key] : [] }))
+  ];
+}
 function stepsKeyRows({ statusPage, steps: page }, isUnfolded, canContinue) {
   const { stop, note, needsYou, other } = page;
   const isContinueOffered = canContinue && stop?.canContinue === true && !stop.isContinueSent;
@@ -16034,18 +16178,25 @@ function stepsKeyRows({ statusPage, steps: page }, isUnfolded, canContinue) {
   const targets = [
     { id: GOAL_KEYS_ID, keys: goalKeyPlan(statusPage) },
     ...isContinueOffered ? [{ id: CONTINUE_KEYS_ID, keys: [CONTINUE] }] : [],
-    ...note ? [{ id: note.id, keys: [toggleFold(note.foldId, note.title)] }] : [],
+    ...note ? noteTargets(note, isUnfolded) : [],
     ...page.steps.flatMap((s) => rowsOf(s.rows)),
     ...page.done ? foldOf(page.done) : [],
     ...needsYou ? [...needsYou.asks.map((a) => ({ id: a.id, keys: looseAskKeys(a) })), ...rowsOf(needsYou.rows)] : [],
     ...other ? [...rowsOf(other.rows), ...other.folds.flatMap(foldOf)] : []
   ];
-  return targets.filter((t) => t.keys.length > 0);
+  const choiceIds = new Set(note?.decided.map((c) => c.id));
+  return targets.filter((t) => t.keys.length > 0 || choiceIds.has(t.id));
+}
+function besideLeftChoice(targets, id) {
+  if (id === null || !isChoiceId(id))
+    return;
+  const isAboveNote = (t) => t.id === GOAL_KEYS_ID || t.id === CONTINUE_KEYS_ID;
+  return targets.findLast((t) => t.id === NOTE_ID || isChoiceId(t.id)) ?? targets.find((t) => !isAboveNote(t));
 }
 function stepsSelected(targets, selectedId) {
   const opensAsk = (t) => t.keys.some((k) => k.press.action === "show-row" && k.press.tab === "needsYou");
   const isFold = (t) => t.keys.every((k) => k.press.action === "toggle-fold");
-  return targets.find((t) => t.id === selectedId) ?? targets.find((t) => t.id === CONTINUE_KEYS_ID) ?? targets.find(opensAsk) ?? targets.find((t) => !isFold(t)) ?? targets[0] ?? null;
+  return targets.find((t) => t.id === selectedId) ?? besideLeftChoice(targets, selectedId) ?? targets.find((t) => t.id === CONTINUE_KEYS_ID) ?? targets.find(opensAsk) ?? targets.find((t) => !isFold(t)) ?? targets[0] ?? null;
 }
 
 // ../core/view/unshown-press.ts
@@ -16061,6 +16212,19 @@ function unshownReplyFeedback(pressesOut, view, id) {
   const out = Object.values(pressesOut).filter((p) => p.rowId === id && (p.isReply || p.action === "undo")).pop();
   return out?.isReply && lastActionKey(view, id) === out.lastBefore ? sendingFeedback(out.at) : null;
 }
+function withUnshownChoices(note, view, pressesOut) {
+  const withPressOut = (c) => {
+    if (!("reply" in c))
+      return { ...c, reply: { key: null, result: null } };
+    const cancelOut = { ...cancelReply(c.id), isOut: true };
+    if (unshownReplyFeedback(pressesOut, view, c.id) !== null)
+      return { ...c, reply: { key: cancelOut, result: { text: SENDING, tone: "muted" } } };
+    const isCancelOut = Object.values(pressesOut).some((p) => p.rowId === c.id && p.action === "undo");
+    const isTakenBack = c.reply.key?.press.action === "type-choice";
+    return isCancelOut && !isTakenBack ? { ...c, reply: { ...c.reply, key: cancelOut } } : c;
+  };
+  return { ...note, decided: note.decided.map(withPressOut) };
+}
 function withUnshownReplies(view, pressesOut) {
   const sending = (r) => {
     const feedback = unshownReplyFeedback(pressesOut, view, r.id);
@@ -16075,7 +16239,8 @@ function withUnshownReplies(view, pressesOut) {
       questions: view.needsYou.questions.map(sending),
       tasks: view.needsYou.tasks.map(sending)
     },
-    findings: { ...view.findings, rows: view.findings.rows.map(sending) }
+    findings: { ...view.findings, rows: view.findings.rows.map(sending) },
+    ...view.steps?.note && { steps: { ...view.steps, note: withUnshownChoices(view.steps.note, view, pressesOut) } }
   };
 }
 function unshownPressFeedback(kind, effects, at) {
@@ -17192,7 +17357,8 @@ function pageButtonLines(target, d, isSelected, textAt = PAGE_TEXT_AT, between =
     key: isSelected ? k.hotkey : null,
     isRecommended: false,
     isFollowUp: false,
-    ...k.emphasis === "quiet" ? { isQuiet: true } : {}
+    ...k.emphasis === "quiet" ? { isQuiet: true } : {},
+    ...k.isOut ? { isOut: true } : {}
   }));
   const focus = isSelected ? pageFocus(target, d.ui) : -1;
   const focused = focus < target.keys.length ? focus : -1;
@@ -17252,6 +17418,16 @@ function drawPageRow(row, d, isSelected = false) {
   return [];
 }
 
+// src/panel-status-field.ts
+function statusFieldLines({ id, placeholder, submit }, at, d) {
+  const { ui, width, style: s } = d;
+  return [
+    " ".repeat(at) + s.dim(placeholder.endsWith("?") ? placeholder : `${placeholder}:`),
+    ...fieldTextLines(ui.drafts[id]?.text ?? "", at, width, s),
+    fieldKeysLine({ leave: ROW_COPY.cancel, submit }, at, width, s)
+  ];
+}
+
 // src/panel-goal.ts
 var goalEntry = (id, draw) => ({
   kind: "page",
@@ -17282,16 +17458,7 @@ function titleLines2(page, goalBar, edit, d) {
   const was = goalNotes(g).flatMap((n) => n.kind === "was" ? at(`${WAS_PREFIX}${n.text}`, s.dim) : []);
   return [...text, ...bar, ...was];
 }
-function fieldLines(d, at) {
-  const { ui, width, screen, style: s } = d;
-  const text = ui.drafts[GOAL_KEYS_ID]?.text ?? "";
-  const submit = goalSubmitLabel(screen.view.statusPage);
-  return [
-    " ".repeat(at) + s.dim(`${GOAL_FIELD.placeholder}:`),
-    ...fieldTextLines(text, at, width, s),
-    fieldKeysLine({ leave: ROW_COPY.cancel, submit }, at, width, s)
-  ];
-}
+var fieldLines = (d, at) => statusFieldLines({ id: GOAL_KEYS_ID, placeholder: GOAL_FIELD.placeholder, submit: goalSubmitLabel(d.screen.view.statusPage) }, at, d);
 function headingLines(page, keysOf, d, isSelected) {
   const { width, now, style: s } = d;
   const keys = keysOf ? pageButtonLines({ id: GOAL_KEYS_ID, keys: goalKeyPlan(keysOf) }, d, isSelected, 1, s.dim("\xB7")) : [];
@@ -17345,7 +17512,7 @@ function stepsEntries(screen, ui) {
   return [
     ...goalEntries(statusPage, page.goal?.bar ?? null, goalEditOf(ui)),
     ...summaryEntries(screen, ui),
-    ...page.note === null ? [] : [BLANK, noteEntry(page.note, isNoteOpen(page.note, isUnfolded))],
+    ...page.note === null ? [] : [BLANK, ...noteEntries(page.note, isNoteOpen(page.note, isUnfolded))],
     ...steps,
     ...done,
     ...page.needsYou === null ? [] : [partEntry(page.needsYou.text), ...page.needsYou.asks.map(looseAskEntry), ...rowEntries(page.needsYou.rows)],
@@ -17399,17 +17566,28 @@ function continueFailure(screen, ui, stop) {
     return { text: `Not sent: ${stop.failure}`, isError: true };
   return stop.isUnconfirmed ? { text: deliveryLabel("unconfirmed", CONTINUE_LABEL), isError: false } : null;
 }
-function noteEntry(note, isOpen) {
-  return entry(note.id, (d, isSelected) => {
+function noteEntries(note, isOpen) {
+  const title = entry(note.id, (d, isSelected) => {
     const { width, style: s } = d;
-    const title = foldLine(d, note.title, { isOpen, isSelected, at: PAGE_MARK_AT, paint: (t) => t });
-    const decided = note.decided.length === 0 ? [] : [
+    const head = foldLine(d, note.title, { isOpen, isSelected, at: PAGE_MARK_AT, paint: (t) => t });
+    const decidedHead = note.decided.length === 0 ? [] : [
       ...note.changes.length === 0 ? [] : [""],
-      ...note.decidedTitle === null ? [] : indented(note.decidedTitle, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim),
-      ...note.decided.flatMap((c) => indentedWithReason(c, PAGE_MARK_AT, width, s))
+      ...note.decidedTitle === null ? [] : indented(note.decidedTitle, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim)
     ];
-    const body = isOpen ? [...note.changes.flatMap((c) => changeLines(c, d)), ...decided] : [];
-    return [...title, ...body];
+    const body = isOpen ? [...note.changes.flatMap((c) => changeLines(c, d)), ...decidedHead] : [];
+    return [...head, ...body];
+  });
+  return [title, ...isOpen ? note.decided.flatMap((c, at) => [...at === 0 ? [] : [BLANK], choiceEntry(c)]) : []];
+}
+function choiceEntry(choice) {
+  const { id, reply } = choice;
+  const target = { id, keys: reply.key ? [reply.key] : [] };
+  return entry(id, (d, isSelected) => {
+    const { width, ui, style: s } = d;
+    const result = reply.result ? indented(reply.result.text, PAGE_MARK_AT, width, Infinity, reply.result.tone === "error" ? feedbackPaint("error", s) : s.dim) : [];
+    const field = { id, placeholder: CHOICE_FIELD.placeholder, submit: ROW_COPY.send };
+    const under = ui.typing === id ? statusFieldLines(field, PAGE_MARK_AT, d) : pageButtonLines(target, d, isSelected, PAGE_MARK_AT);
+    return [...indentedWithReason(choice, PAGE_MARK_AT, width, s), ...result, ...under];
   });
 }
 function stepLines(step, d) {
@@ -17996,6 +18174,16 @@ function pageKey(screen, ui, key) {
     return {
       events: [select(row.id), { type: "open-field", id: GOAL_KEYS_ID, seed: press.text }],
       patch: { focus: null }
+    };
+  if (press.action === "type-choice")
+    return {
+      events: [select(row.id), { type: "open-field", id: press.id }],
+      patch: { focus: null, pageReveal: row.id }
+    };
+  if (press.action === "undo")
+    return {
+      events: [select(row.id), { type: "press", press: { action: "undo", id: press.id }, by: "key" }],
+      patch: { focus: null, pageReveal: row.id }
     };
   const isGoalPress = press.action === "remove-goal" || press.action === "restore-goal";
   if (!isGoalPress)
@@ -19515,16 +19703,28 @@ function personHere(s, at) {
 }
 function choicesShown(s, endedAt, madeBy) {
   const o = s.ledger.overview;
+  const decided = o?.decided ?? [];
   const seenUpTo = Math.min(endedAt - LOOK_MIN_MS, madeBy);
-  if (o === null || !unseenDecisions(o).some((d) => d.at <= seenUpTo))
+  const seenBefore = o?.decidedSeenAt ?? -Infinity;
+  const isAnyNew = decided.some((d) => d.at > seenBefore && d.at <= seenUpTo);
+  if (o === null || !isAnyNew)
     return s;
   return { ...s, ledger: { ...s.ledger, overview: { ...o, decidedSeenAt: seenUpTo } } };
+}
+function repliesShown(s, endedAt, pressedBy) {
+  const seenUpTo = Math.min(endedAt - SETTLED_MS - LOOK_MIN_MS, pressedBy);
+  const isNewlySeen = ([id, last]) => isChoiceId(id) && last.isResultSeen !== true && last.at <= seenUpTo && isReplySent(last, endedAt);
+  const seen = Object.entries(s.lastActions).filter(isNewlySeen);
+  if (seen.length === 0)
+    return s;
+  const marked = seen.map(([id, last]) => [id, { ...last, isResultSeen: true }]);
+  return { ...s, lastActions: { ...s.lastActions, ...Object.fromEntries(marked) } };
 }
 function noteShown(s, startedAt, endedAt, choicesMadeBy = endedAt) {
   const isLook = endedAt - startedAt >= LOOK_MIN_MS;
   if (!isLook)
     return s;
-  const seen = choicesShown(s, endedAt, choicesMadeBy);
+  const seen = repliesShown(choicesShown(s, endedAt, choicesMadeBy), endedAt, choicesMadeBy);
   const { back } = seen.presence;
   const isNoteRead = back != null && back.read === null && endedAt - back.at >= AWAY_MS;
   if (!isNoteRead)
@@ -22355,7 +22555,8 @@ function isRemoteCommandPress(value) {
   const resume = p.id === "session" && p.action === "resume";
   if (p.action === "resume" && !resume)
     return false;
-  if (!goal && !resume && !/^[if]\d{1,16}$/.test(p.id))
+  const choice = isChoiceId(p.id) && (p.action === "type" || p.action === "undo");
+  if (!goal && !resume && !choice && !/^[if]\d{1,16}$/.test(p.id))
     return false;
   const fields = p.action === "type" ? ["action", "id", "text"] : p.action === "answer" ? ["action", "id", "option"] : p.action === "step" ? ["action", "id", "step", "label"] : ["action", "id"];
   if (Object.keys(p).length !== fields.length || !Object.keys(p).every((key) => fields.includes(key)))
@@ -22367,679 +22568,7 @@ function isRemoteCommandPress(value) {
   return p.action !== "step" || typeof p.step === "number" && Number.isInteger(p.step) && p.step >= 0 && p.step < 256 && typeof p.label === "string" && p.label.trim() !== "" && p.label.length <= 256;
 }
 
-// ../core/remote/herdr-pr-data.ts
-function drawnChecks(checks) {
-  const firstPassed = checks.find((c) => c.bucket === "pass");
-  return checks.flatMap((c) => {
-    if (c.bucket === "fail" || c.bucket === "cancelled")
-      return [c];
-    const isCounted = c.bucket === "pending" || c === firstPassed;
-    return isCounted ? [{ name: c.name, bucket: c.bucket, url: null }] : [];
-  });
-}
-function drawnComment(body) {
-  if (body.length <= PR_QUOTE_CHARS)
-    return body;
-  const text = readableComment(body);
-  const [firstLine = ""] = text.split(`
-`);
-  const { rest } = commentParts(text);
-  const quote = clipLabel(rest, PR_QUOTE_CHARS);
-  const isFirstLineInQuote = rest === text;
-  return isFirstLineInQuote ? quote : `${firstLine}
-${quote}`;
-}
-var drawnThread = (t) => ({
-  ...t,
-  body: drawnComment(t.body),
-  reply: t.reply && { ...t.reply, body: clipLabel(readableComment(t.reply.body), PR_QUOTE_CHARS) }
-});
-function withDrawnPrData(s) {
-  const drawn = (pr) => {
-    const isOffTab = pr.ref !== s.prViews.branchRef && isLeftOut(s.prViews, pr.ref, s.ledger.madePrs);
-    return isOffTab ? { ...pr, checks: [], threads: [] } : { ...pr, checks: drawnChecks(pr.checks), threads: waitingThreads(pr).map(drawnThread) };
-  };
-  const views = Object.fromEntries(Object.entries(s.prViews.views).map(([ref, pr]) => [ref, drawn(pr)]));
-  return { ...s, prViews: { ...s.prViews, views } };
-}
-
-// ../core/runtime/held-sends.ts
-async function appliedIn(host, s) {
-  return hasCommandRows(s) ? appliedCommands(host.commands, s) : new Set;
-}
-function isJoinableAnswer(s, id, last) {
-  if (last.kind !== "mark" || last.delivery?.state !== "held" || last.delivery.by?.action !== "answer")
-    return false;
-  const closed = s.ledger.closed.findLast((c) => c.id === id && c.at === last.at);
-  return closed?.how === "answered" && !closed.item?.dialog;
-}
-function dueSends(s, now, applied) {
-  const held = Object.entries(s.lastActions).filter(([, a]) => a.delivery?.state === "held" && (!a.commandId || applied.has(a.commandId)));
-  const isDue = (a) => a.delivery?.state === "held" && a.delivery.until <= now;
-  const answers = held.filter(([id, a]) => isJoinableAnswer(s, id, a)).sort(([, a], [, b]) => a.at - b.at);
-  const joined = new Set(answers);
-  const others = held.filter((row) => !joined.has(row) && isDue(row[1])).map(([id]) => [id]);
-  const areAnswersDue = answers.length > 0 && answers.every(([, a]) => isDue(a));
-  return areAnswersDue ? [...others, answers.map(([id]) => id)] : others;
-}
-var releasing = new Map;
-var deliveryIdOf = (last) => last?.delivery && ("id" in last.delivery) ? last.delivery.id : undefined;
-function isReleasing(last, heldUntilRun = false) {
-  const id = deliveryIdOf(last);
-  const release = id !== undefined ? releasing.get(id) : undefined;
-  return release !== undefined && !(heldUntilRun && release.hasReachedHost);
-}
-function tracked(release) {
-  let delivering = () => {};
-  const delivered = new Promise((resolve) => delivering = resolve);
-  let ended = { resolve: () => {}, reject: () => {} };
-  const done = new Promise((resolve, reject) => ended = { resolve, reject });
-  const started = { delivered, done, hasReachedHost: false };
-  let current = null;
-  const track = (deliveryId) => {
-    if (current !== null && releasing.get(current) === started)
-      releasing.delete(current);
-    current = deliveryId;
-    if (deliveryId !== null)
-      releasing.set(deliveryId, started);
-  };
-  release(track, () => {
-    started.hasReachedHost = true;
-    delivering();
-  }).finally(() => track(null)).then(ended.resolve, ended.reject);
-  return started;
-}
-async function dueNow(host, current) {
-  const s = current ?? await host.read();
-  if (!Object.values(s.lastActions).some((last) => last.delivery?.state === "held"))
-    return [];
-  return dueSends(s, await host.now(), await appliedIn(host, s));
-}
-async function releaseHeldSends(host, current) {
-  const due = await dueNow(host, current);
-  if (!due.length)
-    return current;
-  const pending = [];
-  for (const rows of due) {
-    const release = releaseRows(host, rows, false);
-    if (due.length > 1 && waitsUntilDelivered(host)) {
-      await Promise.race([release.delivered, release.done]);
-      pending.push(release.done);
-    } else
-      await release.done;
-  }
-  if (pending.length)
-    await Promise.all(pending);
-  return host.read();
-}
-var waitsUntilDelivered = (host) => host.isDeliveryHeldUntilRun === true;
-async function sendDueForPress(host) {
-  let deliveredFirst = () => {};
-  const isFirstDelivered = new Promise((resolve) => deliveredFirst = resolve);
-  const run = (release) => {
-    release.delivered.then(deliveredFirst);
-    return release.done;
-  };
-  const sending = (async () => {
-    try {
-      for (const rows of await dueNow(host))
-        await run(releaseRows(host, rows, false));
-    } finally {
-      await run(tracked((track, delivering) => wakeTracked(host, track, delivering)));
-    }
-  })();
-  await (waitsUntilDelivered(host) ? Promise.race([isFirstDelivered, sending]) : sending);
-}
-async function releaseHeldSendEarly(host, id) {
-  const isQuick = !waitsUntilDelivered(host);
-  const own = releaseRows(host, [id], true);
-  await (isQuick ? own.done : Promise.race([own.delivered, own.done]));
-  const sending = deliveryIdOf((await host.read()).lastActions[id]);
-  const other = sending === undefined ? undefined : releasing.get(sending);
-  if (!other)
-    return;
-  const ended = other.done.catch(() => {
-    return;
-  });
-  await (isQuick ? ended : Promise.race([other.delivered, ended]));
-}
-function refusedHeld(s, id, reason) {
-  const last = s.lastActions[id];
-  if (last?.delivery?.state !== "held")
-    return s;
-  return {
-    ...reopenedOnRefusal(s, id, last.at),
-    lastActions: { ...s.lastActions, [id]: { ...last, delivery: { state: "failed", reason } } }
-  };
-}
-function releaseRows(host, ids, isEarly) {
-  return tracked((track, delivering) => releaseTracked(host, ids, isEarly, track, delivering));
-}
-async function releaseTracked(host, ids, isEarly, track, delivering) {
-  let attempt = null;
-  const attemptId = host.newId();
-  const applied = await appliedIn(host, await host.read());
-  const started = await host.update(async (s) => {
-    attempt = null;
-    track(null);
-    const now = await host.now();
-    const rows = ids.flatMap((id) => {
-      const last = s.lastActions[id];
-      const held = last?.delivery;
-      if (!last || held?.state !== "held" || held.until > now && !isEarly)
-        return [];
-      if (last.commandId && !applied.has(last.commandId))
-        return [];
-      return [{ id, last, held }];
-    });
-    const first = rows[0];
-    if (!first)
-      return s;
-    await host.prepare?.(s);
-    const text = rows.map((row) => row.held.message).join(`
-`);
-    const commandIds = rows.flatMap((row) => row.last.commandId ? [row.last.commandId] : []);
-    const deliveryId = rows.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId;
-    attempt = { kind: "held", rows: rows.map((row) => ({ id: row.id, at: row.last.at })), deliveryId, text };
-    track(deliveryId);
-    const delivery = {
-      state: host.isDeliveryHeldUntilRun ? "queued" : "unconfirmed",
-      message: text,
-      id: deliveryId,
-      sentAt: now
-    };
-    const { turnsStarted } = s.presence;
-    const sentRows = Object.fromEntries(rows.map((row) => [row.id, { ...row.last, turnsStarted, delivery }]));
-    return {
-      ...s,
-      lastActions: { ...s.lastActions, ...sentRows },
-      sent: [
-        ...s.sent,
-        {
-          text,
-          press: first.held.by,
-          at: now,
-          row: first.id,
-          queuedId: null,
-          pressedAt: first.last.at,
-          deliveryId,
-          phase: "attempting",
-          commandIds,
-          ...attemptRunner(host.commands)
-        }
-      ]
-    };
-  }).catch(async (err) => {
-    const reason = err instanceof Error ? err.message : String(err);
-    await host.update((s) => ids.reduce((refused, id) => refusedHeld(refused, id, reason), s));
-    return null;
-  });
-  if (started)
-    await sendDeferred(host, started, attempt, delivering);
-}
-async function wakeForDone(host, current) {
-  await tracked((track, delivering) => wakeTracked(host, track, delivering, current)).done;
-}
-async function wakeTracked(host, track, delivering, current) {
-  const first = current ?? await host.read();
-  if (first.presence.isTurnRunning || !first.ledger.closed.some((c) => isDoneNoticeDue(c, first.ledger.turn)))
-    return;
-  const applied = await appliedIn(host, first);
-  const check = async (s) => doneWake({ ...s.ledger, closed: s.ledger.closed.filter((c) => !c.commandId || applied.has(c.commandId)) }, {
-    now: await host.now(),
-    windowMs: host.settleWindowMs,
-    isTurnRunning: s.presence.isTurnRunning
-  });
-  if (!await check(first))
-    return;
-  let attempt = null;
-  const deliveryId = host.newId();
-  const startedState = await host.update(async (s) => {
-    attempt = null;
-    track(null);
-    const wake = await check(s);
-    const firstRow = wake?.ids[0];
-    if (!wake || firstRow === undefined)
-      return s;
-    await host.prepare?.(s);
-    attempt = { kind: "done", deliveryId, text: wake.text };
-    track(deliveryId);
-    const lastActions = { ...s.lastActions };
-    const sentAt = await host.now();
-    const woken = new Set(wake.ids);
-    for (const closed of s.ledger.closed) {
-      if (!woken.has(closed.id))
-        continue;
-      const previous = lastActions[closed.id];
-      const last = previous?.kind === "mark" && previous.action === "done" && previous.at === closed.at ? previous : recordPress("mark", "done", "Done", { now: closed.at, turnsStarted: s.presence.turnsStarted });
-      lastActions[closed.id] = {
-        ...last,
-        ...closed.commandId && { commandId: closed.commandId },
-        delivery: {
-          state: host.isDeliveryHeldUntilRun ? "queued" : "unconfirmed",
-          message: wake.text,
-          id: deliveryId,
-          sentAt
-        }
-      };
-    }
-    return {
-      ...s,
-      ledger: markSentToAgent(s.ledger, wake.ids, deliveryId),
-      lastActions,
-      sent: [
-        ...s.sent,
-        {
-          text: wake.text,
-          press: { id: firstRow, action: "done" },
-          at: sentAt,
-          row: firstRow,
-          queuedId: null,
-          pressedAt: null,
-          deliveryId,
-          phase: "attempting",
-          commandIds: wake.ids.flatMap((id) => {
-            const commandId = lastActions[id]?.commandId;
-            return commandId ? [commandId] : [];
-          }),
-          ...attemptRunner(host.commands)
-        }
-      ]
-    };
-  });
-  await sendDeferred(host, startedState, attempt, delivering);
-}
-async function sendDeferred(host, started, send, delivering) {
-  if (!send)
-    return;
-  const { deliveryId, text } = send;
-  const reasonOf = (err) => err instanceof Error ? err.message : String(err);
-  const outcome = await confirmRemoteDelivery(host, started, deliveryId).then(() => host.read()).then((s) => {
-    const sending = host.deliver(s, text, deliveryId).catch((err) => ({ state: "unconfirmed", reason: reasonOf(err) }));
-    delivering();
-    return sending;
-  }, (err) => ({ state: "rejected", reason: reasonOf(err) }));
-  await recordDelivery(host, deliveryId, outcome, (after) => {
-    if (outcome.state === "accepted")
-      return after;
-    if (outcome.state === "unconfirmed") {
-      const at = send.kind === "held" ? send.rows[0]?.at : undefined;
-      return { ...after, lastActions: withUnconfirmed(after.lastActions, text, at, deliveryId) };
-    }
-    const { reason } = outcome;
-    if (send.kind === "done") {
-      const woken = after.ledger.closed.filter((c) => c.doneNotification?.id === deliveryId);
-      const lastActions = woken.reduce((actions, c) => withFailure(actions, [c.id], c.at, reason, deliveryId), after.lastActions);
-      return { ...after, lastActions, ledger: reopenRefusedDone(after.ledger, deliveryId) };
-    }
-    return send.rows.reduce((failed, { id, at }) => {
-      const lastActions = withFailure(failed.lastActions, [id], at, reason, deliveryId);
-      const last = lastActions[id];
-      const isRefusedHere = last?.delivery?.state === "failed" && last.delivery.id === deliveryId;
-      return { ...isRefusedHere ? reopenedOnRefusal(failed, id, at) : failed, lastActions };
-    }, after);
-  });
-}
-
-// ../core/runtime/host-press-checks.ts
-function withoutCheck(s, check) {
-  const result = check ? s.lastActions[check.rowId]?.result : undefined;
-  if (!check || result?.at !== check.pendingAt || result.pressId !== check.pressId)
-    return s;
-  const { [check.rowId]: _check, ...rest } = s.lastActions;
-  return { ...s, lastActions: check.before ? { ...rest, [check.rowId]: check.before } : rest };
-}
-async function isPlanRunByLook(host, p, holds) {
-  const s = withHolds(await host.read(), holds);
-  const planned = pressOn(s, p, await host.now(), { settleWindowMs: host.settleWindowMs, holds }, host);
-  return "stale" in planned || isRunByLook(planned, s);
-}
-async function checkPrFirst(host, p, rowId, pressId, holds) {
-  const checking = {};
-  await host.update(async (saved) => {
-    delete checking.check;
-    const s = withHolds(saved, holds);
-    const at = await host.now();
-    const pr = s.prViews.views[p.ref];
-    if (!pr || "stale" in pressOn(s, p, at, { settleWindowMs: host.settleWindowMs, holds }, host))
-      return s;
-    const before = s.lastActions[rowId];
-    const pending = pendingResult([readFirstEffect(pr)], at, pressId);
-    checking.check = { rowId, before, pendingAt: at, pressId };
-    return {
-      ...s,
-      lastActions: {
-        ...s.lastActions,
-        [rowId]: localLast(before, { action: p.action, text: PR_READ_FIRST_LABELS[p.action] }, pending)
-      }
-    };
-  });
-  const check = checking.check;
-  if (!check)
-    return "stale";
-  await host.refreshPrs();
-  const read = {};
-  await host.update(async (s) => {
-    const pr = s.prViews.views[p.ref];
-    const isRead = pr?.fetchedAt !== undefined && pr.fetchedAt >= check.pendingAt;
-    const why = pr?.error ?? "gh could not read it";
-    read.failure = isRead ? undefined : `Nothing was sent. ${why}`;
-    const pending = s.lastActions[rowId]?.result;
-    if (isRead || !pending)
-      return s;
-    const failed = finishedResult(pending, [why], await host.now());
-    read.failure = `Nothing was sent. ${partsText(failed.parts)}`;
-    return { ...s, lastActions: withResult(s.lastActions, rowId, check.pendingAt, failed) };
-  });
-  return read.failure === undefined ? check : { unread: read.failure };
-}
-
-// ../core/runtime/host-press.ts
-async function wakeAfterSettle(host, current) {
-  const saved = await recoverStrandedAttempts(host, current ?? await host.read());
-  const recovered = hasCommandRows(saved) ? await recoverStrandedCommands(host, saved) : saved;
-  const released = await releaseHeldSends(host, recovered);
-  await wakeForDone(host, released);
-}
-var refusedPress = (why) => ({
-  effects: null,
-  finish: async () => ({
-    copy: null,
-    error: why,
-    note: null,
-    isUnconfirmed: false,
-    isRowFailed: false,
-    wakesAfterSettle: false
-  })
-});
-async function startPress(host, p, isStale, holds, commandId, when = [], pressedAt, ran) {
-  const early = isStale || when.length === 0 ? null : pressRefusal(await host.read(), p, when, await host.now());
-  if (early)
-    return refusedPress(early);
-  if (ran && !isStale && !await isPlanRunByLook(host, p, holds))
-    return refusedPress(NOT_RUN_BY_LOOK);
-  const rowId = pressRowId(p);
-  const replacesRow = !isPrPress(p) && p.action !== "undo";
-  const localPressId = commandId ?? host.newId();
-  let isUnconfirmed = false;
-  let isRowFailed = false;
-  let copy = null;
-  let error = null;
-  let note = isStale ? "stale" : null;
-  const pressed = {};
-  const effectHost = {
-    now: host.now,
-    deliveryId: () => pressed.deliveryId ?? host.newId(),
-    perform: async (e) => {
-      if (e.kind === "refresh-prs") {
-        await host.refreshPrs();
-        const after = await host.read();
-        const isGhMissing = after.prViews.isGhMissing === true || await host.gh.find() === null;
-        return refreshProblem({ ...after.prViews, isGhMissing }, after.ledger);
-      }
-      if (e.kind === "rerun") {
-        const why = await rerunRun(host, e);
-        await host.refreshPrs();
-        return why;
-      }
-      const why = await host.perform(await host.read(), e);
-      if (e.kind === "copy" && why !== null)
-        copy = { text: e.text, name: e.name };
-      return why;
-    },
-    send: async (e, deliveryId) => {
-      const reasonOf = (err) => err instanceof Error ? err.message : String(err);
-      const before = await host.read().catch((err) => ({ unread: reasonOf(err) }));
-      if ("unread" in before) {
-        const notSent = { state: "rejected", reason: before.unread };
-        await recordDelivery(host, deliveryId, notSent).catch(() => {
-          return;
-        });
-        return notSent;
-      }
-      const outcome = await host.deliver(before, e.text, deliveryId).catch((err) => ({ state: "unconfirmed", reason: reasonOf(err) }));
-      const unsaved = await recordDelivery(host, deliveryId, outcome).then(() => null, (err) => reasonOf(err));
-      if (unsaved !== null)
-        return { state: "unconfirmed", reason: unsaved };
-      return outcome.state === "accepted" ? { state: "accepted" } : outcome;
-    },
-    saveLasts: async (f) => (await host.update((s) => ({ ...s, lastActions: f(s.lastActions) }))).lastActions,
-    reopenRefused: async (id, at) => {
-      await host.update((s) => reopenedOnRefusal(s, id, at));
-    }
-  };
-  const isOut = async () => isRepeatWhileOut(withHolds(await host.read(), holds), p, await host.now(), {
-    settleWindowMs: host.settleWindowMs,
-    holds
-  });
-  const isReadFirst = async () => {
-    if (!isPrPress(p))
-      return false;
-    if (isPrReadFirstPress(p) || when.some((c) => c.kind === "pr-head-sha"))
-      return true;
-    if (!isPrStaleReadPress(p))
-      return false;
-    const saved = await host.read();
-    return isViewBeforeReply(saved.lastActions[rowId], saved.prViews.views[p.ref]?.fetchedAt);
-  };
-  const check = isPrPress(p) && (isPrReadFirstPress(p) || isPrStaleReadPress(p)) && !isStale && await isReadFirst() && !await isOut() ? await checkPrFirst(host, p, rowId, localPressId, holds).catch((err) => {
-    error = `Not sent: ${err instanceof Error ? err.message : String(err)}`;
-    return { unread: error };
-  }) : null;
-  const isUnread = check !== null && check !== "stale" && "unread" in check;
-  if (check === "stale" || isUnread)
-    return {
-      effects: null,
-      ...isUnread ? { unread: check.unread } : {},
-      finish: async () => ({
-        copy,
-        error,
-        note: check === "stale" ? "stale" : null,
-        isUnconfirmed,
-        isRowFailed,
-        wakesAfterSettle: false
-      })
-    };
-  const releaseFirst = Symbol("release held message");
-  let waitingFor;
-  const apply = async (saved) => {
-    note = isStale ? "stale" : null;
-    Object.assign(pressed, { r: undefined, at: undefined, deliveryId: undefined, undone: undefined });
-    const s = withoutCheck(withHolds(saved, holds), check);
-    if (note)
-      return s;
-    const now = await host.now();
-    error = pressRefusal(s, p, when, now);
-    if (error)
-      return s;
-    const last = s.lastActions[rowId];
-    const waitsForSend = isHeldSend(last) || isReleasing(last, host.isDeliveryHeldUntilRun);
-    const isStillHeld = waitingFor !== undefined && isHeldSend(last) && last?.commandId === waitingFor;
-    if (replacesRow && isStillHeld) {
-      note = "stale";
-      return s;
-    }
-    const at = typeof pressedAt === "number" && Number.isFinite(pressedAt) && pressedAt > 0 ? Math.min(pressedAt, now) : now;
-    const r = pressOn(s, p, at, { settleWindowMs: host.settleWindowMs, holds }, host, localPressId);
-    const isDoneByLook = "stale" in r || isRunByLook(r, s);
-    if (ran && !isDoneByLook) {
-      error = NOT_RUN_BY_LOOK;
-      return s;
-    }
-    const leavesHeld = isHeldSend(last) && isDoneByLook;
-    if (replacesRow && waitsForSend && !leavesHeld) {
-      waitingFor = last?.commandId;
-      throw releaseFirst;
-    }
-    if ("stale" in r) {
-      error = lateCancel(s, p);
-      note = error ? null : "stale";
-      return s;
-    }
-    const firstSend = r.effects.find((e) => e.kind === "send");
-    const deliveryId = firstSend ? commandId ? `${commandId}:send` : host.newId() : undefined;
-    const lasts = withRan(r.lasts, rowId, ran?.parts);
-    const pressLasts = firstSend && deliveryId ? withDeliveryId(lasts, Object.keys(lasts), at, firstSend.text, deliveryId) : lasts;
-    const undoneId = !isPrPress(p) && p.action === "undo" ? undoneCommand(s, rowId) : undefined;
-    const next = {
-      ...personHere(s, at),
-      ledger: commandId && p.action === "done" ? {
-        ...r.ledger,
-        closed: r.ledger.closed.map((c) => c.id === rowId && c.at === at ? { ...c, commandId } : c)
-      } : r.ledger,
-      lastActions: withLasts(s.lastActions, commandId ? Object.fromEntries(Object.entries(pressLasts).map(([id, last]) => [id, { ...last, commandId }])) : pressLasts, r.drop),
-      told: r.reopenedId ? { ...s.told, closed: s.told.closed.filter((id) => id !== r.reopenedId) } : s.told
-    };
-    Object.assign(pressed, {
-      r,
-      at,
-      deliveryId,
-      undone: undoneId && { id: undoneId, before: s },
-      opensTrackedPr: opensTrackedPr(s, r.effects)
-    });
-    if (!firstSend || !deliveryId)
-      return next;
-    return {
-      ...next,
-      lastActions: host.isDeliveryHeldUntilRun ? next.lastActions : withUnconfirmed(next.lastActions, firstSend.text, at, deliveryId),
-      sent: [
-        ...next.sent,
-        {
-          text: firstSend.text,
-          press: firstSend.by,
-          at: await host.now(),
-          row: rowId,
-          queuedId: null,
-          pressedAt: at,
-          deliveryId,
-          phase: "attempting",
-          commandIds: commandId ? [commandId] : [],
-          ...attemptRunner(host.commands)
-        }
-      ]
-    };
-  };
-  for (;; ) {
-    try {
-      await host.update(apply);
-      break;
-    } catch (err) {
-      if (err === releaseFirst) {
-        await releaseHeldSendEarly(host, rowId);
-        continue;
-      }
-      pressed.r = undefined;
-      error = `Not sent: ${err instanceof Error ? err.message : String(err)}`;
-      break;
-    }
-  }
-  const r = pressed.r;
-  const at = pressed.at;
-  const undone = pressed.undone;
-  const opensPr = pressed.opensTrackedPr === true;
-  if (r && undone && host.commands)
-    await host.commands.update((log) => cancelledCommand(remoteCommandState(log, undone.before), undone.id)).catch(() => {
-      return;
-    });
-  if (!r || at === undefined)
-    return {
-      effects: null,
-      finish: async () => ({ copy, error, note, isUnconfirmed, isRowFailed, wakesAfterSettle: false })
-    };
-  const isRowUndo = !isPrPress(p) && p.action === "undo";
-  return {
-    effects: r.effects,
-    ...pressed.deliveryId === undefined ? {} : { deliveryId: pressed.deliveryId },
-    pressedAt: at,
-    finish: async () => {
-      try {
-        const failed = await runSends(effectHost, r.effects, rowId, Object.keys(r.lasts), at);
-        if (failed?.state === "rejected") {
-          error = `Not sent: ${failed.reason}`;
-          isRowFailed = failed.isRowFailed;
-        }
-        if (failed?.state === "unconfirmed")
-          isUnconfirmed = true;
-      } catch {
-        isUnconfirmed = true;
-      }
-      await runLocalEffects(effectHost, r.effects, Object.keys(r.lasts), withRan(r.lasts, rowId, ran?.parts)[rowId]?.result);
-      if (opensPr)
-        host.fetchPrsInBackground();
-      const isDone = !isPrPress(p) && p.action === "done";
-      const isHeld = Object.values(r.lasts).some(isHeldSend);
-      if (isRowUndo)
-        await sendDueForPress(host).catch(() => {
-          return;
-        });
-      return { copy, error, note, isUnconfirmed, isRowFailed, wakesAfterSettle: isDone || isHeld };
-    }
-  };
-}
-async function press2(host, p, isStale, holds, commandId, when = [], pressedAt) {
-  return (await startPress(host, p, isStale, holds, commandId, when, pressedAt)).finish();
-}
-
-// ../core/remote/remote-commands.ts
-var LIFETIME_MS = PRESS_LIFETIME_MS;
-var MAX_COMMANDS = 128;
-var MAX_COMMAND_BYTES = 128000;
-var PER_COMMAND_OUTCOME_BYTES = 512;
-var OUTCOME_RESERVE_BYTES = 4096;
-
-class StaleCommandError extends Error {
-}
-var remoteFields = (s, id, read = (key) => rowFields(s, key)) => id === "session" ? [s.stop, s.presence.turnsStarted, s.presence.isTurnRunning, s.lastActions.session ?? null] : isPrRowId(id) ? [
-  s.prViews,
-  s.ledger.prs,
-  s.ledger.prOrder,
-  Object.fromEntries(Object.entries(s.lastActions).filter(([key]) => isPrRowId(key)))
-] : read(id);
-async function digestText(text) {
-  const subtle = crypto.subtle;
-  if (!("digest" in subtle) || typeof subtle.digest !== "function")
-    throw new Error("This host cannot hash remote commands.");
-  const bytes = await subtle.digest("SHA-256", new TextEncoder().encode(text));
-  if (!(bytes instanceof ArrayBuffer))
-    throw new Error("The host returned an invalid command hash.");
-  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-var ROW_DIGEST_PREFIX = "row-sha256-v2:";
-async function digestRow(fields) {
-  return ROW_DIGEST_PREFIX + await digestText(canonical(fields));
-}
-async function remoteRowDigest(s, id) {
-  return digestRow(remoteFields(s, id));
-}
-async function matchesRow(s, command) {
-  if (isCancelOfHeld(s, command.press))
-    return true;
-  const id = pressRowId(command.press);
-  const matches = async (held) => command.expected === (id === "session" || isPrRowId(id) ? canonical(remoteFields(held, id)) : rowVersion(held, id)) || command.expected === await remoteRowDigest(held, id);
-  return await matches(s) || isPrRowId(id) && await matches(withDrawnPrData(s));
-}
-function headCheck(s, press) {
-  if (!isPrPress(press))
-    return { when: rowUnchanged(s, press) };
-  const when = drawnPreconditions({ drawnVersions: drawnVersions(s, [], Object.values(s.prViews.views)) }, press);
-  const missing = missingCheck(press, when);
-  return missing === null ? { when } : { missing };
-}
-async function requireDurableWrite(host, seq, issuedAt) {
-  if (!host.readDurable)
-    throw new Error("This host cannot confirm saved commands.");
-  const durable = await host.readDurable();
-  if ((durable.commandWrite?.seq ?? 0) < seq || (durable.remoteCommandFloor ?? 0) < issuedAt)
-    throw new Error("The command could not be confirmed saved. Nothing was sent.");
-}
-var rejected = (error) => ({
-  copy: null,
-  error,
-  note: null,
-  isUnconfirmed: true,
-  isRowFailed: false,
-  wakesAfterSettle: false
-});
+// ../core/remote/remote-actions.ts
 var LEGACY_REMOTE_ACTIONS = [
   "type",
   "answer",
@@ -23062,225 +22591,10 @@ var REMOTE_ACTIONS = [
   "resume"
 ];
 var RESUME_LOST_TURN = "resume-lost-turn";
-var RESUMING_REMOTE_ACTIONS = [...REMOTE_ACTIONS, RESUME_LOST_TURN];
+var REPLY_TO_CHOICE = "reply-to-choice";
+var RESUMING_REMOTE_ACTIONS = [...REMOTE_ACTIONS, RESUME_LOST_TURN, REPLY_TO_CHOICE];
 function takesRemoteResume(s, remoteActions = []) {
   return resumableStop(s) !== null && remoteActions.includes(s.stop === null ? RESUME_LOST_TURN : "resume");
-}
-function supportsRemotePress(p, host) {
-  if (p.action === "resume")
-    return host.supportsResume === true;
-  return isPrPress(p) ? isRemotePrPress(p) : REMOTE_ACTIONS.includes(p.action);
-}
-function isAgentStep(s, p, now, host) {
-  if (p.action !== "step")
-    return true;
-  const planned = pressOn(s, p, now, { settleWindowMs: host.settleWindowMs, holds: NO_HOLDS }, host);
-  if ("stale" in planned)
-    return false;
-  const isMessageHeld = Object.values(planned.lasts).some(isHeldSend);
-  const hasLocalEffect = planned.effects.some((effect) => effect.kind !== "send");
-  return !hasLocalEffect && (isMessageHeld || planned.effects.length > 0);
-}
-function remotePressProblem(s, p, now, host) {
-  return supportsRemotePress(p, host) && isAgentStep(s, p, now, host) ? null : "This remote action is not supported.";
-}
-function isUnresolved(c) {
-  return c.state === "accepted" || c.state === "attempting" || c.state === "uncertain" && !c.delivered || c.state === "applied" && !c.delivered && (c.pendingDelivery === true || c.deliveryId !== null);
-}
-function issuedAt(id, c) {
-  const at = c.issuedAt ?? Number.parseInt(id.split("-")[0], 36);
-  if (!Number.isSafeInteger(at) || at < 0)
-    throw new Error("The saved command time is invalid.");
-  return at;
-}
-function fits2(commands) {
-  const count = Object.keys(commands).length;
-  return count <= MAX_COMMANDS && new TextEncoder().encode(JSON.stringify(commands)).byteLength + count * PER_COMMAND_OUTCOME_BYTES <= MAX_COMMAND_BYTES;
-}
-var done = (outcome) => ({ is: "done", outcome });
-async function settled(host, store, command, outcome) {
-  if (outcome.note !== "stale" && (outcome.error || outcome.isUnconfirmed))
-    await host.update((s) => blockRemoteDeferred(s, command.id, pressRowId(command.press), "This action could not be confirmed saved.")).catch(() => {
-      return;
-    });
-  const s = await host.read();
-  await store.update((log) => {
-    const c = log.commands[command.id];
-    if (!c)
-      return log;
-    const state = outcome.note === "stale" ? "stale" : outcome.isUnconfirmed ? "uncertain" : outcome.error ? "failed" : "applied";
-    return remoteCommandState(withRecord(log, command.id, { ...c, state, error: outcome.error && sliceHead(outcome.error, 256), runner: null }), s);
-  });
-  return outcome;
-}
-async function refused(store, id, from, why) {
-  await store.update((log) => {
-    const c = log.commands[id];
-    return c?.state === from ? withRecord(log, id, { ...c, state: "refused", error: sliceHead(why, 256), runner: null }) : log;
-  });
-  return done({ ...rejected(why), isUnconfirmed: false });
-}
-async function startRemoteCommand(host, command, sessionId) {
-  if (!Number.isSafeInteger(command.issuedAt) || command.issuedAt < 0 || !/^[a-z0-9]{1,12}-[a-zA-Z0-9_-]{16,100}$/.test(command.id))
-    return done(rejected("The command identity or time is invalid."));
-  const store = host.commands;
-  if (!host.readDurable || !store || command.session !== sessionId)
-    return done(rejected("This command belongs to another session or cannot be saved."));
-  await recoverStrandedCommands(host);
-  const now = await host.now();
-  const time = Number.parseInt(command.id.split("-")[0], 36);
-  const validTime = time === command.issuedAt && command.issuedAt <= now + 30000 && now - command.issuedAt < LIFETIME_MS;
-  const rawPayload = JSON.stringify([command.session, command.issuedAt, command.expected, command.press]);
-  const fields = Object.fromEntries(Object.entries(command.press).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
-  const canonical = JSON.stringify([command.session, command.issuedAt, command.expected, fields]);
-  const payload = `sha256-v1:${await digestText(canonical)}`;
-  let admitted = false;
-  let conflict = null;
-  const s = await host.read();
-  const claimed = await store.update(async (saved) => {
-    admitted = false;
-    conflict = null;
-    const log = remoteCommandState(withLegacy(saved, s), s);
-    const existing = log.commands[command.id];
-    if (existing) {
-      const same = existing.payload === payload || existing.payload === rawPayload;
-      if (!same)
-        conflict = "This command identity already names a different action.";
-      if (same && existing.state === "accepted" && !validTime)
-        return withRecord(log, command.id, {
-          ...existing,
-          state: "expired",
-          error: "This request expired before execution."
-        });
-      admitted = same && existing.state === "accepted";
-      return log;
-    }
-    let floor = log.floor;
-    if (!Number.isSafeInteger(floor) || floor < 0)
-      throw new Error("The saved command cutoff is invalid.");
-    const kept = { ...log.commands };
-    const drop = (id) => {
-      const record = kept[id];
-      if (record.state !== "refused" && record.state !== "expired") {
-        const at = issuedAt(id, record);
-        const retiredAt = record.timeWasValid === false ? Math.min(Math.floor(record.acceptedAt), at) : at;
-        floor = Math.max(floor, retiredAt);
-      }
-      delete kept[id];
-    };
-    for (const [id, c] of Object.entries(kept)) {
-      if ((!isUnresolved(c) || c.state === "uncertain") && now - c.acceptedAt >= LIFETIME_MS)
-        drop(id);
-    }
-    const expired = !validTime || command.issuedAt <= floor;
-    const supported = remotePressProblem(s, command.press, now, host) === null;
-    const stale = !expired && supported && !await matchesRow(s, command);
-    const record = {
-      payload,
-      timeWasValid: validTime,
-      issuedAt: command.issuedAt,
-      acceptedAt: now,
-      state: expired ? "expired" : !supported ? "refused" : stale ? "stale" : "accepted",
-      error: expired ? "This request is outside retained history. Delivery cannot be confirmed." : !supported ? "This remote action is not supported." : stale ? "This item changed before the action." : null,
-      row: pressRowId(command.press),
-      deliveryId: null,
-      delivered: false
-    };
-    const evictable = Object.entries(kept).filter(([, c]) => !isUnresolved(c)).sort((a, b) => issuedAt(a[0], a[1]) - issuedAt(b[0], b[1]));
-    while (!fits2({ ...kept, [command.id]: record }) && evictable.length)
-      drop(evictable.shift()[0]);
-    if (command.issuedAt <= floor) {
-      record.state = "expired";
-      record.error = "This request is outside retained history. Delivery cannot be confirmed.";
-    } else if (!fits2({ ...kept, [command.id]: record }) && record.state !== "expired") {
-      record.state = "refused";
-      record.error = "Too many actions are awaiting confirmation. Your reply is kept.";
-    }
-    if (record.state === "refused" || record.state === "expired") {
-      if (new TextEncoder().encode(JSON.stringify(record)).byteLength > OUTCOME_RESERVE_BYTES)
-        throw new Error("The refusal cannot fit the reserved receipt slot.");
-    }
-    admitted = record.state === "accepted";
-    return { ...log, floor, commands: { ...kept, [command.id]: record } };
-  });
-  if (conflict)
-    return done(rejected(conflict));
-  const record = claimed.commands[command.id];
-  if (!record)
-    return done(rejected("The command was not accepted."));
-  if (!admitted)
-    return done({
-      ...rejected(record.error ?? "This command was already accepted; its outcome is retained."),
-      note: record.state === "stale" ? "stale" : null
-    });
-  const head = headCheck(s, command.press);
-  if ("missing" in head)
-    return refused(store, command.id, "accepted", head.missing);
-  let executing = false;
-  await store.update((log) => {
-    const c = log.commands[command.id];
-    executing = c?.state === "accepted";
-    return c && executing ? withRecord(log, command.id, { ...c, state: "attempting", runner: store.runner }) : log;
-  });
-  if (!executing)
-    return done(rejected("This command is already running or has an uncertain outcome."));
-  let isStarted = false;
-  let becameStale = false;
-  const stamped = {
-    ...host,
-    update: async (change) => {
-      let seq = 0;
-      const changed = await host.update(async (s) => {
-        if (!isStarted && !await matchesRow(s, command)) {
-          becameStale = true;
-          throw new StaleCommandError("This item changed before the action.");
-        }
-        const next = withoutLegacy(await change(s));
-        seq = (s.commandWrite?.seq ?? 0) + 1;
-        return {
-          ...next,
-          heldRows: s.heldRows,
-          shownSince: s.shownSince,
-          commandWrite: { id: command.id, seq },
-          remoteCommandFloor: Math.max(next.remoteCommandFloor ?? 0, command.issuedAt)
-        };
-      });
-      await requireDurableWrite(host, seq, command.issuedAt);
-      for (const send of changed.sent)
-        if (send.phase === "attempting" && send.deliveryId && send.commandIds?.includes(command.id))
-          await confirmRemoteDelivery({ readDurable: host.readDurable, commands: store }, changed, send.deliveryId);
-      isStarted = true;
-      return changed;
-    }
-  };
-  const staleOutcome = (message) => ({
-    copy: null,
-    error: message,
-    note: "stale",
-    isUnconfirmed: false,
-    isRowFailed: false,
-    wakesAfterSettle: false
-  });
-  const failed = (error) => error instanceof StaleCommandError ? staleOutcome(error.message) : rejected(error instanceof Error ? error.message : "Command outcome is uncertain.");
-  const deadline = Math.min(command.issuedAt + LIFETIME_MS, command.expiresAt ?? Infinity);
-  const expires = { kind: "expires-at", at: deadline };
-  const holds = { ...NO_HOLDS, shownSince: now };
-  const started = await startPress(stamped, command.press, false, holds, command.id, [...head.when, expires]).catch((error) => failed(error));
-  if (becameStale)
-    return done(await settled(host, store, command, staleOutcome("This item changed before the action.")));
-  if (!("finish" in started))
-    return done(await settled(host, store, command, started));
-  if (started.effects === null) {
-    const moved = refusal(await host.read(), head.when, now);
-    if (moved !== null)
-      return done(await settled(host, store, command, staleOutcome(moved)));
-    const outcome = await started.finish();
-    const isExplained = outcome.note === "stale" || outcome.error !== null;
-    return isExplained ? done(await settled(host, store, command, outcome)) : refused(store, command.id, "attempting", started.unread ?? "Nothing was sent. Press again.");
-  }
-  const finish = async () => settled(host, store, command, await started.finish().catch(failed));
-  const isHeldUntilRun = host.isDeliveryHeldUntilRun === true && started.effects.some((e) => e.kind === "send");
-  return isHeldUntilRun ? { is: "waiting", finish } : done(await finish());
 }
 
 // ../core/remote/summary-steps.ts
@@ -23288,7 +22602,13 @@ var MAX_STEP_NAME = 80;
 function stepLinksOf(s) {
   const { overview, items } = s.ledger;
   const { goal } = goalPage(overview, items, s.presence.isTurnRunning);
-  const steps = (goal?.milestones ?? []).filter((m) => m.place !== "dropped").map((m) => ({ id: m.id, name: clipLabel(m.name.trim(), MAX_STEP_NAME), state: segmentStateOf(m) }));
+  const nameOf = new Map(overview?.milestones.map((m) => [m.id, stepName(m)]));
+  const steps = (goal?.milestones ?? []).filter((m) => m.place !== "dropped").map((m) => ({
+    id: m.id,
+    name: clipLabel((nameOf.get(m.id) ?? m.name).trim(), MAX_STEP_NAME),
+    state: segmentStateOf(m),
+    isRunning: isMilestoneRunning(m)
+  }));
   const linkedTo = (links) => overview ? steps.filter((step) => step.state !== "done" && reachesMilestone(overview, links, step.id)).map((step) => step.id) : [];
   return {
     steps,
@@ -23980,7 +23300,7 @@ function normalized(text) {
   return text.replace(/[^\S\n]+/g, " ").replace(/ ?\n ?/g, `
 `).trim();
 }
-function oneLine3(text) {
+function oneLine4(text) {
   return text.replace(/\s+/g, " ").trim();
 }
 var isControl = (el) => CONTROLS.has(el.tag);
@@ -24186,7 +23506,7 @@ class FormReader {
     const label = wrapping ? wrapping : this.detachedLabel(control);
     const name = control.attrs.get("name") ?? "";
     if (control.tag === "select") {
-      const options = descendants(control).filter((el) => el.tag === "option").map((el) => ({ label: oneLine3(textOf3(el)), checked: el.attrs.has("selected") }));
+      const options = descendants(control).filter((el) => el.tag === "option").map((el) => ({ label: oneLine4(textOf3(el)), checked: el.attrs.has("selected") }));
       this.addField({ name, kind: "choice", select: true, label, options });
       return;
     }
@@ -24225,7 +23545,7 @@ class FormReader {
         if (block.kind === "field") {
           const { field } = block;
           const lone = field.kind === "choice" && field.options.length === 1 ? field.options[0].label : "";
-          questions.set(field, oneLine3(field.label || caption || section.title || lone || field.name));
+          questions.set(field, oneLine4(field.label || caption || section.title || lone || field.name));
           caption = "";
         } else {
           caption = block.kind === "text" ? block.text : "";
@@ -24257,7 +23577,7 @@ function readQuestions(html) {
     return [
       {
         question: questions.get(field) ?? field.name,
-        options: field.options.map((o) => ({ label: oneLine3(o.label) })),
+        options: field.options.map((o) => ({ label: oneLine4(o.label) })),
         ...recommended >= 0 ? { recommended } : {}
       }
     ];
@@ -24874,6 +24194,42 @@ function herdrEnvelope(source, session, isTrimmed = false) {
   };
 }
 
+// ../core/remote/herdr-pr-data.ts
+function drawnChecks(checks) {
+  const firstPassed = checks.find((c) => c.bucket === "pass");
+  return checks.flatMap((c) => {
+    if (c.bucket === "fail" || c.bucket === "cancelled")
+      return [c];
+    const isCounted = c.bucket === "pending" || c === firstPassed;
+    return isCounted ? [{ name: c.name, bucket: c.bucket, url: null }] : [];
+  });
+}
+function drawnComment(body) {
+  if (body.length <= PR_QUOTE_CHARS)
+    return body;
+  const text = readableComment(body);
+  const [firstLine = ""] = text.split(`
+`);
+  const { rest } = commentParts(text);
+  const quote = clipLabel(rest, PR_QUOTE_CHARS);
+  const isFirstLineInQuote = rest === text;
+  return isFirstLineInQuote ? quote : `${firstLine}
+${quote}`;
+}
+var drawnThread = (t) => ({
+  ...t,
+  body: drawnComment(t.body),
+  reply: t.reply && { ...t.reply, body: clipLabel(readableComment(t.reply.body), PR_QUOTE_CHARS) }
+});
+function withDrawnPrData(s) {
+  const drawn = (pr) => {
+    const isOffTab = pr.ref !== s.prViews.branchRef && isLeftOut(s.prViews, pr.ref, s.ledger.madePrs);
+    return isOffTab ? { ...pr, checks: [], threads: [] } : { ...pr, checks: drawnChecks(pr.checks), threads: waitingThreads(pr).map(drawnThread) };
+  };
+  const views = Object.fromEntries(Object.entries(s.prViews.views).map(([ref, pr]) => [ref, drawn(pr)]));
+  return { ...s, prViews: { ...s.prViews, views } };
+}
+
 // ../core/remote/herdr-press-file.ts
 var isRanPart = (x) => isRecord2(x) && (x.kind === "open" || x.kind === "copy") && typeof x.name === "string" && typeof x.isCommand === "boolean";
 var isLookFile = (file) => ("look" in file);
@@ -24998,6 +24354,583 @@ function pressFile(text) {
   return { ok: true, file: { ...read, holds: { ...read.holds, listInput: listInputOf(read.holds.listInput) } } };
 }
 
+// ../core/runtime/held-sends.ts
+async function appliedIn(host, s) {
+  return hasCommandRows(s) ? appliedCommands(host.commands, s) : new Set;
+}
+function isJoinableAnswer(s, id, last) {
+  if (last.kind !== "mark" || last.delivery?.state !== "held" || last.delivery.by?.action !== "answer")
+    return false;
+  const closed = s.ledger.closed.findLast((c) => c.id === id && c.at === last.at);
+  return closed?.how === "answered" && !closed.item?.dialog;
+}
+function dueSends(s, now, applied) {
+  const held = Object.entries(s.lastActions).filter(([, a]) => a.delivery?.state === "held" && (!a.commandId || applied.has(a.commandId)));
+  const isDue = (a) => a.delivery?.state === "held" && a.delivery.until <= now;
+  const answers = held.filter(([id, a]) => isJoinableAnswer(s, id, a)).sort(([, a], [, b]) => a.at - b.at);
+  const joined = new Set(answers);
+  const others = held.filter((row) => !joined.has(row) && isDue(row[1])).map(([id]) => [id]);
+  const areAnswersDue = answers.length > 0 && answers.every(([, a]) => isDue(a));
+  return areAnswersDue ? [...others, answers.map(([id]) => id)] : others;
+}
+var releasing = new Map;
+var deliveryIdOf = (last) => last?.delivery && ("id" in last.delivery) ? last.delivery.id : undefined;
+function isReleasing(last, heldUntilRun = false) {
+  const id = deliveryIdOf(last);
+  const release = id !== undefined ? releasing.get(id) : undefined;
+  return release !== undefined && !(heldUntilRun && release.hasReachedHost);
+}
+function tracked(release) {
+  let delivering = () => {};
+  const delivered = new Promise((resolve) => delivering = resolve);
+  let ended = { resolve: () => {}, reject: () => {} };
+  const done = new Promise((resolve, reject) => ended = { resolve, reject });
+  const started = { delivered, done, hasReachedHost: false };
+  let current = null;
+  const track = (deliveryId) => {
+    if (current !== null && releasing.get(current) === started)
+      releasing.delete(current);
+    current = deliveryId;
+    if (deliveryId !== null)
+      releasing.set(deliveryId, started);
+  };
+  release(track, () => {
+    started.hasReachedHost = true;
+    delivering();
+  }).finally(() => track(null)).then(ended.resolve, ended.reject);
+  return started;
+}
+async function dueNow(host, current) {
+  const s = current ?? await host.read();
+  if (!Object.values(s.lastActions).some((last) => last.delivery?.state === "held"))
+    return [];
+  return dueSends(s, await host.now(), await appliedIn(host, s));
+}
+async function releaseHeldSends(host, current) {
+  const due = await dueNow(host, current);
+  if (!due.length)
+    return current;
+  const pending = [];
+  for (const rows of due) {
+    const release = releaseRows(host, rows, false);
+    if (due.length > 1 && waitsUntilDelivered(host)) {
+      await Promise.race([release.delivered, release.done]);
+      pending.push(release.done);
+    } else
+      await release.done;
+  }
+  if (pending.length)
+    await Promise.all(pending);
+  return host.read();
+}
+var waitsUntilDelivered = (host) => host.isDeliveryHeldUntilRun === true;
+async function sendDueForPress(host) {
+  let deliveredFirst = () => {};
+  const isFirstDelivered = new Promise((resolve) => deliveredFirst = resolve);
+  const run = (release) => {
+    release.delivered.then(deliveredFirst);
+    return release.done;
+  };
+  const sending = (async () => {
+    try {
+      for (const rows of await dueNow(host))
+        await run(releaseRows(host, rows, false));
+    } finally {
+      await run(tracked((track, delivering) => wakeTracked(host, track, delivering)));
+    }
+  })();
+  await (waitsUntilDelivered(host) ? Promise.race([isFirstDelivered, sending]) : sending);
+}
+async function releaseHeldSendEarly(host, id) {
+  const isQuick = !waitsUntilDelivered(host);
+  const own = releaseRows(host, [id], true);
+  await (isQuick ? own.done : Promise.race([own.delivered, own.done]));
+  const sending = deliveryIdOf((await host.read()).lastActions[id]);
+  const other = sending === undefined ? undefined : releasing.get(sending);
+  if (!other)
+    return;
+  const ended = other.done.catch(() => {
+    return;
+  });
+  await (isQuick ? ended : Promise.race([other.delivered, ended]));
+}
+function refusedHeld(s, id, reason) {
+  const last = s.lastActions[id];
+  if (last?.delivery?.state !== "held")
+    return s;
+  return {
+    ...reopenedOnRefusal(s, id, last.at),
+    lastActions: { ...s.lastActions, [id]: { ...last, delivery: { state: "failed", reason } } }
+  };
+}
+function releaseRows(host, ids, isEarly) {
+  return tracked((track, delivering) => releaseTracked(host, ids, isEarly, track, delivering));
+}
+async function releaseTracked(host, ids, isEarly, track, delivering) {
+  let attempt = null;
+  const attemptId = host.newId();
+  const applied = await appliedIn(host, await host.read());
+  const started = await host.update(async (s) => {
+    attempt = null;
+    track(null);
+    const now = await host.now();
+    const rows = ids.flatMap((id) => {
+      const last = s.lastActions[id];
+      const held = last?.delivery;
+      if (!last || held?.state !== "held" || held.until > now && !isEarly)
+        return [];
+      if (last.commandId && !applied.has(last.commandId))
+        return [];
+      return [{ id, last, held }];
+    });
+    const first = rows[0];
+    if (!first)
+      return s;
+    await host.prepare?.(s);
+    const text = rows.map((row) => row.held.message).join(`
+`);
+    const commandIds = rows.flatMap((row) => row.last.commandId ? [row.last.commandId] : []);
+    const deliveryId = rows.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId;
+    attempt = { kind: "held", rows: rows.map((row) => ({ id: row.id, at: row.last.at })), deliveryId, text };
+    track(deliveryId);
+    const delivery = {
+      state: host.isDeliveryHeldUntilRun ? "queued" : "unconfirmed",
+      message: text,
+      id: deliveryId,
+      sentAt: now
+    };
+    const { turnsStarted } = s.presence;
+    const sentRows = Object.fromEntries(rows.map((row) => [row.id, { ...row.last, turnsStarted, delivery }]));
+    return {
+      ...s,
+      lastActions: { ...s.lastActions, ...sentRows },
+      sent: [
+        ...s.sent,
+        {
+          text,
+          press: first.held.by,
+          at: now,
+          row: first.id,
+          queuedId: null,
+          pressedAt: first.last.at,
+          deliveryId,
+          phase: "attempting",
+          commandIds,
+          ...attemptRunner(host.commands)
+        }
+      ]
+    };
+  }).catch(async (err) => {
+    const reason = err instanceof Error ? err.message : String(err);
+    await host.update((s) => ids.reduce((refused, id) => refusedHeld(refused, id, reason), s));
+    return null;
+  });
+  if (started)
+    await sendDeferred(host, started, attempt, delivering);
+}
+async function wakeForDone(host, current) {
+  await tracked((track, delivering) => wakeTracked(host, track, delivering, current)).done;
+}
+async function wakeTracked(host, track, delivering, current) {
+  const first = current ?? await host.read();
+  if (first.presence.isTurnRunning || !first.ledger.closed.some((c) => isDoneNoticeDue(c, first.ledger.turn)))
+    return;
+  const applied = await appliedIn(host, first);
+  const check = async (s) => doneWake({ ...s.ledger, closed: s.ledger.closed.filter((c) => !c.commandId || applied.has(c.commandId)) }, {
+    now: await host.now(),
+    windowMs: host.settleWindowMs,
+    isTurnRunning: s.presence.isTurnRunning
+  });
+  if (!await check(first))
+    return;
+  let attempt = null;
+  const deliveryId = host.newId();
+  const startedState = await host.update(async (s) => {
+    attempt = null;
+    track(null);
+    const wake = await check(s);
+    const firstRow = wake?.ids[0];
+    if (!wake || firstRow === undefined)
+      return s;
+    await host.prepare?.(s);
+    attempt = { kind: "done", deliveryId, text: wake.text };
+    track(deliveryId);
+    const lastActions = { ...s.lastActions };
+    const sentAt = await host.now();
+    const woken = new Set(wake.ids);
+    for (const closed of s.ledger.closed) {
+      if (!woken.has(closed.id))
+        continue;
+      const previous = lastActions[closed.id];
+      const last = previous?.kind === "mark" && previous.action === "done" && previous.at === closed.at ? previous : recordPress("mark", "done", "Done", { now: closed.at, turnsStarted: s.presence.turnsStarted });
+      lastActions[closed.id] = {
+        ...last,
+        ...closed.commandId && { commandId: closed.commandId },
+        delivery: {
+          state: host.isDeliveryHeldUntilRun ? "queued" : "unconfirmed",
+          message: wake.text,
+          id: deliveryId,
+          sentAt
+        }
+      };
+    }
+    return {
+      ...s,
+      ledger: markSentToAgent(s.ledger, wake.ids, deliveryId),
+      lastActions,
+      sent: [
+        ...s.sent,
+        {
+          text: wake.text,
+          press: { id: firstRow, action: "done" },
+          at: sentAt,
+          row: firstRow,
+          queuedId: null,
+          pressedAt: null,
+          deliveryId,
+          phase: "attempting",
+          commandIds: wake.ids.flatMap((id) => {
+            const commandId = lastActions[id]?.commandId;
+            return commandId ? [commandId] : [];
+          }),
+          ...attemptRunner(host.commands)
+        }
+      ]
+    };
+  });
+  await sendDeferred(host, startedState, attempt, delivering);
+}
+async function sendDeferred(host, started, send, delivering) {
+  if (!send)
+    return;
+  const { deliveryId, text } = send;
+  const reasonOf = (err) => err instanceof Error ? err.message : String(err);
+  const outcome = await confirmRemoteDelivery(host, started, deliveryId).then(() => host.read()).then((s) => {
+    const sending = host.deliver(s, text, deliveryId).catch((err) => ({ state: "unconfirmed", reason: reasonOf(err) }));
+    delivering();
+    return sending;
+  }, (err) => ({ state: "rejected", reason: reasonOf(err) }));
+  await recordDelivery(host, deliveryId, outcome, (after) => {
+    if (outcome.state === "accepted")
+      return after;
+    if (outcome.state === "unconfirmed") {
+      const at = send.kind === "held" ? send.rows[0]?.at : undefined;
+      return { ...after, lastActions: withUnconfirmed(after.lastActions, text, at, deliveryId) };
+    }
+    const { reason } = outcome;
+    if (send.kind === "done") {
+      const woken = after.ledger.closed.filter((c) => c.doneNotification?.id === deliveryId);
+      const lastActions = woken.reduce((actions, c) => withFailure(actions, [c.id], c.at, reason, deliveryId), after.lastActions);
+      return { ...after, lastActions, ledger: reopenRefusedDone(after.ledger, deliveryId) };
+    }
+    return send.rows.reduce((failed, { id, at }) => {
+      const lastActions = withFailure(failed.lastActions, [id], at, reason, deliveryId);
+      const last = lastActions[id];
+      const isRefusedHere = last?.delivery?.state === "failed" && last.delivery.id === deliveryId;
+      return { ...isRefusedHere ? reopenedOnRefusal(failed, id, at) : failed, lastActions };
+    }, after);
+  });
+}
+
+// ../core/runtime/host-press-checks.ts
+function withoutCheck(s, check) {
+  const result = check ? s.lastActions[check.rowId]?.result : undefined;
+  if (!check || result?.at !== check.pendingAt || result.pressId !== check.pressId)
+    return s;
+  const { [check.rowId]: _check, ...rest } = s.lastActions;
+  return { ...s, lastActions: check.before ? { ...rest, [check.rowId]: check.before } : rest };
+}
+async function isPlanRunByLook(host, p, holds) {
+  const s = withHolds(await host.read(), holds);
+  const planned = pressOn(s, p, await host.now(), { settleWindowMs: host.settleWindowMs, holds }, host);
+  return "stale" in planned || isRunByLook(planned, s);
+}
+async function checkPrFirst(host, p, rowId, pressId, holds) {
+  const checking = {};
+  await host.update(async (saved) => {
+    delete checking.check;
+    const s = withHolds(saved, holds);
+    const at = await host.now();
+    const pr = s.prViews.views[p.ref];
+    if (!pr || "stale" in pressOn(s, p, at, { settleWindowMs: host.settleWindowMs, holds }, host))
+      return s;
+    const before = s.lastActions[rowId];
+    const pending = pendingResult([readFirstEffect(pr)], at, pressId);
+    checking.check = { rowId, before, pendingAt: at, pressId };
+    return {
+      ...s,
+      lastActions: {
+        ...s.lastActions,
+        [rowId]: localLast(before, { action: p.action, text: PR_READ_FIRST_LABELS[p.action] }, pending)
+      }
+    };
+  });
+  const check = checking.check;
+  if (!check)
+    return "stale";
+  await host.refreshPrs();
+  const read = {};
+  await host.update(async (s) => {
+    const pr = s.prViews.views[p.ref];
+    const isRead = pr?.fetchedAt !== undefined && pr.fetchedAt >= check.pendingAt;
+    const why = pr?.error ?? "gh could not read it";
+    read.failure = isRead ? undefined : `Nothing was sent. ${why}`;
+    const pending = s.lastActions[rowId]?.result;
+    if (isRead || !pending)
+      return s;
+    const failed = finishedResult(pending, [why], await host.now());
+    read.failure = `Nothing was sent. ${partsText(failed.parts)}`;
+    return { ...s, lastActions: withResult(s.lastActions, rowId, check.pendingAt, failed) };
+  });
+  return read.failure === undefined ? check : { unread: read.failure };
+}
+
+// ../core/runtime/host-press.ts
+async function wakeAfterSettle(host, current) {
+  const saved = await recoverStrandedAttempts(host, current ?? await host.read());
+  const recovered = hasCommandRows(saved) ? await recoverStrandedCommands(host, saved) : saved;
+  const released = await releaseHeldSends(host, recovered);
+  await wakeForDone(host, released);
+}
+var refusedPress = (why) => ({
+  effects: null,
+  finish: async () => ({
+    copy: null,
+    error: why,
+    note: null,
+    isUnconfirmed: false,
+    isRowFailed: false,
+    wakesAfterSettle: false
+  })
+});
+async function startPress(host, p, isStale, holds, commandId, when = [], pressedAt, ran) {
+  const early = isStale || when.length === 0 ? null : pressRefusal(await host.read(), p, when, await host.now());
+  if (early)
+    return refusedPress(early);
+  if (ran && !isStale && !await isPlanRunByLook(host, p, holds))
+    return refusedPress(NOT_RUN_BY_LOOK);
+  const rowId = pressRowId(p);
+  const replacesRow = !isPrPress(p) && p.action !== "undo";
+  const localPressId = commandId ?? host.newId();
+  let isUnconfirmed = false;
+  let isRowFailed = false;
+  let copy = null;
+  let error = null;
+  let note = isStale ? "stale" : null;
+  const pressed = {};
+  const effectHost = {
+    now: host.now,
+    deliveryId: () => pressed.deliveryId ?? host.newId(),
+    perform: async (e) => {
+      if (e.kind === "refresh-prs") {
+        await host.refreshPrs();
+        const after = await host.read();
+        const isGhMissing = after.prViews.isGhMissing === true || await host.gh.find() === null;
+        return refreshProblem({ ...after.prViews, isGhMissing }, after.ledger);
+      }
+      if (e.kind === "rerun") {
+        const why = await rerunRun(host, e);
+        await host.refreshPrs();
+        return why;
+      }
+      const why = await host.perform(await host.read(), e);
+      if (e.kind === "copy" && why !== null)
+        copy = { text: e.text, name: e.name };
+      return why;
+    },
+    send: async (e, deliveryId) => {
+      const reasonOf = (err) => err instanceof Error ? err.message : String(err);
+      const before = await host.read().catch((err) => ({ unread: reasonOf(err) }));
+      if ("unread" in before) {
+        const notSent = { state: "rejected", reason: before.unread };
+        await recordDelivery(host, deliveryId, notSent).catch(() => {
+          return;
+        });
+        return notSent;
+      }
+      const outcome = await host.deliver(before, e.text, deliveryId).catch((err) => ({ state: "unconfirmed", reason: reasonOf(err) }));
+      const unsaved = await recordDelivery(host, deliveryId, outcome).then(() => null, (err) => reasonOf(err));
+      if (unsaved !== null)
+        return { state: "unconfirmed", reason: unsaved };
+      return outcome.state === "accepted" ? { state: "accepted" } : outcome;
+    },
+    saveLasts: async (f) => (await host.update((s) => ({ ...s, lastActions: f(s.lastActions) }))).lastActions,
+    reopenRefused: async (id, at) => {
+      await host.update((s) => reopenedOnRefusal(s, id, at));
+    }
+  };
+  const isOut = async () => isRepeatWhileOut(withHolds(await host.read(), holds), p, await host.now(), {
+    settleWindowMs: host.settleWindowMs,
+    holds
+  });
+  const isReadFirst = async () => {
+    if (!isPrPress(p))
+      return false;
+    if (isPrReadFirstPress(p) || when.some((c) => c.kind === "pr-head-sha"))
+      return true;
+    if (!isPrStaleReadPress(p))
+      return false;
+    const saved = await host.read();
+    return isViewBeforeReply(saved.lastActions[rowId], saved.prViews.views[p.ref]?.fetchedAt);
+  };
+  const check = isPrPress(p) && (isPrReadFirstPress(p) || isPrStaleReadPress(p)) && !isStale && await isReadFirst() && !await isOut() ? await checkPrFirst(host, p, rowId, localPressId, holds).catch((err) => {
+    error = `Not sent: ${err instanceof Error ? err.message : String(err)}`;
+    return { unread: error };
+  }) : null;
+  const isUnread = check !== null && check !== "stale" && "unread" in check;
+  if (check === "stale" || isUnread)
+    return {
+      effects: null,
+      ...isUnread ? { unread: check.unread } : {},
+      finish: async () => ({
+        copy,
+        error,
+        note: check === "stale" ? "stale" : null,
+        isUnconfirmed,
+        isRowFailed,
+        wakesAfterSettle: false
+      })
+    };
+  const releaseFirst = Symbol("release held message");
+  let waitingFor;
+  const apply = async (saved) => {
+    note = isStale ? "stale" : null;
+    Object.assign(pressed, { r: undefined, at: undefined, deliveryId: undefined, undone: undefined });
+    const s = withoutCheck(withHolds(saved, holds), check);
+    if (note)
+      return s;
+    const now = await host.now();
+    error = pressRefusal(s, p, when, now);
+    if (error)
+      return s;
+    const last = s.lastActions[rowId];
+    const waitsForSend = isHeldSend(last) || isReleasing(last, host.isDeliveryHeldUntilRun);
+    const isStillHeld = waitingFor !== undefined && isHeldSend(last) && last?.commandId === waitingFor;
+    if (replacesRow && isStillHeld) {
+      note = "stale";
+      return s;
+    }
+    const at = typeof pressedAt === "number" && Number.isFinite(pressedAt) && pressedAt > 0 ? Math.min(pressedAt, now) : now;
+    const r = pressOn(s, p, at, { settleWindowMs: host.settleWindowMs, holds }, host, localPressId);
+    const isDoneByLook = "stale" in r || isRunByLook(r, s);
+    if (ran && !isDoneByLook) {
+      error = NOT_RUN_BY_LOOK;
+      return s;
+    }
+    const leavesHeld = isHeldSend(last) && isDoneByLook;
+    if (replacesRow && waitsForSend && !leavesHeld) {
+      waitingFor = last?.commandId;
+      throw releaseFirst;
+    }
+    if ("stale" in r) {
+      error = lateCancel(s, p);
+      note = error ? null : "stale";
+      return s;
+    }
+    const firstSend = r.effects.find((e) => e.kind === "send");
+    const deliveryId = firstSend ? commandId ? `${commandId}:send` : host.newId() : undefined;
+    const lasts = withRan(r.lasts, rowId, ran?.parts);
+    const pressLasts = firstSend && deliveryId ? withDeliveryId(lasts, Object.keys(lasts), at, firstSend.text, deliveryId) : lasts;
+    const undoneId = !isPrPress(p) && p.action === "undo" ? undoneCommand(s, rowId) : undefined;
+    const next = {
+      ...personHere(s, at),
+      ledger: commandId && p.action === "done" ? {
+        ...r.ledger,
+        closed: r.ledger.closed.map((c) => c.id === rowId && c.at === at ? { ...c, commandId } : c)
+      } : r.ledger,
+      lastActions: withLasts(s.lastActions, commandId ? Object.fromEntries(Object.entries(pressLasts).map(([id, last]) => [id, { ...last, commandId }])) : pressLasts, r.drop),
+      told: r.reopenedId ? { ...s.told, closed: s.told.closed.filter((id) => id !== r.reopenedId) } : s.told
+    };
+    Object.assign(pressed, {
+      r,
+      at,
+      deliveryId,
+      undone: undoneId && { id: undoneId, before: s },
+      opensTrackedPr: opensTrackedPr(s, r.effects)
+    });
+    if (!firstSend || !deliveryId)
+      return next;
+    return {
+      ...next,
+      lastActions: host.isDeliveryHeldUntilRun ? next.lastActions : withUnconfirmed(next.lastActions, firstSend.text, at, deliveryId),
+      sent: [
+        ...next.sent,
+        {
+          text: firstSend.text,
+          press: firstSend.by,
+          at: await host.now(),
+          row: rowId,
+          queuedId: null,
+          pressedAt: at,
+          deliveryId,
+          phase: "attempting",
+          commandIds: commandId ? [commandId] : [],
+          ...attemptRunner(host.commands)
+        }
+      ]
+    };
+  };
+  for (;; ) {
+    try {
+      await host.update(apply);
+      break;
+    } catch (err) {
+      if (err === releaseFirst) {
+        await releaseHeldSendEarly(host, rowId);
+        continue;
+      }
+      pressed.r = undefined;
+      error = `Not sent: ${err instanceof Error ? err.message : String(err)}`;
+      break;
+    }
+  }
+  const r = pressed.r;
+  const at = pressed.at;
+  const undone = pressed.undone;
+  const opensPr = pressed.opensTrackedPr === true;
+  if (r && undone && host.commands)
+    await host.commands.update((log) => cancelledCommand(remoteCommandState(log, undone.before), undone.id)).catch(() => {
+      return;
+    });
+  if (!r || at === undefined)
+    return {
+      effects: null,
+      finish: async () => ({ copy, error, note, isUnconfirmed, isRowFailed, wakesAfterSettle: false })
+    };
+  const isRowUndo = !isPrPress(p) && p.action === "undo";
+  return {
+    effects: r.effects,
+    ...pressed.deliveryId === undefined ? {} : { deliveryId: pressed.deliveryId },
+    pressedAt: at,
+    finish: async () => {
+      try {
+        const failed = await runSends(effectHost, r.effects, rowId, Object.keys(r.lasts), at);
+        if (failed?.state === "rejected") {
+          error = `Not sent: ${failed.reason}`;
+          isRowFailed = failed.isRowFailed;
+        }
+        if (failed?.state === "unconfirmed")
+          isUnconfirmed = true;
+      } catch {
+        isUnconfirmed = true;
+      }
+      await runLocalEffects(effectHost, r.effects, Object.keys(r.lasts), withRan(r.lasts, rowId, ran?.parts)[rowId]?.result);
+      if (opensPr)
+        host.fetchPrsInBackground();
+      const isDone = !isPrPress(p) && p.action === "done";
+      const isHeld = Object.values(r.lasts).some(isHeldSend);
+      if (isRowUndo)
+        await sendDueForPress(host).catch(() => {
+          return;
+        });
+      return { copy, error, note, isUnconfirmed, isRowFailed, wakesAfterSettle: isDone || isHeld };
+    }
+  };
+}
+async function press2(host, p, isStale, holds, commandId, when = [], pressedAt) {
+  return (await startPress(host, p, isStale, holds, commandId, when, pressedAt)).finish();
+}
+
 // ../core/remote/herdr-viewer-update.ts
 async function applyViewerUpdate(host, file) {
   const now = await host.now();
@@ -25024,6 +24957,283 @@ async function applyViewerUpdate(host, file) {
     await host.refreshPrsIfDue?.();
   if (!viewer.released && viewer.tab === "overview")
     await host.checkDelegatesIfDue?.();
+}
+
+// ../core/remote/remote-commands.ts
+var LIFETIME_MS = PRESS_LIFETIME_MS;
+var MAX_COMMANDS = 128;
+var MAX_COMMAND_BYTES = 128000;
+var PER_COMMAND_OUTCOME_BYTES = 512;
+var OUTCOME_RESERVE_BYTES = 4096;
+
+class StaleCommandError extends Error {
+}
+var remoteFields = (s, id, read = (key) => rowFields(s, key)) => id === "session" ? [s.stop, s.presence.turnsStarted, s.presence.isTurnRunning, s.lastActions.session ?? null] : isPrRowId(id) ? [
+  s.prViews,
+  s.ledger.prs,
+  s.ledger.prOrder,
+  Object.fromEntries(Object.entries(s.lastActions).filter(([key]) => isPrRowId(key)))
+] : read(id);
+async function digestText(text) {
+  const subtle = crypto.subtle;
+  if (!("digest" in subtle) || typeof subtle.digest !== "function")
+    throw new Error("This host cannot hash remote commands.");
+  const bytes = await subtle.digest("SHA-256", new TextEncoder().encode(text));
+  if (!(bytes instanceof ArrayBuffer))
+    throw new Error("The host returned an invalid command hash.");
+  return Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+var ROW_DIGEST_PREFIX = "row-sha256-v2:";
+async function digestRow(fields) {
+  return ROW_DIGEST_PREFIX + await digestText(canonical(fields));
+}
+async function remoteRowDigest(s, id) {
+  return digestRow(remoteFields(s, id));
+}
+async function matchesRow(s, command) {
+  if (isCancelOfHeld(s, command.press))
+    return true;
+  const id = pressRowId(command.press);
+  const matches = async (held) => command.expected === (id === "session" || isPrRowId(id) ? canonical(remoteFields(held, id)) : rowVersion(held, id)) || command.expected === await remoteRowDigest(held, id);
+  return await matches(s) || isPrRowId(id) && await matches(withDrawnPrData(s));
+}
+function headCheck(s, press) {
+  if (!isPrPress(press))
+    return { when: rowUnchanged(s, press) };
+  const when = drawnPreconditions({ drawnVersions: drawnVersions(s, [], Object.values(s.prViews.views)) }, press);
+  const missing = missingCheck(press, when);
+  return missing === null ? { when } : { missing };
+}
+async function requireDurableWrite(host, seq, issuedAt) {
+  if (!host.readDurable)
+    throw new Error("This host cannot confirm saved commands.");
+  const durable = await host.readDurable();
+  if ((durable.commandWrite?.seq ?? 0) < seq || (durable.remoteCommandFloor ?? 0) < issuedAt)
+    throw new Error("The command could not be confirmed saved. Nothing was sent.");
+}
+var rejected = (error) => ({
+  copy: null,
+  error,
+  note: null,
+  isUnconfirmed: true,
+  isRowFailed: false,
+  wakesAfterSettle: false
+});
+function supportsRemotePress(p, host) {
+  if (p.action === "resume")
+    return host.supportsResume === true;
+  return isPrPress(p) ? isRemotePrPress(p) : REMOTE_ACTIONS.includes(p.action);
+}
+function isAgentStep(s, p, now, host) {
+  if (p.action !== "step")
+    return true;
+  const planned = pressOn(s, p, now, { settleWindowMs: host.settleWindowMs, holds: NO_HOLDS }, host);
+  if ("stale" in planned)
+    return false;
+  const isMessageHeld = Object.values(planned.lasts).some(isHeldSend);
+  const hasLocalEffect = planned.effects.some((effect) => effect.kind !== "send");
+  return !hasLocalEffect && (isMessageHeld || planned.effects.length > 0);
+}
+function remotePressProblem(s, p, now, host) {
+  return supportsRemotePress(p, host) && isAgentStep(s, p, now, host) ? null : "This remote action is not supported.";
+}
+function isUnresolved(c) {
+  return c.state === "accepted" || c.state === "attempting" || c.state === "uncertain" && !c.delivered || c.state === "applied" && !c.delivered && (c.pendingDelivery === true || c.deliveryId !== null);
+}
+function issuedAt(id, c) {
+  const at = c.issuedAt ?? Number.parseInt(id.split("-")[0], 36);
+  if (!Number.isSafeInteger(at) || at < 0)
+    throw new Error("The saved command time is invalid.");
+  return at;
+}
+function fits2(commands) {
+  const count = Object.keys(commands).length;
+  return count <= MAX_COMMANDS && new TextEncoder().encode(JSON.stringify(commands)).byteLength + count * PER_COMMAND_OUTCOME_BYTES <= MAX_COMMAND_BYTES;
+}
+var done = (outcome) => ({ is: "done", outcome });
+async function settled(host, store, command, outcome) {
+  if (outcome.note !== "stale" && (outcome.error || outcome.isUnconfirmed))
+    await host.update((s) => blockRemoteDeferred(s, command.id, pressRowId(command.press), "This action could not be confirmed saved.")).catch(() => {
+      return;
+    });
+  const s = await host.read();
+  await store.update((log) => {
+    const c = log.commands[command.id];
+    if (!c)
+      return log;
+    const state = outcome.note === "stale" ? "stale" : outcome.isUnconfirmed ? "uncertain" : outcome.error ? "failed" : "applied";
+    return remoteCommandState(withRecord(log, command.id, { ...c, state, error: outcome.error && sliceHead(outcome.error, 256), runner: null }), s);
+  });
+  return outcome;
+}
+async function refused(store, id, from, why) {
+  await store.update((log) => {
+    const c = log.commands[id];
+    return c?.state === from ? withRecord(log, id, { ...c, state: "refused", error: sliceHead(why, 256), runner: null }) : log;
+  });
+  return done({ ...rejected(why), isUnconfirmed: false });
+}
+async function startRemoteCommand(host, command, sessionId) {
+  if (!Number.isSafeInteger(command.issuedAt) || command.issuedAt < 0 || !/^[a-z0-9]{1,12}-[a-zA-Z0-9_-]{16,100}$/.test(command.id))
+    return done(rejected("The command identity or time is invalid."));
+  const store = host.commands;
+  if (!host.readDurable || !store || command.session !== sessionId)
+    return done(rejected("This command belongs to another session or cannot be saved."));
+  await recoverStrandedCommands(host);
+  const now = await host.now();
+  const time = Number.parseInt(command.id.split("-")[0], 36);
+  const validTime = time === command.issuedAt && command.issuedAt <= now + 30000 && now - command.issuedAt < LIFETIME_MS;
+  const rawPayload = JSON.stringify([command.session, command.issuedAt, command.expected, command.press]);
+  const fields = Object.fromEntries(Object.entries(command.press).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+  const canonical = JSON.stringify([command.session, command.issuedAt, command.expected, fields]);
+  const payload = `sha256-v1:${await digestText(canonical)}`;
+  let admitted = false;
+  let conflict = null;
+  const s = await host.read();
+  const claimed = await store.update(async (saved) => {
+    admitted = false;
+    conflict = null;
+    const log = remoteCommandState(withLegacy(saved, s), s);
+    const existing = log.commands[command.id];
+    if (existing) {
+      const same = existing.payload === payload || existing.payload === rawPayload;
+      if (!same)
+        conflict = "This command identity already names a different action.";
+      if (same && existing.state === "accepted" && !validTime)
+        return withRecord(log, command.id, {
+          ...existing,
+          state: "expired",
+          error: "This request expired before execution."
+        });
+      admitted = same && existing.state === "accepted";
+      return log;
+    }
+    let floor = log.floor;
+    if (!Number.isSafeInteger(floor) || floor < 0)
+      throw new Error("The saved command cutoff is invalid.");
+    const kept = { ...log.commands };
+    const drop = (id) => {
+      const record = kept[id];
+      if (record.state !== "refused" && record.state !== "expired") {
+        const at = issuedAt(id, record);
+        const retiredAt = record.timeWasValid === false ? Math.min(Math.floor(record.acceptedAt), at) : at;
+        floor = Math.max(floor, retiredAt);
+      }
+      delete kept[id];
+    };
+    for (const [id, c] of Object.entries(kept)) {
+      if ((!isUnresolved(c) || c.state === "uncertain") && now - c.acceptedAt >= LIFETIME_MS)
+        drop(id);
+    }
+    const expired = !validTime || command.issuedAt <= floor;
+    const supported = remotePressProblem(s, command.press, now, host) === null;
+    const stale = !expired && supported && !await matchesRow(s, command);
+    const record = {
+      payload,
+      timeWasValid: validTime,
+      issuedAt: command.issuedAt,
+      acceptedAt: now,
+      state: expired ? "expired" : !supported ? "refused" : stale ? "stale" : "accepted",
+      error: expired ? "This request is outside retained history. Delivery cannot be confirmed." : !supported ? "This remote action is not supported." : stale ? "This item changed before the action." : null,
+      row: pressRowId(command.press),
+      deliveryId: null,
+      delivered: false
+    };
+    const evictable = Object.entries(kept).filter(([, c]) => !isUnresolved(c)).sort((a, b) => issuedAt(a[0], a[1]) - issuedAt(b[0], b[1]));
+    while (!fits2({ ...kept, [command.id]: record }) && evictable.length)
+      drop(evictable.shift()[0]);
+    if (command.issuedAt <= floor) {
+      record.state = "expired";
+      record.error = "This request is outside retained history. Delivery cannot be confirmed.";
+    } else if (!fits2({ ...kept, [command.id]: record }) && record.state !== "expired") {
+      record.state = "refused";
+      record.error = "Too many actions are awaiting confirmation. Your reply is kept.";
+    }
+    if (record.state === "refused" || record.state === "expired") {
+      if (new TextEncoder().encode(JSON.stringify(record)).byteLength > OUTCOME_RESERVE_BYTES)
+        throw new Error("The refusal cannot fit the reserved receipt slot.");
+    }
+    admitted = record.state === "accepted";
+    return { ...log, floor, commands: { ...kept, [command.id]: record } };
+  });
+  if (conflict)
+    return done(rejected(conflict));
+  const record = claimed.commands[command.id];
+  if (!record)
+    return done(rejected("The command was not accepted."));
+  if (!admitted)
+    return done({
+      ...rejected(record.error ?? "This command was already accepted; its outcome is retained."),
+      note: record.state === "stale" ? "stale" : null
+    });
+  const head = headCheck(s, command.press);
+  if ("missing" in head)
+    return refused(store, command.id, "accepted", head.missing);
+  let executing = false;
+  await store.update((log) => {
+    const c = log.commands[command.id];
+    executing = c?.state === "accepted";
+    return c && executing ? withRecord(log, command.id, { ...c, state: "attempting", runner: store.runner }) : log;
+  });
+  if (!executing)
+    return done(rejected("This command is already running or has an uncertain outcome."));
+  let isStarted = false;
+  let becameStale = false;
+  const stamped = {
+    ...host,
+    update: async (change) => {
+      let seq = 0;
+      const changed = await host.update(async (s) => {
+        if (!isStarted && !await matchesRow(s, command)) {
+          becameStale = true;
+          throw new StaleCommandError("This item changed before the action.");
+        }
+        const next = withoutLegacy(await change(s));
+        seq = (s.commandWrite?.seq ?? 0) + 1;
+        return {
+          ...next,
+          heldRows: s.heldRows,
+          shownSince: s.shownSince,
+          commandWrite: { id: command.id, seq },
+          remoteCommandFloor: Math.max(next.remoteCommandFloor ?? 0, command.issuedAt)
+        };
+      });
+      await requireDurableWrite(host, seq, command.issuedAt);
+      for (const send of changed.sent)
+        if (send.phase === "attempting" && send.deliveryId && send.commandIds?.includes(command.id))
+          await confirmRemoteDelivery({ readDurable: host.readDurable, commands: store }, changed, send.deliveryId);
+      isStarted = true;
+      return changed;
+    }
+  };
+  const staleOutcome = (message) => ({
+    copy: null,
+    error: message,
+    note: "stale",
+    isUnconfirmed: false,
+    isRowFailed: false,
+    wakesAfterSettle: false
+  });
+  const failed = (error) => error instanceof StaleCommandError ? staleOutcome(error.message) : rejected(error instanceof Error ? error.message : "Command outcome is uncertain.");
+  const deadline = Math.min(command.issuedAt + LIFETIME_MS, command.expiresAt ?? Infinity);
+  const expires = { kind: "expires-at", at: deadline };
+  const holds = { ...NO_HOLDS, shownSince: now };
+  const started = await startPress(stamped, command.press, false, holds, command.id, [...head.when, expires]).catch((error) => failed(error));
+  if (becameStale)
+    return done(await settled(host, store, command, staleOutcome("This item changed before the action.")));
+  if (!("finish" in started))
+    return done(await settled(host, store, command, started));
+  if (started.effects === null) {
+    const moved = refusal(await host.read(), head.when, now);
+    if (moved !== null)
+      return done(await settled(host, store, command, staleOutcome(moved)));
+    const outcome = await started.finish();
+    const isExplained = outcome.note === "stale" || outcome.error !== null;
+    return isExplained ? done(await settled(host, store, command, outcome)) : refused(store, command.id, "attempting", started.unread ?? "Nothing was sent. Press again.");
+  }
+  const finish = async () => settled(host, store, command, await started.finish().catch(failed));
+  const isHeldUntilRun = host.isDeliveryHeldUntilRun === true && started.effects.some((e) => e.kind === "send");
+  return isHeldUntilRun ? { is: "waiting", finish } : done(await finish());
 }
 
 // ../core/remote/press-file-checks.ts

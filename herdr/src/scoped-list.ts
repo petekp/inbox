@@ -7,7 +7,7 @@ import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { LocalResult } from '../../types'
 import type { Button } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
-import { isScopedFold, scopedFoldAll } from './fold-all'
+import { scopedFoldAll } from './fold-all'
 import type { HerdrProvider } from './herdr-provider'
 import { neverStartedLine, notAppliedText } from './out'
 import { PressStart, type UnstartedEnd } from './press-start'
@@ -285,10 +285,6 @@ export class ScopedList {
   }
 
   toggleCollapse(blockId: string, cx: ScopeContext): void {
-    if (isScopedFold(blockId)) {
-      this.toggleFold(blockId, cx)
-      return
-    }
     this.clearTyping()
     if (this.collapsedRows.has(blockId)) {
       this.collapsedRows.delete(blockId)

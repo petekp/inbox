@@ -2,7 +2,8 @@ import type { Child, Session } from '../../types'
 import type { SummaryStep } from '../domain/session-tree'
 import { clipLabel } from '../domain/text'
 import { segmentStateOf } from '../view/goal-bar'
-import { goalPage, reachesMilestone } from '../view/status-goal-page'
+import { goalPage, isMilestoneRunning, reachesMilestone } from '../view/status-goal-page'
+import { stepName } from '../view/steps-holds'
 
 const MAX_STEP_NAME = 80
 
@@ -19,9 +20,15 @@ export type StepLinks = {
 export function stepLinksOf(s: Session): StepLinks {
   const { overview, items } = s.ledger
   const { goal } = goalPage(overview, items, s.presence.isTurnRunning)
+  const nameOf = new Map(overview?.milestones.map(m => [m.id, stepName(m)]))
   const steps = (goal?.milestones ?? [])
     .filter(m => m.place !== 'dropped')
-    .map((m): SummaryStep => ({ id: m.id, name: clipLabel(m.name.trim(), MAX_STEP_NAME), state: segmentStateOf(m) }))
+    .map((m): SummaryStep => ({
+      id: m.id,
+      name: clipLabel((nameOf.get(m.id) ?? m.name).trim(), MAX_STEP_NAME),
+      state: segmentStateOf(m),
+      isRunning: isMilestoneRunning(m),
+    }))
   const linkedTo = (links: readonly string[]) =>
     overview
       ? steps.filter(step => step.state !== 'done' && reachesMilestone(overview, links, step.id)).map(step => step.id)

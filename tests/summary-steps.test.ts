@@ -31,13 +31,22 @@ describe('the steps in a session summary', () => {
     }))
 
     expect(summaryOf(DEMO).steps).toEqual([
-      { id: 'm4', name: 'Glances found by gaze', state: 'done' },
-      { id: 'm1', name: 'Glances fade out', state: 'done' },
-      { id: 'm2', name: 'Pinch dismisses reliably', state: 'under-way' },
-      { id: 'm5', name: 'Beta build sent', state: 'under-way' },
-      { id: 'm3', name: 'Flick decided', state: 'to-come' },
+      { id: 'm4', name: 'Glances found by gaze', state: 'done', isRunning: false },
+      { id: 'm1', name: 'Glances fade out', state: 'done', isRunning: false },
+      { id: 'm2', name: 'Pinch dismisses reliably', state: 'under-way', isRunning: true },
+      { id: 'm5', name: 'Beta build sent', state: 'under-way', isRunning: false },
+      { id: 'm3', name: 'Flick decided', state: 'to-come', isRunning: false },
     ])
     expect(summaryOf(dropped).steps?.map(step => step.id)).toEqual(['m4', 'm1', 'm2', 'm3'])
+  })
+
+  test('have the name Status gives them: the work left in an open step, else its outcome', () => {
+    const written = withStatus(({ milestones }) => ({
+      milestones: milestones.map(m => ({ ...m, step: { who: ['agent'], work: `Finish ${m.id}`, next: '', at: NOW } })),
+    }))
+    const names = Object.fromEntries((summaryOf(written).steps ?? []).map(step => [step.id, step.name]))
+
+    expect(names).toMatchObject({ m1: 'Glances fade out', m2: 'Finish m2', m3: 'Finish m3' })
   })
 
   test('name what an ask holds up, itself or through work that serves the step, and never a finished step', () => {

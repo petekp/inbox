@@ -145,6 +145,18 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
     ])
   })
 
+  test('a question from a listed helper that another helper runs is about its own work', () => {
+    const page = pageWith([
+      session('Sails', ROOT),
+      session('Website', 'Sails', { asks: [ask('Which photo?', NOW + 30)] }),
+    ])
+
+    expect(stepIn(page, 'Sails up').rows).toEqual([])
+    expect(page.needsYou?.asks.map(a => [a.name, a.text])).toEqual([
+      ['Which photo?', 'Website · Not part of this goal'],
+    ])
+  })
+
   test('a question from work outside the goal, or from no listed helper, sits under Also needs you with its session', () => {
     const page = pageWith([
       session('Sails', ROOT),

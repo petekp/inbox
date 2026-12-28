@@ -5,7 +5,7 @@ import { SETTLED_MS } from '../../core/view/timing'
 import { isKeyStop, type Block, type RowBlock } from '../src/blocks'
 import { NOW } from './fixtures'
 import { focusTerminal, setExtraTerminals, writtenFiles } from './gpui-stand-in'
-import { PAGES, drawn, nodeIn, openOn, pressesSent, type PageOn, type Panel } from './stopped-draws'
+import { PAGES, drawn, nodeIn, openAsFirstShown, openOn, pressesSent, type PageOn, type Panel } from './stopped-draws'
 
 let clock = NOW
 const later = (ms: number) => setSystemTime(new Date((clock += ms)))
@@ -33,8 +33,8 @@ const drawnLater = (panel: Panel) => {
   later(1_000)
   drawn(panel)
 }
-const openAtFirstRow = async (on: PageOn) => {
-  const panel = await openOn(on)
+const openAtFirstRow = async (on: PageOn, open = openOn) => {
+  const panel = await open(on)
   if (selectedAt(panel) === -1) pressAll(panel, ['j'])
   drawnLater(panel)
   expect(rowsOn(panel)[0]?.isSelected).toBe(true)
@@ -45,22 +45,30 @@ const placeOf = (panel: Panel) => {
   return { page: pages.top.is, tab: pages.list ? 'list' : pages.page.ui.tab, isHelpShown: pages.isHelpShown }
 }
 
-for (const { name, on, idOf } of PAGES) {
+const SECOND_ROWS: Record<PageOn, string> = { session: 'd12', all: 'd11', coordinator: 'd12' }
+const pageOf = (page: PageOn) => PAGES.filter(p => p.on === page)
+const SHOWN = [
+  ...PAGES.map(p => ({ ...p, open: openOn })),
+  ...pageOf('all').map(p => ({ ...p, name: `${p.name} as it first shows`, open: openAsFirstShown })),
+]
+
+for (const { name, on, idOf, open } of SHOWN) {
   test(`an answer key right after j on ${name} answers nothing until the new row shows`, async () => {
-    const panel = await openAtFirstRow(on)
+    const panel = await openAtFirstRow(on, open)
     pressAll(panel, ['j', 'b'])
     await panel.settle()
     expect(pressesSent()).toEqual([])
     drawnLater(panel)
+    const id = SECOND_ROWS[on]
+    expect(rowsOn(panel)[1]).toMatchObject({ id: idOf(id), isSelected: true })
     pressAll(panel, ['b'])
     await panel.settle()
 
-    expect(rowsOn(panel)[1]?.id).toBe(idOf('d12'))
-    expect(pressesSent()).toMatchObject([{ press: { action: 'answer', id: 'd12' } }])
+    expect(pressesSent()).toMatchObject([{ press: { action: 'answer', id } }])
   })
 
   test(`every j before a draw of ${name} moves to the next row or header`, async () => {
-    const panel = await openAtFirstRow(on)
+    const panel = await openAtFirstRow(on, open)
     const { length } = stopsOn(panel)
     const first = selectedAt(panel)
     pressAll(panel, ['j', 'j'])
@@ -68,7 +76,7 @@ for (const { name, on, idOf } of PAGES) {
     expect(selectedAt(panel)).toBe(first + 2)
     pressAll(panel, Array<string>(length + 1).fill('j'))
     drawnLater(panel)
-    expect(selectedAt(panel)).toBe(first + 3)
+    expect(selectedAt(panel)).toBe((first + 3) % length)
   })
 }
 

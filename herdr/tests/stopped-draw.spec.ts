@@ -275,20 +275,21 @@ test('an answer pressed while the draw of another session was stopped goes to th
   }
 })
 
-test('w opens the sections on screen, and no other, when the draw of one more section was stopped', async () => {
+test('w opens the folds on screen, and no other, when the draw of one more fold was stopped', async () => {
   for (const share of SHARES_DONE) {
     const panel = await openOn('all')
+    panel.press('w', panel.paint())
     const session = sessionOf(panel)
-    await panel.publish({ ...session, ledger: { ...session.ledger, findings: [] } })
+    await panel.publish({ ...session, ledger: { ...session.ledger, items: [], prs: [] } })
     panel.paint()
     later(SETTLED_MS)
     const onScreen = drawn(panel)
-    expect(allOf(onScreen.root).some(n => n.id === 'button all-finds-toggle')).toBe(false)
+    expect(allOf(onScreen.root).some(n => n.id === 'fold press more herdr:local:s1')).toBe(false)
     await panel.publish(session)
     stopStep(panel, share, onScreen.count)
     panel.press('w', onScreen.root)
 
-    expect([...panel.panel.scopes.all.expandedFolds]).toEqual(['all-prs'])
+    expect([...panel.panel.scopes.all.expandedFolds]).toEqual(['left herdr:local:s1'])
   }
 })
 
