@@ -534,6 +534,12 @@ function isUnconfirmedSendRunning(last, sent) {
   const { delivery } = last;
   return delivery?.state === "unconfirmed" && sent.some((x) => x.deliveryId === delivery.id && x.phase === "attempting");
 }
+function isMessageOnItsWay(last, { sent, presence }) {
+  const state = last.delivery?.state;
+  if (state === "queued") return presence.isTurnRunning || isAwaitingReply(last, presence);
+  if (state === "unconfirmed") return isUnconfirmedSendRunning(last, sent) || isAwaitingReply(last, presence);
+  return state === "held";
+}
 function answersInFlight(closed, sends) {
   const unsent = unsentAnswers(closed, sends.lastActions);
   const isSending = (c) => {
@@ -943,6 +949,9 @@ function reopenFinding(ledger, id) {
 var OVERTAKEN_OUTCOMES = "no longer applies|replaced|superseded|moot";
 var OVERTAKEN = new RegExp(`^(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES})`, "i");
 var WORK_OUTCOME = new RegExp(`^\\s*(?:done\\s*:|(?:${OVERTAKEN_OUTCOMES}|no longer relevant|dealt with)\\b)`, "i");
+function isWorkOutcome(outcome) {
+  return WORK_OUTCOME.test(outcome);
+}
 function closedState(d) {
   if (d.how === "dismissed") return "dismissed";
   if (d.how === "expired") return "lapsed";
@@ -3986,6 +3995,9 @@ not yet now later nope never mind skip both neither either none recommended reco
 last one two three done did finished completed ran please thanks thank keep leave that this them those go
 user person they said says answered chose picked wants asked confirmed`.split(/\s+/).map(stem)
 );
+function isPersonsAnswer(outcome) {
+  return outcome.trim() !== "" && !isWorkOutcome(outcome);
+}
 
 // ../core/view/press-reducer.ts
 function isDoneNoticeDue(c, turn) {
@@ -4021,6 +4033,20 @@ function withUnconfirmed(lastActions, message2, pressedAt, deliveryId) {
       action.delivery?.state === "queued" && action.delivery.message === message2 && (deliveryId ? action.delivery.id === deliveryId : pressedAt === void 0 || action.delivery.id === void 0 && action.at === pressedAt) ? { ...action, delivery: { ...action.delivery, state: "unconfirmed" } } : action
     ])
   );
+}
+var PERSONS_CLOSES = /* @__PURE__ */ new Set(["answered", "done", "dismissed"]);
+function reopenOnFailure(ledger, id, at2) {
+  const isOpen2 = ledger.items.some((i) => i.id === id) || ledger.findings.some((f) => f.id === id);
+  if (isOpen2) return ledger;
+  const closed = ledger.closed.findLast((c) => c.id === id);
+  if (closed) {
+    const isClosedByPress = closed.how === "answered" && closed.at === at2;
+    const isAnsweredInChat = closed.how === "update" && isPersonsAnswer(closed.outcome);
+    const reopens = isClosedByPress || closed.at >= at2 && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat;
+    return closed.item && reopens ? reopenItem(ledger, id) : ledger;
+  }
+  const finding = ledger.closedFindings.findLast((f) => f.id === id);
+  return finding && finding.closedAt >= at2 && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger;
 }
 
 // ../core/view/feedback.ts
@@ -7008,19 +7034,45 @@ function toSummaryAsk(s, row, view, openDialog) {
     ...feedback ? { feedback } : {}
   };
 }
+var MAX_FINDING_TITLE = 140;
 function toSummaryFinding(row, view, s) {
   if (!row.finding) return null;
   const feedback = toSummaryRowFeedback(row, s);
   return {
     id: row.id,
     kind: row.finding.kind,
-    title: cutSummaryText(row.title, 140),
+    title: cutSummaryText(row.title, MAX_FINDING_TITLE),
     detail: row.detail ? cutSummaryText(row.detail, 140) : null,
     path: row.finding.path,
     at: row.at ?? row.finding.at,
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...feedback ? { feedback } : {}
   };
+}
+function toSummaryHandedOff(s, listed) {
+  const { items, findings, closed, closedFindings, turn } = s.ledger;
+  const askOf = (kind, ask, at2) => ({
+    kind,
+    title: cutSummaryText(drawableText(ask), RECORD_LIMITS.ask),
+    at: at2 ?? s.presence.lastReplyAt ?? 0
+  });
+  const findingOf = (title, at2) => ({
+    kind: "finding",
+    title: cutSummaryText(drawableText(title), MAX_FINDING_TITLE),
+    at: at2
+  });
+  const canReopen = (c) => {
+    const last = s.lastActions[c.id];
+    if (last === void 0 || !isMessageOnItsWay(last, s)) return false;
+    return c.how === "done" ? last.action === "done" : reopenOnFailure(s.ledger, c.id, last.at) !== s.ledger;
+  };
+  const byId = new Map([
+    ...closed.filter((c) => canReopen(c) || isDoneNoticeDue(c, turn)).map((c) => [c.id, askOf(c.kind, c.ask, c.item?.at)]),
+    ...closedFindings.filter(canReopen).map((f) => [f.id, findingOf(f.title, f.at)]),
+    ...items.map((i) => [i.id, askOf(i.kind, i.ask, i.at)]),
+    ...findings.map((f) => [f.id, findingOf(f.title, f.at)])
+  ]);
+  return [...byId].flatMap(([id, row]) => listed.has(id) ? [] : [row]);
 }
 function toSummaryPr(s, view, agent, d) {
   const isSent = threadSentIn(view.lastActions);
@@ -7108,6 +7160,7 @@ function sessionSummaryOf(input) {
   }
   for (const r of openAskRows(view)) asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
   const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s)).filter((f) => f !== null);
+  const handedOff = toSummaryHandedOff(s, new Set([...asks, ...findings].map((row) => row.id)));
   const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
   const delegates = toSummaryDelegates(s);
   const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : input.nativeParentKey ? "delegate" : "standalone");
@@ -7145,6 +7198,7 @@ function sessionSummaryOf(input) {
     },
     asks,
     findings,
+    handedOff,
     prs,
     delegates,
     ...input.role === "coordinator" ? { hasCoordinatorLabel: true } : {},
