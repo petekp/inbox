@@ -51,6 +51,8 @@ component InboxRows
     onSend: action
     groups: VisualGroup[]
     holds: bool
+    // A part that arrives now waits for one that leaves.
+    partsWait: bool
     hasLeft: bool
     reduced: bool
     compact: bool
@@ -125,10 +127,8 @@ component InboxRows
                   box-shadow="none"
                 :active
                   background-color=(isRowOpen(r, replyRow) ? "surface.pressed" : "transparent")
-                if not reduced and r.hasPanel and not isRowOpen(r, replyRow) and (r.phase == "closing" or r.phase == "settling")
-                  RowFill(leaving=true, reduced=reduced)
-                if isRowOpen(r, replyRow) and r.phase == "opening"
-                  RowFill(leaving=false, reduced=reduced)
+                if isRowOpen(r, replyRow) or (not reduced and r.hasPanel and (r.phase == "closing" or r.phase == "settling"))
+                  RowFill(phase=r.phase, isOpen=isRowOpen(r, replyRow), reduced=reduced, holds=holds)
                 button id=`${prefix}-select-${r.id}` press=onToggle(r.row.id, r.row.collapse) appearance="none" background-color="transparent" border-width=0 padding=`0 ${textPillInset(1)}px` margin=`0 ${textPillInset(-1)}px` width=`calc(100% + ${textPillInset(2)}px)` box-sizing="border-box" text-align="left" border-radius=5 pointer-events=(isRowOpen(r, replyRow) ? "none" : "auto") aria-expanded=isRowOpen(r, replyRow) color="ink.primary" testId=`select-${r.row.id}` min-height=(compact ? 24 : 36)
                   :hover
                     background-color="transparent"
@@ -159,7 +159,7 @@ component InboxRows
                 if isRowOpen(r, replyRow) or r.phase == "closing" or r.phase == "settling"
                   column position="relative" -exact-layout-transition=rowLayout(reduced, holds)
                     if isRowOpen(r, replyRow)
-                      RowPanel(panel=r.row, opening=(r.phase != "open" and r.phase != "closing"), waits=r.waits, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=r.guarded, isListGliding=isListGliding, showContext=true, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.row.id), replyArriving=replyArriving, replyTab=(findings ? "findings" : "asks"), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
+                      RowPanel(panel=r.row, opening=(r.phase != "open" and r.phase != "closing"), waits=r.waits, replyWaits=partsWait, holds=holds, optionsOpen=optionsShown.includes(r.id), guarded=r.guarded, isListGliding=isListGliding, showContext=true, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == r.row.id), replyArriving=replyArriving, replyTab=(findings ? "findings" : "asks"), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend, onSelection=noteSelection)
                 // This box holds a leaving result in place while the panel above it comes or goes.
                 if hasResultBox(r)
                   column position="relative" -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)

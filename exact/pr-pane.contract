@@ -78,10 +78,8 @@ component PrPane
             box-shadow="none"
           :active
             background-color=(isPrOpen(v) ? "surface.pressed" : "transparent")
-          if not reduced and not isPrOpen(v) and v.phase == "closing"
-            RowFill(leaving=true, reduced=reduced)
-          if isPrOpen(v) and v.phase == "opening"
-            RowFill(leaving=false, reduced=reduced)
+          if isPrOpen(v) or (not reduced and v.phase == "closing")
+            RowFill(phase=v.phase, isOpen=isPrOpen(v), reduced=reduced, holds=holds)
           if v.row.kind == "block" and not v.row.isFirstBlock
             box height=1 margin="6px 0 12px 0" background-color="surface.soft"
           if isPrRow(v.row)
