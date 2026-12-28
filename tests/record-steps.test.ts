@@ -5,7 +5,7 @@ import { CLAUDE_CODE } from '../core/domain/model-text'
 import { stepEffects, stepsOf, NO_SESSION_PRS } from '../core/domain/help-steps'
 import { EMPTY } from '../core/domain/ledger'
 import { foundPathSteps } from '../core/domain/record-input'
-import { TOOL_FIELDS } from '../core/domain/tool-schemas'
+import { TOOL_FIELDS, V0_3_TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { toolAnswer } from '../core/runtime/tools'
 import type { Ledger } from '../types'
 
@@ -30,6 +30,87 @@ const cache = {
 }
 
 describe("a record's steps", () => {
+  test('a task saves its usable steps and tells only the agent which question details were left out', () => {
+    const task = {
+      kind: 'task',
+      ask: 'Check the test phone',
+      steps: ['https://example.com/install', 'Open the app'],
+      options: ['Works', 'Fails'],
+    }
+    const clean = record(EMPTY, task)
+    const result = record(EMPTY, {
+      ...task,
+      context: 'The build is new',
+      why: 'only the phone can reproduce it',
+      option_notes: ['Ready', 'Needs work'],
+    })
+    expect(result.ledger).toEqual(clean.ledger)
+    expect(result.personLine).toBe(clean.personLine)
+    expect(result.result).toContain('context, why and option_notes')
+    expect(result.result).toContain('plain steps')
+    expect(result.result).toContain('id i1')
+    expect(result.result).toContain('links')
+    expect(record(EMPTY, { ...task, context: ' ', why: '', option_notes: ['', ''] })).toEqual(clean)
+  })
+
+  test('an edit warns about omitted task text even when no saved field changes', () => {
+    const initial = record(EMPTY, { kind: 'task', ask: 'Check the badge', steps: ['Open the app'] })
+    const noChange = record(initial.ledger, { id: 'i1', why: 'only the phone can reproduce it' })
+    expect(noChange.result).toContain('Nothing changed')
+    expect(noChange.result).toContain('why')
+    expect(noChange.result).not.toContain('has these fields')
+    expect(noChange.ledger).toEqual(initial.ledger)
+    expect(noChange.personLine).toBeNull()
+
+    const edit = record(initial.ledger, { id: 'i1', steps: ['Tap the badge'], context: 'It should light up' })
+    expect(edit.result).toContain('context')
+    expect(edit.result).toContain('plain steps')
+    expect(edit.ledger.items[0]?.instructions).toBe('Tap the badge.')
+    const repaired = record(edit.ledger, { id: 'i1', steps: ['Tap the badge', 'It should light up'] })
+    expect(repaired.ledger.items).toHaveLength(1)
+    expect(repaired.ledger.items[0]?.instructions).toBe('Tap the badge. It should light up.')
+    expect(repaired.result).not.toContain('omitted')
+  })
+
+  test('a task that matches an open question gets no advice to overwrite it with task steps', () => {
+    const initial = record(EMPTY, cache)
+    const repeated = record(initial.ledger, { kind: 'task', ask: cache.ask, why: 'The build is waiting' }, 2000)
+    expect(repeated.ledger.items).toHaveLength(1)
+    expect(repeated.ledger.items[0]).toMatchObject({ kind: 'question', recReason: cache.why, options: cache.options })
+    expect(repeated.result).toContain('open question')
+    expect(repeated.result).toContain('why')
+    expect(repeated.result).not.toContain('update id')
+    expect(repeated.result).not.toContain('plain steps')
+  })
+
+  test('a client without task edits gets the omission without an unavailable correction', () => {
+    const input = { kind: 'task', ask: 'Check the badge', steps: ['Open the app'], why: 'Only on the test phone' }
+    const result = toolAnswer(
+      CLAUDE_CODE,
+      EMPTY,
+      NO_PR_VIEWS,
+      'record',
+      input,
+      1000,
+      NO_PRESSES,
+      V0_3_TOOL_FIELDS,
+      null,
+    )
+    expect(result.result).toContain('omitted why')
+    expect(result.result).toContain('your reply')
+    expect(result.result).not.toContain('update id')
+  })
+
+  test('a task counts spaces and added punctuation toward the combined instruction limit', () => {
+    const input = { kind: 'task', ask: 'Check the test phone' }
+    const first = 'Read ' + 'x'.repeat(184)
+    const kept = record(EMPTY, { ...input, steps: ['https://example.com', first, 'Tap Done'] })
+    expect(kept.ledger.items[0]?.instructions).toHaveLength(200)
+    const refused = record(kept.ledger, { id: 'i1', steps: [first + 'x', 'Tap Done'] })
+    expect(refused.result).toContain('plain steps have 201 characters')
+    expect(refused.ledger).toEqual(kept.ledger)
+  })
+
   test('a task with more steps than it keeps says some were left out, after any number of kept steps', () => {
     const steps = ['npm test', 'git status', 'bun run build', 'Wake the test phone', 'Open the app', 'Tap Settings']
     const kept = record(EMPTY, { kind: 'task', ask: 'Reset the app', steps })
