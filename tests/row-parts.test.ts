@@ -7,7 +7,7 @@ import type { RowPart } from '../core/view/row-parts'
 import type { RowView } from '../core/view/rows'
 import { sessionView } from '../core/view/session-view'
 import { SETTLED_MS } from '../core/view/timing'
-import { baseIdOf, baseOf, caseRow, rowCases } from './row-part-cases'
+import { baseIdOf, baseOf, caseRow, commandCases, rowCases } from './row-part-cases'
 
 const NOW = 1_000_000
 
@@ -15,7 +15,7 @@ function casePartLists(): RowPart[][] {
   const demo = sessionView(demoSession(NOW, 'Claude'), NOW, SETTLED_MS)
   const bases: RowView[] = [...demo.needsYou.questions, ...demo.needsYou.tasks, ...demo.findings.rows]
 
-  return rowCases().flatMap(c => {
+  return [...rowCases(), ...commandCases()].flatMap(c => {
     const row = caseRow(c, baseOf(c, bases), NOW)
     const { options, answerRow, connector } = rowKeyPlan(row, false)
     const answers =
@@ -51,6 +51,8 @@ const DRAWN = {
   'answers → field': { pt: 8, rows: 1 },
   'answers → reason': { pt: 4, rows: 0 },
   'answers → status': { pt: 8, rows: 1 },
+  'command → buttons': { pt: 8, rows: 1 },
+  'command → context': { pt: 8, rows: 0 },
   'buttons → copy': { pt: 8, rows: 0 },
   'buttons → result': { pt: 4, rows: 0 },
   'context → answer': { pt: 8, rows: 0 },
@@ -86,6 +88,7 @@ const DRAWN = {
   'title → answer': { pt: 8, rows: 0 },
   'title → answers': { pt: 8, rows: 0 },
   'title → buttons': { pt: 8, rows: 1 },
+  'title → command': { pt: 0, rows: 0 },
   'title → context': { pt: 0, rows: 0 },
   'title → detail': { pt: 4, rows: 0 },
   'title → field': { pt: 8, rows: 1 },
@@ -95,6 +98,7 @@ const DRAWN = {
   'titleStatus → answer': { pt: 8, rows: 0 },
   'titleStatus → answers': { pt: 8, rows: 0 },
   'titleStatus → buttons': { pt: 8, rows: 1 },
+  'titleStatus → command': { pt: 0, rows: 0 },
   'titleStatus → context': { pt: 0, rows: 0 },
   'titleStatus → detail': { pt: 4, rows: 0 },
   'titleStatus → field': { pt: 8, rows: 1 },
@@ -126,6 +130,7 @@ test('a row with a connector steps in everything but its title and the text that
   expect(parts.filter(part => !isSteppedIn(part, 'answers'))).toEqual([
     'title',
     'titleStatus',
+    'command',
     'holdsUp',
     'context',
     'detail',

@@ -58,6 +58,7 @@ const ROW_FIELDS: Rules<RowView> & { pressAge: FieldRule<RowView> } = {
   feedback: text((r, d) => [rowFeedbackText(r, d.look)]),
   actions: BUTTON,
   optionDescriptions: text(r => r.optionDescriptions.filter(o => !o.isFolded).flatMap(o => [o.description, o.reason])),
+  commandLine: text(r => [r.commandLine]),
   holdsUpLine: text(r => [r.holdsUpLine]),
   contextLine: text(r => [r.contextLine]),
 }

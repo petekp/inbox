@@ -138,6 +138,7 @@ const panelLinesOf = (row: Row): string =>
       row.view.fileName,
       row.view.steps,
       row.view.optionDescriptions,
+      row.view.commandLine,
       row.view.holdsUpLine,
       row.view.contextLine,
     ],

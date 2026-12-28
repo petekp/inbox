@@ -111,6 +111,7 @@ function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: O
     id: row.id,
     kind,
     title: cutSummaryText(row.title, 160),
+    ...(row.commandLine ? { command: cutSummaryText(row.commandLine, 160) } : {}),
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
     options,
     ...(optionDescriptions ? { optionDescriptions } : {}),

@@ -196,10 +196,14 @@ test('a published open dialog draws first in the Asks tab, with where to answer 
     return { tabs: screen.tabs, rows: screen.blocks.filter((b): b is RowBlock => b.kind === 'row') }
   }
   const without = screenWith({})
-  const asking = screenWith({ openDialog: 'permission', openDialogText: 'npm test' })
+  const asking = screenWith({
+    openDialog: 'permission',
+    openDialogText: 'npm test',
+    openDialogCommand: 'npm test -- --ci',
+  })
 
   expect(asking.rows[0]).toMatchObject({ id: dialogRowId(PERMISSION), title: 'Allow npm test?', buttons: [] })
-  expect(asking.rows[0]?.body.map(l => l.text)).toEqual([`Allow or deny it in ${AGENT}'s dialog.`])
+  expect(asking.rows[0]?.body.map(l => l.text)).toEqual(['npm test -- --ci', `Answer in ${AGENT}'s dialog.`])
   expect(asking.rows.slice(1).map(r => r.id)).toEqual(without.rows.map(r => r.id))
   expect(asking.tabs).toEqual(without.tabs)
   expect(screenWith({ openDialog: 'question' }).rows[0]?.title).toBe(`${AGENT} is waiting for your answer`)

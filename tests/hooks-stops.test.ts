@@ -21,7 +21,7 @@ test('a stop and an open permission prompt lead the sidebar line until they clea
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await openPermissionDialog($, 'u1', { command: 'git push', description: 'Push main to origin' })
   await clock.settle()
-  expect(sidebarLines().at(-1)).toBe('Allow push main to origin?')
+  expect(sidebarLines().at(-1)).toBe('Allow Claude to push main to origin?')
   await $.tool.call({
     tool: 'Bash',
     command: 'git push',
@@ -235,13 +235,13 @@ test('while a permission prompt is open, the band says Claude waits and the Asks
   await clock.settle()
   for (const band of [terminalBand, desktopBand])
     expect(await band.find({ text: /^Claude is waiting for your permission$/ })).toBeDefined()
-  expect(await pane.find({ text: /Allow git push\?/ })).toBeDefined()
-  expect(await pane.find({ text: /Allow or deny it in Claude's dialog\./ })).toBeDefined()
+  expect(await pane.find({ text: /Allow Claude to run git push\?/ })).toBeDefined()
+  expect(await pane.find({ text: /^Answer in Claude's dialog\.$/ })).toBeDefined()
   for (const drawn of [pane, terminalBand, desktopBand])
     expect(await drawn.find({ text: /^Nothing needed$/ })).toBeUndefined()
   await $.tool.call({ tool: 'Bash', command: 'git push', tool_use_id: 'u1' } as never)
   await clock.settle()
-  expect(await pane.find({ text: /Allow git push\?/ })).toBeUndefined()
+  expect(await pane.find({ text: /Allow Claude to run git push\?/ })).toBeUndefined()
   for (const drawn of [pane, terminalBand, desktopBand]) {
     expect(await drawn.find({ text: /^Claude is waiting for your permission$/ })).toBeUndefined()
     expect(await drawn.find({ text: /^Nothing needed$/ })).toBeDefined()
@@ -259,7 +259,7 @@ test('while a permission prompt is open and a row waits, the band keeps its coun
   await openPermissionDialog($, 'u1', { command: 'git push' })
   await clock.settle()
   const texts = (await pane.findAll({ type: 'Text' })).map(t => t.text ?? '')
-  const promptAt = texts.findIndex(t => /Allow git push\?/.test(t))
+  const promptAt = texts.findIndex(t => /Allow Claude to run git push\?/.test(t))
   expect(promptAt).toBeGreaterThanOrEqual(0)
   expect(promptAt).toBeLessThan(texts.findIndex(t => /Sign in to npm/.test(t)))
   expect((await pane.findAll({ type: 'Button' })).some(b => /^done-/.test(b.key ?? ''))).toBe(true)

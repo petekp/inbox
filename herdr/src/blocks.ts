@@ -124,6 +124,9 @@ export function spansOf(text: string): { words?: StyledWord[] } {
   return isStyled ? { words: styledWordsOf(spans) } : {}
 }
 
+/** The line of a row that quotes the command its agent asks to run, which holds no Markdown. */
+export const commandLine = (command: string): BodyLine => ({ part: 'command', text: command, tone: 'muted' })
+
 export type BodyLine = {
   part: BodyPart
   lead?: string
@@ -140,7 +143,7 @@ export type BodyLine = {
 /** The parts of a row the look draws as lines under its title. A PR row's lines are its `prText`. */
 type BodyPart = Extract<
   RowPart,
-  'holdsUp' | 'context' | 'detail' | 'prText' | 'file' | 'answer' | 'note' | 'answers' | 'reason' | 'from'
+  'command' | 'holdsUp' | 'context' | 'detail' | 'prText' | 'file' | 'answer' | 'note' | 'answers' | 'reason' | 'from'
 >
 
 export type RowBlock = {

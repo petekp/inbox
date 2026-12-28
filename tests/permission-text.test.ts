@@ -1,0 +1,39 @@
+import { expect } from 'claude-code/testing'
+import { test } from './test-with-timeout'
+import { claudeAsk } from '../core/domain/claude-tool-words'
+
+const titleOf = (tool: string, input: Record<string, unknown> = {}) => claudeAsk('Claude', tool, input).text
+
+test('a permission names the file, site, skill or agent its call gives, in words that hold no tool name', () => {
+  expect(titleOf('Edit', { file_path: '/repo/docs/README.md' })).toBe('Claude to edit README.md')
+  expect(titleOf('Edit')).toBe('Claude to edit files')
+  expect(titleOf('WebFetch', { url: 'https://user:pass@docs.example.com/a?key=1' })).toBe(
+    'Claude to read a page on docs.example.com',
+  )
+  expect(titleOf('Skill', { skill: 'deploy' })).toBe('Claude to use the deploy skill')
+  expect(titleOf('Grep', { pattern: 'TODO', path: '/repo/src' })).toBe('Claude to search files for "TODO" in src')
+  expect(titleOf('EnterWorktree')).toBe('Claude to work in a separate copy of the project')
+  expect(titleOf('ExitWorktree', { action: 'remove', discard_changes: true })).toBe(
+    'Claude to delete its separate copy of the project and the unsaved work in it',
+  )
+})
+
+test('a tool the Inbox has no words for reads as its name in words, and a server’s tool names its server once', () => {
+  expect(titleOf('ReviewArtifact')).toBe('Claude to use its review artifact tool')
+  expect(titleOf('toString')).toBe('Claude to use its to string tool')
+  expect(titleOf('mcp__claude_ai_Linear__create_issue')).toBe('Claude to use Linear: create issue')
+  expect(titleOf('mcp__plugin_slack_slack__slack_send_message')).toBe('Claude to use Slack: send message')
+})
+
+test('a command shows under its description, else in the title, and no more of it leaves the session than the row shows', () => {
+  expect(
+    claudeAsk('Claude', 'Bash', { command: 'git push\n  origin main', description: 'Push main to origin.' }),
+  ).toEqual({
+    text: 'Claude to push main to origin',
+    command: 'git push origin main',
+  })
+  expect(claudeAsk('Claude', 'Bash', { command: 'npm test' })).toEqual({ text: 'Claude to run npm test' })
+  const long = claudeAsk('Claude', 'Bash', { command: `echo ${'x'.repeat(200)} TAIL`, description: 'Print it' })
+  expect(long.command).toHaveLength(100)
+  expect(JSON.stringify(long)).not.toContain('TAIL')
+})

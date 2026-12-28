@@ -9,7 +9,7 @@ import type { Key, Row } from './tab-state'
 
 /** A line of text over the answers, the part `part`. */
 type Entry = {
-  part: 'holdsUp' | 'context'
+  part: 'command' | 'holdsUp' | 'context'
   draw: (above: RowPart) => ComponentChildren
 }
 
@@ -136,7 +136,7 @@ function answersEnd(rowId: string, options: Key[], answerRow: AnswerRow | null):
 }
 
 /**
- * An open question's or task's Holds up line, context and what it offers to pick from, in that order, as the body of its
+ * An open question's or task's command, Holds up line, context and what it offers to pick from, in that order, as the body of its
  * panel. The `options`, a question's answers or a task's steps and results, hang from the row's connector, which starts
  * under the text over them.
  */
@@ -148,9 +148,22 @@ export function askTree(
 ): Pick<Row, 'body' | 'bodyEnd'> {
   const holdsUp = r.state.is === 'open' ? r.holdsUpLine : null
   const drawn = options.length > 0 ? connector : null
-  if (drawn === null && !holdsUp && !r.contextLine) return {}
+  const hasText = Boolean(r.commandLine || holdsUp || r.contextLine)
+  if (drawn === null && !hasText) return {}
 
   const entries: Entry[] = [
+    ...(r.commandLine
+      ? [
+          {
+            part: 'command' as const,
+            draw: (above: RowPart) => (
+              <p class="supporting" {...partAttrs(above, 'command')}>
+                {r.commandLine}
+              </p>
+            ),
+          },
+        ]
+      : []),
     ...(holdsUp
       ? [
           {

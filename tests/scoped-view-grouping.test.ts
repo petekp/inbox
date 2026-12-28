@@ -240,4 +240,23 @@ describe('scoped-view grouping & sub-lineage', () => {
       ['Preview', ['opp-new']],
     ])
   })
+
+  test('a session’s own dialog says itself what it is for, so its row leaves out the goal and the agent another row names', () => {
+    const dialog = {
+      ...ask({ id: 'dialog:permission:EnterWorktree', kind: 'permission' }),
+      title: 'Allow EnterWorktree?',
+    }
+    const summaries = [
+      makeSummary({ sessionId: 'a', goal: 'Ship API', agent: 'Claude', asks: [dialog, ask({ id: 'i1' })] }),
+      makeSummary({ sessionId: 'b', agent: 'Codex', asks: [ask({ id: 'i2' })] }),
+    ]
+    const { asks } = buildScopedView({ summaries, scope: { kind: 'all' } })
+    const rowOf = (id: string) => asks.find(row => row.ask.id === id)
+    expect(rowOf(dialog.id)).toMatchObject({
+      ask: { title: 'Allow Claude to work in a separate copy of the project?' },
+      goal: null,
+      shownAgent: null,
+    })
+    expect(rowOf('i1')).toMatchObject({ goal: 'Ship API', shownAgent: 'Claude' })
+  })
 })

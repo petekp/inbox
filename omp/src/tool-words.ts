@@ -1,0 +1,197 @@
+import { claudeToolAction } from '../../core/domain/claude-tool-words'
+import {
+  codeAction,
+  describedAction,
+  filesAction,
+  permissionAsk,
+  quoted,
+  serverToolAction,
+  siteOf,
+  toolInput,
+  type PermissionAsk,
+  type ToolAction,
+  type ToolInput,
+} from '../../core/domain/permission-text'
+import { OMP } from './texts'
+
+/** The server a connected tool belongs to and the tool's own name there, as omp lists them. */
+export type ServerTool = { server: string; tool: string }
+
+/** The server tool that `name` stands for in `listed`, omp's own list of tools, or null when that names no server for it. */
+export function serverToolIn(listed: unknown, name: string): ServerTool | null {
+  const known = (Array.isArray(listed) ? listed : []).find((tool: { name?: unknown } | null) => tool?.name === name)
+  const { mcpServerName: server, mcpToolName: tool } = (known ?? {}) as {
+    mcpServerName?: unknown
+    mcpToolName?: unknown
+  }
+
+  return typeof server === 'string' && typeof tool === 'string' ? { server, tool } : null
+}
+
+type Words = string | ((input: ToolInput) => string | ToolAction)
+
+/** The files an `edit` call's script names: "[path#1a2b]" or "*** Update File: path" over each file's changes, else "# path". */
+function scriptPaths(script: string): string[] {
+  const pathsOf = (header: RegExp) => [...new Set([...script.matchAll(header)].map(match => match[1]))]
+  const headed = [/^\[(.+)#[0-9a-f]{4}\]\s*$/gim, /^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm, /^# (\S.*)$/gm]
+
+  return (headed.map(pathsOf).find(paths => paths.length > 0) ?? []).filter(path => path !== undefined)
+}
+
+/** omp calls a path `path`, and older releases `file_path`. */
+const pathOf = ({ raw }: ToolInput): string => raw('path') || raw('file_path')
+
+function editFiles(input: ToolInput): string {
+  const path = pathOf(input)
+
+  return filesAction('edit', path ? [path] : scriptPaths(input.raw('input')))
+}
+
+const asClaudeTool = (tool: string, input: Record<string, unknown>) => claudeToolAction(tool, input).does
+
+/** A read's `path` may be a web address. */
+function readPath(input: ToolInput): string {
+  const path = pathOf(input)
+
+  return siteOf(path) ? asClaudeTool('WebFetch', { url: path }) : filesAction('read', [path])
+}
+
+/** A `glob` call's pattern is in its path. */
+const findFiles = (input: ToolInput) =>
+  asClaudeTool(
+    'Glob',
+    input.raw('pattern') ? { pattern: input.raw('pattern'), path: pathOf(input) } : { pattern: pathOf(input) },
+  )
+
+const numbered = (thing: string, number: string): string => (number ? `${thing} ${number}` : `a ${thing}`)
+
+/** What an operation of the `github` or `gitlab` tool does. `request` is what the site calls a change under review. */
+function codeHostWords(site: string, request: string): Words {
+  return ({ raw, text }) => {
+    const op = raw('op')
+    const shown = numbered(request, raw('pr') || raw('mr'))
+    const repo = text('repo') ? ` in ${text('repo')}` : ''
+    switch (op.replace(/^[mp]r_/, 'request_')) {
+      case 'request_create':
+        return `open a ${request} on ${site}${raw('title') ? `: ${text('title')}` : repo}`
+      case 'request_update':
+        return `change ${shown} on ${site}`
+      case 'request_checkout':
+        return `switch the project's files to ${shown}`
+      case 'request_push':
+        return `push its changes to ${shown} on ${site}`
+      case 'request_note':
+        return `comment on ${shown} on ${site}`
+      case 'request_discussion_resolve':
+        return `resolve a comment on ${shown} on ${site}`
+      case 'job_retry':
+        return `run a job again on ${site}`
+      case '':
+        return `use ${site}`
+    }
+
+    return op.startsWith('search_')
+      ? `search ${site}${raw('query') ? ` for ${quoted(raw('query'))}` : ''}`
+      : text('repo')
+        ? `read ${text('repo')} on ${site}`
+        : `read from ${site}`
+  }
+}
+
+function codeServer({ raw, file, is, text }: ToolInput): string {
+  const name = quoted(raw('symbol') || 'a name')
+  switch (raw('action')) {
+    case 'rename':
+      return text('new_name')
+        ? `rename ${name} to ${quoted(raw('new_name'))} in the code`
+        : 'rename something in the code'
+    case 'rename_file':
+      return file('file') ? `rename ${file('file')}` : 'rename a file'
+    case 'code_actions':
+      if (is('apply')) return file('file') ? `apply a suggested fix to ${file('file')}` : 'apply a suggested fix'
+  }
+
+  return asClaudeTool('LSP', { filePath: raw('file') })
+}
+
+const DEBUG_STARTS = ['launch', 'attach']
+
+function debug({ raw, file }: ToolInput): string | ToolAction {
+  if (raw('action') === 'evaluate' && raw('expression'))
+    return codeAction(raw('expression'), 'run code in the program it is debugging')
+  if (DEBUG_STARTS.includes(raw('action')) && file('program')) return `debug ${file('program')}`
+
+  return 'debug a program'
+}
+
+const SKILL_VERBS: Readonly<Record<string, string>> = { create: 'create', update: 'change', delete: 'delete' }
+
+/** What each of omp's own tools does, but for those Claude Code has under another name. */
+const OMP_TOOLS: Readonly<Record<string, Words>> = {
+  bash: ({ raw }) => claudeToolAction('Bash', { command: raw('command'), description: raw('description') }),
+  edit: editFiles,
+  write: input => filesAction('write', [pathOf(input)]),
+  read: readPath,
+  grep: input => asClaudeTool('Grep', { pattern: input.raw('pattern'), path: pathOf(input) }),
+  glob: findFiles,
+  find: ({ raw }) => (raw('query') ? `search the project for ${quoted(raw('query'))}` : 'search the project'),
+  ast_grep: ({ raw, text }) => asClaudeTool('Grep', { pattern: raw('pat'), path: text('path') }),
+  ast_edit: ({ list }) => filesAction('edit', list('paths')),
+  lsp: codeServer,
+  eval: ({ raw }) => codeAction(raw('code'), describedAction(raw('title')) || 'run a script'),
+  debug,
+  github: codeHostWords('GitHub', 'pull request'),
+  gitlab: codeHostWords('GitLab', 'merge request'),
+  task: ({ raw, list }) =>
+    list('tasks').length > 1
+      ? `start ${list('tasks').length} helper agents`
+      : asClaudeTool('Agent', { description: raw('name') }),
+  ask: 'ask you a question',
+  goal: 'update its goal',
+  think: 'think before it goes on',
+  yield: 'hand back what it found',
+  video_read: 'watch a video',
+  web_search: ({ raw }) => asClaudeTool('WebSearch', { query: raw('query') }),
+  todo: 'update its task list',
+  wait: 'wait for its background work',
+  checkpoint: 'mark a point it can go back to',
+  rewind: 'go back to an earlier point in its work',
+  context_notes: 'save notes for later in this session',
+  new_context: 'clear its conversation and start from its notes',
+  security_scan: ({ raw }) =>
+    raw('action').startsWith('cloud_')
+      ? 'scan the project for security problems in the cloud'
+      : 'scan the project for security problems',
+  retain: 'save something to its memory',
+  learn: 'save something to its memory',
+  recall: 'search its memory',
+  reflect: 'search its memory',
+  memory_edit: ({ raw }) =>
+    raw('op') === 'update' ? 'change something in its memory' : 'remove something from its memory',
+  manage_skill: ({ raw, text }) =>
+    `${SKILL_VERBS[raw('action')] ?? 'change'} ${text('name') ? `the ${text('name')} skill` : 'a skill'}`,
+  generate_image: 'make an image',
+  tts: 'make a recording of spoken text',
+  report_tool_issue: 'report a problem with one of its tools',
+  vibe_spawn: 'start another coding agent',
+  vibe_send: 'send a message to another coding agent',
+  vibe_wait: 'wait for another coding agent',
+  vibe_kill: 'stop another coding agent',
+  vibe_list: 'list its other coding agents',
+}
+
+function actionOf(tool: string, input: Record<string, unknown>, serverTool: ServerTool | null): ToolAction {
+  if (serverTool) return serverToolAction(serverTool.server, serverTool.tool)
+  const words = Object.hasOwn(OMP_TOOLS, tool) ? OMP_TOOLS[tool] : undefined
+  if (words === undefined) return claudeToolAction(tool.replace(/^mcp__/, ''), input)
+  const action = typeof words === 'string' ? words : words(toolInput(input))
+
+  return typeof action === 'string' ? { does: action } : action
+}
+
+/** What omp's approval prompt for a call to `tool` asks. `serverTool` is set when a connected server gives the tool. */
+export const ompAsk = (
+  tool: string,
+  input: Record<string, unknown>,
+  serverTool: ServerTool | null = null,
+): PermissionAsk => permissionAsk(OMP.agent, actionOf(tool, input, serverTool))

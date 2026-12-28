@@ -415,7 +415,7 @@ describe('scoped-view', () => {
     })
     expect(sum.asks.map(a => a.kind)).toEqual(['permission', 'question'])
     expect(sum.asks[0]?.at).toBe(0)
-    expect(sum.asks[0]?.context).toBe("Allow or deny it in Claude's dialog.")
+    expect(sum.asks[0]?.context).toBe("Answer in Claude's dialog.")
     expect(sum.asks[1]?.holdsUp).toEqual(['Ship API'])
   })
 

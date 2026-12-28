@@ -45,16 +45,11 @@ export type NextRows = {
 
 type NextGroup = { id: string; title: string; sessionKey: SessionKey }
 
-const waitsInTerminal = ({ ask }: ScopedAskRow): boolean => ask.kind === 'permission' || ask.kind === 'dialog'
-
-/** The line under an ask's title: that only its terminal can answer it, or the work it holds up. */
-const sourceOf = (row: ScopedAskRow): string | null =>
-  waitsInTerminal(row) ? SESSION_CARD_COPY.waitsInItsTerminal : holdsUpLineOf(row.ask.holdsUp)
-
 function askBlock(row: ScopedAskRow, group: NextGroup, o: PageRows): Block {
   if (row.settled) return scopedSettledBlock(row, row.settled, o)
   const entry = o.lookup(row.sessionKey)
   addReplyTarget(o.replyTargets, row, entry)
+  const heldUp = holdsUpLineOf(row.ask.holdsUp)
 
   return askRowBlock(row, {
     ui: o.ui,
@@ -62,9 +57,9 @@ function askBlock(row: ScopedAskRow, group: NextGroup, o: PageRows): Block {
     actions: o.actions,
     entry,
     age: o.clock.ageOf(row.ask.at),
-    card: { source: sourceOf(row), isOwn: false, isPlainSource: true },
+    card: { source: heldUp, isOwn: false, isPlainSource: true },
     opens: row.sessionKey,
-    context: holdsUpLineOf(row.ask.holdsUp) === null ? row.goal : null,
+    context: heldUp === null ? row.goal : null,
     group,
   })
 }

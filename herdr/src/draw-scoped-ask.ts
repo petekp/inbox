@@ -17,7 +17,7 @@ import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { stopResumeLine } from '../../core/view/scoped-resume'
 import { answerLines, resultsLine, sideBySideOf } from './answer-lines'
 import type { BodyLine, Field, RowBlock, TreeStroke } from './blocks'
-import { button } from './blocks'
+import { button, commandLine } from './blocks'
 import { answerButtonId, fromLines, plannedButtons, rowPreconditions } from './draw-scoped-buttons'
 import type { ScopedActionTarget } from './draw-scoped'
 import { besideUnsent, resultLine, type RowLine } from './out'
@@ -89,9 +89,9 @@ function stopLineOf(row: ScopedAskRow): RowBlock['feedback'] {
 }
 
 /**
- * An ask's row as the Asks tab, the Status tree and All draw it: selecting it opens its context, its answers, each with
- * its note, the session it came from and its buttons, and pressing it again collapses it. `context` is that session's
- * goal, which the Status tree leaves to the session the row hangs under. A row in a card on All has `card`. Closed, it
+ * An ask's row as the Asks tab, the Status tree and All draw it: selecting it opens its command, its context, its
+ * answers, each with its note, the session it came from and its buttons, and pressing it again collapses it. `context`
+ * is that session's goal, which the Status tree leaves to the session the row hangs under. A row in a card on All has `card`. Closed, it
  * says where it came from under its title, in `source`. Open, it says so on its "From" line, unless the card names its
  * session (`isOwn`). A `source` that names no session (`isPlainSource`) stays under the title while the row is open.
  */
@@ -145,6 +145,7 @@ export function askRowBlock(
     : []
   const body: BodyLine[] = isOpen
     ? [
+        ...(row.ask.command ? [commandLine(row.ask.command)] : []),
         ...contextLine(o.context),
         ...contextLine(row.ask.context),
         ...(connector === 'results' ? [resultsLine(buttons)] : answerLines(answers)),

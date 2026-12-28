@@ -165,7 +165,7 @@ test('in a Herdr pane, a tool approval omp waits on leads the sidebar line until
   await call('tool_execution_start', { toolCallId: 'b1', toolName: 'bash', args: { command: 'npm test' } })
   await call('tool_approval_requested', { type: 'tool_approval_requested', toolCallId: 'b1', toolName: 'bash' })
   await settle()
-  expect(herdrReports().at(-1)?.tokens.inbox).toBe('Allow npm test?')
+  expect(herdrReports().at(-1)?.tokens.inbox).toBe('Allow omp to run npm test?')
   await call('tool_approval_resolved', { type: 'tool_approval_resolved', toolCallId: 'b1', approved: true })
   await settle()
   expect(herdrReports().at(-1)?.tokens.inbox).toBeNull()

@@ -22,6 +22,8 @@ export type SummaryAsk = {
   id: string
   kind: 'stop' | 'permission' | 'dialog' | 'question' | 'task'
   title: string
+  /** The command a permission is for, when the title does not quote it. Absent on other asks and from an older summary. */
+  command?: string
   context: string | null
   options: readonly string[]
   /** What each option does, by option, for those with a note. Absent when none has one, and from an older summary. */

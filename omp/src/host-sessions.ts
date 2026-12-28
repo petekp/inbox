@@ -21,6 +21,7 @@ import { asksBelowReads } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import type { Run } from '../../core/domain/gh'
 import { publishedSession, unpublishSession } from '../../core/remote/herdr-app'
+import { publishedDialog } from '../../core/remote/herdr-envelope'
 import { endTurn, turnEnded } from '../../core/runtime/session-turns'
 import { forkedFrom, hasLedger, isUnseen, needsCatchUp, statusChanged } from '../../core/runtime/session-status'
 import { sessionView } from '../../core/view/session-view'
@@ -166,7 +167,7 @@ export function sessionCalls(context: HostContext) {
                 projectFolder: memory.shownCwd?.(),
                 isFetchingPrs: prFetches.isFetching(id),
                 isNotTakingPresses: isNotTakingPresses(context.presses.herdrReadAt(), now),
-                ...(openDialog && { openDialog: openDialog.kind, openDialogText: openDialog.text }),
+                ...publishedDialog(openDialog),
                 version,
                 isNextBuild: deps.isNextBuild,
               },
@@ -216,7 +217,7 @@ export function sessionCalls(context: HostContext) {
         agent: OMP.agent,
         projectFolder: memory.shownCwd?.() ?? null,
         remoteActions: RESUMING_REMOTE_ACTIONS,
-        openDialog: dialog ? { kind: dialog.kind, text: dialog.text } : null,
+        openDialog: dialog ?? null,
         env: process.env,
       }
       const view = sessionView(s, now, deps.settleWindowMs)

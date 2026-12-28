@@ -654,7 +654,10 @@ export type Stop = {
 
 export type Dialog = {
   kind: 'permission' | 'question'
+  /** The question, or what a permission title says after "Allow": "Claude to edit README.md". */
   text: string
+  /** The command the permission is for, cut to what the row shows, when `text` describes it instead of quoting it. */
+  command?: string
   /** The tool call it is for, so it closes when that call ends. */
   key: string
 }

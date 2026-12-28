@@ -7,6 +7,7 @@ type FeedbackPlace = 'none' | 'above' | 'under'
 export type RowCase = {
   kind: RowKind
   isWide: boolean
+  command: boolean
   holdsUp: boolean
   context: boolean
   notes: boolean
@@ -36,7 +37,16 @@ const OPTIONAL: Record<RowKind, (keyof RowCase)[]> = {
   finding: ['file', 'typing'],
 }
 
-const OFF = { holdsUp: false, context: false, notes: false, reason: false, file: false, results: false, typing: false }
+const OFF = {
+  command: false,
+  holdsUp: false,
+  context: false,
+  notes: false,
+  reason: false,
+  file: false,
+  results: false,
+  typing: false,
+}
 
 export function rowCases(kinds: RowKind[] = ['question', 'task', 'finding']): RowCase[] {
   return kinds.flatMap(kind => {
@@ -51,11 +61,16 @@ export function rowCases(kinds: RowKind[] = ['question', 'task', 'finding']): Ro
   })
 }
 
+export const commandCases = (): RowCase[] =>
+  BOTH.flatMap(isWide =>
+    BOTH.map(context => ({ kind: 'task', isWide, ...OFF, command: true, context, feedback: 'none' }) as RowCase),
+  )
+
 export const caseName = (c: RowCase): string =>
   [
     c.kind,
     c.isWide ? 'wide' : 'narrow',
-    ...(['holdsUp', 'context', 'notes', 'reason', 'file', 'results', 'typing'] as const).filter(f => c[f]),
+    ...(['command', 'holdsUp', 'context', 'notes', 'reason', 'file', 'results', 'typing'] as const).filter(f => c[f]),
     c.feedback === 'none' ? null : `feedback ${c.feedback}`,
   ]
     .filter(Boolean)
@@ -79,6 +94,7 @@ export function caseRow(c: RowCase, base: RowView, now: number): RowView {
 
   return {
     ...base,
+    commandLine: c.command ? 'git push origin main' : null,
     holdsUpLine: c.holdsUp ? 'Holds up Pinch to dismiss' : null,
     contextLine: c.context ? 'Testers asked whether a glance they cleared should come back.' : null,
     detail: c.kind === 'finding' ? (base.detail ?? 'The retry loop never backs off.') : null,

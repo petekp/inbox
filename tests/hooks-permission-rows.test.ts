@@ -6,11 +6,11 @@ import { sidebarLines } from './hooks-helpers'
 
 const PUSH = { command: 'git push', description: 'Push main to origin' }
 
-const PUSH_ROW = 'Allow push main to origin?'
+const PUSH_ROW = 'Allow Claude to push main to origin?'
 
 const OTHER = { command: 'ls', description: 'List files' }
 
-const OTHER_ROW = 'Allow list files?'
+const OTHER_ROW = 'Allow Claude to list files?'
 
 function permissionCalls($: Engine) {
   return {
@@ -103,7 +103,7 @@ test('a dialog no noted call accounts for shows a row that names no call, and bu
   await calls.ask(null)
   await calls.dialog()
   await clock.settle()
-  expect(sidebarLines().at(-1)).toBe('Allow a tool call?')
+  expect(sidebarLines().at(-1)).toBe('Allow Claude to use a tool?')
   await calls.busy()
   await clock.settle()
   expect(sidebarLines().at(-1)).toBe('')
