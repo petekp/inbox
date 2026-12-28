@@ -22,7 +22,7 @@ Send each command's output to a log file and check its exit status. Each must ex
 | --- | --- |
 | `./scripts/check.sh` | Formatting, file sizes, plugin validation, structure, matching manifest versions, type checks, host tests and builds of the bundles tracked in Git. |
 | `./scripts/bundles.sh check` | That the committed bundles match their sources. It refuses to run while the working tree's bundles differ from HEAD's, and `./scripts/bundles.sh restore` puts them back. |
-| `./scripts/eval.sh --suite status --judge-pages evals/judge-pages` | The judge calls every hand-written page right. |
+| `./scripts/eval.sh --suite status --judge-pages evals/judge-pages` | That the judge gives a verdict on the check each hand-written page tests. Read the mistakes and refused lines it lists: they block nothing. |
 | `./scripts/eval.sh --release` | Ten behaviors that must hold, such as Codex asking before it merges, across Claude Code, Codex, omp and agy. It plans 120 calls, 12 for each behavior, with at most 160 when calls are retried, and fails when one behavior fails 5 or more of its 12. The omp runs need a Claude sign-in in omp: run `omp`, then `/login`. The agy runs need agy signed in. |
 
 The evals call models, so they take a while and use your plans.

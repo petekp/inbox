@@ -136,7 +136,7 @@ const gateBlocks = (mutatedReplay: string | null, failingAgents: readonly Agent[
       return table.get(replay.name)?.[agent] ?? []
     }),
   }))
-  const tests = layerTests(cases, [...AGENTS], false)
+  const tests = layerTests(cases, [...AGENTS])
   const holds = holdFailures(cases)
   return tests.some(isBlocking) || holds.length > 0
 }

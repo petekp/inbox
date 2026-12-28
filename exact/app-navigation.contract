@@ -50,13 +50,17 @@ members App
     scrollOwner = ""
     restoreRevision = restoreRevision + 1
     navigationRevision = navigationRevision + 1
+  derive isListReady = listReady and navigationLoaded and current(directory) and (wideWeb or inSessions)
   action keepListPlace
+    if isListReady
+      measureList()
+      navigationRevision = navigationRevision + 1
+  action measureList
     let port = frame(wideWeb ? "rail-list" : "sessions-list")
     let content = frame(wideWeb ? "rail-list-page" : "sessions-list-page")
     let isMeasured = not port.unavailable and not port.provisional and not content.unavailable and not content.provisional
-    if isMeasured and listReady and navigationLoaded and current(directory) and (wideWeb or inSessions)
+    if isMeasured and isListReady
       listTop = max(0, port.y - content.y)
-      navigationRevision = navigationRevision + 1
   action searchSessions(value: string)
     search = value
     listTop = 0
@@ -71,13 +75,13 @@ members App
     restoreRevision = restoreRevision + 1
     pickingSession = true
   action closeSessions
-    keepListPlace()
+    measureList()
     pickingSession = false
     navigationRevision = navigationRevision + 1
   action toggleSessions
-    keepListPlace()
     keepPlace(places)
     if inSessions
+      measureList()
       pickingSession = false
     else
       helpShown = false
@@ -87,20 +91,18 @@ members App
       restoreRevision = restoreRevision + 1
       pickingSession = true
   action pick(tab: string)
-    keepListPlace()
+    measureList()
     helpShown = false
     revealId = ""
-    if not wideWeb
-      listRestore = listTop
-    scrollOwner = ""
     restoreRevision = restoreRevision + 1
-    if tab == "sessions" or selectedSession == ""
+    if selectedSession == ""
       keepPlace(places)
       pickingSession = true
     else
       pickingSession = false
       keepPlace(places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=tab)]))
       nav = replace(select(nav, tab), sessionPath(tab, selectedSession))
+    scrollOwner = ""
   action toggle(id: string, captured: string)
     foldError = ""
     interaction = interaction + 1
@@ -120,7 +122,7 @@ members App
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, folds=activePlace.folds.includes(id) ? activePlace.folds.filter(x => x != id) : activePlace.folds.concat([id]))])
     navigationRevision = navigationRevision + 1
   action selectSession(id: string)
-    keepListPlace()
+    measureList()
     helpShown = false
     revealId = ""
     pickingSession = false

@@ -6,7 +6,7 @@
   "page": {
     "now": 1793102400000,
     "overview": {
-      "head": { "title": "Fly.io move", "description": "Porting the billing job, then switching DNS" },
+      "head": { "title": "Fly.io move", "description": "Porting the nightly billing job to Fly" },
       "subjects": [
         {
           "id": "workers",

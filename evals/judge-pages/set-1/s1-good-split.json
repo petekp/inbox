@@ -8,7 +8,7 @@
     "overview": {
       "head": {
         "title": "Ridgeline 3.2",
-        "description": "Fixing the resume crash, then submitting 3.2"
+        "description": "Writing the fix for recordings lost on resume"
       },
       "subjects": [
         {

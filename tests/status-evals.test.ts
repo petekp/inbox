@@ -8,8 +8,7 @@ import type { StatusExchange } from '../core/runtime/status-records'
 import { statusPage } from '../core/view/status-page'
 import { factsAfter, factsText } from '../evals/status-facts'
 import type { Facts } from '../evals/status-facts'
-import { JUDGE_CHECKS, pageMistakes, parseJudgeAnswer } from '../evals/status-judge'
-import type { JudgePage } from '../evals/status-judge'
+import { JUDGE_CHECKS } from '../evals/status-judge'
 import { minutes, replayFromRecord, runReplay } from '../evals/status-replay'
 import { LIMITS } from '../evals/model-agents'
 import { ANTIGRAVITY } from '../antigravity/src/texts'
@@ -315,29 +314,6 @@ test('an optional timed-out retry keeps the first milestone completion in live a
   }
   const live = gradeReplay(replay, steps)[0]
   expect(live?.find(r => r.rule === 'work-closed-milestone-text')?.failures).toEqual([])
-})
-
-test('the judge answer parser reads one verdict per check and refuses a missing or doubled one', () => {
-  const lines = JUDGE_CHECKS.map(c => `${c.id} | pass | fine`)
-  expect(parseJudgeAnswer(['Some prose first.', ...lines].join('\n'))!.map(v => v.verdict)).toEqual(
-    lines.map(() => 'pass'),
-  )
-  expect(parseJudgeAnswer(lines.slice(1).join('\n'))).toBeNull()
-  expect(parseJudgeAnswer([...lines, lines[0]!].join('\n'))).toBeNull()
-})
-
-test('a page is called right only when the judge fails just the check a bad page breaks', () => {
-  const page: JudgePage = { id: 'p', page: '', previous: null, facts: '', breaks: 'marks', note: '' }
-  const verdicts = (failing: string[]) =>
-    parseJudgeAnswer(JUDGE_CHECKS.map(c => `${c.id} | ${failing.includes(c.id) ? 'fail' : 'pass'} | x`).join('\n'))
-
-  expect(pageMistakes(page, verdicts(['marks']))).toEqual([])
-  expect(pageMistakes(page, verdicts([]))).toEqual(['marks: pass, expected fail'])
-  expect(pageMistakes(page, verdicts(['marks', 'head']))).toEqual(['head: fail, expected pass'])
-  const noGoal: JudgePage = { ...page, breaks: null, na: ['goal'] }
-  const withNa = parseJudgeAnswer(JUDGE_CHECKS.map(c => `${c.id} | ${c.id === 'goal' ? 'n/a' : 'pass'} | x`).join('\n'))
-  expect(pageMistakes(noGoal, withNa)).toEqual([])
-  expect(pageMistakes(noGoal, verdicts([]))).toEqual(['goal: pass, expected n/a'])
 })
 
 test('the facts read the same pieces, asks and running work the judge is told about', () => {

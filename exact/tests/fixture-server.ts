@@ -41,6 +41,7 @@ export async function startFixture(
     longAges?: boolean
     sharedTab?: boolean
     privateEntrance?: { origin: string; user: string }
+    dist?: string
   } = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), 'inbox-client-fixture-'))
@@ -64,7 +65,7 @@ export async function startFixture(
           INBOX_FIXTURE_ROOT: root,
           INBOX_EXPERIMENTAL_PROTOCOL: options.protocol ?? '2',
           INBOX_PORT: String(port),
-          INBOX_DIST: join(root, 'unused-dist'),
+          INBOX_DIST: options.dist ?? join(root, 'unused-dist'),
           ...(options.agent && { INBOX_FIXTURE_AGENT: options.agent }),
           ...(options.stopped && { INBOX_FIXTURE_STOPPED: '1' }),
           ...(options.openDialog && { INBOX_FIXTURE_OPEN_DIALOG: '1' }),
