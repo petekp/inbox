@@ -13138,17 +13138,16 @@ function stepChanges(o, absence, now) {
     return null;
   const then = absence.steps;
   const since = after.steps;
-  const names = new Map(o.milestones.map((m) => [m.id, m.name]));
-  const isAnyGone = Object.keys(then).some((id) => !(id in since)) || Object.keys(since).some((id) => !names.has(id));
+  const stepIds = new Set(o.milestones.map((m) => m.id));
+  const isAnyGone = Object.keys(then).some((id) => !(id in since)) || Object.keys(since).some((id) => !stepIds.has(id));
   if (isAnyGone)
     return null;
-  const namesWhere = (test) => Object.entries(since).flatMap(([id, is]) => test(then[id], is) ? [names.get(id) ?? ""] : []);
+  const stepsWhere = (test) => o.milestones.filter((m) => (m.id in since) && test(then[m.id], since[m.id]));
   return {
-    finished: namesWhere((was, is) => was === "open" && is === "done"),
-    dropped: namesWhere((was, is) => was === "open" && is === "dropped"),
-    added: namesWhere((was, is) => was === undefined && is === "open"),
-    reopened: namesWhere((was, is) => was !== undefined && was !== "open" && is === "open"),
-    addedAndFinished: namesWhere((was, is) => was === undefined && is === "done")
+    finished: stepsWhere((was, is) => was !== "done" && is === "done"),
+    dropped: stepsWhere((was, is) => was !== "dropped" && is === "dropped"),
+    added: stepsWhere((was, is) => was === undefined && is === "open"),
+    reopened: stepsWhere((was, is) => was !== undefined && was !== "open" && is === "open")
   };
 }
 
@@ -13173,43 +13172,50 @@ function momentText(at, now) {
 
 // ../core/view/steps-note.ts
 var NOTE_ID = "since-you-left";
-var WHAT_CHANGED_TEXT = "What changed";
+var CHANGE_WORD_GAP = "\xA0\xA0";
 var isNoteOpen = (note, isUnfolded) => note.isOpenAtFirst !== isUnfolded(note.foldId);
-function stepsNote(o, absence, now) {
+var movedAt = (x) => x.status === "dropped" ? x.changedAt : x.closedAt ?? x.changedAt;
+var newestFirst = (all) => [...all].sort((x, y) => movedAt(y) - movedAt(x));
+function stepsNote(o, absence, now, stepMarks) {
   const until = absence.read?.at ?? now;
-  const isInAbsence = (at) => at !== null && at > absence.at && at <= until;
+  const isInAbsence = (at) => at > absence.at && at <= until;
   const milestones = o.goal && !o.goal.isAwaitingMilestones ? o.milestones : [];
-  const openStepIds = new Set(milestones.filter(isOpen).map((m) => m.id));
-  const stepIds = new Set(milestones.map((m) => m.id));
-  const closedAs = (status) => milestones.filter((m) => m.status === status && isInAbsence(m.closedAt)).map((m) => m.name);
+  const closedAs = (all, status) => all.filter((x) => x.status === status && isInAbsence(movedAt(x)));
   const steps = stepChanges(o, absence, now) ?? {
-    finished: closedAs("done"),
-    dropped: closedAs("dropped"),
+    finished: closedAs(milestones, "done"),
+    dropped: closedAs(milestones, "dropped"),
     added: [],
-    reopened: [],
-    addedAndFinished: []
+    reopened: []
   };
-  const finishedWork = o.subjects.filter((x) => x.into === null && x.status === "done" && isInAbsence(x.closedAt));
-  const towardSteps = finishedWork.filter((x) => openStepIds.has(o.serves[x.id] ?? "")).map((x) => x.name);
-  const outside = finishedWork.filter((x) => !stepIds.has(o.serves[x.id] ?? "")).map((x) => x.name);
-  const lists = [
-    ["Finished", steps.finished],
-    ["Dropped", steps.dropped],
-    ["Added", steps.added],
-    ["Added and finished", steps.addedAndFinished],
-    ["Opened again", steps.reopened],
-    ["Finished for a step still open", towardSteps],
-    [o.goal === null ? "Finished" : "Finished outside the goal", outside]
+  const closedSteps = [...steps.finished, ...steps.dropped];
+  const listedSteps = [...closedSteps, ...steps.added, ...steps.reopened];
+  const work = o.subjects.filter((x) => {
+    const isSaidByStep = closedSteps.some((m) => m.id === o.serves[x.id]) || listedSteps.some((m) => isNamedLikeStep(m, x));
+    return x.into === null && !isSaidByStep;
+  });
+  const lineOf = ({ id, name }, { mark, tone }, word) => ({
+    id,
+    mark,
+    tone,
+    name,
+    word
+  });
+  const openMarkOf = (m) => stepMarks.get(m.id) ?? SUBJECT_MARKS.queued;
+  const added = [...steps.added].sort((x, y) => idNumber(y.id) - idNumber(x.id));
+  const changes = [
+    ...newestFirst([...steps.finished, ...closedAs(work, "done")]).map((x) => lineOf(x, SUBJECT_MARKS.done, null)),
+    ...newestFirst([...steps.dropped, ...closedAs(work, "dropped")]).map((x) => lineOf(x, SUBJECT_MARKS.dropped, "dropped")),
+    ...added.map((m) => lineOf(m, openMarkOf(m), "added")),
+    ...newestFirst(steps.reopened).map((m) => lineOf(m, openMarkOf(m), "reopened"))
   ];
-  const sentences = lists.flatMap(([label, names]) => names.length > 0 ? [`${label}: ${namedList(names)}.`] : []);
-  if (sentences.length === 0)
+  if (changes.length === 0)
     return null;
   return {
     id: NOTE_ID,
     title: `Since ${momentText(absence.at, now)}`,
     isOpenAtFirst: absence.read === null,
     foldId: `${NOTE_ID} ${absence.at} ${absence.read === null ? "new" : "read"}`,
-    changed: sentences.join(" ")
+    changes
   };
 }
 
@@ -13625,7 +13631,7 @@ function stepsPage(s, now, targets, sync, team = null) {
       openDialog: sync.openDialog
     }),
     stop,
-    note: absence && saved ? stepsNote(saved, absence, now) : null,
+    note: absence && saved ? stepsNote(saved, absence, now, new Map(steps.map((x) => [x.id, x]))) : null,
     steps,
     done: isGoalOpen ? doneFold(finished) : null,
     needsYou: asks.length + blocked.length === 0 ? null : { text: isGoalOpen ? "Also needs you" : "Needs you", asks, rows: blocked },
@@ -16574,6 +16580,22 @@ function stalledName(name, stall, room, namePaint, s) {
     ...stallLines.map((l) => s.dim(plain(l)))
   ];
 }
+function changeLines({ mark, tone, name, word }, d) {
+  const { width, now, style: s } = d;
+  const room = pageRoom(PAGE_MARK_AT, width);
+  const tail = word === null ? "" : `${GLUE.repeat(CHANGE_WORD_GAP.length)}${word}`;
+  const lastWord = name.slice(name.lastIndexOf(" ") + 1);
+  const isWordOnOwnLine = word !== null && cellWidth(`${lastWord}${tail}`) > room;
+  const nameLines = wrapText(isWordOnOwnLine ? name : `${name}${tail}`, room).map((l) => {
+    const isWordHere = tail !== "" && l.endsWith(tail);
+    return isWordHere ? l.slice(0, -tail.length) + s.dim(tail.replaceAll(GLUE, " ")) : l.replaceAll(GLUE, " ");
+  });
+  const [first = "", ...rest] = isWordOnOwnLine ? [...nameLines, s.dim(word)] : nameLines;
+  return [
+    `${" ".repeat(PAGE_MARK_AT)}${paintMark({ mark, tone, isRunning: false }, now, s)} ${first}`,
+    ...rest.map((l) => " ".repeat(PAGE_TEXT_AT) + l)
+  ];
+}
 var markAt = (depth) => PAGE_MARK_AT + (PAGE_TEXT_AT - PAGE_MARK_AT) * depth;
 var childAt = (subjectDepth, d) => markAt(subjectDepth) + d.step;
 function withTree(lines, at, first, rest, s) {
@@ -16802,12 +16824,8 @@ function continueFailure(screen, ui, stop) {
 }
 function noteEntry(note, isOpen) {
   return entry(note.id, (d, isSelected) => {
-    const { width, style: s } = d;
     const title = foldLine(d, note.title, { isOpen, isSelected, at: PAGE_MARK_AT, paint: (t) => t });
-    const body = isOpen ? [
-      ...indented(WHAT_CHANGED_TEXT, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim),
-      ...indented(note.changed, PAGE_MARK_AT, width, Infinity, (t) => t)
-    ] : [];
+    const body = isOpen ? note.changes.flatMap((c) => changeLines(c, d)) : [];
     return [...title, ...body];
   });
 }

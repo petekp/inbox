@@ -2,7 +2,7 @@ import type { SessionView } from '../../core/view/session-view'
 import { goalNotes } from '../../core/view/status-goal-page'
 import { looseAskKeys } from '../../core/view/steps-keys'
 import type { StatusRow } from '../../core/view/status-page'
-import { isNoteOpen, WHAT_CHANGED_TEXT } from '../../core/view/steps-note'
+import { isNoteOpen } from '../../core/view/steps-note'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
 import { deliveryLabel } from '../../core/view/rows'
@@ -52,7 +52,9 @@ function summaryBlocks(page: StepsPage, isGoalMet: boolean, ui: StepsUi): Block[
       title: note.title,
       isOpen,
       toggle: button(`${note.id} toggle`, note.title, 'quiet', { is: 'view', change: { toggleFold: note.foldId } }),
-      parts: isOpen ? [{ label: WHAT_CHANGED_TEXT, text: note.changed }] : [],
+      changes: isOpen
+        ? note.changes.map(({ id, mark, tone, name, word }) => ({ id, mark: markOf(mark, tone, false), name, word }))
+        : [],
     })
   }
 

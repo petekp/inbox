@@ -198,7 +198,7 @@ describe('sessions other builds saved', () => {
     expect(openTurn(old.presence)).toBeNull()
     expect(lostTurn(cutOffTurn(old, T0 + 1, true).presence)).toBeNull()
     const page = stepsAt(old, T0 + AWAY_MS)
-    expect(page.note?.changed).toBe('Finished: Fix sync.')
+    expect(page.note?.changes.map(c => c.name)).toEqual(['Fix sync'])
   })
 
   test('one an older build went on with drops the stop once that build started or ended a turn', () => {

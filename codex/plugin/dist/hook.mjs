@@ -2070,7 +2070,7 @@ function childOf(saved) {
   const c = saved;
   const kind = CHILD_KINDS.find((k) => k === c?.kind);
   const startedAt = time2(c?.startedAt);
-  const movedAt = time2(c?.movedAt);
+  const movedAt2 = time2(c?.movedAt);
   if (!c || typeof c.id !== "string" || typeof c.ref !== "string" || !kind || startedAt === null) return null;
   return {
     id: c.id,
@@ -2083,7 +2083,7 @@ function childOf(saved) {
     lastActivityAt: time2(c.lastActivityAt),
     delegateState: DELEGATE_STATES.find((state) => state === c.delegateState) ?? null,
     ...typeof c.summary === "string" && c.summary.trim() ? { summary: c.summary } : {},
-    ...movedAt === null ? {} : { movedAt }
+    ...movedAt2 === null ? {} : { movedAt: movedAt2 }
   };
 }
 var OLD_STATUS = {
@@ -5915,11 +5915,11 @@ function finishedFold(args) {
     const milestone = o.milestones.find((m) => m.id === row.id);
     return milestone ? [{ row, milestone }] : [];
   });
-  const newestFirst = saved.sort(
+  const newestFirst2 = saved.sort(
     (x, y) => (y.milestone.closedAt ?? y.milestone.changedAt) - (x.milestone.closedAt ?? x.milestone.changedAt)
   );
   const sharing = /* @__PURE__ */ new Set();
-  const milestoneRows = newestFirst.flatMap(({ row, milestone }) => {
+  const milestoneRows = newestFirst2.flatMap(({ row, milestone }) => {
     const alike = subjectInPlaceOf(o, milestone, items);
     const isAlikeUnseen = work.some((w) => w.kind === "subject" && w.subject.id === alike?.id);
     if (alike && isAlikeUnseen) {
@@ -6144,16 +6144,15 @@ function stepChanges(o, absence, now) {
   if (!isSameGoal || absence.steps === null || after.steps === null) return null;
   const then = absence.steps;
   const since = after.steps;
-  const names = new Map(o.milestones.map((m) => [m.id, m.name]));
-  const isAnyGone = Object.keys(then).some((id) => !(id in since)) || Object.keys(since).some((id) => !names.has(id));
+  const stepIds = new Set(o.milestones.map((m) => m.id));
+  const isAnyGone = Object.keys(then).some((id) => !(id in since)) || Object.keys(since).some((id) => !stepIds.has(id));
   if (isAnyGone) return null;
-  const namesWhere = (test) => Object.entries(since).flatMap(([id, is]) => test(then[id], is) ? [names.get(id) ?? ""] : []);
+  const stepsWhere = (test) => o.milestones.filter((m) => m.id in since && test(then[m.id], since[m.id]));
   return {
-    finished: namesWhere((was, is) => was === "open" && is === "done"),
-    dropped: namesWhere((was, is) => was === "open" && is === "dropped"),
-    added: namesWhere((was, is) => was === void 0 && is === "open"),
-    reopened: namesWhere((was, is) => was !== void 0 && was !== "open" && is === "open"),
-    addedAndFinished: namesWhere((was, is) => was === void 0 && is === "done")
+    finished: stepsWhere((was, is) => was !== "done" && is === "done"),
+    dropped: stepsWhere((was, is) => was !== "dropped" && is === "dropped"),
+    added: stepsWhere((was, is) => was === void 0 && is === "open"),
+    reopened: stepsWhere((was, is) => was !== void 0 && was !== "open" && is === "open")
   };
 }
 
@@ -6175,40 +6174,49 @@ function momentText(at2, now) {
 
 // ../core/view/steps-note.ts
 var NOTE_ID = "since-you-left";
-function stepsNote(o, absence, now) {
+var movedAt = (x) => x.status === "dropped" ? x.changedAt : x.closedAt ?? x.changedAt;
+var newestFirst = (all) => [...all].sort((x, y) => movedAt(y) - movedAt(x));
+function stepsNote(o, absence, now, stepMarks) {
   const until = absence.read?.at ?? now;
-  const isInAbsence = (at2) => at2 !== null && at2 > absence.at && at2 <= until;
+  const isInAbsence = (at2) => at2 > absence.at && at2 <= until;
   const milestones = o.goal && !o.goal.isAwaitingMilestones ? o.milestones : [];
-  const openStepIds = new Set(milestones.filter(isOpen).map((m) => m.id));
-  const stepIds = new Set(milestones.map((m) => m.id));
-  const closedAs = (status) => milestones.filter((m) => m.status === status && isInAbsence(m.closedAt)).map((m) => m.name);
+  const closedAs = (all, status) => all.filter((x) => x.status === status && isInAbsence(movedAt(x)));
   const steps2 = stepChanges(o, absence, now) ?? {
-    finished: closedAs("done"),
-    dropped: closedAs("dropped"),
+    finished: closedAs(milestones, "done"),
+    dropped: closedAs(milestones, "dropped"),
     added: [],
-    reopened: [],
-    addedAndFinished: []
+    reopened: []
   };
-  const finishedWork = o.subjects.filter((x) => x.into === null && x.status === "done" && isInAbsence(x.closedAt));
-  const towardSteps = finishedWork.filter((x) => openStepIds.has(o.serves[x.id] ?? "")).map((x) => x.name);
-  const outside = finishedWork.filter((x) => !stepIds.has(o.serves[x.id] ?? "")).map((x) => x.name);
-  const lists = [
-    ["Finished", steps2.finished],
-    ["Dropped", steps2.dropped],
-    ["Added", steps2.added],
-    ["Added and finished", steps2.addedAndFinished],
-    ["Opened again", steps2.reopened],
-    ["Finished for a step still open", towardSteps],
-    [o.goal === null ? "Finished" : "Finished outside the goal", outside]
+  const closedSteps = [...steps2.finished, ...steps2.dropped];
+  const listedSteps = [...closedSteps, ...steps2.added, ...steps2.reopened];
+  const work = o.subjects.filter((x) => {
+    const isSaidByStep = closedSteps.some((m) => m.id === o.serves[x.id]) || listedSteps.some((m) => isNamedLikeStep(m, x));
+    return x.into === null && !isSaidByStep;
+  });
+  const lineOf = ({ id, name }, { mark, tone }, word) => ({
+    id,
+    mark,
+    tone,
+    name,
+    word
+  });
+  const openMarkOf = (m) => stepMarks.get(m.id) ?? SUBJECT_MARKS.queued;
+  const added = [...steps2.added].sort((x, y) => idNumber(y.id) - idNumber(x.id));
+  const changes = [
+    ...newestFirst([...steps2.finished, ...closedAs(work, "done")]).map((x) => lineOf(x, SUBJECT_MARKS.done, null)),
+    ...newestFirst([...steps2.dropped, ...closedAs(work, "dropped")]).map(
+      (x) => lineOf(x, SUBJECT_MARKS.dropped, "dropped")
+    ),
+    ...added.map((m) => lineOf(m, openMarkOf(m), "added")),
+    ...newestFirst(steps2.reopened).map((m) => lineOf(m, openMarkOf(m), "reopened"))
   ];
-  const sentences = lists.flatMap(([label, names]) => names.length > 0 ? [`${label}: ${namedList(names)}.`] : []);
-  if (sentences.length === 0) return null;
+  if (changes.length === 0) return null;
   return {
     id: NOTE_ID,
     title: `Since ${momentText(absence.at, now)}`,
     isOpenAtFirst: absence.read === null,
     foldId: `${NOTE_ID} ${absence.at} ${absence.read === null ? "new" : "read"}`,
-    changed: sentences.join(" ")
+    changes
   };
 }
 
@@ -6616,7 +6624,7 @@ function stepsPage(s, now, targets, sync, team = null) {
       openDialog: sync.openDialog
     }),
     stop,
-    note: absence && saved ? stepsNote(saved, absence, now) : null,
+    note: absence && saved ? stepsNote(saved, absence, now, new Map(steps2.map((x) => [x.id, x]))) : null,
     steps: steps2,
     done: isGoalOpen ? doneFold(finished) : null,
     needsYou: asks.length + blocked2.length === 0 ? null : { text: isGoalOpen ? "Also needs you" : "Needs you", asks, rows: blocked2 },

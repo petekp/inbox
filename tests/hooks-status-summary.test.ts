@@ -6,7 +6,6 @@ import { test } from './test-with-timeout'
 import { SESSION_VERSION } from '../core/domain/session-version'
 import { demoSession } from '../core/view/demo'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../core/view/steps-summary'
-import { WHAT_CHANGED_TEXT } from '../core/view/steps-note'
 import type { FoldProps } from '../hooks/pane/fold-client'
 import { w, world } from './hooks-world'
 import { failTurn, PANE } from './hooks-helpers'
@@ -78,7 +77,7 @@ for (const look of ['terminal', 'desktop'] as const)
   test(`in the ${look} look, the note of what changed while the person was away starts open, and its title shuts it and opens it again`, async ($, on) => {
     const { clock, pane } = await statusOf($, on, look, awaySession())
     const key = await noteKeyOf(pane)
-    const isOpen = async () => (await pane.find({ text: new RegExp(`^${WHAT_CHANGED_TEXT}$`) })) !== undefined
+    const isOpen = async () => (await pane.find({ key: 'status-note-m1' })) !== undefined
     const pressTitle = async () => {
       if (look === 'terminal') await pane.press({ key })
       else {

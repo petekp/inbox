@@ -112,12 +112,18 @@ shape StatusStop
   note: string
   isFailure: bool
 
+shape SinceChange
+  id: string
+  mark: string
+  color: string
+  name: string
+  word: string
+
 shape StatusSince
   title: string
   isOpen: bool
-  label: string
-  text: string
   fold: string
+  changes: SinceChange[]
 
 shape StatusLine
   seen: string[]
