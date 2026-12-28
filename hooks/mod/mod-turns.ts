@@ -50,13 +50,17 @@ export async function setStop(m: Mod, stop: Stop | null) {
   void m.publishStatus()
 }
 
-/** Sets the stop from the error text the transcript ends on. */
-async function setStopFromLastReply(m: Mod) {
+/**
+ * Gives the stop of the turn that ended at `at` its cause, from the error text the transcript ends on. The next turn can
+ * start while the transcript is read, and its start clears the stop, so a stop that is gone or another turn's stays.
+ */
+async function setStopFromLastReply(m: Mod, at: number) {
   const owner = currentOwner()
   const last = (await m.conversation.messages().catch(() => [])).at(-1)
+  if (!isCurrent(owner)) return
   const message = last?.role === 'assistant' ? last.text : ''
-  const at = await m.clock.now()
-  if (isCurrent(owner)) await setStop(m, withApiError({ ...stopOfMessage(message), at }))
+  await m.commit(owner, s => (s.stop?.at === at ? { ...s, stop: withApiError({ ...stopOfMessage(message), at }) } : s))
+  void m.publishStatus()
 }
 
 /**
@@ -121,7 +125,7 @@ export async function noteTurnEnd(m: Mod, e: TurnCompleteEvent) {
   if (mod.isOn) await m.commit(owner, s => withTurnOver(s, endedAt, e))
   await closeDialogs(m, null)
   if (!mod.isOn || !isCurrent(owner)) return
-  if (e.reason === 'error') await setStopFromLastReply(m)
+  if (e.reason === 'error') await setStopFromLastReply(m, endedAt)
   const [listed, inHerdr, place] = await Promise.all([
     m.conversation.agents().catch(() => null),
     m.atoms.session.read().then(s => delegatesAsked(m.herdr, upgradeSession(s).ledger.overview)),
