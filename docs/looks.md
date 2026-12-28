@@ -17,7 +17,7 @@ A type-only import may name a type from any layer, since it loads no code. Code 
 
 List each source file in a `docs/looks/files-*.md` table. Put a file split out of another next to that file's row.
 
-The structure check requires entries for TypeScript and HTML in `core/`, `hooks/`, `hooks/mod/`, `hooks/pane/`, `node-host/`, `codex/src/`, `omp/src/`, `herdr/src/`, `exact/` and `exact/bridge/`. It walks subfolders only under `core/` and skips type declarations. It reads the [agy file map](looks/files-antigravity.md) but does not check for missing agy files.
+The structure check requires entries for TypeScript and HTML in `core/`, `hooks/`, `hooks/mod/`, `hooks/pane/`, `node-host/`, `codex/src/`, `omp/src/`, `herdr/src/`, `antigravity/src/`, `exact/` and `exact/bridge/`. It walks subfolders only under `core/` and skips type declarations.
 
 - [Shared modules](looks/files-shared.md)
 - [Shared modules for the ledger](looks/files-shared-ledger.md)

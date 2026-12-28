@@ -118,7 +118,9 @@ export async function snapshotArtifact(
       try {
         new TextDecoder('utf-8', { fatal: true }).decode(bytes)
         text = true
-      } catch {}
+      } catch {
+        /* Invalid UTF-8 bytes are served as binary rather than text. */
+      }
     }
     snapshots.set(id, { bytes, name, text, comparison: comparison !== null, expires: performance.now() + TTL })
     setTimeout(() => snapshots.delete(id), TTL).unref()

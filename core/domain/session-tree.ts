@@ -1,3 +1,5 @@
+import { drawableText } from './text'
+
 /** Globally unique session identifier across hosts and providers. */
 export type SessionKey = string
 
@@ -219,7 +221,7 @@ export function sessionModeOf(tree: SessionTree, sessionKey: SessionKey | null):
 
 function cleanDisplayCandidate(raw: string | null | undefined): string {
   if (!raw) return ''
-  let text = raw.replace(LEADING_STATUS_GLYPHS, '').replace(/\s+/g, ' ').trim()
+  let text = drawableText(raw).replace(LEADING_STATUS_GLYPHS, '').replace(/\s+/g, ' ').trim()
   const withoutAgent = text.replace(TRAILING_AGENT_SUFFIX, '').trim()
   if (withoutAgent) text = withoutAgent
   const withoutCoordSession = text.replace(TRAILING_COORD_SESSION, '').trim()
@@ -247,14 +249,15 @@ function explicitTabCandidate(
   where: string | null | undefined,
   programName: string | null | undefined,
 ): string {
-  const direct = tabName === undefined ? undefined : (tabName?.trim() ?? '')
-  const candidate =
-    direct !== undefined ? direct : where?.includes(' / ') ? where.split(' / ').slice(1).join(' / ').trim() : ''
-  if (!candidate || /^\d+$/.test(candidate)) return ''
-  const lower = candidate.toLowerCase()
+  const direct = tabName === undefined ? undefined : (tabName ?? '')
+  const raw = direct !== undefined ? direct : where?.includes(' / ') ? where.split(' / ').slice(1).join(' / ') : ''
+  const cleaned = cleanDisplayCandidate(raw)
+  if (!cleaned || /^\d+$/.test(cleaned)) return ''
+  const lower = cleaned.toLowerCase()
   if (GENERIC_TAB_NAMES.has(lower)) return ''
-  if (programName && lower === programName.trim().toLowerCase()) return ''
-  return cleanDisplayCandidate(candidate)
+  const cleanProgram = programName ? drawableText(programName).trim().toLowerCase() : ''
+  if (cleanProgram && lower === cleanProgram) return ''
+  return cleaned
 }
 
 /** Cleans terminal status glyphs and redundant agent/session suffixes for display. */
@@ -305,7 +308,9 @@ export function herdrSessionTitle(opts: {
     const tab = explicitTabCandidate(opts.tabName, opts.where, opts.programName)
     if (tab) return tab
   }
-  return sessionDisplayName(opts.title || opts.name, opts.fallback)
+  const title = cleanDisplayCandidate(opts.title)
+  if (title) return title
+  return sessionDisplayName(opts.name, opts.fallback)
 }
 
 /** Normalizes explicit role labels (`meta-coordinator` maps to `coordinator`). */

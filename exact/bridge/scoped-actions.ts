@@ -281,7 +281,7 @@ export function askRowToInboxRow(
     markColor: toneColor(tone),
     waiting: true,
     running: false,
-  } as unknown as ScopedRow
+  }
 }
 
 export function findingRowToInboxRow(
@@ -362,7 +362,7 @@ export function findingRowToInboxRow(
     markColor: toneColor(groupInfo.tone),
     waiting: true,
     running: false,
-  } as unknown as ScopedRow
+  }
 }
 
 export function projectScopedPrs(

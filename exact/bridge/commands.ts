@@ -9,7 +9,7 @@ import {
   localCatalogId,
   reconcileLocalPressReceipt,
 } from './local-sessions'
-import { resolveScopedAction } from './scoped-view'
+import { resolveScopedAction } from './scoped-actions'
 import { forgetResumeFailure, publishResumeAll, resolveResumeAll } from './resume-all'
 import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'

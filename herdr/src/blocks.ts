@@ -112,7 +112,6 @@ export const sessionButtons = (id: string, key: SessionButton | null): Button[] 
 /** The field a row or the goal draws while the person types in it, with its Send or Save, and Cancel or Discard. */
 export type Field = { rowId: string; buttons: Button[] }
 
-/** A line under a row's title. */
 /** `text`'s words when its inline Markdown styles some of it. Plain text keeps the line that breaks between its dots. */
 export function spansOf(text: string): { words?: StyledWord[] } {
   const spans = drawnSpans(text)

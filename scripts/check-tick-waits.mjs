@@ -18,15 +18,20 @@
 //
 // Usage: node scripts/check-tick-waits.mjs
 
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const ROOT = process.argv[2] ?? join(dirname(fileURLToPath(import.meta.url)), '..')
 
 const SCOPES = [
   { dir: 'codex/tests', isHostTest: /server-fixtures|makeServer/, settled: "the server's settled()" },
   { dir: 'omp/tests', isHostTest: /host-harness/, settled: 'settle() in omp/tests/host-harness.ts' },
+  {
+    dir: 'antigravity/tests',
+    isHostTest: /desktop-world|makeDesktopServer|makeServer|handleHook/,
+    settled: 'the server/harness settle or poll helper',
+  },
 ]
 
 /** Waits that are not about the host's background work. Each names its file, the text of the line, and why. */
@@ -85,6 +90,27 @@ const ALLOWED = [
     file: 'omp/tests/host-inbox-calls.spec.ts',
     text: 'await new Promise(resolve => setTimeout(resolve, 10))',
     why: 'polls for a Status call, a ledger call or saved state, where a test holds a Status call open with w.statusHold or settle() does not cover the work. A trial with settle() timed out after 5 s in the two tests that wait here',
+  },
+  {
+    file: 'antigravity/tests/reload.spec.ts',
+    text: 'while (!s.server.isIdle() && performance.now() < startupDeadline) await Bun.sleep(5)',
+    exact: true,
+    count: 1,
+    why: 'polls until s.server.isIdle() on startup; makeDesktopServer exposes isIdle() rather than a settled() promise',
+  },
+  {
+    file: 'antigravity/tests/server.spec.ts',
+    text: 'await new Promise(resolve => setTimeout(resolve, 5))',
+    exact: true,
+    count: 1,
+    why: 'eventually() helper polling for async server side effects outside a settled() promise',
+  },
+  {
+    file: 'antigravity/tests/side-pane.spec.ts',
+    text: 'await settled()',
+    exact: true,
+    count: 2,
+    why: 'flushes pending promises between simulated fake-clock steps in side-pane tests',
   },
 ]
 
@@ -146,16 +172,28 @@ function hitsIn(lines) {
 }
 
 const failures = []
-const matchedAllowed = new Set()
+const matchedCounts = new Map()
 for (const { dir, isHostTest, settled } of SCOPES) {
-  for (const name of readdirSync(join(ROOT, dir)).filter(n => n.endsWith('.ts'))) {
-    const text = readFileSync(join(ROOT, dir, name), 'utf8')
+  const scopeDir = join(ROOT, dir)
+  if (!existsSync(scopeDir)) continue
+  for (const name of readdirSync(scopeDir).filter(n => n.endsWith('.ts'))) {
+    const text = readFileSync(join(scopeDir, name), 'utf8')
     if (!isHostTest.test(text)) continue
     const lines = text.split('\n')
     for (const hit of hitsIn(lines)) {
-      const allowedIndex = ALLOWED.findIndex(a => a.file === `${dir}/${name}` && lines[hit.line - 1].includes(a.text))
+      const lineText = lines[hit.line - 1]
+      const allowedIndex = ALLOWED.findIndex(
+        a => a.file === `${dir}/${name}` && (a.exact ? lineText.trim() === a.text : lineText.includes(a.text)),
+      )
       if (allowedIndex >= 0) {
-        matchedAllowed.add(allowedIndex)
+        const entry = ALLOWED[allowedIndex]
+        const nextCount = (matchedCounts.get(allowedIndex) ?? 0) + 1
+        matchedCounts.set(allowedIndex, nextCount)
+        if (entry.count !== undefined && nextCount > entry.count) {
+          failures.push(
+            `${dir}/${name}:${hit.line} exceeds ALLOWED[${allowedIndex}] count (${entry.count}). Await ${settled} instead.`,
+          )
+        }
         continue
       }
       failures.push(`${dir}/${name}:${hit.line} is ${hit.why}. Await ${settled} instead.`)
@@ -164,8 +202,14 @@ for (const { dir, isHostTest, settled } of SCOPES) {
 }
 
 for (const [i, entry] of ALLOWED.entries()) {
-  if (!matchedAllowed.has(i))
+  const scopeDir = dirname(join(ROOT, entry.file))
+  if (!existsSync(scopeDir)) continue
+  if (!existsSync(join(ROOT, entry.file))) continue
+  const count = matchedCounts.get(i) ?? 0
+  if (count === 0)
     failures.push(`ALLOWED[${i}] (${entry.file}: "${entry.text}") matched no tick-wait hit; remove stale entry.`)
+  else if (entry.count !== undefined && count < entry.count)
+    failures.push(`ALLOWED[${i}] (${entry.file}: "${entry.text}") matched ${count} of ${entry.count} expected hits.`)
 }
 
 if (failures.length > 0) {

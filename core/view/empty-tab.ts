@@ -114,11 +114,18 @@ export function prsEmptyHint(place: string): string {
   return `Your PRs show here when this ${place} opens or links one, or when your branch has one.`
 }
 
+/** The subset of `SessionView` that `emptyTab` reads. */
+export type EmptyTabView = {
+  sync: Pick<SessionView['sync'], 'ledger'>
+  statusPage: Pick<SessionView['statusPage'], 'isEmpty' | 'goal' | 'canRestoreGoal'>
+  prs: Pick<SessionView['prs'], 'gh' | 'refresh'>
+}
+
 /**
  * The tab's empty state, or null while it has something to draw. Every look draws what this returns with its one empty
  * drawer, in place of the tab's list.
  */
-export function emptyTab(view: SessionView, look: EmptyTabLook): EmptyTab | null {
+export function emptyTab(view: EmptyTabView, look: EmptyTabLook): EmptyTab | null {
   if (look.tab === 'overview') {
     const page = view.statusPage
     if (!page.isEmpty) return null

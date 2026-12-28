@@ -15,15 +15,22 @@ import { agentTools } from './core/runtime/tools'
 import { CLAUDE_CODE, guidedCloseDescription, MAX_TOOL_DESCRIPTION } from './core/domain/model-text'
 import { TOOLS } from './codex/src/server-tools'
 import { OMP } from './omp/src/texts'
+import { HERDR_TOOLS, DESKTOP_TOOLS } from './antigravity/src/server-tools'
 
 const claude = agentTools(CLAUDE_CODE).map(tool =>
   tool.name === 'close' ? { ...tool, description: guidedCloseDescription(CLAUDE_CODE, tool.description) } : tool,
 )
 
 export const limit = MAX_TOOL_DESCRIPTION
-export const hosts = { 'Claude Code': claude, Codex: TOOLS, omp: agentTools(OMP) }
+export const hosts = {
+  'Claude Code': claude,
+  Codex: TOOLS,
+  omp: agentTools(OMP),
+  'Antigravity (Herdr)': HERDR_TOOLS,
+  'Antigravity (Desktop)': DESKTOP_TOOLS,
+}
 `
-const HOST_FILES = ['codex/src/server-tools.ts', 'omp/src/texts.ts']
+const HOST_FILES = ['codex/src/server-tools.ts', 'omp/src/texts.ts', 'antigravity/src/server-tools.ts']
 
 async function registered(root) {
   const { outputFiles } = await esbuild.build({

@@ -1,6 +1,7 @@
 import net from 'node:net'
 import { createHash } from 'node:crypto'
-import { lstat, readFile, writeFile, rename } from 'node:fs/promises'
+import { lstat, readFile } from 'node:fs/promises'
+import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import { basename, isAbsolute, resolve } from 'node:path'
 import { hostname } from 'node:os'
 import { runtimeRoot } from '../tools/paths'
@@ -153,7 +154,9 @@ async function discoverDesktop(): Promise<{ entries: Entry[]; error: string }> {
             },
           })
         }
-    } catch {}
+    } catch {
+      /* Missing or unreadable desktop history cache starts empty. */
+    }
   }
   for (const [key, value] of entries)
     if (!hosts.some(host => host.socket === value.binding.socket && host.profile === value.binding.profile))
@@ -260,8 +263,7 @@ async function discoverDesktop(): Promise<{ entries: Entry[]; error: string }> {
   const saved = JSON.stringify([...entries.values()])
   if (saved !== persisted && Buffer.byteLength(saved) <= 512 * 1024) {
     try {
-      await writeFile(catalogFile + '.tmp', saved, { mode: 0o600 })
-      await rename(catalogFile + '.tmp', catalogFile)
+      await atomicWritePrivateFile(catalogFile, saved)
       persisted = saved
     } catch {
       failures.push('Desktop session history could not be saved.')

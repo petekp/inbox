@@ -13,8 +13,7 @@ import { API_ERROR_STOPS } from '../../core/view/scoped-resume'
 import { SCOPED_QUIET_FOLD_ID, scopedStatusFolds, scopedStatusRows } from '../../core/view/scoped-status'
 import { textLevelOf } from '../../core/view/status-page-parts'
 import { degradedNotices, type DegradedSource } from '../../core/view/degraded'
-import { emptyTab } from '../../core/view/empty-tab'
-import type { SessionView } from '../../core/view/session-view'
+import { emptyTab, type EmptyTabView } from '../../core/view/empty-tab'
 import { tabBadge } from '../../core/view/tabs'
 import type { Result } from '../app.contract'
 import { fleetScopeId, SCOPE_ALL_ID } from '../view-limits'
@@ -31,20 +30,18 @@ import {
   type ScopedRow,
 } from './scoped-actions'
 
-export { registerScopedActions, resolveScopedAction } from './scoped-actions'
-
 type Inbox = Result<'loadInbox'>
 type DirectoryEntry = Result<'loadSessions'>['entries'][number]
 type StatusLine = Inbox['statusRows'][number]
 
 const SCOPE_FLEET_RE = /^scope:fleet:([a-f0-9]{64})$/
 
-function emptyScopedSession(scoped: ScopedView): SessionView {
+function emptyScopedSession(scoped: ScopedView): EmptyTabView {
   return {
-    sync: { ledger: scoped.canSayNothingNeeded ? { is: 'current' } : { is: 'unavailable' } },
-    statusPage: { isEmpty: scoped.status.nodes.length === 0 },
-    prs: { gh: { isMissing: false, isSignedOut: false, failed: null }, refresh: null },
-  } as unknown as SessionView
+    sync: { ledger: scoped.canSayNothingNeeded ? { is: 'fresh' } : { is: 'unavailable', why: 'read-failed' } },
+    statusPage: { isEmpty: scoped.status.nodes.length === 0, goal: null, canRestoreGoal: false },
+    prs: { gh: { is: 'fresh' }, refresh: null },
+  }
 }
 
 function makeScopedRowGroup(

@@ -404,5 +404,3 @@ export async function runInterleavedStage(
 
   return { results: combined, stopped }
 }
-
-export { hasIncompleteTargets, statusBlockRuns, statusHoldRegressions, tallyTrials } from './compare-tally'

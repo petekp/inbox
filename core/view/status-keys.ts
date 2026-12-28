@@ -98,7 +98,7 @@ const setAGoal = (emphasis: StatusKey['emphasis']): StatusKey => ({
  * Remove. On the empty page Set a goal is primary, since it is the page's one action. Elsewhere Set a goal with no
  * goal, Edit and Remove are quiet, since a missing goal holds up no work and a set one needs no change.
  */
-export function goalKeyPlan(page: StatusPage): StatusKey[] {
+export function goalKeyPlan(page: Pick<StatusPage, 'goal' | 'canRestoreGoal' | 'isEmpty'>): StatusKey[] {
   const g = page.goal
   if (g === null) return [...(page.canRestoreGoal ? [RESTORE_GOAL] : []), setAGoal(page.isEmpty ? 'primary' : 'quiet')]
   if (g.isMet) return [setAGoal('normal'), REMOVE_GOAL]

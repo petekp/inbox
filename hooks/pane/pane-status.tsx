@@ -405,7 +405,6 @@ export function paneStatus(
 
     return { ...fold, tops: seenTops(seenWorkIds(r), pad.padY) }
   }
-  /** A Status list's rows, each padded by half the gap `statusGaps` sets on each side, as desktop writes padding. */
   /** Status rows, each padded as `pads` says, by default half the gap beside it. */
   const drawStatusRows = (rows: StatusRow[], pads = statusRowPads(rows)): Drawn[] => {
     return pads.map((p, n) => statusRow(rows[n] as StatusRow, n, desktopPads(p), pads[n - 1]?.below ?? 0))

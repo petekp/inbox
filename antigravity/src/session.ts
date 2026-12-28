@@ -91,7 +91,9 @@ function subagentIdOf(result: string): string | null {
         const id = (parsed as Record<string, unknown>).conversationId
         if (typeof id === 'string' && id.trim() !== '') return id.trim()
       }
-    } catch {}
+    } catch {
+      /* Fall back to regex extraction for non-JSON error output. */
+    }
   }
   const match = /"conversationId"\s*:\s*"([^"]+)"/.exec(result)
 

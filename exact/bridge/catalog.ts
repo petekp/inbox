@@ -3,7 +3,8 @@ import { findCoordinatorRoots } from './coordinator-roots'
 import { compareDirectoryEntries, federatedScopedView } from './federation'
 import { bridgeLocalProvider, entryAttention, localCatalogId } from './local-sessions'
 import { isScopeId } from '../view-limits'
-import { buildScopeEntries, projectScopedSnapshot, registerScopedActions } from './scoped-view'
+import { registerScopedActions } from './scoped-actions'
+import { buildScopeEntries, projectScopedSnapshot } from './scoped-view'
 import { parentClaims, type ParentClaims } from '../../core/remote/session-parent'
 import { agentNameOfApp } from '../../core/domain/client-features'
 import { sessionDisplayName } from '../../core/domain/session-tree'
@@ -11,7 +12,8 @@ import { agentClock, forgetRemoteClock } from './remote-clock'
 import { createHash } from 'node:crypto'
 import { basename, resolve } from 'node:path'
 import { hostname } from 'node:os'
-import { readFile, writeFile, rename } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
+import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import { runtimeRoot } from '../tools/paths'
 import { publishedTerminal, remoteHost } from './remote'
 import { classifySessionReadFailure, UnreadableInbox } from './read-inbox'
@@ -133,9 +135,7 @@ async function saveCatalog() {
     })),
   )
   if (text === persisted) return
-  const temporary = `${cachePath}.tmp`
-  await writeFile(temporary, text, { mode: 0o600 })
-  await rename(temporary, cachePath)
+  await atomicWritePrivateFile(cachePath, text)
   persisted = text
 }
 

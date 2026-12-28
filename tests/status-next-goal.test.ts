@@ -219,7 +219,11 @@ test('a saved Status with a suggested goal upgrades without it, and the call is 
 })
 
 test('Set a goal opens an empty goal field, as the primary button of the empty Status page, quiet on the Goal heading of a page with work, and normal once the goal is met', () => {
-  const empty = { statusPage: page(null, 20 * MIN) } as Parameters<typeof emptyTab>[0]
+  const empty: Parameters<typeof emptyTab>[0] = {
+    sync: { ledger: { is: 'fresh' } },
+    statusPage: page(null, 20 * MIN),
+    prs: { gh: { is: 'fresh' }, refresh: null },
+  }
   const setAGoal = { label: 'Set a goal', press: { action: 'type-goal', text: '' } }
   expect(emptyTab(empty, { tab: 'overview', isGoalFieldOpen: false })?.under).toMatchObject({
     is: 'set-goal',

@@ -19,14 +19,19 @@
 //   - a reset under an if, as in `if (this.settlingNow === own) this.settlingNow = null`, because the test is how a
 //     holder of newer state is left alone
 //   - a reset made in a function that the block calls
-//   - a flag that is cleared after an await with no finally, as in `busy = true; await x; busy = false`
 //   - a callback passed by name, as in .finally(release)
+//
+// It also fails when an async function sets a flag or set (`busy = true`, `seen.add(x)`) before an `await` and resets
+// it (`busy = false`, `busy = null`, `seen.delete(x)`, `seen.clear()`) after that `await` outside a `try ... finally`
+// block or `.finally(...)` callback, because Herdr can stop the task during the await and skip the reset too.
 //
 // Usage: node scripts/check-finally-locks.mjs [folder]
 
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { API, ts } from './structure/ts.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const DEFAULT_FOLDER = join(ROOT, 'herdr', 'src')
@@ -97,7 +102,8 @@ function* sourceFiles(folder) {
 
 const failures = []
 const matchedAllowed = new Set()
-for (const path of sourceFiles(FOLDER)) {
+const files = [...sourceFiles(FOLDER)]
+for (const path of files) {
   const name = relative(FOLDER, path)
   const text = readFileSync(path, 'utf8')
   for (const { line, body } of finallyBodies(text)) {
@@ -112,6 +118,109 @@ for (const path of sourceFiles(FOLDER)) {
         `${relative(ROOT, path)}:${line} resets \`${statement}\` only in a finally block. Herdr skips finally when it stops a task, so the flag stays set. Take a lease from ReadGate (herdr/src/reads.ts) and release it in the finally block.`,
       )
     }
+  }
+}
+
+if (files.length > 0) {
+  const api = new API({ cwd: FOLDER })
+  try {
+    const snapshot = api.updateSnapshot({ openFiles: files })
+    for (const path of files) {
+      const source = snapshot.getDefaultProjectForFile(path)?.program.getSourceFile(path)
+      if (!source) continue
+      const isFn = n =>
+        ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n)
+      const visitFn = node => {
+        const isAsync = node.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword)
+        if (isAsync && isFn(node) && node.body && ts.isBlock(node.body)) {
+          const localOnly = new Set()
+          const events = []
+          const isFreshLocal = init => {
+            if (!init) return true
+            if (
+              init.kind === ts.SyntaxKind.TrueKeyword ||
+              init.kind === ts.SyntaxKind.FalseKeyword ||
+              init.kind === ts.SyntaxKind.NullKeyword ||
+              init.kind === ts.SyntaxKind.UndefinedKeyword
+            )
+              return true
+            if (ts.isNewExpression(init) && ts.isIdentifier(init.expression))
+              return init.expression.text === 'Set' || init.expression.text === 'Map'
+            return false
+          }
+          const collectLocals = n => {
+            if (n !== node && isFn(n)) return
+            if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && isFreshLocal(n.initializer)) {
+              localOnly.add(n.name.text)
+            }
+            n.forEachChild(collectLocals)
+          }
+          collectLocals(node.body)
+          const inFinally = n => {
+            for (let p = n.parent; p && p !== node.body; p = p.parent) {
+              if (ts.isTryStatement(p) && p.finallyBlock && n.pos >= p.finallyBlock.pos && n.end <= p.finallyBlock.end)
+                return true
+              if (
+                ts.isCallExpression(p) &&
+                ts.isPropertyAccessExpression(p.expression) &&
+                p.expression.name.text === 'finally'
+              )
+                return true
+            }
+            return false
+          }
+          const walkBody = n => {
+            if (n !== node && isFn(n)) return
+            if (ts.isAwaitExpression(n)) events.push({ kind: 'await', pos: n.pos })
+            if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+              const lhs = n.left.getText(source)
+              const rhs = n.right.getText(source)
+              if (rhs === 'true' && !/^(?:let|const)/.test(lhs)) events.push({ kind: 'set', lhs, pos: n.pos })
+              else if ((rhs === 'false' || rhs === 'null') && !inFinally(n))
+                events.push({ kind: 'reset', lhs, rhs, pos: n.pos })
+            }
+            if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
+              const obj = n.expression.expression.getText(source)
+              const method = n.expression.name.text
+              if (method === 'add') events.push({ kind: 'set', lhs: obj, pos: n.pos })
+              else if ((method === 'delete' || method === 'clear') && !inFinally(n))
+                events.push({ kind: 'reset', lhs: obj, rhs: `${method}()`, pos: n.pos })
+            }
+            n.forEachChild(walkBody)
+          }
+          walkBody(node.body)
+          events.sort((a, b) => a.pos - b.pos)
+          for (let i = 0; i < events.length; i++) {
+            const r = events[i]
+            if (r.kind !== 'reset' || localOnly.has(r.lhs)) continue
+            let setPos = null
+            for (let j = i - 1; j >= 0; j--) {
+              const prev = events[j]
+              if (prev.lhs !== r.lhs) continue
+              if (prev.kind === 'set') setPos = prev.pos
+              break
+            }
+            if (setPos === null) continue
+            if (!events.some(e => e.kind === 'await' && e.pos > setPos && e.pos < r.pos)) continue
+            const line = source.getLineAndCharacterOfPosition(r.pos).line + 1
+            const statement = `${r.lhs} -> ${r.rhs}`
+            const name = relative(FOLDER, path)
+            const allowedIndex = ALLOWED.findIndex(a => a.file === name && statement === a.text)
+            if (allowedIndex >= 0) {
+              matchedAllowed.add(allowedIndex)
+              continue
+            }
+            failures.push(
+              `${relative(ROOT, path)}:${line} resets \`${r.lhs}\` after an await without a finally block or lease. Herdr can stop the task or an error can skip the reset, leaving the flag set. Take a lease from ReadGate (herdr/src/reads.ts) and release it in a finally block.`,
+            )
+          }
+        }
+        node.forEachChild(visitFn)
+      }
+      visitFn(source)
+    }
+  } finally {
+    api.close()
   }
 }
 

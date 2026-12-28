@@ -431,6 +431,7 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
             }
             if (after.pending[0]?.failed && !next.failed) return 'stop' as const
           }
+          return undefined
         } finally {
           if (needsCleanup)
             await host.update(x =>

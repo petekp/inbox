@@ -5,7 +5,7 @@ import { currentView } from './view'
 import { selectedBinding } from './catalog'
 import { bridgeLocalProvider } from './local-sessions'
 import { isScopeId } from '../view-limits'
-import { resolveScopedAction } from './scoped-view'
+import { resolveScopedAction } from './scoped-actions'
 import type { Result } from '../app.contract'
 
 type Work = Omit<Result<'prepareLocal'>, 'sequence'>
