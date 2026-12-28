@@ -87,11 +87,34 @@ members App
   action abandonReveal
     revealId = ""
   // An answer moves under the pointer while the list scrolls to its row, so the answers wait for the scroll's end.
-  state isRevealGliding = false
-  task revealScrolled when isRevealGliding
-    after(100, endRevealGlide, wait=scrollend, max=1000)
-  action endRevealGlide
-    isRevealGliding = false
+  state isListGliding = false
+  task listGlided when isListGliding
+    after(100, endListGlide, wait=scrollend, max=1000)
+  action endListGlide
+    isListGliding = false
+  derive revealedRow = revealTab == "status" ? match first(inbox.statusRows.filter(s => s.id == revealId)) { case some(line) => line.ask, case none => "" } : revealId
+  derive isRevealedReplyFocused = isReplyFocused and isReplyRowOpen and activeDraft.row == revealedRow
+  action bringIntoView(target: string, glides: bool)
+    let list = frame(`content-${top(nav).id}`)
+    let clear = frame(`clear-${top(nav).id}`)
+    let rows = frame(`content-${top(nav).id}-page`)
+    let part = frame(target)
+    let start = max(list.y, clear.y)
+    let end = min(list.y + list.height, clear.y + clear.height) - keyboardSpace
+    let above = start + scrollFadeTop() - part.y
+    let below = part.y + part.height - (end - scrollFadeBottom())
+    let isTaller = part.height > end - start - scrollFadeTop() - scrollFadeBottom()
+    let movesDown = above > 1 and start - rows.y > 1
+    let movesUp = (isTaller ? -above > 1 : above <= 1 and below > 1) and rows.y + rows.height - end > 1
+    isListGliding = glides and (movesDown or movesUp)
+    if isTaller and glides
+      scrollIntoView(target, block="start", behavior="smooth")
+    else if isTaller
+      scrollIntoView(target, block="start")
+    else if glides
+      scrollIntoView(target, block="nearest", behavior="smooth")
+    else
+      scrollIntoView(target, block="nearest")
   // The person's own scroll says what they want to see, so no reveal that still waits runs after it.
   action dropReveal
     if revealId != "" or isReplyUnseen
@@ -106,21 +129,7 @@ members App
   action revealStatusRow
     let target = `content-${top(nav).id}-${revealTab == "prs" ? "pr" : revealTab == "status" ? "status" : "row"}-${revealId}`
     if performanceNow() >= revealAt and scrollOwner == `${selectedSession}:${revealTab}:${top(nav).id}` and not frame(target).unavailable and not frame(target).provisional
-      let list = frame(`content-${top(nav).id}`)
-      let clear = frame(`clear-${top(nav).id}`)
-      let shown = min(list.y + list.height, clear.y + clear.height) - max(list.y, clear.y)
-      let isTaller = frame(target).height > shown - scrollFadeTop() - scrollFadeBottom()
-      isRevealGliding = revealAt > 0
-      if isReplyFocused
-        showReplyButtons()
-      else if isTaller and revealAt > 0
-        scrollIntoView(target, block="start", behavior="smooth")
-      else if isTaller
-        scrollIntoView(target, block="start")
-      else if revealAt > 0
-        scrollIntoView(target, block="nearest", behavior="smooth")
-      else
-        scrollIntoView(target, block="nearest")
+      bringIntoView(isRevealedReplyFocused ? replyPane : target, revealAt > 0)
       revealId = ""
   action statusAction(item: StatusAction)
     if item.action == "type-goal" and not item.disabled and not draftsLoaded

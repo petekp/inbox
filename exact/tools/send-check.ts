@@ -11,6 +11,9 @@ import { prepareClient } from './prepare-client'
 import { rewriteWebStyles } from './web-styles'
 
 const REPLY = 'Use a pinch, "not" a flick: 2 taps < 1 & it\'s quicker.'
+const QUICK_REPLY = 'ok'
+const LOW_WINDOW = { width: 390, height: 420 }
+const SCROLL_WAIT_MS = 1_000
 const INSTALLED_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const BUILD_LIMIT_MS = 10 * 60_000
 const PAGE_LIMIT_MS = 120_000
@@ -18,19 +21,23 @@ const RECEIPT_LIMIT_MS = 45_000
 
 type Locator = {
   click: () => Promise<void>
+  evaluate: <Given>(work: (element: Element, given: Given) => Promise<void>, given: Given) => Promise<void>
   filter: (options: { hasText: string }) => Locator
   getAttribute: (name: string) => Promise<string | null>
   getByRole: (role: string, options: { name: string; exact: boolean }) => Locator
   getByTestId: (id: RegExp) => Locator
   inputValue: () => Promise<string>
+  press: (key: string) => Promise<void>
   pressSequentially: (text: string) => Promise<void>
 }
+type Press = 'click' | 'Enter'
 type Page = {
   getByTestId: (id: string | RegExp) => Locator
   goto: (url: string) => Promise<unknown>
   locator: (selector: string) => { innerText: () => Promise<string> }
   on: (event: 'pageerror', listener: (error: Error) => void) => void
   setDefaultTimeout: (ms: number) => void
+  setViewportSize: (size: typeof LOW_WINDOW) => Promise<void>
 }
 type Route = { request: () => { url: () => string }; abort: () => Promise<void>; continue: () => Promise<void> }
 type BrowserContext = {
@@ -109,16 +116,29 @@ async function buildFor(origin: string, out: string, logPath: string): Promise<v
   await rewriteWebStyles(out, appRoot)
 }
 
-async function receivedReply(root: string): Promise<SavedReceipt> {
-  const folder = join(root, 'receipts')
+const savedReceipts = async (folder: string): Promise<string[]> =>
+  (await readdir(folder).catch(() => [])).filter(file => file.endsWith('.json'))
+
+async function receivedReply(folder: string, earlier: string[], press: Press): Promise<SavedReceipt> {
   for (const end = Date.now() + RECEIPT_LIMIT_MS; Date.now() < end; await Bun.sleep(50)) {
-    const [name] = (await readdir(folder).catch(() => [])).filter(file => file.endsWith('.json'))
+    const name = (await savedReceipts(folder)).find(file => !earlier.includes(file))
     if (name) return JSON.parse(await readFile(join(folder, name), 'utf8'))
   }
-  throw new Error(`Send was pressed, and the helper saved no receipt within ${RECEIPT_LIMIT_MS / 1000} seconds.`)
+  const pressed = press === 'click' ? 'Send' : 'Enter'
+  throw new Error(`${pressed} was pressed, and the helper saved no receipt within ${RECEIPT_LIMIT_MS / 1000} seconds.`)
 }
 
-async function sendReply(page: Page, origin: string, rowTitle: string): Promise<void> {
+const listStartsScrolling = (field: Locator): Promise<void> =>
+  field.evaluate(
+    (element, limit) =>
+      new Promise<void>(done => {
+        element.ownerDocument.addEventListener('scroll', () => done(), { capture: true, once: true })
+        setTimeout(done, limit)
+      }),
+    SCROLL_WAIT_MS,
+  )
+
+async function sendReply(page: Page, origin: string, rowTitle: string, text: string, press: Press): Promise<void> {
   await page.goto(origin)
   await page.getByTestId('tab-asks').click()
   const row = page.getByTestId(/^row-/).filter({ hasText: rowTitle })
@@ -126,18 +146,22 @@ async function sendReply(page: Page, origin: string, rowTitle: string): Promise<
   if ((await title.getAttribute('aria-expanded')) !== 'true') await title.click()
   await row.getByRole('button', { name: 'Reply', exact: true }).click()
   const field = page.getByTestId('reply-asks')
-  await field.pressSequentially(REPLY)
+  await field.pressSequentially(text)
   const typed = await field.inputValue()
-  if (typed !== REPLY)
-    throw new Error(`The reply field holds ${JSON.stringify(typed)} after ${JSON.stringify(REPLY)} was typed.`)
-  await page.getByTestId('send-asks').click()
+  if (typed !== text)
+    throw new Error(`The reply field holds ${JSON.stringify(typed)} after ${JSON.stringify(text)} was typed.`)
+  if (press === 'click') {
+    await page.getByTestId('send-asks').click()
+  } else {
+    await listStartsScrolling(field)
+    await field.press('Enter')
+  }
 }
 
-function checkReceived(receipt: SavedReceipt, rowId: string): void {
-  const typed = JSON.stringify(REPLY)
+function checkReceived(receipt: SavedReceipt, rowId: string, text: string): void {
+  const typed = JSON.stringify(text)
   if (receipt.text === '') throw new Error(`The reply arrived empty. ${typed} was typed. ${receipt.error}`)
-  if (receipt.text !== REPLY)
-    throw new Error(`The helper received ${JSON.stringify(receipt.text)}. ${typed} was typed.`)
+  if (receipt.text !== text) throw new Error(`The helper received ${JSON.stringify(receipt.text)}. ${typed} was typed.`)
   if (!('press' in receipt)) throw new Error(`The helper refused the reply: ${receipt.error}`)
   if (receipt.sent?.rowId !== rowId)
     throw new Error(`The reply went to row ${receipt.sent?.rowId ?? 'none'}. It was typed on row ${rowId}.`)
@@ -152,8 +176,10 @@ async function checkSend(): Promise<void> {
   const starting = startFixture({ dist })
   cleanups.push(async () => (await starting.catch(() => null))?.stop())
   const fixture = await starting
-  const row = fixture.view.asks.find(ask => ask.actions.some(action => action.input && action.label === 'Reply'))
-  if (!row) throw new Error('The made-up session has no row with a Reply button.')
+  const [row, quickRow] = fixture.view.asks.filter(ask =>
+    ask.actions.some(action => action.input && action.label === 'Reply'),
+  )
+  if (!row || !quickRow) throw new Error('The made-up session has fewer than two rows with a Reply button.')
 
   await buildFor(fixture.origin, dist, join(work, 'build.log'))
 
@@ -174,9 +200,16 @@ async function checkSend(): Promise<void> {
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
 
-  const sent = sendReply(page, fixture.origin, row.title).then(() => receivedReply(fixture.root))
+  const receipts = join(fixture.root, 'receipts')
+  const checkReply = async (to: typeof row, text: string, press: Press) => {
+    const earlier = await savedReceipts(receipts)
+    await sendReply(page, fixture.origin, to.title, text, press)
+    checkReceived(await receivedReply(receipts, earlier, press), to.id, text)
+  }
   try {
-    checkReceived(await within(PAGE_LIMIT_MS, 'Opening the page and sending a reply', sent), row.id)
+    await within(PAGE_LIMIT_MS, 'Opening the page and sending a reply', checkReply(row, REPLY, 'click'))
+    await page.setViewportSize(LOW_WINDOW)
+    await within(PAGE_LIMIT_MS, 'Sending a reply with Enter', checkReply(quickRow, QUICK_REPLY, 'Enter'))
   } catch (error) {
     const shown = await within(5_000, 'Reading the page', page.locator('body').innerText()).catch(String)
     console.error(['Errors in the page:', ...pageErrors, '', 'Text on the page:', shown.slice(0, 2_000), ''].join('\n'))
