@@ -280,6 +280,9 @@ function timedOutText(forge) {
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
 
+// ../core/domain/choices.ts
+var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
+
 // ../core/domain/presence.ts
 var AWAY_MS = 4 * 60 * 6e4;
 
@@ -480,7 +483,8 @@ function isRemoteCommandPress(value) {
   const goal = p.id === "goal" && ["type", "remove-goal", "restore-goal"].includes(p.action);
   const resume = p.id === "session" && p.action === "resume";
   if (p.action === "resume" && !resume) return false;
-  if (!goal && !resume && !/^[if]\d{1,16}$/.test(p.id)) return false;
+  const choice = isChoiceId(p.id) && (p.action === "type" || p.action === "undo");
+  if (!goal && !resume && !choice && !/^[if]\d{1,16}$/.test(p.id)) return false;
   const fields = p.action === "type" ? ["action", "id", "text"] : p.action === "answer" ? ["action", "id", "option"] : p.action === "step" ? ["action", "id", "step", "label"] : ["action", "id"];
   if (Object.keys(p).length !== fields.length || !Object.keys(p).every((key) => fields.includes(key))) return false;
   if (p.action === "type" || p.action === "answer") {
