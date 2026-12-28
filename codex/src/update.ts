@@ -1,18 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
-import {
-  access,
-  copyFile,
-  lstat,
-  mkdir,
-  readFile,
-  readlink,
-  rename,
-  rm,
-  stat,
-  symlink,
-  writeFile,
-} from 'node:fs/promises'
+import { access, copyFile, lstat, mkdir, readFile, readlink, rename, rm, stat, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
+
+import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 
 import { TIMED_OUT_CODE, UNSTARTABLE_CODE } from '../../core/domain/gh'
 import { screenText } from '../../core/domain/inbox-text'
@@ -130,7 +120,8 @@ export function codexAsk(
     const home = await modelHome(dir, personHome, keepSignIn)
     if (strictHome && home === null)
       throw new Error(`Codex eval needs a linkable auth.json in ${join(personHome, 'auth.json')}`)
-    if ((await readFile(system, 'utf8').catch(() => '')) !== instructions) await writeFile(system, instructions)
+    if ((await readFile(system, 'utf8').catch(() => '')) !== instructions)
+      await atomicWritePrivateFile(system, instructions)
     let off = [...OFF]
     for (let tries = 0; tries <= OFF.length; tries += 1) {
       await rm(out, { force: true })

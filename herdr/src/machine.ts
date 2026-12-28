@@ -1,9 +1,7 @@
 import { isAbsolutePath } from '../../core/domain/local-paths'
 
-/**
- * Herdr names a terminal on another machine `machine/t7`, and a terminal on this computer `t7`. A host on that
- * machine labels and publishes under its own names, so its session file names the bare `t7`.
- */
+// Herdr names a terminal on another machine `machine/t7`, and a terminal on this computer `t7`. A host on that
+// machine labels and publishes under its own names, so its session file names the bare `t7`.
 
 /** The machine a terminal address names, or null for this computer. */
 export function machineOf(address: string): string | null {

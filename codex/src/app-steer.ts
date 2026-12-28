@@ -3,11 +3,9 @@ import { realpath } from 'node:fs/promises'
 import net from 'node:net'
 import { join } from 'node:path'
 
-/**
- * Puts a message into a chat's running turn through the ChatGPT app's IPC socket. The app's main process routes
- * `thread-follower-steer-turn` to the window that owns the chat, which calls the app-server's `turn/steer`. The socket
- * and its messages are the app's own, not a public API. `docs/reference/codex-plugins/app-socket.md` records them.
- */
+// Puts a message into a chat's running turn through the ChatGPT app's IPC socket. The app's main process routes
+// `thread-follower-steer-turn` to the window that owns the chat, which calls the app-server's `turn/steer`. The socket
+// and its messages are the app's own, not a public API. `docs/reference/codex-plugins/app-socket.md` records them.
 
 export type SteerTarget = { threadId: string; text: string; cwd: string }
 

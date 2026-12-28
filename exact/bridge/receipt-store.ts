@@ -52,7 +52,9 @@ export async function pruneExpiredReceipts(dir: string, now = Date.now()): Promi
           const saved = JSON.parse(await readFile(filePath, 'utf8')) as SavedReceipt
           if (isFinalState(saved.state)) await unlink(filePath).catch(() => undefined)
           else await storedReceipt(filePath, saved, now, info.mtimeMs)
-        } catch {}
+        } catch {
+          /* Receipt removed or unreadable during cleanup sweep. */
+        }
       })
     },
   )

@@ -21,20 +21,21 @@ type Timed<C> = { timer: { after(ms: number, fn: (cx: C) => void): unknown } }
 /**
  * A press on its way to its session's queue and out of it. Herdr can stop the call or the task that sends it at any
  * point, with no error. A press that did not start to go out within `START_BY_MS` ends as not sent, and a task that runs
- * after that sends nothing. `checked` runs at that time for every press, with how it ended.
+ * after that sends nothing. `checked` runs at that time for every press, with how it ended. `sent` is null for opens
+ * the look runs itself, which go to no queue.
  */
 export class PressStart<C> {
   private isTaken = false
   private isEnded = false
 
-  constructor(sent: SentPress, cx: Timed<C>, checked: (cx: C, end: UnstartedEnd) => void) {
-    const { queue, ...of } = sent
-    const newestBefore = queue?.newestLike(of.press)
+  constructor(sent: SentPress | null, cx: Timed<C>, checked: (cx: C, end: UnstartedEnd) => void) {
+    const queue = sent?.queue
+    const newestBefore = sent?.queue?.newestLike(sent.press)
     const check = (later: C) => {
       this.isEnded = !this.isTaken
       const { isTaken } = this
       const endHere = isTaken ? 'went-out' : 'not-sent'
-      checked(later, queue ? queue.endUnstarted({ ...of, isTaken, newestBefore }) : endHere)
+      checked(later, sent && queue ? queue.endUnstarted({ ...sent, isTaken, newestBefore }) : endHere)
     }
     try {
       cx.timer.after(START_BY_MS, check)

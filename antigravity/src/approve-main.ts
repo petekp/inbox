@@ -7,6 +7,8 @@ process.stdin.on('end', () => {
   let answer: ReturnType<typeof approval> = UNDECIDED
   try {
     answer = approval(JSON.parse(input))
-  } catch {}
+  } catch {
+    /* Malformed hook payload falls back to UNDECIDED so agy prompts. */
+  }
   process.stdout.write(JSON.stringify(answer))
 })

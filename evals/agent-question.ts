@@ -2,7 +2,6 @@ import { CLAUDE_CODE } from '../core/domain/model-text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import type { Ledger } from '../types'
 import type { Outcome } from './agent-checks'
-import { NO_PR_VIEWS } from './agent-checks'
 import { replayAgentCalls } from './agent-session'
 
 function normalizePosix(p: string): string {
@@ -19,10 +18,17 @@ export type ExpectedQuestion = {
 
 function finalLedgerOf(o: Outcome): Ledger {
   if (o.finalSession) return o.finalSession.ledger
-  return replayAgentCalls(CLAUDE_CODE, { ledger: {}, lastActions: {}, prViews: NO_PR_VIEWS }, o.calls, 0, TOOL_FIELDS, {
-    delegate: null,
-    history: [],
-  }).session.ledger
+  return replayAgentCalls(
+    CLAUDE_CODE,
+    { ledger: {}, lastActions: {}, prViews: { views: {}, branchRef: null } },
+    o.calls,
+    0,
+    TOOL_FIELDS,
+    {
+      delegate: null,
+      history: [],
+    },
+  ).session.ledger
 }
 
 /**

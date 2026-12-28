@@ -82,7 +82,7 @@ export function paneStatus(
     if (press.action === 'type-goal') return startTyping(GOAL_KEYS_ID, press.text)
     if (press.action === 'toggle-fold') return toggleFold(press.foldId)
     if (press.action === 'resume') return resume()
-    if (press.action === 'remove-goal' || press.action === 'restore-goal') return pressGoal(press.action, via)
+    return pressGoal(press.action, via)
   }
   /** A target's buttons from its plan. Only the selected target's keys press it, so only that one names its keys. */
   const statusKeys = (t: StatusTarget): KeyAction[] =>

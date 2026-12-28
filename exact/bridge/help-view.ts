@@ -18,7 +18,9 @@ async function fallbackVersion(): Promise<string> {
       const isNextBuild = existsSync(join(repoRoot, NEXT_BUILD_MARK))
       return helpVersionText(parsed.version, isNextBuild)
     }
-  } catch {}
+  } catch {
+    /* Missing or unreadable plugin manifest leaves version blank. */
+  }
   return ''
 }
 
