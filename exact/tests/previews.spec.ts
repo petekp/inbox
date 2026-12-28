@@ -185,6 +185,35 @@ test('a script file beside a page is off where the page could send out what the 
   }
 })
 
+test('in Safari a page loads its style files, which bring in nothing from outside its folder or another site', async () => {
+  const outside = ['../outside.css', '../outside.png', '../outside.woff2', '/api/view.css', '//example.com/a.css']
+  await put('site/page.html', '<link rel="stylesheet" href="styles/main.css">')
+  await put('site/styles/main.css', '@import "more.css"; @import "../../outside.css"; @import "../held.js";')
+  const urls = outside.map(name => `url("${name.replace('../', '../../')}")`).join()
+  await put('site/styles/more.css', `@import "https://example.com/a.css"; a{background:${urls},url(../leaf.png)}`)
+  await Promise.all(
+    ['outside.css', 'outside.png', 'outside.woff2', 'site/held.js', 'site/leaf.png'].map(path => put(path)),
+  )
+  const preview = await open('site/page.html', { isInApp: false })
+  const safari = 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Version/26.2 Safari/604.1'
+  const status = async (path: string, use: string) =>
+    (await load(preview, `files/${path}`, { 'sec-fetch-dest': use, 'user-agent': safari })).status
+  expect(await status('styles/main.css', 'style')).toBe(200)
+  expect(await status('styles/more.css', 'style')).toBe(200)
+  expect(await status('leaf.png', 'image')).toBe(200)
+  expect(await status('held.js', 'script')).toBe(404)
+  for (const name of outside) expect([name, await status(encodeURIComponent(name), 'style')]).toEqual([name, 404])
+  const own = `${ORIGIN}/api/previews/${preview.token}/files/`
+  const policy = policyOf(await page(preview))
+  for (const rule of [
+    "default-src 'none'",
+    `style-src 'unsafe-inline' ${own}`,
+    `font-src ${own} data:`,
+    `img-src ${own} data: blob:`,
+  ])
+    expect(policy.split('; ')).toContain(rule)
+})
+
 test('a preview ends after its time, and a reload says how to open it again', async () => {
   await put('page.html', 'hello')
   const preview = await open('page.html')
