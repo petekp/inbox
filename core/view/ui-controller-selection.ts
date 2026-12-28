@@ -298,6 +298,8 @@ export function stepSelection(ui: UiState, view: SessionView, by: 1 | -1, ids: s
   return id === undefined ? ui : selectRow(ui, view, ui.tab, id, 'key', now)
 }
 
+const revealOf = (tab: Tab, id: string): UiCommand => ({ kind: 'reveal', tab, id, closedId: null, isOpening: true })
+
 /**
  * Records a collapse the person made, pins the cursor so no other row opens, and closes the row's field. A row whose
  * reply waits on the agent opens or folds for as long as the cursor stays on it, and saves nothing. Collapsing the row
@@ -320,15 +322,21 @@ export function collapseRow(ui: UiState, view: SessionView, id: string, isCollap
   return withCommands(next, { kind: 'save-collapse', id, isCollapsed })
 }
 
+/** Folds or opens a row as `collapseRow` does, and brings a row it opens into view. */
+export function foldRow(ui: UiState, view: SessionView, id: string, isCollapsed: boolean, now: number): UiStep {
+  const next = collapseRow(ui, view, id, isCollapsed, now)
+  return isCollapsed || !isRowTab(ui.tab) ? next : withCommands(next.ui, ...next.commands, revealOf(ui.tab, id))
+}
+
 /** A press on a row's title: it expands a collapsed row, selects another row, and collapses the open one unguarded. */
 export function titlePress(ui: UiState, view: SessionView, id: string, by: InputKind, now: number): UiStep {
   const tab = ui.tab
   if (!isRowTab(tab)) return withCommands(ui)
   if (collapsedOf(ui, view).includes(id)) {
-    const expanded = collapseRow(ui, view, id, false, now)
+    const expanded = foldRow(ui, view, id, false, now)
     return { ...expanded, ui: selectRow(expanded.ui, view, tab, id, by, now) }
   }
-  if (selectedOf(ui, view, tab) !== id) return withCommands(selectRow(ui, view, tab, id, by, now))
+  if (selectedOf(ui, view, tab) !== id) return withCommands(selectRow(ui, view, tab, id, by, now), revealOf(tab, id))
 
   return isGuardedPress(ui, tab, id, by, now) ? withCommands(ui) : collapseRow(ui, view, id, true, now)
 }

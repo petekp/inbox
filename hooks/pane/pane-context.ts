@@ -134,6 +134,8 @@ export type PaneBase = {
   tabTone: (id: ShownTab) => string | undefined
   tabText: (id: ShownTab, name: string) => string
   hasRail: boolean
+  /** The terminal's tabs stay in place while the list under them scrolls. */
+  areTabsFixed: boolean
   railWidth: number
   listColumns: number
   indexOf: Map<string, number>

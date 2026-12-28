@@ -129,7 +129,8 @@ function TabCount({ line }: { line: CountLine | null }) {
   )
 }
 
-export function TabBar({ v }: { v: View }) {
+/** The tabs and Help, which stay at the top of the page while the list scrolls under them. */
+export function TabBar() {
   const countOf = (id: ShownTab) => tabState.lastCounts?.find(c => c.id === id) ?? null
   const shown = drawnTab()
 
@@ -164,31 +165,37 @@ export function TabBar({ v }: { v: View }) {
       >
         <HelpIcon />
       </button>
-      <div class="banner-stack" data-motion="banners">
-        {(tabState.lastBanners ?? []).map(({ id, banner: b }) => (
-          <div key={id} {...lineMotion(bannerMotion(id))}>
-            {b.kind === 'server-builds-differ' ? (
-              <Banner banner={b} label="Reload" press={() => location.reload()} />
-            ) : b.kind === 'tab-update-failed' ? (
-              <Banner
-                banner={b}
-                label={ROW_COPY.retry}
-                press={() => {
-                  const page = tabState.updateError?.page
-                  tabState.updateError = null
-                  tabState.draw()
-                  if (page) void swapPage(page)
-                }}
-              />
-            ) : b.kind === 'herdr-mod-ask' ? (
-              <HerdrAskBanner v={v} banner={b} />
-            ) : (
-              <Banner banner={b} />
-            )}
-          </div>
-        ))}
-      </div>
     </nav>
+  )
+}
+
+/** The banners, which scroll with the list, so a tall stack leaves room for the rows. */
+export function BannerStack({ v }: { v: View }) {
+  return (
+    <div class="banner-stack" data-motion="banners">
+      {(tabState.lastBanners ?? []).map(({ id, banner: b }) => (
+        <div key={id} {...lineMotion(bannerMotion(id))}>
+          {b.kind === 'server-builds-differ' ? (
+            <Banner banner={b} label="Reload" press={() => location.reload()} />
+          ) : b.kind === 'tab-update-failed' ? (
+            <Banner
+              banner={b}
+              label={ROW_COPY.retry}
+              press={() => {
+                const page = tabState.updateError?.page
+                tabState.updateError = null
+                tabState.draw()
+                if (page) void swapPage(page)
+              }}
+            />
+          ) : b.kind === 'herdr-mod-ask' ? (
+            <HerdrAskBanner v={v} banner={b} />
+          ) : (
+            <Banner banner={b} />
+          )}
+        </div>
+      ))}
+    </div>
   )
 }
 

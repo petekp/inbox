@@ -24,6 +24,7 @@ import './list-input'
 import { afterDraw, dispatch, drawnTab, openFresh, poll, read, redrawView, selectedId } from './tab-ui'
 import { restoreState } from './tab-swap'
 import { enterPlace, leavePlace } from './tab-places'
+import { noteListEdges, readableWindow, watchListEdges } from './tab-window'
 import { foldAllHere } from './tab-fold-all'
 import { pressCollapseKey, tabRows } from './tab-rows'
 import { Banner } from './tab-parts'
@@ -33,7 +34,7 @@ import { NeedsYou, Findings } from './tab-groups'
 import { prClearKeys, prOrderKeys, Prs } from './tab-prs'
 import { StatusTab } from './tab-status'
 import { settleConnectors, watchConnectorWidths } from './tab-ask-tree'
-import { HelpPage, Status, TabBar, toggleDemo } from './tab-chrome'
+import { BannerStack, HelpPage, Status, TabBar, toggleDemo } from './tab-chrome'
 
 let isLoadingShown = false
 let initializing: Promise<boolean> | null = null
@@ -72,7 +73,8 @@ function App({
           <Banner banner={bannerOf('demo', DEMO_NOTICE)} label="Hide demo" press={() => void toggleDemo()} />
         </div>
       ) : null}
-      <TabBar v={v} />
+      <TabBar />
+      <BannerStack v={v} />
       {tabState.ui.isHelpShown ? (
         <HelpPage version={helpVersionText(VERSION, v.isNextBuild === true)} />
       ) : shown === 'needsYou' ? (
@@ -131,8 +133,9 @@ function draw() {
   holdGoalSpace()
   animateDraw(before, step?.changed ?? new Set(), step?.drawnAt ?? Date.now())
   fadeGoalLabel(goalLabel)
-  if (isPageSwitch) endPageSwitch()
   if (isPlaceSwitch) enterPlace(place)
+  noteListEdges()
+  if (isPageSwitch) endPageSwitch()
   noteStatusInView()
   const focusField = tabState.focusField
   const fieldToFocus = focusField !== null ? document.getElementById(`type-${focusField}`) : null
@@ -168,8 +171,9 @@ function noteStatusInView() {
     work: el.getAttribute(WORK_ATTRIBUTE) ?? '',
     top: el.getBoundingClientRect().top,
   }))
-  noteShownRows(rowsInView(rows, window.innerHeight), Date.now())
+  noteShownRows(rowsInView(rows, readableWindow()), Date.now())
 }
+watchListEdges()
 window.addEventListener('scroll', noteStatusInView, { passive: true, signal: instanceAbort.signal })
 window.addEventListener('resize', noteStatusInView, { passive: true, signal: instanceAbort.signal })
 

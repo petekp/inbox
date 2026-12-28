@@ -135,7 +135,7 @@ async function runUiCommand(m: UiLoopCalls, c: UiCommand, surface?: UiPressArgum
   else if (c.kind === 'save-collapse') await saveCollapse(m, c.id, c.isCollapsed).then(() => m.sendUi(['read']))
   else if (c.kind === 'read') await m.sendUi(['read'])
   else if (c.kind === 'focus-field') await focusOpenedField(m, c.id)
-  else if (c.kind === 'reveal') await revealRow(m, c.tab, c.id, c.closedId)
+  else if (c.kind === 'reveal') await revealRow(m, c.tab, c.id, c.closedId, c.isOpening)
   else if (c.kind === 'tab-shown') await tabShown(m, c.tab)
   else await demoReply(m, c.pressId)
 }

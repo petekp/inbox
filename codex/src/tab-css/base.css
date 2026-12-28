@@ -179,13 +179,12 @@ button {
   font-weight: 600;
   color: var(--tone);
 }
-/* Drawn with no banners too, so its height glides as banners come and go. Its negative margin takes back the tab bar's row gap.
-   Each banner carries its own gap above it, so the gap grows and shrinks with the banner. */
+/* Drawn with no banners too, so its height glides as banners come and go. Each banner carries its own gap above it, so the
+   gap grows and shrinks with the banner. The first one's gap is the space under the tabs, which the stack takes back. */
 .banner-stack {
-  flex-basis: 100%;
   display: flex;
   flex-direction: column;
-  margin-top: calc(-1 * var(--list-gap));
+  margin: calc(-1 * var(--banner-gap)) calc(3 * var(--unit)) var(--control-gap);
 }
 .banner-stack > * {
   margin-top: var(--banner-gap);

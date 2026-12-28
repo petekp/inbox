@@ -1,4 +1,4 @@
-use quietLabelInk, rowExit, rowLayout, textPillInset from "./motion.contract"
+use quietLabelInk, rowExit, rowLayout, scrollFadeBottom, textPillInset from "./motion.contract"
 use ButtonLabel from "./action-button.contract"
 use PressGuard from "./press-guard.contract"
 use Page, Viewport, replyFieldId from "./model.contract"
@@ -15,6 +15,7 @@ component ReplyPane
     draft: string
     canSend: bool
     canDiscard: bool
+    isListGliding: bool
     message: string
     tab: string
     onEdit: action
@@ -25,6 +26,10 @@ component ReplyPane
   resource page = exactPage() as shape Page
   // Safari on iPhone zooms the page to a field whose text is under 16px, which leaves Send and Discard off screen.
   derive fieldSize = page.navigationType != "" and viewport.pointer == "coarse" ? "16px" : "inherit"
+  // On iPhone, Exact scrolls this section to 8 points above the keyboard, where the list's fade would cover Send.
+  derive fadeRoom = page.navigationType == "" ? scrollFadeBottom() - 8 : 0
+  derive isSendOff = not canSend or isListGliding
+  derive isDiscardOff = not canDiscard or isListGliding
   action typedKey(k: string, event: KeyboardEvent)
     if not event.isComposing and k == "Escape"
       onCancel()
@@ -36,21 +41,21 @@ component ReplyPane
       preventDefault()
     stopPropagation()
   view
-    section id=`reply-pane-${detached ? "apart" : "row"}-${tab}` display="flex" flex-direction="column" gap=8 padding=(detached ? "6px 16px 12px 40px" : "0") -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced)
+    section id=`reply-pane-${detached ? "apart" : "row"}-${tab}` display="flex" flex-direction="column" gap=8 padding=(detached ? `6px 16px ${12 + fadeRoom}px 40px` : `0 0 ${fadeRoom}px 0`) margin-bottom=-fadeRoom -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced)
       if title != ""
         text title font-weight=600 color="ink.primary"
       PressGuard(answer=false)
         textarea autofocus id=replyFieldId(detached, tab) key=typedKey value=draft input=onEdit placeholder=hint aria-label=(goalReply ? "Goal" : hint) rows=3 width="100%" box-sizing="border-box" border-width=1 border-style="solid" border-color="border.input" border-radius=10 background-color="transparent" color="ink.primary" padding="8px 12px" font="inherit" font-size=fieldSize testId=`reply-${tab}`
       row gap=8 align-items="center"
         PressGuard(answer=false)
-          button press=onSend disabled=(not canSend) appearance="none" border-width=0 border-radius=14 background-color="ink.primary" padding="3px 14px" min-height=28 box-sizing="border-box" opacity=(not canSend ? 0.4 : 1) testId=`send-${tab}`
+          button press=onSend disabled=isSendOff appearance="none" border-width=0 border-radius=14 background-color="ink.primary" padding="3px 14px" min-height=28 box-sizing="border-box" opacity=(isSendOff ? 0.4 : 1) testId=`send-${tab}`
             :active
-              background-color=(canSend ? "surface.primary-pressed" : "ink.primary")
+              background-color=(isSendOff ? "ink.primary" : "surface.primary-pressed")
             ButtonLabel(label=submitLabel, icon="", color="ink.on-primary")
         PressGuard(answer=false)
-          button press=onDiscard disabled=(not canDiscard) appearance="none" border-width=0 background-color="transparent" padding=`4px ${textPillInset(1)}px` box-sizing="border-box" opacity=(not canDiscard ? 0.4 : 1) testId=`discard-${tab}`
+          button press=onDiscard disabled=isDiscardOff appearance="none" border-width=0 background-color="transparent" padding=`4px ${textPillInset(1)}px` box-sizing="border-box" opacity=(isDiscardOff ? 0.4 : 1) testId=`discard-${tab}`
             :active
-              background-color=(canDiscard ? "surface.pressed" : "transparent")
+              background-color=(isDiscardOff ? "transparent" : "surface.pressed")
             ButtonLabel(label=discardLabel, icon="", color=quietLabelInk())
       if message != ""
         text message color="ink.muted" font-size=12

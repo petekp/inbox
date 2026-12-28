@@ -13,6 +13,7 @@ component RowActions
     optionsShown: bool
     compact: bool
     session: string
+    isListGliding: bool
     disconnected: bool
     pending: bool
     localActive: bool
@@ -38,7 +39,7 @@ component RowActions
             Trunk(top=(oi == 0 ? openTrunkTop() : 0), bottom=(oi == answers.length - 1 and followUps.length == 0 ? middle : 0), fromTop=(oi == answers.length - 1 and followUps.length == 0 ? middle + (oi == 0 ? answerGap : 0) : 0))
             Arms(count=1, above=(oi == 0 ? answerGap : 0), compact=compact)
             PressGuard(answer=true)
-              RowActionButton(a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
+              RowActionButton(isListGliding=isListGliding, a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
             if option.body.length > 0 or option.reason.length > 0
               column color="ink.supporting" padding-left=13 gap=2
                 if option.body.length > 0
@@ -52,7 +53,7 @@ component RowActions
           row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap()
             for option in answers key=option.id
               PressGuard(answer=false)
-                RowActionButton(a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
+                RowActionButton(isListGliding=isListGliding, a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
       if item.source != ""
         column position="relative" padding-left=partStep("from", item.hasTree) padding-top=(answers.length > 0 ? 12 : 0) padding-bottom=(followUps.length > 0 ? 8 : 0)
           if item.hasTree and followUps.length > 0
@@ -66,7 +67,7 @@ component RowActions
           row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap() margin-left=(firstFollowUpQuiet ? textPillInset(-1) : 0)
             for a in followUps key=a.key
               PressGuard(answer=false)
-                RowActionButton(a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
+                RowActionButton(isListGliding=isListGliding, a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
 
 // The connector's trunk, from `top` down to `bottom` above the end of its part, or to `fromTop` when that is given.
 component Trunk
@@ -94,6 +95,7 @@ component RowActionButton
     item: Row
     compact: bool
     session: string
+    isListGliding: bool
     disconnected: bool
     pending: bool
     localActive: bool
@@ -102,7 +104,9 @@ component RowActionButton
     onChoose: action
     onLocal: action
   derive isOutState = a.out or (a.key == submittedKey and isSendingRow)
-  derive isDisabled = a.command == "local" ? (a.disabled or disconnected or pending or localActive) : (a.disabled or disconnected or (pending and a.command != "options") or (a.key == submittedKey and isSendingRow))
+  // A press that only opens something can be taken back, so it need not wait while the list moves.
+  derive actsAtOnce = not a.input and a.command != "options" and a.command != "local"
+  derive isDisabled = (isListGliding and actsAtOnce) or (a.command == "local" ? (a.disabled or disconnected or pending or localActive) : (a.disabled or disconnected or (pending and a.command != "options") or (a.key == submittedKey and isSendingRow)))
   view
     if a.command == "local"
       ActionPill(label=a.label, icon=a.icon, emphasis=a.emphasis, compact=compact, disabled=isDisabled, dimmed=isOutState, testId=`action-${a.key}`, onPress=onLocal(a, session, item.id, item.version))

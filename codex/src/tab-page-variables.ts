@@ -1,5 +1,6 @@
 import { RUNNING_PULSE_MS } from '../../core/view/timing'
 import * as layout from '../../core/view/layout'
+import { SCROLL_FADE_MS, SCROLL_FADE_PT } from '../../core/view/scroll-fades'
 import { BUTTON_LABEL } from '../../core/view/tones'
 import { ENTER_FADE_MS, enterDelayMs, FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
@@ -36,6 +37,8 @@ const SPACING_VARIABLES: [string, number][] = [
   ['--response-icon', layout.RESPONSE_ICON_PT],
   ['--response-gap', layout.RESPONSE_GAP_PT],
   ['--open-trunk-top', layout.OPEN_TRUNK_TOP_PT],
+  ['--scroll-fade-top', SCROLL_FADE_PT.top],
+  ['--scroll-fade-bottom', SCROLL_FADE_PT.bottom],
 ]
 
 export function applyPageVariables() {
@@ -49,6 +52,8 @@ export function applyPageVariables() {
   document.documentElement.style.setProperty('--leave-fade', `${LEAVE_FADE_MS}ms ${FADE_EASING}`)
   document.documentElement.style.setProperty('--leave-fade-time', `${LEAVE_FADE_MS}ms`)
   document.documentElement.style.setProperty('--page-fade', `${ENTER_FADE_MS}ms ${FADE_EASING}`)
+  document.documentElement.style.setProperty('--scroll-fade-in', `${SCROLL_FADE_MS.enter}ms ${FADE_EASING}`)
+  document.documentElement.style.setProperty('--scroll-fade-out', `${SCROLL_FADE_MS.leave}ms ${FADE_EASING}`)
   const lineWait = enterDelayMs(layout.LINE_PT)
   document.documentElement.style.setProperty('--enter-fade', `${ENTER_FADE_MS}ms ${FADE_EASING} ${lineWait}ms`)
   watchPageWidth()
