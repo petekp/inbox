@@ -3,15 +3,17 @@ import { prNoun, prNumberText } from '../domain/forge'
 import { namedPrs } from '../domain/pr-refs'
 import { stems } from '../domain/status-limits'
 import { FINDING_GROUPS } from './help'
+import type { ReviewWait } from './review-wait'
 import type { StatusBranch, StatusStall } from './status-page'
 
 /**
- * `summary` is where the PR stands, as `prSummary` gives it. `isOnTab` says whether the PRs tab draws its block, so a
- * button can open it.
+ * `summary` is where the PR stands, as `prSummary` gives it, and `review` its wait for a review it was asked for.
+ * `isOnTab` says whether the PRs tab draws its block, so a button can open it.
  */
 type LinkedPr = Pick<PrView, 'ref' | 'number' | 'title' | 'isDraft'> & {
   id: string
   summary: string | null
+  review: ReviewWait | null
   isOnTab: boolean
 }
 
@@ -51,10 +53,12 @@ export type StatusLinkRow = {
   to: StatusLinkTarget
   /** Its button's label, as "View PR", or "View merge request" on GitLab. Null for a PR the PRs tab no longer draws. */
   viewLabel: string | null
+  /** Set while the PR waits for a review it was asked for, with Ask again once that is due. A view from an older server has none. */
+  review?: Pick<ReviewWait, 'askAgain'>
   branch: StatusBranch | null
 }
 
-export type StatusLink = Pick<StatusLinkRow, 'mark' | 'tone' | 'text' | 'state' | 'to' | 'viewLabel'>
+export type StatusLink = Pick<StatusLinkRow, 'mark' | 'tone' | 'text' | 'state' | 'to' | 'viewLabel' | 'review'>
 
 /** The most links drawn under one subject or milestone. */
 const LINK_ROWS = 2
@@ -95,9 +99,10 @@ export function linksOf(
     mark: '',
     tone: null,
     text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`.trimEnd(),
-    state: pr.summary === null ? null : { text: pr.summary, tone: 'muted' },
+    state: pr.review?.state ?? (pr.summary === null ? null : { text: pr.summary, tone: 'muted' }),
     to: { tab: 'prs', id: pr.id },
     viewLabel: pr.isOnTab ? `View ${prNoun(pr.ref)}` : null,
+    ...(pr.review ? { review: { askAgain: pr.review.askAgain } } : {}),
   }))
   const findings = targets.findings
     .filter(f => namesFinding(work.name, f.title))

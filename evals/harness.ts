@@ -82,6 +82,15 @@ export function runCount(value: string): number {
   return n
 }
 
+/** How many runs go at once, from `--parallel`. Undefined leaves it to `runJobs`. */
+export function parallelCount(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined
+  const n = Number(value)
+  if (!Number.isInteger(n) || n < 1) throw new Error(`--parallel must be a positive whole number, not ${value}`)
+
+  return n
+}
+
 /** `unrun` builds the result for a run that could not be graded, from why. */
 export type Job<R extends Run> = { agent?: string; go: () => Promise<R>; unrun: (error: string) => R }
 

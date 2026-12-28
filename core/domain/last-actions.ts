@@ -1,4 +1,4 @@
-import type { Closed, LastAction, Session, Turns } from '../../types'
+import type { Closed, LastAction, Session, TurnEnd, Turns } from '../../types'
 import { isPrRowId } from './presses'
 
 export function isAwaitingReply(
@@ -13,13 +13,16 @@ export function isAwaitingReply(
 /**
  * `lastActions` with `repliedAt` on each PR hand-off press that a turn started after it, as that turn ends at
  * `endedAt`. The turn ended whether or not it answered, so a press whose turn was interrupted or failed stops waiting
- * too. `repliedAt` never precedes the press.
+ * too. `repliedAt` never precedes the press. `how` is how the turn ended, when the host can tell.
  */
 export function repliedAtTurnEnd(
   lastActions: Record<string, LastAction>,
   turns: Turns,
   endedAt: number,
+  how?: TurnEnd['how'],
 ): Record<string, LastAction> {
+  const cutOff = how === 'cancelled' || how === 'failed' ? { isTurnCutOff: true as const } : {}
+
   return Object.fromEntries(
     Object.entries(lastActions).map(([id, last]) => {
       const isAnswered =
@@ -30,7 +33,7 @@ export function repliedAtTurnEnd(
         last.turnsStarted < turns.turnsStarted &&
         isAwaitingReply(last, turns)
 
-      return [id, isAnswered ? { ...last, repliedAt: Math.max(last.at, endedAt) } : last]
+      return [id, isAnswered ? { ...last, repliedAt: Math.max(last.at, endedAt), ...cutOff } : last]
     }),
   )
 }
@@ -97,6 +100,17 @@ export function answersInFlight(
   }
 
   return new Set([...unsent, ...closed.filter(isSending).map(c => c.id)])
+}
+
+/**
+ * When the person last asked again for a review on a PR row whose last press is `last`, or null. A press whose send
+ * failed, or whose turn was cut off, does not count. The agent looks for an earlier comment before it posts another.
+ */
+export function reviewAskedAt(last: LastAction | undefined): number | null {
+  const isAsk = last?.action === 'pr-ask-review' && last.kind !== 'local'
+  const hasReachedAgent = isAsk && last.delivery?.state !== 'failed' && last.isTurnCutOff !== true
+
+  return hasReachedAgent ? last.at : (last?.reviewAskedAt ?? null)
 }
 
 export function isFoldingPress(id: string, last: Pick<LastAction, 'kind' | 'action'> | undefined): boolean {

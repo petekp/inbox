@@ -248,6 +248,7 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
           'was',
           'merged',
           'stall',
+          'stallColor',
           'level',
           'branch',
           'jointBeside',

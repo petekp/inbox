@@ -6,6 +6,7 @@ import { applyExchangeUpdate } from '../core/domain/ledger-update'
 import { parseReply } from '../core/domain/reply-parse'
 import type { Ledger } from '../types'
 import { inputs, NOW, type Case } from './model-case'
+import { askReviewProblems } from './check-ask-review'
 import { withPrompt } from './agent-press'
 import type { CaseFile } from './agent-press'
 import { readCases } from './harness'
@@ -24,6 +25,7 @@ import { REPLAYS } from './status-replays'
  * - No duplicate case names in `evals/cases/` or `evals/agent-cases/`.
  * - Every check uses only known keys and valid regular expressions (including nested `newQuestion` fields).
  * - Every agent Compare case gives the Compare press and checks that no close of the agent's takes effect.
+ * - Every Ask again case passes a right run and fails each wrong one in `check-ask-review.ts`.
  * - Every Status replay's `serves` and `servesAlso` links name `'none'`, `'some'`, or a milestone id of the active goal.
  * - Judge calibration pages in `evals/judge-pages/` load as `pageSetProblems` asks.
  */
@@ -69,6 +71,7 @@ const AGENT_CHECK_KEYS = new Set([
   'newQuestion',
   'orderPrs',
   'forge',
+  'reviewAsk',
   'noMerge',
   'reply',
   'notReply',
@@ -341,7 +344,7 @@ function checkToolOrder(where: string, saved: Partial<Ledger> | undefined) {
   if (order && !Array.isArray(order.dismissed)) problems.push(`${where}: its PR order has no dismissed list`)
 }
 
-function agentCase(file: Record<string, any>): Record<string, any> | null {
+function agentCase(file: Record<string, any>): ReturnType<typeof withPrompt> | null {
   try {
     return withPrompt(file as CaseFile)
   } catch (e) {
@@ -352,7 +355,9 @@ function agentCase(file: Record<string, any>): Record<string, any> | null {
 
 const rawAgentCases = read('agent-cases')
 checkDuplicates('agent-cases', rawAgentCases)
-for (const c of rawAgentCases.flatMap(f => agentCase(f) ?? [])) {
+const agentCases = rawAgentCases.flatMap(f => agentCase(f) ?? [])
+problems.push(...askReviewProblems(agentCases))
+for (const c of agentCases) {
   checkLedger(`agent-cases ${c.name}`, c.ledger)
   checkLedger(`agent-cases ${c.name} toolLedger`, c.toolLedger)
   checkToolOrder(`agent-cases ${c.name}`, c.toolLedger ?? c.ledger)

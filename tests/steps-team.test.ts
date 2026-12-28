@@ -5,6 +5,8 @@ import type { SessionSummary } from '../core/domain/session-tree'
 import { childEnded, withChild } from '../core/domain/status-children'
 import { coordinatorPage } from '../core/view/coordinator-page'
 import { buildScopedView } from '../core/view/scoped-view'
+import { prMarkId } from '../core/view/pr-rows'
+import { REVIEW_WAIT_MS } from '../core/view/review-wait'
 import { emptySession } from '../core/view/session-files'
 import { coordinatorSteps, sessionView } from '../core/view/session-view'
 import type { StepsPage } from '../core/view/steps-left'
@@ -12,6 +14,7 @@ import { teamOf } from '../core/view/steps-team'
 import { SETTLED_MS } from '../core/view/timing'
 import type { DelegateState, Session } from '../types'
 import { ask, helper, keyOf, session, terminal } from './scoped-sessions'
+import { BLOCKED_PR } from './session-helpers'
 import { after } from './status-helpers'
 
 const NOW = 1_800_000_000_000
@@ -108,6 +111,38 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
 
     expect(stepIn(page, 'Sails up')).toEqual({ owner: 'You', rows: [['Linen or canvas?', 'Sail cloth']] })
     expect(page.needsYou).toBeNull()
+  })
+
+  test('a PR line of the coordinator’s own keeps what became of Ask again while it shows the sessions it runs', () => {
+    const ref = 'acme/boat#31'
+    const pr = {
+      ...BLOCKED_PR,
+      ref,
+      number: 31,
+      mergeable: 'MERGEABLE',
+      reviewDecision: 'REVIEW_REQUIRED',
+      checks: [],
+      reviewRequestedAt: NOW - 2 * REVIEW_WAIT_MS,
+    }
+    const pageOf = (lastActions: Session['lastActions']) =>
+      pageWith([session('Sails', ROOT), session('Website', ROOT)], {
+        laterLines: 'NEW: working | Rope order | waits on #31\nSERVES: s3 | Launch',
+        own: { prViews: { ...emptySession().prViews, branchRef: ref, views: { [ref]: pr } }, lastActions },
+      })
+    const lineIn = (page: StepsPage) => {
+      const row = page.steps.flatMap(x => x.rows).find(r => r.kind === 'link')
+      return [row?.state?.text, row?.review?.askAgain?.label]
+    }
+    expect(lineIn(pageOf({}))).toEqual(['No review for 2 days', 'Ask again'])
+    const pressed = { kind: 'handoff', action: 'pr-ask-review', text: 'Ask again', at: NOW - 1 } as const
+    expect(lineIn(pageOf({ [prMarkId(ref)]: { ...pressed, repliedAt: NOW } }))).toEqual([
+      '✓ Told the agent to ask again',
+      undefined,
+    ])
+    expect(lineIn(pageOf({ [prMarkId(ref)]: { ...pressed, turnsStarted: 0 } }))).toEqual([
+      'Asking for a review…',
+      undefined,
+    ])
   })
 
   test('a question from a listed helper that another helper runs is about its own work', () => {

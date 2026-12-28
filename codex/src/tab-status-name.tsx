@@ -87,7 +87,7 @@ function fitNameLine(el: HTMLElement | null, name: string, stall: string) {
   write(nameBeforeStall(name, stall, { width: el.clientWidth, textWidth, lineCount }))
 }
 
-/** A row's name with its stall word after `STALL_GAP`, muted, on the line of the name's last word, which a wrap never splits from it. */
+/** A row's name with its stall word after `STALL_GAP`, in its tone, on the line of the name's last word, which a wrap never splits from it. */
 export function NameLine({ name, stall }: { name: string; stall: StatusStall | null }) {
   if (!stall)
     return (
@@ -105,7 +105,7 @@ export function NameLine({ name, stall }: { name: string; stall: StatusStall | n
           <span class="last">{last}</span>
           <span class="muted stall stall-gap">{STALL_GAP}</span>
           <br class="stall-break" hidden />
-          <span class="muted stall stall-words">{stall.text}</span>
+          <span class={`${stall.tone === 'error' ? 'tone-error' : 'muted'} stall stall-words`}>{stall.text}</span>
         </span>
       </span>
     </div>

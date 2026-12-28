@@ -42,21 +42,32 @@ exit "$code"
 /**
  * A stub sends its command as the arguments of its own process, each in base64, since Codex's read-only sandbox lets a
  * command write no file and open no socket. The runner reads them with `ps`. A body or field read from a file or stdin,
- * as with `--input` or `-F query=@file`, is sent as its text, since the runner cannot read the agent's stdin.
+ * as with `--input`, `-F query=@file` or a comment's `--body-file`, is sent as its text, since the runner cannot read the
+ * agent's stdin. A body file that cannot be read is sent as an empty body, which the runner refuses.
  */
 const stub = (tool: 'gh' | 'glab', mailbox: string, token: string) => `#!/bin/sh
 request=$(/usr/bin/od -An -N8 -tx1 /dev/urandom | /usr/bin/tr -d ' \\n')
 argv=
 last=
+isPost=
+case "$1 $2" in
+  'pr comment' | 'issue comment') isPost=yes ;;
+esac
 for arg in "$@"; do
   file=
   name=
-  case "$last $arg" in
+  previous=$last
+  last=$arg
+  case "$isPost$previous $arg" in
+    'yes-F '* | 'yes--body-file '*) file=$arg arg= ;;
+    'yes-b '* | 'yes--body '*) ;;
+    yes*' --body-file='*) name=--body-file= file=\${arg#--body-file=} arg=$name ;;
+    yes*' -F'?*) name=-F file=\${arg#-F} arg=$name ;;
+    yes*) ;;
     '--input '*) file=$arg ;;
     *' --input='*) name=--input= file=\${arg#--input=} ;;
     '-F '*=@* | '--field '*=@* | *' -F'*=@* | *' --field='*=@*) name="\${arg%%=@*}=" file=\${arg#*=@} ;;
   esac
-  last=$arg
   if [ "$file" = - ]; then
     arg=$name$(/bin/cat)
   elif [ -n "$file" ] && [ -r "$file" ]; then

@@ -114,6 +114,7 @@ const STATUS_ROW_FIELDS: { [K in StatusRow['kind']]: Rules<Kind<K>> } = {
     state: text(r => [r.state?.text ?? null]),
     to: BUTTON,
     viewLabel: BUTTON,
+    review: BUTTON,
     branch: STYLE,
   },
   more: {

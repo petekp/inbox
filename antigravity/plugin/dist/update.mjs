@@ -1854,6 +1854,11 @@ function answersInFlight(closed, sends) {
   };
   return /* @__PURE__ */ new Set([...unsent, ...closed.filter(isSending).map((c) => c.id)]);
 }
+function reviewAskedAt(last) {
+  const isAsk = last?.action === "pr-ask-review" && last.kind !== "local";
+  const hasReachedAgent = isAsk && last.delivery?.state !== "failed" && last.isTurnCutOff !== true;
+  return hasReachedAgent ? last.at : last?.reviewAskedAt ?? null;
+}
 function isFoldingPress(id, last) {
   return !id.startsWith("pr:") && last?.kind === "handoff" && last.action !== "address";
 }
@@ -2062,6 +2067,7 @@ function checkCounts(pr) {
 function threadsWaiting(count) {
   return `${count} ${count === 1 ? "thread" : "threads"} waiting on you`;
 }
+var NEEDS_APPROVAL = "needs approval";
 function readiness(pr, isSent = () => false, agent = "Claude") {
   const result = (status, head, reasonList = [], joint = ": ") => {
     const reasons = reasonList.join(", ");
@@ -2103,7 +2109,7 @@ function readiness(pr, isSent = () => false, agent = "Claude") {
   const onOthers = [
     row(sent > 0 ? `${plural(sent, "thread", "threads")} sent to ${agent}` : null),
     row(changed > 0 ? `${plural(changed, "thread", "threads")} on changed lines` : null),
-    pr.reviewDecision === "REVIEW_REQUIRED" ? "needs approval" : null,
+    pr.reviewDecision === "REVIEW_REQUIRED" ? NEEDS_APPROVAL : null,
     pending > 0 ? `${pending} ${pending === 1 ? "check" : "checks"} running` : null,
     pr.mergeable === "UNKNOWN" ? `${forgeName(forgeOfRef(pr.ref))} is still checking for conflicts` : null,
     blocker && !blocker.isOnPerson ? blocker.text : null
@@ -2120,6 +2126,10 @@ function readiness(pr, isSent = () => false, agent = "Claude") {
     [...isApproved ? ["approved"] : [], passing > 0 ? "checks pass" : "no checks ran", "no threads waiting on you"],
     isApproved ? ": " : ", "
   );
+}
+function waitsForApproval(pr, isSent) {
+  const { status, reason } = readiness(pr, isSent);
+  return status === "waiting" && reason === NEEDS_APPROVAL;
 }
 var STATUS_ORDER = { blocked: 0, ready: 1, draft: 2, waiting: 3, merged: 4, closed: 5 };
 function rankOf(pr, ranked) {
@@ -5397,6 +5407,7 @@ var REMOTE_PR_ACTIONS = [
   "thread-draft",
   "thread-discuss",
   "pr-conflicts",
+  "pr-ask-review",
   "pr-address-all",
   "pr-merge",
   "pr-dismiss",
@@ -5700,6 +5711,7 @@ var WORKING_LABELS = {
   "thread-draft": "Drafting a reply\u2026",
   "pr-rank-again": "Ranking\u2026",
   "pr-conflicts": "Resolving conflicts\u2026",
+  "pr-ask-review": "Asking for a review\u2026",
   "pr-address-all": "Addressing\u2026",
   "pr-merge": "Merging\u2026",
   "thread-address": "Addressing\u2026",
@@ -5717,6 +5729,7 @@ var DONE_LABELS = {
   "thread-discuss": () => "Discussed",
   "thread-draft": () => "Drafted a reply",
   "pr-conflicts": () => "Asked to resolve conflicts",
+  "pr-ask-review": () => "Told the agent to ask again",
   "pr-merge": () => "Asked to merge",
   "pr-address-all": (text3) => text3.replace(/^Address\b/, "Addressed"),
   "check-fix": () => "Asked to fix",
@@ -5824,9 +5837,10 @@ function linksOf(work, targets, waitsOn = []) {
     mark: "",
     tone: null,
     text: `${prNumberText(pr.ref, pr.number)} ${pr.title}`.trimEnd(),
-    state: pr.summary === null ? null : { text: pr.summary, tone: "muted" },
+    state: pr.review?.state ?? (pr.summary === null ? null : { text: pr.summary, tone: "muted" }),
     to: { tab: "prs", id: pr.id },
-    viewLabel: pr.isOnTab ? `View ${prNoun(pr.ref)}` : null
+    viewLabel: pr.isOnTab ? `View ${prNoun(pr.ref)}` : null,
+    ...pr.review ? { review: { askAgain: pr.review.askAgain } } : {}
   }));
   const findings = targets.findings.filter((f) => namesFinding(work.name, f.title)).map((f) => {
     const { mark, tone } = FINDING_GROUPS[f.kind];
@@ -7410,6 +7424,7 @@ var PR_FIX_LABELS = {
 var PR_READ_FIRST_LABELS = {
   ...PR_FIX_LABELS,
   "check-rerun": RERUN_LABEL,
+  "pr-ask-review": "Ask again",
   "pr-address-all": "Address all",
   "pr-merge": "Merge",
   "thread-address": "Address"
@@ -7539,6 +7554,55 @@ function drawnPrs(prState, links, lastActions, placing) {
     return isSettledInPlace(state, placing, prMarkId(pr.ref)) ? [{ pr, state }] : [];
   });
   return drawn.map((d) => ({ ...d, isRanked: rankOf(d.pr, ranked) !== null }));
+}
+
+// ../core/view/review-wait.ts
+var REVIEW_WAIT_MS = 24 * 60 * 6e4;
+var WAITING_TEXT = "Waiting for a reviewer";
+var askAgain = (ref) => ({
+  press: { action: "pr-ask-review", ref },
+  label: PR_READ_FIRST_LABELS["pr-ask-review"],
+  hotkey: "a",
+  kind: "handoff",
+  emphasis: "normal"
+});
+var waitsSince = (requestedAt, askedAt) => Math.max(requestedAt, askedAt ?? requestedAt);
+function canAskReview(pr, { last, isSent, now }) {
+  const requestedAt = pr.reviewRequestedAt;
+  if (requestedAt === void 0 || pr.isYours !== true || !waitsForApproval(pr, isSent)) return false;
+  return now - waitsSince(requestedAt, reviewAskedAt(last)) >= REVIEW_WAIT_MS;
+}
+function askFeedback(pr, { last, turns, now }) {
+  if (last === void 0) return null;
+  const isReadShown = last.result?.action === "pr-ask-review" && last.result.state !== "done";
+  if (!isReadShown && last.action !== "pr-ask-review") return null;
+  const isReadSince = last.result?.state === "failed" && (pr.fetchedAt ?? 0) > last.result.at;
+  const shown = isReadShown && !isReadSince ? last : { ...last, result: void 0 };
+  return feedbackOf(prMarkId(pr.ref), shown, void 0, turns, now);
+}
+function daysText(since, now) {
+  const days = Math.floor((now - since) / REVIEW_WAIT_MS);
+  return `No review for ${days} ${days === 1 ? "day" : "days"}`;
+}
+function reviewWaitOf(pr, on) {
+  const requestedAt = pr.reviewRequestedAt;
+  if (requestedAt === void 0 || !waitsForApproval(pr, on.isSent)) return null;
+  const muted = (text3) => ({ state: { text: text3, tone: "muted" }, askAgain: null });
+  const feedback = askFeedback(pr, on);
+  const askedAt = reviewAskedAt(on.last);
+  const isAskedSinceRequest = askedAt !== null && askedAt >= requestedAt;
+  const isDue = on.now - waitsSince(requestedAt, askedAt) >= REVIEW_WAIT_MS;
+  const isUnderWay2 = feedback !== null && feedback.is !== "done" && feedback.is !== "unconfirmed" && !isFailure(feedback);
+  if (isUnderWay2) return muted(feedbackText(feedback, "desktop"));
+  if (!isDue) {
+    if (!isAskedSinceRequest) return muted(WAITING_TEXT);
+    const isUnconfirmed = feedback?.is === "unconfirmed";
+    return muted(isUnconfirmed ? feedbackText(feedback, "desktop") : "\u2713 Told the agent to ask again");
+  }
+  const key = canAskReview(pr, on) ? askAgain(pr.ref) : null;
+  if (key !== null && feedback !== null && isFailure(feedback))
+    return { state: { text: feedbackText(feedback, "desktop"), tone: "error" }, askAgain: key };
+  return { state: { text: daysText(requestedAt, on.now), tone: "muted" }, askAgain: key };
 }
 
 // ../core/view/pr-order.ts
@@ -8758,6 +8822,22 @@ function statusPage(s, now, turn = { is: "fresh" }, targets = NO_LINK_TARGETS) {
   return withoutRepeatedNow(page, o);
 }
 
+// ../core/view/steps-owner.ts
+var AGENT_TEXT = "Agent";
+var REVIEWER_TEXT = "Reviewer";
+function ownerText(who, isAgentOnIt, hasPersonAnswered) {
+  if (isAgentOnIt && who[0] !== "agent") return AGENT_TEXT;
+  const left = hasPersonAnswered && who[0] === "person" ? who.slice(1) : who;
+  const text3 = left.map((x) => x === "person" ? "you" : x).join(", then ");
+  return text3 === "" ? null : text3.charAt(0).toUpperCase() + text3.slice(1);
+}
+function stepOwner(who, on) {
+  if (on.heldTone) return { text: "You", tone: on.heldTone };
+  const isReviewers = who.length === 0 && !on.isAgentOnIt && on.isReviewAwaited;
+  const text3 = isReviewers ? REVIEWER_TEXT : ownerText(who, on.isAgentOnIt, on.hasPersonAnswered);
+  return text3 === null ? null : { text: text3, tone: null };
+}
+
 // ../core/domain/step-changes.ts
 function stepChanges(o, absence, now) {
   const after = absence.read ?? stepsAt(o, now);
@@ -9084,13 +9164,6 @@ var needRowOf = (stepId, { mark, tone, text: text3, ask, from }) => ({
   branch: null
 });
 var joined = (rows) => rows.map((r, n) => ({ ...r, branch: n === rows.length - 1 ? "last" : "mid" }));
-var AGENT_TEXT = "Agent";
-function ownerText(who, isAgentOnIt, hasPersonAnswered) {
-  if (isAgentOnIt && who[0] !== "agent") return AGENT_TEXT;
-  const left = hasPersonAnswered && who[0] === "person" ? who.slice(1) : who;
-  const text3 = left.map((x) => x === "person" ? "you" : x).join(", then ");
-  return text3 === "" ? null : text3.charAt(0).toUpperCase() + text3.slice(1);
-}
 function stepRow(row, m, waits, work, awaySince) {
   const { o, now } = work;
   const { asks, needs } = waits;
@@ -9106,8 +9179,13 @@ function stepRow(row, m, waits, work, awaySince) {
   const isHeld = asks.length + needs.length + waiting.length > 0;
   const line = stepOf(m);
   const name = stepName(m);
-  const acting = ownerText(line?.who ?? [], isAgentOnIt, isAskJustClosed(m, work));
-  const owner = isHeld && heldTone2 ? { text: "You", tone: heldTone2 } : acting === null ? null : { text: acting, tone: null };
+  const links = stepLinks(m, work);
+  const owner = stepOwner(line?.who ?? [], {
+    heldTone: isHeld ? heldTone2 : null,
+    isAgentOnIt,
+    hasPersonAnswered: isAskJustClosed(m, work),
+    isReviewAwaited: links.some((link2) => link2.review !== void 0)
+  });
   return {
     id: m.id,
     mark: row.mark,
@@ -9120,7 +9198,7 @@ function stepRow(row, m, waits, work, awaySince) {
     rows: joined([
       ...asks.flatMap((item) => askRowsOf(m.id, item)),
       ...needs.map((n) => needRowOf(m.id, n)),
-      ...linkRows(m.id, stepLinks(m, work), 1, null),
+      ...linkRows(m.id, links, 1, null),
       ...waitingWork.filter((x) => !isNamedLikeStep(m, x)).map(waitingRowOf),
       ...waiting.map((c) => childRow(c, null, 1))
     ])
@@ -9365,8 +9443,9 @@ function endedLinkedPrs(s) {
 }
 
 // ../core/view/link-targets.ts
-function linkTargetsOf(s, { prs, findings, lastActions, sync }) {
+function linkTargetsOf(s, { prs, findings, lastActions, sync, turns }, now) {
   const { tracked, repo } = sessionPrs(s);
+  const isSent = threadSentIn(lastActions);
   return {
     prs: openPrViews(prs.drawn).filter((pr) => pr.state === "OPEN").map((pr) => ({
       id: prMarkId(pr.ref),
@@ -9374,7 +9453,8 @@ function linkTargetsOf(s, { prs, findings, lastActions, sync }) {
       number: pr.number,
       title: pr.title,
       isDraft: pr.isDraft,
-      summary: prSummary(pr, prSyncOf(sync, pr.ref), threadSentIn(lastActions)),
+      summary: prSummary(pr, prSyncOf(sync, pr.ref), isSent),
+      review: reviewWaitOf(pr, { last: lastActions[prMarkId(pr.ref)], turns, isSent, now }),
       isOnTab: true
     })),
     endedPrs: endedLinkedPrs(s).map((pr) => ({
@@ -9384,6 +9464,7 @@ function linkTargetsOf(s, { prs, findings, lastActions, sync }) {
       title: pr.title ?? "",
       isDraft: false,
       summary: pr.how === "merged" ? PR_MERGED_LABEL : PR_CLOSED_LABEL,
+      review: null,
       isOnTab: prs.drawn.some((d) => d.pr.ref === pr.ref)
     })),
     knownPrs: [...new Set(tracked.map((pr) => pr.ref))],
@@ -9446,7 +9527,7 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
     const isSending = send.phase === "attempting" && last?.action === "type" && last.delivery?.state === "unconfirmed" && last.delivery.id === send.deliveryId;
     return isSending && send.row ? [send.row] : [];
   });
-  const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync });
+  const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns: s.presence }, now);
   const steps2 = stepsPage(s, now, linkTargets, sync, null, Object.keys(holds.replies));
   const choiceIds = steps2.note?.decided.map((d) => d.id) ?? [];
   const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, ...choiceIds, "session"];

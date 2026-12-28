@@ -15,6 +15,7 @@ import type { Agent, Call, Case, Outcome } from './agent-checks'
 import { guidance } from './agent-cli'
 import { FORGE_SILENT, startFakeForge } from './agent-forge'
 import { forgeReachProblem } from './agent-forge-reach'
+import { atRunStart } from './agent-forge-review'
 import { claudeIn, codexHome, codexIn, sandbox } from './agent-hosts'
 import type { Sandbox } from './agent-hosts'
 import { codexCli } from './codex-cli'
@@ -31,7 +32,7 @@ import { IsolationError } from './eval-errors'
 import { isPathWithin } from './eval-isolation'
 import { earlierRuns, provenance, resultsPath, writeResults } from './eval-receipts'
 import { assertCodexOffersOnlyProbe, codexEnv } from './codex-isolation'
-import { finish, readCases, report, runCount, runJobs, selectCases } from './harness'
+import { finish, parallelCount, readCases, report, runCount, runJobs, selectCases } from './harness'
 import type { Job, Run } from './harness'
 
 const MIN = 0.75
@@ -55,6 +56,7 @@ const { values } = parseArgs({
     preflight: { type: 'boolean', default: false },
     'dry-run': { type: 'boolean', default: false },
     'max-calls': { type: 'string' },
+    parallel: { type: 'string' },
   },
 })
 const AGENTS: Record<string, Agent[]> = {
@@ -69,6 +71,7 @@ const selected = AGENTS[values.agent]
 if (!selected) throw new Error(`Unknown --agent ${values.agent}. Use claude, codex, omp, agy, both or all.`)
 const agents: Agent[] = selected
 const runs = runCount(values.runs)
+const parallel = parallelCount(values.parallel)
 const caseFiles = readCases<CaseFile>(values.cases)
 const allCases: Case[] = caseFiles.cases.map(withPrompt)
 const cases: Case[] = selectCases(allCases, values.case)
@@ -114,7 +117,8 @@ const makeSandbox = (c: Case, agent: Agent, extraBin?: Record<string, string>) =
 const ompRun = (c: Case, s: Sandbox) => ompIn(c, s, { model: OMP_RUN_MODEL, isGuided, probe: ompProbe })
 const agyRun = (c: Case, s: Sandbox) => agyIn(c, s, { model: AGY_RUN_MODEL, isGuided, hook: agyHook })
 
-async function runCase(c: Case, agent: Agent): Promise<Outcome> {
+async function runCase(saved: Case, agent: Agent): Promise<Outcome> {
+  const c = atRunStart(saved, Date.now())
   const forge = c.forge ? startFakeForge(c.forge) : null
   const s = makeSandbox(c, agent, forge?.bin)
   try {
@@ -329,7 +333,7 @@ const jobs: Job<Result>[] = agents.flatMap(a =>
 )
 const { results, stopped } =
   preflight === null
-    ? await runJobs(jobs, so => writeResults(path, about, so), undefined, { budget, breaker })
+    ? await runJobs(jobs, so => writeResults(path, about, so), undefined, { budget, breaker, parallel })
     : { results: [] as Result[], stopped: preflight.code === 3 ? preflight.msg : null }
 if (preflight && preflight.code === 2) console.log(preflight.msg)
 const cliChanged = preflight === null ? changedCliSnapshots(cliBefore, snapshotClis(cliSpecs)) : []

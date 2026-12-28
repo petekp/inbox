@@ -11,7 +11,7 @@ import type { StatusAskRow } from './status-page-parts'
  * goal, prefilled with `text`, and `type-choice` opens it for a choice the agent made alone. `remove-goal` removes the goal, and `restore-goal` is its Undo. `toggle-fold` opens
  * a work fold, or shuts it again, in the look that drew it. `undo` is Cancel, which takes back a reply to a choice while
  * its host still holds it.
- * None sends a message.
+ * `pr-ask-review` presses Ask again on the PR's row, and is the only one that sends the agent a message.
  */
 type StatusPress =
   | { action: 'show-row'; tab: Tab; id: string }
@@ -21,6 +21,8 @@ type StatusPress =
   | { action: 'remove-goal' }
   | { action: 'restore-goal' }
   | { action: 'toggle-fold'; foldId: string }
+  | { action: 'pr-ask-review'; ref: string }
+
 /** `isOut` is set while the key's own press is out. */
 export type StatusKey = {
   press: StatusPress
@@ -68,7 +70,10 @@ export function statusKeyPlan(row: StatusRow): StatusKey[] {
 
   if (row.kind === 'ask') return [viewRow('needsYou', row.ask.id, VIEW_ASK_LABELS[row.ask.kind])]
 
-  return row.kind === 'link' && row.viewLabel !== null ? [viewRow(row.to.tab, row.to.id, row.viewLabel)] : []
+  if (row.kind !== 'link') return []
+  const view = row.viewLabel === null ? [] : [viewRow(row.to.tab, row.to.id, row.viewLabel)]
+
+  return row.review?.askAgain ? [...view, row.review.askAgain] : view
 }
 
 /** A fold's one key, which each look draws as the fold's line rather than as a button. */
