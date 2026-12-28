@@ -30,13 +30,13 @@ const LABEL_GAP = 44
  * which here would carry it out of its column.
  */
 const POINTER_LEAVES = { after: 0.25, fades: 0.3 }
-/** How long the three columns take to slide in as beat 11's window slides off, in seconds. */
+/** How long the four columns take to slide in as beat 11's window slides off, in seconds. */
 const SLIDE_IN = 1.2
 /** How far beat 11's window slides, in pixels: just out of the frame, so the columns close up behind it. */
 const SLIDE_OUT = 1640
 
 /**
- * Beat 12. When it follows a recorded beat, that beat's window leaves to the left with the three columns
+ * Beat 12. When it follows a recorded beat, that beat's window leaves to the left with the four columns
  * right behind it, so there is a window on screen all through the change.
  */
 export function SideBySideView(props: {
@@ -67,7 +67,7 @@ export function SideBySideView(props: {
         })
         const margin = window.width * WIDE_MARGIN
         const whole = { x: -margin, y: -margin, w: window.width + 2 * margin, h: window.height + 2 * margin }
-        // Each app's rows end at the same width, with the top of its tabs at the same height, so the three line up.
+        // Each app's rows end at the same width, with the top of its tabs at the same height, so the four line up.
         const span = window.rows.w / ROWS_SHARE
         const rows = {
           x: window.rows.x - (span - window.rows.w) / 2,

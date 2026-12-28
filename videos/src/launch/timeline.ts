@@ -15,14 +15,15 @@ export const VARIANTS = ['launch', 'launch-captions-off'] as const
 export type Variant = (typeof VARIANTS)[number]
 
 /** The apps beat 12 shows side by side, left to right. */
-export type ColumnLook = 'terminal' | 'desktop' | 'codex'
-export const COLUMNS: ColumnLook[] = ['terminal', 'desktop', 'codex']
+export type ColumnLook = 'terminal' | 'desktop' | 'codex' | 'antigravity'
+export const COLUMNS: ColumnLook[] = ['terminal', 'desktop', 'codex', 'antigravity']
 export type Look = 'herdr' | ColumnLook
 export const LOOK_NAMES: Record<Look, string> = {
   herdr: 'Claude Code in Herdr',
-  terminal: 'Claude Code in Terminal',
-  desktop: 'Claude app',
-  codex: 'Codex in the ChatGPT app',
+  terminal: 'Claude Code',
+  desktop: 'Claude desktop app',
+  codex: 'Codex',
+  antigravity: 'Antigravity',
 }
 /** An app's icon in public/icons/. */
 export const appIcon = (look: Look) => `icons/${look}.png`
@@ -42,21 +43,27 @@ export const WINDOWS: Record<Look, { width: number; height: number; inbox: Rect;
   },
   terminal: {
     width: 2620,
-    height: 1740,
-    inbox: { x: 1443, y: 74, w: 1108, h: 1479 },
-    rows: { x: 1466, y: 162, w: 1064, h: 1391 },
+    height: 2980,
+    inbox: { x: 1443, y: 74, w: 1108, h: 2700 },
+    rows: { x: 1466, y: 162, w: 1064, h: 2600 },
   },
   desktop: {
     width: 2620,
-    height: 1758,
-    inbox: { x: 1300, y: 115, w: 1300, h: 1635 },
-    rows: { x: 1323, y: 156, w: 1205, h: 1590 },
+    height: 2980,
+    inbox: { x: 1300, y: 115, w: 1300, h: 2855 },
+    rows: { x: 1323, y: 156, w: 1205, h: 2800 },
   },
   codex: {
     width: 2620,
-    height: 1760,
-    inbox: { x: 1300, y: 115, w: 1300, h: 1635 },
-    rows: { x: 1315, y: 148, w: 1246, h: 1600 },
+    height: 2980,
+    inbox: { x: 1300, y: 115, w: 1300, h: 2855 },
+    rows: { x: 1315, y: 148, w: 1246, h: 2820 },
+  },
+  antigravity: {
+    width: 2620,
+    height: 2980,
+    inbox: { x: 1300, y: 100, w: 1310, h: 2870 },
+    rows: { x: 1330, y: 133, w: 1210, h: 2830 },
   },
 }
 
@@ -106,7 +113,7 @@ export type Introduction = {
   rowAt: number
 }
 
-/** Beat 12: the three apps side by side, each click on the same frame in all three. */
+/** Beat 12: the four apps side by side, each click on the same frame in all four. */
 export type SideBySideBeat = {
   kind: 'side-by-side'
   id: string
@@ -119,7 +126,7 @@ export type SideBySideBeat = {
   pushInAt: number
   pushInLength: number
   /**
-   * When the three columns have arrived in their places, in seconds into the beat. They come in from the right side by
+   * When the four columns have arrived in their places, in seconds into the beat. They come in from the right side by
    * side, right behind beat 11's window as it leaves to the left. They land on a beat of the music.
    */
   landAt: number

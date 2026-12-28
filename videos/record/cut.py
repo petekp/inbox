@@ -27,12 +27,12 @@ ROOT = os.path.dirname(HERE)
 FPS = 60
 # Seconds the clip holds its last frame.
 HOLD = 20
-# The VM's screen, which a recording holds at 2x.
-VM_POINTS = [1024, 768]
+# The width of the VM's screen, which a recording holds at 2x.
+VM_WIDTH = 1024
 RECORDED = 2
 # The clip's pixels for each VM screen point. A window as wide as the VM's screen makes a 2620-pixel clip, which the
 # video draws at no more than about its own size.
-SCALE = 2620 / 1024
+SCALE = 2620 / VM_WIDTH
 
 
 def even(n):
@@ -57,8 +57,8 @@ def main():
         write_index(index_path, take, {'src': f'{video}/takes/{take}.json', **info})
         return
     sidecar = json.load(open(os.path.join(takes, take + '.json')))
-    if sidecar['points'] != VM_POINTS:
-        sys.exit(f"cut: the VM's screen was {sidecar['points']} points, and SCALE is for {VM_POINTS}")
+    if sidecar['points'][0] != VM_WIDTH:
+        sys.exit(f"cut: the VM's screen was {sidecar['points'][0]} points wide, and SCALE is for {VM_WIDTH}")
     presses_path = os.path.join(takes, take + '.presses.json')
     presses = json.load(open(presses_path)) if os.path.exists(presses_path) else None
     x, y, w, h = (float(v) for v in args[1:5]) if len(args) > 1 else presses['window']
