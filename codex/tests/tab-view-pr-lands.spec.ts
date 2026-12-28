@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { EMPTY_SESSION_STATUS } from '../../core/domain/status-limits'
 import { demoSession } from '../../core/view/demo'
+import { SCROLL_FADE_PT } from '../../core/view/scroll-fades'
 import { inTab } from './tab-harness'
 
 test('View PR on a Status row in the Codex tab scrolls the whole block of the PR it names into view', async context => {
@@ -57,6 +58,6 @@ test('View PR on a Status row in the Codex tab scrolls the whole block of the PR
     }
     await press('Status')
     await press('View PR')
-    assert.equal(page.scrollTop, block.top + block.height - height)
+    assert.equal(page.scrollTop, block.top + block.height + SCROLL_FADE_PT.bottom - height)
   }, context)
 })

@@ -3,6 +3,8 @@ import { test } from 'node:test'
 import { EMPTY } from '../../core/domain/ledger'
 import { parseStatus } from '../../core/domain/status'
 import { isSubjectSeen, LOOK_MIN_MS } from '../../core/domain/status-children'
+import { LINE_PT, ROW_PAD_PT } from '../../core/view/layout'
+import { clearOfFades, listEdges } from '../../core/view/scroll-fades'
 import { applyStatus } from '../../core/domain/status-ops'
 import { emptyState } from '../src/state'
 import { lookOnView } from '../src/core'
@@ -68,15 +70,16 @@ test('a look counts as seen only the Status subjects the tab reported on screen,
   assert.deepEqual(afterClose.lookRows, { s1: 90_000 })
 })
 
-test('the tab reports as on screen the work of the rows whose first line is inside its window, each subject and delegate a named fold stands for among them, each with when it last was, until its next request', () => {
+test('the tab reports as on screen the work of the rows whose first line can be read in its window, clear of the tabs and the fades, each subject and delegate a named fold stands for among them, each with when it last was, until its next request', () => {
   const rows = [
-    { work: 's1', top: -40 },
-    { work: 's2', top: 0 },
+    { work: 's1', top: 59 },
+    { work: 's2', top: 60 },
     { work: 's5 s6 s7', top: 300 },
-    { work: 's3', top: 599 },
-    { work: 's4', top: 600 },
+    { work: 's3', top: 568 - ROW_PAD_PT - LINE_PT },
+    { work: 's4', top: 569 - ROW_PAD_PT - LINE_PT },
   ]
-  assert.deepEqual(rowsInView(rows, 600), ['s2', 's5', 's6', 's7', 's3'])
+  const view = clearOfFades(44, 600, listEdges(200, 556, 2000))
+  assert.deepEqual(rowsInView(rows, view), ['s2', 's5', 's6', 's7', 's3'])
 
   takeShownRows()
   noteShownRows(['s2', 's3'], 100)

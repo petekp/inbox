@@ -1,0 +1,26 @@
+use scrollFadeTop, scrollFadeBottom, fadeIn from "./motion.contract"
+
+// The blank space above a list's first row.
+fn listStart(): number = 4
+
+// The list's fade into the page at one edge. It has the page's color, so it shows only where a row is under it.
+// A list ends in a space as tall as the bottom fade, which leaves the last row clear once no more rows follow.
+// On the web the top fade comes in with the first rows that scroll away, since it covers part of the first row.
+// On iPhone the list runs on under the system's bars. The page's color covers it there, and the top fade ends where
+// the first row starts.
+component ScrollFade
+  props
+    edge: string
+    isUnderBar: bool
+  view
+    if edge == "bottom"
+      view position=(isUnderBar ? "absolute" : "relative") bottom=(isUnderBar ? "var(--exact-safe-area-inset-bottom)" : "0px") left=0 right=0 height=0 z-index=1 pointer-events="none"
+        view position="absolute" bottom=0 left=0 right=0 height=scrollFadeBottom() background-image="linear-gradient(to top, surface.bg, transparent)" testId="fade-bottom"
+        if isUnderBar
+          view position="absolute" top=0 left=0 right=0 height="var(--exact-safe-area-inset-bottom)" background-color="surface.bg"
+    else if isUnderBar
+      view position="absolute" top=0 left=0 right=0 height=`calc(var(--exact-safe-area-inset-top) - ${scrollFadeTop() - listStart()}px)` background-color="surface.bg" z-index=1 pointer-events="none"
+        view position="absolute" top="100%" left=0 right=0 height=scrollFadeTop() background-image="linear-gradient(to bottom, surface.bg, transparent)" testId="fade-top"
+    else
+      view position="relative" height=0 z-index=1 pointer-events="none"
+        view position="absolute" top=0 left=0 right=0 height=scrollFadeTop() opacity=0 background-image="linear-gradient(to bottom, surface.bg, transparent)" animation="fadeIn 1s linear both" animation-timeline="--rows" animation-range=`0px ${scrollFadeTop()}px` testId="fade-top"

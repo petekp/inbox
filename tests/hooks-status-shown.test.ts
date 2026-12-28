@@ -56,9 +56,10 @@ test('a look at a desktop Status that fits the pane’s window counts as seen ev
   expect(look.seen).toEqual(look.ids.slice(0, SHOWN_WITHOUT_GOAL))
 })
 
-test('a look at the terminal Status counts as seen only the subjects whose first line was in the pane’s window, at any of its scrolls', async ($, on) => {
+const terminalSeen = async ($: Engine, on: On, release: string) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
+  w.engineVersion = release
   w.paneState = { isShown: true, isFocused: true }
   let seen: unknown = null
   on('state.set', { plugin: 'inbox', key: 'session' } as const, (_$, e, next) => {
@@ -84,9 +85,19 @@ test('a look at the terminal Status counts as seen only the subjects whose first
   await clock.settle()
 
   const o = seen as unknown as SessionStatus
-  const inWindow = [...o.subjects.slice(0, 5), ...o.subjects.slice(18, 30)].map(x => x.id)
   expect(o.lastLookAt).toBe(1_000_000 + LOOK_MIN_MS)
-  expect(o.subjects.filter(x => isSubjectSeen(o, x)).map(x => x.id)).toEqual(inWindow)
+
+  return o.subjects.flatMap((x, at) => (isSubjectSeen(o, x) ? [at] : []))
+}
+
+const from = (first: number, end: number) => Array.from({ length: end - first }, (_, n) => first + n)
+
+test('a look at the terminal Status counts as seen only the subjects whose first line was in the pane’s window, at any of its scrolls', async ($, on) => {
+  expect(await terminalSeen($, on, '2.1.336')).toEqual([...from(0, 5), ...from(18, 30)])
+})
+
+test('where the terminal’s tabs stay in place, a look counts as seen only the subjects whose first line was under them', async ($, on) => {
+  expect(await terminalSeen($, on, '2.1.337')).toEqual([...from(0, 5), ...from(19, 29)])
 })
 
 test('a Status created while the pane already shows the Status page records a look once the page is hidden after five seconds', async ($, on) => {

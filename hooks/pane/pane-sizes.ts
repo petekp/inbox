@@ -195,9 +195,17 @@ export const FRAMED_TAB_LAYOUTS = [
   { pad: ' ', gap: 0, right: 0 },
   { pad: '', gap: 1, right: 0 },
 ]
+/** The rows the inline terminal pane's tabs take while they fit on one. */
+export const INLINE_TAB_ROWS = 1
 /** The inline tab row's gaps between tabs, from roomiest to tightest. */
 export const INLINE_TAB_GAPS = [3, 2, 1]
 export const INLINE_RAIL_AT = 80
+/** The first Claude Code release whose terminal pane can scroll one Box and keep what is above it in place. */
+const SCROLL_BOX_SINCE = [2, 1, 337] as const
+/** Whether the terminal pane's tabs stay in place while the list under them scrolls. */
+export const hasFixedTabs = (release: string) => isReleaseSince(release, SCROLL_BOX_SINCE)
+/** The row Claude Code draws under a scrolling Box to count the rows out of view, while there are any. */
+export const REST_COUNT_ROWS = 1
 export const RAIL_GUTTER = 2
 
 export function desktopTabSizes(

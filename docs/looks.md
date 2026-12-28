@@ -82,6 +82,7 @@ The parts below hold the main table, split by subject. The omp table is in the p
 - [The Status goal's buttons and field](looks/differences-input-goal.md)
 - [The reply field](looks/differences-input-reply-field.md)
 - [Rows, tabs, banners and motion](looks/differences-drawing.md)
+- [The tabs and the list's edges as it scrolls](looks/differences-scroll-edges.md)
 - [A control held down, and Cancel or Undo as it leaves](looks/differences-pressed.md)
 - [The Status page and marks](looks/differences-status-and-marks.md)
 - [Coming back to the Status](looks/differences-status-return.md)

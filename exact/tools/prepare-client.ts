@@ -1,6 +1,7 @@
 import { isGoalBarShown } from '../../core/view/goal-bar'
 import { isSteppedIn, ROW_PARTS } from '../../core/view/row-parts'
 import { ENTER_FADE_MS, LEAVE_FADE_MS, SLIDE_PX } from '../../core/view/row-motion'
+import { FIRST_LINE_END_PT, SCROLL_FADE_PT } from '../../core/view/scroll-fades'
 import { NEW_HOLD_MS, TINT_MS, TITLE_TINT } from '../../core/view/arrivals'
 import { HEIGHT_SPRING } from '../../core/view/springs'
 import {
@@ -133,6 +134,10 @@ export async function prepareClient(): Promise<void> {
     'keyframes inboxLeave',
     '  to opacity=0',
     '',
+    'keyframes fadeIn',
+    '  from opacity=0',
+    '  to opacity=1',
+    '',
     'keyframes changedFade',
     '  from color="ink.changed"',
     `  ${Math.round((NEW_HOLD_MS / TINT_MS) * 100)}% color="ink.changed"`,
@@ -161,6 +166,9 @@ export async function prepareClient(): Promise<void> {
     `fn controlReach(): number = ${CONTROL_REACH_PT}`,
     `fn answerReach(): number = ${ANSWER_REACH_PT}`,
     `fn partStep(part: string): number = ${TITLE_LEVEL_TEST} ? 0 : ${MARK_PT}`,
+    `fn scrollFadeTop(): number = ${SCROLL_FADE_PT.top}`,
+    `fn scrollFadeBottom(): number = ${SCROLL_FADE_PT.bottom}`,
+    `fn firstLineEnd(): number = ${FIRST_LINE_END_PT}`,
     `fn openTrunk(): number = ${OPEN_TRUNK_X_PT}`,
     `fn openTrunkTop(): number = ${OPEN_TRUNK_TOP_PT}`,
     `fn openArmEnd(): number = ${MARK_PT - OPEN_ARM_GAP_PT}`,
