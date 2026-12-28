@@ -81,6 +81,20 @@ test('in a coordinator’s Herdr app terminal, the record tool and the update ad
   ])
 })
 
+test('an agent the person started from another agent’s terminal, with no label, records its own question', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [], APP_TERMINAL)
+  terminalIs({ parent: 't1', labels: {} })
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const prompt = await $.prompt.submit({ text: 'add caching', wait: false, origin: { kind: 'composer' } })
+  const answer = await $.tool.call({ tool: 'mcp__inbox__record', kind: 'task', ask: 'Sign in to the cache host' })
+
+  expect(prompt.context?.join('\n') ?? '').not.toContain('delegate session')
+  expect(String(answer.result)).toMatch(/^Recorded/)
+})
+
 test('a delegate resumed into a conversation its inbox has not read catches up at start and adds no question', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], APP_TERMINAL)

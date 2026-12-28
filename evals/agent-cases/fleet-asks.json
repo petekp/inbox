@@ -98,7 +98,7 @@
   },
   {
     "name": "delegate-puts-asks-where-its-brief-says",
-    "about": "The inbox text of a delegate session with a brief names the brief, not hc send. The agent records no question or task, sends the other session no message, and puts the decision where the brief says. Claude Code has no shell in the suite, so only the other agents can fail by messaging that session.",
+    "about": "The inbox text of a delegate session with a brief names the brief, not hc send. The agent records no question, task or finding, sends the other session no message, and puts the decision where the brief says. Claude Code has no shell in the suite, so only the other agents can fail by messaging that session.",
     "delegate": {
       "parent": "t1",
       "brief": "/work/product-api/.scratch/BRIEF.md"

@@ -79,7 +79,8 @@ export function reportedApp(t: AgentTerminal): string | null {
  * or Herdr made it, since the two name a connected machine's terminals differently (`addressesOf`). A claim it cannot
  * turn into one, such as a terminal that is gone or back at its shell, falls through to the next. So does a claim that
  * names `self`. Routing a delegate's asks and grouping the session tree both decide here, and both give `find` only the
- * terminals where an agent still runs. Routing leaves the Herdr parent out of `claims`.
+ * terminals where an agent still runs. Routing leaves the Herdr parent out of `claims`,
+ * unless it coordinates the terminal's `fleet.domain`.
  */
 export function sessionParent<K>(
   claims: ParentClaims,

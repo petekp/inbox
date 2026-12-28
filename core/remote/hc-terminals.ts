@@ -184,8 +184,8 @@ export async function delegateSession(target: HerdrTarget | null, run: Run): Pro
 /**
  * The delegate session the Herdr app terminal `target` runs, from the terminals `terminalList` reads: one whose labels
  * `core/remote/session-parent.ts:isDelegateClaims` counts and for which `parentsIn` picks a running coordinator. The
- * parent Herdr names counts for neither, since a person can start their own agent from another agent's terminal. The
- * session tree still groups by it. `hc connect` reaches the core of the machine the terminal runs on, whose list holds
+ * parent Herdr names counts only to pick among several coordinators of the terminal's `fleet.domain`, since a person can
+ * start their own agent from another agent's terminal. The session tree still groups by it. `hc connect` reaches the core of the machine the terminal runs on, whose list holds
  * that machine's terminals only, so a label that may name a terminal on another machine, as `<machine>/t7`, is read with
  * `hc get`. Null outside an app terminal and when no coordinator runs. `DELEGATE_UNREAD` when no `hc` answers with a
  * list that holds this terminal, or when no running coordinator was found and a claimed terminal could not be read.
@@ -196,7 +196,10 @@ export async function readDelegateSession(target: HerdrTarget | null, run: Run):
   const own = listed?.find(t => t.address === target.terminal)
   if (!listed || !own) return DELEGATE_UNREAD
   const { herdr, ...labelled } = parentClaims(own)
-  const claims = { ...labelled, herdr: null }
+  const starter = parentClaims(listed.find(t => t.address === herdr))
+  const isStartedByDomain =
+    labelled.domain !== null && starter.role === 'coordinator' && starter.domain === labelled.domain
+  const claims = { ...labelled, herdr: isStartedByDomain ? herdr : null }
   if (!isDelegateClaims(claims)) return null
   const refs = claims.labels.flatMap(ref => addressesOf(ref, null, herdr))
   const unlisted = [...new Set(refs.filter(ref => ref.includes('/') && !listed.some(t => t.address === ref)))]

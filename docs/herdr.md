@@ -57,8 +57,8 @@ parts of its work. Each session must run in a Herdr app terminal on the same
 machine. Run a Codex CLI session with `codex --no-daemon`.
 
 - When a delegate has a parent label or a `fleet.domain`, its questions and
-  tasks go to its coordinator, not its own inbox, while the coordinator runs.
-  When none runs, they show in its own.
+  tasks go to the session that label names, or to the coordinator of its
+  domain, while that session runs. When none runs, they show in its own inbox.
 - A coordinator keeps its own questions and tasks, even when another session
   started it. Its Status lists its running delegates.
 - A coordinator's page opens on **Status**, which ends with the sessions it
@@ -95,10 +95,11 @@ So an agent you start from the terminal of an agent that runs the inbox
 shows under it as its delegate.
 
 Only a parent label or a `fleet.domain` sends a delegate's questions and tasks
-to another session, and only to the one it names. The inbox tells that agent to record only findings, and to
-put its questions where its `fleet.brief` says, or to send them to its parent
-when it has no such label. A delegate that has neither a parent label nor a
-domain records its own questions in your inbox.
+to another session: the one the label names, or the coordinator of the domain.
+The inbox tells that agent to record only findings, and to put its questions
+where its `fleet.brief` says. With no such label, it tells the agent to send
+them to that session. A delegate with neither a parent label nor a domain
+records its own questions in your inbox.
 
 The inbox does not set these labels. [What other tools may read](for-other-tools.md)
 lists the ones it sets, for a program that reads them.
