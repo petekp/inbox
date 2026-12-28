@@ -56,6 +56,7 @@ fi
 status=0
 log=$(mktemp)
 herdr_scratch=
+installing=
 # The builds below write the bundles into the working tree. When they matched HEAD before, put them back on exit, so a
 # commit after check.sh cannot pick them up. Bundles you built yourself stay.
 restore_bundles=no
@@ -64,6 +65,7 @@ if git -C "$DIR" diff --quiet HEAD -- $("$DIR/scripts/bundles.sh" dirs); then
     restore_bundles=yes
 fi
 trap 'rm -f "$log"; [ -z "$herdr_scratch" ] || rm -rf "$herdr_scratch"
+[ -z "$installing" ] || rm -rf "$installing"
 [ "$restore_bundles" = no ] || "$DIR/scripts/bundles.sh" restore' EXIT
 
 # Runs one check and prints the check's output only when it fails. A log that
@@ -87,16 +89,18 @@ check() {
     fi
 }
 
-# When folder $1 has no packages, installs them with the command that follows. A failed install leaves none, so the
-# next run tries again.
+# When folder $1 has no packages, installs them with the command that follows. An install that fails or is stopped
+# leaves none, so the next run tries again.
 install_missing() {
-    packages="$DIR/$1/node_modules"
-    [ ! -d "$packages" ] || return 0
-    before=$status
+    [ ! -d "$DIR/$1/node_modules" ] || return 0
+    installing="$DIR/$1/node_modules"
     label="$1 packages"
     shift
+    before=$status
+    status=0
     check "$label" "$@"
-    [ "$status" = "$before" ] || rm -rf "$packages"
+    if [ "$status" = 0 ]; then status=$before; else rm -rf "$installing"; fi
+    installing=
 }
 
 # First, since the core types step reads the Node types in codex/node_modules.

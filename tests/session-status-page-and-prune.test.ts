@@ -197,6 +197,17 @@ test('a prune keeps the closed records of held rows and of rows closed since the
   const left = pruned(unshown, 30 + DISMISSED_VIEW_KEPT_MS)
   expect(closedIds(left)).toEqual(ids.slice(2))
   expect(Object.keys(left.prViews.views)).toEqual([linked])
+
+  const delivery = { state: 'unconfirmed' as const, message: 'Done: Task 0 of the export' }
+  const pressed = { kind: 'mark' as const, action: 'done', text: 'Done', at: 20, turnsStarted: 1, delivery }
+  const after = (turnsApplied: number) =>
+    pruned({
+      ...unshown,
+      presence: { ...s.presence, turnsStarted: 2, turnsApplied },
+      lastActions: { [ids[0] ?? '']: pressed },
+    })
+  expect(closedIds(after(1))).toEqual([ids[0], ...ids.slice(2)])
+  expect(closedIds(after(2))).toEqual(ids.slice(2))
 })
 
 const TASK_COUNT = 14
