@@ -47,11 +47,14 @@ export function spread(left: string, right: string, width: number): string {
 const SEPARATOR = '·'
 const TRAILING_SEPARATOR = / ·$/
 
+/** The spaces a line may break at: all but the no-break space. */
+const BREAKS = /[^\S\xa0]+/
+
 export function wrapText(text: string, width: number): string[] {
   const out: string[] = []
   for (const paragraph of text.split('\n')) {
     let line = ''
-    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+    for (const word of paragraph.split(BREAKS).filter(Boolean)) {
       const long = cellWidth(word) > width ? cutToCells(word, width - 1) + '…' : word
       if (line === '') line = word === SEPARATOR ? '' : long
       else if (cellWidth(line) + 1 + cellWidth(long) <= width) line += ` ${long}`

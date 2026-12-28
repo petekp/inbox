@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { rowKeyPlan } from '../../core/view/action-plan'
+import type { PlannedKey } from '../../core/view/action-plan'
 import { CLEAR_FINISHED_ID, prMarkId, prThreadId, RANK_AGAIN_ID } from '../../core/view/pr-rows'
 import { rankAgainPlan } from '../../core/view/pr-order'
 import { actionLabel, STOPPED_REASON } from '../../core/view/rows'
@@ -24,12 +25,15 @@ import { freshUi } from '../../core/view/ui-controller-types'
 import { HERDR_LOOK, lookUiOf } from '../src/controller'
 import { AGENT, NOW, demoEnvelopeText, demoScreen, finishedScreen, uiOn } from './fixtures'
 
+const labelOf = (k: PlannedKey) => (k.slot === 'allOptions' || k.slot === 'retry' ? k.label : actionLabel(k.action))
+
 const plannedLabels = (row: RowView, isAllShown: boolean) => {
-  const { options, keys, more, sessionKey } = rowKeyPlan(row, isAllShown, { isSendHeld: false })
+  const { options, results, keys, more, sessionKey } = rowKeyPlan(row, isAllShown, { isSendHeld: false })
   return [
     ...options.map(o => actionLabel(o.action)),
+    ...results.map(labelOf),
     ...(sessionKey ? [sessionKey.label] : []),
-    ...[...keys, ...more].map(k => (k.slot === 'allOptions' || k.slot === 'retry' ? k.label : actionLabel(k.action))),
+    ...[...keys, ...more].map(labelOf),
   ]
 }
 
@@ -159,23 +163,20 @@ test('a selected question draws why it came up under its title, and a collapsed 
   expect(collapsed.body.some(l => l.text === question.contextLine)).toBe(false)
 })
 
-test('a selected question with described answers draws its context over its answers, and joins only the answers to the trunk, which the last one ends', () => {
+test('a selected question with described answers draws its context over its answers, and joins its answers with a connector', () => {
   const screen = demoScreen()
   const question = screen.view.needsYou.questions.find(r => r.id === 'd11')!
   const selected = rowsOf(tabBlocks(screen, uiOn('needsYou', { selected: question.id }))).find(
     b => b.id === question.id,
   )!
-  const texts = selected.body.map(l => l.optionId ?? l.text)
+  const texts = selected.body.map(l => l.optionIds?.join() ?? l.text)
   const pinch = selected.buttons.find(b => b.label.startsWith('Pinch'))!
   expect(texts[0]).toBe(question.holdsUpLine ?? question.contextLine ?? undefined)
   expect(pinch.isOption).toBe(true)
   const note = selected.body[texts.indexOf(pinch.id) + 1]!
   expect(note.tone).toBe('muted')
   expect(note.text).toContain('Recommended: a flick fires by accident while walking')
-  const onTrunk = selected.body.filter(l => l.tree !== undefined)
-  expect(new Set(onTrunk.map(l => l.part))).toEqual(new Set(['answer', 'note']))
-  expect(onTrunk.at(-1)?.tree).toBe('last')
-  expect(onTrunk.slice(0, -1).every(l => l.tree === 'tee' || l.tree === 'trunk')).toBe(true)
+  expect(selected.connector).toBe('answers')
 })
 
 test('the tabs follow the shared tab plan, with their counts', () => {

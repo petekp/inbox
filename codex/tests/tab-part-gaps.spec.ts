@@ -3,15 +3,15 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { Window } from 'happy-dom'
 import { h, render } from 'preact'
-import { rowKeyPlan } from '../../core/view/action-plan'
+import { actionLines, rowKeyPlan } from '../../core/view/action-plan'
 import { demoSession } from '../../core/view/demo'
-import { MARK_PT } from '../../core/view/layout'
-import { isSteppedIn, partPairs, partPt, rowParts } from '../../core/view/row-parts'
-import type { AnswersForm } from '../../core/view/row-parts'
+import { CONTROL_GAP_PT, MARK_PT } from '../../core/view/layout'
+import { connectorOf, isSteppedIn, partPairs, partPt, rowParts } from '../../core/view/row-parts'
+import type { AnswersForm, RowPart } from '../../core/view/row-parts'
 import type { RowView } from '../../core/view/rows'
 import { sessionView } from '../../core/view/session-view'
 import { SETTLED_MS } from '../../core/view/timing'
-import { caseName, caseRow, rowCases } from '../../tests/row-part-cases'
+import { baseIdOf, caseName, caseRow, rowCases } from '../../tests/row-part-cases'
 import type { RowCase } from '../../tests/row-part-cases'
 import { emptyState } from '../src/state'
 import { viewOf } from '../src/core'
@@ -20,7 +20,6 @@ import type { TabView } from '../src/core'
 const ANSWER_W = 60
 const WIDE_ROOM = 1000
 const NARROW_ROOM = 100
-const BASE_ID = { question: 'd12', task: 'd14', finding: 'd23' } as const
 const TAB_CSS = new URL('../src/tab-css/', import.meta.url)
 const OWN_SPACING = ['paddingBottom', 'marginTop', 'marginBottom'] as const
 const CHILD_SPACING = ['gap', 'rowGap'] as const
@@ -53,7 +52,7 @@ function strays(part: HTMLElement): string[] {
 }
 
 function leftOf(part: HTMLElement): number {
-  let left = 0
+  let left = parseFloat(getComputedStyle(part).paddingLeft) || 0
   for (let at: HTMLElement | null = part; at && !at.classList.contains('panel'); at = at.parentElement)
     left += parseFloat(getComputedStyle(at).marginLeft) || 0
 
@@ -61,14 +60,33 @@ function leftOf(part: HTMLElement): number {
 }
 
 function answersOf(row: RowView, isWide: boolean): AnswersForm | null {
-  const { options, answerRow } = rowKeyPlan(row, false)
+  const { options, answerRow, results } = rowKeyPlan(row, false)
+  if (results.length > 0) return { is: 'side by side', hasReason: false }
   if (options.length === 0) return null
   if (answerRow && isWide) return { is: 'side by side', hasReason: answerRow.recLine !== null }
 
   return { is: 'stacked', hasNotes: options.map(o => o.note !== null) }
 }
 
+function lineCount(keys: number, more: number, isWide: boolean): number {
+  const widths = (count: number) => Array.from({ length: count }, () => ANSWER_W)
+
+  return actionLines(widths(keys), widths(more), {
+    width: isWide ? WIDE_ROOM : NARROW_ROOM,
+    gap: CONTROL_GAP_PT,
+    separator: 0,
+  }).lines.length
+}
+
 function expected(c: RowCase, row: RowView, hasCopy: boolean): string[] {
+  const { options, results, keys, more } = rowKeyPlan(row, false)
+  const connector = connectorOf(row.type, options.length + results.length)
+  const linesOf = (part: RowPart): number => {
+    if (connector === 'results' && part === 'answers') return lineCount(results.length, 0, c.isWide)
+    if (connector !== null && part === 'buttons') return lineCount(keys.length, more.length, c.isWide)
+
+    return 1
+  }
   const parts = rowParts(row, {
     answers: answersOf(row, c.isWide),
     hasTitleStatus: false,
@@ -77,10 +95,10 @@ function expected(c: RowCase, row: RowView, hasCopy: boolean): string[] {
     isTyping: c.typing,
     hasResult: c.feedback === 'under',
     hasCopy,
-  })
+  }).flatMap(part => Array.from({ length: linesOf(part) }, () => part))
 
   return partPairs(parts).map(
-    ([above, below]) => `${below} ${partPt(above, below)}px, ${isSteppedIn(below) ? MARK_PT : 0} in`,
+    ([above, below]) => `${below} ${partPt(above, below)}px, ${isSteppedIn(below, connector) ? MARK_PT : 0} in`,
   )
 }
 
@@ -121,7 +139,7 @@ test('the Codex tab pads each part of an open question, task and finding partGap
     const { tabState, copies, root } = await import('../src/tab-state')
     const { stepLists } = await import('../src/tab-list')
     const { NeedsYou, Findings } = await import('../src/tab-groups')
-    const { settleAnswers } = await import('../src/tab-ask-tree')
+    const { settleConnectors } = await import('../src/tab-ask-tree')
     const now = Date.now()
     const demo = sessionView(demoSession(now, 'Codex'), now, SETTLED_MS)
     const bases = [...demo.needsYou.questions, ...demo.needsYou.tasks, ...demo.findings.rows]
@@ -158,7 +176,7 @@ test('the Codex tab pads each part of an open question, task and finding partGap
         render(h(tab === 'findings' ? Findings : NeedsYou, { v: view, lists, now }), root)
       }
       draw()
-      if (settleAnswers(root)) draw()
+      if (settleConnectors(root)) draw()
 
       return [...root.querySelectorAll<HTMLElement>('.panel [data-part]')].flatMap(el => [
         `${el.dataset.part} ${getComputedStyle(el).paddingTop}, ${leftOf(el)} in`,
@@ -171,7 +189,7 @@ test('the Codex tab pads each part of an open question, task and finding partGap
         hasCopy,
         row: caseRow(
           c,
-          bases.find(r => r.id === BASE_ID[c.kind])!,
+          bases.find(r => r.id === baseIdOf(c))!,
           now,
         ),
       })),

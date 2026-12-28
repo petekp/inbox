@@ -4,6 +4,7 @@ import type { RowPress } from '../../core/domain/presses'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
 import { localEffects } from '../../core/domain/help-steps'
 import type { PrPress } from '../../core/view/pr-press'
+import type { Connector } from '../../core/view/row-parts'
 import type { RowView } from '../../core/view/rows'
 import { rowFromText, type RowFrom } from '../../core/view/scoped-from'
 import type { ScopedPlanButton } from '../../core/view/scoped-plan'
@@ -65,8 +66,8 @@ export function plannedButtons(
     actions: Map<string, ScopedActionTarget>
     /** How the opens and copies the look ran for the row went. */
     local?: LocalResult
-    /** Whether the row draws its answers on a tree, in place of its line of buttons. */
-    isTreeDrawn?: boolean
+    /** What the row's connector leads to, which its lines draw in place of its line of buttons. */
+    connector?: Connector
   } & HereOf,
 ): Button[] {
   const { rowKey, entry, actions } = o
@@ -89,10 +90,13 @@ export function plannedButtons(
         ),
       }
     if (step.is === 'all-options')
-      return button(`${rowKey} all-options`, step.label, step.emphasis, {
-        is: 'view',
-        change: { showOptions: o.blockId },
-      })
+      return {
+        ...button(`${rowKey} all-options`, step.label, step.emphasis, {
+          is: 'view',
+          change: { showOptions: o.blockId },
+        }),
+        ...(step.isResult ? { isOption: true as const } : {}),
+      }
     if (step.is === 'go-to-session') {
       const id = `${rowKey} session`
       actions.set(id, {
@@ -107,6 +111,7 @@ export function plannedButtons(
     const { press, label, emphasis, kind = pressKindOf(press) } = step
     const id = idOf(press)
     const opens = kind === 'local' ? hereEffectsOf(press, o) : []
+    const isTreeAnswer = press.action === 'answer' && o.connector === 'answers'
     actions.set(id, {
       id,
       sessionKey: o.sessionKey,
@@ -121,7 +126,8 @@ export function plannedButtons(
         step.pending ||
         isRunningHere(o.local, outAction(press)) ||
         isPressOut(press.action === 'resume' ? 'session' : o.rowId, press, entry),
-      ...(press.action === 'answer' && o.isTreeDrawn ? { isOption: true as const } : {}),
+      ...(step.isResult || isTreeAnswer ? { isOption: true as const } : {}),
+      ...(step.icon === 'open' ? { isOpening: true as const } : {}),
       ...(step.unmarkedLabel !== undefined ? { unmarkedLabel: step.unmarkedLabel } : {}),
     }
   })

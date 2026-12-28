@@ -83,7 +83,7 @@ test('the Codex tab draws every field of each open row and of the Status page wi
     const { NeedsYou, Findings } = await import('../src/tab-groups')
     const { StatusTab } = await import('../src/tab-status')
     const { TabBar } = await import('../src/tab-chrome')
-    const { settleAnswers } = await import('../src/tab-ask-tree')
+    const { settleConnectors } = await import('../src/tab-ask-tree')
     const now = Date.now()
     const viewFor = (session: Session): TabView => ({
       ...viewOf({ ...emptyState('contract'), ...session }, now, { ...NO_HOLDS, shownSince: now - DAY }),
@@ -107,7 +107,7 @@ test('the Codex tab draws every field of each open row and of the Status page wi
         render(h('div', null, h(TabBar, { v }), page), root)
       }
       draw()
-      if (settleAnswers(root)) draw()
+      if (settleConnectors(root)) draw()
 
       return textOf(root)
     }

@@ -3,8 +3,10 @@ import type { Draft, InputKind, PressKind } from '../../types'
 import type { PrPress } from '../../core/view/pr-press'
 import { ROW_COPY } from '../../core/view/rows'
 import type { ActionEmphasis, ActionIcon } from '../../core/view/rows'
-import type { ShownUndo } from '../../core/view/action-plan'
+import type { AnswerRow, ShownUndo } from '../../core/view/action-plan'
+import type { Connector } from '../../core/view/row-parts'
 import { UNDO_KEY } from '../../core/view/help'
+import { OPENS_MARK } from '../../core/view/marks'
 
 export function focusHintFor(element: string): string | null {
   return element.startsWith('typekey-') ? `type-${element.slice('typekey-'.length)}` : null
@@ -73,8 +75,21 @@ export type Action = {
   onPress: (press: UiPressArgument) => void | Promise<void>
 }
 
-/** `note` is an answer's note, which the question's tree draws under its button. */
-export type KeyAction = Action & { hotkey?: string; isOut?: boolean; note?: string }
+/**
+ * `note` is an answer's note, which the question's tree draws under its button. `opens` marks a step that opens something,
+ * which the terminal draws after its label and desktop as its `icon`.
+ */
+export type KeyAction = Action & { hotkey?: string; isOut?: boolean; note?: string; opens?: boolean }
+
+/** An open row's buttons as `rowKeyPlan` groups them. */
+export type RowKeyActions = {
+  options: KeyAction[]
+  results: KeyAction[]
+  keys: KeyAction[]
+  more: KeyAction[]
+  answerRow: AnswerRow | null
+  connector: Connector
+}
 
 /** d and x with no row selected, so the keys stay bound when there is nothing to close. */
 export function closeKeysWithoutRow(statusRowKeys: KeyAction[]): KeyAction[] {
@@ -107,7 +122,7 @@ export function undoKey(
   }
 }
 
-export const ACTION_GLYPHS: Partial<Record<ActionIcon, string>> = { run: '▶', copy: '⧉', open: '↗', retry: '↻' }
+export const ACTION_GLYPHS: Partial<Record<ActionIcon, string>> = { run: '▶', copy: '⧉', open: OPENS_MARK, retry: '↻' }
 
 export const PR_KEYS: Record<PrPress['action'], string> = {
   'thread-address': 'address',

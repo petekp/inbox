@@ -1,5 +1,6 @@
 import { inputOf, RowActions } from './row-actions'
 import type { RowPart } from '../../core/view/row-parts'
+import { BranchLines } from './tab-branches'
 import { partAttrs } from './tab-part-gap'
 import { closedMarkTone, DOT, settledMark, fieldExit, shortAgo } from '../../core/view/rows'
 import { entryId } from '../../core/view/action-plan'
@@ -337,18 +338,45 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
   const actionsAbove: RowPart = status ? 'status' : bodyEnd
   const lines = kept?.press ?? pressLines.get(row.id) ?? []
   const actionsPart = isTyping ? 'field' : 'buttons'
+  const { connector = null } = row
+  const isDialog = row.view?.type === 'dialog'
+  const hasControls = !isDialog && (isTyping || keys.length + more.length > 0)
+  const drawsBranches = connector !== null && !isTyping
 
   return (
     <div class={`panel${isClosing ? ' closing' : ''}${isRowGuarded(row.id) ? ' guarded' : ''}`} inert={isClosing}>
       {row.body ? (
         <div class="body" {...(row.bodyEnd ? {} : partAttrs('title', 'prText'))}>
-          {row.body()}
+          {row.body(!hasControls)}
         </div>
       ) : null}
-      {status ? <StatusLines line={status} above={bodyEnd} under={actionsPart} hasMotion={!kept} /> : null}
-      {row.view?.type === 'dialog' ? null : (
+      {status ? (
+        <StatusLines
+          line={status}
+          above={bodyEnd}
+          under={actionsPart}
+          connector={connector}
+          isOnTrunk={connector !== null && hasControls}
+          hasMotion={!kept}
+        />
+      ) : null}
+      {isDialog ? null : drawsBranches ? (
+        <div class="actions connected">
+          <BranchLines
+            rowId={row.id}
+            keys={keys}
+            more={more}
+            above={actionsAbove}
+            part="buttons"
+            connector={connector}
+            isStart={false}
+            isEnd
+          />
+        </div>
+      ) : (
         <RowActions
-          part={partAttrs(actionsAbove, actionsPart)}
+          part={partAttrs(actionsAbove, actionsPart, connector)}
+          isConnected={connector !== null}
           keys={keys}
           more={more}
           reply={
@@ -374,7 +402,7 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
         <div
           key={l.id}
           class={l.tone === 'muted' ? 'muted' : `tone-${l.tone}`}
-          {...partAttrs(n === 0 ? actionsPart : 'result', 'result')}
+          {...partAttrs(n === 0 ? actionsPart : 'result', 'result', connector)}
           {...(kept ? {} : lineMotion(pressMotion(l.id)))}
         >
           <ResultTint id={l.id} f={l.result}>
@@ -383,7 +411,7 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
         </div>
       ))}
       {copied ? (
-        <div class="copy-box" {...partAttrs(lines.length > 0 ? 'result' : actionsPart, 'copy')}>
+        <div class="copy-box" {...partAttrs(lines.length > 0 ? 'result' : actionsPart, 'copy', connector)}>
           <div class="muted">Copy {copied.name} from here:</div>
           <textarea rows={3} readOnly value={copied.text} onFocus={e => e.currentTarget.select()} />
           <button

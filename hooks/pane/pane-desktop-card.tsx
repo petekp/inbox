@@ -16,10 +16,12 @@ import {
   desktopPad,
 } from './pane-sizes'
 
+/** The arm of a branch that leads to a line of text meets that line's middle. */
+const TEXT_ARM_AT = 0.5
 /** An answer's arm meets its button's middle, which sits lower than a line of text's middle. */
 const ANSWER_ARM_AT = (DESKTOP_ANSWER_BUTTON_PT - DESKTOP_HAIR_PT) / 2 / DESKTOP_ROW_PT
 
-/** An answer with its note or reason under it. One frame and one piece of the trunk hold them. */
+/** An answer with its note or reason under it, or another line on the trunk. One frame and one piece of the trunk hold them. */
 type AnswerGroup = { answer: AskEntry; notes: AskEntry[] }
 
 function answerGroups(answers: AskEntry[]): AnswerGroup[] {
@@ -36,8 +38,8 @@ function answerGroups(answers: AskEntry[]): AnswerGroup[] {
 const groupEnd = (g: AnswerGroup): RowPart => (g.notes.at(-1) ?? g.answer).part
 
 /**
- * A selected row's card on desktop when it has answers: its title and the text under it, its answers on a trunk, and its
- * buttons. The card's border, fill and top and bottom padding sit on one Box around the frames, so the app rounds the
+ * A selected row's card on desktop when it has a connector: its title and the text under it, then its answers or results
+ * and its other buttons on a trunk. The card's border, fill and top and bottom padding sit on one Box around the frames, so the app rounds the
  * whole card once. The app rounds each filled Box, so the frames inside draw no fill or border.
  */
 export function paneDesktopCard({
@@ -70,6 +72,10 @@ export function paneDesktopCard({
       <Box key={en.key} flexDirection="row">
         {keyedButton(rowId, false, widthPt)(en.option)}
       </Box>
+    ) : en.drawn ? (
+      <Box key={en.key} flexDirection="column">
+        {en.drawn}
+      </Box>
     ) : (
       <Box key={en.key} marginTop={partSpace(above?.part ?? 'title', en.part)} paddingLeft={DESKTOP_ANSWER_LABEL_CELLS}>
         {entryText(en)}
@@ -78,29 +84,28 @@ export function paneDesktopCard({
 
   return ({
     row,
-    answers,
+    branches,
     text,
     textEnd,
     textRoom,
-    status,
-    keys,
+    result,
     gapY,
   }: {
     row: Row
-    /** The row's answers and their notes. */
-    answers: AskEntry[]
-    /** The row's title and the text under it, down to its answers. */
+    /** What the trunk passes or leads to, from `rowEntries`. */
+    branches: AskEntry[]
+    /** The row's title and the text under it, down to the trunk. */
     text: (JSX.Element | null)[]
     /** The part `text` ends with. */
     textEnd: RowPart
     /** The width of the title's text column, in points. */
     textRoom: number
-    status: JSX.Element | null
-    keys: JSX.Element
+    /** The status of a press under the buttons, one step in. */
+    result: JSX.Element | null
     gapY: number
   }) => {
     const { step, trunk, armEnd } = openRowColumns(textRoom)
-    const groups = answerGroups(answers)
+    const groups = answerGroups(branches)
 
     return (
       <Box
@@ -129,6 +134,7 @@ export function paneDesktopCard({
             const above = groups[n - 1]
             const below = groups[n + 1]
             const key = `row-${row.id}-${group.answer.key}`
+            const { pos, drawn, isTextLine } = group.answer
             const lines = [group.answer, ...group.notes]
             // Two frames split the space between them, so the trunk's piece in each reaches the other's.
             const padY = above
@@ -142,26 +148,31 @@ export function paneDesktopCard({
               isBordered: false,
               padY,
               padBelow,
-              tree: desktopTreeLine(`${key}-tree`, below ? 'mid' : 'last', {
-                at: DESKTOP_MARK_CELLS + trunk / DESKTOP_CELL_PT,
-                arm: (armEnd - trunk) / DESKTOP_CELL_PT,
-                edge: above ? padY : padY - desktopPad(OPEN_TRUNK_TOP_PT),
-                edgeBelow: padBelow,
-                seam: 0,
-                armAt: ANSWER_ARM_AT,
-              }),
+              hasSide: drawn === undefined,
+              tree: pos
+                ? desktopTreeLine(`${key}-tree`, pos, {
+                    at: DESKTOP_MARK_CELLS + trunk / DESKTOP_CELL_PT,
+                    arm: (armEnd - trunk) / DESKTOP_CELL_PT,
+                    edge: above ? padY : padY - desktopPad(OPEN_TRUNK_TOP_PT),
+                    edgeBelow: padBelow,
+                    seam: 0,
+                    armAt: isTextLine ? TEXT_ARM_AT : ANSWER_ARM_AT,
+                  })
+                : null,
               children: lines.map((en, k) => line(row.id, en, lines[k - 1], textRoom - step)),
             })
           })}
-          {desktopFrame({
-            key: `row-${row.id}-keys`,
-            markCells: DESKTOP_MARK_CELLS,
-            isBordered: false,
-            padY: 0,
-            padBelow: 0,
-            children: [status],
-            below: keys,
-          })}
+          {result
+            ? desktopFrame({
+                key: `row-${row.id}-result`,
+                markCells: DESKTOP_MARK_CELLS,
+                isBordered: false,
+                padY: 0,
+                padBelow: 0,
+                hasSide: false,
+                children: result,
+              })
+            : null}
         </Box>
       </Box>
     )

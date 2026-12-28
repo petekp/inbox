@@ -2,8 +2,8 @@ import { ENTER_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { root } from './tab-state'
 import { fade, glides, isRunning } from './tab-glide'
 
-/** A text field's buttons, such as the goal field's Save and Cancel, and an open row's buttons. */
-const KEYS = '.field-keys, .panel > .actions > .keys'
+/** A text field's buttons, such as the goal field's Save and Cancel, and an open row's buttons, without the connector to them. */
+const KEYS = '.field-keys, .panel > .actions > .keys, .panel > .actions .branch-keys'
 
 /** The buttons a draw starts with. */
 export const drawnKeys = (): Set<Element> => new Set(root.querySelectorAll(KEYS))

@@ -14,6 +14,7 @@ import {
   scopedAskId,
   scopedAskMark,
   scopedAskOptions,
+  scopedConnector,
   scopedFindingButtons,
   scopedPrButtons,
 } from '../../core/view/scoped-plan'
@@ -258,8 +259,7 @@ export function askRowToInboxRow(
   const expectedDigest = opts?.expectedDigest
   const version = scopedVersion(['row', scopeId, row.sessionKey, ask.id, ask.at, rowVersion ?? ''])
   const isRemote = row.host !== '' && row.host !== 'local'
-  const isWithoutAnswerTree = ask.kind === 'stop' || ask.kind === 'task'
-  const orderedOptions = isWithoutAnswerTree ? [] : scopedAskOptions(row)
+  const connector = scopedConnector(row, true)
   const drawnRow = scopedAskId(row)
   const target = {
     scopeId,
@@ -298,10 +298,17 @@ export function askRowToInboxRow(
 
   const { text: mark, tone } = scopedAskMark(row)
   const ageText = ask.at > 0 ? shortAgo(Math.max(0, now - ask.at)) : ''
-  const builtOptions = orderedOptions.flatMap((opt, idx) => {
+  const choices =
+    connector === 'results'
+      ? planned.map(p => (p.is === 'press' && p.isResult ? p.label : null))
+      : connector === 'answers'
+        ? scopedAskOptions(row)
+        : []
+  const builtOptions = choices.flatMap((label, idx) => {
     const button = buttons[idx]
-    const reason = opt === ask.rec && ask.recReason ? inlineParts(ask.recReason) : []
-    return button ? [{ id: `${idx}:${opt}`, label: opt, button, body: [], reason }] : []
+    const isRecommended = connector === 'answers' && label === ask.rec
+    const reason = isRecommended && ask.recReason ? inlineParts(ask.recReason) : []
+    return button && label !== null ? [{ id: `${idx}:${label}`, label, button, body: [], reason }] : []
   })
 
   return {
@@ -318,7 +325,7 @@ export function askRowToInboxRow(
     recommendation: ask.recReason ? `${ask.rec ?? 'Recommended'}: ${ask.recReason}` : '',
     feedback: ask.feedback?.text ?? '',
     feedbackTone: ask.feedback?.tone ?? '',
-    hasTree: orderedOptions.length > 0 || Boolean(ask.context) || Boolean(ask.recReason),
+    hasTree: connector !== null,
     state: 'open',
     mark,
     actions: withoutLocalActions(buttons),

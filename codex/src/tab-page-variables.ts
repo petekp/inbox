@@ -54,19 +54,13 @@ export function applyPageVariables() {
   watchPageWidth()
 }
 
-/** Sets an open row's columns for a page `width` wide, and a PR's rows' own, whose titles start a mark further in. */
+/** Sets an open row's columns for a page `width` wide. */
 function setOpenRowColumns(width: number) {
-  const titleRoom = width - 2 * layout.EDGE_PT - layout.MARK_PT
-  for (const [prefix, room] of [
-    ['--open', titleRoom],
-    ['--pr-open', titleRoom - layout.MARK_PT],
-  ] as const) {
-    const { step, trunk, armEnd } = layout.openRowColumns(room)
-    const { style } = document.documentElement
-    style.setProperty(`${prefix}-step`, `${step}px`)
-    style.setProperty(`${prefix}-trunk`, `${trunk}px`)
-    style.setProperty(`${prefix}-arm-end`, `${armEnd}px`)
-  }
+  const { step, trunk, armEnd } = layout.openRowColumns(width - 2 * layout.EDGE_PT - layout.MARK_PT)
+  const { style } = document.documentElement
+  style.setProperty('--open-step', `${step}px`)
+  style.setProperty('--open-trunk', `${trunk}px`)
+  style.setProperty('--open-arm-end', `${armEnd}px`)
 }
 
 let widthWatch: ResizeObserver | null = null

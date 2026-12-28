@@ -7,10 +7,9 @@ import type { RowPart } from '../core/view/row-parts'
 import type { RowView } from '../core/view/rows'
 import { sessionView } from '../core/view/session-view'
 import { SETTLED_MS } from '../core/view/timing'
-import { caseRow, rowCases } from './row-part-cases'
+import { baseIdOf, caseRow, rowCases } from './row-part-cases'
 
 const NOW = 1_000_000
-const BASE_ID = { question: 'd12', task: 'd14', finding: 'd23' } as const
 
 function casePartLists(): RowPart[][] {
   const demo = sessionView(demoSession(NOW, 'Claude'), NOW, SETTLED_MS)
@@ -19,16 +18,18 @@ function casePartLists(): RowPart[][] {
   return rowCases().flatMap(c => {
     const row = caseRow(
       c,
-      bases.find(r => r.id === BASE_ID[c.kind])!,
+      bases.find(r => r.id === baseIdOf(c))!,
       NOW,
     )
-    const { options, answerRow } = rowKeyPlan(row, false)
+    const { options, answerRow, connector } = rowKeyPlan(row, false)
     const answers =
-      options.length === 0
+      connector === null
         ? null
-        : answerRow && c.isWide
-          ? { is: 'side by side' as const, hasReason: answerRow.recLine !== null }
-          : { is: 'stacked' as const, hasNotes: options.map(o => o.note !== null) }
+        : connector === 'results'
+          ? { is: 'side by side' as const, hasReason: false }
+          : answerRow && c.isWide
+            ? { is: 'side by side' as const, hasReason: answerRow.recLine !== null }
+            : { is: 'stacked' as const, hasNotes: options.map(o => o.note !== null) }
 
     return [false, true].map(isOn =>
       rowParts(row, {
@@ -119,10 +120,14 @@ test('each pair of neighboring parts in the row cases draws the gap listed for i
   expect(drawn).toEqual(DRAWN)
 })
 
-test('an open row’s title and the text that explains it share one level, and everything else sits a step in', () => {
+test('a row with a connector steps in everything but its title and the text that explains it, and a row without one steps in nothing', () => {
   const parts: RowPart[] = [...ROW_PARTS, 'prText', 'from']
 
-  expect(parts.filter(part => !isSteppedIn(part))).toEqual([
+  expect(parts.filter(part => isSteppedIn(part, null))).toEqual([])
+  expect(parts.filter(part => !isSteppedIn(part, 'results'))).toEqual(
+    parts.filter(part => !isSteppedIn(part, 'answers')),
+  )
+  expect(parts.filter(part => !isSteppedIn(part, 'answers'))).toEqual([
     'title',
     'titleStatus',
     'holdsUp',
@@ -131,6 +136,30 @@ test('an open row’s title and the text that explains it share one level, and e
     'file',
     'prText',
   ])
+})
+
+test('a question’s answers and a task’s results give the row a connector, and a row with nothing to pick from has none', () => {
+  const demo = sessionView(demoSession(NOW, 'Claude'), NOW, SETTLED_MS)
+  const planOf = (id: string) => {
+    const row = [...demo.needsYou.questions, ...demo.needsYou.tasks, ...demo.findings.rows].find(r => r.id === id)
+    if (!row) throw new Error(`the demo has no row ${id}`)
+
+    return {
+      row,
+      plan: rowKeyPlan(row, false),
+      done: rowKeyPlan({ ...row, actions: row.actions.filter(a => a.press.action !== 'answer') }, false),
+    }
+  }
+  const [question, task, finding] = [
+    { kind: 'question' as const, results: false },
+    { kind: 'task' as const, results: true },
+    { kind: 'finding' as const, results: false },
+  ].map(c => planOf(baseIdOf(c)))
+
+  expect([question, task, finding].map(r => r?.plan.connector)).toEqual(['answers', 'results', null])
+  expect([question, task].map(r => r?.done.connector)).toEqual([null, null])
+  expect(task?.done.results).toEqual([])
+  expect(partPt('buttons', 'buttons')).toBe(partPt('answers', 'answers'))
 })
 
 test('each gap that joins two parts into a group is smaller than each gap between groups', () => {

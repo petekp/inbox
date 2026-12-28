@@ -1,9 +1,9 @@
 import type { ComponentChildren } from 'preact'
 import { answersFitLine } from '../../core/view/action-plan'
 import type { AnswerRow } from '../../core/view/action-plan'
-import type { RowPart } from '../../core/view/row-parts'
+import type { Connector, RowPart } from '../../core/view/row-parts'
 import type { RowView } from '../../core/view/rows'
-import { ActionButton } from './row-actions'
+import { Branch, BranchLines, branchGroups, controlGap, settleBranchLines, widthsOf } from './tab-branches'
 import { partAttrs } from './tab-part-gap'
 import type { Key, Row } from './tab-state'
 
@@ -18,6 +18,8 @@ type AnswersProps = {
   options: Key[]
   answerRow: AnswerRow | null
   above: RowPart
+  /** The row's connector ends at the last answer, since no buttons follow. */
+  isEnd: boolean
 }
 
 /** The attribute on a tree whose answers may sit side by side, naming its row. */
@@ -28,24 +30,17 @@ let wrappedAnswers = new Set<string>()
 
 /** Whether the answers' buttons, as drawn in `tree`, fit side by side on one line of it. */
 function fitsOneLine(tree: HTMLElement): boolean {
-  const line = tree.querySelector<HTMLElement>('.option-choice')
-  const widths = Array.from(
-    tree.querySelectorAll<HTMLElement>('.option-choice > .option-button > .key'),
-    b => b.getBoundingClientRect().width,
-  )
-  const gap = parseFloat(getComputedStyle(tree).getPropertyValue('--control-gap')) || 0
+  const line = tree.querySelector<HTMLElement>('.branch')
 
-  return line !== null && answersFitLine(widths, gap, line.clientWidth)
+  return line !== null && answersFitLine(widthsOf(tree, '.key'), controlGap(tree), line.clientWidth)
 }
 
-/**
- * Measures the answers of every tree under `root` that may draw them side by side, in the form they are drawn in now.
- * True when a row's form changed, so the caller draws again before it measures the rows for their glides.
- */
-export function settleAnswers(root: HTMLElement): boolean {
+const answerTrees = (root: HTMLElement) => root.querySelectorAll<HTMLElement>(`[${ANSWERS_ATTRIBUTE}]`)
+
+function settleAnswers(root: HTMLElement): boolean {
   let isChanged = false
   const wrapped = new Set<string>()
-  for (const tree of root.querySelectorAll<HTMLElement>(`[${ANSWERS_ATTRIBUTE}]`)) {
+  for (const tree of answerTrees(root)) {
     const rowId = tree.getAttribute(ANSWERS_ATTRIBUTE)
     if (rowId === null) continue
     const wraps = !fitsOneLine(tree)
@@ -58,17 +53,29 @@ export function settleAnswers(root: HTMLElement): boolean {
 }
 
 /**
- * Calls `redraw` in the next frame when a tree's width changes its answers' form, as a window resize does. A redraw
- * inside the observer's callback would resize the trees it observes, which the browser reports as a ResizeObserver loop
- * error. Returns the call that watches the trees drawn now, which each draw makes.
+ * Measures the buttons of every connector under `root`, in the form they are drawn in now: whether a question's answers
+ * fit one line, and the lines the other buttons take. True when a row's form changed, so the caller draws again before it
+ * measures the rows for their glides.
  */
-export function watchAnswerWidths(root: HTMLElement, redraw: () => void, signal: AbortSignal): () => void {
+export function settleConnectors(root: HTMLElement): boolean {
+  const areAnswersChanged = settleAnswers(root)
+  const areLinesChanged = settleBranchLines(root)
+
+  return areAnswersChanged || areLinesChanged
+}
+
+/**
+ * Calls `redraw` in the next frame when a connector's width changes its buttons' form, as a window resize does. A redraw
+ * inside the observer's callback would resize the rows it observes, which the browser reports as a ResizeObserver loop
+ * error. Returns the call that watches the connectors drawn now, which each draw makes.
+ */
+export function watchConnectorWidths(root: HTMLElement, redraw: () => void, signal: AbortSignal): () => void {
   let frame: number | null = null
   const observer = new ResizeObserver(() => {
     if (frame !== null || signal.aborted) return
     frame = requestAnimationFrame(() => {
       frame = null
-      if (!signal.aborted && settleAnswers(root)) redraw()
+      if (!signal.aborted && settleConnectors(root)) redraw()
     })
   })
   signal.addEventListener('abort', () => {
@@ -78,49 +85,43 @@ export function watchAnswerWidths(root: HTMLElement, redraw: () => void, signal:
 
   return () => {
     observer.disconnect()
-    for (const tree of root.querySelectorAll<HTMLElement>(`[${ANSWERS_ATTRIBUTE}]`)) observer.observe(tree)
+    for (const el of [...answerTrees(root), ...branchGroups(root)]) observer.observe(el)
   }
 }
 
 /**
- * A question's answers, the branches of its tree. When `answerRow` lets them, and their buttons last fit one line
- * of the tree, they share one branch with the recommendation's reason under them. Otherwise each answer is its own
- * branch with its note under it. `settleAnswers` measures them.
+ * A question's answers, the first branches of its connector. When `answerRow` lets them, and their buttons last fit one
+ * line of the tree, they share one branch with the recommendation's reason under them. Otherwise each answer is its own
+ * branch with its note under it. `settleConnectors` measures them.
  */
-function Answers({ rowId, options, answerRow, above }: AnswersProps) {
+function Answers({ rowId, options, answerRow, above, isEnd }: AnswersProps) {
   if (isSideBySide(rowId, answerRow))
     return (
-      <p class="option-choice option-row" {...partAttrs(above, 'answers')}>
-        <span class="option-button">
-          {options.map((o, n) => (
-            <ActionButton key={n} action={o} />
-          ))}
-        </span>
+      <Branch actions={options} part={partAttrs(above, 'answers', 'answers')} isStart isEnd={isEnd}>
         {answerRow.recLine ? (
-          <span class="supporting option-note" {...partAttrs('answers', 'reason')}>
+          <span class="supporting branch-note" {...partAttrs('answers', 'reason', 'answers')}>
             {answerRow.recLine}
           </span>
         ) : null}
-      </p>
+      </Branch>
     )
 
   return (
     <>
       {options.map((o, n) => (
-        <p
+        <Branch
           key={n}
-          class="option-choice"
-          {...partAttrs(n === 0 ? above : options[n - 1]!.note ? 'note' : 'answer', 'answer')}
+          actions={[o]}
+          part={partAttrs(n === 0 ? above : options[n - 1]?.note ? 'note' : 'answer', 'answer', 'answers')}
+          isStart={n === 0}
+          isEnd={isEnd && n === options.length - 1}
         >
-          <span class="option-button">
-            <ActionButton action={o} />
-          </span>
           {o.note ? (
-            <span class="supporting option-note" {...partAttrs('answer', 'note')}>
+            <span class="supporting branch-note" {...partAttrs('answer', 'note', 'answers')}>
               {o.note}
             </span>
           ) : null}
-        </p>
+        </Branch>
       ))}
     </>
   )
@@ -137,13 +138,18 @@ function answersEnd(rowId: string, options: Key[], answerRow: AnswerRow | null):
 }
 
 /**
- * An open question's Holds up line, context and answers, in that order, as the body of its panel. The answers hang
- * from a trunk that starts under the text over them and ends at the last one.
+ * An open question's or task's Holds up line, context and what it offers to pick from, in that order, as the body of its
+ * panel. The `options`, a question's answers or a task's steps and results, hang from the row's connector, which starts
+ * under the text over them.
  */
-export function askTree(r: RowView, options: Key[], answerRow: AnswerRow | null): Pick<Row, 'body' | 'bodyEnd'> {
+export function askTree(
+  r: RowView,
+  options: Key[],
+  answerRow: AnswerRow | null,
+  connector: Connector,
+): Pick<Row, 'body' | 'bodyEnd'> {
   const holdsUp = r.state.is === 'open' ? r.holdsUpLine : null
-  const hasAnswers = options.length > 0
-  if (!hasAnswers && !holdsUp && !r.contextLine) return {}
+  if (connector === null && !holdsUp && !r.contextLine) return {}
 
   const entries: Entry[] = [
     ...(holdsUp
@@ -174,12 +180,27 @@ export function askTree(r: RowView, options: Key[], answerRow: AnswerRow | null)
   const textEnd: RowPart = entries.at(-1)?.part ?? 'title'
 
   return {
-    body: () => (
+    body: isConnectorEnd => (
       <div class="tree" {...(answerRow ? { [ANSWERS_ATTRIBUTE]: r.id } : {})}>
         {entries.map((e, n) => e.draw(entries[n - 1]?.part ?? 'title'))}
-        {hasAnswers ? <Answers rowId={r.id} options={options} answerRow={answerRow} above={textEnd} /> : null}
+        {connector === 'answers' ? (
+          <Answers rowId={r.id} options={options} answerRow={answerRow} above={textEnd} isEnd={isConnectorEnd} />
+        ) : null}
+        {connector === 'results' ? (
+          <BranchLines
+            rowId={r.id}
+            keys={options}
+            more={[]}
+            above={textEnd}
+            part="answers"
+            connector={connector}
+            isStart
+            isEnd={isConnectorEnd}
+          />
+        ) : null}
       </div>
     ),
-    bodyEnd: () => (hasAnswers ? answersEnd(r.id, options, answerRow) : textEnd),
+    bodyEnd: () =>
+      connector === 'answers' ? answersEnd(r.id, options, answerRow) : connector === 'results' ? 'answers' : textEnd,
   }
 }

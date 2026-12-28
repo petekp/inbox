@@ -330,7 +330,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const rowKeys = [
     ...statusRowKeys,
     ...(selectedActions
-      ? [...selectedActions.options, ...selectedActions.keys, ...selectedActions.more]
+      ? [...selectedActions.options, ...selectedActions.results, ...selectedActions.keys, ...selectedActions.more]
       : closeKeysWithoutRow(statusRowKeys)),
     ...(tab === 'prs' && !isHelpShown ? [...prOrderKeys, ...prClearKeys] : []),
     // The goal's Undo takes the undo key on the Status, where no list row closes.
