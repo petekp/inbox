@@ -27,8 +27,7 @@ function permissionCalls($: Engine) {
       return $.tool.call({ tool: 'Bash', ...input, tool_use_id: use } as never)
     },
     started(use: string, input: Record<string, string>) {
-      w.toolHold = new Promise<void>(() => undefined)
-      void $.tool.run({ tool: 'Bash', ...input, tool_use_id: use } as never)
+      return $.tool.run({ tool: 'Bash', ...input, tool_use_id: use } as never)
     },
     dialog() {
       return $.session.state({ status: 'waiting', waitingFor: 'permission prompt' })
@@ -172,10 +171,18 @@ test('a call allowed to run clears its row before the tool returns, and another 
   await calls.dialog()
   await clock.settle()
   expect(sidebarLines().at(-1)).toBe(PUSH_ROW)
-  calls.started('other', OTHER)
-  await clock.settle()
-  expect(sidebarLines().at(-1)).toBe(PUSH_ROW)
-  calls.started('u1', PUSH)
-  await clock.settle()
-  expect(sidebarLines().at(-1)).toBe('')
+  let release = () => {}
+  w.toolHold = new Promise<void>(resolve => (release = resolve))
+  const running = [calls.started('other', OTHER)]
+  try {
+    await clock.settle()
+    expect(sidebarLines().at(-1)).toBe(PUSH_ROW)
+    running.push(calls.started('u1', PUSH))
+    await clock.settle()
+    expect(sidebarLines().at(-1)).toBe('')
+  } finally {
+    release()
+    await Promise.all(running)
+    w.toolHold = null
+  }
 })

@@ -91,7 +91,7 @@ test('the built tab closes a row at its Dismiss press, before the server answers
     assert.notEqual(row()?.querySelector('.side')?.textContent?.trim(), 'Sending…')
     const drawn = row()?.outerHTML
     tab.releasePresses()
-    await new Promise<void>(resolve => setTimeout(resolve, 300))
+    await tab.until(() => tab.answeredPresses() === 1)
     assert.equal(row()?.outerHTML, drawn)
   } finally {
     await tab.close()

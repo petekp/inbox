@@ -31,7 +31,7 @@ log({
   },
 })
 
-if (mode === 'ignores-sigterm') process.on('SIGTERM', () => undefined)
+if (mode === 'ignores-sigterm') process.on('SIGTERM', () => process.send?.('ignored'))
 
 let promptId: unknown = null
 /** What a new agy session runs on: agy 1.5.31 leaves `thought_level` at `high` after the model is set. */
@@ -85,6 +85,7 @@ process.stdin.on('data', (data: string) => {
         break
       case 'session/prompt':
         promptId = m.id
+        if (mode === 'hang' || mode === 'ignores-sigterm') process.send?.('waiting')
         if (mode === 'answer' || mode === 'refuses-thought-level')
           send({
             id: 'perm-1',

@@ -7,12 +7,11 @@ import { pressFile } from '../../core/remote/herdr-press-file'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { emptySession } from '../../core/view/session-files'
 import { GIVE_UP_MS } from '../src/out'
-import type { PaneContext } from '../src/paint-context'
 import { placesOn } from '../src/place'
 import { ScopeController } from '../src/scope-controller'
 import { NO_WAIT } from './host-tasks'
 import { groupScope, listOn } from './list-on'
-import { ownContext } from './own-context'
+import { replyContext } from './own-context'
 
 test('A coordinator’s page supports inline Reply on asks and findings with draft preservation and remote expiry', async () => {
   const now = 1_700_000_000_000
@@ -111,14 +110,7 @@ test('A coordinator’s page supports inline Reply on asks and findings with dra
   }
 
   const fieldCalls: boolean[] = []
-  const cx: PaneContext = ownContext({
-    notify() {},
-    sleep: async () => undefined,
-    spawn(fn) {
-      void fn(cx)
-    },
-    timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
-  })
+  const { cx, settle } = replyContext()
 
   const controller = new ScopeController(
     placesOn(calls, io, () => io),
@@ -210,7 +202,7 @@ test('A coordinator’s page supports inline Reply on asks and findings with dra
   list.editDraft(blockId, 'Keep this reply', cx)
   writeResult = 'disk full'
   list.sendDraft(blockId, cx)
-  await new Promise(resolve => setTimeout(resolve, 10))
+  await settle()
   expect(list.drafts.get(blockId)).toBe('Keep this reply')
   expect(list.pressErrors.has(blockId)).toBe(true)
 
@@ -218,7 +210,7 @@ test('A coordinator’s page supports inline Reply on asks and findings with dra
   writes.length = 0
   const sendAt = Date.now()
   list.sendDraft(blockId, cx)
-  await new Promise(resolve => setTimeout(resolve, 10))
+  await settle()
   expect(list.drafts.get(blockId)).toBe('Keep this reply')
   const sentPress = writes.find(w => w.path.includes('/inbox/presses/s-wrk/'))
   expect(sentPress).toBeDefined()
@@ -245,7 +237,7 @@ test('A coordinator’s page supports inline Reply on asks and findings with dra
   list.editDraft(findBlockId, 'I fixed the rail', cx)
   writeResult = { unsure: 'ssh timeout' }
   list.sendDraft(findBlockId, cx)
-  await new Promise(resolve => setTimeout(resolve, 10))
+  await settle()
   expect(list.drafts.get(findBlockId)).toBe('I fixed the rail')
   expect(list.pressErrors.get(findBlockId)).toBe('Remote host did not confirm write.')
 
@@ -283,7 +275,7 @@ test('A coordinator’s page supports inline Reply on asks and findings with dra
   writeResult = null
   writes.length = 0
   fresh.list.sendDraft(findBlockId, cx)
-  await new Promise(resolve => setTimeout(resolve, 10))
+  await settle()
   const findPress = writes.find(w => w.path.includes('/inbox/presses/s-wrk/'))
   const findParsed = pressFile(findPress!.text)
   expect(findParsed.ok && 'press' in findParsed.file ? findParsed.file.press : null).toEqual({
@@ -351,14 +343,7 @@ test('Ask rows of other sessions on a coordinator’s page open and close in pla
     claim: async () => true,
     wake: async () => undefined,
   }
-  const cx: PaneContext = ownContext({
-    notify() {},
-    sleep: async () => undefined,
-    spawn(fn) {
-      void fn(cx)
-    },
-    timer: { every: () => ({ cancel() {} }), after: () => ({ cancel() {} }) },
-  })
+  const { cx, settle } = replyContext()
   const controller = new ScopeController(placesOn(calls, io, () => io))
   controller.init(false, () => true, cx)
   controller.syncTerminals(
@@ -396,7 +381,7 @@ test('Ask rows of other sessions on a coordinator’s page open and close in pla
     return pressKey(key, draw(now).blocks, cx, { focusTerminal() {} })
   }
   const lastPress = async () => {
-    await new Promise(resolve => setTimeout(resolve, 10))
+    await settle()
     const parsed = pressFile(writes.filter(w => w.path.includes('/inbox/presses/s-wrk/')).at(-1)?.text ?? '')
     return parsed.ok && 'press' in parsed.file ? parsed.file.press : null
   }

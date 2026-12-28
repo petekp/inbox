@@ -11,3 +11,20 @@ type RawContext = Pick<PaneContext, 'notify'> & {
 
 export const ownContext = (raw: RawContext): PaneContext =>
   paneContext({ write_to_clipboard() {}, ...raw } as never, () => {})
+
+export function replyContext(ticks: ((cx: PaneContext) => void)[] = []) {
+  const pending: Promise<void>[] = []
+  const cx: PaneContext = ownContext({
+    notify() {},
+    sleep: async () => undefined,
+    spawn(fn) {
+      pending.push(fn(cx))
+    },
+    timer: { every: (_ms, fn) => (ticks.push(fn), { cancel() {} }), after: () => ({ cancel() {} }) },
+  })
+  const settle = async () => {
+    while (pending.length) await Promise.all(pending.splice(0))
+  }
+
+  return { cx, settle }
+}

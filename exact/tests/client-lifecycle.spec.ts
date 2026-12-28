@@ -1,5 +1,6 @@
 import { loadSavedNavigation, storeNavigation } from '../client-navigation'
 import { pruneExpiredReceipts } from '../bridge/commands'
+import { legacySubmissionId } from '../submission-id'
 import { VIEW_SCHEMA } from '../wire-schema'
 import { SCOPE_ALL_ID, VIEW_REQUEST_BYTES } from '../view-limits'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
@@ -369,37 +370,45 @@ test('pruneExpiredReceipts removes old final receipts while keeping fresh and no
   }
 })
 
-test('pruneExpiredReceipts serializes behind withReceiptLock during a concurrent legacy retry', async () => {
+test('the first legacy retry replaces its expired refusal while the server prunes other old receipts', async () => {
   const fixture = await startFixture({ protocol: '1' })
   try {
-    const action = fixture.view.asks.flatMap(row => row.allActions).find(action => action.label === 'Explain')!
+    const action = fixture.view.asks.flatMap(row => row.allActions).find(action => action.label === 'Explain')
+    if (!action) throw new Error('No Explain action in the fixture')
     const body = { session: fixture.session, key: action.key, text: '', shownSince: 0 }
-    const refused = (await fixture
-      .fetch('/api/press', {
+    const id = await legacySubmissionId(action.key, '')
+    const other = await legacySubmissionId(action.key, 'other')
+    const dir = join(fixture.root, 'receipts')
+    await mkdir(dir, { recursive: true })
+    const old = new Date(Date.now() - 25 * 60 * 60_000)
+    for (const key of [id, other]) {
+      const path = join(dir, key + '.json')
+      const refused = {
+        id: key,
+        ok: false,
+        key: action.key,
+        text: key === id ? '' : 'other',
+        state: 'refused',
+        error: 'Not sent',
+      }
+      await writeFile(path, JSON.stringify(refused))
+      await utimes(path, old, old)
+    }
+    const press = async (recover: boolean) => {
+      const response = await fixture.fetch('/api/press', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...body, recover: true }),
+        body: JSON.stringify({ ...body, recover }),
       })
-      .then(r => r.json())) as { id: string }
-
-    const receiptsDir = join(fixture.root, 'receipts')
-    const receiptPath = join(receiptsDir, `${refused.id}.json`)
-    const now = Date.now()
-    const oldDate = new Date(now - 25 * 60 * 60_000)
-    await utimes(receiptPath, oldDate, oldDate)
-
-    const [retry, _pruned] = await Promise.all([
-      fixture
-        .fetch('/api/press', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ ...body, recover: false }),
-        })
-        .then(r => r.json() as Promise<{ state: string }>),
-      pruneExpiredReceipts(receiptsDir, now),
-    ])
-    expect(retry.state).toBe('submitted')
-    expect(await readdir(receiptsDir)).toContain(`${refused.id}.json`)
+      return response.json()
+    }
+    expect(await press(false)).toMatchObject({ id, state: 'submitted' })
+    const deadline = performance.now() + 2000
+    while ((await readdir(dir)).includes(other + '.json')) {
+      if (performance.now() > deadline) throw new Error('The server did not prune the unrelated receipt')
+      await Bun.sleep(10)
+    }
+    expect(await press(true)).toMatchObject({ id, state: 'submitted' })
   } finally {
     await fixture.stop()
   }
