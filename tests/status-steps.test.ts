@@ -1,6 +1,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { standingChoices } from '../core/domain/choices'
 import { parseStatus } from '../core/domain/status'
 import { DECIDED_KEPT } from '../core/domain/status-limits'
 import { removeGoal } from '../core/domain/status-goal-ops'
@@ -133,7 +134,7 @@ test('a need on finished work and on its milestone is one need, and it outlives 
 test('a choice written twice is kept once with its first time, and only the newest choices are kept', () => {
   const once = after(START, 'DECIDED: Clips stop after a minute | Longer ones drained the battery')
   const twice = after(once, 'DECIDED: clips stop after a minute | battery', LATER + 1)
-  expect(twice.decided).toEqual([
+  expect(standingChoices(twice.decided ?? [])).toEqual([
     { at: LATER, what: 'Clips stop after a minute', why: 'Longer ones drained the battery' },
   ])
 
@@ -142,11 +143,11 @@ test('a choice written twice is kept once with its first time, and only the newe
     'DECIDED: Clips in mono, not stereo',
     LATER + 1,
   )
-  expect(swapped.decided?.map(d => d.what)).toEqual(['Clips in mono, not stereo'])
+  expect(standingChoices(swapped.decided ?? []).map(d => d.what)).toEqual(['Clips in mono, not stereo'])
 
   const names = Array.from({ length: DECIDED_KEPT + 2 }, (_, n) => `Choice${n} kept`)
   const many = names.reduce((o, name, n) => after(o, `DECIDED: ${name}`, LATER + n), START)
-  expect(many.decided?.map(d => d.what)).toEqual(names.slice(2))
+  expect(standingChoices(many.decided ?? []).map(d => d.what)).toEqual(names.slice(2))
 })
 
 test('a saved Status loads with its step lines, choices and unmet needs, and leaves out wrongly shaped ones', () => {

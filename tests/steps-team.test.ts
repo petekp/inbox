@@ -86,7 +86,7 @@ function pageWith(under: SessionSummary[], changes: Changes = {}): StepsPage {
   const page = coordinatorPage(scoped, keyOf(ROOT), [])
   const team = teamOf(page, s.ledger.overview?.children ?? [], 'host-a', terminals, isMissingSome)
 
-  return coordinatorSteps(sessionView(s, NOW, SETTLED_MS), s, NOW, team)
+  return coordinatorSteps(sessionView(s, NOW, SETTLED_MS), s, NOW, team, [])
 }
 
 const stepIn = (page: StepsPage, name: string) => {

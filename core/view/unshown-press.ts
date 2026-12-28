@@ -61,6 +61,8 @@ function withUnshownChoices(
   pressesOut: Readonly<Record<number, PressOut>>,
 ): StepsNote {
   const withPressOut = (c: NoteChoice): NoteChoice => {
+    // An older server sends a newer tab a choice with no reply.
+    if (!('reply' in c)) return { ...(c as Omit<NoteChoice, 'reply'>), reply: { key: null, result: null } }
     const cancelOut: StatusKey = { ...cancelReply(c.id), isOut: true }
     if (unshownReplyFeedback(pressesOut, view, c.id) !== null)
       return { ...c, reply: { key: cancelOut, result: { text: SENDING, tone: 'muted' } } }

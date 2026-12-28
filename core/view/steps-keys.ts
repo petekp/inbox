@@ -1,9 +1,10 @@
+import { isChoiceId } from '../domain/choices'
 import type { SessionView } from './session-view'
 import { GOAL_KEYS_ID, goalKeyPlan, statusKeyPlan, toggleFold } from './status-keys'
 import type { StatusKey, StatusKeyTarget } from './status-keys'
 import type { StatusRow } from './status-page'
 import type { LooseAskRow, StepsFold } from './steps-left'
-import { isNoteOpen } from './steps-note'
+import { isNoteOpen, NOTE_ID } from './steps-note'
 import type { StepsNote } from './steps-note'
 import { CONTINUE_LABEL } from './steps-summary'
 
@@ -71,9 +72,17 @@ export function stepsKeyRows(
   return targets.filter(t => t.keys.length > 0 || choiceIds.has(t.id))
 }
 
+/** Where the selection goes once choice `id` left the page: the last of the note it was in, else what follows the note. */
+function besideLeftChoice(targets: readonly StepsKeyTarget[], id: string | null): StepsKeyTarget | undefined {
+  if (id === null || !isChoiceId(id)) return undefined
+  const isAboveNote = (t: StepsKeyTarget) => t.id === GOAL_KEYS_ID || t.id === CONTINUE_KEYS_ID
+
+  return targets.findLast(t => t.id === NOTE_ID || isChoiceId(t.id)) ?? targets.find(t => !isAboveNote(t))
+}
+
 /**
- * The target whose keys work: the selected one while the page still has it, else Tell the agent to continue, else the
- * first that opens an ask, else the first that is not a fold, else the first.
+ * The target whose keys work: the selected one while the page still has it, else the one beside a choice that left, else
+ * Tell the agent to continue, else the first that opens an ask, else the first that is not a fold, else the first.
  */
 export function stepsSelected(targets: readonly StepsKeyTarget[], selectedId: string | null): StepsKeyTarget | null {
   const opensAsk = (t: StepsKeyTarget) => t.keys.some(k => k.press.action === 'show-row' && k.press.tab === 'needsYou')
@@ -81,6 +90,7 @@ export function stepsSelected(targets: readonly StepsKeyTarget[], selectedId: st
 
   return (
     targets.find(t => t.id === selectedId) ??
+    besideLeftChoice(targets, selectedId) ??
     targets.find(t => t.id === CONTINUE_KEYS_ID) ??
     targets.find(opensAsk) ??
     targets.find(t => !isFold(t)) ??

@@ -1,6 +1,6 @@
-import type { Ledger, Session } from '../../types'
 import type { ShownTab } from '../view/tabs'
 import { lookEndedOn, withLook } from './session-status'
+import type { Looked } from './session-status'
 
 const TAB_OPEN_MS = 15_000
 
@@ -14,9 +14,12 @@ export function isTabOpen(tabSeenAt: number, now: number): boolean {
  * had each Status subject row on screen since its last request. A look ends when the tab switches away or when polls
  * stopped for longer than `TAB_OPEN_MS`.
  */
-export function lookOnView<
-  S extends { ledger: Ledger; presence: Session['presence']; tabSeenAt: number; lookRows: Record<string, number> },
->(s: S, shownTab: ShownTab, now: number, rows: Record<string, number>): S {
+export function lookOnView<S extends Looked & { tabSeenAt: number; lookRows: Record<string, number> }>(
+  s: S,
+  shownTab: ShownTab,
+  now: number,
+  rows: Record<string, number>,
+): S {
   const wasClosed = s.tabSeenAt > 0 && !isTabOpen(s.tabSeenAt, now)
   const closed = wasClosed ? { ...lookEndedOn(s, s.tabSeenAt, s.lookRows), lookRows: {} } : s
   const lookRows = { ...closed.lookRows }

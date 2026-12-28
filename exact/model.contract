@@ -365,6 +365,7 @@ shape Page
   onLine: bool
 
 fn placeFor(places: Place[], id: string): Place = match first(places.filter(p => p.id == id)) { case some(p) => p, case none => Place(id=id, name="Agent session", tab="asks", asksExpanded="", findsExpanded="", prsExpanded="", asksTop=0, findsTop=0, statusTop=0, prsTop=0, reply="", options=[], folds=[], collapsed=[], collapses=[]) }
+fn toggled(ids: string[], id: string): string[] = ids.includes(id) ? ids.filter(x => x != id) : ids.concat([id])
 fn sessionName(rows: SessionEntry[], id: string): string = match first(rows.filter(r => r.id == id)) { case some(r) => r.name, case none => "Agent session" }
 fn sessionLabel(s: SessionEntry): string = (s.state == "active" or s.state == "working" or s.state == "waiting") ? (not s.fresh ? "May be out of date" : s.attention != "" ? `${s.attention}${s.state == "working" ? " · Working…" : ""}` : s.state == "working" ? "Working…" : s.state == "waiting" ? "Waiting for input" : "Nothing needed") : s.state == "ended" ? "Ended" : s.state == "disconnected" ? "Disconnected" : s.state == "unsupported" ? "Unsupported" : "Unavailable"
 

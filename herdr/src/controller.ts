@@ -9,6 +9,7 @@ import { isRowTab } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
 import { PERSON_EVENTS, reduceUi } from '../../core/view/ui-controller'
 import { openRowOf, selectedOf } from '../../core/view/ui-controller-selection'
+import { heldReplies } from '../../core/view/timing'
 import type { HostFacts, InputKind, LookConfig, UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
 import { isOpenRow, type Block, type Button, type Does, type ViewChange } from './blocks'
 import type { LookUi } from './draw'
@@ -54,6 +55,7 @@ export const lookUiOf = (ui: UiState, view: SessionView | null): LookUi => ({
   optionsShown: ui.optionsShown,
   statusUnfolded: ui.statusUnfolded,
   typing: ui.typing,
+  heldRows: Object.keys(heldReplies(ui.typing, ui.drafts)),
 })
 
 function changeEvents(c: ViewChange, ui: UiState, by: InputKind): UiEvent[] {

@@ -116,9 +116,15 @@ export function drawableView({ undrawable }: UndrawableView): SessionView {
   return withDrawableText(undrawable, key => STORED_KEYS.has(key))
 }
 
-/** The Status of coordinator `s`, whose `view` every look draws, with what the sessions in `team` hold. */
-export function coordinatorSteps(view: SessionView, s: Session, now: number, team: StepsTeam): StepsPage {
-  const page = stepsPage(s, now, linkTargetsOf(s, view), view.sync, team)
+/** The Status of coordinator `s`, whose `view` every look draws, with what the sessions in `team` hold. `heldRows` is as `stepsPage` takes it. */
+export function coordinatorSteps(
+  view: SessionView,
+  s: Session,
+  now: number,
+  team: StepsTeam,
+  heldRows: readonly string[],
+): StepsPage {
+  const page = stepsPage(s, now, linkTargetsOf(s, view), view.sync, team, heldRows)
 
   return withDrawableText(page, key => STORED_KEYS.has(key))
 }
@@ -169,7 +175,7 @@ export function undrawableView(
     return isSending && send.row ? [send.row] : []
   })
   const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync })
-  const steps = stepsPage(s, now, linkTargets, sync)
+  const steps = stepsPage(s, now, linkTargets, sync, null, Object.keys(holds.replies))
   const choiceIds = steps.note?.decided.map(d => d.id) ?? []
   const rowIds = [...allRows(inbox).map(r => r.id), GOAL_KEYS_ID, ...choiceIds, 'session']
   const undrawable: SessionView = {

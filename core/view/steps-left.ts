@@ -3,6 +3,7 @@ import { absenceOf } from '../domain/presence'
 import { isChildRunning } from '../domain/status-children'
 import { EMPTY_SESSION_STATUS, isOpen, OPEN_SUBJECTS } from '../domain/status-limits'
 import { notInYet, stepOf } from '../domain/status-steps'
+import { repliedChoices } from './choice-reply'
 import { goalBar } from './goal-bar'
 import type { GoalBar } from './goal-bar'
 import { askMarkOf, SUBJECT_MARKS } from './help'
@@ -364,13 +365,17 @@ const isRunningWork = (row: StatusRow): row is Extract<StatusRow, { kind: 'subje
 /** What the page reads of how current the session's sources are. */
 type StepsSync = Pick<ViewSync, 'turn' | 'openDialog'>
 
-/** The page of session `s`. `team` is what the sessions it runs hold, on a coordinator's own page. */
+/**
+ * The page of session `s`. `team` is what the sessions it runs hold, on a coordinator's own page. `heldRows` are the
+ * rows with an open field or a draft in the look.
+ */
 export function stepsPage(
   s: Session,
   now: number,
   targets: LinkTargets,
   sync: StepsSync,
   team: StepsTeam | null = null,
+  heldRows: readonly string[] = [],
 ): StepsPage {
   const needs = team?.needs ?? []
   const own = s.ledger.overview
@@ -384,6 +389,8 @@ export function stepsPage(
   const isGoalOpen = goal !== null && !goal.isMet
   const work: Work = { o, items, now, targets, isTurnRunning }
   const absence = absenceOf(s, now)
+  const { lastActions, sent } = s
+  const replies = { lastActions, sent, choices: repliedChoices(lastActions, now, heldRows) }
   const isReturning = absence !== null && absence.read === null
   const milestoneOf = (row: MilestoneRow) => o.milestones.find(m => m.id === row.id)
   const all = goal?.milestones ?? []
@@ -467,7 +474,7 @@ export function stepsPage(
       openDialog: sync.openDialog,
     }),
     stop,
-    note: saved ? stepsNote(saved, absence, now, new Map(steps.map(x => [x.id, x])), s) : null,
+    note: saved ? stepsNote(saved, absence, now, new Map(steps.map(x => [x.id, x])), replies) : null,
     steps,
     done: isGoalOpen ? doneFold(finished) : null,
     needsYou:

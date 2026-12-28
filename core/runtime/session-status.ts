@@ -146,7 +146,7 @@ export function needsUpdate(s: Session): boolean {
   return s.pending.length > 0 || s.presence.ledgerState !== 'current'
 }
 
-type Looked = { ledger: Ledger; presence: Session['presence'] }
+export type Looked = { ledger: Ledger } & Pick<Session, 'presence' | 'lastActions' | 'heldRows' | 'typed'>
 
 /** The Status tab is shown: a look starts. */
 function lookStartedOn<S extends { ledger: Ledger }>(s: S, now: number): S {

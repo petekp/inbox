@@ -61,6 +61,11 @@ members App
       setSelectionRange(replyField, draft.length, draft.length)
   task replyFieldOpened when isReplyJustOpened and replyVisible and focusedField == replyField
     after(1, placeCaretAtEnd)
+  // A saved reply can unfold the note that holds its choice, so its field is drawn only after the press asked for focus.
+  task choiceFieldDrawn when isReplyJustOpened and isReplyChoiceOpen and replyVisible and focusedField != replyField
+    after(1, focusChoiceField)
+  action focusChoiceField
+    focus(replyField)
   // Safari reports a shorter keyboard, or none, while the page is zoomed in, which makes the page both narrower and
   // shorter. So the space kept for the keyboard only grows while the reply has focus.
   state keyboardSpace = 0

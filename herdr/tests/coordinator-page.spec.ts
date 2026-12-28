@@ -1,15 +1,18 @@
 import { beforeEach, expect, test } from 'bun:test'
 
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
+import { choiceId } from '../../core/domain/choices'
+import { REMOTE_ACTIONS, RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
+import { contractSessions } from '../../tests/view-contract-sessions'
 import type { Session, Stop } from '../../types'
 import {
   LEAD,
   SAME_ID,
   WORKER,
   buttonOf,
+  changedWhileHidden,
   folderOf,
   found,
   keyOf,
@@ -43,13 +46,13 @@ const STOP: Stop = {
   at: NOW - 5_000,
 }
 
-function save(a: Agent, session: Session) {
+function save(a: Agent, session: Session, remoteActions = REMOTE_ACTIONS as readonly string[]) {
   const from = {
     host: 'claude-code' as const,
     agent: AGENT,
     sessionId: a.id,
     writtenAt: now(),
-    remoteActions: REMOTE_ACTIONS,
+    remoteActions,
   }
   sessionFiles.set(
     pathOf(a),
@@ -59,6 +62,12 @@ function save(a: Agent, session: Session) {
 
 const idsOn = (panel: Panel) => allOf(panel.paint()).flatMap(n => (n.id ? [n.id] : []))
 const textOn = (panel: Panel) => allOf(panel.paint()).flatMap(n => (n.text ? [n.text] : []))
+const sendOn = (panel: Panel) => {
+  const send = allOf(panel.paint()).find(n => n.label === 'Send')
+  if (send === undefined) throw new Error('Send is not drawn')
+
+  return send
+}
 const openRows = (panel: Panel) => panel.panel.blocks.flatMap(b => (b.kind === 'row' && b.isSelected ? [b.id] : []))
 const rowIdOf = (id: string) => id.replace(/^row /, '')
 const isOpenOn = (panel: Panel, row: string) => {
@@ -183,6 +192,37 @@ test('a reply on another session’s row closes the coordinator’s own field, k
   const { typing, drafts } = panel.panel.page.ui
   expect([typing, drafts.d11?.text]).toEqual([null, 'Harbor first'])
   sentOnlyTo(WORKER, 'd11')
+})
+
+test('words typed on a choice of the coordinator stay on its page once the choice was seen, and enter sends them', async () => {
+  const panel = await openedOn(LEAD)
+  const found = contractSessions(NOW, AGENT).find(s => s.name.startsWith('agent decided alone'))
+  const overview = found?.session.ledger.overview
+  const [choice, other] = overview?.decided ?? []
+  if (!found || !overview || !choice || !other) throw new Error('no contract session has two choices made alone')
+  const seenAt = (decidedSeenAt: number): Session => ({
+    ...found.session,
+    presence: { ...found.session.presence, back: null },
+    ledger: { ...found.session.ledger, overview: { ...overview, decidedSeenAt } },
+  })
+  const id = choiceId(choice)
+  save(LEAD, seenAt(choice.at - 1), RESUMING_REMOTE_ACTIONS)
+  await reread(panel)
+  toTab(panel, 'overview')
+  const buttons = allOf(panel.paint()).filter(n => n.label === 'Change this')
+  const change = buttons.at(-1)
+  if (change === undefined) throw new Error('Change this is not drawn')
+  panel.click(change)
+  expect(panel.panel.page.ui.typing).toBe(id)
+  panel.panel.page.apply([{ type: 'edit-draft', id, text: 'Keep the photos' }], panel.cx as never)
+
+  await changedWhileHidden(panel, () => save(LEAD, seenAt(NOW), RESUMING_REMOTE_ACTIONS))
+  const page = textOn(panel).join('').replace(/\s/g, ' ')
+  expect(page).toContain(choice.what)
+  expect(page).not.toContain(other.what)
+  panel.click(sendOn(panel))
+  await panel.settle()
+  sentOnlyTo(LEAD, id)
 })
 
 test('a coordinator’s tabs count what waits in a session it runs as that session’s own page does', async () => {

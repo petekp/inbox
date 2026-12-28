@@ -1,20 +1,31 @@
 import { expect } from 'claude-code/testing'
 import { choiceId } from '../core/domain/choices'
+import { parseStatus } from '../core/domain/status'
+import { LOOK_MIN_MS } from '../core/domain/status-children'
+import { DECIDED_KEPT } from '../core/domain/status-limits'
+import { applyStatus } from '../core/domain/status-ops'
 import { rowVersion } from '../core/domain/preconditions'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import type { SendOutcome } from '../core/runtime/session-presses'
-import { lastActionKey, sessionView } from '../core/view/session-view'
+import { noteShown } from '../core/runtime/session-presence'
+import { pruned } from '../core/runtime/session-presses'
+import { lastActionKey, sessionView, type SessionView } from '../core/view/session-view'
 import { stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
-import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
+import { isNoteOpen, type NoteChoice } from '../core/view/steps-note'
+import { NO_HOLDS, SETTLED_MS, type Holds } from '../core/view/timing'
 import { SENDING, withUnshownReplies } from '../core/view/unshown-press'
+import type { UiState } from '../core/view/ui-controller-types'
 import type { Session } from '../types'
 import { fakeHost } from './session-fake-host'
 import { test } from './test-with-timeout'
+import { openOn, send, viewOf } from './ui-controller-helpers'
 import { contractSessions } from './view-contract-sessions'
 
 const NOW = 1_000_000
 
-async function away(answer: SendOutcome = { state: 'accepted', queuedId: null, isInTurn: true }) {
+const ACCEPTED: SendOutcome = { state: 'accepted', queuedId: null, isInTurn: true }
+
+async function away(answer: SendOutcome = ACCEPTED, change: (s: Session) => Session = s => s) {
   const found = contractSessions(NOW, 'Claude').find(s => s.name.startsWith('agent decided alone'))
   if (!found) throw new Error('no contract session has a choice made alone')
   const clock = { now: NOW }
@@ -28,19 +39,47 @@ async function away(answer: SendOutcome = { state: 'accepted', queuedId: null, i
       return answer
     },
   }
-  await host.update(async () => found.session)
-  const [choice] = found.session.ledger.overview?.decided ?? []
-  if (!choice) throw new Error('the session has no choice')
+  await host.update(async () => change(found.session))
+  const [choice, other] = found.session.ledger.overview?.decided ?? []
+  if (!choice || !other) throw new Error('the session has no two choices')
   const id = choiceId(choice)
-  const view = async () => sessionView(await host.read(), clock.now, SETTLED_MS, NO_HOLDS)
+  const view = async (holds: Holds = NO_HOLDS) => sessionView(await host.read(), clock.now, SETTLED_MS, holds)
   const reply = async () => (await view()).steps.note?.decided.find(c => c.id === id)?.reply
+  const look = async () => {
+    const startedAt = clock.now
+    clock.now += SETTLED_MS + LOOK_MIN_MS + 1
+    await host.update(async s => noteShown(s, startedAt, clock.now))
+  }
+  const decide = (line: string) =>
+    host.update(async s => {
+      const answer = parseStatus(line)
+      if (answer === null) throw new Error('the line does not parse')
+      const overview = applyStatus(s.ledger.overview, answer, clock.now, new Set())
+      return pruned({ ...s, ledger: { ...s.ledger, overview } }, clock.now)
+    })
   const settle = async () => {
     clock.now += SETTLED_MS + 1
     await wakeAfterSettle(host)
   }
 
-  return { host, delivered, choice, id, view, reply, settle }
+  return { host, clock, delivered, choice, other, id, view, reply, settle, look, decide }
 }
+
+function readBefore(s: Session): Session {
+  const { back } = s.presence
+  const { overview } = s.ledger
+  if (!back || !overview) throw new Error('the session has no absence')
+
+  return {
+    ...s,
+    presence: { ...s.presence, back: { ...back, read: { at: NOW - 1, goalSetAt: back.goalSetAt, steps: back.steps } } },
+    ledger: { ...s.ledger, overview: { ...overview, decidedSeenAt: NOW - 1 } },
+  }
+}
+
+const withNoAbsence = (s: Session): Session => ({ ...s, presence: { ...s.presence, back: null } })
+const holding = (...ids: string[]): Holds => ({ ...NO_HOLDS, replies: Object.fromEntries(ids.map(id => [id, NOW])) })
+const textsOf = (view: SessionView) => view.steps.note?.decided.map(c => c.text) ?? []
 
 test('a reply to a choice the agent made alone waits for Cancel, then goes out with the choice in it, and its line says what was sent', async () => {
   const { host, delivered, choice, id, reply, settle } = await away()
@@ -117,7 +156,102 @@ test('a choice the person has seen stays on the page until their reply to it has
   expect((await reply())?.result?.text).toBe('Sending: Keep the photos')
 
   await settle()
+  expect((await reply())?.result?.text).toBe('✓ Sent: Keep the photos')
+})
+
+test('a choice the person has seen leaves once they looked at the result of their reply, and the row beside it is selected', async () => {
+  const { host, other, id, view, reply, settle, look } = await away(ACCEPTED, withNoAbsence)
+  await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
+  await look()
+  expect((await reply())?.result?.text).toBe('Sending: Keep the photos')
+
+  await settle()
+  await look()
   expect(await reply()).toBeUndefined()
+
+  await press(host, { action: 'type', id: choiceId(other), text: 'Twenty testers' }, false, NO_HOLDS)
+  const targets = stepsKeyRows(await view(), () => false, true)
+  expect(stepsSelected(targets, id)?.id).toBe(choiceId(other))
+})
+
+test('a reply to one choice leaves the rest of a note the person has read as it was', async () => {
+  const { host, id, view } = await away(ACCEPTED, readBefore)
+  const read = (await view()).steps.note
+  expect(read).toMatchObject({ isOpenAtFirst: false })
+  expect(read?.decided).toHaveLength(2)
+
+  const typing = (await view(holding(id))).steps.note
+  await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
+  const sending = (await view()).steps.note
+  for (const note of [typing, sending]) {
+    expect(note).toMatchObject({ title: read?.title, changes: read?.changes, isOpenAtFirst: true })
+    expect(note?.decided.map(c => c.id)).toEqual(read?.decided.map(c => c.id))
+  }
+})
+
+test('words typed on a choice stay on the page once the choice counts as seen', async () => {
+  const { choice, id, view, look } = await away(ACCEPTED, withNoAbsence)
+  await look()
+  expect(textsOf(await view())).toEqual([])
+  expect(textsOf(await view(holding(id)))).toEqual([`${choice.what}.`])
+})
+
+test('a choice a later one turns around keeps its place while the person replies to it, and the page never shows both', async () => {
+  const { host, choice, id, view, settle, look, decide } = await away(ACCEPTED, withNoAbsence)
+  await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
+  await decide('DECIDED: Glances stay out of photos')
+  expect(textsOf(await view())).toContain(`${choice.what}.`)
+  expect(textsOf(await view())).not.toContain('Glances stay out of photos.')
+
+  await settle()
+  await look()
+  expect(textsOf(await view())).toEqual(['Glances stay out of photos.'])
+})
+
+test('newer choices never push out one whose field is open', async () => {
+  const { host, choice, id, view, decide } = await away(ACCEPTED, withNoAbsence)
+  await host.update(async s => ({ ...s, heldRows: [id] }))
+  for (let n = 0; n < DECIDED_KEPT + 1; n++) await decide(`DECIDED: Choice${n} kept`)
+  expect(textsOf(await view(holding(id)))).toContain(`${choice.what}.`)
+
+  await host.update(async s => ({ ...s, heldRows: [] }))
+  await decide('DECIDED: The last one')
+  expect((await host.read()).ledger.overview?.decided).toHaveLength(DECIDED_KEPT)
+})
+
+test('folding the note closes the field on its choice and keeps the words', async () => {
+  const { host, id } = await away(ACCEPTED, readBefore)
+  const s = await host.read()
+  const noteOf = (ui: UiState) => {
+    const { note } = viewOf(s, ui, NOW).steps
+    if (!note) throw new Error('the page has no note')
+
+    return { note, isOpen: isNoteOpen(note, foldId => ui.statusUnfolded.includes(foldId)) }
+  }
+  const { ui: opened } = openOn(s, NOW, 'overview')
+  const unfolded = send(opened, s, { type: 'status-fold', id: noteOf(opened).note.foldId, isOpen: true }, NOW).ui
+  const typing = send(unfolded, s, { type: 'open-field', id }, NOW + 1).ui
+  const drafted = send(typing, s, { type: 'edit-draft', id, text: 'Keep' }, NOW + 2).ui
+  expect(drafted.typing).toBe(id)
+  expect(noteOf(drafted).isOpen).toBe(true)
+
+  const folded = send(drafted, s, { type: 'status-fold', id: noteOf(drafted).note.foldId, isOpen: true }, NOW + 3).ui
+  expect(folded.typing).toBeNull()
+  expect(folded.drafts[id]?.text).toBe('Keep')
+  expect(noteOf(folded).isOpen).toBe(false)
+  expect(noteOf({ ...folded, drafts: {} }).isOpen).toBe(false)
+})
+
+test('a choice from a server that sends no reply with it draws with none', async () => {
+  const { view } = await away()
+  const { steps, ...rest } = await view()
+  if (!steps.note) throw new Error('the page has no note')
+  const decided = steps.note.decided.map(({ reply: _reply, ...c }) => c as NoteChoice)
+  const older = { ...rest, steps: { ...steps, note: { ...steps.note, decided } } }
+
+  expect(withUnshownReplies(older, {}).steps.note?.decided.map(c => c.reply)).toEqual(
+    decided.map(() => ({ key: null, result: null })),
+  )
 })
 
 test('a question about a choice goes out as a question', async () => {

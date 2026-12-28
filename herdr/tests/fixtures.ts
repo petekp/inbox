@@ -71,6 +71,7 @@ export const uiOn = (tab: ShownTab, changes: Partial<LookUi> = {}): LookUi => ({
   optionsShown: [],
   statusUnfolded: [],
   typing: null,
+  heldRows: [],
   ...changes,
 })
 

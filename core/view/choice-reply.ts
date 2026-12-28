@@ -1,4 +1,5 @@
 import type { LastAction, Session } from '../../types'
+import { isChoiceId } from '../domain/choices'
 import { isUnconfirmedSendRunning } from '../domain/last-actions'
 import type { FeedbackTone } from './feedback'
 import { UNDO_KEY } from './help'
@@ -34,9 +35,25 @@ export const cancelReply = (id: string): StatusKey => ({
 
 const oneLine = (words: string) => words.replace(/\s+/g, ' ').trim()
 
-/** Whether a reply to a choice, saved as `last`, has not gone out for sure: it waits, it failed, or no one knows. */
-export const isReplyUnsettled = (last: LastAction | undefined, now: number): boolean =>
-  last !== undefined && (last.delivery?.state === 'failed' || pendingDeliveryAt(last, now) !== null)
+/** Whether a reply saved as `last` went out for sure. */
+export const isReplySent = (last: LastAction, now: number): boolean =>
+  last.delivery?.state !== 'failed' && pendingDeliveryAt(last, now) === null
+
+/**
+ * The choices the page keeps for the person's reply, whatever the agent writes meanwhile: those among `rows`, which
+ * hold an open field or a draft, and those whose reply waits, failed, or went out with no look at the Status since.
+ */
+export function repliedChoices(
+  lastActions: Readonly<Record<string, LastAction>>,
+  now: number,
+  rows: Iterable<string>,
+): Set<string> {
+  const replied = Object.entries(lastActions).flatMap(([id, last]) =>
+    isReplySent(last, now) && last.isResultSeen === true ? [] : [id],
+  )
+
+  return new Set([...rows, ...replied].filter(isChoiceId))
+}
 
 export function choiceReply(
   id: string,

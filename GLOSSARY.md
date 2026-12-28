@@ -220,7 +220,8 @@ _Avoid_: away mode
 
 **Choice**:
 Something the agent decided on its own while the person was away. The note lists it under "Decided without you", with
-its reason and Change this, which sends the agent the person's words about it.
+its reason and Change this, which sends the agent the person's words about it. It stays until they
+have seen their reply go out.
 
 **Lost turn**:
 A turn whose process ended before the turn did, as in a crash. The Status says "The agent stopped before it

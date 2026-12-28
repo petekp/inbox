@@ -41,6 +41,7 @@ import {
   visible,
   withSeenClosed,
 } from './ui-controller-tabs'
+import { withChoiceFieldDrawn } from './choice-field'
 import {
   chain,
   freshUi,
@@ -140,6 +141,7 @@ function read(ui: UiState, view: SessionView, host: UiState['host'], now: number
 function due(step: UiStep, view: SessionView, now: number): UiStep {
   return chain(
     { ...step, ui: withSeenClosed(expired(expirePresses(step.ui, view, now), view, now), view, now) },
+    next => withCommands(withChoiceFieldDrawn(next, view)),
     next => moveOnFromReply(next, view, now),
     next => settleHeldClose(next, view, now),
     next => (hasHeldArrivals(next) ? follow(next, view, {}, now) : withCommands(next)),

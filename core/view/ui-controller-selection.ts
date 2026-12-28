@@ -4,6 +4,7 @@ import { prMarkId, prRowWaits } from './pr-rows'
 import { openPrViews } from './pr-views'
 import { allRows, type RowView } from './rows'
 import type { SessionView } from './session-view'
+import { readFoldOfReply } from './steps-note'
 import { isRowTab, type ShownTab } from './tabs'
 import { FOLD_QUIET_MS, hasWords, PRESS_GUARD_MS, SETTLED_MS } from './timing'
 import {
@@ -336,9 +337,16 @@ export function titlePress(ui: UiState, view: SessionView, id: string, by: Input
 const withOnly = <T>(list: readonly T[], x: T, isIn: boolean): T[] =>
   isIn ? (list.includes(x) ? [...list] : [...list, x]) : list.filter(y => y !== x)
 
-/** Opens or folds a Status fold. */
+/**
+ * Opens or folds a Status fold. The note a reply holds open takes its later form with it, so a note the person folds
+ * stays folded once the reply is done.
+ */
 export function setStatusFold(ui: UiState, id: string, isOpen: boolean): UiState {
-  return { ...ui, statusUnfolded: withOnly(ui.statusUnfolded, id, isOpen) }
+  const pressed = withOnly(ui.statusUnfolded, id, isOpen)
+  const readForm = readFoldOfReply(id)
+  const isShut = isOpen
+
+  return { ...ui, statusUnfolded: readForm === null ? pressed : withOnly(pressed, readForm, !isShut) }
 }
 
 /**

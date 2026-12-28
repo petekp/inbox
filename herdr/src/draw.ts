@@ -54,7 +54,7 @@ const LOOK = 'herdr'
 
 /**
  * What the drawing reads of the look's state: the tab, the row its cursor is on, what the person unfolded, and the row
- * whose field is open, or `GOAL_KEYS_ID` for the goal's.
+ * whose field is open, or `GOAL_KEYS_ID` for the goal's. `heldRows` are the rows with an open field or a draft.
  */
 export type LookUi = {
   tab: ShownTab
@@ -62,6 +62,7 @@ export type LookUi = {
   optionsShown: string[]
   statusUnfolded: string[]
   typing: string | null
+  heldRows: string[]
 }
 
 /** What one draw of a session shows, from its published file. */
@@ -331,16 +332,16 @@ export function tabBlocks(screen: LookScreen, ui: LookUi): Block[] {
 }
 
 /** The session's view, whose steps on a coordinator's page take in what the sessions it runs hold. */
-function withTeamSteps({ view, session, now, under }: LookScreen): SessionView {
+function withTeamSteps({ view, session, now, under }: LookScreen, heldRows: readonly string[]): SessionView {
   if (under === null) return view
   const team = teamUnder(under, session.ledger.overview?.children ?? [])
 
-  return { ...view, steps: coordinatorSteps(view, session, now, team) }
+  return { ...view, steps: coordinatorSteps(view, session, now, team, heldRows) }
 }
 
 function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
   if (ui.tab === 'overview') {
-    const shown = withTeamSteps(screen)
+    const shown = withTeamSteps(screen, ui.heldRows)
     const goalField =
       ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null
     const choiceField = ui.typing !== null && isChoiceId(ui.typing) ? fieldOf(ui.typing, false) : null

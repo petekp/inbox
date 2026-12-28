@@ -4,6 +4,7 @@ import { remoteHeldRows } from './remote-viewers'
 import type { SessionHost } from './session-host'
 import { appliedCommands, pendingCommandRows, saveDeliveryOutcome } from './remote-command-state'
 import type { CarriedCommands, CommandRunner, CommandStore } from './remote-command-state'
+import { keptChoices } from '../domain/choices'
 import { linkDialogs } from '../domain/dialogs'
 import type { AnswerDoc } from '../domain/earlier-answers'
 import type { AskBelow } from '../domain/ask-match'
@@ -34,11 +35,12 @@ import type { AgentTool } from './tools'
 import type { ToolAnswer } from './tool-answer'
 import { allRows } from '../view/rows'
 import { isSendOnItsWay, isShownSince, pendingDeliveryAt } from '../view/timing'
+import { repliedChoices } from '../view/choice-reply'
 import { settledTyped } from '../view/typed-words'
 import { outAction, pressFeedbackIn } from '../view/feedback'
 import type { Holds } from '../view/timing'
 import type { RowState } from '../view/rows'
-import type { PrFetchFailure, PrViews, Session, ToolFields, ViewerLeases } from '../../types'
+import type { Ledger, PrFetchFailure, PrViews, Session, ToolFields, ViewerLeases } from '../../types'
 import { sessionView } from '../view/session-view'
 
 export type Pressed = Exclude<Applied, { stale: true }>
@@ -363,15 +365,27 @@ export function rowsInPlace(
   return rows
 }
 
+/** `ledger` with the choices `keptChoices` keeps for the replies `replied` names. */
+function withKeptChoices(ledger: Ledger, replied: ReadonlySet<string>): Ledger {
+  const o = ledger.overview
+  const decided = o?.decided ?? []
+  const kept = keptChoices(decided, replied)
+
+  return o === null || kept.length === decided.length ? ledger : { ...ledger, overview: { ...o, decided: kept } }
+}
+
 /**
  * `s` as every write saves it. Each closed list is cut to its newest records, and keeps the records of `rowsInPlace`
  * for the session's live `viewers`. A PR's view goes once `isViewKept` no longer keeps it, and the collapses settle as
- * `settledCollapses` says.
+ * `settledCollapses` says. A choice the agent no longer makes goes once no reply to it keeps it.
  */
 export function pruned<S extends Session>(s: S, now = Date.now(), viewers: ViewerLeases = {}): S {
+  const inPlace = rowsInPlace(s, now, viewers)
+  const replied = repliedChoices(s.lastActions, now, inPlace)
+
   return settledCollapses({
     ...s,
-    ledger: pruneClosed(s.ledger, rowsInPlace(s, now, viewers)),
+    ledger: withKeptChoices(pruneClosed(s.ledger, inPlace), replied),
     prViews: keptPrViews(s, now),
     typed: settledTyped(s.typed, s.lastActions),
   })
