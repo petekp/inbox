@@ -169,7 +169,7 @@ export function setOffSlide(memory: DrawMemory, cx: Context): void {
 }
 
 /** Whether two draws have the same box on top, so what the elements of one report holds for the other. */
-export const isSameBox = (a: { slide: Slide<unknown> }, b: { slide: Slide<unknown> }): boolean =>
+const isSameBox = (a: { slide: Slide<unknown> }, b: { slide: Slide<unknown> }): boolean =>
   topOf(a.slide).box === topOf(b.slide).box
 
 /** Keeps the `height` Herdr gave the list of the page drawn with `memory`. Only the page on top is drawn again for it. */

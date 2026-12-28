@@ -6,7 +6,7 @@ import type { Painted } from './gpui-stand-in'
 export const WIDTH = 400
 export const FRAME_MS = 20
 
-export const textOf = (n: Painted): string => (n.text ?? '') + n.kids.map(textOf).join('')
+const textOf = (n: Painted): string => (n.text ?? '') + n.kids.map(textOf).join('')
 
 export function pagesOn(root: Painted) {
   return allOf(root)
