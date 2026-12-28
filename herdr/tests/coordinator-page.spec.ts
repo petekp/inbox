@@ -33,7 +33,7 @@ import {
   type Agent,
   type Panel,
 } from './agents'
-import { AGENT, NOW } from './fixtures'
+import { AGENT, NOW, dismissedSession } from './fixtures'
 import { allOf, copiedByLook, openedByLook, sessionFiles } from './gpui-stand-in'
 import { ListWindow } from './list-window'
 
@@ -292,14 +292,18 @@ function withSteps(id: string): Session {
   return { ...demo, ledger: { ...demo.ledger, items, findings: [] } }
 }
 
-function pressesOn(panel: Panel, row: string) {
-  buttonOf(panel, row, 'Reply')
+function pressesDrawn(panel: Panel, row: string) {
   const block = panel.panel.blocks.find(b => b.kind === 'row' && b.id === rowIdOf(row))
   if (block?.kind !== 'row') throw new Error(`${row} is not drawn`)
   return block.buttons.flatMap(({ label, hotkey, does }) => {
     const isAskedOnlyThere = does.is === 'press' && does.press.action === 'compare'
     return does.is === 'press' && !isAskedOnlyThere ? [[label, hotkey]] : []
   })
+}
+
+function pressesOn(panel: Panel, row: string) {
+  buttonOf(panel, row, 'Reply')
+  return pressesDrawn(panel, row)
 }
 
 for (const [kind, id] of [
@@ -323,6 +327,7 @@ for (const [kind, id] of [
       expect(pressesOn(panel, elsewhere)).toEqual(own)
       openedByLook.length = 0
       panel.click(buttonOf(panel, elsewhere, 'Open PR #31'))
+      panel.click(buttonOf(panel, elsewhere, 'Open PR #31'))
       expect(textOn(panel).join(' ')).toContain('Opening PR #31…')
       await panel.settle()
       expect(textOn(panel).join(' ')).toContain('✓ Opened PR #31')
@@ -338,3 +343,22 @@ for (const [kind, id] of [
     await panel.settle()
     sentOnlyTo(WORKER, id)
   })
+
+test('a task that Undo brings back on All has its steps before its session answers', async () => {
+  const panel = await openedOn(WORKER)
+  for (const a of [HERE, LEAD, SAME_ID]) save(a, emptySession())
+  save(WORKER, withSteps('d16'))
+  await reread(panel)
+  toAll(panel)
+  const row = scopedRow(WORKER, 'd16')
+  const before = pressesOn(panel, row)
+  panel.click(buttonOf(panel, row, 'Dismiss'))
+  await panel.settle()
+  save(WORKER, dismissedSession('d16', now(), withSteps('d16')))
+  await reread(panel)
+  panel.click(buttonOf(panel, row, 'Undo'))
+  await panel.settle()
+  panel.paint()
+
+  expect(pressesDrawn(panel, row)).toEqual(before)
+})

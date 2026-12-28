@@ -7,13 +7,14 @@ import type { PrPress } from '../../core/view/pr-press'
 import type { RowView } from '../../core/view/rows'
 import { rowFromText, type RowFrom } from '../../core/view/scoped-from'
 import type { ScopedPlanButton } from '../../core/view/scoped-plan'
-import type { PressKind } from '../../types'
+import type { LocalResult, PressKind } from '../../types'
 import type { BodyLine, Button } from './blocks'
 import { button, GO_THERE } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
 import { outAction } from './out'
 import type { RowSession } from './row-inputs'
 import { isRunHere, type HereEffect } from './run-here'
+import { isRunningHere } from './scoped-open-here'
 
 /** Whether this button's own press is out, as the shared plans' `isOut` says, so a row's other buttons stay pressable. */
 function isPressOut(rowId: string, press: RowPress | PrPress, entry: RowSession | undefined): boolean {
@@ -62,6 +63,8 @@ export function plannedButtons(
     sessionName: string
     preconditions: Precondition[]
     actions: Map<string, ScopedActionTarget>
+    /** How the opens and copies the look ran for the row went. */
+    local?: LocalResult
     /** Whether the row draws its answers on a tree, in place of its line of buttons. */
     isTreeDrawn?: boolean
   } & HereOf,
@@ -114,7 +117,10 @@ export function plannedButtons(
     })
     return {
       ...button(id, label, emphasis, { is: 'press', press, effects: opens, kind }, hotkey),
-      isOut: step.pending || isPressOut(press.action === 'resume' ? 'session' : o.rowId, press, entry),
+      isOut:
+        step.pending ||
+        isRunningHere(o.local, outAction(press)) ||
+        isPressOut(press.action === 'resume' ? 'session' : o.rowId, press, entry),
       ...(press.action === 'answer' && o.isTreeDrawn ? { isOption: true as const } : {}),
       ...(step.unmarkedLabel !== undefined ? { unmarkedLabel: step.unmarkedLabel } : {}),
     }

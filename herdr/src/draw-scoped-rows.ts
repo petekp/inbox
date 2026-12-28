@@ -99,6 +99,7 @@ export function prRowBlock(
   const rowId = `pr:${row.pr.ref}`
   const entry = lookup(row.owningSessionKey)
   const url = prPageOf(row.pr.url, row.pr.ref)
+  const local = ui.localResults.get(blockId)
 
   return {
     kind: 'pr',
@@ -120,7 +121,8 @@ export function prRowBlock(
       actions,
       ...(url ? { openUrl: url } : {}),
       prNumber: row.pr.number,
+      local,
     }),
-    feedback: rowFeedbackOf(blockId, rowId, entry, ui.pressErrors, ui.localResults.get(blockId)),
+    feedback: rowFeedbackOf(blockId, rowId, entry, ui.pressErrors, local),
   }
 }

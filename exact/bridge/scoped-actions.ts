@@ -268,8 +268,17 @@ export function askRowToInboxRow(
   const orderedOptions = isWithoutAnswerTree ? [] : scopedAskOptions(row)
   const drawnRow = scopedAskId(row)
   const target = {
-    ...{ scopeId, sessionKey: row.sessionKey, catalogId, rowId: ask.id, drawnRow, version, rowVersion },
-    ...{ drawnAt: ask.at, expectedDigest, readOnly, isRemote },
+    scopeId,
+    sessionKey: row.sessionKey,
+    catalogId,
+    rowId: ask.id,
+    drawnRow,
+    version,
+    rowVersion,
+    drawnAt: ask.at,
+    expectedDigest,
+    readOnly,
+    isRemote,
   }
   const planned = scopedAskButtons(row, false, true, opts?.own?.row)
   const buttons = planned.map(planned => {
@@ -295,13 +304,11 @@ export function askRowToInboxRow(
 
   const { text: mark, tone } = scopedAskMark(row)
   const ageText = ask.at > 0 ? shortAgo(Math.max(0, now - ask.at)) : ''
-  const builtOptions = orderedOptions.map((opt, idx) => ({
-    id: `${idx}:${opt}`,
-    label: opt,
-    button: buttons[idx]!,
-    body: [],
-    reason: opt === ask.rec && ask.recReason ? inlineParts(ask.recReason) : [],
-  }))
+  const builtOptions = orderedOptions.flatMap((opt, idx) => {
+    const button = buttons[idx]
+    const reason = opt === ask.rec && ask.recReason ? inlineParts(ask.recReason) : []
+    return button ? [{ id: `${idx}:${opt}`, label: opt, button, body: [], reason }] : []
+  })
 
   return {
     id: drawnRow,
@@ -387,8 +394,17 @@ export function findingRowToInboxRow(
     }),
   )
   const target = {
-    ...{ scopeId, sessionKey: f.sessionKey, catalogId, rowId, drawnRow, version, rowVersion },
-    ...{ drawnAt: f.finding.at, expectedDigest, readOnly, isRemote },
+    scopeId,
+    sessionKey: f.sessionKey,
+    catalogId,
+    rowId,
+    drawnRow,
+    version,
+    rowVersion,
+    drawnAt: f.finding.at,
+    expectedDigest,
+    readOnly,
+    isRemote,
   }
   const fileButtons = [...(opts?.own?.steps.values() ?? [])].map(button =>
     ownPageButton(button, { action: 'step', id: rowId, step: 0, label: button.label }, target, actions),

@@ -55,8 +55,11 @@ export function rowFeedbackOf(
   const failed: RowLine | null = reason
     ? { text: reason, tone: 'error', source: { is: 'notSent', reason, retry: null } }
     : null
-  if (local && failed === null) return resultLine(local, entry?.machine ?? null)
   const line = entry?.queue.lines[rowId]
+  if (local && failed === null) {
+    const ran = resultLine(local, entry?.machine ?? null)
+    return line?.unsent ? besideUnsent(ran, { ...line, text: line.unsent }) : ran
+  }
   if (failed && line?.unsent) return besideUnsent(failed, { ...line, text: line.unsent })
   if (failed) return failed
   if (line) return line
@@ -108,7 +111,7 @@ export function askRowBlock(
   const isTyping = isOpen && ui.typing === blockId
   const hasGoThere = entry?.terminal != null && holdsUp(row)
   const isAllShown = ui.optionsShown.has(blockId)
-  const own = isOpen ? ownRowOf(entry?.view, row.ask.id) : null
+  const own = isOpen ? ownRowOf(entry?.pressed?.view ?? entry?.view, row.ask.id) : null
   const local = ui.localResults.get(blockId)
   const answerTree = scopedAnswerTree(row, isAllShown)
   const answers = (answerTree?.notes ?? []).map((note, n) => ({ buttonId: answerButtonId(row.key, n), note }))
@@ -158,6 +161,7 @@ export function askRowBlock(
           preconditions: rowPreconditions(row.ask.id, row.ask.rowVersion, entry),
           actions: o.actions,
           own,
+          local,
           isTreeDrawn: answerTree !== null,
         }).filter(b => !isTyping || b.isOption)
       : [],
