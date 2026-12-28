@@ -16,14 +16,21 @@ import {
   pressedFillOf,
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
+import { LEVEL_ALL } from './blocks'
 import type { Page } from './nav-stack'
 import type { Bar, Level } from './pane-pages'
 
 /** The widest All's button draws a session's name, so a long one leaves the page's own title room. */
 const HERE_MAX_W = 130
 
-/** The least of a long name that a level between All and the page shows, before it goes into the …. */
+/**
+ * The least of a long name that a level between All and the page shows, before it goes into the …, and that the page's own
+ * name keeps beside the …, before the … goes too.
+ */
 const LEVEL_MIN_W = 12 * SPACE_UNIT
+
+/** The least of a long name on All's button beside "All sessions", before the title shortens to "All". */
+const HERE_MIN_W = 8 * SPACE_UNIT
 
 /** About how wide one letter of the bar's text is. It only decides when levels go into the …, and never sizes a name. */
 const LETTER_W = 7
@@ -83,13 +90,14 @@ type PathStep = Level & { isMore: boolean }
 
 /**
  * The steps of the path in a bar with `room` between the first fill's left edge and Help's fill. All always shows. The
- * levels under it go into one …, the highest first, while the rest would leave a name less than its least width.
+ * levels under it go into one …, the highest first, while the rest would leave a name less than its least width. The …
+ * itself goes when it would leave the page's name a few letters.
  */
 export function pathSteps({ above, title }: Pick<Bar, 'above' | 'title'>, hasArrow: boolean, room: number): PathStep[] {
   const fillW = 2 * FILL_PAD_X_PT
   const levelWidth = ({ label }: Pick<Level, 'label'>) => fillW + nameWidthOf(label, LEVEL_MIN_W) + PAGE_ARROW_W
-  const titleWidth =
-    fillW + nameWidthOf(title, MIN_TEXT_COLUMN_PT) + (hasArrow ? SMALL_GAP + TERMINAL_ARROW + CONTROL_GAP : 0)
+  const titleWidth = (least: number) =>
+    fillW + nameWidthOf(title, least) + (hasArrow ? SMALL_GAP + TERMINAL_ARROW + CONTROL_GAP : 0)
   const all = above.filter(({ page }) => page.is === 'all')
   const between = above.filter(({ page }) => page.is !== 'all')
   const stepsWith = (left: number): PathStep[] => {
@@ -101,13 +109,20 @@ export function pathSteps({ above, title }: Pick<Bar, 'above' | 'title'>, hasArr
       ...between.slice(left).map(level => ({ ...level, isMore: false })),
     ]
   }
-  const isFit = (steps: PathStep[]) => {
+  const isFit = (steps: PathStep[], leastTitle: number) => {
     const widths = steps.map(step => levelWidth({ label: step.isMore ? MORE : step.label }))
-    return widths.reduce((sum, w) => sum + w, titleWidth) <= room
+    return widths.reduce((sum, w) => sum + w, titleWidth(leastTitle)) <= room
   }
-  const forms = [...between.keys(), between.length].map(stepsWith)
+  const fitting = [...between.keys()].map(stepsWith).find(steps => isFit(steps, MIN_TEXT_COLUMN_PT))
+  const shortest = stepsWith(between.length)
 
-  return forms.find(isFit) ?? stepsWith(between.length)
+  return fitting ?? (isFit(shortest, LEVEL_MIN_W) ? shortest : stepsWith(0).slice(0, all.length))
+}
+
+/** Whether All's whole title leaves the button after it room for a few letters, in the room `pathSteps` takes. */
+export function isAllTitleWhole(title: string, hereLabel: string, room: number): boolean {
+  const hereWidth = 2 * (CONTROL_GAP + FILL_PAD_X_PT) + nameWidthOf(hereLabel, HERE_MIN_W) + SMALL_GAP + PAGE_ARROW_W
+  return FILL_PAD_X_PT + [...title].length * LETTER_W + hereWidth <= room
 }
 
 /**
@@ -183,16 +198,19 @@ const goThereEl = (name: string, onGo: NonNullable<BarParts['onGo']>, p: Paint):
 
 /**
  * The bar at the top of every page: the pages above it, the page's name and Help. On another terminal's inbox the name is
- * the button that goes there. On All, a button before Help opens the inbox of the terminal the look follows. The first
- * name starts at the list's left edge. The page's name is cut before its ↗, or at Help's fill, whose padding is the space
- * before its icon.
+ * the button that goes there. On All, a button before Help opens the inbox of the terminal the look follows, and the title
+ * shortens to "All" where that button would have no room. The first name starts at the list's left edge. The page's name
+ * is cut before its ↗, or at Help's fill, whose padding is the space before its icon.
  */
 export function barEl(parts: BarParts, p: Paint): Element {
   const { bar, isHelpShown, onBack, onHelp, onGo, onHere } = parts
   const { t } = p
   const helpW = HELP_ICON + 2 * FILL_PAD_X_PT
-  const steps = pathSteps(bar, onGo !== null, p.tabRowRoom - helpW)
+  const room = p.tabRowRoom - helpW
+  const steps = pathSteps(bar, onGo !== null, room)
   const hasPath = steps.length > 0
+  const isTitleWhole = bar.here === null || isAllTitleWhole(bar.title, bar.here.label, room)
+  const title = isTitleWhole ? bar.title : LEVEL_ALL
 
   return h_flex()
     .id('page-bar')
@@ -208,7 +226,7 @@ export function barEl(parts: BarParts, p: Paint): Element {
         .when(hasPath, e => e.pl(FILL_PAD_X_PT))
         .when(bar.here !== null, e => e.flex_none())
         .when(onGo !== null, e => e.mr(CONTROL_GAP))
-        .child(onGo ? goThereEl(bar.title, onGo, p) : nameEl(bar.title)),
+        .child(onGo ? goThereEl(title, onGo, p) : nameEl(title)),
     )
     .child(div().flex_1())
     .children(bar.here ? [hereEl(bar.here, onHere, p)] : [])

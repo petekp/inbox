@@ -37,10 +37,11 @@ function stepTab(tabs: KeyTab[], by: 1 | -1): ShownTab | null {
 const event = (e: UiEvent): KeyMove => ({ is: 'event', event: e })
 
 /**
- * The move a key makes, as the Herdr look's Help lists: backspace goes back to the page above, . presses All's button for the terminal's inbox, enter opens the session of
- * the selected row or header, ? opens or closes Help, ← → and the number keys switch tabs, j k move between rows, z collapses or
- * expands the selected row, w folds or opens every fold, u presses the Undo of the row that closed last, a selected
- * row's hotkeys press its buttons, the tab's own keys such as g press its line's buttons, and escape leaves the look.
+ * The move a key makes, as the Herdr look's Help lists: backspace goes back to the page above, . presses All's button for
+ * the terminal's inbox, enter opens the session of the selected row or header, ? opens or closes Help, ← → and the number
+ * keys switch tabs, j k move between rows, z collapses or expands the selected row, w folds or opens every fold, u presses
+ * the Undo of the row that closed last, a selected row's hotkeys press its buttons, the tab's own keys such as g press its
+ * line's buttons, and escape leaves the look.
  * While a text field is open, `typing` names its row: the keys type into it, and escape closes it. Under Help, only
  * ?, backspace and escape do anything, and each closes it. A key that acts on a row does nothing while `isBehind` says
  * the screen shows something else than `blocks` holds for it, or lacks a move the person made. One for the selected row

@@ -41,7 +41,7 @@ A session is named by its `SessionKey`, which holds its machine. On another mach
 | --- | --- |
 | The pane opens | `home` |
 | A session's name is pressed on All or a coordinator's page | At that session, or `home` when it is the followed terminal's |
-| All's button for the terminal in front is pressed | `home`. The way back finds All where it was, with nothing highlighted |
+| All's button for the terminal in front is pressed | `home`. The way back finds All scrolled where it was, with `leftKey` as any other |
 | A page above is pressed in the bar | At that page, and `leftKey` names the session left |
 | Back | The same, at the nearest page above |
 | ? | Help shows over the page, or closes |
@@ -64,9 +64,9 @@ All is not drawn above a page when it would show no session but this one.
 ### The bar
 
 - A page above draws its name in muted text with a › after it, and the page's own name keeps its weight. The names carry no count.
-- In a narrow pane the names between All and the page shorten first, then go into one …, the highest first. The … opens the lowest page it stands for. All always shows, and the page's own name is cut last.
-- All's button draws at the right, before ?, with the name of the followed terminal's session and a ›. It draws only while that session is live and can be read. A long name is cut.
-- A press on a page above slides back, over however many levels. All's button slides in, as a press on a session's line does.
+- In a narrow pane the names between All and the page shorten first, then go into one …, the highest first. The … opens the lowest page it stands for. In the narrowest panes the … goes too, so the page's own name keeps a few letters, and backspace still goes up one level. All always shows.
+- All's button draws at the right, before ?, with the name of the followed terminal's session and a ›. It draws only while that session is live and can be read. A long name is cut. In a narrow pane the title "All sessions" shortens to "All", so the button keeps room for a name.
+- A page with fewer pages above it than the last slides back, as a press on a page above does, over however many levels. Any other page slides in, as All's button and a session's line bring it.
 
 A press on the bar, a tab or a session's name acts only while the page it was drawn on is on top. So two quick clicks do not go back two pages. Go there is not held to this, since it goes to the terminal of the page it was drawn on.
 

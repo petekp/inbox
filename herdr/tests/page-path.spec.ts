@@ -21,7 +21,7 @@ import {
 import { allOf, setExtraTerminals } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 
-const { pathSteps } = await import('../src/paint-bar')
+const { isAllTitleWhole, pathSteps } = await import('../src/paint-bar')
 
 beforeEach(startedAfresh)
 
@@ -110,8 +110,14 @@ test.each([
   { room: 500, above: DEEP, shows: ['All', 'Payments platform', 'Refunds and disputes', 'Ledger export'] },
   { room: 340, above: DEEP, shows: ['All', '… to Payments platform', 'Refunds and disputes', 'Ledger export'] },
   { room: 180, above: DEEP, shows: ['All', '… to Ledger export'] },
+  { room: 130, above: DEEP, shows: ['All'] },
   { room: 180, above: [ALL], shows: ['All'] },
 ])('a bar with $room points of room shows $shows', ({ room, above, shows }) => {
   const steps = pathSteps({ above, title: 'Retry failed exports' }, true, room)
   expect(steps.map(step => (step.isMore ? `… to ${step.label}` : step.label))).toEqual(shows)
+})
+
+test('the title of All shortens once its button has no room for a name', () => {
+  const isWhole = (room: number) => isAllTitleWhole('All sessions', 'Retry failed exports', room)
+  expect([isWhole(200), isWhole(130)]).toEqual([true, false])
 })

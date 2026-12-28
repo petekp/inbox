@@ -63,8 +63,9 @@ type PageRows = ShownRows & { hasRuns: boolean }
 const EVERY_SESSION: Scope = { kind: 'all' }
 
 /**
- * The pages of the pane: All, the sessions that run the followed terminal's, that session, and the sessions the person
- * opened. One shows at a time, and each session keeps its own `SessionPage`, so a press goes to the session it was made on.
+ * The pages of the pane: All, then the sessions that run the one on top, then that one, which is the followed terminal's or
+ * one the person opened. One shows at a time, and each session keeps its own `SessionPage`, so a press goes to the session
+ * it was made on.
  *
  * Herdr can stop a draw and keep the tree before it on screen. So a move or a draw changes a copy, and the pane takes that
  * copy, and leaves the page it turned from, as a draw of it finishes.
@@ -211,11 +212,11 @@ export class PanePages {
    */
   open(key: SessionKey, cx: LookContext, line?: string): void {
     if (this.pane.scopes.provider.entryOf(key) === undefined) return
-    const isAbove = this.path.slice(0, -1).some(page => page.is === 'session' && page.key === key)
+    const depth = this.path.length
     this.pressedLine = line ?? null
     this.stack = openSession(this.stack, key, this.sessions)
     this.settle('open', cx)
-    this.turn = isAbove ? 'back' : 'in'
+    this.turn = this.path.length < depth ? 'back' : 'in'
   }
 
   /** Opens the followed terminal's session `key` from the bar's button on All, which All comes back from where it was. */
@@ -411,7 +412,9 @@ export class PanePages {
     const { top, isHelpShown, sessions } = this
     const { followedKey } = sessions
     const above = isHelpShown ? this.path : this.path.slice(0, -1)
-    const isHereShown = top.is === 'all' && !isHelpShown && followedKey !== null && isShowable(followedKey, sessions)
+    const isAtTerminal =
+      this.pane.atTerminal.is === 'session' && followedKey !== null && isShowable(followedKey, sessions)
+    const isHereShown = top.is === 'all' && !isHelpShown && isAtTerminal
 
     return {
       title: isHelpShown ? HELP_COPY.name : this.nameOf(top),
