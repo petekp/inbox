@@ -108,6 +108,8 @@ type PanelLocal = {
   resumeFailure: UnsavedResume | null
   /** A folded PR row the person opened with Enter. Moving the cursor off it folds it again. */
   opened: string | null
+  /** The row whose open field its settling closed. The cursor stays on it until the person or the controller moves it. */
+  lostField: string | null
   /** How many lines of the Status page are scrolled above the panel. Drawing clamps it to the page's end. */
   pageTop: number
   /** The Status row the next draw scrolls into view, after j or k selects it. `true` is the selected row, as when the page shows. */
@@ -122,6 +124,7 @@ export const NO_LOCAL: PanelLocal = {
   resuming: null,
   resumeFailure: null,
   opened: null,
+  lostField: null,
   pageTop: 0,
   pageReveal: null,
 }
@@ -131,9 +134,18 @@ export const INITIAL_UI: PanelUi = { ...freshUi(OMP_LOOK), shownSince: 0, ...NO_
 
 /** The controller's part of `ui`, which the host saves. */
 export function sharedOf(ui: PanelUi): UiState {
-  const { focus: _f, resuming: _r, resumeFailure: _rf, opened: _o, pageTop: _t, pageReveal: _p, ...shared } = ui
+  const {
+    focus: _f,
+    resuming: _r,
+    resumeFailure: _rf,
+    opened: _o,
+    lostField: _l,
+    pageTop: _t,
+    pageReveal: _p,
+    ...rest
+  } = ui
 
-  return shared
+  return rest
 }
 
 /** The panel's lines for `width`. With `height`, the rows scroll inside it and keep the selected row in view. */

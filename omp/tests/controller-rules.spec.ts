@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 
 import { closeItem } from '../../core/domain/ledger-close'
 import { sessionView } from '../../core/view/session-view'
-import { FOLD_QUIET_MS, SETTLED_MS } from '../../core/view/timing'
+import { FOLD_QUIET_MS, NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import { DEMO_REPLY_MS, freshUi } from '../../core/view/ui-controller-types'
 import type { SettledOutcome } from '../../core/view/ui-controller-types'
 import type { ShownTab } from '../../core/view/tabs'
@@ -146,6 +146,30 @@ test('a refused reply leaves its field shut when the person moved meanwhile, and
   panel.handleInput('up')
   panel.handleInput('t')
   expect(field()).toBe('oh')
+})
+
+test('keys typed while another app’s answer hides the open field reach no question, and the cursor stays on the field’s row', async () => {
+  const { panel, source, pressed, runFor } = open()
+  await panel.start()
+  const question = (await source.screen(NO_HOLDS, {})).view.needsYou.questions[0]
+  const option = question?.item?.options[0]
+  if (!question || !option) throw new Error('the demo asks no question with options')
+  const page = () => panel.render(200).join('\n')
+  const type = (words: string) => [...words].forEach(c => panel.handleInput(c, c))
+  panel.handleInput('t')
+  type('half')
+  expect(page()).toContain('half')
+
+  const answer = { action: 'answer', id: question.id, option } as const
+  await source.press(answer, NO_HOLDS, 99)
+  await runFor(100)
+  expect(page()).toContain(`Sending: ${option}`)
+  expect(page()).not.toContain('half')
+  type(' done')
+  panel.handleInput('enter')
+  await flush()
+  expect(pressed).toEqual([answer])
+  expect(page()).toMatch(new RegExp(`❯.*${question.title.slice(0, 20)}`))
 })
 
 test('a reply’s draft stays while its press is out, and leaves once the session saves the reply as sent', async () => {
