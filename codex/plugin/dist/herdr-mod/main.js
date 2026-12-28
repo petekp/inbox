@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-28T07:55:48.312Z. 1050992 characters follow.
+// Built at 2026-12-28T08:42:45.909Z. 1049745 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -4273,54 +4273,6 @@ function answersFitLine(widths, gap, room) {
   return widths.reduce((sum, w) => sum + w, 0) + gap * Math.max(0, widths.length - 1) <= room;
 }
 
-// ../core/domain/field-limits.ts
-var RECORD_LIMITS = {
-  ask: 200,
-  context: 200,
-  options: 60,
-  option_notes: 120,
-  why: 120,
-  steps: 4000,
-  title: 120,
-  detail: 240,
-  path: 300
-};
-var CLOSE_LIMITS = { answer: 80, reason: 80 };
-var MAX_OPTIONS = 8;
-
-// ../core/domain/earlier-answers.ts
-var EARLIER_TEXT_CHARS = RECORD_LIMITS.ask;
-var shortText = (text) => cutLine(text.trim(), (t) => t.length <= EARLIER_TEXT_CHARS);
-var STOP_WORDS2 = new Set(`a an the and or of to in on for with at by from into onto is are was were be been being it its this that these
-those i you we he she they me my your our their them as if then than so do does did done can could should would will
-shall may might must not no yes now still also just again already instead yet any all some each per via up out over
-about after before when while which what who whom why how where whether there here let lets get got have has had
-pr prs`.split(/\s+/));
-var DAY_MS2 = 24 * 60 * 60000;
-function agoText(ms) {
-  const minutes = Math.max(1, Math.round(ms / 60000));
-  if (minutes < 60)
-    return minutes === 1 ? "a minute ago" : `${minutes} minutes ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24)
-    return hours === 1 ? "an hour ago" : `${hours} hours ago`;
-  const days = Math.round(ms / DAY_MS2);
-  return days === 1 ? "yesterday" : `${days} days ago`;
-}
-function earlierLineOf(earlier, now) {
-  if (!earlier?.isShown)
-    return null;
-  const where = earlier.repo ? `, in ${earlier.repo},` : "";
-  return {
-    lead: "You answered ",
-    answer: shortText(earlier.answer),
-    rest: ` ${agoText(now - earlier.at)}${where} to “${shortText(earlier.ask)}”`
-  };
-}
-function earlierLineText(line) {
-  return `${line.lead}${line.answer}${line.rest}`;
-}
-
 // ../core/view/view.ts
 function needsYouOrder(ledger) {
   const questions = [];
@@ -4517,8 +4469,7 @@ function inboxView({
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
       holdsUpLine: holdsUpLineOf(held.map((s) => s.name)),
-      contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null,
-      earlierLine: state.is === "open" ? earlierLineOf(row.item?.earlier, now) : null
+      contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null
     };
   };
   const itemRow = (item) => {
@@ -9654,8 +9605,7 @@ function dialogRow(dialog, agent) {
     actions: [],
     optionDescriptions: [],
     holdsUpLine: null,
-    contextLine: answerPlace(agent, dialog.kind),
-    earlierLine: null
+    contextLine: answerPlace(agent, dialog.kind)
   };
 }
 function withDialogRow(view, dialog, agent) {
@@ -9724,6 +9674,21 @@ var REMOTE_PR_ACTIONS = [
 ];
 var GITLAB_PART = String.raw`(?!-)(?!\.\.?(?:[/:!]|$))[A-Za-z0-9_.-]+`;
 var GITLAB_REF = new RegExp(`^${GITLAB_PART}(?::[0-9]{1,5})?(?:/${GITLAB_PART}){2,}![1-9][0-9]{0,15}$`);
+
+// ../core/domain/field-limits.ts
+var RECORD_LIMITS = {
+  ask: 200,
+  context: 200,
+  options: 60,
+  option_notes: 120,
+  why: 120,
+  steps: 4000,
+  title: 120,
+  detail: 240,
+  path: 300
+};
+var CLOSE_LIMITS = { answer: 80, reason: 80 };
+var MAX_OPTIONS = 8;
 
 // ../core/domain/tool-schemas.ts
 function withLimits(properties) {
@@ -9856,6 +9821,15 @@ var NAMED_RESULTS_ASK = new RegExp(String.raw`\bwhether\b|${REPORT_VERB}${SAME_C
 
 // ../core/runtime/order-prs-tool.ts
 var MAX_NAMED = Math.floor(MAX_ORDERED_PRS / 2);
+
+// ../core/domain/earlier-answers.ts
+var EARLIER_TEXT_CHARS = RECORD_LIMITS.ask;
+var STOP_WORDS2 = new Set(`a an the and or of to in on for with at by from into onto is are was were be been being it its this that these
+those i you we he she they me my your our their them as if then than so do does did done can could should would will
+shall may might must not no yes now still also just again already instead yet any all some each per via up out over
+about after before when while which what who whom why how where whether there here let lets get got have has had
+pr prs`.split(/\s+/));
+var DAY_MS2 = 24 * 60 * 60000;
 
 // ../core/runtime/record-tool.ts
 var NO_UNSENT = new Set;
@@ -12162,7 +12136,6 @@ function rowBody(row, answers) {
   const lines = [
     { part: "holdsUp", text: row.holdsUpLine ?? "", tone: "muted" },
     { part: "context", text: row.contextLine ?? "", tone: "muted" },
-    { part: "earlier", text: row.earlierLine ? earlierLineText(row.earlierLine) : "", tone: "muted" },
     { part: "detail", text: row.detail ?? "", ...spansOf(row.detail ?? ""), tone: null },
     { part: "file", text: row.fileName ? `${ROW_COPY.relevantFile}${row.fileName}` : "", tone: "muted" },
     ...answers
@@ -12540,16 +12513,7 @@ var FAINT_TEXT = {
 // ../core/view/row-parts.ts
 var SUPPORTING_PARTS = ["holdsUp", "context", "detail", "note", "reason"];
 var isSupportingPart = (part) => SUPPORTING_PARTS.includes(part);
-var TITLE_LEVEL_PARTS = [
-  "title",
-  "titleStatus",
-  "holdsUp",
-  "context",
-  "earlier",
-  "detail",
-  "file",
-  "prText"
-];
+var TITLE_LEVEL_PARTS = ["title", "titleStatus", "holdsUp", "context", "detail", "file", "prText"];
 var isSteppedIn = (part) => !TITLE_LEVEL_PARTS.includes(part);
 var GROUP_STEPS = { inside: INSIDE_GAP_PT, list: LIST_GAP_PT };
 var BETWEEN_STEPS = { child: CHILD_GAP_PT, control: CONTROL_GAP_PT, item: ITEM_GAP_PT };
@@ -12562,7 +12526,6 @@ var GAP_ABOVE = {
   titleStatus: () => UNDER_TITLE,
   holdsUp: () => UNDER_TITLE,
   context: (above) => TITLE_PARTS.includes(above) ? UNDER_TITLE : gap("child"),
-  earlier: (above) => TITLE_PARTS.includes(above) ? UNDER_TITLE : gap("child"),
   detail: () => gap("list"),
   prText: () => UNDER_TITLE,
   from: (above) => TITLE_PARTS.includes(above) ? UNDER_TITLE : gap("child"),
@@ -17884,7 +17847,6 @@ function agesOf({ ledger, stop }, view) {
   ];
   return [
     [ago, agos],
-    [agoText, ledger.items.map((i) => i.earlier?.at)],
     [wholeDays, (ledger.overview?.subjects ?? []).map((s) => s.changedAt)],
     [isPrReadOld, prs.map((pr) => pr.fetchedAt)]
   ];

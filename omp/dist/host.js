@@ -2824,10 +2824,6 @@ var ANTIGRAVITY = {
       reason: "In agy CLI (Herdr), answers that may fit draw side by side until gpui-kit reports their widths. In Antigravity.app, the shared MCP App side pane wraps in CSS as the Codex tab does."
     },
     "asks-context-line": { kind: "full" },
-    "earlier-answers": {
-      kind: "different",
-      reason: "In agy CLI (Herdr), draws in one muted tone since gpui-kit lacks inline spans. In Antigravity.app, the shared MCP App side pane styles it as the Codex tab does."
-    },
     "status-mid-turn-refresh": { kind: "full" },
     "ran-call-activity": { kind: "full" },
     "ran-call-delegates": { kind: "full" },
@@ -2977,7 +2973,6 @@ var CLAUDE_CODE = {
     "asks-tree": { kind: "full" },
     "answers-side-by-side": { kind: "full" },
     "asks-context-line": { kind: "full" },
-    "earlier-answers": { kind: "full" },
     "status-mid-turn-refresh": { kind: "full" },
     "ran-call-activity": { kind: "full" },
     "ran-call-delegates": { kind: "full" },
@@ -3165,7 +3160,6 @@ var CODEX = {
     "asks-tree": { kind: "full" },
     "answers-side-by-side": { kind: "full" },
     "asks-context-line": { kind: "full" },
-    "earlier-answers": { kind: "full" },
     "status-mid-turn-refresh": { kind: "full" },
     "ran-call-activity": {
       kind: "different",
@@ -3341,7 +3335,6 @@ var OMP = {
     "asks-tree": { kind: "full" },
     "answers-side-by-side": { kind: "full" },
     "asks-context-line": { kind: "full" },
-    "earlier-answers": { kind: "full" },
     "status-mid-turn-refresh": { kind: "full" },
     "ran-call-activity": { kind: "full" },
     "ran-call-delegates": { kind: "full" },
@@ -7352,8 +7345,7 @@ function dialogRow(dialog, agent) {
     actions: [],
     optionDescriptions: [],
     holdsUpLine: null,
-    contextLine: answerPlace(agent, dialog.kind),
-    earlierLine: null
+    contextLine: answerPlace(agent, dialog.kind)
   };
 }
 function withDialogRow(view, dialog, agent) {
@@ -7900,20 +7892,6 @@ function rankedEarlier(index, question, skip, top) {
     return isMatch ? [{ doc, score: score / reachable }] : [];
   }).toSorted((a, b) => b.score - a.score).slice(0, top);
 }
-function bestEarlier(index, question, skip) {
-  return rankedEarlier(index, question, skip, 1)[0] ?? null;
-}
-function earlierOf(match, isShown) {
-  const { doc } = match;
-  return {
-    ask: shortText(doc.ask),
-    answer: shortText(doc.answer),
-    at: doc.at,
-    repo: doc.repo,
-    score: Math.round(match.score * 1000) / 1000,
-    isShown
-  };
-}
 var DAY_MS = 24 * 60 * 60000;
 function agoText(ms) {
   const minutes = Math.max(1, Math.round(ms / 60000));
@@ -7925,26 +7903,12 @@ function agoText(ms) {
   const days = Math.round(ms / DAY_MS);
   return days === 1 ? "yesterday" : `${days} days ago`;
 }
-function earlierLineOf(earlier, now) {
-  if (!earlier?.isShown)
-    return null;
-  const where = earlier.repo ? `, in ${earlier.repo},` : "";
-  return {
-    lead: "You answered ",
-    answer: shortText(earlier.answer),
-    rest: ` ${agoText(now - earlier.at)}${where} to \u201C${shortText(earlier.ask)}\u201D`
-  };
-}
-function earlierLineText(line) {
-  return `${line.lead}${line.answer}${line.rest}`;
-}
 
 // ../core/domain/question-history.ts
 var HISTORY_VERSION = 1;
 var DAY_MS2 = 24 * 60 * 60000;
 var HISTORY_KEEP_MS = 180 * DAY_MS2;
-var BASELINE_MS = 7 * DAY_MS2;
-var ROW_MEASUREMENT_MS = 21 * DAY_MS2;
+var RECORD_LIST_AFTER_MS = 21 * DAY_MS2;
 var NOT_AN_ANSWER = new RegExp(`^(?:done:|fix sent for |(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES}))`, "i");
 function historyFileName(host, session) {
   return `${host}-${session.replace(/[^\w.-]/g, "_")}.json`;
@@ -7998,9 +7962,7 @@ function questionHistory(previous, s, place, now, listedFor = () => []) {
         askedAt: c.item?.at ?? null,
         ...given,
         how: c.how,
-        isAfterReply: c.how === "update" && s.lastActions[c.id]?.action === "type",
-        earlier: c.item?.earlier ?? null,
-        isAnsweredWithEarlier: c.item?.earlier ? sameAnswer(shortText(given.answer), shortText(c.item.earlier.answer)) : false
+        isAfterReply: c.how === "update" && s.lastActions[c.id]?.action === "type"
       }
     ];
   });
@@ -8054,9 +8016,6 @@ function answerKey(host, session, id) {
 }
 function historyStart(files, now) {
   return files.reduce((start, f) => Math.min(start, f.created), now);
-}
-function isEarlierShown(start, now) {
-  return now - start >= BASELINE_MS;
 }
 function inboxStateFolder(env) {
   const state = env.XDG_STATE_HOME?.trim() || (env.HOME?.trim() ? `${env.HOME.trim()}/.local/state` : "");
@@ -12571,8 +12530,7 @@ function inboxView({
       actions,
       optionDescriptions: optionDescriptionsOf(row.item, actions),
       holdsUpLine: holdsUpLineOf(held.map((s) => s.name)),
-      contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null,
-      earlierLine: state.is === "open" ? earlierLineOf(row.item?.earlier, now) : null
+      contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null
     };
   };
   const itemRow = (item) => {
@@ -15544,16 +15502,7 @@ var REPLY_FIELD_LINES = 6;
 var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
 
 // ../core/view/row-parts.ts
-var TITLE_LEVEL_PARTS = [
-  "title",
-  "titleStatus",
-  "holdsUp",
-  "context",
-  "earlier",
-  "detail",
-  "file",
-  "prText"
-];
+var TITLE_LEVEL_PARTS = ["title", "titleStatus", "holdsUp", "context", "detail", "file", "prText"];
 var isSteppedIn = (part) => !TITLE_LEVEL_PARTS.includes(part);
 var GROUP_STEPS = { inside: INSIDE_GAP_PT, list: LIST_GAP_PT };
 var BETWEEN_STEPS = { child: CHILD_GAP_PT, control: CONTROL_GAP_PT, item: ITEM_GAP_PT };
@@ -16004,22 +15953,12 @@ function askTreeLines(line, partAt, width, s, cell, labelCells) {
   const last = "\u2514\u2500".padEnd(step);
   const none = " ".repeat(step);
   const answers = line.buttons.flatMap((b, index) => b.option ? [{ b, index, note: b.option.note }] : []);
-  const marginOf = (part) => " ".repeat(partAt(part));
-  const wrapped = (part, t) => wrapText(t, Math.max(10, width - partAt(part) - 1));
-  const text = (part, t) => wrapped(part, t).map((l) => marginOf(part) + s.dim(l));
+  const text = (part, t) => wrapText(t, Math.max(10, width - partAt(part) - 1)).map((l) => " ".repeat(partAt(part)) + s.dim(l));
   const note = (t, gutter, indent) => wrapText(t, room - indent).map((l) => s.dim(margin + gutter + " ".repeat(indent) + l));
   const out = [
     ...row.holdsUpLine ? text("holdsUp", row.holdsUpLine) : [],
     ...row.contextLine ? text("context", row.contextLine) : []
   ];
-  const earlier = row.earlierLine;
-  if (earlier) {
-    const head = earlier.lead + earlier.answer;
-    wrapped("earlier", earlierLineText(earlier)).forEach((l, i) => {
-      const isAnswerWhole = i === 0 && l.startsWith(head);
-      out.push(isAnswerWhole ? marginOf("earlier") + s.dim(earlier.lead) + s.bold(earlier.answer) + s.dim(l.slice(head.length)) : marginOf("earlier") + s.dim(l));
-    });
-  }
   const answerRow = line.answerRow ?? null;
   const oneLine = answers.map((a) => cell(a.b, a.index, Infinity)[0] ?? "");
   const first = answers[0];
@@ -18231,15 +18170,7 @@ function demoView(now, agent) {
           isDesignChoice: true,
           helps: [],
           turn: 14,
-          at: now - 12 * MIN3,
-          earlier: {
-            ask: "Which gesture should clear a glance?",
-            answer: "Flick",
-            at: now - 3 * 24 * 60 * MIN3,
-            repo: "glasses-app",
-            score: 0.41,
-            isShown: true
-          }
+          at: now - 12 * MIN3
         },
         {
           id: "d12",
@@ -21102,14 +21033,8 @@ async function seed(place, now) {
   for (const { id, session } of await place.keptSessions())
     await writeHistory(place, id, session, now, true);
 }
-function addedQuestions(before, after) {
-  if (before.ledger.items === after.ledger.items)
-    return [];
-  const known = new Set([...before.ledger.items, ...before.ledger.closed].map((x) => x.id));
-  return after.ledger.items.filter((i) => i.kind === "question" && !i.earlier && !known.has(i.id));
-}
 var inFlightOf = (s) => [...answersInFlight(s.ledger.closed, s)].join(" ");
-function isAnswersChanged(before, after) {
+function isHistoryStepNeeded(before, after) {
   if (before.ledger.closed !== after.ledger.closed)
     return true;
   if (before.sent === after.sent && before.lastActions === after.lastActions)
@@ -21117,37 +21042,14 @@ function isAnswersChanged(before, after) {
   return inFlightOf(before) !== inFlightOf(after);
 }
 async function historyStep(place, id, before, after, now) {
-  if (!place)
-    return { session: after };
-  const added = addedQuestions(before, after);
-  const record = isAnswersChanged(before, after);
-  if (!record && !added.length)
-    return { session: after };
+  if (!place || !isHistoryStepNeeded(before, after))
+    return;
   await seeded(place, now).catch(() => {
     return;
   });
-  const session = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after;
-  if (!record)
-    return { session };
-  return { session, record: (saved) => writeHistory(place, id, saved, now).catch(() => {
+  return (saved) => writeHistory(place, id, saved, now).catch(() => {
     return;
-  }) };
-}
-async function withEarlier(place, id, s, added, now) {
-  const history = await readHistory(place, now);
-  const index = indexOf(history);
-  const isShown = isEarlierShown(history.start, now);
-  const matches = new Map(added.flatMap((item) => {
-    const match = bestEarlier(index, item, answerKey(place.host, id, item.id));
-    return match ? [[item.id, earlierOf(match, isShown)]] : [];
-  }));
-  if (matches.size === 0)
-    return s;
-  const items = s.ledger.items.map((i) => {
-    const earlier = matches.get(i.id);
-    return earlier ? { ...i, earlier } : i;
   });
-  return { ...s, ledger: { ...s.ledger, items } };
 }
 var RECORD_MATCHES = 3;
 async function recordMatches(place, input, now) {
@@ -21157,7 +21059,7 @@ async function recordMatches(place, input, now) {
   const options = Array.isArray(input.options) ? input.options.filter((o) => typeof o === "string") : [];
   try {
     const history = await readHistory(place, now);
-    if (now - history.start < ROW_MEASUREMENT_MS)
+    if (now - history.start < RECORD_LIST_AFTER_MS)
       return [];
     return rankedEarlier(indexOf(history), { ask, options }, "", RECORD_MATCHES).map((m) => m.doc);
   } catch {
@@ -21214,7 +21116,8 @@ async function updateState(dir, sessionId, change, now = Date.now) {
   const path = statePath(dir, sessionId);
   return updates.run(path, async () => {
     const { state: current, isSaved } = await readSaved(dir, sessionId);
-    const { session: changed, record } = await historyStep(questionHistory2, sessionId, current, await change(current), Date.now());
+    const changed = await change(current);
+    const record = await historyStep(questionHistory2, sessionId, current, changed, Date.now());
     if (isSaved && changed === current)
       return current;
     const commands = ompCommandStore(dir, sessionId, now);
