@@ -1799,7 +1799,8 @@ var linkCopy = (url, name) => isLoopbackLink(url) || !/^https?:\/\//i.test(url) 
 
 // ../core/domain/option-previews.ts
 var OPEN_PREVIEWS_LABEL = "Open previews";
-var previewsLabel = (there) => there === null || there.canOpenFiles ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
+var canOpenPreviews = (there) => there === null || there.canOpenFiles === true;
+var previewsLabel = (there) => canOpenPreviews(there) ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
 function previewTarget(text) {
   return /^\/\S/.test(text) || /^https:\/\/\S+$/i.test(text) ? text : null;
 }
@@ -4992,6 +4993,9 @@ function isPrRowId(id) {
 }
 
 // ../core/view/marks.ts
+var OPENS_MARK = "\u2197";
+var NO_BREAK_SPACE = String.fromCharCode(160);
+var opensLabel = (label) => `${label}${NO_BREAK_SPACE}${OPENS_MARK}`;
 function textMark(mark) {
   return mark === CLOSED_MARKS.lapsed ? "\u2298" : mark;
 }
@@ -11373,6 +11377,69 @@ function recordClose(host, ledger, input, now, presses) {
 var STAYS_OPEN = /^\W*(?:(?:it|this|that|i|we|the (?:question|task|finding|row))(?:['\u2019](?:s|ll|m|ve)|\s+(?:is|was|has|will|am))?\s+)?(?:kept|keep(?:ing)?|leav(?:e|ing)|left|stays?|still|remains?|been\s+(?:kept|left))(?:\s+(?:it|this|that))?\s+open(?:\s+(?:for now|until\b[^;.]*))?\W*$/i;
 var ABOUT_OPEN_OR_CLOSE = /\b(?:re)?open(?:s|ed|ing)?\b|\bclos(?:e|es|ed|ing)\b/i;
 
+// ../core/view/layout.ts
+var SPACE_UNIT = 4;
+var LINE_PT = 5 * SPACE_UNIT;
+var INSIDE_GAP_PT = 0;
+var LIST_GAP_PT = SPACE_UNIT;
+var ITEM_GAP_PT = 3 * SPACE_UNIT;
+var CHILD_GAP_PT = 2 * SPACE_UNIT;
+var HEAD_GAP_PT = 2 * SPACE_UNIT;
+var CONTROL_GAP_PT = 2 * SPACE_UNIT;
+var CONTROL_REACH_PT = CONTROL_GAP_PT / 2;
+var ANSWER_REACH_PT = ITEM_GAP_PT / 2;
+var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
+var BUTTON_BORDER_PT = 1;
+var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
+var FILL_INSET_PT = 2 * SPACE_UNIT;
+var FILL_PAD_X_PT = 2 * SPACE_UNIT;
+var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
+var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
+var SECTION_GAP_PT = 6 * SPACE_UNIT;
+var EDGE_PT = 4 * SPACE_UNIT;
+var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
+var MARK_PT = 6 * SPACE_UNIT;
+var CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2;
+var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
+var MIN_STEP_PT = 3 * SPACE_UNIT;
+var RESPONSE_ICON_PT = 3 * SPACE_UNIT;
+var RESPONSE_GAP_PT = 1.5 * SPACE_UNIT;
+var RESPONSE_LEAD_PT = RESPONSE_ICON_PT + RESPONSE_GAP_PT;
+var MIN_TEXT_COLUMN_CELLS = 10;
+var STATUS_STEP_CELLS = { full: 3, narrow: 2 };
+function cellStep(columns, markCells, deepestAt, minText = MIN_TEXT_COLUMN_CELLS) {
+  const textAtFull = columns - markCells - deepestAt(STATUS_STEP_CELLS.full);
+  return textAtFull >= minText ? STATUS_STEP_CELLS.full : STATUS_STEP_CELLS.narrow;
+}
+var OPEN_MIN_TEXT_PT = 38 * SPACE_UNIT;
+var OPEN_MIN_TEXT_CELLS = 22;
+var OPEN_TRUNK_X_PT = 1.5 * SPACE_UNIT;
+var openRowCells = (textColumns, noteInset) => cellStep(textColumns, noteInset, (step) => step, OPEN_MIN_TEXT_CELLS);
+var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
+var ROW_PAD_PT = ITEM_GAP_PT / 2;
+var CARD_RADIUS_PT = 2.5 * SPACE_UNIT;
+var CARD_PAD_X_PT = 3 * SPACE_UNIT;
+var CARD_PAD_TOP_PT = CARD_PAD_X_PT - SPACE_UNIT;
+var CARD_GAP_PT = 5 * SPACE_UNIT;
+var NAME_PAD_X_PT = 2 * SPACE_UNIT;
+var CARD_COORDINATOR_GAP_PT = 2 * SPACE_UNIT;
+var NAME_TO_SENTENCE_PT = 2.5 * SPACE_UNIT;
+var REPLY_FIELD_LINES = 6;
+var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
+
+// ../core/view/row-parts.ts
+var TITLE_LEVEL_PARTS = ["title", "titleStatus", "holdsUp", "context", "detail", "file", "prText"];
+var connectorOf = (type, optionCount) => optionCount === 0 ? null : type === "task" ? "results" : "answers";
+var isSteppedIn = (part, connector) => connector !== null && !TITLE_LEVEL_PARTS.includes(part);
+var GROUP_STEPS = { inside: INSIDE_GAP_PT, list: LIST_GAP_PT };
+var BETWEEN_STEPS = { child: CHILD_GAP_PT, control: CONTROL_GAP_PT, item: ITEM_GAP_PT };
+var STEP_PT = { ...GROUP_STEPS, ...BETWEEN_STEPS };
+var gap = (step, rows = 0) => ({ step, rows });
+var WRAPPED_LINE = gap("control");
+var UNDER_TITLE = gap("inside");
+var UNDER_TEXT = gap("control", 1);
+var COLLAPSED_TITLE_LINES = 2;
+
 // ../core/view/action-plan.ts
 var CHOICE_KEYS = [..."abcfghilm"];
 function showsCompare(item) {
@@ -11424,9 +11491,16 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
   const out = outAction(last, feedback);
   const isFirstExplanationOut = last?.explanation?.isFirstReply === true && pressing === "explain";
   const isExplanationShown = canScrollConversation && last?.explanation?.replyId !== undefined && !isFirstExplanationOut;
+  const iconOf = (press) => {
+    if (press.action === "done")
+      return "done";
+    if (press.action === "previews")
+      return canOpenPreviews(row.otherMachine) ? "open" : "copy";
+    return press.action === "step" ? stepIconKind(steps[press.step]) : undefined;
+  };
   const action = (press, label, kind, flags = {}) => {
     const pressAction = actionId(press);
-    const icon = press.action === "done" ? "done" : press.action === "step" ? stepIconKind(steps[press.step]) : undefined;
+    const icon = iconOf(press);
     return {
       press,
       label: press.action !== "type" && isAgain(last, pressAction, pressing === pressAction) ? `${label} again` : label,
@@ -11554,7 +11628,10 @@ function rowKeyPlan(r, isAllShown, outside = null) {
   const lastOption = hasFolded ? shown.findLastIndex((a) => a.press.action === "answer") : -1;
   const options = [];
   const described = [];
+  const connector = connectorOf(r.type, r.state.is === "held" ? r.item?.options.length ?? 0 : shown.filter((a) => a.press.action === "answer").length);
+  const results = [];
   const keys = [];
+  const choices = connector === "results" ? results : keys;
   const more = [];
   const retry = r.feedback?.is === "notSent" && !isRetryRefused(r.feedback.reason, outside) ? r.feedback.retry : null;
   if (retry) {
@@ -11574,10 +11651,10 @@ function rowKeyPlan(r, isAllShown, outside = null) {
         const note = optionNote(detail);
         options.push({ action: { ...a, press }, note, ...hotkey });
       } else
-        keys.push({ slot: "choice", action: { ...a, press }, ...hotkey });
+        choices.push({ slot: "choice", action: { ...a, press }, ...hotkey });
       if (n === lastOption) {
         const count = actions.filter((x) => x.press.action === "answer").length;
-        keys.push({ slot: "allOptions", count, label: ROW_COPY.allOptions(count), emphasis: "quiet" });
+        choices.push({ slot: "allOptions", count, label: ROW_COPY.allOptions(count), emphasis: "quiet" });
       }
     } else if (a.hotkey)
       (a.isFollowUp ? more : keys).push({
@@ -11588,7 +11665,7 @@ function rowKeyPlan(r, isAllShown, outside = null) {
   }
   const refusal = r.feedback?.is === "notSent" ? r.feedback.reason : null;
   const sessionKey = sessionKeyOf(refusal, outside);
-  return { options, keys, more, answerRow: answerRowOf(described), sessionKey };
+  return { options, results, keys, more, answerRow: answerRowOf(described), sessionKey, connector };
 }
 function answerRowOf(described) {
   if (described.length < 2)
@@ -15451,67 +15528,6 @@ function unshownPressFeedback(kind, effects, at) {
   return sendingFeedback(at);
 }
 
-// ../core/view/layout.ts
-var SPACE_UNIT = 4;
-var LINE_PT = 5 * SPACE_UNIT;
-var INSIDE_GAP_PT = 0;
-var LIST_GAP_PT = SPACE_UNIT;
-var ITEM_GAP_PT = 3 * SPACE_UNIT;
-var CHILD_GAP_PT = 2 * SPACE_UNIT;
-var HEAD_GAP_PT = 2 * SPACE_UNIT;
-var CONTROL_GAP_PT = 2 * SPACE_UNIT;
-var CONTROL_REACH_PT = CONTROL_GAP_PT / 2;
-var ANSWER_REACH_PT = ITEM_GAP_PT / 2;
-var BUTTON_PAD_X_PT = 3 * SPACE_UNIT;
-var BUTTON_BORDER_PT = 1;
-var TEXT_PILL_PAD_X_PT = SPACE_UNIT + BUTTON_BORDER_PT;
-var FILL_INSET_PT = 2 * SPACE_UNIT;
-var FILL_PAD_X_PT = 2 * SPACE_UNIT;
-var FILL_RADIUS_PT = 1.5 * SPACE_UNIT;
-var QUIET_BUTTON_GAP_PT = CONTROL_GAP_PT + 2 * TEXT_PILL_PAD_X_PT;
-var SECTION_GAP_PT = 6 * SPACE_UNIT;
-var EDGE_PT = 4 * SPACE_UNIT;
-var EMPTY_STATE_MAX_WIDTH_PT = 90 * SPACE_UNIT;
-var MARK_PT = 6 * SPACE_UNIT;
-var CENTERED_MARK_LEFT_PT = SPACE_UNIT / 2;
-var MIN_TEXT_COLUMN_PT = 20 * SPACE_UNIT;
-var MIN_STEP_PT = 3 * SPACE_UNIT;
-var RESPONSE_ICON_PT = 3 * SPACE_UNIT;
-var RESPONSE_GAP_PT = 1.5 * SPACE_UNIT;
-var RESPONSE_LEAD_PT = RESPONSE_ICON_PT + RESPONSE_GAP_PT;
-var MIN_TEXT_COLUMN_CELLS = 10;
-var STATUS_STEP_CELLS = { full: 3, narrow: 2 };
-function cellStep(columns, markCells, deepestAt, minText = MIN_TEXT_COLUMN_CELLS) {
-  const textAtFull = columns - markCells - deepestAt(STATUS_STEP_CELLS.full);
-  return textAtFull >= minText ? STATUS_STEP_CELLS.full : STATUS_STEP_CELLS.narrow;
-}
-var OPEN_MIN_TEXT_PT = 38 * SPACE_UNIT;
-var OPEN_MIN_TEXT_CELLS = 22;
-var OPEN_TRUNK_X_PT = 1.5 * SPACE_UNIT;
-var openRowCells = (textColumns, noteInset) => cellStep(textColumns, noteInset, (step) => step, OPEN_MIN_TEXT_CELLS);
-var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
-var ROW_PAD_PT = ITEM_GAP_PT / 2;
-var CARD_RADIUS_PT = 2.5 * SPACE_UNIT;
-var CARD_PAD_X_PT = 3 * SPACE_UNIT;
-var CARD_PAD_TOP_PT = CARD_PAD_X_PT - SPACE_UNIT;
-var CARD_GAP_PT = 5 * SPACE_UNIT;
-var NAME_PAD_X_PT = 2 * SPACE_UNIT;
-var CARD_COORDINATOR_GAP_PT = 2 * SPACE_UNIT;
-var NAME_TO_SENTENCE_PT = 2.5 * SPACE_UNIT;
-var REPLY_FIELD_LINES = 6;
-var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
-
-// ../core/view/row-parts.ts
-var TITLE_LEVEL_PARTS = ["title", "titleStatus", "holdsUp", "context", "detail", "file", "prText"];
-var isSteppedIn = (part) => !TITLE_LEVEL_PARTS.includes(part);
-var GROUP_STEPS = { inside: INSIDE_GAP_PT, list: LIST_GAP_PT };
-var BETWEEN_STEPS = { child: CHILD_GAP_PT, control: CONTROL_GAP_PT, item: ITEM_GAP_PT };
-var STEP_PT = { ...GROUP_STEPS, ...BETWEEN_STEPS };
-var gap = (step, rows = 0) => ({ step, rows });
-var UNDER_TITLE = gap("inside");
-var UNDER_TEXT = gap("control", 1);
-var COLLAPSED_TITLE_LINES = 2;
-
 // ../core/remote/herdr-install.ts
 var BUILD_BANNER = "// Built by herdr/build.ts ";
 var BUILT_AT = /^\/\/ Built at (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)\. (\d+) characters follow\.$/;
@@ -15862,12 +15878,13 @@ function spread(left, right, width) {
 }
 var SEPARATOR = "\xB7";
 var TRAILING_SEPARATOR = / \u00B7$/;
+var BREAKS = /[^\S\xa0]+/;
 function wrapText(text, width) {
   const out = [];
   for (const paragraph of text.split(`
 `)) {
     let line = "";
-    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+    for (const word of paragraph.split(BREAKS).filter(Boolean)) {
       const long = cellWidth(word) > width ? cutToCells(word, width - 1) + "\u2026" : word;
       if (line === "")
         line = word === SEPARATOR ? "" : long;
@@ -15901,7 +15918,7 @@ function fieldKeysLine(labels, at, width, s) {
 }
 function titleLines(title, first, next, maxLines) {
   const [head = ""] = wrapText(title, first);
-  const rest = title.trim().split(/\s+/).slice(head.split(" ").length).join(" ");
+  const rest = title.trim().split(BREAKS).slice(head.split(BREAKS).length).join(" ");
   if (!rest)
     return [head];
   const after = wrapText(rest, next);
@@ -15940,43 +15957,31 @@ function inlineIndented(text, indent, width, maxLines, paint, s) {
 }
 
 // src/panel-ask-tree.ts
-function askTreeLines(line, partAt, width, s, cell, labelCells) {
-  const row = line.row;
+function askTextLines({ row }, partAt, width, s) {
   if (!row || row.state.is === "settled")
     return [];
-  const titleAt = partAt("title");
-  const step = partAt("answer") - titleAt;
-  const margin = " ".repeat(titleAt);
-  const room = Math.max(10, width - partAt("answer") - 1);
-  const trunk = "\u2502".padEnd(step);
-  const tee = "\u251C\u2500".padEnd(step);
-  const last = "\u2514\u2500".padEnd(step);
-  const none = " ".repeat(step);
+  const text = (part, t) => t === null ? [] : wrapText(t, Math.max(10, width - partAt(part) - 1)).map((l) => " ".repeat(partAt(part)) + s.dim(l));
+  return [...text("holdsUp", row.holdsUpLine), ...text("context", row.contextLine)];
+}
+function answerBranches(line, room, s, cell, labelCells) {
   const answers = line.buttons.flatMap((b, index) => b.option ? [{ b, index, note: b.option.note }] : []);
-  const text = (part, t) => wrapText(t, Math.max(10, width - partAt(part) - 1)).map((l) => " ".repeat(partAt(part)) + s.dim(l));
-  const note = (t, gutter, indent) => wrapText(t, room - indent).map((l) => s.dim(margin + gutter + " ".repeat(indent) + l));
-  const out = [
-    ...row.holdsUpLine ? text("holdsUp", row.holdsUpLine) : [],
-    ...row.contextLine ? text("context", row.contextLine) : []
-  ];
-  const answerRow = line.answerRow ?? null;
+  const note = (t, indent) => wrapText(t, room - indent).map((l) => s.dim(" ".repeat(indent) + l));
+  const { answerRow } = line;
   const oneLine = answers.map((a) => cell(a.b, a.index, Infinity)[0] ?? "");
   const first = answers[0];
-  if (answerRow && first && answersFitLine(oneLine.map(visibleLength), 0, room)) {
-    out.push(s.dim(margin + last) + oneLine.join(""));
-    if (answerRow.recLine)
-      out.push(...note(answerRow.recLine, none, labelCells(first.b)));
-    return out;
-  }
-  answers.forEach((a, n) => {
-    const isLast = n === answers.length - 1;
-    const gutter = isLast ? none : trunk;
-    const [top = "", ...more] = cell(a.b, a.index, room);
-    out.push(s.dim(margin + (isLast ? last : tee)) + top, ...more.map((l) => s.dim(margin + gutter) + l));
-    if (a.note)
-      out.push(...note(a.note, gutter, labelCells(a.b)));
+  if (answerRow && first && answersFitLine(oneLine.map(visibleLength), 0, room))
+    return [[oneLine.join(""), ...answerRow.recLine ? note(answerRow.recLine, labelCells(first.b)) : []]];
+  return answers.map((a) => [...cell(a.b, a.index, room), ...a.note ? note(a.note, labelCells(a.b)) : []]);
+}
+function connectorLines(branches, partAt, s) {
+  const margin = " ".repeat(partAt("title"));
+  const step = partAt("buttons") - partAt("title");
+  return branches.flatMap((branch, n) => {
+    const isLast = n === branches.length - 1;
+    const arm = s.dim(margin + (isLast ? "\u2514\u2500" : "\u251C\u2500").padEnd(step));
+    const beside = isLast ? margin + " ".repeat(step) : s.dim(margin + "\u2502".padEnd(step));
+    return branch.map((l, at) => (at === 0 ? arm : beside) + l);
   });
-  return out;
 }
 
 // src/panel-lines.ts
@@ -15999,6 +16004,7 @@ var blankLine = (id) => ({
   feedback: null,
   settled: null,
   buttons: [],
+  connector: null,
   row: null,
   body: null,
   isStatic: false,
@@ -16008,7 +16014,7 @@ var blankLine = (id) => ({
   isTabButtons: false
 });
 var feedbackToneOf = (f) => feedbackTone(f) === "error" ? "error" : null;
-function rowButtons(row, { options, keys, more }) {
+function rowButtons(row, { options, results, keys, more }) {
   const recommended = row.item?.rec;
   const answers = options.map((o) => ({
     label: o.action.label,
@@ -16020,36 +16026,48 @@ function rowButtons(row, { options, keys, more }) {
     isOut: o.action.isOut,
     option: { note: o.note }
   }));
-  return [
-    ...answers,
-    ...[...keys, ...more].flatMap((k) => {
-      if (k.slot === "allOptions")
-        return [
-          {
-            label: k.label,
-            key: null,
-            press: { action: "all-options", id: row.id },
-            isRecommended: false,
-            isFollowUp: false,
-            isQuiet: true
-          }
-        ];
-      if (k.slot === "retry")
-        return [{ label: k.label, key: null, press: k.press, isRecommended: false, isFollowUp: false, kind: k.kind }];
-      const { press } = k.action;
-      const key = k.hotkey ?? null;
+  const planned = (k) => {
+    if (k.slot === "allOptions")
       return [
         {
-          label: k.action.label,
-          key,
-          press,
+          label: k.label,
+          key: null,
+          press: { action: "all-options", id: row.id },
           isRecommended: false,
-          isFollowUp: k.slot === "action" && k.action.isFollowUp,
-          kind: k.action.kind,
-          isOut: k.action.isOut
+          isFollowUp: false,
+          isQuiet: true
         }
       ];
-    })
+    if (k.slot === "retry")
+      return [
+        {
+          label: k.label,
+          key: null,
+          press: k.press,
+          isRecommended: false,
+          isFollowUp: false,
+          isRetry: true,
+          kind: k.kind
+        }
+      ];
+    const { press } = k.action;
+    const key = k.hotkey ?? null;
+    return [
+      {
+        label: k.action.icon === "open" ? opensLabel(k.action.label) : k.action.label,
+        key,
+        press,
+        isRecommended: false,
+        isFollowUp: k.slot === "action" && k.action.isFollowUp,
+        kind: k.action.kind,
+        isOut: k.action.isOut
+      }
+    ];
+  };
+  return [
+    ...answers,
+    ...results.flatMap(planned).map((b) => ({ ...b, isResult: true })),
+    ...[...keys, ...more].flatMap(planned)
   ];
 }
 function prButtons(actions) {
@@ -16089,6 +16107,7 @@ function lineOfRow(row, isAllShown) {
     } : null,
     buttons: state.is === "settled" ? [] : rowButtons(row, plan),
     ...plan.answerRow ? { answerRow: plan.answerRow } : {},
+    connector: plan.connector,
     row,
     isWaiting: isWaitingRow(row),
     isFolded: state.is === "handedOff"
@@ -16114,7 +16133,9 @@ var waitsOf = (lines) => lines.map((l) => ({ id: l.id, isWaiting: isSelectable(l
 var isSelectable = (line) => line.settled === null && !line.isStatic;
 var isShut = (line, ui) => line.isFolded && (line.row !== null ? line.isCollapsed === true : ui.opened !== line.id);
 function defaultFocus(line) {
-  return Math.max(0, line.buttons.findIndex((b) => b.isRecommended));
+  const recommended = line.buttons.findIndex((b) => b.isRecommended);
+  const retry = line.connector === "results" ? line.buttons.findIndex((b) => b.isRetry) : -1;
+  return Math.max(0, recommended >= 0 ? recommended : retry);
 }
 function focusOf2(line, ui) {
   if (ui.focus?.rowId !== line.id)
@@ -16159,9 +16180,9 @@ function withUnshownPress(line, screen, ui) {
 }
 
 // src/panel-row-parts.ts
-function partsAt(titleAt, textRoom, labelCells) {
+function partsAt(titleAt, textRoom, labelCells, connector) {
   const step = openRowCells(textRoom, labelCells);
-  return (part) => isSteppedIn(part) ? titleAt + step : titleAt;
+  return (part) => isSteppedIn(part, connector) ? titleAt + step : titleAt;
 }
 
 // src/panel-draw.ts
@@ -16230,13 +16251,14 @@ function labelMark(b, room, s) {
   const fits = (label) => visibleLength(buttonCell({ ...b, label }, true, s)) <= room;
   return actionLabel({ label: b.label, isPrimary: b.isRecommended, isOut: b.isOut }, fits).slice(b.label.length);
 }
-function buttonLines(line, ui, indent, width, s) {
-  const answers = line.buttons.filter((b) => b.option).length;
-  const focused = focusOf2(line, ui);
-  return faceLines(line.buttons.slice(answers), focused < answers ? -1 : focused - answers, indent, width, s);
+function buttonGroups(line, focused, [from, to], room, s) {
+  const isFocusHere = focused >= from && focused < to;
+  return faceGroups(line.buttons.slice(from, to), isFocusHere ? focused - from : -1, room, s);
 }
 function faceLines(buttons, focused, indent, width, s, between = "") {
-  const room = width - indent;
+  return faceGroups(buttons, focused, width - indent, s, between).flat().map((l) => " ".repeat(indent) + l);
+}
+function faceGroups(buttons, focused, room, s, between = "") {
   const cells = buttons.map((b, i) => buttonCellLines(b, i === focused, s, labelMark(b, Infinity, s), room));
   const sizes = cells.map((c) => c.length > 1 ? room : visibleLength(c[0]));
   const firstFollowUp = buttons.findIndex((b) => b.isFollowUp);
@@ -16246,7 +16268,10 @@ function faceLines(buttons, focused, indent, width, s, between = "") {
     gap: visibleLength(between),
     separator: 0
   });
-  return lines.flatMap((at) => at.length === 1 && cells[at[0]].length > 1 ? cells[at[0]].map((l) => " ".repeat(indent) + l) : [" ".repeat(indent) + at.map((i) => cells[i][0]).join(between)]);
+  return lines.map((at) => {
+    const [only, ...others] = at.map((i) => cells[i] ?? []);
+    return only && others.length === 0 ? only : [at.map((i) => cells[i]?.[0] ?? "").join(between)];
+  });
 }
 function leadPaint(lead, text, s) {
   return lead.tone === "dim" ? s.dim(text) : lead.tone ? s.tone(lead.tone, text) : text;
@@ -16364,9 +16389,10 @@ function drawLine(line, isSelected, d) {
   const holdsUp = line.row?.holdsUpLine;
   const focused = ui.typing === line.id ? -1 : focusOf2(line, ui);
   const answerCell = (b, n, cellRoom) => buttonCellLines(b, n === focused, s, labelMark(b, Infinity, s), cellRoom);
-  const partAt = partsAt(indent, room - indent - 1, KEYED_LABEL_CELLS);
+  const { connector } = line;
+  const partAt = partsAt(indent, room - indent - 1, KEYED_LABEL_CELLS, connector);
   if (isOpen)
-    out.push(...askTreeLines(line, partAt, room, s, answerCell, buttonLabelCells));
+    out.push(...askTextLines(line, partAt, room, s));
   else if (holdsUp)
     out.push(fit(`${" ".repeat(indent)}${s.dim(holdsUp)}`, room));
   if (line.body && isOpen)
@@ -16379,15 +16405,23 @@ function drawLine(line, isSelected, d) {
     return lines(out);
   if (line.file)
     out.push(" ".repeat(partAt("file")) + s.tone("accent", line.file));
-  if (line.buttons.some((b) => !b.option) && ui.typing !== line.id)
-    out.push(...buttonLines(line, ui, partAt("buttons"), room, s));
-  if (ui.typing === line.id) {
+  const buttonRoom = room - partAt("buttons");
+  const fieldLines = () => {
     const hint = line.row ? replyHint(line.row, AGENT) : "Your reply";
     const text = ui.drafts[line.id]?.text ?? "";
     const leave = line.row ? ROW_COPY[fieldExit(line.row)] : ROW_COPY.cancel;
-    const fieldAt = partAt("field");
-    out.push(" ".repeat(fieldAt) + s.dim(`${hint}:`), ...fieldTextLines(text, fieldAt, room, s), fieldKeysLine({ leave, submit: ROW_COPY.send }, fieldAt, room, s));
-  }
+    const at = connector === null ? 0 : 1;
+    return [
+      " ".repeat(at) + s.dim(`${hint}:`),
+      ...fieldTextLines(text, at, buttonRoom, s),
+      fieldKeysLine({ leave, submit: ROW_COPY.send }, at, buttonRoom, s)
+    ];
+  };
+  const branched = line.buttons.filter((b) => b.option || b.isResult).length;
+  const answers = connector === "answers" ? answerBranches(line, Math.max(10, buttonRoom - 1), s, answerCell, buttonLabelCells) : buttonGroups(line, focused, [0, branched], buttonRoom, s);
+  const underAnswers = ui.typing === line.id ? [fieldLines()] : buttonGroups(line, focused, [branched, line.buttons.length], buttonRoom, s);
+  const branches = [...answers, ...underAnswers];
+  out.push(...connector === null ? branches.flat().map((l) => " ".repeat(partAt("buttons")) + l) : connectorLines(branches, partAt, s));
   if (statusUnder) {
     const resultAt = partAt("result");
     const markCells = mark ? 2 : 0;
