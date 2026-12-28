@@ -9,7 +9,11 @@ import { demoSession } from '../core/view/demo'
 import { SETTLED_MS } from '../core/view/timing'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../core/view/steps-summary'
 import type { FoldProps } from '../hooks/pane/fold-client'
+import { REVIEW_WAIT_MS } from '../core/view/review-wait'
+import { prNodeOf, prsAnswerOf } from './gh-answers'
 import { w, world } from './hooks-world'
+import { REVIEW_LINE, withLateReview } from './review-ask-session'
+import { BLOCKED_PR } from './session-helpers'
 import { failTurn, PANE, replyField, replyKey } from './hooks-helpers'
 
 const NOW = 1_000_000_000
@@ -36,9 +40,10 @@ function awaySession(): Session {
   }
 }
 
-async function statusOf($: Engine, on: On, look: Look, session: Session) {
+async function statusOf($: Engine, on: On, look: Look, session: Session, answerGh = () => {}) {
   const clock = mock.clock(on, { now: NOW })
   world($, on, [])
+  answerGh()
   w.paneState = { isShown: true, isFocused: true }
   w.surfaces = [look]
   w.stored.set('s:session-1', JSON.stringify({ version: SESSION_VERSION, savedAt: NOW, ...session }))
@@ -126,4 +131,47 @@ for (const look of ['terminal', 'desktop'] as const)
     await clock.settle()
     expect(w.sent).toEqual([expect.stringContaining('What to do instead: Keep them in')])
     expect(await line()).toBe('✓ Sent: Keep them in')
+  })
+
+function answerWithLateReview() {
+  const requestedReviewer = { __typename: 'User', login: 'sam' }
+  const node = {
+    ...prNodeOf(
+      { number: 12, url: BLOCKED_PR.url, title: BLOCKED_PR.title, state: 'OPEN', mergeable: 'MERGEABLE' },
+      { author: { login: 'mia' } },
+    ),
+    reviewDecision: 'REVIEW_REQUIRED',
+    reviewRequests: { nodes: [{ requestedReviewer }] },
+    timelineItems: { nodes: [{ requestedReviewer, createdAt: new Date(NOW - REVIEW_WAIT_MS).toISOString() }] },
+  }
+  let query = ''
+  w.ghAnswers.push({ match: argv => argv.includes('view'), stdout: JSON.stringify({ url: BLOCKED_PR.url }) })
+  w.ghAnswers.push({
+    match: argv => {
+      const asked = argv.find(a => a.startsWith('query=query { viewer'))
+      query = asked ?? query
+      return asked !== undefined
+    },
+    get stdout() {
+      return prsAnswerOf(query, () => ({ node }), 'mia')
+    },
+  })
+}
+
+for (const look of ['terminal', 'desktop'] as const)
+  test(`in the ${look} look, Ask again on a PR whose review is a day late asks the agent once, and its line says so in place of the button`, async ($, on) => {
+    const { clock, pane } = await statusOf($, on, look, withLateReview(awaySession(), NOW), answerWithLateReview)
+    const ask = `pr-ask-review-${REVIEW_LINE}`
+    if (look === 'terminal')
+      for (let n = 0; n < 12 && !(await pane.find({ key: `${ask}-key` })); n++) {
+        await pane.press({ key: 'next' })
+        await clock.settle()
+      }
+    expect(await pane.find({ text: /No\sreview\sfor\s1\sday/ })).toBeDefined()
+
+    await pane.press({ key: look === 'terminal' ? `${ask}-key` : ask })
+    await clock.settle()
+    expect(w.sent).toEqual([expect.stringContaining('Ask again for a review of PR #12')])
+    expect(await pane.find({ text: /Asking\sfor\sa\sreview…/ })).toBeDefined()
+    expect(await pane.find({ key: ask })).toBeUndefined()
   })

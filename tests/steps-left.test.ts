@@ -3,11 +3,13 @@ import { test } from './test-with-timeout'
 
 import { NEW_HOLD_MS, TINT_MS } from '../core/view/arrivals'
 import { stepsAt } from '../core/domain/presence'
-import { withChild } from '../core/domain/status-children'
+import { LOOK_MIN_MS, withChild } from '../core/domain/status-children'
+import { noteShown } from '../core/runtime/session-presence'
 import { demoSession } from '../core/view/demo'
+import { REVIEW_WAIT_MS } from '../core/view/review-wait'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
-import { GOAL_KEYS_ID } from '../core/view/status-keys'
+import { GOAL_KEYS_ID, statusKeyPlan } from '../core/view/status-keys'
 import { CONTINUE_KEYS_ID, stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
 import type { StepsPage } from '../core/view/steps-left'
 import { SETTLED_MS } from '../core/view/timing'
@@ -167,6 +169,41 @@ describe('what holds up a step no agent works on', () => {
       expect(row?.kind === 'link' && row.state?.text.toLowerCase()).toContain(state)
       expect(page.summary).toBeNull()
     }
+  })
+
+  const asked = (over: Partial<PrView> = {}, status?: Milestone['status']) =>
+    held({ reviewDecision: 'REVIEW_REQUIRED', reviewRequestedAt: NOW - REVIEW_WAIT_MS, ...over, isYours: true }, status)
+  const reviewStep = (s: Session) => {
+    const [step] = stepsOf(s).steps
+    const row = step?.rows.find(r => r.kind === 'link')
+    if (!step || !row) throw new Error('the page draws no PR line')
+
+    return { owner: step.owner?.text ?? null, state: row.state?.text, keys: statusKeyPlan(row).map(k => k.label) }
+  }
+
+  test('a step whose PR waits for a review is the reviewer’s, and offers Ask again after View PR once a day has passed', () => {
+    const s = asked()
+    expect(reviewStep(s)).toEqual({ owner: 'Reviewer', state: 'No review for 1 day', keys: ['View PR', 'Ask again'] })
+    expect(reviewStep(noteShown(s, NOW, NOW + LOOK_MIN_MS + 1))).toEqual(reviewStep(s))
+    expect(reviewStep(asked({ reviewRequestedAt: NOW - 1 }))).toEqual({
+      owner: 'Reviewer',
+      state: 'Waiting for a reviewer',
+      keys: ['View PR'],
+    })
+    expect(reviewStep(asked({ reviewRequestedAt: undefined }))).toMatchObject({ owner: null, keys: ['View PR'] })
+  })
+
+  test('a step whose PR waits for a review stays with whoever else has it', () => {
+    const s = asked()
+    const o = s.ledger.overview
+    const step = { who: ['Printer'], work: 'Merge the fix', next: 'The printer signs', at: NOW }
+    const milestones = o?.milestones.map(m => (m.id === 'm2' ? { ...m, step } : m)) ?? []
+    const named = { ...s, ledger: { ...s.ledger, overview: o && { ...o, milestones } } }
+    expect(reviewStep(named).owner).toBe('Printer')
+    expect(reviewStep(askedAbout(s, 'm2')).owner).toBe('You')
+    const working = asked({}, 'working')
+    const presence = { ...working.presence, isTurnRunning: true, turnsStarted: 3 }
+    expect(reviewStep({ ...working, presence }).owner).toBe('Agent')
   })
 
   test('a step that waits on someone else with no PR names the step', () => {

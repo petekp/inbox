@@ -30,6 +30,7 @@ const openPr = (ref = REF) => ({
   title: 'Add pinch-to-dismiss to glances',
   isDraft: false,
   summary: 'Waiting: needs approval',
+  review: null,
   isOnTab: true,
 })
 
