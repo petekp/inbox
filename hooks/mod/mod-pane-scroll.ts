@@ -96,16 +96,18 @@ export async function keepUndoVisible(m: PaneScrollCalls, key: string, rowId: st
 
 /**
  * The controller moved a tab's cursor to row `id`. After a close it moved off `closedId`, and an Undo the inline
- * terminal keeps in view for that row stays in view.
+ * terminal keeps in view for that row stays in view. A row the person opened in place moves the least it can, so a
+ * second click lands where the first did.
  */
-export async function revealRow(m: PaneScrollCalls, tab: Tab, id: string, closedId: string | null) {
+export async function revealRow(m: PaneScrollCalls, tab: Tab, id: string, closedId: string | null, isOpening = false) {
   const pending = paneState.pendingUndoScroll
   if (closedId !== null && pending?.rowId === closedId && pending.revealUndo) return void (await revealPendingUndo(m))
   if (closedId === null) {
     if (pending?.tab === tab) suspendUndoReveal()
     else cancelUndoScroll()
   }
-  await scrollToRow(m, id)
+  if (isOpening) await scrollToKey(m, `open-${id}`, 'nearest')
+  else await scrollToRow(m, id)
 }
 
 /** Scrolls the pane to where a switch opens `tab`: a row tab to its open row, and the Status to its start. */

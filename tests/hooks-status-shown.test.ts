@@ -96,10 +96,6 @@ test('a look at the terminal Status counts as seen only the subjects whose first
   expect(await terminalSeen($, on, '2.1.336')).toEqual([...from(0, 5), ...from(18, 30)])
 })
 
-test('where the terminal’s tabs stay in place, a look counts as seen only the subjects whose first line was under them', async ($, on) => {
-  expect(await terminalSeen($, on, '2.1.337')).toEqual([...from(0, 5), ...from(19, 29)])
-})
-
 test('a Status created while the pane already shows the Status page records a look once the page is hidden after five seconds', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])

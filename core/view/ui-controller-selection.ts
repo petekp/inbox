@@ -298,7 +298,7 @@ export function stepSelection(ui: UiState, view: SessionView, by: 1 | -1, ids: s
   return id === undefined ? ui : selectRow(ui, view, ui.tab, id, 'key', now)
 }
 
-const revealOf = (tab: Tab, id: string): UiCommand => ({ kind: 'reveal', tab, id, closedId: null })
+const revealOf = (tab: Tab, id: string): UiCommand => ({ kind: 'reveal', tab, id, closedId: null, isOpening: true })
 
 /**
  * Records a collapse the person made, pins the cursor so no other row opens, and closes the row's field. A row whose

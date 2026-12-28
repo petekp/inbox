@@ -413,6 +413,7 @@ export function paneRows(
             width={1}
           />
         ) : null}
+        {isSelected ? <Box key={`open-${row.id}`} position="absolute" top={0} bottom={0} left={0} width={1} /> : null}
         {/* What select() scrolls into view. Drawn on the selected row alone, so the key exists
           only once that row has redrawn expanded. */}
         {isSelected || isCursorMarked ? (

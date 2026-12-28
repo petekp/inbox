@@ -1,5 +1,6 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
+import { noteStatusTop } from '../hooks/mod/mod-pane-handlers'
 import { noteStatusDrawn, takeShownRows } from '../hooks/pane/pane-status-shown'
 import { exactly, type Lines, type RowTop } from '../hooks/pane/pane-status-tops'
 
@@ -103,4 +104,28 @@ test('a row added above the window after a scroll does not count as covered by t
   draw(after, exactly(0), 5, 300, 10)
 
   expect(takeShownRows()).toEqual({ a: 100 })
+})
+
+test('where the terminal’s tabs stay in place, a row counts as shown only while its first line is under them and above the count of rows out of view', () => {
+  const tops = new Map<string, RowTop>(['r0', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6'].map((id, n) => [id, exactly(n)]))
+  const drawAt = (offset: number) =>
+    noteStatusTop({
+      look: 'terminal',
+      hasRail: false,
+      areTabsFixed: true,
+      isTabRowFit: true,
+      isInline: true,
+      desktopTabLines: null,
+      hasStatusBlock: false,
+      showsDemoNotices: false,
+      blankLine: 0,
+      tops,
+      scroll: { offset, bodyRows: 5 },
+      now: 100,
+    })
+  drawAt(0)
+  expect(Object.keys(takeShownRows())).toEqual(['r0', 'r1', 'r2'])
+
+  drawAt(3)
+  expect(Object.keys(takeShownRows())).toEqual(['r3', 'r4', 'r5'])
 })

@@ -27,7 +27,7 @@ import { resume } from './mod-turns'
 import { lookOf } from '../pane/palettes'
 import type { PaneHandlers } from '../pane/pane-context'
 import { fieldKey, focusKeys, type KeyAction, pressedBy, type PressVia } from '../pane/pane-keys'
-import { DESKTOP_OFFSET_ROUNDING, REST_COUNT_ROWS } from '../pane/pane-sizes'
+import { DESKTOP_OFFSET_ROUNDING, DOCKED_TAB_ROWS, INLINE_TAB_ROWS, REST_COUNT_ROWS } from '../pane/pane-sizes'
 import { noteStatusDrawn } from '../pane/pane-status-shown'
 import { desktopSpaceLines } from '../pane/pane-status-tops'
 import { isPrPress, pressRowId, type PrPress } from '../../core/view/pr-press'
@@ -164,7 +164,7 @@ export function noteStatusTop(p: {
   const { look, hasRail, blankLine } = p
   // The lines above the Status: the tabs, unless the rail draws them beside it, and the space under them, which
   // desktop counts in half lines.
-  const terminalTabLines = hasRail ? 0 : p.isTabRowFit ? (p.isInline ? 1 : 3) : null
+  const terminalTabLines = hasRail ? 0 : p.isTabRowFit ? (p.isInline ? INLINE_TAB_ROWS : DOCKED_TAB_ROWS) : null
   const tabLines = look === 'desktop' ? (hasRail ? null : p.desktopTabLines) : terminalTabLines
   const isChromeKnown = tabLines !== null && !p.hasStatusBlock && !p.showsDemoNotices
   const spaceLines = hasRail ? 0 : look === 'desktop' ? desktopSpaceLines(blankLine) : blankLine

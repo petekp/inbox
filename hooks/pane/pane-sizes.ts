@@ -197,6 +197,8 @@ export const FRAMED_TAB_LAYOUTS = [
 ]
 /** The rows the inline terminal pane's tabs take while they fit on one. */
 export const INLINE_TAB_ROWS = 1
+/** The rows the docked terminal pane's tabs take while they fit on one line. */
+export const DOCKED_TAB_ROWS = 3
 /** The inline tab row's gaps between tabs, from roomiest to tightest. */
 export const INLINE_TAB_GAPS = [3, 2, 1]
 export const INLINE_RAIL_AT = 80
@@ -204,6 +206,8 @@ export const INLINE_RAIL_AT = 80
 const SCROLL_BOX_SINCE = [2, 1, 337] as const
 /** Whether the terminal pane's tabs stay in place while the list under them scrolls. */
 export const hasFixedTabs = (release: string) => isReleaseSince(release, SCROLL_BOX_SINCE)
+/** Makes a Box scroll. Claude Code's types name `overflowY` from 2.1.337, so a Box takes it as a spread. */
+export const SCROLL_BOX = { overflowY: 'scroll' } as const
 /** The row Claude Code draws under a scrolling Box to count the rows out of view, while there are any. */
 export const REST_COUNT_ROWS = 1
 export const RAIL_GUTTER = 2

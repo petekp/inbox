@@ -42,7 +42,9 @@ import { RESIZE_SCROLL_MS, settledLayoutId } from '../pane/pane-selection'
 import {
   DESKTOP_ROW_PAD,
   DESKTOP_WIDE_AT,
+  DOCKED_TAB_ROWS,
   hasFixedTabs,
+  SCROLL_BOX,
   INLINE_RAIL_AT,
   RAIL_GUTTER,
   TAB_PAD,
@@ -383,6 +385,8 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
       })}
     </Box>
   ) : null
+  // A scrolling Box is as tall as its rows, so an empty tab, which centres its words, is given the docked pane's height.
+  const hasListRoom = areTabsFixed && !isInline && isTabRowFit && !demoNotice && !statusBlock
   const tree = (scroll: SiteScroll) => (
     <Box flexDirection="column" minHeight={scroll.bodyRows} backgroundColor={pal.body}>
       {hasRail ? (
@@ -400,9 +404,15 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
         [
           demoNotice,
           tabs,
-          <Box key="list" flexDirection="column" overflowY="scroll">
+          <Box key="list" flexDirection="column" {...SCROLL_BOX}>
             {statusBlock}
-            <Box flexDirection="column" paddingX={1} paddingTop={blankLine} flexGrow={1}>
+            <Box
+              flexDirection="column"
+              paddingX={1}
+              paddingTop={blankLine}
+              flexGrow={1}
+              {...(hasListRoom ? { minHeight: scroll.bodyRows - DOCKED_TAB_ROWS } : {})}
+            >
               {tabView}
             </Box>
           </Box>,

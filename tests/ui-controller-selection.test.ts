@@ -148,7 +148,7 @@ test('a title press selects another row, collapses the open one, and expands a c
   const { ui } = openOn(THREE)
   const other = send(ui, THREE, { type: 'title-press', id: 'i2', by: 'key' }, T0 + 10)
   expect(other.ui.selection.needsYou.id).toBe('i2')
-  const reveal = { kind: 'reveal', tab: 'needsYou', id: 'i2', closedId: null }
+  const reveal = { kind: 'reveal', tab: 'needsYou', id: 'i2', closedId: null, isOpening: true }
   expect(other.commands).toEqual([reveal])
   const collapsed = send(other.ui, THREE, { type: 'title-press', id: 'i2', by: 'key' }, T0 + 20)
   expect(collapsed.commands).toEqual([{ kind: 'save-collapse', id: 'i2', isCollapsed: true }])
