@@ -86,12 +86,13 @@ export function movedTo<View>(last: Slide<View>, { to, turn, view }: PageMove<Vi
   const isIn = turn === 'in'
   const isTurnedBack = isLeaving(last, to, now)
   const leavesTo = isIn ? UNDER : RIGHT
-  const moved = pages.map(page => {
+  const turnedBackAt = isTurnedBack ? pages.findIndex(page => page.place === to) : pages.length
+  const moved = pages.map((page, at) => {
     if (page.view === null)
       return { ...page, from: isTurnedBack ? leavesTo : page.to, to: leavesTo, startedAt: null, isGliding: false, view }
-    return page.place === to
-      ? { ...page, from: IN_VIEW, to: IN_VIEW, startedAt: null, isGliding: false, view: null }
-      : page
+    if (page.place === to) return { ...page, from: IN_VIEW, to: IN_VIEW, startedAt: null, isGliding: false, view: null }
+    const isOverIt = at > turnedBackAt && page.to === UNDER
+    return isOverIt ? { ...page, from: leavesTo, to: leavesTo, startedAt: null, isGliding: false } : page
   })
   if (isTurnedBack) return moved
   const entering = {

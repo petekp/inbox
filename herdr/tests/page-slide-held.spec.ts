@@ -107,6 +107,25 @@ for (const [from, [open, at]] of Object.entries(waysFromAll)) {
   })
 }
 
+for (const [to, [open, at]] of Object.entries(waysFromAll)) {
+  test(`no page is worked out while ${to} slides in from All`, async () => {
+    const panel = await backToMeasuredAll(undefined, open, at)
+    drawAfter(panel, SLIDE_MS * 2)
+    await panel.settle()
+    drawAfter(panel, SLIDE_MS * 2)
+    open(panel)
+    panel.drawAsked()
+    const { heights } = panel.panel.drawn
+    const isHeld = []
+    for (let frames = 0; frames < 4; frames += 1) {
+      const root = drawAfter(panel, FRAME_MS)
+      await panel.settle()
+      isHeld.push([isSliding(root), panel.panel.drawn.heights === heights])
+    }
+    expect(isHeld).toEqual(isHeld.map(() => [true, true]))
+  })
+}
+
 const unlikeBefore: Record<string, (panel: Panel) => void> = {
   'when the pane is another width by then': ({ panel }) => void (panel.paneWidth = WIDTH / 2),
   'when the app is at another zoom by then': ({ panel }) =>

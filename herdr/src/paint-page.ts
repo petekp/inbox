@@ -2,6 +2,7 @@ import type { Context, Element, Entity } from 'gpui-kit'
 import type { DrawMemory } from './draw-memory'
 import type { PaneContext } from './paint-context'
 import type { LeavingPage } from './paint-slide'
+import type { PaneSight } from './pane-sight'
 
 /**
  * A row of a page: the key its view is kept by, what draws it, the block whose content it shows, if any, and when the
@@ -43,3 +44,24 @@ export type Page = {
 
 /** A page in the making. Each `yield` is a place where Herdr may take a key or a click before the rest. */
 export type PageWork<T = Page> = Generator<void, T>
+
+/** What the pane works out its pages with. */
+export type PaneWork = {
+  /** Runs one part of what the next page needs, in a call of its own. Gives whether there was one. */
+  prepare(cx: PaneContext): boolean
+  /** With `isShort`, the page has no moves and only the rows in view, and shows the sessions the last try began with. */
+  workOut(cx: PaneContext, isShort: boolean): PageWork
+  /** What Herdr tells the pane only by drawing it. */
+  facts(): string
+  /** Whether the pane knows the tab it is in. A page worked out before could show another session's inbox. */
+  isPlaced(): boolean
+  /** The terminal the person is in, as Herdr tells it. */
+  focused(): string | null
+  /** Whether `herdr-app check` draws the pane. It ends before a timer fires, and fails a mod that set one. */
+  isChecking(): boolean
+  sight: PaneSight
+  /** Runs before a page is worked out for a hidden pane. */
+  hide(): void
+  /** Runs as the pane comes back into sight, before its next page is worked out. */
+  cameBack(cx: PaneContext): void
+}

@@ -252,7 +252,7 @@ export default class Inbox extends View implements PagePane {
         fieldCx.notify()
       })
     }
-    if (pages.isInboxShown && !left.isInboxShown) hearInSight(pages.page, cx)
+    if (pages.isInboxShown && !left.isInboxShown) hearInSight(this, pages.page, cx)
     this.turnedTo = pages
     this.keyMoves.turned(cx)
     if (!isLatest) return

@@ -352,6 +352,19 @@ test('a pane closed during a wait leaves no timer and tries no more', async () =
   expect(startsOf(pane)).toEqual([0])
 })
 
+test('a pane closed during a slide leaves no timer for what waits for its end', async () => {
+  const { clock, pane } = await opened()
+  pane.press()
+  await clock.advance(100)
+  const before = clock.outstanding
+  pane.heldUntil = NOW + 5_000
+  pane.ask()
+  await clock.advance(50)
+  expect(clock.outstanding).toBe(before + 1)
+  pane.steps.close()
+  expect(clock.outstanding).toBe(before)
+})
+
 test('of two panes at once, only the one whose step was cut off tries again', async () => {
   const { clock, pane } = await opened()
   const { pane: other } = await opened(clock)

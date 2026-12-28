@@ -3,31 +3,9 @@ import type { Context, Element, Entity, ViewClass } from 'gpui-kit'
 import { paneContext, rowContext, type PaneContext } from './paint-context'
 import { RowEnds } from './paint-row-ends'
 import { RowView } from './paint-row-view'
-import type { PaneSight } from './pane-sight'
 import { LOOK_TICK_MS } from './status-look'
-import type { Page, PageRow, PageWork } from './paint-page'
+import type { Page, PageRow, PageWork, PaneWork } from './paint-page'
 import { StepTries, waitAfter } from './step-tries'
-
-/** What the pane works out its pages with. */
-type PaneWork = {
-  /** Runs one part of what the next page needs, in a call of its own. Gives whether there was one. */
-  prepare(cx: PaneContext): boolean
-  /** With `isShort`, the page has no moves and only the rows in view, and shows the sessions the last try began with. */
-  workOut(cx: PaneContext, isShort: boolean): PageWork
-  /** What Herdr tells the pane only by drawing it. */
-  facts(): string
-  /** Whether the pane knows the tab it is in. A page worked out before could show another session's inbox. */
-  isPlaced(): boolean
-  /** The terminal the person is in, as Herdr tells it. */
-  focused(): string | null
-  /** Whether `herdr-app check` draws the pane. It ends before a timer fires, and fails a mod that set one. */
-  isChecking(): boolean
-  sight: PaneSight
-  /** Runs before a page is worked out for a hidden pane. */
-  hide(): void
-  /** Runs as the pane comes back into sight, before its next page is worked out. */
-  cameBack(cx: PaneContext): void
-}
 
 type PaneTask = (cx: PaneContext) => void
 
@@ -185,6 +163,13 @@ export class PaneSteps {
     this.isForPerson = true
   }
 
+  /** Runs a change nobody waits for, whoever's `cx` it has, so the page that shows it can wait for a slide to end. */
+  withNobodyWaiting(change: () => void): void {
+    const { isForPerson } = this
+    change()
+    this.isForPerson = isForPerson
+  }
+
   private askForPerson(): void {
     this.isForPerson = true
     this.askFromPane()
@@ -259,6 +244,8 @@ export class PaneSteps {
   /** Asks for no more steps, once the pane closes. */
   close(): void {
     this.tries.close()
+    this.nextStep?.timer.cancel()
+    this.nextStep = null
   }
 
   private wakePane(): void {

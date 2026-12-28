@@ -12,10 +12,12 @@ import {
   found,
   goTo,
   later,
+  nameOn,
   openFromAsk,
   openedOn,
   pageRow,
   startedAfresh,
+  scopedRow,
   toAll,
   type Panel,
 } from './agents'
@@ -89,6 +91,33 @@ test('back partway through a slide turns the same two pages round', async () => 
     { box: boxes[1] ?? null, title: WORKER.address, left: WIDTH },
   ])
   expect(lefts(drawAfter(panel, SLIDE_MS * 2))).toEqual([[LEAD.address, 0]])
+})
+
+test('All takes out every page over it when a press goes back to it while two pages still slide in', async () => {
+  const panel = await measuredOn(LEAD)
+  toAll(panel)
+  measure(panel)
+  panel.click(nameOn(panel.paint(), LEAD))
+  panel.paint()
+  pressOnTop(panel, drawAfter(panel, FRAME_MS), 'tab needsYou')
+  panel.click(found(pageOf(panel.paint(), LEAD.address), scopedRow(WORKER, 'd11')))
+  panel.paint()
+  panel.press('enter')
+  panel.paint()
+  const over = drawAfter(panel, FRAME_MS)
+  expect(lefts(over)).toEqual([
+    ['All sessions', -WIDTH / 4],
+    [LEAD.address, -WIDTH / 4],
+    [WORKER.address, 0],
+  ])
+  pressOnTop(panel, over, 'back to all')
+  panel.paint()
+  expect(lefts(drawAfter(panel, FRAME_MS))).toEqual([
+    ['All sessions', 0],
+    [LEAD.address, WIDTH],
+    [WORKER.address, WIDTH],
+  ])
+  expect(lefts(drawAfter(panel, SLIDE_MS * 2))).toEqual([['All sessions', 0]])
 })
 
 test('a page slides its whole way however late Herdr draws the start of its glide', async () => {

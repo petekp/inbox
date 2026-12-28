@@ -100,5 +100,6 @@ export async function hearStored(
   const isChanged =
     isRetelling || marks !== heard.marks || pressesOf(entry) !== presses || !isSameSummary(entry.summary, summary)
   entry.heard = { ...entry.heard, marks }
+  if (pressesOf(entry) !== presses) hooks.heardOfPress?.()
   if (isChanged) hooks.changed?.()
 }
