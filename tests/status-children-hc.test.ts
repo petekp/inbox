@@ -75,6 +75,38 @@ test('a delegate listed under an hc terminal ends finished once hc shows it read
   expect(again!.children.map(c => [c.endedAt === null, c.delegateState])).toEqual([[true, 'working']])
 })
 
+test('a finished delegate is marked while its own inbox waits on the person, from an hc label or a Herdr pane token, and no longer once that clears', async () => {
+  const o = delegatesStarted(after(null, 'NEW: working | Export | layout next', 10), 'herdr agent start pdf', 20)
+  const inPane = (agent_status: string, tokens: object): Run => {
+    const stdout = JSON.stringify({ result: { agents: [{ name: 'pdf', agent_status, tokens }] } })
+
+    return async () => ({ code: 0, stdout, stderr: '' })
+  }
+  const inTerminal = (state: string, labels: object) => hcList([agent('t1', state, { name: 'pdf', labels })])
+  for (const [target, listed, waiting] of [
+    [null, inPane, { 'inbox-needs-you': '1' }],
+    [null, inPane, { 'inbox-stop': '! API error' }],
+    [HC_TARGET, inTerminal, { 'inbox.prs': '2' }],
+  ] as const) {
+    const at = async (x: SessionStatus | null, run: Run, now: number) => {
+      const agents = await delegatesInHerdr(x, run, target)
+      if (!agents) throw new Error('Herdr was not asked')
+      return delegatesSettled(x, agents, now)
+    }
+    const working = await at(o, listed('working', waiting), 30 * MIN)
+    const finished = await at(working, listed('idle', waiting), 40 * MIN)
+    const answered = await at(finished, listed('idle', {}), 50 * MIN)
+    const asksAgain = await at(answered, listed('idle', waiting), 60 * MIN)
+
+    expect([working, finished, answered, asksAgain].map(x => x?.children[0]?.leftOpen ?? false)).toEqual([
+      false,
+      true,
+      false,
+      true,
+    ])
+  }
+})
+
 test('a wait on a delegate that ended keeps its link whatever its subject says, and a new prompt keeps it only while its subject is working', () => {
   const started = delegatesStarted(after(null, 'NEW: working | Export | layout next', 10), 'herdr agent start pdf', 20)
   const waiting = after(

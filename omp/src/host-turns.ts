@@ -19,7 +19,7 @@ import { delegatesSettled } from '../../core/domain/children'
 import { runUpdates } from '../../core/runtime/session-host'
 import { wakeAfterSettle } from '../../core/runtime/host-press'
 import { turnSeen } from '../../core/runtime/session-presence'
-import { THIS_PROCESS } from '../../node-host/pid'
+import { OWN_PROCESS } from './own-process'
 import { queueRecovery, turnCutOff } from './turn-recovery'
 import { addsTabPr } from '../../core/runtime/host-prs'
 import { turnReply } from '../../core/domain/text'
@@ -47,7 +47,7 @@ function placedAt<S extends OmpState>(s: S, cwd: string, git: GitPlace): S {
   return placed(s.place?.folder === cwd ? s : { ...s, place: null }, cwd, git)
 }
 
-const begun = (s: OmpState, at: number) => turnSeen(turnStarted(s, at), THIS_PROCESS, at)
+const begun = (s: OmpState, at: number) => turnSeen(turnStarted(s, at), OWN_PROCESS, at)
 
 export function turnHandlers(
   context: HostContext,

@@ -1,16 +1,16 @@
 /**
- * The Status suite's pass bar. A release run may block falsely with a chance of at most 0.05, split across four
+ * The Status suite's pass bar. A release run may block falsely with a chance of at most 0.047, split across three
  * families of tests. Within a family each test gets an equal share. Every test is an exact binomial evaluated in
  * log-space so large sample counts never overflow or underflow.
  */
 
-/** Each family's share of the 0.05 chance that a release run blocks with every rate at its tolerance. */
-const FAMILY_ALPHA = { replay: 0.033, short: 0.007, spread: 0.007, judge: 0.003 } as const
+/** Each family's share of the 0.047 chance that a release run blocks with every rate at its tolerance. */
+const FAMILY_ALPHA = { replay: 0.033, short: 0.007, spread: 0.007 } as const
 
 export type Family = keyof typeof FAMILY_ALPHA
 
 /** The failure rate each kind of test allows. */
-export const TOLERANCE = { modelRule: 0.1, missedGoal: 0.2, judgeCheck: 0.15 } as const
+export const TOLERANCE = { modelRule: 0.1, missedGoal: 0.2 } as const
 
 const LANCZOS_G = 7
 const LANCZOS_C = [

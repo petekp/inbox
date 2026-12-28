@@ -57,6 +57,8 @@ export type Child = {
    * kinds, and for a delegate nothing has shown working yet.
    */
   delegateState: DelegateState | null
+  /** Herdr shows a delegate that finished still waiting on the person: a question, a task, a PR or a stop in its own inbox. */
+  leftOpen?: true
   /** A delegate's last note, which Herdr shows beside its terminal. Missing or null until one reports it. */
   summary?: string | null
   /** When a LINK line last moved it from one subject to another. What its session asked before then was about the other. */

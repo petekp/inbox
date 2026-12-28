@@ -30,6 +30,16 @@ function isFinishedAfter(c: Child, at: number | null): boolean {
   return c.delegateState === 'finished' && isEndedAfter(c, at)
 }
 
+/**
+ * Whether delegate `c` holds nothing for the person: Herdr showed it ready after it worked with nothing waiting in its
+ * inbox, or it ended so long ago that `withChild` lets it go. One that ended any other way may have been cut off.
+ */
+export function isDelegateSettled(c: Child, now: number): boolean {
+  if (c.endedAt === null || c.leftOpen) return false
+
+  return c.delegateState === 'finished' || now - c.endedAt >= CHILD_KEPT_MS
+}
+
 /** Whether the page shows `c`: it runs, or it is a delegate that finished after the person last saw it, at `seenAt`. */
 export function isChildShown(c: Child, now: number, seenAt: number | null): boolean {
   return isChildRunning(c, now) || isFinishedAfter(c, seenAt)

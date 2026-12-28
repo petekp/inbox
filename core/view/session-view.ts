@@ -119,7 +119,7 @@ export function drawableView({ undrawable }: UndrawableView): SessionView {
 
 /** The Status of coordinator `s`, whose `view` every look draws, with what the sessions in `team` hold. */
 export function coordinatorSteps(view: SessionView, s: Session, now: number, team: StepsTeam): StepsPage {
-  const page = stepsPage(s, now, linkTargetsOf(s, view), stepsKnown(s, view, team), team)
+  const page = stepsPage(s, now, linkTargetsOf(s, view), stepsKnown(s, view, now, team), team)
 
   return withDrawableText(page, key => STORED_KEYS.has(key))
 }
@@ -185,7 +185,7 @@ export function undrawableView(
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
     statusPage: statusPage(s, now, sync.turn, linkTargets),
-    steps: stepsPage(s, now, linkTargets, stepsKnown(s, { sync, prs })),
+    steps: stepsPage(s, now, linkTargets, stepsKnown(s, { sync, prs, needsYou: inbox.needsYou }, now)),
     sync,
     drawnVersions: drawnVersions(
       versionsOf,

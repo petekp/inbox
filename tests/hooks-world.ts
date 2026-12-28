@@ -5,7 +5,8 @@ import { STATUS_SYSTEM } from '../core/domain/status-prompt'
 import { parseStatus } from '../core/domain/status'
 import { answersNextGoal } from '../core/domain/status-next-goal'
 import { prNodeOf, prsAnswerOf, queriedPrs } from './gh-answers'
-import { fileCommand, fileLookup, isFileLookup, ownLookup, psCommand } from './hooks-world-files'
+import { fileCommand, fileLookup, isFileLookup, messagesOf, ownLookup, psCommand } from './hooks-world-files'
+import type { ChatRow } from './hooks-world-files'
 import type { GhAnswer, PrAnswer, ThreadsJson, ViewJson } from './gh-answers'
 
 export const LEDGER_REPLY = `NEW: decide | 1 | Use Node or Python? | Node / Python | Node
@@ -38,7 +39,8 @@ class World {
   toolVerdict: 'allow' | 'ask' | 'deny' = 'allow'
   toolHold: Promise<void> | null = null
   stepAnswers: { answer: string; callsTool?: true }[] = []
-  transcriptRows: { role: 'user' | 'assistant'; text: string; toolUses: never[] }[] = []
+  messagesHold: Promise<void> | null = null
+  transcriptRows: ChatRow[] = []
   requestMessages: ApiMessage[] = []
 
   dialogAnswer: Record<string, unknown> = { result: 'ok', text: 'ok' }
@@ -255,6 +257,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   w.toolVerdict = 'allow'
   w.toolHold = null
   w.stepAnswers = []
+  w.messagesHold = null
   w.transcriptRows = []
   w.requestMessages = []
   w.dialogAnswer = { result: 'ok', text: 'ok' }
@@ -523,7 +526,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
       usage: null,
     }
   })
-  on('session.messages', (_$, e) => ({ value: e.as === 'api' ? w.requestMessages : w.transcriptRows }))
+  on('session.messages', (_$, e) => messagesOf(w, e))
   const toolAnswer = async (e: { tool: string; tool_use_id?: string }) => {
     await w.toolHold
     const answer = e.tool === 'AskUserQuestion' ? w.dialogAnswer : w.otherToolAnswer

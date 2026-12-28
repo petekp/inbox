@@ -1,8 +1,9 @@
 import { alphaPerTest, blockAt, interval, TOLERANCE } from './status-bar'
 import type { Family } from './status-bar'
 import { tally } from './status-grade'
-import { JUDGE_CHECKS, parseJudgeAnswer } from './status-judge'
-import type { JudgeVerdict } from './status-judge'
+import { JUDGE_CHECKS } from './status-judge'
+import type { SavedJudgeInput } from './status-judge'
+import type { JudgeRecord } from './status-judge-call'
 import type { Replay, StepResult } from './status-replay'
 import type { Agent } from './model-agents'
 import { RULES } from './status-rules'
@@ -15,47 +16,10 @@ export type StepRecord = {
   isStatusFailed: boolean
   isOperationalFailure?: boolean
   rules: RuleResult[]
-  judge?: { answer: string | null; verdicts: JudgeVerdict[] | null }
-}
-
-type CheckpointIssue = { kind: 'unreadable' | 'invalid'; message: string }
-
-/**
- * Checks every step's judge evidence. Returns `'invalid'` for wrong evidence (unexpected judge evidence on an unjudged,
- * non-checkpoint, or muted step; missing judge verdicts; or saved verdicts that disagree with the answer) and
- * `'unreadable'` when the judge returned text `parseJudgeAnswer` could not read (`verdicts: null`). Invalid evidence
- * takes precedence over an unreadable answer on another step.
- */
-export function checkpointIssue(replay: Replay, steps: StepRecord[], judged: boolean): CheckpointIssue | null {
-  let muted = false
-  let unreadable: CheckpointIssue | null = null
-  for (const [i, step] of replay.steps.entries()) {
-    if (steps[i]?.isOperationalFailure) muted = true
-    const judge = steps[i]?.judge
-    if (!judged || !step.checkpoint || muted) {
-      if (judge !== undefined) return { kind: 'invalid', message: `unexpected judge evidence at "${step.label}"` }
-      continue
-    }
-    const parsed = typeof judge?.answer === 'string' ? parseJudgeAnswer(judge.answer) : null
-    const saved = judge?.verdicts
-    if (typeof judge?.answer === 'string' && parsed === null && saved === null) {
-      unreadable ??= { kind: 'unreadable', message: `unreadable judge answer at "${step.label}"` }
-      continue
-    }
-    const complete =
-      parsed &&
-      Array.isArray(saved) &&
-      saved.length === parsed.length &&
-      parsed.every(
-        v => v.fact.length > 0 && saved.some(s => s?.check === v.check && s.verdict === v.verdict && s.fact === v.fact),
-      )
-    if (!complete) return { kind: 'invalid', message: `missing or invalid judge verdicts at "${step.label}"` }
-  }
-  return unreadable
-}
-
-export function checkpointProblem(replay: Replay, steps: StepRecord[], judged: boolean): string | null {
-  return checkpointIssue(replay, steps, judged)?.message ?? null
+  /** Saved at each checkpoint, judged or not. */
+  judgeInput?: SavedJudgeInput
+  /** What the judge said of the page. No bar reads it. */
+  judge?: JudgeRecord
 }
 
 /** Status suite exit precedence: 3 stopped > 1 blocking rule/hold failure > 2 incomplete/ungraded/CLI change > 0 pass. */
@@ -78,7 +42,9 @@ type Tally = 'pass' | 'fail' | null
 
 const RULE_IDS = new Set(RULES.map(r => r.id))
 const JUDGE_ONLY = new Set<string>(JUDGE_CHECKS.map(c => c.id).filter(id => !RULE_IDS.has(id)))
-const FAMILIES: Family[] = ['replay', 'short', 'spread', 'judge']
+/** Whether `id` is a judge check with no rule of its own, which no test of the pass bar reads. */
+export const isJudgeOnly = (id: string) => JUDGE_ONLY.has(id)
+const FAMILIES: Family[] = ['replay', 'short', 'spread']
 
 /** A step as the replay tables in `docs/status-replays.md` name it: by its call's number, or by its label. */
 export function stepName(replay: Replay, i: number): string {
@@ -87,58 +53,31 @@ export function stepName(replay: Replay, i: number): string {
   return step.call ? `step ${replay.steps.slice(0, i + 1).filter(s => s.call).length}` : `"${step.label}"`
 }
 
-function toleranceOf(id: string): number {
-  if (id === 'goal-when-clear') return TOLERANCE.missedGoal
-
-  return JUDGE_ONLY.has(id) ? TOLERANCE.judgeCheck : TOLERANCE.modelRule
-}
-
-/** A judge check at one checkpoint, counted once: a failure the run's checkpoint before also had is carried. */
-function judgeTally(run: ReplayRun, i: number, check: string): Tally {
-  const verdictAt = (n: number) => run.steps[n]?.judge?.verdicts?.find(v => v.check === check)?.verdict ?? null
-  const verdict = verdictAt(i)
-  if (verdict !== 'fail') return verdict === 'pass' ? 'pass' : null
-  let before = i - 1
-  while (before >= 0 && !run.steps[before]!.judge?.verdicts) before--
-
-  return before >= 0 && verdictAt(before) === 'fail' ? null : 'fail'
-}
+const toleranceOf = (id: string): number => (id === 'goal-when-clear' ? TOLERANCE.missedGoal : TOLERANCE.modelRule)
 
 function tallyOf(run: ReplayRun, i: number, id: string): Tally {
-  if (JUDGE_ONLY.has(id)) return judgeTally(run, i, id)
   const r = run.steps[i]?.rules.find(x => x.rule === id)
 
   return r ? tally(r) : null
 }
 
-/** The step targets no run could grade, because they are judge checks and the run had no judge. */
-export function unjudgedTargets(cases: GradedCase[], isJudged: boolean): string[] {
-  if (isJudged) return []
-
-  return cases.flatMap(({ replay }) =>
-    replay.steps.flatMap((step, i) =>
-      (step.targets ?? []).filter(t => JUDGE_ONLY.has(t)).map(t => `${replay.name} ${stepName(replay, i)} ${t}`),
-    ),
-  )
-}
-
 /** What a rule or judge check waits on at a step, from the step's `until`, or undefined when it waits on nothing. */
-const untilAt = (replay: Replay, i: number, id: string) => replay.steps[i]?.until?.[id]
+export const untilAt = (replay: Replay, i: number, id: string) => replay.steps[i]?.until?.[id]
 
 /**
- * Every test of the four layers. A replay step's target pools the selected models' runs; a short case's is judged per
- * model.
- * The spread layer pools each rule over a model's whole run, and the judge layer each check over its checkpoints.
+ * Every test of the three layers. A replay step's target pools the selected models' runs; a short case's is judged per
+ * model. The spread layer pools each rule over a model's whole run.
  * Rules that wait on a change not built yet, and code holds, are in no layer. A target at a step that waits on a change
- * is in no target layer, and a judge check there is in no judge layer. A rule there still counts in its spread.
+ * is in no target layer. A rule there still counts in its spread. The judge's checks are in no layer: it advises, and
+ * `judgeLines` in `evals/status-judge-report.ts` reports them.
  */
-export function layerTests(cases: GradedCase[], agents: Agent[], isJudged: boolean): LayerTest[] {
+export function layerTests(cases: GradedCase[], agents: Agent[]): LayerTest[] {
   const isWaiting = (id: string) => RULES.find(r => r.id === id)?.until !== undefined
   const drafts: { family: Family; name: string; id: string; tallies: Tally[] }[] = []
   for (const { replay, runs } of cases)
     for (const [i, step] of replay.steps.entries())
       for (const t of step.targets ?? []) {
-        if (isWaiting(t) || untilAt(replay, i, t) || (JUDGE_ONLY.has(t) && !isJudged)) continue
+        if (isWaiting(t) || untilAt(replay, i, t) || JUDGE_ONLY.has(t)) continue
         const name = `${replay.name} ${stepName(replay, i)} ${t}`
         const groups = replay.isShort ? agents.map(a => runs.filter(r => r.agent === a)) : [runs]
         for (const [g, group] of groups.entries())
@@ -158,23 +97,11 @@ export function layerTests(cases: GradedCase[], agents: Agent[], isJudged: boole
         id: rule.id,
         tallies: mine.flatMap(r => r.steps.map((_, i) => tallyOf(r, i, rule.id))),
       })
-    if (!isJudged) continue
-    for (const check of JUDGE_CHECKS)
-      drafts.push({
-        family: 'judge',
-        name: `${agent} ${check.id}`,
-        id: check.id,
-        tallies: cases.flatMap(({ replay, runs }) =>
-          runs
-            .filter(r => r.agent === agent)
-            .flatMap(r => r.steps.map((_, i) => (untilAt(replay, i, check.id) ? null : judgeTally(r, i, check.id)))),
-        ),
-      })
   }
 
   return drafts.map(d => {
     const n = d.tallies.filter(t => t !== null).length
-    const p0 = d.family === 'judge' ? TOLERANCE.judgeCheck : toleranceOf(d.id)
+    const p0 = toleranceOf(d.id)
     const alpha = alphaPerTest(d.family, drafts.filter(x => x.family === d.family).length)
 
     return {
@@ -206,10 +133,7 @@ export function holdFailures(cases: GradedCase[]): string[] {
   )
 }
 
-/**
- * The rules, and the rules and judge checks at a step, that wait on a change not built yet and failed somewhere, with
- * what they wait on.
- */
+/** The rules, everywhere or at one step, that wait on a change not built yet and failed somewhere, with what they wait on. */
 export function knownFailing(cases: GradedCase[]): string[] {
   const rules = cases.flatMap(c =>
     c.runs.flatMap(r =>
@@ -218,15 +142,11 @@ export function knownFailing(cases: GradedCase[]): string[] {
   )
   const atSteps = cases.flatMap(({ replay, runs }) =>
     runs.flatMap(r =>
-      r.steps.flatMap((s, i) => {
-        const failed = [
-          ...s.rules.filter(x => x.failures.length > 0).map(x => x.rule),
-          ...(s.judge?.verdicts ?? []).filter(v => v.verdict === 'fail').map(v => v.check),
-        ]
-        return failed
-          .filter(id => untilAt(replay, i, id))
-          .map(id => `${id} at ${replay.name} ${stepName(replay, i)}, until ${untilAt(replay, i, id)}`)
-      }),
+      r.steps.flatMap((s, i) =>
+        s.rules
+          .filter(x => x.failures.length > 0 && untilAt(replay, i, x.rule))
+          .map(x => `${x.rule} at ${replay.name} ${stepName(replay, i)}, until ${untilAt(replay, i, x.rule)}`),
+      ),
     ),
   )
 

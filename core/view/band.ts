@@ -12,11 +12,11 @@ export function isMaybeStale(ledger: LedgerSync): boolean {
 }
 
 /**
- * Whether the band draws the session's sign-in stop in place of its no-count text. With nothing counted, that text
- * would read "May be out of date" for the cause the stop already names.
+ * Whether the band draws the session's stop in place of its no-count text. With nothing counted, that text would say
+ * that nothing is needed over a stop that needs the person, or "May be out of date" for a cause the stop names.
  */
-export function isSignInOnCountLine(stop: ShownStop | null, countCount: number): boolean {
-  return stop?.kind === 'sign-in' && countCount === 0
+export function isStopOnCountLine(stop: ShownStop | null, countCount: number): boolean {
+  return stop !== null && countCount === 0
 }
 
 /** The band's inbox button: it opens the pane, and while the pane shows it moves the keys to the pane. */

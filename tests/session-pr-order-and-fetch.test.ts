@@ -6,11 +6,11 @@ import { emptySession } from '../core/view/session-files'
 import { recorded, withFetchedPrs } from '../core/runtime/session-presses'
 import { sessionView } from '../core/view/session-view'
 import type { PrView, Session } from '../types'
-import { isPrFetchDue, prFetchTracker, PRS_HIDDEN_REFRESH_MS } from '../core/runtime/host-prs'
+import { isPrFetchDue, prFetchTracker } from '../core/runtime/host-prs'
 import { DOT } from '../core/view/rows'
 import { NO_HOLDS } from '../core/view/timing'
 import { applyPrPress } from '../core/view/pr-tab'
-import { MAX_PRS } from '../core/domain/pr-fetch'
+import { MAX_PRS, PRS_HIDDEN_REFRESH_MS } from '../core/domain/pr-fetch'
 import { otherPrsStart } from '../core/view/pr-order'
 import { FIX_REF, BLOCKED_PR } from './session-helpers'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
@@ -371,33 +371,38 @@ test('an order reads as changed once a ranked open PR is newly blocked, gains a 
   expect(withFetchedPrs(old, { 'acme/app#3': failing }, null, false, 1).ledger.prOrder?.statuses).toBeNull()
 })
 
-test('PRs are due for a fetch 15 seconds after the last once the agent replied since it, and otherwise after 2 minutes while the PRs tab is shown, or 10 minutes while it is not', () => {
+test('PRs are due for a fetch 15 seconds after the last once the agent replied since it, and otherwise after 2 minutes while the PRs tab is shown, or the Status with an open PR, or 10 minutes otherwise', () => {
   const s = {
     ...emptySession(),
     ledger: { ...emptySession().ledger, prs: [FIX_REF] },
     prViews: { ...emptySession().prViews, views: { [FIX_REF]: BLOCKED_PR } },
   }
   const repliedAt = (at: number | null) => ({ ...s, presence: { ...s.presence, lastReplyAt: at } })
-  expect(isPrFetchDue(repliedAt(1_005_000), 1_000_000, 1_015_000, true)).toBe(true)
-  expect(isPrFetchDue(repliedAt(1_005_000), 1_000_000, 1_015_000, false)).toBe(true)
-  expect(isPrFetchDue(repliedAt(1_005_000), 1_000_000, 1_014_000, true)).toBe(false)
-  expect(isPrFetchDue(repliedAt(999_000), 1_000_000, 1_015_000, true)).toBe(false)
-  expect(isPrFetchDue(repliedAt(null), 1_000_000, 1_120_000, true)).toBe(true)
-  expect(isPrFetchDue(repliedAt(null), 1_000_000, 1_120_000, false)).toBe(false)
-  expect(isPrFetchDue(repliedAt(null), 1_000_000, 1_000_000 + PRS_HIDDEN_REFRESH_MS - 1, false)).toBe(false)
-  expect(isPrFetchDue(repliedAt(null), 1_000_000, 1_000_000 + PRS_HIDDEN_REFRESH_MS, false)).toBe(true)
+  expect(isPrFetchDue(repliedAt(1_005_000), 1_000_000, 1_015_000, 'prs')).toBe(true)
+  expect(isPrFetchDue(repliedAt(1_005_000), 1_000_000, 1_015_000, null)).toBe(true)
+  expect(isPrFetchDue(repliedAt(1_005_000), 1_000_000, 1_014_000, 'prs')).toBe(false)
+  expect(isPrFetchDue(repliedAt(999_000), 1_000_000, 1_015_000, 'prs')).toBe(false)
+  expect(isPrFetchDue(repliedAt(null), 1_000_000, 1_120_000, 'prs')).toBe(true)
+  expect(isPrFetchDue(repliedAt(null), 1_000_000, 1_120_000, null)).toBe(false)
+  expect(isPrFetchDue(repliedAt(null), 1_000_000, 1_120_000, 'overview')).toBe(true)
+  const merged = { ...s, prViews: { ...s.prViews, views: { [FIX_REF]: { ...BLOCKED_PR, state: 'MERGED' } } } }
+  expect(isPrFetchDue(merged, 1_000_000, 1_120_000, 'overview')).toBe(false)
+  for (const tab of [null, 'coordinator-page']) {
+    expect(isPrFetchDue(repliedAt(null), 1_000_000, 1_000_000 + PRS_HIDDEN_REFRESH_MS - 1, tab)).toBe(false)
+    expect(isPrFetchDue(repliedAt(null), 1_000_000, 1_000_000 + PRS_HIDDEN_REFRESH_MS, tab)).toBe(true)
+  }
 })
 
 test('a tracked PR no fetch has tried is due 15 seconds after the last fetch, unless GitHub could not read it or gh is missing, which wait 2 minutes', () => {
   const s = { ...emptySession(), ledger: { ...emptySession().ledger, prs: [FIX_REF] } }
   const withViews = (prViews: Partial<typeof s.prViews>) => ({ ...s, prViews: { ...s.prViews, ...prViews } })
-  expect(isPrFetchDue(s, 1_000_000, 1_015_000, false)).toBe(true)
+  expect(isPrFetchDue(s, 1_000_000, 1_015_000, null)).toBe(true)
   for (const state of [
     withViews({ unread: { [FIX_REF]: 'Could not resolve to a PullRequest' } }),
     withViews({ isGhMissing: true }),
   ]) {
-    expect(isPrFetchDue(state, 1_000_000, 1_015_000, true)).toBe(false)
-    expect(isPrFetchDue(state, 1_000_000, 1_120_000, true)).toBe(true)
+    expect(isPrFetchDue(state, 1_000_000, 1_015_000, 'prs')).toBe(false)
+    expect(isPrFetchDue(state, 1_000_000, 1_120_000, 'prs')).toBe(true)
   }
 })
 

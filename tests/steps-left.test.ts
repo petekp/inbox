@@ -3,6 +3,7 @@ import { test } from './test-with-timeout'
 
 import { NEW_HOLD_MS, TINT_MS } from '../core/view/arrivals'
 import { AWAY_MS, stepsAt } from '../core/domain/presence'
+import { withChild } from '../core/domain/status-children'
 import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
 import { demoSession } from '../core/view/demo'
 import { emptySession } from '../core/view/session-files'
@@ -10,8 +11,8 @@ import { sessionView } from '../core/view/session-view'
 import { GOAL_KEYS_ID } from '../core/view/status-keys'
 import { CONTINUE_KEYS_ID, stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
 import { SETTLED_MS } from '../core/view/timing'
-import { NO_SYNC_INPUTS } from '../core/view/sync-state'
-import type { Milestone, PrView, Session, SessionStatus, Subject } from '../types'
+import { NO_SYNC_INPUTS, PR_FRESH_MS } from '../core/view/sync-state'
+import type { Child, Milestone, PrView, Session, SessionStatus, Subject } from '../types'
 import { askItem } from './status-helpers'
 import { LOOK, openOn, read, send } from './ui-controller-helpers'
 
@@ -265,6 +266,46 @@ describe('"Nothing needs you now" shows only while the page knows that nothing d
     const behind = { ...idle, presence: { ...idle.presence, ledgerState: 'behind' as const } }
     for (const summary of [summaryWith(failed), summaryWith(behind), summaryWith(idle, { isReadFailed: true })])
       expect(summary ?? '').not.toContain(PROMISE)
+  })
+
+  test('a PR read too long ago leaves it out, and a merged one does not', () => {
+    const { prViews } = demoSession(NOW, 'Claude')
+    const open = Object.values(prViews.views)[0]
+    if (!open) throw new Error('the demo has no PR')
+    const withPr = (changes: Partial<PrView>): Session => ({
+      ...idle,
+      ledger: { ...idle.ledger, prs: [REF] },
+      prViews: {
+        ...idle.prViews,
+        views: { [REF]: { ...open, ref: REF, mergeable: 'MERGEABLE', checks: [], threads: [], ...changes } },
+      },
+    })
+    const readAt = NOW - PR_FRESH_MS
+    expect(summaryWith(withPr({ fetchedAt: readAt + 1 }))).toContain(PROMISE)
+    expect(summaryWith(withPr({ fetchedAt: readAt })) ?? '').not.toContain(PROMISE)
+    expect(summaryWith(withPr({ fetchedAt: readAt, state: 'MERGED' }))).toContain(PROMISE)
+  })
+
+  test('a delegate leaves it out while it runs, may have been cut off or left something open, and not once it finished or a day has passed', () => {
+    const DAY = 24 * 3_600_000
+    const child = { ref: 'pane-2', name: 'Docs', startedAt: LEFT, lastActivityAt: LEFT } as const
+    const withHelper = (changes: Pick<Child, 'kind' | 'endedAt'> & Partial<Child>, at = NOW) =>
+      sessionOf(withChild(statusOf([['Publish', 'queued']]), { ...child, ...changes }, at))
+    const ended = { kind: 'delegate', endedAt: NOW - 1000 } as const
+    for (const unsettled of [
+      { kind: 'delegate', endedAt: null, delegateState: 'working' },
+      { ...ended, delegateState: 'working' },
+      { ...ended, delegateState: 'finished', leftOpen: true },
+    ] as const)
+      expect(summaryWith(withHelper(unsettled)) ?? '').not.toContain(PROMISE)
+
+    const longAgo = { ...ended, endedAt: NOW - DAY, delegateState: 'working' } as const
+    for (const settled of [
+      withHelper({ kind: 'subagent', endedAt: NOW - 1000 }),
+      withHelper({ ...ended, delegateState: 'finished' }),
+      withHelper(longAgo, NOW - DAY),
+    ])
+      expect(summaryWith(settled)).toContain(PROMISE)
   })
 
   test('a PR that waits on the person leaves it out, whether or not a turn runs', () => {

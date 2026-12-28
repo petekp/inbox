@@ -1,7 +1,7 @@
 use StatusAction, StatusSince, StatusStop from "./model.contract"
 use ActionIcon from "./action-icon.contract"
 use ActionPill from "./action-button.contract"
-use rowLayout, textPillInset from "./motion.contract"
+use fillInset, fillPad, fillRadius, rowLayout from "./motion.contract"
 
 component StatusSummary
   props
@@ -25,9 +25,9 @@ component StatusSummary
     if stop.note != "" and not isContinueOut
       text stop.note color=(stop.isFailure ? "tone.error" : "ink.muted") testId="status-continue-note" -exact-layout-transition=rowLayout(reduced)
     if since.title != ""
-      column padding-top=8 gap=4 align-items="stretch" -exact-layout-transition=rowLayout(reduced)
-        row
-          button press=onAction(StatusAction(key="", action="toggle-fold", tab="", target=since.fold, label=since.title, text="", emphasis="quiet", disabled=false)) disabled=pending appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5 text-align="left" aria-expanded=since.isOpen testId="status-since"
+      column padding-top=8 align-items="stretch" -exact-layout-transition=rowLayout(reduced)
+        column margin=`0 ${fillInset(-1)}px` border-radius=fillRadius() background-color="surface.selected" align-items="stretch"
+          button press=onAction(StatusAction(key="", action="toggle-fold", tab="", target=since.fold, label=since.title, text="", emphasis="quiet", disabled=false)) disabled=pending appearance="none" border-width=0 background-color="transparent" padding=`8px ${fillPad()}px` border-radius=fillRadius() text-align="left" aria-expanded=since.isOpen testId="status-since"
             :hover
               background-color="transparent"
             :active
@@ -35,7 +35,7 @@ component StatusSummary
             row gap=4 align-items="center" flex-wrap="wrap"
               text since.title font-weight=600 color="ink.primary"
               ActionIcon(name=(since.isOpen ? "chevron-down" : "chevron-right"), color="ink.muted", size=12)
-        if since.isOpen
-          column gap=0
-            text since.label color="ink.muted"
-            text since.text color="ink.primary"
+          if since.isOpen
+            column gap=0 padding=`0 ${fillPad()}px 8px`
+              text since.label color="ink.muted"
+              text since.text color="ink.primary"

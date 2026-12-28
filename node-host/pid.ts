@@ -21,15 +21,11 @@ function pidNamespace(): string {
   }
 }
 
-/** The machine or container whose process ids this process sees. */
+/**
+ * The machine or container whose process ids this process sees. It names a machine by its host name, which on a Mac can
+ * change with the network, since a hook that runs in a new process each time would need another one to read a fixed id.
+ */
 export const THIS_MACHINE = `${hostname()} ${pidNamespace()}`.trim()
-
-/** This process, as `isProcessRunning` finds it from another one on the same machine. */
-export const THIS_PROCESS = {
-  pid: process.pid,
-  startedAt: Math.round(Date.now() - process.uptime() * 1000),
-  machine: THIS_MACHINE,
-}
 
 /** Whether process `pid` runs. A process this one may not signal runs. */
 export function isPidRunning(pid: number): boolean {

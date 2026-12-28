@@ -266,7 +266,7 @@ row. The
 terminal draws no band while Claude Code's dialog is open, so this shows in
 the desktop app and omp. When the session
 stops, a second line says why, with [Resume] after an API error or a lost turn. With no
-counts, a sign-in stop takes the place of the no-count text instead. Codex and
+counts, the stop takes the place of the no-count text instead. Codex and
 the Antigravity app have no band. omp has a band with the same counts and no button, which says
 `/inbox` opens the panel.
 

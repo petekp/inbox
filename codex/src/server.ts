@@ -6,7 +6,7 @@ import type { AskBelow } from '../../core/domain/ask-match'
 import { noteText } from '../../core/view/press-reducer'
 import { preconditionsOf } from '../../core/domain/preconditions'
 import { recorded, withHolds } from '../../core/runtime/session-presses'
-import { isMcpPress, MCP_TAB_ICONS } from '../../core/view/mcp-tab'
+import { followedTab, isMcpPress, MCP_TAB_ICONS } from '../../core/view/mcp-tab'
 import type { McpPressReply } from '../../core/view/mcp-tab'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import type { StartedFile } from '../../core/remote/herdr-app'
@@ -38,7 +38,7 @@ import { makeHooksTrustNow } from './server-trust'
 import { makeBackground } from '../../node-host/background'
 import { pruneSessions, readState, recordMatchesNow, updateState } from './state'
 import { readViewers } from '../../node-host/viewer-files'
-import { isPrsTabViewed } from '../../core/runtime/remote-viewers'
+import { viewedPrTab } from '../../core/runtime/remote-viewers'
 import { addsTabPr } from '../../core/runtime/host-prs'
 import { toolCallText } from '../../core/runtime/tool-answer'
 import type { SessionState } from './state'
@@ -213,7 +213,7 @@ export function makeServer(given: ServerDeps): Server {
           },
           now,
         )
-        fetchPrsWhenDue(id, s)
+        fetchPrsWhenDue(id, s, followedTab(s.shownTab, holds))
         checkDelegatesWhenDue(id, s)
         return { ...text('Inbox view'), structuredContent: await served(s, id, false, holds) }
       }
@@ -345,7 +345,7 @@ export function makeServer(given: ServerDeps): Server {
     },
     apply: async (id, file) => void (await (await onHerdrFile(id, file)).waiting?.()),
     fetch: async (id, state) =>
-      fetchPrsWhenDue(id, state, isPrsTabViewed((await readViewers(deps.dir, id)).leases, now())),
+      fetchPrsWhenDue(id, state, viewedPrTab((await readViewers(deps.dir, id)).leases, now())),
     trust: hooksTrustNow,
   })
   return Object.assign(handle, { settled: background.settled, companion })

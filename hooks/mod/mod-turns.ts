@@ -10,7 +10,7 @@ import { press } from '../../core/runtime/host-press'
 import type { RowPress } from '../../core/domain/presses'
 import { holdsOf } from '../../core/view/ui-controller-reply'
 import { closeDialogs } from './mod-dialogs'
-import { isPaneShown, isPrsTabShown, readUi, redraw, shownScreenTab } from './mod-drawn'
+import { isPaneShown, readUi, redraw, shownScreenTab, tabOnScreen } from './mod-drawn'
 import { delegatesAsked } from './mod-herdr'
 import { placeNow } from './mod-load'
 import { wakeLocalPresses } from './mod-local-presses'
@@ -50,13 +50,17 @@ export async function setStop(m: Mod, stop: Stop | null) {
   void m.publishStatus()
 }
 
-/** Sets the stop from the error text the transcript ends on. */
-async function setStopFromLastReply(m: Mod) {
+/**
+ * Gives the stop of the turn that ended at `at` its cause, from the error text the transcript ends on. The next turn can
+ * start while the transcript is read, and its start clears the stop, so a stop that is gone or another turn's stays.
+ */
+async function setStopFromLastReply(m: Mod, at: number) {
   const owner = currentOwner()
   const last = (await m.conversation.messages().catch(() => [])).at(-1)
+  if (!isCurrent(owner)) return
   const message = last?.role === 'assistant' ? last.text : ''
-  const at = await m.clock.now()
-  if (isCurrent(owner)) await setStop(m, withApiError({ ...stopOfMessage(message), at }))
+  await m.commit(owner, s => (s.stop?.at === at ? { ...s, stop: withApiError({ ...stopOfMessage(message), at }) } : s))
+  void m.publishStatus()
 }
 
 /**
@@ -98,12 +102,14 @@ export async function noteTurnStart(m: Mod, agentId: string | undefined) {
   void findRunner(m).catch(() => undefined)
 }
 
-function withTurnOver(s: Session, endedAt: number, reason: TurnCompleteEvent['reason']): Session {
+function withTurnOver(s: Session, endedAt: number, { reason, answer }: TurnCompleteEvent): Session {
   const turnOver = turnEnded(s, endedAt, undefined, TURN_ENDS[reason])
   // A stop can take back what Claude Code queued, so a queued message may never run.
   const queued = reason === 'aborted' ? withQueuedUnconfirmed(turnOver.lastActions) : turnOver.lastActions
 
-  return { ...turnOver, lastActions: withReplyWaitEnded(queued) }
+  const stop = reason === 'error' ? withApiError({ ...stopOfMessage(answer), at: endedAt }) : turnOver.stop
+
+  return { ...turnOver, stop, lastActions: withReplyWaitEnded(queued) }
 }
 
 /** The main agent's turn ended: its children settle, and an answered turn runs the inbox model's update. */
@@ -114,10 +120,12 @@ export async function noteTurnEnd(m: Mod, e: TurnCompleteEvent) {
   const isStopped = e.reason === 'aborted'
   if (isStopped && mod.isOn) sessionState.isSendHeld = true
   const endedAt = await m.clock.now()
-  // Saved before anything is looked up: the person can quit during a look-up, and an open turn reads as cut off.
-  if (mod.isOn) await m.commit(owner, s => withTurnOver(s, endedAt, e.reason))
+  // Saved before anything is looked up: the person can quit during a look-up, and an open turn reads as cut off. The
+  // stop of an error is saved with it, and `setStopFromLastReply` gives it its cause.
+  if (mod.isOn) await m.commit(owner, s => withTurnOver(s, endedAt, e))
   await closeDialogs(m, null)
   if (!mod.isOn || !isCurrent(owner)) return
+  if (e.reason === 'error') await setStopFromLastReply(m, endedAt)
   const [listed, inHerdr, place] = await Promise.all([
     m.conversation.agents().catch(() => null),
     m.atoms.session.read().then(s => delegatesAsked(m.herdr, upgradeSession(s).ledger.overview)),
@@ -131,8 +139,6 @@ export async function noteTurnEnd(m: Mod, e: TurnCompleteEvent) {
       : withSubagents
     return place ? place(withDelegates) : withDelegates
   })
-  if (!isCurrent(owner)) return
-  if (e.reason === 'error') await setStopFromLastReply(m)
   if (!isCurrent(owner)) return
   void wakeAfterSettle(m).catch(() => undefined)
   wakeLocalPresses()
@@ -156,6 +162,6 @@ export async function noteTurnEnd(m: Mod, e: TurnCompleteEvent) {
   const after = await m.atoms.session.read()
   const addsPr = addsTabPr(before, after)
   const tracksPrs = tabPrs(after.ledger).length > 0 || after.prViews.branchRef !== null
-  const isTabShown = await isPrsTabShown(m)
-  if (addsPr || (tracksPrs && isPrFetchDue(after, mod.prFetchEndedAt, now, isTabShown))) void m.fetchPrs(isTabShown)
+  const tab = await tabOnScreen(m)
+  if (addsPr || (tracksPrs && isPrFetchDue(after, mod.prFetchEndedAt, now, tab))) void m.fetchPrs(tab === 'prs')
 }

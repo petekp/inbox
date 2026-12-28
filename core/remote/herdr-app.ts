@@ -13,7 +13,7 @@ import type { PressHost, PressOutcome } from '../runtime/host-press'
 import { lookReportedOn } from '../runtime/session-status'
 import { rowsInPlace } from '../runtime/session-presses'
 import type { ViewerStore } from '../runtime/remote-viewers'
-import { applyViewerUpdate } from './herdr-viewer-update'
+import { applyStatusShown, applyViewerUpdate } from './herdr-viewer-update'
 import { startRemoteCommand } from './remote-commands'
 import type { StartedCommand } from './remote-commands'
 import { clipLabel } from '../domain/text'
@@ -429,11 +429,11 @@ async function applyHerdrFile<S extends Session>(
     return finished(LOOK_OUTCOME)
   }
   if (isPrsShownFile(file)) {
-    await host.refreshPrsIfDue?.()
+    await host.refreshPrsIfDue?.('prs')
     return finished(LOOK_OUTCOME)
   }
   if (isStatusShownFile(file)) {
-    await host.checkDelegatesIfDue?.()
+    await applyStatusShown(host, file.statusShown)
     return finished(LOOK_OUTCOME)
   }
   if (!isPressFile(file)) {

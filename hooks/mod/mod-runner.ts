@@ -1,5 +1,6 @@
 import type { ActiveTurn } from '../../types'
 import { RUNNER_START_SLACK_MS } from '../../core/domain/presence'
+import { MACHINE_LOOKUP, machineOf } from '../../core/domain/machine-lookup'
 import { etimeSeconds } from '../../core/remote/ps-etime'
 import { configFolder } from './mod-engine-calls'
 import type { Mod } from './mod-ports'
@@ -13,9 +14,6 @@ const PS_TIMEOUT_MS = 5_000
 /** The first process, which always runs, so a `ps` answer without it cannot be trusted. */
 const FIRST_PID = 1
 
-/** The host's name, and on Linux the set of process ids a process sees, which is a container's own. */
-const MACHINE_LOOKUP = 'uname -n; readlink /proc/self/ns/pid || true'
-
 let own: Runner | null = null
 let machine: string | null = null
 
@@ -26,8 +24,7 @@ export const ownRunner = () => own
 async function thisMachine({ commands }: Pick<RunnerCalls, 'commands'>): Promise<string | null> {
   if (machine !== null) return machine
   const r = await commands.run(['sh', '-c', MACHINE_LOOKUP], { cwd: '/', timeoutMs: PS_TIMEOUT_MS }).catch(() => null)
-  const name = r?.exitCode === 0 ? r.stdout.trim().split(/\s+/).join(' ') : ''
-  machine = name || null
+  machine = r?.exitCode === 0 ? machineOf(r.stdout) : null
 
   return machine
 }

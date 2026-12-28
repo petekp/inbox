@@ -29,6 +29,8 @@ export const PR_SHARED_MS = 120_000
 
 /** How old the PRs may get while the PRs tab is shown. */
 export const PRS_REFRESH_MS = 120_000
+/** How old the PRs may get while no look on screen follows them, where they only feed the counts. */
+export const PRS_HIDDEN_REFRESH_MS = 10 * 60_000
 /** How often a host asks `isPrFetchDue`. Far under `PRS_REFRESH_MS`, since that counts from when the last fetch ended, after the tick that started it. */
 export const PR_POLL_MS = 15_000
 
@@ -112,6 +114,15 @@ export function splitLinked(prState: Pick<PrViews, 'views'>, links: PrLinks): { 
   return { tracked: shown.filter(ref => !olderRefs.has(ref)), older }
 }
 
+/** The views of the PRs the session tracks that were open when last read. */
+export function openPrViews(s: Pick<Session, 'ledger' | 'prViews'>): PrView[] {
+  const { views, branchRef } = s.prViews
+  const { tracked } = splitLinked(s.prViews, s.ledger)
+  const refs = branchRef === null ? tracked : [...tracked, branchRef]
+
+  return refs.flatMap(ref => (views[ref]?.state === 'OPEN' ? [views[ref]] : []))
+}
+
 export function olderPrsText(prState: PrViews, links: PrLinks): string | null {
   const { older } = splitLinked(prState, links)
   if (older.length === 0) return null
@@ -125,6 +136,18 @@ export function isLimitInForce(limit: Extract<PrFetchFailure, { kind: 'limit' }>
   if (!limit) return false
 
   return now < (limit.resetsAt ?? limit.at + LIMIT_RETRY_MS)
+}
+
+/**
+ * Whether a session no look shows has an open PR due for a read, from its saved state: `PRS_HIDDEN_REFRESH_MS` passed
+ * since the read and since any fetch that failed after it, and no limit stops fetches.
+ */
+export function isHiddenPrReadDue(s: Pick<Session, 'ledger' | 'prViews'>, now: number): boolean {
+  const { failure = null } = s.prViews
+  const isLimited = failure?.kind === 'limit' && isLimitInForce(failure, now)
+  const triedAt = (view: PrView) => Math.max(view.fetchedAt ?? 0, failure?.at ?? 0)
+
+  return !isLimited && openPrViews(s).some(view => now - triedAt(view) >= PRS_HIDDEN_REFRESH_MS)
 }
 
 /**

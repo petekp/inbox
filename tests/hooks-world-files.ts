@@ -1,3 +1,6 @@
+import type { ApiMessage } from 'claude-code'
+import { MACHINE_LOOKUP } from '../core/domain/machine-lookup'
+
 const answer = (exitCode: number, stderr = '', stdout = '') => ({
   exitCode,
   stdout,
@@ -49,7 +52,7 @@ export function ownLookup(argv: readonly string[], ownPid: number) {
   if (argv[0] !== 'sh') return null
   if (argv[2] === 'echo $PPID') return answer(0, '', `${ownPid}\n`)
 
-  return argv[2]?.startsWith('uname -n') ? answer(0, '', `${MACHINE}\n`) : null
+  return argv[2] === MACHINE_LOOKUP ? answer(0, '', `${MACHINE}\n`) : null
 }
 
 type Processes = { endedPids: readonly number[]; psExitCode?: number; processAgeMs: number }
@@ -58,4 +61,16 @@ export function psCommand(argv: readonly string[], { endedPids, psExitCode, proc
   const live = (argv[2] ?? '').split(',').filter(pid => !endedPids.includes(Number(pid)))
   const age = argv.includes('etime=') ? ` ${etimeOf(processAgeMs)}` : ''
   return answer(psExitCode ?? (live.length > 0 ? 0 : 1), '', live.map(pid => `  ${pid}${age}\n`).join(''))
+}
+
+export type ChatRow = { role: 'user' | 'assistant'; text: string; toolUses: never[] }
+
+type Messages = { messagesHold: Promise<void> | null; transcriptRows: ChatRow[]; requestMessages: ApiMessage[] }
+
+export async function messagesOf(world: Messages, { as }: { as?: unknown }) {
+  if (as === 'api') return { value: world.requestMessages }
+  const rows = world.transcriptRows
+  await world.messagesHold
+
+  return { value: rows }
 }

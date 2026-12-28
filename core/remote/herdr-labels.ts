@@ -1,4 +1,37 @@
+import type { Tab } from '../../types'
 import { isSessionFile } from '../view/session-files'
+
+/** What waits on the person, in one line: a stop, a dialog, the first item's ask, or the session's focus from the Status head. */
+export const STATUS_TOKEN = 'inbox'
+
+export const STOP_TOKEN = 'inbox-stop'
+
+/** Each row tab's token, which holds the tab's count alone, as "2". The README's Herdr config colors each count by its tab. */
+export const COUNT_TOKENS: Record<Tab, string> = {
+  needsYou: 'inbox-needs-you',
+  findings: 'inbox-findings',
+  prs: 'inbox-prs',
+}
+
+/** The tokens that say something in the session waits on the person. */
+const WAITING_TOKENS = [STOP_TOKEN, COUNT_TOKENS.needsYou, COUNT_TOKENS.prs]
+
+const isSet = (value: unknown) => typeof value === 'string' && value.trim() !== ''
+
+/** The Herdr app label for a pane token: `inbox` becomes `inbox.status`, and `inbox-needs-you` `inbox.needs-you`. */
+export function labelOf(token: string): string {
+  return token === STATUS_TOKEN ? 'inbox.status' : token.replace(/^inbox-/, 'inbox.')
+}
+
+/** Whether an agent's pane tokens say that something in its session waits on the person. */
+export function isWaitingByTokens(tokens: Readonly<Record<string, unknown>>): boolean {
+  return WAITING_TOKENS.some(name => isSet(tokens[name]))
+}
+
+/** Whether a terminal's labels say that something in its session waits on the person. */
+export function isWaitingByLabels(labels: Readonly<Record<string, unknown>>): boolean {
+  return WAITING_TOKENS.some(name => isSet(labels[labelOf(name)]))
+}
 
 /** The label that names the session a terminal runs, so the Herdr look can find its published file. */
 export const SESSION_LABEL = 'inbox.session'
