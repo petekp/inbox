@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-28T16:11:14.248Z. 1079323 characters follow.
+// Built at 2026-12-28T16:44:05.486Z. 1079888 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -420,16 +420,34 @@ function withDrawableText(value, isKept) {
   }
   return drawn ?? value;
 }
-function sliceHead(text, max) {
-  if (max <= 0)
-    return "";
-  let end = Math.min(text.length, max);
-  if (end < text.length) {
-    const code = text.charCodeAt(end - 1);
-    if (code >= 55296 && code <= 56319)
-      end -= 1;
+function startsCharacter(text, at) {
+  const code = text.charCodeAt(at);
+  return code >= 32 && code <= 126;
+}
+function characterEdges(text, at) {
+  if (at <= 0)
+    return { before: 0, after: 0 };
+  if (at >= text.length)
+    return { before: text.length, after: text.length };
+  if (startsCharacter(text, at))
+    return { before: at, after: at };
+  let start = at;
+  while (start > 0 && !startsCharacter(text, start))
+    start -= 1;
+  let end = at;
+  while (end < text.length && !startsCharacter(text, end))
+    end += 1;
+  let edge = start;
+  for (const character of graphemesOf(text.slice(start, end))) {
+    const next = edge + character.length;
+    if (next > at)
+      return { before: edge, after: edge === at ? at : next };
+    edge = next;
   }
-  return text.slice(0, end);
+  return { before: edge, after: edge };
+}
+function sliceHead(text, max) {
+  return text.slice(0, characterEdges(text, max).before);
 }
 function clipLabel(text, max) {
   return text.length > max ? `${sliceHead(text, max - 1)}…` : text;
@@ -17925,8 +17943,7 @@ function checkOuts(page, queue, cx) {
 
 // ../core/remote/summary.ts
 function cutSummaryText(text, max = 140) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`;
+  return clipLabel(text.replace(/\s+/g, " ").trim(), max);
 }
 function holdsUpSubjectsOf(s, itemId) {
   return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
