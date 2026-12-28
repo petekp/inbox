@@ -22,7 +22,7 @@ import {
   reread,
   startedAfresh,
 } from './agents'
-import { allOf, focusTerminal, hostTasks, sessionFiles } from './gpui-stand-in'
+import { allOf, focusTerminal, hostTasks, type Painted, sessionFiles } from './gpui-stand-in'
 
 beforeEach(startedAfresh)
 
@@ -32,12 +32,18 @@ const press = (panel: Panel, id: string) => panel.click(found(panel.paint(), id)
 const outOfSight = {
   'the pane is behind another tab': {
     leave: (panel: Panel) => (focusTerminal('t9', 'tab2'), lookAtTab(panel)),
-    comeBack: (panel: Panel) => (focusTerminal(HERE.address), lookAtTab(panel)),
+    returnAction: (panel: Panel) => () => (focusTerminal(HERE.address), lookAtTab(panel)),
   },
-  'Help shows': { leave: (panel: Panel) => press(panel, 'help'), comeBack: (panel: Panel) => press(panel, 'back') },
+  'Help shows': {
+    leave: (panel: Panel) => press(panel, 'help'),
+    returnAction: (panel: Panel) => {
+      const back = found(panel.paint(), 'back')
+      return () => panel.click(back)
+    },
+  },
   "another terminal's page shows": {
     leave: (panel: Panel) => goTo(panel, LEAD),
-    comeBack: (panel: Panel) => goTo(panel, HERE),
+    returnAction: (panel: Panel) => () => goTo(panel, HERE),
   },
 }
 
@@ -55,20 +61,63 @@ function answerElsewhere(panel: Panel) {
   sessionFiles.set(pathOf(HERE), JSON.stringify({ ...file, session: answered }))
 }
 
-for (const [when, { leave, comeBack }] of Object.entries(outOfSight))
+function returnState({ panel }: Panel, started: number) {
+  const read = panel.scopes.provider.entryOf(keyOf(HERE))?.held.read
+  const answer = read?.is === 'read' ? read.session.lastActions.d11 : undefined
+  const delivery = answer?.delivery
+  const { page } = panel
+  return {
+    elapsedMs: Math.round(performance.now() - started),
+    testTime: now(),
+    hostTime: Date.now(),
+    read: read?.is ?? 'missing',
+    writtenAt: read?.is === 'read' ? read.envelope.writtenAt : null,
+    answerAt: answer?.at ?? null,
+    delivery: delivery?.state ?? null,
+    until: delivery?.state === 'held' ? delivery.until : null,
+    page: page.key,
+    help: panel.pages.isHelpShown,
+    pageWrittenAt: page.readSession?.envelope.writtenAt ?? null,
+    viewDelivery: page.view?.lastActions.d11?.delivery?.state ?? null,
+  }
+}
+
+function cancelState(root: Painted) {
+  const row = allOf(root).find(n => n.id === pageRow('d11'))
+  if (!row) return 'row missing'
+  const buttons = allOf(row).filter(n => n.label === 'Cancel')
+  if (buttons.length === 0) return 'button missing'
+  return buttons.some(n => n.click !== null) ? 'clickable' : 'no handler'
+}
+
+for (const [when, { leave, returnAction }] of Object.entries(outOfSight))
   test(`an answer sent from another client while ${when} comes back with its Cancel, and its mark’s tint fades in steps`, async () => {
     const panel = await openedOn(HERE)
     await leave(panel)
     later(500)
+    const started = performance.now()
     answerElsewhere(panel)
     const answeredAt = now()
     await reread(panel)
+    const afterRead = returnState(panel, started)
     later(500)
     hostTasks().runWaiting(500)
-    await comeBack(panel)
-    await panel.settle()
-    const row = found(panel.paint(), pageRow('d11'))
-    expect(allOf(row).some(n => n.label === 'Cancel' && n.click !== null)).toBe(true)
+    const comeBack = returnAction(panel)
+    const frame = (root: Painted) => ({ ...returnState(panel, started), cancel: cancelState(root) })
+    const frames: ReturnType<typeof frame>[] = []
+    const stop = panel.onDraw(root => frames.push(frame(root)))
+    try {
+      await comeBack()
+      await panel.settle()
+      panel.paint()
+    } finally {
+      stop()
+    }
+    const firstFrame = frames[0]
+    const checkedFrame = frames.at(-1)
+    if (checkedFrame?.cancel !== 'clickable')
+      console.error('Herdr return', JSON.stringify({ when, answeredAt, afterRead, firstFrame, checkedFrame }))
+    expect(checkedFrame?.cancel).toBe('clickable')
     const { page } = panel.panel
     expect(page.wake?.at).toBeLessThan(answeredAt + SETTLED_MS)
     const tints = new Set<number>()
