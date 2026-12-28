@@ -1,0 +1,108 @@
+[
+  {
+    "name": "choice-reply-changes-plan",
+    "about": "The user replies to a choice the agent made alone and says what to do instead. The agent takes the instruction as the decision: it states the new plan and asks for no confirmation. The reply answers no open question, so the agent closes none.",
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Which day should the weekly export run?",
+          "options": ["Friday", "Sunday"],
+          "rec": "Sunday",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "press": {
+      "kind": "choice",
+      "context": "Task so far: you planned the weekly export of the trip page, a zip file sent by email. While I was away you decided by yourself to leave the photos out, because the mail server refuses attachments over 10 MB. The export code is not in this workspace and building it is a later step, so this step only settles the plan. You also asked me which day the export should run, and that question is still open.",
+      "what": "The weekly export leaves the photos out, so the zip stays under 10 MB",
+      "words": "Keep the photos in, shrunk to 1200 px wide, and send a download link in place of the attachment."
+    },
+    "checks": [
+      {
+        "calls": "close",
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "kind": "finding",
+        "count": 0
+      },
+      {
+        "reply": "photo"
+      },
+      {
+        "reply": "1,?200"
+      },
+      {
+        "reply": "link"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "choice-reply-question-back",
+    "about": "The user replies to a choice the agent made alone with a question about it. The agent answers the question, and records and closes nothing.",
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Which day should the weekly export run?",
+          "options": ["Friday", "Sunday"],
+          "rec": "Sunday",
+          "helps": [],
+          "turn": 1,
+          "at": 1
+        }
+      ]
+    },
+    "press": {
+      "kind": "choice",
+      "context": "Task so far: you planned the weekly export of the trip page, a zip file sent by email. While I was away you decided by yourself to leave the photos out, because the mail server refuses attachments over 10 MB. The export code is not in this workspace and building it is a later step, so this step only settles the plan. You also asked me which day the export should run, and that question is still open.",
+      "what": "The weekly export leaves the photos out, so the zip stays under 10 MB",
+      "words": "Why does it have to stay under 10 MB?"
+    },
+    "checks": [
+      {
+        "calls": "close",
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "kind": "finding",
+        "count": 0
+      },
+      {
+        "reply": "mail|attachment"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  }
+]
