@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { artifactResponse, keepDownload } from '../bridge/artifacts'
 import type { HostBinding } from '../bridge/binding'
 import { MOST_NAMES } from '../bridge/named-files'
 import { readAgentFile } from '../bridge/preview-files'
@@ -11,12 +12,14 @@ import { endPreview, openPreview, PREVIEW_TTL_MS, type Preview } from '../bridge
 
 const ORIGIN = 'http://127.0.0.1:8877'
 const binding = { source: 'codex' } as HostBinding
-const opener = { isInApp: true, isPaired: async () => true }
+let hasKey = true
+const opener = { isInApp: true, isPaired: async () => hasKey }
 let folder = ''
 let opened: Preview[] = []
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), 'inbox-previews-'))
   opened = []
+  hasKey = true
 })
 afterEach(async () => {
   for (const preview of opened) endPreview(preview.token)
@@ -260,6 +263,14 @@ test('a PDF opens only behind the key', async () => {
   expect([file?.headers.get('content-type'), await file?.text()]).toEqual(['application/pdf', '%PDF-1.7 plan'])
 })
 
+test('a download ends when the device that opened it is removed', async () => {
+  await put('plan.zip', new Uint8Array([0, 255, 1]))
+  const id = keepDownload(await open('plan.zip')).slice('/api/artifacts/'.length)
+  expect((await artifactResponse(id)).status).toBe(200)
+  hasKey = false
+  expect((await artifactResponse(id)).status).toBe(404)
+})
+
 test('media can be read in parts', async () => {
   await put('page.html', '<video src="clip.mp4">')
   await put('clip.mp4', '0123456789')
@@ -336,14 +347,18 @@ test('a page with a long script still loads its files, and one that names too ma
   expect(await noteOf(await open('many.html'))).toStartWith('This page names more files than Inbox reads')
 })
 
-test('closing a page drops the files still waiting to be read', async () => {
+const endings: [string, (preview: Preview) => void][] = [
+  ['closing a page', preview => endPreview(preview.token)],
+  ['removing the device that opened a page', () => (hasKey = false)],
+]
+test.each(endings)('%s drops the files still waiting to be read', async (_name, end) => {
   const names = Array.from({ length: 20 }, (_, index) => `p${index}.png`)
   await put('page.html', names.map(name => `<img src="${name}">`).join(''))
   await Promise.all(names.map(name => put(name)))
   const preview = await open('page.html')
   const asked = names.map(name => beside(preview, name))
   await Bun.sleep(5)
-  endPreview(preview.token)
+  end(preview)
   const read = (await Promise.all(asked)).filter(({ status }) => status === 200)
   expect(read.length).toBeLessThan(5)
 })

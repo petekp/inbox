@@ -21,7 +21,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const text = v => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '')
   // The helper of the phone and web apps gives an option's file its own address. No other value of these fields is used.
   const HELPER_ADDRESS = /^\.\.\/\.\.\/[a-f0-9]{64}\/(?:option$|files\/)/
-  const helperAddress = v => (HELPER_ADDRESS.test(text(v)) ? text(v) : '')
+  const helperAddress = v => {
+    const address = text(v)
+    if (!HELPER_ADDRESS.test(address)) return ''
+    const written = new URL('../../', document.baseURI).href + address.slice('../../'.length)
+    return new URL(address, document.baseURI).href === written ? address : ''
+  }
   const list = v => (Array.isArray(v) ? v : v === null || v === undefined || v === '' ? [] : [v])
   const keyOf = name => text(name).toLowerCase().replace(/\s+/g, ' ')
   const inline = s => s.split(/`([^`\n]+)`/).map((part, i) => (i % 2 === 1 ? h('code', null, part) : part))

@@ -31,7 +31,7 @@ import {
   changeFolds,
   planConnection,
 } from './client-shared.js'
-import { localEffects, PDF_PATH, previewPathOf, withPdfFile } from './client-local-work'
+import { deletePdf, localEffects, PDF_PATH, previewPathOf, withPdfFile } from './client-local-work'
 import { record, strings, isReceipt, isSnapshot } from './client-view'
 import { HELPER_HEADER, VIEW_SCHEMA, VIEW_SCHEMA_HEADER } from './wire-schema'
 import type { Answer, Result, Sources, Store } from './app.contract.d.ts'
@@ -209,7 +209,7 @@ const sources: Sources = {
     }
   },
   endPreview: async ([address], _store, storage) => {
-    if (address === PDF_PATH) await storage.fs.rm(PDF_PATH).catch(() => undefined)
+    if (address === PDF_PATH) await deletePdf(storage)
     else await endPreview(address)
     return { ok: true, id: '', state: 'stored', error: '' }
   },
@@ -374,7 +374,10 @@ const sources: Sources = {
       request(`/api/sessions?session=${encodeURIComponent(session)}`, {}, { origin }),
     )
   },
-  loadNavigation: (_args, _store, storage) => loadSavedNavigation(storage),
+  loadNavigation: async (_args, _store, storage) => {
+    await deletePdf(storage)
+    return loadSavedNavigation(storage)
+  },
   saveNavigation: async ([selected, search, places, tab, listTop], _store, storage) => {
     await storeNavigation(storage, { selected, search, places, tab, listTop })
     return { ok: true, id: '', state: 'stored', error: '' }

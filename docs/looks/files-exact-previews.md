@@ -14,6 +14,6 @@ A row's file opens over the app on the iPhone and in a browser tab on the web. T
 | `exact/bridge/preview-html.ts` | Exact helper host. The tab with its header, the frame the iPhone app shows, an option at full size, and the pages for a picture and for text. On a phone or a tablet, `TAB_SCRIPT` gives a PDF the whole tab. |
 | `exact/bridge/time-limit.ts` | Exact helper host. `endsAfter` ends an address on time even when the Mac slept. |
 | `exact/bridge/artifacts.ts` | Exact helper host. Answers a file no page can show as a download (`downloadOf`). For the iPhone app, which hands it to Safari, it keeps the file at an address for five minutes (`keepDownload`, `artifactResponse`). |
-| `exact/client-local-work.ts` | Exact client adapter. `localEffects` checks what the helper asks this device to do, and `withPdfFile` saves a PDF on the iPhone, since its frame cannot send the key. `endPreview` in `exact/app.ts` deletes it on Done. |
+| `exact/client-local-work.ts` | Exact client adapter. `localEffects` checks what the helper asks this device to do, and `withPdfFile` saves a PDF on the iPhone, since its frame cannot send the key. `deletePdf` removes it on Done and when the app starts. |
 | `exact/app-preview.contract` | The iPhone app's pane: the file's name, its session and Done, over the frame. |
 | `exact/modules/apple/Inbox.swift` | Exact iOS module. Before the pane's web view loads, turns on Lockdown Mode for it and lets it load only a preview's address. A page's scripts stay off until those rules are in place. |

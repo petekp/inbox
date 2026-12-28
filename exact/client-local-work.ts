@@ -1,5 +1,5 @@
 import { record, strings } from './client-view'
-import type { Result } from './app.contract.d.ts'
+import type { Result, Storage } from './app.contract.d.ts'
 
 type Work = Result<'prepareLocal'>
 type Effect = Work['effects'][number]
@@ -49,6 +49,8 @@ export function localEffects(
     value: effect.kind !== 'copy' && effect.value.startsWith('/') ? new URL(effect.value, api).href : effect.value,
   }))
 }
+
+export const deletePdf = (storage: Storage) => storage.fs.rm(PDF_PATH).catch(() => undefined)
 
 /** `effect` with a PDF's file on this device in place of its address, which needs the device's key. */
 export async function withPdfFile(effect: Effect, headers: Record<string, string>): Promise<Effect> {

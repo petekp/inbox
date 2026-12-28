@@ -140,11 +140,11 @@ let reading = 0
 const waiting: (() => void)[] = []
 
 /** Runs `read` when fewer than `READS_AT_ONCE` run, unless `isWanted` says by then that nobody waits for it. */
-async function inTurn<T>(isWanted: () => boolean, read: () => Promise<T>): Promise<T> {
+async function inTurn<T>(isWanted: () => Promise<boolean>, read: () => Promise<T>): Promise<T> {
   if (reading >= READS_AT_ONCE) await new Promise<void>(resolve => waiting.push(resolve))
   else reading += 1
   try {
-    if (!isWanted()) throw new Error('This file is no longer wanted.')
+    if (!(await isWanted())) throw new Error('This file is no longer wanted.')
     return await read()
   } finally {
     const next = waiting.shift()
@@ -165,8 +165,8 @@ export async function readAgentFile(
   projectFolder: string | null,
   {
     beside = { path: '', folder: '' },
-    isWanted = () => true,
-  }: { beside?: { path: string; folder: string }; isWanted?: () => boolean } = {},
+    isWanted = async () => true,
+  }: { beside?: { path: string; folder: string }; isWanted?: () => Promise<boolean> } = {},
 ): Promise<ReadFile> {
   const endpoint = binding.source === 'codex' ? null : binding
   const limit = endpoint?.machineId ? FILE_LIMIT.remote : FILE_LIMIT.local

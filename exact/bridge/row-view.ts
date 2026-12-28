@@ -234,8 +234,9 @@ const LINE_NUMBERS = /(?::\d+(?:[:-]\d+)?)$/
 function findingFileButton(binding: ViewIdentity, version: string, row: RowView, allowed: Allowed): Button | null {
   const written = row.state.is === 'open' ? (row.finding?.path ?? null) : null
   if (written === null) return null
-  const path = written.replace(LINE_NUMBERS, '')
-  const isFile = isFilePath(path)
+  const unnumbered = written.replace(LINE_NUMBERS, '')
+  const isFile = isFilePath(unnumbered)
+  const path = isFile ? unnumbered : written
   if (!isFile && !isDeviceLink(path)) return null
   const label = isFile ? 'Open file' : 'Open link'
   const press: RowPress = { action: 'step', id: row.id, step: 0, label }

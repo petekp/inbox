@@ -93,6 +93,7 @@ function prune() {
 }
 
 const isOpen = (preview: Preview) => previews.get(preview.token) === preview
+const isWaitedFor = async (preview: Preview) => isOpen(preview) && (await preview.isPaired())
 const usedByAll = () => [...previews.values()].reduce((sum, preview) => sum + preview.usedBytes, 0)
 const opened = () => [...previews.values()].filter(preview => preview.parent === null)
 
@@ -111,7 +112,7 @@ async function readPreview(
   { token, isInApp, isPaired, parent }: Opener & { token: string; parent: Preview | null },
 ): Promise<Preview> {
   const { bytes, isOwnFolder, folder } = await readAgentFile(source.binding, source.path, source.projectFolder, {
-    isWanted: () => parent === null || isOpen(parent),
+    isWanted: async () => parent === null || isWaitedFor(parent),
   })
   const name = basename(source.path)
   const kind = kindOf(name, bytes)
@@ -206,7 +207,7 @@ async function readBeside(preview: Preview, path: string, type: string): Promise
   try {
     ;({ bytes } = await readAgentFile(binding, preview.source.path, projectFolder, {
       beside: { path, folder: preview.folder },
-      isWanted: () => isOpen(preview),
+      isWanted: () => isWaitedFor(preview),
     }))
   } catch (error) {
     if (error instanceof TooLargeError) preview.leftOut += 1
