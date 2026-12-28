@@ -178,6 +178,43 @@ function inPlace(now: number, agent: string): Session {
   }
 }
 
+function stoppedWhileAway(now: number, agent: string): Session {
+  const s = demoSession(now, agent)
+  const o = s.ledger.overview
+  if (!o?.goal) throw new Error('the demo session has no goal')
+  const goal = { ...o.goal, setAt: now - 8 * 60 * MIN }
+  const added = o.milestones.findLast(m => m.status === 'queued')
+  const steps = Object.fromEntries(
+    o.milestones.filter(m => m !== added).map(m => [m.id, m.id === 'm4' ? ('done' as const) : ('open' as const)]),
+  )
+  const continued: LastAction = {
+    kind: 'handoff',
+    action: 'resume',
+    text: 'Continue',
+    at: now - MIN,
+    turnsStarted: s.presence.turnsStarted,
+    delivery: { state: 'failed', reason: 'the chat is closed' },
+  }
+
+  return {
+    ...s,
+    ledger: { ...s.ledger, overview: { ...o, goal, serves: { ...o.serves, s2: 'none' } } },
+    presence: {
+      ...s.presence,
+      isTurnRunning: false,
+      back: { at: now - 6 * 60 * MIN, goalSetAt: goal.setAt, steps, read: null },
+    },
+    stop: {
+      kind: 'api-error',
+      apiError: { cause: 'overloaded', text: 'overloaded' },
+      detail: '',
+      resets: null,
+      at: now - 20 * MIN,
+    },
+    lastActions: { ...s.lastActions, session: continued },
+  }
+}
+
 function distinctAges<T extends { at: number | null }>(rows: T[], now: number, used: Set<number>): T[] {
   return rows.map(row => {
     if (row.at === null) return row
@@ -238,5 +275,6 @@ export function contractSessions(now: number, agent: string): { name: string; se
     { name: 'goal met', session: met(now, agent) },
     { name: 'goal just set', session: justSet(now, agent) },
     { name: 'subjects in milestones’ places', session: inPlace(now, agent) },
+    { name: 'agent stopped while the person was away', session: stoppedWhileAway(now, agent) },
   ].map(({ name, session }) => ({ name, session: distinct(session, now) }))
 }

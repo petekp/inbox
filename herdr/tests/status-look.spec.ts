@@ -4,8 +4,6 @@ import { pressFolder } from '../../core/remote/herdr'
 import { pressFile } from '../../core/remote/herdr-press-file'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import { LOOK_MIN_MS } from '../../core/domain/status-children'
-import { statusListRows } from '../../core/view/status-folds'
-import { seenWorkIds } from '../../core/view/status-page'
 import type { StatusDrawn } from '../src/status-look'
 import { PANEL_LABEL } from '../../core/remote/herdr-labels'
 import { allOf, copyPlace, focusTerminal, openPanel, writtenFiles } from './gpui-stand-in'
@@ -17,23 +15,22 @@ const { tabBlocks } = await import('../src/draw')
 const { NOW, demoScreen, uiOn } = await import('./fixtures')
 
 const BLOCK_HEIGHT = 40
+const SHOWN_WORK = ['c3', 'm2', 'm3', 'm5', 's5']
 
 afterEach(() => setSystemTime())
 
 function demoPlaced(room: number) {
   const screen = demoScreen()
   const blocks = tabBlocks(screen, uiOn('overview'))
-  const placed = statusPlaced(blocks, () => BLOCK_HEIGHT, screen.view.statusPage, room)
-  const milestones = (screen.view.statusPage.goal?.milestones ?? []).map(m => m.id)
-  const subjects = [...statusListRows(screen.view.statusPage).flatMap(seenWorkIds), ...milestones]
+  const placed = statusPlaced(blocks, () => BLOCK_HEIGHT, screen.view.steps, room)
+  if (!placed) throw new Error('the demo Status has no places')
 
-  return { placed: placed!, subjects, blocks, screen }
+  return placed
 }
 
-test('every subject row on the Status counts as on screen when the whole list fits between the edge fades', () => {
-  const { placed, subjects } = demoPlaced(100_000)
-  expect(subjects.length).toBeGreaterThan(0)
-  expect(inViewAt({ ...placed, room: placed.height }, 0).sort()).toEqual([...subjects].sort())
+test('every step, and the work under one, counts as on screen when the whole list fits between the edge fades', () => {
+  const placed = demoPlaced(100_000)
+  expect(inViewAt({ ...placed, room: placed.height }, 0).sort()).toEqual(SHOWN_WORK)
 })
 
 test('in a list that scrolls, the rows whose first line lies between the edge fades at the current scroll count', () => {
@@ -48,7 +45,7 @@ test('the Status rows have no places until every drawn block has a measured heig
   const screen = demoScreen()
   const blocks = tabBlocks(screen, uiOn('overview'))
   const last = blocks.at(-1)!.id
-  expect(statusPlaced(blocks, id => (id === last ? undefined : 40), screen.view.statusPage, 500)).toBeNull()
+  expect(statusPlaced(blocks, id => (id === last ? undefined : 40), screen.view.steps, 500)).toBeNull()
 })
 
 const panes = [
@@ -286,12 +283,12 @@ test('the Inbox view reports the Status rows it measured and drew when the perso
   await panel.checkLook()
   await settle()
 
-  const { subjects } = demoPlaced(100_000)
   const [first] = looks()
   expect(looks()).toHaveLength(1)
-  expect(Object.keys(first!.shown).sort()).toEqual([...subjects].sort())
-  expect(Object.values(first!.shown).every(shownAt => shownAt === NOW)).toBe(true)
-  expect(first!.drawnWrittenAt).toBe(NOW)
+  if (first === undefined) throw new Error('no look was saved')
+  expect(Object.keys(first.shown).sort()).toEqual(SHOWN_WORK)
+  expect(Object.values(first.shown).every(shownAt => shownAt === NOW)).toBe(true)
+  expect(first.drawnWrittenAt).toBe(NOW)
 
   click(tab('Status'))
   await shownFor(8_000)
@@ -332,7 +329,7 @@ test('the Inbox view counts the Status rows between the edge fades at the listâ€
     })[0]
     return Object.keys(look?.shown ?? {}).sort()
   }
-  const { placed } = demoPlaced(room)
+  const placed = demoPlaced(room)
   const second = placed.rows[1]
   if (!second) throw new Error('the demo Status places fewer than two rows')
   const scrollY = second.top - LINE_HEIGHT

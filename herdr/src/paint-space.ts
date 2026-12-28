@@ -17,7 +17,7 @@ import { workOutTitle } from './title-cut'
 import { timeEndsAt } from './time-left'
 import { NEXT_FRAME_MS, shutTo } from './block-glide'
 import { feedsOf, strokeFadesOf, strokeMovesOf, workedOut } from './paint-stroke-fades'
-import { contentStrokeEls, insetOf, joinedStarts, spaceColumnEl } from './paint-strokes'
+import { contentStrokeEls, joinedStarts, spaceColumnEl } from './paint-strokes'
 import { passingOf, runsIn } from './stroke-columns'
 import { enterDelayMs } from '../../core/view/row-motion'
 import { HEIGHT_SPRING } from '../../core/view/springs'
@@ -27,6 +27,7 @@ import { boxFadeOf } from './paint-box-fade'
 import { kindFadeEl } from './paint-kind-fade'
 import { highlightOf } from './paint-highlight'
 import { frameEls, frameEndEls, isCardStart } from './paint-frame'
+import { sinceSurfaceEl } from './paint-since'
 
 /** Springs later changes of an element's height, or takes them within a frame when `isAtOnce`. */
 const springHeight = <E extends Element>(el: E, isAtOnce: boolean): E =>
@@ -99,7 +100,6 @@ function contentEl(
   strokes: Element[],
   fade: (e: Element, id?: string) => Element,
   isSelectionTaken: boolean,
-  copy: Element | null,
   frame: Element[],
 ): Element {
   const id = b.id
@@ -110,37 +110,11 @@ function contentEl(
 
   return highlight
     .box(springBox(contentBoxId(id, m), contentBoxHeight(b, m, fitHeight(b, m, p), p), shutsAtOnce(id, p)))
-    .when(frame.length + strokes.length + highlight.layers.length > 0 || copy !== null, e => e.relative())
+    .when(frame.length + strokes.length + highlight.layers.length > 0, e => e.relative())
     .children(frame)
     .children(highlight.layers)
     .child(isRow ? el : sizeEl(id, p, formKey !== null ? sizeEl(formKey, p, el) : el, sizeName))
     .children(strokes)
-    .children(copy === null ? [] : [copy])
-}
-
-/** Out of sight of the content box, which clips, so a copy there is never seen and takes no click. */
-const OUT_OF_SIGHT = -100_000
-
-/**
- * Block `b`'s hidden copy while its lines hold (`ReflowHold`), drawn by `el` at the place they move to, in a box that
- * wraps as the block's drawing, named `drawing`, will. It measures its height, which its content box opens to.
- */
-function reflowCopyEl(b: Block, drawing: string, el: (b: Block, p: Paint) => Element, p: Paint): Element | null {
-  const copy = p.reflow.copyOf(b)
-  if (copy === null) return null
-
-  return div()
-    .id(copy.key)
-    .absolute()
-    .top(OUT_OF_SIGHT)
-    .left(0)
-    .w_full()
-    .on_size_change(p.sizeReport(copy.key))
-    .child(
-      v_flex()
-        .pr(copy.paint.insets.wrapOf(drawing, insetOf(b, copy.paint), p.now))
-        .child(el(b, copy.paint)),
-    )
 }
 
 /**
@@ -200,9 +174,7 @@ type SpacedRows = { rows: PageRow[]; pickAgain: (unseen: UnseenSpace) => PageWor
  * overflows. A list with `partsOf` draws a plain space for the blocks it leaves out, and only the
  * boxes of the ones that move out of sight.
  */
-export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Paint) => Element): PageWork<SpacedRows> {
-  const { blocks, p } = paint.reflow.begin(shown, paint)
-  const targets = new Map(shown.map(b => [b.id, b]))
+export function* spacedRows(blocks: Block[], p: Paint, el: (b: Block, p: Paint) => Element): PageWork<SpacedRows> {
   const isShut = (b: Block) => p.motion.get(b.id)?.box === 'shut'
   const heldForm = (b: Block) => {
     const m = p.motion.get(b.id)
@@ -229,13 +201,6 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
   }
   const aims = drawn.map((b, i) => aimAt(b, heights[i]))
   yield
-  p.reflow.settle(
-    drawn.map((b, i) => {
-      const m = p.motion.get(b.id)
-      return { block: b, fit: heights[i], box: contentBoxId(b.id, m), isShut: m?.box === 'shut' }
-    }),
-    p,
-  )
   const starts = drawn.map((b, i) => {
     const m = p.motion.get(b.id)
     const height = heights[i]
@@ -324,18 +289,13 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
       }
       const { m, fade, slide } = look
       const key = m?.springId ?? b.id
-      const inset = insetOf(b, p)
-      const drawn = v_flex()
-        .id(`drawing ${key}`)
-        .relative()
-        .left(inset)
-        .spring('left', HEIGHT_SPRING)
-        .pr(p.insets.wrapOf(`drawing ${key}`, inset, p.now))
-        .child(el(b, own))
+      const drawn = v_flex().id(`drawing ${key}`).relative().child(el(b, own))
       const swap = m?.blockSwap ?? null
       const isKindFaded =
         m !== undefined && swap !== null && swap.parts === null && (!m.box || (m.isShown && m.state !== 'leaving'))
       const boxFadesAt = m?.box === 'open' && m.waitsForSpace ? (startsAt[i] ?? null) : undefined
+      const surfaceId = `surface ${key}`
+      const surface = b.kind === 'since' ? [fade(sinceSurfaceEl(surfaceId, p), surfaceId)] : []
       const drawing = isKindFaded ? kindFadeEl(drawn, key, swap, kindSizeOf(b, m, swap, p), boxFadesAt, p) : fade(drawn)
 
       const box = v_flex()
@@ -343,17 +303,10 @@ export function* spacedRows(shown: Block[], paint: Paint, el: (b: Block, p: Pain
         .flex_none()
         .child(spaceEl(s, p, [...frame('space', key), ...spaceColumns(key)]))
         .child(
-          contentEl(
-            b,
-            m,
-            own,
-            slide(drawing),
-            over(key),
-            fade,
-            isSelectionTaken,
-            reflowCopyEl(targets.get(b.id) ?? b, `drawing ${key}`, el, p),
-            frame('content', key),
-          ),
+          contentEl(b, m, own, slide(drawing), over(key), fade, isSelectionTaken, [
+            ...frame('content', key),
+            ...surface,
+          ]),
         )
 
       return isEnd ? box.relative().children(frameEnd(key)) : box

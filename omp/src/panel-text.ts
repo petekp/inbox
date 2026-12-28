@@ -1,4 +1,3 @@
-import type { IsCollapsed } from '../../core/view/status-folds'
 import { cellWidth, cutForEllipsis, cutLine, cutToCells } from '../../core/domain/text'
 import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
 import { spanLines } from '../../core/view/span-lines'
@@ -48,11 +47,14 @@ export function spread(left: string, right: string, width: number): string {
 const SEPARATOR = '·'
 const TRAILING_SEPARATOR = / ·$/
 
+/** The spaces a line may break at: all but the no-break space. */
+const BREAKS = /[^\S\xa0]+/
+
 export function wrapText(text: string, width: number): string[] {
   const out: string[] = []
   for (const paragraph of text.split('\n')) {
     let line = ''
-    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+    for (const word of paragraph.split(BREAKS).filter(Boolean)) {
       const long = cellWidth(word) > width ? cutToCells(word, width - 1) + '…' : word
       if (line === '') line = word === SEPARATOR ? '' : long
       else if (cellWidth(line) + 1 + cellWidth(long) <= width) line += ` ${long}`
@@ -75,10 +77,8 @@ export function wrapResult(text: string, width: number): string[] {
   return wrapText(text.slice(lead), width - lead).map((l, n) => (n === 0 ? text.slice(0, lead) : ' '.repeat(lead)) + l)
 }
 
-/**
- * A text field's lines at column `at`: `text` wrapped to `width` with the cursor after it, which the field has only
- * at the end. Past `REPLY_FIELD_LINES` it shows the last of them, where the typing is.
- */
+// A text field's lines at column `at`: `text` wrapped to `width` with the cursor after it, which the field has only
+// at the end. Past `REPLY_FIELD_LINES` it shows the last of them, where the typing is.
 /** The widest a text field wraps, in columns: about 80 characters, as `TEXT_FIELD_MAX_WIDTH_PT` gives the other looks. */
 const FIELD_MAX_COLUMNS = 80
 
@@ -108,7 +108,7 @@ export function fieldKeysLine(labels: { leave: string; submit: string }, at: num
  */
 export function titleLines(title: string, first: number, next: number, maxLines: number): string[] {
   const [head = ''] = wrapText(title, first)
-  const rest = title.trim().split(/\s+/).slice(head.split(' ').length).join(' ')
+  const rest = title.trim().split(BREAKS).slice(head.split(BREAKS).length).join(' ')
   if (!rest) return [head]
   const after = wrapText(rest, next)
   if (after.length < maxLines) return [head, ...after]
@@ -166,9 +166,3 @@ export function inlineIndented(
 
   return lines.map(line => ' '.repeat(indent) + line.map(span => spanText(span, paint, s)).join(''))
 }
-
-/** Whether the person folded the Status parent `id`, as the view's saved `collapsed` says. */
-export const collapsedIn =
-  (view: { collapsed: string[] }): IsCollapsed =>
-  id =>
-    view.collapsed.includes(id)

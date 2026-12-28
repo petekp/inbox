@@ -72,6 +72,10 @@ export function fuzzHost(start: Session, outcomes: HostOutcomes): FuzzHost {
       run: () => async () => ({ exitCode: 1, stdout: '', stderr: 'no gh' }),
       noteMissing: () => {},
     },
+    glab: {
+      find: async () => null,
+      forget: () => {},
+    },
     settleWindowMs: SETTLED_MS,
     newId: () => `fz${++ids}`,
     comparePage: '/inbox/hooks/compare-page.html',

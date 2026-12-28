@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
-import { projectScopedSnapshot, registerScopedActions, resolveScopedAction } from '../bridge/scoped-view'
+import { registerScopedActions, resolveScopedAction } from '../bridge/scoped-actions'
+import { projectScopedSnapshot } from '../bridge/scoped-view'
 import { changeFolds } from '../tools/fold-rules'
 import { SCOPE_ALL_ID } from '../view-limits'
 
@@ -86,7 +87,7 @@ test('scope:all omits ended ghosts from Status, folds Quiet N behind toggle-fold
   })
   expect(foldedAll.view.statusRows.some(r => r.title.includes('Ended Ghost'))).toBe(false)
   const quietFoldRow = foldedAll.view.statusRows.find(r => r.id === 'scoped-quiet')
-  expect(quietFoldRow).toMatchObject({ kind: 'quiet-fold', title: 'Quiet 1', foldOpen: false, foldCount: 1 })
+  expect(quietFoldRow).toMatchObject({ kind: 'quiet-fold', title: 'Quiet 1', foldOpen: false })
   expect(foldedAll.view.statusRows.some(r => r.title.startsWith('Quiet Session'))).toBe(false)
 
   const statusPlan = foldedAll.view.foldPlans.find(plan => plan.tab === 'status')

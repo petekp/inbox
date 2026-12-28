@@ -11,9 +11,10 @@ import { waitingThreads } from '../core/domain/prs'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { inboxView, perTurnStatus } from '../core/view/view'
 import { NO_SESSION_PRS } from '../core/domain/help-steps'
-import { statusPage } from '../core/view/status-page'
+import { OPENS_MARK } from '../core/view/marks'
+import { sessionView } from '../core/view/session-view'
 import { rowKeyPlan } from '../core/view/action-plan'
-import { statusKeyPlan, statusKeyRows } from '../core/view/status-keys'
+import { stepsKeyRows } from '../core/view/steps-keys'
 import { shownTabs } from '../core/view/tabs'
 import { world } from './hooks-world'
 import { click, PANE, openTitle } from './hooks-helpers'
@@ -138,6 +139,7 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
           .replace(/^\p{L}: /u, '')
           .replace(/^[^\p{L}\p{N}]+/u, '')
           .replace(/ \(recommended\)$/, '')
+          .replace(OPENS_MARK, '')
           .trim()
       const buttons = (await pane.findAll({ type: 'Button' }))
         .filter(b => !(b.key ?? '').endsWith('-key'))
@@ -255,12 +257,13 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
       await click(pane, { x, y: 1, in: 'tabs' })
     }
     await clock.settle()
-    const page = statusPage({ ledger, presence: emptySession().presence }, 1_000_000)
-    const targets = statusKeyRows(page)
+    const targets = stepsKeyRows(
+      sessionView({ ...emptySession(), ledger, prViews }, 1_000_000, SETTLED_MS),
+      () => false,
+      true,
+    )
     const planned = targets.flatMap(t =>
-      t.keys
-        .filter(k => k.press.action !== 'toggle-fold' && k.press.action !== 'toggle-collapse')
-        .map(k => `${t.id} ${k.label}`),
+      t.keys.filter(k => k.press.action !== 'toggle-fold').map(k => `${t.id} ${k.label}`),
     )
     expect(planned, 'the demo’s Status has rows with buttons').not.toEqual([])
     const targetOf = new Map<string, string>(targets.flatMap(t => t.keys.map(k => [`${k.press.action}-${t.id}`, t.id])))
@@ -268,9 +271,14 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
       .filter(b => targetOf.has(b.key))
       .map(b => `${targetOf.get(b.key)} ${b.label}`)
     expect(statusButtons, `${look} Status buttons`).toEqual(planned)
-    await pane.press({ key: `show-row-${page.rows.find(r => statusKeyPlan(r).length > 0)!.id}` })
+    const [ask] = targets.flatMap(({ id, keys }) =>
+      keys.flatMap(({ press }) =>
+        press.action === 'show-row' && press.tab === 'needsYou' ? [{ id, opens: press.id }] : [],
+      ),
+    )
+    await pane.press({ key: `show-row-${ask?.id}` })
     await clock.settle()
-    expect(await pane.find({ key: 'status-head' }), `${look} View leaves the Status`).toBeUndefined()
-    expect(await pane.find({ key: 'view-d17' }), `${look} View selects the ask that sets the mark`).toBeDefined()
+    expect(await pane.find({ key: 'goal-heading' }), `${look} View leaves the Status`).toBeUndefined()
+    expect(await pane.find({ key: `view-${ask?.opens}` }), `${look} View selects the ask it names`).toBeDefined()
   }
 })

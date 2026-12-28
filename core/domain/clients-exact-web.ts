@@ -22,7 +22,7 @@ export const EXACT_WEB: LookTable = {
     'link-open-rule': {
       kind: 'different',
       reason:
-        'Opens only HTTPS URLs and bounded helper-served file/comparison snapshots; browser opens stay unconfirmed without an open ack.',
+        'Opens only HTTPS links and the files a row offers, which the helper serves to a sealed browser tab. A link’s opening stays unconfirmed.',
     },
     'fork-ledger': { kind: 'host' },
     'band-and-stop-rows': {
@@ -82,7 +82,6 @@ export const EXACT_WEB: LookTable = {
         'Stacks each answer option as its own branch under the question tree rather than placing short answers side by side.',
     },
     'asks-context-line': { kind: 'full' },
-    'earlier-answers': { kind: 'full' },
     'status-mid-turn-refresh': { kind: 'host' },
     'ran-call-activity': { kind: 'host' },
     'ran-call-delegates': { kind: 'host' },
@@ -112,13 +111,10 @@ export const EXACT_WEB: LookTable = {
       reason: "The goal's buttons take clicks only, since the Status page selects no row.",
     },
     'goal-bar': { kind: 'full' },
-    'status-named-fold': { kind: 'full' },
     'status-faint-text': { kind: 'full' },
     'supporting-text': { kind: 'full' },
-    'status-parent-fold': {
-      kind: 'different',
-      reason: 'A parent fold toggles on click across its header, with no key on Status.',
-    },
+    'status-away-note': { kind: 'full' },
+    'status-lost-turn': { kind: 'host' },
     'seen-on-screen': { kind: 'full' },
     'status-idle-age': { kind: 'full' },
     'question-back-stays-open': { kind: 'host' },

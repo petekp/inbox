@@ -1,7 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { CARD_BORDER_PT, openRowColumns } from '../../core/view/layout'
+import { CARD_BORDER_PT } from '../../core/view/layout'
 import { enterDelayMs } from '../../core/view/row-motion'
 import type { Block, Button, LineBlock, PrBlock } from './blocks'
 import {
@@ -36,18 +36,18 @@ import type { Paint, Theme } from './paint-theme'
 import { bannerEl, bannerFillOf } from './paint-chrome'
 import { lineInsetOf, noteEl, ruleEl } from './paint-notes'
 import { partedEl } from './paint-parted'
+import { sinceEl } from './paint-since'
 import { feedbackEl, wordEls } from './paint-text'
 import { warningBoxEl } from './paint-warning'
 import { countFade } from './count-left'
 import type { CountLeft } from './count-left'
 
 /**
- * A PR's title, with its number muted at the line's right end, then where it stands, and its buttons one step in, as an
- * open row's are. In a narrow pane the number leads the status line instead, so the title keeps its width.
+ * A PR's title, with its number muted at the line's right end, then where it stands, and its buttons at the same edge.
+ * In a narrow pane the number leads the status line instead, so the title keeps its width.
  */
 function prEl(b: PrBlock, p: Paint, isInert: boolean): Element {
   const { t } = p
-  const { step } = openRowColumns(p.rowTextRoom)
   const title = h_flex()
     .items_start()
     .child(div().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title))
@@ -59,11 +59,8 @@ function prEl(b: PrBlock, p: Paint, isInert: boolean): Element {
   ]
   const tail = prTailEls(b, p, {
     error: text => lineEl(text, t.ansi1, 0),
-    buttons: (buttons, isGoing, shown) => buttonsEl(buttons, p, step, x => isInert || isGoing(x), CONTROL_GAP, shown),
-    result: f =>
-      div()
-        .pl(step)
-        .child(feedbackEl(b.id, f, p)),
+    buttons: (buttons, isGoing, shown) => buttonsEl(buttons, p, 0, x => isInert || isGoing(x), CONTROL_GAP, shown),
+    result: f => feedbackEl(b.id, f, p),
   })
   const warning = warningBoxEl(b.id, b.warning, p, text => lineEl(text, colorOf(t, 'error'), 0).pt(CONTROL_GAP))
 
@@ -196,7 +193,7 @@ function foldEl(b: Extract<Block, { kind: 'fold' }>, p: Paint, isInert: boolean)
     hotkey: null,
     does: { is: 'view', change: b.change },
   }
-  const chevron = foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert, level: 'muted' })
+  const chevron = foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert })
   const text = namedFoldEl(b.text, chevron, t)
 
   const line = h_flex()
@@ -242,6 +239,7 @@ export function blockEl(b: Block, p: Paint): Element {
   if (b.kind === 'heading') return headingEl(b, p, isInert)
   if (b.kind === 'empty') return emptyEl(b, p, isInert)
   if (b.kind === 'fold') return foldEl(b, p, isInert)
+  if (b.kind === 'since') return sinceEl(b, p, isInert)
   if (b.kind === 'rule') return ruleEl(b, p)
   if (b.kind === 'field') {
     const isShownAsOpening = m?.state === 'entering' && m.box !== null && m.fadeMs === 0
@@ -259,6 +257,7 @@ export function blockEl(b: Block, p: Paint): Element {
       b,
       p,
       (b.buttons ?? []).map(x => buttonEl(x, p, isLeaving)),
+      b.feedback ? [feedbackEl(b.id, b.feedback, p)] : [],
     )
   if (b.kind === 'caption') return div().pl(p.edge).pr(p.edge).text_color(t.muted).child(b.text)
   if (b.kind === 'banner')

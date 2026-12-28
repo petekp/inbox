@@ -17,7 +17,7 @@ A type-only import may name a type from any layer, since it loads no code. Code 
 
 List each source file in a `docs/looks/files-*.md` table. Put a file split out of another next to that file's row.
 
-The structure check requires entries for TypeScript and HTML in `core/`, `hooks/`, `hooks/mod/`, `hooks/pane/`, `node-host/`, `codex/src/`, `omp/src/`, `herdr/src/`, `exact/` and `exact/bridge/`. It walks subfolders only under `core/` and skips type declarations. It reads the [agy file map](looks/files-antigravity.md) but does not check for missing agy files.
+The structure check requires entries for TypeScript and HTML in `core/`, `hooks/`, `hooks/mod/`, `hooks/pane/`, `node-host/`, `codex/src/`, `omp/src/`, `herdr/src/`, `antigravity/src/`, `exact/` and `exact/bridge/`. It walks subfolders only under `core/` and skips type declarations.
 
 - [Shared modules](looks/files-shared.md)
 - [Shared modules for the ledger](looks/files-shared-ledger.md)
@@ -42,6 +42,7 @@ The structure check requires entries for TypeScript and HTML in `core/`, `hooks/
 - [How the Herdr look paints](looks/files-herdr-paint.md)
 - [How the Herdr look steps a block's lines](looks/files-herdr-lines.md)
 - [Exact Web and iOS (early alpha)](looks/files-exact.md)
+- [A row's file in Exact Web and iOS](looks/files-exact-previews.md)
 
 ## Who owns each rule
 
@@ -54,7 +55,7 @@ Change a rule in its owner. Do not change it in a reader.
 - [Rows: folds, keys, marks, and where Cancel and Undo go](looks/owners-rows-folds-and-keys.md)
 - [Presses: their messages, status and reducer](looks/owners-presses.md)
 - [The Status page](looks/owners-status.md)
-- [The Status page's folds](looks/owners-status-folds.md)
+- [Coming back to the Status](looks/owners-status-return.md)
 - [The Status goal and the work outside it](looks/owners-status-goal.md)
 - [The Status call](looks/owners-status-call.md)
 - [The ledger, sessions and model-read texts](looks/owners-ledger-and-sessions.md)
@@ -81,8 +82,10 @@ The parts below hold the main table, split by subject. The omp table is in the p
 - [The Status goal's buttons and field](looks/differences-input-goal.md)
 - [The reply field](looks/differences-input-reply-field.md)
 - [Rows, tabs, banners and motion](looks/differences-drawing.md)
+- [The tabs and the list's edges as it scrolls](looks/differences-scroll-edges.md)
 - [A control held down, and Cancel or Undo as it leaves](looks/differences-pressed.md)
 - [The Status page and marks](looks/differences-status-and-marks.md)
+- [Coming back to the Status](looks/differences-status-return.md)
 - [The Status call's text](looks/differences-status-call.md)
 - [Text levels](looks/differences-status-text.md)
 - [The selected row's fill](looks/differences-selected-row.md)

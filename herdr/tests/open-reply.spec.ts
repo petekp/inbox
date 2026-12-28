@@ -28,7 +28,6 @@ import {
   startedAfresh,
   terminalOf,
   toAll,
-  toTab,
 } from './agents'
 import {
   allOf,
@@ -111,7 +110,7 @@ test('All stays when a session starts in the followed terminal under an open rep
   expect(panel.panel.pages.top).toEqual({ is: 'all' })
   expect(pressesSent().map(p => p.folder)).toEqual([folderOf(WORKER)])
   openByName(panel, WORKER)
-  expect(panel.panel.pages.bar.back?.label).toBe('All')
+  expect(panel.panel.pages.bar.above.map(level => level.label)).toEqual(['All', LEAD.address])
 })
 
 test('Help over All with an open reply closes onto All, though a session started in the followed terminal', async () => {
@@ -312,12 +311,9 @@ const COVERED: { by: string; at: Agent; cover: (panel: Panel) => void; go: (pane
     to: WORKER,
   },
   {
-    by: 'back from a session opened on Status',
+    by: 'back from a session opened on its supervisor’s Asks',
     at: LEAD,
-    cover: panel => {
-      toTab(panel, 'overview')
-      openByName(panel, WORKER)
-    },
+    cover: panel => openByName(panel, WORKER),
     go: panel => panel.click(found(panel.paint(), 'back')),
     to: LEAD,
   },

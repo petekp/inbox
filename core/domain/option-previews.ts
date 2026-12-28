@@ -7,9 +7,11 @@ import type { OtherMachine } from './other-machine'
 
 export const OPEN_PREVIEWS_LABEL = 'Open previews'
 
-/** The previews button's label. A look on another computer copies the page's path unless it can open remote files. */
+/** Whether the previews button opens the page. A look on another computer copies its path unless it can open remote files. */
+export const canOpenPreviews = (there: OtherMachine | null): boolean => there === null || there.canOpenFiles === true
+
 export const previewsLabel = (there: OtherMachine | null) =>
-  there === null || there.canOpenFiles ? OPEN_PREVIEWS_LABEL : 'Copy path to previews'
+  canOpenPreviews(there) ? OPEN_PREVIEWS_LABEL : 'Copy path to previews'
 
 /** A preview the page can show: an absolute file path or an https link. */
 function previewTarget(text: string): string | null {

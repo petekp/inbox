@@ -12,6 +12,7 @@ const { tabBlocks } = await import('../src/draw')
 const { AGENT, NOW, demoScreen, dismissedPr, dismissedSession, outOn, uiOn, withDismissedAsk } =
   await import('./fixtures')
 const { demoSession } = await import('../../core/view/demo')
+const { emptySession } = await import('../../core/view/session-files')
 const { sessionView } = await import('../../core/view/session-view')
 const { NO_HOLDS, SETTLED_MS } = await import('../../core/view/timing')
 const { keyMove } = await import('../src/keys')
@@ -43,9 +44,9 @@ test('D1, the person’s own press cutting the panel it opens: opening the goal 
 
 function emptyStatus(typing: 'goal' | null): Block[] {
   const screen = demoScreen()
-  const statusPage = { ...screen.view.statusPage, goal: null, rows: [], isEmpty: true }
+  const { statusPage, steps } = sessionView(emptySession(), NOW, SETTLED_MS)
 
-  return tabBlocks({ ...screen, view: { ...screen.view, statusPage } }, uiOn('overview', { typing }))
+  return tabBlocks({ ...screen, view: { ...screen.view, statusPage, steps } }, uiOn('overview', { typing }))
 }
 
 test('the empty Status page’s goal field opens and closes with no jump, and cuts no text', () => {

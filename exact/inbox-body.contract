@@ -1,4 +1,5 @@
-use rowLayout from "./motion.contract"
+use rowLayout, scrollFadeTop, scrollFadeBottom from "./motion.contract"
+use listStart from "./scroll-fade.contract"
 use HelpPane from "./help-pane.contract"
 use PrPane from "./pr-pane.contract"
 use HelpInfo, VisualFrame, Inbox, SavedReplyLine from "./model.contract"
@@ -33,6 +34,7 @@ component InboxBody
     tab: string
     contentId: string
     top: number
+    keyboardHeight: number
     matching: bool
     isReadingReplies: bool
     connection: string
@@ -41,6 +43,7 @@ component InboxBody
     receiptError: string
     selected: string
     openAsk: string
+    panelAsks: string[]
     statusGuarded: bool
     optionsShown: string[]
     collapsed: string[]
@@ -51,6 +54,8 @@ component InboxBody
     isGoalBarShown: bool
     isGoalBarArriving: bool
     isGoalSending: bool
+    isContinueOut: bool
+    tintedRows: string[]
     disconnected: bool
     busy: bool
     saved: SavedReplyLine[]
@@ -63,6 +68,9 @@ component InboxBody
     canSend: bool
     replyMessage: string
     onScroll: action
+    onScrollEnd: action
+    onPersonScroll: action
+    isListGliding: bool
     onToggle: action
     onChoose: action
     onOpen: action
@@ -73,25 +81,28 @@ component InboxBody
     onFocusMoved: action
   action focusEntered(event: FocusEvent)
     onFocusMoved(event.target)
+  action focusLeft(event: FocusEvent)
+    onFocusMoved(match event.relatedTarget { case some(id) => id, case none => "" })
   view
-    list id=contentId appearance="none" flex=1 padding="4px 0 24px 0" box-sizing="border-box" min-height=0 -exact-scroll-edge-effect="hard" scroll=onScroll scrollTop=top
-      InboxHeader(banners=(matching ? inbox.banners : []), busy=busy or disconnected, onAction=onChoose, connection=connection, canRetry=canRetry, onRetry=onRetry, disconnected=disconnected, readOnly=matching and inbox.readOnly, wideWeb=wideWeb, readError=readError, mutationError=actionError, receiptError=receiptError, tab=tab)
-      column focusin=focusEntered focusout=onFocusMoved("") -exact-layout-transition=rowLayout(reduced)
-        if not helpShown
-          SavedReplies(reduced=reduced, compact=compact, lines=saved, onOpen=onOpen)
-        if not helpShown and replyOpen and (not matching or goalReply or isReplyDetached)
-          ReplyPane(discardLabel=discardLabel, hint=(goalReply and inbox.statusGoalHint != "" ? inbox.statusGoalHint : "Your reply"), reduced=reduced, goalReply=goalReply, detached=true, submitLabel=(goalReply and inbox.statusSubmitLabel != "" ? inbox.statusSubmitLabel : sendLabel), title=replyTitle, draft=replyText, canSend=canSend, canDiscard=not busy, message=replyMessage, tab=tab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
-        column -exact-layout-transition=rowLayout(reduced)
-          if helpShown
-            HelpPane(info=helpInfo, loading=helpLoading, failed=helpFailed, reduced=reduced, wideWeb=wideWeb)
-          else if not matching or isReadingReplies
-            if readError == ""
-              row gap=8 align-items="center" padding="16px"
-                progress aria-label="Loading Inbox"
-                text "Reading your Inbox…" color="ink.muted"
-          else if tab == "prs"
-            PrPane(visual=visual.prs, reduced=reduced, selected=selectedPr, guarded=prGuarded, onAction=onPrAction, localActive=localActive, prefix=contentId, compact=compact, busy=busy or disconnected or not prFrameReady, sending=isSendingRow, submittedRow=submittedRow, submittedKey=submittedKey, inbox=inbox, onFold=onPrFold)
-          else if tab == "status"
-            StatusPane(isGoalSending=isGoalSending, isBarShown=isGoalBarShown, isBarArriving=isGoalBarArriving, inbox=inbox, prefix=contentId, compact=compact, pending=busy or isGoalSending, reduced=reduced, onAction=onStatus, openAsk=openAsk, optionsShown=optionsShown, guarded=statusGuarded, session=inbox.key, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyOpen=replyOpen, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
-          else
-            InboxRows(sendLabel=sendLabel, discardLabel=discardLabel, replyRow=replyRow, replyOpen=replyOpen, replyTitle=replyTitle, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend, prefix=contentId, compact=compact, localActive=localActive, session=inbox.key, onLocal=onLocal, groups=(tab == "findings" ? visual.finds : visual.asks), reduced=reduced, optionsShown=optionsShown, emptyTitle=(tab == "findings" ? inbox.findsEmptyTitle : inbox.asksEmptyTitle), emptyHint=(tab == "findings" ? inbox.findsEmptyHint : inbox.asksEmptyHint), findings=tab == "findings", waiting=inbox.connectionState == "waiting", selected=selected, submittedRow=submittedRow, submittedKey=submittedKey, isSendingRow=isSendingRow, disconnected=disconnected, pending=busy, onToggle=onToggle, onChoose=onChoose)
+    list id=contentId appearance="none" flex=1 box-sizing="border-box" min-height=0 scroll-timeline="--rows" -exact-scroll-edge-effect="none" scroll-padding-top=scrollFadeTop() scroll-padding-bottom=(keyboardHeight + scrollFadeBottom()) scroll=onScroll scrollend=onScrollEnd wheel=onPersonScroll scrolldragstart=onPersonScroll scrollTop=top
+      column id=`${contentId}-page` padding=`${listStart()}px 0 ${scrollFadeBottom()}px 0` margin-bottom=keyboardHeight
+        InboxHeader(banners=(matching ? inbox.banners : []), busy=busy or disconnected, onAction=onChoose, connection=connection, canRetry=canRetry, onRetry=onRetry, isStopSaid=(matching and inbox.statusSummary != ""), disconnected=disconnected, readOnly=matching and inbox.readOnly, wideWeb=wideWeb, readError=readError, mutationError=actionError, receiptError=receiptError, tab=tab)
+        column focusin=focusEntered focusout=focusLeft -exact-layout-transition=rowLayout(reduced)
+          if not helpShown
+            SavedReplies(reduced=reduced, compact=compact, lines=saved, onOpen=onOpen)
+          if not helpShown and replyOpen and (not matching or goalReply or isReplyDetached)
+            ReplyPane(discardLabel=discardLabel, hint=(goalReply and inbox.statusGoalHint != "" ? inbox.statusGoalHint : "Your reply"), reduced=reduced, goalReply=goalReply, detached=true, submitLabel=(goalReply and inbox.statusSubmitLabel != "" ? inbox.statusSubmitLabel : sendLabel), title=replyTitle, draft=replyText, canSend=canSend, canDiscard=not busy, isListGliding=isListGliding, message=replyMessage, tab=tab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+          column -exact-layout-transition=rowLayout(reduced)
+            if helpShown
+              HelpPane(info=helpInfo, loading=helpLoading, failed=helpFailed, reduced=reduced, wideWeb=wideWeb)
+            else if not matching or isReadingReplies
+              if readError == ""
+                row gap=8 align-items="center" padding="16px"
+                  progress aria-label="Loading Inbox"
+                  text "Reading your Inbox…" color="ink.muted"
+            else if tab == "prs"
+              PrPane(visual=visual.prs, reduced=reduced, selected=selectedPr, guarded=prGuarded, onAction=onPrAction, localActive=localActive, prefix=contentId, compact=compact, busy=busy or disconnected or not prFrameReady, sending=isSendingRow, submittedRow=submittedRow, submittedKey=submittedKey, inbox=inbox, onFold=onPrFold)
+            else if tab == "status"
+              StatusPane(isListGliding=isListGliding, isGoalSending=isGoalSending, isContinueOut=isContinueOut, tintedRows=tintedRows, isBarShown=isGoalBarShown, isBarArriving=isGoalBarArriving, inbox=inbox, prefix=contentId, compact=compact, pending=busy or isGoalSending, reduced=reduced, onAction=onStatus, openAsk=openAsk, panelAsks=panelAsks, optionsShown=optionsShown, guarded=statusGuarded, session=inbox.key, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyOpen=replyOpen, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+            else
+              InboxRows(isListGliding=isListGliding, sendLabel=sendLabel, discardLabel=discardLabel, replyRow=replyRow, replyOpen=replyOpen, replyTitle=replyTitle, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend, prefix=contentId, compact=compact, localActive=localActive, session=inbox.key, onLocal=onLocal, groups=(tab == "findings" ? visual.finds : visual.asks), reduced=reduced, optionsShown=optionsShown, emptyTitle=(tab == "findings" ? inbox.findsEmptyTitle : inbox.asksEmptyTitle), emptyHint=(tab == "findings" ? inbox.findsEmptyHint : inbox.asksEmptyHint), findings=tab == "findings", waiting=inbox.connectionState == "waiting", selected=selected, submittedRow=submittedRow, submittedKey=submittedKey, isSendingRow=isSendingRow, disconnected=disconnected, pending=busy, onToggle=onToggle, onChoose=onChoose)

@@ -19,14 +19,19 @@
 //   - a reset under an if, as in `if (this.settlingNow === own) this.settlingNow = null`, because the test is how a
 //     holder of newer state is left alone
 //   - a reset made in a function that the block calls
-//   - a flag that is cleared after an await with no finally, as in `busy = true; await x; busy = false`
 //   - a callback passed by name, as in .finally(release)
+//
+// It also fails when an async function sets a flag or set (`busy = true`, `seen.add(x)`) before an `await` and resets
+// it (`busy = false`, `busy = null`, `seen.delete(x)`, `seen.clear()`) after that `await` outside a `try ... finally`
+// block or `.finally(...)` callback, because Herdr can stop the task during the await and skip the reset too.
 //
 // Usage: node scripts/check-finally-locks.mjs [folder]
 
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { API, ts } from './structure/ts.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const DEFAULT_FOLDER = join(ROOT, 'herdr', 'src')
@@ -97,7 +102,8 @@ function* sourceFiles(folder) {
 
 const failures = []
 const matchedAllowed = new Set()
-for (const path of sourceFiles(FOLDER)) {
+const files = [...sourceFiles(FOLDER)]
+for (const path of files) {
   const name = relative(FOLDER, path)
   const text = readFileSync(path, 'utf8')
   for (const { line, body } of finallyBodies(text)) {
@@ -112,6 +118,259 @@ for (const path of sourceFiles(FOLDER)) {
         `${relative(ROOT, path)}:${line} resets \`${statement}\` only in a finally block. Herdr skips finally when it stops a task, so the flag stays set. Take a lease from ReadGate (herdr/src/reads.ts) and release it in the finally block.`,
       )
     }
+  }
+}
+
+if (files.length > 0) {
+  const api = new API({ cwd: FOLDER })
+  try {
+    const snapshot = api.updateSnapshot({ openFiles: files })
+    for (const path of files) {
+      const source = snapshot.getDefaultProjectForFile(path)?.program.getSourceFile(path)
+      if (!source) continue
+      const isFn = n =>
+        ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n)
+      const visitFn = node => {
+        const isAsync = node.modifiers?.some(m => m.kind === ts.SyntaxKind.AsyncKeyword)
+        if (isAsync && isFn(node) && node.body && ts.isBlock(node.body)) {
+          const localOnly = new Set()
+          const isFreshLocal = init => {
+            if (!init) return true
+            if (
+              init.kind === ts.SyntaxKind.TrueKeyword ||
+              init.kind === ts.SyntaxKind.FalseKeyword ||
+              init.kind === ts.SyntaxKind.NullKeyword ||
+              init.kind === ts.SyntaxKind.UndefinedKeyword
+            )
+              return true
+            if (ts.isNewExpression(init) && ts.isIdentifier(init.expression))
+              return init.expression.text === 'Set' || init.expression.text === 'Map'
+            return false
+          }
+          const collectLocals = n => {
+            if (n !== node && isFn(n)) return
+            if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && isFreshLocal(n.initializer)) {
+              localOnly.add(n.name.text)
+            }
+            n.forEachChild(collectLocals)
+          }
+          collectLocals(node.body)
+          const inFinally = n => {
+            for (let p = n.parent; p && p !== node.body; p = p.parent) {
+              if (ts.isTryStatement(p) && p.finallyBlock && n.pos >= p.finallyBlock.pos && n.end <= p.finallyBlock.end)
+                return true
+              if (
+                ts.isCallExpression(p) &&
+                ts.isPropertyAccessExpression(p.expression) &&
+                p.expression.name.text === 'finally'
+              )
+                return true
+            }
+            return false
+          }
+          const cloneState = s => {
+            const out = new Map()
+            for (const [k, v] of s) out.set(k, { awaited: v.awaited, base: v.base })
+            return out
+          }
+          const mergeStates = (a, b) => {
+            const out = cloneState(a)
+            for (const [k, v] of b) {
+              const cur = out.get(k)
+              out.set(k, { awaited: cur ? cur.awaited || v.awaited : v.awaited, base: v.base })
+            }
+            return out
+          }
+          const markAllAwaited = s => {
+            for (const v of s.values()) v.awaited = true
+          }
+          const reported = new Set()
+          const reportReset = (base, rhs, pos) => {
+            const key = `${pos}:${base}`
+            if (reported.has(key)) return
+            reported.add(key)
+            const line = source.getLineAndCharacterOfPosition(pos).line + 1
+            const statement = `${base} -> ${rhs}`
+            const name = relative(FOLDER, path)
+            const allowedIndex = ALLOWED.findIndex(a => a.file === name && statement === a.text)
+            if (allowedIndex >= 0) {
+              matchedAllowed.add(allowedIndex)
+              return
+            }
+            failures.push(
+              `${relative(ROOT, path)}:${line} resets \`${base}\` after an await without a finally block or lease. Herdr can stop the task or an error can skip the reset, leaving the flag set. Take a lease from ReadGate (herdr/src/reads.ts) and release it in a finally block.`,
+            )
+          }
+          const analyzeExpr = (n, state) => {
+            if (!n || (n !== node && isFn(n))) return
+            if (ts.isAwaitExpression(n)) {
+              analyzeExpr(n.expression, state)
+              markAllAwaited(state)
+              return
+            }
+            if (ts.isConditionalExpression(n)) {
+              analyzeExpr(n.condition, state)
+              const tState = cloneState(state)
+              const fState = cloneState(state)
+              analyzeExpr(n.whenTrue, tState)
+              analyzeExpr(n.whenFalse, fState)
+              const merged = mergeStates(tState, fState)
+              state.clear()
+              for (const [k, v] of merged) state.set(k, v)
+              return
+            }
+            if (
+              ts.isBinaryExpression(n) &&
+              (n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
+                n.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
+                n.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)
+            ) {
+              analyzeExpr(n.left, state)
+              const rState = cloneState(state)
+              analyzeExpr(n.right, rState)
+              const merged = mergeStates(state, rState)
+              state.clear()
+              for (const [k, v] of merged) state.set(k, v)
+              return
+            }
+            if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+              analyzeExpr(n.right, state)
+              const lhs = n.left.getText(source)
+              const rhs = n.right.getText(source)
+              if (rhs === 'true' && !/^(?:let|const)/.test(lhs) && !localOnly.has(lhs)) {
+                state.set(lhs, { awaited: false, base: lhs })
+              } else if ((rhs === 'false' || rhs === 'null') && !inFinally(n) && !localOnly.has(lhs)) {
+                if (state.get(lhs)?.awaited) reportReset(lhs, rhs, n.pos)
+                state.delete(lhs)
+              }
+              return
+            }
+            if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
+              analyzeExpr(n.expression.expression, state)
+              for (const arg of n.arguments) analyzeExpr(arg, state)
+              const obj = n.expression.expression.getText(source)
+              const method = n.expression.name.text
+              if (method === 'add' && !localOnly.has(obj)) {
+                const argKey = n.arguments[0]?.getText(source) ?? ''
+                state.set(`${obj}#${argKey}`, { awaited: false, base: obj })
+              } else if (method === 'delete' && !inFinally(n) && !localOnly.has(obj)) {
+                const argKey = n.arguments[0]?.getText(source) ?? ''
+                const key = `${obj}#${argKey}`
+                if (state.get(key)?.awaited) reportReset(obj, 'delete()', n.pos)
+                state.delete(key)
+              } else if (method === 'clear' && !inFinally(n) && !localOnly.has(obj)) {
+                let hadAwaited = false
+                for (const [k, v] of [...state.entries()]) {
+                  if (v.base === obj) {
+                    if (v.awaited) hadAwaited = true
+                    state.delete(k)
+                  }
+                }
+                if (hadAwaited) reportReset(obj, 'clear()', n.pos)
+              }
+              return
+            }
+            n.forEachChild(child => analyzeExpr(child, state))
+          }
+          const analyzeBlock = (stmts, state) => {
+            let live = cloneState(state)
+            for (const stmt of stmts) {
+              const next = analyzeStmt(stmt, live)
+              if (next === null) return null
+              live = next
+            }
+            return live
+          }
+          const analyzeStmt = (stmt, state) => {
+            if (ts.isReturnStatement(stmt)) {
+              if (stmt.expression) analyzeExpr(stmt.expression, state)
+              return null
+            }
+            if (ts.isThrowStatement(stmt)) {
+              if (stmt.expression) analyzeExpr(stmt.expression, state)
+              return null
+            }
+            if (ts.isBlock(stmt)) return analyzeBlock(stmt.statements, state)
+            if (ts.isExpressionStatement(stmt)) {
+              analyzeExpr(stmt.expression, state)
+              return state
+            }
+            if (ts.isVariableStatement(stmt)) {
+              for (const d of stmt.declarationList.declarations) if (d.initializer) analyzeExpr(d.initializer, state)
+              return state
+            }
+            if (ts.isIfStatement(stmt)) {
+              analyzeExpr(stmt.expression, state)
+              const thenOut = analyzeStmt(stmt.thenStatement, cloneState(state))
+              const elseOut = stmt.elseStatement
+                ? analyzeStmt(stmt.elseStatement, cloneState(state))
+                : cloneState(state)
+              if (thenOut && elseOut) return mergeStates(thenOut, elseOut)
+              return thenOut ?? elseOut
+            }
+            if (ts.isTryStatement(stmt)) {
+              const tryOut = analyzeBlock(stmt.tryBlock.statements, state)
+              let merged = tryOut
+              if (stmt.catchClause) {
+                const catchIn = tryOut ? mergeStates(state, tryOut) : cloneState(state)
+                const catchOut = analyzeBlock(stmt.catchClause.block.statements, catchIn)
+                if (catchOut) merged = merged ? mergeStates(merged, catchOut) : catchOut
+              }
+              if (stmt.finallyBlock) {
+                const finIn = merged ? mergeStates(state, merged) : cloneState(state)
+                analyzeBlock(stmt.finallyBlock.statements, finIn)
+              }
+              return merged
+            }
+            if (
+              ts.isForStatement(stmt) ||
+              ts.isForOfStatement(stmt) ||
+              ts.isForInStatement(stmt) ||
+              ts.isWhileStatement(stmt)
+            ) {
+              if (ts.isForStatement(stmt)) {
+                if (stmt.initializer) {
+                  if (ts.isVariableDeclarationList(stmt.initializer)) {
+                    for (const d of stmt.initializer.declarations) if (d.initializer) analyzeExpr(d.initializer, state)
+                  } else analyzeExpr(stmt.initializer, state)
+                }
+                if (stmt.condition) analyzeExpr(stmt.condition, state)
+              } else analyzeExpr(stmt.expression, state)
+              const pass1 = analyzeStmt(stmt.statement, cloneState(state))
+              const loopIn = pass1 ? mergeStates(state, pass1) : cloneState(state)
+              const pass2 = analyzeStmt(stmt.statement, cloneState(loopIn))
+              return pass2 ? mergeStates(state, pass2) : cloneState(state)
+            }
+            if (ts.isDoStatement(stmt)) {
+              const pass1 = analyzeStmt(stmt.statement, cloneState(state))
+              if (pass1) analyzeExpr(stmt.expression, pass1)
+              const loopIn = pass1 ? mergeStates(state, pass1) : cloneState(state)
+              return analyzeStmt(stmt.statement, loopIn)
+            }
+            if (ts.isSwitchStatement(stmt)) {
+              analyzeExpr(stmt.expression, state)
+              let merged = null
+              let hasDefault = false
+              for (const clause of stmt.caseBlock.clauses) {
+                if (ts.isDefaultClause(clause)) hasDefault = true
+                else analyzeExpr(clause.expression, state)
+                const out = analyzeBlock(clause.statements, state)
+                if (out) merged = merged ? mergeStates(merged, out) : out
+              }
+              if (!hasDefault) merged = merged ? mergeStates(merged, state) : cloneState(state)
+              return merged
+            }
+            stmt.forEachChild(child => analyzeExpr(child, state))
+            return state
+          }
+          analyzeBlock(node.body.statements, new Map())
+        }
+        node.forEachChild(visitFn)
+      }
+      visitFn(source)
+    }
+  } finally {
+    api.close()
   }
 }
 

@@ -1,3 +1,4 @@
+import { listEdges, type ListEdges } from '../../core/view/scroll-fades'
 import type { ShownTab } from '../../core/view/tabs'
 import { div } from 'gpui-kit'
 import type { Context, Element, Entity } from 'gpui-kit'
@@ -20,26 +21,14 @@ const LIST_ID = 'inbox-list'
 /** The room at the list's right edge that a press on its scroll bar falls in. gpui-kit does not say how wide the bar is. */
 const BAR_LANE = 16
 
-/** Whether rows sit above the list's window and below it, so the fade at that edge shows. */
-type ListEdges = { isAbove: boolean; isBelow: boolean }
-
 /** How far a list was scrolled when last read, and the height of its window, which is 0 before its first layout. */
 type ListRead = { y: number; height: number }
 
 /** A list's edges before its first read. A fade drawn at an end lies over the list's empty space there, so it cannot be seen. */
 const UNREAD_EDGES: ListEdges = { isAbove: true, isBelow: true }
 
-/** How near an end the list still counts as at it. gpui-kit's own test for the end allows 1 px. */
-const END_SLACK = 1
-
-function edgesOf(scroll: ScrollHandle): ListEdges {
-  const y = scroll.offset().y
-
-  return {
-    isAbove: y > END_SLACK,
-    isBelow: y + scroll.viewport_size().height < scroll.content_size().height - END_SLACK,
-  }
-}
+const edgesOf = (scroll: ScrollHandle): ListEdges =>
+  listEdges(scroll.offset().y, scroll.viewport_size().height, scroll.content_size().height)
 
 const EDGES = 'list edges'
 const EDGE_READ_LEASE_MS = 1_000

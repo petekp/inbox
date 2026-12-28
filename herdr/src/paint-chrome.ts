@@ -7,7 +7,7 @@ import type { BannerTone } from '../../core/view/tones'
 import { fitTabs, tabName } from '../../core/view/tabs'
 import { OPEN_HERE_COMMAND } from '../../core/view/degraded'
 import { BANNER_PAD_Y_PT, CARD_BORDER_PT, CARD_PAD_X_PT, FILL_PAD_X_PT } from '../../core/view/layout'
-import { ENTER_FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
+import { SCROLL_FADE_MS, SCROLL_FADE_PT } from '../../core/view/scroll-fades'
 import type { Tone } from './blocks'
 import { isOnCards } from './paint-frame'
 import { fadeEl } from './paint-parts'
@@ -18,7 +18,6 @@ import {
   BUTTON_H,
   CONTROL_GAP,
   EDGE,
-  END_SPACE,
   FILL_INSET,
   INSET,
   SMALL_GAP,
@@ -200,13 +199,13 @@ export function scrollFadeEl(p: Paint, edge: 'top' | 'bottom', isShown: boolean)
   const isTop = edge === 'top'
   const fade = Background.linear_gradient(isTop ? 180 : 0, tint(p.t.background, 1), tint(p.t.background, 0))
   const name = SCROLL_FADES[edge]
-  const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS }
+  const glide = { duration: isShown ? SCROLL_FADE_MS.enter : SCROLL_FADE_MS.leave }
   const path = window.paint_path(FILL, fade).id(name)
 
   return fadeEl(path, name, isShown ? 1 : 0, glide, p)
     .absolute()
     .left(0)
     .right(0)
-    .when(isTop, e => e.top(0).h(EDGE))
-    .when(!isTop, e => e.bottom(0).h(END_SPACE))
+    .when(isTop, e => e.top(0).h(SCROLL_FADE_PT.top))
+    .when(!isTop, e => e.bottom(0).h(SCROLL_FADE_PT.bottom))
 }

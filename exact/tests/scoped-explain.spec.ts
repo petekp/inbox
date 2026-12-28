@@ -193,7 +193,6 @@ test('Exact multi-session Status keeps inline asks and findCoordinatorRoots excl
   const coordStatus = multi.view.statusRows.find(r => r.id === `scoped-node ${coord.sessionKey}`)
   if (!coordStatus) throw new Error('Missing coordStatus')
   expect(coordStatus.hasChildren).toBe(true)
-  expect(coordStatus.foldCount).toBe(2)
   expect(multi.view.statusRows.find(r => r.kind === 'ask')?.ask).toBe(multi.view.asks[0]?.id)
 
   const soloNoDel = { ...coord, sessionId: 'solo', sessionKey: sessionKeyOf('herdr', 'local', 'solo') }
@@ -201,7 +200,6 @@ test('Exact multi-session Status keeps inline asks and findCoordinatorRoots excl
   const soloNode = soloMulti.view.statusRows.find(r => r.id === `scoped-node ${soloNoDel.sessionKey}`)
   if (!soloNode) throw new Error('Missing soloNode')
   expect(soloNode.hasChildren).toBe(true)
-  expect(soloNode.foldCount).toBe(1)
 
   const single = projectScopedSnapshot({
     scopeId: coord.sessionKey,

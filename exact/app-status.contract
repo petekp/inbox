@@ -1,5 +1,8 @@
-use CollapseEntry, StatusAction, Place, Draft, draftFor, sessionPath from "./model.contract"
+use idsKey, StatusAction, StatusLine, Place, Draft, draftFor, replyFieldId, sessionPath from "./model.contract"
 use isSecondPress from "./app-collapse.contract"
+use rowLayoutLasts, scrollFadeBottom, scrollFadeTop, tintLasts from "./motion.contract"
+
+fn changeKey(session: string, line: StatusLine): string = `${session} ${line.id}:${line.changedAt}`
 
 members App
   state statusAsk = ""
@@ -12,12 +15,19 @@ members App
   derive statusOpenAsk = statusSelected == statusClosedAsk ? "" : statusSelected
   state statusGuardedAsk = ""
   state statusGuardUntil = 0
+  state statusLeavingAsk = ""
+  derive statusPanelAsks = [statusOpenAsk, statusGuardedAsk, statusLeavingAsk]
+  task dropStatusPanel when statusLeavingAsk != "" key=statusLeavingAsk
+    after(1000, dropStatusPanel)
+  action dropStatusPanel
+    statusLeavingAsk = ""
   derive statusGuarded = statusOpenAsk != statusGuardedAsk or statusGuardUntil > 0
   task guardStatusAsk when statusOpenAsk != statusGuardedAsk key=statusOpenAsk
     after(1, guardStatusAsk)
   task releaseStatusGuard when statusGuardUntil > 0 key=`${statusGuardUntil}`
-    every(50, releaseStatusGuard)
+    every(200, releaseStatusGuard)
   action guardStatusAsk
+    statusLeavingAsk = statusGuardedAsk
     statusGuardedAsk = statusOpenAsk
     statusGuardUntil = statusOpenAsk == "" ? 0 : time.epochAtZero + performanceNow() + keyMap.pressGuardMs
   action releaseStatusGuard
@@ -28,6 +38,11 @@ members App
     statusAsk = id
     statusAskOrder = statusAskIds
     statusClosedAsk = ""
+    match first(statusAskRows.filter(s => s.ask == id))
+      case some(line)
+        revealOpened("status", line.id)
+      case none
+        revealId = ""
   action toggleStatusAsk(id: string)
     if statusOpenAsk == id
       interaction = interaction + 1
@@ -38,20 +53,83 @@ members App
         navigationRevision = navigationRevision + 1
     else
       selectStatusAsk(id)
+  state startedTints: string[] = []
+  state tintingChanges: string[] = []
+  state tintEndsAt = 0
+  derive isTintDrawn = isStatusDrawn and matchingInbox and not drawsAtRest
+  derive changedLines = isTintDrawn ? inbox.statusRows.filter(s => s.changedAt > 0) : []
+  derive newChanges = changedLines.map(s => changeKey(selectedSession, s)).filter(key => not startedTints.includes(key))
+  derive tintedRows = changedLines.filter(s => tintingChanges.concat(newChanges).includes(changeKey(selectedSession, s))).map(s => s.id)
+  task startTints when newChanges.length > 0 key=idsKey(newChanges)
+    after(1, startTints)
+  action startTints
+    tintingChanges = tintingChanges.concat(newChanges)
+    tintEndsAt = performanceNow() + tintLasts()
+    startedTints = startedTints.concat(newChanges)
+  task tintsEnd when tintingChanges.length > 0
+    every(500, endTints)
+  task tintsLeft when tintingChanges.length > 0 and not isTintDrawn
+    after(1, dropTints)
+  action endTints
+    if performanceNow() >= tintEndsAt
+      dropTints()
+  action dropTints
+    tintingChanges = []
   state revealId = ""
   state revealTab = ""
   state revealSession = ""
-  derive revealableIds = revealTab == "prs" ? inbox.prLines.map(r => r.id) : revealTab == "findings" ? inbox.findings.map(r => r.id) : inbox.asks.map(r => r.id)
+  state revealAt = 0
+  derive revealableIds = revealTab == "status" ? inbox.statusRows.map(s => s.id) : revealTab == "prs" ? inbox.prLines.map(r => r.id) : revealTab == "findings" ? inbox.findings.map(r => r.id) : inbox.asks.map(r => r.id)
   task revealRow when revealId != "" and selectedSession == revealSession and nav.tab == revealTab and matchingInbox
     every(50, revealStatusRow)
   task abandonReveal when revealId != "" and (selectedSession != revealSession or nav.tab != revealTab or (matchingInbox and not revealableIds.includes(revealId)))
     after(1, abandonReveal)
   action abandonReveal
     revealId = ""
-  action revealStatusRow
-    let target = `content-${top(nav).id}-${revealTab == "prs" ? "pr" : "row"}-${revealId}`
-    if scrollOwner == `${selectedSession}:${revealTab}:${top(nav).id}` and not frame(target).unavailable and not frame(target).provisional
+  // An answer moves under the pointer while the list scrolls to its row, so the answers wait for the scroll's end.
+  state isListGliding = false
+  task listGlided when isListGliding
+    after(100, endListGlide, wait=scrollend, max=1000)
+  action endListGlide
+    isListGliding = false
+  derive revealedRow = revealTab == "status" ? match first(inbox.statusRows.filter(s => s.id == revealId)) { case some(line) => line.ask, case none => "" } : revealId
+  derive isRevealedReplyFocused = isReplyFocused and isReplyRowOpen and activeDraft.row == revealedRow
+  action bringIntoView(target: string, glides: bool)
+    let list = frame(`content-${top(nav).id}`)
+    let clear = frame(`clear-${top(nav).id}`)
+    let rows = frame(`content-${top(nav).id}-page`)
+    let part = frame(target)
+    let start = max(list.y, clear.y)
+    let end = min(list.y + list.height, clear.y + clear.height) - keyboardSpace
+    let above = start + scrollFadeTop() - part.y
+    let below = part.y + part.height - (end - scrollFadeBottom())
+    let isTaller = part.height > end - start - scrollFadeTop() - scrollFadeBottom()
+    let movesDown = above > 1 and start - rows.y > 1
+    let movesUp = (isTaller ? -above > 1 : above <= 1 and below > 1) and rows.y + rows.height - end > 1
+    isListGliding = glides and (movesDown or movesUp)
+    if isTaller and glides
+      scrollIntoView(target, block="start", behavior="smooth")
+    else if isTaller
+      scrollIntoView(target, block="start")
+    else if glides
+      scrollIntoView(target, block="nearest", behavior="smooth")
+    else
       scrollIntoView(target, block="nearest")
+  // The person's own scroll says what they want to see, so no reveal that still waits runs after it.
+  action dropReveal
+    if revealId != "" or isReplyUnseen
+      revealId = ""
+      isReplyUnseen = false
+  // A row's place reads right only once the rows above it have stopped moving.
+  action revealOpened(tab: string, id: string)
+    revealId = id
+    revealTab = tab
+    revealSession = selectedSession
+    revealAt = drawsAtRest ? 0 : performanceNow() + rowLayoutLasts()
+  action revealStatusRow
+    let target = `content-${top(nav).id}-${revealTab == "prs" ? "pr" : revealTab == "status" ? "status" : "row"}-${revealId}`
+    if performanceNow() >= revealAt and scrollOwner == `${selectedSession}:${revealTab}:${top(nav).id}` and not frame(target).unavailable and not frame(target).provisional
+      bringIntoView(isRevealedReplyFocused ? replyPane : target, revealAt > 0)
       revealId = ""
   action statusAction(item: StatusAction)
     if item.action == "type-goal" and not item.disabled and not draftsLoaded
@@ -66,23 +144,18 @@ members App
       replyId = id
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=id)])
       navigationRevision = navigationRevision + 1
+      focus(replyFieldId(true, nav.tab))
     else if not disconnected and not inbox.readOnly and not item.disabled and item.key != ""
       choose(item.key, false, item.action == "press" ? item.target : "goal", item.action == "press" ? item.label : "Goal")
     else if item.action == "toggle-fold"
       toggleFold(item.target)
-    else if item.action == "toggle-collapse"
-      let isClosing = not effectiveCollapsed.includes(item.target) and item.collapse != ""
-      let ids = effectiveCollapsed.filter(id => id != item.target)
-      let records = activePlace.collapses.filter(entry => entry.id != item.target)
-      places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, collapsed=isClosing ? ids.concat([item.target]) : ids, collapses=isClosing ? records.concat([CollapseEntry(id=item.target, value=item.collapse)]) : records)])
-      navigationRevision = navigationRevision + 1
     else if item.action == "show-row"
-      places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=item.tab, asksExpanded=item.tab == "asks" ? item.target : activePlace.asksExpanded, findsExpanded=item.tab == "findings" ? item.target : activePlace.findsExpanded, prsExpanded=item.tab == "prs" ? item.target : activePlace.prsExpanded, collapsed=activePlace.collapsed.filter(id => id != item.target))])
+      keepPlace(places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=item.tab, asksExpanded=item.tab == "asks" ? item.target : activePlace.asksExpanded, findsExpanded=item.tab == "findings" ? item.target : activePlace.findsExpanded, prsExpanded=item.tab == "prs" ? item.target : activePlace.prsExpanded, collapsed=activePlace.collapsed.filter(id => id != item.target))]))
       revealId = item.target
       revealTab = item.tab
       revealSession = selectedSession
+      revealAt = 0
       nav = open(nav, sessionPath(item.tab, selectedSession))
-      navigationRevision = navigationRevision + 1
     else if item.action == "toggle-ask"
       toggleStatusAsk(item.target)
     else if item.action == "select-session" and item.target != ""
@@ -90,14 +163,14 @@ members App
   action statusPressed(item: StatusAction, event: MouseEvent)
     let at = performanceNow()
     let repeated = isSecondPress(at, event.clientX, event.clientY, rowPressAt, rowPressX, rowPressY)
-    let isFold = item.action == "toggle-fold" or item.action == "toggle-collapse"
+    let isFold = item.action == "toggle-fold"
     let isRow = isFold or item.action == "toggle-ask"
     rowPressAt = at
     rowPressX = event.clientX
     rowPressY = event.clientY
     if not (repeated and isRow)
       if event.altKey and isFold
-        let open = item.action == "toggle-fold" ? activePlace.folds.includes(item.target) : not effectiveCollapsed.includes(item.target)
+        let open = inbox.statusSince.fold == item.target ? inbox.statusSince.isOpen : activePlace.folds.includes(item.target)
         foldAll(open ? "close" : "open")
       else
         statusAction(item)

@@ -17,7 +17,6 @@ import {
   startTyping,
   stepCursor,
   toggleHelp,
-  toggleParent,
   unlessGuarded,
 } from './mod-pane-input'
 import { showTab } from './mod-pane-open'
@@ -28,7 +27,7 @@ import { resume } from './mod-turns'
 import { lookOf } from '../pane/palettes'
 import type { PaneHandlers } from '../pane/pane-context'
 import { fieldKey, focusKeys, type KeyAction, pressedBy, type PressVia } from '../pane/pane-keys'
-import { DESKTOP_OFFSET_ROUNDING } from '../pane/pane-sizes'
+import { DESKTOP_OFFSET_ROUNDING, DOCKED_TAB_ROWS, INLINE_TAB_ROWS, REST_COUNT_ROWS } from '../pane/pane-sizes'
 import { noteStatusDrawn } from '../pane/pane-status-shown'
 import { desktopSpaceLines } from '../pane/pane-status-tops'
 import { isPrPress, pressRowId, type PrPress } from '../../core/view/pr-press'
@@ -82,7 +81,6 @@ export function paneHandlers(m: Mod, surface: RenderSurface): PaneHandlers {
       ),
     pressTitle: id => pressTitle(m, id),
     showTab: tab => showTab(m, tab),
-    toggleParent: id => toggleParent(m, id),
     closeField: id => closeField(m, id),
     editDraft: (id, text) => sendEvent({ type: 'edit-draft', id, text }),
     toggleHelp: () => toggleHelp(m),
@@ -151,6 +149,8 @@ export function paneViewKeys(
 export function noteStatusTop(p: {
   look: Look
   hasRail: boolean
+  /** The tabs stay in place, and `scroll.offset` counts the rows under them alone. */
+  areTabsFixed: boolean
   isTabRowFit: boolean
   isInline: boolean
   desktopTabLines: number | null
@@ -164,14 +164,16 @@ export function noteStatusTop(p: {
   const { look, hasRail, blankLine } = p
   // The lines above the Status: the tabs, unless the rail draws them beside it, and the space under them, which
   // desktop counts in half lines.
-  const terminalTabLines = hasRail ? 0 : p.isTabRowFit ? (p.isInline ? 1 : 3) : null
+  const terminalTabLines = hasRail ? 0 : p.isTabRowFit ? (p.isInline ? INLINE_TAB_ROWS : DOCKED_TAB_ROWS) : null
   const tabLines = look === 'desktop' ? (hasRail ? null : p.desktopTabLines) : terminalTabLines
   const isChromeKnown = tabLines !== null && !p.hasStatusBlock && !p.showsDemoNotices
   const spaceLines = hasRail ? 0 : look === 'desktop' ? desktopSpaceLines(blankLine) : blankLine
-  const top = isChromeKnown ? tabLines + spaceLines : null
+  const top = isChromeKnown ? (p.areTabsFixed ? 0 : tabLines) + spaceLines : null
+  const rowsAbove = p.areTabsFixed ? (tabLines ?? 0) + REST_COUNT_ROWS : 0
+  const scroll = { ...p.scroll, bodyRows: p.scroll.bodyRows - rowsAbove }
   const rounding = look === 'desktop' ? DESKTOP_OFFSET_ROUNDING : 0
   const pageTop = top === null ? null : { least: top - rounding, most: top + rounding }
-  noteStatusDrawn({ pageTop, tops: p.tops, scroll: p.scroll, now: p.now, isUnplacedShown: look === 'terminal' })
+  noteStatusDrawn({ pageTop, tops: p.tops, scroll, now: p.now, isUnplacedShown: look === 'terminal' })
 }
 
 /** On desktop, moves the focus to the hint once the focused key is gone from `tree`, or once a field opened. */

@@ -17,6 +17,7 @@ import {
   type SummaryPr,
   type TreeNode,
 } from '../domain/session-tree'
+import { withToolInWords } from '../domain/claude-tool-words'
 import { consolidateDegraded, type DegradedSource, type ScopedDegradedSource } from './degraded'
 import { settledAsk, settledFinding, type SettledRow } from './scoped-settled'
 
@@ -36,8 +37,12 @@ export type ScopedAskRow = {
   lineage: readonly string[]
   lineageKeys?: readonly SessionKey[]
   host: string
-  /** The session's agent, named only on a page whose sessions run more than one agent. */
+  /**
+   * The session's agent, named only on a page whose sessions run more than one agent. Null for a permission,
+   * whose title names it.
+   */
   shownAgent: string | null
+  /** The session's goal, or null for a permission, whose title says what it is for. */
   goal: string | null
   tier: AskUrgencyTier
   ask: SummaryAsk
@@ -229,9 +234,13 @@ export function buildScopedView(
     }
   >()
 
+  const inWords = (s: SessionSummary, ask: SummaryAsk): SummaryAsk =>
+    ask.kind === 'permission' ? { ...ask, title: withToolInWords(ask.title, agentName(s.agent) ?? 'the agent') } : ask
+
   const toScopedAsk = (s: SessionSummary, ask: SummaryAsk): ScopedAskRow => {
     const lin = lineages.get(s.sessionKey)
     const lineage = lin?.names ?? []
+    const isPermission = ask.kind === 'permission'
     return {
       key: scopedRowKey(s.sessionKey, ask.id),
       sessionKey: s.sessionKey,
@@ -241,10 +250,10 @@ export function buildScopedView(
       lineage,
       lineageKeys: lin?.keys ?? [],
       host: s.host,
-      shownAgent: shownAgent(s.agent),
-      goal: s.goal,
+      shownAgent: isPermission ? null : shownAgent(s.agent),
+      goal: isPermission ? null : s.goal,
       tier: askUrgencyTier(ask),
-      ask,
+      ask: inWords(s, ask),
       canFocus: s.capabilities.canFocus,
       autoExpand: false,
       remoteActions: s.capabilities.remoteActions,

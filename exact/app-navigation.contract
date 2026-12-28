@@ -1,4 +1,4 @@
-use Place, placeFor, sessionName, sessionPath, sessionTab, settledRows, draftFor, CollapseEntry from "./model.contract"
+use Place, placeFor, sessionName, sessionPath, sessionTab, settledRows, hasOpenRow, draftFor, replyFieldId, CollapseEntry from "./model.contract"
 
 members App
   action restoreListLayout
@@ -50,28 +50,38 @@ members App
     scrollOwner = ""
     restoreRevision = restoreRevision + 1
     navigationRevision = navigationRevision + 1
-  action listScrolled(rail: bool, x: number, y: number)
-    if listReady and navigationLoaded and current(directory) and rail == wideWeb and (rail or inSessions)
-      listTop = max(0, y)
+  derive isListReady = listReady and navigationLoaded and current(directory) and (wideWeb or inSessions)
+  action keepListPlace
+    if isListReady
+      measureList()
       navigationRevision = navigationRevision + 1
+  action measureList
+    let port = frame(wideWeb ? "rail-list" : "sessions-list")
+    let content = frame(wideWeb ? "rail-list-page" : "sessions-list-page")
+    let isMeasured = not port.unavailable and not port.provisional and not content.unavailable and not content.provisional
+    if isMeasured and isListReady
+      listTop = max(0, port.y - content.y)
   action searchSessions(value: string)
     search = value
     listTop = 0
     listRestore = 0
     navigationRevision = navigationRevision + 1
   action openSessions
+    keepPlace(places)
     helpShown = false
     revealId = ""
     listRestore = listTop
     scrollOwner = ""
     restoreRevision = restoreRevision + 1
     pickingSession = true
-    navigationRevision = navigationRevision + 1
   action closeSessions
+    measureList()
     pickingSession = false
     navigationRevision = navigationRevision + 1
   action toggleSessions
+    keepPlace(places)
     if inSessions
+      measureList()
       pickingSession = false
     else
       helpShown = false
@@ -80,20 +90,19 @@ members App
       scrollOwner = ""
       restoreRevision = restoreRevision + 1
       pickingSession = true
-    navigationRevision = navigationRevision + 1
   action pick(tab: string)
+    measureList()
     helpShown = false
     revealId = ""
-    listRestore = listTop
-    scrollOwner = ""
     restoreRevision = restoreRevision + 1
-    if tab == "sessions" or selectedSession == ""
+    if selectedSession == ""
+      keepPlace(places)
       pickingSession = true
     else
       pickingSession = false
-      places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=tab)])
+      keepPlace(places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=tab)]))
       nav = replace(select(nav, tab), sessionPath(tab, selectedSession))
-    navigationRevision = navigationRevision + 1
+    scrollOwner = ""
   action toggle(id: string, captured: string)
     foldError = ""
     interaction = interaction + 1
@@ -101,6 +110,8 @@ members App
     let canKeep = isClosing and captured != ""
     let value = isClosing and not canKeep ? "closed" : id
     let collapsed = canKeep ? effectiveCollapsed.filter(x => x != id).concat([id]) : effectiveCollapsed.filter(x => x != id)
+    if not isClosing
+      revealOpened(nav.tab, id)
     let records = activePlace.collapses.filter(entry => entry.id != id)
     let kept = canKeep ? records.concat([CollapseEntry(id=id, value=captured)]) : records
     let nextReply = isClosing and activeDraft.row == id ? "" : replyId
@@ -113,18 +124,18 @@ members App
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, folds=activePlace.folds.includes(id) ? activePlace.folds.filter(x => x != id) : activePlace.folds.concat([id]))])
     navigationRevision = navigationRevision + 1
   action selectSession(id: string)
+    measureList()
     helpShown = false
     revealId = ""
     pickingSession = false
     let kept = placeFor(places, id)
     let nextTab = sessionTab(kept.tab)
-    places = places.filter(p => p.id != id).concat([Place(kept, tab=nextTab, name=sessionName(directory.entries, id))])
+    keepPlace(places.filter(p => p.id != id).concat([Place(kept, tab=nextTab, name=sessionName(directory.entries, id))]))
     selectedSession = id
     scrollOwner = ""
     restoreRevision = restoreRevision + 1
     replyId = kept.reply
     nav = replace(select(nav, nextTab), sessionPath(nextTab, id))
-    navigationRevision = navigationRevision + 1
   action showRailSelection
     pickingSession = false
     let nextTab = sessionTab(activePlace.tab)
@@ -139,15 +150,37 @@ members App
     replyId = id
     isReplyJustOpened = true
     apartReply = matchingInbox and settledRows(inbox).includes(saved.row) ? id : ""
-    places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=tab, reply=id, collapsed=activePlace.collapsed.filter(x => x != saved.row), asksExpanded=tab == "asks" ? saved.row : activePlace.asksExpanded, findsExpanded=tab == "findings" ? saved.row : activePlace.findsExpanded)])
+    keepPlace(places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=tab, reply=id, collapsed=activePlace.collapsed.filter(x => x != saved.row), asksExpanded=tab == "asks" ? saved.row : activePlace.asksExpanded, findsExpanded=tab == "findings" ? saved.row : activePlace.findsExpanded)]))
     nav = open(nav, sessionPath(tab, selectedSession))
-    navigationRevision = navigationRevision + 1
+    let isApart = saved.row == "goal" or not matchingInbox or not hasOpenRow(inbox, saved.row)
+    focus(replyFieldId(isApart, tab))
   action restoreScroll
-    restoredTop = nav.tab == "status" ? activePlace.statusTop : nav.tab == "findings" ? activePlace.findsTop : nav.tab == "prs" ? activePlace.prsTop : activePlace.asksTop
+    let place = nav.tab == "status" ? activePlace.statusTop : nav.tab == "findings" ? activePlace.findsTop : nav.tab == "prs" ? activePlace.prsTop : activePlace.asksTop
+    restoredTop = place
+    nativeTop = place
     scrollOwner = `${selectedSession}:${nav.tab}:${top(nav).id}`
-  action scrolled(routeId: number, tab: string, x: number, y: number)
+  // Where the page is in the iPhone app. Its frames count the space under the floating header, and the scroll event does not.
+  // No view reads it, so writing it on each step of a scroll redraws nothing.
+  state nativeTop = 0
+  action scrolled(routeId: number, x: number, y: number)
+    if page.navigationType == "" and top(nav).id == routeId
+      nativeTop = max(0, y)
+    if not recentInput and top(nav).id == routeId
+      interaction = interaction + 1
+  // Runs when a scroll ends, not on each step of it: every step's write would redraw the whole page.
+  action scrollEnded
     interaction = interaction + 1
-    statusSample = ""
-    if matchingInbox and nav.tab == tab and scrollOwner == `${selectedSession}:${tab}:${routeId}` and top(nav).id == routeId
-      places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, asksTop=tab == "asks" ? max(0, y) : activePlace.asksTop, findsTop=tab == "findings" ? max(0, y) : activePlace.findsTop, statusTop=tab == "status" ? max(0, y) : activePlace.statusTop, prsTop=tab == "prs" ? max(0, y) : activePlace.prsTop)])
-      navigationRevision = navigationRevision + 1
+    keepPlace(places)
+  // Saves these places with the page's own place measured now. One write, since a later write in the same action would undo it.
+  action keepPlace(next: Place[])
+    let port = frame(`content-${top(nav).id}`)
+    let content = frame(`content-${top(nav).id}-page`)
+    let isMeasured = not port.unavailable and not port.provisional and not content.unavailable and not content.provisional
+    let isShown = matchingInbox and scrollOwner == `${selectedSession}:${nav.tab}:${top(nav).id}`
+    if isMeasured and isShown
+      let shown = placeFor(next, selectedSession)
+      let at = page.navigationType == "" ? nativeTop : max(0, port.y - content.y)
+      places = next.filter(p => p.id != selectedSession).concat([Place(shown, asksTop=nav.tab == "asks" ? at : shown.asksTop, findsTop=nav.tab == "findings" ? at : shown.findsTop, statusTop=nav.tab == "status" ? at : shown.statusTop, prsTop=nav.tab == "prs" ? at : shown.prsTop)])
+    else
+      places = next
+    navigationRevision = navigationRevision + 1

@@ -1,24 +1,21 @@
-import { shownMilestones } from './status-folds'
 import { listWaits } from './action-plan'
 import { openPrViews } from './pr-views'
 import { prRowWaits } from './pr-rows'
 import type { SessionView } from './session-view'
-import type { StatusRow } from './status-page'
+import { stepsFolds } from './steps-rows'
 import type { ShownTab } from './tabs'
 
 /** Every fold a tab draws, by kind of fold. */
 type TabFolds = {
-  /** The Status's work folds, by id. */
+  /** The Status's fold lines, by id. */
   statusFolds: string[]
-  /** The Status parents that fold their rows behind their name, by id. */
-  parents: string[]
-  /** The ones of `parents` inside a work fold, which show only while that fold is open. */
-  parentsInWorkFolds?: string[]
+  /** The Status's folds that show open until a press, by id. Once pressed shut, `statusUnfolded` names them. */
+  openAtFirst?: string[]
   /** The rows a person can collapse, by id. */
   rows: string[]
 }
 
-/** Which folds the person has open. A row or parent is open unless `collapsed` names it. */
+/** Which folds the person has open. A row is open unless `collapsed` names it. */
 type FoldState = {
   statusUnfolded: readonly string[]
   collapsed: readonly string[]
@@ -30,26 +27,18 @@ type FoldAllChange = {
   collapses: { id: string; isCollapsed: boolean }[]
 }
 
-const statusFoldsOf = (view: SessionView): Omit<TabFolds, 'rows'> => {
-  const page = view.statusPage
-  const milestones = shownMilestones(page.goal)
-  const rows = [...milestones.flatMap(m => m.rows), ...page.rows]
-  const workFolds = rows.filter(r => r.kind === 'work-fold')
-  const parentsIn = (list: readonly StatusRow[]) =>
-    list.filter(r => r.kind === 'subject' && r.foldCount > 0).map(r => r.id)
-  const inWorkFolds = parentsIn(workFolds.flatMap(f => f.rows))
-  const parentIds = [...milestones.filter(m => m.foldCount > 0).map(m => m.id), ...parentsIn(rows), ...inWorkFolds]
+const statusFoldsOf = ({ steps }: SessionView): Omit<TabFolds, 'rows'> => {
+  const { note } = steps
 
   return {
-    statusFolds: workFolds.map(f => f.id),
-    parents: [...new Set(parentIds)],
-    parentsInWorkFolds: inWorkFolds,
+    statusFolds: [...(note && !note.isOpenAtFirst ? [note.foldId] : []), ...stepsFolds(steps).map(f => f.id)],
+    openAtFirst: note?.isOpenAtFirst ? [note.foldId] : [],
   }
 }
 
 /** The folds `tab` draws in `view`. A row that has settled draws no collapse, so it is left out. */
 export function tabFolds(view: SessionView, tab: ShownTab): TabFolds {
-  const none: TabFolds = { statusFolds: [], parents: [], rows: [] }
+  const none: TabFolds = { statusFolds: [], rows: [] }
   if (tab === 'overview') return { ...none, ...statusFoldsOf(view) }
   if (tab === 'prs') {
     return {
@@ -69,15 +58,12 @@ export function tabFolds(view: SessionView, tab: ShownTab): TabFolds {
   }
 }
 
-/** Whether the person has any fold of the tab open where it shows: a parent in a shut work fold does not count. */
+/** Whether the person has any fold of the tab open. */
 function isAnyFoldOpen(folds: TabFolds, state: FoldState): boolean {
-  const isOpen = (id: string) => !state.collapsed.includes(id)
-  const shownParents = folds.parents.filter(id => !folds.parentsInWorkFolds?.includes(id))
-
   return (
     folds.statusFolds.some(id => state.statusUnfolded.includes(id)) ||
-    shownParents.some(isOpen) ||
-    folds.rows.some(isOpen)
+    (folds.openAtFirst ?? []).some(id => !state.statusUnfolded.includes(id)) ||
+    folds.rows.some(id => !state.collapsed.includes(id))
   )
 }
 
@@ -91,17 +77,17 @@ export function isFoldAllOpening(isAnyOpen: boolean, isOpening: boolean | null):
 
 /**
  * What it takes to open every fold of the tab, or fold every one. The lists keep the folds of other tabs as they were,
- * and `collapses` holds only the rows and parents whose state changes.
+ * and `collapses` holds only the rows whose state changes.
  */
 export function foldAll(folds: TabFolds, state: FoldState, isOpening: boolean | null): FoldAllChange {
   const opening = isFoldAllOpening(isAnyFoldOpen(folds, state), isOpening)
-  const set = <T>(list: readonly T[], these: readonly T[]) =>
-    opening ? [...list, ...these.filter(t => !list.includes(t))] : list.filter(t => !these.includes(t))
-  const collapsible = [...folds.parents, ...folds.rows]
+  const pressed = opening ? folds.statusFolds : (folds.openAtFirst ?? [])
+  const unpressed = opening ? (folds.openAtFirst ?? []) : folds.statusFolds
+  const kept = state.statusUnfolded.filter(id => !unpressed.includes(id))
 
   return {
-    statusUnfolded: set(state.statusUnfolded, folds.statusFolds),
-    collapses: collapsible.flatMap(id =>
+    statusUnfolded: [...kept, ...pressed.filter(id => !kept.includes(id))],
+    collapses: folds.rows.flatMap(id =>
       state.collapsed.includes(id) === opening ? [{ id, isCollapsed: !opening }] : [],
     ),
   }

@@ -8,12 +8,13 @@ The inbox of your coding agent, drawn in a Herdr pane beside its terminal. It li
 
 The mod only draws. The inbox itself runs inside Claude Code, Codex, omp or agy and writes the session the mod reads. Install the inbox in one of them first, as the [README](../README.md#install) describes. Without it, the pane says there is no inbox in the terminal.
 
-The mod reads and writes files and runs two programs, on the computer where the agent's host runs:
+The mod reads and writes files and runs a few programs, on the computer where the agent's host runs:
 
 - It reads the session file the inbox writes under `<app home>/inbox/sessions/`.
 - It writes press files, collapse files and look reports under `<app home>/inbox/presses/<session id>/`, and sets a label on the terminal that wakes the agent's host to read them.
 - It runs `hc` to set that label, and the macOS `open` command on this computer for an Open button. Copy writes to this computer's clipboard.
 - When a script sets `inbox.panel-request=<id>` on a terminal that carries `fleet.domain`, the mod splits a panel beside that terminal, once per id. It labels the terminal with `hc`: `inbox.panel-claim` while it opens the panel, then `inbox.panel` and `inbox.panel-opened=<id>`.
+- It writes `$XDG_STATE_HOME/inbox/links.json`, else `~/.local/state/inbox/links.json`, on this computer with `sh`. The file says whether it could read Herdr's terminals and [Coordinator](https://github.com/petekp/coordinator)'s labels. It holds counts only.
 - For an agent on another Herdr machine, it reads and writes those files on that machine through Herdr, and runs `cksum` there every 2 seconds while its pane is on screen, to read the session only when it changed. An Open of a path there says it is on that machine.
 - It makes no network request. The pull request list comes from `gh`, which the agent's host runs.
 
@@ -21,13 +22,13 @@ You do not need to copy the mod yourself. When a host starts in a Herdr terminal
 
 To copy it yourself, put this folder's `mods/inbox/` into `<app home>/mods/`.
 
-The mod has no place in any layout. Type `/inbox` in Claude Code or omp to open it beside the terminal. Anywhere else, split a pane for it:
+The mod has no place in any layout. Type `/inbox` in Claude Code or omp to open it beside the terminal. In agy, type `/inbox` and press Enter twice. Anywhere else, split a pane for it:
 
 ```
 herdr-app do pane.split '{"direction":"right","pane":"<pane id>","mod":"inbox","props":{"beside":"<terminal id>"}}'
 ```
 
-Take the pane and terminal ids from the terminal's row in `herdr-app ls`. The `beside` prop keeps the panel in that terminal's tab. The Codex CLI and agy have no `/inbox`, so use this command there.
+Take the pane and terminal ids from the terminal's row in `herdr-app ls`. The `beside` prop keeps the panel in that terminal's tab. The Codex CLI has no `/inbox`. Send `$inbox:open` there, or use this command.
 
 A script can ask for the panel instead, on this computer or on a machine Herdr connects to, where `herdr-app` cannot reach this window. It sets `inbox.panel-request=<id>` on its own terminal, which must carry `fleet.domain`, with an id of 1 to 32 lowercase letters and digits. An open inbox panel anywhere in the app splits the new one, and the terminal gets `inbox.panel-opened=<id>` once it shows. With no inbox panel open, the request waits for one.
 

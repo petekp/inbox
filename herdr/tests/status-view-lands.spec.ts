@@ -8,7 +8,8 @@ import { allOf, openPanel } from './gpui-stand-in'
 
 type Panel = Awaited<ReturnType<typeof openPanel>>
 
-const UNDER = 's3'
+const WORK = 's3'
+const UNDER = 'm3'
 
 beforeEach(startedAfresh)
 
@@ -16,7 +17,7 @@ function namedInStatus(name: string): Session {
   const s = demoSession(NOW, 'Claude')
   const { overview } = s.ledger
   if (!overview) throw new Error('the demo has no Status')
-  const subjects = overview.subjects.map(x => (x.id === UNDER ? { ...x, name } : x))
+  const subjects = overview.subjects.map(x => (x.id === WORK ? { ...x, name } : x))
 
   return { ...s, ledger: { ...s.ledger, overview: { ...overview, subjects } } }
 }

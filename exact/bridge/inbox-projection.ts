@@ -18,9 +18,11 @@ import { sessionView } from '../../core/view/session-view'
 import { isMaybeStale } from '../../core/view/band'
 import { waitingCount, ROW_COPY } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
+import { shownStopOf } from '../../core/view/banners'
 import type { SignInHost } from '../../core/view/banners'
 import type { Holds } from '../../core/view/timing'
 import type { Session } from '../../types'
+import { resumePress } from './resume-press'
 import { projectStatus } from './status-view'
 import { sessionRowsVersion } from './render-version'
 import type { BannerView } from '../../core/view/banners'
@@ -74,6 +76,7 @@ export async function projectInbox(
         isReadFailed: source.isReadFailed === true,
         isFetchingPrs: source.fetching,
         turnReadFailedAt: source.turnReadFailedAt ?? null,
+        openDialog: source.openDialog?.kind ?? null,
         isDemo: false,
       },
       source.otherMachine ?? null,
@@ -114,15 +117,21 @@ export async function projectInbox(
     source.agent,
     source.isSendHeld === true,
   )
+  const isCutOff = shownStopOf(state)?.kind === 'cut-off'
   const emptyFor = (tab: 'needsYou' | 'findings', listed: typeof groups.askGroups) =>
     emptyTab(view, {
       tab,
       agent: source.agent,
       drawn: listed.reduce((n, group) => n + group.rows.length, 0),
-      hasBlocker: tab === 'needsYou' && source.waiting,
+      hasBlocker: tab === 'needsYou' && (source.waiting || isCutOff),
     })
   const asksEmpty = emptyFor('needsYou', groups.askGroups)
   const findsEmpty = emptyFor('findings', groups.findingGroups)
+  const sessionActions = source.durable ? remoteActions : []
+  const resume = await resumePress(
+    { state, published: source.published, binding, actions: sessionActions, versions, allowed },
+    view.steps.stop?.isContinueSent === true,
+  )
   const statusEmpty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: false })
   return {
     view,
@@ -135,7 +144,7 @@ export async function projectInbox(
         source.signInHost,
         view.status.error,
         binding,
-        source.durable ? remoteActions : [],
+        sessionActions,
         versions,
         allowed,
         source.notTakingPresses,
@@ -179,7 +188,7 @@ export async function projectInbox(
           version: prVersion,
           versions,
           allowed,
-          actions: source.durable ? remoteActions : [],
+          actions: sessionActions,
         },
         source.isSendHeld === true,
       ),
@@ -196,18 +205,12 @@ export async function projectInbox(
       asksEmptyHint: asksEmpty?.hint ?? '',
       findsEmptyTitle: findsEmpty?.title ?? '',
       findsEmptyHint: findsEmpty?.hint ?? '',
-      ...projectStatus(
-        view.statusPage,
-        { folds: preferences.folds, collapsed: collapsedView.collapsed },
-        {
-          binding,
-          version: versions.get('goal') ?? '',
-          allowed,
-          actions: remoteActions,
-        },
-        collapsedView.offer,
-        statusEmpty,
-      ),
+      ...projectStatus(view, {
+        folds: preferences.folds,
+        command: { binding, version: versions.get('goal') ?? '', allowed, actions: remoteActions },
+        resume,
+        empty: statusEmpty,
+      }),
       questionCount: waitingCount(view.needsYou.questions),
       taskCount: waitingCount(view.needsYou.tasks),
     },
@@ -250,6 +253,7 @@ function readOnlySnapshot(snapshot: ProjectedSnapshot): ProjectedSnapshot {
       })),
     })),
     statusGoalKey: '',
+    statusStop: { ...snapshot.statusStop, disabled: true },
     statusActions: snapshot.statusActions.map(a => ({ ...a, disabled: true })),
     asks: askGroups.flatMap(group => group.rows),
     findings: findingGroups.flatMap(group => group.rows),

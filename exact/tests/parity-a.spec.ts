@@ -5,7 +5,6 @@ import { sessionSummaryOf } from '../../core/remote/summary'
 import { STOPPED_WARNING } from '../../core/view/feedback'
 import { FINDING_GROUPS } from '../../core/view/help'
 import { HOOKS_TRUST_TEXT } from '../../core/view/hooks-trust'
-import { PATH_MARK_CLEAR_PT } from '../../core/view/layout'
 import { rankedStatusOf } from '../../core/view/pr-order'
 import { prThreadId } from '../../core/view/pr-rows'
 import { emptySession } from '../../core/view/session-files'
@@ -201,7 +200,6 @@ test('scoped asks, findings, PRs, and status use shared ages, inline markdown, F
   expect(statusAsk?.title).toBe('Ship v2 with shortAgo?')
   const statusNode = view.statusRows.find(r => r.id === `scoped-node ${s1.sessionKey}`)
   expect(statusNode?.detail).toBe('Ship v2 with exact')
-  expect(statusNode?.pathClear).toBe(PATH_MARK_CLEAR_PT)
   const statusDel = view.statusRows.find(r => r.kind === 'child')
   expect(statusDel?.title).toBe('Check lint')
   expect(statusDel?.detail).toBe('Passed all checks')
@@ -328,7 +326,7 @@ test('single-session projection keeps remote file opens, settled ages clear, qui
 
   const dialogAsk = snap.asks.find(a => a.id.startsWith('dialog:permission:'))
   expect(dialogAsk?.title).toBe('Allow npm test?')
-  expect(dialogAsk?.context).toBe("Allow or deny it in Claude's dialog.")
+  expect(dialogAsk?.context).toBe("Answer in Claude's dialog.")
   expect(dialogAsk?.age).toBe('')
 
   const explainedRow = snap.asks.find(a => a.id === firstQuestion.id)
@@ -438,13 +436,13 @@ test('dialog asks keep context, never inherit lastReplyAt, sort first in Needs y
 
   expect(summary.asks).toHaveLength(1)
   expect(summary.asks[0]?.at).toBe(0)
-  expect(summary.asks[0]?.context).toBe("Allow or deny it in Claude's dialog.")
+  expect(summary.asks[0]?.context).toBe("Answer in Claude's dialog.")
 
   const exactScoped = projectScopedSnapshot({ scopeId: SCOPE_ALL_ID, summaries: [stopSummary, summary], now })
   const urgent = exactScoped.view.askGroups.find(g => g.id === 'urgent')
   expect(urgent?.rows[0]?.title).toBe('Allow git status?')
   expect(urgent?.rows[0]?.age).toBe('')
-  expect(urgent?.rows[0]?.detail).toBe("Allow or deny it in Claude's dialog.")
+  expect(urgent?.rows[0]?.detail).toBe("Answer in Claude's dialog.")
 })
 
 test('live view.ts wires openDialog, isSendHeld, isTrimmed, hooksTrust, cleaned header name, and scope Help version', async () => {
@@ -457,9 +455,11 @@ test('live view.ts wires openDialog, isSendHeld, isTrimmed, hooksTrust, cleaned 
   })
   try {
     expect(fixture.view.name).toBe('Release planning')
-    expect(fixture.view.asks.some(a => a.id.startsWith('dialog:permission:') && a.title === 'Allow npm test?')).toBe(
-      true,
-    )
+    expect(
+      fixture.view.asks.some(
+        a => a.id.startsWith('dialog:permission:') && a.title === 'Allow Claude to run the tests?',
+      ),
+    ).toBe(true)
     expect(fixture.view.asks.some(a => a.shownActions.some(btn => btn.reason === STOPPED_WARNING))).toBe(true)
     expect(fixture.view.prLines.some(l => l.openDetail.includes(STOPPED_WARNING))).toBe(true)
     expect(fixture.view.prLines.every(l => !l.feedback.includes(STOPPED_WARNING))).toBe(true)

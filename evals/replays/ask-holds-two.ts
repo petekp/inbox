@@ -66,6 +66,7 @@ export const askHoldsTwo: Replay = {
         ],
         asks: [{ match: 'app store', text: 'Sign in to App Store Connect', holdsUp: ['r24', 'hotfix'] }],
       },
+      checkpoint: true,
       targets: ['asks-linked', 'ask-holds-several', 'open-pieces-kept'],
     },
     {

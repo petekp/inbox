@@ -13,7 +13,7 @@ Part of [the look map](../looks.md#files).
 | `hooks/mod/mod-session-write.ts` | Mod only. Writes a conversation's session. `changeSession` writes the drawn session's atom while no other write lands, saves it to the engine store, and sends a write for a conversation off screen to its saved session. `commit` then updates the Status look, the Herdr look and the controller. |
 | `hooks/mod/mod-host.ts` | Mod only. The mod's `SessionHost`: the inbox model call, a press's effects, and delivering a message to the agent. |
 | `hooks/mod/mod-consent.ts` | Mod only. Claude Code's hold on the inbox's messages after the person stopped the session: whether the mod knows of it, and a sending press in the pane kept open so its message carries the person's act through it. |
-| `hooks/mod/mod-updates.ts` | Mod only. The inbox model's calls after a reply and during a turn: the ledger update, the Status call and its catch-up, and the records of each call. |
+| `hooks/mod/mod-updates.ts` | Mod only. Ledger and Status calls, catch-up and call records. Try again discards answers for the earlier rows and keeps pending sends. |
 | `hooks/mod/mod-publish.ts` | Mod only. Publishes the drawn session to the Herdr look and writes its session summary. Applies a press that look or a scoped inbox wrote. |
 | `hooks/mod/mod-dialogs.ts` | Mod only. Permission and question dialogs: notes one opening and closing, and the permission row from `tool.check` and `session.state`. |
 | `hooks/mod/mod-typed-words.ts` | Mod only. Saves edits to the session immediately on desktop. The terminal saves after a second or when the field or conversation closes. |
@@ -27,6 +27,7 @@ Part of [the look map](../looks.md#files).
 | `hooks/mod/mod-demo.ts` | Mod only. Shows or hides the sample, runs a press on it, and gives the stand-in agent's reply. |
 | `hooks/mod/mod-load.ts` | Mod only. Loads a conversation's session after a start, `/clear`, `/resume` or a fork, brings it back after a reload, and saves the session's folder and branch. |
 | `hooks/mod/mod-turns.ts` | Mod only. A turn's start and end, and the stop a failed or cut-off turn leaves, with Resume. |
+| `hooks/mod/mod-runner.ts` | Mod only. The Claude Code process that runs a turn, and whether the one that ran a saved turn has ended. |
 | `hooks/mod/mod-prompts.ts` | Mod only. A submitted prompt and the rows Claude Code stores: which prompt is the person's words, what Claude reads beside it, and the replies and command rows a turn records. |
 | `hooks/mod/mod-tool-calls.ts` | Mod only. The `record`, `close` and `order_prs` calls, and what other tool calls and spawned agents add to the turn and to the Status's children. |
 | `hooks/mod/mod-lifecycle.ts` | Mod only. Turns the mod on: registers `/inbox` and the tools through `mod-tools.ts`, upgrades and loads state, and starts the clock, the Herdr listener and the local press follower. Also ends the session's conversation, at exit and at /clear and /resume. |
@@ -42,8 +43,8 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/pane-herdr-ask.tsx` | Mod only. The Herdr install question's buttons under its banner, and `herdrAskKeys`, the y and q bindings the pane draws hidden in the terminal. |
 | `hooks/pane/pane-row-frame.tsx` | Mod only. `desktopFrame`, the frame a desktop row, group title, PR block or Status row draws in: its mark column, side column and padding. |
 | `hooks/pane/pane-asks.tsx` | Mod only. The Asks and Finds tabs: question, task and finding rows, the Needs you and Finds groups, and a tab's empty state. |
-| `hooks/pane/pane-ask-tree.tsx` | Mod only. An open question's or task's text lines and answers, the answers on a connector in the terminal, and the entries desktop draws on its own lines. |
-| `hooks/pane/pane-open-step.ts` | Mod only. How far an open row's answers and buttons step in, in a Box's cells. |
+| `hooks/pane/pane-ask-tree.tsx` | Mod only. An open question's or task's text lines, its answers or results on a connector in the terminal, and the entries desktop draws on its own lines. |
+| `hooks/pane/pane-open-step.ts` | Mod only. How far an open row's parts step in on a connector, in a Box's cells. |
 | `hooks/pane/pane-part-space.ts` | Mod only. `partSpace` turns `partGap` into the value a Box writes: desktop's padding in lines, or the terminal's blank rows. |
 | `hooks/pane/pane-desktop-card.tsx` | Mod only. The selected card of an open question or task on desktop when it has answers: the text, answer and button frames, inside one Box that draws the border, fill and padding. |
 | `hooks/pane/pane-desktop-tree.tsx` | Mod only. A desktop tree line drawn from 1 pt pieces in a frame's mark column, for the Status tree and an open question's tree. |
@@ -58,20 +59,21 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/pane-undo.tsx` | Mod only. Undo's button, with its countdown in the terminal and its Svg and press Client on desktop, and the place a desktop row keeps for it. |
 | `hooks/pane/pane-pr-rows.tsx` | Mod only. The PRs tab's thread and check rows and their key actions. |
 | `hooks/pane/pane-prs.tsx` | Mod only. The PRs tab: PR blocks and their settled form, the PR order lines, the tab's buttons, the gaps between its sections, and its empty state and gh notice. |
-| `hooks/pane/pane-status-lines.tsx` | Mod only. The lines a Status row is drawn from: the head, a subject's name line and its text width, and the tree beside a subject's children. |
+| `hooks/pane/pane-status-lines.tsx` | Mod only. The lines a Status row is drawn from: a name line with its stall or its owner, the text width, and the tree beside nested rows. |
 | `hooks/pane/status-name-spans.ts` | Mod only. A Status row's name line as spans, from `nameBeforeStall` with the terminal's cells or desktop's points. |
 | `hooks/pane/pane-status-shown.ts` | Mod only. Which Status subject rows a look had on screen: in the terminal, the rows whose first line is in the pane's window. On desktop, every subject. |
 | `hooks/pane/pane-status-tops.ts` | Mod only. `Drawn`: a part of the Status with the terminal lines it takes, which each Status drawing function returns with its element, and how parts stack into each subject row's first line. |
-| `hooks/pane/pane-status.tsx` | Mod only. The Status tab: each row and its buttons, and the tab's page. |
+| `hooks/pane/pane-status.tsx` | Mod only. The Status tab's page: the goal, the summary and note, then the list. |
 | `hooks/mod/inbox-model.ts` | Mod only. The model the mod's ledger and Status calls ask, and the report each call gives its record. |
-| `hooks/pane/pane-status-goal.tsx` | Mod only. The Status tab's goal section: its heading, the goal or the line that says none is set, its buttons, the Now line and the milestones. |
+| `hooks/pane/pane-status-goal.tsx` | Mod only. The Status tab's goal: its heading, the goal or the line that says none is set, its buttons and its bar. |
 | `hooks/pane/pane-goal-bar.tsx` | Mod only. The bar under the goal. |
 | `hooks/pane/pane-status-goal-field.tsx` | Mod only. The goal's text field and its Cancel, whose button reads Set for a new goal, Save for an edit. |
-| `hooks/pane/pane-status-parent.tsx` | Mod only. A Status parent's name line as its fold in the terminal and desktop looks: the chevron as a dim Button in the terminal, and the line as a Client on desktop. |
+| `hooks/pane/pane-status-block.tsx` | Mod only. A block of lines under the goal: its frame, selection and inset. |
+| `hooks/pane/pane-status-row.tsx` | Mod only. The Status list's rows, marks, connectors and fold lines. |
 | `hooks/pane/pane-text.tsx` | Mod only. The pane's formatted text: inline Markdown, and lines already wrapped into spans. |
-| `hooks/pane/pane-status-part.tsx` | Mod only. A Status part's line in the terminal and desktop looks: the space above it, the Later label or the head's title, its rule, and the head's description. |
-| `hooks/pane/pane-status-milestone-space.tsx` | Mod only. The space between the goal's milestones in the terminal and desktop looks, and the Later label above the milestones that wait. |
-| `hooks/pane/pane-status-path.tsx` | Mod only. The goal's path in the terminal and desktop looks: the line in the milestones' mark column, and the line that names a met goal's milestones. |
+| `hooks/pane/pane-status-part.tsx` | Mod only. A Status part's line: the space above it, its title and its rule. |
+| `hooks/pane/pane-status-steps.tsx` | Mod only. The steps, the done fold, Also needs you and other work, with the gaps between them. |
+| `hooks/pane/pane-status-summary.tsx` | Mod only. The summary, Tell the agent to continue, and the note of what changed. |
 | `hooks/pane/pane-help.tsx` | Mod only. The Help page: the key list and the mark legend. |
 | `hooks/pane/pane-sizes.ts` | Mod only. The terminal and desktop looks' sizes in cells, lines and points: row columns, padding, tree lines, tab layouts and the inline tab column. `desktopTabSizes` fits the desktop tab bar to the pane's width. |
 | `hooks/pane/pane-field.tsx` | Mod only. Lays a text field over the row of its buttons in the terminal and desktop looks. On desktop it clips away the submit button the Claude app's Input draws beside the field. |
@@ -97,10 +99,9 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/tabs-client.tsx` | Mod only. A Client region for the desktop tab bar, so each tab takes clicks over its whole shape. The app draws a new Client after the pane's own elements, so until a new one posts, the pane draws the same tab row from `tabsTree` with its own elements (`client-copy.tsx`). |
 | `hooks/pane/client-copy.tsx` | Mod only. Which desktop Clients are new, and the pane's copy of a new one, drawn with the pane's own elements under the Client until the Client posts. |
 | `hooks/pane/held-clients.tsx` | Mod only. An open desktop row's title and links Clients, kept drawn at zero height under the row while it waits on Undo, so Undo shows them again with no copy under them. |
-| `hooks/pane/pane-row-clients.tsx` | Mod only. The row, title, fold, links and Status parent Clients, each with its pane copy from the drawing function its module exports. |
+| `hooks/pane/pane-row-clients.tsx` | Mod only. The row, title, fold and links Clients, each with its pane copy from the drawing function its module exports. |
 | `hooks/pane/row-client.tsx` | Mod only. A Client region for a collapsed row in the desktop pane. |
 | `hooks/pane/fold-keys.ts` | Mod only. The key a fold of Status work draws under, which a desktop click and hover come back with. |
-| `hooks/pane/parent-client.tsx` | Mod only. A Client region for a Status parent's name line on desktop, which folds or opens its rows on a click anywhere on the line. |
 | `hooks/pane/fold-client.tsx` | Mod only. A Client region for a desktop fold line, as a fold of work on the Status. |
 | `hooks/pane/links-client.tsx` | Mod only. A Client region for an open row's follow-ups on desktop. |
 | `hooks/pane/press-client.tsx` | Mod only. A Client region that takes a click over its whole shape and tints under the pointer. Undo uses it on desktop. |

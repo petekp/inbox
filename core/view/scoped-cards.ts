@@ -29,7 +29,7 @@ export const SESSION_CARD_COPY = {
 }
 
 /** Why a card or a line about a session may miss something: a session it covers is not read yet or does not answer. */
-export type UnreadNote = 'reading' | 'unreachable' | "can't be read"
+type UnreadNote = 'reading' | 'unreachable' | "can't be read"
 
 /** A helper, or a coordinator, that waits on the person's answer or approval in its own terminal. */
 export type BlockedAgent = {
@@ -43,6 +43,8 @@ export type BlockedAgent = {
   opens: SessionKey
   /** Where it waits, or null when Herdr lists no terminal for it. */
   terminal: string | null
+  /** What the Status of the session that started it calls it, as a helper's `ref`, or null for one with none. */
+  ref: string | null
 }
 
 /**
@@ -81,25 +83,6 @@ export const isOpenRow = (r: CardRow): boolean => r.is === 'agent' || r.row.sett
 /** Whether a card, or one inside it, has something for the person, or a row a press just settled. */
 export const needsPerson = (card: SessionCard): boolean =>
   card.rows.length > 0 || card.moreCount > 0 || card.cards.some(needsPerson)
-
-/** Where a session's line sits among those of the coordinators above it, for the connectors a look draws beside it. */
-export type TreePlace = {
-  /** How many coordinators run this one, one above the other. */
-  depth: number
-  /** Whether this is the last line among its siblings. Null for one at the top. */
-  branch: 'mid' | 'last' | null
-  /** For each depth above the line's own, whether the line it hangs from there has a sibling below. */
-  ancestorHasMore: boolean[]
-}
-
-export const TOP_PLACE: TreePlace = { depth: 0, branch: null, ancestorHasMore: [] }
-
-/** The place of a line under the one at `parent`. `hasMore` says whether a sibling follows it. */
-export const placeUnder = ({ depth, branch, ancestorHasMore }: TreePlace, hasMore: boolean): TreePlace => ({
-  depth: depth + 1,
-  branch: hasMore ? 'mid' : 'last',
-  ancestorHasMore: branch === null ? [] : [...ancestorHasMore, branch === 'mid'],
-})
 
 /**
  * The place of a session, by its key, or of a row, by its id. `left` is null while it shows. Once it left, it is a
@@ -191,6 +174,7 @@ export function blockedAgentsOf(
         summary: helper?.summary ?? null,
         opens: opens.sessionKey,
         terminal: t.address,
+        ref: t.ref,
       },
     ]
   })
@@ -205,6 +189,7 @@ export function blockedAgentsOf(
         summary: d.summary,
         opens: n.sessionKey,
         terminal: null,
+        ref: d.ref ?? null,
       })),
   )
   return [...listed, ...unlisted]
@@ -221,10 +206,7 @@ const byName = (a: ScopedStatusNode, b: ScopedStatusNode): number =>
   a.sessionKey.localeCompare(b.sessionKey)
 
 /** Why `nodes` may miss something, or null once each was read. */
-export function unreadNoteOf(
-  nodes: readonly ScopedStatusNode[],
-  unreadable: ReadonlySet<SessionKey>,
-): UnreadNote | null {
+function unreadNoteOf(nodes: readonly ScopedStatusNode[], unreadable: ReadonlySet<SessionKey>): UnreadNote | null {
   if (nodes.some(n => n.state === 'unreachable')) return 'unreachable'
   if (nodes.some(n => unreadable.has(n.sessionKey))) return "can't be read"
   return nodes.some(n => n.isUnread) ? 'reading' : null

@@ -59,6 +59,8 @@ export type Child = {
   delegateState: DelegateState | null
   /** A delegate's last note, which Herdr shows beside its terminal. Missing or null until one reports it. */
   summary?: string | null
+  /** When a LINK line last moved it from one subject to another. What its session asked before then was about the other. */
+  movedAt?: number
 }
 
 /** The top of the Status page: what the session is focused on now. */
@@ -261,20 +263,7 @@ export type Item = {
   optionPreviews?: Record<string, string>
   /** The absolute path of the page its host wrote with every option's preview side by side. Set while one is written. */
   previewPage?: string
-  /**
-   * The closest answer the person gave to an earlier question, found once when the question was added. Missing on a
-   * task, on a question with no match over the floor, and on an item saved before the search ran.
-   */
-  earlier?: Earlier
 }
-
-/**
- * An earlier question's answer that matched a new question. `ask` and `answer` are the earlier texts, each cut at a word with an ellipsis when over 200 characters. A copy an earlier build saved may be whole. `repo` is the
- * earlier session's repository name, null when its folder was not in a Git repository. `score` is the match's BM25 score
- * divided by the best score the new question could reach. `isShown` is false during the first week of the question
- * history, when the match is recorded and not drawn.
- */
-export type Earlier = { ask: string; answer: string; at: number; repo: string | null; score: number; isShown: boolean }
 
 /**
  * A question in a Codex `request_user_input_async` dialog: the call's `call_id`, the question's index in the call's
@@ -614,6 +603,37 @@ export type Ledger = {
   updates: number
 }
 
+/** `turn` is the session's `turnsStarted` during the turn. `at` is when the host last saw it active, saved at most once a minute. */
+export type ActiveTurn = {
+  turn: number
+  /**
+   * The process that runs the turn, or null when the host does not know it. `machine` names the machine or container
+   * whose process ids `pid` is one of. An earlier build saved none.
+   */
+  runner: { pid: number; startedAt: number | null; machine?: string } | null
+  /** The host's own id for the turn, as Codex gives one. */
+  id?: string
+  at: number
+  /** The host found that the turn's process ended and the turn did not. */
+  isLost?: true
+}
+
+/** `turn` is the session's `turnsStarted` during the turn, and `at` its `lastReplyAt`. */
+export type TurnEnd = { turn: number; at: number; how: 'finished' | 'failed' | 'cancelled' }
+
+/**
+ * Where the goal's steps stood at a time, by milestone id. `goalSetAt` says which goal. `steps` is null with no goal,
+ * while the goal waits for its steps, and when an earlier build saved the time.
+ */
+export type LastHere = {
+  at: number
+  goalSetAt: number | null
+  steps: Record<string, 'open' | 'done' | 'dropped'> | null
+}
+
+/** Where the steps stood as the person left, and in `read` as they had read what changed. `read` is null until then. */
+export type Absence = LastHere & { read: LastHere | null }
+
 /** Why an API error stopped a turn. `text` holds the error's own word or code when the cause is `other`. */
 export type ApiError = { cause: 'rate-limit' | 'overloaded' | 'other'; text: string | null }
 
@@ -634,7 +654,10 @@ export type Stop = {
 
 export type Dialog = {
   kind: 'permission' | 'question'
+  /** The question, or what a permission title says after "Allow": "Claude to edit README.md". */
   text: string
+  /** The command the permission is for, cut to what the row shows, when `text` describes it instead of quoting it. */
+  command?: string
   /** The tool call it is for, so it closes when that call ends. */
   key: string
 }
@@ -669,10 +692,9 @@ export type Cursor = { id: string | null; index: number; openedAt: number }
 
 /**
  * A row's collapse: when, and the address of the row's newest entry GitHub gave no time, as it was then. A new such
- * entry has another address, so it counts as new. A Status parent, a subject or a milestone, also keeps the ids of the
- * asks and delegates under it that waited on the person then, so one that starts waiting after counts as new.
+ * entry has another address, so it counts as new.
  */
-export type RowCollapse = { at: number; untimedUrl?: string; waiting?: string[] }
+export type RowCollapse = { at: number; untimedUrl?: string }
 
 export type PrViews = {
   views: Record<string, PrView>
@@ -927,6 +949,17 @@ export type Session = {
      * it folds, once its Undo ends.
      */
     lastTypedMessageAt: number | null
+    /**
+     * The turn the host last saw run. It stays after a turn that ended with no end event, so the next load can tell
+     * that the turn was lost. Null once a turn ends. Absent in a session an earlier build saved.
+     */
+    activeTurn?: ActiveTurn | null
+    /** How the last turn ended. Absent in a session an earlier build saved. */
+    lastTurnEnd?: TurnEnd | null
+    /** The person's last message or press here. Absent in a session an earlier build saved. */
+    lastHere?: LastHere | null
+    /** The person's last absence of `AWAY_MS` or longer, once they came back. */
+    back?: Absence | null
   }
   /** Where the session runs. Null until the host names it. */
   place: Place | null
@@ -983,8 +1016,8 @@ export type Session = {
   /** The rows the person's replies in progress held at the latest view or press. Every write keeps their closed records. */
   heldRows: string[]
   /**
-   * The rows the person collapsed, each with when, by row id: rows of the Asks, Finds and PRs tabs, and Status parents
-   * folded by their name. A row stays collapsed until something new arrives on it, as
+   * The rows the person collapsed, each with when, by row id: rows of the Asks, Finds and PRs tabs. A row stays
+   * collapsed until something new arrives on it, as
    * `core/view/collapse.ts:collapsedRows` decides.
    */
   collapsed: Record<string, RowCollapse>

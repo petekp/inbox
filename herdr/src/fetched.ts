@@ -13,7 +13,7 @@ import type { PageFollowed } from './follow'
 import type { Unreachable, HeldRead } from './reads'
 import type { PressQueue } from './press-queue'
 import type { PageWork } from './paint-page'
-import { screenOf, showsMetGoal, undrawableReadView } from './screen'
+import { screenOf, undrawableReadView } from './screen'
 import { paneFit } from './paint-theme'
 import { withReadShown } from './shown-press'
 
@@ -82,7 +82,7 @@ export function fittedScreen(
   now: number,
   zoom: number,
 ) {
-  const fit = paneFit(look, zoom, showsMetGoal(view && { is: 'inbox', view }, ui))
+  const fit = paneFit(look, zoom)
 
   return { fit, screen: screenAt(look, look.page.read, ui, view, now) }
 }

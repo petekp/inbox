@@ -30,6 +30,7 @@ import {
   pressesSent,
   reread,
   scopedRow,
+  selectAsk,
   sentOnlyTo,
   startedAfresh,
   terminalOf,
@@ -116,10 +117,8 @@ for (const [what, lose] of Object.entries(losses)) {
 
 test('back goes from an opened session to its supervisor, then to All, and each names the page above it', async () => {
   const panel = await openedOn(LEAD)
-  panel.click(nameOn(panel.paint(), WORKER), {}, 2)
-  expect(titleOf(panel)).toBe(LEAD.address)
   openByName(panel, WORKER)
-  expect([titleOf(panel), backOf(panel)]).toEqual([WORKER.address, expect.stringContaining(`‹ ${LEAD.address}`)])
+  expect([titleOf(panel), backOf(panel)]).toEqual([WORKER.address, LEAD.address])
   press(panel, 'back')
   expect([titleOf(panel), leftOf(panel)]).toEqual([LEAD.address, keyOf(WORKER)])
   press(panel, 'back')
@@ -160,7 +159,7 @@ test("changing terminals shows that terminal's session with its supervisor above
   const panel = await openedOn(LEAD)
   openByName(panel, WORKER)
   await goTo(panel, SAME_ID)
-  expect([titleOf(panel), backOf(panel)]).toEqual([SAME_ID.address, expect.stringContaining(`‹ ${LEAD.address}`)])
+  expect([titleOf(panel), backOf(panel)]).toEqual([SAME_ID.address, LEAD.address])
   toAll(panel)
   await goTo(panel, WORKER)
   expect(titleOf(panel)).toBe('All sessions')
@@ -192,12 +191,11 @@ test('a press on the bar or a name acts only while the page it was drawn on is o
   panel.click(back)
   panel.click(back)
   expect(titleOf(panel)).toBe(LEAD.address)
+  toAll(panel)
   const root = panel.paint()
   const names = [WORKER, SAME_ID].map(a => nameOn(root, a))
   for (const name of names) panel.click(name)
   expect(titleOf(panel)).toBe(WORKER.address)
-  press(panel, 'back')
-  expect(titleOf(panel)).toBe(LEAD.address)
 })
 
 test("an ended agent's page stays until another terminal has focus or a session starts in its terminal", async () => {
@@ -222,11 +220,11 @@ test("an ended agent's page stays until another terminal has focus or a session 
   expect(titleOf(panel)).toBe('All sessions')
 })
 
-test('Help covers a page with the same back, and going back shows the page as it was', async () => {
+test('Help has the page it covers above it, and going back shows the page as it was', async () => {
   const panel = await openedOn(WORKER)
   press(panel, 'tab findings')
   panel.press('?')
-  expect([titleOf(panel), backOf(panel)]).toEqual(['Help', `‹ ${WORKER.address}`])
+  expect([titleOf(panel), backOf(panel)]).toEqual(['Help', WORKER.address])
   expect(isDrawn(panel, 'tab findings')).toBe(false)
   press(panel, 'back')
   expect([titleOf(panel), panel.panel.page.ui.tab]).toEqual([WORKER.address, 'findings'])
@@ -255,8 +253,10 @@ test('back shows a session scrolled where the person left it', async () => {
     if (!scroll) throw new Error('the list takes no scroll')
     return scroll
   }
+  selectAsk(panel, WORKER)
   scrollOf().y = 120
-  openByName(panel, WORKER)
+  panel.press('enter')
+  panel.paint()
   await panel.settle()
   expect(scrollOf().y).toBe(0)
   press(panel, 'back')

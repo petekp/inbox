@@ -74,8 +74,6 @@ export type TrialTarget =
   | { suite: 'agent'; host: AgentName; name: string; agentCase: CaseFile }
   | { suite: 'status'; host: ModelAgent; name: string; replay: Replay }
 
-const NO_JUDGE = async () => ({ answer: null, verdicts: null, costUsd: null })
-
 async function askInboxModel(
   ctx: ExecContext,
   agent: ModelAgent,
@@ -307,15 +305,7 @@ async function runStatusTrial(
   })
   const steps = rehydrateStepsForHeadGrader(replay, rawSteps)
   const graded = gradeReplay(replay, steps)
-  const { records, failed, error, incompleteReason } = await collectStatusRecords({
-    agent,
-    replay,
-    steps,
-    graded,
-    isJudging: false,
-    judge: NO_JUDGE,
-    breaker: ctx.breaker,
-  })
+  const { records, failed, incompleteReason } = collectStatusRecords({ replay, steps, graded })
   const costUsd = records.flatMap(r => r.calls).reduce((sum, c) => sum + (c.costUsd ?? 0), 0)
   return {
     suite: 'status',
@@ -326,9 +316,8 @@ async function runStatusTrial(
     run,
     model: records.flatMap(r => r.calls).find(c => c.model)?.model ?? null,
     requested: ctx.requested[`status:${agent}`] ?? agent,
-    error,
+    error: null,
     ...(incompleteReason ? { incompleteReason } : {}),
-    ...(error && isAuthOrQuotaError(error) ? { isOutage: true } : {}),
     failed,
     costUsd,
     steps: records,
@@ -404,5 +393,3 @@ export async function runInterleavedStage(
 
   return { results: combined, stopped }
 }
-
-export { hasIncompleteTargets, statusBlockRuns, statusHoldRegressions, tallyTrials } from './compare-tally'

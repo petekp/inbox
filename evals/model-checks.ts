@@ -118,7 +118,7 @@ function approvalProblem(ledger: Ledger, added: Item[], expected: Approval): str
 }
 
 /** Everything an item says to the person: all of it but when and how it was added and what the host worked out from it. */
-function itemContent({ turn, at, from, reportedAt, previewPage, earlier, ...content }: Item): string {
+function itemContent({ turn, at, from, reportedAt, previewPage, ...content }: Item): string {
   return JSON.stringify(Object.entries(content).sort(([a], [b]) => (a < b ? -1 : 1)))
 }
 

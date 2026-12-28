@@ -21,7 +21,7 @@ import { ownTabCells } from './page-tabs'
 import { barEl } from './paint-bar'
 import { SCROLL_FADES } from './paint-chrome'
 import { listPageEls, messagePageEls, paneEl, rootScreenEl, type PageTop, type TypedKey } from './paint-screen'
-import { isSameBox, nextPageMemory, setOffSlide, slidingPage, takeListHeight } from './paint-slide'
+import { nextPageMemory, setOffSlide, sizeReportsOf, slidingPage, takeListHeight } from './paint-slide'
 import type { ListScroll } from './paint-list'
 import { blockEl } from './paint-blocks'
 import type { PaneContext } from './paint-context'
@@ -131,7 +131,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   }
   const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null
   const isOnCards = list !== null && pages.top.is === 'all' && ALL_FORM.shown === 'cards'
-  const fit = fitted?.fit ?? paneFit(look, zoom, false, isOnCards ? CARD_EDGE : EDGE)
+  const fit = fitted?.fit ?? paneFit(look, zoom, isOnCards ? CARD_EDGE : EDGE)
   const screen = fitted?.screen ?? null
   const inbox = screen?.is === 'inbox' ? screen : null
   const scoped = shownList
@@ -179,21 +179,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     motion: new Map(),
     heights: next.heights,
     isAtOnce: key => isForming || resized.has(key),
-    sizeReport: (key, isWidthDrawn, blockId) => {
-      next.heights.drawn(key)
-      return (size, rowCx) => {
-        const isOnTop = isSameBox(host.drawn, next)
-        const { heights } = isOnTop ? host.drawn : next
-        // Herdr reports a size once, so a finished page that waits for its draw takes it too.
-        const waiting = steps.page && isSameBox(steps.page.memory, next) ? steps.page.memory.heights : heights
-        const isFirstWidth = isWidthDrawn === true && heights.widthOf(key) === undefined
-        const isDrawDue = heights.measure(key, size, zoom, isWidthDrawn, blockId)
-        if (waiting !== heights) waiting.measure(key, size, zoom, isWidthDrawn, blockId)
-        // A row that hides its words until their widths are known shows them in the next frame, not after a whole step.
-        if (isFirstWidth) rowCx.notify()
-        if (isOnTop) steps.sized(isDrawDue)
-      }
-    },
+    sizeReport: sizeReportsOf(host, next, zoom),
     now,
     drawnAt: Date.now,
     newRows: newRowsOf(ui),
@@ -205,12 +191,10 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     fades: next.fades,
     boxes: next.boxes,
     insets: next.insets,
-    reflow: next.reflow,
     unseen: next.unseen,
     selected: null,
     partsOf: null,
     wasLeftOut: () => false,
-    idScope: '',
   }
   host.width.windowWidth = window.viewport_size().width
   const takeWidth = onSize(host, 'paneWidth', s => s.width)
@@ -229,9 +213,10 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       {
         bar,
         isHelpShown,
-        onBack: on => host.movePage(place, to => to.back(inputCx(on)), inputCx(on)),
+        onBack: (page, on) => host.movePage(place, to => to.back(inputCx(on), page), inputCx(on)),
         onHelp: on => host.movePage(place, to => to.toggleHelp(inputCx(on)), inputCx(on)),
         onGo: otherTerminal !== null && !isHelpShown ? () => host.focusTerminal(otherTerminal) : null,
+        onHere: (key, on) => host.movePage(place, to => to.openHere(key, inputCx(on)), inputCx(on)),
       },
       topPaint(),
     ),
@@ -377,7 +362,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const spaced = yield* spacedRows(moved.blocks, paint, blockEl)
   const leavesOutRows = isShort && next.near.nextAt !== null
   const isAtRest = () => {
-    const ownWakes = [held.nextAt, next.tabCounts.nextAt, next.insets.nextAt, next.reflow.nextAt]
+    const ownWakes = [held.nextAt, next.tabCounts.nextAt, next.insets.nextAt]
     return (
       !isShort &&
       nextDrawAt(now, moved, ownWakes) === null &&
@@ -461,7 +446,6 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
         held.nextAt,
         next.tabCounts.nextAt,
         next.insets.nextAt,
-        next.reflow.nextAt,
         scoped?.wakeAt ?? null,
         runRows?.wakeAt ?? null,
         refusal?.endsAt ?? null,

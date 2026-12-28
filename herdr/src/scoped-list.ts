@@ -17,7 +17,7 @@ import type { HomeKey } from './session-homes'
 import { sessionInputs, withSessionsOf, type RowInputs, type TabRows } from './row-inputs'
 import type { Sessions } from './scope'
 import { NO_ROWS, rowsFor, type DrawnRows, type RowsDraw } from './scope-draw'
-import { openHere } from './scoped-open-here'
+import { dropPassed, openHere } from './scoped-open-here'
 import { SentReplies } from './sent-replies'
 import { SettledViews } from './settled-views'
 
@@ -35,7 +35,6 @@ export type ListHost = {
   /** Saves what the person typed for session `key`, before a press of it goes out. */
   saveTyped(key: SessionKey, cx: ScopeContext): Promise<void>
   onField(isMove: boolean): void
-  /** Runs as the person acts on the list. A press leaves its selection and folds as they are. */
   onMoved(isPress: boolean): void
   /** Tells the look why a press on row `blockId` was not applied. */
   onRefused(blockId: string, reason: string): void
@@ -45,9 +44,7 @@ export type ListHost = {
 export class ScopedList {
   selectedKey: string | null = null
   readonly expandedFolds = new Set<string>()
-  /** The order All shows. */
   private shownOrder: ShownOrder = []
-  /** Whether the person comes to the list with its next draw. */
   isOpening = true
   readonly collapsedRows = new Set<string>()
   readonly optionsShown = new Set<string>()
@@ -58,7 +55,6 @@ export class ScopedList {
   /** How the opens the look ran itself went, by row, from "Opening x…" to "✓ Opened x" or why one could not run. */
   readonly localResults = new Map<string, LocalResult>()
   readonly sentReplies = new SentReplies()
-  /** The rows a press settled, while they keep their place. */
   readonly settled = new SettledViews()
   private readonly resumeAll = new ResumeAll()
   drawn: DrawnRows = NO_ROWS
@@ -95,7 +91,6 @@ export class ScopedList {
     this.lastRows = null
   }
 
-  /** Notes a wheel or a pointer move over the list. */
   useList(): void {
     this.sentReplies.useList()
     this.settled.use(Date.now())
@@ -128,12 +123,16 @@ export class ScopedList {
 
   editDraft(blockId: string, text: string, cx?: ScopeContext): void {
     const prev = this.drafts.get(blockId) ?? ''
+    this.sentReplies.editDraft(blockId, prev, text, this.host.provider)
     if (text === '') this.drafts.delete(blockId)
     else this.drafts.set(blockId, text)
-    const key = this.drawn.replyTargets.get(blockId)?.sessionKey
+    const target = this.drawn.replyTargets.get(blockId)
+    const key = target?.sessionKey
     const home = key && this.drawn.homes.get(key)
     if (key && home) this.sentReplies.rememberHome(blockId, key, home)
-    if (prev.trim().length > 0 !== text.trim().length > 0) cx?.notify()
+    const queue = key && this.host.provider.entryOf(key)?.queue
+    const sendChanged = target && queue && queue.sendStateChanged(target.rowId, prev, text)
+    if (sendChanged || !prev.trim() !== !text.trim()) cx?.notify()
   }
 
   closeField(isDiscard: boolean, cx: ScopeContext): void {
@@ -153,7 +152,6 @@ export class ScopedList {
     return null
   }
 
-  /** Sends the draft of row `blockId`, as `rows` showed the row. */
   sendDraft(blockId: string, cx: ScopeContext, rows = this.drawn): void {
     const trimmed = (this.drafts.get(blockId) ?? '').trim()
     if (trimmed.length === 0) return
@@ -163,7 +161,8 @@ export class ScopedList {
       this.clearTyping()
       return
     }
-    const { provider } = this.host
+    const entry = this.host.provider.entryOf(target.sessionKey)
+    if (entry?.queue.pendingReply(target.rowId, trimmed)) return cx.notify()
     const uiPressId = this.host.presses.nextId++
     const hint = this.typingHint
     const { sessionKey, rowId, preconditions, label } = target
@@ -177,7 +176,7 @@ export class ScopedList {
       await this.host.readAfterPress(runCx)
     }
     this.moved(true)
-    const view = provider.entryOf(sessionKey)?.view
+    const view = entry?.view
     this.sentReplies.add({ blockId, sessionKey, rowId, uiPressId, text: trimmed, hint, moves: this.moves }, view)
     const sending = { sessionKey, press, uiPressId }
     const isStarted = this.startSending(blockId, cx, sending, { terms, settle }, reason => {
@@ -390,7 +389,7 @@ export class ScopedList {
       const ioOf = (runCx: ScopeContext) =>
         hereIo(entry?.readable?.projectFolder ?? null, entry?.machine ?? null, runCx)
       const start = (body: (runCx: ScopeContext) => Promise<void>) => this.startPress(errorKey, cx, body)
-      if (openHere(this.localResults, errorKey, opens, ioOf, start)) cx.notify()
+      if (openHere(this.localResults, errorKey, press, opens, { entry, cx, ioOf, start })) cx.notify()
       return
     }
     const uiPressId = presses.nextId++
@@ -448,6 +447,7 @@ export class ScopedList {
     const listed = sessionInputs(sessions, this.host.provider, this.settled)
     const { selectedKey, typing, collapsedRows, optionsShown, expandedFolds, shownOrder } = this
     const { pressErrors, localResults, drafts } = this
+    dropPassed(localResults)
     return {
       scope,
       ...at,

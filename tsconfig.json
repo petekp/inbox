@@ -3,6 +3,9 @@
   "compilerOptions": {
     "noUnusedLocals": true,
     "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitReturns": true,
+    "noImplicitOverride": true,
     "types": ["claude-code", "claude-code-tools"]
   },
   "include": ["core", "hooks", "types", "tests"],

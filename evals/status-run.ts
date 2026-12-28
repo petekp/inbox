@@ -15,17 +15,16 @@ import { preflightLine, startAgyRoute } from './agy-model'
 import { claudeCallRecord, requestShapes, shapeLine } from './request-shape'
 import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls } from './eval-budget'
 import { bundleSha256, changedCliSnapshots, snapshotClis } from './eval-cli-check'
-import { isAuthOrQuotaError } from './eval-isolation'
 import { provenance, resultsPath, sha256, writeResults } from './eval-receipts'
 import { HOSTS } from './model-agents'
 import type { Agent } from './model-agents'
-import { claude, claudeAsInboxModel, CLAUDE_MODEL } from './claude-model'
+import { claudeAsInboxModel, CLAUDE_MODEL } from './claude-model'
 import { codexCli } from './codex-cli'
 import { runJobs } from './harness'
 import type { Job, Run } from './harness'
-import { judgePrompt, mistakeKind, pageMistakes, pageSetProblems, parseJudgeAnswer } from './status-judge'
-import type { JudgePageSet, JudgeVerdict } from './status-judge'
-import { judgeSystemText, readJudgePages } from './status-judge-text'
+import { judgeLines, unjudgedTargets } from './status-judge-report'
+import { JUDGE_REQUEST, judgeCallsMax, judgeHandWritten, judgeRuns, judgeSaved } from './status-judge-run'
+import { judgeSystemText } from './status-judge-text'
 import { collectStatusRecords, createStatusModelCall } from './status-model-call'
 import { runReplay } from './status-replay'
 import type { CallAnswer, ModelCall, Replay } from './status-replay'
@@ -41,7 +40,6 @@ import {
   passingUntils,
   reasks,
   statusExitCode,
-  unjudgedTargets,
 } from './status-report'
 import type { GradedCase, ReplayRun } from './status-report'
 import type { CallKind } from '../types'
@@ -49,13 +47,13 @@ import type { CallKind } from '../types'
 type RunRecord = Run & ReplayRun & { incompleteReason?: string | null }
 
 const ROOT = process.env.INBOX_EVAL_ROOT ?? process.cwd()
-const JUDGE_MODEL = 'opus'
-const JUDGE_EFFORT = 'high'
 /** A call that fails before the model answers is tried this many more times, from the same prompt. */
 const CALL_RETRIES = 2
 const CALL_RETRY_WAIT_MS = 10_000
 
 const { values, agents, replays, runsOf } = statusSelection(process.argv.slice(2))
+if (values['judge-pages'] !== undefined) process.exit(await judgeHandWritten(values['judge-pages'], values, ROOT))
+if (values['judge-saved'] !== undefined) process.exit(await judgeSaved(values['judge-saved'], values, ROOT))
 const without = (values.without?.split(',') ?? []) as GoalPartId[]
 const unknownParts = without.filter(id => !(id in GOAL_PARTS))
 if (unknownParts.length > 0)
@@ -67,18 +65,7 @@ const statusSystemTexts: Record<Agent, string> = {
   agy: statusSystem(without, HOSTS.agy),
 }
 const REQUESTED: Record<Agent, string> = { claude: CLAUDE_MODEL, codex: MODEL, agy: INBOX_MODEL }
-const judgeSets = values['judge-set'] === undefined ? [1, 2] : [Number(values['judge-set'])]
-if (!judgeSets.every((n): n is JudgePageSet['set'] => n === 1 || n === 2))
-  throw new Error(`Unknown --judge-set ${values['judge-set']}. Use 1 or 2.`)
-const judgePages = values['judge-pages'] === undefined ? null : readJudgePages(values['judge-pages'], judgeSets)
-const pageProblems = (judgePages ?? []).flatMap(pageSetProblems)
-if (pageProblems.length > 0) throw new Error(`The judge's pages: ${pageProblems.join('; ')}`)
-
 const judgeSystem = judgeSystemText(ROOT)
-const isJudgeWritten = judgeSystem !== '' && !judgeSystem.startsWith('PLACEHOLDER')
-const isJudging = values.judge || values['judge-pages'] !== undefined
-if (isJudging && !isJudgeWritten)
-  throw new Error("The judge's instructions in evals/status-judge/ are still a placeholder.")
 
 /** The Status calls one run of `replay` plans: one for each step with a call, except a step whose answer stands in for the model's. */
 const plannedStatusCalls = (replay: Replay) =>
@@ -96,24 +83,28 @@ const STATUS_CALLS_MAX = Math.max(
   PLANNED_STATUS_CALLS + RETRY_FLOOR,
 )
 const TOTAL_CALLS_MAX = Math.max(Math.ceil(PLANNED_TOTAL_CALLS * (1 + RETRY_SHARE)), PLANNED_TOTAL_CALLS + RETRY_FLOOR)
+const PLANNED_JUDGE_CALLS = values.judge
+  ? agents.length * replays.reduce((n, r) => n + r.steps.filter(s => s.checkpoint).length * runsOf(r), 0)
+  : 0
 const maxCalls =
-  values['max-calls'] !== undefined ? parseMaxCalls(values['max-calls']) : agents.length * TOTAL_CALLS_MAX + 1
+  values['max-calls'] !== undefined
+    ? parseMaxCalls(values['max-calls'])
+    : agents.length * TOTAL_CALLS_MAX + 1 + (values.judge ? judgeCallsMax(PLANNED_JUDGE_CALLS) : 0)
 if (values['dry-run']) {
-  const judgePagesCount = judgePages ? judgePages.reduce((n, s) => n + s.pages.length, 0) : 0
   const notes = [
-    ...(judgePages === null && PLANNED_LEDGER_CALLS > 0
+    ...(PLANNED_LEDGER_CALLS > 0
       ? [
           `includes ${agents.length * PLANNED_STATUS_CALLS} Status calls + ${agents.length * PLANNED_LEDGER_CALLS} embedded Ledger calls`,
         ]
       : []),
-    ...(values.judge ? ['plus 1 Opus judge call per checkpoint step'] : []),
+    ...(values.judge ? [`includes ${PLANNED_JUDGE_CALLS} Opus judge calls, one for each checkpoint page`] : []),
   ]
   console.log(
     formatDryRun({
-      suite: judgePages !== null ? 'status-judge' : 'status',
-      agents: judgePages !== null ? ['judge'] : agents,
-      cases: judgePages !== null ? judgePagesCount : replays.length,
-      plannedCalls: judgePages !== null ? judgePagesCount : agents.length * PLANNED_TOTAL_CALLS,
+      suite: 'status',
+      agents,
+      cases: replays.length,
+      plannedCalls: agents.length * PLANNED_TOTAL_CALLS + PLANNED_JUDGE_CALLS,
       maxCalls,
       notes: notes.length > 0 ? notes : undefined,
     }),
@@ -121,26 +112,21 @@ if (values['dry-run']) {
   process.exit(0)
 }
 
-const isAgyCalled = agents.includes('agy') && judgePages === null
-const isClaudeCalled = agents.includes('claude') || isJudging
+const isAgyCalled = agents.includes('agy')
+const isClaudeCalled = agents.includes('claude') || values.judge
 const cliSpecs = Object.fromEntries(
-  (judgePages !== null ? (['claude'] as const) : agents).map(a => [
-    a,
-    a === 'agy' ? { cli: agyCli, version: agyVersion } : a === 'codex' ? codexCli : a,
-  ]),
+  agents.map(a => [a, a === 'agy' ? { cli: agyCli, version: agyVersion } : a === 'codex' ? codexCli : a]),
 )
 const cliBefore = snapshotClis(cliSpecs)
 const agy = isAgyCalled ? await startAgyRoute(statusSystemTexts.agy) : null
-const shapes = isClaudeCalled
-  ? await requestShapes(isJudging ? { model: JUDGE_MODEL, effort: JUDGE_EFFORT } : null)
-  : null
-const isStandInCalled = agents.includes('claude') && judgePages === null
+const shapes = isClaudeCalled ? await requestShapes(values.judge ? JUDGE_REQUEST : null) : null
+const isStandInCalled = agents.includes('claude')
 const claudeCall = claudeCallRecord(shapes, isStandInCalled)
-if (isJudging && shapes !== null && shapes.judge?.request == null)
+if (values.judge && shapes !== null && shapes.judge?.request == null)
   console.log("The judge's request was not captured, so the results file records it as null.")
 const about = {
   ...provenance(
-    values['judge-pages'] !== undefined ? 'status-judge' : 'status',
+    'status',
     { claude: 'claude', codex: codexCli, agy: agyVersion },
     {
       'status systemText': statusSystemTexts.claude,
@@ -150,8 +136,7 @@ const about = {
       'systemText codex': systemText(HOSTS.codex),
       'systemText agy': systemText(HOSTS.agy),
       judge: judgeSystem,
-      ...(judgePages === null ? {} : { 'judge pages': JSON.stringify(judgePages) }),
-      models: JSON.stringify({ ...REQUESTED, judge: JUDGE_MODEL, judgeEffort: JUDGE_EFFORT }),
+      models: JSON.stringify({ ...REQUESTED, judge: JUDGE_REQUEST.model, judgeEffort: JUDGE_REQUEST.effort }),
       ...(claudeCall === null ? {} : { 'claude call': JSON.stringify(claudeCall) }),
       runner: readFileSync(process.argv[1]!, 'utf8'),
     },
@@ -173,67 +158,6 @@ if (values.preflight || preflightFailure) {
 
 const budget = new CallBudget(maxCalls)
 const breaker = new HostCircuitBreaker()
-
-async function judge(
-  input: Parameters<typeof judgePrompt>[0],
-): Promise<{ answer: string | null; verdicts: JudgeVerdict[] | null; costUsd: number | null }> {
-  const { text, costUsd = null, error } = await claude(judgePrompt(input), judgeSystem, JUDGE_MODEL, JUDGE_EFFORT)
-  if (text === null) throw new Error(error ? `the judge gave no answer: ${error}` : 'the judge gave no answer')
-
-  return { answer: text, verdicts: parseJudgeAnswer(text), costUsd }
-}
-
-if (judgePages !== null) await checkJudge(judgePages)
-
-/** Judges every page in the chosen sets, once, and prints each wrong verdict. Exits 0 only when every page was called right. */
-async function checkJudge(sets: JudgePageSet[]): Promise<never> {
-  type PageRun = Run & { set: number; answer: string | null; mistakes: string[]; costUsd: number | null }
-  const jobs: Job<PageRun>[] = sets.flatMap(s =>
-    s.pages.map(page => {
-      const base = {
-        agent: 'judge',
-        name: page.id,
-        run: 0,
-        model: null,
-        requested: JUDGE_MODEL,
-        attempts: 1,
-        earlier: [],
-        durationMs: 0,
-        set: s.set,
-      }
-      return {
-        agent: 'judge',
-        go: async () => {
-          const { answer, verdicts, costUsd } = await judge(page)
-          const mistakes = pageMistakes(page, verdicts)
-          return { ...base, answer, mistakes, costUsd, error: null, failed: mistakes }
-        },
-        unrun: (error: string) => ({ ...base, answer: null, mistakes: [], costUsd: null, error, failed: [] }),
-      }
-    }),
-  )
-  const { results, stopped } = await runJobs(jobs, so => writeResults(path, about, so), undefined, { budget, breaker })
-  writeResults(path, about, results, stopped)
-  for (const s of sets) {
-    const mine = results.filter(r => r.set === s.set)
-    const right = mine.filter(r => !r.error && r.mistakes.length === 0)
-    console.log(`Set ${s.set}: ${right.length} of ${s.pages.length} pages called right`)
-    for (const r of mine.filter(x => x.error || x.mistakes.length > 0)) {
-      const page = s.pages.find(p => p.id === r.name)!
-      const why = r.error ?? r.mistakes.map(m => mistakeKind(page, m)).join('; ')
-      console.log(`  x ${r.name}: ${why}`)
-    }
-  }
-  const judgeCost = results.reduce((n, r) => n + (r.costUsd ?? 0), 0)
-  console.log(`Judge calls cost ${judgeCost.toFixed(2)} US dollars.`)
-  console.log(`Results: ${path}`)
-  const isRight =
-    results.length === sets.reduce((n, s) => n + s.pages.length, 0) &&
-    results.every(r => !r.error && r.mistakes.length === 0)
-  const hasMistakes = results.some(r => !r.error && r.mistakes.length > 0)
-  const hasErrors = results.length < sets.reduce((n, s) => n + s.pages.length, 0) || results.some(r => r.error)
-  process.exit(stopped !== null ? 3 : hasMistakes ? 1 : hasErrors ? 2 : isRight ? 0 : 2)
-}
 
 const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')
 // Without auth.json, codexAsk runs the model in the person's own Codex home, where it reads their AGENTS.md.
@@ -302,21 +226,12 @@ async function once(agent: Agent, replay: Replay, n: number): Promise<RunRecord>
     hash: sha256,
   })
   const graded = gradeReplay(replay, steps)
-  const { records, failed, error, incompleteReason } = await collectStatusRecords({
-    agent,
-    replay,
-    steps,
-    graded,
-    isJudging: values.judge,
-    judge,
-    breaker,
-  })
+  const { records, failed, incompleteReason } = collectStatusRecords({ replay, steps, graded, hash: sha256 })
 
   return {
     ...job(agent, replay, n),
-    error,
+    error: null,
     ...(incompleteReason ? { incompleteReason } : {}),
-    ...(error && isAuthOrQuotaError(error) ? { isOutage: true } : {}),
     failed,
     attempts: 1,
     earlier: [],
@@ -371,7 +286,19 @@ const cases: GradedCase[] = replays.map(replay => ({
   replay,
   runs: results.filter(r => r.name === replay.name && !r.error),
 }))
-const tests = layerTests(cases, agents, values.judge)
+let judgedCases = cases
+/** Judges the finished runs' saved pages after the rules are reported. Nothing here changes the exit code. */
+async function judgeFinishedRuns(): Promise<void> {
+  const judged = await judgeRuns(results, ROOT, budget, so => writeResults(path, about, so, stopped))
+  writeResults(path, about, judged.runs, stopped)
+  judgedCases = replays.map(replay => ({ replay, runs: judged.runs.filter(r => r.name === replay.name && !r.error) }))
+  for (const line of judgeLines(judgedCases, agents)) console.log(line)
+  console.log(`Judge calls cost ${judged.costUsd.toFixed(2)} US dollars.`)
+  if (judged.stopped !== null) console.log(`Judging stopped: ${judged.stopped}`)
+  if (judged.unjudged > 0)
+    console.log(`To judge them: ./scripts/eval.sh --suite status --judge-saved ${path} --unjudged`)
+}
+const tests = layerTests(cases, agents)
 for (const line of layerLines(tests)) console.log(line)
 const isBlocked = tests.some(isBlocking)
 const holds = holdFailures(cases)
@@ -382,8 +309,6 @@ const known = knownFailing(cases)
 if (known.length > 0) console.log(`known failing: ${known.join('; ')}`)
 const passing = passingUntils(cases)
 if (passing.length > 0) console.log(`passed in every run, so its until may be stale: ${passing.join('; ')}`)
-const unjudged = unjudgedTargets(cases, values.judge)
-if (unjudged.length > 0) console.log(`needs --judge: ${unjudged.join(', ')}`)
 for (const agent of agents) {
   const r = reasks(cases, agent)
   console.log(`${agent} re-asked ${r.reasked} of ${r.calls} Status calls for a readable answer`)
@@ -397,6 +322,14 @@ console.log(
   `Claude calls cost ${callCosts.reduce((n, c) => n + c, 0).toFixed(2)} US dollars. Codex and agy report no cost.`,
 )
 if (stopped !== null) console.log(`Stopped: ${stopped}`)
+if (values.judge && stopped === null)
+  await judgeFinishedRuns().catch(e => console.log(`Judging failed: ${e instanceof Error ? e.message : String(e)}`))
+if (values.judge && stopped !== null)
+  console.log(
+    `Not judged, since the run stopped. To judge its saved pages: ./scripts/eval.sh --suite status --judge-saved ${path}`,
+  )
+const untested = unjudgedTargets(judgedCases)
+if (untested.length > 0) console.log(`checks only the judge reads, not judged: ${untested.join(', ')}`)
 console.log(`Results: ${path}${about.isDirty ? ' (the tree had uncommitted changes)' : ''}`)
 const isFailed = isBlocked || holds.length > 0
 const hasIncomplete = ungraded.length > 0 || cliChanged.length > 0

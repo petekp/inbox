@@ -1,10 +1,13 @@
 use SelectableText from "./inline-text.contract"
 use PressGuard from "./press-guard.contract"
-use openArmEnd, openTrunk, openTrunkTop, partStep, textPillInset from "./motion.contract"
+use controlGap, openArmEnd, openTrunk, openTrunkTop, partStep, textPillInset from "./motion.contract"
 use ActionPill from "./action-button.contract"
 use Button, Row from "./model.contract"
 
-fn actionStep(row: Row, part: string): number = row.state == "settled" ? 0 : partStep(part)
+fn trunkLeft(): number = openTrunk() - 0.75
+fn armWidth(): number = openArmEnd() - openTrunk() + 0.75
+// Past the tallest connector and the widest page.
+fn clipReach(): number = 4000
 
 component RowActions
   props
@@ -12,11 +15,13 @@ component RowActions
     optionsShown: bool
     compact: bool
     session: string
+    isListGliding: bool
     disconnected: bool
     pending: bool
     localActive: bool
     submittedKey: string
     isSendingRow: bool
+    fieldFollows: bool
     onChoose: action
     onLocal: action
     onSelection: action
@@ -25,30 +30,85 @@ component RowActions
   derive answerKeys = answers.map(option => option.button.key)
   derive followUps = buttons.filter(button => not answerKeys.includes(button.key))
   derive firstFollowUpQuiet = match first(followUps) { case some(b) => b.emphasis == "quiet", case none => false }
-  derive buttonMiddle = compact ? 14 : 18
-  derive answerGap = 8
-  derive trunkLeft = openTrunk() - 0.75
+  derive isStacked = item.kind != "task"
+  derive answerGap = controlGap()
+  derive followUpGap = item.source != "" ? 8 : answers.length == 0 ? (item.hasTree ? answerGap : 0) : isStacked ? 12 : answerGap
+  derive endsAtAnswers = followUps.length == 0 and not fieldFollows
+  derive endsAtFollowUps = item.hasTree and not fieldFollows
   view
     column gap=0
-      for option, oi in answers key=option.id
-        column position="relative" gap=4 align-items="start" padding-left=actionStep(item, "answer") padding-top=(oi == 0 ? answerGap : 0) padding-bottom=(oi == answers.length - 1 ? 0 : 12)
-          box position="absolute" left=trunkLeft top=(oi == 0 ? openTrunkTop() : 0) height=(oi == answers.length - 1 ? `${buttonMiddle + (oi == 0 ? answerGap - openTrunkTop() : 0)}px` : `calc(100% - ${oi == 0 ? openTrunkTop() : 0}px)`) border-left="1.5px solid tree.row"
-          box position="absolute" left=trunkLeft top=(buttonMiddle + (oi == 0 ? answerGap : 0) - 0.75) width=(openArmEnd() - openTrunk() + 0.75) border-top="1.5px solid tree.row"
-          PressGuard(answer=true)
-            RowActionButton(a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
-          if option.body.length > 0 or option.reason.length > 0
-            column color="ink.supporting" padding-left=13 gap=2
-              if option.body.length > 0
-                SelectableText(para=`body-${option.id}`, parts=option.body, onSelection=onSelection)
-              if option.reason.length > 0
-                SelectableText(para=`reason-${option.id}`, parts=option.reason, onSelection=onSelection)
+      if isStacked
+        for option, oi in answers key=option.id
+          column position="relative" gap=4 align-items="start" padding-left=partStep("answer", item.hasTree) padding-top=(oi == 0 ? answerGap : 12) clip-path=clipAbove(oi == answers.length - 1 and endsAtAnswers, oi == 0 ? openTrunkTop() : 0)
+            if oi < answers.length - 1 or not endsAtAnswers
+              Trunk(top=(oi == 0 ? openTrunkTop() : 0))
+            Branched(hasArm=true, isLast=(oi == answers.length - 1 and endsAtAnswers), answer=true)
+              RowActionButton(isListGliding=isListGliding, a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
+            if option.body.length > 0 or option.reason.length > 0
+              column color="ink.supporting" padding-left=13 gap=2
+                if option.body.length > 0
+                  SelectableText(para=`body-${option.id}`, parts=option.body, onSelection=onSelection)
+                if option.reason.length > 0
+                  SelectableText(para=`reason-${option.id}`, parts=option.reason, onSelection=onSelection)
+      else if answers.length > 0
+        column position="relative" padding-left=partStep("answers", item.hasTree) padding-top=answerGap clip-path=clipAbove(endsAtAnswers, openTrunkTop())
+          if not endsAtAnswers
+            Trunk(top=openTrunkTop())
+          row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap()
+            for option, oi in answers key=option.id
+              Branched(hasArm=true, isLast=(oi == answers.length - 1 and endsAtAnswers), answer=false)
+                RowActionButton(isListGliding=isListGliding, a=option.button, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
       if item.source != ""
-        text item.source selectionchange=onSelection("source") color="ink.muted" line-clamp=1 text-overflow="ellipsis" padding-left=actionStep(item, "from") padding-top=(answers.length > 0 ? 12 : 0) padding-bottom=(followUps.length > 0 ? 8 : 0)
+        column position="relative" padding-left=partStep("from", item.hasTree) padding-top=(answers.length > 0 ? 12 : 0)
+          if item.hasTree and (followUps.length > 0 or fieldFollows)
+            Trunk(top=0)
+          text item.source selectionchange=onSelection("source") color="ink.muted" line-clamp=1 text-overflow="ellipsis"
       if followUps.length > 0
-        row appearance="none" flex-wrap="wrap" align-items="center" gap=8 padding-top=(answers.length > 0 and item.source == "" ? 12 : 0) margin-left=(actionStep(item, "buttons") + (firstFollowUpQuiet ? textPillInset(-1) : 0))
-          for a in followUps key=a.key
-            PressGuard(answer=false)
-              RowActionButton(a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
+        column position="relative" padding-left=partStep("buttons", item.hasTree) padding-top=followUpGap clip-path=clipAbove(endsAtFollowUps, answers.length == 0 ? openTrunkTop() : 0)
+          if item.hasTree and fieldFollows
+            Trunk(top=(answers.length == 0 ? openTrunkTop() : 0))
+          row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap() margin-left=(firstFollowUpQuiet ? textPillInset(-1) : 0)
+            for a, ai in followUps key=a.key
+              Branched(hasArm=item.hasTree, isLast=(ai == followUps.length - 1 and endsAtFollowUps), answer=false)
+                RowActionButton(isListGliding=isListGliding, a=a, item=item, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal)
+
+// Cuts the last part's trunk, which runs up from its last button, at `top` and nowhere else.
+fn clipAbove(isEnd: bool, top: number): string = isEnd ? `path('M ${-clipReach()} ${top} L ${clipReach()} ${top} L ${clipReach()} ${clipReach()} L ${-clipReach()} ${clipReach()} Z')` : "none"
+
+// The connector's trunk, from `top` to the end of its part.
+component Trunk
+  props
+    top: number
+  view
+    box position="absolute" left=trunkLeft() top=top bottom=0 border-left="1.5px solid tree.row"
+
+// A button with an arm to its own middle, however many lines its label takes. The strokes give no `top`, so they sit at
+// the button's middle, while `left` counts from the part around the buttons. The arms of buttons on one line meet as one.
+component Branched
+  props
+    hasArm: bool
+    isLast: bool
+    answer: bool
+  slot
+  view
+    row appearance="none" align-items="center" min-width=0 max-width="100%"
+      if hasArm
+        box position="absolute" left=trunkLeft() width=armWidth() border-top="1.5px solid tree.row"
+      if isLast
+        box position="absolute" left=trunkLeft() height=clipReach() margin-bottom=clipReach() border-left="1.5px solid tree.row"
+      PressGuard(answer=answer)
+        children
+
+// The connector's end at a reply field `above` under the buttons. A hidden line as tall as the field's first puts the arm
+// at its middle at any text size.
+component FieldBranch
+  props
+    above: number
+  view
+    row position="absolute" left=0 top=above padding="9px 0" aria-hidden=true pointer-events="none"
+      text "0" opacity=0
+      box position="absolute" left=trunkLeft() top=-above bottom="50%" border-left="1.5px solid tree.row"
+      box position="absolute" left=trunkLeft() top="calc(50% - 0.75px)" width=armWidth() border-top="1.5px solid tree.row"
 
 component RowActionButton
   props
@@ -56,6 +116,7 @@ component RowActionButton
     item: Row
     compact: bool
     session: string
+    isListGliding: bool
     disconnected: bool
     pending: bool
     localActive: bool
@@ -64,7 +125,9 @@ component RowActionButton
     onChoose: action
     onLocal: action
   derive isOutState = a.out or (a.key == submittedKey and isSendingRow)
-  derive isDisabled = a.command == "local" ? (a.disabled or disconnected or pending or localActive) : (a.disabled or disconnected or (pending and a.command != "options") or (a.key == submittedKey and isSendingRow))
+  // A press that only opens something can be taken back, so it need not wait while the list moves.
+  derive actsAtOnce = not a.input and a.command != "options" and a.command != "local"
+  derive isDisabled = (isListGliding and actsAtOnce) or (a.command == "local" ? (a.disabled or disconnected or pending or localActive) : (a.disabled or disconnected or (pending and a.command != "options") or (a.key == submittedKey and isSendingRow)))
   view
     if a.command == "local"
       ActionPill(label=a.label, icon=a.icon, emphasis=a.emphasis, compact=compact, disabled=isDisabled, dimmed=isOutState, testId=`action-${a.key}`, onPress=onLocal(a, session, item.id, item.version))

@@ -1,0 +1,201 @@
+import './gpui-stand-in'
+import { beforeEach, expect, test } from 'bun:test'
+
+import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
+import { SLIDE_MS } from '../src/slide'
+import {
+  LEAD,
+  WORKER,
+  buttonOf,
+  fileOf,
+  found,
+  later,
+  nameOn,
+  now,
+  pageRow,
+  pathOf,
+  reread,
+  scopedRow,
+  startedAfresh,
+  toAll,
+  writeAsks,
+  type Panel,
+} from './agents'
+import { allOf, hostTasks, sessionFiles, typeIn, writtenFiles } from './gpui-stand-in'
+import type { Painted } from './gpui-stand-in'
+import { WIDTH, FRAME_MS, pagesOn, drawAfter, pressOnTop, measure, measuredOn, pageOf } from './page-slides'
+
+beforeEach(startedAfresh)
+
+const ASK = scopedRow(WORKER, 'd12')
+
+async function slidingToAll(doOnPage = async (_panel: Panel) => {}): Promise<Panel> {
+  const panel = await measuredOn(LEAD)
+  toAll(panel)
+  measure(panel)
+  panel.click(nameOn(panel.paint(), WORKER))
+  panel.paint()
+  drawAfter(panel, SLIDE_MS * 2)
+  await panel.settle()
+  await doOnPage(panel)
+  pressOnTop(panel, panel.paint(), 'back to all')
+  panel.paint()
+  drawAfter(panel, FRAME_MS)
+  return panel
+}
+
+const isSliding = (root: Painted) => pagesOn(root).length > 1
+
+const isAskOn = (root: Painted) => allOf(root).some(n => n.id === ASK)
+
+async function changedInSlide(panel: Panel) {
+  const list = found(pageOf(panel.drawOnce(), 'All sessions'), 'inbox-list')
+  list.onSize?.({ width: WIDTH, height: 1_960 }, panel.cx)
+  await writeAsks(panel, WORKER, false)
+}
+
+test('what the person did not do waits for the slide to end, and then shows', async () => {
+  const panel = await slidingToAll()
+  const { heights } = panel.panel.drawn
+  await changedInSlide(panel)
+  const slides = [FRAME_MS, FRAME_MS, FRAME_MS].map(ms => drawAfter(panel, ms))
+  expect(slides.map(root => [isSliding(root), isAskOn(root)])).toEqual(slides.map(() => [true, true]))
+  expect(panel.panel.drawn.heights).toBe(heights)
+  later(SLIDE_MS)
+  hostTasks().runWaiting(SLIDE_MS)
+  panel.drawAsked()
+  expect([isSliding(panel.drawAsked()), panel.panel.drawn.listHeight]).toEqual([false, 1_960])
+  expect(isAskOn(drawAfter(panel, 60_000))).toBe(false)
+})
+
+const ROW_HEIGHT = 44
+
+const byName = (panel: Panel) => panel.click(nameOn(panel.paint(), WORKER))
+
+async function backToMeasuredAll(change = (_panel: Panel) => {}, open = byName, at = LEAD): Promise<Panel> {
+  const panel = await measuredOn(at)
+  toAll(panel)
+  for (let draws = 0; draws < 6; draws += 1) {
+    panel.measure(n => ({ width: WIDTH, height: n.id === 'inbox-list' ? 1_900 : ROW_HEIGHT }))
+    drawAfter(panel, SLIDE_MS * 2)
+  }
+  open(panel)
+  panel.paint()
+  drawAfter(panel, SLIDE_MS * 2)
+  await panel.settle()
+  measure(panel)
+  change(panel)
+  pressOnTop(panel, panel.drawOnce(), 'back to all')
+  panel.drawAsked()
+  return panel
+}
+
+const waysFromAll: Record<string, [(panel: Panel) => void, typeof LEAD]> = {
+  'a session under another': [byName, LEAD],
+  "the terminal's session its button opened": [panel => pressOnTop(panel, panel.paint(), 'page-here'), WORKER],
+}
+
+for (const [from, [open, at]] of Object.entries(waysFromAll)) {
+  test(`All comes back from ${from} at the sizes it had, and measuring them again changes nothing`, async () => {
+    const panel = await backToMeasuredAll(undefined, open, at)
+    const { drawn } = panel.panel
+    expect([drawn.listHeight, drawn.heights.get(ASK.replace(/^row/, 'title'))]).toEqual([1_900, ROW_HEIGHT])
+    const page = pageOf(panel.drawOnce(), 'All sessions')
+    for (const n of allOf(page))
+      n.onSize?.({ width: WIDTH, height: n.id === 'inbox-list' ? 1_900 : ROW_HEIGHT }, panel.cx)
+    expect(panel.panel.drawn.heights.newlySized.size).toBe(0)
+  })
+}
+
+const unlikeBefore: Record<string, (panel: Panel) => void> = {
+  'when the pane is another width by then': ({ panel }) => void (panel.paneWidth = WIDTH / 2),
+  'when the app is at another zoom by then': ({ panel }) =>
+    void panel.drawn.heights.measure('a box', { width: WIDTH, height: ROW_HEIGHT }, 1.5),
+  'when it swaps in with no slide': ({ panel }) => void (panel.reducedMotion.isOn = true),
+}
+
+for (const [when, change] of Object.entries(unlikeBefore)) {
+  test(`All comes back with no sizes ${when}`, async () => {
+    const panel = await backToMeasuredAll(change)
+    expect(panel.panel.drawn.heights.get(ASK.replace(/^row/, 'title'))).toBeUndefined()
+  })
+}
+
+const doneInSlide: Record<string, { act: (panel: Panel) => void; shows: (panel: Panel) => unknown }> = {
+  'a key': {
+    act: panel => panel.press('j'),
+    shows: panel => panel.panel.blocks.find(b => b.kind === 'row' && b.isSelected)?.id,
+  },
+  'a press on a row': {
+    act: panel => panel.click(found(panel.drawOnce(), ASK)),
+    shows: panel => allOf(found(panel.drawOnce(), ASK)).some(n => n.label === 'Reply'),
+  },
+  'the answer to a press': {
+    act: panel => panel.panel.steps.hand(cx => cx.notify()),
+    shows: panel => panel.panel.drawn.heights,
+  },
+}
+
+test('a reply typed while its page slides in shows at each key', async () => {
+  const panel = await slidingToAll()
+  panel.click(found(panel.drawOnce(), ASK))
+  await panel.settle()
+  for (let frames = 0; frames < 6; frames += 1) drawAfter(panel, FRAME_MS)
+  const reply = allOf(found(panel.drawOnce(), ASK)).find(n => n.label === 'Reply')
+  if (reply === undefined) throw new Error('Reply is not drawn')
+  panel.click(reply)
+  await panel.settle()
+  panel.drawAsked()
+  const { input } = panel.panel
+  if (input === null) throw new Error('no reply is open')
+  const isFieldDrawn = () => allOf(panel.drawOnce()).some(n => n.field === (input.state as unknown))
+  const { heights } = panel.panel.drawn
+  typeIn(input.state, 'Ship on Friday')
+  panel.drawAsked()
+  expect([isSliding(panel.drawOnce()), isFieldDrawn(), input.state.value()]).toEqual([true, true, 'Ship on Friday'])
+  expect(panel.panel.drawn.heights).not.toBe(heights)
+})
+
+for (const [what, { act, shows }] of Object.entries(doneInSlide)) {
+  test(`${what} shows while the page still slides, with what waited`, async () => {
+    const panel = await slidingToAll()
+    const before = shows(panel)
+    act(panel)
+    await panel.settle()
+    panel.drawAsked()
+    const root = drawAfter(panel, FRAME_MS)
+    expect(isSliding(root)).toBe(true)
+    expect(shows(panel)).not.toBe(before)
+  })
+}
+
+test('how a press went shows while the next page still slides, once a read finds it', async () => {
+  const panel = await slidingToAll(async at => {
+    at.click(buttonOf(at, pageRow('d12'), 'Explain'))
+    for (let frames = 0; frames < 3; frames += 1) {
+      drawAfter(at, FRAME_MS)
+      await at.settle()
+    }
+  })
+  const sent = pressFile(writtenFiles.at(-1)?.text ?? '')
+  if (!sent.ok || !isPressFile(sent.file)) throw new Error('the press was not written')
+  const { heights } = panel.panel.drawn
+  const lastPress = { id: sent.file.id, outcome: 'refused', why: 'The session ended.' }
+  sessionFiles.set(pathOf(WORKER), JSON.stringify({ ...JSON.parse(fileOf(WORKER, now())), lastPress }))
+  await reread(panel)
+  panel.drawAsked()
+  expect(isSliding(drawAfter(panel, FRAME_MS))).toBe(true)
+  expect(panel.panel.drawn.heights).not.toBe(heights)
+})
+
+test('what waited for a slide shows on the page a press goes to before the slide ends', async () => {
+  const panel = await slidingToAll()
+  await changedInSlide(panel)
+  panel.click(nameOn(panel.drawOnce(), WORKER))
+  panel.paint()
+  const asks = (root: Painted) => allOf(pageOf(root, WORKER.address)).filter(n => n.id === pageRow('d13')).length
+  expect(asks(drawAfter(panel, FRAME_MS))).toBe(0)
+  toAll(panel)
+  drawAfter(panel, SLIDE_MS * 2)
+  expect(isAskOn(drawAfter(panel, 60_000))).toBe(false)
+})

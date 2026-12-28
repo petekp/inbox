@@ -181,11 +181,6 @@ export const DESKTOP_SECTION_SPACE = desktopPad((SECTION_GAP_PT - DESKTOP_HAIR_P
 export const TERMINAL_SECTION_GAP = Math.round(SECTION_GAP_PT / LINE_PT)
 /** A one-line Status row frame's padding on desktop: half of `LIST_GAP_PT` drawn above and below. */
 export const STATUS_PAD_Y = desktopPad(LIST_GAP_PT / 2)
-/**
- * Set on a stacked desktop Box that can hold a Button. The Claude app 19.39161 adds 8 pt under a Box in a column when it
- * or the next one holds a Button, unless the Box sets its own margin.
- */
-export const NO_BUTTON_ROOM = { marginBottom: 0 }
 /** How far a row frame's transparent border insets its content on each side, in points, measured on app 3.6556.2. */
 export const FRAME_INSET_PT = 17.6
 export const DESKTOP_SIDE_CELLS = 5
@@ -200,9 +195,21 @@ export const FRAMED_TAB_LAYOUTS = [
   { pad: ' ', gap: 0, right: 0 },
   { pad: '', gap: 1, right: 0 },
 ]
+/** The rows the inline terminal pane's tabs take while they fit on one. */
+export const INLINE_TAB_ROWS = 1
+/** The rows the docked terminal pane's tabs take while they fit on one line. */
+export const DOCKED_TAB_ROWS = 3
 /** The inline tab row's gaps between tabs, from roomiest to tightest. */
 export const INLINE_TAB_GAPS = [3, 2, 1]
 export const INLINE_RAIL_AT = 80
+/** The first Claude Code release whose terminal pane can scroll one Box and keep what is above it in place. */
+const SCROLL_BOX_SINCE = [2, 1, 337] as const
+/** Whether the terminal pane's tabs stay in place while the list under them scrolls. */
+export const hasFixedTabs = (release: string) => isReleaseSince(release, SCROLL_BOX_SINCE)
+/** Makes a Box scroll. Claude Code's types name `overflowY` from 2.1.337, so a Box takes it as a spread. */
+export const SCROLL_BOX = { overflowY: 'scroll' } as const
+/** The row Claude Code draws under a scrolling Box to count the rows out of view, while there are any. */
+export const REST_COUNT_ROWS = 1
 export const RAIL_GUTTER = 2
 
 export function desktopTabSizes(

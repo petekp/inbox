@@ -1,6 +1,7 @@
 import type { ClientId } from '../domain/client-features'
 import { REMOTE_PRESS_EXPIRY_MS } from '../domain/preconditions'
-import { sessionKeyOf, topologyFromEnv } from '../domain/session-tree'
+import { topologyFromEnv } from '../domain/session-role'
+import { sessionKeyOf } from '../domain/session-tree'
 import type { LocalPressOutcome } from '../domain/session-tree'
 import type { OpenDialog } from '../view/dialog-row'
 import type { SessionView } from '../view/session-view'

@@ -5,7 +5,7 @@ import type { IconName } from './row-actions'
 import type { ActionEmphasis, RowView } from '../../core/view/rows'
 import type { DrawnEntry, DrawnLists } from '../../core/view/action-plan'
 import type { Feedback } from '../../core/view/feedback'
-import type { RowPart } from '../../core/view/row-parts'
+import type { Connector, RowPart } from '../../core/view/row-parts'
 import type { ShownTab } from '../../core/view/tabs'
 import type { ShownPress } from '../../core/view/shown-press'
 import type { Draft, Finding, PressKind, Tab } from '../../types'
@@ -50,17 +50,22 @@ export type Row = {
   /** The open subjects an ask holds up, as "Holds up Offline sync, Hotfix release". */
   holdsUp?: string
   age?: string
-  /** Draws the open row's body at each render, so a decision a draw makes after rendering, such as whether a question's answers fit one line, reaches it. */
-  body?: () => JSX.Element
+  /**
+   * Draws the open row's body at each render, so a decision a draw makes after rendering, such as whether a question's
+   * answers fit one line, reaches it. `isConnectorEnd` says no buttons or field follow, so the row's connector ends in it.
+   */
+  body?: (isConnectorEnd: boolean) => JSX.Element
   /**
    * The last part an open ask's body draws, at each render. Each part of the body carries its own gap from the part
    * above. A row without it, as a PR row, draws its body as one part, its `detail`.
    */
   bodyEnd?: () => RowPart
-  /** An open question's answers, which its tree draws as buttons. Their hotkeys press them. */
+  /** What the row's connector leads to first, which its body draws as buttons: a question's answers, or a task's steps and results. */
   options: Key[]
   keys: Key[]
   more: Key[]
+  /** Missing on a PR's row, which has none. */
+  connector?: Connector
   fold?: { note?: string }
   typing?: { hint: string; send: (text: string) => void }
   feedback: Feedback | null

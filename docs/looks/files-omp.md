@@ -12,12 +12,15 @@ Part of [the look map](../looks.md#files).
 | `omp/src/command-log.ts` | omp host. `ompCommandStore`: binds `node-host/command-log.ts` with in-process serialization. |
 | `omp/src/host-herdr-ask.ts` | omp host. `ompHerdrAsk` keeps the question before omp installs the inbox's Herdr mod: it asks after a start that found no answer, checks every `PRESS_POLL_MS` whether another session answered, runs an Install or Don't install press, and shows the question again for `/inbox herdr`. |
 | `omp/src/host-turns.ts` | omp host. The handlers for omp's session and turn events: a session's start and shutdown, a prompt's arrival, the reply, and the turn's end. |
+| `omp/src/own-process.ts` | omp host. This omp process: its pid, when it started and its machine, which a turn it runs is saved with. |
+| `omp/src/turn-recovery.ts` | omp host. What a session's start changes in a session another omp process left: a lost queue, a lost turn and its subagents. |
 | `omp/src/withdrawn-sends.ts` | omp host. Finds the queued presses that a stopped run put back in omp's editor, marks each Not sent, and takes its text out of the editor. |
 | `omp/src/host-activity.ts` | omp host. The handlers for the main agent's activity: subagent frames, tool calls, the ask dialogs and tool approvals that wait on the person, and bash calls that wait on Herdr delegates. |
 | `omp/src/host-send.ts` | omp host. `agentSender`: sends a message to the agent through omp's `sendUserMessage`, returns why omp refused it, and clears the editor of the text omp hands back. It imports no omp package. |
 | `omp/src/host-panel.ts` | omp host. The `Inbox` calls the panel makes on the host, and the live source the panel draws from. |
 | `omp/src/omp-messages.ts` | omp host. Reads omp's messages and session branch: a message's text, why a turn stopped, the conversation as turns, and the line under a `record` or `close` call. |
-| `omp/src/tool-calls.ts` | omp host. What an omp tool call and its result say: the call's activity line, what it asks permission for, an `ask` call's questions from either input shape, and how an `ask` dialog ended. It imports no omp package. |
+| `omp/src/tool-words.ts` | omp host. What a tool approval asks, in plain words for each omp tool, and the server a connected tool belongs to. |
+| `omp/src/tool-calls.ts` | omp host. What an omp tool call and its result say: the call's activity line, an `ask` call's questions from either input shape, and how an `ask` dialog ended. It imports no omp package. |
 | `omp/src/ask-form.ts` | omp host. Reads the questions and options of the HTML form omp's `ask` tool takes from 18.18.3 on, following omp's own form parser, which `omp/tests/ask-form.spec.ts` compares it with. It imports no omp package. |
 | `omp/src/ask-form-dom.ts` | omp host. Reads form HTML into elements, closing tags as omp's HTML reader does. It imports no omp package. |
 | `omp/src/ask-form-entities.ts` | omp host. Decodes the named entities and numeric references omp's HTML reader decodes. It imports no omp package. |
@@ -31,11 +34,12 @@ Part of [the look map](../looks.md#files).
 | `omp/src/panel-entries.ts` | omp adapter. Each tab's entries: the Asks and Finds groups, the stop line, the PRs tab, the Status page and Help. |
 | `omp/src/panel-keys.ts` | omp adapter. `handleKey`, which maps each key to controller events and the panel's own focus and scroll, `applyEvents`, which runs them through `reduceUi`, `selectedLine`, the line the cursor draws on, and `herdrAnswerOf`, which answers the Herdr install question from y and q on any tab. |
 | `omp/src/panel-text.ts` | omp adapter. Measures, cuts and wraps text that holds ANSI styles, and draws inline Markdown as those styles (`inlineIndented`). |
-| `omp/src/panel-row-parts.ts` | omp adapter. `partsAt`, the column each part of a row starts at: the title's, or one step in, as `isSteppedIn` says. |
-| `omp/src/panel-ask-tree.ts` | omp adapter. An open row's Holds up line, context and earlier answer, then its answers on ├─, └─ and │ lines. |
+| `omp/src/panel-row-parts.ts` | omp adapter. `partsAt`, the column each part of a row starts at: the title's, or one step in on a row with a connector, as `isSteppedIn` says. |
+| `omp/src/panel-ask-tree.ts` | omp adapter. An open row's Holds up line and context, then its answers or results on ├─, └─ and │ lines. |
 | `omp/src/panel-draw.ts` | omp adapter. Draws a line with its marks and buttons, a banner in its box, and the Herdr install question's answers under its banner. |
 | `omp/src/panel-page.ts` | omp adapter. Draws the Status page's rows: the columns they sit at, the tree, stall words, rules and buttons. |
-| `omp/src/panel-goal.ts` | omp adapter. Draws the Status page's goal section: its heading, the goal or the line that says none is set, its buttons, its text field, the Now line and the milestones. |
+| `omp/src/panel-goal.ts` | omp adapter. Draws the Status page's goal section: its heading and buttons, the goal's text or its text field, the bar and the Prev line. |
+| `omp/src/panel-steps.ts` | omp adapter. The Status page's summary, continue button, note, steps, folds and other parts, in the shared order. |
 | `omp/src/panel-tabs.ts` | omp adapter. The tab bar, the footer, which names y and q while the Herdr install question asks, and scrolling. |
 | `omp/src/controller.ts` | omp adapter. The open panel: the cached screen, the controller state, the commands it runs, and the one wake timer `nextWakeAt` sets. |
 | `omp/src/demo.ts` | omp host. Turns the shared demo data into a panel source for `/inbox demo`. |

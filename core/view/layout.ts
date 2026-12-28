@@ -156,26 +156,6 @@ export function indentStep(width: number, s: IndentSizes, inset = 0): number {
   return Math.min(s.mark, Math.max(s.minStep, room))
 }
 
-/** How much further in a Status page's rows sit in the point looks: a mark's width under a met goal, whose milestones start at its text. */
-export const statusRowsInsetPt = (isGoalMet: boolean): number => (isGoalMet ? MARK_PT : 0)
-
-/** How a point look nests its Status rows: each depth's step, and how much further in its milestones sit. */
-export type PointNesting = { step: number; inset: number }
-
-/**
- * How a point look nests Status rows in a list `width` wide, so the deepest row keeps `minText` of text as long as it
- * can. The step shrinks first (`indentStep`). At `minStep`, a met goal's milestones, which start a mark further in, step
- * in less too, down to one step, as the terminal steps them in.
- */
-export function pointNesting(width: number, s: IndentSizes, isGoalMet: boolean): PointNesting {
-  const metInset = statusRowsInsetPt(isGoalMet)
-  const step = indentStep(width, s, metInset)
-  if (step > s.minStep) return { step, inset: metInset }
-  const roomPastText = width - 2 * s.edge - s.mark - s.deepest * step - s.minText
-
-  return { step, inset: isGoalMet ? Math.min(metInset, Math.max(step, roomPastText)) : 0 }
-}
-
 /** The fewest cells a Status row's text keeps in the terminal and omp, about a long word's width, before rows step in less. */
 export const MIN_TEXT_COLUMN_CELLS = 10
 
@@ -185,11 +165,8 @@ export const STATUS_STEP_CELLS = { full: 3, narrow: 2 } as const
 /** Where a whole-cell look draws its deepest Status row's mark, in cells past the list's mark column, at each `step`. */
 export type DeepestMarkAt = (step: number) => number
 
-/** The terminal's deepest row: `STATUS_DEEPEST_DEPTH` steps in, and one step more under a met goal, whose milestones start at its text. */
-export const terminalDeepestAt =
-  (isGoalMet: boolean): DeepestMarkAt =>
-  step =>
-    step * (STATUS_DEEPEST_DEPTH + (isGoalMet ? 1 : 0))
+/** The terminal's deepest row: `STATUS_DEEPEST_DEPTH` steps in. */
+export const terminalDeepestAt: DeepestMarkAt = step => step * STATUS_DEEPEST_DEPTH
 
 /**
  * The step the terminal and omp nest Status rows by in `columns` cells, counted from the list's mark column to the last cell its
@@ -234,7 +211,7 @@ export const OPEN_ARM_GAP_PT = SPACE_UNIT
 
 /**
  * Where an open row's parts sit in the point looks, from its title's left edge: `step`, where the parts `isSteppedIn`
- * names start, `trunk`, where the line to its answers runs, and `armEnd`, where that line's arms stop.
+ * names start on a row with a connector, `trunk`, where the connector runs down, and `armEnd`, where that line's arms stop.
  */
 export type OpenRowColumns = { step: number; trunk: number; armEnd: number }
 

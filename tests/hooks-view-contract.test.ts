@@ -5,7 +5,6 @@ import { SESSION_VERSION } from '../core/domain/session-version'
 import { sessionView } from '../core/view/session-view'
 import Fold from '../hooks/pane/fold-client'
 import Links from '../hooks/pane/links-client'
-import Parent from '../hooks/pane/parent-client'
 import Press from '../hooks/pane/press-client'
 import RowClient from '../hooks/pane/row-client'
 import Tabs from '../hooks/pane/tabs-client'
@@ -13,8 +12,9 @@ import type { TabsProps } from '../hooks/pane/tabs-client'
 import Title from '../hooks/pane/title-client'
 import { NO_HOLDS, PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { contractSessions } from './view-contract-sessions'
-import { drawnGaps, missingTexts, rowTexts, statusFoldIds, statusTexts } from './view-contract'
+import { drawnGaps, missingTexts, rowTexts } from './view-contract'
 import type { Expected } from './view-contract'
+import { openStepsFoldIds, stepsTexts } from './view-contract-steps'
 import { w, world } from './hooks-world'
 import { click, PANE } from './hooks-helpers'
 
@@ -28,7 +28,6 @@ const SHOWN_BEFORE_MS = 10_000
 const MODULES: Record<string, unknown> = {
   'hooks/pane/fold-client.tsx': Fold,
   'hooks/pane/links-client.tsx': Links,
-  'hooks/pane/parent-client.tsx': Parent,
   'hooks/pane/press-client.tsx': Press,
   'hooks/pane/row-client.tsx': RowClient,
   'hooks/pane/tabs-client.tsx': Tabs,
@@ -87,6 +86,12 @@ for (const look of ['terminal', 'desktop'] as const)
       w.surfaces = [look]
       const stored: Session = { ...session, place: { folder: '/tmp/project', branch: null } }
       w.stored.set('s:session-1', JSON.stringify({ version: SESSION_VERSION, savedAt: NOW, ...stored }))
+      if (stored.stop)
+        on('state.get', { plugin: 'inbox', key: 'session' } as const, async (_$, e, next) => {
+          const saved = await next(e)
+          const live = saved?.value as { value: Session; version: number } | undefined
+          return live ? { ...saved, value: { ...live, value: { ...live.value, stop: stored.stop } } as never } : saved
+        })
       await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
       const pane = await $.ui.mount({ ...PANE, surface: look, props: { ...PANE.props, bodyColumns: WIDE_COLUMNS } })
       await clock.advance(SHOWN_BEFORE_MS)
@@ -133,15 +138,15 @@ for (const look of ['terminal', 'desktop'] as const)
       }
 
       await openTab('overview')
-      for (const id of statusFoldIds(viewNow().statusPage)) {
+      for (const id of openStepsFoldIds(viewNow().steps)) {
         const key = `fold-status-${id}`
         if (look === 'desktop') await pane.post({ isUnfolded: true }, { in: key })
         else if (String((await pane.find({ key }))?.props?.label ?? '').endsWith('›')) await pane.press({ key })
         await settle()
       }
-      const page = viewNow().statusPage
-      const open = statusFoldIds(page)
-      const expected = statusTexts(page, { look, now }, id => open.includes(id))
+      const { steps } = viewNow()
+      const open = openStepsFoldIds(steps)
+      const expected = stepsTexts(steps, { look, now }, id => open.includes(id))
       results.push({ part: 'Status', ...failures(look, expected, await drawn()) })
 
       expect(results).toEqual(results.map(r => ({ ...(r as object), missing: [], gapsDrawn: [] })))

@@ -8,7 +8,7 @@ import { DISMISSED_VIEW_KEPT_MS } from '../core/view/pr-views'
 import { prMarkId } from '../core/view/pr-rows'
 import { PRESS_POLL_MS } from '../core/remote/herdr-app'
 import { pressFileText } from '../core/remote/herdr-press-write'
-import { REMOTE_ACTIONS } from '../core/remote/remote-commands'
+import { RESUMING_REMOTE_ACTIONS } from '../core/remote/remote-commands'
 import type { RowPress } from '../core/domain/presses'
 import { NO_HOLDS } from '../core/view/timing'
 
@@ -161,7 +161,7 @@ test('each publish writes the conversation’s session summary with its pid and 
     project: '/tmp/project',
     name: 'project',
     role: 'standalone',
-    capabilities: { canFocus: false, remoteActions: REMOTE_ACTIONS },
+    capabilities: { canFocus: false, remoteActions: RESUMING_REMOTE_ACTIONS },
   })
   w.written[`${SUMMARIES}/claude-code-other.json`] = JSON.stringify({ ...summary, sessionId: 'other', pid: 200 })
   w.written[`${SUMMARIES}/omp-other.json`] = JSON.stringify({ ...summary, client: 'omp', sessionId: 'other', pid: 200 })
@@ -258,6 +258,31 @@ test('a press a scoped inbox wrote is applied while the summary names this proce
     [`${now}-c-1`]: 'refused',
     [`${now - 200_000}-d-1`]: 'expired',
   })
+})
+
+test('the summary moves a finding to the handed-off list at its Fix press and keeps it there once the Fix has left the Finds tab', async ($, on) => {
+  const now = 1_000_000
+  const clock = mock.clock(on, { now })
+  world($, on, [], { XDG_STATE_HOME: '/state' })
+  w.sessionFiles = filesOf([])
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.tool.call(FINDING)
+  await clock.settle()
+  const lists = () => ({ findings: summaryOf().findings.length, handedOff: summaryOf().handedOff })
+  expect(lists()).toEqual({ findings: 1, handedOff: [] })
+
+  const pressId = `${now}-a-1`
+  const press: RowPress = { action: 'address', id: 'f1' }
+  w.written[`/state/inbox/presses/session-1/${pressId}.json`] = pressFileText(pressId, now, press, NO_HOLDS)
+  await clock.advance(PRESS_POLL_MS)
+  await clock.settle()
+  const handedOff = [{ kind: 'finding', title: FINDING.title, at: now }]
+  expect(lists()).toEqual({ findings: 0, handedOff })
+
+  await clock.advance(60_000)
+  await clock.settle()
+  expect(w.sent.at(-1)).toContain('Please address this finding you recorded')
+  expect(lists()).toEqual({ findings: 0, handedOff })
 })
 
 test('a press a scoped inbox wrote before the conversation loaded is read once the summary names this process, before the poll', async ($, on) => {

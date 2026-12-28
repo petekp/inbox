@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { statusHoldRegressions, tallyTrials } from './compare-exec'
+import { statusHoldRegressions, tallyTrials } from './compare-tally'
 import type { CompareTrial } from './compare-exec'
 import { diffCallSettings, loadControlSlice, loadHeadSlice, validateControlRef } from './compare-export'
 import { readCases } from './harness'

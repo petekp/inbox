@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import type { Stop } from '../../types'
+import { shownStopOf } from '../../core/view/banners'
 import { SETTLED_MS } from '../../core/view/timing'
 import { sessionView } from '../../core/view/session-view'
 import { INITIAL_UI, bandLines, render, withScreenReadFailed } from '../src/panel'
@@ -109,6 +110,22 @@ test('a sign-in stop shows once under the tabs with its fix, and the band says i
   expect(emptyBand[0]).toContain('Not signed in. Run /login, then send a message.')
   expect(emptyBand[0]).not.toContain('May be out of date')
   expect(text(empty, INITIAL_UI)).toContain('May be out of date')
+})
+
+test('a turn whose omp closed draws its stop on Asks and in the band, with Resume', () => {
+  const s = emptyState('s')
+  const activeTurn = { turn: s.presence.turnsStarted, runner: null, at: stopAt, isLost: true as const }
+  const closed = { ...s, presence: { ...s.presence, activeTurn } }
+  const screen = screenOf({ view: sessionView(closed, NOW, SETTLED_MS), stop: shownStopOf(closed) })
+  const shown = text(screen, INITIAL_UI)
+  expect(shown).toContain('Stopped')
+  expect(shown).toContain('The agent closed before it finished.')
+  expect(shown).toContain('↵ Resume ')
+  expect(shown).not.toContain('Nothing needed')
+  const band = bandLines(screen, 120, NOW, style).map(strip)
+  expect(band).toHaveLength(1)
+  expect(band[0]).toContain('the agent closed before it finished.')
+  expect(keyed(screen, INITIAL_UI, 'enter', NOW).press).toEqual({ action: 'resume' })
 })
 
 test('an API error stop opens on Resume, which reads Resuming… and presses once', () => {

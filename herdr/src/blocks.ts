@@ -7,15 +7,17 @@ import type { RowPress } from '../../core/domain/presses'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { ActionEmphasis, SessionKey as SessionButton } from '../../core/view/rows'
 import type { StatusStall } from '../../core/view/status-page'
+import type { StepOwner } from '../../core/view/steps-left'
 import type { NameLevel, StatusAskRow, TextLevel } from '../../core/view/status-page-parts'
-import type { PathLine } from '../../core/view/status-path'
 import type { EmptyTab, EmptyText } from '../../core/view/empty-tab'
 import type { ShownTab } from '../../core/view/tabs'
 import type { RowFrom } from '../../core/view/scoped-from'
-import type { RowPart } from '../../core/view/row-parts'
+import type { Connector, RowPart } from '../../core/view/row-parts'
 import { drawnSpans } from '../../core/view/inline'
+import { withWholeFlags } from '../../core/domain/text'
 import type { CardBlock, CardEndBlock, CardMoreBlock, UnderwayBlock } from './card-block'
 import type { NoteBlock } from './note-block'
+import type { SinceBlock } from './since-block'
 import type { PressLine } from './press-line'
 import { styledWordsOf } from './styled-words'
 import type { StyledWord } from './styled-words'
@@ -55,7 +57,6 @@ export type ViewChange = { showOptions: string } | { toggleFold: string } | { sh
  */
 export type Does =
   | { is: 'view'; change: ViewChange }
-  | { is: 'collapse'; id: string; isCollapsed: boolean }
   | { is: 'press'; press: RowPress | PrPress; effects: Effect[]; kind: PressKind | null }
   | { is: 'type'; rowId: string; text: string; hint: string }
   | { is: 'send'; rowId: string }
@@ -70,12 +71,16 @@ export type Button = {
   label: string
   emphasis: ActionEmphasis
   isOut: boolean
+  /** What the button reads while its press is out, for one that says at once what the press did. */
+  outLabel?: string
   hotkey: string | null
   does: Does
   /** A follow-up, which a row draws in one group after its other buttons, so the group wraps to the next line as a unit. */
   isFollowUp?: true
-  /** An answer, which the question's tree draws in its place, so the row's button line leaves it out. */
+  /** An answer, or a task's step or result, which the row's connector draws in its place, so its button line leaves it out. */
   isOption?: true
+  /** A step that opens something, whose label a ↗ follows. */
+  isOpening?: true
   /** When the time this button offers runs out, as Undo's does. It draws the time left as a fill that empties. */
   runsOutAt?: number
   /** A spent Undo. It takes no press and fades out, and its place stays empty, so the row does not change shape. */
@@ -102,8 +107,8 @@ export const button = (
 
 export const GO_THERE = 'Go there'
 
-/** The name the way back gives All. */
-export const BACK_TO_ALL = 'All'
+/** All's name in the bar of a page under it. */
+export const LEVEL_ALL = 'All'
 
 /** Go there, when a plan gives its `sessionKey`, as the first button of the row or line `id`. */
 export const sessionButtons = (id: string, key: SessionButton | null): Button[] =>
@@ -112,7 +117,6 @@ export const sessionButtons = (id: string, key: SessionButton | null): Button[] 
 /** The field a row or the goal draws while the person types in it, with its Send or Save, and Cancel or Discard. */
 export type Field = { rowId: string; buttons: Button[] }
 
-/** A line under a row's title. */
 /** `text`'s words when its inline Markdown styles some of it. Plain text keeps the line that breaks between its dots. */
 export function spansOf(text: string): { words?: StyledWord[] } {
   const spans = drawnSpans(text)
@@ -121,6 +125,13 @@ export function spansOf(text: string): { words?: StyledWord[] } {
   return isStyled ? { words: styledWordsOf(spans) } : {}
 }
 
+/** The line of a row that quotes the command its agent asks to run, which holds no Markdown. */
+export const commandLine = (command: string): BodyLine => ({
+  part: 'command',
+  text: withWholeFlags(command),
+  tone: 'muted',
+})
+
 export type BodyLine = {
   part: BodyPart
   lead?: string
@@ -128,9 +139,8 @@ export type BodyLine = {
   /** `text` as the words of its inline Markdown, which the line draws in place of `text`. */
   words?: StyledWord[]
   tone: Tone
-  tree?: 'trunk' | 'tee' | 'last'
   isOptionNote?: true
-  optionId?: string
+  optionIds?: string[]
   /** A `from` line's parts. */
   from?: RowFrom
 }
@@ -138,7 +148,7 @@ export type BodyLine = {
 /** The parts of a row the look draws as lines under its title. A PR row's lines are its `prText`. */
 type BodyPart = Extract<
   RowPart,
-  'holdsUp' | 'context' | 'earlier' | 'detail' | 'prText' | 'file' | 'answer' | 'note' | 'answers' | 'reason' | 'from'
+  'command' | 'holdsUp' | 'context' | 'detail' | 'prText' | 'file' | 'answer' | 'note' | 'answers' | 'reason' | 'from'
 >
 
 export type RowBlock = {
@@ -168,7 +178,7 @@ export type RowBlock = {
    * The row's press status, with the press result it reads when it has one. `aged` is its
    * words and the time its age counts from, for a status that ends with its age, as a PR row's does.
    */
-  feedback: (PressLine & { source: Feedback | null }) | null
+  feedback: (PressLine & { source: Feedback | null; pendingReply?: string }) | null
   /**
    * Shown once the row has closed, until it folds. `markTint` is the tone its mark takes until it fades, or null for a
    * mark that takes none, as a dismissed row's.
@@ -182,13 +192,14 @@ export type RowBlock = {
   isCollapsed?: true
   /**
    * The row's lines under its title, each tagged with the part of the row it draws, which places it `partGap` under the
-   * part above. `tree` places a line on the trunk that joins the row's answers to the text over them: `trunk` passes
-   * it, `tee` joins an answer to the trunk, and `last` ends the trunk at the last answer. `isOptionNote` indents an option's note to its
-   * button's label. `lead` is an option's label, drawn in the foreground color before `text`, which takes `tone`.
-   * `optionId` draws the row's option button of that id in place of text.
+   * part above. `isOptionNote` indents an option's note to its button's label. `lead` is an option's label, drawn in the
+   * foreground color before `text`, which takes `tone`. `optionIds` draws the row's option buttons of those ids in place
+   * of text, side by side on lines that wrap, each line on a branch of the row's connector.
    */
   body: BodyLine[]
   buttons: Button[]
+  /** What the open row's connector leads to. A row without it draws every part at its title's edge. */
+  connector?: NonNullable<Connector>
   /**
    * Set when the row's answers may sit side by side, as `rowKeyPlan` offers it: the answers' button ids, and the
    * recommendation's reason, which goes on one line under them. The paint draws them so when they fit the row.
@@ -240,21 +251,13 @@ export const selectedIn = (blocks: readonly Block[]): string | null =>
 export const isSettledRow = (b: Block | undefined): boolean => b?.kind === 'row' && b.settled !== null
 
 /**
- * The goal's path beside a Status block, in the milestones' mark column. Beside a milestone, `above` runs through the
- * space above it into its mark, and `below` from under its mark to its end. Beside a milestone's work, `line` runs its
- * whole height.
- */
-export type PathSide = { is: 'milestone'; above: PathLine; below: PathLine } | { is: 'work'; line: PathLine }
-
-/**
  * A stroke of a nesting connector beside a Status block, in the column under the marks of rows at `depth`. `down` runs
  * from under the block's own mark to its end. `mid` runs the block's whole height with an arm to its mark, and `last`
- * runs down to that arm and ends there. `past` runs the whole height with no arm. `arm` is the arm alone, where the
- * path's line is the column.
+ * runs down to that arm and ends there. `past` runs the whole height with no arm.
  */
-export type TreeStroke = { depth: number; is: 'down' | 'mid' | 'last' | 'past' | 'arm' }
+export type TreeStroke = { depth: number; is: 'down' | 'mid' | 'last' | 'past' }
 
-/** A line of the Status page: a subject, a milestone or a child. */
+/** A line of the Status page: a step, a subject or a child. */
 export type StatusLine = {
   kind: 'status'
   id: string
@@ -263,13 +266,18 @@ export type StatusLine = {
   name: string
   isBold: boolean
   /**
-   * The name's level: muted for a child, a plain line or a milestone that waits or was dropped, faint once its row is
-   * done (✓), supporting for a session listed under Sessions on a coordinator’s Status, else plain.
+   * The name's level: muted for a child, a plain line or a step that was dropped, faint once its row is
+   * done (✓), else plain.
    */
-  nameLevel: NameLevel | 'supporting'
+  nameLevel: NameLevel
   /** The name's color where it takes a tone in place of its level: an ask's words, in the tone of the ask's kind. */
   nameTone?: StatusAskRow['tone']
-  stall: { text: string; tone: StatusStall['tone'] } | null
+  /** A step's `changedAwayAt`, whose name takes the blue of what just changed for a moment. */
+  changedAwayAt?: number | null
+  /** `isPhrase` lets it wrap at its spaces, as a PR's state does. */
+  stall: { text: string; tone: StatusStall['tone']; isPhrase?: true } | null
+  /** Who has the step, at the line's right end. */
+  owner?: StepOwner
   /**
    * A Help line's words, in the column that starts after `HELP_COLUMN`. The left column holds the line's key, in `name`, or
    * its mark, or nothing for the version line. Such a line has nothing under it.
@@ -280,18 +288,12 @@ export type StatusLine = {
    * keys together, so their words always start at one x.
    */
   helpColumn?: string[]
-  /**
-   * A parent's fold: its chevron after its name and stall, and the count of rows it hides while folded, both at `level`,
-   * and the press that folds its rows away or opens them, which the whole name line takes.
-   */
-  fold?: { isFolded: boolean; count: number; level: TextLevel; toggle: Button }
   opens?: SessionKey
   /** Lines under the name, each at its text level: where it stands and what it merged. */
   under: { text: string; level: TextLevel }[]
   /** The Prev line under those. */
   was?: string | null
   buttons: Button[]
-  path?: PathSide
   tree?: TreeStroke[]
   /** In a Status list, the space from the line above, from `statusGaps`. */
   gapAbove?: number
@@ -408,6 +410,7 @@ type BlockKind =
       gapAbove?: number
     }
   | NoteBlock
+  | SinceBlock
   | CardBlock
   | UnderwayBlock
   | CardMoreBlock
@@ -419,8 +422,8 @@ type BlockKind =
   | { kind: 'field'; id: string; field: Field; isAtEdge: boolean }
   /** A rule between two groups or two PRs, or with `text`, the label of the Status part that follows, such as Later. With `isTitle`, the label is the head's title, in the foreground color and semibold. */
   | { kind: 'rule'; id: string; text: string | null; isTitle?: true }
-  /** A section's space above the block after it, or with `isMilestoneStep` the smaller space between two milestones. */
-  | { kind: 'gap'; id: string; isMilestoneStep?: true }
+  /** A section's space above the block after it. */
+  | { kind: 'gap'; id: string }
   /** A muted line at the edge that names the blocks under it, as Other PRs. */
   | { kind: 'caption'; id: string; text: string }
   /**
@@ -439,8 +442,5 @@ type BlockKind =
       feedback: PressLine | null
     }
 
-/**
- * A block. `isAtText` draws it and the connectors beside it one mark in, as a met goal's milestones start at its text.
- * `cardId` is the card on All it is in, by the id of the card's first block.
- */
-export type Block = BlockKind & { isAtText?: true; cardId?: string }
+/** A block. `cardId` is the card on All it is in, by the id of the card's first block. */
+export type Block = BlockKind & { cardId?: string }

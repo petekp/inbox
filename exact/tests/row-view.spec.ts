@@ -11,7 +11,7 @@ import { fixtureSession } from '../tools/fixture-state'
 import { sessionView } from '../../core/view/session-view'
 import { REMOTE_ACTIONS, remoteRowDigest } from '../../core/remote/remote-commands'
 import { rowKeyPlan } from '../../core/view/action-plan'
-import { projectRowGroups } from '../bridge/row-view'
+import { projectRowGroups, type AllowedAction } from '../bridge/row-view'
 import type { RowPress } from '../../core/domain/presses'
 
 const binding = {
@@ -61,10 +61,28 @@ test('row transport preserves both shared action plans and their authorized pres
   )
   expect(row.allActions.some(button => button.command === 'options')).toBe(false)
   expect(row.contextParts.map(span => span.text).join('')).toBe(question.context!)
-  expect(row.earlierParts.map(span => span.text).join('')).toContain(question.earlier!.answer)
   expect(
     row.allOptions.find(option => option.label === 'Voice')?.body.some(span => span.bold && span.text === 'dismiss'),
   ).toBe(true)
+})
+
+test('a finding opens its file without the line number, and its link as it was written', async () => {
+  const s = fixtureSession(Date.now())
+  const [finding] = s.ledger.findings
+  if (!finding) throw new Error('The fixture has no finding')
+  const targetOf = async (path: string) => {
+    finding.path = path
+    const allowed = new Map<string, AllowedAction>()
+    const versions = new Map([[finding.id, await remoteRowDigest(s, finding.id)]])
+    projectRowGroups(binding, sessionView(s, Date.now(), 1000), versions, allowed)
+    return [...allowed.values()].flatMap(({ localEffects = [] }) =>
+      localEffects.flatMap(effect => (effect.kind === 'open' ? [effect.target] : [])),
+    )
+  }
+  expect(await targetOf('app.ts:42')).toContain('app.ts')
+  expect(await targetOf('app.ts:42-50')).toContain('app.ts')
+  for (const link of ['https://ci.example.com:8443', 'https://example.com/runs?at=10:30'])
+    expect(await targetOf(link)).toContain(link)
 })
 
 test('extended host actions stay disabled until the publisher advertises them', async () => {
@@ -100,32 +118,6 @@ test('a viewer keeps its own collapse until newer row information arrives', () =
   expect(opened.collapses).toEqual([])
   expect(opened.collapseInput).toEqual({ ids: preferences.collapsed, entries: preferences.collapses })
   expect(Object.keys(host.collapsed)).toEqual(['i12'])
-})
-
-test('a newly blocked child opens its folded Status parent', () => {
-  const now = 1_000_000
-  const host = fixtureSession(now)
-  const child = host.ledger.overview!.children.find(
-    child => child.subjectId && child.endedAt === null && child.delegateState !== 'blocked',
-  )!
-  const parent = child.subjectId!
-  const first = collapseProjection(host, NO_VIEW_PREFERENCES, now)
-  const preferences = { folds: [], collapsed: [parent], collapses: [{ id: parent, value: first.offer(parent) }] }
-  expect(collapseProjection(host, preferences, now + 10).collapsed).toEqual([parent])
-  const updated = {
-    ...host,
-    ledger: {
-      ...host.ledger,
-      overview: {
-        ...host.ledger.overview!,
-        children: host.ledger.overview!.children.map(row =>
-          row.id === child.id ? { ...row, delegateState: 'blocked' as const } : row,
-        ),
-      },
-    },
-  }
-  expect(collapseProjection(updated, preferences, now + 20).collapsed).toEqual([])
-  expect(host.collapsed[parent]).toBeUndefined()
 })
 
 test('a settled task exposes its shared Undo action through the client transport', async () => {
@@ -226,7 +218,7 @@ for (const oversized of ['count', 'bytes']) {
     const plan = {
       tab: 'asks',
       statusFolds: [],
-      parents: [],
+      openAtFirst: [],
       rows,
       records: rows.map(id => ({ id, value })),
     }
@@ -316,7 +308,10 @@ test('tasks with result options project result buttons in shared order without D
   const allowed = new Map<string, { press: RowPress; disabled: boolean }>()
   const groups = projectRowGroups(binding, view, new Map([[task.id, await remoteRowDigest(state, task.id)]]), allowed)
   const row = groups.askGroups.flatMap(group => group.rows).find(r => r.id === task.id)!
-  expect(row.options).toEqual([])
+  expect(row.hasTree).toBe(true)
+  const results = row.options.map(option => option.label)
+  expect(results.slice(-2)).toEqual(['Hola', 'Hello'])
+  expect(row.options.map(option => option.button)).toEqual(row.shownActions.slice(0, results.length))
   const labels = row.shownActions.map(action => action.label)
   expect(labels.indexOf('Hola')).toBeGreaterThanOrEqual(0)
   expect(labels.indexOf('Hello')).toBe(labels.indexOf('Hola') + 1)

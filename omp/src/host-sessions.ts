@@ -1,5 +1,5 @@
 import { delegateOf } from '../../core/remote/hc-terminals'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { remoteViewerReceipts } from '../../core/runtime/remote-viewers'
 import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import { commandsOf, remoteReceipts } from '../../core/runtime/remote-command-state'
@@ -21,6 +21,7 @@ import { asksBelowReads } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import type { Run } from '../../core/domain/gh'
 import { publishedSession, unpublishSession } from '../../core/remote/herdr-app'
+import { publishedDialog } from '../../core/remote/herdr-envelope'
 import { endTurn, turnEnded } from '../../core/runtime/session-turns'
 import { forkedFrom, hasLedger, isUnseen, needsCatchUp, statusChanged } from '../../core/runtime/session-status'
 import { sessionView } from '../../core/view/session-view'
@@ -40,6 +41,7 @@ import { version } from '../package.json'
 import { openTarget } from '../../core/domain/open-targets'
 import { exclusiveRun, pruneSessions, readState, statusCallsInOrder, updateState, viewerLeases } from './state'
 import type { OmpState } from './state'
+import type { TurnEnd } from '../../types'
 import { OMP } from './texts'
 import { sessionIdOf, sessionOwner } from './host-context'
 import type { HostContext, OmpContext } from './host-context'
@@ -85,14 +87,18 @@ export function sessionCalls(context: HostContext) {
     s: OmpState,
     reply: string,
     at: number,
-    { hostTasks, queuesEmptyReply = false }: { hostTasks: OmpState['hostTasks']; queuesEmptyReply?: boolean },
+    {
+      hostTasks,
+      how,
+      queuesEmptyReply = false,
+    }: { hostTasks: OmpState['hostTasks']; how: TurnEnd['how']; queuesEmptyReply?: boolean },
   ): OmpState {
     const ended = endTurn(OMP, { ...s, hostTasks }, reply, openPanels.has(id), {
       tab: panelScreenTab(id),
       queuesEmptyReply,
     })
 
-    return turnEnded(ended, at)
+    return turnEnded(ended, at, undefined, how)
   }
 
   /** Changes a session's saved state, then tells whoever draws it and the Herdr pane. */
@@ -151,7 +157,7 @@ export function sessionCalls(context: HostContext) {
                 receipts: remoteReceipts(commands),
                 viewers: remoteViewerReceipts(viewerLeases.peek(id)),
                 remoteProtocol: 2,
-                remoteActions: REMOTE_ACTIONS,
+                remoteActions: RESUMING_REMOTE_ACTIONS,
                 remoteHistoryAfter: commands.floor,
                 host: 'omp',
                 agent: OMP.agent,
@@ -161,7 +167,7 @@ export function sessionCalls(context: HostContext) {
                 projectFolder: memory.shownCwd?.(),
                 isFetchingPrs: prFetches.isFetching(id),
                 isNotTakingPresses: isNotTakingPresses(context.presses.herdrReadAt(), now),
-                ...(openDialog && { openDialog: openDialog.kind, openDialogText: openDialog.text }),
+                ...publishedDialog(openDialog),
                 version,
                 isNextBuild: deps.isNextBuild,
               },
@@ -210,8 +216,8 @@ export function sessionCalls(context: HostContext) {
         sessionId: id,
         agent: OMP.agent,
         projectFolder: memory.shownCwd?.() ?? null,
-        remoteActions: REMOTE_ACTIONS,
-        openDialog: dialog ? { kind: dialog.kind, text: dialog.text } : null,
+        remoteActions: RESUMING_REMOTE_ACTIONS,
+        openDialog: dialog ?? null,
         env: process.env,
       }
       const view = sessionView(s, now, deps.settleWindowMs)

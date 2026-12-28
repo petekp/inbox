@@ -114,20 +114,31 @@ export function prsEmptyHint(place: string): string {
   return `Your PRs show here when this ${place} opens or links one, or when your branch has one.`
 }
 
+/** The subset of `SessionView` that `emptyTab` reads. */
+export type EmptyTabView = {
+  sync: Pick<SessionView['sync'], 'ledger'>
+  statusPage: Pick<SessionView['statusPage'], 'isEmpty' | 'goal' | 'canRestoreGoal'>
+  steps: Pick<SessionView['steps'], 'summary' | 'note' | 'needsYou' | 'other'>
+  prs: Pick<SessionView['prs'], 'gh' | 'refresh'>
+}
+
+/** Whether the Status page has nothing to say: no goal, no work, nothing that needs the person, and no stop. */
+export const isStatusEmpty = ({ statusPage, steps }: Pick<EmptyTabView, 'statusPage' | 'steps'>): boolean =>
+  statusPage.isEmpty && steps.summary === null && steps.note === null && steps.needsYou === null && steps.other === null
+
 /**
  * The tab's empty state, or null while it has something to draw. Every look draws what this returns with its one empty
  * drawer, in place of the tab's list.
  */
-export function emptyTab(view: SessionView, look: EmptyTabLook): EmptyTab | null {
+export function emptyTab(view: EmptyTabView, look: EmptyTabLook): EmptyTab | null {
   if (look.tab === 'overview') {
-    const page = view.statusPage
-    if (!page.isEmpty) return null
+    if (!isStatusEmpty(view)) return null
 
     return {
       ...EMPTY_STATUS_TEXT,
       under: {
         is: 'set-goal',
-        keys: goalKeyPlan(page),
+        keys: goalKeyPlan(view.statusPage),
         isFieldOpen: look.isGoalFieldOpen,
       },
       titleMark: null,

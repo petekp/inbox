@@ -125,15 +125,16 @@ function drawPageRows(
   const { under } = runs
   const topOnTab = tab === 'needsYou' ? (under?.top ?? []) : []
   const rowsOnTab = [...topOnTab, ...Object.values(under?.groups ?? {}).flat()]
-  const mayRunsHaveRows = rowsOnTab.length > 0 || under?.isMissingSome === true || (under?.unreadSessions ?? 0) > 0
+  const mayRunsHaveRows = rowsOnTab.length > 0 || under?.isMissingSome === true || (under?.page.unreadSessions ?? 0) > 0
   const isKeptOnly = nextUse === 'kept' || mayRunsHaveRows
   const isInUse = lastNext !== null && (isOnNext || isSettling(inputs, lastNext))
   if (isKeptOnly && !isInUse) return runs
   const isKept = isInUse || (!isOpening && lastNext?.isEarly === false)
   const kept = lastNext !== null && isKept ? { ...lastNext, isInUse } : null
-  const { collapsedRows = new Set(), optionsShown = new Set(), pressErrors = new Map(), typing = null, drafts } = screen
+  const { collapsedRows = new Set(), optionsShown = new Set(), typing = null, drafts } = screen
+  const { pressErrors = new Map(), localResults = new Map() } = screen
   const next = drawNextRow({ view: every(), pageKey, tab, kept, isKeptOnly, wasTabUsed }, sessions, {
-    ui: { selectedKey, collapsedRows, optionsShown, pressErrors, typing, drafts },
+    ui: { selectedKey, collapsedRows, optionsShown, pressErrors, localResults, typing, drafts },
     actions: runs.actions,
     replyTargets: runs.replyTargets,
     lookup,
@@ -220,7 +221,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
     typing: inputs.typing !== null && result.replyTargets.has(inputs.typing) ? inputs.typing : null,
     rowIds: nearRowIds(result),
     foldIds: scopedFoldsIn(result.blocks),
-    shownOrder: result.order ?? result.under?.order ?? inputs.shownOrder,
+    shownOrder: result.order ?? result.under?.page.order ?? inputs.shownOrder,
     actions: result.actions,
     replyTargets: result.replyTargets,
     resume,

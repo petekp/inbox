@@ -97,7 +97,7 @@ test('a Codex button keeps room for its longest word, and its label can still br
 const FITTED_BOXES = `
   <div class="notice"></div>
   <div class="banner banner-ask"><div class="banner-text"></div></div>
-  <div class="body"><div class="tree"><p class="option-choice"><span class="option-note"></span></p></div></div>
+  <div class="body"><div class="tree"><p class="branch"><span class="branch-note"></span></p></div></div>
   <div class="pr-head"></div>
   <div class="settled-line parted"></div>
   <button class="link"></button>
@@ -120,7 +120,7 @@ test('each Codex box keeps whole words, and one that sizes to its content stays 
 
     for (const selector of ['.notice', '.banner', '.body', '.pr-head', '.settled-line', '.status-head'])
       assert.equal(styleOf(selector).overflowWrap, 'break-word', selector)
-    for (const selector of ['.banner-text', '.option-note']) assert.equal(styleOf(selector).maxWidth, '100%', selector)
+    for (const selector of ['.banner-text', '.branch-note']) assert.equal(styleOf(selector).maxWidth, '100%', selector)
     assert.match(styleOf('.link').maxWidth, /^calc\(100% \+ 2 \* /)
     assert.equal(styleOf('.field-keys').flexWrap, 'wrap')
     assert.equal(styleOf('.goal-actions').flexWrap, 'wrap')

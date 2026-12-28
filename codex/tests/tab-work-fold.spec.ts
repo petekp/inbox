@@ -7,26 +7,26 @@ test('open work that joins the open fold of work the goal does not need fades in
   await inTab(async ({ state, settle, after, fades, moves }) => {
     const now = Date.now()
     const overview = demoOverview(now)
-    const working = (id: string, name: string) => ({
+    const queued = (id: string, name: string) => ({
       ...finished(id, name, now - 2 * HOUR),
-      status: 'working' as const,
+      status: 'queued' as const,
       closedAt: null,
     })
     const base = {
       ...overview,
       lastLookAt: now,
-      subjects: [...overview.subjects, working('s21', 'Pressure curve'), working('s22', 'Pinch sound')],
+      subjects: [...overview.subjects, queued('s21', 'Pressure curve'), queued('s22', 'Pinch sound')],
       serves: { ...overview.serves, s21: 'none', s22: 'none' },
     }
     setOverview(state, base)
-    const reread = await openStatus({ statusUnfolded: ['more-open-work'] }, settle, after)
+    const reread = await openStatus({ statusUnfolded: ['more-open'] }, settle, after)
     assert.equal(workRow('s21') === null, false, 'the open fold does not list its rows')
 
     fades.length = 0
     moves.length = 0
     setOverview(state, {
       ...base,
-      subjects: [...base.subjects, working('s23', 'Pinch strength')],
+      subjects: [...base.subjects, queued('s23', 'Pinch strength')],
       serves: { ...base.serves, s23: 'none' },
     })
     await reread()

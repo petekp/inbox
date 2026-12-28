@@ -4,7 +4,7 @@ import { v_flex } from 'gpui-base'
 import { NEXT_FRAME_MS } from './block-glide'
 import { nextMemory, type DrawMemory, type LeftSizes } from './draw-memory'
 import type { Page, PageRow } from './paint-page'
-import type { Theme } from './paint-theme'
+import type { Paint, Theme } from './paint-theme'
 import type { PanePages } from './pane-pages'
 import {
   SLIDE_MS,
@@ -182,3 +182,25 @@ export function takeListHeight(host: SlideHost, memory: DrawMemory, height: numb
   if (waiting && isSameBox(waiting, memory)) waiting.listHeight = height
   if (isOnTop) cx.notify()
 }
+
+type SizedHost = { readonly drawn: DrawMemory; steps: { page: Page | null; sized(isDrawDue: boolean): void } }
+
+/** What takes the sizes Herdr reports for the elements of the page drawn with `memory`. */
+export const sizeReportsOf =
+  (host: SizedHost, memory: DrawMemory, zoom: number): Paint['sizeReport'] =>
+  (key, isWidthDrawn, blockId) => {
+    const { steps } = host
+    memory.heights.drawn(key)
+    return (size, rowCx) => {
+      const isOnTop = isSameBox(host.drawn, memory)
+      const { heights } = isOnTop ? host.drawn : memory
+      // Herdr reports a size once, so a finished page that waits for its draw takes it too.
+      const waiting = steps.page && isSameBox(steps.page.memory, memory) ? steps.page.memory.heights : heights
+      const isFirstWidth = isWidthDrawn === true && heights.widthOf(key) === undefined
+      const isDrawDue = heights.measure(key, size, zoom, isWidthDrawn, blockId)
+      if (waiting !== heights) waiting.measure(key, size, zoom, isWidthDrawn, blockId)
+      // A row that hides its words until their widths are known shows them in the next frame, not after a whole step.
+      if (isFirstWidth) rowCx.notify()
+      if (isOnTop) steps.sized(isDrawDue)
+    }
+  }

@@ -46,7 +46,8 @@ env -i HOME=/path/to/empty/home XDG_STATE_HOME=/path/to/empty/state PATH="$PATH"
 
 ## Antigravity
 
-The agy host publishes sessions to the Herdr pane. The source is on `next`.
+The Antigravity host draws the Codex tab's page in the Antigravity app's side
+pane, and publishes `agy` sessions to the Herdr pane.
 Its [release checks](plans/antigravity-host.md#before-the-host-ships) are still open.
 
 ```sh

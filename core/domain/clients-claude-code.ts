@@ -60,7 +60,7 @@ export const CLAUDE_CODE: Client = {
     'pressed-state': {
       kind: 'different',
       reason:
-        "The terminal cannot draw a held press: it has no Clients, and the engine draws a Button inverse under the pointer. In the desktop app a row, title, fold, Status parent line, tab, follow-up link and Undo take the pressed fill, and a native Button shows the app's own press.",
+        "The terminal cannot draw a held press: it has no Clients, and the engine draws a Button inverse under the pointer. In the desktop app a row, title, fold, tab, follow-up link and Undo take the pressed fill, and a native Button shows the app's own press.",
     },
     'herdr-sidebar': { kind: 'full' },
     'herdr-look': { kind: 'full' },
@@ -81,7 +81,6 @@ export const CLAUDE_CODE: Client = {
     'asks-tree': { kind: 'full' },
     'answers-side-by-side': { kind: 'full' },
     'asks-context-line': { kind: 'full' },
-    'earlier-answers': { kind: 'full' },
     'status-mid-turn-refresh': { kind: 'full' },
     'ran-call-activity': { kind: 'full' },
     'ran-call-delegates': { kind: 'full' },
@@ -106,7 +105,6 @@ export const CLAUDE_CODE: Client = {
       reason:
         'The terminal draws the segments as lines of text and desktop as flat boxes with square ends. Both change in one draw.',
     },
-    'status-named-fold': { kind: 'full' },
     'status-faint-text': {
       kind: 'different',
       reason:
@@ -117,7 +115,8 @@ export const CLAUDE_CODE: Client = {
       reason:
         "Desktop and the ANSI themes draw supporting text in the muted theme key. A theme key cannot be mixed, and no one color sits between the desktop app's muted and text colors in both its themes.",
     },
-    'status-parent-fold': { kind: 'full' },
+    'status-away-note': { kind: 'full' },
+    'status-lost-turn': { kind: 'full' },
     'seen-on-screen': { kind: 'full' },
     'status-idle-age': { kind: 'full' },
     'question-back-stays-open': { kind: 'full' },

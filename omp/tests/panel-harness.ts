@@ -2,7 +2,6 @@ import { SETTLED_MS, NO_HOLDS } from '../../core/view/timing'
 import { allRows } from '../../core/view/rows'
 import { isRowTab } from '../../core/view/tabs'
 import { rowKeyPlan } from '../../core/view/action-plan'
-import type { StatusRow } from '../../core/view/status-page'
 import type { RowView } from '../../core/view/rows'
 import { sessionView } from '../../core/view/session-view'
 import { demoState } from '../src/demo'
@@ -72,11 +71,11 @@ export const cursorOf = (ui: PanelUi): string | null =>
   isRowTab(ui.tab) ? ui.selection[ui.tab].id : ui.statusSelection
 
 export function plannedLabels(row: RowView): string[] {
-  const { options, keys: planned, more } = rowKeyPlan(row, true)
+  const { options, results, keys: planned, more } = rowKeyPlan(row, true)
 
   return [
     ...options.map(o => o.action.label),
-    ...[...planned, ...more].flatMap(k =>
+    ...[...results, ...planned, ...more].flatMap(k =>
       k.slot === 'allOptions' ? [] : [k.slot === 'retry' ? k.label : k.action.label],
     ),
   ]
@@ -92,6 +91,3 @@ export function buttonLine(screen: PanelScreen, ui: PanelUi): string {
 }
 
 export const onPage: PanelUi = { ...INITIAL_UI, tab: 'overview' }
-
-export const labelOf = (row: StatusRow) =>
-  row.kind === 'subject' || row.kind === 'child' ? row.name : (row.text ?? '')

@@ -1,51 +1,57 @@
-import type { AnswerRow } from '../../core/view/action-plan'
 import type { PaneBase } from './pane-context'
 import type { PaneRowLines } from './pane-row-lines'
-import type { KeyAction } from './pane-keys'
+import type { KeyAction, RowKeyActions } from './pane-keys'
 import { terminalLabelCells } from './pane-row-keys'
+import type { PaneRowKeys } from './pane-row-keys'
 import { isSteppedIn, isSupportingPart } from '../../core/view/row-parts'
-import type { RowPart } from '../../core/view/row-parts'
+import type { Connector, RowPart } from '../../core/view/row-parts'
 import type { RowView } from '../../core/view/rows'
 import type { TreePos } from './terminal-text'
 
-/** `lead` draws muted before `label`, which then draws bold, as the earlier answer's line reads "You answered **Flick**". */
 export type AskEntry = {
   key: string
-  part: Extract<RowPart, 'holdsUp' | 'context' | 'earlier' | 'answer' | 'note' | 'answers' | 'reason'>
-  /** The trunk's shape beside an answer and its note, or null for a line of text and past the last answer's button. */
+  part: Extract<
+    RowPart,
+    'command' | 'holdsUp' | 'context' | 'answer' | 'note' | 'answers' | 'reason' | 'status' | 'buttons' | 'field'
+  >
+  /** The trunk's shape beside a part it leads to or passes, or null for a line of text and past the last branch. */
   pos: TreePos | null
-  lead?: string
-  label: string
+  /** The line's text, empty where it draws buttons. */
   rest: string
-  /** An answer, drawn as its button in place of `label`. */
+  /** An answer, drawn as its button. */
   option?: KeyAction
-  /** The answers side by side, drawn as their buttons on one line in place of `label`. */
+  /** The answers side by side, or one line of a task's steps and results, drawn as their buttons on one line. */
   options?: KeyAction[]
+  /** What a part under the answers draws: the status, one line of the row's other buttons, or the reply field. */
+  drawn?: JSX.Element
+  /** Its first line is a line of text on desktop, whose middle sits higher than a button's. */
+  isTextLine?: boolean
   /** The answer this line is the note of, which it nests under at the answer's label. */
   noteOf?: KeyAction
 }
 
 /**
- * An open question's or task's Holds up line, context, earlier answer and answers, in that order. The answers hang from
- * a trunk that starts under the text over them and ends at the last one. Answers that `answerRow` lets sit side by side
- * and that fit `width` share one branch, with the recommendation's reason under them. The terminal draws the trunk with
- * box characters, and `paneDesktopCard` with hairlines.
+ * An open question's or task's command, Holds up line and context, then what its connector leads to. The answers hang
+ * from a trunk that starts under the text over them and ends at the last line of buttons under them. Answers that
+ * `answerRow` lets sit side by side and that fit `width` share one branch, with the recommendation's reason under
+ * them. A task's steps and results wrap, with a branch to each line. The terminal draws the trunk with box
+ * characters, and `paneDesktopCard` with hairlines.
  */
 export function paneAskTree(
   { Box, Text, pal, space }: Pick<PaneBase, 'Box' | 'Text' | 'pal' | 'space'>,
   { branch }: Pick<PaneRowLines, 'branch'>,
   keyedButton: (rowId: string, isFollowUp?: boolean, width?: number) => (action: KeyAction) => JSX.Element,
-  answersFit: (answers: KeyAction[], width: number) => boolean,
+  { answersFit, resultLines }: Pick<PaneRowKeys, 'answersFit' | 'resultLines'>,
 ) {
   const sideBySide = (answers: KeyAction[], recLine: string | null): AskEntry[] => [
-    { key: 'options', part: 'answers', pos: 'mid', label: '', rest: '', options: answers },
+    { key: 'options', part: 'answers', pos: 'mid', rest: '', options: answers },
     ...(recLine
       ? [
           {
             key: 'reason-options',
             part: 'reason' as const,
             pos: 'pass' as const,
-            label: '',
+
             rest: recLine,
             noteOf: answers[0]!,
           },
@@ -54,101 +60,115 @@ export function paneAskTree(
   ]
   const stacked = (answers: KeyAction[]) =>
     answers.flatMap((option, n): AskEntry[] => [
-      { key: `option-${n}`, part: 'answer', pos: 'mid', label: option.label, rest: '', option },
+      { key: `option-${n}`, part: 'answer', pos: 'mid', rest: '', option },
       ...(option.note
         ? [
             {
               key: `reason-${n}`,
               part: 'note' as const,
               pos: 'pass' as const,
-              label: '',
+
               rest: option.note,
               noteOf: option,
             },
           ]
         : []),
     ])
-  /** An open row's lines, its answers in `width`, points on desktop and cells in the terminal. */
-  const rowEntries = (view: RowView, answers: KeyAction[], answerRow: AnswerRow | null, width: number): AskEntry[] => {
+  const branchesOf = (
+    { options, results, answerRow }: Pick<RowKeyActions, 'options' | 'results' | 'answerRow'>,
+    width: number,
+  ): AskEntry[] => {
+    if (results.length > 0)
+      return resultLines(results, width).map((line, n) => ({
+        key: `results-${n}`,
+        part: 'answers',
+        pos: 'mid',
+        rest: '',
+        options: line,
+      }))
+
+    return answerRow && answersFit(options, width) ? sideBySide(options, answerRow.recLine) : stacked(options)
+  }
+  /**
+   * An open row's lines, its answers in `width`, points on desktop and cells in the terminal. `under` is what the
+   * connector passes or leads to under the answers. A row with no connector has only its lines of text.
+   */
+  const rowEntries = (
+    view: RowView,
+    actions: Pick<RowKeyActions, 'options' | 'results' | 'answerRow' | 'connector'>,
+    under: AskEntry[],
+    width: number,
+  ): AskEntry[] => {
     if (view.type === 'finding' || view.state.is === 'settled') return []
     const holdsUp = view.state.is === 'open' ? view.holdsUpLine : null
-    const earlier = view.earlierLine
     const texts: AskEntry[] = [
-      ...(holdsUp ? [{ key: 'holds-up', part: 'holdsUp' as const, pos: null, label: '', rest: holdsUp }] : []),
-      ...(view.contextLine
-        ? [{ key: 'context', part: 'context' as const, pos: null, label: '', rest: view.contextLine }]
-        : []),
-      ...(earlier
-        ? [
-            {
-              key: 'earlier',
-              part: 'earlier' as const,
-              pos: null,
-              lead: earlier.lead,
-              label: earlier.answer,
-              rest: earlier.rest,
-            },
-          ]
-        : []),
+      ...(view.commandLine ? [{ key: 'command', part: 'command' as const, pos: null, rest: view.commandLine }] : []),
+      ...(holdsUp ? [{ key: 'holds-up', part: 'holdsUp' as const, pos: null, rest: holdsUp }] : []),
+      ...(view.contextLine ? [{ key: 'context', part: 'context' as const, pos: null, rest: view.contextLine }] : []),
     ]
-    const options = answerRow && answersFit(answers, width) ? sideBySide(answers, answerRow.recLine) : stacked(answers)
-    const last = options.findLastIndex(o => o.pos === 'mid')
+    if (actions.connector === null) return texts
+    const onTrunk = [...branchesOf(actions, width), ...under]
+    const last = onTrunk.findLastIndex(o => o.pos === 'mid')
 
-    return [...texts, ...options.map((o, n): AskEntry => (n < last ? o : { ...o, pos: n === last ? 'last' : null }))]
+    return [...texts, ...onTrunk.map((o, n): AskEntry => (n < last ? o : { ...o, pos: n === last ? 'last' : null }))]
   }
   const restColor = (e: AskEntry) => (isSupportingPart(e.part) ? pal.supporting : pal.muted)
   /** An entry with no button, its text wrapped. */
-  const entryText = (e: AskEntry) =>
-    e.lead || e.label ? (
-      <Text wrap="wrap">
-        {e.lead ? <Text color={pal.muted}>{e.lead}</Text> : null}
-        {e.label ? <Text bold={e.lead !== undefined}>{e.label}</Text> : null}
-        <Text color={restColor(e)}>{e.rest}</Text>
-      </Text>
-    ) : (
-      <Text wrap="wrap" color={restColor(e)}>
-        {e.rest}
-      </Text>
-    )
+  const entryText = (e: AskEntry) => (
+    <Text wrap="wrap" color={restColor(e)}>
+      {e.rest}
+    </Text>
+  )
   /**
    * Draws `entries` from `rowEntries`, each `partSpace` under the part above it, the first under `top`. An answer and
-   * its note sit `step` cells in, in `width` cells, which an answer's label wraps to.
+   * its note sit `step` cells in, in `width` cells, which an answer's label wraps to. The trunk runs on through the space
+   * between two parts it passes.
    */
   const askTree = (
     viewId: string,
     entries: AskEntry[],
-    { top, step, width }: { top: RowPart; step: number; width: number },
+    { top, step, width, connector }: { top: RowPart; step: number; width: number; connector: Connector },
     partSpace: (above: RowPart, below: AskEntry['part']) => number,
   ) => {
     if (entries.length === 0) return null
 
     return (
       <Box flexDirection="column">
-        {entries.map((e, n) => (
-          <Box
-            key={e.key}
-            flexDirection="row"
-            position="relative"
-            overflow="hidden"
-            marginTop={partSpace(entries[n - 1]?.part ?? top, e.part)}
-          >
-            {e.pos ? branch(e.pos, 0, 0, pal.selectionLine ?? pal.line, 0, `tree-${e.key}`) : null}
+        {entries.map((e, n) => {
+          const above = entries[n - 1]
+          const spaceAbove = partSpace(above?.part ?? top, e.part)
+          const isTrunkAbove = above !== undefined && above.pos !== null && e.pos !== null
+
+          return (
             <Box
-              flexShrink={1}
-              paddingLeft={(isSteppedIn(e.part) ? step : 0) + (e.noteOf ? terminalLabelCells(e.noteOf) : 0)}
+              key={e.key}
+              flexDirection="row"
+              position="relative"
+              overflow="hidden"
+              {...(isTrunkAbove ? { paddingTop: spaceAbove } : { marginTop: spaceAbove })}
             >
-              {e.options ? (
-                <Box flexDirection="row" columnGap={space.buttonGap}>
-                  {e.options.map(keyedButton(viewId, false, width))}
-                </Box>
-              ) : e.option ? (
-                keyedButton(viewId, false, width)(e.option)
-              ) : (
-                entryText(e)
-              )}
+              {e.pos
+                ? branch(e.pos, isTrunkAbove ? spaceAbove : 0, 0, pal.selectionLine ?? pal.line, 0, `tree-${e.key}`)
+                : null}
+              <Box
+                flexShrink={1}
+                paddingLeft={
+                  (isSteppedIn(e.part, connector) ? step : 0) + (e.noteOf ? terminalLabelCells(e.noteOf) : 0)
+                }
+              >
+                {e.options ? (
+                  <Box flexDirection="row" columnGap={space.buttonGap}>
+                    {e.options.map(keyedButton(viewId, false, width))}
+                  </Box>
+                ) : e.option ? (
+                  keyedButton(viewId, false, width)(e.option)
+                ) : (
+                  (e.drawn ?? entryText(e))
+                )}
+              </Box>
             </Box>
-          </Box>
-        ))}
+          )
+        })}
       </Box>
     )
   }

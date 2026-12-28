@@ -17,12 +17,16 @@ const idsOf = (root: Painted, prefix: string) =>
 
 const byId = (root: Painted, id: string) => allOf(root).find(n => n.id === id)
 
-function openRowWithReply(panel: Awaited<ReturnType<typeof openPanel>>): string {
+function openRowWithReply(panel: Awaited<ReturnType<typeof openPanel>>, isConnected = true): string {
+  const isKind = (id: string) =>
+    panel.panel.drawn.blocks.some(
+      b => b.kind === 'row' && `row ${b.id}` === id && (b.connector !== undefined) === isConnected,
+    )
   const offersReply = (id: string) => allOf(byId(panel.paint(), id)!).some(n => n.label === 'Reply')
 
   return idsOf(panel.paint(), 'row ').find(id => {
     if (!offersReply(id)) panel.click(byId(panel.paint(), id)!)
-    return offersReply(id)
+    return offersReply(id) && isKind(id)
   })!
 }
 
@@ -163,7 +167,7 @@ test('a click on an open row’s title collapses it and closes its reply field, 
 
 test('a click anywhere on an open row folds it, except on or just beside its buttons, answers and field, and a second click of a double-click does nothing', async () => {
   const panel = await openPanel()
-  const rowId = openRowWithReply(panel)
+  const rowId = openRowWithReply(panel, false)
   const isOpen = () => {
     panel.paint()
     return panel.panel.drawn.blocks.some(b => b.kind === 'row' && `row ${b.id}` === rowId && isOpenRow(b))
@@ -227,6 +231,8 @@ test('a click anywhere on an open row folds it, except on or just beside its but
     }
     throw new Error('no row with answers')
   }
+  pastGuard()
+  openRowWithReply(panel)
   const answer = answerOf()
   pastGuard()
   if (!allOf(byId(panel.paint(), answer.id)!).some(n => n.id === `button ${answer.buttonId}`))
@@ -256,5 +262,5 @@ test('a click anywhere on an open row folds it, except on or just beside its but
   const statusTab = byId(panel.paint(), 'tab overview')
   if (statusTab === undefined) throw new Error('no Status tab')
   panel.click(statusTab)
-  foldsOnceByDoubleClick('fold s')
+  foldsOnceByDoubleClick('fold press ')
 })

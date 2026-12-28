@@ -89,13 +89,42 @@ export function withDrawableText<T>(value: T, isKept: (key: string) => boolean):
   return (drawn ?? value) as T
 }
 
+/** Slices at most `max` UTF-16 code units from the start without splitting a surrogate pair. */
+function sliceHead(text: string, max: number): string {
+  if (max <= 0) return ''
+  let end = Math.min(text.length, max)
+  if (end < text.length) {
+    const code = text.charCodeAt(end - 1)
+    if (code >= 0xd800 && code <= 0xdbff) end -= 1
+  }
+  return text.slice(0, end)
+}
+
+/** Slices at most `count` UTF-16 code units from the end without splitting a surrogate pair. */
+function sliceTail(text: string, count: number): string {
+  if (count <= 0) return ''
+  let start = Math.max(0, text.length - count)
+  if (start > 0) {
+    const code = text.charCodeAt(start)
+    if (code >= 0xdc00 && code <= 0xdfff) start += 1
+  }
+  return text.slice(start)
+}
+
 export function clip(text: string, max: number): string {
-  return text.length <= max ? text : text.slice(0, max) + ' …[cut]'
+  return text.length <= max ? text : sliceHead(text, max) + ' …[cut]'
 }
 
 export function clipLabel(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text
+  return text.length > max ? `${sliceHead(text, max - 1)}…` : text
 }
+
+/**
+ * `command` for a look that can break a line after a hyphen, with each flag kept whole. A word joiner, which draws
+ * nothing, follows each hyphen inside a flag. Only for text the person cannot select, since a copy would hold the joiners.
+ */
+export const withWholeFlags = (command: string): string =>
+  command.replace(/(^|\s)-[\w-]+/g, flag => flag.replace(/-(?=[\w-])/g, '-\u{2060}'))
 
 /** The longest start of `line` that `fits` with an ellipsis after it, with no space or punctuation before the ellipsis. */
 export function cutForEllipsis(line: string, fits: (withEllipsis: string) => boolean): string {
@@ -156,7 +185,7 @@ export const CUT = '…[cut]'
 export function clipMiddle(text: string, max: number, head: number): string {
   if (text.length <= max) return text
 
-  return `${text.slice(0, head)}${NL}${CUT}${NL}${text.slice(text.length - (max - head))}`
+  return `${sliceHead(text, head)}${NL}${CUT}${NL}${sliceTail(text, max - head)}`
 }
 
 const segmenter =
@@ -275,7 +304,12 @@ export function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`
 }
 
+/** The seconds and the leading zero of a time such as "04:46:09 PM", which Herdr's mod runtime writes whatever it is asked. */
+const UNASKED_SECONDS = /^0?(\d{1,2}:\d{2}):\d{2}/
+
 /** A time of day in the person's locale, as "4:46 PM". */
 export function clockTime(ms: number): string {
-  return new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  return new Date(ms)
+    .toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    .replace(UNASKED_SECONDS, '$1')
 }

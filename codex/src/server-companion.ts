@@ -10,9 +10,9 @@ import { sessionView } from '../../core/view/session-view'
 import { commandsOf, remoteReceipts } from '../../core/runtime/remote-command-state'
 import { lockedCommandStore } from '../../node-host/session-state'
 import { remoteViewerReceipts } from '../../core/runtime/remote-viewers'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { presentedSession } from '../../core/view/session-presentation'
 import { readState, statePath, isPrFetchRunning } from './state'
+import { CODEX_REMOTE_ACTIONS } from './summary'
 import { readViewers } from '../../node-host/viewer-files'
 import type { SessionState } from './state'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
@@ -106,7 +106,7 @@ export function makeCompanion(
       serverNow: deps.now(),
       version: VERSION,
       isFetchingPrs: isPrFetchRunning(state),
-      remoteActions: REMOTE_ACTIONS.filter(action => action !== 'resume'),
+      remoteActions: CODEX_REMOTE_ACTIONS,
       remoteHistoryAfter: commands.floor,
       receipts: remoteReceipts(commands),
       viewers: remoteViewerReceipts(viewers.leases),

@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import { isSteppedIn, partPairs, partRows, rowParts } from '../../core/view/row-parts'
-import type { AnswersForm, RowPart } from '../../core/view/row-parts'
+import type { AnswersForm, Connector, RowPart } from '../../core/view/row-parts'
+import { rowTitle } from '../../core/view/rows'
 import type { RowView } from '../../core/view/rows'
-import { caseName, caseRow, rowCases } from '../../tests/row-part-cases'
+import { baseIdOf, caseName, caseRow, rowCases } from '../../tests/row-part-cases'
 import type { RowCase } from '../../tests/row-part-cases'
 import { drawLine } from '../src/panel-draw'
 import { entriesOf } from '../src/panel-entries'
@@ -14,11 +15,11 @@ import { NOW, screenOf, strip, style, withCursorOn } from './panel-harness'
 
 const WIDE = 200
 const NARROW = 40
-const BASE_ID = { question: 'd12', task: 'd14', finding: 'd23' } as const
 
 function answersOf(row: RowView, isWide: boolean): AnswersForm | null {
-  const { options, answerRow } = rowKeyPlan(row, true)
-  if (options.length === 0) return null
+  const { options, answerRow, connector } = rowKeyPlan(row, true)
+  if (connector === null) return null
+  if (connector === 'results') return { is: 'side by side', hasReason: false }
   if (answerRow && isWide) return { is: 'side by side', hasReason: answerRow.recLine !== null }
 
   return { is: 'stacked', hasNotes: options.map(o => o.note !== null) }
@@ -47,22 +48,31 @@ const drawnBlankRows = (c: RowCase, row: RowView): number =>
 const START_OF: Partial<Record<RowPart, (row: RowView) => string | null | undefined>> = {
   holdsUp: row => row.holdsUpLine,
   context: row => row.contextLine,
-  earlier: row => row.earlierLine?.lead,
   detail: row => row.detail,
   file: row => row.fileName,
   answer: row => rowKeyPlan(row, true).options[0]?.action.label,
-  buttons: row => rowKeyPlan(row, true).keys.flatMap(k => (k.slot === 'action' ? [k.action.label] : []))[0],
+  answers: row => rowKeyPlan(row, true).results.flatMap(k => (k.slot === 'choice' ? [k.action.label] : []))[0],
+  buttons: row => rowKeyPlan(row, true).more[0]?.action.label,
 }
 
+const AFTER_ARM = /[^\s│├└─]/
+const BUTTON_PAD = 1
+
+const levelOf = (connector: Connector, part: string, isStepped: boolean) =>
+  `${part} of ${connector ?? 'no connector'} ${isStepped ? 'one step in' : 'at the title’s edge'}`
+
 function drawnLevels(c: RowCase, row: RowView): string[] {
+  const { connector } = rowKeyPlan(row, true)
   const [first = '', ...lines] = drawnCase(c, row).map(strip)
-  const titleAt = first.indexOf(row.title.split(' ')[0] ?? row.title)
+  const title = rowTitle(row, 'omp')
+  const titleAt = first.indexOf(title.split(' ')[0] ?? title)
 
   return Object.entries(START_OF).flatMap(([part, startOf]) => {
     const start = startOf(row)?.split(' ')[0]
-    const at = start ? lines.map(l => l.indexOf(start)).find(n => n >= 0) : undefined
+    const line = start ? lines.find(l => l.includes(start)) : undefined
+    const isStepped = line !== undefined && line.search(AFTER_ARM) > titleAt + BUTTON_PAD
 
-    return at === undefined ? [] : [`${part} ${at > titleAt ? 'one step in' : 'at the title’s edge'}`]
+    return line === undefined ? [] : [levelOf(connector, part, isStepped)]
   })
 }
 
@@ -85,18 +95,22 @@ const baseCases = () => {
   const bases = [...screen.view.needsYou.questions, ...screen.view.needsYou.tasks, ...screen.view.findings.rows]
 
   return rowCases().flatMap(c => {
-    const base = bases.find(r => r.id === BASE_ID[c.kind])
+    const base = bases.find(r => r.id === baseIdOf(c))
 
     return base ? [{ c, row: caseRow(c, base, NOW) }] : []
   })
 }
 
-test('the omp panel draws each text part of an open question, task and finding at the title’s edge, and its answers and buttons one step in', () => {
+test('the omp panel draws each text part of an open question, task and finding at the title’s edge, and its answers and buttons one step in only when a connector leads to them', () => {
   const levels = new Set(baseCases().flatMap(({ c, row }) => (c.typing ? [] : drawnLevels(c, row))))
-  const parts = Object.keys(START_OF) as RowPart[]
+  const drawnParts: [Connector, RowPart[]][] = [
+    ['answers', ['holdsUp', 'context', 'answer', 'buttons']],
+    ['results', ['holdsUp', 'context', 'answers', 'buttons']],
+    [null, ['holdsUp', 'context', 'detail', 'file', 'buttons']],
+  ]
 
   expect([...levels].sort()).toEqual(
-    parts.map(p => `${p} ${isSteppedIn(p) ? 'one step in' : 'at the title’s edge'}`).sort(),
+    drawnParts.flatMap(([connector, parts]) => parts.map(p => levelOf(connector, p, isSteppedIn(p, connector)))).sort(),
   )
 })
 

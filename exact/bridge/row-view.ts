@@ -7,7 +7,6 @@ import { rowAgeAt, rowFeedbackText, feedbackTone } from '../../core/view/feedbac
 import { toneColors } from '../../core/view/tones'
 import type { ToneName } from '../../core/view/tones'
 import { parseInline } from '../../core/view/inline'
-import { earlierLineText } from '../../core/domain/earlier-answers'
 import { FINDING_GROUPS } from '../../core/view/help'
 import { LEGACY_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import {
@@ -77,6 +76,11 @@ export function inlineParts(text: string): Row['titleParts'] {
   }))
 }
 
+/** A command as code, which holds no Markdown. */
+export function commandParts(command: string): Row['titleParts'] {
+  return [{ id: '0', text: command, bold: false, italic: false, code: true, strike: false, href: '' }]
+}
+
 function keyFor(
   binding: ViewIdentity,
   generation: string,
@@ -126,7 +130,12 @@ function projectActions(
   const keys: Key[] =
     row.state.is === 'settled'
       ? row.actions.map(action => ({ slot: 'action', action, hotkey: UNDO_KEY }))
-      : [...plan.options.map(option => ({ slot: 'answer' as const, ...option })), ...plan.keys, ...plan.more]
+      : [
+          ...plan.options.map(option => ({ slot: 'answer' as const, ...option })),
+          ...plan.results,
+          ...plan.keys,
+          ...plan.more,
+        ]
   const buttons = keys.map((p, index): Button => {
     if (p.slot === 'allOptions')
       return {
@@ -137,6 +146,7 @@ function projectActions(
         out: false,
         disabled: false,
         input: false,
+        opensFile: false,
         reason: '',
         command: 'options',
         icon: '',
@@ -154,7 +164,7 @@ function projectActions(
       localEffects.every(
         effect =>
           effect.kind === 'copy' ||
-          (effect.kind === 'open' && (isDeviceLink(effect.target) || !/^[a-z][a-z0-9+.-]*:/i.test(effect.target))),
+          (effect.kind === 'open' && (isDeviceLink(effect.target) || isFilePath(effect.target))),
       )
     const unsupported = !isLocal && !remoteActions.includes(a.press.action)
     const key = keyFor(binding, version, row, a.press, `${all ? 'all' : 'folded'}-${p.slot}-${index}`)
@@ -168,6 +178,7 @@ function projectActions(
       out: a.isOut,
       disabled,
       input: a.press.action === 'type',
+      opensFile: canRunLocally && opensOnlyFile(localEffects),
       reason:
         isLocal && !canRunLocally
           ? 'Open this on the agent’s computer.'
@@ -186,7 +197,14 @@ function projectActions(
       hotkey: 'hotkey' in p ? (p.hotkey ?? '') : '',
     }
   })
-  const options: Row['options'] = plan.options.map((option, index) => {
+  const fileButton = findingFileButton(binding, version, row, allowed)
+  if (fileButton)
+    buttons.splice(
+      buttons.findIndex(button => button.command === 'reply'),
+      0,
+      fileButton,
+    )
+  const answers: Row['options'] = plan.options.map((option, index) => {
     const button = buttons[index]
     if (!button) throw new Error('Missing button for answer option')
 
@@ -199,7 +217,60 @@ function projectActions(
     }
   })
 
-  return { plan, buttons, options }
+  const results: Row['options'] = buttons
+    .slice(plan.options.length, plan.options.length + plan.results.length)
+    .map((button, index) => ({ id: `${index}:${button.label}`, label: button.label, button, body: [], reason: [] }))
+
+  return { plan, buttons, options: [...answers, ...results] }
+}
+
+/** `buttons` as `actions` gives them, for a released client that cannot run one on its own device. */
+export function withoutLocalActions(buttons: readonly Button[]): Button[] {
+  return buttons.map(button =>
+    button.command === 'local'
+      ? { ...button, disabled: true, reason: 'Open this from the agent’s computer.' }
+      : { ...button },
+  )
+}
+
+/** Whether `target` is a path on the agent's computer, not a link. */
+export const isFilePath = (target: string) => !/^[a-z][a-z0-9+.-]*:/i.test(target)
+
+/** Whether a press opens one file and does nothing else, so a browser can open its tab before it asks the helper. */
+const opensOnlyFile = (effects: readonly Effect[]) =>
+  effects.length === 1 && effects.every(effect => effect.kind === 'open' && isFilePath(effect.target))
+
+/** The line, and column or last line, that may follow a finding's path, as in "app.ts:42". */
+const LINE_NUMBERS = /(?::\d+(?:[:-]\d+)?)$/
+
+/** The button that opens the file or link a finding is about, which the shared plan only names. */
+function findingFileButton(binding: ViewIdentity, version: string, row: RowView, allowed: Allowed): Button | null {
+  const written = row.state.is === 'open' ? (row.finding?.path ?? null) : null
+  if (written === null) return null
+  const unnumbered = written.replace(LINE_NUMBERS, '')
+  const isFile = isFilePath(unnumbered)
+  const path = isFile ? unnumbered : written
+  if (!isFile && !isDeviceLink(path)) return null
+  const label = isFile ? 'Open file' : 'Open link'
+  const press: RowPress = { action: 'step', id: row.id, step: 0, label }
+  const localEffects = [{ kind: 'open' as const, target: path, name: row.fileName ?? path }]
+  const key = keyFor(binding, version, row, press, 'finding-file')
+  allowed.set(key, { press, disabled: false, localEffects })
+  return {
+    key,
+    label,
+    emphasis: 'normal',
+    primary: false,
+    out: false,
+    disabled: false,
+    input: false,
+    opensFile: isFile,
+    reason: '',
+    command: 'local',
+    icon: '',
+    hotkey: '',
+    pendingText: feedbackText({ is: 'local', result: pendingResult(localEffects, 0) }, 'codex'),
+  }
 }
 
 function projectRow(
@@ -229,9 +300,9 @@ function projectRow(
   }
   const mark = rowMark(row)
   const tone = mark?.tone ?? null
-  const hasOptions = plan.options.length > 0
-  const hasTree =
-    row.type === 'question' && !settled && Boolean(row.holdsUpLine || row.contextLine || row.earlierLine || hasOptions)
+  const hasTree = settled === null && plan.connector !== null
+  // The page draws `detail` under `context`, and a dialog's command goes over the line that says where to answer it.
+  const [context, detail] = row.commandLine ? [row.commandLine, row.contextLine] : [row.contextLine, row.detail]
   return {
     latestUndo: false,
     next: '',
@@ -241,8 +312,8 @@ function projectRow(
     version,
     kind: row.type,
     title: row.title,
-    detail: row.detail ?? '',
-    context: row.contextLine ?? '',
+    detail: detail ?? '',
+    context: context ?? '',
     recommendation: plan.options
       .flatMap(option => (option.note ? [`${option.action.label}: ${option.note}`] : []))
       .join('\n'),
@@ -251,18 +322,13 @@ function projectRow(
     hasTree,
     state: row.state.is,
     mark: mark?.text ?? '',
-    actions: allActions.map(action =>
-      action.command === 'local'
-        ? { ...action, disabled: true, reason: 'Open this from the agent’s computer.' }
-        : action,
-    ),
+    actions: withoutLocalActions(allActions),
     shownActions,
     allActions,
     titleParts: inlineParts(row.title),
-    detailParts: inlineParts(row.detail ?? ''),
-    contextParts: inlineParts(row.contextLine ?? ''),
+    detailParts: inlineParts(detail ?? ''),
+    contextParts: row.commandLine ? commandParts(row.commandLine) : inlineParts(context ?? ''),
     holdsUpParts: inlineParts(row.holdsUpLine ?? ''),
-    earlierParts: inlineParts(row.earlierLine ? earlierLineText(row.earlierLine) : ''),
     options,
     allOptions,
     replyHint: replyHint(row, agent),

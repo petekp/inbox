@@ -1,4 +1,4 @@
-/* The goal's progress bar: one segment for each milestone, and a bar with every slot filled spans the line. A met goal's
+/* The goal's progress bar: one segment for each step, and a bar with every slot filled spans the line. A met goal's
    head gives up at its right what it slides, so the bar cancels that margin and takes the slide out of each segment
    instead. Its right end then holds still while the segments shrink. */
 .status-page .goal-bar {
@@ -45,7 +45,7 @@ html[data-goal-measure] .status-page .goal-segment {
   inset: 0;
 }
 /* Each part lies over the one before it. A finished segment keeps the line of one under way beneath its fill, which grows
-   over it and uncovers it when the milestone opens again. */
+   over it and uncovers it when the step opens again. */
 .segment-to-come {
   top: calc(50% - 0.5px);
   height: 1px;

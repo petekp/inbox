@@ -1,6 +1,8 @@
 import { dialogActivity } from '../../core/domain/catch-up-text'
 import { noteAnsweredDialog, noteDialog } from '../../core/domain/dialogs'
+import { turnSeen } from '../../core/runtime/session-presence'
 import { noteActivity, noteCommandOutput } from '../../core/runtime/session-turns'
+import { OWN_PROCESS } from './own-process'
 import { claimedStatusRefresh, statusChanged } from '../../core/runtime/session-status'
 import {
   activityGate,
@@ -15,7 +17,8 @@ import {
 } from '../../core/domain/children'
 import { childEnded } from '../../core/domain/status-children'
 import { refreshStatus } from '../../core/runtime/status-records'
-import { activityOf, askOutcome, askQuestions, permissionOf } from './tool-calls'
+import { activityOf, askOutcome, askQuestions } from './tool-calls'
+import { ompAsk } from './tool-words'
 import type { Dialog, SessionStatus } from '../../types'
 import { isRunContinuing, isUnattended, sessionIdOf, sessionOwner } from './host-context'
 import type { HostContext, OmpContext } from './host-context'
@@ -190,16 +193,17 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
 
   /**
    * omp 19.4.2 and later wait on the person's approval of a call. omp awaits each handler before its dialog opens, so this
-   * one only notes the dialog. A call run as a command inside `bash` raised no `tool_execution_start`, so its row names
-   * the tool alone.
+   * one only notes the dialog. A call run as a command inside `bash` raised no `tool_execution_start`, so its row says
+   * what the tool does and names no file or command.
    */
   const onToolApprovalRequested = (event: { toolCallId: string; toolName: string }, ctx: OmpContext) => {
     if (isUnattended(ctx)) return
     const id = sessionIdOf(ctx)
     const call = runningCalls.get(event.toolCallId)
-    const text = permissionOf(event.toolName, call?.tool === event.toolName ? call.input : {})
+    const input = call?.tool === event.toolName ? call.input : {}
+    const ask = ompAsk(event.toolName, input, context.serverToolOf(event.toolName))
     const open = context.openDialogs.get(id) ?? []
-    context.openDialogs.set(id, [...open, { kind: 'permission', text, key: event.toolCallId }])
+    context.openDialogs.set(id, [...open, { kind: 'permission', ...ask, key: event.toolCallId }])
     if (open.length === 0) notifyChanged(id)
   }
 
@@ -242,7 +246,7 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
       let isClaimed = false
       try {
         await change(id, s => {
-          let after = noteActivity(s, activity)
+          let after = noteActivity(turnSeen(s, OWN_PROCESS, at), activity)
           if (command !== null) {
             after = noteCommandOutput(after, command, textOfBlocks(event.content))
             addsPr = addsTabPr(s, after)

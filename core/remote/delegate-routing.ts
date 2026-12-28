@@ -1,5 +1,6 @@
 import type { Run } from '../domain/gh'
-import { sessionKeyOf, topologyFromEnv } from '../domain/session-tree'
+import { topologyFromEnv } from '../domain/session-role'
+import { sessionKeyOf } from '../domain/session-tree'
 import type { HerdrTarget } from './herdr'
 import {
   DELEGATE_UNREAD,

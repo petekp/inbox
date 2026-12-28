@@ -1,11 +1,12 @@
 use ClipboardItem from "@exact/clipboard"
-use Button, LocalEffect, LocalWork, LocalCopy, LocalFeedback from "./model.contract"
+use Button, LocalEffect, LocalWork, LocalCopy, LocalFeedback, OpenedTab from "./model.contract"
 
 members App
   state localSequence = 0
   state localSession = ""
   state localRow = ""
   state localVersion = ""
+  state localKey = ""
   state localActive = false
   state localReady = false
   state localIndex = 0
@@ -13,12 +14,13 @@ members App
   state localErrors: string[] = []
   state localFeedbacks: LocalFeedback[] = []
   mutation localWork as shape LocalWork queue then localPrepared
+  mutation tabOpened as shape OpenedTab queue then tabChecked
   mutation localCopy as shape LocalCopy queue then localCopied
   mutation localFormatted as shape LocalFeedback queue then localFinished
   task localEffect when localActive and localReady key=`${localSequence}:${localIndex}`
     after(1, runLocalEffect)
   task localTimeout when localActive key=localSequence
-    after(15000, localTimedOut)
+    after(60000, localTimedOut)
 
   action startLocal(item: Button, session: string, row: string, version: string)
     if not localActive
@@ -28,13 +30,35 @@ members App
       localSession = session
       localRow = row
       localVersion = version
+      localKey = item.key
       localIndex = 0
       localEffects = []
       localErrors = []
       localActive = true
       localReady = false
       localFeedbacks = localFeedbacks.filter(f => f.session != session or f.row != row).concat([LocalFeedback(sequence=sequence, session=session, row=row, version=version, text=item.pendingText, pending=true, failed=false)])
-      send localWork = prepareLocal(sequence, session, item.key, row, version)
+      if item.opensFile and page.navigationType != ""
+        openTab(`${apiOrigin.origin}/preview/open?session=${encodeURIComponent(session)}&key=${item.key}&row=${encodeURIComponent(row)}&version=${encodeURIComponent(version)}`, sequence, item.key)
+      else
+        send localWork = prepareLocal(sequence, session, item.key, row, version)
+  action openTab(address: string, sequence: number, key: string)
+    let opening = `${time.epochAtZero + performanceNow()}`
+    openURL(`${address}&opening=${opening}`)
+    send tabOpened = openedTab(sequence, key, opening)
+  action tabChecked
+    match tabOpened
+      case some(result)
+        if localActive and result.sequence == localSequence
+          let isOnlyEffect = localEffects.length == 0
+          if isOnlyEffect and result.error != ""
+            failLocal(result.error)
+          else
+            if isOnlyEffect
+              localEffects = [LocalEffect(kind="tab", value="", name=result.name, title="", from="", isCommand=false)]
+            finishLocalPart(result.error)
+      case none
+        if localActive
+          failLocal("The browser tab could not be checked.")
   action localPrepared
     match localWork
       case some(work)
@@ -57,6 +81,14 @@ members App
           case some(effect)
             if effect.kind == "copy"
               send localCopy = copyLocal(localSequence, localIndex, effect.value)
+            else if effect.kind == "preview"
+              openPreview(effect)
+              finishLocalPart("")
+            else if effect.kind == "pdf" or effect.kind == "picture"
+              openViewer(effect, `action-${localKey}`)
+              finishLocalPart("")
+            else if effect.kind == "tab"
+              openTab(effect.value, localSequence, localKey)
             else
               openURL(effect.value, `local-open-${localSequence}-${localIndex}`)
           case none

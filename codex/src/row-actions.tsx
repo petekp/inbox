@@ -7,6 +7,7 @@ import type { InputKind } from '../../core/view/ui-controller-types'
 import { actionLabel, ROW_COPY } from '../../core/view/rows'
 import { rowKeyPlan } from '../../core/view/action-plan'
 import type { AnswerRow } from '../../core/view/action-plan'
+import type { Connector } from '../../core/view/row-parts'
 import { REPLY_FIELD_LINES } from '../../core/view/layout'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { TAB_CONFIG } from './tab-config'
@@ -75,7 +76,14 @@ export function ledgerActions(
     discard: () => void
     showOptions: () => void
   },
-): { options: LedgerAction[]; keys: LedgerAction[]; more: LedgerAction[]; answerRow: AnswerRow | null } {
+): {
+  /** A question's answers, or a task's steps and results: what the row's connector leads to first. */
+  options: LedgerAction[]
+  keys: LedgerAction[]
+  more: LedgerAction[]
+  answerRow: AnswerRow | null
+  connector: Connector
+} {
   const planned = rowKeyPlan(row, allOptions)
   type Drawn =
     | (typeof planned.keys)[number]
@@ -102,13 +110,17 @@ export function ledgerActions(
     }
   }
   return {
-    options: planned.options.map(o => ({
-      ...draw({ slot: 'choice', action: o.action, ...(o.hotkey ? { hotkey: o.hotkey } : {}) }),
-      ...(o.note ? { note: o.note } : {}),
-    })),
+    options: [
+      ...planned.options.map(o => ({
+        ...draw({ slot: 'choice', action: o.action, ...(o.hotkey ? { hotkey: o.hotkey } : {}) }),
+        ...(o.note ? { note: o.note } : {}),
+      })),
+      ...planned.results.map(draw),
+    ],
     keys: planned.keys.map(draw),
     more: planned.more.map(draw),
     answerRow: planned.answerRow,
+    connector: planned.connector,
   }
 }
 
@@ -243,16 +255,19 @@ export function RowActions({
   more,
   reply,
   part = {},
+  trunk = null,
 }: {
   keys: RowAction[]
   more: RowAction[]
   reply: Reply | null
   /** The attributes that place the actions as a part of an open row, `partGap` under the part above. */
   part?: Record<string, unknown>
+  /** The connector that ends at the reply field's first line, if the row has one, and whether it starts right above. */
+  trunk?: 'start' | 'mid' | null
 }) {
   if (reply)
     return (
-      <div class="actions" {...part}>
+      <div class={trunk ? 'actions branch-field' : 'actions'} data-start={trunk === 'start'} {...part}>
         <form
           onSubmit={e => {
             e.preventDefault()

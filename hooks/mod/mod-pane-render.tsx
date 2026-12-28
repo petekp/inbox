@@ -39,14 +39,25 @@ import { paneRowLines } from '../pane/pane-row-lines'
 import { paneRowParts } from '../pane/pane-row-parts'
 import { paneRows } from '../pane/pane-rows'
 import { RESIZE_SCROLL_MS, settledLayoutId } from '../pane/pane-selection'
-import { DESKTOP_ROW_PAD, DESKTOP_WIDE_AT, INLINE_RAIL_AT, RAIL_GUTTER, TAB_PAD } from '../pane/pane-sizes'
+import {
+  DESKTOP_ROW_PAD,
+  DESKTOP_WIDE_AT,
+  DOCKED_TAB_ROWS,
+  hasFixedTabs,
+  SCROLL_BOX,
+  INLINE_RAIL_AT,
+  RAIL_GUTTER,
+  TAB_PAD,
+} from '../pane/pane-sizes'
 import { paneStatus } from '../pane/pane-status'
 import { paneStatusLines } from '../pane/pane-status-lines'
+import { isStatusEmpty } from '../../core/view/empty-tab'
 import { paneText } from '../pane/pane-text'
 import { prBlockRows, threadSentIn } from '../../core/view/pr-rows'
 import { prNeedsYou } from '../../core/domain/prs'
 import { NEEDS_YOU_GROUPS } from '../../core/view/rows'
-import { goalEditOf, statusKeyRows, statusSelected } from '../../core/view/status-keys'
+import { GOAL_KEYS_ID, goalEditOf } from '../../core/view/status-keys'
+import { stepsKeyRows, stepsSelected } from '../../core/view/steps-keys'
 import { isRowTab, type ShownTab, shownTabs, tabBadge } from '../../core/view/tabs'
 import { glued } from '../pane/terminal-text'
 import { cellWidth } from '../../core/domain/text'
@@ -247,6 +258,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const tabTone = (id: ShownTab) => (isRowTab(id) ? pal.tone[id] : undefined)
   const tabText = (id: ShownTab, name: string) => `${name}${badgeOf(id) === null ? '' : ` ${badgeOf(id)}`}`
   const hasRail = isInline && look === 'terminal' && e.props.bodyColumns >= INLINE_RAIL_AT
+  const areTabsFixed = look === 'terminal' && !hasRail && hasFixedTabs(mod.engineRelease)
   const railWidth = Math.max(...tabList.map(t => cellWidth(tabText(t.id, t.label)))) + 2 * TAB_PAD.length
   const listColumns = e.props.bodyColumns - 2 - (hasRail ? railWidth + RAIL_GUTTER : 0)
   const ids = rows[tab].map(r => r.id)
@@ -254,11 +266,11 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const at = isListShown ? ids.indexOf(selectedOf(ui, drawn.view, tab) ?? '') : -1
   const isRowGuarded = (rowId: string) => !isStatusShown && isGuardedRow(ui, tab, rowId, now)
   const isStatusUnfolded = (id: string) => statusUnfolded.includes(id)
-  const isStatusCollapsed = (id: string) => view.collapsed.includes(id)
-  const statusKeyRow = isStatusShown
-    ? statusSelected(view.statusPage, statusSelection, isStatusUnfolded, isStatusCollapsed)
-    : null
-  const statusPressRows = isStatusShown ? statusKeyRows(view.statusPage, isStatusUnfolded, isStatusCollapsed) : []
+  // The empty page draws the goal's buttons alone.
+  const statusPressRows = !isStatusShown
+    ? []
+    : stepsKeyRows(view, isStatusUnfolded, true).filter(t => t.id === GOAL_KEYS_ID || !isStatusEmpty(view))
+  const statusKeyRow = stepsSelected(statusPressRows, statusSelection)
 
   const keyFns = paneRowKeys({ ...shared, listColumns, isRowGuarded }, handlers)
   const { keyBindings, rowActions } = keyFns
@@ -277,6 +289,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     tabTone,
     tabText,
     hasRail,
+    areTabsFixed,
     railWidth,
     listColumns,
     indexOf,
@@ -328,7 +341,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const rowKeys = [
     ...statusRowKeys,
     ...(selectedActions
-      ? [...selectedActions.options, ...selectedActions.keys, ...selectedActions.more]
+      ? [...selectedActions.options, ...selectedActions.results, ...selectedActions.keys, ...selectedActions.more]
       : closeKeysWithoutRow(statusRowKeys)),
     ...(tab === 'prs' && !isHelpShown ? [...prOrderKeys, ...prClearKeys] : []),
     // The goal's Undo takes the undo key on the Status, where no list row closes.
@@ -345,6 +358,7 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
     noteStatusTop({
       look,
       hasRail,
+      areTabsFixed,
       isTabRowFit,
       isInline,
       desktopTabLines,
@@ -371,6 +385,8 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
       })}
     </Box>
   ) : null
+  // A scrolling Box is as tall as its rows, so an empty tab, which centres its words, is given the docked pane's height.
+  const hasListRoom = areTabsFixed && !isInline && isTabRowFit && !demoNotice && !statusBlock
   const tree = (scroll: SiteScroll) => (
     <Box flexDirection="column" minHeight={scroll.bodyRows} backgroundColor={pal.body}>
       {hasRail ? (
@@ -384,6 +400,23 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
             </Box>
           </Box>
         </Box>
+      ) : areTabsFixed ? (
+        [
+          demoNotice,
+          tabs,
+          <Box key="list" flexDirection="column" {...SCROLL_BOX}>
+            {statusBlock}
+            <Box
+              flexDirection="column"
+              paddingX={1}
+              paddingTop={blankLine}
+              flexGrow={1}
+              {...(hasListRoom ? { minHeight: scroll.bodyRows - DOCKED_TAB_ROWS } : {})}
+            >
+              {tabView}
+            </Box>
+          </Box>,
+        ]
       ) : (
         [
           demoNotice,

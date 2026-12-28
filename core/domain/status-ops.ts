@@ -204,8 +204,10 @@ export function applyOps(
       const subject = find(op.subject)
       const milestone = subject ? null : linkableMilestone(o, op.subject)
       const linked = subject ?? milestone
-      if (child && subject) child.subjectId = subject.id
-      else if (linked && askIds.has(op.ref)) o.askSubjects[op.ref] = linksWith(o.askSubjects[op.ref] ?? [], linked.id)
+      if (child && subject) {
+        if (child.subjectId !== null && child.subjectId !== subject.id) child.movedAt = now
+        child.subjectId = subject.id
+      } else if (linked && askIds.has(op.ref)) o.askSubjects[op.ref] = linksWith(o.askSubjects[op.ref] ?? [], linked.id)
       else if (linked) {
         const pr = linkedPrRef(op.ref, prs.open)
         if (pr !== null) o.prSubjects[pr] = linksWith(o.prSubjects[pr] ?? [], linked.id)

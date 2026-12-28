@@ -1,4 +1,4 @@
-import type { GoalPart } from './panel-goal'
+import type { Draw } from './panel-draw'
 import type { PressKind } from '../../types'
 import type { PrAction } from '../../core/view/pr-press'
 import {
@@ -19,13 +19,12 @@ import type { PrPress } from '../../core/view/pr-press'
 import type { Effect } from '../../core/view/press-reducer'
 import { unshownPressFeedback, unshownPressOut } from '../../core/view/unshown-press'
 import { rowKeyPlan } from '../../core/view/action-plan'
-import type { AnswerRow, RowKeyPlan } from '../../core/view/action-plan'
+import type { AnswerRow, PlannedKey, RowKeyPlan } from '../../core/view/action-plan'
+import type { Connector } from '../../core/view/row-parts'
+import { opensLabel } from '../../core/view/marks'
 import type { BannerView } from '../../core/view/banners'
 import type { RowView, ResultMark, UndoLabel } from '../../core/view/rows'
 import type { Feedback } from '../../core/view/feedback'
-import type { StatusKeyTarget } from '../../core/view/status-keys'
-import type { StatusRow } from '../../core/view/status-page'
-import type { WorkJoint } from '../../core/view/status-path'
 import type { HelpKey, LegendEntry } from '../../core/view/help'
 import type { PanelPress, PanelScreen, PanelUi, Tone } from './panel'
 
@@ -42,6 +41,8 @@ export type Button = {
   press: PanelPress
   isRecommended: boolean
   isFollowUp: boolean
+  /** Try again, after a send that failed. */
+  isRetry?: boolean
   kind?: PressKind
   /** Its press is out, so it draws dim and its key does nothing. */
   isOut?: boolean
@@ -49,6 +50,8 @@ export type Button = {
   isQuiet?: boolean
   /** An answer, which the question's tree draws with its note under it. Options come first in a line's buttons. */
   option?: { note: string | null }
+  /** A step or result of a task, which its connector leads to. They come first in a task's buttons. */
+  isResult?: boolean
 }
 
 /** What a button draws. A Status button presses nothing the host runs, so it has a face and no `press`. */
@@ -100,6 +103,8 @@ export type Line = {
   buttons: Button[]
   /** Set when a question's answers may sit side by side, as `rowKeyPlan` offers it. */
   answerRow?: AnswerRow
+  /** What the open row's connector leads to, or null for a line that draws none. */
+  connector: Connector
   row: RowView | null
   /** Text the selected line shows under its title, as a review comment past its first line. */
   body: string | null
@@ -131,11 +136,10 @@ export type Entry =
   | { kind: 'note'; text: string; isStrong?: boolean; isPlain?: boolean; indent?: number; isWhole?: boolean }
   | { kind: 'row'; line: Line; at?: number }
   /**
-   * A Status row, with the goal's path line beside it while it is the work of a milestone the path runs on from. A met
-   * goal's milestones and their work are `isAtText`: they draw one mark in, so they start at the goal's text column.
+   * A part of the Status page. `id` names the Status target whose buttons or fold it draws, or is null. `seen` lists the
+   * steps and work a look counts as seen while its first line shows.
    */
-  | { kind: 'page'; row: StatusRow; joint?: WorkJoint; isAtText?: true }
-  | { kind: 'goal'; part: GoalPart; isAtText?: true }
+  | { kind: 'page'; id: string | null; seen: string[]; draw: (d: Draw, isSelected: boolean) => string[] }
   | { kind: 'banner'; banner: BannerView }
   /** A key Help lists, starting at cell `at`, its keys padded to `column`. */
   | { kind: 'key'; key: HelpKey; at: number; column: number }
@@ -159,6 +163,7 @@ export const blankLine = (id: string): Line => ({
   feedback: null,
   settled: null,
   buttons: [],
+  connector: null,
   row: null,
   body: null,
   isStatic: false,
@@ -170,7 +175,7 @@ export const blankLine = (id: string): Line => ({
 
 const feedbackToneOf = (f: Feedback): Tone | null => (feedbackTone(f) === 'error' ? 'error' : null)
 
-function rowButtons(row: RowView, { options, keys, more }: RowKeyPlan): Button[] {
+function rowButtons(row: RowView, { options, results, keys, more }: RowKeyPlan): Button[] {
   const recommended = row.item?.rec
   const answers = options.map((o): Button => ({
     label: o.action.label,
@@ -183,37 +188,50 @@ function rowButtons(row: RowView, { options, keys, more }: RowKeyPlan): Button[]
     option: { note: o.note },
   }))
 
-  return [
-    ...answers,
-    ...[...keys, ...more].flatMap((k): Button[] => {
-      if (k.slot === 'allOptions')
-        return [
-          {
-            label: k.label,
-            key: null,
-            press: { action: 'all-options', id: row.id },
-            isRecommended: false,
-            isFollowUp: false,
-            isQuiet: true,
-          },
-        ]
-      if (k.slot === 'retry')
-        return [{ label: k.label, key: null, press: k.press, isRecommended: false, isFollowUp: false, kind: k.kind }]
-      const { press } = k.action
-      const key = k.hotkey ?? null
-
+  const planned = (k: PlannedKey): Button[] => {
+    if (k.slot === 'allOptions')
       return [
         {
-          label: k.action.label,
-          key,
-          press,
+          label: k.label,
+          key: null,
+          press: { action: 'all-options', id: row.id },
           isRecommended: false,
-          isFollowUp: k.slot === 'action' && k.action.isFollowUp,
-          kind: k.action.kind,
-          isOut: k.action.isOut,
+          isFollowUp: false,
+          isQuiet: true,
         },
       ]
-    }),
+    if (k.slot === 'retry')
+      return [
+        {
+          label: k.label,
+          key: null,
+          press: k.press,
+          isRecommended: false,
+          isFollowUp: false,
+          isRetry: true,
+          kind: k.kind,
+        },
+      ]
+    const { press } = k.action
+    const key = k.hotkey ?? null
+
+    return [
+      {
+        label: k.action.icon === 'open' ? opensLabel(k.action.label) : k.action.label,
+        key,
+        press,
+        isRecommended: false,
+        isFollowUp: k.slot === 'action' && k.action.isFollowUp,
+        kind: k.action.kind,
+        isOut: k.action.isOut,
+      },
+    ]
+  }
+
+  return [
+    ...answers,
+    ...results.flatMap(planned).map(b => ({ ...b, isResult: true })),
+    ...[...keys, ...more].flatMap(planned),
   ]
 }
 
@@ -259,6 +277,7 @@ function lineOfRow(row: RowView, isAllShown: boolean): Line {
         : null,
     buttons: state.is === 'settled' ? [] : rowButtons(row, plan),
     ...(plan.answerRow ? { answerRow: plan.answerRow } : {}),
+    connector: plan.connector,
     row,
     isWaiting: isWaitingRow(row),
     isFolded: state.is === 'handedOff',
@@ -305,11 +324,12 @@ export const isSelectable = (line: Line) => line.settled === null && !line.isSta
 export const isShut = (line: Line, ui: Pick<PanelUi, 'opened'>) =>
   line.isFolded && (line.row !== null ? line.isCollapsed === true : ui.opened !== line.id)
 
+/** The button Enter presses first: the recommended answer, else Try again on a task with results, else the first. */
 function defaultFocus(line: Line): number {
-  return Math.max(
-    0,
-    line.buttons.findIndex(b => b.isRecommended),
-  )
+  const recommended = line.buttons.findIndex(b => b.isRecommended)
+  const retry = line.connector === 'results' ? line.buttons.findIndex(b => b.isRetry) : -1
+
+  return Math.max(0, recommended >= 0 ? recommended : retry)
 }
 
 export function focusOf(line: Line, ui: PanelUi): number {
@@ -321,7 +341,7 @@ export function focusOf(line: Line, ui: PanelUi): number {
   return kept >= 0 ? kept : defaultFocus(line)
 }
 
-export const pageFocus = (target: StatusKeyTarget, ui: PanelUi): number =>
+export const pageFocus = (target: { id: string; keys: readonly unknown[] }, ui: PanelUi): number =>
   ui.focus?.rowId === target.id ? Math.min(ui.focus.index, target.keys.length - 1) : 0
 
 const isSentPress = (p: PanelPress): p is RowPress | PrPress => p.action !== 'resume' && p.action !== 'all-options'

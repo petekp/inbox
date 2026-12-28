@@ -12,15 +12,21 @@
 # template, with scripts/build-report-skill.mjs, that no Codex server test waits on ticks, with
 # scripts/check-tick-waits.mjs, that the Herdr look resets no lock only in a finally block, with
 # scripts/check-finally-locks.mjs, that every hover and press fill in the Codex tab, the Herdr look and the desktop
-# pane is a rounded box, with scripts/check-fill-shape.mjs, its types with tsc, and its tests with
+# pane is a rounded box, with scripts/check-fill-shape.mjs, the shared core and node-host types with
+# tsconfig.core.json, its types with tsc, and its tests with
 # `claude plugin test`. Then that no Status replay pattern's short last word also matches longer words, with
 # scripts/check-replay-patterns.ts. Then the Codex plugin in codex/, the omp extension in
 # omp/, the Herdr look in herdr/, the Antigravity host in antigravity/ (each
-# built into the working tree), the Exact client tests in exact/tests, and, when the Herdr app is installed, a load of
+# built into the working tree), the Exact client tests in exact/tests, that no action in the Exact app directly
+# reads a state it has just assigned, with exact/tools/stale-read-check.ts, a reply sent in the built Exact web app, with
+# exact/tools/send-check.ts, and, when the Herdr app is installed, a load of
 # the built Herdr mod in the app's own runtime with `herdr-app check`. Then a short fixed-seed fuzz run of the Herdr
-# look, the omp panel and the shared row stepper, with scripts/fuzz.sh. Last, on a branch other than next or
-# main, that the branch's commits change no built bundle, with
-# scripts/bundles.sh. Exits 1 if a required check fails or cannot run.
+# look, the omp panel and the shared row stepper, with scripts/fuzz.sh, and the fuzz harness types with tsc. Last, on a
+# branch other than next or
+# main, that the branch keeps the fields other programs read, with
+# scripts/check-listed-fields.mjs, and that its commits change no built bundle, with
+# scripts/bundles.sh. Exits 1 if a required check fails or cannot run, and with the guard's status when the computer
+# refuses a full run.
 #
 # Needs node, bun, the claude CLI and the Herdr app, whose type files the
 # Herdr look's types check against. Prettier, TypeScript and esbuild come from
@@ -29,6 +35,10 @@
 # Usage: ./scripts/check.sh
 
 set -eu
+
+# A computer can hold a script that says when a full run may not start, such as while someone works on it.
+guard=${HOME:-}/.agents/scripts/before-full-tests
+if [ -x "$guard" ]; then "$guard" || exit; fi
 
 DIR=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 TOOLS="$DIR/node_modules/.bin"
@@ -91,6 +101,7 @@ check "report skill" node "$DIR/scripts/build-report-skill.mjs" --check
 check "tick waits" node "$DIR/scripts/check-tick-waits.mjs"
 check "finally locks" node "$DIR/scripts/check-finally-locks.mjs"
 check "fill shape" node "$DIR/scripts/check-fill-shape.mjs"
+check "core types" "$TOOLS/tsc" --noEmit -p "$DIR/tsconfig.core.json"
 # Claude Code writes these types into this folder when a session loads the mod
 # from it, through --plugin-dir or CLAUDE_CODE_PLUGIN_DIRS, with or without -p.
 # A session that only starts here writes none. The types name no paths, so a
@@ -169,6 +180,9 @@ else
     check "herdr build" npm --prefix "$DIR/herdr" run --silent build
     check "herdr types" npm --prefix "$DIR/herdr" run --silent types
     check "herdr tests" bun test --cwd "$DIR/herdr" tests
+    if [ -f "$DIR/herdr/.herdr-types/herdr.d.ts" ] && [ -d "$DIR/omp/node_modules" ]; then
+        check "fuzz types" "$TOOLS/tsc" --noEmit -p "$DIR/fuzz/tsconfig.json"
+    fi
 fi
 
 # The Antigravity host in antigravity/: its plugin builds, its types and its tests. The build copies the Herdr mod built
@@ -213,6 +227,24 @@ elif [ -d "$DIR/exact/tests" ]; then
         check "exact types" "$TOOLS/tsc" --noEmit -p "$DIR/exact/tsconfig.json"
     fi
     check "exact tests" bun test --cwd "$DIR/exact" tests
+
+    # In an action, Exact gives a state's old value after the action assigns it. The compiler warns, and this fails on it.
+    if [ ! -d "$DIR/.derived-data/exact-framework" ]; then
+        echo "  - exact stale reads: skipped, the Exact framework is not installed here. Set it up once: $exact_setup"
+    elif missing=$(bun "$DIR/exact/tools/stale-read-check.ts" --missing 2>/dev/null) && [ -n "$missing" ]; then
+        echo "  - exact stale reads: skipped, $missing"
+    else
+        check "exact stale reads" bun "$DIR/exact/tools/stale-read-check.ts"
+    fi
+
+    # Builds the web app, opens it on made-up sessions in a browser with no window, types a reply and presses Send.
+    if [ ! -d "$DIR/.derived-data/exact-framework" ]; then
+        echo "  - exact web send: skipped, the Exact framework is not installed here. Set it up once: $exact_setup"
+    elif missing=$(bun "$DIR/exact/tools/send-check.ts" --missing 2>/dev/null) && [ -n "$missing" ]; then
+        echo "  - exact web send: skipped, $missing"
+    else
+        check "exact web send" bun "$DIR/exact/tools/send-check.ts"
+    fi
 fi
 
 # The Herdr app's own check loads the built mod once in the app's runtime, which lacks globals Bun has, such as Intl.
@@ -257,15 +289,17 @@ if command -v bun >/dev/null 2>&1 && [ -d "$DIR/omp/node_modules" ] && [ -d "$DI
     check "fuzz" "$DIR/scripts/fuzz.sh" --seed 1 --runs 12 --shrinks 0
 fi
 
-# A pull request carries source only, and a bot commits the rebuilt bundles to next after it merges.
+# A pull request keeps the fields docs/for-other-tools.md lists. It carries source only, and a bot commits the rebuilt
+# bundles to next after it merges.
 branch=$(git -C "$DIR" symbolic-ref -q --short HEAD || true)
 case $branch in
-'' | next | main) echo "  - source only: skipped, HEAD is ${branch:-detached}" ;;
+'' | next | main) echo "  - listed fields, source only: skipped, HEAD is ${branch:-detached}" ;;
 *)
     if git -C "$DIR" rev-parse -q --verify origin/next >/dev/null; then
+        check "listed fields" node "$DIR/scripts/check-listed-fields.mjs" origin/next
         check "source only" "$DIR/scripts/bundles.sh" source-only origin/next
     else
-        echo "  x source only: not checked. Fetch next first: git fetch origin next"
+        echo "  x listed fields, source only: not checked. Fetch next first: git fetch origin next"
         status=1
     fi
     ;;

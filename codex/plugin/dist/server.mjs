@@ -280,6 +280,9 @@ function timedOutText(forge) {
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
 
+// ../core/domain/presence.ts
+var AWAY_MS = 4 * 60 * 6e4;
+
 // ../core/view/tabs.ts
 var TAB_NAMES = [
   { id: "overview", label: "Status", symbol: "\u{1F9ED}" },
@@ -396,6 +399,9 @@ var at = ([x, y]) => `${x} ${y}`;
 var RESPONSE_ARROW_D = (({ stem: stem2, head }) => `M${at(stem2.from)}L${at(stem2.to)}Q${at(stem2.control)} ${at(stem2.corner)}L${at(stem2.tip)}M${at(head.from)}L${at(head.tip)}L${at(head.to)}`)(
   RESPONSE_ARROW
 );
+
+// ../core/view/marks.ts
+var NO_BREAK_SPACE = String.fromCharCode(160);
 
 // ../core/view/timing.ts
 var COMPARE_LIMIT_MS = 30 * 6e4;

@@ -11,8 +11,10 @@ import type { ShownTab } from '../../core/view/tabs'
 import type { LastAction, Session, Stop } from '../../types'
 import type { Block } from '../src/blocks'
 import { CommandCopies } from '../src/draw-press-reading'
+import { drawOuts, notAppliedText } from '../src/out'
 import { screenOf } from '../src/screen'
 import { AGENT, NOW, lookPresses, uiOn } from './fixtures'
+import { outOn } from './queue-fixtures'
 
 const FOLLOWED = {
   is: 'session',
@@ -45,7 +47,15 @@ type Published = {
   sent?: Session['sent']
   hooksTrust?: unknown
   isNotTakingPresses?: boolean
+  isCutOff?: boolean
 }
+
+const cutOffPresence = (p: Session['presence']): Session['presence'] => ({
+  ...p,
+  isTurnRunning: false,
+  lastReplyAt: NOW - 5 * 60_000,
+  activeTurn: { turn: p.turnsStarted, runner: null, at: NOW - 3 * 60_000, isLost: true },
+})
 
 function readFor(o: Published) {
   const s = demoSession(NOW, AGENT)
@@ -54,6 +64,7 @@ function readFor(o: Published) {
     stop: o.stop ?? null,
     lastActions: o.resumed ? { ...s.lastActions, session: o.resumed } : s.lastActions,
     sent: o.sent ?? s.sent,
+    presence: o.isCutOff ? cutOffPresence(s.presence) : s.presence,
   }
   const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW }
   const envelope = herdrEnvelope({ ...source, ...(o.remoteActions && { remoteActions: o.remoteActions }) }, session)
@@ -139,6 +150,19 @@ test('a stop Resume continues past draws at the top of Asks with how long ago it
   expect([unconfirmed?.buttons.map(b => [b.label, b.isOut]), unconfirmed?.feedback?.tone]).toEqual([
     [['Resume', false]],
     'muted',
+  ])
+})
+
+test('a turn whose agent closed draws as a stop, with Resume where the host takes it', () => {
+  const stop = stopOf(screenFor({ isCutOff: true, remoteActions: ['resume', 'resume-lost-turn'] }).blocks)
+  expect(stop?.banner).toMatchObject({ lead: 'Stopped', body: 'The agent closed before it finished.' })
+  expect(stop?.after).toBe(`${DOT}${ago(3 * 60_000)}`)
+  expect(stop?.buttons.map(b => b.label)).toEqual(['Resume'])
+
+  const older = stopOf(screenFor({ isCutOff: true, remoteActions: ['resume'] }).blocks)
+  expect([older?.banner.body, older?.buttons]).toEqual([
+    'The agent closed before it finished. Send a message to resume.',
+    [],
   ])
 })
 
@@ -245,4 +269,28 @@ test('the look forgets its Copy command result when a read of the session says t
   expect(queue.copies.of('s1')?.state).toBe('done')
   await publish(demoSession(NOW, AGENT), { isNotTakingPresses: false })
   expect(queue.copies.of('s1')).toBeNull()
+})
+
+test('Tell the agent to continue on Status says it was sent as soon as it is pressed, and why when it was not', () => {
+  const { blocks } = screenFor({ stop: OVERLOADED, remoteActions: ['resume'] }, 'overview')
+  const noteIn = (drawn: Block[]) => {
+    const note = drawn.find(b => b.kind === 'note' && b.pressRow === 'session')
+    if (note?.kind !== 'note') throw new Error('the page does not say that the agent stopped')
+    const [press] = note.buttons ?? []
+    return { label: press?.label, isOut: press?.isOut, line: note.feedback?.text ?? null }
+  }
+  const label = 'Tell the agent to continue'
+  const why = 'Not applied: no answer.'
+  const out = outOn('session', { action: 'resume', kind: 'handoff', label })
+  expect(noteIn(blocks)).toEqual({ label, isOut: false, line: null })
+  expect(noteIn(drawOuts(blocks, [out], {}))).toEqual({
+    label: '✓ Told the agent to continue',
+    isOut: true,
+    line: null,
+  })
+  expect(noteIn(drawOuts(blocks, [], { session: notAppliedText('no answer.') }))).toEqual({
+    label,
+    isOut: false,
+    line: why,
+  })
 })

@@ -3,7 +3,7 @@ import { mapFiles } from './file-batches'
 import { rememberRecent } from './recent'
 import { answersInFlight } from '../domain/last-actions'
 import type { ClientId } from '../domain/client-features'
-import { answerIndex, bestEarlier, earlierOf, rankedEarlier } from '../domain/earlier-answers'
+import { answerIndex, rankedEarlier } from '../domain/earlier-answers'
 import type { AnswerDoc, AnswerIndex } from '../domain/earlier-answers'
 import {
   answerKey,
@@ -11,11 +11,10 @@ import {
   historyFileName,
   historyStart,
   HISTORY_KEEP_MS,
-  isEarlierShown,
   isHistoryChanged,
   mayReuseEarlier,
   questionHistory,
-  ROW_MEASUREMENT_MS,
+  RECORD_LIST_AFTER_MS,
   upgradeHistoryFile,
 } from '../domain/question-history'
 import type { HistoryFile } from '../domain/question-history'
@@ -208,13 +207,6 @@ async function seed(place: HistoryPlace, now: number) {
   for (const { id, session } of await place.keptSessions()) await writeHistory(place, id, session, now, true)
 }
 
-function addedQuestions(before: Session, after: Session): Session['ledger']['items'] {
-  if (before.ledger.items === after.ledger.items) return []
-  const known = new Set([...before.ledger.items, ...before.ledger.closed].map(x => x.id))
-
-  return after.ledger.items.filter(i => i.kind === 'question' && !i.earlier && !known.has(i.id))
-}
-
 /** The ids of the session's answers whose message is unsent or still sending, which its history file leaves out. */
 const inFlightOf = (s: Session) => [...answersInFlight(s.ledger.closed, s)].join(' ')
 
@@ -222,64 +214,29 @@ const inFlightOf = (s: Session) => [...answersInFlight(s.ledger.closed, s)].join
  * Whether a change closes or reopens a question, or lets an answer's message reach the agent, so the session's
  * history file may need writing.
  */
-function isAnswersChanged(before: Session, after: Session): boolean {
+export function isHistoryStepNeeded(before: Session, after: Session): boolean {
   if (before.ledger.closed !== after.ledger.closed) return true
   if (before.sent === after.sent && before.lastActions === after.lastActions) return false
   return inFlightOf(before) !== inFlightOf(after)
 }
 
-/**
- * Whether a change gives `historyStep` anything to do: it added a question, changed the closed list, or let an
- * answer's message reach the agent.
- */
-export function isHistoryStepNeeded(before: Session, after: Session): boolean {
-  return isAnswersChanged(before, after) || addedQuestions(before, after).length > 0
-}
-
 export type RecordAnswers = (saved: Session) => Promise<void>
-export type HistoryStep<S extends Session> = { session: S; record?: RecordAnswers }
 
-/** Tag new questions before saving. Only the host that committed the change can publish its answers. */
-export async function historyStep<S extends Session>(
+/**
+ * What to run on the saved session once a change is written, which records its answers in the history. Undefined for a
+ * change that leaves the answers alone. Only the host that committed the change can publish its answers.
+ */
+export async function historyStep(
   place: HistoryPlace | null,
   id: string,
   before: Session,
-  after: S,
+  after: Session,
   now: number,
-): Promise<HistoryStep<S>> {
-  if (!place) return { session: after }
-  const added = addedQuestions(before, after)
-  const record = isAnswersChanged(before, after)
-  if (!record && !added.length) return { session: after }
+): Promise<RecordAnswers | undefined> {
+  if (!place || !isHistoryStepNeeded(before, after)) return undefined
   await seeded(place, now).catch(() => undefined)
-  const session = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after
-  if (!record) return { session }
-  return { session, record: saved => writeHistory(place, id, saved, now).catch(() => undefined) }
-}
 
-async function withEarlier<S extends Session>(
-  place: HistoryPlace,
-  id: string,
-  s: S,
-  added: Session['ledger']['items'],
-  now: number,
-): Promise<S> {
-  const history = await readHistory(place, now)
-  const index = indexOf(history)
-  const isShown = isEarlierShown(history.start, now)
-  const matches = new Map(
-    added.flatMap(item => {
-      const match = bestEarlier(index, item, answerKey(place.host, id, item.id))
-      return match ? [[item.id, earlierOf(match, isShown)] as const] : []
-    }),
-  )
-  if (matches.size === 0) return s
-  const items = s.ledger.items.map(i => {
-    const earlier = matches.get(i.id)
-    return earlier ? { ...i, earlier } : i
-  })
-
-  return { ...s, ledger: { ...s.ledger, items } }
+  return saved => writeHistory(place, id, saved, now).catch(() => undefined)
 }
 
 /** The most earlier answers the `record` answer lists. */
@@ -287,7 +244,7 @@ export const RECORD_MATCHES = 3
 
 /**
  * The earlier answers most like the question a `record` call asks, best first, for the `record` answer to list. None
- * for a call that records no question, and none until `ROW_MEASUREMENT_MS` after the history began. A history that
+ * for a call that records no question, and none until `RECORD_LIST_AFTER_MS` after the history began. A history that
  * cannot be read gives none.
  */
 export async function recordMatches(
@@ -300,7 +257,7 @@ export async function recordMatches(
   const options = Array.isArray(input.options) ? input.options.filter(o => typeof o === 'string') : []
   try {
     const history = await readHistory(place, now)
-    if (now - history.start < ROW_MEASUREMENT_MS) return []
+    if (now - history.start < RECORD_LIST_AFTER_MS) return []
 
     return rankedEarlier(indexOf(history), { ask, options }, '', RECORD_MATCHES).map(m => m.doc)
   } catch {

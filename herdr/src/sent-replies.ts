@@ -3,6 +3,7 @@ import { isPressConfirmed, noteText } from '../../core/view/press-reducer'
 import type { SessionView } from '../../core/view/session-view'
 import { replyFate } from '../../core/view/ui-controller-reply'
 import {
+  editsSentReply,
   isReplyUnsent,
   mayStillBeTaken,
   opensWithoutSentText,
@@ -137,6 +138,15 @@ export class SentReplies {
       this.forget(blockId)
       if (list.typing === blockId) list.typing = list.typingHint = null
       this.draftOwners.delete(blockId)
+    }
+  }
+
+  editDraft(blockId: string, previous: string, text: string, provider: HerdrProvider) {
+    for (const [id, reply] of this.sent) {
+      if (reply.blockId !== blockId || !editsSentReply(reply, previous, text)) continue
+      provider.entryOf(reply.sessionKey)?.queue.forget('scoped', id)
+      this.sent.delete(id)
+      this.returning.delete(blockId)
     }
   }
 

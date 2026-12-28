@@ -1,106 +1,176 @@
-import { milestoneRows, shownMilestones, unfoldedRows } from '../../core/view/status-folds'
 import { isGoalBarShown } from '../../core/view/goal-bar'
 import type { GoalBar } from '../../core/view/goal-bar'
+import { deliveryLabel } from '../../core/view/rows'
 import { goalEditOf } from '../../core/view/status-keys'
-import { goalNotes } from '../../core/view/status-goal-page'
-import type { MilestoneRow } from '../../core/view/status-goal-page'
-import type { StatusPage, StatusRow } from '../../core/view/status-page'
-import { WAS_LEVEL } from '../../core/view/status-page-parts'
-import { tabState } from './tab-state'
-import { goalLineMotion, statusRowMotion } from './tab-motion-keys'
-import { isParentFolded } from './tab-status-fold'
+import type { StatusRow } from '../../core/view/status-page'
+import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
+import { isNoteOpen } from '../../core/view/steps-note'
+import type { NoteChange, StepsNote } from '../../core/view/steps-note'
+import { seenByLine } from '../../core/view/steps-rows'
+import { CONTINUE_LABEL } from '../../core/view/steps-summary'
+import type { StepsStop } from '../../core/view/steps-summary'
 import { stepLines } from './tab-line-steps'
-import type { TextLine } from './tab-line-steps'
+import { goalLineMotion, statusRowMotion } from './tab-motion-keys'
+import { outOn } from './tab-press'
+import { tabState } from './tab-state'
 import { stepFolded } from './tab-work-fold-steps'
+import type { DrawnFolded } from './tab-work-fold-steps'
 
-/** A line of the goal's list: a milestone, or a row under one. */
-type GoalLine = { id: string; milestone: MilestoneRow } | { id: string; row: StatusRow }
+type WorkFold = Extract<StatusRow, { kind: 'work-fold' }>
 
-/**
- * The Status page's lists as the tab draws them, with the lines still leaving in the places they had: the goal's
- * progress bar, the lines under the goal's text, the line that names a met goal's milestones, the goal's milestones with their rows, the Later label
- * above the first milestone that starts later, and the rows after the goal.
- */
-export type DrawnStatus = {
-  bar: BarLine[]
-  head: TextLine[]
-  milestonesLine: TextLine[]
-  goal: GoalLine[]
-  later: LaterLine[]
-  rows: StatusRow[]
-  folded: ReturnType<typeof stepFolded>
-}
-
-/** The Later label, keyed by the milestone it sits above. A label that moves to another milestone leaves and enters. */
-type LaterLine = { id: string }
+/** A row of the page's lists. A subject row draws one of the goal's steps when it has `step`. */
+export type StatusListRow =
+  (Exclude<StatusRow, WorkFold> & { step?: StepRow }) | (Omit<WorkFold, 'id'> & { id: string })
 
 /** The goal's progress bar, under one id for every goal, so a new goal's bar takes the place of the last one's. */
 type BarLine = { id: string; bar: GoalBar }
 
+/** A line under the goal's text. `isSent` says that Tell the agent to continue was sent, or is on its way. */
+export type HeadLine =
+  | { id: 'was' | 'summary'; text: string }
+  | { id: 'continue'; isSent: boolean }
+  | { id: 'failure'; text: string; isError: boolean }
+
+/** The note on what changed while the person was away. */
+type NoteLine = { id: string; note: StepsNote; isOpen: boolean }
+
+/** The note's changes, which come and go together as it opens and shuts. */
+export type NoteText = { id: string; changes: NoteChange[] }
+
+/**
+ * The Status page as the tab draws it, with the lines still leaving in the places they had: the goal's bar and the
+ * lines under it, the note and its text while it is open, the steps with their rows and the fold of finished ones, and
+ * the parts after them. `folded` holds the rows of each open fold, and `seen` the work each line shows.
+ */
+export type DrawnStatus = {
+  bar: BarLine[]
+  head: HeadLine[]
+  note: NoteLine[]
+  noteText: NoteText[]
+  steps: StatusListRow[]
+  parts: StatusListRow[]
+  folded: DrawnFolded
+  seen: Map<string, string[]>
+}
+
+export const NO_STATUS: DrawnStatus = {
+  bar: [],
+  head: [],
+  note: [],
+  noteText: [],
+  steps: [],
+  parts: [],
+  folded: {},
+  seen: new Map(),
+}
+
+/** The id a press on the session itself takes, such as Tell the agent to continue. */
+export const SESSION_ID = 'session'
+
 export { goalLineMotion, statusRowMotion }
 export const barMotion = (id: string) => `goal-${id}`
 export const goalHeadMotion = (id: string) => `head-${id}`
-export const metLineMotion = (id: string) => `met-${id}`
-export const laterMotion = (id: string) => `later-${id}`
+export const noteMotion = (id: string) => `note-${id}`
+export const noteTextMotion = (id: string) => `note-text-${id}`
 
-/** The id of the goal's Prev line among the lines under its text. Its text is what the goal was. */
-export const GOAL_WAS_LINE = 'was'
+const stepListRows = (step: StepRow): StatusListRow[] => [
+  {
+    kind: 'subject',
+    id: step.id,
+    depth: 0,
+    mark: step.mark,
+    tone: step.tone,
+    isRunning: step.isRunning,
+    name: step.name,
+    text: step.text,
+    stall: null,
+    merged: null,
+    was: null,
+    hasChildren: step.rows.length > 0,
+    standsFor: null,
+    ask: null,
+    step,
+  },
+  ...step.rows,
+]
 
-/** Milestones with the rows each draws, in draw order. */
-const milestoneLines = (milestones: MilestoneRow[]): GoalLine[] =>
-  milestones.flatMap(m => [
-    { id: m.id, milestone: m },
-    ...milestoneRows(m, isParentFolded).map(r => ({ id: r.id, row: r })),
-  ])
+const foldRow = (fold: StepsFold): StatusListRow => ({ kind: 'work-fold', depth: 0, ...fold })
 
-/** The Later label, above the first milestone it draws that waits under it. */
-const laterLines = (milestones: MilestoneRow[]): LaterLine[] => {
-  const first = milestones.find(m => m.startsLater)
+const partRow = (id: string, text: string | null): StatusListRow => ({
+  kind: 'part',
+  id,
+  depth: 0,
+  text,
+  description: null,
+})
 
-  return first ? [{ id: first.id }] : []
+const looseAskRow = ({ id, mark, tone, name, text, ask }: LooseAskRow): StatusListRow => ({
+  kind: 'ask',
+  id,
+  depth: 0,
+  mark,
+  tone,
+  text: name,
+  ask,
+  ...(text === null ? {} : { from: text }),
+  branch: null,
+})
+
+const goalRows = ({ steps, done }: StepsPage): StatusListRow[] => [
+  ...steps.flatMap(stepListRows),
+  ...(done === null ? [] : [foldRow(done)]),
+]
+
+const partRows = ({ needsYou, other }: StepsPage): StatusListRow[] => [
+  ...(needsYou === null
+    ? []
+    : [partRow('needs-you', needsYou.text), ...needsYou.asks.map(looseAskRow), ...needsYou.rows]),
+  ...(other === null ? [] : [partRow('other-work', other.text), ...other.rows, ...other.folds.map(foldRow)]),
+]
+
+/** Tell the agent to continue, and why it did not arrive. */
+function continueLines(stop: StepsStop): HeadLine[] {
+  const isPressOut = outOn(SESSION_ID)?.action === 'resume'
+  const button: HeadLine[] = stop.canContinue ? [{ id: 'continue', isSent: stop.isContinueSent || isPressOut }] : []
+  if (isPressOut) return button
+  if (stop.failure !== null) return [...button, { id: 'failure', text: `Not sent: ${stop.failure}`, isError: true }]
+  if (!stop.isUnconfirmed) return button
+
+  return [...button, { id: 'failure', text: deliveryLabel('unconfirmed', CONTINUE_LABEL), isError: false }]
 }
 
-/** The lines under the goal's text: where it stands now, then what it was. */
-function goalHead(page: StatusPage): TextLine[] {
-  return goalNotes(page.goal).map(n =>
-    n.kind === 'was' ? { id: GOAL_WAS_LINE, text: n.text, level: WAS_LEVEL } : { id: 'now', text: n.text },
-  )
-}
+const headLines = ({ goal, summary, stop }: StepsPage): HeadLine[] => [
+  ...(goal?.was ? [{ id: 'was', text: goal.was } as const] : []),
+  ...(summary === null ? [] : [{ id: 'summary', text: summary } as const]),
+  ...(stop === null ? [] : continueLines(stop)),
+]
 
 /**
  * Steps the Status page's lines through the row states, as `stepLists` does for the rows of the other tabs. A first
  * draw of the Status draws every line at rest.
  */
-export function stepStatus(page: StatusPage, now: number, changed: Set<string>, kept: Set<string>): DrawnStatus {
+export function stepStatus(page: StepsPage, now: number, changed: Set<string>, kept: Set<string>): DrawnStatus {
   const last = tabState.lastStatus
-  const metLine = page.goal?.milestonesLine ?? null
   const bar = isGoalBarShown(goalEditOf(tabState.ui)) ? (page.goal?.bar ?? null) : null
-  const milestones = shownMilestones(page.goal)
-
-  const goal = stepLines(milestoneLines(milestones), last?.goal, goalLineMotion, now, changed, kept)
-  const rows = stepLines(
-    unfoldedRows(page.rows, () => false, isParentFolded),
-    last?.rows,
-    statusRowMotion,
-    now,
-    changed,
-    kept,
-  )
+  const { note } = page
+  const isOpen = note !== null && isNoteOpen(note, id => tabState.ui.statusUnfolded.includes(id))
+  const step = <T extends { id: string }>(lines: T[], lastLines: T[] | undefined, motion: (id: string) => string) =>
+    stepLines(lines, lastLines, motion, now, changed, kept)
+  const steps = step(goalRows(page), last?.steps, goalLineMotion)
+  const parts = step(partRows(page), last?.parts, statusRowMotion)
 
   return {
-    bar: stepLines(bar === null ? [] : [{ id: 'progress', bar }], last?.bar, barMotion, now, changed, kept),
-    head: stepLines(goalHead(page), last?.head, goalHeadMotion, now, changed, kept),
-    milestonesLine: stepLines(
-      metLine === null ? [] : [{ id: 'milestones', text: metLine }],
-      last?.milestonesLine,
-      metLineMotion,
-      now,
-      changed,
-      kept,
+    bar: step(bar === null ? [] : [{ id: 'progress', bar }], last?.bar, barMotion),
+    head: step(headLines(page), last?.head, goalHeadMotion),
+    note: step(note === null ? [] : [{ id: note.id, note, isOpen }], last?.note, noteMotion),
+    noteText: step(
+      note !== null && isOpen ? [{ id: note.id, changes: note.changes }] : [],
+      last?.noteText,
+      noteTextMotion,
     ),
-    goal,
-    later: stepLines(laterLines(milestones), last?.later, laterMotion, now, changed, kept),
-    rows,
-    folded: stepFolded(rows, last?.folded, now, changed, kept),
+    steps,
+    parts,
+    folded: stepFolded([...steps, ...parts], last?.folded, now, changed, kept),
+    seen: seenByLine(page),
   }
 }

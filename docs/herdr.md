@@ -1,5 +1,23 @@
 # The inbox in the Herdr app
 
+In a Herdr app terminal, the inbox can open in a pane beside the terminal.
+
+## The first time
+
+1. Start Claude Code or omp in a Herdr app terminal, and type `/inbox`. The
+   first time, the inbox opens in the terminal and asks "Install the inbox's
+   Herdr mod?". Press Install. The ChatGPT app asks the same question on its
+   Inbox tab. For agy, the [Antigravity install](../antigravity/README.md#install)
+   adds the mod.
+2. Type `/inbox` again. The inbox opens in a pane to the right of the
+   terminal.
+3. The pane follows the last terminal you focused in its tab. **All** adds
+   other sessions. Use ← and → to switch tabs, `j` and `k` to move between
+   rows, and esc to return to the terminal.
+
+Don't install saves your answer. Run `/inbox herdr` in Claude Code or omp to be
+asked again.
+
 ## Opening the pane
 
 In Claude Code and omp, type `/inbox`. In agy, type `/inbox` and
@@ -50,10 +68,15 @@ The pane shows one page at a time: **All sessions**, then a session, then a
 session it runs. All sessions lists what holds a session up first, then the
 questions and tasks under the name of the coordinator or session they belong
 to, then the active sessions. Answer a question where it stands. Press a
-session's name to open its inbox in the pane. Press ‹ at the top, or backspace, to go back. Your terminal stays where it is. On a
-page from another terminal, press the session's name, which has a ↗ after it, to
-go to that terminal. A session a coordinator started in the background has no pane, so
-its terminal opens over the tab you are in.
+session's name to open its inbox in the pane. Your terminal stays where it is.
+
+The bar at the top names every page above this one, such as **All ›**. Press a
+name to open that page, or press backspace to go up one. On All sessions, the
+button at the right of the bar names the session in the terminal you are in.
+Press it, or `.`, to open that session's inbox. On a page from another
+terminal, press the session's name, which has a ↗ after it, to go to that
+terminal. A session a coordinator started in the background has no pane, so its
+terminal opens over the tab you are in.
 
 These pages show only in the Herdr app pane. Claude Code, the ChatGPT app and
 omp list a coordinator's Herdr delegates in its Status, but not its child
@@ -74,7 +97,8 @@ counts only while its terminal is live and runs an agent with the inbox.
 So an agent you start from the terminal of an agent that runs the inbox
 becomes its delegate.
 
-The inbox does not set these labels.
+The inbox does not set these labels. [What other tools may read](for-other-tools.md)
+lists the ones it sets, for a program that reads them.
 [petekp/coordinator](https://github.com/petekp/coordinator) sets them. Its
 `/coordinator` skill starts delegates, and `/meta-coordinator` starts
 coordinators under a supervisor. To set them by hand, run
