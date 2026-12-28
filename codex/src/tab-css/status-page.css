@@ -230,6 +230,9 @@ html[data-goal-measure] .status-page .status-head.goal {
 .status-page .since-choice {
   display: flow-root;
 }
+.status-page .since-choice .goal-field {
+  margin-top: var(--control-gap);
+}
 .status-page .since-decided > .since-choice + .since-choice {
   margin-top: var(--child-gap);
 }
