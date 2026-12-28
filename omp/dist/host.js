@@ -11838,6 +11838,7 @@ var LINE_PT = 5 * SPACE_UNIT;
 var INSIDE_GAP_PT = 0;
 var LIST_GAP_PT = SPACE_UNIT;
 var ITEM_GAP_PT = 3 * SPACE_UNIT;
+var GOAL_GAP_PT = 5 * SPACE_UNIT;
 var CHILD_GAP_PT = 2 * SPACE_UNIT;
 var HEAD_GAP_PT = 2 * SPACE_UNIT;
 var CONTROL_GAP_PT = 2 * SPACE_UNIT;
@@ -11872,13 +11873,8 @@ var OPEN_TRUNK_X_PT = 1.5 * SPACE_UNIT;
 var openRowCells = (textColumns, noteInset) => cellStep(textColumns, noteInset, (step) => step, OPEN_MIN_TEXT_CELLS);
 var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
-var CARD_RADIUS_PT = 2.5 * SPACE_UNIT;
-var CARD_PAD_X_PT = 3 * SPACE_UNIT;
-var CARD_PAD_TOP_PT = CARD_PAD_X_PT - SPACE_UNIT;
-var CARD_GAP_PT = 5 * SPACE_UNIT;
-var NAME_PAD_X_PT = 2 * SPACE_UNIT;
-var CARD_COORDINATOR_GAP_PT = 2 * SPACE_UNIT;
-var NAME_TO_SENTENCE_PT = 2.5 * SPACE_UNIT;
+var SMALL_SEGMENT_PT = 4 * SPACE_UNIT;
+var NAME_TO_TEXT_PT = 2 * SPACE_UNIT;
 var REPLY_FIELD_LINES = 6;
 var TEXT_FIELD_MAX_WIDTH_PT = 140 * SPACE_UNIT;
 
@@ -12742,6 +12738,7 @@ function namesOnlyMilestoneUnderWay(nowText, milestones) {
 }
 
 // ../core/view/status-goal-page.ts
+var isMilestoneRunning = (m) => m.mark === SUBJECT_MARKS.working.mark;
 var goalNotes = (g) => [
   ...g?.now ? [{ kind: "now", text: g.now }] : [],
   ...g?.was ? [{ kind: "was", text: g.was }] : []
@@ -13326,16 +13323,19 @@ function milestoneAsSubject(m, subjectRows, rest = [], others = []) {
 var segmentStateOf = (m) => m.place === "done" ? "done" : m.place === "now" ? "under-way" : "to-come";
 var heldTone = (m) => m.tone === "needsYou" || m.tone === "tasks" ? m.tone : null;
 var isGoalBarShown = (edit) => edit === null;
+function barOf(segments) {
+  if (segments.length === 0)
+    return null;
+  const done = segments.filter((s) => s.state === "done").length;
+  return {
+    segments,
+    slots: Math.max(MILESTONES_MAX, segments.length),
+    label: `${done} of ${segments.length} ${segments.length === 1 ? "step" : "steps"} done`
+  };
+}
 function goalBar(milestones, isMet) {
   const kept = milestones.filter((m) => m.place !== "dropped");
-  if (kept.length === 0)
-    return null;
-  const done = kept.filter((m) => m.place === "done").length;
-  return {
-    segments: kept.map((m) => ({ state: segmentStateOf(m), tone: isMet ? "success" : heldTone(m) })),
-    slots: Math.max(MILESTONES_MAX, kept.length),
-    label: `${done} of ${kept.length} ${kept.length === 1 ? "step" : "steps"} done`
-  };
+  return barOf(kept.map((m) => ({ state: segmentStateOf(m), tone: isMet ? "success" : heldTone(m) })));
 }
 var SEGMENT_GAP_CELLS = 1;
 var SEGMENT_LINES = { done: "\u2501", "under-way": "\u2501", "to-come": "\u2500" };
@@ -14014,6 +14014,13 @@ var ALL_NOTICES = {
 };
 var CAUSES = Object.keys(ALL_NOTICES);
 
+// ../core/view/scoped-plan.ts
+var TERMINAL_WAIT_MARK = {
+  text: WAITS_ON_YOU_MARK.mark,
+  tone: WAITS_ON_YOU_MARK.tone,
+  isRunning: false
+};
+
 // ../core/view/scoped-resume.ts
 function resumeNote(stopAt, resumed, unsaved) {
   const isUnsavedLatest = unsaved !== null && unsaved.stopAt === stopAt && !resumed.isSent && (resumed.pressedAt === null || unsaved.at > resumed.pressedAt);
@@ -14023,13 +14030,6 @@ function resumeNote(stopAt, resumed, unsaved) {
     return { text: `Not sent: ${resumed.failure}`, tone: "error" };
   return resumed.isUnconfirmed ? { text: deliveryLabel("unconfirmed", resumeLabel(false)), tone: "muted" } : null;
 }
-
-// ../core/view/scoped-plan.ts
-var TERMINAL_WAIT_MARK = {
-  text: WAITS_ON_YOU_MARK.mark,
-  tone: WAITS_ON_YOU_MARK.tone,
-  isRunning: false
-};
 
 // ../core/view/steps-team.ts
 function withTeam(o, { names, needs }) {
@@ -14097,7 +14097,7 @@ function stepRow(row, m, waits, work, awaySince) {
   const waiting = children.filter((c) => isBlockedAlone(c, needs) && isChildRunning(c, now));
   const waitingWork = waitingWorkOf(m, work);
   const namedLikeStep = waitingWork.find((x) => isNamedLikeStep(m, x));
-  const isAgentOnIt = row.mark === SUBJECT_MARKS.working.mark;
+  const isAgentOnIt = isMilestoneRunning(row);
   const isPersonNeeded = waiting.length > 0 || needs.some((n) => n.tone === "needsYou");
   const needTone = isPersonNeeded ? "needsYou" : needs.length > 0 ? "tasks" : null;
   const ownTone = row.tone === "needsYou" || row.tone === "tasks" ? row.tone : null;
@@ -22602,7 +22602,13 @@ var MAX_STEP_NAME = 80;
 function stepLinksOf(s) {
   const { overview, items } = s.ledger;
   const { goal } = goalPage(overview, items, s.presence.isTurnRunning);
-  const steps = (goal?.milestones ?? []).filter((m) => m.place !== "dropped").map((m) => ({ id: m.id, name: clipLabel(m.name.trim(), MAX_STEP_NAME), state: segmentStateOf(m) }));
+  const nameOf = new Map(overview?.milestones.map((m) => [m.id, stepName(m)]));
+  const steps = (goal?.milestones ?? []).filter((m) => m.place !== "dropped").map((m) => ({
+    id: m.id,
+    name: clipLabel((nameOf.get(m.id) ?? m.name).trim(), MAX_STEP_NAME),
+    state: segmentStateOf(m),
+    isRunning: isMilestoneRunning(m)
+  }));
   const linkedTo = (links) => overview ? steps.filter((step) => step.state !== "done" && reachesMilestone(overview, links, step.id)).map((step) => step.id) : [];
   return {
     steps,

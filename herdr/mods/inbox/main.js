@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-28T22:16:06.968Z. 1094056 characters follow.
+// Built at 2026-12-28T22:54:08.311Z. 1092892 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -3980,6 +3980,7 @@ function namesOnlyMilestoneUnderWay(nowText, milestones) {
 }
 
 // ../core/view/status-goal-page.ts
+var isMilestoneRunning = (m) => m.mark === SUBJECT_MARKS.working.mark;
 var goalNotes = (g) => [
   ...g?.now ? [{ kind: "now", text: g.now }] : [],
   ...g?.was ? [{ kind: "was", text: g.was }] : []
@@ -4144,6 +4145,7 @@ var LINE_PT = 5 * SPACE_UNIT;
 var INSIDE_GAP_PT = 0;
 var LIST_GAP_PT = SPACE_UNIT;
 var ITEM_GAP_PT = 3 * SPACE_UNIT;
+var GOAL_GAP_PT = 5 * SPACE_UNIT;
 var CHILD_GAP_PT = 2 * SPACE_UNIT;
 var HEAD_GAP_PT = 2 * SPACE_UNIT;
 var LIST_MARGIN_PT = SPACE_UNIT;
@@ -4194,15 +4196,9 @@ function openRowColumns(textRoom) {
 var PATH_MARK_CLEAR_PT = 2 * SPACE_UNIT;
 var ROW_PAD_PT = ITEM_GAP_PT / 2;
 var LINE_LEADING_PT = 5;
-var CARD_BORDER_PT = 1;
-var CARD_RADIUS_PT = 2.5 * SPACE_UNIT;
-var CARD_PAD_X_PT = 3 * SPACE_UNIT;
-var CARD_PAD_TOP_PT = CARD_PAD_X_PT - SPACE_UNIT;
-var TEXT_END_BEARING_PT = 1.5;
-var CARD_GAP_PT = 5 * SPACE_UNIT;
-var NAME_PAD_X_PT = 2 * SPACE_UNIT;
-var CARD_COORDINATOR_GAP_PT = 2 * SPACE_UNIT;
-var NAME_TO_SENTENCE_PT = 2.5 * SPACE_UNIT;
+var BOX_BORDER_PT = 1;
+var SMALL_SEGMENT_PT = 4 * SPACE_UNIT;
+var NAME_TO_TEXT_PT = 2 * SPACE_UNIT;
 var BANNER_PAD_Y_PT = CONTROL_GAP_PT;
 var BANNER_GAP_PT = CONTROL_GAP_PT;
 var REPLY_FIELD_LINES = 6;
@@ -5103,16 +5099,19 @@ function milestoneAsSubject(m, subjectRows, rest = [], others = []) {
 var segmentStateOf = (m) => m.place === "done" ? "done" : m.place === "now" ? "under-way" : "to-come";
 var heldTone = (m) => m.tone === "needsYou" || m.tone === "tasks" ? m.tone : null;
 var isGoalBarShown = (edit) => edit === null;
+function barOf(segments) {
+  if (segments.length === 0)
+    return null;
+  const done = segments.filter((s) => s.state === "done").length;
+  return {
+    segments,
+    slots: Math.max(MILESTONES_MAX, segments.length),
+    label: `${done} of ${segments.length} ${segments.length === 1 ? "step" : "steps"} done`
+  };
+}
 function goalBar(milestones, isMet) {
   const kept = milestones.filter((m) => m.place !== "dropped");
-  if (kept.length === 0)
-    return null;
-  const done = kept.filter((m) => m.place === "done").length;
-  return {
-    segments: kept.map((m) => ({ state: segmentStateOf(m), tone: isMet ? "success" : heldTone(m) })),
-    slots: Math.max(MILESTONES_MAX, kept.length),
-    label: `${done} of ${kept.length} ${kept.length === 1 ? "step" : "steps"} done`
-  };
+  return barOf(kept.map((m) => ({ state: segmentStateOf(m), tone: isMet ? "success" : heldTone(m) })));
 }
 
 // ../core/view/status-page-build.ts
@@ -7199,6 +7198,9 @@ function buildScopedView(input, fullTree = buildSessionTree(input.summaries)) {
     shownAgent: shownAgent(node.summary.agent),
     host: node.summary.host,
     project: node.summary.project,
+    repo: node.summary.repo ?? null,
+    steps: node.summary.steps ?? [],
+    writtenAt: node.summary.writtenAt,
     depth,
     role: node.summary.role,
     state: node.summary.state,
@@ -7368,6 +7370,277 @@ function partitionStatusNodes(nodes) {
   return { active, quiet };
 }
 
+// ../core/view/scoped-plan.ts
+var scopedAskId = (row) => `scoped:${row.key}`;
+var isScopedRowId = (id) => id.startsWith("scoped");
+var TERMINAL_WAIT_MARK = {
+  text: WAITS_ON_YOU_MARK.mark,
+  tone: WAITS_ON_YOU_MARK.tone,
+  isRunning: false
+};
+function scopedAskMark({ ask }) {
+  if (ask.kind === "stop")
+    return { text: "!", tone: "error", isRunning: false };
+  if (ask.kind === "permission" || ask.kind === "dialog")
+    return TERMINAL_WAIT_MARK;
+  if (ask.kind === "task")
+    return { text: TASK_MARK.mark, tone: TASK_MARK.tone, isRunning: false };
+  return { text: QUESTION_MARK.mark, tone: QUESTION_MARK.tone, isRunning: false };
+}
+function explainButtons(id, actions, feedback) {
+  if (!actions?.includes("explain"))
+    return [];
+  return [
+    {
+      is: "press",
+      press: { action: "explain", id },
+      label: feedback?.explained ? "Explain again" : "Explain",
+      emphasis: "quiet",
+      hotkey: ACTION_KEYS.explain ?? null,
+      pending: feedback?.isExplaining ?? false
+    }
+  ];
+}
+var ownRowOf = (view, id) => (view ? allRows(view) : []).find((row) => row.id === id && row.state.is === "open") ?? null;
+function stepButtons(own, lettersUsed) {
+  let letters = lettersUsed;
+  return (own?.actions ?? []).flatMap((action) => {
+    const { press, label, emphasis, kind, isOut, icon } = action;
+    if (press.action !== "step" && press.action !== "previews")
+      return [];
+    const hotkey = press.action === "step" ? CHOICE_KEYS[letters++] : action.hotkey;
+    return [
+      { is: "press", press, label, emphasis, hotkey: hotkey ?? null, pending: isOut, kind, ...icon ? { icon } : {} }
+    ];
+  });
+}
+function scopedAskButtons(row, canGoToSession, isAllShown = true, own = null) {
+  const { ask } = row;
+  const goToSession = canGoToSession ? [GO_TO_SESSION] : [];
+  if (ask.kind === "stop") {
+    const resume = ask.actions.includes("Resume") ? [{ is: "press", press: { action: "resume", id: "session" }, label: "Resume", emphasis: "primary", hotkey: "r" }] : [];
+    return [...resume, ...goToSession];
+  }
+  const options = scopedAskOptions(row);
+  const shown = shownOptions(options, isAllShown);
+  const isTask = ask.kind === "task";
+  const steps = stepButtons(own, isTask ? 0 : shown.length);
+  const lettersBeforeAnswers = isTask ? steps.length : 0;
+  const answers = shown.map((option, i) => {
+    const isRecommended = option === ask.rec;
+    return {
+      is: "press",
+      press: { action: "answer", id: ask.id, option },
+      label: actionLabel({ label: option, isPrimary: isRecommended }),
+      emphasis: isRecommended ? "primary" : "normal",
+      hotkey: CHOICE_KEYS[lettersBeforeAnswers + i] ?? null,
+      ...isRecommended ? { unmarkedLabel: option } : {}
+    };
+  });
+  if (ask.kind === "dialog" || ask.kind === "permission")
+    return canGoToSession ? goToSession : answers;
+  const isTaskWithoutOptions = options.length === 0 && isTask;
+  if (isTaskWithoutOptions)
+    answers.push({
+      is: "press",
+      press: { action: "done", id: ask.id },
+      label: "Done",
+      emphasis: "primary",
+      hotkey: ACTION_KEYS.done ?? null
+    });
+  const hasDirectAnswer = answers.length > 0;
+  const allOptions = shown.length < options.length ? [{ is: "all-options", label: ROW_COPY.allOptions(options.length), emphasis: "quiet", hotkey: null }] : [];
+  const isResults = scopedConnector(row, isAllShown) === "results";
+  const choices = [...isTask ? steps : [], ...answers, ...allOptions];
+  return [
+    ...isResults ? choices.map((b) => ({ ...b, isResult: true })) : choices,
+    ...isTask ? [] : steps,
+    { is: "reply", label: "Reply", emphasis: hasDirectAnswer ? "quiet" : "primary", hotkey: ACTION_KEYS.type ?? null },
+    ...explainButtons(ask.id, row.remoteActions, ask.feedback),
+    ...goToSession,
+    {
+      is: "press",
+      press: { action: "dismiss", id: ask.id },
+      label: "Dismiss",
+      emphasis: "quiet",
+      hotkey: ACTION_KEYS.dismiss ?? null
+    }
+  ];
+}
+function scopedConnector(row, isAllShown) {
+  const { kind } = row.ask;
+  return kind === "question" || kind === "task" ? connectorOf(kind, shownOptions(scopedAskOptions(row), isAllShown).length) : null;
+}
+function scopedAnswerTree(row, isAllShown) {
+  const options = shownOptions(scopedAskOptions(row), isAllShown);
+  if (scopedConnector(row, isAllShown) !== "answers")
+    return null;
+  const described = options.map((option) => answerDescriptionOf(row.ask, option));
+  return { notes: described.map(optionNote), answerRow: answerRowOf(described) };
+}
+var shownOptions = (options, isAllShown) => options.filter((_, n) => isAllShown || !isOptionFolded(n, options.length));
+function scopedAskOptions(row) {
+  const { options, rec } = row.ask;
+  return rec && options.includes(rec) ? [rec, ...options.filter((o) => o !== rec)] : [...options];
+}
+var GO_TO_SESSION = {
+  is: "go-to-session",
+  label: "Go to session",
+  emphasis: "normal",
+  hotkey: null
+};
+function scopedFindingButtons(row) {
+  const { id } = row.finding;
+  return [
+    {
+      is: "press",
+      press: { action: "address", id },
+      label: fixLabel(row.finding),
+      emphasis: "primary",
+      hotkey: ACTION_KEYS.address ?? null
+    },
+    { is: "reply", label: "Reply", emphasis: "quiet", hotkey: ACTION_KEYS.type ?? null },
+    ...explainButtons(id, row.remoteActions, row.finding.feedback),
+    {
+      is: "press",
+      press: { action: "dismiss", id },
+      label: "Dismiss",
+      emphasis: "quiet",
+      hotkey: ACTION_KEYS.dismiss ?? null
+    }
+  ];
+}
+function scopedPrButtons(row, hasPage) {
+  const { ref } = row.pr;
+  return [
+    ...hasPage ? [
+      {
+        is: "press",
+        press: { action: "pr-open", ref },
+        label: openPrLabel(ref),
+        emphasis: "normal",
+        hotkey: null
+      }
+    ] : [],
+    ...row.pr.isBranchOwner ? [] : [
+      {
+        is: "press",
+        press: { action: "pr-dismiss", ref },
+        label: "Dismiss",
+        emphasis: "quiet",
+        hotkey: null
+      }
+    ]
+  ];
+}
+
+// ../core/view/scoped-cards.ts
+var SESSION_CARD_COPY = {
+  waitsInTerminal: (name) => `${name} waits in its terminal`,
+  waitsInItsTerminal: "Waits in its terminal",
+  nextIn: (name) => `Next, in ${name}`,
+  isBlocked: (name) => `${name} is blocked`
+};
+var isOpenRow = (r) => r.is === "agent" || r.row.settled === undefined;
+var everyUnder = (node) => [node, ...node.children.flatMap(everyUnder)];
+var runsOthers = (node) => node.children.some((child) => child.state !== "ended" || runsOthers(child));
+var isCoordinator = (node) => runsOthers(node) || node.hasCoordinatorLabel === true && node.state !== "ended";
+var holdsUp = ({ ask }) => ask.kind !== "question" && ask.kind !== "task";
+function sessionSentence({ head, goal }) {
+  return head?.description || head?.title || goal || null;
+}
+function blockedAgentsOf(nodes, terminals, pageKey = null) {
+  const live = [...nodes.values()].filter((n) => n.state !== "ended");
+  const helperOf = (n, t) => n.delegates.find((d) => d.status !== "finished" && n.host === t.host && d.ref === t.ref);
+  const startedBy = (n) => n.sessionKey === pageKey ? null : {
+    sessionKey: n.sessionKey,
+    name: [sessionDisplayName(n.sessionName), scopedRowOrigin(n.host, null)].filter(Boolean).join(" · "),
+    from: { name: sessionShortName(n.sessionName, n.head), origin: scopedRowOrigin(n.host, null) }
+  };
+  const mark = TERMINAL_WAIT_MARK;
+  const listed = terminals.flatMap((t) => {
+    const own = t.sessionKey === null ? undefined : nodes.get(t.sessionKey);
+    if (!t.isBlocked || own?.asks.some(holdsUp))
+      return [];
+    const starter = live.find((n) => n.children.some((c) => c === own)) ?? live.find((n) => helperOf(n, t));
+    if (!starter && !(own && isCoordinator(own)))
+      return [];
+    const helper = starter && helperOf(starter, t);
+    const name = own ? sessionDisplayName(own.sessionName) : helper?.name;
+    const opens = own ?? starter;
+    if (name === undefined || !opens)
+      return [];
+    return [
+      {
+        id: `scoped-blocked ${t.address}`,
+        title: SESSION_CARD_COPY.waitsInTerminal(name),
+        mark,
+        startedBy: starter ? startedBy(starter) : null,
+        summary: helper?.summary ?? null,
+        opens: opens.sessionKey,
+        terminal: t.address,
+        ref: t.ref
+      }
+    ];
+  });
+  const unlisted = live.flatMap((n) => n.delegates.filter((d) => d.status === "blocked" && !terminals.some((t) => t.host === n.host && t.ref === d.ref)).map((d) => ({
+    id: `scoped-blocked ${n.sessionKey} ${d.ref ?? d.name}`,
+    title: SESSION_CARD_COPY.isBlocked(d.name),
+    mark,
+    startedBy: startedBy(n),
+    summary: d.summary,
+    opens: n.sessionKey,
+    terminal: null,
+    ref: d.ref ?? null
+  })));
+  return [...listed, ...unlisted];
+}
+function withPlacesHeld(kept, shown) {
+  const isShown = new Set(shown);
+  const held = [...shown];
+  kept.forEach(({ id }, n) => {
+    const before = kept[n - 1];
+    if (!isShown.has(id))
+      held.splice(before === undefined ? 0 : held.indexOf(before.id) + 1, 0, id);
+  });
+  return held;
+}
+var sessionOfAsk = (id) => /^(.*\bscoped:.*\/i)\d+$/.exec(id)?.[1] ?? null;
+function keepsShownOrder(order, { unreadSessions }, isOpening = false) {
+  const kept = isOpening ? [] : order;
+  const placeOf = new Map(kept.map(({ id }, place) => [id, place]));
+  const takenNow = new Set;
+  const lastLeftFirst = kept.flatMap(({ id, left }) => left === "taken" ? [] : [{ id, session: sessionOfAsk(id), at: left ?? Number.MAX_SAFE_INTEGER }]).sort((a, b) => b.at - a.at);
+  const inShownOrder = (items, idOf) => {
+    const isListed = new Set(items.map(idOf));
+    const places = new Map;
+    for (const id of isListed) {
+      const session = sessionOfAsk(id);
+      const isFree = (p) => !isListed.has(p.id) && !takenNow.has(p.id);
+      const isNewAsk = session !== null && !placeOf.has(id);
+      const freed = isNewAsk ? lastLeftFirst.find((p) => p.session === session && isFree(p)) : undefined;
+      if (freed)
+        takenNow.add(freed.id);
+      places.set(id, placeOf.get(freed?.id ?? id) ?? kept.length);
+    }
+    const at = (item) => places.get(idOf(item)) ?? kept.length;
+    return [...items].sort((a, b) => at(a) - at(b));
+  };
+  const isKept = unreadSessions === 0 || order.length > 0;
+  const orderWith = (shown) => {
+    if (!isKept)
+      return order;
+    const isShown = new Set(shown);
+    const leavesNow = 1 + kept.reduce((last, { left }) => typeof left === "number" ? Math.max(last, left) : last, 0);
+    return withPlacesHeld(kept, shown).map((id) => {
+      const was = kept[placeOf.get(id) ?? kept.length];
+      const left = isShown.has(id) ? null : takenNow.has(id) ? "taken" : was?.left ?? leavesNow;
+      return was?.left === left ? was : { id, left };
+    });
+  };
+  return { orderWith, inShownOrder };
+}
+
 // ../core/view/scoped-resume.ts
 var API_ERROR_STOPS = { id: "api-error-stops", title: "Stopped by an API error" };
 var isApiErrorStop = (row) => row.ask.kind === "stop" && row.ask.stopKind === "api-error";
@@ -7457,17 +7730,6 @@ function stopResumeLine(row) {
 
 // ../core/view/scoped-groups.ts
 var NEEDS_YOU_NOW = { id: "urgent", title: "Needs you now" };
-function scopedSubLineage(row, group) {
-  if (group?.direct || group?.sessionKey === row.sessionKey)
-    return [];
-  const parent = group?.sessionKey;
-  const index = parent ? row.lineageKeys?.indexOf(parent) ?? -1 : -1;
-  return [...row.lineage.slice(index + 1), row.sessionName].map((name) => sessionDisplayName(name));
-}
-function scopedRowSource(row, group) {
-  const parts = [...scopedSubLineage(row, group), scopedRowOrigin(row.host, row.shownAgent)].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : null;
-}
 function scopedGroupKey(row, scope, directLabel) {
   const fullNames = [...row.lineage, row.sessionName];
   const fullKeys = row.lineageKeys && row.lineageKeys.length === row.lineage.length ? [...row.lineageKeys, row.sessionKey] : null;
@@ -7637,349 +7899,6 @@ function groupScopedFindings(findings, scope) {
   });
 }
 
-// ../core/view/scoped-plan.ts
-var scopedAskId = (row) => `scoped:${row.key}`;
-var isScopedRowId = (id) => id.startsWith("scoped");
-var TERMINAL_WAIT_MARK = {
-  text: WAITS_ON_YOU_MARK.mark,
-  tone: WAITS_ON_YOU_MARK.tone,
-  isRunning: false
-};
-function scopedAskMark({ ask }) {
-  if (ask.kind === "stop")
-    return { text: "!", tone: "error", isRunning: false };
-  if (ask.kind === "permission" || ask.kind === "dialog")
-    return TERMINAL_WAIT_MARK;
-  if (ask.kind === "task")
-    return { text: TASK_MARK.mark, tone: TASK_MARK.tone, isRunning: false };
-  return { text: QUESTION_MARK.mark, tone: QUESTION_MARK.tone, isRunning: false };
-}
-function explainButtons(id, actions, feedback) {
-  if (!actions?.includes("explain"))
-    return [];
-  return [
-    {
-      is: "press",
-      press: { action: "explain", id },
-      label: feedback?.explained ? "Explain again" : "Explain",
-      emphasis: "quiet",
-      hotkey: ACTION_KEYS.explain ?? null,
-      pending: feedback?.isExplaining ?? false
-    }
-  ];
-}
-var ownRowOf = (view, id) => (view ? allRows(view) : []).find((row) => row.id === id && row.state.is === "open") ?? null;
-function stepButtons(own, lettersUsed) {
-  let letters = lettersUsed;
-  return (own?.actions ?? []).flatMap((action) => {
-    const { press, label, emphasis, kind, isOut, icon } = action;
-    if (press.action !== "step" && press.action !== "previews")
-      return [];
-    const hotkey = press.action === "step" ? CHOICE_KEYS[letters++] : action.hotkey;
-    return [
-      { is: "press", press, label, emphasis, hotkey: hotkey ?? null, pending: isOut, kind, ...icon ? { icon } : {} }
-    ];
-  });
-}
-function scopedAskButtons(row, canGoToSession, isAllShown = true, own = null) {
-  const { ask } = row;
-  const goToSession = canGoToSession ? [GO_TO_SESSION] : [];
-  if (ask.kind === "stop") {
-    const resume = ask.actions.includes("Resume") ? [{ is: "press", press: { action: "resume", id: "session" }, label: "Resume", emphasis: "primary", hotkey: "r" }] : [];
-    return [...resume, ...goToSession];
-  }
-  const options = scopedAskOptions(row);
-  const shown = shownOptions(options, isAllShown);
-  const isTask = ask.kind === "task";
-  const steps = stepButtons(own, isTask ? 0 : shown.length);
-  const lettersBeforeAnswers = isTask ? steps.length : 0;
-  const answers = shown.map((option, i) => {
-    const isRecommended = option === ask.rec;
-    return {
-      is: "press",
-      press: { action: "answer", id: ask.id, option },
-      label: actionLabel({ label: option, isPrimary: isRecommended }),
-      emphasis: isRecommended ? "primary" : "normal",
-      hotkey: CHOICE_KEYS[lettersBeforeAnswers + i] ?? null,
-      ...isRecommended ? { unmarkedLabel: option } : {}
-    };
-  });
-  if (ask.kind === "dialog" || ask.kind === "permission")
-    return canGoToSession ? goToSession : answers;
-  const isTaskWithoutOptions = options.length === 0 && isTask;
-  if (isTaskWithoutOptions)
-    answers.push({
-      is: "press",
-      press: { action: "done", id: ask.id },
-      label: "Done",
-      emphasis: "primary",
-      hotkey: ACTION_KEYS.done ?? null
-    });
-  const hasDirectAnswer = answers.length > 0;
-  const allOptions = shown.length < options.length ? [{ is: "all-options", label: ROW_COPY.allOptions(options.length), emphasis: "quiet", hotkey: null }] : [];
-  const isResults = scopedConnector(row, isAllShown) === "results";
-  const choices = [...isTask ? steps : [], ...answers, ...allOptions];
-  return [
-    ...isResults ? choices.map((b) => ({ ...b, isResult: true })) : choices,
-    ...isTask ? [] : steps,
-    { is: "reply", label: "Reply", emphasis: hasDirectAnswer ? "quiet" : "primary", hotkey: ACTION_KEYS.type ?? null },
-    ...explainButtons(ask.id, row.remoteActions, ask.feedback),
-    ...goToSession,
-    {
-      is: "press",
-      press: { action: "dismiss", id: ask.id },
-      label: "Dismiss",
-      emphasis: "quiet",
-      hotkey: ACTION_KEYS.dismiss ?? null
-    }
-  ];
-}
-function scopedConnector(row, isAllShown) {
-  const { kind } = row.ask;
-  return kind === "question" || kind === "task" ? connectorOf(kind, shownOptions(scopedAskOptions(row), isAllShown).length) : null;
-}
-function scopedAnswerTree(row, isAllShown) {
-  const options = shownOptions(scopedAskOptions(row), isAllShown);
-  if (scopedConnector(row, isAllShown) !== "answers")
-    return null;
-  const described = options.map((option) => answerDescriptionOf(row.ask, option));
-  return { notes: described.map(optionNote), answerRow: answerRowOf(described) };
-}
-var shownOptions = (options, isAllShown) => options.filter((_, n) => isAllShown || !isOptionFolded(n, options.length));
-function scopedAskOptions(row) {
-  const { options, rec } = row.ask;
-  return rec && options.includes(rec) ? [rec, ...options.filter((o) => o !== rec)] : [...options];
-}
-var GO_TO_SESSION = {
-  is: "go-to-session",
-  label: "Go to session",
-  emphasis: "normal",
-  hotkey: null
-};
-function scopedFindingButtons(row) {
-  const { id } = row.finding;
-  return [
-    {
-      is: "press",
-      press: { action: "address", id },
-      label: fixLabel(row.finding),
-      emphasis: "primary",
-      hotkey: ACTION_KEYS.address ?? null
-    },
-    { is: "reply", label: "Reply", emphasis: "quiet", hotkey: ACTION_KEYS.type ?? null },
-    ...explainButtons(id, row.remoteActions, row.finding.feedback),
-    {
-      is: "press",
-      press: { action: "dismiss", id },
-      label: "Dismiss",
-      emphasis: "quiet",
-      hotkey: ACTION_KEYS.dismiss ?? null
-    }
-  ];
-}
-function scopedPrButtons(row, hasPage) {
-  const { ref } = row.pr;
-  return [
-    ...hasPage ? [
-      {
-        is: "press",
-        press: { action: "pr-open", ref },
-        label: openPrLabel(ref),
-        emphasis: "normal",
-        hotkey: null
-      }
-    ] : [],
-    ...row.pr.isBranchOwner ? [] : [
-      {
-        is: "press",
-        press: { action: "pr-dismiss", ref },
-        label: "Dismiss",
-        emphasis: "quiet",
-        hotkey: null
-      }
-    ]
-  ];
-}
-
-// ../core/view/scoped-cards.ts
-var CARD_ROWS_MAX = 3;
-var SESSION_CARD_COPY = {
-  open: "Open",
-  moreForYou: (count) => `${count} more for you`,
-  working: "Working",
-  idle: "Idle",
-  waitsInTerminal: (name) => `${name} waits in its terminal`,
-  waitsInItsTerminal: "Waits in its terminal",
-  nextIn: (name) => `Next, in ${name}`,
-  isBlocked: (name) => `${name} is blocked`
-};
-var isOpenRow = (r) => r.is === "agent" || r.row.settled === undefined;
-var needsPerson = (card) => card.rows.length > 0 || card.moreCount > 0 || card.cards.some(needsPerson);
-var everyUnder = (node) => [node, ...node.children.flatMap(everyUnder)];
-var runsOthers = (node) => node.children.some((child) => child.state !== "ended" || runsOthers(child));
-var isCoordinator = (node) => runsOthers(node) || node.hasCoordinatorLabel === true && node.state !== "ended";
-var heldBy = (node) => [
-  node,
-  ...node.children.filter((child) => !isCoordinator(child)).flatMap(heldBy)
-];
-var coordinatorsUnder = (node) => node.children.flatMap((child) => isCoordinator(child) ? [child] : coordinatorsUnder(child));
-var holdsUp = ({ ask }) => ask.kind !== "question" && ask.kind !== "task";
-function sessionSentence({ head, goal }) {
-  return head?.description || head?.title || goal || null;
-}
-function blockedAgentsOf(nodes, terminals, pageKey = null) {
-  const live = [...nodes.values()].filter((n) => n.state !== "ended");
-  const helperOf = (n, t) => n.delegates.find((d) => d.status !== "finished" && n.host === t.host && d.ref === t.ref);
-  const startedBy = (n) => n.sessionKey === pageKey ? null : {
-    sessionKey: n.sessionKey,
-    name: [sessionDisplayName(n.sessionName), scopedRowOrigin(n.host, null)].filter(Boolean).join(" · "),
-    from: { name: sessionShortName(n.sessionName, n.head), origin: scopedRowOrigin(n.host, null) }
-  };
-  const mark = TERMINAL_WAIT_MARK;
-  const listed = terminals.flatMap((t) => {
-    const own = t.sessionKey === null ? undefined : nodes.get(t.sessionKey);
-    if (!t.isBlocked || own?.asks.some(holdsUp))
-      return [];
-    const starter = live.find((n) => n.children.some((c) => c === own)) ?? live.find((n) => helperOf(n, t));
-    if (!starter && !(own && isCoordinator(own)))
-      return [];
-    const helper = starter && helperOf(starter, t);
-    const name = own ? sessionDisplayName(own.sessionName) : helper?.name;
-    const opens = own ?? starter;
-    if (name === undefined || !opens)
-      return [];
-    return [
-      {
-        id: `scoped-blocked ${t.address}`,
-        title: SESSION_CARD_COPY.waitsInTerminal(name),
-        mark,
-        startedBy: starter ? startedBy(starter) : null,
-        summary: helper?.summary ?? null,
-        opens: opens.sessionKey,
-        terminal: t.address,
-        ref: t.ref
-      }
-    ];
-  });
-  const unlisted = live.flatMap((n) => n.delegates.filter((d) => d.status === "blocked" && !terminals.some((t) => t.host === n.host && t.ref === d.ref)).map((d) => ({
-    id: `scoped-blocked ${n.sessionKey} ${d.ref ?? d.name}`,
-    title: SESSION_CARD_COPY.isBlocked(d.name),
-    mark,
-    startedBy: startedBy(n),
-    summary: d.summary,
-    opens: n.sessionKey,
-    terminal: null,
-    ref: d.ref ?? null
-  })));
-  return [...listed, ...unlisted];
-}
-function originOf({ host, orphanedUnder }) {
-  const lostParent = orphanedUnder && `Parent ${sessionDisplayName(orphanedUnder.name)} (${orphanedUnder.reason})`;
-  return [scopedRowOrigin(host, null), lostParent].filter(Boolean).join(" · ") || null;
-}
-var byName = (a, b) => sessionDisplayName(a.sessionName).localeCompare(sessionDisplayName(b.sessionName)) || a.sessionKey.localeCompare(b.sessionKey);
-function unreadNoteOf(nodes, unreadable) {
-  if (nodes.some((n) => n.state === "unreachable"))
-    return "unreachable";
-  if (nodes.some((n) => unreadable.has(n.sessionKey)))
-    return "can't be read";
-  return nodes.some((n) => n.isUnread) ? "reading" : null;
-}
-var compareRows = (own) => {
-  const compareAsks = compareAsksOwnFirst(own);
-  const rankOf = (r) => r.is === "agent" ? 0 : holdsUp(r.row) ? 1 : 2;
-  return (a, b) => rankOf(a) - rankOf(b) || (a.is === "ask" && b.is === "ask" ? compareAsks(a.row, b.row) : 0);
-};
-function withPlacesHeld(kept, shown) {
-  const isShown = new Set(shown);
-  const held = [...shown];
-  kept.forEach(({ id }, n) => {
-    const before = kept[n - 1];
-    if (!isShown.has(id))
-      held.splice(before === undefined ? 0 : held.indexOf(before.id) + 1, 0, id);
-  });
-  return held;
-}
-var sessionOfAsk = (id) => /^(.*\bscoped:.*\/i)\d+$/.exec(id)?.[1] ?? null;
-function keepsShownOrder(order, { unreadSessions }, isOpening = false) {
-  const kept = isOpening ? [] : order;
-  const placeOf = new Map(kept.map(({ id }, place) => [id, place]));
-  const takenNow = new Set;
-  const lastLeftFirst = kept.flatMap(({ id, left }) => left === "taken" ? [] : [{ id, session: sessionOfAsk(id), at: left ?? Number.MAX_SAFE_INTEGER }]).sort((a, b) => b.at - a.at);
-  const inShownOrder = (items, idOf) => {
-    const isListed = new Set(items.map(idOf));
-    const places = new Map;
-    for (const id of isListed) {
-      const session = sessionOfAsk(id);
-      const isFree = (p) => !isListed.has(p.id) && !takenNow.has(p.id);
-      const isNewAsk = session !== null && !placeOf.has(id);
-      const freed = isNewAsk ? lastLeftFirst.find((p) => p.session === session && isFree(p)) : undefined;
-      if (freed)
-        takenNow.add(freed.id);
-      places.set(id, placeOf.get(freed?.id ?? id) ?? kept.length);
-    }
-    const at = (item) => places.get(idOf(item)) ?? kept.length;
-    return [...items].sort((a, b) => at(a) - at(b));
-  };
-  const isKept = unreadSessions === 0 || order.length > 0;
-  const orderWith = (shown) => {
-    if (!isKept)
-      return order;
-    const isShown = new Set(shown);
-    const leavesNow = 1 + kept.reduce((last, { left }) => typeof left === "number" ? Math.max(last, left) : last, 0);
-    return withPlacesHeld(kept, shown).map((id) => {
-      const was = kept[placeOf.get(id) ?? kept.length];
-      const left = isShown.has(id) ? null : takenNow.has(id) ? "taken" : was?.left ?? leavesNow;
-      return was?.left === left ? was : { id, left };
-    });
-  };
-  return { orderWith, inShownOrder };
-}
-function sessionsPage(view, order, alwaysShown = new Set, isOpening = false) {
-  const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening);
-  const unreadable = new Set(view.degradedSources.flatMap((d) => d.affectedSessionKeys));
-  const nodes = new Map(view.status.nodes.flatMap(everyUnder).map((n) => [n.sessionKey, n]));
-  const blockedAgents = blockedAgentsOf(nodes, view.terminals);
-  const holders = new Set(blockedAgents.map((a) => a.opens));
-  const isWaiting = (node) => everyUnder(node).some((n) => n.asks.length > 0 || holders.has(n.sessionKey));
-  const settledOf = (n) => view.settled.asks.filter((r) => r.sessionKey === n.sessionKey);
-  const hasSettled = (node) => everyUnder(node).some((n) => settledOf(n).length > 0);
-  const groups = new Map([...nodes.values()].map((n) => [n, (isWaiting(n) ? 0 : 2) + (isCoordinator(n) ? 0 : 1)]));
-  const groupOf = (n) => groups.get(n) ?? groups.size;
-  const byNeed = (a, b) => groupOf(a) - groupOf(b) || byName(a, b);
-  const listedRows = new Map;
-  const listedIn = (cards) => cards.flatMap((c) => [c.sessionKey, ...(listedRows.get(c.sessionKey) ?? []).map((r) => r.id), ...listedIn(c.cards)]);
-  const cardsOf = (nodes) => inShownOrder([...nodes].sort(byNeed), (n) => n.sessionKey).map(cardOf);
-  const cardOf = (node) => {
-    const held = isCoordinator(node) ? heldBy(node) : everyUnder(node);
-    const heldKeys = new Set(held.map((n) => n.sessionKey));
-    const listed = [
-      ...blockedAgents.filter((a) => heldKeys.has(a.opens)).map((agent) => ({ is: "agent", id: agent.id, agent })),
-      ...held.flatMap((n) => [...n.asks, ...settledOf(n)]).map((row) => ({ is: "ask", id: scopedAskId(row), row }))
-    ];
-    const sorted = inShownOrder(listed.sort(compareRows(node.sessionKey)), (r) => r.id);
-    listedRows.set(node.sessionKey, sorted);
-    const rows = sorted.filter((r, i) => i < CARD_ROWS_MAX || !isOpenRow(r) || alwaysShown.has(r.id));
-    return {
-      kind: isCoordinator(node) ? "coordinator" : "session",
-      sessionKey: node.sessionKey,
-      name: sessionDisplayName(node.sessionName),
-      origin: originOf(node),
-      sentence: sessionSentence(node),
-      isWorking: node.isWorking,
-      unread: unreadNoteOf(held, unreadable),
-      rows,
-      moreCount: sorted.length - rows.length,
-      cards: cardsOf(coordinatorsUnder(node))
-    };
-  };
-  const hasCard = (n) => isCoordinator(n) || isWaiting(n) || hasSettled(n);
-  const { active, quiet } = partitionStatusNodes(view.status.nodes.filter((n) => !hasCard(n)));
-  const shown = view.status.nodes.filter(hasCard);
-  const cards = cardsOf([...shown, ...active]);
-  return { cards, quiet, order: orderWith(listedIn(cards)) };
-}
-
 // ../core/view/scoped-status.ts
 function sessionMark(node) {
   if (node.state === "stopped" || node.state === "unreachable")
@@ -8144,32 +8063,40 @@ function helperNames(helpers, sessions) {
 }
 
 // ../core/view/steps-team.ts
-function helperBySession(helpers, sessions) {
-  const ownHelper = new Map([...helpers].map(([id, key]) => [key, id]));
-  const pairsOf = (s, above) => {
-    const id = ownHelper.get(s.sessionKey) ?? above;
-    return [
-      ...id === null ? [] : [[s.sessionKey, id]],
-      ...s.under.flatMap((u) => pairsOf(u, id))
-    ];
+function helperBySession(helpers, host, terminals, sessions, underOf) {
+  const refsOf = (s) => terminals.filter((t) => t.host === host && t.sessionKey === s.sessionKey).map((t) => t.ref);
+  const refsRightUnder = new Set(sessions.flatMap(refsOf));
+  const pairsOf = (s, above, isRightUnder) => {
+    const refs = refsOf(s).filter((ref) => isRightUnder || !refsRightUnder.has(ref));
+    const helper = helpers.find((h) => h.ref && refs.includes(h.ref)) ?? above;
+    const own = helper ? [[s.sessionKey, helper]] : [];
+    return [...own, ...underOf(s).flatMap((u) => pairsOf(u, helper, false))];
   };
-  return new Map(sessions.flatMap((s) => pairsOf(s, null)));
+  return new Map(sessions.flatMap((s) => pairsOf(s, undefined, true)));
 }
-function isAboutWorkOf(c, row) {
-  const isHeldUpNow = holdsUp(row) && c.endedAt === null;
-  const workStartedAt = Math.max(c.startedAt, c.movedAt ?? -Infinity);
-  const isWithinRun = row.ask.at >= workStartedAt && (c.endedAt === null || row.ask.at <= c.endedAt);
+function helperOfAgent({ ref, opens }, isOwn, running, bySession) {
+  const own = isOwn && ref !== null ? running.find((h) => h.ref === ref) : undefined;
+  return own ?? (opens === null ? undefined : bySession.get(opens));
+}
+var workTimesOf = (c) => ({
+  since: Math.max(c.startedAt, c.movedAt ?? -Infinity),
+  endedAt: c.endedAt
+});
+function isAboutWork({ since, endedAt }, row) {
+  const isHeldUpNow = holdsUp(row) && endedAt === null;
+  const isWithinRun = row.ask.at >= since && (endedAt === null || row.ask.at <= endedAt);
   return isHeldUpNow || isWithinRun;
 }
 function teamOf(page, children, host, terminals, isMissingSome) {
   const { sessions } = page;
   const helpers = helperSessions(children, host, terminals);
-  const helperOf = helperBySession(helpers, sessions);
+  const delegates = children.filter((c) => c.kind === "delegate");
+  const helperOf = helperBySession(delegates, host, terminals, sessions, (s) => s.under);
   const all = sessions.flatMap(everyRunSession);
   const nameOf = new Map(all.map((s) => [s.sessionKey, s.name]));
   const helperFor = (row) => {
-    const helper = children.find((c) => c.id === helperOf.get(row.sessionKey));
-    return helper && isAboutWorkOf(helper, row) ? helper.id : null;
+    const helper = helperOf.get(row.sessionKey);
+    return helper && isAboutWork(workTimesOf(helper), row) ? helper.id : null;
   };
   const askNeed = (row) => {
     const { mark, tone, kind } = {
@@ -8188,16 +8115,14 @@ function teamOf(page, children, host, terminals, isMissingSome) {
     };
   };
   const agentNeed = (a) => {
-    const isOwnHelper = a.startedBy === null;
-    const own = isOwnHelper ? children.find((c) => c.endedAt === null && c.ref === a.ref) : undefined;
-    const bySession = a.opens === null ? undefined : helperOf.get(a.opens);
+    const running = children.filter((c) => c.endedAt === null);
     return {
       mark: a.mark.text,
       tone: a.mark.tone,
       text: a.title,
       ask: { id: a.id, kind: "other" },
       from: a.startedBy?.name ?? null,
-      childId: own?.id ?? bySession ?? null,
+      childId: helperOfAgent(a, a.startedBy === null, running, helperOf)?.id ?? null,
       isHolding: true
     };
   };
@@ -8281,7 +8206,7 @@ function stepRow(row, m, waits, work, awaySince) {
   const waiting = children.filter((c) => isBlockedAlone(c, needs) && isChildRunning(c, now));
   const waitingWork = waitingWorkOf(m, work);
   const namedLikeStep = waitingWork.find((x) => isNamedLikeStep(m, x));
-  const isAgentOnIt = row.mark === SUBJECT_MARKS.working.mark;
+  const isAgentOnIt = isMilestoneRunning(row);
   const isPersonNeeded = waiting.length > 0 || needs.some((n) => n.tone === "needsYou");
   const needTone = isPersonNeeded ? "needsYou" : needs.length > 0 ? "tasks" : null;
   const ownTone = row.tone === "needsYou" || row.tone === "tasks" ? row.tone : null;
@@ -9916,7 +9841,8 @@ var commandLine = (command) => ({
 });
 var isOpenRow2 = (r) => r.isSelected && !r.isCollapsed;
 var isSelectableRow = (b) => b.kind === "row" && b.isSelectable;
-var isKeyStop = (b) => b.kind === "card" || isSelectableRow(b);
+var isPressableWork = (b) => b.kind === "work" && (b.opens !== null || b.toggle !== null);
+var isKeyStop = (b) => isPressableWork(b) || isSelectableRow(b);
 var selectedIn = (blocks) => blocks.find((b) => ("isSelected" in b) && b.isSelected)?.id ?? null;
 var isSettledRow = (b) => b?.kind === "row" && b.settled !== null;
 function emptyBlock(tab, empty, parts = null, isAtTop = false) {
@@ -10108,13 +10034,13 @@ function drawOuts(blocks, outs, lines) {
 }
 
 // src/fold-all.ts
-var SCOPED_FOLD_IDS = ["all-prs", "all-finds", SCOPED_QUIET_FOLD_ID];
-function isScopedFold(id) {
-  return SCOPED_FOLD_IDS.includes(id);
+var foldOf = (does) => does?.is === "view" && ("toggleFold" in does.change) ? does.change.toggleFold : null;
+function foldIn(b) {
+  if (b.kind === "fold")
+    return foldOf({ is: "view", change: b.change });
+  return b.kind === "goal" || b.kind === "work" ? foldOf(b.toggle?.does) : null;
 }
-function scopedFoldsIn(blocks) {
-  return blocks.flatMap((b) => isScopedFold(b.id) ? [b.id] : []);
-}
+var scopedFoldsIn = (blocks) => blocks.map(foldIn).filter((id) => id !== null);
 function scopedFoldAll(open, drawn, isOpening) {
   const opening = isFoldAllOpening(drawn.some((id) => open.has(id)), isOpening);
   for (const id of drawn) {
@@ -10125,11 +10051,8 @@ function scopedFoldAll(open, drawn, isOpening) {
   }
 }
 function foldClickOpens(does, ui) {
-  if (does.is !== "view")
-    return null;
-  if ("toggleFold" in does.change)
-    return !ui.statusUnfolded.includes(does.change.toggleFold);
-  return null;
+  const id = foldOf(does);
+  return id === null ? null : !ui.statusUnfolded.includes(id);
 }
 
 // src/controller.ts
@@ -10722,11 +10645,6 @@ var resultsLine = (buttons) => ({
 });
 var sideBySideOf = (answers, answerRow) => answerRow ? { sideBySide: { optionIds: answers.map((a) => a.buttonId), recLine: answerRow.recLine } } : {};
 
-// ../core/view/field-buttons.ts
-var FIELD_ORDER = ["leave", "submit"];
-var FIELD_EMPHASIS = { leave: "normal", submit: "primary" };
-var inFieldOrder = (buttons) => FIELD_ORDER.map((role) => buttons[role]);
-
 // ../core/view/scoped-from.ts
 var FROM = "From";
 function rowFrom(row, { group, localHost } = {}) {
@@ -10940,6 +10858,54 @@ function rowPreconditions(rowId, rowVersion, entry) {
   const version = rowVersion ?? entry?.view?.drawnVersions.rows[rowId];
   return version ? [{ kind: "row-version", row: rowId, version }] : [];
 }
+
+// src/draw-blocked-agent.ts
+function blockedAgentBlock(agent, holderKey, under, o) {
+  const { id, startedBy } = agent;
+  const sessionKey = agent.opens ?? holderKey;
+  const isSelected = id === o.ui.selectedKey;
+  const isCollapsed = o.ui.collapsedRows.has(id);
+  const isOpen = isSelected && !isCollapsed;
+  const terminal = agent.terminal ?? (sessionKey === null ? null : o.lookup(sessionKey)?.terminal);
+  const buttonId = `${id} session`;
+  if (isOpen && terminal && sessionKey !== null)
+    o.actions.set(buttonId, {
+      id: buttonId,
+      sessionKey,
+      label: GO_THERE,
+      preconditions: [],
+      focusTerminal: terminal
+    });
+  const starter = startedBy === null || startedBy.sessionKey === holderKey ? null : startedBy;
+  return {
+    kind: "row",
+    id,
+    depth: 0,
+    tree: [],
+    mark: agent.mark,
+    title: agent.title,
+    age: null,
+    ...under === null ? {} : { source: under, isPlainSource: true },
+    ...agent.opens === null ? {} : { opens: agent.opens },
+    feedback: null,
+    settled: null,
+    isDim: false,
+    isSelectable: true,
+    isSelected,
+    ...isCollapsed ? { isCollapsed: true } : {},
+    body: [
+      ...isOpen && agent.summary ? [{ part: "context", text: agent.summary, tone: "muted" }] : [],
+      ...starter && isOpen ? fromLines(starter.from) : []
+    ],
+    buttons: isOpen && terminal ? [button(buttonId, GO_THERE, "normal", { is: "focusTerminal" })] : [],
+    field: null
+  };
+}
+
+// ../core/view/field-buttons.ts
+var FIELD_ORDER = ["leave", "submit"];
+var FIELD_EMPHASIS = { leave: "normal", submit: "primary" };
+var inFieldOrder = (buttons) => FIELD_ORDER.map((role) => buttons[role]);
 
 // src/draw-scoped-ask.ts
 function scopedFieldOf(rowId, isDiscard) {
@@ -11289,152 +11255,6 @@ function askGroupBlocks(groups, o, {
   return { blocks: drawn.flatMap((d) => d.blocks), resumeAll: drawn.find((d) => d.resume !== undefined)?.resume };
 }
 
-// src/draw-cards.ts
-var headerIdOf = ({ kind, sessionKey }) => `${kind === "coordinator" ? "card" : "scoped-node"} ${sessionKey}`;
-var underwayIdOf = (card) => `underway ${headerIdOf(card)}`;
-var cardStopIds = (cards) => cards.flatMap((c) => [headerIdOf(c), ...c.rows.filter(isOpenRow).map((r) => r.id), ...cardStopIds(c.cards)]);
-var firstCardRowId = (cards) => cards.flatMap((c) => [c.rows.find(isOpenRow)?.id ?? firstCardRowId(c.cards)]).find((id) => id !== null) ?? null;
-function blockedAgentBlock(agent, holderKey, place, o) {
-  const { id, startedBy } = agent;
-  const sessionKey = agent.opens ?? holderKey;
-  const isSelected = id === o.ui.selectedKey;
-  const isCollapsed = o.ui.collapsedRows.has(id);
-  const isOpen = isSelected && !isCollapsed;
-  const terminal = agent.terminal ?? (sessionKey === null ? null : o.lookup(sessionKey)?.terminal);
-  const buttonId = `${id} session`;
-  if (isOpen && terminal && sessionKey !== null)
-    o.actions.set(buttonId, {
-      id: buttonId,
-      sessionKey,
-      label: GO_THERE,
-      preconditions: [],
-      focusTerminal: terminal
-    });
-  const starter = startedBy === null || startedBy.sessionKey === holderKey ? null : startedBy;
-  const from = starter && isOpen && place === null ? fromLines(starter.from) : [];
-  return {
-    kind: "row",
-    id,
-    depth: place?.depth ?? 0,
-    tree: place?.tree ?? [],
-    mark: agent.mark,
-    title: agent.title,
-    age: null,
-    ...starter && place ? { source: starter.name } : {},
-    ...agent.opens === null ? {} : { opens: agent.opens },
-    feedback: null,
-    settled: null,
-    isDim: false,
-    isSelectable: true,
-    isSelected,
-    ...isCollapsed ? { isCollapsed: true } : {},
-    body: [
-      ...isOpen && agent.summary ? [{ part: "context", text: agent.summary, tone: "muted" }] : [],
-      ...from
-    ],
-    buttons: isOpen && terminal ? [button(buttonId, GO_THERE, "normal", { is: "focusTerminal" })] : [],
-    field: null
-  };
-}
-function rowBlock(r, card, place, o) {
-  if (r.is === "agent")
-    return blockedAgentBlock(r.agent, card.sessionKey, place, o);
-  const { row } = r;
-  const entry = o.lookup(row.sessionKey);
-  const isOwn = row.sessionKey === card.sessionKey;
-  const source = scopedRowSource({ ...row, shownAgent: null }, { id: card.sessionKey, title: card.name, sessionKey: card.sessionKey });
-  const { depth, tree } = place;
-  if (row.settled)
-    return scopedSettledBlock(row, row.settled, o, { depth, tree, ...source ? { source } : {} });
-  addReplyTarget(o.replyTargets, row, entry);
-  return askRowBlock(row, {
-    ui: o.ui,
-    isSelected: r.id === o.ui.selectedKey,
-    actions: o.actions,
-    entry,
-    opens: row.sessionKey,
-    age: o.clock.ageOf(row.ask.at),
-    card: { source, isOwn },
-    context: isOwn ? null : row.goal,
-    depth,
-    tree
-  });
-}
-var goThereButton = (card, o) => {
-  const { sessionKey } = card;
-  const terminal = o.lookup(sessionKey)?.terminal;
-  if (!terminal || sessionKey === o.ui.followedKey)
-    return null;
-  const id = `${headerIdOf(card)} go`;
-  o.actions.set(id, { id, sessionKey, label: GO_THERE, preconditions: [], focusTerminal: terminal });
-  return button(id, GO_THERE, "quiet", { is: "focusTerminal" });
-};
-var underwayBlock = (card, { depth, tree }, o) => ({
-  kind: "underway",
-  id: underwayIdOf(card),
-  depth,
-  tree,
-  isWorking: card.isWorking,
-  text: card.sentence ?? (card.isWorking ? SESSION_CARD_COPY.working : SESSION_CARD_COPY.idle),
-  goThere: goThereButton(card, o)
-});
-var moreBlock = (card, { depth, tree }) => ({
-  kind: "cardMore",
-  id: `more ${headerIdOf(card)}`,
-  opens: card.sessionKey,
-  header: headerIdOf(card),
-  depth,
-  tree,
-  text: SESSION_CARD_COPY.moreForYou(card.moreCount)
-});
-var itemsOf = (card, isOneLine, o) => [
-  ...isOneLine ? [] : [(place) => [underwayBlock(card, place, o)]],
-  ...card.rows.map((r) => (place) => [rowBlock(r, card, place, o)]),
-  ...card.moreCount > 0 ? [(place) => [moreBlock(card, place)]] : [],
-  ...card.cards.map((c) => (place) => insideBlocks(c, place, o))
-];
-var nameBlock = (card, { depth, tree }, form, o) => ({
-  kind: "card",
-  id: headerIdOf(card),
-  opens: card.sessionKey,
-  depth,
-  tree,
-  name: card.name,
-  origin: card.origin,
-  sentence: form.isOneLine ? card.sentence : null,
-  note: card.unread,
-  isSelected: headerIdOf(card) === o.ui.selectedKey,
-  ...form
-});
-function insideBlocks(card, place, o) {
-  const { depth, past } = place;
-  const isOneLine = !needsPerson(card);
-  const items = itemsOf(card, isOneLine, o);
-  return [
-    nameBlock(card, place, { isInside: true, isOneLine }, o),
-    ...items.flatMap((blocksAt, i) => {
-      const isLast = i === items.length - 1;
-      return blocksAt({
-        depth: depth + 1,
-        tree: [...past, { depth, is: isLast ? "last" : "mid" }],
-        past: isLast ? past : [...past, { depth, is: "past" }]
-      });
-    })
-  ];
-}
-var TOP = { depth: 0, tree: [], past: [] };
-function sessionsPageBlocks(cards, o) {
-  return cards.flatMap((card) => {
-    const held = itemsOf(card, false, o).flatMap((blocksAt) => blocksAt(TOP));
-    const end = { kind: "cardEnd", id: `end ${headerIdOf(card)}` };
-    const cardId = underwayIdOf(card);
-    return [
-      nameBlock(card, TOP, { isInside: false, isOneLine: false }, o),
-      ...[...held, end].map((b) => ({ ...b, cardId }))
-    ];
-  });
-}
-
 // src/draw-scoped-rows.ts
 function findingRowBlock(row, { ui, actions, replyTargets, lookup, clock }, isSelected, group) {
   if (row.settled)
@@ -11489,6 +11309,7 @@ function findingRowBlock(row, { ui, actions, replyTargets, lookup, clock }, isSe
     field: isTyping ? scopedFieldOf(blockId, hasDraft) : null
   };
 }
+var prFeedbackOf = (row, lookup, pressErrors, local) => rowFeedbackOf(`scoped:${row.key}`, `pr:${row.pr.ref}`, lookup(row.owningSessionKey), pressErrors, local);
 function prRowBlock(row, { ui, actions, lookup }, unlisted) {
   const blockId = `scoped:${row.key}`;
   const rowId = `pr:${row.pr.ref}`;
@@ -11517,7 +11338,7 @@ function prRowBlock(row, { ui, actions, lookup }, unlisted) {
       prNumber: row.pr.number,
       local
     }),
-    feedback: rowFeedbackOf(blockId, rowId, entry, ui.pressErrors, local)
+    feedback: prFeedbackOf(row, lookup, ui.pressErrors, local)
   };
 }
 
@@ -11569,7 +11390,7 @@ function emptyTabBlock(view, tab, now) {
   return emptyBlock(tab, empty);
 }
 function drawScopedStatus(view, showQuietStatus, asks) {
-  const rows = asks.section ? scopedTreeRows(asks.section, false) : scopedStatusRows(view, showQuietStatus);
+  const rows = scopedStatusRows(view, showQuietStatus);
   return rows.map((row) => {
     if (row.kind === "quiet") {
       return {
@@ -11642,7 +11463,6 @@ function drawScopedStatus(view, showQuietStatus, asks) {
       stall: node.state === "unreachable" ? { text: "unreachable", tone: "muted" } : node.isUnread ? { text: "reading", tone: "muted" } : null,
       under,
       buttons: [],
-      ...asks.section ? { opens: node.sessionKey } : {},
       ...tree.length > 0 ? { tree } : {}
     };
   });
@@ -12628,7 +12448,7 @@ function rowAge(row, now) {
   const at = rowAgeAt(row.feedback, row.at);
   return at === null ? null : shortAgo(now - at);
 }
-function rowBlock2(row, ui, selected, screen) {
+function rowBlock(row, ui, selected, screen) {
   const { state, feedback: f } = row;
   const isAllShown = ui.optionsShown.includes(row.id);
   const isCollapsed = screen.view.collapsed.includes(row.id);
@@ -12672,7 +12492,7 @@ function groupBlocks(g, ui, selected, screen) {
   const runRows = screen.under?.groups[g.kind] ?? [];
   return [
     groupHeading(g, waitingCount(g.rows) + openCount(runRows)),
-    ...g.rows.map((r) => rowBlock2(r, ui, selected, screen)),
+    ...g.rows.map((r) => rowBlock(r, ui, selected, screen)),
     ...runRows
   ];
 }
@@ -13187,11 +13007,13 @@ var TEXT = 13;
 var LINE_HEIGHT = LINE_PT;
 var LINE = `${LINE_HEIGHT}px`;
 var HEAD_TEXT = 15;
-var HEAD_LINE = "24px";
+var HEAD_LINE_PT = 24;
+var HEAD_LINE = `${HEAD_LINE_PT}px`;
 var INSIDE_GAP = INSIDE_GAP_PT;
 var LIST_GAP = LIST_GAP_PT;
 var CHILD_GAP = CHILD_GAP_PT;
 var ITEM_GAP = ITEM_GAP_PT;
+var GOAL_GAP = GOAL_GAP_PT;
 var HEAD_GAP = HEAD_GAP_PT;
 var LIST_MARGIN = LIST_MARGIN_PT;
 var CONTROL_GAP = CONTROL_GAP_PT;
@@ -13205,7 +13027,6 @@ var BUTTON_PAD_X = BUTTON_PAD_X_PT;
 var BUTTON_LABEL_X = BUTTON_BORDER_PT + BUTTON_PAD_X;
 var TEXT_PILL_PAD_X = TEXT_PILL_PAD_X_PT;
 var FILL_INSET = FILL_INSET_PT;
-var CARD_EDGE = FILL_INSET_PT + CARD_PAD_X_PT;
 var FILL_RADIUS = FILL_RADIUS_PT;
 var END_SPACE = SCROLL_FADE_PT.bottom;
 var MARK_W = MARK_PT;
@@ -13222,14 +13043,13 @@ var HELP_COLUMN = HELP_KEY_W + CONTROL_GAP;
 var helpWordKey = (id) => `help word ${id}`;
 var HELP_ICON = 14;
 var HELP_ICON_TEXT = 10;
-var SEP = " · ";
-var paneFit = (reported, zoom, edge = EDGE) => {
+var paneFit = (reported, zoom) => {
   const width = reported.paneWidth / zoom;
   return {
     isNarrow: width < NARROW_PANE,
     listRoom: reported.listHeight === null ? null : Math.max(0, reported.listHeight / zoom - EDGE - END_SPACE),
-    rowTextRoom: Math.max(0, width - MARK_W - 2 * edge),
-    edge,
+    rowTextRoom: Math.max(0, width - MARK_W - 2 * EDGE),
+    edge: EDGE,
     step: statusStep(width),
     tabRowRoom: Math.max(0, width - 2 * FILL_INSET)
   };
@@ -14125,8 +13945,8 @@ import { div as div13 } from "gpui-kit";
 import { v_flex as v_flex5 } from "gpui-base";
 
 // src/block-swap.ts
-var isParted = (b) => b.kind === "status" || b.kind === "since" || b.kind === "card" || b.kind === "underway" || b.kind === "heading" && b.isLabel;
-var STATUS_PARTS = ["mark", "name", "note", "owner", "under", "was", "buttons"];
+var isParted = (b) => b.kind === "status" || b.kind === "since" || b.kind === "project" || b.kind === "goal" || b.kind === "work" || b.kind === "heading" && b.isLabel;
+var STATUS_PARTS = ["mark", "name", "owner", "under", "was", "buttons"];
 var markKeyOf = (mark) => mark ? `${mark.text} ${mark.tone}` : "";
 var labelsOf2 = (buttons) => buttons.map((b) => b.label).join(`
 `);
@@ -14142,20 +13962,12 @@ function partTextsOf(s) {
       ].join(`
 `)
     };
-  if (s.kind === "underway")
-    return {
-      mark: `${s.isWorking}`,
-      name: `${s.isWorking} ${s.text}`,
-      buttons: labelsOf2(s.goThere ? [s.goThere] : [])
-    };
-  if (s.kind === "card")
-    return {
-      name: `${s.name} ${s.isOneLine ? "line" : s.isInside ? "inside" : ""}`,
-      note: s.note ?? "",
-      under: `${s.origin ?? ""}
-${s.sentence ?? ""}
-${s.isOneLine ? `one line after ${s.note ?? ""}` : ""}`
-    };
+  if (s.kind === "project")
+    return { name: s.name, owner: s.owner ?? "" };
+  if (s.kind === "goal")
+    return { name: s.text, owner: s.origin ?? "" };
+  if (s.kind === "work")
+    return { mark: `${s.isWorking}`, name: s.name ?? "", owner: s.aside ?? "", under: s.text };
   return {
     mark: markKeyOf(s.mark),
     name: `${s.name} ${s.nameTone ?? ""}`,
@@ -14222,27 +14034,25 @@ function stepBlockSwap(last, was, b, now, isStartable, isAfterInput, height) {
 var waitsForBoxRest = (live, was, b, isShown, isInput) => live === null && was !== undefined && isShown && !isInput && partsOf(was, b)?.length !== 0;
 function withPartsOf(b, from, parts) {
   const held = (part) => parts.includes(part);
-  if (b.kind === "card" || from.kind === "card") {
-    if (b.kind !== "card" || from.kind !== "card")
+  if (b.kind === "project" || from.kind === "project") {
+    if (b.kind !== "project" || from.kind !== "project")
       return from;
-    return {
-      ...b,
-      name: held("name") ? from.name : b.name,
-      isInside: held("name") ? from.isInside : b.isInside,
-      note: held("note") ? from.note : b.note,
-      origin: held("under") ? from.origin : b.origin,
-      sentence: held("under") ? from.sentence : b.sentence,
-      isOneLine: held("under") ? from.isOneLine : b.isOneLine
-    };
+    return { ...b, name: held("name") ? from.name : b.name, owner: held("owner") ? from.owner : b.owner };
   }
-  if (b.kind === "underway" || from.kind === "underway") {
-    if (b.kind !== "underway" || from.kind !== "underway")
+  if (b.kind === "goal" || from.kind === "goal") {
+    if (b.kind !== "goal" || from.kind !== "goal")
+      return from;
+    return { ...b, text: held("name") ? from.text : b.text, origin: held("owner") ? from.origin : b.origin };
+  }
+  if (b.kind === "work" || from.kind === "work") {
+    if (b.kind !== "work" || from.kind !== "work")
       return from;
     return {
       ...b,
       isWorking: held("mark") ? from.isWorking : b.isWorking,
-      text: held("name") ? from.text : b.text,
-      goThere: held("buttons") ? from.goThere : b.goThere
+      name: held("name") ? from.name : b.name,
+      aside: held("owner") ? from.aside : b.aside,
+      text: held("under") ? from.text : b.text
     };
   }
   if (b.kind === "since" || from.kind === "since") {
@@ -14357,56 +14167,15 @@ function messageNextAt(state, now) {
 }
 
 // src/paint-chrome.ts
-import { Background, PathBuilder as PathBuilder2, div as div8 } from "gpui-kit";
+import { Background, PathBuilder as PathBuilder2, div as div7 } from "gpui-kit";
 import { h_flex as h_flex5, v_flex as v_flex3 } from "gpui-base";
 
-// src/paint-frame.ts
-import { div } from "gpui-kit";
-var FILL_SHARE = 0.03;
-var surfaceOf = (t) => mixInto(t.foreground, t.background, FILL_SHARE);
-var sinceSurfaceEl = (id, p) => div().id(id).absolute().inset_0().rounded(FILL_RADIUS).bg(surfaceOf(p.t));
-var isCardStart = (b) => b.cardId === b.id;
-var isOnCards = (p) => p.edge === CARD_EDGE;
-var CARD_HOVER_SHARE = 0.5;
-var hoverOf = ({ t, edge }) => isOnCards({ edge }) ? tint(flatten(t.selected, t.background), CARD_HOVER_SHARE) : t.hover;
-function fillOf(b, p) {
-  if (!isOnCards(p))
-    return { left: FILL_INSET, right: FILL_INSET, top: 0, radius: FILL_RADIUS };
-  const inset = FILL_INSET + CARD_BORDER_PT;
-  return {
-    left: inset,
-    right: inset,
-    top: isCardStart(b) ? CARD_BORDER_PT : 0,
-    radius: b.cardId !== undefined ? 0 : CARD_RADIUS_PT - CARD_BORDER_PT
-  };
-}
-var fillPadOf = (b, p) => p.edge - fillOf(b, p).left;
-function frameEls(b, part, key, p) {
-  if (b.cardId === undefined || part === "space" && isCardStart(b))
-    return [];
-  return [
-    div().id(`frame ${part} ${key}`).absolute().left(FILL_INSET).right(FILL_INSET).top(0).bottom(0).bg(surfaceOf(p.t)).border_l_1().border_r_1().border_color(flatten(p.t.border, surfaceOf(p.t)))
-  ];
-}
-var CLIPPED = 2 * CARD_RADIUS_PT;
-function frameEndEls(b, key, p) {
-  const isTop = isCardStart(b);
-  if (b.cardId === undefined || !(isTop || b.kind === "cardEnd"))
-    return [];
-  const { t } = p;
-  const end = (reach) => div().absolute().left(FILL_INSET - reach).right(FILL_INSET - reach).top(isTop ? -reach : -CLIPPED).bottom(isTop ? -CLIPPED : -reach).rounded(CARD_RADIUS_PT + reach);
-  const box = div().id(`frame end ${key}`).absolute().left(0).right(0).h(CARD_RADIUS_PT).overflow_hidden();
-  return [
-    (isTop ? box.top(0) : box.bottom(0)).child(end(FILL_INSET).border(FILL_INSET).border_color(t.background)).child(end(0).border(CARD_BORDER_PT).border_color(flatten(t.border, surfaceOf(t))))
-  ];
-}
-
 // src/paint-parts.ts
-import { div as div6 } from "gpui-kit";
+import { div as div5 } from "gpui-kit";
 import { h_flex as h_flex3, v_flex as v_flex2 } from "gpui-base";
 
 // src/paint-chevron.ts
-import { PathBuilder, div as div2 } from "gpui-kit";
+import { PathBuilder, div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 var SIZE_PX = 12;
 var STROKE_PX = 1;
@@ -14433,7 +14202,7 @@ var OPEN_PATH = pathOf(true);
 function chevronEl(isOpen, t, isLive) {
   const path = isOpen ? OPEN_PATH : FOLDED_PATH;
   const shape = (c) => window.paint_path(path, c).absolute().top(0).left(0).size(`${SIZE_PX}px`);
-  return div2().relative().flex_none().w(SIZE_PX).h(SIZE_PX).child(shape(t.muted)).when(isLive, (e) => e.child(div2().absolute().top(0).left(0).w(SIZE_PX).h(SIZE_PX).opacity(0).hover((x) => x.opacity(1)).child(shape(t.foreground))));
+  return div().relative().flex_none().w(SIZE_PX).h(SIZE_PX).child(shape(t.muted)).when(isLive, (e) => e.child(div().absolute().top(0).left(0).w(SIZE_PX).h(SIZE_PX).opacity(0).hover((x) => x.opacity(1)).child(shape(t.foreground))));
 }
 var foldChevronEl = (t, fold) => h_flex().flex_none().items_center().h(LINE_HEIGHT).ml(SMALL_GAP).child(chevronEl(fold.isOpen, t, fold.isLive));
 var pct = (at) => `${at / RESPONSE_ICON_PT * 100}%`;
@@ -14449,9 +14218,9 @@ var TERMINAL_ARROW_PATH = PathBuilder.stroke(STROKE_PX).move_to("12.5%", "87.5%"
 var terminalArrowEl = (color) => window.paint_path(TERMINAL_ARROW_PATH, color).flex_none().w(TERMINAL_ARROW).h(TERMINAL_ARROW);
 
 // src/paint-checkbox.ts
-import { div as div3 } from "gpui-kit";
+import { div as div2 } from "gpui-kit";
 var CHECKBOX_PX = 11;
-var checkboxEl = (color) => div3().flex_none().w(CHECKBOX_PX).h(CHECKBOX_PX).border_1().border_color(color).rounded(3);
+var checkboxEl = (color) => div2().flex_none().w(CHECKBOX_PX).h(CHECKBOX_PX).border_1().border_color(color).rounded(3);
 
 // src/button-widths.ts
 var buttonWidthKey = (b) => `width ${b.id} ${b.label}`;
@@ -14470,7 +14239,7 @@ function besidePillCount(buttons, lastPill, p, room) {
 }
 
 // src/paint-guard.ts
-import { div as div4 } from "gpui-kit";
+import { div as div3 } from "gpui-kit";
 import { h_flex as h_flex2, v_flex } from "gpui-base";
 var ownPressEl = (el, p) => el.on_mouse_down("left", (_e, cx) => {
   cx.stop_propagation();
@@ -14491,7 +14260,7 @@ var edgeGuardEls = (buttons, p, isInert) => {
   if (first === undefined)
     return [];
   const { left, right } = sideReach(first);
-  const strip = () => guardEl(div4().absolute().left(-left).right(-right).h(CONTROL_REACH_PT), p, isInert);
+  const strip = () => guardEl(div3().absolute().left(-left).right(-right).h(CONTROL_REACH_PT), p, isInert);
   return [strip().top(-CONTROL_REACH_PT), strip().bottom(-CONTROL_REACH_PT)];
 };
 var fieldGuardEl = (el, p, isInert) => {
@@ -14500,7 +14269,7 @@ var fieldGuardEl = (el, p, isInert) => {
 };
 
 // src/paint-timer.ts
-import { div as div5 } from "gpui-kit";
+import { div as div4 } from "gpui-kit";
 
 // src/time-left.ts
 function timeLeftShare(runsOutAt, now) {
@@ -14543,12 +14312,12 @@ function withShare(fill, widthOf, left, runsOutAt, now) {
   return fill.w(widthOf(timeLeftShare(runsOutAt, now + step))).transition("width", { duration: step, easing: "linear" });
 }
 function timeLeftEl(id, left, runsOutAt, now, t) {
-  const cut = div5().id(`time left ${id}`).absolute().top(0).left(0).h(FILL_H).overflow_hidden().child(div5().w(FILL_W).h(FILL_H).rounded(FILL_H / 2).bg(timeLeftFillOf(t)));
+  const cut = div4().id(`time left ${id}`).absolute().top(0).left(0).h(FILL_H).overflow_hidden().child(div4().w(FILL_W).h(FILL_H).rounded(FILL_H / 2).bg(timeLeftFillOf(t)));
   return withShare(cut, (share) => share * FILL_W, left, runsOutAt, now);
 }
 var quietTimedKey = (buttonId) => `quiet timed ${buttonId}`;
 function quietTimeLeftEl(id, left, runsOutAt, now, t, buttonW) {
-  const fill = div5().id(`time left ${id}`).absolute().top(0).left(0).h(TIMED_H).rounded(FILL_RADIUS).bg(timeLeftFillOf(t));
+  const fill = div4().id(`time left ${id}`).absolute().top(0).left(0).h(TIMED_H).rounded(FILL_RADIUS).bg(timeLeftFillOf(t));
   return withShare(fill, (share) => buttonW === undefined ? `${share * 100}%` : share * buttonW, left, runsOutAt, now);
 }
 
@@ -14570,7 +14339,7 @@ function buttonEl(planned, p, isInert = false, canWrap = false, under, room) {
       return e;
     const at = runsOutAt ?? 0;
     return e.child(isPill ? timeLeftEl(b.id, left, at, p.now, t) : quietTimeLeftEl(b.id, left, at, p.now, t, p.heights.widthOf(quietTimedKey(b.id))));
-  }).child(isWrapping ? div6().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label })).when(b.isOpening === true, (e) => e.gap(SMALL_GAP).child(terminalArrowEl(labelColor)));
+  }).child(isWrapping ? div5().min_w(0).whitespace_normal().child(label) : labelEl({ ...b, label })).when(b.isOpening === true, (e) => e.gap(SMALL_GAP).child(terminalArrowEl(labelColor)));
   const shaped = !isPill ? base.px(TEXT_PILL_PAD_X).ml(-TEXT_PILL_PAD_X).mr(TEXT_PILL_PAD_X).rounded(FILL_RADIUS) : runsOutAt === undefined ? base.px(BUTTON_PAD_X).rounded(BUTTON_H / 2).border_1() : base.rounded(TIMED_H / 2).border_1();
   const fadesFrom = { fades: p.fades, now: isTimeOver ? Math.max(p.now, drawnAt) : p.now };
   const timedEl = (el, opacity, duration) => runsOutAt === undefined ? el.opacity(opacity) : fadeEl(el, `timed ${b.id}`, opacity, { duration, isStopped: isInert }, fadesFrom);
@@ -14609,7 +14378,7 @@ function shownLabel(b, p, room) {
   const width = p.heights.widthOf(markedKey(b));
   return actionLabel({ label: b.unmarkedLabel, isPrimary: true, isOut: b.isOut }, () => width !== undefined && width <= room);
 }
-var labelEl = (b) => b.labels ? v_flex2().items_center().child(b.label).children(b.labels.filter((l) => l !== b.label).map((l) => div6().invisible().h(0).child(l))) : b.label;
+var labelEl = (b) => b.labels ? v_flex2().items_center().child(b.label).children(b.labels.filter((l) => l !== b.label).map((l) => div5().invisible().h(0).child(l))) : b.label;
 var OUT_OPACITY = 0.5;
 var buttonsEl = (buttons, p, indent, isInert = false, above = CONTROL_GAP, shown = (_, el) => el, width, endGap) => {
   const inertOf = (b) => typeof isInert === "boolean" ? isInert : isInert(b);
@@ -14642,15 +14411,15 @@ function markGlyphEl(m, t, tint = null) {
   const color = tint ?? (m === null || m.tone === null ? t.muted : colorOf(t, m.tone));
   if (isCheckbox(m))
     return checkboxEl(color);
-  return div6().flex_none().text_color(color).when(m?.isRunning === true, (e) => e.loop("opacity", { from: 1, to: 0.3, period: RUNNING_PULSE_MS })).child(m?.text ?? "");
+  return div5().flex_none().text_color(color).when(m?.isRunning === true, (e) => e.loop("opacity", { from: 1, to: 0.3, period: RUNNING_PULSE_MS })).child(m?.text ?? "");
 }
 var markEl = (m, t, tint = null) => isCheckbox(m) ? h_flex3().w(MARK_W).h(LINE_HEIGHT).flex_none().items_center().child(markGlyphEl(m, t, tint)) : markGlyphEl(m, t, tint).w(MARK_W);
-var lineEl = (text, color, indent = MARK_W) => div6().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text);
+var lineEl = (text, color, indent = MARK_W) => div5().pl(indent).pt(INSIDE_GAP).whitespace_normal().text_color(color).child(text);
 function nestedEl(el, id, depth, p, inset = 0) {
   const at = depth * p.step + inset;
   return el.id(id).relative().left(at).spring("left", HEIGHT_SPRING).pr(p.edge + p.insets.wrapOf(id, at, p.now));
 }
-var slidEl = (el, id, x, p) => div6().id(id).relative().left(x).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(id, x, p.now)).child(el);
+var slidEl = (el, id, x, p) => div5().id(id).relative().left(x).spring("left", HEIGHT_SPRING).pr(p.insets.wrapOf(id, x, p.now)).child(el);
 var handedFade = (handed) => ({ duration: handed.ms, easing: handed.isEasedIn ? "ease-in" : "ease-out" });
 function handedEl(el, handed) {
   if (handed.ms > 0)
@@ -14682,7 +14451,7 @@ function fadedLabel(el, name, motion, p) {
 }
 
 // src/paint-tab-count.ts
-import { div as div7 } from "gpui-kit";
+import { div as div6 } from "gpui-kit";
 import { h_flex as h_flex4 } from "gpui-base";
 function countEl(tab, tone, p) {
   const key = `count ${tab.id}`;
@@ -14691,8 +14460,8 @@ function countEl(tab, tone, p) {
   const isShown = tab.count === "rest" || tab.count === "opening" && width !== undefined;
   const startsAt = tab.count === "opening" ? boxOpensAt(p, `count box ${tab.id}`, boxWidth, enterDelayMs(width ?? 0)) : p.now;
   const glide = { duration: isShown ? ENTER_FADE_MS : LEAVE_FADE_MS, startsAt };
-  const text = div7().id(key).font_normal().text_color(colorOf(p.t, tone)).child(tab.badge ?? "");
-  return h_flex4().id(`count box ${tab.id}`).flex_none().overflow_hidden().spring("width", HEIGHT_SPRING).when(boxWidth !== undefined, (e) => e.w(boxWidth ?? 0)).child(div7().flex_none().pl(SMALL_GAP).on_size_change(p.sizeReport(key, true)).child(fadeEl(text, key, isShown ? 1 : 0, glide, p)));
+  const text = div6().id(key).font_normal().text_color(colorOf(p.t, tone)).child(tab.badge ?? "");
+  return h_flex4().id(`count box ${tab.id}`).flex_none().overflow_hidden().spring("width", HEIGHT_SPRING).when(boxWidth !== undefined, (e) => e.w(boxWidth ?? 0)).child(div6().flex_none().pl(SMALL_GAP).on_size_change(p.sizeReport(key, true)).child(fadeEl(text, key, isShown ? 1 : 0, glide, p)));
 }
 
 // src/paint-chrome.ts
@@ -14710,7 +14479,7 @@ function tabsEl(tabs, p) {
 var tabToneOf = (tab) => tab === "overview" ? null : tab;
 var TAB_WORDS = "tab words";
 function tabWordsEl(tabs, p) {
-  return h_flex5().id(TAB_WORDS).absolute().top(0).left(0).opacity(0).whitespace_nowrap().gap_x(SMALL_GAP).font_semibold().on_size_change(p.sizeReport(TAB_WORDS, true)).children(tabs.map((tab) => h_flex5().flex_none().px(FILL_PAD_X_PT).child(tab.label).when(tab.badge !== null, (e) => e.child(div8().pl(SMALL_GAP).font_normal().child(tab.badge ?? "")))));
+  return h_flex5().id(TAB_WORDS).absolute().top(0).left(0).opacity(0).whitespace_nowrap().gap_x(SMALL_GAP).font_semibold().on_size_change(p.sizeReport(TAB_WORDS, true)).children(tabs.map((tab) => h_flex5().flex_none().px(FILL_PAD_X_PT).child(tab.label).when(tab.badge !== null, (e) => e.child(div7().pl(SMALL_GAP).font_normal().child(tab.badge ?? "")))));
 }
 var withWholeCommand = (text) => text.replaceAll(OPEN_HERE_COMMAND, OPEN_HERE_COMMAND.replace("/", "/⁠").replace(" ", " "));
 var BANNER_TONES2 = { error: "error", warning: "warning", notice: "notice", ask: "notice" };
@@ -14719,12 +14488,12 @@ var bannerFillOf = (b, t) => tint(toneOf2(b, t), 0.09);
 function bannerEl(b, p, buttons = [], under = null, after, areButtonsUnder = false) {
   const { t } = p;
   const tone = toneOf2(b, t);
-  const lead = div8().font_semibold().text_color(tone).child(b.lead);
-  const text = v_flex3().flex_1().min_w(0).whitespace_normal().child(after ? h_flex5().child(lead).child(div8().text_color(t.muted).child(after)) : lead).when(b.body !== null, (e) => e.child(div8().child(withWholeCommand(b.body ?? ""))));
+  const lead = div7().font_semibold().text_color(tone).child(b.lead);
+  const text = v_flex3().flex_1().min_w(0).whitespace_normal().child(after ? h_flex5().child(lead).child(div7().text_color(t.muted).child(after)) : lead).when(b.body !== null, (e) => e.child(div7().child(withWholeCommand(b.body ?? ""))));
   const row = (areButtonsUnder ? v_flex3().items_start() : h_flex5().items_center()).gap(INSET).child(text).when(buttons.length > 0, (e) => e.child(h_flex5().flex_none().gap(CONTROL_GAP).children(buttons)));
-  return v_flex3().mx(FILL_INSET).px((isOnCards(p) ? CARD_PAD_X_PT : FILL_PAD_X_PT) - CARD_BORDER_PT).py(BANNER_PAD_Y_PT).rounded(BOX_RADIUS).border_1().border_color(tint(tone, 0.3)).bg(bannerFillOf(b, t)).child(row).children(under ? [under] : []);
+  return v_flex3().mx(FILL_INSET).px(FILL_PAD_X_PT - BOX_BORDER_PT).py(BANNER_PAD_Y_PT).rounded(BOX_RADIUS).border_1().border_color(tint(tone, 0.3)).bg(bannerFillOf(b, t)).child(row).children(under ? [under] : []);
 }
-var sessionNoteEl = (text, p) => div8().px(p.edge).pt(EDGE).whitespace_normal().text_color(p.t.muted).child(text);
+var sessionNoteEl = (text, p) => div7().px(p.edge).pt(EDGE).whitespace_normal().text_color(p.t.muted).child(text);
 var FILL = PathBuilder2.fill().add_polygon([
   [0, 0],
   ["100%", 0],
@@ -14745,9 +14514,6 @@ function scrollFadeEl(p, edge, isShown) {
 import { div as div12 } from "gpui-kit";
 import { v_flex as v_flex4 } from "gpui-base";
 
-// src/card-block.ts
-var isCardName = (b) => b.kind === "card" && ("isInside" in b) && !b.isInside;
-
 // src/paint-gaps.ts
 var isSettledPr = (b) => b.kind === "row" && b.settled !== null && b.id.startsWith("pr:");
 function padOf(b) {
@@ -14755,14 +14521,11 @@ function padOf(b) {
     return 0;
   if (b.kind === "heading" && b.opens !== undefined)
     return LINK_PAD;
-  if (b.kind === "card")
-    return b.isInside ? ROW_PAD_PT : LINK_PAD;
-  if (b.kind === "underway")
-    return isCardStart(b) ? CARD_PAD_TOP_PT : ROW_PAD_PT;
+  if (b.kind === "project" || b.kind === "goal")
+    return LINK_PAD;
   return PADDED_KINDS.has(b.kind) ? ROW_PAD_PT : 0;
 }
-var PADDED_KINDS = new Set(["row", "fold", "cardMore"]);
-var firstLineAt = (b) => padOf(b) + (isCardStart(b) ? CARD_BORDER_PT : 0);
+var PADDED_KINDS = new Set(["row", "fold", "work"]);
 var LIST_MARGIN_TO_TEXT = LIST_MARGIN + ROW_PAD_PT;
 var isTitle = (b) => b.kind === "heading" && !b.isLabel || b.kind === "caption";
 var isOneLineRow = (r) => !r.isSelected && r.body.length === 0 && r.settled === null && r.feedback === null && r.heldLine === undefined;
@@ -14771,7 +14534,7 @@ function isOneLine(b) {
     return b.under.length === 0 && !b.was && b.buttons.length === 0;
   if (b.kind === "row")
     return isOneLineRow(b);
-  return b.kind === "note" || b.kind === "fold";
+  return b.kind === "note" || b.kind === "fold" || b.kind === "work";
 }
 var depthOf = (b) => ("depth" in b) ? b.depth : 0;
 function itemGap(prev, b) {
@@ -14779,9 +14542,20 @@ function itemGap(prev, b) {
     return LIST_GAP;
   return depthOf(b) > 0 ? CHILD_GAP : ITEM_GAP;
 }
+var isProjectStart = (b) => b.kind === "project" || b.kind === "work" && b.isProject;
+function projectGap(prev, b) {
+  if (isProjectStart(b))
+    return isProjectStart(prev) && prev.kind === "work" && b.kind === "work" ? LIST_GAP : SECTION_GAP;
+  if (prev.kind === "project" || prev.kind === "goal")
+    return INSIDE_GAP;
+  return b.kind === "goal" ? GOAL_GAP : null;
+}
 function gapBetween(prev, b) {
   if ("gapAbove" in b && b.gapAbove !== undefined)
     return b.gapAbove;
+  const besideProject = projectGap(prev, b);
+  if (besideProject !== null)
+    return besideProject;
   if (isTitle(prev))
     return LIST_MARGIN_TO_TEXT;
   const isLabelled = prev.kind === "heading" || prev.kind === "rule" && prev.text !== null;
@@ -14799,23 +14573,11 @@ function gapBetween(prev, b) {
     return SECTION_GAP;
   return itemGap(prev, b);
 }
-function gapInCard(prev, b) {
-  if (b.kind !== "card")
-    return 0;
-  const isAmongOneLiners = b.isOneLine && prev.kind === "card";
-  return isAmongOneLiners ? 0 : CARD_COORDINATOR_GAP_PT;
-}
 function aboveOf(prev, b, section) {
   if (prev === null)
     return 0;
-  if (b.cardId !== undefined && prev.cardId === b.cardId)
-    return gapInCard(prev, b);
-  if (isCardName(prev))
-    return HEAD_GAP;
-  if (isCardName(b) && prev.cardId !== undefined)
-    return CARD_GAP_PT;
   const gap = section ?? gapBetween(prev, b);
-  return Math.max(0, gap - padOf(prev) - firstLineAt(b));
+  return Math.max(0, gap - padOf(prev) - padOf(b));
 }
 function spacesOf(blocks, isShut, formOf = (b) => b) {
   const out = [];
@@ -14841,7 +14603,7 @@ function spacesOf(blocks, isShut, formOf = (b) => b) {
 }
 
 // src/paint-row-mark.ts
-import { div as div9 } from "gpui-kit";
+import { div as div8 } from "gpui-kit";
 var MARK = "selected row mark";
 var ROUNDING = 1;
 function rowMark2({ block, above, height = 0, isSettled }, room) {
@@ -14852,7 +14614,7 @@ function rowMark2({ block, above, height = 0, isSettled }, room) {
   return {
     key: MARK,
     isMeasured: isSettled && height > 0,
-    draw: () => div9().id(MARK).flex_none().mt(top).h(tall).mb(-top - tall)
+    draw: () => div8().id(MARK).flex_none().mt(top).h(tall).mb(-top - tall)
   };
 }
 var isMark = (row) => row.key === MARK;
@@ -15037,8 +14799,9 @@ var prStatusHeight = (b, m, p) => p.isNarrow ? undefined : lineHeight(underId(b.
 var prTailHeight = (b, part, m, p) => lineHeight(prTailId(part, b.id), m?.prTail?.[part] ?? null, m, p, p.wasLeftOut(b.id));
 
 // src/title-cut.ts
-var CLIPPED_HEIGHT = COLLAPSED_TITLE_LINES * LINE_PT;
-var CUT_ROOM = CLIPPED_HEIGHT + 0.5;
+var linesOf = (r) => r.isTitleWhole ? Infinity : COLLAPSED_TITLE_LINES;
+var clippedHeightOf = (r) => linesOf(r) * LINE_PT;
+var cutRoomOf = (r) => clippedHeightOf(r) + 0.5;
 var LINE_ROOM = LINE_PT + 0.5;
 var END_PUNCTUATION = /[^\p{L}\p{N}\s]+$/u;
 var wholeId = (id) => `whole title ${id}`;
@@ -15075,20 +14838,20 @@ function isCutMeasured(r, sizes) {
   const width = sizes.widthOf(wholeId(r.id));
   return width !== undefined && wordCuts(r.title).every((cut) => sizes.widthOf(cutId(r.id, cut)) === width);
 }
-var cutTitleOf = (r, sizes) => sizes.once(`cut ${r.id} ${r.title}`, () => cutTitle(r, sizes));
+var cutTitleOf = (r, sizes) => sizes.once(`cut ${linesOf(r)} ${r.id} ${r.title}`, () => cutTitle(r, sizes));
 function cutTitle(r, sizes) {
   const whole = sizes.get(wholeId(r.id));
-  if (whole !== undefined && whole <= CUT_ROOM)
+  if (whole !== undefined && whole <= cutRoomOf(r))
     return { text: wrappedTitleOf(r, sizes), isOneLine: false, isClipped: false, height: whole };
   if (whole === undefined || !isCutMeasured(r, sizes))
     return {
       text: wrappedTitleOf(r, sizes),
       isOneLine: false,
-      isClipped: true,
-      height: whole === undefined ? undefined : CLIPPED_HEIGHT
+      isClipped: r.isTitleWhole !== true,
+      height: whole === undefined ? undefined : clippedHeightOf(r)
     };
   const heightOf = (cut) => sizes.get(cutId(r.id, cut)) ?? Infinity;
-  const head = cutAtWord(r.title, (cut) => heightOf(cut) <= CUT_ROOM);
+  const head = cutAtWord(r.title, (cut) => heightOf(cut) <= cutRoomOf(r));
   if (head === null)
     return { text: r.title, isOneLine: true, isClipped: false, height: LINE_PT };
   const height = heightOf(`${head}…`);
@@ -15099,7 +14862,7 @@ function cutTitle(r, sizes) {
       secondLine: r.title.slice(lineEnd + 1),
       isOneLine: false,
       isClipped: false,
-      height: CLIPPED_HEIGHT
+      height: 2 * LINE_PT
     };
   return { text: `${head}…`, isOneLine: false, isClipped: false, height };
 }
@@ -15442,7 +15205,7 @@ function workedOut(f, b, passes, feeds) {
 }
 function feedsOf(blocks, moves) {
   return blocks.map((b, i) => {
-    if (b.kind === "card" || moves[i]?.isMoving || moves[i]?.isGone)
+    if (b.kind === "project" || moves[i]?.isMoving || moves[i]?.isGone)
       return [];
     let next = i + 1;
     while (moves[next]?.isGone === true)
@@ -15457,13 +15220,13 @@ function feedsOf(blocks, moves) {
 }
 
 // src/paint-strokes.ts
-import { div as div10 } from "gpui-kit";
+import { div as div9 } from "gpui-kit";
 var TREE_LINE_SHARE = 0.2;
 var lineColor = (t, under = t.background) => mixInto(t.foreground, flatten(under, t.background), TREE_LINE_SHARE);
 var COLUMN_X = EDGE + 4;
 var strokeInsetOf = (p) => p.edge - EDGE;
 function lineEl2(id, c, top, height, p, fade) {
-  const el = div10().id(id).absolute().left(strokeInsetOf(p) + COLUMN_X + c.depth * p.step).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(p.t, p.under));
+  const el = div9().id(id).absolute().left(strokeInsetOf(p) + COLUMN_X + c.depth * p.step).spring("left", HEIGHT_SPRING).top(top).w(1).border_l_1().border_color(lineColor(p.t, p.under));
   const sized = height === null ? el.bottom(0) : el.h(height);
   return fade(sized, id);
 }
@@ -15497,12 +15260,10 @@ function joinedStarts(blocks, passing, starts, hasLeft) {
   return out;
 }
 var spaceColumnEl = (key, b, c, f, p) => lineEl2(`space column ${key} ${stepOf2(b, c.depth)}`, c, 0, null, p, f.above(c.depth));
-function contentStrokeEls(key, b, top, paint, f, passes, feeds) {
+function contentStrokeEls(key, b, top, p, f, passes, feeds) {
   const tree = "tree" in b ? b.tree ?? [] : [];
   const armAt = Math.round(top + LINE_HEIGHT / 2);
   const downFrom = top + LINE_HEIGHT;
-  const isOnFill = isOnCards(paint) && "isSelected" in b && b.isSelected;
-  const p = isOnFill ? { ...paint, under: paint.t.selected } : paint;
   const reaches = new Map;
   const reachOf = (c) => {
     const r = reaches.get(c.depth) ?? { toEnd: false, toArm: false, lowerFrom: null };
@@ -15525,7 +15286,7 @@ function contentStrokeEls(key, b, top, paint, f, passes, feeds) {
     if (is === "down" || is === "past")
       return [];
     const id = `stroke ${key} arm ${stepOf2(b, depth)}`;
-    const arm = div10().id(id).absolute().left(strokeInsetOf(p) + COLUMN_X + depth * p.step + 1).spring("left", HEIGHT_SPRING).top(armAt).w(p.step - (COLUMN_X - EDGE) - 1 - SMALL_GAP).spring("width", HEIGHT_SPRING).h(1).border_t_1().border_color(lineColor(p.t, p.under));
+    const arm = div9().id(id).absolute().left(strokeInsetOf(p) + COLUMN_X + depth * p.step + 1).spring("left", HEIGHT_SPRING).top(armAt).w(p.step - (COLUMN_X - EDGE) - 1 - SMALL_GAP).spring("width", HEIGHT_SPRING).h(1).border_t_1().border_color(lineColor(p.t, p.under));
     return [f.arm(depth)(arm, id)];
   });
   passes.forEach(reachWhole);
@@ -15648,9 +15409,19 @@ function kindFadeEl(el, key, s, size, boxFadesAt, p) {
 
 // src/paint-highlight.ts
 import { div as div11 } from "gpui-kit";
+
+// src/paint-frame.ts
+import { div as div10 } from "gpui-kit";
+var FILL_SHARE = 0.03;
+var surfaceOf = (t) => mixInto(t.foreground, t.background, FILL_SHARE);
+var sinceSurfaceEl = (id, p) => div10().id(id).absolute().inset_0().rounded(FILL_RADIUS).bg(surfaceOf(p.t));
+var ROW_FILL = { left: FILL_INSET, right: FILL_INSET, radius: FILL_RADIUS };
+var FILL_PAD = EDGE - FILL_INSET;
+
+// src/paint-highlight.ts
 var isRowHoverable = (b, m) => b.kind === "row" && b.isSelectable && m?.state !== "leaving" && m?.blockSwap?.isOut !== true && !isOpenRow2(b);
 function highlightOf(b, m, p, name, fade, isSelectionTaken) {
-  const isHighlightable = b.kind === "row" || b.kind === "card" && !isCardName(b);
+  const isHighlightable = b.kind === "row" || b.kind === "work";
   const isSelected = isHighlightable && b.isSelected;
   const isHeld = isSelected && m?.state !== "leaving";
   const isGliding = m?.box != null;
@@ -15661,9 +15432,9 @@ function highlightOf(b, m, p, name, fade, isSelectionTaken) {
   if (isHighlightable)
     p.fades.fade(fadeName, isHeld ? 1 : 0, goesMs, p.now, p.now);
   const isGoing = isHighlightable && !isHeld && Math.max(p.fades.shownOf(fadeName, p.now) ?? 0, p.fades.elementShownOf(id, p.now) ?? 0) > 0;
-  const highlighted = (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(hoverOf(p))).active((s) => s.bg(pressedOverOf(p.t, p.t.selected))));
-  const fill = fillOf(b, p);
-  const layer = () => div11().id(id).absolute().top(fill.top).bottom_0().left(fill.left).right(fill.right).rounded(fill.radius);
+  const highlighted = (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)).active((s) => s.bg(pressedOverOf(p.t, p.t.selected))));
+  const fill = ROW_FILL;
+  const layer = () => div11().id(id).absolute().top(0).bottom_0().left(fill.left).right(fill.right).rounded(fill.radius);
   const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs }, p, id);
   const layers = isHeld ? [isGliding ? fade(highlighted(layer()), id) : highlighted(layer())] : isGoing ? [goingLayer()] : [];
   return { box: (e) => e, layers };
@@ -15777,24 +15548,11 @@ function* spacedRows(blocks, p, el) {
     const { wasLeftOut } = p;
     const intoSpace = [...comesIn, ...passes.filter((c) => !comesIn.some((o) => o.depth === c.depth))];
     const spaceColumns = (key) => intoSpace.map((c) => spaceColumnEl(key, b, c, f, p));
-    const lineAt = Math.round(firstLineAt(b));
-    const cardLook = b.cardId ? looks[drawn.findIndex((x) => x.id === b.cardId)] : undefined;
-    const { fade: frameFade } = cardLook ?? look;
-    const frame = b.cardId ? (part, key) => frameEls(b, part, key, p).map((e) => frameFade(e, `frame ${part} ${key}`)) : () => [];
-    const frameEnd = (key) => frameEndEls(b, key, p).map((e) => frameFade(e, `frame end ${key}`));
-    const isStart = isCardStart(b);
-    const isEnd = b.kind === "cardEnd";
-    const over = (key) => [
-      ...contentStrokeEls(key, b, lineAt, p, f, passes, fed),
-      ...isStart ? frameEnd(key) : []
-    ];
+    const lineAt = Math.round(padOf(b));
+    const over = (key) => contentStrokeEls(key, b, lineAt, p, f, passes, fed);
     if (part.is === "box") {
       const key = look.m?.springId ?? b.id;
-      const columns = () => [...frame("space", key), ...spaceColumns(key)];
-      return () => {
-        const box = emptyBoxEl(s, heights[i] ?? part.height, p, columns(), [...frame("content", key), ...over(key)]);
-        return isEnd ? box.relative().children(frameEnd(key)) : box;
-      };
+      return () => emptyBoxEl(s, heights[i] ?? part.height, p, spaceColumns(key), over(key));
     }
     return () => {
       const own = {
@@ -15811,11 +15569,7 @@ function* spacedRows(blocks, p, el) {
       const surfaceId = `surface ${key}`;
       const surface = b.kind === "since" ? [fade(sinceSurfaceEl(surfaceId, p), surfaceId)] : [];
       const drawing = isKindFaded ? kindFadeEl(drawn, key, swap, kindSizeOf(b, m, swap, p), boxFadesAt, p) : fade(drawn);
-      const box = v_flex4().id(`box ${key}`).flex_none().child(spaceEl(s, p, [...frame("space", key), ...spaceColumns(key)])).child(contentEl(b, m, own, slide(drawing), over(key), fade, isSelectionTaken, [
-        ...frame("content", key),
-        ...surface
-      ]));
-      return isEnd ? box.relative().children(frameEnd(key)) : box;
+      return v_flex4().id(`box ${key}`).flex_none().child(spaceEl(s, p, spaceColumns(key))).child(contentEl(b, m, own, slide(drawing), over(key), fade, isSelectionTaken, surface));
     };
   };
   const keyOf = (part) => {
@@ -16627,7 +16381,7 @@ function slideEndsAt(slide, now) {
 var leftOf = ({ from, to, startedAt }, width) => (startedAt === null ? from : to) * (Number.isFinite(width) ? width : 0);
 
 // src/reshape-hold.ts
-var isTreeKind = (b) => b.kind === "status" || b.kind === "note" || b.kind === "card" || b.kind === "underway";
+var isTreeKind = (b) => b.kind === "status" || b.kind === "note" || b.kind === "work";
 var treeOf = (b) => ("tree" in b) ? b.tree : undefined;
 var isReshaped = (was, b) => isTreeKind(was) && isTreeKind(b) && was.kind === b.kind && (was.depth !== b.depth || JSON.stringify(treeOf(was)) !== JSON.stringify(treeOf(b)));
 var reshapedAs = (was, b) => isReshaped(was, b) && isTreeKind(was) && isTreeKind(b) ? { ...was, depth: b.depth, tree: treeOf(b) } : was;
@@ -17231,7 +16985,11 @@ function keyMove(key, tabs, blocks, typing, isHelpShown = false, isBehind = () =
   };
   if (key === "enter") {
     const stop = blocks.find((b) => isKeyStop(b) && b.isSelected);
-    return stop && "opens" in stop && stop.opens ? onShown(stop, { is: "open", key: stop.opens, line: stop.id }) : null;
+    if (!stop || !isKeyStop(stop))
+      return null;
+    if (stop.kind === "work" && stop.toggle)
+      return onShown(stop, { is: "press", button: stop.toggle, rowId: null });
+    return stop.opens ? onShown(stop, { is: "open", key: stop.opens, line: stop.id }) : null;
   }
   if (key === COLLAPSE_KEY && selected?.isSelectable)
     return onShown(selected, event({ type: "collapse", id: selected.id, isCollapsed: !selected.isCollapsed }));
@@ -17894,7 +17652,13 @@ var MAX_STEP_NAME = 80;
 function stepLinksOf(s) {
   const { overview, items } = s.ledger;
   const { goal } = goalPage(overview, items, s.presence.isTurnRunning);
-  const steps = (goal?.milestones ?? []).filter((m) => m.place !== "dropped").map((m) => ({ id: m.id, name: clipLabel(m.name.trim(), MAX_STEP_NAME), state: segmentStateOf(m) }));
+  const nameOf = new Map(overview?.milestones.map((m) => [m.id, stepName(m)]));
+  const steps = (goal?.milestones ?? []).filter((m) => m.place !== "dropped").map((m) => ({
+    id: m.id,
+    name: clipLabel((nameOf.get(m.id) ?? m.name).trim(), MAX_STEP_NAME),
+    state: segmentStateOf(m),
+    isRunning: isMilestoneRunning(m)
+  }));
   const linkedTo = (links) => overview ? steps.filter((step) => step.state !== "done" && reachesMilestone(overview, links, step.id)).map((step) => step.id) : [];
   return {
     steps,
@@ -21084,8 +20848,8 @@ var sizeReportsOf = (host, memory, zoom) => (key, isWidthDrawn, blockId) => {
 };
 
 // src/paint-blocks.ts
-import { div as div38 } from "gpui-kit";
-import { h_flex as h_flex22, v_flex as v_flex18 } from "gpui-base";
+import { div as div37 } from "gpui-kit";
+import { h_flex as h_flex21, v_flex as v_flex18 } from "gpui-base";
 
 // src/paint-empty.ts
 import { div as div19 } from "gpui-kit";
@@ -21176,22 +20940,56 @@ function feedbackEls(b, p) {
   ];
 }
 
-// src/paint-card.ts
+// src/paint-project.ts
 import { div as div26 } from "gpui-kit";
 import { h_flex as h_flex11, v_flex as v_flex14 } from "gpui-base";
 
-// src/paint-press-layers.ts
+// src/paint-goal-bar.ts
 import { div as div20 } from "gpui-kit";
-function pressLayers({ b, label, press, isSelected }, bright, p, isInert) {
+var SEGMENT_H = SMALL_GAP;
+var SEGMENT_GAP = SMALL_GAP;
+var startOf = (n, bar, room) => Math.round(n * (room + SEGMENT_GAP) / bar.slots);
+var restColorOf = (s, t) => s?.tone && s.state !== "done" ? colorOf(t, s.tone) : faintOf(t);
+function slotEl(s, n, bar, { name: barName, room, widthKey }, p) {
   const { t } = p;
-  const fill = fillOf(b, p);
-  const layer = () => div20().absolute().top(fill.top).bottom(0).left(fill.left).right(fill.right);
-  const under = layer().id(`press ${b.id}`).rounded(fill.radius).when(!isInert, (e) => e.accessibility_label(label).when(!isSelected, (h) => h.hover((s) => s.bg(hoverOf(p)))).active((s) => s.bg(isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => {
+  const segment = `${barName} segment ${n}`;
+  const left = startOf(n, bar, room);
+  const width = Math.max(SEGMENT_H, startOf(n + 1, bar, room) - left - SEGMENT_GAP);
+  const isDone = s?.state === "done";
+  const fading = (part, isShown, el) => {
+    const name = `${segment} ${part}`;
+    return fadeEl(el.id(name), name, isShown ? 1 : 0, { duration: LEAVE_FADE_MS }, p);
+  };
+  const layer = () => div20().absolute().top(0).left(0).w(width).h(SEGMENT_H).rounded(SEGMENT_H / 2);
+  const toCome = div20().absolute().top((SEGMENT_H - 1) / 2).left(0).w(width).h(1).bg(restColorOf(s, t));
+  const fill = div20().id(`${segment} fill ${widthKey}`).absolute().top(0).left(0).h(SEGMENT_H).overflow_hidden().w(isDone ? width : 0).spring("width", HEIGHT_SPRING).child(layer().bg(t.foreground)).child(fading("green", s?.tone === "success", layer().bg(colorOf(t, "success"))));
+  return div20().id(`${segment} ${widthKey}`).absolute().top((LINE_HEIGHT - SEGMENT_H) / 2).left(left).spring("left", HEIGHT_SPRING).h(SEGMENT_H).overflow_hidden().w(s ? width : 0).spring("width", HEIGHT_SPRING).child(fading("to come", s?.state === "to-come", toCome)).child(fading("under way", s !== undefined && s.state !== "to-come", layer().bg(restColorOf(s, t)))).child(fill);
+}
+function barEl2(bar, at, p) {
+  return div20().relative().h(LINE_HEIGHT).accessibility_label(bar.label).children(Array.from({ length: bar.slots }, (_, n) => slotEl(bar.segments[n], n, bar, at, p)));
+}
+function goalBarEl(bar, isAtEdge, p) {
+  const room = isAtEdge ? p.rowTextRoom + TEXT_X - EDGE : p.rowTextRoom;
+  return barEl2(bar, { name: "goal", room, widthKey: `${room}` }, p).flex_1();
+}
+function smallGoalBarEl(name, bar, p) {
+  const slots = bar.segments.length;
+  const room = slots * SMALL_SEGMENT_PT - SEGMENT_GAP;
+  return barEl2({ ...bar, slots }, { name, room, widthKey: "" }, p).flex_none().w(room);
+}
+
+// src/paint-press-layers.ts
+import { div as div21 } from "gpui-kit";
+function pressLayers({ b, label, press, isSelected, isCameFrom }, bright, p, isInert) {
+  const { t } = p;
+  const fill = ROW_FILL;
+  const layer = () => div21().absolute().top(0).bottom(0).left(fill.left).right(fill.right);
+  const under = layer().id(`press ${b.id}`).rounded(fill.radius).when(isCameFrom && !isSelected, (e) => e.bg(t.raised)).when(!isInert, (e) => e.accessibility_label(label).when(!isSelected && !isCameFrom, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => {
     const isSecondClick = e.click_count > 1;
     if (!isSecondClick)
       press(cx, e.modifiers.alt);
   }));
-  const over = layer().id(`bright ${b.id}`).opacity(isSelected ? 1 : 0).when(!isInert, (e) => e.hover((s) => s.opacity(1))).children(bright.map((e) => e.absolute().top(firstLineAt(b) - fill.top)));
+  const over = layer().id(`bright ${b.id}`).opacity(isSelected ? 1 : 0).when(!isInert, (e) => e.hover((s) => s.opacity(1))).children(bright.map((e) => e.absolute().top(padOf(b))));
   return { under, over };
 }
 
@@ -21202,33 +21000,6 @@ import { h_flex as h_flex10, v_flex as v_flex13 } from "gpui-base";
 // src/paint-notes.ts
 import { div as div22 } from "gpui-kit";
 import { h_flex as h_flex8, v_flex as v_flex11 } from "gpui-base";
-
-// src/paint-goal-bar.ts
-import { div as div21 } from "gpui-kit";
-var SEGMENT_H = SMALL_GAP;
-var SEGMENT_GAP = SMALL_GAP;
-var startOf = (n, bar, room) => Math.round(n * (room + SEGMENT_GAP) / bar.slots);
-var restColorOf = (s, t) => s?.tone && s.state !== "done" ? colorOf(t, s.tone) : faintOf(t);
-function slotEl(s, n, bar, room, p) {
-  const { t } = p;
-  const left = startOf(n, bar, room);
-  const width = Math.max(SEGMENT_H, startOf(n + 1, bar, room) - left - SEGMENT_GAP);
-  const isDone = s?.state === "done";
-  const fading = (part, isShown, el) => {
-    const name = `goal segment ${n} ${part}`;
-    return fadeEl(el.id(name), name, isShown ? 1 : 0, { duration: LEAVE_FADE_MS }, p);
-  };
-  const layer = () => div21().absolute().top(0).left(0).w(width).h(SEGMENT_H).rounded(SEGMENT_H / 2);
-  const toCome = div21().absolute().top((SEGMENT_H - 1) / 2).left(0).w(width).h(1).bg(restColorOf(s, t));
-  const fill = div21().id(`goal segment ${n} fill ${p.rowTextRoom}`).absolute().top(0).left(0).h(SEGMENT_H).overflow_hidden().w(isDone ? width : 0).spring("width", HEIGHT_SPRING).child(layer().bg(t.foreground)).child(fading("green", s?.tone === "success", layer().bg(colorOf(t, "success"))));
-  return div21().id(`goal segment ${n} ${p.rowTextRoom}`).absolute().top((LINE_HEIGHT - SEGMENT_H) / 2).left(left).spring("left", HEIGHT_SPRING).h(SEGMENT_H).overflow_hidden().w(s ? width : 0).spring("width", HEIGHT_SPRING).child(fading("to come", s?.state === "to-come", toCome)).child(fading("under way", s !== undefined && s.state !== "to-come", layer().bg(restColorOf(s, t)))).child(fill);
-}
-function goalBarEl(bar, isAtEdge, p) {
-  const room = isAtEdge ? p.rowTextRoom + TEXT_X - EDGE : p.rowTextRoom;
-  return div21().relative().flex_1().h(LINE_HEIGHT).accessibility_label(bar.label).children(Array.from({ length: bar.slots }, (_, n) => slotEl(bar.segments[n], n, bar, room, p)));
-}
-
-// src/paint-notes.ts
 var ruleLine = (t) => div22().flex_1().border_t(1).border_color(t.border);
 function ruleEl(b, p) {
   const { t } = p;
@@ -21301,7 +21072,7 @@ var labelTextEl = (text, count, isCut) => h_flex10().min_w(0).max_w_full().items
 function labelEl2(b, p, isInert) {
   const { t } = p;
   const { partEl, areButtonsLeaving } = partsOf3("label", b.id, b.mark, p);
-  const buttons = h_flex10().flex_none().flex_wrap().max_w_full().gap(CONTROL_GAP).items_center().children(lineEndButtonEls(b.buttons, p, isInert || areButtonsLeaving, fillPadOf(b, p)));
+  const buttons = h_flex10().flex_none().flex_wrap().max_w_full().gap(CONTROL_GAP).items_center().children(lineEndButtonEls(b.buttons, p, isInert || areButtonsLeaving, FILL_PAD));
   if (b.opens !== undefined)
     return sessionLabelEl(b, b.opens, buttons, p, isInert);
   const isNameCut = p.isNarrow && b.isNameCut === true;
@@ -21310,7 +21081,7 @@ function labelEl2(b, p, isInert) {
 }
 function sessionLabelEl(b, opens, buttons, p, isInert) {
   const { t } = p;
-  const fill = fillOf(b, p);
+  const fill = ROW_FILL;
   const line = h_flex10().id(`open ${b.id}`).flex_1().min_w(0).px(p.edge - fill.left).py(LINK_PAD).gap(CONTROL_GAP).items_center().text_color(t.muted).accessibility_label(`Open ${b.text}`).child(labelTextEl(b.text, b.count, true)).child(ruleLine(t).min_w(0)).child(pageArrowEl(t.muted));
   return h_flex10().mx(fill.left).items_center().child(sessionLinkEl(line, { key: opens, line: b.id }, p, isInert).rounded(fill.radius)).when(b.buttons.length > 0, (e) => e.child(buttons.ml(CONTROL_GAP)));
 }
@@ -21336,143 +21107,356 @@ function statusEl(s, p, isInert) {
     partEl("was", v_flex13().children(s.was ? [lineEl(s.was, faintOf(t))] : []))
   ];
   const headEls = s.opens === undefined ? [nameEl, ...textEls] : [
-    sessionLinkEl(fillReachEl(v_flex13().id(`open ${s.id}`), fillPadOf(s, p)).child(nameEl.child(pageArrowEl(t.muted).ml(SMALL_GAP))).children(textEls), { key: s.opens, line: s.id }, p, isInert).rounded(fillOf(s, p).radius)
+    sessionLinkEl(fillReachEl(v_flex13().id(`open ${s.id}`), FILL_PAD).child(nameEl.child(pageArrowEl(t.muted).ml(SMALL_GAP))).children(textEls), { key: s.opens, line: s.id }, p, isInert).rounded(ROW_FILL.radius)
   ];
   return nestedEl(v_flex13(), `indent ${s.id}`, s.depth, p).pl(p.edge).children(headEls).when(s.buttons.length > 0, (e) => e.child(partEl("buttons", div25().child(slidEl(buttonsEl(s.buttons, p, 0, isInert || areButtonsLeaving), `status buttons at ${s.id}`, nestedButtonsX(p.step), p)))));
 }
 
-// src/paint-card.ts
-var CARD_NAME_TEXT = 17;
-var CARD_NAME_LINE = 24;
-var pressLabelOf = (b) => `${SESSION_CARD_COPY.open}: ${[b.name, ...b.isOneLine ? [b.note, b.origin, b.sentence] : []].filter((text) => text !== null).join(", ")}`;
-var noteEls = (b, t) => b.note === null ? [] : [div26().flex_none().ml(INSET).text_color(t.muted).child(b.note)];
-var originEls = (b, t) => b.origin === null ? [] : [div26().min_w(0).truncate().ml(INSET).text_color(t.muted).child(b.origin)];
-function insideNameEl(b, p) {
-  const { t } = p;
-  const { partEl } = partsOf3("card", b.id, null, p);
-  const name = div26().min_w(0).flex_shrink_1().whitespace_normal().font_semibold().text_size(HEAD_TEXT).child(b.name);
-  return h_flex11().items_start().child(partEl("name", name)).children(originEls(b, t).map((origin) => partEl("under", origin))).children(noteEls(b, t).map((note) => partEl("note", note))).child(div26().flex_1().min_w(INSET)).child(pageArrowEl(faintOf(t)));
-}
-var oneLineName = (b, color) => div26().min_w(0).truncate().font_semibold().text_color(color).child(b.name);
-function oneLineEl(b, p) {
-  const { t } = p;
-  const { partEl } = partsOf3("card", b.id, null, p);
-  const does = [b.origin, b.sentence].filter((text) => text !== null).join(SEP);
-  const named = h_flex11().min_w(0).max_w_full().child(partEl("name", oneLineName(b, supportingOf(t)))).children(noteEls(b, t).map((note) => partEl("note", note)));
-  const sentence = partEl("under", div26().flex_1().min_w(MIN_TEXT_COLUMN_PT).truncate().text_color(t.muted).child(does));
-  return h_flex11().items_start().child(h_flex11().flex_1().min_w(0).h(LINE_HEIGHT).overflow_hidden().flex_wrap().items_start().gap_x(NAME_TO_SENTENCE_PT).child(named).child(sentence)).child(pageArrowEl(faintOf(t)).ml(INSET));
-}
-function cardNameEl(b, p, isInert) {
-  const { t } = p;
-  const { partEl } = partsOf3("card", b.id, null, p);
-  const nameText = () => div26().min_w(0).whitespace_normal().child(b.name);
-  const hug = (name, arrow) => h_flex11().min_w(0).items_start().gap(NAME_PAD_X_PT).px(NAME_PAD_X_PT).py(padOf(b)).rounded(FILL_RADIUS).font_semibold().text_size(CARD_NAME_TEXT).line_height(`${CARD_NAME_LINE}px`).child(name).child(h_flex11().flex_none().h(CARD_NAME_LINE).items_center().child(pageArrowEl(arrow)));
-  const asides = () => [...originEls(b, t).map((origin) => partEl("under", origin)), ...noteEls(b, t).map((note) => partEl("note", note))].map((aside) => aside.py(padOf(b)).line_height(`${CARD_NAME_LINE}px`));
-  const line = () => h_flex11().items_start().pl(p.edge - NAME_PAD_X_PT).pr(p.edge);
-  const layer = (name) => div26().id(`${name} ${b.id}`).absolute().top(0).bottom(0).left(0).right(0);
-  const open = (e, cx) => {
-    cx.stop_propagation();
-    const isSecondClick = e.click_count > 1;
-    if (!isSecondClick)
-      p.open(b.opens, cx, b.id);
-  };
-  const press = layer("press").when(!isInert, (e) => e.accessibility_label(pressLabelOf(b)).on_click(open));
-  const bright = layer("bright").opacity(b.isSelected ? 1 : 0).when(!isInert, (e) => e.hover((s) => s.opacity(1))).child(line().child(hug(partsOf3("bright", b.id, null, p).partEl("name", nameText()), t.foreground).id(`name fill ${b.id}`).bg(b.isSelected ? t.selected : hoverOf(p)).when(!isInert, (e) => e.active((s) => s.bg(b.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click(open))).children(asides().map((aside) => aside.opacity(0))));
-  return div26().relative().child(press).child(line().child(hug(partEl("name", nameText()), faintOf(t))).children(asides())).child(bright);
-}
-function cardEl(b, p, isInert) {
-  if (isCardName(b))
-    return cardNameEl(b, p, isInert);
-  const { t } = p;
-  const fill = fillOf(b, p);
-  const press = {
-    b,
-    label: pressLabelOf(b),
-    press: (cx) => p.open(b.opens, cx, b.id),
-    isSelected: b.isSelected
-  };
-  const brightArrow = pageArrowEl(t.foreground).right(p.edge - fill.right);
-  const brightEdge = { ...p, edge: p.edge - fill.right + PAGE_ARROW_W + INSET };
-  const brightName = div26().left(0).right(0).child(nestedEl(h_flex11(), `bright indent ${b.id}`, b.depth, brightEdge).pl(p.edge - fill.left).child(partsOf3("bright", b.id, null, p).partEl("name", oneLineName(b, t.foreground))).children(noteEls(b, t).map((note) => note.opacity(0))));
-  const layers = pressLayers(press, b.isOneLine ? [brightName, brightArrow] : [brightArrow], p, isInert);
-  return div26().relative().line_height(`${LINE_HEIGHT}px`).child(layers.under).child(nestedEl(v_flex14(), `indent ${b.id}`, b.depth, p).pl(p.edge).pt(firstLineAt(b)).pb(padOf(b)).child(b.isOneLine ? oneLineEl(b, p) : insideNameEl(b, p))).child(layers.over);
-}
-function cardMoreEl(b, p, isInert) {
-  const { t } = p;
-  const left = p.edge + (b.tree.length === 0 ? MARK_W : 0);
-  const words = (color) => h_flex11().gap(SMALL_GAP).text_color(color).child(b.text).child(pageArrowEl(color));
-  const press = { b, label: b.text, press: (cx) => p.open(b.opens, cx, b.header), isSelected: false };
-  const brightWords = words(t.foreground).left(left + b.depth * p.step - fillOf(b, p).left);
-  const layers = pressLayers(press, [brightWords], p, isInert);
-  return div26().relative().child(layers.under).child(nestedEl(h_flex11(), `indent ${b.id}`, b.depth, p).pl(left).py(padOf(b)).child(words(t.muted))).child(layers.over);
-}
-
-// src/paint-underway.ts
-import { div as div27 } from "gpui-kit";
-import { h_flex as h_flex12 } from "gpui-base";
+// src/paint-project.ts
 var DOT_SIZE = 2 * SPACE_UNIT;
 var dotEl = (isWorking, t) => {
-  const dot = div27().w(DOT_SIZE).h(DOT_SIZE).rounded(DOT_SIZE / 2);
-  return h_flex12().flex_none().w(MARK_W).h(LINE_HEIGHT).items_center().child(isWorking ? dot.bg(colorOf(t, "success")).loop("opacity", { from: 1, to: 0.3, period: RUNNING_PULSE_MS }) : dot.border(1).border_color(faintOf(t)));
+  const dot = div26().w(DOT_SIZE).h(DOT_SIZE).rounded(DOT_SIZE / 2);
+  return h_flex11().flex_none().w(MARK_W).h(LINE_HEIGHT).items_center().child(isWorking ? dot.bg(colorOf(t, "success")).loop("opacity", { from: 1, to: 0.3, period: RUNNING_PULSE_MS }) : dot.border(1).border_color(faintOf(t)));
 };
-function underwayEl(b, p, isInert) {
+function projectEl(b, p, isInert) {
   const { t } = p;
-  const { goThere } = b;
-  const { partEl, areButtonsLeaving } = partsOf3("underway", b.id, null, p);
-  const textRoom = Math.max(0, p.rowTextRoom - b.depth * p.step);
-  const sentence = () => div27().flex_1().min_w(Math.min(MIN_TEXT_COLUMN_PT, textRoom)).whitespace_normal().child(b.text);
-  const goThereEl = (label, color) => div27().flex_none().mr(-TEXT_END_BEARING_PT).font_weight(BUTTON_LABEL.weight).text_color(color).child(label);
-  const lineOf = (mark, texts) => h_flex12().flex_1().min_w(0).items_start().child(mark).child(h_flex12().flex_1().min_w(0).flex_wrap().items_start().gap_x(INSET).children(texts));
-  const content = nestedEl(h_flex12(), `indent ${b.id}`, b.depth, p).pl(p.edge).pt(firstLineAt(b)).pb(padOf(b)).child(lineOf(partEl("mark", dotEl(b.isWorking, t)), [
-    partEl("name", sentence().text_color(b.isWorking ? t.foreground : t.muted)),
-    ...goThere ? [partEl("buttons", goThereEl(goThere.label, quietLabelOf(t)))] : []
-  ]));
-  const row = div27().relative().line_height(`${LINE_HEIGHT}px`);
-  if (!goThere)
-    return row.child(content);
-  const fill = fillOf(b, p);
-  const brightGoThere = div27().left(0).right(0).child(nestedEl(h_flex12(), `bright indent ${b.id}`, b.depth, { ...p, edge: p.edge - fill.right }).pl(p.edge - fill.left).child(lineOf(div27().flex_none().w(MARK_W), [sentence().opacity(0), goThereEl(goThere.label, t.foreground)])));
+  const { opens } = b;
+  const { partEl } = partsOf3("project", b.id, null, p);
+  const line = h_flex11().pl(p.edge).pr(p.edge).py(padOf(b)).items_start().text_size(HEAD_TEXT).line_height(HEAD_LINE).child(partEl("name", div26().min_w(0).whitespace_normal().font_semibold().child(b.name))).child(partEl("owner", div26().flex_1().min_w(0).truncate().text_color(t.muted).when(b.owner !== null, (e) => e.ml(CONTROL_GAP).child(b.owner ?? "")))).when(opens !== null, (e) => e.child(pageArrowEl(faintOf(t)).h(HEAD_LINE_PT).ml(INSET)));
+  if (opens === null)
+    return line;
   const layers = pressLayers({
     b,
-    label: `${goThere.label}: ${b.text}, ${b.isWorking ? "working" : "not working"}`,
-    press: (cx, isAll) => p.press(goThere, cx, isAll),
-    isSelected: false
-  }, [brightGoThere], p, isInert || areButtonsLeaving);
-  return row.child(layers.under).child(content).child(layers.over);
+    label: `Open: ${b.name}`,
+    press: (cx) => p.open(opens, cx, b.id),
+    isSelected: false,
+    isCameFrom: p.leftKey === opens
+  }, [], p, isInert);
+  return div26().relative().child(layers.under).child(line);
+}
+function goalEl(b, p, isInert) {
+  const { t } = p;
+  const { partEl } = partsOf3("goal", b.id, null, p);
+  const { toggle } = b;
+  const words = h_flex11().flex_1().min_w(0).flex_wrap().items_start().when(b.origin !== null, (e) => e.gap_x(CONTROL_GAP)).child(partEl("name", div26().min_w(0).max_w_full().whitespace_normal().text_color(supportingOf(t)).child(b.text))).child(partEl("owner", div26().min_w(0).max_w_full().whitespace_normal().text_color(t.muted).child(b.origin ?? "")));
+  const bar = b.bar === null ? [] : [smallGoalBarEl(b.id, b.bar, p)];
+  const line = p.isNarrow ? v_flex14().child(words).children(bar) : h_flex11().items_start().gap(INSET).child(words).children(bar);
+  const drawn = line.pl(p.edge).pr(p.edge).py(padOf(b));
+  if (toggle === null)
+    return drawn;
+  const layers = pressLayers({
+    b,
+    label: [b.text, b.bar?.label].filter(Boolean).join(", "),
+    press: (cx, isAll) => p.press(toggle, cx, isAll),
+    isSelected: false,
+    isCameFrom: false
+  }, [], p, isInert);
+  return div26().relative().child(layers.under).child(drawn);
+}
+function workEl(b, p, isInert) {
+  const { t } = p;
+  const { partEl } = partsOf3("work", b.id, null, p);
+  const { opens, toggle } = b;
+  const text = div26().text_color(b.name === null ? t.foreground : t.muted).child(b.text);
+  const nameEl = (name) => div26().min_w(0).truncate().when(b.isLink, (e) => e.text_color(supportingOf(t))).when(!b.isLink, (e) => e.font_medium()).child(name);
+  const words = b.name === null ? partEl("under", text.whitespace_normal()).flex_1().min_w(0) : h_flex11().flex_1().min_w(0).flex_wrap().items_start().gap_x(NAME_TO_TEXT_PT).child(h_flex11().min_w(0).max_w_full().child(partEl("name", nameEl(b.name))).child(partEl("owner", div26().min_w(0).truncate().text_color(t.muted).when(b.aside !== null, (e) => e.ml(CONTROL_GAP).child(b.aside ?? ""))))).when(b.text !== "" || toggle !== null, (e) => e.child(h_flex11().flex_1().min_w(MIN_TEXT_COLUMN_PT).child(partEl("under", text.min_w(0).truncate())).when(toggle !== null, (el) => el.child(foldChevronEl(t, { isOpen: b.isUnfolded, isLive: false }).mr(-PAGE_ARROW_W)))));
+  const line = nestedEl(h_flex11(), `indent ${b.id}`, b.depth, p).pl(p.edge).py(padOf(b)).items_start().child(partEl("mark", b.isLink ? div26().flex_none().w(MARK_W) : dotEl(b.isWorking, t))).child(words).when(opens !== null, (e) => e.child(pageArrowEl(faintOf(t)).ml(INSET)));
+  const press = (cx, isAll) => {
+    if (toggle)
+      p.press(toggle, cx, isAll);
+    else if (opens)
+      p.open(opens, cx, b.id);
+  };
+  const isPressable = opens !== null || toggle !== null;
+  if (!isPressable)
+    return line;
+  const label = [b.name, b.aside, b.text, b.isWorking ? "working" : "not working"].filter(Boolean).join(", ");
+  const isCameFrom = opens !== null && p.leftKey === opens;
+  const layers = pressLayers({ b, label, press, isSelected: b.isSelected, isCameFrom }, [], p, isInert);
+  return div26().relative().child(layers.under).child(line);
 }
 
 // src/paint-row.ts
-import { div as div36 } from "gpui-kit";
-import { h_flex as h_flex20, v_flex as v_flex16 } from "gpui-base";
+import { div as div35 } from "gpui-kit";
+import { h_flex as h_flex19, v_flex as v_flex16 } from "gpui-base";
+
+// ../core/view/projects-page.ts
+var GOAL_ROWS_MAX = 3;
+var HELD_STEP_LINES = 2;
+var PROJECTS_COPY = {
+  more: (open, rows) => open > 0 ? `${open} more open` : `${rows} more`,
+  left: (steps) => `Left: ${steps.join(", ")}`,
+  alsoLeft: (steps) => `Also left: ${steps.join(", ")}`,
+  holdsUp: (steps) => `Holds up: ${steps.join(", ")}`,
+  quiet: (count) => `${count} quiet`,
+  working: "Working",
+  idle: "Idle",
+  clear: "Nothing waiting.",
+  reading: (count) => `Reading ${count} more ${count === 1 ? "session" : "sessions"}`
+};
+var UNREAD_NOTES = ["unreachable", "can't be read"];
+function stepsLeftText({ left, rows, more, underWay }, isMoreShown) {
+  const shown = isMoreShown ? [...rows, ...more] : rows;
+  const named = new Set([...shown.flatMap((r) => r.holds), ...underWay.map((s) => s.step)]);
+  const others = left.filter((s) => !named.has(s.id)).map((s) => s.name);
+  if (others.length === 0)
+    return null;
+  return others.length === left.length ? PROJECTS_COPY.left(others) : PROJECTS_COPY.alsoLeft(others);
+}
+function ownersIn(nodes, terminals, repoOf) {
+  const owners = [];
+  const visit = (node, above) => {
+    const isInNoProject = node.state === "ended" || node.isUnread;
+    if (isInNoProject) {
+      node.children.forEach((child) => visit(child, above));
+      return;
+    }
+    const repo = repoOf(node);
+    const isOfAnotherRepo = above !== null && repo !== null && repo !== repoOf(above.node);
+    if (above === null || isCoordinator(node) && isOfAnotherRepo) {
+      const helperOf = helperBySession(node.delegates, node.host, terminals, node.children, (n) => n.children);
+      const owner = { node, held: [node], helperOf };
+      owners.push(owner);
+      node.children.forEach((child) => visit(child, owner));
+      return;
+    }
+    above.held.push(node);
+    node.children.forEach((child) => visit(child, above));
+  };
+  nodes.forEach((node) => visit(node, null));
+  return owners;
+}
+var folderOf = (n) => n.project === null ? null : `${n.host} ${n.project}`;
+function reposOf(nodes) {
+  const byFolder = new Map(nodes.flatMap((n) => {
+    const folder = folderOf(n);
+    return n.repo !== null && folder !== null ? [[folder, n.repo]] : [];
+  }));
+  return (n) => n.repo ?? byFolder.get(folderOf(n) ?? "") ?? null;
+}
+function stepsHaltedIn({ steps, delegates }) {
+  const helped = new Set(delegates.filter((d) => d.status === "working").map((d) => d.step));
+  return steps.filter((s) => s.state === "under-way" && !helped.has(s.id)).map((s) => s.id);
+}
+function heldStepsOf({ node, helperOf }, r) {
+  const stepOf = (helper) => helper?.step ? [helper.step] : [];
+  if (r.is === "agent") {
+    const isOwn = r.agent.startedBy?.sessionKey === node.sessionKey;
+    const running = node.delegates.filter((d) => d.status !== "finished");
+    return stepOf(helperOfAgent(r.agent, isOwn, running, helperOf));
+  }
+  if (r.row.sessionKey === node.sessionKey)
+    return holdsUp(r.row) ? stepsHaltedIn(node) : r.row.ask.steps ?? [];
+  const helper = helperOf.get(r.row.sessionKey);
+  const hasTimes = helper?.since !== undefined && helper.endedAt !== undefined;
+  const isAboutIt = hasTimes && isAboutWork({ since: helper.since ?? 0, endedAt: helper.endedAt ?? null }, r.row);
+  return isAboutIt ? stepOf(helper) : [];
+}
+var RANKS = { held: 0, question: 1, task: 2, pr: 3, working: 4, quiet: 5 };
+function rankOf2(r) {
+  if (r.is === "pr")
+    return RANKS.pr;
+  if (r.is === "agent" || holdsUp(r.row))
+    return RANKS.held;
+  return r.row.ask.kind === "task" ? RANKS.task : RANKS.question;
+}
+var atOf = (r) => r.is === "ask" ? r.row.ask.at : 0;
+var isWaiting = (r) => r.is === "pr" || isOpenRow(r);
+function goalRows(owner, agents, view) {
+  const keys = new Set(owner.held.map((n) => n.sessionKey));
+  const compareAsks = compareAsksOwnFirst(owner.node.sessionKey);
+  const settled = view.settled.asks.filter((r) => keys.has(r.sessionKey));
+  const asks = [...owner.held.flatMap((n) => n.asks), ...settled];
+  const inOrder = [...asks].sort((a, b) => Number(holdsUp(b)) - Number(holdsUp(a)) || compareAsks(a, b));
+  return [
+    ...agents.filter((a) => keys.has(a.opens)).map((agent) => ({ is: "agent", id: agent.id, agent })),
+    ...inOrder.map((row) => ({ is: "ask", id: scopedAskId(row), row })),
+    ...view.prs.filter((row) => row.pr.needsYou === true && keys.has(row.owningSessionKey)).map((row) => ({ is: "pr", id: `scoped:${row.key}`, row, under: null, holds: [] }))
+  ];
+}
+var segmentOf = (step, holding) => {
+  const isTaskOnly = holding.length > 0 && holding.every((r) => r.is === "ask" && r.row.ask.kind === "task");
+  return { state: step.state, tone: holding.length === 0 ? null : isTaskOnly ? "tasks" : "needsYou" };
+};
+function unreadTextOf(own, nodes, unreadable) {
+  const noteOf = (n) => {
+    if (n.state === "unreachable")
+      return UNREAD_NOTES[0];
+    return unreadable.has(n.sessionKey) ? UNREAD_NOTES[1] : null;
+  };
+  const ownNote = own && noteOf(own);
+  if (ownNote)
+    return ownNote;
+  const texts = UNREAD_NOTES.flatMap((note) => {
+    const names = nodes.filter((n) => noteOf(n) === note).map((n) => sessionDisplayName(n.sessionName));
+    return names.length > 0 ? [`${note}: ${names.join(", ")}`] : [];
+  });
+  return texts.join(" · ") || null;
+}
+var FORM = {
+  openProject: (p) => `open ${p.id}`,
+  goal: (g) => `goal ${g.sessionKey}`,
+  quiet: (g) => `quiet ${g.sessionKey}`,
+  row: (r) => `above ${r.id}`
+};
+var projectNameOf = (repo) => repo.split("/").pop() ?? repo;
+var ownerNameOf = (repo) => repo.split("/").slice(0, -1).join("/");
+function projectsPage(view, order, { alwaysShown = new Set, isMoreShown = () => false, isOpening = false } = {}) {
+  const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening);
+  const shownBefore = new Set(isOpening ? [] : order.map((p) => p.id));
+  const unreadable = new Set(view.degradedSources.flatMap((d) => d.affectedSessionKeys));
+  const nodes = view.status.nodes.flatMap(everyUnder);
+  const agents = blockedAgentsOf(new Map(nodes.map((n) => [n.sessionKey, n])), view.terminals);
+  const repoOf = reposOf(nodes);
+  const byProject = new Map;
+  for (const owner of ownersIn(view.status.nodes, view.terminals, repoOf)) {
+    const repo = repoOf(owner.node);
+    const id = repo === null ? `project ${owner.node.sessionKey}` : `project ${repo.toLowerCase()}`;
+    byProject.set(id, [...byProject.get(id) ?? [], owner]);
+  }
+  const repoNames = [...byProject.values()].flatMap(([first]) => first ? [repoOf(first.node)] : []);
+  const isNameShared = (name) => repoNames.filter((repo) => repo !== null && projectNameOf(repo).toLowerCase() === name.toLowerCase()).length > 1;
+  const goalOf = (owner, { hasSeveralGoals, hasSeveralSessions }) => {
+    const { node, held } = owner;
+    const stepNames = new Map(node.steps.filter((s) => s.state !== "done").map((s) => [s.id, s.name]));
+    const name = sessionDisplayName(node.sessionName);
+    const holding = new Map;
+    const listed = goalRows(owner, agents, view).map((r) => {
+      if (r.is === "pr")
+        return { ...r, under: null, holds: [] };
+      const steps = heldStepsOf(owner, r).filter((id) => stepNames.has(id));
+      const isNamed = hasSeveralSessions && r.is === "ask" && r.row.ask.kind === "stop";
+      const parts = [isNamed ? sessionDisplayName(r.row.sessionName) : null];
+      const held = steps.length > 0 ? PROJECTS_COPY.holdsUp(steps.map((id) => stepNames.get(id) ?? "")) : null;
+      const under = [...parts, held].filter(Boolean).join(" · ");
+      const row = { ...r, under: under || null, holds: steps };
+      if (isOpenRow(r))
+        steps.forEach((id) => holding.set(id, [...holding.get(id) ?? [], row]));
+      return row;
+    });
+    const sorted = inShownOrder(listed, (r) => r.id);
+    const isLineOpen = isMoreShown(node.sessionKey);
+    const showsPastLimit = (r) => !isLineOpen && (!isWaiting(r) || alwaysShown.has(r.id));
+    const isShown = (r, i) => {
+      const wasAbove = shownBefore.has(FORM.row(r));
+      const isUnderOpenLine = isLineOpen && shownBefore.has(r.id);
+      return wasAbove || !isUnderOpenLine && (i < GOAL_ROWS_MAX || showsPastLimit(r));
+    };
+    const waiting = listed.filter(isWaiting);
+    const isWorking = held.some((n) => n.isWorking);
+    const helped = new Set(node.delegates.filter((d) => d.status !== "finished").map((d) => d.step));
+    const underWay = node.steps.filter((s) => s.state === "under-way" && !holding.has(s.id)).map((s) => ({
+      id: `under way ${node.sessionKey} ${s.id}`,
+      step: s.id,
+      name: s.name,
+      isRunning: (s.isRunning ?? isWorking) || helped.has(s.id)
+    }));
+    const sentence = sessionSentence(node);
+    const isSaidAbove = underWay.length > 0 || holding.size > 0 || sentence === node.goal;
+    const rank = Math.min(isWorking ? RANKS.working : RANKS.quiet, ...waiting.map(rankOf2));
+    return {
+      sessionKey: node.sessionKey,
+      name,
+      origin: scopedRowOrigin(node.host, hasSeveralGoals ? node.shownAgent : null),
+      unread: unreadTextOf(node, held, unreadable),
+      goal: node.goal,
+      sentence: isSaidAbove ? null : sentence,
+      bar: barOf(node.steps.map((s) => segmentOf(s, holding.get(s.id) ?? []))),
+      left: [...stepNames].map(([id, stepName]) => ({ id, name: stepName })),
+      rows: sorted.filter(isShown),
+      more: sorted.filter((r, i) => !isShown(r, i)),
+      underWay,
+      isWorking,
+      rank,
+      at: Math.max(0, ...waiting.filter((r) => rankOf2(r) === rank).map(atOf)),
+      writtenAt: Math.max(...held.map((n) => n.writtenAt))
+    };
+  };
+  const byNeed = (a, b) => a.rank - b.rank || b.at - a.at || a.name.localeCompare(b.name);
+  const projects = [...byProject].map(([id, owners]) => {
+    const everyHeld = owners.flatMap((o) => o.held);
+    const among = {
+      hasSeveralGoals: owners.length > 1,
+      hasSeveralSessions: everyHeld.length > 1
+    };
+    const goals = owners.map((o) => goalOf(o, among)).sort(byNeed);
+    const [first] = goals;
+    if (!first)
+      throw new Error(`project ${id} has no session`);
+    const repo = owners.map((o) => repoOf(o.node)).find((r) => r !== null) ?? null;
+    const name = repo === null ? first.name : projectNameOf(repo);
+    const hasRows = (g) => g.rows.length > 0 || g.more.length > 0;
+    const isOpen = first.rank < RANKS.working || goals.some(hasRows) || shownBefore.has(FORM.openProject({ id }));
+    const inPlace = inShownOrder(goals, (g) => g.sessionKey);
+    const isQuiet = (g) => {
+      const wasOnShow = shownBefore.has(FORM.goal(g));
+      const isStill = shownBefore.has(FORM.quiet(g)) || !g.isWorking;
+      return isOpen && among.hasSeveralGoals && !hasRows(g) && !wasOnShow && isStill;
+    };
+    const latest = [...goals].sort((a, b) => Number(b.isWorking) - Number(a.isWorking) || b.writtenAt - a.writtenAt)[0];
+    const does = owners.find((o) => o.node.sessionKey === latest?.sessionKey)?.node;
+    const unread = among.hasSeveralGoals ? unreadTextOf(null, everyHeld, unreadable) : first.unread;
+    const idle = unread === null ? PROJECTS_COPY.idle : null;
+    const text = does && sessionSentence(does);
+    return {
+      id,
+      name,
+      owner: repo !== null && isNameShared(name) ? ownerNameOf(repo) : null,
+      isOpen,
+      goals: inPlace.filter((g) => !isQuiet(g)),
+      quiet: inPlace.filter(isQuiet),
+      now: {
+        isWorking: latest?.isWorking === true,
+        text: text || (latest?.isWorking ? PROJECTS_COPY.working : idle),
+        unread
+      },
+      first
+    };
+  });
+  const shown = inShownOrder(projects.sort((a, b) => byNeed(a.first, b.first) || a.name.localeCompare(b.name)), (p) => p.id);
+  return {
+    projects: shown,
+    unreadSessions: view.unreadSessions,
+    order: orderWith(shown.flatMap((p) => [
+      p.id,
+      ...p.isOpen ? [FORM.openProject(p), ...p.goals.map(FORM.goal), ...p.quiet.map(FORM.quiet)] : [],
+      ...[...p.goals, ...p.quiet].flatMap((g) => [
+        g.sessionKey,
+        ...[...g.rows, ...g.more].map((r) => r.id),
+        ...g.rows.map(FORM.row)
+      ])
+    ]))
+  };
+}
 
 // src/paint-title-text.ts
-import { div as div28 } from "gpui-kit";
+import { div as div27 } from "gpui-kit";
 function titleTextEl(r, p, color) {
   const m = p.motion.get(r.id);
   const g = m?.title ?? null;
   const short = shortTitleOf(r, m?.swap?.from ?? null, p.heights);
-  const text = div28().flex_1().min_w(0).relative().text_color(color).children(titleCopiesOf(r, p.heights).map((c) => copyEl(c.key, c.text, p)));
-  const whole = div28().child(wrappedTitleOf(r, p.heights));
+  const text = div27().flex_1().min_w(0).relative().text_color(color).children(titleCopiesOf(r, p.heights).map((c) => copyEl(c.key, c.text, p)));
+  const whole = div27().child(wrappedTitleOf(r, p.heights));
   if (g === null)
-    return text.child(isOpenRow2(r) ? whole : shortTitleEl(short));
-  const form = (id, isShown, fade) => fadeEl(div28().id(id), id, isShown ? 1 : 0, { duration: fade.ms, startsAt: fade.startsAt }, p);
+    return text.child(isOpenRow2(r) ? whole : shortTitleEl(short, r));
+  const form = (id, isShown, fade) => fadeEl(div27().id(id), id, isShown ? 1 : 0, { duration: fade.ms, startsAt: fade.startsAt }, p);
   const isCutTall = g.tallForm === "cut";
-  const tall = isCutTall ? shortTitleEl(cutTitleOf(r, p.heights)) : whole;
-  const shortForm = shortTitleEl(g.isShortOneLine ? oneLineTitleOf(r, p.heights) : short);
-  return text.child(form(`tall ${r.id}`, g.isTallShown, g.tall).child(tall)).child(div28().absolute().top(0).left(0).w_full().child(form(`short ${r.id}`, !g.isTallShown, g.short).child(shortForm)));
+  const tall = isCutTall ? shortTitleEl(cutTitleOf(r, p.heights), r) : whole;
+  const shortForm = shortTitleEl(g.isShortOneLine ? oneLineTitleOf(r, p.heights) : short, r);
+  return text.child(form(`tall ${r.id}`, g.isTallShown, g.tall).child(tall)).child(div27().absolute().top(0).left(0).w_full().child(form(`short ${r.id}`, !g.isTallShown, g.short).child(shortForm)));
 }
-var copyEl = (key, text, p) => div28().id(`copy ${key}`).absolute().top(0).left(0).w_full().opacity(0).on_size_change(p.sizeReport(key, true)).child(text);
-function shortTitleEl(s) {
+var copyEl = (key, text, p) => div27().id(`copy ${key}`).absolute().top(0).left(0).w_full().opacity(0).on_size_change(p.sizeReport(key, true)).child(text);
+function shortTitleEl(s, r) {
   if (s.isOneLine)
-    return div28().truncate().child(s.text);
+    return div27().truncate().child(s.text);
   if (s.secondLine !== undefined)
-    return div28().child(div28().child(s.text)).child(div28().truncate().child(s.secondLine));
-  return div28().when(s.isClipped, (e) => e.max_h(CLIPPED_HEIGHT).overflow_hidden()).child(s.text);
+    return div27().child(div27().child(s.text)).child(div27().truncate().child(s.secondLine));
+  return div27().when(s.isClipped, (e) => e.max_h(clippedHeightOf(r)).overflow_hidden()).child(s.text);
 }
 
 // src/paint-row-lines.ts
-import { div as div29 } from "gpui-kit";
-import { h_flex as h_flex13, v_flex as v_flex15 } from "gpui-base";
+import { div as div28 } from "gpui-kit";
+import { h_flex as h_flex12, v_flex as v_flex15 } from "gpui-base";
 
 // ../core/view/settled-line.ts
 function settledLine(room, { button, gap, minResult }) {
@@ -21501,7 +21485,7 @@ var partX = (part, x) => isSteppedIn(part, x.connector) ? x.controls : x.text;
 
 // src/paint-row-lines.ts
 var settledLineOf = (p) => settledLine(p.rowTextRoom, { button: TIMED_W, gap: INSET, minResult: MIN_TEXT_COLUMN_PT });
-var linesOf = (r, p) => [
+var linesOf2 = (r, p) => [
   ...r.settled ? [
     {
       text: r.settled.label,
@@ -21537,24 +21521,24 @@ function settledLineEl(el, r, above, p, isInert) {
   const buttons = r.buttons.filter(isOnSettledLine);
   if (buttons.length > 0 && settledLineOf(p).isButtonUnder)
     return v_flex15().child(el).child(buttonsEl(buttons, p, rowColumns(r, p).text, isInert, 0));
-  const line = h_flex13().items_start().child(div29().flex_1().min_w(0).child(el));
+  const line = h_flex12().items_start().child(div28().flex_1().min_w(0).child(el));
   if (buttons.length === 0)
     return line;
-  return line.child(div29().flex_none().ml(INSET).when(buttons.at(-1)?.emphasis === "quiet", (e) => e.mr(-2 * TEXT_PILL_PAD_X)).child(buttonsEl(buttons, p, 0, isInert, above)));
+  return line.child(div28().flex_none().ml(INSET).when(buttons.at(-1)?.emphasis === "quiet", (e) => e.mr(-2 * TEXT_PILL_PAD_X)).child(buttonsEl(buttons, p, 0, isInert, above)));
 }
 function titleLineEls(r, shown, m, p, lineEl, withPanel) {
   const drawn = (l, n, isFadeStopped = false) => {
     const label = n === 0 && shown === r && r.settled ? m?.label : null;
-    const fade = label ? (el) => fadedLabel(div29().child(el), `settled label ${r.id}`, label, p) : undefined;
+    const fade = label ? (el) => fadedLabel(div28().child(el), `settled label ${r.id}`, label, p) : undefined;
     const el = lineEl(label ? { ...l, text: label.line } : l, n, fade).id(statusLineId(r.id, n));
     return leavingEl(r, l, el, n, p, isFadeStopped);
   };
   const closing = m?.closing ?? null;
-  const lines = linesOf(shown, p);
+  const lines = linesOf2(shown, p);
   const isFormLeaving = m?.swap?.from != null;
   if (closing === null)
     return { lines: lines.map((l, n) => drawn(l, n, isFormLeaving)), over: [] };
-  const kept = linesOf(closing, p);
+  const kept = linesOf2(closing, p);
   const isAdded = (l) => !kept.some((k) => k.text === l.text);
   const isDropped = (l) => !lines.some((s) => s.text === l.text);
   const fadeName = (n) => addedStatusId(r.id, n);
@@ -21584,7 +21568,7 @@ function addedLineEl(r, m, el, n, p) {
   const shown = fadeEl(el.id(statusLineId(r.id, n)), name, fade.opacity, fade, p);
   return sizeEl(boxKey, p, springBox(`fit ${boxKey}`, boxTo).child(sizeEl(lineKey, p, shown)));
 }
-var overEl = (els) => div29().relative().child(div29().absolute().top(0).left(0).w_full().child(v_flex15().children(els)));
+var overEl = (els) => div28().relative().child(div28().absolute().top(0).left(0).w_full().child(v_flex15().children(els)));
 function leavingEl(r, l, el, n, p, isFadeStopped) {
   const leftAt = l.leftAt;
   if (l.cameAt !== undefined)
@@ -21659,14 +21643,14 @@ function addedLinesEls(r, lines, els, p, isLeft) {
 }
 
 // src/paint-tree.ts
-import { div as div30 } from "gpui-kit";
-import { h_flex as h_flex14 } from "gpui-base";
+import { div as div29 } from "gpui-kit";
+import { h_flex as h_flex13 } from "gpui-base";
 var connectorColor = (t, isSelected) => lineColor(t, isSelected ? t.selected : t.background);
 var trunkEl = (x, color, top, height) => {
-  const el = div30().absolute().left(x.trunk).top(top).w(1).border_l_1().border_color(color);
+  const el = div29().absolute().left(x.trunk).top(top).w(1).border_l_1().border_color(color);
   return height === null ? el.bottom(0) : el.h(height);
 };
-var armEl = (x, color, top = "50%") => div30().absolute().left(x.trunk).top(top).w(x.armEnd - x.trunk).h(1).border_t_1().border_color(color);
+var armEl = (x, color, top = "50%") => div29().absolute().left(x.trunk).top(top).w(x.armEnd - x.trunk).h(1).border_t_1().border_color(color);
 var answerKey = (buttonId) => `answer ${buttonId}`;
 var branchWidthOf = (b, p) => (b.unmarkedLabel === undefined ? undefined : p.heights.widthOf(markedKey(b))) ?? p.heights.widthOf(answerKey(b.id)) ?? null;
 function isSideBySide(r, p, x) {
@@ -21706,15 +21690,15 @@ var branchEls = (lines, at, p, x) => lines.map((buttons, n) => {
 });
 function loneBranchEl({ els, above, trunkTop, isLast, color }, x) {
   const arm = armEl(x, color);
-  return h_flex14().relative().min_w(0).pt(above).child(h_flex14().relative().min_w(0).pl(x.controls).children(els).children(isLast ? [arm, trunkEl(x, color, 0, "50%")] : [arm])).child(trunkEl(x, color, trunkTop, isLast ? above - trunkTop : null));
+  return h_flex13().relative().min_w(0).pt(above).child(h_flex13().relative().min_w(0).pl(x.controls).children(els).children(isLast ? [arm, trunkEl(x, color, 0, "50%")] : [arm])).child(trunkEl(x, color, trunkTop, isLast ? above - trunkTop : null));
 }
 function sharedBranchEl({ els, above, trunkTop, isLast, color }, x) {
   const middle = above + BUTTON_H / 2;
-  return h_flex14().relative().flex_wrap().gap(CONTROL_GAP).pt(above).pl(x.controls).children(els).child(armEl(x, color, middle)).child(trunkEl(x, color, trunkTop, isLast ? middle - trunkTop : null));
+  return h_flex13().relative().flex_wrap().gap(CONTROL_GAP).pt(above).pl(x.controls).children(els).child(armEl(x, color, middle)).child(trunkEl(x, color, trunkTop, isLast ? middle - trunkTop : null));
 }
 var fieldBranchEl = (el, { above, trunkTop, color }, x) => {
   const middle = above + BUTTON_H / 2;
-  return div30().relative().pt(above).child(el).child(armEl(x, color, middle)).child(trunkEl(x, color, trunkTop, middle - trunkTop));
+  return div29().relative().pt(above).child(el).child(armEl(x, color, middle)).child(trunkEl(x, color, trunkTop, middle - trunkTop));
 };
 function controlBranchEls(actions, at, p, x, isInert) {
   const { endGap, ...top } = at;
@@ -21727,27 +21711,27 @@ function controlBranchEls(actions, at, p, x, isInert) {
 }
 
 // src/paint-body-line.ts
-import { h_flex as h_flex17 } from "gpui-base";
-
-// src/paint-text.ts
-import { div as div32 } from "gpui-kit";
 import { h_flex as h_flex16 } from "gpui-base";
 
-// src/paint-parted.ts
+// src/paint-text.ts
 import { div as div31 } from "gpui-kit";
 import { h_flex as h_flex15 } from "gpui-base";
+
+// src/paint-parted.ts
+import { div as div30 } from "gpui-kit";
+import { h_flex as h_flex14 } from "gpui-base";
 var SEP_W = 9.5;
 function partedEl(parts, dotColor) {
-  const slot = (n) => h_flex15().flex_none().w(SEP_W).justify_center().text_color(dotColor).when(n > 0, (e) => e.child("·"));
-  const items = parts.map((part, n) => h_flex15().items_start().min_w(0).max_w_full().child(slot(n)).child(div31().min_w(0).child(part)));
-  return div31().overflow_hidden().min_w(0).child(h_flex15().flex_wrap().items_start().ml(-SEP_W).children(items));
+  const slot = (n) => h_flex14().flex_none().w(SEP_W).justify_center().text_color(dotColor).when(n > 0, (e) => e.child("·"));
+  const items = parts.map((part, n) => h_flex14().items_start().min_w(0).max_w_full().child(slot(n)).child(div30().min_w(0).child(part)));
+  return div30().overflow_hidden().min_w(0).child(h_flex14().flex_wrap().items_start().ml(-SEP_W).children(items));
 }
 
 // src/paint-text.ts
 var wordEls = (text, color) => text.split(" ").filter((word) => word).map((word) => statusPartEl(`${word}${NO_BREAK_SPACE2}`).text_color(color));
 var CODE_FILL_SHARE = 0.12;
 function pieceEl(s, style) {
-  let piece = div32().min_w(0).max_w_full().child(s.text);
+  let piece = div31().min_w(0).max_w_full().child(s.text);
   if (s.isLinkAddress)
     piece = piece.text_color(style.mutedColor);
   if (s.bold)
@@ -21767,19 +21751,19 @@ function pieceEl(s, style) {
 function styledWordEl(parts, style) {
   const els = parts.map((part) => typeof part === "string" ? part : pieceEl(part, style));
   const [only] = els;
-  return only && els.length === 1 ? only : h_flex16().min_w(0).max_w_full().items_baseline().children(els);
+  return only && els.length === 1 ? only : h_flex15().min_w(0).max_w_full().items_baseline().children(els);
 }
 function styledTextEl(words, color, mono, t) {
   const style = { mutedColor: t.muted, codeFill: tint(color, CODE_FILL_SHARE), mono };
-  return h_flex16().flex_wrap().whitespace_normal().text_color(color).children(words.map((word) => typeof word === "string" ? word : styledWordEl(word, style)));
+  return h_flex15().flex_wrap().whitespace_normal().text_color(color).children(words.map((word) => typeof word === "string" ? word : styledWordEl(word, style)));
 }
-var partedTextEl = (text, color, indent, t) => text.includes(DOT) ? div32().pl(indent).pt(INSIDE_GAP).child(partedEl(text.split(DOT).map((part) => statusPartEl(part).text_color(color)), t.muted)) : lineEl(text, color, indent);
+var partedTextEl = (text, color, indent, t) => text.includes(DOT) ? div31().pl(indent).pt(INSIDE_GAP).child(partedEl(text.split(DOT).map((part) => statusPartEl(part).text_color(color)), t.muted)) : lineEl(text, color, indent);
 function resultEl(text, color, indent, t, isOneLine = false) {
   const words = responseWords(text);
-  const el = isOneLine ? div32().min_w(0).text_color(color).child(div32().truncate().child(words ?? text)) : partedTextEl(words ?? text, color, 0, t);
+  const el = isOneLine ? div31().min_w(0).text_color(color).child(div31().truncate().child(words ?? text)) : partedTextEl(words ?? text, color, 0, t);
   if (words === null)
     return el.pl(indent);
-  return h_flex16().items_start().min_w(0).pl(indent).child(responseArrowEl(color)).child(div32().flex_1().min_w(0).child(el));
+  return h_flex15().items_start().min_w(0).pl(indent).child(responseArrowEl(color)).child(div31().flex_1().min_w(0).child(el));
 }
 function feedbackEl(id, f, p) {
   const { t } = p;
@@ -21790,10 +21774,10 @@ function feedbackEl(id, f, p) {
     return resultEl(f.text, color, 0, t).pt(CONTROL_GAP);
   const lead = f.text.slice(0, cut);
   const sent = responseWords(lead);
-  const line = h_flex16().flex_wrap().children([...wordEls(sent ?? lead, color), ...wordEls(f.text.slice(cut), faintOf(t))]);
+  const line = h_flex15().flex_wrap().children([...wordEls(sent ?? lead, color), ...wordEls(f.text.slice(cut), faintOf(t))]);
   if (sent === null)
     return line.pt(CONTROL_GAP);
-  return h_flex16().items_start().pt(CONTROL_GAP).child(responseArrowEl(color)).child(line.flex_1().min_w(0));
+  return h_flex15().items_start().pt(CONTROL_GAP).child(responseArrowEl(color)).child(line.flex_1().min_w(0));
 }
 
 // src/paint-body-line.ts
@@ -21802,16 +21786,16 @@ var bodyLineEl = (l, above, p, x, isSelected) => {
   const textColor = l.color ?? bodyTextColor(t, l, isSelected ? t.selected : t.background);
   const textX = partX(l.part, x) + (l.isOptionNote ? BUTTON_LABEL_X : 0);
   const isResult = l.part === "result" || l.part === "titleStatus";
-  const line = l.isOneLine ? resultEl(l.text, textColor, textX, t, true).pt(above) : l.words ? styledTextEl(l.words, textColor, p.mono, t).pl(textX).pt(above) : l.lead ? h_flex17().flex_wrap().pl(textX).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : isResult ? resultEl(l.text, textColor, textX, t).pt(above) : partedTextEl(l.text, textColor, textX, t).pt(above);
+  const line = l.isOneLine ? resultEl(l.text, textColor, textX, t, true).pt(above) : l.words ? styledTextEl(l.words, textColor, p.mono, t).pl(textX).pt(above) : l.lead ? h_flex16().flex_wrap().pl(textX).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : isResult ? resultEl(l.text, textColor, textX, t).pt(above) : partedTextEl(l.text, textColor, textX, t).pt(above);
   return line.relative().children(l.trunk ? [l.trunk] : []);
 };
 
 // src/paint-from-line.ts
-import { div as div33 } from "gpui-kit";
-import { h_flex as h_flex18 } from "gpui-base";
+import { div as div32 } from "gpui-kit";
+import { h_flex as h_flex17 } from "gpui-base";
 function fromLineEl({ name, origin }, above, { t }, x, trunk) {
-  const cutEl = (text) => div33().min_w(0).truncate().child(text);
-  return h_flex18().relative().min_w(0).items_center().pl(partX("from", x)).pt(above).text_color(t.muted).child(div33().flex_none().mr(SMALL_GAP).child(FROM)).children(name === null ? [] : [cutEl(name)]).children(origin === null ? [] : [name === null ? cutEl(origin) : div33().flex_none().child(`${DOT}${origin}`)]).children(trunk ? [trunk] : []);
+  const cutEl = (text) => div32().min_w(0).truncate().child(text);
+  return h_flex17().relative().min_w(0).items_center().pl(partX("from", x)).pt(above).text_color(t.muted).child(div32().flex_none().mr(SMALL_GAP).child(FROM)).children(name === null ? [] : [cutEl(name)]).children(origin === null ? [] : [name === null ? cutEl(origin) : div32().flex_none().child(`${DOT}${origin}`)]).children(trunk ? [trunk] : []);
 }
 
 // src/paint-panel-fade.ts
@@ -21830,15 +21814,15 @@ function panelFadeEl(r, m, p, el) {
 }
 
 // src/paint-warning.ts
-import { div as div35 } from "gpui-kit";
+import { div as div34 } from "gpui-kit";
 
 // src/paint-pr-status.ts
-import { div as div34 } from "gpui-kit";
-import { h_flex as h_flex19 } from "gpui-base";
+import { div as div33 } from "gpui-kit";
+import { h_flex as h_flex18 } from "gpui-base";
 function lineBoxEl(key, height, s, atRest, lineEl, p, name = key) {
   const startsAtOf = (m) => m.startsAt ?? boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0));
   const line = s === null ? height === undefined ? atRest : null : s.line;
-  const drawn = (line === null ? null : lineEl(line)) ?? div34();
+  const drawn = (line === null ? null : lineEl(line)) ?? div33();
   const faded = s === null || s.opacity === null ? drawn.id(name) : fadeEl(drawn.id(name), name, s.opacity, { duration: s.fadeMs, startsAt: startsAtOf(s) }, p);
   return springBox(`fit ${name}`, height).child(sizeEl(key, p, faded));
 }
@@ -21873,7 +21857,7 @@ function addedEl(b, el, added, name, height, p) {
     return el;
   const id = `status added ${name} ${b.id}`;
   const startsAt = u.startsAt ?? boxOpensAt(p, `fit ${name}`, height, enterDelayMs(height ?? 0));
-  const box = b.runsOutAt === undefined ? h_flex19().flex_shrink_1().min_w(0) : h_flex19().flex_none();
+  const box = b.runsOutAt === undefined ? h_flex18().flex_shrink_1().min_w(0) : h_flex18().flex_none();
   return fadeEl(box.id(id).child(el), id, u.opacity, { duration: u.fadeMs, startsAt }, p);
 }
 
@@ -21888,12 +21872,12 @@ function heldBoxEl(id, name, line, p, lineEl) {
   const key = warningId(id);
   const height = p.heights.get(warningBoxId(id)) ?? 0;
   const isOpen = height >= (p.heights.get(key) ?? 0);
-  const drawn = (line === null ? div35() : lineEl(line)).id(name);
+  const drawn = (line === null ? div34() : lineEl(line)).id(name);
   const faded = fadeEl(drawn, name, 0, { duration: isOpen ? LEAVE_FADE_MS : 0 }, p);
-  return div35().id(`fit ${name}`).flex_none().overflow_hidden().h(height).child(sizeEl(key, p, faded));
+  return div34().id(`fit ${name}`).flex_none().overflow_hidden().h(height).child(sizeEl(key, p, faded));
 }
 var isWarningDrawn = (r, m, p) => r.settled === null && (r.warning !== undefined || Boolean(m?.warning) || (p.heights.get(warningBoxId(r.id)) ?? 0) > 0);
-var rowWarningEl = (box, gap, trunk) => div35().relative().pt(gap).child(box).children(trunk ? [trunk] : []);
+var rowWarningEl = (box, gap, trunk) => div34().relative().pt(gap).child(box).children(trunk ? [trunk] : []);
 
 // src/paint-row.ts
 function rowEl(r, p) {
@@ -21910,10 +21894,10 @@ function rowEl(r, p) {
   const isAgeUnder = ageFit === "under";
   const under = [...sourceEls(r, shown, swap, p), ...isAgeUnder ? ageEls(r, shown, swap, p, true) : []];
   const beside = isAgeUnder ? [] : ageEls(r, shown, swap, p, false);
-  const fill = fillOf(r, p);
+  const fill = ROW_FILL;
   const isMeasuring = ageFit === "measuring";
-  const line = h_flex20().id(`title ${r.id}`).items_start().when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p))))).when(ageFit !== null, (e) => e.child(widestWordEl(r, p)).child(widestAgeEl(r, p))).children(beside.map((a) => unseenWhile(isMeasuring, a)));
-  const sourceLine = under.length > 0 ? h_flex20().id(`source line ${r.id}`).relative().min_w(0).pl(x.text).children(under) : null;
+  const line = h_flex19().id(`title ${r.id}`).items_start().when(!r.isAtEdge, (e) => e.child(swap?.isMarkFaded ? swapFadeEl(swap, mark) : mark)).child(titleBoxEl(r, unseenWhile(isMeasuring, titleTextEl(r, p, titleColorOf(r, p))))).when(ageFit !== null, (e) => e.child(widestWordEl(r, p)).child(widestAgeEl(r, p))).children(beside.map((a) => unseenWhile(isMeasuring, a)));
+  const sourceLine = under.length > 0 ? h_flex19().id(`source line ${r.id}`).relative().min_w(0).pl(x.text).children(under) : null;
   const { lines, over } = titleLineEls(r, shown, m, p, (l, n, fade = (el) => el) => {
     const above = partPt(n === 0 ? "title" : "titleStatus", "titleStatus");
     const el = fade(bodyLineEl({ ...l, part: "titleStatus" }, above, p, x, r.isSelected));
@@ -21923,7 +21907,7 @@ function rowEl(r, p) {
   }, (el) => panelFadeEl(r, m, p, el));
   const titleOrSource = shown.source !== undefined && shown.isPlainSource ? "holdsUp" : "title";
   const titleEnd = lines.length > 0 ? "titleStatus" : titleOrSource;
-  return v_flex16().id(`row ${r.id}`).ml(fill.left).mr(fill.right).pl(p.edge - fill.left + r.depth * rowStep(r, p)).pr(p.edge - fill.right).py(padOf(r)).rounded(fill.radius).when(isPressable, (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(hoverOf(p)))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => {
+  return v_flex16().id(`row ${r.id}`).ml(fill.left).mr(fill.right).pl(p.edge - fill.left + r.depth * rowStep(r, p)).pr(p.edge - fill.right).py(padOf(r)).rounded(fill.radius).when(isPressable, (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(p.t.hover))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => {
     if (e.click_count > 1)
       return;
     if (isOpen || r.isCollapsed)
@@ -21932,7 +21916,7 @@ function rowEl(r, p) {
       p.select(r.id, cx);
   })).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex16().children(sourceLine ? [sourceLine] : []).child(v_flex16().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, x, isInert, titleEnd)))));
 }
-var titleBoxEl = (r, text) => h_flex20().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text);
+var titleBoxEl = (r, text) => h_flex19().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text);
 var WIDEST_AGES = ["now", "00m"];
 var widestWordEl = (r, p) => widthCopyEl(`widest word ${r.id}`, widestWordKey(r.id), r.title.split(/\s+/).join(`
 `), p);
@@ -21957,7 +21941,8 @@ function sourceEls(r, shown, swap, p) {
   if (source === undefined)
     return [];
   const opensSession = opens !== undefined && !shown.isPlainSource;
-  const el = div36().id(`source ${r.id}`).flex_shrink_1().min_w(0).truncate().text_ellipsis_middle().text_color(p.t.muted).when(opensSession, (e) => ownPressEl(e, p).hover((s) => s.text_color(p.t.foreground)).active((s) => s.text_color(p.t.foreground)).on_click((e, cx) => {
+  const isWrapped = shown.isPlainSource === true;
+  const el = div35().id(`source ${r.id}`).flex_shrink_1().min_w(0).when(!isWrapped, (e) => e.truncate()).when(isWrapped, (e) => e.whitespace_normal()).when(isWrapped && !isOpenRow2(r), (e) => e.max_h(HELD_STEP_LINES * LINE_HEIGHT).overflow_hidden()).text_color(p.t.muted).when(opensSession, (e) => ownPressEl(e, p).hover((s) => s.text_color(p.t.foreground)).active((s) => s.text_color(p.t.foreground)).on_click((e, cx) => {
     cx.stop_propagation();
     const isSecondClick = e.click_count > 1;
     if (!isSecondClick && opens !== undefined)
@@ -21970,7 +21955,7 @@ function ageEls(r, shown, swap, p, isUnderTitle) {
   if (shown.age === null || isAgeHidden && isUnderTitle)
     return [];
   const followsSource = isUnderTitle && shown.source !== undefined;
-  const el = div36().id(`age ${r.id}`).flex_none().when(!isUnderTitle, (a) => a.ml(INSET)).when(isOnCards(p), (a) => a.mr(-TEXT_END_BEARING_PT)).text_color(p.t.muted).child(followsSource ? `${DOT}${shown.age}` : shown.age);
+  const el = div35().id(`age ${r.id}`).flex_none().when(!isUnderTitle, (a) => a.ml(INSET)).text_color(p.t.muted).child(followsSource ? `${DOT}${shown.age}` : shown.age);
   return [isAgeHidden ? el.opacity(0) : ageSwappedEl(swap, el)];
 }
 function bodyEls(from, isSelected, p, x, isInert, titleEnd, warn, hasControls, color) {
@@ -22063,14 +22048,13 @@ function panelEl(r, shown, m, p, columns, isLeaving, titleEnd) {
     color
   });
   const field = replyField(from, p);
-  const fieldRadius = isOnCards(p) ? FILL_RADIUS : BOX_RADIUS;
   const endGap = under.length === 0 ? LINE_LEADING_PT : undefined;
   const actionsEndGap = from.field ? undefined : endGap;
   const buttonLines = () => isConnected ? controlBranchEls(actions, { ...placeOf("buttons"), endGap: actionsEndGap ?? 0 }, p, x, isInert) : [
     buttonsEl(actions, p, partX("buttons", x), isInert, innerGap("buttons"), undefined, contentWidth(r, p), actionsEndGap)
   ];
   const fieldLines = (f) => {
-    const el = fieldEl(f, p, partX("field", x), isInert, opening, r.id, fieldRadius);
+    const el = fieldEl(f, p, partX("field", x), isInert, opening, r.id, BOX_RADIUS);
     return (isConnected ? fieldBranchEl(el, placeOf("field"), x) : el.pt(innerGap("field"))).mb(endGap ?? 0);
   };
   const controls = [...actions.length > 0 ? buttonLines() : [], ...field ? [fieldLines(field)] : []];
@@ -22078,7 +22062,7 @@ function panelEl(r, shown, m, p, columns, isLeaving, titleEnd) {
     ...body.els,
     ...warning ? [warning] : [],
     ...under.length && controls.length ? [
-      div36().relative().pt(gapOf(firstControl)).children(isConnected ? [trunkEl(x, color, controlsTrunkTop, gapOf(firstControl) - controlsTrunkTop)] : []).child(fitEl(controlsKey, p, v_flex16().py(CONTROL_REACH_PT).children(controls)).my(-CONTROL_REACH_PT))
+      div35().relative().pt(gapOf(firstControl)).children(isConnected ? [trunkEl(x, color, controlsTrunkTop, gapOf(firstControl) - controlsTrunkTop)] : []).child(fitEl(controlsKey, p, v_flex16().py(CONTROL_REACH_PT).children(controls)).my(-CONTROL_REACH_PT))
     ] : controls,
     ...under
   ];
@@ -22106,28 +22090,28 @@ function underEls(r, from, m, p, x, above) {
 }
 
 // src/paint-since.ts
-import { div as div37 } from "gpui-kit";
-import { h_flex as h_flex21, v_flex as v_flex17 } from "gpui-base";
-var choiceTextEl = ({ text, why }, t) => why === null ? div37().min_w(0).whitespace_normal().child(text) : h_flex21().min_w(0).flex_wrap().whitespace_normal().children([...wordEls(text, t.foreground), ...wordEls(why, t.muted)]);
+import { div as div36 } from "gpui-kit";
+import { h_flex as h_flex20, v_flex as v_flex17 } from "gpui-base";
+var choiceTextEl = ({ text, why }, t) => why === null ? div36().min_w(0).whitespace_normal().child(text) : h_flex20().min_w(0).flex_wrap().whitespace_normal().children([...wordEls(text, t.foreground), ...wordEls(why, t.muted)]);
 function choiceEl(c, p, isInert) {
   const key = `${c.id} field`;
   const height = p.heights.get(key) ?? 0;
   const opening = { isOpen: height > 0, startsAt: boxOpensAt(p, key, height, enterDelayMs(height)) };
-  const field = c.field ? div37().w_full().pt(CONTROL_GAP).child(fieldEl(c.field, p, 0, isInert, opening, c.id)) : div37();
+  const field = c.field ? div36().w_full().pt(CONTROL_GAP).child(fieldEl(c.field, p, 0, isInert, opening, c.id)) : div36();
   const buttons = c.field === null ? c.buttons : [];
   return v_flex17().child(choiceTextEl(c, p.t)).children(c.feedback ? [feedbackEl(c.id, c.feedback, p)] : []).child(sizeEl(key, p, field).w_full()).children(buttons.length > 0 ? [buttonsEl(buttons, p, 0, isInert)] : []);
 }
 function changeEl({ mark, name, word }, t) {
   const words = nameWords(name).map((w) => w.replaceAll(" ", NO_BREAK_SPACE2));
   const last = statusPartEl(`${words.at(-1) ?? ""}${word === null ? "" : CHANGE_WORD_GAP}`);
-  return h_flex21().items_start().child(markEl(mark, t)).child(h_flex21().flex_1().min_w(0).flex_wrap().children(words.slice(0, -1).map((w) => statusPartEl(`${w}${NO_BREAK_SPACE2}`))).child(lastWordEl(last, word === null ? [] : [statusPartEl(word).text_color(t.muted)])));
+  return h_flex20().items_start().child(markEl(mark, t)).child(h_flex20().flex_1().min_w(0).flex_wrap().children(words.slice(0, -1).map((w) => statusPartEl(`${w}${NO_BREAK_SPACE2}`))).child(lastWordEl(last, word === null ? [] : [statusPartEl(word).text_color(t.muted)])));
 }
 function sinceEl(b, p, isInert) {
   const { t } = p;
   const { partEl } = partsOf3("since", b.id, null, p);
-  const title = h_flex21().id(`since ${b.id}`).items_start().px(p.edge).py(LIST_GAP).rounded(FILL_RADIUS).accessibility_label(b.title).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.press(b.toggle, cx, e.modifiers.alt))).child(partEl("name", div37().min_w(0).whitespace_normal().font_semibold().child(b.title))).child(foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert }));
+  const title = h_flex20().id(`since ${b.id}`).items_start().px(p.edge).py(LIST_GAP).rounded(FILL_RADIUS).accessibility_label(b.title).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.press(b.toggle, cx, e.modifiers.alt))).child(partEl("name", div36().min_w(0).whitespace_normal().font_semibold().child(b.title))).child(foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert }));
   const changes = v_flex17().gap(SMALL_GAP).children(b.changes.map((c) => changeEl(c, t)));
-  const decided = v_flex17().gap(SMALL_GAP).children(b.decidedTitle === null ? [] : [div37().text_color(t.muted).child(b.decidedTitle)]).child(v_flex17().gap(CHILD_GAP).children(b.decided.map((c) => choiceEl(c, p, isInert))));
+  const decided = v_flex17().gap(SMALL_GAP).children(b.decidedTitle === null ? [] : [div36().text_color(t.muted).child(b.decidedTitle)]).child(v_flex17().gap(CHILD_GAP).children(b.decided.map((c) => choiceEl(c, p, isInert))));
   const texts = [...b.changes.length > 0 ? [changes] : [], ...b.decided.length > 0 ? [decided] : []];
   return v_flex17().child(title).child(partEl("under", v_flex17().when(texts.length > 0, (e) => e.px(p.edge).pb(LIST_GAP).gap(CONTROL_GAP).children(texts))));
 }
@@ -22135,9 +22119,9 @@ function sinceEl(b, p, isInert) {
 // src/paint-blocks.ts
 function prEl(b, p, isInert) {
   const { t } = p;
-  const title = h_flex22().items_start().child(div38().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title)).when(!p.isNarrow, (e) => e.child(div38().flex_none().ml(INSET).text_color(t.muted).child(b.number)));
+  const title = h_flex21().items_start().child(div37().flex_1().min_w(0).font_semibold().whitespace_normal().child(b.title)).when(!p.isNarrow, (e) => e.child(div37().flex_none().ml(INSET).text_color(t.muted).child(b.number)));
   const statusParts = (l) => [
-    ...p.isNarrow ? [div38().flex_none().text_color(t.muted).child(b.number)] : [],
+    ...p.isNarrow ? [div37().flex_none().text_color(t.muted).child(b.number)] : [],
     ...l.status ? [statusPartEl(l.status.text).text_color(colorOf(t, l.status.tone))] : [],
     ...l.unlisted.map((u) => statusPartEl(u).text_color(t.muted))
   ];
@@ -22147,30 +22131,30 @@ function prEl(b, p, isInert) {
     result: (f) => feedbackEl(b.id, f, p)
   });
   const warning = warningBoxEl(b.id, b.warning, p, (text) => lineEl(text, colorOf(t, "error"), 0).pt(CONTROL_GAP));
-  return v_flex18().pl(p.edge).pr(p.edge).child(sizeEl(prHeadId(b.id), p, title)).child(prStatusEl(b, p, (l) => div38().pt(INSIDE_GAP).child(partedEl(statusParts(l), t.muted)))).children([...tail.slice(0, 1), warning, ...tail.slice(1)]);
+  return v_flex18().pl(b.isInTextColumn ? p.edge + MARK_W : p.edge).pr(p.edge).child(sizeEl(prHeadId(b.id), p, title)).child(prStatusEl(b, p, (l) => div37().pt(INSIDE_GAP).child(partedEl(statusParts(l), t.muted)))).children([...tail.slice(0, 1), warning, ...tail.slice(1)]);
 }
 function textLineEl(b, p, isInert) {
   const { t } = p;
-  return v_flex18().pl(p.edge).pr(p.edge).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex22().gap(CONTROL_GAP).items_center().child(div38().flex_1().min_w(0).whitespace_normal().child(b.text ?? "")).when(b.buttons.length > 0, (e) => e.child(h_flex22().flex_none().gap(CONTROL_GAP).children(lineEndButtonEls(b.buttons, p, isInert, fillPadOf(b, p)))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
+  return v_flex18().pl(p.edge).pr(p.edge).child(warningBoxEl(b.id, b.warning ?? null, p, (text) => lineEl(text, colorOf(t, "error"), 0).pb(LIST_GAP))).child(h_flex21().gap(CONTROL_GAP).items_center().child(div37().flex_1().min_w(0).whitespace_normal().child(b.text ?? "")).when(b.buttons.length > 0, (e) => e.child(h_flex21().flex_none().gap(CONTROL_GAP).children(lineEndButtonEls(b.buttons, p, isInert, FILL_PAD))))).when(b.under !== null, (e) => e.child(lineEl(b.under ?? "", t.muted, 0))).when(b.feedback !== null, (e) => e.child(feedbackEl(b.id, b.feedback, p)));
 }
 function countEls(b, left, p) {
   const fade = countFade(b.count, left, p.now);
   if (fade === null)
     return [];
   const name = `count ${b.id}`;
-  const el = div38().id(name).pl(SMALL_GAP).text_color(p.t.muted).child(`${fade.count}`);
+  const el = div37().id(name).pl(SMALL_GAP).text_color(p.t.muted).child(`${fade.count}`);
   return [fadeEl(el, name, fade.opacity, fade, p)];
 }
 function headingEl(b, p, isInert) {
   if (b.isLabel)
     return labelEl2(b, p, isInert);
   const { t } = p;
-  const buttons = h_flex22().flex_none().gap(CONTROL_GAP).items_center().children(lineEndButtonEls(b.buttons, p, isInert, fillPadOf(b, p)));
-  return h_flex22().pl(p.edge).pr(p.edge).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).child(div38().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div38().flex_1()).when(b.aside !== undefined, (e) => e.child(div38().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).when(b.result !== undefined, (e) => e.child(div38().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div38().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
+  const buttons = h_flex21().flex_none().gap(CONTROL_GAP).items_center().children(lineEndButtonEls(b.buttons, p, isInert, FILL_PAD));
+  return h_flex21().pl(p.edge).pr(p.edge).items_center().when(b.result !== undefined, (e) => e.min_h(BUTTON_H)).child(div37().min_w(0).whitespace_normal().font_semibold().child(b.text)).children(countEls(b, p.motion.get(b.id)?.countLeft ?? null, p)).child(div37().flex_1()).when(b.aside !== undefined, (e) => e.child(div37().flex_none().ml(INSET).font_family(p.mono).text_color(t.muted).child(b.aside ?? ""))).when(b.result !== undefined, (e) => e.child(div37().flex_none().ml(INSET).child(partedEl((b.result ?? []).map((r) => div37().text_color(colorOf(t, r.tone)).child(r.text)), faintOf(t))))).child(buttons);
 }
 function namedFoldEl(text, chevron, t) {
   const words = text.split(" ").filter((word) => word);
-  return h_flex22().flex_wrap().min_w(0).children([
+  return h_flex21().flex_wrap().min_w(0).children([
     ...wordEls(words.slice(0, -1).join(" "), t.muted),
     lastWordEl(statusPartEl(words.at(-1) ?? "").text_color(t.muted), [chevron])
   ]);
@@ -22187,8 +22171,8 @@ function foldEl(b, p, isInert) {
   };
   const chevron = foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert });
   const text = namedFoldEl(b.text, chevron, t);
-  const line = h_flex22().id(`fold press ${b.id}`).min_w(0).items_start().px(fillPadOf(b, p)).mx(-fillPadOf(b, p)).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.press(press, cx, e.modifiers.alt))).child(text);
-  return nestedEl(h_flex22(), `fold ${b.id}`, b.depth, p).pl(p.edge + MARK_W).py(padOf(b)).items_start().child(line);
+  const line = h_flex21().id(`fold press ${b.id}`).min_w(0).items_start().px(FILL_PAD).mx(-FILL_PAD).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.press(press, cx, e.modifiers.alt))).child(text);
+  return nestedEl(h_flex21(), `fold ${b.id}`, b.depth, p).pl(p.edge + MARK_W).py(padOf(b)).items_start().child(line);
 }
 function blockEl(b, p) {
   const { t } = p;
@@ -22199,14 +22183,12 @@ function blockEl(b, p) {
     return rowEl(b, p);
   if (b.kind === "status")
     return statusEl(b, p, isLeaving);
-  if (b.kind === "card")
-    return cardEl(b, p, isInert);
-  if (b.kind === "underway")
-    return underwayEl(b, p, isInert);
-  if (b.kind === "cardMore")
-    return cardMoreEl(b, p, isInert);
-  if (b.kind === "cardEnd")
-    return div38().h(CARD_BORDER_PT);
+  if (b.kind === "project")
+    return projectEl(b, p, isInert);
+  if (b.kind === "goal")
+    return goalEl(b, p, isInert);
+  if (b.kind === "work")
+    return workEl(b, p, isInert);
   if (b.kind === "pr")
     return prEl(b, p, isInert);
   if (b.kind === "line")
@@ -22227,19 +22209,16 @@ function blockEl(b, p) {
     const height = p.heights.get(b.id);
     const startsAt = (p.boxes.at(contentBoxId(b.id, m)) ?? p.now) + enterDelayMs(height ?? 0);
     const opening = isShownAsOpening ? { isOpen: m.box === "open" && height !== undefined, startsAt } : keepsButtonsFade;
-    return nestedEl(div38(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(p.edge).child(fieldEl(b.field, p, 0, isLeaving, opening));
+    return nestedEl(div37(), `indent ${b.id}`, 0, p, lineInsetOf(b.isAtEdge)).pl(p.edge).child(fieldEl(b.field, p, 0, isLeaving, opening));
   }
   if (b.kind === "note")
     return noteEl(b, p, (b.buttons ?? []).map((x) => buttonEl(x, p, isLeaving)), b.feedback ? [feedbackEl(b.id, b.feedback, p)] : []);
   if (b.kind === "caption")
-    return div38().pl(p.edge).pr(p.edge).text_color(t.muted).child(b.text);
+    return div37().pl(p.edge).pr(p.edge).text_color(t.muted).child(b.text);
   if (b.kind === "banner")
     return bannerEl(b.banner, p, b.buttons.map((x) => buttonEl(x, p, isInert, false, bannerFillOf(b.banner, t))), b.feedback ? feedbackEl(b.id, b.feedback, p) : null, b.after, b.areButtonsUnder === true);
-  return div38();
+  return div37();
 }
-
-// src/all-form.ts
-var ALL_FORM = { shown: "list" };
 
 // src/pane-notes.ts
 var terminalNotes = (at) => at.is === "no-inbox" && at.isCodexOnSharedDaemon ? [
@@ -22413,8 +22392,7 @@ function* workOutPage(host, env, cx, isShort) {
     listHeight: next.listHeight
   };
   const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null;
-  const isOnCards = list !== null && pages.top.is === "all" && ALL_FORM.shown === "cards";
-  const fit = fitted?.fit ?? paneFit(look, zoom, isOnCards ? CARD_EDGE : EDGE);
+  const fit = fitted?.fit ?? paneFit(look, zoom);
   const screen = fitted?.screen ?? null;
   const inbox = screen?.is === "inbox" ? screen : null;
   const scoped = shownList ? shownList.list.draw(pages.sessions, shownList.scope, at, now, isShort, sight.isSortedAfresh) : null;
@@ -22707,7 +22685,7 @@ function* workOutPage(host, env, cx, isShort) {
 }
 
 // src/paint-steps.ts
-import { div as div39 } from "gpui-kit";
+import { div as div38 } from "gpui-kit";
 
 // src/paint-context.ts
 function paneContext(cx, ask, askLater = ask) {
@@ -23072,7 +23050,7 @@ class PaneSteps {
     if (!this.work.isChecking())
       this.setCalls(cx);
     if (latest === null)
-      return div39();
+      return div38();
     const { page, undrawn } = latest;
     const screen = page.screen(page.rows.map((row) => this.viewOf(row.key)));
     if (undrawn.has(PANE)) {
@@ -23130,7 +23108,7 @@ class PaneSteps {
   }
   drawRow(key) {
     const draw = this.latest?.draws.get(key);
-    const el = draw?.() ?? div39();
+    const el = draw?.() ?? div38();
     if (draw)
       this.shows.set(key, draw);
     this.latest?.undrawn.delete(key);
@@ -24483,7 +24461,168 @@ function withSessionsOf(was, now) {
 }
 var ROW_INPUTS = fieldsOf3(INPUTS);
 
-// src/draw-all-cards.ts
+// src/draw-projects.ts
+var toggleOf = (id, label) => button(id, label, "quiet", { is: "view", change: { toggleFold: id } });
+var still = (block) => ({ id: block.id, stop: null, block: () => block });
+var foldItem = (id, text, isOpen) => still({ kind: "fold", id, depth: 0, text, isOpen, change: { toggleFold: id } });
+function workItem(work) {
+  const block = {
+    kind: "work",
+    isProject: false,
+    depth: 0,
+    tree: [],
+    name: null,
+    aside: null,
+    opens: null,
+    toggle: null,
+    isUnfolded: false,
+    isLink: false,
+    isSelected: false,
+    ...work
+  };
+  const isPressable = block.opens !== null || block.toggle !== null;
+  return {
+    id: block.id,
+    stop: isPressable ? "line" : null,
+    block: (o) => ({ ...block, isSelected: isPressable && block.id === o.ui.selectedKey })
+  };
+}
+var goalSessionItem = (g) => workItem({
+  id: `session ${g.sessionKey}`,
+  isLink: true,
+  isWorking: g.isWorking,
+  name: g.name,
+  text: "",
+  opens: g.sessionKey
+});
+var asideOf = (apart, unread) => [apart, unread].filter(Boolean).join(" · ") || null;
+var doesOf3 = ({ isWorking, unread }) => {
+  if (isWorking)
+    return PROJECTS_COPY.working;
+  return unread === null ? PROJECTS_COPY.idle : "";
+};
+var sessionItem = (g, at) => workItem({
+  ...at,
+  isLink: at === undefined,
+  id: `session ${g.sessionKey}`,
+  isWorking: g.isWorking,
+  name: g.name,
+  aside: asideOf(g.origin, g.unread),
+  text: g.sentence ?? g.goal ?? doesOf3(g),
+  opens: g.sessionKey
+});
+function rowBlock2(r, g, o) {
+  const { under } = r;
+  if (r.is === "agent")
+    return { ...blockedAgentBlock(r.agent, g.sessionKey, under, o), isTitleWhole: true };
+  if (r.is === "pr") {
+    const isOwn = r.row.owningSessionKey === g.sessionKey;
+    const unlisted = isOwn ? [] : [sessionDisplayName(r.row.owningSessionName)];
+    return { ...prRowBlock(r.row, o, unlisted), isInTextColumn: true };
+  }
+  const { row } = r;
+  if (row.settled)
+    return scopedSettledBlock(row, row.settled, o, under === null ? {} : { source: under });
+  const entry = o.lookup(row.sessionKey);
+  addReplyTarget(o.replyTargets, row, entry);
+  const block = askRowBlock(row, {
+    ui: o.ui,
+    isSelected: r.id === o.ui.selectedKey,
+    actions: o.actions,
+    entry,
+    opens: row.sessionKey,
+    age: o.clock.ageOf(row.ask.at),
+    card: { source: under, isOwn: row.sessionKey === g.sessionKey, isPlainSource: true },
+    context: null
+  });
+  return { ...block, isTitleWhole: true };
+}
+var rowItem = (r, g) => ({
+  id: r.id,
+  stop: r.is !== "pr" && isOpenRow(r) ? "row" : null,
+  block: (o) => rowBlock2(r, g, o)
+});
+var moreFoldId = (sessionKey) => `more ${sessionKey}`;
+function goalItems(g, isOnlyOne, folds) {
+  const leftId = `left ${g.sessionKey}`;
+  const moreId = moreFoldId(g.sessionKey);
+  const isMoreShown = folds.has(moreId);
+  const stepsLeft = stepsLeftText(g, isMoreShown);
+  const unfolds = stepsLeft !== null || !isOnlyOne;
+  const isNamed = !isOnlyOne || g.unread !== null;
+  const text = g.goal ?? g.sentence ?? (isNamed ? g.name : null);
+  const isSentenceApart = g.goal !== null && g.sentence !== null;
+  const holdsNothing = text === null && g.rows.length === 0 && g.more.length === 0 && g.underWay.length === 0;
+  const does = holdsNothing ? doesOf3(g) : g.sentence;
+  return [
+    ...text === null ? [] : [
+      still({
+        kind: "goal",
+        id: `goal ${g.sessionKey}`,
+        text,
+        origin: asideOf(g.origin, g.unread),
+        bar: g.bar,
+        toggle: unfolds ? toggleOf(leftId, text) : null
+      })
+    ],
+    ...folds.has(leftId) && stepsLeft !== null ? [
+      still({
+        kind: "note",
+        id: leftId,
+        text: stepsLeft,
+        tone: "muted",
+        isHead: false,
+        isAtEdge: true,
+        isStrong: false,
+        depth: 0
+      })
+    ] : [],
+    ...folds.has(leftId) && !isOnlyOne ? [goalSessionItem(g)] : [],
+    ...g.rows.map((r) => rowItem(r, g)),
+    ...g.more.length > 0 ? [foldItem(moreId, PROJECTS_COPY.more(g.more.filter(isWaiting).length, g.more.length), isMoreShown)] : [],
+    ...isMoreShown ? g.more.map((r) => rowItem(r, g)) : [],
+    ...g.underWay.map((step) => workItem({ id: step.id, isWorking: step.isRunning, text: step.name })),
+    ...(isSentenceApart || holdsNothing) && does !== null ? [workItem({ id: `does ${g.sessionKey}`, isWorking: g.isWorking, text: does })] : []
+  ];
+}
+function quietItems(p, folds) {
+  const foldId = `sessions ${p.id}`;
+  const [first, ...others] = p.goals;
+  const hasSeveral = others.length > 0;
+  const isUnfolded = hasSeveral && folds.has(foldId);
+  return [
+    workItem({
+      id: p.id,
+      isProject: true,
+      isWorking: p.now.isWorking,
+      name: p.name,
+      aside: asideOf(p.owner, p.now.unread),
+      text: p.now.text ?? "",
+      opens: hasSeveral ? null : first?.sessionKey ?? null,
+      toggle: hasSeveral ? toggleOf(foldId, p.name) : null,
+      isUnfolded,
+      tree: isUnfolded ? [{ depth: 0, is: "down" }] : []
+    }),
+    ...isUnfolded ? p.goals.map((g, i) => sessionItem(g, { depth: 1, tree: [{ depth: 0, is: i === p.goals.length - 1 ? "last" : "mid" }] })) : []
+  ];
+}
+function projectItems(p, folds) {
+  if (!p.isOpen)
+    return quietItems(p, folds);
+  const sessions = [...p.goals, ...p.quiet];
+  const only = sessions.length === 1 ? sessions[0] : undefined;
+  const quietId = `quiet ${p.id}`;
+  const isQuietShown = folds.has(quietId);
+  return [
+    still({ kind: "project", id: p.id, name: p.name, owner: p.owner, opens: only?.sessionKey ?? null }),
+    ...p.goals.flatMap((g) => goalItems(g, only !== undefined, folds)),
+    ...p.quiet.length > 0 ? [foldItem(quietId, PROJECTS_COPY.quiet(p.quiet.length), isQuietShown)] : [],
+    ...isQuietShown ? p.quiet.map((g) => sessionItem(g)) : []
+  ];
+}
+var projectsItems = (projects, folds) => projects.flatMap((p) => projectItems(p, folds));
+
+// src/draw-all.ts
 function resumeLineOf(view, draw, clock) {
   const isResultDue = isResumeResultDue(draw, clock);
   const group = groupScopedAsks(view.asks, view.scope, isResultDue).find((g) => g.id === API_ERROR_STOPS.id);
@@ -24500,218 +24639,72 @@ function alwaysShownRows({
   broughtBack,
   lookup
 }) {
-  const isFailed = (row) => rowFeedbackOf(scopedAskId(row), row.ask.id, lookup(row.sessionKey), pressErrors, undefined, row.ask.feedback)?.tone === "error";
-  return new Set([...view.asks.filter(isFailed).map(scopedAskId), ...broughtBack ?? [], ...typing ? [typing] : []]);
-}
-var cardsForm = (o) => {
-  const { cards, quiet, order } = sessionsPage(o.view, o.shownOrder ?? [], alwaysShownRows(o), o.isOpening);
-  return {
-    stopIds: cardStopIds(cards),
-    firstRowId: firstCardRowId(cards),
-    quiet,
-    order,
-    draw: (rows) => {
-      const resumeLine = resumeLineOf(o.view, o.resumeAll, o.clock);
-      return {
-        blocks: [...resumeLine ? [resumeLine.block] : [], ...sessionsPageBlocks(cards, rows)],
-        resumeAll: resumeLine?.resumeAll
-      };
-    }
+  const mayBeLost = (row) => {
+    const line = rowFeedbackOf(scopedAskId(row), row.ask.id, lookup(row.sessionKey), pressErrors, undefined, row.ask.feedback);
+    return line?.tone === "error" || line?.source?.is === "unconfirmed";
   };
-};
-
-// ../core/view/sessions-list.ts
-var groupKey = (g) => `group ${g.id}`;
-var urgentFirst = (groups) => [
-  ...groups.filter((g) => g.urgent),
-  ...groups.filter((g) => !g.urgent)
-];
-function withNow(groups, hasAgents) {
-  const isMissing = hasAgents && !groups.some((g) => g.id === NEEDS_YOU_NOW.id);
-  return isMissing ? urgentFirst([...groups, { ...NEEDS_YOU_NOW, urgent: true, rows: [] }]) : [...groups];
+  const hasFailedPress = (row) => prFeedbackOf(row, lookup, pressErrors)?.tone === "error";
+  return new Set([
+    ...view.asks.filter(mayBeLost).map(scopedAskId),
+    ...view.prs.filter(hasFailedPress).map((row) => `scoped:${row.key}`),
+    ...broughtBack ?? [],
+    ...typing ? [typing] : []
+  ]);
 }
-function sessionsList(view, order, isOpening = false, showsResumeResult = false) {
-  const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening);
-  const inPlace = (nodes) => inShownOrder(nodes, (n) => n.sessionKey).map((n) => ({ ...n, children: inPlace(n.children) }));
-  const nodes = new Map(view.status.nodes.flatMap(everyUnder).map((n) => [n.sessionKey, n]));
-  const blockedAgents = inShownOrder(blockedAgentsOf(nodes, view.terminals), (a) => a.id);
-  const grouped = groupScopedAsks([...view.asks, ...view.settled.asks], view.scope, showsResumeResult);
-  const places = inShownOrder(withNow(grouped, blockedAgents.length > 0), groupKey);
-  const groups = urgentFirst(places).map((g) => ({ ...g, rows: inShownOrder(g.rows, scopedAskId) }));
-  const settledIn = new Set(view.settled.asks.map((r) => r.sessionKey));
-  const hasSettled = (node) => everyUnder(node).some((n) => settledIn.has(n.sessionKey));
-  const isFoldedAway = new Set(partitionStatusNodes(view.status.nodes).quiet.filter((n) => !hasSettled(n)));
-  const active = inPlace(view.status.nodes.filter((n) => !isFoldedAway.has(n)));
-  const quiet = inPlace([...isFoldedAway]);
-  return {
-    groups,
-    blockedAgents,
-    active,
-    quiet,
-    order: orderWith([
-      ...groups.flatMap((g) => [groupKey(g), ...g.rows.map(scopedAskId)]),
-      ...blockedAgents.map((a) => a.id),
-      ...[...active, ...quiet].flatMap(everyUnder).map((n) => n.sessionKey)
-    ])
-  };
-}
-
-// src/draw-all-list.ts
-var stopIdsOf = ({ groups, blockedAgents }) => groups.flatMap((g) => [
-  ...g.rows.filter((r) => !r.settled).map(scopedAskId),
-  ...g.id === NEEDS_YOU_NOW.id ? blockedAgents.map((a) => a.id) : []
-]);
-var activeHeading = (count) => ({
-  kind: "heading",
-  id: "all-active",
-  text: "Active",
-  count,
-  mark: null,
-  buttons: [],
-  isLabel: true
+var mutedLine = (id, text) => ({
+  kind: "note",
+  id,
+  text,
+  tone: "muted",
+  isHead: false,
+  isAtEdge: true,
+  isStrong: false,
+  depth: 0
 });
-var listForm = (o) => {
-  const { view, resumeAll } = o;
-  const isResultDue = isResumeResultDue(resumeAll, o.clock);
-  const list = sessionsList(view, o.shownOrder ?? [], o.isOpening, isResultDue);
-  const stops = list.groups.find((g) => g.id === API_ERROR_STOPS.id)?.rows ?? [];
-  const hasSeveralStops = stops.length > 1;
-  const { active, quiet, order } = list;
-  const stopIds = stopIdsOf(list);
-  return {
-    stopIds,
-    firstRowId: stopIds[0] ?? null,
-    quiet,
-    order,
-    draw: (rows) => {
-      const now = list.blockedAgents.map((a) => blockedAgentBlock(a, null, null, rows));
-      const asks = askGroupBlocks(list.groups, rows, {
-        now,
-        ...hasSeveralStops || isResultDue ? { resumeAll } : {}
-      });
-      const sessions = active.length > 0 ? [activeHeading(active.length), ...drawScopedStatus(view, false, { ...rows, section: active })] : [];
-      return { ...asks, blocks: [...asks.blocks, ...sessions] };
-    }
-  };
-};
-
-// src/draw-all.ts
 function drawAllScreen(o) {
-  const { view, selectedKey, expandedFolds, clock, lookup } = o;
-  const followedKey = o.followedKey ?? null;
-  const collapsedRows = o.collapsedRows ?? new Set;
-  const optionsShown = o.optionsShown ?? new Set;
-  const pressErrors = o.pressErrors ?? new Map;
-  const localResults = o.localResults ?? new Map;
-  const typing = o.typing ?? null;
-  const drafts = o.drafts;
+  const { view, selectedKey, expandedFolds, clock, lookup, resumeAll } = o;
   const actions = new Map;
   const replyTargets = new Map;
   const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup).map(onlyOfItsKind)];
-  const showPrs = expandedFolds.has("all-prs");
-  const showFinds = expandedFolds.has("all-finds");
-  const showQuiet = expandedFolds.has(SCOPED_QUIET_FOLD_ID);
-  const form = (ALL_FORM.shown === "cards" ? cardsForm : listForm)(o);
-  const { stopIds, quiet } = form;
-  const findings = showFinds ? [...view.findings, ...view.settled.findings] : view.findings;
-  const shownFindingIds = showFinds ? groupScopedFindings(findings, view.scope).flatMap((g) => g.rows.filter((r) => !r.settled).map((r) => `scoped:${r.key}`)) : [];
-  const firstRowId = form.firstRowId ?? shownFindingIds[0] ?? null;
-  const isShown = selectedKey !== null && [...stopIds, ...shownFindingIds].includes(selectedKey);
-  const effectiveSelected = isShown ? selectedKey : form.order.length > 0 ? firstRowId : null;
-  const selection = { selectedKey: effectiveSelected, followedKey, collapsedRows, optionsShown };
-  const ui = { ...selection, typing, drafts, pressErrors, localResults };
-  const section = (tab) => drawScopedScreen({
-    ...ui,
-    view: { ...view, findings },
-    tab,
-    clock,
-    lookup,
-    section: { actions, replyTargets }
+  const { projects, unreadSessions, order } = projectsPage(view, o.shownOrder ?? [], {
+    alwaysShown: alwaysShownRows(o),
+    isMoreShown: (key) => expandedFolds.has(moreFoldId(key)),
+    isOpening: o.isOpening
   });
-  const tree = (nodes) => drawScopedStatus(view, showQuiet, { ui, actions, lookup, clock, section: nodes });
-  const drawn = form.draw({ ui, actions, replyTargets, lookup, clock });
-  const isTopEmpty = drawn.blocks.length === 0;
-  if (isTopEmpty && view.prs.length === 0 && findings.length === 0 && quiet.length === 0) {
+  if (projects.length === 0) {
     const empty = emptyTabBlock(view, "needsYou", clock.now());
     return { tabs: [], banners, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [] };
   }
-  const blocks = [...drawn.blocks];
-  if (isTopEmpty && view.canSayNothingNeeded) {
-    blocks.push({
-      kind: "note",
-      id: "all-clear",
-      text: view.counts.sessions > 0 ? `Nothing waiting across ${view.counts.sessions} ${view.counts.sessions === 1 ? "session" : "sessions"}.` : "Nothing waiting.",
-      tone: "muted",
-      isHead: false,
-      isAtEdge: true,
-      isStrong: false,
-      depth: 0
-    });
-  }
-  if (view.prs.length > 0) {
-    blocks.push({
-      kind: "heading",
-      id: "all-prs",
-      text: "PRs",
-      count: view.prs.length,
-      mark: null,
-      buttons: [
-        button("all-prs-toggle", showPrs ? "Hide" : "Show", "quiet", {
-          is: "view",
-          change: { toggleFold: "all-prs" }
-        })
-      ],
-      isLabel: true
-    });
-    if (showPrs) {
-      blocks.push(...section("prs").blocks);
-    }
-  }
-  if (findings.length > 0) {
-    blocks.push({
-      kind: "heading",
-      id: "all-finds",
-      text: "Finds",
-      count: view.findings.length || null,
-      mark: null,
-      buttons: [
-        button("all-finds-toggle", showFinds ? "Hide" : "Show", "quiet", {
-          is: "view",
-          change: { toggleFold: "all-finds" }
-        })
-      ],
-      isLabel: true
-    });
-    if (showFinds)
-      blocks.push(...section("findings").blocks);
-  }
-  if (quiet.length > 0) {
-    blocks.push({
-      kind: "heading",
-      id: SCOPED_QUIET_FOLD_ID,
-      text: "Quiet",
-      count: quiet.length,
-      mark: null,
-      buttons: [
-        button("scoped-quiet-toggle", showQuiet ? "Hide" : "Show", "quiet", {
-          is: "view",
-          change: { toggleFold: SCOPED_QUIET_FOLD_ID }
-        })
-      ],
-      isLabel: true
-    });
-    if (showQuiet)
-      blocks.push(...tree(quiet));
-  }
+  const items = projectsItems(projects, expandedFolds);
+  const isShown = items.some((i) => i.stop !== null && i.id === selectedKey);
+  const firstRow = items.find((i) => i.stop === "row");
+  const effectiveSelected = isShown ? selectedKey : firstRow?.id ?? null;
+  const ui = {
+    selectedKey: effectiveSelected,
+    followedKey: o.followedKey ?? null,
+    collapsedRows: o.collapsedRows ?? new Set,
+    optionsShown: o.optionsShown ?? new Set,
+    typing: o.typing ?? null,
+    drafts: o.drafts,
+    pressErrors: o.pressErrors ?? new Map,
+    localResults: o.localResults ?? new Map
+  };
+  const resumeLine = resumeLineOf(view, resumeAll, clock);
+  const isAllClear = view.canSayNothingNeeded && !projects.some((p) => p.isOpen);
   return {
     tabs: [],
     banners,
-    blocks,
+    blocks: [
+      ...resumeLine ? [resumeLine.block] : [],
+      ...isAllClear ? [mutedLine("all-clear", PROJECTS_COPY.clear)] : [],
+      ...items.map((i) => i.block({ ui, actions, replyTargets, lookup, clock })),
+      ...unreadSessions > 0 ? [mutedLine("all-reading", PROJECTS_COPY.reading(unreadSessions))] : []
+    ],
     actions,
     replyTargets,
     selectedKey: effectiveSelected,
-    resumeAll: drawn.resumeAll,
-    order: form.order
+    resumeAll: resumeLine?.resumeAll,
+    order
   };
 }
 
@@ -24985,10 +24978,10 @@ function drawRows(inputs, clock) {
   const { selectedKey } = inputs;
   const first = render(selectedKey);
   const rowIds = rowIdsOf(first);
-  const headerIds = new Set(first.blocks.filter((b) => b.kind === "card").map((b) => b.id));
+  const workIds = new Set(first.blocks.filter((b) => b.kind === "work").map((b) => b.id));
   const isDrawn = selectedKey !== null && rowIds.includes(selectedKey);
   const goneKey = selectedKey !== null && !isDrawn && lastRowIds.includes(selectedKey) ? selectedKey : null;
-  const keyAfter = (gone) => rowAfterClose(lastRowIds.map((id) => ({ id, isWaiting: rowIds.includes(id) && !headerIds.has(id) })), gone);
+  const keyAfter = (gone) => rowAfterClose(lastRowIds.map((id) => ({ id, isWaiting: rowIds.includes(id) && !workIds.has(id) })), gone);
   const nextKey = goneKey === null ? selectedKey : keyAfter(goneKey);
   const result = goneKey === null ? first : render(nextKey);
   const { offered = null, isResultShown = false } = result.resumeAll ?? {};
@@ -25442,10 +25435,6 @@ class ScopedList {
     cx.notify();
   }
   toggleCollapse(blockId, cx) {
-    if (isScopedFold(blockId)) {
-      this.toggleFold(blockId, cx);
-      return;
-    }
     this.clearTyping();
     if (this.collapsedRows.has(blockId)) {
       this.collapsedRows.delete(blockId);
