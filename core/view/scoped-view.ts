@@ -28,9 +28,6 @@ export function scopedRowKey(sessionKey: SessionKey, rowId: string): ScopedRowKe
   return `${sessionKey}/${rowId}`
 }
 
-/** Whether `ask` is the agent's own dialog, a permission or a question, which is answered only where the agent runs. */
-const isDialogAsk = ({ kind }: SummaryAsk): boolean => kind === 'permission' || kind === 'dialog'
-
 export type ScopedAskRow = {
   key: ScopedRowKey
   sessionKey: SessionKey
@@ -41,11 +38,11 @@ export type ScopedAskRow = {
   lineageKeys?: readonly SessionKey[]
   host: string
   /**
-   * The session's agent, named only on a page whose sessions run more than one agent. Null for the agent's own dialog,
-   * whose text names it.
+   * The session's agent, named only on a page whose sessions run more than one agent. Null for a permission,
+   * whose title names it.
    */
   shownAgent: string | null
-  /** The session's goal, or null for the agent's own dialog, which says itself what it is for. */
+  /** The session's goal, or null for a permission, whose title says what it is for. */
   goal: string | null
   tier: AskUrgencyTier
   ask: SummaryAsk
@@ -243,7 +240,7 @@ export function buildScopedView(
   const toScopedAsk = (s: SessionSummary, ask: SummaryAsk): ScopedAskRow => {
     const lin = lineages.get(s.sessionKey)
     const lineage = lin?.names ?? []
-    const isDialog = isDialogAsk(ask)
+    const isPermission = ask.kind === 'permission'
     return {
       key: scopedRowKey(s.sessionKey, ask.id),
       sessionKey: s.sessionKey,
@@ -253,8 +250,8 @@ export function buildScopedView(
       lineage,
       lineageKeys: lin?.keys ?? [],
       host: s.host,
-      shownAgent: isDialog ? null : shownAgent(s.agent),
-      goal: isDialog ? null : s.goal,
+      shownAgent: isPermission ? null : shownAgent(s.agent),
+      goal: isPermission ? null : s.goal,
       tier: askUrgencyTier(ask),
       ask: inWords(s, ask),
       canFocus: s.capabilities.canFocus,

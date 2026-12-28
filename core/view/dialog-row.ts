@@ -3,6 +3,7 @@ import { dialogWaitText } from './band'
 import type { RowView } from './rows'
 import type { SessionView } from './session-view'
 import { withToolInWords } from '../domain/claude-tool-words'
+import { askedAction } from '../domain/permission-text'
 import { drawableText } from '../domain/text'
 
 /**
@@ -22,6 +23,11 @@ export function dialogRowId(dialog: OpenDialog): string {
 /** What the dialog asks, in one line: "Allow Claude to edit README.md?" for a permission, else the question. */
 export function dialogTitle(dialog: Pick<Dialog, 'kind' | 'text'>): string {
   return drawableText(dialog.kind === 'permission' ? `Allow ${dialog.text}?` : dialog.text)
+}
+
+/** The dialog's title for a narrow line beside the agent's own name, as Herdr's sidebar: "Allow: edit README.md?". */
+export function dialogLine(dialog: Pick<Dialog, 'kind' | 'text'>): string {
+  return dialog.kind === 'permission' ? drawableText(`Allow: ${askedAction(dialog.text)}?`) : dialogTitle(dialog)
 }
 
 /**

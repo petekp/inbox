@@ -15,6 +15,13 @@ test('an approval says what omp wants to do, with the file, page or change it na
   expect(titleOf('read', { path: 'https://docs.example.com/x' })).toBe('omp to read a page on docs.example.com')
   expect(titleOf('grep', { pattern: 'TODO', path: 'src/main.ts' })).toBe('omp to search files for "TODO" in main.ts')
   expect(titleOf('github', { op: 'pr_push', pr: '42' })).toBe('omp to push its changes to pull request 42 on GitHub')
+  expect(titleOf('write', { path: 'proc://build/kill' })).toBe('omp to stop one of its background tasks')
+  expect(titleOf('write', { path: 'ssh://box/etc/hosts' })).toBe('omp to write hosts on box')
+  expect(titleOf('lsp', { action: 'reload' })).toBe('omp to restart its code lookup tool')
+  expect(titleOf('memory_edit')).toBe('omp to change or remove something in its memory')
+  expect(titleOf('learn', { skill: { name: 'deploy' } })).toBe(
+    'omp to save something to its memory and write the deploy skill',
+  )
   expect(titleOf('video_trim')).toBe('omp to use its video trim tool')
 })
 

@@ -278,7 +278,7 @@ describe('the Herdr status line', () => {
   test('puts a stop and its fix first, then an open dialog', () => {
     const waiting = applyUpdate(EMPTY, parseReply(REPLY)!, 1, 1)
     const dialog = { kind: 'permission' as const, text: 'Claude to push main to origin', key: 'Bash command=git push' }
-    expect(statusOf(waiting, null, [dialog])).toBe('Allow Claude to push main to origin?')
+    expect(statusOf(waiting, null, [dialog])).toBe('Allow: push main to origin?')
     expect(
       statusOf(
         waiting,

@@ -38,7 +38,8 @@ function fetchPage({ raw }: ToolInput): string {
 }
 
 function leaveWorktree({ raw, is }: ToolInput): string {
-  if (raw('action') !== 'remove') return 'leave its separate copy of the project'
+  if (raw('action') === 'keep') return 'leave its separate copy of the project'
+  if (raw('action') !== 'remove') return 'leave or delete its separate copy of the project'
 
   return is('discard_changes')
     ? 'delete its separate copy of the project and the unsaved work in it'
@@ -55,11 +56,22 @@ function watch({ raw, object }: ToolInput): string | ToolAction {
   return site ? `watch ${watched} on ${site}` : `watch ${watched}`
 }
 
+const READS_CLOUD_TASKS = 'read your scheduled tasks in the cloud'
 const CLOUD_TASKS: Readonly<Record<string, string>> = {
   create: 'create a scheduled task in the cloud',
   update: 'change a scheduled task in the cloud',
   run: 'run a scheduled task in the cloud now',
   create_webhook_trigger: 'let another service start a task in the cloud',
+  list: READS_CLOUD_TASKS,
+  get: READS_CLOUD_TASKS,
+  list_runs: READS_CLOUD_TASKS,
+  get_run_log: READS_CLOUD_TASKS,
+}
+
+function scheduleTask({ raw, is }: ToolInput): string {
+  if (!raw('cron')) return 'schedule a task'
+
+  return is('recurring', true) ? 'schedule a task that repeats' : 'schedule a task for later'
 }
 
 function artifact(input: ToolInput): string {
@@ -67,7 +79,7 @@ function artifact(input: ToolInput): string {
   switch (input.raw('action')) {
     case '':
     case 'publish':
-      return page === '""' ? 'publish a page on claude.ai' : `publish ${page} as a page on claude.ai`
+      return page === '""' ? 'publish or read your pages on claude.ai' : `publish ${page} as a page on claude.ai`
     case 'upload_asset':
       return `${filesAction('upload', [input.raw('file_path')])} to a page on claude.ai`
     case 'delete_asset':
@@ -140,11 +152,11 @@ const CLAUDE_TOOLS: Readonly<Record<string, Words>> = {
   TaskUpdate: 'update its task list',
   TaskGet: 'read its task list',
   TaskList: 'read its task list',
-  CronCreate: ({ is }) => (is('recurring') ? 'schedule a task that repeats' : 'schedule a task for later'),
+  CronCreate: scheduleTask,
   CronDelete: 'cancel a scheduled task',
   CronList: 'list its scheduled tasks',
   ScheduleWakeup: ({ is }) => (is('stop') ? 'stop starting again by itself' : 'start again by itself later'),
-  RemoteTrigger: ({ raw }) => CLOUD_TASKS[raw('action')] ?? 'read your scheduled tasks in the cloud',
+  RemoteTrigger: ({ raw }) => CLOUD_TASKS[raw('action')] ?? 'read or change your scheduled tasks in the cloud',
   Artifact: artifact,
   ArtifactCheck: 'check a page on claude.ai',
   ArtifactComments: 'read or answer the comments on a page on claude.ai',

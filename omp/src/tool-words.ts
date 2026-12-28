@@ -49,6 +49,25 @@ function editFiles(input: ToolInput): string {
 
 const asClaudeTool = (tool: string, input: Record<string, unknown>) => claudeToolAction(tool, input).does
 
+/** omp also writes to addresses that are no file: each stands for a thing the write acts on. */
+function writePath(input: ToolInput): string {
+  const [, scheme, place = ''] = /^([a-z]+):\/\/(.*)$/i.exec(pathOf(input)) ?? []
+  switch (scheme) {
+    case 'proc':
+      return place.endsWith('/kill') ? 'stop one of its background tasks' : 'control one of its background tasks'
+    case 'agent':
+      return 'send a message to another agent'
+    case 'cfg':
+      return 'change its settings'
+    case 'conflict':
+      return 'resolve a merge conflict'
+    case 'ssh':
+      return `${filesAction('write', [place])} on ${place.split('/')[0]}`
+  }
+
+  return filesAction('write', [pathOf(input)])
+}
+
 /** A read's `path` may be a web address. */
 function readPath(input: ToolInput): string {
   const path = pathOf(input)
@@ -109,6 +128,13 @@ function codeServer({ raw, file, is, text }: ToolInput): string {
       return file('file') ? `rename ${file('file')}` : 'rename a file'
     case 'code_actions':
       if (is('apply')) return file('file') ? `apply a suggested fix to ${file('file')}` : 'apply a suggested fix'
+      break
+    case 'reload':
+      return 'restart its code lookup tool'
+    case 'request':
+      return 'send a command to its code lookup tool'
+    case '':
+      return 'use its code lookup tool'
   }
 
   return asClaudeTool('LSP', { filePath: raw('file') })
@@ -124,13 +150,19 @@ function debug({ raw, file }: ToolInput): string | ToolAction {
   return 'debug a program'
 }
 
+const MEMORY_EDITS: Readonly<Record<string, string>> = {
+  update: 'change something in its memory',
+  forget: 'remove something from its memory',
+  invalidate: 'remove something from its memory',
+}
+
 const SKILL_VERBS: Readonly<Record<string, string>> = { create: 'create', update: 'change', delete: 'delete' }
 
 /** What each of omp's own tools does, but for those Claude Code has under another name. */
 const OMP_TOOLS: Readonly<Record<string, Words>> = {
   bash: ({ raw }) => claudeToolAction('Bash', { command: raw('command'), description: raw('description') }),
   edit: editFiles,
-  write: input => filesAction('write', [pathOf(input)]),
+  write: writePath,
   read: readPath,
   grep: input => asClaudeTool('Grep', { pattern: input.raw('pattern'), path: pathOf(input) }),
   glob: findFiles,
@@ -163,11 +195,14 @@ const OMP_TOOLS: Readonly<Record<string, Words>> = {
       ? 'scan the project for security problems in the cloud'
       : 'scan the project for security problems',
   retain: 'save something to its memory',
-  learn: 'save something to its memory',
+  learn: ({ object }) => {
+    const skill = toolInput(object('skill')).text('name')
+
+    return `save something to its memory${skill ? ` and write the ${skill} skill` : ''}`
+  },
   recall: 'search its memory',
   reflect: 'search its memory',
-  memory_edit: ({ raw }) =>
-    raw('op') === 'update' ? 'change something in its memory' : 'remove something from its memory',
+  memory_edit: ({ raw }) => MEMORY_EDITS[raw('op')] ?? 'change or remove something in its memory',
   manage_skill: ({ raw, text }) =>
     `${SKILL_VERBS[raw('action')] ?? 'change'} ${text('name') ? `the ${text('name')} skill` : 'a skill'}`,
   generate_image: 'make an image',

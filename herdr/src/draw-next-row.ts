@@ -45,11 +45,14 @@ export type NextRows = {
 
 type NextGroup = { id: string; title: string; sessionKey: SessionKey }
 
+/** The line under an ask's title: that only its terminal can answer a question dialog, or the work the ask holds up. */
+const sourceOf = ({ ask }: ScopedAskRow): string | null =>
+  ask.kind === 'dialog' ? SESSION_CARD_COPY.waitsInItsTerminal : holdsUpLineOf(ask.holdsUp)
+
 function askBlock(row: ScopedAskRow, group: NextGroup, o: PageRows): Block {
   if (row.settled) return scopedSettledBlock(row, row.settled, o)
   const entry = o.lookup(row.sessionKey)
   addReplyTarget(o.replyTargets, row, entry)
-  const heldUp = holdsUpLineOf(row.ask.holdsUp)
 
   return askRowBlock(row, {
     ui: o.ui,
@@ -57,9 +60,9 @@ function askBlock(row: ScopedAskRow, group: NextGroup, o: PageRows): Block {
     actions: o.actions,
     entry,
     age: o.clock.ageOf(row.ask.at),
-    card: { source: heldUp, isOwn: false, isPlainSource: true },
+    card: { source: sourceOf(row), isOwn: false, isPlainSource: true },
     opens: row.sessionKey,
-    context: heldUp === null ? row.goal : null,
+    context: holdsUpLineOf(row.ask.holdsUp) === null ? row.goal : null,
     group,
   })
 }

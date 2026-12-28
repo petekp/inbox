@@ -21,7 +21,7 @@ test('a stop and an open permission prompt lead the sidebar line until they clea
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
   await openPermissionDialog($, 'u1', { command: 'git push', description: 'Push main to origin' })
   await clock.settle()
-  expect(sidebarLines().at(-1)).toBe('Allow Claude to push main to origin?')
+  expect(sidebarLines().at(-1)).toBe('Allow: push main to origin?')
   await $.tool.call({
     tool: 'Bash',
     command: 'git push',

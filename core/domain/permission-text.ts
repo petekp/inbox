@@ -17,6 +17,7 @@ export type ToolInput = ReturnType<typeof toolInput>
 /** The most a title or the line under it quotes of a command. No more of one is saved or published. */
 const COMMAND_CHARS = 100
 const DESCRIPTION_CHARS = 80
+const TITLE_CHARS = 160
 const QUOTE_CHARS = 40
 
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
@@ -31,13 +32,16 @@ export function toolInput(input: Record<string, unknown>) {
     file: (key: string): string => baseName(text(key)),
     list: (key: string): unknown[] => (Array.isArray(input[key]) ? input[key] : []),
     object: (key: string): Record<string, unknown> => ({ ...(input[key] as object | null | undefined) }),
-    is: (key: string): boolean => input[key] === true,
+    is: (key: string, otherwise = false): boolean => (typeof input[key] === 'boolean' ? input[key] : otherwise),
   }
 }
 
 export function permissionAsk(agent: string, { does, command }: ToolAction): PermissionAsk {
-  return { text: `${agent} to ${does}`, ...(command ? { command } : {}) }
+  return { text: clipLabel(`${agent} to ${does}`, TITLE_CHARS), ...(command ? { command } : {}) }
 }
+
+/** What a permission's `text` asks for without the agent it starts with, for a line that has no room for both. */
+export const askedAction = (text: string): string => text.replace(/^\S+ to /, '')
 
 /** The permission row for a dialog when the host cannot tell which call it is for. */
 export const unnamedAsk = (agent: string): PermissionAsk => permissionAsk(agent, { does: 'use a tool' })
@@ -58,7 +62,9 @@ export function commandAction(command: string, description = ''): ToolAction {
   const said = describedAction(description)
   if (shown === '') return { does: said || 'run a command' }
 
-  return said && said !== shown ? { does: said, command: shown } : { does: `run ${shown}` }
+  const saysOnlyTheCommand = [shown, `run ${shown}`].some(same => same.toLowerCase() === said.toLowerCase())
+
+  return said && !saysOnlyTheCommand ? { does: said, command: shown } : { does: `run ${shown}` }
 }
 
 /** Code a call runs, which a title does not quote, since its first line seldom says what it does. */
@@ -68,11 +74,11 @@ export function codeAction(code: string, does: string): ToolAction {
 
 /** The site of `url`, or null when it is not a web address. */
 export const siteOf = (url: string): string | null =>
-  /^(?:https?|wss?):\/\/(?:[^/?#@]*@)?([^/?#:]+)/i.exec(url.trim())?.[1] ?? null
+  /^(?:https?|wss?):\/\/(?:[^/?#]*@)?(\[[^\]]*\]|[^/?#:]+)/i.exec(url.trim())?.[1] ?? null
 
 export function filesAction(verb: string, paths: readonly unknown[]): string {
   const [first, ...rest] = paths.flatMap(path =>
-    typeof path === 'string' && path.trim() ? [baseName(path.trim())] : [],
+    typeof path === 'string' && path.trim() ? [baseName(path.trim()) || path.trim()] : [],
   )
   if (first === undefined) return `${verb} files`
 

@@ -410,10 +410,11 @@ describe('scoped-view', () => {
       writtenAt: now,
       session: s,
       view: v,
-      openDialog: { kind: 'permission', text: 'bun test' },
+      openDialog: { kind: 'permission', text: 'Claude to run the tests', command: 'bun test' },
       remoteActions: ['resume'],
     })
     expect(sum.asks.map(a => a.kind)).toEqual(['permission', 'question'])
+    expect(sum.asks[0]).toMatchObject({ title: 'Allow Claude to run the tests?', command: 'bun test' })
     expect(sum.asks[0]?.at).toBe(0)
     expect(sum.asks[0]?.context).toBe("Answer in Claude's dialog.")
     expect(sum.asks[1]?.holdsUp).toEqual(['Ship API'])

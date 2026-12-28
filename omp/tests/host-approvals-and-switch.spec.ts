@@ -15,22 +15,22 @@ test('switching away from a running turn and shutting down clear openDialogs cle
   await call('agent_start', { type: 'agent_start' })
   await call('tool_approval_requested', { type: 'tool_approval_requested', toolCallId: 'b1', toolName: 'bash' })
   await settle()
-  expect(lastHerdrArgs()).toContain('inbox=Allow omp to run a command?')
+  expect(lastHerdrArgs()).toContain('inbox=Allow: run a command?')
 
   await call('session_switch', { type: 'session_switch', reason: 'new' }, makeCtx('s2'))
   await settle()
   await call('session_switch', { type: 'session_switch', reason: 'resume' }, makeCtx('s1'))
   await settle()
-  expect(lastHerdrArgs()).not.toContain('inbox=Allow omp to run a command?')
+  expect(lastHerdrArgs()).not.toContain('inbox=Allow: run a command?')
   expect(lastHerdrArgs()).toContain('--clear-token')
 
   await call('tool_approval_requested', { type: 'tool_approval_requested', toolCallId: 'b2', toolName: 'edit' })
   await settle()
-  expect(lastHerdrArgs()).toContain('inbox=Allow omp to edit files?')
+  expect(lastHerdrArgs()).toContain('inbox=Allow: edit files?')
   await call('session_shutdown', { type: 'session_shutdown' }, makeCtx('s1'))
   await call('session_start', { type: 'session_start' }, makeCtx('s1'))
   await settle()
-  expect(lastHerdrArgs()).not.toContain('inbox=Allow omp to edit files?')
+  expect(lastHerdrArgs()).not.toContain('inbox=Allow: edit files?')
 })
 
 test('a record stays with its starting session when omp retargets the same manager', async () => {

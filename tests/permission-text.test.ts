@@ -19,9 +19,18 @@ test('a permission names the file, site, skill or agent its call gives, in words
   expect(titleOf('EnterWorktree', { path: '/repo/worktrees/fix-login' })).toBe(
     'Claude to work in a separate copy of the project named fix-login',
   )
+  expect(titleOf('ExitWorktree', { action: 'keep' })).toBe('Claude to leave its separate copy of the project')
   expect(titleOf('ExitWorktree', { action: 'remove', discard_changes: true })).toBe(
     'Claude to delete its separate copy of the project and the unsaved work in it',
   )
+})
+
+test('a call that does not say which of a tool’s actions it takes gets words that cover them all', () => {
+  expect(titleOf('ExitWorktree')).toBe('Claude to leave or delete its separate copy of the project')
+  expect(titleOf('RemoteTrigger')).toBe('Claude to read or change your scheduled tasks in the cloud')
+  expect(titleOf('Artifact')).toBe('Claude to publish or read your pages on claude.ai')
+  expect(titleOf('CronCreate')).toBe('Claude to schedule a task')
+  expect(titleOf('CronCreate', { cron: '0 9 * * *', prompt: 'x' })).toBe('Claude to schedule a task that repeats')
 })
 
 test('a tool the Inbox has no words for reads as its name in words, and a server’s tool names its server once', () => {
@@ -39,6 +48,9 @@ test('a command shows under its description, else in the title, and no more of i
     command: 'git push origin main',
   })
   expect(claudeAsk('Claude', 'Bash', { command: 'npm test' })).toEqual({ text: 'Claude to run npm test' })
+  expect(claudeAsk('Claude', 'Bash', { command: 'npm test', description: 'Run npm test' })).toEqual({
+    text: 'Claude to run npm test',
+  })
   const long = claudeAsk('Claude', 'Bash', { command: `echo ${'x'.repeat(200)} TAIL`, description: 'Print it' })
   expect(long.command).toHaveLength(100)
   expect(JSON.stringify(long)).not.toContain('TAIL')
