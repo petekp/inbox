@@ -14,7 +14,6 @@ import {
   BANNER_GAP_PT,
   BUTTON_BORDER_PT,
   BUTTON_PAD_X_PT,
-  CARD_PAD_X_PT,
   CHILD_GAP_PT,
   CONTROL_GAP_PT,
   EDGE_PT,
@@ -249,9 +248,7 @@ export const BUTTON_LABEL_X = BUTTON_BORDER_PT + BUTTON_PAD_X
 export const TEXT_PILL_PAD_X = TEXT_PILL_PAD_X_PT
 /** How far a row's fill sits in from the panel's edges. */
 export const FILL_INSET = FILL_INSET_PT
-/** Where text starts in a card on All, and its ages and arrows end, from the panel's edges. */
-export const CARD_EDGE = FILL_INSET_PT + CARD_PAD_X_PT
-/** The corner of every hover and press fill, but for the rows and headers of All (`fillOf`). */
+/** The corner of every hover and press fill. */
 export const FILL_RADIUS = FILL_RADIUS_PT
 /** The space under the list's last block, around an empty tab's words, the list's bottom fade and a labelled rule's shortest line. */
 export const END_SPACE = SCROLL_FADE_PT.bottom

@@ -1,0 +1,47 @@
+import type { SessionKey } from '../../core/domain/session-tree'
+import type { GoalBar } from '../../core/view/goal-bar'
+import type { Button, TreeStroke } from './blocks'
+
+/** A project's name on All, above its goals. */
+export type ProjectBlock = {
+  kind: 'project'
+  id: string
+  name: string
+  /** The rest of its repository's path, where another project on the page has the same name. */
+  owner: string | null
+  /** The page of its one session, or null for a project with several. */
+  opens: SessionKey | null
+}
+
+/** The goal of a project's session, with its progress bar. A press shows the steps left, or with none left opens the session's page. */
+export type GoalBlock = {
+  kind: 'goal'
+  id: string
+  text: string
+  origin: string | null
+  bar: GoalBar | null
+  opens: SessionKey
+  toggle: Button | null
+}
+
+/** One line about work: a step under way, or a project or session with nothing for the person. */
+export type WorkBlock = {
+  kind: 'work'
+  id: string
+  /** Whether it is a whole project on one line, not a line under one. */
+  isProject: boolean
+  depth: number
+  tree: TreeStroke[]
+  isWorking: boolean
+  /** The project or session, or null for a step. */
+  name: string | null
+  /** What follows the name, such as the project's owner or the session's app. */
+  aside: string | null
+  text: string
+  /** The page a press opens. */
+  opens: SessionKey | null
+  /** The press that shows a project's sessions under it, in place of a page. */
+  toggle: Button | null
+  isUnfolded: boolean
+  isSelected: boolean
+}

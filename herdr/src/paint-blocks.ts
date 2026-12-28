@@ -1,7 +1,6 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { CARD_BORDER_PT } from '../../core/view/layout'
 import { enterDelayMs } from '../../core/view/row-motion'
 import type { Block, Button, LineBlock, PrBlock } from './blocks'
 import {
@@ -18,11 +17,10 @@ import {
   pressedFillOf,
 } from './paint-theme'
 import { fieldEl } from './paint-field'
-import { fillPadOf } from './paint-frame'
+import { FILL_PAD } from './paint-frame'
 import { emptyEl } from './paint-empty'
 import { buttonEl, buttonsEl, fadeEl, lineEl, lineEndButtonEls, nestedEl } from './paint-parts'
-import { cardEl, cardMoreEl } from './paint-card'
-import { underwayEl } from './paint-underway'
+import { goalEl, projectEl, workEl } from './paint-project'
 import { foldChevronEl } from './paint-chevron'
 import { labelEl, lastWordEl, statusEl, statusPartEl } from './paint-status-line'
 import { contentBoxId } from './box-heights'
@@ -102,7 +100,7 @@ function textLineEl(b: LineBlock, p: Paint, isInert: boolean): Element {
             h_flex()
               .flex_none()
               .gap(CONTROL_GAP)
-              .children(lineEndButtonEls(b.buttons, p, isInert, fillPadOf(b, p))),
+              .children(lineEndButtonEls(b.buttons, p, isInert, FILL_PAD)),
           ),
         ),
     )
@@ -131,7 +129,7 @@ function headingEl(b: Extract<Block, { kind: 'heading' }>, p: Paint, isInert: bo
     .flex_none()
     .gap(CONTROL_GAP)
     .items_center()
-    .children(lineEndButtonEls(b.buttons, p, isInert, fillPadOf(b, p)))
+    .children(lineEndButtonEls(b.buttons, p, isInert, FILL_PAD))
 
   return h_flex()
     .pl(p.edge)
@@ -200,8 +198,8 @@ function foldEl(b: Extract<Block, { kind: 'fold' }>, p: Paint, isInert: boolean)
     .id(`fold press ${b.id}`)
     .min_w(0)
     .items_start()
-    .px(fillPadOf(b, p))
-    .mx(-fillPadOf(b, p))
+    .px(FILL_PAD)
+    .mx(-FILL_PAD)
     .rounded(FILL_RADIUS)
     .text_color(t.muted)
     .accessibility_label(b.text)
@@ -230,10 +228,9 @@ export function blockEl(b: Block, p: Paint): Element {
   const isInert = isLeaving || (m?.blockSwap?.isOut === true && m.blockSwap.parts === null)
   if (b.kind === 'row') return rowEl(b, p)
   if (b.kind === 'status') return statusEl(b, p, isLeaving)
-  if (b.kind === 'card') return cardEl(b, p, isInert)
-  if (b.kind === 'underway') return underwayEl(b, p, isInert)
-  if (b.kind === 'cardMore') return cardMoreEl(b, p, isInert)
-  if (b.kind === 'cardEnd') return div().h(CARD_BORDER_PT)
+  if (b.kind === 'project') return projectEl(b, p, isInert)
+  if (b.kind === 'goal') return goalEl(b, p, isInert)
+  if (b.kind === 'work') return workEl(b, p, isInert)
   if (b.kind === 'pr') return prEl(b, p, isInert)
   if (b.kind === 'line') return textLineEl(b, p, isInert)
   if (b.kind === 'heading') return headingEl(b, p, isInert)

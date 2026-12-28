@@ -23,6 +23,7 @@ import {
   openedOn,
   pageRow,
   pathOf,
+  placeOf,
   pressesSent,
   reread,
   scopedRow,
@@ -57,7 +58,9 @@ function save(a: Agent, session: Session) {
   }
   sessionFiles.set(
     pathOf(a),
-    JSON.stringify(herdrEnvelope({ ...from, terminal: a.address.replace(/^.*\//, '') }, session)),
+    JSON.stringify(
+      herdrEnvelope({ ...from, terminal: a.address.replace(/^.*\//, '') }, { ...session, place: placeOf(a) }),
+    ),
   )
 }
 

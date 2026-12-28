@@ -1,20 +1,14 @@
 import { div } from 'gpui-kit'
 import type { Color, Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import {
-  ANSWER_REACH_PT,
-  CONTROL_REACH_PT,
-  LINE_LEADING_PT,
-  OPEN_TRUNK_TOP_PT,
-  TEXT_END_BEARING_PT,
-} from '../../core/view/layout'
+import { ANSWER_REACH_PT, CONTROL_REACH_PT, LINE_LEADING_PT, OPEN_TRUNK_TOP_PT } from '../../core/view/layout'
 import { partPt } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
 import type { RowPart } from '../../core/view/row-parts'
 import { LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { BodyLine, Field, RowBlock } from './blocks'
-import { BOX_RADIUS, FILL_RADIUS, INSET, pressedFillOf, pressedOverOf } from './paint-theme'
+import { BOX_RADIUS, INSET, pressedFillOf, pressedOverOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { controlsOpening, fieldEl } from './paint-field'
 import { boxOpensAt, buttonsEl, fadeEl, markEl } from './paint-parts'
@@ -22,7 +16,7 @@ import { isStatusUnder } from './held-line'
 import { underId } from './under-line'
 import type { RowMotion } from './motion'
 import type { SwapMotion } from './form-swap'
-import { fillOf, hoverOf, isOnCards } from './paint-frame'
+import { ROW_FILL } from './paint-frame'
 import { padOf } from './paint-gaps'
 import { fitEl, sizeEl, titleEl } from './paint-space'
 import { panelId, restId, widestAgeKey, widestWordKey } from './heights'
@@ -64,7 +58,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
   const isAgeUnder = ageFit === 'under'
   const under = [...sourceEls(r, shown, swap, p), ...(isAgeUnder ? ageEls(r, shown, swap, p, true) : [])]
   const beside = isAgeUnder ? [] : ageEls(r, shown, swap, p, false)
-  const fill = fillOf(r, p)
+  const fill = ROW_FILL
   const isMeasuring = ageFit === 'measuring'
   const line = h_flex()
     .id(`title ${r.id}`)
@@ -101,7 +95,7 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     .rounded(fill.radius)
     .when(isPressable, e =>
       e
-        .when(!r.isSelected, h => h.hover(s => s.bg(hoverOf(p))))
+        .when(!r.isSelected, h => h.hover(s => s.bg(p.t.hover)))
         .active(s => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t)))
         .on_click((e, cx) => {
           // The second click of a double-click would press what the first one moved under the pointer.
@@ -216,7 +210,6 @@ function ageEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint,
     .id(`age ${r.id}`)
     .flex_none()
     .when(!isUnderTitle, a => a.ml(INSET))
-    .when(isOnCards(p), a => a.mr(-TEXT_END_BEARING_PT))
     .text_color(p.t.muted)
     .child(followsSource ? `${DOT}${shown.age}` : shown.age)
 
@@ -362,7 +355,6 @@ function panelEl(
     color,
   })
   const field = replyField(from, p)
-  const fieldRadius = isOnCards(p) ? FILL_RADIUS : BOX_RADIUS
   const endGap = under.length === 0 ? LINE_LEADING_PT : undefined
   const actionsEndGap = from.field ? undefined : endGap
   const buttonLines = () =>
@@ -381,7 +373,7 @@ function panelEl(
           ),
         ]
   const fieldLines = (f: Field) => {
-    const el = fieldEl(f, p, partX('field', x), isInert, opening, r.id, fieldRadius)
+    const el = fieldEl(f, p, partX('field', x), isInert, opening, r.id, BOX_RADIUS)
 
     return (isConnected ? fieldBranchEl(el, placeOf('field'), x) : el.pt(innerGap('field'))).mb(endGap ?? 0)
   }

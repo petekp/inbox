@@ -6,10 +6,9 @@ import type { BannerView } from '../../core/view/banners'
 import type { BannerTone } from '../../core/view/tones'
 import { fitTabs, tabName } from '../../core/view/tabs'
 import { OPEN_HERE_COMMAND } from '../../core/view/degraded'
-import { BANNER_PAD_Y_PT, CARD_BORDER_PT, CARD_PAD_X_PT, FILL_PAD_X_PT } from '../../core/view/layout'
+import { BANNER_PAD_Y_PT, BOX_BORDER_PT, FILL_PAD_X_PT } from '../../core/view/layout'
 import { SCROLL_FADE_MS, SCROLL_FADE_PT } from '../../core/view/scroll-fades'
 import type { Tone } from './blocks'
-import { isOnCards } from './paint-frame'
 import { fadeEl } from './paint-parts'
 import { countEl } from './paint-tab-count'
 import type { DrawnTab } from './tab-counts'
@@ -162,7 +161,7 @@ export function bannerEl(
 
   return v_flex()
     .mx(FILL_INSET)
-    .px((isOnCards(p) ? CARD_PAD_X_PT : FILL_PAD_X_PT) - CARD_BORDER_PT)
+    .px(FILL_PAD_X_PT - BOX_BORDER_PT)
     .py(BANNER_PAD_Y_PT)
     .rounded(BOX_RADIUS)
     .border_1()

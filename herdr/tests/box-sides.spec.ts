@@ -11,6 +11,7 @@ import {
   goTo,
   later,
   now,
+  keyOf,
   openByName,
   openedOn,
   type Panel,
@@ -22,7 +23,7 @@ import {
   writeAsks,
 } from './agents'
 import { edgesOf } from './box-edges'
-import { CARD_LINES, HELP_LINES, faultsOn } from './box-faults'
+import { HELP_LINES, faultsOn } from './box-faults'
 import { allOf, sessionFiles, setExtraTerminals } from './gpui-stand-in'
 
 const { LINE_HEIGHT } = await import('../src/paint-theme')
@@ -90,28 +91,27 @@ test("every tab of a coordinator's page has even space in and around each box", 
 test("All and another terminal's page have even space in and around each box", async () => {
   const panel = await openedOn(LEAD)
   toAll(panel)
-  expect(faultsOn(atRest(panel), CARD_LINES)).toEqual([])
+  expect(faultsOn(atRest(panel))).toEqual([])
   openByName(panel, WORKER)
   expect(faultsOnTabs(panel)).toEqual([])
 })
 
-test('coordinators with nothing for the person have even space in and around each box', async () => {
+test('projects with nothing for the person have even space in and around each box', async () => {
   const panel = await openedOn(LEAD)
   await writeAsks(panel, WORKER, false)
   toAll(panel)
-  expect(faultsOn(atRest(panel), CARD_LINES)).toEqual([])
+  expect(faultsOn(atRest(panel))).toEqual([])
   await writeAsks(panel, SAME_ID, false)
-  expect(faultsOn(atRest(panel), CARD_LINES)).toEqual([])
+  expect(faultsOn(atRest(panel))).toEqual([])
 })
 
-test('the sections under the cards on All have even space in and around each box when open', async () => {
+test("the rest of a goal's rows and its steps left have even space in and around each box", async () => {
   const panel = await openedOn(LEAD)
   await withQuietSession(panel)
   toAll(panel)
-  click(panel, 'button all-prs-toggle')
-  click(panel, 'button all-finds-toggle')
-  click(panel, 'button scoped-quiet-toggle')
-  expect(faultsOn(atRest(panel), CARD_LINES)).toEqual([])
+  click(panel, `fold press more ${keyOf(LEAD)}`)
+  click(panel, `press goal ${keyOf(LEAD)}`)
+  expect(faultsOn(atRest(panel))).toEqual([])
 })
 
 test('the goal field has even space in and around each box', async () => {

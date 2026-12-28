@@ -30,9 +30,10 @@ const GOAL_ROWS_MAX = 3
 export const PROJECTS_COPY = {
   more: (count: number) => `${count} more`,
   left: (steps: readonly string[]) => `Left: ${steps.join(', ')}`,
-  quiet: 'Quiet',
+  quiet: (count: number) => `${count} quiet`,
   working: 'Working',
   idle: 'Idle',
+  clear: 'Nothing waiting.',
   reading: (count: number) => `Reading ${count} more ${count === 1 ? 'session' : 'sessions'}`,
 }
 
@@ -184,6 +185,9 @@ const segmentOf = (step: SummaryStep, holding: readonly ProjectRow[]): GoalSegme
   return { state: step.state, tone: holding.length === 0 ? null : isTaskOnly ? 'tasks' : 'needsYou' }
 }
 
+/** What the shown order says of a row that shows past the limit, so it stays when its reason to show ends. */
+const pastLimitId = (r: ProjectRow): string => `past limit ${r.id}`
+
 const projectNameOf = (repo: string): string => repo.split('/').pop() ?? repo
 const ownerNameOf = (repo: string): string => repo.split('/').slice(0, -1).join('/')
 
@@ -236,7 +240,8 @@ export function projectsPage(
       return row
     })
     const sorted = inShownOrder(listed, r => r.id)
-    const isShown = (r: ProjectRow, i: number) => i < GOAL_ROWS_MAX || !isWaiting(r) || alwaysShown.has(r.id)
+    const isShown = (r: ProjectRow, i: number) =>
+      i < GOAL_ROWS_MAX || !isWaiting(r) || alwaysShown.has(r.id) || wasShown.has(pastLimitId(r))
     const waiting = listed.filter(isWaiting)
     const isWorking = held.some(n => n.isWorking)
     const underWay = node.steps
@@ -305,7 +310,11 @@ export function projectsPage(
       shown.flatMap(p => [
         p.id,
         ...(p.isOpen ? [`open ${p.id}`] : []),
-        ...[...p.goals, ...p.quiet].flatMap(g => [g.sessionKey, ...[...g.rows, ...g.more].map(r => r.id)]),
+        ...[...p.goals, ...p.quiet].flatMap(g => [
+          g.sessionKey,
+          ...[...g.rows, ...g.more].map(r => r.id),
+          ...g.rows.slice(GOAL_ROWS_MAX).map(pastLimitId),
+        ]),
       ]),
     ),
   }

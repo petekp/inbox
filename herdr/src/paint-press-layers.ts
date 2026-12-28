@@ -1,8 +1,8 @@
 import { div } from 'gpui-kit'
 import type { Context, Element } from 'gpui-kit'
 import type { Block } from './blocks'
-import { fillOf, hoverOf } from './paint-frame'
-import { firstLineAt } from './paint-gaps'
+import { ROW_FILL } from './paint-frame'
+import { padOf } from './paint-gaps'
 import { pressedFillOf, pressedOverOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 
@@ -26,15 +26,15 @@ export function pressLayers(
   isInert: boolean,
 ): { under: Element; over: Element } {
   const { t } = p
-  const fill = fillOf(b, p)
-  const layer = () => div().absolute().top(fill.top).bottom(0).left(fill.left).right(fill.right)
+  const fill = ROW_FILL
+  const layer = () => div().absolute().top(0).bottom(0).left(fill.left).right(fill.right)
   const under = layer()
     .id(`press ${b.id}`)
     .rounded(fill.radius)
     .when(!isInert, e =>
       e
         .accessibility_label(label)
-        .when(!isSelected, h => h.hover(s => s.bg(hoverOf(p))))
+        .when(!isSelected, h => h.hover(s => s.bg(t.hover)))
         .active(s => s.bg(isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t)))
         .on_click((e, cx) => {
           const isSecondClick = e.click_count > 1
@@ -45,7 +45,7 @@ export function pressLayers(
     .id(`bright ${b.id}`)
     .opacity(isSelected ? 1 : 0)
     .when(!isInert, e => e.hover(s => s.opacity(1)))
-    .children(bright.map(e => e.absolute().top(firstLineAt(b) - fill.top)))
+    .children(bright.map(e => e.absolute().top(padOf(b))))
 
   return { under, over }
 }

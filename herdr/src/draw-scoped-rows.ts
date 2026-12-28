@@ -1,3 +1,4 @@
+import type { LocalResult } from '../../types'
 import { prNumberText, prPageOf } from '../../core/domain/forge'
 import type { SessionKey } from '../../core/domain/session-tree'
 import { FINDING_GROUPS } from '../../core/view/help'
@@ -90,6 +91,15 @@ export function findingRowBlock(
 }
 
 /** A PR of one of several sessions. `unlisted` names the sessions that have it. */
+/** What the last press on a PR's row says on it. */
+export const prFeedbackOf = (
+  row: ScopedPrRow,
+  lookup: PageRows['lookup'],
+  pressErrors: ReadonlyMap<string, string>,
+  local?: LocalResult,
+): RowBlock['feedback'] =>
+  rowFeedbackOf(`scoped:${row.key}`, `pr:${row.pr.ref}`, lookup(row.owningSessionKey), pressErrors, local)
+
 export function prRowBlock(
   row: ScopedPrRow,
   { ui, actions, lookup }: Pick<PageRows, 'ui' | 'actions' | 'lookup'>,
@@ -123,6 +133,6 @@ export function prRowBlock(
       prNumber: row.pr.number,
       local,
     }),
-    feedback: rowFeedbackOf(blockId, rowId, entry, ui.pressErrors, local),
+    feedback: prFeedbackOf(row, lookup, ui.pressErrors, local),
   }
 }

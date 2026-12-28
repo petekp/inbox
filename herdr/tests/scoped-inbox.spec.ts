@@ -187,7 +187,7 @@ test('a multi-session All page opens and answers each session’s asks, writes 2
   const { list, draw } = listOn(controller, { kind: 'all' })
   const initialDraw = draw(now)
   const askLines = initialDraw.blocks.filter(b => b.kind === 'row')
-  expect(askLines.map(b => b.id)).toEqual(['scoped:herdr:host-b:s-child/i1', 'scoped:herdr:local:s-coord/i1'])
+  expect(askLines.map(b => b.id)).toEqual(['scoped:herdr:local:s-coord/i1', 'scoped:herdr:host-b:s-child/i1'])
 
   list.selectRow('scoped:herdr:host-b:s-child/i1', cx)
 
@@ -486,14 +486,8 @@ test('empty Status tab does not crash, Place caches sums per session, unsure SSH
     now,
   )
   await controller.provider.refresh(NO_WAIT, true, now)
-  const treeDraw = listOn(controller, { kind: 'all' }).draw(now)
-  const depthsOf = treeDraw.blocks.flatMap(b => (b.kind === 'status' ? [[b.id, b.depth]] : []))
-  expect(depthsOf).toEqual([
-    ['scoped-node herdr:box-2:r1', 0],
-    ['scoped-node herdr:box-2:r4', 1],
-    ['scoped-node herdr:box-2:r2', 1],
-    ['scoped-node herdr:box-2:r3', 2],
-  ])
+  const { blocks } = listOn(controller, { kind: 'all' }).draw(now)
+  expect(blocks.flatMap(b => (b.kind === 'project' ? [b.id] : []))).toEqual(['project herdr:box-2:r1'])
 
   const panel = await openPanel()
   const other = { address: 't3', labels: { [SESSION_LABEL]: 's-other' }, state: 'live', report: { app: 'claude-code' } }
