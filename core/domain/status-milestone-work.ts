@@ -1,4 +1,4 @@
-import type { Decision, Milestone, SessionStatus, Subject } from '../../types'
+import type { Milestone, SessionStatus, Subject } from '../../types'
 import { isFiledForLater, isOpen, MILESTONES_MAX } from './status-limits'
 import { withWorkLinks } from './status-work-links'
 
@@ -13,13 +13,11 @@ export function forgetSeenWas(m: Milestone, lastLookAt: number | null): void {
 }
 
 /**
- * Milestone `m` kept open at `now` for the person to say whether `choice` will do. A STEP line of the same answer
- * stays, and else the step says what was chosen.
+ * Milestone `m` kept open at `now` although its work finished. After a new choice, a STEP line an earlier answer wrote
+ * counts as out of date, so the next call says who acts.
  */
-function heldForPerson(m: Milestone, choice: Decision, now: number): Milestone {
-  const step = m.step?.at === now ? m.step : { who: ['person'], work: m.name, next: choice.what, at: now }
-
-  return { ...m, status: 'queued', keptOpenAt: now, changedAt: now, step }
+function keptOpen(m: Milestone, now: number, hasChoice: boolean): Milestone {
+  return { ...m, status: 'queued', keptOpenAt: now, changedAt: hasChoice ? now : m.changedAt }
 }
 
 /**
@@ -32,12 +30,12 @@ function heldForPerson(m: Milestone, choice: Decision, now: number): Milestone {
  * again after its work closed stays open until another linked subject closes. A milestone this closes drops its text,
  * which said what was left.
  *
- * In an answer that writes a new choice the agent made alone, the finished work may lack the part that choice left out.
- * Such an answer closes no milestone this way: `heldForPerson` leaves it to the person. A DONE line for it still does.
+ * Finished work leaves two kinds of milestone open, and only a DONE line for one closes it. In an answer that writes a
+ * choice the agent made alone, as `hasChoice` says, the work may lack the part that choice left out. And a milestone
+ * whose last STEP line starts with the person waits on them.
  */
-export function withWorkDoneMilestones(o: SessionStatus, now: number): SessionStatus {
+export function withWorkDoneMilestones(o: SessionStatus, now: number, hasChoice: boolean): SessionStatus {
   let isChanged = false
-  const choice = (o.decided ?? []).findLast(d => d.at === now)
   const milestones = o.milestones.map(m => {
     if (!isOpen(m)) return m
     const linked = o.subjects.filter(s => o.serves[s.id] === m.id)
@@ -53,7 +51,8 @@ export function withWorkDoneMilestones(o: SessionStatus, now: number): SessionSt
       linked.some(isClosedSinceJudged)
     if (!isWorkDone) return m
     isChanged = true
-    if (choice) return heldForPerson(m, choice, now)
+    const isPersonNext = m.step?.who[0] === 'person'
+    if (hasChoice || isPersonNext) return keptOpen(m, now, hasChoice)
     return { ...m, status: 'done' as const, text: '', closedAt: now, changedAt: now, was: null }
   })
 
@@ -181,12 +180,13 @@ export function settleGoal(
   askIds: ReadonlySet<string>,
   before: SessionStatus,
   prRefs: ReadonlySet<string>,
+  hasChoice: boolean,
 ): SessionStatus {
   const g = saved.goal
   if (g === null) return saved
   const isAnswerForNewGoal = g.isAwaitingMilestones && readSetAt === g.setAt
   const isCarrying = g.isAwaitingMilestones && !isAnswerForNewGoal
-  const worked = isCarrying ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now), now)
+  const worked = isCarrying ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now, hasChoice), now)
   const o = isCarrying ? worked : withHeldMilestonesOpen(worked, now, askIds, [saved, before], prRefs)
   const isSeen = o.lastLookAt !== null && g.setAt <= o.lastLookAt
   const milestones = isAnswerForNewGoal
