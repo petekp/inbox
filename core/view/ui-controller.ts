@@ -196,7 +196,7 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
     case 'closed':
       return withCommands(closed(ui))
     case 'reset':
-      return withCommands(resetUi(ui, now))
+      return withCommands({ ...resetUi(ui, now), sentReplies: ui.sentReplies })
     case 'demo':
       return withCommands(demoShown(ui, e.isShown, now))
     case 'read':

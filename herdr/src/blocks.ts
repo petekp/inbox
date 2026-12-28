@@ -168,7 +168,7 @@ export type RowBlock = {
    * The row's press status, with the press result it reads when it has one. `aged` is its
    * words and the time its age counts from, for a status that ends with its age, as a PR row's does.
    */
-  feedback: (PressLine & { source: Feedback | null }) | null
+  feedback: (PressLine & { source: Feedback | null; pendingReply?: string }) | null
   /**
    * Shown once the row has closed, until it folds. `markTint` is the tone its mark takes until it fades, or null for a
    * mark that takes none, as a dismissed row's.

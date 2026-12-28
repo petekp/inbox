@@ -1611,7 +1611,7 @@ import { homedir as homedir2 } from "os";
 import { dirname as dirname4, join as join8 } from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 // package.json
-var version = "0.11.0";
+var version = "0.11.1";
 
 // ../node-host/clipboard.ts
 import { spawn } from "child_process";
@@ -13335,6 +13335,9 @@ function chain(start, ...steps) {
 }
 
 // ../core/view/ui-controller-sent-reply.ts
+function editsSentReply(sent, previous, text) {
+  return sent !== undefined && !sent.isDraftCleared && previous?.trim() === sent.text && text.trim() !== sent.text;
+}
 var isReplySaved = (sent, last) => last !== undefined && last.at !== sent.atBefore && last.reply?.trim() === sent.text;
 function isReplyWaiting(sent, last) {
   const state = last?.delivery?.state;
@@ -13648,9 +13651,7 @@ function openField(ui, view, id, seed, now) {
 function editDraft(ui, id, text, now) {
   const previous = ui.drafts[id];
   const drafts = { ...ui.drafts, [id]: { ...previous, text, since: previous?.since ?? now } };
-  const areWordsChanged = previous?.text.trim() !== text.trim();
-  const isEditingSentText = areWordsChanged && isSentDraft(ui, id) && !ui.sentReplies[id]?.isDraftCleared;
-  if (!isEditingSentText)
+  if (!editsSentReply(ui.sentReplies[id], previous?.text, text))
     return { ...ui, drafts };
   const { [id]: _sent, ...sentReplies } = ui.sentReplies;
   return { ...ui, drafts, sentReplies };
@@ -14741,7 +14742,7 @@ function handle(ui, view, e, now) {
     case "closed":
       return withCommands(closed(ui));
     case "reset":
-      return withCommands(resetUi(ui, now));
+      return withCommands({ ...resetUi(ui, now), sentReplies: ui.sentReplies });
     case "demo":
       return withCommands(demoShown(ui, e.isShown, now));
     case "read":

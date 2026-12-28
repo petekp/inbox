@@ -348,7 +348,14 @@ export class SessionPage {
     }
     if (events.some(isPick)) this.waitingSteps = []
     const isEndHeard = this.hearEnds(cx)
-    const isDrawn = this.advance(events, cx, from) || isEndHeard
+    const repeated = events.some(
+      e => e.type === 'press' && e.press.action === 'type' && this.queue.pendingReply(e.press.id, e.press.text),
+    )
+    if (repeated) return cx.notify()
+    const sendChanged = events.some(
+      e => e.type === 'edit-draft' && this.queue.sendStateChanged(e.id, this.ui.drafts[e.id]?.text, e.text),
+    )
+    const isDrawn = this.advance(events, cx, from) || isEndHeard || sendChanged
     if (this.isCurrent()) this.viewCache.prepare(cx)
     if (isDrawn) cx.notify()
   }

@@ -54,7 +54,7 @@ component SessionList
     loading: bool
     rail: bool
     restoreTop: number
-    onScroll: action
+    onScrollEnd: action
     onSearch: action
     onSelect: action
   derive unsearched = search.trim() == ""
@@ -68,13 +68,13 @@ component SessionList
       preventDefault()
     stopPropagation()
   view
-    list scroll=onScroll
+    list id=(rail ? "rail-list" : "sessions-list") scrollend=onScrollEnd
       scrollTop=restoreTop
       appearance="none"
       flex=1
       min-height=0
       testId=(rail ? "rail-list" : "sessions-list")
-      column padding=(rail ? "0" : "8px 16px") gap=4
+      column id=(rail ? "rail-list-page" : "sessions-list-page") padding=(rail ? "0" : "8px 16px") gap=4
         row padding-bottom=4
           input key=searchKey
             value=search

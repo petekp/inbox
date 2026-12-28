@@ -15,6 +15,7 @@ import { isRowTab } from './tabs'
 import { draftedRows, hasTypedWords, hasWords, heldReplies, keptDiscards, SETTLED_MS, type Holds } from './timing'
 import { isGuardedPress, selectedOf, selectRestored, tabWaits, withCursor } from './ui-controller-selection'
 import {
+  editsSentReply,
   isReplySaved,
   isReplyUnsent,
   isReplyWaiting,
@@ -86,9 +87,7 @@ export function openField(ui: UiState, view: SessionView, id: string, seed: stri
 export function editDraft(ui: UiState, id: string, text: string, now: number): UiState {
   const previous = ui.drafts[id]
   const drafts = { ...ui.drafts, [id]: { ...previous, text, since: previous?.since ?? now } }
-  const areWordsChanged = previous?.text.trim() !== text.trim()
-  const isEditingSentText = areWordsChanged && isSentDraft(ui, id) && !ui.sentReplies[id]?.isDraftCleared
-  if (!isEditingSentText) return { ...ui, drafts }
+  if (!editsSentReply(ui.sentReplies[id], previous?.text, text)) return { ...ui, drafts }
   const { [id]: _sent, ...sentReplies } = ui.sentReplies
   return { ...ui, drafts, sentReplies }
 }

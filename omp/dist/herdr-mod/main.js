@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-27T16:25:32.339Z. 1023889 characters follow.
+// Built at 2026-12-27T19:29:27.969Z. 1030121 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -5391,6 +5391,9 @@ function chain(start, ...steps) {
 }
 
 // ../core/view/ui-controller-sent-reply.ts
+function editsSentReply(sent, previous, text) {
+  return sent !== undefined && !sent.isDraftCleared && previous?.trim() === sent.text && text.trim() !== sent.text;
+}
 var isReplySaved = (sent, last) => last !== undefined && last.at !== sent.atBefore && last.reply?.trim() === sent.text;
 function isReplyWaiting(sent, last) {
   const state = last?.delivery?.state;
@@ -5710,9 +5713,7 @@ function openField(ui, view, id, seed, now) {
 function editDraft(ui, id, text, now) {
   const previous = ui.drafts[id];
   const drafts = { ...ui.drafts, [id]: { ...previous, text, since: previous?.since ?? now } };
-  const areWordsChanged = previous?.text.trim() !== text.trim();
-  const isEditingSentText = areWordsChanged && isSentDraft(ui, id) && !ui.sentReplies[id]?.isDraftCleared;
-  if (!isEditingSentText)
+  if (!editsSentReply(ui.sentReplies[id], previous?.text, text))
     return { ...ui, drafts };
   const { [id]: _sent, ...sentReplies } = ui.sentReplies;
   return { ...ui, drafts, sentReplies };
@@ -6293,7 +6294,7 @@ function handle(ui, view, e, now) {
     case "closed":
       return withCommands(closed(ui));
     case "reset":
-      return withCommands(resetUi(ui, now));
+      return withCommands({ ...resetUi(ui, now), sentReplies: ui.sentReplies });
     case "demo":
       return withCommands(demoShown(ui, e.isShown, now));
     case "read":
@@ -17476,7 +17477,11 @@ class SessionPage {
     if (events.some(isPick))
       this.waitingSteps = [];
     const isEndHeard = this.hearEnds(cx);
-    const isDrawn = this.advance(events, cx, from) || isEndHeard;
+    const repeated = events.some((e) => e.type === "press" && e.press.action === "type" && this.queue.pendingReply(e.press.id, e.press.text));
+    if (repeated)
+      return cx.notify();
+    const sendChanged = events.some((e) => e.type === "edit-draft" && this.queue.sendStateChanged(e.id, this.ui.drafts[e.id]?.text, e.text));
+    const isDrawn = this.advance(events, cx, from) || isEndHeard || sendChanged;
     if (this.isCurrent())
       this.viewCache.prepare(cx);
     if (isDrawn)
@@ -18365,6 +18370,7 @@ var FIRST_TIDY_MS = 60000;
 var TIDY_MS = 60 * 60000;
 var SAVE_LEASE_MS = 1e4;
 var MOST_TRIES = 3;
+var NO_REQUESTS = new Map;
 function typedFileName({ machine, sessionId, place }) {
   const file = sessionFile(sessionId);
   if (machine === null)
@@ -18372,7 +18378,8 @@ function typedFileName({ machine, sessionId, place }) {
   return [hostOf(machine), place.appHome(), file].map(encodeURIComponent).join("@");
 }
 function parsed2(text) {
-  const nothing = { typed: null, seenAt: null };
+  const recovered = new Map;
+  const nothing = { typed: null, seenAt: null, recovered };
   try {
     const file = JSON.parse(text || "null");
     if (file === null)
@@ -18380,19 +18387,49 @@ function parsed2(text) {
     if (file.format !== TYPED_FORMAT)
       return null;
     const rows = typedRowsOf(file.rows);
-    return { typed: rows && withTypedChanges(null, rows), seenAt: typeof file.seenAt === "number" ? file.seenAt : null };
+    if (!rows)
+      return nothing;
+    const seenAt = typeof file.seenAt === "number" ? file.seenAt : 0;
+    for (const [id, row] of Object.entries(rows)) {
+      const { sent, draft } = row;
+      if (!sent || sent.isConfirmed)
+        continue;
+      const text = sent.text ?? draft?.text.trim();
+      if (!text)
+        continue;
+      const requestId = "requestId" in row && typeof row.requestId === "string" ? row.requestId : undefined;
+      const waitsUntil = sent.waitsUntil ?? seenAt + PRESS_LIFETIME_MS;
+      recovered.set(id, { requestId, text, waitsUntil, atBefore: sent.atBefore });
+      row.sent = draft && sent.text !== undefined ? null : { ...sent, waitsUntil };
+    }
+    return { typed: withTypedChanges(null, rows), seenAt, recovered };
   } catch {
     return nothing;
   }
 }
-function leftBefore(typed, seenAt) {
-  if (typed === null)
+function savedRows(typed, file, queue) {
+  const rows = typedChanges(null, typed);
+  if (!rows)
     return null;
-  const waiting = Object.entries(typed.sent).map(([row, sent]) => {
-    const waitsUntil = sent.waitsUntil ?? seenAt + PRESS_LIFETIME_MS;
-    return [row, sent.isConfirmed ? sent : { ...sent, waitsUntil }];
-  });
-  return { ...typed, sent: Object.fromEntries(waiting) };
+  for (const [id, prior] of file.recovered) {
+    const row = rows[id];
+    if (!row || row.sent && row.sent.waitsUntil !== prior.waitsUntil)
+      continue;
+    const { requestId, ...sent } = prior;
+    row.requestId = requestId;
+    row.sent ??= { ...sent, isDraftCleared: true, isConfirmed: false };
+  }
+  for (const out of queue?.outs ?? []) {
+    const row = rows[out.rowId];
+    if (!row?.sent || row.sent.isConfirmed || out.reply === undefined)
+      continue;
+    const text = row.sent.text ?? row.draft?.text.trim();
+    if (text !== out.reply)
+      continue;
+    row.requestId = out.pressId;
+    row.sent = { ...row.sent, waitsUntil: out.expiresAt };
+  }
+  return rows;
 }
 
 class TypedFiles {
@@ -18410,6 +18447,8 @@ class TypedFiles {
       text: null,
       saved: null,
       typed: null,
+      recovered: NO_REQUESTS,
+      savedRequests: NO_REQUESTS,
       seenAt: 0,
       isRead: false,
       isRunning: true,
@@ -18432,39 +18471,42 @@ class TypedFiles {
     if (held === null)
       return;
     const seenAt = held.seenAt ?? 0;
-    const typed = leftBefore(held.typed, seenAt);
-    Object.assign(file, { text, saved: typed, typed, seenAt, isRead: true });
+    const { typed, recovered } = held;
+    Object.assign(file, { text, saved: typed, typed, recovered, savedRequests: recovered, seenAt, isRead: true });
   }
   isDue(file, now) {
     const isSeenDue = file.isRunning && file.typed !== null && now - file.seenAt >= DAY_MS4;
-    return file.isRead && (isSeenDue || file.text === "" || !isSameTyped(file.saved, file.typed));
+    const requestChanged = file.savedRequests !== file.recovered && file.typed !== null;
+    return file.isRead && (isSeenDue || requestChanged || file.text === "" || !isSameTyped(file.saved, file.typed));
   }
   save(sessions, cx) {
-    for (const file of sessions.map((s) => this.at(s)))
+    for (const session of sessions) {
+      const file = this.at(session);
       if (this.isDue(file, Date.now()))
-        this.saves.run(file.path, true, cx, () => this.write(file));
+        this.saves.run(file.path, true, cx, () => this.write(file, session.queue));
+    }
   }
   async saveNow(sessions) {
-    const due = sessions.map((s) => this.at(s)).filter((file) => this.isDue(file, Date.now()));
-    await Promise.all(due.map((file) => this.write(file)));
+    await Promise.all(sessions.map((session) => this.write(this.at(session), session.queue)));
   }
-  async write(file) {
+  async write(file, queue) {
     const { io } = this;
     for (let tries = 0;tries < MOST_TRIES && this.isDue(file, Date.now()); tries += 1) {
-      const { path, typed } = file;
+      const { path } = file;
       if (file.text === null) {
         if (!await io.make(path).catch(() => false))
           return;
         file.text = "";
       }
+      const { typed, recovered } = file;
       const seenAt = Date.now();
-      const rows = typedChanges(null, typed);
+      const rows = savedRows(typed, file, queue);
       const text = rows === null ? "" : JSON.stringify({ format: TYPED_FORMAT, seenAt, rows });
       const expected = file.text;
       const isWritten = await io.write(path, text, expected).then(() => true, () => false);
       if (isWritten)
-        Object.assign(file, { text, saved: typed, seenAt });
-      else if (!await this.takeOther(file, expected, { text, typed, seenAt }))
+        Object.assign(file, { text, saved: typed, seenAt, savedRequests: recovered });
+      else if (!await this.takeOther(file, expected, { text, typed, seenAt, recovered }))
         return;
       if (file.text !== "" || file.typed !== null)
         continue;
@@ -18481,7 +18523,7 @@ class TypedFiles {
     if (text === file.text)
       return text !== expected;
     if (text === own.text) {
-      Object.assign(file, { text, saved: own.typed, seenAt: own.seenAt });
+      Object.assign(file, { text, saved: own.typed, seenAt: own.seenAt, savedRequests: own.recovered });
       return true;
     }
     const theirs = parsed2(text);
@@ -18489,7 +18531,28 @@ class TypedFiles {
       return false;
     const changes = typedChanges(file.saved, file.typed);
     const typed = changes === null ? theirs.typed : withTypedChanges(theirs.typed, changes);
-    Object.assign(file, { text, saved: theirs.typed, seenAt: theirs.seenAt ?? 0, typed });
+    const recovered = new Map(theirs.recovered);
+    for (const [id, prior] of file.savedRequests) {
+      const other = recovered.get(id);
+      if (!file.recovered.has(id) && other && other.requestId === prior.requestId && other.waitsUntil === prior.waitsUntil)
+        recovered.delete(id);
+    }
+    for (const id of Object.keys(changes ?? {})) {
+      const local = file.recovered.get(id);
+      if (local)
+        recovered.set(id, local);
+      else
+        recovered.delete(id);
+    }
+    const hasLocalChange = changes !== null || recovered.size !== theirs.recovered.size;
+    Object.assign(file, {
+      text,
+      saved: theirs.typed,
+      seenAt: theirs.seenAt ?? 0,
+      typed,
+      savedRequests: theirs.recovered,
+      recovered: hasLocalChange ? recovered : theirs.recovered
+    });
     return true;
   }
   tidy(running, cx, now = Date.now()) {
@@ -18512,7 +18575,13 @@ class TypedFiles {
         await this.io.removeEmpty(path);
         const file = this.files.get(path);
         if (file)
-          Object.assign(file, { text: null, saved: null, typed: null });
+          Object.assign(file, {
+            text: null,
+            saved: null,
+            typed: null,
+            recovered: NO_REQUESTS,
+            savedRequests: NO_REQUESTS
+          });
       }
     });
   }
@@ -20593,6 +20662,14 @@ function bodyEls(from, isSelected, p, x, isInert, titleEnd, warn) {
   return { els: addedLinesEls(from, shown, els, p, isInert), end, isWarned };
 }
 var swapFadeEl = (swap, el) => swap ? el.opacity(swap.opacity).transition("opacity", { duration: swap.fadeMs, easing: "ease-out" }) : el;
+function replyField(row, p) {
+  const { field } = row;
+  const pending = row.feedback?.pendingReply;
+  if (!field || !pending || p.input(field.rowId)?.value().trim() !== pending)
+    return field;
+  const buttons = field.buttons.map((b) => b.does.is === "send" ? { ...b, isOut: true } : b);
+  return { ...field, buttons };
+}
 function panelEl(r, shown, m, p, x, isLeaving, titleEnd) {
   const from = m?.closing ?? shown;
   const isInert = isLeaving || from !== r;
@@ -20614,6 +20691,7 @@ function panelEl(r, shown, m, p, x, isLeaving, titleEnd) {
   const opening = controlsOpening(controlsKey, m?.field ?? null, p, isInert, under.length > 0);
   const firstControl = actions.length ? "buttons" : "field";
   const innerGap = (part) => under.length && part === firstControl ? 0 : gapOf(part);
+  const field = replyField(from, p);
   const fieldRadius = isOnCards(p) ? FILL_RADIUS : BOX_RADIUS;
   const endGap = under.length === 0 ? LINE_LEADING_PT : undefined;
   const actionsEndGap = from.field ? undefined : endGap;
@@ -20621,8 +20699,8 @@ function panelEl(r, shown, m, p, x, isLeaving, titleEnd) {
     ...actions.length > 0 ? [
       buttonsEl(actions, p, partX("buttons", x), isInert, innerGap("buttons"), undefined, contentWidth(r, p), actionsEndGap)
     ] : [],
-    ...from.field ? [
-      fieldEl(from.field, p, partX("field", x), isInert, opening, r.id, fieldRadius).pt(innerGap("field")).mb(endGap ?? 0)
+    ...field ? [
+      fieldEl(field, p, partX("field", x), isInert, opening, r.id, fieldRadius).pt(innerGap("field")).mb(endGap ?? 0)
     ] : []
   ];
   const parts = [
@@ -22057,6 +22135,38 @@ var readTarget = (read) => ({
 class RowLines {
   all = {};
   fadesAtOf = new Map;
+  restored = new Map;
+  syncRestored(waiting, last, now) {
+    for (const [id, prior] of this.restored) {
+      if (waiting.get(id) === prior.reply)
+        continue;
+      this.restored.delete(id);
+      if (this.all[id] !== prior.line)
+        continue;
+      if (last && last.id === prior.reply.requestId && last.outcome !== "applied") {
+        this.set(id, refusedLine(last.outcome === "refused" ? last.why : noteText()));
+      } else
+        this.clear(id);
+    }
+    for (const [id, reply] of waiting) {
+      if (this.restored.has(id))
+        continue;
+      const label = responseLabel("unconfirmed", reply.text);
+      const line = {
+        text: label,
+        tone: "muted",
+        pendingReply: reply.text,
+        source: { is: "unconfirmed", label, at: now }
+      };
+      this.restored.set(id, { reply, line });
+      if (!this.all[id])
+        this.set(id, line);
+    }
+  }
+  pendingReply(rowId, text, now) {
+    const prior = this.restored.get(rowId)?.reply;
+    return prior !== undefined && mayStillBeTaken(prior, now) && prior.text === text.trim();
+  }
   clear(rowId) {
     if (this.all[rowId] === undefined)
       return;
@@ -22149,6 +22259,16 @@ class PressQueue {
     const isSame = shown.length === this.shown.length && shown.every((s, i) => s === this.shown[i]);
     if (!isSame)
       this.shown = shown;
+  }
+  restoreReplies(waiting, last, now) {
+    this.rowLines.syncRestored(waiting, last, now);
+  }
+  pendingReply(rowId, text) {
+    return this.rowLines.pendingReply(rowId, text, this.io.now());
+  }
+  sendStateChanged(id, before, after) {
+    const pending = this.lines[id]?.pendingReply;
+    return pending !== undefined && before?.trim() === pending !== (after.trim() === pending);
   }
   get lines() {
     return this.rowLines.all;
@@ -23549,6 +23669,15 @@ class SentReplies {
       this.draftOwners.delete(blockId);
     }
   }
+  editDraft(blockId, previous, text, provider) {
+    for (const [id, reply] of this.sent) {
+      if (reply.blockId !== blockId || !editsSentReply(reply, previous, text))
+        continue;
+      provider.entryOf(reply.sessionKey)?.queue.forget("scoped", id);
+      this.sent.delete(id);
+      this.returning.delete(blockId);
+    }
+  }
   forget(blockId) {
     this.returning.delete(blockId);
     for (const [id, reply] of this.sent)
@@ -23745,15 +23874,19 @@ class ScopedList {
   }
   editDraft(blockId, text, cx) {
     const prev = this.drafts.get(blockId) ?? "";
+    this.sentReplies.editDraft(blockId, prev, text, this.host.provider);
     if (text === "")
       this.drafts.delete(blockId);
     else
       this.drafts.set(blockId, text);
-    const key = this.drawn.replyTargets.get(blockId)?.sessionKey;
+    const target = this.drawn.replyTargets.get(blockId);
+    const key = target?.sessionKey;
     const home = key && this.drawn.homes.get(key);
     if (key && home)
       this.sentReplies.rememberHome(blockId, key, home);
-    if (prev.trim().length > 0 !== text.trim().length > 0)
+    const queue = key && this.host.provider.entryOf(key)?.queue;
+    const sendChanged = target && queue && queue.sendStateChanged(target.rowId, prev, text);
+    if (sendChanged || !prev.trim() !== !text.trim())
       cx?.notify();
   }
   closeField(isDiscard, cx) {
@@ -23784,7 +23917,9 @@ class ScopedList {
       this.clearTyping();
       return;
     }
-    const { provider } = this.host;
+    const entry = this.host.provider.entryOf(target.sessionKey);
+    if (entry?.queue.pendingReply(target.rowId, trimmed))
+      return cx.notify();
     const uiPressId = this.host.presses.nextId++;
     const hint = this.typingHint;
     const { sessionKey, rowId, preconditions, label } = target;
@@ -23801,7 +23936,7 @@ class ScopedList {
       await this.host.readAfterPress(runCx);
     };
     this.moved(true);
-    const view = provider.entryOf(sessionKey)?.view;
+    const view = entry?.view;
     this.sentReplies.add({ blockId, sessionKey, rowId, uiPressId, text: trimmed, hint, moves: this.moves }, view);
     const sending = { sessionKey, press, uiPressId };
     const isStarted = this.startSending(blockId, cx, sending, { terms, settle }, (reason) => {
@@ -24208,6 +24343,25 @@ class TypedSaves {
     look.take(Object.fromEntries(changes));
     return true;
   }
+  settleRecovered(entry, file, view, now) {
+    const last = entry.readable?.lastPress;
+    let waiting;
+    for (const [id, reply] of file.recovered) {
+      const refused = last && last.id === reply.requestId && last.outcome !== "applied";
+      const onItsWay = mayStillBeTaken(reply, now) && !isReplySaved(reply, view.lastActions[id]);
+      if (!refused && onItsWay)
+        continue;
+      waiting ??= new Map(file.recovered);
+      waiting.delete(id);
+      const sent = file.typed?.sent[id];
+      if (refused && sent?.waitsUntil === reply.waitsUntil) {
+        const draft = file.typed?.drafts[id] ?? { text: reply.text, since: now };
+        file.typed = withTypedChanges(file.typed, { [id]: { draft, sent: null } });
+      }
+    }
+    if (waiting)
+      file.recovered = waiting;
+  }
   sync(cx, now = Date.now()) {
     let isTaken = false;
     for (const entry of this.pane.provider.every) {
@@ -24220,6 +24374,11 @@ class TypedSaves {
       const { view } = entry;
       if (view !== null) {
         file.typed = settledTyped(file.typed, view.lastActions);
+        const lines = entry.queue.lines;
+        this.settleRecovered(entry, file, view, now);
+        entry.queue.restoreReplies(file.recovered, entry.readable?.lastPress ?? null, now);
+        if (lines !== entry.queue.lines)
+          isTaken = true;
         this.freeEnded(looks, entry, view, file, now);
       }
       for (const look of looks)

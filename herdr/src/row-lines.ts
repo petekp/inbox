@@ -1,12 +1,47 @@
+import type { LastPress } from '../../core/remote/herdr-read'
+import { noteText } from '../../core/view/press-reducer'
+import { mayStillBeTaken } from '../../core/view/ui-controller-sent-reply'
+import { responseLabel } from '../../core/view/rows'
+import type { RecoveredReply } from './typed-files'
 import { tintStepsAfter } from '../../core/view/arrivals'
 import { isDoneResult } from '../../core/view/feedback'
-import { besideUnsent, type RowLine } from './out'
+import { besideUnsent, refusedLine, type RowLine } from './out'
 
 /** The lines ended presses leave on their rows, by row id. `all` is a new record each time one changes. */
 export class RowLines {
   all: Readonly<Record<string, RowLine>> = {}
   /** When each line of opens the look ran with no host to tell leaves its row. */
   private readonly fadesAtOf = new Map<RowLine, number>()
+
+  private readonly restored = new Map<string, { reply: RecoveredReply; line: RowLine }>()
+
+  syncRestored(waiting: ReadonlyMap<string, RecoveredReply>, last: LastPress | null, now: number) {
+    for (const [id, prior] of this.restored) {
+      if (waiting.get(id) === prior.reply) continue
+      this.restored.delete(id)
+      if (this.all[id] !== prior.line) continue
+      if (last && last.id === prior.reply.requestId && last.outcome !== 'applied') {
+        this.set(id, refusedLine(last.outcome === 'refused' ? last.why : noteText()))
+      } else this.clear(id)
+    }
+    for (const [id, reply] of waiting) {
+      if (this.restored.has(id)) continue
+      const label = responseLabel('unconfirmed', reply.text)
+      const line: RowLine = {
+        text: label,
+        tone: 'muted',
+        pendingReply: reply.text,
+        source: { is: 'unconfirmed', label, at: now },
+      }
+      this.restored.set(id, { reply, line })
+      if (!this.all[id]) this.set(id, line)
+    }
+  }
+
+  pendingReply(rowId: string, text: string, now: number) {
+    const prior = this.restored.get(rowId)?.reply
+    return prior !== undefined && mayStillBeTaken(prior, now) && prior.text === text.trim()
+  }
 
   clear(rowId: string): void {
     if (this.all[rowId] === undefined) return
