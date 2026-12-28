@@ -9,18 +9,16 @@ import {
   withRestOk,
 } from '../domain/point-answers'
 import { withDraft } from './draft-parts'
-import { allRows } from './rows'
 import type { SessionView } from './session-view'
-import { hasWords } from './timing'
+import { hasAnswers, hasWords } from './timing'
 import { withDraftEdited } from './ui-controller-reply'
 import { withCursorKeptOn } from './ui-controller-selection'
 import { releasedDrafts, withWaitingReplyOut } from './ui-controller-sent-drafts'
+import { itemAsSent, unconfirmedAnswers } from './ui-controller-sent-reply'
 import { withCommands } from './ui-controller-types'
 import type { PointsEvent, UiState, UiStep } from './ui-controller-types'
 
 type DraftAnswers = Record<string, DraftPointAnswer>
-
-const itemOf = (view: SessionView, id: string): Item | null => allRows(view).find(r => r.id === id)?.item ?? null
 
 const without = (answers: DraftAnswers, key: string): DraftAnswers => {
   const { [key]: _gone, ...others } = answers
@@ -37,9 +35,11 @@ const withoutBlanks = (answers: DraftAnswers): DraftAnswers => {
 
 /** Opens the page of question `id`'s points, with the answers the person has not sent. An open field closes. */
 function openPoints(ui: UiState, view: SessionView, id: string, now: number): UiStep {
-  if (!itemOf(view, id)?.points) return withCommands(ui)
+  if (!itemAsSent(view, id)?.points) return withCommands(ui)
   const { draft, sentReplies } = withWaitingReplyOut(ui, view, id, 'points')
-  const drafts = { ...ui.drafts, [id]: draft ?? { text: '', since: now } }
+  const unconfirmed = draft && hasAnswers(draft) ? undefined : unconfirmedAnswers(view, id)
+  const opened = { text: '', since: now, ...draft, ...(unconfirmed ? { points: unconfirmed } : {}) }
+  const drafts = { ...ui.drafts, [id]: opened }
   const next: UiState = { ...ui, typing: null, pointsPage: { id, field: null }, drafts, sentReplies, repliedOn: null }
 
   return withCommands(withCursorKeptOn(next, ui, view, id))
@@ -51,10 +51,10 @@ function okPressed(answers: DraftAnswers, point: Point): DraftAnswers {
   const given = givenAnswers(answers)[key]
   const isOkNow = given?.comment === null && isAnswerCurrent(point, given)
   const replaced = answers[key]?.replaced
-  if (isOkNow && replaced !== undefined) return { ...answers, [key]: { comment: replaced, on: given.on } }
+  if (isOkNow && replaced) return { ...answers, [key]: replaced }
   const isSentOk = point.answer?.comment === null && isAnswerCurrent(point, point.answer)
   if (isOkNow || (isSentOk && !given)) return without(answers, key)
-  const comment = given?.comment ?? null
+  const comment = given && given.comment !== null ? given : replaced
 
   return { ...answers, [key]: { comment: null, on: pointAsSeen(point), ...(comment ? { replaced: comment } : {}) } }
 }
@@ -108,7 +108,7 @@ export function pointsStep(ui: UiState, view: SessionView, e: PointsEvent, now: 
 
     return withCommands(releasedDrafts({ ...ui, pointsPage: null, drafts }, view, now))
   }
-  const item = itemOf(view, open.id)
+  const item = itemAsSent(view, open.id)
   if (!item) return withCommands(ui)
   const { field, answers } = pointsAfter({ field: open.field, answers: draft.points ?? {} }, item, e)
   const next = withDraftEdited(ui, open.id, { ...draft, points: answers })
@@ -147,11 +147,11 @@ function draftAsRead(draft: Draft, item: Item): Draft | undefined {
 /** `ui` after a read: a points page whose question left closes, and each draft is as `draftAsRead` gives it. */
 export function readPoints(ui: UiState, view: SessionView): UiState {
   const open = ui.pointsPage
-  const isGone = open !== undefined && open !== null && !itemOf(view, open.id)?.points
+  const isGone = open !== undefined && open !== null && !itemAsSent(view, open.id)?.points
   let next = isGone ? { ...ui, pointsPage: null } : ui
   for (const [id, draft] of Object.entries(ui.drafts)) {
     const isInUse = next.pointsPage?.id === id || next.typing === id || ui.sentReplies[id] !== undefined
-    const item = draft.points && !isInUse ? itemOf(view, id) : null
+    const item = draft.points && !isInUse ? itemAsSent(view, id) : null
     if (item) next = { ...next, drafts: withDraft(next.drafts, id, draftAsRead(draft, item)) }
   }
 

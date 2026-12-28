@@ -19,6 +19,7 @@ import { noteText } from './press-reducer'
 import { allRows } from './rows'
 import type { RowView } from './rows'
 import type { SessionView } from './session-view'
+import { itemAsSent } from './ui-controller-sent-reply'
 import type { PointsEvent, UiState } from './ui-controller-types'
 
 type PointView = {
@@ -163,7 +164,7 @@ function openField(ui: UiState, views: { name: string; comment: string | null }[
 /** The page of the question whose points are open, or null while none are. */
 export function pointsPage(ui: UiState, view: SessionView): PointsPage | null {
   const row = allRows(view).find(r => r.id === ui.pointsPage?.id)
-  const item = row?.item
+  const item = row ? itemAsSent(view, row.id) : null
   if (!row || !item?.points) return null
   const { points } = item
   const drafted = ui.drafts[item.id]?.points ?? {}

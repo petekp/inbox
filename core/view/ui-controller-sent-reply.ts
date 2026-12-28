@@ -1,11 +1,35 @@
+import { allRows } from './rows'
 import type { RowView } from './rows'
 import type { SessionView } from './session-view'
-import type { Draft, LastAction, SentReply, UiState } from '../../types'
+import type { Item, LastAction, SentReply, UiState } from '../../types'
+import { withConfirmedAnswers } from '../domain/point-answers'
 import { holdsSent, isSamePart } from './draft-parts'
+import type { DraftParts, SentPart } from './draft-parts'
 
 /** Whether the change of a row's draft from `before` to `after` edits the reply last sent on it. */
-export function editsSentReply(sent: SentReply | undefined, before: Draft | undefined, after: Draft): boolean {
+export function editsSentReply(
+  sent: (SentPart & Pick<SentReply, 'isDraftCleared'>) | undefined,
+  before: DraftParts | undefined,
+  after: DraftParts,
+): boolean {
   return sent !== undefined && !sent.isDraftCleared && holdsSent(before, sent) && !holdsSent(after, sent)
+}
+
+const isStillSending = (view: SessionView, id: string) => view.sendingReplies?.includes(id) === true
+
+/** The item of row `id`, as `withConfirmedAnswers` gives it. A send still on its way counts as sent. */
+export function itemAsSent(view: SessionView, id: string): Item | null {
+  const item = allRows(view).find(r => r.id === id)?.item
+  if (!item) return null
+
+  return isStillSending(view, id) ? item : withConfirmedAnswers(item, view.lastActions[id])
+}
+
+/** The answers to question `id` in an unconfirmed send, which another app or an earlier run can have made. */
+export function unconfirmedAnswers(view: SessionView, id: string): LastAction['points'] {
+  const last = view.lastActions[id]
+
+  return last?.delivery?.state === 'unconfirmed' && !isStillSending(view, id) ? last.points : undefined
 }
 
 /** Whether `last`, a row's last action as its host published it, is `sent`. */

@@ -319,10 +319,10 @@ export type PointAnswer = { comment: string | null; on: Pick<Point, 'text' | 'pr
 export type SentPointAnswer = PointAnswer & { at: number; before?: PointAnswer & { at: number } }
 
 /**
- * An answer the person has not sent. `replaced` is the comment they typed before they pressed OK, which taking the OK
+ * An answer the person has not sent. `replaced` is the comment they gave before they pressed OK, which taking the OK
  * back brings back.
  */
-export type DraftPointAnswer = PointAnswer & { replaced?: string }
+export type DraftPointAnswer = PointAnswer & { replaced?: PointAnswer }
 
 /**
  * A question in a Codex `request_user_input_async` dialog: the call's `call_id`, the question's index in the call's
@@ -402,8 +402,11 @@ export type LastAction = {
   reply?: string
   /** The answers a reply to a question's points carried, by point name. Its `reply` then says how many points are answered. */
   points?: Record<string, PointAnswer>
-  /** A later press can replace a reply before the agent takes it. Keep the receipt without retaining the text. */
-  priorReply?: { id: string; arrived: boolean }
+  /**
+   * A later press can replace a reply before the agent takes it. Keep the receipt without retaining the text. `at` is
+   * when a reply to a question's points was pressed, while nothing says it arrived.
+   */
+  priorReply?: { id: string; arrived: boolean; at?: number }
   at: number
   /**
    * When the age its row showed before this press counted from, when an earlier press set that age. A row this press

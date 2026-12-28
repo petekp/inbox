@@ -5,6 +5,7 @@ import { givenAnswers, isSameAnswers } from '../domain/point-answers'
 import { hasAnswers, hasWords } from './timing'
 
 export type SentPart = Pick<SentReply, 'text' | 'points'>
+export type DraftParts = Pick<Draft, 'text' | 'points'>
 
 export function isSamePart(a: SentPart, b: SentPart): boolean {
   if (a.points === undefined || b.points === undefined) return a.points === b.points && a.text === b.text
@@ -17,7 +18,7 @@ export const holdsPart = (draft: Draft | undefined, sent: SentPart): boolean =>
   draft !== undefined && (sent.points ? hasAnswers(draft) : draft.text.trim() !== '')
 
 /** Whether `draft` still holds just what `sent` carried. */
-export const holdsSent = (draft: Draft | undefined, sent: SentPart): boolean =>
+export const holdsSent = (draft: DraftParts | undefined, sent: SentPart): boolean =>
   draft !== undefined &&
   isSamePart({ text: draft.text.trim(), ...(sent.points ? { points: givenAnswers(draft.points) } : {}) }, sent)
 

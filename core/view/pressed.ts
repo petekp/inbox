@@ -115,7 +115,7 @@ export function recordPress(
 ): LastAction {
   const priorReply =
     isReplyAction(previous?.action) && previous?.delivery?.state === 'unconfirmed' && previous.delivery.id
-      ? { id: previous.delivery.id, arrived: false }
+      ? { id: previous.delivery.id, arrived: false, ...(previous.points ? { at: previous.at } : {}) }
       : previous?.priorReply
   return {
     kind,
@@ -301,7 +301,7 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
   if (p.action === 'answer-points') {
     const asked = item ?? ledger.closed.findLast(c => c.id === p.id)?.item
     if (!asked?.points) return stale
-    const sent = pointsSent(ledger, asked, p.answers, ctx.now)
+    const sent = pointsSent(ledger, asked, p.answers, ctx.now, last)
     if (sent === null) return unchanged
     const by: Press | null = sent.isSettled ? { id: asked.id, action: 'answer' } : null
     const saved = { ...record(sent.isSettled ? 'mark' : 'handoff'), ...sent.saved }

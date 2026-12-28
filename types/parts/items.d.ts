@@ -70,10 +70,10 @@ export type PointAnswer = { comment: string | null; on: Pick<Point, 'text' | 'pr
 export type SentPointAnswer = PointAnswer & { at: number; before?: PointAnswer & { at: number } }
 
 /**
- * An answer the person has not sent. `replaced` is the comment they typed before they pressed OK, which taking the OK
+ * An answer the person has not sent. `replaced` is the comment they gave before they pressed OK, which taking the OK
  * back brings back.
  */
-export type DraftPointAnswer = PointAnswer & { replaced?: string }
+export type DraftPointAnswer = PointAnswer & { replaced?: PointAnswer }
 
 /**
  * A question in a Codex `request_user_input_async` dialog: the call's `call_id`, the question's index in the call's

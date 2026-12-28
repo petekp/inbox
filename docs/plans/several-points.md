@@ -149,7 +149,7 @@ The agent gets the field last. Until then the shared demo session, from pull req
 2. Built. The page's plan, the controller, the drafts and the new press. It adds the `FeatureId` `question-points`, with an entry and a "Differences on purpose" row for each client that has no page yet. The row's button shows only where a client has the page.
 
    Two parts follow in a pull request of their own, before 3: the picture copies, and the press that opens a point's page or link.
-3. Herdr's page. Waits for the picture copies. It adds a question with points to the shared demo session, which until then no look could draw. The person sees this first real page before 4 to 7 start. It also carries points through `typed-saves.ts`, `typed-files.ts` and `core/remote/summary.ts`, which hold text alone today.
+3. Herdr's page. Waits for the picture copies. It adds a question with points to the shared demo session, which until then no look could draw. The person sees this first real page before 4 to 7 start. It also carries points through `typed-saves.ts`, `typed-files.ts` and `core/remote/summary.ts`, which hold text alone today, and the new press through `herdr/src/out.ts`, `controller.ts`, `herdr-provider.ts` and `core/remote/remote-press.ts`. Exact's page does the same in `exact/bridge/receipt-outcome.ts`.
 4. The Claude Code terminal and desktop page. Waits for 2.
 5. The Codex tab's page, which Antigravity's app also shows. Waits for 2.
 6. omp's page. Waits for 2.

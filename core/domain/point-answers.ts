@@ -1,6 +1,6 @@
 // The answers a person gives to a question's points: which count, what a press sends, and what its host saves.
 
-import type { DraftPointAnswer, Item, Ledger, Point, PointAnswer, SentPointAnswer } from '../../types'
+import type { DraftPointAnswer, Item, LastAction, Ledger, Point, PointAnswer, SentPointAnswer } from '../../types'
 import { sameText } from './ask-words'
 
 export type PointAnswers = Readonly<Record<string, PointAnswer>>
@@ -28,18 +28,19 @@ export function givenAnswers(answers: PointAnswers | undefined): Record<string, 
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
+const isPointAnswer = (a: unknown): a is PointAnswer =>
+  isRecord(a) &&
+  (a.comment === null || typeof a.comment === 'string') &&
+  isRecord(a.on) &&
+  typeof a.on.text === 'string' &&
+  (a.on.preview === undefined || typeof a.on.preview === 'string')
+
+const isDraftAnswer = (a: unknown): a is DraftPointAnswer =>
+  isPointAnswer(a) && (!('replaced' in a) || a.replaced === undefined || isPointAnswer(a.replaced))
+
 /** Whether `answers`, as read from JSON, are answers by point name. */
 export const arePointAnswers = (answers: unknown): answers is Record<string, DraftPointAnswer> =>
-  isRecord(answers) &&
-  Object.values(answers).every(
-    a =>
-      isRecord(a) &&
-      (a.comment === null || typeof a.comment === 'string') &&
-      (a.replaced === undefined || typeof a.replaced === 'string') &&
-      isRecord(a.on) &&
-      typeof a.on.text === 'string' &&
-      (a.on.preview === undefined || typeof a.on.preview === 'string'),
-  )
+  isRecord(answers) && Object.values(answers).every(isDraftAnswer)
 
 const inOrder = (answers: PointAnswers) =>
   JSON.stringify(
@@ -146,18 +147,37 @@ export function withAnswersSent(points: readonly Point[], answers: PointAnswers,
   })
 }
 
-/** `ledger` without the answers the press at `at` sent on question `id`: each point has the one before it again. */
+/** `points` without the answers the press at `at` sent: each point has the one before it again. */
+function withoutAnswersOf(points: readonly Point[], at: number): Point[] {
+  return points.map((p): Point => {
+    const { answer, ...point } = p
+    if (answer?.at === at) return answer.before ? { ...point, answer: answer.before } : point
+    if (answer?.before?.at !== at) return p
+    const { before: _before, ...latest } = answer
+
+    return { ...point, answer: latest }
+  })
+}
+
+/** `ledger` without the answers the press at `at` sent on question `id`, whose message did not go. */
 export function withAnswersTakenBack(ledger: Ledger, id: string, at: number): Ledger {
-  const isSentThen = (p: Point) => p.answer?.at === at
+  const isSentThen = (p: Point) => p.answer?.at === at || p.answer?.before?.at === at
   const asked = ledger.items.find(i => i.id === id)
   if (!asked?.points?.some(isSentThen)) return ledger
-  const points = asked.points.map((p): Point => {
-    if (!isSentThen(p)) return p
-    const { answer, ...point } = p
-
-    return answer?.before ? { ...point, answer: answer.before } : point
-  })
+  const points = withoutAnswersOf(asked.points, at)
   const items = ledger.items.map((i): Item => (i === asked ? { ...i, points } : i))
 
   return { ...ledger, items }
+}
+
+/**
+ * `item` with only the answers its agent may be taken to have: those of an unconfirmed send do not count as sent, so
+ * the person can send them again. `last` is the row's last action.
+ */
+export function withConfirmedAnswers(item: Item, last: LastAction | undefined): Item {
+  const isUnconfirmed = last?.points !== undefined && last.delivery?.state === 'unconfirmed'
+  const prior = last?.priorReply?.arrived === false ? last.priorReply.at : undefined
+  const at = isUnconfirmed ? last.at : prior
+
+  return item.points && at !== undefined ? { ...item, points: withoutAnswersOf(item.points, at) } : item
 }

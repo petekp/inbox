@@ -19,7 +19,7 @@ import { draftedRows, hasTypedWords, heldReplies, keptDiscards, SETTLED_MS, writ
 import { selectRestored } from './ui-controller-restored'
 import { isGuardedPress, selectedOf, tabWaits, withCursor, withCursorKeptOn } from './ui-controller-selection'
 import { draftSending, isSentDraft, releasedDrafts, replyKept, withWaitingReplyOut } from './ui-controller-sent-drafts'
-import { editsSentReply } from './ui-controller-sent-reply'
+import { editsSentReply, itemAsSent } from './ui-controller-sent-reply'
 import {
   DEMO_REPLY_MS,
   type InputKind,
@@ -132,9 +132,9 @@ function replyPartOf(p: RowPress | PrPress, view: SessionView): SentPart | null 
   if (p.action === 'type') return { text: p.text.trim() }
   if (p.action !== 'answer-points') return null
   const points = givenAnswers(p.answers)
-  const asked = allRows(view).find(r => r.id === p.id)?.item?.points ?? []
+  const asked = itemAsSent(view, p.id)?.points
 
-  return { text: answersLabel(asked, points), points }
+  return { text: answersLabel(asked ?? [], points), points }
 }
 
 /** The presses that answer a row, ask the agent about it or close it, which would speak over a reply still out on it. */

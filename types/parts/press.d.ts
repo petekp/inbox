@@ -17,8 +17,11 @@ export type LastAction = {
   reply?: string
   /** The answers a reply to a question's points carried, by point name. Its `reply` then says how many points are answered. */
   points?: Record<string, PointAnswer>
-  /** A later press can replace a reply before the agent takes it. Keep the receipt without retaining the text. */
-  priorReply?: { id: string; arrived: boolean }
+  /**
+   * A later press can replace a reply before the agent takes it. Keep the receipt without retaining the text. `at` is
+   * when a reply to a question's points was pressed, while nothing says it arrived.
+   */
+  priorReply?: { id: string; arrived: boolean; at?: number }
   at: number
   /**
    * When the age its row showed before this press counted from, when an earlier press set that age. A row this press

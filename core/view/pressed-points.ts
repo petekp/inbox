@@ -1,20 +1,29 @@
 import type { Item, LastAction, Ledger } from '../../types'
 import { closeItem } from '../domain/ledger-close'
-import { answersLabel, givenAnswers, isAllOk, newAnswerCount, withAnswersSent } from '../domain/point-answers'
+import {
+  answersLabel,
+  givenAnswers,
+  isAllOk,
+  newAnswerCount,
+  withAnswersSent,
+  withConfirmedAnswers,
+} from '../domain/point-answers'
 import type { PointAnswers } from '../domain/point-answers'
 import { messages } from '../domain/press-messages'
 
 /**
- * What a press of `answers` to the points of question `item` does, or null when it says nothing new. Answers to a
- * question the agent closed meanwhile are only sent.
+ * What a press of `answers` to the points of question `item` does, or null when it says nothing new since the row's
+ * `last` action. Answers to a question the agent closed meanwhile are only sent.
  */
 export function pointsSent(
   ledger: Ledger,
   item: Item,
   answers: PointAnswers,
   now: number,
+  last: LastAction | undefined,
 ): { ledger: Ledger; message: string; isSettled: boolean; saved: Pick<LastAction, 'reply' | 'points'> } | null {
-  const before = item.points ?? []
+  const asked = withConfirmedAnswers(item, last)
+  const before = asked.points ?? []
   const given = givenAnswers(answers)
   if (newAnswerCount(before, given) === 0) return null
   const label = answersLabel(before, given)
@@ -24,7 +33,7 @@ export function pointsSent(
 
   return {
     ledger: isSettled ? closeItem(answered, item.id, { how: 'answered', outcome: label }, now) : answered,
-    message: messages.points(item, given),
+    message: messages.points(asked, given),
     isSettled,
     saved: { reply: label, points: given },
   }

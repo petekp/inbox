@@ -8,6 +8,7 @@ import type { ReportedLook } from '../domain/status-children'
 import { listInputOf } from '../view/timing'
 import type { Holds } from '../view/timing'
 import { preconditionsOf, type Precondition } from '../domain/preconditions'
+import { arePointAnswers } from '../domain/point-answers'
 
 /** A press the Herdr look made, with the look's holds, which `press()` needs to tell a stale press. */
 export type PressFile = {
@@ -125,6 +126,8 @@ function pressProblem(press: unknown): string | null {
   if (!isRecord(press) || typeof press.action !== 'string') return 'press has no action'
   if (!Object.hasOwn(PRESS_TARGETS, press.action)) return `unknown action ${press.action}`
   const target = PRESS_TARGETS[press.action as keyof typeof PRESS_TARGETS]
+  if (press.action === 'answer-points' && !arePointAnswers(press.answers))
+    return 'answer-points has no readable answers'
 
   return target === null || typeof press[target] === 'string' ? null : `${press.action} has no ${target}`
 }

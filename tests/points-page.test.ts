@@ -167,6 +167,43 @@ test('a send taken back after it was saved leaves each point the answer it had b
   ])
 })
 
+const deliveredAs = (s: Session, state: 'queued' | 'unconfirmed'): Session => {
+  const last = s.lastActions.i1
+  if (!last) throw new Error('the press left no last action')
+
+  return { ...s, lastActions: { i1: { ...last, delivery: { state, message: 'sent', id: 'd1' } } } }
+}
+
+const answersIn = (s: Session) => s.ledger.items.find(i => i.id === 'i1')?.points?.map(p => p.answer?.comment)
+
+test('answers nothing says arrived are not sent, here and in an app that did not send them, and go again', () => {
+  const { held, ui } = sent(twoAnswered(), 'send')
+  const lost = deliveredAs(held, 'unconfirmed')
+  const page = [{ type: 'open-points', id: 'i1' }] as const
+  for (const look of [read(ui, lost, T0 + 90).ui, openOn(lost).ui]) {
+    const back = after(look, lost, [...page], T0 + 100)
+    expect(marks(back, lost)).toEqual(['ok', '-', 'comment', '-'])
+    const again = sent(back, 'send', lost, T0 + 200)
+    expect(messageOf(again.held)).toBe(messageOf(held))
+  }
+  const explained = applied(lost, { action: 'explain', id: 'i1' }, T0 + 200)
+  expect(marks(after(read(ui, explained, T0 + 210).ui, explained, [...page], T0 + 220), explained)[0]).toBe('ok')
+})
+
+test('a send that failed after a later one took its place leaves only the later answers', () => {
+  const first = sent(after(opened(), S, comment('Rule 1', 'Shorter')), 'send')
+  const queued = deliveredAs(first.held, 'queued')
+  const over = after(openOn(queued).ui, queued, [
+    { type: 'open-points', id: 'i1' },
+    { type: 'point-ok', name: 'Rule 1' },
+  ])
+  const second = sent(over, 'send', queued, T0 + 200)
+  const failed = reopenedOnRefusal(second.held, 'i1', T0 + 30)
+  expect(answersIn({ ...S, ledger: failed.ledger })).toEqual([null, undefined, undefined, undefined])
+  const both = reopenedOnRefusal(failed, 'i1', T0 + 200)
+  expect(answersIn({ ...S, ledger: both.ledger })).toEqual([undefined, undefined, undefined, undefined])
+})
+
 test('a point the agent changed loses its OK and keeps its comment, and a removed point’s comment is still sent', () => {
   const ui = twoAnswered()
   const revised = changed(S, points => points.map(p => ({ ...p, text: `${p.text}, revised` })))
@@ -202,6 +239,16 @@ test('a comment is about the point as it was when its field opened', () => {
   )
   expect(shown(typed, revised).points[1]).toMatchObject({
     field: 'Drop this',
+    change: { label: 'Changed after your comment' },
+  })
+})
+
+test('taking an OK back brings the comment back as one on the point as it was', () => {
+  const revised = changed(S, points => points.map(p => ({ ...p, text: 'New' })))
+  const okd = after(read(twoAnswered(), revised, T0 + 30).ui, revised, [{ type: 'point-ok', name: 'Rule 3' }], T0 + 40)
+  const back = after(okd, revised, [{ type: 'point-ok', name: 'Rule 3' }], T0 + 50)
+  expect(shown(back, revised).points[2]).toMatchObject({
+    comment: 'Only when long',
     change: { label: 'Changed after your comment' },
   })
 })
