@@ -99,7 +99,7 @@ component InboxBody
           if not helpShown
             SavedReplies(reduced=reduced, holds=holds, arriving=savedArriving, waits=partsWait, compact=compact, lines=saved, onOpen=onOpen)
           if not helpShown and replyOpen and (not matching or goalReply or isReplyDetached)
-            ReplyPane(discardLabel=discardLabel, hint=(goalReply and inbox.statusGoalHint != "" ? inbox.statusGoalHint : "Your reply"), reduced=reduced, goalReply=goalReply, detached=true, submitLabel=(goalReply and inbox.statusSubmitLabel != "" ? inbox.statusSubmitLabel : sendLabel), title=replyTitle, draft=replyText, canSend=canSend, isHeld=(busy or isListGliding), arriving=replyArriving, waits=partsWait, holds=holds, message=replyMessage, tab=tab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+            ReplyPane(discardLabel=discardLabel, hint=(goalReply and inbox.statusGoalHint != "" ? inbox.statusGoalHint : "Your reply"), reduced=reduced, goalReply=goalReply, detached=true, submitLabel=(goalReply and inbox.statusSubmitLabel != "" ? inbox.statusSubmitLabel : sendLabel), title=replyTitle, draft=replyText, canSend=canSend, isHeld=busy, isListGliding=isListGliding, arriving=replyArriving, waits=partsWait, holds=holds, message=replyMessage, tab=tab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
           column -exact-layout-transition=rowLayout(reduced, holds)
             if helpShown
               HelpPane(info=helpInfo, loading=helpLoading, failed=helpFailed, reduced=reduced, wideWeb=wideWeb)
