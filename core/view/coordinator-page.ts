@@ -27,7 +27,7 @@ import type {
   ScopedView,
 } from './scoped-view'
 
-/** Whether session `key` has a coordinator's page, by the rule `isCoordinator` in `scoped-cards.ts` gives All for its card. */
+/** Whether session `key` has a coordinator's page, by the rule `isCoordinator` in `scoped-cards.ts` gives All. */
 export function hasCoordinatorPage(tree: SessionTree, key: SessionKey): boolean {
   const node = tree.byKey.get(key)
   if (node === undefined) return false

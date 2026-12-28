@@ -41,17 +41,23 @@ export type GoalEdit = 'typing' | 'saving' | null
  */
 export const isGoalBarShown = (edit: GoalEdit): boolean => edit === null
 
+/** The bar with `segments`, or null with none. */
+export function barOf(segments: GoalSegment[]): GoalBar | null {
+  if (segments.length === 0) return null
+  const done = segments.filter(s => s.state === 'done').length
+
+  return {
+    segments,
+    slots: Math.max(MILESTONES_MAX, segments.length),
+    label: `${done} of ${segments.length} ${segments.length === 1 ? 'step' : 'steps'} done`,
+  }
+}
+
 /** The bar of a goal with `milestones`. A dropped milestone counts in none of it. Null while no milestone is left. */
 export function goalBar(milestones: readonly MilestoneRow[], isMet: boolean): GoalBar | null {
   const kept = milestones.filter(m => m.place !== 'dropped')
-  if (kept.length === 0) return null
-  const done = kept.filter(m => m.place === 'done').length
 
-  return {
-    segments: kept.map(m => ({ state: segmentStateOf(m), tone: isMet ? 'success' : heldTone(m) })),
-    slots: Math.max(MILESTONES_MAX, kept.length),
-    label: `${done} of ${kept.length} ${kept.length === 1 ? 'step' : 'steps'} done`,
-  }
+  return barOf(kept.map(m => ({ state: segmentStateOf(m), tone: isMet ? 'success' : heldTone(m) })))
 }
 
 /** The cells between two segments, in the terminal and omp. */

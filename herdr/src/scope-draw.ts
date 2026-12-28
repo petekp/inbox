@@ -152,7 +152,7 @@ function drawPageRows(
 
 /**
  * The rows of a list. The cursor of a row that closed since the last finished draw goes to the row after it, past any
- * session's header. It changes nothing, since Herdr can stop the draw.
+ * project or session on one line. It changes nothing, since Herdr can stop the draw.
  */
 function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const { listed, tree, scope, hasOwnRow, sessions, settled, followedKey, resumeAll, lastRowIds } = inputs
@@ -203,12 +203,12 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const { selectedKey } = inputs
   const first = render(selectedKey)
   const rowIds = rowIdsOf(first)
-  const headerIds = new Set(first.blocks.filter(b => b.kind === 'card').map(b => b.id))
+  const workIds = new Set(first.blocks.filter(b => b.kind === 'work').map(b => b.id))
   const isDrawn = selectedKey !== null && rowIds.includes(selectedKey)
   const goneKey = selectedKey !== null && !isDrawn && lastRowIds.includes(selectedKey) ? selectedKey : null
   const keyAfter = (gone: string) =>
     rowAfterClose(
-      lastRowIds.map(id => ({ id, isWaiting: rowIds.includes(id) && !headerIds.has(id) })),
+      lastRowIds.map(id => ({ id, isWaiting: rowIds.includes(id) && !workIds.has(id) })),
       gone,
     )
   const nextKey = goneKey === null ? selectedKey : keyAfter(goneKey)

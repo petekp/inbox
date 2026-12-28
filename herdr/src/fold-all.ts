@@ -1,25 +1,24 @@
 import { isFoldAllOpening } from '../../core/view/fold-all'
-import { SCOPED_QUIET_FOLD_ID } from '../../core/view/scoped-status'
 import type { UiState } from '../../core/view/ui-controller-types'
-import type { Does } from './blocks'
+import type { Block, Does } from './blocks'
 
-/** The sections All folds behind a heading, by the heading's block id. */
-const SCOPED_FOLD_IDS: readonly string[] = ['all-prs', 'all-finds', SCOPED_QUIET_FOLD_ID]
+const foldOf = (does: Does | undefined): string | null =>
+  does?.is === 'view' && 'toggleFold' in does.change ? does.change.toggleFold : null
 
-/** Whether block `id` is a section All folds behind a heading. */
-export function isScopedFold(id: string): boolean {
-  return SCOPED_FOLD_IDS.includes(id)
+function foldIn(b: Block): string | null {
+  if (b.kind === 'fold') return foldOf({ is: 'view', change: b.change })
+
+  return b.kind === 'goal' || b.kind === 'work' ? foldOf(b.toggle?.does) : null
 }
 
-/** The folding sections among `blocks`, the blocks Group or All draws. */
-export function scopedFoldsIn(blocks: readonly { id: string }[]): string[] {
-  return blocks.flatMap(b => (isScopedFold(b.id) ? [b.id] : []))
-}
+/** The folds among `blocks`, the blocks All draws. */
+export const scopedFoldsIn = (blocks: readonly Block[]): string[] =>
+  blocks.map(foldIn).filter((id): id is string => id !== null)
 
 /**
- * Applies a fold-all on Group or All to `open`, the sections the person has open. An Option-click names the way
- * by the section it clicked, in `isOpening`. A key names none, so it folds every section the page draws, `drawn`, while
- * any is open, and else opens them all. A section the page does not draw has no say.
+ * Applies a fold-all on All to `open`, the folds the person has open. An Option-click names the way by the fold it
+ * clicked, in `isOpening`. A key names none, so it folds every one the page draws, `drawn`, while any is open, and else
+ * opens them all. A fold the page does not draw has no say.
  */
 export function scopedFoldAll(open: Set<string>, drawn: readonly string[], isOpening: boolean | null): void {
   const opening = isFoldAllOpening(
@@ -37,8 +36,7 @@ export function scopedFoldAll(open: Set<string>, drawn: readonly string[], isOpe
  * (false). Null when the button is no fold.
  */
 export function foldClickOpens(does: Does, ui: Pick<UiState, 'statusUnfolded'>): boolean | null {
-  if (does.is !== 'view') return null
-  if ('toggleFold' in does.change) return !ui.statusUnfolded.includes(does.change.toggleFold)
+  const id = foldOf(does)
 
-  return null
+  return id === null ? null : !ui.statusUnfolded.includes(id)
 }

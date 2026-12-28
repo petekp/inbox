@@ -6,7 +6,6 @@ import type { Column } from './stroke-columns'
 import type { Fade, StrokeFades } from './paint-stroke-fades'
 import { EDGE, LINE_HEIGHT, SMALL_GAP, flatten, mixInto } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
-import { isOnCards } from './paint-frame'
 
 /** What a stroke takes from the draw: the theme's colors, the nesting step, and the fill it runs over, if any. */
 type StrokePaint = Pick<Paint, 't' | 'step' | 'edge'> & { under?: Theme[keyof Theme] }
@@ -113,7 +112,7 @@ export function contentStrokeEls(
   key: string,
   b: Block,
   top: number,
-  paint: StrokePaint,
+  p: StrokePaint,
   f: StrokeFades,
   passes: Column[],
   feeds: Column[],
@@ -122,8 +121,6 @@ export function contentStrokeEls(
   const armAt = Math.round(top + LINE_HEIGHT / 2)
   /** Where a line leaving the block's first line downward starts: under the line. */
   const downFrom = top + LINE_HEIGHT
-  const isOnFill = isOnCards(paint) && 'isSelected' in b && b.isSelected
-  const p = isOnFill ? { ...paint, under: paint.t.selected } : paint
   const reaches = new Map<number, Reach>()
   const reachOf = (c: Column): Reach => {
     const r = reaches.get(c.depth) ?? { toEnd: false, toArm: false, lowerFrom: null }

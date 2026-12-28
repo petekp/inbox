@@ -78,7 +78,13 @@ export type SummaryPr = {
 }
 
 /** A step of the session's goal, as the goal bar's segment for it says. */
-export type SummaryStep = { id: string; name: string; state: 'done' | 'under-way' | 'to-come' }
+export type SummaryStep = {
+  id: string
+  name: string
+  state: 'done' | 'under-way' | 'to-come'
+  /** Whether work on it runs now. Absent from an older summary. */
+  isRunning?: boolean
+}
 
 export type SummaryDelegate = {
   name: string

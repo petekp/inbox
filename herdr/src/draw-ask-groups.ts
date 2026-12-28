@@ -4,7 +4,7 @@ import { NEEDS_YOU_NOW } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
 import { API_ERROR_STOPS, resumeAllPress } from '../../core/view/scoped-resume'
 import type { ScopedAskRow } from '../../core/view/scoped-view'
-import type { AskGroup } from '../../core/view/sessions-list'
+import type { ScopedAskGroup } from '../../core/view/scoped-groups'
 import { button, type Block } from './blocks'
 import type { ScopedDrawResult, ScopedReplyTarget } from './draw-scoped'
 import { askRowBlock } from './draw-scoped-ask'
@@ -38,7 +38,7 @@ export function addReplyTarget(
  * it would send now and whether the result of its last press shows. `stops` is what Resume all continues.
  */
 export function askGroupHeading(
-  group: AskGroup,
+  group: ScopedAskGroup,
   draw: ResumeAllDraw | undefined,
   clock: RowClock,
   stops: readonly ScopedAskRow[] = group.rows,
@@ -70,7 +70,7 @@ export function askGroupHeading(
  * Each of `groups` under its heading. `now` are the blocks that end the "Needs you now" group, which its heading counts.
  */
 export function askGroupBlocks(
-  groups: readonly AskGroup[],
+  groups: readonly ScopedAskGroup[],
   o: PageRows,
   {
     resumeAll,
@@ -78,7 +78,7 @@ export function askGroupBlocks(
     now = [],
   }: { resumeAll?: ResumeAllDraw; apiErrorStops?: readonly ScopedAskRow[]; now?: Block[] },
 ): Pick<ScopedDrawResult, 'blocks' | 'resumeAll'> {
-  const rowBlock = (row: ScopedAskRow, group: AskGroup): Block => {
+  const rowBlock = (row: ScopedAskRow, group: ScopedAskGroup): Block => {
     if (row.settled) return scopedSettledBlock(row, row.settled, o)
     const entry = o.lookup(row.sessionKey)
     addReplyTarget(o.replyTargets, row, entry)

@@ -50,7 +50,7 @@ type Kept = { entry: CachedSession; cache: ViewCache }
 export class SettledViews {
   /** Since when the list shows, when the person could not see it, and their use of it, as a session's page keeps them. */
   ui: UiState = freshUi(HERDR_LOOK)
-  /** The rows an Undo brought back since the list came on screen, which All shows past a card's limit. */
+  /** The rows an Undo brought back since the list came on screen, which All shows past a goal's three rows. */
   broughtBack: ReadonlySet<string> = new Set()
   private readonly kept = new Map<SessionKey, Kept>()
 

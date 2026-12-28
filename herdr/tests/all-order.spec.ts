@@ -15,6 +15,8 @@ import {
   openByName,
   openedOn,
   pathOf,
+  projectId,
+  quietFileOf,
   scopedRow,
   startedAfresh,
   toAll,
@@ -22,13 +24,12 @@ import {
 } from './agents'
 import { allOf, sessionFiles } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
-import { emptySession } from '../../core/view/session-files'
 
 beforeEach(startedAfresh)
 
 const namesIn = (root: Painted) =>
   allOf(root).flatMap(n => {
-    const agent = [SAME_ID, WORKER].find(a => n.id === `open scoped-node ${keyOf(a)}`)
+    const agent = [SAME_ID, WORKER].find(a => n.id === `press ${projectId(a)}`)
     return agent ? [agent.address] : []
   })
 const orderOf = (panel: Panel) => namesIn(panel.paint())
@@ -55,7 +56,7 @@ test('All sorts as the person comes back from a session, with the row they opene
   toAll(panel)
   expect(orderOf(panel)).toEqual(SORTED)
   const list = found(panel.paint(), 'inbox-list')
-  const at = list.kids.findIndex(kid => allOf(kid).some(n => n.id === `open scoped-node ${keyOf(WORKER)}`))
+  const at = list.kids.findIndex(kid => allOf(kid).some(n => n.id === `press ${projectId(WORKER)}`))
   expect(at).toBeGreaterThan(1)
   expect(handle.scrolledTo).toHaveLength(2)
   expect(handle.scrolledTo[1]).toBe(at - 1)
@@ -93,8 +94,7 @@ const returnTo = (panel: Panel, hasAsks: boolean, beforeReads?: () => void) =>
   changedWhileHidden(
     panel,
     () => {
-      const file = JSON.parse(fileOf(SAME_ID, now()))
-      sessionFiles.set(pathOf(SAME_ID), JSON.stringify(hasAsks ? file : { ...file, session: emptySession() }))
+      sessionFiles.set(pathOf(SAME_ID), hasAsks ? fileOf(SAME_ID, now()) : quietFileOf(SAME_ID))
     },
     beforeReads,
   )

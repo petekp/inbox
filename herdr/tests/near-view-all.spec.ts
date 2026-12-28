@@ -1,15 +1,15 @@
 import './gpui-stand-in'
-import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { beforeEach, expect, test } from 'bun:test'
 
-import { ALL_FORM } from '../src/all-form'
 import {
-  HERE,
   LEAD,
+  SAME_ID,
   WORKER,
   type Panel,
   buttonOf,
   fileOf,
   found,
+  keyOf,
   later,
   now,
   openByName,
@@ -26,12 +26,12 @@ import { allOf, hostTasks, sessionFiles, setExtraTerminals, type Painted } from 
 import { drawnAgain, openCounted, stopStep } from './stopped-draws'
 import { STROKE } from './stroke-fades'
 
+const { HOLD_MS } = await import('../src/block-glide')
+
 beforeEach(startedAfresh)
-afterEach(() => {
-  ALL_FORM.shown = 'list'
-})
 
 const FAR = 100_000
+const MEASURED_PER_DRAW = 12
 const ROW = scopedRow(WORKER, 'd12')
 
 const listOn = (panel: Panel) => {
@@ -81,7 +81,7 @@ test('an open reply on All keeps its field while the list is scrolled away from 
   const field = panel.panel.input?.state
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
-  const other = scopedRow(WORKER, 'd13')
+  const other = scopedRow(WORKER, 'd11')
   expect(isDrawn(panel, other)).toBe(true)
   listOn(panel).scroll.y = FAR / 2
   panel.panel.scroll?.read()
@@ -121,7 +121,7 @@ test('rows left out keep the heights they settle at, whichever part of the list 
 
 test('a row scrolled out of view and back draws at once as it did before it left', async () => {
   const panel = await onAll()
-  const row = scopedRow(HERE, 'd13')
+  const row = scopedRow(SAME_ID, 'd11')
   listOn(panel).scroll.viewport = 600
   panel.panel.scroll?.read()
   const measured = () => {
@@ -181,8 +181,7 @@ test('a drag of the scroll bar draws again once it comes near blocks left out, a
   expect(drawsAfter('left', 1_500)).toBe(1)
 })
 
-test('rows that open out of sight in the cards glide in boxes with only their connectors, and show their words in the same boxes, at once and whole, in view', async () => {
-  ALL_FORM.shown = 'cards'
+test('rows that open out of sight on All glide in empty boxes, and show their words in the same boxes, at once and whole, in view', async () => {
   const panel = await onAll()
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
@@ -198,7 +197,7 @@ test('rows that open out of sight in the cards glide in boxes with only their co
         .map(n => {
           const nodes = allOf(n)
           const [space, content] = n.kids
-          const isHidden = nodes.some(k => k.transitions.has('opacity') && k.style.opacity === 0)
+          const isHidden = nodes.some(k => k.kids.length > 0 && k.transitions.has('opacity') && k.style.opacity === 0)
           const ids = [space?.id, content?.id]
           const strokes = nodes.flatMap(k => (k.id && STROKE.test(k.id) ? [k.id] : []))
           return [n.id, { ids, strokes, height: content?.style.h, hasWords: nodes.some(k => k.text), isHidden }]
@@ -209,16 +208,19 @@ test('rows that open out of sight in the cards glide in boxes with only their co
   later(60_000)
   scrollTo(40)
   await writeAsks(panel, WORKER, true)
-  panel.paint()
+  measure(panel)
+  later(HOLD_MS)
+  measure(panel)
   later(20)
-  const empty = [...boxesIn(allOf(panel.paint()))].filter(([, box]) => !box.hasWords)
+  const empty = [...boxesIn(allOf(panel.paint()))].filter(
+    ([id, box]) => !box.hasWords && id !== `box does ${keyOf(WORKER)}`,
+  )
   expect(empty.length).toBeGreaterThan(0)
-  expect(empty.some(([, box]) => box.strokes.length > 0)).toBe(true)
   Object.assign(listOn(panel).scroll, { viewport: FAR })
   panel.panel.scroll?.read()
   const list = allOf(panel.paint())
   const inView = boxesIn(list)
-  const lineBoxes = list.filter(n => n.id?.startsWith('fit card') && allOf(n).some(k => k.text))
+  const lineBoxes = list.filter(n => n.id?.startsWith('fit goal') && allOf(n).some(k => k.text))
   expect(lineBoxes.length).toBeGreaterThan(0)
   expect(lineBoxes.map(n => n.style.h)).not.toContain(0)
   for (const [id, box] of empty) {
@@ -231,6 +233,25 @@ test('rows that open out of sight in the cards glide in boxes with only their co
       isHidden: false,
     })
   }
+})
+
+test('rows that open out of sight on a coordinator’s page keep the connectors to their step in empty boxes', async () => {
+  const panel = await openedOn(LEAD)
+  await writeAsks(panel, LEAD, false)
+  for (let draws = 0; draws < 10; draws += 1) measure(panel)
+  later(60_000)
+  Object.assign(listOn(panel).scroll, { viewport: 40, content: FAR, y: 0 })
+  panel.panel.scroll?.read()
+  measure(panel)
+  await writeAsks(panel, LEAD, true)
+  measure(panel)
+  later(HOLD_MS)
+  measure(panel)
+  later(20)
+  const boxes = allOf(panel.paint()).filter(n => n.id?.startsWith('box '))
+  const empty = boxes.map(allOf).filter(nodes => nodes.every(n => !n.text))
+  const connected = empty.filter(nodes => nodes.some(n => n.id && STROKE.test(n.id)))
+  expect(connected.map(nodes => nodes[0]?.id)).toContain('box m3-d11')
 })
 
 test('a coordinator’s page opened again draws the rows at its top at once, wherever it was scrolled before', async () => {
@@ -250,6 +271,8 @@ test('a coordinator’s page opened again draws the rows at its top at once, whe
   later(60_000)
   hostTasks().runWaiting(60_000)
   panel.paint()
+  Object.assign(listOn(panel).scroll, { viewport: FAR })
+  panel.panel.scroll?.read()
   openByName(panel, LEAD)
   expect([isDrawn(panel, goal), isDrawn(panel, goal)]).toEqual([true, true])
 })
@@ -281,12 +304,17 @@ test('a list whose rows report their sizes a few at a time is worked out no more
   setExtraTerminals([terminalOf(LEAD), ...terminals])
   await reread(panel)
   toAll(panel)
+  panel.paint()
+  await reread(panel)
+  panel.paint()
+  later(60_000)
+  panel.paint()
   Object.assign(listOn(panel).scroll, { viewport: 200, content: FAR })
   panel.panel.scroll?.read()
   panel.paint()
   const { rows, pages } = measuredByItself(panel)
   expect(rows).toBeGreaterThan(50)
-  expect(pages).toBeLessThan(6)
+  expect(pages).toBeLessThan(rows / MEASURED_PER_DRAW)
   const { heights } = panel.panel.drawn
   panel.panel.steps.scrollContextOf(panel.cx as never).notify()
   panel.drawAsked()

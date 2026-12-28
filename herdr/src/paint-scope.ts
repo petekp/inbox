@@ -26,11 +26,10 @@ import { nextPageMemory, setOffSlide, sizeReportsOf, slidingPage, takeListHeight
 import type { ListScroll } from './paint-list'
 import { blockEl } from './paint-blocks'
 import type { PaneContext } from './paint-context'
-import { ALL_FORM } from './all-form'
 import type { OpenField } from './paint-field'
 import { spacedRows } from './paint-space'
 import type { PaintEnv } from './paint-env'
-import { CARD_EDGE, EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
+import { EDGE, END_SPACE, onSize, paneFit } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { bannersOf, terminalNotes } from './pane-notes'
 import type { PanePages } from './pane-pages'
@@ -131,8 +130,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     listHeight: next.listHeight,
   }
   const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null
-  const isOnCards = list !== null && pages.top.is === 'all' && ALL_FORM.shown === 'cards'
-  const fit = fitted?.fit ?? paneFit(look, zoom, isOnCards ? CARD_EDGE : EDGE)
+  const fit = fitted?.fit ?? paneFit(look, zoom)
   const screen = fitted?.screen ?? null
   const inbox = screen?.is === 'inbox' ? screen : null
   const scoped = shownList

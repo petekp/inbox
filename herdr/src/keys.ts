@@ -82,7 +82,9 @@ export function keyMove(
   }
   if (key === 'enter') {
     const stop = blocks.find(b => isKeyStop(b) && b.isSelected)
-    return stop && 'opens' in stop && stop.opens ? onShown(stop, { is: 'open', key: stop.opens, line: stop.id }) : null
+    if (!stop || !isKeyStop(stop)) return null
+    if (stop.kind === 'work' && stop.toggle) return onShown(stop, { is: 'press', button: stop.toggle, rowId: null })
+    return stop.opens ? onShown(stop, { is: 'open', key: stop.opens, line: stop.id }) : null
   }
   if (key === COLLAPSE_KEY && selected?.isSelectable)
     return onShown(selected, event({ type: 'collapse', id: selected.id, isCollapsed: !selected.isCollapsed }))

@@ -31,13 +31,20 @@ export type Agent = typeof HERE
 export const keyOf = (a: Agent) => `herdr:${a.on === 'here' ? 'local' : a.on}:${a.id}`
 export const pathOf = (a: Agent) => `${a.on} ${a.home}/inbox/sessions/${a.id}.json`
 export const folderOf = (a: Agent) => `${a.on} ${a.home}/inbox/presses/${a.id}`
-export const fileOf = (a: Agent, writtenAt: number) =>
-  demoEnvelopeText({
-    sessionId: a.id,
-    terminal: a.address.replace(/^.*\//, ''),
-    writtenAt,
-    remoteActions: REMOTE_ACTIONS,
-  })
+const repoOf = (a: Agent) => `demo/${a.address.replace('/', '-')}`
+export const projectId = (a: Agent) => `project ${repoOf(a)}`
+export const placeOf = (a: Agent) => ({ folder: a.home, branch: null, repo: repoOf(a) })
+export function fileOf(a: Agent, writtenAt: number): string {
+  const file = JSON.parse(
+    demoEnvelopeText({
+      sessionId: a.id,
+      terminal: a.address.replace(/^.*\//, ''),
+      writtenAt,
+      remoteActions: REMOTE_ACTIONS,
+    }),
+  )
+  return JSON.stringify({ ...file, session: { ...file.session, place: placeOf(a) } })
+}
 
 export const terminalOf = (a: Agent, program = RUNNING) => ({
   address: a.address,
@@ -95,9 +102,19 @@ export async function reread(panel: Panel) {
   await panel.settle()
 }
 
+export const quietFileOf = (a: Agent) =>
+  JSON.stringify({ ...JSON.parse(fileOf(a, clock)), session: { ...emptySession(), place: placeOf(a) } })
+
 export async function writeAsks(panel: Panel, a: Agent, hasAsks: boolean) {
+  sessionFiles.set(pathOf(a), hasAsks ? fileOf(a, clock) : quietFileOf(a))
+  await reread(panel)
+}
+
+export async function withStepNoRowNames(panel: Panel, a: Agent, name: string) {
   const file = JSON.parse(fileOf(a, clock))
-  sessionFiles.set(pathOf(a), JSON.stringify(hasAsks ? file : { ...file, session: emptySession() }))
+  const { milestones } = file.session.ledger.overview
+  milestones.push({ ...milestones.at(-1), id: 'm-extra', name })
+  sessionFiles.set(pathOf(a), JSON.stringify(file))
   await reread(panel)
 }
 
@@ -107,8 +124,20 @@ export function found(root: Painted, id: string): Painted {
   return node
 }
 
+const isDrawn = (panel: Panel, id: string) => allOf(panel.paint()).some(n => n.id === id)
+
+function showOnAll(panel: Panel, row: string) {
+  for (const { kind, id } of [...panel.panel.blocks]) {
+    if (isDrawn(panel, row)) return
+    if (kind !== 'fold' || !id.startsWith('more ')) continue
+    panel.click(found(panel.paint(), `fold press ${id}`))
+    later(PRESS_GUARD_MS + 1)
+  }
+}
+
 export function buttonOf(panel: Panel, row: string, label: string): Painted {
-  if (allOf(panel.paint()).every(n => n.id !== row)) toTab(panel, 'needsYou')
+  if (panel.panel.pages.top.is === 'all') showOnAll(panel, row)
+  else if (!isDrawn(panel, row)) toTab(panel, 'needsYou')
   if (!allOf(found(panel.paint(), row)).some(n => n.label === label)) panel.click(found(panel.paint(), row))
   later(PRESS_GUARD_MS + 1)
   const button = allOf(found(panel.paint(), row)).find(n => n.label === label)
@@ -127,7 +156,8 @@ export function toAll(panel: Panel) {
 export function nameOn(root: Painted, a: Agent): Painted {
   const key = keyOf(a)
   const ids = [
-    `press card ${key}`,
+    `press ${projectId(a)}`,
+    `press project ${key}`,
     `press scoped-node ${key}`,
     `open scoped-node ${key}`,
     `open scoped-group-root:${key}`,

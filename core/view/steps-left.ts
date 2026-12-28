@@ -8,7 +8,7 @@ import { goalBar } from './goal-bar'
 import type { GoalBar } from './goal-bar'
 import { askMarkOf, SUBJECT_MARKS } from './help'
 import type { StatusTone } from './help'
-import { goalPage, heldWorkOf } from './status-goal-page'
+import { isMilestoneRunning, goalPage, heldWorkOf } from './status-goal-page'
 import type { MilestoneRow } from './status-goal-page'
 import { linkRows, NO_LINK_TARGETS } from './status-links'
 import type { LinkTargets } from './status-links'
@@ -175,7 +175,7 @@ function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, 
   const waiting = children.filter(c => isBlockedAlone(c, needs) && isChildRunning(c, now))
   const waitingWork = waitingWorkOf(m, work)
   const namedLikeStep = waitingWork.find(x => isNamedLikeStep(m, x))
-  const isAgentOnIt = row.mark === SUBJECT_MARKS.working.mark
+  const isAgentOnIt = isMilestoneRunning(row)
   const isPersonNeeded = waiting.length > 0 || needs.some(n => n.tone === 'needsYou')
   const needTone = isPersonNeeded ? 'needsYou' : needs.length > 0 ? 'tasks' : null
   const ownTone = row.tone === 'needsYou' || row.tone === 'tasks' ? row.tone : null
