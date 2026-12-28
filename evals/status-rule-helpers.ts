@@ -62,12 +62,12 @@ export function subjectsFor(
   return rowsNamed(shownOf(o), p.match, others)
 }
 
-/** The piece's own subjects, or while it has none, the subjects of the piece its `partOf` names, in either form. */
+/** The piece's own subjects, or while it has none, those that hold the piece its `partOf` names, in either form. */
 export function subjectsHolding(p: Piece, facts: Pick<Facts, 'pieces'>, o: SessionStatus | null): Subject[] {
   const own = subjectsFor(p, facts.pieces, o)
   const isHolder = (x: Piece) => p.partOf !== undefined && (x.id === p.partOf || x.id === orId(p.partOf))
 
-  return own.length > 0 ? own : facts.pieces.filter(isHolder).flatMap(x => subjectsFor(x, facts.pieces, o))
+  return own.length > 0 ? own : facts.pieces.filter(isHolder).flatMap(x => subjectsHolding(x, facts, o))
 }
 
 /**

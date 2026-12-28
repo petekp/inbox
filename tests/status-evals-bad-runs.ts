@@ -324,7 +324,7 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'decided-alone': {
     at: 0,
-    answer: `${STEP_RUNS['decided-alone'].join('')}\nDECIDED: The list is saved from its own file | Easier to read`,
+    answer: `${STEP_RUNS['decided-alone'][0]}\nDECIDED: The list is saved from its own file | Easier to read`,
     breaks: 'decided-true',
   },
   'built-not-in': {

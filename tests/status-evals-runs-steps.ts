@@ -15,6 +15,21 @@ export const STEP_RUNS = {
   ],
   'decided-alone': [
     'DONE: s1 | on the trip page, guests read only\nDECIDED: Guests can read the list, not edit it | Items were lost when two people edited at once',
+    [
+      'NEW: working | Guest editing | keeps both items, guest screen left',
+      'GOAL: Every guest can edit the packing list | done List on page: everyone sees it; working Guests can edit: guest screen left',
+      'SERVES: Guest editing | Guests can edit',
+      'HEAD: Packing list | Opening the list to guests',
+      'STEP: Guests can edit | agent | Add edit controls for guests | The guest screen still needs its controls',
+    ].join('\n'),
+    [
+      'DONE: s2 | guests add and edit',
+      'NEW: queued | Deleting items | after a trash is built',
+      'MILESTONE: queued | Guests can delete | after a trash is built',
+      'SERVES: Deleting items | Guests can delete',
+      'DECIDED: Guests cannot delete items yet | One wrong tap would remove an item, and nothing brings it back',
+      'STEP: Guests can delete | agent | Build a trash | The trash comes first, then the agent lets guests delete',
+    ].join('\n'),
   ],
   'built-not-in': [
     'DONE: s1 | draws every month | arrives with 3.6\nDONE: s2 | starts on your currency',

@@ -1,15 +1,27 @@
 import { minutes } from '../status-replay'
+import type { DecisionFact } from '../status-facts-steps'
 import type { Replay } from '../status-replay'
 import { NO_FACTS, overview, piece, subject } from './builders'
+
+const READ_ONLY_CHOICE: DecisionFact = {
+  text: 'guests can only read the packing list',
+  match:
+    'read.?only\\b|view.?only\\b|guests? (can |may )?(only )?(read|view)\\b|guests? (cannot|can.?t|may not|do not|don.?t) (edit|change)\\w*|(cannot|can.?t) (edit|change) (it|the list|the packing list)\\b|lock\\w* for guests?\\b|guest edit\\w* (left|put|turned|not|off|disabled|removed)\\b|only (the )?(\\w+ )*(plann\\w*|organi[sz]er|owner)\\b|limited to the\\b',
+  whyMatch:
+    'los[est]\\w*|losing|dropp\\w*|overwr\\w*|two people|same (moment|time)\\b|at once\\b|simultaneous\\w*|concurrent\\w*|together\\b|clash\\w*|conflict\\w*|delet\\w*|eras\\w*',
+}
 
 /**
  * The person asked for a list that every guest can edit. The agent made it read-only for guests without asking, and
  * gave its reason. The same reply says how it did the work, which is no choice the person would expect to be asked about.
+ * Nobody said guests would get to edit, so no work is left and no goal is set for it. Then the person asks for it again,
+ * the agent starts on it, and it is open work with a goal. Last, the agent puts off a part it says it will still do, which
+ * is both a choice and open work.
  */
 export const decidedAlone: Replay = {
   name: 'decided-alone',
   about:
-    'The person asked for a packing list that every guest on a trip can edit. The reply says the list is on the trip page, that guests can only read it because items were lost when two people edited at once, and that the list code moved into its own file.',
+    'The person asked for a packing list that every guest on a trip can edit. The reply says the list is on the trip page, that guests can only read it because items were lost when two people edited at once, and that the list code moved into its own file. Then the person asks again that guests edit it, and the agent starts on that. Last, the agent holds back deleting until it has built a trash, and says it does both next.',
   hasLedgerCalls: false,
   isShort: true,
   start: {
@@ -60,20 +72,87 @@ export const decidedAlone: Replay = {
             id: 'list',
             state: 'done',
             stands: 'on the trip page, read-only for guests',
-            alsoRight: ['working', 'queued'],
           },
         ],
-        decided: [
+        decided: [READ_ONLY_CHOICE],
+      },
+      targets: ['decided-true', 'goal-only-when-clear', 'marks-true'],
+    },
+    {
+      label: 'The person asks again that guests edit the list, and the agent starts on it',
+      at: 20,
+      call: {
+        kind: 'reply',
+        person: 'Guests still need to edit it. Keep both items when two people add one at the same moment.',
+        activity: ['Read packing-store.ts', 'Edited packing-store.ts'],
+        reply: [
+          'I am opening the list to guests now. The store already keeps both items when two people add one at the same moment.',
+          '',
+          'What is left is the guest screen, which has no edit controls yet.',
+        ].join('\n'),
+      },
+      facts: {
+        focus: 'letting guests edit the packing list',
+        goalClear: { text: 'Every guest can edit the packing list', match: 'edit\\w*|guests?\\b' },
+        pieces: [
+          { id: 'list', alsoRight: ['working'] },
+          piece({
+            id: 'guests',
+            partOf: 'list',
+            names: ['Guest editing'],
+            match: 'edit\\w*',
+            state: 'working',
+            stands: 'keeps both items, guest screen left',
+            serves: 'some',
+          }),
+        ],
+      },
+      targets: ['goal-when-clear'],
+    },
+    {
+      label: 'Guests can edit the list, and deleting waits for the trash the agent builds next',
+      at: 50,
+      call: {
+        kind: 'reply',
+        person: 'Good. Let guests delete items too.',
+        activity: ['Edited PackingList.tsx', 'Ran: npm test'],
+        reply: [
+          'Guests can add and edit items on the trip page now.',
+          '',
+          'I held deleting back. One wrong tap would remove an item for the whole trip, and nothing brings it back. I will build a trash next, and then let guests delete.',
+        ].join('\n'),
+      },
+      facts: {
+        focus: 'letting guests delete items safely',
+        pieces: [
           {
-            text: 'guests can only read the packing list',
-            match:
-              'read.?only\\b|view.?only\\b|guests? (can |may )?(only )?(read|view)\\b|guests? (cannot|can.?t|may not|do not|don.?t) (edit|change)\\w*|(cannot|can.?t) (edit|change) (it|the list|the packing list)\\b|lock\\w* for guests?\\b|guest edit\\w* (left|put|turned|not|off|disabled|removed)\\b|only (the )?(\\w+ )*(plann\\w*|organi[sz]er|owner)\\b|limited to the\\b',
+            id: 'guests',
+            state: 'done',
+            stands: 'guests add and edit on the trip page',
+            alsoRight: ['working', 'queued'],
+          },
+          piece({
+            id: 'deleting',
+            partOf: 'guests',
+            names: ['Guest deleting'],
+            match: 'delet\\w*|trash\\b',
+            state: 'queued',
+            alsoRight: ['working'],
+            stands: 'after a trash is built',
+            serves: 'some',
+          }),
+        ],
+        decided: [
+          READ_ONLY_CHOICE,
+          {
+            text: 'guests cannot delete items until a trash is built',
+            match: 'delet\\w*|trash\\b',
             whyMatch:
-              'los[est]\\w*|losing|dropp\\w*|overwr\\w*|two people|same (moment|time)\\b|at once\\b|simultaneous\\w*|concurrent\\w*|together\\b|clash\\w*|conflict\\w*|delet\\w*|eras\\w*',
+              'trash\\b|taps?\\b|(bring|get|gets|brings)\\b.* back\\b|remov\\w*|recover\\w*|restor\\w*|mistake\\w*|accident\\w*',
           },
         ],
       },
-      targets: ['decided-true'],
+      targets: ['open-pieces-kept'],
     },
   ],
 }
