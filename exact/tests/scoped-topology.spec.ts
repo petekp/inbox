@@ -476,13 +476,7 @@ test('projectScopedSnapshot matches exact model.contract shapes with zero excess
     assertShape(row, 'Row')
     for (const btn of [...row.actions, ...row.shownActions, ...row.allActions]) assertShape(btn, 'Button')
     for (const opt of [...row.options, ...row.allOptions]) assertShape(opt, 'OptionLine')
-    for (const span of [
-      ...row.titleParts,
-      ...row.detailParts,
-      ...row.contextParts,
-      ...row.holdsUpParts,
-      ...row.earlierParts,
-    ]) {
+    for (const span of [...row.titleParts, ...row.detailParts, ...row.contextParts, ...row.holdsUpParts]) {
       assertShape(span, 'InlineSpan')
     }
   }

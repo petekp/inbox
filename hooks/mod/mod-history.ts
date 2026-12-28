@@ -2,7 +2,7 @@ import type { Session } from '../../types'
 import type { AnswerDoc } from '../../core/domain/earlier-answers'
 import { mapFiles } from '../../core/runtime/file-batches'
 import { historyStep, isHistoryStepNeeded, recordMatches } from '../../core/runtime/history-store'
-import type { HistoryPlace, HistoryStep } from '../../core/runtime/history-store'
+import type { HistoryPlace, RecordAnswers } from '../../core/runtime/history-store'
 import { historyFolder } from '../../core/domain/question-history'
 import { upgradeSession } from '../../core/view/session-files'
 import type { SavedSession } from '../../core/view/session-files'
@@ -52,17 +52,18 @@ function historyPlace(e: HistoryEngine): Promise<HistoryPlace | null> {
   return place
 }
 
-export async function withHistory(
+/** What to run on the saved session, as `historyStep` gives it. */
+export async function historyRecord(
   e: HistoryEngine | undefined,
   id: string,
   before: Session,
   after: Session,
-): Promise<HistoryStep<Session>> {
-  if (!e || !isHistoryStepNeeded(before, after)) return { session: after }
+): Promise<RecordAnswers | undefined> {
+  if (!e || !isHistoryStepNeeded(before, after)) return undefined
   try {
     return await historyStep(await historyPlace(e), id, before, after, await e.now())
   } catch {
-    return { session: after }
+    return undefined
   }
 }
 

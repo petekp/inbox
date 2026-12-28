@@ -9,7 +9,7 @@ import type { Key, Row } from './tab-state'
 
 /** A line of text over the answers, the part `part`. */
 type Entry = {
-  part: 'holdsUp' | 'context' | 'earlier'
+  part: 'holdsUp' | 'context'
   draw: (above: RowPart) => ComponentChildren
 }
 
@@ -137,14 +137,13 @@ function answersEnd(rowId: string, options: Key[], answerRow: AnswerRow | null):
 }
 
 /**
- * An open question's Holds up line, context, earlier answer and answers, in that order, as the body of its panel. The
- * answers hang from a trunk that starts under the text over them and ends at the last one.
+ * An open question's Holds up line, context and answers, in that order, as the body of its panel. The answers hang
+ * from a trunk that starts under the text over them and ends at the last one.
  */
 export function askTree(r: RowView, options: Key[], answerRow: AnswerRow | null): Pick<Row, 'body' | 'bodyEnd'> {
   const holdsUp = r.state.is === 'open' ? r.holdsUpLine : null
-  const earlier = r.earlierLine
   const hasAnswers = options.length > 0
-  if (!hasAnswers && !holdsUp && !r.contextLine && !earlier) return {}
+  if (!hasAnswers && !holdsUp && !r.contextLine) return {}
 
   const entries: Entry[] = [
     ...(holdsUp
@@ -166,20 +165,6 @@ export function askTree(r: RowView, options: Key[], answerRow: AnswerRow | null)
             draw: (above: RowPart) => (
               <p class="context-line supporting" {...partAttrs(above, 'context')}>
                 {r.contextLine}
-              </p>
-            ),
-          },
-        ]
-      : []),
-    ...(earlier
-      ? [
-          {
-            part: 'earlier' as const,
-            draw: (above: RowPart) => (
-              <p class="context-line muted" {...partAttrs(above, 'earlier')}>
-                {earlier.lead}
-                <strong class="option-label">{earlier.answer}</strong>
-                {earlier.rest}
               </p>
             ),
           },

@@ -5,7 +5,6 @@ import { ago, cutLine } from '../domain/text'
 import { capitalized } from '../domain/press-labels'
 import type { HelpStep } from '../domain/help-steps'
 import type { OtherMachine } from '../domain/other-machine'
-import type { EarlierLine } from '../domain/earlier-answers'
 import type { RowPress } from '../domain/presses'
 import { offersUndo } from './pressed'
 import {
@@ -198,8 +197,6 @@ export type RowView = {
    * title, on the selected row only.
    */
   contextLine: string | null
-  /** The person's earlier answer to a similar question, on an open question that has a shown one, drawn after the context. */
-  earlierLine: EarlierLine | null
 }
 
 /**

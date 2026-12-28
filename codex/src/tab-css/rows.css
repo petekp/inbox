@@ -260,9 +260,6 @@
 .body .option-description {
   color: var(--muted);
 }
-.body .option-label {
-  color: var(--text);
-}
 .body .reason-line {
   display: block;
 }

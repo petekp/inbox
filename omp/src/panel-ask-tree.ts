@@ -1,5 +1,4 @@
 import { answersFitLine } from '../../core/view/action-plan'
-import { earlierLineText } from '../../core/domain/earlier-answers'
 import type { RowPart } from '../../core/view/row-parts'
 import type { Button, Line } from './panel-lines'
 import { visibleLength, wrapText } from './panel-text'
@@ -7,8 +6,8 @@ import type { PartAt } from './panel-row-parts'
 import type { Style } from './panel'
 
 /**
- * An open ask's Holds up line, context, earlier answer and answers' lines, in that order, each from `partAt`. The
- * answers sit on a trunk that starts at the title's edge, under the text over them, and ends at the last one. Answers
+ * An open ask's Holds up line, context and answers' lines, in that order, each from `partAt`. The answers
+ * sit on a trunk that starts at the title's edge, under the text over them, and ends at the last one. Answers
  * the line's `answerRow` lets sit side by side, and that fit the room, share one arm, with the recommendation's reason
  * under them.
  */
@@ -33,27 +32,14 @@ export function askTreeLines(
   const last = '└─'.padEnd(step)
   const none = ' '.repeat(step)
   const answers = line.buttons.flatMap((b, index) => (b.option ? [{ b, index, note: b.option.note }] : []))
-  const marginOf = (part: RowPart) => ' '.repeat(partAt(part))
-  const wrapped = (part: RowPart, t: string) => wrapText(t, Math.max(10, width - partAt(part) - 1))
-  const text = (part: RowPart, t: string): string[] => wrapped(part, t).map(l => marginOf(part) + s.dim(l))
+  const text = (part: RowPart, t: string): string[] =>
+    wrapText(t, Math.max(10, width - partAt(part) - 1)).map(l => ' '.repeat(partAt(part)) + s.dim(l))
   const note = (t: string, gutter: string, indent: number): string[] =>
     wrapText(t, room - indent).map(l => s.dim(margin + gutter + ' '.repeat(indent) + l))
   const out: string[] = [
     ...(row.holdsUpLine ? text('holdsUp', row.holdsUpLine) : []),
     ...(row.contextLine ? text('context', row.contextLine) : []),
   ]
-  const earlier = row.earlierLine
-  if (earlier) {
-    const head = earlier.lead + earlier.answer
-    wrapped('earlier', earlierLineText(earlier)).forEach((l, i) => {
-      const isAnswerWhole = i === 0 && l.startsWith(head)
-      out.push(
-        isAnswerWhole
-          ? marginOf('earlier') + s.dim(earlier.lead) + s.bold(earlier.answer) + s.dim(l.slice(head.length))
-          : marginOf('earlier') + s.dim(l),
-      )
-    })
-  }
   const answerRow = line.answerRow ?? null
   const oneLine = answers.map(a => cell(a.b, a.index, Infinity)[0] ?? '')
   const first = answers[0]

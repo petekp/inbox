@@ -51,7 +51,6 @@ shape Row
   detailParts: InlineSpan[]
   contextParts: InlineSpan[]
   holdsUpParts: InlineSpan[]
-  earlierParts: InlineSpan[]
   options: OptionLine[]
   allOptions: OptionLine[]
   replyHint: string

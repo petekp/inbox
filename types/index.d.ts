@@ -263,20 +263,7 @@ export type Item = {
   optionPreviews?: Record<string, string>
   /** The absolute path of the page its host wrote with every option's preview side by side. Set while one is written. */
   previewPage?: string
-  /**
-   * The closest answer the person gave to an earlier question, found once when the question was added. Missing on a
-   * task, on a question with no match over the floor, and on an item saved before the search ran.
-   */
-  earlier?: Earlier
 }
-
-/**
- * An earlier question's answer that matched a new question. `ask` and `answer` are the earlier texts, each cut at a word with an ellipsis when over 200 characters. A copy an earlier build saved may be whole. `repo` is the
- * earlier session's repository name, null when its folder was not in a Git repository. `score` is the match's BM25 score
- * divided by the best score the new question could reach. `isShown` is false during the first week of the question
- * history, when the match is recorded and not drawn.
- */
-export type Earlier = { ask: string; answer: string; at: number; repo: string | null; score: number; isShown: boolean }
 
 /**
  * A question in a Codex `request_user_input_async` dialog: the call's `call_id`, the question's index in the call's

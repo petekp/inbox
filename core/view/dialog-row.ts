@@ -53,7 +53,6 @@ function dialogRow(dialog: OpenDialog, agent: string): RowView {
     optionDescriptions: [],
     holdsUpLine: null,
     contextLine: answerPlace(agent, dialog.kind),
-    earlierLine: null,
   }
 }
 

@@ -42,9 +42,8 @@ component RowPanel
       if panel.state != "settled"
         TitleText(parts=panel.holdsUpParts, part="holdsUp", isFirst=true, color="ink.supporting", onSelection=onSelection)
         TitleText(parts=context, part="context", isFirst=(panel.holdsUpParts.length == 0), color="ink.supporting", onSelection=onSelection)
-        TitleText(parts=panel.earlierParts, part="earlier", isFirst=(panel.holdsUpParts.length == 0 and context.length == 0), color="ink.muted", onSelection=onSelection)
         if panel.detailParts.length > 0
-          column color="ink.supporting" white-space="pre-line" padding-left=partStep("detail") padding-top=(panel.holdsUpParts.length > 0 or context.length > 0 or panel.earlierParts.length > 0 ? 6 : 4)
+          column color="ink.supporting" white-space="pre-line" padding-left=partStep("detail") padding-top=(panel.holdsUpParts.length > 0 or context.length > 0 ? 6 : 4)
             SelectableText(para="detail", parts=panel.detailParts, onSelection=onSelection)
         if panel.fileName != ""
           row gap=6 flex-wrap="wrap" align-items="center" padding-left=partStep("file") padding-top=4
