@@ -2,9 +2,8 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { NEW_HOLD_MS, TINT_MS } from '../core/view/arrivals'
-import { AWAY_MS, stepsAt } from '../core/domain/presence'
+import { stepsAt } from '../core/domain/presence'
 import { withChild } from '../core/domain/status-children'
-import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
 import { demoSession } from '../core/view/demo'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
@@ -13,88 +12,19 @@ import { CONTINUE_KEYS_ID, stepsKeyRows, stepsSelected } from '../core/view/step
 import type { StepsPage } from '../core/view/steps-left'
 import { SETTLED_MS } from '../core/view/timing'
 import { NO_SYNC_INPUTS } from '../core/view/sync-state'
-import type { Child, LastAction, Milestone, PrView, Session, SessionStatus, Subject, TurnEnd } from '../types'
+import type { Child, LastAction, Milestone, PrView, Session, SessionStatus, TurnEnd } from '../types'
 import { askItem } from './status-helpers'
 import { LOOK, openOn, read, send } from './ui-controller-helpers'
+import { LEFT, NOW, sessionOf, START, statusOf, stepsOf, with_, withWork } from './steps-helpers'
+import type { Step } from './steps-helpers'
 
-const NOW = 1_800_000_000_000
-const LEFT = NOW - 2 * AWAY_MS
 const REF = 'acme/visor#31'
-
-type Step = [name: string, status: Milestone['status']]
-
-const statusOf = (steps: Step[], changedAt = LEFT - 1000): SessionStatus => ({
-  ...EMPTY_SESSION_STATUS,
-  goal: {
-    text: 'Publish 2.4',
-    setAt: 1,
-    metAt: null,
-    was: null,
-    isAwaitingMilestones: false,
-    source: 'inferred',
-  },
-  milestones: steps.map(([name, status], n) => ({
-    id: `m${n + 1}`,
-    name,
-    status,
-    text: '',
-    was: null,
-    changedAt,
-    closedAt: status === 'done' || status === 'dropped' ? changedAt : null,
-  })),
-})
-
-const sessionOf = (now: SessionStatus, then: SessionStatus | null = null): Session => {
-  const s = emptySession()
-  const lastHere = then && stepsAt(then, LEFT)
-
-  return {
-    ...s,
-    ledger: { ...s.ledger, overview: now },
-    presence: {
-      ...s.presence,
-      turnsStarted: 2,
-      turnsApplied: 2,
-      lastReplyAt: LEFT + 1000,
-      lastHere,
-    },
-  }
-}
-
-const stepsOf = (s: Session) => sessionView(s, NOW, SETTLED_MS).steps
 
 const changesIn = (page: StepsPage) =>
   (page.note?.changes ?? []).map(c => (c.word === null ? c.name : `${c.name}, ${c.word}`))
 
 const changedAfter = (then: Step[], now: Step[]) =>
   changesIn(stepsOf(sessionOf(statusOf(now, LEFT + 1000), statusOf(then))))
-
-const withWork = (s: Session, work: Pick<Subject, 'name' | 'status' | 'text'>, step = 'm1'): Session => {
-  const o = s.ledger.overview
-  if (o === null) throw new Error('the session has no Status')
-  const closedAt = work.status === 'done' || work.status === 'dropped' ? NOW : null
-  const changedAt = closedAt ?? LEFT
-  const subject = { ...work, id: 's1', was: null, merged: null, into: null, createdAt: LEFT, changedAt, closedAt }
-  const isStepDropped = o.milestones.some(m => m.id === step && m.status === 'dropped')
-
-  return {
-    ...s,
-    ledger: { ...s.ledger, overview: { ...o, subjects: [subject], serves: isStepDropped ? {} : { s1: step } } },
-  }
-}
-
-const START: Step[] = [
-  ['Fix sync', 'done'],
-  ['Test the upgrade', 'working'],
-  ['Photo import', 'queued'],
-  ['Check on phone', 'queued'],
-  ['Publish', 'queued'],
-]
-
-const with_ = (changes: Record<string, Milestone['status']>, added: Step[] = []): Step[] => [
-  ...START.map(([name, status]): Step => [name, changes[name] ?? status]),
-  ...added,
-]
 
 describe('the note of what changed', () => {
   test('a step finished, dropped, added, opened again, or both added and finished has a line of its own', () => {

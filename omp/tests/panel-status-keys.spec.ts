@@ -95,8 +95,8 @@ test('Enter or f on a fold opens it in place and f shuts it again', () => {
   const shut = text(screen, onFold)
   const opened = keys(screen, onFold, 'enter')
 
-  expect(shut).toContain('Also running: 1 ›')
-  expect(text(screen, opened)).toContain('Also running: 1 v')
+  expect(shut).toContain('Also under way: 1 ›')
+  expect(text(screen, opened)).toContain('Also under way: 1 v')
   expect(text(screen, opened)).toContain('Glasses pairing')
   expect(text(screen, keys(screen, opened, 'f'))).toBe(shut)
 })

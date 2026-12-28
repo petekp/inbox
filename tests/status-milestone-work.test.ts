@@ -3,7 +3,84 @@ import { test } from './test-with-timeout'
 
 import { parseStatus } from '../core/domain/status'
 import { applyOps, applyStatus } from '../core/domain/status-ops'
+import { stepBlocks } from '../core/domain/status-steps'
 import { after, NO_ASKS, opsOf } from './status-helpers'
+
+const LIST_GOAL =
+  'GOAL: Every guest can edit the list | working Guests can edit; done List built\nNEW: working | Packing list | on the page\nSERVES: Packing list | Guests can edit'
+const READ_ONLY = 'DECIDED: Guests can only read the list | Edits were lost'
+
+function listGoal(source: 'inferred' | 'typed' = 'inferred') {
+  const running = after(null, LIST_GOAL, 100)
+  const { goal } = running
+  const edit = running.milestones.find(m => m.name === 'Guests can edit')
+  if (!goal || !edit) throw new Error('the answer set no goal')
+
+  return { running: { ...running, goal: { ...goal, source } }, id: edit.id }
+}
+
+const milestoneIn = (o: ReturnType<typeof after>, id: string) => o.milestones.find(m => m.id === id)
+
+test('work finished beside a choice the agent made alone leaves its milestone open, with no step made up for the person, until a DONE line for it', () => {
+  const { running, id } = listGoal()
+  const held = after(running, `DONE: s1 | guests read only\n${READ_ONLY}`, 200)
+
+  expect(milestoneIn(held, id)?.status).toBe('queued')
+  expect(milestoneIn(held, id)?.step).toBeUndefined()
+  expect(stepBlocks(held).join('\n')).toContain(`${id} | ?`)
+  expect(held.goal?.metAt).toBeNull()
+
+  const unrelated = after(held, 'NEW: done | Docs typo | fixed', 300)
+  expect(unrelated.goal?.metAt).toBeNull()
+  expect(after(unrelated, `DONE: ${id} | read-only is fine`, 400).goal?.metAt).toBe(400)
+})
+
+test('a milestone whose last step is the person’s stays open when its work finishes in a later answer', () => {
+  const { running, id } = listGoal()
+  const asked = after(
+    running,
+    `SET: s1 | working | tests left\n${READ_ONLY}\nSET: ${id} | queued | read-only\nSTEP: ${id} | person | Accept read-only | You say whether it will do`,
+    200,
+  )
+  const finished = after(asked, 'DONE: s1 | on the page', 300)
+  const handedOver = after(finished, `STEP: ${id} | agent | Add editing | Agent adds editing`, 400)
+
+  expect(milestoneIn(finished, id)?.status).toBe('queued')
+  expect(stepBlocks(finished).join('\n')).toContain(`${id} | ?`)
+  expect(milestoneIn(handedOver, id)?.status).toBe('queued')
+  for (const o of [finished, handedOver]) expect(o.goal?.metAt).toBeNull()
+})
+
+test('a step the person starts and the agent ends is out of date once its work finishes, so the next answer closes the milestone', () => {
+  const { running, id } = listGoal()
+  const picking = after(
+    running,
+    `STEP: ${id} | person, then agent | Pick a logo | You pick one, the agent draws it`,
+    200,
+  )
+  const drawn = after(picking, 'DONE: s1 | drawn', 300)
+
+  expect(stepBlocks(drawn).join('\n')).toContain(`${id} | ?`)
+  expect(after(drawn, `DONE: ${id} | logo on the list`, 400).goal?.metAt).toBe(400)
+})
+
+test('a choice written again in the same words still keeps the milestone open', () => {
+  const { running } = listGoal()
+  const chosen = after(running, `SET: s1 | working | tests left\n${READ_ONLY}`, 200)
+
+  expect(after(chosen, `DONE: s1 | on the page\n${READ_ONLY}`, 300).goal?.metAt).toBeNull()
+})
+
+test('a GOAL line beside the finished work never replaces a typed goal a choice or a step for the person keeps unmet', () => {
+  const { running, id } = listGoal('typed')
+  const next =
+    'NEW: queued | Printed copy | not started\nGOAL: Packing list printed | queued Print view ready; queued Printed copy checked\nSERVES: Printed copy | Print view ready'
+
+  for (const held of [READ_ONLY, `STEP: ${id} | person | Accept read-only | You say whether it will do`]) {
+    const { goal } = after(running, `DONE: s1 | on the page\n${held}\n${next}`, 200)
+    expect(goal).toMatchObject({ text: 'Every guest can edit the list', metAt: null })
+  }
+})
 
 test('a SERVES line places work the same answer started and finished under its milestone, and that work alone never closes the milestone or meets the goal', () => {
   const answer = [

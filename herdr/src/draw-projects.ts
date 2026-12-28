@@ -172,7 +172,7 @@ function goalItems(g: ProjectGoal, isOnlyOne: boolean, folds: ReadonlySet<string
       ? [foldItem(moreId, PROJECTS_COPY.more(g.more.filter(isWaiting).length, g.more.length), isMoreShown)]
       : []),
     ...(isMoreShown ? g.more.map(r => rowItem(r, g)) : []),
-    ...g.underWay.map(step => workItem({ id: step.id, isWorking: g.isWorking, text: step.name })),
+    ...g.underWay.map(step => workItem({ id: step.id, isWorking: step.isRunning, text: step.name })),
     ...((isSentenceApart || holdsNothing) && does !== null
       ? [workItem({ id: `does ${g.sessionKey}`, isWorking: g.isWorking, text: does })]
       : []),

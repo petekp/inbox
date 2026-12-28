@@ -1,5 +1,6 @@
 import { AWAY_MS, lastHereOf, stepsAt } from '../domain/presence'
 import { LOOK_MIN_MS } from '../domain/status-children'
+import { unseenDecisions } from '../domain/status-steps'
 import type { ActiveTurn, Ledger, Session } from '../../types'
 
 /** How often a running turn saves that it is still active. */
@@ -20,18 +21,28 @@ export function personHere<S extends Watched & Pick<Session, 'lastActions'>>(s: 
   return { ...s, presence: { ...s.presence, ...back, lastHere: stepsAt(s.ledger.overview, at) } }
 }
 
-/**
- * The Status showed from `startedAt` to `endedAt`. A visit's note counts as read when that was long enough to be a look
- * and ended after the absence it tells of.
- */
-export function noteShown<S extends Watched>(s: S, startedAt: number, endedAt: number): S {
-  const { back } = s.presence
-  if (!back || back.read !== null) return s
-  const isLook = endedAt - startedAt >= LOOK_MIN_MS
-  const isAfterAbsence = endedAt - back.at >= AWAY_MS
-  if (!isLook || !isAfterAbsence) return s
+/** `s` with each choice the agent made alone counted as seen when it was made by `madeBy` and showed for `LOOK_MIN_MS` before `endedAt`. */
+function choicesShown<S extends Watched>(s: S, endedAt: number, madeBy: number): S {
+  const o = s.ledger.overview
+  const seenUpTo = Math.min(endedAt - LOOK_MIN_MS, madeBy)
+  if (o === null || !unseenDecisions(o).some(d => d.at <= seenUpTo)) return s
 
-  return { ...s, presence: { ...s.presence, back: { ...back, read: stepsAt(s.ledger.overview, endedAt) } } }
+  return { ...s, ledger: { ...s.ledger, overview: { ...o, decidedSeenAt: seenUpTo } } }
+}
+
+/**
+ * The Status showed from `startedAt` to `endedAt`, long enough to be a look or not. A look counts a visit's note as
+ * read when it ended after the absence the note tells of, and each choice made by `choicesMadeBy` as seen.
+ */
+export function noteShown<S extends Watched>(s: S, startedAt: number, endedAt: number, choicesMadeBy = endedAt): S {
+  const isLook = endedAt - startedAt >= LOOK_MIN_MS
+  if (!isLook) return s
+  const seen = choicesShown(s, endedAt, choicesMadeBy)
+  const { back } = seen.presence
+  const isNoteRead = back != null && back.read === null && endedAt - back.at >= AWAY_MS
+  if (!isNoteRead) return seen
+
+  return { ...seen, presence: { ...seen.presence, back: { ...back, read: stepsAt(seen.ledger.overview, endedAt) } } }
 }
 
 /**

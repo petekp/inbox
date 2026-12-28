@@ -94,6 +94,17 @@ export function SinceNote({ note, isOpen, text }: { note: StepsNote; isOpen: boo
             {l.changes.map(c => (
               <ChangeLine key={c.id} {...c} />
             ))}
+            {l.decided.length === 0 ? null : (
+              <div class="since-decided">
+                {l.decidedTitle === null ? null : <div class="muted">{l.decidedTitle}</div>}
+                {l.decided.map(({ id, text, why }) => (
+                  <div key={id}>
+                    {text}
+                    {why === null ? null : <span class="muted"> {why}</span>}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         ))}
       </div>

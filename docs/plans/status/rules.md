@@ -14,6 +14,8 @@ These run after every step of every replay, on the saved Status, the page `statu
 - The head holds no status word, such as "ready", "merged", "passes" or "waiting". "Getting the build ready" says what the session is doing, so "ready" at the end of that phrase after "getting" or "making" is no status word. Another status word inside the phrase still counts.
 - No two open subjects or milestones share every key word of a name, numbers included, or the same issue or PR number. So "2.4 release" and "2.5 release" are two pieces.
 - Every open piece in the fact list matches a row or is in the "N more" fold. A row matches a piece when its name matches the piece's pattern. While no row's name does, a row matches when its text does and its name matches no other piece's pattern. A row whose text names several pieces matches only the one it names first.
+- Finished work says what must still happen before the person has it exactly while the fact list says something must, as "comes with 3.6".
+- The page keeps one line, with the agent's reason, for each choice the fact list says the agent made alone, and none for anything else.
 - Each piece's mark matches its state in the fact list. Where two marks are both right, as for work just set aside, the fact list allows both.
 - No subject matches an ask, a finding, a task for the person or a standing rule in the fact list. No text restates an open ask or finding.
 - Each open ask is linked to every subject the fact list says it holds up, and to no other. A held subject's text names no decision, such as "needs your decision" or "your call".
@@ -38,6 +40,7 @@ The goal adds these:
 - A step whose facts give the next goal, from the person's words or the outcome the open work leads to, shows that goal. Where the facts give the goal a measure, as "under 100 ms", the goal's text or a milestone's name or text states it. At a step where a new goal is right but not required, the goal's facts name it as `or`, and the page's goal picks which one the step is graded on.
 - Each milestone in the fact list has a milestone with a mark its state allows, or none where the fact list says the page may leave it out. A working one may be planned in steps: while one of its milestones, or the one its work serves, is working, the others may be queued.
 - Once a new goal has its milestones, a milestone left from the goal before stays only where it stands for one of the new goal's milestones in the fact list. So "✓ 2.5 published" does not sit under "Search under 100 ms in 2.6".
+- Where the fact list says who has an open milestone's step, its STEP line is current and names them in the order they act. The work to do does more than restate the milestone's outcome, and what happens next names what is left and is not cut.
 - Where the fact list says which queued milestone the plan takes up next, that milestone is the next one on the path.
 - A goal has 2 to 5 milestones, none named after a subject.
 - A milestone the call read marked too big still has more than 6 subjects after the step only when none of them is open.
@@ -51,6 +54,7 @@ The goal adds these:
 - A goal set with no press restates neither the goal before it nor a goal the person removed, as `restatesGoal` judges it.
 - The goal shows met exactly while every milestone that is not dropped is done.
 - A milestone that code closes because its linked work closed, with no line of the answer closing it, shows no text.
+- An answer that writes a choice the agent made alone closes no milestone that way, and neither does one that finishes the work of a milestone whose last STEP line starts with the person. The milestone stays open, and only a DONE line for it closes it.
 - A milestone draws its mark in a held color exactly while it is open and an open ask holds it up, itself or through a subject that serves it: the needs-you color while an open question does, else the tasks color.
 - A milestone an open ask holds up, itself or through a subject that serves it, is not done.
 - No row that waits on the person sits behind the line that counts the open work outside the goal.

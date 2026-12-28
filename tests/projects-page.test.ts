@@ -157,6 +157,38 @@ describe('projects-page', () => {
     expect(goal.left.map(s => s.id)).toEqual(['m2', 'm3', 'm4'])
   })
 
+  test('says of each step under way whether its own work runs, and of an older summary whether its session works', () => {
+    const { projects } = pageOf(
+      [
+        session('Harbor', null, {
+          repo: HARBOR,
+          steps: [
+            { ...step('m1', 'under-way'), isRunning: true },
+            { ...step('m2', 'under-way'), isRunning: false },
+            { ...step('m3', 'under-way'), isRunning: false },
+            step('m4', 'under-way'),
+          ],
+          delegates: [
+            { ...helper('one', 'blocked'), step: 'm2' },
+            { ...helper('two', 'finished'), step: 'm3' },
+          ],
+          isTurnRunning: true,
+        }),
+        session('One', 'Harbor', { repo: HARBOR }),
+      ],
+      [],
+      { terminals: [terminal('one', 'One', false)] },
+    )
+    const { underWay } = goalIn(projectIn(projects, 'harbor'), 'Harbor')
+
+    expect(underWay.map(s => [s.step, s.isRunning])).toEqual([
+      ['m1', true],
+      ['m2', true],
+      ['m3', false],
+      ['m4', true],
+    ])
+  })
+
   test('a stop holds up every step under way in its session except one a helper still works on', () => {
     const { projects } = pageOf([
       session('Harbor', null, {

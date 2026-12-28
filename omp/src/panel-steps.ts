@@ -30,7 +30,7 @@ import {
   partHeading,
   withTree,
 } from './panel-page'
-import { indented, spread } from './panel-text'
+import { indented, indentedWithReason, spread } from './panel-text'
 import type { PanelScreen, PanelUi } from './panel'
 
 const BLANK: Entry = { kind: 'note', text: '' }
@@ -74,6 +74,7 @@ export function stepsEntries(screen: PanelScreen, ui: PanelUi): Entry[] {
     ...(page.needsYou === null
       ? []
       : [partEntry(page.needsYou.text), ...page.needsYou.asks.map(looseAskEntry), ...rowEntries(page.needsYou.rows)]),
+    ...(page.notIn === null ? [] : [partEntry(page.notIn.text), ...rowEntries(page.notIn.rows)]),
     ...(page.other === null
       ? []
       : [partEntry(page.other.text), ...rowEntries(page.other.rows), ...page.other.folds.flatMap(foldEntries)]),
@@ -145,8 +146,19 @@ function continueFailure(screen: PanelScreen, ui: PanelUi, stop: StepsStop): { t
 
 function noteEntry(note: StepsNote, isOpen: boolean): Entry {
   return entry(note.id, (d, isSelected) => {
+    const { width, style: s } = d
     const title = foldLine(d, note.title, { isOpen, isSelected, at: PAGE_MARK_AT, paint: t => t })
-    const body = isOpen ? note.changes.flatMap(c => changeLines(c, d)) : []
+    const decided =
+      note.decided.length === 0
+        ? []
+        : [
+            ...(note.changes.length === 0 ? [] : ['']),
+            ...(note.decidedTitle === null
+              ? []
+              : indented(note.decidedTitle, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim)),
+            ...note.decided.flatMap(c => indentedWithReason(c, PAGE_MARK_AT, width, s)),
+          ]
+    const body = isOpen ? [...note.changes.flatMap(c => changeLines(c, d)), ...decided] : []
 
     return [...title, ...body]
   })

@@ -103,6 +103,8 @@ The person can trust a mark at a glance. A piece that is delivered, dropped or f
 - **Good:** `✓ 2.4 release: live in the store`, with a separate `● Sync bug: cause found`.
 - **Good:** a piece set aside for a day keeps its row: `○ Export button: works on web`.
 - **Good:** `✓ Dark mode toggle: filed for later`.
+- **Good:** a merged chart that reaches the person only with the next release says `comes with 3.6` until they have it.
+- **Bad:** a merged fix says it waits for a release, and nothing in the session said so.
 - **Bad:** `● 2.4 release: published, sync bug next`. The release is over.
 - **Bad:** `● Share sheet bug: fix merged, beta next`. Its PR merged, so the piece is over, and the beta build is its own row.
 - **Bad:** ten `○` rows that read "filed for later", all evening.
@@ -192,7 +194,9 @@ When the session drops one approach for another, the person sees both until they
 
 - **Good:** `● Sync conflicts: manual merge`, with `Prev: last-write-wins` under it.
 - **Good:** `● Offline banner: option A built`, with `merged in: Banner on hover` under it.
+- **Good:** the agent made a list read-only for guests without asking, and the page says so with its reason.
 - **Bad:** the text changes to "manual merge", and nothing says the plan changed.
+- **Bad:** the page lists which file the code moved to as a choice the agent made.
 - **Bad:** a Prev line on a row that only made progress.
 - **Bad:** `merged in: Show the offline banner on hover and keep it open…`. The merged piece had a sentence for a name, and the line ends cut.
 

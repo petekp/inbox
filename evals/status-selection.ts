@@ -24,6 +24,7 @@ export function statusSelection(args: string[]) {
       preflight: { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
       'max-calls': { type: 'string' },
+      parallel: { type: 'string' },
     },
   })
 
@@ -42,7 +43,10 @@ export function statusSelection(args: string[]) {
   const agents = selectAgents(values.agent ?? 'both')
   const replays = selectNamed(REPLAYS, values.replay, 'replay')
   const runsOf = (replay: Replay) => (values.runs !== undefined ? runCount(values.runs) : replay.isShort ? 5 : 3)
-  return { values, agents, replays, runsOf }
+  const parallel = values.parallel === undefined ? undefined : Number(values.parallel)
+  if (parallel !== undefined && (!Number.isInteger(parallel) || parallel < 1))
+    throw new Error(`--parallel must be a positive whole number, not ${values.parallel}`)
+  return { values, agents, replays, runsOf, parallel }
 }
 
 /** The Status suite's options, as given. */

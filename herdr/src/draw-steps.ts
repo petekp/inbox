@@ -55,6 +55,8 @@ function summaryBlocks(page: StepsPage, isGoalMet: boolean, ui: StepsUi): Block[
       changes: isOpen
         ? note.changes.map(({ id, mark, tone, name, word }) => ({ id, mark: markOf(mark, tone, false), name, word }))
         : [],
+      decidedTitle: note.decidedTitle,
+      decided: isOpen ? note.decided : [],
     })
   }
 
@@ -111,11 +113,15 @@ const partHead = (id: string, text: string | null): Block[] => [
   { kind: 'rule', id: `${id} rule`, text, ...(text === null ? {} : { isTitle: true as const }) },
 ]
 
-/** The parts after the steps: what else needs the person, then the other work. */
-export const partBlocks = ({ needsYou, other }: Pick<StepsPage, 'needsYou' | 'other'>, ui: FoldsUi): Block[] => [
+/** The parts after the steps: what else needs the person, the finished work they lack, then the other work. */
+export const partBlocks = (
+  { needsYou, notIn, other }: Pick<StepsPage, 'needsYou' | 'notIn' | 'other'>,
+  ui: FoldsUi,
+): Block[] => [
   ...(needsYou === null
     ? []
     : [...partHead('needs you', needsYou.text), ...needsYou.asks.map(looseAskBlock), ...rowsOf(needsYou.rows, ui)]),
+  ...(notIn === null ? [] : [...partHead('not in', notIn.text), ...rowsOf(notIn.rows, ui)]),
   ...(other === null
     ? []
     : [

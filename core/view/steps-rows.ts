@@ -9,9 +9,10 @@ export const stepsFolds = ({ done, other }: StepsPage): StepsFold[] => [
 ]
 
 /** The rows the page draws whatever its folds do: those under each step, then those of its parts. */
-export const rowsOutsideFolds = ({ steps, needsYou, other }: StepsPage): StatusRow[] => [
+export const rowsOutsideFolds = ({ steps, needsYou, notIn, other }: StepsPage): StatusRow[] => [
   ...steps.flatMap(s => s.rows),
   ...(needsYou?.rows ?? []),
+  ...(notIn?.rows ?? []),
   ...(other?.rows ?? []),
 ]
 

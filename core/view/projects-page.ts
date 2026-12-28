@@ -55,7 +55,7 @@ export type ProjectRow = (CardRow | { is: 'pr'; id: string; row: ScopedPrRow }) 
 const UNREAD_NOTES = ['unreachable', "can't be read"] as const
 
 /** A step under way that nothing on the page holds up. `step` is its id in the goal. */
-type StepUnderWay = { id: string; step: string; name: string }
+type StepUnderWay = { id: string; step: string; name: string; isRunning: boolean }
 
 /** The goal of a session of the project, with what in it and in the sessions it runs needs the person. */
 export type ProjectGoal = {
@@ -313,9 +313,15 @@ export function projectsPage(
     }
     const waiting = listed.filter(isWaiting)
     const isWorking = held.some(n => n.isWorking)
+    const helped = new Set(node.delegates.filter(d => d.status !== 'finished').map(d => d.step))
     const underWay = node.steps
       .filter(s => s.state === 'under-way' && !holding.has(s.id))
-      .map(s => ({ id: `under way ${node.sessionKey} ${s.id}`, step: s.id, name: s.name }))
+      .map(s => ({
+        id: `under way ${node.sessionKey} ${s.id}`,
+        step: s.id,
+        name: s.name,
+        isRunning: (s.isRunning ?? isWorking) || helped.has(s.id),
+      }))
     const sentence = sessionSentence(node)
     const isSaidAbove = underWay.length > 0 || holding.size > 0 || sentence === node.goal
     const rank = Math.min(isWorking ? RANKS.working : RANKS.quiet, ...waiting.map(rankOf))
