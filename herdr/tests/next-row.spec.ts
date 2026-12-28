@@ -42,10 +42,11 @@ type Waiting = {
   finds?: readonly string[]
   at?: number
   permission?: string
+  question?: string
   hasStatus?: true
 }
 
-function save(a: Agent, { asks = [], finds = [], at = now() - MINUTE, permission, hasStatus }: Waiting = {}) {
+function save(a: Agent, { asks = [], finds = [], at = now() - MINUTE, permission, question, hasStatus }: Waiting = {}) {
   const base = emptySession()
   const items = demo.ledger.items.filter(i => asks.includes(i.id)).map(i => ({ ...i, at }))
   const findings = demo.ledger.findings.filter(f => finds.includes(f.id)).map(f => ({ ...f, at }))
@@ -61,6 +62,7 @@ function save(a: Agent, { asks = [], finds = [], at = now() - MINUTE, permission
     remoteActions: REMOTE_ACTIONS,
     terminal: a.address.replace(/^.*\//, ''),
     ...(permission && { openDialog: 'permission' as const, openDialogText: permission }),
+    ...(question && { openDialog: 'question' as const, openDialogText: question }),
   }
   sessionFiles.set(pathOf(a), JSON.stringify(herdrEnvelope(envelope, session)))
 }
@@ -236,23 +238,32 @@ test('an open row that says what it holds up keeps its text in place as its answ
   expect(after).toBe(before)
 })
 
-test('a session at a permission prompt shows as a row that says once, open or closed, that it waits in its terminal', async () => {
+test('a session at a permission prompt shows as a row that says, once it is open, where to answer and offers to go there', async () => {
   const panel = await onEmptyPage([[WORKER, { permission: 'npm test' }]])
   const row = panel.panel.blocks.find(b => b.kind === 'row')
   if (!row) throw new Error('no row is drawn')
-  const saysItWaits = () => textOf(panel.paint()).split('Waits in its terminal').length - 1
+  const saysWhere = () => textOf(panel.paint()).split(`Answer in ${AGENT}'s dialog.`).length - 1
   expect(textOf(panel.paint())).toContain('Allow npm test?')
   expect(shown(panel).slice(0, 2)).toEqual([HERE_EMPTY, 'Next, in t7'])
-  expect(saysItWaits()).toBe(1)
+  expect(saysWhere()).toBe(0)
 
   panel.click(found(panel.paint(), `row ${row.id}`))
-  expect(saysItWaits()).toBe(1)
+  expect(saysWhere()).toBe(1)
   expect(rowOn(panel, `row ${row.id}`).isSelected).toBe(true)
   settled(panel)
-  expect(saysItWaits()).toBe(1)
+  expect(textOf(panel.paint())).toContain('Go there')
+  expect(saysWhere()).toBe(1)
 
   panel.click(found(panel.paint(), `row ${row.id}`))
-  expect(saysItWaits()).toBe(1)
+  settled(panel)
+  expect(saysWhere()).toBe(0)
+})
+
+test('a session whose own question dialog is open shows as a row that says, before it is opened, that it waits in its terminal', async () => {
+  const panel = await onEmptyPage([[WORKER, { question: 'Which port?' }]])
+  const drawn = textOf(panel.paint())
+  expect(drawn).toContain('Which port?')
+  expect(drawn).toContain('Waits in its terminal')
 })
 
 test('with nothing waiting in any session, the tab says so, and explains itself only until a session has had an ask', async () => {

@@ -62,18 +62,26 @@ test('quitting while git is still asked after a turn ended says nothing', async 
   for (const stopReason of ['stop', 'aborted'] as const) {
     await open()
     await beginTurn()
+    let release = () => {}
+    const held = new Promise<void>(resolve => (release = resolve))
     const gitAsked = new Promise<void>(resolve => {
       w.onGit = () => {
         resolve()
-        return new Promise(() => {})
+        return held
       }
     })
-    void call('agent_end', {
+    const ending = call('agent_end', {
       messages: [{ role: 'assistant', content: [{ type: 'text', text: 'Done.' }], stopReason }],
     })
-    await gitAsked
-    expect(state().presence).toMatchObject({ isTurnRunning: false, activeTurn: null })
-    w.onGit = null
+    try {
+      await gitAsked
+      expect(state().presence).toMatchObject({ isTurnRunning: false, activeTurn: null })
+    } finally {
+      w.onGit = null
+      release()
+      await ending
+      await settle()
+    }
   }
 })
 

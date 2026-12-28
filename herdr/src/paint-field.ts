@@ -56,12 +56,14 @@ export function typeAhead(of: Drafted, { keystroke, key_char }: TypedKey, cx: Pa
 type FieldOf = Drafted & {
   hint: string | undefined
   onEdit: () => void
+  /** Runs after each Return that submits the field. */
+  onSubmit: () => void
   steps: PaneSteps
 }
 
 /** Opens the field of a row with its draft. Its edits and its send go to the page or list the row is on. */
 export function openField(
-  { hint, onEdit, steps, ...of }: FieldOf,
+  { hint, onEdit, onSubmit, steps, ...of }: FieldOf,
   hasKeys: boolean,
   focusedTerminal: () => string | null,
 ): OpenField {
@@ -98,6 +100,7 @@ export function openField(
     if (!field.isShown || steps.isBehind(rowId)) return
     if (list) list.sendDraft(rowId, cx)
     else page.apply(buttonEvents({ is: 'send', rowId }, page.ui, 'key'), cx)
+    onSubmit()
   })
   state.on('focus', () => {
     field.hasKeys = true

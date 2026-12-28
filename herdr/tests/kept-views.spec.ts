@@ -51,9 +51,6 @@ const PENDING = { state: 'pending' as const, at: NOW, parts: [] }
 function agedSession(): Session {
   const s = demo()
   const { ledger } = s
-  const items = ledger.items.map(i =>
-    i.earlier ? { ...i, earlier: { ...i.earlier, at: NOW - 23.5 * HOUR + 23 * MINUTE + 35 * SECOND } } : i,
-  )
   const subjects = ledger.overview?.subjects.map(x =>
     x.id === 's5' ? { ...x, changedAt: NOW - 24 * HOUR + 37 * MINUTE + 5 * SECOND } : x,
   )
@@ -87,7 +84,7 @@ function agedSession(): Session {
     ...s,
     stop: { ...stop, at: NOW - 2 * HOUR - 24 * MINUTE - 15 * SECOND },
     lastActions,
-    ledger: { ...ledger, items, overview, prOrder },
+    ledger: { ...ledger, overview, prOrder },
     prViews: { ...s.prViews, views },
   }
 }

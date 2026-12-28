@@ -1,4 +1,5 @@
-import type { PageWork, PaneSteps } from '../src/paint-steps'
+import type { PaneSteps } from '../src/paint-steps'
+import type { PageWork } from '../src/paint-page'
 
 export const askForPage = (steps: PaneSteps): void => steps.contextOf({ notify: () => undefined } as never).notify()
 

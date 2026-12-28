@@ -4,6 +4,7 @@ import { withDrawnPrData } from './herdr-pr-data'
 import { isPrPress, pressRowId } from '../view/pr-press'
 import type { PrPress } from '../view/pr-press'
 import { isPrRowId } from '../domain/presses'
+import { sliceHead } from '../domain/text'
 import {
   blockRemoteDeferred,
   confirmRemoteDelivery,
@@ -218,7 +219,7 @@ async function settled<S extends Session>(
     const state =
       outcome.note === 'stale' ? 'stale' : outcome.isUnconfirmed ? 'uncertain' : outcome.error ? 'failed' : 'applied'
     return remoteCommandState(
-      withRecord(log, command.id, { ...c, state, error: outcome.error?.slice(0, 256) ?? null, runner: null }),
+      withRecord(log, command.id, { ...c, state, error: outcome.error && sliceHead(outcome.error, 256), runner: null }),
       s,
     )
   })
@@ -235,7 +236,7 @@ async function refused(
   await store.update(log => {
     const c = log.commands[id]
     return c?.state === from
-      ? withRecord(log, id, { ...c, state: 'refused', error: why.slice(0, 256), runner: null })
+      ? withRecord(log, id, { ...c, state: 'refused', error: sliceHead(why, 256), runner: null })
       : log
   })
   return done({ ...rejected(why), isUnconfirmed: false })

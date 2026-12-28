@@ -11,6 +11,7 @@ import {
   parentClaims,
   sessionParent,
   type AgentTerminal,
+  type ParentClaims,
 } from './session-parent'
 
 const HC_TIMEOUT_MS = 5000
@@ -39,8 +40,9 @@ export async function delegatesInHc(
 /**
  * A delegate session: one that another session started to do part of its work, whose questions and tasks go to that
  * session rather than to the person. `parent` is the Herdr terminal of the session that coordinates it, when one runs.
+ * `brief` is the path in its terminal's `fleet.brief` label, when it has one. That file says where its asks go.
  */
-export type DelegateSession = { parent: string | null }
+export type DelegateSession = { parent: string | null; brief?: string }
 
 /** One `terminal.list` call of herdr-core's API, which answers every live terminal with its labels. */
 const LIST_REQUEST = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'terminal.list', params: {} })
@@ -112,7 +114,7 @@ function sessionIdOf(t: TerminalRecord): string | null {
 }
 
 /** Whether a terminal runs a session: it has an `inbox.session` label and an agent runs in it. */
-function isRunningSession(t: TerminalRecord): boolean {
+export function isRunningSession(t: TerminalRecord): boolean {
   return sessionIdOf(t) !== null && isAgentRunning(t)
 }
 
@@ -120,13 +122,14 @@ function isRunningSession(t: TerminalRecord): boolean {
  * Picks, for each listed terminal, the address of the terminal whose session coordinates it, as
  * `core/remote/session-parent.ts:sessionParent` picks it among the terminals where an agent runs a session. `own` counts
  * as one before its inbox labels it, and so does each address in `elsewhere`, a terminal on another machine that runs
- * one. A label is tried at each address `addressesOf` gives, and the Herdr parent as the listing core names it.
+ * one. A label is tried at each address `addressesOf` gives, and the Herdr parent as the listing core names it. A caller
+ * that counts only some of a terminal's claims passes those as `claims`.
  */
 export function parentsIn(
   listed: TerminalListEntry[],
-  own: string,
+  own: string | null,
   elsewhere: ReadonlySet<string> = new Set(),
-): (t: TerminalListEntry) => string | null {
+): (t: TerminalListEntry, claims?: ParentClaims) => string | null {
   const sessions = listed.flatMap(t =>
     typeof t.address === 'string' && (isRunningSession(t) || t.address === own)
       ? [{ address: t.address, sessionId: sessionIdOf(t), terminal: t }]
@@ -141,12 +144,12 @@ export function parentsIn(
     }),
   )
 
-  return t => {
+  return (t, claims = parentClaims(t)) => {
     if (typeof t.address !== 'string') return null
     const machine = machineOfAddress(t.address)
-    const claims = parentClaims(t)
+    const herdrParent = parentClaims(t).herdr
     const find = (ref: string, from: 'label' | 'herdr'): string | null => {
-      const addresses = from === 'label' ? addressesOf(ref, machine === 'local' ? null : machine, claims.herdr) : [ref]
+      const addresses = from === 'label' ? addressesOf(ref, machine === 'local' ? null : machine, herdrParent) : [ref]
       const byAddress = addresses.find(a => elsewhere.has(a) || sessions.some(s => s.address === a))
       if (byAddress) return byAddress
       const parts = ref.split(':')
@@ -179,10 +182,11 @@ export async function delegateSession(target: HerdrTarget | null, run: Run): Pro
 }
 
 /**
- * The delegate session the Herdr app terminal `target` runs, from the terminals `terminalList` reads: one whose claims
- * `core/remote/session-parent.ts:isDelegateClaims` counts and for which `parentsIn` picks a running coordinator, as
- * the session tree groups it. `hc connect` reaches the core of the machine the terminal runs on, whose list holds that
- * machine's terminals only, so a claim that may name a terminal on another machine, as `<machine>/t7`, is read with
+ * The delegate session the Herdr app terminal `target` runs, from the terminals `terminalList` reads: one whose labels
+ * `core/remote/session-parent.ts:isDelegateClaims` counts and for which `parentsIn` picks a running coordinator. The
+ * parent Herdr names counts only to pick among several coordinators of the terminal's `fleet.domain`, since a person can
+ * start their own agent from another agent's terminal. The session tree still groups by it. `hc connect` reaches the core of the machine the terminal runs on, whose list holds
+ * that machine's terminals only, so a label that may name a terminal on another machine, as `<machine>/t7`, is read with
  * `hc get`. Null outside an app terminal and when no coordinator runs. `DELEGATE_UNREAD` when no `hc` answers with a
  * list that holds this terminal, or when no running coordinator was found and a claimed terminal could not be read.
  */
@@ -191,18 +195,19 @@ export async function readDelegateSession(target: HerdrTarget | null, run: Run):
   const listed = await terminalList(run, target.hc, target.terminal)
   const own = listed?.find(t => t.address === target.terminal)
   if (!listed || !own) return DELEGATE_UNREAD
-  const claims = parentClaims(own)
+  const { herdr, ...labelled } = parentClaims(own)
+  const starter = parentClaims(listed.find(t => t.address === herdr))
+  const isStartedByDomain =
+    labelled.domain !== null && starter.role === 'coordinator' && starter.domain === labelled.domain
+  const claims = { ...labelled, herdr: isStartedByDomain ? herdr : null }
   if (!isDelegateClaims(claims)) return null
-  const refs = [...claims.labels.flatMap(ref => addressesOf(ref, null, claims.herdr)), claims.herdr]
-  const unlisted = [
-    ...new Set(
-      refs.filter((ref): ref is string => ref?.includes('/') === true && !listed.some(t => t.address === ref)),
-    ),
-  ]
+  const refs = claims.labels.flatMap(ref => addressesOf(ref, null, herdr))
+  const unlisted = [...new Set(refs.filter(ref => ref.includes('/') && !listed.some(t => t.address === ref)))]
   const reads = await Promise.all(unlisted.map(async ref => ({ ref, runs: await runsSession(run, target.hc, ref) })))
   const running = new Set(reads.filter(r => r.runs === true).map(r => r.ref))
-  const parent = parentsIn(listed, target.terminal, running)(own)
-  if (parent !== null) return { parent }
+  const parent = parentsIn(listed, target.terminal, running)(own, claims)
+  const brief = textOf(own.labels['fleet.brief'])?.replace(/\p{Cc}+/gu, ' ')
+  if (parent !== null) return brief ? { parent, brief } : { parent }
 
   return reads.some(r => r.runs === null) ? DELEGATE_UNREAD : null
 }

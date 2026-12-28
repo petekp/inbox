@@ -62,7 +62,8 @@ export type UiCommand =
   | { kind: 'save-collapse'; id: string; isCollapsed: boolean }
   | { kind: 'read' }
   | { kind: 'focus-field'; id: string }
-  | { kind: 'reveal'; tab: Tab; id: string; closedId: string | null }
+  /** `isOpening` when the person opened the row where it stands, so it moves only as far as it needs to show in full. */
+  | { kind: 'reveal'; tab: Tab; id: string; closedId: string | null; isOpening?: boolean }
   /** `startsOver` when the look made the move, so the tab opens at its top rather than where the person left it. */
   | { kind: 'tab-shown'; tab: ShownTab; startsOver: boolean }
   | { kind: 'demo-reply'; pressId: number }

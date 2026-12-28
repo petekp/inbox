@@ -1,5 +1,13 @@
 import { CLOSED_MARKS, PR_MARKS, SUBJECT_MARKS, TASK_MARK } from './help'
 
+/** The mark of a step that opens something. */
+export const OPENS_MARK = '↗'
+
+const NO_BREAK_SPACE = String.fromCharCode(0xa0)
+
+/** An opening step's label in a look that draws the mark as text, after the label. The two never part at a line's end. */
+export const opensLabel = (label: string): string => `${label}${NO_BREAK_SPACE}${OPENS_MARK}`
+
 const STROKE = 'fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"'
 
 /**

@@ -4,7 +4,7 @@ import { beforeEach, expect, test } from 'bun:test'
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
 import { pressOn } from '../../core/runtime/session-presses'
 import { withLasts } from '../../core/view/pressed'
-import { SETTLED_MS } from '../../core/view/timing'
+import { PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
 import {
   HERE,
   LEAD,
@@ -197,6 +197,29 @@ for (const [where, open] of Object.entries(pages))
     wait(panel, SETTLED_MS)
     expect(rowIds(panel)).not.toContain(ROW)
   })
+
+const typesOnRow = (panel: Panel) => {
+  panel.click(buttonOf(panel, ROW, 'Reply'))
+  const { input } = panel.panel
+  if (!input) throw new Error('no reply is open')
+  panel.paint()
+  typeIn(input.state, 'Ship it')
+  return input.state as unknown as { submit(): void }
+}
+
+for (const [where, open] of Object.entries({ 'All sessions': onAll, 'a coordinator’s page': onCoordinator })) {
+  test(`an answer key right after Return sends a typed reply on ${where} answers no other question`, async () => {
+    const panel = await open()
+    typesOnRow(panel).submit()
+    panel.press('b', panel.paint())
+    await panel.settle()
+    expect(pressesSent()).toEqual([{ folder: folderOf(WORKER), row: 'd11' }])
+    later(PRESS_GUARD_MS + 1)
+    panel.press('b', panel.paint())
+    await panel.settle()
+    expect(pressesSent()).toHaveLength(2)
+  })
+}
 
 const overList = (panel: Panel) => found(panel.paint(), 'inbox-list').pointer?.({}, panel.cx)
 

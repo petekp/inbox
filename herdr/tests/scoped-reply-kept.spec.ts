@@ -14,7 +14,7 @@ import { ScopeController } from '../src/scope-controller'
 import { SentReplies } from '../src/sent-replies'
 import { NO_WAIT } from './host-tasks'
 import { groupScope, listOn } from './list-on'
-import { ownContext } from './own-context'
+import { replyContext } from './own-context'
 
 type Published = { pressId: string; outcome: 'applied' | 'stale'; delivery?: Delivery }
 
@@ -74,14 +74,7 @@ async function groupReply() {
     wake: async () => undefined,
   }
   const ticks: ((cx: PaneContext) => void)[] = []
-  const cx: PaneContext = ownContext({
-    notify() {},
-    sleep: async () => undefined,
-    spawn(fn) {
-      void fn(cx)
-    },
-    timer: { every: (_ms, fn) => (ticks.push(fn), { cancel() {} }), after: () => ({ cancel() {} }) },
-  })
+  const { cx, settle } = replyContext(ticks)
   const controller = new ScopeController(placesOn(calls, io, () => io))
   controller.init(false, () => true, cx)
   const labels = (session: string, more: Record<string, string>) => ({
@@ -102,7 +95,6 @@ async function groupReply() {
   )
   await controller.provider.refresh(NO_WAIT, false, NOW)
   const { list, draw } = listOn(controller, groupScope('herdr:local:s-meta'))
-  const settle = () => new Promise(resolve => setTimeout(resolve, 10))
   const read = async () => {
     for (const tick of ticks) tick(cx)
     await settle()

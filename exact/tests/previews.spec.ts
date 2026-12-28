@@ -41,6 +41,8 @@ const load = (preview: Preview, path: string, headers: Record<string, string>) =
 const page = (preview: Preview) => load(preview, 'files/', { 'sec-fetch-dest': 'iframe' })
 const beside = (preview: Preview, path: string, use = 'image') =>
   load(preview, `files/${path}`, { 'sec-fetch-dest': use })
+const keyedFile = (preview: Preview) =>
+  previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}/file`), ORIGIN, opener)
 const policyOf = (response: Response) => response.headers.get('content-security-policy') ?? ''
 
 test('a page loads the files it and its styles name, and pictures in its own folder', async () => {
@@ -222,13 +224,16 @@ test('a preview ends after its time, and a reload says how to open it again', as
   const preview = await open('page.html')
   const now = performance.now()
   const clock = spyOn(performance, 'now').mockReturnValue(now + PREVIEW_TTL_MS - 1000)
-  expect((await page(preview)).status).toBe(200)
-  clock.mockReturnValue(now + PREVIEW_TTL_MS + 1000)
-  const late = await page(preview)
-  const tab = await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}`), ORIGIN, opener)
-  clock.mockRestore()
-  expect(late.status).toBe(404)
-  expect([tab?.status, await tab?.text()]).toEqual([404, expect.stringContaining('Open it again from its row')])
+  try {
+    expect((await page(preview)).status).toBe(200)
+    clock.mockReturnValue(now + PREVIEW_TTL_MS + 1000)
+    const late = await page(preview)
+    const tab = await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}`), ORIGIN, opener)
+    expect(late.status).toBe(404)
+    expect([tab?.status, await tab?.text()]).toEqual([404, expect.stringContaining('Open it again from its row')])
+  } finally {
+    clock.mockRestore()
+  }
 })
 
 test('the ninth open preview ends the oldest', async () => {
@@ -259,8 +264,16 @@ test('a PDF opens only behind the key', async () => {
   await put('plan.pdf', '%PDF-1.7 plan')
   const preview = await open('plan.pdf')
   expect((await page(preview)).status).toBe(404)
-  const file = await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}/file`), ORIGIN, opener)
+  const file = await keyedFile(preview)
   expect([file?.headers.get('content-type'), await file?.text()]).toEqual(['application/pdf', '%PDF-1.7 plan'])
+})
+
+test('the iPhone’s own viewer gets a picture, and no SVG, page or text', async () => {
+  await Promise.all(['shot.png', 'drawing.svg', 'page.html', 'notes.txt', 'plan.pdf'].map(path => put(path)))
+  const picture = await keyedFile(await open('shot.png'))
+  expect([picture?.headers.get('content-type'), await picture?.text()]).toEqual(['image/png', 'x'])
+  for (const path of ['drawing.svg', 'page.html', 'notes.txt', 'plan.pdf'])
+    expect([path, (await keyedFile(await open(path)))?.status]).toEqual([path, 404])
 })
 
 test('a download ends when the device that opened it is removed', async () => {
@@ -329,8 +342,7 @@ test('an address ends after its time even when the Mac slept through it', async 
   await put('page.html')
   const preview = await open('page.html')
   const clock = spyOn(Date, 'now').mockReturnValue(Date.now() + PREVIEW_TTL_MS)
-  const response = await page(preview)
-  clock.mockRestore()
+  const response = await page(preview).finally(() => clock.mockRestore())
   expect(response.status).toBe(404)
 })
 
@@ -356,11 +368,24 @@ test.each(endings)('%s drops the files still waiting to be read', async (_name, 
   await put('page.html', names.map(name => `<img src="${name}">`).join(''))
   await Promise.all(names.map(name => put(name)))
   const preview = await open('page.html')
+  let release = () => {}
+  const held = new Promise<boolean>(resolve => (release = () => resolve(true)))
+  const holdReader = () => readAgentFile(binding, join(folder, 'page.html'), null, { isWanted: () => held })
+  const reading = [holdReader(), holdReader()]
   const asked = names.map(name => beside(preview, name))
-  await Bun.sleep(5)
-  end(preview)
+  try {
+    const deadline = performance.now() + 2000
+    while (preview.files.size < names.length) {
+      if (performance.now() > deadline) throw new Error('The preview never queued all the files')
+      await Bun.sleep(1)
+    }
+    end(preview)
+  } finally {
+    release()
+    await Promise.all(reading)
+  }
   const read = (await Promise.all(asked)).filter(({ status }) => status === 200)
-  expect(read.length).toBeLessThan(5)
+  expect(read).toHaveLength(0)
 })
 
 test('a page that names thousands of files opens at once', async () => {

@@ -12,8 +12,9 @@ import type { NameLevel, StatusAskRow, TextLevel } from '../../core/view/status-
 import type { EmptyTab, EmptyText } from '../../core/view/empty-tab'
 import type { ShownTab } from '../../core/view/tabs'
 import type { RowFrom } from '../../core/view/scoped-from'
-import type { RowPart } from '../../core/view/row-parts'
+import type { Connector, RowPart } from '../../core/view/row-parts'
 import { drawnSpans } from '../../core/view/inline'
+import { withWholeFlags } from '../../core/domain/text'
 import type { CardBlock, CardEndBlock, CardMoreBlock, UnderwayBlock } from './card-block'
 import type { NoteBlock } from './note-block'
 import type { SinceBlock } from './since-block'
@@ -76,8 +77,10 @@ export type Button = {
   does: Does
   /** A follow-up, which a row draws in one group after its other buttons, so the group wraps to the next line as a unit. */
   isFollowUp?: true
-  /** An answer, which the question's tree draws in its place, so the row's button line leaves it out. */
+  /** An answer, or a task's step or result, which the row's connector draws in its place, so its button line leaves it out. */
   isOption?: true
+  /** A step that opens something, whose label a ↗ follows. */
+  isOpening?: true
   /** When the time this button offers runs out, as Undo's does. It draws the time left as a fill that empties. */
   runsOutAt?: number
   /** A spent Undo. It takes no press and fades out, and its place stays empty, so the row does not change shape. */
@@ -104,8 +107,8 @@ export const button = (
 
 export const GO_THERE = 'Go there'
 
-/** The name the way back gives All. */
-export const BACK_TO_ALL = 'All'
+/** All's name in the bar of a page under it. */
+export const LEVEL_ALL = 'All'
 
 /** Go there, when a plan gives its `sessionKey`, as the first button of the row or line `id`. */
 export const sessionButtons = (id: string, key: SessionButton | null): Button[] =>
@@ -122,6 +125,13 @@ export function spansOf(text: string): { words?: StyledWord[] } {
   return isStyled ? { words: styledWordsOf(spans) } : {}
 }
 
+/** The line of a row that quotes the command its agent asks to run, which holds no Markdown. */
+export const commandLine = (command: string): BodyLine => ({
+  part: 'command',
+  text: withWholeFlags(command),
+  tone: 'muted',
+})
+
 export type BodyLine = {
   part: BodyPart
   lead?: string
@@ -129,9 +139,8 @@ export type BodyLine = {
   /** `text` as the words of its inline Markdown, which the line draws in place of `text`. */
   words?: StyledWord[]
   tone: Tone
-  tree?: 'trunk' | 'tee' | 'last'
   isOptionNote?: true
-  optionId?: string
+  optionIds?: string[]
   /** A `from` line's parts. */
   from?: RowFrom
 }
@@ -139,7 +148,7 @@ export type BodyLine = {
 /** The parts of a row the look draws as lines under its title. A PR row's lines are its `prText`. */
 type BodyPart = Extract<
   RowPart,
-  'holdsUp' | 'context' | 'earlier' | 'detail' | 'prText' | 'file' | 'answer' | 'note' | 'answers' | 'reason' | 'from'
+  'command' | 'holdsUp' | 'context' | 'detail' | 'prText' | 'file' | 'answer' | 'note' | 'answers' | 'reason' | 'from'
 >
 
 export type RowBlock = {
@@ -183,13 +192,14 @@ export type RowBlock = {
   isCollapsed?: true
   /**
    * The row's lines under its title, each tagged with the part of the row it draws, which places it `partGap` under the
-   * part above. `tree` places a line on the trunk that joins the row's answers to the text over them: `trunk` passes
-   * it, `tee` joins an answer to the trunk, and `last` ends the trunk at the last answer. `isOptionNote` indents an option's note to its
-   * button's label. `lead` is an option's label, drawn in the foreground color before `text`, which takes `tone`.
-   * `optionId` draws the row's option button of that id in place of text.
+   * part above. `isOptionNote` indents an option's note to its button's label. `lead` is an option's label, drawn in the
+   * foreground color before `text`, which takes `tone`. `optionIds` draws the row's option buttons of those ids in place
+   * of text, side by side on lines that wrap, each line on a branch of the row's connector.
    */
   body: BodyLine[]
   buttons: Button[]
+  /** What the open row's connector leads to. A row without it draws every part at its title's edge. */
+  connector?: NonNullable<Connector>
   /**
    * Set when the row's answers may sit side by side, as `rowKeyPlan` offers it: the answers' button ids, and the
    * recommendation's reason, which goes on one line under them. The paint draws them so when they fit the row.

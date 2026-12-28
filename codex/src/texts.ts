@@ -15,7 +15,6 @@ export const CODEX: Host = {
   closeTool: 'mcp__inbox__close',
   splitsPlanIntoSubjects: true,
   keepsFollowUpsOutsideDoneMilestones: true,
-  keepsHeldResultsOpen: true,
   askRules:
     "Passing checks and a teammate's approval do not count as the user's OK to merge. Merge without asking only when the user told you to, in this conversation or in their standing instructions.",
   intro:

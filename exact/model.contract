@@ -1,3 +1,5 @@
+use firstLineEnd, scrollFadeTop, scrollFadeBottom from "./motion.contract"
+
 shape Button
   key: string
   label: string
@@ -51,7 +53,6 @@ shape Row
   detailParts: InlineSpan[]
   contextParts: InlineSpan[]
   holdsUpParts: InlineSpan[]
-  earlierParts: InlineSpan[]
   options: OptionLine[]
   allOptions: OptionLine[]
   replyHint: string
@@ -497,7 +498,10 @@ shape ViewerAck
 fn sessionPath(tab: string, id: string): string = (tab == "status" ? "/status" : tab == "findings" ? "/findings" : tab == "prs" ? "/prs" : "/") + "?session=" + encodeURIComponent(id)
 fn sessionTab(tab: string): string = tab == "sessions" or tab == "" ? "asks" : tab
 
-fn visible(row: Geometry, clip: Geometry): bool = not row.unavailable and not row.provisional and not clip.unavailable and not clip.provisional and row.height > 0 and row.y < clip.y + clip.height and row.y + row.height > clip.y
+fn isMeasured(box: Geometry): bool = not box.unavailable and not box.provisional
+
+// Whether a row's first line can be read between `top` and `bottom`, clear of the fades that show over `page`, its rows.
+fn isReadable(row: Geometry, page: Geometry, top: number, bottom: number): bool = isMeasured(row) and row.height > 0 and row.y >= top + (page.y < top - 1 ? scrollFadeTop() : 0) and row.y + firstLineEnd() <= bottom - (page.y + page.height > bottom + 1 ? scrollFadeBottom() : 0)
 
 fn statusSampleVersion(inbox: Inbox, session: string, route: number): string = `${session}:${route}:${inbox.statusVersion}`
 

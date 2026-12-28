@@ -138,6 +138,17 @@ test('a ledger call with no answer runs no Status call', async () => {
   assert.equal((await readState(dir, 's1')).ledger.overview, null)
 })
 
+async function expectOneStatusAfterLedgerUpdates(dir: string, calls: () => number) {
+  const deadline = performance.now() + 3000
+  let shown = await readState(dir, 's1')
+  while ((shown.pending.length > 0 || calls() === 0) && performance.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 10))
+    shown = await readState(dir, 's1')
+  }
+  assert.equal(shown.pending.length, 0)
+  assert.equal(calls(), 1)
+}
+
 test('Status calls run one after another, and the second reads the first one’s Status', async () => {
   const dir = tempDir()
   await updateState(dir, 's1', s => ({
@@ -172,15 +183,12 @@ test('Status calls run one after another, and the second reads the first one’s
     },
     () => 5,
   )
-  let shown = await readState(dir, 's1')
-  for (let waited = 0; shown.pending.length > 0 && waited < 300; waited += 1) {
-    await new Promise(resolve => setTimeout(resolve, 10))
-    shown = await readState(dir, 's1')
+  try {
+    await expectOneStatusAfterLedgerUpdates(dir, () => statusPrompts.length)
+  } finally {
+    release()
+    await running
   }
-  assert.equal(shown.pending.length, 0)
-  assert.equal(statusPrompts.length, 1)
-  release()
-  await running
 
   assert.equal(statusPrompts.length, 2)
   assert.ok((statusPrompts[1] ?? '').includes('Deploy script built'))
@@ -214,14 +222,12 @@ test('three Status calls write in the order their updates landed', async () => {
     },
     () => 5,
   )
-  let shown = await readState(dir, 's1')
-  for (let waited = 0; shown.pending.length > 0 && waited < 300; waited += 1) {
-    await new Promise(resolve => setTimeout(resolve, 10))
-    shown = await readState(dir, 's1')
+  try {
+    await expectOneStatusAfterLedgerUpdates(dir, () => statusCalls)
+  } finally {
+    release()
+    await running
   }
-  await new Promise(resolve => setTimeout(resolve, 200))
-  release()
-  await running
 
   assert.equal((await readState(dir, 's1')).ledger.overview?.head?.title, 'Script 3 built')
 })

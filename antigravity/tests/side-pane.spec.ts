@@ -26,26 +26,31 @@ const PANE = {
   ui: { resourceUri: TAB_ADDRESS },
   'com.google.antigravity/ui': { entrypoints: [{ type: 'aux_pane', title: 'Inbox', hideFloatingComposer: true }] },
 }
-const settled = () => new Promise(r => setTimeout(r, 100))
 const byAgent = (id: string): Record<string, string> => ({ [ROOT_META]: id, [CONV_META]: id })
 
 async function appWorld({ readsList }: { readsList: boolean }) {
   const read = { isOn: readsList }
   const opened: string[] = []
   let metas: Record<string, unknown> = {}
+  let reading = Promise.resolve()
   const world = await makeDesktopServer(folders, {
     notify: ({ method }) => {
-      if (method === 'notifications/tools/list_changed' && read.isOn) void readList()
+      if (method === 'notifications/tools/list_changed' && read.isOn) reading = readList()
     },
   })
   const readList = async () => {
     const listed = (await world.call('tools/list'))?.result as { tools: { name: string; _meta?: object }[] }
     metas = Object.fromEntries(listed.tools.map(t => [t.name, t._meta]))
   }
-  const afterWait = async <T>(answer: Promise<T>): Promise<T> => {
-    await settled()
-    world.advance(500)
+  const fireDue = async () => {
     await world.fireDue()
+    await reading
+  }
+  const afterWait = async <T>(answer: Promise<T>): Promise<T> => {
+    await Promise.race([answer, world.whenScheduled([1500, 5000])])
+    await reading
+    world.advance(500)
+    await fireDue()
 
     return answer
   }
@@ -60,11 +65,12 @@ async function appWorld({ readsList }: { readsList: boolean }) {
   }
   const showPane = async (id: string) => {
     await world.tool('inbox_view', {}, { [CONV_META]: id })
-    await world.fireDue()
+    await fireDue()
   }
 
   return {
     ...world,
+    fireDue,
     read,
     readList,
     opened,
@@ -153,18 +159,15 @@ test('questions in the background hold no other answer until it opens a pane', a
     return waited
   })
   const asks = ['Add a test?', 'Rename the file?', 'Drop the flag?', 'Split the file?']
-  const background: Promise<unknown>[] = []
+  await app.whenScheduled([5_000])
   while (waited < 5_000) {
-    await settled()
     const ask = waited % 1_000 === 500 ? asks.shift() : undefined
-    if (ask !== undefined) background.push(app.tool('record', question(ask), byAgent(CONV_A)))
-    await settled()
+    if (ask !== undefined) await app.tool('record', question(ask), byAgent(CONV_A))
     waited += 500
     app.advance(500)
     await app.fireDue()
   }
   expect(await other).toBeLessThan(5_000)
-  await Promise.all(background)
   await app.server.end()
 })
 
@@ -181,13 +184,12 @@ test("another conversation's answer waits until the pane has opened, so it opens
   await app.record(CONV_A, question('Fix the typo?'))
   const other = app.record(CONV_B, finding)
   const child = app.record(CONV_B, question('Ship it?'), { [ROOT_META]: CONV_B, [CONV_META]: 'child' })
-  await settled()
+  await app.whenScheduled([5_000], 2)
   expect(app.isMarked()).toBe(true)
 
   let answered = 0
   for (const answer of [other, child]) void answer.then(() => (answered += 1))
   await app.showPane(CONV_A)
-  await settled()
   expect(app.isMarked()).toBe(false)
   expect(answered).toBe(0)
 
@@ -199,7 +201,7 @@ test("another conversation's answer waits until the pane has opened, so it opens
 test('an app that does not read the list again still gets its answer, and the next question tries again', async () => {
   const app = await appWorld({ readsList: false })
   const answer = app.record(CONV_A, question('Fix the typo?'))
-  await settled()
+  await app.whenScheduled([1_500])
   app.advance(1_500)
   await app.fireDue()
   expect(await answer).toMatchObject({ result: { content: [{ type: 'text' }] } })
@@ -225,7 +227,7 @@ test('the open tool opens the pane in the app each time, without a prompt, and s
 
   app.read.isOn = false
   const unread = app.tool('open_inbox', {}, byAgent(CONV_A))
-  await settled()
+  await app.whenScheduled([1_500])
   app.advance(1_500)
   await app.fireDue()
   expect((await unread)?.result).toHaveProperty('isError', true)
@@ -239,8 +241,9 @@ test('the open tool opens the pane in the app each time, without a prompt, and s
 test('the open tool and the first question open one pane together, and neither says it failed', async () => {
   const app = await appWorld({ readsList: true })
   const first = app.tool('record', question('Fix the typo?'), byAgent(CONV_A))
-  const answer = await app.open(CONV_A)
-  await first
+  const opening = app.tool('open_inbox', {}, byAgent(CONV_A))
+  await app.whenScheduled([1_500], 2)
+  const [, answer] = await app.afterWait(Promise.all([first, opening]))
   expect(answer?.result).not.toHaveProperty('isError')
   expect(app.isMarked()).toBe(true)
 
@@ -272,12 +275,12 @@ test('a second open keeps its whole time, and its answer waits for the app throu
 
   app.read.isOn = false
   const answer = app.tool('open_inbox', {}, byAgent(CONV_A))
-  await settled()
+  await app.whenScheduled([1_500])
   await app.showPane(CONV_A)
   await app.readList()
   let isAnswered = false
   void answer.then(() => (isAnswered = true))
-  await settled()
+  await app.fireDue()
   expect(isAnswered).toBe(false)
   expect((await app.afterWait(answer))?.result).not.toHaveProperty('isError')
   expect(app.isMarked('open_inbox')).toBe(true)

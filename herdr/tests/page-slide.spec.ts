@@ -7,62 +7,25 @@ import {
   LEAD,
   SAME_ID,
   WORKER,
-  type Panel,
   buttonOf,
   changedWhileHidden,
   found,
   goTo,
   later,
+  nameOn,
   openFromAsk,
   openedOn,
   pageRow,
   startedAfresh,
-  selectAsk,
+  scopedRow,
+  toAll,
+  type Panel,
 } from './agents'
 import { allOf, hostTasks, typeIn } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
-
-const WIDTH = 400
-const FRAME_MS = 20
+import { WIDTH, FRAME_MS, pagesOn, lefts, drawAfter, pressOnTop, measure, measuredOn, pageOf } from './page-slides'
 
 beforeEach(startedAfresh)
-
-const textOf = (n: Painted): string => (n.text ?? '') + n.kids.map(textOf).join('')
-
-function pagesOn(root: Painted) {
-  return allOf(root)
-    .filter(n => /^page \d+$/.test(n.id ?? ''))
-    .map(page => {
-      const title = allOf(page).find(n => n.id === 'page-title')
-      if (title === undefined) throw new Error('a page has no title')
-      return { box: page.id, title: textOf(title), left: page.style.left }
-    })
-}
-
-const lefts = (root: Painted) => pagesOn(root).map(({ title, left }) => [title, left])
-
-const drawAfter = (panel: Panel, ms: number) => {
-  later(ms)
-  return panel.paint()
-}
-
-const pressOnTop = (panel: Panel, root: Painted, id: string) => {
-  const target = allOf(root).findLast(n => n.id === id)
-  if (target === undefined) throw new Error(`${id} is not drawn`)
-  panel.click(target)
-}
-
-function measure(panel: Panel) {
-  panel.measure(n => ({ width: WIDTH, height: n.id === 'inbox-list' ? 2_000 : 8 }))
-  drawAfter(panel, SLIDE_MS * 2)
-}
-
-async function measuredOn(at: typeof LEAD): Promise<Panel> {
-  const panel = await openedOn(at)
-  if (at === LEAD) selectAsk(panel, WORKER)
-  measure(panel)
-  return panel
-}
 
 test('a page opens from the right over the page it came from, and back takes it out the same way', async () => {
   const panel = await measuredOn(LEAD)
@@ -94,6 +57,26 @@ test('a page opens from the right over the page it came from, and back takes it 
   ])
 })
 
+test("All's button opens the terminal's page from the right, and a press on All over a level takes it out the same way", async () => {
+  const panel = await openedOn(WORKER)
+  toAll(panel)
+  measure(panel)
+  pressOnTop(panel, panel.paint(), 'page-here')
+  const opens = [panel.drawOnce(), drawAfter(panel, FRAME_MS), drawAfter(panel, SLIDE_MS * 2)].map(lefts)
+  pressOnTop(panel, panel.paint(), 'back to all')
+  const backs = [panel.drawOnce(), drawAfter(panel, FRAME_MS), drawAfter(panel, SLIDE_MS * 2)].map(lefts)
+  const atRest = [
+    ['All sessions', 0],
+    [WORKER.address, WIDTH],
+  ]
+  const covered = [
+    ['All sessions', -WIDTH / 4],
+    [WORKER.address, 0],
+  ]
+  expect(opens).toEqual([atRest, covered, [[WORKER.address, 0]]])
+  expect(backs).toEqual([covered, atRest, [['All sessions', 0]]])
+})
+
 test('back partway through a slide turns the same two pages round', async () => {
   const panel = await measuredOn(LEAD)
   openFromAsk(panel, WORKER)
@@ -108,6 +91,41 @@ test('back partway through a slide turns the same two pages round', async () => 
     { box: boxes[1] ?? null, title: WORKER.address, left: WIDTH },
   ])
   expect(lefts(drawAfter(panel, SLIDE_MS * 2))).toEqual([[LEAD.address, 0]])
+})
+
+test('All takes out every page over it when a press goes back to it while two pages still slide in', async () => {
+  const panel = await measuredOn(LEAD)
+  toAll(panel)
+  measure(panel)
+  panel.click(nameOn(panel.paint(), LEAD))
+  panel.paint()
+  pressOnTop(panel, drawAfter(panel, FRAME_MS), 'tab needsYou')
+  panel.click(found(pageOf(panel.paint(), LEAD.address), scopedRow(WORKER, 'd11')))
+  panel.paint()
+  panel.press('enter')
+  panel.paint()
+  const over = drawAfter(panel, FRAME_MS)
+  expect(lefts(over)).toEqual([
+    ['All sessions', -WIDTH / 4],
+    [LEAD.address, -WIDTH / 4],
+    [WORKER.address, 0],
+  ])
+  pressOnTop(panel, over, 'back to all')
+  panel.paint()
+  expect(lefts(drawAfter(panel, FRAME_MS))).toEqual([
+    ['All sessions', 0],
+    [LEAD.address, WIDTH],
+    [WORKER.address, WIDTH],
+  ])
+  expect(lefts(drawAfter(panel, SLIDE_MS * 2))).toEqual([['All sessions', 0]])
+})
+
+test('a page slides its whole way however late Herdr draws the start of its glide', async () => {
+  const panel = await measuredOn(LEAD)
+  openFromAsk(panel, WORKER)
+  panel.drawOnce()
+  const isSlidingAfter = (ms: number) => lefts(drawAfter(panel, ms)).length > 1
+  expect([isSlidingAfter(100), isSlidingAfter(SLIDE_MS), isSlidingAfter(FRAME_MS * 3)]).toEqual([true, true, false])
 })
 
 test('a page opened while another slides out comes in over it, and the other still leaves', async () => {
@@ -128,12 +146,6 @@ test('a page opened while another slides out comes in over it, and the other sti
   ])
   expect(lefts(drawAfter(panel, SLIDE_MS * 2))).toEqual([[SAME_ID.address, 0]])
 })
-
-const pageOf = (root: Painted, name: string): Painted => {
-  const { box } = pagesOn(root).find(({ title }) => title === name) ?? {}
-  if (box == null) throw new Error(`${name} is not on the pane`)
-  return found(root, box)
-}
 
 const listOf = (page: Painted) => {
   const { scroll } = found(page, 'inbox-list')

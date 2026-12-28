@@ -23,7 +23,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pressFileText } from '../../core/remote/herdr-press-write'
 import { sessionKeyOf } from '../../core/domain/session-tree'
-import { acknowledgedReceipt } from './receipt-outcome'
+import { acknowledgedReceipt, commandReceiptState } from './receipt-outcome'
 import type { RowPress } from '../../core/domain/presses'
 import { NO_HOLDS } from '../../core/view/timing'
 import { runtimeRoot } from '../tools/paths'
@@ -411,20 +411,8 @@ async function reconcileReceiptLocked(id: string): Promise<Receipt> {
       await atomicWrite(path, JSON.stringify(ended))
       return publicReceipt(ended)
     }
-    const confirmed = outcome.state === 'applied' && !outcome.pendingDelivery
-    const state =
-      outcome.delivered || confirmed
-        ? 'confirmed'
-        : outcome.state === 'cancelled'
-          ? 'cancelled'
-          : outcome.state === 'stale' ||
-              outcome.state === 'failed' ||
-              outcome.state === 'refused' ||
-              outcome.state === 'expired'
-            ? outcome.state
-            : outcome.state === 'uncertain' || outcome.state === 'attempting'
-              ? 'unconfirmed'
-              : 'submitted'
+    const issuedAt = commandIssuedAt(receipt)
+    const state = commandReceiptState(outcome, issuedAt === null ? 0 : current.snapshot.serverNow - issuedAt)
     const completed: PreparedReceipt = {
       ...receipt,
       ok: state === 'confirmed' || state === 'submitted',

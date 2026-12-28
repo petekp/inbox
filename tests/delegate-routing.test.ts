@@ -12,7 +12,10 @@ import {
 import { recorded } from '../core/runtime/session-presses'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
+import type { Run } from '../core/domain/gh'
 import { resolveDelegateSession } from '../core/remote/delegate-routing'
+import { delegateSession } from '../core/remote/hc-terminals'
+import { herdrTarget } from '../core/remote/herdr'
 import { sessionSummaryOf } from '../core/remote/summary'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
@@ -54,6 +57,30 @@ function makeSummary(overrides: Partial<SessionSummary> = {}): SessionSummary {
     ...overrides,
   }
 }
+
+test('the terminal that started a delegate takes its asks only as one of several coordinators of its domain', async () => {
+  const running = (address: string, labels: object) => ({
+    address,
+    state: 'live',
+    status: { app: 'claude-code' },
+    labels: { 'inbox.session': address, ...labels },
+  })
+  const domain = { 'fleet.role': 'coordinator', 'fleet.domain': 'inbox' }
+  const routed = (labels: object, others: object[]) => {
+    const terminals = [{ address: 't9', parent: 't1', labels }, ...others]
+    const stdout = JSON.stringify({ jsonrpc: '2.0', id: 1, result: { terminals } })
+    const run: Run = async () => ({ code: 0, stdout, stderr: '' })
+    return delegateSession(herdrTarget({ HC_TERMINAL_ID: 't9', HOME: '/home/person' }), run)
+  }
+
+  expect(await routed({ 'fleet.domain': 'inbox' }, [running('t1', domain), running('t5', domain)])).toEqual({
+    parent: 't1',
+  })
+  expect(await routed({ 'fleet.domain': 'inbox' }, [running('t1', {}), running('t5', domain)])).toEqual({
+    parent: 't5',
+  })
+  expect(await routed({ 'fleet.parent': 't7' }, [running('t1', {})])).toBeNull()
+})
 
 describe('platform-agnostic modes and fail-closed delegate routing', () => {
   test('sessionModeOf, hasLiveNonDelegateChild, liveAncestorsOf, and tree.fleets ignore 0-live-child coordinators', () => {

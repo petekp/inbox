@@ -13,14 +13,15 @@ import {
   releasedDrafts,
   undoKey,
 } from './ui-controller-reply'
+import { selectRestored } from './ui-controller-restored'
 import {
   collapsedOf,
   collapseRow,
   foldAll,
+  foldRow,
   moveOnFromReply,
   readCursors,
   selectedOf,
-  selectRestored,
   selectRow,
   setStatusFold,
   settleHeldClose,
@@ -218,7 +219,7 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
     case 'title-press':
       return titlePress(ui, view, e.id, e.by, now)
     case 'collapse':
-      return collapseRow(ui, view, e.id, e.isCollapsed, now)
+      return foldRow(ui, view, e.id, e.isCollapsed, now)
     case 'status-fold':
       return withCommands(setStatusFold(ui, e.id, e.isOpen))
     case 'show-options':

@@ -21,9 +21,6 @@ export const terminalNotes = (at: Followed): Block[] =>
       ]
     : []
 
-/** Says why keys do nothing once the open field went while the person typed in it. */
-export const FIELD_LOST = 'Your reply field closed. Press esc to use the keys.'
-
 /** The page's banners, under why the last press failed. */
 export const bannersOf = (own: BannerView[], refusal: string | null): BannerView[] =>
   refusal === null ? own : [bannerOf('press-failed', refusal), ...own]

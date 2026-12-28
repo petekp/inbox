@@ -1,4 +1,5 @@
 import { openRowCells, openRowColumns } from '../../core/view/layout'
+import type { Connector } from '../../core/view/row-parts'
 import type { ModLook } from '../../core/view/rows'
 import { terminalLabelCells } from './pane-row-keys'
 import { DESKTOP_CELL_PT } from './pane-sizes'
@@ -7,10 +8,11 @@ import { DESKTOP_CELL_PT } from './pane-sizes'
 const ANSWER_LABEL_CELLS = terminalLabelCells({ hotkey: '1' })
 
 /**
- * Where an open row's stepped-in parts sit, with `textRoom` for its title's text: `step`, how far in, in a Box's
- * cells, and `room`, the width they keep. `textRoom` and `room` are points on desktop and cells in the terminal.
+ * Where an open row's buttons sit, with `textRoom` for its title's text: `step`, how far in its `connector` puts them,
+ * in a Box's cells, and `room`, the width they keep. `textRoom` and `room` are points on desktop and cells in the terminal.
  */
-export function openRowStep(look: ModLook, textRoom: number): { step: number; room: number } {
+export function openRowStep(look: ModLook, textRoom: number, connector: Connector): { step: number; room: number } {
+  if (connector === null) return { step: 0, room: textRoom }
   if (look === 'terminal') {
     const step = openRowCells(textRoom, ANSWER_LABEL_CELLS)
 

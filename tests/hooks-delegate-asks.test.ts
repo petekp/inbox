@@ -32,7 +32,7 @@ const storedAsks = () => {
 test('in a delegate’s Herdr app terminal, the record tool refuses questions and tasks and records findings, and the update adds no question', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], APP_TERMINAL)
-  terminalIs({ parent: 't1', labels: { 'fleet.domain': 'inbox', 'fleet.task': 'asks' } })
+  terminalIs({ parent: 't1', labels: { 'fleet.parent': 't1', 'fleet.task': 'asks' } })
   const call = async (input: Record<string, unknown>) =>
     String((await $.tool.call({ tool: 'mcp__inbox__record', ...input })).result)
 
@@ -81,10 +81,24 @@ test('in a coordinator’s Herdr app terminal, the record tool and the update ad
   ])
 })
 
+test('an agent the person started from another agent’s terminal, with no label, records its own question', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [], APP_TERMINAL)
+  terminalIs({ parent: 't1', labels: {} })
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  const prompt = await $.prompt.submit({ text: 'add caching', wait: false, origin: { kind: 'composer' } })
+  const answer = await $.tool.call({ tool: 'mcp__inbox__record', kind: 'task', ask: 'Sign in to the cache host' })
+
+  expect(prompt.context?.join('\n') ?? '').not.toContain('delegate session')
+  expect(String(answer.result)).toMatch(/^Recorded/)
+})
+
 test('a delegate resumed into a conversation its inbox has not read catches up at start and adds no question', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [], APP_TERMINAL)
-  terminalIs({ parent: 't1', labels: { 'fleet.domain': 'inbox' } })
+  terminalIs({ parent: 't1', labels: { 'fleet.parent': 't1' } })
   on('session.turns', () => ({ value: 3 }))
   on('model.fork', () => ({ value: { isAnswered: false as const, reason: 'nothing-to-fork' as const } }))
   const said = (role: 'user' | 'assistant', text: string) => ({ role, text, toolUses: [] as never[] })

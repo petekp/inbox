@@ -1,12 +1,14 @@
+import { isFirstLineClear } from '../../core/view/scroll-fades'
+
 /** The attribute a Status row carries, naming the subjects and delegates it stands for, by id, separated by spaces. */
 export const WORK_ATTRIBUTE = 'data-work'
 
 /**
- * The subjects and delegates of the rows whose first line is on screen: each row's box starts inside the window, which is
- * `viewHeight` tall. `work` is the row's `WORK_ATTRIBUTE`.
+ * The subjects and delegates of the rows whose first line can be read: it lies whole in `view`, the part of the list's
+ * window clear of the fades that show. `work` is the row's `WORK_ATTRIBUTE`.
  */
-export function rowsInView(rows: { work: string; top: number }[], viewHeight: number): string[] {
-  return rows.filter(r => r.top >= 0 && r.top < viewHeight).flatMap(r => r.work.split(' ').filter(Boolean))
+export function rowsInView(rows: { work: string; top: number }[], view: { top: number; bottom: number }): string[] {
+  return rows.filter(r => isFirstLineClear(r.top, view)).flatMap(r => r.work.split(' ').filter(Boolean))
 }
 
 /** When the tab had each subject and delegate of the Status on screen since its last view request, by its id. */

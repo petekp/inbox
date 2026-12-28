@@ -1,3 +1,4 @@
+import { sliceHead } from '../domain/text'
 import type { Ask, CallReport } from './session-host'
 import type { CallAnswer, CallFailure, CallKind, CallRecord, Session } from '../../types'
 
@@ -65,7 +66,7 @@ function failureOf(kind: CallKind, heard: HeardCall, isParsed: boolean, at: numb
     isRetry: 'isRetry' in kind ? kind.isRetry : null,
     cause,
     model: report?.model ?? null,
-    error: text === null && reason ? reason.slice(0, ERROR_CHARS) : null,
+    error: text === null && reason ? sliceHead(reason, ERROR_CHARS) : null,
     answerChars: text === null ? null : text.length,
     ms: heard.ms,
     process: text === null ? (report?.process ?? null) : null,
@@ -92,7 +93,7 @@ export function withAnswer<S extends Session>(
     turn,
     reads: kind.reads,
     isParsed,
-    text: text.slice(0, ANSWER_CHARS),
+    text: sliceHead(text, ANSWER_CHARS),
     chars: text.length,
   }
 

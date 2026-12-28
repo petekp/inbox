@@ -237,6 +237,7 @@ export class PaneSight {
 
 type Look = {
   sight: PaneSight
+  steps: { heardOfPress(): void; withNobodyWaiting(change: () => void): void }
   tab: string | null
   /** The page on screen. */
   readonly page: SessionPage
@@ -271,18 +272,18 @@ export function lookAtPane(look: Look, focusedTab: string | null, cx: LookContex
 }
 
 /** Tells the controller that the rows of `page` are back in sight, since the read of an unchanged file tells it nothing. */
-export function hearInSight(page: SessionPage, cx: LookContext): void {
-  cx.timer.after(0, own => page.isCurrent() && page.apply([{ type: 'tick' }], own))
+export function hearInSight({ steps }: Pick<Look, 'steps'>, page: SessionPage, cx: LookContext): void {
+  cx.timer.after(0, own => steps.withNobodyWaiting(() => page.isCurrent() && page.apply([{ type: 'tick' }], own)))
 }
 
 /**
  * Reads the session of `page`, and has it draw at rest what the read finds, since that changed before the person came.
  * The sessions it runs were read while the pane was in view, or are being read since it came back.
  */
-export function readAtRest({ sight }: Pick<Look, 'sight'>, page: SessionPage, cx: LookContext): void {
+export function readAtRest({ sight, steps }: Pick<Look, 'sight' | 'steps'>, page: SessionPage, cx: LookContext): void {
   if (page.key !== null && page.read !== null) sight.readsStarted([page.key], Date.now())
   page.load(cx, true)
-  hearInSight(page, cx)
+  hearInSight({ steps }, page, cx)
 }
 
 /** Reads every session Herdr lists by now, since any can have changed or started while the pane was out of sight. */
@@ -310,12 +311,13 @@ export function cameBack(look: Look, cx: PaneContext): void {
 }
 
 /** Tells the session pages of the pane, and its sight, of each read of their sessions. */
-export function readHooksOf(look: Pick<Look, 'sight' | 'page' | 'shownNext'>, cx: LookContext): ReadHooks {
+export function readHooksOf(look: Pick<Look, 'sight' | 'page' | 'shownNext' | 'steps'>, cx: LookContext): ReadHooks {
   const shownOf = (key: SessionKey, home: HomeKey) =>
     [look.page, look.shownNext.page].find(page => page.key === key && page.homeKey === home)
 
   return {
     held: (key, home) => shownOf(key, home)?.took(cx),
+    heardOfPress: () => look.steps.heardOfPress(),
     settled: (key, home) => shownOf(key, home)?.settled(cx),
     changed: () => cx.notify(),
     ended: (key, begunAt) => look.sight.readEnded(key, begunAt),

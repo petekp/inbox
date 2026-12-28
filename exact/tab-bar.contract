@@ -36,7 +36,7 @@ component TabBar
     wideWeb: bool
     onPick: action
   view
-    row role="tablist" appearance=(wideWeb ? "none" : "auto") testId="tabs" display=(hidden ? "none" : "flex") margin-left=(wideWeb ? 260 : 0) padding=(wideWeb ? "12px 16px 6px 12px" : "0") gap=(wideWeb ? 4 : 0) align-items="center" background-color=(wideWeb ? "surface.bg" : "transparent")
+    row role="tablist" appearance=(wideWeb ? "none" : "auto") testId="tabs" display=(hidden ? "none" : "flex") margin-left=(wideWeb ? 260 : 0) padding=(wideWeb ? "12px 16px 6px 12px" : "0") gap=(wideWeb ? 4 : 0) align-items="center" border-width=0 background-color=(wideWeb ? "surface.bg" : "transparent")
       TabButton(name="status", label="Status", badge="", icon="symbol:chart", selected=tab == "status", wideWeb=wideWeb, onPick=onPick)
       TabButton(name="asks", label="Asks", badge=asksBadge, icon="symbol:messages", selected=tab == "asks", wideWeb=wideWeb, onPick=onPick)
       TabButton(name="findings", label="Finds", badge=findsBadge, icon="symbol:info", selected=tab == "findings", wideWeb=wideWeb, onPick=onPick)

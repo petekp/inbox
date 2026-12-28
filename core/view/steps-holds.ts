@@ -1,7 +1,7 @@
 import type { Item, Milestone, SessionStatus, Subject } from '../../types'
 import { isOpen } from '../domain/status-limits'
 import { prsHolding } from '../domain/status-prs'
-import { stepOf } from '../domain/status-steps'
+import { isHeldByAsk, stepOf } from '../domain/status-steps'
 import { asksLinkedTo } from './status-goal-page'
 import { linksOf, subjectLinksOf } from './status-links'
 import type { LinkTargets, StatusLink } from './status-links'
@@ -54,10 +54,7 @@ export function waitingWorkOf(m: Milestone, work: Work): Subject[] {
 
 /** Whether an ask that held step `m` up closed since the last Status call. The next call drops its link. */
 export const isAskJustClosed = (m: Milestone, { o, items }: Work): boolean =>
-  Object.entries(o.askSubjects).some(([ask, held]) => {
-    const isOpenAsk = items.some(i => i.id === ask)
-    return !isOpenAsk && held.some(id => id === m.id || o.serves[id] === m.id)
-  })
+  isHeldByAsk(o, m, o.askSubjects, ask => !items.some(i => i.id === ask))
 
 /** What the page calls step `m`: the work to do while its STEP line holds, else its outcome. */
 export const stepName = (m: Milestone): string => stepOf(m)?.work ?? m.name

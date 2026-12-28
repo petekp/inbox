@@ -6,7 +6,7 @@ import { allRows, type RowView } from './rows'
 import type { SessionView } from './session-view'
 import { readFoldOfReply } from './steps-note'
 import { isRowTab, type ShownTab } from './tabs'
-import { FOLD_QUIET_MS, hasWords, PRESS_GUARD_MS, SETTLED_MS } from './timing'
+import { FOLD_QUIET_MS, PRESS_GUARD_MS, SETTLED_MS } from './timing'
 import {
   ROW_TAB_IDS,
   type InputKind,
@@ -299,6 +299,8 @@ export function stepSelection(ui: UiState, view: SessionView, by: 1 | -1, ids: s
   return id === undefined ? ui : selectRow(ui, view, ui.tab, id, 'key', now)
 }
 
+const revealOf = (tab: Tab, id: string): UiCommand => ({ kind: 'reveal', tab, id, closedId: null, isOpening: true })
+
 /**
  * Records a collapse the person made, pins the cursor so no other row opens, and closes the row's field. A row whose
  * reply waits on the agent opens or folds for as long as the cursor stays on it, and saves nothing. Collapsing the row
@@ -321,15 +323,21 @@ export function collapseRow(ui: UiState, view: SessionView, id: string, isCollap
   return withCommands(next, { kind: 'save-collapse', id, isCollapsed })
 }
 
+/** Folds or opens a row as `collapseRow` does, and brings a row it opens into view. */
+export function foldRow(ui: UiState, view: SessionView, id: string, isCollapsed: boolean, now: number): UiStep {
+  const next = collapseRow(ui, view, id, isCollapsed, now)
+  return isCollapsed || !isRowTab(ui.tab) ? next : withCommands(next.ui, ...next.commands, revealOf(ui.tab, id))
+}
+
 /** A press on a row's title: it expands a collapsed row, selects another row, and collapses the open one unguarded. */
 export function titlePress(ui: UiState, view: SessionView, id: string, by: InputKind, now: number): UiStep {
   const tab = ui.tab
   if (!isRowTab(tab)) return withCommands(ui)
   if (collapsedOf(ui, view).includes(id)) {
-    const expanded = collapseRow(ui, view, id, false, now)
+    const expanded = foldRow(ui, view, id, false, now)
     return { ...expanded, ui: selectRow(expanded.ui, view, tab, id, by, now) }
   }
-  if (selectedOf(ui, view, tab) !== id) return withCommands(selectRow(ui, view, tab, id, by, now))
+  if (selectedOf(ui, view, tab) !== id) return withCommands(selectRow(ui, view, tab, id, by, now), revealOf(tab, id))
 
   return isGuardedPress(ui, tab, id, by, now) ? withCommands(ui) : collapseRow(ui, view, id, true, now)
 }
@@ -364,38 +372,4 @@ export function foldAll(ui: UiState, view: SessionView, isOpening: boolean | nul
     const next = collapseRow(acc.ui, view, c.id, c.isCollapsed, now)
     return { ui: next.ui, commands: [...acc.commands, ...next.commands] }
   }, withCommands(start))
-}
-
-/**
- * Selects the row an Undo is bringing back, once a row tab lists it open again, unless a field is open on another row.
- * An Undo clicked guards the row, as a click that opens a row does. The words of a typed reply that Cancel took back
- * come back as the row's draft, in its open field unless another field is open. A choice on the Status that takes a
- * reply again gets its words and its field back too.
- */
-export function selectRestored(ui: UiState, view: SessionView, now: number): UiStep {
-  const restoring = ui.restoring
-  if (restoring === null) return withCommands(ui)
-  const tab = ROW_TAB_IDS.find(t => tabWaits(ui, view, t).some(r => r.id === restoring.id && r.isWaiting))
-  const isChoiceBack = view.steps?.note?.decided.some(
-    c => c.id === restoring.id && c.reply.key?.press.action === 'type-choice',
-  )
-  if (tab === undefined && !isChoiceBack) return withCommands(ui)
-  const { id, reply } = restoring
-  const draft = ui.drafts[id]
-  const isKept = reply === undefined || (draft !== undefined && hasWords(draft))
-  const drafts = isKept ? ui.drafts : { ...ui.drafts, [id]: { text: reply, since: now } }
-  const cleared = { ...ui, drafts, restoring: null }
-  if (ui.typing !== null && ui.typing !== id) return withCommands(cleared)
-  const focus: UiCommand[] = reply === undefined ? [] : [{ kind: 'focus-field', id }]
-  const typing = reply === undefined ? ui.typing : id
-  if (tab === undefined) return withCommands({ ...cleared, typing }, ...focus)
-  const index = tabWaits(ui, view, tab).findIndex(r => r.id === id)
-  const guard = restoring.by === 'click' ? { by: 'click' as const, at: now } : null
-  const moved = withCursor({ ...cleared, typing }, tab, { id, index, guard })
-
-  return withCommands(
-    moved,
-    ...(ui.tab === tab ? [{ kind: 'reveal', tab, id, closedId: null } as UiCommand] : []),
-    ...focus,
-  )
 }

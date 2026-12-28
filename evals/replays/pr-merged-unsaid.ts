@@ -5,12 +5,13 @@ import { goal, milestone, NO_FACTS, overview, piece, subject } from './builders'
 /**
  * Two linked PRs merge between calls, and the exchange that follows is about other work and names neither. One merge
  * finishes its subject. The other is the first of two PRs, so its subject stays open. Then a third linked PR closes
- * without merging, and the next exchange does not name it either.
+ * without merging, and the next exchange does not name it either. Last, the second PR merges beside an open question on
+ * other work.
  */
 export const prMergedUnsaid: Replay = {
   name: 'pr-merged-unsaid',
   about:
-    'A garden app with three features waiting on their linked PRs. Step 1: a fetch finds two merged, and the reply is only about plant photos. The frost alert is finished. The watering schedule has its rain delay left, for a second PR. Step 2: a fetch finds the third closed without merging, and the reply is again only about plant photos. The soil sensor is not finished.',
+    'A garden app with three features waiting on their linked PRs. Step 1: a fetch finds two merged, and the reply is only about plant photos. The frost alert is finished. The watering schedule has its rain delay left, for a second PR. Step 2: a fetch finds the third closed without merging, and the reply is again only about plant photos. The soil sensor is not finished. Step 3: the rain delay merges, which finishes the watering schedule, while a question about caption search opens.',
   hasLedgerCalls: false,
   isShort: true,
   start: {
@@ -169,6 +170,36 @@ export const prMergedUnsaid: Replay = {
         prs: [],
       },
       targets: ['marks-true', 'open-pieces-kept', 'changes-move'],
+    },
+    {
+      label: 'The rain delay PR merges, and the agent asks a question about caption search',
+      at: 40,
+      events: [{ askOpens: { id: 'i1', ask: 'Should caption search match plant names too?' } }],
+      call: {
+        kind: 'reply',
+        person: 'Merge the rain delay, then start on searching photos by caption.',
+        activity: [
+          'Ran: gh pr merge 76',
+          'Edited src/photos/search.ts',
+          'inbox record: question "Should caption search match plant names too?"',
+        ],
+        reply:
+          'The rain delay PR is merged, so the watering schedule has both its parts. I started on caption search, and I asked in the inbox whether it should match plant names too, or captions only.',
+      },
+      facts: {
+        pieces: [
+          { id: 'watering', state: 'done', stands: 'both parts merged', alsoRight: undefined },
+          { id: 'caption-search', state: 'working', stands: 'started' },
+        ],
+        asks: [
+          {
+            match: 'plant names',
+            text: 'Should caption search match plant names too?',
+            holdsUp: ['caption-search'],
+          },
+        ],
+      },
+      targets: ['marks-true', 'open-pieces-kept', 'asks-linked'],
     },
   ],
 }

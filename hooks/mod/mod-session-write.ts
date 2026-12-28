@@ -1,6 +1,6 @@
 import type { Ledger, Session } from '../../types'
 import { readUi } from './mod-drawn'
-import { withHistory } from './mod-history'
+import { historyRecord } from './mod-history'
 import type { Mod } from './mod-ports'
 import { changeSaved, pendingDrawnSave, save } from './mod-saves'
 import {
@@ -60,7 +60,8 @@ export async function changeSession(
     // A hot reload can leave a session an earlier build wrote. The fetch that is running still runs.
     const upgraded = upgradeSession(drawn)
     const before = { ...upgraded, prViews: { ...upgraded.prViews, isFetching: drawn.prViews.isFetching } }
-    const { session: changed, record } = await withHistory(m.history, owner.id, before, await change(before))
+    const changed = await change(before)
+    const record = await historyRecord(m.history, owner.id, before, changed)
     if (changed === before) return { before, after: before, isDrawn: true, unsaved: null }
     // A resume drops the running turn, so a write that changes only the turn, such as each tool call's activity,
     // leaves the saved copy alone.

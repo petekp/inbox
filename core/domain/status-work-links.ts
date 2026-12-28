@@ -1,7 +1,7 @@
 import type { SessionStatus } from '../../types'
 
 /** The subjects and milestones that each ask or PR holds up, by its id or ref. */
-type WorkLinks = Record<string, string[]>
+export type WorkLinks = Record<string, string[]>
 
 /** An ask's or a PR's links with `id` added after the others, once. */
 export const linksWith = (ids: readonly string[], id: string): string[] => (ids.includes(id) ? [...ids] : [...ids, id])

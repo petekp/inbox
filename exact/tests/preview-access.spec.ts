@@ -2,7 +2,8 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Result } from '../app.contract'
-import { PRIVATE, SERVE_HEADERS, startFixture } from './fixture-server'
+import { hashOf } from '../bridge/devices'
+import { openedBrowser, PRIVATE, SERVE_HEADERS, startFixture } from './fixture-server'
 
 const TAB_LOAD = {
   'sec-fetch-site': 'cross-site',
@@ -29,8 +30,8 @@ afterAll(() => fixture.stop())
 
 const send = (path: string, headers: Record<string, string>, init: RequestInit = {}) =>
   fetch(fixture.origin + path, { redirect: 'manual', ...init, headers })
-async function openTab(opening = '1') {
-  const response = await send(`/preview/open?${press}&opening=${opening}`, { ...TAB_LOAD, cookie: fixture.cookie })
+async function openTab(opening = '1', cookie = fixture.cookie) {
+  const response = await send(`/preview/open?${press}&opening=${opening}`, { ...TAB_LOAD, cookie })
   return { response, tab: response.headers.get('location') ?? '' }
 }
 const filesOf = (tab: string) => `${tab.replace('/preview/', '/api/previews/')}/files/`
@@ -125,8 +126,9 @@ test('a file no page can show is downloaded in the tab', async () => {
 })
 
 test('an open page ends when its device is removed', async () => {
-  const { tab } = await openTab()
+  const cookie = await openedBrowser(fixture.origin, fixture.root)
+  const { tab } = await openTab('1', cookie)
   expect((await send(filesOf(tab), SEALED)).status).toBe(200)
-  await rm(join(fixture.root, 'devices'), { recursive: true })
+  await rm(join(fixture.root, 'devices', hashOf(cookie.split('=')[1] ?? '') + '.json'))
   expect((await send(filesOf(tab), SEALED)).status).toBe(404)
 })

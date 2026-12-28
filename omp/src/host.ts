@@ -53,6 +53,7 @@ import { ompDelegateReader, sessionCalls } from './host-sessions'
 import { toolAnswerer } from './host-tools'
 import { MESSAGE_TYPE, turnHandlers } from './host-turns'
 import { shownLine } from './omp-messages'
+import { serverToolIn } from './tool-words'
 
 const INBOX_MODEL_TIMEOUT_MS = 120_000
 
@@ -254,6 +255,7 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
     },
     sendToAgent,
     askFor,
+    serverToolOf: name => serverToolIn(pi.getAllTools?.(), name),
     dropTools,
     showBand,
     inboxModelOf,

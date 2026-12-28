@@ -1,10 +1,10 @@
 import { actionLines, answersFitLine } from '../../core/view/action-plan'
-import type { AnswerRow } from '../../core/view/action-plan'
+import { opensLabel } from '../../core/view/marks'
 import { desktopButtonPt, desktopTextPt } from './desktop-metrics'
 import { linksRegionWidth, type LinksProps } from './links-client'
 import { linksClient } from './pane-row-clients'
 import type { PaneBase, PaneClient, PaneHandlers, Row } from './pane-context'
-import { followUpPresses, type KeyAction } from './pane-keys'
+import { followUpPresses, type KeyAction, type RowKeyActions } from './pane-keys'
 import { maySendBeHeld } from '../mod/mod-consent'
 import {
   DESKTOP_CELL_PT,
@@ -22,6 +22,8 @@ import { wrapped } from './terminal-text'
 import { cellWidth, cutLine } from '../../core/domain/text'
 import { roundedFill } from './client-copy'
 import { BUTTON_LABEL } from '../../core/view/tones'
+
+const NO_BRANCHES = { options: [], results: [], answerRow: null, connector: null }
 
 export const HOTKEY_SEPARATOR = ': '
 
@@ -90,16 +92,19 @@ export function paneRowKeys(
 
     return icon + cutLine(label, fits)
   }
-  /** A terminal button's label, wrapped to `width` cells when it is given and the label is wider. */
-  const terminalLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'hotkey' | 'isOut'>, width = Infinity) =>
-    terminalLabelLines(shownLabel(a), a, width).join(`\n${' '.repeat(terminalLabelCells(a))}`)
+  /** A terminal button's label, with the mark of a step that opens something after it. */
+  const terminalText = (a: Pick<KeyAction, 'label' | 'variant' | 'isOut' | 'opens'>) =>
+    a.opens ? opensLabel(shownLabel(a)) : shownLabel(a)
+  /** `terminalText`, wrapped to `width` cells when it is given and the label is wider. */
+  const terminalLabel = (a: Pick<KeyAction, 'label' | 'variant' | 'hotkey' | 'isOut' | 'opens'>, width = Infinity) =>
+    terminalLabelLines(terminalText(a), a, width).join(`\n${' '.repeat(terminalLabelCells(a))}`)
   /** A row's button, its label wrapped or cut to `width`, points on desktop and cells in the terminal. */
   const keyedButton =
     (rowId: string, isFollowUp = false, width = Infinity, isPrimaryBold = false) =>
-    ({ hotkey, kind: _kind, emphasis, icon, isOut = false, note: _note, ...action }: KeyAction) => {
+    ({ hotkey, kind: _kind, emphasis, icon, isOut = false, note: _note, opens = false, ...action }: KeyAction) => {
       const { label: _label, ...unlabeled } = action
       const isDim = isRowGuarded(rowId) || isOut
-      const label = terminalLabel({ ...action, isOut, ...(hotkey ? { hotkey } : {}) }, width)
+      const label = terminalLabel({ ...action, isOut, opens, ...(hotkey ? { hotkey } : {}) }, width)
 
       return look === 'desktop' ? (
         <Button
@@ -136,7 +141,7 @@ export function paneRowKeys(
     }
   // Emptied here, after the drawing's reads, so a click that lands while they run still finds the last presses.
   if (hasClient) followUpPresses.clear()
-  const followUpLinks = (rowId: string, more: KeyAction[], widthPt: number) => {
+  const followUpLinks = (rowId: string, more: KeyAction[], widthPt: number, line: number) => {
     if (!hasClient || maySendBeHeld(lastActions, rowId)) return null
     for (const a of more) followUpPresses.set(a.key, press => unlessGuarded(rowId, press, a.onPress))
     const props: LinksProps = {
@@ -163,11 +168,12 @@ export function paneRowKeys(
     // it to the line.
     return (
       <Box flexGrow={1} flexShrink={1} minWidth={0} width={linksRegionWidth(props)} marginLeft={-props.pad}>
-        {linksClient(elements, `links-${rowId}`, props)}
+        {linksClient(elements, line === 0 ? `links-${rowId}` : `links-${rowId}-${line}`, props)}
       </Box>
     )
   }
-  const keyRow = (rowId: string, keys: KeyAction[], more: KeyAction[] = [], width = Infinity) => {
+  /** A row's buttons and follow-ups. `line` counts the lines `buttonLines` splits them into, each drawn on its own. */
+  const keyRow = (rowId: string, keys: KeyAction[], more: KeyAction[] = [], width = Infinity, line = 0) => {
     // A click on a Client gives that Client the keys, so a field opened from one never gets the typing.
     const reply = hasClient && look === 'desktop' && more[0]?.key.startsWith('typekey-') ? more[0] : null
     const links = reply ? more.slice(1) : more
@@ -196,7 +202,7 @@ export function paneRowKeys(
               </Box>
             ) : null}
             {links.length > 0
-              ? (followUpLinks(rowId, links, width) ?? links.map(keyedButton(rowId, true, width)))
+              ? (followUpLinks(rowId, links, width, line) ?? links.map(keyedButton(rowId, true, width)))
               : null}
           </Box>
         ) : null}
@@ -210,10 +216,20 @@ export function paneRowKeys(
     </Box>
   )
   const keyBindings = (keys: KeyAction[], suffix = '') =>
-    keys.flatMap(({ key, hotkey, kind: _kind, emphasis: _emphasis, icon: _icon, isOut: _isOut, note: _note, ...k }) =>
-      hotkey ? [<Button key={`${key}${suffix}`} plain hotkey={hotkey} {...k} label={shownLabel(k)} />] : [],
+    keys.flatMap(
+      ({
+        key,
+        hotkey,
+        kind: _kind,
+        emphasis: _emphasis,
+        icon: _icon,
+        isOut: _isOut,
+        note: _note,
+        opens: _opens,
+        ...k
+      }) => (hotkey ? [<Button key={`${key}${suffix}`} plain hotkey={hotkey} {...k} label={shownLabel(k)} />] : []),
     )
-  const terminalKeyCells = (k: KeyAction) => terminalLabelCells(k) + cellWidth(shownLabel(k))
+  const terminalKeyCells = (k: KeyAction) => terminalLabelCells(k) + cellWidth(terminalText(k))
   /** A button wider than `width` wraps its label to fill the line. */
   const terminalActionLines = (keys: KeyAction[], more: KeyAction[], width: number) =>
     actionLines(
@@ -232,10 +248,36 @@ export function paneRowKeys(
 
     return terminalActionLines(keys, more, width).lines.reduce(
       (sum, line) =>
-        sum + Math.max(...line.map(at => terminalLabelLines(shownLabel(buttons[at]!), buttons[at]!, width).length)),
+        sum + Math.max(...line.map(at => terminalLabelLines(terminalText(buttons[at]!), buttons[at]!, width).length)),
       0,
     )
   }
+  /**
+   * The desktop lines a row's buttons take in `widthPt`. A follow-up's width stands for what its line gives it, so a line
+   * never wraps again as it draws: the gap between follow-ups in place of the one between buttons, and the slack.
+   */
+  const desktopActionLines = (keys: KeyAction[], more: KeyAction[], widthPt: number) => {
+    const gap = space.buttonGap * DESKTOP_CELL_PT
+    const buttonPad = hasClient ? 0 : 2 * DESKTOP_BUTTON_PAD_CELLS
+    const besideLabel = (DESKTOP_LINK_GAP_CELLS + DESKTOP_LINK_SLACK_CELLS + buttonPad) * DESKTOP_CELL_PT - gap
+
+    return actionLines(
+      keys.map(k => Math.min(widthPt, desktopButtonPt(desktopLabel(k), k.variant === 'primary'))),
+      more.map(k => desktopTextPt(desktopLabel(k)) + besideLabel),
+      { width: widthPt - DESKTOP_CELL_PT, gap, separator: 0 },
+    )
+  }
+  /** A row's buttons and follow-ups split into the lines that fit `width`, points on desktop and cells in the terminal. */
+  const buttonLines = (keys: KeyAction[], more: KeyAction[], width: number) => {
+    const { lines } = (look === 'desktop' ? desktopActionLines : terminalActionLines)(keys, more, width)
+
+    return lines.map(line => ({
+      keys: line.flatMap(at => keys[at] ?? []),
+      more: line.flatMap(at => more[at - keys.length] ?? []),
+    }))
+  }
+  /** A task's steps and results split into the lines that fit `width`. */
+  const resultLines = (results: KeyAction[], width: number) => buttonLines(results, [], width).map(line => line.keys)
   // Desktop's links Box wraps as a whole by its own width, so only the terminal draws a second row.
   const actionRows = (rowId: string, keys: KeyAction[], more: KeyAction[], width: number) =>
     look === 'terminal' && terminalActionLines(keys, more, width).isFollowUpLineNew ? (
@@ -256,18 +298,25 @@ export function paneRowKeys(
           width,
         )
       : answersFitLine(answers.map(terminalKeyCells), space.buttonGap, width)
-  const rowActions = (
-    row: Row,
-  ): { options: KeyAction[]; keys: KeyAction[]; more: KeyAction[]; answerRow: AnswerRow | null } => {
-    const options = row.optionKeys?.() ?? []
-    const answerRow = row.answerRow?.() ?? null
-    // The open field takes the keys, so the answers it leaves drawn take clicks only.
+  const withoutHotkey = ({ hotkey: _hotkey, ...a }: KeyAction): KeyAction => a
+  const rowActions = (row: Row): RowKeyActions => {
+    const { options, results, answerRow, connector } = row.branches?.() ?? NO_BRANCHES
+    // The open field takes the keys, so what it leaves drawn on the connector takes clicks only.
     if (Input && row.typeHint && typing === row.id)
-      return { options: options.map(({ hotkey: _hotkey, ...a }) => a), keys: [], more: [], answerRow }
+      return {
+        options: options.map(withoutHotkey),
+        results: results.map(withoutHotkey),
+        keys: [],
+        more: [],
+        answerRow,
+        connector,
+      }
 
     return {
       options,
+      results,
       answerRow,
+      connector,
       keys: pressable(row.keys()),
       more: pressable(row.moreKeys?.() ?? []),
     }
@@ -308,6 +357,8 @@ export function paneRowKeys(
     keyLines,
     terminalKeyCells,
     actionRows,
+    buttonLines,
+    resultLines,
     rowActions,
     fieldActions,
     fieldKeyRow,

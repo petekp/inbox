@@ -16,7 +16,7 @@
 #                                              and removes built files it does not have. <commit> defaults to HEAD.
 #   ./scripts/bundles.sh dirs                  prints the bundle folders
 #
-# build and check need each look's tools installed, with the commands scripts/check.sh names.
+# build and check need each look's tools installed. scripts/check.sh installs the missing ones.
 
 set -eu
 

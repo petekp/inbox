@@ -5,7 +5,7 @@
 # look's type check, against the Herdr app's own type files, the fuzz harness type check, and `herdr-app check`.
 #
 # Pull requests to next carry source only, so the source only job fails one that changes a built bundle, and each
-# look's job builds its bundle. bundles.yml commits the rebuilt bundles to next after each push. main takes next's
+# look's job builds its bundle. That job also fails one that breaks a field docs/for-other-tools.md lists. bundles.yml commits the rebuilt bundles to next after each push. main takes next's
 # commits at a release, so on a pull request or push to main each look's job checks that its committed bundle matches
 # its sources.
 
@@ -47,6 +47,8 @@ jobs:
           persist-credentials: false
       - name: no built bundles
         run: ./scripts/bundles.sh source-only HEAD^1
+      - name: listed fields
+        run: node scripts/check-listed-fields.mjs HEAD^1
 
   mod:
     name: mod

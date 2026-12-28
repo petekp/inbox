@@ -150,7 +150,7 @@ describe('Parity PR B', () => {
     const soloFinding = view.findings.find(row => row.title === 'Unused timeout constant')
 
     expect(permRow?.source).toBe(`From API Server${DOT}build-box`)
-    expect(permRow?.context).toBe('Ship schema v4')
+    expect(permRow?.context).toBe('')
     expect(stopRow?.source).toBe(`From API Server${DOT}build-box`)
     expect(soloAsk?.source).toBe('')
     expect(soloFinding?.source).toBe('')

@@ -1,6 +1,6 @@
 use idsKey, choiceTitle, StatusAction, StatusLine, Place, Draft, draftFor, replyFieldId, sessionPath from "./model.contract"
 use isSecondPress from "./app-collapse.contract"
-use tintLasts from "./motion.contract"
+use rowLayoutLasts, scrollFadeBottom, scrollFadeTop, tintLasts from "./motion.contract"
 
 fn changeKey(session: string, line: StatusLine): string = `${session} ${line.id}:${line.changedAt}`
 
@@ -38,6 +38,11 @@ members App
     statusAsk = id
     statusAskOrder = statusAskIds
     statusClosedAsk = ""
+    match first(statusAskRows.filter(s => s.ask == id))
+      case some(line)
+        revealOpened("status", line.id)
+      case none
+        revealId = ""
   action toggleStatusAsk(id: string)
     if statusOpenAsk == id
       interaction = interaction + 1
@@ -73,17 +78,58 @@ members App
   state revealId = ""
   state revealTab = ""
   state revealSession = ""
-  derive revealableIds = revealTab == "prs" ? inbox.prLines.map(r => r.id) : revealTab == "findings" ? inbox.findings.map(r => r.id) : inbox.asks.map(r => r.id)
+  state revealAt = 0
+  derive revealableIds = revealTab == "status" ? inbox.statusRows.map(s => s.id) : revealTab == "prs" ? inbox.prLines.map(r => r.id) : revealTab == "findings" ? inbox.findings.map(r => r.id) : inbox.asks.map(r => r.id)
   task revealRow when revealId != "" and selectedSession == revealSession and nav.tab == revealTab and matchingInbox
     every(50, revealStatusRow)
   task abandonReveal when revealId != "" and (selectedSession != revealSession or nav.tab != revealTab or (matchingInbox and not revealableIds.includes(revealId)))
     after(1, abandonReveal)
   action abandonReveal
     revealId = ""
-  action revealStatusRow
-    let target = `content-${top(nav).id}-${revealTab == "prs" ? "pr" : "row"}-${revealId}`
-    if scrollOwner == `${selectedSession}:${revealTab}:${top(nav).id}` and not frame(target).unavailable and not frame(target).provisional
+  // An answer moves under the pointer while the list scrolls to its row, so the answers wait for the scroll's end.
+  state isListGliding = false
+  task listGlided when isListGliding
+    after(100, endListGlide, wait=scrollend, max=1000)
+  action endListGlide
+    isListGliding = false
+  derive revealedRow = revealTab == "status" ? match first(inbox.statusRows.filter(s => s.id == revealId)) { case some(line) => line.ask, case none => "" } : revealId
+  derive isRevealedReplyFocused = isReplyFocused and isReplyRowOpen and activeDraft.row == revealedRow
+  action bringIntoView(target: string, glides: bool)
+    let list = frame(`content-${top(nav).id}`)
+    let clear = frame(`clear-${top(nav).id}`)
+    let rows = frame(`content-${top(nav).id}-page`)
+    let part = frame(target)
+    let start = max(list.y, clear.y)
+    let end = min(list.y + list.height, clear.y + clear.height) - keyboardSpace
+    let above = start + scrollFadeTop() - part.y
+    let below = part.y + part.height - (end - scrollFadeBottom())
+    let isTaller = part.height > end - start - scrollFadeTop() - scrollFadeBottom()
+    let movesDown = above > 1 and start - rows.y > 1
+    let movesUp = (isTaller ? -above > 1 : above <= 1 and below > 1) and rows.y + rows.height - end > 1
+    isListGliding = glides and (movesDown or movesUp)
+    if isTaller and glides
+      scrollIntoView(target, block="start", behavior="smooth")
+    else if isTaller
+      scrollIntoView(target, block="start")
+    else if glides
+      scrollIntoView(target, block="nearest", behavior="smooth")
+    else
       scrollIntoView(target, block="nearest")
+  // The person's own scroll says what they want to see, so no reveal that still waits runs after it.
+  action dropReveal
+    if revealId != "" or isReplyUnseen
+      revealId = ""
+      isReplyUnseen = false
+  // A row's place reads right only once the rows above it have stopped moving.
+  action revealOpened(tab: string, id: string)
+    revealId = id
+    revealTab = tab
+    revealSession = selectedSession
+    revealAt = drawsAtRest ? 0 : performanceNow() + rowLayoutLasts()
+  action revealStatusRow
+    let target = `content-${top(nav).id}-${revealTab == "prs" ? "pr" : revealTab == "status" ? "status" : "row"}-${revealId}`
+    if performanceNow() >= revealAt and scrollOwner == `${selectedSession}:${revealTab}:${top(nav).id}` and not frame(target).unavailable and not frame(target).provisional
+      bringIntoView(isRevealedReplyFocused ? replyPane : target, revealAt > 0)
       revealId = ""
   action statusAction(item: StatusAction)
     let row = item.action == "type-choice" ? item.target : "goal"
@@ -110,6 +156,7 @@ members App
       revealId = item.target
       revealTab = item.tab
       revealSession = selectedSession
+      revealAt = 0
       nav = open(nav, sessionPath(item.tab, selectedSession))
     else if item.action == "toggle-ask"
       toggleStatusAsk(item.target)

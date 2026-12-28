@@ -71,11 +71,11 @@ export const cursorOf = (ui: PanelUi): string | null =>
   isRowTab(ui.tab) ? ui.selection[ui.tab].id : ui.statusSelection
 
 export function plannedLabels(row: RowView): string[] {
-  const { options, keys: planned, more } = rowKeyPlan(row, true)
+  const { options, results, keys: planned, more } = rowKeyPlan(row, true)
 
   return [
     ...options.map(o => o.action.label),
-    ...[...planned, ...more].flatMap(k =>
+    ...[...results, ...planned, ...more].flatMap(k =>
       k.slot === 'allOptions' ? [] : [k.slot === 'retry' ? k.label : k.action.label],
     ),
   ]

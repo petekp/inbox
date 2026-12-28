@@ -12,6 +12,7 @@ import type { HostDeps } from './host'
 import type { OmpPresses } from './host-presses'
 import type { PressOutcomes } from '../../core/remote/session-summary'
 import type { InboxModel } from './panel'
+import type { ServerTool } from './tool-words'
 import type { Dialog } from '../../types'
 
 /** The slice of omp's extension context the handlers read. */
@@ -67,6 +68,8 @@ export type HostContext = {
   memory: Memory
   sendToAgent(ctx: OmpContext, text: string): Promise<string | null>
   askFor(ctx: OmpContext, id: string): SessionHost<OmpState>['ask']
+  /** The server and the name there of a tool a connected server gives, or null for any other tool. */
+  serverToolOf(tool: string): ServerTool | null
   dropTools(): Promise<void>
   showBand(ctx: OmpContext): void
   inboxModelOf(ctx: OmpContext): InboxModel

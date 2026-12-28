@@ -29,7 +29,11 @@ export async function makeDesktopServer(
   const dir = opts.dir ?? (await mkdtemp(join(tmpdir(), 'agy-desktop-srv-')))
   if (!opts.dir) folders.push(dir)
   let clock = opts.clock0 ?? NOW
-  const timers: { at: number; fn: () => void }[] = []
+  const timers: { at: number; delay: number; fn: () => void }[] = []
+  let scheduled = Promise.withResolvers<void>()
+  async function whenScheduled(delays: number[], count = 1) {
+    while (timers.filter(timer => delays.includes(timer.delay)).length < count) await scheduled.promise
+  }
   let onHeard: ((id: string) => void) | null = null
   const activation = { ...DESKTOP, ...(opts.process ? { process: opts.process } : {}) }
   const server = makeServer({
@@ -39,8 +43,10 @@ export async function makeDesktopServer(
     home: dir,
     comparePage: join(dir, 'compare-page.html'),
     after: (ms, fn) => {
-      const entry = { at: clock + ms, fn }
+      const entry = { at: clock + ms, delay: ms, fn }
       timers.push(entry)
+      scheduled.resolve()
+      scheduled = Promise.withResolvers<void>()
       return () => {
         const i = timers.indexOf(entry)
         if (i !== -1) timers.splice(i, 1)
@@ -76,6 +82,7 @@ export async function makeDesktopServer(
     server,
     call,
     tool,
+    whenScheduled,
     advance: (ms: number) => {
       clock += ms
     },

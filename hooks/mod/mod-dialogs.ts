@@ -1,7 +1,9 @@
 import type { Dialog } from '../../types'
 import type { Mod } from './mod-ports'
 import { askedCalls, callKey } from './mod-records'
-import { permissionText } from '../../core/domain/permission-text'
+import { claudeAsk } from '../../core/domain/claude-tool-words'
+import { CLAUDE_CODE } from '../../core/domain/model-text'
+import { unnamedAsk } from '../../core/domain/permission-text'
 import { mod, sessionState } from './mod-state'
 
 type DialogCalls = Pick<Mod, 'conversation' | 'publishStatus' | 'sendUi'> & {
@@ -32,7 +34,11 @@ export async function clearingDialog<T>(m: DialogCalls, key: string, run: () => 
 }
 
 /** The row for a permission dialog that no call the inbox saw accounts for. session.state names no call. */
-const UNNAMED_ASK: Dialog = { kind: 'permission', text: 'a tool call', key: 'session.state permission prompt' }
+const UNNAMED_ASK: Dialog = {
+  kind: 'permission',
+  ...unnamedAsk(CLAUDE_CODE.agent),
+  key: 'session.state permission prompt',
+}
 
 /**
  * tool.check: notes the call and whether its verdict is an ask. Its row shows only while session.state reports a
@@ -44,7 +50,7 @@ export async function noteCheck(m: DialogCalls, id: string, tool: string, rawInp
   askedCalls.set(id, null)
   try {
     const { decision } = await m.conversation.checkTool(tool, input)
-    const row: Dialog = { kind: 'permission', text: permissionText(tool, input), key: callKey(tool, input) }
+    const row: Dialog = { kind: 'permission', ...claudeAsk(CLAUDE_CODE.agent, tool, input), key: callKey(tool, input) }
     if (askedCalls.has(id)) askedCalls.set(id, { row, isAsk: decision === 'ask' })
   } catch {
     askedCalls.delete(id)

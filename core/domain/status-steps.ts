@@ -13,6 +13,7 @@ import {
   WHO_MAX,
   words,
 } from './status-limits'
+import type { WorkLinks } from './status-work-links'
 
 const AGENT = /^(?:the\s+)?agent$/i
 const PERSON = /^(?:the\s+)?(?:person|user|you)$/i
@@ -59,6 +60,20 @@ export function stepOf(m: Milestone): StepLine | null {
   return isCurrent && isOpen(m) ? (m.step ?? null) : null
 }
 
+/** `o` without the STEP lines of the milestones `isGone` picks. */
+function withoutStepsOf(o: SessionStatus, isGone: (m: Milestone) => boolean): SessionStatus {
+  if (!o.milestones.some(isGone)) return o
+
+  return {
+    ...o,
+    milestones: o.milestones.map(m => {
+      if (!isGone(m)) return m
+      const { step: _, ...rest } = m
+      return rest
+    }),
+  }
+}
+
 /**
  * `o` without the STEP lines written before `now` for work that has since begun or stopped waiting on someone outside
  * the session: who acts next is no longer what they say.
@@ -69,17 +84,35 @@ export function withoutOutdatedSteps(o: SessionStatus, last: SessionStatus | nul
   const movedFor = new Set(
     o.subjects.filter(s => isWaiting(s.status) !== isWaiting(statusBefore.get(s.id))).map(s => o.serves[s.id]),
   )
-  const isOutdated = (m: Milestone) => m.step !== undefined && m.step.at < now && movedFor.has(m.id)
-  if (!o.milestones.some(isOutdated)) return o
 
-  return {
-    ...o,
-    milestones: o.milestones.map(m => {
-      if (!isOutdated(m)) return m
-      const { step: _, ...rest } = m
-      return rest
-    }),
-  }
+  return withoutStepsOf(o, m => m.step !== undefined && m.step.at < now && movedFor.has(m.id))
+}
+
+/** Whether an ask of `links` that `isPicked` picks holds milestone `m` up, itself or through work that serves it. */
+export const isHeldByAsk = (
+  o: SessionStatus,
+  m: Milestone,
+  links: Readonly<WorkLinks>,
+  isPicked: (ask: string) => boolean,
+): boolean =>
+  Object.entries(links).some(([ask, held]) => isPicked(ask) && held.some(id => id === m.id || o.serves[id] === m.id))
+
+/**
+ * `o` without the STEP lines that start with the person for a step that a closed ask of `links` held up: the person
+ * has answered. A line stays while another ask still holds its step up.
+ */
+export function withoutAnsweredSteps(
+  o: SessionStatus,
+  links: Readonly<WorkLinks>,
+  openAsks: ReadonlySet<string>,
+): SessionStatus {
+  const isOpenAsk = (ask: string) => openAsks.has(ask)
+  const isAnswered = (m: Milestone) =>
+    m.step?.who[0] === 'person' &&
+    isHeldByAsk(o, m, links, ask => !isOpenAsk(ask)) &&
+    !isHeldByAsk(o, m, o.askSubjects, isOpenAsk)
+
+  return withoutStepsOf(o, isAnswered)
 }
 
 /** Saves what must still happen before the person has the finished work `w`, or that they have it when `needs` is empty. Returns whether that changed. */

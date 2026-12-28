@@ -131,7 +131,8 @@ if (process.env.INBOX_FIXTURE_WORK_FOLD === '1' && state.ledger.overview) {
   }
   state.ledger.overview.lastLookAt = now
 }
-await writeFile(join(root, 'sample-note.txt'), 'A private fixture note.')
+const noteFile = join(root, 'sample-note.txt')
+await writeFile(noteFile, 'A private fixture note.')
 await writeFile(
   join(root, 'sample-comparison.html'),
   '<script>UNTRUSTED_FIXTURE_SCRIPT()</script><plaintext id="compare-data" hidden>' +
@@ -147,7 +148,7 @@ const artifactTask = state.ledger.items.find(item => item.id === 'i17')!
 artifactTask.turn = state.ledger.turn
 artifactTask.helps = [
   { kind: 'run', command: 'npm run calibrate', name: 'calibration' },
-  { kind: 'open', path: join(root, 'sample-note.txt') },
+  { kind: 'open', path: noteFile },
   { kind: 'open', path: join(root, 'sample-comparison.html') },
 ]
 const setupTask = state.ledger.items.find(item => item.id === 'i18')
@@ -241,7 +242,11 @@ async function publish() {
       receipts: remoteReceipts(log),
       viewers: remoteViewerReceipts(viewers.peek(session)),
       ...(process.env.INBOX_FIXTURE_OPEN_DIALOG === '1'
-        ? { openDialog: 'permission' as const, openDialogText: 'npm test' }
+        ? {
+            openDialog: 'permission' as const,
+            openDialogText: `${agent} to run the tests`,
+            openDialogCommand: 'npm test',
+          }
         : {}),
       ...(process.env.INBOX_FIXTURE_SEND_HELD === '1' ? { isSendHeld: true } : {}),
       ...(fixtureHooksTrust ? { hooksTrust: fixtureHooksTrust } : {}),
@@ -264,6 +269,24 @@ const drain = pressDrainer(
   },
   () => {},
 )
+/** Once a test writes `sample-other.txt`, the task that offers the note offers that file instead. */
+async function followReplacedNote() {
+  const replacement = join(root, 'sample-other.txt')
+  const offersNote = state.ledger.items.some(item => item.helps.some(help => 'path' in help && help.path === noteFile))
+  if (!offersNote || !(await Bun.file(replacement).exists())) return
+  await built.host.update(s => ({
+    ...s,
+    ledger: {
+      ...s.ledger,
+      items: s.ledger.items.map(item => ({
+        ...item,
+        helps: item.helps.map(help =>
+          'path' in help && help.path === noteFile ? { ...help, path: replacement } : help,
+        ),
+      })),
+    },
+  }))
+}
 let polling = false
 const timer = setInterval(async () => {
   if (polling) return
@@ -271,6 +294,7 @@ const timer = setInterval(async () => {
   try {
     await drain(pressFolder(appHome, session), session)
     await wakeAfterSettle(built.host)
+    await followReplacedNote()
     await publish()
   } catch (error) {
     console.error(error)

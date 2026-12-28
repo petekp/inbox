@@ -11,10 +11,10 @@ const PLAN_WIDTH = 80
 
 /** A row's planned labels as the panel draws them, all options only once "All N options" was pressed, as `plannedLabels` in `omp/tests/panel-harness.ts` lists them. */
 function drawnPlan(row: RowView, isAllShown: boolean): string[] {
-  const { options, keys, more } = rowKeyPlan(row, isAllShown)
+  const { options, results, keys, more } = rowKeyPlan(row, isAllShown)
   return [
     ...options.map(o => o.action.label),
-    ...[...keys, ...more].flatMap(k =>
+    ...[...results, ...keys, ...more].flatMap(k =>
       k.slot === 'allOptions' ? [] : [k.slot === 'retry' ? k.label : k.action.label],
     ),
   ]

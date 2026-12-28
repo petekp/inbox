@@ -67,8 +67,8 @@ test('answers whose recommended label would not fit on one line stay stacked, ev
 function nestedAnswerText(depth: number, room: number): string {
   const blocks = tabBlocks(demoScreen(), uiOn('needsYou', { selected: ROW })).map(b => {
     if (b.kind !== 'row' || b.id !== ROW) return b
-    const { sideBySide, ...row } = b
-    const body = row.body.filter(l => l.optionId === undefined && !l.isOptionNote)
+    const { sideBySide, connector, ...row } = b
+    const body = row.body.filter(l => l.optionIds === undefined && !l.isOptionNote)
     return { ...row, depth, body, buttons: row.buttons.map(({ isOption, ...x }) => x) }
   })
   const { placed } = layoutAtRest(blocks, { [MARKED]: MARKED_WIDTH }, room)
@@ -79,8 +79,8 @@ function nestedAnswerText(depth: number, room: number): string {
 }
 
 test("a nested row's button line gives a recommended answer less room than a top-level row's", () => {
-  expect(nestedAnswerText(0, FITS)).toBe('Leave it gone (recommended)')
-  expect(nestedAnswerText(0, FITS - 1)).toBe('Leave it gone')
-  expect(nestedAnswerText(2, FITS + 2 * MARK_W)).toBe('Leave it gone (recommended)')
-  expect(nestedAnswerText(2, FITS + 2 * MARK_W - 1)).toBe('Leave it gone')
+  expect(nestedAnswerText(0, MARKED_WIDTH)).toBe('Leave it gone (recommended)')
+  expect(nestedAnswerText(0, MARKED_WIDTH - 1)).toBe('Leave it gone')
+  expect(nestedAnswerText(2, MARKED_WIDTH + 2 * MARK_W)).toBe('Leave it gone (recommended)')
+  expect(nestedAnswerText(2, MARKED_WIDTH + 2 * MARK_W - 1)).toBe('Leave it gone')
 })
