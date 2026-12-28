@@ -6,7 +6,7 @@ use TabBar from "./tab-bar.contract"
 use PairScreen from "./pair-screen.contract"
 use SessionList from "./session-list.contract"
 use ScopePill, ScopeSheet from "./scope-sheet.contract"
-use ApiOrigin, CollapseEntry, expandedRow, settledRows, LocalFeedback, terminalReceipt, statusSampleVersion, isMeasured, isReadable, Clock, ViewerAck, sessionPath, Recovery, Inbox, Receipt, Draft, Directory, Place, Navigation, Viewport, Page, firstId, hasText, SavedReplies, draftFor, replyAction, rowVersionOf, rowTitleOf, placeFor, sessionName, containsAction, matchingSessions, urlTab from "./model.contract"
+use ApiOrigin, CollapseEntry, expandedRow, settledRows, LocalFeedback, terminalReceipt, statusSampleVersion, isMeasured, isReadable, Clock, ViewerAck, sessionPath, Recovery, Inbox, Receipt, Draft, Directory, Place, Navigation, Viewport, Page, firstId, hasText, SavedReplies, draftFor, replyKey, rowVersionOf, rowTitleOf, placeFor, sessionName, containsAction, matchingSessions, urlTab from "./model.contract"
 
 routes nav
   tab asks "/"
@@ -82,7 +82,7 @@ component App
   derive activeDraft = draftFor(drafts, replyId)
   derive draft = isSubmittedText and not replyIsGoal ? "" : activeDraft.text
   derive replyTitle = activeDraft.title
-  derive liveReplyKey = activeDraft.row == "goal" ? (activeDraft.key == inbox.statusGoalKey ? inbox.statusGoalKey : "") : replyAction(inbox.asks.concat(inbox.findings), activeDraft.row)
+  derive liveReplyKey = activeDraft.row == "goal" ? (activeDraft.key == inbox.statusGoalKey ? inbox.statusGoalKey : "") : replyKey(inbox, activeDraft.row)
   derive replyOpen = replyId != "" and activeDraft.session == selectedSession and draftsLoaded
   derive replyIsGoal = activeDraft.row == "goal"
   derive receiptWaiting = submittedSession == selectedSession and receiptId != "" and not failed(receipt) and (receipt.id != receiptId or receipt.state == "" or receipt.state == "submitted")

@@ -75,6 +75,9 @@ export const messages = {
   run: (item: Item, command: string) => `For "${item.ask}", run this:\n\`\`\`\n${command}\n\`\`\``,
   taskReply: (item: Item, words: string) =>
     isQuestionBack(words) ? questionBackMessage(item, words) : `Re the task you left for me, "${item.ask}": ${words}`,
+  /** A reply to a choice the agent made alone. The agent never asked about it, so the message says what the choice was. */
+  choice: (what: string, words: string) =>
+    `About this choice you made without me:\n"${what}"\n\n${isQuestionBack(words) ? 'My question about it' : 'What to do instead'}: ${words}`,
   done: (asks: string[]) => (asks.length === 1 ? `Done: ${asks[0]}` : `Done:\n${asks.map(a => `- ${a}`).join('\n')}`),
   /**
    * A close reason over 80 characters is refused, so filing asks for the issue's key there.

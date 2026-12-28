@@ -2,13 +2,15 @@ use StatusAction, StatusSince, StatusStop from "./model.contract"
 use ActionIcon from "./action-icon.contract"
 use ActionPill from "./action-button.contract"
 use MarkGlyph from "./mark-glyph.contract"
-use fillInset, fillPad, fillRadius, rowLayout from "./motion.contract"
+use ReplyPane from "./reply-pane.contract"
+use fillInset, fillPad, fillRadius, rowLayout, textPillInset from "./motion.contract"
 
 component StatusSummary
   props
     summary: string
     stop: StatusStop
     since: StatusSince
+    isListGliding: bool
     isContinueOut: bool
     compact: bool
     pending: bool
@@ -16,6 +18,17 @@ component StatusSummary
     reduced: bool
     onAction: action
     onChoose: action
+    replyOpen: bool
+    replyRow: string
+    sendLabel: string
+    discardLabel: string
+    replyText: string
+    canSend: bool
+    replyMessage: string
+    onEdit: action
+    onDiscard: action
+    onCancel: action
+    onSend: action
   derive isContinued = stop.isSent or isContinueOut
   view
     if summary != ""
@@ -52,8 +65,18 @@ component StatusSummary
                 column gap=4
                   if since.decidedLabel != ""
                     text since.decidedLabel color="ink.muted"
-                  for choice in since.decided key=choice.id
-                    text color="ink.primary"
-                      text choice.text
-                      if choice.why != ""
-                        text ` ${choice.why}` color="ink.muted"
+                  column gap=8
+                    for choice in since.decided key=choice.id
+                      column gap=4 align-items="stretch" -exact-layout-transition=rowLayout(reduced)
+                        text color="ink.primary"
+                          text choice.text
+                          if choice.why != ""
+                            text ` ${choice.why}` color="ink.muted"
+                        if choice.note != ""
+                          text choice.note color=(choice.isFailure ? "tone.error" : "ink.muted") testId="status-choice-note"
+                        if replyOpen and replyRow == choice.id and choice.command == "reply"
+                          column padding="4px 0" align-items="stretch"
+                            ReplyPane(discardLabel=discardLabel, hint=since.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, canDiscard=not pending, isListGliding=isListGliding, message=replyMessage, tab="status", onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+                        else if choice.key != ""
+                          row margin-left=textPillInset(-1)
+                            ActionPill(label=choice.label, icon="", emphasis="quiet", compact=compact, disabled=(choice.disabled or pending or readOnly), dimmed=false, testId="status-choice-change", onPress=onAction(StatusAction(key=choice.key, action=(choice.command == "undo" ? "press" : "type-choice"), tab="", target=choice.id, label=choice.label, text="", emphasis="quiet", disabled=choice.disabled)))

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 
 import { REMOTE_PRESS_EXPIRY_MS } from '../../core/domain/preconditions'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { pressFile } from '../../core/remote/herdr-press-file'
 import { emptySession } from '../../core/view/session-files'

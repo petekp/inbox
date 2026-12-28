@@ -313,7 +313,7 @@ test('cached inbox and directory preserve plain ConnectionError messages and hid
       statusBarLabel: '',
       statusSummary: '',
       statusStop: { key: '', label: '', sentLabel: '', isSent: false, disabled: true, note: '', isFailure: false },
-      statusSince: { title: '', isOpen: false, fold: '', changes: [], decidedLabel: '', decided: [] },
+      statusSince: { title: '', isOpen: false, fold: '', changes: [], decidedLabel: '', replyHint: '', decided: [] },
       statusNotes: [],
       statusHeadingActions: [],
       statusActions: [],

@@ -1,10 +1,13 @@
 import type { PressKind } from '../../types'
 import { holdsStatusWhileOut, rowAgeAt } from './feedback'
 import type { Feedback } from './feedback'
+import { cancelReply } from './choice-reply'
 import { pendingResult } from './pressed'
 import type { Effect } from './press-reducer'
 import { lastActionKey, type SessionView } from './session-view'
 import type { RowView } from './rows'
+import type { StatusKey } from './status-keys'
+import type { NoteChoice, StepsNote } from './steps-note'
 import type { PressOut } from './ui-controller-types'
 
 /** What a press that sends reads on its row from the moment of the press until the host records it. */
@@ -49,10 +52,34 @@ function unshownReplyFeedback(
 }
 
 /**
+ * `note` with each choice whose reply is out reading `SENDING`, until its host records it. Cancel is drawn out from
+ * then on, and while it is out itself, so no line under it moves.
+ */
+function withUnshownChoices(
+  note: StepsNote,
+  view: Pick<SessionView, 'lastActions'>,
+  pressesOut: Readonly<Record<number, PressOut>>,
+): StepsNote {
+  const withPressOut = (c: NoteChoice): NoteChoice => {
+    // An older server sends a newer tab a choice with no reply.
+    if (!('reply' in c)) return { ...(c as Omit<NoteChoice, 'reply'>), reply: { key: null, result: null } }
+    const cancelOut: StatusKey = { ...cancelReply(c.id), isOut: true }
+    if (unshownReplyFeedback(pressesOut, view, c.id) !== null)
+      return { ...c, reply: { key: cancelOut, result: { text: SENDING, tone: 'muted' } } }
+    const isCancelOut = Object.values(pressesOut).some(p => p.rowId === c.id && p.action === 'undo')
+    const isTakenBack = c.reply.key?.press.action === 'type-choice'
+
+    return isCancelOut && !isTakenBack ? { ...c, reply: { ...c.reply, key: cancelOut } } : c
+  }
+
+  return { ...note, decided: note.decided.map(withPressOut) }
+}
+
+/**
  * `view` with each row whose reply is out reading `unshownReplyFeedback` in place of its own status. The row keeps its
  * age until its host records the reply, as `rowAgeAt` gives it.
  */
-export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | 'needsYou' | 'findings'>>(
+export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | 'needsYou' | 'findings' | 'steps'>>(
   view: V,
   pressesOut: Readonly<Record<number, PressOut>>,
 ): V {
@@ -71,6 +98,8 @@ export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | '
       tasks: view.needsYou.tasks.map(sending),
     },
     findings: { ...view.findings, rows: view.findings.rows.map(sending) },
+    // An older Codex server sends a view with no steps to a newer tab.
+    ...(view.steps?.note && { steps: { ...view.steps, note: withUnshownChoices(view.steps.note, view, pressesOut) } }),
   }
 }
 

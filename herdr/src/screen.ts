@@ -27,11 +27,12 @@ import type { ReadSession } from '../../core/remote/herdr-read'
 import type { Followed, PageFollowed } from './follow'
 import { drawOuts } from './out'
 import type { HeldRead, Unreachable } from './reads'
-import { takesRemoteResume } from '../../core/remote/remote-commands'
+import { takesChoiceReply, takesRemoteResume } from '../../core/remote/remote-actions'
 import { stopScreenOf } from './draw-stop'
 import { pressReadingOf } from './draw-press-reading'
 import { isHooksTrust } from '../../core/view/hooks-trust'
 import type { PressQueue } from './press-queue'
+import { withReadShown } from './shown-press'
 import { unreadableOf } from '../../core/remote/unreadable'
 
 /** What the look shows in place of an inbox, as the case of the terminal it follows says. */
@@ -166,7 +167,7 @@ type LookPresses = {
   view: SessionView | null
   shownSince: number | null
   collapsed?: (view: SessionView) => string[]
-  queue: Pick<PressQueue, 'outs' | 'lines' | 'copies'>
+  queue: Pick<PressQueue, 'outs' | 'shown' | 'lines' | 'copies'>
   /** The result of a press whose row the tab no longer shows, while it shows. */
   pressNote?: { text: string; isError: boolean } | null
   /** Since when the session's machine has not answered, or null while it answers. */
@@ -204,11 +205,12 @@ export function screenOf(
     isSendHeld: read.isSendHeld,
     stop: stopScreenOf(read),
     canContinue: takesRemoteResume(read.session, read.envelope.remoteActions),
+    canChangeChoices: takesChoiceReply(read.envelope.remoteActions),
     signIn: signInBanner(read.session.stop, read.signInHost),
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null,
     pressReading: pressReadingOf(read, o.queue.copies),
-    session: read.session,
+    session: withReadShown(read, o.queue.shown).session,
     under,
     next: o.next ?? null,
   }

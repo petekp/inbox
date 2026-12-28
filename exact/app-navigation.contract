@@ -1,4 +1,4 @@
-use Place, placeFor, sessionName, sessionPath, sessionTab, settledRows, hasOpenRow, draftFor, replyFieldId, CollapseEntry from "./model.contract"
+use Place, placeFor, toggled, sessionName, sessionPath, sessionTab, settledRows, hasOpenRow, draftFor, replyFieldId, CollapseEntry from "./model.contract"
 
 members App
   action restoreListLayout
@@ -121,7 +121,7 @@ members App
   action toggleFold(id: string)
     foldError = ""
     interaction = interaction + 1
-    places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, folds=activePlace.folds.includes(id) ? activePlace.folds.filter(x => x != id) : activePlace.folds.concat([id]))])
+    places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, folds=toggled(activePlace.folds, id))])
     navigationRevision = navigationRevision + 1
   action selectSession(id: string)
     measureList()
@@ -146,11 +146,12 @@ members App
   action openSavedReply(id: string)
     pickingSession = false
     let saved = draftFor(drafts, id)
-    let tab = saved.row == "goal" ? "status" : inbox.findings.map(r => r.id).includes(saved.row) ? "findings" : "asks"
+    let tab = saved.row == "goal" or saved.row.startsWith("choice-") ? "status" : inbox.findings.map(r => r.id).includes(saved.row) ? "findings" : "asks"
+    let isInFoldedNote = matchingInbox and not inbox.statusSince.isOpen and inbox.statusSince.decided.map(c => c.id).includes(saved.row)
     replyId = id
     isReplyJustOpened = true
     apartReply = matchingInbox and settledRows(inbox).includes(saved.row) ? id : ""
-    keepPlace(places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=tab, reply=id, collapsed=activePlace.collapsed.filter(x => x != saved.row), asksExpanded=tab == "asks" ? saved.row : activePlace.asksExpanded, findsExpanded=tab == "findings" ? saved.row : activePlace.findsExpanded)]))
+    keepPlace(places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=tab, reply=id, folds=isInFoldedNote ? toggled(activePlace.folds, inbox.statusSince.fold) : activePlace.folds, collapsed=activePlace.collapsed.filter(x => x != saved.row), asksExpanded=tab == "asks" ? saved.row : activePlace.asksExpanded, findsExpanded=tab == "findings" ? saved.row : activePlace.findsExpanded)]))
     nav = open(nav, sessionPath(tab, selectedSession))
     let isApart = saved.row == "goal" or not matchingInbox or not hasOpenRow(inbox, saved.row)
     focus(replyFieldId(isApart, tab))

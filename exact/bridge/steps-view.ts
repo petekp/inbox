@@ -1,4 +1,5 @@
 import { HEAD_GAP_PT, ITEM_GAP_PT, LIST_GAP_PT, SECTION_GAP_PT } from '../../core/view/layout'
+import { CHOICE_FIELD } from '../../core/view/choice-reply'
 import { deliveryLabel } from '../../core/view/rows'
 import { statusRowPads } from '../../core/view/status-gaps'
 import { statusKeyPlan, toggleFold } from '../../core/view/status-keys'
@@ -13,6 +14,7 @@ import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUE_LABEL, CONTINUED_LABEL } from '../../core/view/steps-summary'
 import type { Tab } from '../../types'
 import type { Result } from '../app.contract'
+import type { ChoiceKeys } from './choice-keys'
 import { toneColor } from './row-view'
 
 type Inbox = Result<'loadInbox'>
@@ -24,7 +26,7 @@ type StepsProjection = Pick<Inbox, 'statusSummary' | 'statusStop' | 'statusSince
 export const NO_STEPS: Omit<StepsProjection, 'statusRows'> = {
   statusSummary: '',
   statusStop: { key: '', label: '', sentLabel: '', isSent: false, disabled: true, note: '', isFailure: false },
-  statusSince: { title: '', isOpen: false, fold: '', changes: [], decidedLabel: '', decided: [] },
+  statusSince: { title: '', isOpen: false, fold: '', changes: [], decidedLabel: '', replyHint: '', decided: [] },
 }
 
 /** The client's name for each row tab, as its address and `Place.tab` hold it. */
@@ -234,11 +236,15 @@ function stepLines(page: StepsPage, isUnfolded: IsUnfolded): Line[] {
   })
 }
 
-/** What Status shows under the goal's bar. `resume` is the press that tells the agent to continue, or null when its host takes none. */
+/**
+ * What Status shows under the goal's bar. `resume` is the press that tells the agent to continue, or null when its host
+ * takes none. `choiceKeys` holds the presses of each choice the agent made alone, for a host that takes them.
+ */
 export function projectSteps(
   page: StepsPage,
   isUnfolded: IsUnfolded,
   resume: { key: string; disabled: boolean } | null,
+  choiceKeys: ReadonlyMap<string, ChoiceKeys> = new Map(),
 ): StepsProjection {
   const { summary, stop, note } = page
   const canContinue = stop?.canContinue === true && resume !== null
@@ -269,7 +275,23 @@ export function projectSteps(
             word: word === null ? '' : `${CHANGE_WORD_GAP}${word}`,
           })),
           decidedLabel: note.decidedTitle ?? '',
-          decided: note.decided.map(({ id, text, why }) => ({ id, text, why: why ?? '' })),
+          replyHint: CHOICE_FIELD.placeholder,
+          decided: note.decided.map(({ id, text, why, reply }) => {
+            const { key, takeBackKey } = choiceKeys.get(id) ?? { key: '', takeBackKey: '' }
+
+            return {
+              id,
+              text,
+              why: why ?? '',
+              key,
+              takeBackKey,
+              label: key === '' ? '' : (reply.key?.label ?? ''),
+              command: key === '' ? '' : reply.key?.press.action === 'undo' ? 'undo' : 'reply',
+              disabled: key === '',
+              note: reply.result?.text ?? '',
+              isFailure: reply.result?.tone === 'error',
+            }
+          }),
         }
       : NO_STEPS.statusSince,
     statusRows: stepLines(page, isUnfolded),

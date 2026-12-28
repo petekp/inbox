@@ -50,7 +50,12 @@ const CHANGE: Rules<NoteChange> = {
   word: text(c => [c.word]),
 }
 
-const CHOICE: Rules<NoteChoice> = { id: KEY, text: text(c => [c.text]), why: text(c => [c.why]) }
+const CHOICE: Rules<NoteChoice> = {
+  id: KEY,
+  text: text(c => [c.text]),
+  why: text(c => [c.why]),
+  reply: text(c => [c.reply.key?.label ?? null, c.reply.result?.text ?? null]),
+}
 
 const STEP: Rules<StepRow> = {
   id: KEY,

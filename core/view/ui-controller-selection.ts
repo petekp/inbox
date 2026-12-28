@@ -4,8 +4,9 @@ import { prMarkId, prRowWaits } from './pr-rows'
 import { openPrViews } from './pr-views'
 import { allRows, type RowView } from './rows'
 import type { SessionView } from './session-view'
+import { readFoldOfReply } from './steps-note'
 import { isRowTab, type ShownTab } from './tabs'
-import { FOLD_QUIET_MS, hasWords, PRESS_GUARD_MS, SETTLED_MS } from './timing'
+import { FOLD_QUIET_MS, PRESS_GUARD_MS, SETTLED_MS } from './timing'
 import {
   ROW_TAB_IDS,
   type InputKind,
@@ -344,9 +345,16 @@ export function titlePress(ui: UiState, view: SessionView, id: string, by: Input
 const withOnly = <T>(list: readonly T[], x: T, isIn: boolean): T[] =>
   isIn ? (list.includes(x) ? [...list] : [...list, x]) : list.filter(y => y !== x)
 
-/** Opens or folds a Status fold. */
+/**
+ * Opens or folds a Status fold. The note a reply holds open takes its later form with it, so a note the person folds
+ * stays folded once the reply is done.
+ */
 export function setStatusFold(ui: UiState, id: string, isOpen: boolean): UiState {
-  return { ...ui, statusUnfolded: withOnly(ui.statusUnfolded, id, isOpen) }
+  const pressed = withOnly(ui.statusUnfolded, id, isOpen)
+  const readForm = readFoldOfReply(id)
+  const isShut = isOpen
+
+  return { ...ui, statusUnfolded: readForm === null ? pressed : withOnly(pressed, readForm, !isShut) }
 }
 
 /**
@@ -364,33 +372,4 @@ export function foldAll(ui: UiState, view: SessionView, isOpening: boolean | nul
     const next = collapseRow(acc.ui, view, c.id, c.isCollapsed, now)
     return { ui: next.ui, commands: [...acc.commands, ...next.commands] }
   }, withCommands(start))
-}
-
-/**
- * Selects the row an Undo is bringing back, once a row tab lists it open again, unless a field is open on another row.
- * An Undo clicked guards the row, as a click that opens a row does. The words of a typed reply that Cancel took back
- * come back as the row's draft, in its open field unless another field is open.
- */
-export function selectRestored(ui: UiState, view: SessionView, now: number): UiStep {
-  const restoring = ui.restoring
-  if (restoring === null) return withCommands(ui)
-  const tab = ROW_TAB_IDS.find(t => tabWaits(ui, view, t).some(r => r.id === restoring.id && r.isWaiting))
-  if (tab === undefined) return withCommands(ui)
-  const { id, reply } = restoring
-  const draft = ui.drafts[id]
-  const isKept = reply === undefined || (draft !== undefined && hasWords(draft))
-  const drafts = isKept ? ui.drafts : { ...ui.drafts, [id]: { text: reply, since: now } }
-  const cleared = { ...ui, drafts, restoring: null }
-  if (ui.typing !== null && ui.typing !== id) return withCommands(cleared)
-  const index = tabWaits(ui, view, tab).findIndex(r => r.id === id)
-  const guard = restoring.by === 'click' ? { by: 'click' as const, at: now } : null
-  const typing = reply === undefined ? ui.typing : id
-  const moved = withCursor({ ...cleared, typing }, tab, { id, index, guard })
-  const focus: UiCommand[] = reply === undefined ? [] : [{ kind: 'focus-field', id }]
-
-  return withCommands(
-    moved,
-    ...(ui.tab === tab ? [{ kind: 'reveal', tab, id, closedId: null } as UiCommand] : []),
-    ...focus,
-  )
 }

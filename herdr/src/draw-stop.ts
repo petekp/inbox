@@ -1,5 +1,5 @@
 import { ago } from '../../core/domain/text'
-import { takesRemoteResume } from '../../core/remote/remote-commands'
+import { takesRemoteResume } from '../../core/remote/remote-actions'
 import { asksStop, resumeOf, shownStopOf, stopBanner } from '../../core/view/banners'
 import type { ShownStop, SignInHost } from '../../core/view/banners'
 import { deliveryLabel, DOT, resumeLabel } from '../../core/view/rows'

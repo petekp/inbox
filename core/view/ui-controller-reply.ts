@@ -13,7 +13,8 @@ import type { SessionView } from './session-view'
 import { lastActionKey, PRESS_TIMEOUT_MS } from './session-view'
 import { isRowTab } from './tabs'
 import { draftedRows, hasTypedWords, hasWords, heldReplies, keptDiscards, SETTLED_MS, type Holds } from './timing'
-import { isGuardedPress, selectedOf, selectRestored, tabWaits, withCursor } from './ui-controller-selection'
+import { selectRestored } from './ui-controller-restored'
+import { isGuardedPress, selectedOf, tabWaits, withCursor } from './ui-controller-selection'
 import {
   editsSentReply,
   isReplySaved,

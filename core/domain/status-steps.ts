@@ -1,8 +1,8 @@
 import type { Decision, Milestone, SessionStatus, StepLine, Subject, SubjectStatus } from '../../types'
+import { standingChoices } from './choices'
 import type { Op } from './status'
 import {
   clipWords,
-  DECIDED_KEPT,
   hasSameWords,
   isOpen,
   NAME_KEPT,
@@ -171,32 +171,22 @@ export function notInYet(o: SessionStatus): { id: string; name: string; stillNee
 const inOrder = (text: string): string => [...words(text)].join(' ')
 
 /**
- * The choices the agent made alone with the one `op` gives, the newest `DECIDED_KEPT`. One already kept in the same
- * words stays as it was. The same words in another order can say the opposite, as "SQLite, not Postgres", so that
- * choice replaces the one kept.
+ * The choices the agent made alone with the one `op` gives. One that stands in the same words stays as it was. The same
+ * words in another order can say the opposite, as "SQLite, not Postgres", so that choice stands in place of the one
+ * kept, as `standingChoices` says. A save drops what no longer stands, as `keptChoices` says.
  */
 export function withDecision(kept: readonly Decision[], op: Extract<Op, { kind: 'decided' }>, now: number): Decision[] {
   if (EMPTY_FIELD.test(op.what)) return [...kept]
   const what = clipWords(op.what, STEP_NEXT_KEPT)
-  const isKept = kept.some(d => inOrder(d.what) === inOrder(what))
-  if (isKept) return [...kept]
-  const others = kept.filter(d => !hasSameWords(d.what, what))
+  const isStanding = standingChoices(kept).some(d => inOrder(d.what) === inOrder(what))
+  if (isStanding) return [...kept]
 
-  return [...others, { at: now, what, why: EMPTY_FIELD.test(op.why) ? '' : clipWords(op.why, STEP_NEXT_KEPT) }].slice(
-    -DECIDED_KEPT,
-  )
+  return [...kept, { at: now, what, why: EMPTY_FIELD.test(op.why) ? '' : clipWords(op.why, STEP_NEXT_KEPT) }]
 }
 
 /** Whether an answer writes a choice the agent made alone, one already kept included. */
 export const hasChoiceIn = (ops: readonly Op[]): boolean =>
   ops.some(op => op.kind === 'decided' && !EMPTY_FIELD.test(op.what))
-
-/** The choices the agent made alone that the person has not seen on the page. */
-export function unseenDecisions(o: SessionStatus): Decision[] {
-  const seenAt = o.decidedSeenAt ?? -Infinity
-
-  return (o.decided ?? []).filter(d => d.at > seenAt)
-}
 
 /** The input blocks for the steps left, the finished work the person lacks, and the choices already written. */
 export function stepBlocks(o: SessionStatus | null): string[] {
@@ -209,7 +199,7 @@ export function stepBlocks(o: SessionStatus | null): string[] {
       : [m.id, step.who.join(', then ') || '-', step.work, step.next || '-'].join(' | ')
   })
   const notIn = notInYet(o).map(w => [w.id, w.name, w.stillNeeds].join(' | '))
-  const choices = (o.decided ?? []).map(d => `${d.what} | ${d.why || '-'}`)
+  const choices = standingChoices(o.decided ?? []).map(d => `${d.what} | ${d.why || '-'}`)
   const block = (tag: string, lines: string[]) =>
     lines.length === 0 ? [] : [`<${tag}>${NL}${lines.join(NL)}${NL}</${tag}>`]
 

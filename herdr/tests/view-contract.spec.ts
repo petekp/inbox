@@ -1,6 +1,7 @@
 import './gpui-stand-in'
 import { expect, test } from 'bun:test'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
+import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { NO_HOLDS } from '../../core/view/timing'
 import type { Session } from '../../types'
 import { contractSessions } from '../../tests/view-contract-sessions'
@@ -39,7 +40,14 @@ const textsOf = (n: Painted): string[] =>
 
 function drawn(session: Session, ui: LookUi) {
   const envelope = herdrEnvelope(
-    { host: 'claude-code', agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW },
+    {
+      host: 'claude-code',
+      agent: AGENT,
+      sessionId: 's1',
+      terminal: 't1',
+      writtenAt: NOW,
+      remoteActions: RESUMING_REMOTE_ACTIONS,
+    },
     session,
   )
   const read = readSession(JSON.stringify(envelope))

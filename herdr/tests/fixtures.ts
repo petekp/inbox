@@ -48,6 +48,7 @@ export function demoScreen(sample = readSample()): LookScreen {
     isSendHeld: false,
     stop: null,
     canContinue: true,
+    canChangeChoices: true,
     signIn: null,
     hooksTrust: null,
     pressNote: null,
@@ -61,7 +62,7 @@ export const lookPresses = (read: HeldRead | null, holds: Holds = { ...NO_HOLDS,
   now,
   view: read?.is === 'read' ? readView(read, now, holds, {}, null) : null,
   shownSince: holds.shownSince,
-  queue: { outs: [], lines: {}, copies: new CommandCopies() },
+  queue: { outs: [], shown: [], lines: {}, copies: new CommandCopies() },
 })
 
 export const uiOn = (tab: ShownTab, changes: Partial<LookUi> = {}): LookUi => ({
@@ -70,6 +71,7 @@ export const uiOn = (tab: ShownTab, changes: Partial<LookUi> = {}): LookUi => ({
   optionsShown: [],
   statusUnfolded: [],
   typing: null,
+  heldRows: [],
   ...changes,
 })
 

@@ -15,7 +15,8 @@ import type { StatusUi } from './draw-status'
 const SENT_LABEL = `✓ ${CONTINUED_LABEL}`
 
 type FoldsUi = Pick<StatusUi, 'isUnfolded'>
-type StepsUi = FoldsUi & Pick<StatusUi, 'goalField'> & { canContinue: boolean }
+type StepsUi = FoldsUi &
+  Pick<StatusUi, 'goalField' | 'choiceField'> & { canContinue: boolean; canChangeChoices: boolean }
 
 /** What the page shows between the goal's bar and its steps: the summary with Tell the agent to continue, and the note. */
 function summaryBlocks(page: StepsPage, isGoalMet: boolean, ui: StepsUi): Block[] {
@@ -56,7 +57,16 @@ function summaryBlocks(page: StepsPage, isGoalMet: boolean, ui: StepsUi): Block[
         ? note.changes.map(({ id, mark, tone, name, word }) => ({ id, mark: markOf(mark, tone, false), name, word }))
         : [],
       decidedTitle: note.decidedTitle,
-      decided: isOpen ? note.decided : [],
+      decided: isOpen
+        ? note.decided.map(({ id, text, why, reply }) => ({
+            id,
+            text,
+            why,
+            buttons: keyButtons(id, reply.key && ui.canChangeChoices ? [reply.key] : []),
+            field: ui.choiceField?.rowId === id ? ui.choiceField : null,
+            feedback: reply.result,
+          }))
+        : [],
     })
   }
 

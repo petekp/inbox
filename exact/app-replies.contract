@@ -1,4 +1,4 @@
-use isUndoAction, terminalReceipt, hasOpenRow, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf from "./model.contract"
+use isUndoAction, terminalReceipt, hasOpenRow, isOpenChoice, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf, takeBackKeyOf from "./model.contract"
 use showsGoalBar from "./motion.contract"
 
 members App
@@ -38,7 +38,8 @@ members App
   derive replyRowSettles = matchingInbox and settledRows(inbox).includes(activeDraft.row)
   derive replyIsDetached = not replyIsGoal and (replyRowSettles ? apartReply == replyId : not matchingInbox or not hasOpenRow(inbox, activeDraft.row))
   derive replyTabMatches = (nav.tab == "asks" and inbox.asks.map(r => r.id).includes(activeDraft.row)) or (nav.tab == "findings" and inbox.findings.map(r => r.id).includes(activeDraft.row))
-  derive isReplyRowOpen = not replyRowSettles and ((nav.tab == "status" and statusOpenAsk == activeDraft.row) or (replyTabMatches and selected == activeDraft.row))
+  derive isReplyChoiceOpen = nav.tab == "status" and inbox.statusSince.isOpen and isOpenChoice(inbox, activeDraft.row)
+  derive isReplyRowOpen = not replyRowSettles and (isReplyChoiceOpen or (nav.tab == "status" and statusOpenAsk == activeDraft.row) or (replyTabMatches and selected == activeDraft.row))
   derive replyVisible = replyOpen and (replyIsDetached or (replyIsGoal and nav.tab == "status") or isReplyRowOpen)
   derive replyIsClosed = matchingInbox and not replyIsGoal and (replyRowSettles or not hasOpenRow(inbox, activeDraft.row))
   derive replyNotice = draftError != "" ? draftError : replyWaiting ? (activeDraft.row == "goal" ? "Saving goal…" : "Waiting for the agent…") : connectionLabel == "Reconnecting…" ? "Reconnecting… Your reply is kept." : disconnected ? "Reconnect to send. Your reply is kept." : replyIsClosed ? "This has closed. Copy your words to use them elsewhere, or discard them." : not replyAvailable ? "This item changed. Your draft is kept." : heldReply != "" and heldReply == replyId ? heldReplyWhy : ""
@@ -60,6 +61,11 @@ members App
       setSelectionRange(replyField, draft.length, draft.length)
   task replyFieldOpened when isReplyJustOpened and replyVisible and focusedField == replyField
     after(1, placeCaretAtEnd)
+  // A saved reply can unfold the note that holds its choice, so its field is drawn only after the press asked for focus.
+  task choiceFieldDrawn when isReplyJustOpened and isReplyChoiceOpen and replyVisible and focusedField != replyField
+    after(1, focusChoiceField)
+  action focusChoiceField
+    focus(replyField)
   // Safari reports a shorter keyboard, or none, while the page is zoomed in, which makes the page both narrower and
   // shorter. So the space kept for the keyboard only grows while the reply has focus.
   state keyboardSpace = 0
@@ -164,7 +170,10 @@ members App
       // `autofocus` skips the field while a row or the box around a button has the focus, and Safari on iPhone shows the
       // keyboard only for a focus asked for during the tap.
       focus(replyFieldId(false, nav.tab))
-    else if not disconnected and not inbox.readOnly
+    else
+      pressOnRow(key, row)
+  action pressOnRow(key: string, row: string)
+    if not disconnected and not inbox.readOnly
       receiptId = ""
       submittedDraft = ""
       submittedText = ""
@@ -181,6 +190,12 @@ members App
     let nextDrafts = drafts.map(d => d.id == replyId ? Draft(d, text=v, revision=d.revision + 1) : d)
     drafts = nextDrafts
     send stored = saveDrafts(nextDrafts)
+    if v.trim() == ""
+      takeBackUnsent(activeDraft.row)
+  action takeBackUnsent(row: string)
+    let key = takeBackKeyOf(inbox, row)
+    if key != "" and matchingInbox and not pending(sent)
+      pressOnRow(key, row)
   action sendReply
     foldError = ""
     heldReply = ""
@@ -209,6 +224,8 @@ members App
       send sent = press(selectedSession, liveReplyKey, draft, activeDraft.row, replyId, previous, false, activeDraft.revision)
   action cancelReply
     heldReply = ""
+    if draft.trim() == ""
+      takeBackUnsent(activeDraft.row)
     replyId = ""
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
     navigationRevision = navigationRevision + 1
@@ -227,6 +244,7 @@ members App
       if submittedDraft == replyId
         submittedDraft = ""
         submittedText = ""
+    takeBackUnsent(activeDraft.row)
     replyId = ""
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
     navigationRevision = navigationRevision + 1
