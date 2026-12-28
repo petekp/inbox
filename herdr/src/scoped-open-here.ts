@@ -12,7 +12,7 @@ import type { ScopeContext } from './scope-context'
 type RowSession = Pick<CachedSession, 'queue' | 'view'>
 
 /** How a row's opens went. `isPassed` says whether its session has had news of the row since they ended. */
-export type HereResult = LocalResult & { isPassed?: () => boolean }
+type HereResult = LocalResult & { isPassed?: () => boolean }
 
 /** Whether the opens and copies of the button with action id `action` still run, as `result` of its row says. */
 export const isRunningHere = (result: LocalResult | undefined, action: string): boolean =>
