@@ -184,12 +184,12 @@ const sources: Sources = {
     try {
       const api = await resolveApi()
       const body = JSON.stringify({ session, key, row, version, operation })
-      const value = await request('/api/local', { method: 'POST', body }, { origin: api })
+      const value = await request('/api/local?picture-viewer', { method: 'POST', body }, { origin: api })
       const effects = localEffects(value, asked, api)
       const viewerFile = effects.find(isViewerFile)
       if (viewerFile) {
         await downloadFile(viewerFile, deviceKeyHeader(deviceStore, api))
-        await endPreview(viewerFile.value)
+        void endPreview(viewerFile.value)
       }
       return { ...asked, ok: true, error: '', sequence, effects }
     } catch (error) {

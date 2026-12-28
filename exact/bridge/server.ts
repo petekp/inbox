@@ -44,7 +44,11 @@ const server = Bun.serve({
         return json({ error: 'Use a JSON request.' }, 415)
       try {
         const value: unknown = await request.json()
-        return json(await (url.pathname === '/api/opened' ? openedTab(value) : prepareLocal(value, opener)))
+        return json(
+          await (url.pathname === '/api/opened'
+            ? openedTab(value)
+            : prepareLocal(value, opener, url.searchParams.has('picture-viewer'))),
+        )
       } catch (error) {
         return json({ error: error instanceof Error ? error.message : 'This action could not be prepared.' }, 400)
       }

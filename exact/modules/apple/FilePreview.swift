@@ -5,11 +5,13 @@ import UniformTypeIdentifiers
 /// Shows one picture or PDF in iOS's own viewer, over the whole screen. It grows out of the button that opened it and
 /// shrinks back into it. The person draws on a copy of the file, which is deleted once the viewer has closed.
 final class FilePreview: NSObject {
-    private static let folder = "preview"
+    private static let allFolder = "preview"
     /// How long iOS may take to write a drawing after its viewer has closed.
-    private static let drawingWait: TimeInterval = 2
+    private static let drawingWait: TimeInterval = 30
 
-    private let file: URL
+    private let folder: URL
+    /// The copy the viewer shows, or the drawing iOS saved beside it when it could not draw on that copy.
+    private var file: URL
     private let buttonId: String
     private weak var window: UIWindow?
     private let viewer = QLPreviewController()
@@ -18,6 +20,7 @@ final class FilePreview: NSObject {
     private var hasDrawing = false
     private var isAsking = false
     private(set) var isClosed = false
+    private var isDeleted = false
     /// Called once, when the viewer has closed.
     var closed: () -> Void = {}
     /// Called once, when the file is deleted.
@@ -30,8 +33,9 @@ final class FilePreview: NSObject {
         let isPdf = type?.conforms(to: .pdf) ?? false
         let isPicture = (type?.conforms(to: .image) ?? false) && type?.conforms(to: .svg) == false
         guard isPdf || isPicture else { throw ExactNativeRefusal("Inbox can’t show this file.") }
-        let own = temporary.appendingPathComponent(FilePreview.folder).appendingPathComponent(UUID().uuidString)
+        let own = temporary.appendingPathComponent(FilePreview.allFolder).appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
+        folder = own
         file = own.appendingPathComponent(safeName)
         try FileManager.default.moveItem(at: download, to: file)
         self.buttonId = buttonId
@@ -39,7 +43,8 @@ final class FilePreview: NSObject {
         super.init()
         viewer.dataSource = self
         viewer.delegate = self
-        viewer.navigationItem.leftBarButtonItems = [closeItem, markupItem]
+        let canDraw = type?.conforms(to: .gif) == false
+        viewer.navigationItem.leftBarButtonItems = canDraw ? [closeItem, markupItem] : [closeItem]
         screen.view.backgroundColor = .systemBackground
         if isPdf { keepPagesBelowBar() }
         screen.modalPresentationStyle = .fullScreen
@@ -51,7 +56,7 @@ final class FilePreview: NSObject {
     /// temporary folder.
     static func deleteLeftovers(in temporary: URL) {
         let files = FileManager.default
-        try? files.removeItem(at: temporary.appendingPathComponent(folder))
+        try? files.removeItem(at: temporary.appendingPathComponent(allFolder))
         let system = files.temporaryDirectory
         let names = (try? files.contentsOfDirectory(atPath: system.path)) ?? []
         for name in names where name.hasPrefix("NSIRD_") || name == "com.apple.coherence" {
@@ -60,10 +65,17 @@ final class FilePreview: NSObject {
     }
 
     /// Closes the keyboard first, since iOS would bring it back over the viewer when a drag to close is let go.
-    func present(from top: UIViewController) {
+    /// Throws when iOS did not show the viewer.
+    func present(from top: UIViewController) throws {
         window?.endEditing(true)
         top.present(screen, animated: true)
+        guard screen.presentingViewController == nil else { return }
+        end()
+        throw ExactNativeRefusal("Inbox can’t show this file now. Try again.")
     }
+
+    /// Whether the viewer or its question about a drawing is on screen.
+    var isShowing: Bool { screen.presentingViewController != nil || isAsking }
 
     /// Closes the viewer at once and asks nothing, since the app's session is ending.
     func end() {
@@ -122,7 +134,8 @@ final class FilePreview: NSObject {
         return nil
     }
 
-    private func finish() {
+    /// Does nothing until the viewer has closed, and nothing the second time.
+    func finish() {
         guard !isClosed, screen.presentingViewController == nil else { return }
         isClosed = true
         closed()
@@ -136,6 +149,13 @@ final class FilePreview: NSObject {
     private func askAboutDrawing() {
         guard !isAsking, let top = FilePreview.top(of: window) else { return }
         isAsking = true
+        let isBusyClosing = top.presentedViewController != nil
+        if isBusyClosing {
+            return DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in
+                isAsking = false
+                askAboutDrawing()
+            }
+        }
         let ask = UIAlertController(
             title: "Share your drawing?",
             message: "Inbox doesn’t keep it, and the file on your Mac stays as it was.", preferredStyle: .alert)
@@ -158,7 +178,8 @@ final class FilePreview: NSObject {
     }
 
     private func deleteFile() {
-        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+        isDeleted = true
+        try? FileManager.default.removeItem(at: folder)
         deleted()
         deleted = {}
     }
@@ -181,17 +202,30 @@ extension FilePreview: QLPreviewControllerDataSource, QLPreviewControllerDelegat
 
     /// Quick Look says the file changed only as it closes, sometimes twice, and for a PDF not on the main thread.
     func previewController(_ controller: QLPreviewController, didUpdateContentsOf item: QLPreviewItem) {
+        DispatchQueue.main.async { [self] in keepDrawing(in: nil) }
+    }
+
+    /// Quick Look saves a drawing as another file when it cannot write the picture's own type. That file sits in a folder
+    /// of its own, in the app's temporary folder.
+    func previewController(_ controller: QLPreviewController, didSaveEditedCopyOf item: QLPreviewItem, at copy: URL) {
+        let drawing = folder.appendingPathComponent("drawing-" + UUID().uuidString)
+        let isKept = (try? FileManager.default.moveItem(at: copy, to: drawing)) != nil
+        let copyFolder = copy.deletingLastPathComponent()
+        let isOwnFolder = copyFolder.lastPathComponent.hasPrefix("NSIRD_")
+        try? FileManager.default.removeItem(at: isOwnFolder ? copyFolder : copy)
+        guard isKept else { return }
         DispatchQueue.main.async { [self] in
-            hasDrawing = true
-            if isClosed { askAboutDrawing() }
+            let named = file.deletingPathExtension().appendingPathExtension(copy.pathExtension)
+            try? FileManager.default.removeItem(at: named)
+            keepDrawing(in: (try? FileManager.default.moveItem(at: drawing, to: named)) == nil ? drawing : named)
         }
     }
 
-    /// Quick Look also leaves a copy in a folder of its own, in the app's temporary folder.
-    func previewController(_ controller: QLPreviewController, didSaveEditedCopyOf item: QLPreviewItem, at copy: URL) {
-        let folder = copy.deletingLastPathComponent()
-        let isOwnFolder = folder.lastPathComponent.hasPrefix("NSIRD_")
-        try? FileManager.default.removeItem(at: isOwnFolder ? folder : copy)
+    private func keepDrawing(in saved: URL?) {
+        guard !isDeleted else { return }
+        if let saved { file = saved }
+        hasDrawing = true
+        if isClosed { askAboutDrawing() }
     }
 
     /// Quick Look asks before it opens a web address, and shows the address.

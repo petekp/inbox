@@ -22,7 +22,9 @@ final class InboxModule: ExactModule {
         guard let download = request["download"] as? String, let name = request["name"] as? String,
               let button = request["button"] as? String else { return reply.fail("The file could not be read.") }
         let window = (context.sessionView as? UIView)?.window
-        guard filePreviews.allSatisfy(\.isClosed), let window, let top = FilePreview.top(of: window) else {
+        filePreviews.forEach { $0.finish() }
+        let isShowingOne = filePreviews.contains(where: \.isShowing)
+        guard !isShowingOne, let window, let top = FilePreview.top(of: window), top.presentedViewController == nil else {
             return reply.fail("Inbox can’t show this file now. Try again.")
         }
         do {
@@ -32,7 +34,7 @@ final class InboxModule: ExactModule {
             preview.closed = { reply.send(["ok": true]) }
             preview.deleted = { [weak self, weak preview] in self?.filePreviews.removeAll { $0 === preview } }
             filePreviews.append(preview)
-            preview.present(from: top)
+            try preview.present(from: top)
         } catch {
             reply.fail((error as? ExactNativeRefusal)?.description ?? "The file could not be opened.")
         }

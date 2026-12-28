@@ -5,7 +5,7 @@ type Work = Result<'prepareLocal'>
 type Effect = Work['effects'][number]
 
 const DOWNLOAD_NAME = 'preview.download'
-export const DOWNLOAD_PATH = `app:/tmp/${DOWNLOAD_NAME}`
+const DOWNLOAD_PATH = `app:/tmp/${DOWNLOAD_NAME}`
 /** The kinds of file iOS's own viewer shows. The app saves one on the device first. */
 const VIEWER_KINDS = ['pdf', 'picture']
 const ADDRESSES: Record<string, RegExp> = {
