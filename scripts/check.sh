@@ -23,7 +23,8 @@
 # the built Herdr mod in the app's own runtime with `herdr-app check`. Then a short fixed-seed fuzz run of the Herdr
 # look, the omp panel and the shared row stepper, with scripts/fuzz.sh, and the fuzz harness types with tsc. Last, on a
 # branch other than next or
-# main, that the branch's commits change no built bundle, with
+# main, that the branch keeps the fields other programs read, with
+# scripts/check-listed-fields.mjs, and that its commits change no built bundle, with
 # scripts/bundles.sh. Exits 1 if a required check fails or cannot run, and with the guard's status when the computer
 # refuses a full run.
 #
@@ -288,15 +289,17 @@ if command -v bun >/dev/null 2>&1 && [ -d "$DIR/omp/node_modules" ] && [ -d "$DI
     check "fuzz" "$DIR/scripts/fuzz.sh" --seed 1 --runs 12 --shrinks 0
 fi
 
-# A pull request carries source only, and a bot commits the rebuilt bundles to next after it merges.
+# A pull request keeps the fields docs/for-other-tools.md lists. It carries source only, and a bot commits the rebuilt
+# bundles to next after it merges.
 branch=$(git -C "$DIR" symbolic-ref -q --short HEAD || true)
 case $branch in
-'' | next | main) echo "  - source only: skipped, HEAD is ${branch:-detached}" ;;
+'' | next | main) echo "  - listed fields, source only: skipped, HEAD is ${branch:-detached}" ;;
 *)
     if git -C "$DIR" rev-parse -q --verify origin/next >/dev/null; then
+        check "listed fields" node "$DIR/scripts/check-listed-fields.mjs" origin/next
         check "source only" "$DIR/scripts/bundles.sh" source-only origin/next
     else
-        echo "  x source only: not checked. Fetch next first: git fetch origin next"
+        echo "  x listed fields, source only: not checked. Fetch next first: git fetch origin next"
         status=1
     fi
     ;;

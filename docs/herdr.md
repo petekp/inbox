@@ -92,7 +92,8 @@ counts only while its terminal is live and runs an agent with the inbox.
 So an agent you start from the terminal of an agent that runs the inbox
 becomes its delegate.
 
-The inbox does not set these labels.
+The inbox does not set these labels. [What other tools may read](for-other-tools.md)
+lists the ones it sets, for a program that reads them.
 [petekp/coordinator](https://github.com/petekp/coordinator) sets them. Its
 `/coordinator` skill starts delegates, and `/meta-coordinator` starts
 coordinators under a supervisor. To set them by hand, run
