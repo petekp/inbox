@@ -86,6 +86,17 @@ members App
     after(1, abandonReveal)
   action abandonReveal
     revealId = ""
+  // An answer moves under the pointer while the list scrolls to its row, so the answers wait for the scroll's end.
+  state isRevealGliding = false
+  task revealScrolled when isRevealGliding
+    after(100, endRevealGlide, wait=scrollend, max=1000)
+  action endRevealGlide
+    isRevealGliding = false
+  // The person's own scroll says what they want to see, so no reveal that still waits runs after it.
+  action dropReveal
+    if revealId != "" or isReplyUnseen
+      revealId = ""
+      isReplyUnseen = false
   // A row's place reads right only once the rows above it have stopped moving.
   action revealOpened(tab: string, id: string)
     revealId = id
@@ -99,7 +110,10 @@ members App
       let clear = frame(`clear-${top(nav).id}`)
       let shown = min(list.y + list.height, clear.y + clear.height) - max(list.y, clear.y)
       let isTaller = frame(target).height > shown - scrollFadeTop() - scrollFadeBottom()
-      if isTaller and revealAt > 0
+      isRevealGliding = revealAt > 0
+      if isReplyFocused
+        showReplyButtons()
+      else if isTaller and revealAt > 0
         scrollIntoView(target, block="start", behavior="smooth")
       else if isTaller
         scrollIntoView(target, block="start")

@@ -113,17 +113,21 @@ members App
     after(1, showReplyButtons)
   action showReplyButtons
     scrollIntoView(replyField.replaceAll("reply-", "reply-pane-"), block="nearest")
-  // The browser scrolls to the text field alone, and before the row has made room for it.
-  derive isWebReplyFocused = page.navigationType != "" and isReplyFocused
-  task replyAtRest when isWebReplyFocused key=replyField
+  // The browser scrolls to a field it opens before the row has made room for it, and to the field alone.
+  state isReplyUnseen = false
+  derive isReplyLow = page.navigationType != "" and isReplyFocused and isReplyUnseen
+  task replyAtRest when isReplyLow key=replyField
     after(320, glideToReplyButtons)
   action glideToReplyButtons
+    isReplyUnseen = false
+    isRevealGliding = not drawsAtRest
     if drawsAtRest
       showReplyButtons()
-    else if isWebReplyFocused
+    else
       scrollIntoView(replyField.replaceAll("reply-", "reply-pane-"), block="nearest", behavior="smooth")
   action placeCaretAtEnd
     isReplyJustOpened = false
+    isReplyUnseen = true
     setSelectionRange(replyField, draft.length, draft.length)
   state hasRepliesFailed = false
   state isReplyAsked = false
