@@ -27,6 +27,8 @@ export type StrokeFades = {
   below: (depth: number) => Fade
   arm: (depth: number) => Fade
   none: Fade
+  /** A part the block lacks: hidden, so that once the block gains it, it comes in with the block it joins. */
+  lacked: Fade
 }
 
 /**
@@ -78,7 +80,7 @@ export const strokeMovesOf = (blocks: Block[], motion: ReadonlyMap<string, RowMo
 /**
  * Who each block's strokes fade with, so a connector shows only while both things it joins show. Up and down, a column
  * joins the nearest block that stays or where it ends. It runs past a row that stays nested beside it, a block that has
- * left, and a block that enters or leaves while the column runs on below it, as the path runs past a subject's mark. A
+ * left, and a block that enters or leaves while the column runs on below it, as a column runs past a subject's mark. A
  * column from a block whose box takes room, open or shutting as the block leaves, runs past a block whose box is shut,
  * as one that waits to enter while another holds its space, since that block takes no room, and ends there only when
  * no open block carries the column past it. A column
@@ -229,7 +231,7 @@ export function strokeFadesOf(
           return isLost || up?.isCut || down?.isCut ? fadesOut(fade) : fade
         }
 
-      return { own, above: sideOf(-1), below: sideOf(1), none }
+      return { own, above: sideOf(-1), below: sideOf(1), none, lacked: hidden }
     }
     const endOf = (depth: number, by: 1 | -1) => {
       const { stays, first, end } = reach(i, depth, by)
@@ -246,7 +248,7 @@ export function strokeFadesOf(
     const kept = (by: 1 | -1) => (depth: number) =>
       reach(i, depth, by).isOnlyLeft ? hidden : isCut(depth, by) ? fadesOut(side(by)(depth)) : side(by)(depth)
 
-    return { own, above: kept(-1), below: kept(1), none }
+    return { own, above: kept(-1), below: kept(1), none, lacked: hidden }
   })
 
   const columnFades = base.map((fadesHere, i) => {
@@ -307,6 +309,6 @@ export function feedsOf(blocks: Block[], moves: StrokeMove[]): Column[][] {
     const depth = depthOf(b)
     const own = new Set(runsOn(b).map(c => c.depth))
 
-    return runsIn(below).filter(c => c.depth === depth && !c.isDashed && !own.has(c.depth))
+    return runsIn(below).filter(c => c.depth === depth && !own.has(c.depth))
   })
 }

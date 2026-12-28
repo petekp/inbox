@@ -86,6 +86,15 @@ export async function sessionPid(
   return running.length === 1 && only !== undefined ? only : null
 }
 
+/** Whether a session file says that process `pid` is a Claude Code process, whatever conversation it runs. */
+export async function hasSessionFile(f: Pick<SessionsFolder, 'configFolder' | 'read'>, pid: number): Promise<boolean> {
+  const config = await f.configFolder()
+  if (!config) return false
+  const file = await f.read(`${config}/sessions/${pid}.json`).then(sessionFileOf, () => null)
+
+  return file?.pid === pid
+}
+
 /** The pids among `pids` whose process runs, by one `ps`. Null when `ps` cannot run. */
 export async function livePids(f: Pick<SessionsFolder, 'run'>, pids: number[]): Promise<ReadonlySet<number> | null> {
   try {

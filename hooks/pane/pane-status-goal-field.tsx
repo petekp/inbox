@@ -40,7 +40,7 @@ export function paneGoalField(
     sendTyped,
     sendDraft,
   }: Pick<PaneHandlers, 'editDraft' | 'closeField' | 'sendTyped' | 'sendDraft'>,
-  muted: (key: string, text: string) => Drawn,
+  paragraph: (key: string, text: string) => Drawn,
 ) {
   /** Closes the field and keeps its draft. */
   const cancel: KeyAction = {
@@ -103,7 +103,7 @@ export function paneGoalField(
               { desktopPt: fieldPt(inset), textColumns: textColumns(inset), fieldColumns: fieldColumns(inset) },
             ),
           ),
-          ...(paneState.fieldWithoutKeys === GOAL_KEYS_ID ? [muted('goal-field-click', ROW_COPY.clickField)] : []),
+          ...(paneState.fieldWithoutKeys === GOAL_KEYS_ID ? [paragraph('goal-field-click', ROW_COPY.clickField)] : []),
         ]
 
   return { field }

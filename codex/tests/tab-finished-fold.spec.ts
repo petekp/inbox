@@ -1,22 +1,24 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { demoOverview, finished, foldButton, goalOf, HOUR, openStatus, setOverview } from './status-tab-fixture'
+import { viewOf } from '../src/core'
+import { demoOverview, foldButton, openStatus, setOverview } from './status-tab-fixture'
 import { inTab } from './tab-harness'
 
 const reported = (id: string) => document.querySelector(`[data-work~="${id}"]`) !== null
 
-test('under a goal, the tab reports each open milestone as on screen, and none of the finished work its shut fold counts', async context => {
+test('the tab reports each step left as on screen, and a finished one only while its fold is open', async context => {
   await inTab(async ({ state, settle, after }) => {
     const now = Date.now()
-    const overview = demoOverview(now)
-    const piece = finished('s21', 'Piece', now - HOUR)
-    setOverview(state, { ...overview, lastLookAt: now - 60 * HOUR, subjects: [...overview.subjects, piece] })
+    setOverview(state, demoOverview(now))
     await openStatus({}, settle, after)
-    const milestoneIds = goalOf(state).milestones.map(m => m.id)
+    const page = viewOf(state, now).steps
+    const left = page.steps.map(s => s.id)
+    const done = page.done?.rows.map(r => r.id) ?? []
 
-    assert.ok(milestoneIds.length > 0)
-    assert.deepEqual(milestoneIds.filter(reported), milestoneIds)
-    assert.match(foldButton('done')?.textContent ?? '', /^5 done/)
-    assert.deepEqual(['s21', 'm1', 'm4'].filter(reported), [])
+    assert.ok(left.length > 0 && done.length > 0)
+    assert.deepEqual([...left, ...done].filter(reported), left)
+    foldButton('done')?.click()
+    await settle()
+    assert.deepEqual([...left, ...done].filter(reported), [...left, ...done])
   }, context)
 })

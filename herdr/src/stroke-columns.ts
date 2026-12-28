@@ -1,30 +1,17 @@
 import type { Block } from './blocks'
-import type { PathLine } from '../../core/view/status-path'
 
-/** A column a stroke takes at `depth`, dashed where it is the path's line into the milestone that reads next. */
-export type Column = { depth: number; isDashed: boolean }
+/** A column a stroke takes at `depth`. */
+export type Column = { depth: number }
 
-export const pathColumn = (line: PathLine): Column[] =>
-  line === null ? [] : [{ depth: 0, isDashed: line === 'to-next' }]
-
-/**
- * The path's line a block's strokes run on, and the depths of the nesting columns they run on, from above it (`by` -1)
- * or to below it (`by` 1).
- */
-function sideOf(b: Block, by: 1 | -1): { line: PathLine; depths: number[] } {
-  const path = 'path' in b ? b.path : undefined
+/** The depths of the nesting columns a block's strokes run on, from above it (`by` -1) or to below it (`by` 1). */
+function depthsOn(b: Block, by: 1 | -1): number[] {
   const tree = 'tree' in b ? (b.tree ?? []) : []
-  const line = path === undefined ? null : path.is === 'work' ? path.line : by === 1 ? path.below : path.above
   const isRun = (is: string) => is === 'past' || is === 'mid' || (by === 1 ? is === 'down' : is === 'last')
 
-  return { line, depths: tree.filter(s => isRun(s.is)).map(s => s.depth) }
+  return tree.filter(s => isRun(s.is)).map(s => s.depth)
 }
 
-const columnsOf = (b: Block, by: 1 | -1): Column[] => {
-  const { line, depths } = sideOf(b, by)
-
-  return [...pathColumn(line), ...depths.map(depth => ({ depth, isDashed: false }))]
-}
+const columnsOf = (b: Block, by: 1 | -1): Column[] => depthsOn(b, by).map(depth => ({ depth }))
 
 /** The columns a block's strokes run in on from above it. */
 export const runsIn = (b: Block): Column[] => columnsOf(b, -1)
@@ -40,16 +27,13 @@ export const runsOn = (b: Block): Column[] => columnsOf(b, 1)
 export const stepOf = (b: Block, depth: number): number => ('depth' in b ? b.depth - depth : depth)
 
 /**
- * Whether `b`'s strokes at `depth`, above its first line (`by` -1) or below it (`by` 1), lose a line in `next`, a
- * later form of the block: the path's line, or a nesting column of the same step, which keeps its name.
+ * Whether `b`'s strokes at `depth`, above its first line (`by` -1) or below it (`by` 1), lose a nesting column in
+ * `next`, a later form of the block. A column of the same step keeps its name.
  */
 export function losesAt(b: Block, next: Block, depth: number, by: 1 | -1): boolean {
-  const was = sideOf(b, by)
-  const now = sideOf(next, by)
-  const isPathLost = depth === 0 && was.line !== null && now.line === null
-  const steps = new Set(now.depths.map(d => stepOf(next, d)))
+  const steps = new Set(depthsOn(next, by).map(d => stepOf(next, d)))
 
-  return isPathLost || was.depths.some(d => d === depth && !steps.has(stepOf(b, d)))
+  return depthsOn(b, by).some(d => d === depth && !steps.has(stepOf(b, d)))
 }
 
 export const depthOf = (b: Block): number => ('depth' in b ? b.depth : 0)
@@ -57,9 +41,8 @@ export const depthOf = (b: Block): number => ('depth' in b ? b.depth : 0)
 /** Whether a block's own mark or arm meets the column at `depth`, so the column ends or branches there. */
 export function meetsAt(b: Block, depth: number): boolean {
   const tree = 'tree' in b ? (b.tree ?? []) : []
-  const isMilestone = 'path' in b && b.path?.is === 'milestone'
 
-  return (isMilestone && depth === 0) || tree.some(s => s.depth === depth && s.is !== 'past')
+  return tree.some(s => s.depth === depth && s.is !== 'past')
 }
 
 /** For each index, the nearest index above it and below it where `is` holds, in one pass each way. */

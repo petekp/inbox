@@ -115,7 +115,6 @@ export const OMP: Client = {
       kind: 'different',
       reason: 'omp draws the segments as lines of text, as the terminal does, and changes them in one draw.',
     },
-    'status-named-fold': { kind: 'full' },
     'status-faint-text': {
       kind: 'different',
       reason:
@@ -126,7 +125,8 @@ export const OMP: Client = {
       reason:
         "omp draws muted text with the terminal's dim attribute, and a terminal has no attribute between dim and plain. So supporting text there is dim, as muted text is.",
     },
-    'status-parent-fold': { kind: 'full' },
+    'status-away-note': { kind: 'full' },
+    'status-lost-turn': { kind: 'full' },
     'seen-on-screen': { kind: 'full' },
     'status-idle-age': { kind: 'full' },
     'question-back-stays-open': { kind: 'full' },

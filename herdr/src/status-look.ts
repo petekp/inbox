@@ -3,9 +3,8 @@ import { PANEL_LABEL } from '../../core/remote/herdr-labels'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { LOOK_MIN_MS } from '../../core/domain/status-children'
 import type { ReportedLook } from '../../core/domain/status-children'
-import { everyStatusRow } from '../../core/view/status-folds'
-import { seenMilestoneIds, seenWorkIds } from '../../core/view/status-page'
-import type { StatusPage } from '../../core/view/status-page'
+import type { StepsPage } from '../../core/view/steps-left'
+import { seenByLine } from '../../core/view/steps-rows'
 import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import type { SessionView } from '../../core/view/session-view'
 import type { Block } from './blocks'
@@ -97,11 +96,10 @@ type StatusPlaced = { rows: { top: number; work: string[] }[]; height: number; r
 export function statusPlaced(
   blocks: Block[],
   heightOf: (id: string) => number | undefined,
-  page: StatusPage,
+  page: StepsPage,
   room: number,
 ): StatusPlaced | null {
-  const milestones = (page.goal?.milestones ?? []).map(m => [m.id, seenMilestoneIds(m)] as const)
-  const work = new Map([...everyStatusRow(page).map(r => [r.id, seenWorkIds(r)] as const), ...milestones])
+  const work = seenByLine(page)
   const rows: StatusPlaced['rows'] = []
   let y = 0
   for (const { block, above } of spacesOf(blocks, () => false)) {
@@ -161,7 +159,7 @@ export function statusDrawn(
   room: number | null,
 ): StatusDrawn | null {
   if (entry === null || read === null) return null
-  const placed = room === null ? null : statusPlaced(blocks, k => heights.get(k), view.statusPage, room)
+  const placed = room === null ? null : statusPlaced(blocks, k => heights.get(k), view.steps, room)
 
   const { sessionId, place } = entry
   const { terminal, writtenAt } = read.envelope

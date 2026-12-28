@@ -83,14 +83,12 @@ export function buildGoalWithRows(args: {
         m,
         subjectRows,
         [...ownLinks([...subjectRows, ...restRows]), ...restRows],
-        rest.open.length + rest.foldedOpen.length,
         o?.subjects.filter(x => x.into === null && isOther(x) && o.serves[x.id] === m.id),
       )
     }
     const drawn = workRows(work)
     const rows = [...m.rows, ...ownLinks(drawn), ...loose, ...drawn]
-    const workCount = work.open.length + work.foldedOpen.length + loose.length
-    return { ...m, rows, foldCount: rows.length === 0 ? 0 : workCount }
+    return { ...m, rows }
   }
   const milestones = openMilestones.map(withRows)
   const isAllSeen = g.isMet && !hasUnseenWork && g.milestones.every(isSeen)

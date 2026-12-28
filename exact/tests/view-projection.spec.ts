@@ -2,14 +2,9 @@ import { describe, expect, expectTypeOf, test } from 'bun:test'
 import { closeItem } from '../../core/domain/ledger-close'
 import { REMOTE_ACTIONS, remoteRowDigest } from '../../core/remote/remote-commands'
 import { feedbackTone } from '../../core/view/feedback'
-import { HEAD_GAP_PT, LIST_GAP_PT, SECTION_GAP_PT } from '../../core/view/layout'
 import { rowMark } from '../../core/view/rows'
 import { sessionView } from '../../core/view/session-view'
-import { milestoneRowPads, statusRowPads } from '../../core/view/status-gaps'
-import { textLevelOf } from '../../core/view/status-page-parts'
-import { workJoints } from '../../core/view/status-path'
 import { NO_HOLDS } from '../../core/view/timing'
-import { toneColors } from '../../core/view/tones'
 import type { Result } from '../app.contract'
 import { VIEW_SCHEMA } from '../wire-schema'
 import { clientSnapshot } from '../bridge/client-schema'
@@ -22,7 +17,6 @@ import { projectStatus } from '../bridge/status-view'
 import { isSnapshot } from '../client-view'
 import { fixtureSession } from '../tools/fixture-state'
 import type { Session } from '../../types'
-import { after, page } from '../../tests/status-helpers'
 
 const binding = {
   source: 'demo' as const,
@@ -139,96 +133,30 @@ describe('schema=5 view projections', () => {
     expect(qTree.shownActions.find(b => b.label === 'Dismiss')?.emphasis).toBe('quiet')
   })
 
-  test('projectStatus lists the Now line before the goal it replaced', () => {
-    const now = 1_700_000_000_000
-    const { statusPage } = sessionView(fixtureSession(now), now, 60_000)
-    if (!statusPage.goal) throw new Error('the fixture session has no goal')
-    const replaced = {
-      ...statusPage,
-      goal: { ...statusPage.goal, now: 'Now: Explaining errors', was: 'Import ready to demo' },
-    }
-
-    const { statusNotes } = projectStatus(replaced)
-    expect(statusNotes.map(n => n.text)).toEqual([
-      'Now: Explaining errors',
-      expect.stringContaining('Import ready to demo'),
-    ])
-    expect(statusNotes.map(n => n.kind)).toEqual(['now', 'was'])
-  })
-
-  test('projectStatus populates goal fields, pads, workJoints, fold state, and collapse transitions', () => {
+  test('projectStatus draws the goal, whether it is met, and View on each row under a step', () => {
     const now = 1_700_000_000_000
     const state = fixtureSession(now)
-    const view = sessionView(state, now, 60_000)
-
-    const open = projectStatus(view.statusPage, { folds: [], collapsed: [] })
-    expect(open.statusHasGoal).toBe(true)
-    expect(open.statusIsMet).toBe(false)
-    expect(open.statusMark).toBe('')
-    expect(open.statusHeadingActions.length).toBeGreaterThan(0)
+    const open = projectStatus(sessionView(state, now, 60_000))
+    expect(open).toMatchObject({ statusHasGoal: true, statusIsMet: false, statusMark: '' })
     expect(open.statusActions).toEqual(open.statusHeadingActions)
-    expect(open.statusHeadingActions.every(a => ['primary', 'normal', 'quiet'].includes(a.emphasis))).toBe(true)
+    expect(open.statusHeadingActions.map(a => a.label)).toEqual(['Edit', 'Remove'])
     const viewedBy = (id: string) =>
       open.statusRows.find(r => r.id === id)?.actions.map(a => ({ action: a.action, tab: a.tab, target: a.target }))
-    expect(viewedBy('s1-pr:acme/visor#31')).toEqual([{ action: 'show-row', tab: 'prs', target: 'pr:acme/visor#31' }])
-    expect(viewedBy('s2-ask')).toEqual([{ action: 'show-row', tab: 'asks', target: 'i17' }])
+    expect(viewedBy('m2-pr:acme/visor#31')).toEqual([{ action: 'show-row', tab: 'prs', target: 'pr:acme/visor#31' }])
+    expect(viewedBy('m3-i11')).toEqual([{ action: 'show-row', tab: 'asks', target: 'i11' }])
 
     const metState = structuredClone(state)
-    metState.ledger.overview!.goal!.metAt = now - 1_000
-    const metView = sessionView(metState, now, 60_000)
-    const met = projectStatus(metView.statusPage, { folds: [], collapsed: [] })
-    expect(met.statusHasGoal).toBe(true)
-    expect(met.statusIsMet).toBe(true)
-    expect(met.statusMark).toBe(metView.statusPage.goal!.mark!.mark)
-    expect(met.statusMarkColor).toContain(toneColors(metView.statusPage.goal!.mark!.tone!).dark)
-    expect(met.statusActions).toEqual(met.statusHeadingActions)
+    const metGoal = metState.ledger.overview?.goal
+    if (!metGoal) throw new Error('the fixture session has no goal')
+    metGoal.metAt = now - 1_000
+    const met = projectStatus(sessionView(metState, now, 60_000))
+    expect(met).toMatchObject({ statusHasGoal: true, statusIsMet: true, statusMark: '✓' })
 
     const noGoalState = structuredClone(state)
-    noGoalState.ledger.overview!.goal = null
-    const noGoalView = sessionView(noGoalState, now, 60_000)
-    const noGoal = projectStatus(noGoalView.statusPage, { folds: [], collapsed: [] })
+    if (noGoalState.ledger.overview) noGoalState.ledger.overview.goal = null
+    const noGoal = projectStatus(sessionView(noGoalState, now, 60_000))
     expect(noGoal.statusHasGoal).toBe(false)
-    const headPart = noGoal.statusRows.find(r => r.kind === 'part' && r.isPartTitle)
-    expect(headPart).toBeDefined()
-    expect(headPart!.padTop).toBe(0)
-    expect(headPart!.padBottom).toBeLessThanOrEqual(HEAD_GAP_PT)
-    expect(headPart!.spaceAbove).toBe(0)
-
-    const doneFold = open.statusRows.find(r => r.id === 'finished-work')!
-    expect(doneFold.title).toMatch(/^\d+ done$/)
-    expect(doneFold.spaceAbove).toBeGreaterThanOrEqual(0)
-    expect(doneFold.spaceAbove).toBeLessThanOrEqual(SECTION_GAP_PT)
-
-    const parent = open.statusRows.find(r => r.kind === 'subject' && r.hasChildren)!
-    const sourceParent = [
-      ...view.statusPage.rows,
-      ...(view.statusPage.goal?.milestones.flatMap(m => m.rows) ?? []),
-    ].find(r => r.kind === 'subject' && r.id === parent.id)!
-    expect(parent.foldCount).toBeGreaterThan(0)
-    expect(parent.foldOpen).toBe(true)
-    expect(parent.level).toBe(textLevelOf(sourceParent as never))
-
-    const m2 = open.statusRows.find(r => r.kind === 'milestone' && r.id === 'm2')!
-    expect(m2.pathLine).not.toBe('')
-    expect(m2.isMutedName).toBe(false)
-    expect(m2.seen).toContain(m2.id)
-    const openMilestone = view.statusPage.goal!.milestones.find(m => m.id === 'm2')!
-    const expectedJoints = workJoints(openMilestone.rows, openMilestone.line)
-    const m2Child = open.statusRows.find(r => r.kind === 'subject' && r.id === 's1')!
-    const mPads = milestoneRowPads(openMilestone, openMilestone.rows)
-    expect(m2Child.padTop).toBe(mPads[0]?.above ?? LIST_GAP_PT / 2)
-    expect(m2Child.jointArm).toBe(expectedJoints[0]?.arm ?? '')
-    expect(m2Child.jointBeside).toBe(expectedJoints[0]?.beside ?? '')
-
-    const partList = view.statusPage.rows
-    const listPads = statusRowPads(partList)
-    expect(listPads.length).toBe(partList.length)
-
-    const collapsed = projectStatus(view.statusPage, { folds: [], collapsed: [parent.id] })
-    const collapsedParent = collapsed.statusRows.find(r => r.id === parent.id)!
-    expect(collapsedParent.hasChildren).toBe(false)
-    expect(collapsedParent.foldOpen).toBe(false)
-    expect(collapsedParent.foldCount).toBe(parent.foldCount)
+    expect(noGoal.statusRows[0]).toMatchObject({ kind: 'part', title: 'Needs you' })
   })
 
   test('projectPrs sets number, isFirstBlock, and control emphasis/out including settled Undo', async () => {
@@ -372,17 +300,4 @@ test('row and Resume versions hash the session as its host published it, not as 
   const { versions } = await projectFrom(state, published, now)
   expect(versions.get('session')).toBe(await remoteRowDigest(published, 'session'))
   expect(versions.get(rowId)).toBe(await remoteRowDigest(published, rowId))
-})
-
-test('projectStatus reports the subjects a named line stands for as seen, and draws no finished work already seen', () => {
-  const names = ['CSV import', 'Dark mode', 'Demo script', 'Export', 'Login']
-  const started = after(null, names.map(n => `NEW: working | ${n} | under way`).join('\n'), 10)
-  const done = after(started, 'DONE: s1 | shipped\nDONE: s2 | shipped\nDONE: s3 | shipped\nDONE: s4 | shipped', 30)
-  const seenIn = (lastLookAt: number) =>
-    projectStatus(page({ ...done, lastLookAt }, 50)).statusRows.flatMap(r => (r.kind === 'fold' ? [r.seen] : []))
-
-  expect(seenIn(20).map(ids => ids.length)).toEqual([2])
-  expect(seenIn(40)).toEqual([])
-  const drawn = projectStatus(page({ ...done, lastLookAt: 40 }, 50)).statusRows
-  expect(drawn.filter(r => names.includes(r.title)).map(r => r.title)).toEqual(['Login'])
 })

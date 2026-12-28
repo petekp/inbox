@@ -3,7 +3,8 @@ import type { ClientElements, ClientModule } from 'claude-code'
 import type { FillBox, OverCopy } from './client-copy'
 
 export type FoldProps = {
-  markCells: number
+  /** Cells from the line's content edge to its label. */
+  textAt: number
   label: string
   isUnfolded: boolean
   /** The fold's chevron, from `foldGlyph`. */
@@ -25,9 +26,6 @@ export type FoldProps = {
 
 /** A no-break space, so a chevron never wraps onto a line of its own. */
 const NO_BREAK = '\u00a0'
-
-/** A Status line's frame keeps its mark a cell clear of the text. */
-const markColumnCells = (props: FoldProps) => props.markCells + 1
 
 /** `isDown`: the left button went down here and has not come up. `isAll`: Option was held as it went down. */
 type State = { hover: boolean; isDown: boolean; isAll: boolean }
@@ -58,7 +56,7 @@ export function foldTree(
     paddingBottom: props.padBelow * padScale,
     ...(props.colors.rest ? { backgroundColor: props.colors.rest } : {}),
     children: [
-      Box({ width: markColumnCells(props), flexShrink: 0, children: [] }),
+      Box({ width: props.textAt, flexShrink: 0, children: [] }),
       Box({
         ...fill,
         marginLeft: -props.pad,
@@ -88,7 +86,7 @@ const Fold: ClientModule<FoldProps & OverCopy, State> = (props, surface) => {
     // While a button is held, moves arrive past the region's edges too. `surface.rows` rounds the
     // padded height down, so the padding is added back. A pointer position is a whole cell, so the pill takes every cell
     // it overlaps.
-    const pillLeft = props.frameInsetCells + markColumnCells(props) - props.pad
+    const pillLeft = props.frameInsetCells + props.textAt - props.pad
     const pillRight = Math.min(pillLeft + props.labelCells + 2 * props.pad, surface.columns - props.frameInsetCells)
     const inside = e.x + 1 > pillLeft && e.x < pillRight && e.y >= 0 && e.y < surface.rows + props.padY + props.padBelow
     const was = { isDown: surface.state?.isDown ?? false, isAll: surface.state?.isAll ?? false }

@@ -44,15 +44,10 @@ const targets = (over: Partial<LinkTargets> = {}): LinkTargets => ({
   ...over,
 })
 
-function pageOf(
-  overview: SessionStatus,
-  over: Partial<LinkTargets> = {},
-  collapsed: string[] = [],
-  items: Item[] = [],
-) {
+function pageOf(overview: SessionStatus, over: Partial<LinkTargets> = {}, items: Item[] = []) {
   const s = demoSession(NOW, 'Claude')
 
-  return statusPage({ ledger: { overview, items }, presence: s.presence }, NOW, undefined, collapsed, targets(over))
+  return statusPage({ ledger: { overview, items }, presence: s.presence }, NOW, undefined, targets(over))
 }
 
 const linksIn = (rows: readonly StatusRow[]) =>
@@ -211,7 +206,7 @@ describe('a draft PR', () => {
 
   test('has its line under work an open ask holds up, and loses it once the ask closes', () => {
     const held = { ...linked('working'), askSubjects: { i1: ['s1'] } }
-    expect(linksIn(pageOf(held, draft, [], [askItem('i1')]).rows)).toEqual([PR_LINK])
+    expect(linksIn(pageOf(held, draft, [askItem('i1')]).rows)).toEqual([PR_LINK])
     expect(linksIn(pageOf(held, draft).rows)).toEqual([])
   })
 

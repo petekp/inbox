@@ -128,9 +128,6 @@ const isSettled = (row: { mark: string }) => row.mark === SUBJECT_MARKS.done.mar
 /** The level of the line under a Status row's name: faint once the row is done, else muted. */
 export const textLevelOf = (row: { mark: string }): TextLevel => (isSettled(row) ? 'faint' : 'muted')
 
-/** The level of a Status parent's fold chevron and count: faint once the row is done, as its name is, else muted. */
-export const foldLevelOf = (row: { mark: string }): TextLevel => (isSettled(row) ? 'faint' : 'muted')
-
 /** The level of a Prev line, which says what a row or the goal was before it changed: faint under every row. */
 export const WAS_LEVEL: TextLevel = 'faint'
 
@@ -139,7 +136,7 @@ export const nameLevelOf = (row: { mark: string }, otherwise: NameLevel): NameLe
   isSettled(row) ? 'faint' : otherwise
 
 /** Whether two names read the same, so a row under another need not say its name again. */
-export const isSameName = (a: string, b: string): boolean => comparableName(a) === comparableName(b)
+const isSameName = (a: string, b: string): boolean => comparableName(a) === comparableName(b)
 
 /** `text`, or `null` when it only repeats the row's `name`, as `comparableName` compares them. */
 export const textBeyondName = (name: string, text: string | null | undefined): string | null =>
@@ -163,7 +160,7 @@ export function isNamedLikeSubject(x: Subject, under: readonly Child[]): boolean
  * child. A blocked child's ◆ replaces it, since the delegate waits on the person's answer or approval. Such a row has no
  * stall word.
  */
-export function carriedByChild(
+function carriedByChild(
   c: Child,
   isHeld: boolean,
 ): Pick<StatusRow & { kind: 'subject' }, 'mark' | 'tone' | 'isRunning'> | null {
@@ -230,7 +227,10 @@ export type StatusAskRow = {
   mark: string
   tone: 'needsYou' | 'tasks'
   text: string
-  ask: { id: string; kind: Item['kind'] }
+  /** The row on Asks that its button opens. Its kind is 'other' for a stopped turn or an open dialog of a session a coordinator runs. */
+  ask: { id: string; kind: Item['kind'] | 'other' }
+  /** The session it is in, on the page of the coordinator that runs that session. */
+  from?: string
   branch: StatusBranch | null
 }
 
@@ -307,9 +307,8 @@ export function partRows(shown: Subject[], c: ListContext, depth: number): Statu
       merged: c.isNew(x) ? x.merged : null,
       was: c.isNew(x) ? x.was : null,
       hasChildren,
-      foldCount: lone === null ? under.length : 0,
       standsFor: lone?.id ?? null,
-      ask: asks[0]?.ask ?? null,
+      ask: asks.length > 0 ? c.askSettingMarkOf(x) : null,
     })
     rows.push(...asks, ...links)
     if (lone === null)
@@ -317,8 +316,7 @@ export function partRows(shown: Subject[], c: ListContext, depth: number): Statu
         ...shownUnder.map((ch, n) => childRow(ch, n === shownUnder.length - 1 && !isMore ? 'last' : 'mid', depth + 1)),
       )
     const hidden = under.slice(CHILD_ROWS)
-    const live = hidden.filter(ch => ch.delegateState !== 'finished')
-    const isEveryHiddenRunning = live.length === hidden.length
+    const isEveryHiddenRunning = hidden.every(ch => ch.delegateState !== 'finished')
     if (isMore)
       rows.push({
         kind: 'more',
@@ -326,8 +324,6 @@ export function partRows(shown: Subject[], c: ListContext, depth: number): Statu
         depth: depth + 1,
         text: `+ ${hidden.length} more${isEveryHiddenRunning ? ' running' : ''}`,
         branch: 'last',
-        live: live.map((ch, n) => childRow(ch, n === hidden.length - 1 ? 'last' : 'mid', depth + 1)),
-        finishedCount: hidden.length - live.length,
       })
   }
 

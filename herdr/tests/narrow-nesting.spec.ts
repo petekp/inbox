@@ -1,23 +1,14 @@
 import './gpui-stand-in'
 import { expect, test } from 'bun:test'
-import { EDGE_PT, MIN_STEP_PT, MIN_TEXT_COLUMN_PT, STATUS_DEEPEST_DEPTH } from '../../core/view/layout'
+import { MIN_STEP_PT, STATUS_DEEPEST_DEPTH } from '../../core/view/layout'
 import { demoSession } from '../../core/view/demo'
 import { sessionView } from '../../core/view/session-view'
-import { shownTabs } from '../../core/view/tabs'
 import { SETTLED_MS } from '../../core/view/timing'
 import { AGENT, NOW, demoScreen, uiOn } from './fixtures'
-import { showsMetGoal } from '../src/screen'
-import { HERDR_LOOK } from '../src/controller'
-import { freshUi } from '../../core/view/ui-controller-types'
-import { herdrEnvelope } from '../../core/remote/herdr-envelope'
-import { readSession } from '../../core/remote/herdr-read'
-import { EDGE, FILL_INSET, MARK_W, TEXT_X, paneFit } from '../src/paint-theme'
+import { EDGE, FILL_INSET, MARK_W, TEXT_X } from '../src/paint-theme'
 
 const { layoutAtRest } = await import('./frames')
 const { tabBlocks } = await import('../src/draw')
-const { fittedScreen } = await import('../src/fetched')
-const { ReflowHold } = await import('../src/reflow-hold')
-const { PressQueue } = await import('../src/press-queue')
 
 const NARROW_PANE = 140
 const WIDE_PANE = 360
@@ -39,7 +30,7 @@ test('a Status line at the deepest nesting steps in less in a narrow pane, so it
   expect(deepStatusLineAt(NARROW_PANE)).toBe(STATUS_DEEPEST_DEPTH * MIN_STEP_PT)
 })
 
-const NESTED_ASK = 's3-ask'
+const NESTED_ASK = 'm3-d11'
 
 function nestedAskButtonsAt(paneWidth: number): number {
   const blocks = tabBlocks(demoScreen(), uiOn('overview'))
@@ -73,44 +64,6 @@ test("an ask in a session tree steps in as far as the tree's arm, at every pane 
   expect(treeAskMarkAt(NARROW_PANE)).toBe(MIN_STEP_PT)
 })
 
-const MET_GOAL_PANE = 184
-
-test("in a narrow pane, a met goal's milestones step in less, so their deepest row keeps a text column", () => {
-  const stepOf = (isGoalMet: boolean) => paneFit({ paneWidth: MET_GOAL_PANE, listHeight: null }, 1, isGoalMet).step
-  const deepestText = (step: number, inset: number) =>
-    MET_GOAL_PANE - 2 * EDGE_PT - MARK_W - inset - STATUS_DEEPEST_DEPTH * step
-  expect(deepestText(stepOf(true), MARK_W)).toBe(MIN_TEXT_COLUMN_PT)
-  expect(deepestText(stepOf(false), 0)).toBe(MIN_TEXT_COLUMN_PT)
-})
-
-test('only the Status tab with Help shut counts a met goal in the step, so tree rows on other tabs keep theirs', () => {
-  const s = demoSession(NOW, AGENT)
-  const o = s.ledger.overview
-  if (!o?.goal) throw new Error('the demo has no goal')
-  const met = {
-    ...o,
-    goal: { ...o.goal, metAt: NOW },
-    milestones: o.milestones.map(m => ({ ...m, status: 'done' as const })),
-  }
-  const holds = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
-  const metView = sessionView({ ...s, ledger: { ...s.ledger, overview: met } }, NOW, SETTLED_MS, holds)
-  const metScreen = { is: 'inbox' as const, view: metView }
-  const openScreen = { is: 'inbox' as const, view: demoScreen().view }
-  const shown = (screen: Parameters<typeof showsMetGoal>[0], isHelpShown: boolean) =>
-    shownTabs().map(t => [t.id, showsMetGoal(screen, { tab: t.id, isHelpShown })])
-
-  expect(shown(metScreen, false)).toEqual([
-    ['overview', true],
-    ['needsYou', false],
-    ['findings', false],
-    ['prs', false],
-  ])
-  expect(shown(metScreen, true).every(([, isMet]) => isMet === false)).toBe(true)
-  expect(shown(openScreen, false).every(([, isMet]) => isMet === false)).toBe(true)
-  expect(showsMetGoal({ is: 'message' }, { tab: 'overview', isHelpShown: false })).toBe(false)
-  expect(showsMetGoal(null, { tab: 'overview', isHelpShown: false })).toBe(false)
-})
-
 const SMALLEST_PANE = 144
 
 function metGoalSession() {
@@ -127,65 +80,9 @@ function metGoalSession() {
   return { ...s, ledger: { ...s.ledger, overview: met } }
 }
 
-const QUIET_IO = {
-  now: () => NOW,
-  random: () => 0,
-  write: async () => null,
-  isGone: async () => false,
-  claim: async () => false,
-  wake: async () => {},
-}
-
 const HOLDS = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
 
 const metGoalScreen = () => ({ ...demoScreen(), view: sessionView(metGoalSession(), NOW, SETTLED_MS, HOLDS) })
-
-function fittedAt(paneWidth: number, session = metGoalSession()) {
-  const source = { host: 'claude-code' as const, agent: AGENT, sessionId: 's1', terminal: 't1', writtenAt: NOW }
-  const look = {
-    followed: {
-      is: 'session' as const,
-      terminal: 't1',
-      sessionId: 's1',
-      machine: null,
-      appHome: null,
-      agent: 'Claude',
-    },
-    page: {
-      queue: new PressQueue(QUIET_IO),
-      unreachable: null,
-      machine: null,
-      read: readSession(JSON.stringify(herdrEnvelope(source, session))),
-    },
-    paneWidth,
-    listHeight: null,
-    reflow: new ReflowHold(),
-  }
-  const ui = freshUi(HERDR_LOOK, 'overview')
-  const { screen, fit } = fittedScreen(look, ui, sessionView(session, NOW, SETTLED_MS, HOLDS), NOW, 1)
-  if (screen.is !== 'inbox') throw new Error('the met goal session shows no inbox')
-
-  return { blocks: screen.blocks, fit }
-}
-
-function metGoalLinesAt(paneWidth: number) {
-  const { blocks, fit } = fittedAt(paneWidth)
-  const { placed } = layoutAtRest(blocks, {}, fit.rowTextRoom)
-  const leftOf = (id: string) => {
-    const drawing = [...placed.keys()].find(n => n.id === `drawing ${id}`)
-    const line = [...placed.keys()].find(n => n.id === `indent ${id}`)
-    if (drawing?.style.left === undefined || line?.style.left === undefined) throw new Error(`${id} is not drawn`)
-
-    return drawing.style.left + line.style.left
-  }
-
-  return { milestone: leftOf('m2'), child: leftOf('c1') }
-}
-
-test("in the smallest pane, a met goal's open milestone and the rows under it each step in by the smallest step, so a deep row keeps whole words", () => {
-  expect(metGoalLinesAt(WIDE_PANE)).toEqual({ milestone: MARK_W, child: MARK_W + 2 * MARK_W })
-  expect(metGoalLinesAt(SMALLEST_PANE)).toEqual({ milestone: MIN_STEP_PT, child: MIN_STEP_PT + 2 * MIN_STEP_PT })
-})
 
 function goalButtonBoxesAt(paneWidth: number) {
   const blocks = tabBlocks(metGoalScreen(), uiOn('overview'))

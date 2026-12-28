@@ -12,6 +12,7 @@ import { lookEndedOn, withLook } from '../../core/runtime/session-status'
 import type { ShownRows } from '../../core/domain/status-children'
 import { withHolds } from '../../core/runtime/session-presses'
 import { sessionView } from '../../core/view/session-view'
+import { shownStopOf } from '../../core/view/banners'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import { press, wakeAfterSettle } from '../../core/runtime/host-press'
 import type { PressOutcome } from '../../core/runtime/host-press'
@@ -138,6 +139,7 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
     screen: async (ctx, holds = NO_HOLDS, notes = {}) => {
       const id = sessionIdOf(ctx)
       const s = await readState(dir, id)
+      const openDialog = context.openDialogs.get(id)?.[0]?.kind ?? null
 
       return {
         view: sessionView(
@@ -147,16 +149,16 @@ export function panelCalls(context: HostContext, sessions: SessionCalls, herdrAs
           holds,
           notes,
           false,
-          { ...NO_SYNC_INPUTS, isFetchingPrs: prFetches.isFetching(id) },
+          { ...NO_SYNC_INPUTS, isFetchingPrs: prFetches.isFetching(id), openDialog },
         ),
         ...inboxModelOf(ctx),
         isGhMissing: memory.isGhMissing,
         herdrModFailure: memory.herdrModFailure,
         herdrAsk: memory.herdrAsk,
         isFetchingPrs: prFetches.isFetching(id),
-        stop: s.stop,
+        stop: shownStopOf(s),
         sent: s.sent,
-        openDialog: context.openDialogs.get(id)?.[0]?.kind ?? null,
+        openDialog,
         version,
         isNextBuild: deps.isNextBuild,
       }

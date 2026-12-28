@@ -12,7 +12,6 @@ import {
   SAME_ID,
   WORKER,
   buttonOf,
-  changedWhileHidden,
   folderOf,
   found,
   goTo,
@@ -20,6 +19,7 @@ import {
   later,
   now,
   openByName,
+  openFromAsk,
   openedOn,
   pageRow,
   pathOf,
@@ -35,7 +35,6 @@ import {
 } from './agents'
 import { AGENT, NOW, dismissedSession } from './fixtures'
 import { allOf, copiedByLook, openedByLook, sessionFiles } from './gpui-stand-in'
-import { ListWindow } from './list-window'
 
 beforeEach(startedAfresh)
 
@@ -72,7 +71,7 @@ const isOpenOn = (panel: Panel, row: string) => {
 const OWN = pageRow('d11')
 const OTHER = scopedRow(WORKER, 'd11')
 
-test('a coordinator’s page opens on Status, with four tabs and a line for each session it runs', async () => {
+test('a coordinator’s page opens on Status, with four tabs, and enter on a row of another session opens that session', async () => {
   const panel = await openedOn(LEAD)
   toAll(panel)
   openByName(panel, LEAD)
@@ -84,62 +83,27 @@ test('a coordinator’s page opens on Status, with four tabs and a line for each
     'tab findings',
     'tab prs',
   ])
-  for (const a of [SAME_ID, WORKER]) expect(idsOn(panel)).toContain(`open run ${keyOf(a)}`)
 
-  const runLine = () => found(panel.paint(), `open run ${keyOf(WORKER)}`)
-  panel.click(runLine(), {}, 2)
-  panel.paint()
-  expect(panel.panel.page.key).toBe(keyOf(LEAD))
-  panel.click(runLine())
+  openFromAsk(panel, WORKER)
   panel.paint()
   expect(panel.panel.page.key).toBe(keyOf(WORKER))
 })
 
-const RUN = [SAME_ID, WORKER]
-function runOrderOn(panel: Panel) {
-  const ids = idsOn(panel)
-  return RUN.toSorted((a, b) => ids.indexOf(`open run ${keyOf(a)}`) - ids.indexOf(`open run ${keyOf(b)}`))
-}
-
-test('the sessions on a coordinator’s Status keep their order while it shows, and sort again as the person opens it', async () => {
+test('a press on a Status step of a coordinator brings the question of a session it runs into view, open', async () => {
   const panel = await openedOn(LEAD)
-  const runOrder = () => runOrderOn(panel)
-  const openAgain = () => {
-    toAll(panel)
-    openByName(panel, LEAD)
-    panel.paint()
-  }
-  for (const a of RUN) save(a, emptySession())
+  save(LEAD, emptySession())
   await reread(panel)
-  openAgain()
-  const last = runOrder()[1]
-  if (!last) throw new Error('a session is missing')
-  save(last, demoSession(NOW, AGENT))
-  await reread(panel)
+  toTab(panel, 'overview')
   panel.paint()
-  expect(runOrder()[1]).toBe(last)
-  openAgain()
-  expect(runOrder()[0]).toBe(last)
-})
+  later(1_000)
+  const view = allOf(panel.paint()).find(n => n.label === 'View question')
+  if (view === undefined) throw new Error('View question is not drawn')
+  panel.click(view)
+  panel.paint()
 
-test('the sessions on a coordinator’s Status sort by what the reads of a return find, unless the person scrolled before they ended', async () => {
-  const panel = await openedOn(LEAD)
-  for (const a of RUN) save(a, emptySession())
-  await reread(panel)
-  toAll(panel)
-  openByName(panel, LEAD)
-  const [first, last] = runOrderOn(panel)
-  if (!first || !last) throw new Error('a session is missing')
-
-  await changedWhileHidden(panel, () => save(last, demoSession(NOW, AGENT)))
-  expect(runOrderOn(panel)).toEqual([last, first])
-
-  await changedWhileHidden(panel, () => save(last, emptySession()))
-  expect(runOrderOn(panel)).toEqual([first, last])
-
-  const scroll = () => new ListWindow(panel, 300).wheelTo(40)
-  await changedWhileHidden(panel, () => save(last, demoSession(NOW, AGENT)), scroll)
-  expect(runOrderOn(panel)).toEqual([first, last])
+  expect(panel.panel.page.ui.tab).toBe('needsYou')
+  expect(openRows(panel)).toHaveLength(1)
+  expect(openRows(panel)[0]).toStartWith('scoped:')
 })
 
 test('a read that brings new asks leaves a coordinator’s page on the tab it shows, with nothing of its own there', async () => {

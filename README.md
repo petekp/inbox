@@ -191,18 +191,19 @@ that mark the samples, for a video. In omp, they last until the panel closes.
 
 ### Status
 
-Where the session's work stands, for someone coming back to it cold. The page
-names what the session is focused on now, then each part of the work with
-where it stands. A part idle for a day says how long. Subagents and other work
-running under a part show beneath it. A part that waits on a question or task
-of yours says so, and View opens it. Once you've seen finished work,
-it leaves the page.
+What is left before the session's goal is met, for someone coming back to it
+cold. The page lists the steps left in order, and says which ones wait on you
+and which the agent has. A question or task of yours shows under the step it
+holds up, and View opens it. Finished steps and work outside the goal fold to
+one line each.
 
-You can set a goal with a finish line, such as "2.5 in the store". The page
-then groups the work under the goal's milestones. Work outside the
-goal and finished work fold to one line each. The inbox keeps the goal and its
-milestones current. You can edit or remove it any time. One you typed stays
-until it is met. One the inbox inferred moves on when the work does.
+After four hours away, the page says what changed since you left. If the agent
+crashed in the middle of its work, the page says when, and one press tells it to
+continue.
+
+A goal has a finish line, such as "2.5 in the store". The inbox keeps the goal
+and its steps current, and you can edit or remove it any time. One you typed
+stays until it is met. One the inbox inferred moves on when the work does.
 
 In a long turn, Status can update on a tool call after ten minutes. A
 failed update shows on the page.

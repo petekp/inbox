@@ -7,23 +7,11 @@ import type { CommandRunner, CommandStore } from '../core/runtime/remote-command
 import { missingAsNull } from '../core/view/session-files'
 import { removeFile, writePrivateFile } from './atomic-write'
 import { herdrLog } from './herdr-log'
-import { isPidRunning, processStartedAt } from './pid'
+import { isProcessRunning } from './pid'
 
 const RUNNER: CommandRunner = { id: String(process.pid), startedAt: Date.now() }
 
-/** How late a process's start may read: `ps` gives its age in whole seconds, and takes a moment to answer. */
-const START_SLACK_MS = 2000
-
-/**
- * Whether `runner` still runs: its pid runs, and the process there started before the runner did. A process that
- * started after it took the pid of one that quit.
- */
-async function isRunning(runner: CommandRunner): Promise<boolean> {
-  const pid = Number(runner.id)
-  if (!isPidRunning(pid)) return false
-  const startedAt = await processStartedAt(pid)
-  return startedAt === null || startedAt <= runner.startedAt + START_SLACK_MS
-}
+const isRunning = (runner: CommandRunner) => isProcessRunning(Number(runner.id), runner.startedAt)
 
 /** Where a session's command log is kept: beside its state. */
 export function commandsPath(dir: string, sessionId: string): string {

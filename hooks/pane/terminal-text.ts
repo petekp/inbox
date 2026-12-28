@@ -45,17 +45,8 @@ export function desktopSpanLines(
     kept.push({ ...s, text: s.text.slice(0, room) })
     room -= s.text.length
   }
-  const { isMuted, isFaint, isOnSelection } = kept.at(-1) ?? {}
 
-  return [
-    ...kept,
-    {
-      text: '…',
-      ...(isMuted ? { isMuted } : {}),
-      ...(isFaint ? { isFaint } : {}),
-      ...(isOnSelection ? { isOnSelection } : {}),
-    },
-  ]
+  return [...kept, ellipsisAfter(kept.at(-1))]
 }
 export const LEADING_DOT = new RegExp(`^${DOT}`)
 export type TreePos = 'mid' | 'last' | 'pass'
@@ -89,6 +80,8 @@ export type TerminalSpan = DrawnSpan & {
   isNeedsYou?: true
   isTasks?: true
   isUnbroken?: true
+  /** The span's own color, before any of the levels above, such as a changed name's tint. */
+  color?: string
 }
 
 /** An ask's words under the work it holds up, in the tone of the ask's kind. */
@@ -101,13 +94,14 @@ export function terminalTextLines(text: string, width: number, limit = Infinity)
 }
 
 function ellipsisAfter(last: TerminalSpan | undefined): TerminalSpan {
-  const { isMuted, isFaint, isOnSelection } = last ?? {}
+  const { isMuted, isFaint, isOnSelection, color } = last ?? {}
 
   return {
     text: '…',
     ...(isMuted ? { isMuted } : {}),
     ...(isFaint ? { isFaint } : {}),
     ...(isOnSelection ? { isOnSelection } : {}),
+    ...(color ? { color } : {}),
   }
 }
 

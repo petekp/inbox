@@ -4,14 +4,12 @@ import { HERDR_ASK_BUTTONS } from '../../core/remote/herdr-ask'
 import { ROW_COPY } from '../../core/view/rows'
 import { cellWidth } from '../../core/domain/text'
 import { shownTabs, tabBadge, fitTabs, tabName, isRowTab } from '../../core/view/tabs'
-import { statusKeyRows, statusSelected } from '../../core/view/status-keys'
-import type { IsCollapsed } from '../../core/view/status-folds'
-import type { StatusPage } from '../../core/view/status-page'
+import type { SessionView } from '../../core/view/session-view'
+import { stepsKeyRows, stepsSelected } from '../../core/view/steps-keys'
 import type { ShownTab, TabNaming } from '../../core/view/tabs'
 import type { Draw } from './panel-draw'
-import { drawnKeys } from './panel-keys'
-import { collapsedIn, fit, spread, visibleLength } from './panel-text'
-import type { InboxModel, Style } from './panel'
+import { fit, spread, visibleLength } from './panel-text'
+import type { InboxModel, PanelUi, Style } from './panel'
 
 type TabCell = {
   id: ShownTab
@@ -82,17 +80,7 @@ export function footer(d: Draw, isPageScrolling: boolean): string[] {
         ? [...(isPageScrolling ? ['↑↓ scroll'] : []), 'esc close help']
         : isRowTab(ui.tab)
           ? ['←→ pick', '↵ press', '↑↓ move', 'tab switch', '? help']
-          : [
-              ...statusHints(
-                screen.view.statusPage,
-                ui.statusSelection,
-                id => ui.statusUnfolded.includes(id),
-                collapsedIn(screen.view),
-              ),
-              ...(isPageScrolling ? ['↑↓ scroll'] : []),
-              'tab switch',
-              '? help',
-            ]
+          : [...statusHints(screen.view, ui), ...(isPageScrolling ? ['↑↓ scroll'] : []), 'tab switch', '? help']
   const hints = [...askHints, ...keyHints]
   const model = `${inboxModelText(screen)} `
   const hintLine = ` ${hints.map(h => s.dim(h)).join(` ${s.tone('sep', '·')} `)}`
@@ -150,22 +138,12 @@ export function scrolled(body: string[], selectedAt: number[], room: number, wid
   return clip
 }
 
-/** The Status's key hints: j and k while a target has buttons, and ←→ while the selected one has more than one. */
-function statusHints(
-  page: StatusPage,
-  selectedId: string | null,
-  isUnfolded: (id: string) => boolean,
-  isCollapsed: IsCollapsed,
-): string[] {
-  if (statusKeyRows(page, isUnfolded, isCollapsed).length === 0) return []
-  const selected = statusSelected(page, selectedId, isUnfolded, isCollapsed)
-  const fold = selected?.keys.find(k => k.press.action === 'toggle-collapse')
-  const isPicking = (selected ? drawnKeys(selected).length : 0) > 1
+/** The Status's key hints: j and k while a target has a press, and ←→ while the selected one has more than one. */
+function statusHints(view: SessionView, ui: PanelUi): string[] {
+  const targets = stepsKeyRows(view, id => ui.statusUnfolded.includes(id), true)
+  const selected = stepsSelected(targets, ui.statusSelection)
+  if (selected === null) return []
+  const isPicking = selected.keys.length > 1
 
-  return [
-    'j k select',
-    ...(isPicking ? ['←→ pick'] : []),
-    '↵ press',
-    ...(fold ? [`${fold.hotkey} ${fold.label.toLowerCase()}`] : []),
-  ]
+  return ['j k select', ...(isPicking ? ['←→ pick'] : []), '↵ press']
 }

@@ -28,7 +28,6 @@ import {
   startedAfresh,
   terminalOf,
   toAll,
-  toTab,
 } from './agents'
 import {
   allOf,
@@ -312,12 +311,9 @@ const COVERED: { by: string; at: Agent; cover: (panel: Panel) => void; go: (pane
     to: WORKER,
   },
   {
-    by: 'back from a session opened on Status',
+    by: 'back from a session opened on its supervisor’s Asks',
     at: LEAD,
-    cover: panel => {
-      toTab(panel, 'overview')
-      openByName(panel, WORKER)
-    },
+    cover: panel => openByName(panel, WORKER),
     go: panel => panel.click(found(panel.paint(), 'back')),
     to: LEAD,
   },

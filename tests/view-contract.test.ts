@@ -7,6 +7,7 @@ import { sessionView } from '../core/view/session-view'
 import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
 import { contractSessions } from './view-contract-sessions'
 import { LOOK_GAPS, repeatedTexts, rowTexts, statusFoldIds, statusTexts, textFields } from './view-contract'
+import { openStepsFoldIds, stepsTextFields, stepsTexts } from './view-contract-steps'
 
 const NOW = 1_000_000_000
 const DAY = 86_400_000
@@ -30,11 +31,12 @@ test('the contract sessions give every field a look shows as words at least once
       return LOOKS.flatMap(look => [
         ...rows.flatMap(r => rowTexts(r, { look, now: NOW })),
         ...statusTexts(v.statusPage, { look, now: NOW }, id => open.includes(id)),
+        ...stepsTexts(v.steps, { look, now: NOW }, id => openStepsFoldIds(v.steps).includes(id)),
       ]).map(e => e.field)
     }),
   )
 
-  expect(textFields().filter(f => !given.has(f))).toEqual([])
+  expect([...textFields(), ...stepsTextFields()].filter(f => !given.has(f))).toEqual([])
 })
 
 test('each field a look leaves out names a feature its parity table does not mark full', () => {

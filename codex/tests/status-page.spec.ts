@@ -30,7 +30,7 @@ window.HTMLElement.prototype.animate = function (...args: Parameters<typeof anim
 Object.assign(globalThis, { window, document: window.document, Event: window.Event })
 after(() => window.happyDOM.close())
 
-test('the Codex tab draws the Status page from a release build’s view, and new rows and keys leave it in place, a held subject’s View shows Asks with its ask selected until the ask closes and draws the ask’s Holds up line, then its context, under its title, an Asks row names the subject it holds up, and a proposed goal, a set goal with Edit on its heading row, its milestones as a path with the next one’s word, its Now line and the field Edit opens draw in place, and a subject with rows under it folds them by its name and opens them again', async context => {
+test('the Codex tab opens on Status and stays there as new rows and keys arrive, draws work in progress and what needs the person, opens Asks on an ask from its View button, falls back to Asks for a server with no steps, and sets, edits and removes a goal in place', async context => {
   context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
   const now = Date.now()
   const state = emptyState('overview')
@@ -121,7 +121,7 @@ test('the Codex tab draws the Status page from a release build’s view, and new
     else if (request.params?.name === 'inbox_view') {
       sentTabs.push(request.params.arguments?.tab)
       const view = viewNow()
-      if (isOlderServer) Reflect.deleteProperty(view, 'statusPage')
+      if (isOlderServer) Reflect.deleteProperty(view, 'steps')
       result = { structuredContent: view }
     } else if (request.params?.name === 'inbox_press' && request.params.arguments?.press) {
       const press = request.params.arguments.press
@@ -172,26 +172,23 @@ test('the Codex tab draws the Status page from a release build’s view, and new
     )
     assert.equal(shownTab(), 'Status')
     assert.equal(sentTabs[0], 'overview')
-    assert.equal(root.querySelector('.part-title')?.textContent, 'Shipping the Status tab')
     assert.deepEqual(
+      [...root.querySelectorAll('.part-title')].map(t => t.textContent),
+      ['Needs you', 'Running now'],
+    )
+    const listed = () =>
       [...root.querySelectorAll('main .row:not(.part-line)')].map(r => [
-        r.querySelector('.mark')?.className,
         r.querySelector('.mark')?.textContent,
         [...(r.querySelector('.content')?.children ?? [])].map(line => line.textContent),
-      ]),
-      [
-        ['mark tone-needsYou', '◐', ['Label', 'pick one']],
-        ['mark tone-needsYou', '?', ['Which label?', 'View question']],
-        ['mark working running', '●', ['omp panel', 'reading the draw code']],
-        ['mark', '✓', ['Page', 'built']],
-      ],
-    )
+      ])
+    assert.deepEqual(listed(), [
+      ['?', ['Which label?', 'View question']],
+      ['●', ['omp panel', 'reading the draw code']],
+      ['●', ['Label', 'pick one']],
+    ])
     assert.deepEqual(
-      [...root.querySelectorAll('main button')].map(b => [b.textContent, b.className]),
-      [
-        ['Set a goal', 'key ghost'],
-        ['View question', 'key'],
-      ],
+      [...root.querySelectorAll('main button')].map(b => b.textContent),
+      ['Set a goal', 'View question'],
     )
 
     key('j')
@@ -288,26 +285,19 @@ test('the Codex tab draws the Status page from a release build’s view, and new
     )!
     state.ledger = { ...state.ledger, overview: withGoal }
     await afterPoll()
-    const buttons = () => [...root.querySelectorAll('main button')].map(b => b.textContent)
-
     const click = async (label: string) => {
       ;([...root.querySelectorAll('main button')].find(b => b.textContent === label) as HTMLElement).click()
       await new Promise<void>(resolve => setImmediate(resolve))
       await new Promise<void>(resolve => setImmediate(resolve))
     }
     assert.equal(root.querySelector('.goal-heading')?.textContent, 'GoalEdit·Remove')
-    assert.deepEqual(
-      [...root.querySelectorAll('.status-head.goal > *')].map(e => e.textContent),
-      ['Status tab shipped', '', 'Now: Drawing the Status in the Codex tab'],
-    )
-    assert.deepEqual(
-      [...root.querySelectorAll('.milestone-group')].map(e => e.className),
-      ['milestone-group path-to-next connector-entering', 'milestone-group'],
-    )
+    assert.match(root.querySelector('.status-head.goal')?.textContent ?? '', /^Status tab shipped/)
     context.mock.timers.tick(ROW_STATE_MS.leaving + 100)
     await new Promise<void>(resolve => setImmediate(resolve))
-    assert.ok(root.querySelector('.part-title') === null)
-    assert.deepEqual(buttons(), ['Edit', 'Remove', '4 more open'])
+    assert.deepEqual(
+      [...root.querySelectorAll('main .row.step .content')].map(c => c.firstElementChild?.textContent),
+      ['Page', 'Label'],
+    )
     await click('Edit')
     assert.equal((root.querySelector('#type-goal') as HTMLTextAreaElement | null)?.value, 'Status tab shipped')
     assert.ok(root.querySelector('.status-head.goal h1') === null)
@@ -319,54 +309,6 @@ test('the Codex tab draws the Status page from a release build’s view, and new
     assert.ok(root.querySelector('.goal-bar') !== null)
     assert.ok(root.querySelector('#type-goal') === null)
     assert.equal(root.querySelector('.status-head.goal h1')?.textContent, 'Status tab shipped')
-    await click('4 more open')
-
-    state.ledger = {
-      ...state.ledger,
-      overview: {
-        ...state.ledger.overview!,
-        children: [
-          {
-            id: 'c1',
-            ref: 'c1',
-            kind: 'subagent',
-            name: 'Read the draw code',
-            subjectId: 's4',
-            startedAt: now,
-            endedAt: null,
-            lastActivityAt: now,
-            delegateState: null,
-          },
-        ],
-      },
-    }
-    await afterPoll()
-    const rowNames = () => [...root.querySelectorAll('main .row .content')].map(c => c.firstElementChild?.textContent)
-    const parentName = () => root.querySelector('.parent-name') as HTMLElement
-    assert.match(parentName().textContent ?? '', /^Status page\s*$/)
-    assert.ok(rowNames().includes('Read the draw code'))
-    const pressesBefore = presses.length
-    parentName().dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: 2 }) as unknown as Event)
-    await new Promise<void>(resolve => setImmediate(resolve))
-    assert.equal(presses.length, pressesBefore, 'the second click of a double-click folds no named work')
-    parentName().click()
-    await new Promise<void>(resolve => setImmediate(resolve))
-    assert.deepEqual(presses.at(-1), { action: 'collapse', id: 's4', isCollapsed: true })
-    assert.match(parentName().textContent ?? '', /^Status page\s+1$/)
-    assert.ok(root.querySelector('.row.has-children.connector-leaving') !== null)
-    context.mock.timers.tick(ROW_STATE_MS.leaving + 100)
-    await new Promise<void>(resolve => setImmediate(resolve))
-    assert.ok(!rowNames().includes('Read the draw code'))
-    assert.ok(root.querySelector('.row.has-children') === null)
-    await afterPoll()
-    assert.match(parentName().textContent ?? '', /^Status page\s+1$/)
-    parentName().click()
-    await new Promise<void>(resolve => setImmediate(resolve))
-    assert.deepEqual(presses.at(-1), { action: 'collapse', id: 's4', isCollapsed: false })
-    assert.match(parentName().textContent ?? '', /^Status page\s*$/)
-    assert.ok(rowNames().includes('Read the draw code'))
-    assert.ok(root.querySelector('.row.has-children.connector-entering') !== null)
-
     await click('Edit')
     const field = window.document.querySelector('#type-goal')!
     Object.assign(field, { value: 'Status tab in the store' })

@@ -6,7 +6,7 @@ import { mergedLine, STALL_GAP } from '../core/view/status-page-parts'
 import type { StatusBranch, StatusPage, StatusRow, StatusStall } from '../core/view/status-page'
 import { goalNotes } from '../core/view/status-goal-page'
 import type { MilestoneRow } from '../core/view/status-goal-page'
-import { milestoneRows, shownMilestones } from '../core/view/status-folds'
+import { shownMilestones } from '../core/view/status-folds'
 import { LATER_TEXT } from '../core/view/status-path'
 
 /** A row's name, with its stall word after it. */
@@ -61,7 +61,7 @@ function milestoneText(m: MilestoneRow): string[] {
     ...(m.text ? [`  ${m.text}`] : []),
     ...(m.subject?.merged ? [`  ${mergedLine(m.subject.merged, () => true)}`] : []),
     ...(m.was ? [`  ${WAS_LABEL}${m.was}`] : []),
-    ...milestoneRows(m).flatMap(rowText),
+    ...m.rows.flatMap(rowText),
   ]
 }
 

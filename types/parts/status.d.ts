@@ -57,6 +57,8 @@ export type Child = {
   delegateState: DelegateState | null
   /** A delegate's last note, which Herdr shows beside its terminal. Missing or null until one reports it. */
   summary?: string | null
+  /** When a LINK line last moved it from one subject to another. What its session asked before then was about the other. */
+  movedAt?: number
 }
 
 /** The top of the Status page: what the session is focused on now. */

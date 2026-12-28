@@ -181,11 +181,6 @@ export const DESKTOP_SECTION_SPACE = desktopPad((SECTION_GAP_PT - DESKTOP_HAIR_P
 export const TERMINAL_SECTION_GAP = Math.round(SECTION_GAP_PT / LINE_PT)
 /** A one-line Status row frame's padding on desktop: half of `LIST_GAP_PT` drawn above and below. */
 export const STATUS_PAD_Y = desktopPad(LIST_GAP_PT / 2)
-/**
- * Set on a stacked desktop Box that can hold a Button. The Claude app 19.39161 adds 8 pt under a Box in a column when it
- * or the next one holds a Button, unless the Box sets its own margin.
- */
-export const NO_BUTTON_ROOM = { marginBottom: 0 }
 /** How far a row frame's transparent border insets its content on each side, in points, measured on app 3.6556.2. */
 export const FRAME_INSET_PT = 17.6
 export const DESKTOP_SIDE_CELLS = 5

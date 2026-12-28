@@ -23,7 +23,7 @@ import { registerAgentTools } from './mod-tools'
 import { typedAtEnd } from './mod-typed-words'
 import { leaveUi } from './mod-ui-loop'
 import { upgradeState } from './mod-upgrade'
-import { cleared } from '../../core/runtime/session-turns'
+import { cleared, cutOffTurn } from '../../core/runtime/session-turns'
 
 /** While no conversation is loaded, as after a hot reload whose engine gave no id, each minute's tick tries again. */
 async function tick(m: Mod) {
@@ -196,6 +196,11 @@ export async function sessionEnded(m: Mod, reason: SessionEndReason) {
     forgetPaneBuilds()
     forgetStored()
     forgetConversationCalls()
+  }
+  // The conversation left behind keeps no running turn, since this process goes on without it.
+  if (wasOn && !isLeaving) {
+    const now = await m.clock.now()
+    await m.commit(owner, s => cutOffTurn(s, now)).catch(() => undefined)
   }
   sessionState.loadRevision++
   liftSendHold()

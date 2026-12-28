@@ -42,11 +42,13 @@ import { RESIZE_SCROLL_MS, settledLayoutId } from '../pane/pane-selection'
 import { DESKTOP_ROW_PAD, DESKTOP_WIDE_AT, INLINE_RAIL_AT, RAIL_GUTTER, TAB_PAD } from '../pane/pane-sizes'
 import { paneStatus } from '../pane/pane-status'
 import { paneStatusLines } from '../pane/pane-status-lines'
+import { isStatusEmpty } from '../../core/view/empty-tab'
 import { paneText } from '../pane/pane-text'
 import { prBlockRows, threadSentIn } from '../../core/view/pr-rows'
 import { prNeedsYou } from '../../core/domain/prs'
 import { NEEDS_YOU_GROUPS } from '../../core/view/rows'
-import { goalEditOf, statusKeyRows, statusSelected } from '../../core/view/status-keys'
+import { GOAL_KEYS_ID, goalEditOf } from '../../core/view/status-keys'
+import { stepsKeyRows, stepsSelected } from '../../core/view/steps-keys'
 import { isRowTab, type ShownTab, shownTabs, tabBadge } from '../../core/view/tabs'
 import { glued } from '../pane/terminal-text'
 import { cellWidth } from '../../core/domain/text'
@@ -254,11 +256,11 @@ export async function paneTree(m: Mod, e: RenderInput<'Pane'>, elements: Element
   const at = isListShown ? ids.indexOf(selectedOf(ui, drawn.view, tab) ?? '') : -1
   const isRowGuarded = (rowId: string) => !isStatusShown && isGuardedRow(ui, tab, rowId, now)
   const isStatusUnfolded = (id: string) => statusUnfolded.includes(id)
-  const isStatusCollapsed = (id: string) => view.collapsed.includes(id)
-  const statusKeyRow = isStatusShown
-    ? statusSelected(view.statusPage, statusSelection, isStatusUnfolded, isStatusCollapsed)
-    : null
-  const statusPressRows = isStatusShown ? statusKeyRows(view.statusPage, isStatusUnfolded, isStatusCollapsed) : []
+  // The empty page draws the goal's buttons alone.
+  const statusPressRows = !isStatusShown
+    ? []
+    : stepsKeyRows(view, isStatusUnfolded, true).filter(t => t.id === GOAL_KEYS_ID || !isStatusEmpty(view))
+  const statusKeyRow = stepsSelected(statusPressRows, statusSelection)
 
   const keyFns = paneRowKeys({ ...shared, listColumns, isRowGuarded }, handlers)
   const { keyBindings, rowActions } = keyFns

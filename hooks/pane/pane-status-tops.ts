@@ -1,8 +1,5 @@
 import { desktopButtonPt, desktopLines } from './desktop-metrics'
 import { DESKTOP_BUTTON_PT, DESKTOP_CELL_PT, DESKTOP_FRAME_BORDER_LINES, DESKTOP_ROW_PT } from './pane-sizes'
-import { ITEM_GAP_PT } from '../../core/view/layout'
-import { statusGaps } from '../../core/view/status-gaps'
-import type { StatusRow } from '../../core/view/status-page'
 import { lineCount } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
 
@@ -19,10 +16,9 @@ export type RowTop = Lines | 'unknown'
 /**
  * A part of the Status as the pane draws it, with the lines it takes, or null when they are not counted. `tops` holds
  * each subject row it draws, by id, with the row's first line in the part. Every drawing function returns its element
- * and its lines together, so a part that draws a line counts it. `isSelected` marks the selected part, which the terminal
- * highlights when its palette has a selection color, so a connector beside it draws on that color too.
+ * and its lines together, so a part that draws a line counts it.
  */
-export type Drawn = { el: JSX.Element; lines: Lines | null; tops?: [string, RowTop][]; isSelected?: boolean }
+export type Drawn = { el: JSX.Element; lines: Lines | null; tops?: [string, RowTop][] }
 
 export const exactly = (n: number): Lines => ({ least: n, most: n })
 
@@ -107,14 +103,4 @@ export function desktopButtonLines(labels: string[], widthPt: number): Lines {
   const rows = desktopWrapLines(widths, DESKTOP_CELL_PT, widthPt)
 
   return { least: 1, most: rows * DESKTOP_BUTTON_LINES + (rows - 1) * desktopSpaceLines(1) }
-}
-
-/**
- * Rows with `blank(n)` above each row that `statusGaps` sets `ITEM_GAP_PT` from the row above, as the docked terminal
- * spaces Status items: `ITEM_GAP_PT` rounds to one line there, and the smaller steps to none.
- */
-export function spacedItems(rows: StatusRow[], drawn: Drawn[], blank: (n: number) => Drawn): Drawn[] {
-  const gaps = statusGaps(rows)
-
-  return drawn.flatMap((d, n) => (gaps[n] === ITEM_GAP_PT ? [blank(n), d] : [d]))
 }

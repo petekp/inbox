@@ -33,6 +33,9 @@ import { ancestorCli, namedCli } from './cli'
 import { endTurn, heardState, noteHook, notePrompt, patchFiles, withTypedPrompts, withUntaggedPrompt } from './core'
 import { dialogLines, noteTurnDialogs } from './dialogs'
 import { withEarlierHistory, withMissedTurns } from './history'
+import { lostTurnId, turnStillSeen } from './lost-turn'
+import { turnSeen } from '../../core/runtime/session-presence'
+import type { ActiveTurn } from '../../types'
 import { sessionStore } from './state'
 import { lockedCommandStore } from '../../node-host/session-state'
 import { markArrived } from '../../core/runtime/remote-command-state'
@@ -95,6 +98,8 @@ export type HookDeps = {
   run: Run
   /** The hook's parent process, where the search for the running codex starts. */
   parentPid: number
+  /** The Codex process that runs the prompt's turn. */
+  turnRunner?: () => Promise<ActiveTurn['runner']>
   startUpdate: (sessionId: string) => void
   /** Starts the Status call a hook claimed for the running turn, in a process of its own. */
   startStatusRefresh: (sessionId: string) => void
@@ -171,13 +176,16 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
   switch (input.hook_event_name) {
     case 'SessionStart': {
       const root = input.cwd ?? ''
+      const isNewRun = input.source !== 'compact'
+      const lostId = isNewRun ? await lostTurnId(await read(), rolloutPath) : null
+      const isLost = (s: SessionState) => lostId !== null && s.presence.activeTurn?.id === lostId
       // Codex runs SessionStart after compacting too, in the middle of a turn.
       const endsTurn = (s: SessionState) =>
-        input.source === 'compact'
-          ? s
-          : statusChanged(s.presence.isTurnRunning ? cutOffTurn(s, now()) : turnEnded(s, null, now()), o =>
+        isNewRun
+          ? statusChanged(s.presence.isTurnRunning ? cutOffTurn(s, now(), isLost(s)) : turnEnded(s, null, now()), o =>
               childrenCutOff(o, now()),
             )
+          : s
       const folder = rolloutPath === null ? null : meta.folder
       const [git, withHistory] = await Promise.all([
         folder === null ? null : gitPlaceIn(deps.run, folder),
@@ -188,7 +196,6 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       const unreported = ({ herdrReport: _, ...s }: SessionState): SessionState => s
       // A compact runs inside a turn, so only a start, resume or clear lets the panel open on its own again.
       const reopenable = ({ herdrPanelOpened: _, herdrPanelFailedAt: __, ...s }: SessionState): SessionState => s
-      const isNewRun = input.source !== 'compact'
       await deps.herdrTerminal?.start(id)
       const s = await write(async s =>
         noteHook(
@@ -225,9 +232,10 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       }
       let notes: string[] = []
       let arrival: string | null | undefined
-      const [withHistory, delegate] = await Promise.all([
+      const [withHistory, delegate, runner] = await Promise.all([
         readHistoryAhead(read),
         input.agent_id ? null : (deps.delegate?.(id).catch(() => DELEGATE_UNREAD) ?? null),
+        input.agent_id ? null : (deps.turnRunner?.().catch(() => null) ?? null),
       ])
       // Steered input keeps the id of the turn it joins, so a prompt with another id starts a new turn, and a turn
       // that still reads as running lost its end.
@@ -249,7 +257,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         arrival = r.sentBy?.deliveryId
         if (input.agent_id) return r.state
         const started = noteHook(
-          turnStarted({ ...r.state, delegateCalls: [], shellLines: {} }, now()),
+          turnSeen(turnStarted({ ...r.state, delegateCalls: [], shellLines: {} }, now()), runner, now(), input.turn_id),
           'prompt',
           now(),
           input.turn_id,
@@ -261,7 +269,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         const isUntagged = !isAgentMessage(input.prompt ?? '')
         const noted = isUntagged && input.turn_id !== undefined ? withUntaggedPrompt(started, input.turn_id) : started
 
-        return messageTyped(noted, now())
+        return messageTyped(noted, now(), input.prompt ?? '')
       })
       await markArrived(
         lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),
@@ -313,7 +321,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       const turn = isStatusDue ? turnOf(await rolloutTail(input.transcript_path), input.turn_id) : null
       if (hasWork)
         await write(s => {
-          const withoutUnran = withoutActivity(withRollout(s), turn?.unran ?? [])
+          const withoutUnran = withoutActivity(turnStillSeen(withRollout(s), at), turn?.unran ?? [])
           const kept = unranDelegatesTakenBack(withoutUnran, turn?.unranDelegates ?? [])
           const worked = withWork(line ? withShellLine(noteActivity(kept, line)) : kept)
           const claimed = isMainActivity ? claimedStatusRefresh(worked, now()) : worked

@@ -6,6 +6,7 @@ import { plural } from '../../core/domain/text'
 import { plainInline } from '../../core/view/inline'
 import type { BannerView } from '../../core/view/banners'
 import { scopedNotTakingPressesBanners } from '../../core/view/press-reading'
+import { ITEM_GAP_PT } from '../../core/view/layout'
 import { ROW_COPY } from '../../core/view/rows'
 import { buildScopedView, scopedNodeTitle, type ScopedView } from '../../core/view/scoped-view'
 import { scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
@@ -21,6 +22,7 @@ import { fleetScopeId, SCOPE_ALL_ID } from '../view-limits'
 import { renderVersion, scopedRowsVersion } from './render-version'
 import { isResumeResultDue, resumeAllGroupFields, stopFeedbackOf, withResumesOut } from './resume-all'
 import { NO_GROUP_MARK, rowsWithNeighbors, toneColor } from './row-view'
+import { NO_STEPS } from './steps-view'
 import {
   ancestorRailsOf,
   askRowToInboxRow,
@@ -71,16 +73,16 @@ function projectStatusRows(
   idOf: (key: SessionKey) => string,
   localHost?: string | null,
 ): StatusLine[] {
-  return rows.map(row => {
+  return rows.map((row, n) => {
+    const spaceAbove = n === 0 ? ITEM_GAP_PT : 0
     if (row.kind === 'quiet') {
       return makeStatusLine(SCOPED_QUIET_FOLD_ID, `Quiet ${row.count}`, {
         kind: 'quiet-fold',
+        spaceAbove,
         foldOpen: row.open,
-        foldCount: row.count,
         actions: [
           {
             key: '',
-            collapse: '',
             action: 'toggle-fold',
             tab: '',
             target: SCOPED_QUIET_FOLD_ID,
@@ -101,6 +103,7 @@ function projectStatusRows(
       const askMark = scopedAskMark(askRow)
       return makeStatusLine(`scoped-status-ask ${askRow.key}`, plainInline(askRow.ask.title), {
         kind: 'ask',
+        spaceAbove,
         depth: row.depth,
         mark: askMark.text,
         color: toneColor(askMark.tone),
@@ -110,7 +113,6 @@ function projectStatusRows(
         actions: [
           {
             key: '',
-            collapse: '',
             action: 'toggle-ask',
             tab: '',
             target: id,
@@ -126,6 +128,7 @@ function projectStatusRows(
       const { delegate } = row
       return makeStatusLine(row.id, plainInline(delegate.name), {
         kind: 'child',
+        spaceAbove,
         depth: row.depth,
         mark: row.mark.text,
         color: toneColor(row.mark.tone),
@@ -145,6 +148,7 @@ function projectStatusRows(
       : plainInline(node.goal ?? node.head?.title ?? '')
     const sessionTarget = idOf(node.sessionKey)
     return makeStatusLine(row.id, scopedNodeTitle(node, scoped.scope, localHost), {
+      spaceAbove,
       depth: node.depth,
       mark: mark.text,
       color: toneColor(tone),
@@ -156,12 +160,10 @@ function projectStatusRows(
       branch,
       jointBeside,
       hasChildren: row.childCount > 0,
-      foldCount: row.childCount,
       actions: sessionTarget
         ? [
             {
               key: '',
-              collapse: '',
               action: 'select-session',
               tab: '',
               target: sessionTarget,
@@ -431,7 +433,7 @@ export function projectScopedSnapshot(input: {
     asksBadge: tabBadge('needsYou', tabCounts) ?? '',
     findsBadge: tabBadge('findings', tabCounts) ?? '',
     prsBadge: tabBadge('prs', tabCounts) ?? '',
-    foldPlans: [{ tab: 'status', statusFolds: scopedStatusFolds(statusTree), parents: [], rows: [], records: [] }],
+    foldPlans: [{ tab: 'status', statusFolds: scopedStatusFolds(statusTree), openAtFirst: [], rows: [], records: [] }],
     statusGoalHint: '',
     statusGoalKey: '',
     statusSubmitLabel: '',
@@ -445,6 +447,7 @@ export function projectScopedSnapshot(input: {
     statusSegments: [],
     statusBarLabel: '',
     statusNotes: [],
+    ...NO_STEPS,
     statusHeadingActions: [],
     statusActions: [],
     statusRows,

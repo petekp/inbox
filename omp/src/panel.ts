@@ -1,17 +1,16 @@
-import type { Dialog, Session, Stop } from '../../types'
+import type { Dialog, Session } from '../../types'
 import type { PrPress } from '../../core/view/pr-press'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionView } from '../../core/view/session-view'
 import type { BannerTone, ToneName } from '../../core/view/tones'
 import { DEMO_NOTICE, bandStopLine, bannerOf, signInBanner, stopBanner, tabBarBanners } from '../../core/view/banners'
-import type { BannerView } from '../../core/view/banners'
+import type { BannerView, ShownStop } from '../../core/view/banners'
 import type { UnsavedResume } from '../../core/view/scoped-resume'
 import { shownTabs, isRowTab } from '../../core/view/tabs'
-import { bandCounts, bandIdleText, isSignInOnCountLine, nothingMark } from '../../core/view/band'
+import { bandCounts, bandIdleText, isStopOnCountLine, nothingMark } from '../../core/view/band'
 import { footerError } from '../../core/view/view'
 import { withReadFailed } from '../../core/view/sync-state'
-import { statusSelected } from '../../core/view/status-keys'
-import { seenWorkIds } from '../../core/view/status-page'
+import { stepsKeyRows, stepsSelected } from '../../core/view/steps-keys'
 import { noticeOf } from '../../core/view/ui-controller'
 import { shownTab } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
@@ -23,10 +22,9 @@ import { selectedLine, withShared, withUnshownChanges } from './panel-keys'
 import { AGENT, STOP_ID, linesOf } from './panel-lines'
 import { herdrAskBanner } from '../../core/remote/herdr-ask'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
-import { drawGoalPart, goalPartId, goalPartWorkIds, workRowLines } from './panel-goal'
-import { drawPageRow, PAGE_MARK_AT, PAGE_TEXT_AT, pageStep } from './panel-page'
+import { pageStep } from './panel-page'
 import { footer, pageWindow, pageWindowLines, scrolled, tabBar } from './panel-tabs'
-import { collapsedIn, fit, indented, spread } from './panel-text'
+import { fit, indented, spread } from './panel-text'
 
 /** Runs Resume through the session's host. The panel runs it, so the controller never sees it. */
 type ResumePress = { action: 'resume' }
@@ -48,7 +46,7 @@ export type PanelScreen = {
   isGhMissing: boolean
   isFetchingPrs: boolean
   /** Why the last turn stopped, until the next turn starts. */
-  stop: Stop | null
+  stop: ShownStop | null
   /** The session's sends still being recorded, which tell a Resume still on its way from one that went unconfirmed. */
   sent?: Session['sent']
   /** The kind of omp's own dialog that waits on the person, or null. */
@@ -170,7 +168,7 @@ export function drawPanel(
     width,
     now,
     style,
-    step: pageStep(width, screen.view.statusPage.goal?.isMet === true),
+    step: pageStep(width),
   }
   const entries = entriesOf(screen, ui, ui.tab, now)
   const selected = selectedLine(linesOf(entries), ui)
@@ -201,34 +199,22 @@ export function drawPanel(
   const pageSelected =
     isRowTab(ui.tab) || ui.typing !== null
       ? null
-      : statusSelected(
-          screen.view.statusPage,
+      : stepsSelected(
+          stepsKeyRows(screen.view, id => ui.statusUnfolded.includes(id), true),
           ui.statusSelection,
-          id => ui.statusUnfolded.includes(id),
-          collapsedIn(screen.view),
         )
   let pageSelectedAt: number[] | null = null
-  /** The line each subject and delegate a Status row stands for starts on. */
+  /** The line each step, subject and delegate a Status line stands for starts on. */
   const subjectAt: [string, number][] = []
   for (const e of entries) {
     if (e.kind === 'heading') {
       const title = `${' '.repeat(1 + (e.at ?? 0))}${style.bold(e.text)}${e.count ? style.dim(` ${e.count}`) : ''}`
       body.push(e.aside ? spread(title, `${style.dim(e.aside)} `, width) : title)
-    } else if (e.kind === 'page' || e.kind === 'goal') {
+    } else if (e.kind === 'page') {
       const start = body.length
-      const seen = e.kind === 'page' ? seenWorkIds(e.row) : goalPartWorkIds(e.part)
-      subjectAt.push(...seen.map(id => [id, start] as [string, number]))
-      const id = e.kind === 'page' ? e.row.id : goalPartId(e.part)
-      const isSelected = id !== null && id === pageSelected?.id
-      const at = e.isAtText ? PAGE_TEXT_AT - PAGE_MARK_AT : 0
-      const ed = { ...d, width: d.width - at }
-      const lines =
-        e.kind === 'page'
-          ? e.joint
-            ? workRowLines(w => drawPageRow(e.row, { ...ed, width: w }, isSelected), e.joint, ed)
-            : drawPageRow(e.row, ed, isSelected)
-          : drawGoalPart(e.part, ed, isSelected)
-      body.push(...(at === 0 ? lines : lines.map(l => (l === '' ? l : ' '.repeat(at) + l))))
+      subjectAt.push(...e.seen.map(id => [id, start] as [string, number]))
+      const isSelected = e.id !== null && e.id === pageSelected?.id
+      body.push(...e.draw(d, isSelected))
       if (isSelected) pageSelectedAt = [start, body.length - 1]
     } else if (e.kind === 'banner') body.push(...bannerLines(e.banner, width, style))
     else if (e.kind === 'key')
@@ -330,20 +316,20 @@ export function withScreenReadFailed(screen: PanelScreen): PanelScreen {
   return { ...screen, isReadFailed: true, view: { ...screen.view, sync: withReadFailed(screen.view.sync) } }
 }
 
-/** The band above the prompt: the counts, and under them why the last turn stopped. */
+/** The band above the prompt: the counts, and under them why the last turn stopped, or that alone with nothing counted. */
 export function bandLines(screen: PanelScreen, width: number, now: number, style: Style): string[] {
   const counts = bandCounts(screen.view).map(c => `${c.label} ${style.tone(c.id, String(c.count))}`)
   const nothing = bandIdleText(screen.view.sync.ledger, { agent: AGENT, kind: screen.openDialog ?? null })
   const { stop } = screen
-  const signIn = stop && isSignInOnCountLine(stop, counts.length) ? bandStopLine(stop, 'omp', now, false) : null
-  const nothingDrawn = signIn
-    ? `${style.tone('error', signIn.lead)} ${style.dim(signIn.fix)}`
-    : style.dim(nothing.text) + style.dim(nothingMark(nothing.isChecking, now))
-  const left = ` ${counts.length > 0 ? counts.join(` ${style.tone('sep', '·')} `) : nothingDrawn}`
+  const said = stop && bandStopLine(stop, 'omp', now, false)
+  const stopDrawn = said
+    ? [style.tone('error', said.lead), said.why, said.fix ? style.dim(said.fix) : ''].filter(Boolean).join(' ')
+    : null
+  const isStopFirst = isStopOnCountLine(stop, counts.length)
+  const nothingDrawn = style.dim(nothing.text) + style.dim(nothingMark(nothing.isChecking, now))
+  const uncounted = isStopFirst && stopDrawn !== null ? stopDrawn : nothingDrawn
+  const left = ` ${counts.length > 0 ? counts.join(` ${style.tone('sep', '·')} `) : uncounted}`
   const countLine = spread(left, style.dim('/inbox to open '), width)
-  if (!stop || signIn) return [countLine]
-  const { lead, why, fix } = bandStopLine(stop, 'omp', now, false)
-  const stopLine = ` ${[style.tone('error', lead), why, fix ? style.dim(fix) : ''].filter(Boolean).join(' ')}`
 
-  return [countLine, fit(stopLine, width)]
+  return stopDrawn === null || isStopFirst ? [countLine] : [countLine, fit(` ${stopDrawn}`, width)]
 }

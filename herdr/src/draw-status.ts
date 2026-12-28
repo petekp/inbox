@@ -2,34 +2,25 @@ import type { StatusTone } from '../../core/view/help'
 import { goalKeyPlan, statusKeyPlan, GOAL_FIELD, GOAL_KEYS_ID } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import { isGoalBarShown } from '../../core/view/goal-bar'
-import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
-import type { MilestoneRow } from '../../core/view/status-goal-page'
+import type { GoalBar } from '../../core/view/goal-bar'
+import { GOAL_HEADING, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
+import type { GoalBlock, GoalNote } from '../../core/view/status-goal-page'
 import { WAS_PREFIX } from '../../core/view/status-page'
-import { foldLevelOf, mergedLine, nameLevelOf, textLevelOf, WAS_LEVEL } from '../../core/view/status-page-parts'
+import { mergedLine, nameLevelOf, textLevelOf, WAS_LEVEL } from '../../core/view/status-page-parts'
 import type { StatusPage, StatusRow } from '../../core/view/status-page'
-import {
-  hasTreeDown,
-  isParentCollapsed,
-  milestoneRows,
-  shownMilestones,
-  unfoldedRows,
-} from '../../core/view/status-folds'
 import { statusGaps } from '../../core/view/status-gaps'
-import { LATER_TEXT, isSpacedAbove, workJoints } from '../../core/view/status-path'
-import type { PathLine, WorkJoint } from '../../core/view/status-path'
 import { cellWidth } from '../../core/domain/text'
 import { button, emptyBlock } from './blocks'
 import { emptyTab } from '../../core/view/empty-tab'
 import type { SessionView } from '../../core/view/session-view'
-import type { IsCollapsed } from '../../core/view/status-folds'
-import type { Block, Button, Does, Field, Mark, PathSide, StatusLine, Tone, TreeStroke } from './blocks'
+import type { Block, Button, Does, Field, Mark, StatusLine, Tone } from './blocks'
 
 /** The most cells a merged line holds before it cuts its names: three lines of the pane at its usual width. */
 const MERGED_CELLS = 150
 
 const toneOf = (t: StatusTone): Tone => t ?? 'muted'
 
-const markOf = (mark: string, tone: StatusTone, isRunning: boolean): Mark => ({
+export const markOf = (mark: string, tone: StatusTone, isRunning: boolean): Mark => ({
   text: mark,
   tone: toneOf(tone),
   isRunning,
@@ -39,37 +30,20 @@ function doesOf(k: StatusKey): Does {
   const p = k.press
   if (p.action === 'show-row') return { is: 'view', change: { showRow: { tab: p.tab, id: p.id } } }
   if (p.action === 'toggle-fold') return { is: 'view', change: { toggleFold: p.foldId } }
-  if (p.action === 'toggle-collapse') return { is: 'nothing' }
   if (p.action === 'type-goal') return { is: 'type', rowId: GOAL_KEYS_ID, text: p.text, hint: GOAL_FIELD.placeholder }
 
   return { is: 'press', press: { action: p.action, id: GOAL_KEYS_ID }, effects: [], kind: k.kind }
 }
 
 /** The buttons of a Status target, in its plan's order. The Status page selects no row, so its keys press nothing. */
-function keyButtons(id: string, keys: StatusKey[]): Button[] {
+export function keyButtons(id: string, keys: StatusKey[]): Button[] {
   return keys.map((k, n) => button(`${id} ${n}`, k.label, k.emphasis, doesOf(k)))
-}
-
-/** A parent's fold, drawn after its name and stall. Null for a row with nothing under it. */
-function foldOf(
-  p: { id: string; foldCount: number; mark: string },
-  isCollapsed: IsCollapsed,
-): Pick<Extract<Block, { kind: 'status' }>, 'fold'> {
-  if (p.foldCount === 0) return {}
-  const isFolded = isParentCollapsed(p, isCollapsed)
-  const toggle = button(`${p.id} fold`, isFolded ? 'Unfold' : 'Fold', 'quiet', {
-    is: 'collapse',
-    id: p.id,
-    isCollapsed: !isFolded,
-  })
-
-  return { fold: { isFolded, count: p.foldCount, level: foldLevelOf(p), toggle } }
 }
 
 type UnderLine = StatusLine['under'][number]
 
 /** The lines under a Status name: where it stands at its level, then the merged line, muted. */
-function underLines(text: UnderLine | null, merged: string | null): UnderLine[] {
+export function underLines(text: UnderLine | null, merged: string | null): UnderLine[] {
   const muted = (t: string | null): UnderLine[] => (t === null ? [] : [{ text: t, level: 'muted' }])
 
   return [...(text ? [text] : []), ...muted(merged ? mergedLine(merged, t => cellWidth(t) <= MERGED_CELLS) : null)]
@@ -77,7 +51,7 @@ function underLines(text: UnderLine | null, merged: string | null): UnderLine[] 
 
 const wasLine = (was: string | null): string | null => (was ? `${WAS_PREFIX}${was}` : null)
 
-function rowBlocks(row: StatusRow, isUnfolded: (id: string) => boolean, isCollapsed: IsCollapsed): Block[] {
+function rowBlocks(row: StatusRow, isUnfolded: (id: string) => boolean): Block[] {
   if (row.kind === 'subject') {
     const under = underLines(row.text ? { text: row.text, level: textLevelOf(row) } : null, row.merged)
 
@@ -94,8 +68,7 @@ function rowBlocks(row: StatusRow, isUnfolded: (id: string) => boolean, isCollap
         under,
         was: wasLine(row.was),
         buttons: keyButtons(row.id, statusKeyPlan(row)),
-        ...foldOf(row, isCollapsed),
-        ...(hasTreeDown(row, isCollapsed) ? { tree: [{ depth: row.depth, is: 'down' as const }] } : {}),
+        ...(row.hasChildren ? { tree: [{ depth: row.depth, is: 'down' as const }] } : {}),
       },
     ]
   }
@@ -109,8 +82,8 @@ function rowBlocks(row: StatusRow, isUnfolded: (id: string) => boolean, isCollap
         name: row.text,
         isBold: false,
         ...(row.kind === 'ask' ? { nameLevel: 'plain', nameTone: row.tone } : { nameLevel: 'muted' }),
-        stall: row.kind === 'link' ? row.state : null,
-        under: [],
+        stall: row.kind === 'link' && row.state ? { ...row.state, isPhrase: true } : null,
+        under: row.kind === 'ask' && row.from ? [{ text: row.from, level: 'muted' }] : [],
         buttons: keyButtons(row.id, statusKeyPlan(row)),
         ...(row.branch ? { tree: [{ depth: row.depth - 1, is: row.branch }] } : {}),
       },
@@ -178,61 +151,10 @@ const withGap = (b: Block, gap: number | null | undefined): Block =>
   gap != null && (b.kind === 'status' || b.kind === 'note' || b.kind === 'fold') ? { ...b, gapAbove: gap } : b
 
 /** Each row's blocks, the first carrying the space `statusGaps` sets above the row. */
-function listBlocks(rows: StatusRow[], isUnfolded: (id: string) => boolean, isCollapsed: IsCollapsed): Block[][] {
+export function listBlocks(rows: StatusRow[], isUnfolded: (id: string) => boolean): Block[][] {
   const gaps = statusGaps(rows)
 
-  return rows.map((r, n) => rowBlocks(r, isUnfolded, isCollapsed).map((b, k) => (k === 0 ? withGap(b, gaps[n]) : b)))
-}
-
-/**
- * A milestone on the goal's path, with the line from the milestone above into its mark and on from under it. A subject
- * drawn in its place adds what a subject's row draws.
- */
-function milestoneBlock(m: MilestoneRow, lineAbove: PathLine, hasWork: boolean, isCollapsed: IsCollapsed): Block {
-  const x = m.subject
-  const mark = markOf(m.mark, m.tone, x?.isRunning ?? false)
-  const path: PathSide = { is: 'milestone', above: lineAbove, below: m.line }
-  const tree = hasWork && m.line === null ? { tree: [{ depth: 0, is: 'down' as const }] } : {}
-
-  return {
-    kind: 'status',
-    id: m.id,
-    depth: 0,
-    mark,
-    name: m.name,
-    isBold: m.isBold,
-    nameLevel: nameLevelOf(m, m.isMuted ? 'muted' : 'plain'),
-    stall: x?.stall ?? null,
-    under: underLines(m.text ? { text: m.text, level: textLevelOf(m) } : null, x?.merged ?? null),
-    was: wasLine(m.was),
-    buttons: [],
-    ...foldOf(m, isCollapsed),
-    path,
-    ...tree,
-  }
-}
-
-/** Where a milestone's work joint draws in the milestones' column: its arm, and the nesting connector running past. */
-function jointStroke({ arm, beside }: WorkJoint): TreeStroke | null {
-  if (arm === 'elbow') return { depth: 0, is: 'last' }
-  if (beside === 'connector') return { depth: 0, is: arm === 'tee' ? 'mid' : 'past' }
-
-  return arm === null ? null : { depth: 0, is: 'arm' }
-}
-
-/**
- * A block of a milestone's work, with the path's line beside it while the path runs on from the milestone, and its
- * joint with the milestones' column.
- */
-function besidePath(b: Block, line: PathLine, joint: WorkJoint | undefined): Block {
-  if (b.kind !== 'status' && b.kind !== 'note') return b
-  const stroke = joint ? jointStroke(joint) : null
-
-  return {
-    ...b,
-    ...(line === null ? {} : { path: { is: 'work', line } }),
-    ...(stroke ? { tree: [stroke, ...(b.tree ?? [])] } : {}),
-  }
+  return rows.map((r, n) => rowBlocks(r, isUnfolded).map((b, k) => (k === 0 ? withGap(b, gaps[n]) : b)))
 }
 
 const note = (id: string, text: string, tone: Tone): Extract<Block, { kind: 'note' }> => ({
@@ -247,7 +169,7 @@ const note = (id: string, text: string, tone: Tone): Extract<Block, { kind: 'not
 })
 
 /** A line of the page's head, at the panel's edge, with no padding above or below. */
-const headNote = (id: string, text: string, tone: Tone): Extract<Block, { kind: 'note' }> => ({
+export const headNote = (id: string, text: string, tone: Tone): Extract<Block, { kind: 'note' }> => ({
   ...note(id, text, tone),
   isHead: true,
   isAtEdge: true,
@@ -262,20 +184,18 @@ const headTitle = (id: string, text: string): Extract<Block, { kind: 'note' }> =
 })
 
 /** What the Status page draws besides the shared page: the folds the person opened or shut, and the goal's open field. */
-type StatusUi = {
+export type StatusUi = {
   isUnfolded: (id: string) => boolean
-  isCollapsed: IsCollapsed
   goalField: Field | null
-  /** Blocks follow the page, so an empty Status keeps to its goal's lines and takes no more room. */
-  hasMoreUnder: boolean
 }
 
-/**
- * The goal's section: its heading with the goal's buttons, its text, its progress bar and the lines under it, then each milestone on the
- * path and its work, with the Later rule before the first milestone that waits under it.
- */
-function goalBlocks(page: StatusPage, ui: StatusUi): Block[] {
-  const { isUnfolded, isCollapsed, goalField } = ui
+/** The goal's heading with its buttons, its text or its open field, its progress bar and the lines `notesOf` gives. */
+export function goalHeadBlocks(
+  page: StatusPage,
+  goalBar: GoalBar | null,
+  goalField: Field | null,
+  notesOf: (g: GoalBlock) => GoalNote[],
+): Block[] {
   const g = page.goal
   const heading: Block = {
     kind: 'heading',
@@ -293,60 +213,31 @@ function goalBlocks(page: StatusPage, ui: StatusUi): Block[] {
   /** A met goal's lines start at the text column, under its heading's label. */
   const atText = (b: Block): Block => (g.mark && b.kind === 'note' ? { ...b, isAtEdge: false } : b)
   const bar =
-    g.bar && isGoalBarShown(goalField ? 'typing' : null)
-      ? [{ ...headNote('goal progress', g.bar.label, 'muted'), bar: g.bar }]
+    goalBar && isGoalBarShown(goalField ? 'typing' : null)
+      ? [{ ...headNote('goal progress', goalBar.label, 'muted'), bar: goalBar }]
       : []
-  const notes = goalNotes(g).map(n =>
+  const notes = notesOf(g).map(n =>
     n.kind === 'was'
       ? { ...headNote('goal was', `${WAS_PREFIX}${n.text}`, 'muted'), level: WAS_LEVEL }
       : headNote('goal now', n.text, 'muted'),
   )
   const lines = goalField ? [...field, ...bar] : [headTitle('goal text', g.text), ...bar, ...notes].map(atText)
-  const milestonesLine = g.milestonesLine === null ? [] : [note('goal milestones', g.milestonesLine, 'muted')]
-  const shown = shownMilestones(g)
-  const path = shown.flatMap((m, n): Block[] => {
-    const rows = milestoneRows(m, isCollapsed)
-    const joints = workJoints(rows, m.line)
 
-    return [
-      ...(isSpacedAbove(shown, n, isCollapsed)
-        ? [{ kind: 'gap', id: `gap ${m.id}`, ...(n > 0 ? { isMilestoneStep: true as const } : {}) } as const]
-        : []),
-      ...(m.startsLater ? [{ kind: 'rule', id: 'goal later', text: LATER_TEXT } as const] : []),
-      milestoneBlock(m, shown[n - 1]?.line ?? null, rows.length > 0, isCollapsed),
-      ...listBlocks(rows, isUnfolded, isCollapsed)
-        .map((bs, k) => bs.map(b => besidePath(b, m.line, joints[k])))
-        .flat(),
-    ]
-  })
-
-  /** A met goal's milestones start at its text column, under its text. */
-  const milestones = g.mark ? path.map((b): Block => ({ ...b, isAtText: true })) : path
-
-  return [heading, ...lines, ...milestonesLine, ...milestones]
+  return [heading, ...lines]
 }
 
-/** The Status page as the look draws it, in the shared page's order. */
-export function statusBlocks(view: SessionView, ui: StatusUi): Block[] {
-  const page = view.statusPage
-  const { isUnfolded, isCollapsed } = ui
-  const empty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: ui.goalField !== null })
-  if (empty && !ui.hasMoreUnder) {
-    const setGoal = empty.under?.is === 'set-goal' ? empty.under : null
-    const parts = setGoal && {
-      id: GOAL_KEYS_ID,
-      text: null,
-      buttons: setGoal.isFieldOpen ? [] : keyButtons(GOAL_KEYS_ID, setGoal.keys),
-      feedback: null,
-      field: setGoal.isFieldOpen ? ui.goalField : null,
-    }
-
-    return [emptyBlock('overview', empty, parts)]
+/** What an empty Status shows, with Set a goal, or null while it has something to draw. */
+export function emptyStatusBlock(view: SessionView, goalField: Field | null): Block | null {
+  const empty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: goalField !== null })
+  if (!empty) return null
+  const setGoal = empty.under?.is === 'set-goal' ? empty.under : null
+  const parts = setGoal && {
+    id: GOAL_KEYS_ID,
+    text: null,
+    buttons: setGoal.isFieldOpen ? [] : keyButtons(GOAL_KEYS_ID, setGoal.keys),
+    feedback: null,
+    field: setGoal.isFieldOpen ? goalField : null,
   }
-  const top = goalBlocks(page, ui)
-  const rows = listBlocks(unfoldedRows(page.rows, isUnfolded, isCollapsed), isUnfolded, isCollapsed).flat()
 
-  const isGapNeeded = rows.length > 0 && page.rows[0]?.kind !== 'part'
-
-  return isGapNeeded ? [...top, { kind: 'gap', id: 'gap rows' }, ...rows] : [...top, ...rows]
+  return emptyBlock('overview', empty, parts)
 }

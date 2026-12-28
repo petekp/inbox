@@ -23,11 +23,11 @@ import type { RowWait } from '../../core/view/action-plan'
 import type { LookUi, TabCell } from './draw'
 import type { CoordinatorRows } from './draw-coordinator'
 import type { NextRows } from './draw-next-row'
-import type { ShownTab } from '../../core/view/tabs'
 import type { ReadSession } from '../../core/remote/herdr-read'
 import type { Followed, PageFollowed } from './follow'
 import { drawOuts } from './out'
 import type { HeldRead, Unreachable } from './reads'
+import { takesRemoteResume } from '../../core/remote/remote-commands'
 import { stopScreenOf } from './draw-stop'
 import { pressReadingOf } from './draw-press-reading'
 import { isHooksTrust } from '../../core/view/hooks-trust'
@@ -50,13 +50,6 @@ type Screen =
       /** The tab's rows, in order, and whether each waits on the person. */
       waits: RowWait[]
     }
-
-/** Whether a draw shows a Status page whose goal is met: the inbox screen on its Status tab, with Help shut. */
-export const showsMetGoal = (
-  screen: { is: 'inbox'; view: SessionView } | { is: 'message' } | null,
-  ui: { tab: ShownTab; isHelpShown: boolean },
-): boolean =>
-  screen?.is === 'inbox' && ui.tab === 'overview' && !ui.isHelpShown && screen.view.statusPage.goal?.isMet === true
 
 export const CODEX_ON_SHARED_DAEMON =
   "This Codex runs on a background server that all your Codex sessions share, so the inbox can't tell which terminal it's in. For now, start Codex with codex --no-daemon to see its inbox here."
@@ -154,6 +147,7 @@ export const undrawableReadView = (
       isReadFailed: read.isReadFailed,
       isFetchingPrs: read.isFetchingPrs,
       turnReadFailedAt: read.turnReadFailedAt,
+      openDialog: read.openDialog?.kind ?? null,
     },
     machine === null
       ? null
@@ -209,11 +203,12 @@ export function screenOf(
     isFetchingPrs: read.isFetchingPrs,
     isSendHeld: read.isSendHeld,
     stop: stopScreenOf(read),
+    canContinue: takesRemoteResume(read.session, read.envelope.remoteActions),
     signIn: signInBanner(read.session.stop, read.signInHost),
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null,
     pressReading: pressReadingOf(read, o.queue.copies),
-    helpers: read.session.ledger.overview?.children ?? [],
+    session: read.session,
     under,
     next: o.next ?? null,
   }

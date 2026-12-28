@@ -1,4 +1,4 @@
-import type { CallRecord, PrFetchFailure, PrView, Session } from '../../types'
+import type { CallRecord, Dialog, PrFetchFailure, PrView, Session } from '../../types'
 import { GH_TIMEOUT_MS } from '../domain/gh'
 import { PR_POLL_MS, PR_SHARED_MS, PRS_REFRESH_MS } from '../domain/pr-fetch'
 import { isStatusQuiet } from '../domain/status-freshness'
@@ -48,17 +48,20 @@ export type ViewSync = {
   turn: TurnSync
   gh: GhSync
   prs: Record<string, PrSync>
+  /** The kind of the agent's own dialog that waits on the person, or null while none is open or the host can't tell. */
+  openDialog: Dialog['kind'] | null
 }
 
 /**
  * What a host knows about its sources outside the saved session. `isReadFailed`: it could not read the saved inbox.
  * `isFetchingPrs`: a PR fetch runs; the mod saves this in `prViews.isFetching`. `turnReadFailedAt`: when Codex last
- * failed to read whether a turn runs, or null. `isDemo`: it draws the sample, whose PRs no fetch reads, so they count as read.
+ * failed to read whether a turn runs, or null. `openDialog`: as in `ViewSync`. `isDemo`: it draws the sample, whose PRs no fetch reads, so they count as read.
  */
 export type SyncInputs = {
   isReadFailed: boolean
   isFetchingPrs: boolean
   turnReadFailedAt: number | null
+  openDialog: Dialog['kind'] | null
   isDemo: boolean
 }
 
@@ -66,6 +69,7 @@ export const NO_SYNC_INPUTS: SyncInputs = {
   isReadFailed: false,
   isFetchingPrs: false,
   turnReadFailedAt: null,
+  openDialog: null,
   isDemo: false,
 }
 
@@ -161,6 +165,7 @@ export function viewSync(s: Session, now: number, inputs: SyncInputs): ViewSync 
     turn: turnSync(s, inputs),
     gh: ghSync(s.prViews),
     prs,
+    openDialog: inputs.openDialog ?? null,
   }
 }
 

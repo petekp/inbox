@@ -17,7 +17,6 @@ import {
   startTyping,
   stepCursor,
   toggleHelp,
-  toggleParent,
   unlessGuarded,
 } from './mod-pane-input'
 import { showTab } from './mod-pane-open'
@@ -82,7 +81,6 @@ export function paneHandlers(m: Mod, surface: RenderSurface): PaneHandlers {
       ),
     pressTitle: id => pressTitle(m, id),
     showTab: tab => showTab(m, tab),
-    toggleParent: id => toggleParent(m, id),
     closeField: id => closeField(m, id),
     editDraft: (id, text) => sendEvent({ type: 'edit-draft', id, text }),
     toggleHelp: () => toggleHelp(m),

@@ -1,0 +1,90 @@
+import type { Absence, ActiveTurn, LastHere, Session, TurnEnd } from '../../types'
+
+/** How long the person sends no message and presses nothing before they count as away. */
+export const AWAY_MS = 4 * 60 * 60_000
+
+/**
+ * How much later than saved the start of a turn's process may read before another process has taken its pid. A clock
+ * correction moves the start `ps` gives, and a wrong answer would say that a running agent stopped.
+ */
+export const RUNNER_START_SLACK_MS = 60_000
+
+type Presence = Session['presence']
+
+/** The turn that ran when `p` was saved, or null when none did or its host saved nothing about it. */
+export function openTurn(p: Presence): ActiveTurn | null {
+  const t = p.activeTurn
+  if (!t || t.isLost || !p.isTurnRunning) return null
+
+  return t.turn === p.turnsStarted ? t : null
+}
+
+/**
+ * The saved turn when it was cut off and is still the newest one, or null. An earlier build can start or end a turn and
+ * leave this field as it was.
+ */
+function cutTurn(p: Presence): ActiveTurn | null {
+  const t = p.activeTurn
+  if (!t || p.isTurnRunning) return null
+  const isNewestTurn = t.turn === p.turnsStarted
+  const hasEndedSince = p.lastReplyAt !== null && p.lastReplyAt >= t.at
+
+  return isNewestTurn && !hasEndedSince ? t : null
+}
+
+/** The turn that stopped with no end, or null. */
+export function lostTurn(p: Presence): ActiveTurn | null {
+  const t = cutTurn(p)
+
+  return t?.isLost ? t : null
+}
+
+/** The turn a host cut off and kept, since it does not know yet whether the turn's process ended before the turn did. */
+export function undecidedTurn(p: Presence): ActiveTurn | null {
+  const t = cutTurn(p)
+
+  return t && !t.isLost ? t : null
+}
+
+/** How the newest turn ended, or null when it runs or no host said. */
+export function newestTurnEnd(p: Presence): TurnEnd | null {
+  const e = p.lastTurnEnd
+  if (!e || p.isTurnRunning) return null
+
+  return e.turn === p.turnsStarted && e.at === p.lastReplyAt ? e : null
+}
+
+/** Where the goal's steps stand at `at`. */
+export function stepsAt(overview: Session['ledger']['overview'], at: number): LastHere {
+  const goal = overview?.goal ?? null
+  if (overview === null || goal === null) return { at, goalSetAt: null, steps: null }
+  if (goal.isAwaitingMilestones) return { at, goalSetAt: goal.setAt, steps: null }
+  const steps = overview.milestones.map(
+    m => [m.id, m.status === 'done' || m.status === 'dropped' ? m.status : 'open'] as const,
+  )
+
+  return { at, goalSetAt: goal.setAt, steps: Object.fromEntries(steps) }
+}
+
+type Seen = Pick<Session, 'presence' | 'lastActions'>
+
+/** The action of a PR's Dismiss, which a fetch also saves when it finds the PR merged or closed. */
+const PR_DISMISS = 'pr-dismiss'
+
+/** The person's last message or press. A later one that an earlier build saved has a time and no steps. */
+export function lastHereOf({ presence, lastActions }: Seen): LastHere | null {
+  const saved = presence.lastHere ?? null
+  const presses = Object.values(lastActions).filter(a => a.action !== PR_DISMISS)
+  const at = Math.max(presence.lastTypedMessageAt ?? -Infinity, ...presses.map(a => a.at))
+  if (saved && saved.at >= at) return saved
+
+  return at === -Infinity ? null : { at, goalSetAt: null, steps: null }
+}
+
+/** The absence the Status tells the person about: the one still going on, else the last one they came back from. */
+export function absenceOf(s: Seen, now: number): Absence | null {
+  const here = lastHereOf(s)
+  const isAway = here !== null && now - here.at >= AWAY_MS
+
+  return isAway ? { ...here, read: null } : (s.presence.back ?? null)
+}

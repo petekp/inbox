@@ -1,5 +1,6 @@
 import { titleTintEndsAt } from '../../core/view/arrivals'
 import { asksStop } from '../../core/view/banners'
+import type { ShownStop } from '../../core/view/banners'
 import { allRows, type ModLook } from '../../core/view/rows'
 import type { SessionView } from '../../core/view/session-view'
 import { isRowTab, isShownTab, type ShownTab } from '../../core/view/tabs'
@@ -17,7 +18,7 @@ import {
   type UiEvent,
   type UiState,
 } from '../../core/view/ui-controller-types'
-import type { Cursor, Draft, RowNote, Stop, Tab } from '../../types'
+import type { Cursor, Draft, RowNote, Tab } from '../../types'
 
 /** The terminal draws running marks as text frames and the title tint in steps. */
 const MOD_TERMINAL_LOOK: LookConfig = {
@@ -47,7 +48,7 @@ export function modUiOf(saved: UiState | null, look: ModLook): UiState {
 /** What the drawn session says about its host. A stop the Asks tab draws and an unread conversation hold its place. */
 export function hostFactsOf(drawn: {
   prViews: { isFetching: boolean }
-  stop: Stop | null
+  stop: ShownStop | null
   isUnread: boolean
   lastTypedMessageAt: number | null
 }): HostFacts {

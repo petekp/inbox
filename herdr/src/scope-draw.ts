@@ -125,7 +125,7 @@ function drawPageRows(
   const { under } = runs
   const topOnTab = tab === 'needsYou' ? (under?.top ?? []) : []
   const rowsOnTab = [...topOnTab, ...Object.values(under?.groups ?? {}).flat()]
-  const mayRunsHaveRows = rowsOnTab.length > 0 || under?.isMissingSome === true || (under?.unreadSessions ?? 0) > 0
+  const mayRunsHaveRows = rowsOnTab.length > 0 || under?.isMissingSome === true || (under?.page.unreadSessions ?? 0) > 0
   const isKeptOnly = nextUse === 'kept' || mayRunsHaveRows
   const isInUse = lastNext !== null && (isOnNext || isSettling(inputs, lastNext))
   if (isKeptOnly && !isInUse) return runs
@@ -221,7 +221,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
     typing: inputs.typing !== null && result.replyTargets.has(inputs.typing) ? inputs.typing : null,
     rowIds: nearRowIds(result),
     foldIds: scopedFoldsIn(result.blocks),
-    shownOrder: result.order ?? result.under?.order ?? inputs.shownOrder,
+    shownOrder: result.order ?? result.under?.page.order ?? inputs.shownOrder,
     actions: result.actions,
     replyTargets: result.replyTargets,
     resume,

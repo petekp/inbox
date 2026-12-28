@@ -119,56 +119,70 @@ test('drainPendingMessages sends FIFO, deduplicates, retries failed reports with
   }
 })
 
-test('NeedsYou draws a stop banner with Resume when supportsResume is true', async () => {
-  const window = new Window({ url: 'https://inbox.test/' })
-  const restore = installGlobals(window)
-  try {
-    const { NeedsYou } = await import('../src/tab-groups')
-    const now = 1_800_000_000_000
-    const base = emptyState('s1')
-    const session: SessionState = {
-      ...base,
-      ...emptySession(),
-      stop: {
-        kind: 'api-error',
-        apiError: { cause: 'rate-limit', text: '429' },
-        detail: 'rate_limit',
-        resets: null,
-        at: now - 5_000,
-      },
+const LIMITED = {
+  stop: {
+    kind: 'api-error' as const,
+    apiError: { cause: 'rate-limit' as const, text: '429' },
+    detail: 'rate_limit',
+    resets: null,
+    at: 1_800_000_000_000 - 5_000,
+  },
+}
+const AGENT_CLOSED = {
+  presence: {
+    ...emptySession().presence,
+    activeTurn: { turn: 0, runner: null, at: 1_800_000_000_000 - 5_000, isLost: true as const },
+  },
+}
+
+for (const [why, stopped, text] of [
+  ['an API error', LIMITED, /The API is limiting requests\..*Resume/],
+  ['a turn whose agent closed', AGENT_CLOSED, /The agent closed before it finished\..*Resume/],
+] as const)
+  test(`NeedsYou draws the stop of ${why} with Resume when supportsResume is true`, async () => {
+    const window = new Window({ url: 'https://inbox.test/' })
+    const restore = installGlobals(window)
+    try {
+      const { NeedsYou } = await import('../src/tab-groups')
+      const now = 1_800_000_000_000
+      const base = emptyState('s1')
+      const session: SessionState = {
+        ...base,
+        ...emptySession(),
+        ...stopped,
+      }
+      const view = {
+        ...sessionView(session, now, SETTLED_MS, NO_HOLDS, {}, false, NO_SYNC_INPUTS),
+        heard: 'heard' as const,
+        at: now,
+        source: { session, holds: NO_HOLDS, inputs: NO_SYNC_INPUTS },
+        thread: 's1',
+        devPage: 'ui://inbox/tab-000000000000',
+        isFetchingPrs: false,
+        isGhMissing: false,
+        supportsResume: true,
+      }
+      const root = window.document.createElement('div')
+      render(
+        h(NeedsYou, {
+          v: view,
+          lists: {
+            questions: [],
+            tasks: [],
+            findings: [],
+            findingGroups: [],
+            counts: { needsYou: 0, findings: 0, prs: 0 },
+          } as never,
+          folds: {},
+          now,
+        }),
+        root,
+      )
+      assert.match(root.textContent ?? '', text)
+    } finally {
+      await restore()
     }
-    const view = {
-      ...sessionView(session, now, SETTLED_MS, NO_HOLDS, {}, false, NO_SYNC_INPUTS),
-      heard: 'heard' as const,
-      at: now,
-      source: { session, holds: NO_HOLDS, inputs: NO_SYNC_INPUTS },
-      thread: 's1',
-      devPage: 'ui://inbox/tab-000000000000',
-      isFetchingPrs: false,
-      isGhMissing: false,
-      supportsResume: true,
-    }
-    const root = window.document.createElement('div')
-    render(
-      h(NeedsYou, {
-        v: view,
-        lists: {
-          questions: [],
-          tasks: [],
-          findings: [],
-          findingGroups: [],
-          counts: { needsYou: 0, findings: 0, prs: 0 },
-        } as never,
-        folds: {},
-        now,
-      }),
-      root,
-    )
-    assert.match(root.textContent ?? '', /Resume/)
-  } finally {
-    await restore()
-  }
-})
+  })
 
 test('viewWithPresses preserves heard and the open dialog when its source session has neither', async () => {
   const { viewWithPresses } = await import('../src/core')

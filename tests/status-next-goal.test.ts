@@ -6,6 +6,8 @@ import { goalPressed } from '../core/domain/goal-press'
 import { removeGoal } from '../core/domain/status-goal-ops'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import { emptyTab } from '../core/view/empty-tab'
+import { emptySession } from '../core/view/session-files'
+import { sessionView } from '../core/view/session-view'
 import { goalKeyPlan } from '../core/view/status-keys'
 import { applyStatus } from '../core/domain/status-ops'
 import { goalBlocks } from '../core/domain/status-prompt-goal'
@@ -219,7 +221,7 @@ test('a saved Status with a suggested goal upgrades without it, and the call is 
 })
 
 test('Set a goal opens an empty goal field, as the primary button of the empty Status page, quiet on the Goal heading of a page with work, and normal once the goal is met', () => {
-  const empty = { statusPage: page(null, 20 * MIN) } as Parameters<typeof emptyTab>[0]
+  const empty = sessionView(emptySession(), 20 * MIN, 0)
   const setAGoal = { label: 'Set a goal', press: { action: 'type-goal', text: '' } }
   expect(emptyTab(empty, { tab: 'overview', isGoalFieldOpen: false })?.under).toMatchObject({
     is: 'set-goal',
