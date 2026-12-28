@@ -5,7 +5,8 @@ the time the video's timeline gives it, and logs them on the recorder's clock, w
 
 <beat> is a beat's id in the video's timeline, such as side-by-side. A beat that shows several apps takes the app's
 look, such as terminal. Before a take, set the app up in the VM in the state the beat starts from. For the launch
-video's side-by-side beat, that is the inbox docked, in the demo, on Asks with the first question open. The take
+video's side-by-side beat, that is the inbox docked, in the demo, on Asks with the first question open. The Claude app's
+look, desktop, clicks through APP_INPUT, which guest.py describes. The take
 is saved to takes/<video>/<beat>-<look>.mov, or takes/<video>/<beat>.mov, with the recorder's sidecar and the click
 log beside it. cut.py turns it into the clip the video plays.
 
@@ -70,6 +71,7 @@ def main():
     recorder = guest.Recorder(host, name)
     hand = guest.Hand(host)
     hand.read_clock()
+    app_input = guest.AppInput() if look == 'desktop' else None
     log = []
 
     try:
@@ -83,6 +85,12 @@ def main():
             x, y = s['click']
             # The click goes this much early, so its result shows at the state's time.
             due = start + s['at'] - s.get('lead', 0)
+            if app_input:
+                time.sleep(max(0.0, due - app_input.delay - time.monotonic()))
+                app_input.click(x, y)
+                planned = due + hand.offset
+                log.append({'at': s['at'], 'command': f'click {x} {y}', 'due': planned, 'sent': planned})
+                continue
             time.sleep(max(0.0, due - HOVER_LEAD - time.monotonic()))
             hand.send(f'move {x} {y}')
             time.sleep(max(0.0, due - time.monotonic()))
@@ -99,6 +107,8 @@ def main():
     finally:
         recorder.stop(takes)
         hand.close()
+    if app_input:
+        app_input.close()
 
     sidecar = json.load(open(os.path.join(takes, name + '.json')))
     first = sidecar['firstFrameHostTime']

@@ -2,23 +2,30 @@
   "side-by-side-terminal": {
     "src": "launch/takes/side-by-side-terminal.mp4",
     "width": 2620,
-    "height": 1740,
-    "window": [0.0, 25.0, 1024.0, 680.0],
-    "beatStartsAt": 2.1094
+    "height": 2970,
+    "window": [0, 25, 1024, 1161],
+    "beatStartsAt": 2.6961
   },
   "side-by-side-desktop": {
     "src": "launch/takes/side-by-side-desktop.mp4",
     "width": 2620,
-    "height": 1758,
-    "window": [0, 25, 1024, 687],
-    "beatStartsAt": 2.1407
+    "height": 2970,
+    "window": [0, 25, 1024, 1161],
+    "beatStartsAt": 2.7559
   },
   "side-by-side-codex": {
     "src": "launch/takes/side-by-side-codex.mp4",
     "width": 2620,
-    "height": 1760,
-    "window": [0, 25, 1024, 688],
-    "beatStartsAt": 2.0608
+    "height": 2970,
+    "window": [0, 25, 1024, 1161],
+    "beatStartsAt": 2.7965
+  },
+  "side-by-side-antigravity": {
+    "src": "launch/takes/side-by-side-antigravity.mp4",
+    "width": 2620,
+    "height": 2970,
+    "window": [0, 25, 1024, 1161],
+    "beatStartsAt": 2.8172
   },
   "question": {
     "src": "launch/takes/question.mp4",
