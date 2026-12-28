@@ -2,7 +2,7 @@ import type { SessionKey, SummaryRowFeedback } from '../../core/domain/session-t
 import { feedbackText } from '../../core/view/feedback'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 import { ROW_COPY } from '../../core/view/rows'
-import { scopedAnswerTree, scopedAskButtons, scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
+import { ownRowOf, scopedAnswerTree, scopedAskButtons, scopedAskId, scopedAskMark } from '../../core/view/scoped-plan'
 import type { ScopedAskRow } from '../../core/view/scoped-view'
 import { holdsUp } from '../../core/view/scoped-cards'
 import { rowFrom } from '../../core/view/scoped-from'
@@ -17,7 +17,7 @@ import { besideUnsent, resultLine, type RowLine } from './out'
 import type { RowSession } from './row-inputs'
 import type { LocalResult } from '../../types'
 
-/** What the scoped look keeps about its rows: the selected one, those collapsed, those with every answer shown, the open field, drafts and failed presses. */
+/** What the scoped look keeps about its rows: the selected one, those collapsed, those with every answer shown, the open field, drafts, failed presses and what its presses opened. */
 export type ScopedRowUi = {
   selectedKey: string | null
   /** The session on the terminal the look follows, whose card on All offers no way to its terminal. */
@@ -28,6 +28,8 @@ export type ScopedRowUi = {
   typing: string | null
   drafts?: ReadonlyMap<string, string>
   pressErrors: ReadonlyMap<string, string>
+  /** How the opens and copies the look ran for a row went, by its block. */
+  localResults: ReadonlyMap<string, LocalResult>
 }
 
 export function scopedFieldOf(rowId: string, isDiscard: boolean): Field {
@@ -106,6 +108,8 @@ export function askRowBlock(
   const isTyping = isOpen && ui.typing === blockId
   const hasGoThere = entry?.terminal != null && holdsUp(row)
   const isAllShown = ui.optionsShown.has(blockId)
+  const own = isOpen ? ownRowOf(entry?.view, row.ask.id) : null
+  const local = ui.localResults.get(blockId)
   const answerTree = scopedAnswerTree(row, isAllShown)
   const answers = (answerTree?.notes ?? []).map((note, n) => ({ buttonId: answerButtonId(row.key, n), note }))
   const isNamedByFromLine = isOpen && card?.isOwn === false && !card.isPlainSource
@@ -135,7 +139,7 @@ export function askRowBlock(
     ...(source ? { source } : {}),
     ...(card?.isPlainSource ? { isPlainSource: true as const } : {}),
     ...(o.opens ? { opens: o.opens } : {}),
-    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors, undefined, row.ask.feedback) ?? stopLineOf(row),
+    feedback: rowFeedbackOf(blockId, row.ask.id, entry, ui.pressErrors, local, row.ask.feedback) ?? stopLineOf(row),
     settled: null,
     isDim: false,
     isSelectable: true,
@@ -144,7 +148,7 @@ export function askRowBlock(
     body,
     ...(isOpen && answerTree ? sideBySideOf(answers, answerTree.answerRow) : {}),
     buttons: isOpen
-      ? plannedButtons(scopedAskButtons(row, hasGoThere, isAllShown), {
+      ? plannedButtons(scopedAskButtons(row, hasGoThere, isAllShown, own), {
           rowKey: row.key,
           blockId,
           rowId: row.ask.id,
@@ -153,6 +157,7 @@ export function askRowBlock(
           entry,
           preconditions: rowPreconditions(row.ask.id, row.ask.rowVersion, entry),
           actions: o.actions,
+          own,
           isTreeDrawn: answerTree !== null,
         }).filter(b => !isTyping || b.isOption)
       : [],

@@ -131,9 +131,10 @@ function drawPageRows(
   if (isKeptOnly && !isInUse) return runs
   const isKept = isInUse || (!isOpening && lastNext?.isEarly === false)
   const kept = lastNext !== null && isKept ? { ...lastNext, isInUse } : null
-  const { collapsedRows = new Set(), optionsShown = new Set(), pressErrors = new Map(), typing = null, drafts } = screen
+  const { collapsedRows = new Set(), optionsShown = new Set(), typing = null, drafts } = screen
+  const { pressErrors = new Map(), localResults = new Map() } = screen
   const next = drawNextRow({ view: every(), pageKey, tab, kept, isKeptOnly, wasTabUsed }, sessions, {
-    ui: { selectedKey, collapsedRows, optionsShown, pressErrors, typing, drafts },
+    ui: { selectedKey, collapsedRows, optionsShown, pressErrors, localResults, typing, drafts },
     actions: runs.actions,
     replyTargets: runs.replyTargets,
     lookup,

@@ -6,7 +6,6 @@ import { rowFrom } from '../../core/view/scoped-from'
 import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { scopedFindingButtons, scopedPrButtons } from '../../core/view/scoped-plan'
 import type { ScopedFindingRow, ScopedPrRow } from '../../core/view/scoped-view'
-import type { LocalResult } from '../../types'
 import { spansOf } from './blocks'
 import type { BodyLine, PrBlock, RowBlock } from './blocks'
 import type { ScopedActionTarget, ScopedReplyTarget } from './draw-scoped'
@@ -94,7 +93,6 @@ export function findingRowBlock(
 export function prRowBlock(
   row: ScopedPrRow,
   { ui, actions, lookup }: Pick<PageRows, 'ui' | 'actions' | 'lookup'>,
-  localResults: ReadonlyMap<string, LocalResult> | undefined,
   unlisted: string[],
 ): PrBlock {
   const blockId = `scoped:${row.key}`
@@ -123,6 +121,6 @@ export function prRowBlock(
       ...(url ? { openUrl: url } : {}),
       prNumber: row.pr.number,
     }),
-    feedback: rowFeedbackOf(blockId, rowId, entry, ui.pressErrors, localResults?.get(blockId)),
+    feedback: rowFeedbackOf(blockId, rowId, entry, ui.pressErrors, ui.localResults.get(blockId)),
   }
 }

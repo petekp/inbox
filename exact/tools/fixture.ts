@@ -141,6 +141,7 @@ await writeFile(
 const artifactTask = state.ledger.items.find(item => item.id === 'i17')!
 artifactTask.turn = state.ledger.turn
 artifactTask.helps = [
+  { kind: 'run', command: 'npm run calibrate', name: 'calibration' },
   { kind: 'open', path: join(root, 'sample-note.txt') },
   { kind: 'open', path: join(root, 'sample-comparison.html') },
 ]

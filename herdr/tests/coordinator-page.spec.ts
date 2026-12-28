@@ -4,8 +4,10 @@ import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
-import type { Session, Stop } from '../../types'
+import { SETTLED_MS } from '../../core/view/timing'
+import type { Help, Session, Stop } from '../../types'
 import {
+  HERE,
   LEAD,
   SAME_ID,
   WORKER,
@@ -13,6 +15,7 @@ import {
   changedWhileHidden,
   folderOf,
   found,
+  goTo,
   keyOf,
   later,
   now,
@@ -31,7 +34,7 @@ import {
   type Panel,
 } from './agents'
 import { AGENT, NOW } from './fixtures'
-import { allOf, sessionFiles } from './gpui-stand-in'
+import { allOf, copiedByLook, openedByLook, sessionFiles } from './gpui-stand-in'
 import { ListWindow } from './list-window'
 
 beforeEach(startedAfresh)
@@ -272,3 +275,66 @@ test('a coordinator’s page never says that nothing is needed while a session i
     expect(textOn(panel).join(' ')).not.toContain('Nothing needed')
   }
 })
+
+const HELPS: Help[] = [
+  { kind: 'run', command: 'npm test', name: 'tests' },
+  { kind: 'link', url: 'https://example.com/guide', name: 'guide' },
+  { kind: 'open', path: '/work/plan.md' },
+  { kind: 'terminal', command: 'npm login', name: 'sign-in' },
+]
+const PR_PAGE = 'https://github.com/acme/visor/pull/31'
+
+function withSteps(id: string): Session {
+  const demo = demoSession(NOW, AGENT)
+  const items = demo.ledger.items
+    .filter(i => i.id === id)
+    .map(i => ({ ...i, context: 'It waits on acme/visor#31.', helps: HELPS }))
+  return { ...demo, ledger: { ...demo.ledger, items, findings: [] } }
+}
+
+function pressesOn(panel: Panel, row: string) {
+  buttonOf(panel, row, 'Reply')
+  const block = panel.panel.blocks.find(b => b.kind === 'row' && b.id === rowIdOf(row))
+  if (block?.kind !== 'row') throw new Error(`${row} is not drawn`)
+  return block.buttons.flatMap(({ label, hotkey, does }) => {
+    const isAskedOnlyThere = does.is === 'press' && does.press.action === 'compare'
+    return does.is === 'press' && !isAskedOnlyThere ? [[label, hotkey]] : []
+  })
+}
+
+for (const [kind, id] of [
+  ['question', 'd11'],
+  ['task', 'd16'],
+] as const)
+  test(`a ${kind} offers the steps of its own session’s page, in their order, on an empty tab, All and a coordinator’s page`, async () => {
+    const panel = await openedOn(WORKER)
+    for (const a of [HERE, LEAD, SAME_ID]) save(a, emptySession())
+    save(WORKER, withSteps(id))
+    await reread(panel)
+    const own = pressesOn(panel, pageRow(id))
+    expect(own.map(([label]) => label)).toEqual(
+      expect.arrayContaining(['Run tests', 'Open guide', 'Open plan.md', 'Copy sign-in', 'Open PR #31']),
+    )
+
+    const elsewhere = scopedRow(WORKER, id)
+    for (const go of [() => goTo(panel, HERE), () => toAll(panel), () => goTo(panel, LEAD)]) {
+      await go()
+      later(SETTLED_MS)
+      expect(pressesOn(panel, elsewhere)).toEqual(own)
+      openedByLook.length = 0
+      panel.click(buttonOf(panel, elsewhere, 'Open PR #31'))
+      expect(textOn(panel).join(' ')).toContain('Opening PR #31…')
+      await panel.settle()
+      expect(textOn(panel).join(' ')).toContain('✓ Opened PR #31')
+      expect(openedByLook).toEqual([PR_PAGE])
+    }
+    copiedByLook.length = 0
+    panel.click(buttonOf(panel, elsewhere, 'Copy sign-in'))
+    await panel.settle()
+    expect(copiedByLook).toEqual(['npm login'])
+    expect(pressesSent()).toEqual([])
+
+    panel.click(buttonOf(panel, elsewhere, 'Run tests'))
+    await panel.settle()
+    sentOnlyTo(WORKER, id)
+  })

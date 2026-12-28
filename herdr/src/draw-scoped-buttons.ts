@@ -2,15 +2,18 @@ import { prName } from '../../core/domain/forge'
 import type { Precondition } from '../../core/domain/preconditions'
 import type { RowPress } from '../../core/domain/presses'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
+import { localEffects } from '../../core/domain/help-steps'
 import type { PrPress } from '../../core/view/pr-press'
+import type { RowView } from '../../core/view/rows'
 import { rowFromText, type RowFrom } from '../../core/view/scoped-from'
 import type { ScopedPlanButton } from '../../core/view/scoped-plan'
+import type { PressKind } from '../../types'
 import type { BodyLine, Button } from './blocks'
 import { button, GO_THERE } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
 import { outAction } from './out'
 import type { RowSession } from './row-inputs'
-import type { HereEffect } from './run-here'
+import { isRunHere, type HereEffect } from './run-here'
 
 /** Whether this button's own press is out, as the shared plans' `isOut` says, so a row's other buttons stay pressable. */
 function isPressOut(rowId: string, press: RowPress | PrPress, entry: RowSession | undefined): boolean {
@@ -19,7 +22,7 @@ function isPressOut(rowId: string, press: RowPress | PrPress, entry: RowSession 
 
 const HANDOFF_PRESSES: ReadonlySet<string> = new Set(['resume', 'address'])
 
-function pressKindOf(press: RowPress | PrPress): 'handoff' | 'local' | 'mark' | 'talk' {
+function pressKindOf(press: RowPress | PrPress): PressKind {
   if (press.action === 'explain') return 'talk'
   if (press.action === 'pr-open') return 'local'
   return HANDOFF_PRESSES.has(press.action) ? 'handoff' : 'mark'
@@ -30,6 +33,20 @@ export const replyHintTo = (name: string): string => `Reply to ${sessionDisplayN
 
 /** The id of the button of a scoped row's answer `n`, in the plan's order. */
 export const answerButtonId = (rowKey: string, n: number): string => `${rowKey} opt-${n}`
+
+type HereOf = { entry: RowSession | undefined; own?: RowView | null; openUrl?: string; prNumber?: number }
+
+/**
+ * The opens and copies `press` runs on this computer: a step's as its session's own page has them, and a PR's page.
+ * None for a step that page leaves to the session's host, by `isRunHere`.
+ */
+function hereEffectsOf(press: RowPress | PrPress, { entry, own, openUrl, prNumber }: HereOf): HereEffect[] {
+  if (press.action === 'pr-open')
+    return openUrl ? [{ kind: 'open', name: prName(press.ref, prNumber), target: openUrl }] : []
+  const effects = own ? localEffects(own, press) : []
+
+  return isRunHere(effects, entry?.readable?.projectFolder ?? null, entry?.machine ?? null) ? effects : []
+}
 
 /**
  * Draws a scoped row's planned buttons, in the plan's order with the plan's keys, and registers what each one does.
@@ -43,19 +60,18 @@ export function plannedButtons(
     rowId: string
     sessionKey: SessionKey
     sessionName: string
-    entry: RowSession | undefined
     preconditions: Precondition[]
     actions: Map<string, ScopedActionTarget>
-    openUrl?: string
-    prNumber?: number
     /** Whether the row draws its answers on a tree, in place of its line of buttons. */
     isTreeDrawn?: boolean
-  },
+  } & HereOf,
 ): Button[] {
   const { rowKey, entry, actions } = o
   let answers = 0
-  const idOf = (press: RowPress | PrPress): string =>
-    press.action === 'answer' ? answerButtonId(rowKey, answers++) : `${rowKey} ${press.action}`
+  const idOf = (press: RowPress | PrPress): string => {
+    if (press.action === 'answer') return answerButtonId(rowKey, answers++)
+    return `${rowKey} ${outAction(press)}`
+  }
 
   return planned.map((step): Button => {
     const hotkey = step.hotkey ?? undefined
@@ -85,12 +101,9 @@ export function plannedButtons(
       })
       return button(id, GO_THERE, step.emphasis, { is: 'focusTerminal' }, hotkey)
     }
-    const { press, label, emphasis } = step
+    const { press, label, emphasis, kind = pressKindOf(press) } = step
     const id = idOf(press)
-    const opens: HereEffect[] =
-      press.action === 'pr-open' && o.openUrl
-        ? [{ kind: 'open', name: prName(press.ref, o.prNumber), target: o.openUrl }]
-        : []
+    const opens = kind === 'local' ? hereEffectsOf(press, o) : []
     actions.set(id, {
       id,
       sessionKey: o.sessionKey,
@@ -100,7 +113,7 @@ export function plannedButtons(
       ...(opens.length > 0 ? { opens } : {}),
     })
     return {
-      ...button(id, label, emphasis, { is: 'press', press, effects: opens, kind: pressKindOf(press) }, hotkey),
+      ...button(id, label, emphasis, { is: 'press', press, effects: opens, kind }, hotkey),
       isOut: step.pending || isPressOut(press.action === 'resume' ? 'session' : o.rowId, press, entry),
       ...(press.action === 'answer' && o.isTreeDrawn ? { isOption: true as const } : {}),
       ...(step.unmarkedLabel !== undefined ? { unmarkedLabel: step.unmarkedLabel } : {}),
