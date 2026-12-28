@@ -56,8 +56,9 @@ A coordinator is a session that starts other sessions, its delegates, to do
 parts of its work. Each session must run in a Herdr app terminal on the same
 machine. Run a Codex CLI session with `codex --no-daemon`.
 
-- A delegate's questions and tasks show in its coordinator's inbox, not its
-  own, while the coordinator runs. When none runs, they show in its own.
+- When a delegate has a parent label or a `fleet.domain`, its questions and
+  tasks go to the session that label names, or to the coordinator of its
+  domain, while that session runs. When none runs, they show in its own inbox.
 - A coordinator keeps its own questions and tasks, even when another session
   started it. Its Status lists its running delegates.
 - A coordinator's page opens on **Status**, which ends with the sessions it
@@ -89,13 +90,21 @@ The inbox reads each session's place from its Herdr terminal's labels:
 | `inbox.parent` or `fleet.parent` | The terminal of the session that started this one |
 | `inbox.role` or `fleet.role` | `coordinator` makes the session a coordinator |
 | `fleet.domain` | The area of work, such as a repo. A session with no parent label belongs to the coordinator of its domain. |
+| `fleet.brief` | The path of the file that tells a delegate what to do |
 
 Herdr also records which terminal started each terminal. The inbox reads
 that as the parent when no parent label names one. A session with a parent
 or a `fleet.domain`, and no `coordinator` role, is a delegate. A parent
 counts only while its terminal is live and runs an agent with the inbox.
 So an agent you start from the terminal of an agent that runs the inbox
-becomes its delegate.
+shows under it as its delegate.
+
+Only a parent label or a `fleet.domain` sends a delegate's questions and tasks
+to another session: the one the label names, or the coordinator of the domain.
+The inbox tells that agent to record only findings, and to put its questions
+where its `fleet.brief` says. With no such label, it tells the agent to send
+them to that session. A delegate with neither a parent label nor a domain
+records its own questions in your inbox.
 
 The inbox does not set these labels. [What other tools may read](for-other-tools.md)
 lists the ones it sets, for a program that reads them.

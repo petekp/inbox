@@ -39,6 +39,8 @@ export type SummaryAsk = {
   feedback?: SummaryRowFeedback | null
   /** A stop's kind, which says whether Resume can continue past it. Absent on other asks and from an older summary. */
   stopKind?: 'sign-in' | 'billing' | 'usage-limit' | 'api-error'
+  /** The ids of the goal's unfinished steps it holds up. Absent from an older summary. */
+  steps?: readonly string[]
   /**
    * The last Resume pressed for a stop since it stopped: when, why its message could not be sent, or null, and whether
    * its host gave up waiting to see the message arrive.
@@ -75,12 +77,21 @@ export type SummaryPr = {
   needsYou?: boolean
 }
 
+/** A step of the session's goal, as the goal bar's segment for it says. */
+export type SummaryStep = { id: string; name: string; state: 'done' | 'under-way' | 'to-come' }
+
 export type SummaryDelegate = {
   name: string
   status: 'working' | 'blocked' | 'finished'
   summary: string | null
   /** The helper's id in its session's Status, which the `ref` of its `LiveTerminal` equals. */
   ref?: string
+  /** The id of the unfinished step its work serves, or null. Absent from an older summary. */
+  step?: string | null
+  /** When it began the work it is linked to. Absent from an older summary. */
+  since?: number
+  /** When its last run ended, or null while it runs. Absent from an older summary. */
+  endedAt?: number | null
 }
 
 export type LocalPressOutcome = {
@@ -102,6 +113,8 @@ export type SessionSummary = {
   host: string
   name: string
   project: string | null
+  /** The repository, as `Place.repo` has it, or null when none is known. Absent from an older summary. */
+  repo?: string | null
   agent: string
   role: SessionRole
   explicitParentKey: SessionKey | null
@@ -110,6 +123,8 @@ export type SessionSummary = {
   writtenAt: number
   pid: number | null
   goal: string | null
+  /** The goal's steps in the order its Status draws them. Absent from an older summary. */
+  steps?: readonly SummaryStep[]
   head: { title: string; description: string | null } | null
   isTurnRunning: boolean
   isStopped: boolean

@@ -12,6 +12,8 @@ import { rowsOnTheirWay } from './settled-views'
 export type ReadHooks = {
   /** It changed what the provider holds: the session's file, or whether its machine answers. */
   held?(key: SessionKey, home: HomeKey): void
+  /** It found how a press the person made went. */
+  heardOfPress?(): void
   /** It checked the presses out, and may have ended some. */
   settled?(key: SessionKey, home: HomeKey): void
   /** It changed what the scope draws. */
@@ -83,6 +85,7 @@ export async function hearStored(
   const isSettling = isAnswered && queue.isAwaiting()
   if (isSettling) {
     await queue.settle(view, read.lastPress, read.envelope.agent, clock.timer)
+    if (pressesOf(entry) !== presses) hooks.heardOfPress?.()
     if (!isNewest()) return
   }
   if (entry.summarized !== stored.revision || entry.isPressedSince || isSettling || isRetelling) {
@@ -97,5 +100,6 @@ export async function hearStored(
   const isChanged =
     isRetelling || marks !== heard.marks || pressesOf(entry) !== presses || !isSameSummary(entry.summary, summary)
   entry.heard = { ...entry.heard, marks }
+  if (pressesOf(entry) !== presses) hooks.heardOfPress?.()
   if (isChanged) hooks.changed?.()
 }

@@ -83,7 +83,10 @@ export function footer(d: Draw, isPageScrolling: boolean): string[] {
           : [...statusHints(screen.view, ui), ...(isPageScrolling ? ['↑↓ scroll'] : []), 'tab switch', '? help']
   const hints = [...askHints, ...keyHints]
   const model = `${inboxModelText(screen)} `
-  const hintLine = ` ${hints.map(h => s.dim(h)).join(` ${s.tone('sep', '·')} `)}`
+  const isFieldLost = ui.lostField !== null
+  const hintLine = isFieldLost
+    ? ` ${ROW_COPY.fieldLost}`
+    : ` ${hints.map(h => s.dim(h)).join(` ${s.tone('sep', '·')} `)}`
   const fitsBesideHints = width - visibleLength(hintLine) - visibleLength(model) >= 2
   if (fitsBesideHints) out.push(spread(hintLine, s.dim(model), width))
   else out.push(fit(hintLine, width), fit(` ${s.dim(model.trimEnd())}`, width))

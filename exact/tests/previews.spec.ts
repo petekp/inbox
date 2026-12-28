@@ -224,13 +224,16 @@ test('a preview ends after its time, and a reload says how to open it again', as
   const preview = await open('page.html')
   const now = performance.now()
   const clock = spyOn(performance, 'now').mockReturnValue(now + PREVIEW_TTL_MS - 1000)
-  expect((await page(preview)).status).toBe(200)
-  clock.mockReturnValue(now + PREVIEW_TTL_MS + 1000)
-  const late = await page(preview)
-  const tab = await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}`), ORIGIN, opener)
-  clock.mockRestore()
-  expect(late.status).toBe(404)
-  expect([tab?.status, await tab?.text()]).toEqual([404, expect.stringContaining('Open it again from its row')])
+  try {
+    expect((await page(preview)).status).toBe(200)
+    clock.mockReturnValue(now + PREVIEW_TTL_MS + 1000)
+    const late = await page(preview)
+    const tab = await previewTabRoute(new Request(`${ORIGIN}/preview/${preview.token}`), ORIGIN, opener)
+    expect(late.status).toBe(404)
+    expect([tab?.status, await tab?.text()]).toEqual([404, expect.stringContaining('Open it again from its row')])
+  } finally {
+    clock.mockRestore()
+  }
 })
 
 test('the ninth open preview ends the oldest', async () => {
@@ -339,8 +342,7 @@ test('an address ends after its time even when the Mac slept through it', async 
   await put('page.html')
   const preview = await open('page.html')
   const clock = spyOn(Date, 'now').mockReturnValue(Date.now() + PREVIEW_TTL_MS)
-  const response = await page(preview)
-  clock.mockRestore()
+  const response = await page(preview).finally(() => clock.mockRestore())
   expect(response.status).toBe(404)
 })
 
@@ -366,11 +368,24 @@ test.each(endings)('%s drops the files still waiting to be read', async (_name, 
   await put('page.html', names.map(name => `<img src="${name}">`).join(''))
   await Promise.all(names.map(name => put(name)))
   const preview = await open('page.html')
+  let release = () => {}
+  const held = new Promise<boolean>(resolve => (release = () => resolve(true)))
+  const holdReader = () => readAgentFile(binding, join(folder, 'page.html'), null, { isWanted: () => held })
+  const reading = [holdReader(), holdReader()]
   const asked = names.map(name => beside(preview, name))
-  await Bun.sleep(5)
-  end(preview)
+  try {
+    const deadline = performance.now() + 2000
+    while (preview.files.size < names.length) {
+      if (performance.now() > deadline) throw new Error('The preview never queued all the files')
+      await Bun.sleep(1)
+    }
+    end(preview)
+  } finally {
+    release()
+    await Promise.all(reading)
+  }
   const read = (await Promise.all(asked)).filter(({ status }) => status === 200)
-  expect(read.length).toBeLessThan(5)
+  expect(read).toHaveLength(0)
 })
 
 test('a page that names thousands of files opens at once', async () => {

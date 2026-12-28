@@ -60,8 +60,11 @@ export function turnRow(type: 'task_started' | 'task_complete' | 'turn_aborted',
   return JSON.stringify({ type: 'event_msg', payload: { type, turn_id: turnId } })
 }
 
+let emptyTranscript: string | undefined
+
 export function input(event: string, fields: Partial<HookInput> = {}): HookInput {
-  return { hook_event_name: event, session_id: 's1', transcript_path: join(tmpdir(), 'rollout.jsonl'), ...fields }
+  emptyTranscript ??= join(tempDir(), 'rollout.jsonl')
+  return { hook_event_name: event, session_id: 's1', transcript_path: emptyTranscript, ...fields }
 }
 
 export const ROLLOUT_FIXTURE = join(dirname(fileURLToPath(import.meta.url)), '..', 'tests', 'fixtures', 'rollout.jsonl')

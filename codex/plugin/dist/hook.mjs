@@ -352,14 +352,31 @@ function withDrawableText(value, isKept) {
   }
   return drawn ?? value;
 }
-function sliceHead(text3, max) {
-  if (max <= 0) return "";
-  let end = Math.min(text3.length, max);
-  if (end < text3.length) {
-    const code = text3.charCodeAt(end - 1);
-    if (code >= 55296 && code <= 56319) end -= 1;
+function startsCharacter(text3, at2) {
+  const code = text3.charCodeAt(at2);
+  return code >= 32 && code <= 126;
+}
+function characterEdges(text3, at2) {
+  if (at2 <= 0) return { before: 0, after: 0 };
+  if (at2 >= text3.length) return { before: text3.length, after: text3.length };
+  if (startsCharacter(text3, at2)) return { before: at2, after: at2 };
+  let start = at2;
+  while (start > 0 && !startsCharacter(text3, start)) start -= 1;
+  let end = at2;
+  while (end < text3.length && !startsCharacter(text3, end)) end += 1;
+  let edge = start;
+  for (const character of graphemesOf(text3.slice(start, end))) {
+    const next = edge + character.length;
+    if (next > at2) return { before: edge, after: edge === at2 ? at2 : next };
+    edge = next;
   }
-  return text3.slice(0, end);
+  return { before: edge, after: edge };
+}
+function sliceHead(text3, max) {
+  return text3.slice(0, characterEdges(text3, max).before);
+}
+function sliceTail(text3, count) {
+  return text3.slice(characterEdges(text3, text3.length - Math.max(0, count)).after);
 }
 function clip(text3, max) {
   return text3.length <= max ? text3 : sliceHead(text3, max) + " \u2026[cut]";
@@ -2366,7 +2383,8 @@ function delegateRoute(delegate) {
 }
 var DELEGATE_LINE_START = "This is a delegate session:";
 function delegateLine(delegate) {
-  return `${DELEGATE_LINE_START} record only findings, and send questions and tasks to ${delegateRoute(delegate)}. When that session relays the user's answer to an open item, close the item with that answer.`;
+  const [route, parent] = delegate.brief ? [`put questions and tasks where your brief, ${delegate.brief}, says`, "the session that started this one"] : [`send questions and tasks to ${delegateRoute(delegate)}`, "that session"];
+  return `${DELEGATE_LINE_START} record only findings, and ${route}. When ${parent} relays the user's answer to an open item, close the item with that answer.`;
 }
 function inboxText(host, ledger, isOpen2, delegate = null) {
   return [
@@ -2843,6 +2861,8 @@ var ROW_COPY = {
   /** Added to a held row's closed line, so a collapsed held row says its draft waits. */
   draftKept: "Your draft is kept",
   clickField: "Click the field to type",
+  /** Says why keys do nothing once the open field went while the person typed in it. */
+  fieldLost: "Your reply field closed. Press esc to use the keys.",
   relevantFile: "Relevant file: ",
   allOptions: (count) => `All ${count} options`,
   undo: "Undo"
@@ -3450,18 +3470,18 @@ async function readDelegateSession(target, run2) {
   const listed = await terminalList(run2, target.hc, target.terminal);
   const own = listed?.find((t) => t.address === target.terminal);
   if (!listed || !own) return DELEGATE_UNREAD;
-  const claims = parentClaims(own);
+  const { herdr, ...labelled } = parentClaims(own);
+  const starter = parentClaims(listed.find((t) => t.address === herdr));
+  const isStartedByDomain = labelled.domain !== null && starter.role === "coordinator" && starter.domain === labelled.domain;
+  const claims = { ...labelled, herdr: isStartedByDomain ? herdr : null };
   if (!isDelegateClaims(claims)) return null;
-  const refs = [...claims.labels.flatMap((ref) => addressesOf(ref, null, claims.herdr)), claims.herdr];
-  const unlisted = [
-    ...new Set(
-      refs.filter((ref) => ref?.includes("/") === true && !listed.some((t) => t.address === ref))
-    )
-  ];
+  const refs = claims.labels.flatMap((ref) => addressesOf(ref, null, herdr));
+  const unlisted = [...new Set(refs.filter((ref) => ref.includes("/") && !listed.some((t) => t.address === ref)))];
   const reads = await Promise.all(unlisted.map(async (ref) => ({ ref, runs: await runsSession(run2, target.hc, ref) })));
   const running = new Set(reads.filter((r) => r.runs === true).map((r) => r.ref));
-  const parent = parentsIn(listed, target.terminal, running)(own);
-  if (parent !== null) return { parent };
+  const parent = parentsIn(listed, target.terminal, running)(own, claims);
+  const brief = textOf2(own.labels["fleet.brief"])?.replace(new RegExp("\\p{Cc}+", "gu"), " ");
+  if (parent !== null) return brief ? { parent, brief } : { parent };
   return reads.some((r) => r.runs === null) ? DELEGATE_UNREAD : null;
 }
 async function runsSession(run2, hcs, address) {
@@ -4194,7 +4214,7 @@ var KEPT = { person: { start: 6e3, end: 0 }, agent: { start: 8e3, end: 16e3 } };
 var FENCE = "```";
 function cutMessage(text3, { start, end }) {
   if (text3.length <= start + end) return text3;
-  const [head, tail] = [text3.slice(0, start), text3.slice(text3.length - end)];
+  const [head, tail] = [sliceHead(text3, start), sliceTail(text3, end)];
   const isOpen2 = (part) => part.split(FENCE).length % 2 === 0;
   const mark = [CUT];
   if (isOpen2(head) && !isOpen2(tail)) mark.push(FENCE);
@@ -4552,7 +4572,7 @@ function remoteCommandState(log, s) {
     const deliveryId = delivery && "id" in delivery ? delivery.id ?? command.deliveryId : command.deliveryId;
     const delivered = command.delivered || delivery?.state === "arrived";
     const pendingDelivery = !delivered && (delivery?.state === "held" || delivery?.state === "queued" || delivery?.state === "unconfirmed" || last.action === "done" && !delivery && isDoneAwaited(s, row));
-    const error = delivery?.state === "failed" ? delivery.reason.slice(0, 256) : command.error;
+    const error = delivery?.state === "failed" ? sliceHead(delivery.reason, 256) : command.error;
     const state = delivery?.state === "failed" ? "failed" : command.state;
     if (deliveryId === command.deliveryId && delivered === command.delivered && pendingDelivery === command.pendingDelivery && error === command.error && state === command.state)
       continue;
@@ -4706,7 +4726,7 @@ function toolActivity(tool, input) {
   const text3 = (key) => typeof input[key] === "string" ? input[key] : "";
   switch (tool) {
     case "Bash":
-      return `${input.run_in_background ? "started in background" : "ran"}: ${text3("command").slice(0, 140)}`;
+      return `${input.run_in_background ? "started in background" : "ran"}: ${sliceHead(text3("command"), 140)}`;
     case "Edit":
     case "Write":
       return `edited ${text3("file_path")}`;
@@ -5608,6 +5628,7 @@ function workCountText(m, o) {
   const isUnsaid = isOpen(m) && m.text.trim() === "" && done < work.length;
   return isUnsaid ? `${done} of ${work.length} done` : null;
 }
+var reachesMilestone = (o, links, id) => links.some((link2) => link2 === id || o.serves[link2] === id);
 function heldWorkOf(o, askId) {
   const links = o?.askSubjects[askId];
   if (!o || !links?.length) return [];
@@ -5623,10 +5644,7 @@ function milestoneRow(step, o, items, heldWork, isTurnRunning) {
   const isOpen2 = isOpen(m);
   const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => to === m.id ? [id] : []));
   const openServing = new Set(o.subjects.filter((s) => servingIds.has(s.id) && isOpen(s)).map((s) => s.id));
-  const holds = items.filter((i) => {
-    const to = o.askSubjects[i.id] ?? [];
-    return to.some((id) => id === m.id || servingIds.has(id));
-  });
+  const holds = items.filter((i) => reachesMilestone(o, o.askSubjects[i.id] ?? [], m.id));
   const isHeld = isOpen2 && holds.length > 0;
   const ownHolds = holds.filter((i) => {
     const owners = heldWork.get(i.id) ?? [];
@@ -5854,7 +5872,7 @@ function inboxView({
     closedAs: "handled",
     ...last.reply !== void 0 ? { reply: last.reply } : {}
   });
-  const stateOf2 = (id) => {
+  const stateOf = (id) => {
     const last = lastActions[id];
     const finding = last?.action === "address" ? placed2.findings.find((f) => f.id === id) : void 0;
     const pressedLabel = finding ? fixLabel(finding) : last?.text;
@@ -5885,7 +5903,7 @@ function inboxView({
     return isHandedOff(last, turns) ? { is: "handedOff" } : { is: "open" };
   };
   const rowOf = (row) => {
-    const state = stateOf2(row.id);
+    const state = stateOf(row.id);
     const last = lastThere(lastActions[row.id], row);
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt);
     const actions2 = actionsOf(
@@ -6124,14 +6142,14 @@ function milestoneAsSubject(m, subjectRows, rest = [], others = []) {
 }
 
 // ../core/view/goal-bar.ts
-var stateOf = (m) => m.place === "done" ? "done" : m.place === "now" ? "under-way" : "to-come";
+var segmentStateOf = (m) => m.place === "done" ? "done" : m.place === "now" ? "under-way" : "to-come";
 var heldTone = (m) => m.tone === "needsYou" || m.tone === "tasks" ? m.tone : null;
 function goalBar(milestones, isMet) {
   const kept2 = milestones.filter((m) => m.place !== "dropped");
   if (kept2.length === 0) return null;
   const done = kept2.filter((m) => m.place === "done").length;
   return {
-    segments: kept2.map((m) => ({ state: stateOf(m), tone: isMet ? "success" : heldTone(m) })),
+    segments: kept2.map((m) => ({ state: segmentStateOf(m), tone: isMet ? "success" : heldTone(m) })),
     slots: Math.max(MILESTONES_MAX, kept2.length),
     label: `${done} of ${kept2.length} ${kept2.length === 1 ? "step" : "steps"} done`
   };
@@ -7159,9 +7177,11 @@ function rowsInPlace(s, now = Date.now(), viewers = {}) {
     ...pendingCommandRows(s)
   ]);
   for (const [id, last] of Object.entries(s.lastActions)) {
-    const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isUnconfirmedSendRunning(last, s.sent);
+    const isSending = isSendOnItsWay(pendingDeliveryAt(last, now)) || isMessageOnItsWay(last, s);
     if (isSending || isShownSince(last.at, s.shownSince)) rows.add(id);
   }
+  const told = new Set(s.told.closed);
+  for (const c of s.ledger.closed) if (c.how === "done" && !c.isSentToAgent && !told.has(c.id)) rows.add(c.id);
   if (s.shownSince !== null) {
     for (const records of [s.ledger.closed, s.ledger.closedFindings])
       for (const closed of records) if (isShownSince(closedAt(closed), s.shownSince)) rows.add(closed.id);
@@ -7234,10 +7254,23 @@ function takesRemoteResume(s, remoteActions = []) {
   return resumableStop(s) !== null && remoteActions.includes(s.stop === null ? RESUME_LOST_TURN : "resume");
 }
 
+// ../core/remote/summary-steps.ts
+var MAX_STEP_NAME = 80;
+function stepLinksOf(s) {
+  const { overview, items } = s.ledger;
+  const { goal } = goalPage(overview, items, s.presence.isTurnRunning);
+  const steps2 = (goal?.milestones ?? []).filter((m) => m.place !== "dropped").map((m) => ({ id: m.id, name: clipLabel(m.name.trim(), MAX_STEP_NAME), state: segmentStateOf(m) }));
+  const linkedTo = (links) => overview ? steps2.filter((step) => step.state !== "done" && reachesMilestone(overview, links, step.id)).map((step) => step.id) : [];
+  return {
+    steps: steps2,
+    heldUpBy: (askId) => linkedTo(overview?.askSubjects[askId] ?? []),
+    servedBy: ({ subjectId }) => subjectId === null ? null : linkedTo([subjectId])[0] ?? null
+  };
+}
+
 // ../core/remote/summary.ts
 function cutSummaryText(text3, max = 140) {
-  const clean = text3.replace(/\s+/g, " ").trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}\u2026`;
+  return clipLabel(text3.replace(/\s+/g, " ").trim(), max);
 }
 function holdsUpSubjectsOf(s, itemId) {
   return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
@@ -7263,7 +7296,7 @@ function toOptionDescriptions(options, descriptions) {
   });
   return noted.length > 0 ? Object.fromEntries(noted) : null;
 }
-function toSummaryAsk(s, row, view, openDialog) {
+function toSummaryAsk(s, row, view, openDialog, links) {
   const item = row.item;
   const isDialog = row.type === "dialog";
   const underAsk = item?.context ?? item?.instructions ?? (isDialog ? row.contextLine : null);
@@ -7287,6 +7320,7 @@ function toSummaryAsk(s, row, view, openDialog) {
     desktopOnly,
     at: isDialog ? row.at ?? 0 : row.at ?? s.presence.lastReplyAt ?? 0,
     holdsUp: holdsUpSubjectsOf(s, row.id),
+    steps: links.heldUpBy(row.id),
     actions: row.actions.map((a) => a.label).slice(0, 6),
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...feedback ? { feedback } : {}
@@ -7359,12 +7393,15 @@ function latestOutcomes(outcomes, max = 16) {
   return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max));
 }
 var MAX_SUMMARY_DELEGATES = 12;
-function toSummaryDelegates(s) {
+function toSummaryDelegates(s, links) {
   const all = (s.ledger.overview?.children ?? []).filter((c) => c.kind === "delegate").map((c) => ({
     name: c.name,
     status: c.endedAt !== null ? "finished" : c.delegateState ?? "working",
     summary: c.summary ? cutSummaryText(c.summary, 100) : null,
-    ref: c.ref
+    ref: c.ref,
+    step: links.servedBy(c),
+    since: Math.max(c.startedAt, c.movedAt ?? -Infinity),
+    endedAt: c.endedAt
   }));
   const inStatus = (is) => all.filter((d) => is(d.status));
   const byNeed = [
@@ -7389,6 +7426,7 @@ function summaryStop(s) {
 function sessionSummaryOf(input) {
   const { session: s } = input;
   const view = withOpenDialog(input.view, input.openDialog ?? null, input.agent);
+  const links = stepLinksOf(s);
   const asks = [];
   const stop = summaryStop(s);
   if (stop) {
@@ -7406,6 +7444,7 @@ function sessionSummaryOf(input) {
       desktopOnly: false,
       at: stop.at,
       holdsUp: [],
+      steps: [],
       actions: canResume ? ["Resume"] : [],
       rowVersion: view.drawnVersions.rows.session ?? null,
       ...stop.kind === void 0 ? {} : { stopKind: stop.kind },
@@ -7416,11 +7455,11 @@ function sessionSummaryOf(input) {
       } : null
     });
   }
-  for (const r of openAskRows(view)) asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
+  for (const r of openAskRows(view)) asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null, links));
   const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s)).filter((f) => f !== null);
   const handedOff = toSummaryHandedOff(s, new Set([...asks, ...findings].map((row) => row.id)));
   const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
-  const delegates = toSummaryDelegates(s);
+  const delegates = toSummaryDelegates(s, links);
   const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : input.nativeParentKey ? "delegate" : "standalone");
   const state = input.state ?? (stop ? "stopped" : asks.length > 0 ? "waiting" : s.presence.isTurnRunning ? "running" : "idle");
   const head = view.statusPage.head ? {
@@ -7437,6 +7476,7 @@ function sessionSummaryOf(input) {
     host: input.host,
     name: cutSummaryText(input.name, 80),
     project: input.project,
+    repo: s.place?.repo ?? null,
     agent: input.agent,
     role: inferredRole,
     explicitParentKey: input.explicitParentKey ?? null,
@@ -7445,6 +7485,7 @@ function sessionSummaryOf(input) {
     writtenAt: input.writtenAt,
     pid: input.pid ?? null,
     goal: s.ledger.overview?.goal?.text ? cutSummaryText(s.ledger.overview.goal.text, 120) : null,
+    steps: links.steps,
     head,
     isTurnRunning: s.presence.isTurnRunning,
     isStopped: stop !== null,
@@ -8975,7 +9016,8 @@ var DIAGNOSTIC = new RegExp(
 );
 var WARNING = new RegExp(`${TIME}(?:WARNING:|warning:|WARN\\s)`);
 function diagnosticLines(stderr) {
-  return stderr.split("\n").map((line) => line.replace(ANSI_STYLE, "").trimEnd()).filter((line) => DIAGNOSTIC.test(line)).join("\n").slice(-DIAGNOSTIC_CHARS);
+  const lines = stderr.split("\n").map((line) => line.replace(ANSI_STYLE, "").trimEnd()).filter((line) => DIAGNOSTIC.test(line));
+  return sliceTail(lines.join("\n"), DIAGNOSTIC_CHARS);
 }
 
 // src/state.ts

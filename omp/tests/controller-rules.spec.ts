@@ -1,11 +1,13 @@
 import { expect, test } from 'bun:test'
 
 import { closeItem } from '../../core/domain/ledger-close'
+import { ROW_COPY } from '../../core/view/rows'
 import { sessionView } from '../../core/view/session-view'
-import { FOLD_QUIET_MS, SETTLED_MS } from '../../core/view/timing'
+import { FOLD_QUIET_MS, NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import { DEMO_REPLY_MS, freshUi } from '../../core/view/ui-controller-types'
 import type { SettledOutcome } from '../../core/view/ui-controller-types'
 import type { ShownTab } from '../../core/view/tabs'
+import type { PanelSource } from '../src/controller'
 import { demoState } from '../src/demo'
 import { OMP_LOOK } from '../src/panel'
 import { demoOf, flush, open, sharingUi } from './controller-harness'
@@ -146,6 +148,56 @@ test('a refused reply leaves its field shut when the person moved meanwhile, and
   panel.handleInput('up')
   panel.handleInput('t')
   expect(field()).toBe('oh')
+})
+
+async function lostField(lose: (source: PanelSource, question: { id: string; option: string }) => Promise<unknown>) {
+  const harness = open()
+  const { panel, source, pressed, runFor } = harness
+  await panel.start()
+  const question = (await source.screen(NO_HOLDS, {})).view.needsYou.questions[0]
+  const option = question?.item?.options[0]
+  if (!question || !option) throw new Error('the demo asks no question with options')
+  const type = (words: string) => [...words].forEach(c => panel.handleInput(c, c))
+  const cursorLine = () => panel.render(200).find(l => l.trimStart().startsWith('❯')) ?? ''
+  panel.handleInput('t')
+  type('half')
+  await lose(source, { id: question.id, option })
+  await runFor(100)
+  pressed.length = 0
+
+  return { ...harness, question, type, cursorLine, page: () => panel.render(200).join('\n') }
+}
+
+const answeredElsewhere = (source: PanelSource, { id, option }: { id: string; option: string }) =>
+  source.press({ action: 'answer', id, option }, NO_HOLDS, 99)
+
+test('words typed on after another app’s answer closes the open field reach no row, and Escape gives the keys back', async () => {
+  const { panel, pressed, calls, question, type, cursorLine, page } = await lostField(answeredElsewhere)
+  expect(page()).not.toContain('half')
+  expect(page()).toContain(ROW_COPY.fieldLost)
+  type(' but ok, 3 of them')
+  panel.handleInput('alt+backspace')
+  type('a')
+  panel.handleInput('enter')
+  await flush()
+  expect(pressed).toEqual([])
+  expect(cursorLine()).toContain(question.title)
+
+  panel.handleInput('escape')
+  expect(calls.closes).toBe(0)
+  expect(page()).not.toContain(ROW_COPY.fieldLost)
+  type('u')
+  await flush()
+  expect(pressed).toEqual([{ action: 'undo', id: question.id }])
+})
+
+test('a row folded from another app closes its open field, and its words send nothing', async () => {
+  const { panel, pressed, type, page } = await lostField((source, { id }) => source.collapse(id, true))
+  expect(page()).toContain(ROW_COPY.fieldLost)
+  type(' done')
+  panel.handleInput('enter')
+  await flush()
+  expect(pressed).toEqual([])
 })
 
 test('a reply’s draft stays while its press is out, and leaves once the session saves the reply as sent', async () => {

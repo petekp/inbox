@@ -5,12 +5,12 @@ import { BAND } from './layout'
 
 /**
  * An app's icon and name, centered on `left` to `left + width` with its middle at `middle` px from the top. `icon` is
- * a file in public/icons/, which Git ignores, since each is its maker's trademark. Without the icon file, the name
- * shows alone.
+ * a file in public/icons/, which Git ignores, since each is its maker's trademark. Without an icon or its file, the
+ * name shows alone.
  */
 export function AppLabel(props: {
   name: string
-  icon: string
+  icon?: string
   left: number
   width: number
   middle?: number
@@ -39,7 +39,7 @@ export function AppLabel(props: {
         whiteSpace: 'nowrap',
       }}
     >
-      {isCaptured(icon) && <Img src={staticFile(icon)} style={{ width: 46, height: 46 }} />}
+      {icon !== undefined && isCaptured(icon) && <Img src={staticFile(icon)} style={{ width: 46, height: 46 }} />}
       {name}
     </div>
   )

@@ -13,6 +13,7 @@ const LOOK_COLORS: Record<Look, string> = {
   terminal: '#16241a',
   desktop: '#2a1f16',
   codex: '#161e2c',
+  antigravity: '#1c1a2a',
 }
 
 /** A captured still when the state has one, else a placeholder that names the app and what it shows. */

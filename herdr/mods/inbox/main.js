@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-28T16:11:14.248Z. 1079323 characters follow.
+// Built at 2026-12-28T19:35:01.039Z. 1086005 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -420,16 +420,34 @@ function withDrawableText(value, isKept) {
   }
   return drawn ?? value;
 }
-function sliceHead(text, max) {
-  if (max <= 0)
-    return "";
-  let end = Math.min(text.length, max);
-  if (end < text.length) {
-    const code = text.charCodeAt(end - 1);
-    if (code >= 55296 && code <= 56319)
-      end -= 1;
+function startsCharacter(text, at) {
+  const code = text.charCodeAt(at);
+  return code >= 32 && code <= 126;
+}
+function characterEdges(text, at) {
+  if (at <= 0)
+    return { before: 0, after: 0 };
+  if (at >= text.length)
+    return { before: text.length, after: text.length };
+  if (startsCharacter(text, at))
+    return { before: at, after: at };
+  let start = at;
+  while (start > 0 && !startsCharacter(text, start))
+    start -= 1;
+  let end = at;
+  while (end < text.length && !startsCharacter(text, end))
+    end += 1;
+  let edge = start;
+  for (const character of graphemesOf(text.slice(start, end))) {
+    const next = edge + character.length;
+    if (next > at)
+      return { before: edge, after: edge === at ? at : next };
+    edge = next;
   }
-  return text.slice(0, end);
+  return { before: edge, after: edge };
+}
+function sliceHead(text, max) {
+  return text.slice(0, characterEdges(text, max).before);
 }
 function clipLabel(text, max) {
   return text.length > max ? `${sliceHead(text, max - 1)}…` : text;
@@ -2100,6 +2118,7 @@ var ROW_COPY = {
   discard: "Discard",
   draftKept: "Your draft is kept",
   clickField: "Click the field to type",
+  fieldLost: "Your reply field closed. Press esc to use the keys.",
   relevantFile: "Relevant file: ",
   allOptions: (count) => `All ${count} options`,
   undo: "Undo"
@@ -3910,6 +3929,7 @@ function workCountText(m, o) {
   const isUnsaid = isOpen(m) && m.text.trim() === "" && done < work.length;
   return isUnsaid ? `${done} of ${work.length} done` : null;
 }
+var reachesMilestone = (o, links, id) => links.some((link) => link === id || o.serves[link] === id);
 function heldWorkOf(o, askId) {
   const links = o?.askSubjects[askId];
   if (!o || !links?.length)
@@ -3927,10 +3947,7 @@ function milestoneRow(step, o, items, heldWork, isTurnRunning) {
   const isOpen2 = isOpen(m);
   const servingIds = new Set(Object.entries(o.serves).flatMap(([id, to]) => to === m.id ? [id] : []));
   const openServing = new Set(o.subjects.filter((s) => servingIds.has(s.id) && isOpen(s)).map((s) => s.id));
-  const holds = items.filter((i) => {
-    const to = o.askSubjects[i.id] ?? [];
-    return to.some((id) => id === m.id || servingIds.has(id));
-  });
+  const holds = items.filter((i) => reachesMilestone(o, o.askSubjects[i.id] ?? [], m.id));
   const isHeld = isOpen2 && holds.length > 0;
   const ownHolds = holds.filter((i) => {
     const owners = heldWork.get(i.id) ?? [];
@@ -5019,7 +5036,7 @@ function milestoneAsSubject(m, subjectRows, rest = [], others = []) {
 }
 
 // ../core/view/goal-bar.ts
-var stateOf = (m) => m.place === "done" ? "done" : m.place === "now" ? "under-way" : "to-come";
+var segmentStateOf = (m) => m.place === "done" ? "done" : m.place === "now" ? "under-way" : "to-come";
 var heldTone = (m) => m.tone === "needsYou" || m.tone === "tasks" ? m.tone : null;
 var isGoalBarShown = (edit) => edit === null;
 function goalBar(milestones, isMet) {
@@ -5028,7 +5045,7 @@ function goalBar(milestones, isMet) {
     return null;
   const done = kept.filter((m) => m.place === "done").length;
   return {
-    segments: kept.map((m) => ({ state: stateOf(m), tone: isMet ? "success" : heldTone(m) })),
+    segments: kept.map((m) => ({ state: segmentStateOf(m), tone: isMet ? "success" : heldTone(m) })),
     slots: Math.max(MILESTONES_MAX, kept.length),
     label: `${done} of ${kept.length} ${kept.length === 1 ? "step" : "steps"} done`
   };
@@ -8906,6 +8923,24 @@ function undoEnded(ui, id, isConfirmed, now) {
   return { ...ui, typing, restoring: isRestoring ? null : ui.restoring };
 }
 var isUndoPress = (p) => p.action === "undo" || p.action === "pr-undo";
+var SPEAKS_FOR_ROW = new Set([
+  "answer",
+  "explain",
+  "compare",
+  "done",
+  "dismiss",
+  "address",
+  "issue",
+  "discuss",
+  "step"
+]);
+function isSendingReply(ui, id) {
+  const sentId = ui.sentReplies[id]?.pressId;
+  if (sentId === undefined)
+    return false;
+  const isCancelled = Object.values(ui.pressesOut).some((o) => o.rowId === id && o.action === "undo" && o.pressId > sentId);
+  return ui.pressesOut[sentId] !== undefined && !isCancelled;
+}
 function press(ui, view, p, by, now) {
   const rowId = pressRowId(p);
   const action = actionId(p);
@@ -8913,7 +8948,8 @@ function press(ui, view, p, by, now) {
   const isOtherReply = isReply && ui.sentReplies[rowId]?.text !== p.text.trim();
   const isRepeat = !isOtherReply && Object.values(ui.pressesOut).some((o) => o.rowId === rowId && o.action === action);
   const isBlank = isReply && p.text.trim() === "";
-  if (isRepeat || isBlank || isGuardedPress(ui, ui.tab, rowId, by, now))
+  const isOverReply = SPEAKS_FOR_ROW.has(p.action) && !ui.config.canLoseSends && isSendingReply(ui, rowId);
+  if (isRepeat || isBlank || isOverReply || isGuardedPress(ui, ui.tab, rowId, by, now))
     return withCommands(ui);
   const holds = holdsOf(ui, now);
   const pressId = ui.nextPressId;
@@ -9823,7 +9859,8 @@ var HERDR_LOOK = {
   runningMarks: "pulse",
   titleTint: "steps",
   undoClock: "session",
-  countsClicks: true
+  countsClicks: true,
+  canLoseSends: true
 };
 function applyEvents(ui, view, events, now) {
   let applied = { ui, commands: [], nextWakeAt: null };
@@ -13660,6 +13697,9 @@ class Heights {
     this.drawn(key);
     return (this.sizes.get(key) ?? this.sizes.get(originalKey(key)))?.width;
   }
+  isAtZoomOf(other) {
+    return this.zoom === other.zoom;
+  }
   measure(key, reported, zoom, isWidthDrawn = false, blockId) {
     const size = { width: reported.width / zoom, height: reported.height / zoom };
     const isZoomChanged = this.zoom !== null && this.zoom !== zoom;
@@ -16494,6 +16534,9 @@ class NearView {
   get lastDrawn() {
     return this.last?.forms ?? null;
   }
+  isScrolledTo(y) {
+    return this.view.y === y;
+  }
   isShortAt(place, y, height) {
     if (this.last?.place !== place || this.isAt(y, height))
       return false;
@@ -16619,6 +16662,9 @@ class NearView {
     return parts;
   }
 }
+var leftOutOf = ({ lastDrawn }) => {
+  return (id) => lastDrawn !== null && !lastDrawn.has(id);
+};
 var isStill = (tracked, now) => tracked !== undefined && trackedTimes(tracked).every((at) => at <= now);
 function slideOf(id, { track, glide, blockSwap }) {
   if (glide === null || blockSwap !== null)
@@ -16637,9 +16683,12 @@ var SLIDE_MS = 260;
 var IN_VIEW = 0;
 var RIGHT = 1;
 var UNDER = -1 / 4;
-var FIRST_PAGE = [{ box: 0, place: "", from: IN_VIEW, to: IN_VIEW, startedAt: 0, view: null }];
-var endOf = (startedAt) => startedAt + SLIDE_MS + NEXT_FRAME_MS;
-var hasLeft = ({ view, startedAt }, now) => view !== null && startedAt !== null && now >= endOf(startedAt);
+var FIRST_PAGE = [
+  { box: 0, place: "", from: IN_VIEW, to: IN_VIEW, startedAt: 0, isGliding: true, view: null }
+];
+var endOf = (startedAt) => startedAt + SLIDE_MS + 2 * NEXT_FRAME_MS;
+var isOver2 = (startedAt, now) => now < startedAt || now >= endOf(startedAt);
+var hasLeft = ({ view, startedAt }, now) => view !== null && startedAt !== null && isOver2(startedAt, now);
 function topOf(slide) {
   const top = slide.find((page) => page.view === null);
   if (top === undefined)
@@ -16649,32 +16698,49 @@ function topOf(slide) {
 var pagesAt = (slide, now) => slide.filter((page) => !hasLeft(page, now));
 var isLeaving = (slide, place, now) => pagesAt(slide, now).some((page) => page.view !== null && page.place === place);
 var setOffAt = (slide, now) => slide.map((page) => page.startedAt === null ? { ...page, startedAt: now } : page);
+var glidingAt = (slide, now) => slide.map((page) => page.startedAt === null || page.isGliding ? page : { ...page, startedAt: now, isGliding: true });
 var atRest = (slide) => [
-  { ...topOf(slide), from: IN_VIEW, to: IN_VIEW, startedAt: 0 }
+  { ...topOf(slide), from: IN_VIEW, to: IN_VIEW, startedAt: 0, isGliding: true }
 ];
 function movedTo(last, { to, turn, view }, now) {
   const pages = setOffAt(pagesAt(last, now), now);
   const newBox = Math.max(...last.map((page) => page.box)) + 1;
   if (turn === null || view === null) {
     const box = pages.length > 1 ? newBox : topOf(last).box;
-    return [{ box, place: to, from: IN_VIEW, to: IN_VIEW, startedAt: 0, view: null }];
+    return [{ box, place: to, from: IN_VIEW, to: IN_VIEW, startedAt: 0, isGliding: true, view: null }];
   }
   const isIn = turn === "in";
   const isTurnedBack = isLeaving(last, to, now);
   const leavesTo = isIn ? UNDER : RIGHT;
-  const moved = pages.map((page) => {
+  const turnedBackAt = isTurnedBack ? pages.findIndex((page) => page.place === to) : pages.length;
+  const moved = pages.map((page, at) => {
     if (page.view === null)
-      return { ...page, from: isTurnedBack ? leavesTo : page.to, to: leavesTo, startedAt: null, view };
-    return page.place === to ? { ...page, from: IN_VIEW, to: IN_VIEW, startedAt: null, view: null } : page;
+      return { ...page, from: isTurnedBack ? leavesTo : page.to, to: leavesTo, startedAt: null, isGliding: false, view };
+    if (page.place === to)
+      return { ...page, from: IN_VIEW, to: IN_VIEW, startedAt: null, isGliding: false, view: null };
+    const isOverIt = at > turnedBackAt && page.to === UNDER;
+    return isOverIt ? { ...page, from: leavesTo, to: leavesTo, startedAt: null, isGliding: false } : page;
   });
   if (isTurnedBack)
     return moved;
-  const entering = { box: newBox, place: to, from: isIn ? RIGHT : UNDER, to: IN_VIEW, startedAt: null, view: null };
+  const entering = {
+    box: newBox,
+    place: to,
+    from: isIn ? RIGHT : UNDER,
+    to: IN_VIEW,
+    startedAt: null,
+    isGliding: false,
+    view: null
+  };
   const at = isIn ? moved.length : moved.findIndex((page) => page.view === view);
   return moved.toSpliced(at, 0, entering);
 }
-function slideEndsAt(slide) {
-  const ends = slide.flatMap(({ view, startedAt }) => view === null || startedAt === null ? [] : [endOf(startedAt)]);
+function slideEndsAt(slide, now) {
+  const ends = slide.flatMap(({ view, startedAt }) => {
+    if (view === null || startedAt === null)
+      return [];
+    return [isOver2(startedAt, now) ? now : endOf(startedAt)];
+  });
   return ends.length === 0 ? null : Math.min(...ends);
 }
 var leftOf = ({ from, to, startedAt }, width) => (startedAt === null ? from : to) * (Number.isFinite(width) ? width : 0);
@@ -16770,6 +16836,7 @@ var firstMemory = (pages) => ({
   tabCounts: new TabCounts,
   heights: new Heights,
   listHeight: null,
+  left: new Map,
   fetched: new FetchedReads,
   message: new MessageLook,
   fades: new HeldFades,
@@ -17406,12 +17473,15 @@ class KeyMoves {
     const isJustPressed = Date.now() < at + PRESS_GUARD_MS && this.pane.movedAt === movedAt;
     return isJustPressed && rowId !== pressedId;
   }
+  pressedOn(rowId) {
+    this.pressed = { rowId, at: Date.now(), movedAt: this.pane.movedAt };
+  }
   press(drawn, button, rowId, cx) {
     if (rowId !== null && this.isTooSoonOn(rowId, button))
       return;
     this.pane.pressButton(drawn, button, { isKey: true, isAll: false }, cx);
     if (rowId !== null)
-      this.pressed = { rowId, at: Date.now(), movedAt: this.pane.movedAt };
+      this.pressedOn(rowId);
   }
   run(drawn, key, typing, cx) {
     const { pane } = this;
@@ -17657,7 +17727,7 @@ function typeAhead(of, { keystroke, key_char }, cx) {
     editDraft2(of, draft + key_char, cx);
   return isBackspace || isLetter;
 }
-function openField2({ hint, onEdit, steps, ...of }, hasKeys, focusedTerminal) {
+function openField2({ hint, onEdit, onSubmit, steps, ...of }, hasKeys, focusedTerminal) {
   const { rowId, page, list } = of;
   const draft = draftOf(of);
   const state = TextareaState.new({ placeholder: (list ? list.typingHint : hint) ?? "", value: draft });
@@ -17696,6 +17766,7 @@ function openField2({ hint, onEdit, steps, ...of }, hasKeys, focusedTerminal) {
       list.sendDraft(rowId, cx);
     else
       page.apply(buttonEvents({ is: "send", rowId }, page.ui, "key"), cx);
+    onSubmit();
   });
   state.on("focus", () => {
     field.hasKeys = true;
@@ -17923,10 +17994,23 @@ function checkOuts(page, queue, cx) {
   page.outTimer = at === null ? null : cx.timer.after(Math.max(0, at - Date.now()), (cx) => page.load(cx));
 }
 
+// ../core/remote/summary-steps.ts
+var MAX_STEP_NAME = 80;
+function stepLinksOf(s) {
+  const { overview, items } = s.ledger;
+  const { goal } = goalPage(overview, items, s.presence.isTurnRunning);
+  const steps = (goal?.milestones ?? []).filter((m) => m.place !== "dropped").map((m) => ({ id: m.id, name: clipLabel(m.name.trim(), MAX_STEP_NAME), state: segmentStateOf(m) }));
+  const linkedTo = (links) => overview ? steps.filter((step) => step.state !== "done" && reachesMilestone(overview, links, step.id)).map((step) => step.id) : [];
+  return {
+    steps,
+    heldUpBy: (askId) => linkedTo(overview?.askSubjects[askId] ?? []),
+    servedBy: ({ subjectId }) => subjectId === null ? null : linkedTo([subjectId])[0] ?? null
+  };
+}
+
 // ../core/remote/summary.ts
 function cutSummaryText(text, max = 140) {
-  const clean = text.replace(/\s+/g, " ").trim();
-  return clean.length <= max ? clean : `${clean.slice(0, max - 1)}…`;
+  return clipLabel(text.replace(/\s+/g, " ").trim(), max);
 }
 function holdsUpSubjectsOf(s, itemId) {
   return heldWorkOf(s.ledger.overview, itemId).map((w) => w.name);
@@ -17953,7 +18037,7 @@ function toOptionDescriptions(options, descriptions) {
   });
   return noted.length > 0 ? Object.fromEntries(noted) : null;
 }
-function toSummaryAsk(s, row, view, openDialog) {
+function toSummaryAsk(s, row, view, openDialog, links) {
   const item = row.item;
   const isDialog = row.type === "dialog";
   const underAsk = item?.context ?? item?.instructions ?? (isDialog ? row.contextLine : null);
@@ -17977,6 +18061,7 @@ function toSummaryAsk(s, row, view, openDialog) {
     desktopOnly,
     at: isDialog ? row.at ?? 0 : row.at ?? s.presence.lastReplyAt ?? 0,
     holdsUp: holdsUpSubjectsOf(s, row.id),
+    steps: links.heldUpBy(row.id),
     actions: row.actions.map((a) => a.label).slice(0, 6),
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...feedback ? { feedback } : {}
@@ -18054,12 +18139,15 @@ function latestOutcomes(outcomes, max = 16) {
   return Object.fromEntries(entries.sort((a, b) => b[1].at - a[1].at).slice(0, max));
 }
 var MAX_SUMMARY_DELEGATES = 12;
-function toSummaryDelegates(s) {
+function toSummaryDelegates(s, links) {
   const all = (s.ledger.overview?.children ?? []).filter((c) => c.kind === "delegate").map((c) => ({
     name: c.name,
     status: c.endedAt !== null ? "finished" : c.delegateState ?? "working",
     summary: c.summary ? cutSummaryText(c.summary, 100) : null,
-    ref: c.ref
+    ref: c.ref,
+    step: links.servedBy(c),
+    since: Math.max(c.startedAt, c.movedAt ?? -Infinity),
+    endedAt: c.endedAt
   }));
   const inStatus = (is) => all.filter((d) => is(d.status));
   const byNeed = [
@@ -18084,6 +18172,7 @@ function summaryStop(s) {
 function sessionSummaryOf(input) {
   const { session: s } = input;
   const view = withOpenDialog(input.view, input.openDialog ?? null, input.agent);
+  const links = stepLinksOf(s);
   const asks = [];
   const stop = summaryStop(s);
   if (stop) {
@@ -18101,6 +18190,7 @@ function sessionSummaryOf(input) {
       desktopOnly: false,
       at: stop.at,
       holdsUp: [],
+      steps: [],
       actions: canResume ? ["Resume"] : [],
       rowVersion: view.drawnVersions.rows.session ?? null,
       ...stop.kind === undefined ? {} : { stopKind: stop.kind },
@@ -18112,11 +18202,11 @@ function sessionSummaryOf(input) {
     });
   }
   for (const r of openAskRows(view))
-    asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null));
+    asks.push(toSummaryAsk(s, r, view, input.openDialog ?? null, links));
   const findings = view.findings.rows.filter((r) => r.state.is === "open").map((r) => toSummaryFinding(r, view, s)).filter((f) => f !== null);
   const handedOff = toSummaryHandedOff(s, new Set([...asks, ...findings].map((row) => row.id)));
   const prs = view.prs.drawn.filter((d) => d.state.is === "open").map((d) => toSummaryPr(s, view, input.agent, d));
-  const delegates = toSummaryDelegates(s);
+  const delegates = toSummaryDelegates(s, links);
   const inferredRole = input.role ?? (delegates.length > 0 ? "coordinator" : input.nativeParentKey ? "delegate" : "standalone");
   const state = input.state ?? (stop ? "stopped" : asks.length > 0 ? "waiting" : s.presence.isTurnRunning ? "running" : "idle");
   const head = view.statusPage.head ? {
@@ -18133,6 +18223,7 @@ function sessionSummaryOf(input) {
     host: input.host,
     name: cutSummaryText(input.name, 80),
     project: input.project,
+    repo: s.place?.repo ?? null,
     agent: input.agent,
     role: inferredRole,
     explicitParentKey: input.explicitParentKey ?? null,
@@ -18141,6 +18232,7 @@ function sessionSummaryOf(input) {
     writtenAt: input.writtenAt,
     pid: input.pid ?? null,
     goal: s.ledger.overview?.goal?.text ? cutSummaryText(s.ledger.overview.goal.text, 120) : null,
+    steps: links.steps,
     head,
     isTurnRunning: s.presence.isTurnRunning,
     isStopped: stop !== null,
@@ -19322,14 +19414,14 @@ function lookAtPane(look, focusedTab, cx) {
   look.nextPages().leaveTab(cx);
   cx.notify();
 }
-function hearInSight(page, cx) {
-  cx.timer.after(0, (own) => page.isCurrent() && page.apply([{ type: "tick" }], own));
+function hearInSight({ steps }, page, cx) {
+  cx.timer.after(0, (own) => steps.withNobodyWaiting(() => page.isCurrent() && page.apply([{ type: "tick" }], own)));
 }
-function readAtRest({ sight }, page, cx) {
+function readAtRest({ sight, steps }, page, cx) {
   if (page.key !== null && page.read !== null)
     sight.readsStarted([page.key], Date.now());
   page.load(cx, true);
-  hearInSight(page, cx);
+  hearInSight({ steps }, page, cx);
 }
 function readAllAtRest(look, cx) {
   const { sight, scopes } = look;
@@ -19354,6 +19446,7 @@ function readHooksOf(look, cx) {
   const shownOf = (key, home) => [look.page, look.shownNext.page].find((page) => page.key === key && page.homeKey === home);
   return {
     held: (key, home) => shownOf(key, home)?.took(cx),
+    heardOfPress: () => look.steps.heardOfPress(),
     settled: (key, home) => shownOf(key, home)?.settled(cx),
     changed: () => cx.notify(),
     ended: (key, begunAt) => look.sight.readEnded(key, begunAt)
@@ -20102,7 +20195,7 @@ class ListScroll {
       this.handles.get(over)?.scroll_to_item(0);
       this.startingOver.delete(over);
     }
-    this.land(place, list, place === this.shown ? null : revealed);
+    this.landAt(place, list, place === this.shown ? null : revealed);
     this.follow(place, list);
     this.watch(cx, place);
   }
@@ -20113,6 +20206,7 @@ class ListScroll {
   stopFollowing() {
     this.shownSteps = this.rowSteps;
     this.followed = null;
+    this.landing = null;
     this.scrolled();
   }
   aimIn(place, selected, rowSteps) {
@@ -20148,7 +20242,7 @@ class ListScroll {
     const height = handle?.viewport_size().height ?? 0;
     return !handle || height === 0 || this.memory().unseen.isInWindow(id, { y: handle.offset().y, height });
   }
-  land(place, { blocks, rows }, opened) {
+  landAt(place, { blocks, rows }, opened) {
     const id = opened ?? (this.landing?.place === place ? this.landing.id : null);
     const at = id === null ? -1 : blocks.findIndex((b) => b.id === id);
     const target = opened === null ? id : blocks[lastUnder(blocks, at)]?.id;
@@ -20156,6 +20250,12 @@ class ListScroll {
     if (child !== null)
       this.handles.get(place)?.scroll_to_item(opened === null ? child - 1 : child + 1);
     this.landing = opened !== null && at >= 0 ? { place, id: opened } : null;
+  }
+  land(cx, place, list) {
+    if (this.landing?.place !== place)
+      return;
+    this.landAt(place, list, null);
+    this.watch(cx, place);
   }
   placeOf(homeKey, tab) {
     const { place, taken } = this.sessions.of(homeKey, tab);
@@ -20906,16 +21006,30 @@ function listPageEls(args) {
 import { div as div24 } from "gpui-kit";
 import { v_flex as v_flex13 } from "gpui-base";
 var EDGE_LINE = 1;
+var MOST_LEFT = 8;
+function leftWith(last, width) {
+  const { place } = topOf(last.slide);
+  const others = [...last.left].filter(([left]) => left !== place);
+  const { heights, listHeight } = last;
+  const sizes = { heights, listHeight, width };
+  return new Map([...others, [place, sizes]].slice(-MOST_LEFT));
+}
 function nextPageMemory(host, pages, isShort, now) {
   const last = host.drawn;
   const { place } = pages;
   const canSlide = !host.sight.isOut && !host.reducedMotion.isOn && Number.isFinite(host.paneWidth) && !isShort;
   const move = { to: place, turn: canSlide ? pages.turn : null, view: host.steps.onScreen?.leaving ?? null };
   const shown = host.sight.isOut ? atRest(last.slide) : pagesAt(last.slide, now);
-  const slide = place === topOf(last.slide).place ? shown : movedTo(last.slide, move, now);
+  const isSamePage = place === topOf(last.slide).place;
+  const slide = isSamePage ? shown : movedTo(last.slide, move, now);
   const turnedBack = last.slide.find((page) => page.view !== null && page.box === topOf(slide).box)?.view;
-  const { heights, listHeight, fades, boxes, insets } = turnedBack?.memory ?? last;
-  return { ...nextMemory({ ...last, heights, listHeight, fades, boxes, insets }), slide };
+  const { fades, boxes, insets } = turnedBack?.memory ?? last;
+  const left = isSamePage ? last.left : leftWith(last, host.paneWidth);
+  const sizesLeft = isSamePage ? undefined : left.get(place);
+  const isInNewBox = topOf(slide).box !== topOf(last.slide).box;
+  const wrapsAlike = sizesLeft?.width === host.paneWidth && sizesLeft.heights.isAtZoomOf(last.heights);
+  const { heights, listHeight } = turnedBack?.memory ?? (isInNewBox && wrapsAlike ? sizesLeft : last);
+  return { ...nextMemory({ ...last, heights, listHeight, fades, boxes, insets }), left, slide };
 }
 var stop = (_event, cx) => cx.stop_propagation();
 var coverEl = () => div24().id("leaving cover").absolute().inset_0().on_mouse_down("left", stop).on_mouse_up("left", stop).on_scroll_wheel(stop);
@@ -20935,6 +21049,7 @@ function slidingPage(parts) {
     rows: [...rows, ...leaving.flatMap((page) => page.rows)],
     leaving: { rows: rows.map(({ key, draw }) => ({ key, draw })), els: (views) => els(views, true), memory },
     screen: (views) => {
+      memory.slide = glidingAt(memory.slide, Date.now());
       const pages = pagesAt(memory.slide, Date.now());
       const isSliding = pages.length > 1;
       return pane(pages.map((page, at) => {
@@ -20968,6 +21083,23 @@ function takeListHeight(host, memory, height, cx) {
   if (isOnTop)
     cx.notify();
 }
+var sizeReportsOf = (host, memory, zoom) => (key, isWidthDrawn, blockId) => {
+  const { steps } = host;
+  memory.heights.drawn(key);
+  return (size, rowCx) => {
+    const isOnTop = isSameBox(host.drawn, memory);
+    const { heights } = isOnTop ? host.drawn : memory;
+    const waiting = steps.page && isSameBox(steps.page.memory, memory) ? steps.page.memory.heights : heights;
+    const isFirstWidth = isWidthDrawn === true && heights.widthOf(key) === undefined;
+    const isDrawDue = heights.measure(key, size, zoom, isWidthDrawn, blockId);
+    if (waiting !== heights)
+      waiting.measure(key, size, zoom, isWidthDrawn, blockId);
+    if (isFirstWidth)
+      rowCx.notify();
+    if (isOnTop)
+      steps.sized(isDrawDue);
+  };
+};
 
 // src/paint-blocks.ts
 import { div as div38 } from "gpui-kit";
@@ -21932,7 +22064,6 @@ var terminalNotes = (at) => at.is === "no-inbox" && at.isCodexOnSharedDaemon ? [
     depth: 0
   }
 ] : [];
-var FIELD_LOST = "Your reply field closed. Press esc to use the keys.";
 var bannersOf = (own, refusal) => refusal === null ? own : [bannerOf("press-failed", refusal), ...own];
 
 // src/status-look.ts
@@ -22055,9 +22186,6 @@ function writeLook({ host, look }) {
 }
 
 // src/paint-scope.ts
-var leftOutOf = ({ lastDrawn }) => {
-  return (id) => lastDrawn !== null && !lastDrawn.has(id);
-};
 function* workOutPage(host, env, cx, isShort) {
   const { t, mono, zoom } = env;
   const { steps } = host;
@@ -22141,22 +22269,7 @@ function* workOutPage(host, env, cx, isShort) {
     motion: new Map,
     heights: next.heights,
     isAtOnce: (key) => isForming || resized.has(key),
-    sizeReport: (key, isWidthDrawn, blockId) => {
-      next.heights.drawn(key);
-      return (size, rowCx) => {
-        const isOnTop = isSameBox(host.drawn, next);
-        const { heights } = isOnTop ? host.drawn : next;
-        const waiting = steps.page && isSameBox(steps.page.memory, next) ? steps.page.memory.heights : heights;
-        const isFirstWidth = isWidthDrawn === true && heights.widthOf(key) === undefined;
-        const isDrawDue = heights.measure(key, size, zoom, isWidthDrawn, blockId);
-        if (waiting !== heights)
-          waiting.measure(key, size, zoom, isWidthDrawn, blockId);
-        if (isFirstWidth)
-          rowCx.notify();
-        if (isOnTop)
-          steps.sized(isDrawDue);
-      };
-    },
+    sizeReport: sizeReportsOf(host, next, zoom),
     now,
     drawnAt: Date.now,
     newRows: newRowsOf(ui),
@@ -22194,7 +22307,7 @@ function* workOutPage(host, env, cx, isShort) {
     }, topPaint()),
     tabs,
     banners: bannersOf(inbox?.banners ?? [], refusal),
-    note: host.isFieldLost ? FIELD_LOST : inbox?.trimmedNote ?? null
+    note: host.isFieldLost ? ROW_COPY.fieldLost : inbox?.trimmedNote ?? null
   });
   const showed = (shownCx) => {
     host.look.status = status;
@@ -22202,7 +22315,7 @@ function* workOutPage(host, env, cx, isShort) {
       list?.drew(scoped);
     if (runRows)
       under?.list.drew(runRows);
-    host.turned(paneCx(shownCx));
+    host.turned(steps.personContextOf(shownCx));
     sight.shown();
     setOffSlide(next, shownCx);
   };
@@ -22232,8 +22345,10 @@ function* workOutPage(host, env, cx, isShort) {
       }),
       isShort: false,
       pickedAgain: () => null,
-      picksAgainAt: () => slideEndsAt(next.slide),
+      heldUntil: () => null,
+      picksAgainAt: () => slideEndsAt(next.slide, Date.now()),
       shown: showed,
+      drawnAgain: () => {},
       drew: () => {
         next.boxes.drew();
         next.insets.drew(now);
@@ -22281,6 +22396,7 @@ function* workOutPage(host, env, cx, isShort) {
   const comesInto = () => isInboxShown && revealed?.tab === ui.tab ? revealed.id : pages.cameFrom(moved.blocks);
   next.unseen.look(isHelpShown ? null : host.scroll?.readAt(pagePlace) ?? null);
   let { near } = next;
+  let isOnlyInView = isNewPage;
   if (listScroll) {
     const heightBeforeRead = (next.listHeight ?? window.viewport_size().height) / zoom;
     const wrapsAt = `${host.paneWidth} ${zoom}`;
@@ -22291,7 +22407,7 @@ function* workOutPage(host, env, cx, isShort) {
       const aim = listScroll.aimIn(pagePlace, paint.selected, rowSteps) ?? (isNewPage ? comesInto() : null);
       const listView = { place: pagePlace, y: read.y, height, start: EDGE, end: END_SPACE, aim, wrapsAt };
       const isAgain = near !== next.near;
-      return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isNewPage && !isAgain);
+      return near.partsOf(items, listView, moved.tracks, isAgain ? Date.now() : now, isOnlyInView);
     };
   } else
     next.near.forget();
@@ -22313,6 +22429,16 @@ function* workOutPage(host, env, cx, isShort) {
   const isAtRest = () => {
     const ownWakes = [held.nextAt, next.tabCounts.nextAt, next.insets.nextAt];
     return !isShort && nextDrawAt(now, moved, ownWakes) === null && next.fades.isAtRest(Date.now(), Object.values(SCROLL_FADES));
+  };
+  const isCentred = moved.blocks.some((b) => b.kind === "empty" && !b.isAtTop);
+  const heldUntil = ({ slide }) => {
+    const canWait = isForming && !isCentred && !next.heights.isPageDue && isAtRest();
+    const heldAt = Date.now();
+    return canWait ? slideEndsAt(pagesAt(slide, heldAt), heldAt) : null;
+  };
+  const hasMoreInView = (memory) => {
+    const read = listScroll?.readAt(pagePlace);
+    return next.heights.newlySized.size > 0 || !!read && memory.near.isShortAt(pagePlace, read.y, read.height);
   };
   const canTakeSizes = () => !isForming && !next.heights.wasForming && takesSizes(moved.motion, next.heights);
   const heldField = () => {
@@ -22341,8 +22467,13 @@ function* workOutPage(host, env, cx, isShort) {
       })
     }),
     isShort: leavesOutRows || isShort && sight.isNextAtRest,
-    pickedAgain: () => listScroll && isAtRest() && canTakeSizes() ? pickAgain(memory) : null,
-    picksAgainAt: () => slideEndsAt(memory.slide) ?? (leavesOutRows ? null : memory.near.nextAt),
+    pickedAgain: () => {
+      const isHeld = heldUntil(memory) !== null;
+      const canPick = isHeld ? hasMoreInView(memory) : listScroll && isAtRest() && canTakeSizes();
+      return canPick ? pickAgain(memory, isHeld) : null;
+    },
+    heldUntil: () => heldUntil(memory),
+    picksAgainAt: () => slideEndsAt(memory.slide, Date.now()) ?? (leavesOutRows ? null : memory.near.nextAt),
     shown: (shownCx) => {
       const isPickedAgain = memory !== next;
       const { selected } = paint;
@@ -22360,6 +22491,7 @@ function* workOutPage(host, env, cx, isShort) {
         host.usedTabs.note(nextRows.tab, paneCx(shownCx));
       showed(shownCx);
     },
+    drawnAgain: (againCx) => host.scroll?.land(steps.scrollContextOf(againCx), listPlace, { blocks: moved.blocks, rows }),
     drew: () => {
       next.boxes.drew();
       next.insets.drew(now);
@@ -22374,8 +22506,9 @@ function* workOutPage(host, env, cx, isShort) {
       ]);
     }
   });
-  const pickAgain = function* (last) {
+  const pickAgain = function* (last, isHeld) {
     near = copied(last.near);
+    isOnlyInView = isHeld && near.isScrolledTo(listScroll?.readAt(pagePlace).y ?? 0);
     paint.wasLeftOut = leftOutOf(near);
     const memory = { ...next, near, unseen: copied(next.unseen), slide: pagesAt(last.slide, Date.now()) };
     return pageOf(yield* spaced.pickAgain(memory.unseen), memory);
@@ -22601,6 +22734,8 @@ class PaneSteps {
   dropped = 0;
   isAsked = true;
   isAnew = true;
+  isForPerson = false;
+  isStepForPerson = false;
   isTimerForRows = false;
   nextStep = null;
   factsOfStep = "";
@@ -22659,7 +22794,22 @@ class PaneSteps {
     this.work.sight.drawAsked(Date.now());
   }
   inputContextOf(cx) {
-    return paneContext(cx, () => this.askForInput(), () => this.askFromPane());
+    return paneContext(cx, () => this.askForInput(), () => this.askForPerson());
+  }
+  personContextOf(cx) {
+    return paneContext(cx, () => this.askForPerson());
+  }
+  heardOfPress() {
+    this.isForPerson = true;
+  }
+  withNobodyWaiting(change) {
+    const { isForPerson } = this;
+    change();
+    this.isForPerson = isForPerson;
+  }
+  askForPerson() {
+    this.isForPerson = true;
+    this.askFromPane();
   }
   inRow(cx, run) {
     const ask = () => {
@@ -22703,14 +22853,17 @@ class PaneSteps {
       this.wakePane();
   }
   startHanded(cx) {
+    const own = this.personContextOf(cx);
     for (let left = this.handed.length;left > 0; left -= 1)
-      this.handed.shift()?.(cx);
+      this.handed.shift()?.(own);
   }
   releaseOnceDrawn(held) {
     this.going.add(held);
   }
   close() {
     this.tries.close();
+    this.nextStep?.timer.cancel();
+    this.nextStep = null;
   }
   wakePane() {
     const { wake } = this;
@@ -22740,12 +22893,13 @@ class PaneSteps {
         latest.leaving = [...this.going];
       undrawn.delete(PANE);
       this.stuck.delete(PANE);
-    }
+    } else
+      page.drawnAgain(cx);
     return screen;
   }
   setCalls(cx) {
     if (this.handed.length > 0)
-      cx.timer.after(0, (own) => this.startHanded(this.contextOf(own)));
+      cx.timer.after(0, (own) => this.startHanded(own));
     if (this.isUndrawn)
       cx.timer.after(0, (own) => this.drew(own));
     else if (this.facts() !== this.factsOfStep)
@@ -22755,8 +22909,10 @@ class PaneSteps {
   }
   hearFocus() {
     const focused = this.work.focused();
-    if (focused !== this.wasFocused)
+    if (focused !== this.wasFocused) {
       this.tries.heard();
+      this.isForPerson = true;
+    }
     this.wasFocused = focused;
   }
   facts() {
@@ -22768,6 +22924,7 @@ class PaneSteps {
   }
   askForInput() {
     this.work.sight.used(Date.now());
+    this.isForPerson = true;
     this.askAnew();
     this.tries.heard();
   }
@@ -22833,6 +22990,11 @@ class PaneSteps {
       return;
     if (this.tries.msUntilNext() > 0)
       return this.setStep(cx);
+    const heldUntil = this.heldUntil();
+    if (heldUntil !== null) {
+      const inView = this.page?.pickedAgain() ?? null;
+      return inView === null ? this.stepIn(heldUntil - Date.now(), cx) : this.goOn(inView, cx, startedAt);
+    }
     const pickedAgain = this.pickedAgain();
     if (pickedAgain !== null) {
       this.isAsked = false;
@@ -22844,6 +23006,12 @@ class PaneSteps {
     this.tries.ends();
     this.stepIn(0, cx);
   }
+  heldUntil() {
+    return this.isPersonWaiting ? null : this.page?.heldUntil() ?? null;
+  }
+  get isPersonWaiting() {
+    return this.isForPerson || this.isStepForPerson || this.moves.made !== this.moves.inStep;
+  }
   pickedAgain() {
     const isWhole = this.isAnew || this.tries.isShort() || this.facts() !== this.factsOfStep;
     return isWhole ? null : this.page?.pickedAgain() ?? null;
@@ -22851,6 +23019,8 @@ class PaneSteps {
   step(cx, startedAt) {
     this.isAsked = false;
     this.isAnew = false;
+    this.isStepForPerson = this.isPersonWaiting;
+    this.isForPerson = false;
     this.factsOfStep = this.facts();
     this.moves.inStep = this.moves.made;
     this.goOn(this.work.workOut(this.contextOf(cx), this.tries.isShort()), cx, startedAt);
@@ -22875,6 +23045,7 @@ class PaneSteps {
   }
   show(page, cx) {
     this.dropped = 0;
+    this.isStepForPerson = false;
     const draws = new Map(page.rows.map((row) => [row.key, row.draw]));
     const changed = [...draws].flatMap(([key, draw]) => this.isDrawnBy(key, draw) ? [] : [key]);
     for (const key of changed) {
@@ -23137,6 +23308,8 @@ async function hearStored(entry, clock, hooks, isNewest = () => true) {
   const isSettling = isAnswered && queue.isAwaiting();
   if (isSettling) {
     await queue.settle(view, read.lastPress, read.envelope.agent, clock.timer);
+    if (pressesOf(entry) !== presses)
+      hooks.heardOfPress?.();
     if (!isNewest())
       return;
   }
@@ -23153,6 +23326,8 @@ async function hearStored(entry, clock, hooks, isNewest = () => true) {
   const marks = marksOf(entry);
   const isChanged = isRetelling || marks !== heard.marks || pressesOf(entry) !== presses || !isSameSummary(entry.summary, summary);
   entry.heard = { ...entry.heard, marks };
+  if (pressesOf(entry) !== presses)
+    hooks.heardOfPress?.();
   if (isChanged)
     hooks.changed?.();
 }
@@ -26315,7 +26490,7 @@ class Inbox extends View2 {
       });
     }
     if (pages.isInboxShown && !left.isInboxShown)
-      hearInSight(pages.page, cx);
+      hearInSight(this, pages.page, cx);
     this.turnedTo = pages;
     this.keyMoves.turned(cx);
     if (!isLatest)
@@ -26404,9 +26579,10 @@ class Inbox extends View2 {
       this.isTypedOn = true;
       this.scroll?.showSelected();
     };
+    const onSubmit = () => this.keyMoves.pressedOn(typing);
     const hint = this.drawn.hints[typing];
     const { steps } = this;
-    this.input = openField2({ rowId: typing, page, list, hint, onEdit, steps }, hasKeys, focusedTerminal);
+    this.input = openField2({ rowId: typing, page, list, hint, onEdit, onSubmit, steps }, hasKeys, focusedTerminal);
     this.replyDue = null;
     if (hasKeys)
       this.input.state.focus();

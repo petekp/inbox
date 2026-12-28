@@ -1,14 +1,20 @@
 """The VM the takes are recorded in, over SSH: its recorder, its hand and its clock.
 
 VM names the tart VM, inbox-ui by default. VM_HOST names its SSH address, admin@<ip> by default from `tart ip`. VM_KEY
-names an SSH key file the VM accepts, when your own is not one. The VM keeps hand.js and the built recorder in
+names an SSH key file the VM accepts, when your own is not one. VM_JUMP names the Mac the VM runs on, as SSH names it,
+when that is not this one. The VM keeps hand.js and the built recorder in
 VM_FOLDER, readme-video by default. Its sshd needs the Screen Recording permission, for
 /usr/libexec/sshd-keygen-wrapper.
 
 VM_VNC names the VM's VNC server, as host:port:password. The Herdr app takes no click that hand.js posts, so its takes
 send clicks there. That needs the vncdotool package: run the script with `uv run --with vncdotool`.
+
+APP_INPUT names a command that clicks in the Claude app, as "<command> click <x> <y>", such as claude-app-input with its
+--guest and --session. The app there is signed in, so its clicks go through a command that refuses any other session.
+APP_INPUT_DELAY is how long that command takes to press, in seconds.
 """
 import os
+import shlex
 import subprocess
 import time
 
@@ -17,8 +23,9 @@ FOLDER = os.environ.get('VM_FOLDER', 'readme-video')
 
 
 def ssh_options():
-    key = os.environ.get('VM_KEY')
-    return ['-o', 'BatchMode=yes', *(['-i', key, '-o', 'IdentitiesOnly=yes'] if key else [])]
+    key, jump = os.environ.get('VM_KEY'), os.environ.get('VM_JUMP')
+    return ['-o', 'BatchMode=yes', *(['-i', key, '-o', 'IdentitiesOnly=yes'] if key else []),
+            *(['-J', jump] if jump else [])]
 
 
 def host():
@@ -118,3 +125,26 @@ class VncHand:
     def close(self):
         self.client.disconnect()
         self.api.shutdown()
+
+
+class AppInput:
+    """Clicks through APP_INPUT, for the Claude app. Each click checks the open session first and watches it after, so
+    clicks run beside each other, and one starts `delay` before it is due."""
+
+    def __init__(self):
+        self.command = shlex.split(os.environ['APP_INPUT'])
+        self.delay = float(os.environ.get('APP_INPUT_DELAY', '0.8'))
+        self.clicks = []
+
+    def click(self, x, y):
+        self.clicks.append(subprocess.Popen([*self.command, 'click', str(x), str(y)], stdout=subprocess.PIPE,
+                                            stderr=subprocess.STDOUT, text=True))
+
+    def close(self):
+        """Waits for every click, prints what each said, and stops when one was refused."""
+        failed = False
+        for process in self.clicks:
+            print(process.communicate()[0].strip(), flush=True)
+            failed = failed or process.returncode != 0
+        if failed:
+            raise SystemExit('guest: a click was refused or could not be confirmed, so this take is no good')

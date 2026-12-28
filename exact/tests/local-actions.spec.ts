@@ -54,6 +54,8 @@ test('local preparation refuses caller paths, changed versions, and another sess
 })
 
 test('the agent command route refuses an otherwise valid local-copy action', async () => {
+  const commands = async () => JSON.parse(await readFile(join(root, 'state.json'), 'utf8')).remoteCommands
+  const before = await commands()
   const { key } = request('Copy visor pair')
   const response = await post('/api/press', {
     session,
@@ -63,8 +65,7 @@ test('the agent command route refuses an otherwise valid local-copy action', asy
     shownSince: Date.now(),
   })
   expect(((await response.json()) as { state: string }).state).toBe('refused')
-  const state = JSON.parse(await readFile(join(root, 'state.json'), 'utf8'))
-  expect(state.remoteCommands).toEqual({})
+  expect(await commands()).toEqual(before)
 })
 
 test('shared local feedback preserves partial failure and attempt identity', () => {
