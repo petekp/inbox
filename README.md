@@ -1,5 +1,10 @@
 # Inbox
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/inbox-in-six-apps-dark.png">
+  <img src="docs/images/inbox-in-six-apps-light.png" width="880" alt="Inbox in six apps. Codex asks how long to keep a guest’s cart and recommends 30 days.">
+</picture>
+
 I have ADHD. Working with an agent in a chat thread format is very cognitively taxing. The number of things you're having to hold in your head begins to compound the longer the session goes on. The questions, bugs, ideas, and tasks all begin to pile up and intermix making it difficult to keep everything in line.
 
 Inbox provides immediately apparent relief here by giving your agent an organized, stable place to surface everything that needs a decision.
@@ -17,11 +22,6 @@ But why should I even have to hit Compare? I'd love to get to the point where I 
 Inbox is a plugin for Claude Code, Codex, Antigravity and omp. In [Herdr](#several-agents-at-once), I can answer all of them from the same pane.
 
 [Install Inbox](#install) · [Watch the demo](#how-it-works) · [Try it](#using-it) · [Cost](#cost) · [What Inbox can access](#what-it-runs-sends-and-changes)
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/inbox-in-six-apps-dark.png">
-  <img src="docs/images/inbox-in-six-apps-light.png" width="880" alt="Inbox in six apps. Codex asks how long to keep a guest’s cart and recommends 30 days.">
-</picture>
 
 Even better, Inbox provides your agent a place to surface latent issues and opportunities, ones that it might otherwise gloss over in the interest of exclusively addressing the task at hand.
 
