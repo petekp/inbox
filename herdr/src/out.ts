@@ -9,7 +9,7 @@ import type { SessionView } from '../../core/view/session-view'
 import { GOAL_KEYS_ID } from '../../core/view/status-keys'
 import type { SettledOutcome } from '../../core/view/ui-controller-types'
 import type { LocalResult, PressKind } from '../../types'
-import type { Block, Button } from './blocks'
+import type { Block, Button, StatusLine } from './blocks'
 import type { LastPress } from '../../core/remote/herdr-read'
 import type { ShownPress } from '../../core/view/shown-press'
 
@@ -290,6 +290,27 @@ const withOutButtons = (buttons: Button[], outs: readonly Out[]): Button[] =>
     b.does.is === 'press' && isButtonOut(outs, b.does.press) ? { ...b, label: b.outLabel ?? b.label, isOut: true } : b,
   )
 
+/** Whether `line` says a press on its row did not reach its host, or may not have. */
+const isUndelivered = (line: RowLine): boolean => line.source.is === 'notSent' || line.source.is === 'unconfirmed'
+
+/**
+ * A Status line with the look's presses drawn. A PR's line reads its Ask again in place of where the PR stands: the
+ * press under way, with no button, or why it was not sent. No other press on that PR changes the line.
+ */
+function statusLineOut(b: StatusLine, outs: readonly Out[], lineOf: (id: string) => RowLine | null): StatusLine {
+  const buttons = withOutButtons(b.buttons, outs)
+  const ask = buttons.find(x => x.does.is === 'press' && x.does.press.action === 'pr-ask-review')
+  if (ask?.does.is !== 'press' || b.stall === null) return { ...b, buttons }
+  const line = lineOf(pressRowId(ask.does.press))
+  if (line === null || !(ask.isOut || isUndelivered(line))) return { ...b, buttons }
+
+  return {
+    ...b,
+    stall: { ...b.stall, text: line.text, tone: line.tone },
+    buttons: ask.isOut ? buttons.filter(x => x !== ask) : buttons,
+  }
+}
+
 /**
  * The blocks with the look's presses drawn: a button whose own press is out draws out, as `isButtonOut` says, and the row's
  * line reads the press under way, how the look's own opens went, or why a press ended unreported, in place of the line
@@ -333,7 +354,8 @@ export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<st
       const feedback = lines[b.pressRow] ?? (byRow.has(b.pressRow) ? null : b.feedback)
       return { ...b, buttons: withOutButtons(b.buttons ?? [], outs), feedback }
     }
-    if (b.kind === 'status' || b.kind === 'heading') return { ...b, buttons: withOutButtons(b.buttons, outs) }
+    if (b.kind === 'status') return statusLineOut(b, outs, lineOf)
+    if (b.kind === 'heading') return { ...b, buttons: withOutButtons(b.buttons, outs) }
     if (b.kind === 'since')
       return {
         ...b,

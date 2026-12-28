@@ -1,8 +1,8 @@
 import type { PressKind } from '../../types'
-import { prName } from '../domain/forge'
 import { feedbackText, holdsStatusWhileOut, rowAgeAt } from './feedback'
 import type { Feedback } from './feedback'
 import { cancelReply } from './choice-reply'
+import { readFirstEffect } from './pr-press'
 import { pendingResult } from './pressed'
 import type { Effect } from './press-reducer'
 import { lastActionKey, type SessionView } from './session-view'
@@ -89,7 +89,7 @@ function withUnshownAsks(
     if (press?.action !== 'pr-ask-review') return row
     const out = unshownPressOut(pressesOut, view, row.to.id)
     if (out?.action !== press.action) return row
-    const result = pendingResult([{ kind: 'refresh-prs', name: prName(press.ref) }], out.at)
+    const result = pendingResult([readFirstEffect({ ref: press.ref })], out.at)
 
     return {
       ...row,

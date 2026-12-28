@@ -8,6 +8,7 @@ import type { ShownTab } from '../../core/view/tabs'
 import { applyPrPress } from '../../core/view/pr-tab'
 import { tabBlocks } from '../src/draw'
 import type { LookScreen, LookUi } from '../src/draw'
+import type { Effect } from '../../core/view/press-reducer'
 import type { Block } from '../src/blocks'
 import type { HeldRead } from '../src/reads'
 import { readView } from '../src/screen'
@@ -49,6 +50,7 @@ export function demoScreen(sample = readSample()): LookScreen {
     stop: null,
     canContinue: true,
     canChangeChoices: true,
+    canAskReview: true,
     signIn: null,
     hooksTrust: null,
     pressNote: null,
@@ -139,7 +141,14 @@ export function withQuestion(
   return { ...s, ledger: { ...s.ledger, items: s.ledger.items.map(i => (i.id === id ? { ...i, ...fields } : i)) } }
 }
 
-export function outOn(open: Block[], rowId: string, action: string, label: string, kind: PressKind): Block[] {
+export function outOn(
+  open: Block[],
+  rowId: string,
+  action: string,
+  label: string,
+  kind: PressKind,
+  effects: readonly Effect[] = [],
+): Block[] {
   const out = {
     pressId: 'p5',
     sender: 'session' as const,
@@ -149,7 +158,7 @@ export function outOn(open: Block[], rowId: string, action: string, label: strin
     action,
     kind,
     label,
-    pending: unshownPressFeedback(kind, [], NOW),
+    pending: unshownPressFeedback(kind, effects, NOW),
     result: null,
     machine: null,
   }

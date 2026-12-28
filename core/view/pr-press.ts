@@ -155,7 +155,7 @@ export function isPrReadFirstPress(p: PrPress): p is PrReadFirstPress {
 }
 
 /** The refresh a press runs before it applies, so its row reads "Refreshing PR #12…". */
-export function readFirstEffect(pr: PrView): Effect {
+export function readFirstEffect(pr: { ref: string; number?: number }): Effect {
   return { kind: 'refresh-prs', name: prName(pr.ref, pr.number) }
 }
 
