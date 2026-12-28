@@ -250,7 +250,7 @@ export const prompts = {
       ...(pr.fetchedAt === undefined
         ? []
         : [`If a review came in after ${new Date(pr.fetchedAt).toISOString()}, ask nobody and tell me.`]),
-      'Ask only reviewers whose review request is still open. Leave out a reviewer whom a comment from the last 24 hours already asks for a review. If nobody is left, post nothing and tell me why.',
+      'Ask only people whose review request is still open, never a bot. Leave out a reviewer whom a comment from the last 24 hours already asks for a review. If nobody is left, post nothing and tell me why.',
       `Otherwise, post one short comment on the ${prNoun(pr.ref)} that asks them for a review. Post it only once, ask nobody else, and request no new reviewer.`,
       'Tell me whom you asked.',
     ].join(NL),
