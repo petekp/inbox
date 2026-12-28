@@ -1,7 +1,8 @@
 import type { LastAction, Session } from '../../types'
 import { isUnconfirmedSendRunning } from '../domain/last-actions'
 import type { FeedbackTone } from './feedback'
-import { deliveryLabel } from './rows'
+import { UNDO_KEY } from './help'
+import { deliveryLabel, ROW_COPY } from './rows'
 import type { StatusKey } from './status-keys'
 import { pendingDeliveryAt } from './timing'
 
@@ -10,7 +11,7 @@ export const CHOICE_FIELD = { placeholder: 'What should it do instead?' } as con
 
 /**
  * What follows a choice the agent made alone: Change this until the person replies to it, then their words and how far
- * they got. Both are drawn while the reply can be sent again.
+ * they got. A button is drawn with them while the reply is held, to cancel it, and once it can be sent again.
  */
 export type ChoiceReply = { key: StatusKey | null; result: { text: string; tone: FeedbackTone } | null }
 
@@ -18,6 +19,15 @@ const changeThis = (id: string): StatusKey => ({
   press: { action: 'type-choice', id },
   label: 'Change this',
   hotkey: 'c',
+  kind: 'view',
+  emphasis: 'quiet',
+})
+
+/** Takes back the reply to choice `id` while its host holds it. */
+export const cancelReply = (id: string): StatusKey => ({
+  press: { action: 'undo', id },
+  label: ROW_COPY.cancel,
+  hotkey: UNDO_KEY,
   kind: 'view',
   emphasis: 'quiet',
 })
@@ -40,8 +50,10 @@ export function choiceReply(
     return { key: changeThis(id), result: { text: deliveryLabel('unconfirmed', words), tone: 'muted' } }
   if (pending === null) return { key: null, result: { text: `✓ Sent: ${words}`, tone: 'muted' } }
 
+  const canCancel = last.delivery?.state === 'held' && now < last.delivery.until
+
   return {
-    key: null,
+    key: canCancel ? cancelReply(id) : null,
     result: { text: deliveryLabel(pending === 'queued' ? 'queued' : 'sending', words), tone: 'muted' },
   }
 }

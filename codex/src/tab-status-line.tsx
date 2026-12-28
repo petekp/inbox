@@ -35,12 +35,19 @@ function fitMergedLine(el: HTMLElement | null, merged: string) {
 const openGoalField = (text: string) => dispatch([{ type: 'open-field', id: GOAL_KEYS_ID, seed: text }])
 
 /** A Status key as a tab key. Remove goal draws out while the goal's press is on its way. */
-function statusKey({ press, label, emphasis, kind }: StatusKey): Key {
+function statusKey({ press, label, emphasis, kind, isOut }: StatusKey): Key {
   if (press.action === 'show-row')
     return { label, emphasis, run: by => dispatch([{ type: 'show-row', tab: press.tab, id: press.id, by }]) }
   if (press.action === 'type-goal') return { label, emphasis, run: () => openGoalField(press.text) }
   if (press.action === 'type-choice')
     return { label, emphasis, run: () => dispatch([{ type: 'open-field', id: press.id }]) }
+  if (press.action === 'undo')
+    return {
+      label,
+      emphasis,
+      ...(isOut ? { isOut } : {}),
+      run: by => pressRow({ action: 'undo', id: press.id }, by, { pending: null, kind }),
+    }
   if (press.action !== 'remove-goal' && press.action !== 'restore-goal')
     throw new Error(`The Status page draws no button for ${press.action}`)
 

@@ -237,7 +237,7 @@ function stepLines(page: StepsPage, isUnfolded: IsUnfolded): Line[] {
 
 /**
  * What Status shows under the goal's bar. `resume` is the press that tells the agent to continue, or null when its host
- * takes none. `choiceKeys` holds the press that replies to each choice the agent made alone, for a host that takes one.
+ * takes none. `choiceKeys` holds the press each choice the agent made alone offers, for a host that takes one.
  */
 export function projectSteps(
   page: StepsPage,
@@ -284,6 +284,7 @@ export function projectSteps(
               why: why ?? '',
               key,
               label: key === '' ? '' : (reply.key?.label ?? ''),
+              command: key === '' ? '' : reply.key?.press.action === 'undo' ? 'undo' : 'reply',
               disabled: key === '',
               note: reply.result?.text ?? '',
               isFailure: reply.result?.tone === 'error',

@@ -7,8 +7,7 @@ import { messages } from '../domain/press-messages'
 import type { AnswerMessage, PressTexts } from '../domain/press-messages'
 import type { Effect, PressResult } from './press-reducer'
 import type { RowPress } from '../domain/presses'
-import { choicePressed } from '../domain/choice-press'
-import { isChoiceId } from '../domain/choices'
+import { choiceOf, isChoiceId } from '../domain/choices'
 import { goalPressed } from '../domain/goal-press'
 import { previewEffects } from '../domain/option-previews'
 import { GOAL_KEYS_ID } from './status-keys'
@@ -199,7 +198,6 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
   })
   const unchanged = { ledger, last: null, effects: [] }
   if (p.id === GOAL_KEYS_ID) return goalPressed(ledger, p, record, ctx.now)
-  if (isChoiceId(p.id)) return choicePressed(ledger, p, record)
 
   if (p.action === 'undo') {
     const isOpenFinding = ledger.findings.some(f => f.id === p.id)
@@ -236,6 +234,13 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
     last: held(record('handoff'), text, by, ctx, last),
     effects: [] as Effect[],
   })
+  if (isChoiceId(p.id)) {
+    const choice = choiceOf(ledger.overview, p.id)
+    if (choice === null || p.action !== 'type') return stale
+    const words = p.text.trim()
+
+    return words ? handOff(messages.choice(choice.what, words)) : unchanged
+  }
   const finding = ledger.findings.find(f => f.id === p.id)
   if (finding) {
     const askAbout = (action: 'explain' | 'discuss') => ({

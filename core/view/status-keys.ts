@@ -9,17 +9,27 @@ import type { StatusAskRow } from './status-page-parts'
 /**
  * A press on the Status page. `show-row` opens the row's tab with that row selected. `type-goal` opens Reply's field for the
  * goal, prefilled with `text`, and `type-choice` opens it for a choice the agent made alone. `remove-goal` removes the goal, and `restore-goal` is its Undo. `toggle-fold` opens
- * a work fold, or shuts it again, in the look that drew it.
+ * a work fold, or shuts it again, in the look that drew it. `undo` is Cancel, which takes back a reply to a choice while
+ * its host still holds it.
  * None sends a message.
  */
 type StatusPress =
   | { action: 'show-row'; tab: Tab; id: string }
   | { action: 'type-goal'; text: string }
   | { action: 'type-choice'; id: string }
+  | { action: 'undo'; id: string }
   | { action: 'remove-goal' }
   | { action: 'restore-goal' }
   | { action: 'toggle-fold'; foldId: string }
-export type StatusKey = { press: StatusPress; label: string; hotkey: string; kind: PressKind; emphasis: ActionEmphasis }
+/** `isOut` is set while the key's own press is out. */
+export type StatusKey = {
+  press: StatusPress
+  label: string
+  hotkey: string
+  kind: PressKind
+  emphasis: ActionEmphasis
+  isOut?: true
+}
 
 /** What on the Status page has buttons: the goal or a row. Its id is the selection's. */
 export type StatusKeyTarget = { id: string; keys: StatusKey[] }

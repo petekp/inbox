@@ -123,6 +123,7 @@ shape SinceChoice
   why: string
   key: string
   label: string
+  command: string
   disabled: bool
   note: string
   isFailure: bool
@@ -604,8 +605,8 @@ shape VisualFrame
 fn expandedRow(rows: Row[], picked: string, collapsed: string[]): string = collapsed.includes(picked) ? "" : picked != "" ? picked : firstId(rows.filter(r => r.waiting and not collapsed.includes(r.id)))
 fn hasOpenRow(inbox: Inbox, id: string): bool = inbox.asks.concat(inbox.findings).filter(r => r.id == id and r.state != "settled").length > 0 or isOpenChoice(inbox, id)
 // A choice the agent made alone is open until its host takes the person's reply, and settled from then on.
-fn isOpenChoice(inbox: Inbox, id: string): bool = inbox.statusSince.decided.filter(c => c.id == id and c.key != "").length > 0
-fn settledChoices(inbox: Inbox): SinceChoice[] = inbox.statusSince.decided.filter(c => c.key == "" and c.note != "")
+fn isOpenChoice(inbox: Inbox, id: string): bool = inbox.statusSince.decided.filter(c => c.id == id and c.command == "reply").length > 0
+fn settledChoices(inbox: Inbox): SinceChoice[] = inbox.statusSince.decided.filter(c => c.command != "reply" and c.note != "")
 fn choiceTitle(inbox: Inbox, id: string): string = match first(inbox.statusSince.decided.filter(c => c.id == id)) { case some(c) => c.text, case none => "" }
 fn settledFeedback(inbox: Inbox): SettledRow[] = inbox.asks.concat(inbox.findings).filter(r => r.state == "settled").map(r => SettledRow(id=r.id, feedback=r.feedback)).concat(settledChoices(inbox).map(c => SettledRow(id=c.id, feedback=c.note)))
 fn settledRows(inbox: Inbox): string[] = inbox.asks.concat(inbox.findings).filter(r => r.state == "settled").map(r => r.id).concat(settledChoices(inbox).map(c => c.id))
@@ -653,7 +654,7 @@ shape KeyMap
   collapse: string
   pressGuardMs: number
 
-fn isUndoAction(inbox: Inbox, key: string): bool = inbox.asks.concat(inbox.findings).map(r => r.allActions.concat(r.shownActions).filter(a => a.command == "undo").map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.command == "undo").map(c => c.key).includes(key)).includes(true)
+fn isUndoAction(inbox: Inbox, key: string): bool = inbox.asks.concat(inbox.findings).map(r => r.allActions.concat(r.shownActions).filter(a => a.command == "undo").map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.command == "undo").map(c => c.key).includes(key)).includes(true) or inbox.statusSince.decided.filter(c => c.command == "undo" and c.key == key).length > 0
 
 
 shape FoldPlan

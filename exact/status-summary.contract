@@ -72,8 +72,8 @@ component StatusSummary
                             text ` ${choice.why}` color="ink.muted"
                         if choice.note != ""
                           text choice.note color=(choice.isFailure ? "tone.error" : "ink.muted") testId="status-choice-note"
-                        if replyOpen and replyRow == choice.id and choice.key != ""
+                        if replyOpen and replyRow == choice.id and choice.command == "reply"
                           ReplyPane(discardLabel=discardLabel, hint=since.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, canDiscard=not pending, message=replyMessage, tab="status", onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
                         else if choice.key != ""
                           row
-                            ActionPill(label=choice.label, icon="", emphasis="quiet", compact=compact, disabled=(choice.disabled or pending or readOnly), dimmed=false, testId="status-choice-change", onPress=onAction(StatusAction(key=choice.key, action="type-choice", tab="", target=choice.id, label=choice.label, text="", emphasis="quiet", disabled=choice.disabled)))
+                            ActionPill(label=choice.label, icon="", emphasis="quiet", compact=compact, disabled=(choice.disabled or pending or readOnly), dimmed=false, testId="status-choice-change", onPress=onAction(StatusAction(key=choice.key, action=(choice.command == "undo" ? "press" : "type-choice"), tab="", target=choice.id, label=choice.label, text="", emphasis="quiet", disabled=choice.disabled)))

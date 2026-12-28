@@ -339,7 +339,7 @@ export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<st
         ...b,
         decided: b.decided.map(c => ({
           ...c,
-          buttons: byRow.has(c.id) ? [] : c.buttons,
+          buttons: byRow.get(c.id)?.action === 'type' ? [] : withOutButtons(c.buttons, outs),
           feedback: lineOf(c.id) ?? c.feedback,
         })),
       }

@@ -1,6 +1,7 @@
 import type { PressKind } from '../../types'
 import { holdsStatusWhileOut, rowAgeAt } from './feedback'
 import type { Feedback } from './feedback'
+import { cancelReply } from './choice-reply'
 import { pendingResult } from './pressed'
 import type { Effect } from './press-reducer'
 import { lastActionKey, type SessionView } from './session-view'
@@ -49,18 +50,25 @@ function unshownReplyFeedback(
   return out?.isReply && lastActionKey(view, id) === out.lastBefore ? sendingFeedback(out.at) : null
 }
 
-/** `note` with each choice whose reply is out reading `SENDING` in place of its button, until its host records it. */
+/**
+ * `note` with each choice whose reply is out reading `SENDING` in place of its button, until its host records it. While
+ * Cancel is out on a choice, the button stays in its place, drawn out.
+ */
 function withUnshownChoices(
   note: StepsNote,
   view: Pick<SessionView, 'lastActions'>,
   pressesOut: Readonly<Record<number, PressOut>>,
 ): StepsNote {
-  const sending = (c: NoteChoice): NoteChoice =>
-    unshownReplyFeedback(pressesOut, view, c.id) === null
-      ? c
-      : { ...c, reply: { key: null, result: { text: SENDING, tone: 'muted' } } }
+  const withPressOut = (c: NoteChoice): NoteChoice => {
+    if (unshownReplyFeedback(pressesOut, view, c.id) !== null)
+      return { ...c, reply: { key: null, result: { text: SENDING, tone: 'muted' } } }
+    const isCancelOut = Object.values(pressesOut).some(p => p.rowId === c.id && p.action === 'undo')
+    const isTakenBack = c.reply.key?.press.action === 'type-choice'
 
-  return { ...note, decided: note.decided.map(sending) }
+    return isCancelOut && !isTakenBack ? { ...c, reply: { ...c.reply, key: { ...cancelReply(c.id), isOut: true } } } : c
+  }
+
+  return { ...note, decided: note.decided.map(withPressOut) }
 }
 
 /**

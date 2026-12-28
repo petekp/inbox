@@ -6,6 +6,7 @@ import { test } from './test-with-timeout'
 import { SESSION_VERSION } from '../core/domain/session-version'
 import { choiceId } from '../core/domain/choices'
 import { demoSession } from '../core/view/demo'
+import { SETTLED_MS } from '../core/view/timing'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../core/view/steps-summary'
 import type { FoldProps } from '../hooks/pane/fold-client'
 import { w, world } from './hooks-world'
@@ -115,7 +116,14 @@ for (const look of ['terminal', 'desktop'] as const)
 
     await pane.input({ key: await replyKey(pane, id), text: 'Keep them in' })
     await clock.settle()
-    expect(w.sent).toEqual([expect.stringContaining('What to do instead: Keep them in')])
+    const line = async () => (await pane.find({ key: `status-note-${id}-reply` }))?.text
     expect(await replyField(pane, id)).toBeUndefined()
-    expect((await pane.find({ key: `status-note-${id}-reply` }))?.text).toBe('✓ Sent: Keep them in')
+    expect(await line()).toBe('Sending: Keep them in')
+    expect(w.sent).toEqual([])
+    expect((await pane.findAll({})).some(n => n.key?.startsWith(`undo-${id}`))).toBe(true)
+
+    await clock.advance(SETTLED_MS)
+    await clock.settle()
+    expect(w.sent).toEqual([expect.stringContaining('What to do instead: Keep them in')])
+    expect(await line()).toBe('✓ Sent: Keep them in')
   })

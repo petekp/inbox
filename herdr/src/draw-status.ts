@@ -33,6 +33,7 @@ function doesOf(k: StatusKey): Does {
   if (p.action === 'toggle-fold') return { is: 'view', change: { toggleFold: p.foldId } }
   if (p.action === 'type-goal') return { is: 'type', rowId: GOAL_KEYS_ID, text: p.text, hint: GOAL_FIELD.placeholder }
   if (p.action === 'type-choice') return { is: 'type', rowId: p.id, text: '', hint: CHOICE_FIELD.placeholder }
+  if (p.action === 'undo') return { is: 'press', press: { action: 'undo', id: p.id }, effects: [], kind: k.kind }
 
   return { is: 'press', press: { action: p.action, id: GOAL_KEYS_ID }, effects: [], kind: k.kind }
 }

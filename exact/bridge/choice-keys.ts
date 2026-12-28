@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import type { RowPress } from '../../core/domain/presses'
 import { takesChoiceReply } from '../../core/remote/remote-actions'
 import type { NoteChoice } from '../../core/view/steps-note'
 import type { AllowedAction, ViewIdentity } from './row-view'
@@ -10,7 +11,7 @@ type ChoiceSource = {
   allowed: Map<string, AllowedAction>
 }
 
-/** The key of the press that replies to each choice the agent made alone, for a host that takes one. */
+/** The key of the press each choice the agent made alone offers, a reply or its Cancel, for a host that takes one. */
 export function choiceKeys(
   decided: readonly NoteChoice[],
   { binding, actions, versions, allowed }: ChoiceSource,
@@ -19,7 +20,8 @@ export function choiceKeys(
   if (!takesChoiceReply(actions)) return keys
   for (const { id, reply } of decided) {
     if (reply.key === null) continue
-    const press = { action: 'type', id, text: '' } as const
+    const press: RowPress =
+      reply.key.press.action === 'undo' ? { action: 'undo', id } : { action: 'type', id, text: '' }
     const key = createHash('sha256')
       .update(JSON.stringify([binding, versions.get(id) ?? '', press]))
       .digest('hex')

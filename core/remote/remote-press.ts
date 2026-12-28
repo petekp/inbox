@@ -75,7 +75,7 @@ export function isRemoteCommandPress(value: unknown): value is RowPress | PrPres
   const goal = p.id === 'goal' && ['type', 'remove-goal', 'restore-goal'].includes(p.action)
   const resume = p.id === 'session' && p.action === 'resume'
   if (p.action === 'resume' && !resume) return false
-  const choice = isChoiceId(p.id) && p.action === 'type'
+  const choice = isChoiceId(p.id) && (p.action === 'type' || p.action === 'undo')
   if (!goal && !resume && !choice && !/^[if]\d{1,16}$/.test(p.id)) return false
   const fields =
     p.action === 'type'

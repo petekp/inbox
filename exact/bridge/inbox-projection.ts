@@ -260,7 +260,13 @@ function readOnlySnapshot(snapshot: ProjectedSnapshot): ProjectedSnapshot {
     statusStop: { ...snapshot.statusStop, disabled: true },
     statusSince: {
       ...snapshot.statusSince,
-      decided: snapshot.statusSince.decided.map(choice => ({ ...choice, key: '', label: '', disabled: true })),
+      decided: snapshot.statusSince.decided.map(choice => ({
+        ...choice,
+        key: '',
+        label: '',
+        command: '',
+        disabled: true,
+      })),
     },
     statusActions: snapshot.statusActions.map(a => ({ ...a, disabled: true })),
     asks: askGroups.flatMap(group => group.rows),

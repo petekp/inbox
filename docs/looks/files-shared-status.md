@@ -63,5 +63,4 @@ Part of [the look map](../looks.md#files).
 | `core/domain/status-retry-activity.ts` | Shared module. The retry's ask for where it stands that says what is under way: `activityRows` lists the rows the answer wrote that way, and `isActivityLine` keeps a second answer's line for one of them only when it keeps the row's status. |
 | `core/runtime/status-records.ts` | Shared module. The Status call: `statusCallPrompt` builds its prompt, `askAndWriteStatus` sends it and writes the answer, and `refreshStatus` runs one during a long turn. It also holds the call records, `StatusRecord` and `writeStatusRecord`. |
 | `core/domain/goal-press.ts` | Shared module. Remove, its Undo and a typed goal as presses on the id `goal`, for `pressed`. |
-| `core/domain/choice-press.ts` | Shared module. A typed reply to a choice the agent made alone, as a press on the choice's id, for `pressed`. |
 | `core/domain/choices.ts` | Shared module. The id of a choice the agent made alone, from when it was made and its words, and the choice an id names. |
