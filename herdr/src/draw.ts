@@ -45,6 +45,7 @@ import { prRowWaits } from '../../core/view/pr-rows'
 import { openPrViews } from '../../core/view/pr-views'
 import { markOf, settledRowBlock } from './draw-settled'
 import { stepsBlocks } from './draw-steps'
+import { isChoiceId } from '../../core/domain/choices'
 import { GOAL_KEYS_ID, goalSubmitLabel } from '../../core/view/status-keys'
 import { FIELD_EMPHASIS, inFieldOrder } from '../../core/view/field-buttons'
 
@@ -79,6 +80,8 @@ export type LookScreen = {
   stop: StopScreen | null
   /** Whether the session stopped where Resume can continue, on a host that takes that press from the look. */
   canContinue: boolean
+  /** Whether the session's host takes a reply to a choice the agent made alone. */
+  canChangeChoices: boolean
   /** The banner under the tabs while the session is not signed in, or null. */
   signIn: BannerView | null
   /** Why Codex does not run the inbox's hooks, from the published file, or null when it runs them or did not say. */
@@ -340,11 +343,14 @@ function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
     const shown = withTeamSteps(screen)
     const goalField =
       ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null
+    const choiceField = ui.typing !== null && isChoiceId(ui.typing) ? fieldOf(ui.typing, false) : null
     const unread = screen.under?.page.unreadSessions ?? 0
     const page = stepsBlocks(shown, {
       isUnfolded: (id: string) => ui.statusUnfolded.includes(id),
       goalField,
+      choiceField,
       canContinue: screen.canContinue,
+      canChangeChoices: screen.canChangeChoices,
     })
 
     return unread > 0 ? [...page, readingNote(unread)] : page

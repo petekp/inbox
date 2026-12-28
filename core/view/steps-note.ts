@@ -1,7 +1,10 @@
-import type { Absence, Milestone, SessionStatus, Subject } from '../../types'
+import type { Absence, Milestone, Session, SessionStatus, Subject } from '../../types'
+import { choiceId } from '../domain/choices'
 import { idNumber } from '../domain/ledger-close'
 import { stepChanges } from '../domain/step-changes'
 import type { StepChanges } from '../domain/step-changes'
+import { choiceReply } from './choice-reply'
+import type { ChoiceReply } from './choice-reply'
 import { SUBJECT_MARKS } from './help'
 import type { StatusTone } from './help'
 import { momentText } from './moment-text'
@@ -21,8 +24,8 @@ export const CHANGE_WORD_GAP = '\u00a0\u00a0'
 /** One change, on a line of its own. `word` follows the name, muted, and says what the mark does not. */
 export type NoteChange = NoteMark & { id: string; name: string; word: string | null }
 
-/** A choice the agent made alone. `why` is its reason, which follows the text muted. */
-export type NoteChoice = { id: string; text: string; why: string | null }
+/** A choice the agent made alone. `why` is its reason, which follows the text muted. `id` is the row a reply names. */
+export type NoteChoice = { id: string; text: string; why: string | null; reply: ChoiceReply }
 
 /**
  * Every change, and every choice the agent made alone, while the person was away. It opens by itself until they have
@@ -52,13 +55,14 @@ const newestFirst = <T extends Milestone | Subject>(all: readonly T[]): T[] =>
 
 /**
  * The note for `absence`, or null when nothing changed and the agent decided nothing in it. `stepMarks` holds the
- * mark each open step has on the page.
+ * mark each open step has on the page, and `presses` the replies the person sent on its choices.
  */
 export function stepsNote(
   o: SessionStatus,
   absence: Absence,
   now: number,
   stepMarks: ReadonlyMap<string, NoteMark>,
+  presses: Pick<Session, 'lastActions' | 'sent'>,
 ): StepsNote | null {
   const until = absence.read?.at ?? now
   const isInAbsence = (at: number) => at > absence.at && at <= until
@@ -98,11 +102,16 @@ export function stepsNote(
   const decided = (o.decided ?? [])
     .filter(d => isInAbsence(d.at))
     .sort((x, y) => y.at - x.at)
-    .map(({ at, what, why }) => ({
-      id: `decided ${at} ${what}`,
-      text: asSentence(what),
-      why: why === '' ? null : asSentence(why),
-    }))
+    .map(d => {
+      const id = choiceId(d)
+
+      return {
+        id,
+        text: asSentence(d.what),
+        why: d.why === '' ? null : asSentence(d.why),
+        reply: choiceReply(id, presses, now),
+      }
+    })
   if (changes.length === 0 && decided.length === 0) return null
 
   return {

@@ -4,11 +4,12 @@ import type { Engine, Mounted } from 'claude-code/testing'
 import type { Session } from '../types'
 import { test } from './test-with-timeout'
 import { SESSION_VERSION } from '../core/domain/session-version'
+import { choiceId } from '../core/domain/choices'
 import { demoSession } from '../core/view/demo'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../core/view/steps-summary'
 import type { FoldProps } from '../hooks/pane/fold-client'
 import { w, world } from './hooks-world'
-import { failTurn, PANE } from './hooks-helpers'
+import { failTurn, PANE, replyField, replyKey } from './hooks-helpers'
 
 const NOW = 1_000_000_000
 const HOUR = 3_600_000
@@ -91,4 +92,30 @@ for (const look of ['terminal', 'desktop'] as const)
     expect(await isOpen()).toBe(false)
     await pressTitle()
     expect(await isOpen()).toBe(true)
+  })
+
+for (const look of ['terminal', 'desktop'] as const)
+  test(`in the ${look} look, Change this opens a field under the choice, and Send puts what was sent in its place`, async ($, on) => {
+    const s = awaySession()
+    const { overview } = s.ledger
+    const choice = { at: NOW - HOUR, what: 'Photos stay out of glances', why: 'They slowed the fade' }
+    const decided = { ...s, ledger: { ...s.ledger, overview: overview && { ...overview, decided: [choice] } } }
+    const id = choiceId(choice)
+    const { clock, pane } = await statusOf($, on, look, decided)
+    if (look === 'terminal')
+      for (let n = 0; n < 12 && !(await pane.find({ key: `type-choice-${id}-key` })); n++) {
+        await pane.press({ key: 'next' })
+        await clock.settle()
+      }
+
+    await pane.press({ key: look === 'terminal' ? `type-choice-${id}-key` : `type-choice-${id}` })
+    await clock.settle()
+    expect((await replyField(pane, id))?.props.placeholder).toBe('What should it do instead?')
+    expect(await pane.find({ key: `type-choice-${id}` })).toBeUndefined()
+
+    await pane.input({ key: await replyKey(pane, id), text: 'Keep them in' })
+    await clock.settle()
+    expect(w.sent).toEqual([expect.stringContaining('What to do instead: Keep them in')])
+    expect(await replyField(pane, id)).toBeUndefined()
+    expect((await pane.find({ key: `status-note-${id}-reply` }))?.text).toBe('✓ Sent: Keep them in')
   })

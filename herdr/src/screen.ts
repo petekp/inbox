@@ -27,7 +27,7 @@ import type { ReadSession } from '../../core/remote/herdr-read'
 import type { Followed, PageFollowed } from './follow'
 import { drawOuts } from './out'
 import type { HeldRead, Unreachable } from './reads'
-import { takesRemoteResume } from '../../core/remote/remote-commands'
+import { takesChoiceReply, takesRemoteResume } from '../../core/remote/remote-actions'
 import { stopScreenOf } from './draw-stop'
 import { pressReadingOf } from './draw-press-reading'
 import { isHooksTrust } from '../../core/view/hooks-trust'
@@ -204,6 +204,7 @@ export function screenOf(
     isSendHeld: read.isSendHeld,
     stop: stopScreenOf(read),
     canContinue: takesRemoteResume(read.session, read.envelope.remoteActions),
+    canChangeChoices: takesChoiceReply(read.envelope.remoteActions),
     signIn: signInBanner(read.session.stop, read.signInHost),
     hooksTrust: isHooksTrust(read.envelope.hooksTrust) ? read.envelope.hooksTrust : null,
     pressNote: o.pressNote ?? null,

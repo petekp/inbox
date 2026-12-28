@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import { remoteRowDigest, takesRemoteResume } from '../../core/remote/remote-commands'
+import { takesRemoteResume } from '../../core/remote/remote-actions'
+import { remoteRowDigest } from '../../core/remote/remote-commands'
 import type { Session } from '../../types'
 import type { AllowedAction, ViewIdentity } from './row-view'
 

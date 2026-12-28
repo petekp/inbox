@@ -4,12 +4,14 @@ import type { KeyAction } from './pane-keys'
 import { foldKey } from './fold-keys'
 import { DESKTOP_CELL_PT, STATUS_PAD_Y, desktopPad } from './pane-sizes'
 import type { PaneStatusBlocks } from './pane-status-block'
+import type { paneStatusField } from './pane-status-field'
 import { desktopFrameLines, desktopSpaceLines, desktopTextLines, exactly, plus, stackedIn } from './pane-status-tops'
 import type { Drawn } from './pane-status-tops'
 import { resumeOf } from '../../core/view/banners'
 import { foldGlyph } from '../../core/view/fold-chevron'
 import { CONTROL_GAP_PT, DESKTOP_LINE_PT, ITEM_GAP_PT } from '../../core/view/layout'
-import { deliveryLabel } from '../../core/view/rows'
+import { CHOICE_FIELD } from '../../core/view/choice-reply'
+import { deliveryLabel, ROW_COPY } from '../../core/view/rows'
 import { CONTINUE_KEYS_ID, stepsKeyRows } from '../../core/view/steps-keys'
 import { CHANGE_WORD_GAP, DECIDED_TEXT, isNoteOpen } from '../../core/view/steps-note'
 import type { NoteChange, NoteChoice, StepsNote } from '../../core/view/steps-note'
@@ -28,9 +30,21 @@ export function paneStatusSummary(
     markGlyph,
     markWidth,
     statusSpans,
+    Input,
+    typing,
   }: Pick<
     PaneStatusCtx,
-    'look' | 'Box' | 'pal' | 'view' | 'foldRow' | 'foldButton' | 'markGlyph' | 'markWidth' | 'statusSpans'
+    | 'look'
+    | 'Box'
+    | 'pal'
+    | 'view'
+    | 'foldRow'
+    | 'foldButton'
+    | 'markGlyph'
+    | 'markWidth'
+    | 'statusSpans'
+    | 'Input'
+    | 'typing'
   >,
   { isBlockSelected, block, blockWidth, markInset, insetWidth, inset, wrapped, paragraph }: PaneStatusBlocks,
   {
@@ -38,11 +52,13 @@ export function paneStatusSummary(
     statusKeys,
     isUnfolded,
     toggleFold,
+    statusField,
   }: {
     keysRow: (id: string, keys: KeyAction[], width: number) => Drawn[]
     statusKeys: (t: StatusTarget) => KeyAction[]
     isUnfolded: (id: string) => boolean
     toggleFold: (id: string) => void
+    statusField: ReturnType<typeof paneStatusField>
   },
 ) {
   const page = view.steps
@@ -123,12 +139,21 @@ export function paneStatusSummary(
       lines: text.lines,
     }
   }
-  const choiceLine = ({ id, text, why }: NoteChoice): Drawn =>
-    statusSpans(
+  /** A choice and its reason, then what became of the person's reply to it, then Change this or the field it opened. */
+  const choiceLines = ({ id, text, why, reply }: NoteChoice): Drawn[] => {
+    const isTyping = Input !== null && typing === id
+    const line = statusSpans(
       `status-note-${id}`,
       [{ text }, ...(why === null ? [] : [{ text: ` ${why}`, isMuted: true as const }])],
       width,
     )
+    const color = reply.result?.tone === 'error' ? (pal.tone.error ?? pal.mark.error) : pal.muted
+    const result = reply.result ? [paragraph(`status-note-${id}-reply`, reply.result.text, width, color)] : []
+    const field = { id, placeholder: CHOICE_FIELD.placeholder, submit: ROW_COPY.send }
+    const keys = keysRow(id, statusKeys({ id, keys: reply.key ? [reply.key] : [] }), width)
+
+    return [line, ...result, ...(isTyping ? statusField(isInset ? markInset : 0, field) : keys)]
+  }
   const decidedPad = look === 'desktop' ? desktopPad(CONTROL_GAP_PT) : 1
   const decidedSpace: Drawn = {
     el: <Box key="status-note-space" flexShrink={0} paddingTop={decidedPad} />,
@@ -138,18 +163,28 @@ export function paneStatusSummary(
   const noteBlock = (note: StepsNote): Drawn => {
     const isOpen = isNoteOpen(note, isUnfolded)
     const title = noteTitle(note, isOpen)
-    const decided =
+    const decidedHead =
       note.decided.length === 0
         ? []
-        : [
-            ...(note.changes.length === 0 ? [] : [decidedSpace]),
-            paragraph('status-note-decided', DECIDED_TEXT, width),
-            ...note.decided.map(choiceLine),
-          ]
-    const body = isOpen ? [...note.changes.map(changeLine), ...decided] : []
+        : [...(note.changes.length === 0 ? [] : [decidedSpace]), paragraph('status-note-decided', DECIDED_TEXT, width)]
+    const choices = note.decided.map(c => ({ id: c.id, lines: choiceLines(c) }))
+    const body = isOpen ? [...note.changes.map(changeLine), ...decidedHead] : []
     const key = `status-${note.id}`
-    if (look === 'terminal') return block(key, placed('status-note-inset', [title, ...body]), isBlockSelected(note.id))
-    const parts = [title, ...(isOpen ? [block('status-note-body', placed('status-note-inset', body))] : [])]
+    if (look === 'terminal') {
+      const head = block(key, placed('status-note-inset', [title, ...body]), isBlockSelected(note.id))
+      const choiceBlocks = choices.map(({ id, lines }) =>
+        block(`status-${id}`, placed(`status-${id}-inset`, lines), isBlockSelected(id)),
+      )
+
+      return stackedIn(
+        <Box key={`${key}-blocks`} flexDirection="column">
+          {[head, ...(isOpen ? choiceBlocks : [])].map(p => p.el)}
+        </Box>,
+        [head, ...(isOpen ? choiceBlocks : [])],
+      )
+    }
+    const opened = [...body, ...choices.flatMap(c => c.lines)]
+    const parts = [title, ...(isOpen ? [block('status-note-body', placed('status-note-inset', opened))] : [])]
     const padBelow = isOpen ? STATUS_PAD_Y : 0
 
     return stackedIn(

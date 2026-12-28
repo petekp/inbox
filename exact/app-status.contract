@@ -1,4 +1,4 @@
-use idsKey, StatusAction, StatusLine, Place, Draft, draftFor, replyFieldId, sessionPath from "./model.contract"
+use idsKey, choiceTitle, StatusAction, StatusLine, Place, Draft, draftFor, replyFieldId, sessionPath from "./model.contract"
 use isSecondPress from "./app-collapse.contract"
 use tintLasts from "./motion.contract"
 
@@ -86,19 +86,21 @@ members App
       scrollIntoView(target, block="nearest")
       revealId = ""
   action statusAction(item: StatusAction)
-    if item.action == "type-goal" and not item.disabled and not draftsLoaded
+    let row = item.action == "type-choice" ? item.target : "goal"
+    let opensField = (item.action == "type-goal" or item.action == "type-choice") and not item.disabled
+    if opensField and not draftsLoaded
       askForReplies()
-    else if item.action == "type-goal" and not item.disabled
-      let id = `${inbox.key}:goal`
+    else if opensField
+      let id = `${inbox.key}:${row}`
       let kept = draftFor(drafts, id)
       let isEdited = kept.text != kept.start
-      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(revision=kept.revision, id=id, row="goal", session=inbox.key, title="Goal", key=item.key, version="", start=isEdited ? kept.start : item.text, text=isEdited ? kept.text : item.text)])
+      let nextDrafts = drafts.filter(d => d.id != id).concat([Draft(revision=kept.revision, id=id, row=row, session=inbox.key, title=(row == "goal" ? "Goal" : choiceTitle(inbox, row)), key=item.key, version="", start=isEdited ? kept.start : item.text, text=isEdited ? kept.text : item.text)])
       drafts = nextDrafts
       send stored = saveDrafts(nextDrafts)
       replyId = id
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=id)])
       navigationRevision = navigationRevision + 1
-      focus(replyFieldId(true, nav.tab))
+      focus(replyFieldId(row == "goal", nav.tab))
     else if not disconnected and not inbox.readOnly and not item.disabled and item.key != ""
       choose(item.key, false, item.action == "press" ? item.target : "goal", item.action == "press" ? item.label : "Goal")
     else if item.action == "toggle-fold"

@@ -3,6 +3,8 @@ import { GOAL_KEYS_ID, goalKeyPlan, statusKeyPlan, toggleFold } from './status-k
 import type { StatusKey, StatusKeyTarget } from './status-keys'
 import type { StatusRow } from './status-page'
 import type { LooseAskRow, StepsFold } from './steps-left'
+import { isNoteOpen } from './steps-note'
+import type { StepsNote } from './steps-note'
 import { CONTINUE_LABEL } from './steps-summary'
 
 /** Tell the agent to continue, drawn under the summary. Each look sends it as its `resume` press on the session. */
@@ -25,6 +27,16 @@ const CONTINUE: ContinueKey = {
 export const looseAskKeys = ({ id, mark, tone, name, ask }: LooseAskRow): StatusKey[] =>
   statusKeyPlan({ kind: 'ask', id, depth: 0, mark, tone, text: name, ask, branch: null })
 
+/** The note's title, which folds it, then each choice in it the person can still change. */
+function noteTargets(note: StepsNote, isUnfolded: (id: string) => boolean): StepsKeyTarget[] {
+  const choices = isNoteOpen(note, isUnfolded) ? note.decided : []
+
+  return [
+    { id: note.id, keys: [toggleFold(note.foldId, note.title)] },
+    ...choices.map(({ id, reply }) => ({ id, keys: reply.key ? [reply.key] : [] })),
+  ]
+}
+
 /**
  * Everything on the page with a press, in the order the looks draw it: the targets j and k move between. `isUnfolded`
  * says whether the person pressed a fold. `canContinue` says whether the look can send Tell the agent to continue.
@@ -44,7 +56,7 @@ export function stepsKeyRows(
   const targets: StepsKeyTarget[] = [
     { id: GOAL_KEYS_ID, keys: goalKeyPlan(statusPage) },
     ...(isContinueOffered ? [{ id: CONTINUE_KEYS_ID, keys: [CONTINUE] }] : []),
-    ...(note ? [{ id: note.id, keys: [toggleFold(note.foldId, note.title)] }] : []),
+    ...(note ? noteTargets(note, isUnfolded) : []),
     ...page.steps.flatMap(s => rowsOf(s.rows)),
     ...(page.done ? foldOf(page.done) : []),
     ...(needsYou ? [...needsYou.asks.map(a => ({ id: a.id, keys: looseAskKeys(a) })), ...rowsOf(needsYou.rows)] : []),

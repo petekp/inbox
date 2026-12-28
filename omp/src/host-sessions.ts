@@ -1,5 +1,5 @@
 import { delegateOf } from '../../core/remote/hc-terminals'
-import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { remoteViewerReceipts } from '../../core/runtime/remote-viewers'
 import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import { commandsOf, remoteReceipts } from '../../core/runtime/remote-command-state'

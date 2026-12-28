@@ -22,6 +22,7 @@ import { shownStopOf } from '../../core/view/banners'
 import type { SignInHost } from '../../core/view/banners'
 import type { Holds } from '../../core/view/timing'
 import type { Session } from '../../types'
+import { choiceKeys } from './choice-keys'
 import { resumePress } from './resume-press'
 import { projectStatus } from './status-view'
 import { sessionRowsVersion } from './render-version'
@@ -92,6 +93,8 @@ export async function projectInbox(
     for (const row of list) rowIds.add(row.id)
   }
   rowIds.add('goal')
+  const decided = view.steps.note?.decided ?? []
+  for (const choice of decided) rowIds.add(choice.id)
   const versions = await remoteRowDigests(source.published, rowIds)
   const prVersion = await remoteRowDigest(source.published, 'pr:remote')
   const remoteActions = source.actions
@@ -209,6 +212,7 @@ export async function projectInbox(
         folds: preferences.folds,
         command: { binding, version: versions.get('goal') ?? '', allowed, actions: remoteActions },
         resume,
+        choices: choiceKeys(decided, { binding, actions: sessionActions, versions, allowed }),
         empty: statusEmpty,
       }),
       questionCount: waitingCount(view.needsYou.questions),
@@ -254,6 +258,10 @@ function readOnlySnapshot(snapshot: ProjectedSnapshot): ProjectedSnapshot {
     })),
     statusGoalKey: '',
     statusStop: { ...snapshot.statusStop, disabled: true },
+    statusSince: {
+      ...snapshot.statusSince,
+      decided: snapshot.statusSince.decided.map(choice => ({ ...choice, key: '', label: '', disabled: true })),
+    },
     statusActions: snapshot.statusActions.map(a => ({ ...a, disabled: true })),
     asks: askGroups.flatMap(group => group.rows),
     findings: findingGroups.flatMap(group => group.rows),

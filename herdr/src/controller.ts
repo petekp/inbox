@@ -102,9 +102,10 @@ export function reopenEvents(blocks: readonly Block[], ui: UiState, view: Sessio
 const isSamePress = (a: RowPress | PrPress, b: RowPress | PrPress) => JSON.stringify(a) === JSON.stringify(b)
 
 const buttonsIn = (blocks: readonly Block[]): Button[] =>
-  blocks.flatMap((b): Button[] =>
-    'buttons' in b ? (b.buttons ?? []) : b.kind === 'empty' ? (b.under?.buttons ?? []) : [],
-  )
+  blocks.flatMap((b): Button[] => {
+    if (b.kind === 'since') return b.decided.flatMap(c => c.buttons)
+    return 'buttons' in b ? (b.buttons ?? []) : b.kind === 'empty' ? (b.under?.buttons ?? []) : []
+  })
 
 /** The drawn button that makes `press`, for its label, kind and effects, as when the undo key presses a drawn Undo. */
 export function buttonOf(blocks: readonly Block[], press: RowPress | PrPress): Button | null {
@@ -159,6 +160,7 @@ export const fieldHints = (blocks: readonly Block[]): Record<string, string> =>
 /** Whether `blocks` have a place for the text field of row `rowId`. */
 export const hasField = (blocks: readonly Block[], rowId: string): boolean =>
   blocks.some(b => {
+    if (b.kind === 'since') return b.decided.some(c => c.field?.rowId === rowId)
     const field = b.kind === 'row' || b.kind === 'field' ? b.field : b.kind === 'empty' ? b.under?.field : null
     return field?.rowId === rowId
   })

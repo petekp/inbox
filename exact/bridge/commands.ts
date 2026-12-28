@@ -1,5 +1,5 @@
 import { REMOTE_PRESS_EXPIRY_MS, withRemoteExpiry, type Precondition } from '../../core/domain/preconditions'
-import { takesRemoteResume } from '../../core/remote/remote-commands'
+import { takesRemoteResume } from '../../core/remote/remote-actions'
 import { missingAsNull } from '../../core/view/session-files'
 import { orderedKeys } from '../../core/runtime/session-host'
 import { drawnPreconditions } from '../../core/view/press-preconditions'

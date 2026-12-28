@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { noteText } from '../../core/view/press-reducer'
 import { emptySession } from '../../core/view/session-files'
 import type { Delivery, Item, LastAction } from '../../types'

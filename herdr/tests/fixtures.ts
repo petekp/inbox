@@ -48,6 +48,7 @@ export function demoScreen(sample = readSample()): LookScreen {
     isSendHeld: false,
     stop: null,
     canContinue: true,
+    canChangeChoices: true,
     signIn: null,
     hooksTrust: null,
     pressNote: null,

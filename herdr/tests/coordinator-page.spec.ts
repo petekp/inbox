@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'bun:test'
 
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
 import type { Session, Stop } from '../../types'

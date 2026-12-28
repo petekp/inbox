@@ -1,3 +1,4 @@
+import { CHOICE_FIELD } from '../../core/view/choice-reply'
 import type { StatusTone } from '../../core/view/help'
 import { goalKeyPlan, statusKeyPlan, GOAL_FIELD, GOAL_KEYS_ID } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
@@ -31,6 +32,7 @@ function doesOf(k: StatusKey): Does {
   if (p.action === 'show-row') return { is: 'view', change: { showRow: { tab: p.tab, id: p.id } } }
   if (p.action === 'toggle-fold') return { is: 'view', change: { toggleFold: p.foldId } }
   if (p.action === 'type-goal') return { is: 'type', rowId: GOAL_KEYS_ID, text: p.text, hint: GOAL_FIELD.placeholder }
+  if (p.action === 'type-choice') return { is: 'type', rowId: p.id, text: '', hint: CHOICE_FIELD.placeholder }
 
   return { is: 'press', press: { action: p.action, id: GOAL_KEYS_ID }, effects: [], kind: k.kind }
 }
@@ -187,6 +189,8 @@ const headTitle = (id: string, text: string): Extract<Block, { kind: 'note' }> =
 export type StatusUi = {
   isUnfolded: (id: string) => boolean
   goalField: Field | null
+  /** The field open on a choice of the note, or null. */
+  choiceField: Field | null
 }
 
 /** The goal's heading with its buttons, its text or its open field, its progress bar and the lines `notesOf` gives. */

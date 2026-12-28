@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { sessionSummaryOf } from '../../core/remote/summary'
 import { STOPPED_WARNING } from '../../core/view/feedback'
 import { FINDING_GROUPS } from '../../core/view/help'

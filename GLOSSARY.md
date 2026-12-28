@@ -217,6 +217,10 @@ Four hours or more with no message or press from the person. An open pane does n
 When they come back, the Status shows a note, "Since 6:12 pm", with what changed. It is open for that visit and folded after it.
 _Avoid_: away mode
 
+**Choice**:
+Something the agent decided on its own while the person was away. The note lists it under "Decided without you", with
+its reason and Change this, which sends the agent the person's words about it.
+
 **Lost turn**:
 A turn whose process ended before the turn did, as in a crash. The Status says "The agent stopped before it
 finished" and offers Tell the agent to continue. Asks draws it as a stop, with Resume where it draws Resume for an API

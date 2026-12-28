@@ -1,6 +1,8 @@
 import type { Session } from '../../types'
 import { prName } from './forge'
+import { choiceOf, isChoiceId } from './choices'
 import { capitalized } from './press-labels'
+import { shortHash } from './short-hash'
 
 /**
  * What must still hold when a host applies a press, or it sends nothing: the row as the look drew it, the head commit
@@ -51,21 +53,6 @@ export function canonical(value: unknown): string {
   return `{${fields.join(',')}}`
 }
 
-/** cyrb53, a fast 53-bit string hash, as hex. */
-function hash(text: string): string {
-  let h1 = 0xdeadbeef
-  let h2 = 0x41c6ce57
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i)
-    h1 = Math.imul(h1 ^ c, 2654435761)
-    h2 = Math.imul(h2 ^ c, 1597334677)
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
-
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16)
-}
-
 function indexedRows(ledger: RowSource['ledger']) {
   const byId = <T extends { id: string }>(rows: readonly T[], which: 'first' | 'last') => {
     const found = new Map<string, T>()
@@ -86,7 +73,7 @@ function indexedRows(ledger: RowSource['ledger']) {
  * copies, its finding, and its newest closed record and closed finding. Its last press is left out, so a second press
  * on the row acts. The goal's row holds only the goal's text and the removed goal, since the Status
  * call rewrites the goal's other fields routinely. The session's row, which Resume presses, holds its stop and how
- * many turns started, so a Resume drawn for one stop never continues past another.
+ * many turns started, so a Resume drawn for one stop never continues past another. A choice's row holds the choice.
  */
 export function rowFields(s: RowSource, id: string): unknown[] {
   return fieldsOf(s, id)
@@ -100,6 +87,7 @@ function fieldsOf(s: RowSource, id: string, rows?: ReturnType<typeof indexedRows
 
     return [o?.goal?.text ?? null, o?.goalRemoved?.goal.text ?? null]
   }
+  if (isChoiceId(id)) return [choiceOf(l.overview, id)]
   const item = rows ? rows.items.get(id) : l.items.find(row => row.id === id)
 
   return [
@@ -110,7 +98,7 @@ function fieldsOf(s: RowSource, id: string, rows?: ReturnType<typeof indexedRows
   ]
 }
 
-const versionOf = (fields: unknown[]) => hash(canonical(fields))
+const versionOf = (fields: unknown[]) => shortHash(canonical(fields))
 
 export function rowFieldReader(s: RowSource, ids: ReadonlySet<string>) {
   const ordinary = ids.size - Number(ids.has('session')) - Number(ids.has('goal'))

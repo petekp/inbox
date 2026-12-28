@@ -9,7 +9,7 @@ import type { ToneName } from '../../core/view/tones'
 import { parseInline } from '../../core/view/inline'
 import { earlierLineText } from '../../core/domain/earlier-answers'
 import { FINDING_GROUPS } from '../../core/view/help'
-import { LEGACY_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { LEGACY_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import {
   ROW_COPY,
   allRows,

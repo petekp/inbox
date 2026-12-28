@@ -8,8 +8,8 @@ import { feedbackPaint, paintMark } from './panel-draw'
 import type { Draw } from './panel-draw'
 import type { Entry } from './panel-lines'
 import { PAGE_MARK_AT, PAGE_TEXT_AT, pageButtonLines, pageRuleCells } from './panel-page'
-import { fieldKeysLine, fieldTextLines, indented, visibleLength } from './panel-text'
-import { ROW_COPY } from '../../core/view/rows'
+import { statusFieldLines } from './panel-status-field'
+import { indented, visibleLength } from './panel-text'
 import { cellWidth } from '../../core/domain/text'
 
 const goalEntry = (id: string | null, draw: (d: Draw, isSelected: boolean) => string[]): Entry => ({
@@ -57,21 +57,12 @@ function titleLines(page: StatusPage, goalBar: GoalBar | null, edit: GoalEdit, d
   return [...text, ...bar, ...was]
 }
 
-/**
- * The goal's text field at column `at`, with the draft in it and the cursor after it, under its placeholder and over
- * its keys.
- */
-function fieldLines(d: Draw, at: number): string[] {
-  const { ui, width, screen, style: s } = d
-  const text = ui.drafts[GOAL_KEYS_ID]?.text ?? ''
-  const submit = goalSubmitLabel(screen.view.statusPage)
-
-  return [
-    ' '.repeat(at) + s.dim(`${GOAL_FIELD.placeholder}:`),
-    ...fieldTextLines(text, at, width, s),
-    fieldKeysLine({ leave: ROW_COPY.cancel, submit }, at, width, s),
-  ]
-}
+const fieldLines = (d: Draw, at: number): string[] =>
+  statusFieldLines(
+    { id: GOAL_KEYS_ID, placeholder: GOAL_FIELD.placeholder, submit: goalSubmitLabel(d.screen.view.statusPage) },
+    at,
+    d,
+  )
 
 /**
  * The goal's heading row: its mark, if any, in the mark column, its title, a rule, then the goal's buttons at the right

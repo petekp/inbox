@@ -1,4 +1,5 @@
 import { HEAD_GAP_PT, ITEM_GAP_PT, LIST_GAP_PT, SECTION_GAP_PT } from '../../core/view/layout'
+import { CHOICE_FIELD } from '../../core/view/choice-reply'
 import { deliveryLabel } from '../../core/view/rows'
 import { statusRowPads } from '../../core/view/status-gaps'
 import { statusKeyPlan, toggleFold } from '../../core/view/status-keys'
@@ -24,7 +25,7 @@ type StepsProjection = Pick<Inbox, 'statusSummary' | 'statusStop' | 'statusSince
 export const NO_STEPS: Omit<StepsProjection, 'statusRows'> = {
   statusSummary: '',
   statusStop: { key: '', label: '', sentLabel: '', isSent: false, disabled: true, note: '', isFailure: false },
-  statusSince: { title: '', isOpen: false, fold: '', changes: [], decidedLabel: '', decided: [] },
+  statusSince: { title: '', isOpen: false, fold: '', changes: [], decidedLabel: '', replyHint: '', decided: [] },
 }
 
 /** The client's name for each row tab, as its address and `Place.tab` hold it. */
@@ -234,11 +235,15 @@ function stepLines(page: StepsPage, isUnfolded: IsUnfolded): Line[] {
   })
 }
 
-/** What Status shows under the goal's bar. `resume` is the press that tells the agent to continue, or null when its host takes none. */
+/**
+ * What Status shows under the goal's bar. `resume` is the press that tells the agent to continue, or null when its host
+ * takes none. `choiceKeys` holds the press that replies to each choice the agent made alone, for a host that takes one.
+ */
 export function projectSteps(
   page: StepsPage,
   isUnfolded: IsUnfolded,
   resume: { key: string; disabled: boolean } | null,
+  choiceKeys: ReadonlyMap<string, string> = new Map(),
 ): StepsProjection {
   const { summary, stop, note } = page
   const canContinue = stop?.canContinue === true && resume !== null
@@ -269,7 +274,21 @@ export function projectSteps(
             word: word === null ? '' : `${CHANGE_WORD_GAP}${word}`,
           })),
           decidedLabel: note.decided.length === 0 ? '' : DECIDED_TEXT,
-          decided: note.decided.map(({ id, text, why }) => ({ id, text, why: why ?? '' })),
+          replyHint: CHOICE_FIELD.placeholder,
+          decided: note.decided.map(({ id, text, why, reply }) => {
+            const key = reply.key === null ? '' : (choiceKeys.get(id) ?? '')
+
+            return {
+              id,
+              text,
+              why: why ?? '',
+              key,
+              label: key === '' ? '' : (reply.key?.label ?? ''),
+              disabled: key === '',
+              note: reply.result?.text ?? '',
+              isFailure: reply.result?.tone === 'error',
+            }
+          }),
         }
       : NO_STEPS.statusSince,
     statusRows: stepLines(page, isUnfolded),

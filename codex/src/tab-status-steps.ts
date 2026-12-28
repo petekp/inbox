@@ -72,6 +72,7 @@ export const barMotion = (id: string) => `goal-${id}`
 export const goalHeadMotion = (id: string) => `head-${id}`
 export const noteMotion = (id: string) => `note-${id}`
 export const noteTextMotion = (id: string) => `note-text-${id}`
+export const choiceMotion = (id: string) => `note-${id}`
 
 const stepListRows = (step: StepRow): StatusListRow[] => [
   {

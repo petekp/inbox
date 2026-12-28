@@ -3,7 +3,7 @@ import { DESKTOP_MARK_CELLS } from './pane-sizes'
 import { desktopFrameLines, desktopTextLines, inkLines, stackedIn } from './pane-status-tops'
 import type { Drawn } from './pane-status-tops'
 import { SELECTION_BAR } from './terminal-text'
-import { GOAL_KEYS_ID } from '../../core/view/status-keys'
+import { GOAL_KEYS_ID, isStatusField } from '../../core/view/status-keys'
 
 /** The blocks at the Status page's head, which have no mark column: the goal, the summary and the note. */
 export function paneStatusBlocks({
@@ -22,8 +22,9 @@ export function paneStatusBlocks({
   markWidth,
 }: PaneStatusGoalCtx) {
   const isTypingGoal = Input !== null && typing === GOAL_KEYS_ID
+  const isTypingHere = Input !== null && typing !== null && isStatusField(typing)
   /** Whether the keys work on the block of target `id`. Desktop takes no keys, so it marks no block. */
-  const isBlockSelected = (id: string) => look === 'terminal' && !isTypingGoal && statusKeyRow?.id === id
+  const isBlockSelected = (id: string) => look === 'terminal' && !isTypingHere && statusKeyRow?.id === id
   /** Lines at the head's column. The terminal marks the selected block as it does a row. */
   const block = (key: string, parts: Drawn[], isSelected = false): Drawn => {
     const children = parts.map(p => p.el)

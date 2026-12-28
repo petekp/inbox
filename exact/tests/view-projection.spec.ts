@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, test } from 'bun:test'
 import { closeItem } from '../../core/domain/ledger-close'
-import { REMOTE_ACTIONS, remoteRowDigest } from '../../core/remote/remote-commands'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
+import { remoteRowDigest } from '../../core/remote/remote-commands'
 import { feedbackTone } from '../../core/view/feedback'
 import { rowMark } from '../../core/view/rows'
 import { sessionView } from '../../core/view/session-view'

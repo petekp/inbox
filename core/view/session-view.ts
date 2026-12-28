@@ -159,7 +159,6 @@ export function undrawableView(
   })
 
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh)
-  const rowIds = [...allRows(inbox).map(r => r.id), GOAL_KEYS_ID, 'session']
   const sendingReplies = s.sent.flatMap(send => {
     const last = send.row ? lastActions[send.row] : undefined
     const isSending =
@@ -170,6 +169,9 @@ export function undrawableView(
     return isSending && send.row ? [send.row] : []
   })
   const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync })
+  const steps = stepsPage(s, now, linkTargets, sync)
+  const choiceIds = steps.note?.decided.map(d => d.id) ?? []
+  const rowIds = [...allRows(inbox).map(r => r.id), GOAL_KEYS_ID, ...choiceIds, 'session']
   const undrawable: SessionView = {
     ...(sendingReplies.length > 0 && { sendingReplies }),
     ...inbox,
@@ -177,7 +179,7 @@ export function undrawableView(
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
     prs,
     statusPage: statusPage(s, now, sync.turn, linkTargets),
-    steps: stepsPage(s, now, linkTargets, sync),
+    steps,
     sync,
     drawnVersions: drawnVersions(
       versionsOf,

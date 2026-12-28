@@ -7,6 +7,8 @@ import { messages } from '../domain/press-messages'
 import type { AnswerMessage, PressTexts } from '../domain/press-messages'
 import type { Effect, PressResult } from './press-reducer'
 import type { RowPress } from '../domain/presses'
+import { choicePressed } from '../domain/choice-press'
+import { isChoiceId } from '../domain/choices'
 import { goalPressed } from '../domain/goal-press'
 import { previewEffects } from '../domain/option-previews'
 import { GOAL_KEYS_ID } from './status-keys'
@@ -197,6 +199,7 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
   })
   const unchanged = { ledger, last: null, effects: [] }
   if (p.id === GOAL_KEYS_ID) return goalPressed(ledger, p, record, ctx.now)
+  if (isChoiceId(p.id)) return choicePressed(ledger, p, record)
 
   if (p.action === 'undo') {
     const isOpenFinding = ledger.findings.some(f => f.id === p.id)

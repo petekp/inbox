@@ -5,6 +5,7 @@ import { pendingResult } from './pressed'
 import type { Effect } from './press-reducer'
 import { lastActionKey, type SessionView } from './session-view'
 import type { RowView } from './rows'
+import type { NoteChoice, StepsNote } from './steps-note'
 import type { PressOut } from './ui-controller-types'
 
 /** What a press that sends reads on its row from the moment of the press until the host records it. */
@@ -48,11 +49,25 @@ function unshownReplyFeedback(
   return out?.isReply && lastActionKey(view, id) === out.lastBefore ? sendingFeedback(out.at) : null
 }
 
+/** `note` with each choice whose reply is out reading `SENDING` in place of its button, until its host records it. */
+function withUnshownChoices(
+  note: StepsNote,
+  view: Pick<SessionView, 'lastActions'>,
+  pressesOut: Readonly<Record<number, PressOut>>,
+): StepsNote {
+  const sending = (c: NoteChoice): NoteChoice =>
+    unshownReplyFeedback(pressesOut, view, c.id) === null
+      ? c
+      : { ...c, reply: { key: null, result: { text: SENDING, tone: 'muted' } } }
+
+  return { ...note, decided: note.decided.map(sending) }
+}
+
 /**
  * `view` with each row whose reply is out reading `unshownReplyFeedback` in place of its own status. The row keeps its
  * age until its host records the reply, as `rowAgeAt` gives it.
  */
-export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | 'needsYou' | 'findings'>>(
+export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | 'needsYou' | 'findings' | 'steps'>>(
   view: V,
   pressesOut: Readonly<Record<number, PressOut>>,
 ): V {
@@ -71,6 +86,8 @@ export function withUnshownReplies<V extends Pick<SessionView, 'lastActions' | '
       tasks: view.needsYou.tasks.map(sending),
     },
     findings: { ...view.findings, rows: view.findings.rows.map(sending) },
+    // An older Codex server sends a view with no steps to a newer tab.
+    ...(view.steps?.note && { steps: { ...view.steps, note: withUnshownChoices(view.steps.note, view, pressesOut) } }),
   }
 }
 

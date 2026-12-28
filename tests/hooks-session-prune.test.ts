@@ -8,7 +8,7 @@ import { DISMISSED_VIEW_KEPT_MS } from '../core/view/pr-views'
 import { prMarkId } from '../core/view/pr-rows'
 import { PRESS_POLL_MS } from '../core/remote/herdr-app'
 import { pressFileText } from '../core/remote/herdr-press-write'
-import { RESUMING_REMOTE_ACTIONS } from '../core/remote/remote-commands'
+import { RESUMING_REMOTE_ACTIONS } from '../core/remote/remote-actions'
 import type { RowPress } from '../core/domain/presses'
 import { NO_HOLDS } from '../core/view/timing'
 

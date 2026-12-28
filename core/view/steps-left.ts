@@ -467,7 +467,7 @@ export function stepsPage(
       openDialog: sync.openDialog,
     }),
     stop,
-    note: absence && saved ? stepsNote(saved, absence, now, new Map(steps.map(x => [x.id, x]))) : null,
+    note: absence && saved ? stepsNote(saved, absence, now, new Map(steps.map(x => [x.id, x])), s) : null,
     steps,
     done: isGoalOpen ? doneFold(finished) : null,
     needsYou:

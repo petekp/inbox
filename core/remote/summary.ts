@@ -14,7 +14,7 @@ import type {
 } from '../domain/session-tree'
 import { lostTurn } from '../domain/presence'
 import { resumeOf, stopText } from '../view/banners'
-import { takesRemoteResume } from './remote-commands'
+import { takesRemoteResume } from './remote-actions'
 import { withDialogRow, type OpenDialog } from '../view/dialog-row'
 import { feedbackText, feedbackTone, isAgain, outAction, pressOutAction } from '../view/feedback'
 import { threadSentIn } from '../view/pr-rows'

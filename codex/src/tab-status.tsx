@@ -1,70 +1,25 @@
 import { emptyTab } from '../../core/view/empty-tab'
-import { FIELD_EMPHASIS } from '../../core/view/field-buttons'
-import { ROW_COPY } from '../../core/view/rows'
 import { GOAL_HEADING, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
 import { GOAL_FIELD, GOAL_KEYS_ID, goalKeyPlan, goalSubmitLabel } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import type { StatusPage } from '../../core/view/status-page'
 import type { TabView as View } from './core'
-import { FieldKeys, keyClass, TextField } from './row-actions'
 import { ProgressBar } from './tab-goal-bar'
 import { connectorMotion } from './tab-line-steps'
 import { EmptyState, markClassOf, MarkGlyph } from './tab-parts'
-import { outOn } from './tab-press'
 import { tabState } from './tab-state'
+import { StatusField } from './tab-status-field'
 import { Keys, StatusRows } from './tab-status-line'
 import { lastPadBelow, listPads } from './tab-status-pads'
 import { goalLineMotion, statusRowMotion } from './tab-status-steps'
 import type { DrawnStatus } from './tab-status-steps'
 import { HeadLineView, SinceNote } from './tab-status-summary'
-import { dispatch, errorOf, pressRow } from './tab-ui'
+import { errorOf } from './tab-ui'
 import { DrawnRows } from './tab-work-fold-steps'
 
-/** The goal's text field, with its submit button and Cancel. Its draft stays until the goal arrives. */
-function GoalField({ page }: { page: StatusPage }) {
-  const draft = () => tabState.ui.drafts[GOAL_KEYS_ID]?.text ?? ''
-  const isOut = outOn(GOAL_KEYS_ID) !== null
-  const outClass = isOut ? ' out' : ''
-
-  return (
-    <div class="actions">
-      <form
-        class="goal-field"
-        onSubmit={e => {
-          e.preventDefault()
-          const text = draft().trim()
-          if (text && !isOut) pressRow({ action: 'type', id: GOAL_KEYS_ID, text }, 'key')
-        }}
-      >
-        <TextField
-          id={GOAL_KEYS_ID}
-          value={draft()}
-          hint={GOAL_FIELD.placeholder}
-          onDraft={(text, isResized) =>
-            dispatch([{ type: 'edit-draft', id: GOAL_KEYS_ID, text }], { isDrawn: isResized })
-          }
-        />
-        <FieldKeys
-          submit={
-            <button type="submit" class={`${keyClass(FIELD_EMPHASIS.submit)}${outClass}`} disabled={isOut}>
-              <span class="key-label">{goalSubmitLabel(page)}</span>
-            </button>
-          }
-          leave={
-            <button
-              type="button"
-              class={`${keyClass(FIELD_EMPHASIS.leave)}${outClass}`}
-              disabled={isOut}
-              onClick={() => dispatch([{ type: 'close-field', id: GOAL_KEYS_ID, isDiscard: false }])}
-            >
-              <span class="key-label">{ROW_COPY.cancel}</span>
-            </button>
-          }
-        />
-      </form>
-    </div>
-  )
-}
+const GoalField = ({ page }: { page: StatusPage }) => (
+  <StatusField id={GOAL_KEYS_ID} hint={GOAL_FIELD.placeholder} submit={goalSubmitLabel(page)} />
+)
 
 /**
  * The goal's section, first on every page that is not empty: its heading row, the title, a rule and the goal's buttons at
