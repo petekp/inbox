@@ -326,11 +326,29 @@ function withDrawableText(value, isKept) {
   }
   return drawn ?? value;
 }
+function sliceHead(text3, max) {
+  if (max <= 0) return "";
+  let end = Math.min(text3.length, max);
+  if (end < text3.length) {
+    const code = text3.charCodeAt(end - 1);
+    if (code >= 55296 && code <= 56319) end -= 1;
+  }
+  return text3.slice(0, end);
+}
+function sliceTail(text3, count) {
+  if (count <= 0) return "";
+  let start = Math.max(0, text3.length - count);
+  if (start > 0) {
+    const code = text3.charCodeAt(start);
+    if (code >= 56320 && code <= 57343) start += 1;
+  }
+  return text3.slice(start);
+}
 function clip(text3, max) {
-  return text3.length <= max ? text3 : text3.slice(0, max) + " \u2026[cut]";
+  return text3.length <= max ? text3 : sliceHead(text3, max) + " \u2026[cut]";
 }
 function clipLabel(text3, max) {
-  return text3.length > max ? `${text3.slice(0, max - 1)}\u2026` : text3;
+  return text3.length > max ? `${sliceHead(text3, max - 1)}\u2026` : text3;
 }
 function cutForEllipsis(line, fits2) {
   const parts = graphemesOf(line);
@@ -354,7 +372,7 @@ function cutLine(line, fits2) {
 var CUT = "\u2026[cut]";
 function clipMiddle(text3, max, head) {
   if (text3.length <= max) return text3;
-  return `${text3.slice(0, head)}${NL}${CUT}${NL}${text3.slice(text3.length - (max - head))}`;
+  return `${sliceHead(text3, head)}${NL}${CUT}${NL}${sliceTail(text3, max - head)}`;
 }
 var segmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(void 0, { granularity: "grapheme" }) : null;
 var LEADING_JAMO = String.raw`[\u1100-\u115F\uA960-\uA97C]`;
@@ -1310,7 +1328,7 @@ var TRAILING_AGENT_SUFFIX = /\s+(?:[-–—·]\s+|\()(?:Claude(?:\s+Code)?|Codex
 var TRAILING_COORD_SESSION = /\s+coordinator\s+session$/i;
 function cleanDisplayCandidate(raw) {
   if (!raw) return "";
-  let text3 = raw.replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
+  let text3 = drawableText(raw).replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
   const withoutAgent = text3.replace(TRAILING_AGENT_SUFFIX, "").trim();
   if (withoutAgent) text3 = withoutAgent;
   const withoutCoordSession = text3.replace(TRAILING_COORD_SESSION, "").trim();
@@ -1332,13 +1350,19 @@ var GENERIC_TAB_NAMES = /* @__PURE__ */ new Set([
   "antigravity"
 ]);
 function explicitTabCandidate(tabName, where, programName) {
-  const direct = tabName === void 0 ? void 0 : tabName?.trim() ?? "";
-  const candidate = direct !== void 0 ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ").trim() : "";
-  if (!candidate || /^\d+$/.test(candidate)) return "";
-  const lower = candidate.toLowerCase();
+  const direct = tabName === void 0 ? void 0 : tabName ?? "";
+  const raw = direct !== void 0 ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ") : "";
+  const cleaned = cleanDisplayCandidate(raw);
+  if (!cleaned || /^\d+$/.test(cleaned)) return "";
+  const lower = cleaned.toLowerCase();
   if (GENERIC_TAB_NAMES.has(lower)) return "";
-  if (programName && lower === programName.trim().toLowerCase()) return "";
-  return cleanDisplayCandidate(candidate);
+  if (programName) {
+    const rawNorm = drawableText(raw).replace(/\s+/g, " ").trim().toLowerCase();
+    const progNorm = drawableText(programName).replace(/\s+/g, " ").trim().toLowerCase();
+    const progClean = cleanDisplayCandidate(programName).toLowerCase();
+    if (lower === progClean || rawNorm === progNorm) return "";
+  }
+  return cleaned;
 }
 function sessionDisplayName(raw, fallback) {
   const cleaned = cleanDisplayCandidate(raw);
@@ -1353,7 +1377,9 @@ function herdrSessionTitle(opts) {
     const tab = explicitTabCandidate(opts.tabName, opts.where, opts.programName);
     if (tab) return tab;
   }
-  return sessionDisplayName(opts.title || opts.name, opts.fallback);
+  const title = cleanDisplayCandidate(opts.title);
+  if (title) return title;
+  return sessionDisplayName(opts.name, opts.fallback);
 }
 function normalizeSessionRole(raw) {
   const role = raw?.trim();
@@ -10464,6 +10490,7 @@ async function runUpdates(host) {
             }
             if (after.pending[0]?.failed && !next.failed) return "stop";
           }
+          return void 0;
         } finally {
           if (needsCleanup)
             await host.update(
@@ -11590,19 +11617,7 @@ function asksBelowReads(target2, run2, files2, stateFolder) {
 
 // src/update.ts
 import { createHash as createHash2, randomUUID as randomUUID3 } from "node:crypto";
-import {
-  access,
-  copyFile as copyFile2,
-  lstat as lstat2,
-  mkdir as mkdir3,
-  readFile as readFile9,
-  readlink as readlink2,
-  rename as rename5,
-  rm as rm4,
-  stat as stat8,
-  symlink as symlink2,
-  writeFile as writeFile3
-} from "node:fs/promises";
+import { access, copyFile as copyFile2, lstat as lstat2, mkdir as mkdir3, readFile as readFile9, readlink as readlink2, rename as rename5, rm as rm4, stat as stat8, symlink as symlink2 } from "node:fs/promises";
 import { join as join14 } from "node:path";
 
 // src/transcript.ts
@@ -12199,7 +12214,8 @@ function codexAsk(exec, cli, dir, personHome, opts = {}) {
     const home = await modelHome(dir, personHome, keepSignIn);
     if (strictHome && home === null)
       throw new Error(`Codex eval needs a linkable auth.json in ${join14(personHome, "auth.json")}`);
-    if (await readFile9(system, "utf8").catch(() => "") !== instructions) await writeFile3(system, instructions);
+    if (await readFile9(system, "utf8").catch(() => "") !== instructions)
+      await atomicWritePrivateFile(system, instructions);
     let off = [...OFF];
     for (let tries = 0; tries <= OFF.length; tries += 1) {
       await rm4(out, { force: true });
