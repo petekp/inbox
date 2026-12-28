@@ -47,6 +47,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const collapsedRows = o.collapsedRows ?? new Set<string>()
   const optionsShown = o.optionsShown ?? new Set<string>()
   const pressErrors = o.pressErrors ?? new Map<string, string>()
+  const localResults = o.localResults ?? new Map<string, LocalResult>()
   const typing = o.typing ?? null
   const drafts = o.drafts
   const actions = new Map<string, ScopedActionTarget>()
@@ -68,7 +69,8 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const isShown = selectedKey !== null && [...stopIds, ...shownFindingIds].includes(selectedKey)
   const effectiveSelected = isShown ? selectedKey : form.order.length > 0 ? firstRowId : null
 
-  const ui = { selectedKey: effectiveSelected, followedKey, collapsedRows, optionsShown, typing, drafts, pressErrors }
+  const selection = { selectedKey: effectiveSelected, followedKey, collapsedRows, optionsShown }
+  const ui = { ...selection, typing, drafts, pressErrors, localResults }
   const section = (tab: 'findings' | 'prs') =>
     drawScopedScreen({
       ...ui,
@@ -77,7 +79,6 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
       clock,
       lookup,
       section: { actions, replyTargets },
-      localResults: o.localResults,
     })
   const tree = (nodes: readonly ScopedStatusNode[]) =>
     drawScopedStatus(view, showQuiet, { ui, actions, lookup, clock, section: nodes })

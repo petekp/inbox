@@ -18,8 +18,10 @@ const post = (path: string, body: unknown) =>
   })
 const viewOf = async (session: string) =>
   (await (await fixture.fetch(`/api/view?schema=${VIEW_SCHEMA}&session=${session}`)).json()) as Inbox
-const localLabels = (row: Inbox['asks'][number] | undefined) =>
-  row?.allActions.filter(action => action.command === 'local' && !action.disabled).map(action => action.label)
+const stepsOn = (row: Inbox['asks'][number] | undefined) =>
+  row?.allActions
+    .filter(({ command, icon }) => command === 'local' || ['run', 'copy', 'open'].includes(icon))
+    .map(({ label, hotkey, disabled }) => ({ label, hotkey, disabled }))
 
 function request(label: string, fileName = '') {
   const rows = [...all.asks, ...all.findings].filter(row => row.fileName === fileName)
@@ -42,13 +44,14 @@ beforeAll(async () => {
 })
 afterAll(() => fixture.stop())
 
-test('every row in All sessions offers the files, links and copies its own session page offers', () => {
+test('every row in All sessions offers the steps its own session page offers, in their order', () => {
   const own = [...fixture.view.asks, ...fixture.view.findings].filter(row => row.state === 'open')
-  const offered = own.filter(row => localLabels(row)?.length)
+  const offered = own.filter(row => stepsOn(row)?.length)
   expect(offered.map(row => row.kind)).toEqual(expect.arrayContaining(['question', 'task', 'finding']))
+  expect(offered.flatMap(row => stepsOn(row)?.map(step => step.label))).toContain('Run calibration')
   for (const row of own) {
     const shown = [...all.asks, ...all.findings].find(({ id }) => id.endsWith(`/${row.id}`))
-    expect(localLabels(shown)).toEqual(localLabels(row))
+    expect(stepsOn(shown)).toEqual(stepsOn(row))
     expect(shown?.fileName).toBe(row.fileName)
   }
 })
