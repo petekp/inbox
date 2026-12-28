@@ -78,11 +78,13 @@ component InboxBody
     onFocusMoved: action
   action focusEntered(event: FocusEvent)
     onFocusMoved(event.target)
+  action focusLeft(event: FocusEvent)
+    onFocusMoved(match event.relatedTarget { case some(id) => id, case none => "" })
   view
     list id=contentId appearance="none" flex=1 box-sizing="border-box" min-height=0 -exact-scroll-edge-effect="hard" scroll-padding-bottom=keyboardHeight scroll=onScroll scrollend=onScrollEnd scrollTop=top
       column id=`${contentId}-page` padding="4px 0 24px 0" margin-bottom=keyboardHeight
         InboxHeader(banners=(matching ? inbox.banners : []), busy=busy or disconnected, onAction=onChoose, connection=connection, canRetry=canRetry, onRetry=onRetry, isStopSaid=(matching and inbox.statusSummary != ""), disconnected=disconnected, readOnly=matching and inbox.readOnly, wideWeb=wideWeb, readError=readError, mutationError=actionError, receiptError=receiptError, tab=tab)
-        column focusin=focusEntered focusout=onFocusMoved("") -exact-layout-transition=rowLayout(reduced)
+        column focusin=focusEntered focusout=focusLeft -exact-layout-transition=rowLayout(reduced)
           if not helpShown
             SavedReplies(reduced=reduced, compact=compact, lines=saved, onOpen=onOpen)
           if not helpShown and replyOpen and (not matching or goalReply or isReplyDetached)

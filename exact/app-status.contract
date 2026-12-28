@@ -1,4 +1,4 @@
-use idsKey, StatusAction, StatusLine, Place, Draft, draftFor, sessionPath from "./model.contract"
+use idsKey, StatusAction, StatusLine, Place, Draft, draftFor, replyFieldId, sessionPath from "./model.contract"
 use isSecondPress from "./app-collapse.contract"
 use tintLasts from "./motion.contract"
 
@@ -98,6 +98,7 @@ members App
       replyId = id
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply=id)])
       navigationRevision = navigationRevision + 1
+      focus(replyFieldId(true, nav.tab))
     else if not disconnected and not inbox.readOnly and not item.disabled and item.key != ""
       choose(item.key, false, item.action == "press" ? item.target : "goal", item.action == "press" ? item.label : "Goal")
     else if item.action == "toggle-fold"
