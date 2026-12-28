@@ -61,7 +61,8 @@ Inbox reads.
 - Ignore a field, a `kind` or a `client` you do not know. Inbox can add one
   without a new `format`.
 - A listed field or label that is renamed, removed or given another type comes
-  with a new `format`. The labels carry no number of their own.
+  with a new `format`. The labels share the number of the summaries.
+  `links.json` has its own.
 
 Two checks in `./scripts/check.sh` hold Inbox to this.
 `codex/tests/for-other-tools.spec.ts` compares the tables with a summary and
@@ -76,30 +77,23 @@ tools to `$XDG_STATE_HOME/inbox/links.json`, else
 when a result changes, and at least once an hour. Without the pane, the file is
 missing or old. Take a link whose `at` is over two hours old as not known.
 
-```json
-{
-  "format": 1,
-  "tool": "inbox",
-  "version": "1.2.3",
-  "links": [
-    {
-      "with": "herdr",
-      "what": "terminals",
-      "state": "read",
-      "found": 12,
-      "of": 12,
-      "why": null,
-      "at": "2026-01-31T09:30:00.000Z"
-    }
-  ]
-}
-```
+| Field | Type | Holds |
+|---|---|---|
+| `format` | `1` | The number of this list of fields. |
+| `tool` | `"inbox"` | The program that wrote the file. |
+| `version` | string | Inbox's version. |
+| `links[].with` | `"herdr"` or `"coordinator"` | The other tool. |
+| `links[].what` | string | What Inbox reads there, in the words of the next table. |
+| `links[].state` | `"read"` or `"failed"` | Whether Inbox could read it. |
+| `links[].found` | number | How many entries held it. |
+| `links[].of` | number | How many entries could. |
+| `links[].why` | string or null | Why the read failed. |
+| `links[].at` | string | When Inbox wrote the file, such as `2026-01-31T09:30:00.000Z`. |
 
 | `with` | `what` | `of` counts | `found` counts |
 |---|---|---|---|
 | `herdr` | `terminals` | The terminals Herdr lists | Those whose labels Inbox could read |
 | `coordinator` | `which session a sub-session reports to` | The running sessions that [Coordinator](https://github.com/petekp/coordinator) put under another session with a `fleet.parent` label | Those whose parent Inbox found running |
 
-`state` is `read`, or `failed` with the reason in `why`. The `coordinator` link
-is there only while a terminal has one of Coordinator's labels. The file holds
-counts, and never a goal, a question, a name or a path.
+The `coordinator` link is there only while a terminal has one of Coordinator's
+labels. The file holds counts, and never a goal, a question, a name or a path.
