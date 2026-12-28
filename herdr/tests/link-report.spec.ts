@@ -126,6 +126,34 @@ test('the panes of one app write the report once, and again when a count changes
   p.remove()
 })
 
+test('a report has every field listed for other tools, with the type listed', async () => {
+  const p = pane()
+  p.w.listed = [session('t1'), session('t2', sub('t1'))]
+  p.start()
+  await p.tick()
+  const written = p.report()
+  p.w.listed = null
+  await p.tick()
+  const reports = [written, p.report()]
+  p.remove()
+  const page = readFileSync(join(import.meta.dir, '../../docs/for-other-tools.md'), 'utf8')
+  const fields = page.split('\n## Which links work')[1]?.split('| `with` |')[0] ?? ''
+  const rows = [...fields.matchAll(/^\| `([^`]+)` \| ([^|]+) \|/gm)]
+  expect(rows.length).toBeGreaterThan(0)
+
+  for (const [, name = '', type = ''] of rows) {
+    const types = type.replaceAll('`', '').split(' or ')
+    const field = name.replace('links[].', '')
+    const values = reports.flatMap(r => (field === name ? [r[name]] : r.links.map((link: Labels) => link[field])))
+    for (const value of values)
+      expect([name, value, types.some(t => [JSON.stringify(value), typeof value].includes(t))]).toEqual([
+        name,
+        value,
+        true,
+      ])
+  }
+})
+
 test('an unchanged report is written again an hour later, so a reader can tell it from one a closed pane left', async () => {
   const p = pane()
   p.start()
