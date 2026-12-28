@@ -130,11 +130,35 @@ function undoEnded(ui: UiState, id: string, isConfirmed: boolean, now: number): 
 
 const isUndoPress = (p: RowPress | PrPress) => p.action === 'undo' || p.action === 'pr-undo'
 
+/** The presses that answer a row, ask the agent about it or close it, which would speak over a reply still out on it. */
+export const SPEAKS_FOR_ROW: ReadonlySet<string> = new Set<RowPress['action']>([
+  'answer',
+  'explain',
+  'compare',
+  'done',
+  'dismiss',
+  'address',
+  'issue',
+  'discuss',
+  'step',
+])
+
+/** Whether row `id`'s latest reply is still out and the person has not pressed Cancel on it. */
+function isSendingReply(ui: UiState, id: string): boolean {
+  const sentId = ui.sentReplies[id]?.pressId
+  if (sentId === undefined) return false
+  const isCancelled = Object.values(ui.pressesOut).some(
+    o => o.rowId === id && o.action === 'undo' && o.pressId > sentId,
+  )
+  return ui.pressesOut[sentId] !== undefined && !isCancelled
+}
+
 /**
  * Sends a press, unless it repeats an action still out on its row, falls in the guard of the input that opened the
- * row, or is a reply with no words. A reply repeats only when a reply is out on its row and its words match the
- * row's latest sent reply. A reply's field closes and its draft stays, holding its row, until the reply arrives. The
- * press carries what `drawnPreconditions` reads from `view`, so `view` must be the one the person pressed in.
+ * row, speaks for a row whose own reply is still out, or is a reply with no words. A reply repeats only when a reply
+ * is out on its row and its words match the row's latest sent reply. A reply's field closes and its draft stays,
+ * holding its row, until the reply arrives. The press carries what `drawnPreconditions` reads from `view`, so `view`
+ * must be the one the person pressed in.
  */
 export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by: InputKind, now: number): UiStep {
   const rowId = pressRowId(p)
@@ -143,7 +167,8 @@ export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by:
   const isOtherReply = isReply && ui.sentReplies[rowId]?.text !== p.text.trim()
   const isRepeat = !isOtherReply && Object.values(ui.pressesOut).some(o => o.rowId === rowId && o.action === action)
   const isBlank = isReply && p.text.trim() === ''
-  if (isRepeat || isBlank || isGuardedPress(ui, ui.tab, rowId, by, now)) return withCommands(ui)
+  const isOverReply = SPEAKS_FOR_ROW.has(p.action) && isSendingReply(ui, rowId)
+  if (isRepeat || isBlank || isOverReply || isGuardedPress(ui, ui.tab, rowId, by, now)) return withCommands(ui)
   const holds = holdsOf(ui, now)
   const pressId = ui.nextPressId
   const atBefore = view.lastActions[rowId]?.at ?? null

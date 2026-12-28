@@ -13,16 +13,12 @@ import { neverStartedLine, notAppliedText } from './out'
 import { PressStart, type UnstartedEnd } from './press-start'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
-import type { HomeKey } from './session-homes'
 import { sessionInputs, withSessionsOf, type RowInputs, type TabRows } from './row-inputs'
 import type { Sessions } from './scope'
 import { NO_ROWS, rowsFor, type DrawnRows, type RowsDraw } from './scope-draw'
 import { dropPassed, openHere } from './scoped-open-here'
 import { SentReplies } from './sent-replies'
 import { SettledViews } from './settled-views'
-
-const providerHomeMismatch = (provider: HerdrProvider, key: SessionKey, home: HomeKey | undefined) =>
-  provider.entryOf(key)?.homeKey !== home
 
 type PressTerms = Omit<Parameters<HerdrProvider['apply']>[2], 'uiPressId' | 'now' | 'onSent' | 'onTaken'>
 
@@ -146,7 +142,7 @@ export class ScopedList {
 
   private homeOf(rows: DrawnRows, key: SessionKey | undefined, row: string, cx: ScopeContext) {
     const home = key && rows.homes.get(key)
-    if (key && home && !providerHomeMismatch(this.host.provider, key, home)) return home
+    if (key && home && this.host.provider.entryOf(key)?.homeKey === home) return home
     this.refused(row, 'Not sent: this session is no longer open.')
     cx.notify()
     return null
@@ -374,6 +370,7 @@ export class ScopedList {
     const errorKey = press ? `scoped:${target.sessionKey}/${pressRowId(press)}` : target.id
     const homeKey = this.homeOf(rows, target.sessionKey, errorKey, cx)
     if (!homeKey) return
+    if (press && this.sentReplies.isOverReply(errorKey, press.action)) return
     this.moved(true)
     if (target.focusTerminal) {
       hostActions?.focusTerminal?.(target.focusTerminal)
@@ -396,7 +393,7 @@ export class ScopedList {
     const { sessionKey, preconditions, label } = target
     const terms = { homeKey, preconditions, label, holds: this.settled.holdsFor(press, Date.now()) }
     const onSent = () => {
-      if (press.action !== 'undo' || providerHomeMismatch(provider, sessionKey, homeKey)) return
+      if (press.action !== 'undo' || provider.entryOf(sessionKey)?.homeKey !== homeKey) return
       this.sentReplies.rememberHome(errorKey, sessionKey, homeKey)
       this.reopen(errorKey, target.heldReply)
     }

@@ -1,7 +1,7 @@
 import type { SessionKey } from '../../core/domain/session-tree'
 import { isPressConfirmed, noteText } from '../../core/view/press-reducer'
 import type { SessionView } from '../../core/view/session-view'
-import { replyFate } from '../../core/view/ui-controller-reply'
+import { replyFate, SPEAKS_FOR_ROW } from '../../core/view/ui-controller-reply'
 import {
   editsSentReply,
   isReplyUnsent,
@@ -76,6 +76,11 @@ export class SentReplies {
     if (this.returning.has(blockId)) return true
     for (const reply of this.sent.values()) if (reply.blockId === blockId) return true
     return false
+  }
+
+  /** Whether a press of `action` on row `blockId` would speak over a reply the look is still sending on it. */
+  isOverReply(blockId: string, action: string): boolean {
+    return SPEAKS_FOR_ROW.has(action) && [...this.sent.values()].some(r => r.isSending && r.blockId === blockId)
   }
 
   /** Whether the list holds words, or a sent reply, for a row of session `key` under `homeKey`. */
