@@ -316,7 +316,7 @@ const LISTED_CHANGES: Changes<RowInputs['listed']> = {
   terminals: terminals => terminals.map(t => ({ ...t, isBlocked: true })),
 }
 
-const SESSION_CHANGES: Changes<Omit<RowSession, 'queue' | 'held' | 'readable' | 'view'>> = {
+const SESSION_CHANGES: Changes<Omit<RowSession, 'queue' | 'held' | 'readable' | 'view' | 'pressed'>> = {
   homeKey: key => key + '-moved',
   terminal: () => 't-moved',
   machine: () => 'm2',

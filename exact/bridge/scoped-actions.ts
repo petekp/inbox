@@ -1,13 +1,15 @@
 import { FINDING_GROUPS } from '../../core/view/help'
-import { shortAgo } from '../../core/view/rows'
+import { shortAgo, type RowView } from '../../core/view/rows'
 import { rowFrom, rowFromText } from '../../core/view/scoped-from'
 import type { ScopedGroup } from '../../core/view/scoped-groups'
 import { prName, prNumberText, prPageOf } from '../../core/domain/forge'
 import { createHash } from 'node:crypto'
+import { actionId } from '../../core/domain/press-labels'
 import type { RowPress } from '../../core/domain/presses'
 import { sessionDisplayName, type SessionKey } from '../../core/domain/session-tree'
 import { openPrLabel, type PrPress } from '../../core/view/pr-press'
 import {
+  ownRowOf,
   scopedAskButtons,
   scopedAskId,
   scopedAskMark,
@@ -17,8 +19,9 @@ import {
 } from '../../core/view/scoped-plan'
 import type { Effect } from '../../core/view/press-reducer'
 import type { ScopedAskRow, ScopedFindingRow, ScopedView } from '../../core/view/scoped-view'
+import type { SessionView } from '../../core/view/session-view'
 import type { Result } from '../app.contract'
-import { inlineParts, toneColor, withoutLocalActions } from './row-view'
+import { inlineParts, toneColor, withoutLocalActions, type AllowedAction } from './row-view'
 
 type LocalEffect = Extract<Effect, { kind: 'open' | 'copy' }>
 
@@ -95,15 +98,28 @@ export type ScopedActionTarget = {
   sessionButton?: string
 }
 
-/** What a session's own page offers on a row that a press runs on the viewing device: its files, links and copies. */
-export type RowFiles = Pick<ScopedRow, 'fileLabel' | 'fileName'> & { buttons: readonly ScopedButton[] }
+/** A row on its own session's page: the row as planned there, its steps' buttons by `actionId`, and the file it names. */
+export type OwnRow = Pick<ScopedRow, 'fileLabel' | 'fileName'> & {
+  row: RowView | null
+  steps: ReadonlyMap<string, ScopedButton>
+}
 
-export function rowFilesOf(view: Pick<Inbox, 'asks' | 'findings'>): Map<string, RowFiles> {
+type OwnPage = {
+  snapshot: Pick<Inbox, 'asks' | 'findings'>
+  view: SessionView
+  allowed: ReadonlyMap<string, AllowedAction>
+}
+
+export function ownRowsOf({ snapshot, view, allowed }: OwnPage): Map<string, OwnRow> {
   return new Map(
-    [...view.asks, ...view.findings].map(({ id, allActions, fileLabel, fileName }) => [
-      id,
-      { fileLabel, fileName, buttons: allActions.filter(button => button.command === 'local' && !button.disabled) },
-    ]),
+    [...snapshot.asks, ...snapshot.findings].map(({ id, allActions, fileLabel, fileName }) => {
+      const steps = allActions.flatMap(button => {
+        const press = allowed.get(button.key)?.press
+        const isStep = press?.action === 'step' || press?.action === 'previews'
+        return isStep ? [[actionId(press), button] as const] : []
+      })
+      return [id, { fileLabel, fileName, row: ownRowOf(view, id), steps: new Map(steps) }]
+    }),
   )
 }
 
@@ -155,6 +171,7 @@ function makeScopedButton(o: {
   disabled?: boolean
   reason?: string
   hotkey?: string
+  icon?: string
   out?: boolean
 }): ScopedButton {
   const key = scopedSha256([o.scopeId, o.sessionKey, o.rowId, o.press, o.version, o.expectedDigest ?? null])
@@ -189,31 +206,27 @@ function makeScopedButton(o: {
     opensFile: false,
     reason: o.reason ?? (blockedReadOnly ? 'This session is read-only.' : ''),
     command: o.command,
-    icon: '',
+    icon: o.icon ?? '',
     hotkey: o.hotkey ?? '',
     pendingText: o.press.action === 'explain' ? 'Explaining…' : '',
   }
 }
 
+type RowTarget = Omit<ScopedActionTarget, 'key' | 'press' | 'label' | 'localEffects' | 'sessionButton'>
+
 /**
- * `buttons` with the row's files and links from its session's own page put in before the button at `at`. A press on one
- * is prepared from that page as it is then, so a scoped view holds no path.
+ * `button` of a row's own page, which opens or copies on the viewing device. A press on it is prepared from that page as
+ * it is then, so a scoped view holds no path.
  */
-function withRowFiles(
-  buttons: readonly ScopedButton[],
-  at: number,
-  files: RowFiles | undefined,
-  o: Omit<ScopedActionTarget, 'key' | 'press' | 'label' | 'localEffects' | 'sessionButton'>,
+function ownPageButton(
+  button: ScopedButton,
+  press: RowPress,
+  o: RowTarget,
   actions: Map<string, ScopedActionTarget>,
-): ScopedButton[] {
-  const usedHotkeys = new Set(buttons.map(button => button.hotkey))
-  const added = (files?.buttons ?? []).map((button): ScopedButton => {
-    const key = scopedSha256([o.scopeId, o.sessionKey, o.rowId, 'session-button', button.key, o.version])
-    const press: RowPress = { action: 'step', id: o.rowId, step: 0, label: button.label }
-    actions.set(key, { ...o, key, press, label: button.label, sessionButton: button.key })
-    return { ...button, key, hotkey: usedHotkeys.has(button.hotkey) ? '' : button.hotkey }
-  })
-  return [...buttons.slice(0, at), ...added, ...buttons.slice(at)]
+): ScopedButton {
+  const key = scopedSha256([o.scopeId, o.sessionKey, o.rowId, 'session-button', button.key, o.version])
+  if (!button.disabled) actions.set(key, { ...o, key, press, label: button.label, sessionButton: button.key })
+  return { ...button, key }
 }
 
 /** The words of an open row's "From" line, or none. */
@@ -235,7 +248,7 @@ export function askRowToInboxRow(
     expectedDigest?: string
     group?: ScopedGroup
     localHost?: string | null
-    files?: RowFiles
+    own?: OwnRow
   },
 ): ScopedRow {
   const ask = row.ask
@@ -245,49 +258,51 @@ export function askRowToInboxRow(
   const expectedDigest = opts?.expectedDigest
   const version = scopedVersion(['row', scopeId, row.sessionKey, ask.id, ask.at, rowVersion ?? ''])
   const isRemote = row.host !== '' && row.host !== 'local'
-  const orderedOptions = ask.kind === 'stop' ? [] : scopedAskOptions(row)
+  const isWithoutAnswerTree = ask.kind === 'stop' || ask.kind === 'task'
+  const orderedOptions = isWithoutAnswerTree ? [] : scopedAskOptions(row)
   const drawnRow = scopedAskId(row)
-  const planned = scopedAskButtons(row, false).map(planned =>
-    makeScopedButton({
-      drawnRow,
-      scopeId,
-      sessionKey: row.sessionKey,
-      catalogId,
-      rowId: planned.is === 'press' && planned.press.action === 'resume' ? 'session' : ask.id,
-      version,
-      rowVersion,
-      drawnAt: ask.at,
-      expectedDigest,
-      press: planned.is === 'press' ? planned.press : { action: 'type', id: ask.id, text: '' },
+  const target = {
+    scopeId,
+    sessionKey: row.sessionKey,
+    catalogId,
+    rowId: ask.id,
+    drawnRow,
+    version,
+    rowVersion,
+    drawnAt: ask.at,
+    expectedDigest,
+    readOnly,
+    isRemote,
+  }
+  const planned = scopedAskButtons(row, false, true, opts?.own?.row)
+  const buttons = planned.map(planned => {
+    const press: RowPress = planned.is === 'press' ? planned.press : { action: 'type', id: ask.id, text: '' }
+    const step = opts?.own?.steps.get(actionId(press))
+    if (step?.command === 'local')
+      return { ...ownPageButton(step, press, target, actions), hotkey: planned.hotkey ?? '' }
+    return makeScopedButton({
+      ...target,
+      rowId: press.action === 'resume' ? 'session' : ask.id,
+      press,
       label: planned.label,
       emphasis: planned.emphasis,
       command: planned.is === 'reply' ? 'reply' : 'press',
       hotkey: planned.hotkey ?? '',
       out: planned.is === 'press' && planned.pending,
-      isRemote,
-      readOnly,
+      icon: step?.icon,
+      disabled: step?.disabled,
+      reason: step?.reason || undefined,
       actions,
-    }),
-  )
-  const optionButtons = planned.slice(0, orderedOptions.length)
-  const target = { scopeId, sessionKey: row.sessionKey, catalogId, rowId: ask.id, drawnRow, version, rowVersion }
-  const buttons = withRowFiles(
-    planned,
-    orderedOptions.length,
-    opts?.files,
-    { ...target, drawnAt: ask.at, expectedDigest, readOnly, isRemote },
-    actions,
-  )
+    })
+  })
 
   const { text: mark, tone } = scopedAskMark(row)
   const ageText = ask.at > 0 ? shortAgo(Math.max(0, now - ask.at)) : ''
-  const builtOptions = orderedOptions.map((opt, idx) => ({
-    id: `${idx}:${opt}`,
-    label: opt,
-    button: optionButtons[idx]!,
-    body: [],
-    reason: opt === ask.rec && ask.recReason ? inlineParts(ask.recReason) : [],
-  }))
+  const builtOptions = orderedOptions.flatMap((opt, idx) => {
+    const button = buttons[idx]
+    const reason = opt === ask.rec && ask.recReason ? inlineParts(ask.recReason) : []
+    return button ? [{ id: `${idx}:${opt}`, label: opt, button, body: [], reason }] : []
+  })
 
   return {
     id: drawnRow,
@@ -303,7 +318,7 @@ export function askRowToInboxRow(
     recommendation: ask.recReason ? `${ask.rec ?? 'Recommended'}: ${ask.recReason}` : '',
     feedback: ask.feedback?.text ?? '',
     feedbackTone: ask.feedback?.tone ?? '',
-    hasTree: ask.options.length > 0 || Boolean(ask.context) || Boolean(ask.recReason),
+    hasTree: orderedOptions.length > 0 || Boolean(ask.context) || Boolean(ask.recReason),
     state: 'open',
     mark,
     actions: withoutLocalActions(buttons),
@@ -317,8 +332,8 @@ export function askRowToInboxRow(
     options: builtOptions,
     allOptions: builtOptions,
     replyHint: `Reply to ${sessionDisplayName(row.sessionName)}…`,
-    fileLabel: opts?.files?.fileLabel ?? '',
-    fileName: opts?.files?.fileName ?? '',
+    fileLabel: opts?.own?.fileLabel ?? '',
+    fileName: opts?.own?.fileName ?? '',
     source: fromTextOf(row, opts),
     age: ageText,
     markTone: tone,
@@ -339,7 +354,7 @@ export function findingRowToInboxRow(
     expectedDigest?: string
     group?: ScopedGroup
     localHost?: string | null
-    files?: RowFiles
+    own?: OwnRow
   },
 ): ScopedRow {
   const scopeId = opts?.scopeId ?? catalogId
@@ -372,14 +387,24 @@ export function findingRowToInboxRow(
       actions,
     }),
   )
-  const target = { scopeId, sessionKey: f.sessionKey, catalogId, rowId, drawnRow, version, rowVersion }
-  const buttons = withRowFiles(
-    planned,
-    planned.findIndex(button => button.command === 'reply'),
-    opts?.files,
-    { ...target, drawnAt: f.finding.at, expectedDigest, readOnly, isRemote },
-    actions,
+  const target = {
+    scopeId,
+    sessionKey: f.sessionKey,
+    catalogId,
+    rowId,
+    drawnRow,
+    version,
+    rowVersion,
+    drawnAt: f.finding.at,
+    expectedDigest,
+    readOnly,
+    isRemote,
+  }
+  const fileButtons = [...(opts?.own?.steps.values() ?? [])].map(button =>
+    ownPageButton(button, { action: 'step', id: rowId, step: 0, label: button.label }, target, actions),
   )
+  const beforeReply = planned.findIndex(button => button.command === 'reply')
+  const buttons = [...planned.slice(0, beforeReply), ...fileButtons, ...planned.slice(beforeReply)]
   const groupInfo = FINDING_GROUPS[f.finding.kind]
   return {
     id: drawnRow,
@@ -409,8 +434,8 @@ export function findingRowToInboxRow(
     options: [],
     allOptions: [],
     replyHint: `Reply to ${sessionDisplayName(f.sessionName)}…`,
-    fileLabel: opts?.files?.fileLabel ?? '',
-    fileName: opts?.files?.fileName ?? '',
+    fileLabel: opts?.own?.fileLabel ?? '',
+    fileName: opts?.own?.fileName ?? '',
     source: fromTextOf(f, opts),
     age: f.finding.at > 0 ? shortAgo(Math.max(0, now - f.finding.at)) : '',
     markTone: groupInfo.tone,
