@@ -1,4 +1,4 @@
-use Place, placeFor, sessionName, sessionPath, sessionTab, settledRows, draftFor, CollapseEntry from "./model.contract"
+use Place, placeFor, sessionName, sessionPath, sessionTab, settledRows, hasOpenRow, draftFor, replyFieldId, CollapseEntry from "./model.contract"
 
 members App
   action restoreListLayout
@@ -150,6 +150,8 @@ members App
     apartReply = matchingInbox and settledRows(inbox).includes(saved.row) ? id : ""
     keepPlace(places.filter(p => p.id != selectedSession).concat([Place(activePlace, tab=tab, reply=id, collapsed=activePlace.collapsed.filter(x => x != saved.row), asksExpanded=tab == "asks" ? saved.row : activePlace.asksExpanded, findsExpanded=tab == "findings" ? saved.row : activePlace.findsExpanded)]))
     nav = open(nav, sessionPath(tab, selectedSession))
+    let isApart = saved.row == "goal" or not matchingInbox or not hasOpenRow(inbox, saved.row)
+    focus(replyFieldId(isApart, tab))
   action restoreScroll
     let place = nav.tab == "status" ? activePlace.statusTop : nav.tab == "findings" ? activePlace.findsTop : nav.tab == "prs" ? activePlace.prsTop : activePlace.asksTop
     restoredTop = place

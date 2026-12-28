@@ -1,4 +1,5 @@
 import {
+  ageOf,
   splitLinked,
   fetchFailureWords,
   fetchTracked,
@@ -99,7 +100,7 @@ export function addsTabPr(before: Pick<Session, 'ledger'>, after: Pick<Session, 
  */
 export function isPrFetchDue(s: Session, lastFetchedAt: number | undefined, now: number, tab: TabOnScreen): boolean {
   if (lastFetchedAt === undefined) return true
-  const elapsed = now - lastFetchedAt
+  const elapsed = ageOf(lastFetchedAt, now)
   const isFollowing = tab === 'prs' || isStatusFollowingPrs(s, tab)
   if (elapsed >= (isFollowing ? PRS_REFRESH_MS : PRS_HIDDEN_REFRESH_MS)) return true
   if (elapsed < NEW_PR_FETCH_MS) return false
@@ -306,7 +307,7 @@ export async function fetchPrs<S extends Session>(
       [
         ...Object.entries(cur.views),
         ...read.flatMap(ref => (fetched[ref] ? [[ref, fetched[ref]] as const] : [])),
-      ].filter(([, view]) => at - (view.fetchedAt ?? 0) < PR_SHARED_MS),
+      ].filter(([, view]) => ageOf(view.fetchedAt, at) < PR_SHARED_MS),
     ),
     limit: isGithubLimit ? failure : isGithubAnswered ? null : cur.limit,
   }))

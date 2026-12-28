@@ -177,7 +177,7 @@ export function sessionCalls(context: HostContext) {
 
           return {
             target,
-            tokens: herdrTokens(s.ledger, s.stop, view, openDialog ? [openDialog] : []),
+            tokens: herdrTokens(s, view, openDialog ? [openDialog] : [], now),
             session: isPublished ? id : null,
           }
         },
@@ -289,7 +289,7 @@ export function sessionCalls(context: HostContext) {
           : effect.kind === 'copy'
             ? deps.copy(effect.text)
             : openTarget(run, effect.target, cwd, deps.home),
-      refreshPrsIfDue: async tab => fetchPrsWhenDue(ctx, tab),
+      refreshPrsIfDue: async tab => fetchPrsWhenDue(ctx, tab, true),
       checkDelegatesIfDue: async () => checkDelegatesWhenDue(ctx),
       refreshPrs: () =>
         prFetches.fetchNow(
@@ -431,14 +431,14 @@ export function sessionCalls(context: HostContext) {
     deps.background(prFetches.fetchNow(sessionIdOf(ctx), () => fetchPrs(host, true)))
   }
 
-  function fetchPrsWhenDue(ctx: OmpContext, tab: TabOnScreen): void {
+  function fetchPrsWhenDue(ctx: OmpContext, tab: TabOnScreen, isShownElsewhere = false): void {
     const id = sessionIdOf(ctx)
     if (prFetches.isFetching(id)) return
     deps.background(
       (async () => {
         const host = hostFor(ctx)
         const s = await host.read()
-        if (isStatusLeftOpen(s, tab, deps.now())) return
+        if (!isShownElsewhere && isStatusLeftOpen(s, tab, deps.now())) return
         const seen = { ...s, prViews: { ...s.prViews, isGhMissing: memory.isGhMissing } }
         await prFetches.fetchWhenDue(id, seen, tab, () => fetchPrs(host, true))
       })(),

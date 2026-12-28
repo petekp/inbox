@@ -110,6 +110,7 @@ export function readWakeAt(ui: UiState, view: SessionView, now: number): number 
     ...Object.values(ui.collapses).map(c => c.at + COLLAPSE_WAIT_MS),
     ...ui.demoReplies.map(d => d.dueAt),
     ...prReadsEndAt(view),
+    ...view.sync.delegatesClearUntil,
   ]
 
   return earliestOf(times.filter(t => t !== null && t > now))

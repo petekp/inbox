@@ -168,6 +168,7 @@ describe('herdrLabels', () => {
       'inbox.status': '2 · Ship it?',
       'inbox.stop': '',
       'inbox.focus': '',
+      'inbox.nothing-needed': '',
       'inbox.needs-you': '2',
       'inbox.findings': '',
       'inbox.prs': '',

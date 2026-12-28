@@ -49,6 +49,7 @@ test('a session resumed with earlier turns is marked behind at its first hook an
     inbox: null,
     'inbox-stop': null,
     'inbox-focus': null,
+    'inbox-nothing-needed': null,
     'inbox-needs-you': null,
     'inbox-findings': null,
     'inbox-prs': null,

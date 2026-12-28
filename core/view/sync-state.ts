@@ -1,6 +1,6 @@
 import type { CallRecord, Dialog, PrFetchFailure, PrView, Session } from '../../types'
 import { GH_TIMEOUT_MS } from '../domain/gh'
-import { PR_POLL_MS, PR_SHARED_MS, PRS_HIDDEN_REFRESH_MS, PRS_REFRESH_MS } from '../domain/pr-fetch'
+import { ageOf, PR_POLL_MS, PR_SHARED_MS, PRS_HIDDEN_REFRESH_MS, PRS_REFRESH_MS } from '../domain/pr-fetch'
 import { isStatusQuiet } from '../domain/status-freshness'
 
 /**
@@ -50,6 +50,8 @@ export type ViewSync = {
   prs: Record<string, PrSync>
   /** `prs` for a coordinator's page, which counts the PRs of a session it runs while no look shows that session. */
   prsWhileHidden: Record<string, PrSync>
+  /** Until when each finished delegate's word that nothing in it needs the person holds, for each that has an end. */
+  delegatesClearUntil: number[]
   /** The kind of the agent's own dialog that waits on the person, or null while none is open or the host can't tell. */
   openDialog: Dialog['kind'] | null
 }
@@ -150,13 +152,7 @@ function prSync(
 ): PrSync {
   const readAt = view.fetchedAt ?? null
   const isFailedSince = failure != null && (readAt === null || failure.at > readAt)
-  const why = view.error
-    ? 'error'
-    : isFailedSince
-      ? 'fetch-failed'
-      : readAt === null || now - readAt >= freshMs
-        ? 'old'
-        : null
+  const why = view.error ? 'error' : isFailedSince ? 'fetch-failed' : ageOf(readAt, now) >= freshMs ? 'old' : null
   if (why === null) return FRESH
 
   return isFetching ? { is: 'checking' } : { is: 'stale', since: readAt, why }
@@ -180,6 +176,7 @@ export function viewSync(s: Session, now: number, inputs: SyncInputs): ViewSync 
     gh: ghSync(s.prViews),
     prs: prsWithin(PR_FRESH_MS),
     prsWhileHidden: prsWithin(PR_HIDDEN_FRESH_MS),
+    delegatesClearUntil: s.ledger.overview?.children.flatMap(c => c.nothingNeeded?.until ?? []) ?? [],
     openDialog: inputs.openDialog ?? null,
   }
 }

@@ -1,9 +1,10 @@
-import type { Dialog, Session } from '../../types'
-import { splitLinked } from '../domain/pr-fetch'
+import type { Child, Dialog, NothingNeeded, Session } from '../../types'
+import { openPrViews, splitLinked } from '../domain/pr-fetch'
 import { isDelegateSettled } from '../domain/status-children'
 import { shownStopOf } from './banners'
 import type { SessionView } from './session-view'
 import type { StepsTeam } from './steps-team'
+import { PR_HIDDEN_FRESH_MS } from './sync-state'
 
 /** What the Status page knows beyond the session's Status. */
 export type StepsKnown = {
@@ -60,14 +61,35 @@ export function needsNothing(s: Session, { sync, needsYou, prs }: KnownParts, on
   return Object.values(isClear).every(Boolean)
 }
 
+const delegatesOf = (s: Session): Child[] => s.ledger.overview?.children.filter(c => c.kind === 'delegate') ?? []
+
+/**
+ * What session `s` tells the session that runs it: that nothing in it or in its own delegates needs the person, and
+ * until when that holds, or null when it cannot say so. A running turn takes the word back, so that word is never one
+ * from before the turn's last reply was read.
+ */
+export function nothingNeeded(s: Session, view: KnownParts, now: number): NothingNeeded | null {
+  const delegates = delegatesOf(s)
+  const isClear =
+    !s.presence.isTurnRunning &&
+    needsNothing(s, view, 'coordinator-page') &&
+    delegates.every(c => isDelegateSettled(c, now))
+  if (!isClear) return null
+  const ends = [
+    ...openPrViews(s).map(pr => (pr.fetchedAt ?? 0) + PR_HIDDEN_FRESH_MS),
+    ...delegates.flatMap(c => c.nothingNeeded?.until ?? []),
+  ]
+
+  return { until: ends.length === 0 ? null : Math.min(...ends) }
+}
+
 /**
  * What the page of session `s` knows. `team` is what the sessions it runs hold, or null in a look that does not read
  * them, where each delegate must be settled before the page can say that nothing is needed.
  */
 export function stepsKnown(s: Session, view: KnownParts, now: number, team: StepsTeam | null = null): StepsKnown {
   const { sync } = view
-  const delegates = s.ledger.overview?.children.filter(c => c.kind === 'delegate') ?? []
-  const areDelegatesClear = team === null ? delegates.every(c => isDelegateSettled(c, now)) : team.needsNothing
+  const areDelegatesClear = team === null ? delegatesOf(s).every(c => isDelegateSettled(c, now)) : team.needsNothing
 
   return {
     isTurnFresh: sync.turn.is === 'fresh',

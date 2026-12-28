@@ -71,6 +71,14 @@ function subjectOf(saved: unknown): Subject | null {
   }
 }
 
+/** What a saved delegate's inbox said, with the field left out when nobody had asked. */
+function nothingNeededOf(saved: unknown): Pick<Child, 'nothingNeeded'> {
+  if (saved === undefined) return {}
+  const until = (saved as Partial<Record<'until', unknown>> | null)?.until
+
+  return { nothingNeeded: until === null || time(until) !== null ? { until: time(until) } : null }
+}
+
 /** A saved child, or null for one wrongly shaped or of a kind no build makes now, such as an earlier build's `background` command. */
 function childOf(saved: unknown): Child | null {
   const c = saved as Partial<Record<keyof Child, unknown>> | null
@@ -91,7 +99,7 @@ function childOf(saved: unknown): Child | null {
     delegateState: DELEGATE_STATES.find(state => state === c.delegateState) ?? null,
     ...(typeof c.summary === 'string' && c.summary.trim() ? { summary: c.summary } : {}),
     ...(movedAt === null ? {} : { movedAt }),
-    ...(c.leftOpen === true ? { leftOpen: true as const } : {}),
+    ...nothingNeededOf(c.nothingNeeded),
   }
 }
 

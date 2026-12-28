@@ -91,6 +91,7 @@ export function sidebarTokens(): Record<string, string | null> {
 export const NO_COUNTS = {
   'inbox-stop': null,
   'inbox-focus': null,
+  'inbox-nothing-needed': null,
   'inbox-needs-you': null,
   'inbox-findings': null,
   'inbox-prs': null,
