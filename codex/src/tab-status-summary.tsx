@@ -1,14 +1,14 @@
-import { WHAT_CHANGED_TEXT } from '../../core/view/steps-note'
-import type { StepsNote } from '../../core/view/steps-note'
+import { CHANGE_WORD_GAP } from '../../core/view/steps-note'
+import type { NoteChange, StepsNote } from '../../core/view/steps-note'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
 import { WAS_LEVEL } from '../../core/view/status-page-parts'
 import { Icon, inputOf, keyClass } from './row-actions'
 import { clickFold, toggleStatusFold } from './tab-fold-all'
 import { lineMotion } from './tab-line-steps'
-import type { TextLine } from './tab-line-steps'
+import { markClassOf, MarkGlyph } from './tab-parts'
 import { ChangedText, levelClass, WasText } from './tab-status-name'
 import { goalHeadMotion, noteMotion, noteTextMotion, SESSION_ID } from './tab-status-steps'
-import type { HeadLine } from './tab-status-steps'
+import type { HeadLine, NoteText } from './tab-status-steps'
 import { pressRow } from './tab-ui'
 
 const SENT_LABEL = `✓ ${CONTINUED_LABEL}`
@@ -58,8 +58,25 @@ export function HeadLineView({ line }: { line: HeadLine }) {
   )
 }
 
+const ChangeLine = ({ mark, tone, name, word }: NoteChange) => (
+  <div class="since-change">
+    <span class={markClassOf(tone, false)}>
+      <MarkGlyph text={mark} />
+    </span>
+    <div>
+      {name}
+      {word === null ? null : (
+        <span class="muted unbroken">
+          {CHANGE_WORD_GAP}
+          {word}
+        </span>
+      )}
+    </div>
+  </div>
+)
+
 /** What changed while the person was away. The whole title line opens and shuts it. */
-export function SinceNote({ note, isOpen, text }: { note: StepsNote; isOpen: boolean; text: TextLine[] }) {
+export function SinceNote({ note, isOpen, text }: { note: StepsNote; isOpen: boolean; text: NoteText[] }) {
   return (
     <div class="since" {...lineMotion(noteMotion(note.id))}>
       <div class="since-box">
@@ -74,8 +91,9 @@ export function SinceNote({ note, isOpen, text }: { note: StepsNote; isOpen: boo
         </button>
         {text.map(l => (
           <div key={l.id} class="since-text" {...lineMotion(noteTextMotion(l.id))}>
-            <div class="muted">{WHAT_CHANGED_TEXT}</div>
-            {l.text}
+            {l.changes.map(c => (
+              <ChangeLine key={c.id} {...c} />
+            ))}
           </div>
         ))}
       </div>

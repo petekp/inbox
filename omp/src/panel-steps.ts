@@ -8,7 +8,7 @@ import type { StatusRow } from '../../core/view/status-page'
 import { goalEditOf } from '../../core/view/status-keys'
 import { CONTINUE_KEYS_ID, looseAskKeys } from '../../core/view/steps-keys'
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
-import { isNoteOpen, WHAT_CHANGED_TEXT } from '../../core/view/steps-note'
+import { isNoteOpen } from '../../core/view/steps-note'
 import type { StepsNote } from '../../core/view/steps-note'
 import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
@@ -18,6 +18,7 @@ import type { Draw } from './panel-draw'
 import { goalEntries } from './panel-goal'
 import type { Entry } from './panel-lines'
 import {
+  changeLines,
   drawPageRow,
   foldLine,
   PAGE_MARK_AT,
@@ -144,14 +145,8 @@ function continueFailure(screen: PanelScreen, ui: PanelUi, stop: StepsStop): { t
 
 function noteEntry(note: StepsNote, isOpen: boolean): Entry {
   return entry(note.id, (d, isSelected) => {
-    const { width, style: s } = d
     const title = foldLine(d, note.title, { isOpen, isSelected, at: PAGE_MARK_AT, paint: t => t })
-    const body = isOpen
-      ? [
-          ...indented(WHAT_CHANGED_TEXT, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim),
-          ...indented(note.changed, PAGE_MARK_AT, width, Infinity, t => t),
-        ]
-      : []
+    const body = isOpen ? note.changes.flatMap(c => changeLines(c, d)) : []
 
     return [...title, ...body]
   })

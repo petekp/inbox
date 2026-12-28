@@ -5,12 +5,11 @@ import { goalEditOf } from '../../core/view/status-keys'
 import type { StatusRow } from '../../core/view/status-page'
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
 import { isNoteOpen } from '../../core/view/steps-note'
-import type { StepsNote } from '../../core/view/steps-note'
+import type { NoteChange, StepsNote } from '../../core/view/steps-note'
 import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUE_LABEL } from '../../core/view/steps-summary'
 import type { StepsStop } from '../../core/view/steps-summary'
 import { stepLines } from './tab-line-steps'
-import type { TextLine } from './tab-line-steps'
 import { goalLineMotion, statusRowMotion } from './tab-motion-keys'
 import { outOn } from './tab-press'
 import { tabState } from './tab-state'
@@ -35,6 +34,9 @@ export type HeadLine =
 /** The note on what changed while the person was away. */
 type NoteLine = { id: string; note: StepsNote; isOpen: boolean }
 
+/** The note's changes, which come and go together as it opens and shuts. */
+export type NoteText = { id: string; changes: NoteChange[] }
+
 /**
  * The Status page as the tab draws it, with the lines still leaving in the places they had: the goal's bar and the
  * lines under it, the note and its text while it is open, the steps with their rows and the fold of finished ones, and
@@ -44,7 +46,7 @@ export type DrawnStatus = {
   bar: BarLine[]
   head: HeadLine[]
   note: NoteLine[]
-  noteText: TextLine[]
+  noteText: NoteText[]
   steps: StatusListRow[]
   parts: StatusListRow[]
   folded: DrawnFolded
@@ -162,7 +164,7 @@ export function stepStatus(page: StepsPage, now: number, changed: Set<string>, k
     head: step(headLines(page), last?.head, goalHeadMotion),
     note: step(note === null ? [] : [{ id: note.id, note, isOpen }], last?.note, noteMotion),
     noteText: step(
-      note !== null && isOpen ? [{ id: note.id, text: note.changed }] : [],
+      note !== null && isOpen ? [{ id: note.id, changes: note.changes }] : [],
       last?.noteText,
       noteTextMotion,
     ),
