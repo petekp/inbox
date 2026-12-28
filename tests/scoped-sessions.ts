@@ -48,7 +48,6 @@ export function session(id: string, parent: string | null, changes: Partial<Sess
     findings: [],
     prs: [],
     delegates: [],
-    ...(asks.length === 0 ? { needsNothing: true as const } : {}),
     unreachableSince: null,
     unreachableWhy: null,
     capabilities: { canFocus: false, remoteActions: [] },

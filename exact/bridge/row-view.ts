@@ -137,6 +137,7 @@ function projectActions(
         out: false,
         disabled: false,
         input: false,
+        opensFile: false,
         reason: '',
         command: 'options',
         icon: '',
@@ -154,7 +155,7 @@ function projectActions(
       localEffects.every(
         effect =>
           effect.kind === 'copy' ||
-          (effect.kind === 'open' && (isDeviceLink(effect.target) || !/^[a-z][a-z0-9+.-]*:/i.test(effect.target))),
+          (effect.kind === 'open' && (isDeviceLink(effect.target) || isFilePath(effect.target))),
       )
     const unsupported = !isLocal && !remoteActions.includes(a.press.action)
     const key = keyFor(binding, version, row, a.press, `${all ? 'all' : 'folded'}-${p.slot}-${index}`)
@@ -168,6 +169,7 @@ function projectActions(
       out: a.isOut,
       disabled,
       input: a.press.action === 'type',
+      opensFile: canRunLocally && opensOnlyFile(localEffects),
       reason:
         isLocal && !canRunLocally
           ? 'Open this on the agent’s computer.'
@@ -186,6 +188,13 @@ function projectActions(
       hotkey: 'hotkey' in p ? (p.hotkey ?? '') : '',
     }
   })
+  const fileButton = findingFileButton(binding, version, row, allowed)
+  if (fileButton)
+    buttons.splice(
+      buttons.findIndex(button => button.command === 'reply'),
+      0,
+      fileButton,
+    )
   const options: Row['options'] = plan.options.map((option, index) => {
     const button = buttons[index]
     if (!button) throw new Error('Missing button for answer option')
@@ -200,6 +209,55 @@ function projectActions(
   })
 
   return { plan, buttons, options }
+}
+
+/** `buttons` as `actions` gives them, for a released client that cannot run one on its own device. */
+export function withoutLocalActions(buttons: readonly Button[]): Button[] {
+  return buttons.map(button =>
+    button.command === 'local'
+      ? { ...button, disabled: true, reason: 'Open this from the agent’s computer.' }
+      : { ...button },
+  )
+}
+
+/** Whether `target` is a path on the agent's computer, not a link. */
+export const isFilePath = (target: string) => !/^[a-z][a-z0-9+.-]*:/i.test(target)
+
+/** Whether a press opens one file and does nothing else, so a browser can open its tab before it asks the helper. */
+const opensOnlyFile = (effects: readonly Effect[]) =>
+  effects.length === 1 && effects.every(effect => effect.kind === 'open' && isFilePath(effect.target))
+
+/** The line, and column or last line, that may follow a finding's path, as in "app.ts:42". */
+const LINE_NUMBERS = /(?::\d+(?:[:-]\d+)?)$/
+
+/** The button that opens the file or link a finding is about, which the shared plan only names. */
+function findingFileButton(binding: ViewIdentity, version: string, row: RowView, allowed: Allowed): Button | null {
+  const written = row.state.is === 'open' ? (row.finding?.path ?? null) : null
+  if (written === null) return null
+  const unnumbered = written.replace(LINE_NUMBERS, '')
+  const isFile = isFilePath(unnumbered)
+  const path = isFile ? unnumbered : written
+  if (!isFile && !isDeviceLink(path)) return null
+  const label = isFile ? 'Open file' : 'Open link'
+  const press: RowPress = { action: 'step', id: row.id, step: 0, label }
+  const localEffects = [{ kind: 'open' as const, target: path, name: row.fileName ?? path }]
+  const key = keyFor(binding, version, row, press, 'finding-file')
+  allowed.set(key, { press, disabled: false, localEffects })
+  return {
+    key,
+    label,
+    emphasis: 'normal',
+    primary: false,
+    out: false,
+    disabled: false,
+    input: false,
+    opensFile: isFile,
+    reason: '',
+    command: 'local',
+    icon: '',
+    hotkey: '',
+    pendingText: feedbackText({ is: 'local', result: pendingResult(localEffects, 0) }, 'codex'),
+  }
 }
 
 function projectRow(
@@ -251,11 +309,7 @@ function projectRow(
     hasTree,
     state: row.state.is,
     mark: mark?.text ?? '',
-    actions: allActions.map(action =>
-      action.command === 'local'
-        ? { ...action, disabled: true, reason: 'Open this from the agent’s computer.' }
-        : action,
-    ),
+    actions: withoutLocalActions(allActions),
     shownActions,
     allActions,
     titleParts: inlineParts(row.title),

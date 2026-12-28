@@ -433,7 +433,7 @@ async function applyHerdrFile<S extends Session>(
     return finished(LOOK_OUTCOME)
   }
   if (isStatusShownFile(file)) {
-    await applyStatusShown(host, file.statusShown)
+    await applyStatusShown(host)
     return finished(LOOK_OUTCOME)
   }
   if (!isPressFile(file)) {

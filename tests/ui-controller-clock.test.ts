@@ -3,8 +3,6 @@ import { test } from './test-with-timeout'
 
 import { NEW_FADE_MS, NEW_HOLD_MS, NEW_STEPS } from '../core/view/arrivals'
 import { closeItem } from '../core/domain/ledger-close'
-import { withChild } from '../core/domain/status-children'
-import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
 import { QUEUED_AFTER_MS, RUNNING_FRAME_MS, SETTLED_MS } from '../core/view/timing'
 import { keptUiStates, noticeOf, restoredUi, rowErrorOf } from '../core/view/ui-controller'
 import { readWakeAt } from '../core/view/ui-controller-clock'
@@ -219,15 +217,4 @@ test('a host keeps the shown session’s state and the most recently shown other
   expect(kept.blank).toBe(undefined)
   expect(kept.s0).toBe(undefined)
   expect(kept[`s${MAX_KEPT_UI + 1}`]?.shownAt).toBe(MAX_KEPT_UI + 1)
-})
-
-test('a look wakes when a finished delegate’s word that nothing needs the person runs out', () => {
-  const until = T0 + 600_000
-  const child = { ref: 'pdf', kind: 'delegate', name: 'pdf', startedAt: T0 - 2, lastActivityAt: T0 - 1 } as const
-  const ended = { ...child, endedAt: T0 - 1, delegateState: 'finished', nothingNeeded: { until } } as const
-  const s = { ...S, ledger: { ...S.ledger, overview: withChild(EMPTY_SESSION_STATUS, ended, T0) } }
-  const { ui } = openOn(s, T0, 'overview')
-
-  expect(readWakeAt(ui, viewOf(s, ui, T0), T0)).toBe(until)
-  expect(readWakeAt(ui, viewOf(s, ui, until), until)).toBe(null)
 })

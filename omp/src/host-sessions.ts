@@ -177,7 +177,7 @@ export function sessionCalls(context: HostContext) {
 
           return {
             target,
-            tokens: herdrTokens(s, view, openDialog ? [openDialog] : [], now),
+            tokens: herdrTokens(s.ledger, s.stop, view, openDialog ? [openDialog] : []),
             session: isPublished ? id : null,
           }
         },

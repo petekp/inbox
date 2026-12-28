@@ -1,6 +1,5 @@
 import type { Child, SessionStatus } from '../../types'
 import { sessionDisplayName, type SessionKey } from '../domain/session-tree'
-import { isDelegateSettled } from '../domain/status-children'
 import { everyRunSession, helperNames, helperSessions } from './coordinator-page'
 import type { CoordinatorPage, PageBlockedAgent, RunSession } from './coordinator-page'
 import { holdsUp } from './scoped-cards'
@@ -27,8 +26,8 @@ export type StepsTeam = {
   needs: readonly TeamNeed[]
   /** The sessions that work now and are no helper in the Status. */
   running: readonly { id: string; name: string }[]
-  /** Whether each session says that nothing in it needs the person, and each helper is one of those sessions or settled. */
-  needsNothing: boolean
+  /** Whether the coordinator runs a session, or its look could not read them all. */
+  mayRunSessions: boolean
 }
 
 /** The helper that leads to each session, by the session's key: its own, or the one that runs it at any depth. */
@@ -66,16 +65,12 @@ export function teamOf(
   host: string,
   terminals: readonly LiveTerminal[],
   isMissingSome: boolean,
-  now: number,
 ): StepsTeam {
   const { sessions } = page
   const helpers = helperSessions(children, host, terminals)
   const helperOf = helperBySession(helpers, sessions)
   const all = sessions.flatMap(everyRunSession)
   const nameOf = new Map(all.map(s => [s.sessionKey, s.name]))
-  const isEverySessionRead = page.unreadSessions === 0 && !isMissingSome
-  const isHelperRead = (c: Child) => nameOf.has(helpers.get(c.id) ?? '')
-  const isEveryHelperKnown = children.every(c => c.kind !== 'delegate' || isHelperRead(c) || isDelegateSettled(c, now))
   const helperFor = (row: ScopedAskRow) => {
     const helper = children.find(c => c.id === helperOf.get(row.sessionKey))
     return helper && isAboutWorkOf(helper, row) ? helper.id : null
@@ -125,7 +120,7 @@ export function teamOf(
     running: sessions
       .filter(s => !s.isEnded && !helperKeys.has(s.sessionKey) && isWorking(s))
       .map(s => ({ id: `run ${s.sessionKey}`, name: s.name })),
-    needsNothing: isEverySessionRead && isEveryHelperKnown && all.every(s => s.needsNothing),
+    mayRunSessions: sessions.length > 0 || page.unreadSessions > 0 || isMissingSome,
   }
 }
 

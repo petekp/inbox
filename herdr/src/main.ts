@@ -392,8 +392,7 @@ export default class Inbox extends View implements PagePane {
   async checkLook(isClosing = false): Promise<void> {
     const { isInboxShown, page } = this.pages
     const isShown = !isClosing && isInboxShown && isPaneShown(this.pane, panes(), spaces(), herdrWindow(), this.tab)
-    const runs = this.scopes.runsOn(this.pages)
-    await this.look.check(isShown, page, runs, Date.now(), this.scroll?.statusY(page.homeKey))
+    await this.look.check(isShown, page, Date.now(), this.scroll?.statusY(page.homeKey))
   }
 
   async close(): Promise<void> {

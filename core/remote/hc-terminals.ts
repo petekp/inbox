@@ -1,7 +1,7 @@
 import { UNSTARTABLE_CODE } from '../domain/gh'
 import type { Run } from '../domain/gh'
 import type { HerdrAgent, HerdrStatus, HerdrTarget } from './herdr'
-import { nothingNeededByLabels, SESSION_LABEL } from './herdr-labels'
+import { SESSION_LABEL } from './herdr-labels'
 import {
   addressesOf,
   domainCoordinatorFinder,
@@ -260,7 +260,6 @@ function childAgents(
     const agent: HerdrAgent = {
       status: isBlockedState(state) ? 'blocked' : (HC_STATUSES.find(s => s === state) ?? 'unknown'),
       focus: null,
-      nothingNeeded: nothingNeededByLabels(t.labels),
       isChild: true,
     }
     agents.set(

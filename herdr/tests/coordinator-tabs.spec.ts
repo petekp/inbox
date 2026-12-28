@@ -66,7 +66,6 @@ test('a coordinator with no Status of its own, or one that can’t be read, stil
     underOf(SESSIONS),
     [],
     'overview',
-    0,
   )
 
   expect(namesIn(statusOn(null))).toEqual(['Linen or silk?', 'Anchors', 'Sails'])

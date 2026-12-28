@@ -29,6 +29,12 @@ export async function openedBrowser(origin: string, root: string): Promise<strin
   return cookie
 }
 
+/** The page inside a preview the iPhone app was given, asked for as that page's frame asks. */
+export function framedPage(read: FixtureFetch, effect: { kind: string; value: string } | undefined): Promise<Response> {
+  if (effect?.kind !== 'preview') throw new Error('The action opened no preview.')
+  return read(effect.value.replace(/frame$/, 'files/'), { headers: { cookie: '', 'sec-fetch-dest': 'iframe' } })
+}
+
 export async function startFixture(
   options: {
     protocol?: '1' | '2'

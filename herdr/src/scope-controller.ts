@@ -22,12 +22,6 @@ type ListPages = Record<'shown' | 'under', { list: ScopedList; scope: Scope } | 
   sessions: { tree: SessionTree }
 }
 
-/** The sessions in `scope`, without the one whose page shows it. */
-function otherKeysIn(scope: Scope, tree: SessionTree): SessionKey[] {
-  const ownKey = scope.kind === 'fleet' ? scope.rootKey : null
-  return resolveScope(tree, scope).flatMap(s => (s.sessionKey === ownKey ? [] : [s.sessionKey]))
-}
-
 /** What the look does as a list changes, and as its sessions are read in the task of `cx`. */
 type ScopeHooks = Partial<Pick<ListHost, 'onField' | 'onMoved' | 'onRefused'>> & {
   readHooks?(cx: ScopeContext): ReadHooks
@@ -92,26 +86,16 @@ export class ScopeController implements ListHost {
     }
   }
 
-  /** The sessions that the one whose page is on top runs. Its Status says whether anything in them needs the person. */
-  runsOn({ under, sessions }: Pick<ListPages, 'under' | 'sessions'>): CachedSession[] {
-    return under === null ? [] : this.entriesOf(otherKeysIn(under.scope, sessions.tree))
-  }
-
-  private entriesOf(keys: Iterable<SessionKey>): CachedSession[] {
-    return [...keys].flatMap(key => this.provider.entryOf(key) ?? [])
-  }
-
   /** The lists that `pages` show, and the sessions whose rows each draws. A session's page draws its own itself. */
   private shownOn({ shown, under, sessions }: ListPages): { list: ScopedList; entries: CachedSession[] }[] {
     return [shown, under].flatMap(rows => {
       if (rows === null) return []
       const { list, scope } = rows
+      const ownKey = scope.kind === 'fleet' ? scope.rootKey : null
+      const keys = resolveScope(sessions.tree, scope).flatMap(s => (s.sessionKey === ownKey ? [] : [s.sessionKey]))
       const { needsYou, findings } = list.drawn.nextByTab
-      const every = new Set([
-        ...otherKeysIn(scope, sessions.tree),
-        ...[needsYou, findings].flatMap(next => next?.sessionKey ?? []),
-      ])
-      return [{ list, entries: this.entriesOf(every) }]
+      const every = new Set([...keys, ...[needsYou, findings].flatMap(next => next?.sessionKey ?? [])])
+      return [{ list, entries: [...every].flatMap(key => this.provider.entryOf(key) ?? []) }]
     })
   }
 

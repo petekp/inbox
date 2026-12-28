@@ -216,19 +216,16 @@ export function delegateRowsTakenBack(
 /** Herdr shows a prompted agent working within 5 seconds. A delegate prompted closer than this to a check waits for the next one. */
 const HERDR_PROMPT_SETTLE_MS = 15_000
 
-/**
- * Whether Herdr has something to say about a delegate, so a host asks it only then: one runs, or one finished, whose own
- * inbox can still come to wait on the person or stop waiting.
- */
-export function hasDelegateToFollow(o: SessionStatus | null): boolean {
-  return o?.children.some(c => c.kind === 'delegate' && (c.endedAt === null || c.delegateState === 'finished')) ?? false
+/** Whether a delegate runs, so a host asks Herdr only then. */
+export function hasRunningDelegate(o: SessionStatus | null): boolean {
+  return o?.children.some(c => c.kind === 'delegate' && c.endedAt === null) ?? false
 }
 
 /**
  * Each running delegate after Herdr's `agents`, read at `at`, by agent name. A delegate whose session publishes a focus
  * takes it as its name. A delegate Herdr shows working or blocked takes that state. One Herdr shows ready, or no longer
  * lists, ended then. One that is ready after it worked finished, and its subject changed then, so the subject counts
- * as unseen again. A finished one keeps whether its own inbox says that nothing needs the person. Herdr's `unknown` changes nothing. An agent that is a child of the session and works or blocks,
+ * as unseen again. Herdr's `unknown` changes nothing. An agent that is a child of the session and works or blocks,
  * with no running delegate under its name, starts one.
  */
 export function delegatesSettled(
@@ -239,16 +236,6 @@ export function delegatesSettled(
   return delegatesListed(delegatesEnded(o, agents, at), agents, at)
 }
 
-const isShownWorking = (status: HerdrAgent['status'] | undefined) => status === 'working' || status === 'blocked'
-
-/** Finished delegate `c` with what `agent`'s inbox says now. One that works again, or waits at a dialog, is not settled. */
-function withNeeds(c: Child, agent: HerdrAgent): Child {
-  const nothingNeeded = isShownWorking(agent.status) ? null : (agent.nothingNeeded ?? null)
-  const isSame = c.nothingNeeded !== undefined && c.nothingNeeded?.until === nothingNeeded?.until
-
-  return isSame ? c : { ...c, nothingNeeded }
-}
-
 function delegatesEnded(
   o: SessionStatus | null,
   agents: ReadonlyMap<string, HerdrAgent>,
@@ -257,10 +244,8 @@ function delegatesEnded(
   if (!o) return o
   const byRef = new Map([...agents].map(([name, agent]) => [delegateRef(name), agent]))
   const settled = (running: Child): Child => {
-    if (running.kind !== 'delegate') return running
+    if (running.kind !== 'delegate' || running.endedAt !== null) return running
     const agent = byRef.get(running.ref)
-    if (running.endedAt !== null)
-      return agent && running.delegateState === 'finished' ? withNeeds(running, agent) : running
     const status = agent?.status
     const focus = agent?.focus ? childName(agent.focus) : null
     const note = agent?.note ? childName(agent.note) : null
@@ -268,17 +253,15 @@ function delegatesEnded(
     const isNoted = note !== null && note !== running.summary
     const c =
       isRenamed || isNoted ? { ...running, name: focus ?? running.name, summary: note ?? running.summary } : running
-    if (status === 'working' || status === 'blocked')
-      return c.delegateState === status ? c : { ...c, delegateState: status }
+    const isShownWorking = status === 'working' || status === 'blocked'
+    if (isShownWorking) return c.delegateState === status ? c : { ...c, delegateState: status }
     const isSettling = at - (c.lastActivityAt ?? c.startedAt) < HERDR_PROMPT_SETTLE_MS
     if (status === 'unknown' || isSettling) return c
 
     const isReady = status === 'idle' || status === 'done'
     const hasFinished = isReady && c.delegateState !== null
 
-    const ended = { ...c, endedAt: at, delegateState: hasFinished ? ('finished' as const) : c.delegateState }
-
-    return agent && hasFinished ? withNeeds(ended, agent) : ended
+    return { ...c, endedAt: at, delegateState: hasFinished ? 'finished' : c.delegateState }
   }
   const children = o.children.map(settled)
   if (children.every((c, n) => c === o.children[n])) return o
@@ -296,9 +279,10 @@ function delegatesListed(
   at: number,
 ): SessionStatus | null {
   return [...agents].reduce((x, [name, agent]) => {
+    const isShownWorking = agent.status === 'working' || agent.status === 'blocked'
     const ref = delegateRef(name)
     const isRunning = x?.children.some(c => c.ref === ref && c.endedAt === null) ?? false
-    if (!agent.isChild || !isShownWorking(agent.status) || isRunning) return x
+    if (!agent.isChild || !isShownWorking || isRunning) return x
 
     return childStarted(x, { ref, kind: 'delegate', name: nameInWords(name) }, at, agent.status as DelegateState)
   }, o)

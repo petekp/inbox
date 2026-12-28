@@ -5,8 +5,10 @@ import { NEW_HOLD_MS, TINT_MS } from '../core/view/arrivals'
 import { AWAY_MS, stepsAt } from '../core/domain/presence'
 import { withChild } from '../core/domain/status-children'
 import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
+import { CLAUDE_CODE } from '../core/domain/model-text'
+import { applied, endTurn, startTurn, turnEnded, turnStarted } from '../core/runtime/session-turns'
 import { demoSession } from '../core/view/demo'
-import { emptySession } from '../core/view/session-files'
+import { emptySession, upgradeSession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { GOAL_KEYS_ID } from '../core/view/status-keys'
 import { CONTINUE_KEYS_ID, stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
@@ -19,6 +21,7 @@ import { LOOK, openOn, read, send } from './ui-controller-helpers'
 const NOW = 1_800_000_000_000
 const LEFT = NOW - 2 * AWAY_MS
 const REF = 'acme/visor#31'
+const NO_CHANGE = { closed: [], added: [], helped: [], updated: [], asked: [], todos: [] }
 
 type Step = [name: string, status: Milestone['status']]
 
@@ -50,7 +53,14 @@ const sessionOf = (now: SessionStatus, then: SessionStatus | null = null): Sessi
   return {
     ...s,
     ledger: { ...s.ledger, overview: now },
-    presence: { ...s.presence, turnsStarted: 2, turnsApplied: 2, lastReplyAt: LEFT + 1000, lastHere },
+    presence: {
+      ...s.presence,
+      turnsStarted: 2,
+      turnsApplied: 2,
+      isDelegate: false,
+      lastReplyAt: LEFT + 1000,
+      lastHere,
+    },
   }
 }
 
@@ -268,6 +278,21 @@ describe('"Nothing needs you now" shows only while the page knows that nothing d
       expect(summary ?? '').not.toContain(PROMISE)
   })
 
+  test('a reply leaves it out from the moment its turn ends until the inbox model has read it', () => {
+    const running = turnStarted(startTurn(idle), NOW - 60_000)
+    const turnOver = turnEnded(running, NOW - 5000)
+    const waiting = endTurn(CLAUDE_CODE, turnOver, 'Delete the old table?', false)
+    const beingRead = { ...waiting, presence: { ...waiting.presence, isUpdating: true } }
+    const failedOnce = applied(waiting, null, NOW, NOW, false)
+    for (const unread of [turnOver, waiting, beingRead, failedOnce])
+      expect(summaryWith(unread) ?? '').not.toContain(PROMISE)
+
+    const nextTurn = endTurn(CLAUDE_CODE, startTurn(failedOnce), 'The table stays.', false)
+    const readOne = applied(nextTurn, NO_CHANGE, NOW, NOW, false)
+    expect(summaryWith(readOne) ?? '').not.toContain(PROMISE)
+    expect(summaryWith(applied(readOne, NO_CHANGE, NOW, NOW, false))).toContain(PROMISE)
+  })
+
   test('a PR read too long ago leaves it out, and a merged one does not', () => {
     const { prViews } = demoSession(NOW, 'Claude')
     const open = Object.values(prViews.views)[0]
@@ -286,29 +311,27 @@ describe('"Nothing needs you now" shows only while the page knows that nothing d
     expect(summaryWith(withPr({ fetchedAt: readAt, state: 'MERGED' }))).toContain(PROMISE)
   })
 
-  test('a delegate leaves it out while it runs, may have been cut off or has not said that nothing needs the person, and not once it said so or a day has passed', () => {
-    const DAY = 24 * 3_600_000
+  test('a session that has a delegate, also one that finished, leaves it out', () => {
     const child = { ref: 'pane-2', name: 'Docs', startedAt: LEFT, lastActivityAt: LEFT } as const
-    const withHelper = (changes: Pick<Child, 'kind' | 'endedAt'> & Partial<Child>, at = NOW) =>
-      sessionOf(withChild(statusOf([['Publish', 'queued']]), { ...child, ...changes }, at))
-    const ended = { kind: 'delegate', endedAt: NOW - 1000 } as const
-    for (const unsettled of [
+    const withHelper = (changes: Pick<Child, 'kind' | 'endedAt'> & Partial<Child>) =>
+      sessionOf(withChild(statusOf([['Publish', 'queued']]), { ...child, ...changes }, NOW))
+    for (const delegate of [
       { kind: 'delegate', endedAt: null, delegateState: 'working' },
-      { ...ended, delegateState: 'working' },
-      { ...ended, delegateState: 'finished' },
-      { ...ended, delegateState: 'finished', nothingNeeded: null },
-      { ...ended, delegateState: 'finished', nothingNeeded: { until: NOW } },
+      { kind: 'delegate', endedAt: NOW - 1000, delegateState: 'finished' },
     ] as const)
-      expect(summaryWith(withHelper(unsettled)) ?? '').not.toContain(PROMISE)
+      expect(summaryWith(withHelper(delegate)) ?? '').not.toContain(PROMISE)
+    expect(summaryWith(withHelper({ kind: 'subagent', endedAt: NOW - 1000 }))).toContain(PROMISE)
+  })
 
-    const longAgo = { ...ended, endedAt: NOW - DAY, delegateState: 'working' } as const
-    for (const settled of [
-      withHelper({ kind: 'subagent', endedAt: NOW - 1000 }),
-      withHelper({ ...ended, delegateState: 'finished', nothingNeeded: { until: null } }),
-      withHelper({ ...ended, delegateState: 'finished', nothingNeeded: { until: NOW + 1 } }),
-      withHelper(longAgo, NOW - DAY),
-    ])
-      expect(summaryWith(settled)).toContain(PROMISE)
+  test('a delegate leaves it out once an update knows it is one, and so does a session an older Inbox saved until its next update', () => {
+    const waiting = endTurn(CLAUDE_CODE, startTurn(idle), 'Delete the old table?', false)
+    expect(summaryWith(applied(waiting, NO_CHANGE, NOW, NOW, true)) ?? '').not.toContain(PROMISE)
+
+    const { isDelegate: _, ...presence } = idle.presence
+    const older = upgradeSession({ ...idle, presence })
+    expect(summaryWith(older) ?? '').not.toContain(PROMISE)
+    const replied = endTurn(CLAUDE_CODE, startTurn(older), 'Done.', false)
+    expect(summaryWith(applied(replied, NO_CHANGE, NOW, NOW, false))).toContain(PROMISE)
   })
 
   test('a PR that waits on the person leaves it out, whether or not a turn runs', () => {

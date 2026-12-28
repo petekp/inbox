@@ -18,7 +18,7 @@ import {
 import type { Effect } from '../../core/view/press-reducer'
 import type { ScopedAskRow, ScopedFindingRow, ScopedView } from '../../core/view/scoped-view'
 import type { Result } from '../app.contract'
-import { inlineParts, toneColor } from './row-view'
+import { inlineParts, toneColor, withoutLocalActions } from './row-view'
 
 type LocalEffect = Extract<Effect, { kind: 'open' | 'copy' }>
 
@@ -88,8 +88,23 @@ export type ScopedActionTarget = {
   readOnly?: boolean
   label: string
   isRemote: boolean
+  /** The id of the drawn row, which a press on this device names. */
+  drawnRow: string
   localEffects?: LocalEffect[]
-  projectFolder?: string
+  /** The key of the same button on the session's own page, which holds its files and links. */
+  sessionButton?: string
+}
+
+/** What a session's own page offers on a row that a press runs on the viewing device: its files, links and copies. */
+export type RowFiles = Pick<ScopedRow, 'fileLabel' | 'fileName'> & { buttons: readonly ScopedButton[] }
+
+export function rowFilesOf(view: Pick<Inbox, 'asks' | 'findings'>): Map<string, RowFiles> {
+  return new Map(
+    [...view.asks, ...view.findings].map(({ id, allActions, fileLabel, fileName }) => [
+      id,
+      { fileLabel, fileName, buttons: allActions.filter(button => button.command === 'local' && !button.disabled) },
+    ]),
+  )
 }
 
 const actionRegistry = new Map<string, ScopedActionTarget>()
@@ -125,6 +140,7 @@ function makeScopedButton(o: {
   sessionKey: SessionKey
   catalogId: string
   rowId: string
+  drawnRow: string
   version: string
   rowVersion: string | null
   drawnAt: number
@@ -159,6 +175,7 @@ function makeScopedButton(o: {
       readOnly: o.readOnly,
       label: o.label,
       isRemote: o.isRemote,
+      drawnRow: o.drawnRow,
     })
   }
   return {
@@ -169,12 +186,34 @@ function makeScopedButton(o: {
     out: o.out ?? false,
     disabled,
     input: o.press.action === 'type',
+    opensFile: false,
     reason: o.reason ?? (blockedReadOnly ? 'This session is read-only.' : ''),
     command: o.command,
     icon: '',
     hotkey: o.hotkey ?? '',
     pendingText: o.press.action === 'explain' ? 'Explaining…' : '',
   }
+}
+
+/**
+ * `buttons` with the row's files and links from its session's own page put in before the button at `at`. A press on one
+ * is prepared from that page as it is then, so a scoped view holds no path.
+ */
+function withRowFiles(
+  buttons: readonly ScopedButton[],
+  at: number,
+  files: RowFiles | undefined,
+  o: Omit<ScopedActionTarget, 'key' | 'press' | 'label' | 'localEffects' | 'sessionButton'>,
+  actions: Map<string, ScopedActionTarget>,
+): ScopedButton[] {
+  const usedHotkeys = new Set(buttons.map(button => button.hotkey))
+  const added = (files?.buttons ?? []).map((button): ScopedButton => {
+    const key = scopedSha256([o.scopeId, o.sessionKey, o.rowId, 'session-button', button.key, o.version])
+    const press: RowPress = { action: 'step', id: o.rowId, step: 0, label: button.label }
+    actions.set(key, { ...o, key, press, label: button.label, sessionButton: button.key })
+    return { ...button, key, hotkey: usedHotkeys.has(button.hotkey) ? '' : button.hotkey }
+  })
+  return [...buttons.slice(0, at), ...added, ...buttons.slice(at)]
 }
 
 /** The words of an open row's "From" line, or none. */
@@ -196,6 +235,7 @@ export function askRowToInboxRow(
     expectedDigest?: string
     group?: ScopedGroup
     localHost?: string | null
+    files?: RowFiles
   },
 ): ScopedRow {
   const ask = row.ask
@@ -206,8 +246,10 @@ export function askRowToInboxRow(
   const version = scopedVersion(['row', scopeId, row.sessionKey, ask.id, ask.at, rowVersion ?? ''])
   const isRemote = row.host !== '' && row.host !== 'local'
   const orderedOptions = ask.kind === 'stop' ? [] : scopedAskOptions(row)
-  const buttons = scopedAskButtons(row, false).map(planned =>
+  const drawnRow = scopedAskId(row)
+  const planned = scopedAskButtons(row, false).map(planned =>
     makeScopedButton({
+      drawnRow,
       scopeId,
       sessionKey: row.sessionKey,
       catalogId,
@@ -227,7 +269,15 @@ export function askRowToInboxRow(
       actions,
     }),
   )
-  const optionButtons = buttons.slice(0, orderedOptions.length)
+  const optionButtons = planned.slice(0, orderedOptions.length)
+  const target = { scopeId, sessionKey: row.sessionKey, catalogId, rowId: ask.id, drawnRow, version, rowVersion }
+  const buttons = withRowFiles(
+    planned,
+    orderedOptions.length,
+    opts?.files,
+    { ...target, drawnAt: ask.at, expectedDigest, readOnly, isRemote },
+    actions,
+  )
 
   const { text: mark, tone } = scopedAskMark(row)
   const ageText = ask.at > 0 ? shortAgo(Math.max(0, now - ask.at)) : ''
@@ -240,7 +290,7 @@ export function askRowToInboxRow(
   }))
 
   return {
-    id: scopedAskId(row),
+    id: drawnRow,
     version,
     latestUndo: false,
     next: '',
@@ -256,7 +306,7 @@ export function askRowToInboxRow(
     hasTree: ask.options.length > 0 || Boolean(ask.context) || Boolean(ask.recReason),
     state: 'open',
     mark,
-    actions: buttons,
+    actions: withoutLocalActions(buttons),
     shownActions: buttons,
     allActions: buttons,
     titleParts: inlineParts(ask.title),
@@ -267,8 +317,8 @@ export function askRowToInboxRow(
     options: builtOptions,
     allOptions: builtOptions,
     replyHint: `Reply to ${sessionDisplayName(row.sessionName)}…`,
-    fileLabel: '',
-    fileName: '',
+    fileLabel: opts?.files?.fileLabel ?? '',
+    fileName: opts?.files?.fileName ?? '',
     source: fromTextOf(row, opts),
     age: ageText,
     markTone: tone,
@@ -289,6 +339,7 @@ export function findingRowToInboxRow(
     expectedDigest?: string
     group?: ScopedGroup
     localHost?: string | null
+    files?: RowFiles
   },
 ): ScopedRow {
   const scopeId = opts?.scopeId ?? catalogId
@@ -298,8 +349,10 @@ export function findingRowToInboxRow(
   const expectedDigest = opts?.expectedDigest
   const version = scopedVersion(['finding', scopeId, f.sessionKey, rowId, f.finding.at, rowVersion ?? ''])
   const isRemote = f.host !== '' && f.host !== 'local'
-  const buttons = scopedFindingButtons(f).map(planned =>
+  const drawnRow = `scoped:${f.key}`
+  const planned = scopedFindingButtons(f).map(planned =>
     makeScopedButton({
+      drawnRow,
       scopeId,
       sessionKey: f.sessionKey,
       catalogId,
@@ -319,9 +372,17 @@ export function findingRowToInboxRow(
       actions,
     }),
   )
+  const target = { scopeId, sessionKey: f.sessionKey, catalogId, rowId, drawnRow, version, rowVersion }
+  const buttons = withRowFiles(
+    planned,
+    planned.findIndex(button => button.command === 'reply'),
+    opts?.files,
+    { ...target, drawnAt: f.finding.at, expectedDigest, readOnly, isRemote },
+    actions,
+  )
   const groupInfo = FINDING_GROUPS[f.finding.kind]
   return {
-    id: `scoped:${f.key}`,
+    id: drawnRow,
     version,
     latestUndo: false,
     next: '',
@@ -337,7 +398,7 @@ export function findingRowToInboxRow(
     hasTree: false,
     state: 'open',
     mark: groupInfo.mark,
-    actions: buttons,
+    actions: withoutLocalActions(buttons),
     shownActions: buttons,
     allActions: buttons,
     titleParts: inlineParts(f.finding.title),
@@ -348,8 +409,8 @@ export function findingRowToInboxRow(
     options: [],
     allOptions: [],
     replyHint: `Reply to ${sessionDisplayName(f.sessionName)}…`,
-    fileLabel: '',
-    fileName: '',
+    fileLabel: opts?.files?.fileLabel ?? '',
+    fileName: opts?.files?.fileName ?? '',
     source: fromTextOf(f, opts),
     age: f.finding.at > 0 ? shortAgo(Math.max(0, now - f.finding.at)) : '',
     markTone: groupInfo.tone,
@@ -388,6 +449,7 @@ export function projectScopedPrs(
     if (localEffects) {
       actions.set(openKey, {
         key: openKey,
+        drawnRow: rowId,
         scopeId,
         sessionKey: owningSessionKey,
         catalogId,
@@ -430,6 +492,7 @@ export function projectScopedPrs(
         if (!readOnly) {
           actions.set(dismissKey, {
             key: dismissKey,
+            drawnRow: rowId,
             scopeId,
             sessionKey: owningSessionKey,
             catalogId,
