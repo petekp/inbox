@@ -1,5 +1,5 @@
 use HostBanner from "./model.contract"
-use buttonWeight from "./motion.contract"
+use buttonWeight, rowExit, rowPanelEntry from "./motion.contract"
 
 component ErrorBanner
   props
@@ -33,6 +33,10 @@ component ActionBanner
 
 component InboxHeader
   props
+    reduced: bool
+    // The banners that came just now, which show once the list under them has made room.
+    arriving: string[]
+    waits: bool
     banners: HostBanner[]
     busy: bool
     onAction: action
@@ -54,7 +58,7 @@ component InboxHeader
   derive hasContent = showStatusStrip or readError != "" or mutationError != "" or receiptError != "" or visibleBanners.length > 0
   view
     if hasContent
-      column gap=8 padding="4px 16px 6px 16px"
+      column gap=8 padding="4px 16px 6px 16px" -exact-exit-animation=rowExit(reduced)
         if showStatusStrip
           row gap=8 align-items="center"
             if readOnly
@@ -62,11 +66,14 @@ component InboxHeader
             if connectionInStrip
               text connection font-size=12 color="ink.muted" white-space="nowrap" testId=`connection-${tab}`
         if readError != ""
-          ActionBanner(tone="error", title=(bannerNamesConnection ? connection : ""), body=readError, label=(canRetry ? "Try again" : ""), disabled=false, testId=`read-error-${tab}`, onPress=onRetry)
+          column animation=rowPanelEntry(reduced, arriving.includes("read"), waits) -exact-exit-animation=rowExit(reduced)
+            ActionBanner(tone="error", title=(bannerNamesConnection ? connection : ""), body=readError, label=(canRetry ? "Try again" : ""), disabled=false, testId=`read-error-${tab}`, onPress=onRetry)
         if mutationError != ""
-          ErrorBanner(text=mutationError, testId=`press-error-${tab}`)
+          column animation=rowPanelEntry(reduced, arriving.includes("press"), waits) -exact-exit-animation=rowExit(reduced)
+            ErrorBanner(text=mutationError, testId=`press-error-${tab}`)
         if receiptError != ""
-          ErrorBanner(text=receiptError, testId="")
-
+          column animation=rowPanelEntry(reduced, arriving.includes("receipt"), waits) -exact-exit-animation=rowExit(reduced)
+            ErrorBanner(text=receiptError, testId="")
         for banner in visibleBanners key=banner.id
-          ActionBanner(tone=banner.tone, title=banner.title, body=banner.body, label=(banner.key != "" ? banner.label : ""), disabled=(banner.disabled or readOnly or busy), testId="", onPress=onAction(banner.key, false, "session", banner.label))
+          column animation=rowPanelEntry(reduced, arriving.includes(banner.id), waits) -exact-exit-animation=rowExit(reduced)
+            ActionBanner(tone=banner.tone, title=banner.title, body=banner.body, label=(banner.key != "" ? banner.label : ""), disabled=(banner.disabled or readOnly or busy), testId="", onPress=onAction(banner.key, false, "session", banner.label))

@@ -3,7 +3,7 @@ use PressGuard from "./press-guard.contract"
 use ClampedInlineText from "./inline-text.contract"
 use Row, StatusAction, StatusLine from "./model.contract"
 use RowPanel from "./row-panel.contract"
-use changedTint, rowBgFade, rowLayout, textPillInset, trunkClear from "./motion.contract"
+use changedTint, rowBgFade, rowExit, rowLayout, rowLeave, textPillInset, trunkClear from "./motion.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
 
@@ -43,7 +43,9 @@ component StatusRowView
     onAction: action
     asks: Row[]
     open: bool
-    hasPanel: bool
+    holds: bool
+    opening: bool
+    waits: bool
     optionsShown: string[]
     guarded: bool
     isListGliding: bool
@@ -54,8 +56,8 @@ component StatusRowView
     isSendingRow: bool
     onChoose: action
     onLocal: action
-    replyOpen: bool
     replyRow: string
+    replyArriving: bool
     sendLabel: string
     discardLabel: string
     replyText: string
@@ -90,13 +92,12 @@ component StatusRowView
   derive foldActions = s.actions.filter(a => a.action == "toggle-fold")
   derive askToggles = s.actions.filter(a => a.action == "toggle-ask")
   derive keyActions = s.actions.filter(a => a.action != "toggle-fold" and a.action != "toggle-ask")
-  derive isFirstKeyQuiet = match first(keyActions) { case some(a) => a.emphasis == "quiet", case none => false }
   derive indent = s.depth * 24
   derive parentX = (s.depth - 1) * 24 + 7
   derive armY = s.padTop + 10
   derive nameColor = s.kind == "ask" ? s.color : s.level == "faint" ? "ink.faint" : s.isMutedName ? "ink.muted" : "ink.primary"
   view
-    column id=`${prefix}-status-${s.id}` press=pressRow pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" padding="0 16px" background-color=(open ? "surface.selected" : "transparent") transition=rowBgFade(reduced) -exact-layout-transition=rowLayout(reduced) overflow=(s.ask != "" ? "hidden" : "visible")
+    column id=`${prefix}-status-${s.id}` press=pressRow pointerdown=noteRowDown tabindex=-1 outline="none" user-select="text" padding="0 16px" background-color=(open ? "surface.selected" : "transparent") transition=rowBgFade(reduced) -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds) overflow=(s.ask != "" ? "hidden" : "visible")
       :hover
         box-shadow="none"
       :active
@@ -165,10 +166,10 @@ component StatusRowView
               if s.was != ""
                 text s.was selectionchange=noteSelection("was") color="ink.faint"
               if keyActions.length > 0
-                row gap=8 flex-wrap="wrap" padding-top=8 margin-left=(isFirstKeyQuiet ? textPillInset(-1) : 0)
+                row gap=8 flex-wrap="wrap" padding-top=8
                   for a in keyActions key=(a.key != "" ? a.key : a.action)
-                    PressGuard(answer=false)
-                      ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or pending or (a.key != "" and readOnly)), dimmed=false, testId="", onPress=onAction(a))
-              for panel in asks.filter(r => hasPanel) key=panel.id
-                column margin-left=-24
-                  RowPanel(panel=panel, open=open, opening=guarded, optionsOpen=optionsShown.includes(panel.id), guarded=guarded, isListGliding=isListGliding, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(open and replyOpen and replyRow == panel.id), replyTab="status", sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend, onSelection=noteSelection)
+                    PressGuard(answer=false, isText=(a.emphasis == "quiet"))
+                      ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or (a.key != "" and readOnly)), held=pending, dimmed=false, testId="", onPress=onAction(a))
+              for panel in asks.filter(r => open and r.state != "settled") key=panel.id
+                column margin-left=-24 -exact-exit-animation=rowExit(reduced)
+                  RowPanel(panel=panel, opening=opening, waits=waits, holds=holds, optionsOpen=optionsShown.includes(panel.id), guarded=guarded, isListGliding=isListGliding, showContext=false, reduced=reduced, compact=compact, session=session, disconnected=disconnected, pending=pending, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyShown=(replyRow == panel.id), replyArriving=replyArriving, replyTab="status", sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend, onSelection=noteSelection)

@@ -14,19 +14,20 @@ component StatusSummary
     pending: bool
     readOnly: bool
     reduced: bool
+    holds: bool
     onAction: action
     onChoose: action
   derive isContinued = stop.isSent or isContinueOut
   view
     if summary != ""
-      text summary color="ink.primary" padding-top=4 testId="status-summary" -exact-layout-transition=rowLayout(reduced)
+      text summary color="ink.primary" padding-top=4 testId="status-summary" -exact-layout-transition=rowLayout(reduced, holds)
     if stop.key != ""
-      row padding-top=4 -exact-layout-transition=rowLayout(reduced)
-        ActionPill(label=(isContinued ? stop.sentLabel : stop.label), icon="", emphasis="primary", compact=compact, disabled=(isContinued or stop.disabled or pending or readOnly), dimmed=false, testId="status-continue", onPress=onChoose(stop.key, false, "session", stop.label))
+      row padding-top=4 -exact-layout-transition=rowLayout(reduced, holds)
+        ActionPill(label=(isContinued ? stop.sentLabel : stop.label), icon="", emphasis="primary", compact=compact, disabled=(isContinued or stop.disabled or readOnly), held=pending, dimmed=false, testId="status-continue", onPress=onChoose(stop.key, false, "session", stop.label))
     if stop.note != "" and not isContinueOut
-      text stop.note color=(stop.isFailure ? "tone.error" : "ink.muted") testId="status-continue-note" -exact-layout-transition=rowLayout(reduced)
+      text stop.note color=(stop.isFailure ? "tone.error" : "ink.muted") testId="status-continue-note" -exact-layout-transition=rowLayout(reduced, holds)
     if since.title != ""
-      column padding-top=8 align-items="stretch" -exact-layout-transition=rowLayout(reduced)
+      column padding-top=8 align-items="stretch" -exact-layout-transition=rowLayout(reduced, holds)
         column margin=`0 ${fillInset(-1)}px` border-radius=fillRadius() background-color="surface.selected" align-items="stretch"
           button press=onAction(StatusAction(key="", action="toggle-fold", tab="", target=since.fold, label=since.title, text="", emphasis="quiet", disabled=false)) disabled=pending appearance="none" border-width=0 background-color="transparent" padding=`8px ${fillPad()}px` border-radius=fillRadius() text-align="left" aria-expanded=since.isOpen testId="status-since"
             :hover

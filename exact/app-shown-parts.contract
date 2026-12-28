@@ -1,0 +1,41 @@
+use idsKey, terminalReceipt from "./model.contract"
+
+// A part's name starts with its session and the tab that draws it, or `any` when every tab does.
+fn isOnPage(part: string, session: string, tab: string): bool = part.startsWith(`${session} any `) or part.startsWith(`${session} ${tab} `)
+fn isElsewhere(part: string, session: string, tab: string): bool = part.startsWith(`${session} `) and not isOnPage(part, session, tab)
+
+// The parts of a page that open and close apart from the motion frame's rows. A part that leaves holds the boxes under it
+// in place until it has faded out, and a part that arrives waits for its space.
+members App
+  derive shownActionError = foldErrorSession == selectedSession and foldError != "" ? foldError : replyBlocked != "" ? replyBlocked : mutationError
+  // The error of a press that has ended shows as the press error a moment later.
+  derive isReceiptEnding = (draftsLoaded or submittedDraft == "") and not failed(receipt) and terminalReceipt(receipt.state)
+  derive shownReceiptError = submittedSession == selectedSession and receiptId != "" and not isReceiptEnding ? receiptError : ""
+  derive shownBanners = [readError != "" ? "read" : "", shownActionError != "" ? "press" : "", shownReceiptError != "" ? "receipt" : ""].filter(b => b != "").concat(matchingInbox ? inbox.banners.map(b => b.id) : [])
+  derive shownResults = inbox.prLines.filter(p => p.feedback != "").map(p => p.id)
+  derive replyPart = `${replyIsDetached ? "any" : nav.tab} reply ${replyId}`
+  derive shownParts = [replyVisible ? replyPart : "", replyPlan.lines.length > 0 ? "any saved" : "", selected != "" ? `${nav.tab} row ${selected}` : "", selectedPr != "" ? `prs row ${selectedPr}` : "", statusOpenAsk != "" ? `status ask ${statusOpenAsk}` : ""].filter(p => p != "").concat(inbox.statusRows.map(s => `status line ${s.id}`)).concat(shownBanners.map(b => `any banner ${b}`)).concat(shownResults.map(r => `prs result ${r}`)).concat(isSendingRow ? [`any sending ${submittedKey}`] : []).map(p => `${selectedSession} ${p}`)
+  derive partsKey = idsKey(shownParts)
+  state drawnParts: string[] = []
+  state settledParts: string[] = []
+  state hasHeld = false
+  derive isPartLeaving = matchingInbox and drawnParts.filter(p => isOnPage(p, selectedSession, nav.tab) and not shownParts.includes(p)).length > 0
+  derive holds = visualFrame.holds or isPartLeaving
+  derive partsWait = isPartLeaving or hasHeld
+  derive arrivingParts = shownParts.filter(p => not settledParts.includes(p))
+  derive isReplyOpening = arrivingParts.includes(`${selectedSession} ${replyPart}`)
+  derive isStatusAskOpening = arrivingParts.includes(`${selectedSession} status ask ${statusOpenAsk}`)
+  derive arrivingBanners = shownBanners.filter(b => arrivingParts.includes(`${selectedSession} any banner ${b}`))
+  derive arrivingResults = shownResults.filter(r => arrivingParts.includes(`${selectedSession} prs result ${r}`))
+  derive isSavedOpening = arrivingParts.includes(`${selectedSession} any saved`)
+  task partsDrawn when idsKey(drawnParts) != partsKey key=partsKey
+    after(120, noteDrawnParts)
+  action noteDrawnParts
+    hasHeld = isPartLeaving
+    drawnParts = shownParts
+    settledParts = settledParts.filter(p => shownParts.includes(p) or isElsewhere(p, selectedSession, nav.tab))
+  task partsSettled when hasHeld or arrivingParts.length > 0 key=partsKey
+    after(600, noteSettledParts)
+  action noteSettledParts
+    hasHeld = false
+    settledParts = settledParts.filter(p => isElsewhere(p, selectedSession, nav.tab) and not shownParts.includes(p)).concat(shownParts)

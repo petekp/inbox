@@ -18,4 +18,4 @@ component PairScreen
       if problem != ""
         ErrorBanner(text=problem, testId="pair-problem")
       row
-        ActionPill(label=(busy ? "Pairing…" : "Pair"), icon="", emphasis="primary", compact=false, disabled=(busy or code.trim() == ""), dimmed=false, testId="pair-button", onPress=onPair)
+        ActionPill(label=(busy ? "Pairing…" : "Pair"), icon="", emphasis="primary", compact=false, disabled=(busy or code.trim() == ""), held=false, dimmed=false, testId="pair-button", onPress=onPair)

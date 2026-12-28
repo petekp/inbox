@@ -34,7 +34,10 @@ const ENTRY_POINTS = {
   },
   'omp/src/host.ts': { names: ['default'], why: 'omp loads the built bundle and calls its default export.' },
   'exact/app.ts': { names: ['answer', 'grants'], why: 'Exact loads the client data module.' },
-  'exact/modules/web/index.js': { names: ['app', 'appEnded'], why: 'Exact Web loads the page module.' },
+  'exact/modules/web/index.js': {
+    names: ['app', 'appEnded', 'connect', 'later'],
+    why: 'Exact Web loads the page module.',
+  },
   'exact/tools/client-rules.ts': {
     names: [
       'formatLocal',

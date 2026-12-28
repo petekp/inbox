@@ -21,6 +21,10 @@ test('advanceMotion emits boolean hasPanel and joins local feedback by row id an
     asks: [],
     finds: [],
     prs: [],
+    holds: false,
+    heldUntil: 0,
+    asksEmptied: false,
+    findsEmptied: false,
     deadline: 0,
   }
   const openAsk = view.asks.find(row => row.waiting)?.id ?? ''
@@ -105,8 +109,19 @@ test('advanceMotion emits boolean hasPanel and joins local feedback by row id an
   expect(closedAsk?.hasPanel).toBe(true)
 })
 
-test('a section leaves with its last row, once that row has left, and a section with no rows never shows', () => {
-  const emptyFrame: Result<'advanceMotion'> = { session: '', signature: '', asks: [], finds: [], prs: [], deadline: 0 }
+test('a section leaves with its last row while the rest holds its place, and a section with no rows never shows', () => {
+  const emptyFrame: Result<'advanceMotion'> = {
+    session: '',
+    signature: '',
+    asks: [],
+    finds: [],
+    prs: [],
+    holds: false,
+    heldUntil: 0,
+    asksEmptied: false,
+    findsEmptied: false,
+    deadline: 0,
+  }
   const [kept, emptied] = view.askGroups.filter(g => g.rows.length > 0)
   if (!kept || !emptied) throw new Error('the fixture has no two sections with rows')
   const withoutRows = { ...emptied, count: 0, rows: [], result: [] }
@@ -118,8 +133,12 @@ test('a section leaves with its last row, once that row has left, and a section 
 
   let frame = step([kept, emptied], emptyFrame, 1000)
   expect(idsOf(frame)).toEqual([kept.id, emptied.id])
+  expect(frame.holds).toBe(false)
   frame = step([kept, withoutRows], frame, 2000)
-  expect(frame.asks[1]?.rows.map(r => r.phase)).toEqual(emptied.rows.map(() => 'leaving'))
-  for (const now of [frame.deadline, frame.deadline + 1000]) frame = step([kept, withoutRows], frame, now)
   expect(idsOf(frame)).toEqual([kept.id])
+  expect(frame.holds).toBe(true)
+  expect(frame.deadline).toBe(frame.heldUntil)
+  frame = step([kept, withoutRows], frame, frame.deadline)
+  expect(idsOf(frame)).toEqual([kept.id])
+  expect(frame.holds).toBe(false)
 })

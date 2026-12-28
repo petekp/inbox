@@ -1,4 +1,4 @@
-use isUndoAction, terminalReceipt, hasOpenRow, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf from "./model.contract"
+use hasText, isUndoAction, terminalReceipt, hasOpenRow, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf from "./model.contract"
 use showsGoalBar from "./motion.contract"
 
 members App
@@ -36,13 +36,13 @@ members App
   state focusedField = ""
   state isReplyJustOpened = false
   derive replyRowSettles = matchingInbox and settledRows(inbox).includes(activeDraft.row)
-  derive replyIsDetached = not replyIsGoal and (replyRowSettles ? apartReply == replyId : not matchingInbox or not hasOpenRow(inbox, activeDraft.row))
+  derive replyIsDetached = not replyIsGoal and (replyRowSettles ? apartReply == replyId or draft.trim() != "" : not matchingInbox or not hasOpenRow(inbox, activeDraft.row))
   derive replyTabMatches = (nav.tab == "asks" and inbox.asks.map(r => r.id).includes(activeDraft.row)) or (nav.tab == "findings" and inbox.findings.map(r => r.id).includes(activeDraft.row))
   derive isReplyRowOpen = not replyRowSettles and ((nav.tab == "status" and statusOpenAsk == activeDraft.row) or (replyTabMatches and selected == activeDraft.row))
-  derive replyVisible = replyOpen and (replyIsDetached or (replyIsGoal and nav.tab == "status") or isReplyRowOpen)
+  derive replyVisible = replyOpen and ((replyIsDetached and (hasText(activeDraft) or apartReply == replyId)) or (replyIsGoal and nav.tab == "status") or isReplyRowOpen)
   derive replyIsClosed = matchingInbox and not replyIsGoal and (replyRowSettles or not hasOpenRow(inbox, activeDraft.row))
   derive replyNotice = draftError != "" ? draftError : replyWaiting ? (activeDraft.row == "goal" ? "Saving goal…" : "Waiting for the agent…") : connectionLabel == "Reconnecting…" ? "Reconnecting… Your reply is kept." : disconnected ? "Reconnect to send. Your reply is kept." : replyIsClosed ? "This has closed. Copy your words to use them elsewhere, or discard them." : not replyAvailable ? "This item changed. Your draft is kept." : heldReply != "" and heldReply == replyId ? heldReplyWhy : ""
-  derive isWritingToSettledRow = replyOpen and replyRowSettles and not replyIsDetached and draft.trim() != ""
+  derive isWritingToSettledRow = replyOpen and matchingInbox and replyIsDetached and apartReply != replyId and draft.trim() != ""
   task replyRowSettled when isWritingToSettledRow
     after(1, keepReplyOpen)
   action keepReplyOpen
@@ -137,7 +137,7 @@ members App
     isReplyAsked = true
     if not pending(savedReplies)
       refresh savedReplies
-  derive activeReplyWaiting = receiptWaiting and submittedDraft == replyId
+  derive activeReplyWaiting = (receiptWaiting or pending(sent)) and submittedDraft == replyId
   derive replyWaiting = activeReplyWaiting or queuedOnRow.length > 0
   derive isReplyArriving = submittedDraft == replyId and (receiptWaiting or hasConfirmedReceipt)
   derive isSubmittedText = (isReplyArriving and submittedRevision == activeDraft.revision and submittedText == activeDraft.text) or queuedOnRow.filter(q => q.revision == activeDraft.revision and q.text == activeDraft.text).length > 0
@@ -184,13 +184,13 @@ members App
   action sendReply
     foldError = ""
     heldReply = ""
-    if canSendReply and replyChanged
+    if not isPressOut and canSendReply and replyChanged
       heldReplyWhy = activeDraft.version == "" ? "Nothing was sent. Check that this is what you’re answering, then send again." : "This changed after you began your reply, so nothing was sent. Check it, then send again."
       heldReply = replyId
       let nextDrafts = drafts.map(d => d.id == replyId ? Draft(d, key=liveReplyKey, version=liveReplyVersion, title=liveReplyTitle) : d)
       drafts = nextDrafts
       send stored = saveDrafts(nextDrafts)
-    else if canSendReply
+    else if not isPressOut and canSendReply
       let sameReply = submittedSession == selectedSession and submittedRow == activeDraft.row and submittedText == draft and not hasConfirmedReceipt and not terminalReceipt(receipt.state)
       let previous = sameReply ? receiptId : ""
       receiptId = ""

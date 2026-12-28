@@ -1,5 +1,5 @@
 use ActionIcon from "./action-icon.contract"
-use buttonWeight, quietLabelInk, textPillInset from "./motion.contract"
+use buttonWeight, heldDim, quietLabelInk, textPillInset from "./motion.contract"
 
 component ButtonLabel
   props
@@ -19,6 +19,8 @@ component ActionPill
     emphasis: string
     compact: bool
     disabled: bool
+    // Takes no press for now, as while its row moves. It dims only when that lasts over a second.
+    held: bool
     dimmed: bool
     testId: string
     onPress: action
@@ -26,9 +28,9 @@ component ActionPill
   derive isQuiet = emphasis == "quiet"
   derive fgColor = isPrimary ? "ink.on-primary" : isQuiet ? quietLabelInk() : "ink.primary"
   derive restBg = isPrimary ? "ink.primary" : "transparent"
-  derive pressedBg = dimmed or disabled ? restBg : isPrimary ? "surface.primary-pressed" : isQuiet ? "surface.pressed" : "surface.key-pressed"
+  derive pressedBg = dimmed or disabled or held ? restBg : isPrimary ? "surface.primary-pressed" : isQuiet ? "surface.pressed" : "surface.key-pressed"
   view
-    button press=onPress disabled=disabled testId=testId appearance="none" border-width=(isQuiet or isPrimary ? 0 : 1) border-style="solid" border-color=(isPrimary or isQuiet ? "transparent" : "border.key") border-radius=(compact ? 14 : 18) background-color=restBg padding=(isQuiet ? `4px ${textPillInset(1)}px` : "3px 12px") min-height=(compact ? 28 : 36) box-sizing="border-box" opacity=(dimmed or disabled ? 0.4 : 1)
+    button press=onPress disabled=(disabled or held) testId=testId appearance="none" border-width=(isQuiet or isPrimary ? 0 : 1) border-style="solid" border-color=(isPrimary or isQuiet ? "transparent" : "border.key") border-radius=(compact ? 14 : 18) background-color=restBg padding=(isQuiet ? `4px ${textPillInset(1)}px` : "3px 12px") min-height=(compact ? 28 : 36) box-sizing="border-box" opacity=(dimmed or disabled or held ? 0.4 : 1) transition=heldDim(held and not dimmed and not disabled)
       :active
         background-color=pressedBg
       ButtonLabel(label=label, icon=icon, color=fgColor)

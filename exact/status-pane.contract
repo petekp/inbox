@@ -14,8 +14,11 @@ component StatusPane
     prefix: string
     reduced: bool
     onAction: action
+    holds: bool
     openAsk: string
-    panelAsks: string[]
+    opening: bool
+    waits: bool
+    replyArriving: bool
     optionsShown: string[]
     guarded: bool
     isListGliding: bool
@@ -31,7 +34,6 @@ component StatusPane
     tintedRows: string[]
     onChoose: action
     onLocal: action
-    replyOpen: bool
     replyRow: string
     sendLabel: string
     discardLabel: string
@@ -42,7 +44,7 @@ component StatusPane
     onDiscard: action
     onCancel: action
     onSend: action
-  derive readOnly = inbox.readOnly or not inbox.connected
+  derive readOnly = inbox.readOnly or not inbox.connected or isGoalSending
   derive isEmptyStatus = not inbox.statusHasGoal and inbox.statusLabel == "" and inbox.statusRows.length == 0 and inbox.statusDetail != ""
   view
     if isEmptyStatus
@@ -54,7 +56,7 @@ component StatusPane
         if inbox.statusHeadingActions.length > 0
           row gap=8 padding-top=4
             for a in inbox.statusHeadingActions key=a.action
-              ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or pending or (a.key != "" and readOnly)), dimmed=false, testId=`status-empty-${a.action}`, onPress=onAction(a))
+              ActionPill(label=a.label, icon="", emphasis=(a.emphasis != "" ? a.emphasis : "normal"), compact=compact, disabled=(a.disabled or (a.key != "" and readOnly)), held=pending, dimmed=false, testId=`status-empty-${a.action}`, onPress=onAction(a))
     else
       column gap=0 padding-top=2
         column padding="4px 16px 0 16px" gap=6
@@ -69,7 +71,7 @@ component StatusPane
                 for a, ai in inbox.statusHeadingActions key=a.action
                   if ai > 0
                     text "·" font-size=(compact ? 13 : 14) color="ink.faint"
-                  button press=onAction(a) disabled=(a.disabled or pending or (a.key != "" and readOnly)) appearance="none" border-width=0 background-color="transparent" padding=`2px ${textPillInset(1)}px` border-radius=5 box-sizing="border-box" opacity=(a.disabled or pending or (a.key != "" and readOnly) ? 0.4 : 1)
+                  button press=onAction(a) disabled=(a.disabled or pending or (a.key != "" and readOnly)) appearance="none" border-width=0 background-color="transparent" padding=`2px ${textPillInset(1)}px` border-radius=5 box-sizing="border-box" opacity=(a.disabled or (a.key != "" and readOnly) ? 0.4 : 1)
                     :hover
                       background-color="transparent"
                     :active
@@ -77,20 +79,20 @@ component StatusPane
                     text a.label color=quietLabelInk() font-weight=buttonWeight() font-size=(compact ? 13 : 14)
           column padding-left=(inbox.statusMark != "" ? 24 : 0) gap=4
             if isGoalSending
-              row gap=6 align-items="center" animation=rowEntry(reduced, true)
+              row gap=6 align-items="center" animation=rowEntry(reduced, true, false)
                 MarkGlyph(mark="●", color="ink.muted", running=true, reduced=reduced, size=8)
                 text "Saving goal…" color="ink.muted"
             if inbox.statusError != ""
-              text inbox.statusError color="tone.needsYou" -exact-layout-transition=rowLayout(reduced)
-            text inbox.statusTitle font-size=15 line-height="24px" font-weight=(inbox.statusHasGoal ? 600 : 400) color=(inbox.statusHasGoal ? "ink.primary" : "ink.muted") -exact-layout-transition=rowLayout(reduced)
+              text inbox.statusError color="tone.needsYou" -exact-layout-transition=rowLayout(reduced, holds)
+            text inbox.statusTitle font-size=15 line-height="24px" font-weight=(inbox.statusHasGoal ? 600 : 400) color=(inbox.statusHasGoal ? "ink.primary" : "ink.muted") -exact-layout-transition=rowLayout(reduced, holds)
             if inbox.statusSegments.length > 0 and isBarShown
-              column animation=rowEntry(reduced, isBarArriving) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced)
+              column animation=rowEntry(reduced, isBarArriving, false) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
                 GoalBarView(segments=inbox.statusSegments, label=inbox.statusBarLabel, reduced=reduced)
             for n in inbox.statusNotes key=n.kind
-              text n.text color="ink.faint" -exact-layout-transition=rowLayout(reduced)
+              text n.text color="ink.faint" -exact-layout-transition=rowLayout(reduced, holds)
             if inbox.statusDetail != ""
-              text inbox.statusDetail color="ink.muted" -exact-layout-transition=rowLayout(reduced)
-            StatusSummary(summary=inbox.statusSummary, stop=inbox.statusStop, since=inbox.statusSince, isContinueOut=isContinueOut, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, onChoose=onChoose)
-        column gap=0 -exact-layout-transition=rowLayout(reduced)
+              text inbox.statusDetail color="ink.muted" -exact-layout-transition=rowLayout(reduced, holds)
+            StatusSummary(summary=inbox.statusSummary, stop=inbox.statusStop, since=inbox.statusSince, isContinueOut=isContinueOut, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, holds=holds, onAction=onAction, onChoose=onChoose)
+        column gap=0 -exact-layout-transition=rowLayout(reduced, holds)
           for s in inbox.statusRows key=s.id
-            StatusRowView(s=s, tinted=tintedRows.includes(s.id), prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, asks=(s.ask == "" ? [] : inbox.asks.filter(r => r.id == s.ask)), open=(s.ask != "" and s.ask == openAsk), hasPanel=(s.ask != "" and panelAsks.includes(s.ask)), optionsShown=optionsShown, guarded=guarded, isListGliding=isListGliding, session=session, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyOpen=replyOpen, replyRow=replyRow, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+            StatusRowView(s=s, tinted=tintedRows.includes(s.id), prefix=prefix, compact=compact, pending=pending, readOnly=readOnly, reduced=reduced, onAction=onAction, asks=(s.ask == "" ? [] : inbox.asks.filter(r => r.id == s.ask)), open=(s.ask != "" and s.ask == openAsk), holds=holds, opening=opening, waits=waits, optionsShown=optionsShown, guarded=guarded, isListGliding=isListGliding, session=session, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyRow=replyRow, replyArriving=replyArriving, sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=replyMessage, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)

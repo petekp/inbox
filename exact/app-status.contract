@@ -15,19 +15,12 @@ members App
   derive statusOpenAsk = statusSelected == statusClosedAsk ? "" : statusSelected
   state statusGuardedAsk = ""
   state statusGuardUntil = 0
-  state statusLeavingAsk = ""
-  derive statusPanelAsks = [statusOpenAsk, statusGuardedAsk, statusLeavingAsk]
-  task dropStatusPanel when statusLeavingAsk != "" key=statusLeavingAsk
-    after(1000, dropStatusPanel)
-  action dropStatusPanel
-    statusLeavingAsk = ""
   derive statusGuarded = statusOpenAsk != statusGuardedAsk or statusGuardUntil > 0
   task guardStatusAsk when statusOpenAsk != statusGuardedAsk key=statusOpenAsk
     after(1, guardStatusAsk)
   task releaseStatusGuard when statusGuardUntil > 0 key=`${statusGuardUntil}`
     every(200, releaseStatusGuard)
   action guardStatusAsk
-    statusLeavingAsk = statusGuardedAsk
     statusGuardedAsk = statusOpenAsk
     statusGuardUntil = statusOpenAsk == "" ? 0 : time.epochAtZero + performanceNow() + keyMap.pressGuardMs
   action releaseStatusGuard
