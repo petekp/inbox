@@ -18,6 +18,8 @@ const startOf = (n: number, bar: GoalBar, room: number): number => Math.round((n
 const restColorOf = (s: GoalSegment | undefined, t: Theme) =>
   s?.tone && s.state !== 'done' ? colorOf(t, s.tone) : faintOf(t)
 
+type BarPlace = { name: string; room: number }
+
 /**
  * One slot of the bar. Each part lies over the one before it, and all are drawn in every state, so each fades or grows
  * from where it was. A finished segment keeps the line of one under way beneath its fill, which grows over it. Its green
@@ -27,8 +29,6 @@ const restColorOf = (s: GoalSegment | undefined, t: Theme) =>
  * width then draws each part in its place at once, and no segment lies over the next. A goal that is met or opens again
  * keeps the names, so its segments spring to their new places as the goal's lines slide.
  */
-type BarPlace = { name: string; room: number }
-
 function slotEl(
   s: GoalSegment | undefined,
   n: number,

@@ -3,7 +3,7 @@ import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { MIN_TEXT_COLUMN_PT, NAME_TO_TEXT_PT, SPACE_UNIT } from '../../core/view/layout'
 import { RUNNING_PULSE_MS } from '../../core/view/timing'
-import { foldChevronEl, pageArrowEl } from './paint-chevron'
+import { PAGE_ARROW_W, foldChevronEl, pageArrowEl } from './paint-chevron'
 import { padOf } from './paint-gaps'
 import { smallGoalBarEl } from './paint-goal-bar'
 import { nestedEl } from './paint-parts'
@@ -89,7 +89,7 @@ export function goalEl(b: GoalBlock, p: Paint, isInert: boolean): Element {
     .min_w(0)
     .flex_wrap()
     .items_start()
-    .gap_x(CONTROL_GAP)
+    .when(b.origin !== null, e => e.gap_x(CONTROL_GAP))
     .child(partEl('name', div().min_w(0).max_w_full().whitespace_normal().text_color(supportingOf(t)).child(b.text)))
     .child(
       partEl(
@@ -165,7 +165,7 @@ export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
     .child(partEl('mark', dotEl(b.isWorking, t)))
     .child(words)
     .when(opens !== null, e => e.child(pageArrowEl(faintOf(t)).ml(INSET)))
-    .when(toggle !== null, e => e.child(foldChevronEl(t, { isOpen: b.isUnfolded, isLive: false })))
+    .when(toggle !== null, e => e.child(foldChevronEl(t, { isOpen: b.isUnfolded, isLive: false }).mr(-PAGE_ARROW_W)))
   const press = (cx: Parameters<Paint['open']>[1], isAll: boolean) => {
     if (toggle) p.press(toggle, cx, isAll)
     else if (opens) p.open(opens, cx, b.id)

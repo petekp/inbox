@@ -170,7 +170,7 @@ function ageFitOf(r: RowBlock, shown: RowBlock, p: Paint): 'beside' | 'under' | 
 /** `el` fading with the row's form when its age or source changes (`isAgeSwapped`). */
 const ageSwappedEl = (swap: SwapMotion | null, el: Element): Element => (swap?.isAgeSwapped ? swapFadeEl(swap, el) : el)
 
-/** The source of a row in a card, muted, on the line under its title, cut in its middle. */
+/** The source of a row in a card, muted, on the line under its title. */
 function sourceEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint): Element[] {
   const { source, opens } = shown
   if (source === undefined) return []
@@ -180,7 +180,6 @@ function sourceEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Pai
     .flex_shrink_1()
     .min_w(0)
     .truncate()
-    .text_ellipsis_middle()
     .text_color(p.t.muted)
     .when(opensSession, e =>
       ownPressEl(e, p)
