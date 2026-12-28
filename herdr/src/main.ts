@@ -45,7 +45,7 @@ import { hasOwnRow, listOf, pressOwnButton, typingListOf, type DrawnOn } from '.
 import { paintEnvOf } from './paint-env'
 import { workOutPage, type DrawnKeys } from './paint-scope'
 import type { TypedKey } from './paint-screen'
-import { PaneSteps, type PageWork } from './paint-steps'
+import { PaneSteps } from './paint-steps'
 import { ScopeController } from './scope-controller'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
@@ -56,6 +56,7 @@ import { isPaneShown, isTabInFront, ownPaneId } from './status-look'
 import { checkingOf, startBackground } from './background'
 import { startLinkReport } from './link-report'
 import { startPanelRequests } from './panel-requests'
+import type { PageWork } from './paint-page'
 import { UsedTabs } from './used-tabs'
 import { labelOwnPanel } from './own-panel-label'
 import { OwnTab } from './own-tab'
@@ -251,7 +252,7 @@ export default class Inbox extends View implements PagePane {
         fieldCx.notify()
       })
     }
-    if (pages.isInboxShown && !left.isInboxShown) hearInSight(pages.page, cx)
+    if (pages.isInboxShown && !left.isInboxShown) hearInSight(this, pages.page, cx)
     this.turnedTo = pages
     this.keyMoves.turned(cx)
     if (!isLatest) return

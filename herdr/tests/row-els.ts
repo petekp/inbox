@@ -1,5 +1,5 @@
 import './gpui-stand-in'
-import type { PageRow } from '../src/paint-steps'
+import type { PageRow } from '../src/paint-page'
 import { whole } from './whole-work'
 
 const { spacedRows } = await import('../src/paint-space')

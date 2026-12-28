@@ -9,7 +9,7 @@ import { LIST_PLACES, SessionPlaces, type ListPlace } from './list-places'
 import type { DrawMemory } from './draw-memory'
 import type { PaneContext } from './paint-context'
 import { scrollFadeEl } from './paint-chrome'
-import type { PageRow } from './paint-steps'
+import type { PageRow } from './paint-page'
 import { EDGE, END_SPACE } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { ReadGate } from './reads'
@@ -142,7 +142,7 @@ export class ListScroll {
       this.handles.get(over)?.scroll_to_item(0)
       this.startingOver.delete(over)
     }
-    this.land(place, list, place === this.shown ? null : revealed)
+    this.landAt(place, list, place === this.shown ? null : revealed)
     this.follow(place, list)
     this.watch(cx, place)
   }
@@ -157,6 +157,7 @@ export class ListScroll {
   stopFollowing(): void {
     this.shownSteps = this.rowSteps
     this.followed = null
+    this.landing = null
     this.scrolled()
   }
 
@@ -208,13 +209,20 @@ export class ListScroll {
    * for the child after the last one to show, and the next draw asks for the child before the block. The two outer
    * children take the edge fades.
    */
-  private land(place: ListPlace, { blocks, rows }: DrawnList, opened: string | null): void {
+  private landAt(place: ListPlace, { blocks, rows }: Pick<DrawnList, 'blocks' | 'rows'>, opened: string | null): void {
     const id = opened ?? (this.landing?.place === place ? this.landing.id : null)
     const at = id === null ? -1 : blocks.findIndex(b => b.id === id)
     const target = opened === null ? id : blocks[lastUnder(blocks, at)]?.id
     const child = at < 0 ? null : childOf(rows, row => row.blockId === target)
     if (child !== null) this.handles.get(place)?.scroll_to_item(opened === null ? child - 1 : child + 1)
     this.landing = opened !== null && at >= 0 ? { place, id: opened } : null
+  }
+
+  /** Asks for the top of the block whose end the draw before asked for, as the same page draws again. */
+  land(cx: ReadClock, place: ListPlace, list: Pick<DrawnList, 'blocks' | 'rows'>): void {
+    if (this.landing?.place !== place) return
+    this.landAt(place, list, null)
+    this.watch(cx, place)
   }
 
   /** The place of `tab` of the session `homeKey` names. */

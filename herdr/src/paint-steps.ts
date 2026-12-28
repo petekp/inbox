@@ -1,69 +1,11 @@
 import { div } from 'gpui-kit'
 import type { Context, Element, Entity, ViewClass } from 'gpui-kit'
-import type { DrawMemory } from './draw-memory'
 import { paneContext, rowContext, type PaneContext } from './paint-context'
 import { RowEnds } from './paint-row-ends'
 import { RowView } from './paint-row-view'
-import type { LeavingPage } from './paint-slide'
-import type { PaneSight } from './pane-sight'
 import { LOOK_TICK_MS } from './status-look'
+import type { Page, PageRow, PageWork, PaneWork } from './paint-page'
 import { StepTries, waitAfter } from './step-tries'
-
-/**
- * A row of a page: the key its view is kept by, what draws it, the block whose content it shows, if any, and when the
- * time of a button on it ends.
- */
-export type PageRow = { key: string; draw: () => Element; blockId?: string; endsAt?: number }
-
-/** A page a step worked out, for draws to show. */
-export type Page = {
-  rows: PageRow[]
-  /** What presses, keys, size reports and the next step read of the page on screen. */
-  memory: DrawMemory
-  /** Whether it leaves out rows that a longer step would draw. */
-  isShort: boolean
-  /**
-   * The same page with the rows in view by now, at the sizes they reported, which takes a fraction of the work. Null
-   * while anything moves, and when a size came that the whole page takes in.
-   */
-  pickedAgain(): PageWork | null
-  /** The pane around its rows. */
-  screen(rows: Entity[]): Element
-  /** The page as it slides out. */
-  leaving: LeavingPage
-  /** Ends its slide, so none plays as a hidden pane comes back. */
-  rest(): void
-  /** Runs as the first draw of the page ends, and again when Herdr cut off that draw. Presses act on the page from then. */
-  shown(cx: Context): void
-  /** Runs once Herdr has drawn all its rows too. Gives when to work out the next page, or null. */
-  drew(cx: PaneContext): number | null
-  /** When to pick rows again so more of the list is measured, or null. */
-  picksAgainAt(): number | null
-}
-
-/** A page in the making. Each `yield` is a place where Herdr may take a key or a click before the rest. */
-export type PageWork<T = Page> = Generator<void, T>
-
-/** What the pane works out its pages with. */
-type PaneWork = {
-  /** Runs one part of what the next page needs, in a call of its own. Gives whether there was one. */
-  prepare(cx: PaneContext): boolean
-  /** With `isShort`, the page has no moves and only the rows in view, and shows the sessions the last try began with. */
-  workOut(cx: PaneContext, isShort: boolean): PageWork
-  /** What Herdr tells the pane only by drawing it. */
-  facts(): string
-  /** Whether the pane knows the tab it is in. A page worked out before could show another session's inbox. */
-  isPlaced(): boolean
-  /** The terminal the person is in, as Herdr tells it. */
-  focused(): string | null
-  /** Whether `herdr-app check` draws the pane. It ends before a timer fires, and fails a mod that set one. */
-  isChecking(): boolean
-  sight: PaneSight
-  /** Runs before a page is worked out for a hidden pane. */
-  hide(): void
-  /** Runs as the pane comes back into sight, before its next page is worked out. */
-  cameBack(cx: PaneContext): void
-}
 
 type PaneTask = (cx: PaneContext) => void
 
@@ -123,6 +65,10 @@ export class PaneSteps {
   private isAsked = true
   /** Whether more than the list's scroll and its rows' sizes asked for the next page. */
   private isAnew = true
+  /** Whether the next page shows what the person did, or what came of it, so it does not wait for a slide to end. */
+  private isForPerson = false
+  /** Whether the last step was for the person and its page is not worked out to its end, as when a change dropped it. */
+  private isStepForPerson = false
   /** Whether the timer set last is for rows picked again. */
   private isTimerForRows = false
   private nextStep: NextStep | null = null
@@ -203,8 +149,30 @@ export class PaneSteps {
     return paneContext(
       cx,
       () => this.askForInput(),
-      () => this.askFromPane(),
+      () => this.askForPerson(),
     )
+  }
+
+  /** `cx` for what follows from what the person did, as the answer to a press. */
+  personContextOf(cx: Context | PaneContext): PaneContext {
+    return paneContext(cx, () => this.askForPerson())
+  }
+
+  /** A read found how a press went, so the page that shows it is for the person. */
+  heardOfPress(): void {
+    this.isForPerson = true
+  }
+
+  /** Runs a change nobody waits for, whoever's `cx` it has, so the page that shows it can wait for a slide to end. */
+  withNobodyWaiting(change: () => void): void {
+    const { isForPerson } = this
+    change()
+    this.isForPerson = isForPerson
+  }
+
+  private askForPerson(): void {
+    this.isForPerson = true
+    this.askFromPane()
   }
 
   /**
@@ -263,8 +231,9 @@ export class PaneSteps {
   }
 
   /** Runs what rows handed over. A timer of the pane's calls it too, since a hidden pane draws nothing. */
-  startHanded(cx: PaneContext): void {
-    for (let left = this.handed.length; left > 0; left -= 1) this.handed.shift()?.(cx)
+  startHanded(cx: Context | PaneContext): void {
+    const own = this.personContextOf(cx)
+    for (let left = this.handed.length; left > 0; left -= 1) this.handed.shift()?.(own)
   }
 
   /** Lets go of `held` once Herdr has drawn every row without it. Until then the rows on screen may show it. */
@@ -275,6 +244,8 @@ export class PaneSteps {
   /** Asks for no more steps, once the pane closes. */
   close(): void {
     this.tries.close()
+    this.nextStep?.timer.cancel()
+    this.nextStep = null
   }
 
   private wakePane(): void {
@@ -303,14 +274,14 @@ export class PaneSteps {
       if (latest.isAllNew) latest.leaving = [...this.going]
       undrawn.delete(PANE)
       this.stuck.delete(PANE)
-    }
+    } else page.drawnAgain(cx)
 
     return screen
   }
 
   /** Sets the calls that follow this draw. */
   private setCalls(cx: Context): void {
-    if (this.handed.length > 0) cx.timer.after(0, own => this.startHanded(this.contextOf(own)))
+    if (this.handed.length > 0) cx.timer.after(0, own => this.startHanded(own))
     if (this.isUndrawn) cx.timer.after(0, own => this.drew(own))
     else if (this.facts() !== this.factsOfStep) this.askAnew()
     this.hearFocus()
@@ -320,7 +291,10 @@ export class PaneSteps {
   /** The person going to another terminal starts the waits over, as their input in the pane does. */
   private hearFocus(): void {
     const focused = this.work.focused()
-    if (focused !== this.wasFocused) this.tries.heard()
+    if (focused !== this.wasFocused) {
+      this.tries.heard()
+      this.isForPerson = true
+    }
     this.wasFocused = focused
   }
 
@@ -335,6 +309,7 @@ export class PaneSteps {
 
   private askForInput(): void {
     this.work.sight.used(Date.now())
+    this.isForPerson = true
     this.askAnew()
     this.tries.heard()
   }
@@ -409,6 +384,11 @@ export class PaneSteps {
     const isWaitingForDraw = this.isUndrawn && !this.work.sight.isOut
     if (!this.isAsked || isWaitingForDraw || !this.work.isPlaced()) return
     if (this.tries.msUntilNext() > 0) return this.setStep(cx)
+    const heldUntil = this.heldUntil()
+    if (heldUntil !== null) {
+      const inView = this.page?.pickedAgain() ?? null
+      return inView === null ? this.stepIn(heldUntil - Date.now(), cx) : this.goOn(inView, cx, startedAt)
+    }
     const pickedAgain = this.pickedAgain()
     if (pickedAgain !== null) {
       this.isAsked = false
@@ -420,6 +400,15 @@ export class PaneSteps {
     this.stepIn(0, cx)
   }
 
+  /** When the slide on screen ends, if the next page can wait for it, or null. */
+  private heldUntil(): number | null {
+    return this.isPersonWaiting ? null : (this.page?.heldUntil() ?? null)
+  }
+
+  private get isPersonWaiting(): boolean {
+    return this.isForPerson || this.isStepForPerson || this.moves.made !== this.moves.inStep
+  }
+
   /** The page on screen as its scroll and its rows' sizes change it, or null when the next page needs all its work. */
   private pickedAgain(): PageWork | null {
     const isWhole = this.isAnew || this.tries.isShort() || this.facts() !== this.factsOfStep
@@ -429,6 +418,8 @@ export class PaneSteps {
   private step(cx: Context, startedAt: number): void {
     this.isAsked = false
     this.isAnew = false
+    this.isStepForPerson = this.isPersonWaiting
+    this.isForPerson = false
     this.factsOfStep = this.facts()
     this.moves.inStep = this.moves.made
     this.goOn(this.work.workOut(this.contextOf(cx), this.tries.isShort()), cx, startedAt)
@@ -456,6 +447,7 @@ export class PaneSteps {
 
   private show(page: Page, cx: Context): void {
     this.dropped = 0
+    this.isStepForPerson = false
     const draws = new Map(page.rows.map(row => [row.key, row.draw]))
     const changed = [...draws].flatMap(([key, draw]) => (this.isDrawnBy(key, draw) ? [] : [key]))
     for (const key of changed) {

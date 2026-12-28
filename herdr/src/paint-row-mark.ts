@@ -1,6 +1,6 @@
 import { div } from 'gpui-kit'
 import type { ListItem } from './near-view'
-import type { PageRow } from './paint-steps'
+import type { PageRow } from './paint-page'
 import { EDGE, END_SPACE } from './paint-theme'
 
 const MARK = 'selected row mark'
