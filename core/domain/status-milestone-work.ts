@@ -13,11 +13,11 @@ export function forgetSeenWas(m: Milestone, lastLookAt: number | null): void {
 }
 
 /**
- * Milestone `m` kept open at `now` although its work finished. After a new choice, a STEP line an earlier answer wrote
- * counts as out of date, so the next call says who acts.
+ * Milestone `m` kept open at `now` although its work finished. A STEP line an earlier answer wrote is then out of date,
+ * so the next call closes the milestone or says what is left.
  */
-function keptOpen(m: Milestone, now: number, hasChoice: boolean): Milestone {
-  return { ...m, status: 'queued', keptOpenAt: now, changedAt: hasChoice ? now : m.changedAt }
+function keptOpen(m: Milestone, now: number): Milestone {
+  return { ...m, status: 'queued', keptOpenAt: now, changedAt: now }
 }
 
 /**
@@ -32,7 +32,7 @@ function keptOpen(m: Milestone, now: number, hasChoice: boolean): Milestone {
  *
  * Finished work leaves two kinds of milestone open, and only a DONE line for one closes it. In an answer that writes a
  * choice the agent made alone, as `hasChoice` says, the work may lack the part that choice left out. And a milestone
- * whose last STEP line starts with the person waits on them.
+ * whose last STEP line starts with the person may still wait on them.
  */
 export function withWorkDoneMilestones(o: SessionStatus, now: number, hasChoice: boolean): SessionStatus {
   let isChanged = false
@@ -52,7 +52,7 @@ export function withWorkDoneMilestones(o: SessionStatus, now: number, hasChoice:
     if (!isWorkDone) return m
     isChanged = true
     const isPersonNext = m.step?.who[0] === 'person'
-    if (hasChoice || isPersonNext) return keptOpen(m, now, hasChoice)
+    if (hasChoice || isPersonNext) return keptOpen(m, now)
     return { ...m, status: 'done' as const, text: '', closedAt: now, changedAt: now, was: null }
   })
 

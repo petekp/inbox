@@ -45,10 +45,23 @@ test('a milestone whose last step is the person’s stays open when its work fin
   const finished = after(asked, 'DONE: s1 | on the page', 300)
   const handedOver = after(finished, `STEP: ${id} | agent | Add editing | Agent adds editing`, 400)
 
-  expect(milestoneIn(finished, id)).toMatchObject({ status: 'queued', step: { who: ['person'], at: 200 } })
-  expect(stepBlocks(finished).join('\n')).toContain('Accept read-only')
+  expect(milestoneIn(finished, id)?.status).toBe('queued')
+  expect(stepBlocks(finished).join('\n')).toContain(`${id} | ?`)
   expect(milestoneIn(handedOver, id)?.status).toBe('queued')
   for (const o of [finished, handedOver]) expect(o.goal?.metAt).toBeNull()
+})
+
+test('a step the person starts and the agent ends is out of date once its work finishes, so the next answer closes the milestone', () => {
+  const { running, id } = listGoal()
+  const picking = after(
+    running,
+    `STEP: ${id} | person, then agent | Pick a logo | You pick one, the agent draws it`,
+    200,
+  )
+  const drawn = after(picking, 'DONE: s1 | drawn', 300)
+
+  expect(stepBlocks(drawn).join('\n')).toContain(`${id} | ?`)
+  expect(after(drawn, `DONE: ${id} | logo on the list`, 400).goal?.metAt).toBe(400)
 })
 
 test('a choice written again in the same words still keeps the milestone open', () => {
