@@ -308,6 +308,12 @@ function pageKey(screen: PanelScreen, ui: PanelUi, key: string): KeyPlan | null 
       patch: { focus: null, pageReveal: row.id },
     }
 
+  if (press.action === 'pr-ask-review')
+    return {
+      events: [select(row.id), { type: 'press', press, by: 'key' }],
+      patch: { focus: null, pageReveal: row.id },
+    }
+
   // The goal's buttons change with the press, so the goal's place keeps the selection: Undo after Remove.
   const isGoalPress = press.action === 'remove-goal' || press.action === 'restore-goal'
   if (!isGoalPress) return null

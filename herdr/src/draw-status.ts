@@ -34,6 +34,7 @@ function doesOf(k: StatusKey): Does {
   if (p.action === 'type-goal') return { is: 'type', rowId: GOAL_KEYS_ID, text: p.text, hint: GOAL_FIELD.placeholder }
   if (p.action === 'type-choice') return { is: 'type', rowId: p.id, text: '', hint: CHOICE_FIELD.placeholder }
   if (p.action === 'undo') return { is: 'press', press: { action: 'undo', id: p.id }, effects: [], kind: k.kind }
+  if (p.action === 'pr-ask-review') return { is: 'press', press: p, effects: [], kind: k.kind }
 
   return { is: 'press', press: { action: p.action, id: GOAL_KEYS_ID }, effects: [], kind: k.kind }
 }

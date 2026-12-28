@@ -48,6 +48,8 @@ function statusKey({ press, label, emphasis, kind, isOut }: StatusKey): Key {
       ...(isOut ? { isOut } : {}),
       run: by => pressRow({ action: 'undo', id: press.id }, by, { pending: null, kind }),
     }
+  if (press.action === 'pr-ask-review')
+    return { label, emphasis, run: by => pressRow(press, by, { pending: null, kind }) }
   if (press.action !== 'remove-goal' && press.action !== 'restore-goal')
     throw new Error(`The Status page draws no button for ${press.action}`)
 

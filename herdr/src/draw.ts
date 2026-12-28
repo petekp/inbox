@@ -26,6 +26,7 @@ import { emptyTab, readingSessionsText, type NextTab } from '../../core/view/emp
 import { feedbackTone, rowAgeAt, rowFeedbackText } from '../../core/view/feedback'
 import { earlierLineText } from '../../core/domain/earlier-answers'
 import { coordinatorSteps } from '../../core/view/session-view'
+import { withoutReviewAsks } from '../../core/view/steps-rows'
 import type { SessionView } from '../../core/view/session-view'
 import { shownGroups } from '../../core/view/shown-groups'
 import { shownTabs, tabBadge } from '../../core/view/tabs'
@@ -83,6 +84,8 @@ export type LookScreen = {
   canContinue: boolean
   /** Whether the session's host takes a reply to a choice the agent made alone. */
   canChangeChoices: boolean
+  /** Whether the session's host takes Ask again on a PR that waits for a review. */
+  canAskReview: boolean
   /** The banner under the tabs while the session is not signed in, or null. */
   signIn: BannerView | null
   /** Why Codex does not run the inbox's hooks, from the published file, or null when it runs them or did not say. */
@@ -339,9 +342,16 @@ function withTeamSteps({ view, session, now, under }: LookScreen, heldRows: read
   return { ...view, steps: coordinatorSteps(view, session, now, team, heldRows) }
 }
 
+/** The view the Status tab draws, with only the presses its host takes on a PR line. */
+function statusViewOf(screen: LookScreen, heldRows: readonly string[]): SessionView {
+  const view = withTeamSteps(screen, heldRows)
+
+  return screen.canAskReview ? view : { ...view, steps: withoutReviewAsks(view.steps) }
+}
+
 function tabListBlocks(screen: LookScreen, ui: LookUi): Block[] {
   if (ui.tab === 'overview') {
-    const shown = withTeamSteps(screen, ui.heldRows)
+    const shown = statusViewOf(screen, ui.heldRows)
     const goalField =
       ui.typing === GOAL_KEYS_ID ? fieldOf(GOAL_KEYS_ID, false, goalSubmitLabel(screen.view.statusPage)) : null
     const choiceField = ui.typing !== null && isChoiceId(ui.typing) ? fieldOf(ui.typing, false) : null

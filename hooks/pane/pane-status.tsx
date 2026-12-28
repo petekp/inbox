@@ -78,27 +78,32 @@ export function paneStatus(
     const next = action === 'remove-goal' ? 'restore-goal' : 'type-goal'
     await selectStatusRow(GOAL_KEYS_ID, `${next}-${GOAL_KEYS_ID}`)
   }
-  const runKey = (press: StatusTarget['keys'][number]['press'], via: UiPressArgument) => {
+  const runKey = ({ press, kind }: StatusTarget['keys'][number], via: UiPressArgument) => {
     if (press.action === 'show-row') return showRow(press.tab, press.id)
     if (press.action === 'type-goal') return startTyping(GOAL_KEYS_ID, press.text)
     if (press.action === 'type-choice') return startTyping(press.id)
     if (press.action === 'undo') return runPress({ action: 'undo', id: press.id }, via)
     if (press.action === 'toggle-fold') return toggleFold(press.foldId)
     if (press.action === 'resume') return resume()
+    if (press.action === 'pr-ask-review') return runPress(press, via, kind)
     return pressGoal(press.action, via)
   }
   const isTypingHere = typing !== null && isStatusField(typing)
   /** A target's buttons from its plan. Only the selected target's keys press it, so only that one names its keys. */
   const statusKeys = (t: StatusTarget): KeyAction[] =>
-    t.keys.map(({ press, label, kind, hotkey, emphasis, isOut = false }) => ({
-      key: `${press.action}-${t.id}`,
-      label,
-      kind,
-      emphasis,
-      isOut,
-      ...(t.id === statusKeyRow?.id && !isTypingHere ? { hotkey } : {}),
-      onPress: via => runKey(press, via),
-    }))
+    t.keys.map(statusKey => {
+      const { press, label, kind, hotkey, emphasis, isOut = false } = statusKey
+
+      return {
+        key: `${press.action}-${t.id}`,
+        label,
+        kind,
+        emphasis,
+        isOut,
+        ...(t.id === statusKeyRow?.id && !isTypingHere ? { hotkey } : {}),
+        onPress: via => runKey(statusKey, via),
+      }
+    })
   const keyFns = { keysRow, statusKeys, isUnfolded, toggleFold }
   const blocks = paneStatusBlocks(ctx)
   const statusField = paneStatusField(ctx, handlers, blocks.paragraph)

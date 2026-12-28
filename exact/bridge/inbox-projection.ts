@@ -23,6 +23,7 @@ import type { SignInHost } from '../../core/view/banners'
 import type { Holds } from '../../core/view/timing'
 import type { Session } from '../../types'
 import { choiceKeys } from './choice-keys'
+import { reviewAsks } from './review-ask-keys'
 import { resumePress } from './resume-press'
 import { projectStatus } from './status-view'
 import { sessionRowsVersion } from './render-version'
@@ -135,6 +136,7 @@ export async function projectInbox(
     { state, published: source.published, binding, actions: sessionActions, versions, allowed },
     view.steps.stop?.isContinueSent === true,
   )
+  const asks = reviewAsks(view.steps, { binding, actions: sessionActions, prVersion, versions, allowed })
   const statusEmpty = emptyTab(view, { tab: 'overview', isGoalFieldOpen: false })
   return {
     view,
@@ -208,13 +210,17 @@ export async function projectInbox(
       asksEmptyHint: asksEmpty?.hint ?? '',
       findsEmptyTitle: findsEmpty?.title ?? '',
       findsEmptyHint: findsEmpty?.hint ?? '',
-      ...projectStatus(view, {
-        folds: preferences.folds,
-        command: { binding, version: versions.get('goal') ?? '', allowed, actions: remoteActions },
-        resume,
-        choices: choiceKeys(decided, { binding, actions: sessionActions, versions, allowed }),
-        empty: statusEmpty,
-      }),
+      ...projectStatus(
+        { statusPage: view.statusPage, steps: asks.page },
+        {
+          folds: preferences.folds,
+          command: { binding, version: versions.get('goal') ?? '', allowed, actions: remoteActions },
+          resume,
+          choices: choiceKeys(decided, { binding, actions: sessionActions, versions, allowed }),
+          asks: asks.keys,
+          empty: statusEmpty,
+        },
+      ),
       questionCount: waitingCount(view.needsYou.questions),
       taskCount: waitingCount(view.needsYou.tasks),
     },

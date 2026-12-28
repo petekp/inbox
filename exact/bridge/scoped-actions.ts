@@ -46,6 +46,7 @@ export function makeStatusLine(id: string, title: string, values: Partial<Status
     level: 'plain',
     depth: 0,
     stall: '',
+    stallColor: '',
     merged: '',
     branch: '',
     running: false,
