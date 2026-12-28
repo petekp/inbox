@@ -6,6 +6,144 @@ import { homedir as homedir2 } from "node:os";
 import { dirname as dirname3, join as join15 } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// ../core/domain/text.ts
+var NL = "\n";
+var FENCE = /```[^\n]*\n([\s\S]*?)```/g;
+function codeBlocks(reply) {
+  return [...reply.matchAll(FENCE)].map((m) => (m[1] ?? "").replace(/\n$/, ""));
+}
+function numberBlocks(reply) {
+  let n = 0;
+  return reply.replace(FENCE, (block) => `[block ${n += 1}]${NL}${block}`);
+}
+function dash(value) {
+  const v = (value ?? "").trim();
+  return v === "" || v === "-" ? null : v;
+}
+var TERMINAL_CONTROL = new RegExp(
+  [
+    String.raw`(?:\x1b[\]PX^_]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x90\x98\x9c-\x9f]*(?:\x07|\x1b\\|\x9c)`,
+    String.raw`(?:\x1b\[|\x9b)[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]`,
+    String.raw`\x1b[\x20-\x2f]*[\x30-\x7e]`,
+    String.raw`[\x00-\x08\x0b-\x1f\x7f-\x9f]`
+  ].join("|"),
+  "g"
+);
+var HAS_CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
+function drawableText(text3) {
+  return HAS_CONTROL.test(text3) ? text3.replace(TERMINAL_CONTROL, "") : text3;
+}
+function isPlainObject(value) {
+  if (typeof value !== "object" || value === null) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+function withDrawableText(value, isKept) {
+  if (typeof value === "string") return drawableText(value);
+  if (Array.isArray(value)) {
+    let drawn2 = null;
+    for (let i = 0; i < value.length; i++) {
+      const item = value[i];
+      const next = withDrawableText(item, isKept);
+      if (next !== item) (drawn2 ??= value.slice())[i] = next;
+    }
+    return drawn2 ?? value;
+  }
+  if (!isPlainObject(value)) return value;
+  let drawn = null;
+  for (const key of Object.keys(value)) {
+    if (isKept(key)) continue;
+    const item = value[key];
+    const next = withDrawableText(item, isKept);
+    if (next !== item) (drawn ??= { ...value })[key] = next;
+  }
+  return drawn ?? value;
+}
+function sliceHead(text3, max) {
+  if (max <= 0) return "";
+  let end = Math.min(text3.length, max);
+  if (end < text3.length) {
+    const code = text3.charCodeAt(end - 1);
+    if (code >= 55296 && code <= 56319) end -= 1;
+  }
+  return text3.slice(0, end);
+}
+function sliceTail(text3, count) {
+  if (count <= 0) return "";
+  let start = Math.max(0, text3.length - count);
+  if (start > 0) {
+    const code = text3.charCodeAt(start);
+    if (code >= 56320 && code <= 57343) start += 1;
+  }
+  return text3.slice(start);
+}
+function clip(text3, max) {
+  return text3.length <= max ? text3 : sliceHead(text3, max) + " \u2026[cut]";
+}
+function clipLabel(text3, max) {
+  return text3.length > max ? `${sliceHead(text3, max - 1)}\u2026` : text3;
+}
+function cutForEllipsis(line, fits2) {
+  const parts = graphemesOf(line);
+  while (parts.length > 0 && !fits2(`${parts.join("")}\u2026`)) parts.pop();
+  return parts.join("").replace(/[\s.,;:]+$/, "");
+}
+function wordCuts(line) {
+  const words3 = line.split(" ");
+  const cuts = words3.map(
+    (_, n) => words3.slice(0, words3.length - n).join(" ").replace(/[\s.,;:]+$/, "")
+  );
+  return [...new Set(cuts.filter(Boolean).map((head) => `${head}\u2026`))];
+}
+function cutAtWord(line, fits2) {
+  return wordCuts(line).find(fits2)?.slice(0, -1) ?? null;
+}
+function cutLine(line, fits2) {
+  if (fits2(line)) return line;
+  return `${cutAtWord(line, fits2) ?? cutForEllipsis(line, fits2)}\u2026`;
+}
+var CUT = "\u2026[cut]";
+function clipMiddle(text3, max, head) {
+  if (text3.length <= max) return text3;
+  return `${sliceHead(text3, head)}${NL}${CUT}${NL}${sliceTail(text3, max - head)}`;
+}
+var segmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(void 0, { granularity: "grapheme" }) : null;
+var LEADING_JAMO = String.raw`[\u1100-\u115F\uA960-\uA97C]`;
+var VOWEL_JAMO = String.raw`[\u1160-\u11A7\uD7B0-\uD7C6]`;
+var TRAILING_JAMO = String.raw`[\u11A8-\u11FF\uD7CB-\uD7FB]`;
+var SYLLABLE = String.raw`[\uAC00-\uD7A3]`;
+var OPEN_SYLLABLE = `[${Array.from({ length: 19 * 21 }, (_, i) => String.fromCharCode(44032 + i * 28)).join("")}]`;
+var HANGUL = `(?:${LEADING_JAMO}*(?:${VOWEL_JAMO}+|${OPEN_SYLLABLE}${VOWEL_JAMO}*|${SYLLABLE})${TRAILING_JAMO}*|${LEADING_JAMO}+|${TRAILING_JAMO}+)`;
+var FLAG = String.raw`[\u{1F1E6}-\u{1F1FF}]{2}`;
+var EXTEND = String.raw`\p{M}\p{Emoji_Modifier}\u{E0020}-\u{E007F}‌ﾞﾟำຳ`;
+var GRAPHEME = new RegExp(
+  String.raw`[${EXTEND}\u200D]+|(?:${FLAG}|${HANGUL}|[^${EXTEND}\u200D])(?:[${EXTEND}]|\u200D[^${EXTEND}\u200D]?)*`,
+  "gu"
+);
+var SINGLE_CELL_TEXT = /^[ -~·…←↑→↓↵❯\u2500-\u257f]*$/;
+function graphemesOf(text3) {
+  if (SINGLE_CELL_TEXT.test(text3)) return text3.split("");
+  return segmenter ? Array.from(segmenter.segment(text3), (s) => s.segment) : text3.match(GRAPHEME) ?? [];
+}
+var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
+function duration(ms) {
+  const min = Math.max(1, Math.round(ms / 6e4));
+  if (min < 60) return `${min}m`;
+  const h = Math.round(min / 60);
+  if (h < 48) return `${h}h`;
+  return `${Math.round(h / 24)}d`;
+}
+function ago(ms) {
+  return Math.round(ms / 6e4) < 1 ? "just now" : `${duration(ms)} ago`;
+}
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+var UNASKED_SECONDS = /^0?(\d{1,2}:\d{2}):\d{2}/;
+function clockTime(ms) {
+  return new Date(ms).toLocaleTimeString(void 0, { hour: "numeric", minute: "2-digit" }).replace(UNASKED_SECONDS, "$1");
+}
+
 // ../core/domain/session-tree.ts
 function sessionKeyOf(provider, host, sessionId) {
   return `${provider}:${host}:${sessionId}`;
@@ -15,7 +153,7 @@ var TRAILING_AGENT_SUFFIX = /\s+(?:[-–—·]\s+|\()(?:Claude(?:\s+Code)?|Codex
 var TRAILING_COORD_SESSION = /\s+coordinator\s+session$/i;
 function cleanDisplayCandidate(raw) {
   if (!raw) return "";
-  let text3 = raw.replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
+  let text3 = drawableText(raw).replace(LEADING_STATUS_GLYPHS, "").replace(/\s+/g, " ").trim();
   const withoutAgent = text3.replace(TRAILING_AGENT_SUFFIX, "").trim();
   if (withoutAgent) text3 = withoutAgent;
   const withoutCoordSession = text3.replace(TRAILING_COORD_SESSION, "").trim();
@@ -37,13 +175,19 @@ var GENERIC_TAB_NAMES = /* @__PURE__ */ new Set([
   "antigravity"
 ]);
 function explicitTabCandidate(tabName, where, programName) {
-  const direct = tabName === void 0 ? void 0 : tabName?.trim() ?? "";
-  const candidate = direct !== void 0 ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ").trim() : "";
-  if (!candidate || /^\d+$/.test(candidate)) return "";
-  const lower = candidate.toLowerCase();
+  const direct = tabName === void 0 ? void 0 : tabName ?? "";
+  const raw = direct !== void 0 ? direct : where?.includes(" / ") ? where.split(" / ").slice(1).join(" / ") : "";
+  const cleaned = cleanDisplayCandidate(raw);
+  if (!cleaned || /^\d+$/.test(cleaned)) return "";
+  const lower = cleaned.toLowerCase();
   if (GENERIC_TAB_NAMES.has(lower)) return "";
-  if (programName && lower === programName.trim().toLowerCase()) return "";
-  return cleanDisplayCandidate(candidate);
+  if (programName) {
+    const rawNorm = drawableText(raw).replace(/\s+/g, " ").trim().toLowerCase();
+    const progNorm = drawableText(programName).replace(/\s+/g, " ").trim().toLowerCase();
+    const progClean = cleanDisplayCandidate(programName).toLowerCase();
+    if (lower === progClean || rawNorm === progNorm) return "";
+  }
+  return cleaned;
 }
 function sessionDisplayName(raw, fallback) {
   const cleaned = cleanDisplayCandidate(raw);
@@ -58,7 +202,9 @@ function herdrSessionTitle(opts) {
     const tab = explicitTabCandidate(opts.tabName, opts.where, opts.programName);
     if (tab) return tab;
   }
-  return sessionDisplayName(opts.title || opts.name, opts.fallback);
+  const title = cleanDisplayCandidate(opts.title);
+  if (title) return title;
+  return sessionDisplayName(opts.name, opts.fallback);
 }
 function normalizeSessionRole(raw) {
   const role = raw?.trim();
@@ -126,7 +272,7 @@ var STOP_WORDS = /* @__PURE__ */ new Set([
   "at",
   "with"
 ]);
-var NL = "\n";
+var NL2 = "\n";
 var EMPTY_SESSION_STATUS = {
   head: null,
   subjects: [],
@@ -698,126 +844,6 @@ function expireOpen(items, { turn, personTurns }, now) {
     (i) => isStale(i) ? [closedRecord(i, { outcome: EXPIRED_STALE, how: "expired" }, now)] : crowdedOut.has(i) ? [closedRecord(i, { outcome: EXPIRED_FULL, how: "expired" }, now)] : []
   );
   return { kept: fresh.filter((i) => !crowdedOut.has(i)), expired };
-}
-
-// ../core/domain/text.ts
-var NL2 = "\n";
-var FENCE = /```[^\n]*\n([\s\S]*?)```/g;
-function codeBlocks(reply) {
-  return [...reply.matchAll(FENCE)].map((m) => (m[1] ?? "").replace(/\n$/, ""));
-}
-function numberBlocks(reply) {
-  let n = 0;
-  return reply.replace(FENCE, (block) => `[block ${n += 1}]${NL2}${block}`);
-}
-function dash(value) {
-  const v = (value ?? "").trim();
-  return v === "" || v === "-" ? null : v;
-}
-var TERMINAL_CONTROL = new RegExp(
-  [
-    String.raw`(?:\x1b[\]PX^_]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x90\x98\x9c-\x9f]*(?:\x07|\x1b\\|\x9c)`,
-    String.raw`(?:\x1b\[|\x9b)[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]`,
-    String.raw`\x1b[\x20-\x2f]*[\x30-\x7e]`,
-    String.raw`[\x00-\x08\x0b-\x1f\x7f-\x9f]`
-  ].join("|"),
-  "g"
-);
-var HAS_CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/;
-function drawableText(text3) {
-  return HAS_CONTROL.test(text3) ? text3.replace(TERMINAL_CONTROL, "") : text3;
-}
-function isPlainObject(value) {
-  if (typeof value !== "object" || value === null) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-}
-function withDrawableText(value, isKept) {
-  if (typeof value === "string") return drawableText(value);
-  if (Array.isArray(value)) {
-    let drawn2 = null;
-    for (let i = 0; i < value.length; i++) {
-      const item = value[i];
-      const next = withDrawableText(item, isKept);
-      if (next !== item) (drawn2 ??= value.slice())[i] = next;
-    }
-    return drawn2 ?? value;
-  }
-  if (!isPlainObject(value)) return value;
-  let drawn = null;
-  for (const key of Object.keys(value)) {
-    if (isKept(key)) continue;
-    const item = value[key];
-    const next = withDrawableText(item, isKept);
-    if (next !== item) (drawn ??= { ...value })[key] = next;
-  }
-  return drawn ?? value;
-}
-function clip(text3, max) {
-  return text3.length <= max ? text3 : text3.slice(0, max) + " \u2026[cut]";
-}
-function clipLabel(text3, max) {
-  return text3.length > max ? `${text3.slice(0, max - 1)}\u2026` : text3;
-}
-function cutForEllipsis(line, fits2) {
-  const parts = graphemesOf(line);
-  while (parts.length > 0 && !fits2(`${parts.join("")}\u2026`)) parts.pop();
-  return parts.join("").replace(/[\s.,;:]+$/, "");
-}
-function wordCuts(line) {
-  const words3 = line.split(" ");
-  const cuts = words3.map(
-    (_, n) => words3.slice(0, words3.length - n).join(" ").replace(/[\s.,;:]+$/, "")
-  );
-  return [...new Set(cuts.filter(Boolean).map((head) => `${head}\u2026`))];
-}
-function cutAtWord(line, fits2) {
-  return wordCuts(line).find(fits2)?.slice(0, -1) ?? null;
-}
-function cutLine(line, fits2) {
-  if (fits2(line)) return line;
-  return `${cutAtWord(line, fits2) ?? cutForEllipsis(line, fits2)}\u2026`;
-}
-var CUT = "\u2026[cut]";
-function clipMiddle(text3, max, head) {
-  if (text3.length <= max) return text3;
-  return `${text3.slice(0, head)}${NL2}${CUT}${NL2}${text3.slice(text3.length - (max - head))}`;
-}
-var segmenter = typeof Intl !== "undefined" && typeof Intl.Segmenter === "function" ? new Intl.Segmenter(void 0, { granularity: "grapheme" }) : null;
-var LEADING_JAMO = String.raw`[\u1100-\u115F\uA960-\uA97C]`;
-var VOWEL_JAMO = String.raw`[\u1160-\u11A7\uD7B0-\uD7C6]`;
-var TRAILING_JAMO = String.raw`[\u11A8-\u11FF\uD7CB-\uD7FB]`;
-var SYLLABLE = String.raw`[\uAC00-\uD7A3]`;
-var OPEN_SYLLABLE = `[${Array.from({ length: 19 * 21 }, (_, i) => String.fromCharCode(44032 + i * 28)).join("")}]`;
-var HANGUL = `(?:${LEADING_JAMO}*(?:${VOWEL_JAMO}+|${OPEN_SYLLABLE}${VOWEL_JAMO}*|${SYLLABLE})${TRAILING_JAMO}*|${LEADING_JAMO}+|${TRAILING_JAMO}+)`;
-var FLAG = String.raw`[\u{1F1E6}-\u{1F1FF}]{2}`;
-var EXTEND = String.raw`\p{M}\p{Emoji_Modifier}\u{E0020}-\u{E007F}‌ﾞﾟำຳ`;
-var GRAPHEME = new RegExp(
-  String.raw`[${EXTEND}\u200D]+|(?:${FLAG}|${HANGUL}|[^${EXTEND}\u200D])(?:[${EXTEND}]|\u200D[^${EXTEND}\u200D]?)*`,
-  "gu"
-);
-var SINGLE_CELL_TEXT = /^[ -~·…←↑→↓↵❯\u2500-\u257f]*$/;
-function graphemesOf(text3) {
-  if (SINGLE_CELL_TEXT.test(text3)) return text3.split("");
-  return segmenter ? Array.from(segmenter.segment(text3), (s) => s.segment) : text3.match(GRAPHEME) ?? [];
-}
-var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
-function duration(ms) {
-  const min = Math.max(1, Math.round(ms / 6e4));
-  if (min < 60) return `${min}m`;
-  const h = Math.round(min / 60);
-  if (h < 48) return `${h}h`;
-  return `${Math.round(h / 24)}d`;
-}
-function ago(ms) {
-  return Math.round(ms / 6e4) < 1 ? "just now" : `${duration(ms)} ago`;
-}
-function plural(count, one, many) {
-  return `${count} ${count === 1 ? one : many}`;
-}
-var UNASKED_SECONDS = /^0?(\d{1,2}:\d{2}):\d{2}/;
-function clockTime(ms) {
-  return new Date(ms).toLocaleTimeString(void 0, { hour: "numeric", minute: "2-digit" }).replace(UNASKED_SECONDS, "$1");
 }
 
 // ../core/domain/step-forms.ts
@@ -2511,7 +2537,7 @@ function subjectsText(o, now) {
   const serves = (id) => o?.goal ? ` | ${servesText(o, id)}` : "";
   const open2 = subjects.filter(isOpen).map((s) => `${s.id} | ${s.status} | ${s.name} | ${s.text || "-"} | ${ago(now - s.changedAt)}${serves(s.id)}`);
   const finished = subjects.filter((s) => !isOpen(s)).slice(-FINISHED_READ).map((s) => `${s.id} | ${s.status} | ${s.name}${o !== null && isSubjectSeen(o, s) ? "" : ` | ${NOT_SEEN}`}`);
-  return { open: open2.join(NL) || "(none yet)", finished: finished.join(NL) };
+  return { open: open2.join(NL2) || "(none yet)", finished: finished.join(NL2) };
 }
 function idleSubjects(o, asks, now) {
   const held = new Set(asks.flatMap((a) => o?.askSubjects[a.id] ?? []));
@@ -2521,7 +2547,7 @@ function idleSubjects(o, asks, now) {
   );
 }
 function idleText(o, asks, now) {
-  return idleSubjects(o, asks, now).map((s) => `${s.id} | ${s.status} | ${s.name} | ${duration(now - s.changedAt)}`).join(NL);
+  return idleSubjects(o, asks, now).map((s) => `${s.id} | ${s.status} | ${s.name} | ${duration(now - s.changedAt)}`).join(NL2);
 }
 function servesText(o, subjectId) {
   const to = o.serves[subjectId];
@@ -2532,13 +2558,13 @@ function asksText(o, asks) {
     const held = `${a.id} | ${clipWords(a.ask, ASK_READ_WORDS)} | ${o?.askSubjects[a.id]?.join(", ") || "-"}`;
     const why = a.context ? clipWords(a.context.replaceAll("|", "/"), ASK_READ_WORDS) : "";
     return why === "" ? held : `${held} | ${why}`;
-  }).join(NL);
+  }).join(NL2);
 }
 function runningText(o, now) {
   const isSubjectOpen = (id) => id === null || (o?.subjects.some((s) => s.id === id && isOpen(s)) ?? false);
   const isFinishNew = (c) => isFinishedAfter(c, o?.lastCallReadAt ?? null) && isSubjectOpen(c.subjectId);
   const state = (c) => !isChildRunning(c, now) ? "finished" : c.delegateState === "blocked" ? "blocked" : "running";
-  return (o?.children ?? []).filter((c) => isChildRunning(c, now) || isFinishNew(c)).map((c) => `${c.id} | ${c.kind} | ${c.name} | ${c.subjectId ?? "-"} | ${state(c)}`).join(NL);
+  return (o?.children ?? []).filter((c) => isChildRunning(c, now) || isFinishNew(c)).map((c) => `${c.id} | ${c.kind} | ${c.name} | ${c.subjectId ?? "-"} | ${state(c)}`).join(NL2);
 }
 function workSeenAt(o, id) {
   return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
@@ -2787,7 +2813,7 @@ function restatesGoal(text3, goal) {
 }
 function hasGoalMilestones(o, written) {
   if (o.goal === null || o.goal.isAwaitingMilestones) return false;
-  const keys = (names2) => names2.map(nameKey).sort().join(NL);
+  const keys = (names2) => names2.map(nameKey).sort().join(NL2);
   const kept2 = o.milestones.filter((m) => m.status !== "dropped").map((m) => m.name);
   return kept2.length > 0 && keys(kept2) === keys(written.map((m) => m.name));
 }
@@ -7027,7 +7053,7 @@ function linkedPrRef(ref, prs) {
 }
 var titleRead = (title) => title === null ? "-" : clipWords(title.replaceAll("|", "/"), TITLE_READ_WORDS);
 function prsText(o, prs) {
-  return prs.map(({ ref, title }) => `${ref} | ${titleRead(title)} | ${o?.prSubjects[ref]?.join(", ") || "-"}`).join(NL);
+  return prs.map(({ ref, title }) => `${ref} | ${titleRead(title)} | ${o?.prSubjects[ref]?.join(", ") || "-"}`).join(NL2);
 }
 function openWorkLinkedTo(o, ref) {
   const open2 = new Set([...o?.subjects ?? [], ...o?.milestones ?? []].filter(isOpen).map((x) => x.id));
@@ -7037,7 +7063,7 @@ function endedPrsText(o, prs) {
   return prs.flatMap(({ ref, title, how }) => {
     const work = openWorkLinkedTo(o, ref);
     return work.length === 0 ? [] : [`${ref} | ${titleRead(title)} | ${how} | ${work.join(", ")}`];
-  }).join(NL);
+  }).join(NL2);
 }
 var prsHolding = (o, id) => Object.entries(o?.prSubjects ?? {}).flatMap(([ref, ids]) => ids.includes(id) ? [ref] : []);
 
@@ -9569,7 +9595,7 @@ function afterRetractions(lines) {
   return kept2.filter((o, n) => standingRef(o) === null || lastStanding.get(standingRef(o)) === n);
 }
 function parseStatus(text3) {
-  const all = (text3 ?? "").split(NL).flatMap((raw) => {
+  const all = (text3 ?? "").split(NL2).flatMap((raw) => {
     if (CORRECTION.test(raw)) return [{ is: "correction", text: raw.trim() }];
     const m = LINE.exec(raw.trim());
     const f = fields(m?.[2] ?? "");
@@ -9615,7 +9641,7 @@ async function askStatus(ask, retryFor = () => null) {
     const key = JSON.stringify(op);
     unmatched.set(key, (unmatched.get(key) ?? 0) + 1);
   }
-  const kept2 = (again2.text ?? "").split(NL).filter((line) => {
+  const kept2 = (again2.text ?? "").split(NL2).filter((line) => {
     const one = parseStatus(line);
     const keys = one?.kind === "ops" ? one.ops.map((op) => JSON.stringify(op)) : [];
     const isAdded2 = keys.length > 0 && keys.every((key) => (unmatched.get(key) ?? 0) > 0);
@@ -9624,14 +9650,14 @@ async function askStatus(ask, retryFor = () => null) {
   });
   const merged = withRetryLines(answer, retried, retry.keeps, retry.dropFromFirst);
   const retriedOps = retried?.kind === "ops" ? retried.ops : [];
-  const firstLines = first.text.split(NL).filter((line) => {
+  const firstLines = first.text.split(NL2).filter((line) => {
     if (!retry.dropFromFirst) return true;
     const one = parseStatus(line);
     return !(one?.kind === "ops" && one.ops.every((op) => retry.dropFromFirst?.(op, retriedOps) ?? false));
   });
   while (kept2.length > 0 && firstLines.length > 0 && CORRECTION.test(firstLines.at(-1))) firstLines.pop();
   const mergedLines = [...firstLines, ...kept2];
-  const text3 = merged.kind === "unchanged" && mergedLines.length === 0 ? "NO CHANGE" : mergedLines.join(NL);
+  const text3 = merged.kind === "unchanged" && mergedLines.length === 0 ? "NO CHANGE" : mergedLines.join(NL2);
   return { answer: merged, text: text3, last: again2, unanswered: retried === null ? retry.finishedFor : [] };
 }
 
@@ -9997,7 +10023,7 @@ function linesOffered({ prs, hasOpenPr }) {
 var finishedForAsk = (work) => [
   "Your answer has no line for this open work, though something ended for it. Write one line for each:",
   ...work.map((w) => `- ${w.id} ${w.name}, since ${endedText(w)}: ${linesOffered(w)}.`)
-].join(NL);
+].join(NL2);
 function endsRead({ endedPrs = [], now }, unanswered) {
   const unreadPrs2 = new Set(unanswered.flatMap((w) => w.prs.map((pr) => pr.ref)));
   const unreadEnds = unanswered.flatMap((w) => w.delegates.flatMap((c) => c.endedAt ?? []));
@@ -10618,6 +10644,7 @@ async function runUpdates(host) {
             }
             if (after.pending[0]?.failed && !next.failed) return "stop";
           }
+          return void 0;
         } finally {
           if (needsCleanup)
             await host.update(
