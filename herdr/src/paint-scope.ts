@@ -298,7 +298,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
           ...scoped.blocks,
         ]
       : screen?.is === 'message'
-        ? messagePageBlocks(screen.message, runBlocks, nextRows?.blocks ?? [], ui.tab)
+        ? messagePageBlocks(screen.message, runBlocks, nextRows?.blocks ?? [], ui.tab, now)
         : (inbox?.blocks ?? [])
   next.blocks = shown
   next.hints = fieldHints(shown)

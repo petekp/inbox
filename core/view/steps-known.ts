@@ -1,5 +1,6 @@
 import type { Dialog, Session } from '../../types'
 import { splitLinked } from '../domain/pr-fetch'
+import { isDelegateSettled } from '../domain/status-children'
 import { shownStopOf } from './banners'
 import type { SessionView } from './session-view'
 import type { StepsTeam } from './steps-team'
@@ -56,12 +57,12 @@ export function needsNothing(s: Session, { sync, needsYou, prs }: KnownParts): b
 
 /**
  * What the page of session `s` knows. `team` is what the sessions it runs hold, or null in a look that does not read
- * them, where a session with a delegate, also a finished one, cannot say that nothing is needed.
+ * them, where each delegate must be settled before the page can say that nothing is needed.
  */
-export function stepsKnown(s: Session, view: KnownParts, team: StepsTeam | null = null): StepsKnown {
+export function stepsKnown(s: Session, view: KnownParts, now: number, team: StepsTeam | null = null): StepsKnown {
   const { sync } = view
-  const hasDelegate = s.ledger.overview?.children.some(c => c.kind === 'delegate') === true
-  const areDelegatesClear = team === null ? !hasDelegate : team.needsNothing
+  const delegates = s.ledger.overview?.children.filter(c => c.kind === 'delegate') ?? []
+  const areDelegatesClear = team === null ? delegates.every(c => isDelegateSettled(c, now)) : team.needsNothing
 
   return {
     isTurnFresh: sync.turn.is === 'fresh',

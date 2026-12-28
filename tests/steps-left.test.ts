@@ -12,7 +12,7 @@ import { GOAL_KEYS_ID } from '../core/view/status-keys'
 import { CONTINUE_KEYS_ID, stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
 import { SETTLED_MS } from '../core/view/timing'
 import { NO_SYNC_INPUTS, PR_FRESH_MS } from '../core/view/sync-state'
-import type { Milestone, PrView, Session, SessionStatus, Subject } from '../types'
+import type { Child, Milestone, PrView, Session, SessionStatus, Subject } from '../types'
 import { askItem } from './status-helpers'
 import { LOOK, openOn, read, send } from './ui-controller-helpers'
 
@@ -286,13 +286,26 @@ describe('"Nothing needs you now" shows only while the page knows that nothing d
     expect(summaryWith(withPr({ fetchedAt: readAt, state: 'MERGED' }))).toContain(PROMISE)
   })
 
-  test('a delegate whose session the look does not read leaves it out, also once it finished', () => {
-    const child = { ref: 'pane-2', kind: 'delegate', name: 'Docs', startedAt: LEFT, lastActivityAt: LEFT } as const
-    const withHelper = (kind: 'delegate' | 'subagent', endedAt: number | null) =>
-      sessionOf(withChild(statusOf([['Publish', 'queued']]), { ...child, kind, endedAt }, NOW))
-    expect(summaryWith(withHelper('delegate', null)) ?? '').not.toContain(PROMISE)
-    expect(summaryWith(withHelper('delegate', NOW - 1000)) ?? '').not.toContain(PROMISE)
-    expect(summaryWith(withHelper('subagent', NOW - 1000))).toContain(PROMISE)
+  test('a delegate leaves it out while it runs, may have been cut off or left something open, and not once it finished or a day has passed', () => {
+    const DAY = 24 * 3_600_000
+    const child = { ref: 'pane-2', name: 'Docs', startedAt: LEFT, lastActivityAt: LEFT } as const
+    const withHelper = (changes: Pick<Child, 'kind' | 'endedAt'> & Partial<Child>, at = NOW) =>
+      sessionOf(withChild(statusOf([['Publish', 'queued']]), { ...child, ...changes }, at))
+    const ended = { kind: 'delegate', endedAt: NOW - 1000 } as const
+    for (const unsettled of [
+      { kind: 'delegate', endedAt: null, delegateState: 'working' },
+      { ...ended, delegateState: 'working' },
+      { ...ended, delegateState: 'finished', leftOpen: true },
+    ] as const)
+      expect(summaryWith(withHelper(unsettled)) ?? '').not.toContain(PROMISE)
+
+    const longAgo = { ...ended, endedAt: NOW - DAY, delegateState: 'working' } as const
+    for (const settled of [
+      withHelper({ kind: 'subagent', endedAt: NOW - 1000 }),
+      withHelper({ ...ended, delegateState: 'finished' }),
+      withHelper(longAgo, NOW - DAY),
+    ])
+      expect(summaryWith(settled)).toContain(PROMISE)
   })
 
   test('a PR that waits on the person leaves it out, whether or not a turn runs', () => {

@@ -145,7 +145,8 @@ export function coordinatorPage(
       name: nameUnderSession(name, above),
       isRunning: sessionMark(node).isRunning && !holders.has(node.sessionKey),
       isEnded,
-      needsNothing: node.needsNothing && node.delegates.every(d => isDelegateRead(node.host, d.ref)),
+      needsNothing:
+        node.needsNothing && node.delegates.every(d => d.isSettled === true || isDelegateRead(node.host, d.ref)),
       under: isEnded ? [] : runBy(node).map(under => runSessionOf(under, [...above, name])),
     }
   }

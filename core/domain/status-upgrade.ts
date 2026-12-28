@@ -89,6 +89,7 @@ function childOf(saved: unknown): Child | null {
     delegateState: DELEGATE_STATES.find(state => state === c.delegateState) ?? null,
     ...(typeof c.summary === 'string' && c.summary.trim() ? { summary: c.summary } : {}),
     ...(movedAt === null ? {} : { movedAt }),
+    ...(c.leftOpen === true ? { leftOpen: true as const } : {}),
   }
 }
 

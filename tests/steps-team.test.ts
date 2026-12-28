@@ -76,7 +76,7 @@ function pageWith(under: SessionSummary[], changes: Changes = {}): StepsPage {
     unreadSessionKeys: unread.map(keyOf),
   })
   const page = coordinatorPage(scoped, keyOf(ROOT), [])
-  const team = teamOf(page, s.ledger.overview?.children ?? [], 'host-a', terminals, isMissingSome)
+  const team = teamOf(page, s.ledger.overview?.children ?? [], 'host-a', terminals, isMissingSome, NOW)
 
   return coordinatorSteps(sessionView(s, NOW, SETTLED_MS), s, NOW, team)
 }
@@ -210,9 +210,19 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
   test('nor while a session does not say so itself, or it or the coordinator has a helper with no session to read', () => {
     const website = session('Website', ROOT)
     const unknown = session('Sails', ROOT, { needsNothing: undefined })
-    const withLostHelper = session('Sails', ROOT, { delegates: [helper('Rigging', 'finished')] })
+    const withLostHelper = session('Sails', ROOT, { delegates: [helper('Rigging', 'working')] })
 
     for (const under of [[unknown, website], [withLostHelper, website], [website]])
       expect(pageWith(under).summary ?? '').not.toContain('Nothing needs you')
+  })
+
+  test('a helper that finished with nothing open needs no session to read, under the coordinator or a session it runs', () => {
+    const website = session('Website', ROOT)
+    const rigging = { ...helper('Rigging', 'finished'), isSettled: true as const }
+    const withSettledHelper = session('Sails', ROOT, { delegates: [rigging] })
+    const finished = { helperState: 'finished', sailsEndedAt: NOW } as const
+
+    expect(pageWith([withSettledHelper, website]).summary).toContain('Nothing needs you now.')
+    expect(pageWith([website], finished).summary).toContain('Nothing needs you now.')
   })
 })
