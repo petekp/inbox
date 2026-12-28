@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -11,9 +11,11 @@ import { sessionView } from '../../core/view/session-view'
 import { screenTabOf } from '../../core/view/tabs'
 import { NO_HOLDS } from '../../core/view/timing'
 import { fakeHostWith, runSessionScript } from '../../tests/session-script'
+import { runSummaryScript } from '../../tests/summary-script'
 import { agyDelivery } from '../src/deliver'
 import { NO_TRACKER, parseHook, turnEvents } from '../src/hook-events'
 import type { Tracker } from '../src/hook-events'
+import { summaryOnWrite } from '../src/host'
 import { applyTurnEvent } from '../src/session'
 import { agyStore, emptyAgyState } from '../src/state'
 import type { AgyState } from '../src/state'
@@ -45,6 +47,37 @@ test('one scripted session runs through the agy session state store', () =>
       expect(actual, label).toEqual(expected),
     ),
   ))
+
+test("an agy session's summary lists each unfinished row once, through every state its press can have", async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'inbox-agy-summary-'))
+  const env = { XDG_STATE_HOME: join(folder, 'state') }
+  let sessions = 0
+  try {
+    await runSummaryScript<AgyState>(
+      async () => {
+        const id = `script-${++sessions}`
+        const exclusive = exclusiveKeys()
+
+        return {
+          makeHost: fakeHostWith<AgyState>({
+            read: () => agyStore.readState(folder, id),
+            update: change => agyStore.updateState(folder, id, change),
+            exclusive: f => exclusive.run(id, f),
+          }),
+          summaryAt: async (s, now) => {
+            await summaryOnWrite(env, folder, () => now, process.pid)?.(s)
+            return JSON.parse(
+              readFileSync(join(env.XDG_STATE_HOME, 'inbox/summaries', `antigravity-${id}.json`), 'utf8'),
+            )
+          },
+        }
+      },
+      (actual, expected, label) => expect(actual, label).toEqual(expected),
+    )
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
 
 test('a press message hc send typed arrives as the exact prompt and reads arrived on its row', () =>
   withTempStore(async storage => {

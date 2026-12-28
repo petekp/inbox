@@ -9,19 +9,23 @@ import type {
   SummaryAsk,
   SummaryDelegate,
   SummaryFinding,
+  SummaryHandedOff,
   SummaryPr,
   SummaryRowFeedback,
 } from '../domain/session-tree'
+import { isMessageOnItsWay } from '../domain/last-actions'
 import { lostTurn } from '../domain/presence'
+import { drawableText } from '../domain/text'
 import { resumeOf, stopText } from '../view/banners'
 import { takesRemoteResume } from './remote-commands'
 import { withDialogRow, type OpenDialog } from '../view/dialog-row'
 import { feedbackText, feedbackTone, isAgain, outAction, pressOutAction } from '../view/feedback'
 import { threadSentIn } from '../view/pr-rows'
+import { isDoneNoticeDue, reopenOnFailure } from '../view/press-reducer'
 import type { RowView } from '../view/rows'
 import type { SessionView } from '../view/session-view'
 import { heldWorkOf } from '../view/status-goal-page'
-import type { Session } from '../../types'
+import type { Closed, ClosedFinding, Session } from '../../types'
 
 type SummaryInput = {
   sessionKey: SessionKey
@@ -126,19 +130,55 @@ function toSummaryAsk(s: Session, row: RowView, view: SessionView, openDialog: O
   }
 }
 
+const MAX_FINDING_TITLE = 140
+
 function toSummaryFinding(row: RowView, view: SessionView, s: Session): SummaryFinding | null {
   if (!row.finding) return null
   const feedback = toSummaryRowFeedback(row, s)
   return {
     id: row.id,
     kind: row.finding.kind,
-    title: cutSummaryText(row.title, 140),
+    title: cutSummaryText(row.title, MAX_FINDING_TITLE),
     detail: row.detail ? cutSummaryText(row.detail, 140) : null,
     path: row.finding.path,
     at: row.at ?? row.finding.at,
     rowVersion: view.drawnVersions.rows[row.id] ?? null,
     ...(feedback ? { feedback } : {}),
   }
+}
+
+/**
+ * The questions, tasks and findings that are not finished and wait on the agent, so no ask or finding in `listed` names
+ * them. A closed row counts while its message is on its way and a refusal would open it again.
+ */
+function toSummaryHandedOff(s: Session, listed: ReadonlySet<string>): SummaryHandedOff[] {
+  const { items, findings, closed, closedFindings, turn } = s.ledger
+  const askOf = (kind: 'question' | 'task', ask: string, at: number | null | undefined): SummaryHandedOff => ({
+    kind,
+    title: cutSummaryText(drawableText(ask), RECORD_LIMITS.ask),
+    at: at ?? s.presence.lastReplyAt ?? 0,
+  })
+  const findingOf = (title: string, at: number): SummaryHandedOff => ({
+    kind: 'finding',
+    title: cutSummaryText(drawableText(title), MAX_FINDING_TITLE),
+    at,
+  })
+  const canReopen = (c: Closed | ClosedFinding) => {
+    const last = s.lastActions[c.id]
+    if (last === undefined || !isMessageOnItsWay(last, s)) return false
+
+    return c.how === 'done' ? last.action === 'done' : reopenOnFailure(s.ledger, c.id, last.at) !== s.ledger
+  }
+  const byId = new Map([
+    ...closed
+      .filter(c => canReopen(c) || isDoneNoticeDue(c, turn))
+      .map(c => [c.id, askOf(c.kind, c.ask, c.item?.at)] as const),
+    ...closedFindings.filter(canReopen).map(f => [f.id, findingOf(f.title, f.at)] as const),
+    ...items.map(i => [i.id, askOf(i.kind, i.ask, i.at)] as const),
+    ...findings.map(f => [f.id, findingOf(f.title, f.at)] as const),
+  ])
+
+  return [...byId].flatMap(([id, row]) => (listed.has(id) ? [] : [row]))
 }
 
 function toSummaryPr(s: Session, view: SessionView, agent: string, d: SessionView['prs']['drawn'][number]): SummaryPr {
@@ -263,6 +303,8 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     .map(r => toSummaryFinding(r, view, s))
     .filter((f): f is SummaryFinding => f !== null)
 
+  const handedOff = toSummaryHandedOff(s, new Set([...asks, ...findings].map(row => row.id)))
+
   const prs = view.prs.drawn.filter(d => d.state.is === 'open').map(d => toSummaryPr(s, view, input.agent, d))
 
   const delegates = toSummaryDelegates(s)
@@ -309,6 +351,7 @@ export function sessionSummaryOf(input: SummaryInput): SessionSummary {
     },
     asks,
     findings,
+    handedOff,
     prs,
     delegates,
     ...(input.role === 'coordinator' ? { hasCoordinatorLabel: true as const } : {}),

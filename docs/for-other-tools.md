@@ -32,6 +32,27 @@ running session with Inbox, in `$XDG_STATE_HOME/inbox/summaries`, else
 | `asks[].rowVersion` | string or null | Changes when the entry changes. Compare it only with another `rowVersion` of the same entry. |
 | `findings[].title` | string | The finding in one line, cut at 140 characters. |
 | `findings[].at` | number | When it was added, in milliseconds since 1970. |
+| `handedOff[].kind` | `"question"`, `"task"` or `"finding"` | What the entry is. |
+| `handedOff[].title` | string | The entry in one line, cut as in `asks` and `findings`. |
+| `handedOff[].at` | number | When it was added, as `asks[].at` gives it. |
+
+`asks` and `findings` hold only what waits on the person. `handedOff` holds the
+questions, tasks and findings that wait on the agent instead:
+
+- The person handed it to the agent, such as with Fix or a typed reply. After a
+  typed reply it is here until the agent has replied. A finding sent with Fix is
+  here until it closes, even when the agent's turn has ended.
+- The person answered it, or marked a task from the latest reply as done, and the
+  agent may not have that message yet. Inbox may still hold the message so the
+  person can cancel it, or it may be queued, being sent or unconfirmed. Inbox
+  stops waiting for a message once it has read a later turn.
+
+Every question, task and finding that has not closed is in exactly one of the
+three lists. One whose message could not be sent is back in `asks` or
+`findings`.
+
+An older Inbox writes no `handedOff`. Take a summary without it as not known,
+never as empty.
 
 ## Labels on Herdr terminals
 
