@@ -1,4 +1,5 @@
 import { FRAME_MS, HEIGHT_SPRING, springStep } from '../../core/view/springs'
+import { heightMovesLeft } from './tab-glide'
 import { instanceAbort } from './tab-state'
 import { revealInsets } from './tab-window'
 import type { SpringState } from '../../core/view/springs'
@@ -95,17 +96,19 @@ function scrollBoxOf(el: Element): Element {
  * The scroll position that shows `el` in `box` with the least move from `from`, as `block: 'nearest'` places it:
  * its top at the view's top when it sits above the view or is taller than it, its bottom at the view's bottom when it
  * sits below, and `from` when it shows whole. The page's view is the list's window, clear of its fades. An element
- * taller than the view shows its end while the person types in it, where its field and buttons are.
+ * taller than the view shows its end while the person types in it, where its field and buttons are. The element is
+ * judged where it comes to rest once the rows above it stop moving, so the scroll never runs past it and back.
  */
 function nearestTop(box: Element, el: Element, from: number): number {
   const isPage = box === el.ownerDocument.scrollingElement
   const insets = isPage ? revealInsets() : { top: 0, bottom: 0 }
   const viewTop = insets.top + (isPage ? 0 : box.getBoundingClientRect().top + box.clientTop)
   const rect = el.getBoundingClientRect()
-  const top = box.scrollTop + rect.top - viewTop
+  const movesLeft = isPage ? heightMovesLeft(el) : { above: 0, page: 0 }
+  const top = box.scrollTop + rect.top + movesLeft.above - viewTop
   const bottom = top + rect.height
   const height = box.clientHeight - insets.top - insets.bottom
-  const most = Math.max(0, box.scrollHeight - box.clientHeight)
+  const most = Math.max(0, box.scrollHeight + Math.min(0, movesLeft.page) - box.clientHeight)
   const isTaller = rect.height > height
   const isTypedIn = el.contains(document.activeElement) && isField(document.activeElement)
   const showsTop = isTaller ? !isTypedIn : top < from
@@ -145,7 +148,7 @@ function frame(now: number) {
  * Scrolls `el` into view with the least move, as `scrollIntoView({ block: 'nearest' })` does. `isMoved` moves the
  * list on the springs `Scroll` describes, and otherwise it jumps. A scroll under way turns toward the new target from
  * where it is, at its speed, and the target is judged from where that scroll was going. Each frame judges the target
- * again from where `el` is then, since rows glide while the list scrolls. A move the browser makes to the scroll
+ * again, since rows glide while the list scrolls. A move the browser makes to the scroll
  * position, as when scroll anchoring keeps the view still while rows above it change height, carries the scroll with
  * it. A wheel, a touch, a press on a scroll bar or a scroll key stops it where it is.
  */

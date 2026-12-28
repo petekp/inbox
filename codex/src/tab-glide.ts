@@ -165,6 +165,30 @@ export function holdFaintWith(el: HTMLElement, retime: FaintRetime) {
   glides.get(el)?.faint.push(retime)
 }
 
+/**
+ * How far the height moves under way still carry `el` and the end of the page, in px, once each comes to rest. A move
+ * inside another is left out, since the outer one sets the space both take.
+ */
+export function heightMovesLeft(el: Element): { above: number; page: number } {
+  const moving = [...animations].flatMap(a => {
+    const target = isRunning(a) && a.effect instanceof KeyframeEffect ? a.effect.target : null
+    const g = target instanceof HTMLElement ? glides.get(target) : undefined
+
+    return target && g?.anim === a && g.size === 'height' ? [{ target, to: g.to }] : []
+  })
+  const left = { above: 0, page: 0 }
+  for (const { target, to } of moving) {
+    if (moving.some(m => m.target !== target && m.target.contains(target))) continue
+    const change = to - target.getBoundingClientRect().height
+    left.page += change
+    const isAbove =
+      !target.contains(el) && Boolean(target.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)
+    if (isAbove) left.above += change
+  }
+
+  return left
+}
+
 /** The bottom of the lowest text drawn in `node`, or -Infinity when it draws none. */
 function textBottom(node: Node, range: Range): number {
   if (node.nodeType !== node.TEXT_NODE)
