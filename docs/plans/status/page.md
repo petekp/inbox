@@ -53,6 +53,8 @@ Before any work, the page reads: "What this session's work is for, where each pa
   - the head;
   - the open subjects, each with its id, status, name, text and how long ago it last changed;
   - the names of the last 10 finished subjects, so it does not add one again;
+  - for each open milestone, the last STEP line: who has it, the work to do and what happens next, or `?` when it has none or the milestone moved since;
+  - finished work the person does not have yet, with what must still happen, and the choices the agent made alone that are already on the page (`core/domain/status-steps.ts:stepBlocks`);
   - each open ask's id, its first 30 words and its linked subject;
   - each open PR's ref, the first 20 words of its title, and the subjects and milestones that wait on it (`core/domain/status-prs.ts:openStatusPrs`);
   - each linked PR that merged or closed since the last applied Status call, with the open subjects and milestones linked to it (`core/view/pr-ended.ts:endedLinkedPrs`);
@@ -60,7 +62,7 @@ Before any work, the page reads: "What this session's work is for, where each pa
   - the idle subjects: working or waiting ones with no change for a day or more, that no open ask holds up and no running child works for, each with its status and how long it has gone without a change, so the call closes, drops or keeps each one with a line (`core/domain/status-children.ts:idleSubjects`);
   - the host's task list, where there is one;
   - the person's message, the agent's tool activity and the reply.
-- **What it answers:** edits by id, one per line: add a subject, update one, finish one, drop one or drop it into another, write a was line, link an ask, a child or a PR, write the head. Or `UNCHANGED`. `core/domain/status.ts` parses the answer, and `core/domain/status-ops.ts` applies it.
+- **What it answers:** edits by id, one per line: add a subject, update one, finish one, drop one or drop it into another, write a was line, link an ask, a child or a PR, write the head, say who has a step and what is left of it, say what finished work still needs, and write down a choice the agent made alone. Or `UNCHANGED`. `core/domain/status.ts` parses the answer, and `core/domain/status-ops.ts` applies it.
 - **What code does with it:**
   - A new subject whose name holds the same key words as an open one updates that one. One that matches a subject finished since the person last looked reopens that subject, so the page shows the piece once.
   - A new subject or a head named only by a PR or issue number, such as "#3655" or "PR 3655", changes nothing: a number names no work, and the PRs tab shows the PR.
