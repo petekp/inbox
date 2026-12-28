@@ -21,7 +21,7 @@ const RECEIPT_LIMIT_MS = 45_000
 
 type Locator = {
   click: () => Promise<void>
-  evaluate: <Given>(work: (element: Element, given: Given) => Promise<void>, given: Given) => Promise<void>
+  evaluate: <Given, Result>(work: (element: Element, given: Given) => Promise<Result>, given: Given) => Promise<Result>
   filter: (options: { hasText: string }) => Locator
   getAttribute: (name: string) => Promise<string | null>
   getByRole: (role: string, options: { name: string; exact: boolean }) => Locator
@@ -128,12 +128,12 @@ async function receivedReply(folder: string, earlier: string[], press: Press): P
   throw new Error(`${pressed} was pressed, and the helper saved no receipt within ${RECEIPT_LIMIT_MS / 1000} seconds.`)
 }
 
-const listStartsScrolling = (field: Locator): Promise<void> =>
+const listStartsScrolling = (field: Locator): Promise<boolean> =>
   field.evaluate(
     (element, limit) =>
-      new Promise<void>(done => {
-        element.ownerDocument.addEventListener('scroll', () => done(), { capture: true, once: true })
-        setTimeout(done, limit)
+      new Promise<boolean>(done => {
+        element.ownerDocument.addEventListener('scroll', () => done(true), { capture: true, once: true })
+        setTimeout(() => done(false), limit)
       }),
     SCROLL_WAIT_MS,
   )
@@ -153,7 +153,10 @@ async function sendReply(page: Page, origin: string, rowTitle: string, text: str
   if (press === 'click') {
     await page.getByTestId('send-asks').click()
   } else {
-    await listStartsScrolling(field)
+    if (!(await listStartsScrolling(field)))
+      throw new Error(
+        `The list never moved within ${SCROLL_WAIT_MS / 1000} s of typing the reply, so Enter was not tried while it moves.`,
+      )
     await field.press('Enter')
   }
 }
