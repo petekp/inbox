@@ -48,7 +48,7 @@ component StatusSummary
                       if c.word != ""
                         text c.word color="ink.muted" white-space="nowrap"
               if since.decidedLabel != ""
-                column gap=0
+                column gap=4
                   text since.decidedLabel color="ink.muted"
                   for choice in since.decided key=choice.id
                     text color="ink.primary"

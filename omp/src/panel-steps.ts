@@ -152,6 +152,7 @@ function noteEntry(note: StepsNote, isOpen: boolean): Entry {
       note.decided.length === 0
         ? []
         : [
+            ...(note.changes.length === 0 ? [] : ['']),
             ...indented(DECIDED_TEXT, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim),
             ...note.decided.flatMap(c => indentedWithReason(c, PAGE_MARK_AT, width, s)),
           ]

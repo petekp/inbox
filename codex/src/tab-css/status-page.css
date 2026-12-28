@@ -220,7 +220,8 @@ html[data-goal-measure] .status-page .status-head.goal {
   display: grid;
   grid-template-columns: calc(var(--text-x) - var(--mark-x)) minmax(0, 1fr);
 }
-.status-page .since-change + .since-change {
+.status-page .since-change + .since-change,
+.status-page .since-decided > * + * {
   margin-top: var(--unit);
 }
 .status-page .since-change + .since-decided {

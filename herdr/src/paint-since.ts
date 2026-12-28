@@ -10,7 +10,7 @@ import { NO_BREAK_SPACE } from './styled-words'
 import { foldChevronEl } from './paint-chevron'
 import { wordEls } from './paint-text'
 import { surfaceOf } from './paint-frame'
-import { FILL_RADIUS, INSIDE_GAP, LIST_GAP, SMALL_GAP, pressedFillOf } from './paint-theme'
+import { CONTROL_GAP, FILL_RADIUS, LIST_GAP, SMALL_GAP, pressedFillOf } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 
 /** The note's surface, behind its content. It fills the content's box, so it opens and shuts as the box springs. */
@@ -67,7 +67,7 @@ export function sinceEl(b: SinceBlock, p: Paint, isInert: boolean): Element {
     .gap(SMALL_GAP)
     .children(b.changes.map(c => changeEl(c, t)))
   const decided = v_flex()
-    .gap(INSIDE_GAP)
+    .gap(SMALL_GAP)
     .child(div().text_color(t.muted).child(DECIDED_TEXT))
     .children(b.decided.map(c => choiceEl(c, t)))
   const texts = [...(b.changes.length > 0 ? [changes] : []), ...(b.decided.length > 0 ? [decided] : [])]
@@ -77,7 +77,7 @@ export function sinceEl(b: SinceBlock, p: Paint, isInert: boolean): Element {
     .child(
       partEl(
         'under',
-        v_flex().when(texts.length > 0, e => e.px(p.edge).pb(LIST_GAP).gap(LIST_GAP).children(texts)),
+        v_flex().when(texts.length > 0, e => e.px(p.edge).pb(LIST_GAP).gap(CONTROL_GAP).children(texts)),
       ),
     )
 }

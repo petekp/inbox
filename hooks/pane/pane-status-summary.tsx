@@ -2,13 +2,13 @@ import { resumeNoteHere } from '../mod/mod-state'
 import type { PaneStatusCtx, StatusTarget } from './pane-context'
 import type { KeyAction } from './pane-keys'
 import { foldKey } from './fold-keys'
-import { DESKTOP_CELL_PT, STATUS_PAD_Y } from './pane-sizes'
+import { DESKTOP_CELL_PT, STATUS_PAD_Y, desktopPad } from './pane-sizes'
 import type { PaneStatusBlocks } from './pane-status-block'
 import { desktopFrameLines, desktopSpaceLines, desktopTextLines, exactly, plus, stackedIn } from './pane-status-tops'
 import type { Drawn } from './pane-status-tops'
 import { resumeOf } from '../../core/view/banners'
 import { foldGlyph } from '../../core/view/fold-chevron'
-import { DESKTOP_LINE_PT, ITEM_GAP_PT } from '../../core/view/layout'
+import { CONTROL_GAP_PT, DESKTOP_LINE_PT, ITEM_GAP_PT } from '../../core/view/layout'
 import { deliveryLabel } from '../../core/view/rows'
 import { CONTINUE_KEYS_ID, stepsKeyRows } from '../../core/view/steps-keys'
 import { CHANGE_WORD_GAP, DECIDED_TEXT, isNoteOpen } from '../../core/view/steps-note'
@@ -129,6 +129,11 @@ export function paneStatusSummary(
       [{ text }, ...(why === null ? [] : [{ text: ` ${why}`, isMuted: true as const }])],
       width,
     )
+  const decidedPad = look === 'desktop' ? desktopPad(CONTROL_GAP_PT) : 1
+  const decidedSpace: Drawn = {
+    el: <Box key="status-note-space" flexShrink={0} paddingTop={decidedPad} />,
+    lines: exactly(look === 'desktop' ? desktopSpaceLines(decidedPad) : 1),
+  }
   /** What changed while the person was away: a fold whose title opens and shuts it. */
   const noteBlock = (note: StepsNote): Drawn => {
     const isOpen = isNoteOpen(note, isUnfolded)
@@ -136,7 +141,11 @@ export function paneStatusSummary(
     const decided =
       note.decided.length === 0
         ? []
-        : [paragraph('status-note-decided', DECIDED_TEXT, width), ...note.decided.map(choiceLine)]
+        : [
+            ...(note.changes.length === 0 ? [] : [decidedSpace]),
+            paragraph('status-note-decided', DECIDED_TEXT, width),
+            ...note.decided.map(choiceLine),
+          ]
     const body = isOpen ? [...note.changes.map(changeLine), ...decided] : []
     const key = `status-${note.id}`
     if (look === 'terminal') return block(key, placed('status-note-inset', [title, ...body]), isBlockSelected(note.id))
