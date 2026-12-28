@@ -100,6 +100,7 @@ export function checkLookMap(root, errors) {
       'codex/src',
       'omp/src',
       'herdr/src',
+      'antigravity/src',
       'exact',
       'exact/bridge',
     ].filter(dir => exists(root, dir))

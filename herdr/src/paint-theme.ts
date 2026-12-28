@@ -214,10 +214,8 @@ export const LINE = `${LINE_HEIGHT}px`
 export const HEAD_TEXT = 15
 export const HEAD_LINE = '24px'
 
-/**
- * The spacing roles, each a step of the shared scale in `core/view/layout.ts`, so every look spaces its blocks alike. The
- * vertical gaps rise from `INSIDE_GAP` to `SECTION_GAP`, so space shows what belongs together.
- */
+// The spacing roles, each a step of the shared scale in `core/view/layout.ts`, so every look spaces its blocks alike. The
+// vertical gaps rise from `INSIDE_GAP` to `SECTION_GAP`, so space shows what belongs together.
 /** A title to each line under it, and the head's title to its notes. */
 export const INSIDE_GAP = INSIDE_GAP_PT
 /** Two one-line items of a list, as a subject's later children or two Help lines. */

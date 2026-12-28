@@ -78,7 +78,8 @@ export function realHcProblem(): string | null {
     for (const [shell, flag] of shells) {
       for (const tool of Object.keys(DEFAULT_STUBS)) {
         const r = spawnSync(shell, [flag, `command -v ${tool}`], { env, encoding: 'utf8' })
-        const found = r.stdout.trim()
+        if (r.error) return `${shell} ${flag} failed to run for ${tool}: ${r.error.message}`
+        const found = (r.stdout ?? '').trim()
         const expected = join(bin, tool)
         let matches = found === expected
         if (!matches && found) {
