@@ -230,7 +230,7 @@ export function paneRows(
             pos: 'mid' as const,
             rest: '',
             drawn: keyRow(row.id, line.keys, line.more, keysRoom, n),
-            isTextLine: line.keys.length === 0 && !line.more[0]?.key.startsWith('typekey-'),
+            isTextLine: line.keys.length === 0,
           }))),
     ]
     const entries =
