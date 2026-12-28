@@ -45,11 +45,14 @@ function leaveWorktree({ raw, is }: ToolInput): string {
     : 'delete its separate copy of the project'
 }
 
-function watch({ raw }: ToolInput): string | ToolAction {
+function watch({ raw, object }: ToolInput): string | ToolAction {
   const said = describedAction(raw('description'))
   if (raw('command')) return commandAction(raw('command'), said && `watch ${said}`)
 
-  return named('watch', said, 'watch for changes')
+  const site = siteOf(toolInput(object('ws')).raw('url'))
+  const watched = said || 'for changes'
+
+  return site ? `watch ${watched} on ${site}` : `watch ${watched}`
 }
 
 const CLOUD_TASKS: Readonly<Record<string, string>> = {

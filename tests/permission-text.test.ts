@@ -10,6 +10,9 @@ test('a permission names the file, site, skill or agent its call gives, in words
   expect(titleOf('WebFetch', { url: 'https://user:pass@docs.example.com/a?key=1' })).toBe(
     'Claude to read a page on docs.example.com',
   )
+  expect(titleOf('Monitor', { description: 'Price changes', ws: { url: 'wss://feed.example.com/v1?token=1' } })).toBe(
+    'Claude to watch price changes on feed.example.com',
+  )
   expect(titleOf('Skill', { skill: 'deploy' })).toBe('Claude to use the deploy skill')
   expect(titleOf('Grep', { pattern: 'TODO', path: '/repo/src' })).toBe('Claude to search files for "TODO" in src')
   expect(titleOf('EnterWorktree')).toBe('Claude to work in a separate copy of the project')

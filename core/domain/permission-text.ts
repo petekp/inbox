@@ -11,7 +11,7 @@ export type ToolAction = {
 /** What a permission dialog asks: its title's words after "Allow", and the command the title does not quote. */
 export type PermissionAsk = { text: string; command?: string }
 
-/** A tool call's arguments, each read as text, a list or a file's name, and empty when the call gives none. */
+/** A tool call's arguments, each read as text, a list, an object or a file's name, and empty when the call gives none. */
 export type ToolInput = ReturnType<typeof toolInput>
 
 /** The most a title or the line under it quotes of a command. No more of one is saved or published. */
@@ -30,6 +30,7 @@ export function toolInput(input: Record<string, unknown>) {
     text,
     file: (key: string): string => baseName(text(key)),
     list: (key: string): unknown[] => (Array.isArray(input[key]) ? input[key] : []),
+    object: (key: string): Record<string, unknown> => ({ ...(input[key] as object | null | undefined) }),
     is: (key: string): boolean => input[key] === true,
   }
 }
