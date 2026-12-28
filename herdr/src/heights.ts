@@ -130,6 +130,11 @@ export class Heights {
     return (this.sizes.get(key) ?? this.sizes.get(originalKey(key)))?.width
   }
 
+  /** Whether both last measured at one zoom, so text wraps alike in both in a pane of one width. */
+  isAtZoomOf(other: Heights): boolean {
+    return this.zoom === other.zoom
+  }
+
   /**
    * Saves a size gpui-kit's size callback reported at `zoom`. The callback reports a size the zoom has already scaled,
    * while a size set on an element, as `h`, is at zoom 1 and the app scales it, so the size is kept divided by the zoom.
