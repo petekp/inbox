@@ -6,11 +6,14 @@ import type { Block, RowBlock } from './blocks'
 import type { FormSwap } from './form-swap'
 import type { Sizes } from './heights'
 
-/** The height of `COLLAPSED_TITLE_LINES` lines, the most a collapsed title shows. */
-export const CLIPPED_HEIGHT = COLLAPSED_TITLE_LINES * LINE_PT
+/** The most lines a row's title takes while it is not open: its own `titleLines`, else `COLLAPSED_TITLE_LINES`. */
+const linesOf = (r: RowBlock): number => r.titleLines ?? COLLAPSED_TITLE_LINES
 
-/** The most a title's measured height can be and still fit `COLLAPSED_TITLE_LINES` lines, with half a px for rounding. */
-const CUT_ROOM = CLIPPED_HEIGHT + 0.5
+/** The height of the most lines a title takes while its row is not open. */
+export const clippedHeightOf = (r: RowBlock): number => linesOf(r) * LINE_PT
+
+/** The most a title's measured height can be and still fit those lines, with half a px for rounding. */
+const cutRoomOf = (r: RowBlock): number => clippedHeightOf(r) + 0.5
 
 /** The most a title's measured height can be and still fit one line, with half a px for rounding. */
 const LINE_ROOM = LINE_PT + 0.5
@@ -73,7 +76,7 @@ const isOneLineRow = (r: RowBlock): boolean => r.settled !== null
 
 /**
  * How a row's title draws when the row is not open: `text` on one line cut with an ellipsis, or wrapped, `isClipped`
- * to `COLLAPSED_TITLE_LINES` lines while the look has not yet measured where it is cut, and the height it rests at,
+ * to its lines (`linesOf`) while the look has not yet measured where it is cut, and the height it rests at,
  * undefined until the whole title is measured. With `secondLine`, `text` is the first line and `secondLine` the next,
  * cut on one line with an ellipsis, as for a word wider than a line.
  */
@@ -93,27 +96,27 @@ function isCutMeasured(r: RowBlock, sizes: Sizes): boolean {
 }
 
 /**
- * A row's title cut to `COLLAPSED_TITLE_LINES` lines: whole when it fits them, else cut after its last word that fits
+ * A row's title cut to its lines (`linesOf`): whole when it fits them, else cut after its last word that fits
  * them beside an ellipsis (`cutAtWord`), as the look measures each cut wrapped. When that cut takes one line, the word
  * after it is wider than a line, so the second line holds that word and the rest, cut inside it. A title with no word
  * that fits draws on one line, cut inside its first word.
  */
 export const cutTitleOf = (r: RowBlock, sizes: Sizes): ShortTitle =>
-  sizes.once(`cut ${r.id} ${r.title}`, () => cutTitle(r, sizes))
+  sizes.once(`cut ${linesOf(r)} ${r.id} ${r.title}`, () => cutTitle(r, sizes))
 
 function cutTitle(r: RowBlock, sizes: Sizes): ShortTitle {
   const whole = sizes.get(wholeId(r.id))
-  if (whole !== undefined && whole <= CUT_ROOM)
+  if (whole !== undefined && whole <= cutRoomOf(r))
     return { text: wrappedTitleOf(r, sizes), isOneLine: false, isClipped: false, height: whole }
   if (whole === undefined || !isCutMeasured(r, sizes))
     return {
       text: wrappedTitleOf(r, sizes),
       isOneLine: false,
       isClipped: true,
-      height: whole === undefined ? undefined : CLIPPED_HEIGHT,
+      height: whole === undefined ? undefined : clippedHeightOf(r),
     }
   const heightOf = (cut: string) => sizes.get(cutId(r.id, cut)) ?? Infinity
-  const head = cutAtWord(r.title, cut => heightOf(cut) <= CUT_ROOM)
+  const head = cutAtWord(r.title, cut => heightOf(cut) <= cutRoomOf(r))
   if (head === null) return { text: r.title, isOneLine: true, isClipped: false, height: LINE_PT }
   const height = heightOf(`${head}…`)
   const lineEnd = r.title.indexOf(' ', head.length)
@@ -123,7 +126,7 @@ function cutTitle(r: RowBlock, sizes: Sizes): ShortTitle {
       secondLine: r.title.slice(lineEnd + 1),
       isOneLine: false,
       isClipped: false,
-      height: CLIPPED_HEIGHT,
+      height: 2 * LINE_PT,
     }
 
   return { text: `${head}…`, isOneLine: false, isClipped: false, height }

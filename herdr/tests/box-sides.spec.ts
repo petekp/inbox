@@ -20,6 +20,7 @@ import {
   startedAfresh,
   terminalOf,
   toAll,
+  withStepNoRowNames,
   writeAsks,
 } from './agents'
 import { edgesOf } from './box-edges'
@@ -108,6 +109,7 @@ test('projects with nothing for the person have even space in and around each bo
 test("the rest of a goal's rows and its steps left have even space in and around each box", async () => {
   const panel = await openedOn(LEAD)
   await withQuietSession(panel)
+  await withStepNoRowNames(panel, LEAD, 'Release notes written')
   toAll(panel)
   click(panel, `fold press more ${keyOf(LEAD)}`)
   click(panel, `press goal ${keyOf(LEAD)}`)

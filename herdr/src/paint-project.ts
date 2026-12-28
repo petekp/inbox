@@ -12,6 +12,7 @@ import { partsOf } from './paint-status-line'
 import {
   CONTROL_GAP,
   HEAD_LINE,
+  HEAD_LINE_PT,
   HEAD_TEXT,
   INSET,
   LINE_HEIGHT,
@@ -53,7 +54,7 @@ export function projectEl(b: ProjectBlock, p: Paint, isInert: boolean): Element 
     .pl(p.edge)
     .pr(p.edge)
     .py(padOf(b))
-    .items_center()
+    .items_start()
     .text_size(HEAD_TEXT)
     .line_height(HEAD_LINE)
     .child(partEl('name', div().min_w(0).whitespace_normal().font_semibold().child(b.name)))
@@ -61,13 +62,14 @@ export function projectEl(b: ProjectBlock, p: Paint, isInert: boolean): Element 
       partEl(
         'owner',
         div()
+          .flex_1()
           .min_w(0)
           .truncate()
           .text_color(t.muted)
           .when(b.owner !== null, e => e.ml(CONTROL_GAP).child(b.owner ?? '')),
       ),
     )
-    .when(opens !== null, e => e.child(pageArrowEl(faintOf(t)).ml(CONTROL_GAP)))
+    .when(opens !== null, e => e.child(pageArrowEl(faintOf(t)).h(HEAD_LINE_PT).ml(INSET)))
   if (opens === null) return line
   const layers = pressLayers(
     { b, label: `Open: ${b.name}`, press: cx => p.open(opens, cx, b.id), isSelected: false },
@@ -104,11 +106,13 @@ export function goalEl(b: GoalBlock, p: Paint, isInert: boolean): Element {
   const line = p.isNarrow
     ? v_flex().child(words).children(bar)
     : h_flex().items_start().gap(INSET).child(words).children(bar)
+  const drawn = line.pl(p.edge).pr(p.edge).py(padOf(b))
+  if (toggle === null) return drawn
   const layers = pressLayers(
     {
       b,
       label: [b.text, b.bar?.label].filter(Boolean).join(', '),
-      press: (cx, isAll) => (toggle ? p.press(toggle, cx, isAll) : p.open(b.opens, cx, b.id)),
+      press: (cx, isAll) => p.press(toggle, cx, isAll),
       isSelected: false,
     },
     [],
@@ -116,13 +120,14 @@ export function goalEl(b: GoalBlock, p: Paint, isInert: boolean): Element {
     isInert,
   )
 
-  return div()
-    .relative()
-    .child(layers.under)
-    .child(line.pl(p.edge).pr(p.edge).py(padOf(b)))
+  return div().relative().child(layers.under).child(drawn)
 }
 
-/** A named line keeps to one line: the name, then what it does now, cut before the arrow. A step wraps. */
+/**
+ * A named line says its name, then what it does now, cut before the arrow. In a narrow pane what it does goes on a line
+ * of its own when it does not fit beside the name. A step wraps. The › of a page sits at the line's end, and the chevron
+ * of a fold after its words, as every fold's does.
+ */
 export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
   const { t } = p
   const { partEl } = partsOf('work', b.id, null, p)
@@ -136,8 +141,6 @@ export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
       : h_flex()
           .flex_1()
           .min_w(0)
-          .h(LINE_HEIGHT)
-          .overflow_hidden()
           .flex_wrap()
           .items_start()
           .gap_x(NAME_TO_TEXT_PT)
@@ -157,7 +160,17 @@ export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
                 ),
               ),
           )
-          .child(partEl('under', text.flex_1().min_w(MIN_TEXT_COLUMN_PT).truncate()))
+          .when(b.text !== '', e =>
+            e.child(
+              h_flex()
+                .flex_1()
+                .min_w(MIN_TEXT_COLUMN_PT)
+                .child(partEl('under', text.min_w(0).truncate()))
+                .when(toggle !== null, el =>
+                  el.child(foldChevronEl(t, { isOpen: b.isUnfolded, isLive: false }).mr(-PAGE_ARROW_W)),
+                ),
+            ),
+          )
   const line = nestedEl(h_flex(), `indent ${b.id}`, b.depth, p)
     .pl(p.edge)
     .py(padOf(b))
@@ -165,7 +178,6 @@ export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
     .child(partEl('mark', dotEl(b.isWorking, t)))
     .child(words)
     .when(opens !== null, e => e.child(pageArrowEl(faintOf(t)).ml(INSET)))
-    .when(toggle !== null, e => e.child(foldChevronEl(t, { isOpen: b.isUnfolded, isLive: false }).mr(-PAGE_ARROW_W)))
   const press = (cx: Parameters<Paint['open']>[1], isAll: boolean) => {
     if (toggle) p.press(toggle, cx, isAll)
     else if (opens) p.open(opens, cx, b.id)

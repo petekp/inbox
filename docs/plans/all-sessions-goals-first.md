@@ -9,11 +9,13 @@ All sessions shows each project once. A project that needs them shows its goal, 
 From top to bottom, a project that needs the person has:
 
 1. Its name, with a › only when it has one session or coordinator to open.
-2. For each coordinator, and each session with no coordinator, the goal, with the goal bar at the end of the line. Pressing the goal lists the steps left. In a project with several, that list ends in the session's name with a ›, which opens its page. A goal with no steps left to list opens the page at once.
-3. The rows that wait on the person. A row that holds up a known step has "Holds up:" and the step under its title. A stopped turn names its session when the project has several.
+2. For each coordinator, and each session with no coordinator, the goal, with the goal bar at the end of the line. Pressing the goal opens a list in place, "Left:" with the steps left. When rows on the page already name some of them, it reads "Also left:" and names only the others, so no step shows twice. In a project with several goals, the session's name follows with a ›, which opens its page. A goal with nothing to list takes no press.
+3. The rows that wait on the person. A row that holds up a known step has "Holds up:" and the step under its title. Closed, a title takes up to three lines and the step's name up to two. A stopped turn names its session when the project has several.
 4. A line for each step under way that no row holds up.
 
-A block of rows shows at most three, then "2 more", which opens the rest in place. A row the person just settled, one with an open reply and one whose press failed show past that limit, as today.
+A block of rows shows at most three, then "2 more", which opens the rest in place. These rows show past that limit until the person comes to the page again: one they just settled, one with an open reply, one whose press failed or may be lost, and one that Undo brought back.
+
+A › at the right edge of a line opens a page. A › after a line's words opens a fold in place and turns down when open, as every fold in Herdr does.
 
 ## Data
 
@@ -35,7 +37,7 @@ Herdr builds each summary itself from the session's saved file, so it has the st
 
 A new shared module in `core/view`, `projects-page.ts`, owns the rules below. It takes a `ScopedView` and the order last shown, and returns projects, their goals and their rows. A look only draws them.
 
-**Which project a session is in.** `isCoordinator` in `core/view/scoped-cards.ts` says which sessions are coordinators. A coordinator is always in the project of its own repository, also when another one runs it. So is a session no coordinator runs, or whose coordinator ended. A session a coordinator runs is in the project of the nearest coordinator above it, also when it works in another repository, since its work serves that goal.
+**Which project a session is in.** `isCoordinator` in `core/view/scoped-cards.ts` says which sessions are coordinators. A coordinator is always in the project of its own repository, also when another one runs it. So is a session no coordinator runs, or whose coordinator ended. A session a coordinator runs is in the project of the nearest coordinator above it, also when it works in another repository, since its work serves that goal. A coordinator that another one runs gets its own project only when its repository is known and differs. In the same repository it stays under the goal of the one above it. Sessions that ended or are not read yet are skipped, and the sessions under them pass to the next one above.
 
 **A session with no known repository.** It takes the repository another session gives for the same folder on the same machine. Otherwise it is in a project of its own, under the session's name. This covers an older summary, a folder with no such remote and the home folder. Two worktrees of a repository with no remote are two projects.
 
@@ -47,9 +49,11 @@ A new shared module in `core/view`, `projects-page.ts`, owns the rules below. It
 
 **Rows.** They are the questions, tasks, stopped turns and open dialogs, and each helper or coordinator that waits in its own terminal, from `blockedAgentsOf`. A helper with no session of its own is a row under the coordinator that started it.
 
-**What a row holds up.** A row of the session that has the goal names the steps in `asks[].steps`. A row of a session under it, at any depth, names the step of the helper that leads to it. `teamOf` in `core/view/steps-team.ts` has that rule for a coordinator's Status: it matches by terminal and leaves out a row from before the helper's work or after it. The two pages share it. A stopped turn, an open dialog and a waiting helper hold up a step this way too, so the row says why the bar marks that step. With no match the row has no such line. A summary lists at most 12 helpers, finished ones dropped first, so a row under a 13th can lack the line.
+**What a row holds up.** A row of the session that has the goal names the steps in `asks[].steps`. A row of a session under it, at any depth, names the step of the helper that leads to it. `teamOf` in `core/view/steps-team.ts` has that rule for a coordinator's Status: it matches by terminal and leaves out a row from before the helper's work or after it. The two pages share it. A stopped turn, an open dialog and a waiting helper hold up a step this way too, so the row says why the bar marks that step. With no match the row has no such line.
 
-**The bar.** It uses `GoalBar` and its colors from `core/view/goal-bar.ts`. A step is held while a question or task on the page holds it up, or while a helper whose step it is stopped or waits at a dialog. When the last such row closes, the segment goes back to its own color and the step's line appears.
+When the session that has the goal stops, or waits at a permission or another dialog, it holds up its own steps under way. A step that a helper still works on is not held up. A summary lists at most 12 helpers, finished ones dropped first, so a row under a 13th can lack the line.
+
+**The bar.** It uses `GoalBar` and its colors from `core/view/goal-bar.ts`. A step is held while any row on the page holds it up, by the rules above. When the last such row closes, the segment goes back to its own color and the step's line appears.
 
 **Steps under way.** Each has a line, unless a row holds it up. The dot is filled while the session or one it runs works, and hollow otherwise.
 
@@ -64,7 +68,8 @@ A new shared module in `core/view`, `projects-page.ts`, owns the rules below. It
 ### What leaves the page
 
 - Finds. Each session's own page and each coordinator's page have them.
-- PRs that wait on nobody, which those pages have too. A PR with a conflict, a failed check or open review comments stays, as one row under its project after the questions and tasks, with what today's row on All says and does. [#1950](https://github.com/petekp/inbox/issues/1950) replaces that row. A PR ready to merge becomes a row by the rule in [#1950](https://github.com/petekp/inbox/issues/1950): the agent asked, or a day has passed. That rule needs the time a PR became ready, which nothing saves yet, and it applies to every page with Asks. So it belongs to that issue. Its rows then show here with no change to this page.- The groups of asks, Active, and the Quiet fold for the whole page.
+- PRs that wait on nobody, which those pages have too. A PR with a conflict, a failed check or open review comments stays, as one row under its project after the questions and tasks, with what today's row on All says and does. [#1950](https://github.com/petekp/inbox/issues/1950) replaces that row. A PR ready to merge becomes a row by the rule in [#1950](https://github.com/petekp/inbox/issues/1950): the agent asked, or a day has passed. That rule needs the time a PR became ready, which nothing saves yet, and it applies to every page with Asks. So it belongs to that issue. Its rows then show here with no change to this page.
+- The groups of asks, Active, and the Quiet fold for the whole page.
 
 A permission row still says where to answer. Allow and Deny are not part of this work.
 
@@ -83,7 +88,9 @@ A permission row still says where to answer. Allow and Deny are not part of this
 
 ### Herdr
 
-The page replaces both forms behind `ALL_FORM` in `herdr/src/all-form.ts`. These go: `all-form.ts`, `draw-all-list.ts`, `draw-all-cards.ts`, and `sessionsPage` in `core/view/scoped-cards.ts` with the blocks and tests only it uses. In `core/view/sessions-list.ts` only the parts for All go, since `draw-ask-groups.ts` draws a coordinator's page with the rest. What `scoped-cards.ts` shares with a coordinator's page stays, and so does `sessionSentence`, which the new page uses.
+The page replaces the list and the cards All had, and their code is deleted. What `core/view/scoped-cards.ts` shares with a coordinator's page stays, and so does `sessionSentence`, which the new page uses. A coordinator's page takes its groups of asks from `ScopedAskGroup` in `core/view/scoped-groups.ts`.
+
+Lines under one goal are 30 pt apart, two goals 40 pt and two projects more, from `ITEM_GAP_PT`, `GOAL_GAP_PT` and `SECTION_GAP_PT` in `core/view/layout.ts`.
 
 Rows use the drawing of today's rows, `askRowBlock`, so answers, replies, Undo and errors behave as they do now. They leave out the goal that `askRowBlock` adds as context, since it stands above them. The goal bar uses `paint-goal-bar.ts`. In a narrow pane the bar goes under the goal.
 
@@ -93,12 +100,12 @@ A draw has 50 ms. `near-view.ts` already draws only the blocks near the view, so
 
 The helper runs `projectsPage` and sends its result as lines, as it does for Status today. The wire gains the goal, the bar and the project of a line, so `VIEW_SCHEMA` changes. The helper must pass `terminals` to `buildScopedView`. Without them it cannot match a helper's row to a step. It keeps the shown order for each viewer.
 
-This replaces the part of [Coordinators as cards in Exact](exact-inbox-cards.md) about All. The part about a coordinator's page stands.
+[A coordinator's page in Exact](exact-inbox-cards.md) plans the page of a single coordinator.
 
 ## Pull requests, in order
 
-1. The summary fields, with `docs/for-other-tools.md` and its test. Waits for nothing. Nothing reads them yet, and other tools can.
-2. `projects-page.ts` and the Herdr page, with the two old forms deleted. Building waits for nothing. Merging waits for [#2234](https://github.com/petekp/inbox/pull/2234), which changes `near-view.ts`, `heights.ts` and `paint-scope.ts`.
+1. The summary fields, with `docs/for-other-tools.md` and its test. Merged as [#2239](https://github.com/petekp/inbox/pull/2239).
+2. `projects-page.ts` and the Herdr page, with the two old forms deleted. It builds on the slides of [#2234](https://github.com/petekp/inbox/pull/2234), which is merged.
 3. Herdr's button "New from Harbor ↓", shown when a new row arrives below what is on screen. Until it lands, the new row waits in its place unannounced.
 4. The Exact page, on the web and the iPhone. Waits for the `web-row-moves` branch, which changes `inbox-rows.contract` and `app.contract`.
 

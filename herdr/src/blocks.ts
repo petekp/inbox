@@ -174,6 +174,8 @@ export type RowBlock = {
   opens?: SessionKey
   /** Whether `source` names no session, so a press on it is a press on the row. */
   isPlainSource?: true
+  /** The most lines its title takes while it is not open, where the page allows more than `COLLAPSED_TITLE_LINES`. */
+  titleLines?: number
   /**
    * The row's press status, with the press result it reads when it has one. `aged` is its
    * words and the time its age counts from, for a status that ends with its age, as a PR row's does.

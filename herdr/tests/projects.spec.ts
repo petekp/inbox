@@ -28,6 +28,7 @@ import {
   startedAfresh,
   terminalOf,
   toAll,
+  withStepNoRowNames,
   writeAsks,
 } from './agents'
 import { allOf, sessionFiles, setExtraTerminals } from './gpui-stand-in'
@@ -87,8 +88,9 @@ test('a goal shows three things that wait, and a press shows the rest in place',
   expect(panel.panel.pages.top.is).toBe('all')
 })
 
-test('a press on a goal shows the steps left, and another hides them', async () => {
+test('a press on a goal shows the steps left that no row names, and another hides them', async () => {
   const panel = await onAll(HERE)
+  await withStepNoRowNames(panel, HERE, 'Release notes written')
   const left = `left ${keyOf(HERE)}`
   const pressGoal = () => {
     panel.click(found(panel.paint(), `press goal ${keyOf(HERE)}`))
@@ -97,7 +99,7 @@ test('a press on a goal shows the steps left, and another hides them', async () 
   }
   expect(blockOf(panel, left)).toBeUndefined()
   pressGoal()
-  expect(blockOf(panel, left)).toMatchObject({ kind: 'note' })
+  expect(blockOf(panel, left)).toMatchObject({ kind: 'note', text: 'Also left: Release notes written' })
   pressGoal()
   expect(blockOf(panel, left)).toBeUndefined()
 })

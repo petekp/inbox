@@ -1,5 +1,4 @@
 import {
-  partitionStatusNodes,
   scopedRowOrigin,
   sessionShortName,
   type LiveTerminal,
@@ -8,28 +7,16 @@ import {
   type ScopedView,
 } from './scoped-view'
 import type { RowFrom } from './scoped-from'
-import { compareAsksOwnFirst } from './scoped-groups'
-import { scopedAskId, TERMINAL_WAIT_MARK } from './scoped-plan'
+import { TERMINAL_WAIT_MARK } from './scoped-plan'
 import { sessionDisplayName, type SessionKey } from '../domain/session-tree'
 
-/** How many rows a card shows. The rest are on its session's page. */
-const CARD_ROWS_MAX = 3
-
 export const SESSION_CARD_COPY = {
-  open: 'Open',
-  moreForYou: (count: number) => `${count} more for you`,
-  /** What a session does now, before its Status says it. */
-  working: 'Working',
-  idle: 'Idle',
   waitsInTerminal: (name: string) => `${name} waits in its terminal`,
   waitsInItsTerminal: 'Waits in its terminal',
   /** Over the row that an empty tab leads with, from session `name`. */
   nextIn: (name: string) => `Next, in ${name}`,
   isBlocked: (name: string) => `${name} is blocked`,
 }
-
-/** Why a card or a line about a session may miss something: a session it covers is not read yet or does not answer. */
-type UnreadNote = 'reading' | 'unreachable' | "can't be read"
 
 /** A helper, or a coordinator, that waits on the person's answer or approval in its own terminal. */
 export type BlockedAgent = {
@@ -48,41 +35,13 @@ export type BlockedAgent = {
 }
 
 /**
- * One thing in a card that needs the person: an ask, a stopped turn or an open dialog, or an agent that waits. An ask
+ * One thing on a page that needs the person: an ask, a stopped turn or an open dialog, or an agent that waits. An ask
  * with `settled` is one a press settled, which keeps its place for now.
  */
 export type CardRow = { is: 'ask'; id: string; row: ScopedAskRow } | { is: 'agent'; id: string; agent: BlockedAgent }
 
-/**
- * A session at the top of All, or a coordinator that another one runs: its name, what it does now, and what in it needs
- * the person. A card holds its session and the sessions under it, down to the next coordinator, which has its own card
- * inside this one. So each row is in one card only.
- */
-export type SessionCard = {
-  kind: 'coordinator' | 'session'
-  sessionKey: SessionKey
-  name: string
-  /** The session's machine, when it is not this one, and the parent it lost, or null. */
-  origin: string | null
-  /** What the session does now, as its Status headline says it, or null before its Status has one. */
-  sentence: string | null
-  /** Whether its agent works on a turn now. */
-  isWorking: boolean
-  unread: UnreadNote | null
-  /** The first `CARD_ROWS_MAX` things that need the person, and those `sessionsPage` shows past that. */
-  rows: CardRow[]
-  /** How many more there are. */
-  moreCount: number
-  /** The coordinators it runs. */
-  cards: SessionCard[]
-}
-
-/** Whether a card's row takes the cursor, as every one does but a settled one. */
+/** Whether a row takes the cursor, as every one does but a settled one. */
 export const isOpenRow = (r: CardRow): boolean => r.is === 'agent' || r.row.settled === undefined
-
-/** Whether a card, or one inside it, has something for the person, or a row a press just settled. */
-export const needsPerson = (card: SessionCard): boolean =>
-  card.rows.length > 0 || card.moreCount > 0 || card.cards.some(needsPerson)
 
 /**
  * The place of a session, by its key, or of a row, by its id. `left` is null while it shows. Once it left, it is a
@@ -93,19 +52,6 @@ type ShownPlace = { id: string; left: number | 'taken' | null }
 /** The sessions and rows a page showed since the person came to it, in their order. */
 export type ShownOrder = readonly ShownPlace[]
 
-type SessionsPage = {
-  /**
-   * A card for every coordinator that none runs, and for every other session with open work. Coordinators with something
-   * waiting come first, then other sessions with something waiting, then the coordinators with nothing waiting, then the
-   * rest.
-   */
-  cards: SessionCard[]
-  /** The sessions with no open work, which All folds away. */
-  quiet: ScopedStatusNode[]
-  /** The order to keep once a draw shows this page. */
-  order: ShownOrder
-}
-
 /** A session and every session under it. */
 export const everyUnder = (node: ScopedStatusNode): ScopedStatusNode[] => [node, ...node.children.flatMap(everyUnder)]
 
@@ -115,14 +61,6 @@ const runsOthers = (node: ScopedStatusNode): boolean =>
 /** A session is a coordinator by its label too, so it stays one between tasks, while it runs no session. */
 export const isCoordinator = (node: ScopedStatusNode): boolean =>
   runsOthers(node) || (node.hasCoordinatorLabel === true && node.state !== 'ended')
-
-const heldBy = (node: ScopedStatusNode): ScopedStatusNode[] => [
-  node,
-  ...node.children.filter(child => !isCoordinator(child)).flatMap(heldBy),
-]
-
-const coordinatorsUnder = (node: ScopedStatusNode): ScopedStatusNode[] =>
-  node.children.flatMap(child => (isCoordinator(child) ? [child] : coordinatorsUnder(child)))
 
 /** Whether the ask holds its session up until the person acts, as a stopped turn or an open dialog does. */
 export const holdsUp = ({ ask }: ScopedAskRow): boolean => ask.kind !== 'question' && ask.kind !== 'task'
@@ -195,32 +133,6 @@ export function blockedAgentsOf(
   return [...listed, ...unlisted]
 }
 
-function originOf({ host, orphanedUnder }: ScopedStatusNode): string | null {
-  const lostParent = orphanedUnder && `Parent ${sessionDisplayName(orphanedUnder.name)} (${orphanedUnder.reason})`
-
-  return [scopedRowOrigin(host, null), lostParent].filter(Boolean).join(' · ') || null
-}
-
-const byName = (a: ScopedStatusNode, b: ScopedStatusNode): number =>
-  sessionDisplayName(a.sessionName).localeCompare(sessionDisplayName(b.sessionName)) ||
-  a.sessionKey.localeCompare(b.sessionKey)
-
-/** Why `nodes` may miss something, or null once each was read. */
-function unreadNoteOf(nodes: readonly ScopedStatusNode[], unreadable: ReadonlySet<SessionKey>): UnreadNote | null {
-  if (nodes.some(n => n.state === 'unreachable')) return 'unreachable'
-  if (nodes.some(n => unreadable.has(n.sessionKey))) return "can't be read"
-  return nodes.some(n => n.isUnread) ? 'reading' : null
-}
-
-/** What waits in its own terminal or holds its session up first, then `compareAsksOwnFirst`. */
-const compareRows = (own: SessionKey) => {
-  const compareAsks = compareAsksOwnFirst(own)
-  const rankOf = (r: CardRow) => (r.is === 'agent' ? 0 : holdsUp(r.row) ? 1 : 2)
-
-  return (a: CardRow, b: CardRow): number =>
-    rankOf(a) - rankOf(b) || (a.is === 'ask' && b.is === 'ask' ? compareAsks(a.row, b.row) : 0)
-}
-
 /** The ids of `shown`, with each one of `kept` that no longer shows still after the one it followed. */
 function withPlacesHeld(kept: ShownOrder, shown: readonly string[]): string[] {
   const isShown = new Set(shown)
@@ -285,69 +197,4 @@ export function keepsShownOrder(
   }
 
   return { orderWith, inShownOrder }
-}
-
-/**
- * All, as a card for each session. A row a press settled shows past the limit too, and counts as waiting nowhere.
- * `order` is what the last draw showed, empty at first. Once every session was read, what shows holds its order until
- * the person comes to All again, as `keepsShownOrder` says. A row past the limit counts in `moreCount`.
- * `alwaysShown` are the rows past the limit that show all the same: one with an open reply, and each whose last press
- * failed, so its error can be read. `isOpening` says the person comes to All with this draw, which sorts it afresh.
- */
-export function sessionsPage(
-  view: ScopedView,
-  order: ShownOrder,
-  alwaysShown: ReadonlySet<string> = new Set(),
-  isOpening = false,
-): SessionsPage {
-  const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening)
-  const unreadable = new Set(view.degradedSources.flatMap(d => d.affectedSessionKeys))
-  const nodes = new Map(view.status.nodes.flatMap(everyUnder).map(n => [n.sessionKey, n]))
-  const blockedAgents = blockedAgentsOf(nodes, view.terminals)
-  const holders = new Set(blockedAgents.map(a => a.opens))
-  const isWaiting = (node: ScopedStatusNode): boolean =>
-    everyUnder(node).some(n => n.asks.length > 0 || holders.has(n.sessionKey))
-  const settledOf = (n: ScopedStatusNode) => view.settled.asks.filter(r => r.sessionKey === n.sessionKey)
-  const hasSettled = (node: ScopedStatusNode) => everyUnder(node).some(n => settledOf(n).length > 0)
-  const groups = new Map([...nodes.values()].map(n => [n, (isWaiting(n) ? 0 : 2) + (isCoordinator(n) ? 0 : 1)]))
-  const groupOf = (n: ScopedStatusNode) => groups.get(n) ?? groups.size
-  const byNeed = (a: ScopedStatusNode, b: ScopedStatusNode) => groupOf(a) - groupOf(b) || byName(a, b)
-  const listedRows = new Map<SessionKey, readonly CardRow[]>()
-  const listedIn = (cards: readonly SessionCard[]): string[] =>
-    cards.flatMap(c => [c.sessionKey, ...(listedRows.get(c.sessionKey) ?? []).map(r => r.id), ...listedIn(c.cards)])
-  const cardsOf = (nodes: readonly ScopedStatusNode[]): SessionCard[] =>
-    inShownOrder([...nodes].sort(byNeed), n => n.sessionKey).map(cardOf)
-  const cardOf = (node: ScopedStatusNode): SessionCard => {
-    const held = isCoordinator(node) ? heldBy(node) : everyUnder(node)
-    const heldKeys = new Set(held.map(n => n.sessionKey))
-    const listed: CardRow[] = [
-      ...blockedAgents.filter(a => heldKeys.has(a.opens)).map(agent => ({ is: 'agent' as const, id: agent.id, agent })),
-      ...held
-        .flatMap(n => [...n.asks, ...settledOf(n)])
-        .map(row => ({ is: 'ask' as const, id: scopedAskId(row), row })),
-    ]
-    const sorted = inShownOrder(listed.sort(compareRows(node.sessionKey)), r => r.id)
-    listedRows.set(node.sessionKey, sorted)
-    const rows = sorted.filter((r, i) => i < CARD_ROWS_MAX || !isOpenRow(r) || alwaysShown.has(r.id))
-
-    return {
-      kind: isCoordinator(node) ? 'coordinator' : 'session',
-      sessionKey: node.sessionKey,
-      name: sessionDisplayName(node.sessionName),
-      origin: originOf(node),
-      sentence: sessionSentence(node),
-      isWorking: node.isWorking,
-      unread: unreadNoteOf(held, unreadable),
-      rows,
-      moreCount: sorted.length - rows.length,
-      cards: cardsOf(coordinatorsUnder(node)),
-    }
-  }
-
-  const hasCard = (n: ScopedStatusNode) => isCoordinator(n) || isWaiting(n) || hasSettled(n)
-  const { active, quiet } = partitionStatusNodes(view.status.nodes.filter(n => !hasCard(n)))
-  const shown = view.status.nodes.filter(hasCard)
-  const cards = cardsOf([...shown, ...active])
-
-  return { cards, quiet, order: orderWith(listedIn(cards)) }
 }

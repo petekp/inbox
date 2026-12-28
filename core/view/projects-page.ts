@@ -1,6 +1,5 @@
 import { sessionDisplayName, type SessionKey, type SummaryDelegate, type SummaryStep } from '../domain/session-tree'
 import { barOf, type GoalBar, type GoalSegment } from './goal-bar'
-import { holdsUpLineOf } from './rows'
 import {
   blockedAgentsOf,
   everyUnder,
@@ -27,9 +26,17 @@ import { isAboutWork } from './steps-team'
 /** How many rows a goal shows before the rest go behind one line. */
 const GOAL_ROWS_MAX = 3
 
+/** The most lines a closed question or task takes on this page, where the person decides without opening it. */
+export const PROJECT_TITLE_LINES = 3
+
+/** The most lines the step under a closed row's title takes. */
+export const HELD_STEP_LINES = 2
+
 export const PROJECTS_COPY = {
   more: (count: number) => `${count} more`,
   left: (steps: readonly string[]) => `Left: ${steps.join(', ')}`,
+  alsoLeft: (steps: readonly string[]) => `Also left: ${steps.join(', ')}`,
+  holdsUp: (steps: readonly string[]) => `Holds up: ${steps.join(', ')}`,
   quiet: (count: number) => `${count} quiet`,
   working: 'Working',
   idle: 'Idle',
@@ -37,11 +44,17 @@ export const PROJECTS_COPY = {
   reading: (count: number) => `Reading ${count} more ${count === 1 ? 'session' : 'sessions'}`,
 }
 
-/** One thing under a goal that needs the person. `under` is the line under its title, as "Holds up Take deposits". */
-export type ProjectRow = (CardRow | { is: 'pr'; id: string; row: ScopedPrRow }) & { under: string | null }
+/**
+ * One thing under a goal that needs the person. `under` is the line under its title, as "Holds up: Take deposits", and
+ * `holds` the ids of the steps that line names.
+ */
+export type ProjectRow = (CardRow | { is: 'pr'; id: string; row: ScopedPrRow }) & {
+  under: string | null
+  holds: readonly string[]
+}
 
-/** A step under way that nothing on the page holds up. */
-type StepUnderWay = { id: string; name: string }
+/** A step under way that nothing on the page holds up. `step` is its id in the goal. */
+type StepUnderWay = { id: string; step: string; name: string }
 
 /** The goal of a session of the project, with what in it and in the sessions it runs needs the person. */
 export type ProjectGoal = {
@@ -53,8 +66,8 @@ export type ProjectGoal = {
   /** What its session does now, or null when the steps or the goal already say it. */
   sentence: string | null
   bar: GoalBar | null
-  /** The names of the steps not done. */
-  left: string[]
+  /** The steps not done. */
+  left: { id: string; name: string }[]
   rows: ProjectRow[]
   /** The rows past `GOAL_ROWS_MAX`, behind one line. */
   more: ProjectRow[]
@@ -82,6 +95,16 @@ type ProjectsPage = {
   /** Sessions no read has reached yet, which are in no project. */
   unreadSessions: number
   order: ShownOrder
+}
+
+/** What a goal's opened list says: the steps left that no line under the goal names, or null when they name each one. */
+export function stepsLeftText({ left, rows, more, underWay }: ProjectGoal, isMoreShown: boolean): string | null {
+  const shown = isMoreShown ? [...rows, ...more] : rows
+  const named = new Set([...shown.flatMap(r => r.holds), ...underWay.map(s => s.step)])
+  const others = left.filter(s => !named.has(s.id)).map(s => s.name)
+  if (others.length === 0) return null
+
+  return others.length === left.length ? PROJECTS_COPY.left(others) : PROJECTS_COPY.alsoLeft(others)
 }
 
 type Owner = { node: ScopedStatusNode; held: ScopedStatusNode[]; helperOf: Map<SessionKey, SummaryDelegate> }
@@ -136,6 +159,13 @@ function reposOf(nodes: readonly ScopedStatusNode[]): RepoOf {
   return n => n.repo ?? byFolder.get(folderOf(n) ?? '') ?? null
 }
 
+/** The steps under way that wait while their goal's session can do nothing: each but one a helper still works on. */
+function stepsHaltedIn({ steps, delegates }: ScopedStatusNode): readonly string[] {
+  const helped = new Set(delegates.filter(d => d.status === 'working').map(d => d.step))
+
+  return steps.filter(s => s.state === 'under-way' && !helped.has(s.id)).map(s => s.id)
+}
+
 /** The ids of the steps of `owner`'s goal that a row of its page holds up. */
 function heldStepsOf({ node, helperOf }: Owner, r: CardRow): readonly string[] {
   const stepOf = (helper: SummaryDelegate | undefined) => (helper?.step ? [helper.step] : [])
@@ -143,7 +173,7 @@ function heldStepsOf({ node, helperOf }: Owner, r: CardRow): readonly string[] {
     const own = node.delegates.find(d => d.status !== 'finished' && d.ref !== undefined && d.ref === r.agent.ref)
     return stepOf(own ?? helperOf.get(r.agent.opens))
   }
-  if (r.row.sessionKey === node.sessionKey) return r.row.ask.steps ?? []
+  if (r.row.sessionKey === node.sessionKey) return holdsUp(r.row) ? stepsHaltedIn(node) : (r.row.ask.steps ?? [])
   const helper = helperOf.get(r.row.sessionKey)
   const hasTimes = helper?.since !== undefined && helper.endedAt !== undefined
   const isAboutIt = hasTimes && isAboutWork({ since: helper.since ?? 0, endedAt: helper.endedAt ?? null }, r.row)
@@ -175,7 +205,7 @@ function goalRows(owner: Owner, agents: readonly BlockedAgent[], view: ScopedVie
     ...inOrder.map(row => ({ is: 'ask' as const, id: scopedAskId(row), row })),
     ...view.prs
       .filter(row => row.pr.needsYou === true && keys.has(row.owningSessionKey))
-      .map(row => ({ is: 'pr' as const, id: `scoped:${row.key}`, row, under: null })),
+      .map(row => ({ is: 'pr' as const, id: `scoped:${row.key}`, row, under: null, holds: [] })),
   ]
 }
 
@@ -230,12 +260,13 @@ export function projectsPage(
     const name = sessionDisplayName(node.sessionName)
     const holding = new Map<string, ProjectRow[]>()
     const listed = goalRows(owner, agents, view).map((r): ProjectRow => {
-      if (r.is === 'pr') return { ...r, under: null }
+      if (r.is === 'pr') return { ...r, under: null, holds: [] }
       const steps = heldStepsOf(owner, r).filter(id => stepNames.has(id))
       const isNamed = hasSeveral && r.is === 'ask' && r.row.ask.kind === 'stop'
       const parts = [isNamed ? sessionDisplayName(r.row.sessionName) : null]
-      const under = [...parts, holdsUpLineOf(steps.map(id => stepNames.get(id) ?? ''))].filter(Boolean).join(' · ')
-      const row = { ...r, under: under || null }
+      const held = steps.length > 0 ? PROJECTS_COPY.holdsUp(steps.map(id => stepNames.get(id) ?? '')) : null
+      const under = [...parts, held].filter(Boolean).join(' · ')
+      const row = { ...r, under: under || null, holds: steps }
       if (isOpenRow(r)) steps.forEach(id => holding.set(id, [...(holding.get(id) ?? []), row]))
       return row
     })
@@ -246,7 +277,7 @@ export function projectsPage(
     const isWorking = held.some(n => n.isWorking)
     const underWay = node.steps
       .filter(s => s.state === 'under-way' && !holding.has(s.id))
-      .map(s => ({ id: `under way ${node.sessionKey} ${s.id}`, name: s.name }))
+      .map(s => ({ id: `under way ${node.sessionKey} ${s.id}`, step: s.id, name: s.name }))
     const sentence = sessionSentence(node)
     const isSaidAbove = underWay.length > 0 || holding.size > 0 || sentence === node.goal
     const rank = Math.min(isWorking ? RANKS.working : RANKS.quiet, ...waiting.map(rankOf))
@@ -258,7 +289,7 @@ export function projectsPage(
       goal: node.goal,
       sentence: isSaidAbove ? null : sentence,
       bar: barOf(node.steps.map(s => segmentOf(s, holding.get(s.id) ?? []))),
-      left: [...stepNames.values()],
+      left: [...stepNames].map(([id, stepName]) => ({ id, name: stepName })),
       rows: sorted.filter(isShown),
       more: sorted.filter((r, i) => !isShown(r, i)),
       underWay,

@@ -1,5 +1,12 @@
 import { sessionDisplayName } from '../../core/domain/session-tree'
-import { PROJECTS_COPY, type Project, type ProjectGoal, type ProjectRow } from '../../core/view/projects-page'
+import {
+  PROJECTS_COPY,
+  PROJECT_TITLE_LINES,
+  stepsLeftText,
+  type Project,
+  type ProjectGoal,
+  type ProjectRow,
+} from '../../core/view/projects-page'
 import { isOpenRow } from '../../core/view/scoped-cards'
 import { button, type Block, type Button, type TreeStroke } from './blocks'
 import { addReplyTarget } from './draw-ask-groups'
@@ -10,7 +17,7 @@ import { scopedSettledBlock } from './draw-scoped-settled'
 import type { WorkBlock } from './project-block'
 
 /** A block of the page before the selection is known. `stop` says what the cursor stops on: a row, a line that opens, or null for neither. */
-export type ProjectItem = { id: string; stop: 'row' | 'line' | null; block: (o: PageRows) => Block }
+type ProjectItem = { id: string; stop: 'row' | 'line' | null; block: (o: PageRows) => Block }
 
 const toggleOf = (id: string, label: string): Button =>
   button(id, label, 'quiet', { is: 'view', change: { toggleFold: id } })
@@ -45,6 +52,10 @@ function workItem(work: Work): ProjectItem {
   }
 }
 
+/** The session a goal belongs to, under that goal, which opens its page. The goal's line and rows already say the rest. */
+const goalSessionItem = (g: ProjectGoal): ProjectItem =>
+  workItem({ id: `session ${g.sessionKey}`, isWorking: g.isWorking, name: g.name, text: '', opens: g.sessionKey })
+
 /** A session with nothing for the person, which opens its page. */
 const sessionItem = (g: ProjectGoal, at: { depth: number; tree: TreeStroke[] } = { depth: 0, tree: [] }): ProjectItem =>
   workItem({
@@ -59,7 +70,8 @@ const sessionItem = (g: ProjectGoal, at: { depth: number; tree: TreeStroke[] } =
 
 function rowBlock(r: ProjectRow, g: ProjectGoal, o: PageRows): Block {
   const { under } = r
-  if (r.is === 'agent') return blockedAgentBlock(r.agent, g.sessionKey, under, o)
+  if (r.is === 'agent')
+    return { ...blockedAgentBlock(r.agent, g.sessionKey, under, o), titleLines: PROJECT_TITLE_LINES }
   if (r.is === 'pr') {
     const isOwn = r.row.owningSessionKey === g.sessionKey
     return prRowBlock(r.row, o, isOwn ? [] : [sessionDisplayName(r.row.owningSessionName)])
@@ -69,7 +81,7 @@ function rowBlock(r: ProjectRow, g: ProjectGoal, o: PageRows): Block {
   const entry = o.lookup(row.sessionKey)
   addReplyTarget(o.replyTargets, row, entry)
 
-  return askRowBlock(row, {
+  const block = askRowBlock(row, {
     ui: o.ui,
     isSelected: r.id === o.ui.selectedKey,
     actions: o.actions,
@@ -79,6 +91,8 @@ function rowBlock(r: ProjectRow, g: ProjectGoal, o: PageRows): Block {
     card: { source: under, isOwn: row.sessionKey === g.sessionKey, isPlainSource: true },
     context: null,
   })
+
+  return { ...block, titleLines: PROJECT_TITLE_LINES }
 }
 
 const rowItem = (r: ProjectRow, g: ProjectGoal): ProjectItem => ({
@@ -90,9 +104,9 @@ const rowItem = (r: ProjectRow, g: ProjectGoal): ProjectItem => ({
 function goalItems(g: ProjectGoal, isOnlyOne: boolean, folds: ReadonlySet<string>): ProjectItem[] {
   const leftId = `left ${g.sessionKey}`
   const moreId = `more ${g.sessionKey}`
-  const hasLeft = g.left.length > 0
-  const isLeftShown = hasLeft && folds.has(leftId)
   const isMoreShown = folds.has(moreId)
+  const stepsLeft = stepsLeftText(g, isMoreShown)
+  const unfolds = stepsLeft !== null || !isOnlyOne
   const text = g.goal ?? g.sentence ?? (isOnlyOne ? null : g.name)
   const isSentenceApart = g.goal !== null && g.sentence !== null
   const holdsNothing = text === null && g.rows.length === 0 && g.underWay.length === 0
@@ -108,25 +122,24 @@ function goalItems(g: ProjectGoal, isOnlyOne: boolean, folds: ReadonlySet<string
             text,
             origin: g.origin,
             bar: g.bar,
-            opens: g.sessionKey,
-            toggle: hasLeft ? toggleOf(leftId, text) : null,
+            toggle: unfolds ? toggleOf(leftId, text) : null,
           }),
         ]),
-    ...(isLeftShown
+    ...(folds.has(leftId) && stepsLeft !== null
       ? [
           still({
             kind: 'note',
             id: leftId,
-            text: PROJECTS_COPY.left(g.left),
+            text: stepsLeft,
             tone: 'muted',
             isHead: false,
             isAtEdge: true,
             isStrong: false,
             depth: 0,
           }),
-          ...(isOnlyOne ? [] : [sessionItem(g)]),
         ]
       : []),
+    ...(folds.has(leftId) && !isOnlyOne ? [goalSessionItem(g)] : []),
     ...g.rows.map(r => rowItem(r, g)),
     ...(g.more.length > 0 ? [foldItem(moreId, PROJECTS_COPY.more(g.more.length), isMoreShown)] : []),
     ...(isMoreShown ? g.more.map(r => rowItem(r, g)) : []),

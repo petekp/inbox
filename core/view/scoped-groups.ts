@@ -12,7 +12,7 @@ export type ScopedGroup = {
 /** The group of the rows that hold a session up until the person acts, as an open dialog does. */
 export const NEEDS_YOU_NOW = { id: 'urgent', title: 'Needs you now' } as const
 
-type ScopedAskGroup = ScopedGroup & { urgent: boolean; rows: ScopedAskRow[] }
+export type ScopedAskGroup = ScopedGroup & { urgent: boolean; rows: ScopedAskRow[] }
 type ScopedFindingGroup = ScopedGroup & { rows: ScopedFindingRow[] }
 
 export function scopedSubLineage(row: ScopedAskRow | ScopedFindingRow, group?: ScopedGroup): string[] {

@@ -2,13 +2,14 @@ import { div } from 'gpui-kit'
 import type { Color, Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import { ANSWER_REACH_PT, CONTROL_REACH_PT, LINE_LEADING_PT, OPEN_TRUNK_TOP_PT } from '../../core/view/layout'
+import { HELD_STEP_LINES } from '../../core/view/projects-page'
 import { partPt } from '../../core/view/row-parts'
 import { DOT } from '../../core/view/rows'
 import type { RowPart } from '../../core/view/row-parts'
 import { LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { BodyLine, Field, RowBlock } from './blocks'
-import { BOX_RADIUS, INSET, pressedFillOf, pressedOverOf } from './paint-theme'
+import { BOX_RADIUS, INSET, LINE_HEIGHT, pressedFillOf, pressedOverOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { controlsOpening, fieldEl } from './paint-field'
 import { boxOpensAt, buttonsEl, fadeEl, markEl } from './paint-parts'
@@ -170,16 +171,22 @@ function ageFitOf(r: RowBlock, shown: RowBlock, p: Paint): 'beside' | 'under' | 
 /** `el` fading with the row's form when its age or source changes (`isAgeSwapped`). */
 const ageSwappedEl = (swap: SwapMotion | null, el: Element): Element => (swap?.isAgeSwapped ? swapFadeEl(swap, el) : el)
 
-/** The source of a row in a card, muted, on the line under its title. */
+/**
+ * The source of a row in a card, muted, on the line under its title. A session's name keeps to one line. A step it
+ * holds up wraps, to `HELD_STEP_LINES` lines while the row is closed.
+ */
 function sourceEls(r: RowBlock, shown: RowBlock, swap: SwapMotion | null, p: Paint): Element[] {
   const { source, opens } = shown
   if (source === undefined) return []
   const opensSession = opens !== undefined && !shown.isPlainSource
+  const isWrapped = shown.isPlainSource === true
   const el = div()
     .id(`source ${r.id}`)
     .flex_shrink_1()
     .min_w(0)
-    .truncate()
+    .when(!isWrapped, e => e.truncate())
+    .when(isWrapped, e => e.whitespace_normal())
+    .when(isWrapped && !isOpenRow(r), e => e.max_h(HELD_STEP_LINES * LINE_HEIGHT).overflow_hidden())
     .text_color(p.t.muted)
     .when(opensSession, e =>
       ownPressEl(e, p)

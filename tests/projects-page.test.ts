@@ -1,7 +1,7 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 import type { SessionSummary, SummaryPr, SummaryStep } from '../core/domain/session-tree'
-import { projectsPage, type Project, type ProjectRow } from '../core/view/projects-page'
+import { projectsPage, stepsLeftText, type Project, type ProjectRow } from '../core/view/projects-page'
 import { buildScopedView, type LiveTerminal } from '../core/view/scoped-view'
 import { ask, helper, keyOf, session, terminal } from './scoped-sessions'
 
@@ -123,9 +123,9 @@ describe('projects-page', () => {
     const rows = projectIn(projects, 'harbor').goals.flatMap(g => [...g.rows, ...g.more])
 
     expect(Object.fromEntries(rows.map(r => [wordOf(r), r.under]))).toEqual({
-      open: 'Holds up Let owners in',
+      open: 'Holds up: Let owners in',
       before: null,
-      bill: 'Holds up Take deposits',
+      bill: 'Holds up: Take deposits',
     })
   })
 
@@ -149,7 +149,37 @@ describe('projects-page', () => {
       { state: 'to-come', tone: 'tasks' },
     ])
     expect(goal.underWay.map(s => s.name)).toEqual(['m3'])
-    expect(goal.left).toEqual(['m2', 'm3', 'm4'])
+    expect(goal.left.map(s => s.id)).toEqual(['m2', 'm3', 'm4'])
+  })
+
+  test('a stop holds up every step under way in its session except one a helper still works on', () => {
+    const { projects } = pageOf([
+      session('Harbor', null, {
+        repo: HARBOR,
+        steps: [step('m1', 'under-way'), step('m2', 'under-way'), step('m3', 'under-way'), step('m4', 'to-come')],
+        asks: [ask('stopped', 10, 'stop')],
+        delegates: [
+          { ...helper('one', 'working'), step: 'm2' },
+          { ...helper('two', 'finished'), step: 'm3' },
+        ],
+      }),
+    ])
+    const goal = goalIn(projectIn(projects, 'harbor'), 'Harbor')
+
+    expect(goal.rows.map(r => r.under)).toEqual(['Holds up: m1, m3'])
+    expect(goal.underWay.map(s => s.name)).toEqual(['m2'])
+    expect(goal.bar?.segments.map(s => s.tone)).toEqual(['needsYou', null, 'needsYou', null])
+  })
+
+  test('lists only the steps left that no line on the page names', () => {
+    const steps = [step('m1', 'done'), step('m2', 'under-way'), step('m3', 'to-come'), step('m4', 'to-come')]
+    const goalWith = (o: Partial<SessionSummary>) =>
+      goalIn(projectIn(pageOf([session('Harbor', null, { repo: HARBOR, steps, ...o })]).projects, 'harbor'), 'Harbor')
+    const asks = ['a', 'b', 'c', 'd'].map((id, i) => ({ ...ask(id, 50 - i), steps: id === 'd' ? ['m4'] : ['m3'] }))
+
+    expect(stepsLeftText(goalWith({ asks }), false)).toBe('Also left: m4')
+    expect(stepsLeftText(goalWith({ asks }), true)).toBeNull()
+    expect(stepsLeftText(goalWith({ steps: [step('m3', 'to-come')] }), false)).toBe('Left: m3')
   })
 
   test('keeps the rows past three behind one line, except one with an open reply', () => {

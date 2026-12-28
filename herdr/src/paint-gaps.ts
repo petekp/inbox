@@ -4,6 +4,7 @@ import {
   BANNER_GAP,
   CHILD_GAP,
   CONTROL_GAP,
+  GOAL_GAP,
   HEAD_GAP,
   INSIDE_GAP,
   ITEM_GAP,
@@ -70,7 +71,7 @@ function projectGap(prev: Block, b: Block): number | null {
     return isProjectStart(prev) && prev.kind === 'work' && b.kind === 'work' ? LIST_GAP : SECTION_GAP
   if (prev.kind === 'project' || prev.kind === 'goal') return INSIDE_GAP
 
-  return b.kind === 'goal' ? ITEM_GAP : null
+  return b.kind === 'goal' ? GOAL_GAP : null
 }
 
 /** The space the eye sees between one block's last line and the next block's first. */

@@ -13,14 +13,14 @@ export type ProjectBlock = {
   opens: SessionKey | null
 }
 
-/** The goal of a project's session, with its progress bar. A press shows the steps left, or with none left opens the session's page. */
+/** The goal of a project's session, with its progress bar. */
 export type GoalBlock = {
   kind: 'goal'
   id: string
   text: string
   origin: string | null
   bar: GoalBar | null
-  opens: SessionKey
+  /** The press that shows what else is left of it, and its session in a project with several, or null with neither. */
   toggle: Button | null
 }
 
@@ -37,6 +37,7 @@ export type WorkBlock = {
   name: string | null
   /** What follows the name, such as the project's owner or the session's app. */
   aside: string | null
+  /** What it does now, or empty where the lines around it say so. */
   text: string
   /** The page a press opens. */
   opens: SessionKey | null

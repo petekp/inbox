@@ -11,8 +11,10 @@ import { tabBlocks } from '../src/draw'
 import { keyMove } from '../src/keys'
 import { placesOn } from '../src/place'
 import { ScopeController } from '../src/scope-controller'
+import { PRESS_GUARD_MS } from '../../core/view/timing'
+import { HERE, LEAD, found, keyOf, later, openedOn, startedAfresh, toAll } from './agents'
 import { NOW, demoScreen, uiOn } from './fixtures'
-import { allOf, openPanel, setExtraTerminals } from './gpui-stand-in'
+import { setExtraTerminals } from './gpui-stand-in'
 import { NO_WAIT } from './host-tasks'
 import { listOn } from './list-on'
 import { ownContext } from './own-context'
@@ -101,30 +103,22 @@ test("the w key on an All page where nothing waits opens and folds the list of a
 })
 
 test('an Option-click on a drawn fold of the All page opens every fold, and a plain click opens only its own', async () => {
-  const panel = await openPanel()
-  const other = { address: 't3', labels: { [SESSION_LABEL]: 's-other' }, state: 'live', report: { app: 'claude-code' } }
-  setExtraTerminals([{ ...other, program: { name: 'Claude Code', shell: false } }])
-  panel.paint()
-  await panel.settle()
-  panel.press('backspace')
-  await panel.settle()
+  startedAfresh()
+  const panel = await openedOn(HERE)
+  toAll(panel)
   const { expandedFolds } = panel.panel.scopes.all
-  const clickOn = (id: string, modifiers: { alt?: boolean } = {}) => {
-    panel.paint()
-    setSystemTime(new Date(Date.now() + 1_000))
-    const node = allOf(panel.paint()).find(n => n.id === id)
-    if (node === undefined) throw new Error(`no fold ${id}`)
-    panel.click(node, modifiers)
+  const folds = [HERE, LEAD].map(a => `more ${keyOf(a)}`)
+  const openFolds = () => folds.filter(id => expandedFolds.has(id))
+  const clickOn = (modifiers: { alt?: boolean }) => {
+    panel.click(found(panel.paint(), `fold press ${folds[0]}`), modifiers)
+    later(PRESS_GUARD_MS + 1)
   }
-  const session = 'herdr:local:s1'
-  const [goal, more] = [`press goal ${session}`, `fold press more ${session}`]
-  const folds = [`left ${session}`, `more ${session}`]
-  clickOn(more, { alt: true })
-  expect(folds.filter(id => expandedFolds.has(id))).toEqual(folds)
-  clickOn(goal, { alt: true })
-  expect(folds.filter(id => expandedFolds.has(id))).toEqual([])
-  clickOn(more)
-  expect(folds.filter(id => expandedFolds.has(id))).toEqual([`more ${session}`])
+  clickOn({ alt: true })
+  expect(openFolds()).toEqual(folds)
+  clickOn({ alt: true })
+  expect(openFolds()).toEqual([])
+  clickOn({})
+  expect(openFolds()).toEqual(folds.slice(0, 1))
   setSystemTime()
   setExtraTerminals([])
 })

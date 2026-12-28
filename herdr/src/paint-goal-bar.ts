@@ -18,14 +18,15 @@ const startOf = (n: number, bar: GoalBar, room: number): number => Math.round((n
 const restColorOf = (s: GoalSegment | undefined, t: Theme) =>
   s?.tone && s.state !== 'done' ? colorOf(t, s.tone) : faintOf(t)
 
-type BarPlace = { name: string; room: number }
+/** `widthKey` names the width the pane gives the bar, or is empty for a bar whose segments keep one width in every pane. */
+type BarPlace = { name: string; room: number; widthKey: string }
 
 /**
  * One slot of the bar. Each part lies over the one before it, and all are drawn in every state, so each fades or grows
  * from where it was. A finished segment keeps the line of one under way beneath its fill, which grows over it. Its green
  * lies over the fill, since GPUI fades an opacity and sets a color at once.
  *
- * gpui-kit springs an element by its name, so each name that springs holds the pane's room. A pane dragged to a new
+ * gpui-kit springs an element by its name, so each name that springs holds `widthKey`. A pane dragged to a new
  * width then draws each part in its place at once, and no segment lies over the next. A goal that is met or opens again
  * keeps the names, so its segments spring to their new places as the goal's lines slide.
  */
@@ -33,7 +34,7 @@ function slotEl(
   s: GoalSegment | undefined,
   n: number,
   bar: GoalBar,
-  { name: barName, room }: BarPlace,
+  { name: barName, room, widthKey }: BarPlace,
   p: Paint,
 ): Element {
   const { t } = p
@@ -62,7 +63,7 @@ function slotEl(
     .h(1)
     .bg(restColorOf(s, t))
   const fill = div()
-    .id(`${segment} fill ${room}`)
+    .id(`${segment} fill ${widthKey}`)
     .absolute()
     .top(0)
     .left(0)
@@ -74,7 +75,7 @@ function slotEl(
     .child(fading('green', s?.tone === 'success', layer().bg(colorOf(t, 'success'))))
 
   return div()
-    .id(`${segment} ${room}`)
+    .id(`${segment} ${widthKey}`)
     .absolute()
     .top((LINE_HEIGHT - SEGMENT_H) / 2)
     .left(left)
@@ -101,15 +102,18 @@ function barEl(bar: GoalBar, at: BarPlace, p: Paint): Element {
 }
 
 /** The bar on the Status page. An open goal's line starts at the edge and a met goal's at the text column, and the bar spans either one. */
-export const goalBarEl = (bar: GoalBar, isAtEdge: boolean, p: Paint): Element =>
-  barEl(bar, { name: 'goal', room: isAtEdge ? p.rowTextRoom + TEXT_X - EDGE : p.rowTextRoom }, p).flex_1()
+export function goalBarEl(bar: GoalBar, isAtEdge: boolean, p: Paint): Element {
+  const room = isAtEdge ? p.rowTextRoom + TEXT_X - EDGE : p.rowTextRoom
+
+  return barEl(bar, { name: 'goal', room, widthKey: `${room}` }, p).flex_1()
+}
 
 /** The bar beside a goal on All, as wide as its steps. */
 export function smallGoalBarEl(name: string, bar: GoalBar, p: Paint): Element {
   const slots = bar.segments.length
   const room = slots * SMALL_SEGMENT_PT - SEGMENT_GAP
 
-  return barEl({ ...bar, slots }, { name, room }, p)
+  return barEl({ ...bar, slots }, { name, room, widthKey: '' }, p)
     .flex_none()
     .w(room)
 }

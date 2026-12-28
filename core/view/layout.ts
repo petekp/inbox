@@ -2,7 +2,7 @@
  * The spacing scale every look draws from, in points. The Codex tab's CSS pixels are points on macOS. The desktop pane
  * converts a step to its 20-point lines (`DESKTOP_LINE_PT`), and the terminal and omp to whole rows, as `docs/looks/differences-spacing.md`
  * says. Each step is a whole number of `SPACE_UNIT`, except `TEXT_PILL_PAD_X_PT`, `QUIET_BUTTON_GAP_PT`, `FILL_RADIUS_PT`, `LINE_LEADING_PT` and `BOX_BORDER_PT`, and the gaps rise in this order, so space shows what belongs
- * together: `INSIDE_GAP_PT`, `LIST_GAP_PT`, `CHILD_GAP_PT`, `ITEM_GAP_PT`, `SECTION_GAP_PT`.
+ * together: `INSIDE_GAP_PT`, `LIST_GAP_PT`, `CHILD_GAP_PT`, `ITEM_GAP_PT`, `GOAL_GAP_PT`, `SECTION_GAP_PT`.
  */
 export const SPACE_UNIT = 4
 
@@ -23,6 +23,9 @@ export const LIST_GAP_PT = SPACE_UNIT
 
 /** Between two items when either has more than one line. */
 export const ITEM_GAP_PT = 3 * SPACE_UNIT
+
+/** Between two goals of one project, each with its own rows. Less than `SECTION_GAP_PT`, which parts two projects. */
+export const GOAL_GAP_PT = 5 * SPACE_UNIT
 
 /**
  * Between two items nested under one parent, when either has more than one line. Less than `ITEM_GAP_PT`, so a

@@ -90,7 +90,6 @@ export function findingRowBlock(
   }
 }
 
-/** A PR of one of several sessions. `unlisted` names the sessions that have it. */
 /** What the last press on a PR's row says on it. */
 export const prFeedbackOf = (
   row: ScopedPrRow,
@@ -100,6 +99,7 @@ export const prFeedbackOf = (
 ): RowBlock['feedback'] =>
   rowFeedbackOf(`scoped:${row.key}`, `pr:${row.pr.ref}`, lookup(row.owningSessionKey), pressErrors, local)
 
+/** A PR of one of several sessions. `unlisted` names the sessions that have it. */
 export function prRowBlock(
   row: ScopedPrRow,
   { ui, actions, lookup }: Pick<PageRows, 'ui' | 'actions' | 'lookup'>,

@@ -31,7 +31,7 @@ export type Agent = typeof HERE
 export const keyOf = (a: Agent) => `herdr:${a.on === 'here' ? 'local' : a.on}:${a.id}`
 export const pathOf = (a: Agent) => `${a.on} ${a.home}/inbox/sessions/${a.id}.json`
 export const folderOf = (a: Agent) => `${a.on} ${a.home}/inbox/presses/${a.id}`
-export const repoOf = (a: Agent) => `demo/${a.address.replace('/', '-')}`
+const repoOf = (a: Agent) => `demo/${a.address.replace('/', '-')}`
 export const projectId = (a: Agent) => `project ${repoOf(a)}`
 export const placeOf = (a: Agent) => ({ folder: a.home, branch: null, repo: repoOf(a) })
 export function fileOf(a: Agent, writtenAt: number): string {
@@ -110,6 +110,14 @@ export async function writeAsks(panel: Panel, a: Agent, hasAsks: boolean) {
   await reread(panel)
 }
 
+export async function withStepNoRowNames(panel: Panel, a: Agent, name: string) {
+  const file = JSON.parse(fileOf(a, clock))
+  const { milestones } = file.session.ledger.overview
+  milestones.push({ ...milestones.at(-1), id: 'm-extra', name })
+  sessionFiles.set(pathOf(a), JSON.stringify(file))
+  await reread(panel)
+}
+
 export function found(root: Painted, id: string): Painted {
   const node = allOf(root).find(n => n.id === id)
   if (node === undefined) throw new Error(`${id} is not drawn`)
@@ -118,7 +126,7 @@ export function found(root: Painted, id: string): Painted {
 
 const isDrawn = (panel: Panel, id: string) => allOf(panel.paint()).some(n => n.id === id)
 
-export function showOnAll(panel: Panel, row: string) {
+function showOnAll(panel: Panel, row: string) {
   for (const { kind, id } of [...panel.panel.blocks]) {
     if (isDrawn(panel, row)) return
     if (kind !== 'fold' || !id.startsWith('more ')) continue
