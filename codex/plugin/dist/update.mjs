@@ -486,38 +486,7 @@ function rankedEarlier(index, question, skip, top) {
     return isMatch ? [{ doc, score: score / reachable }] : [];
   }).toSorted((a, b) => b.score - a.score).slice(0, top);
 }
-function bestEarlier(index, question, skip) {
-  return rankedEarlier(index, question, skip, 1)[0] ?? null;
-}
-function earlierOf(match, isShown) {
-  const { doc } = match;
-  return {
-    ask: shortText(doc.ask),
-    answer: shortText(doc.answer),
-    at: doc.at,
-    repo: doc.repo,
-    score: Math.round(match.score * 1e3) / 1e3,
-    isShown
-  };
-}
 var DAY_MS = 24 * 60 * 6e4;
-function agoText(ms) {
-  const minutes = Math.max(1, Math.round(ms / 6e4));
-  if (minutes < 60) return minutes === 1 ? "a minute ago" : `${minutes} minutes ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return hours === 1 ? "an hour ago" : `${hours} hours ago`;
-  const days = Math.round(ms / DAY_MS);
-  return days === 1 ? "yesterday" : `${days} days ago`;
-}
-function earlierLineOf(earlier, now) {
-  if (!earlier?.isShown) return null;
-  const where = earlier.repo ? `, in ${earlier.repo},` : "";
-  return {
-    lead: "You answered ",
-    answer: shortText(earlier.answer),
-    rest: ` ${agoText(now - earlier.at)}${where} to \u201C${shortText(earlier.ask)}\u201D`
-  };
-}
 
 // ../core/domain/presses.ts
 function isPrRowId(id) {
@@ -1199,8 +1168,7 @@ function isLapsed(d) {
 var HISTORY_VERSION = 1;
 var DAY_MS2 = 24 * 60 * 6e4;
 var HISTORY_KEEP_MS = 180 * DAY_MS2;
-var BASELINE_MS = 7 * DAY_MS2;
-var ROW_MEASUREMENT_MS = 21 * DAY_MS2;
+var RECORD_LIST_AFTER_MS = 21 * DAY_MS2;
 var NOT_AN_ANSWER = new RegExp(`^(?:done:|fix sent for |(?:closed by \\w+: )?(?:${OVERTAKEN_OUTCOMES}))`, "i");
 function historyFileName(host, session) {
   return `${host}-${session.replace(/[^\w.-]/g, "_")}.json`;
@@ -1252,9 +1220,7 @@ function questionHistory(previous, s, place, now, listedFor = () => []) {
         askedAt: c.item?.at ?? null,
         ...given,
         how: c.how,
-        isAfterReply: c.how === "update" && s.lastActions[c.id]?.action === "type",
-        earlier: c.item?.earlier ?? null,
-        isAnsweredWithEarlier: c.item?.earlier ? sameAnswer(shortText(given.answer), shortText(c.item.earlier.answer)) : false
+        isAfterReply: c.how === "update" && s.lastActions[c.id]?.action === "type"
       }
     ];
   });
@@ -1306,9 +1272,6 @@ function answerKey(host, session, id) {
 }
 function historyStart(files2, now) {
   return files2.reduce((start, f) => Math.min(start, f.created), now);
-}
-function isEarlierShown(start, now) {
-  return now - start >= BASELINE_MS;
 }
 function inboxStateFolder(env) {
   const state = env.XDG_STATE_HOME?.trim() || (env.HOME?.trim() ? `${env.HOME.trim()}/.local/state` : "");
@@ -4286,8 +4249,7 @@ function dialogRow(dialog, agent) {
     actions: [],
     optionDescriptions: [],
     holdsUpLine: null,
-    contextLine: answerPlace(agent, dialog.kind),
-    earlierLine: null
+    contextLine: answerPlace(agent, dialog.kind)
   };
 }
 function withDialogRow(view, dialog, agent) {
@@ -6528,8 +6490,7 @@ function inboxView({
       actions: actions2,
       optionDescriptions: optionDescriptionsOf(row.item, actions2),
       holdsUpLine: holdsUpLineOf(held.map((s) => s.name)),
-      contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null,
-      earlierLine: state.is === "open" ? earlierLineOf(row.item?.earlier, now) : null
+      contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null
     };
   };
   const itemRow = (item) => {
@@ -8687,43 +8648,16 @@ async function seed(place, now) {
   if (listed.some((e) => e.name.startsWith(`${place.host}-`))) return;
   for (const { id, session } of await place.keptSessions()) await writeHistory(place, id, session, now, true);
 }
-function addedQuestions(before, after) {
-  if (before.ledger.items === after.ledger.items) return [];
-  const known = new Set([...before.ledger.items, ...before.ledger.closed].map((x) => x.id));
-  return after.ledger.items.filter((i) => i.kind === "question" && !i.earlier && !known.has(i.id));
-}
 var inFlightOf = (s) => [...answersInFlight(s.ledger.closed, s)].join(" ");
-function isAnswersChanged(before, after) {
+function isHistoryStepNeeded(before, after) {
   if (before.ledger.closed !== after.ledger.closed) return true;
   if (before.sent === after.sent && before.lastActions === after.lastActions) return false;
   return inFlightOf(before) !== inFlightOf(after);
 }
 async function historyStep(place, id, before, after, now) {
-  if (!place) return { session: after };
-  const added = addedQuestions(before, after);
-  const record2 = isAnswersChanged(before, after);
-  if (!record2 && !added.length) return { session: after };
+  if (!place || !isHistoryStepNeeded(before, after)) return void 0;
   await seeded(place, now).catch(() => void 0);
-  const session = added.length > 0 ? await withEarlier(place, id, after, added, now).catch(() => after) : after;
-  if (!record2) return { session };
-  return { session, record: (saved) => writeHistory(place, id, saved, now).catch(() => void 0) };
-}
-async function withEarlier(place, id, s, added, now) {
-  const history = await readHistory(place, now);
-  const index = indexOf(history);
-  const isShown = isEarlierShown(history.start, now);
-  const matches = new Map(
-    added.flatMap((item) => {
-      const match = bestEarlier(index, item, answerKey(place.host, id, item.id));
-      return match ? [[item.id, earlierOf(match, isShown)]] : [];
-    })
-  );
-  if (matches.size === 0) return s;
-  const items = s.ledger.items.map((i) => {
-    const earlier = matches.get(i.id);
-    return earlier ? { ...i, earlier } : i;
-  });
-  return { ...s, ledger: { ...s.ledger, items } };
+  return (saved) => writeHistory(place, id, saved, now).catch(() => void 0);
 }
 var RECORD_MATCHES = 3;
 async function recordMatches(place, input, now) {
@@ -8732,7 +8666,7 @@ async function recordMatches(place, input, now) {
   const options = Array.isArray(input.options) ? input.options.filter((o) => typeof o === "string") : [];
   try {
     const history = await readHistory(place, now);
-    if (now - history.start < ROW_MEASUREMENT_MS) return [];
+    if (now - history.start < RECORD_LIST_AFTER_MS) return [];
     return rankedEarlier(indexOf(history), { ask, options }, "", RECORD_MATCHES).map((m) => m.doc);
   } catch {
     return [];
@@ -10613,13 +10547,8 @@ function sessionFileStore({
     return withLock(`${path}.lock`, async () => {
       const { state: current, isSaved } = await readSaved(dir, sessionId);
       if (!isSaved && mode === "existing") return current;
-      const { session: changed, record: record2 } = await historyStep(
-        questionHistory2,
-        sessionId,
-        current,
-        await change(current),
-        Date.now()
-      );
+      const changed = await change(current);
+      const record2 = await historyStep(questionHistory2, sessionId, current, changed, Date.now());
       if (isSaved && changed === current) return current;
       const commands = lockedCommandStore(dir, sessionId, now);
       const log = herdrLog(dir);
