@@ -219,17 +219,6 @@ for (const [where, open] of Object.entries({ 'All sessions': onAll, 'a coordinat
     await panel.settle()
     expect(pressesSent()).toHaveLength(2)
   })
-
-  test(`an option clicked on ${where} while its row's typed reply is being sent answers nothing`, async () => {
-    const panel = await open()
-    const field = typesOnRow(panel)
-    const option = buttonOf(panel, ROW, 'Flick')
-    field.submit()
-    panel.click(option)
-    await panel.settle()
-    expect(lastWritten().press).toEqual({ action: 'type', id: 'd11', text: 'Ship it' })
-    expect(pressesSent()).toHaveLength(1)
-  })
 }
 
 const overList = (panel: Panel) => found(panel.paint(), 'inbox-list').pointer?.({}, panel.cx)

@@ -131,7 +131,7 @@ function undoEnded(ui: UiState, id: string, isConfirmed: boolean, now: number): 
 const isUndoPress = (p: RowPress | PrPress) => p.action === 'undo' || p.action === 'pr-undo'
 
 /** The presses that answer a row, ask the agent about it or close it, which would speak over a reply still out on it. */
-export const SPEAKS_FOR_ROW: ReadonlySet<string> = new Set<RowPress['action']>([
+const SPEAKS_FOR_ROW: ReadonlySet<string> = new Set<RowPress['action']>([
   'answer',
   'explain',
   'compare',
@@ -167,7 +167,7 @@ export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by:
   const isOtherReply = isReply && ui.sentReplies[rowId]?.text !== p.text.trim()
   const isRepeat = !isOtherReply && Object.values(ui.pressesOut).some(o => o.rowId === rowId && o.action === action)
   const isBlank = isReply && p.text.trim() === ''
-  const isOverReply = SPEAKS_FOR_ROW.has(p.action) && isSendingReply(ui, rowId)
+  const isOverReply = SPEAKS_FOR_ROW.has(p.action) && !ui.config.canLoseSends && isSendingReply(ui, rowId)
   if (isRepeat || isBlank || isOverReply || isGuardedPress(ui, ui.tab, rowId, by, now)) return withCommands(ui)
   const holds = holdsOf(ui, now)
   const pressId = ui.nextPressId

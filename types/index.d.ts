@@ -1071,6 +1071,11 @@ export type LookConfig = {
   undoClock: 'session' | 'first-read'
   /** Whether the look's clicks carry the system's click count, so it drops a second click itself and no click needs the press guard. */
   countsClicks: boolean
+  /**
+   * Set when the app can stop a send without an error. A row whose reply it stopped still offers its answers, so they
+   * act while the reply counts as out.
+   */
+  canLoseSends?: true
 }
 
 /** What the host last said about itself. */
