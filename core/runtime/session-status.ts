@@ -9,9 +9,11 @@ import type { AskBelow } from '../domain/ask-match'
 import { lookEnded, lookReported, lookStarted } from '../domain/status-children'
 import type { ReportedLook, ShownRows } from '../domain/status-children'
 import { applyStatus } from '../domain/status-ops'
+import { withoutAnsweredSteps } from '../domain/status-steps'
 import { openStatusPrs } from '../domain/status-prs'
 import type { StatusPrs } from '../domain/status-prs'
 import type { StatusAnswer } from '../domain/status'
+import { linksOfOpen } from '../domain/status-work-links'
 import { endedLinkedPrs } from '../view/pr-ended'
 import type { Ledger, SessionStatus, StatusFailure, Session } from '../../types'
 import { noteShown } from './session-presence'
@@ -36,6 +38,22 @@ export function statusPrsOf(
   const ended = endedLinkedPrs(s).map(pr => pr.ref)
 
   return { open: openStatusPrs(s), ended: new Set(ended.filter(ref => readEnded.includes(ref))) }
+}
+
+/**
+ * The Status after an answer, without the lines it wrote that still wait on an ask the person closed after `readAt`,
+ * while the call ran.
+ */
+function withLateAnswers(
+  s: Session,
+  applied: SessionStatus,
+  readAt: number,
+  askIds: ReadonlySet<string>,
+): SessionStatus {
+  const closedLate = new Set(s.ledger.closed.filter(c => c.at > readAt).map(c => c.id))
+  const links = linksOfOpen(s.ledger.overview?.askSubjects ?? {}, closedLate)
+
+  return withoutAnsweredSteps(applied, links, askIds)
 }
 
 /**
@@ -67,10 +85,11 @@ export function appliedStatus<S extends Session>(
     readRemovedAt,
     statusPrsOf(s, readEnded),
   )
+  const overview = applied && withLateAnswers(s, applied, readAt ?? now, askIds)
 
   return {
     ...s,
-    ledger: { ...s.ledger, overview: applied && { ...applied, lastCallReadAt: readAt } },
+    ledger: { ...s.ledger, overview: overview && { ...overview, lastCallReadAt: readAt } },
     overviewFailure: isCatchUp ? null : s.overviewFailure,
     lastOverviewCallAt: now,
     overviewTurn: appliedAfter,

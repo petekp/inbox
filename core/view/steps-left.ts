@@ -318,7 +318,7 @@ function otherWork(
     const rows = [...rowsOf(shown), ...looseRows]
 
     return {
-      text: rows.length > 0 ? 'Running now' : null,
+      text: rows.length > 0 ? 'Under way' : null,
       rows,
       folds: restFold([...running.slice(OPEN_SUBJECTS), ...rest]),
     }
@@ -326,7 +326,13 @@ function otherWork(
   const runningFold: StepsFold[] =
     runningCount === 0
       ? []
-      : [{ id: STEP_FOLD_IDS.running, text: `Also running: ${runningCount}`, rows: [...rowsOf(running), ...looseRows] }]
+      : [
+          {
+            id: STEP_FOLD_IDS.running,
+            text: `Also under way: ${runningCount}`,
+            rows: [...rowsOf(running), ...looseRows],
+          },
+        ]
 
   return { text: null, rows: [], folds: [...runningFold, ...restFold(rest)] }
 }
@@ -461,8 +467,8 @@ export function stepsPage(
       ),
       isTurnRunning,
       isAgentShown: steps.some(x => x.isRunning && x.owner !== null && x.owner.tone === null),
-      runningUnseen:
-        steps.find(x => x.isRunning)?.name ?? (otherRunning.length === 1 ? (otherRunning[0]?.name ?? null) : null),
+      runningHeld: steps.find(x => x.isRunning && x.owner?.tone)?.name ?? null,
+      runningUnseen: otherRunning.length === 1 ? (otherRunning[0]?.name ?? null) : null,
       isStepHeld: stepOfAsk.size > 0 || outsideNeeds.length < needs.length,
       openDialog: sync.openDialog,
     }),

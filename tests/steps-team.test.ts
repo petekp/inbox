@@ -96,7 +96,7 @@ const stepIn = (page: StepsPage, name: string) => {
 }
 
 const runningIn = (page: StepsPage) =>
-  page.other?.folds.find(f => f.text.startsWith('Also running'))?.rows.map(r => ('name' in r ? r.name : r.kind)) ?? []
+  page.other?.folds.find(f => f.text.startsWith('Also under way'))?.rows.map(r => ('name' in r ? r.name : r.kind)) ?? []
 
 describe('the Status of a coordinator takes in what the sessions it runs hold', () => {
   test('a question at any depth under a helper hangs under the step its work serves, and that step is the person’s', () => {
@@ -175,13 +175,13 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
     ])
   })
 
-  test('a question leaves its helper at work, and a stopped turn or an open dialog does not', () => {
+  test('a step whose helper works on beside a question waits for the person, and no agent is said to be on it', () => {
     const summaryWith = (kind: 'question' | 'stop' | 'permission') =>
       pageWith([session('Sails', ROOT, { asks: [ask('Linen?', NOW + 30, kind)] }), session('Website', ROOT)]).summary
 
-    expect(summaryWith('question')).toContain('The agent is on “Sails up”.')
-    expect(summaryWith('stop')).not.toContain('The agent is on')
-    expect(summaryWith('permission')).not.toContain('The agent is on')
+    expect(summaryWith('question')).toBe('“Sails up” waits for you.')
+    for (const kind of ['question', 'stop', 'permission'] as const)
+      expect(summaryWith(kind) ?? '').not.toContain('The agent is on')
   })
 
   test('a helper its Status still calls blocked counts as working once nothing in its session waits', () => {

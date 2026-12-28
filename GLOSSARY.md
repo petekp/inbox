@@ -193,7 +193,7 @@ order, each with its mark, where it stands and its owner. Finished and dropped s
 Subjects link to a step with SERVES,
 only when finishing the subject is part of the step's outcome. A subject
 the goal does not need, which the model's text calls Other work, sits behind the
-lines "Also running: 2" and "1 more open", and so does one not linked to a step yet. Code closes a step
+lines "Also under way: 2" and "1 more open", and so does one not linked to a step yet. Code closes a step
 once all its linked subjects are closed and one is done, and the model opens it
 again when work is left. Code opens it again while an open ask holds it up,
 itself or through a subject that serves it, or while an open PR it is linked to
@@ -228,7 +228,7 @@ _Avoid_: crash, for a turn the person cancelled
 Work that runs apart from the session's turn: a subagent, a workflow run or a
 Herdr delegate. A background command or Monitor task is not one: it is how the
 agent watches work, and the work it watches has its own row. While it runs, the
-Status shows Agent on the step it serves, or counts it in Also running. It gets a row under its step only while it waits on the person. Code follows it from the
+Status shows Agent on the step it serves, or counts it in Also under way. It gets a row under its step only while it waits on the person. Code follows it from the
 host's events and from Herdr. The inbox model only links it to a subject. While
 an open subject's only child has the same name, ignoring case, spaces, hyphens and
 underscores, the Status draws no row for the child, and the subject's row shows

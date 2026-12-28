@@ -9,6 +9,10 @@ import { notInYet, stepBlocks, stepOf } from '../core/domain/status-steps'
 import { upgradeStatus } from '../core/domain/status-upgrade'
 import type { SessionStatus } from '../types'
 import { goal, milestone, overview, subject } from '../evals/replays/builders'
+import { statusPrompt } from '../core/domain/status-prompt'
+import { appliedStatus } from '../core/runtime/session-status'
+import { emptySession } from '../core/view/session-files'
+import { askItem } from './status-helpers'
 
 const START = overview({
   head: { title: 'Bird sounds', description: 'Adding bird sounds' },
@@ -72,6 +76,53 @@ test('a STEP line goes when the work under its milestone starts or stops waiting
   const rewritten =
     'SET: s1 | waits-on-other | with the sound studio\nSTEP: m1 | studio | Mix the clip | The studio sends it'
   expect(workOf(after(written, rewritten, LATER + 1))).toBe('Mix the clip')
+})
+
+test('a STEP line that starts with the person goes once the question that held its step up closes, and one with no question stays', () => {
+  const lines =
+    'STEP: m1 | person, then agent | Pick a clip | You pick one\nSTEP: m2 | person | Approve 4.6 | You approve'
+  const asked: SessionStatus = { ...after(START, lines), askSubjects: { i1: ['s1'], i2: ['m1'] } }
+  const readWith = (open: string[]) => {
+    const next = applyStatus(asked, { kind: 'unchanged' }, LATER + 1, new Set(open))
+    if (!next) throw new Error('nothing applies')
+    return ['m1', 'm2'].map(id => stepOf(milestoneOf(next, id))?.work)
+  }
+  const promptWith = (open: string[]) =>
+    statusPrompt(
+      { last: asked, asks: open.map(askItem), tasks: [], now: LATER + 1 },
+      {
+        turn: 1,
+        person: 'The first one',
+        trigger: null,
+        reply: 'Done.',
+        activity: [],
+        press: null,
+        screen: '',
+        tasks: [],
+      },
+    )
+
+  expect(readWith(['i1', 'i2'])).toEqual(['Pick a clip', 'Approve 4.6'])
+  expect(readWith(['i2'])).toEqual(['Pick a clip', 'Approve 4.6'])
+  expect(readWith([])).toEqual([undefined, 'Approve 4.6'])
+  expect(promptWith(['i2'])).toContain('m1 | person, then agent | Pick a clip | You pick one')
+  expect(promptWith([])).toContain('<steps>\nm1 | ?\nm2 | person | Approve 4.6 | You approve\n</steps>')
+})
+
+test('a STEP line for the person goes when the question that held its step up closed while the call ran', () => {
+  const line = parseStatus('STEP: m1 | person, then agent | Pick a clip | You pick one')
+  if (line === null) throw new Error('the line does not parse')
+  const overview = { ...START, askSubjects: { i1: ['m1'] } }
+  const closed = { id: 'i1', kind: 'question', ask: 'Which?', how: 'answered', outcome: 'One', at: LATER } as const
+  const s = emptySession()
+  const asked = { ...s, ledger: { ...s.ledger, overview, closed: [closed] } }
+  const workAfterRead = (readAt: number) => {
+    const o = appliedStatus(asked, line, 0, LATER + 10, undefined, false, readAt).ledger.overview
+    return o && stepOf(milestoneOf(o, 'm1'))?.work
+  }
+
+  expect(workAfterRead(LATER - 1)).toBeUndefined()
+  expect(workAfterRead(LATER + 1)).toBe('Pick a clip')
 })
 
 test('a STEP line counts until its milestone changes or closes, and the next prompt marks it as missing', () => {

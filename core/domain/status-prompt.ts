@@ -5,7 +5,7 @@ import { exchangeBlocks, NL, personText } from './ledger-prompt'
 import { asksText, idleText, NOT_SEEN, runningText, subjectsText } from './status-children'
 import { DESCRIPTION_WORDS, FILED_FOR_LATER, NAME_WORDS, OPEN_SUBJECTS, TEXT_WORDS } from './status-limits'
 import { DECIDED_LINE, DECIDED_RULE, DONE_LINES, NOT_IN_INPUT, NOT_IN_RULE } from './status-step-rules'
-import { stepBlocks } from './status-steps'
+import { stepBlocks, withoutAnsweredSteps } from './status-steps'
 import { GOAL_INPUT, GOAL_LINES, goalBlocks, goalRules, pendingChangeRule } from './status-prompt-goal'
 import type { GoalPartId } from './status-prompt-goal'
 import { clipMiddle, numberBlocks } from './text'
@@ -146,7 +146,7 @@ function statusBlocks({ last, asks, prs = [], endedPrs = [], tasks, now }: Statu
 
   return [
     ...goalBlocks(last, now),
-    ...stepBlocks(last),
+    ...stepBlocks(last && withoutAnsweredSteps(last, last.askSubjects, new Set(asks.map(a => a.id)))),
     `<head>${NL}${headText(last)}${NL}</head>`,
     `<subjects>${NL}${open}${NL}</subjects>`,
     ...(finished === '' ? [] : [`<finished>${NL}${finished}${NL}</finished>`]),
