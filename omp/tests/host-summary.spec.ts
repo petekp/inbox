@@ -1,23 +1,28 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionSummary } from '../../core/domain/session-tree'
-import { pressFileText } from '../../core/remote/herdr-press-write'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import { writeSessionSummary } from '../../core/remote/session-summary'
 import { sessionView } from '../../core/view/session-view'
 import { summaryFiles } from '../../node-host/summary-files'
-import { fakeHostWith } from '../../tests/session-script'
-import { runSummaryScript } from '../../tests/summary-script'
+import { press } from '../../core/runtime/host-press'
+import { fakeHostWith, runSummaryScript } from '../../tests/session-script'
 import { createInbox } from '../src/host'
 import { exclusiveRun, readState, updateState } from '../src/state'
 import type { OmpState } from '../src/state'
-import { call, deps, endWorld, isPending, pi, record, settle, startWorld, state, w } from './host-harness'
+import { call, deps, endWorld, pi, record, settle, startWorld, state, w } from './host-harness'
 
 beforeEach(startWorld)
 afterEach(endWorld)
+
+const storageOf = (id: string) => ({
+  read: () => readState(w.dir, id),
+  update: (change: Parameters<typeof updateState>[2]) => updateState(w.dir, id, change),
+  exclusive: <T>(fn: () => Promise<T>) => exclusiveRun(w.dir, id, fn),
+})
 
 const summaryIn = (folder: string, id: string): SessionSummary =>
   JSON.parse(readFileSync(join(folder, 'summaries', `omp-${id}.json`), 'utf8'))
@@ -31,11 +36,7 @@ test("an omp session's summary lists each unfinished row once, through every sta
       const source = { client: 'omp' as const, sessionId: id, agent: 'omp', projectFolder: null, remoteActions: [] }
 
       return {
-        makeHost: fakeHostWith<OmpState>({
-          read: () => readState(w.dir, id),
-          update: change => updateState(w.dir, id, change),
-          exclusive: fn => exclusiveRun(w.dir, id, fn),
-        }),
+        makeHost: fakeHostWith<OmpState>(storageOf(id)),
         summaryAt: async (s, now) => {
           const files = summaryFiles(() => undefined)
           const view = sessionView(s, now, SETTLED_MS)
@@ -55,14 +56,10 @@ test('the summary omp writes moves a finding to the handed-off list at its Fix p
   await record({ kind: 'finding', finding_kind: 'issue', title: 'Retry never backs off', detail: 'It spins.' })
   await settle()
   const id = state().ledger.findings[0].id as string
-  const press = async (n: number, pressed: RowPress) => {
-    const folder = join(stateFolder, 'presses', 's1')
-    const pressId = `${w.clock}-a-${n}`
-    mkdirSync(folder, { recursive: true })
-    writeFileSync(join(folder, `${pressId}.json`), pressFileText(pressId, w.clock, pressed, NO_HOLDS))
+  const { host } = fakeHostWith<OmpState>(storageOf('s1'))(async () => null)
+  const pressed = async (rowPress: RowPress) => {
+    await press(host, rowPress, false, NO_HOLDS)
     await call('session_branch', { type: 'session_branch' })
-    const isApplied = () => summaryIn(stateFolder, 's1').pressOutcomes?.[pressId]?.outcome === 'applied'
-    while (isPending(isApplied)) await Bun.sleep(10)
     await settle()
   }
   const titles = () => {
@@ -72,9 +69,9 @@ test('the summary omp writes moves a finding to the handed-off list at its Fix p
   }
   expect(titles()).toEqual({ findings: ['Retry never backs off'], handedOff: [] })
 
-  await press(1, { action: 'address', id })
+  await pressed({ action: 'address', id })
   expect(titles()).toEqual({ findings: [], handedOff: ['finding: Retry never backs off'] })
 
-  await press(2, { action: 'undo', id })
+  await pressed({ action: 'undo', id })
   expect(titles()).toEqual({ findings: ['Retry never backs off'], handedOff: [] })
 })

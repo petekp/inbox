@@ -6,7 +6,7 @@ import { sessionView } from '../core/view/session-view'
 import { SETTLED_MS } from '../core/view/timing'
 import { memoryFiles } from './memory-summary-files'
 import { fakeHost } from './session-fake-host'
-import { runSummaryScript } from './summary-script'
+import { runSummaryScript } from './session-script'
 
 test('a written session summary lists each unfinished row once, through every state its press can have', async () => {
   const source = { client: 'claude-code' as const, sessionId: 's1', agent: 'Claude', projectFolder: null }
