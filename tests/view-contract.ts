@@ -10,19 +10,19 @@ import type { FeatureId } from '../core/domain/client-features'
 import { parseInline } from '../core/view/inline'
 import { shownMilestones, unfoldedRows } from '../core/view/status-folds'
 
-type Drawn = { look: Look; now: number }
+export type Drawn = { look: Look; now: number }
 
 type FieldRule<T> =
   { is: 'text'; texts: (v: T, d: Drawn) => (string | null)[] } | { is: 'nested' } | { is: 'not text'; why: string }
 
-const text = <T>(texts: (v: T, d: Drawn) => (string | null)[]): FieldRule<T> => ({ is: 'text', texts })
-const NESTED = { is: 'nested' } as const
-const notText = (why: string) => ({ is: 'not text', why }) as const
-const STYLE = notText('It styles the line: its color, weight or motion.')
-const KEY = notText('It names the line for presses and motion.')
-const BUTTON = notText('It sets a button from the shared key plan, whose order tests check the buttons.')
+export const text = <T>(texts: (v: T, d: Drawn) => (string | null)[]): FieldRule<T> => ({ is: 'text', texts })
+export const NESTED = { is: 'nested' } as const
+export const notText = (why: string) => ({ is: 'not text', why }) as const
+export const STYLE = notText('It styles the line: its color, weight or motion.')
+export const KEY = notText('It names the line for presses and motion.')
+export const BUTTON = notText('It sets a button from the shared key plan, whose order tests check the buttons.')
 
-type Rules<T, V = T> = Record<keyof T, FieldRule<V>>
+export type Rules<T, V = T> = Record<keyof T, FieldRule<V>>
 
 const pressDoneAt = (r: RowView): number | null => (r.feedback?.is === 'done' ? r.feedback.at : null)
 
@@ -80,7 +80,6 @@ const STATUS_ROW_FIELDS: { [K in StatusRow['kind']]: Rules<Kind<K>> } = {
     merged: text(r => [r.merged]),
     was: text(r => [r.was && `${WAS_PREFIX}${r.was}`]),
     hasChildren: STYLE,
-    foldCount: BUTTON,
     standsFor: KEY,
     ask: BUTTON,
   },
@@ -103,6 +102,7 @@ const STATUS_ROW_FIELDS: { [K in StatusRow['kind']]: Rules<Kind<K>> } = {
     tone: STYLE,
     text: text(r => [r.text]),
     ask: BUTTON,
+    from: notText('Only the page of a coordinator, which Herdr alone draws, names the session an ask is in.'),
     branch: STYLE,
   },
   link: {
@@ -123,8 +123,6 @@ const STATUS_ROW_FIELDS: { [K in StatusRow['kind']]: Rules<Kind<K>> } = {
     id: KEY,
     text: text(r => [r.text]),
     branch: STYLE,
-    live: notText("Only a coordinator's page draws them, in its place."),
-    finishedCount: notText("A coordinator's page counts them in the text it gives this row."),
   },
   fold: {
     depth: STYLE,
@@ -155,7 +153,6 @@ const MILESTONE_FIELDS: Rules<MilestoneRow> = {
   startsLater: notText('It draws the shared "Later" label above the milestone.'),
   isBold: STYLE,
   isMuted: STYLE,
-  foldCount: BUTTON,
   text: text(m => [m.text]),
   was: text(m => [m.was && `${WAS_PREFIX}${m.was}`]),
   rows: NESTED,
@@ -184,18 +181,19 @@ const PAGE_FIELDS: Rules<StatusPage> = {
   syncText: text(p => [p.syncText]),
 }
 
-type FieldName =
+export type FieldName =
   | `row.${keyof typeof ROW_FIELDS & string}`
   | `page.${keyof StatusPage & string}`
   | `goal.${keyof typeof GOAL_FIELDS & string}`
   | `milestone.${keyof typeof MILESTONE_FIELDS & string}`
+  | `steps ${string}`
   | {
       [K in StatusRow['kind']]: `${K}.${keyof (typeof STATUS_ROW_FIELDS)[K] & string}`
     }[StatusRow['kind']]
 
 export type Expected = { field: FieldName; text: string }
 
-function textsOf<T>(prefix: string, rules: Record<string, FieldRule<T>>, v: T, d: Drawn): Expected[] {
+export function textsOf<T>(prefix: string, rules: Record<string, FieldRule<T>>, v: T, d: Drawn): Expected[] {
   return Object.entries(rules).flatMap(([key, rule]) =>
     rule.is === 'text'
       ? rule
@@ -210,7 +208,7 @@ export function rowTexts(row: RowView, d: Drawn): Expected[] {
   return textsOf('row', ROW_FIELDS, row, d)
 }
 
-function statusRowTexts(r: StatusRow, d: Drawn): Expected[] {
+export function statusRowTexts(r: StatusRow, d: Drawn): Expected[] {
   return textsOf(r.kind, STATUS_ROW_FIELDS[r.kind] as Record<string, FieldRule<StatusRow>>, r, d)
 }
 
@@ -229,10 +227,10 @@ export function statusFoldIds(page: StatusPage): string[] {
   return page.rows.flatMap(r => (r.kind === 'work-fold' ? [r.id] : []))
 }
 
-export function textFields(): FieldName[] {
-  const named = (prefix: string, rules: Record<string, FieldRule<never>>) =>
-    Object.entries(rules).flatMap(([key, rule]) => (rule.is === 'text' ? [`${prefix}.${key}` as FieldName] : []))
+export const named = (prefix: string, rules: Record<string, FieldRule<never>>): FieldName[] =>
+  Object.entries(rules).flatMap(([key, rule]) => (rule.is === 'text' ? [`${prefix}.${key}` as FieldName] : []))
 
+export function textFields(): FieldName[] {
   return [
     ...named('row', ROW_FIELDS),
     ...named('page', PAGE_FIELDS),

@@ -16,6 +16,7 @@ import { openPanelBeside } from '../../node-host/herdr-panel'
 import { IN_SHARED_DAEMON, OUTSIDE_HERDR } from './inbox-command'
 import { isUnderSharedDaemon, withoutSharedTerminal } from './shared-daemon'
 import { handleHook } from './hook'
+import { turnRunner } from './lost-turn'
 import type { HookInput } from './hook'
 import { dataDir } from './data-dir'
 import { run } from '../../node-host/run'
@@ -37,6 +38,7 @@ async function main() {
     dir,
     env: process.env,
     now: Date.now,
+    turnRunner: () => turnRunner(run, process.ppid),
     startUpdate: id => startUpdate(id),
     startStatusRefresh: id => startUpdate(id, STATUS_REFRESH),
     onWrite: eachOnWrite(

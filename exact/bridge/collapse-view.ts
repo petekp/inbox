@@ -1,10 +1,9 @@
 import { collapsedRows, settledCollapses, withCollapse } from '../../core/view/collapse'
 import type { RowCollapse, Session } from '../../types'
 import type { Result } from '../app.contract'
-import type { StatusOptions } from './status-view'
 
 type Entry = Result<'loadInbox'>['collapses'][number]
-export type ViewPreferences = StatusOptions & { collapses: Entry[] }
+export type ViewPreferences = { folds: string[]; collapsed: string[]; collapses: Entry[] }
 export const NO_VIEW_PREFERENCES: ViewPreferences = { folds: [], collapsed: [], collapses: [] }
 
 function readCollapse(text: string): RowCollapse {
@@ -12,15 +11,11 @@ function readCollapse(text: string): RowCollapse {
   const value: unknown = JSON.parse(text)
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid saved collapse state.')
   const row = value as Record<string, unknown>
+  // Collapses that earlier versions saved may hold `waiting`.
   const known = Object.keys(row).every(key => ['at', 'waiting', 'untimedUrl'].includes(key))
   const validTime = typeof row.at === 'number' && Number.isSafeInteger(row.at) && row.at >= 0
   const validUrl = row.untimedUrl === undefined || (typeof row.untimedUrl === 'string' && row.untimedUrl.length <= 8192)
-  const validWaiting =
-    row.waiting === undefined ||
-    (Array.isArray(row.waiting) &&
-      row.waiting.length <= 256 &&
-      row.waiting.every(id => typeof id === 'string' && id.length > 0 && id.length <= 256))
-  if (!known || !validTime || !validUrl || !validWaiting) throw new Error('Invalid saved collapse state.')
+  if (!known || !validTime || !validUrl) throw new Error('Invalid saved collapse state.')
   return value as RowCollapse
 }
 

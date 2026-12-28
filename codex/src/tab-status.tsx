@@ -1,26 +1,24 @@
-import { FoldedRows } from './tab-work-fold-steps'
-import { GOAL_FIELD, GOAL_KEYS_ID, goalKeyPlan, goalSubmitLabel } from '../../core/view/status-keys'
-import { GOAL_HEADING, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
+import { emptyTab } from '../../core/view/empty-tab'
+import { FIELD_EMPHASIS } from '../../core/view/field-buttons'
 import { ROW_COPY } from '../../core/view/rows'
+import { GOAL_HEADING, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
+import { GOAL_FIELD, GOAL_KEYS_ID, goalKeyPlan, goalSubmitLabel } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import type { StatusPage } from '../../core/view/status-page'
-import { emptyTab } from '../../core/view/empty-tab'
-import { padsWithoutLeaving } from '../../core/view/leave-hold'
 import type { TabView as View } from './core'
-import { tabState } from './tab-state'
-import { dispatch, errorOf, pressRow } from './tab-ui'
-import { outOn } from './tab-press'
 import { FieldKeys, keyClass, TextField } from './row-actions'
-import { FIELD_EMPHASIS } from '../../core/view/field-buttons'
-import { levelClass, WasText } from './tab-status-name'
-import { markClassOf, MarkGlyph, EmptyState } from './tab-parts'
-import { GOAL_WAS_LINE, goalHeadMotion, goalLineMotion, statusRowMotion } from './tab-status-steps'
-import { connectorMotion, isLeavingLine, lineMotion, rowsUnder } from './tab-line-steps'
-import type { DrawnStatus } from './tab-status-steps'
-import { firstRowPad, Keys, rowPads, StatusLine } from './tab-status-line'
-import { statusRowPads } from '../../core/view/status-gaps'
 import { ProgressBar } from './tab-goal-bar'
-import { milestoneGroups, MilestoneList, MilestonesLine, padBelowStaying } from './tab-status-milestones'
+import { connectorMotion } from './tab-line-steps'
+import { EmptyState, markClassOf, MarkGlyph } from './tab-parts'
+import { outOn } from './tab-press'
+import { tabState } from './tab-state'
+import { Keys, StatusRows } from './tab-status-line'
+import { lastPadBelow, listPads } from './tab-status-pads'
+import { goalLineMotion, statusRowMotion } from './tab-status-steps'
+import type { DrawnStatus } from './tab-status-steps'
+import { HeadLineView, SinceNote } from './tab-status-summary'
+import { dispatch, errorOf, pressRow } from './tab-ui'
+import { DrawnRows } from './tab-work-fold-steps'
 
 /** The goal's text field, with its submit button and Cancel. Its draft stays until the goal arrives. */
 function GoalField({ page }: { page: StatusPage }) {
@@ -70,39 +68,24 @@ function GoalField({ page }: { page: StatusPage }) {
 
 /**
  * The goal's section, first on every page that is not empty: its heading row, the title, a rule and the goal's buttons at
- * the right edge, then the goal's text with its progress bar and its Now and Prev lines, or the line that says no goal is set, then
- * the milestones, each with its rows on the lines under it. A met goal's heading hangs its ✓ in the mark column, its
- * lines start at the text column, and one line names its milestones once they are done. While the person types a
- * goal, the field takes the text's place and the buttons leave the heading.
+ * the right edge, then the goal's text with its progress bar, or the line that says no goal is set. The summary and what
+ * changed since the person left follow, then the steps left, each with its rows on the lines under it, and the fold of
+ * finished ones. A met goal's heading hangs its ✓ in the mark column, and its lines start at the text column. While the
+ * person types a goal, the field takes the text's place and the buttons leave the heading.
  * The buttons wrap under the rule, still at the right, when they do not fit beside the title.
  */
-function GoalSection({
-  page,
-  bar,
-  head,
-  milestonesLine,
-  lines,
-  later,
-}: {
-  page: StatusPage
-  bar: DrawnStatus['bar']
-  head: DrawnStatus['head']
-  milestonesLine: DrawnStatus['milestonesLine']
-  lines: DrawnStatus['goal']
-  later: DrawnStatus['later']
-}) {
+function GoalSection({ page, drawn }: { page: StatusPage; drawn: DrawnStatus }) {
   const g = page.goal
   const isTyping = tabState.ui.typing === GOAL_KEYS_ID
   const keys = goalKeyPlan(page)
   const text = g ? <h1>{g.text}</h1> : <p class="muted">{NO_GOAL_TEXT}</p>
   const mark = g?.mark ?? null
-  const milestoneLines = milestoneGroups(lines)
-  const last = milestoneLines.at(-1)
-  const sectionStyle = last ? { '--last-row-pad': `${padBelowStaying(last)}px` } : {}
-  const isEveryMilestoneLeaving = connectorMotion(milestoneLines.map(l => goalLineMotion(l.m.id))) === 'leaving'
+  const { steps } = drawn
+  const pads = listPads(steps, goalLineMotion)
+  const stepsMotion = connectorMotion(steps.map(r => goalLineMotion(r.id)))
 
   return (
-    <section style={sectionStyle} {...(isEveryMilestoneLeaving ? { 'data-step': 'leaving' } : {})}>
+    <section style={{ '--last-row-pad': `${lastPadBelow(steps, pads, goalLineMotion)}px` }}>
       <div class={mark ? 'goal-heading marked' : 'goal-heading'} data-motion="goal-heading">
         {mark ? (
           <span class={`${markClassOf(mark.tone, false)} goal-mark`}>
@@ -126,20 +109,22 @@ function GoalSection({
         <div class="goal-text" data-motion="goal-text">
           {isTyping ? <GoalField page={page} /> : text}
         </div>
-        {bar.map(l => (
+        {drawn.bar.map(l => (
           <ProgressBar key={l.id} {...l} />
         ))}
-        {head.map(l => (
-          <p key={l.id} class={levelClass(l.level ?? 'muted')} {...lineMotion(goalHeadMotion(l.id))}>
-            {l.id === GOAL_WAS_LINE ? <WasText was={l.text} /> : l.text}
-          </p>
+        {drawn.head.map(l => (
+          <HeadLineView key={l.id} line={l} />
         ))}
         <GoalError />
       </div>
-      {milestonesLine.map(l => (
-        <MilestonesLine key={l.id} line={l} />
+      {drawn.note.map(l => (
+        <SinceNote key={l.id} {...l} text={drawn.noteText} />
       ))}
-      {lines.length > 0 ? <MilestoneList lines={lines} later={later} /> : null}
+      {steps.length > 0 ? (
+        <div class={stepsMotion ? `list steps ${stepsMotion}` : 'list steps'}>
+          <StatusRows rows={steps} motionOf={goalLineMotion} />
+        </div>
+      ) : null}
     </section>
   )
 }
@@ -173,43 +158,19 @@ export function StatusTab({ v, drawn }: { v: View; drawn: DrawnStatus }) {
         {empty.under?.is === 'set-goal' ? <SetGoal page={page} {...empty.under} /> : null}
       </EmptyState>
     )
-  // The list after a goal draws no line between sections: its heading's own rule sets it apart while the goal shows
-  // milestones or the list starts with one, and nothing does while the goal shows none.
-  const isUnruledAfterGoal = page.goal !== null || page.rows[0]?.kind === 'part'
-  const isLeaving = isLeavingLine(statusRowMotion)
-  const padsPt = padsWithoutLeaving(drawn.rows, isLeaving, statusRowPads)
-  const pads = rowPads(drawn.rows, padsPt, isLeaving)
-  const firstPad = firstRowPad(drawn.rows, padsPt, isLeaving)
-  const listStyle = firstPad > 0 ? { '--first-row-pad': `${firstPad}px` } : {}
 
   return (
-    <FoldedRows.Provider value={drawn.folded}>
+    <DrawnRows.Provider value={drawn}>
       <main class="status-page">
-        <GoalSection
-          page={page}
-          bar={drawn.bar}
-          head={drawn.head}
-          milestonesLine={drawn.milestonesLine}
-          lines={drawn.goal}
-          later={drawn.later}
-        />
-        {drawn.rows.length > 0 ? (
-          <section class={isUnruledAfterGoal ? 'unruled' : undefined} style={listStyle}>
+        <GoalSection page={page} drawn={drawn} />
+        {drawn.parts.length > 0 ? (
+          <section class="unruled">
             <div class="list">
-              {drawn.rows.map((r, n) => (
-                <StatusLine
-                  key={r.id}
-                  row={r}
-                  motion={statusRowMotion(r.id)}
-                  under={rowsUnder(drawn.rows, n, statusRowMotion)}
-                  pad={pads[n]}
-                  isAboveFold={drawn.rows[n + 1]?.kind === 'work-fold'}
-                />
-              ))}
+              <StatusRows rows={drawn.parts} motionOf={statusRowMotion} />
             </div>
           </section>
         ) : null}
       </main>
-    </FoldedRows.Provider>
+    </DrawnRows.Provider>
   )
 }

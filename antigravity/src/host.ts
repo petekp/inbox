@@ -1,5 +1,5 @@
 import type { Run } from '../../core/domain/gh'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import type { PressOutcomes } from '../../core/remote/session-summary'
 import { SETTLED_MS } from '../../core/view/timing'
 import { sessionView } from '../../core/view/session-view'
@@ -38,7 +38,7 @@ export function herdrOnWrite(
     source: s => ({
       host: 'antigravity',
       agent: ANTIGRAVITY.agent,
-      remoteActions: REMOTE_ACTIONS,
+      remoteActions: RESUMING_REMOTE_ACTIONS,
       projectFolder: s.root ?? undefined,
       isFetchingPrs: isPrFetchRunning(s),
       ...(s.openDialog && { openDialog: s.openDialog.kind, openDialogText: s.openDialog.text }),
@@ -66,7 +66,7 @@ export function summaryOnWrite(
     {
       client: 'antigravity',
       agent: ANTIGRAVITY.agent,
-      remoteActions: REMOTE_ACTIONS,
+      remoteActions: RESUMING_REMOTE_ACTIONS,
       read: id => agyStore.readState(dir, id),
       projectFolder: s => s.root,
       openDialog: s => (s.openDialog ? { kind: s.openDialog.kind, text: s.openDialog.text } : null),

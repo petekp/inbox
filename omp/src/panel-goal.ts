@@ -1,145 +1,60 @@
 import { GOAL_FIELD, GOAL_KEYS_ID, goalKeyPlan, goalSubmitLabel, type StatusKey } from '../../core/view/status-keys'
 import { isGoalBarShown, SEGMENT_GAP_CELLS, SEGMENT_LINES, segmentCells } from '../../core/view/goal-bar'
 import type { GoalBar, GoalEdit, GoalSegment } from '../../core/view/goal-bar'
-import type { GoalBlock, MilestoneRow } from '../../core/view/status-goal-page'
 import { GOAL_HEADING, goalNotes, NO_GOAL_TEXT } from '../../core/view/status-goal-page'
-import { seenMilestoneIds, STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
-import { mergedLine } from '../../core/view/status-page-parts'
+import { STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
 import type { StatusPage } from '../../core/view/status-page'
-import { milestoneRows, shownMilestones } from '../../core/view/status-folds'
-import { STATUS_STEP_CELLS } from '../../core/view/layout'
-import type { IsCollapsed } from '../../core/view/status-folds'
-import { isSpacedAbove, LATER_TEXT, workJoints } from '../../core/view/status-path'
-import type { PathLine, WorkJoint } from '../../core/view/status-path'
 import { feedbackPaint, paintMark } from './panel-draw'
 import type { Draw } from './panel-draw'
 import type { Entry } from './panel-lines'
-import {
-  foldChevron,
-  PAGE_MARK_AT,
-  PAGE_TEXT_AT,
-  pageButtonLines,
-  pageLine,
-  pageRoom,
-  pageRuleCells,
-  partHeading,
-} from './panel-page'
-import { collapsedIn, fieldKeysLine, fieldTextLines, indented, visibleLength } from './panel-text'
+import { PAGE_MARK_AT, PAGE_TEXT_AT, pageButtonLines, pageRuleCells } from './panel-page'
+import { fieldKeysLine, fieldTextLines, indented, visibleLength } from './panel-text'
 import { ROW_COPY } from '../../core/view/rows'
-import type { Style } from './panel'
 import { cellWidth } from '../../core/domain/text'
 
-/**
- * A part of the goal's section on the Status page: its heading row with the goal's buttons, the goal's text with its
- * progress bar and its Now and Prev lines, the line that names a met goal's milestones, a blank line before a milestone with the
- * path's line through it, the Later label, a milestone, or on the empty page Set a goal or its field.
- */
-export type GoalPart =
-  | { is: 'heading'; text: string; mark: GoalBlock['mark']; page: StatusPage | null }
-  | { is: 'title'; goal: GoalBlock | null; edit: GoalEdit }
-  | { is: 'milestones-line'; text: string }
-  | { is: 'milestone'; row: MilestoneRow }
-  | { is: 'keys'; keys: StatusKey[] }
-  | { is: 'gap'; line: PathLine }
-  | { is: 'later' }
-  | { is: 'field' }
-
-/** The id of the Status target a part draws the buttons of, or null for a part with none. */
-export function goalPartId(part: GoalPart): string | null {
-  if (part.is === 'milestone') return part.row.id
-  if (part.is === 'heading') return part.page ? GOAL_KEYS_ID : null
-  return part.is === 'keys' ? GOAL_KEYS_ID : null
-}
-
-/** The work a part stands for, which a look counts as seen while it shows: a milestone, and a subject in its place. */
-export const goalPartWorkIds = (part: GoalPart): string[] => (part.is === 'milestone' ? seenMilestoneIds(part.row) : [])
-
-const goalEntry = (part: GoalPart): Entry => ({ kind: 'goal', part })
+const goalEntry = (id: string | null, draw: (d: Draw, isSelected: boolean) => string[]): Entry => ({
+  kind: 'page',
+  id,
+  seen: [],
+  draw,
+})
 
 /**
- * The goal's section, first on every page that is not empty: its heading row with the goal's buttons at the right
- * edge, then the goal's text, or the line that says no goal is set, then the milestones as a path. A milestone's work
- * starts on the line after its name or its text. One line under a met goal's text names its
- * milestones once none of them has work left to show. A blank line comes before each milestone unless the one above draws
- * only its name, and before the Later label above the first that waits under it. The path's line runs in the mark
- * column from each milestone to the next. While the person types a goal, the field takes the text's place, and the
- * buttons leave.
+ * The goal's section, first on every page that is not empty: its heading row with the goal's buttons at the right edge,
+ * then the goal's text or the line that says no goal is set, its progress bar and its Prev line. While the person types
+ * a goal, the field takes the text's place, and the buttons leave.
  */
-export function goalSection(page: StatusPage, edit: GoalEdit, isCollapsed: IsCollapsed): Entry[] {
-  const g = page.goal
-  const milestones = shownMilestones(g)
-  const milestonesLine = g?.milestonesLine ?? null
-  /** A met goal's milestones start at its text column, under its text. */
-  const atText = (e: Entry): Entry =>
-    g?.mark && (e.kind === 'goal' || e.kind === 'page') ? { ...e, isAtText: true } : e
+export function goalEntries(page: StatusPage, bar: GoalBar | null, edit: GoalEdit): Entry[] {
+  const keysOf = edit === 'typing' ? null : page
 
   return [
-    goalEntry({
-      is: 'heading',
-      text: g?.label ?? GOAL_HEADING,
-      mark: g?.mark ?? null,
-      page: edit === 'typing' ? null : page,
-    }),
-    goalEntry({ is: 'title', goal: g, edit }),
-    ...(milestonesLine === null ? [] : [goalEntry({ is: 'milestones-line', text: milestonesLine })]),
-    ...milestones.flatMap((row, n) => {
-      const rows = milestoneRows(row, isCollapsed)
-      const joints = workJoints(rows, row.line)
-
-      return [
-        ...(isSpacedAbove(milestones, n, isCollapsed)
-          ? [goalEntry({ is: 'gap', line: milestones[n - 1]?.line ?? null })]
-          : []),
-        ...(row.startsLater ? [goalEntry({ is: 'later' })] : []),
-        goalEntry({ is: 'milestone', row }),
-        ...rows.map((r, n): Entry => ({ kind: 'page', row: r, joint: joints[n] ?? { arm: null, beside: null } })),
-      ].map(atText)
-    }),
+    goalEntry(keysOf && GOAL_KEYS_ID, (d, isSelected) => headingLines(page, keysOf, d, isSelected)),
+    goalEntry(null, d => titleLines(page, bar, edit, d)),
   ]
-}
-
-/** `lines` with the path's line in the milestones' mark column, `┆` into the milestone that reads next. */
-function withPathLine(lines: string[], line: PathLine, s: Style): string[] {
-  return withJoint(lines, { arm: null, beside: line }, s)
-}
-
-const ARMS = { tee: '├─', elbow: '└─' } as const
-
-/**
- * A milestone's work row. At the full step it draws one cell narrower so it can sit a cell further in, where a
- * subject's child sits after its arm, and its joint then draws its arm and a space before its mark. At the narrow step
- * its mark follows the arm.
- */
-export function workRowLines(draw: (width: number) => string[], joint: WorkJoint, d: Draw): string[] {
-  const gap = ' '.repeat(d.step - STATUS_STEP_CELLS.narrow)
-  const shifted = draw(d.width - gap.length).map(
-    l => `${l.slice(0, PAGE_TEXT_AT - 1)}${gap}${l.slice(PAGE_TEXT_AT - 1)}`,
-  )
-
-  return withJoint(shifted, joint, d.style)
-}
-
-/**
- * Lines with a joint in the milestones' mark column: an arm on the first line, and the nesting connector, `│`, or the
- * path's line, `│` or `┆` into next, beside the lines.
- */
-function withJoint(lines: string[], joint: WorkJoint, s: Style): string[] {
-  const glyph = joint.beside === null ? null : joint.beside === 'to-next' ? '┆' : '│'
-  const drawn = (l: string, g: string) =>
-    l.slice(0, PAGE_MARK_AT).padEnd(PAGE_MARK_AT) + s.dim(g) + l.slice(PAGE_MARK_AT + g.length)
-
-  return lines.map((l, n) => {
-    const g = n === 0 && joint.arm !== null ? ARMS[joint.arm] : glyph
-
-    return g === null ? l : drawn(l, g)
-  })
 }
 
 /** Under the empty state: Set a goal, or the field it opened. */
 export function setGoal(under: { keys: StatusKey[]; isFieldOpen: boolean }): Entry[] {
-  if (under.isFieldOpen) return [goalEntry({ is: 'field' })]
+  if (under.isFieldOpen) return [goalEntry(null, d => fieldLines(d, PAGE_MARK_AT))]
+  const target = { id: GOAL_KEYS_ID, keys: under.keys }
 
-  return under.keys.length === 0 ? [] : [goalEntry({ is: 'keys', keys: under.keys })]
+  return under.keys.length === 0
+    ? []
+    : [goalEntry(GOAL_KEYS_ID, (d, isSelected) => pageButtonLines(target, d, isSelected, PAGE_MARK_AT))]
+}
+
+/** The goal's lines under its heading. A marked goal's lines start at the text column, under its title. */
+function titleLines(page: StatusPage, goalBar: GoalBar | null, edit: GoalEdit, d: Draw): string[] {
+  const { width, style: s } = d
+  const g = page.goal
+  const textAt = g?.mark ? PAGE_TEXT_AT : PAGE_MARK_AT
+  const at = (text: string, paint: (t: string) => string, lines = STATUS_TEXT_LINES) =>
+    indented(text, textAt, width, lines, paint)
+  const text = edit === 'typing' ? fieldLines(d, textAt) : at(g ? g.text : NO_GOAL_TEXT, g ? s.bold : s.dim, Infinity)
+  const bar = goalBar && isGoalBarShown(edit) ? [barLine(goalBar, textAt, d)] : []
+  const was = goalNotes(g).flatMap(n => (n.kind === 'was' ? at(`${WAS_PREFIX}${n.text}`, s.dim) : []))
+
+  return [...text, ...bar, ...was]
 }
 
 /**
@@ -159,57 +74,24 @@ function fieldLines(d: Draw, at: number): string[] {
 }
 
 /**
- * A milestone's lines: its mark and name, then where it stands and its was line. A subject drawn in its place adds what
- * a subject's row draws.
- */
-function milestoneLines(m: MilestoneRow, d: Draw, isSelected: boolean): string[] {
-  const { width, now, style: s } = d
-  const x = m.subject
-  const mark = paintMark({ ...m, isRunning: x?.isRunning ?? false }, now, s)
-  const isCollapsed = collapsedIn(d.screen.view)
-  const hasWork = milestoneRows(m, isCollapsed).length > 0
-  const column: PathLine = m.line ?? (hasWork ? 'continues' : null)
-  const chevron = foldChevron(m, d, isSelected)
-  const namePaint = (t: string) =>
-    (m.isMuted ? s.dim : (u: string) => u)(m.isBold || (chevron && isSelected) ? s.bold(t) : t)
-  const [first = '', ...rest] = pageLine(d, PAGE_MARK_AT, mark, m.name, namePaint, {
-    text: m.text,
-    chevron,
-    stall: x?.stall ?? null,
-  })
-  const merged = x?.merged
-    ? indented(
-        mergedLine(x.merged, t => cellWidth(t) <= pageRoom(PAGE_MARK_AT, width)),
-        PAGE_TEXT_AT,
-        width,
-        STATUS_TEXT_LINES,
-        s.dim,
-      )
-    : []
-  const was = m.was ? indented(`${WAS_PREFIX}${m.was}`, PAGE_TEXT_AT, width, STATUS_TEXT_LINES, s.dim) : []
-  const after = [...rest, ...merged, ...was]
-
-  return [first, ...withPathLine(after, column, s)]
-}
-
-/**
  * The goal's heading row: its mark, if any, in the mark column, its title, a rule, then the goal's buttons at the right
  * edge. A marked title takes its mark's tone. When the buttons do not fit beside the title with a short rule, the rule
  * runs to the edge and the buttons wrap under it, still at the right.
  */
-function headingLines(part: GoalPart & { is: 'heading' }, d: Draw, isSelected: boolean): string[] {
+function headingLines(page: StatusPage, keysOf: StatusPage | null, d: Draw, isSelected: boolean): string[] {
   const { width, now, style: s } = d
-  const keys = part.page
-    ? pageButtonLines({ id: GOAL_KEYS_ID, keys: goalKeyPlan(part.page) }, d, isSelected, 1, s.dim('·'))
+  const keys = keysOf
+    ? pageButtonLines({ id: GOAL_KEYS_ID, keys: goalKeyPlan(keysOf) }, d, isSelected, 1, s.dim('·'))
     : []
   const right = width - 1
-  const { mark } = part
+  const mark = page.goal?.mark ?? null
+  const title = page.goal?.label ?? GOAL_HEADING
   const at = mark === null ? PAGE_MARK_AT : PAGE_TEXT_AT
   const lead =
     mark === null ? ' '.repeat(at) : `${' '.repeat(PAGE_MARK_AT)}${paintMark({ ...mark, isRunning: false }, now, s)} `
   const labelPaint = mark === null ? s.dim : feedbackPaint(mark.tone, s)
-  const ruled = (cells: number) => `${lead}${labelPaint(part.text)}${s.dim(` ${'─'.repeat(cells)}`)}`
-  const label = `${part.text} `
+  const ruled = (cells: number) => `${lead}${labelPaint(title)}${s.dim(` ${'─'.repeat(cells)}`)}`
+  const label = `${title} `
   const keysCells = keys.length === 1 ? visibleLength(keys[0]!) : Infinity
   const rule = right - at - cellWidth(label) - keysCells
   if (keys.length === 0 || rule < 4) {
@@ -229,30 +111,4 @@ function barLine(bar: GoalBar, at: number, { width, style: s }: Draw): string {
   )
 
   return `${' '.repeat(at)}${segments.join(' '.repeat(SEGMENT_GAP_CELLS))}`
-}
-
-export function drawGoalPart(part: GoalPart, d: Draw, isSelected: boolean): string[] {
-  const { width, style: s } = d
-  if (part.is === 'heading') return headingLines(part, d, isSelected)
-  if (part.is === 'milestones-line') return pageLine(d, PAGE_MARK_AT, ' ', part.text, s.dim)
-  /** A marked goal's lines start at the text column, under its title. */
-  const textAt = part.is === 'title' && part.goal?.mark ? PAGE_TEXT_AT : PAGE_MARK_AT
-  const at = (text: string, paint: (t: string) => string, lines = STATUS_TEXT_LINES) =>
-    indented(text, textAt, width, lines, paint)
-  if (part.is === 'gap') return withPathLine([''], part.line, s)
-  if (part.is === 'later') return [partHeading(LATER_TEXT, width, s)]
-  if (part.is === 'title') {
-    const g = part.goal
-    const text =
-      part.edit === 'typing' ? fieldLines(d, textAt) : at(g ? g.text : NO_GOAL_TEXT, g ? s.bold : s.dim, Infinity)
-
-    const notes = goalNotes(g).flatMap(n => at(n.kind === 'was' ? `${WAS_PREFIX}${n.text}` : n.text, s.dim))
-
-    const bar = g?.bar && isGoalBarShown(part.edit) ? [barLine(g.bar, textAt, d)] : []
-
-    return [...text, ...bar, ...notes]
-  }
-  if (part.is === 'milestone') return milestoneLines(part.row, d, isSelected)
-  if (part.is === 'keys') return pageButtonLines({ id: GOAL_KEYS_ID, keys: part.keys }, d, isSelected, PAGE_MARK_AT)
-  return fieldLines(d, PAGE_MARK_AT)
 }

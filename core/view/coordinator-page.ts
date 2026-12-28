@@ -11,13 +11,11 @@ import {
   everyUnder,
   holdsUp,
   keepsShownOrder,
-  unreadNoteOf,
   type BlockedAgent,
   type ShownOrder,
-  type UnreadNote,
 } from './scoped-cards'
 import { compareGroupedAsks, compareGroupedFindings } from './scoped-groups'
-import { scopedAskId, scopedAskMark, TERMINAL_WAIT_MARK } from './scoped-plan'
+import { scopedAskId } from './scoped-plan'
 import { isApiErrorStop } from './scoped-resume'
 import { sessionMark } from './scoped-status'
 import type {
@@ -28,8 +26,6 @@ import type {
   ScopedStatusNode,
   ScopedView,
 } from './scoped-view'
-import type { StatusPage, StatusRow } from './status-page'
-import { workFold } from './status-work-folds'
 
 /** Whether session `key` has a coordinator's page, by the rule `isCoordinator` in `scoped-cards.ts` gives All for its card. */
 export function hasCoordinatorPage(tree: SessionTree, key: SessionKey): boolean {
@@ -40,32 +36,13 @@ export function hasCoordinatorPage(tree: SessionTree, key: SessionKey): boolean 
   return isLabelled || node.children.some(hasLiveSession)
 }
 
-/** The heading of the sessions at the end of a coordinator's Status. */
-export const RUN_SESSIONS_TITLE = 'Sessions'
-
-type WaitMark = ReturnType<typeof scopedAskMark>
-
-/** The mark Asks gives the first of what waits in a session or under it, in the order Asks lists them, or null. */
-function waitMarkOf(asks: readonly ScopedAskRow[], isHelperBlocked: boolean): WaitMark | null {
-  const leading = asks.find(row => row.ask.kind === 'stop') ?? asks.find(holdsUp)
-  if (leading) return scopedAskMark(leading)
-  if (isHelperBlocked) return TERMINAL_WAIT_MARK
-  const listed = asks.find(row => row.ask.kind === 'question') ?? asks[0]
-
-  return listed ? scopedAskMark(listed) : null
-}
-
-/** A session a coordinator runs, as one line at the end of the coordinator's Status, with the sessions it runs under it. */
+/** A session a coordinator runs, with the sessions it runs under it. */
 export type RunSession = {
   sessionKey: SessionKey
   name: string
-  /** What waits in the session or under it, else what the session does. */
-  mark: ReturnType<typeof sessionMark> | WaitMark
-  /** Something waits on the person in the session or under it. */
-  isWaiting: boolean
+  /** Its agent works, and nothing in it waits on the person. */
+  isRunning: boolean
   isEnded: boolean
-  /** Why this session's own line may miss something. Those under it say so on theirs. */
-  unread: UnreadNote | null
   under: RunSession[]
 }
 
@@ -93,6 +70,7 @@ export type CoordinatorPage = {
   opportunities: ScopedFindingRow[]
   /** Every PR of the group, with the coordinator's own, since the coordinator and a session it runs can share one. */
   prs: ScopedPrRow[]
+  /** The sessions it runs, by name. */
   sessions: RunSession[]
   /**
    * The open questions and tasks, and the open findings, without the coordinator's own. A stopped turn, an open dialog
@@ -136,7 +114,6 @@ export function coordinatorPage(
   const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening)
   const roots = view.status.nodes
   const nodes = new Map(roots.flatMap(everyUnder).map(n => [n.sessionKey, n]))
-  const unreadable = new Set(view.degradedSources.flatMap(d => d.affectedSessionKeys))
   const isUnder = (row: { sessionKey: SessionKey }) => row.sessionKey !== rootKey
   const asks = view.asks.filter(isUnder).map(fromSession)
   const findings = view.findings.filter(isUnder).map(fromSession)
@@ -152,36 +129,23 @@ export function coordinatorPage(
     opens: a.opens === rootKey ? null : a.opens,
   }))
 
-  const byNeed = (a: RunSession, b: RunSession) =>
-    Number(a.isEnded) - Number(b.isEnded) ||
-    Number(b.isWaiting) - Number(a.isWaiting) ||
-    a.name.localeCompare(b.name) ||
-    a.sessionKey.localeCompare(b.sessionKey)
-  const ordered = (lines: RunSession[]) => inShownOrder(lines.sort(byNeed), s => s.sessionKey)
+  const byName = (a: RunSession, b: RunSession) =>
+    a.name.localeCompare(b.name) || a.sessionKey.localeCompare(b.sessionKey)
   /** `above` names the sessions that lead down to this one, the coordinator's own first. */
-  const lineOf = (node: ScopedStatusNode, above: readonly string[]): RunSession => {
+  const runSessionOf = (node: ScopedStatusNode, above: readonly string[]): RunSession => {
     const name = sessionDisplayName(node.sessionName)
-    const held = everyUnder(node)
-    const isHelperBlocked = held.some(n => holders.has(n.sessionKey))
-    const waitMark = waitMarkOf(
-      held.flatMap(n => n.asks),
-      isHelperBlocked,
-    )
-    const isReached = node.state !== 'unreachable'
     const isEnded = node.state === 'ended'
     return {
       sessionKey: node.sessionKey,
       name: nameUnderSession(name, above),
-      mark: isReached && waitMark ? waitMark : sessionMark(node),
-      isWaiting: waitMark !== null,
+      isRunning: sessionMark(node).isRunning && !holders.has(node.sessionKey),
       isEnded,
-      unread: unreadNoteOf([node], unreadable),
-      under: isEnded ? [] : ordered(runBy(node).map(under => lineOf(under, [...above, name]))),
+      under: isEnded ? [] : runBy(node).map(under => runSessionOf(under, [...above, name])),
     }
   }
-  const sessions = ordered(
-    roots.flatMap(root => runBy(root).map(node => lineOf(node, [sessionDisplayName(root.sessionName)]))),
-  )
+  const sessions = roots
+    .flatMap(root => runBy(root).map(node => runSessionOf(node, [sessionDisplayName(root.sessionName)])))
+    .sort(byName)
   const isRootUnread = roots.some(n => n.sessionKey === rootKey && n.isUnread && n.state !== 'ended')
 
   return {
@@ -200,7 +164,6 @@ export function coordinatorPage(
       ...blockedAgents.map(a => a.id),
       ...listedAsks.map(askPlace),
       ...listedFindings.map(scopedFindingId),
-      ...sessions.flatMap(everyRunSession).map(s => s.sessionKey),
     ]),
   }
 }
@@ -213,9 +176,13 @@ export function prSessionNames(row: ScopedPrRow, rootKey: SessionKey): string[] 
   return [...owner, ...others].map(name => sessionDisplayName(name))
 }
 
+/** The session of the terminal that a Status on machine `host` calls `ref`, or null when no session is known there. */
+const sessionOfHelper = (ref: string, host: string, terminals: readonly LiveTerminal[]): SessionKey | null =>
+  terminals.find(t => t.host === host && t.ref === ref)?.sessionKey ?? null
+
 /**
- * The session of each helper a Status lists, by the helper's id there. The Status names a helper by its terminal, on the
- * machine `host` of the session that started it.
+ * The session of each helper a Status lists, by the helper's id there, also of one that finished its turn. The Status
+ * names a helper by its terminal, on the machine `host` of the session that started it.
  */
 export function helperSessions(
   children: readonly Child[],
@@ -224,8 +191,7 @@ export function helperSessions(
 ): ReadonlyMap<string, SessionKey> {
   return new Map(
     children.flatMap((child): [string, SessionKey][] => {
-      const isHelper = child.kind === 'delegate' && child.endedAt === null
-      const key = isHelper && terminals.find(t => t.host === host && t.ref === child.ref)?.sessionKey
+      const key = child.kind === 'delegate' && sessionOfHelper(child.ref, host, terminals)
       return key ? [[child.id, key]] : []
     }),
   )
@@ -239,41 +205,4 @@ export function helperNames(
   const nameOf = new Map(sessions.flatMap(everyRunSession).map(s => [s.sessionKey, s.name]))
 
   return new Map([...helpers].flatMap(([id, key]) => [nameOf.get(key)].flatMap(name => (name ? [[id, name]] : []))))
-}
-
-/**
- * `page` without the rows of `helperIds` that sit under no piece of work, in a fold or not, and without a heading they
- * leave empty. The list at the end of the coordinator's Status has those helpers' sessions. While a goal is set, a
- * finished helper keeps its row when a piece of work had it, since the goal draws it apart from that work.
- */
-export function withoutLooseHelpers(
-  page: StatusPage,
-  children: readonly Child[],
-  helperIds: ReadonlySet<string>,
-): StatusPage {
-  const isFinishedForWork = (id: string) =>
-    page.goal !== null && children.some(c => c.id === id && c.subjectId !== null && c.delegateState === 'finished')
-  const isLooseHelper = (row: StatusRow) =>
-    row.kind === 'child' && row.branch === null && helperIds.has(row.id) && !isFinishedForWork(row.id)
-  const isAnyLoose = page.rows.some(
-    row => isLooseHelper(row) || (row.kind === 'work-fold' && row.rows.some(isLooseHelper)),
-  )
-  if (!isAnyLoose) return page
-  const kept = page.rows.flatMap(row => {
-    if (row.kind !== 'work-fold') return isLooseHelper(row) ? [] : [row]
-    return workFold(
-      row.id,
-      row.rows.filter(r => !isLooseHelper(r)),
-    )
-  })
-
-  return {
-    ...page,
-    rows: kept.filter((row, n) => {
-      const next = kept[n + 1]
-      const hasRows = next !== undefined && next.kind !== 'part'
-      const saysWhatItIsFor = page.goal === null && row.kind === 'part' && row.description !== null
-      return row.kind !== 'part' || hasRows || saysWhatItIsFor
-    }),
-  }
 }

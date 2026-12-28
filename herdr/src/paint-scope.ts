@@ -135,7 +135,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   }
   const fitted = isInboxShown ? fittedScreen(look, ui, view, now, zoom) : null
   const isOnCards = list !== null && pages.top.is === 'all' && ALL_FORM.shown === 'cards'
-  const fit = fitted?.fit ?? paneFit(look, zoom, false, isOnCards ? CARD_EDGE : EDGE)
+  const fit = fitted?.fit ?? paneFit(look, zoom, isOnCards ? CARD_EDGE : EDGE)
   const screen = fitted?.screen ?? null
   const inbox = screen?.is === 'inbox' ? screen : null
   const scoped = shownList
@@ -209,12 +209,10 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     fades: next.fades,
     boxes: next.boxes,
     insets: next.insets,
-    reflow: next.reflow,
     unseen: next.unseen,
     selected: null,
     partsOf: null,
     wasLeftOut: () => false,
-    idScope: '',
   }
   host.width.windowWidth = window.viewport_size().width
   const takeWidth = onSize(host, 'paneWidth', s => s.width)
@@ -379,7 +377,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const spaced = yield* spacedRows(moved.blocks, paint, blockEl)
   const leavesOutRows = isShort && next.near.nextAt !== null
   const isAtRest = () => {
-    const ownWakes = [held.nextAt, next.tabCounts.nextAt, next.insets.nextAt, next.reflow.nextAt]
+    const ownWakes = [held.nextAt, next.tabCounts.nextAt, next.insets.nextAt]
     return (
       !isShort &&
       nextDrawAt(now, moved, ownWakes) === null &&
@@ -448,7 +446,6 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
         held.nextAt,
         next.tabCounts.nextAt,
         next.insets.nextAt,
-        next.reflow.nextAt,
         scoped?.wakeAt ?? null,
         runRows?.wakeAt ?? null,
         refusal?.endsAt ?? null,

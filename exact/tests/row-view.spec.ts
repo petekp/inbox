@@ -121,32 +121,6 @@ test('a viewer keeps its own collapse until newer row information arrives', () =
   expect(Object.keys(host.collapsed)).toEqual(['i12'])
 })
 
-test('a newly blocked child opens its folded Status parent', () => {
-  const now = 1_000_000
-  const host = fixtureSession(now)
-  const child = host.ledger.overview!.children.find(
-    child => child.subjectId && child.endedAt === null && child.delegateState !== 'blocked',
-  )!
-  const parent = child.subjectId!
-  const first = collapseProjection(host, NO_VIEW_PREFERENCES, now)
-  const preferences = { folds: [], collapsed: [parent], collapses: [{ id: parent, value: first.offer(parent) }] }
-  expect(collapseProjection(host, preferences, now + 10).collapsed).toEqual([parent])
-  const updated = {
-    ...host,
-    ledger: {
-      ...host.ledger,
-      overview: {
-        ...host.ledger.overview!,
-        children: host.ledger.overview!.children.map(row =>
-          row.id === child.id ? { ...row, delegateState: 'blocked' as const } : row,
-        ),
-      },
-    },
-  }
-  expect(collapseProjection(updated, preferences, now + 20).collapsed).toEqual([])
-  expect(host.collapsed[parent]).toBeUndefined()
-})
-
 test('a settled task exposes its shared Undo action through the client transport', async () => {
   const now = Date.now()
   const before = fixtureSession(now)
@@ -245,7 +219,7 @@ for (const oversized of ['count', 'bytes']) {
     const plan = {
       tab: 'asks',
       statusFolds: [],
-      parents: [],
+      openAtFirst: [],
       rows,
       records: rows.map(id => ({ id, value })),
     }

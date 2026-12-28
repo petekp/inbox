@@ -29,6 +29,7 @@ export function listedSession(read: ReadInbox, now: number): ListedSession {
     isReadFailed: read.isReadFailed,
     isFetchingPrs: read.isFetchingPrs,
     turnReadFailedAt: read.turnReadFailedAt,
+    openDialog: read.openDialog?.kind ?? null,
     isDemo: false,
   })
 

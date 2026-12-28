@@ -30,6 +30,7 @@ import { copyToClipboard } from '../../node-host/clipboard'
 import { viewOf } from './core'
 import type { TabView } from './core'
 import { answerMessage } from './dialog-reply'
+import { turnNow } from './lost-turn'
 import { noteTurnDialogs } from './dialogs'
 import type { HooksTrust } from '../../core/view/hooks-trust'
 import { sessionStore } from './state'
@@ -179,10 +180,10 @@ export function makeSessionHost(
         const s: SessionState = isTurnUnread ? { ...read, turnReadFailedAt: arrived.turnReadFailedAt ?? now() } : read
         if (newest === 'unread' || newest === null) return isFailureChanged ? s : arrived
         rememberRecent(newestTurns, id, newest.id)
-        const isRunning = newest.kind === 'started'
+        const { isRunning, isLost } = turnNow(s, newest)
         if (isRunning === s.presence.isTurnRunning) return withLostQueue(isFailureChanged ? s : arrived, now())
 
-        return isRunning ? turnStarted(s, null) : cutOffTurn(s, now())
+        return isRunning ? turnStarted(s, null) : cutOffTurn(s, now(), isLost)
       },
       now,
     )

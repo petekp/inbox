@@ -47,11 +47,12 @@ export function demoScreen(sample = readSample()): LookScreen {
     isFetchingPrs: false,
     isSendHeld: false,
     stop: null,
+    canContinue: true,
     signIn: null,
     hooksTrust: null,
     pressNote: null,
     pressReading: null,
-    helpers: [],
+    session: sample,
     under: null,
   }
 }

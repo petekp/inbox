@@ -10,6 +10,7 @@ import type { SessionView } from '../../core/view/session-view'
 import type { Session } from '../../types'
 import { ROW_COPY } from '../../core/view/rows'
 import type { AllowedAction } from './row-view'
+import { NO_STEPS } from './steps-view'
 import { NO_HOLDS } from '../../core/view/timing'
 import { publishedTerminal } from './remote'
 import { readInbox, UnreadableInbox } from './read-inbox'
@@ -171,6 +172,7 @@ export function emptySnapshot(message = 'No agent session is connected.'): Snaps
     statusSegments: [],
     statusBarLabel: '',
     statusNotes: [],
+    ...NO_STEPS,
     statusHeadingActions: [],
     statusActions: [],
     statusTitle: '',

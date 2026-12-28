@@ -8,16 +8,16 @@ import type {
   UiPressArgument,
 } from 'claude-code'
 import type { Tab } from '../../types'
-import type { Draft, LastAction, PressKind, PrViews, RowNote, Stop, Turns } from '../../types'
+import type { Draft, LastAction, PressKind, PrViews, RowNote, Turns } from '../../types'
 import type { AnswerRow, DrawnEntry, DrawnLists } from '../../core/view/action-plan'
 import type { GoalEdit } from '../../core/view/goal-bar'
-import type { statusSelected } from '../../core/view/status-keys'
+import type { stepsSelected } from '../../core/view/steps-keys'
 import type { PressState } from '../../core/view/feedback'
 import type { helpKeys } from '../../core/view/help'
 import type { Action, KeyAction, PressVia } from './pane-keys'
 import type { settledLayoutId } from './pane-selection'
 import type { RowPress } from '../../core/domain/presses'
-import type { BannerView } from '../../core/view/banners'
+import type { BannerView, ShownStop } from '../../core/view/banners'
 import type { PrPress } from '../../core/view/pr-press'
 import type { prBlockRows, threadSentIn } from '../../core/view/pr-rows'
 import type { RowPart } from '../../core/view/row-parts'
@@ -103,7 +103,7 @@ export type PaneBase = {
   /** A refused press's text on row `id`, from the controller, while it shows. */
   rowError: (id: string) => string | null
   turns: Turns
-  stop: Stop | null
+  stop: ShownStop | null
   view: SessionView
   isUnread: boolean
   now: number
@@ -144,7 +144,7 @@ export type PaneBase = {
   collapsed: ReadonlySet<string>
   /** Whether row `rowId` is the cursor's row and its press guard still holds. */
   isRowGuarded: (rowId: string) => boolean
-  statusKeyRow: ReturnType<typeof statusSelected>
+  statusKeyRow: ReturnType<typeof stepsSelected>
   shownError: string | null
   /** The banner under the tab bar while the session is not signed in, or null. */
   signIn: BannerView | null
@@ -180,9 +180,10 @@ export type PaneHandlers = {
   editDraft: (id: string, text: string) => Promise<void>
   toggleHelp: () => Promise<void>
   setStatusFold: (id: string, isOpen: boolean) => Promise<void>
-  /** Folds the Status parent `id` by its name, or opens it. */
-  toggleParent: (id: string) => Promise<void>
 }
+
+/** What on the Status page has buttons: the goal, Tell the agent to continue, a fold or a row. */
+export type StatusTarget = NonNullable<PaneBase['statusKeyRow']>
 
 /** Shared context passed from `mod-pane-render` into `paneRowParts`. */
 export type PaneRowPartsCtx = PaneClient & PaneBase & PaneRowFrame & PaneRowLines

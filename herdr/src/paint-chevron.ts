@@ -3,9 +3,8 @@ import type { Color, Element } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
 import { RESPONSE_ICON_PT, RESPONSE_LEAD_PT, SPACE_UNIT } from '../../core/view/layout'
 import { RESPONSE_ARROW, RESPONSE_NAME } from '../../core/view/response'
-import { LINE_HEIGHT, SMALL_GAP, faintOf } from './paint-theme'
+import { LINE_HEIGHT, SMALL_GAP } from './paint-theme'
 import type { Theme } from './paint-theme'
-import type { TextLevel } from '../../core/view/status-page-parts'
 
 const SIZE_PX = 12
 const STROKE_PX = 1
@@ -38,10 +37,10 @@ const FOLDED_PATH = pathOf(false)
 const OPEN_PATH = pathOf(true)
 
 /**
- * A fold's chevron, drawn from the same path as the Codex tab's icon, in `color`. When `isLive`, hovering it draws a
+ * A fold's chevron, drawn from the same path as the Codex tab's icon. When `isLive`, hovering it draws a
  * second copy in the foreground color over it, since the kit styles an element only on its own hover.
  */
-function chevronEl(isOpen: boolean, t: Theme, isLive: boolean, color: Theme['muted']): Element {
+function chevronEl(isOpen: boolean, t: Theme, isLive: boolean): Element {
   const path = isOpen ? OPEN_PATH : FOLDED_PATH
   const shape = (c: Theme['muted']) => window.paint_path(path, c).absolute().top(0).left(0).size(`${SIZE_PX}px`)
 
@@ -50,7 +49,7 @@ function chevronEl(isOpen: boolean, t: Theme, isLive: boolean, color: Theme['mut
     .flex_none()
     .w(SIZE_PX)
     .h(SIZE_PX)
-    .child(shape(color))
+    .child(shape(t.muted))
     .when(isLive, e =>
       e.child(
         div()
@@ -66,44 +65,14 @@ function chevronEl(isOpen: boolean, t: Theme, isLive: boolean, color: Theme['mut
     )
 }
 
-/**
- * A fold's chevron at the end of its line, after a gap, with the count of the rows it hides while folded, both at
- * `level`. The count's `fade` fades it as it goes or comes back, and `chevronFade` fades the chevron as its fold goes.
- */
-export function foldChevronEl(
-  t: Theme,
-  fold: {
-    isOpen: boolean
-    isLive: boolean
-    level: TextLevel
-    count?: { id: string; value: number; fade: (el: Element) => Element }
-    chevronFade?: (el: Element) => Element
-  },
-): Element {
-  const color = fold.level === 'faint' ? faintOf(t) : t.muted
-
-  return h_flex()
+/** A fold's chevron at the end of its line, after a gap. */
+export const foldChevronEl = (t: Theme, fold: { isOpen: boolean; isLive: boolean }): Element =>
+  h_flex()
     .flex_none()
     .items_center()
     .h(LINE_HEIGHT)
     .ml(SMALL_GAP)
-    .text_color(color)
-    .child((fold.chevronFade ?? (el => el))(chevronEl(fold.isOpen, t, fold.isLive, color)))
-    .children(
-      fold.count === undefined
-        ? []
-        : [
-            fold.count.fade(
-              div()
-                // A hover text color takes effect only on an element with an id.
-                .id(fold.count.id)
-                .ml(SMALL_GAP)
-                .child(`${fold.count.value}`)
-                .when(fold.isLive, c => c.hover(x => x.text_color(t.foreground))),
-            ),
-          ],
-    )
-}
+    .child(chevronEl(fold.isOpen, t, fold.isLive))
 
 const pct = (at: number): `${number}%` => `${(at / RESPONSE_ICON_PT) * 100}%`
 const { stem, head } = RESPONSE_ARROW

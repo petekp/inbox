@@ -273,7 +273,7 @@ export function applyTurnEvent(
       const r = notePrompt(host, base, e.text, isOpen, delegate)
       const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
       const next = {
-        ...(r.sentBy === null ? messageTyped(r.state, now) : r.state),
+        ...(r.sentBy === null ? messageTyped(r.state, now, e.text) : r.state),
         turnStartStep,
         isCommandTurn: false,
       }

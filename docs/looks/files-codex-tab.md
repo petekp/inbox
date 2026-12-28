@@ -34,12 +34,12 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-leave-in-place.ts` | Codex adapter. Keeps a shown Status row that fades out, such as one that leaves or one faded out of a glide's way, where it is drawn until its fade ends. So the layout moving under it, as when Undo on the goal opens the goal's space, does not slide it down the page. |
 | `codex/src/tab-goal-label.ts` | Codex adapter. Fades the goal heading's label when it changes, as when "✓ Goal met" replaces "Goal": a copy of the old ✓, title and buttons fades out where they were, then the new ones fade in, so the title never shifts while it shows. |
 | `codex/src/tab-goal-text.ts` | Codex adapter. Fades in the goal's text, such as the line that says no goal is set, after the lines it replaces have left. |
-| `codex/src/tab-goal-place.ts` | Codex adapter. Places a met goal's text and milestones at the text column and an open goal's at the mark column, with the Status indent step for each. When a draw meets or reopens the goal, it opens the space each line takes on the way before the lines slide, then glides each line to its new height once the slide settles, so no line is cut while it rewraps. |
+| `codex/src/tab-goal-place.ts` | Codex adapter. Places a met goal's text at the text column and an open goal's at the mark column, with the Status indent step. When a draw meets or reopens the goal, it opens the space each line takes on the way before the lines slide, then glides each line to its new height once the slide settles, so no line is cut while it rewraps. |
 | `codex/src/tab-line-steps.ts` | Codex adapter. Steps lines that come and go, such as banners and a press's status, through the row states, so a line enters and leaves from its place. Says how a Status connector moves with the rows it joins. |
 | `codex/src/tab-connectors.ts` | Codex adapter. Fades a Status connector in on the fade of the first row it joins, so the line waits with that row for its space to open. |
-| `codex/src/tab-status-steps.ts` | Codex adapter. Steps the Status page's lines, the goal's milestones and the lines under the goal's text with `stepLines`. |
+| `codex/src/tab-status-steps.ts` | Codex adapter. Turns the shared steps page into the Status tab's rows and the lines under the goal's text, and steps them with `stepLines`. |
 | `codex/src/tab-goal-bar.tsx` | Codex adapter. The bar under the goal: its segments, and a place for each milestone a goal may still gain. |
-| `codex/src/tab-work-fold-steps.ts` | Codex adapter. Steps the rows of an open fold of Status work through the row states, and provides them to the line that draws them. |
+| `codex/src/tab-work-fold-steps.ts` | Codex adapter. Steps the rows of an open Status fold through the row states, and provides them to the line that draws them. |
 | `codex/src/tab-swap.ts` | Codex adapter. The swap to the server's newer page, and the state the old page hands to it. |
 | `codex/src/tab-server-note.ts` | Codex adapter. `serverNoteOf`: the banner that says what keeps the server from running the installed build, or the page from matching it. |
 | `codex/src/tab-ui.ts` | Codex adapter. Runs the tab on the shared controller: `dispatch` sends each event to `reduceUi` and runs the commands it returns, `read` and `poll` read the view, `pressRow` sends a press, and one timer wakes the tab at the controller's `nextWakeAt`. A press on a row waits behind a press drawn applied on it. |
@@ -60,11 +60,11 @@ Part of [the look map](../looks.md#files). The Codex host, server and hooks are 
 | `codex/src/tab-pr-steps.ts` | Codex adapter. The motion state of each PR block, PR row, PR group, press line and the tab's own buttons on the PRs tab, through the row states. |
 | `codex/src/tab-pr-lines.ts` | Codex adapter. The press status under a PR block's buttons and under the order's changed line. |
 | `codex/src/tab-status.tsx` | Codex adapter. The Status tab: the goal, its text field, offers, errors, and the main list of rows. |
-| `codex/src/tab-status-milestones.tsx` | Codex adapter. Renders the Status tab's milestone groups, jointed work lines, Later separators, and the line that names a met goal's milestones. |
-| `codex/src/tab-status-milestone.tsx` | Codex adapter. A milestone's line on the Status tab, with what a subject's row draws when one stands in its place. |
+| `codex/src/tab-status-pads.ts` | Codex adapter. The space above and below each Status row, which rows beside a leaving row take at once. |
+| `codex/src/tab-status-step.tsx` | Codex adapter. A step's row on the Status tab, with who has it at the end of its name's line. |
 | `codex/src/tab-status-line.tsx` | Codex adapter. A Status row with its keys and presses, and the fitting of merged lines to the width. |
 | `codex/src/tab-shown.ts` | Codex adapter. The Status subject rows the tab had on screen since its last view request, which the request sends. |
-| `codex/src/tab-status-fold.tsx` | Codex adapter. A Status parent's name line as its fold: the chevron after it, the click and keyboard press, and the collapse it sends. |
+| `codex/src/tab-status-summary.tsx` | Codex adapter. The lines under the goal's bar, Tell the agent to continue with its result, and the note on what changed. |
 | `codex/src/tab-status-part.tsx` | Codex adapter. The block above an open row's buttons: its fold's note, its press note and its press error, as a line `stepLines` steps. |
 | `codex/src/tab-status-name.tsx` | Codex adapter. A Status row's name line, cut so that it and its stall word fit the lines it may take. |
 | `codex/src/tab-chrome.tsx` | Codex adapter. The tab bar, the footer's status, Help, and the demo toggle. |

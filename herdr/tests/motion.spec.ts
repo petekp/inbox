@@ -136,24 +136,27 @@ const openRow = (blocks: Block[]) => rowsOf(blocks).find(r => r.isSelected)?.id
 
 const boxesOf = (moved: ReturnType<typeof moveRows>, ids: string[]) => ids.map(id => moved.motion.get(id)?.box ?? null)
 
-test('a line that leaves starts open, fades, then shuts, and finished Status work the person has seen leaves the same way', () => {
+test('a line that leaves starts open, fades, then shuts, as a step does once it is done', () => {
   const s = demoSession(NOW, AGENT)
   const overview = s.ledger.overview
   if (!overview) throw new Error('the demo has no Status')
-  const seen = { ...s, ledger: { ...s.ledger, overview: { ...overview, lastLookAt: NOW } } }
-  const ui = uiOn('overview', { statusUnfolded: ['finished-work'] })
+  const milestones = overview.milestones.map(m =>
+    m.id === 'm5' ? { ...m, status: 'done' as const, closedAt: NOW } : m,
+  )
+  const later = { ...s, ledger: { ...s.ledger, overview: { ...overview, milestones } } }
+  const ui = uiOn('overview')
   const open = tabBlocks(demoScreen(), ui)
-  const shut = tabBlocks(demoScreen(seen), ui)
+  const shut = tabBlocks(demoScreen(later), ui)
   const done = open.filter(b => !shut.some(x => x.id === b.id)).map(b => b.id)
-  expect(done.length).toBeGreaterThan(0)
+  expect(done).toEqual(['m5', 's5'])
   const rest = moveRows(open, NO_TRACKS, NOW, true)
   const start = moveRows(shut, rest.tracks, NOW + 1, false)
   const next = moveRows(shut, start.tracks, NOW + 17, false)
   const after = moveRows(shut, next.tracks, NOW + 17 + LEAVE_FADE_MS, false)
-  expect(boxesOf(start, done).every(b => b === 'open')).toBe(true)
-  expect(done.map(id => next.motion.get(id)?.isShown)).toEqual(done.map(() => false))
-  expect(boxesOf(after, done).every(b => b === 'shut')).toBe(true)
-  expect(boxesOf(moveRows(open, NO_TRACKS, NOW, true), ['s2', 's3'])).toEqual([null, null])
+  expect(boxesOf(start, done)).toEqual(['open', 'open'])
+  expect(done.map(id => next.motion.get(id)?.isShown)).toEqual([false, false])
+  expect(boxesOf(after, done)).toEqual(['shut', 'shut'])
+  expect(boxesOf(moveRows(open, NO_TRACKS, NOW, true), ['m2', 'm3'])).toEqual([null, null])
 })
 
 test('in the panel, opening each row of a tab and pressing z leaves no row open after each press, and the last one collapsed stays selected', async () => {

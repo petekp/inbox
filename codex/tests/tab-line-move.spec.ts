@@ -74,7 +74,7 @@ const lastShown = (el: HTMLElement, pseudo: string | null = null): number | null
   return last === undefined ? null : Number(last.opacity)
 }
 
-type Line = { key: string; state: RowState | null; top: number; height?: number; joint?: boolean; restTop?: number }
+type Line = { key: string; state: RowState | null; top: number; height?: number; isParent?: boolean; restTop?: number }
 
 async function onPage(context: TestContext, lines: Line[], pageClass = 'status-page') {
   context.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 })
@@ -96,16 +96,9 @@ async function onPage(context: TestContext, lines: Line[], pageClass = 'status-p
   page.appendChild(list)
   root.appendChild(page)
   const els = new Map<string, HTMLElement>()
-  const joints = new Map<string, HTMLElement>()
   for (const line of lines) {
-    if (line.joint) {
-      const joint = document.createElement('div')
-      joint.className = 'work-joint arm-entering'
-      list.appendChild(joint)
-      joints.set(line.key, joint)
-    }
     const el = document.createElement('div')
-    el.className = 'row'
+    el.className = line.isParent ? 'row has-children connector-entering' : 'row'
     el.dataset.motion = line.key
     list.appendChild(el)
     boxes.set(el, { top: line.top, height: line.height ?? 40 })
@@ -117,11 +110,6 @@ async function onPage(context: TestContext, lines: Line[], pageClass = 'status-p
   const row = (key: string) => {
     const el = els.get(key)
     if (!el) throw new Error(`no row ${key}`)
-    return el
-  }
-  const joint = (key: string) => {
-    const el = joints.get(key)
-    if (!el) throw new Error(`no joint before ${key}`)
     return el
   }
   const draw = (changed: string[]) => {
@@ -138,15 +126,15 @@ async function onPage(context: TestContext, lines: Line[], pageClass = 'status-p
     row(key).style.opacity = '0'
   }
   context.after(() => context.mock.timers.tick(LINE_MOVE_MS + 1_000))
-  return { row, joint, draw, copy, after, carry, turn, fadeOut }
+  return { row, draw, copy, after, carry, turn, fadeOut }
 }
 
 const undo: Line[] = [
-  { key: 'goal-s1', state: 'entering', top: 100, height: 60, joint: true },
+  { key: 'goal-s1', state: 'entering', top: 100, height: 60 },
   { key: 'goal-m2', state: null, top: 170 },
-  { key: 'goal-m3', state: 'entering', top: 220, joint: true },
-  { key: 'status-s3', state: 'leaving', top: 300 },
-  { key: 'status-s1', state: 'leaving', top: 400, height: 46 },
+  { key: 'goal-m3', state: 'entering', top: 220 },
+  { key: 'folded-steps-done-s3', state: 'leaving', top: 300 },
+  { key: 'folded-steps-done-s1', state: 'leaving', top: 400, height: 46 },
 ]
 const all = undo.map(line => line.key)
 
@@ -159,7 +147,7 @@ test('Undo fades back in the rows its glide crosses as the glide starts, and a r
   assert.equal(lastShown(page.row('goal-m3')), 1)
   assert.equal(lastShown(page.row('goal-m2')), 1)
   page.after(LINE_MOVE_MS + 200)
-  assert.notEqual(lastShown(page.row('status-s3')), 1)
+  assert.notEqual(lastShown(page.row('folded-steps-done-s3')), 1)
 })
 
 const fadeOut = (el: HTMLElement) => calls.filter(c => c.el === el && c.anim.playState !== 'idle').at(-1)
@@ -220,49 +208,36 @@ test("the gliding copy's height goes from the leaving row's to the entering row'
   assert.ok(height > 46 && height < 60, `copy height ${height}`)
 })
 
-test('an arm waits out of sight with the held row it joins, and the arm of a gliding line waits until it lands', async context => {
-  const page = await onPage(context, undo)
-  page.draw(all)
-  assert.notEqual(lastShown(page.joint('goal-m3'), '::after'), 1)
-  assert.notEqual(lastShown(page.joint('goal-s1'), '::after'), 1)
+test('a connector waits out of sight with the held row it joins, again when a later draw holds that row again, and until a gliding row it joins lands', async context => {
+  const page = await onPage(context, [
+    { key: 'goal-s1', state: null, top: 100, isParent: true },
+    { key: 'goal-s1-i1', state: 'entering', top: 150 },
+    { key: 'goal-m2', state: null, top: 200, isParent: true },
+    { key: 'goal-s2', state: 'entering', top: 250 },
+    { key: 'folded-steps-done-s2', state: 'leaving', top: 400 },
+  ])
+  const connector = (key: string) => lastShown(page.row(key), '::before')
+  page.draw(['goal-s1-i1'])
+  assert.equal(connector('goal-s1'), 1)
+  for (const restTop of [500, 900]) {
+    restTops.set(page.row('goal-s1-i1'), restTop)
+    page.draw(['goal-s1-i1'])
+    assert.equal(connector('goal-s1'), 0)
+    page.after(LINE_MOVE_MS + 10)
+    assert.equal(connector('goal-s1'), 1)
+  }
+
+  page.draw(['goal-s2', 'folded-steps-done-s2'])
   page.after(LEAVE_FADE_MS)
-  assert.equal(lastShown(page.joint('goal-m3'), '::after'), 1)
-  assert.notEqual(lastShown(page.joint('goal-s1'), '::after'), 1)
+  assert.notEqual(connector('goal-m2'), 1)
   page.after(LINE_MOVE_MS + 200)
-  assert.equal(lastShown(page.joint('goal-s1'), '::after'), 1)
-})
-
-test('an arm already fading in with its row waits out of sight once a later draw holds that row', async context => {
-  const page = await onPage(context, [
-    { key: 'goal-s1', state: 'entering', top: 100, joint: true },
-    { key: 'goal-m2', state: null, top: 170 },
-  ])
-  page.draw(['goal-s1'])
-  assert.equal(lastShown(page.joint('goal-s1'), '::after'), 1)
-  restTops.set(page.row('goal-s1'), 400)
-  page.draw(['goal-s1'])
-  assert.equal(lastShown(page.joint('goal-s1'), '::after'), 0)
-})
-
-test('an arm held with its row, then restored, waits out of sight again when a later draw holds that row again', async context => {
-  const page = await onPage(context, [
-    { key: 'goal-s1', state: 'entering', top: 100, joint: true },
-    { key: 'goal-m2', state: null, top: 170 },
-  ])
-  restTops.set(page.row('goal-s1'), 400)
-  page.draw(['goal-s1'])
-  assert.equal(lastShown(page.joint('goal-s1'), '::after'), 0)
-  page.after(LINE_MOVE_MS + 10)
-  assert.equal(lastShown(page.joint('goal-s1'), '::after'), 1)
-  restTops.set(page.row('goal-s1'), 800)
-  page.draw(['goal-s1'])
-  assert.equal(lastShown(page.joint('goal-s1'), '::after'), 0)
+  assert.equal(connector('goal-m2'), 1)
 })
 
 test('a line turned back during its glide starts from where its copy is drawn, with its height, and glides back at once', async context => {
   const remove: Line[] = [
     { key: 'goal-s1', state: 'leaving', top: 100, height: 60 },
-    { key: 'status-s1', state: 'entering', top: 400, height: 46 },
+    { key: 'folded-steps-done-s1', state: 'entering', top: 400, height: 46 },
   ]
   const page = await onPage(context, remove)
   const { drawnRows } = await import('../src/tab-state')
@@ -273,7 +248,7 @@ test('a line turned back during its glide starts from where its copy is drawn, w
   const height = parseFloat(page.copy()?.style.height ?? '')
   assert.ok(top > 100 && top < 400, `copy top ${top}`)
   drawnRows.set('goal-s1', { track: { state: 'entering', since: Date.now(), hasOpenForm: false } })
-  drawnRows.set('status-s1', { track: { state: 'leaving', since: Date.now(), hasOpenForm: false } })
+  drawnRows.set('folded-steps-done-s1', { track: { state: 'leaving', since: Date.now(), hasOpenForm: false } })
   page.draw(keys)
   assert.equal(parseFloat(page.copy()?.style.top ?? ''), top)
   assert.equal(parseFloat(page.copy()?.style.height ?? ''), height)
@@ -286,8 +261,8 @@ test('a line turned back keeps gliding when a line at rest would cross it', asyn
   const remove: Line[] = [
     { key: 'goal-a', state: 'leaving', top: 100 },
     { key: 'goal-b', state: 'leaving', top: 160 },
-    { key: 'status-b', state: 'entering', top: 250 },
-    { key: 'status-a', state: 'entering', top: 460 },
+    { key: 'folded-steps-done-b', state: 'entering', top: 250 },
+    { key: 'folded-steps-done-a', state: 'entering', top: 460 },
   ]
   const page = await onPage(context, remove)
   const { drawnRows } = await import('../src/tab-state')
@@ -300,8 +275,8 @@ test('a line turned back keeps gliding when a line at rest would cross it', asyn
   for (const [key, state] of [
     ['goal-a', 'entering'],
     ['goal-b', 'entering'],
-    ['status-a', 'leaving'],
-    ['status-b', 'leaving'],
+    ['folded-steps-done-a', 'leaving'],
+    ['folded-steps-done-b', 'leaving'],
   ] as const) {
     drawnRows.set(key, { track: { state, since: Date.now(), hasOpenForm: false } })
   }
@@ -352,7 +327,7 @@ test('a row that enters far from where it rests on another tab is not held, so i
 test('turning back a last active move keeps cleared rows held until the next move starts, and clears non-entering rows from their current opacity', async context => {
   const pair: Line[] = [
     { key: 'goal-s1', state: 'leaving', top: 100 },
-    { key: 'status-s1', state: 'entering', top: 300 },
+    { key: 'folded-steps-done-s1', state: 'entering', top: 300 },
     { key: 'status-other', state: 'open', top: 200 },
   ]
   const page = await onPage(context, pair)
@@ -366,7 +341,7 @@ test('turning back a last active move keeps cleared rows held until the next mov
   assert.equal(Number(clearCall?.frames[0]?.opacity), 0.4)
   page.after(LEAVE_FADE_MS + LINE_MOVE_MS / 4)
   drawnRows.set('goal-s1', { track: { state: 'entering', since: Date.now(), hasOpenForm: false } })
-  drawnRows.set('status-s1', { track: { state: 'leaving', since: Date.now(), hasOpenForm: false } })
+  drawnRows.set('folded-steps-done-s1', { track: { state: 'leaving', since: Date.now(), hasOpenForm: false } })
   const animCountBeforeTurn = calls.length
   page.draw(pair.map(line => line.key))
   const restoredDuringTurn = calls

@@ -7,7 +7,7 @@ import { isHooksTrust } from '../../core/view/hooks-trust'
 import { previewPageText } from '../../core/domain/option-previews'
 import { publishSession, pressDrainer, startedFile, startHerdrFile } from '../../core/remote/herdr-app'
 import { pressFolder } from '../../core/remote/herdr'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
 import { followCommandRows, movedLegacyCommands } from '../../core/runtime/command-store'
 import { commandsOf, remoteReceipts } from '../../core/runtime/remote-command-state'
 import { memoryViewerStores, remoteViewerReceipts } from '../../core/runtime/remote-viewers'
@@ -87,6 +87,11 @@ if (process.env.INBOX_FIXTURE_STOPPED === '1')
     ...{ kind: 'api-error', apiError: { cause: 'overloaded', text: null }, detail: 'overloaded_error' },
     ...{ resets: null, at: Date.now() - 60_000 },
   }
+if (process.env.INBOX_FIXTURE_LOST_TURN === '1') {
+  const at = Date.now() - 60_000
+  const activeTurn = { turn: state.presence.turnsStarted, runner: null, at, isLost: true as const }
+  state.presence = { ...state.presence, isTurnRunning: false, lastReplyAt: at - 60_000, activeTurn }
+}
 if (process.env.INBOX_FIXTURE_LONG_AGES === '1') {
   const aged = state.ledger.items.find(item => item.kind === 'question')
   if (aged) {
@@ -230,7 +235,7 @@ async function publish() {
       terminal: 't1',
       writtenAt: Date.now(),
       remoteProtocol: 2,
-      remoteActions: REMOTE_ACTIONS,
+      remoteActions: RESUMING_REMOTE_ACTIONS,
       remoteHistoryAfter: log.floor,
       receipts: remoteReceipts(log),
       viewers: remoteViewerReceipts(viewers.peek(session)),

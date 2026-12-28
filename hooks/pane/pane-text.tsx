@@ -30,19 +30,21 @@ export function paneText({ Text, pal }: Pick<PaneBase, 'Text' | 'pal'>) {
           strikethrough={span.strike}
           underline={span.link ? true : undefined}
           color={
-            span.isNeedsYou
-              ? (pal.tone.needsYou ?? pal.mark.needsYou)
-              : span.isTasks
-                ? (pal.tone.tasks ?? pal.mark.tasks)
-                : span.isLinkAddress || span.isMuted
-                  ? pal.muted
-                  : span.isFaint
-                    ? span.isOnSelection
-                      ? (pal.selectionFaint ?? pal.faint)
-                      : pal.faint
-                    : span.code
-                      ? 'permission'
-                      : undefined
+            span.color
+              ? span.color
+              : span.isNeedsYou
+                ? (pal.tone.needsYou ?? pal.mark.needsYou)
+                : span.isTasks
+                  ? (pal.tone.tasks ?? pal.mark.tasks)
+                  : span.isLinkAddress || span.isMuted
+                    ? pal.muted
+                    : span.isFaint
+                      ? span.isOnSelection
+                        ? (pal.selectionFaint ?? pal.faint)
+                        : pal.faint
+                      : span.code
+                        ? 'permission'
+                        : undefined
           }
         >
           {span.text}

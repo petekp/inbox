@@ -1,0 +1,64 @@
+import { useRef } from 'preact/hooks'
+import type { JSX } from 'preact'
+import { stepClock } from '../../core/view/arrivals'
+import { STATUS_TEXT_LINES } from '../../core/view/status-page'
+import type { StepOwner, StepRow } from '../../core/view/steps-left'
+import { connectorOf } from './tab-line-steps'
+import { markClassOf, MarkGlyph, pulseInStep } from './tab-parts'
+import { tabState } from './tab-state'
+import { ChangedText } from './tab-status-name'
+import { TitleTint } from './tab-title-tint'
+
+const ownerClass = (owner: StepOwner) => (owner.tone ? `tone-${owner.tone}` : 'muted')
+
+/** Who has the step. Once nobody has it, the last word fades out over the space the name takes back. */
+function Owner({ owner }: { owner: StepOwner | null }) {
+  const last = useRef(owner)
+  if (owner !== null) last.current = owner
+  const shown = last.current
+  if (shown === null) return null
+
+  return (
+    <div class={owner === null ? 'step-owner gone' : 'step-owner'} aria-hidden={owner === null ? 'true' : undefined}>
+      <ChangedText text={shown.text} class={ownerClass(shown)} />
+    </div>
+  )
+}
+
+/** A step the goal still needs: its mark, its name with who has it at the end of the line, and where it stands. */
+export function StepLine({
+  step,
+  under,
+  ...line
+}: {
+  step: StepRow
+  /** The motion keys of the rows drawn under it. */
+  under: string[]
+} & JSX.HTMLAttributes<HTMLDivElement>) {
+  const connector = connectorOf(under)
+  const seen = new Map(Object.entries(tabState.ui.closedSeen))
+
+  return (
+    <div
+      class={['row', 'step', connector === null ? '' : 'has-children', connector ?? ''].filter(Boolean).join(' ')}
+      {...line}
+    >
+      <span class={markClassOf(step.tone, step.isRunning)} ref={step.isRunning ? pulseInStep : undefined}>
+        <MarkGlyph text={step.mark} />
+      </span>
+      <div class="content tight">
+        <div class="clamp" style={{ '--lines': STATUS_TEXT_LINES }}>
+          <TitleTint row={stepClock(seen, step)} tone="key">
+            {step.name}
+          </TitleTint>
+        </div>
+        {step.text === null ? null : (
+          <div class="muted clamp" style={{ '--lines': STATUS_TEXT_LINES }}>
+            {step.text}
+          </div>
+        )}
+      </div>
+      <Owner owner={step.owner} />
+    </div>
+  )
+}

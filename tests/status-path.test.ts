@@ -3,10 +3,7 @@ import { test } from './test-with-timeout'
 
 import { lastProgressAt } from '../core/domain/status-goal-gate'
 import { setTypedGoal } from '../core/domain/status-goal-ops'
-import { statusKeyRows } from '../core/view/status-keys'
 import { everyStatusRow } from '../core/view/status-folds'
-import type { StatusRow } from '../core/view/status-page'
-import { workJoints } from '../core/view/status-path'
 import { goalNotes } from '../core/view/status-goal-page'
 import { goalBlocks } from '../core/domain/status-prompt-goal'
 import { MILESTONE_SUBJECTS } from '../core/domain/status-limits'
@@ -88,7 +85,7 @@ test('under a goal that replaced another, the Now line comes first and the goal 
   ])
 })
 
-test('a done milestone the person has seen, with its work seen and finished, shows its name alone after the open ones and takes no key', () => {
+test('a done milestone the person has seen, with its work seen and finished, shows its name alone after the open ones', () => {
   const finished = after(after(planned(), 'SERVES: s3 | m1', 40), 'DONE: s3 | swapped', 50)
   const fresh = page({ ...finished, lastLookAt: 45 }, 60)
   const seen = page({ ...finished, lastLookAt: 70 }, 80)
@@ -96,7 +93,6 @@ test('a done milestone the person has seen, with its work seen and finished, sho
   expect(shape(everyStatusRow(fresh))).toEqual(expect.arrayContaining(['✓ Parsing works', '✓ Logo refresh: swapped']))
   expect(seen.goal?.milestones.some(m => m.id === 'm1')).toBe(false)
   expect(shape(seen.rows)).toEqual(['✓ Parsing works'])
-  expect(statusKeyRows(seen).some(t => t.id === 'm1')).toBe(false)
 })
 
 test('a milestone under Later shows only the work that cannot fold, and counts the rest, which take none of the open rows the page shows', () => {
@@ -188,24 +184,6 @@ test('the answer that reads a typed goal orders its milestones as its MILESTONE 
     'Parsing works',
   ])
   expect(after(typed, withSet, 50).milestones.map(m => m.name)).toEqual(['Room booked', 'Demo script'])
-})
-
-test('a milestone’s work joins its mark column: the connector runs past each row to an elbow at its last row one step in, and where the path’s line runs on, every row one step in branches off it', () => {
-  const rows = [1, 2, 2, 1, 2].map(depth => ({ depth }) as StatusRow)
-  expect(workJoints(rows, null)).toEqual([
-    { arm: 'tee', beside: 'connector' },
-    { arm: null, beside: 'connector' },
-    { arm: null, beside: 'connector' },
-    { arm: 'elbow', beside: null },
-    { arm: null, beside: null },
-  ])
-  expect(workJoints(rows, 'to-next')).toEqual([
-    { arm: 'tee', beside: 'to-next' },
-    { arm: null, beside: 'to-next' },
-    { arm: null, beside: 'to-next' },
-    { arm: 'tee', beside: 'to-next' },
-    { arm: null, beside: 'to-next' },
-  ])
 })
 
 test('a milestone linked only via a done serving subject whose ask is owned elsewhere stays unheld', () => {

@@ -48,6 +48,7 @@ type World = {
   statusHold: Promise<void> | null
   statusCompletions: { model: Model; system: string[]; prompt: string }[]
   isIdle: boolean
+  onGit: (() => Promise<void>) | null
   execResults: Map<string, { code: number; stdout?: string; stderr?: string; killed?: boolean } | Error>
   execCalls: { command: string; args: string[] }[]
   copied: string[]
@@ -94,6 +95,7 @@ export function startWorld() {
     statusCompletions: [],
     isIdle: false,
     execResults: new Map(),
+    onGit: null,
     execCalls: [],
     copied: [],
     agentKind: 'main',
@@ -137,6 +139,7 @@ export const pi = () =>
     },
     exec: async (command: string, args: string[]) => {
       w.execCalls.push({ command, args })
+      if (command === 'git') await w.onGit?.()
       const result = w.execResults.get(command) ?? { code: 0 }
       if (result instanceof Error) throw result
 

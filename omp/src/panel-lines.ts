@@ -1,4 +1,4 @@
-import type { GoalPart } from './panel-goal'
+import type { Draw } from './panel-draw'
 import type { PressKind } from '../../types'
 import type { PrAction } from '../../core/view/pr-press'
 import {
@@ -23,9 +23,6 @@ import type { AnswerRow, RowKeyPlan } from '../../core/view/action-plan'
 import type { BannerView } from '../../core/view/banners'
 import type { RowView, ResultMark, UndoLabel } from '../../core/view/rows'
 import type { Feedback } from '../../core/view/feedback'
-import type { StatusKeyTarget } from '../../core/view/status-keys'
-import type { StatusRow } from '../../core/view/status-page'
-import type { WorkJoint } from '../../core/view/status-path'
 import type { HelpKey, LegendEntry } from '../../core/view/help'
 import type { PanelPress, PanelScreen, PanelUi, Tone } from './panel'
 
@@ -131,11 +128,10 @@ export type Entry =
   | { kind: 'note'; text: string; isStrong?: boolean; isPlain?: boolean; indent?: number; isWhole?: boolean }
   | { kind: 'row'; line: Line; at?: number }
   /**
-   * A Status row, with the goal's path line beside it while it is the work of a milestone the path runs on from. A met
-   * goal's milestones and their work are `isAtText`: they draw one mark in, so they start at the goal's text column.
+   * A part of the Status page. `id` names the Status target whose buttons or fold it draws, or is null. `seen` lists the
+   * steps and work a look counts as seen while its first line shows.
    */
-  | { kind: 'page'; row: StatusRow; joint?: WorkJoint; isAtText?: true }
-  | { kind: 'goal'; part: GoalPart; isAtText?: true }
+  | { kind: 'page'; id: string | null; seen: string[]; draw: (d: Draw, isSelected: boolean) => string[] }
   | { kind: 'banner'; banner: BannerView }
   /** A key Help lists, starting at cell `at`, its keys padded to `column`. */
   | { kind: 'key'; key: HelpKey; at: number; column: number }
@@ -321,7 +317,7 @@ export function focusOf(line: Line, ui: PanelUi): number {
   return kept >= 0 ? kept : defaultFocus(line)
 }
 
-export const pageFocus = (target: StatusKeyTarget, ui: PanelUi): number =>
+export const pageFocus = (target: { id: string; keys: readonly unknown[] }, ui: PanelUi): number =>
   ui.focus?.rowId === target.id ? Math.min(ui.focus.index, target.keys.length - 1) : 0
 
 const isSentPress = (p: PanelPress): p is RowPress | PrPress => p.action !== 'resume' && p.action !== 'all-options'

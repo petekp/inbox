@@ -1,7 +1,6 @@
 import { enteredByPress, stepRow, withLeaving } from '../../core/view/row-motion'
 import type { BannerView } from '../../core/view/banners'
 import type { TextLevel } from '../../core/view/status-page-parts'
-import type { StatusRow } from '../../core/view/status-page'
 import { drawnRows } from './tab-state'
 import { drawsAtRest } from './tab-sight'
 
@@ -52,7 +51,7 @@ export function stepLines<T extends { id: string }>(
 }
 
 /** How a connector moves with the rows it joins: it leaves or enters with them, or null while it rests. */
-export type ConnectorMotion = 'leaving' | 'entering' | null
+type ConnectorMotion = 'leaving' | 'entering' | null
 
 /** `leaving` once every one of `motions` is leaving, `entering` while every one of them enters, else null. */
 export function connectorMotion(motions: string[]): ConnectorMotion {
@@ -64,18 +63,24 @@ export function connectorMotion(motions: string[]): ConnectorMotion {
 }
 
 /** The class that makes a connector fade as `connectorMotion` says. */
-export const connectorClass = (motion: ConnectorMotion) => (motion ? `connector-${motion}` : '')
+const CONNECTOR_CLASSES = { leaving: 'connector-leaving', entering: 'connector-entering' } as const
+
+const connectorClass = (motion: ConnectorMotion) => (motion ? CONNECTOR_CLASSES[motion] : '')
+
+/** The class of the connector from a row to the rows under it, drawn with the motion keys `under`, or null with none. */
+export const connectorOf = (under: string[]): string | null =>
+  under.length > 0 ? connectorClass(connectorMotion(under)) : null
 
 /** A line's motion key, and its buttons out of reach while it leaves. */
 export const lineMotion = (motion: string | undefined) =>
   motion ? { 'data-motion': motion, inert: drawnRows.get(motion)?.track.state === 'leaving' } : {}
 
 /** Whether the row drawn under the motion key `key` gives is leaving. */
-export const isLeavingLine = (key: (id: string) => string) => (row: StatusRow) =>
+export const isLeavingLine = (key: (id: string) => string) => (row: { id: string }) =>
   drawnRows.get(key(row.id))?.track.state === 'leaving'
 
 /** The motion keys of the rows drawn under the row at `n`: the rows after it that sit deeper, leaving rows too. */
-export function rowsUnder(rows: StatusRow[], n: number, motion: (id: string) => string): string[] {
+export function rowsUnder(rows: { id: string; depth: number }[], n: number, motion: (id: string) => string): string[] {
   const depth = rows[n]?.depth ?? 0
   const under: string[] = []
   for (const r of rows.slice(n + 1)) {

@@ -5,7 +5,7 @@ export type Hidden = 'faded' | 'unopened' | null
 
 /**
  * A stroke's reach in a frame. One handed no height (`isPoint`) draws nothing, so it never breaks, but it still marks
- * where a column meets a mark, as the path's line under a milestone's mark with no padding above it.
+ * where a column meets a mark.
  */
 type Segment = {
   id: string

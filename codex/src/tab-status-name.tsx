@@ -1,11 +1,9 @@
-import { Icon } from './row-actions'
-import type { ParentChevron } from './tab-status-fold'
+import { useRef } from 'preact/hooks'
 import { STATUS_TEXT_LINES, WAS_LABEL, WAS_MARK } from '../../core/view/status-page'
 import { nameLevelOf, STALL_GAP, WAS_LEVEL } from '../../core/view/status-page-parts'
 import type { NameLevel, TextLevel } from '../../core/view/status-page-parts'
 import { nameBeforeStall } from '../../core/view/status-name-line'
 import type { NameLine as NameLineParts } from '../../core/view/status-name-line'
-import type { MilestoneRow } from '../../core/view/status-goal-page'
 import type { StatusStall } from '../../core/view/status-page'
 
 const LEVEL_CLASS: Record<TextLevel, string> = { muted: 'muted', faint: 'faint' }
@@ -22,7 +20,7 @@ export const WasText = ({ was }: { was: string }) => (
   </>
 )
 
-/** A Prev line, which says what a Status row or milestone was before it changed. */
+/** A Prev line, which says what a Status row was before it changed. */
 export const WasLine = ({ was }: { was: string }) => (
   <div class={`${levelClass(WAS_LEVEL)} clamp`} style={{ '--lines': STATUS_TEXT_LINES }}>
     <WasText was={was} />
@@ -35,10 +33,6 @@ export function nameClassOf(row: { mark: string }, otherwise: NameLevel): string
 
   return level === 'plain' ? '' : level
 }
-
-/** A milestone name's classes: `bold` when it draws bold, then its level. */
-export const milestoneNameClass = (m: Pick<MilestoneRow, 'isBold' | 'isMuted' | 'mark'>) =>
-  `${m.isBold ? 'bold ' : ''}${nameClassOf(m, m.isMuted ? 'muted' : 'plain')}`
 
 const NO_BREAK_SPACE = '\u00a0'
 
@@ -58,7 +52,7 @@ let measuring: CanvasRenderingContext2D | null | undefined
  * browser lays the line out, so a line count comes from its line boxes, and a line box past the column counts as too
  * many lines.
  */
-function fitNameLine(el: HTMLElement | null, name: string, stall: string | null) {
+function fitNameLine(el: HTMLElement | null, name: string, stall: string) {
   const flowEl = el?.querySelector<HTMLElement>('.flow')
   const headEl = el?.querySelector<HTMLElement>('.head')
   const lastEl = el?.querySelector<HTMLElement>('.last')
@@ -93,20 +87,9 @@ function fitNameLine(el: HTMLElement | null, name: string, stall: string | null)
   write(nameBeforeStall(name, stall, { width: el.clientWidth, textWidth, lineCount }))
 }
 
-/**
- * A row's name with its stall word after `STALL_GAP`, muted, then a parent's or fold's chevron, on the line of the name's
- * last word, which a wrap never splits from them.
- */
-export function NameLine({
-  name,
-  stall,
-  chevron = null,
-}: {
-  name: string
-  stall: StatusStall | null
-  chevron?: ParentChevron | null
-}) {
-  if (!stall && !chevron)
+/** A row's name with its stall word after `STALL_GAP`, muted, on the line of the name's last word, which a wrap never splits from it. */
+export function NameLine({ name, stall }: { name: string; stall: StatusStall | null }) {
+  if (!stall)
     return (
       <div class="clamp" style={{ '--lines': STATUS_TEXT_LINES }}>
         {name}
@@ -115,27 +98,28 @@ export function NameLine({
   const { head, last } = nameParts(name.split(' '))
 
   return (
-    <div ref={el => fitNameLine(el, name, stall?.text ?? null)}>
+    <div ref={el => fitNameLine(el, name, stall.text)}>
       <span class="flow">
         <span class="head">{head}</span>
         <span class="unbroken">
           <span class="last">{last}</span>
-          {stall ? (
-            <>
-              <span class="muted stall stall-gap">{STALL_GAP}</span>
-              <br class="stall-break" hidden />
-              <span class="muted stall stall-words">{stall.text}</span>
-            </>
-          ) : null}
-          {chevron ? (
-            <span class={`${levelClass(chevron.level)} parent-chevron`}>
-              {' '}
-              <Icon name={chevron.isFolded ? 'right' : 'down'} />
-              {chevron.isFolded && chevron.count !== null ? <span class="parent-count"> {chevron.count}</span> : null}
-            </span>
-          ) : null}
+          <span class="muted stall stall-gap">{STALL_GAP}</span>
+          <br class="stall-break" hidden />
+          <span class="muted stall stall-words">{stall.text}</span>
         </span>
       </span>
     </div>
+  )
+}
+
+/** A short text that fades in when it takes the place of another, so the words do not switch in one frame. */
+export function ChangedText({ text, class: name = '' }: { text: string; class?: string }) {
+  const shown = useRef({ text, isChanged: false })
+  if (shown.current.text !== text) shown.current = { text, isChanged: true }
+
+  return (
+    <span key={text} class={shown.current.isChanged ? `${name} changed-text`.trim() : name || undefined}>
+      {text}
+    </span>
   )
 }

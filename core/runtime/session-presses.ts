@@ -1,4 +1,4 @@
-import { isResumable, isResumeRequested, RESUME_TEXT } from '../view/banners'
+import { isResumeRequested, resumableStop, RESUME_TEXT } from '../view/banners'
 import { settledCollapses } from '../view/collapse'
 import { remoteHeldRows } from './remote-viewers'
 import type { SessionHost } from './session-host'
@@ -76,8 +76,8 @@ export function pressOn(
   localPressId?: string,
 ): Pressed | { stale: true } {
   if (p.action === 'resume') {
-    if (p.id !== 'session' || !s.stop || !isResumable(s.stop) || s.presence.isTurnRunning || isResumeRequested(s))
-      return { stale: true }
+    const canResume = resumableStop(s) !== null && !s.presence.isTurnRunning && !isResumeRequested(s)
+    if (p.id !== 'session' || !canResume) return { stale: true }
     return {
       ledger: s.ledger,
       lasts: {

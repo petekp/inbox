@@ -14,13 +14,15 @@ import type { ScreenTab } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
 import type { GitPlace } from '../domain/gh'
 import { linkedPrs, sessionPrs } from '../domain/pr-fetch'
+import { openTurn } from '../domain/presence'
 import { isDismissed } from '../view/pr-views'
 import { withDismissedPrsNamed, withPrsAskedBack } from '../view/pr-asked-back'
 import { withArrival, withUnconfirmed } from '../view/press-reducer'
 import { prRefs, replyPrRefs } from '../domain/pr-refs'
-import type { Exchange, Ledger, Press, Session } from '../../types'
+import type { Exchange, Ledger, Press, Session, TurnEnd } from '../../types'
 import { NO_TURN } from '../view/session-files'
 import { repliedAtTurnEnd, unsentAnswers } from '../domain/last-actions'
+import { noteShown, personHere } from './session-presence'
 
 /**
  * A resumed conversation still holds the guidance from
@@ -62,6 +64,10 @@ export function cleared<S extends Session>(s: S): S {
       turnsApplied: nextTurn,
       isTurnRunning: false,
       isUpdating: false,
+      activeTurn: null,
+      lastTurnEnd: null,
+      lastHere: null,
+      back: null,
     },
     lastActions: {},
     typed: null,
@@ -189,42 +195,69 @@ function uncertainArrival<S extends Session>(
 export function turnStarted<S extends Session>(s: S, at: number | null): S {
   const startedAt = s.presence.isTurnRunning ? (s.presence.turnStartedAt ?? at) : at
   const turn = s.turn.cutOff ? (({ cutOff: _cutOff, ...kept }) => kept)(s.turn) : s.turn
-
-  return { ...s, turn, presence: { ...s.presence, isTurnRunning: true, turnStartedAt: startedAt } }
-}
-
-/**
- * Marks the main agent's turn as ended at `at`, or at a time the host did not say. `clock` is the host's clock now,
- * which times a hand-off press's end when the host gave no time.
- */
-export function turnEnded<S extends Session>(s: S, at: number | null, clock?: number): S {
-  const lastReplyAt = at ?? s.presence.lastReplyAt
-  const endedAt = at ?? clock
+  const activeTurn = s.presence.isTurnRunning ? s.presence.activeTurn : null
 
   return {
     ...s,
-    lastActions: endedAt === undefined ? s.lastActions : repliedAtTurnEnd(s.lastActions, s.presence, endedAt),
-    presence: { ...s.presence, isTurnRunning: false, turnStartedAt: null, lastReplyAt },
+    turn,
+    presence: {
+      ...s.presence,
+      isTurnRunning: true,
+      turnStartedAt: startedAt,
+      ...(activeTurn === undefined ? {} : { activeTurn }),
+    },
   }
 }
 
 /**
- * Notes that the person sent a message they typed, at `at`. A host calls it only for a message the person typed, never
- * for one a press sent. The rows that settled before it fold, as `core/view/timing.ts:isSettledInPlace` says.
+ * Marks the main agent's turn as ended at `at`, or at a time the host did not say. `clock` is the host's clock now,
+ * which times a hand-off press's end when the host gave no time. `how` is how it ended, when the host can tell.
  */
-export function messageTyped<S extends Session>(s: S, at: number): S {
-  return { ...s, presence: { ...s.presence, lastTypedMessageAt: at } }
+export function turnEnded<S extends Session>(s: S, at: number | null, clock?: number, how?: TurnEnd['how']): S {
+  const lastReplyAt = at ?? s.presence.lastReplyAt
+  const endedAt = at ?? clock
+  const lastTurnEnd = at === null || how === undefined ? null : { turn: s.presence.turnsStarted, at, how }
+  const hasEndedBefore = !s.presence.isTurnRunning && at === null
+  const end = hasEndedBefore ? {} : { activeTurn: null, lastTurnEnd }
+
+  return {
+    ...s,
+    lastActions: endedAt === undefined ? s.lastActions : repliedAtTurnEnd(s.lastActions, s.presence, endedAt),
+    presence: { ...s.presence, isTurnRunning: false, turnStartedAt: null, lastReplyAt, ...end },
+  }
+}
+
+/**
+ * Notes that the person sent `text`, a message they typed, at `at`. A host never calls it for one a press sent. One that
+ * another agent typed into the session through Herdr is not the person's, so it changes nothing. The rows that settled
+ * before it fold, as `core/view/timing.ts:isSettledInPlace` says.
+ */
+export function messageTyped<S extends Session>(s: S, at: number, text: string): S {
+  if (isAgentMessage(text)) return s
+  const look = s.ledger.overview?.look ?? null
+  const here = personHere(look === null ? s : noteShown(s, look.startedAt, at), at)
+
+  return { ...here, presence: { ...here.presence, lastTypedMessageAt: at } }
 }
 
 /**
  * A reload or a quit can cut off a turn's end, so at load no turn runs. A turn the agent still runs sets it again at
  * its next start. The turn keeps its words and activity, marked cut off, for a run that starts again with no prompt.
+ * `isRunnerGone` says the host knows that the turn's process ended before the turn did, so the Status says the agent
+ * stopped. A host that cannot tell that from a cancel leaves it out.
  */
-export function cutOffTurn<S extends Session>(s: S, now: number): S {
-  if (!s.presence.isTurnRunning) return s
+export function cutOffTurn<S extends Session>(s: S, now: number, isRunnerGone = false): S {
+  const { isTurnRunning, turnsStarted } = s.presence
+  if (!isTurnRunning) return s
   const ended = turnEnded(s, null, now)
+  const open = openTurn(s.presence)
+  const lost = isRunnerGone && open ? { ...open, isLost: true as const } : null
 
-  return { ...ended, turn: { ...ended.turn, cutOff: { turnsStarted: s.presence.turnsStarted, isRead: false } } }
+  return {
+    ...ended,
+    turn: { ...ended.turn, cutOff: { turnsStarted, isRead: false } },
+    presence: { ...ended.presence, activeTurn: lost },
+  }
 }
 
 /**

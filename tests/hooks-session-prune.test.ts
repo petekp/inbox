@@ -8,7 +8,7 @@ import { DISMISSED_VIEW_KEPT_MS } from '../core/view/pr-views'
 import { prMarkId } from '../core/view/pr-rows'
 import { PRESS_POLL_MS } from '../core/remote/herdr-app'
 import { pressFileText } from '../core/remote/herdr-press-write'
-import { REMOTE_ACTIONS } from '../core/remote/remote-commands'
+import { RESUMING_REMOTE_ACTIONS } from '../core/remote/remote-commands'
 import type { RowPress } from '../core/domain/presses'
 import { NO_HOLDS } from '../core/view/timing'
 
@@ -161,7 +161,7 @@ test('each publish writes the conversation’s session summary with its pid and 
     project: '/tmp/project',
     name: 'project',
     role: 'standalone',
-    capabilities: { canFocus: false, remoteActions: REMOTE_ACTIONS },
+    capabilities: { canFocus: false, remoteActions: RESUMING_REMOTE_ACTIONS },
   })
   w.written[`${SUMMARIES}/claude-code-other.json`] = JSON.stringify({ ...summary, sessionId: 'other', pid: 200 })
   w.written[`${SUMMARIES}/omp-other.json`] = JSON.stringify({ ...summary, client: 'omp', sessionId: 'other', pid: 200 })

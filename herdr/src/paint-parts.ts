@@ -24,7 +24,6 @@ import {
   pressedFillOf,
   quietLabelOf,
 } from './paint-theme'
-import { scopedId } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 import { checkboxEl } from './paint-checkbox'
 import { besidePillCount, buttonWidthKey } from './button-widths'
@@ -327,13 +326,13 @@ export function nestedEl(
   el: Element,
   id: string,
   depth: number,
-  p: Pick<Paint, 'insets' | 'now' | 'step' | 'edge' | 'idScope'>,
+  p: Pick<Paint, 'insets' | 'now' | 'step' | 'edge'>,
   inset = 0,
 ): Element {
   const at = depth * p.step + inset
 
   return el
-    .id(scopedId(id, p))
+    .id(id)
     .relative()
     .left(at)
     .spring('left', HEIGHT_SPRING)
@@ -344,9 +343,9 @@ export function nestedEl(
  * `el` in a box named `id`, `x` in from where it starts. The box's left edge springs as `x` changes, so `el` slides, and
  * its right edge stays where it was, with `el` wrapping where `p.insets` says while it slides.
  */
-export const slidEl = (el: Element, id: string, x: number, p: Pick<Paint, 'insets' | 'now' | 'idScope'>): Element =>
+export const slidEl = (el: Element, id: string, x: number, p: Pick<Paint, 'insets' | 'now'>): Element =>
   div()
-    .id(scopedId(id, p))
+    .id(id)
     .relative()
     .left(x)
     .spring('left', HEIGHT_SPRING)

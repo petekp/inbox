@@ -40,6 +40,7 @@ component InboxHeader
     canRetry: bool
     onRetry: action
     disconnected: bool
+    isStopSaid: bool
     readOnly: bool
     wideWeb: bool
     readError: string
@@ -49,7 +50,7 @@ component InboxHeader
   derive connectionInStrip = connection != "" and connection != "Connected"
   derive bannerNamesConnection = readError != "" and disconnected and not wideWeb
   derive showStatusStrip = not wideWeb and not bannerNamesConnection and (readOnly or connectionInStrip)
-  derive visibleBanners = banners.filter(b => b.id != "update-failed" or (tab != "prs" and tab != "status"))
+  derive visibleBanners = banners.filter(b => (b.id != "update-failed" or (tab != "prs" and tab != "status")) and not (b.id == "stopped" and tab == "status" and isStopSaid))
   derive hasContent = showStatusStrip or readError != "" or mutationError != "" or receiptError != "" or visibleBanners.length > 0
   view
     if hasContent

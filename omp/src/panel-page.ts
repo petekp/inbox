@@ -1,19 +1,18 @@
 import { cellWidth, cutForEllipsis } from '../../core/domain/text'
 import { cellStep } from '../../core/view/layout'
 import { statusKeyPlan } from '../../core/view/status-keys'
-import type { StatusKeyTarget } from '../../core/view/status-keys'
+import type { StatusKey } from '../../core/view/status-keys'
 import { STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
 import { mergedLine, nameLevelOf, STALL_GAP } from '../../core/view/status-page-parts'
 import { nameBeforeStall } from '../../core/view/status-name-line'
 import type { NameLine } from '../../core/view/status-name-line'
 import type { StatusBranch, StatusRow, StatusStall } from '../../core/view/status-page'
-import { faceLines, feedbackPaint, paintMark } from './panel-draw'
+import { faceLines, paintMark } from './panel-draw'
 import type { Draw } from './panel-draw'
 import { pageFocus } from './panel-lines'
 import type { ButtonFace } from './panel-lines'
-import { collapsedIn, indented, wrapText } from './panel-text'
+import { indented, wrapText } from './panel-text'
 import { foldGlyph } from '../../core/view/fold-chevron'
-import { hasTreeDown, isParentCollapsed, parentChevron } from '../../core/view/status-folds'
 import type { Style } from './panel'
 
 /** Where a Status row's mark sits: in the head's column, so the list lines up with it. A subject's text starts at `PAGE_TEXT_AT`. */
@@ -24,11 +23,9 @@ const PAGE_MARK_STEP = PAGE_TEXT_AT - PAGE_MARK_AT
 
 /**
  * How far the Status rows step in on a panel `width` cells wide, with the rows' text ending a cell short of its edge.
- * The deepest row is a child of a subject under a milestone, two steps in. A met goal's milestones start at its text, a
- * mark's width in.
+ * The deepest row is one step in: a row under a step, or a delegate under a subject.
  */
-export const pageStep = (width: number, isGoalMet = false) =>
-  cellStep(width - 1 - PAGE_MARK_AT, PAGE_MARK_STEP, step => 2 * step + (isGoalMet ? PAGE_MARK_STEP : 0))
+export const pageStep = (width: number) => cellStep(width - 1 - PAGE_MARK_AT, PAGE_MARK_STEP, step => step)
 
 const TREE_ARMS: Record<StatusBranch, { first: string; rest: string }> = {
   mid: { first: '├─', rest: '│' },
@@ -39,7 +36,7 @@ const TREE_ARMS: Record<StatusBranch, { first: string; rest: string }> = {
 export const pageRoom = (indent: number, width: number) => Math.max(1, width - indent - 2 - 1)
 
 /** `text` wrapped to `room` cells, at most `maxLines` lines and cut with an ellipsis past them, each line painted. */
-function pageText(text: string, room: number, maxLines: number, paint: (t: string) => string): string[] {
+export function pageText(text: string, room: number, maxLines: number, paint: (t: string) => string): string[] {
   const wrapped = wrapText(text, room)
   const lines = wrapped.slice(0, maxLines)
   if (wrapped.length > lines.length)
@@ -53,7 +50,7 @@ const GLUE = '\uE000'
 
 /**
  * One row of the Status's list: a mark and its name wrapped after it, with its stall word after `STALL_GAP` in the
- * muted on the line of the name's last word, then a parent's fold chevron. Then where it stands, dim.
+ * muted on the line of the name's last word. Then where it stands, dim.
  */
 export function pageLine(
   d: Draw,
@@ -61,24 +58,14 @@ export function pageLine(
   mark: string,
   name: string,
   namePaint: (t: string) => string,
-  {
-    stall = null,
-    text = null,
-    chevron = null,
-  }: {
-    stall?: StatusStall | null
-    text?: string | null
-    chevron?: { text: string; paint: (t: string) => string } | null
-  } = {},
+  { stall = null, text = null }: { stall?: StatusStall | null; text?: string | null } = {},
 ): string[] {
   const { width, style: s } = d
   const textAt = indent + 2
-  const full = pageRoom(indent, width)
-  const room = chevron ? Math.max(1, full - cellWidth(chevron.text) - 1) : full
+  const room = pageRoom(indent, width)
   const names = stall
     ? stalledName(name, stall, room, namePaint, s)
     : pageText(name, room, STATUS_TEXT_LINES, namePaint)
-  if (chevron) names[Math.max(0, names.length - 1)] = `${names.at(-1) ?? ''} ${chevron.paint(chevron.text)}`
   const seconds = text ? pageText(text, room, STATUS_TEXT_LINES, s.dim) : []
 
   return [
@@ -139,7 +126,7 @@ const childAt = (subjectDepth: number, d: Draw) => markAt(subjectDepth) + d.step
  * A row's lines with the tree line at column `at`: `first` on its first line when given, and `rest` on each line
  * after.
  */
-function withTree(lines: string[], at: number, first: string | null, rest: string, s: Style): string[] {
+export function withTree(lines: string[], at: number, first: string | null, rest: string, s: Style): string[] {
   const drawn = (line: string, glyph: string) =>
     glyph.trim() === '' ? line : line.slice(0, at) + s.dim(glyph) + line.slice(at + glyph.length)
 
@@ -152,7 +139,7 @@ export function pageRuleCells(width: number, textAt = PAGE_TEXT_AT): number {
 }
 
 /**
- * A section's heading, such as Goal, Later or the head's title: its name at `at`, the mark column, then a solid rule.
+ * A section's heading, such as Goal or "Also needs you": its name at `at`, the mark column, then a solid rule.
  * With no text, the rule alone.
  */
 export function partHeading(text: string | null, width: number, s: Style, at = PAGE_MARK_AT, isTitle = false): string {
@@ -167,7 +154,7 @@ export function partHeading(text: string | null, width: number, s: Style, at = P
  * Enter, and its other buttons their keys, so only that target draws them focused or with keys.
  */
 export function pageButtonLines(
-  target: StatusKeyTarget,
+  target: { id: string; keys: StatusKey[] },
   d: Draw,
   isSelected: boolean,
   textAt = PAGE_TEXT_AT,
@@ -186,20 +173,21 @@ export function pageButtonLines(
   return faces.length > 0 ? faceLines(faces, focused, textAt - 1, d.width, d.style, between) : []
 }
 
-/** A parent's fold chevron, dim, or in the accent while its name is selected. */
-export function foldChevron(
-  p: { id: string; foldCount: number },
-  d: Draw,
-  isSelected: boolean,
-): { text: string; paint: (t: string) => string } | null {
-  if (p.foldCount === 0) return null
-  const { screen, style: s } = d
+/**
+ * A line that folds what is under it: its text from column `at`, then its chevron. Selected, the text draws bold and the
+ * chevron in the accent, since the line is the control and draws no button.
+ */
+export function foldLine(d: Draw, text: string, { isOpen, isSelected, at, paint }: FoldLine): string[] {
+  const { width, style: s } = d
+  const glyph = foldGlyph(isOpen)
+  const room = Math.max(1, pageRoom(at - 2, width) - cellWidth(glyph) - 1)
+  const lines = pageText(text, room, STATUS_TEXT_LINES, isSelected ? s.bold : paint)
+  const chevron = isSelected ? s.tone('accent', glyph) : s.dim(glyph)
 
-  return {
-    text: parentChevron(isParentCollapsed(p, collapsedIn(screen.view)), p.foldCount),
-    paint: isSelected ? t => s.tone('accent', t) : s.dim,
-  }
+  return lines.map((line, i) => `${' '.repeat(at)}${line}${i === lines.length - 1 ? ` ${chevron}` : ''}`)
 }
+
+type FoldLine = { isOpen: boolean; isSelected: boolean; at: number; paint: (t: string) => string }
 
 /** A line on the Status page, laid out as the shared row says. */
 export function drawPageRow(row: StatusRow, d: Draw, isSelected = false): string[] {
@@ -208,13 +196,8 @@ export function drawPageRow(row: StatusRow, d: Draw, isSelected = false): string
   const textAt = at + PAGE_TEXT_AT - PAGE_MARK_AT
   if (row.kind === 'subject') {
     const mark = paintMark(row, now, s)
-    const chevron = foldChevron(row, d, isSelected)
     const quiet = nameLevelOf(row, 'plain') === 'plain' ? (t: string) => t : s.dim
-    const out = pageLine(d, at, mark, row.name, t => quiet(chevron && isSelected ? s.bold(t) : t), {
-      stall: row.stall,
-      text: row.text,
-      chevron,
-    })
+    const out = pageLine(d, at, mark, row.name, quiet, { stall: row.stall, text: row.text })
     const room = pageRoom(at, width)
     if (row.merged)
       out.push(
@@ -228,7 +211,9 @@ export function drawPageRow(row: StatusRow, d: Draw, isSelected = false): string
       )
     if (row.was) out.push(...indented(`${WAS_PREFIX}${row.was}`, textAt, width, STATUS_TEXT_LINES, s.dim))
 
-    return hasTreeDown(row, collapsedIn(d.screen.view)) ? withTree(out, at, null, '│', s) : out
+    const hasTreeDown = row.ask !== null || row.hasChildren
+
+    return hasTreeDown ? withTree(out, at, null, '│', s) : out
   }
   if (row.kind === 'ask' || row.kind === 'link') {
     const mark = paintMark({ mark: row.mark || ' ', tone: row.tone, isRunning: false }, now, s)
@@ -257,18 +242,5 @@ export function drawPageRow(row: StatusRow, d: Draw, isSelected = false): string
 
     return withTree([line], markAt(row.depth - 1), arm.first, arm.rest, s)
   }
-  if (row.kind === 'work-fold') {
-    const chevron = {
-      text: foldGlyph(d.ui.statusUnfolded.includes(row.id)),
-      paint: isSelected ? (t: string) => s.tone('accent', t) : s.dim,
-    }
-    return pageLine(d, at, ' ', row.text, isSelected ? s.bold : s.dim, { chevron })
-  }
-  if (row.kind === 'part')
-    return [
-      '',
-      partHeading(row.text, width, s, PAGE_MARK_AT, row.text !== null),
-      ...(row.description ? indented(row.description, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim) : []),
-    ]
-  return pageLine(d, at, feedbackPaint(row.tone, s)(row.mark), row.text, s.dim)
+  return []
 }

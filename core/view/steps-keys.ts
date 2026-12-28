@@ -1,0 +1,73 @@
+import type { SessionView } from './session-view'
+import { GOAL_KEYS_ID, goalKeyPlan, statusKeyPlan, toggleFold } from './status-keys'
+import type { StatusKey, StatusKeyTarget } from './status-keys'
+import type { StatusRow } from './status-page'
+import type { LooseAskRow, StepsFold } from './steps-left'
+import { CONTINUE_LABEL } from './steps-summary'
+
+/** Tell the agent to continue, drawn under the summary. Each look sends it as its `resume` press on the session. */
+type ContinueKey = Omit<StatusKey, 'press'> & { press: { action: 'resume' } }
+
+type StepsKeyTarget = Omit<StatusKeyTarget, 'keys'> & { keys: (StatusKey | ContinueKey)[] }
+
+/** The id of the summary's button, apart from row and step ids. */
+export const CONTINUE_KEYS_ID = 'continue'
+
+const CONTINUE: ContinueKey = {
+  press: { action: 'resume' },
+  label: CONTINUE_LABEL,
+  hotkey: 'c',
+  kind: 'handoff',
+  emphasis: 'primary',
+}
+
+/** The buttons of an ask that holds up no step. */
+export const looseAskKeys = ({ id, mark, tone, name, ask }: LooseAskRow): StatusKey[] =>
+  statusKeyPlan({ kind: 'ask', id, depth: 0, mark, tone, text: name, ask, branch: null })
+
+/**
+ * Everything on the page with a press, in the order the looks draw it: the targets j and k move between. `isUnfolded`
+ * says whether the person pressed a fold. `canContinue` says whether the look can send Tell the agent to continue.
+ */
+export function stepsKeyRows(
+  { statusPage, steps: page }: Pick<SessionView, 'statusPage' | 'steps'>,
+  isUnfolded: (id: string) => boolean,
+  canContinue: boolean,
+): StepsKeyTarget[] {
+  const { stop, note, needsYou, other } = page
+  const isContinueOffered = canContinue && stop?.canContinue === true && !stop.isContinueSent
+  const rowsOf = (rows: readonly StatusRow[]) => rows.map(r => ({ id: r.id, keys: statusKeyPlan(r) }))
+  const foldOf = (f: StepsFold) => [
+    { id: f.id, keys: [toggleFold(f.id, f.text)] },
+    ...(isUnfolded(f.id) ? rowsOf(f.rows) : []),
+  ]
+  const targets: StepsKeyTarget[] = [
+    { id: GOAL_KEYS_ID, keys: goalKeyPlan(statusPage) },
+    ...(isContinueOffered ? [{ id: CONTINUE_KEYS_ID, keys: [CONTINUE] }] : []),
+    ...(note ? [{ id: note.id, keys: [toggleFold(note.foldId, note.title)] }] : []),
+    ...page.steps.flatMap(s => rowsOf(s.rows)),
+    ...(page.done ? foldOf(page.done) : []),
+    ...(needsYou ? [...needsYou.asks.map(a => ({ id: a.id, keys: looseAskKeys(a) })), ...rowsOf(needsYou.rows)] : []),
+    ...(other ? [...rowsOf(other.rows), ...other.folds.flatMap(foldOf)] : []),
+  ]
+
+  return targets.filter(t => t.keys.length > 0)
+}
+
+/**
+ * The target whose keys work: the selected one while the page still has it, else Tell the agent to continue, else the
+ * first that opens an ask, else the first that is not a fold, else the first.
+ */
+export function stepsSelected(targets: readonly StepsKeyTarget[], selectedId: string | null): StepsKeyTarget | null {
+  const opensAsk = (t: StepsKeyTarget) => t.keys.some(k => k.press.action === 'show-row' && k.press.tab === 'needsYou')
+  const isFold = (t: StepsKeyTarget) => t.keys.every(k => k.press.action === 'toggle-fold')
+
+  return (
+    targets.find(t => t.id === selectedId) ??
+    targets.find(t => t.id === CONTINUE_KEYS_ID) ??
+    targets.find(opensAsk) ??
+    targets.find(t => !isFold(t)) ??
+    targets[0] ??
+    null
+  )
+}

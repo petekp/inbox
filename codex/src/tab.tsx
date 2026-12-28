@@ -7,6 +7,7 @@ import { tabState, handoff, root, instanceAbort } from './tab-state'
 import { noteShownRows, rowsInView, WORK_ATTRIBUTE } from './tab-shown'
 import type { Kept, Lists } from './tab-state'
 import type { DrawnPrs } from './tab-pr-steps'
+import { NO_STATUS } from './tab-status-steps'
 import type { DrawnStatus } from './tab-status-steps'
 import { later, dispose, request, applyHost, READ_TIMEOUT_MS } from './tab-host'
 import type { HostContext } from './tab-host'
@@ -18,7 +19,7 @@ import { restCounts } from './tab-count-motion'
 import { takeSight } from './tab-sight'
 import { wakeForMoves } from './tab-wake'
 import { applyPageVariables } from './tab-page-variables'
-import { freeGoalSpace, holdGoalSpace, setStatusStep } from './tab-goal-place'
+import { freeGoalSpace, holdGoalSpace, placeGoal } from './tab-goal-place'
 import './list-input'
 import { afterDraw, dispatch, drawnTab, openFresh, poll, read, redrawView, selectedId } from './tab-ui'
 import { restoreState } from './tab-swap'
@@ -83,10 +84,7 @@ function App({
           <Prs v={v} prs={prs} now={now} />
         ) : null
       ) : (
-        <StatusTab
-          v={v}
-          drawn={status ?? { bar: [], head: [], milestonesLine: [], goal: [], later: [], rows: [], folded: {} }}
-        />
+        <StatusTab v={v} drawn={status ?? NO_STATUS} />
       )}
       <footer>
         {tabState.isDemo || !DEMO_BUTTON ? null : (
@@ -124,7 +122,7 @@ function draw() {
   tabState.lastBanners = step?.banners ?? null
   tabState.lastCounts = step?.counts ?? null
   holdSpaces(step?.drawnAt ?? Date.now())
-  setStatusStep()
+  placeGoal()
   const app = () => <App lists={tabState.lastLists} prs={tabState.lastPrs} status={tabState.lastStatus} />
   render(app(), root)
   if (settleAnswers(root)) render(app(), root)

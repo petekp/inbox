@@ -1,10 +1,9 @@
-import { EDGE, TEXT_X, statusNesting } from '../src/paint-theme'
+import { EDGE, TEXT_X, statusStep } from '../src/paint-theme'
 import type { Paint } from '../src/paint-theme'
 import type { Heights } from '../src/heights'
 import type { HeldFades } from '../src/held-fades'
 import type { BoxAims } from '../src/box-aims'
 import { InsetWraps } from '../src/inset-wraps'
-import { ReflowHold } from '../src/reflow-hold'
 import { UnseenSpace } from '../src/unseen-space'
 import { fieldOf } from './gpui-stand-in'
 
@@ -21,12 +20,9 @@ export function paintOf(
   fades: HeldFades,
   boxes: BoxAims,
   insets = new InsetWraps(),
-  isGoalMet = false,
   unseen = new UnseenSpace(),
 ): Paint {
   const noop = () => {}
-
-  const nesting = statusNesting(rowTextRoom + TEXT_X + EDGE, isGoalMet)
 
   return {
     t: new Proxy({}, { get: () => '#808080' }),
@@ -57,13 +53,10 @@ export function paintOf(
     fades,
     boxes,
     insets,
-    reflow: new ReflowHold(),
     unseen,
     wasLeftOut: () => false,
-    idScope: '',
     edge: EDGE,
-    step: nesting.step,
-    statusInset: nesting.inset,
+    step: statusStep(rowTextRoom + TEXT_X + EDGE),
     rowTextRoom,
   } as unknown as Paint
 }

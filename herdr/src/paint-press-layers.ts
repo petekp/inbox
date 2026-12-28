@@ -3,7 +3,7 @@ import type { Context, Element } from 'gpui-kit'
 import type { Block } from './blocks'
 import { fillOf, hoverOf } from './paint-frame'
 import { firstLineAt } from './paint-gaps'
-import { pressedFillOf, pressedOverOf, scopedId } from './paint-theme'
+import { pressedFillOf, pressedOverOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 
 type Pressable = {
@@ -29,7 +29,7 @@ export function pressLayers(
   const fill = fillOf(b, p)
   const layer = () => div().absolute().top(fill.top).bottom(0).left(fill.left).right(fill.right)
   const under = layer()
-    .id(scopedId(`press ${b.id}`, p))
+    .id(`press ${b.id}`)
     .rounded(fill.radius)
     .when(!isInert, e =>
       e
@@ -42,7 +42,7 @@ export function pressLayers(
         }),
     )
   const over = layer()
-    .id(scopedId(`bright ${b.id}`, p))
+    .id(`bright ${b.id}`)
     .opacity(isSelected ? 1 : 0)
     .when(!isInert, e => e.hover(s => s.opacity(1)))
     .children(bright.map(e => e.absolute().top(firstLineAt(b) - fill.top)))

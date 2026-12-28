@@ -7,17 +7,22 @@ import { inTab } from './tab-harness'
 test('View PR on a Status row in the Codex tab scrolls the whole block of the PR it names into view', async context => {
   await inTab(async ({ window, state, settle, reduceMotion }) => {
     const demo = demoSession(Date.now(), 'Codex')
-    const subject = {
-      id: 's1',
+    const step = {
+      id: 'm1',
       name: 'Pinch',
       status: 'waits-on-other' as const,
       text: '#31 is in review',
       was: null,
-      merged: null,
-      createdAt: 1,
       changedAt: 1,
       closedAt: null,
-      into: null,
+    }
+    const goal = {
+      text: 'Pinch to zoom',
+      setAt: 1,
+      metAt: null,
+      was: null,
+      isAwaitingMilestones: false,
+      source: 'inferred' as const,
     }
     const named = demo.prViews.views['acme/visor#31']
     if (!named) throw new Error('the demo has no PR #31')
@@ -27,7 +32,7 @@ test('View PR on a Status row in the Codex tab scrolls the whole block of the PR
       ...state.ledger,
       items: [],
       prs: [above.ref, named.ref],
-      overview: { ...EMPTY_SESSION_STATUS, subjects: [subject] },
+      overview: { ...EMPTY_SESSION_STATUS, goal, milestones: [step] },
     }
     const blockOf = (ref: string) => document.querySelector<HTMLElement>(`.pr-entry[data-id="pr:${ref}"]`)
     const page = window.document.documentElement

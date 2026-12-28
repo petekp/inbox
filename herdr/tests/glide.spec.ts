@@ -91,16 +91,17 @@ test('a move that starts while another glides starts where every block is drawn'
 type Overview = NonNullable<ReturnType<typeof demoSession>['ledger']['overview']>
 type Milestone = Overview['milestones'][number]
 
-function statusOf(change: (o: Overview) => Overview = o => o, collapsed: string[] = []): Block[] {
+function statusOf(
+  change: (o: Overview) => Overview = o => o,
+  statusUnfolded = ['steps-done', 'also-running'],
+): Block[] {
   const s = demoSession(NOW, AGENT)
   const holds = { replies: {}, discarded: {}, shownSince: NOW, listInput: null }
-  const ledger = { ...s.ledger, overview: change(s.ledger.overview!) }
+  if (!s.ledger.overview) throw new Error('the demo has no Status')
+  const ledger = { ...s.ledger, overview: change(s.ledger.overview) }
   const view = sessionView({ ...s, ledger }, NOW, SETTLED_MS, holds)
 
-  return tabBlocks(
-    { ...demoScreen(), view: { ...view, collapsed } },
-    uiOn('overview', { statusUnfolded: ['finished-work'] }),
-  )
+  return tabBlocks({ ...demoScreen(), view }, uiOn('overview', { statusUnfolded }))
 }
 
 const withMilestones =
@@ -116,34 +117,35 @@ function glideOf(from: Block[], to: Block[]) {
   return { jumps, gaps, cuts }
 }
 
-test('on the Status page, finished work leaving once it was seen, a work row arriving under a milestone and the next milestone becoming now glide on their springs, with every tree column and the path’s line joined across each gliding space', () => {
-  const seen = (o: Overview): Overview => ({ ...o, lastLookAt: NOW })
+test('on the Status page, a row arriving under a step, a step getting an agent and a step finishing glide on their springs, with every connector joined across each gliding space', () => {
   const arrives = (o: Overview): Overview => ({
     ...o,
-    subjects: [...o.subjects, { ...o.subjects[0]!, id: 's9', name: 'Pinch sensor' }],
-    serves: { ...o.serves, s9: 'm2' },
+    children: o.children.flatMap(c =>
+      c.id === 'c3' ? [c, { ...c, id: 'c9', ref: 'demo-sensor', name: 'Sensor' }] : [c],
+    ),
   })
   const toNow = withMilestones(m =>
     m.id === 'm2' ? { ...m, status: 'done', closedAt: NOW } : m.id === 'm3' ? { ...m, status: 'working' } : m,
   )
   const moves: [string, Block[], Block[]][] = [
-    ['finished work leaves', statusOf(), statusOf(seen)],
-    ['a work row arrives', statusOf(), statusOf(arrives)],
-    ['the next milestone becomes now', statusOf(), statusOf(toNow)],
-    ['the milestone now goes back to next', statusOf(toNow), statusOf()],
+    ['a row arrives', statusOf(), statusOf(arrives)],
+    ['the row leaves', statusOf(arrives), statusOf()],
+    ['a step finishes and the next one starts', statusOf(), statusOf(toNow)],
+    ['the finished step opens again', statusOf(toNow), statusOf()],
   ]
-  expect(statusOf(seen).length).toBeLessThan(statusOf().length)
+  expect(statusOf(arrives).length).toBe(statusOf().length + 1)
   for (const [name, from, to] of moves)
     expect({ name, ...glideOf(from, to) }).toEqual({ name, jumps: [], gaps: [], cuts: [] })
 })
 
-test('a Status subject’s fold shutting and opening glides on its springs, and its nested rows and tree lines keep the ids their fades run under', () => {
+test('the fold of other running work shutting and opening glides on its springs', () => {
   const open = statusOf()
-  const shut = statusOf(undefined, ['s1'])
+  const shut = statusOf(undefined, ['steps-done'])
+  expect(shut.length).toBeLessThan(open.length)
   expect({ shuts: glideOf(open, shut).jumps, opens: glideOf(shut, open).jumps }).toEqual({ shuts: [], opens: [] })
 })
 
-test('a dropped milestone moves below the path without the rows between its old and new place jumping', () => {
+test('a dropped step moves into the open fold of finished ones without the rows between its old and new place jumping', () => {
   const dropped = withMilestones(m => (m.id === 'm3' ? { ...m, status: 'dropped', closedAt: NOW } : m))
   expect(glideOf(statusOf(), statusOf(dropped))).toEqual({ jumps: [], gaps: [], cuts: [] })
 })
@@ -188,30 +190,23 @@ function stepsOf(heights: number[]): { start: number; end: number; stalled: numb
   return { start, end, stalled }
 }
 
-test('folding a milestone down to its name takes the list’s height down on every frame to the folded height, and opening it takes it up the same way', () => {
-  const nameOnly = withMilestones(m => (m.id === 'm2' ? { ...m, text: '' } : m))
-  const open = statusOf(nameOnly)
-  const folded = statusOf(nameOnly, ['m2'])
-  const fold = stepsOf(
-    framesOf(
-      [
-        [0, open],
-        [0, folded],
-      ],
-      1200,
-    ).heights.slice(-76),
-  )
+test('folding the finished steps takes the list’s height down on every frame to the folded height, and opening them takes it up the same way', () => {
+  const open = statusOf()
+  const folded = statusOf(undefined, ['also-running'])
+  const moveOf = (from: Block[], to: Block[]) =>
+    stepsOf(
+      framesOf(
+        [
+          [0, from],
+          [0, to],
+        ],
+        1200,
+      ).heights.slice(-76),
+    )
+  const fold = moveOf(open, folded)
   expect(fold.end).toBeLessThan(fold.start)
   expect(fold.stalled).toBe(0)
-  const opens = stepsOf(
-    framesOf(
-      [
-        [0, folded],
-        [0, open],
-      ],
-      1200,
-    ).heights.slice(-76),
-  )
+  const opens = moveOf(folded, open)
   expect(opens.end).toBeGreaterThan(opens.start)
   expect(opens.stalled).toBe(0)
 })
@@ -439,22 +434,35 @@ test('when a publish moves the selection as another block leaves, the list never
   }
 })
 
-test('opening the goal field never raises the Status page’s height', () => {
+const goalField = {
+  closed: () => tabBlocks(demoScreen(), uiOn('overview')),
+  open: () => tabBlocks(demoScreen(), uiOn('overview', { typing: 'goal' })),
+}
+
+const restHeight = (blocks: Block[]) => framesOf([[0, blocks]]).heights.at(-1) ?? NaN
+
+function outsideOf(heights: number[], a: number, b: number): number {
+  return Math.max(0, Math.max(...heights) - Math.max(a, b), Math.min(a, b) - Math.min(...heights))
+}
+
+test('opening the goal field moves the Status page only toward its new height', () => {
+  const [closed, open] = [goalField.closed(), goalField.open()]
   const heights = framesOf(
     [
-      [0, tabBlocks(demoScreen(), uiOn('overview'))],
-      [0, tabBlocks(demoScreen(), uiOn('overview', { typing: 'goal' })), 'input'],
+      [0, closed],
+      [0, open, 'input'],
     ],
     900,
   ).heights
-  const start = heights[0] ?? 0
-  expect(heights.at(-1)).not.toBe(start)
-  expect(Math.max(...heights)).toBeLessThanOrEqual(start + 0.5)
+  const [from, to] = [restHeight(closed), restHeight(open)]
+  expect(to).not.toBe(from)
+  expect(Math.round(heights.at(-1) ?? NaN)).toBe(Math.round(to))
+  expect(outsideOf(heights, from, to)).toBeLessThanOrEqual(0.5)
 })
 
-test('reopening the goal field while it still closes never raises the Status page above its closed height', () => {
-  const closed = tabBlocks(demoScreen(), uiOn('overview'))
-  const typing = tabBlocks(demoScreen(), uiOn('overview', { typing: 'goal' }))
+test('reopening the goal field while it still closes keeps the Status page between its two heights', () => {
+  const [closed, typing] = [goalField.closed(), goalField.open()]
+  const [shut, open] = [restHeight(closed), restHeight(typing)]
   for (const reopensAt of [1100, 1200, 1300]) {
     const heights = framesOf(
       [
@@ -465,17 +473,13 @@ test('reopening the goal field while it still closes never raises the Status pag
       ],
       reopensAt + 1000,
     ).heights
-    const closedHeight = heights[0] ?? 0
-    expect({ reopensAt, isAboveClosed: Math.max(...heights) >= closedHeight + 1 }).toEqual({
-      reopensAt,
-      isAboveClosed: false,
-    })
+    expect({ reopensAt, isOutside: outsideOf(heights, shut, open) >= 1 }).toEqual({ reopensAt, isOutside: false })
   }
 })
 
 test('closing the goal field while it opens takes the Status page to its closed height without passing it, and cuts no text as it closes', () => {
-  const closed = tabBlocks(demoScreen(), uiOn('overview'))
-  const typing = tabBlocks(demoScreen(), uiOn('overview', { typing: 'goal' }))
+  const [closed, typing] = [goalField.closed(), goalField.open()]
+  const [shut, open] = [restHeight(closed), restHeight(typing)]
   for (const closesAt of [50, 100, 200, 400]) {
     const { heights, cuts } = framesOf(
       [
@@ -485,21 +489,20 @@ test('closing the goal field while it opens takes the Status page to its closed 
       ],
       1400,
     )
-    const start = heights[0] ?? 0
     const end = Math.round(heights.at(-1) ?? NaN)
     const closeCuts = cuts.filter(c => c.at >= closesAt)
-    expect({ closesAt, over: Math.max(...heights) > start + 0.5, end, closeCuts }).toEqual({
+    expect({ closesAt, isOutside: outsideOf(heights, shut, open) > 0.5, end, closeCuts }).toEqual({
       closesAt,
-      over: false,
-      end: start,
+      isOutside: false,
+      end: Math.round(shut),
       closeCuts: [],
     })
   }
 })
 
-test('closing the goal field once it has opened fades its content out while its box holds, and never raises the Status page', () => {
-  const closed = tabBlocks(demoScreen(), uiOn('overview'))
-  const typing = tabBlocks(demoScreen(), uiOn('overview', { typing: 'goal' }))
+test('closing the goal field once it has opened fades its content out while its box holds, and keeps the Status page between its two heights', () => {
+  const [closed, typing] = [goalField.closed(), goalField.open()]
+  const [shut, fieldOpen] = [restHeight(closed), restHeight(typing)]
   for (const closesAt of [300, 500]) {
     const { heights, fading } = framesOf(
       [
@@ -516,8 +519,8 @@ test('closing the goal field once it has opened fades its content out while its 
       closesAt,
       fades: fadingOut.length > 0,
       holds: fadingOut.every(f => f.height > open - SLIDE_PX / 2),
-      over: Math.max(...heights) > (heights[0] ?? 0) + 0.5,
-    }).toEqual({ closesAt, fades: true, holds: true, over: false })
+      isOutside: outsideOf(heights, shut, fieldOpen) > 0.5,
+    }).toEqual({ closesAt, fades: true, holds: true, isOutside: false })
   }
 })
 
