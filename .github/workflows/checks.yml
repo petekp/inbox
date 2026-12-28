@@ -278,13 +278,14 @@ jobs:
         run: bun test --cwd exact tests
       - name: replay patterns
         run: bun scripts/check-replay-patterns.ts
-      # The Exact framework at the revision exact/tools/paths.ts pins, with its Contract compiler once a run has built it.
+      # The Exact framework at the revision exact/tools/paths.ts pins, with the compiler and tools a run has built.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             .derived-data/exact-framework
+            .derived-data/exact-target
             ~/.cargo/registry
-          key: exact-compiler-${{ runner.os }}-${{ hashFiles('exact/tools/paths.ts', 'exact/tools/setup.ts') }}
+          key: exact-tools-${{ runner.os }}-${{ hashFiles('exact/tools/paths.ts', 'exact/tools/setup.ts') }}
       - name: install the Contract compiler
         run: |
           bun exact/tools/setup.ts --compiler-only
