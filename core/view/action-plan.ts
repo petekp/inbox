@@ -1,7 +1,7 @@
 import type { Item, PressKind, Finding, LastAction, Tab } from '../../types'
 import { actionId, ISSUE_LABEL, SHOW_EXPLANATION_LABEL } from '../domain/press-labels'
 import { stepIconKind } from '../domain/help-steps'
-import { previewsLabel } from '../domain/option-previews'
+import { canOpenPreviews, previewsLabel } from '../domain/option-previews'
 import type { HelpStep } from '../domain/help-steps'
 import type { OtherMachine } from '../domain/other-machine'
 import type { RowPress } from '../domain/presses'
@@ -19,7 +19,7 @@ import {
   sessionKeyOf,
   type OutsideSession,
 } from './rows'
-import type { AnswerDescription, RowState, ActionView, RowView, SettledState, SessionKey } from './rows'
+import type { ActionIcon, AnswerDescription, RowState, ActionView, RowView, SettledState, SessionKey } from './rows'
 import { pressOutAction, outAction, isAgain, fixLabel, stoppedWarningOf } from './feedback'
 import type { Feedback } from './feedback'
 import type { InboxView } from './view'
@@ -101,6 +101,12 @@ export function actionsOf(
   const out = outAction(last, feedback)
   const isFirstExplanationOut = last?.explanation?.isFirstReply === true && pressing === 'explain'
   const isExplanationShown = canScrollConversation && last?.explanation?.replyId !== undefined && !isFirstExplanationOut
+  const iconOf = (press: RowPress): ActionIcon | undefined => {
+    if (press.action === 'done') return 'done'
+    if (press.action === 'previews') return canOpenPreviews(row.otherMachine) ? 'open' : 'copy'
+
+    return press.action === 'step' ? stepIconKind(steps[press.step]) : undefined
+  }
   const action = (
     press: RowPress,
     label: string,
@@ -108,8 +114,7 @@ export function actionsOf(
     flags: Partial<Pick<ActionView, 'isPrimary' | 'isFolded'>> = {},
   ): ActionView => {
     const pressAction = actionId(press)
-    const icon =
-      press.action === 'done' ? 'done' : press.action === 'step' ? stepIconKind(steps[press.step]) : undefined
+    const icon = iconOf(press)
 
     return {
       press,
@@ -356,7 +361,8 @@ export type RowKeyPlan = {
  * question's connector with its note under it, in this order, or a task's results. Then it draws the keys, and the
  * follow-ups in one group after them, on the connector's last branch when the row has one. A look `outside` the session, as the Herdr
  * look is, draws `sessionKey` first among the keys on a row whose message did not send because the person stopped the
- * session, and gets no Try again there while Claude Code still holds its messages.
+ * session, and gets no Try again there while Claude Code still holds its messages. A held row offers no answers and keeps
+ * the connector it had, so the reply field stays where it was when the agent closes the row under it.
  */
 export function rowKeyPlan(r: RowView, isAllShown: boolean, outside: OutsideSession | null = null): RowKeyPlan {
   const actions = r.actions
@@ -365,7 +371,10 @@ export function rowKeyPlan(r: RowView, isAllShown: boolean, outside: OutsideSess
   const lastOption = hasFolded ? shown.findLastIndex(a => a.press.action === 'answer') : -1
   const options: PlannedOption[] = []
   const described: (AnswerDescription | undefined)[] = []
-  const connector = connectorOf(r.type, shown.filter(a => a.press.action === 'answer').length)
+  const connector = connectorOf(
+    r.type,
+    r.state.is === 'held' ? (r.item?.options.length ?? 0) : shown.filter(a => a.press.action === 'answer').length,
+  )
   const results: PlannedKey[] = []
   const keys: PlannedKey[] = []
   const choices = connector === 'results' ? results : keys

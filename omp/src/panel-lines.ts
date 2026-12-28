@@ -41,6 +41,8 @@ export type Button = {
   press: PanelPress
   isRecommended: boolean
   isFollowUp: boolean
+  /** Try again, after a send that failed. */
+  isRetry?: boolean
   kind?: PressKind
   /** Its press is out, so it draws dim and its key does nothing. */
   isOut?: boolean
@@ -199,13 +201,23 @@ function rowButtons(row: RowView, { options, results, keys, more }: RowKeyPlan):
         },
       ]
     if (k.slot === 'retry')
-      return [{ label: k.label, key: null, press: k.press, isRecommended: false, isFollowUp: false, kind: k.kind }]
+      return [
+        {
+          label: k.label,
+          key: null,
+          press: k.press,
+          isRecommended: false,
+          isFollowUp: false,
+          isRetry: true,
+          kind: k.kind,
+        },
+      ]
     const { press } = k.action
     const key = k.hotkey ?? null
 
     return [
       {
-        label: k.slot === 'choice' && k.action.icon === 'open' ? opensLabel(k.action.label) : k.action.label,
+        label: k.action.icon === 'open' ? opensLabel(k.action.label) : k.action.label,
         key,
         press,
         isRecommended: false,
@@ -312,11 +324,12 @@ export const isSelectable = (line: Line) => line.settled === null && !line.isSta
 export const isShut = (line: Line, ui: Pick<PanelUi, 'opened'>) =>
   line.isFolded && (line.row !== null ? line.isCollapsed === true : ui.opened !== line.id)
 
+/** The button Enter presses first: the recommended answer, else Try again, else the first. */
 function defaultFocus(line: Line): number {
-  return Math.max(
-    0,
-    line.buttons.findIndex(b => b.isRecommended),
-  )
+  const recommended = line.buttons.findIndex(b => b.isRecommended)
+  const retry = line.buttons.findIndex(b => b.isRetry)
+
+  return Math.max(0, recommended >= 0 ? recommended : retry)
 }
 
 export function focusOf(line: Line, ui: PanelUi): number {

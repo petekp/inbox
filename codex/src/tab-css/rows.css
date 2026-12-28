@@ -344,6 +344,10 @@
   bottom: auto;
   height: var(--arm-top);
 }
+.branch-field[data-start='true']::before {
+  top: var(--open-trunk-top);
+  height: calc(var(--arm-top) - var(--open-trunk-top));
+}
 .branch-field::after {
   top: calc(var(--arm-top) - var(--stroke) / 2);
 }

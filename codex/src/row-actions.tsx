@@ -255,19 +255,19 @@ export function RowActions({
   more,
   reply,
   part = {},
-  isConnected = false,
+  trunk = null,
 }: {
   keys: RowAction[]
   more: RowAction[]
   reply: Reply | null
   /** The attributes that place the actions as a part of an open row, `partGap` under the part above. */
   part?: Record<string, unknown>
-  /** The reply field ends its row's connector, whose last arm meets the field's first line. */
-  isConnected?: boolean
+  /** The connector that ends at the reply field's first line, if the row has one, and whether it starts right above. */
+  trunk?: 'start' | 'mid' | null
 }) {
   if (reply)
     return (
-      <div class={isConnected ? 'actions branch-field' : 'actions'} {...part}>
+      <div class={trunk ? 'actions branch-field' : 'actions'} data-start={trunk === 'start'} {...part}>
         <form
           onSubmit={e => {
             e.preventDefault()

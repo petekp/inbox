@@ -6,7 +6,7 @@ import type { PlannedKey, PlannedOption } from '../../core/view/action-plan'
 import { ACTION_GLYPHS } from './pane-keys'
 import type { KeyAction, PressVia, RowKeyActions } from './pane-keys'
 import type { RowPress } from '../../core/domain/presses'
-import type { RowView } from '../../core/view/rows'
+import type { ActionIcon, RowView } from '../../core/view/rows'
 
 /** What a row's key actions do when pressed; the mod's engine supplies each. */
 type RowKeyEffects = {
@@ -14,6 +14,12 @@ type RowKeyEffects = {
   startTyping: (id: string) => Promise<void>
   discardReply: (id: string) => Promise<void>
   showAllOptions: (id: string) => void
+}
+
+const iconFields = (icon: ActionIcon | undefined): Pick<KeyAction, 'icon' | 'opens'> => {
+  const glyph = icon && ACTION_GLYPHS[icon]
+
+  return { ...(glyph ? { icon: glyph } : {}), ...(icon === 'open' ? { opens: true } : {}) }
 }
 
 export function rowKeyActions(fx: RowKeyEffects, r: RowView, isAllShown: boolean): RowKeyActions {
@@ -40,7 +46,6 @@ export function rowKeyActions(fx: RowKeyEffects, r: RowView, isAllShown: boolean
       case 'choice': {
         const { action: a, hotkey } = k
         const p = a.press
-        const icon = a.icon && ACTION_GLYPHS[a.icon]
         return {
           label: a.label,
           kind: a.kind,
@@ -48,15 +53,14 @@ export function rowKeyActions(fx: RowKeyEffects, r: RowView, isAllShown: boolean
           isOut: a.isOut,
           ...(hotkey ? { hotkey } : {}),
           onPress: (press: UiPressArgument) => fx.runPress(p, press, a.kind),
-          ...(icon ? { icon } : {}),
-          ...(a.icon === 'open' ? { opens: true } : {}),
+          ...iconFields(a.icon),
           key: p.action === 'step' ? `help-${id}-${p.step}` : `result-${id}-${(item?.options ?? []).indexOf(p.option)}`,
         }
       }
       case 'action': {
         const { action: a, hotkey } = k
         const p = a.press
-        const presentation = { emphasis: a.emphasis, isOut: a.isOut }
+        const presentation = { emphasis: a.emphasis, isOut: a.isOut, ...iconFields(a.icon) }
         if (p.action === 'type')
           return {
             label: a.label,

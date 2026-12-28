@@ -29,7 +29,7 @@ component RowActions
   derive isStacked = item.kind != "task"
   derive middle = buttonMiddle(compact)
   derive answerGap = controlGap()
-  derive followUpGap = answers.length == 0 or item.source != "" ? 0 : isStacked ? 12 : controlGap()
+  derive followUpGap = answers.length == 0 ? (item.hasTree ? answerGap : 0) : item.source != "" ? 0 : isStacked ? 12 : controlGap()
   view
     column gap=0
       if isStacked
@@ -61,7 +61,7 @@ component RowActions
       if followUps.length > 0
         column position="relative" padding-left=partStep("buttons", item.hasTree) padding-top=followUpGap
           if item.hasTree
-            Trunk(top=0, bottom=middle, fromTop=0)
+            Trunk(top=(answers.length == 0 ? openTrunkTop() : 0), bottom=middle, fromTop=0)
             Arms(count=followUps.length, above=followUpGap, compact=compact)
           row appearance="none" flex-wrap="wrap" align-items="center" gap=controlGap() margin-left=(firstFollowUpQuiet ? textPillInset(-1) : 0)
             for a in followUps key=a.key

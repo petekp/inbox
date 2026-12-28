@@ -108,7 +108,7 @@ export function fieldKeysLine(labels: { leave: string; submit: string }, at: num
  */
 export function titleLines(title: string, first: number, next: number, maxLines: number): string[] {
   const [head = ''] = wrapText(title, first)
-  const rest = title.trim().split(/\s+/).slice(head.split(' ').length).join(' ')
+  const rest = title.trim().split(BREAKS).slice(head.split(BREAKS).length).join(' ')
   if (!rest) return [head]
   const after = wrapText(rest, next)
   if (after.length < maxLines) return [head, ...after]

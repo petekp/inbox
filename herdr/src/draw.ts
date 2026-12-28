@@ -210,7 +210,7 @@ function rowBlock(row: RowView, ui: LookUi, selected: string | null, screen: Loo
     isSelectable: true,
     isSelected,
     ...(isCollapsed && { isCollapsed }),
-    body: plan ? rowBody(row, plan.connector === 'results' ? [resultsLine(buttons)] : answerLines(answers)) : [],
+    body: plan ? rowBody(row, plan.results.length > 0 ? [resultsLine(buttons)] : answerLines(answers)) : [],
     ...(plan?.connector ? { connector: plan.connector } : {}),
     ...(plan ? sideBySideOf(answers, plan.answerRow) : {}),
     buttons: isTyping ? buttons.filter(b => b.isOption) : buttons,

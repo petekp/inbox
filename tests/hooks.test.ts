@@ -11,6 +11,7 @@ import { waitingThreads } from '../core/domain/prs'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { inboxView, perTurnStatus } from '../core/view/view'
 import { NO_SESSION_PRS } from '../core/domain/help-steps'
+import { OPENS_MARK } from '../core/view/marks'
 import { sessionView } from '../core/view/session-view'
 import { rowKeyPlan } from '../core/view/action-plan'
 import { stepsKeyRows } from '../core/view/steps-keys'
@@ -138,6 +139,7 @@ test('every row in the demo, on every tab, draws its plan’s buttons in the pla
           .replace(/^\p{L}: /u, '')
           .replace(/^[^\p{L}\p{N}]+/u, '')
           .replace(/ \(recommended\)$/, '')
+          .replace(OPENS_MARK, '')
           .trim()
       const buttons = (await pane.findAll({ type: 'Button' }))
         .filter(b => !(b.key ?? '').endsWith('-key'))

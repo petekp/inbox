@@ -149,7 +149,8 @@ export function askTree(
   connector: Connector,
 ): Pick<Row, 'body' | 'bodyEnd'> {
   const holdsUp = r.state.is === 'open' ? r.holdsUpLine : null
-  if (connector === null && !holdsUp && !r.contextLine) return {}
+  const drawn = options.length > 0 ? connector : null
+  if (drawn === null && !holdsUp && !r.contextLine) return {}
 
   const entries: Entry[] = [
     ...(holdsUp
@@ -183,17 +184,17 @@ export function askTree(
     body: isConnectorEnd => (
       <div class="tree" {...(answerRow ? { [ANSWERS_ATTRIBUTE]: r.id } : {})}>
         {entries.map((e, n) => e.draw(entries[n - 1]?.part ?? 'title'))}
-        {connector === 'answers' ? (
+        {drawn === 'answers' ? (
           <Answers rowId={r.id} options={options} answerRow={answerRow} above={textEnd} isEnd={isConnectorEnd} />
         ) : null}
-        {connector === 'results' ? (
+        {drawn === 'results' ? (
           <BranchLines
             rowId={r.id}
             keys={options}
             more={[]}
             above={textEnd}
             part="answers"
-            connector={connector}
+            connector={drawn}
             isStart
             isEnd={isConnectorEnd}
           />
@@ -201,6 +202,6 @@ export function askTree(
       </div>
     ),
     bodyEnd: () =>
-      connector === 'answers' ? answersEnd(r.id, options, answerRow) : connector === 'results' ? 'answers' : textEnd,
+      drawn === 'answers' ? answersEnd(r.id, options, answerRow) : drawn === 'results' ? 'answers' : textEnd,
   }
 }

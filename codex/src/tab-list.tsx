@@ -341,7 +341,7 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
   const { connector = null } = row
   const isDialog = row.view?.type === 'dialog'
   const hasControls = !isDialog && (isTyping || keys.length + more.length > 0)
-  const drawsBranches = connector !== null && !isTyping
+  const trunk = connector && (status || row.options.length ? 'mid' : 'start')
 
   return (
     <div class={`panel${isClosing ? ' closing' : ''}${isRowGuarded(row.id) ? ' guarded' : ''}`} inert={isClosing}>
@@ -356,11 +356,11 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
           above={bodyEnd}
           under={actionsPart}
           connector={connector}
-          isOnTrunk={connector !== null && hasControls}
+          isOnTrunk={!!trunk && hasControls}
           hasMotion={!kept}
         />
       ) : null}
-      {isDialog ? null : drawsBranches ? (
+      {isDialog ? null : trunk && !isTyping ? (
         <div class="actions connected">
           <BranchLines
             rowId={row.id}
@@ -369,14 +369,14 @@ function Panel({ row, isClosing, isLeft }: { row: Row; isClosing: boolean; isLef
             above={actionsAbove}
             part="buttons"
             connector={connector}
-            isStart={false}
+            isStart={trunk === 'start'}
             isEnd
           />
         </div>
       ) : (
         <RowActions
           part={partAttrs(actionsAbove, actionsPart, connector)}
-          isConnected={connector !== null}
+          trunk={trunk}
           keys={keys}
           more={more}
           reply={

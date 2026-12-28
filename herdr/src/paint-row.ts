@@ -1,5 +1,5 @@
 import { div } from 'gpui-kit'
-import type { Element } from 'gpui-kit'
+import type { Color, Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
 import {
   ANSWER_REACH_PT,
@@ -31,7 +31,15 @@ import { titleTextEl } from './paint-title-text'
 import { shortTitleOf } from './title-cut'
 import { addedLinesEls, isOnSettledLine, settledLineEl, titleLineEls } from './paint-row-lines'
 import { withDropped } from './body-lines'
-import { branchEls, branchLines, controlBranchEls, fieldBranchEl, isSideBySide, trunkEl } from './paint-tree'
+import {
+  branchEls,
+  branchLines,
+  connectorColor,
+  controlBranchEls,
+  fieldBranchEl,
+  isSideBySide,
+  trunkEl,
+} from './paint-tree'
 import { ownPressEl } from './paint-guard'
 import { bodyLineEl } from './paint-body-line'
 import { fromLineEl } from './paint-from-line'
@@ -232,6 +240,7 @@ function bodyEls(
   titleEnd: RowPart,
   warn: (gap: number, gapBelow: number, isOverAnswers: boolean) => Element | null,
   hasControls: boolean,
+  color: Color,
 ): { els: Element[]; end: RowPart; isWarned: boolean } {
   const sideBySide = isSideBySide(from, p, x) ? from.sideBySide : null
   const first = from.body.find(l => l.optionIds)
@@ -267,8 +276,11 @@ function bodyEls(
     const trunkTop = isFirstAnswer && !warning ? OPEN_TRUNK_TOP_PT : 0
     isWarned ||= isFirstAnswer
     end = l.part
-    if (l.from) return [fromLineEl(l.from, above, p, x, isOnTrunk ? trunkEl(x, 0, null, p.t, isSelected) : null)]
-    if (!optionIds) return [bodyLineEl({ ...l, isOnTrunk }, above, p, x, isSelected)]
+    if (!optionIds) {
+      const trunk = isOnTrunk ? trunkEl(x, color, 0, null) : null
+
+      return [l.from ? fromLineEl(l.from, above, p, x, trunk) : bodyLineEl({ ...l, trunk }, above, p, x, isSelected)]
+    }
     const buttons = from.buttons.filter(b => optionIds.includes(b.id))
     const lines = from.connector === 'results' ? branchLines(buttons, p, x) : [buttons]
     const place = {
@@ -276,7 +288,7 @@ function bodyEls(
       between: partPt('answers', 'answers'),
       trunkTop,
       isEnd: n === connectorEnd,
-      isSelected,
+      color,
       isInert,
       reach: l.part === 'answer' ? ANSWER_REACH_PT : CONTROL_REACH_PT,
     }
@@ -321,6 +333,8 @@ function panelEl(
   const from = m?.closing ?? shown
   const x: RowColumns = { ...columns, connector: from.connector ?? null }
   const isConnected = x.connector !== null
+  const color = connectorColor(p.t, r.isSelected)
+  const controlsTrunkTop = from.body.some(l => l.optionIds) ? 0 : OPEN_TRUNK_TOP_PT
   const isInert = isLeaving || from !== r
   const actions = from.buttons.filter(b => !b.isOption && !(from.settled && isOnSettledLine(b)))
   const warn = (gap: number, gapBelow: number, isOverAnswers: boolean) => {
@@ -328,10 +342,10 @@ function panelEl(
     const line = (text: string) =>
       bodyLineEl({ part: 'status', text, tone: 'error' }, 0, p, x, r.isSelected).pb(gapBelow)
     const box = warningBoxEl(r.id, from.warning ?? null, p, line, from !== r)
-    return rowWarningEl(box, gap, isOverAnswers ? trunkEl(x, OPEN_TRUNK_TOP_PT, null, p.t, r.isSelected) : null)
+    return rowWarningEl(box, gap, isOverAnswers ? trunkEl(x, color, OPEN_TRUNK_TOP_PT, null) : null)
   }
   const hasControls = actions.length > 0 || from.field !== null
-  const body = bodyEls(from, r.isSelected, p, x, isInert, titleEnd, warn, hasControls)
+  const body = bodyEls(from, r.isSelected, p, x, isInert, titleEnd, warn, hasControls, color)
   const end: RowPart = from.field ? 'field' : actions.length > 0 ? 'buttons' : body.end
   const next = from.field ? 'field' : 'buttons'
   const warning =
@@ -342,13 +356,18 @@ function panelEl(
   const opening = controlsOpening(controlsKey, m?.field ?? null, p, isInert, under.length > 0)
   const firstControl = actions.length ? 'buttons' : 'field'
   const innerGap = (part: typeof next) => (under.length && part === firstControl ? 0 : gapOf(part))
+  const placeOf = (part: typeof next) => ({
+    above: innerGap(part),
+    trunkTop: under.length ? 0 : controlsTrunkTop,
+    color,
+  })
   const field = replyField(from, p)
   const fieldRadius = isOnCards(p) ? FILL_RADIUS : BOX_RADIUS
   const endGap = under.length === 0 ? LINE_LEADING_PT : undefined
   const actionsEndGap = from.field ? undefined : endGap
   const buttonLines = () =>
     isConnected
-      ? controlBranchEls(actions, innerGap('buttons'), actionsEndGap ?? 0, p, x, isInert, r.isSelected)
+      ? controlBranchEls(actions, { ...placeOf('buttons'), endGap: actionsEndGap ?? 0 }, p, x, isInert)
       : [
           buttonsEl(
             actions,
@@ -362,10 +381,9 @@ function panelEl(
           ),
         ]
   const fieldLines = (f: Field) => {
-    const above = innerGap('field')
     const el = fieldEl(f, p, partX('field', x), isInert, opening, r.id, fieldRadius)
 
-    return (isConnected ? fieldBranchEl(el, above, p, x, r.isSelected) : el.pt(above)).mb(endGap ?? 0)
+    return (isConnected ? fieldBranchEl(el, placeOf('field'), x) : el.pt(innerGap('field'))).mb(endGap ?? 0)
   }
   const controls = [...(actions.length > 0 ? buttonLines() : []), ...(field ? [fieldLines(field)] : [])]
   const parts = [
@@ -376,7 +394,7 @@ function panelEl(
           div()
             .relative()
             .pt(gapOf(firstControl))
-            .children(isConnected ? [trunkEl(x, 0, gapOf(firstControl), p.t, r.isSelected)] : [])
+            .children(isConnected ? [trunkEl(x, color, controlsTrunkTop, gapOf(firstControl) - controlsTrunkTop)] : [])
             .child(fitEl(controlsKey, p, v_flex().py(CONTROL_REACH_PT).children(controls)).my(-CONTROL_REACH_PT)),
         ]
       : controls),

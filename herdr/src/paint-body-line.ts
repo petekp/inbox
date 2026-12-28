@@ -5,7 +5,6 @@ import type { BodyLine } from './blocks'
 import { BUTTON_LABEL_X, bodyTextColor } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { partedTextEl, resultEl, styledTextEl, wordEls } from './paint-text'
-import { trunkEl } from './paint-tree'
 import { partX } from './row-columns'
 import type { RowColumns } from './row-columns'
 
@@ -13,12 +12,13 @@ type DrawnLine = Omit<BodyLine, 'part'> & {
   part: RowPart
   color?: Color | null
   isOneLine?: boolean
-  isOnTrunk?: boolean
+  /** The row's connector past the line, from `trunkEl`. */
+  trunk?: Element | null
 }
 
 /**
  * A line under a row's title, `above` under the part above it, in the column its part takes. `color` draws its text in
- * place of its tone's color, `isOneLine` cuts it to one line, and `isOnTrunk` draws the row's connector past it.
+ * place of its tone's color, `isOneLine` cuts it to one line, and `trunk` draws the row's connector past it.
  */
 export const bodyLineEl = (l: DrawnLine, above: number, p: Paint, x: RowColumns, isSelected: boolean): Element => {
   const { t } = p
@@ -39,5 +39,5 @@ export const bodyLineEl = (l: DrawnLine, above: number, p: Paint, x: RowColumns,
           ? resultEl(l.text, textColor, textX, t).pt(above)
           : partedTextEl(l.text, textColor, textX, t).pt(above)
 
-  return line.relative().children(l.isOnTrunk ? [trunkEl(x, 0, null, t, isSelected)] : [])
+  return line.relative().children(l.trunk ? [l.trunk] : [])
 }
