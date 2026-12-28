@@ -2577,6 +2577,8 @@ var ROW_COPY = {
   /** Added to a held row's closed line, so a collapsed held row says its draft waits. */
   draftKept: "Your draft is kept",
   clickField: "Click the field to type",
+  /** Says why keys do nothing once the open field went while the person typed in it. */
+  fieldLost: "Your reply field closed. Press esc to use the keys.",
   relevantFile: "Relevant file: ",
   allOptions: (count) => `All ${count} options`,
   undo: "Undo"
