@@ -33,6 +33,8 @@ export type LastAction = {
   result?: LocalResult
   /** Whether the press's message reached the agent. Missing on a press that sent nothing, and on one saved before the mod kept it, which reads as arrived. */
   delivery?: Delivery
+  /** A reply to a choice the agent made alone: the person looked at the Status after it went out, so the choice can leave the page. */
+  isResultSeen?: true
   /** Undo on a finding Fix handed off, which lists the row again while the agent works on it. */
   isKept?: true
   /** It repeated the latest action, so its button keeps reading "… again" while the press is out. */

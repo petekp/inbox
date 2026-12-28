@@ -1,6 +1,6 @@
 import type { Run } from '../../core/domain/gh'
 import { publishedDialog } from '../../core/remote/herdr-envelope'
-import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import type { PressOutcomes } from '../../core/remote/session-summary'
 import { SETTLED_MS } from '../../core/view/timing'
 import { sessionView } from '../../core/view/session-view'

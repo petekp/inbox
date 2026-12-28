@@ -1,0 +1,82 @@
+import type { LastAction, Session } from '../../types'
+import { isChoiceId } from '../domain/choices'
+import { isUnconfirmedSendRunning } from '../domain/last-actions'
+import type { FeedbackTone } from './feedback'
+import { UNDO_KEY } from './help'
+import { deliveryLabel, ROW_COPY } from './rows'
+import type { StatusKey } from './status-keys'
+import { pendingDeliveryAt } from './timing'
+
+/** The text field that Change this opens: its label, which is also its placeholder. */
+export const CHOICE_FIELD = { placeholder: 'What should it do instead?' } as const
+
+/**
+ * What follows a choice the agent made alone: Change this until the person replies to it, then their words and how far
+ * they got. A button is drawn with them while the reply is held, to cancel it, and once it can be sent again.
+ */
+export type ChoiceReply = { key: StatusKey | null; result: { text: string; tone: FeedbackTone } | null }
+
+const changeThis = (id: string): StatusKey => ({
+  press: { action: 'type-choice', id },
+  label: 'Change this',
+  hotkey: 'c',
+  kind: 'view',
+  emphasis: 'quiet',
+})
+
+/** Takes back the reply to choice `id` while its host holds it. */
+export const cancelReply = (id: string): StatusKey => ({
+  press: { action: 'undo', id },
+  label: ROW_COPY.cancel,
+  hotkey: UNDO_KEY,
+  kind: 'view',
+  emphasis: 'quiet',
+})
+
+const oneLine = (words: string) => words.replace(/\s+/g, ' ').trim()
+
+/** Whether a reply saved as `last` went out for sure. */
+export const isReplySent = (last: LastAction, now: number): boolean =>
+  last.delivery?.state !== 'failed' && pendingDeliveryAt(last, now) === null
+
+/**
+ * The choices the page keeps for the person's reply, whatever the agent writes meanwhile: those among `rows`, which
+ * hold an open field or a draft, and those whose reply waits, failed, or went out with no look at the Status since. One
+ * whose unsent reply the person took back stays until their next look too.
+ */
+export function repliedChoices(
+  lastActions: Readonly<Record<string, LastAction>>,
+  now: number,
+  rows: Iterable<string>,
+): Set<string> {
+  const replied = Object.entries(lastActions).flatMap(([id, last]) =>
+    isReplySent(last, now) && last.isResultSeen === true ? [] : [id],
+  )
+
+  return new Set([...rows, ...replied].filter(isChoiceId))
+}
+
+export function choiceReply(
+  id: string,
+  { lastActions, sent }: Pick<Session, 'lastActions' | 'sent'>,
+  now: number,
+): ChoiceReply {
+  const last: LastAction | undefined = lastActions[id]
+  const isTakenBack = last?.action === 'undo'
+  if (last === undefined || isTakenBack) return { key: changeThis(id), result: null }
+  const words = oneLine(last.reply ?? '')
+  if (last.delivery?.state === 'failed')
+    return { key: changeThis(id), result: { text: `Not sent: ${last.delivery.reason}`, tone: 'error' } }
+  const pending = pendingDeliveryAt(last, now)
+  const isUnconfirmed = pending === 'unconfirmed' && !isUnconfirmedSendRunning(last, sent)
+  if (isUnconfirmed)
+    return { key: changeThis(id), result: { text: deliveryLabel('unconfirmed', words), tone: 'muted' } }
+  if (pending === null) return { key: null, result: { text: `✓ Sent: ${words}`, tone: 'muted' } }
+
+  const canCancel = last.delivery?.state === 'held' && now < last.delivery.until
+
+  return {
+    key: canCancel ? cancelReply(id) : null,
+    result: { text: deliveryLabel(pending === 'queued' ? 'queued' : 'sending', words), tone: 'muted' },
+  }
+}

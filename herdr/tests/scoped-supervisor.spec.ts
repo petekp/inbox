@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { sessionSummaryOf } from '../../core/remote/summary'
 import { buildScopedView } from '../../core/view/scoped-view'
 import { sessionView } from '../../core/view/session-view'

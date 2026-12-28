@@ -187,6 +187,7 @@ export function pageButtonLines(
     isRecommended: false,
     isFollowUp: false,
     ...(k.emphasis === 'quiet' ? { isQuiet: true } : {}),
+    ...(k.isOut ? { isOut: true } : {}),
   }))
   const focus = isSelected ? pageFocus(target, d.ui) : -1
   const focused = focus < target.keys.length ? focus : -1

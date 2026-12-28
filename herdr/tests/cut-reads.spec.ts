@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, mock, setSystemTime, spyOn, test } from 
 import { closeItem } from '../../core/domain/ledger-close'
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
 import { openRowOf } from '../../core/view/ui-controller-selection'

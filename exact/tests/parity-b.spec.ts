@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { sessionKeyOf, type SessionSummary } from '../../core/domain/session-tree'
 import { pressFile } from '../../core/remote/herdr-press-file'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { sessionSummaryOf } from '../../core/remote/summary'
 import { remoteViewerReceipts, updateRemoteViewer } from '../../core/runtime/remote-viewers'
 import { WAITS_ON_YOU_MARK } from '../../core/view/help'

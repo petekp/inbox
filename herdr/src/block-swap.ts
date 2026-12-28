@@ -248,7 +248,12 @@ function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
   }
   if (b.kind === 'since' || from.kind === 'since') {
     if (b.kind !== 'since' || from.kind !== 'since') return from
-    return { ...b, title: held('name') ? from.title : b.title, changes: held('under') ? from.changes : b.changes }
+    return {
+      ...b,
+      title: held('name') ? from.title : b.title,
+      changes: held('under') ? from.changes : b.changes,
+      decided: held('under') ? from.decided : b.decided,
+    }
   }
   if (b.kind === 'heading' || from.kind === 'heading') {
     if (b.kind !== 'heading' || from.kind !== 'heading') return from

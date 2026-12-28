@@ -67,7 +67,7 @@ Part of [the look map](../looks.md#files).
 | `hooks/mod/inbox-model.ts` | Mod only. The model the mod's ledger and Status calls ask, and the report each call gives its record. |
 | `hooks/pane/pane-status-goal.tsx` | Mod only. The Status tab's goal: its heading, the goal or the line that says none is set, its buttons and its bar. |
 | `hooks/pane/pane-goal-bar.tsx` | Mod only. The bar under the goal. |
-| `hooks/pane/pane-status-goal-field.tsx` | Mod only. The goal's text field and its Cancel, whose button reads Set for a new goal, Save for an edit. |
+| `hooks/pane/pane-status-field.tsx` | Mod only. The Status page's text field over its Cancel and submit buttons, for the goal and for a reply to a choice. |
 | `hooks/pane/pane-status-block.tsx` | Mod only. A block of lines under the goal: its frame, selection and inset. |
 | `hooks/pane/pane-status-row.tsx` | Mod only. The Status list's rows, marks, connectors and fold lines. |
 | `hooks/pane/pane-text.tsx` | Mod only. The pane's formatted text: inline Markdown, and lines already wrapped into spans. |

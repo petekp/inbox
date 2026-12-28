@@ -26,7 +26,7 @@ import { goingEl, stillEl } from './paint-parts'
 import { boxFadeOf } from './paint-box-fade'
 import { kindFadeEl } from './paint-kind-fade'
 import { highlightOf } from './paint-highlight'
-import { sinceSurfaceEl } from './paint-since'
+import { sinceSurfaceEl } from './paint-frame'
 
 /** Springs later changes of an element's height, or takes them within a frame when `isAtOnce`. */
 const springHeight = <E extends Element>(el: E, isAtOnce: boolean): E =>

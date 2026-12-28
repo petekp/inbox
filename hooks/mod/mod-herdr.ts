@@ -1,4 +1,4 @@
-import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import type { Timer } from 'claude-code'
 import type { Dialog, Session, SessionStatus } from '../../types'
 import type { Run } from '../../core/domain/gh'

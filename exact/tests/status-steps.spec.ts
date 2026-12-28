@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test'
-import { REMOTE_ACTIONS, RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { REMOTE_ACTIONS, RESUMING_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { NO_HOLDS } from '../../core/view/timing'
-import type { Session } from '../../types'
+import type { LastAction, Session } from '../../types'
 import { missingTexts } from '../../tests/view-contract'
 import { contractSessions } from '../../tests/view-contract-sessions'
 import { openStepsFoldIds, stepsTexts } from '../../tests/view-contract-steps'
 import { NO_VIEW_PREFERENCES } from '../bridge/collapse-view'
-import { projectInbox } from '../bridge/inbox-projection'
+import { finalizeSessionSnapshot, projectInbox } from '../bridge/inbox-projection'
 import { changeFolds } from '../tools/fold-rules'
 import { startFixture } from './fixture-server'
 
@@ -57,7 +57,7 @@ const shownTexts = (s: Snapshot): string =>
       ? [
           ...s.statusSince.changes.map(c => `${c.name}${c.word}`),
           s.statusSince.decidedLabel,
-          ...s.statusSince.decided.flatMap(c => [c.text, c.why]),
+          ...s.statusSince.decided.flatMap(c => [c.text, c.why, c.label, c.note]),
         ]
       : []),
     ...s.statusRows.flatMap(r => [r.title, r.stall, r.detail, r.merged, r.was]),
@@ -105,6 +105,32 @@ test('Status offers Tell the agent to continue for a lost turn only when the hos
   expect(disabled).toBe(false)
   expect(taken.allowed.get(key)?.press).toEqual({ action: 'resume', id: 'session' })
   expect((await project(lostTurn(), [], REMOTE_ACTIONS)).snapshot.statusStop.key).toBe('')
+})
+
+test('a choice the agent made alone takes a reply only on a host that lists it, and says what became of the reply', async () => {
+  const s = sessionNamed('agent decided alone while the person was away')
+  const { snapshot, allowed } = await project(s)
+  const [choice] = snapshot.statusSince.decided
+  if (!choice) throw new Error('the snapshot has no choice')
+  expect(allowed.get(choice.key)?.press).toEqual({ action: 'type', id: choice.id, text: '' })
+  expect((await project(s, [], REMOTE_ACTIONS)).snapshot.statusSince.decided[0]).toMatchObject({ key: '', label: '' })
+
+  expect(choice.takeBackKey).toBe('')
+
+  const unsent: LastAction = {
+    kind: 'handoff',
+    action: 'type',
+    text: 'Reply',
+    reply: 'Keep it',
+    at: NOW,
+    delivery: { state: 'failed', reason: 'the chat is closed' },
+  }
+  const failed = await project({ ...s, lastActions: { [choice.id]: unsent } })
+  const takeBackKey = failed.snapshot.statusSince.decided.find(c => c.id === choice.id)?.takeBackKey ?? ''
+  expect(failed.allowed.get(takeBackKey)?.press).toEqual({ action: 'undo', id: choice.id })
+
+  const readOnly = finalizeSessionSnapshot(failed.snapshot, 'fixture', 'connected', true)
+  expect(readOnly.statusSince.decided[0]).toMatchObject({ key: '', takeBackKey: '', disabled: true })
 })
 
 test('Asks shows the stop its count is for, with Resume, when the agent closed in the middle of a turn', async () => {

@@ -334,6 +334,15 @@ export function drawOuts(blocks: Block[], outs: readonly Out[], lines: Record<st
       return { ...b, buttons: withOutButtons(b.buttons ?? [], outs), feedback }
     }
     if (b.kind === 'status' || b.kind === 'heading') return { ...b, buttons: withOutButtons(b.buttons, outs) }
+    if (b.kind === 'since')
+      return {
+        ...b,
+        decided: b.decided.map(c => ({
+          ...c,
+          buttons: byRow.get(c.id)?.action === 'type' ? [] : withOutButtons(c.buttons, outs),
+          feedback: lineOf(c.id) ?? c.feedback,
+        })),
+      }
 
     return b
   })

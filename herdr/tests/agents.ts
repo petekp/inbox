@@ -2,7 +2,7 @@ import { expect, setSystemTime } from 'bun:test'
 
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
-import { REMOTE_ACTIONS } from '../../core/remote/remote-commands'
+import { REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import { emptySession } from '../../core/view/session-files'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
 import { NOW, demoEnvelopeText } from './fixtures'
