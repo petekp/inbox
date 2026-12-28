@@ -1,0 +1,2 @@
+[test]
+preload = ["./tests/gpui-stand-in.ts"]
