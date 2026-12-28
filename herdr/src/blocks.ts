@@ -174,8 +174,8 @@ export type RowBlock = {
   opens?: SessionKey
   /** Whether `source` names no session, so a press on it is a press on the row. */
   isPlainSource?: true
-  /** The most lines its title takes while it is not open, where the page allows more than `COLLAPSED_TITLE_LINES`. */
-  titleLines?: number
+  /** Whether its title shows whole while the row is not open, where the page has the person decide without opening it. */
+  isTitleWhole?: true
   /**
    * The row's press status, with the press result it reads when it has one. `aged` is its
    * words and the time its age counts from, for a status that ends with its age, as a PR row's does.
@@ -307,6 +307,8 @@ export type StatusLine = {
 export type PrBlock = {
   kind: 'pr'
   id: string
+  /** Whether it starts where the text of the rows around it does, as among a goal's rows on All. */
+  isInTextColumn?: true
   number: string
   title: string
   /** Null while the PR reads ready from a view that is not fresh: `shownReadiness`. */

@@ -26,14 +26,11 @@ import { isAboutWork } from './steps-team'
 /** How many rows a goal shows before the rest go behind one line. */
 const GOAL_ROWS_MAX = 3
 
-/** The most lines a closed question or task takes on this page, where the person decides without opening it. */
-export const PROJECT_TITLE_LINES = 3
-
 /** The most lines the step under a closed row's title takes. */
 export const HELD_STEP_LINES = 2
 
 export const PROJECTS_COPY = {
-  more: (count: number) => `${count} more`,
+  more: (count: number) => `${count} more open`,
   left: (steps: readonly string[]) => `Left: ${steps.join(', ')}`,
   alsoLeft: (steps: readonly string[]) => `Also left: ${steps.join(', ')}`,
   holdsUp: (steps: readonly string[]) => `Holds up: ${steps.join(', ')}`,

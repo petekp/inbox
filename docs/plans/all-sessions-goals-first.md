@@ -10,12 +10,12 @@ From top to bottom, a project that needs the person has:
 
 1. Its name, with a › only when it has one session or coordinator to open.
 2. For each coordinator, and each session with no coordinator, the goal, with the goal bar at the end of the line. Pressing the goal opens a list in place, "Left:" with the steps left. When rows on the page already name some of them, it reads "Also left:" and names only the others, so no step shows twice. In a project with several goals, the session's name follows with a ›, which opens its page. A goal with nothing to list takes no press.
-3. The rows that wait on the person. A row that holds up a known step has "Holds up:" and the step under its title. Closed, a title takes up to three lines and the step's name up to two. A stopped turn names its session when the project has several.
+3. The rows that wait on the person. A row that holds up a known step has "Holds up:" and the step under its title. A title shows whole while its row is closed, since the person decides here without opening it. A question is 200 characters at most. The step's name takes up to two lines. A stopped turn names its session when the project has several.
 4. A line for each step under way that no row holds up.
 
-A block of rows shows at most three, then "2 more", which opens the rest in place. These rows show past that limit until the person comes to the page again: one they just settled, one with an open reply, one whose press failed or may be lost, and one that Undo brought back.
+A block of rows shows at most three, then "2 more open", which opens the rest in place. These rows show past that limit until the person comes to the page again: one they just settled, one with an open reply, one whose press failed or may be lost, and one that Undo brought back.
 
-A › at the right edge of a line opens a page. A › after a line's words opens a fold in place and turns down when open, as every fold in Herdr does.
+A › at the right edge of a line in the list opens a page. A › after a line's words opens a fold in place and turns down when open, as every fold in Herdr does.
 
 ## Data
 

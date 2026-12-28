@@ -44,5 +44,7 @@ export type WorkBlock = {
   /** The press that shows a project's sessions under it, in place of a page. */
   toggle: Button | null
   isUnfolded: boolean
+  /** Whether it only leads to a session's page, so it has no mark and does not read as a step. */
+  isLink: boolean
   isSelected: boolean
 }

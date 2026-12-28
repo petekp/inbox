@@ -42,7 +42,8 @@ import type { CountLeft } from './count-left'
 
 /**
  * A PR's title, with its number muted at the line's right end, then where it stands, and its buttons at the same edge.
- * In a narrow pane the number leads the status line instead, so the title keeps its width.
+ * In a narrow pane the number leads the status line instead, so the title keeps its width. Among a goal's rows it starts
+ * where their text does.
  */
 function prEl(b: PrBlock, p: Paint, isInert: boolean): Element {
   const { t } = p
@@ -63,7 +64,7 @@ function prEl(b: PrBlock, p: Paint, isInert: boolean): Element {
   const warning = warningBoxEl(b.id, b.warning, p, text => lineEl(text, colorOf(t, 'error'), 0).pt(CONTROL_GAP))
 
   return v_flex()
-    .pl(p.edge)
+    .pl(b.isInTextColumn ? p.edge + MARK_W : p.edge)
     .pr(p.edge)
     .child(sizeEl(prHeadId(b.id), p, title))
     .child(

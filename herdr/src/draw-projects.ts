@@ -1,7 +1,6 @@
 import { sessionDisplayName } from '../../core/domain/session-tree'
 import {
   PROJECTS_COPY,
-  PROJECT_TITLE_LINES,
   stepsLeftText,
   type Project,
   type ProjectGoal,
@@ -40,6 +39,7 @@ function workItem(work: Work): ProjectItem {
     opens: null,
     toggle: null,
     isUnfolded: false,
+    isLink: false,
     isSelected: false,
     ...work,
   }
@@ -54,12 +54,23 @@ function workItem(work: Work): ProjectItem {
 
 /** The session a goal belongs to, under that goal, which opens its page. The goal's line and rows already say the rest. */
 const goalSessionItem = (g: ProjectGoal): ProjectItem =>
-  workItem({ id: `session ${g.sessionKey}`, isWorking: g.isWorking, name: g.name, text: '', opens: g.sessionKey })
+  workItem({
+    id: `session ${g.sessionKey}`,
+    isLink: true,
+    isWorking: g.isWorking,
+    name: g.name,
+    text: '',
+    opens: g.sessionKey,
+  })
 
-/** A session with nothing for the person, which opens its page. */
-const sessionItem = (g: ProjectGoal, at: { depth: number; tree: TreeStroke[] } = { depth: 0, tree: [] }): ProjectItem =>
+/**
+ * A session with nothing for the person, which opens its page. Among a project's goals it is a link. `at` nests it under
+ * a project on one line.
+ */
+const sessionItem = (g: ProjectGoal, at?: { depth: number; tree: TreeStroke[] }): ProjectItem =>
   workItem({
     ...at,
+    isLink: at === undefined,
     id: `session ${g.sessionKey}`,
     isWorking: g.isWorking,
     name: g.name,
@@ -70,11 +81,11 @@ const sessionItem = (g: ProjectGoal, at: { depth: number; tree: TreeStroke[] } =
 
 function rowBlock(r: ProjectRow, g: ProjectGoal, o: PageRows): Block {
   const { under } = r
-  if (r.is === 'agent')
-    return { ...blockedAgentBlock(r.agent, g.sessionKey, under, o), titleLines: PROJECT_TITLE_LINES }
+  if (r.is === 'agent') return { ...blockedAgentBlock(r.agent, g.sessionKey, under, o), isTitleWhole: true }
   if (r.is === 'pr') {
     const isOwn = r.row.owningSessionKey === g.sessionKey
-    return prRowBlock(r.row, o, isOwn ? [] : [sessionDisplayName(r.row.owningSessionName)])
+    const unlisted = isOwn ? [] : [sessionDisplayName(r.row.owningSessionName)]
+    return { ...prRowBlock(r.row, o, unlisted), isInTextColumn: true }
   }
   const { row } = r
   if (row.settled) return scopedSettledBlock(row, row.settled, o, under === null ? {} : { source: under })
@@ -92,7 +103,7 @@ function rowBlock(r: ProjectRow, g: ProjectGoal, o: PageRows): Block {
     context: null,
   })
 
-  return { ...block, titleLines: PROJECT_TITLE_LINES }
+  return { ...block, isTitleWhole: true }
 }
 
 const rowItem = (r: ProjectRow, g: ProjectGoal): ProjectItem => ({

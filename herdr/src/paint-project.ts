@@ -125,8 +125,8 @@ export function goalEl(b: GoalBlock, p: Paint, isInert: boolean): Element {
 
 /**
  * A named line says its name, then what it does now, cut before the arrow. In a narrow pane what it does goes on a line
- * of its own when it does not fit beside the name. A step wraps. The › of a page sits at the line's end, and the chevron
- * of a fold after its words, as every fold's does.
+ * of its own when it does not fit beside the name. A line that only leads to a session's page has no mark. A step wraps.
+ * The › of a page sits at the line's end, and the chevron of a fold after its words, as every fold's does.
  */
 export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
   const { t } = p
@@ -135,6 +135,13 @@ export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
   const text = div()
     .text_color(b.name === null ? t.foreground : t.muted)
     .child(b.text)
+  const nameEl = (name: string) =>
+    div()
+      .min_w(0)
+      .truncate()
+      .when(b.isLink, e => e.text_color(supportingOf(t)))
+      .when(!b.isLink, e => e.font_medium())
+      .child(name)
   const words =
     b.name === null
       ? partEl('under', text.whitespace_normal()).flex_1().min_w(0)
@@ -148,7 +155,7 @@ export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
             h_flex()
               .min_w(0)
               .max_w_full()
-              .child(partEl('name', div().min_w(0).truncate().font_medium().child(b.name)))
+              .child(partEl('name', nameEl(b.name)))
               .child(
                 partEl(
                   'owner',
@@ -175,7 +182,7 @@ export function workEl(b: WorkBlock, p: Paint, isInert: boolean): Element {
     .pl(p.edge)
     .py(padOf(b))
     .items_start()
-    .child(partEl('mark', dotEl(b.isWorking, t)))
+    .child(partEl('mark', b.isLink ? div().flex_none().w(MARK_W) : dotEl(b.isWorking, t)))
     .child(words)
     .when(opens !== null, e => e.child(pageArrowEl(faintOf(t)).ml(INSET)))
   const press = (cx: Parameters<Paint['open']>[1], isAll: boolean) => {

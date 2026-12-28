@@ -6,8 +6,8 @@ import type { Block, RowBlock } from './blocks'
 import type { FormSwap } from './form-swap'
 import type { Sizes } from './heights'
 
-/** The most lines a row's title takes while it is not open: its own `titleLines`, else `COLLAPSED_TITLE_LINES`. */
-const linesOf = (r: RowBlock): number => r.titleLines ?? COLLAPSED_TITLE_LINES
+/** The most lines a row's title takes while it is not open. */
+const linesOf = (r: RowBlock): number => (r.isTitleWhole ? Infinity : COLLAPSED_TITLE_LINES)
 
 /** The height of the most lines a title takes while its row is not open. */
 export const clippedHeightOf = (r: RowBlock): number => linesOf(r) * LINE_PT
@@ -112,7 +112,7 @@ function cutTitle(r: RowBlock, sizes: Sizes): ShortTitle {
     return {
       text: wrappedTitleOf(r, sizes),
       isOneLine: false,
-      isClipped: true,
+      isClipped: r.isTitleWhole !== true,
       height: whole === undefined ? undefined : clippedHeightOf(r),
     }
   const heightOf = (cut: string) => sizes.get(cutId(r.id, cut)) ?? Infinity
