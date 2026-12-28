@@ -74,10 +74,8 @@ export function wrapResult(text: string, width: number): string[] {
   return wrapText(text.slice(lead), width - lead).map((l, n) => (n === 0 ? text.slice(0, lead) : ' '.repeat(lead)) + l)
 }
 
-/**
- * A text field's lines at column `at`: `text` wrapped to `width` with the cursor after it, which the field has only
- * at the end. Past `REPLY_FIELD_LINES` it shows the last of them, where the typing is.
- */
+// A text field's lines at column `at`: `text` wrapped to `width` with the cursor after it, which the field has only
+// at the end. Past `REPLY_FIELD_LINES` it shows the last of them, where the typing is.
 /** The widest a text field wraps, in columns: about 80 characters, as `TEXT_FIELD_MAX_WIDTH_PT` gives the other looks. */
 const FIELD_MAX_COLUMNS = 80
 

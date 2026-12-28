@@ -121,7 +121,10 @@ async function wakeUi(m: UiLoopCalls) {
   const isFrameDrawing = paneState.drawsTerminal && !paneState.isTerminalFrameLanded
   if (!isRead && isFrameDrawing) return
   await m.sendUi([isRead ? 'read' : { type: 'tick' }])
-  if (isRead) return redraw(m)
+  if (isRead) {
+    await redraw(m)
+    return
+  }
   if (!paneState.drawsTerminal) return
   paneState.isTerminalFrameLanded = false
   await m.atoms.runningFrame.update(n => n + 1)

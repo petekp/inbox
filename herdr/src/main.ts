@@ -164,7 +164,7 @@ export default class Inbox extends View implements PagePane {
     return this.pages.followed
   }
 
-  init(_props: unknown, initCx: Context): void {
+  override init(_props: unknown, initCx: Context): void {
     const cx = this.steps.contextOf(initCx)
     this.focus = cx.focus_handle()
     this.scroll = new ListScroll(
@@ -395,7 +395,7 @@ export default class Inbox extends View implements PagePane {
     await this.look.check(isShown, page, Date.now(), this.scroll?.statusY(page.homeKey))
   }
 
-  async close(): Promise<void> {
+  override async close(): Promise<void> {
     this.width.close()
     this.steps.close()
     await Promise.all([this.scopes.typed?.close(), this.checkLook(true)])

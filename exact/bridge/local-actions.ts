@@ -7,7 +7,7 @@ import { currentView } from './view'
 import { selectedBinding } from './catalog'
 import { bridgeLocalProvider } from './local-sessions'
 import { isScopeId } from '../view-limits'
-import { resolveScopedAction } from './scoped-view'
+import { resolveScopedAction } from './scoped-actions'
 import type { Effect } from '../../core/view/press-reducer'
 import type { Result } from '../app.contract'
 

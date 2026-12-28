@@ -211,6 +211,7 @@ export function makeSessionHost(
     background.track(
       delegatesInHerdr(s.ledger.overview, deps.exec).then(states => {
         if (states) return updateState(dir, id, x => statusChanged(x, o => delegatesSettled(o, states, now())), now)
+        return undefined
       }),
     )
   }

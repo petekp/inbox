@@ -7,7 +7,7 @@ type RowProps = { draw: () => Element }
 export class RowView extends View {
   private draw: RowProps['draw'] | null = null
 
-  init(props: unknown): void {
+  override init(props: unknown): void {
     this.draw = (props as RowProps).draw
   }
 
