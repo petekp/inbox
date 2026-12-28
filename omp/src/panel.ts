@@ -109,8 +109,8 @@ type PanelLocal = {
   /** A folded PR row the person opened with Enter. Moving the cursor off it folds it again. */
   opened: string | null
   /**
-   * The row whose open field a read closed under the person. The keys a field takes then do nothing until they press
-   * Escape or a key that moves.
+   * The row whose open field a read closed under the person. Keys then do nothing until they press Escape, or move with
+   * an up or down arrow or Tab.
    */
   lostField: string | null
   /** How many lines of the Status page are scrolled above the panel. Drawing clamps it to the page's end. */

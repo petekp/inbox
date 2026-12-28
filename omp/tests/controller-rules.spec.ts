@@ -176,6 +176,8 @@ test('words typed on after another app’s answer closes the open field reach no
   expect(page()).not.toContain('half')
   expect(page()).toContain(ROW_COPY.fieldLost)
   type(' but ok, 3 of them')
+  panel.handleInput('alt+backspace')
+  type('a')
   panel.handleInput('enter')
   await flush()
   expect(pressed).toEqual([])

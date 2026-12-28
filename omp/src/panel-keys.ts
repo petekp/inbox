@@ -66,7 +66,7 @@ export function withShared(before: PanelUi, shared: UiState): PanelUi {
     resuming: before.resuming,
     resumeFailure: before.resumeFailure,
     opened: before.opened === cursor && !isTabChanged ? before.opened : null,
-    lostField: shared.typing === null && !isTabChanged ? before.lostField : null,
+    lostField: shared.typing === null ? before.lostField : null,
     pageTop: isTabChanged ? 0 : before.pageTop,
     pageReveal: isTabChanged ? (isRowTab(shared.tab) ? null : true) : before.pageReveal,
   }
@@ -171,11 +171,13 @@ function typingKey(ui: PanelUi, line: Line | undefined, id: string, key: string,
   return {}
 }
 
-/** A key while the field the person typed in is lost: Escape and keys that type nothing give the panel its keys back. */
-function lostFieldKey(key: string, text: string | undefined, plan: () => KeyPlan): KeyPlan {
+/** The keys that move to another row or tab and that nobody presses to edit a reply. */
+const LEAVING_KEYS = ['up', 'down', 'tab', 'shift+tab']
+
+/** A key while the field the person typed in is lost: only Escape and the leaving keys give the panel its keys back. */
+function lostFieldKey(key: string, plan: () => KeyPlan): KeyPlan {
   if (key === 'escape') return { patch: { lostField: null } }
-  const isFieldKey = text !== undefined || key === 'enter' || key === 'backspace' || NEW_LINE_KEYS.includes(key)
-  if (isFieldKey) return {}
+  if (!LEAVING_KEYS.includes(key)) return {}
   const next = plan()
 
   return { ...next, patch: { ...next.patch, lostField: null } }
@@ -272,7 +274,7 @@ export function handleKey(screen: PanelScreen, ui: PanelUi, key: string, now: nu
     ui.typing !== null
       ? typingKey(ui, typingLine, ui.typing, key, text)
       : ui.lostField !== null
-        ? lostFieldKey(key, text, planned)
+        ? lostFieldKey(key, planned)
         : planned()
   const events = plan.events && plan.events.length > 0 ? plan.events : [{ type: 'list-input' } as UiEvent]
   const result = applyEvents(screen, ui, events, now)
