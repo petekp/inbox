@@ -1,5 +1,5 @@
 import type { Absence, Decision, Milestone, Session, SessionStatus, Subject } from '../../types'
-import { choiceId, shownChoices } from '../domain/choices'
+import { choiceId, keptChoices } from '../domain/choices'
 import { idNumber } from '../domain/ledger-close'
 import { stepChanges } from '../domain/step-changes'
 import type { StepChanges } from '../domain/step-changes'
@@ -83,7 +83,7 @@ const choicesOf = (decided: readonly Decision[], now: number, replies: NoteRepli
 
 /** The choices the note can show, which of them the person has not seen, and which it keeps for their reply. */
 function noteChoices(o: SessionStatus, { choices }: NoteReplies) {
-  const shown = shownChoices(o.decided ?? [], choices)
+  const shown = keptChoices(o.decided ?? [], choices)
   const seenAt = o.decidedSeenAt ?? -Infinity
 
   return {

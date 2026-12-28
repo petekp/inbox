@@ -9,6 +9,7 @@ import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import type { SendOutcome } from '../core/runtime/session-presses'
 import { noteShown } from '../core/runtime/session-presence'
 import { pruned } from '../core/runtime/session-presses'
+import { isPrPress } from '../core/view/pr-press'
 import { lastActionKey, sessionView, type SessionView } from '../core/view/session-view'
 import { stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
 import { isNoteOpen, type NoteChoice } from '../core/view/steps-note'
@@ -18,12 +19,13 @@ import type { UiState } from '../core/view/ui-controller-types'
 import type { Session } from '../types'
 import { fakeHost } from './session-fake-host'
 import { test } from './test-with-timeout'
-import { openOn, send, viewOf } from './ui-controller-helpers'
+import { kinds, openOn, read, send, viewOf } from './ui-controller-helpers'
 import { contractSessions } from './view-contract-sessions'
 
 const NOW = 1_000_000
 
 const ACCEPTED: SendOutcome = { state: 'accepted', queuedId: null, isInTurn: true }
+const REJECTED: SendOutcome = { state: 'rejected', reason: 'the chat is closed' }
 
 async function away(answer: SendOutcome = ACCEPTED, change: (s: Session) => Session = s => s) {
   const found = contractSessions(NOW, 'Claude').find(s => s.name.startsWith('agent decided alone'))
@@ -196,16 +198,69 @@ test('words typed on a choice stay on the page once the choice counts as seen', 
   expect(textsOf(await view(holding(id)))).toEqual([`${choice.what}.`])
 })
 
-test('a choice a later one turns around keeps its place while the person replies to it, and the page never shows both', async () => {
+test('a choice that turns around one the person is replying to shows beside it', async () => {
   const { host, choice, id, view, settle, look, decide } = await away(ACCEPTED, withNoAbsence)
   await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
   await decide('DECIDED: Glances stay out of photos')
-  expect(textsOf(await view())).toContain(`${choice.what}.`)
-  expect(textsOf(await view())).not.toContain('Glances stay out of photos.')
+  const sending = await view()
+  expect(textsOf(sending)).toEqual(expect.arrayContaining(['Glances stay out of photos.', `${choice.what}.`]))
+  expect(sending.steps.note?.decided.find(c => c.id === id)?.reply.result?.text).toBe('Sending: Keep the photos')
 
   await settle()
   await look()
-  expect(textsOf(await view())).toEqual(['Glances stay out of photos.'])
+  expect(textsOf(await view())).toEqual([])
+})
+
+test('a choice kept for an unsent reply, and turned around since, lets newer choices leave once the person has seen them', async () => {
+  const { host, clock, choice, id, view, settle, look, decide } = await away(REJECTED, withNoAbsence)
+  await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
+  await settle()
+  await decide('DECIDED: Glances stay out of photos')
+  clock.now += 1
+  await decide('DECIDED: The colour is blue')
+  expect(textsOf(await view())).toContain('The colour is blue.')
+
+  await look()
+  expect(textsOf(await view())).toEqual([`${choice.what}.`])
+})
+
+test('emptying the field takes back a reply that failed, and the choice leaves after the next look', async () => {
+  const { host, clock, id, view, reply, settle, look } = await away(REJECTED, withNoAbsence)
+  await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
+  await settle()
+  await look()
+  expect((await reply())?.result?.tone).toBe('error')
+
+  const s = await host.read()
+  const typing = send(openOn(s, clock.now, 'overview').ui, s, { type: 'open-field', id }, clock.now).ui
+  const edited = send(typing, s, { type: 'edit-draft', id, text: 'K' }, clock.now)
+  expect(kinds(edited.commands)).not.toContain('press')
+
+  const emptied = send(edited.ui, s, { type: 'edit-draft', id, text: '' }, clock.now)
+  const sent = emptied.commands.find(c => c.kind === 'press')
+  if (sent === undefined || isPrPress(sent.press)) throw new Error('emptying the field pressed nothing on the choice')
+  expect(emptied.ui.typing).toBe(id)
+  await press(host, sent.press, false, NO_HOLDS)
+  expect(await reply()).toMatchObject({ key: { label: 'Change this' }, result: null })
+
+  await look()
+  expect(textsOf(await view())).toEqual([])
+})
+
+test('a choice that left keeps the selection beside it for that visit, and none on the next', async () => {
+  const { host, clock, id, look } = await away(ACCEPTED, withNoAbsence)
+  const s = await host.read()
+  const { ui: opened } = openOn(s, clock.now, 'overview')
+  const selected = send(opened, s, { type: 'select', tab: 'overview', id, by: 'key' }, clock.now).ui
+  await look()
+  const seen = await host.read()
+  const during = read(selected, seen, clock.now).ui
+  expect(during.statusSelection).toBe(id)
+
+  const closed = send(selected, s, { type: 'closed' }, clock.now).ui
+  expect(closed.statusSelection).toBe(id)
+  const reopened = send(closed, s, { type: 'opened' }, clock.now).ui
+  expect(read(reopened, seen, clock.now).ui.statusSelection).toBeNull()
 })
 
 test('newer choices never push out one whose field is open', async () => {
@@ -262,7 +317,7 @@ test('a question about a choice goes out as a question', async () => {
 })
 
 test('a reply that could not be sent says why and can be sent again', async () => {
-  const { host, id, reply, settle } = await away({ state: 'rejected', reason: 'the chat is closed' })
+  const { host, id, reply, settle } = await away(REJECTED)
   await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
   await settle()
   expect(await reply()).toMatchObject({

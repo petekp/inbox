@@ -122,6 +122,7 @@ shape SinceChoice
   text: string
   why: string
   key: string
+  takeBackKey: string
   label: string
   command: string
   disabled: bool
@@ -372,7 +373,7 @@ fn sessionLabel(s: SessionEntry): string = (s.state == "active" or s.state == "w
 
 
 
-fn containsAction(inbox: Inbox, row: string, key: string): bool = (row == "session" and inbox.banners.map(b => b.key).concat([inbox.statusStop.key]).includes(key)) or (row == "goal" and inbox.statusActions.map(a => a.key).includes(key)) or inbox.asks.concat(inbox.findings).filter(r => r.id == row).map(r => r.actions.concat(r.shownActions).map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.row == row).map(c => c.key).includes(key)).includes(true) or inbox.statusRows.map(r => r.actions.filter(a => a.target == row).map(a => a.key).includes(key)).includes(true) or inbox.statusSince.decided.filter(c => c.id == row).map(c => c.key).includes(key)
+fn containsAction(inbox: Inbox, row: string, key: string): bool = (row == "session" and inbox.banners.map(b => b.key).concat([inbox.statusStop.key]).includes(key)) or (row == "goal" and inbox.statusActions.map(a => a.key).includes(key)) or inbox.asks.concat(inbox.findings).filter(r => r.id == row).map(r => r.actions.concat(r.shownActions).map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.row == row).map(c => c.key).includes(key)).includes(true) or inbox.statusRows.map(r => r.actions.filter(a => a.target == row).map(a => a.key).includes(key)).includes(true) or inbox.statusSince.decided.filter(c => c.id == row and (c.key == key or c.takeBackKey == key)).length > 0
 
 fn matchingSessions(entries: SessionEntry[], selected: string, drafts: string[], query: string): SessionEntry[] = entries.filter(s => (s.state != "ended" or s.id == selected or drafts.includes(s.id)) and `${s.name} ${s.project} ${s.host}`.toLowerCase().includes(query.toLowerCase()))
 
@@ -609,6 +610,7 @@ fn hasOpenRow(inbox: Inbox, id: string): bool = inbox.asks.concat(inbox.findings
 // A choice the agent made alone is open until its host takes the person's reply, and settled from then on.
 fn isOpenChoice(inbox: Inbox, id: string): bool = inbox.statusSince.decided.filter(c => c.id == id and c.command == "reply").length > 0
 fn settledChoices(inbox: Inbox): SinceChoice[] = inbox.statusSince.decided.filter(c => c.command != "reply" and c.note != "")
+fn takeBackKeyOf(inbox: Inbox, id: string): string = match first(inbox.statusSince.decided.filter(c => c.id == id)) { case some(c) => c.takeBackKey, case none => "" }
 fn choiceTitle(inbox: Inbox, id: string): string = match first(inbox.statusSince.decided.filter(c => c.id == id)) { case some(c) => c.text, case none => "" }
 fn settledFeedback(inbox: Inbox): SettledRow[] = inbox.asks.concat(inbox.findings).filter(r => r.state == "settled").map(r => SettledRow(id=r.id, feedback=r.feedback)).concat(settledChoices(inbox).map(c => SettledRow(id=c.id, feedback=c.note)))
 fn settledRows(inbox: Inbox): string[] = inbox.asks.concat(inbox.findings).filter(r => r.state == "settled").map(r => r.id).concat(settledChoices(inbox).map(c => c.id))
@@ -656,7 +658,7 @@ shape KeyMap
   collapse: string
   pressGuardMs: number
 
-fn isUndoAction(inbox: Inbox, key: string): bool = inbox.asks.concat(inbox.findings).map(r => r.allActions.concat(r.shownActions).filter(a => a.command == "undo").map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.command == "undo").map(c => c.key).includes(key)).includes(true) or inbox.statusSince.decided.filter(c => c.command == "undo" and c.key == key).length > 0
+fn isUndoAction(inbox: Inbox, key: string): bool = inbox.asks.concat(inbox.findings).map(r => r.allActions.concat(r.shownActions).filter(a => a.command == "undo").map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.command == "undo").map(c => c.key).includes(key)).includes(true) or inbox.statusSince.decided.filter(c => (c.command == "undo" and c.key == key) or c.takeBackKey == key).length > 0
 
 
 shape FoldPlan

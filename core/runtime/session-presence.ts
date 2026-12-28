@@ -1,14 +1,14 @@
 import { AWAY_MS, lastHereOf, stepsAt } from '../domain/presence'
 import { LOOK_MIN_MS } from '../domain/status-children'
-import { isChoiceId, shownChoices, standingChoices } from '../domain/choices'
-import { isReplySent, repliedChoices } from '../view/choice-reply'
+import { isChoiceId } from '../domain/choices'
+import { isReplySent } from '../view/choice-reply'
 import { SETTLED_MS } from '../view/timing'
 import type { ActiveTurn, LastAction, Ledger, Session } from '../../types'
 
 /** How often a running turn saves that it is still active. */
 const TURN_SEEN_MS = 60_000
 
-type Watched = { ledger: Ledger } & Pick<Session, 'presence' | 'lastActions' | 'heldRows' | 'typed'>
+type Watched = { ledger: Ledger } & Pick<Session, 'presence' | 'lastActions'>
 
 /**
  * The person sent a message they typed, or pressed something, at `at`. The first one after `AWAY_MS` or longer starts a
@@ -25,15 +25,12 @@ export function personHere<S extends Watched>(s: S, at: number): S {
 
 /**
  * `s` with each choice the agent made alone counted as seen when it was made by `madeBy` and showed for `LOOK_MIN_MS`
- * before `endedAt`. One the page hides behind a choice kept for the person's reply has not shown yet.
+ * before `endedAt`.
  */
 function choicesShown<S extends Watched>(s: S, endedAt: number, madeBy: number): S {
   const o = s.ledger.overview
   const decided = o?.decided ?? []
-  const heldRows = [...s.heldRows, ...Object.keys(s.typed?.drafts ?? {})]
-  const shown = shownChoices(decided, repliedChoices(s.lastActions, endedAt, heldRows))
-  const hiddenAt = standingChoices(decided).flatMap(d => (shown.includes(d) ? [] : [d.at]))
-  const seenUpTo = Math.min(endedAt - LOOK_MIN_MS, madeBy, ...hiddenAt.map(at => at - 1))
+  const seenUpTo = Math.min(endedAt - LOOK_MIN_MS, madeBy)
   const seenBefore = o?.decidedSeenAt ?? -Infinity
   const isAnyNew = decided.some(d => d.at > seenBefore && d.at <= seenUpTo)
   if (o === null || !isAnyNew) return s

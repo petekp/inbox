@@ -1,4 +1,4 @@
-use isUndoAction, terminalReceipt, hasOpenRow, isOpenChoice, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf from "./model.contract"
+use isUndoAction, terminalReceipt, hasOpenRow, isOpenChoice, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf, takeBackKeyOf from "./model.contract"
 use showsGoalBar from "./motion.contract"
 
 members App
@@ -177,6 +177,12 @@ members App
     let nextDrafts = drafts.map(d => d.id == replyId ? Draft(d, text=v, revision=d.revision + 1) : d)
     drafts = nextDrafts
     send stored = saveDrafts(nextDrafts)
+    if v.trim() == ""
+      takeBackUnsent(activeDraft.row)
+  action takeBackUnsent(row: string)
+    let key = takeBackKeyOf(inbox, row)
+    if key != "" and matchingInbox and not pending(sent)
+      choose(key, false, row, "")
   action sendReply
     foldError = ""
     heldReply = ""
@@ -205,6 +211,8 @@ members App
       send sent = press(selectedSession, liveReplyKey, draft, activeDraft.row, replyId, previous, false, activeDraft.revision)
   action cancelReply
     heldReply = ""
+    if draft.trim() == ""
+      takeBackUnsent(activeDraft.row)
     replyId = ""
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
     navigationRevision = navigationRevision + 1
@@ -223,6 +231,7 @@ members App
       if submittedDraft == replyId
         submittedDraft = ""
         submittedText = ""
+    takeBackUnsent(activeDraft.row)
     replyId = ""
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
     navigationRevision = navigationRevision + 1

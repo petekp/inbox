@@ -74,12 +74,12 @@ async function waitingHost(refreshed: Partial<PrView> = {}, start = waitingPr())
   return { ...t, clock, saved, line, reply, pressOn, ask: () => pressOn(ASK) }
 }
 
-type Reviewer = { __typename: string; login?: string; slug?: string } | null
+type Reviewer = { __typename: string; login?: string } | null
 
 const SAM = { __typename: 'User', login: 'sam' }
 const LEE = { __typename: 'User', login: 'lee' }
 const BOT = { __typename: 'Bot' }
-const CORE = { __typename: 'Team', slug: 'core' }
+const TEAM = { __typename: 'Team' }
 
 function requestedAtOf(open: Reviewer[], asked: [Reviewer, day: number][]): number | undefined {
   const node: PrNode = {
@@ -110,9 +110,9 @@ test('a read PR keeps when its newest open review request was made', () => {
   ).toBe(NOW + 3 * DAY)
   expect(
     requestedAtOf(
-      [SAM, CORE],
+      [SAM, TEAM],
       [
-        [CORE, 2],
+        [TEAM, 2],
         [SAM, 1],
       ],
     ),

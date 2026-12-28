@@ -94,7 +94,7 @@ export type LookScreen = {
   pressNote: { text: string; isError: boolean } | null
   /** The session's host stopped reading its presses, which every tab says at its top, or null. */
   pressReading: PressReadingScreen | null
-  /** The session as its host published it, which a coordinator's Status is built from again. */
+  /** The session with the presses the look draws applied, which a coordinator's Status is built from again. */
   session: Session
   /** What the sessions it runs add to each tab, or null for a session that runs none. */
   under: CoordinatorRows | null

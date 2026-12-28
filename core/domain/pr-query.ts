@@ -27,7 +27,7 @@ const PR_FIELDS = `fragment PrFields on PullRequest {
     createdAt requestedReviewer { ...ReviewerFields }
   } } }
 }
-fragment ReviewerFields on RequestedReviewer { __typename ... on User { login } ... on Team { slug } }`
+fragment ReviewerFields on RequestedReviewer { __typename ... on User { login } }`
 
 /** The alias of a repo and of a PR in the query, by their places in `refs`. */
 const repoAlias = (n: number) => `r${n}`
@@ -84,8 +84,11 @@ type ThreadNode = {
   last: { nodes: CommentNode[] }
 }
 
-/** Someone asked to review a PR. GitHub answers null for a team the viewer cannot see. */
-type Reviewer = { __typename?: string; login?: string; slug?: string } | null
+/**
+ * Someone asked to review a PR. GitHub answers null for a team the viewer cannot see. A team's name is left out of the
+ * query, since GitHub refuses the whole query when the sign-in has no `read:org` scope.
+ */
+type Reviewer = { __typename?: string; login?: string } | null
 
 type ReviewRequest = { requestedReviewer?: Reviewer; createdAt?: string } | null
 
@@ -223,9 +226,8 @@ function threadsOf(node: PrNode, viewer: string | undefined): PrThread[] {
     })
 }
 
-/** What tells reviewers apart. A reviewer GitHub hides counts as a team. */
-const reviewerKey = (r: Reviewer | undefined): string =>
-  `${r?.__typename ?? 'Team'} ${r?.login ?? r?.slug ?? ''}`.toLowerCase()
+/** What tells reviewers apart. Teams share one key, as does a reviewer GitHub hides. */
+const reviewerKey = (r: Reviewer | undefined): string => `${r?.__typename ?? 'Team'} ${r?.login ?? ''}`.toLowerCase()
 
 /**
  * When the newest review request still open on the PR was made. Undefined when none is open, only bots are asked, the
