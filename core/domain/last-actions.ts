@@ -86,6 +86,13 @@ export function answersInFlight(
   return new Set([...unsent, ...closed.filter(isSending).map(c => c.id)])
 }
 
+/** When the person last asked again for a review on a PR row whose last press is `last`, or null. A failed send asked nobody. */
+export function reviewAskedAt(last: LastAction | undefined): number | null {
+  const isAsk = last?.action === 'pr-ask-review' && last.kind !== 'local' && last.delivery?.state !== 'failed'
+
+  return isAsk ? last.at : (last?.reviewAskedAt ?? null)
+}
+
 export function isFoldingPress(id: string, last: Pick<LastAction, 'kind' | 'action'> | undefined): boolean {
   return !id.startsWith('pr:') && last?.kind === 'handoff' && last.action !== 'address'
 }

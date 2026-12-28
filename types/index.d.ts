@@ -398,6 +398,8 @@ export type LastAction = {
   turnsStarted?: number
   /** When the turn that followed a hand-off press ended, answered or not. A PR's hand-off button reads "… again" only once a fetch has read the PR after it. */
   repliedAt?: number
+  /** When the person last asked again for a review of this row's PR, kept on a later press of the row. */
+  reviewAskedAt?: number
   /** The latest Local press's outcome: its opens and copies, pending until each has run. Talk, Hand-off and Mark presses clear it. */
   result?: LocalResult
   /** Whether the press's message reached the agent. Missing on a press that sent nothing, and on one saved before the mod kept it, which reads as arrived. */
@@ -595,6 +597,12 @@ export type PrView = {
    * on a GitHub PR, and when nothing else stops the merge.
    */
   mergeBlocker?: { text: string; isOnPerson: boolean }
+  /**
+   * When the newest review request still open on the PR was made. Absent when none is open, only bots are asked, the
+   * person running gh is asked, or GitHub gave no time, on a GitLab merge request, and on a view saved before the inbox
+   * kept it.
+   */
+  reviewRequestedAt?: number
 }
 
 /** Where a PR stands, as its block's status line names it. `core/domain/prs.ts:readiness` reads it. */

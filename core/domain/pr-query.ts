@@ -6,8 +6,8 @@ import { parseRef } from './pr-refs'
 export const PRS_PER_QUERY = 50
 
 /**
- * What one PR's node carries: its view fields, who wrote it, its newest commit's date and check rollup, and its
- * review threads, each with its first and latest comment.
+ * What one PR's node carries: its view fields, who wrote it, its newest commit's date and check rollup, its
+ * review threads, each with its first and latest comment, and who is asked to review it, with when each was asked.
  */
 const PR_FIELDS = `fragment PrFields on PullRequest {
   number title url isDraft state baseRefName mergeable reviewDecision headRefOid
@@ -22,7 +22,12 @@ const PR_FIELDS = `fragment PrFields on PullRequest {
     comments(first: 1) { totalCount nodes { author { login } body url createdAt } }
     last: comments(last: 1) { nodes { author { login } body url createdAt } }
   } }
-}`
+  reviewRequests(first: 20) { nodes { requestedReviewer { ...ReviewerFields } } }
+  timelineItems(last: 20, itemTypes: [REVIEW_REQUESTED_EVENT]) { nodes { ... on ReviewRequestedEvent {
+    createdAt requestedReviewer { ...ReviewerFields }
+  } } }
+}
+fragment ReviewerFields on RequestedReviewer { __typename ... on User { login } ... on Team { slug } }`
 
 /** The alias of a repo and of a PR in the query, by their places in `refs`. */
 const repoAlias = (n: number) => `r${n}`
@@ -79,6 +84,11 @@ type ThreadNode = {
   last: { nodes: CommentNode[] }
 }
 
+/** Someone asked to review a PR. GitHub answers null for a team the viewer cannot see. */
+type Reviewer = { __typename?: string; login?: string; slug?: string } | null
+
+type ReviewRequest = { requestedReviewer?: Reviewer; createdAt?: string } | null
+
 /** A PR's node in the query's answer. */
 export type PrNode = {
   number: number
@@ -97,6 +107,10 @@ export type PrNode = {
     }[]
   }
   reviewThreads?: { nodes?: ThreadNode[] } | null
+  /** The review requests still open. GitHub drops a reviewer's request once they send any review. */
+  reviewRequests?: { nodes?: ReviewRequest[] | null } | null
+  /** The times someone was asked for a review, oldest first. */
+  timelineItems?: { nodes?: ReviewRequest[] | null } | null
 }
 
 type GraphQlError = { type?: string; message?: string; path?: (string | number)[] }
@@ -209,6 +223,28 @@ function threadsOf(node: PrNode, viewer: string | undefined): PrThread[] {
     })
 }
 
+/** What tells reviewers apart. A reviewer GitHub hides counts as a team. */
+const reviewerKey = (r: Reviewer | undefined): string =>
+  `${r?.__typename ?? 'Team'} ${r?.login ?? r?.slug ?? ''}`.toLowerCase()
+
+/**
+ * When the newest review request still open on the PR was made. Undefined when none is open, only bots are asked, the
+ * viewer is one of those asked, or no event tells the time.
+ */
+function reviewRequestedAt(node: PrNode, viewer: string | undefined): number | undefined {
+  const open = (node.reviewRequests?.nodes ?? []).flatMap(r => (r ? [r.requestedReviewer] : []))
+  const isViewerAsked =
+    viewer !== undefined && open.some(r => r?.__typename === 'User' && r.login?.toLowerCase() === viewer.toLowerCase())
+  if (isViewerAsked) return undefined
+  const asked = new Set(open.filter(r => r?.__typename !== 'Bot').map(reviewerKey))
+  const times = (node.timelineItems?.nodes ?? []).flatMap(e => {
+    const at = e && asked.has(reviewerKey(e.requestedReviewer)) ? msOf(e.createdAt) : undefined
+    return at === undefined ? [] : [at]
+  })
+
+  return times.length === 0 ? undefined : Math.max(...times)
+}
+
 /** A read PR's view, before the fetch adds what it knows: whether it was seen open, and when it was read. */
 type ReadPr = Omit<PrView, 'wasSeenOpen' | 'fetchedAt'>
 
@@ -224,6 +260,8 @@ export function readPrNode(
   previous: PrView | undefined,
   threadsError: string | null,
 ): ReadPr {
+  const requestedAt = reviewRequestedAt(node, viewer)
+
   return {
     ref,
     number: node.number,
@@ -238,6 +276,7 @@ export function readPrNode(
     checks: checksOf(node),
     threads: threadsError === null ? threadsOf(node, viewer) : (previous?.threads ?? []),
     isYours: viewer === undefined || node.author === undefined ? null : node.author?.login === viewer,
+    ...(requestedAt !== undefined && { reviewRequestedAt: requestedAt }),
     error: threadsError,
   }
 }
