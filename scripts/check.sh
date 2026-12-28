@@ -22,7 +22,8 @@
 # the built Herdr mod in the app's own runtime with `herdr-app check`. Then a short fixed-seed fuzz run of the Herdr
 # look, the omp panel and the shared row stepper, with scripts/fuzz.sh. Last, on a branch other than next or
 # main, that the branch's commits change no built bundle, with
-# scripts/bundles.sh. Exits 1 if a required check fails or cannot run.
+# scripts/bundles.sh. Exits 1 if a required check fails or cannot run, and with the guard's status when the computer
+# refuses a full run.
 #
 # Needs node, bun, the claude CLI and the Herdr app, whose type files the
 # Herdr look's types check against. Prettier, TypeScript and esbuild come from
@@ -31,6 +32,10 @@
 # Usage: ./scripts/check.sh
 
 set -eu
+
+# A computer can hold a script that says when a full run may not start, such as while someone works on it.
+guard=${HOME:-}/.agents/scripts/before-full-tests
+if [ -x "$guard" ]; then "$guard" || exit; fi
 
 DIR=$(CDPATH='' cd "$(dirname "$0")/.." && pwd -P)
 TOOLS="$DIR/node_modules/.bin"
