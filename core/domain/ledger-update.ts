@@ -18,6 +18,7 @@ import { namesSubject } from './ask-subject'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { expireOpen } from './ledger-expiry'
 import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
+import { choicesOf } from './question-points'
 import { changesDialogQuestion, withOptions } from './record-update'
 import { todoAsk, withdrawsRec, withHelp, withRecordedHelps } from './reply-parse'
 import type { Update } from './reply-parse'
@@ -251,11 +252,12 @@ export function applyUpdate(
 /**
  * `item` with the last UPDATE line `updated` has for it. New options drop what belonged to the old ones, as a record's
  * do, and a recommendation that is not one of them. A line that would change the ask or options of a question that
- * copies a dialog question is about another question, so it changes nothing.
+ * copies a dialog question is about another question, so it changes nothing. A question with points keeps them, since
+ * the line can give only options.
  */
 function withUpdate(item: Item, updated: Update['updated']): Item {
   const change = updated.findLast(c => c.id === item.id)
-  if (!change || item.kind !== 'question') return item
+  if (!change || item.kind !== 'question' || item.points) return item
   const options = change.options ?? item.options
   const ask = change.options && change.ask ? change.ask : item.ask
   if (changesDialogQuestion(item, { ask, options })) return item
@@ -329,18 +331,19 @@ function optionsKey(options: readonly string[]): string {
 /**
  * The closed item or dismissed finding that `candidate` asks again, which a new record may not do. The user brings a
  * dismissed one back by asking for it, and the agent then records it by its id. An item that expired or that the agent closed may be asked again. So may one the inbox closed when
- * `candidate` gives other options and the outcome picked none of the old or new ones, as when the user put off a
+ * `candidate` gives other options or points and the outcome picked none of the old or new ones, as when the user put off a
  * placeholder question until a concrete one came.
  */
 export function settledRepeatOf(
   ledger: Pick<Ledger, 'closed' | 'closedFindings'>,
-  candidate: Update['added'][number],
+  candidate: Update['added'][number] & Pick<Item, 'points'>,
 ): Closed | ClosedFinding | undefined {
   const isPutOff = (c: Closed) => {
-    const before = c.item?.options ?? []
-    const isOtherChoice = candidate.options.length > 0 && optionsKey(candidate.options) !== optionsKey(before)
+    const before = c.item ? choicesOf(c.item) : []
+    const now = choicesOf(candidate)
+    const isOtherChoice = now.length > 0 && optionsKey(now) !== optionsKey(before)
 
-    return isOtherChoice && recommendedOption([...before, ...candidate.options], c.outcome) === null
+    return isOtherChoice && recommendedOption([...before, ...now], c.outcome) === null
   }
   const isAskable = (c: Closed) => c.how === 'expired' || c.how === 'claude' || (c.how === 'update' && isPutOff(c))
 
@@ -359,7 +362,7 @@ export function settledRepeatOf(
  */
 export function addAgentItem(
   ledger: Ledger,
-  entry: Pick<Item, 'kind' | 'ask' | 'options' | 'rec' | 'recReason' | 'helps' | 'isDesignChoice'>,
+  entry: Pick<Item, 'kind' | 'ask' | 'options' | 'points' | 'rec' | 'recReason' | 'helps' | 'isDesignChoice'>,
   now: number,
 ): AgentItemResult {
   const candidate = { ...entry, label: null }

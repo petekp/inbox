@@ -1,10 +1,12 @@
 // A `record` call's input read into the shapes the inbox keeps, with every problem that keeps it from being recorded.
 
-import type { Help, Item } from '../../types'
+import type { Help, Item, Point, ToolFields } from '../../types'
+import { sameText } from './ask-words'
 import { descriptionsFor } from './dialogs'
 import { MAX_OPTIONS, PREVIEW_MAX_CHARS, RECORD_LIMITS, recordFields, tooLongTexts } from './field-limits'
 import { isUsableLink } from './private-host'
 import { isLoopbackLink } from './other-machine'
+import { readRecordPoints } from './question-points'
 import { stepHelp } from './reply-parse'
 import { fileLinkPath, isAppLink, onComputer } from './step-forms'
 import { TOOL_FIELDS } from './tool-schemas'
@@ -24,6 +26,7 @@ type RecordTarget = {
   kind: Item['kind'] | 'finding'
   options: readonly string[]
   rec: string | null
+  points?: readonly Point[]
 } | null
 
 /**
@@ -33,7 +36,7 @@ type RecordTarget = {
 export type Steps = { helps: Help[]; plain: string[]; isAnyLeftOut: boolean }
 
 type RecordInput = {
-  /** The input with `options` as labels, `option_notes` in their order, and `rec` as the option it names. */
+  /** The input with `points` read, `options` as labels, `option_notes` in their order, and `rec` as the option it names. */
   input: Record<string, unknown>
   /** Each reason the record is refused, as a sentence. */
   problems: string[]
@@ -56,10 +59,6 @@ function unescaped(text: string): string {
 
     return code <= 0x10ffff ? String.fromCodePoint(code) : escape
   })
-}
-
-function sameText(a: string, b: string): boolean {
-  return a.normalize('NFKC').trim().toLowerCase() === b.normalize('NFKC').trim().toLowerCase()
 }
 
 function firstText(fields: Record<string, unknown>, names: readonly string[], read = text): string {
@@ -288,17 +287,22 @@ export function stepsLeftOutText(kind: Item['kind'], steps: Steps): string {
 /**
  * Reads a `record` call. Options may come as objects with a label and a description, `option_notes` as an object keyed
  * by option text, and `rec` as an option's index from 0. A record of `target` may leave out any field, and gives
- * options only to replace the target's. `foundPaths` are its steps that `foundPathSteps` found.
+ * options or points only to replace the target's. `foundPaths` are its steps that `foundPathSteps` found. Points are
+ * read only for an agent whose record tool, in `fields`, has them.
  */
 export function readRecordInput(
   raw: Record<string, unknown>,
   target: RecordTarget = null,
   foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
+  fields: ToolFields = TOOL_FIELDS,
 ): RecordInput {
   const input: Record<string, unknown> = { ...raw }
+  if (!fields.record.includes('points')) delete input.points
+  if (Array.isArray(input.points)) input.points = input.points.map(decodedText)
   const recName = REC_NAMES.find(name => raw[name] !== undefined)
   if (input.rec === undefined && recName) input.rec = raw[recName]
-  const ignored = Object.keys(raw).filter(k => !TOOL_FIELDS.record.includes(k) && !REC_NAMES.includes(k))
+  const known = [...TOOL_FIELDS.record, ...fields.record, ...REC_NAMES]
+  const ignored = Object.keys(raw).filter(k => !known.includes(k))
   if (input.kind === undefined && target) input.kind = target.kind
   const kind = input.kind
   const result = { input, ignored, readRec: null, steps: { helps: [], plain: [], isAnyLeftOut: false } }
@@ -331,20 +335,22 @@ function readAsk(
   ignored: string[],
   foundPaths: ReadonlySet<string>,
 ): RecordInput {
-  const problems: string[] = []
+  const { points, isAskedByPoint, problems } = readRecordPoints(input, kind, target?.points)
+  input.points = points ?? undefined
   if (target === null && text(input.ask) === '') problems.push(`a ${kind} needs an ask.`)
   const isOptionsGiven = Array.isArray(raw.options)
   const read = readOptions(isOptionsGiven ? (raw.options as unknown[]) : [])
-  const options = isOptionsGiven ? read.labels : [...(target?.options ?? [])]
+  const options = isOptionsGiven ? read.labels : isAskedByPoint ? [] : [...(target?.options ?? [])]
   problems.push(...read.problems)
   if (isOptionsGiven) input.options = read.labels
   if (read.labels.length > MAX_OPTIONS)
     problems.push(`options has ${read.labels.length} options, more than the ${MAX_OPTIONS} a row shows.`)
-  if (kind === 'question' && (target?.kind !== 'question' || isOptionsGiven) && options.length === 0)
+  const isOptionNeeded = kind === 'question' && !isAskedByPoint && (target?.kind !== 'question' || isOptionsGiven)
+  if (isOptionNeeded && options.length === 0)
     problems.push(
       'a question needs at least one option, an answer the user can pick in one press. Ask a question you can offer no answers to in your reply only.',
     )
-  const notes = raw.option_notes
+  const notes = isAskedByPoint ? null : raw.option_notes
   if (notes !== null && typeof notes === 'object' && !Array.isArray(notes)) {
     const keyed = notesByOption(notes as Record<string, unknown>, options)
     input.option_notes = keyed.notes
@@ -357,7 +363,8 @@ function readAsk(
         `option_notes has ${notes.length} ${notes.length === 1 ? 'note' : 'notes'} for ${optionCount} options. Give one per option, in the order of options, with "" for an option without one.${target === null ? '' : ' They replace every note it has.'}`,
       )
   } else if (notes === undefined && read.notes.some(Boolean)) input.option_notes = read.notes
-  const rec = kind === 'question' ? readRec(input.rec, options) : { rec: null, readRec: null, problem: '' }
+  const rec =
+    kind === 'question' && !isAskedByPoint ? readRec(input.rec, options) : { rec: null, readRec: null, problem: '' }
   input.rec = rec.rec ?? undefined
   if (rec.problem) problems.push(rec.problem)
   const steps = readSteps(kind, raw.steps, foundPaths)
