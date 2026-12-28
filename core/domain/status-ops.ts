@@ -5,6 +5,7 @@ import {
   clipWords,
   findSubject,
   EMPTY_SESSION_STATUS,
+  hasSameWords,
   IDLE_AFTER_MS,
   isNumberOnly,
   isOpen,
@@ -17,7 +18,6 @@ import type { OpenStatus } from './status-limits'
 import {
   applyGoalOp,
   findMilestone,
-  hasSameWords,
   isRefusedGoalPart,
   linkableMilestone,
   namesOtherGoal,
@@ -30,6 +30,7 @@ import { openedAtOf, settleGoal, withKeptOpenMilestones } from './status-milesto
 import { withNoGoalNoted } from './status-next-goal'
 import { holdingPrRefs, linkedPrRef, NO_PRS } from './status-prs'
 import type { StatusPrs } from './status-prs'
+import { withDecision, writeStep, writeStillNeeds } from './status-steps'
 import { linksOfOpen, linksWith, linksWithout, withWorkMoved } from './status-work-links'
 
 /**
@@ -52,6 +53,8 @@ const OP_ORDER: Record<Op['kind'], number> = {
   link: 4,
   serves: 4,
   next: 4,
+  step: 4,
+  decided: 4,
   'no-goal': 4,
 }
 
@@ -140,6 +143,7 @@ export function applyOps(
     s.status = status
     s.text = clipWords(text, TEXT_KEPT)
     s.closedAt = null
+    delete s.stillNeeds
     unfold(s)
     forgetSeenWas(s)
     s.changedAt = now
@@ -169,12 +173,21 @@ export function applyOps(
   const keptRef = (ref: string) => replacedMilestones.get(ref) ?? ref
   for (const { op: written, n } of ordered) {
     const op =
-      written.kind === 'next' || written.kind === 'was'
+      written.kind === 'next' || written.kind === 'was' || written.kind === 'step'
         ? { ...written, ref: keptRef(written.ref) }
         : written.kind === 'link'
           ? { ...written, subject: keptRef(written.subject) }
           : written
     if (op.kind === 'none' || op.kind === 'no-goal') continue
+    if (op.kind === 'decided') {
+      o.decided = withDecision(o.decided ?? [], op, now)
+      continue
+    }
+    if (op.kind === 'step') {
+      const milestone = findMilestone(o, op.ref)
+      if (milestone) writeStep(milestone, op, now)
+      continue
+    }
     if (op.kind === 'next') {
       markNamed(findMilestone(o, op.ref), n)
       nextRef = op.ref
@@ -243,7 +256,8 @@ export function applyOps(
       if (!s) continue
       if (op.kind === 'set') set(s, op.status, op.text)
       else if (op.kind === 'done') {
-        if (s.status === 'done') continue
+        const isNeedChanged = writeStillNeeds(s, op.stillNeeds)
+        if (s.status === 'done' && !isNeedChanged) continue
         const isRealWorkDropped = s.closedAt !== null && openedAtOf(s) < s.closedAt
         if (isOpen(s) || isRealWorkDropped) s.closedAt = now
         s.status = 'done'
@@ -258,6 +272,7 @@ export function applyOps(
         if (wasOpen) s.closedAt = now
         unfold(s)
         s.status = 'dropped'
+        delete s.stillNeeds
         s.text = clipWords(op.why, TEXT_KEPT)
         s.into = target && target.id !== s.id ? target.id : null
         s.changedAt = now

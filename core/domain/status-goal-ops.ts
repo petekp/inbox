@@ -12,6 +12,7 @@ import { forgetSeenWas, withHeldMilestonesOpen, withWorkDoneMilestones, withoutL
 import {
   clipWords,
   DESCRIPTION_KEPT,
+  hasSameWords,
   isOpen,
   MILESTONES_MAX,
   MILESTONES_MIN,
@@ -22,8 +23,8 @@ import {
   REMOVED_KEPT,
   stems,
   TEXT_KEPT,
-  words,
 } from './status-limits'
+import { writeStillNeeds } from './status-steps'
 import { linksWith, withWorkLinks, withWorkMoved } from './status-work-links'
 
 /** The share of a GOAL line's words, as stems, that a goal must hold for the line to restate it. */
@@ -52,14 +53,6 @@ function hasGoalMilestones(o: SessionStatus, written: readonly { name: string }[
   const kept = o.milestones.filter(m => m.status !== 'dropped').map(m => m.name)
 
   return kept.length > 0 && keys(kept) === keys(written.map(m => m.name))
-}
-
-/** Whether two texts have the same content words, in any order. */
-export function hasSameWords(a: string, b: string): boolean {
-  const x = words(a)
-  const y = words(b)
-
-  return x.size === y.size && [...x].every(w => y.has(w))
 }
 
 /** The milestone a line names: by its id, or by the name of a milestone that is not dropped. */
@@ -96,16 +89,20 @@ export function moveMilestone(
     m.status = op.status
     m.text = clipWords(op.text, TEXT_KEPT)
     m.closedAt = null
+    delete m.stillNeeds
   } else if (op.kind === 'done') {
-    if (m.status === 'done') return
+    const isNeedChanged = writeStillNeeds(m, op.stillNeeds)
+    const wasDone = m.status === 'done'
+    if (wasDone && !isNeedChanged) return
     m.status = 'done'
     if (op.text) m.text = clipWords(op.text, TEXT_KEPT)
-    m.closedAt = now
+    if (!wasDone) m.closedAt = now
   } else if (op.kind === 'drop') {
     const target = op.into ? linkableMilestone(o, op.into) : null
     m.status = 'dropped'
     m.text = clipWords(op.why, TEXT_KEPT)
     m.closedAt = now
+    delete m.stillNeeds
     const into = target && target.id !== m.id ? target.id : null
     for (const [id, to] of Object.entries(o.serves)) {
       if (to !== m.id) continue
@@ -133,7 +130,7 @@ function addMilestone(o: SessionStatus, op: Extract<Op, { kind: 'milestone' }>, 
         o,
         known,
         op.status === 'done'
-          ? { kind: 'done', ref: known.id, text }
+          ? { kind: 'done', ref: known.id, text, ...(known.stillNeeds ? { stillNeeds: known.stillNeeds } : {}) }
           : { kind: 'drop', ref: known.id, why: text, into: null },
         now,
       )
@@ -223,6 +220,7 @@ function inferredGoal(
       changedAt: now,
       closedAt: isOpen(m) ? null : isSame ? was.closedAt : now,
       ...(isKeptOpen ? { keptOpenAt: now } : {}),
+      ...(isSame && was.stillNeeds ? { stillNeeds: was.stillNeeds } : {}),
     }
   })
   const goal: StatusGoal = {

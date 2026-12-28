@@ -1,5 +1,6 @@
 import type { Child, ChildKind, DelegateState, SessionStatus, StatusHead, Subject, SubjectStatus } from '../../types'
 import { droppedMilestoneIds, goalFields } from './status-upgrade-goal'
+import { decisionsOf, stillNeedsOf } from './status-upgrade-steps'
 import {
   clipWords,
   DESCRIPTION_KEPT,
@@ -65,6 +66,7 @@ function subjectOf(saved: unknown): Subject | null {
     closedAt,
     ...(openedAt === null ? {} : { openedAt }),
     ...(keptAt === null ? {} : { keptAt }),
+    ...stillNeedsOf(s.stillNeeds),
     into: typeof s.into === 'string' ? s.into : null,
   }
 }
@@ -212,5 +214,6 @@ export function upgradeStatus(saved: unknown): SessionStatus | null {
     changedAt: time(o.changedAt),
     quietCalls: time(o.quietCalls) ?? 0,
     ...goal,
+    ...decisionsOf(o.decided),
   }
 }

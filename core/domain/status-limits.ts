@@ -164,6 +164,14 @@ export function words(text: string): Set<string> {
   return new Set(matches.map(w => w.replace(/^\.+|\.+$/g, '')).filter(w => w !== '' && !STOP_WORDS.has(w)))
 }
 
+/** Whether two texts have the same content words, in any order. */
+export function hasSameWords(a: string, b: string): boolean {
+  const x = words(a)
+  const y = words(b)
+
+  return x.size === y.size && [...x].every(w => y.has(w))
+}
+
 /** The words that only say what kind of number follows, as in "PR 3655" or "issue #12". */
 const NUMBER_KINDS = new Set(['pr', 'prs', 'pull', 'request', 'issue', 'issues', 'ticket', 'gh'])
 

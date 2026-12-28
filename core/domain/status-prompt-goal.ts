@@ -5,6 +5,7 @@ import { goalLeftFor } from './status-goal-gate'
 import { refusedLine } from './status-goal-refused'
 import { isOpen, MILESTONE_SUBJECTS, MILESTONES_MAX, MILESTONES_MIN } from './status-limits'
 import { isNextGoalAsked } from './status-next-goal'
+import { STEP_INPUT, STEP_LINE, STEP_RULE } from './status-step-rules'
 import { duration } from './text'
 
 /** The mark on a milestone line that no open subject serves. */
@@ -35,6 +36,7 @@ GOAL: - when <next-goal> asks and no goal fits the work
 MILESTONE: status | name | where it stands
 NEXT: milestone id or name
 SERVES: subject id or name | milestone id or name, or - when the goal does not need it
+${STEP_LINE}
 GOAL sets the goal, with ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones, in order, each written as its status, its name, then where it stands: ${GOAL_LINE_EXAMPLE}. It holds no date or time. RETIRE clears the goal and sets none. GOAL: - sets nothing. SET, DONE, DROP, WAS and LINK take a milestone's id as they take a subject's.`
 
 /** The input blocks the goal adds, as the system text describes them. */
@@ -42,7 +44,8 @@ export const GOAL_INPUT = `- <goal>: the outcome the session's work is for, when
 - <milestones>: the outcomes the goal needs, in the plan's order, one per line: id | status | name | where it stands, then its marks: ${NEXT_MARK} on the queued milestone the work takes up next, ${NO_OPEN_WORK} when no open subject serves it, and ${tooBigMark(9, 2)} when it holds too much work for one outcome and the goal can take 2 more milestones.
 - <removed>: goals the person removed, as their key words, one per line
 - <next-goal>: there when no goal runs, to ask for the goal
-- While a goal is set, each line in <subjects> ends with the milestone the subject serves, - when the goal does not need it, or ? when it is not linked yet.`
+- While a goal is set, each line in <subjects> ends with the milestone the subject serves, - when the goal does not need it, or ? when it is not linked yet.
+${STEP_INPUT}`
 
 const milestonesAreOutcomes = (doneRule: string) =>
   `A milestone is an outcome the goal needs, never a task or a step: "Agenda added", not "Add the agenda". The milestones cover every outcome the goal names, a release or version included, and nothing it does not need: "Agenda view in 5.3" needs one for the agenda view and one for 5.3 published. Work the goal does not need gets no milestone. Subjects that only together reach one of those outcomes serve one milestone, as a calendar view and its reminders both serve "Calendar works" in "Calendar in 5.2": never write a milestone for each. Never give a milestone the bare name of a subject: its name says what is true once all its work is done, as "Agenda cached" for the subject "Agenda caching". A milestone's name and where it stands follow a subject's rules. Code starts a milestone when its linked work starts and closes it when all that work is done. ${doneRule} Write SET, DONE, DROP or WAS for one by its id when where it stands changed, and SET to open it again when part of it still has work left, with NEW for that work. Write MILESTONE for an outcome the goal now needs that none covers. Never write a count: code counts what is done.`
@@ -66,6 +69,7 @@ export const GOAL_PARTS = {
   'milestones-are-outcomes': milestonesAreOutcomes(
     `When the exchange shows a milestone's outcome happened, write DONE for it, even while a subject that serves it stays open for a follow-up fix, such as a test that broke after its work landed.`,
   ),
+  'step-lines': STEP_RULE,
   'next-milestone': `NEXT names the queued milestone the work takes up after the one under way. Write it when the plan changes which comes next, naming a milestone this answer adds by its name. Leave it out while the milestone marked ${NEXT_MARK} is right.`,
   'milestone-split': `A milestone marked too big holds more work than the person can read as one outcome: split it by theme. Write MILESTONE for each outcome its open subjects are for, such as "Agenda layout corrected", no more than the room the mark gives. Then write SERVES to move each open subject to its new milestone, or to - when the goal does not need it. Its done subjects stay with it. When none of its subjects is left open, write DONE for it, or DROP with why when none is done. A split changes milestones only, so it applies to a typed goal too.`,
   'milestone-no-work': `For a milestone marked ${NO_OPEN_WORK}, write SERVES for an open subject whose work is part of it, DONE when the exchange or the work done for it shows it done, or DROP when the goal no longer needs it. Otherwise leave a queued milestone as it is until its work starts. Never link other work just to fill it.`,

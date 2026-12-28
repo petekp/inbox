@@ -100,7 +100,8 @@ export function withHeldMilestonesOpen(
         : work.some(s => s.status === 'waits-on-other')
           ? 'waits-on-other'
           : 'queued'
-    return { ...m, status, text: '', was: null, changedAt: now, closedAt: null }
+    const { stillNeeds: _, ...rest } = m
+    return { ...rest, status, text: '', was: null, changedAt: now, closedAt: null }
   }
   if (!o.milestones.some(m => m.status === 'done' && isHeld(m))) return o
 

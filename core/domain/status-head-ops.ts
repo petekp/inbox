@@ -1,9 +1,8 @@
 import type { SessionStatus, StatusHead, Subject } from '../../types'
 import type { Op } from './status'
 import { isChildRunning } from './status-children'
-import { hasSameWords } from './status-goal-ops'
 import { openedAtOf } from './status-milestone-work'
-import { clipWords, DESCRIPTION_KEPT, isOpen, isUnderWay, NAME_KEPT, words } from './status-limits'
+import { clipWords, DESCRIPTION_KEPT, hasSameWords, isOpen, isUnderWay, NAME_KEPT, words } from './status-limits'
 
 /** What an answer did to the work, read once its subject changes have applied at `now`. */
 type AnswerWork = {

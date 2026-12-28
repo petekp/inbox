@@ -96,6 +96,26 @@ export type StatusGoal = {
   source: GoalSource
 }
 
+/** What is left of an open milestone, which the page shows as a step. The Status call writes it. */
+export type StepLine = {
+  /** Who acts, in order: `agent`, `person`, or the name of someone outside the session. Empty when nothing says. */
+  who: string[]
+  /** The work to do, as a short label. */
+  work: string
+  /** What is left and who acts after it. Empty when the line gave none. */
+  next: string
+  /** When the Status call wrote it. It holds until the milestone changes after that. */
+  at: number
+}
+
+/** A choice the agent made without asking the person. */
+export type Decision = {
+  at: number
+  what: string
+  /** The reason the agent gave. Empty when it gave none. */
+  why: string
+}
+
 /** An outcome the goal needs. The Status call writes and moves it by id, as it does a subject. */
 export type Milestone = {
   id: string
@@ -193,6 +213,8 @@ export type SessionStatus = {
    * Absent in a Status an earlier build saved.
    */
   noGoalFor?: string | null
+  /** The choices the agent made alone, oldest first. Absent until the Status call writes one, and in a Status an earlier build saved. */
+  decided?: Decision[]
 
   /** When the person last looked: the last time a look ended. Null before the first look. */
   lastLookAt: number | null
