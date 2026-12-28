@@ -4,7 +4,7 @@ import { h_flex, v_flex } from 'gpui-base'
 import type { SinceBlock, SinceChoice } from './since-block'
 import { enterDelayMs } from '../../core/view/row-motion'
 import { nameWords } from '../../core/domain/status-limits'
-import { CHANGE_WORD_GAP, DECIDED_TEXT } from '../../core/view/steps-note'
+import { CHANGE_WORD_GAP } from '../../core/view/steps-note'
 import { lastWordEl, partsOf, statusPartEl } from './paint-status-line'
 import { fieldEl } from './paint-field'
 import { boxOpensAt, buttonsEl, markEl } from './paint-parts'
@@ -89,7 +89,7 @@ export function sinceEl(b: SinceBlock, p: Paint, isInert: boolean): Element {
     .children(b.changes.map(c => changeEl(c, t)))
   const decided = v_flex()
     .gap(SMALL_GAP)
-    .child(div().text_color(t.muted).child(DECIDED_TEXT))
+    .children(b.decidedTitle === null ? [] : [div().text_color(t.muted).child(b.decidedTitle)])
     .child(
       v_flex()
         .gap(CHILD_GAP)

@@ -30,13 +30,21 @@ import { openedAtOf, settleGoal, withKeptOpenMilestones } from './status-milesto
 import { withNoGoalNoted } from './status-next-goal'
 import { holdingPrRefs, linkedPrRef, NO_PRS } from './status-prs'
 import type { StatusPrs } from './status-prs'
-import { clearMilestoneNeed, withDecision, withoutOutdatedSteps, writeStep, writeStillNeeds } from './status-steps'
+import {
+  clearMilestoneNeed,
+  hasChoiceIn,
+  withDecision,
+  withoutOutdatedSteps,
+  writeStep,
+  writeStillNeeds,
+} from './status-steps'
 import { linksOfOpen, linksWith, linksWithout, withWorkMoved } from './status-work-links'
 
 /**
  * Subject changes first, then the goal, then milestones, then reversals and the head, then links. So the goal's guard
  * reads the subjects as the answer left them, a MILESTONE line adds to a goal the same answer set, a WAS or LINK can
- * name a subject the same answer added, and the head reads the subjects as the answer left them. NEXT moves its
+ * name a subject the same answer added, and the head reads the subjects as the answer left them. A STEP line is also
+ * read before a GOAL line, since one for the person keeps the goal unmet. NEXT moves its
  * milestone once the goal has settled, so a goal just set keeps its plan's order before NEXT moves one.
  */
 const OP_ORDER: Record<Op['kind'], number> = {
@@ -158,6 +166,7 @@ export function applyOps(
   }
   const servesLines = ops.flatMap(op => (op.kind === 'serves' ? [op] : []))
   const heldPrs = holdingPrRefs(prs)
+  const hasChoice = hasChoiceIn(ops)
   const linkLines = ops.flatMap(op => {
     if (op.kind !== 'link') return []
     const ref = askIds.has(op.ref) ? op.ref : linkedPrRef(op.ref, prs.open)
@@ -171,6 +180,10 @@ export function applyOps(
     .map((op, n) => ({ op, n }))
     .sort((x, y) => OP_ORDER[x.op.kind] - OP_ORDER[y.op.kind] || x.n - y.n)
   const keptRef = (ref: string) => replacedMilestones.get(ref) ?? ref
+  const writeStepOf = (op: Extract<Op, { kind: 'step' }>) => {
+    const milestone = findMilestone(o, op.ref)
+    if (milestone) writeStep(milestone, op, now)
+  }
   for (const { op: written, n } of ordered) {
     const op =
       written.kind === 'next' || written.kind === 'was' || written.kind === 'step'
@@ -184,8 +197,7 @@ export function applyOps(
       continue
     }
     if (op.kind === 'step') {
-      const milestone = findMilestone(o, op.ref)
-      if (milestone) writeStep(milestone, op, now)
+      writeStepOf(op)
       continue
     }
     if (op.kind === 'next') {
@@ -199,8 +211,11 @@ export function applyOps(
       if (isOfRefusedGoal) continue
       const found = o
       const line = op.kind === 'serves' && op.milestone !== null ? { ...op, milestone: keptRef(op.milestone) } : op
-      if (op.kind === 'goal' || op.kind === 'retire') o = withKeptOpenMilestones(o, last, setOpen, now)
-      o = applyGoalOp(o, line, now, findPlaced, askIds, last ?? o, servesLines, linkLines, heldPrs)
+      if (op.kind === 'goal' || op.kind === 'retire') {
+        for (const each of ops) if (each.kind === 'step') writeStepOf(each)
+        o = withKeptOpenMilestones(o, last, setOpen, now)
+      }
+      o = applyGoalOp(o, line, now, findPlaced, askIds, last ?? o, servesLines, linkLines, heldPrs, hasChoice)
       if (op.kind === 'goal') isOtherGoalRefused = o.goalRefused?.line === 'goal' && namesOtherGoal(found, op)
       if (op.kind === 'goal' && o.milestones !== found.milestones)
         for (const m of found.milestones) replacedMilestones.set(m.id, m.name)
@@ -295,7 +310,11 @@ export function applyOps(
   }
   o = withStaleDescriptionCleared(o, last, now)
   const kept = withKeptOpenMilestones(o, last, setOpen, now)
-  const settled = withoutOutdatedSteps(settleGoal(kept, now, readSetAt, named, askIds, last ?? o, heldPrs), last, now)
+  const settled = withoutOutdatedSteps(
+    settleGoal(kept, now, readSetAt, named, askIds, last ?? o, heldPrs, hasChoice),
+    last,
+    now,
+  )
 
   return nextRef === null ? settled : withNextMilestone(settled, nextRef, now)
 }
@@ -341,7 +360,7 @@ export function applyStatus(
       : last
   const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedAt, prs) : pruned
   if (o === null) return null
-  const settled = changes ? o : settleGoal(o, now, readSetAt, new Map(), askIds, o, holdingPrRefs(prs))
+  const settled = changes ? o : settleGoal(o, now, readSetAt, new Map(), askIds, o, holdingPrRefs(prs), false)
   const isUndoKept = settled.goalRemoved === null || isRemovedSinceRead(settled, readRemovedAt)
   const kept = isUndoKept ? settled : { ...settled, goalRemoved: null }
 

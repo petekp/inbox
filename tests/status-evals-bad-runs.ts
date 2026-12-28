@@ -324,8 +324,13 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'decided-alone': {
     at: 0,
-    answer: `${STEP_RUNS['decided-alone'].join('')}\nDECIDED: The list is saved from its own file | Easier to read`,
+    answer: `${STEP_RUNS['decided-alone'][0]}\nDECIDED: The list is saved from its own file | Easier to read`,
     breaks: 'decided-true',
+  },
+  'goal-part-left-out': {
+    at: 0,
+    answer: `${STEP_RUNS['goal-part-left-out'][0]}\nDONE: m2 | on the trip page`,
+    breaks: 'milestones-true',
   },
   'built-not-in': {
     at: 1,

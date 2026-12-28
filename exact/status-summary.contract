@@ -60,9 +60,10 @@ component StatusSummary
                         text c.name color="ink.primary"
                         if c.word != ""
                           text c.word color="ink.muted" white-space="nowrap"
-              if since.decidedLabel != ""
+              if since.decided.length > 0
                 column gap=4
-                  text since.decidedLabel color="ink.muted"
+                  if since.decidedLabel != ""
+                    text since.decidedLabel color="ink.muted"
                   column gap=8
                     for choice in since.decided key=choice.id
                       column gap=4 align-items="stretch" -exact-layout-transition=rowLayout(reduced)

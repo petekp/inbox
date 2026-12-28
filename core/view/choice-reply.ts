@@ -34,6 +34,10 @@ export const cancelReply = (id: string): StatusKey => ({
 
 const oneLine = (words: string) => words.replace(/\s+/g, ' ').trim()
 
+/** Whether a reply to a choice, saved as `last`, has not gone out for sure: it waits, it failed, or no one knows. */
+export const isReplyUnsettled = (last: LastAction | undefined, now: number): boolean =>
+  last !== undefined && (last.delivery?.state === 'failed' || pendingDeliveryAt(last, now) !== null)
+
 export function choiceReply(
   id: string,
   { lastActions, sent }: Pick<Session, 'lastActions' | 'sent'>,

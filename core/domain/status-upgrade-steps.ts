@@ -16,12 +16,12 @@ export function stepLineOf(saved: unknown): Pick<Milestone, 'step'> {
   return { step: { who: s.who.filter(isText), work: s.work, next: isText(s.next) ? s.next : '', at: s.at } }
 }
 
-/** The choices a saved Status holds, with any wrongly shaped one left out. */
-export function decisionsOf(saved: unknown): Pick<SessionStatus, 'decided'> {
+/** The choices a saved Status holds, with any wrongly shaped one left out, and up to when the person has seen them. */
+export function decisionsOf(saved: unknown, seenAt: unknown): Pick<SessionStatus, 'decided' | 'decidedSeenAt'> {
   const decided = (Array.isArray(saved) ? saved : []).flatMap((raw: unknown): Decision[] => {
     const d = raw as Partial<Record<keyof Decision, unknown>> | null
     return isText(d?.what) && isTime(d.at) ? [{ at: d.at, what: d.what, why: isText(d.why) ? d.why : '' }] : []
   })
 
-  return decided.length === 0 ? {} : { decided }
+  return decided.length === 0 ? {} : { decided, ...(isTime(seenAt) ? { decidedSeenAt: seenAt } : {}) }
 }

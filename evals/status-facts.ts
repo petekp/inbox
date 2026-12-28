@@ -46,6 +46,11 @@ export type Piece = {
    */
   partOf?: string
   /**
+   * The subject that stands in for this piece must name it, in its own words or in those of the step it serves, as when
+   * a row that says nothing of the piece would hide that it is still open.
+   */
+  mustBeNamed?: true
+  /**
    * The id of the piece whose work alone keeps this one open, as a change on main stays working only for its CI fix.
    * That work then shows on one open row: this piece's, holding it, or that piece's own, never both.
    */

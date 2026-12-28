@@ -60,6 +60,7 @@ import { goalMetUnrelated } from './replays/goal-met-unrelated'
 import { idleWorkPaused } from './replays/idle-work-paused'
 import { stepsLeft } from './replays/steps-left'
 import { decidedAlone } from './replays/decided-alone'
+import { goalPartLeftOut } from './replays/goal-part-left-out'
 import { builtNotIn } from './replays/built-not-in'
 
 export const REPLAYS: Replay[] = [
@@ -127,5 +128,6 @@ export const REPLAYS: Replay[] = [
   manyOpenAsks,
   stepsLeft,
   decidedAlone,
+  goalPartLeftOut,
   builtNotIn,
 ]

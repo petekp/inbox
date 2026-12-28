@@ -312,6 +312,7 @@ export function applyGoalOp(
   servesLines: readonly Extract<Op, { kind: 'serves' }>[] = [],
   linkLines: readonly Extract<Op, { kind: 'link' }>[] = [],
   prRefs: ReadonlySet<string> = new Set(),
+  hasChoice = false,
 ): SessionStatus {
   if (op.kind === 'goal' || op.kind === 'retire') {
     const withNewLinks = linkLines.reduce<SessionStatus>((x, l) => {
@@ -322,7 +323,13 @@ export function applyGoalOp(
     }, o)
     const settled = o.goal?.isAwaitingMilestones
       ? o
-      : withHeldMilestonesOpen(withWorkDoneMilestones(withNewLinks, now), now, askIds, [withNewLinks, start], prRefs)
+      : withHeldMilestonesOpen(
+          withWorkDoneMilestones(withNewLinks, now, hasChoice),
+          now,
+          askIds,
+          [withNewLinks, start],
+          prRefs,
+        )
     const milestones =
       op.kind === 'goal'
         ? op.milestones

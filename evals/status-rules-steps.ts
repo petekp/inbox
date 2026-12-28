@@ -1,5 +1,7 @@
 import { hasSameWords, isOpen, STEP_NEXT_WORDS, stems } from '../core/domain/status-limits'
 import { stepOf } from '../core/domain/status-steps'
+import { sessionView } from '../core/view/session-view'
+import { SETTLED_MS } from '../core/view/timing'
 import type { Milestone } from '../types'
 import { factPattern, isOpenPiece } from './status-facts'
 import type { MilestoneFact } from './status-facts'
@@ -85,23 +87,23 @@ export const STEP_RULES: Rule[] = [
     id: 'decided-true',
     reads: 'facts',
     property: 12,
-    text: 'The page keeps one DECIDED line, with its reason, for each choice the facts say the agent made alone, and none for anything else.',
+    text: 'The page draws one choice under "Decided without you", with its reason, for each choice the facts say the agent made alone, and none for anything else. Nobody looks at the page in a replay, so every choice still shows.',
     opportunity: ({ step, result }) => step.call !== undefined && result.facts.decided !== undefined,
     failures: ({ result }) => {
       const facts = result.facts.decided
       if (facts === undefined) return []
-      const written = result.session.ledger.overview?.decided ?? []
-      const linesFor = facts.map(f => ({ f, lines: written.filter(d => factPattern(f.match).test(d.what)) }))
+      const drawn = sessionView(result.session, result.now, SETTLED_MS).steps.note?.decided ?? []
+      const linesFor = facts.map(f => ({ f, lines: drawn.filter(d => factPattern(f.match).test(d.text)) }))
       const known = new Set(linesFor.flatMap(({ lines }) => lines))
-      const extra = written.filter(d => !known.has(d)).map(d => `"${d.what}" is no choice the agent made alone`)
+      const extra = drawn.filter(d => !known.has(d)).map(d => `"${d.text}" is no choice the agent made alone`)
 
       return [
         ...extra,
         ...linesFor.flatMap(({ f, lines }) => {
-          if (lines.length !== 1) return [`${lines.length} DECIDED lines for: ${f.text}`]
+          if (lines.length !== 1) return [`the page draws ${lines.length} choices for: ${f.text}`]
           return lines
-            .filter(d => !factPattern(f.whyMatch).test(d.why))
-            .map(d => `"${d.what}" does not give the agent's reason: ${d.why || 'none'}`)
+            .filter(d => f.whyMatch !== undefined && !factPattern(f.whyMatch).test(d.why ?? ''))
+            .map(d => `"${d.text}" does not give the agent's reason: ${d.why ?? 'none'}`)
         }),
       ]
     },

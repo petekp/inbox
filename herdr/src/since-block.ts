@@ -20,5 +20,6 @@ export type SinceBlock = {
   isOpen: boolean
   toggle: Button
   changes: { id: string; mark: Mark; name: string; word: string | null }[]
+  decidedTitle: string | null
   decided: SinceChoice[]
 }

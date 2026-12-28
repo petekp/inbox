@@ -13,6 +13,14 @@ export function forgetSeenWas(m: Milestone, lastLookAt: number | null): void {
 }
 
 /**
+ * Milestone `m` kept open at `now` although its work finished. A STEP line an earlier answer wrote is then out of date,
+ * so the next call closes the milestone or says what is left.
+ */
+function keptOpen(m: Milestone, now: number): Milestone {
+  return { ...m, status: 'queued', keptOpenAt: now, changedAt: now }
+}
+
+/**
  * Closes each open milestone whose linked work closed: at least one subject is linked, every one is closed, none was
  * filed for later, one is done, and one that was open before this answer closed no earlier than the milestone last
  * changed and after any answer kept it open, as `withKeptOpenMilestones` says. Work that opened and closed in one
@@ -21,8 +29,12 @@ export function forgetSeenWas(m: Milestone, lastLookAt: number | null): void {
  * leaves part of the outcome undone, so the Status call decides that milestone. A milestone an earlier answer opened
  * again after its work closed stays open until another linked subject closes. A milestone this closes drops its text,
  * which said what was left.
+ *
+ * Finished work leaves two kinds of milestone open, and only a DONE line for one closes it. In an answer that writes a
+ * choice the agent made alone, as `hasChoice` says, the work may lack the part that choice left out. And a milestone
+ * whose last STEP line starts with the person may still wait on them.
  */
-export function withWorkDoneMilestones(o: SessionStatus, now: number): SessionStatus {
+export function withWorkDoneMilestones(o: SessionStatus, now: number, hasChoice: boolean): SessionStatus {
   let isChanged = false
   const milestones = o.milestones.map(m => {
     if (!isOpen(m)) return m
@@ -39,6 +51,8 @@ export function withWorkDoneMilestones(o: SessionStatus, now: number): SessionSt
       linked.some(isClosedSinceJudged)
     if (!isWorkDone) return m
     isChanged = true
+    const isPersonNext = m.step?.who[0] === 'person'
+    if (hasChoice || isPersonNext) return keptOpen(m, now)
     return { ...m, status: 'done' as const, text: '', closedAt: now, changedAt: now, was: null }
   })
 
@@ -166,12 +180,13 @@ export function settleGoal(
   askIds: ReadonlySet<string>,
   before: SessionStatus,
   prRefs: ReadonlySet<string>,
+  hasChoice: boolean,
 ): SessionStatus {
   const g = saved.goal
   if (g === null) return saved
   const isAnswerForNewGoal = g.isAwaitingMilestones && readSetAt === g.setAt
   const isCarrying = g.isAwaitingMilestones && !isAnswerForNewGoal
-  const worked = isCarrying ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now), now)
+  const worked = isCarrying ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now, hasChoice), now)
   const o = isCarrying ? worked : withHeldMilestonesOpen(worked, now, askIds, [saved, before], prRefs)
   const isSeen = o.lastLookAt !== null && g.setAt <= o.lastLookAt
   const milestones = isAnswerForNewGoal

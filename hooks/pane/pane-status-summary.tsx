@@ -13,7 +13,7 @@ import { CHILD_GAP_PT, CONTROL_GAP_PT, DESKTOP_LINE_PT, ITEM_GAP_PT } from '../.
 import { CHOICE_FIELD } from '../../core/view/choice-reply'
 import { deliveryLabel, ROW_COPY } from '../../core/view/rows'
 import { CONTINUE_KEYS_ID, stepsKeyRows } from '../../core/view/steps-keys'
-import { CHANGE_WORD_GAP, DECIDED_TEXT, isNoteOpen } from '../../core/view/steps-note'
+import { CHANGE_WORD_GAP, isNoteOpen } from '../../core/view/steps-note'
 import type { NoteChange, NoteChoice, StepsNote } from '../../core/view/steps-note'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
 import type { StepsStop } from '../../core/view/steps-summary'
@@ -172,7 +172,7 @@ export function paneStatusSummary(
         ? []
         : [
             ...(note.changes.length === 0 ? [] : [space('status-note-space', CONTROL_GAP_PT)]),
-            paragraph('status-note-decided', DECIDED_TEXT, width),
+            ...(note.decidedTitle === null ? [] : [paragraph('status-note-decided', note.decidedTitle, width)]),
           ]
     const choices = note.decided.map((c, at) => ({
       id: c.id,

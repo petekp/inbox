@@ -70,6 +70,25 @@ test('Cancel takes back a reply to a choice, and the choice offers Change this a
   expect(await reply()).toMatchObject({ key: { label: 'Change this' }, result: null })
 })
 
+test('a choice the person has seen stays on the page until their reply to it has gone out', async () => {
+  const { host, choice, id, reply, settle } = await away()
+  await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
+  await host.update(async s => {
+    const o = s.ledger.overview
+    if (o === null) throw new Error('the session has no Status')
+
+    return {
+      ...s,
+      presence: { ...s.presence, back: null },
+      ledger: { ...s.ledger, overview: { ...o, decidedSeenAt: choice.at } },
+    }
+  })
+  expect((await reply())?.result?.text).toBe('Sending: Keep the photos')
+
+  await settle()
+  expect(await reply()).toBeUndefined()
+})
+
 test('a question about a choice goes out as a question', async () => {
   const { host, delivered, id, settle } = await away()
   await press(host, { action: 'type', id, text: 'Why?' }, false, NO_HOLDS)

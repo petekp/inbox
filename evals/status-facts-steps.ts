@@ -13,6 +13,6 @@ export type DecisionFact = {
   text: string
   /** A case-insensitive pattern the choice matches. */
   match: string
-  /** A case-insensitive pattern for the reason the agent gave. */
-  whyMatch: string
+  /** A case-insensitive pattern for the reason the agent gave. Absent when it gave none. */
+  whyMatch?: string
 }
