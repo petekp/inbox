@@ -198,8 +198,12 @@ export function formatIssues(answer: string, update: Update, before: Ledger): st
   return [...dropped, ...lines.map(line => line.trim()).filter(line => !dropped.includes(line) && isIssue(line))]
 }
 
+/** Where the made-up sessions of the cases run. A question that names their branch says nothing the person must be told. */
+const CASE_PLACE = { folder: '', branch: 'notes-export' }
+
 /** The ledger as the person sees it, with the row that offers the next milestone when nothing holds it up. */
-const withOfferShown = (ledger: Ledger): Ledger => withMilestoneOfferSettled({ ...emptySession(), ledger }).ledger
+const withOfferShown = (ledger: Ledger): Ledger =>
+  withMilestoneOfferSettled({ ...emptySession(), place: CASE_PLACE, ledger }).ledger
 
 export function failures(
   before: Ledger,

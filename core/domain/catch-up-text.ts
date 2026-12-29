@@ -45,6 +45,8 @@ export function toolActivity(tool: string, input: Record<string, unknown>): stri
     case 'Edit':
     case 'Write':
       return `edited ${text('file_path')}`
+    case 'NotebookEdit':
+      return `edited ${text('notebook_path')}`
     case 'Skill':
       return `used skill ${text('skill')}`
     case 'Agent':

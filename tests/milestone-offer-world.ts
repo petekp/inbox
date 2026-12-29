@@ -93,6 +93,7 @@ export async function offerWorld({ plan = PLAN, isDelegate = false }: { plan?: o
     await end(rest)
   }
 
+  await host.update(async s => ({ ...s, place: { folder: '/notes', branch: 'notes-export' } }))
   await call('set_milestones', { goal: 'Notes 3.0 in the store', milestones: plan })
 
   return {

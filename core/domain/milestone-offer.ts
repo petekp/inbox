@@ -55,12 +55,6 @@ export function withoutOpenOffer(ledger: Ledger): Ledger {
   return items.length === ledger.items.length ? ledger : { ...ledger, items }
 }
 
-function withoutOffer(ledger: Ledger): Ledger {
-  const { milestoneOffer: _ended, ...rest } = withoutOpenOffer(ledger)
-
-  return rest
-}
-
 /** `ledger` as a model or an agent reads it: without the offer's row, open or closed, which the inbox alone made and keeps. */
 export function withoutOfferRows(ledger: Ledger): Ledger {
   const closed = ledger.closed.filter(c => c.item?.startsMilestone === undefined)
@@ -90,11 +84,16 @@ const GO_WORDS = [
   ...'start begin go ahead on onto to with continue proceed move ready work should i we shall'.split(' '),
   ...'first now then next the a it this these'.split(' '),
 ].map(meaningOf)
+/** The words that begin the next piece of work. An ask without one, as "Merge it now?", is about an act of its own. */
+const BEGIN_WORDS = 'start begin go on onto continue proceed move ready'.split(' ').map(meaningOf)
 /** What a step such as "Push first" acts on without naming it. */
 const CODE_WORDS = 'branch commit commits change changes origin'.split(' ').map(meaningOf)
-/** A name such as "notes-export" or "feat/import", or a number. "Force-push" is one too, so it is no "Push". */
-const BRANCH_OR_COUNT = /\w+(?:[-/_.]\w+)+|\d+/g
-const LEAVES_IT = /^(?:not (?:yet|now)|no|hold|later|wait|skip|cancel)\b/i
+/** A name such as "notes-export" or "feat/import". "Force-push" is one too, so it is no "Push". */
+const NAME = /\w+(?:[-/_.]\w+)+/g
+const NAME_OR_WORD = /\w+(?:[-/_.]\w+)*/g
+const COUNT = /\b\d+\b/g
+const YES = /^(?:yes|yep|sure|ok(?:ay)?|approved?)\b/i
+const LEAVES_IT = /^(?:not|no|do not|don['’]t|never|hold|leave|keep|later|wait|skip|cancel)\b/i
 
 /** Whether a question only asks for the go: it has at most one answer that goes on with the work. */
 const asksForTheGo = (a: Pick<Item, 'kind' | 'options'>): boolean =>
@@ -102,20 +101,34 @@ const asksForTheGo = (a: Pick<Item, 'kind' | 'options'>): boolean =>
 
 const stemsOf = (text: string): string[] => words(text).map(meaningOf)
 
-/** Whether `ask` says nothing but the go on milestone `name`, as "Start phase 2?" does for "Phase 2: import". */
-function namesStart(ask: string, name: string): boolean {
-  const known = new Set([...GO_WORDS, ...stemsOf(name)])
+const ownWords = (text: string): string[] => stemsOf(text).filter(w => !GO_WORDS.includes(w))
 
-  return stemsOf(ask).every(w => known.has(w))
+/**
+ * Whether `ask` says nothing but the go on milestone `name`, as "Start phase 2?" does for "Phase 2: import". It names
+ * the milestone whole, or by its number or title. "Push now?" is an act of its own beside "Phase 2: commit and push".
+ */
+function namesStart(ask: string, name: string): boolean {
+  const asked = stemsOf(ask)
+  const known = new Set([...GO_WORDS, ...stemsOf(name)])
+  if (!asked.every(w => known.has(w))) return false
+  const own = ownWords(ask)
+  const namesPart = name.split(/[:–—]/).some(part => {
+    const partWords = ownWords(part)
+
+    return partWords.length > 0 && partWords.every(w => own.includes(w))
+  })
+  const namesNext = asked.includes(meaningOf('next'))
+
+  return asked.some(w => BEGIN_WORDS.includes(w)) && (own.length === 0 || namesPart || namesNext)
 }
 
 /**
- * Whether `ask` says nothing but the go on `step`, as "Push notes-export now?" does for "Push first". One word more, as
- * in "Which remote should I push to?", makes it a question of its own.
+ * Whether `ask` says nothing but the go on `step`, as "Push the branch now?" does for "Push first". One word more, as in
+ * "Which remote should I push to?" or "Push to production?", makes it a question of its own.
  */
 function namesStep(ask: string, step: string): boolean {
-  const asked = stemsOf(ask.replace(BRANCH_OR_COUNT, ' '))
-  const own = stemsOf(step).filter(w => !GO_WORDS.includes(w))
+  const asked = stemsOf(ask.replace(COUNT, ' '))
+  const own = ownWords(step)
   const known = new Set([...GO_WORDS, ...CODE_WORDS, ...own])
 
   return own.length > 0 && own.every(w => asked.includes(w)) && asked.every(w => known.has(w))
@@ -123,23 +136,36 @@ function namesStep(ask: string, step: string): boolean {
 
 /** Whether `ask` says what it is about: a thing it names, or a step the offer of `ledger` holds. */
 export const namesWork = ({ milestoneOffer }: Ledger, ask: string): boolean =>
-  namesSubject(ask) || (milestoneOffer?.item.options ?? []).some(step => namesStep(ask, step))
+  namesSubject(ask) || (milestoneOffer?.item.options ?? []).some(step => namesStep(ask.replace(NAME, ' '), step))
 
 /** Whether `ask` is about `step`, whatever else it says, as "Which remote should I push to?" is about "Push first". */
 export function isAboutStep(ask: string, step: string): boolean {
   const asked = stemsOf(ask)
-  const own = stemsOf(step).filter(w => !GO_WORDS.includes(w))
+  const own = ownWords(step)
 
   return own.length > 0 && own.every(w => asked.includes(w))
 }
 
-/** The one open question of `items` that only asks for the go on `step`, with its answer that gives it. */
-export function askOfStep(items: readonly Item[], step: string): StepAsk | null {
+/** Whether `option` says yes to `step` and nothing more, as "Yes", "Push" and "Yes, push it" do for "Push first". */
+function givesTheGo(option: string, step: string): boolean {
+  const rest = option.replace(YES, '')
+
+  return namesStep(rest, step) || stemsOf(rest).every(w => GO_WORDS.includes(w))
+}
+
+/**
+ * The one open question of `items` that only asks for the go on `step`, with its answer that gives it. `branch` is the
+ * session's own, which the person need not be told. An ask that names anything else is no match.
+ */
+export function askOfStep(items: readonly Item[], step: string, branch: string | null): StepAsk | null {
+  const withoutBranch = (text: string) =>
+    branch ? text.replaceAll(NAME_OR_WORD, name => (name === branch ? ' ' : name)) : text
   const asks = items.flatMap((i): StepAsk[] => {
     const [go, other] = i.options.filter(option => !LEAVES_IT.test(option))
     const isAnsweredByOnePress = i.kind === 'question' && !i.startsMilestone && !i.points && !i.dialog
+    const isOnlyGo = go !== undefined && other === undefined && givesTheGo(withoutBranch(go), step)
 
-    return go !== undefined && other === undefined && isAnsweredByOnePress && namesStep(i.ask, step)
+    return isOnlyGo && isAnsweredByOnePress && namesStep(withoutBranch(i.ask), step)
       ? [{ step, id: i.id, option: go }]
       : []
   })
@@ -147,8 +173,10 @@ export function askOfStep(items: readonly Item[], step: string): StepAsk | null 
   return asks.length === 1 ? (asks[0] ?? null) : null
 }
 
-const saysMoreThanItsAsk = (i: Item): boolean =>
+/** Whether the person would miss something of question `i` with only the button that gives `go`. */
+const saysMoreThanItsAsk = (i: Item, go: string): boolean =>
   i.helps.length > 0 ||
+  (i.rec !== null && i.rec !== go) ||
   [i.context, i.instructions, i.optionDescriptions, i.optionPreviews, i.previewPage, i.isDesignChoice].some(Boolean)
 
 /** The open questions that a button of the offer's open row stands for, so they need no row of their own. */
@@ -157,7 +185,7 @@ export function asksOnOfferRow(ledger: Ledger): Item[] {
 
   return stepAsks.length === 0
     ? []
-    : ledger.items.filter(i => stepAsks.some(ask => ask.id === i.id) && !saysMoreThanItsAsk(i))
+    : ledger.items.filter(i => stepAsks.some(ask => ask.id === i.id && !saysMoreThanItsAsk(i, ask.option)))
 }
 
 /**
@@ -198,15 +226,15 @@ const isWorkOnTypedWords = ({ person, press, activity }: ReadTurn): boolean =>
 type ReadTurn = Pick<Exchange, 'person' | 'press' | 'activity'>
 
 /**
- * The offer once the inbox model read a later reply that made none. It ends when that turn worked on what the person
- * typed, unless their Start is still on its way. The other steps were the earlier reply's, so they go, unless the turn
- * answered a press on one of them or on the row.
+ * The offer once the inbox model read a later reply that made none. It is over when that turn worked on what the person
+ * typed. The other steps were the earlier reply's, so they go, unless the turn answered a press on one of them or on
+ * the row.
  */
 export function withOfferOlder(ledger: Ledger, x: ReadTurn): Ledger {
   const offer = ledger.milestoneOffer
   if (!offer) return ledger
   const { item } = offer
-  if (isWorkOnTypedWords(x) && answerTo(ledger, item.id) !== START) return withoutOffer(ledger)
+  if (isWorkOnTypedWords(x)) return { ...ledger, milestoneOffer: { ...offer, isFromLastReply: false, isOver: true } }
   const isAboutOffer = x.press !== null && [item.id, ...(item.stepAsks ?? []).map(ask => ask.id)].includes(x.press.id)
   const taken = stepTaken(ledger, item, x.press)
   const options = isAboutOffer ? item.options.filter(option => option === START || option !== taken) : [START]

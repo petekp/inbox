@@ -4,7 +4,7 @@
 import type { Item, Ledger, MilestoneOffer, Session, StepAsk } from '../../types'
 import { restates } from '../domain/ask-match'
 import { inIdOrder } from '../domain/ledger-close'
-import { isMessageOnItsWay } from '../domain/last-actions'
+import { isAwaitingReply, isMessageOnItsWay } from '../domain/last-actions'
 import { askOfStep, isAboutStep, START, startAsk } from '../domain/milestone-offer'
 import { isReplyAction } from '../domain/presses'
 import { hasAgentPlan } from '../domain/status-agent-plan'
@@ -52,22 +52,37 @@ function isRepliedTo(s: Session, id: string): boolean {
   return isReplyAction(last?.action) && hasArrived && hasAgentTakenUp(s, id)
 }
 
-/** `offer` with the open question that asks for the go on each of its other steps, kept once that question closed. */
-function withStepAsks({ items }: Ledger, offer: MilestoneOffer): MilestoneOffer {
+/** Whether a press or reply on the row has not reached the agent, or was refused, so the row has to show that. */
+function hasMessageOut(s: Session, id: string): boolean {
+  const delivery = s.lastActions[id]?.delivery
+
+  return delivery !== undefined && delivery.state !== 'arrived'
+}
+
+/**
+ * `offer` with the open question that asks for the go on each of its other steps, kept once that question closed. An open
+ * one the agent changed is matched again.
+ */
+function withStepAsks({ ledger: { items }, place }: Session, offer: MilestoneOffer): MilestoneOffer {
   const { stepAsks: known = [], ...item } = offer.item
-  const found = item.options.flatMap(step => askOfStep(items, step) ?? [])
-  const stepAsks = [...known.filter(ask => !found.some(f => f.step === ask.step)), ...found]
+  const steps = [...new Set([...item.options, ...known.map(ask => ask.step)])]
+  const found = steps.flatMap(step => askOfStep(items, step, place?.branch ?? null) ?? [])
+  const isOpen = ({ id }: StepAsk) => items.some(i => i.id === id)
+  const closed = known.filter(ask => !isOpen(ask) && !found.some(f => f.step === ask.step))
+  const stepAsks = [...closed, ...found]
 
   return { ...offer, item: stepAsks.length > 0 ? { ...item, stepAsks } : item }
 }
 
 /**
  * The offer's row as it shows: without a step whose question closed, or on whose question the person already pressed or
- * types, which keeps its own row.
+ * types, which keeps its own row. So does every such question while the row waits for the agent and has no buttons.
  */
 function itemOnShow(s: Session, item: Item): Item {
   const { stepAsks: known = [], ...rest } = item
+  const isRowWaiting = isAwaitingReply(s.lastActions[item.id], s.presence)
   const isFree = ({ id }: StepAsk) =>
+    !isRowWaiting &&
     s.ledger.items.some(i => i.id === id) &&
     s.lastActions[id] === undefined &&
     s.typed?.drafts[id] === undefined &&
@@ -161,17 +176,18 @@ function withOffer<S extends Session>(s: S, offer: MilestoneOffer | null): S {
 /**
  * `s` with the row that offers the next milestone shown, hidden or gone. It shows while the person can act on it: no turn
  * runs, both calls have read the last one, nothing the session started still runs, and no other ask comes first. A
- * step with a question of its own gives that question's answer, and the question's row shows whenever the button does not. Hidden,
- * it comes back in its place. It goes for good once its milestone starts, or once the agent has the person's Start or
- * typed reply. A dismissed row keeps its offer, so Undo can bring it back.
+ * step with a question of its own gives that question's answer, and the question's row shows whenever the button does
+ * not. Hidden, it comes back in its place. It goes for good once its milestone starts, once the agent has the person's
+ * Start or typed reply, or once a later turn did other work. A dismissed row keeps its offer, so Undo can bring it back.
  */
 export function withMilestoneOfferSettled<S extends Session>(s: S): S {
   const saved = s.ledger.milestoneOffer
   if (!saved) return s.ledger.items.some(i => i.startsMilestone !== undefined) ? withOffer(s, null) : s
   const planned = offerOfPlan(s.ledger)
   if (planned === null) return withOffer(withHeldStartTakenBack(s, saved.item.id), null)
-  const offer = withStepAsks(s.ledger, planned)
-  if (isRepliedTo(s, offer.item.id)) return withOffer(s, null)
+  const offer = withStepAsks(s, planned)
+  const isOver = offer.isOver === true && !hasMessageOut(s, offer.item.id)
+  if (isOver || isRepliedTo(s, offer.item.id)) return withOffer(s, null)
   const { id } = offer.item
   const closed = closeOf(s.ledger, id)
   if (!closed || closed.how === 'dismissed') return withOffer(s, offer)

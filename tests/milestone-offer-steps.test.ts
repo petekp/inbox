@@ -1,6 +1,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { answerNote } from '../core/domain/inbox-text'
 import { sessionSummaryOf } from '../core/remote/summary'
 import { noteActivity } from '../core/runtime/session-turns'
 import { drawnPreconditions } from '../core/view/press-preconditions'
@@ -226,4 +227,87 @@ test('a held Start is not sent once its phase left the plan, and its row says so
 
   expect(w.delivered).toEqual([])
   expect(w.rows()).toEqual([PUSH])
+})
+
+const OWN_ROW: [string, string][] = [
+  ['names the branch it force-pushes', 'Force-push notes-export now? | Push / Not yet | -'],
+  ['pushes with force', 'Push notes-export with a force-push? | Push / Not yet | -'],
+  ['pushes to another branch', 'Push to origin/main now? | Push / Not yet | -'],
+  ['pushes to a server', 'Push to prod.example.com now? | Push / Not yet | -'],
+  ['recommends waiting', 'Push notes-export now? | Push / Not yet | Not yet'],
+  ['has no answer that pushes', 'Push notes-export now? | Do not push / Not yet | -'],
+  ['has two answers that go on', 'Push notes-export now? | Push / Push and open a PR | -'],
+]
+for (const [what, line] of OWN_ROW)
+  test(`a push question that ${what} shows beside the start row`, async () => {
+    const w = await offerWorld()
+    await w.turn({ ...FINISHED, ledger: `NEW: decide | - | ${line}\n${READY}` })
+
+    expect(w.rows()).toHaveLength(2)
+    expect(w.rows()[0]).toBe(BOTH)
+    expect(w.rows()[1]).toContain(line.split(' | ')[0])
+  })
+
+test('a push or a merge that the phase name also has is kept as its own question', async () => {
+  const plan = [{ name: 'Phase 1: export', status: 'working' }, { name: 'Phase 2: merge notes-export and publish' }]
+  const w = await offerWorld({ plan })
+  const line = 'NEW: decide | - | Merge notes-export now? | Yes / Not yet | -'
+  await w.turn({ ...FINISHED, ledger: `${line}\nOFFER: m2 | -` })
+  expect(w.read().ledger.items.map(i => i.ask)).toContain('Merge notes-export now?')
+
+  const pushes = await offerWorld({ plan: [{ name: 'Phase 1: export' }, { name: 'Phase 2: commit and push' }] })
+  await pushes.turn({ ...FINISHED, ledger: `NEW: decide | - | Push now? | Push / Not yet | -\n${READY}` })
+  expect(pushes.read().ledger.items.map(i => i.ask)).toContain('Push now?')
+})
+
+test('typed answers go by the questions on show, without the one behind the button', async () => {
+  const w = await offerWorld()
+  const remote = 'NEW: decide | - | Which remote should I push notes-export to? | origin / fork | -'
+  await w.turn({ ...FINISHED, ledger: `${PUSH_LINE.replace(/-$/, 'Push')}\n${remote}\n${READY}` })
+  expect(w.rows()).toEqual([BOTH, 'i3 Which remote should I push notes-export to? [origin / fork]'])
+  const { ledger } = w.read()
+  const next = { ...ledger, turn: ledger.turn + 1 }
+
+  expect(answerNote(next, '1. fork')).toContain('1 → "Which remote should I push notes-export to?"')
+  expect(answerNote(next, 'go')).toBe(null)
+})
+
+test('a push question the agent changed gets its own row, and the button no longer answers it', async () => {
+  const w = await offered()
+  await w.turn({
+    prompt: 'What does phase 2 cover?',
+    reply: 'Old notes. Which remote do you want?',
+    during: s => ({
+      ...s,
+      ledger: {
+        ...s.ledger,
+        items: s.ledger.items.map(i =>
+          i.id === 'i2' ? { ...i, ask: 'Which remote should I push to?', options: ['origin', 'fork'] } : i,
+        ),
+      },
+    }),
+  })
+
+  expect(w.rows()).toContain('i2 Which remote should I push to? [origin / fork]')
+  expect(w.read().ledger.items.flatMap(i => i.stepAsks ?? [])).toEqual([])
+})
+
+test('a reply on its way from the start row leaves the push in its own row', async () => {
+  const w = await offered()
+  await w.press({ action: 'type', id: 'i1', text: 'after lunch please' })
+
+  expect(w.rows()).toContain(PUSH)
+})
+
+test('an offer that ended keeps its row while a press or reply on it is out, and says when it was refused', async () => {
+  const w = await offerWorld()
+  await w.turn({ ...FINISHED, ledger: READY })
+  await w.press({ action: 'type', id: 'i1', text: 'after lunch please' })
+  await w.turn({ prompt: 'Fix the typo first', reply: 'Fixed.', during: working })
+  expect(allRows(await w.view()).map(r => r.id)).toContain('i1')
+
+  w.refuse('The session is closed')
+  await w.send()
+  expect(w.read().lastActions.i1?.delivery?.state).toBe('failed')
+  expect(allRows(await w.view()).map(r => r.id)).toContain('i1')
 })

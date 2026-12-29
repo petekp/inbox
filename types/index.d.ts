@@ -341,6 +341,8 @@ export type MilestoneOffer = {
   at: number
   /** Whether no later reply was read, so none says the milestone started. */
   isFromLastReply: boolean
+  /** Set once a later turn did other work. The row then stays only while a press or reply on it has not arrived. */
+  isOver?: true
 }
 
 /** One part of a question that asks for one decision on several things, such as one of seven design rules to approve. */
