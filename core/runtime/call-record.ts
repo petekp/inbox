@@ -1,6 +1,6 @@
 import { sliceHead } from '../domain/text'
 import type { Ask, CallReport } from './session-host'
-import type { CallAnswer, CallFailure, CallKind, CallRecord, Session } from '../../types'
+import type { CallAnswer, CallFailure, CallKind, CallRecord, RecordedCallKind, Session } from '../../types'
 
 /** How much of a host's reason a failure keeps. */
 const ERROR_CHARS = 500
@@ -52,7 +52,7 @@ export async function heardCall(
 }
 
 /** Why a call gave no usable answer, or null when it gave one. */
-function failureOf(kind: CallKind, heard: HeardCall, isParsed: boolean, at: number): CallFailure | null {
+function failureOf(kind: RecordedCallKind, heard: HeardCall, isParsed: boolean, at: number): CallFailure | null {
   if (heard.text !== null && isParsed) return null
   const { report, thrown, text } = heard
   const reason = thrown ?? report?.error ?? null
@@ -79,7 +79,7 @@ function failureOf(kind: CallKind, heard: HeardCall, isParsed: boolean, at: numb
  */
 export function withAnswer<S extends Session>(
   s: S,
-  kind: CallKind,
+  kind: RecordedCallKind,
   heard: HeardCall,
   isParsed: boolean,
   at: number,
@@ -105,7 +105,13 @@ export function withAnswer<S extends Session>(
  * `lastFailure` and clears its `recoveredAt`. A usable answer sets `recoveredAt` when a failure is saved and no call
  * has answered since, and otherwise leaves the session as it was.
  */
-export function withCall<S extends Session>(s: S, kind: CallKind, heard: HeardCall, isParsed: boolean, at: number): S {
+export function withCall<S extends Session>(
+  s: S,
+  kind: RecordedCallKind,
+  heard: HeardCall,
+  isParsed: boolean,
+  at: number,
+): S {
   const record = s.callFailures[kind.call]
   const failure = failureOf(kind, heard, isParsed, at)
   const isRecovery = !failure && record.lastFailure !== null && record.recoveredAt === null

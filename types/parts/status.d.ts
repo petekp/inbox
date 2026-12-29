@@ -218,6 +218,11 @@ export type SessionStatus = {
    */
   goalRemoved: GoalRemoved | null
   milestones: Milestone[]
+  /**
+   * The newest finished milestones of goals that changed since, oldest first, for what tells the person what finished
+   * while they were away. Absent until a goal with one changes, and in a Status an earlier build saved.
+   */
+  pastSteps?: Milestone[]
   nextMilestoneId: number
   /** What each subject serves, by subject id, as the Status call linked them. A subject with no entry is not linked yet. */
   serves: Record<string, Serves>

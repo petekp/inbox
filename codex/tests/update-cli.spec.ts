@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { readState, updateState } from '../src/state'
 import { codexAsk, runUpdates as runBothCalls } from '../src/update'
 import { BUNDLED_CLI, findCli } from '../src/cli'
+import { AWAY_CALL } from '../../node-host/detached-update'
 import { run } from '../../node-host/run'
 import { TIMED_OUT_CODE } from '../../core/domain/gh'
 import { PARTS_STATUS_SYSTEM } from '../../core/domain/status-prompt'
@@ -60,6 +61,20 @@ test('the update process runs the CLI its session saved, else the one its enviro
 
   assert.equal(await failedCli('/missing/saved/codex'), '/missing/saved/codex')
   assert.equal(await failedCli(null), '/missing/env/codex')
+})
+
+test('the update process in its away mode leaves the pending updates alone', async t => {
+  const updateScript = fileURLToPath(new URL('../plugin/dist/update.mjs', import.meta.url))
+  const dir = tempDir()
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  await updateState(dir, 's1', s => ({ ...s, pending: [{ ex: ex(1, 'Should I deploy?'), turnsStarted: 1 }] }))
+  execFileSync(process.execPath, [updateScript, 's1', AWAY_CALL], {
+    env: { PATH: process.env.PATH, INBOX_DATA: dir, CODEX_HOME: dir, CODEX_CLI_PATH: '/missing/env/codex' },
+  })
+
+  const saved = await readState(dir, 's1')
+  assert.equal(saved.pending.length, 1)
+  assert.equal(saved.callFailures.ledger.lastFailure ?? null, null)
 })
 
 test('a failed update saves the CLI it ran, its exit code, only the error and warning lines of its stderr, and which call failed, beside the failed state', async t => {

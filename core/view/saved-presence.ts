@@ -1,6 +1,6 @@
-import type { Absence, ActiveTurn, LastHere, Session, TurnEnd, TypedTime } from '../../types'
+import { isAwayNote } from './saved-away-note'
+import type { Absence, ActiveTurn, LastHere, Presence, TurnEnd, TypedTime } from '../../types'
 
-type Presence = Session['presence']
 type Fields = Record<string, unknown>
 
 const MAX_DATE_MS = 8.64e15
@@ -43,22 +43,14 @@ function isTurnEnd(v: unknown): v is TurnEnd {
   return e !== null && isNumber(e.turn) && isTime(e.at) && typeof e.how === 'string' && Object.hasOwn(HOW_ENDED, e.how)
 }
 
-const STEP_STATES: readonly unknown[] = ['open', 'done', 'dropped'] satisfies NonNullable<LastHere['steps']>[string][]
-
-function isLastHere(v: unknown): v is LastHere {
-  const here = fieldsOf(v)
-  if (here === null) return false
-  const steps = fieldsOf(here.steps)
-  const isStepsKnown = steps !== null && Object.values(steps).every(x => STEP_STATES.includes(x))
-  const isGoalKnown = here.goalSetAt === null || isTime(here.goalSetAt)
-
-  return isTime(here.at) && isGoalKnown && (here.steps === null || isStepsKnown)
-}
+const isLastHere = (v: unknown): v is LastHere => isTime(fieldsOf(v)?.at)
 
 function isAbsence(v: unknown): v is Absence {
-  const read = fieldsOf(v)?.read
+  const { read, endedAt, note } = fieldsOf(v) ?? {}
+  const isReadKnown = read === null || isLastHere(read)
+  const isNoteWhole = note === undefined || isAwayNote(note)
 
-  return isLastHere(v) && (read === null || isLastHere(read))
+  return isLastHere(v) && isReadKnown && isTime(endedAt) && isNoteWhole
 }
 
 /** `saved` when it is null or passes `isWhole`, null when it is damaged, and no field when it was never saved. */
@@ -81,11 +73,13 @@ export function savedPresence(saved: Partial<Presence> | undefined): Partial<Pre
     ...kept(fields, 'turnStartedAt', isTime),
     ...kept(fields, 'lastReplyAt', isTime),
     ...kept(fields, 'lastTypedMessageAt', isTime),
+    ...kept(fields, 'launchedAt', isTime),
     ...kept(fields, 'typedTime', isTypedTime),
     ...kept(fields, 'activeTurn', isActiveTurn),
     ...kept(fields, 'lastTurnEnd', isTurnEnd),
     ...kept(fields, 'workLeftIn', isNumber),
     ...kept(fields, 'lastHere', isLastHere),
     ...kept(fields, 'back', isAbsence),
+    ...kept(fields, 'awayNote', isAwayNote),
   }
 }

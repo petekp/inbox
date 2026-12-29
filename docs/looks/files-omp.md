@@ -15,6 +15,7 @@ Part of [the look map](../looks.md#files).
 | `omp/src/session-folders.ts` | omp host. The folder each session runs in, and the new place a session gets after omp's `/move` or `/wt`. |
 | `omp/src/own-process.ts` | omp host. This omp process: its pid, when it started and its machine, which a turn it runs is saved with. |
 | `omp/src/turn-recovery.ts` | omp host. What a session's start changes in a session another omp process left: a lost queue, a lost turn and its subagents. |
+| `omp/src/host-away.ts` | omp host. `followAway`: checks the shown session for a due call for the note's sentences, after each change and once a minute. |
 | `omp/src/omp-commands.ts` | omp host. Says which lines the person submits omp runs itself: a command, a shell line, a Python line or `.`. It holds the names of omp's built-in commands, which omp's `getCommands` leaves out. |
 | `omp/src/typed-messages.ts` | omp host. Keeps the messages each session's person typed until the agent reads them, and gives the presses made before each one, or the note that names those still queued, beside it. |
 | `omp/src/withdrawn-sends.ts` | omp host. Finds the queued presses that a stopped run put back in omp's editor, marks each Not sent, and takes its text out of the editor. |

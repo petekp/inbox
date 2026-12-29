@@ -47,33 +47,35 @@ component StatusSummary
     if since.title != ""
       column padding-top=8 align-items="stretch" -exact-layout-transition=rowLayout(reduced, holds)
         column margin=`0 ${fillInset(-1)}px` border-radius=fillRadius() background-color="surface.selected" align-items="stretch"
-          button press=onAction(StatusAction(key="", action="toggle-fold", tab="", target=since.fold, label=since.title, text="", emphasis="quiet", disabled=false)) disabled=pending appearance="none" border-width=0 background-color="transparent" padding=`8px ${fillPad()}px` border-radius=fillRadius() text-align="left" aria-expanded=since.isOpen testId="status-since"
-            :hover
-              background-color="transparent"
-            :active
-              background-color="surface.selected-pressed"
-            row gap=4 align-items="center" flex-wrap="wrap"
-              text since.title font-weight=600 color="ink.primary"
-              ActionIcon(name=(since.isOpen ? "chevron-down" : "chevron-right"), color="ink.muted", size=12)
+          if since.isEmpty
+            text since.title color="ink.muted" padding=`8px ${fillPad()}px` testId="status-since"
+          else
+            button press=onAction(StatusAction(key="", action="toggle-fold", tab="", target=since.fold, label=since.title, text="", emphasis="quiet", disabled=false)) disabled=pending appearance="none" border-width=0 background-color="transparent" padding=`8px ${fillPad()}px` border-radius=fillRadius() text-align="left" aria-expanded=since.isOpen testId="status-since"
+              :hover
+                background-color="transparent"
+              :active
+                background-color="surface.selected-pressed"
+              row gap=4 align-items="center" flex-wrap="wrap"
+                text since.title font-weight=600 color="ink.primary"
+                ActionIcon(name=(since.isOpen ? "chevron-down" : "chevron-right"), color="ink.muted", size=12)
           if since.isOpen
             column gap=8 padding=`0 ${fillPad()}px 8px`
-              if since.changes.length > 0
+              if since.sentences.length > 0
                 column gap=4
-                  for c in since.changes key=c.id
+                  for c in since.sentences key=c.id
                     row gap=8 align-items="start"
                       column width=16 padding-top=6 align-items="center"
                         MarkGlyph(mark=c.mark, color=c.color, running=false, reduced=reduced, size=8)
-                      text flex=1 min-width=0
-                        text c.name color="ink.primary"
-                        if c.word != ""
-                          text c.word color="ink.muted" white-space="nowrap"
+                      text c.text flex=1 min-width=0 color="ink.primary"
+                  if since.later != ""
+                    text since.later color="ink.muted"
               if since.decided.length > 0
                 column gap=4
                   if since.decidedLabel != ""
                     text since.decidedLabel color="ink.muted"
-                  column gap=8
+                  column gap=12
                     for choice in since.decided key=choice.id
-                      column gap=4 align-items="stretch" -exact-layout-transition=rowLayout(reduced, holds)
+                      column align-items="stretch" -exact-layout-transition=rowLayout(reduced, holds)
                         text color="ink.primary"
                           text choice.text
                           if choice.why != ""

@@ -29,14 +29,14 @@ export const looseAskKeys = ({ id, mark, tone, name, ask }: LooseAskRow): Status
   statusKeyPlan({ kind: 'ask', id, depth: 0, mark, tone, text: name, ask, branch: null })
 
 /**
- * The note's title, which folds it, then each choice in it. A choice the person replied to has no button, and still keeps
+ * The note's title, which folds it while there is something under it, then each choice in it. A choice the person replied to has no button, and still keeps
  * the selection, so sending a reply never moves it to another row.
  */
 function noteTargets(note: StepsNote, isUnfolded: (id: string) => boolean): StepsKeyTarget[] {
   const choices = isNoteOpen(note, isUnfolded) ? note.decided : []
 
   return [
-    { id: note.id, keys: [toggleFold(note.foldId, note.title)] },
+    { id: note.id, keys: note.isEmpty ? [] : [toggleFold(note.foldId, note.title)] },
     ...choices.map(({ id, reply }) => ({ id, keys: reply.key ? [reply.key] : [] })),
   ]
 }

@@ -111,6 +111,7 @@ export const HERDR: LookTable = {
     'status-faint-text': { kind: 'full' },
     'supporting-text': { kind: 'full' },
     'status-away-note': { kind: 'full' },
+    'status-away-call': { kind: 'host' },
     'status-lost-turn': { kind: 'host' },
     'seen-on-screen': {
       kind: 'different',

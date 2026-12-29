@@ -5,15 +5,17 @@ import { ledgerRead } from '../../core/domain/closed-answers'
 import { transcriptText } from './claude'
 import { callReport } from './inbox-model'
 import { systemText } from '../../core/domain/ledger-prompt'
+import { sharedAwayCalls } from './mod-away-shared'
 import { screen } from './mod-drawn'
 import { statusRecords } from './mod-engine-calls'
 import { modDelegate, modSessionsBelow } from './mod-delegate'
 import { askInboxModel } from './mod-host'
 import type { Mod } from './mod-ports'
 import { currentOwner, isCurrent, type Owner, resultsOrder } from './mod-sessions'
-import { mod } from './mod-state'
+import { mod, viewerLeases } from './mod-state'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
 import { type Ask, CATCH_UP_CALL, type CatchUpReply, runUpdates } from '../../core/runtime/session-host'
+import { tellAway as tellAwayWhenDue } from '../../core/runtime/away-calls'
 import { claimedStatusRefresh } from '../../core/runtime/session-status'
 import { noteActivity as noteTurnActivity } from '../../core/runtime/session-turns'
 import { refreshStatus, type StatusCall, type StatusRecords } from '../../core/runtime/status-records'
@@ -37,6 +39,7 @@ type UpdateCalls = Pick<
   | 'sendUi'
   | 'publishStatus'
   | 'syncLook'
+  | 'tellAway'
   | 'hostOf'
   | 'fetchPrs'
 >
@@ -85,6 +88,17 @@ export async function noteActivity(m: UpdateCalls, line: string) {
     })
     .catch(() => undefined)
   if (isClaimed) void refreshStatus(updateHost(m, owner)).catch(() => undefined)
+}
+
+/** Tells the person who is away, or just came back, what changed, when `tellAway` in `core/runtime` finds a call due. */
+export async function tellAway(m: UpdateCalls, owner = currentOwner()): Promise<void> {
+  if (owner.id === '' || !isCurrent(owner)) return
+  const host = updateHost(m, owner)
+  await tellAwayWhenDue({
+    ...host,
+    viewers: { read: async () => viewerLeases.peek(owner.id) },
+    shared: sharedAwayCalls(m.saves, owner.id),
+  }).catch(() => undefined)
 }
 
 function catchUpStatus(m: UpdateCalls, owner: Owner, transcript: string): StatusCall {

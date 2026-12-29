@@ -86,7 +86,7 @@ async function notePrompt(
     const before = { ...matched.state, lastActions }
     const r = recordPrompt(CLAUDE_CODE, before, text, isShown, matched.sentBy, personSource, delegate, isTyped, now)
     notes = r.notes
-    return isTyped ? messageTyped(r.state, now, text) : r.state
+    return isTyped ? messageTyped(r.state, now, text, delegate) : r.state
   })
   await markArrived(
     m.saves.commands?.(owner.id, () => void m.publishStatus()),

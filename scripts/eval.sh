@@ -29,6 +29,11 @@
 # Run the suite at each release, and after a
 # change to STATUS_SYSTEM, statusPrompt or the code that applies a Status answer.
 #
+# The away suite is the call that says what changed while the person was away: the cases in evals/away-cases.ts on
+# Sonnet, the Codex model, agy's inbox model, or a set of them, 5 runs each by default. It stops new calls at $0.75 of
+# reported cost, or at --max-cost, and refuses settings that could spend over $1. Run it after a change to AWAY_SYSTEM,
+# awayPrompt or the code that checks the sentences.
+#
 # Needs the claude CLI, or CLAUDE_CLI_PATH, for Sonnet and Opus, the codex CLI, or CODEX_CLI_PATH, for Codex, the
 # omp CLI and a Claude sign-in in omp (run omp, then /login) for omp, and agy, or AGY_CLI_PATH, signed in for agy. Each agy run copies
 # the sign-in file from ~/.gemini/antigravity-cli into its own home and loads nothing else from ~/.gemini. In the
@@ -44,6 +49,9 @@
 #                          [--judge] [--out results.json]
 #        ./scripts/eval.sh --suite status --judge-saved results.json [--unjudged] [--agent ...] [--replay ...]
 #        ./scripts/eval.sh --suite status --judge-pages folder [--judge-set 1|2] [--case page,page] [--runs N]
+#        ./scripts/eval.sh --suite away [--agent claude|codex|agy|both|all] [--runs N] [--case name,name]
+#                          [--dry-run] [--max-calls N] [--max-cost DOLLARS] [--parallel N] [--out results.json]
+#                          [--with first-results.json]
 #        ./scripts/eval.sh --compare <ref> [--suite model|agent|status|all] [--agent ...] [--runs N]
 #                          [--confirm-runs N] [--cap K] [--case ...] [--replay ...] [--no-confirm]
 #                          [--strict-review] [--dry-run] [--max-calls N] [--out results.json]
@@ -178,8 +186,13 @@ case "$suite" in
             --outfile="$bundle/status-run.mjs" --log-level=warning
         INBOX_EVAL_ROOT="$DIR" node "$bundle/status-run.mjs" "$@"
         ;;
+    away)
+        esbuild "$DIR/evals/away-run.ts" --bundle --platform=node --format=esm \
+            --outfile="$bundle/away-run.mjs" --log-level=warning
+        INBOX_EVAL_ROOT="$DIR" node "$bundle/away-run.mjs" "$@"
+        ;;
     *)
-        echo "Unknown suite: $suite. Use model, agent or status." >&2
+        echo "Unknown suite: $suite. Use model, agent, status or away." >&2
         exit 2
         ;;
 esac

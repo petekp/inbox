@@ -7,6 +7,7 @@ import { rowVersion } from '../../core/domain/preconditions'
 import type { ApplyPress } from '../../core/remote/herdr-app'
 import { startTurn, turnStarted } from '../../core/runtime/session-turns'
 import { NO_HOLDS } from '../../core/view/timing'
+import { AWAY_CHECK_MS } from '../../node-host/away-watch'
 import type { Activation } from '../src/activation'
 import { LEFT_REASON } from '../src/deliver'
 import { makeServer } from '../src/server'
@@ -103,9 +104,10 @@ async function harness(options: Options = {}) {
     },
     hcs: ['hc'],
     ...(events ? { spawn: () => linesOf(events, options.eventsReady ?? Promise.resolve()) } : {}),
-    every: (_ms, tick) => {
-      captured.tick = tick
-      return () => void stopped.push('clock')
+    every: (ms, tick) => {
+      const isAwayCheck = ms === AWAY_CHECK_MS
+      if (!isAwayCheck) captured.tick = tick
+      return () => void stopped.push(isAwayCheck ? 'away checks' : 'clock')
     },
     followHerdrPresses: apply => {
       captured.applyHerdr = apply
@@ -327,7 +329,7 @@ test('ends the session when agy closes stdin: endedAt set, terminal claim ended,
   expect((await agyStore.readState(dir, 'root-4')).endedAt).toBe(NOW)
   expect(ended).toEqual(['root-4'])
   expect(removed).toEqual(['root-4'])
-  expect(stopped.sort()).toEqual(['clock', 'herdr presses', 'saves'])
+  expect(stopped.sort()).toEqual(['away checks', 'clock', 'herdr presses', 'saves'])
 })
 
 async function draftAfterReply(root: string, open: readonly string[], pendingSend?: Options['pendingSend']) {

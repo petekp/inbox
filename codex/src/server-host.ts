@@ -24,7 +24,7 @@ import { NO_HOLDS } from '../../core/view/timing'
 import { startedFile, startHerdrFile } from '../../core/remote/herdr-app'
 import { startLocalPress } from '../../core/remote/local-press'
 import type { LocalApply } from '../../node-host/local-presses'
-import type { StartedFile } from '../../core/remote/herdr-app'
+import type { HerdrFileHost, StartedFile } from '../../core/remote/herdr-app'
 import { isPressFile } from '../../core/remote/herdr-press-file'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import type { Holds } from '../../core/view/timing'
@@ -40,9 +40,9 @@ import type { PressReply, ServerDeps } from './server'
 import { pageName } from './server-tools'
 import { POLL_MS, SETTLE_WINDOW_MS } from './settle'
 import { readState, updateState } from './state'
+import { awayWatch } from '../../node-host/away-watch'
 import { fileViewerStore } from '../../node-host/viewer-files'
 import { lockedCommandStore } from '../../node-host/session-state'
-import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import type { SessionState } from './state'
 import { withLostQueue, withRolloutArrivals } from './rollout-arrivals'
 import { newestTurnEvent, rolloutEnd, turnIn, withCurrentRollout } from './transcript'
@@ -89,9 +89,19 @@ export function makeSessionHost(
     return queueMessage(deps.exec, cli, s, message, (await deps.queueResumes?.(cli)) ?? false)
   }
 
+  const away =
+    deps.openCatchUp &&
+    awayWatch({ dir, now, storeOf: id => sessionStore(dir, id, now), start: deps.openCatchUp.startUpdate })
+  const checkAway = (id: string) => {
+    if (away) background.track(away.check(id))
+  }
+  if (away) deps.followClock?.(() => background.track(away.checkAll()))
+
   const hostFor = (
     id: string,
-  ): Omit<SessionHost<SessionState>, 'ask'> & HeldWaits<SessionState> & { viewers: ViewerStore } => {
+  ): Omit<SessionHost<SessionState>, 'ask'> &
+    HeldWaits<SessionState> &
+    Pick<HerdrFileHost<SessionState>, 'viewers' | 'tellAway'> => {
     let preparedCli: string | undefined
     const store = sessionStore(dir, id, now, deps.onWrite)
     const commands = lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id)))
@@ -121,6 +131,7 @@ export function makeSessionHost(
               : open(s, e.target),
       refreshPrsIfDue: async () => fetchPrsWhenDue(id, await readState(dir, id), true),
       checkDelegatesIfDue: async () => checkDelegatesWhenDue(id, await readState(dir, id), true),
+      tellAway: () => checkAway(id),
       refreshPrs: () => prFetches.fetchNow(id, () => fetchPrs(hostFor(id), true, true), true),
       fetchPrsInBackground: () => fetchPrsNow(id),
       gh: {
@@ -378,6 +389,8 @@ export function makeSessionHost(
     fetchPrsNow,
     fetchPrsWhenDue,
     checkDelegatesWhenDue,
+    checkAway,
+    watchAway: (id: string) => away?.watch(id),
     served,
     onPress,
     onHerdrFile,

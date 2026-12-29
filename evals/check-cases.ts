@@ -7,6 +7,7 @@ import { parseReply } from '../core/domain/reply-parse'
 import type { Ledger } from '../types'
 import { inputs, NOW, type Case } from './model-case'
 import { askReviewProblems } from './check-ask-review'
+import { awayProblems } from './check-away'
 import { withPrompt } from './agent-press'
 import type { CaseFile } from './agent-press'
 import { readCases } from './harness'
@@ -26,6 +27,7 @@ import { REPLAYS } from './status-replays'
  * - Every check uses only known keys and valid regular expressions (including nested `newQuestion` fields).
  * - Every agent Compare case gives the Compare press and checks that no close of the agent's takes effect.
  * - Every Ask again case passes a right run and fails each wrong one in `check-ask-review.ts`.
+ * - Every away case makes one call, passes a good answer and fails each wrong one in `check-away.ts`.
  * - Every Status replay's `serves` and `servesAlso` links name `'none'`, `'some'`, or a milestone id of the active goal.
  * - Judge calibration pages in `evals/judge-pages/` load as `pageSetProblems` asks.
  */
@@ -449,6 +451,8 @@ checkSecondQuestion(modelCases)
 
 for (const s of readJudgePages(join(root, 'evals', 'judge-pages'), [1, 2]))
   for (const p of pageSetProblems(s)) problems.push(`judge-pages set ${s.set}: ${p}`)
+
+problems.push(...(await awayProblems()))
 
 for (const p of problems) console.log(p)
 process.exit(problems.length > 0 ? 1 : 0)

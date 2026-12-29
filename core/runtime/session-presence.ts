@@ -1,9 +1,18 @@
-import { AWAY_MS, lastHereOf, stepsAt } from '../domain/presence'
+import { AWAY_MS, leftAtOf, noteSince } from '../domain/presence'
+import {
+  awayWorkOf,
+  emptyAwayNote,
+  hasAwayCallFailed,
+  hasUncoveredChange,
+  isAwayCallRunning,
+  movedAt,
+} from '../domain/away-note'
+import { sliceHead } from '../domain/text'
 import { LOOK_MIN_MS } from '../domain/status-children'
 import { isChoiceId } from '../domain/choices'
 import { isReplySent } from '../view/choice-reply'
 import { SETTLED_MS } from '../view/timing'
-import type { ActiveTurn, LastAction, Ledger, Session } from '../../types'
+import type { Absence, ActiveTurn, AwayNote, Exchange, LastAction, Ledger, Session, SessionStatus } from '../../types'
 
 /** How often a running turn saves that it is still active. */
 const TURN_SEEN_MS = 60_000
@@ -15,12 +24,14 @@ type Watched = { ledger: Ledger } & Pick<Session, 'presence' | 'lastActions'>
  * visit, whose note says what changed since the one before it.
  */
 export function personHere<S extends Watched>(s: S, at: number): S {
-  const before = lastHereOf(s)
+  const before = leftAtOf(s)
   if (before !== null && at < before.at) return s
   const isBack = before !== null && at - before.at >= AWAY_MS
-  const back = isBack ? { back: { ...before, read: null } } : {}
+  const note = isBack ? noteSince(s, before) : undefined
+  const back = isBack ? { back: { ...before, read: null, endedAt: at, ...(note ? { note } : {}) } } : {}
+  const { awayNote: _, ...presence } = s.presence
 
-  return { ...s, presence: { ...s.presence, ...back, lastHere: stepsAt(s.ledger.overview, at) } }
+  return { ...s, presence: { ...presence, ...back, lastHere: { at } } }
 }
 
 /**
@@ -50,20 +61,79 @@ function repliesShown<S extends Watched>(s: S, endedAt: number, pressedBy: numbe
   return { ...s, lastActions: { ...s.lastActions, ...Object.fromEntries(marked) } }
 }
 
+/** The replies kept for one absence, and how much of each. */
+const PIECES_KEPT = 12
+const PIECE_CHARS = 500
+
+const newestMove = (o: SessionStatus | null): number =>
+  o === null ? -Infinity : Math.max(-Infinity, ...awayWorkOf(o).map(movedAt))
+
+/**
+ * `after`, a session a Status answer has just been applied to, with the start of the reply it read kept for the person
+ * when the answer finished or changed work. `before` is the Status it was applied to.
+ */
+export function withReplyKept<S extends Session>(
+  before: SessionStatus | null,
+  after: S,
+  { reply }: Pick<Exchange, 'reply'>,
+  now: number,
+): S {
+  const here = leftAtOf(after)
+  const text = sliceHead(reply.replace(/\s+/g, ' ').trim(), PIECE_CHARS)
+  const isWorkChanged = newestMove(after.ledger.overview) > newestMove(before)
+  if (here === null || text === '' || !isWorkChanged) return after
+  const note = noteSince(after, here) ?? emptyAwayNote(here.at)
+  const awayNote = { ...note, pieces: [...note.pieces, { at: now, text }].slice(-PIECES_KEPT) }
+
+  return { ...after, presence: { ...after.presence, awayNote } }
+}
+
+const released = (note: AwayNote): AwayNote => (note.held ? { ...note, answer: note.held, held: null } : note)
+
+/** `s` with the sentences that arrived under an earlier look ready to show, as a look ends or a new one starts. */
+export function heldAnswerReleased<S extends Pick<Session, 'presence'>>(s: S): S {
+  const { awayNote, back } = s.presence
+  const isHeld = Boolean(awayNote?.held ?? back?.note?.held)
+  if (!isHeld) return s
+  const presence = {
+    ...s.presence,
+    ...(awayNote ? { awayNote: released(awayNote) } : {}),
+    ...(back?.note ? { back: { ...back, note: released(back.note) } } : {}),
+  }
+
+  return { ...s, presence }
+}
+
+/**
+ * Whether a look that ended at `endedAt` told the person all that `note`, as the look drew it, will say of `absence`. That
+ * a call failed is all it will say of the changes that call read.
+ */
+function isToldBy(note: AwayNote | undefined, absence: Absence, { ledger }: Watched, endedAt: number): boolean {
+  const isStillWriting = Boolean(note?.held) || isAwayCallRunning(note, endedAt)
+  const hasChange = ledger.overview !== null && hasUncoveredChange(ledger.overview, absence, null, endedAt)
+
+  return !isStillWriting && (!hasChange || Boolean(note?.answer) || hasAwayCallFailed(note, endedAt))
+}
+
 /**
  * The Status showed from `startedAt` to `endedAt`, long enough to be a look or not. A look counts a visit's note as
- * read when it ended after the absence the note tells of, and each choice made by `choicesMadeBy` as seen, with the
- * replies sent by then.
+ * read when it ended after the absence the note tells of and the look drew its sentences, and each choice
+ * made by `choicesMadeBy` as seen, with the replies sent by then.
  */
 export function noteShown<S extends Watched>(s: S, startedAt: number, endedAt: number, choicesMadeBy = endedAt): S {
+  const ready = heldAnswerReleased(s)
   const isLook = endedAt - startedAt >= LOOK_MIN_MS
-  if (!isLook) return s
-  const seen = repliesShown(choicesShown(s, endedAt, choicesMadeBy), endedAt, choicesMadeBy)
+  if (!isLook) return ready
+  const seen = repliesShown(choicesShown(ready, endedAt, choicesMadeBy), endedAt, choicesMadeBy)
   const { back } = seen.presence
-  const isNoteRead = back != null && back.read === null && endedAt - back.at >= AWAY_MS
+  const isNoteRead =
+    back != null &&
+    back.read === null &&
+    isToldBy(s.presence.back?.note, back, seen, endedAt) &&
+    endedAt - back.at >= AWAY_MS
   if (!isNoteRead) return seen
 
-  return { ...seen, presence: { ...seen.presence, back: { ...back, read: stepsAt(seen.ledger.overview, endedAt) } } }
+  return { ...seen, presence: { ...seen.presence, back: { ...back, read: { at: endedAt } } } }
 }
 
 /**

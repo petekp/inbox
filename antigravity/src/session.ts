@@ -273,7 +273,7 @@ export function applyTurnEvent(
       const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
       const typed = typedSinceTurn(s, e.text, now)
       const next = {
-        ...(r.sentBy === null ? withTypedTime(messageTyped(r.state, now, e.text), typed) : r.state),
+        ...(r.sentBy === null ? withTypedTime(messageTyped(r.state, now, e.text, delegate), typed) : r.state),
         turnStartStep,
         isCommandTurn: false,
       }

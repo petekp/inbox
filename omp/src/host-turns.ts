@@ -246,7 +246,9 @@ export function turnHandlers(
     if (isUnattended(ctx) || event.source !== 'interactive') return
     const id = sessionIdOf(ctx)
     const at = deps.now()
-    await change(id, typed.submitted(id, event.text, at, running === id)).catch(() => undefined)
+    const noted = typed.submitted(id, event.text, at, running === id)
+    const delegate = await context.delegate(id).catch(() => DELEGATE_UNREAD)
+    await change(id, s => noted(s, delegate)).catch(() => undefined)
   }
 
   // Not before_agent_start, which can run twice for one prompt and does not run for a queued message.

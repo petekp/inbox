@@ -47,6 +47,7 @@ import { ompPresses, startOmpInHerdrApp } from './host-presses'
 import { herdrLog } from '../../node-host/herdr-log'
 import { agentSender, messageOf } from './host-send'
 import { ompHerdrAsk } from './host-herdr-ask'
+import { followAway } from './host-away'
 import { panelCalls } from './host-panel'
 import type { Inbox } from './host-panel'
 import { ompDelegateReader, sessionCalls } from './host-sessions'
@@ -290,7 +291,10 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
         })
         .catch(() => undefined)
     }
-    return turns.start(ctx, parentFile)
+    const started = turns.start(ctx, parentFile)
+    followAway(ctx, context, sessions)
+
+    return started
   }
   pi.on('session_start', (_event, ctx) => start(ctx))
   pi.on('session_switch', (event, ctx) => start(ctx, event.reason === 'fork' ? event.previousSessionFile : undefined))
@@ -311,8 +315,14 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
   // the pinned types do not list them.
   const onLater = pi.on as unknown as (event: string, handler: (event: never, ctx: OmpContext) => unknown) => void
   onLater('session_clear', (event, ctx) => {
-    if (!isUnattended(ctx)) activity.reset()
-    return turns.onSessionClear(event, ctx)
+    if (isUnattended(ctx)) return
+    activity.reset()
+    const clearing = turns.onSessionClear(event, ctx)
+    const { isCurrent } = sessionOwner(ctx, context.memory)
+
+    return clearing.finally(() => {
+      if (isCurrent()) followAway(ctx, context, sessions)
+    })
   })
   pi.on('before_agent_start', turns.onBeforeAgentStart)
   pi.on('input', turns.onInput)

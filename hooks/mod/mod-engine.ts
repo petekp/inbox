@@ -8,6 +8,7 @@ import { syncLook } from './mod-pane-open'
 import type { Mod } from './mod-ports'
 import { fetchPrs } from './mod-prs'
 import { publishStatus } from './mod-publish'
+import { tellAway } from './mod-updates'
 import type { SaveEngine } from './mod-saves'
 import { commit } from './mod-session-write'
 import { hasStoreVersions, type StoreVersions } from './mod-store'
@@ -113,6 +114,7 @@ export function modFrom(engine: Engine, parts: BoundParts): Mod {
     commit: (owner, change) => commit(m, owner, change),
     sendUi: (events, surface) => sendUi(m, events, surface),
     publishStatus: (isEnding, isExit) => publishStatus(m, isEnding, isExit),
+    tellAway: () => tellAway(m),
     syncLook: isOpen => syncLook(m, isOpen),
     hostOf: (owner, surface) => hostOf(m, owner, surface),
     fetchPrs: (findsBranchPr, isPress) => fetchPrs(m, findsBranchPr, isPress),

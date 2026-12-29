@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { addAgentItem } from '../../core/domain/ledger-update'
 import { applied, parsedReply } from '../../core/runtime/session-turns'
 import { handleHook } from '../src/hook'
-import type { HookDeps } from '../src/hook'
+import type { HookDeps } from '../src/hook-deps'
 import { readState, updateState } from '../src/state'
 import { hookDeps, input, tempDir } from './helpers'
 

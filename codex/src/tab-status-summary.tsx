@@ -1,7 +1,6 @@
 import { CHOICE_FIELD } from '../../core/view/choice-reply'
 import { ROW_COPY } from '../../core/view/rows'
-import { CHANGE_WORD_GAP } from '../../core/view/steps-note'
-import type { NoteChange, NoteChoice, StepsNote } from '../../core/view/steps-note'
+import type { NoteChoice, NoteSentence, StepsNote } from '../../core/view/steps-note'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
 import { WAS_LEVEL } from '../../core/view/status-page-parts'
 import { Icon, inputOf, keyClass } from './row-actions'
@@ -63,20 +62,12 @@ export function HeadLineView({ line }: { line: HeadLine }) {
   )
 }
 
-const ChangeLine = ({ mark, tone, name, word }: NoteChange) => (
-  <div class="since-change">
+const SentenceLine = ({ mark, tone, text }: NoteSentence) => (
+  <div class="since-sentence">
     <span class={markClassOf(tone, false)}>
       <MarkGlyph text={mark} />
     </span>
-    <div>
-      {name}
-      {word === null ? null : (
-        <span class="muted unbroken">
-          {CHANGE_WORD_GAP}
-          {word}
-        </span>
-      )}
-    </div>
+    <div>{text}</div>
   </div>
 )
 
@@ -98,26 +89,34 @@ const ChoiceLine = ({ id, text, why, reply }: NoteChoice) => (
   </div>
 )
 
+const NoteTitle = ({ note, isOpen }: { note: StepsNote; isOpen: boolean }) =>
+  note.isEmpty ? (
+    <div class="since-title muted">{note.title}</div>
+  ) : (
+    <button
+      type="button"
+      class="since-title"
+      aria-expanded={isOpen}
+      data-turns={note.foldId}
+      onClick={e => clickFold(e, isOpen, () => toggleStatusFold(note.foldId))}
+    >
+      {note.title}
+      <Icon name={isOpen ? 'down' : 'right'} />
+    </button>
+  )
+
 /** What changed while the person was away. The whole title line opens and shuts it. */
 export function SinceNote({ note, isOpen, text }: { note: StepsNote; isOpen: boolean; text: NoteText[] }) {
   return (
     <div class="since" {...lineMotion(noteMotion(note.id))}>
       <div class="since-box">
-        <button
-          type="button"
-          class="since-title"
-          aria-expanded={isOpen}
-          data-turns={note.foldId}
-          onClick={e => clickFold(e, isOpen, () => toggleStatusFold(note.foldId))}
-        >
-          {note.title}
-          <Icon name={isOpen ? 'down' : 'right'} />
-        </button>
+        <NoteTitle note={note} isOpen={isOpen} />
         {text.map(l => (
           <div key={l.id} class="since-text" {...lineMotion(noteTextMotion(l.id))}>
-            {l.changes.map(c => (
-              <ChangeLine key={c.id} {...c} />
+            {l.sentences.map(x => (
+              <SentenceLine key={x.id} {...x} />
             ))}
+            {l.later === null ? null : <div class="since-later muted">{l.later}</div>}
             {l.decided.length === 0 ? null : (
               <div class="since-decided">
                 {l.decidedTitle === null ? null : <div class="muted">{l.decidedTitle}</div>}
