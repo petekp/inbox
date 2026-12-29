@@ -300,13 +300,18 @@ test('a lock created while the conversations are read holds the message for anot
   const advance = deliveryClock()
   const conversations: Conversations = { open: ['root'] }
   const h = harness([0], 1000, 'hc', conversations)
+  let reads = 0
   conversations.onRead = () => {
-    conversations.onRead = undefined
+    if (++reads > 1) return
     conversations.open = ['new']
     h.lockCreated('new')
   }
   const held = h.press('d1', 'answer')
-  await advance(500)
+  await advance(250)
+  expect(reads).toBe(1)
+  expect(h.state().held.map(m => m.text)).toEqual(['answer'])
+  await advance(250)
+  expect(reads).toBe(2)
   expect(await held).toEqual({ state: 'rejected', reason: LEFT_REASON })
   expect(h.calls).toEqual([])
 })

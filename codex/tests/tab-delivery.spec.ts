@@ -35,11 +35,14 @@ test('drainPendingMessages sends FIFO, deduplicates, retries failed reports with
   try {
     const posted: { id?: number; method: string; params: Record<string, unknown> }[] = []
     let failReport = false
+    let acknowledge = () => {}
+    const firstAck = new Promise<void>(resolve => (acknowledge = resolve))
     window.parent.postMessage = msg => {
       const req = msg as { id?: number; method: string; params: Record<string, unknown> }
       posted.push(req)
       if (typeof req.id !== 'number') return
-      queueMicrotask(() => {
+      const ready = req.method === 'ui/message' ? firstAck : Promise.resolve()
+      void ready.then(() => {
         if (req.method === 'tools/call' && req.params.name === 'inbox_delivery' && failReport) {
           window.dispatchEvent(
             new window.MessageEvent('message', {
@@ -84,6 +87,10 @@ test('drainPendingMessages sends FIFO, deduplicates, retries failed reports with
     assert.equal(posted.length, 0)
 
     await drain([first, first, { deliveryId: 'd2', text: 'second' }])
+    assert.deepEqual(texts(), ['first'])
+    assert.deepEqual(reports(), [])
+    acknowledge()
+    await new Promise(resolve => setImmediate(resolve))
     assert.deepEqual(texts(), ['first', 'second'])
     const accepted = [
       ['d1', 'accepted'],
