@@ -70,10 +70,17 @@ function pictureEl(id: string, picture: NonNullable<PointBlock['picture']>, p: P
     .when(path === null, e => e.bg(t.hover))
     .when(path !== null, e =>
       e.child(
-        image(path ?? '')
+        div()
+          .id(`whole ${id}`)
           .w_full()
           .h(whole)
-          .rounded(FILL_RADIUS),
+          .spring('height', HEIGHT_SPRING)
+          .child(
+            image(path ?? '')
+              .w_full()
+              .h_full()
+              .rounded(FILL_RADIUS),
+          ),
       ),
     )
     .when(!isInert && path !== null, e =>
