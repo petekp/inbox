@@ -313,6 +313,8 @@ test('a reply takes the place of only the lost comments it carries', () => {
   }
   expect(isOffered(typed('Rule 1: Shorter, please'))).toBe(false)
   expect(isOffered(typed('One more thing'))).toBe(true)
+  expect(isOffered(typed('Shorter words please'))).toBe(true)
+  expect(isOffered(typed('One more thing\nShorter'))).toBe(false)
   const lostLater = typed('One more thing', plainOf(shorterSent().queued))
   expect(isOffered(endedUnconfirmed(lostLater))).toBe(true)
 

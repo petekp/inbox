@@ -84,7 +84,18 @@ export function latestAnswers(last: LastAction | undefined, sending: readonly st
   return latest
 }
 
-/** The points whose lost comments a reply of `words` carries, as the reply field gave them or in other words. */
+/** Whether `text` stands in `words` on lines of its own. */
+function hasOwnLines(words: string, text: string): boolean {
+  const lines = (s: string) =>
+    `\n${s
+      .split('\n')
+      .map(line => line.trim())
+      .join('\n')}\n`
+
+  return lines(words).includes(lines(text))
+}
+
+/** The points whose lost comments a reply of `words` carries, each after its point's name or on lines of its own. */
 export const commentsCarried = (words: string, last: LastAction | undefined, sending: readonly string[]): string[] =>
   Object.entries(latestAnswers(last, sending)).flatMap(
     ([
@@ -94,7 +105,7 @@ export const commentsCarried = (words: string, last: LastAction | undefined, sen
         answer: { comment },
       },
     ]) =>
-      went === 'lost' && comment !== null && (words.includes(`${name}:`) || words.includes(comment)) ? [name] : [],
+      went === 'lost' && comment !== null && (words.includes(`${name}:`) || hasOwnLines(words, comment)) ? [name] : [],
   )
 
 /** `item` with only the answers that count as sent: those in a lost message do not. */

@@ -58,7 +58,7 @@ export type TypedFile = {
   seenAt: number
   isRead: boolean
   isRunning: boolean
-  /** The look that has a sent reply on its way, by row, and when its pane last ran. No other look shows its words. */
+  /** The look that has a sent reply on its way, by row, and when its pane last ran. No other look shows what it sent. */
   readonly senders: Map<string, { look: object; at: number }>
 }
 

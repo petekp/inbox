@@ -1,3 +1,4 @@
+import { foldedText } from '../../core/domain/ask-words'
 import type { UiState } from '../../core/view/ui-controller-types'
 
 /** The points page's name in the bar. */
@@ -6,8 +7,11 @@ export const POINTS_TITLE = 'Points'
 /** What a comment field's id starts with. A row's id holds no space. */
 const POINT_FIELD = 'point '
 
-/** Names the comment field of the point `name` of question `id`, as a row's id names its reply field. */
-export const pointFieldId = (id: string, name: string): string => `${POINT_FIELD}${id} ${name}`
+/**
+ * Names the comment field of the point `name` of question `id`, as a row's id names its reply field. It stays the same
+ * when the agent changes only the capitals of the name.
+ */
+export const pointFieldId = (id: string, name: string): string => `${POINT_FIELD}${id} ${foldedText(name)}`
 
 export const isPointFieldId = (fieldId: string): boolean => fieldId.startsWith(POINT_FIELD)
 

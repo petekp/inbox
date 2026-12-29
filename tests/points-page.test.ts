@@ -3,8 +3,11 @@ import { test } from './test-with-timeout'
 
 import { openPointEffects, openPointLabel } from '../core/domain/point-opens'
 import type { RowPress } from '../core/domain/presses'
+import { sessionSummaryOf } from '../core/remote/summary'
 import { pointsButton } from '../core/view/points-page'
 import { allRows } from '../core/view/rows'
+import { ownRowOf, scopedAskButtons } from '../core/view/scoped-plan'
+import { buildScopedView } from '../core/view/scoped-view'
 import { settledTyped, typedPressOf, typedWords, withTypedWords } from '../core/view/typed-words'
 import { restoredUi } from '../core/view/ui-controller'
 import { freshUi } from '../core/view/ui-controller-types'
@@ -248,4 +251,21 @@ test('a comment that nothing says arrived becomes a reply too, and one on its wa
   }
   expect(replyTo(deliveredAs(held, 'unconfirmed'))).toBe('Rule 3: Only when long')
   expect(replyTo(deliveredAs(held, 'queued'))).toBe('')
+})
+
+test('Answer each point is on a row of several sessions only where the look draws the page of points', () => {
+  const view = viewOf(S, freshUi(LOOK), T0)
+  const summary = sessionSummaryOf({
+    ...{ sessionKey: 'herdr:local:s1', sessionId: 's1', provider: 'herdr', client: 'claude-code' },
+    ...{ host: 'local', name: 'Builds', project: '/repo/app', agent: 'Claude', writtenAt: T0, session: S, view },
+  })
+  const row = buildScopedView({ summaries: [summary], scope: { kind: 'all' } }).asks.find(r => r.ask.id === 'i1')
+  if (!row) throw new Error('no row for the question')
+  const main = (hasPointsPage: boolean) =>
+    scopedAskButtons(row, false, true, ownRowOf(view, 'i1'), hasPointsPage)
+      .filter(b => b.emphasis === 'primary')
+      .map(b => b.label)
+
+  expect(main(false)).toEqual(['Reply'])
+  expect(main(true)).toEqual(['Answer each point'])
 })

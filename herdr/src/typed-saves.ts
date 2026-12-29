@@ -9,7 +9,7 @@ import {
   withTypedChanges,
   withTypedWords,
 } from '../../core/view/typed-words'
-import type { TypedChanges, TypedWords } from '../../types'
+import type { SavedReply, TypedChanges, TypedWords } from '../../types'
 import type { CachedSession } from './cached-session'
 import type { HerdrProvider } from './herdr-provider'
 import { endsWithin } from './reads'
@@ -33,8 +33,6 @@ type Look = {
   typing: string | null
   /** What of a row's words it can hold. A list opens no points page, so it holds the words of a reply alone. */
   kept(words: RowWords): RowWords
-  /** What the person changed there, as `words`, with what of `held` it can not hold. */
-  given(words: RowWords, held: RowWords): RowWords
   words: TypedWords | null
   take(changes: TypedChanges): void
 }
@@ -46,27 +44,34 @@ type Pane = {
   nextPressId(): number
 }
 
-/** `words` without the answers to points. */
-function wordsAlone({ draft, sent }: RowWords): RowWords {
-  const { points, tookBack, ...reply } = draft ?? { text: '', since: 0 }
+/** The two parts of a row's words: a typed reply, and the answers to a question's points. A send carries one of them. */
+type Part = 'reply' | 'answers'
+
+const otherPart = (part: Part): Part => (part === 'reply' ? 'answers' : 'reply')
+
+const partOf = (sent: SavedReply): Part => (sent.points ? 'answers' : 'reply')
+
+/** Part `reply` of one row's words with part `answers` of another's. A send of `first` goes before the other's. */
+function joined(reply: RowWords, answers: RowWords, first: Part): RowWords {
+  const { points: _points, tookBack: _tookBack, ...words } = reply.draft ?? { text: '', since: 0 }
+  const { points, tookBack } = answers.draft ?? {}
   const isOfPoints = points !== undefined || tookBack !== undefined
+  const since = words.since || (answers.draft?.since ?? 0)
+  const isEmpty = words.text.trim() === '' && !isOfPoints
+  const sentReply = reply.sent && partOf(reply.sent) === 'reply' ? reply.sent : null
+  const sentAnswers = answers.sent && partOf(answers.sent) === 'answers' ? answers.sent : null
 
   return {
-    draft: draft && isOfPoints ? (reply.text.trim() === '' ? null : reply) : draft,
-    sent: sent?.points ? null : sent,
+    draft: isEmpty ? null : { ...words, since, ...(isOfPoints ? { points, tookBack } : {}) },
+    sent: first === 'reply' ? (sentReply ?? sentAnswers) : (sentAnswers ?? sentReply),
   }
 }
 
-/** `words`, which have no answers to points, with those of `held`. */
-function withAnswersOf(words: RowWords, held: RowWords): RowWords {
-  const { points, tookBack, since } = held.draft ?? { since: 0 }
-  const isOfPoints = points !== undefined || tookBack !== undefined
+const NO_WORDS: RowWords = { draft: null, sent: null }
 
-  return {
-    draft: isOfPoints ? { ...(words.draft ?? { text: '', since }), points, tookBack } : words.draft,
-    sent: words.sent ?? (held.sent?.points ? held.sent : null),
-  }
-}
+/** `words` with only `part` of them. */
+const only = (words: RowWords, part: Part): RowWords =>
+  part === 'reply' ? joined(words, NO_WORDS, part) : joined(NO_WORDS, words, part)
 
 const at = (typed: TypedWords | null, row: string): RowWords => ({
   draft: typed?.drafts[row] ?? null,
@@ -90,6 +95,22 @@ const draftKey = ({ draft }: RowWords) => draft && JSON.stringify([draft.text, d
 /** Whether two looks hold the same words for a row. A list keeps no time for a draft, so the time does not count. */
 const isSameRow = (a: RowWords, b: RowWords): boolean => draftKey(a) === draftKey(b) && sentKey(a) === sentKey(b)
 
+/**
+ * What the shared words of a row become once a look that had `seen` has `words`, while they are `held`. A part the look
+ * did not change stays as held. So does one that went from the look after another look changed it.
+ */
+function withChanges(seen: RowWords, words: RowWords, held: RowWords): RowWords {
+  const isChanged = (part: Part) => {
+    const [before, now, shared] = [only(seen, part), only(words, part), only(held, part)]
+    const isGone = isSameRow(now, NO_WORDS)
+
+    return !isSameRow(before, now) && !(isGone && !isSameRow(before, shared))
+  }
+  const from = (part: Part) => (isChanged(part) ? words : held)
+
+  return joined(from('reply'), from('answers'), isChanged('answers') ? 'answers' : 'reply')
+}
+
 function changedRows(from: TypedWords | null, to: TypedWords | null): [string, RowWords][] {
   return Object.entries(typedChanges(from, to) ?? {}).filter(([row, now]) => !isSameRow(at(from, row), now))
 }
@@ -106,7 +127,6 @@ function pageLook(page: SessionPage, view: SessionView, cx: ScopeContext | undef
     owner: page,
     typing: page.ui.typing ?? (page.ui.pointsPage?.field ? page.ui.pointsPage.id : null),
     kept: words => words,
-    given: words => words,
     words: typedWords(page.ui, view.lastActions),
     take(changes) {
       const isTaken = (row: string) => row in changes
@@ -127,8 +147,7 @@ function listLook(list: ScopedList, entry: CachedSession, view: SessionView, nex
   return {
     owner: list,
     typing: typing?.startsWith(prefix) ? typing.slice(prefix.length) : null,
-    kept: wordsAlone,
-    given: withAnswersOf,
+    kept: words => only(words, 'reply'),
     words: typedWords(sentReplies.heldUnder(prefix, drafts), view.lastActions),
     take(changes) {
       for (const [rowId, { draft, sent }] of Object.entries(changes)) {
@@ -173,14 +192,12 @@ export class TypedSaves {
   /** Puts what the person changed on `look` in the shared words. */
   private give(look: Look, seen: TypedWords | null, file: TypedFile, now: number): void {
     for (const [row, words] of changedRows(seen, look.words)) {
-      const isOver = words.draft === null && words.sent === null
       if (words.sent === null && file.senders.get(row)?.look === look.owner) file.senders.delete(row)
-      const held = at(file.typed, row)
-      if (isOver && !isSameRow(at(seen, row), look.kept(held))) continue
       const draft = words.draft && { ...words.draft, since: words.draft.since || now }
-      const given = look.given({ ...words, draft }, held)
+      const given = withChanges(at(seen, row), { ...words, draft }, at(file.typed, row))
       file.typed = withTypedChanges(file.typed, { [row]: given })
-      if (words.sent) file.senders.set(row, { look: look.owner, at: now })
+      const isItsSend = words.sent !== null && given.sent !== null && partOf(words.sent) === partOf(given.sent)
+      if (isItsSend) file.senders.set(row, { look: look.owner, at: now })
       else if (given.sent === null) file.senders.delete(row)
     }
   }
@@ -200,13 +217,16 @@ export class TypedSaves {
     }
   }
 
-  /** Brings `look` what another one changed. Gives whether that was anything. */
+  /** Brings `look` what another one changed, but not what another one is sending. Gives whether that was anything. */
   private take(look: Look, file: TypedFile): boolean {
     const isElsewhere = (row: string) => file.senders.has(row) && file.senders.get(row)?.look !== look.owner
-    const hidden = Object.keys(file.typed?.sent ?? {}).filter(isElsewhere)
     const inSight = withTypedChanges(
       file.typed,
-      Object.fromEntries(hidden.map(row => [row, { draft: null, sent: null }])),
+      Object.fromEntries(
+        Object.entries(file.typed?.sent ?? {})
+          .filter(([row]) => isElsewhere(row))
+          .map(([row, sent]) => [row, only(at(file.typed, row), otherPart(partOf(sent)))]),
+      ),
     )
     const shown = keptBy(look, inSight)
     const isBusy = (row: string) => row === look.typing || file.senders.get(row)?.look === look.owner

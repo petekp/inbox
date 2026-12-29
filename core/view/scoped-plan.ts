@@ -94,13 +94,15 @@ function stepButtons(own: RowView | null, lettersUsed: number): ScopedPlanButton
  * "All N options", which stands for those `rowKeyPlan` folds on the session's own page. `own` is the row from
  * `ownRowOf`, whose steps go where that page has them: before a task's answers and after a question's. A summary says
  * only what a step is called, so a row with no `own` has none. A button with `isResult` is one of the steps and results
- * the row's connector leads to, as `results` of `rowKeyPlan` are.
+ * the row's connector leads to, as `results` of `rowKeyPlan` are. A look that draws the page of a question's points
+ * passes `hasPointsPage`.
  */
 export function scopedAskButtons(
   row: ScopedAskRow,
   canGoToSession: boolean,
   isAllShown = true,
   own: RowView | null = null,
+  hasPointsPage = false,
 ): ScopedPlanButton[] {
   const { ask } = row
   const goToSession: ScopedPlanButton[] = canGoToSession ? [GO_TO_SESSION] : []
@@ -137,9 +139,10 @@ export function scopedAskButtons(
       hotkey: ACTION_KEYS.done ?? null,
     })
   const hasDirectAnswer = answers.length > 0
-  const answerPoints: ScopedPlanButton[] = own?.item?.points
-    ? [{ is: 'answer-points', ...ANSWER_POINTS, emphasis: hasDirectAnswer ? 'normal' : 'primary' }]
-    : []
+  const answerPoints: ScopedPlanButton[] =
+    hasPointsPage && own?.item?.points
+      ? [{ is: 'answer-points', ...ANSWER_POINTS, emphasis: hasDirectAnswer ? 'normal' : 'primary' }]
+      : []
   const allOptions: ScopedPlanButton[] =
     shown.length < options.length
       ? [{ is: 'all-options', label: ROW_COPY.allOptions(options.length), emphasis: 'quiet', hotkey: null }]

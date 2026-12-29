@@ -7,6 +7,7 @@ import type { RowPress } from '../../core/domain/presses'
 import { PRESS_GUARD_MS } from '../../core/view/timing'
 import { TYPED_SAVE_MS } from '../../core/view/typed-words'
 import type { Session } from '../../types'
+import { pointFieldId } from '../src/points-place'
 import { SessionStore } from '../src/session-store'
 import {
   HERE,
@@ -16,6 +17,7 @@ import {
   found,
   later,
   now,
+  openByName,
   openedOn,
   pageRow,
   pathOf,
@@ -54,7 +56,8 @@ function pressId(panel: Panel, id: string) {
   later(PRESS_GUARD_MS + 1)
   panel.click(found(panel.paint(), id))
 }
-const pressOn = (panel: Panel, name: string, label: string) => pressId(panel, `button point ${ROW} ${name} ${label}`)
+const pressOn = (panel: Panel, name: string, label: string) =>
+  pressId(panel, `button ${pointFieldId(ROW, name)} ${label}`)
 const pressSend = (panel: Panel) => pressId(panel, `button ${ROW} send points`)
 
 function type(panel: Panel, text: string) {
@@ -69,9 +72,28 @@ async function openedPage(open = openPanel) {
   return panel
 }
 
-async function savedDrafts(panel: Panel) {
+function savedWords() {
+  const files = new Map<string, string>()
+  const typedIo = {
+    pathOf: (name: string) => name,
+    read: async (path: string) => files.get(path) ?? null,
+    write: async (path: string, text: string) => files.set(path, text),
+    make: async () => true,
+    removeEmpty: async () => null,
+    changedAt: async () => null,
+    names: async () => [...files.keys()],
+  }
+
+  return { files, startedApp: () => openPanel(undefined, new SessionStore(typedIo)) }
+}
+
+function shared(panel: Panel) {
   later(TYPED_SAVE_MS)
   panel.panel.scopes.typed?.sync(panel.cx as never)
+}
+
+async function savedDrafts(panel: Panel) {
+  shared(panel)
   await panel.panel.scopes.typed?.close()
 }
 
@@ -135,7 +157,7 @@ test('Escape closes the comment field and keeps its words, and a press on them o
   panel.press('escape')
   expect(openField(panel)).toBeNull()
   expect(texts(panel)).toContain('Only on roads')
-  pressId(panel, `press point ${ROW} ${SECOND}`)
+  pressId(panel, `press ${pointFieldId(ROW, SECOND)}`)
   expect(openField(panel)).toBe(SECOND)
 })
 
@@ -167,17 +189,7 @@ test('a question on All opens its points on the page of its own session', async 
 })
 
 test('answers not sent are on the page after Herdr restarts, though All was open when it quit', async () => {
-  const files = new Map<string, string>()
-  const typedIo = {
-    pathOf: (name: string) => name,
-    read: async (path: string) => files.get(path) ?? null,
-    write: async (path: string, text: string) => files.set(path, text),
-    make: async () => true,
-    removeEmpty: async () => null,
-    changedAt: async () => null,
-    names: async () => [...files.keys()],
-  }
-  const startedApp = () => openPanel(undefined, new SessionStore(typedIo))
+  const { startedApp } = savedWords()
   const first = await openedPage(startedApp)
   pressOn(first, FIRST, 'OK')
   pressOn(first, SECOND, 'Comment')
@@ -191,6 +203,69 @@ test('answers not sent are on the page after Herdr restarts, though All was open
   expect(sentAnswers()).toEqual([])
 })
 
+test('answers not sent outlast a reply to the same question sent from All', async () => {
+  const { files, startedApp } = savedWords()
+  const panel = await openedPage(startedApp)
+  pressOn(panel, FIRST, 'OK')
+  pressOn(panel, SECOND, 'Comment')
+  type(panel, 'Only on roads')
+  panel.press('escape')
+  panel.press('backspace')
+  shared(panel)
+  toAll(panel)
+  await panel.settle()
+  shared(panel)
+  panel.click(buttonOf(panel, scopedRow(HERE, ROW), 'Reply'))
+  type(panel, 'Wait for me')
+  shared(panel)
+  later(PRESS_GUARD_MS + 1)
+  panel.click(buttonOf(panel, scopedRow(HERE, ROW), 'Send'))
+  await panel.settle()
+  shared(panel)
+  const press = pressFile(writtenFiles.at(-1)?.text ?? '')
+  if (!press.ok || !isPressFile(press.file)) throw new Error('no reply was sent')
+  const { session, ...file } = JSON.parse(fileOf(HERE, now()))
+  const reply = { kind: 'talk', action: 'type', text: 'Reply', reply: 'Wait for me', at: now() }
+  const queued = { ...reply, delivery: { state: 'queued', message: 'Wait for me' } }
+  const lastActions = { ...session.lastActions, [ROW]: queued }
+  const lastPress = { id: press.file.id, outcome: 'applied' }
+  sessionFiles.set(pathOf(HERE), JSON.stringify({ ...file, lastPress, session: { ...session, lastActions } }))
+  await reread(panel)
+  later(5_000)
+  await reread(panel)
+  shared(panel)
+
+  openByName(panel, HERE)
+  shared(panel)
+  panel.click(buttonOf(panel, pageRow(ROW), 'Answer each point: 2 of 4 answered'))
+  expect(texts(panel)).toEqual(expect.arrayContaining(['✓ OK', 'Only on roads']))
+  pressOn(panel, THIRD, 'OK')
+  shared(panel)
+  expect(answers(panel)).toMatchObject({
+    [FIRST]: { comment: null },
+    [SECOND]: { comment: 'Only on roads' },
+    [THIRD]: { comment: null },
+  })
+  await savedDrafts(panel)
+  const saved = [...files.values()].join()
+  for (const words of ['Wait for me', 'Only on roads', THIRD]) expect(saved).toContain(words)
+})
+
+test('a comment field stays open when the agent changes only the capitals of its point', async () => {
+  const panel = await openedPage()
+  pressOn(panel, SECOND, 'Comment')
+  type(panel, 'Only on')
+  const { session } = JSON.parse(fileOf(HERE, now())) as { session: Session }
+  const items = session.ledger.items.map(item => ({
+    ...item,
+    points: item.points?.map(p => (p.name === SECOND ? { ...p, name: SECOND.toUpperCase() } : p)),
+  }))
+  await saveSession(panel, { ...session, ledger: { ...session.ledger, items } })
+  type(panel, 'Only on roads')
+  expect(texts(panel)).toContain('Send 1 of 4')
+  expect(Object.values(answers(panel) ?? {})).toMatchObject([{ comment: 'Only on roads' }])
+})
+
 test('why a picture did not open stays on its point once the session saved it', async () => {
   const points = [
     { name: FIRST, text: 'It clears one.', preview: '/state/inbox/pictures/a-1.png' },
@@ -202,7 +277,7 @@ test('why a picture did not open stays on its point once the session saved it', 
   panel.click(buttonOf(panel, pageRow(ROW), 'Answer each point'))
   copyPlace.openError = 'no such file'
   const open: RowPress = { action: 'open-point', id: ROW, name: FIRST }
-  pressId(panel, `button point ${ROW} ${FIRST} open`)
+  pressId(panel, `button ${pointFieldId(ROW, FIRST)} open`)
   await panel.settle()
   const failed = 'Could not open'
   expect(texts(panel).join(' ')).toContain(failed)
