@@ -12,6 +12,9 @@ members App
   // When this press opened its browser tab, or "" when it opened none.
   state localOpening = ""
   state localReady = false
+  // Whether this press waits for iOS's viewer. The viewer always says how it ended, and its own limits end a slow file.
+  // A question about a drawing holds the next file back for as long as the person takes to answer.
+  state localInViewer = false
   state localIndex = 0
   state localEffects: LocalEffect[] = []
   state localErrors: string[] = []
@@ -22,7 +25,7 @@ members App
   mutation localFormatted as shape LocalFeedback queue then localFinished
   task localEffect when localActive and localReady key=`${localSequence}:${localIndex}`
     after(1, runLocalEffect)
-  task localTimeout when localActive key=localSequence
+  task localTimeout when localActive and not localInViewer key=localSequence
     after(60000, localTimedOut)
 
   action startLocal(item: Button, session: string, row: string, version: string)
@@ -43,7 +46,9 @@ members App
       localOpening = ""
       // Safari allows a copy and a new tab only during the tap, so both start here, before the helper answers. Chrome and
       // Firefox refuse a copy once a new tab has the focus, and allow a tab for a few seconds, so theirs opens afterward.
-      send localWork = prepareLocal(sequence, session, item.key, row, version)
+      let viewerFile = page.navigationType == "" ? item.viewerFile : ""
+      localInViewer = viewerFile != ""
+      send localWork = prepareLocal(sequence, session, item.key, row, version, viewerFile, item.viewerName, `action-${item.key}`)
       if item.opensFile and page.navigationType != "" and tabRule.opensOnlyInTap
         let opening = `${time.epochAtZero + performanceNow()}`
         localOpening = opening
@@ -57,6 +62,7 @@ members App
         if localActive
           failLocal("The browser tab could not be checked.")
   action localPrepared
+    localInViewer = false
     match localWork
       case some(work)
         if localActive and work.sequence == localSequence
@@ -83,6 +89,7 @@ members App
               finishLocalPart("")
             else if effect.kind == "pdf" or effect.kind == "picture"
               openViewer(effect, `action-${localKey}`)
+            else if effect.kind == "shown"
               finishLocalPart("")
             else if effect.kind == "tab"
               let opening = localOpening == "" ? `${time.epochAtZero + performanceNow()}` : localOpening

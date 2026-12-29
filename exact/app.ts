@@ -30,14 +30,7 @@ import {
   changeFolds,
   planConnection,
 } from './client-shared.js'
-import {
-  deleteDownload,
-  downloadFile,
-  isViewerFile,
-  localEffects,
-  previewPathOf,
-  showDownload,
-} from './client-local-work'
+import { expectPdf, localEffects, previewPathOf, showFile } from './client-local-work'
 import { record, strings, isReceipt, isSnapshot } from './client-view'
 import { HELPER_HEADER, VIEW_SCHEMA, VIEW_SCHEMA_HEADER } from './wire-schema'
 import type { Answer, Result, Sources, Store } from './app.contract.d.ts'
@@ -80,7 +73,7 @@ function resolveApi(forceReset = false): Promise<string> {
   resolvingApi = lookup
   return lookup
 }
-export const grants = `net.fetch ${CONFIGURED_API}\nnet.fetch http://127.0.0.1:8877\nnet.fetch http://localhost:8877\nfs.read app:/data/drafts.json\nfs.write app:/data/drafts.json\nfs.read app:/data/navigation.json\nfs.read app:/data/navigation-v2.json\nfs.write app:/data/navigation-v2.json\nfs.read app:/data/pending\nfs.write app:/data/pending\nfs.read app:/data/views.json\nfs.write app:/data/views.json\nfs.write app:/tmp/preview.download\nsecret.keep inbox-device-key`
+export const grants = `net.fetch ${CONFIGURED_API}\nnet.fetch http://127.0.0.1:8877\nnet.fetch http://localhost:8877\nfs.read app:/data/drafts.json\nfs.write app:/data/drafts.json\nfs.read app:/data/navigation.json\nfs.read app:/data/navigation-v2.json\nfs.write app:/data/navigation-v2.json\nfs.read app:/data/pending\nfs.write app:/data/pending\nfs.read app:/data/views.json\nfs.write app:/data/views.json\nsecret.keep inbox-device-key`
 let deviceStore: Store | null = null
 let viewing: { session: string; since: number } | null = null
 
@@ -177,7 +170,12 @@ const sources: Sources = {
   },
   loadKeys: () => loadKeys(),
   changeFolds: args => changeFolds(args),
-  prepareLocal: async ([sequence, session, key, row, version], _store, _storage, native) => {
+  prepareLocal: async (
+    [sequence, session, key, row, version, viewerFile, viewerName, buttonId],
+    _store,
+    _storage,
+    native,
+  ) => {
     startCopy(native, sequence)
     const operation = Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join(
       '',
@@ -185,15 +183,22 @@ const sources: Sources = {
     const asked = { id: operation, session, row, version }
     try {
       const api = await resolveApi()
+      if (viewerFile !== '') {
+        const isShown = await showFile(native, {
+          name: viewerFile,
+          buttonId,
+          url: `${api}/api/file`,
+          method: 'POST',
+          body: JSON.stringify({ session, key, row, version }),
+          headers: { 'content-type': 'application/json', ...deviceKeyHeader(deviceStore, api) },
+        })
+        const shown = { kind: 'shown', value: '', name: viewerName, title: '', from: '', isCommand: false }
+        return { ...asked, ok: true, error: '', sequence, effects: isShown ? [shown] : [] }
+      }
       const body = JSON.stringify({ session, key, row, version, operation })
-      const value = await request('/api/local?picture-viewer', { method: 'POST', body }, { origin: api })
+      const value = await request('/api/local', { method: 'POST', body }, { origin: api })
       const effects = localEffects(value, asked, api)
       giveCopyText(native, sequence, effects.find(effect => effect.kind === 'copy')?.value ?? null)
-      const viewerFile = effects.find(isViewerFile)
-      if (viewerFile) {
-        await downloadFile(viewerFile, deviceKeyHeader(deviceStore, api))
-        void endPreview(viewerFile.value)
-      }
       return { ...asked, ok: true, error: '', sequence, effects }
     } catch (error) {
       giveCopyText(native, sequence, null)
@@ -225,15 +230,14 @@ const sources: Sources = {
     await endPreview(address)
     return { ok: true, id: '', state: 'stored', error: '' }
   },
-  showDownload: async ([name, button], _store, storage, native) => {
+  showFile: async ([url, name, buttonId], _store, _storage, native) => {
     try {
-      await showDownload(native, name, button)
-      return { ok: true, id: '', state: 'stored', error: '' }
+      const headers = deviceKeyHeader(deviceStore, new URL(url).origin)
+      const isShown = await showFile(native, { name, buttonId, url, method: 'GET', headers })
+      return { ok: true, id: url, state: isShown ? 'shown' : 'closed', error: '' }
     } catch (error) {
       const words = error instanceof Error ? error.message : 'The file could not be opened.'
-      return { ok: false, id: '', state: 'refused', error: words }
-    } finally {
-      await deleteDownload(storage)
+      return { ok: false, id: url, state: 'refused', error: words }
     }
   },
   copyLocal: async ([sequence, index, text], _store, _storage, native) => {
@@ -397,10 +401,7 @@ const sources: Sources = {
       request(`/api/sessions?session=${encodeURIComponent(session)}`, {}, { origin }),
     )
   },
-  loadNavigation: async (_args, _store, storage) => {
-    await deleteDownload(storage)
-    return loadSavedNavigation(storage)
-  },
+  loadNavigation: (_args, _store, storage) => loadSavedNavigation(storage),
   saveNavigation: async ([selected, search, places, tab, listTop], _store, storage) => {
     await storeNavigation(storage, { selected, search, places, tab, listTop })
     return { ok: true, id: '', state: 'stored', error: '' }
@@ -419,7 +420,7 @@ const sources: Sources = {
     await discardSavedDraft(storage, id, drafts)
     return { ok: true, id, state: 'stored', error: '' }
   },
-  loadInbox: async ([session, folds, collapsed, collapses, mode], _store, storage) => {
+  loadInbox: async ([session, folds, collapsed, collapses, mode], _store, storage, native) => {
     if (viewing?.session !== session) viewing = { session, since: 0 }
     const visit = viewing
     const shownSince = visit.since
@@ -444,6 +445,7 @@ const sources: Sources = {
       ),
     )
     if (value.connected && visit.since === 0) visit.since = value.serverNow
+    expectPdf(native, [...value.asks, ...value.findings])
     return value
   },
   press: async ([session, key, text, row, draft, previousId, undo, revision], _store, storage) => {

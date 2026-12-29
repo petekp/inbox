@@ -5,7 +5,7 @@ members App
   state previewTitle = ""
   state previewFrom = ""
   mutation previewEnded as shape Receipt queue
-  mutation viewerClosed as shape Receipt queue then viewerAnswered
+  mutation viewerSettled as shape Receipt queue then viewerAnswered
   action openPreview(effect: LocalEffect)
     blur()
     previewAddress = effect.value
@@ -16,14 +16,22 @@ members App
     previewAddress = ""
   action openViewer(effect: LocalEffect, button: string)
     blur()
-    send viewerClosed = showDownload(effect.title, button)
+    localInViewer = true
+    send viewerSettled = showFile(effect.value, effect.title, button)
   action viewerAnswered
-    match viewerClosed
+    localInViewer = false
+    match viewerSettled
       case some(result)
-        if not result.ok
-          failLocal(result.error)
+        if localActive and localEffects.map(effect => effect.value).includes(result.id)
+          if result.state == "closed"
+            localEffects = localEffects.filter(effect => effect.value != result.id)
+            localReady = true
+          else
+            finishLocalPart(result.error)
+        send previewEnded = endPreview(result.id)
       case none
-        failLocal("The file could not be opened.")
+        if localActive
+          finishLocalPart("The file could not be opened.")
 
 component PreviewPane
   props
