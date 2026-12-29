@@ -37,7 +37,9 @@ export class ListWindow {
 
   dragBarTo(y: number) {
     this.pressBarAt(y)
-    this.list.windowPointer?.({ pressed_button: 'left' }, this.panel.cx)
+    const move = this.list.windowPointer
+    if (!move) throw new Error('The list has no pointer handler')
+    move({ pressed_button: 'left' }, this.panel.cx)
   }
 
   pressBarAt(y: number) {
@@ -46,9 +48,9 @@ export class ListWindow {
   }
 
   pressWindow(fromTopRight: { x: number; y: number }) {
-    allOf(this.panel.drawOnce())
-      .find(n => n.windowPress !== null)
-      ?.windowPress?.({ local_position: fromTopRight }, this.panel.cx)
+    const press = allOf(activePage(this.panel.drawOnce())).find(n => n.windowPress !== null)?.windowPress
+    if (!press) throw new Error('The active page has no window press handler')
+    press({ local_position: fromTopRight }, this.panel.cx)
   }
 
   press(key: string) {

@@ -117,7 +117,10 @@ test('an order_prs call ranks its PRs above the rest, tracks one the session lac
   expect(cleared.state.ledger.prOrder).toBeNull()
   expect(cleared.personLine).toBe('PR order cleared')
   expect(tab(cleared.state).order).toBeNull()
-  expect(ranks(cleared.state).every(([, isRanked]) => !isRanked)).toBe(true)
+  const original = ranks(s)
+  expect(original.length).toBeGreaterThan(0)
+  expect(ranks(cleared.state)).toEqual(original)
+  expect(original.every(([, isRanked]) => !isRanked)).toBe(true)
   expect(otherPrsStart(tab(cleared.state).drawn)).toBeNull()
   expect(recorded(CLAUDE_CODE, s, 'order_prs', { numbers: [3] }, at, TOOL_FIELDS, null).result).toBe(
     'Not set: give repo as owner/name.',

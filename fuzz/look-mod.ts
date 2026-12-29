@@ -23,7 +23,7 @@ function caseOf(rng: Rng): ModCase {
 
 /** Runs cases in the plugin test engine, as one fuzz file, and returns each case's failures by name. */
 async function runCases(
-  cases: { name: string; c: ModCase }[],
+  cases: { name: string; c: ModCase; requireRecords?: boolean }[],
   dir: string,
   batch = 'cases',
 ): Promise<Map<string, ModFailure[]>> {
@@ -67,7 +67,7 @@ async function shrunkOf(c: ModCase, rule: string, dir: string): Promise<ModCase>
 export async function runMod(seed: number, runs: number, out: string): Promise<{ lines: string[]; isBroken: boolean }> {
   const dir = join(out, 'mod')
   mkdirSync(dir, { recursive: true })
-  const seeds = MOD_SEEDS.map((s, i) => ({ name: `seed-${i}`, c: s.case }))
+  const seeds = MOD_SEEDS.map((s, i) => ({ name: `seed-${i}`, c: s.case, requireRecords: true }))
   const generated = Array.from({ length: runs }, (_, n) => ({ name: `case-${n}`, c: caseOf(rngOf(seed, n)) }))
   const found = await runCases([...seeds, ...generated], dir)
   const seedLines = MOD_SEEDS.map((s, i) => {

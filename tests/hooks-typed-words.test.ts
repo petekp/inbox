@@ -101,7 +101,9 @@ test('words typed on the sample are never saved to the real session', async ($, 
   await pane.press({ key: 'hide-demo' })
   await clock.advance(TYPED_SAVE_MS * 2)
   await clock.settle()
-  expect(storedTyped() ?? null).toBe(null)
+  const saved = JSON.parse(w.stored.get('s:session-1') ?? '{}')
+  expect(saved.ledger.items).toMatchObject(SAVED_SESSION.ledger.items)
+  expect(saved.typed ?? null).toBe(null)
 })
 
 test('a sent reply that never arrived is back in its field once the saved session can be read again', async ($, on) => {

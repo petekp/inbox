@@ -72,16 +72,22 @@ test('a row’s follow-ups share its buttons’ last line only when all of them 
   const buttons = labelsOf(keys)
   const followUps = labelsOf(more)
   const lineOf = (lines: string[], label: string) => lines.findIndex(l => new RegExp(`(↵|\\w) ${label} `).test(l))
+  const last = buttons.at(-1)
+  if (!last || !followUps.length) throw new Error('Missing buttons or follow-ups')
   const forms = new Set<string>()
   for (let width = 30; width <= 120; width++) {
     const lines = text(screen, ui, width).split('\n')
-    const lastButton = lineOf(lines, buttons.at(-1)!)
+    const lastButton = lineOf(lines, last)
     const followUpLines = followUps.map(label => lineOf(lines, label))
     expect(lastButton, `at ${width} columns`).toBeGreaterThan(0)
     if (followUpLines[0] === lastButton) {
       expect(followUpLines, `at ${width} columns`).toEqual(followUps.map(() => lastButton))
       forms.add('shared')
-    } else forms.add('own')
+    } else {
+      for (const at of followUpLines) expect(at, `at ${width} columns`).toBeGreaterThan(lastButton)
+      expect(followUpLines).toEqual([...followUpLines].sort((a, b) => a - b))
+      forms.add('own')
+    }
   }
   expect([...forms].sort()).toEqual(['own', 'shared'])
 })
@@ -294,7 +300,9 @@ test('PR buttons follow the shared plan order for the block, its threads and its
   const block = prBlockActions(pr, isSent, prs.branchRef, presses, prSyncOf(screen.view.sync, pr.ref)).actions
   expect(block.slice(0, 2).map(a => a.label)).toEqual(['Try again', 'Resolve conflicts'])
   const lines = text(screen, withCursorOn({ ...INITIAL_UI, tab: 'prs' }, prMarkId(ref))).split('\n')
-  expect(lines.findIndex(l => l.includes('Refresh PRs'))).toBeLessThan(lines.findIndex(l => l.includes(pr.title)))
+  const refresh = lines.findIndex(l => l.includes('Refresh PRs'))
+  expect(refresh).toBeGreaterThanOrEqual(0)
+  expect(refresh).toBeLessThan(lines.findIndex(l => l.includes(pr.title)))
   expect(lines.join('\n')).toContain('Last refresh failed: HTTP 502')
   const plans = [
     block,

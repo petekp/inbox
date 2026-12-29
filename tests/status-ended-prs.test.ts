@@ -150,8 +150,9 @@ describe('a linked PR that merged or closed', () => {
         ?.split('</your-answer>')
         .at(-1)
     expect(await asked('MERGED')).toContain('DONE')
-    expect(await asked('CLOSED')).toContain('SET')
-    expect(await asked('CLOSED')).not.toContain('DONE')
+    const closed = await asked('CLOSED')
+    expect(closed).toContain('SET')
+    expect(closed).not.toContain('DONE')
   })
 
   test('is asked about again when the answer only links other work to its row', async () => {

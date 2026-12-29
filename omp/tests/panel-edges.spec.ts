@@ -56,8 +56,11 @@ test('a new row’s title keeps its tint as the row settles, while a settled row
     { ...NO_HOLDS, shownSince: NOW },
   )
   const tinted: Style = { ...style, tint: (tone, _share, shown) => `<${tone}>${shown}` }
-  const titleTint = (screen: PanelScreen, ui: PanelUi) =>
-    render(screen, ui, 120, NOW, tinted).some(l => /<key>.*Dismiss a glance with a pinch/.test(l))
+  const titleTint = (screen: PanelScreen, ui: PanelUi) => {
+    const line = render(screen, ui, 120, NOW, tinted).find(l => l.includes('Dismiss a glance with a pinch'))
+    if (!line) throw new Error('Missing the question title')
+    return /<key>.*Dismiss a glance with a pinch/.test(line)
+  }
   const isNew = { ...INITIAL_UI, newRows: { d11: { tab: 'needsYou', shownAt: NOW } } }
 
   expect(titleTint(screenOf(), isNew)).toBe(true)

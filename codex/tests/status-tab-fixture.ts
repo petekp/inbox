@@ -57,7 +57,7 @@ export async function openStatus(
   }
 }
 
-export const workRow = (id: string) => document.querySelector<HTMLElement>(`[${WORK_ATTRIBUTE}="${id}"]`)
+export const workRow = (id: string) => document.querySelector<HTMLElement>(`[${WORK_ATTRIBUTE}~="${id}"]`)
 
 export const holds = (id: string) => (el: HTMLElement | null) => {
   const row = workRow(id)

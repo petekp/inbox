@@ -327,7 +327,9 @@ test('a refused dialog in the rollout leaves no open dialog and no activity line
     s.dialogQuestions.map(q => [q.callId, q.question]),
     [['call-2', 'Which region?']],
   )
-  assert.equal(s.ledger.items[0]?.dialog, undefined)
+  const database = s.ledger.items.find(i => i.ask === DATABASE.title)
+  assert.ok(database)
+  assert.equal(database.dialog, undefined)
   assert.deepEqual(s.pending[0]?.ex.activity, [
     'asked the user in a dialog: "Which region?" (options: East / West); still open, waiting on the user\'s answer',
   ])

@@ -11,9 +11,14 @@ import { drawn, NOW, onPage, screenOf, strip, style, text } from './panel-harnes
 import { OPEN_FOLDS, stoppedScreen } from './panel-steps-fixtures'
 
 const open = { ...onPage, statusUnfolded: OPEN_FOLDS }
-const lineAt = (lines: string[], s: string) => lines.findIndex(l => l.includes(s))
-const stepAt = (lines: string[], name: string) =>
-  lines.findIndex(l => /^ \S /.test(l) && l.slice(3).startsWith(name.slice(0, 12)))
+function lineAt(lines: string[], label: string, step = false) {
+  const at = lines.findIndex(l =>
+    step ? /^ \S /.test(l) && l.slice(3).startsWith(label.slice(0, 12)) : l.includes(label),
+  )
+  if (!label || at < 0) throw new Error(`Missing Status line: ${label}`)
+  return at
+}
+const stepAt = (lines: string[], name: string) => lineAt(lines, name, true)
 
 test('the Status page draws the goal, the summary, the steps with who has each, the done fold, the asks of no step, then other work', () => {
   const screen = screenOf()
@@ -28,7 +33,8 @@ test('the Status page draws the goal, the summary, the steps with who has each, 
     'Also under way',
   ].map(s => lineAt(lines, s))
 
-  expect(order.every(n => n >= 0)).toBe(true)
+  expect(steps.steps.length).toBeGreaterThan(0)
+  expect(steps.done?.rows.length).toBeGreaterThan(0)
   expect(order).toEqual([...order].sort((a, b) => a - b))
   for (const step of steps.steps) {
     const line = lines[stepAt(lines, step.name)] ?? ''
@@ -45,6 +51,7 @@ test('a step’s rows hang from its mark, ├─ for each and └─ for the las
 
   expect(trunk).toContain('├─')
   const last = trunk.indexOf('└─')
+  expect(trunk.indexOf('├─')).toBeGreaterThanOrEqual(0)
   expect(last).toBeGreaterThan(trunk.indexOf('├─'))
   expect(trunk.slice(0, last).every(g => g.startsWith('│') || g === '├─')).toBe(true)
 })

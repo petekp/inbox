@@ -265,6 +265,6 @@ test('a Status answer that lands after /clear goes to the conversation it was fo
   await clock.settle()
 
   expect(session!.ledger.overview).toBeNull()
-  expect(JSON.parse(w.stored.get('s:session-2') ?? '{}').ledger?.overview ?? null).toBeNull()
+  expect(JSON.parse(w.stored.get('s:session-2') ?? '{}').ledger.overview).toBeNull()
   expect(JSON.parse(w.stored.get('s:session-1') ?? '{}').ledger.overview?.head?.title).toBe('Adding a greeting CLI')
 })

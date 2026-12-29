@@ -130,9 +130,13 @@ test('a press during a turn reads Queued until its prompt enters, a refused repl
   expect(prompts.at(-1)).toContain('carry on\n</person>')
   expect(prompts.at(-1)).not.toContain('Re "Use Node or Python?"')
 
+  const sentBefore = w.sent.length
   await pane.press({ key: 'retry-i1' })
   await clock.settle()
-  expect(w.sent.at(-1)).toBe('Re "Use Node or Python?": Node')
+  expect(w.sent.slice(sentBefore)).toEqual([])
+  expect((await pane.find({ key: 'settled-i1' }))?.text).toContain('Sending: Node')
+  await clock.advance(SETTLED_MS)
+  expect(w.sent.slice(sentBefore)).toEqual(['Re "Use Node or Python?": Node'])
   expect(await pane.find({ key: 'row-i1' })).toBeUndefined()
 })
 

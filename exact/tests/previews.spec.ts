@@ -294,19 +294,21 @@ test('media can be read in parts', async () => {
   expect((await read('bytes=20-')).status).toBe(416)
 })
 
-test('a previews page opens only the option files its question recorded, each at its own address', async () => {
+test('a preview opens only recorded options, each at its own address', async () => {
   await put('one.html', '<img src="one-only.png">')
   await Promise.all([put('two.png'), put('unrecorded.html'), put('one-only.png')])
   const choices = ['one.html', 'two.png', 'unrecorded.html'].map(name => ({ name, preview: join(folder, name) }))
   await put('previews.html', '<plaintext id="compare-data" hidden>' + JSON.stringify({ pick: 'one.html', choices }))
-  const recorded = [join(folder, 'one.html'), join(folder, 'two.png')]
-  const preview = await open('previews.html', { optionPreviews: recorded })
+  const preview = await open('previews.html', { optionPreviews: choices.slice(0, 2).map(c => c.preview) })
   const html = await (await page(preview)).text()
-  const drawn = JSON.parse(html.slice(html.lastIndexOf('hidden>') + 7)).choices as Record<string, string>[]
-  const [one, two, unrecorded] = drawn
+  const [one, two, unrecorded] = JSON.parse(html.slice(html.lastIndexOf('hidden>') + 7)).choices as Record<
+    string,
+    string
+  >[]
   expect(unrecorded).toEqual({ name: 'unrecorded.html', elsewhere: join(folder, 'unrecorded.html') })
   const at = (address: string | undefined, use: string) => {
-    const url = new URL(address ?? '', `${ORIGIN}/api/previews/${preview.token}/files/`)
+    if (!address) throw new Error('Missing preview URL')
+    const url = new URL(address, `${ORIGIN}/api/previews/${preview.token}/files/`)
     return previewFileRoute(new Request(url, { headers: { 'sec-fetch-dest': use } }), ORIGIN)
   }
   expect((await at(one?.shown, 'iframe')).status).toBe(200)
@@ -317,8 +319,9 @@ test('a previews page opens only the option files its question recorded, each at
   endPreview(preview.token)
   expect((await at(one?.shown, 'iframe')).status).toBe(404)
 
-  const agents = await open('previews.html')
-  expect(await (await page(agents)).text()).not.toContain('"shown"')
+  const source = await (await page(await open('previews.html'))).text()
+  expect(source).toContain('one.html')
+  expect(source).not.toContain('"shown"')
 })
 
 test('a page in an older encoding keeps its letters', async () => {

@@ -1,8 +1,8 @@
 import './gpui-stand-in'
 import { expect, setSystemTime, test } from 'bun:test'
 
-import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
 import { SETTLED_MS } from '../../core/view/timing'
+import { writtenPresses } from './agents'
 import { NOW } from './fixtures'
 import { allOf, openPanel, writtenFiles } from './gpui-stand-in'
 
@@ -26,11 +26,7 @@ const isPressable = (panel: Panel, label: string) => {
   return !b.isDisabled && b.click !== null
 }
 
-const sentActions = () =>
-  writtenFiles.flatMap(f => {
-    const read = pressFile(f.text)
-    return read.ok && isPressFile(read.file) ? [read.file.press.action] : []
-  })
+const sentActions = () => writtenPresses().map(({ file }) => file.press.action)
 
 test('a press on a question holds out only its own button, so the row’s other options and buttons still press', async () => {
   writtenFiles.length = 0

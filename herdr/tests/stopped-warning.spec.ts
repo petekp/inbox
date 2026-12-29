@@ -145,16 +145,16 @@ test('the stopped warning comes and goes on an open question, finding and thread
     b => b.kind === 'row' && b.isSelectable && threadIds.has(b.id),
   )?.id
   if (!threadId) throw new Error('the demo PR has no thread the person can open')
-  const forms: [string, Session, LookUi][] = [
-    ['question', s, uiOn('needsYou', { selected: question.id })],
-    ['finding', s, uiOn('findings', { selected: finding.id })],
-    ['PR block and Rank again', ordered, uiOn('prs')],
-    ['thread', s, uiOn('prs', { selected: threadId })],
+  const forms: [string[], Session, LookUi][] = [
+    [[question.id], s, uiOn('needsYou', { selected: question.id })],
+    [[finding.id], s, uiOn('findings', { selected: finding.id })],
+    [[prMarkId(pr.ref), RANK_AGAIN_ID], ordered, uiOn('prs')],
+    [[threadId, prMarkId(pr.ref)], s, uiOn('prs', { selected: threadId })],
   ]
   const isShownEarly = (x: { text: string | null; opacity: number; share: number }) =>
     x.text === STOPPED_WARNING && x.opacity > 0 && x.share < 0.9
 
-  for (const [form, session, ui] of forms)
+  for (const [blocks, session, ui] of forms)
     for (const isShown of [true, false]) {
       const frames = framesOf(
         [
@@ -164,6 +164,12 @@ test('the stopped warning comes and goes on an open question, finding and thread
         1000,
       )
       const after = <T extends { at: number }>(xs: T[]) => xs.filter(x => x.at >= 0)
+      const visible = after(frames.shown).filter(x => x.text === STOPPED_WARNING && x.opacity > 0)
+      const form = blocks.join(', ')
+      const before = new Set(visible.filter(x => x.at < 100).map(x => x.block))
+      const settled = new Set(visible.filter(x => x.at >= 900).map(x => x.block))
+      expect(before, form).toEqual(new Set(isShown ? [] : blocks))
+      expect(settled, form).toEqual(new Set(isShown ? blocks : []))
       expect({
         form,
         isShown,

@@ -379,7 +379,8 @@ export const appModules = {
         if (command === 'open' && copyPlace.openError !== null)
           return { code: 1, stdout: '', stderr: copyPlace.openError }
         if (command === 'open') openedByLook.push(last)
-        if (command === 'sh' && last.startsWith('{')) writtenFiles.push({ path, text: last, on: options?.on ?? 'here' })
+        if (command === 'sh' && (last.startsWith('{') || path.includes('/inbox/presses/')))
+          writtenFiles.push({ path, text: last, on: options?.on ?? 'here' })
         if (last === REMOTE_APP_HOME.at(-1)) return { code: 0, stdout: fileAt('home', options?.on) ?? '', stderr: '' }
         if (command === 'cksum')
           return { code: 0, stdout: `${Bun.hash(fileAt(last, options?.on) ?? '')} 1 ${last}`, stderr: '' }

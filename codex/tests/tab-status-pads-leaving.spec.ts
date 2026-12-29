@@ -28,7 +28,12 @@ async function spacingOf(rows: StatusListRow[], leaving: string | null) {
   if (leaving !== null) drawnRows.set(motionOf(leaving), { track: { state: 'leaving', since: 0, hasOpenForm: false } })
   const drawn = rowPads(rows, listPads(rows, motionOf, true), motionOf)
 
-  return rows.flatMap((r, n) => (r.id === leaving ? [] : [drawn[n]]))
+  return rows.flatMap((r, n) => {
+    if (r.id === leaving) return []
+    const pad = drawn[n]
+    assert.ok(pad, `Missing spacing for ${r.id}`)
+    return [pad]
+  })
 }
 
 test('while a Status list row leaves, the rows beside it and above a fold take the spacing they keep once it is dropped', async context => {

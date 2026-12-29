@@ -223,12 +223,15 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
   })
 
   test('a step whose helper works on beside a question waits for the person, and no agent is said to be on it', () => {
-    const summaryWith = (kind: 'question' | 'stop' | 'permission') =>
-      pageWith([session('Sails', ROOT, { asks: [ask('Linen?', NOW + 30, kind)] }), session('Website', ROOT)]).summary
-
-    expect(summaryWith('question')).toBe('“Sails up” waits for you.')
-    for (const kind of ['question', 'stop', 'permission'] as const)
-      expect(summaryWith(kind) ?? '').not.toContain('The agent is on')
+    for (const kind of ['question', 'stop', 'permission'] as const) {
+      const page = pageWith([
+        session('Sails', ROOT, { asks: [ask('Linen?', NOW + 30, kind)] }),
+        session('Website', ROOT),
+      ])
+      const step = stepIn(page, 'Sails up')
+      expect(step.rows, kind).toContainEqual(['Linen?', 'Sails'])
+      expect(page.summary, kind).toBe(kind === 'question' ? '“Sails up” waits for you.' : null)
+    }
   })
 
   test('a helper its Status still calls blocked counts as working once nothing in its session waits', () => {

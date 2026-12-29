@@ -56,20 +56,28 @@ export function openWindow(panel: Panel) {
     const target = found(draw(), id)
     if (target.isDisabled) throw new Error(`${id} takes no press`)
     cx.isStopped = false
-    for (let at: Painted | null = target; at !== null && !cx.isStopped; at = at.parent) at.click?.(eventOf(), cx)
+    let handled = false
+    for (let at: Painted | null = target; at !== null && !cx.isStopped; at = at.parent) {
+      if (!at.click) continue
+      handled = true
+      at.click(eventOf(), cx)
+    }
+    if (!handled) throw new Error(`No click handler for ${id}`)
     settled()
   }
   const press = (key: string) => {
     const root = draw()
     const bound = cx.bindings.find(b => b.keystroke === key)
-    if (bound)
-      allOf(root)
-        .find(n => n.actions.has(bound.action))
-        ?.actions.get(bound.action)?.({}, cx)
-    else
-      allOf(root)
-        .find(n => n.keyDown !== null)
-        ?.keyDown?.(eventOf(key), cx)
+    const nodes = allOf(root)
+    if (bound) {
+      const action = nodes.find(n => n.actions.has(bound.action))?.actions.get(bound.action)
+      if (!action) throw new Error(`No action for ${key}`)
+      action({}, cx)
+    } else {
+      const down = nodes.find(n => n.keyDown !== null)?.keyDown
+      if (!down) throw new Error(`No key handler for ${key}`)
+      down(eventOf(key), cx)
+    }
     settled()
   }
   const field = () => {

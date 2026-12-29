@@ -13,6 +13,7 @@ import { applyEvents } from '../src/panel-keys'
 import { inputKey } from '../src/panel-view'
 import { prMarkId } from '../../core/view/pr-rows'
 import {
+  cursorLine,
   cursorOf,
   drawn,
   ESC,
@@ -222,7 +223,7 @@ test('after the reply, an explained row that stays open reads its result', async
   expect(text(screen, onRow(waiting(screen, 'd11')))).toContain('✓ Explained')
 })
 
-test('a row closed with Done shows its label with Undo at the end of that line, u returns the undo press, and the row leaves the list when Undo ends', async () => {
+test('Done shows Undo until the row leaves, and u undoes it', async () => {
   const demo = await afterPresses({ action: 'done', id: 'd14' })
   const screen = await demo.screen()
   const out = text(screen, INITIAL_UI)
@@ -231,10 +232,11 @@ test('a row closed with Done shows its label with Undo at the end of that line, 
   expect(text(screen, INITIAL_UI, 30)).toMatch(/Put on the.*…\n.*✓ Done\n.*u Undo/)
   expect(keyed(screen, INITIAL_UI, 'u', NOW).press).toEqual({ action: 'undo', id: 'd14' })
   const later = text(await demo.advance(), INITIAL_UI)
+  expect(later).toContain('Questions')
   expect(later).not.toContain('Put on the glasses')
 })
 
-test('an answered row’s title and result keep their colors, cut and place when Cancel ends, and the title is not dim', async () => {
+test('an answer keeps its title, color and position after Cancel ends', async () => {
   const row = firstQuestion(screenOf())
   const answer = 'go with the second one, and keep the first as a setting people can turn on'
   const state = demoState(NOW)
@@ -253,6 +255,7 @@ test('an answered row’s title and result keep their colors, cut and place when
     const lines = drawn({ ...screenOf(), view: sessionView(state, now, SETTLED_MS, holds) }, INITIAL_UI, 60)
     const at = lines.findIndex(l => strip(l).includes('Dismiss a glance with a pinch'))
 
+    if (at < 0) throw new Error('No title')
     return { title: lines[at] ?? '', result: lines[at + 1] ?? '' }
   }
   const held = linesAt(NOW)
@@ -264,17 +267,19 @@ test('an answered row’s title and result keep their colors, cut and place when
   expect(ended.result.trimEnd()).toBe(held.result.replace(/ +\x1b\[2mu Cancel\x1b\[22m $/, ''))
 })
 
-test('a settled row is skipped when moving and the selection leaves it', async () => {
+test('Down moves the cursor off a settled row', async () => {
   const demo = await afterPresses({ action: 'done', id: 'd14' })
   const screen = await demo.screen()
-  const ui = onRow(waiting(screen, 'd14'))
+  const done = waiting(screen, 'd14')
+  expect(done.state.is).toBe('settled')
+  const ui = onRow(done)
+  const first = firstQuestion(screen)
+  expect(cursorLine(screen, ui)).toContain(first.title)
   const next = keys(screen, ui, 'down')
-  expect(cursorOf(next)).not.toBe('d14')
-  expect(
-    drawn(screen, ui)
-      .filter(l => strip(l).includes('❯'))
-      .every(l => !strip(l).includes('Put on the glasses')),
-  ).toBe(true)
+  const row = waiting(screen, cursorOf(next))
+  expect(row.id).not.toBe(first.id)
+  expect(row.state.is).toBe('open')
+  expect(cursorLine(screen, next)).toContain(row.title)
 })
 
 test('after the replies to two presses, the row handed off reads Still open, the explained row reads its result, and the sample’s own hand-off keeps waiting', async () => {
@@ -302,12 +307,14 @@ function handedOffScreen() {
   return { row, screen: { ...base, view: { ...base.view, needsYou: { ...base.view.needsYou, questions } } } }
 }
 
-test('an opened handed-off row whose reply waits in the agent’s queue starts the status under its buttons with the still queued mark', () => {
+test('a queued reply shows below its buttons', () => {
   const { row, screen } = handedOffScreen()
   const lines = text(screen, { ...onRow(row), handOffOpened: { tab: 'needsYou', id: row.id } }).split('\n')
   const status = lines.findIndex(l => l.includes('↳ Queued: go with B'))
   expect(lines[status]).toContain('○ ↳ Queued: go with B')
-  expect(status).toBeGreaterThan(lines.findLastIndex(l => /Reply|Explain|Dismiss/.test(l)))
+  const buttons = lines.findLastIndex(l => /\b\w (Reply|Explain|Dismiss)\b/.test(l))
+  expect(buttons).toBeGreaterThan(-1)
+  expect(status).toBeGreaterThan(buttons)
 })
 
 test('Enter and z open a collapsed handed-off row without saving a collapse', () => {
@@ -337,7 +344,7 @@ async function afterReply() {
   return { row, screen: await demo.screen() }
 }
 
-test('a reply shows its mark, label and Cancel, and selects the next waiting row', async () => {
+test('a reply shows Cancel and selects the next waiting row', async () => {
   const { row, screen } = await afterReply()
   const lines = text(screen, onRow(row)).split('\n')
   const at = lines.findIndex(l => l.includes(row.title))
@@ -351,8 +358,9 @@ test('a reply shows its mark, label and Cancel, and selects the next waiting row
   } as const
   const before = applyEvents(screenOf(), onRow(row), [read], NOW).ui
   const moved = applyEvents(screen, before, [read], NOW).ui
-  expect(cursorOf(moved)).not.toBe(row.id)
-  expect(waiting(screen, cursorOf(moved)!).state.is).toBe('open')
+  const next = waiting(screen, cursorOf(moved))
+  expect(next.id).not.toBe(row.id)
+  expect(next.state.is).toBe('open')
 })
 
 test('Enter opens a folded row again, and moving off it folds it', () => {

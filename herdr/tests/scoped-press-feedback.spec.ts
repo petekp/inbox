@@ -69,11 +69,11 @@ function remoteScope() {
     if (!found) throw new Error('expected the remote session in the scope')
     return found
   }
-  const asks = () =>
-    provider
-      .list(clock.now)
-      .summaries.find(s => s.sessionKey === KEY)
-      ?.asks.map(a => a.id) ?? []
+  const asks = () => {
+    const session = provider.list(clock.now).summaries.find(s => s.sessionKey === KEY)
+    if (!session) throw new Error('The pressed session disappeared from Group')
+    return session.asks.map(a => a.id)
+  }
   return { clock, provider, question, entry, asks }
 }
 
@@ -99,7 +99,8 @@ test('a Group press its host never takes ends at its give-up time while the sess
 test('an answer pressed in Group leaves its row at the press, and the row returns when its host refuses it', async () => {
   const { clock, provider, question, entry, asks } = remoteScope()
   await provider.refresh(NO_WAIT, false, start)
-  expect(asks()).toContain(question.id)
+  const before = asks()
+  expect(before).toContain(question.id)
 
   let drawsAsked = 0
   const option = question.options[0] ?? ''
@@ -116,7 +117,7 @@ test('an answer pressed in Group leaves its row at the press, and the row return
     },
   )
   provider.summarizePressed()
-  expect(asks()).not.toContain(question.id)
+  expect(asks()).toEqual(before.filter(id => id !== question.id))
   expect(drawsAsked).toBe(1)
   await pressed
 

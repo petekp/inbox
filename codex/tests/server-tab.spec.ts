@@ -15,10 +15,14 @@ test('the tab opens from the app-only inbox_view tool, and the model’s inbox t
   const r = (await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })) as {
     result: { tools: { name: string; title?: string; _meta?: Record<string, unknown> }[] }
   }
-  const tool = (name: string) => r.result.tools.find(t => t.name === name)
-  assert.equal(tool('inbox')?._meta, undefined)
-  assert.equal(tool('inbox_view')?.title, 'Inbox')
-  assert.deepEqual(tool('inbox_view')?._meta, {
+  const tool = (name: string) => {
+    const found = r.result.tools.find(t => t.name === name)
+    assert.ok(found, `Missing tool ${name}`)
+    return found
+  }
+  assert.equal(tool('inbox')._meta, undefined)
+  assert.equal(tool('inbox_view').title, 'Inbox')
+  assert.deepEqual(tool('inbox_view')._meta, {
     ui: { resourceUri: 'ui://inbox/view', visibility: ['app'] },
     'openai/ui': { entrypoints: [{ type: 'thread' }] },
   })

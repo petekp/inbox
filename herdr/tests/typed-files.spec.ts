@@ -21,12 +21,13 @@ import {
   pageRow,
   pathOf,
   pressesSent,
+  writtenPresses,
   reread,
   scopedRow,
   startedAfresh,
   toAll,
 } from './agents'
-import { allOf, hostTasks, openPanel, sessionFiles, takenFiles, typeIn, writtenFiles } from './gpui-stand-in'
+import { allOf, hostTasks, openPanel, sessionFiles, takenFiles, typeIn } from './gpui-stand-in'
 
 const ROW = 'd13'
 const OTHER_ROW = 'd11'
@@ -45,7 +46,12 @@ beforeEach(async () => {
 })
 afterEach(() => rm(appHome, { recursive: true }))
 
-const textAt = (path: string) => readFile(path, 'utf8').catch(() => null)
+function absent(error: unknown) {
+  if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return null
+  throw error
+}
+
+const textAt = (path: string) => readFile(path, 'utf8').catch(absent)
 const calls = {
   appHome: () => appHome,
   home: () => '/home',
@@ -65,7 +71,7 @@ const calls = {
 }
 
 const folder = () => join(appHome, 'inbox', 'drafts')
-const filesKept = () => readdir(folder()).catch(() => [])
+const filesKept = async () => (await readdir(folder()).catch(absent)) ?? []
 const modeOf = async (path: string) => ((await stat(path)).mode & 0o777).toString(8)
 
 const startedApp = (through = calls) => {
@@ -244,10 +250,11 @@ async function publishReply(delivery: LastAction['delivery'], path: string, id: 
 }
 
 function pressWritten() {
-  const file = writtenFiles.at(-1)
-  const id = file?.path.match(/([^/]+)\.json$/)?.[1]
-  if (file === undefined || id === undefined) throw new Error('no press file written')
-  return { path: file.path, id }
+  const sent = writtenPresses().at(-1)
+  if (!sent) throw new Error('No reply was written')
+  expect(sent.file.press).toMatchObject({ action: 'type', id: ROW, text: WORDS })
+  expect(sent.path.endsWith('/' + sent.file.id + '.json')).toBe(true)
+  return { path: sent.path, id: sent.file.id }
 }
 
 async function sendOnPage(panel: Panel) {

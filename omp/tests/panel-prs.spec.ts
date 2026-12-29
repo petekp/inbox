@@ -21,13 +21,27 @@ import { rankedStatusOf } from '../../core/view/pr-order'
 import { SETTLED_MS, NO_HOLDS } from '../../core/view/timing'
 import { helpKeys } from '../../core/view/help'
 import { withFetchedPrs } from '../../core/runtime/session-presses'
+import { localLast, pendingResult } from '../../core/view/pressed'
+import { PR_REFRESH } from '../../core/view/pr-press'
 import { sessionView } from '../../core/view/session-view'
 import { demoState } from '../src/demo'
 import { INITIAL_UI } from '../src/panel'
 import type { PanelScreen, PanelUi } from '../src/panel'
 import { withShared } from '../src/panel-keys'
 import { emptyState } from '../src/state'
-import { cursorOf, drawn, ESC, keyed, keys, NOW, screenOf, strip, text, withCursorOn } from './panel-harness'
+import {
+  cursorLine,
+  cursorOf,
+  drawn,
+  ESC,
+  keyed,
+  keys,
+  NOW,
+  screenOf,
+  strip,
+  text,
+  withCursorOn,
+} from './panel-harness'
 
 function withOrder(prOrder: Partial<PrOrder>, lastActions: Record<string, LastAction> = {}): PanelScreen {
   const s = demoState(NOW)
@@ -56,6 +70,7 @@ test('an order draws its title and reason above the ranked PR blocks, with no ra
     .flatMap(l => l.match(/(?:\d+\. )?#\d+ |Other PRs/) ?? [])
     .map(h => h.trim())
 
+  expect(title).toBeGreaterThanOrEqual(0)
   expect(title).toBeLessThan(lines.findIndex(l => /#\d+ /.test(l)))
   expect(lines[title + 1]).toContain('#33 builds on #29.')
   expect(drawn(screen, ui).join('\n')).toContain(`${ESC}2m#33 builds on #29.`)
@@ -77,6 +92,7 @@ test('a ranked PR that changed since the order draws the changed line with Rank 
   const lines = text(screen, ui).split('\n')
   const changed = lines.findIndex(l => l.includes('1 PR changed since'))
 
+  expect(changed).toBeGreaterThan(0)
   expect(changed).toBe(lines.findIndex(l => l.includes('#33 builds on #29.')) + 1)
   expect(lines[changed]).toContain('g Rank again')
   expect(keyed(screen, ui, 'g', NOW).press).toEqual({ action: 'pr-rank-again' })
@@ -179,11 +195,6 @@ const refreshDone = (at: number): LastAction => ({
   result: { state: 'done', at, parts: [{ kind: 'refresh-prs', name: 'PRs', error: null, isCommand: false }] },
 })
 
-const cursorLine = (screen: PanelScreen, ui: PanelUi) =>
-  text(screen, ui)
-    .split('\n')
-    .find(l => l.includes('❯'))
-
 function steppedTo(screen: PanelScreen, ui: PanelUi, id: string): PanelUi {
   let at = ui
   for (let n = 0; n < 20 && cursorOf(at) !== id; n++) at = keys(screen, at, 'k')
@@ -214,8 +225,12 @@ test('after Refresh PRs reads the PR that could not be read, the cursor stays on
 
   const back = keys(after, onRefresh, '2', '4')
   expect(cursorOf(back)).toBeNull()
-  expect(cursorLine(after, back)).toBe(cursorLine(after, { ...INITIAL_UI, tab: 'prs', shownSince }))
-  expect(cursorLine(after, back)).not.toContain('Refreshed PRs')
+  const returned = cursorLine(after, back)
+  const thread = waitingThreads(first.pr).find(t => !threadSentIn(after.view.lastActions)(first.pr, t))
+  if (!thread) throw new Error('The refreshed PR has no waiting thread')
+  expect(returned).toContain(threadRowText(first.pr, thread, after.view.lastActions, NOW).title)
+  expect(returned).toBe(cursorLine(after, { ...INITIAL_UI, tab: 'prs', shownSince }))
+  expect(returned).not.toContain('Refreshed PRs')
   expect(withShared(onRefresh, { ...onRefresh, shownSince: NOW }).selection.prs.id).toBeNull()
 })
 
@@ -261,7 +276,9 @@ test('after Rank again, the cursor stays on the changed line while it draws and 
   )
   expect(text(reranked, onOrder)).not.toContain('g Rank again')
   const lines = text(reranked, onOrder).split('\n')
-  expect(lines[lines.findIndex(l => l.includes('❯')) + 1]).toContain('Ranking…')
+  const cursor = lines.findIndex(l => l.includes('❯'))
+  expect(cursor).toBeGreaterThanOrEqual(0)
+  expect(lines[cursor + 1]).toContain('Ranking…')
   expect(keyed(reranked, onOrder, 'enter', NOW).press).toBeUndefined()
   expect(keyed(reranked, onOrder, 'enter', NOW).sent).toEqual([])
 })
@@ -278,7 +295,8 @@ test('a PR a fetch finds merged settles as ✓ Merged while the PRs tab shows, a
 })
 
 function withLast(screen: PanelScreen, id: string, last: LastAction): PanelScreen {
-  return { ...screen, view: { ...screen.view, lastActions: { ...screen.view.lastActions, [id]: last } } }
+  const lastActions = { ...screen.view.lastActions, [id]: last }
+  return { ...screen, view: sessionView({ ...demoState(NOW), lastActions }, NOW, SETTLED_MS) }
 }
 
 test('a local press reads its pending and failed results on the PR block', () => {
@@ -298,22 +316,12 @@ test('a local press reads its pending and failed results on the PR block', () =>
     },
   })
   expect(text(pending, ui)).toContain(`Opening PR #${block.number}…`)
-  const refreshing = withLast(screen, PR_REFRESH_ID, {
-    kind: 'local',
-    action: 'pr-refresh',
-    text: 'Refresh PRs',
-    at: NOW,
-    result: { state: 'pending', at: NOW, parts: [{ kind: 'refresh-prs', name: 'PRs', error: null, isCommand: false }] },
-  })
-  expect(
-    text(refreshing, ui)
-      .split('\n')
-      .findIndex(l => l.includes('Refreshing PRs…')),
-  ).toBeLessThan(
-    text(refreshing, ui)
-      .split('\n')
-      .findIndex(l => /#\d+ /.test(l)),
-  )
+  const refresh = localLast(undefined, { action: 'pr-refresh', text: 'Refresh PRs' }, pendingResult([PR_REFRESH], NOW))
+  const refreshing = withLast(screen, PR_REFRESH_ID, refresh)
+  const shown = text(refreshing, ui).split('\n')
+  const refreshAt = shown.findIndex(l => l.includes('Refreshing PRs…'))
+  expect(refreshAt).toBeGreaterThanOrEqual(0)
+  expect(refreshAt).toBeLessThan(shown.findIndex(l => /#\d+ /.test(l)))
   const failed = withLast(screen, id, {
     kind: 'local',
     action: 'pr-open',
@@ -351,6 +359,7 @@ test('a press on the PRs tab says when it was made, and a failing check keeps As
   expect(drawn).toMatch(new RegExp(`${check.name}\\s+✓ Asked to fix\\s+14m ago`))
   const open = text(pressed, withCursorOn({ ...INITIAL_UI, tab: 'prs' }, checkId)).split('\n')
   const buttons = open.findIndex(l => l.includes('Fix again'))
+  expect(buttons).toBeGreaterThanOrEqual(0)
   expect(open[buttons + 1]?.replace(/^ +│ /, '').trim()).toBe('✓ Asked to fix')
 })
 

@@ -59,7 +59,7 @@ function planBreak(d: OmpDraw): string | null {
   )
     return null
   const from = d.lines.findIndex(l => l.includes('❯'))
-  if (from < 0) return null
+  if (from < 0) return `The selected row ${row.id} has no cursor`
   const drawn = d.lines.slice(from).join('\n')
   let at = 0
   for (const label of drawnPlan(row, ui.optionsShown.includes(row.id))) {
@@ -74,12 +74,15 @@ function planBreak(d: OmpDraw): string | null {
 /** The Asks and Finds counts the tab line draws, against the view's counts. */
 function countBreak(d: OmpDraw): string | null {
   const tabs = d.lines.find(l => l.includes('[2] Asks'))
-  if (!d.view || !tabs) return null
+  if (!d.view) return null
+  if (!tabs) return 'Missing Asks tab'
   for (const [name, count] of [
     ['Asks', d.view.needsYou.count],
     ['Finds', d.view.findings.count],
   ] as const) {
-    const drawn = Number(tabs.match(new RegExp(`\\] ${name}(?: (\\d+))?`))?.[1] ?? 0)
+    const label = tabs.match(new RegExp(`\\] ${name}(?: (\\d+))?`))
+    if (!label) return `Missing ${name} tab`
+    const drawn = Number(label[1] ?? 0)
     if (drawn !== count) return `the tab line draws ${name} ${drawn}, and the view counts ${count}`
   }
 
@@ -126,6 +129,17 @@ export function ompFailures(run: OmpRun, input: string): Failure[] {
       },
     ]
   const out: Failure[] = pressShowsFailures(run)
+  if (!run.draws.some(d => d.view && d.ui)) {
+    const last = run.draws.at(-1)
+    out.push({
+      look: LOOK,
+      rule: 'drawn',
+      at: last?.at ?? 0,
+      after: last?.after ?? -1,
+      detail: 'The panel never drew a session',
+      seen: last?.lines,
+    })
+  }
   for (const d of run.draws) {
     const at = { look: LOOK, at: d.at, after: d.after }
     for (const [i, line] of d.lines.entries()) {

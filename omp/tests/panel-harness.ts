@@ -58,7 +58,11 @@ export const withCursorOn = (ui: PanelUi, id: string | null): PanelUi =>
     ? { ...ui, selection: { ...ui.selection, [ui.tab]: { id, index: 0, guard: null } } }
     : { ...ui, statusSelection: id }
 
-export const waiting = (screen: PanelScreen, id: string) => allRows(screen.view).find(r => r.id === id)!
+export function waiting(screen: PanelScreen, id: string | null) {
+  const row = allRows(screen.view).find(r => r.id === id)
+  if (!row) throw new Error(`Missing panel row ${id}`)
+  return row
+}
 export const firstQuestion = (screen: PanelScreen) =>
   screen.view.needsYou.questions.find(r => r.state.is === 'open' && r.item?.rec)!
 export const onRow = (row: RowView | { id: string }): PanelUi => {
@@ -66,6 +70,11 @@ export const onRow = (row: RowView | { id: string }): PanelUi => {
 
   return { ...INITIAL_UI, selection: { needsYou: cursor, findings: cursor, prs: cursor } }
 }
+
+export const cursorLine = (screen: PanelScreen, ui: PanelUi) =>
+  text(screen, ui)
+    .split('\n')
+    .find(l => l.includes('❯'))
 
 export const cursorOf = (ui: PanelUi): string | null =>
   isRowTab(ui.tab) ? ui.selection[ui.tab].id : ui.statusSelection

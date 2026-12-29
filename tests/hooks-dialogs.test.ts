@@ -109,7 +109,9 @@ test('a dialog reaches the model with its questions, whether answered or dismiss
       ),
     'aborted',
   )
-  expect(itemAsking('Clear stored data?')?.optionDescriptions).toBeUndefined()
+  const cleared = itemAsking('Clear stored data?')
+  expect(cleared).toBeDefined()
+  expect(cleared?.optionDescriptions).toBeUndefined()
 
   w.ledgerReply = 'NONE'
   const port = {

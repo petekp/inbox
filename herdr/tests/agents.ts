@@ -251,13 +251,25 @@ export function openByName(panel: Panel, a: Agent) {
   expect(panel.panel.pages.top).toEqual({ is: 'session', key: keyOf(a) })
 }
 
-export const pressesSent = () =>
-  writtenFiles.flatMap(f => {
-    const read = pressFile(f.text)
-    if (!read.ok || !isPressFile(read.file)) return []
-    const { press } = read.file
-    return [{ folder: `${f.on} ${f.path.slice(0, f.path.lastIndexOf('/'))}`, row: 'id' in press ? press.id : null }]
+export function writtenPresses() {
+  return writtenFiles.flatMap(({ on, path, text }) => {
+    const inPressFolder = path.includes('/inbox/presses/')
+    const read = pressFile(text)
+    if (!read.ok) {
+      if (!inPressFolder) return []
+      throw new Error(`Invalid press file at ${path}: ${read.reason}`)
+    }
+    if (!isPressFile(read.file)) return []
+    if (!inPressFolder) throw new Error(`Press written outside its folder: ${path}`)
+    return [{ on, path, file: read.file }]
   })
+}
+
+export const pressesSent = () =>
+  writtenPresses().map(({ on, path, file: { press } }) => ({
+    folder: `${on} ${path.slice(0, path.lastIndexOf('/'))}`,
+    row: 'id' in press ? press.id : null,
+  }))
 
 export const sentOnlyTo = (a: Agent, row: string) => {
   expect(pressesSent()).toEqual([{ folder: folderOf(a), row }])

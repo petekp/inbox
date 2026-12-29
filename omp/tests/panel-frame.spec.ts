@@ -97,6 +97,7 @@ test('a sign-in stop shows once under the tabs with its fix, and the band says i
   const at = lines.findIndex(l => l.includes('Not signed in.'))
   expect(lines.join('\n')).toContain('Run /login, then send a message.')
   expect(lines.some(l => l.includes('Stopped'))).toBe(false)
+  expect(at).toBeGreaterThanOrEqual(0)
   expect(at).toBeLessThan(lines.findIndex(l => l.includes('Questions')))
   expect(cursorOf(keyed(screen, INITIAL_UI, 'enter', NOW).ui)).toBe(firstQuestion(screen).id)
   const band = bandLines(screen, 120, NOW, style).map(strip)
@@ -207,7 +208,8 @@ test('a quiet button looks different from one whose press is out, and only the o
   const screen = screenOf()
   const row = firstQuestion(screen)
   const explainIn = (ui: PanelUi) => {
-    const line = drawn(screen, ui).find(l => strip(l).includes(' Explain')) ?? ''
+    const line = drawn(screen, ui).find(l => strip(l).includes(' Explain'))
+    if (!line) throw new Error('Missing Explain button')
     return { isDim: [...line.matchAll(/\x1b\[2m(.*?)\x1b\[22m/g)].some(m => m[1]?.includes('Explain')) }
   }
   const pressed = keyed(screen, onRow(row), 'e').ui

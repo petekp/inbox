@@ -11,7 +11,9 @@ type Drawn = { type?: string; hover?: unknown; props?: { color?: string } }
 const terminalTitle =
   (pane: { find(q: { key: string }): Promise<{ children: readonly unknown[] } | undefined> }) => async (id: string) => {
     const parts = ((await pane.find({ key: `title-${id}` }))?.children ?? []) as Drawn[]
-    return parts.find(p => p.type === 'Text' && p.hover)
+    const title = parts.find(p => p.type === 'Text' && p.hover)
+    if (!title) throw new Error(`No title text on ${id}`)
+    return title
   }
 
 test('an answer on its way runs its mark each frame in the terminal and as an Svg on desktop, draws the still queued mark in both once it waits for the turn, holds the row in place until it arrives, then takes it off the list', async ($, on) => {
@@ -154,8 +156,7 @@ test('a row that arrives while the pane is closed gets no tint once the pane sho
   w.paneState = { isShown: true, isFocused: true }
   await pane.redraw()
 
-  expect((await pane.find({ key: 'row-i2' })) ?? null).not.toBe(null)
-  expect((await terminalTitle(pane)('i2'))?.props?.color ?? null).toBe(null)
+  expect((await terminalTitle(pane)('i2')).props?.color ?? null).toBe(null)
 })
 
 test('a working subject’s mark on the Status moves each frame only while a turn runs, and a queued subject’s never does', async ($, on) => {
@@ -175,8 +176,15 @@ test('a working subject’s mark on the Status moves each frame only while a tur
   const pane = await $.ui.mount(PANE)
   await pane.press({ key: 'tab-key-overview' })
   await clock.settle()
-  const markOf = async (key: string) =>
-    [...((await pane.find({ key }))?.text ?? '')].filter(c => [...RUNNING_FRAMES, IDLE_MARK.mark].includes(c)).join('')
+  await pane.press({ key: 'fold-status-more-open' })
+  await clock.settle()
+  const markOf = async (key: string) => {
+    const row = await pane.find({ key })
+    if (!row) throw new Error(`No Status row for ${key}`)
+    return [...row.text]
+      .filter(c => [...RUNNING_FRAMES, IDLE_MARK.mark, SUBJECT_MARKS.queued.mark].includes(c))
+      .join('')
+  }
   const frames = async () => {
     const working: string[] = []
     const queued: string[] = []
@@ -194,13 +202,13 @@ test('a working subject’s mark on the Status moves each frame only while a tur
 
   const idle = await frames()
   expect(idle.working).toEqual(idle.still)
-  expect(idle.queued).toEqual(idle.moving.map(() => ''))
+  expect(idle.queued).toEqual(idle.moving.map(() => SUBJECT_MARKS.queued.mark))
 
   await $.turn.start({ text: 'go on', turnId: 't2' })
   await clock.settle()
   const running = await frames()
   expect(running.working).toEqual(running.moving)
-  expect(running.queued).toEqual(running.moving.map(() => ''))
+  expect(running.queued).toEqual(running.moving.map(() => SUBJECT_MARKS.queued.mark))
 
   await $.turn.complete({
     answer: 'Help text written.',
@@ -300,6 +308,7 @@ test('a running mark moves again at the next redraw after the engine refuses its
   await clock.advance(RUNNING_FRAME_MS)
   isTimerRefused = false
   const ended = await frames()
+  expect(RUNNING_FRAMES).toContain(ended.drawn[0])
   expect(new Set(ended.drawn).size).toBe(1)
 
   await pane.redraw()

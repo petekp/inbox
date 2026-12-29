@@ -1,9 +1,9 @@
 import { expect, mock } from 'claude-code/testing'
 import type { Mounted } from 'claude-code/testing'
-import type { TabsProps } from '../hooks/pane/tabs-client'
+import { TAB_HEIGHT, tabLinesOf, type TabsProps } from '../hooks/pane/tabs-client'
 import { test } from '../tests/test-with-timeout'
 import { w, world } from '../tests/hooks-world'
-import { PANE } from '../tests/hooks-helpers'
+import { click, PANE } from '../tests/hooks-helpers'
 import type { ModCase } from './mod-case'
 
 type ModFailure = { rule: string; detail: string }
@@ -21,7 +21,7 @@ const titleOf = (args: Record<string, unknown>) =>
 
 const tabOf = (args: Record<string, unknown>) => (args.kind === 'finding' ? 'findings' : 'needsYou')
 
-type Pane = Pick<Mounted<'desktop', 'Pane'>, 'find' | 'findAll' | 'press' | 'pointer'>
+type Pane = Pick<Mounted<'desktop', 'Pane'>, 'find' | 'findAll' | 'press' | 'pointer' | 'resize'>
 
 declare const console: { log(...args: unknown[]): void }
 
@@ -40,24 +40,35 @@ async function drawnTexts(pane: Pane): Promise<string[]> {
   return [...nodes.map(n => n.text ?? ''), ...clients]
 }
 
+const tabBar = async (pane: Pane) => (await pane.find({ key: 'tabs' }))?.props.props as TabsProps | undefined
+
 async function showTab(pane: Pane, look: ModCase['look'], tab: string): Promise<void> {
   if (look === 'terminal') {
-    if (await pane.find({ key: `tab-${tab}` })) await pane.press({ key: `tab-${tab}` })
+    await pane.press({ key: `tab-key-${tab}` })
     return
   }
-  const bar = (await pane.find({ key: 'tabs' }))?.props.props as TabsProps | undefined
-  if (!bar) return
-  const at = bar.tabs.findIndex(t => t.id === tab)
-  const x = bar.tabs.slice(0, Math.max(0, at)).reduce((sum, t) => sum + t.width + bar.gap, 0)
-  await pane.pointer({ type: 'down', x, y: 1, button: 'left', in: 'tabs' })
+  const bar = await tabBar(pane)
+  if (!bar || bar.shown === tab) return
+  for (const [row, line] of tabLinesOf(bar).entries()) {
+    let x = 0
+    for (const item of line) {
+      if (item.id === tab) return click(pane, { x: x + 1, y: row * TAB_HEIGHT + 1, in: 'tabs' })
+      x += item.width + bar.gap
+    }
+  }
 }
 
 /** Registers one test per case. Each logs `FUZZ <name> <failures as JSON>` for the runner, then fails if a rule broke. */
-export function fuzzMod(cases: { name: string; c: ModCase }[]): void {
-  for (const { name, c } of cases)
+export function fuzzMod(cases: { name: string; c: ModCase; requireRecords?: boolean }[]): void {
+  for (const { name, c, requireRecords } of cases)
     test(name, async ($, on) => {
       const clock = mock.clock(on, { now: START })
       world($, on, [])
+      let shownTab: string | null = null
+      on('state.set', { plugin: 'inbox', key: 'ui' } as const, (_$, e, next) => {
+        shownTab = e.value?.tab ?? null
+        return next(e)
+      })
       await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
       const accepted: Record<string, unknown>[] = []
       for (const args of c.records) {
@@ -73,14 +84,25 @@ export function fuzzMod(cases: { name: string; c: ModCase }[]): void {
           : await $.ui.mount({ ...PANE, surface: 'desktop', props })
       await clock.settle()
       const failures: ModFailure[] = []
+      if (requireRecords && accepted.length !== c.records.length)
+        failures.push({ rule: 'record', detail: `The fixture recorded ${accepted.length} of ${c.records.length} rows` })
       for (const tab of ['needsYou', 'findings']) {
         await showTab(pane, c.look, tab)
         await clock.settle()
+        const bar = c.look === 'desktop' ? await tabBar(pane) : undefined
+        const current = c.look === 'terminal' ? shownTab : bar?.shown
+        if (current !== tab || bar?.isHelpShown) {
+          failures.push({
+            rule: 'drawn',
+            detail: `Expected ${tab}, saw ${bar?.isHelpShown ? 'Help' : (current ?? 'no tab')}`,
+          })
+          continue
+        }
         const texts = await drawnTexts(pane)
         const isDrawn =
           c.look === 'terminal'
             ? (await pane.findAll({ type: 'Box' })).some(b => (b.key ?? '').startsWith('tab-block-'))
-            : (await pane.find({ key: 'tabs' })) !== undefined
+            : bar !== undefined
         const shown = texts.join(' | ')
         if (!isDrawn)
           failures.push({
