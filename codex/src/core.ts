@@ -85,7 +85,7 @@ export function patchFiles(patch: string): string[] {
 }
 
 export function endTurn(s: SessionState, reply: string, now: number): SessionState {
-  return endSessionTurn(CODEX, s, reply, isTabOpen(s, now), { tab: screenTabOf(s.shownTab) })
+  return endSessionTurn(CODEX, s, reply, isTabOpen(s, now), now, { tab: screenTabOf(s.shownTab) })
 }
 
 const MAX_PROMPT_TURNS = 10

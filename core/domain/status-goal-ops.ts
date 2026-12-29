@@ -1,6 +1,6 @@
 import type { GoalRefusal, Milestone, SessionStatus, StatusGoal, Subject } from '../../types'
 import type { Op } from './status'
-import { hasAgentPlan, isAgentsChange } from './status-agent-plan'
+import { hasAgentPlan, isAgentsChange, isGoalEdit } from './status-agent-plan'
 import {
   goalRefusal,
   goalRevision,
@@ -390,7 +390,9 @@ export const namesOtherGoal = (o: SessionStatus, op: Extract<Op, { kind: 'goal' 
 
 /** The Status with no goal: its milestones go, and so do the links to them. */
 function withoutGoal(o: SessionStatus): SessionStatus {
-  return withoutLinksTo({ ...withNeedsOnWork(o), goal: null, goalRefused: null, milestones: [], serves: {} }, [])
+  const { goalRemovedFor: _, ...rest } = withNeedsOnWork(o)
+
+  return withoutLinksTo({ ...rest, goal: null, goalRefused: null, milestones: [], serves: {} }, [])
 }
 
 /** Remove goal at `now`: the goal goes, the call is told not to set it again, and Undo can bring it back. */
@@ -432,19 +434,22 @@ export function restoreGoal(o: SessionStatus): SessionStatus {
 
 /**
  * A goal the person typed, which makes the goal theirs. A rewording of a goal that is not met keeps its milestones and
- * needs no message. A met goal typed again is a new goal. Any other goal replaces it, unlinks every subject, and carries the milestones until the Status call that
- * reads it keeps the ones it names. The page draws none of them until then.
+ * needs no message, and so does an edit of the words over milestones the agent set. A met goal
+ * typed again is a new goal. Any other goal replaces it, unlinks every subject, and carries the milestones until the
+ * Status call that reads it keeps the ones it names. The page draws none of them until then.
  */
 export function setTypedGoal(o: SessionStatus, text: string, now: number): SessionStatus {
   const typed = clipWords(text, DESCRIPTION_KEPT)
   if (typed === '') return o
-  const isReworded = o.goal !== null && o.goal.metAt === null && hasSameWords(o.goal.text, typed)
-  if (isReworded) return { ...o, goal: { ...o.goal!, text: typed, source: 'typed' } }
+  const g = o.goal
+  const isReworded = g !== null && g.metAt === null && hasSameWords(g.text, typed)
+  const isPlanEdited = g !== null && hasAgentPlan(o) && isGoalEdit(g.text, typed)
+  if (isReworded || isPlanEdited) return { ...o, goal: { ...g, text: typed, source: 'typed' } }
   const goal: StatusGoal = {
     text: typed,
     setAt: now,
     metAt: null,
-    was: o.goal?.text ?? null,
+    was: g?.text ?? null,
     isAwaitingMilestones: true,
     source: 'typed',
   }

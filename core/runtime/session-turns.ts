@@ -388,6 +388,7 @@ export function endTurn<S extends Session>(
   ended: S,
   reply: string,
   isOpen: boolean,
+  now: number,
   { tab = null, queuesEmptyReply = false }: { tab?: ScreenTab | null; queuesEmptyReply?: boolean } = {},
 ): S {
   const s = withPrsAskedBack(ended, reply)
@@ -419,7 +420,7 @@ export function endTurn<S extends Session>(
 
   const pending = [...base.pending, { ex, turnsStarted: s.presence.turnsStarted }]
 
-  return withLeftPlanChecked({ ...base, pending }, reply)
+  return withLeftPlanChecked({ ...base, pending }, reply, now)
 }
 
 /** The model's answer for `ex`, parsed. Null when there is no answer or it cannot be read. */

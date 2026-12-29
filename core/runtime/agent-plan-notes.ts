@@ -1,7 +1,7 @@
 import type { Session } from '../../types'
 import type { Host } from '../domain/model-text'
-import { planLeftText, withAgentToldLeft, withLeftPlanReleased } from '../domain/status-agent-plan'
-import { agentPlanLeftFor } from '../domain/status-goal-gate'
+import { planLeftText, withAgentToldLeft } from '../domain/status-agent-plan'
+import { agentPlanLeftFor, withLeftPlanReleased } from '../domain/status-goal-gate'
 import { statusChanged } from './session-status'
 
 /**
@@ -24,6 +24,6 @@ export function withPlanLeftNote<S extends Session>(
   }
 }
 
-/** The session at the end of a turn, as `withLeftPlanReleased` says. A cancelled turn has no `reply`, and changes nothing. */
-export const withLeftPlanChecked = <S extends Session>(s: S, reply: string): S =>
-  reply.trim() === '' ? s : statusChanged(s, o => (o === null ? null : withLeftPlanReleased(o)))
+/** The session at the end of a turn at `now`, as `withLeftPlanReleased` says. A cancelled turn has no `reply`, and changes nothing. */
+export const withLeftPlanChecked = <S extends Session>(s: S, reply: string, now: number): S =>
+  reply.trim() === '' ? s : statusChanged(s, o => (o === null ? null : withLeftPlanReleased(o, now)))

@@ -1,13 +1,14 @@
 import type { Milestone, SessionStatus, StatusGoal } from '../../types'
 import { restatesGoal } from './status-goal-ops'
-import { AGENT_MILESTONES_MAX, hasSameWords, isOpen, nameKey } from './status-limits'
+import { AGENT_MILESTONES_MAX, hasSameWords, nameKey } from './status-limits'
 import { settleGoal, withoutLinksTo } from './status-milestone-work'
+import { isGoalRemovedForWork } from './status-next-goal'
 import { withNeedsOnWork } from './status-steps'
 
 /** The states the agent may give a milestone. */
 export const AGENT_STATUSES = ['done', 'working', 'queued'] as const
 
-/** One milestone of a `set_milestones` call. A null `id` names a new one, or one of the same name, and a null `status` keeps the state it has. */
+/** One milestone of a `set_milestones` call. A null `id` names a new one, or one of the same name under the same goal, and a null `status` keeps the state it has. */
 export type AgentMilestone = { id: string | null; name: string; status: (typeof AGENT_STATUSES)[number] | null }
 
 /** A `set_milestones` call: the goal in the agent's words, or null to keep it, and the whole list in order. */
@@ -17,20 +18,27 @@ type AgentGoal = {
   remove: ReadonlySet<string>
   /** The user asked to change a goal they typed, or to have back one they removed. */
   isUserAsked: boolean
+  /** The host cannot say whether the main agent or a subagent made the call. */
+  isCallerUnknown: boolean
 }
 
 /** Why the call changes nothing. */
 export type AgentGoalRefusal =
-  | { why: 'no-goal' | 'typed' | 'removed' }
+  | { why: 'no-goal' | 'typed' }
+  /** The person removed the goal the call names, or any goal while the work stays as it was. */
+  | { why: 'removed'; isSameGoal: boolean }
   | { why: 'unknown-id'; ids: string[] }
   /** Milestones the list leaves out that are done, under way or linked to work, and that `remove` does not name. */
-  | { why: 'left-out'; milestones: Milestone[] }
+  | { why: 'left-out'; milestones: Milestone[]; isSameList: boolean }
 
 const isDropped = (m: Milestone) => m.status === 'dropped'
 
+const matchedById = (o: SessionStatus, named: readonly AgentMilestone[]): (Milestone | null)[] =>
+  named.map(n => o.milestones.find(m => m.id === n.id) ?? null)
+
 /** The milestone the page holds for each one of the call, by the call's id, else by a name no id of the call claims. */
 function matched(o: SessionStatus, named: readonly AgentMilestone[]): (Milestone | null)[] {
-  const byId = named.map(n => o.milestones.find(m => m.id === n.id) ?? null)
+  const byId = matchedById(o, named)
   const claimed = new Set(byId.flatMap(m => (m ? [m.id] : [])))
 
   return named.map((n, at) => {
@@ -74,25 +82,27 @@ const isReworded = (g: StatusGoal, text: string | null): text is string => text 
 function goalWordsRefusal(o: SessionStatus, call: AgentGoal): AgentGoalRefusal | null {
   const { goal: g } = o
   const { goal: text } = call
-  if (g === null && o.goalRemoved !== null && !call.isUserAsked) return { why: 'removed' }
+  if (isGoalRemovedForWork(o) && !call.isUserAsked) return { why: 'removed', isSameGoal: false }
   if (g === null && text === null) return { why: 'no-goal' }
   if (call.isUserAsked || text === null) return null
   const isTypedKept = g !== null && g.source === 'typed' && g.metAt === null
   if (isTypedKept && isReworded(g, text)) return { why: 'typed' }
   const isNewText = g === null || isReworded(g, text)
+  const isRemoved = isNewText && o.removedGoals.some(key => restatesGoal(text, key))
 
-  return isNewText && o.removedGoals.some(key => restatesGoal(text, key)) ? { why: 'removed' } : null
+  return isRemoved ? { why: 'removed', isSameGoal: true } : null
 }
 
 /**
  * The Status with the goal and milestones of a `set_milestones` call at `now`, or why it changes nothing.
  *
  * The call changes the goal's own list when it keeps the goal, rewords it, or names every milestone of a goal that is
- * not met. Each milestone it names then keeps its id, state and linked work, and one it leaves out is dropped, so the
- * page's note of what changed names it. Another goal applies at once and starts another list, which keeps a milestone
- * the call names by id, an open one of the same name, or a done one of the same name when the goal before was not met.
- * The first list under a goal the person just typed is another list too, since the milestones there belong to the goal
- * before it.
+ * not met by its id. Each milestone it names, by id or by name, then keeps its id, state and linked work, and one it
+ * leaves out is dropped, so the page's note of what changed names it. Another goal applies at once and starts another
+ * list, which keeps only a milestone the call names by id: one of the same name is new, since "Tested" under another
+ * goal is other work. The first list under a goal the person just typed is another list too, since the milestones there
+ * belong to the goal before it. When the host cannot say who called, another goal may not drop finished or started
+ * milestones that `remove` does not name.
  *
  * The state the agent gives applies, and then the rules that start, close or reopen a milestone by its work, as
  * `settleGoal` says. `askIds` are the open asks and `prRefs` the open PRs that hold a milestone open.
@@ -112,25 +122,26 @@ export function withAgentGoal(
   if (unknown.length > 0) return { why: 'unknown-id', ids: unknown }
 
   const g = o.goal
-  const found = matched(o, call.milestones)
-  const foundIds = new Set(found.flatMap(m => (m ? [m.id] : [])))
+  const listedIds = new Set(call.milestones.map(m => m.id))
   const live = o.milestones.filter(m => !isDropped(m))
   const isSameGoal =
     g !== null &&
     (!isReworded(g, call.goal) ||
       restatesGoal(call.goal, g.text) ||
-      (g.metAt === null && !g.isAwaitingMilestones && live.length > 0 && live.every(m => foundIds.has(m.id))))
+      (g.metAt === null && !g.isAwaitingMilestones && live.length > 0 && live.every(m => listedIds.has(m.id))))
   const isSameList = isSameGoal && !g.isAwaitingMilestones
-  const isListCurrent = g !== null && g.metAt === null && !g.isAwaitingMilestones
-  const leftOut = isSameList ? live.filter(m => !foundIds.has(m.id)) : []
-  const kept = leftOut.filter(m => !call.remove.has(m.id) && (m.status !== 'queued' || hasLinkedWork(o, m)))
-  if (kept.length > 0) return { why: 'left-out', milestones: kept }
+  const found = isSameList ? matched(o, call.milestones) : matchedById(o, call.milestones)
+  const foundIds = new Set(found.flatMap(m => (m ? [m.id] : [])))
+  const leftOut = live.filter(m => !foundIds.has(m.id) && !call.remove.has(m.id))
+  const isStarted = (m: Milestone) => m.status !== 'queued' || (isSameList && hasLinkedWork(o, m))
+  const isUnmetList = g !== null && g.metAt === null && !g.isAwaitingMilestones
+  const kept = isSameList || (call.isCallerUnknown && isUnmetList) ? leftOut.filter(isStarted) : []
+  if (kept.length > 0) return { why: 'left-out', milestones: kept, isSameList }
 
   let nextMilestoneId = o.nextMilestoneId
   const named = call.milestones.map((n, at) => {
     const was = found[at] ?? null
-    const isCarried = was !== null && (isSameList || isListCurrent || n.id !== null || isOpen(was))
-    return milestoneNow(n, isCarried ? was : null, isCarried ? was.id : `m${nextMilestoneId++}`, now)
+    return milestoneNow(n, was, was?.id ?? `m${nextMilestoneId++}`, now)
   })
   const dropped = isSameList
     ? o.milestones
@@ -145,7 +156,7 @@ export function withAgentGoal(
   const isTypedText = g !== null && g.source === 'typed' && !isReworded(g, call.goal)
   const goal: StatusGoal = {
     text,
-    setAt: isSameGoal ? g.setAt : now,
+    setAt: isSameList ? g.setAt : now,
     metAt: isSameList ? g.metAt : null,
     was: isSameGoal ? g.was : (g?.text ?? null),
     isAwaitingMilestones: false,

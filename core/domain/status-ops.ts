@@ -1,6 +1,6 @@
 import type { Milestone, SessionStatus, Subject } from '../../types'
 import type { Op, StatusAnswer } from './status'
-import { isAgentsChange } from './status-agent-plan'
+import { hasAgentPlan, isAgentsChange } from './status-agent-plan'
 import { isSubjectSeen } from './status-children'
 import {
   clipWords,
@@ -26,6 +26,7 @@ import {
   moveMilestone,
   withRestatedGoalAsMilestones,
 } from './status-goal-ops'
+import { agentPlanLeftFor, releasedPlan } from './status-goal-gate'
 import { headAfterLine, withStaleDescriptionCleared } from './status-head-ops'
 import { openedAtOf, settleGoal, withKeptOpenMilestones } from './status-milestone-work'
 import { withNoGoalNoted } from './status-next-goal'
@@ -68,6 +69,10 @@ const OP_ORDER: Record<Op['kind'], number> = {
   'no-goal': 4,
 }
 
+const GOAL_LINES: ReadonlySet<Op['kind']> = new Set(['goal', 'retire'])
+/** The lines that name only milestones. A SET, DONE, DROP, WAS or LINK line may name a subject instead. */
+const MILESTONE_LINES: ReadonlySet<Op['kind']> = new Set(['milestone', 'serves', 'next', 'step'])
+
 /**
  * The list after `ops`, applied at `now`. `askIds` are the open asks and `prs` the session's PRs: a LINK may name an
  * open one, and the links of closed asks and ended PRs go. A line that names an id or a name the list does not hold, or an ask or a PR that
@@ -77,6 +82,8 @@ const OP_ORDER: Record<Op['kind'], number> = {
  * removed the goal of the removal the call read, or null when it read none. Beside a GOAL line code refused that names
  * another goal, as `namesOtherGoal` says, a MILESTONE or SERVES line for a milestone the goal lacks changes nothing,
  * since it belongs to the refused goal, unless the goal waits for its milestones, which MILESTONE lines give it.
+ * Nor does any line for a goal or a milestone from a call that read the Status before the agent set another goal: a
+ * milestone it calls done was done for the goal before.
  */
 export function applyOps(
   last: SessionStatus | null,
@@ -177,7 +184,13 @@ export function applyOps(
   /** The name of each milestone an applied GOAL line replaced, by the id the call read, so a later SERVES, NEXT, LINK or WAS line that names the kept milestone by id still finds it. */
   const replacedMilestones = new Map<string, string>()
   const isGoalRemovedSinceRead = last?.goal === null && isRemovedSinceRead(last, readRemovedAt)
-  const judged = isGoalRemovedSinceRead ? ops.filter(op => op.kind !== 'goal' && op.kind !== 'retire') : ops
+  const isAgentGoalSetSinceRead = last !== null && hasAgentPlan(last) && last.goal?.setAt !== readSetAt
+  const isOfEarlierGoal = (op: Op) =>
+    (isGoalRemovedSinceRead && GOAL_LINES.has(op.kind)) ||
+    (isAgentGoalSetSinceRead && (GOAL_LINES.has(op.kind) || MILESTONE_LINES.has(op.kind)))
+  const judged = ops.filter(op => !isOfEarlierGoal(op))
+  /** The milestone a line names, or null when the line is from a call that read another goal than the agent's. */
+  const milestoneIn = (ref: string) => (isAgentGoalSetSinceRead ? null : findMilestone(o, ref))
   const ordered = withRestatedGoalAsMilestones(last, judged, readSetAt)
     .map((op, n) => ({ op, n }))
     .sort((x, y) => OP_ORDER[x.op.kind] - OP_ORDER[y.op.kind] || x.n - y.n)
@@ -232,7 +245,7 @@ export function applyOps(
     } else if (op.kind === 'link') {
       const child = o.children.find(c => c.id === op.ref)
       const subject = find(op.subject)
-      const milestone = subject ? null : linkableMilestone(o, op.subject)
+      const milestone = subject || isAgentGoalSetSinceRead ? null : linkableMilestone(o, op.subject)
       const linked = subject ?? milestone
       if (child && subject) {
         if (child.subjectId !== null && child.subjectId !== subject.id) child.movedAt = now
@@ -266,7 +279,7 @@ export function applyOps(
       o = { ...o, nextId: o.nextId + 1, subjects: [...o.subjects, s] }
     } else {
       const s = find(op.ref)
-      const milestone = s ? null : findMilestone(o, op.ref)
+      const milestone = s ? null : milestoneIn(op.ref)
       if (milestone && isAgentsChange(o, milestone, op.kind)) continue
       if (milestone) moveMilestone(o, milestone, op, now)
       if (milestone && op.kind === 'set') setOpen.add(milestone.id)
@@ -332,6 +345,9 @@ function isRemovedSinceRead(o: SessionStatus, readRemovedAt: number | null): boo
  * removed goal's Undo lasts until an answer applies from a call that read the Status after the removal: the call moved
  * on from it. A refused GOAL or RETIRE line is kept for one call: the answer after it, with lines or NO CHANGE, read it.
  * An answer whose only lines are `GOAL: -` changes nothing but the note of the work it judged.
+ *
+ * The first answer after the agent's milestones were released is the first to read the reply of that turn. When it shows
+ * the work back on them, they are the agent's again, and the answer applies as to the agent's own.
  */
 export function applyStatus(
   read: SessionStatus | null,
@@ -342,6 +358,14 @@ export function applyStatus(
   readRemovedAt: number | null = read?.goalRemoved?.removedAt ?? null,
   prs: StatusPrs = NO_PRS,
 ): SessionStatus | null {
+  const plan = read && releasedPlan(read)
+  if (plan) {
+    const applyTo = (o: SessionStatus) => applyStatus(o, answer, now, askIds, readSetAt, readRemovedAt, prs)
+    const returned = applyTo(plan.returned)
+    const isWorkBack = returned !== null && agentPlanLeftFor(returned, now) === null
+
+    return isWorkBack ? returned : applyTo(plan.released)
+  }
   const last = read && withoutAnsweredSteps(read, read.askSubjects, askIds)
   const isNoGoalOnly = answer.kind === 'ops' && answer.ops.every(op => op.kind === 'no-goal')
   const changes = answer.kind === 'ops' && !isNoGoalOnly ? answer.ops : null

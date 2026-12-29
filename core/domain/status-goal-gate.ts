@@ -1,5 +1,5 @@
 import type { GoalRefusal, Milestone, SessionStatus, StatusGoal, Subject } from '../../types'
-import { hasAgentPlan } from './status-agent-plan'
+import { hasAgentPlan, withoutAgentToldLeft } from './status-agent-plan'
 import { isChildRunning } from './status-children'
 import {
   GOAL_HELD_MS,
@@ -105,6 +105,31 @@ export function agentPlanLeftFor(o: SessionStatus, now: number): number | null {
   const isRunningPlan = g !== null && hasAgentPlan(o) && !isGoalMet(o)
 
   return isRunningPlan && hasMovedOn(o, g, now) ? now - lastMoveAt(o, g) : null
+}
+
+/**
+ * `o` at the end of a turn with a reply. Milestones the agent left unchanged, after it read that the work left them,
+ * become the Status call's while the work is still away, and so does a goal the agent set. A typed goal stays typed.
+ */
+export function withLeftPlanReleased(o: SessionStatus, now: number): SessionStatus {
+  if (o.goal?.isAgentToldLeft !== true) return o
+  if (agentPlanLeftFor(o, now) === null) return withoutAgentToldLeft(o)
+  const { agentSetAt: releasedSetAt, isAgentToldLeft: _, ...rest } = o.goal
+  const goal: StatusGoal = { ...rest, source: rest.source === 'typed' ? 'typed' : 'inferred' }
+
+  return { ...o, goal: releasedSetAt === undefined ? goal : { ...goal, releasedSetAt } }
+}
+
+/**
+ * `o` when no answer applied since `withLeftPlanReleased`, as the milestones stand when they stay released and when the
+ * agent has them back. Null when none were released.
+ */
+export function releasedPlan(o: SessionStatus): { released: SessionStatus; returned: SessionStatus } | null {
+  if (o.goal?.releasedSetAt === undefined) return null
+  const { releasedSetAt: agentSetAt, ...goal } = o.goal
+  const source = goal.source === 'typed' ? 'typed' : 'agent'
+
+  return { released: { ...o, goal }, returned: { ...o, goal: { ...goal, source, agentSetAt } } }
 }
 
 /** The open subjects that hold the goal in place: all it holds, or none once the session moved on from an inferred goal. */

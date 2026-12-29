@@ -169,7 +169,7 @@ export async function runIntegratedReply(
     hostTasks: call.tasks ?? started.hostTasks,
     turn: { ...started.turn, activity: [...call.activity] },
   }
-  let current = turnEnded(endTurn(names, withActivity, call.reply, false), now)
+  let current = turnEnded(endTurn(names, withActivity, call.reply, false, now), now)
   const ledgerLogs: CallLog[] = []
   const statusLogs: CallLog[] = []
   let duringApplied = false

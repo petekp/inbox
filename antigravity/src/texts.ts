@@ -24,6 +24,7 @@ export const ANTIGRAVITY: Host = {
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
   planRule: `When the user approves a plan with phases, or asks to set or change the goal or its milestones, set them in that turn with ${inboxToolCall('set_milestones')}, one milestone for each phase.`,
+  tellsSubagentCalls: false,
   askRules:
     'Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it. When the user asks you to record a question, leave it open, even when the record answer lists an earlier answer like it.',
   intro:

@@ -1,7 +1,7 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls } from '../evals/eval-budget'
+import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls, parseMaxCost } from '../evals/eval-budget'
 import { callsStreamMismatch } from '../evals/eval-calls-check'
 import {
   buildSandboxProfile,
@@ -17,6 +17,7 @@ import {
   safeRelativePath,
 } from '../evals/eval-isolation'
 import { classifyLedgerOutcome, isOverLimitAnswer } from '../evals/model-agents'
+import { createStatusModelCall } from '../evals/status-model-call'
 import { redactSecrets, redactValue } from '../evals/eval-redact'
 import { diagnosticLines, failureLine } from '../codex/src/diagnostics'
 
@@ -253,4 +254,33 @@ test('redactSecrets covers API keys, Google tokens, JSON refresh tokens, and PEM
   expect(
     formatDryRun({ suite: 'model', agents: ['claude'], cases: 2, runsPerCase: 3, plannedCalls: 6, maxCalls: 19 }),
   ).toContain('planned calls: 6')
+})
+
+test('a Status run starts no call once the reported cost reaches --max-cost, and a call with no cost adds nothing', async () => {
+  const budget = new CallBudget(100, parseMaxCost('0.25'))
+  let calls = 0
+  const ask = createStatusModelCall({
+    agent: 'claude',
+    ask: async () => ({
+      text: 'NO CHANGE',
+      model: null,
+      outputTokens: null,
+      callMs: 1,
+      costUsd: [0.1, null, 0.2][calls++],
+    }),
+    breaker: new HostCircuitBreaker(),
+    budget,
+    statusCalls: { claude: 0, codex: 0, agy: 0 },
+    statusCallsMax: 100,
+    wait: async () => undefined,
+  })
+  const answers = []
+  for (let n = 0; n < 5; n++)
+    answers.push(await ask('prompt', 'system', { call: 'status', reads: 'reply', isRetry: false }))
+
+  expect(calls).toBe(3)
+  expect(answers.map(a => a.outcome)).toEqual(['delivered', 'delivered', 'delivered', 'infraError', 'infraError'])
+  expect(answers[3]?.error).toBe('cost budget reached ($0.30 reported of $0.25)')
+  expect(() => parseMaxCost('-1')).toThrow('--max-cost must be')
+  expect(new CallBudget(1, parseMaxCost(undefined)).reserve()).toBe(true)
 })

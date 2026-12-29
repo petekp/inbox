@@ -99,6 +99,11 @@ export type StatusGoal = {
   agentSetAt?: number
   /** The agent has read that the work left the milestones it set. If a turn then ends with them unchanged, they become the Status call's. */
   isAgentToldLeft?: true
+  /**
+   * When the agent had last set the milestones, after a turn ended with them released to the Status call. The next answer
+   * gives them back to the agent when it shows their work resumed, and drops this either way.
+   */
+  releasedSetAt?: number
 }
 
 /** What is left of an open milestone, which the page shows as a step. The Status call writes it. */
@@ -222,6 +227,11 @@ export type SessionStatus = {
    * Absent in a Status an earlier build saved.
    */
   noGoalFor?: string | null
+  /**
+   * The open subjects when the person removed the goal. While they stay the same, the agent sets a goal only when the
+   * person asked for it. Absent once a goal is let go another way, and before the first removal.
+   */
+  goalRemovedFor?: string
   /** The choices the agent made alone, oldest first. Absent until the Status call writes one, and in a Status an earlier build saved. */
   decided?: Decision[]
   /** The person has seen each choice in `decided` made at this time or before it. Absent until they have seen one. */

@@ -234,6 +234,16 @@ test('saves a recorded question to the conversation the call names', async () =>
   expect(s.ledger.items.map(i => i.ask)).toEqual(['Ship the fix today?'])
 })
 
+test("a child's set_milestones call sets no goal and says who may", async () => {
+  const h = await harness()
+  const milestones = [{ name: 'Drawn' }, { name: 'Built' }]
+
+  const reply = await h.call('set_milestones', { goal: 'Sync rewritten', milestones }, 'root-1')
+
+  expect(JSON.stringify(reply)).toContain('only the main agent sets')
+  expect((await agyStore.readState(h.dir, 'root-1')).ledger.overview).toBeNull()
+})
+
 test('in a delegate session, refuses a recorded question and saves nothing', async () => {
   const { dir, call } = await harness({ delegate: async () => ({ parent: 't0' }) })
 

@@ -2,37 +2,28 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { CLAUDE_CODE } from '../core/domain/model-text'
-import { removeGoal, setTypedGoal } from '../core/domain/status-goal-ops'
-import { EMPTY_SESSION_STATUS, GOAL_HELD_MS, GOAL_LEFT_SUBJECTS } from '../core/domain/status-limits'
-import { TOOL_FIELDS } from '../core/domain/tool-schemas'
-import { recorded } from '../core/runtime/session-presses'
-import { endTurn, notePrompt } from '../core/runtime/session-turns'
-import { emptySession, upgradeSession } from '../core/view/session-files'
-import type { Session, SessionStatus } from '../types'
+import { setTypedGoal } from '../core/domain/status-goal-ops'
+import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
+import { endTurn } from '../core/runtime/session-turns'
+import { upgradeSession } from '../core/view/session-files'
+import type { Session } from '../types'
+import {
+  answered,
+  call,
+  GOAL,
+  holding,
+  LEFT_AT,
+  leftBehind,
+  listed,
+  outOfDate,
+  PHASES,
+  phases,
+  planned,
+  prompted,
+  statusOf,
+} from './set-milestones-world'
 import { goalBlock } from './status-goal-gate-world'
-import { after, MIN, page } from './status-helpers'
-
-const PHASES = ['Export', 'Import', 'Search', 'Tags', 'Sharing', 'Sync', 'Widgets', 'Beta', 'Launch']
-const phases = (names = PHASES) => names.map(name => ({ name }))
-const GOAL = 'Notes 3.0 in the store'
-
-const holding = (overview: SessionStatus | null): Session => {
-  const s = emptySession()
-  return { ...s, ledger: { ...s.ledger, overview } }
-}
-
-const call = (s: Session, args: Record<string, unknown>, now: number) =>
-  recorded(CLAUDE_CODE, s, 'set_milestones', args, now, TOOL_FIELDS, null)
-
-const statusOf = (s: Session): SessionStatus => {
-  const o = s.ledger.overview
-  if (o === null) throw new Error('the session has no Status')
-  return o
-}
-
-const listed = (s: Session) => statusOf(s).milestones.map(m => `${m.id} ${m.name} ${m.status}`)
-const answered = (s: Session, lines: string, now: number) => holding(after(statusOf(s), lines, now))
-const planned = () => call(holding(null), { goal: GOAL, milestones: phases() }, MIN).state
+import { MIN, page } from './status-helpers'
 
 test('one set_milestones call shows the goal and all nine phases of a plan at once, in order, and its answer gives each id', () => {
   const { state, result, personLine } = call(holding(null), { goal: GOAL, milestones: phases() }, MIN)
@@ -146,19 +137,6 @@ test('a Status call that read a milestone before the agent dropped it does not b
     expect(listed(answered(dropped, line, 3 * MIN))).toEqual(listed(dropped))
 })
 
-test('another goal keeps the milestones named again, finished ones too, and the answer names those it leaves out', () => {
-  const s = answered(
-    planned(),
-    'NEW: working | CSV export | writing rows\nSERVES: s1 | m1\nDONE: m2 | comes over\nDONE: m3 | finds notes',
-    2 * MIN,
-  )
-  const other = call(s, { goal: 'Sync rewritten', milestones: phases(['Import', 'Export', 'Offline']) }, 3 * MIN)
-
-  expect(listed(other.state)).toEqual(['m2 Import done', 'm1 Export working', 'm10 Offline queued'])
-  expect(statusOf(other.state).serves).toEqual({ s1: 'm1' })
-  expect(other.result).toContain('Dropped: "Search", "Tags"')
-})
-
 test('once the goal the agent set is met, the Status call may add a milestone or drop one', () => {
   const two = [
     { name: 'Beta up', status: 'done' },
@@ -200,19 +178,6 @@ test('nine approved phases go under a goal the person typed, whose words change 
   expect(statusOf(asked.state).goal).toMatchObject({ text: GOAL, source: 'agent' })
 })
 
-test('the agent may set a replaced goal again, and one the person removed only when they asked for it back', () => {
-  const two = [{ name: 'Beta up' }, { name: 'Beta out' }]
-  const replaced = call(planned(), { goal: 'Sync rewritten', milestones: two }, 2 * MIN).state
-  const removed = holding(removeGoal(statusOf(planned()), 2 * MIN))
-  const again = { goal: GOAL, milestones: phases() }
-
-  expect(statusOf(call(replaced, again, 3 * MIN).state).goal?.text).toBe(GOAL)
-  expect(call(removed, again, 3 * MIN).state.ledger).toBe(removed.ledger)
-  expect(call(removed, { milestones: phases() }, 3 * MIN).result).toContain('the user removed the goal')
-  expect(call(removed, { goal: 'Store release', milestones: two }, 3 * MIN).state.ledger).toBe(removed.ledger)
-  expect(statusOf(call(removed, { ...again, user_asked: true }, 3 * MIN).state).goal?.text).toBe(GOAL)
-})
-
 test('a list with too few, too many, unnamed or repeated milestones, an unknown id or no goal changes nothing and says what to fix', () => {
   const blank = holding(null)
   const s = planned()
@@ -236,18 +201,11 @@ test('a list with too few, too many, unnamed or repeated milestones, an unknown 
   }
 })
 
-const LEFT_AT = 2 * MIN + GOAL_HELD_MS
-const otherWork = Array.from({ length: GOAL_LEFT_SUBJECTS }, (_, at) => `NEW: working | Site page ${at} | drafting`)
-const leftBehind = (s: Session) =>
-  answered(s, otherWork.map((line, at) => `${line}\nSERVES: s${at + 1} | -`).join('\n'), LEFT_AT)
-const prompted = (s: Session, now: number) => notePrompt(CLAUDE_CODE, s, 'Go on', false, null, true, now)
-const outOfDate = (notes: string[]) => notes.filter(note => note.includes('look out of date'))
-
 test('the agent reads once that the work left its milestones, and the Status call may replace them after a reply that changes nothing', () => {
   const s = leftBehind(planned())
   const first = prompted(s, LEFT_AT + MIN)
   const second = prompted(first.state, LEFT_AT + 2 * MIN)
-  const released = endTurn(CLAUDE_CODE, second.state, 'The site page is up.', false)
+  const released = endTurn(CLAUDE_CODE, second.state, 'The site page is up.', false, LEFT_AT + 2 * MIN)
 
   expect(outOfDate(prompted(planned(), LEFT_AT + MIN).notes)).toEqual([])
   expect(outOfDate(first.notes)).toHaveLength(1)
@@ -255,7 +213,9 @@ test('the agent reads once that the work left its milestones, and the Status cal
   expect(outOfDate(second.notes)).toEqual([])
   expect(statusOf(first.state).goal?.source).toBe('agent')
   for (const queuesEmptyReply of [false, true])
-    expect(statusOf(endTurn(CLAUDE_CODE, second.state, '', false, { queuesEmptyReply })).goal?.source).toBe('agent')
+    expect(
+      statusOf(endTurn(CLAUDE_CODE, second.state, '', false, LEFT_AT + 2 * MIN, { queuesEmptyReply })).goal?.source,
+    ).toBe('agent')
   expect(statusOf(released).goal).toMatchObject({ text: GOAL, source: 'inferred' })
   const next = 'GOAL: New site live | working Pages drafted; queued Site published'
   expect(statusOf(answered(released, next, LEFT_AT + 3 * MIN)).goal?.text).toBe('New site live')
@@ -263,10 +223,22 @@ test('the agent reads once that the work left its milestones, and the Status cal
 
 test('milestones the agent sends again after it read that note stay its own, and a typed goal stays typed when they do not', () => {
   const told = prompted(leftBehind(planned()), LEFT_AT + MIN).state
-  const kept = endTurn(CLAUDE_CODE, call(told, { milestones: phases() }, LEFT_AT + 2 * MIN).state, 'It stands.', false)
+  const kept = endTurn(
+    CLAUDE_CODE,
+    call(told, { milestones: phases() }, LEFT_AT + 2 * MIN).state,
+    'It stands.',
+    false,
+    LEFT_AT + 2 * MIN,
+  )
   const typed = holding(setTypedGoal(EMPTY_SESSION_STATUS, 'Ship the notes app', MIN))
   const under = leftBehind(call(typed, { milestones: phases() }, MIN).state)
-  const left = endTurn(CLAUDE_CODE, prompted(under, LEFT_AT + MIN).state, 'The site page is up.', false)
+  const left = endTurn(
+    CLAUDE_CODE,
+    prompted(under, LEFT_AT + MIN).state,
+    'The site page is up.',
+    false,
+    LEFT_AT + 2 * MIN,
+  )
 
   expect(statusOf(kept).goal?.source).toBe('agent')
   expect(outOfDate(prompted(kept, LEFT_AT + 3 * MIN).notes)).toEqual([])

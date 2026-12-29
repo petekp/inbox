@@ -109,7 +109,7 @@ test('a replay shows the same stale warning as Inbox until the next visible chan
     await host.update(s => {
       const started = notePrompt(host.names, s, call.person, false, null).state
       const active = noteActivity(started, call.activity[0] ?? null)
-      return endTurn(host.names, active, call.reply, false)
+      return endTurn(host.names, active, call.reply, false, 1)
     })
     await runUpdates(host)
     const current = await host.read()

@@ -3,7 +3,7 @@ import { MILESTONES_LIMITS, tooLongText } from '../domain/field-limits'
 import type { Host } from '../domain/model-text'
 import { AGENT_STATUSES, withAgentGoal } from '../domain/status-agent-goal'
 import type { AgentGoalRefusal, AgentMilestone } from '../domain/status-agent-goal'
-import { milestoneLines } from '../domain/status-agent-plan'
+import { milestoneLines, withoutAgentToldLeft } from '../domain/status-agent-plan'
 import { withChangeNoted } from '../domain/status-freshness'
 import { AGENT_MILESTONES_MAX, EMPTY_SESSION_STATUS, isOpen, MILESTONES_MIN } from '../domain/status-limits'
 import { holdingPrRefs, openStatusPrs } from '../domain/status-prs'
@@ -12,6 +12,10 @@ import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 export function milestonesDescription(host: Host): string {
   return `Set this session's goal and its milestones, in order, as the user sees them in ${host.statusIn}. Call it when the user asks to set or change the goal, the milestones or the phases shown there, and when they approve a plan with phases: send one milestone for each phase, in that turn. Do not call it for the steps of your own work, or to report progress, since the inbox marks each milestone as the work goes. Each call sends the whole list. To rename, add, reorder or drop milestones later, send the list again with the ids from the last answer, so each one keeps its state and its work. The answer lists what the user sees now. In a session that coordinates others, it sets that session's own goal.`
 }
+
+/** What a subagent's call reads. It changes nothing, since a subagent knows only its own part of the plan. */
+export const SUBAGENT_REFUSED =
+  "Not set: only the main agent sets this session's goal and milestones. Put the change in your report to the main agent."
 
 const oneLine = (value: unknown): string => trimmed(value).replace(/\s+/g, ' ')
 
@@ -48,6 +52,13 @@ function milestonesOf(value: unknown): AgentMilestone[] | string {
   return repeated ? `"${repeated.name}" repeats the id or name of another milestone in the list.` : milestones
 }
 
+function leftOutText(milestones: readonly Milestone[], isSameList: boolean): string {
+  const isOne = milestones.length === 1
+  const again = isSameList ? `with ${isOne ? 'it' : 'them'}` : `with ${isOne ? 'its id' : 'their ids'}`
+
+  return `Not set: the list leaves out ${quoted(milestones)}, which ${isOne ? 'is' : 'are'} done, under way or linked to work. Send the list again ${again}, or put ${isOne ? 'its id' : 'their ids'} in remove. The user sees:`
+}
+
 function refusalText(o: SessionStatus, refusal: AgentGoalRefusal): string {
   switch (refusal.why) {
     case 'no-goal':
@@ -55,18 +66,27 @@ function refusalText(o: SessionStatus, refusal: AgentGoalRefusal): string {
     case 'typed':
       return `Not set: the user typed the goal "${o.goal?.text ?? ''}", so its words are theirs. Leave goal out to set these milestones under it. Set user_asked only when the user asked you to change that goal, not when they approved a plan.`
     case 'removed':
-      return 'Not set: the user removed the goal, and no other takes its place until the work changes. Set user_asked only when they asked for this one.'
+      return refusal.isSameGoal
+        ? 'Not set: the user removed this goal. Set user_asked only when they asked to have it back.'
+        : 'Not set: the user removed the goal, and no other takes its place until the work changes. Set user_asked only when they asked for this one.'
     case 'unknown-id':
       return [
         `Not set: no milestone has the id ${refusal.ids.join(' or ')}. Leave id out for a new one. The user sees:`,
         ...milestoneLines(o),
       ].join('\n')
     case 'left-out':
-      return [
-        `Not set: the list leaves out ${quoted(refusal.milestones)}, which ${refusal.milestones.length === 1 ? 'is' : 'are'} done, under way or linked to work. Send the list again with ${refusal.milestones.length === 1 ? 'it' : 'them'}, or put ${refusal.milestones.length === 1 ? 'its id' : 'their ids'} in remove. The user sees:`,
-        ...milestoneLines(o),
-      ].join('\n')
+      return [leftOutText(refusal.milestones, refusal.isSameList), ...milestoneLines(o)].join('\n')
   }
+}
+
+/**
+ * The ledger after a refused call. An agent that tried did not leave its milestones alone, so this turn's end releases
+ * none, and the next prompt says again that the work left them.
+ */
+function withRefusalNoted(ledger: Ledger): Ledger {
+  const o = ledger.overview
+
+  return o?.goal?.isAgentToldLeft === true ? { ...ledger, overview: withoutAgentToldLeft(o) } : ledger
 }
 
 /** Sets the goal and its milestones from a `set_milestones` call, as `withAgentGoal` says, and answers with what the page shows. */
@@ -78,20 +98,27 @@ export function setMilestones(
   prViews: Pick<PrViews, 'views' | 'branchRef'>,
 ): ToolAnswer {
   const o = ledger.overview ?? EMPTY_SESSION_STATUS
+  const refused = (text: string) => unchanged(withRefusalNoted(ledger), text)
   const goal = oneLine(input.goal)
   const tooLong = tooLongText({ goal }, MILESTONES_LIMITS, ['goal'])
-  if (tooLong) return unchanged(ledger, `Not set: ${tooLong}`)
+  if (tooLong) return refused(`Not set: ${tooLong}`)
   const milestones = milestonesOf(input.milestones)
-  if (typeof milestones === 'string') return unchanged(ledger, `Not set: ${milestones}`)
+  if (typeof milestones === 'string') return refused(`Not set: ${milestones}`)
   const remove = new Set(Array.isArray(input.remove) ? input.remove.map(trimmed).filter(Boolean) : [])
   const both = milestones.find(m => m.id !== null && remove.has(m.id))
-  if (both) return unchanged(ledger, `Not set: "${both.name}" is both in the list and in remove.`)
+  if (both) return refused(`Not set: "${both.name}" is both in the list and in remove.`)
 
   const askIds = new Set(ledger.items.map(i => i.id))
   const prRefs = holdingPrRefs({ open: openStatusPrs({ ledger, prViews }), ended: new Set() })
-  const call = { goal: goal || null, milestones, remove, isUserAsked: input.user_asked === true }
+  const call = {
+    goal: goal || null,
+    milestones,
+    remove,
+    isUserAsked: input.user_asked === true,
+    isCallerUnknown: !host.tellsSubagentCalls,
+  }
   const next = withAgentGoal(o, call, now, askIds, prRefs)
-  if ('why' in next) return unchanged(ledger, refusalText(o, next))
+  if ('why' in next) return refused(refusalText(o, next))
 
   const shown = new Set(next.milestones.filter(m => m.status !== 'dropped').map(m => m.id))
   const dropped = o.milestones.filter(m => m.status !== 'dropped' && !shown.has(m.id))

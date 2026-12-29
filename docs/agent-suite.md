@@ -1,6 +1,6 @@
 # How each agent runs in the agent suite
 
-`./scripts/eval.sh --suite agent` runs Claude Code and Codex by default. Add `--agent all` to include omp and agy, or select a single agent with `--agent`. The suite gives each selected agent the shipped guidance and a stand-in for the inbox, which uses the real tool descriptions, schemas and answers. `AGENTS.md` says when to run it and which options it takes. This page says how each agent gets the stand-in, which sign-in it needs, and what stops its runs.
+`./scripts/eval.sh --suite agent` runs Claude Code and Codex by default. Add `--agent all` to include omp and agy, or select a single agent with `--agent`. `--max-cost` stops new calls once Claude's reported cost reaches that many US dollars. The suite gives each selected agent the shipped guidance and a stand-in for the inbox, which uses the real tool descriptions, schemas and answers. `AGENTS.md` says when to run it and which options it takes. This page says how each agent gets the stand-in, which sign-in it needs, and what stops its runs.
 
 A run the suite stops for an isolation breach exits 3. Missing sign-ins, CLI errors, outages, or ungraded runs exit 2, and a conclusive blocking failure exits 1 even when other runs could not be graded. Always print both counts when both occur. Never run credentialed live evals on unreviewed external pull requests.
 

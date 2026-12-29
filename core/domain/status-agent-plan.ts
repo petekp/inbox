@@ -1,10 +1,11 @@
-import type { Milestone, SessionStatus, StatusGoal } from '../../types'
+import type { Milestone, SessionStatus } from '../../types'
 import { type Host } from './model-text'
 import type { Op } from './status'
-import { NL } from './status-limits'
+import { NL, stems } from './status-limits'
 import { duration } from './text'
 
-const isSetByAgent = (o: SessionStatus): boolean => o.goal?.agentSetAt !== undefined
+/** Whether the agent set the goal's milestones and holds them, also once the goal is met. */
+export const isSetByAgent = (o: SessionStatus): boolean => o.goal?.agentSetAt !== undefined
 
 /** Whether the milestones are the agent's own, under a goal that is not met. The Status call then only marks their progress. */
 export const hasAgentPlan = (o: SessionStatus): boolean => isSetByAgent(o) && o.goal?.metAt === null
@@ -49,18 +50,31 @@ export const agentPlanLine = (o: SessionStatus): string | null =>
     ? 'The agent set these milestones as its plan, so they keep their names, order and number. Mark their progress with SET, DONE, STEP and SERVES. MILESTONE for another one, DROP, NEXT, GOAL and RETIRE change nothing until the goal is met.'
     : null
 
+/** Two goals share more than this part of the shorter one's words, as stems, when one edits the other. */
+const EDIT_SHARE = 0.5
+
+/**
+ * Whether `typed` edits the words of the goal `text`, as "Notes 3.0 live" does "Notes 3.0 in the store". One that
+ * gives a number in place of the goal's, as "Notes 3.1 live", is another goal.
+ */
+export function isGoalEdit(text: string, typed: string): boolean {
+  const [before, after] = [stems(text), stems(typed)]
+  const shared = [...after].filter(w => before.has(w)).length
+  const hasNumberOnlyIn = (own: ReadonlySet<string>, other: ReadonlySet<string>) =>
+    [...own].some(w => /\d/.test(w) && !other.has(w))
+  const isOtherNumber = hasNumberOnlyIn(after, before) && hasNumberOnlyIn(before, after)
+
+  return shared > EDIT_SHARE * Math.min(before.size, after.size) && !isOtherNumber
+}
+
 /** `o` with the goal marked, once the agent has read that the work left the milestones it set. */
 export const withAgentToldLeft = (o: SessionStatus): SessionStatus =>
   o.goal === null ? o : { ...o, goal: { ...o.goal, isAgentToldLeft: true } }
 
-/**
- * `o` at the end of a turn with a reply. Milestones the agent left unchanged, after it read that the work left them,
- * become the Status call's, and so does a goal the agent set. A typed goal stays typed.
- */
-export function withLeftPlanReleased(o: SessionStatus): SessionStatus {
+/** `o` with the goal no longer marked, so the agent reads the note again when the work is still away at the next prompt. */
+export function withoutAgentToldLeft(o: SessionStatus): SessionStatus {
   if (o.goal?.isAgentToldLeft !== true) return o
-  const { agentSetAt: _at, isAgentToldLeft: _told, ...rest } = o.goal
-  const goal: StatusGoal = { ...rest, source: rest.source === 'typed' ? 'typed' : 'inferred' }
+  const { isAgentToldLeft: _, ...goal } = o.goal
 
   return { ...o, goal }
 }

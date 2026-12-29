@@ -13,6 +13,7 @@ import { commandRowStored, ownMessageStored, promptSubmitted, replyStored } from
 import { callInput, noteRanCall } from './mod/mod-records'
 import { NO_SESSION, PRESENT } from './mod/mod-sessions'
 import { inboxCommand } from './mod/mod-command'
+import { SUBAGENT_REFUSED } from '../core/runtime/set-milestones-tool'
 import { ensureOn, registerInboxCommand, sessionEnded, sessionStarted } from './mod/mod-lifecycle'
 import { nextBuildMarkPath } from './mod/mod-plugin-files'
 import { cancelUndoScroll, mod, sessionState } from './mod/mod-state'
@@ -266,7 +267,7 @@ export const register: Register = on => {
   }))
   on('tool.describe', { tool: MILESTONES_TOOL }, async (_$, e, next) => ({ ...(await next(e)), isDeferred: false }))
   on('tool.call', { tool: MILESTONES_TOOL }, async ($, e) => ({
-    result: await runTool(modOf($), 'set_milestones', callInput(e), e.tool_use_id),
+    result: e.agentId ? SUBAGENT_REFUSED : await runTool(modOf($), 'set_milestones', callInput(e), e.tool_use_id),
   }))
 
   on('tool.call', async ($, e, next) => toolCalled(modOf($), e, next))

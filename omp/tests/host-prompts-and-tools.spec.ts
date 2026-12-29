@@ -114,6 +114,21 @@ test('an order_prs call reads the PRs it ranks while no panel shows the session,
   expect(reads()).toBe(1)
 })
 
+test("a subagent's set_milestones call sets no goal and says who may, and the main agent's does", async () => {
+  createInbox(pi(), deps())
+  const set = (goal: string, ctx: unknown) =>
+    w.tools
+      .get('set_milestones')
+      .execute('call', { goal, milestones: [{ name: 'Drawn' }, { name: 'Built' }] }, undefined, undefined, ctx)
+
+  const main = await set('Notes 3.0 in the store', makeCtx())
+  const sub = await set('Sync rewritten', Object.assign(makeCtx(), { agent: { kind: 'sub' } }))
+
+  expect(main.content[0].text).toMatch(/^Set\./)
+  expect(sub.content[0].text).toContain('only the main agent sets')
+  expect(state().ledger.overview?.goal?.text).toBe('Notes 3.0 in the store')
+})
+
 test('a close call closes the recorded item', async () => {
   createInbox(pi(), deps())
   await record({ kind: 'task', ask: 'Try the CLI by hand', steps: ['node greet.mjs'] })
