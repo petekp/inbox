@@ -62,10 +62,9 @@ export const lookUiOf = (ui: UiState, view: SessionView | null): LookUi => ({
   heldRows: Object.keys(heldReplies(ui)),
 })
 
-function changeEvents(c: ViewChange, ui: UiState, by: InputKind): UiEvent[] {
+function changeEvents(c: ViewChange, by: InputKind): UiEvent[] {
   if ('showOptions' in c) return [{ type: 'show-options', id: c.showOptions }]
-  if ('toggleFold' in c)
-    return [{ type: 'status-fold', id: c.toggleFold, isOpen: !ui.statusUnfolded.includes(c.toggleFold) }]
+  if ('toggleFold' in c) return [{ type: 'status-fold', id: c.toggleFold, isOpen: null }]
 
   return [{ type: 'show-row', ...c.showRow, by }]
 }
@@ -77,7 +76,7 @@ function changeEvents(c: ViewChange, ui: UiState, by: InputKind): UiEvent[] {
 export function buttonEvents(d: Does, ui: UiState, by: InputKind, isAll = false): UiEvent[] {
   const opening = isAll ? foldClickOpens(d, ui) : null
   if (opening !== null) return [{ type: 'fold-all', isOpening: opening }]
-  if (d.is === 'view') return changeEvents(d.change, ui, by)
+  if (d.is === 'view') return changeEvents(d.change, by)
   if (d.is === 'press') return [{ type: 'press', press: d.press, by }]
   if (d.is === 'type') {
     return [{ type: 'open-field', id: d.rowId, ...(d.text === '' ? {} : { seed: d.text }) }]
@@ -95,8 +94,8 @@ export function buttonEvents(d: Does, ui: UiState, by: InputKind, isAll = false)
  * A click on a row's title or on a shut row, or on every fold of the tab with `isAll`. The shared title
  * press decides: it expands a collapsed row, opens another, and collapses the open one outside the press guard.
  */
-export const titleClickEvents = (id: string, isCollapsed: boolean, isAll: boolean): UiEvent[] =>
-  isAll ? [{ type: 'fold-all', isOpening: !isCollapsed }] : [{ type: 'title-press', id, by: 'click' }]
+export const titleClickEvents = (id: string, isOpen: boolean, isAll: boolean): UiEvent[] =>
+  isAll ? [{ type: 'fold-all', isOpening: !isOpen }] : [{ type: 'title-press', id, by: 'click' }]
 
 /** The events that open row `id` again when a move closed it but `blocks`, the ones on screen, still show it open. */
 export function reopenEvents(blocks: readonly Block[], ui: UiState, view: SessionView | null, id: string): UiEvent[] {

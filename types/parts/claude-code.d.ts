@@ -36,13 +36,14 @@ export type InputKind = 'click' | 'key'
  * A row tab's cursor. `id: null` means no row was picked, so the first waiting row opens. `index` is the row's place
  * among the tab's rows at the last read, or -1 for an id that is not a row, such as a fold line a look selects.
  * `guard` is the input that opened the row, which a second press by the same input cannot land on for
- * `PRESS_GUARD_MS`. `pressMovedAt` is when the person's own press closed or replied on the row the cursor was on and so
- * moved it here, which holds off keys for as long. A cursor the person moved has none.
+ * `PRESS_GUARD_MS`. `startedOn` names the row when that input was on its own title, which can then turn it again.
+ * `pressMovedAt` is when the person's own press closed or replied on the row the cursor was on and so moved it here,
+ * which holds off keys for as long. A cursor the person moved has none.
  */
 export type UiCursor = {
   id: string | null
   index: number
-  guard: { by: InputKind; at: number } | null
+  guard: { by: InputKind; at: number; startedOn?: string } | null
   pressMovedAt?: number
 }
 

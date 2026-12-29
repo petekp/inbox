@@ -174,6 +174,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     t,
     mono,
     ...eventsBy((on, run) => steps.inRow(on, run)),
+    takesClick: (e, turns) => steps.clicks.takes(e.click_count, turns),
     leftKey: pages.stack.leftKey,
     motion: new Map(),
     heights: next.heights,

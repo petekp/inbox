@@ -20,5 +20,7 @@ export const sessionLinkEl = (
       e
         .when(p.leftKey !== key, x => x.hover(s => s.bg(p.t.hover)))
         .active(s => s.bg(pressedFillOf(p.t)))
-        .on_click((e, cx) => (e.click_count > 1 ? undefined : p.open(key, cx, line))),
+        .on_click((e, cx) => {
+          if (p.takesClick(e, null)) p.open(key, cx, line)
+        }),
     )

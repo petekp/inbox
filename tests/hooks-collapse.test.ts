@@ -107,7 +107,7 @@ test('an Option-click on a collapsed handed-off row’s title opens the rows the
   expect([await isOpen('i1'), await isOpen('i2')]).toEqual([false, true])
 })
 
-test('an Option-click on the open row’s title folds every row only once the press guard has passed', async ($, on) => {
+test('ten quick clicks on a row’s title turn it ten times, and an Option-click right after the one that opened it folds every row', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   on('ui.focus', () => ({}))
@@ -127,13 +127,16 @@ test('an Option-click on the open row’s title folds every row only once the pr
   const isOpen = async (id: string) => (await pane.find({ key: `typekey-${id}` })) !== undefined
   const clickKey = (key: string, isAll = false) =>
     click(pane, { x: 0, y: 0, in: key, ...(isAll ? { alt: true as const } : {}) })
+  const forms: boolean[] = []
+  for (let n = 0; n < 10; n++) {
+    await clickKey((await isOpen('i2')) ? 'collapse-i2' : 'select-i2')
+    await clock.settle()
+    forms.push(await isOpen('i2'))
+  }
+  expect(forms).toEqual(Array.from({ length: 10 }, (_, n) => n % 2 === 0))
+
   await clickKey('select-i2')
   await clock.settle()
-  await clickKey('collapse-i2', true)
-  await clock.settle()
-  expect([await isOpen('i1'), await isOpen('i2')]).toEqual([false, true])
-
-  await clock.advance(PRESS_GUARD_MS)
   await clickKey('collapse-i2', true)
   await clock.settle()
   expect([await isOpen('i1'), await isOpen('i2')]).toEqual([false, false])

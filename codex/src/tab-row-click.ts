@@ -7,6 +7,10 @@ const CONTROLS = 'button:not(.line), a, textarea, .copy-box'
 export const isOnControl = (e: Event) =>
   e.composedPath().some(n => (n as Partial<Element>).matches?.(CONTROLS) === true)
 
+/** The row or fold a click on `target` opens or shuts in place, or null when a control takes the click for anything else. */
+export const turnedBy = (target: Element): string | null =>
+  target.closest(`[data-turns], ${CONTROLS}`)?.getAttribute('data-turns') ?? null
+
 /** Whether the pointer is within the reach of a button or a field of `row` that takes clicks. A link has none. */
 export function isByControl({ clientX: x, clientY: y }: MouseEvent, row: Element): boolean {
   return Array.from(row.querySelectorAll('button:not(.line, .link), textarea')).some(control => {
