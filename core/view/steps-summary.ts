@@ -49,8 +49,8 @@ type SummaryInput = {
   /** The step that waits on someone else, named in a sentence, or null. */
   hold: string | null
   isTurnRunning: boolean
-  /** Whether a step shows "Agent" beside it. */
-  isAgentShown: boolean
+  /** Whether a step under way waits on nobody, so its mark alone says the agent is on it. */
+  isAgentOnStep: boolean
   /** The step whose work runs while it waits on the person, by name, or null. */
   runningHeld: string | null
   /** The work that runs and serves no step, by name. Null with none, or with several behind a fold. */
@@ -95,7 +95,7 @@ function hasUnreadAnswer({ presence, ledger, lastActions }: Session): boolean {
 /** What the work does now, or null when the steps show it or another sentence says it. */
 function goingText(x: SummaryInput): string | null {
   if (x.goal === null || x.goal.isMet || !x.goal.hasSteps || x.stop !== null) return null
-  if (x.isAgentShown || x.openDialog !== null) return null
+  if (x.isAgentOnStep || x.openDialog !== null) return null
   const isWorking = x.isTurnRunning || x.isGoalWorkRunning
   if (isWorking && x.runningHeld !== null) return `“${x.runningHeld}” waits for you.`
   if (isWorking && x.runningUnseen !== null) return `The agent is on “${x.runningUnseen}”.`
@@ -110,7 +110,7 @@ function goingText(x: SummaryInput): string | null {
 
 /**
  * The lines under the goal's bar, which say only what the page does not show at a glance. The bar and the steps show how
- * many are left, a step shows who has it, and an ask has its own row. Each rests on something a host or the inbox model
+ * many are left, a step shows whom it waits on, and an ask has its own row. Each rests on something a host or the inbox model
  * saved, never on nothing being saved. Null when nothing is left to say. With no goal, they show only while the agent has
  * stopped or its own dialog waits on the person.
  */

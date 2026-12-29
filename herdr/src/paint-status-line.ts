@@ -1,6 +1,8 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
+import { leastNameRoom } from '../../core/view/steps-owner'
+import { systemTextPt } from '../../core/view/text-width'
 import { STALL_GAP } from '../../core/view/status-page-parts'
 import { nameWords } from '../../core/domain/status-limits'
 import type { SessionKey } from '../../core/domain/session-tree'
@@ -168,9 +170,12 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
   const stallWords = s.stall?.isPhrase ? s.stall.text.split(' ') : s.stall ? [s.stall.text] : []
   const [firstStallWord] = stallWords
   const lastNameEl = nameWordEl(`${words.at(-1) ?? ''}${s.stall ? STALL_GAP : ''}`)
-  const nameEl = h_flex()
+  const wordsEl = h_flex()
+    .flex_1()
+    .min_w(0)
+    .flex_wrap()
     .items_start()
-    .child(partEl('mark', markEl(s.mark, t)))
+    .when(s.owner !== undefined, e => e.gap_x(CONTROL_GAP))
     .child(
       partEl(
         'name',
@@ -178,6 +183,7 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
           .relative()
           .flex_1()
           .min_w(0)
+          .when(s.owner !== undefined, e => e.flex_basis(leastNameRoom(s.name, systemTextPt)))
           .flex_wrap()
           .children(words.slice(0, -1).map(word => nameWordEl(`${word}${NO_BREAK_SPACE}`)))
           .children(
@@ -196,14 +202,16 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
         'owner',
         div()
           .flex_none()
+          .max_w_full()
           .when(s.owner !== undefined, e =>
-            e
-              .ml(CONTROL_GAP)
-              .text_color(colorOf(t, s.owner?.tone ?? 'muted'))
-              .child(s.owner?.text ?? ''),
+            e.text_color(colorOf(t, s.owner?.tone ?? 'muted')).child(s.owner?.text ?? ''),
           ),
       ),
     )
+  const nameEl = h_flex()
+    .items_start()
+    .child(partEl('mark', markEl(s.mark, t)))
+    .child(wordsEl)
   const textEls = [
     partEl('under', v_flex().children(s.under.map(l => lineEl(l.text, l.level === 'faint' ? faintOf(t) : t.muted)))),
     partEl('was', v_flex().children(s.was ? [lineEl(s.was, faintOf(t))] : [])),

@@ -6336,11 +6336,11 @@ function namesFinding(name, title) {
   return short.length >= MIN_SHARED_WORDS && short.length * 2 >= long.length && isRunIn;
 }
 var COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\s+[#!]\d+/gi;
-function linksOf(work, targets, waitsOn = []) {
+function linksOf(work, targets, waitsOn2 = []) {
   const text3 = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, " ");
   const named2 = namedPrs(text3, targets.knownPrs, targets.repo);
   const prsFor = (refs, among) => refs.flatMap((ref) => among.filter((pr) => pr.ref.toLowerCase() === ref.toLowerCase()));
-  const linked = /* @__PURE__ */ new Set([...prsFor(waitsOn, [...targets.prs, ...targets.endedPrs]), ...prsFor(named2, targets.prs)]);
+  const linked = /* @__PURE__ */ new Set([...prsFor(waitsOn2, [...targets.prs, ...targets.endedPrs]), ...prsFor(named2, targets.prs)]);
   const prs = [...linked].map((pr) => ({
     mark: "",
     tone: null,
@@ -6356,10 +6356,10 @@ function linksOf(work, targets, waitsOn = []) {
   });
   return [...prs, ...findings].slice(0, LINK_ROWS);
 }
-function subjectLinksOf(x, isHeld, targets, waitsOn) {
+function subjectLinksOf(x, isHeld, targets, waitsOn2) {
   const isWaiting = x.status === "waits-on-other" || isHeld;
   const drafts = new Set(targets.prs.filter((pr) => pr.isDraft).map((pr) => pr.ref.toLowerCase()));
-  const holding = isWaiting ? waitsOn : waitsOn.filter((ref) => !drafts.has(ref.toLowerCase()));
+  const holding = isWaiting ? waitsOn2 : waitsOn2.filter((ref) => !drafts.has(ref.toLowerCase()));
   return linksOf(x, targets, holding);
 }
 var linkRowId = (parentId, toId) => `${parentId}-${toId}`;
@@ -9321,19 +9321,17 @@ function statusPage(s, now, turn = { is: "fresh" }, targets = NO_LINK_TARGETS) {
 }
 
 // ../core/view/steps-owner.ts
-var AGENT_TEXT = "Agent";
-var REVIEWER_TEXT = "Reviewer";
-function ownerText(who, isAgentOnIt, hasPersonAnswered) {
-  if (isAgentOnIt && who[0] !== "agent") return AGENT_TEXT;
-  const left = hasPersonAnswered && who[0] === "person" ? who.slice(1) : who;
-  const text3 = left.map((x) => x === "person" ? "you" : x).join(", then ");
-  return text3 === "" ? null : text3.charAt(0).toUpperCase() + text3.slice(1);
-}
+var PERSON_TEXT = "Needs you";
+var REVIEWER_NAME = "reviewer";
+var waitsOn = (name) => `Waits on ${name}`;
 function stepOwner(who, on) {
-  if (on.heldTone) return { text: "You", tone: on.heldTone };
-  const isReviewers = who.length === 0 && !on.isAgentOnIt && on.isReviewAwaited;
-  const text3 = isReviewers ? REVIEWER_TEXT : ownerText(who, on.isAgentOnIt, on.hasPersonAnswered);
-  return text3 === null ? null : { text: text3, tone: null };
+  if (on.heldTone) return { text: PERSON_TEXT, tone: on.heldTone };
+  if (on.isAgentOnIt) return null;
+  if (who.length === 0) return on.isReviewAwaited ? { text: waitsOn(REVIEWER_NAME), tone: null } : null;
+  const isPersonPast = on.hasPersonAnswered && who[0] === "person";
+  const next = isPersonPast ? who[1] : who[0];
+  if (!on.canStart || next === void 0 || next === "agent") return null;
+  return { text: next === "person" ? PERSON_TEXT : waitsOn(next), tone: null };
 }
 
 // ../core/domain/step-changes.ts
@@ -9512,7 +9510,7 @@ function hasUnreadAnswer({ presence, ledger, lastActions }) {
 }
 function goingText(x) {
   if (x.goal === null || x.goal.isMet || !x.goal.hasSteps || x.stop !== null) return null;
-  if (x.isAgentShown || x.openDialog !== null) return null;
+  if (x.isAgentOnStep || x.openDialog !== null) return null;
   const isWorking = x.isTurnRunning || x.isGoalWorkRunning;
   if (isWorking && x.runningHeld !== null) return `\u201C${x.runningHeld}\u201D waits for you.`;
   if (isWorking && x.runningUnseen !== null) return `The agent is on \u201C${x.runningUnseen}\u201D.`;
@@ -9662,6 +9660,13 @@ var needRowOf = (stepId, { mark, tone, text: text3, ask, from }) => ({
   branch: null
 });
 var joined = (rows) => rows.map((r, n) => ({ ...r, branch: n === rows.length - 1 ? "last" : "mid" }));
+function canStart(row, { milestones }) {
+  const before = milestones.slice(
+    0,
+    milestones.findIndex((m) => m.id === row.id)
+  );
+  return row.place === "now" || !before.some(isOpen);
+}
 function stepRow(row, m, waits, work, awaySince) {
   const { o, now } = work;
   const { asks, needs } = waits;
@@ -9681,6 +9686,7 @@ function stepRow(row, m, waits, work, awaySince) {
   const owner = stepOwner(line?.who ?? [], {
     heldTone: isHeld ? heldTone2 : null,
     isAgentOnIt,
+    canStart: canStart(row, o),
     hasPersonAnswered: isAskJustClosed(m, work),
     isReviewAwaited: links.some((link2) => link2.review !== void 0)
   });
@@ -9911,7 +9917,7 @@ function stepsPage(s, now, targets, sync, team = null, heldRows = []) {
         work
       ),
       isTurnRunning,
-      isAgentShown: steps2.some((x) => x.isRunning && x.owner !== null && x.owner.tone === null),
+      isAgentOnStep: steps2.some((x) => x.isRunning && x.owner === null),
       runningHeld: steps2.find((x) => x.isRunning && x.owner?.tone)?.name ?? null,
       runningUnseen: otherRunning.length === 1 ? otherRunning[0]?.name ?? null : null,
       isStepHeld: stepOfAsk.size > 0 || outsideNeeds.length < needs.length,

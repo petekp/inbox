@@ -9,13 +9,14 @@ import {
 import type { ScopedAskRow } from '../../core/view/scoped-view'
 import { SETTLED_MS } from '../../core/view/timing'
 import { rowPreconditions } from './draw-scoped-buttons'
-import type { HerdrProvider } from './herdr-provider'
+import type { ListHost } from './list-host'
 import { NEVER_STARTED, isButtonOut, notAppliedText, notSentLine } from './out'
 import type { RowLine } from './out'
 import { PressStart, type UnstartedEnd } from './press-start'
 import type { RowClock } from './row-clock'
 import type { HomeKey } from './session-homes'
 import type { RowSession } from './row-inputs'
+import type { ScopeContext } from './scope-context'
 
 /** The id of the Resume all button on the heading of the scoped look's API error group. */
 export const RESUME_ALL_ID = 'scoped-resume-all'
@@ -24,12 +25,6 @@ const RESUME: RowPress = { action: 'resume', id: 'session' }
 
 /** The key a session's Resume reports its failure under, the one its row's own Resume uses. */
 const errorKeyOf = (key: SessionKey): string => `scoped:${key}/session`
-
-type Starting<C> = {
-  notify(): void
-  timer: { after(ms: number, fn: (cx: C) => void): unknown }
-  startTask(body: (cx: C) => Promise<void>, refused: (reason: string, later?: { notify(): void }) => void): void
-}
 
 /**
  * What the scoped draw needs of Resume all: the last press, what the look knows of each session's Resume, and whether
@@ -114,22 +109,21 @@ export class ResumeAll {
    * Sends Resume to every session `press` offered when the person clicked it, in one task, with each failure on its own
    * row. It sends nothing once the look offers none, as after a first click.
    */
-  send<C extends { notify(): void }>(
+  send(
     press: ResumeAllPress | null,
     homes: ReadonlyMap<SessionKey, HomeKey>,
-    provider: HerdrProvider,
+    host: Pick<ListHost, 'provider' | 'presses' | 'readAfterPress'>,
     errors: Map<string, string>,
-    nextPressId: () => number,
-    afterSend: (cx: C) => Promise<void>,
-    cx: Starting<C>,
+    cx: ScopeContext,
   ): void {
     if (!press || press.sessions.length === 0 || this.drawn.offered === null) return
+    const { provider, presses } = host
     const keys = press.sessions.map(s => s.sessionKey)
     const versions = new Map(press.sessions.map(s => [s.sessionKey, s.rowVersion]))
     const starts = keys.map(key => {
-      const uiPressId = nextPressId()
+      const uiPressId = presses.nextId++
       const queue = provider.entryOf(key)?.queue
-      const checked = (later: C, end: UnstartedEnd) => {
+      const checked = (later: ScopeContext, end: UnstartedEnd) => {
         this.sending.delete(key)
         if (end !== 'went-out') queue?.forget('scoped', uiPressId)
         if (end === 'not-sent') errors.set(errorKeyOf(key), notSentLine(NEVER_STARTED).text)
@@ -162,9 +156,9 @@ export class ResumeAll {
       if (outcome.is === 'unknown') this.unconfirmed.add(key)
       this.sending.delete(key)
     }
-    const sendAll = async (runCx: C) => {
+    const sendAll = async (runCx: ScopeContext) => {
       await Promise.all(starts.map(sendOne))
-      await afterSend(runCx)
+      await host.readAfterPress(runCx)
     }
     cx.startTask(sendAll, (reason, later) => {
       for (const { key, start } of starts) {

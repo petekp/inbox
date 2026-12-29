@@ -81,10 +81,18 @@
     "codex desktop": ["LIGHT_TONES.errorMark"],
     "codex terminal": ["LIGHT_TONES.key"],
     "terminal": ["THEME_BACKGROUND.dark", "THEME_BACKGROUND.light"],
-    "codex": ["SELECTED_FILL_SHARE.light", "SELECTED_FILL_SHARE.dark"],
+    "codex": [
+      "SELECTED_FILL_SHARE.light",
+      "SELECTED_FILL_SHARE.dark",
+      "STATE_FILL_SHARE.hover.light",
+      "STATE_FILL_SHARE.hover.dark",
+      "STATE_FILL_SHARE.heldOver.light",
+      "STATE_FILL_SHARE.heldOver.dark"
+    ],
     "herdr terminal": ["FAINT_TEXT_CONTRAST"],
     "codex herdr terminal": ["SUPPORTING_TEXT_SHARE"],
-    "codex herdr": ["PRESSED_STEPS"]
+    "herdr": ["STATE_FILL_STEP"],
+    "codex herdr": ["FILLED_STATE_SHARE.hover", "FILLED_STATE_SHARE.held"]
   },
   "herdr/src/paint-checkbox.ts": {
     "herdr": ["CHECKBOX_PX"]

@@ -106,4 +106,4 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/fold-client.tsx` | Mod only. A Client region for a desktop fold line, as a fold of work on the Status. |
 | `hooks/pane/links-client.tsx` | Mod only. A Client region for an open row's follow-ups on desktop. |
 | `hooks/pane/press-client.tsx` | Mod only. A Client region that takes a click over its whole shape and tints under the pointer. Undo uses it on desktop. |
-| `hooks/pane/desktop-metrics.ts` | Mod only. How wide the desktop pane draws text: characters per column, each character's width in points, a Button's padding, and line wrapping. |
+| `hooks/pane/desktop-metrics.ts` | Mod only. How wide the desktop pane draws text: characters per column, a Button's padding, and line wrapping. Each character's width comes from `core/view/text-width.ts`. |

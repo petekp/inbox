@@ -3,7 +3,8 @@ import type { Ledger } from '../../types'
 import type { NextTab } from './empty-tab'
 import { blockedAgentsOf, everyUnder, isOpenRow, type CardRow } from './scoped-cards'
 import { scopedAskId } from './scoped-plan'
-import type { ScopedFindingRow, ScopedView } from './scoped-view'
+import { isPutAway, type PutAway } from './next-put-away'
+import type { ScopedFindingRow, ScopedStatusNode, ScopedView } from './scoped-view'
 
 /** The next row the last draw showed. While the person uses it, it stays also when its session can't be read or reached. */
 export type KeptNext = { id: string; isInUse: boolean }
@@ -22,6 +23,8 @@ type Elsewhere = {
   /** How many sessions work now, the page's own included. */
   working: number
   unread: number
+  /** The ids in `putAway` whose session was read and no longer has the row. */
+  gone: readonly string[]
 }
 
 /** A session with an open issue comes before one with only opportunities, then the one with the oldest finding of that kind. */
@@ -58,9 +61,16 @@ export const isNextOpen = (row: NextRow): boolean => (row.is === 'finding' ? !ro
 /**
  * What the sessions of `view`, which holds every session, have for `tab` of session `pageKey`'s page. The page lists
  * its own session and those under it. Asks come in All's order, then the agents that wait in their own terminal. The
- * row `kept` stays the next one while it is there, so the row does not change under the person.
+ * row `kept` stays the next one while it is there, so the row does not change under the person. A row in `putAway` is
+ * not the next one until it asks something else.
  */
-export function elsewhereOf(view: ScopedView, pageKey: SessionKey, tab: NextTab, kept: KeptNext | null): Elsewhere {
+export function elsewhereOf(
+  view: ScopedView,
+  pageKey: SessionKey,
+  tab: NextTab,
+  kept: KeptNext | null,
+  putAway: readonly PutAway[],
+): Elsewhere {
   const nodes = view.status.nodes.flatMap(everyUnder)
   const page = nodes.find(n => n.sessionKey === pageKey)
   const onPage = new Set([pageKey, ...(page ? everyUnder(page).map(n => n.sessionKey) : [])])
@@ -72,7 +82,13 @@ export function elsewhereOf(view: ScopedView, pageKey: SessionKey, tab: NextTab,
     return !onPage.has(sessionKey) && (isReadNow || (kept?.isInUse === true && id === kept.id))
   }
   const others = rows.filter(canBeNext)
-  const next = others.find(r => r.id === kept?.id) ?? others.find(isNextOpen) ?? null
+  const offered = others.filter(row => !isPutAway(row, putAway))
+  const next = offered.find(row => row.id === kept?.id) ?? offered.find(isNextOpen) ?? null
+  const everyId = new Set((['needsYou', 'findings'] as const).flatMap(t => rowsOf(view, t)).map(r => r.id))
+  const isRead = ({ sessionKey, state, isUnread }: ScopedStatusNode) =>
+    !isUnread && state !== 'ended' && !unreachable.has(sessionKey) && !unreadable.has(sessionKey)
+  const readKeys = new Set(nodes.filter(isRead).map(n => n.sessionKey))
+  const isGone = ({ id, sessionKey }: PutAway) => readKeys.has(sessionKey) && !everyId.has(id)
   const isEveryRead = view.unreadSessions === 0 && unreadable.size === 0 && unreachable.size === 0
 
   return {
@@ -80,6 +96,7 @@ export function elsewhereOf(view: ScopedView, pageKey: SessionKey, tab: NextTab,
     isNothingAnywhere: next === null && isEveryRead && !rows.some(isNextOpen),
     working: nodes.filter(n => n.isWorking).length,
     unread: view.unreadSessions,
+    gone: putAway.filter(isGone).map(p => p.id),
   }
 }
 

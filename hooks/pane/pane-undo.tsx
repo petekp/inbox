@@ -4,7 +4,6 @@ import { UNDO_KEY } from '../../core/view/help'
 import { pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { SettledState, UndoLabel } from '../../core/view/rows'
 import { SETTLED_MS } from '../../core/view/timing'
-import { pressedOf } from '../../core/view/tones'
 import { undoSvg } from './desktop-svg'
 import type { PaneHandlers, PaneRowPartsCtx } from './pane-context'
 import { followUpPresses } from './pane-keys'
@@ -15,8 +14,8 @@ import { terminalUndoText, undoText } from './terminal-text'
 /** How far Undo reaches into the row's padding above and below its line, so a row with Undo is as tall as one without. */
 const UNDO_REACH_PT = (UNDO_HEIGHT_PT - DESKTOP_LINE_PT) / 2
 
-/** Undo's fill under the pointer. One alpha serves both of the app's themes. */
-const UNDO_HOVER = 'rgba(128, 128, 128, 0.12)'
+/** Undo's fill under the pointer, and held down. One alpha serves both of the app's themes. */
+export const UNDO_FILL = { hover: 'rgba(128, 128, 128, 0.12)', pressed: 'rgba(128, 128, 128, 0.16)' }
 
 /** The button that takes a press back, Undo or Cancel, and the place a desktop row keeps for it. */
 export function paneUndo(
@@ -44,7 +43,7 @@ export function paneUndo(
               module="./press-client.tsx"
               width={UNDO_CELLS}
               height={UNDO_HEIGHT_PT / DESKTOP_LINE_PT}
-              props={{ pressKey: key, hover: UNDO_HOVER, pressed: pressedOf(UNDO_HOVER) } satisfies PressAreaProps}
+              props={{ pressKey: key, ...UNDO_FILL } satisfies PressAreaProps}
             />
           </Box>
         </Box>

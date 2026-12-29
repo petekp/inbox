@@ -1,16 +1,21 @@
 import { elsewhereOf, hasHadRows, isNextOpen, type KeptNext, type NextRow } from '../../core/view/next-session'
 import type { EmptyElsewhere, NextTab } from '../../core/view/empty-tab'
 import { holdsUpLineOf } from '../../core/view/rows'
+import { SETTLED_MS } from '../../core/view/timing'
 import { SESSION_CARD_COPY } from '../../core/view/scoped-cards'
 import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
 import type { SessionKey } from '../../core/domain/session-tree'
-import type { Block } from './blocks'
+import { NOT_NOW_KEY } from '../../core/view/help'
+import { PUT_AWAY_COPY, askedBy, canPutAway } from '../../core/view/next-put-away'
+import { button, type Block, type Button } from './blocks'
 import { addReplyTarget } from './draw-ask-groups'
 import { blockedAgentBlock } from './draw-blocked-agent'
 import { idsIn } from './draw-coordinator'
 import { askRowBlock } from './draw-scoped-ask'
 import { findingRowBlock, type PageRows } from './draw-scoped-rows'
 import { scopedSettledBlock } from './draw-scoped-settled'
+import type { ScopedActionTarget } from './draw-scoped'
+import { isSettlingAway, type PutAwayDraw, type PutAwayPress } from './put-away'
 import type { RowSession } from './row-inputs'
 
 /** The next session's row that a list last drew on an empty tab, by its block, and the session it is from. */
@@ -41,6 +46,8 @@ export type NextRows = {
   ids: ReadonlySet<string>
   /** When the row arrived, which its age counts from. */
   times: number[]
+  /** The put-away rows that their sessions no longer have. */
+  gone: readonly string[]
 }
 
 type NextGroup = { id: string; title: string; sessionKey: SessionKey }
@@ -73,6 +80,55 @@ function rowBlock(next: NextRow, group: NextGroup, o: PageRows): Block {
   return findingRowBlock(next.row, o, next.id === o.ui.selectedKey, group)
 }
 
+/** Registers a press of Not now or its Undo on `next`, by the id of its button. */
+function putAwayTarget(id: string, next: NextRow, is: PutAwayPress['is'], closedAt?: number): ScopedActionTarget {
+  const row = { id: next.id, sessionKey: next.sessionKey, asked: askedBy(next) }
+  const { sessionKey } = next
+  return { id, sessionKey, label: '', preconditions: [], putAway: { is, row }, ...(closedAt && { closedAt }) }
+}
+
+/** The heading's Not now. Once pressed it leaves its place empty while the row has its Undo. */
+function notNowButtons(
+  next: NextRow,
+  { canSave }: PutAwayDraw,
+  isAway: boolean,
+  actions: PageRows['actions'],
+): Button[] {
+  const canPress = canSave && canPutAway(next) && (isAway || isNextOpen(next))
+  if (!canPress) return []
+  const id = `${next.id} not-now`
+  if (isAway) return [{ ...button(id, PUT_AWAY_COPY.notNow, 'quiet'), isSpent: true }]
+  actions.set(id, putAwayTarget(id, next, 'not-now'))
+
+  return [button(id, PUT_AWAY_COPY.notNow, 'quiet', { is: 'nothing' }, NOT_NOW_KEY)]
+}
+
+/** The row in the place it had, just after Not now, with its Undo. */
+function putAwayBlock(next: NextRow, group: NextGroup, { settling }: PutAwayDraw, o: PageRows): Block {
+  const ui = { ...o.ui, selectedKey: null }
+  const open = rowBlock(next, group, { ...o, ui, actions: new Map(), replyTargets: new Map() })
+  if (settling === null || open.kind !== 'row') return open
+  const { at } = settling.row
+  const undoId = `${next.id} put-away undo`
+  const undo = { ...button(undoId, PUT_AWAY_COPY.undo, 'normal'), runsOutAt: at + SETTLED_MS }
+  if (settling.canUndo) o.actions.set(undoId, putAwayTarget(undoId, next, 'undo', at))
+  const { kind, id, depth, title, age } = open
+
+  return {
+    ...{ kind, id, depth, title, age },
+    mark: open.mark && { ...open.mark, tone: 'muted', isRunning: false },
+    isAgeHidden: true,
+    feedback: null,
+    settled: { label: PUT_AWAY_COPY.settled, markTint: null, at },
+    isDim: false,
+    isSelectable: false,
+    isSelected: false,
+    body: [],
+    buttons: [settling.canUndo ? undo : { ...undo, isSpent: true }],
+    field: null,
+  }
+}
+
 const timesOf = (next: NextRow): number[] => {
   if (next.is === 'agent' || !isNextOpen(next)) return []
   return [next.is === 'ask' ? next.row.ask.at : next.row.finding.at]
@@ -80,7 +136,8 @@ const timesOf = (next: NextRow): number[] => {
 
 /**
  * The next session's row for `tab` of session `pageKey`'s page, out of `view`, which holds every session. `kept` is
- * the row to keep while it is there. With `isKeptOnly`, no other row takes its place.
+ * the row to keep while it is there. With `isKeptOnly`, no other row takes its place. `putAway` holds those the person
+ * put away.
  */
 export function drawNextRow(
   {
@@ -90,6 +147,7 @@ export function drawNextRow(
     kept,
     isKeptOnly,
     wasTabUsed,
+    putAway,
   }: {
     view: ScopedView
     pageKey: SessionKey
@@ -97,11 +155,12 @@ export function drawNextRow(
     kept: (DrawnNext & KeptNext) | null
     isKeptOnly: boolean
     wasTabUsed: boolean
+    putAway: PutAwayDraw
   },
   sessions: ReadonlyMap<SessionKey, RowSession>,
   rows: PageRows,
 ): NextRows {
-  const { next: found, isNothingAnywhere, working, unread } = elsewhereOf(view, pageKey, tab, kept)
+  const { next: found, isNothingAnywhere, working, unread, gone } = elsewhereOf(view, pageKey, tab, kept, putAway.rows)
   const isKept = kept !== null && found?.id === kept.id
   const next = isKeptOnly && !isKept ? null : found
   const ledgers = [...sessions.values()].flatMap(s => s.readable?.session.ledger ?? [])
@@ -114,20 +173,21 @@ export function drawNextRow(
     isFirstTime: isNothingAnywhere && !isTabUsed,
   }
   if (next === null)
-    return { tab, elsewhere, isTabUsed, blocks: [], row: null, isOpenRow: false, ids: new Set(), times: [] }
+    return { tab, elsewhere, isTabUsed, blocks: [], row: null, isOpenRow: false, ids: new Set(), times: [], gone }
   const { id, sessionKey, sessionName } = next
   const group = { id: `next ${tab} ${sessionKey}`, title: SESSION_CARD_COPY.nextIn(sessionName), sessionKey }
+  const isAway = isSettlingAway(next, putAway)
   const heading: Block = {
     kind: 'heading',
     id: group.id,
     text: group.title,
     count: null,
     mark: null,
-    buttons: [],
+    buttons: notNowButtons(next, putAway, isAway, rows.actions),
     isLabel: false,
     isNameCut: true,
   }
-  const block = rowBlock(next, group, rows)
+  const block = isAway ? putAwayBlock(next, group, putAway, rows) : rowBlock(next, group, rows)
 
   return {
     tab,
@@ -135,8 +195,9 @@ export function drawNextRow(
     isTabUsed,
     blocks: [heading, block],
     row: { id, sessionKey, isEarly: unread > 0 && (!isKept || kept.isEarly) },
-    isOpenRow: isNextOpen(next),
+    isOpenRow: isNextOpen(next) && !isAway,
     ids: new Set([heading, block].flatMap(idsIn)),
-    times: timesOf(next),
+    times: isAway ? [] : timesOf(next),
+    gone,
   }
 }

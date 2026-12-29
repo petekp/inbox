@@ -1,6 +1,6 @@
 import type { Element } from 'gpui-kit'
 import type { SessionKey } from '../../core/domain/session-tree'
-import { FILL_RADIUS, pressedFillOf } from './paint-theme'
+import { FILL_RADIUS, hoverFillOf, pressedFillOf, pressedOverOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 
 /**
@@ -18,8 +18,8 @@ export const sessionLinkEl = (
     .when(p.leftKey === key, e => e.bg(p.t.raised).text_color(p.t.foreground))
     .when(!isInert, e =>
       e
-        .when(p.leftKey !== key, x => x.hover(s => s.bg(p.t.hover)))
-        .active(s => s.bg(pressedFillOf(p.t)))
+        .when(p.leftKey !== key, x => x.hover(s => s.bg(hoverFillOf(p.t))))
+        .active(s => s.bg(p.leftKey === key ? pressedOverOf(p.t, p.t.raised) : pressedFillOf(p.t)))
         .on_click((e, cx) => {
           if (p.takesClick(e, null)) p.open(key, cx, line)
         }),

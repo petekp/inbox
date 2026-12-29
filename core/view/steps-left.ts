@@ -77,7 +77,7 @@ export type StepsFold = { id: StepFoldId; text: string; rows: StatusRow[] }
 /** A label over rows. A null text draws the rule alone. */
 type StepsPart = { text: string | null; rows: StatusRow[]; folds: StepsFold[] }
 
-/** What the Status tab shows: what is left of the goal, who has each step, and what needs the person. */
+/** What the Status tab shows: what is left of the goal, whom each step waits on, and what needs the person. */
 export type StepsPage = {
   goal: { text: string; isMet: boolean; was: string | null; bar: GoalBar | null } | null
   /** The lines under the bar, as one paragraph that code writes from saved facts. Null when the page shows it all. */
@@ -153,6 +153,16 @@ const joined = (rows: HangingRow[]): StatusRow[] =>
 /** What waits on the person under a step: this session's asks, and what the sessions it runs hold. */
 type StepWaits = { asks: Item[]; needs: TeamNeed[] }
 
+/** Whether step `row` has begun, or no unfinished step comes before it in the goal. */
+function canStart(row: MilestoneRow, { milestones }: SessionStatus): boolean {
+  const before = milestones.slice(
+    0,
+    milestones.findIndex(m => m.id === row.id),
+  )
+
+  return row.place === 'now' || !before.some(isOpen)
+}
+
 function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, awaySince: number | null): StepRow {
   const { o, now } = work
   const { asks, needs } = waits
@@ -172,6 +182,7 @@ function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, 
   const owner = stepOwner(line?.who ?? [], {
     heldTone: isHeld ? heldTone : null,
     isAgentOnIt,
+    canStart: canStart(row, o),
     hasPersonAnswered: isAskJustClosed(m, work),
     isReviewAwaited: links.some(link => link.review !== undefined),
   })
@@ -462,7 +473,7 @@ export function stepsPage(
         work,
       ),
       isTurnRunning,
-      isAgentShown: steps.some(x => x.isRunning && x.owner !== null && x.owner.tone === null),
+      isAgentOnStep: steps.some(x => x.isRunning && x.owner === null),
       runningHeld: steps.find(x => x.isRunning && x.owner?.tone)?.name ?? null,
       runningUnseen: otherRunning.length === 1 ? (otherRunning[0]?.name ?? null) : null,
       isStepHeld: stepOfAsk.size > 0 || outsideNeeds.length < needs.length,
