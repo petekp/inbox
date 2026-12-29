@@ -48,7 +48,7 @@ async function askedSession(records: Record<string, unknown>[]) {
     return typed
   }
   const give = async (text: string, room?: number) =>
-    givePressedBefore(CLAUDE_CODE, host, text, typedAt(text, world.clock + 1), room)
+    givePressedBefore(CLAUDE_CODE, host, text, typedAt(text, world.clock + 1), { roomBytes: room })
   const settle = async () => {
     world.clock += host.settleWindowMs
     await wakeAfterSettle(host)
@@ -163,6 +163,29 @@ test('an answer pressed before the time the host can order presses from goes as 
   await settle()
 
   expect(world.sent).toEqual([DEPLOYED])
+})
+
+test('an answer that waits for a typed message came before the one that carries it, also when the host cannot order the two', async () => {
+  const { world, host, answer, type, settle } = await askedSession([DEPLOY, TESTS])
+  await host.update(s => ({ ...s, presence: { ...s.presence, isTurnRunning: true } }))
+  await answer(0, 'Yes')
+  const stop = await type('stop')
+  await answer(1, 'No')
+  const waits = { ...host, waitsFor: () => 'message' as const }
+  world.clock += host.settleWindowMs
+  await wakeAfterSettle(waits)
+
+  const typed = await type('go on', world.clock + 1)
+  const given = await givePressedBefore(CLAUDE_CODE, host, 'go on', typed, { typedBefore: stop?.at })
+  await settle()
+
+  expect(given?.note.split('\n').slice(1)).toEqual([
+    DEPLOYED,
+    NEWER,
+    'Re "Run the tests first?": No',
+    'The prompt is newer. Where the two differ, follow the prompt.',
+  ])
+  expect(world.sent).toEqual([])
 })
 
 test('a host that hears a message only as the agent reads it orders it after the presses made since the last turn ended', async () => {

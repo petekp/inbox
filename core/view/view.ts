@@ -12,7 +12,7 @@ import { lastThere } from './other-machine-last'
 import { isFixSent, isHandedOff, isUnconfirmedSendRunning } from '../domain/last-actions'
 import { isHeldHandoff, isHeldSend } from './pressed'
 import { FINDING_GROUPS } from './help'
-import { isSettledInPlace, canUndoClose, isUndoLeft, pendingDeliveryAt, earliestOf } from './timing'
+import { canCancelHeld, isSettledInPlace, canUndoClose, isUndoLeft, pendingDeliveryAt, earliestOf } from './timing'
 import type { ListInput, TimeAway } from './timing'
 import { closedRowState, optionDescriptionsOf, isWaitingRow, shortOutcome, holdsUpLineOf, ROW_COPY } from './rows'
 import type { RowView, RowState, SettledState } from './rows'
@@ -223,7 +223,7 @@ export function inboxView({
     c.how === 'answered' && lastActions[c.id]?.kind === 'mark' && lastActions[c.id]?.at === closedAt(c)
   const isOwnClose = (c: Closed | ClosedFinding) => c.how === 'done' || c.how === 'dismissed' || isPressedAnswer(c)
   const isAnswerHeld = (c: Closed | ClosedFinding) =>
-    isPressedAnswer(c) && isHeldSend(lastActions[c.id]) && isUndoLeft(closedAt(c), now, settleWindowMs)
+    isPressedAnswer(c) && canCancelHeld(deliveryOf(lastActions[c.id]), closedAt(c), now, settleWindowMs)
   const isHeld = (c: Closed | ClosedFinding) => {
     const since = replies[c.id]
 
@@ -275,7 +275,7 @@ export function inboxView({
     is: 'settled',
     label,
     at: last.at,
-    canUndo: isHeldSend(last) && isUndoLeft(last.at, now, settleWindowMs),
+    canUndo: canCancelHeld(deliveryOf(last), last.at, now, settleWindowMs),
     offersUndo: true,
     undoLabel: ROW_COPY.cancel,
     delivery: deliveryOf(last),

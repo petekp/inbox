@@ -212,6 +212,7 @@ function threadMark(isSent: boolean, last: LastAction | undefined, now: number):
     case 'sending':
       return { text: RUNNING_MARK, tone: null, isDone: false, isRunning: true }
     case 'queued':
+    case 'waiting':
       return { ...PR_MARKS.queued, isDone: false, isRunning: false }
     case 'unconfirmed':
       return { text: '', tone: null, isDone: false, isRunning: false }

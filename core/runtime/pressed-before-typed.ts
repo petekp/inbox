@@ -1,12 +1,11 @@
 import type { Session, TypedTime } from '../../types'
 import { pressedFirstNote, stillQueuedNote } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
-import { reopenRefusedAnswers } from '../domain/ledger-reopen'
 import { isPressedBefore } from '../domain/presence'
 import { clip } from '../domain/text'
-import { sendsWithId, withArrival } from '../view/press-reducer'
-import { appliedIn, canGoBeside, releaseRows, type WakeHost } from './held-sends'
-import { markArrived, withRefusedSend } from './remote-command-state'
+import { appliedIn, canGoBeside, orderedMessage, releaseRows, type WakeHost } from './held-sends'
+import { withMessageReadBeside } from './message-moves'
+import { markArrived } from './remote-command-state'
 import { recordDelivery } from './session-presses'
 
 type GiveHost<S extends Session> = Pick<
@@ -18,18 +17,26 @@ type GiveHost<S extends Session> = Pick<
 type PressedBefore = { note: string; deliveryId: string }
 
 /**
+ * `typedBefore` is when the person typed the message before this one, or when the agent read it if the host does not
+ * know. `earlier` are messages the host took itself, which the note gives first.
+ */
+type BesideOptions = { typedBefore?: number; roomBytes?: number; earlier?: readonly string[] }
+
+/**
  * Ends the Cancel wait of every press made before `text`, which the person typed while no turn ran, and returns the note
  * that gives the agent their messages beside it. Sent later, an older "Yes" would follow the person's newer "stop". It
  * returns null and changes nothing when none waits, when a press or another agent sent `text`, when `typed` is null
- * because the order is unknown, or when the note would take more than `roomBytes`. The rows read queued until the host
- * calls `pressedBeforeRead` or `pressedBeforeRefused`.
+ * because the order is unknown, or when the note would take more than `roomBytes`. A press that waits for a typed message
+ * came before the one that carries it, at any time. One pressed before `typedBefore` also has the line that says so, since
+ * the agent may have read that message first. The rows read queued until the host calls `pressedBeforeRead` or
+ * `pressedBeforeRefused`.
  */
 export async function givePressedBefore<S extends Session>(
   names: Host,
   host: GiveHost<S>,
   text: string,
   typed: TypedTime | null,
-  roomBytes = Infinity,
+  { typedBefore = 0, roomBytes = Infinity, earlier = [] }: BesideOptions = {},
 ): Promise<PressedBefore | null> {
   const s = await host.read()
   const isFromPress = s.sent.some(x => x.text.trim() === text.trim())
@@ -38,12 +45,14 @@ export async function givePressedBefore<S extends Session>(
   const held = Object.entries(s.lastActions)
     .flatMap(([id, last]) => {
       const isReady = canGoBeside(s, id, last) && (!last.commandId || applied.has(last.commandId))
-      if (last.delivery?.state !== 'held' || !isReady || !isPressedBefore(typed, last.at)) return []
+      if (last.delivery?.state !== 'held' || !isReady) return []
+      if (!last.delivery.waitsForMessage && !isPressedBefore(typed, last.at)) return []
 
-      return [{ id, at: last.at, message: last.delivery.message }]
+      return [{ id, last, held: last.delivery }]
     })
-    .sort((a, b) => a.at - b.at)
-  const note = pressedFirstNote(names, held.map(row => row.message).join('\n'))
+    .sort((a, b) => a.last.at - b.last.at)
+  const noteOf = (messages: string[]) => pressedFirstNote(names, [...earlier, ...messages].join('\n'))
+  const note = noteOf([orderedMessage(s, held, typedBefore)])
   const isTooLong = new TextEncoder().encode(note).byteLength > roomBytes
   if (held.length === 0 || isTooLong) return null
   const given: PressedBefore[] = []
@@ -51,13 +60,13 @@ export async function givePressedBefore<S extends Session>(
     ...host,
     isDeliveryHeldUntilRun: true,
     deliver: async (_s, message, deliveryId) => {
-      given.push({ note: pressedFirstNote(names, message), deliveryId })
+      given.push({ note: noteOf([message]), deliveryId })
 
       return { state: 'accepted', queuedId: null }
     },
   }
   const ids = held.map(row => row.id)
-  await releaseRows(beside, ids, true, true).done
+  await releaseRows(beside, ids, true, typedBefore).done
 
   return given[0] ?? null
 }
@@ -92,28 +101,24 @@ export async function pressedBeforeRead<S extends Session>(
   deliveryId: string,
 ): Promise<void> {
   await host.update(s => {
-    const text = s.sent.find(send => send.deliveryId === deliveryId)?.text
-    if (text === undefined) return s
+    if (!s.sent.some(send => send.deliveryId === deliveryId)) return s
 
-    return {
-      ...s,
-      lastActions: withArrival(s.lastActions, text, undefined, deliveryId),
-      sent: s.sent.filter(send => send.deliveryId !== deliveryId),
-    }
+    return { ...withMessageReadBeside(s, deliveryId), sent: s.sent.filter(send => send.deliveryId !== deliveryId) }
   })
   await markArrived(host.commands, deliveryId)
 }
 
-/** Opens the rows of the messages given as `deliveryId` again as not sent, when the typed message beside them was refused. */
+/**
+ * Opens the rows of the messages given as `deliveryId` again as not sent, when the typed message beside them was refused.
+ * With `canWaitAgain`, messages that all waited for a typed message wait for the next one instead.
+ */
 export async function pressedBeforeRefused<S extends Session>(
-  host: Pick<GiveHost<S>, 'update' | 'commands'>,
+  host: Pick<GiveHost<S>, 'read' | 'update' | 'commands'>,
   deliveryId: string,
   reason: string,
+  canWaitAgain = false,
 ): Promise<void> {
-  await recordDelivery(host, deliveryId, { state: 'rejected', reason }, s => {
-    const rows = sendsWithId(s.lastActions, deliveryId).map(({ row, at }) => ({ id: row, at }))
-    const refused = rows.reduce((failed, row) => withRefusedSend(failed, row, reason, deliveryId), s)
-
-    return { ...refused, ledger: reopenRefusedAnswers(refused.ledger, deliveryId) }
-  })
+  const held = (await host.read()).sent.find(x => x.deliveryId === deliveryId)?.held ?? []
+  const hasWaited = held.length > 0 && held.every(({ delivery }) => delivery.waitsForMessage)
+  await recordDelivery(host, deliveryId, { state: canWaitAgain && hasWaited ? 'taken-back' : 'rejected', reason })
 }

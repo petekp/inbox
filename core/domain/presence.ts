@@ -74,8 +74,8 @@ export function typedSinceTurn(s: Session, text: string, at: number): TypedTime 
 }
 
 /** Whether the person made a press at `pressedAt` before the message they sent at `typed`. */
-export const isPressedBefore = (typed: TypedTime, pressedAt: number): boolean =>
-  typed.since <= pressedAt && pressedAt < typed.at
+export const isPressedBefore = ({ at, since }: TypedTime, pressedAt: number): boolean =>
+  since <= pressedAt && pressedAt < at
 
 /** Where the goal's steps stand at `at`. */
 export function stepsAt(overview: Session['ledger']['overview'], at: number): LastHere {

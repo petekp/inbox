@@ -16,7 +16,7 @@ type SettledPlace = { id: string; undoId: string; age: string | null }
  * fades out, and its place stays empty until the row folds.
  */
 function undoButtons(row: RowView, state: SettledState, undoId: string): Button[] {
-  const runsOutAt = state.at + SETTLED_MS
+  const runsOutAt = state.delivery === 'waiting' ? Infinity : state.at + SETTLED_MS
   const undo = row.actions.find(a => a.press.action === 'undo')
   if (undo) {
     const { press, kind, emphasis, isOut } = undo

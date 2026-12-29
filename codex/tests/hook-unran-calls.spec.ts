@@ -5,7 +5,7 @@ import { test } from 'node:test'
 
 import { STATUS_REFRESH_MS } from '../../core/runtime/session-status'
 import { handleHook } from '../src/hook'
-import type { HookInput } from '../src/hook'
+import type { HookInput } from '../src/hook-input'
 import { readState } from '../src/state'
 import { hookDeps, input, tempDir } from './helpers'
 

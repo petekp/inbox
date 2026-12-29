@@ -27,7 +27,7 @@ Read from the binary's `--help`, its generated app-server schema and the release
 ## Untrusted context
 
 - **`untrusted_as_tool_output` is on by default [binary].** It is stable and true in 0.172, and off in 0.164 and 0.166.
-- **What it changes [source, PR 60487].** Untrusted context a client passes as `additionalContext` to `turn/start` or `turn/steer`, or an extension injects, reaches the model as a `function_call_output` item in the `agent` namespace instead of a user message. It does not touch MCP tool results. The inbox's presses pass `additionalContext: null` (`codex/src/app-steer.ts`).
+- **What it changes [source, PR 60487].** Untrusted context a client passes as `additionalContext` to `turn/start` or `turn/steer`, or an extension injects, reaches the model as a `function_call_output` item in the `agent` namespace instead of a user message. It does not touch MCP tool results. The inbox makes neither call.
 - **Hooks keep their own path [source].** A hook's `additionalContext` becomes a `HookAdditionalContext` message recorded in the conversation (`core/src/hook_runtime.rs:record_additional_contexts`), as at [0.166](checked-0.166.md). The flag does not change it, so the guidance the inbox's hooks add reaches the model as before.
 
 ## In the Codex app and a CLI

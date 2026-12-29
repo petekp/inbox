@@ -91,9 +91,17 @@ async function perform(
 /** Claude Code's reason for a message it holds after the person stopped the session. */
 const CLAUDE_STOPPED_REASON = 'the session was stopped and nobody has sent input since'
 
+/** Claude Code's reason for a message that Escape took out of its queue. */
+const CLAUDE_REMOVED_REASON = 'the prompt was removed from the queue before it ran'
+
+const REMOVED_REASON = 'you stopped this session before Claude read it'
+
 /** Why Claude Code did not take a message, in the inbox's words when it is a refusal the inbox knows. */
-export const refusalReason = (reason: string): string =>
-  reason.includes(CLAUDE_STOPPED_REASON) ? STOPPED_REASON : reason
+export function refusalReason(reason: string): string {
+  if (reason.includes(CLAUDE_STOPPED_REASON)) return STOPPED_REASON
+
+  return reason.includes(CLAUDE_REMOVED_REASON) ? REMOVED_REASON : reason
+}
 
 /**
  * Sends a message as the person's own prompt. Claude Code may store its row before `$.prompt.submit` returns, as
@@ -122,7 +130,9 @@ async function deliver(
     if ('notSent' in sent) {
       const reason = refusalReason(sent.notSent)
       if (isCurrent(owner) && reason === STOPPED_REASON) sessionState.isSendHeld = true
-      return { state: 'rejected', reason }
+      const isTakenBack = reason === STOPPED_REASON || reason === REMOVED_REASON
+
+      return { state: isTakenBack ? 'taken-back' : 'rejected', reason }
     }
     if (isCurrent(owner)) liftSendHold()
     const entered = sent.entered

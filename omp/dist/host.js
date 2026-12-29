@@ -1849,7 +1849,7 @@ function newestTurnEnd(p) {
   return e.turn === p.turnsStarted && e.at === p.lastReplyAt ? e : null;
 }
 var typedAt = (text, at, since = 0) => isAgentMessage(text) ? null : { at, since };
-var isPressedBefore = (typed, pressedAt) => typed.since <= pressedAt && pressedAt < typed.at;
+var isPressedBefore = ({ at, since }, pressedAt) => since <= pressedAt && pressedAt < at;
 function stepsAt(overview, at) {
   const goal = overview?.goal ?? null;
   if (overview === null || goal === null)
@@ -3481,12 +3481,12 @@ var CODEX = {
     "dialog-answer": { kind: "full" },
     "dialog-answer-closes-copy": {
       kind: "different",
-      reason: "Codex's dialog tool returns before the person answers, so the inbox sees no answer when the dialog ends. The copy stays open until the person's reply in the dialog's form arrives, and the agent closes it then."
+      reason: "Codex's dialog tool returns before the person answers, so the inbox sees no answer when the dialog ends. The copy stays open until the person's reply in the dialog's form arrives, which closes it."
     },
     "dialog-descriptions": { kind: "full" },
     "open-dialog-asks": {
-      kind: "unsupported",
-      reason: "Codex runs no hook while its dialog or an approval waits, and its dialog tool returns before the person answers, so the inbox cannot tell that one is open."
+      kind: "different",
+      reason: "The inbox saves the questions of Codex's dialog as rows. It refuses the call, so no dialog opens, while the Inbox tab is open or the session runs in Herdr. Codex runs no hook while an approval waits, or while a dialog the inbox let open waits, so neither is listed."
     },
     "tool-output-urls": { kind: "full" },
     "pr-link-from-output": {
@@ -7518,7 +7518,7 @@ function isQueuedAt(last, now) {
 }
 function pendingDeliveryAt(last, now) {
   if (last?.delivery?.state === "held")
-    return "held";
+    return last.delivery.waitsForMessage ? "waiting" : "held";
   if (last?.delivery?.state === "unconfirmed")
     return "unconfirmed";
   if (last?.delivery?.state !== "queued")
@@ -7563,7 +7563,7 @@ function earliestOf(times) {
   return known.length > 0 ? Math.min(...known) : null;
 }
 function isSendOnItsWay(delivery) {
-  return delivery === "held" || delivery === "sending" || delivery === "queued";
+  return delivery === "held" || delivery === "waiting" || delivery === "sending" || delivery === "queued";
 }
 function isSettledInPlace(state, { shownSince, timesAway, lastTypedMessageAt, listInput, now, settleWindowMs, undoShown, pressOutSince }, id) {
   const dueAt = foldDueAt(state, lastTypedMessageAt, settleWindowMs);
@@ -7607,6 +7607,9 @@ function heldReplies(ui) {
 }
 function isUndoLeft(at, now, settleWindowMs) {
   return now - at < settleWindowMs;
+}
+function canCancelHeld(delivery, at, now, settleWindowMs) {
+  return delivery === "waiting" || delivery === "held" && isUndoLeft(at, now, settleWindowMs);
 }
 function canUndoClose(closed, at, now, settleWindowMs) {
   return isUndoable(closed) && isUndoLeft(at, now, settleWindowMs);
@@ -8338,15 +8341,21 @@ function inboxText(host, ledger, isOpen, delegate = null) {
     ...delegate ? [delegateLine(delegate)] : []
   ].join(NL6);
 }
-function closedText(closed, readBefore = []) {
+function closedText(closed, readBefore = [], pressedEarlier = new Set) {
   if (closed.length === 0 && readBefore.length === 0)
     return null;
-  const advice = (d) => d.how === "dismissed" ? ". Do not record it again unless the user asks for it back." : d.how === "expired" ? ". Ask it again if it still matters." : "";
+  const advice = (d) => {
+    if (d.how === "dismissed")
+      return ". Do not record it again unless the user asks for it back.";
+    if (d.how === "expired")
+      return ". Ask it again if it still matters.";
+    return pressedEarlier.has(d.id) ? `. ${pressedEarlierLine(1)}` : "";
+  };
   const lines = (list, header) => list.length === 0 ? [] : [header, ...list.map((d) => `- "${d.ask}" \u2192 ${outcomeText(d)}${advice(d)}`)];
   return [...lines(readBefore, "Recently closed:"), ...lines(closed, "Closed since you last read the inbox:")].join(NL6);
 }
 var TOLD_NOTHING = { inbox: null, closed: [] };
-function promptNotes(host, ledger, prompt, told, unsent = new Set, delegate = null) {
+function promptNotes(host, ledger, prompt, told, unsent = new Set, delegate = null, pressedEarlier = new Set) {
   const notes = [];
   const answer = prompt.isPress ? null : answerNote(ledger, prompt.text);
   if (answer)
@@ -8358,7 +8367,7 @@ function promptNotes(host, ledger, prompt, told, unsent = new Set, delegate = nu
   const toldClosed = new Set(told.closed);
   const sendable = ledger.closed.filter((d) => !unsent.has(d.id));
   const isResent = told.inbox === null && toldClosed.size > 0;
-  const closed = closedText(sendable.filter((d) => !toldClosed.has(d.id)), isResent ? sendable.filter((d) => toldClosed.has(d.id)) : []);
+  const closed = closedText(sendable.filter((d) => !toldClosed.has(d.id)), isResent ? sendable.filter((d) => toldClosed.has(d.id)) : [], pressedEarlier);
   const isEmpty = ledger.items.length === 0 && ledger.findings.length === 0 && !inbox.includes(DELEGATE_LINE_START);
   if (!closed && (inbox === told.inbox || isEmpty && told.inbox === null))
     return { notes, told };
@@ -8467,7 +8476,7 @@ var NEEDS_YOU_GROUPS = [
 ];
 function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnswer = false) {
   const isResponse = closed.how === "answered" && closed.askedAs === undefined;
-  const canUndoAnswer = isPressedAnswer && delivery === "held" && isUndoLeft(at, now, settleWindowMs);
+  const canUndoAnswer = isPressedAnswer && canCancelHeld(delivery, at, now, settleWindowMs);
   return {
     is: "settled",
     label: outcomeLabel(closed),
@@ -8589,7 +8598,7 @@ function allRows(v) {
 function sendStepOf(delivery) {
   if (delivery === "held")
     return "sending";
-  return delivery === "queued" || delivery === "unconfirmed" || delivery === "sending" ? delivery : "arrived";
+  return delivery ?? "arrived";
 }
 function replyLine(words) {
   return words.replace(/\s+/g, " ").trim();
@@ -8598,6 +8607,8 @@ function deliveryLabel(step, label) {
   switch (step) {
     case "sending":
       return `Sending: ${label}`;
+    case "waiting":
+      return `Not sent until you write: ${label}`;
     case "queued":
       return `Queued: ${label}`;
     case "unconfirmed":
@@ -8612,7 +8623,7 @@ function responseLabel(step, words) {
 function settledMark({ closedAs, delivery }) {
   if (sendStepOf(delivery) === "sending")
     return RUNNING_RESULT;
-  if (delivery === "queued")
+  if (delivery === "queued" || delivery === "waiting")
     return QUEUED_RESULT;
   return { text: delivery === null ? CLOSED_MARKS[closedAs] : "", isRunning: false };
 }
@@ -8730,6 +8741,7 @@ function threadMark(isSent, last, now) {
     case "sending":
       return { text: RUNNING_MARK, tone: null, isDone: false, isRunning: true };
     case "queued":
+    case "waiting":
       return { ...PR_MARKS.queued, isDone: false, isRunning: false };
     case "unconfirmed":
       return { text: "", tone: null, isDone: false, isRunning: false };
@@ -10645,7 +10657,7 @@ var sendsOf2 = (action) => [
 var isRefusedIn = (action, id) => action !== undefined && [action, ...putBackOf(action)].some(({ delivery }) => delivery?.state === "failed" && delivery.id === id);
 var sendsWithId = (lastActions, id) => Object.entries(lastActions).flatMap(([row, action]) => sendsOf2(action).flatMap(({ at, delivery }) => delivery && ("id" in delivery) && delivery.id === id ? [{ row, at }] : []));
 function withArrival(lastActions, message, pressedAt, deliveryId) {
-  const isWaiting = (d) => (d?.state === "queued" || d?.state === "unconfirmed") && d.message === message;
+  const isWaiting = (d) => (d?.state === "queued" || d?.state === "unconfirmed") && (deliveryId ? d.id === deliveryId : d.message === message);
   let at = pressedAt;
   if (!deliveryId && at === undefined) {
     for (const action of Object.values(lastActions)) {
@@ -10656,7 +10668,7 @@ function withArrival(lastActions, message, pressedAt, deliveryId) {
   }
   let next = lastActions;
   for (const [id, action] of Object.entries(lastActions)) {
-    const isArriving = ({ at: sentAt, delivery }) => isWaiting(delivery) && (deliveryId ? delivery.id === deliveryId : delivery.id === undefined && sentAt === at);
+    const isArriving = ({ at: sentAt, delivery }) => isWaiting(delivery) && (!!deliveryId || delivery.id === undefined && sentAt === at);
     const arrived = withDeliveries(action, (send) => isArriving(send) ? { state: "arrived" } : send.delivery);
     const prior = action.priorReply;
     const earlier = deliveryId && prior?.id === deliveryId && !prior.arrived ? prior : null;
@@ -10667,12 +10679,6 @@ function withArrival(lastActions, message, pressedAt, deliveryId) {
     next[id] = { ...arrived, ...earlier ? { priorReply: { id: earlier.id, arrived: true } } : {} };
   }
   return next;
-}
-function withQueuedUnconfirmed(lastActions, isLost = () => true) {
-  return Object.fromEntries(Object.entries(lastActions).map(([id, a]) => [
-    id,
-    withDeliveries(a, (send) => send.delivery.state === "queued" && isLost({ ...a, ...send }) ? { ...send.delivery, state: "unconfirmed" } : send.delivery)
-  ]));
 }
 function withUnconfirmed(lastActions, message, pressedAt, deliveryId) {
   return Object.fromEntries(Object.entries(lastActions).map(([id, action]) => [
@@ -10747,8 +10753,14 @@ function feedbackOf(id, last, note, turns, now, reportedAt) {
     return null;
   const delivery = last.delivery;
   const pending = pendingDeliveryAt(last, now);
-  if (pending === "queued" || pending === "unconfirmed")
-    return { is: pending, label: pressLabel(pending, last), at: last.at };
+  if (pending === "waiting")
+    return { is: "queued", label: pressLabel("waiting", last), at: last.at };
+  if (pending === "queued")
+    return { is: "queued", label: pressLabel("queued", last), at: last.at };
+  if (pending === "unconfirmed") {
+    const retry = last.action === "answer" ? retryOf(id, last) : null;
+    return { is: "unconfirmed", label: pressLabel("unconfirmed", last), at: last.at, ...retry ? { retry } : {} };
+  }
   if (delivery?.state === "failed")
     return { is: "notSent", reason: delivery.reason, retry: retryOf(id, last) };
   const isAwaiting = isAwaitingReply(last, turns);
@@ -10867,7 +10879,7 @@ function outAction(last, f) {
   return action !== null && isReplyAction(action) ? null : action;
 }
 function isAgain(last, action, isOut) {
-  return isRepeatOf(last, action) && (!isOut || last?.isRepeat === true);
+  return action !== "answer" && isRepeatOf(last, action) && (!isOut || last?.isRepeat === true);
 }
 function isStatusUnderActions(f, isOpen) {
   const isDoneStillWaiting = f?.is === "done" && f.isStillWaiting === true;
@@ -11307,9 +11319,9 @@ function reopenOnFailure(ledger, id, at) {
     return withAnswersTakenBack(ledger, id, at);
   const closed = ledger.closed.findLast((c) => c.id === id);
   if (closed) {
-    const isClosedByPress = closed.how === "answered" && closed.at === at;
+    const isAnsweredByPress = closed.how === "answered" && closed.at <= at;
     const isAnsweredInChat = closed.how === "update" && isPersonsAnswer(closed.outcome);
-    const reopens = isClosedByPress || closed.at >= at && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat;
+    const reopens = isAnsweredByPress || closed.at >= at && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat;
     return withAnswersTakenBack(closed.item && reopens ? reopenItem(ledger, id) : ledger, id, at);
   }
   const finding = ledger.closedFindings.findLast((f) => f.id === id);
@@ -11321,7 +11333,7 @@ function withAnswerMessage(ledger, rows, deliveryId) {
     return ledger;
   return { ...ledger, closed: ledger.closed.map((c) => isCarried(c) ? { ...c, answerMessage: { id: deliveryId } } : c) };
 }
-function reopenRefusedAnswers(ledger, deliveryId) {
+function reopenAnswersSentIn(ledger, deliveryId) {
   return ledger.closed.filter((c) => c.answerMessage?.id === deliveryId).reduce((l, c) => withAnswersTakenBack(reopenItem(l, c.id), c.id, c.at), ledger);
 }
 
@@ -11361,7 +11373,8 @@ function remoteCommandState(log, s) {
     if (!id || !command || command.row !== row || command.state === "expired" || command.state === "refused")
       continue;
     const delivery = last.delivery;
-    const deliveryId = delivery && "id" in delivery ? delivery.id ?? command.deliveryId : command.deliveryId;
+    const sentAs = delivery && "id" in delivery ? delivery.id ?? command.deliveryId : command.deliveryId;
+    const deliveryId = delivery?.state === "held" ? null : sentAs;
     const delivered = command.delivered || delivery?.state === "arrived";
     const pendingDelivery = !delivered && (delivery?.state === "held" || delivery?.state === "queued" || delivery?.state === "unconfirmed" || last.action === "done" && !delivery && isDoneAwaited(s, row));
     const error = delivery?.state === "failed" ? sliceHead(delivery.reason, 256) : command.error;
@@ -12211,6 +12224,142 @@ function applyPrPress(ledger, prState, lastActions, p, ctx) {
   }
 }
 
+// ../core/runtime/message-moves.ts
+var isLostAnswer = ({ action, delivery }) => action === "answer" && delivery?.state === "unconfirmed";
+function answeredAgain(s, isPicked) {
+  return Object.entries(s.lastActions).reduce((l, [row, a]) => isLostAnswer(a) && isPicked(a) ? closeItem(l, row, { how: "answered", outcome: a.text }, a.at) : l, s.ledger);
+}
+var isMessage = (id) => ({ delivery }) => delivery !== undefined && ("id" in delivery) && delivery.id === id;
+function withMessageQueued(s, id, text) {
+  const lastActions = sendsWithId(s.lastActions, id).reduce((actions, { row, at }) => withAcceptedSend(actions, [row], at, text, id), s.lastActions);
+  return { ...s, ledger: answeredAgain(s, isMessage(id)), lastActions };
+}
+function withMessageArrived(s, id) {
+  return { ...s, ledger: answeredAgain(s, isMessage(id)), lastActions: withArrival(s.lastActions, "", undefined, id) };
+}
+function withMessageReadBeside(s, id) {
+  const arrived = withMessageArrived(s, id);
+  const isGiven = (c) => c.how === "answered" && c.answerMessage?.id === id;
+  const given = arrived.ledger.closed.filter(isGiven).map((c) => c.id);
+  return { ...arrived, told: { ...arrived.told, closed: [...new Set([...arrived.told.closed, ...given])] } };
+}
+function questionsReopened(s, lost, ids) {
+  const isAnswered = (row) => s.ledger.closed.some((c) => c.id === row && c.how === "answered");
+  const rows = lost.filter(({ row }) => isAnswered(row));
+  const ledger = ids.reduce(reopenAnswersSentIn, rows.reduce((l, { row, at }) => reopenOnFailure(l, row, at), s.ledger));
+  return { ...s, ledger, told: { ...s.told, closed: s.told.closed.filter((id) => !isRowOpen(ledger, id)) } };
+}
+function withRowsNotConfirmed(s, isLost) {
+  const lost = [];
+  const lastActions = Object.fromEntries(Object.entries(s.lastActions).map(([row, a]) => [
+    row,
+    withDeliveries(a, ({ at, delivery }) => {
+      if (delivery.state !== "queued" || !isLost(row, { ...a, at, delivery }))
+        return delivery;
+      lost.push({ row, at, id: delivery.id });
+      return { ...delivery, state: "unconfirmed" };
+    })
+  ]));
+  if (lost.length === 0)
+    return s;
+  const ids = lost.flatMap(({ id }) => id ?? []);
+  const isRecordLost = (x) => x.phase !== "attempting" && x.deliveryId !== null && ids.includes(x.deliveryId);
+  const sent = s.sent.map((x) => isRecordLost(x) ? { ...x, phase: "uncertain" } : x);
+  return questionsReopened({ ...s, lastActions, sent }, lost, ids);
+}
+function withMessageNotConfirmed(s, id) {
+  const marked = withRowsNotConfirmed(s, (_row, { delivery }) => delivery?.state === "queued" && delivery.id === id);
+  return questionsReopened(marked, sendsWithId(marked.lastActions, id), [id]);
+}
+function withQueueNotConfirmed(s, isStillAsked = () => false) {
+  const isAsked = (id) => typeof id === "string" && isStillAsked(id);
+  const marked = withRowsNotConfirmed(s, (_row, { delivery }) => !(delivery?.state === "queued" && isAsked(delivery.id)));
+  const isQueued = (x) => x.phase === "accepted" && !isAsked(x.deliveryId);
+  return { ...marked, sent: marked.sent.map((x) => isQueued(x) ? { ...x, phase: "uncertain" } : x) };
+}
+function withMessageNotSent(s, id, reason) {
+  const refused = sendsWithId(s.lastActions, id).reduce((failed, { row, at }) => withRefusedSend(failed, { id: row, at }, reason, id), s);
+  const lastActions = refused.ledger.closed.filter((c) => c.doneNotification?.id === id).reduce((actions, c) => withFailure(actions, [c.id], c.at, reason, id), refused.lastActions);
+  return {
+    ...refused,
+    lastActions,
+    ledger: reopenAnswersSentIn(reopenRefusedDone(refused.ledger, id), id),
+    sent: s.sent.filter((x) => x.deliveryId !== id)
+  };
+}
+function asItStands(s, last) {
+  const { delivery } = last;
+  if (delivery?.state !== "queued" && delivery?.state !== "unconfirmed")
+    return last;
+  const record = s.sent.find((x) => x.deliveryId === delivery.id);
+  if (!record)
+    return null;
+  return record.phase === "uncertain" ? { ...last, delivery: { ...delivery, state: "unconfirmed" } } : last;
+}
+function withMessageWaiting(s, id, reason, held) {
+  const record = s.sent.find((x) => x.deliveryId === id);
+  const rows = (held ?? record?.held ?? []).filter(({ row }) => {
+    const last = s.lastActions[row];
+    return last !== undefined && isMessage(id)(last);
+  });
+  const waiting = rows.flatMap(({ row, delivery: { previous, ...delivery } }) => {
+    const last = s.lastActions[row];
+    const putBack = previous && asItStands(s, previous);
+    return last ? [[row, { ...last, delivery: { ...delivery, waitsForMessage: true, ...putBack && { previous: putBack } } }]] : [];
+  });
+  const isWaiting = new Set(rows.map(({ row }) => row));
+  const ledger = answeredAgain(s, isMessage(id));
+  const closed = ledger.closed.map((c) => {
+    if (!isWaiting.has(c.id) || c.answerMessage?.id !== id)
+      return c;
+    const { answerMessage: _sent, ...unsent } = c;
+    return unsent;
+  });
+  const moved = {
+    ...s,
+    ledger: { ...ledger, closed },
+    lastActions: { ...s.lastActions, ...Object.fromEntries(waiting) }
+  };
+  return withMessageNotSent(moved, id, reason);
+}
+function withLostAnswersTold(s) {
+  const told = Object.entries(s.lastActions).filter(([row, a]) => isLostAnswer(a) && isRowOpen(s.ledger, row));
+  if (told.length === 0)
+    return { state: s, lost: [] };
+  const rows = new Set(told.map(([, a]) => a));
+  const arrived = told.map(([row, a]) => [row, { ...a, delivery: { state: "arrived" } }]);
+  const state = {
+    ...s,
+    ledger: answeredAgain(s, (a) => rows.has(a)),
+    lastActions: { ...s.lastActions, ...Object.fromEntries(arrived) }
+  };
+  return { state, lost: told.map(([row]) => row) };
+}
+function withOldArrived(s, x) {
+  if (x.deliveryId !== null || x.row === null)
+    return s;
+  const isOld = ({ delivery }) => delivery?.state === "queued" && delivery.id === undefined;
+  const old = Object.fromEntries(Object.entries(s.lastActions).filter(([, last]) => isOld(last)));
+  return { ...s, lastActions: { ...s.lastActions, ...withUnconfirmed(old, x.text) } };
+}
+function withTextArrived(s, text) {
+  const same = s.sent.filter((x) => x.text.trim() === text.trim()).toSorted((a, b) => a.at - b.at);
+  const [oldest, ...later] = same;
+  if (!oldest)
+    return { state: s, sentBy: null };
+  const isTriedAgain = (x) => oldest.phase === "uncertain" && oldest.row !== null && x.row === oldest.row;
+  const settled = [oldest, ...later.filter(isTriedAgain)];
+  const newest = settled.at(-1) ?? oldest;
+  const ids = settled.flatMap((x) => x.deliveryId ?? []);
+  return {
+    state: {
+      ...ids.reduce(withMessageArrived, withOldArrived(s, oldest)),
+      sent: s.sent.filter((x) => !settled.includes(x))
+    },
+    sentBy: { press: newest.press, deliveryId: newest.deliveryId }
+  };
+}
+
 // ../core/domain/question-checks.ts
 function questionBody(input, options) {
   const context = typeof input.context === "string" ? input.context.trim() : "";
@@ -12926,34 +13075,41 @@ function settledRepeatOf(ledger, candidate) {
   const isAskable = (c) => c.how === "expired" || c.how === "claude" || c.how === "update" && isPutOff(c);
   return ledger.closed.findLast((c) => !isAskable(c) && repeatsSettled(c, candidate)) ?? dismissedFindingOf(ledger.closedFindings, candidate.ask);
 }
-function addAgentItem(ledger, entry, now) {
+function recordedThisTurn(ledger) {
+  return new Set(ledger.items.filter((i) => i.turn === ledger.turn && !i.isFromDialog).map((i) => i.id));
+}
+function addAgentItem(ledger, entry, now, batch = recordedThisTurn(ledger)) {
   const candidate = { ...entry, label: null };
-  const recordedThisTurn = new Set(ledger.items.filter((i) => i.turn === ledger.turn).map((i) => i.id));
-  const open = matchOpen(ledger.items, candidate, recordedThisTurn);
+  const open = matchOpen(ledger.items, candidate, batch, ledger.turn);
   const openItem = ledger.items[open];
-  if (openItem) {
-    const helps = withRecordedHelps(openItem.helps, entry.helps);
-    const isDesignChoice = openItem.isDesignChoice === true || entry.isDesignChoice === true;
-    const rec = restatedRec(openItem.options, openItem.rec, entry.rec);
-    const reason = entry.recReason && rec === recommendedOption(openItem.options, entry.rec) ? entry.recReason : undefined;
-    const isNewOptions = openItem.kind === "task" && openItem.options.length === 0 && entry.options.length > 0;
-    const options = isNewOptions ? entry.options : openItem.options;
-    const reported = { ...withRec(openItem, rec, reason), options, helps, isDesignChoice, reportedAt: now };
-    const items = ledger.items.map((i) => i === openItem ? reported : i);
-    return {
-      ledger: { ...ledger, items },
-      is: "open",
-      id: openItem.id,
-      addedSteps: helps.length - openItem.helps.length,
-      isNewOptions,
-      isNewlyMarked: isDesignChoice && openItem.isDesignChoice !== true,
-      newRec: rec !== openItem.rec ? rec : null,
-      isNewReason: reason !== undefined && reason !== openItem.recReason
-    };
-  }
+  if (openItem)
+    return restatedItem(ledger, openItem, entry, now);
   const repeated = settledRepeatOf(ledger, candidate);
   if (repeated)
     return { ledger, is: "closed", record: repeated };
+  return addNewItem(ledger, entry, now);
+}
+function restatedItem(ledger, openItem, entry, now) {
+  const helps = withRecordedHelps(openItem.helps, entry.helps);
+  const isDesignChoice = openItem.isDesignChoice === true || entry.isDesignChoice === true;
+  const rec = restatedRec(openItem.options, openItem.rec, entry.rec);
+  const reason = entry.recReason && rec === recommendedOption(openItem.options, entry.rec) ? entry.recReason : undefined;
+  const isNewOptions = openItem.kind === "task" && openItem.options.length === 0 && entry.options.length > 0;
+  const options = isNewOptions ? entry.options : openItem.options;
+  const reported = { ...withRec(openItem, rec, reason), options, helps, isDesignChoice, reportedAt: now };
+  const items = ledger.items.map((i) => i === openItem ? reported : i);
+  return {
+    ledger: { ...ledger, items },
+    is: "open",
+    id: openItem.id,
+    addedSteps: helps.length - openItem.helps.length,
+    isNewOptions,
+    isNewlyMarked: isDesignChoice && openItem.isDesignChoice !== true,
+    newRec: rec !== openItem.rec ? rec : null,
+    isNewReason: reason !== undefined && reason !== openItem.recReason
+  };
+}
+function addNewItem(ledger, entry, now) {
   const id = `i${ledger.nextId}`;
   const items = [...ledger.items, { ...entry, label: null, id, turn: ledger.turn, at: now, from: "record" }];
   const asked = { ...entry, label: null };
@@ -13468,10 +13624,10 @@ function choiceReply(id, { lastActions, sent }, now) {
     return { key: changeThis(id), result: { text: deliveryLabel("unconfirmed", words), tone: "muted" } };
   if (pending === null)
     return { key: null, result: { text: `\u2713 Sent: ${words}`, tone: "muted" } };
-  const canCancel = last.delivery?.state === "held" && now < last.delivery.until;
+  const canCancel = last.delivery?.state === "held" && (last.delivery.waitsForMessage || now < last.delivery.until);
   return {
     key: canCancel ? cancelReply(id) : null,
-    result: { text: deliveryLabel(pending === "queued" ? "queued" : "sending", words), tone: "muted" }
+    result: { text: deliveryLabel(pending === "held" ? "sending" : pending, words), tone: "muted" }
   };
 }
 
@@ -14511,7 +14667,9 @@ function rowKeyPlan(r, isAllShown, outside = null) {
   const keys = [];
   const choices = connector === "results" ? results : keys;
   const more = [];
-  const retry = r.feedback?.is === "notSent" && !isRetryRefused(r.feedback.reason, outside) ? r.feedback.retry : null;
+  const unsent = r.feedback?.is === "notSent" || r.feedback?.is === "unconfirmed" ? r.feedback : null;
+  const refusal = unsent?.is === "notSent" ? unsent.reason : null;
+  const retry = isRetryRefused(refusal, outside) ? null : unsent?.retry;
   if (retry) {
     const retryId = actionId(retry);
     const kind = actions.find((a) => actionId(a.press) === retryId)?.kind ?? "talk";
@@ -14541,7 +14699,6 @@ function rowKeyPlan(r, isAllShown, outside = null) {
         hotkey: a.hotkey
       });
   }
-  const refusal = r.feedback?.is === "notSent" ? r.feedback.reason : null;
   const sessionKey = sessionKeyOf(refusal, outside);
   return { options, results, keys, more, answerRow: answerRowOf(described), sessionKey, connector };
 }
@@ -14700,7 +14857,7 @@ function inboxView({
   };
   const isPressedAnswer = (c) => c.how === "answered" && lastActions[c.id]?.kind === "mark" && lastActions[c.id]?.at === closedAt(c);
   const isOwnClose = (c) => c.how === "done" || c.how === "dismissed" || isPressedAnswer(c);
-  const isAnswerHeld = (c) => isPressedAnswer(c) && isHeldSend(lastActions[c.id]) && isUndoLeft(closedAt(c), now, settleWindowMs);
+  const isAnswerHeld = (c) => isPressedAnswer(c) && canCancelHeld(deliveryOf(lastActions[c.id]), closedAt(c), now, settleWindowMs);
   const isHeld = (c) => {
     const since = replies[c.id];
     return since !== undefined && since <= closedAt(c) && !isOwnClose(c);
@@ -14728,7 +14885,7 @@ function inboxView({
     is: "settled",
     label,
     at: last.at,
-    canUndo: isHeldSend(last) && isUndoLeft(last.at, now, settleWindowMs),
+    canUndo: canCancelHeld(deliveryOf(last), last.at, now, settleWindowMs),
     offersUndo: true,
     undoLabel: ROW_COPY.cancel,
     delivery: deliveryOf(last),
@@ -16462,26 +16619,11 @@ function markInterrupted(s, interrupted) {
   const isCutOff = (x) => x.phase === "attempting" && interrupted(x);
   if (!s.sent.some(isCutOff))
     return s;
-  const cutOffIds = new Set(s.sent.flatMap((x) => isCutOff(x) && x.deliveryId !== null ? [x.deliveryId] : []));
-  const lastActions = Object.fromEntries(Object.entries(s.lastActions).map(([id, last]) => [
-    id,
-    withDeliveries(last, ({ delivery }) => {
-      const isCutOffSend = delivery.state === "queued" && delivery.id !== undefined && cutOffIds.has(delivery.id);
-      return isCutOffSend ? { ...delivery, state: "unconfirmed" } : delivery;
-    })
-  ]));
-  return { ...s, lastActions, sent: s.sent.map((x) => isCutOff(x) ? { ...x, phase: "uncertain" } : x) };
+  const cutOffIds = s.sent.flatMap((x) => isCutOff(x) && x.deliveryId !== null ? [x.deliveryId] : []);
+  const sent = s.sent.map((x) => isCutOff(x) ? { ...x, phase: "uncertain" } : x);
+  return cutOffIds.reduce(withMessageNotConfirmed, { ...s, sent });
 }
-function withQueueLost(s) {
-  const { lastActions, sent, ...rest } = withAttemptsUncertain(s);
-  const isLost = (x) => x.phase === "accepted" && !x.commandIds?.length;
-  return {
-    ...s,
-    ...rest,
-    lastActions: withQueuedUnconfirmed(lastActions),
-    sent: sent.map((x) => isLost(x) ? { ...x, phase: "uncertain" } : x)
-  };
-}
+var withQueueLost = (s) => withQueueNotConfirmed(withAttemptsUncertain(s));
 var attemptRunner = (commands) => commands ? { runner: commands.runner } : {};
 async function recoverStrandedAttempts(host, current) {
   const store = host.commands;
@@ -16510,53 +16652,48 @@ async function recoverStrandedAttempts(host, current) {
     return senderQuit && (!x.commandIds?.length || x.commandIds.every((id) => applied.has(id)));
   }));
 }
-async function recordDelivery(host, deliveryId, outcome, updateRows) {
+async function recordDelivery(host, deliveryId, outcome) {
   let carried = { ids: [], arrived: false };
   await host.update((session) => {
     const result = completedAttempt(session, deliveryId, outcome);
     carried = result.carried;
-    return updateRows ? updateRows(result.session) : result.session;
+    return result.session;
   });
-  await saveDeliveryOutcome(host.commands, carried, deliveryId, outcome);
+  const refused = outcome.state === "taken-back" ? { state: "rejected", reason: outcome.reason } : outcome;
+  await saveDeliveryOutcome(host.commands, carried, deliveryId, refused);
 }
 function completedAttempt(state, deliveryId, outcome) {
   const index = state.sent.findIndex((s) => s.deliveryId === deliveryId);
   const attempt = state.sent[index];
-  if (!attempt)
-    return { session: state, carried: { ids: [], arrived: false } };
+  if (!attempt) {
+    const isRefused = (outcome.state === "rejected" || outcome.state === "taken-back") && sendsWithId(state.lastActions, deliveryId).length > 0;
+    const session = isRefused ? withMessageNotSent(state, deliveryId, outcome.reason) : state;
+    return { session, carried: { ids: [], arrived: false } };
+  }
   const ids = attempt.commandIds ?? [];
   if (outcome.state === "rejected") {
-    const sent = state.sent.filter((s) => s.deliveryId !== deliveryId);
-    return { session: { ...state, sent }, carried: { ids, arrived: false } };
+    const session = withMessageNotSent(state, deliveryId, outcome.reason);
+    return { session, carried: { ids, arrived: false } };
   }
-  const accepted = outcome.state === "accepted";
-  const text = accepted ? outcome.entered ?? attempt.text : attempt.text;
-  const earlierUnknown = accepted && state.sent.some((s, i) => i < index && s.text === text && (s.phase === "attempting" || s.phase === "uncertain"));
-  const arrived = accepted && outcome.isInTurn === true && !earlierUnknown;
-  let lastActions = state.lastActions;
-  if (accepted) {
-    const queued = !arrived && !earlierUnknown;
-    for (const { row, at } of sendsWithId(lastActions, deliveryId)) {
-      if (text !== attempt.text)
-        lastActions = withRewrite(lastActions, [row], at, attempt.text, text, deliveryId);
-      if (queued)
-        lastActions = withAcceptedSend(lastActions, [row], at, text, deliveryId);
-    }
-    if (arrived)
-      lastActions = withArrival(lastActions, text, undefined, deliveryId);
-    if (earlierUnknown)
-      lastActions = withUnconfirmed(lastActions, text, undefined, deliveryId);
+  if (outcome.state === "taken-back") {
+    const session = withMessageWaiting(state, deliveryId, outcome.reason);
+    const isWaiting = (id) => Object.values(session.lastActions).some((a) => a.commandId === id && a.delivery?.state === "held");
+    return { session, carried: { ids: ids.filter((id) => !isWaiting(id)), arrived: false } };
   }
-  const session = {
+  const withRecord = (change) => ({
     ...state,
-    lastActions,
-    sent: state.sent.map((s) => s.deliveryId === deliveryId ? {
-      ...s,
-      text,
-      phase: accepted ? "accepted" : "uncertain",
-      queuedId: accepted ? outcome.queuedId : null
-    } : s)
-  };
+    sent: state.sent.map((s) => s.deliveryId === deliveryId ? { ...s, ...change } : s)
+  });
+  if (outcome.state === "unconfirmed") {
+    const session = withMessageNotConfirmed(withRecord({ phase: "uncertain", queuedId: null }), deliveryId);
+    return { session, carried: { ids, arrived: false } };
+  }
+  const text = outcome.entered ?? attempt.text;
+  const accepted = withRecord({ text, phase: "accepted", queuedId: outcome.queuedId });
+  const lastActions = text === attempt.text ? state.lastActions : sendsWithId(state.lastActions, deliveryId).reduce((actions, { row, at }) => withRewrite(actions, [row], at, attempt.text, text, deliveryId), state.lastActions);
+  const arrived = outcome.isInTurn === true;
+  const renamed = { ...accepted, lastActions };
+  const session = arrived ? withMessageArrived(renamed, deliveryId) : withMessageQueued(renamed, deliveryId, text);
   return { session, carried: { ids, arrived } };
 }
 function recorded(host, s, tool, args, now, fields, delegate, earlier = [], below = [], files = NO_RECORD_FILES) {
@@ -17395,14 +17532,17 @@ function press(ui, view, p, by, now) {
   next = { ...next, repliedOn: isReplyAtCursor ? { tab, id: rowId, pressId, by } : null };
   return withCommands(next, { kind: "press", pressId, press: p, holds, when: drawnPreconditions(view, p) });
 }
-function settledAt(view, id) {
+function settledOf(view, id) {
   const row = allRows(view).find((r) => r.id === id)?.state;
   const pr = view.prs.drawn.find((d) => prMarkId(d.pr.ref) === id)?.state;
   const state = row ?? pr;
-  return state?.is === "settled" ? state.at : null;
+  return state?.is === "settled" ? state : null;
 }
 function isUndoShown(ui, view, id, now) {
-  const at = ui.config.undoClock === "first-read" ? ui.undoSeen[id] ?? null : settledAt(view, id);
+  const settled = settledOf(view, id);
+  if (settled?.delivery === "waiting")
+    return true;
+  const at = ui.config.undoClock === "first-read" ? ui.undoSeen[id] ?? null : settled?.at ?? null;
   return at !== null && now < at + SETTLED_MS;
 }
 function undoKey(ui, view, now) {
@@ -21309,7 +21449,7 @@ async function runLocalEffects(host, effects, rowIds, pending) {
   await host.saveLasts((a) => rowIds.reduce((lasts, id) => withResult(lasts, id, pending.at, result), a));
   return result;
 }
-async function runSends(host, effects, rowId, rows, at) {
+async function runSends(host, effects, rowId, at) {
   for (const e of effects) {
     if (e.kind !== "send")
       continue;
@@ -21318,14 +21458,11 @@ async function runSends(host, effects, rowId, rows, at) {
     if (outcome.state === "accepted")
       continue;
     if (outcome.state === "unconfirmed") {
-      await host.saveLasts((a) => withUnconfirmed(a, e.text, at, deliveryId));
       return outcome;
     }
     const reason = outcome.reason;
-    const last = (await host.saveLasts((a) => withFailure(a, rows, at, reason, deliveryId)))[rowId];
+    const last = (await host.refused(deliveryId, reason))[rowId];
     const isRowFailed = last?.at === at && last.delivery?.state === "failed" && last.delivery.id === deliveryId;
-    if (isRowFailed)
-      await host.reopenRefused(rowId, at);
     return { state: "rejected", reason, isRowFailed };
   }
   return null;
@@ -21623,6 +21760,7 @@ var CLAUDE_CODE2 = {
   askRules: null,
   needsPlanRule: false,
   tellsSubagentCalls: true,
+  tellsLostAnswers: true,
   intro: "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox pane, and your findings, in the pane's Finds tab. A band above their prompt counts these, and their PRs that wait on them."
 };
 
@@ -22280,38 +22418,9 @@ function cleared(s) {
   };
 }
 function notePrompt(host, s, text, isOpen, delegate, isFromPerson = true, now = null) {
-  const matched = matchSent(s, text);
+  const matched = withTextArrived(s, text);
   const r = recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy, "prompt", delegate, isFromPerson, now);
   return { ...r, sentBy: matched.sentBy };
-}
-function matchSent(s, text) {
-  const sameText = (a) => a.trim() === text.trim();
-  const matchingAt = s.sent.findIndex((x) => sameText(x.text));
-  if (s.sent[matchingAt]?.phase === "uncertain")
-    return uncertainArrival(s, matchingAt, sameText);
-  const matching = matchingAt >= 0 ? s.sent[matchingAt] : undefined;
-  const isMatchable = matching !== undefined && (matching.phase === undefined || matching.phase === "accepted" || matching.phase === "attempting" && matching.deliveryId !== null);
-  const sentAt = isMatchable ? matchingAt : -1;
-  const sent = sentAt >= 0 ? s.sent[sentAt] : undefined;
-  const eligible = sent?.deliveryId === null ? Object.fromEntries(Object.entries(s.lastActions).filter(([_id, last]) => (last.delivery?.state === "queued" || last.delivery?.state === "unconfirmed") && last.delivery.id === undefined)) : s.lastActions;
-  const arrived = sent && sent.row !== null ? {
-    ...s.lastActions,
-    ...sent.deliveryId === null ? withUnconfirmed(eligible, sent.text) : withArrival(eligible, sent.text, sent.pressedAt ?? undefined, sent.deliveryId)
-  } : s.lastActions;
-  const lastActions = s.sent.slice(matchingAt + 1).reduce((actions, later) => sameText(later.text) && later.row !== null ? withUnconfirmed(actions, later.text, later.pressedAt ?? undefined, later.deliveryId) : actions, arrived);
-  return {
-    state: {
-      ...s,
-      lastActions,
-      sent: sent ? s.sent.filter((_x, i) => i !== sentAt) : s.sent
-    },
-    sentBy: sent ? { press: sent.press, deliveryId: sent.deliveryId } : null
-  };
-}
-function uncertainArrival(s, firstAt, sameText) {
-  const nextAt = s.sent.findIndex((x, i) => i > firstAt && sameText(x.text));
-  const lastActions = s.sent.slice(firstAt + 1).reduce((actions, later) => sameText(later.text) && later.row !== null ? withUnconfirmed(actions, later.text, later.pressedAt ?? undefined, later.deliveryId) : actions, s.lastActions);
-  return { state: { ...s, lastActions, sent: s.sent.filter((_x, i) => i !== firstAt && i !== nextAt) }, sentBy: null };
 }
 function turnStarted(s, at) {
   const startedAt = s.presence.isTurnRunning ? s.presence.turnStartedAt ?? at : at;
@@ -22384,12 +22493,15 @@ function startTurn(s) {
   return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null };
 }
 function recordPrompt(host, current, text, isOpen, sentBy, personSource, delegate, isFromPerson = true, now = null) {
-  const s = withoutCutOffTurn(current);
   const isOwnWords = sentBy === null && !isAgentMessage(text);
+  const isTypedMessage = isFromPerson && isOwnWords && personSource === "prompt";
+  const isLostTold = isTypedMessage && host.tellsLostAnswers;
+  const told = isLostTold ? withLostAnswersTold(current) : { state: current, lost: [] };
+  const s = withoutCutOffTurn(told.state);
   const isPersonTurn = sentBy !== null || isFromPerson && isOwnWords;
   const counted = { ...s.ledger, turn: s.ledger.turn + 1 };
   const ledger = isPersonTurn ? withPersonTurn(counted) : counted;
-  const r = promptNotes(host, withArrivedReplies(ledger, s.lastActions), { text, isPress: sentBy !== null, isOpen }, s.told, unsentAnswers(s.ledger.closed, s.lastActions), delegate);
+  const r = promptNotes(host, withArrivedReplies(ledger, s.lastActions), { text, isPress: sentBy !== null, isOpen }, s.told, unsentAnswers(s.ledger.closed, s.lastActions), delegate, new Set(told.lost));
   const promptPerson = s.turn.person === null ? text : `${s.turn.person}
 
 ${text}`;
@@ -24117,6 +24229,7 @@ var OMP2 = {
   askRules: 'Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it. The user can always type their own answer, so never add an option such as "Other" that asks them to.',
   needsPlanRule: false,
   tellsSubagentCalls: true,
+  tellsLostAnswers: true,
   intro: "The inbox extension shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox panel, and your findings, in the panel's Finds tab. A band above their prompt shows only counts: one for your questions and their tasks together, one for your findings, and one for their PRs that wait on them."
 };
 var TOOL_LABELS = {
@@ -26391,6 +26504,34 @@ function pressFile(text) {
   return { ok: true, file: { ...read, holds: { ...read.holds, listInput: listInputOf(read.holds.listInput) } } };
 }
 
+// ../core/runtime/held-waits.ts
+function withWaitsEnded(s) {
+  const ended = Object.entries(s.lastActions).flatMap(([id, last]) => {
+    if (last.delivery?.state !== "held" || !last.delivery.waitsForMessage)
+      return [];
+    const { waitsForMessage: _waited, ...delivery } = last.delivery;
+    return [[id, { ...last, delivery }]];
+  });
+  return ended.length === 0 ? s : { ...s, lastActions: { ...s.lastActions, ...Object.fromEntries(ended) } };
+}
+async function withWaitsMarked(host, current) {
+  const now = await host.now();
+  const marked = (s) => {
+    const waiting = Object.entries(s.lastActions).flatMap(([id, last]) => {
+      const { delivery } = last;
+      if (delivery?.state !== "held" || delivery.waitsForMessage || delivery.until > now)
+        return [];
+      if (host.waitsFor?.(s, delivery.message) !== "message")
+        return [];
+      return [[id, { ...last, delivery: { ...delivery, waitsForMessage: true } }]];
+    });
+    if (waiting.length === 0)
+      return s;
+    return { ...s, lastActions: { ...s.lastActions, ...Object.fromEntries(waiting) } };
+  };
+  return marked(current) === current ? current : host.update(marked);
+}
+
 // ../core/runtime/held-sends.ts
 async function appliedIn(host, s) {
   return hasCommandRows(s) ? appliedCommands(host.commands, s) : new Set;
@@ -26405,23 +26546,29 @@ function canGoBeside(s, id, last) {
   const closed = s.ledger.closed.findLast((c) => c.id === id && c.at === last.at);
   return last.delivery?.state === "held" && !closed?.item?.dialog;
 }
-function orderedMessage(s, rows) {
+function orderedMessage(s, rows, typedBefore) {
   const typed = s.presence.typedTime;
-  const isEarlier = ({ id, last }) => !!typed && isPressedBefore(typed, last.at) && canGoBeside(s, id, last);
+  const isBeforeLast = (at) => typedBefore === null ? !!typed && isPressedBefore(typed, at) : at < typedBefore;
+  const isEarlier = ({ id, last }) => isBeforeLast(last.at) && canGoBeside(s, id, last);
   const earlier = rows.filter(isEarlier);
   const later = rows.filter((row) => !isEarlier(row));
   const line = earlier.length > 0 ? [pressedEarlierLine(earlier.length)] : [];
   return [...earlier.map((row) => row.held.message), ...line, ...later.map((row) => row.held.message)].join(`
 `);
 }
-function dueSends(s, now, applied) {
-  const held = Object.entries(s.lastActions).filter(([, a]) => a.delivery?.state === "held" && (!a.commandId || applied.has(a.commandId)));
+function dueSends(s, now, applied, waitOf) {
+  const waitsFor = (a, what) => a.delivery?.state === "held" && waitOf(a.delivery) === what;
+  const held = Object.entries(s.lastActions).filter(([, a]) => isHeldSend(a) && !waitsFor(a, "message") && (!a.commandId || applied.has(a.commandId)));
   const isDue = (a) => a.delivery?.state === "held" && a.delivery.until <= now;
   const answers = held.filter(([id, a]) => isJoinableAnswer(s, id, a)).sort(([, a], [, b]) => a.at - b.at);
   const joined = new Set(answers);
   const others = held.filter((row) => !joined.has(row) && isDue(row[1])).map(([id]) => [id]);
   const areAnswersDue = answers.length > 0 && answers.every(([, a]) => isDue(a));
-  return areAnswersDue ? [...others, answers.map(([id]) => id)] : others;
+  const due = areAnswersDue ? [...others, answers.map(([id]) => id)] : others;
+  if (!held.some(([, a]) => waitsFor(a, "turn")))
+    return due;
+  const pressedAt = (id) => s.lastActions[id]?.at ?? 0;
+  return due.flat().sort((a, b) => pressedAt(a) - pressedAt(b)).map((id) => [id]);
 }
 var releasing = new Map;
 var deliveryIdOf = (last) => last?.delivery && ("id" in last.delivery) ? last.delivery.id : undefined;
@@ -26454,12 +26601,16 @@ async function dueNow(host, current) {
   const s = current ?? await host.read();
   if (!Object.values(s.lastActions).some((last) => last.delivery?.state === "held"))
     return [];
-  return dueSends(s, await host.now(), await appliedIn(host, s));
+  return dueSends(s, await host.now(), await appliedIn(host, s), ({ message, waitsForMessage }) => {
+    if (host.waitsFor)
+      return host.waitsFor(s, message);
+    return waitsForMessage ? "message" : null;
+  });
 }
 async function releaseHeldSends(host, current) {
   const due = await dueNow(host, current);
   if (!due.length)
-    return current;
+    return withWaitsMarked(host, current);
   const pending = [];
   for (const rows of due) {
     const release = releaseRows(host, rows, false);
@@ -26513,10 +26664,10 @@ function refusedHeld(s, id, reason) {
     lastActions: { ...s.lastActions, [id]: { ...last, delivery: { state: "failed", reason } } }
   };
 }
-function releaseRows(host, ids, isEarly, isBesideTyped = false) {
-  return tracked((track, delivering) => releaseTracked(host, ids, { isEarly, isBesideTyped }, track, delivering));
+function releaseRows(host, ids, isEarly, typedBefore = null) {
+  return tracked((track, delivering) => releaseTracked(host, ids, { isEarly, typedBefore }, track, delivering));
 }
-async function releaseTracked(host, ids, { isEarly, isBesideTyped }, track, delivering) {
+async function releaseTracked(host, ids, { isEarly, typedBefore }, track, delivering) {
   let attempt = null;
   const attemptId = host.newId();
   const applied = await appliedIn(host, await host.read());
@@ -26537,8 +26688,7 @@ async function releaseTracked(host, ids, { isEarly, isBesideTyped }, track, deli
     if (!first)
       return s;
     await host.prepare?.(s);
-    const text = isBesideTyped ? rows.map((row) => row.held.message).join(`
-`) : orderedMessage(s, rows);
+    const text = orderedMessage(s, rows, typedBefore);
     const commandIds = rows.flatMap((row) => row.last.commandId ? [row.last.commandId] : []);
     const deliveryId = rows.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId;
     const pressedRows = rows.map((row) => ({ id: row.id, at: row.last.at }));
@@ -26568,6 +26718,7 @@ async function releaseTracked(host, ids, { isEarly, isBesideTyped }, track, deli
           deliveryId,
           phase: "attempting",
           commandIds,
+          held: rows.map(({ id, held }) => ({ row: id, delivery: held })),
           ...attemptRunner(host.commands)
         }
       ]
@@ -26585,6 +26736,8 @@ async function wakeForDone(host, current) {
 }
 async function wakeTracked(host, track, delivering, current) {
   const first = current ?? await host.read();
+  if (host.isStopped?.(first))
+    return;
   if (first.presence.isTurnRunning || !first.ledger.closed.some((c) => isDoneNoticeDue(c, first.ledger.turn)))
     return;
   const applied = await appliedIn(host, first);
@@ -26662,22 +26815,7 @@ async function sendDeferred(host, started, send, delivering) {
     delivering();
     return sending;
   }, (err) => ({ state: "rejected", reason: reasonOf(err) }));
-  await recordDelivery(host, deliveryId, outcome, (after) => {
-    if (outcome.state === "accepted")
-      return after;
-    if (outcome.state === "unconfirmed") {
-      const at = send.kind === "held" ? send.rows[0]?.at : undefined;
-      return { ...after, lastActions: withUnconfirmed(after.lastActions, text, at, deliveryId) };
-    }
-    const { reason } = outcome;
-    if (send.kind === "done") {
-      const woken = after.ledger.closed.filter((c) => c.doneNotification?.id === deliveryId);
-      const lastActions = woken.reduce((actions, c) => withFailure(actions, [c.id], c.at, reason, deliveryId), after.lastActions);
-      return { ...after, lastActions, ledger: reopenRefusedDone(after.ledger, deliveryId) };
-    }
-    const refused = send.rows.reduce((failed, row) => withRefusedSend(failed, row, reason, deliveryId), after);
-    return { ...refused, ledger: reopenRefusedAnswers(refused.ledger, deliveryId) };
-  });
+  await recordDelivery(host, deliveryId, outcome);
 }
 
 // ../core/runtime/host-press-checks.ts
@@ -26798,14 +26936,16 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
       }
       const outcome = await host.deliver(before, e.text, deliveryId).catch((err) => ({ state: "unconfirmed", reason: reasonOf(err) }));
       const unsaved = await recordDelivery(host, deliveryId, outcome).then(() => null, (err) => reasonOf(err));
-      if (unsaved !== null)
+      if (unsaved !== null) {
+        await host.update((s) => withMessageNotConfirmed(s, deliveryId));
         return { state: "unconfirmed", reason: unsaved };
+      }
+      if (outcome.state === "taken-back")
+        return { state: "rejected", reason: outcome.reason };
       return outcome.state === "accepted" ? { state: "accepted" } : outcome;
     },
     saveLasts: async (f) => (await host.update((s) => ({ ...s, lastActions: f(s.lastActions) }))).lastActions,
-    reopenRefused: async (id, at) => {
-      await host.update((s) => reopenedOnRefusal(s, id, at));
-    }
+    refused: async (deliveryId, reason) => (await host.update((s) => withMessageNotSent(s, deliveryId, reason))).lastActions
   };
   const isOut = async () => isRepeatWhileOut(withHolds(await host.read(), holds), p, await host.now(), {
     settleWindowMs: host.settleWindowMs,
@@ -26952,7 +27092,7 @@ async function startPress(host, p, isStale, holds, commandId, when = [], pressed
     pressedAt: at,
     finish: async () => {
       try {
-        const failed = await runSends(effectHost, r.effects, rowId, Object.keys(r.lasts), at);
+        const failed = await runSends(effectHost, r.effects, rowId, at);
         if (failed?.state === "rejected") {
           error = `Not sent: ${failed.reason}`;
           isRowFailed = failed.isRowFailed;
@@ -28824,7 +28964,7 @@ async function turnCutOff(saved, now) {
 }
 
 // ../core/runtime/pressed-before-typed.ts
-async function givePressedBefore(names, host, text, typed, roomBytes = Infinity) {
+async function givePressedBefore(names, host, text, typed, { typedBefore = 0, roomBytes = Infinity, earlier = [] } = {}) {
   const s = await host.read();
   const isFromPress = s.sent.some((x) => x.text.trim() === text.trim());
   if (!typed || isFromPress)
@@ -28832,12 +28972,15 @@ async function givePressedBefore(names, host, text, typed, roomBytes = Infinity)
   const applied = await appliedIn(host, s);
   const held = Object.entries(s.lastActions).flatMap(([id, last]) => {
     const isReady = canGoBeside(s, id, last) && (!last.commandId || applied.has(last.commandId));
-    if (last.delivery?.state !== "held" || !isReady || !isPressedBefore(typed, last.at))
+    if (last.delivery?.state !== "held" || !isReady)
       return [];
-    return [{ id, at: last.at, message: last.delivery.message }];
-  }).sort((a, b) => a.at - b.at);
-  const note = pressedFirstNote(names, held.map((row) => row.message).join(`
+    if (!last.delivery.waitsForMessage && !isPressedBefore(typed, last.at))
+      return [];
+    return [{ id, last, held: last.delivery }];
+  }).sort((a, b) => a.last.at - b.last.at);
+  const noteOf = (messages) => pressedFirstNote(names, [...earlier, ...messages].join(`
 `));
+  const note = noteOf([orderedMessage(s, held, typedBefore)]);
   const isTooLong = new TextEncoder().encode(note).byteLength > roomBytes;
   if (held.length === 0 || isTooLong)
     return null;
@@ -28846,12 +28989,12 @@ async function givePressedBefore(names, host, text, typed, roomBytes = Infinity)
     ...host,
     isDeliveryHeldUntilRun: true,
     deliver: async (_s, message, deliveryId) => {
-      given.push({ note: pressedFirstNote(names, message), deliveryId });
+      given.push({ note: noteOf([message]), deliveryId });
       return { state: "accepted", queuedId: null };
     }
   };
   const ids = held.map((row) => row.id);
-  await releaseRows(beside, ids, true, true).done;
+  await releaseRows(beside, ids, true, typedBefore).done;
   return given[0] ?? null;
 }
 function queuedBefore(s, text, typed) {
@@ -28871,14 +29014,9 @@ var firstLine = (text) => clip(text.trim().split(`
 `, 1)[0] ?? "", 200).replace(/[.\s]+$/, "");
 async function pressedBeforeRead(host, deliveryId) {
   await host.update((s) => {
-    const text = s.sent.find((send) => send.deliveryId === deliveryId)?.text;
-    if (text === undefined)
+    if (!s.sent.some((send) => send.deliveryId === deliveryId))
       return s;
-    return {
-      ...s,
-      lastActions: withArrival(s.lastActions, text, undefined, deliveryId),
-      sent: s.sent.filter((send) => send.deliveryId !== deliveryId)
-    };
+    return { ...withMessageReadBeside(s, deliveryId), sent: s.sent.filter((send) => send.deliveryId !== deliveryId) };
   });
   await markArrived(host.commands, deliveryId);
 }
@@ -28999,6 +29137,7 @@ function isRunByOmp(text, added) {
 // src/typed-messages.ts
 function typedMessages(commandNames) {
   const waiting = new Map;
+  const typedBefore = new Map;
   const unread = new Map;
   const read = (id, text) => {
     const messages = unread.get(id) ?? [];
@@ -29015,18 +29154,26 @@ function typedMessages(commandNames) {
       waiting.set(id, isRunOpen ? null : typed);
       if (typed)
         unread.set(id, [...unread.get(id) ?? [], { text: text.trim(), typed }]);
-      return typed;
+      return (s) => {
+        if (typed)
+          typedBefore.set(id, s.presence.typedTime?.at ?? 0);
+        return withTypedTime(messageTyped(s, at, text), typed);
+      };
     },
     settled: (id) => void waiting.delete(id),
     forget: (id) => {
       waiting.delete(id);
+      typedBefore.delete(id);
       unread.delete(id);
     },
     notesBeside: async (host, id, text) => {
       const typed = read(id, text);
-      const pressed = await givePressedBefore(OMP2, host, text, waiting.get(id) ?? null);
+      const before = { typedBefore: typedBefore.get(id) };
+      const pressed = await givePressedBefore(OMP2, host, text, waiting.get(id) ?? null, before);
       if (pressed)
         await pressedBeforeRead(host, pressed.deliveryId);
+      if (typed)
+        await host.update(withWaitsEnded);
       const queued = queuedBefore(await host.read(), text, typed);
       return [pressed?.note, queued].filter((note) => note !== undefined && note !== null);
     }
@@ -29067,7 +29214,7 @@ function matchWithdrawals(sent, editor) {
   }
   return matches;
 }
-function withdrawnSends(s, editorText, commands) {
+function withdrawnSends(s, editorText, canTakeOut, commands) {
   const withdrawn = matchWithdrawals(s.sent, editorText);
   const replaced = [];
   const report = async () => {
@@ -29081,37 +29228,28 @@ function withdrawnSends(s, editorText, commands) {
   };
   if (!withdrawn.size)
     return { state: s, editorText, report };
-  let { lastActions, ledger, told } = s;
   const remove = [];
-  for (const x of s.sent) {
-    const span = withdrawn.get(x);
-    if (!span)
-      continue;
-    const rows = Object.keys(lastActions).filter((id) => {
-      const delivery = lastActions[id]?.delivery;
+  for (const [x, span] of withdrawn) {
+    const isCarried = (id) => {
+      const delivery = s.lastActions[id]?.delivery;
       return delivery?.state === "queued" && delivery.id === x.deliveryId;
-    });
-    if (x.deliveryId !== null)
-      for (const { row: id, at } of sendsWithId(lastActions, x.deliveryId))
-        ({ lastActions, ledger, told } = withRefusedSend({ lastActions, ledger, told }, { id, at }, STOPPED_BEFORE_READ, x.deliveryId));
-    const notified = ledger.closed.filter((c) => c.doneNotification?.id === x.deliveryId && !rows.includes(c.id));
-    if (rows.length || notified.length) {
-      if (span.whole)
-        remove.push(span);
-    } else if (x.commandIds?.length)
+    };
+    const isWaitedFor = Object.keys(s.lastActions).some(isCarried) || s.ledger.closed.some((c) => c.doneNotification?.id === x.deliveryId);
+    if (isWaitedFor && span.whole)
+      remove.push(span);
+    if (!isWaitedFor && x.commandIds?.length)
       replaced.push(x);
-    lastActions = notified.reduce((actions, c) => withFailure(actions, [c.id], c.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined), lastActions);
-    if (x.deliveryId !== null)
-      ledger = reopenRefusedAnswers(reopenRefusedDone(ledger, x.deliveryId), x.deliveryId);
   }
+  const state = [...withdrawn].reduce((x, [{ deliveryId }, span]) => {
+    if (deliveryId === null)
+      return x;
+    const move = canTakeOut && span.whole ? withMessageWaiting : withMessageNotSent;
+    return move(x, deliveryId, STOPPED_BEFORE_READ);
+  }, s);
   for (const { start, end } of remove.sort((a, b) => b.start - a.start)) {
     editorText = start === 0 ? editorText.slice(end + SEPARATOR2.length) : editorText.slice(0, start - SEPARATOR2.length) + editorText.slice(end);
   }
-  return {
-    state: { ...s, lastActions, ledger, told, sent: s.sent.filter((x) => !withdrawn.has(x)) },
-    editorText,
-    report
-  };
+  return { state, editorText, report };
 }
 
 // src/host-turns.ts
@@ -29313,8 +29451,7 @@ function turnHandlers(context, sessions, releasePanel) {
       return;
     const id = sessionIdOf2(ctx);
     const at = deps.now();
-    const time = typed.submitted(id, event.text, at, running === id);
-    await change(id, (s) => withTypedTime(messageTyped(s, at, event.text), time)).catch(() => {
+    await change(id, typed.submitted(id, event.text, at, running === id)).catch(() => {
       return;
     });
   };
@@ -29411,7 +29548,7 @@ function turnHandlers(context, sessions, releasePanel) {
     const last = lastAssistant(event.messages);
     const editor = last?.stopReason === "aborted" ? ctx : null;
     const editorAtEnd = editor?.hasUI ? editor.ui.getEditorText() : null;
-    let remaining = editorAtEnd;
+    let takenOut = null;
     let reportWithdrawal;
     const stop = await stopOf(last, deps.isUsageLimit, deps.now());
     const reply = stop === null ? turnReply(texts, last ? textOfBlocks(last.content) : "") : "";
@@ -29422,21 +29559,25 @@ function turnHandlers(context, sessions, releasePanel) {
     const written = await change(id, (s) => {
       if (isCleared())
         return s;
-      const taken = editorAtEnd !== null ? withdrawnSends(s, editorAtEnd, host.commands) : { state: s, editorText: null, report: undefined };
+      const isEditorSame = isCurrent() && editor?.ui.getEditorText() === editorAtEnd;
+      const taken = editorAtEnd !== null ? withdrawnSends(s, editorAtEnd, isEditorSame || takenOut !== null, host.commands) : { state: s, editorText: null, report: undefined };
       reportWithdrawal = taken.report;
-      remaining = taken.editorText;
+      if (isEditorSame && taken.editorText !== null && taken.editorText !== editorAtEnd) {
+        takenOut = taken.editorText;
+        editor?.ui.setEditorText(takenOut);
+      }
       const queuesEmptyReply = isDialogDismissed;
       const how = last?.stopReason === "aborted" ? "cancelled" : stop === null ? "finished" : "failed";
       const ended = endedTurn(id, taken.state, reply, endedAt, { hostTasks, queuesEmptyReply, how });
       addsPr = addsTabPr(s, ended);
       return { ...ended, stop };
     }).catch(() => null);
+    const canPutBack = !written && editorAtEnd !== null && takenOut !== null && isCurrent();
+    if (canPutBack && editor?.ui.getEditorText() === takenOut)
+      editor.ui.setEditorText(editorAtEnd);
     if (!written || isCleared())
       return;
     await reportWithdrawal?.();
-    const sameSession = isCurrent();
-    if (editor && sameSession && remaining !== null && remaining !== editorAtEnd && editor.ui.getEditorText() === editorAtEnd)
-      editor.ui.setEditorText(remaining);
     const [inHerdr, git] = await Promise.all([
       delegatesInHerdr(written.ledger.overview, run, deps.herdrTarget),
       gitPlaceIn(run, cwd)

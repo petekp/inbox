@@ -73,10 +73,10 @@ export function choiceReply(
     return { key: changeThis(id), result: { text: deliveryLabel('unconfirmed', words), tone: 'muted' } }
   if (pending === null) return { key: null, result: { text: `✓ Sent: ${words}`, tone: 'muted' } }
 
-  const canCancel = last.delivery?.state === 'held' && now < last.delivery.until
+  const canCancel = last.delivery?.state === 'held' && (last.delivery.waitsForMessage || now < last.delivery.until)
 
   return {
     key: canCancel ? cancelReply(id) : null,
-    result: { text: deliveryLabel(pending === 'queued' ? 'queued' : 'sending', words), tone: 'muted' },
+    result: { text: deliveryLabel(pending === 'held' ? 'sending' : pending, words), tone: 'muted' },
   }
 }

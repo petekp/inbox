@@ -2,6 +2,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { mkdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
+import { withQueueNotConfirmed } from '../../core/runtime/message-moves'
 import { appLogPath } from '../src/app-log'
 import { handleHook } from '../src/hook'
 import type { HookDeps } from '../src/hook'
@@ -128,11 +129,12 @@ for (const [when, steps] of [
     await s.server.end()
   })
 
-for (const [what, action, text] of [
-  ['an answer', 'answer', 'Re "Deploy?": Yes'],
-  ['a Done notice', 'done', 'Done: Rotate the key'],
+for (const [what, action, text, before] of [
+  ['an answer', 'answer', 'Re "Deploy?": Yes', 'queued'],
+  ['an answer that read not confirmed', 'answer', 'Re "Deploy?": Yes', 'unconfirmed'],
+  ['a Done notice', 'done', 'Done: Rotate the key', 'queued'],
 ] as const)
-  test(`${what} that joins a turn already starting leaves Queued once the transcript has held it for 10 s`, async () => {
+  test(`${what} that joins a turn already starting reads arrived once the transcript has held it for 10 s`, async () => {
     const { s, writeSteps, fire, poll, qid } = await setupCancelWorld()
     const ids = { [ROOT_META]: CONV_A, [CONV_META]: CONV_A }
     await s.tool('record', { kind: 'task', ask: 'Rotate the key', context: 'Needed.' }, ids)
@@ -167,15 +169,16 @@ for (const [what, action, text] of [
     )
     await writeSteps(steps, s.clock())
     await begin(2, 'run tests')
+    if (before === 'unconfirmed') await agyStore.updateState(s.dir, CONV_A, x => withQueueNotConfirmed(x))
     s.advance(12_000)
     await poll()
-    expect(await deliveryState()).toBe('queued')
+    expect(await deliveryState()).toBe(before)
 
     steps.push(written(2, message?.text ?? ''))
     await writeSteps(steps, s.clock())
     s.advance(3_000)
     await poll()
-    expect(await deliveryState()).toBe('queued')
+    expect(await deliveryState()).toBe(before)
     s.advance(8_000)
     expect((await poll()).pendingMessages).toEqual([])
     expect(await deliveryState()).toBe('arrived')

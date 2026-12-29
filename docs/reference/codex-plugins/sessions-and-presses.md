@@ -90,8 +90,18 @@ threads a root thread and its forks belong to. They differ after a fork.
   [live 0.163.0]. Rollouts of the Codex app from
   0.163 to 0.180 also hold `composer`, `edit_user_message`, `remote_ios` and
   `automation_heartbeat_scheduled`, among others. A turn another agent
-  started names it in `parent_turn_id` [rollouts read 2026-12-23]. The Codex
-  CLI's own terminal was not checked. The queue service starts the turn with
+  started names it in `parent_turn_id` [rollouts read 2026-12-23]. In the CLI's
+  own terminal a typed message has `user`. Codex writes the `task_started` row
+  before it runs the prompt hook, about 80 ms before it writes the message, so
+  the hook can read the trigger there [live 2026-12-29, 0.180.0-alpha.5.1,
+  stand-in model]. The log also shows whether the person stopped the turn
+  before, so the hook does not need the server to have seen the stop. `/compact`, and a
+  prompt a hook blocks, as the inbox blocks `$inbox`, log a whole turn too, with
+  no user message and `last_agent_message: null`. `/compact` names no trigger
+  and runs no prompt hook [live 2026-12-29, 0.180.0-alpha.5.1]. In the app
+  `composer` does not mean the message was just typed: one that waited in the
+  app's own store starts its turn with `composer` too [live 2026-12-29, ChatGPT
+  app 26.1218.51550]. The queue service starts the turn with
   `turn_trigger: Some("queue")` (ext/queue/src/service.rs:394, :441)
   [source 0.163.0]. That the model's MCP calls then carry it in
   `x-codex-turn-metadata` was not seen. [inference]
@@ -168,15 +178,45 @@ threads a root thread and its forks belong to. They differ after a fork.
 | `codex exec resume` | Also reads the queue and delivered the message | :397 |
 | Ephemeral thread | `codex queue` fails | :398 |
 
-- **A running turn in the ChatGPT app.** The queue starts an item only when the
-  thread is idle, so a queued press waits for the running turn to end. When the
-  app runs the chat's turn, the server puts the message into that turn through
-  the app's IPC socket instead, and queues only when that fails
-  ([app-socket.md](app-socket.md), `codex/src/server-host.ts:sendMessage`).
+- **A running turn.** The queue starts an item only when the thread is idle. So
+  while a turn runs, the inbox keeps the press itself (`codex/src/kept.ts`), and
+  a hook gives the agent its text (`codex/src/handover.ts`): PostToolUse as
+  `additionalContext`, or Stop with `decision: "block"` and the text as `reason`.
+  - A Stop hook's block keeps the same turn going. The agent reads the reason as
+    a user message inside `<hook_prompt>`, with its tags escaped [live
+    2026-12-28, 0.180.0-alpha.5.1, stand-in model].
+  - The inbox takes nothing out of Codex's queue. In the ChatGPT app it reads
+    the queue with `thread/queue/list`, so an answer pressed after a message the
+    person queued there does not go ahead of it. An item is
+    `{id, input, clientUserMessageId}` with no time, but its id is a UUIDv7,
+    whose first 48 bits hold the creation time in milliseconds.
+  - With Follow-up behavior set to Queue, the app keeps a waiting message in
+    that queue or in a private store of its own. A remote switch chooses which
+    [live 2026-12-29, ChatGPT app 26.1218.51550]. The inbox does not read the
+    private store, so an answer pressed after a message there can go ahead of it.
+  - The CLI looks for a message another program queued about every 10 s, so an
+    answer to an idle chat can start its turn up to 10 s later [live 2026-12-29,
+    0.180.0-alpha.5.1].
+  - `thread/queue/list` and `thread/queue/delete` are experimental, so a client
+    sets `capabilities.experimentalApi`. Both are in 0.153.0 to 0.180.0 [source].
+  - A message queued with Tab in the CLI is not in that list [live 2026-12-28].
+  - A turn can end before the agent reads what a hook gave it. The inbox looks
+    for the message's id in the chat's log, or for its words when it went beside
+    a prompt. Without them, the row reads not confirmed, and the inbox never
+    sends the message again.
+- **After a stop.** Codex holds the queue when the person stops a turn, so a
+  message queued then starts nothing. The app shows "Queue paused because you
+  interrupted". In the CLI, the held message ran right after the turn of the
+  next message the person typed, so it reached the agent last [live 2026-12-28,
+  0.180.0-alpha.5.1, stand-in model]. So after a stop the inbox queues nothing.
+  It holds the answer and gives it beside the person's next message. A turn that
+  another agent's message starts gives nothing.
+  - No other program can send `turn/steer` to a turn the ChatGPT app runs. The
+    app runs its own app-server over a private connection.
 - **Which binary.** The server uses the CLI path a hook saved, then
   `CODEX_CLI_PATH`, then `CODEX_APP_RUNTIME_CLI_PATH`, then its parent
   process if named `codex`, then `codex` (codex/src/cli.ts `findCli`,
-  codex/src/server-host.ts:queueMessage). The update process uses the same lookup.
+  codex/src/message-queue.ts:queueMessage). The update process uses the same lookup.
 - **`--resume`.** The server passes `--resume` when that binary's
   `queue --help` lists it, asked once per binary (codex/src/cli.ts
   `queueResumeCheck`). Older binaries reject the flag.

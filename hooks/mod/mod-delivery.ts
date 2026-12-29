@@ -1,8 +1,9 @@
 import type { SessionAppendMessage } from 'claude-code'
-import type { Session } from '../../types'
-import type { SentBy } from '../../core/runtime/session-turns'
+import type { LastAction, Session } from '../../types'
 import type { SendOutcome } from '../../core/runtime/session-presses'
-import { sendsWithId, withArrival, withRewrite, withUnconfirmed } from '../../core/view/press-reducer'
+import { withMessageArrived, withRowsNotConfirmed, withTextArrived } from '../../core/runtime/message-moves'
+import type { SentBy } from '../../core/runtime/message-moves'
+import { sendsWithId, withRewrite } from '../../core/view/press-reducer'
 
 export function messageText(message: SessionAppendMessage): string {
   return message.content.map(b => (b.type === 'text' ? b.text : '')).join('')
@@ -22,29 +23,23 @@ export function uncertainRecord(text: string): Session['sent'][number] {
   }
 }
 
-function isUntracked(record: Session['sent'][number]): boolean {
-  return record.phase === 'uncertain' && record.deliveryId === null
-}
-
-/** Adds back, as uncertain, the sent record an older build lost for a row's queued message, and marks the row unconfirmed. */
+/**
+ * Adds back, as uncertain, the sent record an older build lost for a row's queued message, which then reads not confirmed.
+ */
 export function withLostSendsUncertain<S extends Session>(s: S): S {
-  const lost = Object.entries(s.lastActions).flatMap(([row, action]) => {
-    const delivery = action.delivery
-    return /^[if]\d+$/.test(row) &&
-      delivery?.state === 'queued' &&
-      !s.sent.some(x =>
-        delivery.id ? x.deliveryId === delivery.id : x.text === delivery.message && x.pressedAt === action.at,
-      )
-      ? [delivery.message]
-      : []
-  })
-  const fresh = lost.filter(text => !s.sent.some(x => isUntracked(x) && x.text === text))
+  const isLost = (row: string, { at, delivery }: LastAction) =>
+    /^[if]\d+$/.test(row) &&
+    delivery?.state === 'queued' &&
+    !s.sent.some(x => (delivery.id ? x.deliveryId === delivery.id : x.text === delivery.message && x.pressedAt === at))
+  const fresh = Object.entries(s.lastActions).flatMap(([row, last]) => {
+    const { delivery, at } = last
+    if (delivery?.state !== 'queued' || !isLost(row, last)) return []
+    const record = uncertainRecord(delivery.message)
 
-  return {
-    ...s,
-    sent: [...s.sent, ...fresh.map(uncertainRecord)],
-    lastActions: lost.reduce((actions, text) => withUnconfirmed(actions, text), s.lastActions),
-  }
+    return [delivery.id ? { ...record, at, row, pressedAt: at, deliveryId: delivery.id } : record]
+  })
+
+  return withRowsNotConfirmed({ ...s, sent: [...s.sent, ...fresh] }, isLost)
 }
 
 // Another plugin can rewrite a submitted message. Its final text may arrive in session.append before submit returns.
@@ -84,38 +79,13 @@ export function storedSince(text: string, since: number) {
 
 /**
  * Matches the stored prompt row `count` to the message a press sent. A message matches while its send is still
- * running too, since Claude Code stores the row before `$.prompt.submit` returns. When an older build's untracked
- * send has the same text, the row confirms nothing, so it reads unconfirmed.
+ * running too, since Claude Code stores the row before `$.prompt.submit` returns.
  */
 export function arrived(s: Session, text: string, count: number): { state: Session; sentBy: SentBy } {
-  const tracked = s.sent.filter(x => !isUntracked(x))
-  const index = tracked.findIndex(x => x.text === text)
-  const match = tracked[index]
-  if (!match || s.sent.some(x => isUntracked(x) && x.text === text)) {
-    return {
-      state: {
-        ...s,
-        sent: match ? s.sent.filter(x => x !== match) : s.sent,
-        lastActions: withUnconfirmed(s.lastActions, text),
-      },
-      sentBy: { press: null },
-    }
-  }
-  if (stored.get(text)?.count === count) stored.set(text, { count, deliveryId: match.deliveryId })
-  const lastActions = tracked
-    .slice(index + 1)
-    .filter(x => x.text === text && x.row !== null)
-    .reduce(
-      (actions, laterSend) => withUnconfirmed(actions, text, laterSend.pressedAt ?? undefined, laterSend.deliveryId),
-      match.row === null
-        ? s.lastActions
-        : withArrival(s.lastActions, text, match.pressedAt ?? undefined, match.deliveryId),
-    )
+  const { state, sentBy } = withTextArrived(s, text)
+  if (sentBy && stored.get(text)?.count === count) stored.set(text, { count, deliveryId: sentBy.deliveryId ?? null })
 
-  return {
-    state: { ...s, sent: s.sent.filter(x => x !== match), lastActions },
-    sentBy: { press: match.press, deliveryId: match.deliveryId },
-  }
+  return { state, sentBy: sentBy ?? { press: null } }
 }
 
 /**
@@ -141,9 +111,8 @@ export function settleRewrite(
   if (isConfirmed)
     return {
       state: {
-        ...s,
+        ...withMessageArrived({ ...s, lastActions: moved }, deliveryId),
         sent: s.sent.filter(x => x.deliveryId !== deliveryId),
-        lastActions: withArrival(moved, entered, undefined, deliveryId),
         turn: { ...s.turn, press: s.turn.press ?? record?.press ?? null },
       },
       outcome: { state: 'accepted', queuedId: null },
@@ -153,7 +122,7 @@ export function settleRewrite(
     state: {
       ...s,
       sent: s.sent.map(x => (x.deliveryId === deliveryId ? { ...x, text: entered } : x)),
-      lastActions: withUnconfirmed(moved, entered, undefined, deliveryId),
+      lastActions: moved,
     },
     outcome: { state: 'unconfirmed', reason: 'Another plugin changed the message' },
   }

@@ -1,40 +1,30 @@
-import {
-  appliedCommands,
-  confirmRemoteDelivery,
-  hasCommandRows,
-  reopenedOnRefusal,
-  withRefusedSend,
-} from './remote-command-state'
+import { appliedCommands, confirmRemoteDelivery, hasCommandRows, reopenedOnRefusal } from './remote-command-state'
 import type { Delivery, LastAction, Session } from '../../types'
 import { pressedEarlierLine } from '../domain/inbox-text'
-import { reopenRefusedAnswers, withAnswerMessage } from '../domain/ledger-reopen'
+import { withAnswerMessage } from '../domain/ledger-reopen'
 import { isPressedBefore } from '../domain/presence'
-import { recordPress } from '../view/pressed'
-import {
-  doneWake,
-  isDoneNoticeDue,
-  markSentToAgent,
-  reopenRefusedDone,
-  withFailure,
-  withUnconfirmed,
-} from '../view/press-reducer'
+import { isHeldSend, recordPress } from '../view/pressed'
+import { doneWake, isDoneNoticeDue, markSentToAgent } from '../view/press-reducer'
+import { withWaitsMarked } from './held-waits'
+import type { HeldWaits } from './held-waits'
 import { attemptRunner, recordDelivery } from './session-presses'
 import type { SendOutcome } from './session-presses'
 import type { SessionHost } from './session-host'
 
-export type WakeHost<S extends Session> = Pick<
-  SessionHost<S>,
-  | 'now'
-  | 'read'
-  | 'readDurable'
-  | 'commands'
-  | 'update'
-  | 'deliver'
-  | 'prepare'
-  | 'settleWindowMs'
-  | 'newId'
-  | 'isDeliveryHeldUntilRun'
->
+export type WakeHost<S extends Session> = HeldWaits<S> &
+  Pick<
+    SessionHost<S>,
+    | 'now'
+    | 'read'
+    | 'readDurable'
+    | 'commands'
+    | 'update'
+    | 'deliver'
+    | 'prepare'
+    | 'settleWindowMs'
+    | 'newId'
+    | 'isDeliveryHeldUntilRun'
+  >
 
 /** The commands whose press ran, read when `s` names any command, which a held message of a command waits for. */
 export async function appliedIn<S extends Session>(
@@ -61,10 +51,14 @@ export function canGoBeside(s: Session, id: string, last: LastAction): boolean {
 
 type HeldRow = { id: string; last: LastAction; held: { message: string } }
 
-/** The messages of `rows` as one, with a line under those the person pressed before the last message they typed. */
-function orderedMessage(s: Session, rows: HeldRow[]): string {
+/**
+ * The messages of `rows` as one, with a line under those the person pressed before the last message they typed. When
+ * they go beside a typed message, `typedBefore` is when the person typed the one before that, which the line is about.
+ */
+export function orderedMessage(s: Session, rows: HeldRow[], typedBefore: number | null): string {
   const typed = s.presence.typedTime
-  const isEarlier = ({ id, last }: HeldRow) => !!typed && isPressedBefore(typed, last.at) && canGoBeside(s, id, last)
+  const isBeforeLast = (at: number) => (typedBefore === null ? !!typed && isPressedBefore(typed, at) : at < typedBefore)
+  const isEarlier = ({ id, last }: HeldRow) => isBeforeLast(last.at) && canGoBeside(s, id, last)
   const earlier = rows.filter(isEarlier)
   const later = rows.filter(row => !isEarlier(row))
   const line = earlier.length > 0 ? [pressedEarlierLine(earlier.length)] : []
@@ -74,19 +68,34 @@ function orderedMessage(s: Session, rows: HeldRow[]): string {
 
 /**
  * The held messages that are due, each as the rows that share it. Answers wait until none is still held for Cancel,
- * then go as one message, one line each, so the agent reads every answer as the person's own words in one prompt.
+ * then go as one message, one line each, so the agent reads every answer as the person's own words in one prompt. When
+ * `waitOf` says they wait for the turn, each goes as its own message, in the order they were pressed. One that waits for
+ * the person's next message is never due. A host with no `waitsFor` marks those rows itself.
  */
-function dueSends(s: Session, now: number, applied: ReadonlySet<string>): string[][] {
+function dueSends(
+  s: Session,
+  now: number,
+  applied: ReadonlySet<string>,
+  waitOf: (held: Extract<Delivery, { state: 'held' }>) => 'turn' | 'message' | null,
+): string[][] {
+  const waitsFor = (a: LastAction, what: 'turn' | 'message') =>
+    a.delivery?.state === 'held' && waitOf(a.delivery) === what
   const held = Object.entries(s.lastActions).filter(
-    ([, a]) => a.delivery?.state === 'held' && (!a.commandId || applied.has(a.commandId)),
+    ([, a]) => isHeldSend(a) && !waitsFor(a, 'message') && (!a.commandId || applied.has(a.commandId)),
   )
   const isDue = (a: LastAction) => a.delivery?.state === 'held' && a.delivery.until <= now
   const answers = held.filter(([id, a]) => isJoinableAnswer(s, id, a)).sort(([, a], [, b]) => a.at - b.at)
   const joined = new Set(answers)
   const others = held.filter(row => !joined.has(row) && isDue(row[1])).map(([id]) => [id])
   const areAnswersDue = answers.length > 0 && answers.every(([, a]) => isDue(a))
+  const due = areAnswersDue ? [...others, answers.map(([id]) => id)] : others
+  if (!held.some(([, a]) => waitsFor(a, 'turn'))) return due
+  const pressedAt = (id: string) => s.lastActions[id]?.at ?? 0
 
-  return areAnswersDue ? [...others, answers.map(([id]) => id)] : others
+  return due
+    .flat()
+    .sort((a, b) => pressedAt(a) - pressedAt(b))
+    .map(id => [id])
 }
 
 /**
@@ -145,7 +154,12 @@ function tracked(release: (track: Track, delivering: () => void) => Promise<void
 async function dueNow<S extends Session>(host: WakeHost<S>, current?: S): Promise<string[][]> {
   const s = current ?? (await host.read())
   if (!Object.values(s.lastActions).some(last => last.delivery?.state === 'held')) return []
-  return dueSends(s, await host.now(), await appliedIn(host, s))
+
+  return dueSends(s, await host.now(), await appliedIn(host, s), ({ message, waitsForMessage }) => {
+    if (host.waitsFor) return host.waitsFor(s, message)
+
+    return waitsForMessage ? 'message' : null
+  })
 }
 
 /**
@@ -154,7 +168,7 @@ async function dueNow<S extends Session>(host: WakeHost<S>, current?: S): Promis
  */
 export async function releaseHeldSends<S extends Session>(host: WakeHost<S>, current: S): Promise<S> {
   const due = await dueNow(host, current)
-  if (!due.length) return current
+  if (!due.length) return withWaitsMarked(host, current)
   const pending: Promise<void>[] = []
   for (const rows of due) {
     const release = releaseRows(host, rows, false)
@@ -232,22 +246,22 @@ type DeferredSend = { deliveryId: string; text: string } & (
 )
 
 /**
- * Sends the held messages of `ids` that are due, or all of them when `isEarly`, as one message. `isBesideTyped` says
- * the message goes beside the one the person typed after it, whose note gives their order.
+ * Sends the held messages of `ids` that are due, or all of them when `isEarly`, as one message. `typedBefore` is
+ * null unless the message goes beside one the person typed after it, as `orderedMessage` says.
  */
 export function releaseRows<S extends Session>(
   host: WakeHost<S>,
   ids: string[],
   isEarly: boolean,
-  isBesideTyped = false,
+  typedBefore: number | null = null,
 ): Release {
-  return tracked((track, delivering) => releaseTracked(host, ids, { isEarly, isBesideTyped }, track, delivering))
+  return tracked((track, delivering) => releaseTracked(host, ids, { isEarly, typedBefore }, track, delivering))
 }
 
 async function releaseTracked<S extends Session>(
   host: WakeHost<S>,
   ids: string[],
-  { isEarly, isBesideTyped }: { isEarly: boolean; isBesideTyped: boolean },
+  { isEarly, typedBefore }: { isEarly: boolean; typedBefore: number | null },
   track: Track,
   delivering: () => void,
 ): Promise<void> {
@@ -270,7 +284,7 @@ async function releaseTracked<S extends Session>(
       const first = rows[0]
       if (!first) return s
       await host.prepare?.(s)
-      const text = isBesideTyped ? rows.map(row => row.held.message).join('\n') : orderedMessage(s, rows)
+      const text = orderedMessage(s, rows, typedBefore)
       const commandIds = rows.flatMap(row => (row.last.commandId ? [row.last.commandId] : []))
       const deliveryId = rows.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId
       const pressedRows = rows.map(row => ({ id: row.id, at: row.last.at }))
@@ -302,6 +316,7 @@ async function releaseTracked<S extends Session>(
             deliveryId,
             phase: 'attempting' as const,
             commandIds,
+            held: rows.map(({ id, held }) => ({ row: id, delivery: held })),
             ...attemptRunner(host.commands),
           },
         ],
@@ -330,6 +345,7 @@ async function wakeTracked<S extends Session>(
   current?: S,
 ): Promise<void> {
   const first = current ?? (await host.read())
+  if (host.isStopped?.(first)) return
   if (first.presence.isTurnRunning || !first.ledger.closed.some(c => isDoneNoticeDue(c, first.ledger.turn))) return
   const applied = await appliedIn(host, first)
   const check = async (s: S) =>
@@ -423,22 +439,5 @@ async function sendDeferred<S extends Session>(
       },
       (err: unknown): SendOutcome => ({ state: 'rejected', reason: reasonOf(err) }),
     )
-  await recordDelivery(host, deliveryId, outcome, after => {
-    if (outcome.state === 'accepted') return after
-    if (outcome.state === 'unconfirmed') {
-      const at = send.kind === 'held' ? send.rows[0]?.at : undefined
-      return { ...after, lastActions: withUnconfirmed(after.lastActions, text, at, deliveryId) }
-    }
-    const { reason } = outcome
-    if (send.kind === 'done') {
-      const woken = after.ledger.closed.filter(c => c.doneNotification?.id === deliveryId)
-      const lastActions = woken.reduce(
-        (actions, c) => withFailure(actions, [c.id], c.at, reason, deliveryId),
-        after.lastActions,
-      )
-      return { ...after, lastActions, ledger: reopenRefusedDone(after.ledger, deliveryId) }
-    }
-    const refused = send.rows.reduce((failed, row) => withRefusedSend(failed, row, reason, deliveryId), after)
-    return { ...refused, ledger: reopenRefusedAnswers(refused.ledger, deliveryId) }
-  })
+  await recordDelivery(host, deliveryId, outcome)
 }
