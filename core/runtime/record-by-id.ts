@@ -91,7 +91,7 @@ function askedElsewhereRefusal(ledger: Ledger, item: Item, updated: Item, below:
   return open ? `Not recorded: the open ${open.kind} ${open.id}, "${open.ask}", asks this.` : ''
 }
 
-/** What the answer to a record that opened a dismissed row again says: where it shows, what it changed, and its close id. */
+/** What the answer to a record that opened a closed row again says: where it shows, what it changed, and its close id. */
 function reopenedText(id: string, shownIn: string, changed: readonly string[]): string {
   const changes = changed.length > 0 ? `changed its ${fieldList(changed)}` : 'changed none of its fields'
 
@@ -121,7 +121,7 @@ function reopenDismissedFinding(
 }
 
 /** What a record by id reads besides its row: the call's own input and what the session knows, as `recordById` takes them. */
-type ByIdCall = {
+export type ByIdCall = {
   host: Host
   raw: Record<string, unknown>
   now: number
@@ -184,17 +184,17 @@ function recordItemById(ledger: Ledger, item: Item, call: ByIdCall): ToolAnswer 
 }
 
 /**
- * A record by id of a question or task the user dismissed and asked for back: it opens again with the fields the record
- * gives. It counts as recorded by the agent, so it does not expire, and its dialog, which has ended, no longer binds it.
+ * A record by id of a closed question or task, such as one the user dismissed and asked for back: it opens again with the
+ * fields the record gives. It counts as recorded by the agent, so it does not expire, and its dialog, which has ended, no longer binds it.
  * Refused when another open item or a session under this one asks it by now.
  */
-function reopenDismissedItem(ledger: Ledger, dismissed: Closed, call: ByIdCall): ToolAnswer {
-  const { id, kind, ask, at } = dismissed
-  const { dialog: _dialog, ...kept } = dismissed.item ?? {
+export function reopenClosedItem(ledger: Ledger, closedItem: Closed, call: ByIdCall): ToolAnswer {
+  const { id, kind, ask, at } = closedItem
+  const { dialog: _dialog, ...kept } = closedItem.item ?? {
     id,
     kind,
     ask,
-    label: dismissed.label ?? null,
+    label: closedItem.label ?? null,
     options: [],
     rec: null,
     helps: [],
@@ -202,7 +202,7 @@ function reopenDismissedItem(ledger: Ledger, dismissed: Closed, call: ByIdCall):
     at,
   }
   const item: Item = { ...kept, from: 'record' }
-  const closed = ledger.closed.map(c => (c === dismissed ? { ...c, item } : c))
+  const closed = ledger.closed.map(c => (c === closedItem ? { ...c, item } : c))
   const reopened = reopenItem({ ...ledger, closed }, id)
   const r = itemRecord(reopened, item, call)
   const refusal = 'refusal' in r ? r.refusal : askedElsewhereRefusal(reopened, item, r.value, call.below)
@@ -263,7 +263,7 @@ export function recordById(
 
     return 'title' in closed
       ? reopenDismissedFinding(host, ledger, closed, raw)
-      : reopenDismissedItem(ledger, closed, call)
+      : reopenClosedItem(ledger, closed, call)
   }
 
   return unchanged(

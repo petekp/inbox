@@ -71,6 +71,8 @@ function explainButtons(
 export const ownRowOf = (view: SessionView | null | undefined, id: string): RowView | null =>
   (view ? allRows(view) : []).find(row => row.id === id && row.state.is === 'open') ?? null
 
+const isPreviews = (b: ScopedPlanButton): boolean => b.is === 'press' && b.press.action === 'previews'
+
 /** The steps of `own` with their letters, which count on from `lettersUsed`, as `rowKeyPlan` counts them. */
 function stepButtons(own: RowView | null, lettersUsed: number): ScopedPlanButton[] {
   let letters = lettersUsed
@@ -95,7 +97,7 @@ function stepButtons(own: RowView | null, lettersUsed: number): ScopedPlanButton
  * `ownRowOf`, whose steps go where that page has them: before a task's answers and after a question's. A summary says
  * only what a step is called, so a row with no `own` has none. A button with `isResult` is one of the steps and results
  * the row's connector leads to, as `results` of `rowKeyPlan` are. A look that draws the page of a question's points
- * passes `hasPointsPage`.
+ * passes `hasPointsPage`, and has no Open previews on such a question, since that page shows them.
  */
 export function scopedAskButtons(
   row: ScopedAskRow,
@@ -115,7 +117,9 @@ export function scopedAskButtons(
   const options = scopedAskOptions(row)
   const shown = shownOptions(options, isAllShown)
   const isTask = ask.kind === 'task'
-  const steps = stepButtons(own, isTask ? 0 : shown.length)
+  const canAnswerPoints = hasPointsPage && own?.item?.points !== undefined
+  const ownSteps = stepButtons(own, isTask ? 0 : shown.length)
+  const steps = canAnswerPoints ? ownSteps.filter(b => !isPreviews(b)) : ownSteps
   const lettersBeforeAnswers = isTask ? steps.length : 0
   const answers: ScopedPlanButton[] = shown.map((option, i) => {
     const isRecommended = option === ask.rec
@@ -139,10 +143,9 @@ export function scopedAskButtons(
       hotkey: ACTION_KEYS.done ?? null,
     })
   const hasDirectAnswer = answers.length > 0
-  const answerPoints: ScopedPlanButton[] =
-    hasPointsPage && own?.item?.points
-      ? [{ is: 'answer-points', ...ANSWER_POINTS, emphasis: hasDirectAnswer ? 'normal' : 'primary' }]
-      : []
+  const answerPoints: ScopedPlanButton[] = canAnswerPoints
+    ? [{ is: 'answer-points', ...ANSWER_POINTS, emphasis: hasDirectAnswer ? 'normal' : 'primary' }]
+    : []
   const allOptions: ScopedPlanButton[] =
     shown.length < options.length
       ? [{ is: 'all-options', label: ROW_COPY.allOptions(options.length), emphasis: 'quiet', hotkey: null }]

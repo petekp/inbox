@@ -4,6 +4,8 @@ import { test } from './test-with-timeout'
 import { emptySession } from '../core/view/session-files'
 import { reopenedOnRefusal } from '../core/runtime/remote-command-state'
 import { appliedCatchUp, forkedFrom } from '../core/runtime/session-status'
+import { startContext } from '../core/runtime/session-turns'
+import { CLAUDE_CODE } from '../core/domain/model-text'
 import { withArrival, withFailure, withUnconfirmed } from '../core/view/press-reducer'
 import type { UiState } from '../core/view/ui-controller-types'
 import type { Session } from '../types'
@@ -177,6 +179,17 @@ test('a comment whose message is lost after a later Send went out is offered aga
       expect(messageOf(again.held)).toContain('Comment on 1 Rule 1: Shorter')
     }
   expect(marksIn(arrivedIn(endedUnconfirmed(laterSent)))).toEqual(['comment sent', 'ok sent', '-', '-'])
+})
+
+test('the agent reads an answer under way as on its way, one that got lost as not answered, and one that arrived in full', () => {
+  const { held, queued } = shorterSent()
+  const read = (s: Session) => startContext(CLAUDE_CODE, s, 'compact')
+  for (const s of [held, queued]) {
+    expect(read(s)).toContain('1 Rule 1 (their answer is on its way to you) / 2 Rule 2 (not answered)')
+    expect(read(s)).not.toContain('Shorter')
+  }
+  expect(read(deliveredAs(held, 'unconfirmed'))).toContain('1 Rule 1 (not answered)')
+  expect(read(arrivedIn(queued))).toContain('1 Rule 1 (comment: Shorter)')
 })
 
 test('a comment sent just before a typed reply is kept when its message is lost, also once the question has no points', () => {

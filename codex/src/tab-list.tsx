@@ -141,6 +141,7 @@ const panelLinesOf = (row: Row): string =>
       row.view.commandLine,
       row.view.holdsUpLine,
       row.view.contextLine,
+      row.view.pointLines,
     ],
     row.holdsUp,
     [row.options, row.keys, row.more].map(keys => keys.map(k => k.label)),

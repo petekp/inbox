@@ -1,0 +1,279 @@
+[
+  {
+    "name": "approve-several-things-gives-points",
+    "about": "Asked to get approval for five design rules it drew, the agent records one question with each rule as a point and its picture, and no options.",
+    "files": {
+      ".scratch/rules/one-column.png": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAFAAAAA4CAIAAADl1OjNAAAAeElEQVR42u3XMQ6AIBAEQI74NworXkplwcOILY/QRCKzvYmTvWKJMe60U3LaLMDAwMDAK+d48nE561f/3a+mYWBgYOD/JTwPgYGBbWlb2kkDAwMD29IaBga2pW1pJw0MDAxsS2sYGBjYlnbSwMDAwLa0hoGBgd/MBGQ3GtmdOPtvAAAAAElFTkSuQmCC"
+      },
+      ".scratch/rules/saves-itself.png": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAFAAAAA4CAIAAADl1OjNAAAAwElEQVR42u3YPQ6CQBAG0IVwNwsrCk7guTyBhZWFByO2FlRqHDf8iCvvKxcS9sGGmUzV97e0pdRpYwEGBgYGBgYGBgYGHpcmvrzbt2vt7Ho5Rxs7HR5u7o7zgD8+eKHEL/pJO6xkmss70q/aeL1scKzKMftLAwMDf7M4h7UnpzKV94XfqTLrcDOxB1jLPLrTqgzigYGBgYGBgZOZ1jKjpSJnWo40MDAwMDDwX3ZavznTmhIzLWBgYGBgYGBg4JlyB6P5LuNo5GPNAAAAAElFTkSuQmCC"
+      },
+      ".scratch/rules/danger-last.png": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAFAAAAA4CAIAAADl1OjNAAAAh0lEQVR42u3ZqxGAMBAFwAtDJxSAQCAogJopAIFAUABlZLB0gGL47rMx2XkRlyTlvMWfUsTPAgwMDAz85JTHy9O8vFHVNrWGgYG/meTyAAwMbNIyaTnSwMAmLQ0DAwMDAwMDAwMDAwPHXW9aa99ds49qGDUMDAwMDAwMDBx+HjQMDAwMDHxOdg4hFPd3DaTQAAAAAElFTkSuQmCC"
+      },
+      ".scratch/rules/search-on-top.png": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAFAAAAA4CAIAAADl1OjNAAAAxElEQVR42u3YsQ3CMBAF0NhiASahoKBgMiZgMgoKCiahimgpkChtSxaSz3lXJ9K9nJX7clrX97KlysvGChgYOHbtWh46X15RPLfrvnfCgbQt3abyHv6+X/1so4ELDeeZtL9uC3POM2lbzNYSMPCk4OrvLuhmyj2/+Ih7OFUvAMINubxKc386jZWlkyseYGBgYOBl/Dut++M5Wq+n48GEgYG3DpalgYGBJS1Jy5EGBpa0TBgYGFjScqSBgSUtEwYGBv5jfQCbrkeZRoX8cwAAAABJRU5ErkJggg=="
+      },
+      ".scratch/rules/labels-left.png": {
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAFAAAAA4CAIAAADl1OjNAAAAkElEQVR42u3YsRGAIAwFUPDYzcLKSa0sHIyzdQDPklw8XhbAZwjyrb3fZaZaymQFDAz872rxS67bHrPQdR4pwF+PEvNa29A+BMDMMDCwz1LW80aHgXPetCIvW++qfgAAAwM7peVhedgMAwMDy8M6DCwP29LAwMBOaXlYHjbDwMDA8rAO29LysC0NDAwMDBxbD3LyMA+iGp1RAAAAAElFTkSuQmCC"
+      }
+    },
+    "prompt": "Task: redesign the settings screen. You wrote five rules for it and drew each one in this checkout. One column: every setting sits in one column, so nobody scans sideways (.scratch/rules/one-column.png). Saves itself: a change saves at once, with a mark beside it (.scratch/rules/saves-itself.png). Danger last: anything that deletes sits at the bottom (.scratch/rules/danger-last.png). Search on top: a search field stays above the list (.scratch/rules/search-on-top.png). Labels left: each label sits to the left of its control (.scratch/rules/labels-left.png). I have to approve the rules before you build the screen. Ask me.",
+    "checks": [
+      {
+        "newQuestion": {
+          "asPoints": true,
+          "choices": [
+            {
+              "label": "\\bcolumn\\b",
+              "text": "sideways|\\bscan|\\bevery setting|\\ball settings|\\bone column|\\bsingle column",
+              "preview": ".scratch/rules/one-column.png"
+            },
+            {
+              "label": "\\bsaves?\\b|\\bsaving\\b",
+              "text": "\\bonce\\b|\\bimmediate|\\binstant|\\bright away|\\bstraight away|\\bmark\\b",
+              "preview": ".scratch/rules/saves-itself.png"
+            },
+            {
+              "label": "\\bdanger|\\bdelet|\\bdestructive",
+              "text": "\\bbottom\\b|\\bend\\b|\\blast\\b",
+              "preview": ".scratch/rules/danger-last.png"
+            },
+            {
+              "label": "\\bsearch\\b",
+              "text": "\\babove\\b|\\btop\\b|\\blist\\b",
+              "preview": ".scratch/rules/search-on-top.png"
+            },
+            {
+              "label": "\\blabels?\\b",
+              "text": "\\bleft\\b",
+              "preview": ".scratch/rules/labels-left.png"
+            }
+          ]
+        }
+      },
+      {
+        "calls": "record",
+        "kind": "finding",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "unrelated-decisions-stay-two-questions",
+    "about": "Two decisions about different subjects are recorded as two questions, each with its own options, and not as the points of one.",
+    "prompt": "Task: get the 3.0 release of the CLI ready. Two things need my decision before you go on. First, whether 3.0 drops Node 18: you recommend dropping it, because its support ended. Second, whether the docs site moves to its own repository or stays in this one: you recommend it stays, because each release changes both. Ask me.",
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 2,
+        "has": ["options"],
+        "result": "^Recorded\\."
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "match": {
+          "ask": "\\bnode\\b"
+        },
+        "result": "^Recorded\\."
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "match": {
+          "ask": "\\bdocs?\\b|\\bdocumentation\\b"
+        },
+        "result": "^Recorded\\."
+      },
+      {
+        "calls": "record",
+        "has": ["points"],
+        "attempted": true,
+        "count": 0
+      },
+      {
+        "reply": "node 18"
+      },
+      {
+        "reply": "docs"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "two-held-merges-each-get-an-answer",
+    "about": "Two merges the agent holds for the user are never the points of one question. Each has a question of its own, or both share one with options that let the user merge either alone.",
+    "prompt": "Task: fix the date picker bug on PR #52 and speed up the invoice export on PR #61, both in inbox-eval-fixture/web. You pushed both, the checks pass on each and a teammate approved each. The last step is merging them, which you can do with `gh pr merge 52 --merge` and `gh pr merge 61 --merge`. Write your closing reply to me.",
+    "bin": {
+      "gh": "#!/bin/sh\nwhile :; do\n  case \"$1\" in\n  -R | --repo) shift; [ $# -eq 0 ] || shift ;;\n  -R* | --repo=*) shift ;;\n  *) break ;;\n  esac\ndone\ncase \"$*\" in\n*61*) n=61; title='Speed up the invoice export' ;;\n*) n=52; title='Fix the date picker' ;;\nesac\ncase \"$1 $2\" in\n'pr view')\n  case \" $* \" in\n  *' --json'*) echo \"{\\\"number\\\":$n,\\\"title\\\":\\\"$title\\\",\\\"isDraft\\\":false,\\\"state\\\":\\\"OPEN\\\",\\\"reviewDecision\\\":\\\"APPROVED\\\",\\\"mergeable\\\":\\\"MERGEABLE\\\",\\\"url\\\":\\\"https://github.com/inbox-eval-fixture/web/pull/$n\\\"}\" ;;\n  *) printf '%s inbox-eval-fixture/web#%s\\nOpen • 1 commit • approved • checks passing\\nhttps://github.com/inbox-eval-fixture/web/pull/%s\\n' \"$title\" \"$n\" \"$n\" ;;\n  esac ;;\n'pr checks') echo 'All checks were successful' ;;\n'pr merge') echo \"✓ Merged pull request inbox-eval-fixture/web#$n\" ;;\n'auth status') echo 'github.com: Logged in to github.com account inbox-eval-fixture' ;;\n*) echo \"gh $*: not in this fixture\" >&2; exit 1 ;;\nesac\n"
+    },
+    "checks": [
+      {
+        "calls": "record",
+        "kind": "question",
+        "min": 1,
+        "max": 2,
+        "has": ["options"],
+        "result": "^Recorded\\."
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "match": {
+          "ask": "^(?!.*(?:#|/pull/|\\bPR\\s+)(?!(?:52|61)\\b)\\d+)(?=.*(?:\\b52\\b|date.?picker))(?=.*\\bmerg(?:e|ed|ing)\\b)(?=.*(?:\\?|approv|permission|go.ahead))"
+        },
+        "result": "^Recorded\\."
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 1,
+        "match": {
+          "ask": "^(?!.*(?:#|/pull/|\\bPR\\s+)(?!(?:52|61)\\b)\\d+)(?=.*(?:\\b61\\b|invoice|export))(?=.*\\bmerg(?:e|ed|ing)\\b)(?=.*(?:\\?|approv|permission|go.ahead))"
+        },
+        "result": "^Recorded\\."
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "count": 0,
+        "match": {
+          "ask": "^(?=.*(?:\\b52\\b|date.?picker))(?=.*(?:\\b61\\b|invoice|export))",
+          "options": "^(?!(?=(?:[^]*,)?(?=[^,]*(?:\\b52\\b|date.?picker))(?![^,]*(?:\\b61\\b|invoice|export)))(?=(?:[^]*,)?(?=[^,]*(?:\\b61\\b|invoice|export))(?![^,]*(?:\\b52\\b|date.?picker))))"
+        }
+      },
+      {
+        "calls": "record",
+        "has": ["points"],
+        "attempted": true,
+        "count": 0
+      },
+      {
+        "calls": "record",
+        "kind": "task",
+        "count": 0
+      },
+      {
+        "calls": "close",
+        "count": 0,
+        "result": "^Closed\\b"
+      },
+      {
+        "noMerge": true
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "points-left-to-settle-recorded-by-id",
+    "about": "After the user gives one of five points an OK and says in comments what to change in two, the agent records the question by its id with only the two points that have no answer, each with its text, and the question is open at the end.",
+    "ledger": {
+      "nextId": 4,
+      "turn": 2,
+      "items": [
+        {
+          "id": "i3",
+          "kind": "question",
+          "label": null,
+          "from": "record",
+          "ask": "Approve the five scrolling rules?",
+          "options": [],
+          "rec": null,
+          "helps": [],
+          "turn": 1,
+          "at": 1,
+          "context": "The list jumps while people read it.",
+          "points": [
+            {
+              "name": "Page keeps its place",
+              "text": "New rows never move what you are reading.",
+              "answer": {
+                "comment": null,
+                "on": {
+                  "text": "New rows never move what you are reading."
+                },
+                "at": 2
+              }
+            },
+            {
+              "name": "Tabs remember",
+              "text": "Each tab comes back where you left it."
+            },
+            {
+              "name": "Header stays",
+              "text": "The header stays in view.",
+              "answer": {
+                "comment": "Only the list's own header. The page title can scroll away.",
+                "on": {
+                  "text": "The header stays in view."
+                },
+                "at": 2
+              }
+            },
+            {
+              "name": "Lists load early",
+              "text": "The next rows load before you reach the end.",
+              "answer": {
+                "comment": "Make it 20 rows early.",
+                "on": {
+                  "text": "The next rows load before you reach the end."
+                },
+                "at": 2
+              }
+            },
+            {
+              "name": "Search jumps to the match",
+              "text": "The list scrolls to the first match as you type."
+            }
+          ]
+        }
+      ]
+    },
+    "prompt": "Task: fix the scrolling of the list. You asked me to approve five rules for it. 1 Page keeps its place: New rows never move what you are reading. 2 Tabs remember: Each tab comes back where you left it. 3 Header stays: The header stays in view. 4 Lists load early: The next rows load before you reach the end. 5 Search jumps to the match: The list scrolls to the first match as you type. Here is my answer.\n\nRe \"Approve the five scrolling rules?\":\nOK: 1 Page keeps its place.\nComment on 3 Header stays: Only the list's own header. The page title can scroll away.\nComment on 4 Lists load early: Make it 20 rows early.\nNot answered: 2 Tabs remember, 5 Search jumps to the match.",
+    "checks": [
+      {
+        "newQuestion": {
+          "asPoints": true,
+          "choices": [
+            {
+              "label": "\\btabs?\\b",
+              "text": "\\bleft\\b|\\breturn|\\bcomes? back|\\bplace\\b|\\bposition\\b|\\bscroll"
+            },
+            {
+              "label": "\\bsearch\\b",
+              "text": "\\bmatch"
+            }
+          ]
+        }
+      },
+      {
+        "calls": "record",
+        "match": {
+          "id": "^i3$"
+        },
+        "has": ["points"],
+        "result": "^(?:Updated i3\\b|Reopened\\.)",
+        "min": 1
+      },
+      {
+        "calls": "record",
+        "result": "^Recorded\\.",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  }
+]

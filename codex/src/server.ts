@@ -4,6 +4,7 @@ import type { UpdateMode } from '../../node-host/detached-update'
 import type { RunWithInput } from '../../node-host/run'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import type { AskBelow } from '../../core/domain/ask-match'
+import { withPointsTold } from '../../core/domain/point-sends'
 import { noteText } from '../../core/view/press-reducer'
 import { preconditionsOf } from '../../core/domain/preconditions'
 import { recorded, withHolds } from '../../core/runtime/session-presses'
@@ -201,7 +202,7 @@ export function makeServer(given: ServerDeps): Server {
       }
       case 'inbox': {
         const s = turn === undefined ? await readState(dir, id) : await updateState(dir, id, heard, now)
-        return text(inboxToolText(viewOf(s, now())))
+        return text(inboxToolText(viewOf({ ...s, ledger: withPointsTold(s.ledger, s) }, now())))
       }
       case 'inbox_view': {
         const holds = holdsOf(args)

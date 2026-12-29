@@ -8,6 +8,7 @@ import type { Ledger } from '../types'
 import { inputs, NOW, type Case } from './model-case'
 import { askReviewProblems } from './check-ask-review'
 import { awayProblems } from './check-away'
+import { pointsCaseProblems } from './check-points-cases'
 import { withPrompt } from './agent-press'
 import type { CaseFile } from './agent-press'
 import { readCases } from './harness'
@@ -27,6 +28,7 @@ import { REPLAYS } from './status-replays'
  * - Every check uses only known keys and valid regular expressions (including nested `newQuestion` fields).
  * - Every agent Compare case gives the Compare press and checks that no close of the agent's takes effect.
  * - Every Ask again case passes a right run and fails each wrong one in `check-ask-review.ts`.
+ * - Every case about points passes three fair runs and fails three wrong ones in `check-points-cases.ts`.
  * - Every away case makes one call, passes a good answer and fails each wrong one in `check-away.ts`.
  * - Every Status replay's `serves` and `servesAlso` links name `'none'`, `'some'`, or a milestone id of the active goal.
  * - Judge calibration pages in `evals/judge-pages/` load as `pageSetProblems` asks.
@@ -89,8 +91,8 @@ const AGENT_CHECK_KEYS = new Set([
   'agents',
 ])
 
-const NEW_QUESTION_KEYS = new Set(['ask', 'choices', 'recommend', 'design'])
-const CHOICE_KEYS = new Set(['label', 'preview'])
+const NEW_QUESTION_KEYS = new Set(['ask', 'choices', 'recommend', 'design', 'asPoints'])
+const CHOICE_KEYS = new Set(['label', 'text', 'preview'])
 
 function checkRegex(where: string, value: unknown) {
   if (typeof value !== 'string') return
@@ -186,6 +188,7 @@ function checkAgentChecks(where: string, checks: Record<string, unknown>[]) {
           if (typeof ch.label !== 'string' || ch.label.length === 0)
             problems.push(`${where} check[${i}].newQuestion.choices[${ci}]: label must be a non-empty string`)
           else checkRegex(`${where} check[${i}].newQuestion.choices[${ci}].label`, ch.label)
+          checkRegex(`${where} check[${i}].newQuestion.choices[${ci}].text`, ch.text)
         }
       }
     }
@@ -360,7 +363,7 @@ function agentCase(file: Record<string, any>): ReturnType<typeof withPrompt> | n
 const rawAgentCases = read('agent-cases')
 checkDuplicates('agent-cases', rawAgentCases)
 const agentCases = rawAgentCases.flatMap(f => agentCase(f) ?? [])
-problems.push(...askReviewProblems(agentCases))
+problems.push(...askReviewProblems(agentCases), ...pointsCaseProblems(agentCases, modelCases))
 for (const c of agentCases) {
   checkLedger(`agent-cases ${c.name}`, c.ledger)
   checkLedger(`agent-cases ${c.name} toolLedger`, c.toolLedger)

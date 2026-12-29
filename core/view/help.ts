@@ -218,6 +218,7 @@ export function helpKeys(look: Look): HelpKey[] {
       return [
         { keys: `tab ${tabKeys}`, does: 'Switch tabs' },
         { keys: '↑ ↓ j k', does: 'Move between rows, or scroll a page' },
+        { keys: '↑ ↓', does: 'Scroll a row taller than the panel, before moving on' },
         { keys: '← →', does: 'Pick a button' },
         { keys: '↵', does: 'Press the picked button' },
         { keys: 't', does: 'Reply to the selected row' },

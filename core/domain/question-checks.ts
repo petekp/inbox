@@ -1,6 +1,6 @@
 // What a recorded question carries besides its ask and options, and what a recorded question or task lacks.
 
-import type { Help, Item } from '../../types'
+import type { Help, Item, Point } from '../../types'
 import { words } from './ask-words'
 import { descriptionsFor } from './dialogs'
 import { hasPreviews, isPreviewStep, previewsOf } from './option-previews'
@@ -196,6 +196,7 @@ function recText(item: Item, canSend: (field: string) => boolean): string {
 }
 
 function previewsText(item: Item, canSend: (field: string) => boolean): string {
+  if (item.points) return pointPicturesText(item, item.points, canSend)
   const isUnpreviewedDesignChoice = item.isDesignChoice === true && item.options.length >= 2 && !hasPreviews(item)
 
   return isUnpreviewedDesignChoice && canSend('previews')
@@ -203,9 +204,17 @@ function previewsText(item: Item, canSend: (field: string) => boolean): string {
     : ''
 }
 
+function pointPicturesText({ helps }: Item, points: readonly Point[], canSend: (field: string) => boolean): string {
+  const isAnyShown = helps.length > 0 || points.some(p => p.preview !== undefined || p.noPicture !== undefined)
+
+  return !isAnyShown && canSend('previews')
+    ? ' Its points have no pictures: when you made an image, page or file that shows one, record it again with previews.'
+    : ''
+}
+
 function approvalText(item: Item, canSend: (field: string) => boolean): string {
-  const isAnyPreviewed =
-    Object.keys(item.optionPreviews ?? {}).length > 0 || item.points?.some(p => p.preview !== undefined) === true
+  if (item.points) return ''
+  const isAnyPreviewed = Object.keys(item.optionPreviews ?? {}).length > 0
 
   return isApproval(item) && item.helps.length === 0 && !isAnyPreviewed && canSend('steps')
     ? " The user can't approve what they can't see: when there is something to look at, record it again with a screenshot, page or file in steps."

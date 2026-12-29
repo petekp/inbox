@@ -100,8 +100,8 @@ function choiceProblems(input: Readonly<Record<string, unknown>>): string[] {
 
 /**
  * The points a question has after a record of it: the ones `input` gives, else its own. A point keeps the answer sent
- * on the point of the same name, and its preview unless the record gives previews, one for each point in order. The
- * previews of a record that gives options are for those. `pictures` are the copies the host made of its pictures.
+ * on the point of the same name, its text when the record gives the name alone, and its preview unless the record gives
+ * previews, one for each point in order. The previews of a record that gives options are for those. `pictures` are the copies the host made of its pictures.
  */
 export function recordedPoints(
   input: Readonly<Record<string, unknown>>,
@@ -119,10 +119,11 @@ export function recordedPoints(
     const shown: Omit<Point, 'name' | 'text' | 'answer'> =
       previews === null ? (old ?? {}) : copiedPreview(previews[name], pictures)
     const { preview, noPicture, beforePreview, opens } = shown
+    const isNameOnly = text === '' && old !== undefined
 
     return {
       name,
-      text,
+      text: isNameOnly ? old.text : text,
       ...(preview ? { preview } : {}),
       ...(noPicture ? { noPicture } : {}),
       ...(beforePreview ? { beforePreview } : {}),

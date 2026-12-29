@@ -1,6 +1,6 @@
-// The previews of a question's options, from the record tool's `previews`, and the page that shows them side by side.
+// The previews of a question's options or points, from the record tool's `previews`, and the page that shows them side by side.
 
-import type { Help, Item } from '../../types'
+import type { Help, Item, Point } from '../../types'
 import type { Effect } from '../view/press-reducer'
 import { pathCopy } from './other-machine'
 import type { OtherMachine } from './other-machine'
@@ -55,10 +55,29 @@ export function isPreviewStep(help: Help, previews: Readonly<Record<string, stri
   return target !== null && targets.includes(target)
 }
 
-/** Whether any of the item's options has a preview. */
-export function hasPreviews(item: Pick<Item, 'options' | 'optionPreviews'>): boolean {
-  return item.options.some(o => item.optionPreviews?.[o] !== undefined)
-}
+type Previewed = Pick<Item, 'options' | 'optionDescriptions' | 'optionPreviews' | 'points'>
+type PreviewChoice = { name: string; summary: string; preview: string }
+
+/** Each of a question's points that has a preview, under the number its line on the row has. */
+const pointChoices = (points: readonly Point[]): PreviewChoice[] =>
+  points.flatMap((p, i) => (p.preview ? [{ name: `${i + 1}. ${p.name}`, summary: p.text, preview: p.preview }] : []))
+
+/** What the previews page shows: the question's points that have a preview, or all its options. */
+const previewChoices = (item: Previewed): PreviewChoice[] =>
+  item.points
+    ? pointChoices(item.points)
+    : item.options.map(name => ({
+        name,
+        summary: item.optionDescriptions?.[name] ?? '',
+        preview: item.optionPreviews?.[name] ?? '',
+      }))
+
+/** The files and links the item's options or points have as previews. */
+export const previewTargets = (item: Previewed): string[] =>
+  previewChoices(item).flatMap(c => (c.preview ? [c.preview] : []))
+
+/** Whether any of the item's options or points has a preview. */
+export const hasPreviews = (item: Previewed): boolean => previewTargets(item).length > 0
 
 /**
  * What Open previews opens: the item's page, which its host wrote. None when the host wrote no page. A look on another
@@ -77,19 +96,15 @@ export function previewEffects(item: Pick<Item, 'previewPage'>, there: OtherMach
  * the row's order, with the recommended option first. Each note is its choice's summary.
  */
 function previewPageData(item: Item) {
-  const isRec = (o: string) => o === item.rec
-  const options = [...item.options.filter(isRec), ...item.options.filter(o => !isRec(o))]
+  const isRec = (c: PreviewChoice) => c.name === item.rec
+  const choices = previewChoices(item)
 
   return {
     question: item.ask,
     context: item.context ?? '',
     pick: item.rec ?? '',
     reason: item.recReason ?? '',
-    choices: options.map(name => ({
-      name,
-      summary: item.optionDescriptions?.[name] ?? '',
-      preview: item.optionPreviews?.[name] ?? '',
-    })),
+    choices: [...choices.filter(isRec), ...choices.filter(c => !isRec(c))],
   }
 }
 

@@ -1,4 +1,4 @@
-import { CLOSE_LIMITS, MILESTONES_LIMITS, RECORD_LIMITS } from './field-limits'
+import { CLOSE_LIMITS, MAX_POINTS, MILESTONES_LIMITS, MIN_POINTS, POINT_LIMITS, RECORD_LIMITS } from './field-limits'
 import { MAX_ORDERED_PRS } from './pr-fetch'
 import { AGENT_STATUSES } from './status-agent-goal'
 import { AGENT_MILESTONES_MAX, MILESTONES_MIN } from './status-limits'
@@ -26,7 +26,7 @@ export const RECORD_SCHEMA = {
     id: {
       type: 'string',
       description:
-        'To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them. A new rec drops the old why, so give why with it. Give kind to turn a question into a task or back.',
+        'To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options or points only to replace all of them. A new rec drops the old why, so give why with it. Give kind to turn a question into a task or back.',
     },
     kind: {
       type: 'string',
@@ -48,7 +48,12 @@ export const RECORD_SCHEMA = {
       type: 'array',
       items: { type: 'string' },
       description:
-        'For a question: the likely answers, which the user can pick in one press, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in.',
+        'For a question: the likely answers, which the user can pick in one press, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8, unless you give points. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in.',
+    },
+    points: {
+      type: 'array',
+      items: { type: 'string' },
+      description: `For a question: ${MIN_POINTS} to ${MAX_POINTS} things the user judges one by one, one text for each, in place of options, option_notes and rec. The first line is its name, at most ${POINT_LIMITS.name} characters. The lines after it say what the user would agree to, in at most ${POINT_LIMITS.text} characters of plain text. The user answers each with OK or a comment, or leaves it for later. A comment you can act on settles its point. While any is unsettled, do not close the question: record it by its id with only those points and their text. When one is left, give options for it instead.`,
     },
     option_notes: {
       type: 'array',
@@ -60,7 +65,7 @@ export const RECORD_SCHEMA = {
       type: 'array',
       items: { type: 'string' },
       description:
-        'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side.',
+        'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side. With points, give one for each point, in their order.',
     },
     rec: {
       type: 'string',

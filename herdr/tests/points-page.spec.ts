@@ -132,6 +132,15 @@ test('the row opens a window on the first point, and Escape closes it and leaves
   expect(sentAnswers()).toEqual([])
 })
 
+test('the row has no Open previews, since the page shows each point’s picture', async () => {
+  const panel = await openedOn(HERE, openPanel)
+  await saveSession(panel, withQuestion(ROW, { previewPage: '/state/previews.html' }))
+  buttonOf(panel, pageRow(ROW), 'Answer each point')
+  const labels = allOf(found(panel.paint(), pageRow(ROW))).map(n => n.label)
+  expect(labels).toContain('Answer each point')
+  expect(labels).not.toContain('Open previews')
+})
+
 test('OK and a finished comment go to the next point without an answer, and the last answer stays', async () => {
   const { panel, page } = await openedPage()
   page.press('o')

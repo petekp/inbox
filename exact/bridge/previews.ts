@@ -28,7 +28,7 @@ export type PreviewSource = {
   projectFolder: string | null
   /** The session's name, which the page's header shows. */
   session: string
-  /** The preview files a question recorded for its options, when the file is the page Inbox wrote to show them. */
+  /** The preview files a question recorded for its options or points, when the file is the page Inbox wrote to show them. */
   optionPreviews: readonly string[] | null
 }
 

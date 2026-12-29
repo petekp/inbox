@@ -12,6 +12,7 @@ declare module 'claude-code' {
       ask?: string
       context?: string
       options?: string[]
+      points?: string[]
       option_notes?: string[]
       previews?: string[]
       rec?: string

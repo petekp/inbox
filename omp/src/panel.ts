@@ -23,7 +23,7 @@ import { AGENT, STOP_ID, linesOf } from './panel-lines'
 import { herdrAskBanner } from '../../core/remote/herdr-ask'
 import type { HerdrAsk } from '../../core/remote/herdr-ask'
 import { pageStep } from './panel-page'
-import { footer, pageWindow, pageWindowLines, scrolled, tabBar } from './panel-tabs'
+import { footer, pageWindow, pageWindowLines, rowRest, scrolled, tabBar } from './panel-tabs'
 import { fit, indented, spread } from './panel-text'
 
 /** Runs Resume through the session's host. The panel runs it, so the controller never sees it. */
@@ -117,6 +117,11 @@ type PanelLocal = {
   pageTop: number
   /** The Status row the next draw scrolls into view, after j or k selects it. `true` is the selected row, as when the page shows. */
   pageReveal: string | true | null
+  /**
+   * The selected row as the last draw showed it: how many lines above its resting place it is scrolled, and how many
+   * show its first line. `above` is 0 for a row that fits. Another row starts at rest.
+   */
+  rowScroll: { rowId: string | null; up: number; above: number }
 }
 
 /** The shared controller's state, from `reduceUi`, and what only the panel keeps. */
@@ -130,6 +135,7 @@ export const NO_LOCAL: PanelLocal = {
   lostField: null,
   pageTop: 0,
   pageReveal: null,
+  rowScroll: { rowId: null, up: 0, above: 0 },
 }
 
 /** A panel open since 0, as tests draw it. A live panel starts from its session's saved state. */
@@ -145,6 +151,7 @@ export function sharedOf(ui: PanelUi): UiState {
     lostField: _l,
     pageTop: _t,
     pageReveal: _p,
+    rowScroll: _s,
     ...rest
   } = ui
 
@@ -164,7 +171,7 @@ export function render(
 }
 
 /**
- * The panel's lines, and the Status page's scroll clamped to what the panel can show. With `minHeight`, blank lines
+ * The panel's lines, and the scroll of the Status page and of the selected row clamped to what the panel can show. With `minHeight`, blank lines
  * above the footer make the panel at least that tall.
  */
 export function drawPanel(
@@ -175,7 +182,7 @@ export function drawPanel(
   style: Style,
   height?: number,
   minHeight = 0,
-): { lines: string[]; pageTop: number; isRevealed: boolean; shownSubjects: string[] } {
+): Pick<PanelUi, 'pageTop' | 'rowScroll'> & { lines: string[]; isRevealed: boolean; shownSubjects: string[] } {
   screen = withUnshownChanges(screen, ui)
   const d: Draw = {
     screen,
@@ -277,9 +284,16 @@ export function drawPanel(
   const roomBeside = (foot: string[]) =>
     height === undefined ? Infinity : Math.max(6, height - head.length - foot.length)
   const isPage = ui.isHelpShown || !isRowTab(ui.tab)
-  const isPageTaller = isPage && body.length > roomBeside(footer(d, false))
-  const foot = footer(d, isPageTaller)
+  const plainRoom = roomBeside(footer(d, false))
+  const isScrolling = isPage ? body.length > plainRoom : rowRest(body.length, selectedAt, plainRoom).above > 0
+  const foot = footer(d, isScrolling)
   const room = roomBeside(foot)
+  const rest = rowRest(body.length, selectedAt, room)
+  const selectedId = selected?.id ?? null
+  const scrolledUp = ui.rowScroll.rowId === selectedId ? ui.rowScroll.up : 0
+  const rowScroll = isPage
+    ? ui.rowScroll
+    : { rowId: selectedId, up: Math.min(scrolledUp, rest.above), above: rest.above }
   const blanks = (shown: string[]) =>
     Array<string>(Math.max(0, minHeight - head.length - shown.length - foot.length)).fill('')
   const isOverflowing = body.length > room
@@ -292,7 +306,7 @@ export function drawPanel(
     ? body
     : isPage
       ? pageWindow(body, pageTop, room, width, style)
-      : scrolled(body, selectedAt, room, width, style)
+      : scrolled(body, rest.start - rowScroll.up, room, width, style)
 
   const isStatusShown = ui.tab === 'overview' && !ui.isHelpShown
   const shownLines = isOverflowing ? pageWindowLines(body.length, pageTop, room) : { start: 0, end: body.length }
@@ -303,6 +317,7 @@ export function drawPanel(
   return {
     lines: [...head, ...shown, ...blanks(shown), ...foot].map(l => fit(l, width)),
     pageTop,
+    rowScroll,
     isRevealed,
     shownSubjects,
   }

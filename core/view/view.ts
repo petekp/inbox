@@ -30,6 +30,8 @@ import type { ShownTab } from './tabs'
 import type { StatusPage } from './status-page'
 import type { LedgerSync } from './sync-state'
 import { actionsOf } from './action-plan'
+import { pointLinesOf } from './point-lines'
+import { sendingIds } from '../domain/point-sends'
 
 /** `error`: why the asks and findings may be missing some, as the line under the tabs says it, or null. */
 type ItemStatus = { error: string | null }
@@ -316,6 +318,7 @@ export function inboxView({
 
     return isHandedOff(last, turns) ? { is: 'handedOff' } : { is: 'open' }
   }
+  const sendingAnswers = sendingIds(sent)
   const rowOf = (
     row: Omit<
       RowView,
@@ -327,6 +330,7 @@ export function inboxView({
       | 'commandLine'
       | 'holdsUpLine'
       | 'contextLine'
+      | 'pointLines'
     >,
   ): RowView => {
     const state = stateOf(row.id)
@@ -357,6 +361,7 @@ export function inboxView({
       commandLine: null,
       holdsUpLine: holdsUpLineOf(held.map(s => s.name)),
       contextLine: state.is === 'open' ? (row.item?.context ?? row.item?.instructions ?? null) : null,
+      pointLines: state.is === 'settled' ? null : pointLinesOf(row.item, lastActions[row.id], sendingAnswers),
     }
   }
   const itemRow = (item: Item): RowView => {
