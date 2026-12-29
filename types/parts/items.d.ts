@@ -58,6 +58,10 @@ export type Point = {
   preview?: string
   /** Why the picture the agent gave is not shown, such as "the file is missing". */
   noPicture?: string
+  /** A picture of how it looked before, which the person flips to. */
+  beforePreview?: string
+  /** What `preview` is a picture of: the absolute path or https link of a page the person can open. */
+  opens?: string
   /** The last answer the person sent on it. */
   answer?: SentPointAnswer
 }

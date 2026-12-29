@@ -10,7 +10,7 @@ import type { CollapseSaves } from './collapse'
 import { HERDR_LOOK, TYPING_EVENTS, applyEvents, hostFactsOf, isLookMove, isPick, isPressOnly } from './controller'
 import type { CachedSession } from './cached-session'
 import { checkOuts, sendPress, timePress, type LookContext, type PressPane, type PressedButton } from './look-presses'
-import { openPointsEvents, sendShownBy } from './points-field'
+import { openPointsEvents } from './points-field'
 import type { PressQueue } from './press-queue'
 import { builtView } from './provider-summary'
 import type { HeldRead, Unreachable } from './reads'
@@ -148,7 +148,7 @@ export class SessionPage {
     return this.pane.isCurrent(this)
   }
 
-  /** Opens question `id` on Asks with its points over the page, once the page has its view. */
+  /** Selects question `id` on Asks and opens the window of its points, once the page has its view. */
   openPoints(id: string): void {
     this.waitingSteps = openPointsEvents(id)
   }
@@ -358,10 +358,9 @@ export class SessionPage {
     const sendChanged = events.some(
       e => e.type === 'edit-draft' && this.queue.sendStateChanged(e.id, this.ui.drafts[e.id]?.text, e.text),
     )
-    const shown = sendShownBy(events, this)
     const isDrawn = this.advance(events, cx, from) || isEndHeard || sendChanged
     if (this.isCurrent()) this.viewCache.prepare(cx)
-    if (isDrawn || sendShownBy(events, this) !== shown) cx.notify()
+    if (isDrawn) cx.notify()
   }
 
   /**

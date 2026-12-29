@@ -30,7 +30,6 @@ import { padOf } from './paint-gaps'
 import { rowEl } from './paint-row'
 import { prHeadId } from './heights'
 import { prStatusEl, prTailEls } from './paint-pr-status'
-import { pointsEl } from './paint-points'
 import type { PrLine } from './pr-status'
 import type { Paint, Theme } from './paint-theme'
 import { bannerEl, bannerFillOf } from './paint-chrome'
@@ -254,8 +253,6 @@ export function blockEl(b: Block, p: Paint): Element {
       .pl(p.edge)
       .child(fieldEl(b.field, p, 0, isLeaving, opening))
   }
-  if (b.kind === 'point' || b.kind === 'pointComment' || b.kind === 'pointsTitle' || b.kind === 'pointsEnd')
-    return pointsEl(b, p, isInert)
   if (b.kind === 'note')
     return noteEl(
       b,

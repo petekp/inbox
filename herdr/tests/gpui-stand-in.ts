@@ -9,6 +9,7 @@ import { SessionStore } from '../src/session-store'
 import { REMOTE_APP_HOME } from '../src/machine'
 import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
+import { overlayCalls, overlays } from './overlay-stand-in'
 import { checkMotionIds, type MotionIds } from './motion-ids'
 import type { Handler, Painted, SpringConfig } from './painted'
 import { StandInScroll } from './scroll-stand-in'
@@ -27,7 +28,7 @@ let isRendering = false
 const refuseWhileRendering = () => {
   if (isRendering) throw new Error('FocusHandle.focus() cannot run during render or layout')
 }
-const rendered = <T>(draw: () => T): T => {
+export const rendered = <T>(draw: () => T): T => {
   isRendering = true
   try {
     return draw()
@@ -72,7 +73,9 @@ export class StandInField {
   }
 }
 
-let keys: 'panel' | StandInField | null = null
+type KeyHolder = 'panel' | 'window'
+type Keys = KeyHolder | StandInField | null
+let keys: Keys = null
 let zoom = 1
 export const setZoom = (to: number) => {
   zoom = to
@@ -132,7 +135,7 @@ export const hostTasks = () => tasks
 
 type KeyBinding = { keystroke: string; action: string; context?: string | null }
 
-function standInContext() {
+export function standInContext(holder: KeyHolder = 'panel') {
   const cx = {
     notifies: 0,
     isStopped: false,
@@ -147,9 +150,9 @@ function standInContext() {
       focus() {
         refuseWhileRendering()
         giveKeysElsewhere()
-        keys = 'panel'
+        keys = holder
       },
-      is_focused: () => keys === 'panel',
+      is_focused: () => keys === holder,
     }),
     spawn: (run: (cx: unknown) => unknown) => tasks.spawn(cx, run),
     sleep: (ms?: number) => tasks.sleep(ms),
@@ -280,7 +283,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
 
 const textEl = (text: string) => (element() as { child: (kid: string) => unknown }).child(text)
 
-const nodeOf = (e: unknown): Painted | null => {
+export const nodeOf = (e: unknown): Painted | null => {
   if (e instanceof StandInEntity) return e.drawn(nodeOf)
   return typeof e === 'object' && e !== null && NODE in e ? (e as Record<typeof NODE, Painted>)[NODE] : null
 }
@@ -338,6 +341,7 @@ export const appModules = {
     focused: () => ({ tab: focusedTab, terminal: focusedTerminal }),
     spaces: () => [{ active: true, tabs: [{ id: 'tab1', active: focusedTab === 'tab1', zoomed: copyPlace.isZoomed }] }],
     window: () => ({ active: true }),
+    ...overlayCalls,
     terminals: () => [
       ...extraTerminals,
       {
@@ -406,6 +410,7 @@ export async function openPanel(built?: InboxClass, store = new SessionStore()) 
   extraTerminals = []
   tasks = new HostTasks()
   sessionFiles.clear()
+  overlays.clear()
   Object.assign(copyPlace, {
     props: { pane: 'p-inbox' },
     panes: firstPanes(),
@@ -425,7 +430,7 @@ export async function openPanel(built?: InboxClass, store = new SessionStore()) 
   rendered(() => panel.render(cx as never))
   await settle()
   let motionIds: MotionIds | null = null
-  let fieldDrawn: StandInField | 'panel' | null = null
+  let fieldDrawn: Keys = null
   let observeDraw: ((root: Painted) => void) | undefined
   const onDraw = (observe: (root: Painted) => void) => {
     observeDraw = observe

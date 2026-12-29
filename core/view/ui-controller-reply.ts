@@ -307,14 +307,12 @@ export function pressSettled(
     next = { ...next, demoReplies: [...next.demoReplies, { pressId, dueAt: now + DEMO_REPLY_MS }] }
   const isReplyRefused = out.isReply && (outcome.error !== null || outcome.note === 'stale')
   const isReplyBack = isReplyRefused && !outcome.isMadeAgain
+  const isFieldBack = isReplyBack && !sent?.points
   if (!(isReplyBack || outcome.isRowFailed) || !hasNotMoved(next, out)) return withCommands(next, ...restored.commands)
   const index = isRowTab(out.tab) ? tabWaits(next, view, out.tab).findIndex(r => r.id === row) : -1
   const back = isRowTab(out.tab) ? withCursor(next, out.tab, { id: row, index, guard: null }) : next
 
-  if (isReplyBack && sent?.points)
-    return withCommands({ ...back, pointsPage: { id: row, field: null } }, ...restored.commands)
-
-  return isReplyBack
+  return isFieldBack
     ? withCommands({ ...back, typing: row }, ...restored.commands, { kind: 'focus-field', id: row })
     : withCommands(back, ...restored.commands)
 }

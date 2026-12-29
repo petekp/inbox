@@ -47,7 +47,8 @@ import { workOutPage, type DrawnKeys } from './paint-scope'
 import type { TypedKey } from './paint-screen'
 import { PaneSteps } from './paint-steps'
 import { ScopeController } from './scope-controller'
-import { COMMENT_BINDINGS } from './points-keys'
+import { PointsOpener } from './points-opener'
+import { pointsWindowOf, type PointsWindow } from './points-window'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
 import { LastSession } from './last-session'
@@ -114,7 +115,9 @@ export default class Inbox extends View implements PagePane {
   codexDaemon = new CodexDaemonAnswers(herdrRun)
   collapses = new CollapseSaves()
   scroll: ListScroll | null = null
-  pictures = pictures
+  readonly points = new PointsOpener(herdr, pictures, this)
+  /** The window of a question's points, in a copy of the look that is one. */
+  private window: PointsWindow | null = null
   reducedMotion = new ReducedMotion(herdrRun, herdr)
   scopes: ScopeController = new ScopeController(placeOn, {
     onField: isMove => this.syncInput(isMove, true),
@@ -169,9 +172,10 @@ export default class Inbox extends View implements PagePane {
   }
 
   override init(_props: unknown, initCx: Context): void {
+    this.window = pointsWindowOf(herdr, initCx)
+    if (this.window) return
     const cx = this.steps.contextOf(initCx)
     this.focus = cx.focus_handle()
-    initCx.bind_keys(COMMENT_BINDINGS)
     this.scroll = new ListScroll(
       () => this.drawn,
       () => this.steps.acted(),
@@ -258,6 +262,7 @@ export default class Inbox extends View implements PagePane {
     if (pages.isInboxShown && !left.isInboxShown) hearInSight(this, pages.page, cx)
     this.turnedTo = pages
     this.keyMoves.turned(cx)
+    this.points.turned(cx)
     if (!isLatest) return
     this.isMoved = false
     this.isPageChosen = false
@@ -293,6 +298,7 @@ export default class Inbox extends View implements PagePane {
   tookRead(page: SessionPage, now: number): void {
     if (this.isDrawn(page) && this.movedAt > this.drawn.tracks.drawnAt)
       this.drawn.fetched.note(this, page.readSession, page.ui, now)
+    this.points.read()
   }
 
   /** A field that a read opens or closes waits for the next draw, since a read can land while the look draws. */
@@ -301,6 +307,7 @@ export default class Inbox extends View implements PagePane {
     this.moved(now, isPress)
     if (page === this.page && hasOwnRow(page)) this.pages.under?.list.yieldCursor()
     this.syncInput(true)
+    this.points.follow()
   }
 
   startOver({ homeKey }: SessionPage, tab: ShownTab): void {
@@ -399,6 +406,8 @@ export default class Inbox extends View implements PagePane {
   }
 
   override async close(): Promise<void> {
+    if (this.window) return this.window.close()
+    this.points.close()
     this.width.close()
     this.steps.close()
     await Promise.all([this.scopes.typed?.close(), this.checkLook(true)])
@@ -415,7 +424,7 @@ export default class Inbox extends View implements PagePane {
       this.scopes.syncTerminals(terminalRecords, isChecking(), cx)
       return this.nextPages().sync(this.lastSession.key, false, Date.now(), cx)
     }
-    const where = { focused: focused(), panes: paneList, terminals: terminalRecords }
+    const where = { focused: this.points.isOpen ? null : focused(), panes: paneList, terminals: terminalRecords }
     this.atTerminal = follow(where, tab, this.last, cli => this.codexDaemon.isOn(cli, Date.now(), cx))
     if (this.atTerminal.is !== 'no-terminal') {
       const isOther = this.atTerminal.terminal !== this.last
@@ -483,6 +492,7 @@ export default class Inbox extends View implements PagePane {
   }
 
   render(cx: Context): Element {
+    if (this.window) return this.window.render(cx)
     this.ownTab.drew()
     return this.steps.render(cx)
   }

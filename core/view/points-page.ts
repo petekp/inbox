@@ -17,7 +17,8 @@ import { isPicture } from '../domain/point-pictures'
 import { actionId } from '../domain/press-labels'
 import type { RowPress } from '../domain/presses'
 import { ANSWER_POINTS } from './action-plan'
-import { feedbackText } from './feedback'
+import { feedbackText, feedbackTone } from './feedback'
+import type { Feedback, FeedbackTone } from './feedback'
 import { replyTooLongError } from './mcp-tab'
 import { noteText } from './press-reducer'
 import { allRows } from './rows'
@@ -28,25 +29,27 @@ import type { PointsEvent, UiState } from './ui-controller-types'
 
 export type PointView = {
   name: string
-  /** Null on a comment whose point the agent removed. */
+  /** Null on a comment whose point the agent removed, which shows the point as it was. */
   number: number | null
   text: string
   /** The file of the picture a look draws, where it can. */
   picture: string | null
-  /** The button that opens the picture, page or link. Its `note` is what the last press did, or why it could not. */
-  open: { label: string; press: RowPress; isOut: boolean; note: string | null } | null
+  /** The point as it was, which the person flips to: what their answer was given to, else the agent's earlier picture. */
+  before: { text: string; picture: string | null } | null
+  /** The button that opens the page, file or link behind the point. Its `note` is what the last press did, or why not. */
+  open: { label: string; press: RowPress; isOut: boolean; note: { text: string; tone: FeedbackTone } | null } | null
   /** Why the picture the agent gave is not shown. */
   noPicture: string | null
-  /** The person's answer, sent or not. An OK the agent's change took back leaves none. */
-  mark: 'ok' | 'comment' | null
+  /** The person's answer, sent or not, or that the agent changed the point since, so it needs another. */
+  mark: 'ok' | 'comment' | 'changed' | null
   isSent: boolean
   comment: string | null
   /** The words in the point's comment field, while it is the open one. */
   field: string | null
   /** The comment field's placeholder. */
   hint: string
-  /** What the agent changed since the answer, with the text and preview it was given to, where they differ. */
-  change: { label: string; before: { text: string | null; preview: string | null } } | null
+  /** What the agent did to the point since the person's answer. */
+  change: string | null
   buttons: { label: string; isOn: boolean; event: PointsEvent }[]
 }
 
@@ -57,65 +60,77 @@ export type PointsPage = {
   id: string
   title: string
   points: PointView[]
-  /** The first point without an answer, where the page opens. Null when the page opens at its top. */
-  startsAt: string | null
+  /** The index of the point the page shows. */
+  at: number
+  /** Whether it shows that point as it was. */
+  isBefore: boolean
   send: PointsSend
   /** Null once every point has an answer. */
   allGood: PointsSend | null
-  okRest: { label: string; event: PointsEvent } | null
   /** Why the last Send did not go, or why this one cannot. It stands beside Send. */
   note: string | null
 }
 
-/** What the answer was given to, where it differs from `now`. */
-const beforeOf = (on: PointAnswer['on'], now: PointAnswer['on']) => ({
-  text: on.text === now.text ? null : on.text,
-  preview: on.preview === now.preview ? null : (on.preview ?? null),
-})
+const pictureIn = (preview: string | undefined) => (preview && isPicture(preview) ? preview : null)
+
+const asWas = (on: PointAnswer['on']) => ({ text: on.text, picture: pictureIn(on.preview) })
 
 type OpenField = { name: string; words: string } | null
 
 const wordsIn = (field: OpenField, name: string) => (field && sameText(field.name, name) ? field.words : null)
 
-/** The button that opens what shows a point of row `row` in `look`, or null when nothing does. */
-function openButton(row: RowView, { name, preview }: PointState['point'], look: Look): PointView['open'] {
-  if (!preview) return null
+/** What a press that opens point `name` did. The page shows the name over it, so the line leaves it out. */
+export function pointOpenedLine(f: Feedback, name: string, look: Look, there: string | null) {
+  const text = feedbackText(f, look, there)
+  const isFailed = f.is !== 'local' || f.result.state === 'failed'
+
+  return { text: isFailed ? text : text.replace(` ${name}`, () => ''), tone: feedbackTone(f) }
+}
+
+/** The button that opens what is behind a point of row `row` in `look`, or null when the page shows it all. */
+function openButton(row: RowView, { name, preview, opens }: PointState['point'], look: Look): PointView['open'] {
+  const target = opens ?? (pictureIn(preview) === null ? preview : undefined)
+  if (!target) return null
   const press: RowPress = { action: 'open-point', id: row.id, name }
   const f = row.feedback?.is === 'local' && row.feedback.result.action === actionId(press) ? row.feedback : null
 
   return {
-    label: openPointLabel(preview, row.otherMachine),
+    label: openPointLabel(target, row.otherMachine),
     press,
     isOut: f?.result.state === 'pending',
-    note: f && feedbackText(f, look, row.otherMachine?.name ?? null),
+    note: f && pointOpenedLine(f, name, look, row.otherMachine?.name ?? null),
   }
 }
 
+function markOf(s: PointState, isOutdated: boolean): PointView['mark'] {
+  if (!s.isAnswered) return isOutdated ? 'changed' : null
+
+  return isOk(s) ? 'ok' : 'comment'
+}
+
 function pointView(s: PointState, field: OpenField, row: RowView, look: Look): PointView {
-  const { name, text, preview, noPicture } = s.point
+  const { name, text, preview, noPicture, beforePreview } = s.point
   const { answer } = s
   const comment = answer?.comment ?? null
   const isOutdated = answer !== null && !s.isCurrent
   const open = wordsIn(field, name)
+  const earlier = pictureIn(beforePreview)
+  const agentsBefore = earlier === null ? null : { text, picture: earlier }
 
   return {
     name,
     number: s.number,
     text,
-    picture: preview && isPicture(preview) ? preview : null,
+    picture: pictureIn(preview),
+    before: isOutdated ? asWas(answer.on) : agentsBefore,
     open: openButton(row, s.point, look),
     noPicture: noPicture ? `No picture: ${noPicture}` : null,
-    mark: comment !== null ? 'comment' : isOk(s) ? 'ok' : null,
+    mark: markOf(s, isOutdated),
     isSent: answer !== null && !s.isNew,
     comment,
     field: open,
     hint: `Comment on point ${s.number}`,
-    change: isOutdated
-      ? {
-          label: comment === null ? 'Changed after your OK' : 'Changed after your comment',
-          before: beforeOf(answer.on, s.point),
-        }
-      : null,
+    change: isOutdated ? (comment === null ? 'Changed after your OK' : 'Changed after your comment') : null,
     buttons: [
       { label: 'OK', isOn: isOk(s), event: { type: 'point-ok', name } },
       { label: 'Comment', isOn: open !== null, event: { type: 'point-field', name: open === null ? name : null } },
@@ -129,8 +144,8 @@ function removedView(r: { name: string; comment: string; on: PointAnswer['on'] }
   return {
     name: r.name,
     number: null,
-    text: '',
-    picture: null,
+    ...asWas(r.on),
+    before: null,
     open: null,
     noPicture: null,
     mark: 'comment',
@@ -138,7 +153,7 @@ function removedView(r: { name: string; comment: string; on: PointAnswer['on'] }
     comment: r.comment,
     field: open,
     hint: 'Comment',
-    change: { label: 'Removed by the agent', before: { text: r.on.text, preview: r.on.preview ?? null } },
+    change: 'Removed by the agent',
     buttons: [
       {
         label: 'Comment',
@@ -210,16 +225,21 @@ export function pointsPage(ui: UiState, view: SessionView, look: Look): PointsPa
   )
   const hasRest = states.some(s => s.answer === null)
   const isAllAnsweredByRest = hasRest && states.every(s => s.answer === null || s.isAnswered)
-  const firstOpen = states.find(s => !s.isAnswered)
+  const views = [...states.map(s => pointView(s, field, row, look)), ...removed.map(r => removedView(r, field))]
+  const shownName = ui.pointsPage?.at ?? states.find(s => !s.isAnswered)?.point.name ?? ''
+  const at = Math.max(
+    0,
+    views.findIndex(v => sameText(v.name, shownName)),
+  )
 
   return {
     id: item.id,
     title: row.title,
-    points: [...states.map(s => pointView(s, field, row, look)), ...removed.map(r => removedView(r, field))],
-    startsAt: firstOpen && firstOpen !== states[0] ? firstOpen.point.name : null,
+    points: views,
+    at,
+    isBefore: ui.pointsPage?.isBefore === true && views[at]?.before !== null,
     send: sendOf(item, sendLabel(states), answers),
     allGood: isAllAnsweredByRest ? sendOf(item, allGoodLabel(states), givenAnswers(withRestOk(points, unsent))) : null,
-    okRest: hasRest ? { label: 'OK the rest', event: { type: 'ok-rest' } } : null,
     note: tooLongText(item, answers) ?? failedSendText(ui, row, look),
   }
 }

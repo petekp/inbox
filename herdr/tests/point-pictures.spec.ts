@@ -5,7 +5,6 @@ import { join } from 'node:path'
 
 import type { Run } from '../../core/domain/gh'
 import { PointPictures, describedSize } from '../src/point-pictures'
-import type { PictureContext } from '../src/point-pictures'
 
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 
@@ -40,11 +39,9 @@ function lookPictures() {
     write: writeFile,
   })
   const shown = async (path: string, machine: string | null = null) => {
-    let copying: Promise<void> = Promise.resolve()
-    const cx: PictureContext = { spawn: body => (copying = body(cx)), notify: () => undefined }
-    const first = pictures.shownOf(path, machine, Date.now(), cx)
-    await copying
-    return { first, then: pictures.shownOf(path, machine, Date.now(), cx) }
+    const first = pictures.shownOf(path, machine)
+    if (pictures.isDue(path, machine, Date.now())) await pictures.copy(path, machine)
+    return { first, then: pictures.shownOf(path, machine), isDue: pictures.isDue(path, machine, Date.now()) }
   }
 
   return { shown }
@@ -62,13 +59,12 @@ for (const { place, machine } of [
 ])
   test(`a picture on ${place} is drawn from a copy in the app home, which outlives the agent's file`, async () => {
     const path = await agentPicture()
-    const { first, then } = await lookPictures().shown(path, machine)
-    expect(first).toEqual({ path: null, size: null })
-    if (!('path' in then) || then.path === null) throw new Error('no copy was made')
-    expect(then).toEqual({
-      path: expect.stringMatching(/^inbox\/pictures\/.+-rule\.png$/),
-      size: { width: 1, height: 1 },
-    })
+    const { first, then, isDue } = await lookPictures().shown(path, machine)
+    expect(first).toBeNull()
+    if (then === null || !('path' in then)) throw new Error('no copy was made')
+    expect(then.path).toMatch(/^inbox\/pictures\/.+-rule\.png$/)
+    expect(then.size).toEqual({ width: 1, height: 1 })
+    expect(isDue).toBe(false)
     expect((await readFile(join(appHome, then.path))).toString('base64')).toBe(PIXEL)
     expect(machinesAsked).toEqual(machine === null ? [] : [machine])
     await rm(path)
@@ -95,5 +91,6 @@ test('a picture takes its shape from what the file says of itself, and none when
     height: 200,
   })
   expect(said('SVG Scalable Vector Graphics image\n<svg viewBox="0 0 32 20">')).toEqual({ width: 32, height: 20 })
+  expect(said('RIFF (little-endian) data, Web/P image\n1600x900\n')).toEqual({ width: 1600, height: 900 })
   expect(said('data')).toBeNull()
 })

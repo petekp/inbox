@@ -164,12 +164,9 @@ const PICKS: ReadonlySet<UiEvent['type']> = new Set(['show-tab', 'show-row', 'se
 /** Whether `e` picks the tab or the row the person goes to, whatever was selected before. */
 export const isPick = (e: UiEvent): boolean => PICKS.has(e.type)
 
-/** The placeholder of each field the drawn buttons open, by row, or by point on the page of a question's points. */
+/** The placeholder of each field the drawn buttons open, by row. */
 export const fieldHints = (blocks: readonly Block[]): Record<string, string> =>
-  Object.fromEntries([
-    ...buttonsIn(blocks).flatMap(b => (b.does.is === 'type' ? [[b.does.rowId, b.does.hint]] : [])),
-    ...blocks.flatMap(b => (b.kind === 'point' ? [[b.fieldId, b.hint]] : [])),
-  ])
+  Object.fromEntries(buttonsIn(blocks).flatMap(b => (b.does.is === 'type' ? [[b.does.rowId, b.does.hint]] : [])))
 
 /** Whether `blocks` have a place for the text field of row `rowId`. */
 export const hasField = (blocks: readonly Block[], rowId: string): boolean =>

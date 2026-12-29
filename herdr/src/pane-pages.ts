@@ -1,22 +1,22 @@
 import { hasCoordinatorPage } from '../../core/view/coordinator-page'
-import { liveAncestorsOf, type Scope, type SessionKey } from '../../core/domain/session-tree'
+import { liveAncestorsOf, sessionDisplayName, type Scope, type SessionKey } from '../../core/domain/session-tree'
+import { HELP_COPY } from '../../core/view/help'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { ShownTab } from '../../core/view/tabs'
 import { helpShown, shownTab } from '../../core/view/ui-controller-tabs'
+import { LEVEL_ALL } from './blocks'
 import type { Block } from './blocks'
 import { HERDR_LOOK } from './controller'
 import type { Followed, PageFollowed } from './follow'
 import type { LookContext } from './look-presses'
+import type { ListScroll } from './paint-list'
 import { keptPages } from './kept-pages'
 import { appHomeOf } from './machine'
-import { HOME, followTerminal, goBack, goUpTo, moved, openSession, pathOf, toggleHelp } from './nav-stack'
+import { HOME, followTerminal, goBack, goUpTo, isShowable, moved, openSession, pathOf, toggleHelp } from './nav-stack'
 import type { Page, Stack } from './nav-stack'
-import { barOf, type Bar } from './page-bar'
-import type { ListScroll } from './paint-list'
-import { sessionsAt, type Sessions } from './scope'
+import { sessionNameOf, sessionsAt, type Sessions } from './scope'
 import type { ScopeController } from './scope-controller'
 import type { ScopedList } from './scoped-list'
-import { openFieldOf, withoutField } from './points-place'
 import type { HomeKey } from './session-homes'
 import { SessionPage, type PagePane } from './session-page'
 import { isLeaving, type Slide, type Turn } from './slide'
@@ -39,6 +39,18 @@ type PagesPane = PagePane & {
 
 /** How a page came into view, which says where it is scrolled and whether it may open on Asks. */
 type Move = 'open' | 'back' | 'follow'
+
+/** A page above the one that shows, as the bar names it. */
+export type Level = { page: Page; label: string }
+
+/** The bar at the top of every page. */
+export type Bar = {
+  title: string
+  /** The pages above it, All first. */
+  above: Level[]
+  /** On All, the session on the terminal the look follows, or null when it has none with an inbox. */
+  here: { key: SessionKey; label: string } | null
+}
 
 /** Stands for the bar's button on All where a block's id says which line's press left All. */
 const HERE_BUTTON = 'page-here'
@@ -78,8 +90,6 @@ export class PanePages {
   private leftLine: string | null = null
   /** All's list while All shows, or null on a session's page. */
   shown: ShownRows | null = null
-  /** The question whose points page is over the session's page, or null. */
-  pointsId: string | null = null
   /**
    * The rows of other sessions that the page on top draws, or null when no session has the page. Those of the sessions
    * it runs stay while a reply is open on one, though the last of those sessions ended.
@@ -100,18 +110,9 @@ export class PanePages {
     return this.stack.isHelpShown
   }
 
-  /** Whether a session's page or its points page shows, and not All or Help. */
-  get isSessionShown(): boolean {
-    return !this.isHelpShown && this.shown === null
-  }
-
-  get isPointsShown(): boolean {
-    return this.isSessionShown && this.pointsId !== null
-  }
-
-  /** Whether a session's own page shows, with its tabs. */
+  /** Whether a session's page shows, and not All or Help. */
   get isInboxShown(): boolean {
-    return this.isSessionShown && this.pointsId === null
+    return !this.isHelpShown && this.shown === null
   }
 
   /** All's list while All shows, or null. */
@@ -125,15 +126,14 @@ export class PanePages {
    * terminal while a reply is open on All leaves the person on All, also once the reply closes.
    */
   sync(followedKey: SessionKey | null, isMoved: boolean, now: number, cx: LookContext): void {
-    const { place, page, pointsId } = this
+    const { place } = this
     this.sessions = sessionsAt(this.pane.scopes.provider, followedKey, now)
     if (isMoved) this.stack = followTerminal(this.stack)
     if (isMoved && this.leftLine === HERE_BUTTON) this.leftLine = null
     const isLeavingAll = this.top.is === 'all' && pathOf(this.stack, this.sessions).at(-1)?.is !== 'all'
     if (!isMoved && isLeavingAll && this.isReplyOpen) this.stack = { ...this.stack, at: 'all' }
     this.settle('follow', cx)
-    const hasPointsTurned = this.page === page && this.pointsId !== pointsId
-    if (this.place !== place) this.turn = hasPointsTurned ? (this.pointsId === null ? 'back' : 'in') : null
+    if (this.place !== place) this.turn = null
     this.kept = keptPages(
       this.kept,
       [this.page, this.pane.page, this.leftPage],
@@ -149,8 +149,7 @@ export class PanePages {
 
   /** The list whose text field is open, or whose page has no other: All's, or that of the other sessions' rows here. */
   get fieldList(): ScopedList | null {
-    const { list, under, pointsId } = this
-    if (pointsId !== null) return null
+    const { list, under } = this
     return list ?? (under !== null && under.list.typing !== null ? under.list : null)
   }
 
@@ -159,24 +158,20 @@ export class PanePages {
     return this.fieldList ?? this.page
   }
 
-  /** Whether the person has a reply open on the page, or answers a question's points. */
+  /** Whether the person has a reply open on the page, or the window of a question's points. */
   private get isReplyOpen(): boolean {
-    return this.typing !== null || this.pointsId !== null
-  }
-
-  /** Whether `page` says its session ended or can't be read, in place of its rows. */
-  private isMessage(page: SessionPage): boolean {
-    return page === this.page && (this.followed.is !== 'session' || page.readSession === null)
+    return this.typing !== null || Boolean(this.page.ui.pointsPage)
   }
 
   /** The row of `page` whose text field shows, or null, as while the page says its session ended or can't be read. */
   typingOn(page: SessionPage): string | null {
-    return this.isMessage(page) ? null : openFieldOf(page.ui)
+    const isMessage = page === this.page && (this.followed.is !== 'session' || page.readSession === null)
+    return isMessage ? null : page.ui.typing
   }
 
   /** Closes a text field that `page` has open and does not show. Its draft stays. */
   dropField(page: SessionPage): void {
-    if (this.typingOn(page) === null) page.ui = withoutField(page.ui)
+    if (this.typingOn(page) === null) page.ui = { ...page.ui, typing: null }
   }
 
   /** Closes the page's own field once the cursor is on another session's row. Gives whether one was open. Its draft stays. */
@@ -190,12 +185,12 @@ export class PanePages {
   /** Closes the text field of the page or list on screen. Its draft stays. */
   closeField(): void {
     if (this.fieldList) this.fieldList.leave()
-    else this.page.ui = withoutField(this.page.ui)
+    else this.page.ui = { ...this.page.ui, typing: null }
   }
 
   /** Names the page on top, so a press can tell whether the page it was drawn on still is. */
   get place(): string {
-    return JSON.stringify([this.top, this.isHelpShown, ...(this.isPointsShown ? [this.pointsId] : [])])
+    return JSON.stringify([this.top, this.isHelpShown])
   }
 
   /** Whether the page on top is still sliding out, so it comes back as it was rather than from its top. */
@@ -225,7 +220,7 @@ export class PanePages {
     this.turn = this.path.length < depth ? 'back' : 'in'
   }
 
-  /** Opens the page of session `key` with the points of its question `id` over it. `line` is as in `open`. */
+  /** Opens the window of question `id`'s points from another session's row, on the page of its session `key`. */
   openPoints(key: SessionKey, id: string, cx: LookContext, line: string): void {
     this.open(key, cx, line)
     if (this.page.key === key) this.page.openPoints(id)
@@ -236,16 +231,9 @@ export class PanePages {
     this.open(key, cx, HERE_BUTTON)
   }
 
-  /** Goes up to `page`, one of the pages above the top one, or up one page without it. Under Help or points, the top page is above. */
+  /** Goes up to `page`, one of the pages above the top one, or up one page without it. Under Help, the top page is above. */
   back(cx: LookContext, page?: Page): void {
     this.pressedLine = null
-    const isToTop = page === undefined || JSON.stringify(page) === JSON.stringify(this.top)
-    if (this.isPointsShown && isToTop) {
-      this.page.apply([{ type: 'leave-points' }], cx)
-      this.pointsId = null
-      this.turn = 'back'
-      return
-    }
     this.stack = page ? goUpTo(this.stack, page, this.sessions) : goBack(this.stack, this.sessions)
     this.settle('back', cx)
     this.turn = 'back'
@@ -333,9 +321,6 @@ export class PanePages {
     this.shown = top.is === 'all' ? { list: pane.scopes.all, scope: EVERY_SESSION } : null
     const isCovered = stack.isHelpShown || this.shown !== null
     if (page.ui.isHelpShown !== isCovered) page.ui = helpShown(page.ui, isCovered, now)
-    const pointsId = this.shown !== null || this.isMessage(page) ? null : (page.ui.pointsPage?.id ?? null)
-    if (pointsId !== null && pointsId !== this.pointsId) pane.scroll?.startOver('points')
-    this.pointsId = pointsId
     if (this.entering === null) return
     page.enter(cx, this.entering === 'back')
     this.entering = null
@@ -424,8 +409,24 @@ export class PanePages {
     return isOther && followed.is === 'session' ? followed.terminal : null
   }
 
+  private nameOf(page: Page): string {
+    if (page.is === 'all') return 'All sessions'
+    const ownName = this.page.entry === null ? 'Inbox' : sessionDisplayName(this.page.entry.name)
+    return page.is === 'session' ? (sessionNameOf(this.sessions.tree, page.key) ?? ownName) : ownName
+  }
+
   get bar(): Bar {
-    const { path, page, sessions, isHelpShown, isPointsShown } = this
-    return barOf({ path, page, sessions, isHelpShown, isPointsShown, atTerminal: this.pane.atTerminal })
+    const { top, isHelpShown, sessions } = this
+    const { followedKey } = sessions
+    const above = isHelpShown ? this.path : this.path.slice(0, -1)
+    const isAtTerminal =
+      this.pane.atTerminal.is === 'session' && followedKey !== null && isShowable(followedKey, sessions)
+    const isHereShown = top.is === 'all' && !isHelpShown && isAtTerminal
+
+    return {
+      title: isHelpShown ? HELP_COPY.name : this.nameOf(top),
+      above: above.map(page => ({ page, label: page.is === 'all' ? LEVEL_ALL : this.nameOf(page) })),
+      here: isHereShown ? { key: followedKey, label: this.nameOf({ is: 'session', key: followedKey }) } : null,
+    }
   }
 }

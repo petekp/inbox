@@ -14,8 +14,6 @@ import type { Paint } from './paint-theme'
 import { fadedLabel, boxOpensAt, buttonsEl, fadeEl } from './paint-parts'
 import { fieldGuardEl } from './paint-guard'
 import type { PaneSteps } from './paint-steps'
-import { pointWords, typedEvents } from './points-field'
-import { isPointFieldId } from './points-place'
 import type { ScopedList } from './scoped-list'
 import type { SessionPage } from './session-page'
 
@@ -37,14 +35,12 @@ export type OpenField = {
 /** The row a reply is typed on, on the page or list it is on. */
 type Drafted = { rowId: string; page: SessionPage; list: ScopedList | null }
 
-function draftOf({ rowId, page, list }: Drafted): string {
-  if (list) return list.drafts.get(rowId) ?? ''
-  return isPointFieldId(rowId) ? pointWords(page, rowId) : (page.ui.drafts[rowId]?.text ?? '')
-}
+const draftOf = ({ rowId, page, list }: Drafted): string =>
+  list ? (list.drafts.get(rowId) ?? '') : (page.ui.drafts[rowId]?.text ?? '')
 
 const editDraft = ({ rowId, page, list }: Drafted, text: string, cx: PaneContext): void => {
   if (list) list.editDraft(rowId, text, cx)
-  else page.apply(typedEvents(page.ui, rowId, text), cx)
+  else page.apply([{ type: 'edit-draft', id: rowId, text }], cx)
 }
 
 /** Puts a key typed before the row's field is made into its draft, which the field opens with. Gives whether it did. */
@@ -103,7 +99,6 @@ export function openField(
     }
     if (!field.isShown || steps.isBehind(rowId)) return
     if (list) list.sendDraft(rowId, cx)
-    else if (isPointFieldId(rowId)) page.apply([{ type: 'point-field', name: null }], cx)
     else page.apply(buttonEvents({ is: 'send', rowId }, page.ui, 'key'), cx)
     onSubmit()
   })
@@ -190,12 +185,8 @@ export function fieldEl(
         .w_full()
         .max_w(TEXT_FIELD_MAX_WIDTH_PT)
         .children(input)
-        .when(f.buttons.length > 0, e =>
-          e.child(
-            actions
-              .justify_end()
-              .when(opening !== null, e => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p)),
-          ),
+        .child(
+          actions.justify_end().when(opening !== null, e => fadeEl(e.id(key), key, opening?.isOpen ? 1 : 0, glide, p)),
         ),
     )
 }

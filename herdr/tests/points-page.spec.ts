@@ -4,10 +4,10 @@ import { beforeEach, expect, test } from 'bun:test'
 import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
 import { actionId } from '../../core/domain/press-labels'
 import type { RowPress } from '../../core/domain/presses'
+import { pointsPage } from '../../core/view/points-page'
 import { PRESS_GUARD_MS } from '../../core/view/timing'
 import { TYPED_SAVE_MS } from '../../core/view/typed-words'
 import type { Session } from '../../types'
-import { pointFieldId } from '../src/points-place'
 import { SessionStore } from '../src/session-store'
 import {
   HERE,
@@ -29,6 +29,9 @@ import {
 import { NOW, withQuestion } from './fixtures'
 import { allOf, copyPlace, openPanel, sessionFiles, typeIn, writtenFiles } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
+import { overlays } from './overlay-stand-in'
+import { openWindow } from './points-window'
+import type { Window } from './points-window'
 
 beforeEach(startedAfresh)
 
@@ -48,28 +51,35 @@ function texts(panel: Panel): string[] {
   }
   return textsOf(panel.paint())
 }
+const NEW_WORDS = 'Hold the pinch for 1 second to snooze a glance for an hour.'
+const OLD_WORDS = 'Hold the pinch for 3 seconds to snooze a glance.'
 const has = (panel: Panel, id: string) => allOf(panel.paint()).some(n => n.id === id)
-const answers = (panel: Panel) => panel.panel.page.ui.drafts[ROW]?.points
-const openField = (panel: Panel) => panel.panel.page.ui.pointsPage?.field?.name ?? null
+const answers = (panel: Panel) => panel.panel.shownNext.page.ui.drafts[ROW]?.points
+const shownPoint = (panel: Panel) => {
+  const { page } = panel.panel.shownNext
+  const shown = page.view && pointsPage(page.ui, page.view, 'herdr')
 
-function pressId(panel: Panel, id: string) {
-  later(PRESS_GUARD_MS + 1)
-  panel.click(found(panel.paint(), id))
+  return shown?.points[shown.at]?.name ?? null
 }
-const pressOn = (panel: Panel, name: string, label: string) =>
-  pressId(panel, `button ${pointFieldId(ROW, name)} ${label}`)
-const pressSend = (panel: Panel) => pressId(panel, `button ${ROW} send points`)
 
 function type(panel: Panel, text: string) {
   panel.paint()
-  if (panel.panel.input === null) throw new Error('no comment field is open')
+  if (panel.panel.input === null) throw new Error('no reply field is open')
   typeIn(panel.panel.input.state, text)
 }
 
 async function openedPage(open = openPanel) {
   const panel = await openedOn(HERE, open)
   panel.click(buttonOf(panel, pageRow(ROW), 'Answer each point'))
-  return panel
+
+  return { panel, page: openWindow(panel) }
+}
+
+function answerTwo(page: Window) {
+  page.press('o')
+  page.press('c')
+  page.type('Only on roads')
+  page.press('escape')
 }
 
 function savedWords() {
@@ -111,106 +121,130 @@ function sentAnswers() {
   })
 }
 
-test('the row opens a page of every point over the list, and Backspace goes back to the row', async () => {
-  const panel = await openedPage()
-  expect(texts(panel)).toEqual(
-    expect.arrayContaining([
-      'Are these four gesture rules right?',
-      FIRST,
-      SECOND,
-      THIRD,
-      CHANGED,
-      'Send',
-      'OK the rest',
-    ]),
-  )
-  expect(has(panel, pageRow(ROW))).toBe(false)
-  panel.press('backspace')
-  expect(has(panel, pageRow(ROW))).toBe(true)
+test('the row opens a window on the first point, and Escape closes it and leaves the answers unsent', async () => {
+  const { panel, page } = await openedPage()
+  expect(page.texts()).toEqual(expect.arrayContaining(['Are these four gesture rules right?', FIRST, 'Send']))
+  expect(shownPoint(panel)).toBe(FIRST)
+  page.press('o')
+  page.press('escape')
+  expect(overlays.size).toBe(0)
+  expect(answers(panel)).toMatchObject({ [FIRST]: { comment: null } })
+  expect(sentAnswers()).toEqual([])
 })
 
-test('a point the agent changed after an OK says so with its old words, and its OK no longer counts', async () => {
-  const panel = await openedPage()
-  expect(texts(panel)).toContain('Changed after your OK. Before: Hold the pinch for 3 seconds to snooze a glance.')
-  pressOn(panel, CHANGED, 'OK')
-  expect(texts(panel)).toEqual(expect.arrayContaining(['✓ OK', 'Send 1 of 4']))
+test('OK and a finished comment go to the next point without an answer, and the last answer stays', async () => {
+  const { panel, page } = await openedPage()
+  page.press('o')
+  expect(shownPoint(panel)).toBe(SECOND)
+  page.press('c')
+  page.type('Only on roads')
+  page.click('points say')
+  expect(shownPoint(panel)).toBe(THIRD)
+  page.press('right')
+  page.press('o')
+  expect(shownPoint(panel)).toBe(THIRD)
+  page.press('o')
+  expect(shownPoint(panel)).toBe(THIRD)
+  expect(page.texts()).toEqual(expect.arrayContaining(['✓ OK', 'Send']))
 })
 
-test('Tab goes to the next comment, Shift-Tab back, and each comment left shows as text', async () => {
-  const panel = await openedPage()
-  pressOn(panel, FIRST, 'OK')
-  panel.press('tab')
-  expect(openField(panel)).toBe(SECOND)
-  type(panel, 'Only on roads')
-  panel.press('tab')
-  expect(openField(panel)).toBe(THIRD)
-  expect(texts(panel)).toContain('Only on roads')
-  panel.press('shift-tab')
-  expect(openField(panel)).toBe(SECOND)
-  expect(panel.panel.input?.state.value()).toBe('Only on roads')
+test('a point the agent changed after an OK flips between its old and new words, and needs a new OK', async () => {
+  const { panel, page } = await openedPage()
+  page.press('left')
+  page.click(`thumb ${CHANGED}`)
+  expect(page.texts()).toEqual(expect.arrayContaining(['Changed after your OK', NEW_WORDS]))
+  expect(answers(panel)?.[CHANGED]).toBeUndefined()
+  page.press('b')
+  expect(page.texts()).toContain(OLD_WORDS)
+  page.click('points After')
+  page.press('o')
+  expect(answers(panel)).toMatchObject({ [CHANGED]: { comment: null } })
 })
 
-test('Escape closes the comment field and keeps its words, and a press on them opens it again', async () => {
-  const panel = await openedPage()
-  pressOn(panel, SECOND, 'Comment')
-  type(panel, 'Only on roads')
-  panel.press('escape')
-  expect(openField(panel)).toBeNull()
-  expect(texts(panel)).toContain('Only on roads')
-  pressId(panel, `press ${pointFieldId(ROW, SECOND)}`)
-  expect(openField(panel)).toBe(SECOND)
+test('Escape closes only the comment field, keeps its words and gives the keys back to the window', async () => {
+  const { panel, page } = await openedPage()
+  page.press('c')
+  page.type('Only on roads')
+  page.press('escape')
+  expect(page.field()).toBeNull()
+  expect(shownPoint(panel)).toBe(FIRST)
+  expect(page.texts()).toContain('Only on roads')
+  page.press('c')
+  expect(page.field()?.value()).toBe('Only on roads')
 })
 
-test('Send sends each answer by its point and goes back to the row, whose Cancel opens the page with them', async () => {
-  const panel = await openedPage()
-  pressOn(panel, FIRST, 'OK')
-  pressOn(panel, SECOND, 'Comment')
-  type(panel, 'Only on roads')
-  pressSend(panel)
+test('the picture, the strip and the buttons hold their places while the person types a comment', async () => {
+  const { page } = await openedPage()
+  const placeOf = (id: string) => found(page.settled(), id).style
+  const before = [placeOf('points art'), placeOf('points caption')]
+  page.press('c')
+  expect([placeOf('points art'), placeOf('points caption')]).toEqual(before)
+})
+
+test('the window closes with a page that Herdr closed itself, and opens again from the row', async () => {
+  const { panel, page } = await openedPage()
+  await page.close()
+  overlays.clear()
+  panel.drawAsked()
+  panel.drawAsked()
+  expect(shownPoint(panel)).toBeNull()
+  panel.click(buttonOf(panel, pageRow(ROW), 'Answer each point'))
+  expect(overlays.size).toBe(1)
+})
+
+test('Send sends each answer by its point and closes the window, and Cancel on the row opens it with them', async () => {
+  const { panel, page } = await openedPage()
+  answerTwo(page)
+  page.click('points send')
   await panel.settle()
-  expect(has(panel, pageRow(ROW))).toBe(true)
+  expect(overlays.size).toBe(0)
   expect(sentAnswers()).toMatchObject([{ [FIRST]: { comment: null }, [SECOND]: { comment: 'Only on roads' } }])
   expect(texts(panel).join(' ')).toContain('Sending: 2 of 4 answered')
-  pressId(panel, allOf(found(panel.paint(), pageRow(ROW))).find(n => n.label === 'Cancel')?.id ?? 'Cancel')
-  expect(texts(panel)).toEqual(expect.arrayContaining(['Only on roads', 'Send 2 of 4']))
+  later(PRESS_GUARD_MS + 1)
+  panel.click(
+    found(panel.paint(), allOf(found(panel.paint(), pageRow(ROW))).find(n => n.label === 'Cancel')?.id ?? 'Cancel'),
+  )
+  panel.paint()
+  await panel.settle()
+  panel.paint()
+  expect(openWindow(panel).texts()).toContain('Send 2 of 4')
   expect(answers(panel)).toMatchObject({ [FIRST]: { comment: null }, [SECOND]: { comment: 'Only on roads' } })
 })
 
-test('a question on All opens its points on the page of its own session', async () => {
+test('a question on All opens its points over the page of its own session', async () => {
   const panel = await openedOn(HERE)
   toAll(panel)
   panel.click(buttonOf(panel, scopedRow(HERE, ROW), 'Answer each point'))
   panel.drawAsked()
   expect(panel.panel.pages.top.is).toBe('session')
-  pressOn(panel, FIRST, 'OK')
+  const page = openWindow(panel)
+  page.press('o')
   expect(answers(panel)).toMatchObject({ [FIRST]: { comment: null } })
-  panel.press('backspace')
+  page.press('escape')
   expect(has(panel, pageRow(ROW))).toBe(true)
 })
 
-test('answers not sent are on the page after Herdr restarts, though All was open when it quit', async () => {
+test('answers not sent are in the window after Herdr restarts, though All was open when it quit', async () => {
   const { startedApp } = savedWords()
   const first = await openedPage(startedApp)
-  pressOn(first, FIRST, 'OK')
-  pressOn(first, SECOND, 'Comment')
-  type(first, 'Only on roads')
-  toAll(first)
-  await savedDrafts(first)
+  answerTwo(first.page)
+  first.page.press('escape')
+  toAll(first.panel)
+  await savedDrafts(first.panel)
 
-  const panel = await openedPage(startedApp)
+  const { panel, page } = await openedPage(startedApp)
   await savedDrafts(panel)
-  expect(texts(panel)).toEqual(expect.arrayContaining(['✓ OK', 'Only on roads', 'Send 2 of 4']))
+  await page.caughtUp()
+  expect(page.texts()).toContain('Send 2 of 4')
+  expect(answers(panel)).toMatchObject({ [FIRST]: { comment: null }, [SECOND]: { comment: 'Only on roads' } })
   expect(sentAnswers()).toEqual([])
 })
 
 test('answers not sent outlast a reply to the same question sent from All', async () => {
   const { files, startedApp } = savedWords()
-  const panel = await openedPage(startedApp)
-  pressOn(panel, FIRST, 'OK')
-  pressOn(panel, SECOND, 'Comment')
-  type(panel, 'Only on roads')
-  panel.press('escape')
-  panel.press('backspace')
+  const { panel, page } = await openedPage(startedApp)
+  answerTwo(page)
+  page.press('escape')
   shared(panel)
   toAll(panel)
   await panel.settle()
@@ -238,8 +272,9 @@ test('answers not sent outlast a reply to the same question sent from All', asyn
   openByName(panel, HERE)
   shared(panel)
   panel.click(buttonOf(panel, pageRow(ROW), 'Answer each point: 2 of 4 answered'))
-  expect(texts(panel)).toEqual(expect.arrayContaining(['✓ OK', 'Only on roads']))
-  pressOn(panel, THIRD, 'OK')
+  const again = openWindow(panel)
+  again.click(`thumb ${THIRD}`)
+  again.press('o')
   shared(panel)
   expect(answers(panel)).toMatchObject({
     [FIRST]: { comment: null },
@@ -249,7 +284,7 @@ test('answers not sent outlast a reply to the same question sent from All', asyn
   await savedDrafts(panel)
   const saved = [...files.values()].join()
   for (const words of ['Wait for me', 'Only on roads', THIRD]) expect(saved).toContain(words)
-  pressSend(panel)
+  again.click('points send')
   await panel.settle()
   await savedDrafts(panel)
   const afterSend = [...files.values()].join()
@@ -258,40 +293,42 @@ test('answers not sent outlast a reply to the same question sent from All', asyn
 })
 
 test('a comment field stays open when the agent changes only the capitals of its point', async () => {
-  const panel = await openedPage()
-  pressOn(panel, SECOND, 'Comment')
-  type(panel, 'Only on')
+  const { panel, page } = await openedPage()
+  page.press('o')
+  page.press('c')
+  page.type('Only on')
   const { session } = JSON.parse(fileOf(HERE, now())) as { session: Session }
   const items = session.ledger.items.map(item => ({
     ...item,
     points: item.points?.map(p => (p.name === SECOND ? { ...p, name: SECOND.toUpperCase() } : p)),
   }))
   await saveSession(panel, { ...session, ledger: { ...session.ledger, items } })
-  type(panel, 'Only on roads')
-  expect(texts(panel)).toContain('Send 1 of 4')
-  expect(Object.values(answers(panel) ?? {})).toMatchObject([{ comment: 'Only on roads' }])
+  page.type('Only on roads')
+  expect(page.texts()).toContain('Send 2 of 4')
+  expect(Object.values(answers(panel) ?? {})).toMatchObject([{ comment: null }, { comment: 'Only on roads' }])
 })
 
-test('why a picture did not open stays on its point once the session saved it', async () => {
+test('why a page did not open stays on its point once the session saved it', async () => {
   const points = [
-    { name: FIRST, text: 'It clears one.', preview: '/state/inbox/pictures/a-1.png' },
+    { name: FIRST, text: 'It clears one.', preview: '/state/inbox/pictures/a-1.png', opens: '/state/page.html' },
     { name: SECOND, text: 'No gesture works.' },
   ]
   const asked = withQuestion(ROW, { points })
   const panel = await openedOn(HERE)
   await saveSession(panel, asked)
   panel.click(buttonOf(panel, pageRow(ROW), 'Answer each point'))
+  const page = openWindow(panel)
   copyPlace.openError = 'no such file'
   const open: RowPress = { action: 'open-point', id: ROW, name: FIRST }
-  pressId(panel, `button ${pointFieldId(ROW, FIRST)} open`)
-  await panel.settle()
+  page.click('points open')
+  await page.caughtUp()
   const failed = 'Could not open'
-  expect(texts(panel).join(' ')).toContain(failed)
+  expect(page.texts().join(' ')).toContain(failed)
 
   const part = { kind: 'open' as const, name: FIRST, isCommand: false, error: 'no such file' }
   const result = { state: 'failed' as const, parts: [part], at: NOW, action: actionId(open) }
   const last = { kind: 'local' as const, action: actionId(open), text: 'Open picture', at: NOW, result }
   later(60_000)
   await saveSession(panel, { ...asked, lastActions: { ...asked.lastActions, [ROW]: last } })
-  expect(texts(panel).join(' ')).toContain(failed)
+  expect(page.texts().join(' ')).toContain(failed)
 })

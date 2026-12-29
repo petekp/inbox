@@ -18,7 +18,7 @@ import {
 import type { Paint, Theme } from './paint-theme'
 import { LEVEL_ALL } from './blocks'
 import type { Page } from './nav-stack'
-import type { Bar, Level } from './page-bar'
+import type { Bar, Level } from './pane-pages'
 
 /** The widest All's button draws a session's name, so a long one leaves the page's own title room. */
 const HERE_MAX_W = 130

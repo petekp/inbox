@@ -59,7 +59,7 @@ const inOrder = (answers: PointAnswers) =>
 /** Whether two sets hold the same answers, in any order. */
 export const isSameAnswers = (a: PointAnswers, b: PointAnswers): boolean => inOrder(a) === inOrder(b)
 
-/** `answers` with an OK for each of `points` that has no answer at all, as All good and OK the rest give. */
+/** `answers` with an OK for each of `points` that has no answer at all, as All good gives. */
 export function withRestOk(points: readonly Point[], answers: DraftPointAnswers): Record<string, DraftPointAnswer> {
   const rest = pointStates(points, givenAnswers(answers)).filter(s => s.answer === null)
 

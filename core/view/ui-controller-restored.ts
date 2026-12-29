@@ -1,6 +1,7 @@
 import type { SessionView } from './session-view'
 import { holdsPart, withPart } from './draft-parts'
 import type { SentPart } from './draft-parts'
+import { pointsPageAt } from './points-open'
 import { writingOn } from './timing'
 import { tabWaits, withCursor } from './ui-controller-selection'
 import { ROW_TAB_IDS, type UiCommand, type UiState, type UiStep, withCommands } from './ui-controller-types'
@@ -24,7 +25,12 @@ export function selectRestored(ui: UiState, view: SessionView, now: number): UiS
   const back: SentPart | null = points ? { text: '', points } : reply === undefined ? null : { text: reply }
   const isKept = back === null || (!back.points && holdsPart(ui.drafts[id], back))
   const drafts = isKept ? ui.drafts : { ...ui.drafts, [id]: withPart(ui.drafts[id], back, now) }
-  const cleared = { ...ui, drafts, restoring: null, ...(points ? { pointsPage: { id, field: null } } : {}) }
+  const cleared = {
+    ...ui,
+    drafts,
+    restoring: null,
+    ...(points ? { pointsPage: pointsPageAt({ drafts }, view, id) } : {}),
+  }
   const writing = writingOn(ui)
   if (writing !== null && writing !== id) return withCommands({ ...cleared, pointsPage: ui.pointsPage })
   const focus: UiCommand[] = reply === undefined ? [] : [{ kind: 'focus-field', id }]

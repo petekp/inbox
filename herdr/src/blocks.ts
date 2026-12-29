@@ -16,7 +16,6 @@ import type { Connector, RowPart } from '../../core/view/row-parts'
 import { drawnSpans } from '../../core/domain/inline'
 import { withWholeFlags } from '../../core/domain/text'
 import type { NoteBlock } from './note-block'
-import type { PointBlock, PointCommentBlock, PointsEndBlock, PointsTitleBlock } from './points-block'
 import type { PointsEvent } from '../../core/view/ui-controller-types'
 import type { GoalBlock, ProjectBlock, WorkBlock } from './project-block'
 import type { SinceBlock } from './since-block'
@@ -252,9 +251,9 @@ const isPressableWork = (b: Block): b is WorkBlock => b.kind === 'work' && (b.op
 /** Whether `j` and `k` stop on the block: a row, or a project or session on one line on All. */
 export const isKeyStop = (b: Block): b is RowBlock | WorkBlock => isPressableWork(b) || isSelectableRow(b)
 
-/** The id of the block the look shows as selected, or of the field it keeps in view, or null. */
+/** The id of the block the look shows as selected, or null. */
 export const selectedIn = (blocks: readonly Block[]): string | null =>
-  blocks.find(b => ('isSelected' in b && b.isSelected) || ('keepsInView' in b && b.keepsInView))?.id ?? null
+  blocks.find(b => 'isSelected' in b && b.isSelected)?.id ?? null
 
 export const isSettledRow = (b: Block | undefined): boolean => b?.kind === 'row' && b.settled !== null
 
@@ -426,13 +425,9 @@ export type Block =
   | WorkBlock
   /**
    * The goal's field while the person types a goal, in place of the goal's text: at the panel's edge, or at the text
-   * column under a met goal's label. Or a point's comment field, under the point, which the page `keepsInView`.
+   * column under a met goal's label.
    */
-  | { kind: 'field'; id: string; field: Field; isAtEdge: boolean; gapAbove?: number; keepsInView?: true }
-  | PointBlock
-  | PointCommentBlock
-  | PointsTitleBlock
-  | PointsEndBlock
+  | { kind: 'field'; id: string; field: Field; isAtEdge: boolean }
   /** A rule between two groups or two PRs, or with `text`, the label of the Status part that follows, such as Later. With `isTitle`, the label is the head's title, in the foreground color and semibold. */
   | { kind: 'rule'; id: string; text: string | null; isTitle?: true }
   /** A section's space above the block after it. */

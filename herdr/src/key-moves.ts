@@ -28,7 +28,7 @@ type KeysPane = {
 }
 
 function tabsOf(pages: PanePages): KeyTab[] {
-  if (pages.top.is !== 'session' || pages.isPointsShown) return []
+  if (pages.top.is !== 'session') return []
 
   return shownTabs().map(({ id }) => ({ id, isSelected: id === pages.page.ui.tab }))
 }
@@ -81,7 +81,7 @@ export class KeyMoves {
   run(drawn: DrawnKeys, key: string, typing: string | null, cx: PaneContext): boolean {
     const { pane } = this
     const ahead = pane.steps.isPageBehind ? pane.nextPages() : null
-    const { place, isHelpShown, isPointsShown } = ahead ?? drawn
+    const { place, isHelpShown } = ahead ?? drawn
     const rowStep = rowStepOf(key)
     const isForRowsAhead = ahead !== null && rowStep !== null && typing === null && !isHelpShown
     if (isForRowsAhead) {
@@ -93,7 +93,7 @@ export class KeyMoves {
     const isBehind = (blockId?: string) =>
       pane.steps.isBehind(blockId) || (blockId === undefined && drawn.page.hasNewPress)
     const isOutOfView = (blockId: string) => pane.scroll?.isInView(blockId) === false
-    const move = keyMove(key, tabs, drawn.blocks, typing, isHelpShown, isBehind, isOutOfView, isPointsShown)
+    const move = keyMove(key, tabs, drawn.blocks, typing, isHelpShown, isBehind, isOutOfView)
     const { here } = (ahead ?? pane.pages).bar
     const hasNothingToDo = move === null || (move.is === 'here' && here === null)
     if (hasNothingToDo) return false

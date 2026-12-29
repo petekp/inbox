@@ -134,10 +134,16 @@ export type Draft = {
 }
 
 /**
- * The page of question `id`'s points, while it is open, and the point whose comment field is. `on` is that point as it
- * was when its field opened, which the comment is about.
+ * The page of question `id`'s points, while it is open. `at` names the point it shows, or is null for the first one the
+ * person has not answered. `isBefore` shows that point as it was. `field` is the point whose comment field is open, and
+ * `on` is that point as it was when its field opened, which the comment is about.
  */
-export type PointsPageUi = { id: string; field: { name: string; on: PointAnswer['on'] } | null }
+export type PointsPageUi = {
+  id: string
+  at: string | null
+  isBefore: boolean
+  field: { name: string; on: PointAnswer['on'] } | null
+}
 
 /** A sent reply whose draft waits for the view to say how the reply went. */
 export type SentReply = {

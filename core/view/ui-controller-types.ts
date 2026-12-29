@@ -31,16 +31,19 @@ export type SettledOutcome = {
 }
 
 /**
- * What the person does on the page of a question's points. `name` is a point's, or null to close the open field, which
- * keeps its words. An OK pressed again is taken back.
+ * What the person does on the page of a question's points, which shows one at a time. `name` is a point's, or null to
+ * close the open field, which keeps its words. An OK pressed again is taken back. An OK and a finished comment move to
+ * the next point without an answer.
  */
 export type PointsEvent =
   | { type: 'open-points'; id: string }
   | { type: 'leave-points' }
+  | { type: 'point-show'; name: string }
+  | { type: 'point-flip'; isBefore: boolean }
   | { type: 'point-ok'; name: string }
   | { type: 'point-field'; name: string | null }
   | { type: 'point-comment'; text: string }
-  | { type: 'ok-rest' }
+  | { type: 'point-comment-done' }
 
 export type UiEvent =
   | PointsEvent

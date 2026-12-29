@@ -374,7 +374,10 @@ test('a question stays open while an answer to one of its points is lost, whatev
     const answer = { update, conversation: null, askedAt: T0 + 500 }
     return appliedCatchUp(s, s, answer, T0 + 600, false).ledger.items.some(i => i.id === 'i1')
   }
-  const all = after(opened(), S, [...comment('Rule 1', 'Shorter'), { type: 'ok-rest' }])
+  const all = after(opened(), S, [
+    ...comment('Rule 1', 'Shorter'),
+    ...[2, 3, 4].map(n => ({ type: 'point-ok', name: `Rule ${n}` }) as const),
+  ])
   const queued = deliveredAs(sent(all, 'send').held, 'queued')
   expect(openAfter(endedUnconfirmed(queued))).toBe(true)
   expect(openAfter(arrivedIn(queued))).toBe(false)

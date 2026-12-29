@@ -1,8 +1,17 @@
 import type { Run } from '../../core/domain/gh'
 import { joinPath } from '../../core/domain/local-paths'
-import type { PictureShown } from './draw-points'
-import type { PictureSize } from './points-block'
-import { ReadGate } from './reads'
+import { EDGE_SIDE, edgeColor } from './picture-edge'
+
+type PictureSize = { width: number; height: number }
+
+/**
+ * A picture's copy, by its path under the app home, and a small one. `size` is null when the file does not say it, and
+ * `edge` is the color around it, or null when its border is see-through or unknown.
+ */
+export type Picture = { path: string; small: string; size: PictureSize | null; edge: string | null }
+
+/** What the look has of a picture: its copy, why there is none, or null before either is known. */
+export type PictureShown = Picture | { problem: string } | null
 
 /** How the look copies a picture into its app home, `home`. `runOn` runs a command on the machine that holds the picture. */
 type PictureIo = {
@@ -12,11 +21,6 @@ type PictureIo = {
   write: (path: string, text: string) => Promise<unknown>
 }
 
-export type PictureContext = {
-  spawn(body: (cx: PictureContext) => Promise<void>): unknown
-  notify(): void
-}
-
 /** The copies' folder. Herdr resolves a drawn picture's path against its app home, and draws nothing for a full path. */
 const FOLDER = 'inbox/pictures'
 
@@ -24,7 +28,7 @@ const FOLDER = 'inbox/pictures'
 const MISSING_CODE = 3
 const COPY_MS = 10_000
 const FETCH_MS = 60_000
-/** How long a copy that failed stands before a draw asks for it again. */
+/** How long a copy that failed stands before it is due again. */
 const RETRY_MS = 30_000
 
 /** Makes the folder `$1` for this user alone, and drops the copies in it that no page used for two days. */
@@ -36,14 +40,20 @@ const COPY = `umask 077; if [ -s "$2" ]; then touch "$2"; else [ -f "$1" ] || ex
 /** Turns the text `$1` back into the picture it holds, at `$2`. */
 const DECODE = 'umask 077; base64 -d < "$1" > "$2.$$" && mv "$2.$$" "$2"; code=$?; rm -f "$1"; exit $code'
 
-/** Says what the picture `$1` is, and how an SVG starts. */
-const DESCRIBE = 'file -b "$1"; case "$1" in *.svg) head -c 2048 "$1" ;; esac'
+/** Says what the picture `$1` is, how an SVG starts, and a WebP's size, which `file` leaves out of an animated one. */
+const DESCRIBE = `file -b "$1"; case "$1" in *.svg) head -c 2048 "$1" ;; *.webp) sips -g pixelWidth -g pixelHeight "$1" | awk '/pixel/ { print $2 }' | paste -s -d x - ;; esac`
+
+/** The longest side of a picture's small copy, in pixels. */
+const SMALL_SIDE = 360
+
+/** Makes the small copy `$2` of the picture `$1`, then prints a smaller one as the hex of a BMP. */
+const SHRINK = `umask 077; sips -Z ${SMALL_SIDE} -s format png "$1" --out "$2" >/dev/null 2>&1; sips -z ${EDGE_SIDE} ${EDGE_SIDE} -s format bmp "$1" --out "$2.bmp" >/dev/null 2>&1 && xxd -p "$2.bmp"; rm -f "$2.bmp"; [ -s "$2" ]`
 
 const script = (text: string, ...args: string[]) => ['sh', '-c', text, 'sh', ...args]
 
 /** The size in what `DESCRIBE` printed, or null when it names none. */
 export function describedSize(text: string): PictureSize | null {
-  const pixels = /(?:^|, )(\d+)(\+1)? ?x ?(\d+)(\+1)?(?:,|\s|$)/.exec(text)
+  const pixels = /(?:^|, )(\d+)(\+1)? ?x ?(\d+)(\+1)?(?:,|\s|$)/m.exec(text)
   const box = /viewBox=["'][\d.\s,-]*?([\d.]+)[\s,]+([\d.]+)["']/i.exec(text)
   const sides = /<svg[^>]*?\swidth=["']([\d.]+)(?:px)?["'][^>]*?\sheight=["']([\d.]+)(?:px)?["']/i.exec(text)
   const size = pixels
@@ -63,41 +73,40 @@ function hashOf(text: string): string {
 
 const nameOf = (path: string): string => path.split('/').at(-1) ?? ''
 
-const NOT_MADE: PictureShown = { path: null, size: null }
+const keyOf = (path: string, machine: string | null): string => `${machine ?? ''} ${path}`
 
-type Kept = { shown: PictureShown; at: number }
+type Kept = { shown: NonNullable<PictureShown>; at: number }
 
 /**
  * The pictures of the points on screen, copied into the app home, since Herdr draws a file only from there. One on
- * another machine is fetched as text, since Herdr's calls carry no bytes. The first draw to ask for a picture starts
- * its copy, and the look draws again once it is there.
+ * another machine is fetched as text, since Herdr's calls carry no bytes.
  */
 export class PointPictures {
   private readonly kept = new Map<string, Kept>()
-  private readonly copying = new ReadGate()
   private isTidy = false
 
   constructor(private readonly io: PictureIo) {}
 
-  /** The picture at `path` on `machine`, null for this computer: its copy, why there is none, or neither yet. */
-  shownOf(path: string, machine: string | null, now: number, cx: PictureContext): PictureShown {
-    const key = `${machine ?? ''} ${path}`
-    const kept = this.kept.get(key)
-    const isFailed = kept !== undefined && 'problem' in kept.shown
-    const isDue = kept === undefined || (isFailed && now - kept.at >= RETRY_MS)
-    if (isDue)
-      this.copying.run(key, true, cx, async cx => {
-        const last = this.kept.get(key)
-        if (last && !('problem' in last.shown)) return
-        const shown = await this.copied(path, machine, `${FOLDER}/${hashOf(key)}-${nameOf(path)}`)
-        this.kept.set(key, { shown, at: Date.now() })
-        cx.notify()
-      })
-
-    return kept?.shown ?? NOT_MADE
+  /** What the look has of the picture at `path` on `machine`, null for this computer. */
+  shownOf(path: string, machine: string | null): PictureShown {
+    return this.kept.get(keyOf(path, machine))?.shown ?? null
   }
 
-  private async copied(path: string, machine: string | null, drawn: string): Promise<PictureShown> {
+  /** Whether `copy` has something to do for the picture at `path` on `machine`. */
+  isDue(path: string, machine: string | null, now: number): boolean {
+    const kept = this.kept.get(keyOf(path, machine))
+
+    return kept === undefined || ('problem' in kept.shown && now - kept.at >= RETRY_MS)
+  }
+
+  /** Copies the picture at `path` on `machine`. `shownOf` then gives the copy, or why there is none. */
+  async copy(path: string, machine: string | null): Promise<void> {
+    const key = keyOf(path, machine)
+    const shown = await this.copied(path, machine, `${FOLDER}/${hashOf(key)}-${nameOf(path)}`)
+    this.kept.set(key, { shown, at: Date.now() })
+  }
+
+  private async copied(path: string, machine: string | null, drawn: string): Promise<Kept['shown']> {
     const { io } = this
     const copy = joinPath(io.home(), drawn)
     const opts = { cwd: '/', timeoutMs: COPY_MS }
@@ -108,9 +117,16 @@ export class PointPictures {
     if (code === MISSING_CODE) return { problem: 'the file is missing' }
     if (code !== 0)
       return { problem: machine === null ? 'it could not be copied' : `it could not be fetched from ${machine}` }
-    const { stdout } = await io.run(script(DESCRIBE, copy), opts)
+    const small = `${drawn}.small.png`
+    const [described, shrunk] = await Promise.all([
+      io.run(script(DESCRIBE, copy), opts),
+      io.run(script(SHRINK, copy, joinPath(io.home(), small)), opts),
+    ])
+    const size = describedSize(described.stdout)
+    const isShrunk = shrunk.code === 0
+    if (size === null && !isShrunk) return { problem: 'the file is not a picture' }
 
-    return { path: drawn, size: describedSize(stdout) }
+    return { path: drawn, small: isShrunk ? small : drawn, size, edge: edgeColor(shrunk.stdout) }
   }
 
   private async fetched(path: string, machine: string, copy: string): Promise<number> {
