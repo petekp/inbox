@@ -91,9 +91,7 @@ export function footer(d: Draw, isScrolling: boolean): string[] {
   const hints = isTooWide ? allHints.filter(h => h !== SCROLL_HINT) : allHints
   const model = `${inboxModelText(screen)} `
   const isFieldLost = ui.lostField !== null
-  const hintLine = isFieldLost
-    ? ` ${ROW_COPY.fieldLost}`
-    : lineOf(hints)
+  const hintLine = isFieldLost ? ` ${ROW_COPY.fieldLost}` : lineOf(hints)
   const fitsBesideHints = width - visibleLength(hintLine) - visibleLength(model) >= 2
   if (fitsBesideHints) out.push(spread(hintLine, s.dim(model), width))
   else out.push(fit(hintLine, width), fit(` ${s.dim(model.trimEnd())}`, width))

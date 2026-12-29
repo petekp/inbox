@@ -143,10 +143,9 @@ export function scopedAskButtons(
       hotkey: ACTION_KEYS.done ?? null,
     })
   const hasDirectAnswer = answers.length > 0
-  const answerPoints: ScopedPlanButton[] =
-    canAnswerPoints
-      ? [{ is: 'answer-points', ...ANSWER_POINTS, emphasis: hasDirectAnswer ? 'normal' : 'primary' }]
-      : []
+  const answerPoints: ScopedPlanButton[] = canAnswerPoints
+    ? [{ is: 'answer-points', ...ANSWER_POINTS, emphasis: hasDirectAnswer ? 'normal' : 'primary' }]
+    : []
   const allOptions: ScopedPlanButton[] =
     shown.length < options.length
       ? [{ is: 'all-options', label: ROW_COPY.allOptions(options.length), emphasis: 'quiet', hotkey: null }]
