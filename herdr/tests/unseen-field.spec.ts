@@ -5,7 +5,7 @@ import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
 import { SETTLED_MS } from '../../core/view/timing'
-import { HERE, pathOf, reread } from './agents'
+import { HERE, openHelp, paintPage, pathOf, reread } from './agents'
 import { steps } from './counted-mod'
 import { NOW } from './fixtures'
 import {
@@ -107,12 +107,12 @@ for (const { name, on, idOf } of PAGES) {
     panel.click(buttonIn(onScreen.root, rowId, 'Reply'))
     const field = fieldOn(panel)
     typeIn(field, 'Pinch')
-    panel.click(nodeIn(panel.paint(), n => n.id === 'help', 'Help'))
-    panel.paint()
+    openHelp(panel)
     await panel.settle()
     expect(keysHolder()).toBe('panel')
     panel.press('?')
-    const root = panel.paint()
+    const root = paintPage(panel)
+    expect(panel.panel.pages.isHelpShown).toBe(false)
     await panel.settle()
 
     expect([showsField(root, rowId), field.value()]).toEqual([true, 'Pinch'])
@@ -319,7 +319,7 @@ for (const isClosing of [false, true]) {
     const { panel, onScreen } = await readyOn('session', 'd11')
     panel.click(buttonIn(onScreen.root, 'd11', 'Reply'))
     const clickHelp = () =>
-      panel.click(nodeIn(panel.paint(), n => n.id === (panel.panel.pages.isHelpShown ? 'back' : 'help'), 'Help'))
+      panel.click(nodeIn(paintPage(panel), n => n.id === (panel.panel.pages.isHelpShown ? 'back' : 'help'), 'Help'))
     if (isClosing) {
       clickHelp()
       panel.paint()

@@ -14,24 +14,30 @@ import {
   keyOf,
   openByName,
   openedOn,
+  paintPage,
   startedAfresh,
   terminalOf,
   toAll,
 } from './agents'
 import { allOf, setExtraTerminals } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
+import { finishSlide } from './page-slides'
 
 const { isAllTitleWhole, pathSteps } = await import('../src/paint-bar')
 
 beforeEach(startedAfresh)
 
 const textOf = (n: Painted): string => (n.text ?? '') + n.kids.map(textOf).join('')
-const titleOf = (panel: Panel) => textOf(found(panel.paint(), 'page-title'))
-const levelsOf = (panel: Panel) =>
-  allOf(panel.paint()).flatMap(n => (n.id === 'back' || n.id?.startsWith('back to ') ? [textOf(n)] : []))
-const press = (panel: Panel, id: string) => panel.click(found(panel.paint(), id))
+const titleOf = (panel: Panel) => textOf(found(paintPage(panel), 'page-title'))
+const levelsOf = (page: Painted) =>
+  allOf(page).flatMap(n => (n.id === 'back' || n.id?.startsWith('back to ') ? [textOf(n)] : []))
+function pathOn(panel: Panel) {
+  const page = paintPage(panel)
+  return [levelsOf(page), textOf(found(page, 'page-title'))]
+}
+const press = (panel: Panel, id: string) => panel.click(found(paintPage(panel), id))
 const hereOf = (panel: Panel) => {
-  const button = allOf(panel.paint()).find(n => n.id === 'page-here')
+  const button = allOf(paintPage(panel)).find(n => n.id === 'page-here')
   return button ? textOf(button) : null
 }
 const under = (a: Agent, parent: Agent, program?: typeof AT_SHELL) => {
@@ -50,25 +56,26 @@ async function workerThreeDeep() {
 
 test('a session opened from All names every session that runs it, and a press on one opens its page', async () => {
   const panel = await workerThreeDeep()
-  expect([levelsOf(panel), titleOf(panel)]).toEqual([['All', LEAD.address, SAME_ID.address], WORKER.address])
+  expect(pathOn(panel)).toEqual([['All', LEAD.address, SAME_ID.address], WORKER.address])
   press(panel, `back to ${keyOf(LEAD)}`)
-  expect([levelsOf(panel), titleOf(panel)]).toEqual([['All'], LEAD.address])
+  expect(pathOn(panel)).toEqual([['All'], LEAD.address])
   panel.press('backspace')
-  expect([levelsOf(panel), titleOf(panel)]).toEqual([[], 'All sessions'])
+  expect(pathOn(panel)).toEqual([[], 'All sessions'])
 })
 
 test('Help over a page adds the page to the path, and a press on a level above it closes Help too', async () => {
   const panel = await workerThreeDeep()
   panel.press('?')
-  expect(levelsOf(panel)).toEqual(['All', LEAD.address, SAME_ID.address, WORKER.address])
+  expect(levelsOf(paintPage(panel))).toEqual(['All', LEAD.address, SAME_ID.address, WORKER.address])
   press(panel, `back to ${keyOf(SAME_ID)}`)
   expect(titleOf(panel)).toBe(SAME_ID.address)
 })
 
 test('a session that ended leaves the path of those it ran', async () => {
   const panel = await workerThreeDeep()
+  finishSlide(panel)
   setExtraTerminals([terminalOf(LEAD), terminalOf(SAME_ID, AT_SHELL), under(WORKER, SAME_ID)])
-  expect(levelsOf(panel)).toEqual(['All', LEAD.address])
+  expect(levelsOf(paintPage(panel))).toEqual(['All', LEAD.address])
 })
 
 const ways: Record<string, (panel: Panel) => void> = {
@@ -96,6 +103,7 @@ for (const [way, open] of Object.entries(ways)) {
 test('All has no button, and . does nothing, in a terminal with no live session', async () => {
   const panel = await openedOn(WORKER)
   toAll(panel)
+  finishSlide(panel)
   setExtraTerminals([terminalOf(LEAD), terminalOf(SAME_ID), terminalOf(WORKER, AT_SHELL)])
   expect(hereOf(panel)).toBeNull()
   panel.press('.')

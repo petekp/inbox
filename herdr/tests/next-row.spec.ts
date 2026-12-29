@@ -11,23 +11,25 @@ import {
   LEAD,
   SAME_ID,
   WORKER,
+  type Agent,
+  type Panel,
+  activePage,
   buttonOf,
   changedWhileHidden,
   found,
+  goTo,
   later,
   now,
   openedOn,
+  paintUpdate,
   pathOf,
+  pressesSent,
   reread,
   scopedRow,
   sentOnlyTo,
   startedAfresh,
   terminalOf,
   toTab,
-  goTo,
-  pressesSent,
-  type Agent,
-  type Panel,
 } from './agents'
 import { AGENT, NOW } from './fixtures'
 import { allOf, sessionFiles, setExtraTerminals, typeIn, type Painted } from './gpui-stand-in'
@@ -168,7 +170,7 @@ test('a quick second key press does not answer the row that opens after another 
 
   panel.press('a')
   later(50)
-  panel.paint()
+  paintUpdate(panel)
   expect(rowOn(panel, 'row d12').isSelected).toBe(true)
   panel.press('a')
   await panel.settle()
@@ -221,7 +223,7 @@ test('an open row that says what it holds up keeps its text in place as its answ
   const row = scopedRow(WORKER, 'd11')
   const context = 'A glance stays up until it times out'
   const spaceAbove = () => {
-    let node = allOf(found(panel.paint(), row)).find(n => n.text?.startsWith(context)) ?? null
+    let node = allOf(found(activePage(paintUpdate(panel)), row)).find(n => n.text?.startsWith(context)) ?? null
     if (node === null) throw new Error('the context line is not drawn')
     let space = 0
     for (; node !== null && node.id !== row; node = node.parent) space += node.style.pt ?? 0

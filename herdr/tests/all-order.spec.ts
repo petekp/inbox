@@ -6,14 +6,18 @@ import {
   SAME_ID,
   WORKER,
   type Panel,
+  activePage,
   buttonOf,
   changedWhileHidden,
+  closeHelp,
   fileOf,
   found,
   keyOf,
   now,
   openByName,
+  openHelp,
   openedOn,
+  paintPage,
   pathOf,
   projectId,
   quietFileOf,
@@ -24,11 +28,12 @@ import {
 } from './agents'
 import { allOf, sessionFiles } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
+import { finishSlide } from './page-slides'
 
 beforeEach(startedAfresh)
 
 const namesIn = (root: Painted) =>
-  allOf(root).flatMap(n => {
+  allOf(activePage(root)).flatMap(n => {
     const agent = [SAME_ID, WORKER].find(a => n.id === `press ${projectId(a)}`)
     return agent ? [agent.address] : []
   })
@@ -41,6 +46,7 @@ async function withNewRequestLow() {
   const panel = await openedOn(LEAD)
   await writeAsks(panel, SAME_ID, false)
   toAll(panel)
+  finishSlide(panel)
   expect(orderOf(panel)).toEqual(OLD)
   await writeAsks(panel, SAME_ID, true)
   expect(orderOf(panel)).toEqual(OLD)
@@ -55,7 +61,7 @@ test('All sorts as the person comes back from a session, with the row they opene
   handle.scrolledTo = []
   toAll(panel)
   expect(orderOf(panel)).toEqual(SORTED)
-  const list = found(panel.paint(), 'inbox-list')
+  const list = found(paintPage(panel), 'inbox-list')
   const at = list.kids.findIndex(kid => allOf(kid).some(n => n.id === `press ${projectId(WORKER)}`))
   expect(at).toBeGreaterThan(1)
   expect(handle.scrolledTo).toHaveLength(2)
@@ -83,7 +89,7 @@ test('back from a session opened with enter shows the row that was selected', as
   expect(panel.panel.pages.list).toBeNull()
   handle.scrolledTo = []
   toAll(panel)
-  const list = found(panel.paint(), 'inbox-list')
+  const list = found(paintPage(panel), 'inbox-list')
   const at = list.kids.findIndex(kid => allOf(kid).some(n => n.id === `row ${last?.id}`))
   expect(at).toBeGreaterThan(1)
   expect(handle.scrolledTo.at(-1)).toBe(at - 1)
@@ -103,6 +109,7 @@ test('All sorts what the reads of a return find, at rest', async () => {
   const panel = await openedOn(LEAD)
   await writeAsks(panel, SAME_ID, false)
   toAll(panel)
+  finishSlide(panel)
   expect(orderOf(panel)).toEqual(OLD)
 
   const root = await returnTo(panel, true)
@@ -116,6 +123,7 @@ test('All keeps its order after a return once the person moved, or while a reply
   const panel = await openedOn(LEAD)
   await writeAsks(panel, SAME_ID, false)
   toAll(panel)
+  finishSlide(panel)
   expect(orderOf(panel)).toEqual(OLD)
   expect(namesIn(await returnTo(panel, true, () => panel.press('j')))).toEqual(OLD)
 
@@ -127,10 +135,8 @@ test('All keeps its order after a return once the person moved, or while a reply
 
 test('Help over All and a reply that closes there leave its order', async () => {
   const panel = await withNewRequestLow()
-  panel.click(found(panel.paint(), 'help'))
-  panel.paint()
-  panel.click(found(panel.paint(), 'back'))
-  expect(orderOf(panel)).toEqual(OLD)
+  openHelp(panel)
+  expect(namesIn(closeHelp(panel))).toEqual(OLD)
   toAll(panel)
   panel.click(buttonOf(panel, scopedRow(WORKER, 'd12'), 'Reply'))
   panel.paint()
