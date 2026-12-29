@@ -219,11 +219,11 @@ members App
       // keyboard only for a focus asked for during the tap.
       focus(replyFieldId(false, nav.tab))
     else
+      if queuedReply != ""
+        stopQueuedReply()
       pressOnRow(key, row)
   action pressOnRow(key: string, row: string)
     if not disconnected and not inbox.readOnly
-      if queuedReply != ""
-        stopQueuedReply()
       receiptId = ""
       submittedDraft = ""
       submittedText = ""

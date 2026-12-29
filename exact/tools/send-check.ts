@@ -12,6 +12,12 @@ import { rewriteWebStyles } from './web-styles'
 
 const REPLY = 'Use a pinch, "not" a flick: 2 taps < 1 & it\'s quicker.'
 const QUICK_REPLY = 'ok'
+const WAITING_REPLY = 'Hold it'
+const ADDED_WORDS = ' until noon'
+const WAITING_NOTE = 'This sends once your last press goes through.'
+const UNSENT_NOTE = 'Your reply wasn’t sent.'
+const NOTE_LIMIT_MS = 5_000
+const UNASKED_SEND_WAIT_MS = 2_000
 const LOW_WINDOW = { width: 390, height: 320 }
 const SCROLL_WAIT_MS = 1_000
 const INSTALLED_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
@@ -138,7 +144,7 @@ const listStartsScrolling = (field: Locator): Promise<boolean> =>
     SCROLL_WAIT_MS,
   )
 
-async function sendReply(page: Page, origin: string, rowTitle: string, text: string, press: Press): Promise<void> {
+async function typeReply(page: Page, origin: string, rowTitle: string, text: string): Promise<Locator> {
   await page.goto(origin)
   await page.getByTestId('tab-asks').click()
   const row = page.getByTestId(/^row-/).filter({ hasText: rowTitle })
@@ -150,6 +156,12 @@ async function sendReply(page: Page, origin: string, rowTitle: string, text: str
   const typed = await field.inputValue()
   if (typed !== text)
     throw new Error(`The reply field holds ${JSON.stringify(typed)} after ${JSON.stringify(text)} was typed.`)
+  return row
+}
+
+async function sendReply(page: Page, origin: string, rowTitle: string, text: string, press: Press): Promise<void> {
+  await typeReply(page, origin, rowTitle, text)
+  const field = page.getByTestId('reply-asks')
   if (press === 'click') {
     await page.getByTestId('send-asks').click()
   } else {
@@ -159,6 +171,40 @@ async function sendReply(page: Page, origin: string, rowTitle: string, text: str
       )
     await field.press('Enter')
   }
+}
+
+async function pageShows(page: Page, note: string, isShown: boolean): Promise<boolean> {
+  for (const end = Date.now() + NOTE_LIMIT_MS; Date.now() < end; await Bun.sleep(50))
+    if ((await page.locator('body').innerText()).includes(note) === isShown) return true
+  return false
+}
+
+async function checkEditWhileWaiting(
+  page: Page,
+  origin: string,
+  ask: { id: string; title: string },
+  receipts: string,
+  letPressesGo: () => void,
+): Promise<void> {
+  const earlier = await savedReceipts(receipts)
+  const row = await typeReply(page, origin, ask.title, WAITING_REPLY)
+  await row.getByRole('button', { name: 'Explain', exact: true }).click()
+  await page.getByTestId('send-asks').click()
+  if (!(await pageShows(page, WAITING_NOTE, true)))
+    throw new Error('Send was pressed while Explain was out, and the page did not say that the reply waits.')
+  await page.getByTestId('reply-asks').pressSequentially(ADDED_WORDS)
+  if (!(await pageShows(page, WAITING_NOTE, false)))
+    throw new Error('A waiting reply was edited, and the page still says that it will send.')
+  if ((await page.locator('body').innerText()).includes(UNSENT_NOTE))
+    throw new Error('A waiting reply was edited, and the page says that it failed to send.')
+  letPressesGo()
+  await receivedReply(receipts, earlier, 'click')
+  await Bun.sleep(UNASKED_SEND_WAIT_MS)
+  const afterExplain = await savedReceipts(receipts)
+  if (afterExplain.length !== earlier.length + 1)
+    throw new Error('A waiting reply was edited, and it was sent without another press of Send.')
+  await page.getByTestId('send-asks').click()
+  checkReceived(await receivedReply(receipts, afterExplain, 'click'), ask.id, WAITING_REPLY + ADDED_WORDS)
 }
 
 function checkReceived(receipt: SavedReceipt, rowId: string, text: string): void {
@@ -179,10 +225,12 @@ async function checkSend(): Promise<void> {
   const starting = startFixture({ dist })
   cleanups.push(async () => (await starting.catch(() => null))?.stop())
   const fixture = await starting
-  const [row, quickRow] = fixture.view.asks.filter(ask =>
+  const [row, quickRow, ...otherRows] = fixture.view.asks.filter(ask =>
     ask.actions.some(action => action.input && action.label === 'Reply'),
   )
   if (!row || !quickRow) throw new Error('The made-up session has fewer than two rows with a Reply button.')
+  const waitingRow = otherRows.find(ask => ask.actions.some(action => action.label === 'Explain'))
+  if (!waitingRow) throw new Error('The made-up session has no third row with a Reply and an Explain button.')
 
   await buildFor(fixture.origin, dist, join(work, 'build.log'))
 
@@ -213,6 +261,16 @@ async function checkSend(): Promise<void> {
     await within(PAGE_LIMIT_MS, 'Opening the page and sending a reply', checkReply(row, REPLY, 'click'))
     await page.setViewportSize(LOW_WINDOW)
     await within(PAGE_LIMIT_MS, 'Sending a reply with Enter', checkReply(quickRow, QUICK_REPLY, 'Enter'))
+    const { promise: pressesMayGo, resolve: letPressesGo } = Promise.withResolvers<void>()
+    await context.route('**/api/press', async route => {
+      await pressesMayGo
+      await route.continue()
+    })
+    await within(
+      PAGE_LIMIT_MS,
+      'Editing a reply that waits behind another press',
+      checkEditWhileWaiting(page, fixture.origin, waitingRow, receipts, letPressesGo),
+    )
   } catch (error) {
     const shown = await within(5_000, 'Reading the page', page.locator('body').innerText()).catch(String)
     console.error(['Errors in the page:', ...pageErrors, '', 'Text on the page:', shown.slice(0, 2_000), ''].join('\n'))
