@@ -2,7 +2,6 @@ import { DELEGATE_UNREAD } from '../../core/remote/hc-terminals'
 import { isSameTaskList, ompTodoFromBranch } from '../../core/domain/host-tasks'
 import { guidanceText } from '../../core/domain/model-text'
 import { gitPlaceIn } from '../../core/domain/gh'
-import type { GitPlace } from '../../core/domain/gh'
 import { delegatesInHerdr } from '../../core/remote/herdr'
 import {
   cleared,
@@ -10,9 +9,8 @@ import {
   notePrompt,
   startTurn,
   turnStarted,
-  placed,
-  withoutPlace,
   cutOffTurn,
+  withWorkLeft,
 } from '../../core/runtime/session-turns'
 import { needsUpdate, statusChanged } from '../../core/runtime/session-status'
 import { delegatesSettled } from '../../core/domain/children'
@@ -33,20 +31,13 @@ import { isDismissedAsk } from './tool-calls'
 import { isRunContinuing, isUnattended, sessionIdOf, sessionOwner } from './host-context'
 import type { HostContext, OmpContext } from './host-context'
 import type { SessionCalls } from './host-sessions'
+import { placedAt, sessionFolders } from './session-folders'
 import { lastAssistant, stopOf, textOfBlocks, userText } from './omp-messages'
 import type { Reply } from './omp-messages'
 import { withdrawnSends } from './withdrawn-sends'
 import type { EditorContext } from './withdrawn-sends'
 
 export const MESSAGE_TYPE = 'inbox'
-
-/**
- * The session placed in `cwd`, the folder omp runs it in now. omp's `/move` and `/wt` move a session to another
- * folder, and its place then starts over there.
- */
-function placedAt<S extends OmpState>(s: S, cwd: string, git: GitPlace): S {
-  return placed(s.place?.folder === cwd ? s : withoutPlace(s), cwd, git)
-}
 
 const begun = (s: OmpState, at: number) => turnSeen(turnStarted(s, at), OWN_PROCESS, at)
 
@@ -88,26 +79,10 @@ export function turnHandlers(
   let prompted: string | null = null
   /** How many times each session was cleared, so a reply that ends across a `/clear` stays out of the new conversation. */
   const clears = new Map<string, number>()
-  /** The folder each session ran in at its last event, so a move between turns places it again. */
-  const cwds = new Map<string, string>()
+  const folders = sessionFolders(context, change)
   /** The sessions started in this process. A send saved before a session's first start here was cut off. */
   const startedIds = new Set<string>()
   const typed = typedMessages(context.commandNames)
-
-  /** omp's `/move` and `/wt` move a session between turns, and announce it with a message. */
-  const followMove = (ctx: OmpContext) => {
-    const id = sessionIdOf(ctx)
-    const cwd = ctx.cwd
-    const before = cwds.get(id)
-    cwds.set(id, cwd)
-    if (before === undefined || before === cwd) return
-    deps.background(
-      gitPlaceIn(run, cwd)
-        // A later move wins over an earlier one whose git read ends last.
-        .then(git => change(id, s => (cwds.get(id) === cwd ? placedAt(s, cwd, git) : s)))
-        .catch(() => undefined),
-    )
-  }
 
   /**
    * Counts a prompt that reached the agent: matches it to a press and returns the notes the agent is told.
@@ -170,7 +145,7 @@ export function turnHandlers(
     const cwd = ctx.cwd
     memory.framesFor = id
     memory.shownCwd = () => ctx.cwd
-    cwds.set(id, ctx.cwd)
+    folders.note(id, cwd)
     const abandoned = running !== id ? running : null
     if (abandoned !== null) context.openDialogs.delete(abandoned)
     reportCounts(id, left === id ? undefined : left)
@@ -203,7 +178,7 @@ export function turnHandlers(
       gitPlaceIn(run, cwd)
         .then(git =>
           change(id, s => {
-            if (!isCurrent() || cwds.get(id) !== cwd) return s
+            if (!isCurrent() || !folders.isIn(id, cwd)) return s
             return placedAt(isSameTaskList(s.hostTasks, hostTasks) ? s : { ...s, hostTasks }, cwd, git)
           }),
         )
@@ -224,7 +199,7 @@ export function turnHandlers(
     }
     context.openDialogs.delete(id)
     prepared.delete(id)
-    cwds.delete(id)
+    folders.forget(id)
     typed.forget(id)
     if (noted?.id === id) noted = null
     if (agentTexts?.id === id) agentTexts = null
@@ -303,7 +278,7 @@ export function turnHandlers(
   const onMessageEnd = (event: { message: unknown }, ctx: OmpContext) => {
     const message = event.message as Reply
     if (isUnattended(ctx)) return
-    followMove(ctx)
+    folders.followMove(ctx)
     if (message.role !== 'assistant' || !Array.isArray(message.content)) return
     const id = sessionIdOf(ctx)
     const texts = agentTexts?.id === id ? agentTexts.texts : []
@@ -350,6 +325,7 @@ export function turnHandlers(
     const { id, isCurrent } = sessionOwner(ctx, memory)
     if (paused === id) {
       paused = null
+      await change(id, s => withWorkLeft(s, false)).catch(() => undefined)
       return
     }
     if (running === id) running = null
@@ -390,9 +366,13 @@ export function turnHandlers(
         takenOut = taken.editorText
         editor?.ui.setEditorText(takenOut)
       }
-      const queuesEmptyReply = isDialogDismissed
       const how = last?.stopReason === 'aborted' ? 'cancelled' : stop === null ? 'finished' : 'failed'
-      const ended = endedTurn(id, taken.state, reply, endedAt, { hostTasks, queuesEmptyReply, how })
+      const ended = endedTurn(id, taken.state, reply, endedAt, {
+        hostTasks,
+        queuesEmptyReply: isDialogDismissed,
+        how,
+        isWorkLeft: event.awaitingAsyncWork,
+      })
       addsPr = addsTabPr(s, ended)
 
       return { ...ended, stop }

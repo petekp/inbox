@@ -1,9 +1,11 @@
 import { expect, mock } from 'claude-code/testing'
 import { test } from './test-with-timeout'
+import type { Session } from '../types'
 import { SESSION_VERSION } from '../core/domain/session-version'
 import { PRESS_GUARD_MS, SETTLED_MS } from '../core/view/timing'
 import { statusPage } from '../core/view/status-page'
 import { w, world } from './hooks-world'
+import { offerWorld, READY, START_IMPORT } from './milestone-offer-world'
 import { PANE, replyField, selectRow, SAVED_SESSION, promptIn } from './hooks-helpers'
 
 test('a session saved with no version, mid-turn, by a process that ended loads with no turn running, its Done message goes, and its next save writes the session version', async ($, on) => {
@@ -339,4 +341,23 @@ test("a prompt that loads the conversation while the minute's tick loads it too 
     'Use Node',
     ['Use Node or Python?'],
   ])
+})
+
+test('a session that quit with a command still running loads with the row that offers the next phase', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  const quit = await offerWorld()
+  await quit.turn({ ledger: READY, isWorkLeft: true })
+  expect(quit.rows()).toEqual([])
+  w.stored.set('s:session-1', JSON.stringify({ ...SAVED_SESSION, ...quit.read() }))
+  const loaded: string[][] = []
+  on('state.set', { plugin: 'inbox', key: 'session' } as const, (_$, e, next) => {
+    const { ledger } = e.value as unknown as Session
+    if (ledger.milestoneOffer) loaded.push(ledger.items.map(i => i.ask))
+    return next(e)
+  })
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect(loaded[0]).toEqual([START_IMPORT])
 })

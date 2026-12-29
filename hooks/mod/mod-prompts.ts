@@ -182,7 +182,11 @@ async function promptNotes(m: Mod, e: PromptSubmitEvent): Promise<BesidePrompt> 
   const notice = origin.kind === 'task-notification' ? taskNotice(e.text) : null
   if (notice) {
     const delegate = notice.ids.map(id => delegateWaits.get(id)).find(name => name !== undefined)
-    if (notice.hasEnded) for (const id of notice.ids) retireChild(id)
+    if (notice.hasEnded)
+      for (const id of notice.ids) {
+        retireChild(id)
+        sessionState.turnCommands.delete(id)
+      }
     await noteChild(m, (o, at) =>
       delegate && notice.hasEnded ? childEnded(o, delegateRef(delegate), at) : noticeApplied(o, notice, at),
     )

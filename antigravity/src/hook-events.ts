@@ -272,7 +272,7 @@ export type TurnEvent =
     }
   | { kind: 'child-activity'; session: string; child: string; hook: HookEventName; fullyIdle?: boolean }
   | { kind: 'task-list'; session: string; steps: Step[]; stepIdx?: number | null }
-  | { kind: 'turn-end'; session: string; terminationReason: string; error: string }
+  | { kind: 'turn-end'; session: string; terminationReason: string; error: string; fullyIdle: boolean }
 
 /**
  * Pure. The turn events one hook gives, and the tracker after it. Every Stop of the root ends its turn, also while a
@@ -391,7 +391,7 @@ export function turnEvents(
 
       return result(stopped, [
         ...started,
-        { kind: 'turn-end', session, terminationReason: e.terminationReason, error: e.error },
+        { kind: 'turn-end', session, terminationReason: e.terminationReason, error: e.error, fullyIdle: e.fullyIdle },
       ])
     }
   }

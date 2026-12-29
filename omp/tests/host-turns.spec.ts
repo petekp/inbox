@@ -414,7 +414,7 @@ test('a run that waits on a background job ends its turn at the pause, the job r
   await call('agent_start', { type: 'agent_start' })
   await endAgent('The child is running.', { willContinue: true, awaitingAsyncWork: true })
   await settle()
-  expect(state().presence).toMatchObject({ isTurnRunning: false, turnsStarted: 1 })
+  expect(state().presence).toMatchObject({ isTurnRunning: false, turnsStarted: 1, workLeftIn: 1 })
   expect(w.completions.at(-1)?.prompt).toContain('The child is running.')
 
   await call('agent_start', { type: 'agent_start' })
@@ -428,7 +428,7 @@ test('a run that waits on a background job ends its turn at the pause, the job r
   await endAgent('The child finished.')
   await settle()
   expect(w.completions.length).toBe(calls)
-  expect(state().presence.turnsStarted).toBe(2)
+  expect(state().presence).toMatchObject({ turnsStarted: 2, workLeftIn: null })
 })
 
 test('/clear drops the session rows and Status, and a reply that ends across it stays out', async () => {

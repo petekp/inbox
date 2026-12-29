@@ -38,7 +38,8 @@ export function queueRecovery(saved: OmpState): Change | null {
  */
 export async function turnCutOff(saved: OmpState, now: () => number): Promise<Change | null> {
   const hasRunningChild = saved.ledger.overview?.children.some(c => c.endedAt === null) === true
-  if (!saved.presence.isTurnRunning && !hasRunningChild) return null
+  const isWorkLeft = saved.presence.workLeftIn != null
+  if (!saved.presence.isTurnRunning && !hasRunningChild && !isWorkLeft) return null
   const runner = openTurn(saved.presence)?.runner
   const isRunnerHere = runner?.machine === OWN_PROCESS.machine
   const isRunnerGone = isRunnerHere && !(await isProcessRunning(runner.pid, runner.startedAt, RUNNER_START_SLACK_MS))

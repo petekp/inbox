@@ -22,8 +22,11 @@ export type ActiveTurn = {
  */
 export type TypedTime = { at: number; since: number }
 
-/** `turn` is the session's `turnsStarted` during the turn, and `at` its `lastReplyAt`. */
-export type TurnEnd = { turn: number; at: number; how: 'finished' | 'failed' | 'cancelled' }
+/**
+ * `turn` is the session's `turnsStarted` during the turn, and `at` its `lastReplyAt`. `isStillRead` marks a cancelled turn
+ * that the inbox model reads all the same, as one does that ended on a dismissed dialog.
+ */
+export type TurnEnd = { turn: number; at: number; how: 'finished' | 'failed' | 'cancelled'; isStillRead?: true }
 
 /** When the person was last here. A session an earlier build saved also holds where the goal's steps stood then. */
 export type LastHere = { at: number }
@@ -112,6 +115,8 @@ export type Presence = {
   activeTurn?: ActiveTurn | null
   /** How the last turn ended. Absent in a session an earlier build saved. */
   lastTurnEnd?: TurnEnd | null
+  /** The turn that left the work still running at the last turn's end, such as a command. */
+  workLeftIn?: number | null
   /** The person's last message or press here. Absent in a session an earlier build saved. */
   lastHere?: LastHere | null
   /** The person's last absence of `AWAY_MS` or longer, once they came back. */

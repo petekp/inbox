@@ -23,7 +23,7 @@ import { publishedSession, unpublishSession } from '../../core/remote/herdr-app'
 import type { HerdrFileHost } from '../../core/remote/herdr-app'
 import { tellAway } from '../../core/runtime/away-calls'
 import { publishedDialog } from '../../core/remote/herdr-envelope'
-import { endTurn, turnEnded } from '../../core/runtime/session-turns'
+import { endTurn, turnEnded, withWorkLeft } from '../../core/runtime/session-turns'
 import { forkedFrom, hasLedger, isUnseen, needsCatchUp, statusChanged } from '../../core/runtime/session-status'
 import { sessionView } from '../../core/view/session-view'
 import { delegatesSettled } from '../../core/domain/children'
@@ -98,14 +98,20 @@ export function sessionCalls(context: HostContext) {
       hostTasks,
       how,
       queuesEmptyReply = false,
-    }: { hostTasks: OmpState['hostTasks']; how: TurnEnd['how']; queuesEmptyReply?: boolean },
+      isWorkLeft = false,
+    }: {
+      hostTasks: OmpState['hostTasks']
+      how: TurnEnd['how']
+      queuesEmptyReply?: boolean
+      isWorkLeft?: boolean | undefined
+    },
   ): OmpState {
     const ended = endTurn(OMP, { ...s, hostTasks }, reply, openPanels.has(id), at, {
       tab: panelScreenTab(id),
       queuesEmptyReply,
     })
 
-    return turnEnded(ended, at, undefined, how)
+    return withWorkLeft(turnEnded(ended, at, undefined, how), isWorkLeft)
   }
 
   /** Changes a session's saved state, then tells whoever draws it and the Herdr pane. */

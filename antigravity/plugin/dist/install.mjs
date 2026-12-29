@@ -288,9 +288,6 @@ var CROWDED_AFTER = STALE_AFTER / 2;
 var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
 var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);
 
-// ../core/domain/reply-parse.ts
-var CAPITALIZED_START = new RegExp("^\\p{Lu}[\\p{L}\\p{M}'\u2019-]*(?=[\\s,:;.!?]|$)", "u");
-
 // ../core/domain/inline.ts
 var INLINE = new RegExp(
   [
@@ -306,6 +303,9 @@ var INLINE = new RegExp(
 
 // ../core/domain/plain-text.ts
 var LINE_MARKER = new RegExp(`^[ \\t]*(?:-[ \\t]+(?=\\S)|\\*[ \\t]+(?=[\\p{L}\\p{Co}"'\u201C\u2018[(]|\\*\\*\\S)|#{2,6}[ \\t]+(?=\\S)|#[ \\t]+(?=\\p{Lu}))`, "gmu");
+
+// ../core/domain/reply-parse.ts
+var CAPITALIZED_START = new RegExp("^\\p{Lu}[\\p{L}\\p{M}'\u2019-]*(?=[\\s,:;.!?]|$)", "u");
 
 // ../core/domain/forge.ts
 function cliName(forge) {

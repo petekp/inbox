@@ -3,6 +3,7 @@ import { emptySession, upgradeSession, type SavedSession } from '../../core/view
 import { sessionToolFields, TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { recorded } from '../../core/runtime/session-presses'
 import { withQueueNotConfirmed } from '../../core/runtime/message-moves'
+import { withProcessGone } from '../../core/runtime/session-turns'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
 import type { AgentTool, SaveFailure } from '../../core/runtime/tools'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
@@ -158,7 +159,7 @@ export function broughtBack(drawn: Session, loaded: Session, isTurnLost: boolean
   const saved = loaded.presence.activeTurn
   const lostTurn = saved && (isTurnLost || saved.isLost) ? { ...saved, isLost: true as const } : null
 
-  const settled = withQueueNotConfirmed(loaded)
+  const settled = withQueueNotConfirmed(withProcessGone(loaded))
   const isShownLost = ({ deliveryId }: Session['sent'][number]) =>
     Object.values(settled.lastActions).some(
       ({ delivery }) => delivery?.state === 'unconfirmed' && delivery.id !== undefined && delivery.id === deliveryId,
@@ -169,6 +170,6 @@ export function broughtBack(drawn: Session, loaded: Session, isTurnLost: boolean
     sent: settled.sent.filter(isShownLost).map(x => ({ ...x, phase: 'uncertain' as const })),
     stop,
     turn: emptySession().turn,
-    presence: { ...loaded.presence, isTurnRunning, activeTurn: lostTurn },
+    presence: { ...settled.presence, isTurnRunning, activeTurn: lostTurn },
   })
 }

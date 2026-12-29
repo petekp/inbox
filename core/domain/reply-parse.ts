@@ -1,6 +1,8 @@
 import type { Exchange, Help, Item, Ledger } from '../../types'
 import { recommendedOption } from './ask-match'
 import { keyWords, words } from './ask-words'
+import { readOffer } from './milestone-offer'
+import type { OfferLine } from './milestone-offer'
 import { baseName } from './open-targets'
 import { commandText, helpFields, PERSON_ONLY_REASON, readHelp } from './reply-parse-help'
 import { promptCommandHelp } from './step-forms'
@@ -32,6 +34,8 @@ export type Update = {
   /** Findings an item now asks about: an open item's id, or the place of a NEW item in `added`. */
   asked: { id: string; item: string | number }[]
   todos: string[]
+  /** The milestone the reply left to the person to start. Absent when it left none. */
+  offer?: OfferLine
   /**
    * The places in `added` of NEW lines whose recommendation nothing in the exchange said, once `exchangeChecked`
    * checked the update. Such a line that restates a question the agent recorded leaves its recommendation.
@@ -111,7 +115,7 @@ function squash(command: string): string {
   return command.trim().replace(/\s+/g, ' ')
 }
 
-const KEY_LINE = /^\s*[-*]?\s*(?:(NONE)(?::|\s|$)|(CLOSED|FIXED|ASKED|NEW|UPDATE|HELP|TODO)\s*:)\s*(.*)$/
+const KEY_LINE = /^\s*[-*]?\s*(?:(NONE)(?::|\s|$)|(CLOSED|FIXED|ASKED|NEW|UPDATE|HELP|TODO|OFFER)\s*:)\s*(.*)$/
 
 function keyOf(line: string): { key: string; value: string } | null {
   const m = KEY_LINE.exec(line)
@@ -231,6 +235,7 @@ export function parseReply(
   const helps: { target: string; help: Help }[] = []
   const asks: { id: string; target: string }[] = []
   const todos: string[] = []
+  let offer: OfferLine | null = null
   const droppedLines: string[] = []
   let seen = 0
   const lines = text.split(NL)
@@ -284,6 +289,10 @@ export function parseReply(
     } else if (key === 'TODO') {
       if (!value) droppedLines.push(raw.trim())
       else if (!isTakenUp(value, source)) todos.push(value)
+    } else if (key === 'OFFER') {
+      const read = readOffer(parsed.value)
+      if (read && offer === null) offer = read
+      else droppedLines.push(raw.trim())
     } else if (key === 'UPDATE') {
       const [target, options, rec, ask] = value.split('|').map(dash)
       const id = target?.match(/\b(i\d+)\b/)?.[1]
@@ -319,7 +328,16 @@ export function parseReply(
 
   return seen === 0
     ? null
-    : { closed, added, helped, updated, asked, todos, ...(droppedLines.length > 0 ? { droppedLines } : {}) }
+    : {
+        closed,
+        added,
+        helped,
+        updated,
+        asked,
+        todos,
+        ...(offer ? { offer } : {}),
+        ...(droppedLines.length > 0 ? { droppedLines } : {}),
+      }
 }
 
 /** A NEW line's options field: two or more answers of at most 5 words each, separated by " / ", and no question. */

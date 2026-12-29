@@ -13,6 +13,7 @@ import {
   type Owner,
 } from './mod-sessions'
 import { emptySession, upgradeSession } from '../../core/view/session-files'
+import { withMilestoneOfferSettled } from '../../core/view/milestone-offer-settled'
 import { pruned } from '../../core/runtime/session-presses'
 import { movedLegacyCommands } from '../../core/runtime/command-store'
 import { heldReplies } from '../../core/view/timing'
@@ -35,8 +36,8 @@ type SessionWriteCalls = Pick<
 >
 
 /**
- * Replaces the drawn session outside the write loop, as a conversation switch or load does. A change that returns
- * the session it was given writes nothing.
+ * Replaces the drawn session outside the write loop, as a conversation switch or load does, and settles the row that
+ * offers the next milestone. A change that returns the session it was given writes nothing.
  */
 export async function replaceDrawn(
   m: Pick<Mod, 'writeSession'> & { atoms: Pick<Mod['atoms'], 'session'> },
@@ -45,7 +46,7 @@ export async function replaceDrawn(
   const cur = await m.atoms.session.read()
   if (change(cur) === cur) return cur
 
-  return m.writeSession(s => ({ ...change(s), revision: s.revision + 1 }))
+  return m.writeSession(s => ({ ...withMilestoneOfferSettled(change(s)), revision: s.revision + 1 }))
 }
 
 /**

@@ -76,7 +76,7 @@
 # Runs default to 8 for the model suite and 5 for the agent suite.
 # --dry-run prints the planned calls and exits 0 without checking auth, CLIs, or preflights.
 # --max-calls stops launching new calls once the reserved budget is reached, exiting 2 if runs remain ungraded.
-# --max-cost does the same in the agent and Status suites once the cost agents reported reaches that many US dollars.
+# --max-cost does the same in the model, agent and Status suites once the cost agents reported reaches that many US dollars.
 # A call out by then still finishes, so a run can end over it by the calls --parallel lets go at once. Only Claude
 # reports its cost: Codex and agy add nothing to it, and neither does a Claude call that timed out.
 # --parallel sets how many runs of the agent or Status suite go at once. It defaults to 6. Lower it when the account

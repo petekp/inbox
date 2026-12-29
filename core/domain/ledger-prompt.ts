@@ -2,6 +2,7 @@ import type { Closed, Exchange, Item, Ledger } from '../../types'
 import { isAskedForChoices } from './ask-match'
 import { MAX_CLOSED } from './ledger-close'
 import { expiredReason } from './ledger-expiry'
+import { planBlocks } from './milestone-offer'
 import type { Host } from './model-text'
 import { WITHDRAWN_REC } from './reply-parse'
 import { clipMiddle, numberBlocks } from './text'
@@ -94,8 +95,11 @@ export function exchangeBlocks(ex: Exchange): string[] {
   ]
 }
 
-export function buildPrompt(ledger: Ledger, ex: Exchange): string {
-  return [...ledgerBlocks(ledger), ...exchangeBlocks(ex), `<screen>${NL}${ex.screen}${NL}</screen>`].join(NL)
+/** A delegate session adds no question, so its prompt leaves out the plan that could offer one. */
+export function buildPrompt(ledger: Ledger, ex: Exchange, isDelegate = false): string {
+  const screen = `<screen>${NL}${ex.screen}${NL}</screen>`
+
+  return [...ledgerBlocks(ledger), ...exchangeBlocks(ex), screen, ...(isDelegate ? [] : planBlocks(ledger))].join(NL)
 }
 
 export function personText(person: string | null, trigger: string | null): string {

@@ -17,7 +17,7 @@ import { agyVersion } from './agy-agent'
 import { agyCli } from './agy-cli'
 import { preflightLine, startAgyRoute } from './agy-model'
 import { claudeCallRecord, requestShapes, shapeLine } from './request-shape'
-import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls } from './eval-budget'
+import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls, parseMaxCost } from './eval-budget'
 import { bundleSha256, changedCliSnapshots, snapshotClis } from './eval-cli-check'
 import { claudeModelMatches, isAuthOrQuotaError } from './eval-isolation'
 import { earlierRuns, provenance, resultsPath, sha256, writeResults } from './eval-receipts'
@@ -41,6 +41,7 @@ const { values } = parseArgs({
     preflight: { type: 'boolean', default: false },
     'dry-run': { type: 'boolean', default: false },
     'max-calls': { type: 'string' },
+    'max-cost': { type: 'string' },
   },
 })
 const agents = selectAgents(values.agent)
@@ -50,8 +51,19 @@ const cases: Case[] = selectCases(caseFiles.cases, values.case)
 const recordedCases = caseFiles.cases.filter(c => c.recordQuestion)
 const plannedCalls = agents.length * cases.length * runs
 const maxCalls = values['max-calls'] !== undefined ? parseMaxCalls(values['max-calls']) : plannedCalls * 3 + 1
+const maxCostUsd = parseMaxCost(values['max-cost'])
 if (values['dry-run']) {
-  console.log(formatDryRun({ suite: 'model', agents, cases: cases.length, runsPerCase: runs, plannedCalls, maxCalls }))
+  console.log(
+    formatDryRun({
+      suite: 'model',
+      agents,
+      cases: cases.length,
+      runsPerCase: runs,
+      plannedCalls,
+      maxCalls,
+      maxCostUsd,
+    }),
+  )
   process.exit(0)
 }
 const REQUESTED: Record<Agent, string> = { claude: CLAUDE_MODEL, codex: MODEL, agy: INBOX_MODEL }
@@ -247,7 +259,7 @@ function job(agent: Agent, c: Case, n: number) {
   return { agent, name: c.name, run: n, requested: REQUESTED[agent] }
 }
 
-const budget = new CallBudget(maxCalls)
+const budget = new CallBudget(maxCalls, maxCostUsd)
 const breaker = new HostCircuitBreaker()
 const jobs: Job<Result>[] = agents.flatMap(a =>
   cases.flatMap(c => {

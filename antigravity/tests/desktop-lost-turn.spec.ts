@@ -125,3 +125,15 @@ test('a turn of the agy CLI, which records no stop, says nothing', async () => {
   await t.app.server.end()
   expect(await t.reopen('99999-second')).toBe('idle')
 })
+
+test('a command the last turn left running counts until the app that ran it has quit', async () => {
+  const t = await runningTurn()
+  await t.fire({ hookEventName: 'Stop', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: false })
+  const workLeftIn = async () => (await agyStore.readState(t.app.dir, CONV_A)).presence.workLeftIn
+  await t.app.tool('inbox_view', {}, { [CONV_META]: CONV_A })
+  expect(await workLeftIn()).toBe(1)
+
+  await t.app.server.end()
+  await t.reopen('99999-second')
+  expect(await workLeftIn()).toBeNull()
+})

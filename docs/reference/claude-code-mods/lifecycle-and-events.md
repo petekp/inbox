@@ -79,6 +79,7 @@ From [R#events] unless marked.
 
 - `prompt.submit` notes: "If your hook returns a `drop` after its `next(e)` call let the prompt through, the turn still runs, and the hook fails". "Text from these hooks that changes between requests invalidates the prompt cache." [E#rewrite-or-add-to-a-prompt]
 - `PromptSubmitInput` is `{ text, attachments?, context?, turnId?, wait, origin }`. `origin` is set by the engine, and "no hook may set one". Context "past 100,000 characters (200,000 together)" is cut to a head and a path. [T: `PromptSubmitInput`]
+- The notice that a background command ended reaches `prompt.submit` while a turn still runs. It comes at the turn's next model request, not when the command ends, with `origin.kind` `task-notification` and the running turn's `turnId`. Checked on 2.1.358 with `claude -p`, a probe mod and a local stand-in for the Messages API.
 - `session.append`: `door` is one of prompt, command, response, tool-result, tool-message, delivery, attachment, hook-context, note, compaction, notice. A hook may rewrite `message.content` only. [T: `session.append`]
 - The inbox hooks as of commit `286257d` (`on(...)` calls in `hooks/`): `command.run`, `config.set`, `prompt.submit`, `session.append`, `session.attach`, `session.end`, `session.start`, `classic.SessionStart`, `classic.PermissionRequest`, `classic.StopFailure`, `tool.call` ×3, `tool.describe` ×2, `turn.complete`, `turn.start`, `turn.step`, `ui.close`, `ui.message`, `ui.press`, `ui.render` ×2, `ui.scroll`.
 
