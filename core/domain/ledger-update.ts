@@ -18,6 +18,7 @@ import { namesSubject } from './ask-subject'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { expireOpen } from './ledger-expiry'
 import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
+import { withOfferCaughtUp, withOfferRead, withOfferRows, withoutOfferRows } from './milestone-offer'
 import { plainUpdate } from './plain-rows'
 import { plainText } from './plain-text'
 import { hasUnansweredPoint } from './point-answers'
@@ -75,10 +76,13 @@ export function applyExchangeUpdate(
 ): Ledger {
   const press = exchange.press
   const talkedAboutId = press && SENT_PRESS_KINDS[press.action] === 'talk' ? press.id : null
-  const checked = exchangeChecked(ledger, update, [exchange])
+  const read = withOfferRead(ledger, update, exchange, now)
+  const others = withoutOfferRows(read)
+  const checked = exchangeChecked(others, update, [exchange])
   const closed = checked.closed.filter(c => c.id !== talkedAboutId)
+  const applied = applyUpdate(others, { ...checked, closed }, now, exchange.turn, promptAt, below, isAsking)
 
-  return applyUpdate(ledger, { ...checked, closed }, now, exchange.turn, promptAt, below, isAsking)
+  return withOfferRows(applied, read)
 }
 
 /**
@@ -94,7 +98,11 @@ export function applyCatchUp(
   below: readonly AskBelow[] = [],
   isAsking: IsAsking = hasUnansweredPoint,
 ): Ledger {
-  return applyUpdate(ledger, exchangeChecked(ledger, update, read), now, ledger.turn, promptAt, below, isAsking)
+  const older = withOfferCaughtUp(ledger, read)
+  const others = withoutOfferRows(older)
+  const checked = exchangeChecked(others, update, read)
+
+  return withOfferRows(applyUpdate(others, checked, now, ledger.turn, promptAt, below, isAsking), older)
 }
 
 /**
@@ -102,7 +110,9 @@ export function applyCatchUp(
  * inbox. Its other lines still apply.
  */
 export function withoutNewAsks(u: Update): Update {
-  return { ...u, added: [], todos: [] }
+  const { offer: _offer, ...rest } = u
+
+  return { ...rest, added: [], todos: [] }
 }
 
 /**

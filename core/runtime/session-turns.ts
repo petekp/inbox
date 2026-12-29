@@ -2,6 +2,7 @@ import { linkDialogs } from '../domain/dialogs'
 import { isAgentMessage } from '../domain/conversation'
 import { EMPTY } from '../domain/ledger'
 import { withPersonTurn } from '../domain/ledger-expiry'
+import { withOfferOlder } from '../domain/milestone-offer'
 import { applyExchangeUpdate, withoutNewAsks } from '../domain/ledger-update'
 import { parseReply } from '../domain/reply-parse'
 import type { Update } from '../domain/reply-parse'
@@ -25,7 +26,7 @@ import type { SentBy } from './message-moves'
 import { replyPrRefs } from '../domain/pr-refs'
 import type { Exchange, Session, TurnEnd, TypedTime } from '../../types'
 import { NO_TURN } from '../view/session-files'
-import { unsentAnswers, withArrivedReplies, withRepliesOnTheirWay } from '../domain/closed-answers'
+import { ledgerTold, unsentAnswers, withRepliesOnTheirWay } from '../domain/closed-answers'
 import { repliedAtTurnEnd } from '../domain/last-actions'
 import { withGoalEditedNote, withLeftPlanChecked, withPlanLeftNote } from './agent-plan-notes'
 import { commandFindings, withMadePrs, withNewPrRefs } from './command-findings'
@@ -38,7 +39,7 @@ import { noteShown, personHere } from './session-presence'
  */
 export function startContext(host: Host, s: Session, source: string | undefined): string | null {
   const carried = carryText(
-    withArrivedReplies(s.ledger, s.lastActions),
+    ledgerTold(s.ledger, s.lastActions),
     START_TITLE,
     unsentAnswers(s.ledger.closed, s.lastActions),
   )
@@ -78,6 +79,7 @@ export function cleared<S extends Session>(s: S): S {
       isUpdating: false,
       activeTurn: null,
       lastTurnEnd: null,
+      workLeftIn: null,
       lastHere: null,
       back: null,
       awayNote: null,
@@ -163,6 +165,17 @@ export function turnEnded<S extends Session>(s: S, at: number | null, clock?: nu
 }
 
 /**
+ * Notes whether work the agent started still runs as its turn ends, such as a test run in the background. The turn that
+ * first left some keeps the mark, so work that runs on, such as a dev server, counts for that turn alone.
+ */
+export function withWorkLeft<S extends Session>(s: S, isLeft: boolean): S {
+  const before = s.presence.workLeftIn ?? null
+  const workLeftIn = isLeft ? (before ?? s.presence.turnsStarted) : null
+
+  return workLeftIn === before ? s : { ...s, presence: { ...s.presence, workLeftIn } }
+}
+
+/**
  * Notes that the person sent `text`, a message they typed, at `at`. A host never calls it for one a press sent. One that
  * another agent typed into the session through Herdr is not the person's, so it changes nothing, and the prompt that
  * launched a delegate session, as `delegate` says, only saves when it came. A choice the agent made
@@ -187,13 +200,27 @@ export const withTypedTime = <S extends Session>(s: S, typedTime: TypedTime | nu
 export const withoutTypedTime = <S extends Session>(s: S, refused: TypedTime, before: TypedTime | null): S =>
   s.presence.typedTime?.at === refused.at ? { ...s, presence: { ...s.presence, typedTime: before } } : s
 
+function withNothingToRead<S extends Session>(s: S): S {
+  if (!s.presence.lastTurnEnd?.isStillRead) return s
+  const { isStillRead: _queued, ...lastTurnEnd } = s.presence.lastTurnEnd
+
+  return { ...s, presence: { ...s.presence, lastTurnEnd } }
+}
+
+/**
+ * `s` without the marks only the process that ran its last turn could take off. The end of what that turn left running
+ * may never be told, so nothing counts as left running, and a turn that nothing queued to read no longer waits for it.
+ */
+export const withProcessGone = <S extends Session>(s: S): S => withWorkLeft(withNothingToRead(s), false)
+
 /**
  * A reload or a quit can cut off a turn's end, so at load no turn runs. A turn the agent still runs sets it again at
  * its next start. The turn keeps its words and activity, marked cut off, for a run that starts again with no prompt.
  * `isRunnerGone` says the host knows that the turn's process ended before the turn did, so the Status says the agent
  * stopped. A host that cannot tell that from a cancel leaves it out.
  */
-export function cutOffTurn<S extends Session>(s: S, now: number, isRunnerGone = false): S {
+export function cutOffTurn<S extends Session>(saved: S, now: number, isRunnerGone = false): S {
+  const s = withProcessGone(saved)
   const { isTurnRunning, turnsStarted } = s.presence
   if (!isTurnRunning) return s
   const ended = turnEnded(s, null, now)
@@ -283,7 +310,7 @@ export function recordPrompt<S extends Session>(
   const ledger = isPersonTurn ? withPersonTurn(counted) : counted
   const r = promptNotes(
     host,
-    withArrivedReplies(ledger, s.lastActions),
+    ledgerTold(ledger, s.lastActions),
     { text, isPress: sentBy !== null, isOpen },
     s.told,
     unsentAnswers(s.ledger.closed, s.lastActions),
@@ -398,7 +425,9 @@ export function applied<S extends Session>(
       presence: { ...s.presence, ledgerState: 'failed', failedAttempts: s.presence.failedAttempts + 1 },
     }
   const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed
-  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below, isAskingIn(s)) : s.ledger
+  const ledger = update
+    ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below, isAskingIn(s))
+    : withOfferOlder(s.ledger, ex)
   const hasDroppedReply = s.presence.hasDroppedReply || !parsed
   const isCurrent = !hasDroppedReply
   const failedAttempts = parsed ? s.presence.failedAttempts : s.presence.failedAttempts + 1

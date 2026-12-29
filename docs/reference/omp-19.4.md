@@ -15,7 +15,7 @@ The sections up to "Evals" were checked on 2026-12-05 against `@oh-my-pi/pi-codi
 ## `/move` and `/wt`
 
 - **They end a running turn first [live 19.4.4].** Each aborts the run, which ends with a plain `agent_end` whose last message has `stopReason` `aborted`. Then omp moves the session (`modes/controllers/command-controller.ts:#relocateSession`) and adds a `session-move` custom message (`session/session-move-notice.ts`). That message starts no turn. No other extension event marks the move.
-- **`ctx.cwd` follows the move [source and live 19.4.4].** It reads `sessionManager.getCwd()` (`extensibility/extensions/runner.ts`). The inbox saves the new folder, branch and GitHub repository as soon as any message ends in the new folder (`omp/src/host-turns.ts:followMove`). A `!cd` the person runs moves the session with no message, so the inbox saves the move at the next message or turn end [source 19.4.4].
+- **`ctx.cwd` follows the move [source and live 19.4.4].** It reads `sessionManager.getCwd()` (`extensibility/extensions/runner.ts`). The inbox saves the new folder, branch and GitHub repository as soon as any message ends in the new folder (`omp/src/session-folders.ts:sessionFolders`). A `!cd` the person runs moves the session with no message, so the inbox saves the move at the next message or turn end [source 19.4.4].
 
 ## Tools
 

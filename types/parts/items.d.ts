@@ -48,6 +48,20 @@ export type Item = {
   previewPage?: string
   /** The parts the person answers one by one, in place of `options` and `rec`: from the `points` of the agent's records. */
   points?: Point[]
+  /** The milestone this question offers to start. Only the item of the ledger's `milestoneOffer` has it. */
+  startsMilestone?: string
+}
+
+/**
+ * The offer to start the milestone `item.startsMilestone`, which the agent left to the person. `item` is in the ledger's
+ * `items` only while the person can act on it, as `core/view/milestone-offer-settled.ts` decides.
+ */
+export type MilestoneOffer = {
+  item: Item
+  /** Whether no later reply was read, so none says the milestone started. */
+  isFromLastReply: boolean
+  /** Set once a later turn did other work. The row then stays only while a press or reply on it has not arrived. */
+  isOver?: true
 }
 
 /** One part of a question that asks for one decision on several things, such as one of seven design rules to approve. */

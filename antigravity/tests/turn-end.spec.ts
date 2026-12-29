@@ -104,7 +104,7 @@ test('an overdue error status cuts off the turn with an api-error stop, and a la
 
   const late = applyTurnEvent(
     r.s,
-    { kind: 'turn-end', session: 'root', terminationReason: 'ERROR', error: 'Service unavailable' },
+    { kind: 'turn-end', session: 'root', terminationReason: 'ERROR', error: 'Service unavailable', fullyIdle: true },
     { now: 21_000, isOpen: false, reply: 'Partial output.' },
   )
   expect(late.state.pending).toHaveLength(1)

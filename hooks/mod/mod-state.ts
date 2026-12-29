@@ -99,6 +99,8 @@ class SessionState {
   isPermissionAnswered = false
   turnBox: string | null = null
   isDialogDismissed = false
+  /** The task ids of the commands the running turn started in the background, until each ends. */
+  readonly turnCommands = new Set<string>()
   loadRevision = 0
   /** From turn-on, /clear or /resume until that conversation's saved rows are loaded. */
   isConversationLoading = true
@@ -136,6 +138,7 @@ export function resetTurn() {
   sessionState.stepTexts = []
   sessionState.turnBox = null
   sessionState.isDialogDismissed = false
+  sessionState.turnCommands.clear()
 }
 
 class ModState {

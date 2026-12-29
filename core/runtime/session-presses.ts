@@ -33,6 +33,8 @@ import {
   withMessageWaiting,
   withQueueNotConfirmed,
 } from './message-moves'
+import { withOfferRows, withoutOfferRows } from '../domain/milestone-offer'
+import { withMilestoneOfferSettled } from '../view/milestone-offer-settled'
 import type { PressTexts } from '../domain/press-messages'
 import type { RowPress } from '../domain/presses'
 import { toolAnswer } from './tools'
@@ -302,8 +304,10 @@ export function recorded<S extends Session>(
   files: RecordFiles = NO_RECORD_FILES,
 ): { state: S } & Omit<ToolAnswer, 'ledger'> {
   const presses = { lastActions: s.lastActions, turnStartedAt: s.presence.turnStartedAt }
-  const r = toolAnswer(host, s.ledger, s.prViews, tool, args, now, presses, fields, delegate, earlier, below, files)
-  const ledger = withRepliesOnTheirWay(s, withOrderStatuses(r.ledger, s.prViews.views))
+  const read = withoutOfferRows(s.ledger)
+  const r = toolAnswer(host, read, s.prViews, tool, args, now, presses, fields, delegate, earlier, below, files)
+  const changed = withOfferRows(r.ledger, s.ledger)
+  const ledger = withRepliesOnTheirWay(s, withOrderStatuses(changed, s.prViews.views))
   const isOpen = (id: string) => ledger.items.some(i => i.id === id)
   const told = { ...s.told, closed: s.told.closed.filter(id => !isOpen(id)) }
   const state = linkDialogs({ ...s, ledger, told }, now)
@@ -372,18 +376,21 @@ function withKeptChoices(ledger: Ledger, replied: ReadonlySet<string>): Ledger {
 /**
  * `s` as every write saves it. Each closed list is cut to its newest records, and keeps the records of `rowsInPlace`
  * for the session's live `viewers`. A PR's view goes once `isViewKept` no longer keeps it, and the collapses settle as
- * `settledCollapses` says. A choice the agent no longer makes goes once no reply to it keeps it.
+ * `settledCollapses` says. A choice the agent no longer makes goes once no reply to it keeps it. The row
+ * that offers the next milestone shows as `withMilestoneOfferSettled` says.
  */
 export function pruned<S extends Session>(s: S, now = Date.now(), viewers: ViewerLeases = {}): S {
   const inPlace = rowsInPlace(s, now, viewers)
   const replied = repliedChoices(s.lastActions, now, inPlace)
 
-  return settledCollapses({
+  const kept = {
     ...s,
     ledger: withKeptChoices(pruneClosed(s.ledger, inPlace), replied),
     prViews: keptPrViews(s, now),
     typed: settledTyped(s.typed, s.lastActions),
-  })
+  }
+
+  return settledCollapses(withMilestoneOfferSettled(kept))
 }
 
 /** Unlinks each ref of `noPrs`: one GitHub says is no PR, as a reply's "PR #12" for an issue's number is, or one the inbox does not read. */

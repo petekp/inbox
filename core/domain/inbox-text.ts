@@ -23,7 +23,7 @@ export function screenText(host: Host, isOpen: boolean, tab: ScreenTab | null): 
 }
 
 export function latestBatch(ledger: Ledger): Item[] {
-  return ledger.batchTurn === 0 ? [] : ledger.items.filter(i => i.turn === ledger.batchTurn)
+  return ledger.batchTurn === 0 ? [] : ledger.items.filter(i => i.turn === ledger.batchTurn && !i.startsMilestone)
 }
 
 function describe(item: Item): string {

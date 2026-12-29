@@ -226,5 +226,10 @@ export const CODEX: Client = {
       reason: 'Draws no page for the points yet, and no agent can record any.',
     },
     'agent-milestones': { kind: 'full' },
+    'milestone-offer': {
+      kind: 'different',
+      reason:
+        "Codex's Stop hook does not say whether a command still runs. A command that outlasts its call gets no PostToolUse, and neither does a call a hook denied, so the hooks cannot tell the two apart. The row that offers the next step waits for such a command only when the reply says so.",
+    },
   },
 }

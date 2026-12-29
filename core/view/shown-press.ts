@@ -2,6 +2,7 @@ import { sessionPrs } from '../domain/pr-fetch'
 import type { AnswerMessage, PressTexts } from '../domain/press-messages'
 import { isReplyAction } from '../domain/presses'
 import type { RowPress } from '../domain/presses'
+import { withMilestoneOfferSettled } from './milestone-offer-settled'
 import { isPrPress } from './pr-press'
 import type { PrPress } from './pr-press'
 import { applyPress } from './press-reducer'
@@ -44,6 +45,10 @@ export function withPressesShown<S extends Session>(s: S, shown: readonly ShownP
     if ('stale' in r) return acc
     const lasts = r.last ? { [press.id]: r.last } : {}
 
-    return { ...acc, ledger: r.ledger, lastActions: withLasts(acc.lastActions, lasts, r.dropLast ? [press.id] : []) }
+    return withMilestoneOfferSettled({
+      ...acc,
+      ledger: r.ledger,
+      lastActions: withLasts(acc.lastActions, lasts, r.dropLast ? [press.id] : []),
+    })
   }, s)
 }

@@ -326,6 +326,20 @@ export type Item = {
   previewPage?: string
   /** The parts the person answers one by one, in place of `options` and `rec`: from the `points` of the agent's records. */
   points?: Point[]
+  /** The milestone this question offers to start. Only the item of the ledger's `milestoneOffer` has it. */
+  startsMilestone?: string
+}
+
+/**
+ * The offer to start the milestone `item.startsMilestone`, which the agent left to the person. `item` is in the ledger's
+ * `items` only while the person can act on it, as `core/view/milestone-offer-settled.ts` decides.
+ */
+export type MilestoneOffer = {
+  item: Item
+  /** Whether no later reply was read, so none says the milestone started. */
+  isFromLastReply: boolean
+  /** Set once a later turn did other work. The row then stays only while a press or reply on it has not arrived. */
+  isOver?: true
 }
 
 /** One part of a question that asks for one decision on several things, such as one of seven design rules to approve. */
@@ -742,6 +756,8 @@ export type Ledger = {
   workPaths?: string[]
   /** The order the agent set for the PRs tab with `order_prs`, or null for the tab's own order. The tab also shows the PRs it ranks, which are not in `prs` unless the session linked them. */
   prOrder: PrOrder | null
+  /** The offer to start the next milestone. Absent when there is none. */
+  milestoneOffer?: MilestoneOffer
   nextId: number
   /** How many prompts the session has recorded, from the person or from another agent. */
   turn: number
@@ -775,8 +791,11 @@ export type ActiveTurn = {
  */
 export type TypedTime = { at: number; since: number }
 
-/** `turn` is the session's `turnsStarted` during the turn, and `at` its `lastReplyAt`. */
-export type TurnEnd = { turn: number; at: number; how: 'finished' | 'failed' | 'cancelled' }
+/**
+ * `turn` is the session's `turnsStarted` during the turn, and `at` its `lastReplyAt`. `isStillRead` marks a cancelled turn
+ * that the inbox model reads all the same, as one does that ended on a dismissed dialog.
+ */
+export type TurnEnd = { turn: number; at: number; how: 'finished' | 'failed' | 'cancelled'; isStillRead?: true }
 
 /** When the person was last here. A session an earlier build saved also holds where the goal's steps stood then. */
 export type LastHere = { at: number }
@@ -865,6 +884,8 @@ export type Presence = {
   activeTurn?: ActiveTurn | null
   /** How the last turn ended. Absent in a session an earlier build saved. */
   lastTurnEnd?: TurnEnd | null
+  /** The turn that left the work still running at the last turn's end, such as a command. */
+  workLeftIn?: number | null
   /** The person's last message or press here. Absent in a session an earlier build saved. */
   lastHere?: LastHere | null
   /** The person's last absence of `AWAY_MS` or longer, once they came back. */

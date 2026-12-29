@@ -8,6 +8,7 @@ import { reconcileUpdateStatus } from '../../core/runtime/session-host'
 import type { SessionHost, UpdateHost } from '../../core/runtime/session-host'
 import { withAttemptsUncertain, withHolds } from '../../core/runtime/session-presses'
 import type { SendOutcome } from '../../core/runtime/session-presses'
+import { withProcessGone } from '../../core/runtime/session-turns'
 import { withCollapse } from '../../core/view/collapse'
 import { replyTooLongError } from '../../core/view/mcp-tab'
 import type { McpPressReply, McpTabView } from '../../core/view/mcp-tab'
@@ -45,6 +46,14 @@ function refuseEarlierHeld(s: AgyState, startedAt: number, reason: string): AgyS
     ;({ ledger, told } = reopenedOnRefusal({ ledger, told }, rowId, last.at))
   }
   return refused.length > 0 ? withPointsSettled({ ...s, lastActions, ledger, told }, refused) : s
+}
+
+/** `s` without what a turn that ended before `startedAt` left running, since the app that ran it ended too. */
+function withoutEarlierWork(s: AgyState, startedAt: number): AgyState {
+  const { lastReplyAt } = s.presence
+  const isTurnOfEarlierApp = lastReplyAt !== null && lastReplyAt < startedAt
+
+  return isTurnOfEarlierApp ? withProcessGone(s) : s
 }
 
 export type DesktopHostOptions = {
@@ -198,7 +207,9 @@ export function createDesktopHandlers({
               x.deliveryId === null ||
               (!inFlightSends.has(sendKey(id, x.deliveryId)) && !live?.hasDelivery(x.deliveryId)),
           )
-          return refuseEarlierHeld(unconfirmed, desktop.startedAt, PANE_CLOSED_BEFORE_SEND)
+          const { startedAt } = desktop
+
+          return withoutEarlierWork(refuseEarlierHeld(unconfirmed, startedAt, PANE_CLOSED_BEFORE_SEND), startedAt)
         }),
       )
       .then(() => {

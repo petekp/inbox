@@ -196,7 +196,7 @@ function idNumber(id: string): number {
  * Order matters: answerNote reads the batch by position, and expireOpen
  * closes the oldest items the inbox model added first.
  */
-function inIdOrder<T extends { id: string }>(open: T[], entry: T): T[] {
+export function inIdOrder<T extends { id: string }>(open: T[], entry: T): T[] {
   const at = open.findIndex(x => idNumber(x.id) > idNumber(entry.id))
 
   return at < 0 ? [...open, entry] : [...open.slice(0, at), entry, ...open.slice(at)]

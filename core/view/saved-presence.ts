@@ -77,6 +77,7 @@ export function savedPresence(saved: Partial<Presence> | undefined): Partial<Pre
     ...kept(fields, 'typedTime', isTypedTime),
     ...kept(fields, 'activeTurn', isActiveTurn),
     ...kept(fields, 'lastTurnEnd', isTurnEnd),
+    ...kept(fields, 'workLeftIn', isNumber),
     ...kept(fields, 'lastHere', isLastHere),
     ...kept(fields, 'back', isAbsence),
     ...kept(fields, 'awayNote', isAwayNote),

@@ -144,5 +144,6 @@ export const HERDR: LookTable = {
     'next-session': { kind: 'full' },
     'question-points': { kind: 'full' },
     'agent-milestones': { kind: 'host' },
+    'milestone-offer': { kind: 'host' },
   },
 }

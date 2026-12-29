@@ -389,7 +389,7 @@ test('continuation records unknown trigger, and Stop keeps either its own error 
   s = applyTurnEvent(s, { kind: 'turn-start', session: 'root' }, { now: 1000, isOpen: false, reply: '' }).state
   const ended = applyTurnEvent(
     s,
-    { kind: 'turn-end', session: 'root', terminationReason: 'NO_TOOL_CALL', error: '' },
+    { kind: 'turn-end', session: 'root', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true },
     { now: 2000, isOpen: false, reply: 'Subagent finished.' },
   )
   expect(ended.state.presence.lastTypedMessageAt).toBeNull()
@@ -404,7 +404,13 @@ test('continuation records unknown trigger, and Stop keeps either its own error 
   ).state
   const failedEnd = applyTurnEvent(
     failedStart,
-    { kind: 'turn-end', session: 'root', terminationReason: 'ERROR', error: '429 rate limit exceeded' },
+    {
+      kind: 'turn-end',
+      session: 'root',
+      terminationReason: 'ERROR',
+      error: '429 rate limit exceeded',
+      fullyIdle: true,
+    },
     { now: 4000, isOpen: false, reply: '' },
   )
   expect(failedEnd.state.stop).toEqual({
@@ -418,7 +424,7 @@ test('continuation records unknown trigger, and Stop keeps either its own error 
   const awaitedError: AgyState = { ...failedStart, stopAwaited: { since: 3500, error: 'Model error' } }
   const cleanStopAfterErrorStatus = applyTurnEvent(
     awaitedError,
-    { kind: 'turn-end', session: 'root', terminationReason: 'NO_TOOL_CALL', error: '' },
+    { kind: 'turn-end', session: 'root', terminationReason: 'NO_TOOL_CALL', error: '', fullyIdle: true },
     { now: 4000, isOpen: false, reply: '' },
   )
   expect(cleanStopAfterErrorStatus.state.stop).toEqual({
