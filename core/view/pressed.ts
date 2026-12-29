@@ -10,6 +10,7 @@ import type { Effect, PressResult } from './press-reducer'
 import { isReplyAction } from '../domain/presses'
 import type { RowPress } from '../domain/presses'
 import { withAnswersTakenBack } from '../domain/point-answers'
+import { sendsToKeep } from '../domain/point-sends'
 import { pointsSent } from './pressed-points'
 import { choiceOf, isChoiceId } from '../domain/choices'
 import { goalPressed } from '../domain/goal-press'
@@ -52,13 +53,21 @@ export function localLast(
 
 /**
  * What a later press keeps of the row's last one: its explanation, so Show explanation stays while that press is out,
- * and when the person last asked again for a review, so no other press on the PR lets them ask twice in a day.
+ * when the person last asked again for a review, so no other press on the PR lets them ask twice in a day, and the
+ * sends of answers to points that `sendsToKeep` gives.
  */
-function keptFrom(previous: LastAction | undefined): Pick<LastAction, 'explanation' | 'reviewAskedAt'> {
+function keptFrom(
+  previous: LastAction | undefined,
+): Pick<LastAction, 'explanation' | 'reviewAskedAt' | 'earlierSends'> {
   const replyId = previous?.explanation?.replyId
   const askedAt = reviewAskedAt(previous)
+  const earlierSends = sendsToKeep(previous)
 
-  return { ...(replyId ? { explanation: { replyId } } : {}), ...(askedAt === null ? {} : { reviewAskedAt: askedAt }) }
+  return {
+    ...(replyId ? { explanation: { replyId } } : {}),
+    ...(askedAt === null ? {} : { reviewAskedAt: askedAt }),
+    ...(earlierSends.length > 0 ? { earlierSends } : {}),
+  }
 }
 
 export function retryOf(id: string, last: LastAction): RowPress | null {
@@ -116,8 +125,9 @@ export function recordPress(
 ): LastAction {
   const priorReply =
     isReplyAction(previous?.action) && previous?.delivery?.state === 'unconfirmed' && previous.delivery.id
-      ? { id: previous.delivery.id, arrived: false, ...(previous.points ? { at: previous.at } : {}) }
+      ? { id: previous.delivery.id, arrived: false }
       : previous?.priorReply
+
   return {
     kind,
     action,
@@ -130,13 +140,17 @@ export function recordPress(
   }
 }
 
-/** `holdMs` is how long a message that hands work off waits before it sends, so Cancel can take it back: the settle window. */
+/**
+ * `holdMs` is how long a message that hands work off waits before it sends, so Cancel can take it back: the settle
+ * window. `sending` are the deliveries under way.
+ */
 export type PressContext = PressTexts & {
   now: number
   turnsStarted: number
   sessionPrs: SessionPrs
   holdMs: number
   localPressId?: string
+  sending?: readonly string[]
 }
 
 /** Whether a row whose last press is `last` shows that press's age, as `rowAgeAt` gives it. */
@@ -166,11 +180,20 @@ function held(
 const isUnsentReply = (last: LastAction | undefined): boolean =>
   isReplyAction(last?.action) && (last?.delivery?.state === 'failed' || last?.delivery?.state === 'unconfirmed')
 
-/** What Cancel leaves as the row's last press: the one before the held press, or none. */
+/**
+ * What Cancel leaves as the row's last press: the one before the held press, or none. The earlier sends of answers stay
+ * on it as the held press has them by now, since their messages can have arrived meanwhile.
+ */
 function lastBeforeHeld(last: LastAction): { last: LastAction } | { dropLast: true } {
   const previous = last.delivery?.state === 'held' ? last.delivery.previous : undefined
+  const { action, text } = last
+  const earlierSends = sendsToKeep(last).filter(s => s.at !== previous?.at)
+  const latest = earlierSends.at(-1)
+  if (!previous)
+    return latest ? { last: { kind: 'local', action, text, at: latest.at, earlierSends } } : { dropLast: true }
+  const { earlierSends: _then, ...rest } = previous
 
-  return previous ? { last: previous } : { dropLast: true }
+  return { last: { ...rest, ...(latest ? { earlierSends } : {}) } }
 }
 
 /** How the question that asked for a finding closes when the person presses the finding's Fix. */
@@ -302,7 +325,7 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
   if (p.action === 'answer-points') {
     const asked = item ?? ledger.closed.findLast(c => c.id === p.id)?.item
     if (!asked?.points) return stale
-    const sent = pointsSent(ledger, asked, p.answers, ctx.now, last)
+    const sent = pointsSent(ledger, asked, p.answers, ctx.now, last, ctx.sending ?? [])
     if (sent === null) return unchanged
     const by: Press | null = sent.isSettled ? { id: asked.id, action: 'answer' } : null
     const saved = { ...record(sent.isSettled ? 'mark' : 'handoff'), ...sent.saved }

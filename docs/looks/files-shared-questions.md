@@ -7,6 +7,7 @@ Part of [the look map](../looks.md#files).
 | `core/domain/question-checks.ts` | Shared module. A recorded question's body: its context, a note on each option and each option's preview, and how a record of the open question replaces them. What a recorded question or task lacks, which the record tool's answer names so the agent can record it again, including an approval with nothing to look at. It names only fields the agent's record tool has. |
 | `core/domain/question-points.ts` | Shared module. Reads the points of a `record` call, and keeps the answers sent on them when a record replaces them. |
 | `core/domain/point-answers.ts` | Shared module. The answers to a question's points: which count, which a press sends, what its row reads, and how its host saves them on the points and takes them back. |
+| `core/domain/point-sends.ts` | Shared module. The sends of answers that a row's last action keeps: which stay through a later press, and which answers did not reach the agent. |
 | `core/view/pressed-points.ts` | Shared module. What a press that answers a question's points does to the ledger, and the message it sends. |
 | `core/domain/point-pictures.ts` | Shared module. Which previews are pictures, a picture's kind and size from its first bytes, and what a record's answer says of one left out. |
 | `core/domain/point-opens.ts` | Shared module. The label of the button beside a point, and what it opens or copies. |

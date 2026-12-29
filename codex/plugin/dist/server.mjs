@@ -123,6 +123,47 @@ var QUALIFIERS = new Set([...STATES, "live", "all"].map(meaningOf));
 var ACTIONS_LEFT_OUT = new Set(["approve", "send"].map(meaningOf));
 var PLACING = new Set(["host", "store", "put", "place", "locate", "region", "location"].map(meaningOf));
 
+// ../core/domain/field-limits.ts
+var RECORD_LIMITS = {
+  ask: 200,
+  context: 200,
+  options: 60,
+  option_notes: 120,
+  why: 120,
+  steps: 4e3,
+  title: 120,
+  detail: 240,
+  path: 300
+};
+var CLOSE_LIMITS = { answer: 80, reason: 80 };
+
+// ../core/domain/local-paths.ts
+var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
+var BACKSLASH_ROOT = /^([A-Za-z]:\\|\\\\[^\\])/;
+function isAbsolutePath(path) {
+  return path.startsWith("/") || isWindowsPath(path);
+}
+function isWindowsPath(path) {
+  return WINDOWS_ROOT.test(path);
+}
+function isAbsolutePathOn(hostPath, path) {
+  return path.startsWith("/") || hostPath !== null && isWindowsPath(hostPath) && isWindowsPath(path);
+}
+function homeFolder(env) {
+  const { HOME, USERPROFILE } = env;
+  const isWindowsProfile = USERPROFILE !== void 0 && isWindowsPath(USERPROFILE);
+  const home = isWindowsProfile && !(HOME && isWindowsPath(HOME)) ? USERPROFILE : HOME || USERPROFILE;
+  return home && isAbsolutePath(home) ? home : null;
+}
+function pathSeparator(path) {
+  return BACKSLASH_ROOT.test(path) ? "\\" : "/";
+}
+function joinPath(base, ...names) {
+  const separator = pathSeparator(base);
+  const folder = base.endsWith(separator) ? base.slice(0, -separator.length) : base;
+  return [folder, ...names].join(separator);
+}
+
 // ../core/domain/ask-match.ts
 var PASSING_ON = new Set(
   ["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf)
@@ -169,33 +210,6 @@ var GRAPHEME = new RegExp(
   "gu"
 );
 var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
-
-// ../core/domain/local-paths.ts
-var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
-var BACKSLASH_ROOT = /^([A-Za-z]:\\|\\\\[^\\])/;
-function isAbsolutePath(path) {
-  return path.startsWith("/") || isWindowsPath(path);
-}
-function isWindowsPath(path) {
-  return WINDOWS_ROOT.test(path);
-}
-function isAbsolutePathOn(hostPath, path) {
-  return path.startsWith("/") || hostPath !== null && isWindowsPath(hostPath) && isWindowsPath(path);
-}
-function homeFolder(env) {
-  const { HOME, USERPROFILE } = env;
-  const isWindowsProfile = USERPROFILE !== void 0 && isWindowsPath(USERPROFILE);
-  const home = isWindowsProfile && !(HOME && isWindowsPath(HOME)) ? USERPROFILE : HOME || USERPROFILE;
-  return home && isAbsolutePath(home) ? home : null;
-}
-function pathSeparator(path) {
-  return BACKSLASH_ROOT.test(path) ? "\\" : "/";
-}
-function joinPath(base, ...names) {
-  const separator = pathSeparator(base);
-  const folder = base.endsWith(separator) ? base.slice(0, -separator.length) : base;
-  return [folder, ...names].join(separator);
-}
 
 // ../core/domain/open-targets.ts
 var types = (names) => new Set(names.trim().split(/\s+/));
@@ -273,12 +287,141 @@ var MR_FIELDS = `fragment MrFields on MergeRequest {
 ${DISCUSSION_FIELDS}`;
 
 // ../core/domain/pr-fetch.ts
+var MAX_ORDERED_PRS = 30;
 var CLOSED_PR_REFRESH_MS = 60 * 6e4;
 var LIMIT_RETRY_MS = 5 * 6e4;
 function timedOutText(forge) {
   return `${cliName(forge)} did not answer within ${GH_TIMEOUT_MS / 1e3} seconds`;
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
+
+// ../core/domain/point-answers.ts
+var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === void 0 || typeof a.on.preview === "string");
+var isDraftAnswer = (a) => isPointAnswer(a) && (!("replaced" in a) || a.replaced === void 0 || isPointAnswer(a.replaced));
+var arePointAnswers = (answers) => isRecord(answers) && Object.values(answers).every(isDraftAnswer);
+
+// ../core/domain/tool-schemas.ts
+function withLimits(properties) {
+  const fields = Object.keys(RECORD_LIMITS);
+  const limited = fields.map((name) => {
+    const field = properties[name];
+    const atMost = field.type === "array" ? "Each at most" : "At most";
+    const description = `${field.description} ${atMost} ${RECORD_LIMITS[name]} characters.`;
+    return [name, { ...field, description }];
+  });
+  return { ...properties, ...Object.fromEntries(limited) };
+}
+var RECORD_SCHEMA = {
+  type: "object",
+  properties: withLimits({
+    id: {
+      type: "string",
+      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them. A new rec drops the old why, so give why with it. Give kind to turn a question into a task or back."
+    },
+    kind: {
+      type: "string",
+      enum: ["question", "task", "finding"],
+      description: "question: a decision only the user can make. task: a step only the user can do. finding: something outside the current task that deserves their attention."
+    },
+    ask: {
+      type: "string",
+      description: "For a question or task: what you need from the user, in at most 12 plain words, readable without your reply. Name the app a screen or feature belongs to, the user's own included."
+    },
+    context: {
+      type: "string",
+      description: "For a question: why it came up, in at most 20 plain words, so the user can answer without reading back through the conversation."
+    },
+    options: {
+      type: "array",
+      items: { type: "string" },
+      description: "For a question: the likely answers, which the user can pick in one press, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
+    },
+    option_notes: {
+      type: "array",
+      items: { type: "string" },
+      description: "For a question: one note for each option, in the order of options, saying what picking it does, in at most 12 words each."
+    },
+    previews: {
+      type: "array",
+      items: { type: "string" },
+      description: 'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side.'
+    },
+    rec: {
+      type: "string",
+      description: "For a question: the option you recommend, copied from options. Leave it out when you recommend none."
+    },
+    why: {
+      type: "string",
+      description: 'For a question with rec: why you recommend it, as a short clause of at most 12 words, such as "it keeps the old API".'
+    },
+    steps: {
+      type: "array",
+      items: { type: "string" },
+      description: 'For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or a link, and up to 3 plain instructions, such as "Wake the test phone", which the user reads under the ask. Start a step meant for another computer with "On <computer>: ", as in "On the test Mac: sudo reboot". For a question: up to 3 files or links that help the user decide, such as a page comparing the options, each file as an absolute path. A link is https, or http to this computer or a private network.'
+    },
+    design_choice: {
+      type: "boolean",
+      description: "For a question: true when its options are designs or approaches you could try and show side by side, such as two layouts or two ways to build a feature. The user can then ask you to compare them. Leave it out for a fact, an approval or a preference."
+    },
+    finding_kind: {
+      type: "string",
+      enum: ["issue", "opportunity"],
+      description: "For a finding. issue: something wrong or risky. opportunity: something that could be better."
+    },
+    title: { type: "string", description: "For a finding: what it is, in at most 12 plain words." },
+    detail: {
+      type: "string",
+      description: "For a finding: why it matters, then what you would do and where, in at most 25 words. Keep what triggers the problem. Leave out how you found it and what the title already says."
+    },
+    path: { type: "string", description: "For a finding: the file it is about, if one." }
+  }),
+  required: ["kind"]
+};
+var CLOSE_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "string", description: "The id of the open item or finding, such as i35 or f32." },
+    answer: {
+      type: "string",
+      description: `The user's answer, at most 8 words and ${CLOSE_LIMITS.answer} characters, when their own message answered it. Use their words, but when they picked by position or pointing, as "the second one", give the option they picked.`
+    },
+    reason: {
+      type: "string",
+      description: `Otherwise, why it is closed, in at most 8 words and ${CLOSE_LIMITS.reason} characters, such as "no longer applies: Inbox kept".`
+    }
+  },
+  required: ["id"]
+};
+var ORDER_SCHEMA = {
+  type: "object",
+  properties: {
+    repo: { type: "string", description: "The repository, as owner/name." },
+    numbers: {
+      type: "array",
+      items: { type: "integer" },
+      description: `The PR numbers, first to last, at most ${MAX_ORDERED_PRS}. Give an empty list to clear the order.`
+    },
+    label: {
+      type: "string",
+      description: 'What the user does with the order, in at most 4 words, such as "Merge in this order" or "Review in this order". Required to set an order.'
+    },
+    why: {
+      type: "string",
+      description: "The reason for this order, in one sentence, such as a PR that waits on another. Not a summary of each PR. Required to set an order."
+    }
+  },
+  required: ["numbers"]
+};
+var TOOL_FIELDS = {
+  record: Object.keys(RECORD_SCHEMA.properties),
+  close: Object.keys(CLOSE_SCHEMA.properties),
+  order_prs: Object.keys(ORDER_SCHEMA.properties)
+};
+
+// ../core/domain/record-input.ts
+var MAX_STEPS = 3;
+var READ_STEPS = MAX_STEPS + 3;
 
 // ../core/domain/choices.ts
 var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
@@ -530,10 +673,10 @@ var HERDR_FORMAT = 1;
 // ../core/domain/preconditions.ts
 var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
 var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
-var isRecord = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 var isText = (x) => typeof x === "string" && x.length <= 1e3;
 function isPrecondition(x) {
-  if (!isRecord(x)) return false;
+  if (!isRecord2(x)) return false;
   switch (x.kind) {
     case "row-version":
       return isText(x.row) && isText(x.version);
@@ -551,10 +694,11 @@ function preconditionsOf(raw) {
 }
 
 // ../core/remote/herdr-press-file.ts
-var isRanPart = (x) => isRecord2(x) && (x.kind === "open" || x.kind === "copy") && typeof x.name === "string" && typeof x.isCommand === "boolean";
+var isRanPart = (x) => isRecord3(x) && (x.kind === "open" || x.kind === "copy") && typeof x.name === "string" && typeof x.isCommand === "boolean";
 var PRESS_TARGETS = {
   resume: "id",
   answer: "id",
+  "answer-points": "id",
   type: "id",
   explain: "id",
   "show-explanation": "id",
@@ -588,28 +732,30 @@ var PRESS_TARGETS = {
   "pr-refresh": null,
   "pr-clear-finished": null
 };
-var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
-var isTimes = (x) => isRecord2(x) && Object.values(x).every((at2) => typeof at2 === "number");
+var isRecord3 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+var isTimes = (x) => isRecord3(x) && Object.values(x).every((at2) => typeof at2 === "number");
 function pressProblem(press) {
-  if (!isRecord2(press) || typeof press.action !== "string") return "press has no action";
+  if (!isRecord3(press) || typeof press.action !== "string") return "press has no action";
   if (!Object.hasOwn(PRESS_TARGETS, press.action)) return `unknown action ${press.action}`;
   const target = PRESS_TARGETS[press.action];
+  if (press.action === "answer-points" && !arePointAnswers(press.answers))
+    return "answer-points has no readable answers";
   return target === null || typeof press[target] === "string" ? null : `${press.action} has no ${target}`;
 }
 function holdsProblem(holds) {
-  if (!isRecord2(holds)) return "no holds";
+  if (!isRecord3(holds)) return "no holds";
   if (!isTimes(holds.replies) || !isTimes(holds.discarded)) return "holds without replies or discarded times";
   return holds.shownSince === null || typeof holds.shownSince === "number" ? null : "holds without shownSince";
 }
 function resultProblem(result) {
   if (result === void 0) return null;
-  if (!isRecord2(result) || result.error !== null && typeof result.error !== "string") return "result without error";
+  if (!isRecord3(result) || result.error !== null && typeof result.error !== "string") return "result without error";
   const { parts } = result;
   return parts === void 0 || Array.isArray(parts) && parts.every(isRanPart) ? null : "result with unreadable parts";
 }
 var isTime = (x) => typeof x === "number" && Number.isFinite(x);
 function lookProblem(look) {
-  if (!isRecord2(look) || !isTime(look.startedAt) || !isTime(look.endedAt)) return "look without its times";
+  if (!isRecord3(look) || !isTime(look.startedAt) || !isTime(look.endedAt)) return "look without its times";
   if (look.endedAt < look.startedAt) return "look ends before it starts";
   if (!isTime(look.drawnWrittenAt)) return "look without when its Status was written";
   return isTimes(look.shown) ? null : "look without shown rows";
@@ -621,7 +767,7 @@ function pressFile(text) {
   } catch {
     return { ok: false, reason: "not JSON" };
   }
-  if (!isRecord2(file)) return { ok: false, reason: "not an object" };
+  if (!isRecord3(file)) return { ok: false, reason: "not an object" };
   if (file.format === 2 && file.kind === "viewer") {
     const ids = (value) => Array.isArray(value) && value.length <= 256 && value.every((id) => typeof id === "string" && /^[\w-]{1,100}$/.test(id));
     const integer = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -639,14 +785,14 @@ function pressFile(text) {
     return reason2 ? { ok: false, reason: reason2 } : { ok: true, file };
   }
   if ("prsShown" in file) {
-    return isRecord2(file.prsShown) && isTime(file.prsShown.at) ? { ok: true, file } : { ok: false, reason: "prsShown without a time" };
+    return isRecord3(file.prsShown) && isTime(file.prsShown.at) ? { ok: true, file } : { ok: false, reason: "prsShown without a time" };
   }
   if ("statusShown" in file) {
-    return isRecord2(file.statusShown) && isTime(file.statusShown.at) ? { ok: true, file } : { ok: false, reason: "statusShown without a time" };
+    return isRecord3(file.statusShown) && isTime(file.statusShown.at) ? { ok: true, file } : { ok: false, reason: "statusShown without a time" };
   }
   if ("collapse" in file) {
     const c = file.collapse;
-    const isCollapse = isRecord2(c) && typeof c.row === "string" && typeof c.isCollapsed === "boolean" && isTime(c.at);
+    const isCollapse = isRecord3(c) && typeof c.row === "string" && typeof c.isCollapsed === "boolean" && isTime(c.at);
     return isCollapse ? { ok: true, file } : { ok: false, reason: "collapse without row or time" };
   }
   if (typeof file.pressedAt !== "number" || !Number.isFinite(file.pressedAt))

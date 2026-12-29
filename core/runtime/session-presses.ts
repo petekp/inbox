@@ -20,11 +20,14 @@ import { sessionPrs } from '../domain/pr-fetch'
 import { withOrderStatuses } from '../view/pr-order'
 import type { Applied, PrPress } from '../view/pr-press'
 import { isMessageOnItsWay } from '../domain/last-actions'
+import { sendingIds } from '../domain/point-sends'
 import { actionId } from '../domain/press-labels'
 import {
   applyPress,
+  sendsWithId,
   withAcceptedSend,
   withArrival,
+  withDeliveries,
   withQueuedUnconfirmed,
   withRewrite,
   withUnconfirmed,
@@ -103,6 +106,7 @@ export function pressOn(
   const r = applyPress(s.ledger, s.lastActions[p.id], p, {
     ...ctx,
     holdMs: drawn.settleWindowMs,
+    sending: sendingIds(s.sent),
     sessionPrs: sessionPrs(s),
     answerMessage: texts.answerMessage,
     comparePage: texts.comparePage,
@@ -150,11 +154,13 @@ function markInterrupted<S extends Pick<Session, 'sent' | 'lastActions'>>(
   if (!s.sent.some(isCutOff)) return s
   const cutOffIds = new Set(s.sent.flatMap(x => (isCutOff(x) && x.deliveryId !== null ? [x.deliveryId] : [])))
   const lastActions = Object.fromEntries(
-    Object.entries(s.lastActions).map(([id, last]) => {
-      const delivery = last.delivery
-      const isCutOffRow = delivery?.state === 'queued' && delivery.id !== undefined && cutOffIds.has(delivery.id)
-      return [id, isCutOffRow ? { ...last, delivery: { ...delivery, state: 'unconfirmed' as const } } : last]
-    }),
+    Object.entries(s.lastActions).map(([id, last]) => [
+      id,
+      withDeliveries(last, ({ delivery }) => {
+        const isCutOffSend = delivery.state === 'queued' && delivery.id !== undefined && cutOffIds.has(delivery.id)
+        return isCutOffSend ? { ...delivery, state: 'unconfirmed' } : delivery
+      }),
+    ]),
   )
   return { ...s, lastActions, sent: s.sent.map(x => (isCutOff(x) ? { ...x, phase: 'uncertain' as const } : x)) }
 }
@@ -251,11 +257,9 @@ function completedAttempt<S extends Session>(
   let lastActions = state.lastActions
   if (accepted) {
     const queued = !arrived && !earlierUnknown
-    for (const [id, action] of Object.entries(lastActions)) {
-      const delivery = action.delivery
-      if (!delivery || !('id' in delivery) || delivery.id !== deliveryId) continue
-      if (text !== attempt.text) lastActions = withRewrite(lastActions, [id], action.at, attempt.text, text, deliveryId)
-      if (queued) lastActions = withAcceptedSend(lastActions, [id], action.at, text, deliveryId)
+    for (const { row, at } of sendsWithId(lastActions, deliveryId)) {
+      if (text !== attempt.text) lastActions = withRewrite(lastActions, [row], at, attempt.text, text, deliveryId)
+      if (queued) lastActions = withAcceptedSend(lastActions, [row], at, text, deliveryId)
     }
     if (arrived) lastActions = withArrival(lastActions, text, undefined, deliveryId)
     if (earlierUnknown) lastActions = withUnconfirmed(lastActions, text, undefined, deliveryId)

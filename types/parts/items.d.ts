@@ -69,7 +69,7 @@ export type Point = {
 export type PointAnswer = { comment: string | null; on: Pick<Point, 'text' | 'preview'> }
 
 /** An answer sent by the press at `at`. `before` is the one it took the place of, which its Cancel or refusal puts back. */
-export type SentPointAnswer = PointAnswer & { at: number; before?: PointAnswer & { at: number } }
+export type SentPointAnswer = PointAnswer & { at: number; before?: SentPointAnswer }
 
 /**
  * An answer the person has not sent. `replaced` is the comment they gave before they pressed OK, which taking the OK

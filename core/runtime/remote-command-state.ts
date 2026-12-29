@@ -1,4 +1,4 @@
-import { isDoneNoticeDue, reopenOnFailure, reopenRefusedDone } from '../view/press-reducer'
+import { isDoneNoticeDue, isRowOpen, reopenOnFailure, reopenRefusedDone } from '../view/press-reducer'
 import { reopenItem } from '../domain/ledger-close'
 import { sliceHead } from '../domain/text'
 import type { Delivery, LastAction, RemoteCommandRecord, Session } from '../../types'
@@ -298,6 +298,7 @@ function unsentMessage(s: Session, delivery: Delivery | undefined): { id: string
 export function reopenedOnRefusal<S extends Pick<Session, 'ledger' | 'told'>>(s: S, id: string, at: number): S {
   const ledger = reopenOnFailure(s.ledger, id, at)
   if (ledger === s.ledger) return s
+  if (!isRowOpen(ledger, id)) return { ...s, ledger }
   const last = s.ledger.closed.findLast(c => c.id === id) ?? s.ledger.closedFindings.findLast(f => f.id === id)
   const inbox = last?.how === 'claude' ? null : s.told.inbox
 

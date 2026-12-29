@@ -31,6 +31,10 @@ Points are saved on the question, as `Item.points`. Answers are in one of two pl
 
 The draft is the right place because it already comes back after a restart, holds its row in place and returns when a send is cancelled or fails. Today it does this for text alone. The code that counts a draft as holding words, saves it, clears it and restores it must also count and carry points. Without that, six OKs and no comment would not be saved at all. All new fields are optional, so older saved state needs no conversion.
 
+An answer does not count as sent when its message failed or nothing says it arrived. Every app then offers it on the page again, beside the ones not sent there. The row keeps each such send through later presses, such as a typed reply or another Send. It drops one once its message arrives, or once a newer answer to the same point does. An answer the person takes back stays out in that app until it restarts. If the agent asks the question again without points, only an app whose own draft still has the comment offers it as a reply.
+
+A build older than points can open on answers that were sent and are still on their way, after someone goes back a version. It would show the send's label, "1 of 3 answered", in the reply field as words the person typed. So the label is not saved with them. That build then shows an empty field and none of the answers.
+
 Unsent answers last as long as typed words do today: with the session in Claude Code, Codex, omp and Antigravity, for 30 days after the session was last seen in Herdr, and on the device in Exact, the iPhone and web app. They go when their message arrives or the person dismisses the question. Each app keeps its own unsent answers, as it keeps its own typed words. Sharing them would change every reply, so this plan leaves it out.
 
 The page opens at the first point without an answer. Inbox works that out from the answers, so it saves no scroll position. The row reads "3 of 7 answered".
@@ -50,7 +54,7 @@ Not answered: 5 Search, 6 Dialogs, 7 Side panel. You changed 7 after my OK.
 - A new press is needed because a typed reply carries only text. The host could not tell which points are settled, so it could not mark them as sent. No older host gets this press, since only a host that saved points offers the page.
 - When every point is OK, now or from an earlier Send, the message is "OK: all 7." It closes the question at once, as picking an option does, because nothing is left to decide.
 - After any other message the question waits on the agent, as after a typed reply. The agent closes it, or records it again by its id with only the points still to settle.
-- The model that updates the inbox after each reply cannot close the question from a message that leaves a point unanswered. The agent still can, since the person may settle the rest in the chat.
+- The model that updates the inbox after each reply cannot close the question while a point has no answer. `applyUpdate` ignores such a line, whatever the model writes. The agent still can close it, since the person may settle the rest in the chat.
 - The text Inbox gives the agent with each prompt lists the points and their sent answers. The agent then still knows them after its context is compacted.
 
 On Send the page slides back and the row reads "Sending: 4 of 7 answered" with Cancel, for the same few seconds as any reply. Cancel brings back every answer. If the send is refused or fails, the page opens again with the reason beside Send, unless the person has moved on. The row then says it. The answers stay in both cases.
