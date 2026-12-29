@@ -43,7 +43,7 @@ function choiceEl(c: SinceChoice, p: Paint, isInert: boolean): Element {
     .child(choiceTextEl(c, p.t))
     .children(c.feedback ? [feedbackEl(c.id, c.feedback, p)] : [])
     .child(sizeEl(key, p, field).w_full())
-    .children(buttons.length > 0 ? [buttonsEl(buttons, p, 0, isInert, LIST_GAP)] : [])
+    .children(buttons.length > 0 ? [buttonsEl(buttons, p, 0, isInert, 0)] : [])
 }
 
 /** One sentence, after its mark. */
