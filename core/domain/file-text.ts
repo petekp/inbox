@@ -7,6 +7,7 @@ export const COPIED_FILE_LIMIT = 1024 * 1024
 const GONE_CODE = 3
 const NO_FILE_CODE = 4
 const TOO_LARGE_CODE = 5
+const CHANGED_CODE = 6
 
 /**
  * Prints the text of the file $1, then "end", which shows that all of it came. It follows links to the real file, as an
@@ -20,7 +21,9 @@ real=\${real%end}
 [ -f "$real" ] || exit ${NO_FILE_CODE}
 size=$(wc -c < "$real") || exit 1
 [ "$size" -le "$2" ] || exit ${TOO_LARGE_CODE}
-head -c "$2" "$real" && printf end
+head -c "$2" "$real" || exit 1
+[ "$(wc -c < "$real")" -eq "$size" ] || exit ${CHANGED_CODE}
+printf end
 `
 
 const READ_TIMEOUT_MS = 10_000
@@ -29,6 +32,7 @@ const REFUSALS: ReadonlyMap<number, string> = new Map([
   [GONE_CODE, 'it no longer exists'],
   [NO_FILE_CODE, 'it is not a file'],
   [TOO_LARGE_CODE, 'it is over 1 MB'],
+  [CHANGED_CODE, 'it changed while the inbox read it'],
 ])
 
 /** A NUL, or the mark a decoder puts in place of bytes that are no UTF-8 text. */

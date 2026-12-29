@@ -7,7 +7,7 @@ import { clipLabel } from './text'
 /** A step that copies the text of the file at `path`, which is read at the press. */
 export type FileCopy = { kind: 'copy-file'; path: string; name: string }
 
-const CLIPBOARD = /(?:pbcopy|clip|wl-copy|xclip +-sel(?:ection)? +clip(?:board)?)/.source
+const CLIPBOARD = /(?:pbcopy|wl-copy|xclip +-sel(?:ection)? +clip(?:board)?)/.source
 
 /** One word a shell reads as written: in single quotes, in double quotes with nothing to expand, or bare. */
 const WORD = /('[^']+'|"[^"$\x60\\!]+"|(?:[^\s'"$\x60\\|&;<>()*?[\]{}!#]|\\[^\n])+)/.source
@@ -30,14 +30,20 @@ const LABEL_CHARS = 40
 const wordIn = (command: string, forms: readonly RegExp[]): string | null =>
   forms.map(form => form.exec(command)?.[1]).find(word => word !== undefined) ?? null
 
+/** Whether the shell expands nothing in `word`: a bare "~" can be a home folder, and zsh reads "=name" as a program. */
+const isReadAsWritten = (word: string) => /^['"]/.test(word) || !/~|^=/.test(word)
+
 const unquoted = (word: string) => (/^['"]/.test(word) ? word.slice(1, -1) : word.replace(/\\(.)/g, '$1'))
 
 function fileCopy(word: string): FileCopy | null {
   const path = unquoted(word)
   const isOption = path.startsWith('-')
-  const isOtherThanHome = path.startsWith('~') && !word.startsWith('~/')
+  const isQuotedTilde = path.startsWith('~') && !word.startsWith('~/')
+  const isExact = isReadAsWritten(word.replace(/^~\//, ''))
 
-  return isOption || isOtherThanHome ? null : { kind: 'copy-file', path, name: `the text in ${baseName(path)}` }
+  return isOption || isQuotedTilde || !isExact
+    ? null
+    : { kind: 'copy-file', path, name: `the text in ${baseName(path)}` }
 }
 
 /**
@@ -53,7 +59,7 @@ export function clipboardStep(help: Help): FileCopy | Extract<Help, { kind: 'cop
   const echoed = wordIn(command, [ECHO_FORM])
   const isEchoedAsWritten = echoed !== null && !READ_OTHERWISE.test(unquoted(echoed))
   const word = wordIn(command, TEXT_FORMS) ?? (isEchoedAsWritten ? echoed : null)
-  if (word === null) return null
+  if (word === null || !isReadAsWritten(word)) return null
   const text = unquoted(word)
   const shown = clipLabel(text.trim().replace(/\s+/g, ' '), LABEL_CHARS)
 

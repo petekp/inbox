@@ -276,6 +276,10 @@ describe("a record's steps", () => {
       'pbcopy < reply.md && open https://example.com',
       "echo 'one\\ntwo' | pbcopy",
       "printf '%d' | pbcopy",
+      'echo ~/reply.md | pbcopy',
+      'pbcopy <<< ~/reply.md',
+      'pbcopy < =reply.md',
+      'clip < C:\\Users\\me\\reply.md',
       'pbpaste > reply.md',
     ]
     for (const command of commands) expect(effectOf(command).effect).toMatchObject({ kind: 'copy', text: command })

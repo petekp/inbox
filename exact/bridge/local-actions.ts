@@ -3,7 +3,7 @@ import { isRemoteRowDigest } from '../../core/remote/remote-commands'
 import { keepDownload } from './artifacts'
 import { openPreview, type Opener, type PreviewSource } from './previews'
 import { copyProblem, COPIED_FILE_LIMIT } from '../../core/domain/file-text'
-import { readAgentFile, utf8Text, viewerType } from './preview-files'
+import { readAgentFile, TooLargeError, utf8Text, viewerType } from './preview-files'
 import { isFilePath } from './row-view'
 import { currentView } from './view'
 import { selectedBinding } from './catalog'
@@ -120,11 +120,14 @@ async function fileEffect(
 
 /** The text of the file a Copy step names, as it is now on the agent's computer. */
 async function copiedFile({ binding, path, projectFolder }: PreviewSource, name: string): Promise<string> {
-  const { bytes } = await readAgentFile(binding, path, projectFolder)
+  const failure = (why: string) => new Error(`Could not copy ${name}: ${why}.`)
+  const { bytes } = await readAgentFile(binding, path, projectFolder, { maxBytes: COPIED_FILE_LIMIT }).catch(error => {
+    throw error instanceof TooLargeError ? failure('it is over 1 MB') : error
+  })
   const text = utf8Text(bytes)
-  const problem =
-    bytes.length > COPIED_FILE_LIMIT ? 'it is over 1 MB' : text === null ? 'it is not a text file' : copyProblem(text)
-  if (text === null || problem !== null) throw new Error(`Could not copy ${name}: ${problem}.`)
+  if (text === null) throw failure('it is not a text file')
+  const problem = copyProblem(text)
+  if (problem !== null) throw failure(problem)
 
   return text
 }

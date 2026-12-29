@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 
 import { copyFileText } from '../../core/domain/file-text'
@@ -56,6 +56,15 @@ test('a file that is gone, empty, too large or no text says why and copies nothi
   assert.equal(await copy('picture.png'), 'it is not a text file')
   assert.equal(await copy('nul.bin'), 'it is not a text file')
   assert.equal(await copy('reply.md', null), "the session's folder is not known")
+})
+
+test('a file that grows while it is read says so and copies nothing', async () => {
+  const { add } = copier()
+  const path = add('growing.md', 'x'.repeat(1024 * 1024 - 1))
+  const head = add('head', '#!/bin/sh\necho more >> "$3"\nexec /usr/bin/head "$@"\n')
+  chmodSync(head, 0o755)
+  const run = async (args: string[]) => ranHere(['env', `PATH=${dirname(head)}:/usr/bin:/bin`, ...args])
+  assert.equal(await copyFileText(run, path, null, () => null), 'it changed while the inbox read it')
 })
 
 test('a file of exactly the limit is copied whole', async () => {

@@ -53,16 +53,16 @@ export const besideType = (name: string): string | null => BESIDE_TYPES[extensio
 
 export const isPicture = (name: string) => extensionOf(name) in PICTURES
 
-function decodedAs(encoding: string, bytes: Buffer): string | null {
+function decodedAs(encoding: string, bytes: Buffer, keepsMark = false): string | null {
   try {
-    return new TextDecoder(encoding as 'utf-8', { fatal: true }).decode(bytes)
+    return new TextDecoder(encoding as 'utf-8', { fatal: true, ignoreBOM: keepsMark }).decode(bytes)
   } catch {
     return null
   }
 }
 
-/** A file's text, without a byte-order mark, or null when it is not UTF-8. */
-export const utf8Text = (bytes: Buffer): string | null => decodedAs('utf-8', bytes)
+/** A file's whole text, with any byte-order mark, or null when it is not UTF-8. */
+export const utf8Text = (bytes: Buffer): string | null => decodedAs('utf-8', bytes, true)
 
 /** A page's text, in the encoding a browser would read it in: its byte-order mark's, UTF-8, or the one it declares. */
 export function pageText(bytes: Buffer): string {
@@ -166,7 +166,8 @@ const inMegabytes = (bytes: number) => Math.ceil((bytes / MB) * 10) / 10
 
 /**
  * The file at `path`, or the one at `beside.path` under its folder, while that is still the folder `beside.folder` names.
- * `path` may start at the session's project folder. `isWanted` is asked when the read's turn comes.
+ * `path` may start at the session's project folder. `isWanted` is asked when the read's turn comes. A file over
+ * `maxBytes` is not read.
  */
 export async function readAgentFile(
   binding: HostBinding,
@@ -175,10 +176,11 @@ export async function readAgentFile(
   {
     beside = { path: '', folder: '' },
     isWanted = async () => true,
-  }: { beside?: { path: string; folder: string }; isWanted?: () => Promise<boolean> } = {},
+    maxBytes = Infinity,
+  }: { beside?: { path: string; folder: string }; isWanted?: () => Promise<boolean>; maxBytes?: number } = {},
 ): Promise<ReadFile> {
   const endpoint = binding.source === 'codex' ? null : binding
-  const limit = endpoint?.machineId ? FILE_LIMIT.remote : FILE_LIMIT.local
+  const limit = Math.min(maxBytes, endpoint?.machineId ? FILE_LIMIT.remote : FILE_LIMIT.local)
   const reply = await inTurn(isWanted, () =>
     agentExec(
       endpoint,
