@@ -1,6 +1,6 @@
 import type { SessionView } from './session-view'
 import { isRowTab } from './tabs'
-import { SETTLED_MS, withListInput } from './timing'
+import { hasWords, SETTLED_MS, withListInput } from './timing'
 import { dueDemoReplies, expired, nextWakeAt, seenSettled } from './ui-controller-clock'
 import {
   closeField,
@@ -10,9 +10,10 @@ import {
   openField,
   press,
   pressSettled,
-  releasedDrafts,
   undoKey,
 } from './ui-controller-reply'
+import { pointsStep, readPoints } from './ui-controller-points'
+import { releasedDrafts } from './ui-controller-sent-drafts'
 import { selectRestored } from './ui-controller-restored'
 import {
   collapsedOf,
@@ -70,6 +71,12 @@ export const PERSON_EVENTS: ReadonlySet<UiEvent['type']> = new Set<UiEvent['type
   'open-field',
   'edit-draft',
   'close-field',
+  'open-points',
+  'leave-points',
+  'point-ok',
+  'point-field',
+  'point-comment',
+  'ok-rest',
   'press',
   'undo-key',
   'list-input',
@@ -97,7 +104,7 @@ function resetUi(ui: UiState, now: number): UiState {
 
 /** `ui` with what the person typed in the real inbox, without what they typed on the sample. */
 export function withoutDemo(ui: UiState): UiState {
-  return ui.beforeDemo ? { ...ui, typing: null, ...ui.beforeDemo, beforeDemo: null } : ui
+  return ui.beforeDemo ? { ...ui, typing: null, pointsPage: null, ...ui.beforeDemo, beforeDemo: null } : ui
 }
 
 /** Starts the look over on the sample, or on the real inbox. Neither shows what the person typed on the other. */
@@ -135,6 +142,7 @@ function read(ui: UiState, view: SessionView, host: UiState['host'], now: number
     next => readCursors(next, view, recorded.added, now),
     next => readTabs(next, view, recorded.added, now),
     next => selectRestored(next, view, now),
+    next => withCommands(readPoints(next, view)),
   )
 }
 
@@ -232,6 +240,13 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
       return withEmptiedReplyTakenBack(withCommands(editDraft(ui, e.id, e.text, now)), view, e.id, now)
     case 'close-field':
       return withEmptiedReplyTakenBack(closeField(ui, view, e.id, e.isDiscard, now), view, e.id, now)
+    case 'open-points':
+    case 'leave-points':
+    case 'point-ok':
+    case 'point-field':
+    case 'point-comment':
+    case 'ok-rest':
+      return pointsStep(ui, view, e, now)
     case 'press':
       return press(ui, view, e.press, e.by, now)
     case 'undo-key':
@@ -279,7 +294,7 @@ export function noticeOf(ui: UiState, now: number): UiState['notice'] {
 
 /** Whether a state holds what the person would lose with it: a draft with words, or a reply still on its way. */
 export const isUiWorthKeeping = (ui: UiState): boolean =>
-  Object.values(ui.drafts).some(d => d.text.trim() !== '') || Object.keys(ui.sentReplies).length > 0
+  Object.values(ui.drafts).some(hasWords) || Object.keys(ui.sentReplies).length > 0
 
 /**
  * The other sessions' states a host keeps: those holding a draft or a sent reply, the most recently shown first, at

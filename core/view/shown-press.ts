@@ -1,5 +1,6 @@
 import { sessionPrs } from '../domain/pr-fetch'
 import type { AnswerMessage, PressTexts } from '../domain/press-messages'
+import { isReplyAction } from '../domain/presses'
 import type { RowPress } from '../domain/presses'
 import { isPrPress } from './pr-press'
 import type { PrPress } from './pr-press'
@@ -28,7 +29,7 @@ const NO_COMPARE: PressTexts = { comparePage: '', compareInBackground: false }
 export const isShownAtPress = (press: RowPress | PrPress, kind: PressKind | null): press is RowPress => {
   if (isPrPress(press) || press.id === GOAL_KEYS_ID || press.action === 'resume') return false
 
-  return kind === 'mark' || kind === 'handoff' || press.action === 'type' || press.action === 'undo'
+  return kind === 'mark' || kind === 'handoff' || isReplyAction(press.action) || press.action === 'undo'
 }
 
 /**

@@ -54,7 +54,7 @@ async function saveTyped(m: TypedCalls) {
 }
 
 function saveTypedOf(m: TypedCalls, owner: Owner, ui: UiState) {
-  const held = new Set(Object.keys(heldReplies(ui.typing, ui.drafts)))
+  const held = new Set(Object.keys(heldReplies(ui)))
 
   return changeSession(m, owner, s => ({ ...s, typed: typedWords(ui, s.lastActions) }), held)
 }

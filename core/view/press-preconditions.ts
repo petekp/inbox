@@ -41,6 +41,7 @@ export function drawnPreconditions(view: { drawnVersions: DrawnVersions }, p: Ro
 export function missingCheck(p: RowPress | PrPress, when: readonly Precondition[]): string | null {
   switch (p.action) {
     case 'answer':
+    case 'answer-points':
     case 'type':
       return when.some(c => c.kind === 'row-version' && c.row === p.id)
         ? null

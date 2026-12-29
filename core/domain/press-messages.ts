@@ -1,9 +1,9 @@
-import type { Finding, Item, PointAnswer } from '../../types'
+import type { Finding, Item } from '../../types'
 import { isQuestionBack } from './ask-match'
-import { sameText } from './ask-words'
 import { CLIENTS } from './clients'
 import type { ClientId } from './client-features'
-import { isAnswerCurrent } from './question-points'
+import { isAllOk, isOk, pointStates, removedComments } from './point-answers'
+import type { PointAnswers, PointState } from './point-answers'
 import { fieldList } from './record-input'
 
 function findingBody(finding: Finding): string[] {
@@ -66,45 +66,26 @@ const steppedIn = (text: string) => text.trim().replace(/\n/g, '\n  ')
  * sent before. An OK counts only on the point as it is now. A comment always goes, and says so when the agent changed or
  * removed its point since.
  */
-function pointLines(item: Item, answers: Readonly<Record<string, PointAnswer>>): string[] {
-  const given = Object.entries(answers)
-  const points = (item.points ?? []).map((point, i) => {
-    const now = given.find(([name]) => sameText(name, point.name))?.[1]
-    const isNowOutdatedOk = now?.comment === null && !isAnswerCurrent(point, now)
-    const isSentCurrent = point.answer !== undefined && isAnswerCurrent(point, point.answer)
-    const latest = isNowOutdatedOk && isSentCurrent ? point.answer : (now ?? point.answer)
-    const isCurrent = latest !== undefined && isAnswerCurrent(point, latest)
-
-    return {
-      label: `${i + 1} ${point.name}`,
-      number: i + 1,
-      isOk: isCurrent && latest.comment === null,
-      isOkNow: isCurrent && latest === now && now?.comment === null,
-      comment: now?.comment ?? null,
-      isCurrent,
-      isOkOutdated: latest?.comment === null && !isCurrent,
-      isAnswered: isCurrent || typeof now?.comment === 'string',
-    }
-  })
-  const removed = given.flatMap(([name, { comment }]) =>
-    comment === null || item.points?.some(p => sameText(p.name, name)) ? [] : [{ name, comment }],
-  )
-  if (points.every(p => p.isOk) && removed.length === 0) return [`OK: all ${points.length}.`]
-  const oks = points.filter(p => p.isOkNow)
-  const open = points.filter(p => !p.isAnswered)
-  const outdated = points.filter(p => p.isOkOutdated).map(p => String(p.number))
+function pointLines(item: Item, answers: PointAnswers): string[] {
+  const points = item.points ?? []
+  const states = pointStates(points, answers)
+  if (isAllOk(points, answers)) return [`OK: all ${points.length}.`]
+  const label = (s: PointState) => `${s.number} ${s.point.name}`
+  const oks = states.filter(s => s.isNew && isOk(s))
+  const open = states.filter(s => !s.isAnswered)
+  const outdated = states.filter(s => s.answer?.comment === null && !s.isCurrent).map(s => String(s.number))
 
   return [
-    ...(oks.length > 0 ? [`OK: ${oks.map(p => p.label).join(', ')}.`] : []),
-    ...points.flatMap(p =>
-      p.comment === null
-        ? []
-        : [`Comment on ${p.label}${p.isCurrent ? '' : ', from before you changed it'}: ${steppedIn(p.comment)}`],
+    ...(oks.length > 0 ? [`OK: ${oks.map(label).join(', ')}.`] : []),
+    ...states.flatMap(s =>
+      s.isNew && s.answer && s.answer.comment !== null
+        ? [`Comment on ${label(s)}${s.isCurrent ? '' : ', from before you changed it'}: ${steppedIn(s.answer.comment)}`]
+        : [],
     ),
-    ...removed.map(r => `Comment on "${r.name}", which you removed: ${steppedIn(r.comment)}`),
+    ...removedComments(points, answers).map(r => `Comment on "${r.name}", which you removed: ${steppedIn(r.comment)}`),
     ...(open.length > 0
       ? [
-          `Not answered: ${open.map(p => p.label).join(', ')}.${outdated.length > 0 ? ` You changed ${fieldList(outdated)} after my OK.` : ''}`,
+          `Not answered: ${open.map(label).join(', ')}.${outdated.length > 0 ? ` You changed ${fieldList(outdated)} after my OK.` : ''}`,
         ]
       : []),
   ]
@@ -118,8 +99,7 @@ export const messages = {
   answer: (item: Item, answer: string) =>
     isQuestionBack(answer) ? questionBackMessage(item, answer) : `Re "${item.ask}": ${answer}`,
   /** The person's answers to a question's points, by point name. */
-  points: (item: Item, answers: Readonly<Record<string, PointAnswer>>) =>
-    [`Re "${item.ask}":`, ...pointLines(item, answers)].join('\n'),
+  points: (item: Item, answers: PointAnswers) => [`Re "${item.ask}":`, ...pointLines(item, answers)].join('\n'),
   explain: (item: Item) => {
     const what =
       item.kind === 'task'

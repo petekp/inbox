@@ -1,5 +1,6 @@
 import type { Session } from '../../types'
 import { reopenedOnRefusal, saveDeliveryOutcome, type CommandStore } from '../../core/runtime/remote-command-state'
+import { withAnswersTakenBack } from '../../core/domain/point-answers'
 import { reopenRefusedDone, withFailure } from '../../core/view/press-reducer'
 
 /** Why a press reads Not sent when Escape stopped the run before omp gave the agent its message. */
@@ -88,6 +89,7 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string, comm
       lastActions,
     )
     if (x.deliveryId !== null) ledger = reopenRefusedDone(ledger, x.deliveryId)
+    if (x.row !== null && x.pressedAt !== null) ledger = withAnswersTakenBack(ledger, x.row, x.pressedAt)
   }
 
   for (const { start, end } of remove.sort((a, b) => b.start - a.start)) {

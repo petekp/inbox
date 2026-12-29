@@ -30,7 +30,20 @@ export type SettledOutcome = {
   isMadeAgain?: boolean
 }
 
+/**
+ * What the person does on the page of a question's points. `name` is a point's, or null to close the open field, which
+ * keeps its words. An OK pressed again is taken back.
+ */
+export type PointsEvent =
+  | { type: 'open-points'; id: string }
+  | { type: 'leave-points' }
+  | { type: 'point-ok'; name: string }
+  | { type: 'point-field'; name: string | null }
+  | { type: 'point-comment'; text: string }
+  | { type: 'ok-rest' }
+
 export type UiEvent =
+  | PointsEvent
   /** `isFirst`: the look opens with no tab of its own, as a page with nothing kept. */
   | { type: 'opened'; isFirst?: boolean }
   | { type: 'closed' }
@@ -102,6 +115,7 @@ export function freshUi(config: LookConfig, tab: ShownTab = 'needsYou'): UiState
     statusUnfolded: [],
     optionsShown: [],
     typing: null,
+    pointsPage: null,
     drafts: {},
     discarded: {},
     beforeDemo: null,

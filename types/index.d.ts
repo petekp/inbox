@@ -306,7 +306,7 @@ export type Point = {
   /** What shows it: an absolute file path or an https link, from the `previews` of the agent's records. */
   preview?: string
   /** The last answer the person sent on it. */
-  answer?: PointAnswer
+  answer?: SentPointAnswer
 }
 
 /**
@@ -314,6 +314,15 @@ export type Point = {
  * one the agent changed since can be told apart.
  */
 export type PointAnswer = { comment: string | null; on: Pick<Point, 'text' | 'preview'> }
+
+/** An answer sent by the press at `at`. `before` is the one it took the place of, which its Cancel or refusal puts back. */
+export type SentPointAnswer = PointAnswer & { at: number; before?: PointAnswer & { at: number } }
+
+/**
+ * An answer the person has not sent. `replaced` is the comment they gave before they pressed OK, which taking the OK
+ * back brings back.
+ */
+export type DraftPointAnswer = PointAnswer & { replaced?: PointAnswer }
 
 /**
  * A question in a Codex `request_user_input_async` dialog: the call's `call_id`, the question's index in the call's
@@ -391,8 +400,13 @@ export type LastAction = {
   text: string
   /** The words the person typed, on a reply. Missing on a reply saved before the inbox kept them, which reads without them. */
   reply?: string
-  /** A later press can replace a reply before the agent takes it. Keep the receipt without retaining the text. */
-  priorReply?: { id: string; arrived: boolean }
+  /** The answers a reply to a question's points carried, by point name. Its `reply` then says how many points are answered. */
+  points?: Record<string, PointAnswer>
+  /**
+   * A later press can replace a reply before the agent takes it. Keep the receipt without retaining the text. `at` is
+   * when a reply to a question's points was pressed, while nothing says it arrived.
+   */
+  priorReply?: { id: string; arrived: boolean; at?: number }
   at: number
   /**
    * When the age its row showed before this press counted from, when an earlier press set that age. A row this press
@@ -494,12 +508,22 @@ export type Draft = {
   since: number
   /** The text the field opened with, as Edit's goal. A draft that still equals it holds nothing the person typed. */
   seed?: string
+  /** The answers to a question's points, by point name. A comment can be blank while its field is open. */
+  points?: Record<string, DraftPointAnswer>
 }
 
 /** A sent reply whose draft waits for the view to say how the reply went. */
+/**
+ * The page of question `id`'s points, while it is open, and the point whose comment field is. `on` is that point as it
+ * was when its field opened, which the comment is about.
+ */
+export type PointsPageUi = { id: string; field: { name: string; on: PointAnswer['on'] } | null }
+
 export type SentReply = {
   pressId: number
   text: string
+  /** The answers it carried, on a reply to a question's points. Its `text` then says how many points are answered. */
+  points?: Record<string, PointAnswer>
   /** The row's last action's `at` when the reply was pressed, or null when it had none. */
   atBefore: number | null
   isConfirmed: boolean
@@ -511,8 +535,8 @@ export type SentReply = {
 }
 
 /**
- * A sent reply as a session keeps it for the next process. `text` is saved only while the words are in no draft: they
- * left the field for a host that still holds them. Missing, the row's draft has the same words.
+ * A sent reply as a session keeps it for the next process. A typed reply's `text` is saved only while the words are in
+ * no draft: they left the field for a host that still holds them. Missing, the row's draft has the same words.
  */
 export type SavedReply = Omit<SentReply, 'pressId' | 'text'> & { text?: string }
 
@@ -1210,7 +1234,7 @@ export type UiState = {
   waitingSeen: Partial<Record<Tab, string[]>>
   heldClose: Partial<Record<Tab, string>>
   /** The row an Undo brings back, which the cursor selects once it waits again, guarded when a click pressed Undo. */
-  restoring: { id: string; at: number; by: InputKind; reply?: string } | null
+  restoring: { id: string; at: number; by: InputKind; reply?: string; points?: Record<string, PointAnswer> } | null
   collapses: Record<string, { isCollapsed: boolean; at: number }>
   /**
    * The row whose reply waits on the agent that the person opened on `tab`. Such a row draws collapsed until they open
@@ -1226,6 +1250,8 @@ export type UiState = {
   optionsShown: string[]
 
   typing: string | null
+  /** The question whose points page is open. Null, or absent, while none is. */
+  pointsPage?: PointsPageUi | null
   drafts: Record<string, Draft>
   discarded: Record<string, number>
   /** While the sample shows, what the person typed in the real inbox. The rows of both can share an id. */

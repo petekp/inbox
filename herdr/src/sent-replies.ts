@@ -1,7 +1,7 @@
 import type { SessionKey } from '../../core/domain/session-tree'
 import { isPressConfirmed, noteText } from '../../core/view/press-reducer'
 import type { SessionView } from '../../core/view/session-view'
-import { replyFate } from '../../core/view/ui-controller-reply'
+import { replyFate } from '../../core/view/ui-controller-sent-drafts'
 import {
   editsSentReply,
   isReplyUnsent,
@@ -143,7 +143,7 @@ export class SentReplies {
 
   editDraft(blockId: string, previous: string, text: string, provider: HerdrProvider) {
     for (const [id, reply] of this.sent) {
-      if (reply.blockId !== blockId || !editsSentReply(reply, previous, text)) continue
+      if (reply.blockId !== blockId || !editsSentReply(reply, { text: previous }, { text })) continue
       provider.entryOf(reply.sessionKey)?.queue.forget('scoped', id)
       this.sent.delete(id)
       this.returning.delete(blockId)

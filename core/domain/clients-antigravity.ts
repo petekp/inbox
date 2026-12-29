@@ -221,5 +221,9 @@ export const ANTIGRAVITY: Client = {
       reason:
         'The side pane draws one conversation and points to no other session. The Herdr look draws the next row for the sessions of the agy CLI.',
     },
+    'question-points': {
+      kind: 'unsupported',
+      reason: 'Draws no page for the points yet, and no agent can record any.',
+    },
   },
 }
