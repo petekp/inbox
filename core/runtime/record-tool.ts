@@ -9,18 +9,21 @@ import { addAgentItem, addFinding } from '../domain/ledger-update'
 import type { Host } from '../domain/model-text'
 import { previewsLeftOutText } from '../domain/option-previews'
 import { bodyChanges, commandStepProblem, missingText, questionBody, withBody } from '../domain/question-checks'
+import { picturesLeftOutText } from '../domain/point-pictures'
 import { choicesOf } from '../domain/question-points'
+import { NO_RECORD_FILES } from '../domain/record-files'
+import type { RecordFiles } from '../domain/record-files'
 import {
   fieldList,
   ignoredText,
   instructionsText,
-  NO_FOUND_PATHS,
   readRecordInput,
   refusalText,
   stepsLeftOutText,
 } from '../domain/record-input'
 import { earlierAnswersText } from '../domain/record-matches'
 import { updatedFinding, withInstructions, withPoints } from '../domain/record-update'
+import { withRecordedHelps } from '../domain/reply-parse'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 import type { Closed, ClosedFinding, Item, Ledger, Point, ToolFields } from '../../types'
 
@@ -139,10 +142,10 @@ export function recordItem(
   fields: ToolFields,
   earlier: readonly AnswerDoc[] = [],
   reopenResult?: (id: string, item: Item, leftOut: string, changes: string[]) => string,
-  foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
+  files: RecordFiles = NO_RECORD_FILES,
   unsent: ReadonlySet<string> = NO_UNSENT,
 ): ToolAnswer {
-  const read = readRecordInput(raw, null, foundPaths, fields)
+  const read = readRecordInput(raw, null, files.paths, fields)
   const ignored = ignoredText(read.ignored)
   if (read.problems.length > 0) return unchanged(ledger, refusalText(read.problems) + ignored)
   const { input } = read
@@ -152,7 +155,7 @@ export function recordItem(
   const options = Array.isArray(input.options) ? (input.options as string[]) : []
   const rec = typeof input.rec === 'string' ? input.rec : null
   const recReason = rec ? trimmed(input.why).replace(/^because\s+/i, '') : ''
-  const helps = read.steps.helps
+  const helps = withRecordedHelps(read.steps.helps, read.links)
   const points = Array.isArray(input.points) ? (input.points as Point[]) : undefined
 
   const isDesignChoice = kind === 'question' && input.design_choice === true
@@ -173,12 +176,13 @@ export function recordItem(
   if (r.is === 'closed') return unchanged(ledger, settledRefusal(r.record, unsent, fields))
   const before = r.ledger.items.find(i => i.id === r.id)
   const bodied = before && withInstructions(withBody(before, body), instructions)
-  const after = bodied && (takesPoints(bodied) ? withPoints(bodied, input) : bodied)
+  const after = bodied && (takesPoints(bodied) ? withPoints(bodied, input, files.pictures) : bodied)
   const leftOut =
     stepsLeftOutText(kind, read.steps) +
     (kind === 'question' ? previewsLeftOutText(input, choicesOf({ options, points })) : '') +
+    picturesLeftOutText(input, after?.points) +
     ignored
-  const noCommand = after ? commandStepProblem(after, fields.record) : ''
+  const noCommand = after ? commandStepProblem({ ...after, ask: trimmed(raw.ask) }, fields.record) : ''
   if (noCommand) return unchanged(ledger, refusalText([noCommand]) + ignored)
   const rewordedAsk = reworded && r.is === 'open' && r.id === reworded.id ? { ask } : {}
   const recorded = {

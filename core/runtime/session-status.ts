@@ -4,6 +4,7 @@ import { reopenItem } from '../domain/ledger-close'
 import { answersInFlight } from '../domain/last-actions'
 import { applyCatchUp, withoutNewAsks } from '../domain/ledger-update'
 import { conversationRead } from '../domain/conversation'
+import { isAskingIn, withArrivedAnswers } from '../domain/point-sends'
 import { sliceHead } from '../domain/text'
 import type { Update } from '../domain/reply-parse'
 import type { AskBelow } from '../domain/ask-match'
@@ -62,7 +63,7 @@ function withLateAnswers(
  * `turnsApplied` when the update landed. The answer is dropped unless `isStatusCallCurrent`. A saved failure stays
  * until a catch-up call writes (`isCatchUp` also covers a run that cannot catch up), since only a catch-up reads the exchange the failed call missed. `readAt` is when the call read the
  * Status. `readSetAt` is when the goal the call read was set, and `readRemovedAt` when the person made the removal it read.
- * `readEnded` are the linked PRs it read as merged or closed.
+ * `readEnded` are the linked PRs it read as merged or closed, and `readReleasedAt` the goal's `releasedSetAt` it read.
  */
 export function appliedStatus<S extends Session>(
   s: S,
@@ -74,6 +75,7 @@ export function appliedStatus<S extends Session>(
   readAt: number | null = now,
   readRemovedAt: number | null = s.ledger.overview?.goalRemoved?.removedAt ?? null,
   readEnded?: readonly string[],
+  readReleasedAt: number | null = s.ledger.overview?.goal?.releasedSetAt ?? null,
 ): S {
   if (!isStatusCallCurrent(s, appliedAfter)) return s
   const askIds = new Set(s.ledger.items.map(i => i.id))
@@ -85,6 +87,7 @@ export function appliedStatus<S extends Session>(
     readSetAt,
     readRemovedAt,
     statusPrsOf(s, readEnded),
+    readReleasedAt,
   )
   const overview = applied && withLateAnswers(s, applied, readAt ?? now, askIds)
 
@@ -215,12 +218,14 @@ export function hasLedger(s: Session): boolean {
  * A forked conversation continues its parent's ledger: items, findings, Status and closed records, and the agent's task list. It takes
  * nothing else, since presses, queued messages, the stop and the running turn belong to the parent. An answer whose
  * message is unsent or still sending in the parent is open again in the fork: Undo or a failed send in the parent can
- * still take it back, and the fork's agent never gets it. A fork that already has turns or a Status keeps its own.
+ * still take it back, and the fork's agent never gets it. The same goes for an answer to one of a question's points. A fork that already has turns or a Status keeps its own.
  */
 export function forkedFrom<S extends Session>(child: S, parent: Session): S {
   if (!isBlankLedger(child.ledger)) return child
   const inFlight = answersInFlight(parent.ledger.closed, parent)
-  const ledger = [...inFlight].reduce(reopenItem, parent.ledger)
+  const reopened = [...inFlight].reduce(reopenItem, parent.ledger)
+  const items = reopened.items.map(i => withArrivedAnswers(i, parent.lastActions[i.id]))
+  const ledger = { ...reopened, items }
 
   return { ...child, ledger, hostTasks: parent.hostTasks }
 }
@@ -272,7 +277,9 @@ export function appliedCatchUp<S extends Session>(
 
   return linkDialogs({
     ...s,
-    ledger: answer ? applyCatchUp(s.ledger, update(answer), read(answer), now, answer.askedAt, below) : s.ledger,
+    ledger: answer
+      ? applyCatchUp(s.ledger, update(answer), read(answer), now, answer.askedAt, below, isAskingIn(s))
+      : s.ledger,
     pending: s.pending.filter(p => !covered.has(pendingKey(p))),
     turn: cutOff && isCutOffTurnRead ? { ...s.turn, cutOff: { ...cutOff, isRead: true } } : s.turn,
     presence: {

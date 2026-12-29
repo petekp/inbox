@@ -77,15 +77,14 @@ export type HostContext = {
   sendNotes(notes: string[]): void
 }
 
-/**
- * True for a session nobody watches: a subagent, or a main session run without a UI, such as print mode. An older omp
- * gives an extension no `ctx.agent`, and starts a subagent with no UI, so the read is guarded.
- */
-export function isUnattended(ctx: OmpContext): boolean {
-  const agent = (ctx as { agent?: { kind?: unknown } }).agent
+/** Whether omp says `ctx` is a subagent's. An older omp gives an extension no `ctx.agent`, so the read is guarded. */
+export const isSubagent = (ctx: OmpContext): boolean => (ctx as { agent?: { kind?: unknown } }).agent?.kind === 'sub'
 
-  return agent?.kind === 'sub' || !ctx.hasUI
-}
+/**
+ * True for a session nobody watches: a subagent, or a main session run without a UI, such as print mode. An omp that
+ * gives no `ctx.agent` starts a subagent with no UI.
+ */
+export const isUnattended = (ctx: OmpContext): boolean => isSubagent(ctx) || !ctx.hasUI
 
 export const sessionIdOf = (ctx: OmpContext) => ctx.sessionManager.getSessionId()
 

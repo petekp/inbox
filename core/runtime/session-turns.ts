@@ -18,10 +18,13 @@ import { lastHereOf, openTurn } from '../domain/presence'
 import { isDismissed } from '../view/pr-views'
 import { withDismissedPrsNamed, withPrsAskedBack } from '../view/pr-asked-back'
 import { withArrival, withUnconfirmed } from '../view/press-reducer'
-import { prRefs, replyPrRefs } from '../domain/pr-refs'
-import type { Exchange, Ledger, Press, Session, TurnEnd } from '../../types'
+import { replyPrRefs } from '../domain/pr-refs'
+import type { Exchange, Press, Session, TurnEnd } from '../../types'
 import { NO_TURN } from '../view/session-files'
 import { repliedAtTurnEnd, unsentAnswers } from '../domain/last-actions'
+import { withGoalEditedNote, withLeftPlanChecked, withPlanLeftNote } from './agent-plan-notes'
+import { commandFindings, withMadePrs, withNewPrRefs } from './command-findings'
+import { isAskingIn } from '../domain/point-sends'
 import { noteShown, personHere } from './session-presence'
 
 /**
@@ -87,7 +90,8 @@ export type SentBy = { press: Press | null; deliveryId?: string | null }
 /**
  * Records a prompt that arrived and returns what the agent reads beside it, and the press that sent it, if one did.
  * A host that tells its own sends apart from the person's words calls the parts below instead. `delegate` names the
- * session that started this one, or is null when this is not a delegate session. `isFromPerson` is as `recordPrompt` says.
+ * session that started this one, or is null when this is not a delegate session. `isFromPerson` and `now` are as
+ * `recordPrompt` says.
  */
 export function notePrompt<S extends Session>(
   host: Host,
@@ -96,9 +100,20 @@ export function notePrompt<S extends Session>(
   isOpen: boolean,
   delegate: DelegateRead,
   isFromPerson = true,
+  now: number | null = null,
 ): { state: S; notes: string[]; sentBy: SentBy | null } {
   const matched = matchSent(s, text)
-  const r = recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy, 'prompt', delegate, isFromPerson)
+  const r = recordPrompt(
+    host,
+    startTurn(matched.state),
+    text,
+    isOpen,
+    matched.sentBy,
+    'prompt',
+    delegate,
+    isFromPerson,
+    now,
+  )
 
   return { ...r, sentBy: matched.sentBy }
 }
@@ -304,6 +319,7 @@ export function startTurn<S extends Session>(s: S): S {
  * Records a prompt's words for the turn and returns what the agent reads beside it: the questions a numbered answer
  * refers to, and the inbox when it changed. A prompt after a cut-off turn starts a turn of its own. `isFromPerson` is
  * false when the host cannot say the person sent a prompt no press sent. Only turns the person started age an open item.
+ * `now` times the notes on the agent's milestones, which a caller with no clock leaves out.
  */
 export function recordPrompt<S extends Session>(
   host: Host,
@@ -314,6 +330,7 @@ export function recordPrompt<S extends Session>(
   personSource: 'prompt' | 'command',
   delegate: DelegateRead,
   isFromPerson = true,
+  now: number | null = null,
 ): { state: S; notes: string[] } {
   const s = withoutCutOffTurn(current)
   const isOwnWords = sentBy === null && !isAgentMessage(text)
@@ -338,7 +355,9 @@ export function recordPrompt<S extends Session>(
     turn: { ...s.turn, person, trigger: null, press: sentBy?.press ?? s.turn.press },
   }
 
-  return { state: isOwnWords ? withDismissedPrsNamed(state, text) : state, notes: r.notes }
+  const read = { state: isOwnWords ? withDismissedPrsNamed(state, text) : state, notes: r.notes }
+
+  return now === null ? read : withPlanLeftNote(host, withGoalEditedNote(host, read), now)
 }
 
 export function noteActivity<S extends Session>(s: S, line: string | null): S {
@@ -346,37 +365,6 @@ export function noteActivity<S extends Session>(s: S, line: string | null): S {
   if (activity === s.turn.activity) return s
 
   return { ...s, turn: { ...s.turn, activity } }
-}
-
-const LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[\w.-]+\.localhost)(?::\d+)?[^\s"'`)\]]*/g
-
-const PR_CREATE = /\b(?:gh\s+pr|glab\s+mr)\s+create\b/
-
-/**
- * What a finished shell command's output tells the inbox: an activity line for each local URL it printed, and, for
- * `gh pr create` or `glab mr create`, the PRs it named.
- */
-export function commandFindings(command: string, output: string): { lines: string[]; prRefs: string[] } {
-  return {
-    lines: [...new Set(output.match(LOCAL_URL) ?? [])].map(url => `URL in output: ${url}`),
-    prRefs: PR_CREATE.test(command) ? prRefs(output) : [],
-  }
-}
-
-/** Links the PRs of `refs` the ledger does not track yet. Those it tracks keep their place. */
-function withNewPrRefs(ledger: Ledger, refs: string[]): Ledger {
-  const fresh = refs.filter(ref => !ledger.prs.includes(ref))
-
-  return fresh.length === 0 ? ledger : { ...ledger, prs: linkedPrs(ledger.prs, fresh) }
-}
-
-/** Links the PRs of `refs`, which a `gh pr create` or `glab mr create` of this session made, and records them as made. */
-export function withMadePrs(ledger: Ledger, refs: string[]): Ledger {
-  const made = ledger.madePrs ?? []
-  const fresh = refs.filter(ref => !made.includes(ref))
-  const linked = withNewPrRefs(ledger, refs)
-
-  return fresh.length === 0 ? linked : { ...linked, madePrs: [...made, ...fresh] }
 }
 
 /** Notes a finished shell command's findings: its activity lines, and its PRs linked to the session. */
@@ -400,6 +388,7 @@ export function endTurn<S extends Session>(
   ended: S,
   reply: string,
   isOpen: boolean,
+  now: number,
   { tab = null, queuesEmptyReply = false }: { tab?: ScreenTab | null; queuesEmptyReply?: boolean } = {},
 ): S {
   const s = withPrsAskedBack(ended, reply)
@@ -429,7 +418,9 @@ export function endTurn<S extends Session>(
     tasks: s.hostTasks,
   }
 
-  return { ...base, pending: [...base.pending, { ex, turnsStarted: s.presence.turnsStarted }] }
+  const pending = [...base.pending, { ex, turnsStarted: s.presence.turnsStarted }]
+
+  return withLeftPlanChecked({ ...base, pending }, reply, now)
 }
 
 /** The model's answer for `ex`, parsed. Null when there is no answer or it cannot be read. */
@@ -461,7 +452,7 @@ export function applied<S extends Session>(
       presence: { ...s.presence, ledgerState: 'failed', failedAttempts: s.presence.failedAttempts + 1 },
     }
   const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed
-  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below) : s.ledger
+  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below, isAskingIn(s)) : s.ledger
   const hasDroppedReply = s.presence.hasDroppedReply || !parsed
   const isCurrent = !hasDroppedReply
   const failedAttempts = parsed ? s.presence.failedAttempts : s.presence.failedAttempts + 1

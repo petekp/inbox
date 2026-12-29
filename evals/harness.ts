@@ -33,6 +33,8 @@ export type Run = {
   /** Each earlier attempt that could not be graded, as its full record. */
   earlier: object[]
   durationMs: number
+  /** What the call cost in US dollars, for an agent that reports it. */
+  costUsd?: number | null
 }
 
 /**
@@ -100,7 +102,7 @@ const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
  * Runs each job, `parallel` at a time, or `PARALLEL` when not given, and retries one whose call failed up to
  * `retries` times, unless the run says a retry would fail the same way. A job that throws becomes a run that could not be graded. An `IsolationError` is
  * never retried: it starts no more jobs, and its message is returned as `stopped`. Optional `budget` and `breaker`
- * cap total calls and stop hammering an agent after repeated auth/quota outages.
+ * cap total calls and their reported cost, and stop hammering an agent after repeated auth/quota outages.
  */
 export async function runJobs<R extends Run>(
   jobs: Job<R>[],
@@ -120,13 +122,14 @@ export async function runJobs<R extends Run>(
       }
     if (opts?.budget && !opts.budget.reserve(1))
       return {
-        ...job.unrun(`call budget exceeded (${opts.budget.max} calls)`),
+        ...job.unrun(opts.budget.refusal),
         repeatsOnRetry: true,
         isOutage: true,
       }
     const started = Date.now()
     try {
       const res = { ...(await job.go()), durationMs: Date.now() - started }
+      opts?.budget?.spend(res.costUsd)
       if (job.agent) {
         if (res.error && res.isOutage) opts?.breaker?.recordFailure(job.agent)
         else if (!res.error && !res.incompleteReason) opts?.breaker?.recordSuccess(job.agent)

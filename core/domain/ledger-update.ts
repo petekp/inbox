@@ -18,6 +18,9 @@ import { namesSubject } from './ask-subject'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { expireOpen } from './ledger-expiry'
 import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
+import { plainUpdate } from './plain-rows'
+import { plainText } from './plain-text'
+import { hasUnansweredPoint } from './point-answers'
 import { choicesOf } from './question-points'
 import { changesDialogQuestion, withOptions } from './record-update'
 import { todoAsk, withdrawsRec, withHelp, withRecordedHelps } from './reply-parse'
@@ -58,6 +61,9 @@ const SENT_PRESS_KINDS: Record<Press['action'], PressKind> = {
   done: 'mark',
 }
 
+/** Whether a point of a question still waits for an answer. */
+type IsAsking = (item: Item) => boolean
+
 export function applyExchangeUpdate(
   ledger: Ledger,
   update: Update,
@@ -65,13 +71,14 @@ export function applyExchangeUpdate(
   now: number,
   promptAt: number,
   below: readonly AskBelow[] = [],
+  isAsking: IsAsking = hasUnansweredPoint,
 ): Ledger {
   const press = exchange.press
   const talkedAboutId = press && SENT_PRESS_KINDS[press.action] === 'talk' ? press.id : null
   const checked = exchangeChecked(ledger, update, [exchange])
   const closed = checked.closed.filter(c => c.id !== talkedAboutId)
 
-  return applyUpdate(ledger, { ...checked, closed }, now, exchange.turn, promptAt, below)
+  return applyUpdate(ledger, { ...checked, closed }, now, exchange.turn, promptAt, below, isAsking)
 }
 
 /**
@@ -85,8 +92,9 @@ export function applyCatchUp(
   now: number,
   promptAt: number,
   below: readonly AskBelow[] = [],
+  isAsking: IsAsking = hasUnansweredPoint,
 ): Ledger {
-  return applyUpdate(ledger, exchangeChecked(ledger, update, read), now, ledger.turn, promptAt, below)
+  return applyUpdate(ledger, exchangeChecked(ledger, update, read), now, ledger.turn, promptAt, below, isAsking)
 }
 
 /**
@@ -105,7 +113,7 @@ export function withoutNewAsks(u: Update): Update {
  * The agent closes the items it recorded with its close tool, so a CLOSED line
  * closes one of those only with the person's answer. An answer meant for
  * another open item, as `isAnswerForOther` says, closes nothing. A question back is not an
- * answer, so it closes no question. A close of work done that copies an earlier
+ * answer, so it closes no question. Nor does an answer close a question while a point of it has none, as `isAsking` says. A close of work done that copies an earlier
  * close's outcome closes nothing, as `repeatsEarlierOutcome` says. A NEW or TODO line whose ask names no subject,
  * as `namesSubject` says, adds nothing. Nor does one that repeats an open ask of a session under this one, one of
  * `below`, as `repeatedBelow` says, or a task with no choices or steps that only sends the person to one, as
@@ -113,12 +121,14 @@ export function withoutNewAsks(u: Update): Update {
  */
 export function applyUpdate(
   ledger: Ledger,
-  u: Update,
+  written: Update,
   now: number,
   turn: number,
   promptAt = now,
   below: readonly AskBelow[] = [],
+  isAsking: IsAsking = hasUnansweredPoint,
 ): Ledger {
+  const u = plainUpdate(written, ledger.items)
   const optionsOf = (c: Update['updated'][number]) => c.options ?? ledger.items.find(i => i.id === c.id)?.options ?? []
   const stillAsked = new Set(
     u.updated.filter(c => c.options || (c.rec && !withdrawsRec(c.rec, optionsOf(c)))).map(c => c.id),
@@ -144,6 +154,7 @@ export function applyUpdate(
     const isClosing =
       outcome !== undefined &&
       !isQuestionBackOutcome &&
+      !isAsking(item) &&
       !repeatsEarlierOutcome(closed, { id: item.id, outcome }) &&
       (isAnswer ? !isAnswerForOther(item, outcome, ledger.items) : item.from !== 'record')
     if (isClosing) closed.push(closedRecord(item, { outcome, how: 'update' }, now))
@@ -183,7 +194,7 @@ export function applyUpdate(
       addedIds.push(restated.id)
       continue
     }
-    if (!namesSubject(a.ask)) {
+    if (!namesSubject(written.added[place]?.ask ?? a.ask)) {
       addedIds.push(null)
       continue
     }
@@ -193,7 +204,8 @@ export function applyUpdate(
     nextId += 1
     added += 1
   }
-  for (const work of u.todos) {
+  for (const writtenWork of u.todos) {
+    const work = plainText(writtenWork)
     const todo = {
       kind: 'question' as const,
       label: null,
@@ -206,7 +218,7 @@ export function applyUpdate(
       ledger.findings.some(f => restates(f.title, work)) ||
       repeatsClosed(ledger.closed, { ...todo, helps: [] }, promptAt) ||
       repeatedBelow(below, work) !== undefined
-    if (isKnown || !namesSubject(work)) continue
+    if (isKnown || !namesSubject(writtenWork)) continue
     items.push({ ...todo, helps: [], id: `i${nextId}`, turn, at: now, from: 'update' })
     nextId += 1
     added += 1

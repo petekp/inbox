@@ -66,7 +66,7 @@ export type HerdrCalls = {
   write: (path: string, text: string) => Promise<void>
   read: (path: string) => Promise<string>
   list: (folder: string) => Promise<readonly { name: string; kind: string }[]>
-  stat: (path: string) => Promise<{ kind: 'file' | 'dir' | 'other'; isLink: boolean }>
+  stat: (path: string) => Promise<{ kind: 'file' | 'dir' | 'other'; isLink: boolean; size: number }>
   spawn: (argv: string[], options: { cwd: string }) => AsyncIterator<{ text: string }, unknown>
   now: () => Promise<number>
   after: (ms: number, fn: () => void) => Timer

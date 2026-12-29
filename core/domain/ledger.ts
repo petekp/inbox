@@ -3,6 +3,8 @@ import type { Closed, ClosedFinding, Finding, Item, Ledger, PrOrder } from '../.
 import { recommendedOption } from './ask-match'
 import { reopenItem } from './ledger-close'
 import { EXPIRED } from './ledger-expiry'
+import { plainFinding, plainItem } from './plain-rows'
+import { plainText } from './plain-text'
 import { readKind } from './reply-parse'
 import { commandStepForm } from './step-forms'
 import { upgradeStatus } from './status-upgrade'
@@ -38,7 +40,7 @@ export function isBlankLedger(ledger: Ledger): boolean {
  * Findings were once saved as `notes`; items once had no time, and closed
  * items no kind or `how`, so an old closed item counts as a question. Closed
  * items were saved as `decided`, and kinds as `decide` and `do`. Closed
- * findings were once not kept.
+ * findings were once not kept. Texts once kept their Markdown.
  */
 export function upgradeLedger(ledger: Ledger): Ledger {
   return withUnsentDoneOpen(upgradeShape(ledger))
@@ -87,16 +89,21 @@ function upgradeShape(ledger: Ledger): Ledger {
     // A ledger saved without them does not say who started its turns, so its items wait for new turns of the person's.
     personTurns: rest.personTurns ?? [],
     overview: upgradeStatus(rest.overview),
-    findings: [...(rest.findings ?? []), ...(notes ?? [])].map(withOrigin),
+    findings: [...(rest.findings ?? []), ...(notes ?? [])].map(f => plainFinding(withOrigin(f))),
     // reopenFinding puts these back, so a conversion added for findings must run on them too.
-    closedFindings: (rest.closedFindings ?? []).map(f => withOrigin(upgradeClosedFinding(f))),
+    closedFindings: (rest.closedFindings ?? []).map(f => plainFinding(withOrigin(upgradeClosedFinding(f)))),
     items: rest.items.map(upgradeItem),
-    closed: closed.map(d => ({
-      ...d,
-      kind: readKind(d.kind),
-      how: d.how ?? howFromOutcome(d.outcome),
-      ...(d.item ? { item: upgradeItem(d.item) } : {}),
-    })),
+    closed: closed.map(d => {
+      const item = d.item ? upgradeItem(d.item) : undefined
+
+      return {
+        ...d,
+        ask: item && d.ask === d.item?.ask ? item.ask : plainText(d.ask),
+        kind: readKind(d.kind),
+        how: d.how ?? howFromOutcome(d.outcome),
+        ...(item ? { item } : {}),
+      }
+    }),
   }
 }
 
@@ -123,7 +130,9 @@ function upgradeClosedFinding(f: ClosedFinding): ClosedFinding {
 }
 
 /** Also run on the copy a close record keeps, which reopenItem puts back. */
-function upgradeItem(item: Item): Item {
+function upgradeItem(saved: Item): Item {
+  const item = plainItem(saved)
+
   return {
     ...item,
     kind: readKind(item.kind),

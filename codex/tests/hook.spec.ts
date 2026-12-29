@@ -6,7 +6,10 @@ import { test } from 'node:test'
 import { EMPTY } from '../../core/domain/ledger'
 import { inboxText } from '../../core/domain/inbox-text'
 import { parseStatus } from '../../core/domain/status'
+import { GOAL_HELD_MS, GOAL_LEFT_SUBJECTS } from '../../core/domain/status-limits'
 import { applyStatus } from '../../core/domain/status-ops'
+import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
+import { recorded } from '../../core/runtime/session-presses'
 import { viewOf } from '../src/core'
 import { handleHook } from '../src/hook'
 import type { HookDeps } from '../src/hook'
@@ -375,4 +378,30 @@ test('after a compaction, a prompt never lists a close the agent read before as 
 
   assert.match(listedAsNew, /^\n- "Which database\?" → Postgres/)
   assert.doesNotMatch(listedAsNew, /Which cache/)
+})
+
+test('the main agent, not a subagent, reads that the work left the milestones it set', async () => {
+  const dir = tempDir()
+  const leftAt = 60_000 + GOAL_HELD_MS
+  const deps = hookDeps(dir, () => leftAt + 60_000)
+  await handleHook(input('SessionStart', { cwd: tempDir(), source: 'startup' }), deps)
+  const milestones = [{ name: 'Export' }, { name: 'Import' }]
+  const otherWork = Array.from({ length: GOAL_LEFT_SUBJECTS }, (_, at) => `NEW: working | Site page ${at} | drafting`)
+  const unlinked = otherWork.map((line, at) => `${line}\nSERVES: s${at + 1} | -`).join('\n')
+  const moved = parseStatus(unlinked)
+  assert.ok(moved)
+  await updateState(dir, 's1', s => {
+    const args = { goal: 'Notes 3.0 in the store', milestones }
+    const { ledger, ...rest } = recorded(CODEX, s, 'set_milestones', args, 60_000, TOOL_FIELDS, null).state
+    return {
+      ...rest,
+      ledger: { ...ledger, overview: applyStatus(ledger.overview, moved, leftAt, new Set()) },
+    }
+  })
+
+  const sub = await handleHook(input('UserPromptSubmit', { prompt: 'Look around', agent_id: 'a1' }), deps)
+  const main = await handleHook(input('UserPromptSubmit', { prompt: 'Go on', turn_id: 't1' }), deps)
+
+  assert.doesNotMatch(JSON.stringify(sub), /look out of date/)
+  assert.match(JSON.stringify(main), /look out of date/)
 })

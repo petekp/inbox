@@ -30,6 +30,8 @@ export const FINISHED_READ = 10
 /** The most milestones a goal keeps, and the fewest a GOAL line needs. */
 export const MILESTONES_MAX = 5
 export const MILESTONES_MIN = 2
+/** The most milestones the agent may set with `set_milestones`: an approved plan often has more phases than the Status call may name. */
+export const AGENT_MILESTONES_MAX = 12
 /**
  * The most subjects, open or done, one open milestone should serve, as many as the open subjects the page keeps. Past it
  * the milestone collects whatever work comes along instead of naming one outcome, and the Status call is asked to split

@@ -1,5 +1,5 @@
 import { cellWidth, cutForEllipsis, cutLine, cutToCells } from '../../core/domain/text'
-import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
+import { drawnSpans, type DrawnSpan } from '../../core/domain/inline'
 import { spanLines } from '../../core/view/span-lines'
 import type { Style } from './panel'
 import { REPLY_FIELD_LINES } from '../../core/view/layout'

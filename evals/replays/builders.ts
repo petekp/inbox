@@ -36,9 +36,12 @@ export function milestone(id: string, status: SubjectStatus, name: string, text:
   }
 }
 
-/** A goal set at `setAt`, by the Status call unless `source` says the person typed it, with its milestones written. */
+/** A goal set at `setAt`, by the Status call unless `source` says who else set it, with its milestones written. */
 export function goal(text: string, setAt: number, source: GoalSource = 'inferred'): NonNullable<SessionStatus['goal']> {
-  return { text, setAt: minutes(setAt), metAt: null, was: null, isAwaitingMilestones: false, source }
+  const at = minutes(setAt)
+  const plan = source === 'agent' ? { agentSetAt: at } : {}
+
+  return { text, setAt: at, metAt: null, was: null, isAwaitingMilestones: false, source, ...plan }
 }
 
 /** A delegate Herdr runs as `handle`, named `name` from its session's focus. */

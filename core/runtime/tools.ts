@@ -5,15 +5,18 @@ import { agentClosedAsk, answerAgentClose, closeByAgent, reopenItem } from '../d
 import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
 import { delegateRoute, openLines } from '../domain/inbox-text'
+import { plainAsk } from '../domain/plain-text'
 import { missingText } from '../domain/question-checks'
 import { CLOSE_LIMITS, tooLongText } from '../domain/field-limits'
 import { orderDescription, orderPrs } from './order-prs-tool'
+import { milestonesDescription, setMilestones } from './set-milestones-tool'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
-import { CLOSE_SCHEMA, ORDER_SCHEMA, RECORD_SCHEMA } from '../domain/tool-schemas'
+import { CLOSE_SCHEMA, MILESTONES_SCHEMA, ORDER_SCHEMA, RECORD_SCHEMA } from '../domain/tool-schemas'
 import { recordById } from './record-by-id'
 import { closeIdText, closedHow, recordItem, repeatedBelowRefusal } from './record-tool'
 import { unsentAnswers } from '../domain/last-actions'
-import { NO_FOUND_PATHS } from '../domain/record-input'
+import { NO_RECORD_FILES } from '../domain/record-files'
+import type { RecordFiles } from '../domain/record-files'
 import type { Closed, ClosedFinding, Item, LastAction, Ledger, PrViews, ToolFields } from '../../types'
 
 const NAME_BY_CONTENT = 'Name it by what it says, never by its id.'
@@ -28,7 +31,7 @@ Do not record rhetorical questions, offers to continue when continuing is the de
 
 const CLOSE_DESCRIPTION = `Close an open item or finding by its id, such as i35 or f12, as listed in the latest "inbox:" text beside the user's prompt. Pass the user's answer when their message answered it, and a reason otherwise.`
 
-const AGENT_TOOLS = ['record', 'close', 'order_prs'] as const
+const AGENT_TOOLS = ['record', 'close', 'order_prs', 'set_milestones'] as const
 
 export type AgentTool = (typeof AGENT_TOOLS)[number]
 
@@ -40,6 +43,7 @@ export function agentTools(
     { name: 'record', description: recordDescription(host), inputSchema: RECORD_SCHEMA },
     { name: 'close', description: CLOSE_DESCRIPTION, inputSchema: CLOSE_SCHEMA },
     { name: 'order_prs', description: orderDescription(host), inputSchema: ORDER_SCHEMA },
+    { name: 'set_milestones', description: milestonesDescription(host), inputSchema: MILESTONES_SCHEMA },
   ]
 }
 
@@ -68,8 +72,8 @@ function delegateRefusal(delegate: DelegateSession): string {
  * a question or a task as `delegateRefusal` says. `earlier` are the person's earlier answers most like the question a
  * `record` call asks, as `core/runtime/history-store.ts:recordMatches` finds them, which the answer lists after a new question.
  * `below` are the open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them. `record`
- * refuses a question or task that repeats one of them, as `repeatedBelowRefusal` says. `foundPaths` are the steps of a
- * `record` call that the host found on this computer, by `core/domain/record-input.ts:foundPathSteps`.
+ * refuses a question or task that repeats one of them, as `repeatedBelowRefusal` says. `files` are what
+ * the host found on this computer for a `record` call.
  */
 export function toolAnswer(
   host: Host,
@@ -83,27 +87,29 @@ export function toolAnswer(
   delegate: DelegateSession | null,
   earlier: readonly AnswerDoc[] = [],
   below: readonly AskBelow[] = [],
-  foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
+  files: RecordFiles = NO_RECORD_FILES,
 ): ToolAnswer {
   const unsent = unsentAnswers(ledger.closed, presses.lastActions)
   switch (tool) {
     case 'record': {
       const isAsk = isAskRecord(input, ledger)
       if (delegate && isAsk) return unchanged(ledger, delegateRefusal(delegate))
-      if (trimmed(input.id) !== '') return recordById(host, ledger, input, now, fields, foundPaths, below, unsent)
-      const repeated = isAsk ? repeatedBelow(below, trimmed(input.ask)) : undefined
+      if (trimmed(input.id) !== '') return recordById(host, ledger, input, now, fields, files, below, unsent)
+      const repeated = isAsk ? repeatedBelow(below, plainAsk(trimmed(input.ask))) : undefined
       if (repeated) return unchanged(ledger, repeatedBelowRefusal(repeated))
 
       return (
-        recordAfterCompare(host, ledger, input, now, presses, fields, foundPaths, unsent) ??
-        recordAfterOwnClose(host, ledger, input, now, presses, fields, foundPaths, unsent) ??
-        recordItem(host, ledger, input, now, fields, earlier, undefined, foundPaths, unsent)
+        recordAfterCompare(host, ledger, input, now, presses, fields, files, unsent) ??
+        recordAfterOwnClose(host, ledger, input, now, presses, fields, files, unsent) ??
+        recordItem(host, ledger, input, now, fields, earlier, undefined, files, unsent)
       )
     }
     case 'close':
       return recordClose(host, ledger, input, now, presses)
     case 'order_prs':
       return orderPrs(host, ledger, input, now, presses.lastActions, prViews)
+    case 'set_milestones':
+      return setMilestones(host, ledger, input, now, prViews)
   }
 }
 
@@ -161,11 +167,11 @@ function recordReopened(
   input: Record<string, unknown>,
   now: number,
   fields: ToolFields,
-  foundPaths: ReadonlySet<string>,
+  files: RecordFiles,
   unsent: ReadonlySet<string>,
   reopenResult?: (id: string, item: Item, leftOut: string, changes: string[]) => string,
 ): ToolAnswer | null {
-  const r = recordItem(host, reopenItem(ledger, closedId), input, now, fields, [], reopenResult, foundPaths, unsent)
+  const r = recordItem(host, reopenItem(ledger, closedId), input, now, fields, [], reopenResult, files, unsent)
   const reopened = r.ledger.items.find(i => i.id === closedId && i.reportedAt === now)
 
   return reopened ? r : null
@@ -182,14 +188,14 @@ function recordAfterCompare(
   now: number,
   presses: Presses,
   fields: ToolFields,
-  foundPaths: ReadonlySet<string>,
+  files: RecordFiles,
   unsent: ReadonlySet<string>,
 ): ToolAnswer | null {
   const isClosedAfterCompare = (c: Closed) =>
     c.how === 'claude' && c.kind === 'question' && isAfterCompareThisTurn(c.id, c.at, presses)
   const closed = ledger.closed.findLast(isClosedAfterCompare)
 
-  return closed ? recordReopened(host, ledger, closed.id, input, now, fields, foundPaths, unsent) : null
+  return closed ? recordReopened(host, ledger, closed.id, input, now, fields, files, unsent) : null
 }
 
 /**
@@ -206,12 +212,12 @@ function recordAfterOwnClose(
   now: number,
   presses: Presses,
   fields: ToolFields,
-  foundPaths: ReadonlySet<string>,
+  files: RecordFiles,
   unsent: ReadonlySet<string>,
 ): ToolAnswer | null {
   const { turnStartedAt } = presses
   if (turnStartedAt === null) return null
-  const ask = trimmed(input.ask)
+  const ask = plainAsk(trimmed(input.ask))
   const isRepeatOfOwnCloseThisTurn = (c: Closed) =>
     c.closedBy === 'agent' &&
     c.how === 'answered' &&
@@ -226,7 +232,7 @@ function recordAfterOwnClose(
       input,
       now,
       fields,
-      foundPaths,
+      files,
       unsent,
       (id, reopened, leftOut, changes) =>
         `Reopened: you closed it earlier in this turn. The user sees it in ${host.surface} again. This record ${changes.length > 0 ? changes.join(' and ') : 'changed none of its fields'}.` +

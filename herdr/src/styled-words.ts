@@ -1,4 +1,4 @@
-import type { DrawnSpan } from '../../core/view/inline'
+import type { DrawnSpan } from '../../core/domain/inline'
 
 /** Joins two words so a line never breaks between them. */
 export const NO_BREAK_SPACE = '\u00a0'

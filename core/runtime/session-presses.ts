@@ -8,7 +8,8 @@ import { keptChoices } from '../domain/choices'
 import { linkDialogs } from '../domain/dialogs'
 import type { AnswerDoc } from '../domain/earlier-answers'
 import type { AskBelow } from '../domain/ask-match'
-import { NO_FOUND_PATHS } from '../domain/record-input'
+import { NO_RECORD_FILES } from '../domain/record-files'
+import type { RecordFiles } from '../domain/record-files'
 import { closedAt, pruneClosed } from '../domain/ledger-close'
 import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
@@ -19,11 +20,14 @@ import { sessionPrs } from '../domain/pr-fetch'
 import { withOrderStatuses } from '../view/pr-order'
 import type { Applied, PrPress } from '../view/pr-press'
 import { isMessageOnItsWay } from '../domain/last-actions'
+import { sendingIds } from '../domain/point-sends'
 import { actionId } from '../domain/press-labels'
 import {
   applyPress,
+  sendsWithId,
   withAcceptedSend,
   withArrival,
+  withDeliveries,
   withQueuedUnconfirmed,
   withRewrite,
   withUnconfirmed,
@@ -102,6 +106,7 @@ export function pressOn(
   const r = applyPress(s.ledger, s.lastActions[p.id], p, {
     ...ctx,
     holdMs: drawn.settleWindowMs,
+    sending: sendingIds(s.sent),
     sessionPrs: sessionPrs(s),
     answerMessage: texts.answerMessage,
     comparePage: texts.comparePage,
@@ -149,11 +154,13 @@ function markInterrupted<S extends Pick<Session, 'sent' | 'lastActions'>>(
   if (!s.sent.some(isCutOff)) return s
   const cutOffIds = new Set(s.sent.flatMap(x => (isCutOff(x) && x.deliveryId !== null ? [x.deliveryId] : [])))
   const lastActions = Object.fromEntries(
-    Object.entries(s.lastActions).map(([id, last]) => {
-      const delivery = last.delivery
-      const isCutOffRow = delivery?.state === 'queued' && delivery.id !== undefined && cutOffIds.has(delivery.id)
-      return [id, isCutOffRow ? { ...last, delivery: { ...delivery, state: 'unconfirmed' as const } } : last]
-    }),
+    Object.entries(s.lastActions).map(([id, last]) => [
+      id,
+      withDeliveries(last, ({ delivery }) => {
+        const isCutOffSend = delivery.state === 'queued' && delivery.id !== undefined && cutOffIds.has(delivery.id)
+        return isCutOffSend ? { ...delivery, state: 'unconfirmed' } : delivery
+      }),
+    ]),
   )
   return { ...s, lastActions, sent: s.sent.map(x => (isCutOff(x) ? { ...x, phase: 'uncertain' as const } : x)) }
 }
@@ -250,11 +257,9 @@ function completedAttempt<S extends Session>(
   let lastActions = state.lastActions
   if (accepted) {
     const queued = !arrived && !earlierUnknown
-    for (const [id, action] of Object.entries(lastActions)) {
-      const delivery = action.delivery
-      if (!delivery || !('id' in delivery) || delivery.id !== deliveryId) continue
-      if (text !== attempt.text) lastActions = withRewrite(lastActions, [id], action.at, attempt.text, text, deliveryId)
-      if (queued) lastActions = withAcceptedSend(lastActions, [id], action.at, text, deliveryId)
+    for (const { row, at } of sendsWithId(lastActions, deliveryId)) {
+      if (text !== attempt.text) lastActions = withRewrite(lastActions, [row], at, attempt.text, text, deliveryId)
+      if (queued) lastActions = withAcceptedSend(lastActions, [row], at, text, deliveryId)
     }
     if (arrived) lastActions = withArrival(lastActions, text, undefined, deliveryId)
     if (earlierUnknown) lastActions = withUnconfirmed(lastActions, text, undefined, deliveryId)
@@ -282,8 +287,8 @@ function completedAttempt<S extends Session>(
  * the agent has, as its host knows them. `delegate` names a verified delegate, or is null when
  * the host cannot verify its parent. `earlier` are the earlier answers the
  * `record` answer lists, from `core/runtime/history-store.ts:recordMatches`. `below` are the open asks of the sessions
- * under this one, from `core/remote/asks-below.ts:asksBelow`. `foundPaths` are the steps of a `record` call that the
- * host found on this computer, from `core/domain/record-input.ts:foundPathSteps`.
+ * under this one, from `core/remote/asks-below.ts:asksBelow`. `files` are what the host
+ * found on this computer for a `record` call.
  */
 export function recorded<S extends Session>(
   host: Host,
@@ -295,23 +300,10 @@ export function recorded<S extends Session>(
   delegate: DelegateSession | null,
   earlier: readonly AnswerDoc[] = [],
   below: readonly AskBelow[] = [],
-  foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
+  files: RecordFiles = NO_RECORD_FILES,
 ): { state: S } & Omit<ToolAnswer, 'ledger'> {
   const presses = { lastActions: s.lastActions, turnStartedAt: s.presence.turnStartedAt }
-  const r = toolAnswer(
-    host,
-    s.ledger,
-    s.prViews,
-    tool,
-    args,
-    now,
-    presses,
-    fields,
-    delegate,
-    earlier,
-    below,
-    foundPaths,
-  )
+  const r = toolAnswer(host, s.ledger, s.prViews, tool, args, now, presses, fields, delegate, earlier, below, files)
   const ledger = withOrderStatuses(r.ledger, s.prViews.views)
   const isOpen = (id: string) => ledger.items.some(i => i.id === id)
   const told = { ...s.told, closed: s.told.closed.filter(id => !isOpen(id)) }

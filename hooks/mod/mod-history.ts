@@ -14,7 +14,7 @@ const SESSION_KEY = /^s:(.+)$/
 export type HistoryEngine = Pick<SaveEngine, 'store' | 'now'> & {
   stateEnv: () => Promise<{ XDG_STATE_HOME: string | undefined; HOME: string | undefined }>
   fs: {
-    list: (folder: string) => Promise<readonly { name: string; kind: string; mtimeMs: number }[]>
+    list: (folder: string) => Promise<readonly { name: string; kind: string; mtimeMs: number; size: number }[]>
     exists: (path: string) => Promise<boolean>
     read: (path: string) => Promise<string>
     write: (path: string, text: string) => Promise<void>

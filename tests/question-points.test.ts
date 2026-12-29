@@ -187,6 +187,17 @@ describe('a question with points', () => {
     const update = { ...NO_UPDATE, updated: [{ id: 'i1', ask: null, options: ['Yes', 'No'], rec: 'Yes' }] }
     expect(firstItem(applyUpdate(ledger, update, 3000, 2, 2000))).toMatchObject({ options: [], rec: null })
   })
+
+  test('is closed by the inbox model only once every point has an answer', () => {
+    const { ledger } = record(START, rules)
+    const item = firstItem(ledger)
+    const answers = (names: string[]) => Object.fromEntries(names.map(n => [n, answerTo(item, n, 'Fine')]))
+    const update = { ...NO_UPDATE, closed: [{ id: 'i1', outcome: 'Fine on the header' }] }
+    const openAfter = (names: string[]) =>
+      applyUpdate(withSent(ledger, answers(names)), update, 3000, 2, 2000).items.length
+    expect(openAfter(['Header stays'])).toBe(1)
+    expect(openAfter(['Header stays', 'Page keeps its place', 'Tabs remember'])).toBe(0)
+  })
 })
 
 describe('the message that answers points', () => {

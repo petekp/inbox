@@ -89,7 +89,11 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string, comm
       lastActions,
     )
     if (x.deliveryId !== null) ledger = reopenRefusedDone(ledger, x.deliveryId)
-    if (x.row !== null && x.pressedAt !== null) ledger = withAnswersTakenBack(ledger, x.row, x.pressedAt)
+    if (x.row !== null && x.pressedAt !== null) {
+      const id = x.deliveryId ?? undefined
+      lastActions = withFailure(lastActions, [x.row], x.pressedAt, STOPPED_BEFORE_READ, id)
+      ledger = withAnswersTakenBack(ledger, x.row, x.pressedAt)
+    }
   }
 
   for (const { start, end } of remove.sort((a, b) => b.start - a.start)) {

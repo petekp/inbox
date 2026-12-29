@@ -80,10 +80,10 @@ export type StatusHead = {
 
 export type DelegateState = 'working' | 'blocked' | 'finished'
 
-/** Who set the goal: the Status call, from the session's work, or the person, by typing it. */
-export type GoalSource = 'inferred' | 'typed'
+/** Who set the goal: the Status call, from the session's work, the person, by typing it, or the agent, with `set_milestones`. */
+export type GoalSource = 'inferred' | 'typed' | 'agent'
 
-/** The outcome the session's work is for. The Status call sets and replaces an inferred goal, and the person types one. */
+/** The outcome the session's work is for. The Status call sets and replaces an inferred goal, the person types one, and the agent sets one with `set_milestones`. */
 export type StatusGoal = {
   text: string
   setAt: number
@@ -94,6 +94,20 @@ export type StatusGoal = {
   /** Whether the milestones still belong to an earlier goal, until a Status call after this goal was set has written. */
   isAwaitingMilestones: boolean
   source: GoalSource
+  /**
+   * When the agent last set the milestones with `set_milestones`, under its own goal or one the person typed. While it
+   * is present, only the agent adds, renames, orders or drops them.
+   */
+  agentSetAt?: number
+  /** The agent has read that the work left the milestones it set. If a turn then ends with them unchanged, they become the Status call's. */
+  isAgentToldLeft?: true
+  /**
+   * When the agent had last set the milestones, after a turn ended with them released to the Status call. The next answer
+   * that read the release gives them back to the agent when it shows their work resumed, and drops this either way.
+   */
+  releasedSetAt?: number
+  /** The goal's words before the person edited them over the agent's milestones, until the agent has read of the change. */
+  editedFrom?: string
 }
 
 /** What is left of an open milestone, which the page shows as a step. The Status call writes it. */
@@ -135,6 +149,8 @@ export type Milestone = {
   step?: StepLine
   /** What must still happen before the person has this finished outcome. Absent when they have it or nothing says. */
   stillNeeds?: string
+  /** The agent gave it as done with `set_milestones`, so a Status line does not open it again. */
+  isDoneByAgent?: true
 }
 
 /** What a subject serves: one milestone by its id, or `none` for work the goal does not need. */
@@ -149,6 +165,8 @@ export type GoalRefusal = {
   why:
     /** The person typed the goal, and it is not met. */
     | 'typed'
+    /** The agent set the goal and its milestones, and it is not met. */
+    | 'agent-set'
     /** RETIRE on a met goal, which stays until the next goal is set. */
     | 'met'
     /** A subject linked to an open milestone is still open. */
@@ -213,6 +231,11 @@ export type SessionStatus = {
    * Absent in a Status an earlier build saved.
    */
   noGoalFor?: string | null
+  /**
+   * The open subjects when the person removed the goal. While they stay the same, the agent sets a goal only when the
+   * person asked for it. Absent once they changed or a goal is let go another way, and before the first removal.
+   */
+  goalRemovedFor?: string
   /** The choices the agent made alone, oldest first. Absent until the Status call writes one, and in a Status an earlier build saved. */
   decided?: Decision[]
   /** The person has seen each choice in `decided` made at this time or before it. Absent until they have seen one. */
@@ -303,8 +326,10 @@ export type Point = {
   name: string
   /** What it says, as plain text, or '' when its name says it all. */
   text: string
-  /** What shows it: an absolute file path or an https link, from the `previews` of the agent's records. */
+  /** What shows it: the host's copy of a picture, or another absolute file path or https link the agent gave. */
   preview?: string
+  /** Why the picture the agent gave is not shown, such as "the file is missing". */
+  noPicture?: string
   /** The last answer the person sent on it. */
   answer?: SentPointAnswer
 }
@@ -316,7 +341,7 @@ export type Point = {
 export type PointAnswer = { comment: string | null; on: Pick<Point, 'text' | 'preview'> }
 
 /** An answer sent by the press at `at`. `before` is the one it took the place of, which its Cancel or refusal puts back. */
-export type SentPointAnswer = PointAnswer & { at: number; before?: PointAnswer & { at: number } }
+export type SentPointAnswer = PointAnswer & { at: number; before?: SentPointAnswer }
 
 /**
  * An answer the person has not sent. `replaced` is the comment they gave before they pressed OK, which taking the OK
@@ -402,11 +427,12 @@ export type LastAction = {
   reply?: string
   /** The answers a reply to a question's points carried, by point name. Its `reply` then says how many points are answered. */
   points?: Record<string, PointAnswer>
-  /**
-   * A later press can replace a reply before the agent takes it. Keep the receipt without retaining the text. `at` is
-   * when a reply to a question's points was pressed, while nothing says it arrived.
-   */
-  priorReply?: { id: string; arrived: boolean; at?: number }
+  /** A later press can replace a reply before the agent takes it. Keep the receipt without retaining the text. */
+  priorReply?: { id: string; arrived: boolean }
+  /** The earlier sends of answers to the question's points whose message is not known to have arrived, oldest first. */
+  earlierSends?: PointSend[]
+  /** A reply typed once the question had no points, so it takes the place of `earlierSends` unless it did not go through. */
+  replacesSends?: true
   at: number
   /**
    * When the age its row showed before this press counted from, when an earlier press set that age. A row this press
@@ -454,6 +480,9 @@ export type LastAction = {
    */
   explanation?: { replyId?: string; isAwaitingReply?: true; isFirstReply?: true }
 }
+
+/** The answers that the press at `at` sent to a question's points, and how its message went. */
+export type PointSend = { at: number; points: Record<string, PointAnswer>; delivery: Delivery }
 
 /**
  * A sent message's way to the agent: held while Cancel can still take the press back, so nothing has left yet,
@@ -510,15 +539,17 @@ export type Draft = {
   seed?: string
   /** The answers to a question's points, by point name. A comment can be blank while its field is open. */
   points?: Record<string, DraftPointAnswer>
+  /** The answers that did not reach the agent and that the person changed or took back: each point's name, and when that answer was sent. */
+  tookBack?: Record<string, number>
 }
 
-/** A sent reply whose draft waits for the view to say how the reply went. */
 /**
  * The page of question `id`'s points, while it is open, and the point whose comment field is. `on` is that point as it
  * was when its field opened, which the comment is about.
  */
 export type PointsPageUi = { id: string; field: { name: string; on: PointAnswer['on'] } | null }
 
+/** A sent reply whose draft waits for the view to say how the reply went. */
 export type SentReply = {
   pressId: number
   text: string
@@ -536,7 +567,8 @@ export type SentReply = {
 
 /**
  * A sent reply as a session keeps it for the next process. A typed reply's `text` is saved only while the words are in
- * no draft: they left the field for a host that still holds them. Missing, the row's draft has the same words.
+ * no draft: they left the field for a host that still holds them. Missing, the row's draft has the same words. A reply
+ * to points is saved without `text`, which a build that knows no points would put in the field as typed words.
  */
 export type SavedReply = Omit<SentReply, 'pressId' | 'text'> & { text?: string }
 
@@ -1145,7 +1177,7 @@ export type Session = {
 }
 
 /** The input fields of each inbox tool, by the tool's name. */
-export type ToolFields = { record: string[]; close: string[]; order_prs: string[] }
+export type ToolFields = { record: string[]; close: string[]; order_prs: string[]; set_milestones?: string[] }
 
 /** What a look sets once. Each value is a difference on purpose in docs/looks.md. */
 export type LookConfig = {
@@ -1356,6 +1388,12 @@ declare module 'claude-code' {
       numbers: number[]
       label?: string
       why?: string
+    }
+    mcp__inbox__set_milestones: {
+      goal?: string
+      milestones: { id?: string; name: string; status?: 'done' | 'working' | 'queued' }[]
+      remove?: string[]
+      user_asked?: boolean
     }
   }
 }

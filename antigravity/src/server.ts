@@ -9,6 +9,7 @@ import { toolCallText } from '../../core/runtime/tool-answer'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
 import type { PreviewPages } from '../../core/runtime/preview-pages'
 import { recorded } from '../../core/runtime/session-presses'
+import { SUBAGENT_REFUSED } from '../../core/runtime/set-milestones-tool'
 import { reconcileUpdateStatus } from '../../core/runtime/session-host'
 import type { HerdrTerminal } from '../../node-host/herdr-terminal'
 import type { LocalApply } from '../../node-host/local-presses'
@@ -35,8 +36,8 @@ import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
 import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP, OPEN_TOOL } from './texts'
-import { NO_FOUND_PATHS } from '../../core/domain/record-input'
-import { nodeFoundPaths } from '../../node-host/found-paths'
+import { NO_RECORD_FILES } from '../../core/domain/record-files'
+import { nodeRecordFiles } from '../../node-host/record-files'
 
 /** What `OPEN_TOOL` answers. Antigravity.app opens the pane as the first arrives. */
 const OPENED = 'Inbox is open in the side pane.'
@@ -247,22 +248,24 @@ export function makeServer(given: ServerDeps): Server {
     if (!isAgentTool(name)) return { ...text(`Unknown tool: ${name}`), isError: true }
     const id = agentSessionOf(params, r.mode) ?? (r.mode === 'herdr' ? await currentRoot(r) : null)
     if (id === null) return { ...text('Not done: this call names no conversation.'), isError: true }
+    const conversation = conversationOf(params)
+    if (name === 'set_milestones' && conversation !== null && conversation !== id) return text(SUBAGENT_REFUSED)
     prepare(r, id)
     const place = deps.previewPages?.placeOf(id) ?? null
     const host = r.mode === 'desktop' ? ANTIGRAVITY_DESKTOP : ANTIGRAVITY
     let isUnseenAsk = false
     const answer = await toolCallText(name, async () => {
-      const [delegate, earlier, below, foundPaths] = await Promise.all([
+      const [delegate, earlier, below, files] = await Promise.all([
         name === 'record' ? (deps.delegate?.(id).catch(() => null) ?? null) : null,
         name === 'record' ? agyStore.recordMatchesNow(args, now()) : [],
         name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
-        name === 'record' ? nodeFoundPaths(args) : NO_FOUND_PATHS,
+        name === 'record' ? nodeRecordFiles(args, deps.previewPages, id) : NO_RECORD_FILES,
       ])
       let result = ''
       let isPrAdded = false
       let isAskRecorded = false
       const saved = await r.sessions.storeOf(id).update(s => {
-        const changed = recorded(host, s, name, args, now(), TOOL_FIELDS, delegate, earlier, below, foundPaths)
+        const changed = recorded(host, s, name, args, now(), TOOL_FIELDS, delegate, earlier, below, files)
         result = changed.result
         isPrAdded = addsTabPr(s, changed.state)
         isAskRecorded = changed.state.ledger.items.some(item => {

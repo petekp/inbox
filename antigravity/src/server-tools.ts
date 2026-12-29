@@ -107,7 +107,7 @@ export const DESKTOP_TOOLS = [
 ]
 
 /**
- * The conversation id for an agent tool call (`record`, `close`, `order_prs`).
+ * The conversation id for a call of one of the `agentTools`.
  * Herdr CLI preserves root-only routing so child calls fall back to the tracked root; desktop falls back to
  * `conversation_id` when `root_conversation_id` is absent.
  */

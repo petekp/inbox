@@ -2,7 +2,7 @@ import { dialogActivity, dialogQuestions } from '../../core/domain/catch-up-text
 import type { DialogOutcome } from '../../core/domain/catch-up-text'
 import type { Turn } from '../../core/domain/conversation'
 import { clip, sliceHead, turnReply } from '../../core/domain/text'
-import { commandFindings } from '../../core/runtime/session-turns'
+import { commandFindings } from '../../core/runtime/command-findings'
 import type { DialogQuestion } from '../../types'
 import { INBOX_SERVER } from './texts'
 

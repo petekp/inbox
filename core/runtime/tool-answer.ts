@@ -1,7 +1,7 @@
 import type { Ledger } from '../../types'
 
 /**
- * A `record`, `close` or `order_prs` call's answer. `result` is the text the agent reads back. `personLine` is the line
+ * An inbox tool call's answer. `result` is the text the agent reads back. `personLine` is the line
  * the person sees under the call in the conversation, or null when the call changed nothing in the inbox.
  */
 export type ToolAnswer = { ledger: Ledger; result: string; personLine: string | null }
@@ -26,7 +26,12 @@ export function shownPersonLine(personLine: string | null, saved: ChangeSaved): 
 }
 
 /** How the answer to each inbox tool starts when no session took its change. */
-const NOT_DONE = { record: 'Not recorded', close: 'Not closed', order_prs: 'Not set' } as const
+const NOT_DONE = {
+  record: 'Not recorded',
+  close: 'Not closed',
+  order_prs: 'Not set',
+  set_milestones: 'Not set',
+} as const
 
 /**
  * The text a host answers an inbox tool call with. `run` makes the call's change and returns its answer, or '' when

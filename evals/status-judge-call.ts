@@ -45,7 +45,7 @@ export function createJudge({ ask, breaker, budget, wait }: JudgeDeps): (input: 
     })
     for (let tries = 0; ; tries++) {
       if (breaker.isOpen(BREAKER_KEY)) return failed('the judge is out after repeated sign-in or quota failures')
-      if (!budget.reserve(1)) return failed(`the call budget is spent (${budget.max} calls)`)
+      if (!budget.reserve(1)) return failed(budget.refusal)
       let reply: JudgeReply
       try {
         reply = await ask(input)
@@ -54,6 +54,7 @@ export function createJudge({ ask, breaker, budget, wait }: JudgeDeps): (input: 
         reply = { text: null, error: e instanceof Error ? e.message : String(e) }
       }
       costUsd += reply.costUsd ?? 0
+      budget.spend(reply.costUsd)
       const answer = reply.text?.trim() ?? ''
       if (answer !== '') {
         breaker.recordSuccess(BREAKER_KEY)

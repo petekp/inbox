@@ -1,8 +1,9 @@
 import { allRows } from './rows'
 import type { RowView } from './rows'
 import type { SessionView } from './session-view'
-import type { Item, LastAction, SentReply, UiState } from '../../types'
-import { withConfirmedAnswers } from '../domain/point-answers'
+import type { Draft, DraftPointAnswer, Item, LastAction, PointSend, SentReply, UiState } from '../../types'
+import { answerKey } from '../domain/point-answers'
+import { itemWithSent, latestAnswers, sendsToKeep } from '../domain/point-sends'
 import { holdsSent, isSamePart } from './draft-parts'
 import type { DraftParts, SentPart } from './draft-parts'
 
@@ -15,21 +16,55 @@ export function editsSentReply(
   return sent !== undefined && !sent.isDraftCleared && holdsSent(before, sent) && !holdsSent(after, sent)
 }
 
-const isStillSending = (view: SessionView, id: string) => view.sendingReplies?.includes(id) === true
-
-/** The item of row `id`, as `withConfirmedAnswers` gives it. A send still on its way counts as sent. */
+/** The item of row `id`, as `itemWithSent` gives it. */
 export function itemAsSent(view: SessionView, id: string): Item | null {
   const item = allRows(view).find(r => r.id === id)?.item
-  if (!item) return null
 
-  return isStillSending(view, id) ? item : withConfirmedAnswers(item, view.lastActions[id])
+  return item ? itemWithSent(item, view.lastActions[id], view.sendingAnswers ?? []) : null
 }
 
-/** The answers to question `id` in an unconfirmed send, which another app or an earlier run can have made. */
-export function unconfirmedAnswers(view: SessionView, id: string): LastAction['points'] {
-  const last = view.lastActions[id]
+/** The latest answer sent to each point of question `id`, from any app. */
+export const latestIn = (view: SessionView, id: string) =>
+  latestAnswers(view.lastActions[id], view.sendingAnswers ?? [])
 
-  return last?.delivery?.state === 'unconfirmed' && !isStillSending(view, id) ? last.points : undefined
+/**
+ * The answers to question `id` that the person has not sent: those in `draft`, and each lost one that `draft` neither
+ * has another answer for nor took back. A comment field left blank is no answer.
+ */
+export function unsentPointAnswers(
+  view: SessionView,
+  id: string,
+  draft: Draft | undefined,
+): Record<string, DraftPointAnswer> {
+  const answers = { ...draft?.points }
+  for (const [name, { at, answer, went }] of Object.entries(latestIn(view, id))) {
+    const key = answerKey(answers, name)
+    const isAnswered = key !== undefined && answers[key]?.comment?.trim() !== ''
+    if (went !== 'lost' || draft?.tookBack?.[name] === at || isAnswered) continue
+    if (key !== undefined) delete answers[key]
+    answers[name] = answer
+  }
+
+  return answers
+}
+
+/** The earlier send of answers in `last` that is `sent`, or undefined when `last` has none. */
+const earlierSendOf = (sent: SentReply, last: LastAction | undefined): PointSend | undefined =>
+  sent.points &&
+  last?.earlierSends?.findLast(
+    s => s.at > (sent.atBefore ?? -Infinity) && isSamePart({ text: '', points: s.points }, sent),
+  )
+
+/** What a later press on the row, `last`, says about `sent`, or null when `sent` carried no answers to points. */
+export function earlierFate(sent: SentReply, last: LastAction): 'wait' | 'release' | 'keep' | 'unconfirmed' | null {
+  if (!sent.points || isReplySaved(sent, last)) return null
+  const send = earlierSendOf(sent, last)
+  if (!send) return sent.isConfirmed && last.at > (sent.atBefore ?? -Infinity) ? 'release' : null
+  const { state } = send.delivery
+  if (state === 'arrived' || !sendsToKeep(last).includes(send)) return 'release'
+  if (state === 'unconfirmed') return state
+
+  return state === 'failed' ? 'keep' : 'wait'
 }
 
 /** Whether `last`, a row's last action as its host published it, is `sent`. */
@@ -80,7 +115,8 @@ export function opensWithoutSentText(
 export const isReplyUnsent = (sent: SentReply, last: LastAction | undefined): boolean =>
   isReplySaved(sent, last) ||
   !sent.isConfirmed ||
-  (sent.deliveryId !== undefined && last?.priorReply?.id === sent.deliveryId && !last.priorReply.arrived)
+  (sent.deliveryId !== undefined && last?.priorReply?.id === sent.deliveryId && !last.priorReply.arrived) ||
+  earlierSendOf(sent, last) !== undefined
 
 /**
  * Whether the host took the reply sent on row `r`, though its press is still out: the row reads that reply as queued or

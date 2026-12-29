@@ -1,6 +1,8 @@
 import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);
 
 // ../core/domain/status-limits.ts
+var MILESTONES_MIN = 2;
+var AGENT_MILESTONES_MAX = 12;
 var GOAL_LEFT_MS = 30 * 6e4;
 var GOAL_HELD_MS = 4 * 60 * 6e4;
 var IDLE_AFTER_MS = 24 * 60 * 6e4;
@@ -130,6 +132,10 @@ var RECORD_LIMITS = {
   path: 300
 };
 var CLOSE_LIMITS = { answer: 80, reason: 80 };
+var MILESTONES_LIMITS = { goal: 120, name: 60 };
+
+// ../core/domain/point-pictures.ts
+var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
 
 // ../core/domain/ask-match.ts
 var PASSING_ON = new Set(
@@ -152,6 +158,19 @@ var STALE_AFTER = 12;
 var CROWDED_AFTER = STALE_AFTER / 2;
 var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
 var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);
+
+// ../core/domain/inline.ts
+var INLINE = new RegExp(
+  [
+    "`([^`\\n]+)`",
+    String.raw`(?<![\w*/])\*\*(?=[^\s/])(.+?)(?<=[^\s,])\*\*(?!\*)`,
+    String.raw`~~(?=\S)(.+?)(?<=\S)~~`,
+    String.raw`(?<![\w*/.-])\*(?=[^\s.*/,;:)\]}-])([^*\n]+?)(?<=[^\s/(,])\*(?![\w*/-]|\.\w)`,
+    String.raw`(?<![\w/.-])_(?=[^\s/.])([^_\n]+?)(?<=[^\s/(,])_(?![\w/-]|\.\w)`,
+    String.raw`\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)`
+  ].join("|"),
+  "g"
+);
 
 // ../core/domain/text.ts
 var TERMINAL_CONTROL = new RegExp(
@@ -178,6 +197,9 @@ var GRAPHEME = new RegExp(
   "gu"
 );
 var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
+
+// ../core/domain/plain-text.ts
+var LINE_MARKER = new RegExp(`^[ \\t]*(?:-[ \\t]+(?=\\S)|\\*[ \\t]+(?=[\\p{L}\\p{Co}"'\u201C\u2018[(]|\\*\\*\\S)|#{2,6}[ \\t]+(?=\\S)|#[ \\t]+(?=\\p{Lu}))`, "gmu");
 
 // ../core/domain/open-targets.ts
 var types = (names) => new Set(names.trim().split(/\s+/));
@@ -260,6 +282,9 @@ function timedOutText(forge) {
   return `${cliName(forge)} did not answer within ${GH_TIMEOUT_MS / 1e3} seconds`;
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
+
+// ../core/domain/status-agent-goal.ts
+var AGENT_STATUSES = ["done", "working", "queued"];
 
 // ../core/domain/tool-schemas.ts
 function withLimits(properties) {
@@ -373,10 +398,53 @@ var ORDER_SCHEMA = {
   },
   required: ["numbers"]
 };
+var MILESTONES_SCHEMA = {
+  type: "object",
+  properties: {
+    goal: {
+      type: "string",
+      description: `The outcome the milestones lead to, such as "Billing moved to the new API". At most ${MILESTONES_LIMITS.goal} characters. Leave it out to keep the goal the user sees now. Another goal starts another list, without the milestones you do not name again.`
+    },
+    milestones: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: {
+            type: "string",
+            description: "The id the last answer gave this milestone, such as m3. Leave it out for a new one."
+          },
+          name: {
+            type: "string",
+            description: `What the user calls it, such as "Phase 2: import old invoices". At most ${MILESTONES_LIMITS.name} characters.`
+          },
+          status: {
+            type: "string",
+            enum: [...AGENT_STATUSES],
+            description: "Where it stands. Leave it out to keep its state, or for a new one that has not started."
+          }
+        },
+        required: ["name"]
+      },
+      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan.`
+    },
+    remove: {
+      type: "array",
+      items: { type: "string" },
+      description: "The ids of milestones to drop although they are done, under way or have work linked to them. Any other milestone you leave out of the list is dropped without this."
+    },
+    user_asked: {
+      type: "boolean",
+      description: "True only when the user asked you to change a goal they typed, or to set one after they removed it. An approved plan is not such a request."
+    }
+  },
+  required: ["milestones"]
+};
 var TOOL_FIELDS = {
   record: Object.keys(RECORD_SCHEMA.properties),
   close: Object.keys(CLOSE_SCHEMA.properties),
-  order_prs: Object.keys(ORDER_SCHEMA.properties)
+  order_prs: Object.keys(ORDER_SCHEMA.properties),
+  set_milestones: Object.keys(MILESTONES_SCHEMA.properties)
 };
 
 // ../core/domain/record-input.ts
@@ -532,10 +600,14 @@ var ANTIGRAVITY2 = {
   band: null,
   findingsIn: "the Finds tab of the inbox pane in Herdr",
   prsIn: "the PRs tab of the inbox pane in Herdr",
+  statusIn: "the Status tab of the inbox pane in Herdr",
   recordTool: inboxToolCall("record"),
   closeTool: inboxToolCall("close"),
+  milestonesTool: inboxToolCall("set_milestones"),
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
+  needsPlanRule: true,
+  tellsSubagentCalls: false,
   askRules: "Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it. When the user asks you to record a question, leave it open, even when the record answer lists an earlier answer like it.",
   intro: "The inbox shows the user what waits on them: your open questions and the tasks only they can do, in the inbox pane in Herdr, and your findings, in the pane's Finds tab."
 };
@@ -544,6 +616,7 @@ var ANTIGRAVITY_DESKTOP = {
   surface: "the Inbox side pane in Antigravity",
   findingsIn: "the Finds tab of the Inbox side pane",
   prsIn: "the PRs tab of the Inbox side pane",
+  statusIn: "the Status tab of the Inbox side pane",
   intro: "The inbox shows the user what waits on them: your open questions and the tasks only they can do, in the Inbox side pane in Antigravity, and your findings, in the pane's Finds tab."
 };
 
@@ -606,7 +679,7 @@ pr prs`.split(/\s+/)
 var DAY_MS = 24 * 60 * 6e4;
 
 // ../core/runtime/tools.ts
-var AGENT_TOOLS = ["record", "close", "order_prs"];
+var AGENT_TOOLS = ["record", "close", "order_prs", "set_milestones"];
 function isAgentTool(name) {
   return AGENT_TOOLS.includes(name);
 }

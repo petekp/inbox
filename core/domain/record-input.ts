@@ -4,11 +4,12 @@ import type { Help, Item, Point, ToolFields } from '../../types'
 import { sameText } from './ask-words'
 import { descriptionsFor } from './dialogs'
 import { MAX_OPTIONS, PREVIEW_MAX_CHARS, RECORD_LIMITS, recordFields, tooLongTexts } from './field-limits'
-import { isUsableLink } from './private-host'
 import { isLoopbackLink } from './other-machine'
+import { plainRecord } from './plain-rows'
+import { plainText, unescaped } from './plain-text'
 import { readRecordPoints } from './question-points'
 import { stepHelp } from './reply-parse'
-import { fileLinkPath, isAppLink, onComputer } from './step-forms'
+import { linkTarget, onComputer } from './step-forms'
 import { TOOL_FIELDS } from './tool-schemas'
 
 const MAX_STEPS = 3
@@ -27,6 +28,7 @@ type RecordTarget = {
   options: readonly string[]
   rec: string | null
   points?: readonly Point[]
+  helps?: readonly Help[]
 } | null
 
 /**
@@ -45,39 +47,26 @@ type RecordInput = {
   /** The option `rec` named when `rec` was not that option's text, such as an index. */
   readRec: string | null
   steps: Steps
+  /** What opens the links its other texts held. */
+  links: Help[]
 }
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-/** `text` with each Unicode escape an agent wrote out as plain characters, such as \u21a9 for "↩", decoded. */
-function unescaped(text: string): string {
-  return text.replace(/\\u\{([\da-f]{1,6})\}|\\u([\da-f]{4})/gi, (escape, point?: string, unit?: string) => {
-    const code = parseInt(point ?? unit ?? '', 16)
-    if (point === undefined) return String.fromCharCode(code)
-
-    return code <= 0x10ffff ? String.fromCodePoint(code) : escape
-  })
-}
-
-function firstText(fields: Record<string, unknown>, names: readonly string[], read = text): string {
-  return names.map(name => read(fields[name])).find(Boolean) ?? ''
-}
-
-/** An option's label or note: its escapes decoded, then trimmed, so one written as an escaped space is blank. */
-function decodedText(value: unknown): string {
-  return typeof value === 'string' ? unescaped(value).trim() : ''
+function firstText(fields: Record<string, unknown>, names: readonly string[]): string {
+  return names.map(name => text(fields[name])).find(Boolean) ?? ''
 }
 
 /** Options given as text, or as objects with a label and a description, which becomes the option's note. */
 function readOptions(given: readonly unknown[]): { labels: string[]; notes: string[]; problems: string[] } {
   const read = given.map((option, i) => {
     const fields = option !== null && typeof option === 'object' ? (option as Record<string, unknown>) : {}
-    const label = typeof option === 'string' ? decodedText(option) : firstText(fields, LABEL_FIELDS, decodedText)
+    const label = typeof option === 'string' ? text(option) : firstText(fields, LABEL_FIELDS)
     return {
       label,
-      note: typeof option === 'string' ? '' : firstText(fields, NOTE_FIELDS, decodedText),
+      note: typeof option === 'string' ? '' : firstText(fields, NOTE_FIELDS),
       problem: label ? '' : `item ${i + 1} of options has no label.`,
     }
   })
@@ -101,10 +90,10 @@ function notesByOption(
 ): { notes: string[]; problems: string[] } {
   const notes = options.map(() => '')
   const problems = Object.entries(given).flatMap(([key, value]) => {
-    const exact = options.findIndex(o => sameText(o, unescaped(key)))
+    const exact = options.findIndex(o => sameText(o, key))
     const at = exact >= 0 ? exact : options.findIndex(o => descriptionsFor([o], { [key]: '' }) !== null)
     if (at < 0) return [`option_notes has a note for "${key}", which is none of the options.`]
-    notes[at] = decodedText(value)
+    notes[at] = text(value)
     return []
   })
 
@@ -125,7 +114,7 @@ function readRec(
       : { rec: option, readRec: option, problem: '' }
   }
   if (typeof rec !== 'string') return { ...none, problem: "rec must be an option's text, copied from options." }
-  const given = decodedText(rec)
+  const given = plainText(unescaped(rec)).trim()
   const exact = options.find(o => sameText(o, given))
   const compared = options.map(o => `"${o}"`).join(', ')
 
@@ -140,23 +129,8 @@ function readRec(
 /** "Open", "Visit", "Go to" or "See" before a link, with the link without a period after it. */
 const OPEN_LINK = /^(?:open|visit|go to|see)\s+([a-z][a-z0-9+.-]*:\S+?)\.?$/i
 
-/**
- * The link a step gives, alone or as "Open <link>": an https link, an http link to a private host, a link that opens an
- * app, or a file:// link, which opens its path.
- */
-function linkStep(step: string): Help | null | 'refused' {
-  const link = OPEN_LINK.exec(step)?.[1] ?? step
-  const path = fileLinkPath(link)
-  if (path !== null) return { kind: 'open', path }
-  const isAppStep = isAppLink(link)
-  if (!isAppStep && !/^https?:\/\//i.test(link)) return null
-  try {
-    const url = new URL(link)
-    return isAppStep || isUsableLink(url) ? { kind: 'link', url: url.href, name: null } : 'refused'
-  } catch {
-    return 'refused'
-  }
-}
+/** What opens the link a step gives, alone or as "Open <link>", as `linkTarget` says. */
+const linkStep = (step: string) => linkTarget(OPEN_LINK.exec(step)?.[1] ?? step)
 
 /** Every step a record call gives, so a count of them includes the ones past `READ_STEPS`. */
 function givenSteps(given: unknown): string[] {
@@ -263,7 +237,7 @@ function readSteps(kind: Item['kind'], given: unknown, foundPaths: ReadonlySet<s
     const help = readStep(step, foundPaths)
     const isUsable = help !== null && help !== 'refused' && (kind === 'task' || isQuestionHelp(help))
     if (isUsable) helps.push(help)
-    else if (kind === 'task' && help === null) plain.push(step)
+    else if (kind === 'task' && help === null) plain.push(plainText(step))
   }
   const kept = { helps: helps.slice(0, MAX_STEPS), plain: plain.slice(0, MAX_STEPS) }
 
@@ -286,26 +260,27 @@ export function stepsLeftOutText(kind: Item['kind'], steps: Steps): string {
 
 /**
  * Reads a `record` call. Options may come as objects with a label and a description, `option_notes` as an object keyed
- * by option text, and `rec` as an option's index from 0. A record of `target` may leave out any field, and gives
- * options or points only to replace the target's. `foundPaths` are its steps that `foundPathSteps` found. Points are
- * read only for an agent whose record tool, in `fields`, has them.
+ * by option text, and `rec` as an option's index from 0. Every text loses its Markdown, as `plainRecord` says. A record
+ * of `target` may leave out any field, and gives options or points only to replace the target's. `foundPaths` are its
+ * steps that `foundPathSteps` found. Points are read only for an agent whose record tool, in `fields`, has them.
  */
 export function readRecordInput(
-  raw: Record<string, unknown>,
+  given: Record<string, unknown>,
   target: RecordTarget = null,
   foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
   fields: ToolFields = TOOL_FIELDS,
 ): RecordInput {
+  const { raw, links } = plainRecord(given, target?.helps ?? [])
   const input: Record<string, unknown> = { ...raw }
   if (!fields.record.includes('points')) delete input.points
-  if (Array.isArray(input.points)) input.points = input.points.map(decodedText)
+  if (Array.isArray(input.points)) input.points = input.points.map(text)
   const recName = REC_NAMES.find(name => raw[name] !== undefined)
   if (input.rec === undefined && recName) input.rec = raw[recName]
   const known = [...TOOL_FIELDS.record, ...fields.record, ...REC_NAMES]
   const ignored = Object.keys(raw).filter(k => !known.includes(k))
   if (input.kind === undefined && target) input.kind = target.kind
   const kind = input.kind
-  const result = { input, ignored, readRec: null, steps: { helps: [], plain: [], isAnyLeftOut: false } }
+  const result = { input, ignored, readRec: null, steps: { helps: [], plain: [], isAnyLeftOut: false }, links }
   if (kind !== 'question' && kind !== 'task' && kind !== 'finding')
     return { ...result, problems: ['kind must be question, task or finding.'] }
   const isAskKind = (k: unknown) => k === 'question' || k === 'task'
@@ -313,7 +288,7 @@ export function readRecordInput(
     return { ...result, problems: [`${target.id} is a ${target.kind}, so kind must be ${target.kind}.`] }
   if (kind === 'finding') return { ...result, problems: findingProblems(input, target) }
 
-  return readAsk(raw, input, kind, target, ignored, foundPaths)
+  return { ...readAsk(raw, input, kind, target, ignored, foundPaths), links }
 }
 
 function findingProblems(input: Record<string, unknown>, target: RecordTarget): string[] {
@@ -334,7 +309,7 @@ function readAsk(
   target: RecordTarget,
   ignored: string[],
   foundPaths: ReadonlySet<string>,
-): RecordInput {
+): Omit<RecordInput, 'links'> {
   const { points, isAskedByPoint, problems } = readRecordPoints(input, kind, target?.points)
   input.points = points ?? undefined
   if (target === null && text(input.ask) === '') problems.push(`a ${kind} needs an ask.`)
@@ -356,7 +331,7 @@ function readAsk(
     input.option_notes = keyed.notes
     problems.push(...keyed.problems)
   } else if (Array.isArray(notes)) {
-    input.option_notes = notes.map(n => (typeof n === 'string' ? decodedText(n) : n))
+    input.option_notes = notes.map(n => (typeof n === 'string' ? text(n) : n))
     const optionCount = isOptionsGiven ? (raw.options as unknown[]).length : options.length
     if (notes.length > 0 && notes.length !== optionCount)
       problems.push(

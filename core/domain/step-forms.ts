@@ -2,6 +2,7 @@
 // app, a file:// link, a command typed in the agent's prompt, and a command for another computer.
 
 import type { Help } from '../../types'
+import { isUsableLink } from './private-host'
 import { clipLabel } from './text'
 
 /** Schemes that run script or carry their content instead of opening an app. */
@@ -43,7 +44,7 @@ export function linkName(url: string): string {
 }
 
 /** The path a file:// link names on this computer, or null for any other text. */
-export function fileLinkPath(text: string): string | null {
+function fileLinkPath(text: string): string | null {
   if (!/^file:\/\//i.test(text)) return null
   try {
     const url = new URL(text)
@@ -51,6 +52,23 @@ export function fileLinkPath(text: string): string | null {
     return isThisComputer && url.pathname !== '/' ? decodeURIComponent(url.pathname) : null
   } catch {
     return null
+  }
+}
+
+/**
+ * What opens a link: an https link, an http link to a private host, a link that opens an app, or a file:// link, which
+ * opens its path. Null for text that is no link, and 'refused' for a link the inbox does not keep.
+ */
+export function linkTarget(link: string): Help | null | 'refused' {
+  const path = fileLinkPath(link)
+  if (path !== null) return { kind: 'open', path }
+  const isAppStep = isAppLink(link)
+  if (!isAppStep && !/^https?:\/\//i.test(link)) return null
+  try {
+    const url = new URL(link)
+    return isAppStep || isUsableLink(url) ? { kind: 'link', url: url.href, name: null } : 'refused'
+  } catch {
+    return 'refused'
   }
 }
 

@@ -1,4 +1,4 @@
-import { parseInline } from '../../core/view/inline'
+import { parseInline } from '../../core/domain/inline'
 import type { PaneBase } from './pane-context'
 import type { TerminalSpan } from './terminal-text'
 

@@ -13,6 +13,7 @@ import { commandRowStored, ownMessageStored, promptSubmitted, replyStored } from
 import { callInput, noteRanCall } from './mod/mod-records'
 import { NO_SESSION, PRESENT } from './mod/mod-sessions'
 import { inboxCommand } from './mod/mod-command'
+import { SUBAGENT_REFUSED } from '../core/runtime/set-milestones-tool'
 import { ensureOn, registerInboxCommand, sessionEnded, sessionStarted } from './mod/mod-lifecycle'
 import { nextBuildMarkPath } from './mod/mod-plugin-files'
 import { cancelUndoScroll, mod, sessionState } from './mod/mod-state'
@@ -47,6 +48,7 @@ const PERSON_LINES = atom({ plugin: 'inbox', key: 'personLines' } as const, {} a
 const RECORD_TOOL = 'mcp__inbox__record'
 const CLOSE_TOOL = 'mcp__inbox__close'
 const ORDER_TOOL = 'mcp__inbox__order_prs'
+const MILESTONES_TOOL = 'mcp__inbox__set_milestones'
 
 /** The engine calls `modFrom` builds the mod's clock, store, history, command and Herdr calls from. */
 function engineOf($: EngineInterface): Engine {
@@ -263,6 +265,10 @@ export const register: Register = on => {
   on('tool.call', { tool: ORDER_TOOL }, async ($, e) => ({
     result: await runTool(modOf($), 'order_prs', callInput(e), e.tool_use_id),
   }))
+  on('tool.describe', { tool: MILESTONES_TOOL }, async (_$, e, next) => ({ ...(await next(e)), isDeferred: false }))
+  on('tool.call', { tool: MILESTONES_TOOL }, async ($, e) => ({
+    result: e.agentId ? SUBAGENT_REFUSED : await runTool(modOf($), 'set_milestones', callInput(e), e.tool_use_id),
+  }))
 
   on('tool.call', async ($, e, next) => toolCalled(modOf($), e, next))
 
@@ -357,7 +363,7 @@ export const register: Register = on => {
 
   // The ctrl+o transcript draws the text the agent read.
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
-    const isInboxTool = [RECORD_TOOL, CLOSE_TOOL, ORDER_TOOL].includes(e.props.tool)
+    const isInboxTool = [RECORD_TOOL, CLOSE_TOOL, ORDER_TOOL, MILESTONES_TOOL].includes(e.props.tool)
     if (!mod.isOn || !isInboxTool || e.props.isExpanded || e.props.isErrored) return next(e)
     const line = (await read($, PERSON_LINES))[e.props.tool_use_id]
     if (line === undefined) {

@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-29T02:06:05.628Z. 1125691 characters follow.
+// Built at 2026-12-29T05:14:20.755Z. 1147379 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -28,6 +28,8 @@ var TEXT_KEPT = 12;
 var DESCRIPTION_KEPT = 14;
 var DECIDED_KEPT = 10;
 var MILESTONES_MAX = 5;
+var MILESTONES_MIN = 2;
+var AGENT_MILESTONES_MAX = 12;
 var GOAL_LEFT_MS = 30 * 60000;
 var GOAL_HELD_MS = 4 * 60 * 60000;
 var REMOVED_KEPT = 10;
@@ -148,6 +150,9 @@ function isNamedAlike(a, b) {
 }
 function isOpen(s) {
   return s.status !== "done" && s.status !== "dropped";
+}
+function isUnderWay(s) {
+  return s.status === "working" || s.status === "waits-on-other";
 }
 
 // ../core/domain/ask-words.ts
@@ -270,6 +275,7 @@ var RECORD_LIMITS = {
 };
 var CLOSE_LIMITS = { answer: 80, reason: 80 };
 var MAX_OPTIONS = 8;
+var MILESTONES_LIMITS = { goal: 120, name: 60 };
 
 // ../core/domain/local-paths.ts
 var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
@@ -317,6 +323,10 @@ function previewEffects(item, there = null) {
     return [];
   return there === null || there.canOpenFiles ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
 }
+
+// ../core/domain/point-pictures.ts
+var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
+var NO_POINT_PICTURES = new Map;
 
 // ../core/domain/ask-match.ts
 var folded = (text) => text.normalize("NFKC").trim().toLowerCase();
@@ -607,6 +617,8 @@ function clockTime(ms) {
 
 // ../core/domain/press-labels.ts
 function actionId(p) {
+  if (p.action === "open-point")
+    return `open-point-${p.name}`;
   return p.action === "step" ? `step-${p.step}` : p.action;
 }
 function pressText(p) {
@@ -624,6 +636,8 @@ function pressText(p) {
       return p.label;
     case "previews":
       return OPEN_PREVIEWS_LABEL;
+    case "open-point":
+      return `Open ${p.name}`;
     case "remove-goal":
       return "Remove";
     case "restore-goal":
@@ -637,6 +651,31 @@ function capitalized(text) {
 }
 var ISSUE_LABEL = "File issue";
 var SHOW_EXPLANATION_LABEL = "Show explanation";
+
+// ../core/domain/private-host.ts
+function ipv4Of(host) {
+  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  return parts ? parts.slice(1).map(Number) : null;
+}
+function isPrivateIpv4([a = 0, b = 0]) {
+  return a === 127 || a === 10 || a === 192 && b === 168 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 100 && b >= 64 && b <= 127;
+}
+function isPrivateIpv6(address) {
+  return address === "::1" || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address);
+}
+function isPrivateHost(host) {
+  const name = host.toLowerCase();
+  if (name.startsWith("["))
+    return isPrivateIpv6(name.slice(1, -1));
+  const ipv4 = ipv4Of(name);
+  if (ipv4)
+    return isPrivateIpv4(ipv4);
+  return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
+}
+function isUsableLink(url) {
+  const isLocal = isPrivateHost(url.hostname) || isLoopbackLink(url.href);
+  return url.protocol === "https:" || url.protocol === "http:" && isLocal;
+}
 
 // ../core/domain/step-forms.ts
 var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
@@ -659,6 +698,31 @@ function linkName(url) {
     return host;
   const scheme = protocol.slice(0, -1);
   return APP_NAMES.get(scheme.toLowerCase()) ?? `${scheme} link`;
+}
+function fileLinkPath(text) {
+  if (!/^file:\/\//i.test(text))
+    return null;
+  try {
+    const url = new URL(text);
+    const isThisComputer = url.host === "" || url.host === "localhost";
+    return isThisComputer && url.pathname !== "/" ? decodeURIComponent(url.pathname) : null;
+  } catch {
+    return null;
+  }
+}
+function linkTarget(link) {
+  const path = fileLinkPath(link);
+  if (path !== null)
+    return { kind: "open", path };
+  const isAppStep = isAppLink(link);
+  if (!isAppStep && !/^https?:\/\//i.test(link))
+    return null;
+  try {
+    const url = new URL(link);
+    return isAppStep || isUsableLink(url) ? { kind: "link", url: url.href, name: null } : "refused";
+  } catch {
+    return "refused";
+  }
 }
 var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
 var isPromptCommand = (text) => PROMPT_COMMAND.test(text.trim());
@@ -778,6 +842,10 @@ function givenAnswers(answers) {
     return words === "" ? [] : [[name, { comment: words, on }]];
   }));
 }
+var withoutBlanks = (answers) => {
+  const given = givenAnswers(answers);
+  return Object.fromEntries(Object.entries(answers).filter(([name]) => given[name] !== undefined));
+};
 var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === undefined || typeof a.on.preview === "string");
 var isDraftAnswer = (a) => isPointAnswer(a) && (!("replaced" in a) || a.replaced === undefined || isPointAnswer(a.replaced));
@@ -827,40 +895,42 @@ function answeredText(points, answers) {
   return `${pointStates(points, answers).filter((s) => s.isAnswered).length} of ${points.length} answered`;
 }
 var answersLabel = (points, answers) => isAllOk(points, answers) ? ALL_GOOD_LABEL : answeredText(points, answers);
-function withAnswersSent(points, answers, at) {
-  return pointStates(points, answers).map(({ point, answer, isNew }) => {
-    if (!isNew || answer === null)
+function keptBefore(answer, open) {
+  const { before, ...rest } = answer;
+  return before && open.has(answer.at) ? { ...rest, before: keptBefore(before, open) } : rest;
+}
+function withAnswersSent(points, asked, answers, at, open) {
+  const states = pointStates(asked, answers);
+  return points.map((point, i) => {
+    const state = states[i];
+    if (!state?.isNew || state.answer === null)
       return point;
-    const { before: _before, ...before } = point.answer ?? {};
-    const sent = { comment: answer.comment, on: answer.on, at };
-    return { ...point, answer: point.answer ? { ...sent, before } : sent };
+    const before = point.answer ? { before: keptBefore(point.answer, open) } : {};
+    return { ...point, answer: { comment: state.answer.comment, on: state.answer.on, at, ...before } };
   });
 }
-function withoutAnswersOf(points, at) {
+function withoutSendsIn(answer, ats) {
+  if (answer === undefined || ats.has(answer.at))
+    return answer && withoutSendsIn(answer.before, ats);
+  const { before, ...rest } = answer;
+  const left = withoutSendsIn(before, ats);
+  return left ? { ...rest, before: left } : rest;
+}
+function withoutSends(points, ats) {
   return points.map((p) => {
     const { answer, ...point } = p;
-    if (answer?.at === at)
-      return answer.before ? { ...point, answer: answer.before } : point;
-    if (answer?.before?.at !== at)
-      return p;
-    const { before: _before, ...latest } = answer;
-    return { ...point, answer: latest };
+    const left = withoutSendsIn(answer, ats);
+    return left ? { ...point, answer: left } : point;
   });
 }
+var isSentAt = (answer, at) => answer !== undefined && (answer.at === at || isSentAt(answer.before, at));
 function withAnswersTakenBack(ledger, id, at) {
-  const isSentThen = (p) => p.answer?.at === at || p.answer?.before?.at === at;
-  const asked = ledger.items.find((i) => i.id === id);
-  if (!asked?.points?.some(isSentThen))
+  const isAsked = (i) => i?.id === id && i.points?.some((p) => isSentAt(p.answer, at)) === true;
+  if (!ledger.items.some(isAsked) && !ledger.closed.some((c) => isAsked(c.item)))
     return ledger;
-  const points = withoutAnswersOf(asked.points, at);
-  const items = ledger.items.map((i) => i === asked ? { ...i, points } : i);
-  return { ...ledger, items };
-}
-function withConfirmedAnswers(item, last) {
-  const isUnconfirmed = last?.points !== undefined && last.delivery?.state === "unconfirmed";
-  const prior = last?.priorReply?.arrived === false ? last.priorReply.at : undefined;
-  const at = isUnconfirmed ? last.at : prior;
-  return item.points && at !== undefined ? { ...item, points: withoutAnswersOf(item.points, at) } : item;
+  const takenBack = (i) => isAsked(i) ? { ...i, points: withoutSends(i.points, new Set([at])) } : i;
+  const closed = ledger.closed.map((c) => c.item ? { ...c, item: takenBack(c.item) } : c);
+  return { ...ledger, items: ledger.items.map(takenBack), closed };
 }
 
 // ../core/domain/ledger-expiry.ts
@@ -870,9 +940,189 @@ var EXPIRED = "expired, unanswered";
 var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
 var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);
 
+// ../core/domain/reply-parse-help.ts
+function commandText(text) {
+  return text.trim().replace(/^!\s*/, "");
+}
+
 // ../core/domain/reply-parse.ts
+var MAX_HELPS = 3;
 function readKind(kind) {
   return kind === "task" || kind === "do" ? "task" : "question";
+}
+function commandOf(help) {
+  if (isCommand(help))
+    return help.command;
+  if (help.kind === "copy")
+    return commandText(help.text);
+  return null;
+}
+function isCommand(help) {
+  return help.kind === "run" || help.kind === "terminal";
+}
+function helpTarget(help) {
+  if (help.kind === "open")
+    return `open ${help.path}`;
+  if (help.kind === "link")
+    return `link ${help.url}`;
+  if (isForOtherComputer(help))
+    return `command on ${help.computer.toLowerCase()}: ${commandOf(help)}`;
+  return `command ${commandOf(help)}`;
+}
+function withHelp(helps, help, isMeantHere = false) {
+  const command = commandOf(help);
+  const isCommandHere = isCommand(help) && !isForOtherComputer(help);
+  const kept = isCommand(help) ? helps.filter((h) => h.kind !== "copy" || commandOf(h) !== command) : helps;
+  const mayBeCoveredThere = help.kind === "copy" || isCommandHere && !isMeantHere;
+  const isCovered = kept.some((h) => helpTarget(h) === helpTarget(help) || mayBeCoveredThere && isForOtherComputer(h) && commandOf(h) === command);
+  return isCovered || kept.length >= MAX_HELPS ? kept : [...kept, help];
+}
+var isForOtherComputer = (h) => h.kind === "terminal" && h.computer !== undefined;
+
+// ../core/domain/inline.ts
+var INLINE = new RegExp([
+  "`([^`\\n]+)`",
+  String.raw`(?<![\w*/])\*\*(?=[^\s/])(.+?)(?<=[^\s,])\*\*(?!\*)`,
+  String.raw`~~(?=\S)(.+?)(?<=\S)~~`,
+  String.raw`(?<![\w*/.-])\*(?=[^\s.*/,;:)\]}-])([^*\n]+?)(?<=[^\s/(,])\*(?![\w*/-]|\.\w)`,
+  String.raw`(?<![\w/.-])_(?=[^\s/.])([^_\n]+?)(?<=[^\s/(,])_(?![\w/-]|\.\w)`,
+  String.raw`\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)`
+].join("|"), "g");
+function parseInline(text, outer = {}) {
+  const spans = [];
+  let at = 0;
+  for (const m of text.matchAll(INLINE)) {
+    if (m.index > at)
+      spans.push({ ...outer, text: text.slice(at, m.index) });
+    const [, code, bold, strike, star, under, label, url] = m;
+    if (code !== undefined)
+      spans.push({ ...outer, text: code, code: true });
+    else if (bold !== undefined)
+      spans.push(...parseInline(bold, { ...outer, bold: true }));
+    else if (strike !== undefined)
+      spans.push(...parseInline(strike, { ...outer, strike: true }));
+    else if (star !== undefined || under !== undefined)
+      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
+    else
+      spans.push({ ...outer, text: label ?? "", link: url });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length)
+    spans.push({ ...outer, text: text.slice(at) });
+  return spans;
+}
+var drawnSpans = (text) => parseInline(text).flatMap((span) => span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true }] : [span]);
+
+// ../core/domain/plain-text.ts
+var LINK_NAME_CHARS = 64;
+var LINK = /(?<!\w)!?\[([^\]\n]+)\]\(((?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"\n]*")?\)/g;
+var ADDRESS = /^(?!\\)(?:#|.*(?:[/:]|\.\w+$))/;
+var NUMBERED = /\/(?:pull|issues|merge_requests)\/(\d+)(?=$|[/?#])/;
+var CODE = /^[ \t]*`{3}[\w-]*[ \t]*\n((?:.*\n)*?)[ \t]*`{3}[ \t]*$\n?|`([^`\n]+)`/gm;
+var FENCE_LINE = /^[ \t]*`{3}[\w-]*[ \t]*(?:\n|$)/gm;
+var LINE_MARKER = /^[ \t]*(?:-[ \t]+(?=\S)|\*[ \t]+(?=[\p{L}\p{Co}"'“‘[(]|\*\*\S)|#{2,6}[ \t]+(?=\S)|#[ \t]+(?=\p{Lu}))/gmu;
+var MARKER_CHARS = /[*_~[\]`]|^[ \t]*[-#]/m;
+var FIRST_STAND_IN = 983040;
+function linkStep(target, label) {
+  if (/^(?:\/|~\/)[^\s/]/.test(target))
+    return { kind: "open", path: target.replace(/(?::\d+){1,2}$|#L\d.*$/, "") };
+  const help = linkTarget(target);
+  if (help === null || help === "refused")
+    return null;
+  return help.kind === "link" ? { ...help, name: clipLabel(label, LINK_NAME_CHARS) } : help;
+}
+function linkWords(label, target, written, takesLink) {
+  const plainLabel = plainText(written(label));
+  const address = written(target);
+  const step = linkStep(address, plainLabel);
+  if (step === null || !takesLink(step))
+    return address.endsWith(plainLabel) ? target : `${label} (${target})`;
+  const number = NUMBERED.exec(address)?.[1];
+  const isNumbered = number === undefined || new RegExp(`(?<!\\d)${number}(?!\\d)`).test(plainLabel);
+  return isNumbered ? label : `${label} (#${number})`;
+}
+function withoutMarkers(text, takesLink) {
+  const codes = [];
+  const written = (part) => part.replace(/\p{Co}/gu, (c) => codes[(c.codePointAt(0) ?? 0) - FIRST_STAND_IN] ?? c);
+  const unlinked = text.replace(CODE, (code) => String.fromCodePoint(FIRST_STAND_IN + codes.push(code) - 1)).replace(LINK, (whole, label, target) => label.trim() !== "" && ADDRESS.test(written(target)) ? linkWords(label, target, written, takesLink) : whole);
+  const spans = parseInline(unlinked.replace(FENCE_LINE, "").replace(LINE_MARKER, ""));
+  return written(spans.map((span) => span.link ? `${span.text} (${span.link})` : span.text).join(""));
+}
+function withBareCode(text) {
+  const bareCode = (code, block, span) => span ?? (block === undefined || block.includes("`") ? code : block);
+  const bare = text.replace(CODE, bareCode);
+  if (withoutMarkers(bare, () => false) === bare)
+    return bare;
+  return text.replace(CODE, (code, block, span) => MARKER_CHARS.test(span ?? block ?? "") ? code : bareCode(code, block, span));
+}
+function plainText(text, takesLink = () => false) {
+  let plain = text;
+  for (;; ) {
+    const next = withBareCode(withoutMarkers(plain, takesLink));
+    if (next === plain || next.trim() === "")
+      return plain;
+    plain = next;
+  }
+}
+
+// ../core/domain/plain-rows.ts
+var addressOf = (help) => help.kind === "open" ? help.path : help.kind === "link" ? help.url : null;
+function rowCleaner(own, room = MAX_HELPS - own.length) {
+  const links = [];
+  const takesLink = (step) => {
+    const isTaken = [...own, ...links].some((help) => helpTarget(help) === helpTarget(step));
+    const isTaking = isTaken || links.length < room;
+    if (isTaking && !isTaken)
+      links.push(step);
+    return isTaking;
+  };
+  return { links, clean: (text) => plainText(text, takesLink) };
+}
+function plainFindingTexts(title, detail) {
+  let moved = detail === null ? null : plainText(detail);
+  const plainTitle = plainText(title, (link) => {
+    const target = addressOf(link);
+    if (moved === null || target === null)
+      return false;
+    if (moved.includes(target))
+      return true;
+    const withTarget = `${moved.trimEnd()} (${target})`;
+    const isFitting = withTarget.length <= RECORD_LIMITS.detail;
+    if (isFitting)
+      moved = withTarget;
+    return isFitting;
+  });
+  return { title: plainTitle, detail: moved };
+}
+var withLinks = (helps, links) => links.reduce((all, link) => withHelp(all, link), helps);
+function isEachOnce(options) {
+  return options.every((option, i) => options.findIndex((other) => sameText(other, option)) === i);
+}
+function plainItem(item) {
+  const { links, clean } = rowCleaner(item.helps);
+  const texts = {
+    ask: clean(item.ask),
+    ...item.context ? { context: clean(item.context) } : {},
+    ...item.instructions ? { instructions: clean(item.instructions) } : {},
+    ...item.recReason ? { recReason: clean(item.recReason) } : {}
+  };
+  const plainOptions = item.options.map(clean);
+  const optionOf = isEachOnce(plainOptions) ? clean : (option) => option;
+  const byOption = (values, change) => Object.fromEntries(Object.entries(values).map(([option, value]) => [optionOf(option), change(value)]));
+  const { optionDescriptions, optionPreviews } = item;
+  return {
+    ...item,
+    ...texts,
+    options: item.options.map(optionOf),
+    rec: item.rec === null ? null : optionOf(item.rec),
+    ...optionDescriptions ? { optionDescriptions: byOption(optionDescriptions, clean) } : {},
+    ...optionPreviews ? { optionPreviews: byOption(optionPreviews, (path) => path) } : {},
+    helps: withLinks(item.helps, links)
+  };
+}
+function plainFinding(finding) {
+  const { title, detail } = plainFindingTexts(finding.title, finding.detail ?? "");
+  return { ...finding, title, detail: detail ?? finding.detail };
 }
 
 // ../core/domain/gh.ts
@@ -1291,6 +1541,213 @@ function timedOutText(forge) {
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
 
+// ../core/domain/status-agent-plan.ts
+var isSetByAgent = (o) => o.goal?.agentSetAt !== undefined;
+var EDIT_SHARE = 0.5;
+function isGoalEdit(text, typed) {
+  const [before, after] = [stems(text), stems(typed)];
+  const shared = [...after].filter((w) => before.has(w)).length;
+  return shared > 0 && shared >= EDIT_SHARE * Math.min(before.size, after.size) && !namesOtherVersion(text, typed);
+}
+function editedPlanGoal(o, typed) {
+  const g = o.goal;
+  if (g === null || g.metAt !== null || !isGoalEdit(g.text, typed))
+    return null;
+  const { releasedSetAt, isAgentToldLeft: _, editedFrom = g.text, ...goal } = g;
+  const agentSetAt = g.agentSetAt ?? releasedSetAt;
+  if (agentSetAt === undefined)
+    return null;
+  const isBackToFirstWords = hasSameWords(editedFrom, typed);
+  return { ...goal, text: typed, source: "typed", agentSetAt, ...isBackToFirstWords ? {} : { editedFrom } };
+}
+
+// ../core/domain/status-children.ts
+function isChildRunning(c, now) {
+  return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
+}
+function isEndedAfter(c, at) {
+  return c.endedAt !== null && (at === null || c.endedAt > at);
+}
+function isFinishedAfter(c, at) {
+  return c.delegateState === "finished" && isEndedAfter(c, at);
+}
+function isChildShown(c, now, seenAt) {
+  return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
+}
+var LOOK_MIN_MS = 5000;
+function workSeenAt(o, id) {
+  return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
+}
+function isSubjectSeen(o, s) {
+  const seenAt = workSeenAt(o, s.id);
+  return seenAt !== null && s.changedAt <= seenAt;
+}
+
+// ../core/domain/status-work-links.ts
+function changedLinks(links, change) {
+  const changed = Object.entries(links).map(([key, ids]) => [key, change(ids)]);
+  return Object.fromEntries(changed.filter(([, ids]) => ids.length > 0));
+}
+var withWorkLinks = (o, change) => ({
+  askSubjects: changedLinks(o.askSubjects, change),
+  prSubjects: changedLinks(o.prSubjects, change)
+});
+function savedWorkLinks(saved, gone = new Set) {
+  const links = typeof saved === "object" && saved !== null && !Array.isArray(saved) ? Object.entries(saved) : [];
+  const lists = links.map(([key, to]) => [key, [to].flat()]);
+  const kept = lists.map(([key, ids]) => [
+    key,
+    ids.filter((id) => typeof id === "string" && !gone.has(id))
+  ]);
+  return Object.fromEntries(kept.filter(([, ids]) => ids.length > 0));
+}
+
+// ../core/domain/status-milestone-work.ts
+function withoutLinksTo(o, milestones) {
+  const ids = new Set(milestones.map((m) => m.id));
+  const isKept = (to) => to === "none" || !/^m\d+$/.test(to) || ids.has(to);
+  return {
+    ...o,
+    serves: Object.fromEntries(Object.entries(o.serves).filter(([, to]) => isKept(to))),
+    ...withWorkLinks(o, (ids) => ids.filter(isKept))
+  };
+}
+
+// ../core/domain/short-hash.ts
+function shortHash(text) {
+  let h1 = 3735928559;
+  let h2 = 1103547991;
+  for (let i = 0;i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
+  h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+
+// ../core/domain/choices.ts
+var choiceId = ({ at, what }) => `choice-${shortHash(`${at} ${what}`)}`;
+var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
+var choiceOf = (o, id) => o?.decided?.find((d) => choiceId(d) === id) ?? null;
+function standingChoices(decided) {
+  const isSaidLater = (d, n) => decided.slice(n + 1).some((later) => hasSameWords(later.what, d.what));
+  return decided.filter((d, n) => !isSaidLater(d, n)).slice(-DECIDED_KEPT);
+}
+function keptChoices(decided, held) {
+  const standing = standingChoices(decided);
+  return decided.filter((d) => standing.includes(d) || held.has(choiceId(d)));
+}
+
+// ../core/domain/status-steps.ts
+function stepOf(m) {
+  const isCurrent = m.step !== undefined && m.step.at >= m.changedAt;
+  return isCurrent && isOpen(m) ? m.step ?? null : null;
+}
+var isHeldByAsk = (o, m, links, isPicked) => Object.entries(links).some(([ask, held]) => isPicked(ask) && held.some((id) => id === m.id || o.serves[id] === m.id));
+var doneUnder = (o, m) => o.subjects.filter((s) => s.status === "done" && s.into === null && o.serves[s.id] === m.id);
+var isNeedOnWork = (o, m) => doneUnder(o, m).some((s) => s.stillNeeds);
+function withNeedsOnWork(o) {
+  const needOf = new Map(o.milestones.flatMap((m) => {
+    const work = doneUnder(o, m).at(-1);
+    const isMoved = m.status === "done" && m.stillNeeds && work && !isNeedOnWork(o, m);
+    return isMoved ? [[work.id, m.stillNeeds]] : [];
+  }));
+  if (needOf.size === 0)
+    return o;
+  return {
+    ...o,
+    subjects: o.subjects.map((s) => {
+      const stillNeeds = needOf.get(s.id);
+      return stillNeeds === undefined ? s : { ...s, stillNeeds };
+    })
+  };
+}
+function notInYet(o) {
+  const subjects = o.subjects.filter((s) => s.into === null);
+  const milestones = o.milestones.filter((m) => !isNeedOnWork(o, m));
+  return [...subjects, ...milestones].flatMap(({ id, name, status, stillNeeds }) => status === "done" && stillNeeds ? [{ id, name, stillNeeds }] : []);
+}
+
+// ../core/domain/status-goal-ops.ts
+function withoutGoal(o) {
+  const { goalRemovedFor: _, ...rest } = withNeedsOnWork(o);
+  return withoutLinksTo({ ...rest, goal: null, goalRefused: null, milestones: [], serves: {} }, []);
+}
+function removeGoal(o, now) {
+  const g = o.goal;
+  if (g === null)
+    return o;
+  const removedGoals = [...o.removedGoals.filter((k) => k !== nameKey(g.text)), nameKey(g.text)];
+  const goalRemoved = {
+    goal: g,
+    removedAt: now,
+    milestones: o.milestones,
+    serves: o.serves,
+    askSubjects: o.askSubjects,
+    prSubjects: o.prSubjects
+  };
+  return { ...withoutGoal(o), removedGoals: removedGoals.slice(-REMOVED_KEPT), goalRemoved };
+}
+function restoreGoal(o) {
+  const r = o.goalRemoved;
+  if (r === null || o.goal !== null)
+    return o;
+  const key = nameKey(r.goal.text);
+  const subjectIds = new Set(o.subjects.map((s) => s.id));
+  const serves = Object.fromEntries(Object.entries(r.serves).filter(([id]) => subjectIds.has(id)));
+  return {
+    ...o,
+    goal: r.goal,
+    milestones: r.milestones,
+    serves,
+    askSubjects: r.askSubjects,
+    prSubjects: r.prSubjects,
+    removedGoals: o.removedGoals.filter((k) => k !== key),
+    goalRemoved: null
+  };
+}
+function setTypedGoal(o, text, now) {
+  const typed = clipWords(text, DESCRIPTION_KEPT);
+  if (typed === "")
+    return o;
+  const g = o.goal;
+  const isReworded = g !== null && g.metAt === null && hasSameWords(g.text, typed);
+  if (isReworded)
+    return { ...o, goal: { ...g, text: typed, source: "typed" } };
+  const edited = editedPlanGoal(o, typed);
+  if (edited)
+    return { ...o, goal: edited };
+  const goal = {
+    text: typed,
+    setAt: now,
+    metAt: null,
+    was: g?.text ?? null,
+    isAwaitingMilestones: true,
+    source: "typed"
+  };
+  return { ...o, goal, goalRemoved: null, goalRefused: null, serves: {} };
+}
+
+// ../core/domain/status-next-goal.ts
+var openWork = (subjects) => subjects.filter(isOpen).map((s) => `${s.id} ${s.status}`).sort().join(", ");
+function nextGoalWork(o, askIds) {
+  const goal = o.goal ? `${o.goal.text} ${o.goal.metAt === null ? "running" : "met"}` : "none";
+  return [goal, openWork(o.subjects), [...askIds].sort().join(", ")].join(" | ");
+}
+var withNoGoalFor = (o, askIds) => ({
+  ...o,
+  noGoalFor: nextGoalWork(o, askIds)
+});
+var withGoalRemovedFor = (o, askIds) => ({
+  ...withNoGoalFor(o, askIds),
+  goalRemovedFor: openWork(o.subjects)
+});
+
+// ../core/domain/status-agent-goal.ts
+var AGENT_STATUSES = ["done", "working", "queued"];
+
 // ../core/domain/tool-schemas.ts
 function withLimits(properties) {
   const fields = Object.keys(RECORD_LIMITS);
@@ -1403,10 +1860,53 @@ var ORDER_SCHEMA = {
   },
   required: ["numbers"]
 };
+var MILESTONES_SCHEMA = {
+  type: "object",
+  properties: {
+    goal: {
+      type: "string",
+      description: `The outcome the milestones lead to, such as "Billing moved to the new API". At most ${MILESTONES_LIMITS.goal} characters. Leave it out to keep the goal the user sees now. Another goal starts another list, without the milestones you do not name again.`
+    },
+    milestones: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: {
+            type: "string",
+            description: "The id the last answer gave this milestone, such as m3. Leave it out for a new one."
+          },
+          name: {
+            type: "string",
+            description: `What the user calls it, such as "Phase 2: import old invoices". At most ${MILESTONES_LIMITS.name} characters.`
+          },
+          status: {
+            type: "string",
+            enum: [...AGENT_STATUSES],
+            description: "Where it stands. Leave it out to keep its state, or for a new one that has not started."
+          }
+        },
+        required: ["name"]
+      },
+      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan.`
+    },
+    remove: {
+      type: "array",
+      items: { type: "string" },
+      description: "The ids of milestones to drop although they are done, under way or have work linked to them. Any other milestone you leave out of the list is dropped without this."
+    },
+    user_asked: {
+      type: "boolean",
+      description: "True only when the user asked you to change a goal they typed, or to set one after they removed it. An approved plan is not such a request."
+    }
+  },
+  required: ["milestones"]
+};
 var TOOL_FIELDS = {
   record: Object.keys(RECORD_SCHEMA.properties),
   close: Object.keys(CLOSE_SCHEMA.properties),
-  order_prs: Object.keys(ORDER_SCHEMA.properties)
+  order_prs: Object.keys(ORDER_SCHEMA.properties),
+  set_milestones: Object.keys(MILESTONES_SCHEMA.properties)
 };
 
 // ../core/domain/record-input.ts
@@ -1497,6 +1997,21 @@ ${asks.map((a) => `- ${a}`).join(`
 `);
   }
 };
+
+// ../core/domain/point-opens.ts
+var isLink = (preview) => /^https:/i.test(preview);
+function copyInstead(preview, name, there) {
+  if (isLink(preview))
+    return there === null ? null : linkCopy(preview, name);
+  return there === null || canOpenPreviews(there) ? null : pathCopy(preview, name, there);
+}
+function openPointEffects(item, name, there = null) {
+  const point = item.points?.find((p) => sameText(p.name, name));
+  if (!point?.preview)
+    return [];
+  const copy = copyInstead(point.preview, point.name, there);
+  return copy === null ? [{ kind: "open", target: point.preview, name: point.name }] : [{ kind: "copy", ...copy, isCommand: false }];
+}
 
 // ../core/domain/help-steps.ts
 var COMMAND_LABEL_CHARS = 64;
@@ -1614,6 +2129,8 @@ function localEffects(row, press) {
     return [];
   if (press.action === "previews")
     return previewEffects(row.item, row.otherMachine);
+  if (press.action === "open-point")
+    return openPointEffects(row.item, press.name ?? "", row.otherMachine);
   const step = press.action === "step" && press.step !== undefined ? row.steps[press.step] : undefined;
   return step ? stepEffects(row.item, step) : [];
 }
@@ -1704,16 +2221,62 @@ function upgradeLastActions(saved) {
   }));
 }
 
+// ../core/domain/point-sends.ts
+var sendsOf = (last) => [
+  ...last?.earlierSends ?? [],
+  ...last?.points ? [{ at: last.at, points: last.points, delivery: last.delivery ?? { state: "arrived" } }] : []
+];
+var hasArrived = (s) => s.delivery.state === "arrived";
+var answers = (s, name) => answerKey(s.points, name) !== undefined;
+function hasReplacedSends(last) {
+  const state = last?.delivery?.state;
+  return last?.replacesSends === true && state !== "failed" && state !== "unconfirmed";
+}
+function sendsToKeep(last) {
+  if (hasReplacedSends(last) && last?.delivery?.state !== "held")
+    return [];
+  const sends = sendsOf(last).filter((s) => s.delivery.state !== "held");
+  const isAnsweredOver = (s, i) => Object.keys(s.points).every((name) => sends.slice(i + 1).some((later) => hasArrived(later) && answers(later, name)));
+  const isMissing = (s, i) => !hasArrived(s) && !isAnsweredOver(s, i);
+  const answersOver = (s, i) => sends.slice(0, i).some((o, j) => isMissing(o, j) && Object.keys(o.points).some((name) => answers(s, name)));
+  return sends.filter((s, i) => isMissing(s, i) || hasArrived(s) && answersOver(s, i));
+}
+var sendingIds = (sent) => sent.flatMap((x) => x.phase === "attempting" && x.deliveryId !== null ? [x.deliveryId] : []);
+function isLost({ delivery }, sending) {
+  if (delivery.state === "failed")
+    return true;
+  return delivery.state === "unconfirmed" && !(delivery.id !== undefined && sending.includes(delivery.id));
+}
+function latestAnswers(last, sending) {
+  const latest = {};
+  for (const send of sendsOf(last).reverse())
+    for (const [name, answer] of Object.entries(send.points)) {
+      if (Object.keys(latest).some((known) => sameText(known, name)))
+        continue;
+      latest[name] = {
+        at: send.at,
+        answer,
+        went: hasArrived(send) ? "arrived" : isLost(send, sending) ? "lost" : "pending"
+      };
+    }
+  return latest;
+}
+function itemWithSent(item, last, sending) {
+  const lost = new Set(sendsOf(last).flatMap((s) => isLost(s, sending) ? [s.at] : []));
+  return item.points && lost.size > 0 ? { ...item, points: withoutSends(item.points, lost) } : item;
+}
+var openSends = (last) => new Set(sendsOf(last).flatMap((s) => hasArrived(s) ? [] : [s.at]));
+
 // ../core/view/pressed-points.ts
-function pointsSent(ledger, item, answers, now, last) {
-  const asked = withConfirmedAnswers(item, last);
+function pointsSent(ledger, item, answers, now, last, sending) {
+  const asked = itemWithSent(item, last, sending);
   const before = asked.points ?? [];
   const given = givenAnswers(answers);
   if (newAnswerCount(before, given) === 0)
     return null;
   const label = answersLabel(before, given);
   const isSettled = ledger.items.includes(item) && isAllOk(before, given);
-  const points = withAnswersSent(before, given, now);
+  const points = withAnswersSent(item.points ?? [], before, given, now, openSends(last));
   const answered = { ...ledger, items: ledger.items.map((i) => i.id === item.id ? { ...i, points } : i) };
   return {
     ledger: isSettled ? closeItem(answered, item.id, { how: "answered", outcome: label }, now) : answered,
@@ -1721,63 +2284,6 @@ function pointsSent(ledger, item, answers, now, last) {
     isSettled,
     saved: { reply: label, points: given }
   };
-}
-
-// ../core/domain/short-hash.ts
-function shortHash(text) {
-  let h1 = 3735928559;
-  let h2 = 1103547991;
-  for (let i = 0;i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 2654435761);
-    h2 = Math.imul(h2 ^ c, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
-  h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
-}
-
-// ../core/domain/choices.ts
-var choiceId = ({ at, what }) => `choice-${shortHash(`${at} ${what}`)}`;
-var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
-var choiceOf = (o, id) => o?.decided?.find((d) => choiceId(d) === id) ?? null;
-function standingChoices(decided) {
-  const isSaidLater = (d, n) => decided.slice(n + 1).some((later) => hasSameWords(later.what, d.what));
-  return decided.filter((d, n) => !isSaidLater(d, n)).slice(-DECIDED_KEPT);
-}
-function keptChoices(decided, held) {
-  const standing = standingChoices(decided);
-  return decided.filter((d) => standing.includes(d) || held.has(choiceId(d)));
-}
-
-// ../core/domain/status-steps.ts
-function stepOf(m) {
-  const isCurrent = m.step !== undefined && m.step.at >= m.changedAt;
-  return isCurrent && isOpen(m) ? m.step ?? null : null;
-}
-var isHeldByAsk = (o, m, links, isPicked) => Object.entries(links).some(([ask, held]) => isPicked(ask) && held.some((id) => id === m.id || o.serves[id] === m.id));
-var doneUnder = (o, m) => o.subjects.filter((s) => s.status === "done" && s.into === null && o.serves[s.id] === m.id);
-var isNeedOnWork = (o, m) => doneUnder(o, m).some((s) => s.stillNeeds);
-function withNeedsOnWork(o) {
-  const needOf = new Map(o.milestones.flatMap((m) => {
-    const work = doneUnder(o, m).at(-1);
-    const isMoved = m.status === "done" && m.stillNeeds && work && !isNeedOnWork(o, m);
-    return isMoved ? [[work.id, m.stillNeeds]] : [];
-  }));
-  if (needOf.size === 0)
-    return o;
-  return {
-    ...o,
-    subjects: o.subjects.map((s) => {
-      const stillNeeds = needOf.get(s.id);
-      return stillNeeds === undefined ? s : { ...s, stillNeeds };
-    })
-  };
-}
-function notInYet(o) {
-  const subjects = o.subjects.filter((s) => s.into === null);
-  const milestones = o.milestones.filter((m) => !isNeedOnWork(o, m));
-  return [...subjects, ...milestones].flatMap(({ id, name, status, stillNeeds }) => status === "done" && stillNeeds ? [{ id, name, stillNeeds }] : []);
 }
 
 // ../core/domain/status-freshness.ts
@@ -1789,7 +2295,7 @@ function pageWords(o) {
   const subjects = o.subjects.map((s) => [s.id, s.status, s.name, s.text, s.stillNeeds]);
   const milestones = o.milestones.map((m) => {
     const step = stepOf(m);
-    return [m.id, m.status, m.text, step?.who, step?.work, step?.next, m.stillNeeds];
+    return [m.id, m.name, m.status, m.text, step?.who, step?.work, step?.next, m.stillNeeds];
   });
   return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones, o.decided]);
 }
@@ -1809,124 +2315,6 @@ function statusSyncText(sync, now) {
   return sync.why === "failed" || sync.since === null ? STATUS_FAILED : `Not updated in ${duration(now - sync.since)}`;
 }
 
-// ../core/domain/status-children.ts
-function isChildRunning(c, now) {
-  return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
-}
-function isEndedAfter(c, at) {
-  return c.endedAt !== null && (at === null || c.endedAt > at);
-}
-function isFinishedAfter(c, at) {
-  return c.delegateState === "finished" && isEndedAfter(c, at);
-}
-function isChildShown(c, now, seenAt) {
-  return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
-}
-var LOOK_MIN_MS = 5000;
-function workSeenAt(o, id) {
-  return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
-}
-function isSubjectSeen(o, s) {
-  const seenAt = workSeenAt(o, s.id);
-  return seenAt !== null && s.changedAt <= seenAt;
-}
-
-// ../core/domain/status-work-links.ts
-function changedLinks(links, change) {
-  const changed = Object.entries(links).map(([key, ids]) => [key, change(ids)]);
-  return Object.fromEntries(changed.filter(([, ids]) => ids.length > 0));
-}
-var withWorkLinks = (o, change) => ({
-  askSubjects: changedLinks(o.askSubjects, change),
-  prSubjects: changedLinks(o.prSubjects, change)
-});
-function savedWorkLinks(saved, gone = new Set) {
-  const links = typeof saved === "object" && saved !== null && !Array.isArray(saved) ? Object.entries(saved) : [];
-  const lists = links.map(([key, to]) => [key, [to].flat()]);
-  const kept = lists.map(([key, ids]) => [
-    key,
-    ids.filter((id) => typeof id === "string" && !gone.has(id))
-  ]);
-  return Object.fromEntries(kept.filter(([, ids]) => ids.length > 0));
-}
-
-// ../core/domain/status-milestone-work.ts
-function withoutLinksTo(o, milestones) {
-  const ids = new Set(milestones.map((m) => m.id));
-  const isKept = (to) => to === "none" || !/^m\d+$/.test(to) || ids.has(to);
-  return {
-    ...o,
-    serves: Object.fromEntries(Object.entries(o.serves).filter(([, to]) => isKept(to))),
-    ...withWorkLinks(o, (ids) => ids.filter(isKept))
-  };
-}
-
-// ../core/domain/status-goal-ops.ts
-function withoutGoal(o) {
-  return withoutLinksTo({ ...withNeedsOnWork(o), goal: null, goalRefused: null, milestones: [], serves: {} }, []);
-}
-function removeGoal(o, now) {
-  const g = o.goal;
-  if (g === null)
-    return o;
-  const removedGoals = [...o.removedGoals.filter((k) => k !== nameKey(g.text)), nameKey(g.text)];
-  const goalRemoved = {
-    goal: g,
-    removedAt: now,
-    milestones: o.milestones,
-    serves: o.serves,
-    askSubjects: o.askSubjects,
-    prSubjects: o.prSubjects
-  };
-  return { ...withoutGoal(o), removedGoals: removedGoals.slice(-REMOVED_KEPT), goalRemoved };
-}
-function restoreGoal(o) {
-  const r = o.goalRemoved;
-  if (r === null || o.goal !== null)
-    return o;
-  const key = nameKey(r.goal.text);
-  const subjectIds = new Set(o.subjects.map((s) => s.id));
-  const serves = Object.fromEntries(Object.entries(r.serves).filter(([id]) => subjectIds.has(id)));
-  return {
-    ...o,
-    goal: r.goal,
-    milestones: r.milestones,
-    serves,
-    askSubjects: r.askSubjects,
-    prSubjects: r.prSubjects,
-    removedGoals: o.removedGoals.filter((k) => k !== key),
-    goalRemoved: null
-  };
-}
-function setTypedGoal(o, text, now) {
-  const typed = clipWords(text, DESCRIPTION_KEPT);
-  if (typed === "")
-    return o;
-  const isReworded = o.goal !== null && o.goal.metAt === null && hasSameWords(o.goal.text, typed);
-  if (isReworded)
-    return { ...o, goal: { ...o.goal, text: typed, source: "typed" } };
-  const goal = {
-    text: typed,
-    setAt: now,
-    metAt: null,
-    was: o.goal?.text ?? null,
-    isAwaitingMilestones: true,
-    source: "typed"
-  };
-  return { ...o, goal, goalRemoved: null, goalRefused: null, serves: {} };
-}
-
-// ../core/domain/status-next-goal.ts
-function nextGoalWork(o, askIds) {
-  const goal = o.goal ? `${o.goal.text} ${o.goal.metAt === null ? "running" : "met"}` : "none";
-  const open = o.subjects.filter(isOpen).map((s) => `${s.id} ${s.status}`);
-  return [goal, open.sort().join(", "), [...askIds].sort().join(", ")].join(" | ");
-}
-var withNoGoalFor = (o, askIds) => ({
-  ...o,
-  noGoalFor: nextGoalWork(o, askIds)
-});
-
 // ../core/domain/goal-press.ts
 function goalPressed(ledger, p, record, now) {
   const o = ledger.overview ?? EMPTY_SESSION_STATUS;
@@ -1939,7 +2327,7 @@ function goalPressed(ledger, p, record, now) {
   if (p.action === "remove-goal") {
     if (o.goal === null)
       return { stale: true };
-    return changed(withNoGoalFor(removeGoal(o, now), new Set(ledger.items.map((i) => i.id))));
+    return changed(withGoalRemovedFor(removeGoal(o, now), new Set(ledger.items.map((i) => i.id))));
   }
   if (p.action === "restore-goal") {
     const restored = restoreGoal(o);
@@ -2418,7 +2806,12 @@ function localLast(last, pressed, pending) {
 function keptFrom(previous) {
   const replyId = previous?.explanation?.replyId;
   const askedAt = reviewAskedAt(previous);
-  return { ...replyId ? { explanation: { replyId } } : {}, ...askedAt === null ? {} : { reviewAskedAt: askedAt } };
+  const earlierSends = sendsToKeep(previous);
+  return {
+    ...replyId ? { explanation: { replyId } } : {},
+    ...askedAt === null ? {} : { reviewAskedAt: askedAt },
+    ...earlierSends.length > 0 ? { earlierSends } : {}
+  };
 }
 function retryOf(id, last) {
   if (!/^[if]\d+$/.test(id))
@@ -2461,7 +2854,7 @@ function isRepeatOf(last, action) {
   return last?.action === action && last.kind !== "local" && last.delivery?.state !== "failed";
 }
 function recordPress(kind, action, text, ctx, previous) {
-  const priorReply = isReplyAction(previous?.action) && previous?.delivery?.state === "unconfirmed" && previous.delivery.id ? { id: previous.delivery.id, arrived: false, ...previous.points ? { at: previous.at } : {} } : previous?.priorReply;
+  const priorReply = isReplyAction(previous?.action) && previous?.delivery?.state === "unconfirmed" && previous.delivery.id ? { id: previous.delivery.id, arrived: false } : previous?.priorReply;
   return {
     kind,
     action,
@@ -2485,7 +2878,13 @@ function held(last, message, by, ctx, previous) {
 var isUnsentReply = (last) => isReplyAction(last?.action) && (last?.delivery?.state === "failed" || last?.delivery?.state === "unconfirmed");
 function lastBeforeHeld(last) {
   const previous = last.delivery?.state === "held" ? last.delivery.previous : undefined;
-  return previous ? { last: previous } : { dropLast: true };
+  const { action, text } = last;
+  const earlierSends = sendsToKeep(last).filter((s) => s.at !== previous?.at);
+  const latest = earlierSends.at(-1);
+  if (!previous)
+    return latest ? { last: { kind: "local", action, text, at: latest.at, earlierSends } } : { dropLast: true };
+  const { earlierSends: _then, ...rest } = previous;
+  return { last: { ...rest, ...latest ? { earlierSends } : {} } };
 }
 var fixSentOutcome = (findingId) => `fix sent for ${findingId}`;
 function isHeldSend(last) {
@@ -2505,14 +2904,21 @@ var SAVES_LAST_ACTION = new Set([
   "issue"
 ]);
 var savesLastAction = (p) => p.id !== GOAL_KEYS_ID && SAVES_LAST_ACTION.has(p.action);
+var closedItemOf = (ledger, id) => ledger.closed.findLast((c) => c.id === id)?.item;
 function pressed(ledger, last, p, ctx) {
   const stale = { stale: true };
   const answerMessage = ctx.answerMessage ?? messages.answer;
-  const record = (kind) => ({
-    ...recordPress(kind, actionId(p), pressText(p), ctx, last),
-    ...last && setsAge(last) ? { priorAgeAt: last.at } : {},
-    ...p.action === "type" ? { reply: p.text.trim() } : {}
-  });
+  const hasPoints = (ledger.items.find((i) => i.id === p.id) ?? closedItemOf(ledger, p.id))?.points !== undefined;
+  const record = (kind) => {
+    const recorded = recordPress(kind, actionId(p), pressText(p), ctx, last);
+    const replacesSends = p.action === "type" && !hasPoints && recorded.earlierSends !== undefined;
+    return {
+      ...recorded,
+      ...last && setsAge(last) ? { priorAgeAt: last.at } : {},
+      ...p.action === "type" ? { reply: p.text.trim() } : {},
+      ...replacesSends ? { replacesSends } : {}
+    };
+  };
   const unchanged = { ledger, last: null, effects: [] };
   if (p.id === GOAL_KEYS_ID)
     return goalPressed(ledger, p, record, ctx.now);
@@ -2598,10 +3004,10 @@ function pressed(ledger, last, p, ctx) {
   }
   const item = ledger.items.find((i) => i.id === p.id);
   if (p.action === "answer-points") {
-    const asked = item ?? ledger.closed.findLast((c) => c.id === p.id)?.item;
+    const asked = item ?? closedItemOf(ledger, p.id);
     if (!asked?.points)
       return stale;
-    const sent = pointsSent(ledger, asked, p.answers, ctx.now, last);
+    const sent = pointsSent(ledger, asked, p.answers, ctx.now, last, ctx.sending ?? []);
     if (sent === null)
       return unchanged;
     const by = sent.isSettled ? { id: asked.id, action: "answer" } : null;
@@ -2662,8 +3068,9 @@ function pressed(ledger, last, p, ctx) {
         effects
       };
     }
-    case "previews": {
-      const effects = previewEffects(item);
+    case "previews":
+    case "open-point": {
+      const effects = p.action === "previews" ? previewEffects(item) : openPointEffects(item, p.name);
       if (effects.length === 0)
         return stale;
       const pending = pendingResult(effects, ctx.now, ctx.localPressId);
@@ -2675,7 +3082,7 @@ function pressed(ledger, last, p, ctx) {
 }
 function replyToClosed(ledger, p, answerMessage) {
   const words = p.text.trim();
-  const closed = ledger.closed.findLast((c) => c.id === p.id)?.item;
+  const closed = closedItemOf(ledger, p.id);
   const record = ledger.closedFindings.findLast((f) => f.id === p.id);
   if (closed)
     return closed.kind === "question" ? answerMessage(closed, words) : messages.taskReply(closed, words);
@@ -3206,16 +3613,16 @@ function withQueued(last, effects) {
   return send ? { ...last, delivery: { state: "queued", message: send.text } } : last;
 }
 var PERSONS_CLOSES = new Set(["answered", "done", "dismissed"]);
+var isRowOpen = (ledger, id) => ledger.items.some((i) => i.id === id) || ledger.findings.some((f) => f.id === id);
 function reopenOnFailure(ledger, id, at) {
-  const isOpen = ledger.items.some((i) => i.id === id) || ledger.findings.some((f) => f.id === id);
-  if (isOpen)
+  if (isRowOpen(ledger, id))
     return withAnswersTakenBack(ledger, id, at);
   const closed = ledger.closed.findLast((c) => c.id === id);
   if (closed) {
     const isClosedByPress = closed.how === "answered" && closed.at === at;
     const isAnsweredInChat = closed.how === "update" && isPersonsAnswer(closed.outcome);
     const reopens = isClosedByPress || closed.at >= at && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat;
-    return closed.item && reopens ? withAnswersTakenBack(reopenItem(ledger, id), id, at) : ledger;
+    return withAnswersTakenBack(closed.item && reopens ? reopenItem(ledger, id) : ledger, id, at);
   }
   const finding = ledger.closedFindings.findLast((f) => f.id === id);
   return finding && finding.closedAt >= at && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger;
@@ -4344,26 +4751,32 @@ function isWorkRunningFor(m, o, items, isTurnRunning) {
 }
 
 // ../core/view/status-path.ts
-function milestonePath(shown) {
-  const done = shown.filter((m) => m.status === "done").sort((x, y) => (x.closedAt ?? x.changedAt) - (y.closedAt ?? y.changedAt));
-  const underWay = shown.filter((m) => m.status === "working" || m.status === "waits-on-other");
-  const [next, ...later] = shown.filter((m) => m.status === "queued");
-  const dropped = shown.filter((m) => m.status === "dropped");
-  const onPath = [...done, ...underWay, ...next ? [next] : []];
+function milestonePath(shown, isAgentOrder = false) {
+  const closed = shown.filter((m) => m.status === "done");
+  const done = isAgentOrder ? closed : closed.sort((x, y) => (x.closedAt ?? x.changedAt) - (y.closedAt ?? y.changedAt));
+  const queued = shown.filter((m) => m.status === "queued");
+  const next = queued[0];
+  const open = isAgentOrder ? shown.filter(isOpen) : [...shown.filter(isUnderWay), ...queued];
+  const onPathCount = open.findLastIndex((m) => isUnderWay(m) || m === next) + 1;
+  const onPath = [...done, ...open.slice(0, onPathCount)];
   const lineBelow = (n) => n >= onPath.length - 1 ? null : onPath[n + 1] === next ? "to-next" : "continues";
-  const pathSteps = onPath.map((m, n) => ({
-    milestone: m,
-    place: m === next ? "next" : m.status === "done" ? "done" : "now",
-    line: lineBelow(n),
-    startsLater: false
-  }));
-  const afterPath = [...later, ...dropped].map((m, n) => ({
-    milestone: m,
-    place: m.status === "dropped" ? "dropped" : "later",
-    line: null,
-    startsLater: n === 0 && later.length > 0
-  }));
-  return [...pathSteps, ...afterPath];
+  const placeOf = (m) => {
+    if (m === next)
+      return "next";
+    if (isUnderWay(m))
+      return "now";
+    return m.status === "done" || m.status === "dropped" ? m.status : "later";
+  };
+  const afterPath = [...open.slice(onPathCount), ...shown.filter((m) => m.status === "dropped")];
+  return [
+    ...onPath.map((m, n) => ({ milestone: m, place: placeOf(m), line: lineBelow(n), startsLater: false })),
+    ...afterPath.map((m, n) => ({
+      milestone: m,
+      place: placeOf(m),
+      line: null,
+      startsLater: n === 0 && isOpen(m)
+    }))
+  ];
 }
 function namesOnlyMilestoneUnderWay(nowText, milestones) {
   const said = stems(nowText);
@@ -4458,7 +4871,7 @@ function goalPage(o, items, isTurnRunning) {
   const nowText = head ? head.description || head.title : null;
   const isNowSaid = nowText !== null && namesOnlyMilestoneUnderWay(nowText, g.isAwaitingMilestones ? [] : kept);
   const heldWork = new Map(items.map((i) => [i.id, heldWorkOf(o, i.id)]));
-  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map((step) => milestoneRow(step, o, items, heldWork, isTurnRunning));
+  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown, isSetByAgent(o)).map((step) => milestoneRow(step, o, items, heldWork, isTurnRunning));
   return {
     goal: {
       label: isMet ? MET_LABEL : GOAL_HEADING,
@@ -5836,6 +6249,7 @@ function decisionsOf(saved, seenAt) {
 var REFUSAL_LINES = ["goal", "retire"];
 var REFUSAL_WHYS = [
   "typed",
+  "agent-set",
   "met",
   "work-open",
   "moved",
@@ -5864,14 +6278,22 @@ function goalOf(saved) {
   if (typeof saved !== "object" || text === null || setAt === null)
     return null;
   const isAwaitingMilestones = g?.isAwaitingMilestones === true;
-  const isTyped = g?.source === "typed" || g?.source !== "inferred" && isAwaitingMilestones;
+  const isTyped = g?.source === "typed" || g?.source !== "inferred" && g?.source !== "agent" && isAwaitingMilestones;
+  const agentSetAt = time(g?.agentSetAt);
+  const releasedSetAt = time(g?.releasedSetAt);
+  const editedFrom = nonEmpty(g?.editedFrom);
+  const isAgentGoal = g?.source === "agent" && agentSetAt !== null;
   return {
     text,
     setAt,
     metAt: time(g?.metAt),
     was: nonEmpty(g?.was),
     isAwaitingMilestones,
-    source: isTyped ? "typed" : "inferred"
+    source: isTyped ? "typed" : isAgentGoal ? "agent" : "inferred",
+    ...agentSetAt === null ? {} : { agentSetAt },
+    ...agentSetAt !== null && g?.isAgentToldLeft === true ? { isAgentToldLeft: true } : {},
+    ...agentSetAt === null && releasedSetAt !== null ? { releasedSetAt } : {},
+    ...editedFrom === null ? {} : { editedFrom }
   };
 }
 function milestoneOf(saved) {
@@ -5893,7 +6315,8 @@ function milestoneOf(saved) {
     ...madeNextAt === null ? {} : { madeNextAt },
     ...keptOpenAt === null ? {} : { keptOpenAt },
     ...stepLineOf(m.step),
-    ...stillNeedsOf(m.stillNeeds)
+    ...stillNeedsOf(m.stillNeeds),
+    ...status === "done" && m.isDoneByAgent === true ? { isDoneByAgent: true } : {}
   };
 }
 function milestonesOf(saved) {
@@ -5935,15 +6358,20 @@ function goalFields(o, subjects) {
   ];
   const keys = saved.flatMap((d) => typeof d === "string" ? [nameKey(d)] : []);
   const removed = [...new Set(keys)].filter((key) => key !== "");
+  const goal = goalOf(o.goal);
+  const goalRemoved = goalRemovedOf(o.goalRemoved);
+  const isRemovedUnnoted = goal === null && goalRemoved !== null;
+  const removedFor = typeof o.goalRemovedFor === "string" ? o.goalRemovedFor : isRemovedUnnoted ? openWork(subjects) : null;
   return {
-    goal: goalOf(o.goal),
+    goal,
     removedGoals: removed.slice(-REMOVED_KEPT),
-    goalRemoved: goalRemovedOf(o.goalRemoved),
+    goalRemoved,
     milestones,
     nextMilestoneId: Math.max(time(o.nextMilestoneId) ?? 1, milestones.length + 1),
     serves,
     goalRefused: goalRefusedOf(o.goalRefused),
-    ...typeof o.noGoalFor === "string" ? { noGoalFor: o.noGoalFor } : {}
+    ...typeof o.noGoalFor === "string" ? { noGoalFor: o.noGoalFor } : {},
+    ...removedFor === null ? {} : { goalRemovedFor: removedFor }
   };
 }
 
@@ -6151,15 +6579,19 @@ function upgradeShape(ledger) {
     updates,
     personTurns: rest.personTurns ?? [],
     overview: upgradeStatus(rest.overview),
-    findings: [...rest.findings ?? [], ...notes ?? []].map(withOrigin),
-    closedFindings: (rest.closedFindings ?? []).map((f) => withOrigin(upgradeClosedFinding(f))),
+    findings: [...rest.findings ?? [], ...notes ?? []].map((f) => plainFinding(withOrigin(f))),
+    closedFindings: (rest.closedFindings ?? []).map((f) => plainFinding(withOrigin(upgradeClosedFinding(f)))),
     items: rest.items.map(upgradeItem),
-    closed: closed.map((d) => ({
-      ...d,
-      kind: readKind(d.kind),
-      how: d.how ?? howFromOutcome(d.outcome),
-      ...d.item ? { item: upgradeItem(d.item) } : {}
-    }))
+    closed: closed.map((d) => {
+      const item = d.item ? upgradeItem(d.item) : undefined;
+      return {
+        ...d,
+        ask: item && d.ask === d.item?.ask ? item.ask : plainText(d.ask),
+        kind: readKind(d.kind),
+        how: d.how ?? howFromOutcome(d.outcome),
+        ...item ? { item } : {}
+      };
+    })
   };
 }
 function upgradePrOrder(order, prs) {
@@ -6175,7 +6607,8 @@ function upgradeClosedFinding(f) {
   const asker = f.how === "update" ? ASKED_AS.exec(f.outcome)?.[1] : undefined;
   return asker && f.askedAs === undefined ? { ...f, askedAs: asker } : f;
 }
-function upgradeItem(item) {
+function upgradeItem(saved) {
+  const item = plainItem(saved);
   return {
     ...item,
     kind: readKind(item.kind),
@@ -6377,7 +6810,8 @@ var isSessionFile = (name) => SESSION_FILE.test(name);
 function savedToolFields(saved) {
   const isNames = (v) => Array.isArray(v) && v.every((f) => typeof f === "string");
   const fields = saved;
-  return fields && isNames(fields.record) && isNames(fields.close) && isNames(fields.order_prs) ? fields : null;
+  const hasMilestoneNames = fields?.set_milestones === undefined || isNames(fields.set_milestones);
+  return fields && isNames(fields.record) && isNames(fields.close) && isNames(fields.order_prs) && hasMilestoneNames ? fields : null;
 }
 function upgradeSession(saved) {
   const views = saved.prViews?.views ?? {};
@@ -8948,6 +9382,7 @@ var STORED_KEYS = new Set([
   "press",
   "drawnVersions",
   "sendingReplies",
+  "sendingAnswers",
   "item",
   "finding",
   "option"
@@ -8990,12 +9425,15 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
     const isSending = send.phase === "attempting" && last !== undefined && isReplyAction(last.action) && last.delivery?.state === "unconfirmed" && last.delivery.id === send.deliveryId;
     return isSending && send.row ? [send.row] : [];
   });
+  const underWay = sendingIds(s.sent);
+  const sendingAnswers = Object.values(lastActions).some((last) => last.points || last.earlierSends) ? underWay : [];
   const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns: s.presence }, now);
   const steps = stepsPage(s, now, linkTargets, sync, null, Object.keys(holds.replies));
   const choiceIds = steps.note?.decided.map((d) => d.id) ?? [];
   const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, ...choiceIds, "session"];
   const undrawable = {
     ...sendingReplies.length > 0 && { sendingReplies },
+    ...sendingAnswers.length > 0 && { sendingAnswers },
     ...inbox,
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
@@ -9052,16 +9490,16 @@ function isSamePart(a, b) {
 }
 var holdsPart = (draft, sent) => draft !== undefined && (sent.points ? hasAnswers(draft) : draft.text.trim() !== "");
 var holdsSent = (draft, sent) => draft !== undefined && isSamePart({ text: draft.text.trim(), ...sent.points ? { points: givenAnswers(draft.points) } : {} }, sent);
+var orNoDraft = (draft) => hasWords(draft) || Object.keys(draft.tookBack ?? {}).length > 0 ? draft : undefined;
 function withoutPart(draft, sent) {
   if (draft === undefined)
     return;
   const { points, seed: _seed, ...rest } = draft;
-  const left = sent.points ? { ...draft, points: {} } : { ...rest, text: "", ...points ? { points } : {} };
-  return hasWords(left) ? left : undefined;
+  return orNoDraft(sent.points ? { ...draft, points: {} } : { ...rest, text: "", ...points ? { points } : {} });
 }
 function withPart(draft, sent, since) {
   if (sent.points)
-    return { text: "", since, ...draft, points: { ...sent.points, ...draft?.points } };
+    return { text: "", since, ...draft, points: { ...sent.points, ...withoutBlanks(draft?.points ?? {}) } };
   return { ...withoutPart(draft, sent) ?? { since }, text: sent.text };
 }
 function withDraft(drafts, row, draft) {
@@ -9189,16 +9627,37 @@ function chain(start, ...steps) {
 function editsSentReply(sent, before, after) {
   return sent !== undefined && !sent.isDraftCleared && holdsSent(before, sent) && !holdsSent(after, sent);
 }
-var isStillSending = (view, id) => view.sendingReplies?.includes(id) === true;
 function itemAsSent(view, id) {
   const item = allRows(view).find((r) => r.id === id)?.item;
-  if (!item)
-    return null;
-  return isStillSending(view, id) ? item : withConfirmedAnswers(item, view.lastActions[id]);
+  return item ? itemWithSent(item, view.lastActions[id], view.sendingAnswers ?? []) : null;
 }
-function unconfirmedAnswers(view, id) {
-  const last = view.lastActions[id];
-  return last?.delivery?.state === "unconfirmed" && !isStillSending(view, id) ? last.points : undefined;
+var latestIn = (view, id) => latestAnswers(view.lastActions[id], view.sendingAnswers ?? []);
+function unsentPointAnswers(view, id, draft) {
+  const answers = { ...draft?.points };
+  for (const [name, { at, answer, went }] of Object.entries(latestIn(view, id))) {
+    const key = answerKey(answers, name);
+    const isAnswered = key !== undefined && answers[key]?.comment?.trim() !== "";
+    if (went !== "lost" || draft?.tookBack?.[name] === at || isAnswered)
+      continue;
+    if (key !== undefined)
+      delete answers[key];
+    answers[name] = answer;
+  }
+  return answers;
+}
+var earlierSendOf = (sent, last) => sent.points && last?.earlierSends?.findLast((s) => s.at > (sent.atBefore ?? -Infinity) && isSamePart({ text: "", points: s.points }, sent));
+function earlierFate(sent, last) {
+  if (!sent.points || isReplySaved(sent, last))
+    return null;
+  const send = earlierSendOf(sent, last);
+  if (!send)
+    return sent.isConfirmed && last.at > (sent.atBefore ?? -Infinity) ? "release" : null;
+  const { state } = send.delivery;
+  if (state === "arrived" || !sendsToKeep(last).includes(send))
+    return "release";
+  if (state === "unconfirmed")
+    return state;
+  return state === "failed" ? "keep" : "wait";
 }
 var isReplySaved = (sent, last) => last?.reply !== undefined && last.at !== sent.atBefore && isSamePart({ text: last.reply.trim(), ...last.points ? { points: last.points } : {} }, sent);
 function isReplyWaiting(sent, last) {
@@ -9220,7 +9679,7 @@ function opensWithoutSentText(sent, view, row, isOut) {
   const sending = sent.isDraftCleared === undefined && last?.delivery?.state === "unconfirmed" && (isOut || view?.sendingReplies?.includes(row) === true);
   return isReplyWaiting(sent, last) || sending;
 }
-var isReplyUnsent = (sent, last) => isReplySaved(sent, last) || !sent.isConfirmed || sent.deliveryId !== undefined && last?.priorReply?.id === sent.deliveryId && !last.priorReply.arrived;
+var isReplyUnsent = (sent, last) => isReplySaved(sent, last) || !sent.isConfirmed || sent.deliveryId !== undefined && last?.priorReply?.id === sent.deliveryId && !last.priorReply.arrived || earlierSendOf(sent, last) !== undefined;
 function isReplyTaken(ui, view, r) {
   const sent = ui.sentReplies[r.id];
   const last = view.lastActions[r.id];
@@ -9537,12 +9996,15 @@ function withWaitingReplyOut(ui, view, id, opens) {
     sentReplies: { ...ui.sentReplies, [id]: { ...sent, isDraftCleared: true } }
   };
 }
-function draftSending(ui, row, sent, now) {
+function draftSending(ui, view, row, sent, now) {
   const before = ui.drafts[row];
   const prior = ui.sentReplies[row];
   const isPriorOfOtherKind = prior !== undefined && prior.points === undefined !== (sent.points === undefined);
-  const draft = isPriorOfOtherKind && holdsSent(before, prior) ? withoutPart(before, prior) : before;
+  const isPriorOpen = prior?.points !== undefined && sentFate(ui, view, row, now) !== "release";
+  const isPriorOver = isPriorOfOtherKind && !isPriorOpen && holdsSent(before, prior);
   const since = before?.since ?? now;
+  const withPrior = prior && isPriorOpen && prior.isDraftCleared ? withPart(before, prior, since) : before;
+  const draft = isPriorOver ? withoutPart(before, prior) : withPrior;
   return sent.points ? { text: "", ...draft, since, points: { ...sent.points } } : { ...withPart(draft, sent, since), since };
 }
 function sentFate(ui, view, row, now) {
@@ -9555,6 +10017,9 @@ function sentFate(ui, view, row, now) {
 function replyFate(sent, last, isOut) {
   if (last === undefined)
     return sent.atBefore === null && isOut ? "wait" : sent.isConfirmed ? "release" : "keep";
+  const earlier = earlierFate(sent, last);
+  if (earlier !== null)
+    return earlier;
   if (sent.deliveryId && last.priorReply?.id === sent.deliveryId)
     return last.priorReply.arrived ? "release" : "unconfirmed";
   if (!isReplySaved(sent, last))
@@ -9633,7 +10098,8 @@ var isListed = (view, id) => allRows(view).some((r) => r.id === id) || prRowIds(
 function openField(ui, view, id, seed, now) {
   const { draft: kept, sentReplies } = withWaitingReplyOut(ui, view, id, "field");
   const isSeeded = seed !== undefined && !(kept && hasTypedWords(kept));
-  const draft = isSeeded ? { text: seed, since: now, seed } : kept ?? { text: "", since: now };
+  const tookBack = kept?.tookBack ? { tookBack: kept.tookBack } : {};
+  const draft = isSeeded ? { text: seed, since: now, seed, ...tookBack } : kept ?? { text: "", since: now };
   const drafts = { ...ui.drafts, [id]: draft };
   const next = { ...ui, typing: id, pointsPage: null, drafts, sentReplies, repliedOn: null };
   const isAtCursor = selectedOf(ui, view, ui.tab) === id;
@@ -9658,7 +10124,8 @@ function closeField(ui, view, id, isDiscard, now) {
   const { [id]: _sent, ...others } = ui.sentReplies;
   const sentReplies = isSentDraft(ui, id) ? others : ui.sentReplies;
   const next = releasedDrafts({ ...ui, typing, drafts, sentReplies }, view, now);
-  const isReplyBack = next.drafts[id] !== undefined;
+  const back = next.drafts[id];
+  const isReplyBack = back !== undefined && hasWords(back);
   return withCommands(isReplyBack ? next : { ...next, discarded: { ...keptDiscards(ui.discarded, ui.shownSince), [id]: now } });
 }
 function heldReplyOf(view, id) {
@@ -9739,7 +10206,7 @@ function press(ui, view, p, by, now) {
       typing: next.typing === rowId ? null : next.typing,
       pointsPage: next.pointsPage?.id === rowId ? null : next.pointsPage,
       handOffOpened: next.handOffOpened?.id === rowId ? null : next.handOffOpened,
-      drafts: { ...next.drafts, [rowId]: draftSending(next, rowId, p.action === "type" ? p : reply, now) },
+      drafts: { ...next.drafts, [rowId]: draftSending(next, view, rowId, p.action === "type" ? p : reply, now) },
       sentReplies: { ...next.sentReplies, [rowId]: { pressId, ...reply, atBefore, isConfirmed: false } }
     };
   }
@@ -10112,17 +10579,28 @@ var without2 = (answers, key) => {
   const { [key]: _gone, ...others } = answers;
   return others;
 };
-var withoutBlanks = (answers) => {
-  const given = givenAnswers(answers);
-  return Object.fromEntries(Object.entries(answers).filter(([name]) => given[name] !== undefined));
+var answerNamed = (answers, name) => {
+  const key = answerKey(answers, name);
+  return key === undefined ? undefined : answers[key];
 };
+function withAnswers(draft, before, after, latest) {
+  const own = { ...after };
+  const tookBack = { ...draft.tookBack };
+  for (const [name, { at, answer }] of Object.entries(latest)) {
+    const now = answerNamed(after, name);
+    const was = answerNamed(before, name);
+    if (now === answer)
+      delete own[name];
+    else if (was && isSameAnswer(was, answer) && !(now && isSameAnswer(now, answer)))
+      tookBack[name] = at;
+  }
+  return { ...draft, points: own, ...Object.keys(tookBack).length > 0 ? { tookBack } : {} };
+}
 function openPoints(ui, view, id, now) {
   if (!itemAsSent(view, id)?.points)
     return withCommands(ui);
   const { draft, sentReplies } = withWaitingReplyOut(ui, view, id, "points");
-  const unconfirmed = draft && hasAnswers(draft) ? undefined : unconfirmedAnswers(view, id);
-  const opened = { text: "", since: now, ...draft, ...unconfirmed ? { points: unconfirmed } : {} };
-  const drafts = { ...ui.drafts, [id]: opened };
+  const drafts = { ...ui.drafts, [id]: { text: "", since: now, ...draft } };
   const next = { ...ui, typing: null, pointsPage: { id, field: null }, drafts, sentReplies, repliedOn: null };
   return withCommands(withCursorKeptOn(next, ui, view, id));
 }
@@ -10179,44 +10657,80 @@ function pointsStep(ui, view, e, now) {
   const draft = ui.drafts[open.id] ?? { text: "", since: now };
   if (e.type === "leave-points") {
     const left = { ...draft, points: withoutBlanks(draft.points ?? {}) };
-    const drafts = withDraft(ui.drafts, open.id, hasWords(left) ? left : undefined);
+    const drafts = withDraft(ui.drafts, open.id, orNoDraft(left));
     return withCommands(releasedDrafts({ ...ui, pointsPage: null, drafts }, view, now));
   }
   const item = itemAsSent(view, open.id);
   if (!item)
     return withCommands(ui);
-  const { field, answers } = pointsAfter({ field: open.field, answers: draft.points ?? {} }, item, e);
-  const next = withDraftEdited(ui, open.id, { ...draft, points: answers });
+  const unsent = unsentPointAnswers(view, open.id, draft);
+  const { field, answers } = pointsAfter({ field: open.field, answers: unsent }, item, e);
+  const next = withDraftEdited(ui, open.id, withAnswers(draft, unsent, answers, latestIn(view, open.id)));
   return withCommands({ ...next, pointsPage: { id: open.id, field } });
 }
-function commentsAsText(draft) {
-  const comments = Object.entries(givenAnswers(draft.points)).flatMap(([name, { comment }]) => comment === null ? [] : [`${name}: ${comment}`]);
-  return [draft.text, ...comments].filter((words) => words.trim() !== "").join(`
-`);
+var commentsAsText = (answers) => Object.entries(givenAnswers(answers)).flatMap(([name, { comment }]) => comment === null ? [] : [`${name}: ${comment}`]);
+function lostCommentsSeed(ui, view, id) {
+  const item = itemAsSent(view, id);
+  if (!item || item.points || hasReplacedSends(view.lastActions[id]))
+    return;
+  const lost = commentsAsText(unsentPointAnswers(view, id, ui.drafts[id]));
+  return lost.length > 0 ? lost.join(`
+`) : undefined;
 }
-function draftAsRead(draft, item) {
-  if (!draft.points)
-    return draft;
-  const { points: answers, ...rest } = draft;
-  if (!item.points)
-    return hasWords(draft) ? { ...rest, text: commentsAsText(draft) } : rest;
-  const isSent = ([name, answer]) => {
-    const sent = item.points?.find((p) => sameText(p.name, name))?.answer;
-    return sent !== undefined && isSameAnswer(sent, answer);
+function draftWithoutPoints(draft) {
+  const { points: _points, ...rest } = draft;
+  return {
+    ...rest,
+    text: [draft.text, ...commentsAsText(draft.points)].filter((words) => words.trim() !== "").join(`
+`)
   };
-  const points = Object.fromEntries(Object.entries(answers).filter((entry) => !isSent(entry)));
-  const left = { ...rest, points };
-  return hasWords(left) ? left : undefined;
 }
-function readPoints(ui, view) {
+function draftWithoutSent(draft, points, latest) {
+  const isSent = ([name, answer]) => {
+    const point = points.find((p) => sameText(p.name, name));
+    if (!point)
+      return wentAs(latest, "arrived", name, answer);
+    return point.answer !== undefined && isSameAnswer(point.answer, answer);
+  };
+  return orNoDraft({
+    ...draft,
+    points: Object.fromEntries(Object.entries(draft.points ?? {}).filter((e) => !isSent(e)))
+  });
+}
+function wentAs(latest, went, name, answer) {
+  const sent = Object.entries(latest).find(([n]) => sameText(n, name))?.[1];
+  return sent !== undefined && sent.went === went && isSameAnswer(sent.answer, answer);
+}
+function withCurrentNotes(draft, latest) {
+  const { tookBack = {}, ...rest } = draft;
+  const kept = Object.entries(tookBack).filter(([name, at]) => latest[name]?.at === at);
+  return orNoDraft(kept.length > 0 ? { ...rest, tookBack: Object.fromEntries(kept) } : rest);
+}
+function readPoints(ui, view, now) {
   const open = ui.pointsPage;
   const isGone = open !== undefined && open !== null && !itemAsSent(view, open.id)?.points;
   let next = isGone ? { ...ui, pointsPage: null } : ui;
-  for (const [id, draft] of Object.entries(ui.drafts)) {
-    const isInUse = next.pointsPage?.id === id || next.typing === id || ui.sentReplies[id] !== undefined;
-    const item = draft.points && !isInUse ? itemAsSent(view, id) : null;
-    if (item)
-      next = { ...next, drafts: withDraft(next.drafts, id, draftAsRead(draft, item)) };
+  for (const [id, saved] of Object.entries(ui.drafts)) {
+    if (next.pointsPage?.id === id || next.typing === id)
+      continue;
+    const latest = latestIn(view, id);
+    const draft = saved.tookBack ? withCurrentNotes(saved, latest) : saved;
+    if (draft !== saved)
+      next = { ...next, drafts: withDraft(next.drafts, id, draft) };
+    const item = draft?.points ? itemAsSent(view, id) : null;
+    if (!draft || !item)
+      continue;
+    if (item.points) {
+      if (!ui.sentReplies[id]?.points)
+        next = { ...next, drafts: withDraft(next.drafts, id, draftWithoutSent(draft, item.points, latest)) };
+      continue;
+    }
+    const isPending = Object.entries(draft.points ?? {}).some(([name, a]) => wentAs(latest, "pending", name, a));
+    if (sentFate(next, view, id, now) === "wait" || isPending)
+      continue;
+    const unsent = Object.entries(unsentPointAnswers(view, id, draft));
+    const left = unsent.filter(([name, a]) => !wentAs(latest, "arrived", name, a));
+    next = withDraftEdited(next, id, draftWithoutPoints({ ...draft, points: Object.fromEntries(left) }));
   }
   return next;
 }
@@ -10303,7 +10817,7 @@ function read(ui, view, host, now) {
   const recorded = recordTabs(ui, view, host, now);
   const settled = expired(releasedDrafts(expirePresses(recorded.ui, view, now), view, now), view, now);
   const start = { ...settled, undoSeen: seenSettled(settled, view, now) };
-  return chain(withCommands(start), (next) => readCursors(next, view, recorded.added, now), (next) => readTabs(next, view, recorded.added, now), (next) => selectRestored(next, view, now), (next) => withCommands(readPoints(next, view)));
+  return chain(withCommands(start), (next) => readCursors(next, view, recorded.added, now), (next) => readTabs(next, view, recorded.added, now), (next) => selectRestored(next, view, now), (next) => withCommands(readPoints(next, view, now)));
 }
 function due(step, view, now) {
   return chain({ ...step, ui: withSeenClosed(expired(expirePresses(step.ui, view, now), view, now), view, now) }, (next) => withCommands(withChoiceFieldDrawn(next, view)), (next) => moveOnFromReply(next, view, now), (next) => settleHeldClose(next, view, now), (next) => hasHeldArrivals(next) ? follow(next, view, {}, now) : withCommands(next), (next) => dueDemoReplies(next, now));
@@ -10375,7 +10889,7 @@ function handle(ui, view, e, now) {
     case "fold-all":
       return foldAll2(ui, view, e.isOpening, now);
     case "open-field":
-      return openField(ui, view, e.id, e.seed, now);
+      return openField(ui, view, e.id, e.seed ?? lostCommentsSeed(ui, view, e.id), now);
     case "edit-draft":
       return withEmptiedReplyTakenBack(withCommands(editDraft(ui, e.id, e.text, now)), view, e.id, now);
     case "close-field":
@@ -10415,33 +10929,6 @@ function keptUiStates(states, shownId) {
   const shown = shownId !== null && states[shownId] ? [[shownId, states[shownId]]] : [];
   return Object.fromEntries([...shown, ...others]);
 }
-
-// ../core/view/inline.ts
-var INLINE = /`([^`\n]+)`|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g;
-function parseInline(text, outer = {}) {
-  const spans = [];
-  let at = 0;
-  for (const m of text.matchAll(INLINE)) {
-    if (m.index > at)
-      spans.push({ ...outer, text: text.slice(at, m.index) });
-    const [, code, bold, strike, star, under, label, url] = m;
-    if (code !== undefined)
-      spans.push({ ...outer, text: code, code: true });
-    else if (bold !== undefined)
-      spans.push(...parseInline(bold, { ...outer, bold: true }));
-    else if (strike !== undefined)
-      spans.push(...parseInline(strike, { ...outer, strike: true }));
-    else if (star !== undefined || under !== undefined)
-      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
-    else
-      spans.push({ ...outer, text: label ?? "", link: url });
-    at = m.index + m[0].length;
-  }
-  if (at < text.length)
-    spans.push({ ...outer, text: text.slice(at) });
-  return spans;
-}
-var drawnSpans = (text) => parseInline(text).flatMap((span) => span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true }] : [span]);
 
 // src/styled-words.ts
 var NO_BREAK_SPACE2 = " ";
@@ -17469,7 +17956,7 @@ function codexArgs(argv) {
   const at = argv.findIndex((a) => /(^|\/)codex(\.js)?$/.test(a));
   return argv.slice(at === -1 ? 1 : at + 1);
 }
-function commandOf(args) {
+function commandOf2(args) {
   for (let i = 0;i < args.length; i++) {
     const arg = args[i] ?? "";
     if (arg === "--")
@@ -17483,7 +17970,7 @@ function commandOf(args) {
 }
 function joinsSharedDaemon(argv) {
   const args = codexArgs(argv);
-  const command = commandOf(args);
+  const command = commandOf2(args);
   const isPrintOnly = args.some((a) => PRINT_OPTIONS.includes(a));
   const isOwnServer = args.some(isOwnServerOption);
   return !isPrintOnly && !isOwnServer && !(command !== undefined && NO_CONVERSATION_COMMANDS.has(command));
@@ -18460,7 +18947,7 @@ function toSummaryHandedOff(s, listed) {
     const last = s.lastActions[c.id];
     if (last === undefined || !isMessageOnItsWay(last, s))
       return false;
-    return c.how === "done" ? last.action === "done" : reopenOnFailure(s.ledger, c.id, last.at) !== s.ledger;
+    return c.how === "done" ? last.action === "done" : isRowOpen(reopenOnFailure(s.ledger, c.id, last.at), c.id);
   };
   const byId = new Map([
     ...closed.filter((c) => canReopen(c) || isDoneNoticeDue(c, turn)).map((c) => [c.id, askOf(c.kind, c.ask, c.item?.at)]),
@@ -20049,10 +20536,10 @@ var TYPED_SAVE_MS = 1000;
 var orNull = (typed) => Object.keys(typed.drafts).length + Object.keys(typed.sent).length === 0 ? null : typed;
 function sentPartOf(typed, row) {
   const reply = typed.sent[row];
+  if (reply?.points)
+    return { text: "", points: reply.points };
   const text = reply?.text ?? typed.drafts[row]?.text.trim();
-  if (!reply || text === undefined)
-    return null;
-  return reply.points ? { text, points: reply.points } : { text };
+  return reply && text !== undefined ? { text } : null;
 }
 var isInDraft = (reply) => reply.points ? !reply.isDraftCleared : reply.text === undefined;
 function typedWords(ui, lastActions) {
@@ -20061,9 +20548,9 @@ function typedWords(ui, lastActions) {
   for (const [row, { pressId: _pressId, text, ...reply }] of Object.entries(ui.sentReplies)) {
     const isOver = !reply.points && holdsPart(drafts[row], { text });
     if (!reply.isDraftCleared && holdsSent(drafts[row], { ...reply, text }))
-      sent[row] = reply.points ? { ...reply, text } : reply;
+      sent[row] = reply;
     else if (!isOver && reply.isDraftCleared)
-      sent[row] = { ...reply, text };
+      sent[row] = reply.points ? reply : { ...reply, text };
   }
   return settledTyped({ drafts, sent }, lastActions);
 }
@@ -20082,8 +20569,8 @@ function settledTyped(typed, lastActions) {
   let drafts = typed.drafts;
   const sent = { ...typed.sent };
   for (const [row, reply] of arrived) {
-    if (isInDraft(reply))
-      drafts = withDraft(drafts, row, withoutPart(drafts[row], reply));
+    const left = isInDraft(reply) ? withoutPart(drafts[row], reply) : drafts[row];
+    drafts = withDraft(drafts, row, left && hasWords(left) ? left : undefined);
     delete sent[row];
   }
   return orNull({ drafts, sent });
@@ -20131,7 +20618,7 @@ function withTypedChanges(typed, changes) {
   return orNull({ drafts, sent });
 }
 var isRecord4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var isDraft = (d) => isRecord4(d) && typeof d.text === "string" && typeof d.since === "number" && (d.seed === undefined || typeof d.seed === "string") && (d.points === undefined || arePointAnswers(d.points));
+var isDraft = (d) => isRecord4(d) && typeof d.text === "string" && typeof d.since === "number" && (d.seed === undefined || typeof d.seed === "string") && (d.points === undefined || arePointAnswers(d.points)) && (d.tookBack === undefined || isRecord4(d.tookBack) && Object.values(d.tookBack).every((at) => typeof at === "number"));
 var isSavedReply = (r) => isRecord4(r) && typeof r.isConfirmed === "boolean" && (r.atBefore === null || typeof r.atBefore === "number") && (r.text === undefined || typeof r.text === "string") && (r.points === undefined || arePointAnswers(r.points)) && (r.waitsUntil === undefined || typeof r.waitsUntil === "number");
 function typedRowsOf(rows) {
   if (!isRecord4(rows))

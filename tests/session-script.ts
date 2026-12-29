@@ -122,7 +122,7 @@ export async function runSessionScript<S extends Session>(makeHost: MakeHost<S>,
     'after the record call',
   )
 
-  await host.update(s => endTurn(CLAUDE_CODE, s, 'Plan written. Which runtime?', false))
+  await host.update(s => endTurn(CLAUDE_CODE, s, 'Plan written. Which runtime?', false, 1))
   equal(
     await snapshot(),
     { ...base, rows: ['Try the CLI by hand: open'], pending: 1, turns: { turnsStarted: 1, turnsApplied: 0 } },
@@ -311,7 +311,7 @@ export async function runSummaryScript<S extends Session>(
       startTurn: () => host.update(s => notePrompt(CLAUDE_CODE, s, 'What is left?', false, null).state),
       runTurn: () => host.update(async s => turnStarted(s, await host.now())),
       endTurn: async () => {
-        await host.update(s => endTurn(CLAUDE_CODE, s, 'I am on it.', false))
+        await host.update(s => endTurn(CLAUDE_CODE, s, 'I am on it.', false, 1))
         await runUpdates(host)
       },
     }

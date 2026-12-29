@@ -240,6 +240,7 @@ export async function askAndWriteStatus<S extends Session>(
       read.upTo,
       readRemovedAt,
       read.endedPrs,
+      input.last?.goal?.releasedSetAt ?? null,
     )
     if (!isWritten) return applied
     const overview = withChangeNoted(before, applied.ledger.overview, isActiveReply(call.exchange), now)

@@ -21,9 +21,10 @@ export const QUEUE_LOST_AFTER_MS = 60_000
 export function withLostQueue(s: SessionState, now: number): SessionState {
   if (s.presence.isTurnRunning) return s
   const isLost = (a: LastAction) => now - Math.max(queuedSentAt(a), s.presence.lastReplyAt ?? 0) >= QUEUE_LOST_AFTER_MS
-  const hasLost = Object.values(s.lastActions).some(a => a.delivery?.state === 'queued' && isLost(a))
+  const lastActions = withQueuedUnconfirmed(s.lastActions, isLost)
+  const hasLost = Object.entries(lastActions).some(([id, a]) => a !== s.lastActions[id])
 
-  return hasLost ? { ...s, lastActions: withQueuedUnconfirmed(s.lastActions, isLost) } : s
+  return hasLost ? { ...s, lastActions } : s
 }
 
 /**

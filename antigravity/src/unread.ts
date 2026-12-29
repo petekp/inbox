@@ -51,12 +51,12 @@ export function refusedUnread<S extends Holding>(s: S, deliveryIds: readonly str
       const last = actions[c.id]
       return last ? withFailure(actions, [c.id], last.at, reason, deliveryId) : actions
     }, lastActions)
-    ledger = s.sent
-      .filter(x => x.deliveryId === deliveryId)
-      .reduce(
-        (l, x) => (x.row !== null && x.pressedAt !== null ? withAnswersTakenBack(l, x.row, x.pressedAt) : l),
-        reopenRefusedDone(ledger, deliveryId),
-      )
+    ledger = reopenRefusedDone(ledger, deliveryId)
+    for (const x of s.sent) {
+      if (x.deliveryId !== deliveryId || x.row === null || x.pressedAt === null) continue
+      lastActions = withFailure(lastActions, [x.row], x.pressedAt, reason, deliveryId)
+      ledger = withAnswersTakenBack(ledger, x.row, x.pressedAt)
+    }
   }
 
   return {
