@@ -9,7 +9,6 @@ import {
   withoutBlanks,
   withRestOk,
 } from '../domain/point-answers'
-import { hasReplacedSends } from '../domain/point-sends'
 import type { LatestAnswers } from '../domain/point-sends'
 import { orNoDraft, withDraft } from './draft-parts'
 import type { SessionView } from './session-view'
@@ -141,11 +140,11 @@ const commentsAsText = (answers: Draft['points']): string[] =>
 
 /**
  * The comments on question `id` that did not reach the agent, as the first words of its reply field, once the agent
- * asked it again without points. A reply the person has sent since takes their place.
+ * asked it again without points. A reply that carries one since takes its place.
  */
 export function lostCommentsSeed(ui: UiState, view: SessionView, id: string): string | undefined {
   const item = itemAsSent(view, id)
-  if (!item || item.points || hasReplacedSends(view.lastActions[id])) return undefined
+  if (!item || item.points) return undefined
   const lost = commentsAsText(unsentPointAnswers(view, id, ui.drafts[id]))
 
   return lost.length > 0 ? lost.join('\n') : undefined

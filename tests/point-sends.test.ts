@@ -301,6 +301,49 @@ test('a comment lost before a later Send opens the reply field of every app once
     expect(wordsIn(s)).toBe('Rule 1: Shorter')
 })
 
+test('a reply takes the place of only the lost comments it carries', () => {
+  const lost = plainOf(endedUnconfirmed(shorterSent().queued))
+  const typed = (text: string, s = lost) => {
+    const queued = deliveredAs(applied(s, { action: 'type', id: 'i1', text }, T0 + 500), 'queued', 'd2')
+    return arrivedIn(queued, 'd2')
+  }
+  const isOffered = (s: Session) => {
+    const field = after(openOn(s).ui, s, [{ type: 'open-field', id: 'i1' }], T0 + 610)
+    return field.drafts.i1?.text === 'Rule 1: Shorter'
+  }
+  expect(isOffered(typed('Rule 1: Shorter, please'))).toBe(false)
+  expect(isOffered(typed('One more thing'))).toBe(true)
+  const lostLater = typed('One more thing', plainOf(shorterSent().queued))
+  expect(isOffered(endedUnconfirmed(lostLater))).toBe(true)
+
+  const pointsBack = withItems(typed('Rule 1: Shorter'), S.ledger.items)
+  expect(marksIn(pointsBack)[0]).toBe('-')
+})
+
+test('the reply field stays empty while the reply that carries a lost comment is still being sent', () => {
+  const lost = plainOf(endedUnconfirmed(shorterSent().queued))
+  const out = applied(lost, { action: 'type', id: 'i1', text: 'Rule 1: Shorter' }, T0 + 500)
+  const ended = endedUnconfirmed(deliveredAs(out, 'queued', 'd2'), 'd2')
+  const running: Session = {
+    ...ended,
+    sent: [
+      {
+        text: '',
+        press: null,
+        at: T0,
+        row: 'i1',
+        queuedId: null,
+        pressedAt: T0,
+        deliveryId: 'd2',
+        phase: 'attempting',
+      },
+    ],
+  }
+  const words = (s: Session) => after(openOn(s).ui, s, [{ type: 'open-field', id: 'i1' }], T0 + 610).drafts.i1?.text
+  expect(words(running)).toBe('')
+  expect(words(ended)).toBe('Rule 1: Shorter')
+})
+
 test('a comment the person took back stays out of the reply field once the question has no points', () => {
   const both = after(opened(), S, [...comment('Rule 1', 'Shorter'), ...comment('Rule 2', 'Longer')])
   const { held, ui } = sent(both, 'send')

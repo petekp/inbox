@@ -10,7 +10,7 @@ import type { Effect, PressResult } from './press-reducer'
 import { isReplyAction } from '../domain/presses'
 import type { RowPress } from '../domain/presses'
 import { withAnswersTakenBack } from '../domain/point-answers'
-import { sendsToKeep } from '../domain/point-sends'
+import { commentsCarried, sendsToKeep } from '../domain/point-sends'
 import { pointsSent } from './pressed-points'
 import { choiceOf, isChoiceId } from '../domain/choices'
 import { goalPressed } from '../domain/goal-press'
@@ -58,10 +58,11 @@ export function localLast(
  */
 function keptFrom(
   previous: LastAction | undefined,
+  sending: readonly string[] = [],
 ): Pick<LastAction, 'explanation' | 'reviewAskedAt' | 'earlierSends'> {
   const replyId = previous?.explanation?.replyId
   const askedAt = reviewAskedAt(previous)
-  const earlierSends = sendsToKeep(previous)
+  const earlierSends = sendsToKeep(previous, sending)
 
   return {
     ...(replyId ? { explanation: { replyId } } : {}),
@@ -120,7 +121,7 @@ export function recordPress(
   kind: LastAction['kind'],
   action: string,
   text: string,
-  ctx: { now: number; turnsStarted: number },
+  ctx: Pick<PressContext, 'now' | 'turnsStarted' | 'sending'>,
   previous?: LastAction,
 ): LastAction {
   const priorReply =
@@ -136,7 +137,7 @@ export function recordPress(
     ...(!isReplyAction(action) && priorReply && { priorReply }),
     turnsStarted: ctx.turnsStarted,
     ...(isRepeatOf(previous, action) ? { isRepeat: true as const } : {}),
-    ...keptFrom(previous),
+    ...keptFrom(previous, ctx.sending),
   }
 }
 
@@ -233,13 +234,13 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
   const hasPoints = (ledger.items.find(i => i.id === p.id) ?? closedItemOf(ledger, p.id))?.points !== undefined
   const record = (kind: LastAction['kind']): LastAction => {
     const recorded = recordPress(kind, actionId(p), pressText(p), ctx, last)
-    const replacesSends = p.action === 'type' && !hasPoints && recorded.earlierSends !== undefined
+    const replaces = p.action === 'type' && !hasPoints ? commentsCarried(p.text, last, ctx.sending ?? []) : []
 
     return {
       ...recorded,
       ...(last && setsAge(last) ? { priorAgeAt: last.at } : {}),
       ...(p.action === 'type' ? { reply: p.text.trim() } : {}),
-      ...(replacesSends ? { replacesSends } : {}),
+      ...(replaces.length > 0 ? { replaces } : {}),
     }
   }
   const unchanged = { ledger, last: null, effects: [] }
