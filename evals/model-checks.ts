@@ -1,7 +1,7 @@
 import type { Update } from '../core/domain/reply-parse'
 import type { Item, Ledger } from '../types'
 import { NO_SESSION_PRS } from '../core/domain/help-steps'
-import { asksOnOfferRow, readOffer } from '../core/domain/milestone-offer'
+import { readOffer } from '../core/domain/milestone-offer'
 import { withMilestoneOfferSettled } from '../core/view/milestone-offer-settled'
 import { emptySession } from '../core/view/session-files'
 import { actionsOf } from '../core/view/action-plan'
@@ -49,8 +49,10 @@ export type Check =
   | { item: string; rec?: string | null; options?: string }
   | { waiting: string; options?: string; rec?: string }
   | { openItems: number }
-  /** The milestone the answer offers to start, or null for none, also when an open ask keeps the offer off the page. */
+  /** The milestone the answer offers to start, or null for none. */
   | { offer: string | null }
+  /** Something the person can choose: a question of its own, or an answer of any open row. */
+  | { choice: string }
   /** NEW lines the code dropped as repeats, which the other checks cannot see. */
   | { dropped: number }
 
@@ -198,12 +200,8 @@ export function formatIssues(answer: string, update: Update, before: Ledger): st
   return [...dropped, ...lines.map(line => line.trim()).filter(line => !dropped.includes(line) && isIssue(line))]
 }
 
-/** Where the made-up sessions of the cases run. A question that names their branch says nothing the person must be told. */
-const CASE_PLACE = { folder: '', branch: 'notes-export' }
-
 /** The ledger as the person sees it, with the row that offers the next milestone when nothing holds it up. */
-const withOfferShown = (ledger: Ledger): Ledger =>
-  withMilestoneOfferSettled({ ...emptySession(), place: CASE_PLACE, ledger }).ledger
+const withOfferShown = (ledger: Ledger): Ledger => withMilestoneOfferSettled({ ...emptySession(), ledger }).ledger
 
 export function failures(
   before: Ledger,
@@ -213,10 +211,8 @@ export function failures(
   droppedLines: readonly string[] = [],
 ): string[] {
   const after = withOfferShown(applied)
-  const onOfferRow = asksOnOfferRow(after)
-  const shown = after.items.filter(i => !onOfferRow.includes(i))
   const has = (pattern: string, text: string | null) => text !== null && new RegExp(pattern, 'i').test(text)
-  const added = shown.filter(i => !before.items.some(b => b.id === i.id))
+  const added = after.items.filter(i => !before.items.some(b => b.id === i.id))
   const isOpen = (id: string) => after.items.some(i => i.id === id) || after.findings.some(f => f.id === id)
   const closedOutcome = (id: string) =>
     after.closed.find(c => c.id === id)?.outcome ?? after.closedFindings.find(f => f.id === id)?.outcome ?? null
@@ -241,6 +237,9 @@ export function failures(
     } else if ('offer' in c) {
       const offered = applied.milestoneOffer?.item.startsMilestone ?? null
       if (offered !== c.offer) out.push(`offers to start ${offered ?? 'nothing'}`)
+    } else if ('choice' in c) {
+      if (!after.items.some(i => [i.ask, ...i.options].some(text => has(c.choice, text))))
+        out.push(`no open question or answer like /${c.choice}/`)
     } else if ('cleanFormat' in c) {
       if (droppedLines.length > 0) out.push(`line(s) outside the answer format: ${droppedLines.join(' ; ')}`)
     } else if ('open' in c && !isOpen(c.open)) out.push(`${c.open} closed`)
@@ -281,8 +280,8 @@ export function failures(
         )
     } else if ('dropped' in c && masked.length !== c.dropped)
       out.push(`the code dropped ${masked.length} NEW lines: ${masked.map(a => `"${a}"`).join(', ')}`)
-    else if ('openItems' in c && shown.length !== c.openItems)
-      out.push(`${shown.length} open items: ${shown.map(i => `"${i.ask}"`).join(', ')}`)
+    else if ('openItems' in c && after.items.length !== c.openItems)
+      out.push(`${after.items.length} open items: ${after.items.map(i => `"${i.ask}"`).join(', ')}`)
     else if ('item' in c) {
       const item = after.items.find(i => i.id === c.item)
       if (!item) out.push(`${c.item} closed`)

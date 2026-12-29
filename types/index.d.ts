@@ -323,12 +323,7 @@ export type Item = {
   points?: Point[]
   /** The milestone this question offers to start. Only the item of the ledger's `milestoneOffer` has it. */
   startsMilestone?: string
-  /** The open questions whose go a step of `options` gives. Only the item of the ledger's `milestoneOffer` has them. */
-  stepAsks?: StepAsk[]
 }
-
-/** The step `step` of an offer, as "Push first", and the answer `option` to question `id` that a press on it gives. */
-export type StepAsk = { step: string; id: string; option: string }
 
 /**
  * The offer to start the milestone `item.startsMilestone`, which the agent left to the person. `item` is in the ledger's
@@ -336,9 +331,6 @@ export type StepAsk = { step: string; id: string; option: string }
  */
 export type MilestoneOffer = {
   item: Item
-  /** The turn whose reply made it last, and when the inbox model read that reply. The item keeps those of its first offer. */
-  turn: number
-  at: number
   /** Whether no later reply was read, so none says the milestone started. */
   isFromLastReply: boolean
   /** Set once a later turn did other work. The row then stays only while a press or reply on it has not arrived. */

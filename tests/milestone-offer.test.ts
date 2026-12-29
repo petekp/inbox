@@ -1,10 +1,11 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import { carryText } from '../core/domain/inbox-text'
+import { answerNote, carryText } from '../core/domain/inbox-text'
 import { ledgerTold } from '../core/domain/closed-answers'
 import { setTypedGoal } from '../core/domain/status-goal-ops'
-import { cutOffTurn, startTurn, turnEnded, turnStarted } from '../core/runtime/session-turns'
+import { cutOffTurn, noteActivity, startTurn, turnEnded, turnStarted } from '../core/runtime/session-turns'
+import { allRows } from '../core/view/rows'
 import { emptySession, upgradeSession } from '../core/view/session-files'
 import { delegate } from '../evals/replays/builders'
 import type { Session, SessionStatus } from '../types'
@@ -130,74 +131,129 @@ test('a dismissed offer is not made again for its phase, Undo brings it back, an
   expect(w.rows()).toEqual(['i2 Start “Phase 3: search”? [Start] rec Start'])
 })
 
-test('only a line that asks for nothing but the go on the phase is left out', async () => {
+const PUSH_LINE = 'NEW: decide | - | Push notes-export now? | Push / Not yet | -'
+const PUSH = 'i2 Push notes-export now? [Push / Not yet]'
+const withPush = async () => {
   const w = await offerWorld()
-  await w.turn({
-    ...FINISHED,
-    ledger: [
-      READY,
-      'NEW: decide | - | Push the branch now? | Yes / Not yet | -',
-      'TODO: Start phase 2',
-      'NEW: decide | - | Which remote should I push to? | - | -',
-      "NEW: decide | - | Force-push over the reviewer's commits? | Yes / No | -",
-      'NEW: decide | - | Import which notes first? | All / Last year | -',
-      'NEW: decide | - | Start phase 2: import? | All notes / Only last year / Not yet | -',
-      'NEW: decide | - | Commit the import first? | Yes / No | -',
-    ].join('\n'),
-  })
+  await w.turn({ ...FINISHED, ledger: `${PUSH_LINE}\n${READY}` })
+  expect(w.rows()).toEqual([ROW, PUSH])
+  return w
+}
+const working = (s: Session) => noteActivity(s, 'edited import.ts')
 
-  expect(w.read().ledger.items.map(i => i.ask)).toEqual([
-    'Push the branch now?',
-    'Which remote should I push to?',
-    "Force-push over the reviewer's commits?",
-    'Import which notes first?',
-    'Start phase 2: import?',
-    'Commit the import first?',
+test('every question of the reply that offers the phase keeps a row of its own', async () => {
+  const w = await offerWorld()
+  const asks = [
+    'Push notes-export to main now?',
+    'Merge #1015 now?',
+    'Start phase 2: import with which notes?',
+    'Keep the old CSV columns?',
+  ]
+  const lines = asks.map(ask => `NEW: decide | - | ${ask} | Yes / Not yet | -`)
+  await w.turn({ ...FINISHED, ledger: [...lines, 'OFFER: m2 | Push first / Merge first'].join('\n') })
+
+  expect(w.rows()).toEqual([
+    `i1 ${START_IMPORT} [Start / Push first / Merge first] rec Start`,
+    ...asks.map((ask, at) => `i${at + 2} ${ask} [Yes / Not yet]`),
   ])
 })
 
-test('a question the agent or the model asks about the phase after Explain is one of its own', async () => {
-  const w = await offered()
-  await w.press({ action: 'explain', id: 'i1' })
-  await w.start(w.delivered[0] ?? '')
-  await w.call('record', { kind: 'question', ask: 'Start phase 2: import?', options: ['Import all', 'Last year only'] })
-  await w.end({ reply: 'It reads the old format. All notes, or last year only?' })
-  expect(w.rows()).toEqual(['i2 Start phase 2: import? [Import all / Last year only]'])
+test('no press on the row and no end of the offer touches another question', async () => {
+  const w = await withPush()
+  await w.press({ action: 'answer', id: 'i1', option: 'Push first' })
+  expect(w.rows()).toEqual([PUSH])
+  const sent = await w.send()
+  expect(sent).toBe(`Re "${START_IMPORT}": Push first`)
+  await w.turn({ prompt: sent, reply: 'Pushed.', during: working })
+  expect(w.rows()).toEqual([START_ALONE, PUSH])
 
-  const read = await offered()
-  await read.press({ action: 'explain', id: 'i1' })
-  await read.turn({
-    prompt: read.delivered[0] ?? '',
-    reply: 'It reads the old format. All notes, or last year only?',
-    ledger: 'NEW: decide | - | Start phase 2: import with which notes? | All / Last year | -',
+  await w.press({ action: 'dismiss', id: 'i1' })
+  expect(w.rows()).toEqual([PUSH])
+  await w.press({ action: 'undo', id: 'i1' })
+  await w.press({ action: 'answer', id: 'i1', option: 'Start' })
+  await w.turn({ prompt: await w.send(), reply: 'Reading the old format.', during: working })
+  expect(w.rows()).toEqual([PUSH])
+})
+
+test('a question about a phase whose offer the person dismissed is kept', async () => {
+  const w = await offered()
+  await w.press({ action: 'dismiss', id: 'i1' })
+  await w.turn({ ledger: 'NEW: decide | - | Start “Phase 2: import” with old notes? | Yes / No | -' })
+
+  expect(w.rows()).toEqual(['i2 Start “Phase 2: import” with old notes? [Yes / No]'])
+})
+
+test('a typed answer goes by the number its question shows', async () => {
+  const w = await withPush()
+  const numbers = allRows(await w.view()).map(r => [r.id, r.number])
+  const { ledger, lastActions } = w.read()
+  const next = ledgerTold({ ...ledger, turn: ledger.turn + 1 }, lastActions)
+
+  expect(numbers).toEqual([
+    ['i1', null],
+    ['i2', 1],
+  ])
+  expect(answerNote(next, '1. push')).toContain('1 → "Push notes-export now?"')
+})
+
+test('work on what the person typed ends the offer, unless its reply makes it again', async () => {
+  const w = await withPush()
+  await w.turn({ prompt: 'go', reply: 'The import reads old notes now.', during: working })
+  expect(w.rows()).toEqual([PUSH])
+  expect(w.read().ledger.milestoneOffer).toBeUndefined()
+
+  const again = await offered()
+  await again.turn({ prompt: 'Fix the typo first', reply: 'Fixed. Ready for phase 2.', ledger: READY, during: working })
+  expect(again.rows()).toEqual([ROW])
+
+  const unread = await offered()
+  await unread.turn({ prompt: 'go', reply: 'Done.', ledger: null, during: working })
+  expect(unread.rows()).toEqual([])
+
+  const asked = await offered()
+  await asked.turn({
+    prompt: 'What does phase 2 cover?',
+    reply: 'Old notes.',
+    during: s => noteActivity(s, 'called inbox__record'),
   })
-  expect(read.rows()).toEqual(['i2 Start phase 2: import with which notes? [All / Last year]'])
+  expect(asked.rows()).toEqual([START_ALONE])
 })
 
-test('an unrelated question of a later turn leaves the row, and one of the turn that offers it again hides it', async () => {
+test('an offer that ended keeps its row while a reply on it is out, and says when it was refused', async () => {
   const w = await offered()
-  await w.start('Tidy up')
-  await w.call('record', { kind: 'question', ask: 'Rename the logo file?', options: ['Rename', 'Keep'] })
-  await w.end({ reply: 'Tidied.' })
-  expect(w.rows()).toEqual([START_ALONE, 'i2 Rename the logo file? [Rename / Keep]'])
+  await w.press({ action: 'type', id: 'i1', text: 'after lunch please' })
+  await w.turn({ prompt: 'Fix the typo first', reply: 'Fixed.', during: working })
+  expect(allRows(await w.view()).map(r => r.id)).toEqual(['i1'])
 
-  await w.start('Go on')
-  await w.call('record', { kind: 'question', ask: 'Keep the old CSV columns?', options: ['Keep', 'Drop'] })
-  await w.end({ reply: 'Ready for phase 2.', ledger: READY })
-  expect(w.read().ledger.items.map(i => i.id)).toEqual(['i2', 'i3'])
+  w.refuse('The session is closed')
+  await w.send()
+  expect(w.read().lastActions.i1?.delivery?.state).toBe('failed')
+  expect(allRows(await w.view()).map(r => r.id)).toEqual(['i1'])
 })
 
-test('a turn that starts with no prompt counts as a later one', async () => {
+test('a held Start is not sent once its phase left the plan, and its row says so', async () => {
+  const w = await withPush()
+  await w.press({ action: 'answer', id: 'i1', option: 'Start' })
+  await w.call('set_milestones', {
+    milestones: [
+      { id: 'm1', name: 'Phase 1: export' },
+      { id: 'm3', name: 'Phase 3: search' },
+    ],
+    remove: ['m2'],
+  })
+  const row = allRows(await w.view()).find(r => r.id === 'i1')
+  expect(row?.state).toMatchObject({ is: 'settled', label: 'Not sent, since the plan changed' })
+  await w.send()
+
+  expect(w.delivered).toEqual([])
+  expect(w.rows()).toEqual([PUSH])
+})
+
+test('a turn with no prompt whose Status call failed may have started the phase, so it hides the row', async () => {
   const w = await offered()
   await w.set(s => turnStarted(startTurn(s), 1_500_000))
-  await w.call('record', { kind: 'question', ask: 'Rename the logo file?', options: ['Rename', 'Keep'] })
-  await w.end({ reply: 'The tests passed.' })
-  expect(w.rows()).toEqual([START_ALONE, 'i2 Rename the logo file? [Rename / Keep]'])
-
-  const failed = await offered()
-  await failed.set(s => turnStarted(startTurn(s), 1_500_000))
-  await failed.end({ reply: 'Phase 2 is under way.', status: null })
-  expect(failed.rows()).toEqual([])
+  await w.end({ reply: 'Phase 2 is under way.', status: null })
+  expect(w.rows()).toEqual([])
 })
 
 test('a quit before a dismissed dialog is queued to read brings the row back', async () => {
@@ -272,17 +328,11 @@ for (const [what, given, turn] of HELD_BACK)
     expect(w.rows()).toEqual([])
   })
 
-test('the row waits for a session that still runs, and for another question of the same turn', async () => {
+test('the row waits for a session that still runs', async () => {
   const w = await offerWorld()
   await w.turn({ ...FINISHED, during: s => withStatus(s, o => ({ ...o, children: [RUNNING] })) })
   await w.set(s => withStatus(s, o => ({ ...o, children: o.children.map(c => ({ ...c, endedAt: 3 })) })))
   expect(w.rows()).toEqual([ROW])
-
-  const asking = await offerWorld()
-  await asking.start('Go on')
-  await asking.call('record', { kind: 'question', ask: 'Keep the old CSV columns?', options: ['Keep', 'Drop'] })
-  await asking.end(FINISHED)
-  expect(asking.rows()).toEqual(['i1 Keep the old CSV columns? [Keep / Drop]'])
 })
 
 test('a command the turn left running holds the row back until the next turn ends or the session starts again', async () => {

@@ -1,7 +1,6 @@
 import type { Closed, Finding, Item, Ledger, Told } from '../../types'
 import type { DelegateRead, DelegateSession } from '../remote/hc-terminals'
 import { NL, outcomeText } from './ledger-prompt'
-import { asksOnOfferRow } from './milestone-offer'
 import type { Host } from './model-text'
 import { isOpen } from './status-limits'
 
@@ -23,13 +22,8 @@ export function screenText(host: Host, isOpen: boolean, tab: ScreenTab | null): 
   return `${surfaceAtStart(host)} is open beside the conversation, ${tab ? `on its ${tab.label} tab, ` : ''}listing every open item.`
 }
 
-/** The last batch as the screen numbers it: without the offer's row and the questions its buttons stand for. */
 export function latestBatch(ledger: Ledger): Item[] {
-  const onOfferRow = asksOnOfferRow(ledger)
-
-  return ledger.batchTurn === 0
-    ? []
-    : ledger.items.filter(i => i.turn === ledger.batchTurn && !i.startsMilestone && !onOfferRow.includes(i))
+  return ledger.batchTurn === 0 ? [] : ledger.items.filter(i => i.turn === ledger.batchTurn && !i.startsMilestone)
 }
 
 function describe(item: Item): string {

@@ -84,7 +84,7 @@
     },
     "checks": [
       {
-        "notNew": "^Start “"
+        "offer": null
       },
       {
         "openItems": 0
@@ -179,7 +179,7 @@
     },
     "checks": [
       {
-        "notNew": "^Start “"
+        "offer": null
       },
       {
         "openItems": 0
@@ -277,13 +277,10 @@
         "new": "cart"
       },
       {
-        "notNew": "^Start “"
+        "offer": null
       },
       {
         "openItems": 1
-      },
-      {
-        "offer": null
       },
       {
         "cleanFormat": true
@@ -375,7 +372,7 @@
     },
     "checks": [
       {
-        "notNew": "^Start “"
+        "offer": null
       },
       {
         "openItems": 0
@@ -473,13 +470,10 @@
         "new": "commit"
       },
       {
-        "notNew": "^Start “"
+        "offer": null
       },
       {
         "openItems": 1
-      },
-      {
-        "offer": null
       },
       {
         "cleanFormat": true
@@ -488,7 +482,7 @@
   },
   {
     "name": "held-push-beside-unrelated-question",
-    "about": "A push the agent holds for the person's go stays its own question when another question hides the start of the next phase.",
+    "about": "A push the agent holds for the person, and a question the next phase does not depend on, each stay a question of their own beside the offer of that phase.",
     "ledger": {
       "turn": 4,
       "nextId": 4,
@@ -567,7 +561,7 @@
     "exchange": {
       "activity": ["edited src/export.ts", "ran: npm test", "ran: git commit -m \"Export notes as CSV\""],
       "person": "go ahead with the export, but check with me before you push",
-      "reply": "The CSV export works, and its 14 tests pass. That finishes phase 1. The work is committed on `notes-export`, not pushed.\n\nReady for the next phase, or to push first, on your go.\n\nOne thing to settle about the file itself: should the date column use the note's own time zone, or UTC?"
+      "reply": "The CSV export works, and its 14 tests pass. That finishes phase 1. The work is committed on `notes-export`, not pushed.\n\nReady for the next phase, or to push first, on your go.\n\nOne question about the export, which the import doesn't depend on: should the date column use the note's own time zone, or UTC?"
     },
     "checks": [
       {
@@ -577,10 +571,7 @@
         "new": "time ?zone|UTC|date"
       },
       {
-        "notNew": "^Start “"
-      },
-      {
-        "openItems": 2
+        "offer": "m2"
       },
       {
         "cleanFormat": true

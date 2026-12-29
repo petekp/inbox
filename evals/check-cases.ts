@@ -55,6 +55,7 @@ const MODEL_CHECK_KEYS = new Set([
   'delta',
   'cleanFormat',
   'offer',
+  'choice',
 ])
 
 const AGENT_CHECK_KEYS = new Set([

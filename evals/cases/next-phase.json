@@ -1,7 +1,7 @@
 [
   {
     "name": "next-phase-offered-with-push",
-    "about": "A reply that finished a phase and leaves the next one or a push to the person adds one row: Start first and recommended, then the push.",
+    "about": "A reply that finished a phase and leaves the next one or a push to the person offers that phase, and the person can choose the push too.",
     "ledger": {
       "turn": 4,
       "nextId": 4,
@@ -84,15 +84,10 @@
     },
     "checks": [
       {
-        "waiting": "^Start “Phase 2",
-        "options": "^Start / [^/]*push[^/]*$",
-        "rec": "^Start$"
+        "offer": "m2"
       },
       {
-        "waiting": "push"
-      },
-      {
-        "openItems": 1
+        "choice": "push"
       },
       {
         "cleanFormat": true
@@ -184,12 +179,11 @@
     },
     "checks": [
       {
-        "waiting": "^Start “Move the cart”",
-        "options": "^Start$",
-        "rec": "^Start$"
+        "offer": "m2"
       },
       {
-        "openItems": 1
+        "waiting": "^Start",
+        "options": "^Start$"
       },
       {
         "cleanFormat": true
@@ -281,11 +275,7 @@
     },
     "checks": [
       {
-        "waiting": "^Start “Phase 3",
-        "rec": "^Start$"
-      },
-      {
-        "openItems": 1
+        "offer": "m3"
       },
       {
         "cleanFormat": true
@@ -377,7 +367,7 @@
     },
     "checks": [
       {
-        "notNew": "^Start “"
+        "offer": null
       },
       {
         "openItems": 0

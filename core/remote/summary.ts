@@ -251,22 +251,8 @@ function withOpenDialog(view: SessionView, openDialog: OpenDialog | null, agent:
   return openDialog && !hasDialogRow ? withDialogRow(view, openDialog, agent) : view
 }
 
-/** The offer's row without the buttons that stand for questions listed beside it. */
-function withoutStepAsks(row: RowView): RowView {
-  const { item } = row
-  const stepAsks = item?.stepAsks
-  if (!item || !stepAsks) return row
-  const { stepAsks: _listed, ...rest } = item
-  const options = item.options.filter(option => !stepAsks.some(ask => ask.step === option))
-
-  return { ...row, item: { ...rest, options }, actions: row.actions.filter(a => a.press.id === row.id) }
-}
-
-/** The open questions and tasks of `view`, each on its own, as a page of several sessions lists them. */
 const openAskRows = (view: SessionView): RowView[] =>
-  [...view.needsYou.questions, ...view.needsYou.tasks]
-    .filter(r => r.state.is === 'open')
-    .flatMap(r => (r.item?.startsMilestone ? [withoutStepAsks(r), ...(view.stepAskRows ?? [])] : [r]))
+  [...view.needsYou.questions, ...view.needsYou.tasks].filter(r => r.state.is === 'open')
 
 /** What stopped session `s`, as a summary lists it: the stop its host reported, or a turn whose process ended. */
 function summaryStop(s: Session): { at: number; title: string; reason: string; kind?: SummaryAsk['stopKind'] } | null {

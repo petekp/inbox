@@ -14,10 +14,11 @@ import {
 } from './ask-match'
 import type { AskBelow } from './ask-match'
 import { pointedAtBelow } from './ask-pointer'
+import { namesSubject } from './ask-subject'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { expireOpen } from './ledger-expiry'
 import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
-import { namesWork, withOfferCaughtUp, withOfferRead, withOfferRows, withoutOpenOffer } from './milestone-offer'
+import { withOfferCaughtUp, withOfferRead, withOfferRows, withoutOfferRows } from './milestone-offer'
 import { plainUpdate } from './plain-rows'
 import { plainText } from './plain-text'
 import { hasUnansweredPoint } from './point-answers'
@@ -76,12 +77,12 @@ export function applyExchangeUpdate(
   const press = exchange.press
   const talkedAboutId = press && SENT_PRESS_KINDS[press.action] === 'talk' ? press.id : null
   const read = withOfferRead(ledger, update, exchange, now)
-  const open = withoutOpenOffer(read.ledger)
-  const checked = exchangeChecked(open, read.update, [exchange])
+  const others = withoutOfferRows(read)
+  const checked = exchangeChecked(others, update, [exchange])
   const closed = checked.closed.filter(c => c.id !== talkedAboutId)
-  const applied = applyUpdate(open, { ...checked, closed }, now, exchange.turn, promptAt, below, isAsking)
+  const applied = applyUpdate(others, { ...checked, closed }, now, exchange.turn, promptAt, below, isAsking)
 
-  return withOfferRows(applied, read.ledger)
+  return withOfferRows(applied, read)
 }
 
 /**
@@ -98,10 +99,10 @@ export function applyCatchUp(
   isAsking: IsAsking = hasUnansweredPoint,
 ): Ledger {
   const older = withOfferCaughtUp(ledger, read)
-  const open = withoutOpenOffer(older)
-  const checked = exchangeChecked(open, update, read)
+  const others = withoutOfferRows(older)
+  const checked = exchangeChecked(others, update, read)
 
-  return withOfferRows(applyUpdate(open, checked, now, ledger.turn, promptAt, below, isAsking), older)
+  return withOfferRows(applyUpdate(others, checked, now, ledger.turn, promptAt, below, isAsking), older)
 }
 
 /**
@@ -124,7 +125,7 @@ export function withoutNewAsks(u: Update): Update {
  * another open item, as `isAnswerForOther` says, closes nothing. A question back is not an
  * answer, so it closes no question. Nor does an answer close a question while a point of it has none, as `isAsking` says. A close of work done that copies an earlier
  * close's outcome closes nothing, as `repeatsEarlierOutcome` says. A NEW or TODO line whose ask names no subject,
- * as `namesWork` says, adds nothing. Nor does one that repeats an open ask of a session under this one, one of
+ * as `namesSubject` says, adds nothing. Nor does one that repeats an open ask of a session under this one, one of
  * `below`, as `repeatedBelow` says, or a task with no choices or steps that only sends the person to one, as
  * `pointedAtBelow` says: that session asks the person itself.
  */
@@ -203,7 +204,7 @@ export function applyUpdate(
       addedIds.push(restated.id)
       continue
     }
-    if (!namesWork(ledger, written.added[place]?.ask ?? a.ask)) {
+    if (!namesSubject(written.added[place]?.ask ?? a.ask)) {
       addedIds.push(null)
       continue
     }
@@ -227,7 +228,7 @@ export function applyUpdate(
       ledger.findings.some(f => restates(f.title, work)) ||
       repeatsClosed(ledger.closed, { ...todo, helps: [] }, promptAt) ||
       repeatedBelow(below, work) !== undefined
-    if (isKnown || !namesWork(ledger, writtenWork)) continue
+    if (isKnown || !namesSubject(writtenWork)) continue
     items.push({ ...todo, helps: [], id: `i${nextId}`, turn, at: now, from: 'update' })
     nextId += 1
     added += 1
