@@ -168,3 +168,31 @@ test("a subagent's set_milestones call sets no goal and says who may, and the ma
   await clock.settle()
   expect(await set('Notes 3.0 in the store', {})).toContain('- m1: Drawn (queued)')
 })
+
+test('a turn that ends with a command it started still running says so, and one whose command ended or was stopped does not', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  const workLeftIn = () => {
+    const saved = [...w.stored].find(([k]) => k.startsWith('s:'))
+    return saved && JSON.parse(saved[1]).presence.workLeftIn
+  }
+  const turn = async (text: string, during: () => Promise<unknown>) => {
+    await $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
+    await $.turn.start({ text, turnId: text })
+    w.otherToolAnswer = { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'b1' }, text: '' }
+    await $.tool.call({ tool: 'Bash', command: 'npm test', description: 'Run the tests', run_in_background: true })
+    await during()
+    await $.turn.complete({ answer: 'Tests started.', reason: 'answer', turnId: text } as never)
+    await clock.settle()
+  }
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await turn('run the tests', async () => undefined)
+  expect(workLeftIn()).toBe(1)
+  await turn('run them again', () =>
+    $.prompt.submit({ text: notice('b1', 'completed'), wait: false, origin: { kind: 'task-notification' } }),
+  )
+  expect(workLeftIn()).toBeNull()
+  await turn('and again', () => $.tool.call({ tool: 'TaskStop', task_id: 'b1' }))
+  expect(workLeftIn()).toBeNull()
+})

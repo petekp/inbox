@@ -19,6 +19,7 @@ import {
   startContext,
   startTurn,
   turnEnded,
+  withWorkLeft,
   turnStarted,
   withTypedTime,
 } from '../../core/runtime/session-turns'
@@ -369,7 +370,9 @@ export function applyTurnEvent(
       const isRunning = stepped.presence.isTurnRunning
       const isLateForCutOff = stepped.turn.cutOff !== undefined
       if (isRunning || isLateForCutOff) {
-        const ended = endTurn(host, turnEnded(stepped, now, now), reply, isOpen, now, { tab })
+        const ended = endTurn(host, withWorkLeft(turnEnded(stepped, now, now), !e.fullyIdle), reply, isOpen, now, {
+          tab,
+        })
         const { ledgerState } = ended.presence
         const presence = isRunning
           ? ended.presence

@@ -15,10 +15,11 @@ import { withStatusOfWork } from '../view/status-milestone-mark'
  * Whether the ledger call and the Status call read every turn that ended with a reply, and no turn runs. A turn that was
  * cancelled or failed has no reply to read.
  */
-function isEveryTurnRead({ presence, pending, overviewTurn }: Session): boolean {
+function isEveryTurnRead({ presence, pending, overviewTurn, turn }: Session): boolean {
   const { isTurnRunning, turnsStarted, turnsApplied, lastTurnEnd } = presence
   const isStatusCurrent = pending.length === 0 && overviewTurn >= turnsApplied
-  const endedWithNoReply = lastTurnEnd?.turn === turnsStarted && lastTurnEnd.how !== 'finished'
+  const isCutOff = turn.cutOff?.turnsStarted === turnsStarted
+  const endedWithNoReply = isCutOff || (lastTurnEnd?.turn === turnsStarted && lastTurnEnd.how !== 'finished')
 
   return !isTurnRunning && isStatusCurrent && (turnsApplied >= turnsStarted || endedWithNoReply)
 }
@@ -51,18 +52,18 @@ function isRepliedTo(s: Session, id: string): boolean {
 }
 
 /** Whether something else has to happen before the milestone can start, or an ask the person has open comes first. */
-function isHeldUp({ ledger, overviewFailure }: Session, { item, isFromLastReply }: MilestoneOffer): boolean {
+function isHeldUp({ ledger, overviewFailure, presence }: Session, { item, isFromLastReply }: MilestoneOffer): boolean {
   const { overview: o, items } = ledger
   if (o === null || item.startsMilestone === undefined) return true
   const milestone = item.startsMilestone
   const comesFirst = (i: Item) =>
     i.turn >= item.turn || reachesMilestone(o, o.askSubjects[i.id] ?? [], milestone) || restates(i.ask, item.ask)
   const isAskOpen = items.some(i => i.startsMilestone === undefined && comesFirst(i))
-  const isChildRunning = o.children.some(c => c.endedAt === null)
+  const isWorkRunning = o.children.some(c => c.endedAt === null) || presence.workLeftIn === presence.turnsStarted
   // With no Status after a later reply, nothing says that the milestone did not start in it.
   const mayHaveStarted = overviewFailure !== null && !isFromLastReply
 
-  return isAskOpen || isChildRunning || mayHaveStarted
+  return isAskOpen || isWorkRunning || mayHaveStarted
 }
 
 /** Whether the row stays on screen through a turn: the person asked about it in that turn, or types a reply on it. */

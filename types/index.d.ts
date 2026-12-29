@@ -1107,6 +1107,8 @@ export type Session = {
     activeTurn?: ActiveTurn | null
     /** How the last turn ended. Absent in a session an earlier build saved. */
     lastTurnEnd?: TurnEnd | null
+    /** The turn that left the work still running at the last turn's end, such as a command. */
+    workLeftIn?: number | null
     /** The person's last message or press here. Absent in a session an earlier build saved. */
     lastHere?: LastHere | null
     /** The person's last absence of `AWAY_MS` or longer, once they came back. */

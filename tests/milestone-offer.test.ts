@@ -4,6 +4,7 @@ import { test } from './test-with-timeout'
 import { carryText } from '../core/domain/inbox-text'
 import { ledgerTold } from '../core/domain/closed-answers'
 import { setTypedGoal } from '../core/domain/status-goal-ops'
+import { cutOffTurn } from '../core/runtime/session-turns'
 import { upgradeSession } from '../core/view/session-files'
 import { delegate } from '../evals/replays/builders'
 import type { Session, SessionStatus } from '../types'
@@ -49,7 +50,10 @@ test('the row hides while a turn runs and comes back once in its place, without 
 test('a turn the person cancelled brings the row back as it was', async () => {
   const w = await offered()
   await w.turn({ prompt: 'wait', how: 'cancelled' })
+  expect(w.rows()).toEqual([ROW])
 
+  await w.start('wait again')
+  await w.set(s => cutOffTurn(s, 2_000_000))
   expect(w.rows()).toEqual([ROW])
 })
 
@@ -183,6 +187,19 @@ test('the row waits for a session that still runs, and for another question of t
   await asking.call('record', { kind: 'question', ask: 'Keep the old CSV columns?', options: ['Keep', 'Drop'] })
   await asking.end(FINISHED)
   expect(asking.rows()).toEqual(['i1 Keep the old CSV columns? [Keep / Drop]'])
+})
+
+test('a command the turn left running holds the row back until the next turn ends or the session starts again', async () => {
+  const w = await offerWorld()
+  await w.turn({ ...FINISHED, isWorkLeft: true })
+  expect(w.rows()).toEqual([])
+  await w.turn({ reply: 'The dev server is still up.', isWorkLeft: true })
+  expect(w.rows()).toEqual([START_ALONE])
+
+  const quit = await offerWorld()
+  await quit.turn({ ...FINISHED, isWorkLeft: true })
+  await quit.set(s => cutOffTurn(upgradeSession(JSON.parse(JSON.stringify(s))), 2_000_000))
+  expect(quit.rows()).toEqual([ROW])
 })
 
 test('a Status call that failed after a later reply hides an older offer, and shows one that same reply made', async () => {

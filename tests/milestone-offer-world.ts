@@ -4,7 +4,7 @@ import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import { runUpdates } from '../core/runtime/session-host'
 import { pruned, recorded } from '../core/runtime/session-presses'
-import { endTurn, notePrompt, turnEnded, turnStarted } from '../core/runtime/session-turns'
+import { endTurn, notePrompt, turnEnded, turnStarted, withWorkLeft } from '../core/runtime/session-turns'
 import { emptySession } from '../core/view/session-files'
 import { NO_HOLDS } from '../core/view/timing'
 import type { Item, Session, TurnEnd } from '../types'
@@ -23,6 +23,7 @@ type Turn = Answers & {
   prompt?: string
   reply?: string
   how?: TurnEnd['how']
+  isWorkLeft?: boolean
   during?: (s: Session) => Session
 }
 
@@ -62,9 +63,9 @@ export async function offerWorld({ plan = PLAN, isDelegate = false }: { plan?: o
     host.update(async s => recorded(CLAUDE_CODE, s, tool, args, await host.now(), TOOL_FIELDS, null).state)
   const start = (prompt: string) =>
     host.update(async s => turnStarted(notePrompt(CLAUDE_CODE, s, prompt, false, null).state, await host.now()))
-  const end = async ({ reply = 'Done.', how = 'finished', ...given }: Turn = {}) => {
+  const end = async ({ reply = 'Done.', how = 'finished', isWorkLeft = false, ...given }: Turn = {}) => {
     answers = given
-    await host.update(async s => turnEnded(s, await host.now(), undefined, how))
+    await host.update(async s => withWorkLeft(turnEnded(s, await host.now(), undefined, how), isWorkLeft))
     if (how !== 'finished') return
     await host.update(async s => endTurn(CLAUDE_CODE, s, reply, false, await host.now()))
     await runUpdates(host)

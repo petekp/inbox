@@ -76,6 +76,7 @@ export function cleared<S extends Session>(s: S): S {
       isUpdating: false,
       activeTurn: null,
       lastTurnEnd: null,
+      workLeftIn: null,
       lastHere: null,
       back: null,
       typedTime: null,
@@ -160,6 +161,17 @@ export function turnEnded<S extends Session>(s: S, at: number | null, clock?: nu
 }
 
 /**
+ * Notes whether work the agent started still runs as its turn ends, such as a test run in the background. The turn that
+ * first left some keeps the mark, so work that runs on, such as a dev server, counts for that turn alone.
+ */
+export function withWorkLeft<S extends Session>(s: S, isLeft: boolean): S {
+  const before = s.presence.workLeftIn ?? null
+  const workLeftIn = isLeft ? (before ?? s.presence.turnsStarted) : null
+
+  return workLeftIn === before ? s : { ...s, presence: { ...s.presence, workLeftIn } }
+}
+
+/**
  * Notes that the person sent `text`, a message they typed, at `at`. A host never calls it for one a press sent. One that
  * another agent typed into the session through Herdr is not the person's, so it changes nothing. A choice the agent made
  * since the person was last here stays unseen, since an open Status does not show that they read it. The rows that settled
@@ -186,9 +198,11 @@ export const withoutTypedTime = <S extends Session>(s: S, refused: TypedTime, be
  * A reload or a quit can cut off a turn's end, so at load no turn runs. A turn the agent still runs sets it again at
  * its next start. The turn keeps its words and activity, marked cut off, for a run that starts again with no prompt.
  * `isRunnerGone` says the host knows that the turn's process ended before the turn did, so the Status says the agent
- * stopped. A host that cannot tell that from a cancel leaves it out.
+ * stopped. A host that cannot tell that from a cancel leaves it out. The end of what the last turn left running may never
+ * be told either, so nothing counts as left running.
  */
-export function cutOffTurn<S extends Session>(s: S, now: number, isRunnerGone = false): S {
+export function cutOffTurn<S extends Session>(saved: S, now: number, isRunnerGone = false): S {
+  const s = withWorkLeft(saved, false)
   const { isTurnRunning, turnsStarted } = s.presence
   if (!isTurnRunning) return s
   const ended = turnEnded(s, null, now)

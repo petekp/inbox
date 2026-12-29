@@ -12,6 +12,7 @@ import {
   turnStarted,
   placed,
   cutOffTurn,
+  withWorkLeft,
 } from '../../core/runtime/session-turns'
 import { needsUpdate, statusChanged } from '../../core/runtime/session-status'
 import { delegatesSettled } from '../../core/domain/children'
@@ -347,6 +348,7 @@ export function turnHandlers(
     const { id, isCurrent } = sessionOwner(ctx, memory)
     if (paused === id) {
       paused = null
+      await change(id, s => withWorkLeft(s, false)).catch(() => undefined)
       return
     }
     if (running === id) running = null
@@ -387,9 +389,13 @@ export function turnHandlers(
         takenOut = taken.editorText
         editor?.ui.setEditorText(takenOut)
       }
-      const queuesEmptyReply = isDialogDismissed
       const how = last?.stopReason === 'aborted' ? 'cancelled' : stop === null ? 'finished' : 'failed'
-      const ended = endedTurn(id, taken.state, reply, endedAt, { hostTasks, queuesEmptyReply, how })
+      const ended = endedTurn(id, taken.state, reply, endedAt, {
+        hostTasks,
+        queuesEmptyReply: isDialogDismissed,
+        how,
+        isWorkLeft: event.awaitingAsyncWork,
+      })
       addsPr = addsTabPr(s, ended)
 
       return { ...ended, stop }
