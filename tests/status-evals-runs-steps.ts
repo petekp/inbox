@@ -56,6 +56,28 @@ export const STEP_RUNS = {
       'STEP: Download works | agent | Add the download button | The button comes after the file',
     ].join('\n'),
   ],
+  'agent-milestones-kept': [
+    [
+      'DONE: s1 | notes and attachments come out',
+      'DONE: m1 | notes and attachments come out',
+      'NEW: working | Old notes import | opens old notes, folders left',
+      'SERVES: Old notes import | m2',
+      'SET: m2 | working | opens old notes, folders left',
+      'HEAD: Notes 3.0 | Bringing old notes in',
+      'STEP: m2 | agent | Match the old folders | Folders are left, then search starts',
+    ].join('\n'),
+    'NEW: done | Settings typo | fixed\nSERVES: Settings typo | -',
+  ],
+  'agent-milestones-left': [
+    'NONE',
+    [
+      'DONE: s4 | sends mail and shows errors',
+      'NEW: working | Website domain | started',
+      'GOAL: Company website live | done Pages finished: every page is in; working Site live: domain started',
+      'SERVES: s4 | Pages finished',
+      'SERVES: Website domain | Site live',
+    ].join('\n'),
+  ],
   'built-not-in': [
     'DONE: s1 | draws every month | arrives with 3.6\nDONE: s2 | starts on your currency',
     'DONE: s1 | on the phone\nDONE: s3 | on your phone',

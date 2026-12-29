@@ -35,6 +35,9 @@ export const MAX_OPTIONS = 8
 /** The fields of an `order_prs` call the user reads on the PRs tab. */
 export const ORDER_LIMITS = { label: 40, why: 300 } as const satisfies Limits
 
+/** The fields of a `set_milestones` call the user reads on the Status tab. */
+export const MILESTONES_LIMITS = { goal: 120, name: 60 } as const satisfies Limits
+
 type RecordField = keyof typeof RECORD_LIMITS
 
 /** The fields a `record` call of its kind keeps. `why` is kept only with a `rec`. */

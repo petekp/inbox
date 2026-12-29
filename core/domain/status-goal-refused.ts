@@ -11,6 +11,8 @@ export function refusedLine(o: SessionStatus, now: number): string | null {
   const line = r.line.toUpperCase()
   const texts: Record<GoalRefusal['why'], () => string | null> = {
     typed: () => 'the person typed this goal, so it is theirs until it is met.',
+    'agent-set': () =>
+      'the agent set this goal and its milestones, so they stay until it is met or the agent changes them.',
     met: () => 'the goal is met. It stays until GOAL sets the next one.',
     'work-open': () => {
       const open = holdingSubjects(o, now)

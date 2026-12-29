@@ -1,4 +1,5 @@
 import type { Replay } from './status-replay'
+import { agentMilestonesKept, agentMilestonesLeft } from './replays/agent-milestones'
 import { askHoldsTwo } from './replays/ask-holds-two'
 import { catchUpFromEmpty } from './replays/catch-up-from-empty'
 import { catchUpLostRecord } from './replays/catch-up-lost-record'
@@ -71,6 +72,8 @@ export const REPLAYS: Replay[] = [
   catchUpFromEmpty,
   catchUpLostRecord,
   removedGoal,
+  agentMilestonesKept,
+  agentMilestonesLeft,
   goalOnBusyPage,
   goalNamesRelease,
   midTurnActivity,

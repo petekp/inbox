@@ -10,6 +10,22 @@ import { REPLAYS } from './status-replays'
 
 /** End-to-end deterministic simulations of Status breaker, and ledger timeout/outage order. */
 export async function runIntegritySimulations(fail: (msg: string) => void): Promise<void> {
+  // Runs one after another at $0.10 each: no run starts once $0.30 is reported.
+  {
+    const costBudget = new CallBudget(100, 0.3)
+    const base = { agent: 'claude', name: 'cost', model: null, requested: 'opus', failed: [], attempts: 1, earlier: [] }
+    let started = 0
+    const costJobs: Job<Run>[] = Array.from({ length: 6 }, (_, run) => ({
+      agent: 'claude',
+      go: async () => ({ ...base, run, error: null, durationMs: 0, costUsd: started++ >= 0 ? 0.1 : null }),
+      unrun: error => ({ ...base, run, error, durationMs: 0 }),
+    }))
+    const { results } = await runJobs(costJobs, () => {}, 0, { budget: costBudget, parallel: 1 })
+    const refused = results.filter(r => r.error?.includes('cost budget reached')).length
+    if (started !== 3 || refused !== 3)
+      fail(`the cost stop started ${started} runs and refused ${refused}, expected 3 and 3`)
+  }
+
   // (a) 40 Status-shaped replays hitting quota through runJobs: breaker opens after 3 hits and skips remaining replays.
   {
     const statusBreaker = new HostCircuitBreaker(3)

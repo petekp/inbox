@@ -104,7 +104,7 @@ export function startWorld() {
     agentKind: 'main',
     hasUI: true,
     branch: [],
-    activeTools: ['read', 'bash', 'record', 'close', 'order_prs'],
+    activeTools: ['read', 'bash', 'record', 'close', 'order_prs', 'set_milestones'],
     sendAnswer: null,
     editorText: '',
   }

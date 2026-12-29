@@ -313,3 +313,25 @@ test('a clear answer about the hooks is saved to the chat its Herdr terminal run
   })
   assert.equal(await saved(), undefined)
 })
+
+test("a subagent's set_milestones call sets no goal and says who may, and the main agent's does, in a forked chat too", async () => {
+  const { dir, call } = await setup(0)
+  const goalSet = async (goal: string, turn: Record<string, string>) => {
+    const milestones = [{ name: 'Drawn' }, { name: 'Built' }]
+    const meta = { 'x-codex-turn-metadata': { session_id: 's1', ...turn } }
+    const r = await call('set_milestones', { goal, milestones, user_asked: true }, meta)
+    const saved = (await readState(dir, 's1')).ledger.overview?.goal?.text
+    return { answer: r.result.content[0]?.text ?? '', saved }
+  }
+
+  const main = await goalSet('Notes 3.0 in the store', { thread_id: 's1' })
+  const subagents: Record<string, string>[] = [{ thread_id: 'sub1', parent_thread_id: 's1' }, { thread_id: 'sub1' }]
+  assert.match(main.answer, /^Set\./)
+  for (const turn of subagents) {
+    const sub = await goalSet('Sync rewritten', turn)
+    assert.match(sub.answer, /only the main agent sets/)
+    assert.equal(sub.saved, 'Notes 3.0 in the store')
+  }
+  const fork = await goalSet('Sync rewritten', { thread_id: 'fork1', forked_from_thread_id: 's1' })
+  assert.equal(fork.saved, 'Sync rewritten')
+})

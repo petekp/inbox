@@ -22,7 +22,7 @@ The Antigravity host runs agy's hooks, an MCP server and update processes as sep
 | `antigravity/src/transcript-file.ts` | Antigravity host. `readTranscriptSteps`: reads and parses the end of a transcript file, at most a given size, logging failures and unreadable lines. |
 | `antigravity/src/deliver.ts` | Antigravity host. `agyDelivery`: holds each press message until agy is free and types it with `hc send`, and refuses it once agy opens another conversation. |
 | `antigravity/src/unread.ts` | Antigravity host. `refusedUnread` refuses messages agy will not read, as a refused send does. |
-| `antigravity/src/server.ts` | Antigravity host. `makeServer`: the MCP server's `record`, `close`, `order_prs` and `open_inbox`, and when a newer build may take over from it. |
+| `antigravity/src/server.ts` | Antigravity host. `makeServer`: the MCP server's `record`, `close`, `order_prs`, `set_milestones` and `open_inbox`, and when a newer build may take over from it. |
 | `antigravity/src/server-follow.ts` | Antigravity host. `serverFollowers`: what the server follows, which are the terminal's status, the hooks' saves, presses and the clock. |
 | `antigravity/src/open-work.ts` | Antigravity host. `openWork`: counts the calls, timers and presses the server began and has not finished, so a newer build waits for them. |
 | `antigravity/src/server-host.ts` | Antigravity host. `agySessions`: each session's `SessionHost`, its delivery, and the server's reactions to presses and saves. |

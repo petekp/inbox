@@ -260,7 +260,7 @@ test('an unanswered question expires on the same prompt in the replay and the pr
     host.now = () => minutes(at)
     await host.update(s => {
       const next = call.person === null ? startTurn(s) : notePrompt(host.names, s, call.person, false, null).state
-      return endTurn(host.names, next, call.reply, false)
+      return endTurn(host.names, next, call.reply, false, 1)
     })
     await runUpdates(host)
     expect(results[at]?.session.ledger).toEqual((await host.read()).ledger)

@@ -39,7 +39,7 @@ The host's state type extends `Session` from `types/index.d.ts`. It adds its own
 | A prompt reaches the agent | `core/runtime/session-turns.ts:notePrompt` records it, matches a press's message, and returns the notes to add beside the prompt. |
 | The person sends a message they typed | `core/runtime/session-turns.ts:messageTyped` saves its time, and the rows that settled before it fold. A host never calls it for a message a press sent. |
 | The agent uses a tool | `core/domain/catch-up-text.ts:toolActivity` and `core/runtime/session-turns.ts:noteActivity` add a line of turn activity. |
-| The agent calls `record`, `close` or `order_prs` | `core/runtime/session-presses.ts:recorded`, with the answer from `core/runtime/tools.ts`: the text the agent reads and the person's line for hosts that can show it. |
+| The agent calls `record`, `close`, `order_prs` or `set_milestones` | `core/runtime/session-presses.ts:recorded`, with the answer from `core/runtime/tools.ts`: the text the agent reads and the person's line for hosts that can show it. |
 | A turn ends | `core/runtime/session-turns.ts:endTurn` queues the exchange. Then `core/runtime/session-host.ts:runUpdates` runs the inbox model on it, or catches up when `needsCatchUp` says the ledger may have missed a turn, and `core/runtime/host-press.ts:wakeAfterSettle` sends the answers and Fixes held for Undo and tells the agent about rows closed with Done. |
 | The person presses a button | `core/runtime/host-press.ts:press` applies it, saves a sent record before delivery, delivers, and runs local effects. |
 | The PRs tab opens | `core/runtime/host-prs.ts:fetchPrs` fetches through gh or glab. |
@@ -47,7 +47,7 @@ The host's state type extends `Session` from `types/index.d.ts`. It adds its own
 
 ## The Host names
 
-`Host` in `core/domain/model-text.ts` names the agent, the surface the person sees, the band if there is one, where findings show, and the tools the agent calls, `recordTool` and `closeTool`. Its `intro` is the first paragraph of `guidanceText`. omp's is `omp/src/texts.ts:OMP`, and its tools are `record`, `close` and `order_prs`. The Claude Code mod's are `mcp__inbox__record`, `mcp__inbox__close` and `mcp__inbox__order_prs`, since an MCP server's name prefixes its tools. Its `askRules` holds sentences the guidance adds after its held-act line, for an ask rule the agent's own system prompt leaves out, such as not asking about a commit nobody asked for. Set it to null when the agent passes `uncommitted-change-not-asked`, `unknown-fact-gets-real-options`, `earlier-answer-covered` and `merge-asked-before-taken` without it.
+`Host` in `core/domain/model-text.ts` names the agent, the surface the person sees, the band if there is one, where findings show, and the tools the agent calls, `recordTool` and `closeTool`. Its `intro` is the first paragraph of `guidanceText`. omp's is `omp/src/texts.ts:OMP`, and its tools are `record`, `close`, `order_prs` and `set_milestones`. The Claude Code mod's are the same names after `mcp__inbox__`, as `mcp__inbox__record`, since an MCP server's name prefixes its tools. Its `askRules` holds sentences the guidance adds after its held-act line, for an ask rule the agent's own system prompt leaves out, such as not asking about a commit nobody asked for. Set it to null when the agent passes `uncommitted-change-not-asked`, `unknown-fact-gets-real-options`, `earlier-answer-covered` and `merge-asked-before-taken` without it.
 
 ## Files to add
 

@@ -13,7 +13,7 @@ import { agyVersion } from './agy-agent'
 import { agyCli } from './agy-cli'
 import { preflightLine, startAgyRoute } from './agy-model'
 import { claudeCallRecord, requestShapes, shapeLine } from './request-shape'
-import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls } from './eval-budget'
+import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls, parseMaxCost } from './eval-budget'
 import { bundleSha256, changedCliSnapshots, snapshotClis } from './eval-cli-check'
 import { provenance, resultsPath, sha256, writeResults } from './eval-receipts'
 import { HOSTS } from './model-agents'
@@ -90,6 +90,7 @@ const maxCalls =
   values['max-calls'] !== undefined
     ? parseMaxCalls(values['max-calls'])
     : agents.length * TOTAL_CALLS_MAX + 1 + (values.judge ? judgeCallsMax(PLANNED_JUDGE_CALLS) : 0)
+const maxCostUsd = parseMaxCost(values['max-cost'])
 if (values['dry-run']) {
   const notes = [
     ...(PLANNED_LEDGER_CALLS > 0
@@ -106,6 +107,7 @@ if (values['dry-run']) {
       cases: replays.length,
       plannedCalls: agents.length * PLANNED_TOTAL_CALLS + PLANNED_JUDGE_CALLS,
       maxCalls,
+      maxCostUsd,
       notes: notes.length > 0 ? notes : undefined,
     }),
   )
@@ -156,7 +158,7 @@ if (values.preflight || preflightFailure) {
   process.exit(preflightFailure ? (agy?.isIsolation || shapeFailure ? 3 : 2) : 0)
 }
 
-const budget = new CallBudget(maxCalls)
+const budget = new CallBudget(maxCalls, maxCostUsd)
 const breaker = new HostCircuitBreaker()
 
 const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex')

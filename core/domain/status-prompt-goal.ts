@@ -2,6 +2,7 @@ import type { StatusCallInput } from './status-prompt'
 import type { SessionStatus } from '../../types'
 import { NL } from './ledger-prompt'
 import { goalLeftFor } from './status-goal-gate'
+import { agentPlanLine, hasAgentPlan } from './status-agent-plan'
 import { refusedLine } from './status-goal-refused'
 import { isOpen, MILESTONE_SUBJECTS, MILESTONES_MAX, MILESTONES_MIN } from './status-limits'
 import { isNextGoalAsked } from './status-next-goal'
@@ -97,11 +98,12 @@ export function goalRules(
 /**
  * The open milestones the call is asked to split, each with how many subjects serve it, open or done: more than
  * `MILESTONE_SUBJECTS`, at least two of them open, so a split moves more than one piece of work, while the goal has room
- * for another milestone. None while a typed goal waits for its milestones, which still belong to the goal before it.
+ * for another milestone. None while a typed goal waits for its milestones, which still belong to the goal before it, or
+ * while the agent's own milestones stand.
  */
 export function tooBigMilestones(o: SessionStatus | null): Map<string, number> {
   const g = o?.goal
-  if (!o || !g || g.isAwaitingMilestones) return new Map()
+  if (!o || !g || g.isAwaitingMilestones || hasAgentPlan(o)) return new Map()
   const kept = o.milestones.filter(m => m.status !== 'dropped')
   const serving = (id: string) => o.subjects.filter(s => s.status !== 'dropped' && o.serves[s.id] === id)
   if (kept.length >= MILESTONES_MAX) return new Map()
@@ -133,7 +135,7 @@ export function goalBlocks(o: SessionStatus | null, now: number): string[] {
   if (o === null) return ask
   const g = o.goal
   const left = goalLeftFor(o, now)
-  const refused = refusedLine(o, now)
+  const lines = [refusedLine(o, now), agentPlanLine(o)].filter(line => line !== null)
   const marks = g
     ? [
         ...(g.source === 'typed' ? ['typed'] : []),
@@ -161,7 +163,7 @@ export function goalBlocks(o: SessionStatus | null, now: number): string[] {
   const block = (tag: string, body: string) => `<${tag}>${NL}${body}${NL}</${tag}>`
 
   return [
-    ...(g ? [block('goal', `${g.text}${state}${refused === null ? '' : `${NL}${refused}`}`)] : []),
+    ...(g ? [block('goal', [`${g.text}${state}`, ...lines].join(NL))] : []),
     ...(g && milestones.length > 0 ? [block('milestones', milestones.join(NL))] : []),
     ...(o.removedGoals.length > 0 ? [block('removed', o.removedGoals.join(NL))] : []),
     ...ask,

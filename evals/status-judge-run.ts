@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 import { claude } from './claude-model'
-import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls } from './eval-budget'
+import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls, parseMaxCost } from './eval-budget'
 import { bundleSha256, snapshotClis } from './eval-cli-check'
 import { provenance, resultsPath, sha256, writeResults } from './eval-receipts'
 import { runJobs, runCount } from './harness'
@@ -136,8 +136,10 @@ async function openReceipt(
   extra: object = {},
 ): Promise<OwnReceipt | null> {
   const maxCalls = options['max-calls'] === undefined ? judgeCallsMax(pages) : parseMaxCalls(options['max-calls'])
+  const maxCostUsd = parseMaxCost(options['max-cost'])
   if (options['dry-run']) {
-    console.log(formatDryRun({ suite: 'status-judge', agents: ['judge'], cases: pages, plannedCalls: pages, maxCalls }))
+    const plan = { suite: 'status-judge', agents: ['judge'], cases: pages, plannedCalls: pages, maxCalls, maxCostUsd }
+    console.log(formatDryRun(plan))
     return null
   }
   const cliHashes = snapshotClis({ claude: 'claude' })
@@ -150,7 +152,7 @@ async function openReceipt(
     ...extra,
   }
 
-  return { path: resultsPath(options.out, about), about, budget: new CallBudget(maxCalls) }
+  return { path: resultsPath(options.out, about), about, budget: new CallBudget(maxCalls, maxCostUsd) }
 }
 
 /** What stops a saved run from being read against today's replays: one that is gone, or whose steps changed. */

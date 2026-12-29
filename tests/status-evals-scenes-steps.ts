@@ -1,5 +1,5 @@
 import { minutes } from '../evals/status-replay'
-import { s1Of, withGoal } from './status-evals-scene-base'
+import { s1Of, withGoal, withGoalBefore } from './status-evals-scene-base'
 import type { Scene } from './status-evals-scene-base'
 
 const STEP = {
@@ -31,7 +31,19 @@ function withFinishedEngine(s: Scene, stillNeeds: string) {
   Object.assign(s1Of(s), { status: 'done', closedAt: minutes(10), stillNeeds })
 }
 
+function withAgentGoalBefore(s: Scene, name: string) {
+  withGoalBefore(s)
+  const [first, ...rest] = s.after.milestones
+  if (first === undefined || s.before.goal === null) throw new Error('the scene has no goal with milestones')
+  s.before.goal = { ...s.before.goal, source: 'agent', agentSetAt: minutes(0) }
+  s.after.milestones = [{ ...first, name }, ...rest]
+}
+
 export const STEP_SCENES = {
+  'agent-milestones-kept': {
+    good: (s: Scene) => withAgentGoalBefore(s, 'Edits survive offline'),
+    bad: (s: Scene) => withAgentGoalBefore(s, 'Offline edits'),
+  },
   'step-lines-true': { good: withStep, bad: (s: Scene) => withStep(s, { who: ['person'] }) },
   'decided-true': {
     good: (s: Scene) => withChoice(s, 'Most people use one device'),

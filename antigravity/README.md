@@ -59,8 +59,8 @@ later from your `PATH`. With none, hooks and inbox tools stop, and
 `herdr.log` in the plugin's data folder says why.
 
 The install changes no Antigravity setting. The plugin answers permission
-prompts for its own agent tools (`record`, `close`, `order_prs` and
-`open_inbox`) so they run without asking you. Other tools ask as before.
+prompts for its own agent tools (`record`, `close`, `order_prs`,
+`set_milestones` and `open_inbox`) so they run without asking you. Other tools ask as before.
 
 ## Open the inbox
 

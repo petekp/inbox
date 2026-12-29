@@ -28,11 +28,12 @@ export function probeTools(host: Host, tools: CaseTools | null | undefined) {
   })
   const fields: ToolFields = V0_3_TOOL_FIELDS
 
-  const offered = agentTools(host).map(t => ({
-    ...t,
-    ...(t.name === 'record' && { description: v0_3RecordDescription(host) }),
-    inputSchema: only(t.inputSchema, fields[t.name]),
-  }))
+  const offered = agentTools(host).flatMap(t => {
+    const names = fields[t.name]
+    if (names === undefined) return []
+    const description = t.name === 'record' ? v0_3RecordDescription(host) : t.description
+    return [{ ...t, description, inputSchema: only(t.inputSchema, names) }]
+  })
 
   return { tools: offered, fields }
 }

@@ -126,7 +126,7 @@ export function turnHandlers(
     const written = await change(id, s => {
       const before =
         finishedReply === null ? s : begun(endedTurn(id, s, finishedReply, at, { hostTasks, how: 'finished' }), at)
-      const r = notePrompt(OMP, before, text, openPanels.has(id), delegate, isTyped)
+      const r = notePrompt(OMP, before, text, openPanels.has(id), delegate, isTyped, at)
       notes = r.notes
       arrival = r.sentBy?.deliveryId
       if (r.sentBy === null) typedIds.delete(id)
