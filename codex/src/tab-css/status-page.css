@@ -254,20 +254,26 @@ html[data-goal-measure] .status-page .status-head.goal {
 .status-page .list.steps.leaving {
   margin-top: 0;
 }
-/* Who has the step, at the end of its name's line. An owner that goes fades over the space the name takes back. */
-.status-page .row.step {
+/* Whom the step waits on, at the end of its name's line, or under the name where the name's basis, `leastNameRoom` in
+   core/view/steps-owner.ts, does not fit beside it. An owner that goes fades over the space the name takes back. */
+.status-page .step-head {
   position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--item-gap);
+}
+.status-page .step-head > .clamp {
+  flex: 1 1 0;
+  min-width: 0;
 }
 .status-page .step-owner {
-  align-self: start;
-  margin-left: var(--item-gap);
-  white-space: nowrap;
+  max-width: 100%;
   transition: opacity var(--leave-fade);
 }
 .status-page .step-owner.gone {
   position: absolute;
-  top: var(--status-row-pad);
-  right: var(--edge);
+  top: 0;
+  right: 0;
   opacity: 0;
 }
 /* A connector fades with the rows it ties together. One drawn beside rows that rest fades in for `--enter-fade` as it is

@@ -183,10 +183,14 @@ describe('what holds up a step no agent works on', () => {
 
   test('a step whose PR waits for a review is the reviewer’s, and offers Ask again after View PR once a day has passed', () => {
     const s = asked()
-    expect(reviewStep(s)).toEqual({ owner: 'Reviewer', state: 'No review for 1 day', keys: ['View PR', 'Ask again'] })
+    expect(reviewStep(s)).toEqual({
+      owner: 'Waits on reviewer',
+      state: 'No review for 1 day',
+      keys: ['View PR', 'Ask again'],
+    })
     expect(reviewStep(noteShown(s, NOW, NOW + LOOK_MIN_MS + 1))).toEqual(reviewStep(s))
     expect(reviewStep(asked({ reviewRequestedAt: NOW - 1 }))).toEqual({
-      owner: 'Reviewer',
+      owner: 'Waits on reviewer',
       state: 'Waiting for a reviewer',
       keys: ['View PR'],
     })
@@ -199,11 +203,11 @@ describe('what holds up a step no agent works on', () => {
     const step = { who: ['Printer'], work: 'Merge the fix', next: 'The printer signs', at: NOW }
     const milestones = o?.milestones.map(m => (m.id === 'm2' ? { ...m, step } : m)) ?? []
     const named = { ...s, ledger: { ...s.ledger, overview: o && { ...o, milestones } } }
-    expect(reviewStep(named).owner).toBe('Printer')
-    expect(reviewStep(askedAbout(s, 'm2')).owner).toBe('You')
+    expect(reviewStep(named).owner).toBe('Waits on Printer')
+    expect(reviewStep(askedAbout(s, 'm2')).owner).toBe('Needs you')
     const working = asked({}, 'working')
     const presence = { ...working.presence, isTurnRunning: true, turnsStarted: 3 }
-    expect(reviewStep({ ...working, presence }).owner).toBe('Agent')
+    expect(reviewStep({ ...working, presence }).owner).toBeNull()
   })
 
   test('a step that waits on someone else with no PR names the step', () => {
@@ -318,9 +322,9 @@ describe('what the summary leaves to the page', () => {
     return isTurnRunning ? { ...s, presence: { ...s.presence, isTurnRunning, turnsStarted: 3 } } : s
   }
 
-  test('it counts no steps and does not name the one that shows "Agent" beside it', () => {
+  test('it counts no steps and does not name the one the agent is on', () => {
     const page = sessionView(at(START, true), NOW, SETTLED_MS).steps
-    expect(page.steps.find(x => x.name === 'Test the upgrade')?.owner?.text).toBe('Agent')
+    expect(page.steps.find(x => x.name === 'Test the upgrade')?.owner).toBeNull()
     expect(page.summary).toBeNull()
   })
 

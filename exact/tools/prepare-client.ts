@@ -190,6 +190,7 @@ export async function prepareClient(): Promise<void> {
     `fn changedTint(still: bool, tinted: bool): string = still or not tinted ? "none" : "changedFade ${TINT_MS}ms ease-in-out"`,
     `fn tintLasts(): number = ${TINT_MS}`,
     `fn trunkClear(): number = ${PATH_MARK_CLEAR_PT}`,
+    'fn nameBasis(room: number, compact: bool): number = compact ? room : room * 14 / 13',
     `fn textPillInset(times: number): number = times * ${TEXT_PILL_PAD_X_PT}`,
     `fn fillInset(times: number): number = times * ${FILL_INSET_PT}`,
     `fn fillPad(): number = ${FILL_PAD_X_PT}`,
