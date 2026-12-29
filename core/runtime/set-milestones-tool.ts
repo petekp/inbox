@@ -55,7 +55,7 @@ function refusalText(o: SessionStatus, refusal: AgentGoalRefusal): string {
     case 'typed':
       return `Not set: the user typed the goal "${o.goal?.text ?? ''}", so its words are theirs. Leave goal out to set these milestones under it. Set user_asked only when the user asked you to change that goal, not when they approved a plan.`
     case 'removed':
-      return 'Not set: the user removed this goal. Set user_asked only when they asked for it back.'
+      return 'Not set: the user removed the goal, and no other takes its place until the work changes. Set user_asked only when they asked for this one.'
     case 'unknown-id':
       return [
         `Not set: no milestone has the id ${refusal.ids.join(' or ')}. Leave id out for a new one. The user sees:`,
@@ -93,8 +93,8 @@ export function setMilestones(
   const next = withAgentGoal(o, call, now, askIds, prRefs)
   if ('why' in next) return unchanged(ledger, refusalText(o, next))
 
-  const wasLive = new Set(o.milestones.filter(m => m.status !== 'dropped').map(m => m.id))
-  const dropped = next.milestones.filter(m => m.status === 'dropped' && wasLive.has(m.id))
+  const shown = new Set(next.milestones.filter(m => m.status !== 'dropped').map(m => m.id))
+  const dropped = o.milestones.filter(m => m.status !== 'dropped' && !shown.has(m.id))
   const heldOpen = next.milestones.filter((m, at) => milestones[at]?.status === 'done' && isOpen(m))
   const text = next.goal?.text ?? ''
 

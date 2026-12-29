@@ -4,14 +4,21 @@ import type { Op } from './status'
 import { NL } from './status-limits'
 import { duration } from './text'
 
-/** Whether the agent set the milestones and they are still its own. The Status call then only marks their progress. */
-export const hasAgentPlan = (o: SessionStatus): boolean => o.goal?.agentSetAt !== undefined
+const isSetByAgent = (o: SessionStatus): boolean => o.goal?.agentSetAt !== undefined
 
-/** Whether only the agent may make this change to milestone `m`: drop it, or open it again after the agent gave it as done. */
+/** Whether the milestones are the agent's own, under a goal that is not met. The Status call then only marks their progress. */
+export const hasAgentPlan = (o: SessionStatus): boolean => isSetByAgent(o) && o.goal?.metAt === null
+
+/**
+ * Whether only the agent may make this change to milestone `m`: drop it before the goal is met, bring it back once it is
+ * dropped, or open it again after the agent gave it as done.
+ */
 export function isAgentsChange(o: SessionStatus, m: Milestone, kind: Op['kind']): boolean {
   const isReopened = kind === 'set' && m.status === 'done' && m.isDoneByAgent === true
 
-  return hasAgentPlan(o) && (kind === 'drop' || isReopened)
+  const isDroppedEarly = kind === 'drop' && hasAgentPlan(o)
+
+  return isSetByAgent(o) && (m.status === 'dropped' || isReopened || isDroppedEarly)
 }
 
 const STATUS_WORDS: Record<Milestone['status'], string> = {
@@ -38,7 +45,7 @@ export function planLeftText(host: Host, o: SessionStatus, leftFor: number): str
 
 /** The line under the goal that tells the Status call the milestones are the agent's, or null once the goal is met. */
 export const agentPlanLine = (o: SessionStatus): string | null =>
-  hasAgentPlan(o) && o.goal?.metAt === null
+  hasAgentPlan(o)
     ? 'The agent set these milestones as its plan, so they keep their names, order and number. Mark their progress with SET, DONE, STEP and SERVES. MILESTONE for another one, DROP, NEXT, GOAL and RETIRE change nothing until the goal is met.'
     : null
 

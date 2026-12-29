@@ -139,6 +139,47 @@ test('a list that leaves out finished or started milestones changes nothing and 
   ])
 })
 
+test('a Status call that read a milestone before the agent dropped it does not bring it back', () => {
+  const dropped = call(planned(), { milestones: phases(PHASES.slice(0, 8)) }, 2 * MIN).state
+
+  for (const line of ['SET: m9 | working | tag list', 'DONE: m9 | shipped', 'MILESTONE: working | Launch | soon'])
+    expect(listed(answered(dropped, line, 3 * MIN))).toEqual(listed(dropped))
+})
+
+test('another goal keeps the milestones named again, finished ones too, and the answer names those it leaves out', () => {
+  const s = answered(
+    planned(),
+    'NEW: working | CSV export | writing rows\nSERVES: s1 | m1\nDONE: m2 | comes over\nDONE: m3 | finds notes',
+    2 * MIN,
+  )
+  const other = call(s, { goal: 'Sync rewritten', milestones: phases(['Import', 'Export', 'Offline']) }, 3 * MIN)
+
+  expect(listed(other.state)).toEqual(['m2 Import done', 'm1 Export working', 'm10 Offline queued'])
+  expect(statusOf(other.state).serves).toEqual({ s1: 'm1' })
+  expect(other.result).toContain('Dropped: "Search", "Tags"')
+})
+
+test('once the goal the agent set is met, the Status call may add a milestone or drop one', () => {
+  const two = [
+    { name: 'Beta up', status: 'done' },
+    { name: 'Beta out', status: 'done' },
+  ]
+  const met = call(holding(null), { goal: 'Beta shipped', milestones: two }, MIN).state
+
+  expect(statusOf(met).goal?.metAt).toBe(MIN)
+  expect(listed(answered(met, 'MILESTONE: working | Docs written | drafting', 2 * MIN))).toContain(
+    'm3 Docs written working',
+  )
+})
+
+test('milestones dropped over many changes do not pile up', () => {
+  let s = planned()
+  for (let at = 0; at < 6; at++)
+    s = call(s, { milestones: phases(PHASES.map(name => `${name} ${at}`)) }, (at + 2) * MIN).state
+
+  expect(statusOf(s).milestones.length).toBe(9 + 12)
+})
+
 test('nine approved phases go under a goal the person typed, whose words change only when they asked', () => {
   const typed = holding(setTypedGoal(EMPTY_SESSION_STATUS, 'Ship the notes app', MIN))
   const under = call(typed, { milestones: phases() }, 2 * MIN)
@@ -167,6 +208,8 @@ test('the agent may set a replaced goal again, and one the person removed only w
 
   expect(statusOf(call(replaced, again, 3 * MIN).state).goal?.text).toBe(GOAL)
   expect(call(removed, again, 3 * MIN).state.ledger).toBe(removed.ledger)
+  expect(call(removed, { milestones: phases() }, 3 * MIN).result).toContain('the user removed the goal')
+  expect(call(removed, { goal: 'Store release', milestones: two }, 3 * MIN).state.ledger).toBe(removed.ledger)
   expect(statusOf(call(removed, { ...again, user_asked: true }, 3 * MIN).state).goal?.text).toBe(GOAL)
 })
 
@@ -211,7 +254,8 @@ test('the agent reads once that the work left its milestones, and the Status cal
   expect(outOfDate(first.notes)[0]).toContain('mcp__inbox__set_milestones')
   expect(outOfDate(second.notes)).toEqual([])
   expect(statusOf(first.state).goal?.source).toBe('agent')
-  expect(statusOf(endTurn(CLAUDE_CODE, second.state, '', false)).goal?.source).toBe('agent')
+  for (const queuesEmptyReply of [false, true])
+    expect(statusOf(endTurn(CLAUDE_CODE, second.state, '', false, { queuesEmptyReply })).goal?.source).toBe('agent')
   expect(statusOf(released).goal).toMatchObject({ text: GOAL, source: 'inferred' })
   const next = 'GOAL: New site live | working Pages drafted; queued Site published'
   expect(statusOf(answered(released, next, LEFT_AT + 3 * MIN)).goal?.text).toBe('New site live')

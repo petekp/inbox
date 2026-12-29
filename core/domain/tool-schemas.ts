@@ -143,7 +143,7 @@ export const MILESTONES_SCHEMA = {
   properties: {
     goal: {
       type: 'string',
-      description: `The outcome the milestones lead to, such as "Billing moved to the new API". At most ${MILESTONES_LIMITS.goal} characters. Leave it out to keep the goal the user sees now.`,
+      description: `The outcome the milestones lead to, such as "Billing moved to the new API". At most ${MILESTONES_LIMITS.goal} characters. Leave it out to keep the goal the user sees now. Another goal starts another list, without the milestones you do not name again.`,
     },
     milestones: {
       type: 'array',
@@ -177,7 +177,7 @@ export const MILESTONES_SCHEMA = {
     user_asked: {
       type: 'boolean',
       description:
-        'True only when the user asked you to change a goal they typed, or to bring back a goal they removed. An approved plan is not such a request.',
+        'True only when the user asked you to change a goal they typed, or to set one after they removed it. An approved plan is not such a request.',
     },
   },
   required: ['milestones'],

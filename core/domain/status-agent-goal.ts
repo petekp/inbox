@@ -1,6 +1,6 @@
 import type { Milestone, SessionStatus, StatusGoal } from '../../types'
 import { restatesGoal } from './status-goal-ops'
-import { hasSameWords, isOpen, nameKey } from './status-limits'
+import { AGENT_MILESTONES_MAX, hasSameWords, isOpen, nameKey } from './status-limits'
 import { settleGoal, withoutLinksTo } from './status-milestone-work'
 import { withNeedsOnWork } from './status-steps'
 
@@ -74,6 +74,7 @@ const isReworded = (g: StatusGoal, text: string | null): text is string => text 
 function goalWordsRefusal(o: SessionStatus, call: AgentGoal): AgentGoalRefusal | null {
   const { goal: g } = o
   const { goal: text } = call
+  if (g === null && o.goalRemoved !== null && !call.isUserAsked) return { why: 'removed' }
   if (g === null && text === null) return { why: 'no-goal' }
   if (call.isUserAsked || text === null) return null
   const isTypedKept = g !== null && g.source === 'typed' && g.metAt === null
@@ -89,8 +90,9 @@ function goalWordsRefusal(o: SessionStatus, call: AgentGoal): AgentGoalRefusal |
  * The call changes the goal's own list when it keeps the goal, rewords it, or names every milestone of a goal that is
  * not met. Each milestone it names then keeps its id, state and linked work, and one it leaves out is dropped, so the
  * page's note of what changed names it. Another goal applies at once and starts another list, which keeps a milestone
- * the call names by id, or an open one of the same name. So does the first list under a goal the person just typed,
- * since the milestones it holds belong to the goal before it.
+ * the call names by id, an open one of the same name, or a done one of the same name when the goal before was not met.
+ * The first list under a goal the person just typed is another list too, since the milestones there belong to the goal
+ * before it.
  *
  * The state the agent gives applies, and then the rules that start, close or reopen a milestone by its work, as
  * `settleGoal` says. `askIds` are the open asks and `prRefs` the open PRs that hold a milestone open.
@@ -119,6 +121,7 @@ export function withAgentGoal(
       restatesGoal(call.goal, g.text) ||
       (g.metAt === null && !g.isAwaitingMilestones && live.length > 0 && live.every(m => foundIds.has(m.id))))
   const isSameList = isSameGoal && !g.isAwaitingMilestones
+  const isListCurrent = g !== null && g.metAt === null && !g.isAwaitingMilestones
   const leftOut = isSameList ? live.filter(m => !foundIds.has(m.id)) : []
   const kept = leftOut.filter(m => !call.remove.has(m.id) && (m.status !== 'queued' || hasLinkedWork(o, m)))
   if (kept.length > 0) return { why: 'left-out', milestones: kept }
@@ -126,15 +129,17 @@ export function withAgentGoal(
   let nextMilestoneId = o.nextMilestoneId
   const named = call.milestones.map((n, at) => {
     const was = found[at] ?? null
-    const isCarried = was !== null && (isSameList || n.id !== null || isOpen(was))
+    const isCarried = was !== null && (isSameList || isListCurrent || n.id !== null || isOpen(was))
     return milestoneNow(n, isCarried ? was : null, isCarried ? was.id : `m${nextMilestoneId++}`, now)
   })
   const dropped = isSameList
-    ? o.milestones.flatMap(m => {
-        if (foundIds.has(m.id)) return []
-        const { stillNeeds: _, ...rest } = m
-        return [isDropped(m) ? m : { ...rest, status: 'dropped' as const, text: '', changedAt: now, closedAt: now }]
-      })
+    ? o.milestones
+        .flatMap(m => {
+          if (foundIds.has(m.id)) return []
+          const { stillNeeds: _, ...rest } = m
+          return [isDropped(m) ? m : { ...rest, status: 'dropped' as const, text: '', changedAt: now, closedAt: now }]
+        })
+        .slice(0, AGENT_MILESTONES_MAX)
     : []
   const text = g !== null && !isReworded(g, call.goal) ? g.text : (call.goal ?? '')
   const isTypedText = g !== null && g.source === 'typed' && !isReworded(g, call.goal)

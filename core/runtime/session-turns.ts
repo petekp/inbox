@@ -408,7 +408,7 @@ export function noteCommandOutput<S extends Session>(s: S, command: string, outp
 /**
  * Links each PR the reply names, by `replyPrRefs`, except one the person or a fetch dismissed, so a merged PR an agent
  * mentions stays off the PRs tab. One the person dismissed comes back as `withPrsAskedBack` says. Queues the turn's
- * exchange for the inbox model, after `withLeftPlanChecked`. A turn with no reply queues nothing unless `queuesEmptyReply` is set, as for a turn
+ * exchange for the inbox model. A turn with no reply queues nothing unless `queuesEmptyReply` is set, as for a turn
  * whose question dialog the person dismissed. `tab` names the tab the inbox shows, for the model's note on what the
  * person sees.
  */
@@ -446,7 +446,9 @@ export function endTurn<S extends Session>(
     tasks: s.hostTasks,
   }
 
-  return withLeftPlanChecked({ ...base, pending: [...base.pending, { ex, turnsStarted: s.presence.turnsStarted }] })
+  const pending = [...base.pending, { ex, turnsStarted: s.presence.turnsStarted }]
+
+  return withLeftPlanChecked({ ...base, pending }, reply)
 }
 
 /** The model's answer for `ex`, parsed. Null when there is no answer or it cannot be read. */
