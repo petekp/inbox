@@ -78,8 +78,7 @@ export type HostContext = {
 }
 
 /** Whether omp says `ctx` is a subagent's. An older omp gives an extension no `ctx.agent`, so the read is guarded. */
-export const isSubagent = (ctx: OmpContext): boolean =>
-  (ctx as { agent?: { kind?: unknown } }).agent?.kind === 'sub'
+export const isSubagent = (ctx: OmpContext): boolean => (ctx as { agent?: { kind?: unknown } }).agent?.kind === 'sub'
 
 /**
  * True for a session nobody watches: a subagent, or a main session run without a UI, such as print mode. An omp that
