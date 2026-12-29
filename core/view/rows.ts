@@ -17,7 +17,7 @@ import {
   WAITS_ON_YOU_MARK,
 } from './help'
 import { responseLine } from './response'
-import { canUndoClose, isUndoLeft } from './timing'
+import { canCancelHeld, canUndoClose } from './timing'
 import type { Feedback } from './feedback'
 import type { InboxView } from './view'
 
@@ -37,7 +37,8 @@ export const NEEDS_YOU_GROUPS: {
   { kind: 'task', title: 'Tasks', list: 'tasks' },
 ]
 
-export type ClosedDelivery = 'held' | 'sending' | 'queued' | 'unconfirmed' | null
+/** `waiting` is a held message that goes beside the person's next message, since they stopped the agent. */
+export type ClosedDelivery = 'held' | 'waiting' | 'sending' | 'queued' | 'unconfirmed' | null
 
 export type RowState =
   | { is: 'open' }
@@ -78,7 +79,7 @@ export function closedRowState(
   isPressedAnswer = false,
 ): SettledState {
   const isResponse = closed.how === 'answered' && closed.askedAs === undefined
-  const canUndoAnswer = isPressedAnswer && delivery === 'held' && isUndoLeft(at, now, settleWindowMs)
+  const canUndoAnswer = isPressedAnswer && canCancelHeld(delivery, at, now, settleWindowMs)
 
   return {
     is: 'settled',
@@ -374,12 +375,12 @@ export function shortAgo(ms: number): string {
  * A message's step on its way to the agent, as its row reads it. A held one is sending. `arrived` covers a message with
  * no delivery record.
  */
-export type SendStep = 'sending' | 'queued' | 'unconfirmed' | 'arrived'
+export type SendStep = 'sending' | 'waiting' | 'queued' | 'unconfirmed' | 'arrived'
 
 function sendStepOf(delivery: ClosedDelivery): SendStep {
   if (delivery === 'held') return 'sending'
 
-  return delivery === 'queued' || delivery === 'unconfirmed' || delivery === 'sending' ? delivery : 'arrived'
+  return delivery ?? 'arrived'
 }
 
 /** A reply's words on one line: its line breaks and runs of spaces become one space. */
@@ -392,6 +393,8 @@ export function deliveryLabel(step: SendStep, label: string): string {
   switch (step) {
     case 'sending':
       return `Sending: ${label}`
+    case 'waiting':
+      return `Not sent until you write: ${label}`
     case 'queued':
       return `Queued: ${label}`
     case 'unconfirmed':
@@ -412,7 +415,7 @@ export function responseLabel(step: SendStep, words: string): string {
  */
 export function settledMark({ closedAs, delivery }: Pick<SettledState, 'delivery' | 'closedAs'>): ResultMark {
   if (sendStepOf(delivery) === 'sending') return RUNNING_RESULT
-  if (delivery === 'queued') return QUEUED_RESULT
+  if (delivery === 'queued' || delivery === 'waiting') return QUEUED_RESULT
   return { text: delivery === null ? CLOSED_MARKS[closedAs] : '', isRunning: false }
 }
 

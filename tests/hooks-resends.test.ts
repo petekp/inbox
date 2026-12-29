@@ -103,7 +103,7 @@ test('two Claude sends rewritten to the same text are each confirmed by their ow
   expect(await pane.find({ text: /Not\s+confirmed/ })).toBeUndefined()
 })
 
-test('an older Claude send with no saved receipt cannot acknowledge a new identical press after reload', async ($, on) => {
+test('an older Claude send with no saved receipt and a new identical press after reload are both settled by one arrival', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   let clearSent = false
@@ -136,12 +136,8 @@ test('an older Claude send with no saved receipt cannot acknowledge a new identi
 
   await arriveFirst($)
   await clock.settle()
-  expect(await pane.find({ text: /Not\s+confirmed:\s+Explain/ })).toBeDefined()
-  expect(await pane.find({ text: /✓\sExplained/ })).toBeUndefined()
-
-  await arriveFirst($)
-  await clock.settle()
-  expect(await pane.find({ text: /Not\s+confirmed:\s+Explain/ })).toBeDefined()
+  expect(await pane.find({ text: /Not\s+confirmed:\s+Explain/ })).toBeUndefined()
+  expect(await pane.find({ text: /Explain(ed|ing)/ })).toBeDefined()
 })
 
 test('a Compare press in Claude Code lets the agent hand the comparison to a background subagent', async ($, on) => {

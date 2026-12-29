@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-29T10:38:35.773Z. 1167541 characters follow.
+// Built at 2026-12-29T12:53:30.680Z. 1168448 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -3137,7 +3137,7 @@ function isQueuedAt(last, now) {
 }
 function pendingDeliveryAt(last, now) {
   if (last?.delivery?.state === "held")
-    return "held";
+    return last.delivery.waitsForMessage ? "waiting" : "held";
   if (last?.delivery?.state === "unconfirmed")
     return "unconfirmed";
   if (last?.delivery?.state !== "queued")
@@ -3175,7 +3175,7 @@ function earliestOf(times) {
   return known.length > 0 ? Math.min(...known) : null;
 }
 function isSendOnItsWay(delivery) {
-  return delivery === "held" || delivery === "sending" || delivery === "queued";
+  return delivery === "held" || delivery === "waiting" || delivery === "sending" || delivery === "queued";
 }
 function isSettledInPlace(state, { shownSince, timesAway, lastTypedMessageAt, listInput, now, settleWindowMs, undoShown, pressOutSince }, id) {
   const dueAt = foldDueAt(state, lastTypedMessageAt, settleWindowMs);
@@ -3220,6 +3220,9 @@ function heldReplies(ui) {
 function isUndoLeft(at, now, settleWindowMs) {
   return now - at < settleWindowMs;
 }
+function canCancelHeld(delivery, at, now, settleWindowMs) {
+  return delivery === "waiting" || delivery === "held" && isUndoLeft(at, now, settleWindowMs);
+}
 function canUndoClose(closed, at, now, settleWindowMs) {
   return isUndoable(closed) && isUndoLeft(at, now, settleWindowMs);
 }
@@ -3235,7 +3238,7 @@ var NEEDS_YOU_GROUPS = [
 ];
 function closedRowState(closed, at, now, settleWindowMs, delivery, isPressedAnswer = false) {
   const isResponse = closed.how === "answered" && closed.askedAs === undefined;
-  const canUndoAnswer = isPressedAnswer && delivery === "held" && isUndoLeft(at, now, settleWindowMs);
+  const canUndoAnswer = isPressedAnswer && canCancelHeld(delivery, at, now, settleWindowMs);
   return {
     is: "settled",
     label: outcomeLabel(closed),
@@ -3364,7 +3367,7 @@ function shortAgo(ms) {
 function sendStepOf(delivery) {
   if (delivery === "held")
     return "sending";
-  return delivery === "queued" || delivery === "unconfirmed" || delivery === "sending" ? delivery : "arrived";
+  return delivery ?? "arrived";
 }
 function replyLine(words) {
   return words.replace(/\s+/g, " ").trim();
@@ -3373,6 +3376,8 @@ function deliveryLabel(step, label) {
   switch (step) {
     case "sending":
       return `Sending: ${label}`;
+    case "waiting":
+      return `Not sent until you write: ${label}`;
     case "queued":
       return `Queued: ${label}`;
     case "unconfirmed":
@@ -3387,7 +3392,7 @@ function responseLabel(step, words) {
 function settledMark({ closedAs, delivery }) {
   if (sendStepOf(delivery) === "sending")
     return RUNNING_RESULT;
-  if (delivery === "queued")
+  if (delivery === "queued" || delivery === "waiting")
     return QUEUED_RESULT;
   return { text: delivery === null ? CLOSED_MARKS[closedAs] : "", isRunning: false };
 }
@@ -3505,6 +3510,7 @@ function threadMark(isSent, last, now) {
     case "sending":
       return { text: RUNNING_MARK, tone: null, isDone: false, isRunning: true };
     case "queued":
+    case "waiting":
       return { ...PR_MARKS.queued, isDone: false, isRunning: false };
     case "unconfirmed":
       return { text: "", tone: null, isDone: false, isRunning: false };
@@ -3628,8 +3634,14 @@ function feedbackOf(id, last, note, turns, now, reportedAt) {
     return null;
   const delivery = last.delivery;
   const pending = pendingDeliveryAt(last, now);
-  if (pending === "queued" || pending === "unconfirmed")
-    return { is: pending, label: pressLabel(pending, last), at: last.at };
+  if (pending === "waiting")
+    return { is: "queued", label: pressLabel("waiting", last), at: last.at };
+  if (pending === "queued")
+    return { is: "queued", label: pressLabel("queued", last), at: last.at };
+  if (pending === "unconfirmed") {
+    const retry = last.action === "answer" ? retryOf(id, last) : null;
+    return { is: "unconfirmed", label: pressLabel("unconfirmed", last), at: last.at, ...retry ? { retry } : {} };
+  }
   if (delivery?.state === "failed")
     return { is: "notSent", reason: delivery.reason, retry: retryOf(id, last) };
   const isAwaiting = isAwaitingReply(last, turns);
@@ -3748,7 +3760,7 @@ function outAction(last, f) {
   return action !== null && isReplyAction(action) ? null : action;
 }
 function isAgain(last, action, isOut) {
-  return isRepeatOf(last, action) && (!isOut || last?.isRepeat === true);
+  return action !== "answer" && isRepeatOf(last, action) && (!isOut || last?.isRepeat === true);
 }
 function isStatusUnderActions(f, isOpen) {
   const isDoneStillWaiting = f?.is === "done" && f.isStillWaiting === true;
@@ -5224,7 +5236,9 @@ function rowKeyPlan(r, isAllShown, outside = null) {
   const keys = [];
   const choices = connector === "results" ? results : keys;
   const more = [];
-  const retry = r.feedback?.is === "notSent" && !isRetryRefused(r.feedback.reason, outside) ? r.feedback.retry : null;
+  const unsent = r.feedback?.is === "notSent" || r.feedback?.is === "unconfirmed" ? r.feedback : null;
+  const refusal = unsent?.is === "notSent" ? unsent.reason : null;
+  const retry = isRetryRefused(refusal, outside) ? null : unsent?.retry;
   if (retry) {
     const retryId = actionId(retry);
     const kind = actions.find((a) => actionId(a.press) === retryId)?.kind ?? "talk";
@@ -5254,7 +5268,6 @@ function rowKeyPlan(r, isAllShown, outside = null) {
         hotkey: a.hotkey
       });
   }
-  const refusal = r.feedback?.is === "notSent" ? r.feedback.reason : null;
   const sessionKey = sessionKeyOf(refusal, outside);
   return { options, results, keys, more, answerRow: answerRowOf(described), sessionKey, connector };
 }
@@ -5427,7 +5440,7 @@ function inboxView({
   };
   const isPressedAnswer = (c) => c.how === "answered" && lastActions[c.id]?.kind === "mark" && lastActions[c.id]?.at === closedAt(c);
   const isOwnClose = (c) => c.how === "done" || c.how === "dismissed" || isPressedAnswer(c);
-  const isAnswerHeld = (c) => isPressedAnswer(c) && isHeldSend(lastActions[c.id]) && isUndoLeft(closedAt(c), now, settleWindowMs);
+  const isAnswerHeld = (c) => isPressedAnswer(c) && canCancelHeld(deliveryOf(lastActions[c.id]), closedAt(c), now, settleWindowMs);
   const isHeld = (c) => {
     const since = replies[c.id];
     return since !== undefined && since <= closedAt(c) && !isOwnClose(c);
@@ -5455,7 +5468,7 @@ function inboxView({
     is: "settled",
     label,
     at: last.at,
-    canUndo: isHeldSend(last) && isUndoLeft(last.at, now, settleWindowMs),
+    canUndo: canCancelHeld(deliveryOf(last), last.at, now, settleWindowMs),
     offersUndo: true,
     undoLabel: ROW_COPY.cancel,
     delivery: deliveryOf(last),
@@ -6179,10 +6192,10 @@ function choiceReply(id, { lastActions, sent }, now) {
     return { key: changeThis(id), result: { text: deliveryLabel("unconfirmed", words), tone: "muted" } };
   if (pending === null)
     return { key: null, result: { text: `✓ Sent: ${words}`, tone: "muted" } };
-  const canCancel = last.delivery?.state === "held" && now < last.delivery.until;
+  const canCancel = last.delivery?.state === "held" && (last.delivery.waitsForMessage || now < last.delivery.until);
   return {
     key: canCancel ? cancelReply(id) : null,
-    result: { text: deliveryLabel(pending === "queued" ? "queued" : "sending", words), tone: "muted" }
+    result: { text: deliveryLabel(pending === "held" ? "sending" : pending, words), tone: "muted" }
   };
 }
 
@@ -10184,14 +10197,17 @@ function press(ui, view, p, by, now) {
   next = { ...next, repliedOn: isReplyAtCursor ? { tab, id: rowId, pressId, by } : null };
   return withCommands(next, { kind: "press", pressId, press: p, holds, when: drawnPreconditions(view, p) });
 }
-function settledAt(view, id) {
+function settledOf(view, id) {
   const row = allRows(view).find((r) => r.id === id)?.state;
   const pr = view.prs.drawn.find((d) => prMarkId(d.pr.ref) === id)?.state;
   const state = row ?? pr;
-  return state?.is === "settled" ? state.at : null;
+  return state?.is === "settled" ? state : null;
 }
 function isUndoShown(ui, view, id, now) {
-  const at = ui.config.undoClock === "first-read" ? ui.undoSeen[id] ?? null : settledAt(view, id);
+  const settled = settledOf(view, id);
+  if (settled?.delivery === "waiting")
+    return true;
+  const at = ui.config.undoClock === "first-read" ? ui.undoSeen[id] ?? null : settled?.at ?? null;
   return at !== null && now < at + SETTLED_MS;
 }
 function undoKey(ui, view, now) {
@@ -12173,7 +12189,7 @@ function askRowBlock(row, o) {
 // src/draw-settled.ts
 var markOf = (m) => m ? { text: m.text, tone: m.tone ?? "muted", isRunning: m.isRunning } : null;
 function undoButtons(row, state, undoId) {
-  const runsOutAt = state.at + SETTLED_MS;
+  const runsOutAt = state.delivery === "waiting" ? Infinity : state.at + SETTLED_MS;
   const undo = row.actions.find((a) => a.press.action === "undo");
   if (undo) {
     const { press, kind, emphasis, isOut } = undo;
@@ -15449,10 +15465,12 @@ function timeLeftOf(b, drawn, now) {
   const was = drawn.get(b.id);
   if (b.isOut)
     return { is: "paused", share: was?.is === "paused" ? was.share : timeLeftShare(b.runsOutAt, now) };
+  if (b.runsOutAt === Infinity)
+    return null;
   return b.runsOutAt > now ? { is: "emptying" } : null;
 }
 var timedButtons = (blocks) => blocks.flatMap((b) => b.kind === "row" ? b.buttons : []).filter((b) => b.runsOutAt !== undefined);
-var timeEndsAt = (block) => timedButtons(block ? [block] : []).find((b) => !b.isOut && !b.isSpent)?.runsOutAt;
+var timeEndsAt = (block) => timedButtons(block ? [block] : []).find((b) => !b.isOut && !b.isSpent && b.runsOutAt !== Infinity)?.runsOutAt;
 function timeLeftDraws(blocks, drawn, now) {
   return new Map(timedButtons(blocks).flatMap((b) => {
     const left = timeLeftOf(b, drawn, now);
@@ -15461,7 +15479,7 @@ function timeLeftDraws(blocks, drawn, now) {
 }
 function timeLeftNextAt(blocks, now) {
   const timed = timedButtons(blocks);
-  const running = timed.filter((b) => !b.isOut && !b.isSpent && (b.runsOutAt ?? 0) > now);
+  const running = timed.filter((b) => !b.isOut && !b.isSpent && (b.runsOutAt ?? 0) > now && b.runsOutAt !== Infinity);
   const ends = running.map((b) => Math.min(b.runsOutAt ?? 0, now + TIME_LEFT_STEP_MS));
   return ends.length > 0 ? Math.min(...ends) : null;
 }
@@ -18849,9 +18867,9 @@ function reopenOnFailure(ledger, id, at) {
     return withAnswersTakenBack(ledger, id, at);
   const closed = ledger.closed.findLast((c) => c.id === id);
   if (closed) {
-    const isClosedByPress = closed.how === "answered" && closed.at === at;
+    const isAnsweredByPress = closed.how === "answered" && closed.at <= at;
     const isAnsweredInChat = closed.how === "update" && isPersonsAnswer(closed.outcome);
-    const reopens = isClosedByPress || closed.at >= at && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat;
+    const reopens = isAnsweredByPress || closed.at >= at && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat;
     return withAnswersTakenBack(closed.item && reopens ? reopenItem(ledger, id) : ledger, id, at);
   }
   const finding = ledger.closedFindings.findLast((f) => f.id === id);

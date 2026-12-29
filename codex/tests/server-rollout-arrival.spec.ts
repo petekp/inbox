@@ -15,6 +15,11 @@ import { ANSWER, setup } from './server-fixtures'
 
 const MESSAGE = 'Re "Ship it?": Yes'
 const PRESSED_AT = 1_000_000
+const ENDED = ['task_started', 'task_complete']
+  .map(type => JSON.stringify({ type: 'event_msg', payload: { type, turn_id: 't0' } }) + '\n')
+  .join('')
+
+const openIds = (s: Awaited<ReturnType<typeof readState>>) => s.ledger.items.map(i => i.id)
 
 function userMessageRow(text: string, at: number) {
   return {
@@ -90,22 +95,34 @@ test('a queued answer stays queued when the rollout holds only an earlier messag
   assert.equal(s.lastActions.i1?.delivery?.state, 'queued')
 })
 
-test('a queued answer no turn took while Codex sat idle reads unconfirmed, and still arrives if its prompt comes', async () => {
+test('a queued answer no turn took while Codex sat idle reads unconfirmed on its open question, which closes if its prompt still comes', async () => {
   const { dir, transcript, view } = await queuedPress()
-  const ended = [
-    { type: 'event_msg', payload: { type: 'task_started', turn_id: 't0' } },
-    { type: 'event_msg', payload: { type: 'task_complete', turn_id: 't0' } },
-  ]
-  appendFileSync(transcript, ended.map(row => JSON.stringify(row) + '\n').join(''))
+  appendFileSync(transcript, ENDED)
   const sentAt = PRESSED_AT + SETTLE_WINDOW_MS
 
   const waiting = await view(sentAt + QUEUE_LOST_AFTER_MS - 1)
   assert.equal(waiting.lastActions.i1?.delivery?.state, 'queued')
   const lost = await view(sentAt + QUEUE_LOST_AFTER_MS)
   assert.equal(lost.lastActions.i1?.delivery?.state, 'unconfirmed')
+  assert.deepEqual(openIds(lost), ['i1'])
 
   await handleHook(input('UserPromptSubmit', { prompt: MESSAGE, turn_id: 't1' }), hookDeps(dir))
-  assert.equal((await readState(dir, 's1')).lastActions.i1?.delivery?.state, 'arrived')
+  const late = await readState(dir, 's1')
+  assert.equal(late.lastActions.i1?.delivery?.state, 'arrived')
+  assert.deepEqual(openIds(late), [])
+})
+
+test('an answer that read not confirmed settles once the rollout shows its message, with no hook', async () => {
+  const { transcript, view } = await queuedPress()
+  appendFileSync(transcript, ENDED)
+  const lostAt = PRESSED_AT + SETTLE_WINDOW_MS + QUEUE_LOST_AFTER_MS
+  assert.equal((await view(lostAt)).lastActions.i1?.delivery?.state, 'unconfirmed')
+  appendFileSync(transcript, JSON.stringify(userMessageRow(MESSAGE, lostAt)) + '\n')
+
+  const s = await view(lostAt + ROLLOUT_ARRIVAL_AFTER_MS)
+  assert.equal(s.lastActions.i1?.delivery?.state, 'arrived')
+  assert.deepEqual(openIds(s), [])
+  assert.deepEqual(s.sent, [])
 })
 
 test('a prompt hook whose text has a trailing newline still reads the queued answer arrived', async () => {

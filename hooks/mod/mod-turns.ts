@@ -18,7 +18,7 @@ import type { Mod } from './mod-ports'
 import { wakeAfterSettle } from './mod-press-run'
 import { askedCalls } from './mod-records'
 import { currentOwner, isCurrent } from './mod-sessions'
-import { withQueuedUnconfirmed } from '../../core/view/press-reducer'
+import { withQueueNotConfirmed } from '../../core/runtime/message-moves'
 import { mod, resetTurn, sessionState } from './mod-state'
 import { noteAgentWork } from './mod-tool-calls'
 import { updateLedger } from './mod-updates'
@@ -104,12 +104,14 @@ export async function noteTurnStart(m: Mod, agentId: string | undefined) {
 
 function withTurnOver(s: Session, endedAt: number, { reason, answer }: TurnCompleteEvent): Session {
   const turnOver = turnEnded(s, endedAt, undefined, TURN_ENDS[reason])
-  // A stop can take back what Claude Code queued, so a queued message may never run.
-  const queued = reason === 'aborted' ? withQueuedUnconfirmed(turnOver.lastActions) : turnOver.lastActions
+  // A stop can take back what Claude Code queued, so a queued message may never run. `submit` says so for each one this
+  // process still waits on.
+  const isStillAsked = (id: string) => s.sent.some(x => x.deliveryId === id && x.phase === 'attempting')
+  const settled = reason === 'aborted' ? withQueueNotConfirmed(turnOver, isStillAsked) : turnOver
 
   const stop = reason === 'error' ? withApiError({ ...stopOfMessage(answer), at: endedAt }) : turnOver.stop
 
-  return { ...turnOver, stop, lastActions: withReplyWaitEnded(queued) }
+  return { ...settled, stop, lastActions: withReplyWaitEnded(settled.lastActions) }
 }
 
 /** The main agent's turn ended: its children settle, and an answered turn runs the inbox model's update. */

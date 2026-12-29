@@ -22,7 +22,7 @@ import {
   turnStarted,
   withTypedTime,
 } from '../../core/runtime/session-turns'
-import type { SentBy } from '../../core/runtime/session-turns'
+import type { SentBy } from '../../core/runtime/message-moves'
 import type { Stop } from '../../types'
 import { LEFT_REASON } from './deliver'
 import type { TurnEvent } from './hook-events'

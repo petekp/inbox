@@ -81,8 +81,7 @@ export function closedAnswers(closed: readonly Closed[], lastActions: LastAction
 
 /**
  * The ids of `unsentAnswers`, and of the answers whose send is still running, which the shared question history and a
- * fork leave out. A host that sends at once marks an answer unconfirmed while its send runs. A stop marks an answer
- * Claude Code held unconfirmed too, and the inbox note then lists it, so only the history and a fork wait for that send.
+ * fork leave out. A host that sends at once marks an answer unconfirmed while its send runs.
  */
 export function answersInFlight(closed: readonly Closed[], sends: Sends): ReadonlySet<string> {
   const unsent = unsentAnswers(closed, sends.lastActions)

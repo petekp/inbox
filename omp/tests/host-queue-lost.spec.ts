@@ -25,6 +25,12 @@ import {
 beforeEach(startWorld)
 afterEach(endWorld)
 
+async function afterCancelWait() {
+  w.clock += 5000
+  w.timers.at(-1)?.fn()
+  await settle()
+}
+
 test('a queued answer reads unconfirmed once a new omp starts the session, since omp’s queue ended with the old one', async () => {
   const inbox = createInbox(pi(), deps())
   await prompt('Add a greeting CLI')
@@ -91,7 +97,7 @@ test.each(['', 'Also: '])('Escape matches the complete longer reply before its p
   await prompt('Go on')
   await endAgent('', { messages: [{ role: 'assistant', content: [], stopReason: 'aborted' }] })
   await settle()
-  expect(state().lastActions[id].delivery.state).toBe('failed')
+  expect(state().lastActions[id].delivery.state).toBe(prefix ? 'failed' : 'held')
   expect(state().sent.map((x: { text: string }) => x.text)).toEqual([first.text])
   expect(w.editorText).toBe(prefix ? prefix + second.text : '')
 })
@@ -123,13 +129,13 @@ async function withTwoAnswersQueued(): Promise<string> {
   return id
 }
 
-test('Escape takes back the answers of a withdrawn send that a later one replaced', async () => {
+test('Escape takes back the answers of a withdrawn send that a later one replaced, and the later one waits', async () => {
   await withTwoAnswersQueued()
   w.editorText = w.sent.map(x => x.text).join('\n\n')
   await prompt('Go on')
   await endAgent('', { messages: [{ role: 'assistant', content: [], stopReason: 'aborted' }] })
   await settle()
-  expect(isAnswered()).toEqual([false, false, false])
+  expect(isAnswered()).toEqual([false, true, false])
 })
 
 test('answers queued before a later press read unconfirmed once a new omp starts the session', async () => {
@@ -201,7 +207,10 @@ test('a question opens again when Escape withdraws both its answer and the later
   await release()
   expect(w.sent).toHaveLength(2)
   await withdrawn(w.sent.map((x: { text: string }) => x.text))
-  expect(state().lastActions[cache]).toMatchObject({ reply: 'In-memory', delivery: { state: 'failed' } })
+  expect(state().lastActions[cache]).toMatchObject({
+    reply: 'In-memory',
+    delivery: { state: 'held', waitsForMessage: true },
+  })
   expect(openIds()).toContain(cache)
 })
 
@@ -216,4 +225,33 @@ test('an answer queued behind a held reply reads unconfirmed once a new omp star
   await call('session_start', { type: 'session_start' })
   await settle()
   expect(state().lastActions[cache].delivery.previous?.delivery.state ?? 'gone').toBe('unconfirmed')
+})
+
+test('an answer Escape puts back in the editor leaves it, waits, and goes beside the next typed message', async () => {
+  const inbox = createInbox(pi(), deps())
+  await prompt('Add a greeting CLI')
+  await endAgent('Plan written. Which runtime?')
+  await settle()
+  const id = state().ledger.items[0].id
+  await inbox.press(makeCtx(), { action: 'answer', id, option: 'Node' }, NO_HOLDS)
+  await afterCancelWait()
+  const [sent] = w.sent
+  if (!sent) throw new Error('the press sent no message')
+  const draft = '  keep this indentation\n'
+  w.editorText = sent.text + '\n\n' + draft
+  await prompt('Go on')
+  await endAgent('', { messages: [{ role: 'assistant', content: [], stopReason: 'aborted' }] })
+  await settle()
+
+  expect(w.editorText).toBe(draft)
+  expect(state().sent).toEqual([])
+  expect(state().ledger.items.map((i: { id: string }) => i.id)).not.toContain(id)
+  expect(state().lastActions[id].delivery).toMatchObject({ state: 'held', waitsForMessage: true })
+  await afterCancelWait()
+  expect(w.sent).toHaveLength(1)
+
+  await call('input', { type: 'input', text: 'use bun', source: 'interactive' })
+  expect(JSON.stringify(await prompt('use bun'))).toContain('The prompt is newer.')
+  expect(state().lastActions[id].delivery.state).toBe('arrived')
+  expect(w.sent).toHaveLength(1)
 })

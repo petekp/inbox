@@ -1,5 +1,4 @@
-import { withSentArrived } from '../../core/runtime/session-turns'
-import { withQueuedUnconfirmed } from '../../core/view/press-reducer'
+import { withRowsNotConfirmed, withTextArrived } from '../../core/runtime/message-moves'
 import { queuedSentAt } from '../../core/view/timing'
 import type { LastAction } from '../../types'
 import type { SessionState } from './state'
@@ -16,15 +15,17 @@ export const QUEUE_LOST_AFTER_MS = 60_000
 
 /**
  * Marks unconfirmed each queued message that no turn took while Codex sat idle, as when the person deleted it from
- * Codex's queue or its arrival went unmatched.
+ * Codex's queue or its arrival went unmatched. One Inbox keeps, or a hook gave, was never in that queue.
  */
 export function withLostQueue(s: SessionState, now: number): SessionState {
   if (s.presence.isTurnRunning) return s
-  const isLost = (a: LastAction) => now - Math.max(queuedSentAt(a), s.presence.lastReplyAt ?? 0) >= QUEUE_LOST_AFTER_MS
-  const lastActions = withQueuedUnconfirmed(s.lastActions, isLost)
-  const hasLost = Object.entries(lastActions).some(([id, a]) => a !== s.lastActions[id])
+  const outsideQueue = new Set([...(s.kept ?? []), ...(s.handovers ?? []).map(h => h.deliveryId)])
+  const isOutsideQueue = ({ delivery }: LastAction) =>
+    delivery?.state === 'queued' && delivery.id !== undefined && outsideQueue.has(delivery.id)
+  const isLost = (a: LastAction) =>
+    !isOutsideQueue(a) && now - Math.max(queuedSentAt(a), s.presence.lastReplyAt ?? 0) >= QUEUE_LOST_AFTER_MS
 
-  return hasLost ? { ...s, lastActions } : s
+  return withRowsNotConfirmed(s, (_row, a) => isLost(a))
 }
 
 /**
@@ -33,16 +34,22 @@ export function withLostQueue(s: SessionState, now: number): SessionState {
  */
 export async function withRolloutArrivals(s: SessionState, now: number): Promise<SessionState> {
   const remoteTexts = new Set(s.sent.filter(send => (send.commandIds?.length ?? 0) > 0).map(send => send.text.trim()))
+  const isKept = (x: SessionState['sent'][number]) => x.deliveryId !== null && s.kept?.includes(x.deliveryId)
   const waiting = s.sent.filter(
-    x => x.row !== null && x.pressedAt !== null && x.phase === 'accepted' && !remoteTexts.has(x.text.trim()),
+    x =>
+      !isKept(x) &&
+      x.row !== null &&
+      x.pressedAt !== null &&
+      x.phase !== 'attempting' &&
+      !remoteTexts.has(x.text.trim()),
   )
   if (waiting.length === 0) return s
   const since = Math.min(...waiting.map(x => x.pressedAt ?? now))
   const saved = (await userMessagesSince(s.transcriptPath, since)).filter(m => now - m.at >= ROLLOUT_ARRIVAL_AFTER_MS)
 
-  return waiting.reduce((acc, x) => {
-    const isSaved = saved.some(m => m.text === x.text.trim() && m.at >= (x.pressedAt ?? 0))
+  return saved.reduce((acc, m) => {
+    const isWaiting = waiting.some(x => acc.sent.includes(x) && x.text.trim() === m.text && m.at >= (x.pressedAt ?? 0))
 
-    return isSaved ? withSentArrived(acc, x.text) : acc
+    return isWaiting ? withTextArrived(acc, m.text).state : acc
   }, s)
 }

@@ -4,10 +4,10 @@ import {
   recoverStrandedCommands,
   remoteCommandState,
   undoneCommand,
-  reopenedOnRefusal,
 } from './remote-command-state'
 import { isPrPress, isPrReadFirstPress, isPrStaleReadPress, isViewBeforeReply, pressRowId } from '../view/pr-press'
 import type { PrPress } from '../view/pr-press'
+import { withMessageNotConfirmed, withMessageNotSent } from './message-moves'
 import { withDeliveryId, withUnconfirmed } from '../view/press-reducer'
 import type { Effect } from '../view/press-reducer'
 import { isRunByLook, NOT_RUN_BY_LOOK, runLocalEffects, runSends, withRan } from './press-effects'
@@ -37,6 +37,7 @@ import type { Holds } from '../view/timing'
 import type { Precondition } from '../domain/preconditions'
 import { lateCancel, pressRefusal } from '../view/press-preconditions'
 import type { RowNote, Session } from '../../types'
+import type { HeldWaits } from './held-waits'
 import type { SessionHost } from './session-host'
 import type { PressFile } from '../remote/herdr-press-file'
 import { checkPrFirst, isPlanRunByLook, withoutCheck } from './host-press-checks'
@@ -66,30 +67,31 @@ export type PressOutcome = {
   wakesAfterSettle: boolean
 }
 
-export type PressHost<S extends Session> = Pick<
-  SessionHost<S>,
-  | 'now'
-  | 'read'
-  | 'readDurable'
-  | 'commands'
-  | 'update'
-  | 'deliver'
-  | 'prepare'
-  | 'perform'
-  | 'refreshPrs'
-  | 'refreshPrsIfDue'
-  | 'checkDelegatesIfDue'
-  | 'fetchPrsInBackground'
-  | 'gh'
-  | 'glab'
-  | 'newId'
-  | 'isDeliveryHeldUntilRun'
-  | 'answerMessage'
-  | 'comparePage'
-  | 'compareInBackground'
-  | 'settleWindowMs'
-  | 'supportsResume'
->
+export type PressHost<S extends Session> = HeldWaits<S> &
+  Pick<
+    SessionHost<S>,
+    | 'now'
+    | 'read'
+    | 'readDurable'
+    | 'commands'
+    | 'update'
+    | 'deliver'
+    | 'prepare'
+    | 'perform'
+    | 'refreshPrs'
+    | 'refreshPrsIfDue'
+    | 'checkDelegatesIfDue'
+    | 'fetchPrsInBackground'
+    | 'gh'
+    | 'glab'
+    | 'newId'
+    | 'isDeliveryHeldUntilRun'
+    | 'answerMessage'
+    | 'comparePage'
+    | 'compareInBackground'
+    | 'settleWindowMs'
+    | 'supportsResume'
+  >
 
 /** A press that is saved, with what it still runs. */
 export type StartedPress = {
@@ -195,13 +197,18 @@ export async function startPress<S extends Session>(
         () => null,
         (err: unknown) => reasonOf(err),
       )
-      if (unsaved !== null) return { state: 'unconfirmed' as const, reason: unsaved }
+      if (unsaved !== null) {
+        await host.update(s => withMessageNotConfirmed(s, deliveryId))
+
+        return { state: 'unconfirmed' as const, reason: unsaved }
+      }
+      if (outcome.state === 'taken-back') return { state: 'rejected' as const, reason: outcome.reason }
+
       return outcome.state === 'accepted' ? { state: 'accepted' as const } : outcome
     },
     saveLasts: async f => (await host.update(s => ({ ...s, lastActions: f(s.lastActions) }))).lastActions,
-    reopenRefused: async (id, at) => {
-      await host.update(s => reopenedOnRefusal(s, id, at))
-    },
+    refused: async (deliveryId, reason) =>
+      (await host.update(s => withMessageNotSent(s, deliveryId, reason))).lastActions,
   }
   const isOut = async () =>
     isRepeatWhileOut(withHolds(await host.read(), holds), p, await host.now(), {
@@ -368,7 +375,7 @@ export async function startPress<S extends Session>(
     pressedAt: at,
     finish: async () => {
       try {
-        const failed = await runSends(effectHost, r.effects, rowId, Object.keys(r.lasts), at)
+        const failed = await runSends(effectHost, r.effects, rowId, at)
         if (failed?.state === 'rejected') {
           error = `Not sent: ${failed.reason}`
           isRowFailed = failed.isRowFailed

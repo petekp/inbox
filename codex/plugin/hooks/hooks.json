@@ -24,12 +24,24 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|apply_patch|mcp__.*",
+        "matcher": "Bash|apply_patch|mcp__.*|request_user_input_async",
         "hooks": [
           {
             "type": "command",
             "command": "\"${CODEX_MCP_NODE_PATH:-node}\" \"${PLUGIN_ROOT}/dist/hook.mjs\"",
             "statusMessage": "Inbox: noting what Codex runs"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -d \"${INBOX_DATA:-$PLUGIN_DATA}/waiting\" ]; then \"${CODEX_MCP_NODE_PATH:-node}\" \"${PLUGIN_ROOT}/dist/hook.mjs\"; fi",
+            "statusMessage": "Inbox: looking for your answers",
+            "timeout": 30
           }
         ]
       }

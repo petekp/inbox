@@ -29,6 +29,11 @@ Part of [Codex plugins and the Codex app](../codex-plugins.md).
   `commandWindows`, a top-level `description`. For repo-local hooks, "prefer
   resolving from the git root … Codex may be started from a subdirectory".
   (L/hooks#config-shape)
+- **Cost of a command hook** [live 2026-12-28, macOS]. Codex runs the command as
+  `$SHELL -lc <command>`. Over 40 runs the median was 7 ms for a shell test and
+  33 ms for an empty Node script. So the PostToolUse command starts Node only
+  when the folder `waiting` exists in the data folder
+  (`codex/src/waiting-mark.ts`).
 - **MCP tool hooks** (L/hooks#mcp-tool-hooks, #execution-and-lifecycle):
   - Shape: `type: "mcp_tool"`, `server`, `tool`, and `input` templates with
     `${tool_input.x}`.

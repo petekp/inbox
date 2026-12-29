@@ -1,16 +1,8 @@
-import { reopenRefusedAnswers } from '../../core/domain/ledger-reopen'
-import { saveDeliveryOutcome, withRefusedSend } from '../../core/runtime/remote-command-state'
+import { withMessageNotSent } from '../../core/runtime/message-moves'
+import { saveDeliveryOutcome } from '../../core/runtime/remote-command-state'
 import type { CommandStore } from '../../core/runtime/remote-command-state'
-import { reopenRefusedDone, sendsWithId, withFailure } from '../../core/view/press-reducer'
-import type { LastAction, Session } from '../../types'
+import type { Session } from '../../types'
 import type { Holding } from './deliver'
-
-function pendingDeliveryId(last: LastAction | undefined): string | undefined {
-  const delivery = last?.delivery
-  const isPending = delivery?.state === 'queued' || delivery?.state === 'unconfirmed'
-
-  return isPending ? delivery.id : undefined
-}
 
 /**
  * The messages agy has not read: those held back, and those typed whose prompt has not reached the hooks while their
@@ -33,29 +25,9 @@ export function refusedUnread<S extends Holding>(s: S, deliveryIds: readonly str
   const isUnread =
     s.held.some(h => refused.has(h.deliveryId)) || s.sent.some(x => x.deliveryId !== null && refused.has(x.deliveryId))
   if (!isUnread) return s
-  let { lastActions, ledger, told } = s
-  for (const deliveryId of refused) {
-    const sentRows = s.sent.flatMap(x => (x.deliveryId === deliveryId && x.row !== null ? [x.row] : []))
-    const pendingRows = Object.keys(lastActions).filter(id => pendingDeliveryId(lastActions[id]) === deliveryId)
-    const rows = [...new Set([...pendingRows, ...sentRows])]
-    for (const { row: id, at } of sendsWithId(lastActions, deliveryId))
-      ({ lastActions, ledger, told } = withRefusedSend({ lastActions, ledger, told }, { id, at }, reason, deliveryId))
-    const woken = ledger.closed.filter(c => c.doneNotification?.id === deliveryId && !rows.includes(c.id))
-    lastActions = woken.reduce((actions, c) => {
-      const last = actions[c.id]
-      return last ? withFailure(actions, [c.id], last.at, reason, deliveryId) : actions
-    }, lastActions)
-    ledger = reopenRefusedAnswers(reopenRefusedDone(ledger, deliveryId), deliveryId)
-  }
+  const refusedAll = deliveryIds.reduce((x, id) => withMessageNotSent(x, id, reason), s)
 
-  return {
-    ...s,
-    lastActions,
-    ledger,
-    told,
-    sent: s.sent.filter(x => x.deliveryId === null || !refused.has(x.deliveryId)),
-    held: s.held.filter(h => !refused.has(h.deliveryId)),
-  }
+  return { ...refusedAll, held: s.held.filter(h => !refused.has(h.deliveryId)) }
 }
 
 /** Saves the refusal of held messages to the commands they carried, read from the state before the refusal. */
