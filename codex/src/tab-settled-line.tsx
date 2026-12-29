@@ -121,7 +121,7 @@ export function SettledLine({
       {title}
       <SettledResult state={state} button={button} />
       {state.note === undefined ? null : (
-        <span class="part">
+        <span class="part settled-note">
           <Sep />
           {state.note}
         </span>

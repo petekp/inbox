@@ -73,8 +73,12 @@
   text-indent: 0;
 }
 .settled-line > .part.settled-result.own-line,
+.settled-line > .settled-note,
 .settled-line > .tone-error {
   flex-basis: 100%;
+}
+.settled-note {
+  color: var(--muted);
 }
 .settled-result > .sep {
   flex: none;
