@@ -182,22 +182,9 @@ members App
   derive replyWaiting = activeReplyWaiting or queuedOnRow.length > 0
   derive isReplyArriving = submittedDraft == replyId and (receiptWaiting or hasConfirmedReceipt)
   derive isSubmittedText = (isReplyArriving and submittedRevision == activeDraft.revision and submittedText == activeDraft.text) or queuedOnRow.filter(q => q.revision == activeDraft.revision and q.text == activeDraft.text).length > 0
-  // A reply sent while an earlier press is out goes after it: the helper takes one press on a row at a time.
-  state queuedReply = ""
-  derive isReplyQueued = queuedReply != "" and queuedReply == replyId
-  derive isRowPressOut = submittedSession == selectedSession and submittedRow == activeDraft.row and submittedDraft != replyId and receiptId != "" and not isSaveUnconfirmed
-  derive isReplyBehindPress = isPressOut or isRowPressOut
-  task queuedReplyGoes when isReplyQueued and canSendReply and mutationError == "" and matchingInbox and not isReplyBehindPress and settlingKey == "" and not pending(inbox)
-    after(1, sendReply)
-  task queuedReplyStops when queuedReply != "" and (not isReplyQueued or not canSendReply or mutationError != "")
-    after(1, stopQueuedReply)
-  action stopQueuedReply
-    heldReplyWhy = "Your reply wasn’t sent. Send it again."
-    heldReply = queuedReply
-    queuedReply = ""
   action choose(key: string, input: bool, row: string, title: string)
     foldError = ""
-    heldReply = ""
+    clearHeldReply(`${inbox.key}:${row}`)
     interaction = interaction + 1
     if key.startsWith("options:")
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, options=activePlace.options.filter(x => x != row).concat([row]))])
@@ -236,7 +223,7 @@ members App
       send sent = press(selectedSession, key, "", row, "", "", isUndoAction(inbox, key), 0)
   action edit(v: string)
     interaction = interaction + 1
-    heldReply = ""
+    clearHeldReply(replyId)
     queuedReply = ""
     let nextDrafts = drafts.map(d => d.id == replyId ? Draft(d, text=v, revision=d.revision + 1) : d)
     drafts = nextDrafts
@@ -249,7 +236,7 @@ members App
       pressOnRow(key, row)
   action sendReply
     foldError = ""
-    heldReply = ""
+    clearHeldReply(replyId)
     queuedReply = isReplyBehindPress and canSendReply ? replyId : ""
     if not isReplyBehindPress and canSendReply and replyChanged
       heldReplyWhy = activeDraft.version == "" ? "Nothing was sent. Check that this is what you’re answering, then send again." : "This changed after you began your reply, so nothing was sent. Check it, then send again."
@@ -275,7 +262,7 @@ members App
         send stored = saveDrafts(nextDrafts)
       send sent = press(selectedSession, liveReplyKey, draft, activeDraft.row, replyId, previous, false, activeDraft.revision)
   action cancelReply
-    heldReply = ""
+    clearHeldReply(replyId)
     queuedReply = ""
     if draft.trim() == ""
       takeBackUnsent(activeDraft.row)
@@ -283,7 +270,7 @@ members App
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
     navigationRevision = navigationRevision + 1
   action discard
-    heldReply = ""
+    clearHeldReply(replyId)
     queuedReply = ""
     let pendingElsewhere = queuedOnRow.filter(q => q.text != draft).length > 0
     let pendingHere = submittedDraft == replyId and submittedText != "" and submittedText != draft
@@ -312,6 +299,8 @@ members App
     if receiptId != "" and receipt.id == receiptId
       pressError = receipt.error
       recoveredId = receiptId
+      if queuedReply != ""
+        stopQueuedReply()
       let submitted = draftFor(drafts, submittedDraft)
       if submitted.id != "" and submitted.text.trim() == "" and submittedText != ""
         let nextDrafts = drafts.map(d => d.id == submittedDraft ? Draft(d, text=submittedText) : d)

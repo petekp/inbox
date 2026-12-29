@@ -3,6 +3,7 @@ import { existsSync, openSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import type { Result } from '../app.contract'
 import type { SavedReceipt } from '../bridge/receipt-store'
 import { startFixture } from '../tests/fixture-server'
 import { missingCompilerTool } from './missing-tools'
@@ -45,7 +46,12 @@ type Page = {
   setDefaultTimeout: (ms: number) => void
   setViewportSize: (size: typeof LOW_WINDOW) => Promise<void>
 }
-type Route = { request: () => { url: () => string }; abort: () => Promise<void>; continue: () => Promise<void> }
+type Route = {
+  request: () => { url: () => string }
+  abort: () => Promise<void>
+  continue: () => Promise<void>
+  fulfill: (answer: { json: Result<'press'> }) => Promise<void>
+}
 type BrowserContext = {
   addCookies: (cookies: { name: string; value: string; url: string }[]) => Promise<void>
   newPage: () => Promise<Page>
@@ -179,25 +185,57 @@ async function pageShows(page: Page, note: string, isShown: boolean): Promise<bo
   return false
 }
 
-async function checkEditWhileWaiting(
-  page: Page,
-  origin: string,
-  ask: { id: string; title: string },
-  receipts: string,
-  letPressesGo: () => void,
-): Promise<void> {
-  const earlier = await savedReceipts(receipts)
+type HelperControl = { holdPresses: () => void; letPressesGo: () => void; answerReceiptsAs: (state: string) => void }
+type Ask = { id: string; title: string }
+
+async function controlHelper(context: BrowserContext): Promise<HelperControl> {
+  let held = Promise.withResolvers<void>()
+  held.resolve()
+  let receiptState = ''
+  await context.route('**/api/press', async route => {
+    await held.promise
+    await route.continue()
+  })
+  await context.route('**/api/receipt*', route => {
+    if (receiptState === '') return route.continue()
+    const id = new URL(route.request().url()).searchParams.get('id') ?? ''
+    return route.fulfill({ json: { ok: true, id, state: receiptState, error: '' } })
+  })
+  return {
+    holdPresses: () => {
+      held = Promise.withResolvers<void>()
+    },
+    letPressesGo: () => held.resolve(),
+    answerReceiptsAs: state => {
+      receiptState = state
+    },
+  }
+}
+
+async function sendBehindExplain(page: Page, origin: string, ask: Ask, helper: HelperControl): Promise<void> {
   const row = await typeReply(page, origin, ask.title, WAITING_REPLY)
+  helper.holdPresses()
   await row.getByRole('button', { name: 'Explain', exact: true }).click()
   await page.getByTestId('send-asks').click()
   if (!(await pageShows(page, WAITING_NOTE, true)))
     throw new Error('Send was pressed while Explain was out, and the page did not say that the reply waits.')
+}
+
+async function checkEditWhileWaiting(
+  page: Page,
+  origin: string,
+  ask: Ask,
+  receipts: string,
+  helper: HelperControl,
+): Promise<void> {
+  const earlier = await savedReceipts(receipts)
+  await sendBehindExplain(page, origin, ask, helper)
   await page.getByTestId('reply-asks').pressSequentially(ADDED_WORDS)
   if (!(await pageShows(page, WAITING_NOTE, false)))
     throw new Error('A waiting reply was edited, and the page still says that it will send.')
   if ((await page.locator('body').innerText()).includes(UNSENT_NOTE))
     throw new Error('A waiting reply was edited, and the page says that it failed to send.')
-  letPressesGo()
+  helper.letPressesGo()
   await receivedReply(receipts, earlier, 'click')
   await Bun.sleep(UNASKED_SEND_WAIT_MS)
   const afterExplain = await savedReceipts(receipts)
@@ -205,6 +243,50 @@ async function checkEditWhileWaiting(
     throw new Error('A waiting reply was edited, and it was sent without another press of Send.')
   await page.getByTestId('send-asks').click()
   checkReceived(await receivedReply(receipts, afterExplain, 'click'), ask.id, WAITING_REPLY + ADDED_WORDS)
+}
+
+async function checkWaitingReplyGoes(
+  page: Page,
+  origin: string,
+  ask: Ask,
+  receipts: string,
+  helper: HelperControl,
+): Promise<void> {
+  const earlier = await savedReceipts(receipts)
+  await sendBehindExplain(page, origin, ask, helper)
+  helper.letPressesGo()
+  for (const end = Date.now() + RECEIPT_LIMIT_MS; Date.now() < end; await Bun.sleep(50)) {
+    const names = (await savedReceipts(receipts)).filter(file => !earlier.includes(file))
+    const saved: SavedReceipt[] = await Promise.all(
+      names.map(async file => JSON.parse(await readFile(join(receipts, file), 'utf8'))),
+    )
+    const reply = saved.find(receipt => receipt.text !== '')
+    if (reply) return checkReceived(reply, ask.id, WAITING_REPLY)
+  }
+  throw new Error('Explain was confirmed, and the reply that waited behind it was never sent.')
+}
+
+async function checkWaitingReplyStays(
+  page: Page,
+  origin: string,
+  ask: Ask,
+  receipts: string,
+  helper: HelperControl,
+  state: 'unconfirmed' | 'cancelled',
+): Promise<void> {
+  const earlier = await savedReceipts(receipts)
+  await sendBehindExplain(page, origin, ask, helper)
+  helper.answerReceiptsAs(state)
+  helper.letPressesGo()
+  if (!(await pageShows(page, UNSENT_NOTE, true)))
+    throw new Error(`Explain ended as ${state}, and the page did not say that the waiting reply was not sent.`)
+  await Bun.sleep(UNASKED_SEND_WAIT_MS)
+  if ((await savedReceipts(receipts)).length !== earlier.length + 1)
+    throw new Error(`Explain ended as ${state}, and the reply that waited behind it was sent.`)
+  const kept = await page.getByTestId('reply-asks').inputValue()
+  if (kept !== WAITING_REPLY)
+    throw new Error(`Explain ended as ${state}, and the reply field then held ${JSON.stringify(kept)}.`)
+  helper.answerReceiptsAs('')
 }
 
 function checkReceived(receipt: SavedReceipt, rowId: string, text: string): void {
@@ -229,8 +311,11 @@ async function checkSend(): Promise<void> {
     ask.actions.some(action => action.input && action.label === 'Reply'),
   )
   if (!row || !quickRow) throw new Error('The made-up session has fewer than two rows with a Reply button.')
-  const waitingRow = otherRows.find(ask => ask.actions.some(action => action.label === 'Explain'))
-  if (!waitingRow) throw new Error('The made-up session has no third row with a Reply and an Explain button.')
+  const [editedRow, sentRow, unconfirmedRow, cancelledRow] = otherRows.filter(ask =>
+    ask.actions.some(action => action.label === 'Explain'),
+  )
+  if (!editedRow || !sentRow || !unconfirmedRow || !cancelledRow)
+    throw new Error('The made-up session has fewer than four more rows with a Reply and an Explain button.')
 
   await buildFor(fixture.origin, dist, join(work, 'build.log'))
 
@@ -261,15 +346,26 @@ async function checkSend(): Promise<void> {
     await within(PAGE_LIMIT_MS, 'Opening the page and sending a reply', checkReply(row, REPLY, 'click'))
     await page.setViewportSize(LOW_WINDOW)
     await within(PAGE_LIMIT_MS, 'Sending a reply with Enter', checkReply(quickRow, QUICK_REPLY, 'Enter'))
-    const { promise: pressesMayGo, resolve: letPressesGo } = Promise.withResolvers<void>()
-    await context.route('**/api/press', async route => {
-      await pressesMayGo
-      await route.continue()
-    })
+    const helper = await controlHelper(context)
     await within(
       PAGE_LIMIT_MS,
       'Editing a reply that waits behind another press',
-      checkEditWhileWaiting(page, fixture.origin, waitingRow, receipts, letPressesGo),
+      checkEditWhileWaiting(page, fixture.origin, editedRow, receipts, helper),
+    )
+    await within(
+      PAGE_LIMIT_MS,
+      'Sending a reply behind a confirmed press',
+      checkWaitingReplyGoes(page, fixture.origin, sentRow, receipts, helper),
+    )
+    await within(
+      PAGE_LIMIT_MS,
+      'Keeping a reply behind an unconfirmed press',
+      checkWaitingReplyStays(page, fixture.origin, unconfirmedRow, receipts, helper, 'unconfirmed'),
+    )
+    await within(
+      PAGE_LIMIT_MS,
+      'Keeping a reply behind a cancelled press',
+      checkWaitingReplyStays(page, fixture.origin, cancelledRow, receipts, helper, 'cancelled'),
     )
   } catch (error) {
     const shown = await within(5_000, 'Reading the page', page.locator('body').innerText()).catch(String)

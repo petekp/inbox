@@ -211,6 +211,7 @@ component App
   members "./app-motion.contract"
   members "./app-shown-parts.contract"
   members "./app-end-room.contract"
+  members "./app-queued-reply.contract"
   members "./app-help.contract"
   members "./app-keyboard.contract"
   members "./app-pr-controls.contract"
