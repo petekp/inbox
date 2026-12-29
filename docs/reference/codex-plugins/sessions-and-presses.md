@@ -182,6 +182,9 @@ threads a root thread and its forks belong to. They differ after a fork.
     from the head of Codex's queue, so one stays behind a message the person
     typed there, and one whose text they changed stays too. When Codex does not
     say what its queue holds, the message waits there as before.
+  - An answer goes only together with every later reply on its row. A later
+    reply that can still be cancelled, is still being sent, or stands behind a
+    typed message keeps the answer in the queue too.
   - A turn can end right after the delete and lose the message, so the inbox
     reads the chat's log for the message's id. When the turn completed without
     it, nothing reached the agent since and the queue is empty, the message is

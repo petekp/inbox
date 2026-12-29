@@ -19,6 +19,8 @@ import {
 } from './handover-fixtures'
 
 const [FIRST, SECOND] = ANSWERS
+const YES = { row: 'i1', text: 'Re "Delete it?": Yes', deliveryId: 'd1', queuedId: 'q1' }
+const NO = { row: 'i1', text: 'Re "Delete it?": No, keep it', deliveryId: 'd2', queuedId: 'q2' }
 const RETRIED_AT = PRESSED_AT + 60_000
 
 for (const phase of ['uncertain', 'attempting'] as const)
@@ -114,4 +116,70 @@ test('an answer lost to a stop reads not confirmed and is not sent again, since 
 
   assert.deepEqual(t.resent(), [])
   assert.deepEqual(await t.deliveries(), ['unconfirmed'])
+})
+
+test('an answer waits while the reply that changes it can still be cancelled, and both are handed over in order once it is sent', async () => {
+  const t = await runningTurn([YES, NO])
+  const sent = await t.state()
+  t.codex.put(queuedOf([YES]))
+  await updateState(t.dir, 's1', s => {
+    const last = s.lastActions.i1
+    assert.ok(last)
+    const delivery = { state: 'held' as const, message: NO.text, until: PRESSED_AT + 10_000, by: null }
+
+    return { ...s, sent: s.sent.slice(0, 1), lastActions: { i1: { ...last, delivery } } }
+  })
+
+  assert.equal(await t.hook('PostToolUse'), null)
+  assert.deepEqual(t.codex.left(), ['q1'])
+
+  t.codex.put(queuedOf([YES, NO]))
+  await updateState(t.dir, 's1', s => ({ ...s, sent: sent.sent, lastActions: sent.lastActions }))
+  const given = contextOf(await t.hook('PostToolUse'))
+  assert.ok(given.includes(YES.text))
+  assert.ok(given.indexOf(YES.text) < given.indexOf(NO.text))
+})
+
+for (const phase of ['uncertain', 'attempting'] as const)
+  test(`an answer waits while the sending of the reply that changes it is ${phase}`, async () => {
+    const t = await runningTurn([YES, NO], codexWithQueue(queuedOf([YES])))
+    await updateState(t.dir, 's1', s => ({
+      ...s,
+      sent: s.sent.map(x => (x.deliveryId === 'd2' ? { ...x, phase, queuedId: null } : x)),
+    }))
+    t.setNow(RETRIED_AT)
+
+    assert.equal(await t.hook('PostToolUse'), null)
+    assert.deepEqual(t.codex.left(), ['q1'])
+  })
+
+test('an answer stays in the queue when a typed message stands between it and the reply that changes it', async () => {
+  const [yes, no] = queuedOf([YES, NO])
+  assert.ok(yes && no)
+  const t = await runningTurn([YES, NO], codexWithQueue([yes, { id: 'typed', text: 'Wait' }, no]))
+
+  assert.equal(await t.hook('PostToolUse'), null)
+  assert.deepEqual(t.codex.left(), ['q1', 'typed', 'q2'])
+})
+
+test('an answer is not handed over when Codex does not say whether it gave the reply that changes it', async () => {
+  const t = await runningTurn([YES, NO], codexWithQueue(queuedOf([YES, NO]), 'hangs up on the second'))
+
+  assert.equal(await t.hook('PostToolUse'), null)
+  assert.deepEqual(t.codex.left(), ['q2'])
+})
+
+test('the person’s words come after what Inbox says of its rows', async () => {
+  const t = await runningTurn([YES, NO])
+  await updateState(t.dir, 's1', s => ({
+    ...s,
+    ledger: {
+      ...s.ledger,
+      closed: [{ id: 'i1', kind: 'question', ask: 'Delete it?', how: 'answered', outcome: 'Yes', at: PRESSED_AT }],
+    },
+  }))
+
+  const given = contextOf(await t.hook('PostToolUse'))
+  assert.ok(given.includes('"Delete it?" → Yes'))
+  assert.ok(given.lastIndexOf('"Delete it?" → Yes') < given.indexOf(NO.text))
 })

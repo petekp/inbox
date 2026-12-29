@@ -150,8 +150,15 @@ export type SessionState = Session & {
   endedAt: number | null
 }
 
-/** A queued message a hook took, or was taking, out of Codex's queue during the turn `turnId`. */
-export type Handover = { deliveryId: string; queuedId: string; text: string; turnId: string; at: number }
+/** A queued message a hook took, or was taking, out of Codex's queue during the turn `turnId`, and the row it answers. */
+export type Handover = {
+  deliveryId: string
+  queuedId: string
+  text: string
+  row: string | null
+  turnId: string
+  at: number
+}
 
 /** A prompt whose sender its hook does not name: the id of its Codex turn, and the ledger turn it started. */
 type UntaggedPrompt = { turnId: string; ledgerTurn: number }

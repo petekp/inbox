@@ -33,16 +33,23 @@ export async function queueMessage(
 /** What Codex's queue did with a message: gave it, no longer had it, or kept it. */
 export type TakeOutcome = 'taken' | 'gone' | 'left'
 
+type Queued = { queuedId: string; text: string; row: string | null }
+
+/** Those of `messages` that came after `m` on the same row. */
+export const laterOnRow = <T extends Queued>(messages: readonly T[], m: T): T[] =>
+  m.row === null ? [] : messages.slice(messages.indexOf(m) + 1).filter(x => x.row === m.row)
+
 /**
  * Takes messages out of the chat's queue, in order, each only while it is at the head. So one stays behind anything
- * else that waits there, such as a message the person typed, and behind one whose text they changed there. Codex tells
- * one caller alone that it deleted a message, so one process alone gets `taken` for it. A message that is missing from
- * the answer may be in either place. Null when Codex did not say what its queue holds, so nothing left it.
+ * else that waits there, such as a message the person typed, and behind one whose text they changed there. One stays
+ * too when a later reply on its row cannot come out with it. Codex tells one caller alone that it deleted a message, so
+ * one process alone gets `taken` for it. A message that is missing from the answer may be in either place. Null when
+ * Codex did not say what its queue holds, so nothing left it.
  */
 export async function takeFromQueue(
   cli: string,
   threadId: string,
-  messages: readonly { queuedId: string; text: string }[],
+  messages: readonly Queued[],
 ): Promise<Map<string, TakeOutcome> | null> {
   let outcomes: Map<string, TakeOutcome> | null = null
   await withAppServer(
@@ -52,14 +59,17 @@ export async function takeFromQueue(
       const found = new Map<string, TakeOutcome>(messages.map(m => [m.queuedId, 'left']))
       outcomes = found
       const entries = [...queue]
-      for (const [n, { queuedId, text }] of messages.entries()) {
+      const isInFront = ({ queuedId, text }: Queued, n: number) =>
+        entries[n]?.[0] === queuedId && entries[n]?.[1]?.trim() === text.trim()
+      const firstBehind = messages.findIndex((m, n) => !isInFront(m, n))
+      const inFront = firstBehind < 0 ? messages : messages.slice(0, firstBehind)
+      for (const m of messages) {
+        const { queuedId } = m
         if (!queue.has(queuedId)) {
           found.set(queuedId, 'gone')
           return
         }
-        const [headId, headText] = entries[n] ?? []
-        const isAtHead = headId === queuedId && headText?.trim() === text.trim()
-        if (!isAtHead) return
+        if (![m, ...laterOnRow(messages, m)].every(x => inFront.includes(x))) return
         found.delete(queuedId)
         const params = { threadId, queuedSubmissionId: queuedId }
         const answer = (await call('thread/queue/delete', params)) as { deleted?: unknown }

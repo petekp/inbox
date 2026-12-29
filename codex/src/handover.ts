@@ -10,8 +10,10 @@ import { attemptRunner, recordDelivery } from '../../core/runtime/session-presse
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import { compacted, recordPrompt, startTurn } from '../../core/runtime/session-turns'
 import { withArrival, withUnconfirmed } from '../../core/view/press-reducer'
+import { isHeldSend } from '../../core/view/pressed'
 import { isTabOpen } from './core'
 import { dialogAnswersOf } from './dialog-reply'
+import { laterOnRow } from './message-queue'
 import type { TakeOutcome } from './message-queue'
 import { QUEUE_LOST_AFTER_MS } from './rollout-arrivals'
 import { contentText, jsonRecord, record, textOf } from './rollout-rows'
@@ -46,7 +48,8 @@ const isQueued = (x: Sent): x is QueuedSend => x.phase === 'accepted' && x.queue
  * The inbox messages a hook may ask Codex's queue for, in the order they were sent. There are none while an earlier
  * handover is open. They stop at a send that may still be on its way to the queue, and at one that has to arrive as the
  * person's own message: an answer to an open dialog, which closes the dialog only that way, or one that does not fit in
- * a hook's text. What else waits in the queue, such as a message typed there, only `takeFromQueue` sees.
+ * a hook's text. None goes without every later reply on its row, which may take it back, as "No" does after "Yes".
+ * What else waits in the queue, such as a message typed there, only `takeFromQueue` sees.
  */
 export function waitingMessages(s: SessionState, now: number): QueuedSend[] {
   if (s.handovers?.length) return []
@@ -60,7 +63,20 @@ export function waitingMessages(s: SessionState, now: number): QueuedSend[] {
     return bytes > HANDED_OVER_BYTES || dialogAnswersOf(x.text).length > 0
   })
 
-  return stop < 0 ? queued : queued.slice(0, stop)
+  return withLaterReplies(s, stop < 0 ? queued : queued.slice(0, stop))
+}
+
+/** The first of `messages`, up to one whose row has a later reply that is not among them, sent or still held for Cancel. */
+function withLaterReplies(s: SessionState, messages: QueuedSend[]): QueuedSend[] {
+  const lacksLaterReply = ({ row, deliveryId }: QueuedSend) => {
+    if (row === null) return false
+    const later = s.sent.slice(s.sent.findIndex(x => x.deliveryId === deliveryId) + 1).filter(x => x.row === row)
+
+    return isHeldSend(s.lastActions[row]) || later.some(x => !messages.some(m => m.deliveryId === x.deliveryId))
+  }
+  const stop = messages.findIndex(lacksLaterReply)
+
+  return stop < 0 ? messages : withLaterReplies(s, messages.slice(0, stop))
 }
 
 const without = (s: SessionState, deliveryIds: readonly string[]): SessionState => ({
@@ -100,8 +116,8 @@ export async function handOver(
   if (askable(await host.read()).length === 0) return null
   let claims: Handover[] = []
   const claimed = await host.update(s => {
-    claims = askable(s).map(({ deliveryId, queuedId, text }) => {
-      return { deliveryId, queuedId, text, turnId, at: host.now() }
+    claims = askable(s).map(({ deliveryId, queuedId, text, row }) => {
+      return { deliveryId, queuedId, text, row, turnId, at: host.now() }
     })
 
     return claims.length === 0 ? s : { ...s, handovers: [...(s.handovers ?? []), ...claims] }
@@ -114,10 +130,12 @@ export async function handOver(
   let text: string | null = null
   await host.update(s => {
     const taken = withOutcome('taken')
-    const handed = taken.filter(c => isClaimed(s, c))
-    // Another process settled these while the hook took them, so their turn is over.
-    const tooLate = taken.filter(c => !isClaimed(s, c) && s.sent.some(x => x.queuedId === c.queuedId))
-    const settled = tooLate.reduce(withNotConfirmed, withOutcome('gone').reduce(withoutQueued, s))
+    const isWhole = (c: Handover) => laterOnRow(claims, c).every(l => taken.includes(l))
+    const handed = taken.filter(c => isClaimed(s, c) && isWhole(c))
+    // Another process settled these while the hook took them, so their turn is over, or a later reply on their row
+    // did not come out of the queue with them.
+    const notHanded = taken.filter(c => !handed.includes(c) && s.sent.some(x => x.queuedId === c.queuedId))
+    const settled = notHanded.reduce(withNotConfirmed, withOutcome('gone').reduce(withoutQueued, s))
     const left = without(
       settled,
       withOutcome('left').map(c => c.deliveryId),
@@ -141,7 +159,8 @@ export async function handOver(
     )
     const { lastActions, sent, handovers } = left
     const waiting = { ...noted.state, lastActions, sent, handovers }
-    const whole = [...messages, ...noted.notes].join('\n\n')
+    // What the inbox says of a row can be older than the person's words on it, so their words come last.
+    const whole = [...noted.notes, ...messages].join('\n\n')
     const fits = Buffer.byteLength(whole) <= HANDED_OVER_BYTES
     text = fits ? whole : messages.join('\n\n')
 

@@ -16,7 +16,7 @@ export const ANSWERS = [
 ]
 
 type Queued = { id: string; text: string }
-type Deletes = 'answers' | 'deletes and hangs up' | 'hangs up' | 'refuses'
+type Deletes = 'answers' | 'deletes and hangs up' | 'hangs up' | 'hangs up on the second' | 'refuses'
 
 export const queuedOf = (answers: { queuedId: string; text: string }[]): Queued[] =>
   answers.map(a => ({ id: a.queuedId, text: a.text }))
@@ -43,6 +43,7 @@ export function codexWithQueue(entries: Queued[], deletes: Deletes = 'answers') 
       `    answer(id, { data: entries.map(e => ({ id: e.id, input: input(e.text) })), nextCursor: null })`,
       `  if (method === 'thread/queue/delete') {`,
       `    if (${deletes === 'hangs up'}) process.exit(1)`,
+      `    if (${deletes === 'hangs up on the second'} && entries.length < ${entries.length}) process.exit(1)`,
       `    fs.writeFileSync(queue, JSON.stringify(entries.filter(e => e.id !== params.queuedSubmissionId)))`,
       `    if (${deletes === 'deletes and hangs up'}) process.exit(1)`,
       `    answer(id, { deleted: entries.some(e => e.id === params.queuedSubmissionId) })`,
