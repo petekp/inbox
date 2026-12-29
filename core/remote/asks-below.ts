@@ -1,4 +1,4 @@
-import type { AskBelow } from '../domain/ask-match'
+import { type AskBelow, NO_SESSIONS_BELOW, type SessionsBelow } from '../domain/ask-match'
 import type { Run } from '../domain/gh'
 import { herdrSessionTitle, type SessionSummary } from '../domain/session-tree'
 import { isSessionFile, sessionFile } from '../view/session-files'
@@ -61,58 +61,59 @@ function tabOf(t: TerminalListEntry, address: string): string {
 }
 
 /**
- * The open questions and tasks of the sessions under the one in Herdr app terminal `target`, from the summaries their
- * hosts write in `stateFolder`, leaving out a summary whose process has ended. `hc connect` lists only this machine's terminals, and the summaries are this machine's,
- * so a session on a connected machine counts for none. None outside an app terminal, without a state folder, or
- * when no `hc` answers with a list it can read.
+ * The open questions and tasks of the sessions under the one in Herdr app terminal `target`, and their repositories,
+ * from the summaries their hosts write in `stateFolder`, leaving out a summary whose process has ended. `hc connect`
+ * lists only this machine's terminals, and the summaries are this machine's, so a session on a connected machine counts
+ * for none. None outside an app terminal, without a state folder, or when no `hc` answers with a list it can read.
  */
-export async function asksBelow(
+export async function sessionsBelow(
   target: HerdrTarget | null,
   run: Run,
   files: SummaryReads,
   stateFolder: string | null,
-): Promise<AskBelow[]> {
-  if (target?.kind !== 'terminal' || stateFolder === null) return []
+): Promise<SessionsBelow> {
+  if (target?.kind !== 'terminal' || stateFolder === null) return NO_SESSIONS_BELOW
   const listed = await terminalList(run, target.hc, target.terminal)
   const below = listed ? terminalsBelow(listed, target.terminal) : []
-  if (below.length === 0) return []
+  if (below.length === 0) return NO_SESSIONS_BELOW
   const folder = localSummariesFolder(stateFolder)
   const names = await files.list(folder)
-  const asks = await Promise.all(
+  const sessions = await Promise.all(
     below.map(async t => {
       const sessionId = textOf(t.labels[SESSION_LABEL])
-      if (sessionId === null || !isSessionFile(`${sessionId}.json`)) return []
+      if (sessionId === null || !isSessionFile(`${sessionId}.json`)) return NO_SESSIONS_BELOW
       const ending = `-${sessionFile(sessionId)}`
       const read = await Promise.all(
         names.filter(n => n.endsWith(ending)).map(async n => readLocalSummary(await files.read(`${folder}/${n}`))),
       )
-      const summaries = await runningOnly(read, files)
+      const summaries = (await runningOnly(read, files)).filter(({ summary }) => summary.sessionId === sessionId)
       const address = t.address as string
       const tab = tabOf(t, address)
 
-      return summaries.flatMap(({ summary, ...running }) =>
-        summary.sessionId !== sessionId
-          ? []
-          : summary.asks.flatMap(a =>
-              a.kind === 'question' || a.kind === 'task'
-                ? [{ kind: a.kind, ask: a.title, tab, terminal: address, ...running }]
-                : [],
-            ),
+      const asks = summaries.flatMap(({ summary, ...running }) =>
+        summary.asks.flatMap(a =>
+          a.kind === 'question' || a.kind === 'task'
+            ? [{ kind: a.kind, ask: a.title, tab, terminal: address, ...running }]
+            : [],
+        ),
       )
+      const repos = summaries.flatMap(({ summary }) => summary.repo ?? [])
+
+      return { asks, repos }
     }),
   )
 
-  return asks.flat()
+  return { asks: sessions.flatMap(s => s.asks), repos: [...new Set(sessions.flatMap(s => s.repos))] }
 }
 
-/** `asksBelow`, read again at each call. None when the read throws. */
-export function asksBelowReads(
+/** `sessionsBelow`, read again at each call. None when the read throws. */
+export function sessionsBelowReads(
   target: HerdrTarget | null,
   run: Run,
   files: SummaryReads,
   stateFolder: string | null,
-): () => Promise<AskBelow[]> {
-  return () => asksBelow(target, run, files, stateFolder).catch(() => [])
+): () => Promise<SessionsBelow> {
+  return () => sessionsBelow(target, run, files, stateFolder).catch(() => NO_SESSIONS_BELOW)
 }
 
 /**
@@ -125,14 +126,14 @@ export function mayRecordAsk(input: Record<string, unknown>): boolean {
   return hasId || input.kind === 'question' || input.kind === 'task'
 }
 
-/** `asksBelowReads`, for a `record` call's input. None for a new finding. */
+/** The open asks `sessionsBelow` reads, for a `record` call's input. None for a new finding. */
 export function asksBelowReader(
   target: HerdrTarget | null,
   run: Run,
   files: SummaryReads,
   stateFolder: string | null,
-): (input: Record<string, unknown>) => Promise<AskBelow[]> {
-  const read = asksBelowReads(target, run, files, stateFolder)
+): (input: Record<string, unknown>) => Promise<readonly AskBelow[]> {
+  const read = sessionsBelowReads(target, run, files, stateFolder)
 
-  return async input => (mayRecordAsk(input) ? read() : [])
+  return async input => (mayRecordAsk(input) ? (await read()).asks : [])
 }

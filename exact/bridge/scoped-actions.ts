@@ -22,7 +22,14 @@ import type { Effect } from '../../core/view/press-reducer'
 import type { ScopedAskRow, ScopedFindingRow, ScopedView } from '../../core/view/scoped-view'
 import type { SessionView } from '../../core/view/session-view'
 import type { Result } from '../app.contract'
-import { commandParts, inlineParts, toneColor, withoutLocalActions, type AllowedAction } from './row-view'
+import {
+  commandParts,
+  inlineParts,
+  NO_VIEWER_FILE,
+  toneColor,
+  withoutLocalActions,
+  type AllowedAction,
+} from './row-view'
 
 type LocalEffect = Extract<Effect, { kind: 'open' | 'copy' }>
 
@@ -207,6 +214,7 @@ function makeScopedButton(o: {
     disabled,
     input: o.press.action === 'type',
     opensFile: false,
+    ...NO_VIEWER_FILE,
     reason: o.reason ?? (blockedReadOnly ? 'This session is read-only.' : ''),
     command: o.command,
     icon: o.icon ?? '',

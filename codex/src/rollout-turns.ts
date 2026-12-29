@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url'
+
 import { flattenConversation } from '../../core/domain/conversation'
 import { codexPlanOf } from '../../core/domain/host-tasks'
 import type { Turn } from '../../core/domain/conversation'
@@ -10,8 +12,8 @@ import { isUnranOutput, UNRAN_MARKERS, unranCalls } from './rollout-unran'
 import { dialogLines } from './dialogs'
 import { DIALOG_TOOL, dialogAnswersOf } from './dialog-reply'
 
-/** A shell command that finished, with the text it printed. */
-type FinishedCommand = { command: string; output: string }
+/** A shell command that finished, with the text it printed and the folder it ran in, when its row names one. */
+type FinishedCommand = { command: string; output: string; folder?: string }
 /** The Codex tool that writes the agent's plan: the rows of the plan, each with a step and a status. */
 const PLAN_TOOL = 'update_plan'
 
@@ -160,6 +162,16 @@ export function* linesOfTurn(lines: string[], turnId: string | undefined) {
   }
 }
 
+/** The path of the folder a row names by its path or as a `file:` address, or null. */
+function folderOf(cwd: unknown): string | null {
+  try {
+    const named = textOf(cwd)
+    return (named.startsWith('file:') ? fileURLToPath(named) : named) || null
+  } catch {
+    return null
+  }
+}
+
 /** What the agent did in a turn, as `turnIn` says, read from the lines `rolloutTail` gives. */
 export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
   const none: TurnRows = {
@@ -205,7 +217,12 @@ export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
       if (row.type === 'event_msg' && p.type === 'item_completed' && p.item?.type === 'CommandExecution') {
         if (p.item.status === 'declined') continue
         const output = p.item.aggregated_output
-        turn.executions.push({ command: commandText(p.item.command), output: isText(output) ? output : '' })
+        const folder = folderOf(p.item.cwd)
+        turn.executions.push({
+          command: commandText(p.item.command),
+          output: isText(output) ? output : '',
+          ...(folder === null ? {} : { folder }),
+        })
       } else if (row.type === 'event_msg' && p.type === 'item_completed' && p.item?.type === 'AgentMessage') {
         turn.itemTexts.push(contentText(p.item.content))
       } else if (row.type === 'response_item' && p.type === 'message' && p.role === 'assistant') {

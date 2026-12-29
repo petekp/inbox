@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
+import { basename } from 'node:path'
 import { json } from './access-routes'
 import { downloadOf } from './artifacts'
 import { filePressOf } from './local-actions'
-import { viewerType } from './preview-files'
+import { kindOf, readAgentFile, viewerType } from './preview-files'
 import { besideFile, endPreview, openPreview, previewAt, type Opener, type Preview } from './previews'
 import { framePage, optionPage, picturePage, TAB_SCRIPT, tabPage, tabProblemPage, textPage } from './preview-html'
 
@@ -132,6 +133,18 @@ function noteOf({ leftOut, hasFilesOff, hasUnreadNames }: Preview): string {
   ]
     .filter(Boolean)
     .join(' ')
+}
+
+/** The picture or PDF a press opens, in one answer to the iPhone's tap. A viewer closed since then reads nothing. */
+export async function viewerFile(press: unknown, closed: AbortSignal): Promise<Response> {
+  const { source } = await filePressOf(press)
+  const { bytes } = await readAgentFile(source.binding, source.path, source.projectFolder, {
+    isWanted: async () => !closed.aborted,
+  })
+  const name = basename(source.path)
+  const type = viewerType(kindOf(name, bytes), name)
+  if (type === null) throw new Error('This file isn’t a picture or a PDF.')
+  return answer(new Blob([new Uint8Array(bytes)]), { type })
 }
 
 /** The routes that need a device's key: opening a file in a tab, the tab itself, and a picture's or a PDF's bytes. */

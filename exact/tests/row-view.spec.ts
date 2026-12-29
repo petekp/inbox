@@ -86,6 +86,22 @@ test('a finding opens its file without the line number, and its link as it was w
     expect(await targetOf(link)).toContain(link)
 })
 
+test('a button names the picture or PDF it opens in the iPhone’s viewer, and no other file', async () => {
+  const s = fixtureSession(Date.now())
+  const [finding] = s.ledger.findings
+  if (!finding) throw new Error('The fixture has no finding')
+  const viewerFileOf = (path: string) => {
+    finding.path = path
+    const groups = projectRowGroups(binding, sessionView(s, Date.now(), 1000), new Map(), new Map())
+    const row = groups.findingGroups.flatMap(group => group.rows).find(({ id }) => id === finding.id)
+    return row?.allActions.map(action => action.viewerFile).filter(name => name !== '')
+  }
+  expect(viewerFileOf('/shots/plan.pdf')).toEqual(['plan.pdf'])
+  expect(viewerFileOf('/shots/after.png')).toEqual(['after.png'])
+  for (const path of ['/shots/drawing.svg', '/shots/page.html', '/shots/notes.txt', 'https://example.com/a.png'])
+    expect(viewerFileOf(path)).toEqual([])
+})
+
 test('extended host actions stay disabled until the publisher advertises them', async () => {
   const { view, groups, allowed } = await projected()
   const legacy = groups.askGroups

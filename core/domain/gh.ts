@@ -24,6 +24,9 @@ export const TIMED_OUT_CODE = -2
 
 const GIT_TIMEOUT_MS = 5000
 
+/** The agent waits on this read after a push, so it gives up sooner. */
+const PUSHED_REMOTES_TIMEOUT_MS = 1000
+
 /**
  * Where `folder` is in Git now. `branch` is null when git names none, as outside a repository or on a detached HEAD.
  * `repo` is the repository of the remote gh would pick, or when no remote is on GitHub, the one glab would: `upstream`,
@@ -78,6 +81,18 @@ async function gitlabHostsFor(run: Run, folder: string, remotes: { url: string }
   for (const { alias, host } of resolved) if (host && known.hosts.has(host)) known.ssh.set(alias, host)
 
   return known
+}
+
+/**
+ * The path of each repository that a remote of a folder names, as `remotePathOf` gives it. The folder is the one
+ * `through` leads to, each from the one before, starting in `folder`. None when git finds no repository there.
+ */
+export async function remotePathsIn(run: Run, folder: string, through: string[]): Promise<string[]> {
+  const options = through.flatMap(next => ['-C', next])
+  const r = await run(['git', ...options, 'remote', '-v'], { cwd: folder, timeoutMs: PUSHED_REMOTES_TIMEOUT_MS })
+  const listed = r.code === 0 ? remotesIn(r.stdout) : []
+
+  return [...new Set(listed.flatMap(remote => remotePathOf(remote.url) ?? []))]
 }
 
 /** Each remote's name and URL, from `git remote -v`. */

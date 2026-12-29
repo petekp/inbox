@@ -143,11 +143,15 @@ export function rankOf(pr: PrView, ranked: string[]): number | null {
 }
 
 /**
- * The open PRs of `ranked` come first, in its order. The rest follow by status, then newest first. The status is
- * read without sent threads, so sending a thread to the agent does not move its PR while the press shows; only a
- * fetch from GitHub can.
+ * The open PRs of `ranked` come first, in its order. The rest follow, those `isOwn` names before the others, each
+ * group by status, then newest first. The status is read without sent threads, so sending a thread to the agent does
+ * not move its PR while the press shows; only a fetch from GitHub can.
  */
-export function inPrOrder(prs: PrView[], ranked: string[] = []): PrView[] {
+export function inPrOrder(
+  prs: PrView[],
+  ranked: string[] = [],
+  isOwn: (ref: string) => boolean = () => true,
+): PrView[] {
   const place = (pr: PrView) => rankOf(pr, ranked) ?? Infinity
   const status = new Map(prs.map(pr => [pr, STATUS_ORDER[readiness(pr).status]]))
   const byPlace = (a: PrView, b: PrView) => {
@@ -157,7 +161,12 @@ export function inPrOrder(prs: PrView[], ranked: string[] = []): PrView[] {
   }
 
   return [...prs].sort(
-    (a, b) => byPlace(a, b) || status.get(a)! - status.get(b)! || b.number - a.number || a.ref.localeCompare(b.ref),
+    (a, b) =>
+      byPlace(a, b) ||
+      Number(isOwn(b.ref)) - Number(isOwn(a.ref)) ||
+      status.get(a)! - status.get(b)! ||
+      b.number - a.number ||
+      a.ref.localeCompare(b.ref),
   )
 }
 

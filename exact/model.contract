@@ -9,6 +9,8 @@ shape Button
   disabled: bool
   input: bool
   opensFile: bool
+  viewerFile: string
+  viewerName: string
   reason: string
   command: string
   icon: string

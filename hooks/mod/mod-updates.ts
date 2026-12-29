@@ -7,7 +7,7 @@ import { callReport } from './inbox-model'
 import { systemText } from '../../core/domain/ledger-prompt'
 import { screen } from './mod-drawn'
 import { statusRecords } from './mod-engine-calls'
-import { modAsksBelow, modDelegate } from './mod-delegate'
+import { modDelegate, modSessionsBelow } from './mod-delegate'
 import { askInboxModel } from './mod-host'
 import type { Mod } from './mod-ports'
 import { currentOwner, isCurrent, type Owner, resultsOrder } from './mod-sessions'
@@ -177,7 +177,7 @@ export function updateLedger(m: UpdateCalls) {
       ...host,
       ...(previews ? { previews } : {}),
       delegate: () => modDelegate(m.herdr, m, owner.id),
-      asksBelow: () => modAsksBelow(m),
+      sessionsBelow: () => modSessionsBelow(m),
       catchUp: (_s, canAsk) => catchUpReply(m, owner, canAsk),
       background: statuses => void statuses,
     })

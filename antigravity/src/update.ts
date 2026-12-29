@@ -1,7 +1,7 @@
 import { flattenConversation } from '../../core/domain/conversation'
 import { screenText } from '../../core/domain/inbox-text'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
-import type { AskBelow } from '../../core/domain/ask-match'
+import type { SessionsBelow } from '../../core/domain/ask-match'
 import type { SessionPreviews } from '../../core/runtime/preview-pages'
 import { isTabOpen } from '../../core/runtime/mcp-tab'
 import { viewedTab } from '../../core/runtime/remote-viewers'
@@ -66,7 +66,7 @@ export const runUpdates = (
   records?: StatusRecords,
   delegate: () => Promise<DelegateSession | null> = async () => null,
   log: (text: string) => void = () => undefined,
-  asksBelow?: () => Promise<readonly AskBelow[]>,
+  sessionsBelow?: () => Promise<SessionsBelow>,
   previews?: SessionPreviews,
 ): Promise<void> => {
   const store = agyStore.sessionStore(dir, sessionId, now, onWrite)
@@ -78,7 +78,7 @@ export const runUpdates = (
     inOrder: statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS),
     records,
     delegate,
-    ...(asksBelow ? { asksBelow } : {}),
+    ...(sessionsBelow ? { sessionsBelow } : {}),
     ...(previews ? { previews } : {}),
     catchUp: async (s, canAsk) => {
       const steps = await readTranscriptSteps(s.transcriptPath, CATCH_UP_BYTES, log)

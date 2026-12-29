@@ -289,12 +289,14 @@ describe("a record's steps", () => {
   test('a step that copies a file names it alone inside the session folder, and by enough of its path to tell it elsewhere', () => {
     const folder = '/Users/me/Code/app'
     const scratch = '/private/tmp/claude-501/-Users-me-Code-app/5f0c/scratchpad'
+    const present = '/private/tmp/claude-502/s/5f0c/scratchpad'
     const labels = (...paths: string[]) => {
       const helps = paths.map(path => ({ kind: 'terminal', command: `pbcopy < ${path}`, name: null }))
       const item = { ask: 'Send the reply', context: null, helps } as unknown as Item
       return stepsOf(item, { ...NO_SESSION_PRS, folder }).map(s => s.label.replace('Copy the text in ', ''))
     }
     expect(labels('drafts/reply.md')).toEqual(['reply.md'])
+    expect(labels(`${present}/drafts/reply.md`)).toEqual(['reply.md'])
     expect(labels(`${folder}/drafts/reply.md`)).toEqual(['reply.md'])
     expect(labels('~/Code/app/reply.md')).toEqual(['reply.md'])
     expect(labels(`${scratch}/reply.md`)).toEqual(['reply.md'])

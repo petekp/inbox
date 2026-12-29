@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { addAgentItem } from '../../core/domain/ledger-update'
 import { applied, parsedReply } from '../../core/runtime/session-turns'
 import { handleHook } from '../src/hook'
+import type { HookDeps } from '../src/hook'
 import { readState, updateState } from '../src/state'
 import { hookDeps, input, tempDir } from './helpers'
 
@@ -346,6 +347,24 @@ test('a PR link in the agent’s reply is linked to the session', async () => {
     deps,
   )
   assert.deepEqual((await readState(dir, 's1')).ledger.prs, ['acme/app#12'])
+})
+
+test("a quiet push counts the repository of the folder its row names as the session's own", async () => {
+  const dir = tempDir()
+  const transcript = join(tempDir(), 'rollout.jsonl')
+  const item = {
+    type: 'CommandExecution',
+    command: ['/bin/zsh', '-lc', 'git push -q'],
+    cwd: 'file:///work/the%20site',
+    aggregated_output: '',
+  }
+  writeFileSync(transcript, JSON.stringify({ type: 'event_msg', payload: { type: 'item_completed', item } }))
+  const run: HookDeps['run'] = async (args, { cwd }) =>
+    args.includes('remote') && cwd === '/work/the site'
+      ? { code: 0, stdout: 'origin\tgit@github.com:acme/site.git (push)\n', stderr: '' }
+      : { code: 1, stdout: '', stderr: '' }
+  await handleHook(input('Stop', { cwd: '/work/app', transcript_path: transcript }), { ...hookDeps(dir), run })
+  assert.deepEqual((await readState(dir, 's1')).ledger.workPaths, ['acme/site'])
 })
 
 test('a Stop reads the ending turn’s shell commands: local URLs become activity and gh pr create links the PR', async () => {

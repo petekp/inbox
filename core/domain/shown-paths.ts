@@ -7,7 +7,10 @@ const PATH_CHARS = 48
 
 const HOME = /^(?:\/Users\/[^/]+|\/home\/[^/]+|\/root)(?=\/|$)/
 
-/** The folder Claude Code gives each session for its passing files, named for the session's folder: `folder`'s slug. */
+/**
+ * The folder Claude Code gives each session for its passing files: "s", then the session's id. Older versions put the
+ * slug of the session's folder where the "s" is.
+ */
 const SCRATCH = /^(?:\/private)?\/tmp\/claude-\d+\/([^/]+)\/[^/]+\/scratchpad\/(.+)$/
 
 const slugOf = (folder: string) => folder.replace(/[^A-Za-z0-9]/g, '-')
@@ -38,9 +41,10 @@ function pathInside(path: string, folder: string | null): string | null {
   if (!folder) return null
   const top = `${wholePath(folder, folder)}/`
   if (whole.startsWith(top)) return whole.slice(top.length)
-  const [, slug, inScratch] = SCRATCH.exec(path) ?? []
+  const [, group, inScratch] = SCRATCH.exec(path) ?? []
+  const isSessionScratch = group === 's' || group === slugOf(folder)
 
-  return inScratch !== undefined && slug === slugOf(folder) ? partsOf(inScratch).join('/') : null
+  return inScratch !== undefined && isSessionScratch ? partsOf(inScratch).join('/') : null
 }
 
 /** `path` with folders left out of its middle until it fits `PATH_CHARS`. Its first folder and its name always stay. */

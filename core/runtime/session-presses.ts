@@ -18,7 +18,7 @@ import { applyPrPress, withFinishedPrsSettled } from '../view/pr-tab'
 import { isPrPress, lastPressOf, pressRowId } from '../view/pr-press'
 import { keptPrViews } from '../view/pr-views'
 import { sessionPrs } from '../domain/pr-fetch'
-import { withBranchPrRepo } from '../domain/session-repos'
+import { withBranchPrRepo, withOwnPrsNewest } from '../domain/session-repos'
 import { withOrderStatuses } from '../view/pr-order'
 import type { Applied, PrPress } from '../view/pr-press'
 import { isMessageOnItsWay } from '../domain/last-actions'
@@ -105,7 +105,10 @@ export function pressOn(
   }
   if (isRepeatWhileOut(s, p, at, drawn)) return { ledger: s.ledger, lasts: {}, drop: [], effects: [] }
   const ctx = { now: at, turnsStarted: s.presence.turnsStarted, localPressId }
-  if (isPrPress(p)) return applyPrPress(s.ledger, s.prViews, s.lastActions, p, ctx)
+  if (isPrPress(p)) {
+    const pressed = applyPrPress(s.ledger, s.prViews, s.lastActions, p, ctx)
+    return 'stale' in pressed ? pressed : { ...pressed, ledger: withOwnPrsNewest({ ...s, ledger: pressed.ledger }) }
+  }
   const r = applyPress(s.ledger, s.lastActions[p.id], p, {
     ...ctx,
     holdMs: drawn.settleWindowMs,
@@ -285,7 +288,7 @@ function completedAttempt<S extends Session>(
  * the agent has, as its host knows them. `delegate` names a verified delegate, or is null when
  * the host cannot verify its parent. `earlier` are the earlier answers the
  * `record` answer lists, from `core/runtime/history-store.ts:recordMatches`. `below` are the open asks of the sessions
- * under this one, from `core/remote/asks-below.ts:asksBelow`. `files` are what the host
+ * under this one, from `core/remote/asks-below.ts:asksBelowReader`. `files` are what the host
  * found on this computer for a `record` call.
  */
 export function recorded<S extends Session>(
