@@ -240,6 +240,20 @@ test('answers not sent are in the window after Herdr restarts, though All was op
   expect(sentAnswers()).toEqual([])
 })
 
+test('a question opened from All after Herdr restarts starts on the first point without an answer', async () => {
+  const { startedApp } = savedWords()
+  const first = await openedPage(startedApp)
+  answerTwo(first.page)
+  await savedDrafts(first.panel)
+
+  const panel = await openedOn(HERE, startedApp)
+  toAll(panel)
+  panel.click(buttonOf(panel, scopedRow(HERE, ROW), 'Answer each point'))
+  panel.drawAsked()
+  expect(shownPoint(panel)).toBe(THIRD)
+  expect(openWindow(panel).texts()).toContain('Send 2 of 4')
+})
+
 test('answers not sent outlast a reply to the same question sent from All', async () => {
   const { files, startedApp } = savedWords()
   const { panel, page } = await openedPage(startedApp)

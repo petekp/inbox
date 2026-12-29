@@ -24,6 +24,8 @@ type Read = Extract<ReadSession, { is: 'read' }>
 /** What a page uses of the pane, which draws one page at a time. */
 export interface PagePane extends PressPane {
   collapses: CollapseSaves
+  /** `typed` brings a page the words and answers its session has unsent. */
+  readonly scopes: PressPane['scopes'] & { typed: { sync(cx: LookContext): void } | null }
   /** The queue of a page with no session, which sends nothing. */
   readonly idleQueue: PressQueue
   /** Whether `page` is on top in the last finished draw, or in the draw to come. */
@@ -294,6 +296,7 @@ export class SessionPage {
     if (this.waitingSteps.length === 0 || this.isShownNew || this.view === null) return false
     const steps = this.waitingSteps
     this.waitingSteps = []
+    this.pane.scopes.typed?.sync(cx)
     this.advance(steps, cx)
 
     return true
