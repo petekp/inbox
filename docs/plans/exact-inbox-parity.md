@@ -75,7 +75,7 @@ Resolve data-root/thread mapping, CLI capability, hook state and compatibility r
 [groups]: ../../codex/src/tab-groups.tsx
 [rows]: ../../core/view/rows.ts
 [view]: ../../core/view/view.ts
-[inline]: ../../core/view/inline.ts
+[inline]: ../../core/domain/inline.ts
 [codex-rows]: ../../codex/src/tab-rows.tsx
 [list]: ../../codex/src/tab-list.tsx
 [plans]: ../../core/view/action-plan.ts

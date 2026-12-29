@@ -7,6 +7,7 @@ import { reopenFinding, reopenItem } from '../domain/ledger-close'
 import { settledRepeatOf } from '../domain/ledger-update'
 import type { Host } from '../domain/model-text'
 import { previewsLeftOutText } from '../domain/option-previews'
+import { plainAsk } from '../domain/plain-text'
 import { commandStepProblem, missingText } from '../domain/question-checks'
 import { picturesLeftOutText } from '../domain/point-pictures'
 import { choicesOf } from '../domain/question-points'
@@ -141,9 +142,11 @@ function itemRecord(
   const read = readRecordInput(raw, item, files.paths, fields)
   const ignored = ignoredText(read.ignored)
   if (read.problems.length > 0) return { refusal: refusalText(read.problems) + ignored }
-  const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now, files.pictures)
+  const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now, files.pictures, read.links)
   const isStepsCheckDue = u.changed.some(field => ['ask', 'kind', 'steps', 'plain steps'].includes(field))
-  const noCommand = isStepsCheckDue ? commandStepProblem(u.value, fields.record) : ''
+  const noCommand = isStepsCheckDue
+    ? commandStepProblem({ ...u.value, ask: trimmed(raw.ask) || u.value.ask }, fields.record)
+    : ''
   const refusal =
     reaskRefusal(ledger, item, u.value, { below, unsent, fields }) || (noCommand ? refusalText([noCommand]) : '')
   if (refusal) return { refusal: refusal + ignored }
@@ -218,7 +221,7 @@ function reopenDismissedItem(ledger: Ledger, dismissed: Closed, call: ByIdCall):
 function recordInPlaceOf(ledger: Ledger, dismissed: Closed | ClosedFinding, call: ByIdCall): ToolAnswer {
   const { host, raw, now, fields, files, below, unsent } = call
   const { id: _id, ...input } = raw
-  const repeated = input.kind === 'finding' ? undefined : repeatedBelow(below, trimmed(input.ask))
+  const repeated = input.kind === 'finding' ? undefined : repeatedBelow(below, plainAsk(trimmed(input.ask)))
   if (repeated) return unchanged(ledger, repeatedBelowRefusal(repeated))
   const without: Ledger = {
     ...ledger,

@@ -4,6 +4,7 @@ import type { DialogQuestion, Item, Session, TurnDialogQuestion } from '../../ty
 import { restates } from './ask-match'
 import { RECOMMENDED_SUFFIX } from './catch-up-text'
 import { closeItem } from './ledger-close'
+import { plainText } from './plain-text'
 
 type AskedQuestion = Pick<DialogQuestion, 'question' | 'options'>
 
@@ -11,7 +12,7 @@ type AskedQuestion = Pick<DialogQuestion, 'question' | 'options'>
 const OPTION_LABEL = /^\s*\(?(?:[a-z]|\d{1,2})\s*(?:[.):]|[—–-])\s+/i
 
 function optionKey(option: string): string {
-  return option.replace(RECOMMENDED_SUFFIX, '').replace(OPTION_LABEL, '').trim().toLowerCase()
+  return plainText(option).replace(RECOMMENDED_SUFFIX, '').replace(OPTION_LABEL, '').trim().toLowerCase()
 }
 
 function optionsKey(options: string[]): string {

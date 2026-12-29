@@ -40,7 +40,7 @@ import {
 } from '../../core/view/feedback'
 import { settledLabel, shortAgo, type OutsideSession } from '../../core/view/rows'
 import { clipLabel } from '../../core/domain/text'
-import { parseInline } from '../../core/view/inline'
+import { parseInline } from '../../core/domain/inline'
 import { emptyTab } from '../../core/view/empty-tab'
 import type { SessionView } from '../../core/view/session-view'
 import type { PrViews } from '../../types'
