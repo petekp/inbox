@@ -35,7 +35,7 @@ export const HOOK_LIMIT_MS = 30_000
 export const QUEUE_START_MS = 3_000
 
 /** How long a send whose fate the inbox does not know may still reach Codex's queue. `queueMessage` gives up at half. */
-export const SEND_LANDS_WITHIN_MS = 30_000
+const SEND_LANDS_WITHIN_MS = 30_000
 
 /** How long hooks leave Codex's queue alone after one could take nothing from it, since each try starts an app-server. */
 export const QUEUE_RETRY_MS = 30_000

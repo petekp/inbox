@@ -61,7 +61,7 @@ export function codexWithQueue(entries: Queued[], deletes: Deletes = 'answers') 
   return { cli, left, edit, put }
 }
 
-export const logRow = (at: number, type: string, payload: object) =>
+const logRow = (at: number, type: string, payload: object) =>
   JSON.stringify({ timestamp: new Date(at).toISOString(), type, payload })
 export const turnStart = logRow(START, 'event_msg', { type: 'task_started', turn_id: 't1' })
 export const turnEnd = logRow(PRESSED_AT + 5_000, 'event_msg', { type: 'task_complete', turn_id: 't1' })
