@@ -1,5 +1,6 @@
 import { linkedPrs } from '../domain/pr-fetch'
 import { prRefs } from '../domain/pr-refs'
+import { pathOfRef, pushedPaths } from '../domain/session-repos'
 import type { Ledger } from '../../types'
 
 const LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[\w.-]+\.localhost)(?::\d+)?[^\s"'`)\]]*/g
@@ -8,12 +9,18 @@ const PR_CREATE = /\b(?:gh\s+pr|glab\s+mr)\s+create\b/
 
 /**
  * What a finished shell command's output tells the inbox: an activity line for each local URL it printed, and, for
- * `gh pr create` or `glab mr create`, the PRs it named.
+ * `gh pr create` or `glab mr create`, the PRs it named. `workPaths` are the repositories it pushed to or made a PR in.
  */
-export function commandFindings(command: string, output: string): { lines: string[]; prRefs: string[] } {
+export function commandFindings(
+  command: string,
+  output: string,
+): { lines: string[]; prRefs: string[]; workPaths: string[] } {
+  const made = PR_CREATE.test(command) ? prRefs(output) : []
+
   return {
     lines: [...new Set(output.match(LOCAL_URL) ?? [])].map(url => `URL in output: ${url}`),
-    prRefs: PR_CREATE.test(command) ? prRefs(output) : [],
+    prRefs: made,
+    workPaths: [...pushedPaths(command, output), ...made.map(pathOfRef)],
   }
 }
 

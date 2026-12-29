@@ -72,13 +72,14 @@ export function tabPrs(links: PrLinks): string[] {
 }
 
 /**
- * The PRs an item's steps name: those on the tab and the branch's PR. A PR named by its number alone is looked up among
+ * The PRs an item's steps name: those on the tab, the branch's PR, and those a reply linked in other repositories. A PR named by its number alone is looked up among
  * them, then in the session's repository: the branch PR's, which gh read, else its folder's GitHub remote.
  */
 export function sessionPrs(s: Pick<Session, 'ledger' | 'prViews' | 'place'>): SessionPrs {
   const { branchRef, views } = s.prViews
   const linked = tabPrs(s.ledger)
-  const refs = branchRef ? [...linked, branchRef] : linked
+  const known = new Set([...linked, ...(branchRef ? [branchRef] : [])])
+  const refs = [...known, ...s.ledger.otherPrs.filter(ref => !known.has(ref))]
 
   return {
     tracked: refs.map(ref => ({ ref, url: views[ref]?.url ?? null })),

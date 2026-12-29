@@ -3,12 +3,14 @@ import { TOLD_NOTHING } from '../domain/inbox-text'
 import { upgradeLastActions } from '../domain/last-actions'
 import { upgradeHostTasks } from '../domain/host-tasks'
 import { withCheckKeys } from './saved-check-keys'
+import { withOtherPrsApart } from './saved-other-prs'
 import { savedPresence } from './saved-presence'
 import { withApiError } from '../domain/stops'
 import type {
   ApiError,
   CallAnswer,
   CallKind,
+  Ledger,
   PrView,
   PrViews,
   Session,
@@ -134,7 +136,10 @@ function savedToolFields(saved: unknown): ToolFields | null {
 export function upgradeSession(saved: SavedSession): Session {
   const views = saved.prViews?.views ?? {}
 
-  return withCheckKeys(sessionFields(saved, views), views)
+  const session = withCheckKeys(sessionFields(saved, views), views)
+  const isSavedWithOtherPrs = (saved.ledger as Partial<Ledger> | undefined)?.otherPrs !== undefined
+
+  return isSavedWithOtherPrs ? session : withOtherPrsApart(session)
 }
 
 /**

@@ -13,7 +13,8 @@ import { guidanceText } from '../domain/model-text'
 import type { ScreenTab } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
 import type { GitPlace } from '../domain/gh'
-import { linkedPrs, sessionPrs } from '../domain/pr-fetch'
+import { sessionPrs } from '../domain/pr-fetch'
+import { withPersonPrs, withRepoLeft, withReplyLinks, withWorkPaths } from '../domain/session-repos'
 import { lastHereOf, openTurn } from '../domain/presence'
 import { isDismissed } from '../view/pr-views'
 import { withDismissedPrsNamed, withPrsAskedBack } from '../view/pr-asked-back'
@@ -226,7 +227,15 @@ export function placed<S extends Session>(s: S, folder: string, git: GitPlace): 
   }
   const isSame = s.place?.folder === place.folder && s.place.branch === place.branch && s.place.repo === place.repo
 
-  return isSame ? s : { ...s, place }
+  if (isSame) return s
+  const isRepoLeft = s.place !== null && s.place.repo !== place.repo
+
+  return { ...s, place, ledger: isRepoLeft ? withRepoLeft(s.ledger, s.place?.repo) : s.ledger }
+}
+
+/** The session with no place, for one that moved to another folder. The repository it left stays one it works in. */
+export function withoutPlace<S extends Session>(s: S): S {
+  return { ...s, place: null, ledger: withRepoLeft(s.ledger, s.place?.repo) }
 }
 
 /**
@@ -283,7 +292,12 @@ export function recordPrompt<S extends Session>(
     turn: { ...s.turn, person, trigger: null, press: sentBy?.press ?? s.turn.press },
   }
 
-  const read = { state: isOwnWords ? withDismissedPrsNamed(state, text) : state, notes: r.notes }
+  const withDismissedNamed = isOwnWords ? withDismissedPrsNamed(state, text) : state
+  const isPersonsText = isFromPerson && isOwnWords
+  const read = {
+    state: isPersonsText ? withPersonPrs(withDismissedNamed, text) : withDismissedNamed,
+    notes: r.notes,
+  }
 
   return now === null ? read : withPlanLeftNote(host, withGoalEditedNote(host, read), now)
 }
@@ -295,18 +309,18 @@ export function noteActivity<S extends Session>(s: S, line: string | null): S {
   return { ...s, turn: { ...s.turn, activity } }
 }
 
-/** Notes a finished shell command's findings: its activity lines, and its PRs linked to the session. */
+/** Notes a finished shell command's findings: its activity lines, its PRs linked to the session, and where it worked. */
 export function noteCommandOutput<S extends Session>(s: S, command: string, output: string): S {
   const found = commandFindings(command, output)
   const noted = found.lines.reduce((x, line) => noteActivity(x, line), s)
-  const ledger = withMadePrs(noted.ledger, found.prRefs)
+  const ledger = withWorkPaths(withMadePrs(noted.ledger, found.prRefs), found.workPaths)
 
   return ledger === noted.ledger ? noted : { ...noted, ledger }
 }
 
 /**
- * Links each PR the reply names, by `replyPrRefs`, except one the person or a fetch dismissed, so a merged PR an agent
- * mentions stays off the PRs tab. One the person dismissed comes back as `withPrsAskedBack` says. Queues the turn's
+ * Links each PR the reply names, by `replyPrRefs` and `withReplyLinks`, except one the person or a fetch dismissed, so
+ * a merged PR an agent mentions stays off the PRs tab, as one in another project's repository does. One the person dismissed comes back as `withPrsAskedBack` says. Queues the turn's
  * exchange for the inbox model. A turn with no reply queues nothing unless `queuesEmptyReply` is set, as for a turn
  * whose question dialog the person dismissed. `tab` names the tab the inbox shows, for the model's note on what the
  * person sees.
@@ -327,8 +341,8 @@ export function endTurn<S extends Session>(
     tracked.map(t => t.ref),
   )
   const isKept = (ref: string) => !isDismissed(s.lastActions, ref)
-  const links = named.links.filter(isKept)
-  const linked = links.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, links) } : s.ledger
+  const isPersonsTurn = s.turn.press === null && s.turn.person !== null && !isAgentMessage(s.turn.person)
+  const linked = withReplyLinks(s, named.links.filter(isKept), isPersonsTurn ? s.turn.person : null)
   const base = {
     ...s,
     ledger: withNewPrRefs(linked, named.bare.filter(isKept)),

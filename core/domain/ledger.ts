@@ -19,6 +19,7 @@ export const EMPTY: Ledger = {
   findings: [],
   closedFindings: [],
   prs: [],
+  otherPrs: [],
   prOrder: null,
   nextId: 1,
   turn: 0,

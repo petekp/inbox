@@ -200,7 +200,7 @@ describe('prs', () => {
       const s = { ...emptySession(), place: { folder: '/p', branch: 'main', repo } }
       return endTurn(CLAUDE_CODE, s, reply, false, 1).ledger.prs
     }
-    expect(linked('acme/greet')).toEqual(['other/lib#3', 'acme/greet#41', 'acme/greet#40'])
+    expect(linked('acme/greet')).toEqual(['acme/greet#41', 'acme/greet#40'])
     expect(linked(null)).toEqual(['other/lib#3'])
   })
 

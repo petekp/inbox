@@ -131,6 +131,12 @@ export type Ledger = {
   prs: string[]
   /** The PRs a `gh pr create` or `glab mr create` of this session made, which the tab keeps whoever GitHub says wrote them. Absent when none. */
   madePrs?: string[]
+  /** PRs a reply linked in repositories the session does not work in, as `withReplyLinks` says. The PRs tab leaves them out, and a task naming one still opens it. */
+  otherPrs: string[]
+  /** The PRs the person's messages named, oldest first. Absent when none. */
+  personPrs?: string[]
+  /** Repositories the session pushed to, made a PR in or moved from, as paths without a host. Absent when none. */
+  workPaths?: string[]
   /** The order the agent set for the PRs tab with `order_prs`, or null for the tab's own order. The tab also shows the PRs it ranks, which are not in `prs` unless the session linked them. */
   prOrder: PrOrder | null
   nextId: number

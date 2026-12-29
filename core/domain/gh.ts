@@ -119,6 +119,9 @@ function otherHostOf(url: string): { host: string; path: string; isSsh: boolean 
   return host && m?.[4] ? { host: host.toLowerCase(), path: m[4], isSsh: !m[1] } : null
 }
 
+/** The path of a remote's URL on any host, as "owner/name", or null for a URL that is no remote's. */
+export const remotePathOf = (url: string): string | null => otherHostOf(url)?.path ?? null
+
 /**
  * "host/group/project" of a remote's URL on a GitLab host glab knows, or null for a remote elsewhere. A remote on a
  * host's `ssh_host`, or on an SSH alias of the host, is on that host, as glab reads it.
