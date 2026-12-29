@@ -61,7 +61,7 @@ export function earlierFate(sent: SentReply, last: LastAction): 'wait' | 'releas
   const send = earlierSendOf(sent, last)
   if (!send) return sent.isConfirmed && last.at > (sent.atBefore ?? -Infinity) ? 'release' : null
   const { state } = send.delivery
-  if (state === 'arrived' || !sendsToKeep(last).includes(send)) return 'release'
+  if (state === 'arrived' || !sendsToKeep(last).some(s => s.at === send.at)) return 'release'
   if (state === 'unconfirmed') return state
 
   return state === 'failed' ? 'keep' : 'wait'

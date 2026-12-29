@@ -4,6 +4,7 @@ import { pressedEarlierLine } from '../domain/inbox-text'
 import { withAnswerMessage } from '../domain/ledger-reopen'
 import { isPressedBefore } from '../domain/presence'
 import { isHeldSend, recordPress } from '../view/pressed'
+import { withPointsSettled } from '../view/pressed-points'
 import { doneWake, isDoneNoticeDue, markSentToAgent } from '../view/press-reducer'
 import { withWaitsMarked } from './held-waits'
 import type { HeldWaits } from './held-waits'
@@ -234,11 +235,9 @@ export async function releaseHeldSendEarly<S extends Session>(host: WakeHost<S>,
 function refusedHeld<S extends Session>(s: S, id: string, reason: string): S {
   const last = s.lastActions[id]
   if (last?.delivery?.state !== 'held') return s
+  const lastActions = { ...s.lastActions, [id]: { ...last, delivery: { state: 'failed' as const, reason } } }
 
-  return {
-    ...reopenedOnRefusal(s, id, last.at),
-    lastActions: { ...s.lastActions, [id]: { ...last, delivery: { state: 'failed', reason } } },
-  }
+  return withPointsSettled({ ...reopenedOnRefusal(s, id, last.at), lastActions }, [id])
 }
 
 type DeferredSend = { deliveryId: string; text: string } & (

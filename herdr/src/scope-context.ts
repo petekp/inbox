@@ -15,7 +15,7 @@ export type ScopeContext = {
 }
 
 /** What a press's opens run with, for a session's project folder, the machine its host runs on and the task's `cx`. */
-type HereIoOf = (projectFolder: string | null, machine: string | null, cx: ScopeContext) => HereIo
+export type HereIoOf = (projectFolder: string | null, machine: string | null, cx: ScopeContext) => HereIo
 
 /** What the look's host does for the look's buttons: focus a terminal, run opens here, and `isAll` for an Option-click. */
 export type HostActions = { focusTerminal?: (terminal: string) => void; hereIo?: HereIoOf; isAll?: boolean }

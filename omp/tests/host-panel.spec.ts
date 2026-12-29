@@ -144,7 +144,7 @@ test('the /inbox command reports the counts, and /inbox demo reports the demo co
   await record({ kind: 'task', ask: 'Try the CLI by hand' })
   await w.commands.get('inbox').handler('', makeCtx())
   await w.commands.get('inbox').handler('demo', makeCtx())
-  expect(w.notices).toEqual(['Asks 1, Finds 0', 'Asks 7, Finds 4'])
+  expect(w.notices).toEqual(['Asks 1, Finds 0', 'Asks 8, Finds 4'])
 })
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 5))

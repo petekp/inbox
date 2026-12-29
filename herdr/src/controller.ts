@@ -14,6 +14,7 @@ import type { HostFacts, InputKind, LookConfig, UiCommand, UiEvent, UiState } fr
 import { isOpenRow, type Block, type Button, type Does, type ViewChange } from './blocks'
 import type { LookUi } from './draw'
 import type { ReadSession } from '../../core/remote/herdr-read'
+import { namedPart, partOf } from './sent-words'
 import { rowSignature } from './out'
 import type { Out } from './out'
 import { foldClickOpens } from './fold-all'
@@ -60,6 +61,7 @@ export const lookUiOf = (ui: UiState, view: SessionView | null): LookUi => ({
   statusUnfolded: ui.statusUnfolded,
   typing: ui.typing,
   heldRows: Object.keys(heldReplies(ui)),
+  drafts: ui.drafts,
 })
 
 function changeEvents(c: ViewChange, by: InputKind): UiEvent[] {
@@ -86,6 +88,7 @@ export function buttonEvents(d: Does, ui: UiState, by: InputKind, isAll = false)
     return [{ type: 'press', press: { action: 'type', id: d.rowId, text }, by }]
   }
   if (d.is === 'leave') return [{ type: 'close-field', id: d.rowId, isDiscard: d.isDiscard }]
+  if (d.is === 'points') return [d.event]
 
   return []
 }
@@ -118,8 +121,8 @@ export function buttonOf(blocks: readonly Block[], press: RowPress | PrPress): B
 }
 
 /**
- * What a press command on `view` sends besides its press: its label, kind and effects from the drawn button. A reply's
- * label is Send, or the goal's own.
+ * What a press command on `view` sends besides its press: its label, kind and effects from the drawn button. The
+ * label of a reply, or of answers to points, is Send, or the goal's own.
  */
 export function pressSending(
   c: Extract<UiCommand, { kind: 'press' }>,
@@ -130,8 +133,8 @@ export function pressSending(
   const d = b?.does.is === 'press' ? b.does : null
   const isGoal = p.action === 'type' && p.id === GOAL_KEYS_ID
   const label =
-    p.action !== 'type' ? (b?.label ?? '') : isGoal && view ? goalSubmitLabel(view.statusPage) : ROW_COPY.send
-  const reply = p.action === 'type' && !isGoal ? p.text.trim() : undefined
+    partOf(p) === null ? (b?.label ?? '') : isGoal && view ? goalSubmitLabel(view.statusPage) : ROW_COPY.send
+  const part = isGoal ? null : partOf(p)
   const sending = {
     effects: d?.effects ?? [],
     label,
@@ -140,15 +143,18 @@ export function pressSending(
     uiPressId: c.pressId,
   } as const
 
-  return reply === undefined ? sending : { ...sending, reply }
+  return part === null || !('id' in p) ? sending : { ...sending, reply: namedPart(view, p.id, part) }
 }
+
+/** The events of typing in a field, which move nothing. */
+export const TYPING_EVENTS: ReadonlySet<UiEvent['type']> = new Set(['edit-draft', 'point-comment'])
 
 /**
  * Whether `e` is the person's own key or click in the look, which may give the keys to a field it opens. A pointer
  * moving over the list and typing are the person's too, but move nothing.
  */
 export const isLookMove = (e: UiEvent): boolean =>
-  PERSON_EVENTS.has(e.type) && e.type !== 'list-input' && e.type !== 'edit-draft'
+  PERSON_EVENTS.has(e.type) && !TYPING_EVENTS.has(e.type) && e.type !== 'list-input'
 
 /** Whether `e` only presses a button, which leaves the selection, the folds and the page as they are. */
 export const isPressOnly = (e: UiEvent): boolean => e.type === 'press' || e.type === 'undo-key'

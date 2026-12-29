@@ -42,6 +42,7 @@ The structure check requires entries for TypeScript and HTML in `core/`, `hooks/
 - [All sessions in the Herdr look](looks/files-herdr-all.md)
 - [How the Herdr look paints](looks/files-herdr-paint.md)
 - [How the Herdr look steps a block's lines](looks/files-herdr-lines.md)
+- [A question's points in the Herdr look](looks/files-herdr-points.md)
 - [Exact Web and iOS (early alpha)](looks/files-exact.md)
 - [A row's file in Exact Web and iOS](looks/files-exact-previews.md)
 

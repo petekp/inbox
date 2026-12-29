@@ -1,8 +1,8 @@
 # Answering a question with several points
 
-Status: building. The first two pull requests below are built. "Every rule on one page" was picked on 2026-12-28 from four mocks.
+Status: building. The first three pull requests below are built. "One at a time" was picked on 2026-12-28. It takes the place of a page that listed every point with a small picture.
 
-An agent sometimes asks for one decision on several things at once, such as seven design rules to approve. Today the person reads them in the chat or in a browser page, and types one long reply. This plan lets the agent hand over the points with the question. Inbox then opens them on one page that slides in over the list. Each point has its text, its picture, OK and Comment. One Send answers all of them.
+An agent sometimes asks for one decision on several things at once, such as seven design rules to approve. Today the person reads them in the chat or in a browser page, and types one long reply. This plan lets the agent hand over the points with the question. Inbox then shows one point at a time, with its picture as large as the window allows. Each has OK and Comment, and a strip shows all of them with their marks. One Send answers all of them.
 
 A point is one numbered part of a question that the person can agree to or comment on. Points that each need their own choice between options stay separate questions.
 
@@ -12,7 +12,7 @@ A point is one numbered part of a question that the person can agree to or comme
 
 - A field is needed because `context` holds 200 characters, and Inbox cannot tell where a point starts in free text. It could then not show which point an OK or a comment is for.
 - Seven separate questions would need no field. They would also make seven rows, seven messages and seven agent turns for one decision.
-- Pictures use the existing `previews` field, which today is read only against `options`. With `points`, it holds one entry for each point, in order, with "" for none. An entry that is a page or a link shows as a button that opens it.
+- Pictures use the existing `previews` field, which today is read only against `options`. With `points`, it holds one entry for each point, in order, with "" for none. An entry that is a page or a link shows as a button that opens it. Pull request 8 adds how an agent gives an earlier picture to flip to, and a page beside its picture. The points already hold both, as `beforePreview` and `opens`.
 - `points` takes the place of `options`, `option_notes` and `rec`. A record with both is refused, since the page would ask for two kinds of answer. The answers that ask the agent for a `rec`, for notes or for something to look at leave out a question with points that has pictures.
 - The text is drawn plain, as every row's text is, so no app needs a Markdown reader.
 
@@ -37,7 +37,7 @@ A build older than points can open on answers that were sent and are still on th
 
 Unsent answers last as long as typed words do today: with the session in Claude Code, Codex, omp and Antigravity, for 30 days after the session was last seen in Herdr, and on the device in Exact, the iPhone and web app. They go when their message arrives or the person dismisses the question. Each app keeps its own unsent answers, as it keeps its own typed words. Sharing them would change every reply, so this plan leaves it out.
 
-The page opens at the first point without an answer. Inbox works that out from the answers, so it saves no scroll position. The row reads "3 of 7 answered".
+The page opens at the first point without an answer. Inbox works that out from the answers, so it saves no place. The row reads "3 of 7 answered".
 
 ## What goes back to the agent
 
@@ -57,16 +57,16 @@ Not answered: 5 Search, 6 Dialogs, 7 Side panel. You changed 7 after my OK.
 - The model that updates the inbox after each reply cannot close the question while a point has no answer. `applyUpdate` ignores such a line, whatever the model writes. The agent still can close it, since the person may settle the rest in the chat.
 - The text Inbox gives the agent with each prompt lists the points and their sent answers. The agent then still knows them after its context is compacted.
 
-On Send the page slides back and the row reads "Sending: 4 of 7 answered" with Cancel, for the same few seconds as any reply. Cancel brings back every answer. If the send is refused or fails, the page opens again with the reason beside Send, unless the person has moved on. The row then says it. The answers stay in both cases.
+On Send the page closes and the row reads "Sending: 4 of 7 answered" with Cancel, for the same few seconds as any reply. Cancel opens the page again with every answer. A send that is refused or fails leaves it closed. The row says why, the page does too beside Send, and the answers stay.
 
 Exact refuses a reply over 8,000 characters. Every app uses that limit for one message, and says so beside Send.
 
 ## What the buttons cover
 
-- OK and Comment act on one point. A point has one answer, so a comment takes the place of an OK. Emptying the comment clears it. Enter saves the comment and closes its field in every app. It never sends the page, because a person writing several comments would send too early.
+- OK and Comment act on one point. A point has one answer, so a comment takes the place of an OK. Emptying the comment clears it, and leaves an OK it was typed over. An OK or a finished comment goes to the next point without an answer. On the last one the page stays, with every mark in the strip and Send ready. Enter finishes the comment in every app. It never sends the page, because a person writing several comments would send too early.
 - "Send 3 of 7" sends the answers given so far, and lists the others as not answered.
-- All good gives an OK to every point without an answer, then sends. It never covers a point with a comment, sent or not, or one that changed after the person answered it. Its label says so, as "All good but 3". Comments not sent yet go with it.
-- "OK the rest" does the same without sending, for a person who wants to read on.
+- All good gives an OK to every point without an answer, then sends. It never covers a point with a comment, and its label says so, as "All good but 3". It is not there while a point that changed waits for a new answer. Comments not sent yet go with it.
+- Before and After swap the picture in place at once, on a point with an earlier picture or one that changed.
 - All good is on the page only. On the row it would approve points nobody has opened.
 
 ## When the agent changes a point meanwhile
@@ -75,44 +75,36 @@ A record with new `points` replaces the whole list, by the question's id or by a
 
 | Change | What the person sees |
 | --- | --- |
-| Text or picture changed | An OK is taken back, and the point reads "Changed after your OK" with its old words after "Before". A comment stays and reads "Changed after your comment", and the message says that too. |
+| Text or picture changed | An OK is taken back, and the point reads "Changed after your OK". Before shows its old picture and words. A comment stays and reads "Changed after your comment", and the message says that too. |
 | Point added | It has no answer. |
-| Point removed or renamed | Its OK goes. Its comment stays at the end of the page as "Removed by the agent", and is still sent. |
+| Point removed or renamed | Its OK goes. Its comment stays at the end of the strip as "Removed by the agent", and is still sent. |
 
-An open field keeps its words and its caret, and the point being typed in stays where it is on screen. A Send that crosses with a change sends nothing. The existing row check refuses it with "This changed before your press. Nothing was sent."
+An open field keeps its words and its caret, and the point being typed in stays on screen. A Send that crosses with a change sends nothing. The existing row check refuses it with "This changed before your press. Nothing was sent."
 
 ## What each app draws
 
-The page has no line that repeats what a mark or a button's label shows. An answered point has its mark and no "Answered" beside it. The count is only in Send's label.
+Every app shows one point at a time. The picture takes all the room it can, and never moves while a comment is typed. The color of its border fills what is left around it. The point's name and words, the strip and the buttons sit under it, each in a place of its own. Longer words scroll there. A thumbnail without a picture reads the first words of the point's name. A point without a picture sets its words large in its place, and one whose picture is missing says so. The next pictures load ahead, and one fades in over the last.
 
-Only one field is open at a time in every app, and the other comments show as text. A press on a comment opens its field. This fits the shared controller, which knows one open field. Herdr, checked in the real app, could also hold seven.
+No line repeats what a mark or a button's label shows. The count is only in Send's label.
 
 | App | The page | Pictures |
 | --- | --- | --- |
-| Herdr | A new page on the stack above the session's page, with the same slide. The way back is the bar's name or Backspace. Tab goes to the next comment, and the page scrolls to it, since Herdr does not. | Beside the text, under it in a narrow pane. The look copies them into its app home, the only place Herdr draws from, and fetches them through Herdr for a session on another machine. From All sessions or a coordinator's page, the row opens the session's own page with the points over it, so the answers have one home. |
-| Claude Code terminal | Takes the tab's place, as Help does. Arrow keys move between points, and the letters act on the selected one. | Open picture ↗. Only some terminals can draw a picture. |
+| Herdr | A Herdr dialog over the whole window. Back, Esc and Cmd+W close it. ← and → move, `o` is OK, `c` Comment and `b` flips. | The whole window over the band. GIF and animated WebP play, and a tall one scrolls. The look copies them into its app home, the only place Herdr draws from, and fetches them through Herdr for a session on another machine. From All sessions or a coordinator's page, the row opens the session's own page with the points over it, so the answers have one home. |
+| Claude Code terminal | Takes the tab's place, as Help does, with the same keys. | Open picture ↗. Only some terminals can draw a picture. |
 | Claude desktop app | The same page, by clicks. Its keys do nothing there, and Enter in a field reaches Inbox, which saves the comment. | Open picture ↗. The app draws SVG only, and a photo inside an SVG is unchecked. |
-| Codex tab, and Antigravity's app | Slides over the list. | In the page, as data the page holds. Antigravity's app is unchecked, and falls back to Open picture ↗. |
+| Codex tab, and Antigravity's app | Covers the tab. | In the page, as data the page holds. Antigravity's app is unchecked, and falls back to Open picture ↗. |
 | omp | Takes the tab's place, by keys. | Open picture ↗. |
-| iPhone and web (Exact) | A screen of its own on the app's navigation stack, so the list keeps its place under it, and Back and the edge swipe return to it. The page ends with room for the keyboard and the tab bar, and Send stays above both. A wide browser shows that screen with no slide, so the page adds one. | From the Mac, through the bridge that serves previews today. |
+| iPhone and web (Exact) | A screen of its own on the app's navigation stack, so the list keeps its place under it, and Back and the edge swipe return to it. The comment field and Send stay above the keyboard and the tab bar. | From the Mac, through the bridge that serves previews today. |
 
 A look built before this change shows the question with Reply, and the points stay in the agent's chat reply.
 
 ## Checks in the real apps
 
-Herdr 0.1.21 passes. A throwaway mod drew seven points with pictures in the real app, in a test VM, beside five made-up sessions that each printed 20 lines a second. Herdr stops a draw at 50 ms.
+The page works in Herdr 0.1.21, in a test VM with seven and with twelve points. Seven large pictures raise Herdr's memory from about 130 MB to 750 MB. After several openings it was 1.1 GB.
 
-| Moment | Seven open fields | One open field |
-| --- | --- | --- |
-| Script time to draw the whole page, on an M2 Pro | 0.8 to 5.6 ms | 0.8 to 8.9 ms |
-| A key typed in the fourth field, to the end of its draw | 0.6 to 2.7 ms, first key 7.3 ms | 1 to 5.7 ms |
-| Time between frames while scrolling, median and longest | 17 ms and 70 ms | the same |
+Herdr drew PNG, JPEG, WebP, GIF, SVG, BMP and TIFF. It drew nothing, and showed no message, for AVIF, a broken file, a missing file, a path outside its app home, a PNG 17,000 pixels wide and a PNG of 30 MB. A PNG of 14 MB and one 9,000 pixels wide did draw. A file that arrives after the page is drawn may stay blank, so the copy is made first.
 
-No script runs while the page scrolls. The terminals beside it also cause gaps of up to 68 ms with nothing scrolling, so the longest gaps may not come from the page. The probe did not run inside Inbox's own look, so pull request 3 measures the real page again.
-
-Herdr drew PNG, JPEG, WebP, GIF, SVG, BMP and TIFF. It drew nothing, and showed no message, for AVIF, a broken file, a missing file, a path outside its app home, a PNG 17,000 pixels wide and a PNG of 30 MB. A PNG of 14 MB and one 9,000 pixels wide did draw. A tall picture runs out of its box unless the box clips it. A file that arrives after the page is drawn may stay blank, so the copy is made first.
-
-The iPhone app and Safari pass with changes, on an iPhone 17 Pro simulator with iOS 27.2. A throwaway page held seven points, with boxes in place of pictures.
+The iPhone app and Safari pass with changes, on an iPhone 17 Pro simulator with iOS 27.2. A throwaway page listed seven points, with boxes in place of pictures. The page now shows one point, so the checks of its field and of the list's place still hold, and those of its length do not.
 
 | Check | iPhone app | Safari on the iPhone |
 | --- | --- | --- |
@@ -140,7 +132,8 @@ The iPhone app and Safari pass with changes, on an iPhone 17 Pro simulator with 
 | Which files are pictures, and what the answer says of one left out | `core/domain/point-pictures.ts` |
 | Copying and removing pictures | `core/runtime/point-pictures.ts`, with the file calls of each host |
 | What a point's button opens | `core/domain/point-opens.ts` |
-| The page: order, labels, buttons, first point without an answer | `core/view/points-page.ts` |
+| The page: order, labels, buttons, how a point was before | `core/view/points-page.ts` |
+| Where the page opens | `core/view/points-open.ts` |
 | Opening the page, answering and leaving | `core/view/ui-controller-points.ts` |
 | What counts as a draft, and saving it | `core/view/timing.ts`, `core/view/draft-parts.ts`, `core/view/typed-words.ts` |
 | A draft's life around a send | `core/view/ui-controller-sent-drafts.ts`, `core/view/ui-controller-sent-reply.ts` |
@@ -155,7 +148,7 @@ The agent gets the field last. Until then the shared demo session, from pull req
 2. Built. The page's plan, the controller, the drafts and the new press. It adds the `FeatureId` `question-points`, with an entry and a "Differences on purpose" row for each client that has no page yet. The row's button shows only where a client has the page.
 
    Two parts are built in a pull request of their own, before 3: the picture copies, and the press that opens a point's picture, page or link.
-3. Herdr's page. It adds a question with points to the shared demo session, which until then no look could draw. The person sees this first real page before 4 to 7 start. It also carries points through `typed-saves.ts`, `typed-files.ts` and `core/remote/summary.ts`, which hold text alone today, and the new press through `herdr/src/out.ts`, `controller.ts`, `herdr-provider.ts` and `core/remote/remote-press.ts`. Exact's page does the same in `exact/bridge/receipt-outcome.ts`.
+3. Built. Herdr's page. It adds a question with points to the shared demo session, which until then no look could draw. The person sees this first real page before 4 to 7 start. It also carries points through the words the look saves, which held text alone, and the new press through its press queue. Exact's page does the same in `exact/bridge/receipt-outcome.ts`.
 4. The Claude Code terminal and desktop page. Waits for 2.
 5. The Codex tab's page, which Antigravity's app also shows. Waits for 2.
 6. omp's page. Waits for 2.

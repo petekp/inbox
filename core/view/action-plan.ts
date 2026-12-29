@@ -59,6 +59,9 @@ export const ACTION_KEYS: Partial<Record<RowPress['action'], string>> = {
   discard: 'x',
 }
 
+/** The button that opens the page of a question's points, before the row's Reply. */
+export const ANSWER_POINTS = { label: 'Answer each point', hotkey: 'a' } as const
+
 export type ShownUndo = { press: RowPress | PrPress; at: number }
 
 /** The Undo the undo key presses: the one of the shown tab's Undos whose row closed last. */

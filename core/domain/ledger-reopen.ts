@@ -11,25 +11,28 @@ export const isRowOpen = (ledger: Ledger, id: string): boolean =>
   ledger.items.some(i => i.id === id) || ledger.findings.some(f => f.id === id)
 
 /**
- * `ledger` with row `id` open again after the message of its press at `at` was not sent, when that press answered the row
- * or changed its answer, or anything but the person closed it since. A row the person answered, finished or dismissed
- * since stays closed.
- * The answers that message gave to a question's points are taken back.
+ * `ledger` with row `id` open again after the message of its press at `at` was not sent or may be lost, when that press
+ * answered the row or changed its answer, or anything but the person closed it since. A row the person answered, finished
+ * or dismissed since stays closed.
  */
-export function reopenOnFailure(ledger: Ledger, id: string, at: number): Ledger {
-  if (isRowOpen(ledger, id)) return withAnswersTakenBack(ledger, id, at)
+export function reopenOnLoss(ledger: Ledger, id: string, at: number): Ledger {
+  if (isRowOpen(ledger, id)) return ledger
   const closed = ledger.closed.findLast(c => c.id === id)
   if (closed) {
     const isAnsweredByPress = closed.how === 'answered' && closed.at <= at
     const isAnsweredInChat = closed.how === 'update' && isPersonsAnswer(closed.outcome)
     const reopens = isAnsweredByPress || (closed.at >= at && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat)
 
-    return withAnswersTakenBack(closed.item && reopens ? reopenItem(ledger, id) : ledger, id, at)
+    return closed.item && reopens ? reopenItem(ledger, id) : ledger
   }
   const finding = ledger.closedFindings.findLast(f => f.id === id)
 
   return finding && finding.closedAt >= at && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger
 }
+
+/** `reopenOnLoss` for a message that was not sent: the answers it gave to a question's points are taken back. */
+export const reopenOnFailure = (ledger: Ledger, id: string, at: number): Ledger =>
+  withAnswersTakenBack(reopenOnLoss(ledger, id, at), id, at)
 
 /** `ledger` with message `deliveryId` noted on each closed row whose answer it carries, by the row's press in `rows`. */
 export function withAnswerMessage(
@@ -43,12 +46,18 @@ export function withAnswerMessage(
   return { ...ledger, closed: ledger.closed.map(c => (isCarried(c) ? { ...c, answerMessage: { id: deliveryId } } : c)) }
 }
 
+const answeredIn = (ledger: Ledger, deliveryId: string) => ledger.closed.filter(c => c.answerMessage?.id === deliveryId)
+
 /**
- * `ledger` with each row open again whose answer went in message `deliveryId`, which was refused or may be lost, also
- * while a later reply on it is held.
+ * `ledger` with each row open again whose answer went in message `deliveryId`, which may be lost, also while a later reply
+ * on it is held.
  */
-export function reopenAnswersSentIn(ledger: Ledger, deliveryId: string): Ledger {
-  return ledger.closed
-    .filter(c => c.answerMessage?.id === deliveryId)
-    .reduce((l, c) => withAnswersTakenBack(reopenItem(l, c.id), c.id, c.at), ledger)
-}
+export const reopenAnswersLostIn = (ledger: Ledger, deliveryId: string): Ledger =>
+  answeredIn(ledger, deliveryId).reduce((l, c) => reopenItem(l, c.id), ledger)
+
+/** `reopenAnswersLostIn` for a message that was refused: the answers it gave to a question's points are taken back. */
+export const reopenAnswersSentIn = (ledger: Ledger, deliveryId: string): Ledger =>
+  answeredIn(ledger, deliveryId).reduce(
+    (l, c) => withAnswersTakenBack(l, c.id, c.at),
+    reopenAnswersLostIn(ledger, deliveryId),
+  )

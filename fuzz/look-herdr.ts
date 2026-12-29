@@ -382,7 +382,7 @@ export async function runHerdr(c: Case, restMs = 3000): Promise<HerdrRun> {
       return 'the terminal went back to its shell'
     }
     const field = keysHolder()
-    const isTyping = field !== null && field !== 'panel'
+    const isTyping = field !== null && field !== 'panel' && field !== 'window'
     const root = draws.at(-1)?.root ?? p.paint()
     clock += INPUT_GAP_MS
     setSystemTime(new Date(clock))

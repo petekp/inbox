@@ -1,4 +1,4 @@
-import type { DemoCopy, Session, Subject } from '../../types'
+import type { DemoCopy, Item, Session, Subject } from '../../types'
 import { finishedDelegate } from '../domain/demo-delegates'
 import { demoPrViews } from './demo-prs'
 import { emptySession } from './session-files'
@@ -73,6 +73,38 @@ function subject(
     closedAt: isClosed ? at : null,
     into: null,
     ...more,
+  }
+}
+
+/** The demo's question with a point for each rule. The agent rewrote the last rule after the person's OK on it. */
+function gestureRules(at: number): Item {
+  return {
+    id: 'd24',
+    kind: 'question',
+    label: '4',
+    from: 'update',
+    ask: 'Are these four gesture rules right?',
+    options: [],
+    points: [
+      { name: 'One pinch, one glance', text: 'A pinch clears the glance you look at. The others stay up.' },
+      {
+        name: 'Never while driving',
+        text: 'No gesture works while the car moves, so a hand on the wheel clears nothing.',
+      },
+      {
+        name: 'Undo with the other hand',
+        text: 'A pinch with the other hand within 5 seconds brings the glance back.',
+      },
+      {
+        name: 'Hold to snooze',
+        text: 'Hold the pinch for 1 second to snooze a glance for an hour.',
+        answer: { comment: null, on: { text: 'Hold the pinch for 3 seconds to snooze a glance.' }, at: at + 10 * MIN },
+      },
+    ],
+    rec: null,
+    helps: [],
+    turn: 10,
+    at,
   }
 }
 
@@ -279,6 +311,7 @@ export function demoView(now: number, agent: string): DemoCopy {
           turn: 11,
           at: now - 40 * MIN,
         },
+        gestureRules(now - 45 * MIN),
         {
           id: 'd16',
           kind: 'task',

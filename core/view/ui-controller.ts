@@ -73,10 +73,12 @@ export const PERSON_EVENTS: ReadonlySet<UiEvent['type']> = new Set<UiEvent['type
   'close-field',
   'open-points',
   'leave-points',
+  'point-show',
+  'point-flip',
   'point-ok',
   'point-field',
   'point-comment',
-  'ok-rest',
+  'point-comment-done',
   'press',
   'undo-key',
   'list-input',
@@ -242,10 +244,12 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
       return withEmptiedReplyTakenBack(closeField(ui, view, e.id, e.isDiscard, now), view, e.id, now)
     case 'open-points':
     case 'leave-points':
+    case 'point-show':
+    case 'point-flip':
     case 'point-ok':
     case 'point-field':
     case 'point-comment':
-    case 'ok-rest':
+    case 'point-comment-done':
       return pointsStep(ui, view, e, now)
     case 'press':
       return press(ui, view, e.press, e.by, now)

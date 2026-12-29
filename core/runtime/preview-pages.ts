@@ -76,23 +76,26 @@ const PREVIEW_PAGE_REFRESH_MS = 24 * 60 * 60 * 1000
  */
 export const PREVIEW_PAGE_NEW_MS = 60 * 1000
 
+/** What of a session names its previews pages and the pictures of its points. */
+export type PreviewSource = Pick<Session, 'ledger' | 'lastActions'>
+
 /** A host's previews pages and copied pictures: where a session's go, and the calls that fill them, which log a failure. */
 export type PreviewPages = {
   placeOf(sessionId: string): PreviewPlace | null
-  /** Writes the pages `ledger` names, and keeps the pictures its points name. */
-  write(place: PreviewPlace, ledger: Ledger): Promise<void>
+  /** Writes the pages `s` names, and keeps the pictures its questions name. */
+  write(place: PreviewPlace, s: PreviewSource): Promise<void>
   /** Copies the pictures a `record` call gives its points. */
   copyPictures(place: PreviewPlace, raw: Readonly<Record<string, unknown>>): Promise<PointPictures>
 }
 
 /** One session's previews pages: where they go, and the write that fills them. */
-export type SessionPreviews = { place: PreviewPlace; write(ledger: Ledger): Promise<void> }
+export type SessionPreviews = { place: PreviewPlace; write(s: PreviewSource): Promise<void> }
 
 /** Session `sessionId`'s previews pages through `pages`, or none when no state folder is known. */
 export function sessionPreviews(pages: PreviewPages, sessionId: string): SessionPreviews | undefined {
   const place = pages.placeOf(sessionId)
 
-  return place ? { place, write: ledger => pages.write(place, ledger) } : undefined
+  return place ? { place, write: s => pages.write(place, s) } : undefined
 }
 
 /** The log line for a previews page that could not be written. */

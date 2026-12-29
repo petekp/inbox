@@ -189,6 +189,10 @@ const FILL = PathBuilder.fill()
   )
   .build()
 
+/** A box that goes from `paper` at its top, or its bottom, to clear. */
+export const edgeFade = (paper: Theme['background'], isTop: boolean) =>
+  window.paint_path(FILL, Background.linear_gradient(isTop ? 180 : 0, tint(paper, 1), tint(paper, 0)))
+
 /** The names of the fades at the list's edges. */
 export const SCROLL_FADES = { top: 'scroll fade top', bottom: 'scroll fade bottom' }
 
@@ -198,10 +202,9 @@ export const SCROLL_FADES = { top: 'scroll fade top', bottom: 'scroll fade botto
  */
 export function scrollFadeEl(p: Paint, edge: 'top' | 'bottom', isShown: boolean): Element {
   const isTop = edge === 'top'
-  const fade = Background.linear_gradient(isTop ? 180 : 0, tint(p.t.background, 1), tint(p.t.background, 0))
   const name = SCROLL_FADES[edge]
   const glide = { duration: isShown ? SCROLL_FADE_MS.enter : SCROLL_FADE_MS.leave }
-  const path = window.paint_path(FILL, fade).id(name)
+  const path = edgeFade(p.t.background, isTop).id(name)
 
   return fadeEl(path, name, isShown ? 1 : 0, glide, p)
     .absolute()

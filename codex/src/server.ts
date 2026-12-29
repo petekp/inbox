@@ -190,7 +190,7 @@ export function makeServer(given: ServerDeps): Server {
             if (addsTabPr(s, r.state)) added = r.state
             return withPreviewPages(heard(r.state), place)
           })
-          if (place) await deps.previewPages?.write(place, saved.ledger)
+          if (place) await deps.previewPages?.write(place, saved)
           if (added) {
             linkedPrs.asked(id, added)
             fetchPrsNow(id)

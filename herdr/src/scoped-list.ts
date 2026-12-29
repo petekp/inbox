@@ -149,11 +149,11 @@ export class ScopedList {
       return
     }
     const entry = this.host.provider.entryOf(target.sessionKey)
-    if (entry?.queue.pendingReply(target.rowId, trimmed)) return cx.notify()
+    const press: RowPress = { action: 'type', id: target.rowId, text: trimmed }
+    if (entry?.queue.isRepeated(press)) return cx.notify()
     const uiPressId = this.host.presses.nextId++
     const hint = this.typingHint
     const { sessionKey, rowId, preconditions, label } = target
-    const press: RowPress = { action: 'type', id: rowId, text: trimmed }
     const terms = { homeKey, preconditions, label, keepsOutcome: true }
     const settle = async (outcome: PressOutcome, runCx: ScopeContext) => {
       this.sentReplies.sendEnded(uiPressId, outcome.is === 'not-taken' ? outcome.reason : null)
