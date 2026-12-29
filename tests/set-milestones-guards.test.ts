@@ -314,7 +314,8 @@ test('released milestones go back to the agent when the turn’s answer has thei
 test('released milestones stay the Status call’s, which may set the next goal, when its answer only rewords work that still waits', () => {
   const waiting = answered(planned(), 'SET: m1 | waits-on-other | PR in review', 2 * MIN)
   const released = ended(prompted(leftBehind(waiting), LEFT_AT + MIN).state)
-  const lines = 'SET: m1 | waits-on-other | PR still waits for review\nGOAL: Site live | working Pages drawn; queued Site out'
+  const lines =
+    'SET: m1 | waits-on-other | PR still waits for review\nGOAL: Site live | working Pages drawn; queued Site out'
 
   expect(statusOf(released).goal?.source).toBe('inferred')
   expect(statusOf(answered(released, lines, LEFT_AT + 4 * MIN)).goal?.text).toBe('Site live')
