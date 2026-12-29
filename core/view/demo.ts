@@ -454,7 +454,6 @@ export function demoView(now: number, agent: string): DemoCopy {
         },
       ],
       prs: ['acme/visor#31', 'acme/visor#29', 'acme/visor#33'],
-      otherPrs: [],
       prOrder: null,
       nextId: 25,
       turn: 14,

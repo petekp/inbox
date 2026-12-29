@@ -24,11 +24,17 @@ export function commandFindings(
   }
 }
 
-/** Links the PRs of `refs` the ledger does not track yet. Those it tracks keep their place. */
+/** Links the PRs of `refs` the ledger does not track yet, as the session's own. Those it tracks keep their place. */
 export function withNewPrRefs(ledger: Ledger, refs: string[]): Ledger {
   const fresh = refs.filter(ref => !ledger.prs.includes(ref))
+  if (fresh.length === 0) return ledger
+  const { otherPrs } = ledger
 
-  return fresh.length === 0 ? ledger : { ...ledger, prs: linkedPrs(ledger.prs, fresh) }
+  return {
+    ...ledger,
+    prs: linkedPrs(ledger.prs, fresh),
+    ...(otherPrs ? { otherPrs: otherPrs.filter(ref => !fresh.includes(ref)) } : {}),
+  }
 }
 
 /** Links the PRs of `refs`, which a `gh pr create` or `glab mr create` of this session made, and records them as made. */

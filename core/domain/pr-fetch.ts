@@ -79,7 +79,7 @@ export function sessionPrs(s: Pick<Session, 'ledger' | 'prViews' | 'place'>): Se
   const { branchRef, views } = s.prViews
   const linked = tabPrs(s.ledger)
   const known = new Set([...linked, ...(branchRef ? [branchRef] : [])])
-  const refs = [...known, ...s.ledger.otherPrs.filter(ref => !known.has(ref))]
+  const refs = [...known, ...(s.ledger.otherPrs ?? []).filter(ref => !known.has(ref))]
 
   return {
     tracked: refs.map(ref => ({ ref, url: views[ref]?.url ?? null })),

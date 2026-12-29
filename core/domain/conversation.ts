@@ -81,6 +81,9 @@ function withoutAgentMessages(text: string, keepPositions: boolean): string {
   })
 }
 
+/** A person's message `text` without the messages of other agents `hc` typed into it. */
+export const withoutOtherAgents = (text: string): string => withoutAgentMessages(text, false)
+
 /** Whether everything in a person's message `person` came from `hc`, pasted or not. */
 export function isAgentMessage(person: string | null): boolean {
   const text = person ?? ''

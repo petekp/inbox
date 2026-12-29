@@ -245,7 +245,11 @@ describe('prs', () => {
   test('takes the remote gh would pick, upstream before origin, and leaves the repository unknown when git cannot list them', async () => {
     const listed = 'origin\tgit@github.com:me/greet.git (fetch)\nupstream\thttps://github.com/acme/greet (fetch)\n'
     const ok = async (args: string[]) => ({ code: 0, stdout: args.includes('-v') ? listed : 'main\n', stderr: '' })
-    expect(await gitPlaceIn(ok, '/p')).toEqual({ branch: 'main', repo: 'acme/greet' })
+    expect(await gitPlaceIn(ok, '/p')).toEqual({
+      branch: 'main',
+      repo: 'acme/greet',
+      remotePaths: ['me/greet', 'acme/greet'],
+    })
     const failed = async () => ({ code: -2, stdout: '', stderr: '' })
     expect(await gitPlaceIn(failed, '/p')).toEqual({ branch: null, repo: undefined })
   })

@@ -116,7 +116,6 @@ export const SAVED_SESSION = {
     findings: [],
     closedFindings: [],
     prs: [],
-    otherPrs: [],
     nextId: 2,
     turn: 1,
     personTurns: [],

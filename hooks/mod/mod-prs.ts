@@ -45,9 +45,18 @@ export async function linkPrs(m: PrCalls, refs: string[]) {
   if (isCurrent(owner)) void m.fetchPrs(shown)
 }
 
-/** Records the repositories a command pushed to or made a PR in, whose PRs a reply then links. */
+/**
+ * Records the repositories a command pushed to or made a PR in, whose PRs a reply then links. A failed write is
+ * dropped, since the command's own hook must still answer.
+ */
 export async function noteWorkPaths(m: PrCalls, paths: string[]) {
-  if (paths.length > 0) await commitLedger(m, l => withWorkPaths(l, paths), currentOwner())
+  if (paths.length === 0) return
+  const noted = m.commit(currentOwner(), s => {
+    const ledger = withWorkPaths(s.ledger, paths)
+
+    return ledger === s.ledger ? s : { ...s, ledger }
+  })
+  await noted.catch(() => undefined)
 }
 
 /** Marks whether a PR fetch runs, which the PRs tab shows. */

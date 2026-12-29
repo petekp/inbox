@@ -167,8 +167,11 @@ export type Handover = {
   isAtTurnEnd?: true
 }
 
-/** A prompt whose sender its hook does not name: the id of its Codex turn, and the ledger turn it started. */
-type UntaggedPrompt = { turnId: string; ledgerTurn: number }
+/**
+ * A prompt whose sender its hook does not name: the id of its Codex turn, the ledger turn it started, and the PRs it
+ * names, absent when none.
+ */
+type UntaggedPrompt = { turnId: string; ledgerTurn: number; prs?: string[] }
 
 type DelegateCall = { command: string; at: number; before: Child[] }
 

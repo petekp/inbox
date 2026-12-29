@@ -14,10 +14,11 @@ import type { ScreenTab } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
 import type { GitPlace } from '../domain/gh'
 import { sessionPrs } from '../domain/pr-fetch'
-import { withPersonPrs, withRepoLeft, withReplyLinks, withWorkPaths } from '../domain/session-repos'
+import { prsPersonNamed, withPersonPrs, withPlaceLeft, withReplyLinks, withWorkPaths } from '../domain/session-repos'
 import { lastHereOf, openTurn } from '../domain/presence'
 import { isDismissed } from '../view/pr-views'
 import { withDismissedPrsNamed, withPrsAskedBack } from '../view/pr-asked-back'
+import { withOtherPrsApart } from '../view/saved-other-prs'
 import { withLostAnswersTold, withTextArrived } from './message-moves'
 import type { SentBy } from './message-moves'
 import { replyPrRefs } from '../domain/pr-refs'
@@ -217,25 +218,28 @@ function withoutCutOffTurn<S extends Session>(s: S): S {
 
 /**
  * The session with the folder it started in, kept from the first time a host names it, and the branch and GitHub
- * repository the host read in its folder now. A repository git could not list keeps the one saved before.
+ * repository the host read in its folder now. A repository git could not list keeps the one saved before. The first read
+ * that lists the folder's remotes takes the PRs of other repositories off the PRs tab, by `withOtherPrsApart`.
  */
 export function placed<S extends Session>(s: S, folder: string, git: GitPlace): S {
+  const isListed = git.repo !== undefined
+  const remotePaths = isListed ? git.remotePaths : s.place?.remotePaths
   const place = {
     folder: s.place?.folder || folder,
     branch: git.branch === 'HEAD' ? null : git.branch,
-    repo: git.repo === undefined ? (s.place?.repo ?? null) : git.repo,
+    repo: isListed ? git.repo : (s.place?.repo ?? null),
+    ...(remotePaths ? { remotePaths } : {}),
   }
-  const isSame = s.place?.folder === place.folder && s.place.branch === place.branch && s.place.repo === place.repo
+  const isSameRepo = s.place?.repo === place.repo && s.place?.remotePaths?.join() === remotePaths?.join()
+  const isSame = s.place?.folder === place.folder && s.place.branch === place.branch && isSameRepo
+  const moved = isSame ? s : { ...s, place, ledger: withPlaceLeft(s.ledger, s.place, place) }
 
-  if (isSame) return s
-  const isRepoLeft = s.place !== null && s.place.repo !== place.repo
-
-  return { ...s, place, ledger: isRepoLeft ? withRepoLeft(s.ledger, s.place?.repo) : s.ledger }
+  return isListed ? withOtherPrsApart(moved) : moved
 }
 
-/** The session with no place, for one that moved to another folder. The repository it left stays one it works in. */
+/** The session with no place, for one that moved to another folder. The repositories it left stay ones it works in. */
 export function withoutPlace<S extends Session>(s: S): S {
-  return { ...s, place: null, ledger: withRepoLeft(s.ledger, s.place?.repo) }
+  return { ...s, place: null, ledger: withPlaceLeft(s.ledger, s.place, null) }
 }
 
 /**
@@ -292,12 +296,9 @@ export function recordPrompt<S extends Session>(
     turn: { ...s.turn, person, trigger: null, press: sentBy?.press ?? s.turn.press },
   }
 
-  const withDismissedNamed = isOwnWords ? withDismissedPrsNamed(state, text) : state
-  const isPersonsText = isFromPerson && isOwnWords
-  const read = {
-    state: isPersonsText ? withPersonPrs(withDismissedNamed, text) : withDismissedNamed,
-    notes: r.notes,
-  }
+  const named = isOwnWords ? withDismissedPrsNamed(state, text) : state
+  const personPrs = isFromPerson && isOwnWords ? prsPersonNamed(named, text) : []
+  const read = { state: { ...named, ledger: withPersonPrs(named.ledger, personPrs) }, notes: r.notes }
 
   return now === null ? read : withPlanLeftNote(host, withGoalEditedNote(host, read), now)
 }
@@ -334,15 +335,14 @@ export function endTurn<S extends Session>(
   { tab = null, queuesEmptyReply = false }: { tab?: ScreenTab | null; queuesEmptyReply?: boolean } = {},
 ): S {
   const s = withPrsAskedBack(ended, reply)
-  const { tracked, repo } = sessionPrs(s)
-  const named = replyPrRefs(
-    reply,
-    repo,
-    tracked.map(t => t.ref),
-  )
   const isKept = (ref: string) => !isDismissed(s.lastActions, ref)
-  const isPersonsTurn = s.turn.press === null && s.turn.person !== null && !isAgentMessage(s.turn.person)
-  const linked = withReplyLinks(s, named.links.filter(isKept), isPersonsTurn ? s.turn.person : null)
+  const { otherPrs } = s.ledger
+  const others = new Set(otherPrs)
+  const { tracked, repo } = sessionPrs(s)
+  const ownPrs = tracked.map(t => t.ref).filter(ref => !others.has(ref))
+  const named = replyPrRefs(reply, repo, ownPrs)
+  const kept = otherPrs ? { ...s, ledger: { ...s.ledger, otherPrs: otherPrs.filter(isKept) } } : s
+  const linked = withReplyLinks(kept, named.links.filter(isKept))
   const base = {
     ...s,
     ledger: withNewPrRefs(linked, named.bare.filter(isKept)),
