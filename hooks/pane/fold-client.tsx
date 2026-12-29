@@ -94,7 +94,6 @@ const Fold: ClientModule<FoldProps & OverCopy, State> = (props, surface) => {
       set({ hover: inside, isDown: inside, isAll: inside && e.alt === true })
     else if (e.type === 'up') {
       set({ hover: inside, isDown: false, isAll: false })
-      // The target comes from the drawn props, so a second click before the redraw asks for the same state.
       if (was.isDown && inside) surface.post({ isUnfolded: !props.isUnfolded, isAll: was.isAll })
     } else if (e.type === 'move' || e.type === 'enter') {
       set({ hover: inside, isDown: was.isDown, isAll: was.isAll })

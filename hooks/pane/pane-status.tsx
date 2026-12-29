@@ -27,7 +27,7 @@ export function paneStatus(
     | 'sendDraft'
     | 'startTyping'
     | 'selectStatusRow'
-    | 'setStatusFold'
+    | 'toggleStatusFold'
   >,
 ) {
   const {
@@ -44,9 +44,9 @@ export function paneStatus(
     section,
     statusUnfolded,
   } = ctx
-  const { showRow, runPress, resume, startTyping, selectStatusRow, setStatusFold } = handlers
+  const { showRow, runPress, resume, startTyping, selectStatusRow, toggleStatusFold } = handlers
   const isUnfolded = (id: string) => statusUnfolded.includes(id)
-  const toggleFold = (id: string) => void setStatusFold(id, !isUnfolded(id))
+  const toggleFold = (id: string) => void toggleStatusFold(id)
   /**
    * A key row in a column `width` wide, in cells on the terminal and points on desktop. The terminal knows its lines
    * when one cell more would not wrap it differently.

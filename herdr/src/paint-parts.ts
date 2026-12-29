@@ -8,6 +8,7 @@ import { RUNNING_PULSE_MS } from '../../core/view/timing'
 import { LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { actionLabel } from '../../core/view/rows'
 import type { Button, Mark } from './blocks'
+import { foldOf } from './fold-all'
 import {
   BUTTON_H,
   BUTTON_PAD_X,
@@ -135,9 +136,7 @@ export function buttonEl(
 
   return shownEl(live).on_click((e, cx) => {
     cx.stop_propagation()
-    // The first click of a multiple click may have moved this button under the pointer.
-    const isSecondClick = e.click_count > 1
-    if (!isSecondClick) p.press(b, cx, e.modifiers.alt)
+    if (p.takesClick(e, foldOf(b.does))) p.press(b, cx, e.modifiers.alt)
   })
 }
 

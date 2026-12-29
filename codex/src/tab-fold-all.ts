@@ -25,8 +25,7 @@ function sendFolds(events: UiEvent[]) {
 }
 
 /** Opens or shuts a Status fold. */
-export const toggleStatusFold = (id: string) =>
-  sendFolds([{ type: 'status-fold', id, isOpen: !tabState.ui.statusUnfolded.includes(id) }])
+export const toggleStatusFold = (id: string) => sendFolds([{ type: 'status-fold', id, isOpen: null }])
 
 /** A click on a fold that is open or not: with Option held it folds every fold of the tab, or opens them all. */
 export const clickFold = (e: MouseEvent, isOpen: boolean, toggle: () => void) => {

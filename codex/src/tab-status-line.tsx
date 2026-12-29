@@ -176,6 +176,7 @@ function StatusLine({
             type="button"
             class="fold"
             data-fold={fold}
+            data-turns={row.id}
             onClick={e => clickFold(e, isUnfolded, () => toggleStatusFold(row.id))}
           >
             {row.text.slice(0, lastSpace)}

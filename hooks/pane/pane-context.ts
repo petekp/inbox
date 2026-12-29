@@ -176,7 +176,7 @@ export type PaneHandlers = {
   closeField: (id: string) => Promise<void>
   editDraft: (id: string, text: string) => Promise<void>
   toggleHelp: () => Promise<void>
-  setStatusFold: (id: string, isOpen: boolean) => Promise<void>
+  toggleStatusFold: (id: string) => Promise<void>
 }
 
 /** What on the Status page has buttons: the goal, Tell the agent to continue, a fold or a row. */

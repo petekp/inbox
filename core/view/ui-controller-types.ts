@@ -58,7 +58,7 @@ export type UiEvent =
   | { type: 'step'; by: 1 | -1; ids: string[] }
   | { type: 'title-press'; id: string; by: InputKind }
   | { type: 'collapse'; id: string; isCollapsed: boolean }
-  | { type: 'status-fold'; id: string; isOpen: boolean }
+  | { type: 'status-fold'; id: string; isOpen: boolean | null }
   | { type: 'show-options'; id: string }
   | { type: 'fold-all'; isOpening: boolean | null }
   | { type: 'open-field'; id: string; seed?: string }
