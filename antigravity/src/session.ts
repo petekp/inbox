@@ -3,6 +3,7 @@ import { dialogActivity, dialogQuestions } from '../../core/domain/catch-up-text
 import { childrenCutOff, childStarted, childWorked, delegatesRan } from '../../core/domain/children'
 import { noteAnsweredDialog, noteDialog } from '../../core/domain/dialogs'
 import type { ScreenTab } from '../../core/domain/inbox-text'
+import { typedSinceTurn } from '../../core/domain/presence'
 import { childEnded } from '../../core/domain/status-children'
 import { withApiError } from '../../core/domain/stops'
 import { clip } from '../../core/domain/text'
@@ -268,7 +269,7 @@ export function applyTurnEvent(
       const r = notePrompt(host, base, e.text, isOpen, delegate, true, now)
       const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
       const next = {
-        ...(r.sentBy === null ? messageTyped(r.state, now, e.text) : r.state),
+        ...(r.sentBy === null ? messageTyped(r.state, now, e.text, typedSinceTurn(s, e.text, now)) : r.state),
         turnStartStep,
         isCommandTurn: false,
       }

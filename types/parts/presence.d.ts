@@ -15,6 +15,13 @@ export type ActiveTurn = {
   isLost?: true
 }
 
+/**
+ * A message the person typed, when the host knows which presses came before it. `text` is its start. The person sent
+ * it at `at`, after every press they made from `since` on. A host that hears a message only as the agent reads it does
+ * not know when the person typed one that waited for a turn's end, so there `since` is when the last turn ended.
+ */
+export type TypedMessage = { text: string; at: number; since: number }
+
 /** `turn` is the session's `turnsStarted` during the turn, and `at` its `lastReplyAt`. */
 export type TurnEnd = { turn: number; at: number; how: 'finished' | 'failed' | 'cancelled' }
 

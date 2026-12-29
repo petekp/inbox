@@ -1,4 +1,4 @@
-import type { Closed, Finding, Item, Ledger, Told } from '../../types'
+import type { Closed, Finding, Item, Ledger, Told, TypedMessage } from '../../types'
 import type { DelegateRead, DelegateSession } from '../remote/hc-terminals'
 import { NL, outcomeText } from './ledger-prompt'
 import type { Host } from './model-text'
@@ -73,16 +73,24 @@ const ACCEPT_ALL =
 
 const ACCEPT_RECS = /\b(all|both|everything|your)\b[^.\n]{0,40}\b(recommend\w*|recs?|suggest\w*|picks?|calls?)\b/i
 
-/**
- * What the agent reads beside a message the person typed, about `messages`, which they pressed before it. The typed
- * message is the newer one, so it stands where the two differ.
- */
+/** What the agent reads beside a message the person typed, about `messages`, which they pressed before it. */
 export function pressedFirstNote(host: Host, messages: string): string {
   return [
-    `inbox: the user sent this from ${host.surface} just before the message they typed in this prompt. These are their own words:`,
+    `inbox: the user pressed this in ${host.surface} just before they typed this prompt. It counts the same as a message from them:`,
     messages,
-    'The typed message is newer. Where the two differ, follow the typed message.',
+    'The prompt is newer. Where the two differ, follow the prompt.',
   ].join(NL)
+}
+
+/**
+ * The line under `count` messages the agent reads after `typed`, which the person typed after they pressed them. The
+ * person can take back a message that waits, so the agent may never have got it.
+ */
+export function pressedEarlierLine(count: number, typed: TypedMessage): string {
+  const what = count === 1 ? 'this' : 'these answers'
+  const start = typed.text.replaceAll('"', "'")
+
+  return `The user pressed ${what} before they typed "${start}". If you got that message, it is newer: where the two differ, follow it.`
 }
 
 export function answerNote(ledger: Ledger, text: string): string | null {

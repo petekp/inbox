@@ -2,6 +2,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { CLAUDE_CODE } from '../core/domain/model-text'
+import { typedAt, typedSinceTurn } from '../core/domain/presence'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import { givePressedBefore, pressedBeforeRead, pressedBeforeRefused } from '../core/runtime/pressed-before-typed'
@@ -34,76 +35,121 @@ async function askedSession(records: Record<string, unknown>[]) {
 
     return id
   }
+  const type = async (text: string, since = 0) => {
+    world.clock += 100
+    const typed = typedAt(text, world.clock, since)
+    await host.update(s => messageTyped(s, typed.at, text, typed))
+
+    return typed
+  }
+  const give = async (text: string, room?: number) =>
+    givePressedBefore(CLAUDE_CODE, host, text, typedAt(text, world.clock + 1), room)
   const settle = async () => {
     world.clock += host.settleWindowMs
     await wakeAfterSettle(host)
   }
 
-  return { world, host, answer, settle }
+  return { world, host, answer, type, give, settle }
 }
 
 const DEPLOY = { kind: 'question', ask: 'Deploy to production?', options: ['Yes', 'No'] }
 const TESTS = { kind: 'question', ask: 'Run the tests first?', options: ['Yes', 'No'] }
 
+const DEPLOYED = 'Re "Deploy to production?": Yes'
+
 test('answers waiting for Cancel go beside the message typed after them, in the order pressed, and are never sent again', async () => {
-  const { world, host, answer, settle } = await askedSession([DEPLOY, TESTS])
+  const { world, host, answer, give, type, settle } = await askedSession([DEPLOY, TESTS])
   const second = await answer(1, 'No')
   const first = await answer(0, 'Yes')
+  await type('stop, do not deploy')
 
-  const given = await givePressedBefore(CLAUDE_CODE, host, 'stop, do not deploy', { isRead: true })
+  const given = await give('stop, do not deploy')
+  if (!given) throw new Error('nothing given')
+  await pressedBeforeRead(host, given.deliveryId)
   await settle()
 
-  expect(given?.note).toContain('Re "Run the tests first?": No\nRe "Deploy to production?": Yes')
-  expect(given?.note).toContain('The typed message is newer.')
+  expect(given.note.split('\n').slice(1)).toEqual([
+    'Re "Run the tests first?": No',
+    DEPLOYED,
+    'The prompt is newer. Where the two differ, follow the prompt.',
+  ])
   const s = await host.read()
   expect(world.sent).toEqual([])
   expect(s.sent).toEqual([])
   expect([first, second].map(id => s.lastActions[id]?.delivery?.state)).toEqual(['arrived', 'arrived'])
 })
 
-test('an answer pressed after the typed message, or beside a message another agent typed, waits for Cancel as before', async () => {
-  const { world, host, answer, settle } = await askedSession([DEPLOY])
-  expect(await givePressedBefore(CLAUDE_CODE, host, 'look at the logs', { isRead: true })).toBeNull()
+test('an answer pressed after the typed message, or beside a message another agent typed, waits for Cancel and says nothing about order', async () => {
+  const { world, host, answer, give, type, settle } = await askedSession([DEPLOY])
+  const typed = await type('look at the logs')
   await answer(0, 'Yes')
-  const fromAgent = '<hc from="t9 other">done</hc>'
 
-  expect(await givePressedBefore(CLAUDE_CODE, host, fromAgent, { isRead: true })).toBeNull()
+  expect(await givePressedBefore(CLAUDE_CODE, host, 'look at the logs', typed)).toBeNull()
+  expect(await give('<hc from="t9 other">done</hc>')).toBeNull()
   await settle()
 
-  expect(world.sent).toEqual(['Re "Deploy to production?": Yes'])
+  expect(world.sent).toEqual([DEPLOYED])
 })
 
-test('an answer whose typed message the host heard before the agent read it waits for that message, or for the turn to end', async () => {
-  const { world, host, answer, settle } = await askedSession([DEPLOY])
-  await host.update(s => ({ ...s, presence: { ...s.presence, isTurnRunning: true } }))
+test('answers sent after a message typed while they waited name that message under the ones pressed before it', async () => {
+  const { world, answer, type, settle } = await askedSession([DEPLOY, TESTS])
   await answer(0, 'Yes')
-  await host.update(s => messageTyped(s, world.clock + 50, 'stop'))
+  await type('stop,\n  "do not" deploy')
+  await answer(1, 'No')
 
   await settle()
-  expect(world.sent).toEqual([])
 
-  await host.update(s => ({ ...s, presence: { ...s.presence, isTurnRunning: false } }))
-  await settle()
-  expect(world.sent).toEqual(['Re "Deploy to production?": Yes'])
+  expect(world.sent).toEqual([
+    [
+      DEPLOYED,
+      `The user pressed this before they typed "stop, 'do not' deploy". If you got that message, it is newer: where the two differ, follow it.`,
+      'Re "Run the tests first?": No',
+    ].join('\n'),
+  ])
 })
 
-test('an answer beside a queued typed message reads queued until the agent has that message', async () => {
-  const { host, answer } = await askedSession([DEPLOY])
-  const id = await answer(0, 'Yes')
-  const given = await givePressedBefore(CLAUDE_CODE, host, 'stop', { isRead: false })
-  if (!given) throw new Error('nothing given')
-  expect((await host.read()).lastActions[id]?.delivery?.state).toBe('queued')
+test('an answer too long to go beside the typed message goes as its own message and names the typed one', async () => {
+  const { world, answer, give, type, settle } = await askedSession([DEPLOY])
+  await answer(0, 'Yes')
+  await type('stop')
 
-  await pressedBeforeRead(host, given.deliveryId)
+  expect(await give('stop', 100)).toBeNull()
+  await settle()
 
-  expect((await host.read()).lastActions[id]?.delivery?.state).toBe('arrived')
+  expect(world.sent).toHaveLength(1)
+  expect(world.sent[0]).toContain(`${DEPLOYED}\nThe user pressed this before they typed "stop".`)
+})
+
+test('an answer pressed before the time the host can order presses from goes as its own message and says nothing about order', async () => {
+  const { world, host, answer, type, settle } = await askedSession([DEPLOY])
+  await answer(0, 'Yes')
+  const typed = await type('stop', world.clock + 1)
+
+  expect(await givePressedBefore(CLAUDE_CODE, host, 'stop', typed)).toBeNull()
+  await settle()
+
+  expect(world.sent).toEqual([DEPLOYED])
+})
+
+test('a host that hears a message only as the agent reads it orders it after the presses made since the last turn ended', async () => {
+  const { host } = await askedSession([DEPLOY])
+  const s = await host.read()
+  const withPresence = (more: Partial<typeof s.presence>) => ({ ...s, presence: { ...s.presence, ...more } })
+
+  expect(typedSinceTurn(withPresence({ isTurnRunning: true }), 'stop', 500)).toBeNull()
+  expect(typedSinceTurn(withPresence({ isTurnRunning: false, lastReplyAt: 400 }), 'stop', 500)).toEqual({
+    text: 'stop',
+    at: 500,
+    since: 400,
+  })
 })
 
 test('an answer beside a typed message the host refused opens its question again as not sent', async () => {
-  const { host, answer } = await askedSession([DEPLOY])
+  const { host, answer, give } = await askedSession([DEPLOY])
   const id = await answer(0, 'Yes')
-  const given = await givePressedBefore(CLAUDE_CODE, host, 'stop', { isRead: false })
+  const given = await give('stop')
   if (!given) throw new Error('nothing given')
+  expect((await host.read()).lastActions[id]?.delivery?.state).toBe('queued')
 
   await pressedBeforeRefused(host, given.deliveryId, 'blocked by a hook')
 

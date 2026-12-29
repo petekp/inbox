@@ -10,7 +10,8 @@ import type { HerdrTarget } from '../../core/remote/herdr'
 import { DELEGATE_UNREAD, type DelegateRead } from '../../core/remote/hc-terminals'
 import type { HerdrOpened } from '../../core/remote/herdr-open'
 import { isTabOpen } from '../../core/runtime/mcp-tab'
-import { givePressedBefore } from '../../core/runtime/pressed-before-typed'
+import { typedSinceTurn } from '../../core/domain/presence'
+import { givePressedBefore, pressedBeforeRead } from '../../core/runtime/pressed-before-typed'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { viewedTab } from '../../core/runtime/remote-viewers'
 import { turnSeen } from '../../core/runtime/session-presence'
@@ -196,8 +197,12 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
         newId: randomUUID,
         settleWindowMs: SETTLED_MS,
       }
-      const pressedFirst = await givePressedBefore(host, held, typed.text, { isRead: true })
-      if (pressedFirst) applied.notes.push(pressedFirst.note)
+      const message = typedSinceTurn(await store.read(), typed.text, now())
+      const pressedFirst = await givePressedBefore(host, held, typed.text, message)
+      if (pressedFirst) {
+        await pressedBeforeRead(held, pressedFirst.deliveryId)
+        applied.notes.push(pressedFirst.note)
+      }
     }
     let next = tracker
     await agyStore

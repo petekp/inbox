@@ -37,7 +37,7 @@ const mergedAt = (at: number): LastAction => ({
   at,
   turnsStarted: 0,
 })
-const typed = (s: Session, at: number) => messageTyped(s, at, 'What is left?')
+const typed = (s: Session, at: number) => messageTyped(s, at, 'What is left?', null)
 const TEXTS = { comparePage: '', compareInBackground: false }
 const running = (at = T0) => turnSeen(turnStarted(startTurn(emptySession()), at), RUNNER, at)
 const lost = (at = T0) => cutOffTurn(running(at), at + 5 * 60_000, true)
@@ -122,7 +122,7 @@ describe('what changed while the person was away', () => {
 
   test('a message another agent types through Herdr does not count as the person being there', () => {
     const worked = withStatus(atLeaving(), status('done'))
-    const relayed = messageTyped(worked, T0 + AWAY_MS, '<hc from="t1">Merge next.</hc>')
+    const relayed = messageTyped(worked, T0 + AWAY_MS, '<hc from="t1">Merge next.</hc>', null)
     expect(relayed).toBe(worked)
     expect(stepsAt(relayed, T0 + AWAY_MS).note).toMatchObject({ isOpenAtFirst: true })
   })

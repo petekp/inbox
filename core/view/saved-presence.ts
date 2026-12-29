@@ -1,4 +1,4 @@
-import type { Absence, ActiveTurn, LastHere, Session, TurnEnd } from '../../types'
+import type { Absence, ActiveTurn, LastHere, Session, TurnEnd, TypedMessage } from '../../types'
 
 type Presence = Session['presence']
 type Fields = Record<string, unknown>
@@ -27,6 +27,12 @@ function isActiveTurn(v: unknown): v is ActiveTurn {
   const t = fieldsOf(v)
 
   return t !== null && isNumber(t.turn) && isTime(t.at) && isRunner(t.runner) && isAbsentOr(t.id, 'string')
+}
+
+function isTypedMessage(v: unknown): v is TypedMessage {
+  const typed = fieldsOf(v)
+
+  return typed !== null && typeof typed.text === 'string' && isTime(typed.at) && isTime(typed.since)
 }
 
 const HOW_ENDED: Record<TurnEnd['how'], true> = { finished: true, failed: true, cancelled: true }
@@ -75,6 +81,7 @@ export function savedPresence(saved: Partial<Presence> | undefined): Partial<Pre
     ...kept(fields, 'turnStartedAt', isTime),
     ...kept(fields, 'lastReplyAt', isTime),
     ...kept(fields, 'lastTypedMessageAt', isTime),
+    ...kept(fields, 'lastTyped', isTypedMessage),
     ...kept(fields, 'activeTurn', isActiveTurn),
     ...kept(fields, 'lastTurnEnd', isTurnEnd),
     ...kept(fields, 'lastHere', isLastHere),

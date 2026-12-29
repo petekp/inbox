@@ -21,13 +21,13 @@ import { wakeAfterSettle } from '../../core/runtime/host-press'
 import { turnSeen } from '../../core/runtime/session-presence'
 import { OWN_PROCESS } from './own-process'
 import { queueRecovery, turnCutOff } from './turn-recovery'
+import { typedMessages } from './typed-messages'
 import { addsTabPr } from '../../core/runtime/host-prs'
 import { turnReply } from '../../core/domain/text'
 import { readState } from './state'
 import type { OmpState } from './state'
 import { ompCommandStore } from './command-log'
 import { markArrived } from '../../core/runtime/remote-command-state'
-import { givePressedBefore } from '../../core/runtime/pressed-before-typed'
 import { OMP } from './texts'
 import { isDismissedAsk } from './tool-calls'
 import { isRunContinuing, isUnattended, sessionIdOf, sessionOwner } from './host-context'
@@ -92,8 +92,7 @@ export function turnHandlers(
   const cwds = new Map<string, string>()
   /** The sessions started in this process. A send saved before a session's first start here was cut off. */
   const startedIds = new Set<string>()
-  /** The sessions whose person submitted a message in the editor that has not reached the agent yet. */
-  const typedIds = new Set<string>()
+  const typed = typedMessages()
 
   /** omp's `/move` and `/wt` move a session between turns, and announce it with a message. */
   const followMove = (ctx: OmpContext) => {
@@ -123,19 +122,19 @@ export function turnHandlers(
     let notes: string[] = []
     let arrival: string | null | undefined
     const delegate = await context.delegate(id).catch(() => DELEGATE_UNREAD)
-    const isTyped = typedIds.has(id)
-    const pressedFirst = isTyped ? await givePressedBefore(OMP, hostFor(ctx), text, { isRead: true }) : null
+    const isTyped = typed.isWaiting(id)
+    const pressedFirst = await typed.pressedBefore(hostFor(ctx), id, text)
     const written = await change(id, s => {
       const before =
         finishedReply === null ? s : begun(endedTurn(id, s, finishedReply, at, { hostTasks, how: 'finished' }), at)
       const r = notePrompt(OMP, before, text, openPanels.has(id), delegate, isTyped, at)
       notes = r.notes
       arrival = r.sentBy?.deliveryId
-      if (r.sentBy === null) typedIds.delete(id)
+      if (r.sentBy === null) typed.settled(id)
 
       return r.state
     })
-    if (pressedFirst) notes = [pressedFirst.note, ...notes]
+    if (pressedFirst) notes = [pressedFirst, ...notes]
     await markArrived(
       ompCommandStore(dir, id, deps.now, () => reportCounts(id)),
       arrival,
@@ -226,7 +225,7 @@ export function turnHandlers(
     context.openDialogs.delete(id)
     prepared.delete(id)
     cwds.delete(id)
-    typedIds.delete(id)
+    typed.settled(id)
     if (noted?.id === id) noted = null
     if (agentTexts?.id === id) agentTexts = null
     if (running === id) running = null
@@ -270,9 +269,9 @@ export function turnHandlers(
   // which a press sends with, fires no `input` event.
   const onInput = async (event: { source: string; text: string }, ctx: OmpContext) => {
     if (isUnattended(ctx) || event.source !== 'interactive') return
-    const at = deps.now()
-    typedIds.add(sessionIdOf(ctx))
-    await change(sessionIdOf(ctx), s => messageTyped(s, at, event.text)).catch(() => undefined)
+    const id = sessionIdOf(ctx)
+    const message = typed.submitted(id, event.text, deps.now(), running === id)
+    await change(id, s => messageTyped(s, message.at, event.text, message)).catch(() => undefined)
   }
 
   // Not before_agent_start, which can run twice for one prompt and does not run for a queued message.
@@ -433,7 +432,7 @@ export function turnHandlers(
     if (prompted === id) prompted = null
     if (noted?.id === id) noted = null
     if (agentTexts?.id === id) agentTexts = null
-    typedIds.delete(id)
+    typed.settled(id)
     context.openDialogs.delete(id)
     await releasePanel(id, 'clear')
     await change(id, s => ({ ...cleared(s), sent: [], heldRows: [], shownSince: null, ui: null })).catch(

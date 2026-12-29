@@ -36,29 +36,22 @@ test('an answer still waiting for Cancel goes beside the message typed after it,
   await clock.advance(SETTLED_MS * 2)
 
   expect(typed.context?.[0]).toContain(ANSWER)
-  expect(typed.context?.[0]).toContain('The typed message is newer.')
+  expect(typed.context?.[0]).toContain('The prompt is newer.')
   expect(w.sent).toEqual([])
 })
 
-test('an answer beside a message typed while a turn runs reads Queued until Claude Code stores that message', async ($, on) => {
-  const { clock, pane } = await answered($, on)
+test('an answer pressed before a message typed while a turn runs stays out of that message, and goes even when the person takes the message back', async ($, on) => {
+  const { clock } = await answered($, on)
   await $.turn.start({ text: 'write the README too', turnId: 't2' })
 
   const typed = await $.prompt.submit({ ...TYPED, turnId: 't2' })
+  expect((typed.context ?? []).join('\n')).not.toContain(ANSWER)
+  await $.turn.complete({ answer: 'Done.', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' })
   await clock.advance(SETTLED_MS * 2)
-  expect(typed.context?.[0]).toContain(ANSWER)
-  expect(await pane.find({ text: /Queued: Node/ })).toBeDefined()
 
-  await $.session.append({
-    message: { type: 'user', role: 'user', content: [{ type: 'text', text: TYPED.text }] },
-    door: 'prompt',
-    origin: TYPED.origin,
-    uuid: 'typed-row',
-  })
-  await clock.settle()
-
-  expect(await pane.find({ text: /Queued/ })).toBeUndefined()
-  expect(w.sent).toEqual([])
+  expect(w.sent).toEqual([
+    `${ANSWER}\nThe user pressed this before they typed "${TYPED.text}". If you got that message, it is newer: where the two differ, follow it.`,
+  ])
 })
 
 test('an answer beside a typed message that another hook blocked opens its question again and says it was not sent', async ($, on) => {
