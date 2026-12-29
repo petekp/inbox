@@ -163,7 +163,7 @@ export async function runIntegratedReply(
   during: (s: Session) => Session,
 ): Promise<{ session: Session; calls: CallLog[]; isFailed: boolean; readSetAt: number | null }> {
   const names = HOSTS[deps.agent]
-  const started = call.person === null ? startTurn(s) : notePrompt(names, s, call.person, false, null).state
+  const started = call.person === null ? startTurn(s) : notePrompt(names, s, call.person, false, null, true, now).state
   const withActivity: Session = {
     ...started,
     hostTasks: call.tasks ?? started.hostTasks,

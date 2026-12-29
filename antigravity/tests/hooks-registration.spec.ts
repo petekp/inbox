@@ -23,7 +23,7 @@ test('PreToolUse runs the host before ask_question and the permission hook befor
 
 test("the permission hook skips agy's prompt for the inbox's tools and leaves every other call to agy", () => {
   const call = (name: string, args: unknown) => ({ hookEventName: 'PreToolUse', toolCall: { name, args } })
-  for (const tool of ['record', 'close', 'order_prs'])
+  for (const tool of ['record', 'close', 'order_prs', 'set_milestones'])
     expect(approval(call('call_mcp_tool', { ServerName: 'inbox_inbox', ToolName: tool }))).toEqual({
       decision: 'auto_approve',
     })

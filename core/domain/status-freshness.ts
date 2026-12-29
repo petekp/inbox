@@ -16,7 +16,7 @@ function pageWords(o: SessionStatus | null): string {
   const subjects = o.subjects.map(s => [s.id, s.status, s.name, s.text, s.stillNeeds])
   const milestones = o.milestones.map(m => {
     const step = stepOf(m)
-    return [m.id, m.status, m.text, step?.who, step?.work, step?.next, m.stillNeeds]
+    return [m.id, m.name, m.status, m.text, step?.who, step?.work, step?.next, m.stillNeeds]
   })
 
   return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones, o.decided])

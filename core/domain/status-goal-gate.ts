@@ -1,4 +1,5 @@
 import type { GoalRefusal, Milestone, SessionStatus, StatusGoal, Subject } from '../../types'
+import { hasAgentPlan } from './status-agent-plan'
 import { isChildRunning } from './status-children'
 import {
   GOAL_HELD_MS,
@@ -47,10 +48,11 @@ export function isGoalMet(o: SessionStatus): boolean {
   return g.metAt != null || (kept.length > 0 && kept.every(m => m.status === 'done'))
 }
 
-/** When the goal last moved: its last progress, or the last change to the open work it holds. */
+/** When the goal last moved: its last progress, the agent's last call that set its milestones, or the last change to the open work it holds. */
 function lastMoveAt(o: SessionStatus, g: StatusGoal): number {
   return Math.max(
     lastProgressAt(o, g),
+    g.agentSetAt ?? -Infinity,
     ...heldSubjects(o)
       .filter(isOpen)
       .map(s => s.changedAt),
@@ -91,6 +93,18 @@ function hasMovedOn(o: SessionStatus, g: StatusGoal, now: number): boolean {
   const later = o.subjects.filter(s => s.status !== 'dropped' && o.serves[s.id] === 'none' && openedAtOf(s) > movedAt)
 
   return now - movedAt >= GOAL_HELD_MS && later.length >= GOAL_LEFT_SUBJECTS && isHeldWorkAtRest(o, now)
+}
+
+/**
+ * How long the work has left the milestones the agent set, in ms, or null while it has not or the goal is met. It is the
+ * longer measure, `hasMovedOn`, so a plan stays through a pause between phases. The agent is told once, and
+ * `withLeftPlanReleased` says what follows when it changes nothing.
+ */
+export function agentPlanLeftFor(o: SessionStatus, now: number): number | null {
+  const g = o.goal
+  const isRunningPlan = g !== null && hasAgentPlan(o) && !isGoalMet(o)
+
+  return isRunningPlan && hasMovedOn(o, g, now) ? now - lastMoveAt(o, g) : null
 }
 
 /** The open subjects that hold the goal in place: all it holds, or none once the session moved on from an inferred goal. */
@@ -210,12 +224,14 @@ export function goalRevision(
 
 /**
  * Why a GOAL or RETIRE line may not replace or clear the goal as `o` stands, or null when it may: a GOAL while none is
- * set or once the goal is met, and either once the work has left it.
+ * set or once the goal is met, and either once the work has left it. A goal the agent set stays until it is met or the
+ * agent lets it go, as `withLeftPlanReleased` says.
  */
 function refusalOf(o: SessionStatus, kind: GoalRefusal['line'], now: number): GoalRefusal['why'] | null {
   const g = o.goal
   if (g === null || isGoalMet(o)) return kind === 'goal' ? null : 'met'
   if (g.source === 'typed') return 'typed'
+  if (g.source === 'agent') return 'agent-set'
   if (holdingSubjects(o, now).length > 0) return 'work-open'
 
   return goalLeftFor(o, now) === null ? 'moved' : null

@@ -14,7 +14,7 @@ Ask in your reply as a direct question, and record the same ask in that turn wit
 
 A finding is something you noticed that deserves the user's attention but is outside the current task: a bug, a risk, missing tests, tech debt, or a chance to improve something. Record it with ${host.recordTool} as a finding, then go on with the task; fixing it waits until the user asks. Record one too when you work around a problem instead of fixing it, such as copying files by hand because a tool does not reach them, and when part of your change cannot be checked from where you are. State those in your reply as well. Name any other finding in one sentence of 20 words or fewer.
 
-These are not findings. Handle them in the task and your reply instead:
+${host.planRule === null ? '' : `${host.planRule}\n\n`}These are not findings. Handle them in the task and your reply instead:
 - A problem in your own change or inside the task: fix it.
 - A check you could run yourself: run it, or say in your reply that you have not.
 - Progress, status, or an approach you tried and dropped: say it.
@@ -44,9 +44,12 @@ export type Host = {
   findingsIn: string
   /** Where the person sees their PRs. */
   prsIn: string
+  /** Where the person sees the goal and its milestones. */
+  statusIn: string
   /** The names the agent calls the inbox tools by. */
   recordTool: string
   closeTool: string
+  milestonesTool: string
   /** The first paragraph of `guidanceText`: what the inbox shows the person, and where. */
   intro: string
   /**
@@ -55,6 +58,11 @@ export type Host = {
    * docs/looks/differences-antigravity.md.
    */
   askRules: string | null
+  /**
+   * When to call `milestonesTool`, for a host whose agent reads a tool's description only once it loads the tool, or
+   * null.
+   */
+  planRule: string | null
   /**
    * Whether the Status call is told to give each part of the plan the person would name its own subject, and that a
    * session's own subagents keep a subject working. See "Differences on purpose" in docs/looks.md.
@@ -73,11 +81,14 @@ export const CLAUDE_CODE: Host = {
   band: 'a band above their prompt',
   findingsIn: 'the Finds tab of the /inbox pane',
   prsIn: 'the PRs tab of the /inbox pane',
+  statusIn: 'the Status tab of the /inbox pane',
   recordTool: 'mcp__inbox__record',
   closeTool: 'mcp__inbox__close',
+  milestonesTool: 'mcp__inbox__set_milestones',
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
   askRules: null,
+  planRule: null,
   intro:
     "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox pane, and your findings, in the pane's Finds tab. A band above their prompt counts these, and their PRs that wait on them.",
 }

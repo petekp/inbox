@@ -8,8 +8,9 @@ import { delegateRoute, openLines } from '../domain/inbox-text'
 import { missingText } from '../domain/question-checks'
 import { CLOSE_LIMITS, tooLongText } from '../domain/field-limits'
 import { orderDescription, orderPrs } from './order-prs-tool'
+import { milestonesDescription, setMilestones } from './set-milestones-tool'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
-import { CLOSE_SCHEMA, ORDER_SCHEMA, RECORD_SCHEMA } from '../domain/tool-schemas'
+import { CLOSE_SCHEMA, MILESTONES_SCHEMA, ORDER_SCHEMA, RECORD_SCHEMA } from '../domain/tool-schemas'
 import { recordById } from './record-by-id'
 import { closeIdText, closedHow, recordItem, repeatedBelowRefusal } from './record-tool'
 import { unsentAnswers } from '../domain/last-actions'
@@ -28,7 +29,7 @@ Do not record rhetorical questions, offers to continue when continuing is the de
 
 const CLOSE_DESCRIPTION = `Close an open item or finding by its id, such as i35 or f12, as listed in the latest "inbox:" text beside the user's prompt. Pass the user's answer when their message answered it, and a reason otherwise.`
 
-const AGENT_TOOLS = ['record', 'close', 'order_prs'] as const
+const AGENT_TOOLS = ['record', 'close', 'order_prs', 'set_milestones'] as const
 
 export type AgentTool = (typeof AGENT_TOOLS)[number]
 
@@ -40,6 +41,7 @@ export function agentTools(
     { name: 'record', description: recordDescription(host), inputSchema: RECORD_SCHEMA },
     { name: 'close', description: CLOSE_DESCRIPTION, inputSchema: CLOSE_SCHEMA },
     { name: 'order_prs', description: orderDescription(host), inputSchema: ORDER_SCHEMA },
+    { name: 'set_milestones', description: milestonesDescription(host), inputSchema: MILESTONES_SCHEMA },
   ]
 }
 
@@ -104,6 +106,8 @@ export function toolAnswer(
       return recordClose(host, ledger, input, now, presses)
     case 'order_prs':
       return orderPrs(host, ledger, input, now, presses.lastActions, prViews)
+    case 'set_milestones':
+      return setMilestones(host, ledger, input, now, prViews)
   }
 }
 

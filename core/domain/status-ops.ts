@@ -1,5 +1,6 @@
 import type { Milestone, SessionStatus, Subject } from '../../types'
 import type { Op, StatusAnswer } from './status'
+import { isAgentsChange } from './status-agent-plan'
 import { isSubjectSeen } from './status-children'
 import {
   clipWords,
@@ -266,6 +267,7 @@ export function applyOps(
     } else {
       const s = find(op.ref)
       const milestone = s ? null : findMilestone(o, op.ref)
+      if (milestone && isAgentsChange(o, milestone, op.kind)) continue
       if (milestone) moveMilestone(o, milestone, op, now)
       if (milestone && op.kind === 'set') setOpen.add(milestone.id)
       if (op.kind !== 'done') markNamed(milestone, n)

@@ -265,7 +265,7 @@ export function applyTurnEvent(
       const isNewCompaction = compaction !== null && compaction > (s.compactionCheckpoint ?? -1)
       const told = isNewCompaction ? { ...compacted(s), compactionCheckpoint: compaction } : s
       const base = withStepCount(withMeta(withoutHookDialog(told), e), e.initialNumSteps)
-      const r = notePrompt(host, base, e.text, isOpen, delegate)
+      const r = notePrompt(host, base, e.text, isOpen, delegate, true, now)
       const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
       const next = {
         ...(r.sentBy === null ? messageTyped(r.state, now, e.text) : r.state),

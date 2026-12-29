@@ -59,7 +59,7 @@ test('buildSandboxProfile omits tmpdir write allowlist and denies whole home and
 })
 
 test('checkClaudeInit rejects 0-tool, extra-tool, missing-tool, disconnected, and plugin sessions', () => {
-  const expected = ['mcp__probe__record', 'mcp__probe__close', 'mcp__probe__order_prs']
+  const expected = ['mcp__probe__record', 'mcp__probe__close', 'mcp__probe__order_prs', 'mcp__probe__set_milestones']
   const base = { mcp_servers: [{ name: 'probe', status: 'connected' }], tools: expected, plugins: [] }
   expect(checkClaudeInit(base, 'probe', expected)).toBeNull()
   expect(checkClaudeInit({ ...base, tools: [] }, 'probe', expected)).toContain('0 tools')

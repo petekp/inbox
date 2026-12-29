@@ -22,6 +22,10 @@ Part of [the look map](../looks.md#files).
 | `core/domain/status-link-rules.ts` | Shared module. The Status system text's rules for LINK lines: asks, running work and open PRs. |
 | `core/domain/status-head-ops.ts` | Shared module. When a HEAD line replaces the head, and when an answer clears the head's description. |
 | `core/domain/status-goal-ops.ts` | Shared module. How an answer and the goal's presses change the goal: GOAL and RETIRE lines, MILESTONE and SERVES lines, milestones moved by id, met, Remove goal and its Undo, and a typed goal. |
+| `core/domain/status-agent-goal.ts` | Shared module. `withAgentGoal`: the Status with the goal and milestones a `set_milestones` call gives, or why it refuses them. |
+| `core/domain/status-agent-plan.ts` | Shared module. What the milestones the agent set hold against the Status call, the line that tells the call so, the text that tells the agent the work left them, and when they become the inbox model's. |
+| `core/runtime/set-milestones-tool.ts` | Shared module. The `set_milestones` tool's description and the answer that sets the goal and its milestones. |
+| `core/runtime/agent-plan-notes.ts` | Shared module. Adds the text that says the work left the agent's milestones to a prompt's notes, once, and checks them at the end of the turn. |
 | `core/domain/status-next-goal.ts` | Shared module. When the Status call is asked for the goal, because none runs or the goal is met, and the note of the work it judged when it answered `GOAL: -` or the person removed the goal (`noGoalFor`), which stops the ask until that work changes. |
 | `core/domain/status-milestone-work.ts` | Shared module. A milestone follows its linked work: it closes when that work closes and starts when that work is under way. Also `forgetSeenWas`, which drops a milestone's was line once the person has seen it. |
 | `core/domain/status-goal-gate.ts` | Shared module. When code takes a GOAL or RETIRE line, and why it refuses one: the work the goal still holds, when the session moved on from that work, when the goal last moved forward, how long the work has left it, and whether there is work for a new goal that is not only idle. |

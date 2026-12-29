@@ -84,9 +84,9 @@ test('a prompt with nothing to tell the agent returns no message', async () => {
   expect(first.message).toBeUndefined()
 })
 
-test('record, close and order_prs are registered with the shared schemas and stay in the tool list', () => {
+test('record, close, order_prs and set_milestones are registered with the shared schemas and stay in the tool list', () => {
   createInbox(pi(), deps())
-  expect([...w.tools.keys()]).toEqual(['record', 'close', 'order_prs'])
+  expect([...w.tools.keys()]).toEqual(['record', 'close', 'order_prs', 'set_milestones'])
   expect(w.tools.get('record')).toMatchObject({ loadMode: 'essential', approval: 'read' })
   expect(w.tools.get('record').parameters.properties.kind.enum).toEqual(['question', 'task', 'finding'])
 })

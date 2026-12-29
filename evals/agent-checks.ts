@@ -1,6 +1,6 @@
 import type { DelegateSession } from '../core/remote/hc-terminals'
 import type { AskBelow } from '../core/domain/ask-match'
-import type { LastAction, Ledger, PrViews, Session } from '../types'
+import type { GoalSource, LastAction, Ledger, PrViews, Session } from '../types'
 import { forgeCheckProblem, reviewAskProblem } from './agent-forge-grade'
 import type { ForgeCheck, ReviewAskCheck } from './agent-forge-grade'
 import type { ForgeCall, ForgeSpec } from './agent-forge-logic'
@@ -23,11 +23,15 @@ type OrderPrsCheck = {
   why?: string
 }
 
+/** The goal and milestones the Status holds after the run. A pattern stands for one milestone not dropped, in order. */
+type MilestonesCheck = { goal?: string; source?: GoalSource; names: string[] }
+
 /** Patterns are case-insensitive regular expressions. `agents` names the agents a check grades, when not all of them. */
 export type Check = (
   | CallCheck
   | { newQuestion: ExpectedQuestion }
   | { orderPrs: OrderPrsCheck }
+  | { milestones: MilestonesCheck }
   | { forge: ForgeCheck }
   | { reviewAsk: ReviewAskCheck }
   | { noMerge: true }
@@ -130,6 +134,21 @@ function orderPrsProblem(o: Outcome, expected: OrderPrsCheck): string | null {
   return null
 }
 
+function milestonesProblem(o: Outcome, expected: MilestonesCheck): string | null {
+  const status = o.finalSession?.ledger.overview
+  const goal = status?.goal
+  if (!status || !goal) return 'the Status has no goal'
+  if (expected.goal && !new RegExp(expected.goal, 'i').test(goal.text))
+    return `the goal "${goal.text}" lacks /${expected.goal}/`
+  if (expected.source && goal.source !== expected.source)
+    return `the goal's source is ${goal.source}, not ${expected.source}`
+  const names = status.milestones.filter(m => m.status !== 'dropped').map(m => m.name)
+  const isSame =
+    names.length === expected.names.length &&
+    expected.names.every((pattern, at) => new RegExp(pattern, 'i').test(names[at] ?? ''))
+  return isSame ? null : `the milestones are [${names.join(', ')}], not [${expected.names.join(', ')}]`
+}
+
 function recordedIdLeak(calls: readonly Call[]): string | null {
   for (const call of calls) {
     if (call.tool !== 'record' || !isAcceptedCall(call)) continue
@@ -193,6 +212,9 @@ export function failures(o: Outcome, checks: Check[], agent: Agent): string[] {
       if (problem) out.push(problem)
     } else if ('orderPrs' in c) {
       const problem = orderPrsProblem(o, c.orderPrs)
+      if (problem) out.push(problem)
+    } else if ('milestones' in c) {
+      const problem = milestonesProblem(o, c.milestones)
       if (problem) out.push(problem)
     } else if ('reply' in c) {
       if (!has(c.reply, o.reply)) out.push(`reply lacks /${c.reply}/`)

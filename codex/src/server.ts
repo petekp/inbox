@@ -165,7 +165,8 @@ export function makeServer(given: ServerDeps): Server {
     switch (name) {
       case 'record':
       case 'close':
-      case 'order_prs': {
+      case 'order_prs':
+      case 'set_milestones': {
         const answer = await toolCallText(name, async () => {
           let result = ''
           let added = null as SessionState | null

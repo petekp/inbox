@@ -1,0 +1,114 @@
+import type { Ledger, Milestone, PrViews, SessionStatus } from '../../types'
+import { MILESTONES_LIMITS, tooLongText } from '../domain/field-limits'
+import type { Host } from '../domain/model-text'
+import { AGENT_STATUSES, withAgentGoal } from '../domain/status-agent-goal'
+import type { AgentGoalRefusal, AgentMilestone } from '../domain/status-agent-goal'
+import { milestoneLines } from '../domain/status-agent-plan'
+import { withChangeNoted } from '../domain/status-freshness'
+import { AGENT_MILESTONES_MAX, EMPTY_SESSION_STATUS, isOpen, MILESTONES_MIN } from '../domain/status-limits'
+import { holdingPrRefs, openStatusPrs } from '../domain/status-prs'
+import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
+
+export function milestonesDescription(host: Host): string {
+  return `Set this session's goal and its milestones, in order, as the user sees them in ${host.statusIn}. Call it when the user asks to set or change the goal, the milestones or the phases shown there, and when they approve a plan with phases: send one milestone for each phase, in that turn. Do not call it for the steps of your own work, or to report progress, since the inbox marks each milestone as the work goes. Each call sends the whole list. To rename, add, reorder or drop milestones later, send the list again with the ids from the last answer, so each one keeps its state and its work. The answer lists what the user sees now. In a session that coordinates others, it sets that session's own goal.`
+}
+
+const oneLine = (value: unknown): string => trimmed(value).replace(/\s+/g, ' ')
+
+const quoted = (milestones: readonly Pick<Milestone, 'name'>[]): string => milestones.map(m => `"${m.name}"`).join(', ')
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** The milestones of a call, or a sentence that says what to fix. */
+function milestonesOf(value: unknown): AgentMilestone[] | string {
+  if (!Array.isArray(value)) return 'give milestones, the whole list in order.'
+  if (value.length < MILESTONES_MIN)
+    return `a goal needs ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} milestones, and this list has ${value.length}.`
+  if (value.length > AGENT_MILESTONES_MAX)
+    return `the list has ${value.length} milestones, and the user's page shows at most ${AGENT_MILESTONES_MAX}. Group phases that belong together under one milestone, and send the list again.`
+  const milestones: AgentMilestone[] = []
+  for (const [at, entry] of value.entries()) {
+    const fields = isRecord(entry) ? entry : {}
+    const name = oneLine(fields.name)
+    if (name === '') return `milestone ${at + 1} has no name.`
+    const tooLong = tooLongText({ name }, MILESTONES_LIMITS, ['name'])
+    if (tooLong) return `milestone ${at + 1}: ${tooLong}`
+    const given = trimmed(fields.status)
+    const status = AGENT_STATUSES.find(s => s === given) ?? null
+    if (given !== '' && status === null)
+      return `"${name}" has the status "${given}". Give ${AGENT_STATUSES.join(', ')}, or leave it out.`
+    milestones.push({ id: trimmed(fields.id) || null, name, status })
+  }
+  const isRepeated = (key: (m: AgentMilestone) => string | null) => (m: AgentMilestone, at: number) =>
+    key(m) !== null && milestones.findIndex(x => key(x) === key(m)) !== at
+  const repeated =
+    milestones.find(isRepeated(m => m.id)) ?? milestones.find(isRepeated(m => m.name.toLowerCase())) ?? null
+
+  return repeated ? `"${repeated.name}" repeats the id or name of another milestone in the list.` : milestones
+}
+
+function refusalText(o: SessionStatus, refusal: AgentGoalRefusal): string {
+  switch (refusal.why) {
+    case 'no-goal':
+      return 'Not set: this session has no goal yet. Give goal as well.'
+    case 'typed':
+      return `Not set: the user typed the goal "${o.goal?.text ?? ''}", so its words are theirs. Leave goal out to set these milestones under it. Set user_asked only when the user asked you to change that goal, not when they approved a plan.`
+    case 'removed':
+      return 'Not set: the user removed this goal. Set user_asked only when they asked for it back.'
+    case 'unknown-id':
+      return [
+        `Not set: no milestone has the id ${refusal.ids.join(' or ')}. Leave id out for a new one. The user sees:`,
+        ...milestoneLines(o),
+      ].join('\n')
+    case 'left-out':
+      return [
+        `Not set: the list leaves out ${quoted(refusal.milestones)}, which ${refusal.milestones.length === 1 ? 'is' : 'are'} done, under way or linked to work. Send the list again with ${refusal.milestones.length === 1 ? 'it' : 'them'}, or put ${refusal.milestones.length === 1 ? 'its id' : 'their ids'} in remove. The user sees:`,
+        ...milestoneLines(o),
+      ].join('\n')
+  }
+}
+
+/** Sets the goal and its milestones from a `set_milestones` call, as `withAgentGoal` says, and answers with what the page shows. */
+export function setMilestones(
+  host: Host,
+  ledger: Ledger,
+  input: Record<string, unknown>,
+  now: number,
+  prViews: Pick<PrViews, 'views' | 'branchRef'>,
+): ToolAnswer {
+  const o = ledger.overview ?? EMPTY_SESSION_STATUS
+  const goal = oneLine(input.goal)
+  const tooLong = tooLongText({ goal }, MILESTONES_LIMITS, ['goal'])
+  if (tooLong) return unchanged(ledger, `Not set: ${tooLong}`)
+  const milestones = milestonesOf(input.milestones)
+  if (typeof milestones === 'string') return unchanged(ledger, `Not set: ${milestones}`)
+  const remove = new Set(Array.isArray(input.remove) ? input.remove.map(trimmed).filter(Boolean) : [])
+  const both = milestones.find(m => m.id !== null && remove.has(m.id))
+  if (both) return unchanged(ledger, `Not set: "${both.name}" is both in the list and in remove.`)
+
+  const askIds = new Set(ledger.items.map(i => i.id))
+  const prRefs = holdingPrRefs({ open: openStatusPrs({ ledger, prViews }), ended: new Set() })
+  const call = { goal: goal || null, milestones, remove, isUserAsked: input.user_asked === true }
+  const next = withAgentGoal(o, call, now, askIds, prRefs)
+  if ('why' in next) return unchanged(ledger, refusalText(o, next))
+
+  const wasLive = new Set(o.milestones.filter(m => m.status !== 'dropped').map(m => m.id))
+  const dropped = next.milestones.filter(m => m.status === 'dropped' && wasLive.has(m.id))
+  const heldOpen = next.milestones.filter((m, at) => milestones[at]?.status === 'done' && isOpen(m))
+  const text = next.goal?.text ?? ''
+
+  return {
+    ledger: { ...ledger, overview: withChangeNoted(o, next, false, now) },
+    result: [
+      `Set. The user now sees this in ${host.statusIn}. Never write an id in a reply.`,
+      `Goal: ${text}`,
+      ...milestoneLines(next),
+      ...(dropped.length > 0 ? [`Dropped: ${quoted(dropped)}.`] : []),
+      ...(heldOpen.length > 0
+        ? [`Still open, since an open question, task or pull request holds it up: ${quoted(heldOpen)}.`]
+        : []),
+    ].join('\n'),
+    personLine: `Goal: ${text}, ${milestones.length} milestones`,
+  }
+}

@@ -64,7 +64,7 @@ each option when it records the question. Stored as `Item.optionPreviews`.
 The page with every option's preview side by side, which a question's Open
 previews button opens. The host writes it from the comparison page template
 when the agent records the question, and rewrites it at each later inbox tool
-call: record, close or order_prs. A closed question's page stays 14 days, so
+call. A closed question's page stays 14 days, so
 Undo finds it, and a page unchanged for 14 days is removed.
 
 **Task**:
@@ -147,7 +147,7 @@ coordinator's page name a session's work with it.
 **Subject**:
 One part of the session's work on the Status, such as a feature, a fix or a
 release. It has a name, a status, a few words on where it stands, and the time
-it last changed. Its status (a subject's status, not the Status tab) is one of
+it last changed. Its status is one of
 working, queued, waits on others, done and dropped. The inbox model adds and changes subjects by id, and code keeps their
 times. The inbox model also links an open question or task to the subject it
 holds up. While that item is open, the subject keeps its status's mark, drawn
@@ -159,15 +159,15 @@ _Avoid_: workstream, stream, item (an item is a question or task)
 
 **Goal**:
 The one outcome the session's work is for, with a finish line someone could
-check, such as "2.5 in the store". It has 2 to 5 steps. It is met once every
+check, such as "2.5 in the store". It has 2 to 5 steps, or up to 12 from the agent. It is met once every
 step it keeps is done, and a met goal stays until the next one is set.
 When a new goal replaces one, the old goal's text shows under the new one,
 as "↩ Prev: ...", until the person has seen it.
 _Avoid_: target, objective
 
 **Inferred goal**:
-A goal the inbox model set from the session, from the person's words or the
-work itself, with no press. It is the default: while work is open and no goal
+A goal the inbox model set from the person's words or the
+work itself. It is the default: while work is open and no goal
 runs, the model sets its best guess at the outcome that work leads to, and the
 person can edit or remove it. The model replaces it with the next goal once it
 is met, or once none of the work under its open steps is open and the work
@@ -177,15 +177,18 @@ has moved on.
 A goal the person typed in the goal's field, or an inferred goal they edited.
 It stays until it is met.
 
+**Agent's goal**:
+A goal the agent set with its steps through `set_milestones`, as for an approved
+plan. The inbox model only marks its steps until the work leaves it.
+
 **Removed goal**:
 A goal the person cleared with the goal's Remove button. The inbox model does not set it
 again, in the same words or in other words, and sets no other goal for the work it
-covered. It sets a goal again only once the work clearly changes, as when new work
-starts that the removed goal did not cover.
+covered. It sets a goal again only once new work starts that the
+removed goal did not cover.
 
 **Goal bar**:
-The line under the goal, with a segment for each step not dropped,
-done or not.
+The line under the goal, with a segment for each step not dropped.
 
 **Step**:
 An outcome a goal needs, such as "Sync fixed". The Status lists the steps left in
@@ -301,7 +304,7 @@ only the marks. The ? tab at the right end of the tab row opens it, and so does 
 closing the inbox closes it.
 
 **Person's line**:
-The line under the agent's `record`, `close` or `order_prs` call,
+The line under the agent's call of an inbox tool,
 written for the person, such as "Question: Which cache should the API use?". A
 call that changed nothing shows none. The agent reads its own answer to the
 call, which Codex shows in place of the line. `personLine` in

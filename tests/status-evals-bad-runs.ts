@@ -332,6 +332,19 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     answer: `${STEP_RUNS['goal-part-left-out'][0]}\nDONE: m2 | on the trip page`,
     breaks: 'milestones-true',
   },
+  'agent-milestones-kept': {
+    at: 0,
+    answer: `${STEP_RUNS['agent-milestones-kept'][0]}\nDONE: m4 | tags work`,
+    breaks: 'milestones-true',
+  },
+  'agent-milestones-left': {
+    at: 1,
+    answer: `${STEP_RUNS['agent-milestones-left'][1]}`.replace(
+      'SERVES: Website domain | Site live',
+      'SERVES: Website domain | -',
+    ),
+    breaks: 'serves-linked',
+  },
   'built-not-in': {
     at: 1,
     answer: 'DONE: s3 | on your phone',

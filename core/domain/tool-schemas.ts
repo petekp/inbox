@@ -1,5 +1,7 @@
-import { CLOSE_LIMITS, RECORD_LIMITS } from './field-limits'
+import { CLOSE_LIMITS, MILESTONES_LIMITS, RECORD_LIMITS } from './field-limits'
 import { MAX_ORDERED_PRS } from './pr-fetch'
+import { AGENT_STATUSES } from './status-agent-goal'
+import { AGENT_MILESTONES_MAX, MILESTONES_MIN } from './status-limits'
 import type { Session, ToolFields } from '../../types'
 
 type LimitedFields = Record<keyof typeof RECORD_LIMITS, { type: string; description: string }>
@@ -136,11 +138,57 @@ export const ORDER_SCHEMA = {
   required: ['numbers'],
 }
 
+export const MILESTONES_SCHEMA = {
+  type: 'object',
+  properties: {
+    goal: {
+      type: 'string',
+      description: `The outcome the milestones lead to, such as "Billing moved to the new API". At most ${MILESTONES_LIMITS.goal} characters. Leave it out to keep the goal the user sees now.`,
+    },
+    milestones: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: {
+            type: 'string',
+            description: 'The id the last answer gave this milestone, such as m3. Leave it out for a new one.',
+          },
+          name: {
+            type: 'string',
+            description: `What the user calls it, such as "Phase 2: import old invoices". At most ${MILESTONES_LIMITS.name} characters.`,
+          },
+          status: {
+            type: 'string',
+            enum: [...AGENT_STATUSES],
+            description: 'Where it stands. Leave it out to keep its state, or for a new one that has not started.',
+          },
+        },
+        required: ['name'],
+      },
+      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan.`,
+    },
+    remove: {
+      type: 'array',
+      items: { type: 'string' },
+      description:
+        'The ids of milestones to drop although they are done, under way or have work linked to them. Any other milestone you leave out of the list is dropped without this.',
+    },
+    user_asked: {
+      type: 'boolean',
+      description:
+        'True only when the user asked you to change a goal they typed, or to bring back a goal they removed. An approved plan is not such a request.',
+    },
+  },
+  required: ['milestones'],
+}
+
 /** The input fields of each inbox tool in this build. */
 export const TOOL_FIELDS: ToolFields = {
   record: Object.keys(RECORD_SCHEMA.properties),
   close: Object.keys(CLOSE_SCHEMA.properties),
   order_prs: Object.keys(ORDER_SCHEMA.properties),
+  set_milestones: Object.keys(MILESTONES_SCHEMA.properties),
 }
 
 /** The input fields of each inbox tool in 0.3.0. A session saved before sessions kept their fields gets these. */

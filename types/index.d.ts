@@ -80,10 +80,10 @@ export type StatusHead = {
 
 export type DelegateState = 'working' | 'blocked' | 'finished'
 
-/** Who set the goal: the Status call, from the session's work, or the person, by typing it. */
-export type GoalSource = 'inferred' | 'typed'
+/** Who set the goal: the Status call, from the session's work, the person, by typing it, or the agent, with `set_milestones`. */
+export type GoalSource = 'inferred' | 'typed' | 'agent'
 
-/** The outcome the session's work is for. The Status call sets and replaces an inferred goal, and the person types one. */
+/** The outcome the session's work is for. The Status call sets and replaces an inferred goal, the person types one, and the agent sets one with `set_milestones`. */
 export type StatusGoal = {
   text: string
   setAt: number
@@ -94,6 +94,13 @@ export type StatusGoal = {
   /** Whether the milestones still belong to an earlier goal, until a Status call after this goal was set has written. */
   isAwaitingMilestones: boolean
   source: GoalSource
+  /**
+   * When the agent last set the milestones with `set_milestones`, under its own goal or one the person typed. While it
+   * is present, only the agent adds, renames, orders or drops them.
+   */
+  agentSetAt?: number
+  /** The agent has read that the work left the milestones it set. If a turn then ends with them unchanged, they become the Status call's. */
+  isAgentToldLeft?: true
 }
 
 /** What is left of an open milestone, which the page shows as a step. The Status call writes it. */
@@ -135,6 +142,8 @@ export type Milestone = {
   step?: StepLine
   /** What must still happen before the person has this finished outcome. Absent when they have it or nothing says. */
   stillNeeds?: string
+  /** The agent gave it as done with `set_milestones`, so a Status line does not open it again. */
+  isDoneByAgent?: true
 }
 
 /** What a subject serves: one milestone by its id, or `none` for work the goal does not need. */
@@ -149,6 +158,8 @@ export type GoalRefusal = {
   why:
     /** The person typed the goal, and it is not met. */
     | 'typed'
+    /** The agent set the goal and its milestones, and it is not met. */
+    | 'agent-set'
     /** RETIRE on a met goal, which stays until the next goal is set. */
     | 'met'
     /** A subject linked to an open milestone is still open. */
@@ -1145,7 +1156,7 @@ export type Session = {
 }
 
 /** The input fields of each inbox tool, by the tool's name. */
-export type ToolFields = { record: string[]; close: string[]; order_prs: string[] }
+export type ToolFields = { record: string[]; close: string[]; order_prs: string[]; set_milestones?: string[] }
 
 /** What a look sets once. Each value is a difference on purpose in docs/looks.md. */
 export type LookConfig = {
@@ -1356,6 +1367,12 @@ declare module 'claude-code' {
       numbers: number[]
       label?: string
       why?: string
+    }
+    mcp__inbox__set_milestones: {
+      goal?: string
+      milestones: { id?: string; name: string; status?: 'done' | 'working' | 'queued' }[]
+      remove?: string[]
+      user_asked?: boolean
     }
   }
 }

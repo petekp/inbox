@@ -22,6 +22,7 @@ import { prRefs, replyPrRefs } from '../domain/pr-refs'
 import type { Exchange, Ledger, Press, Session, TurnEnd } from '../../types'
 import { NO_TURN } from '../view/session-files'
 import { repliedAtTurnEnd, unsentAnswers } from '../domain/last-actions'
+import { withLeftPlanChecked, withPlanLeftNote } from './agent-plan-notes'
 import { noteShown, personHere } from './session-presence'
 
 /**
@@ -87,7 +88,8 @@ export type SentBy = { press: Press | null; deliveryId?: string | null }
 /**
  * Records a prompt that arrived and returns what the agent reads beside it, and the press that sent it, if one did.
  * A host that tells its own sends apart from the person's words calls the parts below instead. `delegate` names the
- * session that started this one, or is null when this is not a delegate session. `isFromPerson` is as `recordPrompt` says.
+ * session that started this one, or is null when this is not a delegate session. `isFromPerson` and `now` are as
+ * `recordPrompt` says.
  */
 export function notePrompt<S extends Session>(
   host: Host,
@@ -96,9 +98,20 @@ export function notePrompt<S extends Session>(
   isOpen: boolean,
   delegate: DelegateRead,
   isFromPerson = true,
+  now: number | null = null,
 ): { state: S; notes: string[]; sentBy: SentBy | null } {
   const matched = matchSent(s, text)
-  const r = recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy, 'prompt', delegate, isFromPerson)
+  const r = recordPrompt(
+    host,
+    startTurn(matched.state),
+    text,
+    isOpen,
+    matched.sentBy,
+    'prompt',
+    delegate,
+    isFromPerson,
+    now,
+  )
 
   return { ...r, sentBy: matched.sentBy }
 }
@@ -304,6 +317,7 @@ export function startTurn<S extends Session>(s: S): S {
  * Records a prompt's words for the turn and returns what the agent reads beside it: the questions a numbered answer
  * refers to, and the inbox when it changed. A prompt after a cut-off turn starts a turn of its own. `isFromPerson` is
  * false when the host cannot say the person sent a prompt no press sent. Only turns the person started age an open item.
+ * `now` times the note `withPlanLeftNote` adds, which a caller with no clock leaves out.
  */
 export function recordPrompt<S extends Session>(
   host: Host,
@@ -314,6 +328,7 @@ export function recordPrompt<S extends Session>(
   personSource: 'prompt' | 'command',
   delegate: DelegateRead,
   isFromPerson = true,
+  now: number | null = null,
 ): { state: S; notes: string[] } {
   const s = withoutCutOffTurn(current)
   const isOwnWords = sentBy === null && !isAgentMessage(text)
@@ -338,7 +353,9 @@ export function recordPrompt<S extends Session>(
     turn: { ...s.turn, person, trigger: null, press: sentBy?.press ?? s.turn.press },
   }
 
-  return { state: isOwnWords ? withDismissedPrsNamed(state, text) : state, notes: r.notes }
+  const read = { state: isOwnWords ? withDismissedPrsNamed(state, text) : state, notes: r.notes }
+
+  return now === null ? read : withPlanLeftNote(host, read, now)
 }
 
 export function noteActivity<S extends Session>(s: S, line: string | null): S {
@@ -391,7 +408,7 @@ export function noteCommandOutput<S extends Session>(s: S, command: string, outp
 /**
  * Links each PR the reply names, by `replyPrRefs`, except one the person or a fetch dismissed, so a merged PR an agent
  * mentions stays off the PRs tab. One the person dismissed comes back as `withPrsAskedBack` says. Queues the turn's
- * exchange for the inbox model. A turn with no reply queues nothing unless `queuesEmptyReply` is set, as for a turn
+ * exchange for the inbox model, after `withLeftPlanChecked`. A turn with no reply queues nothing unless `queuesEmptyReply` is set, as for a turn
  * whose question dialog the person dismissed. `tab` names the tab the inbox shows, for the model's note on what the
  * person sees.
  */
@@ -429,7 +446,7 @@ export function endTurn<S extends Session>(
     tasks: s.hostTasks,
   }
 
-  return { ...base, pending: [...base.pending, { ex, turnsStarted: s.presence.turnsStarted }] }
+  return withLeftPlanChecked({ ...base, pending: [...base.pending, { ex, turnsStarted: s.presence.turnsStarted }] })
 }
 
 /** The model's answer for `ex`, parsed. Null when there is no answer or it cannot be read. */

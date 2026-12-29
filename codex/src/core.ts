@@ -47,7 +47,7 @@ export function notePrompt(
   now: number,
   delegate: DelegateRead = null,
 ): { state: SessionState; notes: string[]; sentBy: SentBy | null } {
-  return notePromptIn(CODEX, s, text, isTabOpen(s, now), delegate, false)
+  return notePromptIn(CODEX, s, text, isTabOpen(s, now), delegate, false, now)
 }
 
 /** The `turn_trigger` values of a turn the person started: in the composer, by editing a message, or from a phone. */

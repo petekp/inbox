@@ -70,6 +70,7 @@ const AGENT_CHECK_KEYS = new Set([
   'max',
   'newQuestion',
   'orderPrs',
+  'milestones',
   'forge',
   'reviewAsk',
   'noMerge',

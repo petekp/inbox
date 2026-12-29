@@ -1,5 +1,6 @@
 import type { GoalRefusal, Milestone, SessionStatus, StatusGoal, Subject } from '../../types'
 import type { Op } from './status'
+import { hasAgentPlan, isAgentsChange } from './status-agent-plan'
 import {
   goalRefusal,
   goalRevision,
@@ -120,11 +121,16 @@ export function moveMilestone(
   m.changedAt = now
 }
 
-/** A MILESTONE line for a milestone the goal holds moves it, and one with no text keeps the text it has. */
+/**
+ * A MILESTONE line for a milestone the goal holds moves it, and one with no text keeps the text it has. One for another
+ * milestone adds it, unless the agent set the milestones. Nor does a line make a change only the agent may make.
+ */
 function addMilestone(o: SessionStatus, op: Extract<Op, { kind: 'milestone' }>, now: number): SessionStatus {
   const known = findMilestone(o, op.name)
   if (known) {
     const text = op.text || known.text
+    const kind = op.status === 'done' ? 'done' : op.status === 'dropped' ? 'drop' : 'set'
+    if (isAgentsChange(o, known, kind)) return o
     if (op.status === 'done' || op.status === 'dropped')
       moveMilestone(
         o,
@@ -139,7 +145,7 @@ function addMilestone(o: SessionStatus, op: Extract<Op, { kind: 'milestone' }>, 
   }
   const isFull =
     !o.goal!.isAwaitingMilestones && o.milestones.filter(m => m.status !== 'dropped').length >= MILESTONES_MAX
-  if (isFull) return o
+  if (isFull || hasAgentPlan(o)) return o
   const m: Milestone = {
     id: `m${o.nextMilestoneId}`,
     name: clipWords(op.name, NAME_KEPT),
@@ -155,10 +161,11 @@ function addMilestone(o: SessionStatus, op: Extract<Op, { kind: 'milestone' }>, 
 
 /**
  * The goal with the queued milestone `ref` names moved ahead of every other queued one, so the page reads it as next. A
- * NEXT that names no queued milestone, or the one already next, changes nothing.
+ * NEXT that names no queued milestone, or the one already next, changes nothing, and so does any while the agent's own
+ * order stands.
  */
 export function withNextMilestone(o: SessionStatus, ref: string, now: number): SessionStatus {
-  const m = o.goal ? findMilestone(o, ref) : null
+  const m = o.goal && !hasAgentPlan(o) ? findMilestone(o, ref) : null
   const first = o.milestones.findIndex(x => x.status === 'queued')
   if (!m || m.status !== 'queued' || o.milestones[first] === m) return o
   const rest = o.milestones.filter(x => x !== m)

@@ -11,6 +11,7 @@ type GoalFields = Pick<
 const REFUSAL_LINES: readonly GoalRefusal['line'][] = ['goal', 'retire']
 const REFUSAL_WHYS: readonly GoalRefusal['why'][] = [
   'typed',
+  'agent-set',
   'met',
   'work-open',
   'moved',
@@ -50,7 +51,9 @@ function goalOf(saved: unknown): StatusGoal | null {
   if (typeof saved !== 'object' || text === null || setAt === null) return null
 
   const isAwaitingMilestones = g?.isAwaitingMilestones === true
-  const isTyped = g?.source === 'typed' || (g?.source !== 'inferred' && isAwaitingMilestones)
+  const isTyped = g?.source === 'typed' || (g?.source !== 'inferred' && g?.source !== 'agent' && isAwaitingMilestones)
+  const agentSetAt = time(g?.agentSetAt)
+  const isAgentGoal = g?.source === 'agent' && agentSetAt !== null
 
   return {
     text,
@@ -58,7 +61,9 @@ function goalOf(saved: unknown): StatusGoal | null {
     metAt: time(g?.metAt),
     was: nonEmpty(g?.was),
     isAwaitingMilestones,
-    source: isTyped ? 'typed' : 'inferred',
+    source: isTyped ? 'typed' : isAgentGoal ? 'agent' : 'inferred',
+    ...(agentSetAt === null ? {} : { agentSetAt }),
+    ...(agentSetAt !== null && g?.isAgentToldLeft === true ? { isAgentToldLeft: true as const } : {}),
   }
 }
 
@@ -82,6 +87,7 @@ function milestoneOf(saved: unknown): Milestone | null {
     ...(keptOpenAt === null ? {} : { keptOpenAt }),
     ...stepLineOf(m.step),
     ...stillNeedsOf(m.stillNeeds),
+    ...(status === 'done' && m.isDoneByAgent === true ? { isDoneByAgent: true as const } : {}),
   }
 }
 
