@@ -1,6 +1,6 @@
-import { reopenedOnRefusal, saveDeliveryOutcome } from '../../core/runtime/remote-command-state'
+import { reopenRefusedAnswers } from '../../core/domain/ledger-reopen'
+import { saveDeliveryOutcome, withRefusedSend } from '../../core/runtime/remote-command-state'
 import type { CommandStore } from '../../core/runtime/remote-command-state'
-import { withAnswersTakenBack } from '../../core/domain/point-answers'
 import { reopenRefusedDone, sendsWithId, withFailure } from '../../core/view/press-reducer'
 import type { LastAction, Session } from '../../types'
 import type { Holding } from './deliver'
@@ -38,24 +38,14 @@ export function refusedUnread<S extends Holding>(s: S, deliveryIds: readonly str
     const sentRows = s.sent.flatMap(x => (x.deliveryId === deliveryId && x.row !== null ? [x.row] : []))
     const pendingRows = Object.keys(lastActions).filter(id => pendingDeliveryId(lastActions[id]) === deliveryId)
     const rows = [...new Set([...pendingRows, ...sentRows])]
-    for (const id of rows) {
-      const last = lastActions[id]
-      if (!last) continue
-      lastActions = withFailure(lastActions, [id], last.at, reason, deliveryId)
-      const now = lastActions[id]
-      const isRowFailed = now?.delivery?.state === 'failed' && now.delivery.id === deliveryId
-      if (isRowFailed) ({ ledger, told } = reopenedOnRefusal({ ledger, told }, id, last.at))
-    }
+    for (const { row: id, at } of sendsWithId(lastActions, deliveryId))
+      ({ lastActions, ledger, told } = withRefusedSend({ lastActions, ledger, told }, { id, at }, reason, deliveryId))
     const woken = ledger.closed.filter(c => c.doneNotification?.id === deliveryId && !rows.includes(c.id))
     lastActions = woken.reduce((actions, c) => {
       const last = actions[c.id]
       return last ? withFailure(actions, [c.id], last.at, reason, deliveryId) : actions
     }, lastActions)
-    ledger = reopenRefusedDone(ledger, deliveryId)
-    for (const { row, at } of sendsWithId(lastActions, deliveryId)) {
-      lastActions = withFailure(lastActions, [row], at, reason, deliveryId)
-      ledger = withAnswersTakenBack(ledger, row, at)
-    }
+    ledger = reopenRefusedAnswers(reopenRefusedDone(ledger, deliveryId), deliveryId)
   }
 
   return {

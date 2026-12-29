@@ -29,3 +29,22 @@ export function reopenOnFailure(ledger: Ledger, id: string, at: number): Ledger 
 
   return finding && finding.closedAt >= at && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger
 }
+
+/** `ledger` with message `deliveryId` noted on each closed row whose answer it carries, by the row's press in `rows`. */
+export function withAnswerMessage(
+  ledger: Ledger,
+  rows: readonly { id: string; at: number }[],
+  deliveryId: string,
+): Ledger {
+  const isCarried = (c: Closed) => c.how === 'answered' && rows.some(r => r.id === c.id && r.at === c.at)
+  if (!ledger.closed.some(isCarried)) return ledger
+
+  return { ...ledger, closed: ledger.closed.map(c => (isCarried(c) ? { ...c, answerMessage: { id: deliveryId } } : c)) }
+}
+
+/** `ledger` with each row open again whose answer went in message `deliveryId`, which was refused, also after a later reply. */
+export function reopenRefusedAnswers(ledger: Ledger, deliveryId: string): Ledger {
+  return ledger.closed
+    .filter(c => c.answerMessage?.id === deliveryId)
+    .reduce((l, c) => withAnswersTakenBack(reopenItem(l, c.id), c.id, c.at), ledger)
+}

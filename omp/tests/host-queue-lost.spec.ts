@@ -168,15 +168,30 @@ async function withAnswerReplacedByHeldReply() {
   return { inbox, cache }
 }
 
-test('Cancel opens a question again when Escape withdrew its answer while a later reply was held', async () => {
-  const { inbox, cache } = await withAnswerReplacedByHeldReply()
-  w.editorText = w.sent[0]?.text ?? ''
+const withdrawn = async (texts: string[]) => {
+  w.editorText = texts.join('\n\n')
   await prompt('Go on')
   await endAgent('', { messages: [{ role: 'assistant', content: [], stopReason: 'aborted' }] })
   await settle()
+}
+const openIds = () => state().ledger.items.map((i: { id: string }) => i.id)
+
+test('a question opens again when Escape withdraws its answer while a later reply is held, and Cancel keeps it open', async () => {
+  const { inbox, cache } = await withAnswerReplacedByHeldReply()
+  await withdrawn([w.sent[0]?.text ?? ''])
+  expect(openIds()).toContain(cache)
   await inbox.press(makeCtx(), { action: 'undo', id: cache }, NO_HOLDS)
   expect(state().lastActions[cache]).toMatchObject({ text: 'Redis', delivery: { state: 'failed' } })
-  expect(state().ledger.items.map((i: { id: string }) => i.id)).toContain(cache)
+  expect(openIds()).toContain(cache)
+})
+
+test('a question opens again when Escape withdraws both its answer and the later reply', async () => {
+  const { cache } = await withAnswerReplacedByHeldReply()
+  await release()
+  expect(w.sent).toHaveLength(2)
+  await withdrawn(w.sent.map((x: { text: string }) => x.text))
+  expect(state().lastActions[cache]).toMatchObject({ reply: 'In-memory', delivery: { state: 'failed' } })
+  expect(openIds()).toContain(cache)
 })
 
 test('an answer queued behind a held reply reads unconfirmed once a new omp starts the session', async () => {

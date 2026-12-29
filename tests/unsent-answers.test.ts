@@ -256,20 +256,59 @@ describe('an answer the person gave in chat after an earlier reply', () => {
   })
 })
 
-test('Cancel opens the question again when its answer was refused while the later reply was held', async () => {
-  const deploy = await answeredDeploy()
-  let refuse = () => {}
-  deploy.outcomes.push(new Promise(resolve => (refuse = () => resolve({ state: 'rejected', reason: 'gone' }))))
-  const sending = deploy.settle()
-  while (deploy.whileSending.length === 0) await Promise.resolve()
-  await deploy.reply('No')
-  refuse()
-  await sending
-  await deploy.cancel()
-  const s = await deploy.host.read()
+describe('an answer refused while a later reply is held', () => {
+  const REFUSED: SendOutcome = { state: 'rejected', reason: 'gone' }
+  const isOpen = async ({ host, id }: Deploy) => (await host.read()).ledger.items.some(i => i.id === id)
 
-  expect(s.ledger.items.map(i => i.id)).toContain(deploy.id)
-  expect(s.lastActions[deploy.id]).toMatchObject({ text: 'Yes', delivery: { state: 'failed', reason: 'gone' } })
+  const refusedBehindReply = async () => {
+    const deploy = await answeredDeploy()
+    let refuse = () => {}
+    deploy.outcomes.push(new Promise(resolve => (refuse = () => resolve(REFUSED))))
+    const sending = deploy.settle()
+    while (deploy.whileSending.length === 0) await Promise.resolve()
+    await deploy.reply('No')
+    refuse()
+    await sending
+    return deploy
+  }
+
+  test('opens its question at once, and Cancel puts the refused answer back', async () => {
+    const deploy = await refusedBehindReply()
+    expect(await isOpen(deploy)).toBe(true)
+    await deploy.cancel()
+    expect(await isOpen(deploy)).toBe(true)
+    const { lastActions } = await deploy.host.read()
+    expect(lastActions[deploy.id]).toMatchObject({ text: 'Yes', delivery: { state: 'failed', reason: 'gone' } })
+  })
+
+  test('leaves its question open when the later reply is refused too', async () => {
+    const deploy = await refusedBehindReply()
+    deploy.outcomes.push(Promise.resolve(REFUSED))
+    await deploy.settle()
+    expect(await isOpen(deploy)).toBe(true)
+  })
+
+  test('does not open a question the agent closed since, when the person cancels a reply to it', async () => {
+    const deploy = await answeredDeploy()
+    deploy.outcomes.push(Promise.resolve(REFUSED))
+    await deploy.settle()
+    await deploy.close({ reason: 'overtaken by the freeze' })
+    await deploy.reply('Hmm, wait')
+    await deploy.cancel()
+    expect(await isOpen(deploy)).toBe(false)
+  })
+})
+
+test('a record of a closed question whose last reply was refused says that it did not arrive, not that it was answered', async () => {
+  const deploy = await answeredDeploy()
+  await deploy.settle()
+  await deploy.arrive()
+  deploy.outcomes.push(Promise.resolve({ state: 'rejected', reason: 'gone' }))
+  await deploy.reply('No')
+  await deploy.settle()
+  const result = await deploy.call('record', DEPLOY)
+  expect(result).toContain('did not reach you')
+  expect(result).not.toContain('answered')
 })
 
 function memoryPlace(): HistoryPlace & { files: Record<string, string> } {

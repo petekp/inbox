@@ -50,13 +50,17 @@ export function closeIdText(id: string): string {
 
 /**
  * How `c` closed, as the agent may read it. An answer in `answers.unsent` is not named: the agent reads it first as the
- * person's own message, which only an answer in `answers.coming` promises. A reply in `answers.replies` takes the place
- * of the outcome.
+ * person's own message, if it arrives. A reply in `answers.replies` takes the place of the outcome.
  */
 export function closedHow(c: Pick<Closed, 'id' | 'how' | 'outcome'>, answers: ClosedAnswers): string {
-  if (answers.coming.has(c.id))
-    return 'the user is answering it in the inbox, and their answer reaches you as their own message'
-  if (answers.unsent.has(c.id)) return 'the user answered it'
+  switch (answers.unsent.get(c.id)) {
+    case 'coming':
+      return 'the user is answering it in the inbox, and their answer reaches you as their own message'
+    case 'refused':
+      return "the user's latest reply did not reach you"
+    case 'unconfirmed':
+      return "the user's latest reply may not have reached you"
+  }
   const reply = answers.replies.get(c.id)
   if (reply !== undefined) return `the user answered it (${reply})`
   switch (c.how) {

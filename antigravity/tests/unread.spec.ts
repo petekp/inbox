@@ -11,7 +11,7 @@ import type { AgyState } from '../src/state'
 import { ANTIGRAVITY } from '../src/texts'
 import { refusedUnread } from '../src/unread'
 
-test('Cancel opens a question again when its answer was refused while a later reply was held', async () => {
+async function withAnswerReplacedByHeldReply() {
   let state: AgyState = emptyAgyState('root')
   let clock = 1_000_000
   const { host: fake } = fakeHostWith<AgyState>({
@@ -42,10 +42,39 @@ test('Cancel opens a question again when its answer was refused while a later re
   clock += 1
   await press(host, { action: 'type', id: restart, text: 'No' }, false, NO_HOLDS)
 
-  state = refusedUnread(state, [message.deliveryId], LEFT_REASON)
-  clock += 1
-  await press(host, { action: 'undo', id: restart }, false, NO_HOLDS)
+  return {
+    ids: [deploy, restart],
+    restart,
+    current: () => state,
+    tick: (ms: number) => (clock += ms),
+    settle: () => wakeAfterSettle(host),
+    cancel: () => press(host, { action: 'undo', id: restart }, false, NO_HOLDS),
+    refuse: (deliveryIds: string[]) => (state = refusedUnread(state, deliveryIds, LEFT_REASON)),
+    first: message.deliveryId,
+    window: host.settleWindowMs,
+  }
+}
 
-  expect(state.ledger.items.map(i => i.id)).toEqual([deploy, restart])
-  expect(state.lastActions[restart]).toMatchObject({ text: 'Yes', delivery: { state: 'failed', reason: LEFT_REASON } })
+test('a question opens again when its answer is refused while a later reply is held, and Cancel keeps it open', async () => {
+  const w = await withAnswerReplacedByHeldReply()
+  w.refuse([w.first])
+  expect(w.current().ledger.items.map(i => i.id)).toEqual(w.ids)
+  w.tick(1)
+  await w.cancel()
+  expect(w.current().ledger.items.map(i => i.id)).toEqual(w.ids)
+  expect(w.current().lastActions[w.restart]).toMatchObject({
+    text: 'Yes',
+    delivery: { state: 'failed', reason: LEFT_REASON },
+  })
+})
+
+test('a question opens again when its answer and the later reply are both refused', async () => {
+  const w = await withAnswerReplacedByHeldReply()
+  w.tick(w.window)
+  await w.settle()
+  const ids = w.current().sent.flatMap(x => (x.deliveryId ? [x.deliveryId] : []))
+  expect(ids).toHaveLength(2)
+  w.refuse(ids)
+  expect(w.current().ledger.items.map(i => i.id)).toEqual(w.ids)
+  expect(w.current().lastActions[w.restart]).toMatchObject({ reply: 'No', delivery: { state: 'failed' } })
 })

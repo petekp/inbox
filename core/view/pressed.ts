@@ -3,7 +3,6 @@ import { stepEffects, stepsOf } from '../domain/help-steps'
 import type { SessionPrs } from '../domain/help-steps'
 import { reviewAskedAt } from '../domain/last-actions'
 import { closeFinding, closeItem, reopenFinding, reopenItem } from '../domain/ledger-close'
-import { isRowOpen, reopenOnFailure } from '../domain/ledger-reopen'
 import { actionId, pressText } from '../domain/press-labels'
 import { messages } from '../domain/press-messages'
 import type { AnswerMessage, PressTexts } from '../domain/press-messages'
@@ -250,14 +249,14 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
       const isClosedByPress = (c: Closed) =>
         c.at === last.at && (c.id === p.id ? c.how === 'answered' : c.outcome === fixSentOutcome(p.id))
       const closedByPress = ledger.closed.findLast(isClosedByPress)
-      const undone = withAnswersTakenBack(closedByPress ? reopenItem(ledger, closedByPress.id) : ledger, p.id, last.at)
-      const putBack = lastBeforeHeld(last)
-      const refusedAt = 'last' in putBack && putBack.last.delivery?.state === 'failed' ? putBack.last.at : null
-      const reopened = refusedAt === null ? undone : reopenOnFailure(undone, p.id, refusedAt)
-      const isRowReopened = !isRowOpen(ledger, p.id) && isRowOpen(reopened, p.id)
-      const reopenedId = isRowReopened ? p.id : closedByPress?.id
+      const reopened = closedByPress ? reopenItem(ledger, closedByPress.id) : ledger
 
-      return { ...unchanged, ...putBack, ledger: reopened, ...(reopenedId ? { reopenedId } : {}) }
+      return {
+        ...unchanged,
+        ...lastBeforeHeld(last),
+        ledger: withAnswersTakenBack(reopened, p.id, last.at),
+        ...(closedByPress ? { reopenedId: closedByPress.id } : {}),
+      }
     }
     if (isChoiceId(p.id) && isUnsentReply(last)) return { ...unchanged, last: record('mark') }
     if (ledger.items.some(i => i.id === p.id) || isOpenFinding) return stale

@@ -138,6 +138,11 @@ export const sendsOf = (action: LastAction): Pick<LastAction, 'at' | 'delivery'>
   ...(action.earlierSends ?? []),
 ]
 
+/** Whether message `id` was refused, and it was the press of `action` or the one Cancel would put back. */
+export const isRefusedIn = (action: LastAction | undefined, id: string): boolean =>
+  action !== undefined &&
+  [action, ...putBackOf(action)].some(({ delivery }) => delivery?.state === 'failed' && delivery.id === id)
+
 /** Each message with delivery id `id` in `lastActions`, with its row and when it was pressed. */
 export const sendsWithId = (lastActions: Record<string, LastAction>, id: string): { row: string; at: number }[] =>
   Object.entries(lastActions).flatMap(([row, action]) =>

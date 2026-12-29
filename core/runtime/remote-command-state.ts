@@ -1,6 +1,7 @@
-import { isDoneNoticeDue, reopenRefusedDone } from '../view/press-reducer'
+import { isDoneNoticeDue, isRefusedIn, reopenRefusedDone, withFailure } from '../view/press-reducer'
 import { reopenItem } from '../domain/ledger-close'
 import { isRowOpen, reopenOnFailure } from '../domain/ledger-reopen'
+import { withAnswersTakenBack } from '../domain/point-answers'
 import { sliceHead } from '../domain/text'
 import type { Delivery, LastAction, RemoteCommandRecord, Session } from '../../types'
 
@@ -304,6 +305,25 @@ export function reopenedOnRefusal<S extends Pick<Session, 'ledger' | 'told'>>(s:
   const inbox = last?.how === 'claude' ? null : s.told.inbox
 
   return { ...s, ledger, told: { inbox, closed: s.told.closed.filter(c => c !== id) } }
+}
+
+/**
+ * `s` after message `deliveryId`, which carried row `id`'s press at `at`, was refused: the press reads Not sent with
+ * `reason`, and its row opens again as `reopenedOnRefusal` says, also while a later reply on it is held for Cancel. When
+ * another press took its place, only the answers it gave to a question's points are taken back.
+ */
+export function withRefusedSend<S extends Pick<Session, 'ledger' | 'told' | 'lastActions'>>(
+  s: S,
+  { id, at }: { id: string; at: number },
+  reason: string,
+  deliveryId: string,
+): S {
+  const lastActions = withFailure(s.lastActions, [id], at, reason, deliveryId)
+  const unsent = isRefusedIn(lastActions[id], deliveryId)
+    ? reopenedOnRefusal(s, id, at)
+    : { ...s, ledger: withAnswersTakenBack(s.ledger, id, at) }
+
+  return { ...unsent, lastActions }
 }
 
 /**

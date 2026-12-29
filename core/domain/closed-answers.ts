@@ -9,16 +9,18 @@ type LastActions = Readonly<Record<string, LastAction>>
 type Sends = Pick<Session, 'lastActions' | 'sent'>
 
 /**
- * `unsent` holds the ids of the closes whose newest answer has not reached the agent, and `coming` those of them whose
- * answer is held for Cancel or queued. `replies` holds, by row id, the reply that reached the agent after the row closed.
+ * Why the agent does not have the person's newest answer: it is held for Cancel or queued, it was refused, or nothing
+ * says whether it arrived.
  */
-export type ClosedAnswers = {
-  unsent: ReadonlySet<string>
-  coming: ReadonlySet<string>
-  replies: ReadonlyMap<string, string>
-}
+type Unsent = 'coming' | 'refused' | 'unconfirmed'
 
-export const NO_CLOSED_ANSWERS: ClosedAnswers = { unsent: new Set(), coming: new Set(), replies: new Map() }
+/**
+ * `unsent` holds, by row id, the closes whose newest answer is not known to have reached the agent. `replies` holds, by
+ * row id, the reply that reached the agent after the row closed.
+ */
+export type ClosedAnswers = { unsent: ReadonlyMap<string, Unsent>; replies: ReadonlyMap<string, string> }
+
+export const NO_CLOSED_ANSWERS: ClosedAnswers = { unsent: new Map(), replies: new Map() }
 
 /** The row's last press, when it is a reply newer than the outcome of `c`. */
 function laterReply(c: Closed, lastActions: LastActions): LastAction | null {
@@ -67,13 +69,14 @@ export function closedAnswers(closed: readonly Closed[], lastActions: LastAction
     return reply === null ? [] : [[c.id, reply]]
   })
 
-  const unsent = unsentAnswers(closed, lastActions)
-  const isComing = (id: string) => {
+  const whyUnsent = (id: string): Unsent => {
     const state = lastActions[id]?.delivery?.state
-    return state === 'held' || state === 'queued'
+    if (state === 'held' || state === 'queued') return 'coming'
+    return state === 'failed' ? 'refused' : 'unconfirmed'
   }
+  const unsent = [...unsentAnswers(closed, lastActions)].map((id): [string, Unsent] => [id, whyUnsent(id)])
 
-  return { unsent, coming: new Set([...unsent].filter(isComing)), replies: new Map(replies) }
+  return { unsent: new Map(unsent), replies: new Map(replies) }
 }
 
 /**
