@@ -18,6 +18,8 @@ import { namesSubject } from './ask-subject'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { expireOpen } from './ledger-expiry'
 import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
+import { plainUpdate } from './plain-rows'
+import { plainText } from './plain-text'
 import { hasUnansweredPoint } from './point-answers'
 import { choicesOf } from './question-points'
 import { changesDialogQuestion, withOptions } from './record-update'
@@ -119,13 +121,14 @@ export function withoutNewAsks(u: Update): Update {
  */
 export function applyUpdate(
   ledger: Ledger,
-  u: Update,
+  written: Update,
   now: number,
   turn: number,
   promptAt = now,
   below: readonly AskBelow[] = [],
   isAsking: IsAsking = hasUnansweredPoint,
 ): Ledger {
+  const u = plainUpdate(written, ledger.items)
   const optionsOf = (c: Update['updated'][number]) => c.options ?? ledger.items.find(i => i.id === c.id)?.options ?? []
   const stillAsked = new Set(
     u.updated.filter(c => c.options || (c.rec && !withdrawsRec(c.rec, optionsOf(c)))).map(c => c.id),
@@ -191,7 +194,7 @@ export function applyUpdate(
       addedIds.push(restated.id)
       continue
     }
-    if (!namesSubject(a.ask)) {
+    if (!namesSubject(written.added[place]?.ask ?? a.ask)) {
       addedIds.push(null)
       continue
     }
@@ -201,7 +204,8 @@ export function applyUpdate(
     nextId += 1
     added += 1
   }
-  for (const work of u.todos) {
+  for (const writtenWork of u.todos) {
+    const work = plainText(writtenWork)
     const todo = {
       kind: 'question' as const,
       label: null,
@@ -214,7 +218,7 @@ export function applyUpdate(
       ledger.findings.some(f => restates(f.title, work)) ||
       repeatsClosed(ledger.closed, { ...todo, helps: [] }, promptAt) ||
       repeatedBelow(below, work) !== undefined
-    if (isKnown || !namesSubject(work)) continue
+    if (isKnown || !namesSubject(writtenWork)) continue
     items.push({ ...todo, helps: [], id: `i${nextId}`, turn, at: now, from: 'update' })
     nextId += 1
     added += 1

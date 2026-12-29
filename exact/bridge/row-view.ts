@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { rowAgeAt, rowFeedbackText, feedbackTone } from '../../core/view/feedback'
 import { toneColors } from '../../core/view/tones'
 import type { ToneName } from '../../core/view/tones'
-import { parseInline } from '../../core/view/inline'
+import { parseInline } from '../../core/domain/inline'
 import { FINDING_GROUPS } from '../../core/view/help'
 import { LEGACY_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import {

@@ -23,6 +23,7 @@ import {
 } from '../domain/record-input'
 import { earlierAnswersText } from '../domain/record-matches'
 import { updatedFinding, withInstructions, withPoints } from '../domain/record-update'
+import { withRecordedHelps } from '../domain/reply-parse'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 import type { Closed, ClosedFinding, Item, Ledger, Point, ToolFields } from '../../types'
 
@@ -154,7 +155,7 @@ export function recordItem(
   const options = Array.isArray(input.options) ? (input.options as string[]) : []
   const rec = typeof input.rec === 'string' ? input.rec : null
   const recReason = rec ? trimmed(input.why).replace(/^because\s+/i, '') : ''
-  const helps = read.steps.helps
+  const helps = withRecordedHelps(read.steps.helps, read.links)
   const points = Array.isArray(input.points) ? (input.points as Point[]) : undefined
 
   const isDesignChoice = kind === 'question' && input.design_choice === true
@@ -181,7 +182,7 @@ export function recordItem(
     (kind === 'question' ? previewsLeftOutText(input, choicesOf({ options, points })) : '') +
     picturesLeftOutText(input, after?.points) +
     ignored
-  const noCommand = after ? commandStepProblem(after, fields.record) : ''
+  const noCommand = after ? commandStepProblem({ ...after, ask: trimmed(raw.ask) }, fields.record) : ''
   if (noCommand) return unchanged(ledger, refusalText([noCommand]) + ignored)
   const rewordedAsk = reworded && r.is === 'open' && r.id === reworded.id ? { ask } : {}
   const recorded = {

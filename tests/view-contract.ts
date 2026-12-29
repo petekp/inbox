@@ -6,7 +6,7 @@ import type { GoalBlock, MilestoneRow } from '../core/view/status-goal-page'
 import type { StatusPage, StatusRow } from '../core/view/status-page'
 import { WAS_PREFIX } from '../core/view/status-page'
 import type { FeatureId } from '../core/domain/client-features'
-import { parseInline } from '../core/view/inline'
+import { parseInline } from '../core/domain/inline'
 import { shownMilestones, unfoldedRows } from '../core/view/status-folds'
 
 export type Drawn = { look: Look; now: number }

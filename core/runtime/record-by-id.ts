@@ -141,9 +141,11 @@ function itemRecord(
   const read = readRecordInput(raw, item, files.paths, fields)
   const ignored = ignoredText(read.ignored)
   if (read.problems.length > 0) return { refusal: refusalText(read.problems) + ignored }
-  const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now, files.pictures)
+  const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now, files.pictures, read.links)
   const isStepsCheckDue = u.changed.some(field => ['ask', 'kind', 'steps', 'plain steps'].includes(field))
-  const noCommand = isStepsCheckDue ? commandStepProblem(u.value, fields.record) : ''
+  const noCommand = isStepsCheckDue
+    ? commandStepProblem({ ...u.value, ask: trimmed(raw.ask) || u.value.ask }, fields.record)
+    : ''
   const refusal =
     reaskRefusal(ledger, item, u.value, { below, unsent, fields }) || (noCommand ? refusalText([noCommand]) : '')
   if (refusal) return { refusal: refusal + ignored }

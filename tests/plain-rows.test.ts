@@ -1,0 +1,186 @@
+import { describe, expect } from 'claude-code/testing'
+import { test } from './test-with-timeout'
+
+import { EMPTY, upgradeLedger } from '../core/domain/ledger'
+import { applyUpdate } from '../core/domain/ledger-update'
+import { CLAUDE_CODE } from '../core/domain/model-text'
+import { plainText } from '../core/domain/plain-text'
+import { parseReply } from '../core/domain/reply-parse'
+import { TOOL_FIELDS } from '../core/domain/tool-schemas'
+import { recordById } from '../core/runtime/record-by-id'
+import { recordItem } from '../core/runtime/record-tool'
+import type { Ledger } from '../types'
+
+const record = (input: Record<string, unknown>, ledger: Ledger = { ...EMPTY, turn: 1 }) =>
+  recordItem(CLAUDE_CODE, ledger, input, 1, TOOL_FIELDS, [])
+
+describe('plainText', () => {
+  test('removes the markers of bold, italic, strikethrough, code, bullets, headings and fences', () => {
+    const cases: [string, string][] = [
+      ['**Merge** the *new* ~~old~~ _branch_?', 'Merge the new old branch?'],
+      ['Run `npm test` in `core/domain`', 'Run npm test in core/domain'],
+      ['- Keep it\n* Drop it', 'Keep it\nDrop it'],
+      ['## Plan\nShip it', 'Plan\nShip it'],
+      ['```sh\nnpm test\n```', 'npm test\n'],
+      ['**`a.ts`** is **not *done***', 'a.ts is not done'],
+    ]
+    for (const [written, plain] of cases) expect(plainText(written)).toBe(plain)
+  })
+
+  test('keeps the characters of paths, file patterns, code names, commands and sums', () => {
+    const kept = [
+      'Delete *.log and *.tmp?',
+      'Lint *.ts,*.tsx only?',
+      'Keep build/*.o build/*.a?',
+      'Match src/**/*.ts and tests/**/*.ts?',
+      'Rename snake_case_name in my_app/some_file_name.ts?',
+      'Move __init__.py and _app.tsx, _document.tsx?',
+      'Pass **kwargs and **opts?',
+      'Select count(*), sum(*)?',
+      'Run it at 0 * * * * or * * * * *?',
+      '2 * 3 * 4 is 24',
+      'grep -rn "a_b" . | sort -u',
+      '# of users > 5 MB',
+      'Call fn[i](x) first?',
+    ]
+    for (const text of kept) expect(plainText(text)).toBe(text)
+  })
+
+  test('changes nothing in a text it has cleaned', () => {
+    const texts = [
+      '- **Use `**kwargs** or *x*`** in [the docs](docs/a.md)',
+      '* - ## Nested',
+      '[[a](https://example.com/a)](https://example.com/b)',
+      '**a *b* c** `[x](https://example.com)`',
+    ]
+    for (const text of texts) expect(plainText(plainText(text))).toBe(plainText(text))
+  })
+})
+
+describe('an agent record', () => {
+  test('draws a link as its label and adds a button that opens it', () => {
+    const { ledger } = record({
+      kind: 'question',
+      ask: 'Merge [the **dialog** fix](https://github.com/acme/app/pull/12)?',
+      context: 'The log is at [run.log](/tmp/run.log:12).',
+      options: ['**Merge**', { label: '`Wait`', description: 'Until *CI* passes' }],
+      rec: '**Merge**',
+      why: 'It is `green`',
+    })
+    expect(ledger.items[0]).toMatchObject({
+      ask: 'Merge the dialog fix?',
+      context: 'The log is at run.log.',
+      options: ['Merge', 'Wait'],
+      rec: 'Merge',
+      recReason: 'It is green',
+      optionDescriptions: { Wait: 'Until CI passes' },
+      helps: [
+        { kind: 'link', url: 'https://github.com/acme/app/pull/12', name: 'the dialog fix' },
+        { kind: 'open', path: '/tmp/run.log' },
+      ],
+    })
+  })
+
+  test('keeps the address of a link no button can open', () => {
+    const { ledger } = record({
+      kind: 'question',
+      ask: 'Follow [the plan](docs/plan.md) or [docs/b.md](docs/b.md)?',
+      options: ['Yes'],
+    })
+    expect(ledger.items[0]?.ask).toBe('Follow the plan (docs/plan.md) or docs/b.md?')
+    expect(ledger.items[0]?.helps).toEqual([])
+  })
+
+  test('keeps the address of a link when the question already has as many buttons as fit', () => {
+    const first = record({
+      kind: 'question',
+      ask: 'Ship it?',
+      options: ['Yes'],
+      steps: ['https://example.com/a', 'https://example.com/b', 'https://example.com/c'],
+    }).ledger
+    const context = 'See [a](https://example.com/a) and [the run](https://example.com/run)'
+    const { ledger } = recordById(CLAUDE_CODE, first, { id: first.items[0]?.id, context }, 2, TOOL_FIELDS)
+    expect(ledger.items[0]?.context).toBe('See a and the run (https://example.com/run)')
+    expect(ledger.items[0]?.helps).toHaveLength(3)
+  })
+
+  test('keeps the characters of a command step', () => {
+    const { ledger } = record({ kind: 'task', ask: 'Clear the **logs**', steps: ['rm build/*.log && echo "**done**"'] })
+    expect(ledger.items[0]?.ask).toBe('Clear the logs')
+    expect(ledger.items[0]?.helps).toEqual([
+      { kind: 'terminal', command: 'rm build/*.log && echo "**done**"', name: null },
+    ])
+  })
+
+  test('moves the address of a link in a finding title to its detail', () => {
+    const { ledger } = record({
+      kind: 'finding',
+      title: '**Slow** query in [the report](https://example.com/r)',
+      detail: 'It takes `9 s`.',
+    })
+    expect(ledger.findings[0]).toMatchObject({
+      title: 'Slow query in the report',
+      detail: 'It takes 9 s. (https://example.com/r)',
+    })
+  })
+
+  test('cleans a later record of the same question and keeps its steps', () => {
+    const first = record({
+      kind: 'question',
+      ask: 'Ship it?',
+      options: ['Yes'],
+      steps: ['https://example.com/a'],
+    }).ledger
+    const id = first.items[0]?.id
+    const { ledger } = recordById(
+      CLAUDE_CODE,
+      first,
+      { id, context: 'See **[the run](https://example.com/run)**' },
+      2,
+      TOOL_FIELDS,
+    )
+    expect(ledger.items[0]?.context).toBe('See the run')
+    expect(ledger.items[0]?.helps.map(h => (h.kind === 'link' ? h.url : h.kind))).toEqual([
+      'https://example.com/a',
+      'https://example.com/run',
+    ])
+  })
+})
+
+describe('an update from the inbox model', () => {
+  test('saves a new question as plain words', () => {
+    const reply = parseReply('NEW: decide | 1 | Rename `greet.mjs` to **hello.mjs**? | *Yes* / No | *Yes*')
+    if (!reply) throw new Error('the reply did not parse')
+    const [item] = applyUpdate({ ...EMPTY, turn: 1 }, reply, 1, 1).items
+    expect(item).toMatchObject({ ask: 'Rename greet.mjs to hello.mjs?', options: ['Yes', 'No'], rec: 'Yes' })
+  })
+})
+
+describe('a saved ledger', () => {
+  test('is cleaned when it is read, the same way each time', () => {
+    const { ledger } = record({ kind: 'question', ask: 'Ship it?', options: ['Yes', 'No'], rec: 'Yes' })
+    const [item] = ledger.items
+    if (!item) throw new Error('no question was recorded')
+    const saved: Ledger = {
+      ...ledger,
+      items: [
+        {
+          ...item,
+          ask: 'Ship [it](https://example.com/it)?',
+          options: ['**Yes**', 'No'],
+          rec: '**Yes**',
+          optionDescriptions: { '**Yes**': 'Uses `main`' },
+        },
+      ],
+    }
+    const read = upgradeLedger(saved)
+    expect(read.items[0]).toMatchObject({
+      ask: 'Ship it?',
+      options: ['Yes', 'No'],
+      rec: 'Yes',
+      optionDescriptions: { Yes: 'Uses main' },
+      helps: [{ kind: 'link', url: 'https://example.com/it', name: 'it' }],
+    })
+    expect(upgradeLedger(read)).toEqual(read)
+  })
+})

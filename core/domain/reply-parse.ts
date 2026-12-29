@@ -7,7 +7,8 @@ import { promptCommandHelp } from './step-forms'
 import { codeBlocks, dash } from './text'
 
 const NL = '\n'
-const MAX_HELPS = 3
+/** The most steps a row keeps. */
+export const MAX_HELPS = 3
 
 /** Reads a kind the model wrote or an older version saved; anything but a task is a question. */
 export function readKind(kind: string | null | undefined): Item['kind'] {
@@ -55,7 +56,7 @@ function isCommand(help: Help): help is Extract<Help, { kind: 'run' | 'terminal'
  * What a step does, so a step that does the same is not added twice. A command for another computer names it, so each
  * computer keeps its own step.
  */
-function helpTarget(help: Help): string {
+export function helpTarget(help: Help): string {
   if (help.kind === 'open') return `open ${help.path}`
   if (help.kind === 'link') return `link ${help.url}`
   if (isForOtherComputer(help)) return `command on ${help.computer.toLowerCase()}: ${commandOf(help)}`
