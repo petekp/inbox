@@ -7,6 +7,7 @@ import { currentOwner, isCurrent } from './mod-sessions'
 import { mod } from './mod-state'
 import type { FetchAsk } from '../../core/domain/pr-fetch'
 import { withMadePrs } from '../../core/runtime/command-findings'
+import { withWorkPaths } from '../../core/domain/session-repos'
 
 type PrCalls = Pick<
   Mod,
@@ -42,6 +43,20 @@ export async function linkPrs(m: PrCalls, refs: string[]) {
   await commitLedger(m, l => withMadePrs(l, refs), owner)
   const shown = await isPrsTabShown(m)
   if (isCurrent(owner)) void m.fetchPrs(shown)
+}
+
+/**
+ * Records the repositories a command pushed to or made a PR in, whose PRs a reply then links. A failed write is
+ * dropped, since the command's own hook must still answer.
+ */
+export async function noteWorkPaths(m: PrCalls, paths: string[]) {
+  if (paths.length === 0) return
+  const noted = m.commit(currentOwner(), s => {
+    const ledger = withWorkPaths(s.ledger, paths)
+
+    return ledger === s.ledger ? s : { ...s, ledger }
+  })
+  await noted.catch(() => undefined)
 }
 
 /** Marks whether a PR fetch runs, which the PRs tab shows. */

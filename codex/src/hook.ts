@@ -279,10 +279,12 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
           input.turn_id,
         )
         if (r.sentBy !== null) return started
-        const isUntagged = !isAgentMessage(input.prompt ?? '')
-        const noted = isUntagged && input.turn_id !== undefined ? withUntaggedPrompt(started, input.turn_id) : started
+        const prompt = input.prompt ?? ''
+        const isUntagged = !isAgentMessage(prompt)
+        const noted =
+          isUntagged && input.turn_id !== undefined ? withUntaggedPrompt(started, input.turn_id, prompt) : started
 
-        return isFromPerson ? withTypedTime(messageTyped(noted, now(), input.prompt ?? ''), typed) : noted
+        return isFromPerson ? withTypedTime(messageTyped(noted, now(), prompt), typed) : noted
       })
       await markArrived(commands, arrival)
       if (!input.agent_id) await handover.settle({ currentTurnId: input.turn_id })

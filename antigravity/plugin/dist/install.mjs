@@ -297,13 +297,13 @@ var INLINE = new RegExp(
 // ../core/domain/plain-text.ts
 var LINE_MARKER = new RegExp(`^[ \\t]*(?:-[ \\t]+(?=\\S)|\\*[ \\t]+(?=[\\p{L}\\p{Co}"'\u201C\u2018[(]|\\*\\*\\S)|#{2,6}[ \\t]+(?=\\S)|#[ \\t]+(?=\\p{Lu}))`, "gmu");
 
-// ../core/domain/gh.ts
-var GH_TIMEOUT_MS = 2e4;
-
 // ../core/domain/forge.ts
 function cliName(forge) {
   return forge === "gitlab" ? "glab" : "gh";
 }
+
+// ../core/domain/gh.ts
+var GH_TIMEOUT_MS = 2e4;
 
 // ../core/domain/pr-refs.ts
 var PR_VERB = [

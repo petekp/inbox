@@ -18,6 +18,7 @@ import { applyPrPress, withFinishedPrsSettled } from '../view/pr-tab'
 import { isPrPress, lastPressOf, pressRowId } from '../view/pr-press'
 import { keptPrViews } from '../view/pr-views'
 import { sessionPrs } from '../domain/pr-fetch'
+import { withBranchPrRepo } from '../domain/session-repos'
 import { withOrderStatuses } from '../view/pr-order'
 import type { Applied, PrPress } from '../view/pr-press'
 import { isMessageOnItsWay } from '../domain/last-actions'
@@ -422,7 +423,7 @@ export function withFetchedPrs<S extends Session>(
   return {
     ...s,
     lastActions,
-    ledger: withOrderStatuses(ledger, views),
+    ledger: withBranchPrRepo(withOrderStatuses(ledger, views), s.place, branchRef),
     prViews: {
       views,
       branchRef,
