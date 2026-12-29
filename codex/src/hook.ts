@@ -52,7 +52,7 @@ import type { HookInput } from './hook-input'
 import { NAMES_PATCH, withoutActivity, withoutShellLine } from './shell-lines'
 import { sessionStore } from './state'
 import { lockedCommandStore } from '../../node-host/session-state'
-import { CONTEXT_BYTES, giveBesidePrompt, heldHost, promptTypedAt, settleBesidePrompt } from './beside-prompt'
+import { CONTEXT_BYTES, giveBesidePrompt, heldHost, settleBesidePrompt, typedTimeOf } from './beside-prompt'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import type { OnWrite } from './host'
 import type { HerdrTerminal } from '../../node-host/herdr-terminal'
@@ -254,7 +254,8 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
 
         return notePrompt(current, input.prompt ?? '', now(), delegate, input.agent_id !== undefined)
       }
-      const typedAt = (s: SessionState) => promptTypedAt(s, input.prompt ?? '', now(), named !== null)
+      const typedIn = await typedTimeOf(input, rolloutPath, named !== null)
+      const typedAt = (s: SessionState) => typedIn(s, now())
       const before = withLostEndCutOff(await read())
       const startsTurn = !input.agent_id && !before.presence.isTurnRunning
       const pressedFirst = await giveBesidePrompt(held, input, typedAt(before), (await promptNoted(before)).notes)

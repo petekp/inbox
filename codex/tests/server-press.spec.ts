@@ -164,7 +164,7 @@ test('an answer pressed while the turn that opened a dialog still runs goes, onc
     ...s,
     transcriptPath: transcript,
     ledger: { ...s.ledger, turn: 1 },
-    heard: { ...s.heard, promptAt: 1 },
+    heard: { ...s.heard, promptAt: 1, promptTurns: ['t1'] },
   }))
   await call('inbox_press', ANSWER, { thread_id: 's1' })
   at += SETTLE_WINDOW_MS

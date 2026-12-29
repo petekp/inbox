@@ -44,9 +44,10 @@ import { lockedCommandStore } from '../../node-host/session-state'
 import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import type { SessionState } from './state'
 import { withLostQueue, withRolloutArrivals } from './rollout-arrivals'
+import type { TurnEvent } from './rollout-turns'
 import { newestTurnEvent, rolloutTail, turnIn, withCurrentRollout } from './transcript'
 import { settleHandovers } from './handover'
-import { holdKept, keepIfWaiting, queueKept, waitsFor } from './kept'
+import { hasHooks, holdKept, keepIfWaiting, queueKept, waitsFor } from './kept'
 import { queueMessage } from './message-queue'
 import { reconcileUpdateStatus } from './update'
 import { rememberRecent } from '../../core/runtime/recent'
@@ -55,6 +56,8 @@ import { delegatesInHerdr, herdrCheckGate } from '../../core/remote/herdr'
 import { statusChanged } from '../../core/runtime/session-status'
 
 const ROLLOUT_LOOKUP_MS = 60_000
+/** How long a turn that started waits for its prompt hook before the server says that it runs. The hook takes about 0.1 s. */
+const PROMPT_HOOK_WAIT_MS = 5_000
 
 export function makeSessionHost(
   deps: ServerDeps,
@@ -145,12 +148,34 @@ export function makeSessionHost(
     return withCurrentRollout(s)
   }
 
+  /** The turn each chat's log shows started, before the prompt hook that tells the inbox so, and when it was first seen. */
+  const starts = new Map<string, { turnId: string; at: number }>()
+
+  /**
+   * Whether the hook of a turn that just started has yet to run. That hook has to see the chat as it was before the
+   * turn, to tell which presses came before its prompt, so the server leaves the turn's start to it for a while.
+   */
+  function isLeftToHook(s: SessionState, newest: TurnEvent): boolean {
+    const isUnheard = newest.kind === 'started' && hasHooks(s) && !s.heard.promptTurns.includes(newest.id)
+    const seen = starts.get(s.sessionId)
+    if (isUnheard && seen?.turnId !== newest.id) rememberRecent(starts, s.sessionId, { turnId: newest.id, at: now() })
+    const seenAt = starts.get(s.sessionId)?.at ?? now()
+
+    return isUnheard && now() - seenAt < PROMPT_HOOK_WAIT_MS
+  }
+
   /**
    * Sets whether a turn runs from the rollout's last turn row, read inside the state lock so no hook writes between.
    * It first finds a rollout Codex moved again, so the reads after it use the path it saves.
    */
   async function syncTurn(id: string): Promise<SessionState> {
+    return (await turnSynced(id)).session
+  }
+
+  /** The session as `syncTurn` says, and whether a turn is starting whose hook has yet to run. */
+  async function turnSynced(id: string): Promise<{ session: SessionState; isStarting: boolean }> {
     let isFailureChanged = false
+    let isStarting = false
     const synced = await updateState(
       dir,
       id,
@@ -163,6 +188,8 @@ export function makeSessionHost(
         const s: SessionState = isTurnUnread ? { ...read, turnReadFailedAt: arrived.turnReadFailedAt ?? now() } : read
         if (newest === 'unread' || newest === null) return isFailureChanged ? s : arrived
         rememberRecent(newestTurns, id, newest.id)
+        isStarting = isLeftToHook(s, newest)
+        if (isStarting) return isFailureChanged ? s : arrived
         const { isRunning, isLost } = turnNow(s, newest)
         const isStopped = newest.kind === 'aborted'
         const withStop = (x: SessionState): SessionState =>
@@ -176,11 +203,11 @@ export function makeSessionHost(
     )
     if (isFailureChanged) await deps.onWrite?.(synced)
     if (synced.handovers?.length) settleInBackground(id)
-    if (!synced.stopped || !synced.kept?.length) return synced
+    if (isStarting || !synced.stopped || !synced.kept?.length) return { session: synced, isStarting }
     const host = hostFor(id)
     await holdKept({ ...host, now })
 
-    return host.read()
+    return { session: await host.read(), isStarting }
   }
 
   const settling = new Set<string>()
@@ -202,8 +229,10 @@ export function makeSessionHost(
   }
 
   const wakeAfterSettle = async (id: string) => {
+    const { session, isStarting } = await turnSynced(id)
+    if (isStarting) return
     const host = hostFor(id)
-    await wakeSessionAfterSettle(host, await syncTurn(id))
+    await wakeSessionAfterSettle(host, session)
     await queueKept({ ...host, now, queue: sendMessage })
   }
 

@@ -147,20 +147,54 @@ for (const isInApp of [true, false])
     assert.deepEqual(
       drawn.map(r => r.state.is === 'settled' && [settledLabel(r.state), r.state.canUndo]),
       [
-        ['Not sent until you write: Yes', true],
-        ['Not sent until you write: Yes', true],
+        ['↳ Not sent until you write: Yes', true],
+        ['↳ Not sent until you write: Yes', true],
       ],
     )
     assert.deepEqual(t.codex.texts(), [])
 
-    const beside = await t.start('Go on, but do not deploy')
-    assert.match(beside, /Ship it\?.*Yes/)
-    assert.match(beside, /Which port\?.*Yes/)
-    assert.match(beside, /The prompt is newer/)
+    const beside = await t.start('Go on, but do not deploy', { beforeHook: async () => void (await t.look()) })
+    assert.match(beside, /"Ship it\?": Yes\nRe "Which port\?": Yes\nThe prompt is newer/)
     t.reads(beside)
     await t.beforeCall()
     assert.deepEqual([await t.delivery('i1'), await t.delivery('i2')], ['arrived', 'arrived'])
   })
+
+test('an answer pressed right before a typed message goes beside it when the tab sees the turn start before the hook does', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.stop()
+  t.pass(1_000)
+  await t.press('i1', 'Yes')
+
+  const beside = await t.start('Do not ship it', { beforeHook: async () => void (await t.look()) })
+  assert.match(beside, /"Ship it\?": Yes\nThe prompt is newer/)
+})
+
+test('a message the app had queued before a stop says nothing about which came first', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  await t.interrupt()
+
+  const beside = await t.start('Do not ship it', { trigger: 'queue' })
+  assert.match(beside, /"Ship it\?": Yes/)
+  assert.doesNotMatch(beside, /The prompt is newer/)
+})
+
+test('a turn whose prompt hook never runs still reads as running after a while', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.stop()
+  t.log('task_started')
+  await t.update(s => ({ ...s, heard: { ...s.heard, promptTurns: [] } }))
+  await t.look()
+  assert.equal((await t.state()).presence.isTurnRunning, false)
+  t.pass(6_000)
+  await t.look()
+  assert.equal((await t.state()).presence.isTurnRunning, true)
+})
 
 test('Cancel takes back an answer that waits after a stop, and its question opens again', async () => {
   const t = await chat()

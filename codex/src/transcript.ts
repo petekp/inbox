@@ -7,7 +7,7 @@ import { transcriptText } from '../../node-host/transcript-file'
 import { bytesBefore, canReadZstd } from './rollout-file'
 import { contentText, forkedFromId, isExecMeta, readSessionMeta } from './rollout-rows'
 import type { TranscriptLine } from './rollout-rows'
-import { rolloutOfLines, turnEventOf, turnOf, turnRowsOf } from './rollout-turns'
+import { rolloutOfLines, turnEventOf, turnOf, turnRowsOf, turnTriggers } from './rollout-turns'
 import type { Rollout, TurnEvent, TurnRow, TurnRows } from './rollout-turns'
 
 /** The names under `dir` that match `pattern`, newest first. Empty when the folder cannot be read. */
@@ -158,6 +158,14 @@ export async function newestTurnEvent(path: string): Promise<TurnEvent | null | 
   } catch {
     return 'unread'
   }
+}
+
+/** What started the turn `turnId`, as Codex names it, or null when the end of the rollout does not say. */
+export async function triggerOfTurn(path: string | null, turnId: string | undefined): Promise<string | null> {
+  if (path === null || turnId === undefined) return null
+  const lines = await tailLines(path, TURN_ROW_BYTES).catch(() => [])
+
+  return turnTriggers(lines).get(turnId) ?? null
 }
 
 /** The last `bytes` of a file as lines. A cut first line is dropped. */

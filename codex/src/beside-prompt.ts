@@ -7,12 +7,14 @@ import { isPressedBefore, typedAt, typedSinceTurn } from '../../core/domain/pres
 import { givePressedBefore, pressedBeforeRead, queuedBefore } from '../../core/runtime/pressed-before-typed'
 import { lockedCommandStore } from '../../node-host/session-state'
 import type { TypedTime } from '../../types'
+import { isPersonTrigger } from './core'
 import type { HookInput } from './hook-input'
 import { givableMessages, notConfirmed, readyBesideTyped, sentToCodexQueue, withoutKept } from './kept'
 import type { KeptSend } from './kept'
 import { SETTLE_WINDOW_MS } from './settle'
 import type { sessionStore, SessionState } from './state'
 import { CODEX } from './texts'
+import { triggerOfTurn } from './transcript'
 
 /**
  * Codex keeps about 2,500 tokens of what a hook adds to a prompt, 10,000 bytes, and replaces the rest with a path to a
@@ -34,11 +36,22 @@ export const heldHost = (store: Store, dir: string, id: string, now: () => numbe
 export type HeldHost = ReturnType<typeof heldHost>
 
 /**
- * When the person typed `prompt`, as `typedSinceTurn` says. In the CLI, the first prompt after a stop was typed after it,
- * since Codex holds its own queue until that prompt's turn is over. The app can run one that waited there since before.
+ * Gives when the person typed the prompt in `input`, for a session and a time. One that starts a turn was typed just
+ * then when the app's composer started it, and in the CLI when it is the first after a stop, since Codex holds its own
+ * queue until that prompt's turn is over. Any other can have waited since before the last turn ended, as
+ * `typedSinceTurn` says.
  */
-export const promptTypedAt = (s: SessionState, prompt: string, at: number, isInApp: boolean): TypedTime | null =>
-  s.stopped && !s.presence.isTurnRunning && !isInApp ? typedAt(prompt, at) : typedSinceTurn(s, prompt, at)
+export async function typedTimeOf(input: HookInput, rolloutPath: string | null, isInApp: boolean) {
+  const prompt = input.prompt ?? ''
+  const isFromComposer = isInApp && isPersonTrigger(await triggerOfTurn(rolloutPath, input.turn_id))
+
+  return (s: SessionState, at: number): TypedTime | null => {
+    const isFirstAfterStop = !isInApp && s.stopped === true
+    const isJustTyped = !s.presence.isTurnRunning && (isFromComposer || isFirstAfterStop)
+
+    return isJustTyped ? typedAt(prompt, at) : typedSinceTurn(s, prompt, at)
+  }
+}
 
 /**
  * What the agent reads beside the prompt in `input` about the presses made before `typed`, when it was typed, or null.

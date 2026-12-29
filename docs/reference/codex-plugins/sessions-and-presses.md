@@ -90,8 +90,11 @@ threads a root thread and its forks belong to. They differ after a fork.
   [live 0.163.0]. Rollouts of the Codex app from
   0.163 to 0.180 also hold `composer`, `edit_user_message`, `remote_ios` and
   `automation_heartbeat_scheduled`, among others. A turn another agent
-  started names it in `parent_turn_id` [rollouts read 2026-12-23]. The Codex
-  CLI's own terminal was not checked. The queue service starts the turn with
+  started names it in `parent_turn_id` [rollouts read 2026-12-23]. In the CLI's
+  own terminal a typed message has `user`. Codex writes the `task_started` row
+  before it runs the prompt hook, about 80 ms before it writes the message, so
+  the hook can read the trigger there [live 2026-12-29, 0.180.0-alpha.5.1,
+  stand-in model]. The queue service starts the turn with
   `turn_trigger: Some("queue")` (ext/queue/src/service.rs:394, :441)
   [source 0.163.0]. That the model's MCP calls then carry it in
   `x-codex-turn-metadata` was not seen. [inference]
@@ -180,6 +183,9 @@ threads a root thread and its forks belong to. They differ after a fork.
     person queued there does not go ahead of it. An item is
     `{id, input, clientUserMessageId}` with no time, but its id is a UUIDv7,
     whose first 48 bits hold the creation time in milliseconds.
+  - The CLI looks for a message another program queued about every 10 s, so an
+    answer to an idle chat can start its turn up to 10 s later [live 2026-12-29,
+    0.180.0-alpha.5.1].
   - `thread/queue/list` and `thread/queue/delete` are experimental, so a client
     sets `capabilities.experimentalApi`. Both are in 0.153.0 to 0.180.0 [source].
   - A message queued with Tab in the CLI is not in that list [live 2026-12-28].

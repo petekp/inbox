@@ -28,7 +28,7 @@ const SEND_LANDS_WITHIN_MS = 30_000
 const STOPPED_BEFORE_READ = 'you stopped Codex before it could read this. Send it again once Codex is working.'
 
 /** Whether Codex runs the inbox's hooks in this chat. Without them, only Codex's own queue reaches the agent. */
-const hasHooks = (s: SessionState) => s.hooksTrust === undefined && heardState(s.heard) !== 'none'
+export const hasHooks = (s: SessionState) => s.hooksTrust === undefined && heardState(s.heard) !== 'none'
 
 /**
  * Whether a hook can give the agent `message`. An answer to an open dialog closes it only as the person's own message,

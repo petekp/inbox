@@ -90,7 +90,7 @@ export async function chat({ isInApp = true, isListRefused = false, asks = ['Shi
     log.push(JSON.stringify({ timestamp: new Date(clock.at).toISOString(), type, payload }))
     writeFileSync(transcript, log.join('\n') + '\n')
   }
-  const event = (type: string, turnId: string) => logged('event_msg', { type, turn_id: turnId })
+  const event = (type: string, turnId: string, fields = {}) => logged('event_msg', { type, turn_id: turnId, ...fields })
   writeFileSync(transcript, '')
   const sends = { code: 0 }
   const runner = fakeRunner(args => {
@@ -145,10 +145,11 @@ export async function chat({ isInApp = true, isListRefused = false, asks = ['Shi
     codex,
     sends,
     update: (change: Parameters<typeof updateState>[2]) => updateState(dir, 's1', change, now),
-    async start(prompt: string) {
+    async start(prompt: string, { trigger = isInApp ? 'composer' : 'user', beforeHook = async () => {} } = {}) {
       turn.n += 1
       turn.id = `t${turn.n}`
-      event('task_started', turn.id)
+      event('task_started', turn.id, { turn_attribution: { turn_id: turn.id, turn_trigger: trigger } })
+      await beforeHook()
       const out = await hook('UserPromptSubmit', { prompt })
       logged('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: prompt }] })
 

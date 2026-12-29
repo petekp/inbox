@@ -58,6 +58,8 @@ export function notePrompt(
 /** The `turn_trigger` values of a turn the person started: in the composer, by editing a message, or from a phone. */
 const PERSON_TRIGGERS = new Set(['composer', 'edit_user_message', 'remote_ios'])
 
+export const isPersonTrigger = (trigger: string | null) => trigger !== null && PERSON_TRIGGERS.has(trigger)
+
 /** `s` with its current ledger turn noted as a prompt of the turn `turnId` that no press and no other agent sent. */
 export function withUntaggedPrompt(s: SessionState, turnId: string): SessionState {
   const untaggedPrompts = [...s.untaggedPrompts, { turnId, ledgerTurn: s.ledger.turn }].slice(-KEPT_PERSON_TURNS)
@@ -72,7 +74,7 @@ export function withUntaggedPrompt(s: SessionState, turnId: string): SessionStat
  */
 export function withTypedPrompts(s: SessionState, triggers: ReadonlyMap<string, string | null>): SessionState {
   const untaggedPrompts = s.untaggedPrompts.filter(({ turnId }) => !triggers.has(turnId))
-  const typed = s.untaggedPrompts.filter(({ turnId }) => PERSON_TRIGGERS.has(triggers.get(turnId) ?? ''))
+  const typed = s.untaggedPrompts.filter(({ turnId }) => isPersonTrigger(triggers.get(turnId) ?? null))
 
   return {
     ...s,
