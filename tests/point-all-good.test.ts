@@ -83,6 +83,16 @@ test('Cancel of a later Send or All good opens the page with the OKs given since
   }
 })
 
+test('Cancel that comes after its Send left keeps the page closed', () => {
+  const some = after(opened(), S, [{ type: 'point-ok', name: 'Rule 1' }])
+  const { ui, held } = sent(some, 'send')
+  const undo = { action: 'undo', id: 'i1' } as const
+  const out = send(ui, held, { type: 'press', press: undo, by: 'click' }, T0 + 100).ui
+  const queued = deliveredAs(held, 'queued')
+  for (const s of [held, queued, withMessageArrived(queued, 'd1')])
+    expect(read(out, s, T0 + 200).ui.pointsPage).toBe(null)
+})
+
 test('a late All good leaves a question open that the person has replied to since, whatever they press next', () => {
   const lost = withMessageNotConfirmed(deliveredAs(sent(opened(), 'allGood').held, 'queued'), 'd1')
   const typed = applied(lost, { action: 'type', id: 'i1', text: 'Wait, do not start yet' }, T0 + 2000)

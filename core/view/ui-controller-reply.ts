@@ -104,9 +104,9 @@ export function closeField(ui: UiState, view: SessionView, id: string, isDiscard
 }
 
 /** What row `id`'s reply carried while it is held, which its Cancel puts back. */
-function heldReplyOf(view: SessionView, id: string): Pick<LastAction, 'reply' | 'points'> {
+function heldReplyOf(view: SessionView, id: string): Pick<LastAction, 'reply' | 'points'> & { heldAt?: number } {
   const last = view.lastActions[id]
-  if (last?.points && isHeldSend(last)) return { points: last.points }
+  if (last?.points && isHeldSend(last)) return { points: last.points, heldAt: last.at }
 
   return last?.reply !== undefined && isHeldHandoff(last) ? { reply: last.reply } : {}
 }
