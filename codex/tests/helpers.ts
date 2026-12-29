@@ -5,7 +5,8 @@ import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { zstdCompressSync } from 'node:zlib'
 
-import type { HookDeps, HookInput } from '../src/hook'
+import type { HookDeps } from '../src/hook-deps'
+import type { HookInput } from '../src/hook-input'
 import type { Run } from '../../core/domain/gh'
 import { PARTS_STATUS_SYSTEM } from '../../core/domain/status-prompt'
 import type { Ask } from '../../core/runtime/session-host'
@@ -24,7 +25,7 @@ export function tempDir(): string {
 }
 
 export function ranHere([command = '', ...args]: string[]) {
-  const r = spawnSync(command, args, { encoding: 'utf8' })
+  const r = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })
 
   return { code: r.status ?? -1, stdout: r.stdout, stderr: r.stderr }
 }

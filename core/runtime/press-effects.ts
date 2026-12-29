@@ -1,7 +1,6 @@
 import type { LastAction, Ledger, LocalResult, Turns } from '../../types'
 import { isAwaitingReply } from '../domain/last-actions'
 import { pruneClosed } from '../domain/ledger-close'
-import { withFailure, withUnconfirmed } from '../view/press-reducer'
 import type { Effect } from '../view/press-reducer'
 import { isHeldSend, withLasts } from '../view/pressed'
 import type { Pressed } from './session-presses'
@@ -51,7 +50,7 @@ export function isRunByLook(
     ([id, last]) => isHeldSend(last) && last.delivery !== s.lastActions[id]?.delivery,
   )
   if (holdsMessage) return false
-  if (effects.length > 0) return effects.every(e => e.kind === 'open' || e.kind === 'copy')
+  if (effects.length > 0) return effects.every(e => e.kind === 'open' || e.kind === 'copy' || e.kind === 'copy-file')
 
   return changesNothing({ effects, ledger, lasts, drop }, s)
 }
@@ -146,8 +145,8 @@ export type EffectHost = {
   ): Promise<{ state: 'accepted' } | { state: 'rejected'; reason: string } | { state: 'unconfirmed'; reason: string }>
   deliveryId(): string
   saveLasts(change: (a: Record<string, LastAction>) => Record<string, LastAction>): Promise<Record<string, LastAction>>
-  /** Opens row `id` again after the message of its press at `at` was refused, as `reopenedOnRefusal` says. */
-  reopenRefused(id: string, at: number): Promise<void>
+  /** Marks message `deliveryId` not sent for `reason`, as `withMessageNotSent` says, and returns the rows' last actions. */
+  refused(deliveryId: string, reason: string): Promise<Record<string, LastAction>>
 }
 
 /**
@@ -184,7 +183,6 @@ export async function runSends(
   host: EffectHost,
   effects: Effect[],
   rowId: string,
-  rows: string[],
   at: number,
 ): Promise<
   { state: 'rejected'; reason: string; isRowFailed: boolean } | { state: 'unconfirmed'; reason: string } | null
@@ -195,13 +193,11 @@ export async function runSends(
     const outcome = await host.send(e, deliveryId)
     if (outcome.state === 'accepted') continue
     if (outcome.state === 'unconfirmed') {
-      await host.saveLasts(a => withUnconfirmed(a, e.text, at, deliveryId))
       return outcome
     }
     const reason = outcome.reason
-    const last = (await host.saveLasts(a => withFailure(a, rows, at, reason, deliveryId)))[rowId]
+    const last = (await host.refused(deliveryId, reason))[rowId]
     const isRowFailed = last?.at === at && last.delivery?.state === 'failed' && last.delivery.id === deliveryId
-    if (isRowFailed) await host.reopenRefused(rowId, at)
 
     return { state: 'rejected', reason, isRowFailed }
   }

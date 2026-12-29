@@ -100,7 +100,10 @@ Notes per event:
   app got none, because code mode returns after about 1 second [live]
   (docs/plans/codex-plugin/step-0-and-results.md:106-111). The exit code is in the transcript
   instead (see "Transcripts").
-- **The repo's matcher** is `Bash|apply_patch|mcp__.*` on PreToolUse
+- **Which calls got PostToolUse** [live 2026-12-28, 0.180.0, CLI]. A command that
+  exited 0 or 3 did. A call a hook denied, a call to an unknown tool and a
+  command still running at its `yield_time_ms` did not.
+- **The repo's matcher** is `Bash|apply_patch|mcp__.*|request_user_input_async` on PreToolUse
   (the `PreToolUse` block of codex/plugin/hooks/hooks.json).
 
 ## Input
@@ -143,6 +146,10 @@ Notes per event:
 - **PostToolUse.** `decision: "block"` "replaces the tool result with that
   feedback". `updatedMCPToolOutput` is parsed but unsupported.
   (L/hooks#posttooluse)
+  `additionalContext` is saved in the rollout as a `response_item` message with
+  the role `developer`, just before the call's output, and the next model
+  request holds it [live 2026-12-28, 0.180.0]. The field is in 0.153.0,
+  0.160.0, 0.169.0 and 0.180.0 [source].
 - **UserPromptSubmit** can block with `decision: "block"` or exit 2.
   Checked live on Codex CLI 0.164.0 on 2026-12-19, with the inbox's plugin:
   a block with a `reason` shows "Blocked by hook" and the reason, and no

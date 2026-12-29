@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 import { handleHook } from '../src/hook'
-import type { HookInput } from '../src/hook'
+import type { HookInput } from '../src/hook-input'
 import { readState, statePath, updateState } from '../src/state'
 import { input, ROLLOUT_FIXTURE, tempDir, turnRow } from './helpers'
 import { CATCH_UP_REPLY, execDeps, runUpdates } from './hook-fixtures'

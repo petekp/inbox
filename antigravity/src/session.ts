@@ -22,7 +22,7 @@ import {
   turnStarted,
   withTypedTime,
 } from '../../core/runtime/session-turns'
-import type { SentBy } from '../../core/runtime/session-turns'
+import type { SentBy } from '../../core/runtime/message-moves'
 import type { Stop } from '../../types'
 import { LEFT_REASON } from './deliver'
 import type { TurnEvent } from './hook-events'
@@ -271,7 +271,7 @@ export function applyTurnEvent(
       const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0
       const typed = typedSinceTurn(s, e.text, now)
       const next = {
-        ...(r.sentBy === null ? withTypedTime(messageTyped(r.state, now, e.text), typed) : r.state),
+        ...(r.sentBy === null ? withTypedTime(messageTyped(r.state, now, e.text, delegate), typed) : r.state),
         turnStartStep,
         isCommandTurn: false,
       }

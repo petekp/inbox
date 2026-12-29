@@ -9,10 +9,15 @@ export type Effect =
   | { kind: 'send'; text: string; by: Press | null }
   | { kind: 'open'; target: string; name: string }
   | { kind: 'copy'; text: string; name: string; isCommand: boolean }
+  /** Copies the text of the file at `path`, on the session's machine, read as the press runs. */
+  | { kind: 'copy-file'; path: string; name: string }
   | { kind: 'refresh-prs'; name: string }
   | { kind: 'rerun'; repo: string; run: string; name: string }
   /** Scrolls the conversation to a transcript row, `requestId`. */
   | { kind: 'scroll'; requestId: string; name: string }
+
+/** What a host opens, copies or scrolls to itself. */
+export type HostEffect = Extract<Effect, { kind: 'open' | 'copy' | 'copy-file' | 'scroll' }>
 
 /**
  * `last` null leaves the row's last action as it was.
@@ -159,7 +164,7 @@ export function withArrival(
   deliveryId?: string | null,
 ): Record<string, LastAction> {
   const isWaiting = (d: Delivery | undefined): d is Extract<Delivery, { state: 'queued' | 'unconfirmed' }> =>
-    (d?.state === 'queued' || d?.state === 'unconfirmed') && d.message === message
+    (d?.state === 'queued' || d?.state === 'unconfirmed') && (deliveryId ? d.id === deliveryId : d.message === message)
   let at = pressedAt
   if (!deliveryId && at === undefined) {
     for (const action of Object.values(lastActions)) {
@@ -170,7 +175,7 @@ export function withArrival(
   let next = lastActions
   for (const [id, action] of Object.entries(lastActions)) {
     const isArriving = ({ at: sentAt, delivery }: SentAt) =>
-      isWaiting(delivery) && (deliveryId ? delivery.id === deliveryId : delivery.id === undefined && sentAt === at)
+      isWaiting(delivery) && (!!deliveryId || (delivery.id === undefined && sentAt === at))
     const arrived = withDeliveries(action, send => (isArriving(send) ? { state: 'arrived' } : send.delivery))
     const prior = action.priorReply
     const earlier = deliveryId && prior?.id === deliveryId && !prior.arrived ? prior : null
@@ -179,23 +184,6 @@ export function withArrival(
     next[id] = { ...arrived, ...(earlier ? { priorReply: { id: earlier.id, arrived: true } } : {}) }
   }
   return next
-}
-
-/** Marks each message still in the agent's queue unconfirmed, or only those `isLost` picks, once it may never run. */
-export function withQueuedUnconfirmed(
-  lastActions: Record<string, LastAction>,
-  isLost: (a: LastAction) => boolean = () => true,
-): Record<string, LastAction> {
-  return Object.fromEntries(
-    Object.entries(lastActions).map(([id, a]) => [
-      id,
-      withDeliveries(a, send =>
-        send.delivery.state === 'queued' && isLost({ ...a, ...send })
-          ? { ...send.delivery, state: 'unconfirmed' }
-          : send.delivery,
-      ),
-    ]),
-  )
 }
 
 export function withUnconfirmed(

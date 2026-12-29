@@ -318,6 +318,16 @@ function timedOutText(forge) {
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
 
+// ../core/domain/clipboard-steps.ts
+var CLIPBOARD = /(?:pbcopy|wl-copy|xclip +-sel(?:ection)? +clip(?:board)?)/.source;
+var WORD = /('[^']+'|"[^"$\x60\\!]+"|(?:[^\s'"$\x60\\|&;<>()*?[\]{}!#]|\\[^\n])+)/.source;
+var FILE_FORMS = [new RegExp(`^${CLIPBOARD} *< *${WORD}$`), new RegExp(`^cat +${WORD} *\\| *${CLIPBOARD}$`)];
+var TEXT_FORMS = [
+  new RegExp(`^${CLIPBOARD} *<<< *${WORD}$`),
+  new RegExp(`^printf +(?:%s|'%s'|"%s") +${WORD} *\\| *${CLIPBOARD}$`)
+];
+var ECHO_FORM = new RegExp(`^(?:echo(?: +-n)?|printf) +${WORD} *\\| *${CLIPBOARD}$`);
+
 // ../core/domain/point-answers.ts
 var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === void 0 || typeof a.on.preview === "string");

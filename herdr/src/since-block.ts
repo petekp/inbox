@@ -10,16 +10,18 @@ export type SinceChoice = Pick<NoteChoice, 'id' | 'text' | 'why'> & {
 }
 
 /**
- * The note about the person's absence, on a card: its title, which opens and shuts it, what changed, one change on
- * each line, and what the agent decided alone. `changes` and `decided` are empty while it is shut.
+ * The note about the person's absence, on a card: its title, which opens and shuts it, what changed for them, one
+ * sentence to a line, and what the agent decided alone. The lists are empty and `later` is null while it is shut.
+ * `toggle` is null while the title says it all.
  */
 export type SinceBlock = {
   kind: 'since'
   id: string
   title: string
   isOpen: boolean
-  toggle: Button
-  changes: { id: string; mark: Mark; name: string; word: string | null }[]
+  toggle: Button | null
+  sentences: { id: string; mark: Mark; text: string }[]
+  later: string | null
   decidedTitle: string | null
   decided: SinceChoice[]
 }

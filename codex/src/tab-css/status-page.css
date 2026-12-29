@@ -193,8 +193,8 @@ html[data-goal-measure] .status-page .status-head.goal {
   border-radius: var(--fill-radius);
   text-align: left;
 }
-.status-page .since-title:active {
-  background: var(--row-pressed);
+.status-page button.since-title:active {
+  background: var(--held-fill);
 }
 .status-page .since-title:focus-visible {
   outline-offset: -2px;
@@ -216,15 +216,17 @@ html[data-goal-measure] .status-page .status-head.goal {
   display: flow-root;
   padding: 0 var(--box-pad-x) var(--control-gap);
 }
-.status-page .since-change {
+.status-page .since-sentence {
   display: grid;
   grid-template-columns: calc(var(--text-x) - var(--mark-x)) minmax(0, 1fr);
 }
-.status-page .since-change + .since-change,
+.status-page .since-sentence + .since-sentence,
+.status-page .since-later,
 .status-page .since-decided > * + * {
   margin-top: var(--unit);
 }
-.status-page .since-change + .since-decided {
+.status-page .since-sentence + .since-decided,
+.status-page .since-later + .since-decided {
   margin-top: var(--control-gap);
 }
 .status-page .since-choice {
@@ -234,7 +236,7 @@ html[data-goal-measure] .status-page .status-head.goal {
   margin-top: var(--control-gap);
 }
 .status-page .since-decided > .since-choice + .since-choice {
-  margin-top: var(--child-gap);
+  margin-top: var(--item-gap);
 }
 /* The steps start `section` under the text above them, counting the first step's padding, and `item` under the note's
    box. The space grows from none as the steps enter and closes as they all leave, so the rows below never jump by it. */
@@ -254,20 +256,26 @@ html[data-goal-measure] .status-page .status-head.goal {
 .status-page .list.steps.leaving {
   margin-top: 0;
 }
-/* Who has the step, at the end of its name's line. An owner that goes fades over the space the name takes back. */
-.status-page .row.step {
+/* Whom the step waits on, at the end of its name's line, or under the name where the name's basis, `leastNameRoom` in
+   core/view/steps-owner.ts, does not fit beside it. An owner that goes fades over the space the name takes back. */
+.status-page .step-head {
   position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--item-gap);
+}
+.status-page .step-head > .clamp {
+  flex: 1 1 0;
+  min-width: 0;
 }
 .status-page .step-owner {
-  align-self: start;
-  margin-left: var(--item-gap);
-  white-space: nowrap;
+  max-width: 100%;
   transition: opacity var(--leave-fade);
 }
 .status-page .step-owner.gone {
   position: absolute;
-  top: var(--status-row-pad);
-  right: var(--edge);
+  top: 0;
+  right: 0;
   opacity: 0;
 }
 /* A connector fades with the rows it ties together. One drawn beside rows that rest fades in for `--enter-fade` as it is

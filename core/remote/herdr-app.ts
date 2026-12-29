@@ -383,7 +383,11 @@ export const startedFile = (started: StartedHerdrFile, after: (outcome: PressOut
 }
 
 /** A host that applies Herdr files: a press host, with the store that keeps its viewer leases. */
-export type HerdrFileHost<S extends Session> = PressHost<S> & { viewers: ViewerStore }
+export type HerdrFileHost<S extends Session> = PressHost<S> & {
+  viewers: ViewerStore
+  /** Starts `core/runtime/away-calls.ts:tellAway`, as a viewer shows the Status. */
+  tellAway?(): void
+}
 
 /** Applies a file the Herdr look wrote, as `applyHerdrFile` does, with its `retries`. */
 export async function startHerdrFile<S extends Session>(

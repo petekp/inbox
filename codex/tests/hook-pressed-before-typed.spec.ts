@@ -35,7 +35,7 @@ async function asked() {
 
 const STOP = { prompt: 'stop, do not deploy', turn_id: 't1' }
 
-test('an answer still waiting for Cancel goes beside the message typed after it, and reads as arrived once that turn runs', async () => {
+test('an answer still waiting for Cancel goes beside the message typed after it', async () => {
   const { hook, type, delivery } = await asked()
   await type('Yes')
 
@@ -44,8 +44,6 @@ test('an answer still waiting for Cancel goes beside the message typed after it,
 
   assert.match(await hook('UserPromptSubmit', STOP), /Deploy to production\?.*Yes.*The prompt is newer/)
   assert.equal(await delivery(), 'queued')
-  await hook('PreToolUse', { turn_id: 't1', tool_name: 'Bash', tool_input: { command: 'ls' } })
-  assert.equal(await delivery(), 'arrived')
 })
 
 test('an answer beside a prompt whose turn never showed that it ran reads not confirmed at the next prompt', async () => {

@@ -1,5 +1,6 @@
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { HerdrProvider } from './herdr-provider'
+import type { PutAwayRows } from './put-away'
 import type { ScopeContext } from './scope-context'
 import type { HomeKey } from './session-homes'
 
@@ -7,6 +8,7 @@ import type { HomeKey } from './session-homes'
 export type ListHost = {
   readonly provider: HerdrProvider
   readonly presses: { nextId: number }
+  readonly putAway: PutAwayRows
   /** Reads every session once a press went out, and settles every list's sent replies. */
   readAfterPress(cx: ScopeContext): Promise<void>
   /** Saves what the person typed for session `key`, before a press of it goes out. */

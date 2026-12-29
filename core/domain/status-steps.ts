@@ -1,5 +1,6 @@
 import type { Decision, Milestone, SessionStatus, StepLine, Subject, SubjectStatus } from '../../types'
 import { standingChoices } from './choices'
+import { isInUse } from './away-sentences'
 import type { Op } from './status'
 import {
   clipWords,
@@ -7,6 +8,7 @@ import {
   isOpen,
   NAME_KEPT,
   NL,
+  PAST_STEPS_KEPT,
   STEP_NEXT_KEPT,
   TEXT_KEPT,
   WHO_KEPT,
@@ -138,8 +140,25 @@ export function clearMilestoneNeed(o: SessionStatus, s: Subject): void {
   if (m && !isNeedOnWork(o, m)) delete m.stillNeeds
 }
 
-/** `o` with what each of its done milestones still needs saved on the work that finished it, before a change of goal takes the milestones away. */
-export function withNeedsOnWork(o: SessionStatus): SessionStatus {
+/**
+ * `o` with its done milestones added to its past steps, each as of when it finished. One the person does not have yet is
+ * left out: nothing updates a past step, so it would say so for good. The work that finished it says when that changes.
+ */
+function withPastSteps(o: SessionStatus): SessionStatus {
+  const done = o.milestones
+    .filter(m => isInUse(m) && !isNeedOnWork(o, m))
+    .map(m => ({ ...m, changedAt: Math.min(m.changedAt, m.closedAt ?? m.changedAt) }))
+  if (done.length === 0) return o
+  const ids = new Set(done.map(m => m.id))
+
+  return { ...o, pastSteps: [...(o.pastSteps ?? []).filter(m => !ids.has(m.id)), ...done].slice(-PAST_STEPS_KEPT) }
+}
+
+/** `o` with its done milestones and what each still needs kept, before a change of goal takes the milestones away. */
+export const withFinishedKept = (o: SessionStatus): SessionStatus => withPastSteps(withNeedsOnWork(o))
+
+/** `o` with what each of its done milestones still needs saved on the work that finished it. */
+function withNeedsOnWork(o: SessionStatus): SessionStatus {
   const needOf = new Map(
     o.milestones.flatMap(m => {
       const work = doneUnder(o, m).at(-1)

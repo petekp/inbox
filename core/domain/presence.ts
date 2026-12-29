@@ -1,4 +1,5 @@
-import type { Absence, ActiveTurn, LastHere, Session, TurnEnd, TypedTime } from '../../types'
+import type { Absence, ActiveTurn, AwayNote, LastHere, Presence, Session, TurnEnd, TypedTime } from '../../types'
+import type { DelegateRead } from '../remote/hc-terminals'
 import { isAgentMessage } from './conversation'
 
 /** How long the person sends no message and presses nothing before they count as away. */
@@ -9,8 +10,6 @@ export const AWAY_MS = 4 * 60 * 60_000
  * correction moves the start `ps` gives, and a wrong answer would say that a running agent stopped.
  */
 export const RUNNER_START_SLACK_MS = 60_000
-
-type Presence = Session['presence']
 
 /** The turn that ran when `p` was saved, or null when none did or its host saved nothing about it. */
 export function openTurn(p: Presence): ActiveTurn | null {
@@ -75,40 +74,55 @@ export function typedSinceTurn(s: Session, text: string, at: number): TypedTime 
 }
 
 /** Whether the person made a press at `pressedAt` before the message they sent at `typed`. */
-export const isPressedBefore = (typed: TypedTime, pressedAt: number): boolean =>
-  typed.since <= pressedAt && pressedAt < typed.at
-
-/** Where the goal's steps stand at `at`. */
-export function stepsAt(overview: Session['ledger']['overview'], at: number): LastHere {
-  const goal = overview?.goal ?? null
-  if (overview === null || goal === null) return { at, goalSetAt: null, steps: null }
-  if (goal.isAwaitingMilestones) return { at, goalSetAt: goal.setAt, steps: null }
-  const steps = overview.milestones.map(
-    m => [m.id, m.status === 'done' || m.status === 'dropped' ? m.status : 'open'] as const,
-  )
-
-  return { at, goalSetAt: goal.setAt, steps: Object.fromEntries(steps) }
-}
+export const isPressedBefore = ({ at, since }: TypedTime, pressedAt: number): boolean =>
+  since <= pressedAt && pressedAt < at
 
 type Seen = Pick<Session, 'presence' | 'lastActions'>
 
 /** The action of a PR's Dismiss, which a fetch also saves when it finds the PR merged or closed. */
 const PR_DISMISS = 'pr-dismiss'
 
-/** The person's last message or press. A later one that an earlier build saved has a time and no steps. */
+/** The person's last message or press. */
 export function lastHereOf({ presence, lastActions }: Seen): LastHere | null {
   const saved = presence.lastHere ?? null
   const presses = Object.values(lastActions).filter(a => a.action !== PR_DISMISS)
   const at = Math.max(presence.lastTypedMessageAt ?? -Infinity, ...presses.map(a => a.at))
   if (saved && saved.at >= at) return saved
 
-  return at === -Infinity ? null : { at, goalSetAt: null, steps: null }
+  return at === -Infinity ? null : { at }
+}
+
+/** Where the person last left the session: their last message or press, else the launch of a delegate session they never came to. */
+export function leftAtOf(s: Seen): LastHere | null {
+  const launchedAt = s.presence.launchedAt ?? null
+
+  return lastHereOf(s) ?? (launchedAt === null ? null : { at: launchedAt })
+}
+
+/**
+ * Whether the prompt that has just arrived in `s` launched it as a delegate session: the first one, before any turn
+ * ended and before the person did anything there. When the lookup could not say whether the session is a delegate, the
+ * prompt counts as the person's, so their own session never loses its first message.
+ */
+export function isLaunchPrompt(s: Seen, delegate: DelegateRead): boolean {
+  const isDelegate = delegate !== null && delegate !== 'unread'
+  const isFirstPrompt = s.presence.lastReplyAt === null && (s.presence.launchedAt ?? null) === null
+
+  return isDelegate && isFirstPrompt && lastHereOf(s) === null
+}
+
+/** What is kept to tell the person what changed since `here`, when they were last here. */
+export function noteSince({ presence }: Pick<Session, 'presence'>, here: LastHere): AwayNote | undefined {
+  const note = presence.awayNote ?? undefined
+
+  return note?.since === here.at ? note : undefined
 }
 
 /** The absence the Status tells the person about: the one still going on, else the last one they came back from. */
 export function absenceOf(s: Seen, now: number): Absence | null {
-  const here = lastHereOf(s)
-  const isAway = here !== null && now - here.at >= AWAY_MS
+  const here = leftAtOf(s)
+  if (here === null || now - here.at < AWAY_MS) return s.presence.back ?? null
+  const note = noteSince(s, here)
 
-  return isAway ? { ...here, read: null } : (s.presence.back ?? null)
+  return { ...here, read: null, ...(note ? { note } : {}) }
 }

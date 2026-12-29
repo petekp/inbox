@@ -260,7 +260,7 @@ const gitIn =
 
 test('the folder takes the GitLab remote glab would pick, with a nested group path', async () => {
   const listed = 'origin\tgit@gitlab.com:group/sub/project.git (fetch)\nother\thttps://example.com/x/y.git (fetch)\n'
-  expect(await gitPlaceIn(gitIn(listed), '/p')).toEqual({ branch: 'main', repo: 'gitlab.com/group/sub/project' })
+  expect(await gitPlaceIn(gitIn(listed), '/p')).toMatchObject({ branch: 'main', repo: 'gitlab.com/group/sub/project' })
 })
 
 test('a GitHub remote comes before a GitLab one, and another host counts only when glab or ssh puts it on a known one', async () => {

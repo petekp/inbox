@@ -2,7 +2,7 @@ import type { Color, Element } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
 import type { RowPart } from '../../core/view/row-parts'
 import type { BodyLine } from './blocks'
-import { BUTTON_LABEL_X, bodyTextColor } from './paint-theme'
+import { BUTTON_LABEL_X, bodyTextColor, selectedFillOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { partedTextEl, resultEl, styledTextEl, wordEls } from './paint-text'
 import { partX } from './row-columns'
@@ -22,7 +22,7 @@ type DrawnLine = Omit<BodyLine, 'part'> & {
  */
 export const bodyLineEl = (l: DrawnLine, above: number, p: Paint, x: RowColumns, isSelected: boolean): Element => {
   const { t } = p
-  const textColor = l.color ?? bodyTextColor(t, l, isSelected ? t.selected : t.background)
+  const textColor = l.color ?? bodyTextColor(t, l, isSelected ? selectedFillOf(t) : t.background)
   const textX = partX(l.part, x) + (l.isOptionNote ? BUTTON_LABEL_X : 0)
   const isResult = l.part === 'result' || l.part === 'titleStatus'
   const line = l.isOneLine

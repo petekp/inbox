@@ -158,6 +158,22 @@ test('on the first-read Undo clock a row that waited for its Cancel before the t
   expect(readWakeAt(ui, viewOf(waiting, ui, late), late)).toBe(T0 + SETTLED_MS)
 })
 
+test('an answer that waits for the person’s next message keeps its undo key, and an Undo that fails there says so on the row', () => {
+  const answered = closeItem(S.ledger, 'i1', { how: 'answered', outcome: 'Yes' }, T0)
+  const held = { state: 'held', message: 'Yes', until: T0 + SETTLED_MS, by: null, waitsForMessage: true } as const
+  const last = { kind: 'mark', action: 'answer', text: 'Yes', at: T0, delivery: held } as const
+  const waiting = { ...S, ledger: answered, lastActions: { i1: last } }
+  const late = T0 + SETTLED_MS * 3
+  for (const look of [LOOK, { ...LOOK, undoClock: 'first-read' as const }]) {
+    const { ui } = openOn(waiting, T0 + 10, 'needsYou', look)
+    const key = send(ui, waiting, { type: 'undo-key' }, late)
+    expect(key.commands[0]).toMatchObject({ kind: 'press', press: { action: 'undo', id: 'i1' } })
+    const failed = send(key.ui, waiting, { type: 'press-settled', pressId: 1, outcome: REFUSED }, late + 10)
+    expect(rowErrorOf(failed.ui, 'i1', late + 10)).toBe('Not sent.')
+    expect(noticeOf(failed.ui, late + 10)).toBe(null)
+  }
+})
+
 test('a restored look keeps drafts, folds and cursors, and drops presses, timers and held moves', () => {
   const { ui } = openOn(S)
   const drafted = send(ui, S, { type: 'edit-draft', id: 'i1', text: 'Maybe' }, T0 + 10)

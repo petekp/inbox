@@ -29,6 +29,7 @@ import { cleared, cutOffTurn } from '../../core/runtime/session-turns'
 async function tick(m: Mod) {
   const hasConversation = conversation.id !== ''
   if (!hasConversation) void loadMissingConversation(m).catch(() => undefined)
+  void m.tellAway()
   const now = await m.clock.now()
   const [away, { presence }] = await Promise.all([m.atoms.away.read(), m.atoms.session.read()])
   if (away.isAway) {

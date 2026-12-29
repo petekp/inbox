@@ -4,6 +4,7 @@ import { ghFinder, ghIn } from '../../core/domain/gh'
 import { isCompareInBackground } from '../../core/domain/press-messages'
 import { isPrPress } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
+import { copyFileText } from '../../core/domain/file-text'
 import { openTarget } from '../../core/domain/open-targets'
 import type { RowPress } from '../../core/domain/presses'
 import type { Precondition } from '../../core/domain/preconditions'
@@ -16,18 +17,19 @@ import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import type { PrShared } from '../../core/domain/pr-fetch'
 import { press, wakeAfterSettle as wakeSessionAfterSettle } from '../../core/runtime/host-press'
 import type { PressOutcome } from '../../core/runtime/host-press'
+import type { HeldWaits } from '../../core/runtime/held-waits'
 import { NO_CONVERSATION_SCROLL } from '../../core/runtime/session-host'
 import type { SessionHost } from '../../core/runtime/session-host'
 import { NO_HOLDS } from '../../core/view/timing'
 import { startedFile, startHerdrFile } from '../../core/remote/herdr-app'
 import { startLocalPress } from '../../core/remote/local-press'
 import type { LocalApply } from '../../node-host/local-presses'
-import type { StartedFile } from '../../core/remote/herdr-app'
+import type { HerdrFileHost, StartedFile } from '../../core/remote/herdr-app'
 import { isPressFile } from '../../core/remote/herdr-press-file'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import type { Holds } from '../../core/view/timing'
 import { copyToClipboard } from '../../node-host/clipboard'
-import { viewOf } from './core'
+import { hasMissedPrompt, isTurnHeard, viewOf } from './core'
 import type { TabView } from './core'
 import { answerMessage } from './dialog-reply'
 import { turnNow } from './lost-turn'
@@ -36,15 +38,17 @@ import type { HooksTrust } from '../../core/view/hooks-trust'
 import { sessionStore } from './state'
 import type { PressReply, ServerDeps } from './server'
 import { pageName } from './server-tools'
-import { SETTLE_WINDOW_MS } from './settle'
+import { POLL_MS, SETTLE_WINDOW_MS } from './settle'
 import { readState, updateState } from './state'
+import { awayWatch } from '../../node-host/away-watch'
 import { fileViewerStore } from '../../node-host/viewer-files'
 import { lockedCommandStore } from '../../node-host/session-state'
-import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import type { SessionState } from './state'
 import { withLostQueue, withRolloutArrivals } from './rollout-arrivals'
-import { hasUserMessageSince, newestTurnEvent, turnIn, withCurrentRollout } from './transcript'
-import { isAppSession } from './rollout-rows'
+import { newestTurnEvent, rolloutEnd, turnIn, withCurrentRollout } from './transcript'
+import { settleHandovers } from './handover'
+import { holdKept, isStopKept, keepIfWaiting, queueKept, waitsFor } from './kept'
+import { queueMessage } from './message-queue'
 import { reconcileUpdateStatus } from './update'
 import { rememberRecent } from '../../core/runtime/recent'
 import { delegatesSettled, onceEvery } from '../../core/domain/children'
@@ -74,61 +78,60 @@ export function makeSessionHost(
   let isGhMissing = false
   let prShared: PrShared = NO_PR_SHARED
 
-  async function queueMessage(s: SessionState, message: string, resolvedCli?: string): Promise<SendOutcome> {
+  async function sendMessage(s: SessionState, message: string, resolvedCli?: string): Promise<SendOutcome> {
     let cli: string
     try {
       cli = resolvedCli ?? s.cliPath ?? (await deps.fallbackCli())
     } catch (err) {
       return { state: 'rejected', reason: err instanceof Error ? err.message : String(err) }
     }
-    try {
-      const resume = (await deps.queueResumes?.(cli)) ? ['--resume'] : []
-      const r = await deps.exec([cli, 'queue', ...resume, '--thread', s.sessionId, '--message', message], {
-        cwd: s.root || '/',
-        timeoutMs: 15_000,
-      })
-      if (r.code !== 0) return { state: 'unconfirmed', reason: r.stderr.trim() || `codex queue exited ${r.code}` }
-      return { state: 'accepted', queuedId: /Queued message (\S+)/.exec(r.stdout)?.[1] ?? null }
-    } catch (err) {
-      return { state: 'unconfirmed', reason: err instanceof Error ? err.message : String(err) }
-    }
+
+    return queueMessage(deps.exec, cli, s, message, (await deps.queueResumes?.(cli)) ?? false)
   }
 
-  /**
-   * Puts the message into the running turn when the ChatGPT app runs the chat, and otherwise queues it. A steer that
-   * failed queues only when the rollout does not show the message, since a window can time out on a steer that still
-   * lands.
-   */
-  async function sendMessage(s: SessionState, message: string, resolvedCli?: string): Promise<SendOutcome> {
-    const canSteer = deps.steer && s.presence.isTurnRunning && (await isAppSession(s.transcriptPath))
-    if (canSteer) {
-      const since = now()
-      const r = await deps.steer!({ threadId: s.sessionId, text: message, cwd: s.root || '/' })
-      const isInTurn = r.kind === 'steered' || (await hasUserMessageSince(s.transcriptPath, message, since))
-      if (isInTurn) return { state: 'accepted', queuedId: null, isInTurn: true }
-    }
-
-    return queueMessage(s, message, resolvedCli)
+  const away =
+    deps.openCatchUp &&
+    awayWatch({ dir, now, storeOf: id => sessionStore(dir, id, now), start: deps.openCatchUp.startUpdate })
+  const checkAway = (id: string) => {
+    if (away) background.track(away.check(id))
   }
+  if (away) deps.followClock?.(() => background.track(away.checkAll()))
 
-  const hostFor = (id: string): Omit<SessionHost<SessionState>, 'ask'> & { viewers: ViewerStore } => {
+  const hostFor = (
+    id: string,
+  ): Omit<SessionHost<SessionState>, 'ask'> &
+    HeldWaits<SessionState> &
+    Pick<HerdrFileHost<SessionState>, 'viewers' | 'tellAway'> => {
     let preparedCli: string | undefined
+    const store = sessionStore(dir, id, now, deps.onWrite)
+    const commands = lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id)))
     return {
-      ...sessionStore(dir, id, now, deps.onWrite),
+      ...store,
       viewers: fileViewerStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
-      commands: lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
+      commands,
       prepare: async s => {
         preparedCli = s.cliPath ?? (await deps.fallbackCli())
       },
-      deliver: (s, message) => sendMessage(s, message, preparedCli),
+      waitsFor,
+      isStopped: s => s.stopped === true,
+      deliver: async (s, message, deliveryId) => {
+        const kept = await keepIfWaiting({ ...store, commands }, message, deliveryId)
+        if (!kept) return sendMessage(s, message, preparedCli)
+        watchKept(id)
+
+        return kept
+      },
       perform: async (s, e) =>
         e.kind === 'scroll'
           ? NO_CONVERSATION_SCROLL
           : e.kind === 'copy'
             ? copyToClipboard(e.text, deps.exec)
-            : open(s, e.target),
+            : e.kind === 'copy-file'
+              ? copyFileText(deps.exec, e.path, s.root, text => copyToClipboard(text, deps.exec))
+              : open(s, e.target),
       refreshPrsIfDue: async () => fetchPrsWhenDue(id, await readState(dir, id), true),
       checkDelegatesIfDue: async () => checkDelegatesWhenDue(id, await readState(dir, id), true),
+      tellAway: () => checkAway(id),
       refreshPrs: () => prFetches.fetchNow(id, () => fetchPrs(hostFor(id), true, true), true),
       fetchPrsInBackground: () => fetchPrsNow(id),
       gh: {
@@ -181,19 +184,74 @@ export function makeSessionHost(
         if (newest === 'unread' || newest === null) return isFailureChanged ? s : arrived
         rememberRecent(newestTurns, id, newest.id)
         const { isRunning, isLost } = turnNow(s, newest)
-        if (isRunning === s.presence.isTurnRunning) return withLostQueue(isFailureChanged ? s : arrived, now())
+        const isStopped = newest.kind === 'aborted' || isStopKept(s)
+        const isUnheard = isStopped && newest.kind === 'completed' && !isTurnHeard(s, newest.id)
+        const withStop = (x: SessionState): SessionState => {
+          const isMissNew = isUnheard && !hasMissedPrompt(x.heard)
+          const noted = isMissNew ? { ...x, heard: { ...x.heard, promptMissedAt: now() } } : x
 
-        return isRunning ? turnStarted(s, null) : cutOffTurn(s, now(), isLost)
+          return isStopped === (x.stopped ?? false) ? noted : { ...noted, stopped: isStopped || undefined }
+        }
+        if (isRunning === s.presence.isTurnRunning)
+          return withStop(withLostQueue(isFailureChanged ? s : arrived, now()))
+
+        return withStop(isRunning ? turnStarted(s, null) : cutOffTurn(s, now(), isLost))
       },
       now,
     )
     if (isFailureChanged) await deps.onWrite?.(synced)
+    if (synced.handovers?.length) settleInBackground(id)
+    if (!synced.stopped || !synced.kept?.length) return synced
+    const host = hostFor(id)
+    await holdKept({ ...host, now })
 
-    return synced
+    return host.read()
+  }
+
+  const settling = new Set<string>()
+
+  /** Settles the messages a hook handed to a turn, outside the view that found them, since it reads the chat's log. */
+  function settleInBackground(id: string) {
+    if (settling.has(id)) return
+    settling.add(id)
+    const host = hostFor(id)
+    background.track(
+      settleHandovers({
+        now,
+        read: host.read,
+        update: host.update,
+        commands: host.commands,
+        logEnd: s => rolloutEnd(s.transcriptPath),
+      }).finally(() => settling.delete(id)),
+    )
   }
 
   const wakeAfterSettle = async (id: string) => {
-    await wakeSessionAfterSettle(hostFor(id), await syncTurn(id))
+    const session = await syncTurn(id)
+    const host = hostFor(id)
+    await wakeSessionAfterSettle(host, session)
+    await queueKept({ ...host, now, queue: sendMessage })
+  }
+
+  const watched = new Set<string>()
+
+  /**
+   * Looks at the chat every `POLL_MS` while a message waits in Inbox. Codex runs no hook when the person stops a turn,
+   * and a chat in a terminal has no tab that asks for views.
+   */
+  function watchKept(id: string) {
+    if (watched.has(id)) return
+    watched.add(id)
+    const look = async () => {
+      await wakeAfterSettle(id).catch(() => undefined)
+      watched.delete(id)
+      const hasKept = await readState(dir, id).then(
+        s => (s.kept?.length ?? 0) > 0,
+        () => false,
+      )
+      if (hasKept) watchKept(id)
+    }
+    setTimeout(() => void look(), POLL_MS).unref()
   }
 
   function fetchPrsNow(id: string) {
@@ -261,7 +319,8 @@ export function makeSessionHost(
     const item = s.ledger.items.find(i => i.id === itemId)
     const canLink = item?.kind === 'question' && !item.dialog && item.turn === s.ledger.turn && s.presence.isTurnRunning
     if (!canLink) return
-    const { dialogs } = await turnIn(s.transcriptPath, undefined)
+    const turn = await turnIn(s.transcriptPath, undefined)
+    const dialogs = turn.dialogs.filter(d => d.isOpened || !item.isFromDialog)
     if (dialogs.length > 0) await updateState(dir, id, x => noteTurnDialogs(x, dialogs), now)
   }
 
@@ -330,6 +389,8 @@ export function makeSessionHost(
     fetchPrsNow,
     fetchPrsWhenDue,
     checkDelegatesWhenDue,
+    checkAway,
+    watchAway: (id: string) => away?.watch(id),
     served,
     onPress,
     onHerdrFile,

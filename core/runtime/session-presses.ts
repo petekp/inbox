@@ -18,21 +18,21 @@ import { applyPrPress, withFinishedPrsSettled } from '../view/pr-tab'
 import { isPrPress, lastPressOf, pressRowId } from '../view/pr-press'
 import { keptPrViews } from '../view/pr-views'
 import { sessionPrs } from '../domain/pr-fetch'
+import { withBranchPrRepo, withOwnPrsNewest } from '../domain/session-repos'
 import { withOrderStatuses } from '../view/pr-order'
 import type { Applied, PrPress } from '../view/pr-press'
 import { isMessageOnItsWay } from '../domain/last-actions'
 import { sendingIds } from '../domain/point-sends'
 import { actionId } from '../domain/press-labels'
+import { applyPress, sendsWithId, withRewrite } from '../view/press-reducer'
 import {
-  applyPress,
-  sendsWithId,
-  withAcceptedSend,
-  withArrival,
-  withDeliveries,
-  withQueuedUnconfirmed,
-  withRewrite,
-  withUnconfirmed,
-} from '../view/press-reducer'
+  withMessageArrived,
+  withMessageNotConfirmed,
+  withMessageNotSent,
+  withMessageQueued,
+  withMessageWaiting,
+  withQueueNotConfirmed,
+} from './message-moves'
 import type { PressTexts } from '../domain/press-messages'
 import type { RowPress } from '../domain/presses'
 import { toolAnswer } from './tools'
@@ -103,7 +103,10 @@ export function pressOn(
   }
   if (isRepeatWhileOut(s, p, at, drawn)) return { ledger: s.ledger, lasts: {}, drop: [], effects: [] }
   const ctx = { now: at, turnsStarted: s.presence.turnsStarted, localPressId }
-  if (isPrPress(p)) return applyPrPress(s.ledger, s.prViews, s.lastActions, p, ctx)
+  if (isPrPress(p)) {
+    const pressed = applyPrPress(s.ledger, s.prViews, s.lastActions, p, ctx)
+    return 'stale' in pressed ? pressed : { ...pressed, ledger: withOwnPrsNewest({ ...s, ledger: pressed.ledger }) }
+  }
   const r = applyPress(s.ledger, s.lastActions[p.id], p, {
     ...ctx,
     holdMs: drawn.settleWindowMs,
@@ -131,56 +134,44 @@ export type SendOutcome =
    */
   | { state: 'accepted'; queuedId: string | null; entered?: string; isInTurn?: boolean }
   | { state: 'rejected'; reason: string }
+  /**
+   * The person stopped the agent before it took the message, so an answer or a hand-off waits for the next message they
+   * type. Any other press reads Not sent for `reason`.
+   */
+  | { state: 'taken-back'; reason: string }
   | { state: 'unconfirmed'; reason: string }
 
 /**
  * Marks as uncertain the attempts in `sent` that a process that quit was making, since their sends ended without saying
  * whether their messages arrived. `isQuit` picks the attempts whose process quit, and without it every attempt counts.
- * An uncertain record keeps blocking false matches with later presses, and its press stops counting as on its way. A
- * row a host saved as queued for such an attempt reads unconfirmed. An attempt for a remote command stays, so
+ * Its press stops counting as on its way, and its message can still arrive. An attempt for a remote command stays, so
  * `recoverStrandedCommands` marks what it left as interrupted.
  */
-export function withAttemptsUncertain<S extends Pick<Session, 'sent' | 'lastActions'>>(
+export function withAttemptsUncertain<S extends Pick<Session, 'sent' | 'lastActions' | 'ledger' | 'told'>>(
   s: S,
   isQuit: (x: Session['sent'][number]) => boolean = () => true,
 ): S {
   return markInterrupted(s, x => !x.commandIds?.length && isQuit(x))
 }
 
-function markInterrupted<S extends Pick<Session, 'sent' | 'lastActions'>>(
+function markInterrupted<S extends Pick<Session, 'sent' | 'lastActions' | 'ledger' | 'told'>>(
   s: S,
   interrupted: (x: Session['sent'][number]) => boolean,
 ): S {
   const isCutOff = (x: Session['sent'][number]) => x.phase === 'attempting' && interrupted(x)
   if (!s.sent.some(isCutOff)) return s
-  const cutOffIds = new Set(s.sent.flatMap(x => (isCutOff(x) && x.deliveryId !== null ? [x.deliveryId] : [])))
-  const lastActions = Object.fromEntries(
-    Object.entries(s.lastActions).map(([id, last]) => [
-      id,
-      withDeliveries(last, ({ delivery }) => {
-        const isCutOffSend = delivery.state === 'queued' && delivery.id !== undefined && cutOffIds.has(delivery.id)
-        return isCutOffSend ? { ...delivery, state: 'unconfirmed' } : delivery
-      }),
-    ]),
-  )
-  return { ...s, lastActions, sent: s.sent.map(x => (isCutOff(x) ? { ...x, phase: 'uncertain' as const } : x)) }
+  const cutOffIds = s.sent.flatMap(x => (isCutOff(x) && x.deliveryId !== null ? [x.deliveryId] : []))
+  const sent = s.sent.map(x => (isCutOff(x) ? { ...x, phase: 'uncertain' as const } : x))
+
+  return cutOffIds.reduce(withMessageNotConfirmed, { ...s, sent })
 }
 
 /**
  * Marks unconfirmed what a host's process left when it quit, for a host whose agent keeps its queue in that process: the
  * attempts it was making, and each message the agent had queued and not yet taken.
  */
-export function withQueueLost<S extends Pick<Session, 'sent' | 'lastActions'>>(s: S): S {
-  const { lastActions, sent, ...rest } = withAttemptsUncertain(s)
-  const isLost = (x: Session['sent'][number]) => x.phase === 'accepted' && !x.commandIds?.length
-
-  return {
-    ...s,
-    ...rest,
-    lastActions: withQueuedUnconfirmed(lastActions),
-    sent: sent.map(x => (isLost(x) ? { ...x, phase: 'uncertain' as const } : x)),
-  }
-}
+export const withQueueLost = <S extends Pick<Session, 'sent' | 'lastActions' | 'ledger' | 'told'>>(s: S): S =>
+  withQueueNotConfirmed(withAttemptsUncertain(s))
 
 /** The process an attempt names as its sender, from the host's command log. Nothing for a host with none. */
 export const attemptRunner = (commands: CommandStore | undefined): { runner?: CommandRunner } =>
@@ -225,15 +216,15 @@ export async function recordDelivery<S extends Session>(
   host: Pick<SessionHost<S>, 'update' | 'commands'>,
   deliveryId: string,
   outcome: SendOutcome,
-  updateRows?: (session: S) => S,
 ): Promise<void> {
   let carried: CarriedCommands = { ids: [], arrived: false }
   await host.update(session => {
     const result = completedAttempt(session, deliveryId, outcome)
     carried = result.carried
-    return updateRows ? updateRows(result.session) : result.session
+    return result.session
   })
-  await saveDeliveryOutcome(host.commands, carried, deliveryId, outcome)
+  const refused = outcome.state === 'taken-back' ? { state: 'rejected', reason: outcome.reason } : outcome
+  await saveDeliveryOutcome(host.commands, carried, deliveryId, refused)
 }
 
 function completedAttempt<S extends Session>(
@@ -243,42 +234,49 @@ function completedAttempt<S extends Session>(
 ): { session: S; carried: CarriedCommands } {
   const index = state.sent.findIndex(s => s.deliveryId === deliveryId)
   const attempt = state.sent[index]
-  if (!attempt) return { session: state, carried: { ids: [], arrived: false } }
+  if (!attempt) {
+    const isRefused =
+      (outcome.state === 'rejected' || outcome.state === 'taken-back') &&
+      sendsWithId(state.lastActions, deliveryId).length > 0
+    const session = isRefused ? withMessageNotSent(state, deliveryId, outcome.reason) : state
+
+    return { session, carried: { ids: [], arrived: false } }
+  }
   const ids = attempt.commandIds ?? []
   if (outcome.state === 'rejected') {
-    const sent = state.sent.filter(s => s.deliveryId !== deliveryId)
-    return { session: { ...state, sent }, carried: { ids, arrived: false } }
+    const session = withMessageNotSent(state, deliveryId, outcome.reason)
+
+    return { session, carried: { ids, arrived: false } }
   }
-  const accepted = outcome.state === 'accepted'
-  const text = accepted ? (outcome.entered ?? attempt.text) : attempt.text
-  const earlierUnknown =
-    accepted &&
-    state.sent.some((s, i) => i < index && s.text === text && (s.phase === 'attempting' || s.phase === 'uncertain'))
-  const arrived = accepted && outcome.isInTurn === true && !earlierUnknown
-  let lastActions = state.lastActions
-  if (accepted) {
-    const queued = !arrived && !earlierUnknown
-    for (const { row, at } of sendsWithId(lastActions, deliveryId)) {
-      if (text !== attempt.text) lastActions = withRewrite(lastActions, [row], at, attempt.text, text, deliveryId)
-      if (queued) lastActions = withAcceptedSend(lastActions, [row], at, text, deliveryId)
-    }
-    if (arrived) lastActions = withArrival(lastActions, text, undefined, deliveryId)
-    if (earlierUnknown) lastActions = withUnconfirmed(lastActions, text, undefined, deliveryId)
+  if (outcome.state === 'taken-back') {
+    const session = withMessageWaiting(state, deliveryId, outcome.reason)
+    const isWaiting = (id: string) =>
+      Object.values(session.lastActions).some(a => a.commandId === id && a.delivery?.state === 'held')
+
+    return { session, carried: { ids: ids.filter(id => !isWaiting(id)), arrived: false } }
   }
-  const session = {
+  const withRecord = (change: Partial<Session['sent'][number]>): S => ({
     ...state,
-    lastActions,
-    sent: state.sent.map(s =>
-      s.deliveryId === deliveryId
-        ? {
-            ...s,
-            text,
-            phase: accepted ? ('accepted' as const) : ('uncertain' as const),
-            queuedId: accepted ? outcome.queuedId : null,
-          }
-        : s,
-    ),
+    sent: state.sent.map(s => (s.deliveryId === deliveryId ? { ...s, ...change } : s)),
+  })
+  if (outcome.state === 'unconfirmed') {
+    const session = withMessageNotConfirmed(withRecord({ phase: 'uncertain', queuedId: null }), deliveryId)
+
+    return { session, carried: { ids, arrived: false } }
   }
+  const text = outcome.entered ?? attempt.text
+  const accepted = withRecord({ text, phase: 'accepted', queuedId: outcome.queuedId })
+  const lastActions =
+    text === attempt.text
+      ? state.lastActions
+      : sendsWithId(state.lastActions, deliveryId).reduce(
+          (actions, { row, at }) => withRewrite(actions, [row], at, attempt.text, text, deliveryId),
+          state.lastActions,
+        )
+  const arrived = outcome.isInTurn === true
+  const renamed = { ...accepted, lastActions }
+  const session = arrived ? withMessageArrived(renamed, deliveryId) : withMessageQueued(renamed, deliveryId, text)
+
   return { session, carried: { ids, arrived } }
 }
 
@@ -288,7 +286,7 @@ function completedAttempt<S extends Session>(
  * the agent has, as its host knows them. `delegate` names a verified delegate, or is null when
  * the host cannot verify its parent. `earlier` are the earlier answers the
  * `record` answer lists, from `core/runtime/history-store.ts:recordMatches`. `below` are the open asks of the sessions
- * under this one, from `core/remote/asks-below.ts:asksBelow`. `files` are what the host
+ * under this one, from `core/remote/asks-below.ts:asksBelowReader`. `files` are what the host
  * found on this computer for a `record` call.
  */
 export function recorded<S extends Session>(
@@ -424,7 +422,7 @@ export function withFetchedPrs<S extends Session>(
   return {
     ...s,
     lastActions,
-    ledger: withOrderStatuses(ledger, views),
+    ledger: withBranchPrRepo(withOrderStatuses(ledger, views), s.place, branchRef),
     prViews: {
       views,
       branchRef,

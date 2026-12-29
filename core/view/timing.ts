@@ -48,11 +48,8 @@ function isQueuedAt(last: LastAction | undefined, now: number): boolean {
  * send reads as sending, so a send that the agent takes at once never reads Queued. None reads as delivered, so none
  * draws a ✓.
  */
-export function pendingDeliveryAt(
-  last: LastAction | undefined,
-  now: number,
-): 'held' | 'sending' | 'queued' | 'unconfirmed' | null {
-  if (last?.delivery?.state === 'held') return 'held'
+export function pendingDeliveryAt(last: LastAction | undefined, now: number): ClosedDelivery {
+  if (last?.delivery?.state === 'held') return last.delivery.waitsForMessage ? 'waiting' : 'held'
   if (last?.delivery?.state === 'unconfirmed') return 'unconfirmed'
   if (last?.delivery?.state !== 'queued') return null
   return isQueuedAt(last, now) ? 'queued' : 'sending'
@@ -164,7 +161,7 @@ export type Placing = Pick<
  * could not be confirmed is not on its way.
  */
 export function isSendOnItsWay(delivery: ClosedDelivery): boolean {
-  return delivery === 'held' || delivery === 'sending' || delivery === 'queued'
+  return delivery === 'held' || delivery === 'waiting' || delivery === 'sending' || delivery === 'queued'
 }
 
 /**
@@ -265,6 +262,11 @@ export function heldReplies(ui: Pick<UiState, 'typing' | 'pointsPage' | 'drafts'
 
 export function isUndoLeft(at: number, now: number, settleWindowMs: number): boolean {
   return now - at < settleWindowMs
+}
+
+/** Whether Cancel can still take back the message at `delivery`: for as long as it waits for the person's next message. */
+export function canCancelHeld(delivery: ClosedDelivery, at: number, now: number, settleWindowMs: number): boolean {
+  return delivery === 'waiting' || (delivery === 'held' && isUndoLeft(at, now, settleWindowMs))
 }
 
 /** Whether Undo can still take back a close made at `at`. */

@@ -2,13 +2,19 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { CLAUDE_CODE } from '../core/domain/model-text'
-import { recorded } from '../core/runtime/session-presses'
+import { recorded, withAttemptsUncertain } from '../core/runtime/session-presses'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import { notePrompt, startContext } from '../core/runtime/session-turns'
 import { ledgerBlocks } from '../core/domain/ledger-prompt'
 import { ledgerRead } from '../core/domain/closed-answers'
 import { forkedFrom } from '../core/runtime/session-status'
 import { emptySession } from '../core/view/session-files'
+import { allRows } from '../core/view/rows'
+import { rowKeyPlan } from '../core/view/action-plan'
+import { withQueueNotConfirmed } from '../core/runtime/message-moves'
+import { withUnconfirmed } from '../core/view/press-reducer'
+import { broughtBack } from '../hooks/mod/mod-sessions'
+import { sessionView } from '../core/view/session-view'
 import { historyStep } from '../core/runtime/history-store'
 import type { HistoryPlace } from '../core/runtime/history-store'
 import { historyFileName, questionHistory } from '../core/domain/question-history'
@@ -299,10 +305,87 @@ describe('an answer refused while a later reply is held', () => {
   })
 })
 
-test('a record of a closed question whose last reply was refused says that it did not arrive, not that it was answered', async () => {
+describe('an answer that may never have reached the agent', () => {
+  const LOST: SendOutcome = { state: 'unconfirmed', reason: 'timed out' }
+  const TEN_MINUTES_MS = 600_000
+
+  const rowLater = async ({ host, id }: Deploy) => {
+    const s = await host.read()
+    const row = allRows(sessionView(s, host.now() + TEN_MINUTES_MS, host.settleWindowMs, NO_HOLDS)).find(
+      r => r.id === id,
+    )
+    if (!row) throw new Error('the question left the list')
+
+    return row
+  }
+
+  test('keeps its question on the list, open to Try again, long after its message was not confirmed', async () => {
+    const deploy = await answeredDeploy()
+    deploy.outcomes.push(Promise.resolve(LOST))
+    await deploy.settle()
+
+    const row = await rowLater(deploy)
+    expect(row.state).toEqual({ is: 'open' })
+    expect(row.feedback).toMatchObject({ is: 'unconfirmed', retry: { action: 'answer', id: deploy.id, option: 'Yes' } })
+    expect(rowKeyPlan(row, true).keys).toContainEqual(expect.objectContaining({ slot: 'retry', label: 'Try again' }))
+  })
+
+  test('opens its question again when the process sending it quit', async () => {
+    const deploy = await answeredDeploy()
+    await deploy.settle()
+    const [sending] = deploy.whileSending
+    if (!sending) throw new Error('the answer was not sent')
+
+    expect(sending.ledger.items.map(i => i.id)).not.toContain(deploy.id)
+    expect(withAttemptsUncertain(sending).ledger.items.map(i => i.id)).toContain(deploy.id)
+  })
+
+  test('opens its question again when the agent loses its queue, and closes it when the message arrives after all', async () => {
+    const { host, id, settle, arrive } = await answeredDeploy()
+    await settle()
+    const openIds = async () => (await host.read()).ledger.items.map(i => i.id)
+
+    await host.update(s => withQueueNotConfirmed(s))
+    expect(await openIds()).toContain(id)
+    await arrive()
+    expect(await openIds()).not.toContain(id)
+    expect((await host.read()).ledger.closed.at(-1)).toMatchObject({ id, how: 'answered', outcome: 'Yes' })
+  })
+
+  test('opens its question again when its saved session loads, and leaves one that was not confirmed before closed', async () => {
+    const { host, id, settle } = await answeredDeploy()
+    await settle()
+    const saved = await host.read()
+    const old = withUnconfirmed(saved.lastActions, 'Re "Deploy the billing service?": Yes')
+    const openIds = (s: typeof saved) => broughtBack(emptySession(), s, false).ledger.items.map(i => i.id)
+
+    expect(openIds(saved)).toContain(id)
+    expect(openIds({ ...saved, lastActions: old })).not.toContain(id)
+  })
+
+  for (const outcome of [LOST, { state: 'rejected', reason: 'gone' } as const])
+    test(`opens its question again when it changed an answer the agent has, and was ${outcome.state}`, async () => {
+      const deploy = await answeredDeploy()
+      await deploy.settle()
+      await deploy.arrive()
+      deploy.outcomes.push(Promise.resolve(outcome))
+      await deploy.reply('No')
+      await deploy.settle()
+
+      expect((await rowLater(deploy)).state.is).not.toBe('settled')
+      expect(await namedAnswers(deploy)).toEqual([])
+    })
+})
+
+test('a record of a question the inbox model closed with an answer, whose later reply was refused, says that it did not arrive, not that it was answered', async () => {
   const deploy = await answeredDeploy()
   await deploy.settle()
   await deploy.arrive()
+  await deploy.host.update(s => {
+    const closed = s.ledger.closed.map(c => ({ ...c, how: 'update' as const }))
+
+    return { ...s, ledger: { ...s.ledger, closed } }
+  })
   deploy.outcomes.push(Promise.resolve({ state: 'rejected', reason: 'gone' }))
   await deploy.reply('No')
   await deploy.settle()

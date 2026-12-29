@@ -25,6 +25,7 @@ import type { LocalResult } from '../../types'
 import type { ResumeAllPress } from '../../core/view/scoped-resume'
 import { isResumeResultDue, type ResumeAllDraw } from './resume-all'
 import { notTakingPressesBanners } from './draw-press-reading'
+import type { PutAwayPress } from './put-away'
 
 export type ScopedActionTarget = {
   id: string
@@ -35,6 +36,8 @@ export type ScopedActionTarget = {
   focusTerminal?: string
   /** The opens a Local press runs on this computer, with `press` naming the press. */
   opens?: HereEffect[]
+  /** For Not now on the next session's row and its Undo, which send nothing. */
+  putAway?: PutAwayPress
   /** For an Undo or Cancel, when its row closed. */
   closedAt?: number
   /** The words of the held reply this Cancel takes back, with the hint of the field they go back in. */

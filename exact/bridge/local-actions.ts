@@ -2,7 +2,8 @@ import { pressRowId } from '../../core/view/pr-press'
 import { isRemoteRowDigest } from '../../core/remote/remote-commands'
 import { keepDownload } from './artifacts'
 import { openPreview, type Opener, type PreviewSource } from './previews'
-import { viewerType } from './preview-files'
+import { copyProblem, COPIED_FILE_LIMIT, FILE_REFUSALS } from '../../core/domain/file-text'
+import { readAgentFile, TooLargeError, UnreadFileError, utf8Text, viewerType } from './preview-files'
 import { isFilePath } from './row-view'
 import { currentView } from './view'
 import { selectedBinding } from './catalog'
@@ -100,21 +101,34 @@ export async function filePressOf(value: unknown): Promise<{ source: PreviewSour
   return { source: sourceOf(files, file.target), name: file.name }
 }
 
-async function fileEffect(
-  source: PreviewSource,
-  name: string,
-  opener: Opener,
-  hasPictureViewer: boolean,
-): Promise<Work['effects'][number]> {
+async function fileEffect(source: PreviewSource, name: string, opener: Opener): Promise<Work['effects'][number]> {
   const preview = await openPreview(source, opener)
   const { token, name: fileName, title, kind, hasUnreadNames } = preview
   const from = hasUnreadNames ? `${preview.from}. It names too many files to show them all.` : preview.from
   const shown = { name, title, from, isCommand: false }
   if (kind === 'other') return { ...shown, kind: 'open', value: keepDownload(preview) }
-  const isForViewer = kind === 'pdf' || (hasPictureViewer && viewerType(kind, fileName) !== null)
+  const isForViewer = viewerType(kind, fileName) !== null
   return isForViewer
     ? { ...shown, kind, title: fileName, value: `/preview/${token}/file` }
     : { ...shown, kind: 'preview', value: `/api/previews/${token}/frame` }
+}
+
+/** Why a file's text was not copied. Its message is the row's whole result, in the words every look uses. */
+export class CopyRefusedError extends Error {}
+
+/** The text of the file a Copy step names, as it is now on the agent's computer. */
+async function copiedFile({ binding, path, projectFolder }: PreviewSource, name: string): Promise<string> {
+  const failure = (why: string) => new CopyRefusedError(`Could not copy ${name}: ${why}`)
+  const { bytes } = await readAgentFile(binding, path, projectFolder, { maxBytes: COPIED_FILE_LIMIT }).catch(error => {
+    if (error instanceof TooLargeError) throw failure(FILE_REFUSALS['too-large'])
+    throw failure(FILE_REFUSALS[error instanceof UnreadFileError ? error.why : 'unread'])
+  })
+  const text = utf8Text(bytes)
+  if (text === null) throw failure('it is not a text file')
+  const problem = copyProblem(text)
+  if (problem !== null) throw failure(problem)
+
+  return text
 }
 
 /** The address of the tab a browser opens for a press, whose file `filePressOf` finds. */
@@ -122,23 +136,25 @@ const tabAddress = ({ session, key, row, version }: PressIdentity) =>
   `/preview/open?${new URLSearchParams({ session, key, row, version })}`
 
 /**
- * The iPhone app gets each file at once. A browser gets the address of a tab that opens it. An app from before the
- * picture viewer does not say `hasPictureViewer`, and gets a picture in its pane.
+ * The iPhone app gets each file at once. A browser gets the address of a tab that opens it.
  */
-export async function prepareLocal(value: unknown, opener: Opener, hasPictureViewer = false): Promise<Work> {
+export async function prepareLocal(value: unknown, opener: Opener): Promise<Work> {
   const request = requestOf(value)
   const action = await requestedAction(request)
   const effects: Work['effects'] = []
   for (const effect of action.effects) {
     if (effect.kind === 'copy') {
-      if (Buffer.byteLength(effect.text) > 1024 * 1024) throw new Error('This text is too large to copy here.')
+      if (Buffer.byteLength(effect.text) > COPIED_FILE_LIMIT) throw new Error('This text is too large to copy here.')
       effects.push({ ...NO_HEADER, kind: 'copy', value: effect.text, name: effect.name, isCommand: effect.isCommand })
+    } else if (effect.kind === 'copy-file') {
+      const text = await copiedFile(sourceOf(action.files, effect.path), effect.name)
+      effects.push({ ...NO_HEADER, kind: 'copy', value: text, name: effect.name, isCommand: false })
     } else if (effect.kind === 'open') {
       if (!/^https:/i.test(effect.target)) {
         const source = sourceOf(action.files, effect.target)
         effects.push(
           opener.isInApp
-            ? await fileEffect(source, effect.name, opener, hasPictureViewer)
+            ? await fileEffect(source, effect.name, opener)
             : { ...NO_HEADER, kind: 'tab', value: tabAddress(request), name: effect.name, isCommand: false },
         )
         continue

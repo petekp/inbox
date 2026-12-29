@@ -57,6 +57,7 @@ Change a rule in its owner. Do not change it in a reader.
 - [A question's points](looks/owners-question-points.md)
 - [Rows: folds, keys, marks, and where Cancel and Undo go](looks/owners-rows-folds-and-keys.md)
 - [Presses: their messages, status and reducer](looks/owners-presses.md)
+- [The states of a sent message](looks/owners-message-states.md)
 - [The Status page](looks/owners-status.md)
 - [Coming back to the Status](looks/owners-status-return.md)
 - [The Status goal and the work outside it](looks/owners-status-goal.md)
@@ -66,6 +67,7 @@ Change a rule in its owner. Do not change it in a reader.
 - [PRs](looks/owners-prs.md)
 - [GitLab merge requests](looks/owners-gitlab.md)
 - [The PR order and Rank again](looks/owners-pr-order.md)
+- [Which PRs a session links](looks/owners-pr-links.md)
 - [Rules still written in two places](looks/owners-written-twice.md)
 
 ## Differences on purpose
@@ -97,6 +99,7 @@ The parts below hold the main table, split by subject. The omp table is in the p
 - [How each host runs its hooks](looks/differences-hosts-hooks.md)
 - [How each host runs in Herdr](looks/differences-hosts-herdr.md)
 - [The agent and its turns](looks/differences-agent-and-turns.md)
+- [The agent's question dialogs](looks/differences-dialogs.md)
 
 ### omp
 

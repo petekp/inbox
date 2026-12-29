@@ -1,7 +1,7 @@
 import { markArrived } from '../../core/runtime/remote-command-state'
 import type { CommandStore } from '../../core/runtime/remote-command-state'
 import type { UpdateHost } from '../../core/runtime/session-host'
-import { withSentArrived } from '../../core/runtime/session-turns'
+import { withTextArrived } from '../../core/runtime/message-moves'
 import type { AgyState } from './state'
 import { unwrapUserInput } from './transcript'
 import type { TranscriptStep } from './transcript'
@@ -12,6 +12,9 @@ const HOOK_WAIT_MS = 10_000
 const TRANSCRIPT_TAIL_BYTES = 2 * 1024 * 1024
 
 type Sent = AgyState['sent'][number]
+
+/** Whether agy took `sent`, or may have. */
+const isSent = (sent: Sent) => sent.phase !== 'attempting'
 
 /** The step that holds `sent` as a message written since it went out. A step's time has no milliseconds. */
 function stepOf(sent: Sent, steps: readonly TranscriptStep[], now: number): TranscriptStep | undefined {
@@ -44,22 +47,22 @@ export async function settleTranscriptArrivals({
   log: (text: string) => void
 }): Promise<void> {
   const s = await store.read()
-  const waiting = s.sent.filter(x => x.phase === 'accepted' && x.deliveryId !== null)
+  const waiting = s.sent.filter(x => isSent(x) && x.deliveryId !== null)
   if (waiting.length === 0) return
   const steps = await readTranscriptSteps(s.transcriptPath, TRANSCRIPT_TAIL_BYTES, log)
   if (!steps) return
   for (const sent of waiting) {
     const step = stepOf(sent, steps, now())
     if (!step) continue
-    let isConfirmed = false
+    let settled: Sent[] = []
     await store.update(x => {
-      if (!x.sent.some(y => y.deliveryId === sent.deliveryId && y.phase === 'accepted')) return x
-      // An unconfirmed send with the same text may be the one that arrived, so neither is confirmed.
-      const first = x.sent.find(y => y.text.trim() === sent.text.trim())
-      isConfirmed = first?.deliveryId === sent.deliveryId
+      settled = []
+      if (!x.sent.some(y => y.deliveryId === sent.deliveryId && isSent(y))) return x
+      const { state } = withTextArrived(x, sent.text)
+      settled = x.sent.filter(y => !state.sent.includes(y))
 
-      return { ...withSentArrived(x, sent.text), turnStartStep: Math.max(x.turnStartStep ?? 0, step.index + 1) }
+      return { ...state, turnStartStep: Math.max(x.turnStartStep ?? 0, step.index + 1) }
     })
-    if (isConfirmed) await markArrived(commands, sent.deliveryId)
+    for (const { deliveryId } of settled) await markArrived(commands, deliveryId)
   }
 }

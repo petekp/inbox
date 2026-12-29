@@ -4,6 +4,7 @@ import type { CachedSession } from './cached-session'
 import type { ReadHooks } from './entry-reads'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
 import type { Place } from './place'
+import { PutAwayRows, type SharedValues } from './put-away'
 import { ReadRound } from './read-round'
 import { ReadGate } from './reads'
 import type { ScopeContext } from './scope-context'
@@ -31,6 +32,8 @@ type ScopeHooks = Partial<Pick<ListHost, 'onField' | 'onMoved' | 'onRefused'>> &
   hasPage?(homeKey: HomeKey): boolean
   /** The sessions every pane in the app draws. */
   store?: SessionStore
+  /** The app's values that every pane shares. */
+  app?: SharedValues
   /** The session pages the pane keeps. */
   pages?(): Iterable<SessionPage>
 }
@@ -39,6 +42,7 @@ type ScopeHooks = Partial<Pick<ListHost, 'onField' | 'onMoved' | 'onRefused'>> &
 export class ScopeController implements ListHost {
   readonly provider: HerdrProvider
   readonly presses = { nextId: 1 }
+  readonly putAway: PutAwayRows
   readonly all = new ScopedList(this)
   private readonly runs = new Map<SessionKey, ScopedList>()
   private pollStarted = false
@@ -51,6 +55,7 @@ export class ScopeController implements ListHost {
     private readonly hooks: ScopeHooks = {},
   ) {
     this.provider = new HerdrProvider(placeOn, hooks.hasPage, hooks.store)
+    this.putAway = new PutAwayRows(hooks.app ?? {})
     const pane = {
       provider: this.provider,
       lists: () => this.lists,

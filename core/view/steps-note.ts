@@ -1,14 +1,19 @@
-import type { Absence, Decision, Milestone, Session, SessionStatus, Subject } from '../../types'
+import type { Absence, AwayAnswer, AwaySentence, Decision, Session, SessionStatus } from '../../types'
+import {
+  AWAY_CALL_LIMIT_MS,
+  cameBackAt,
+  hasAwayCallFailed,
+  hasUncoveredChange,
+  isAwayCallRunning,
+  isReturnCallLeft,
+} from '../domain/away-note'
+import { currentSentences, sentenceStatus } from '../domain/away-sentences'
 import { choiceId, keptChoices } from '../domain/choices'
-import { idNumber } from '../domain/ledger-close'
-import { stepChanges } from '../domain/step-changes'
-import type { StepChanges } from '../domain/step-changes'
 import { choiceReply } from './choice-reply'
 import type { ChoiceReply } from './choice-reply'
 import { SUBJECT_MARKS } from './help'
 import type { StatusTone } from './help'
 import { momentText } from './moment-text'
-import { isNamedLikeStep, stepName } from './steps-holds'
 
 export const NOTE_ID = 'since-you-left'
 
@@ -27,21 +32,20 @@ export function readFoldOfReply(foldId: string): string | null {
   return at < 0 ? null : `${foldId.slice(0, at)} read`
 }
 
-/** The mark a step or a piece of work has on the page. */
-type NoteMark = { mark: string; tone: StatusTone }
+/** Said under sentences when work changed after they were written, or when a sentence of the same answer was dropped. */
+const LATER_TEXT = 'Not every change is covered here.'
 
-/** Between a change's name and its word. It never breaks, so the word stays on the line of the name's last word. */
-export const CHANGE_WORD_GAP = '\u00a0\u00a0'
-
-/** One change, on a line of its own. `word` follows the name, muted, and says what the mark does not. */
-export type NoteChange = NoteMark & { id: string; name: string; word: string | null }
+/** What the person can use now, what comes next for them or what went wrong. The mark is ✓ only once they have its work. */
+export type NoteSentence = { id: string; mark: string; tone: StatusTone; text: string }
 
 /** A choice the agent made alone. `why` is its reason, which follows the text muted. `id` is the row a reply names. */
 export type NoteChoice = { id: string; text: string; why: string | null; reply: ChoiceReply }
 
 /**
- * Every change, and every choice the agent made alone, while the person was away. It opens by itself until they have
- * read it, and then folds to its title. While they reply to a choice in it, it opens by itself too.
+ * At most three sentences on what changed while the person was away, and every choice the agent made alone. It opens by
+ * itself until they have read it, and then folds to its title. While they reply to a choice in it, it opens by itself
+ * too. Sentences that arrive under a look wait folded until the next one. While the title says it all, `isEmpty` holds
+ * and there is nothing to open.
  * `foldId` names one absence and one of those forms, so a press on one never folds or opens the next.
  * `decidedTitle` is the heading over the choices, or null when there are none or the note's own title says it.
  */
@@ -50,7 +54,10 @@ export type StepsNote = {
   title: string
   isOpenAtFirst: boolean
   foldId: string
-  changes: NoteChange[]
+  isEmpty: boolean
+  sentences: NoteSentence[]
+  /** Muted, under the sentences. */
+  later: string | null
   decidedTitle: string | null
   decided: NoteChoice[]
 }
@@ -59,13 +66,7 @@ const asSentence = (text: string): string => (/[.!?…]$/.test(text) ? text : `$
 
 /** Whether the note is open. A press on its title adds its `foldId` to the folds that differ from how they start. */
 export const isNoteOpen = (note: StepsNote, isUnfolded: (id: string) => boolean): boolean =>
-  note.isOpenAtFirst !== isUnfolded(note.foldId)
-
-/** When work or a step took the status it has. Finished work that is dropped later keeps the time it finished as `closedAt`. */
-const movedAt = (x: Milestone | Subject): number => (x.status === 'dropped' ? x.changedAt : (x.closedAt ?? x.changedAt))
-
-const newestFirst = <T extends Milestone | Subject>(all: readonly T[]): T[] =>
-  [...all].sort((x, y) => movedAt(y) - movedAt(x))
+  !note.isEmpty && note.isOpenAtFirst !== isUnfolded(note.foldId)
 
 const choicesOf = (decided: readonly Decision[], now: number, replies: NoteReplies): NoteChoice[] =>
   [...decided]
@@ -102,7 +103,9 @@ function choicesNote(open: readonly Decision[], now: number, replies: NoteReplie
     title: DECIDED_TEXT,
     isOpenAtFirst: true,
     foldId: `${NOTE_ID} choices ${Math.max(...open.map(d => d.at))}`,
-    changes: [],
+    isEmpty: false,
+    sentences: [],
+    later: null,
     decidedTitle: null,
     decided: choicesOf(open, now, replies),
   }
@@ -111,87 +114,100 @@ function choicesNote(open: readonly Decision[], now: number, replies: NoteReplie
 /**
  * The page's note, or null when it has nothing to say. A choice the agent made alone shows until the person has seen
  * it, however short their absence. The rest waits for an absence. A choice kept for their reply shows beside whatever
- * the note holds, and changes nothing else in it. `stepMarks` holds the mark each open step has on the page.
+ * the note holds, and changes nothing else in it.
  */
 export function stepsNote(
   o: SessionStatus,
   absence: Absence | null,
   now: number,
-  stepMarks: ReadonlyMap<string, NoteMark>,
   replies: NoteReplies,
 ): StepsNote | null {
   const { shown, unseen, replied } = noteChoices(o, replies)
   const isAbsenceUnread = absence !== null && absence.read === null
   const isChoiceFirst = !isAbsenceUnread && unseen.length > 0
-  if (absence === null || isChoiceFirst)
-    return choicesNote(
+  const absent = absence === null || isChoiceFirst ? null : absenceNote(o, absence, now, replies)
+
+  return (
+    absent ??
+    choicesNote(
       shown.filter(d => unseen.includes(d) || replied.includes(d)),
       now,
       replies,
     )
-
-  return absenceNote(o, absence, now, stepMarks, replies)
+  )
 }
 
-/** The note for `absence`, or null when nothing changed and the agent decided nothing in it. */
-function absenceNote(
-  o: SessionStatus,
-  absence: Absence,
-  now: number,
-  stepMarks: ReadonlyMap<string, NoteMark>,
-  replies: NoteReplies,
-): StepsNote | null {
+/** What the note says of the changes in `absence`. `isArrived` holds for sentences that came under the look. */
+type Told = { title: string; sentences: AwaySentence[]; later: string | null; isArrived: boolean }
+
+/** What there is to say of the changes in `absence`, or null when nothing changed that matters to the person. */
+function toldOf(o: SessionStatus, absence: Absence, now: number): Told | null {
+  const { note } = absence
+  const when = momentText(absence.at, now)
+  const titled = (title: string): Told => ({ title, sentences: [], later: null, isArrived: false })
+  const hasMore = (answer: AwayAnswer | null | undefined) => hasUncoveredChange(o, absence, answer?.coversTo, now)
+  const laterOf = (answer: AwayAnswer | null | undefined) => (hasMore(answer) || answer?.isPartial ? LATER_TEXT : null)
+  const said = currentSentences(note?.answer, o)
+  if (said.length > 0)
+    return {
+      title: `Since ${when}`,
+      sentences: said,
+      later: laterOf(note?.answer),
+      isArrived: false,
+    }
+  if (isAwayCallRunning(note, now)) return titled(`Summing up what changed since ${when}…`)
+  const arrived = currentSentences(note?.held, o)
+  if (arrived.length > 0)
+    return {
+      title: `Since ${when}`,
+      sentences: arrived,
+      later: laterOf(note?.held),
+      isArrived: true,
+    }
+  if (absence.read !== null) return null
+  if (!hasMore(note?.held ?? note?.answer)) return note?.held ? titled(`Nothing you need to know since ${when}.`) : null
+  const cameAt = cameBackAt(absence, o.look ? [o.look.startedAt] : [])
+  const isCallLeft = isReturnCallLeft(note?.call ?? null, cameAt, now)
+  const isCallComing = isCallLeft && now - (cameAt ?? now) < AWAY_CALL_LIMIT_MS
+  if (isCallComing) return titled(`Summing up what changed since ${when}…`)
+  if (isCallLeft || hasAwayCallFailed(note, now)) return titled(`Couldn't sum up what changed since ${when}.`)
+
+  return titled(`What changed since ${when} isn't covered yet.`)
+}
+
+/** The note for `absence`, or null when there is nothing to say of it and the agent decided nothing in it. */
+function absenceNote(o: SessionStatus, absence: Absence, now: number, replies: NoteReplies): StepsNote | null {
   const until = absence.read?.at ?? now
   const isInAbsence = (at: number) => at > absence.at && at <= until
-  const milestones = o.goal && !o.goal.isAwaitingMilestones ? o.milestones : []
-  const closedAs = <T extends Milestone | Subject>(all: readonly T[], status: 'done' | 'dropped') =>
-    all.filter(x => x.status === status && isInAbsence(movedAt(x)))
-  const steps: StepChanges = stepChanges(o, absence, now) ?? {
-    finished: closedAs(milestones, 'done'),
-    dropped: closedAs(milestones, 'dropped'),
-    added: [],
-    reopened: [],
-  }
-  const closedSteps = [...steps.finished, ...steps.dropped]
-  const listedSteps = [...closedSteps, ...steps.added, ...steps.reopened]
-  const work = o.subjects.filter(x => {
-    const isSaidByStep = closedSteps.some(m => m.id === o.serves[x.id]) || listedSteps.some(m => isNamedLikeStep(m, x))
-    return x.into === null && !isSaidByStep
-  })
-  const lineOf = ({ id, name }: Milestone | Subject, { mark, tone }: NoteMark, word: string | null): NoteChange => ({
-    id,
-    mark,
-    tone,
-    name,
-    word,
-  })
-  const openMarkOf = (m: Milestone) => stepMarks.get(m.id) ?? SUBJECT_MARKS.queued
-  const openLineOf = (m: Milestone, word: string) => lineOf({ ...m, name: stepName(m) }, openMarkOf(m), word)
-  const added = [...steps.added].sort((x, y) => idNumber(y.id) - idNumber(x.id))
-  const changes = [
-    ...newestFirst([...steps.finished, ...closedAs(work, 'done')]).map(x => lineOf(x, SUBJECT_MARKS.done, null)),
-    ...newestFirst([...steps.dropped, ...closedAs(work, 'dropped')]).map(x =>
-      lineOf(x, SUBJECT_MARKS.dropped, 'dropped'),
-    ),
-    ...added.map(m => openLineOf(m, 'added')),
-    ...newestFirst(steps.reopened).map(m => openLineOf(m, 'reopened')),
-  ]
   const { shown, unseen, replied } = noteChoices(o, replies)
   const decided = choicesOf(
     shown.filter(d => isInAbsence(d.at) || unseen.includes(d) || replied.includes(d)),
     now,
     replies,
   )
-  if (changes.length === 0 && decided.length === 0) return null
+  const told = toldOf(o, absence, now)
+  if (told === null && decided.length === 0) return null
+  const { title, sentences, later, isArrived } = told ?? {
+    title: `Since ${momentText(absence.at, now)}`,
+    sentences: [],
+    later: null,
+    isArrived: false,
+  }
   const isUnread = absence.read === null
   const readForm = replied.length === 0 ? 'read' : `${REPLY_FORM.trim()} ${replied.map(choiceId).join(' ')}`
+  const unreadForm = isArrived ? 'arrived' : 'new'
 
   return {
     id: NOTE_ID,
-    title: `Since ${momentText(absence.at, now)}`,
-    isOpenAtFirst: isUnread || replied.length > 0,
-    foldId: `${NOTE_ID} ${absence.at} ${isUnread ? 'new' : readForm}`,
-    changes,
+    title,
+    isOpenAtFirst: (isUnread && !isArrived) || replied.length > 0,
+    foldId: `${NOTE_ID} ${absence.at} ${isUnread ? unreadForm : readForm}`,
+    isEmpty: sentences.length + decided.length === 0,
+    sentences: sentences.map((x, n) => {
+      const { mark, tone } = SUBJECT_MARKS[sentenceStatus(x, o)]
+      return { id: `said-${n + 1}`, mark, tone, text: x.text }
+    }),
+    later,
     decidedTitle: decided.length === 0 ? null : DECIDED_TEXT,
     decided,
   }

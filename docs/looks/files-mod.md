@@ -14,6 +14,7 @@ Part of [the look map](../looks.md#files).
 | `hooks/mod/mod-host.ts` | Mod only. The mod's `SessionHost`: the inbox model call, a press's effects, and delivering a message to the agent. |
 | `hooks/mod/mod-consent.ts` | Mod only. Claude Code's hold on the inbox's messages after the person stopped the session: whether the mod knows of it, and a sending press in the pane kept open so its message carries the person's act through it. |
 | `hooks/mod/mod-updates.ts` | Mod only. Ledger and Status calls, catch-up and call records. Try again discards answers for the earlier rows and keeps pending sends. |
+| `hooks/mod/mod-away-shared.ts` | Mod only. `sharedAwayCalls`: the newest call for the note's sentences of each session, in a store key that every window on the session reads, so two windows make one call between them. |
 | `hooks/mod/mod-publish.ts` | Mod only. Publishes the drawn session to the Herdr look and writes its session summary. Applies a press that look or a scoped inbox wrote. |
 | `hooks/mod/mod-dialogs.ts` | Mod only. Permission and question dialogs: notes one opening and closing, and the permission row from `tool.check` and `session.state`. |
 | `hooks/mod/mod-typed-words.ts` | Mod only. Saves edits to the session immediately on desktop. The terminal saves after a second or when the field or conversation closes. |
@@ -105,4 +106,4 @@ Part of [the look map](../looks.md#files).
 | `hooks/pane/fold-client.tsx` | Mod only. A Client region for a desktop fold line, as a fold of work on the Status. |
 | `hooks/pane/links-client.tsx` | Mod only. A Client region for an open row's follow-ups on desktop. |
 | `hooks/pane/press-client.tsx` | Mod only. A Client region that takes a click over its whole shape and tints under the pointer. Undo uses it on desktop. |
-| `hooks/pane/desktop-metrics.ts` | Mod only. How wide the desktop pane draws text: characters per column, each character's width in points, a Button's padding, and line wrapping. |
+| `hooks/pane/desktop-metrics.ts` | Mod only. How wide the desktop pane draws text: characters per column, a Button's padding, and line wrapping. Each character's width comes from `core/view/text-width.ts`. |

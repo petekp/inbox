@@ -2,7 +2,6 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { NEW_HOLD_MS, TINT_MS } from '../core/view/arrivals'
-import { stepsAt } from '../core/domain/presence'
 import { LOOK_MIN_MS, withChild } from '../core/domain/status-children'
 import { noteShown } from '../core/runtime/session-presence'
 import { demoSession } from '../core/view/demo'
@@ -11,7 +10,6 @@ import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { GOAL_KEYS_ID, statusKeyPlan } from '../core/view/status-keys'
 import { CONTINUE_KEYS_ID, stepsKeyRows, stepsSelected } from '../core/view/steps-keys'
-import type { StepsPage } from '../core/view/steps-left'
 import { SETTLED_MS } from '../core/view/timing'
 import { NO_SYNC_INPUTS } from '../core/view/sync-state'
 import type { Child, LastAction, Milestone, PrView, Session, SessionStatus, TurnEnd } from '../types'
@@ -21,91 +19,6 @@ import { LEFT, NOW, sessionOf, START, statusOf, stepsOf, with_, withWork } from 
 import type { Step } from './steps-helpers'
 
 const REF = 'acme/visor#31'
-
-const changesIn = (page: StepsPage) =>
-  (page.note?.changes ?? []).map(c => (c.word === null ? c.name : `${c.name}, ${c.word}`))
-
-const changedAfter = (then: Step[], now: Step[]) =>
-  changesIn(stepsOf(sessionOf(statusOf(now, LEFT + 1000), statusOf(then))))
-
-describe('the note of what changed', () => {
-  test('a step finished, dropped, added, opened again, or both added and finished has a line of its own', () => {
-    expect(changedAfter(START, with_({ 'Test the upgrade': 'done', 'Photo import': 'dropped' }))).toEqual([
-      'Test the upgrade',
-      'Photo import, dropped',
-    ])
-    expect(changedAfter(START, with_({ 'Fix sync': 'working' }, [['Write the notes', 'queued']]))).toEqual([
-      'Write the notes, added',
-      'Fix sync, reopened',
-    ])
-    expect(changedAfter(START, with_({}, [['Write the notes', 'done']]))).toEqual(['Write the notes'])
-  })
-
-  test('the named changes account for each step that is open now and was not, or was and is not', () => {
-    const statuses: Milestone['status'][] = ['queued', 'done', 'dropped']
-    const isOpen = (status: string) => status === 'queued'
-    for (const a of statuses)
-      for (const b of statuses)
-        for (const c of statuses)
-          for (const d of statuses)
-            for (const added of [null, ...statuses]) {
-              const then: Step[] = [
-                ['A', a],
-                ['B', b],
-                ['Last', 'queued'],
-              ]
-              const now: Step[] = [['A', c], ['B', d], ['Last', 'queued'], ...(added ? [['New', added] as Step] : [])]
-              const changed = changedAfter(then, now)
-              const isClosed = (name: string) => changed.includes(name) || changed.includes(`${name}, dropped`)
-              const left =
-                then.filter(x => isOpen(x[1])).length -
-                then.filter(([name, was]) => isOpen(was) && isClosed(name)).length +
-                changed.filter(x => x.endsWith(', added')).length +
-                changed.filter(x => x.endsWith(', reopened')).length
-              expect(left).toBe(now.filter(x => isOpen(x[1])).length)
-            }
-  })
-
-  test('after another goal was set, or since a time an earlier build saved, it names what finished since', () => {
-    const after = statusOf(with_({ 'Test the upgrade': 'done' }), LEFT + 1000)
-    const closedLongAgo = after.milestones.map(m => (m.name === 'Fix sync' ? { ...m, closedAt: LEFT - 1000 } : m))
-    const now = { ...after, milestones: closedLongAgo }
-    const moved = { ...now, goal: now.goal && { ...now.goal, setAt: 2 } }
-    const old = sessionOf(now)
-    const older = { ...old, presence: { ...old.presence, lastTypedMessageAt: LEFT } }
-    for (const page of [stepsOf(sessionOf(moved, statusOf(START))), stepsOf(older)])
-      expect(changesIn(page)).toEqual(['Test the upgrade'])
-  })
-
-  test('once read, the note keeps what it said', () => {
-    const read = statusOf(with_({ 'Test the upgrade': 'done' }), LEFT + 1000)
-    const later = statusOf(with_({ 'Test the upgrade': 'done', 'Photo import': 'done' }), LEFT + 1000)
-    const s = sessionOf(later)
-    const back = { ...stepsAt(statusOf(START), LEFT), read: stepsAt(read, NOW - 1000) }
-    const page = stepsOf({ ...s, presence: { ...s.presence, lastHere: stepsAt(later, NOW), back } })
-
-    expect(page.note?.isOpenAtFirst).toBe(false)
-    expect(changesIn(page)).toEqual(['Test the upgrade'])
-
-    const reopened = sessionOf(statusOf(with_({ 'Test the upgrade': 'working' }), NOW - 500))
-    const after = stepsOf({ ...reopened, presence: { ...reopened.presence, lastHere: stepsAt(later, NOW), back } })
-    expect(after.note?.changes).toEqual(page.note?.changes)
-  })
-
-  test('work with the name of its step is listed once, and still listed when only the work changed', () => {
-    const before = statusOf(START)
-    const withPhotoImport = (steps: Step[], status: 'done' | 'dropped') =>
-      changesIn(
-        stepsOf(
-          withWork(sessionOf(statusOf(steps, LEFT + 1000), before), { name: 'Photo import', status, text: '' }, 'm3'),
-        ),
-      )
-
-    expect(withPhotoImport(with_({ 'Photo import': 'dropped' }), 'dropped')).toEqual(['Photo import, dropped'])
-    expect(withPhotoImport(with_({ 'Photo import': 'done' }), 'done')).toEqual(['Photo import'])
-    expect(withPhotoImport(START, 'done')).toEqual(['Photo import'])
-  })
-})
 
 const STOPPED_AND_WAITS = /^The work stopped at .+ and waits for you\.$/
 
@@ -183,10 +96,14 @@ describe('what holds up a step no agent works on', () => {
 
   test('a step whose PR waits for a review is the reviewer’s, and offers Ask again after View PR once a day has passed', () => {
     const s = asked()
-    expect(reviewStep(s)).toEqual({ owner: 'Reviewer', state: 'No review for 1 day', keys: ['View PR', 'Ask again'] })
+    expect(reviewStep(s)).toEqual({
+      owner: 'Waits on reviewer',
+      state: 'No review for 1 day',
+      keys: ['View PR', 'Ask again'],
+    })
     expect(reviewStep(noteShown(s, NOW, NOW + LOOK_MIN_MS + 1))).toEqual(reviewStep(s))
     expect(reviewStep(asked({ reviewRequestedAt: NOW - 1 }))).toEqual({
-      owner: 'Reviewer',
+      owner: 'Waits on reviewer',
       state: 'Waiting for a reviewer',
       keys: ['View PR'],
     })
@@ -199,11 +116,11 @@ describe('what holds up a step no agent works on', () => {
     const step = { who: ['Printer'], work: 'Merge the fix', next: 'The printer signs', at: NOW }
     const milestones = o?.milestones.map(m => (m.id === 'm2' ? { ...m, step } : m)) ?? []
     const named = { ...s, ledger: { ...s.ledger, overview: o && { ...o, milestones } } }
-    expect(reviewStep(named).owner).toBe('Printer')
-    expect(reviewStep(askedAbout(s, 'm2')).owner).toBe('You')
+    expect(reviewStep(named).owner).toBe('Waits on Printer')
+    expect(reviewStep(askedAbout(s, 'm2')).owner).toBe('Needs you')
     const working = asked({}, 'working')
     const presence = { ...working.presence, isTurnRunning: true, turnsStarted: 3 }
-    expect(reviewStep({ ...working, presence }).owner).toBe('Agent')
+    expect(reviewStep({ ...working, presence }).owner).toBeNull()
   })
 
   test('a step that waits on someone else with no PR names the step', () => {
@@ -318,9 +235,9 @@ describe('what the summary leaves to the page', () => {
     return isTurnRunning ? { ...s, presence: { ...s.presence, isTurnRunning, turnsStarted: 3 } } : s
   }
 
-  test('it counts no steps and does not name the one that shows "Agent" beside it', () => {
+  test('it counts no steps and does not name the one the agent is on', () => {
     const page = sessionView(at(START, true), NOW, SETTLED_MS).steps
-    expect(page.steps.find(x => x.name === 'Test the upgrade')?.owner?.text).toBe('Agent')
+    expect(page.steps.find(x => x.name === 'Test the upgrade')?.owner).toBeNull()
     expect(page.summary).toBeNull()
   })
 

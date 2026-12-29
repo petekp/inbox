@@ -7,12 +7,11 @@ import { delegatesInHerdr } from '../../core/remote/herdr'
 import {
   cleared,
   compacted,
-  messageTyped,
   notePrompt,
   startTurn,
   turnStarted,
-  withTypedTime,
   placed,
+  withoutPlace,
   cutOffTurn,
 } from '../../core/runtime/session-turns'
 import { needsUpdate, statusChanged } from '../../core/runtime/session-status'
@@ -46,7 +45,7 @@ export const MESSAGE_TYPE = 'inbox'
  * folder, and its place then starts over there.
  */
 function placedAt<S extends OmpState>(s: S, cwd: string, git: GitPlace): S {
-  return placed(s.place?.folder === cwd ? s : { ...s, place: null }, cwd, git)
+  return placed(s.place?.folder === cwd ? s : withoutPlace(s), cwd, git)
 }
 
 const begun = (s: OmpState, at: number) => turnSeen(turnStarted(s, at), OWN_PROCESS, at)
@@ -272,8 +271,9 @@ export function turnHandlers(
     if (isUnattended(ctx) || event.source !== 'interactive') return
     const id = sessionIdOf(ctx)
     const at = deps.now()
-    const time = typed.submitted(id, event.text, at, running === id)
-    await change(id, s => withTypedTime(messageTyped(s, at, event.text), time)).catch(() => undefined)
+    const noted = typed.submitted(id, event.text, at, running === id)
+    const delegate = await context.delegate(id).catch(() => DELEGATE_UNREAD)
+    await change(id, s => noted(s, delegate)).catch(() => undefined)
   }
 
   // Not before_agent_start, which can run twice for one prompt and does not run for a queued message.
@@ -367,7 +367,7 @@ export function turnHandlers(
     const last = lastAssistant(event.messages)
     const editor = last?.stopReason === 'aborted' ? (ctx as OmpContext & EditorContext) : null
     const editorAtEnd = editor?.hasUI ? editor.ui.getEditorText() : null
-    let remaining = editorAtEnd
+    let takenOut: string | null = null
     let reportWithdrawal: (() => Promise<void>) | undefined
     const stop = await stopOf(last, deps.isUsageLimit, deps.now())
     const reply = stop === null ? turnReply(texts, last ? textOfBlocks(last.content) : '') : ''
@@ -379,12 +379,17 @@ export function turnHandlers(
     // Saved before Herdr and git are asked: the person can quit meanwhile, and an open turn reads as cut off.
     const written = await change(id, s => {
       if (isCleared()) return s
+      const isEditorSame = isCurrent() && editor?.ui.getEditorText() === editorAtEnd
       const taken =
         editorAtEnd !== null
-          ? withdrawnSends(s, editorAtEnd, host.commands)
+          ? withdrawnSends(s, editorAtEnd, isEditorSame || takenOut !== null, host.commands)
           : { state: s, editorText: null, report: undefined }
       reportWithdrawal = taken.report
-      remaining = taken.editorText
+      // Taken out here, since the person can send or change the editor's text while the session is saved.
+      if (isEditorSame && taken.editorText !== null && taken.editorText !== editorAtEnd) {
+        takenOut = taken.editorText
+        editor?.ui.setEditorText(takenOut)
+      }
       const queuesEmptyReply = isDialogDismissed
       const how = last?.stopReason === 'aborted' ? 'cancelled' : stop === null ? 'finished' : 'failed'
       const ended = endedTurn(id, taken.state, reply, endedAt, { hostTasks, queuesEmptyReply, how })
@@ -392,17 +397,10 @@ export function turnHandlers(
 
       return { ...ended, stop }
     }).catch(() => null)
+    const canPutBack = !written && editorAtEnd !== null && takenOut !== null && isCurrent()
+    if (canPutBack && editor?.ui.getEditorText() === takenOut) editor.ui.setEditorText(editorAtEnd)
     if (!written || isCleared()) return
     await reportWithdrawal?.()
-    const sameSession = isCurrent()
-    if (
-      editor &&
-      sameSession &&
-      remaining !== null &&
-      remaining !== editorAtEnd &&
-      editor.ui.getEditorText() === editorAtEnd
-    )
-      editor.ui.setEditorText(remaining)
     // Asked outside the change: each run can last its whole timeout, and the session's changes run one at a time.
     const [inHerdr, git] = await Promise.all([
       delegatesInHerdr(written.ledger.overview, run, deps.herdrTarget),

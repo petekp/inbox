@@ -96,8 +96,8 @@ once that button is gone. A press's message does not take it off.
 While its message is on its way to the agent it stays, whichever tab shows. It
 stays past that time while a press is under way on a row of its tab. It waits while the person uses
 the list, until `FOLD_QUIET_MS` after their last press, key, scroll or
-pointer move. An unconfirmed message does not hold it. When its message is
-refused, the row opens again and says why. Its title keeps the color it had while
+pointer move. When its message is refused, or
+its answer is not confirmed, the row opens again and says so. Its title keeps the color it had while
 open, and its result stays muted. Its ✓ takes the done tone once the row was
 handled (`closedMarkTone`), then fades to muted on the clock of a new row's tint,
 from when a look first draws the row closed (`closedMarkClock`).
@@ -206,8 +206,9 @@ The saved state, older code and the text the inbox model reads call a step a mil
 _Avoid_: milestone, outside those; phase
 
 **Owner**:
-Who has a step, at the end of its name's line: "You" while an ask or a delegate under it waits on the person,
-"Agent" while its work runs. Otherwise it names who still acts, in order, as "Agent, then you". A step nobody has yet shows none.
+Whom a step waits on, at the end of its name's line: "Needs you" while an ask or a delegate under it waits on the person,
+or someone else by name, as "Waits on Sam". A step the agent has shows none, and neither does one that waits for
+an earlier step.
 _Avoid_: assignee
 
 **Summary**:
@@ -217,7 +218,7 @@ _Avoid_: headline
 
 **Absence**:
 Four hours or more with no message or press from the person. An open pane does not count as the person being there.
-When they come back, the Status shows a note, "Since 6:12 pm", with what changed. It is open for that visit and folded after it.
+When they come back, the Status shows a note, "Since 6:12 pm", with up to three sentences on what changed. It is open for that visit, then folded.
 A choice the agent made alone does not wait for an absence: it shows until the person has seen it.
 _Avoid_: away mode
 

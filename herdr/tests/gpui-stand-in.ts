@@ -17,6 +17,7 @@ import { type NestedViewClass, StandInEntity } from './stand-in-entity'
 import { SizeReports } from './size-reports'
 import { SIDES } from './stand-in-sides'
 import { newBox, styleBox } from './stand-in-box'
+import { boundTo, type KeyBinding } from './stand-in-keys'
 import { askForPage } from './whole-work'
 
 export type { Painted } from './painted'
@@ -94,6 +95,8 @@ type ExtraTerminal = {
   labels: Record<string, string>
   program: { name: string; shell: boolean }
   state?: string
+  status?: string
+  since?: number | null
   report?: { app: string } | null
 }
 let extraTerminals: ExtraTerminal[] = []
@@ -132,8 +135,6 @@ export type StandInContext = ReturnType<typeof standInContext>
 
 let tasks = new HostTasks()
 export const hostTasks = () => tasks
-
-type KeyBinding = { keystroke: string; action: string; context?: string | null }
 
 export function standInContext(holder: KeyHolder = 'panel') {
   const cx = {
@@ -342,6 +343,7 @@ export const appModules = {
     spaces: () => [{ active: true, tabs: [{ id: 'tab1', active: focusedTab === 'tab1', zoomed: copyPlace.isZoomed }] }],
     window: () => ({ active: true }),
     ...overlayCalls,
+    agents: () => extraTerminals.filter(t => t.status).map(({ address, since = null }) => ({ address, since })),
     terminals: () => [
       ...extraTerminals,
       {
@@ -489,11 +491,8 @@ export async function openPanel(built?: InboxClass, store = new SessionStore()) 
   }
 
   const press = (key: string, root = paint()) => {
-    const bound = cx.bindings.flatMap(({ keystroke, action, context }) => {
-      const at = keystroke === key && allOf(root).find(n => n.keyContext === context && n.actions.has(action))
-      return at ? [at.actions.get(action)] : []
-    })
-    if (bound.length > 0) return bound[0]?.({}, cx)
+    const bound = boundTo(key, cx.bindings, allOf(root))
+    if (bound) return bound({}, cx)
     allOf(root)
       .find(n => n.keyDown !== null)
       ?.keyDown?.({ keystroke: key, key_char: key.length === 1 ? key : undefined }, cx)

@@ -12,13 +12,13 @@ import type { Ask, SessionHost, UpdateHost } from '../core/runtime/session-host'
 import type { Host } from '../core/domain/model-text'
 import { allRows } from '../core/view/rows'
 import { NO_HOLDS } from '../core/view/timing'
-import type { Effect } from '../core/view/press-reducer'
+import type { HostEffect } from '../core/view/press-reducer'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 
 type ScriptedHost<S extends Session = Session> = {
   host: SessionHost<S> & Pick<UpdateHost<S>, 'inOrder' | 'delegate'> & { names: Host }
   delivered: string[]
-  performed: Extract<Effect, { kind: 'open' | 'copy' | 'scroll' }>[]
+  performed: HostEffect[]
 }
 
 export type MakeHost<S extends Session = Session> = (ask: Ask) => ScriptedHost<S>
@@ -31,7 +31,7 @@ export function fakeHostWith<S extends Session>(
     let ids = 0
     const order = orderedKeys()
     const delivered: string[] = []
-    const performed: Extract<Effect, { kind: 'open' | 'copy' | 'scroll' }>[] = []
+    const performed: HostEffect[] = []
     const host: SessionHost<S> & Pick<UpdateHost<S>, 'inOrder' | 'delegate'> & { names: Host } = {
       ...storage,
       names: CLAUDE_CODE,
@@ -197,7 +197,12 @@ export async function runSessionScript<S extends Session>(makeHost: MakeHost<S>,
 
   await press(host, { action: 'done', id: taskId }, false, holds)
   await host.update(async s =>
-    messageTyped(notePrompt(CLAUDE_CODE, s, 'What is left?', false, null).state, await host.now(), 'What is left?'),
+    messageTyped(
+      notePrompt(CLAUDE_CODE, s, 'What is left?', false, null).state,
+      await host.now(),
+      'What is left?',
+      null,
+    ),
   )
   equal((await snapshot()).rows, ['Try the CLI by hand: settled'], 'after a typed message, while Undo lasts')
   equal((await snapshot(SETTLE_WINDOW_MS)).rows, [], 'after a typed message, once Undo ends')
@@ -331,10 +336,12 @@ export async function runSummaryScript<S extends Session>(
 
       const lost = await start()
       await lost.send(LOST)
-      await lost.expectAt('handedOff', 'after its message was not confirmed')
+      const isAnswer = c.row === 'question' && c.isClosing
+      await lost.expectAt(isAnswer ? 'asks' : 'handedOff', 'after its message was not confirmed')
       await lost.startTurn()
       await lost.endTurn()
-      await lost.expectAt(c.isClosing ? 'closed' : OPEN[c.row], 'after a later turn with its message not confirmed')
+      const lostPlace = c.isClosing ? 'closed' : OPEN[c.row]
+      await lost.expectAt(lostPlace, 'after a later turn with its message not confirmed')
 
       const neverArrived = await start()
       await neverArrived.send(ACCEPTED)

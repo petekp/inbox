@@ -38,7 +38,8 @@ function partTextsOf(s: Parted): Partial<Record<StatusPart, string>> {
     return {
       name: s.title,
       under: [
-        ...s.changes.map(c => `${c.mark.text} ${c.name} ${c.word ?? ''}`),
+        ...s.sentences.map(x => `${x.mark.text} ${x.text}`),
+        s.later ?? '',
         ...s.decided.map(c => `${c.text} ${c.why ?? ''}`),
       ].join('\n'),
     }
@@ -251,7 +252,8 @@ function withPartsOf(b: Parted, from: Parted, parts: StatusPart[]): Block {
     return {
       ...b,
       title: held('name') ? from.title : b.title,
-      changes: held('under') ? from.changes : b.changes,
+      sentences: held('under') ? from.sentences : b.sentences,
+      later: held('under') ? from.later : b.later,
       decided: held('under') ? from.decided : b.decided,
     }
   }

@@ -14,10 +14,11 @@ import { changeSession } from './mod-session-write'
 import { isCurrent, type Owner, updating } from './mod-sessions'
 import { liftSendHold, pressesOfDelivery, takeConsent } from './mod-consent'
 import { sessionState } from './mod-state'
+import { copyFileText } from '../../core/domain/file-text'
 import { openTarget } from '../../core/domain/open-targets'
 import { COPY_FAILURES } from '../pane/pane-keys'
 import { isCompareInBackground } from '../../core/domain/press-messages'
-import type { Effect } from '../../core/view/press-reducer'
+import type { HostEffect } from '../../core/view/press-reducer'
 import { upgradeSession } from '../../core/view/session-files'
 import type { Ask, SessionHost } from '../../core/runtime/session-host'
 import type { SendOutcome } from '../../core/runtime/session-presses'
@@ -40,6 +41,7 @@ type HostCalls = Pick<
   | 'sendUi'
   | 'publishStatus'
   | 'syncLook'
+  | 'tellAway'
   | 'fetchPrs'
 >
 
@@ -65,11 +67,7 @@ export async function askInboxModel(
   return r.isAnswered ? r.text : null
 }
 
-async function perform(
-  m: HostCalls,
-  effect: Extract<Effect, { kind: 'open' | 'copy' | 'scroll' }>,
-  surface: UiPressArgument['surface'],
-): Promise<string | null> {
+async function perform(m: HostCalls, effect: HostEffect, surface: UiPressArgument['surface']): Promise<string | null> {
   try {
     if (effect.kind === 'scroll') {
       const r = await m.pane.scrollConversation(effect.requestId)
@@ -80,8 +78,13 @@ async function perform(
       const [home, folder] = await Promise.all([calls.home(), sessionFolder(calls)])
       return await openTarget(runOf(calls), effect.target, folder ?? '', home ?? '')
     }
-    const r = await m.pane.copy(effect.text, surface)
-    return r.isCopied ? null : COPY_FAILURES[r.reason]
+    const copy = async (text: string) => {
+      const r = await m.pane.copy(text, surface)
+      return r.isCopied ? null : COPY_FAILURES[r.reason]
+    }
+    if (effect.kind === 'copy') return await copy(effect.text)
+
+    return await copyFileText(runOf(m.commands), effect.path, await sessionFolder(m.commands), copy)
   } catch (err) {
     return err instanceof Error ? err.message : String(err)
   }
@@ -90,9 +93,17 @@ async function perform(
 /** Claude Code's reason for a message it holds after the person stopped the session. */
 const CLAUDE_STOPPED_REASON = 'the session was stopped and nobody has sent input since'
 
+/** Claude Code's reason for a message that Escape took out of its queue. */
+const CLAUDE_REMOVED_REASON = 'the prompt was removed from the queue before it ran'
+
+const REMOVED_REASON = 'you stopped this session before Claude read it'
+
 /** Why Claude Code did not take a message, in the inbox's words when it is a refusal the inbox knows. */
-export const refusalReason = (reason: string): string =>
-  reason.includes(CLAUDE_STOPPED_REASON) ? STOPPED_REASON : reason
+export function refusalReason(reason: string): string {
+  if (reason.includes(CLAUDE_STOPPED_REASON)) return STOPPED_REASON
+
+  return reason.includes(CLAUDE_REMOVED_REASON) ? REMOVED_REASON : reason
+}
 
 /**
  * Sends a message as the person's own prompt. Claude Code may store its row before `$.prompt.submit` returns, as
@@ -121,7 +132,9 @@ async function deliver(
     if ('notSent' in sent) {
       const reason = refusalReason(sent.notSent)
       if (isCurrent(owner) && reason === STOPPED_REASON) sessionState.isSendHeld = true
-      return { state: 'rejected', reason }
+      const isTakenBack = reason === STOPPED_REASON || reason === REMOVED_REASON
+
+      return { state: isTakenBack ? 'taken-back' : 'rejected', reason }
     }
     if (isCurrent(owner)) liftSendHold()
     const entered = sent.entered

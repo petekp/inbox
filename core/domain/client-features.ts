@@ -72,6 +72,7 @@ export type FeatureId =
   | 'status-goal'
   | 'goal-bar'
   | 'status-away-note'
+  | 'status-away-call'
   | 'status-lost-turn'
   | 'status-faint-text'
   | 'supporting-text'

@@ -64,6 +64,13 @@ export function namedPrs(text: string, known: string[], repo: string | null): st
   return uniqueRefs(mentionedPrs(text, known, repo).map(m => m.ref))
 }
 
+/** The PRs `text` names outside its code and quoted lines by a link or with their repository, never by a bare number. */
+export function qualifiedPrs(text: string, known: string[], repo: string | null): string[] {
+  const named = mentionedPrs(proseOf(text), known, repo).filter(m => !m.isBare)
+
+  return uniqueRefs(named.map(m => m.ref))
+}
+
 /**
  * Fenced code blocks, inline code and quoted lines. They hold code, output or pasted text, so a number in them is no
  * PR the reply names.

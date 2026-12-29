@@ -110,7 +110,9 @@ at each Stop, to find the question dialogs the agent opened in the ending turn.
   `compacted`, `inter_agent_communication_metadata`. All 60 recent threads have
   `history_mode: "paginated"`.
 - **Question dialogs** [live 2026-10-17, 46 calls in the local rollout files].
-  Codex's dialog tool is `request_user_input_async`. No hook fires for it. A
+  Codex's dialog tool is `request_user_input_async`. `PreToolUse` fires for it
+  when a matcher names it, and a deny keeps the dialog closed [live
+  2026-12-28, 0.180.0-alpha.5.1]. A
   call is a `response_item` row whose `payload.type` is `function_call` and
   whose `payload.name` is `request_user_input_async`. `payload.arguments` is a
   JSON string `{"questions": [...]}`. Each question has a `title` and, in most,
@@ -148,10 +150,11 @@ at each Stop, to find the question dialogs the agent opened in the ending turn.
     `{"accepted":true}` at once and leaves no request open, and
     `item/tool/requestUserInput` belongs to the blocking user-input tool.
   - So the inbox sends its answer to a question linked to a dialog in this
-    form, as it sends any press: into the running turn through the app's IPC
-    socket when it can, else through `codex queue` ([app-socket.md](app-socket.md);
-    `codex/src/dialog-reply.ts:dialogReply`,
-    `core/domain/dialogs.ts:linkDialogs`). An answer press first links the
+    form, as it sends any press, through `codex queue`
+    (`codex/src/dialog-reply.ts:dialogReply`,
+    `core/domain/dialogs.ts:linkDialogs`). It waits until the turn ends, since
+    only a user message closes the dialog, and a hook's text is not one
+    (`codex/src/kept.ts:canBeGiven`). An answer press first links the
     dialogs of the rollout's newest turn, so an answer pressed while the
     dialog's turn runs is linked too (`codex/src/server-host.ts:linkRunningDialogs`).
     Any prompt steered into the turn, a reply in this form or a typed message,
@@ -172,9 +175,9 @@ at each Stop, to find the question dialogs the agent opened in the ending turn.
     text unchanged to `UserPromptSubmit`'s `prompt`, so the press's delivery
     reads arrived. The agent took it as the answer both times.
   - [live 2026-11-16, ChatGPT 26.1111.21308 in the inbox-ui VM] The same form
-    steered into the dialog's running turn through the app's IPC socket closed
-    the dialog at once, and that turn replied with the answer
-    ([app-socket.md](app-socket.md)).
+    sent into the dialog's running turn through the app's internal socket closed
+    the dialog at once, and that turn replied with the answer. ChatGPT
+    26.1218.102019 no longer has that request, so the inbox does not use it.
 - **Still plain JSONL** [live 2026-10-08]: 146 files in three days, none
   compressed, although `local_thread_store_compression` is on.
 - **Compression and file names** [live 2026-10-23, source 0.164.0]. Codex

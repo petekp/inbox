@@ -1,4 +1,4 @@
-import { expect, jest, test } from 'bun:test'
+import { afterEach, expect, jest, test } from 'bun:test'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import {
   chmodSync,
@@ -20,6 +20,10 @@ import { acpAsk, acpCheck, INBOX_MODEL, INBOX_THOUGHT_LEVEL, sweepCallFolders } 
 
 const FAKE = join(import.meta.dir, 'fixtures', 'fake-acp.ts')
 const KIND = { call: 'ledger', reads: 'reply', isRetry: false } as const
+
+afterEach(() => {
+  jest.useRealTimers()
+})
 
 async function call(mode: string, timeoutMs?: number, isCheck = false) {
   const dir = mkdtempSync(join(tmpdir(), 'inbox-agy-acp-'))

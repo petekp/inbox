@@ -128,7 +128,7 @@ component InboxRows
                 :hover
                   box-shadow="none"
                 :active
-                  background-color=(isRowOpen(r, replyRow) ? "surface.pressed" : "transparent")
+                  background-color=(isRowOpen(r, replyRow) ? "surface.selected-pressed" : "transparent")
                 if isRowOpen(r, replyRow)
                   RowFill(isOpening=(r.phase == "opening"), reduced=reduced)
                 button id=`${prefix}-select-${r.id}` press=onToggle(r.row.id, r.row.collapse) appearance="none" background-color="transparent" border-width=0 padding=`0 ${textPillInset(1)}px` margin=`0 ${textPillInset(-1)}px` width=`calc(100% + ${textPillInset(2)}px)` box-sizing="border-box" text-align="left" border-radius=5 pointer-events=(isRowOpen(r, replyRow) ? "none" : "auto") aria-expanded=isRowOpen(r, replyRow) color="ink.primary" testId=`select-${r.row.id}` min-height=(compact ? 24 : 36)

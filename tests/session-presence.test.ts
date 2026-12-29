@@ -1,7 +1,8 @@
 import { describe, expect } from 'claude-code/testing'
+import { noteOf, said, withNote } from './away-helpers'
 import { test } from './test-with-timeout'
 
-import { AWAY_MS, lostTurn, openTurn } from '../core/domain/presence'
+import { AWAY_MS, lastHereOf, lostTurn, openTurn } from '../core/domain/presence'
 import { LOOK_MIN_MS } from '../core/domain/status-children'
 import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
 import { RESUMING_REMOTE_ACTIONS, takesRemoteResume } from '../core/remote/remote-actions'
@@ -29,6 +30,8 @@ const status = (first: 'working' | 'done'): SessionStatus => ({
 
 const withStatus = (s: Session, overview: SessionStatus): Session => ({ ...s, ledger: { ...s.ledger, overview } })
 const atLeaving = () => typed(withStatus(emptySession(), status('working')), T0)
+const SAID = [said('use-now', ['m1'], 'Sync keeps every edit.')]
+const told = (s: Session, coversTo = T0 + 1000) => withNote(s, noteOf(T0, { answer: { sentences: SAID, coversTo } }))
 const stepsAt = (s: Session, now: number) => sessionView(s, now, SETTLED_MS).steps
 const mergedAt = (at: number): LastAction => ({
   kind: 'mark',
@@ -37,7 +40,7 @@ const mergedAt = (at: number): LastAction => ({
   at,
   turnsStarted: 0,
 })
-const typed = (s: Session, at: number) => messageTyped(s, at, 'What is left?')
+const typed = (s: Session, at: number) => messageTyped(s, at, 'What is left?', null)
 const TEXTS = { comparePage: '', compareInBackground: false }
 const running = (at = T0) => turnSeen(turnStarted(startTurn(emptySession()), at), RUNNER, at)
 const lost = (at = T0) => cutOffTurn(running(at), at + 5 * 60_000, true)
@@ -46,7 +49,7 @@ describe('a saved presence with damaged fields', () => {
   const opened = (presence: object) =>
     upgradeSession({ ...atLeaving(), presence: { ...atLeaving().presence, ...presence } as Session['presence'] })
   const turn = { turn: 0, runner: null, at: T0, isLost: true }
-  const here = { at: T0, goalSetAt: 1, steps: { m1: 'open' } }
+  const here = { at: T0 }
 
   test('draws the Status without them', () => {
     const damaged: object[] = [
@@ -60,10 +63,16 @@ describe('a saved presence with damaged fields', () => {
         { ...turn, at: 1e20 },
         { ...turn, runner: 1 },
       ].map(activeTurn => ({ activeTurn })),
-      ...['x', {}, { at: T0 }, { ...here, steps: 'abc' }, { ...here, at: null }, { ...here, steps: { m1: 7 } }].flatMap(
-        v => [{ lastHere: v }, { back: v }, { back: { ...here, read: v } }],
-      ),
+      ...['x', {}, { at: 'x' }, { at: null }].flatMap(v => [
+        { lastHere: v },
+        { back: v },
+        { back: { ...here, read: v } },
+      ]),
       { back: here },
+      { back: { ...here, read: null, endedAt: 'x' } },
+      ...['x', {}, { ...noteOf(T0), pieces: 'x' }, { ...noteOf(T0), answer: { sentences: [{}], coversTo: T0 } }].map(
+        awayNote => ({ awayNote }),
+      ),
       ...['x', { turn: 0, at: T0, how: 'toString' }].map(lastTurnEnd => ({ lastTurnEnd })),
       { lastReplyAt: 'x', turnStartedAt: {}, lastTypedMessageAt: 'x' },
     ]
@@ -80,7 +89,7 @@ describe('a saved presence with damaged fields', () => {
       activeTurn: { ...turn, runner: RUNNER, id: 't1' },
       lastTurnEnd: { turn: 0, at: T0, how: 'finished' },
       lastHere: here,
-      back: { ...here, steps: null, read: here },
+      back: { ...here, read: here, endedAt: T0 + AWAY_MS },
     }
     expect(opened(presence).presence).toMatchObject(presence)
   })
@@ -89,7 +98,7 @@ describe('a saved presence with damaged fields', () => {
 describe('what changed while the person was away', () => {
   test('a note shows once four hours pass, stays through the first message, and folds once the Status showed after it', () => {
     const back = T0 + AWAY_MS
-    const worked = withStatus(atLeaving(), status('done'))
+    const worked = told(withStatus(atLeaving(), status('done')))
     expect(stepsAt(worked, back - 1).note).toBeNull()
     expect(stepsAt(worked, back).note).toMatchObject({ isOpenAtFirst: true })
 
@@ -109,7 +118,7 @@ describe('what changed while the person was away', () => {
   test('a second message with the Status open since the first one folds the note', () => {
     const back = T0 + AWAY_MS
     const open = { ...status('done'), look: { startedAt: back } } as SessionStatus
-    const visit = typed(withStatus(atLeaving(), open), back)
+    const visit = typed(told(withStatus(atLeaving(), open)), back)
     const next = typed(visit, back + 60_000)
     expect(stepsAt(next, back + 60_001).note).toMatchObject({ isOpenAtFirst: false })
   })
@@ -122,9 +131,33 @@ describe('what changed while the person was away', () => {
 
   test('a message another agent types through Herdr does not count as the person being there', () => {
     const worked = withStatus(atLeaving(), status('done'))
-    const relayed = messageTyped(worked, T0 + AWAY_MS, '<hc from="t1">Merge next.</hc>')
+    const relayed = messageTyped(worked, T0 + AWAY_MS, '<hc from="t1">Merge next.</hc>', null)
     expect(relayed).toBe(worked)
     expect(stepsAt(relayed, T0 + AWAY_MS).note).toMatchObject({ isOpenAtFirst: true })
+  })
+
+  test('the prompt that launched a delegate session does not count as the person being there', () => {
+    const BRIEF = 'Read /tmp/brief.md and do what it says.'
+    const delegate = { parent: 't1' }
+    const tagged = messageTyped(emptySession(), T0, `<hc from="t1">${BRIEF}</hc>`, delegate)
+    const launched = messageTyped(emptySession(), T0, BRIEF, delegate)
+    expect(tagged).toEqual(launched)
+    expect(lastHereOf(launched)).toBeNull()
+    expect(launched.presence.lastTypedMessageAt).toBeNull()
+    expect(lastHereOf(upgradeSession(launched))).toBeNull()
+
+    const worked = withStatus(launched, status('done'))
+    expect(stepsAt(worked, T0 + AWAY_MS - 1).note).toBeNull()
+    expect(stepsAt(worked, T0 + AWAY_MS).note).toMatchObject({ isOpenAtFirst: true })
+    const steered = messageTyped(worked, T0 + 60_000, 'Use the other branch.', delegate)
+    expect(lastHereOf(steered)?.at).toBe(T0 + 60_000)
+    const visited = messageTyped(turnEnded(worked, T0 + 60_000), T0 + AWAY_MS, 'How far are you?', delegate)
+    expect(visited.presence.back?.at).toBe(T0)
+  })
+
+  test('the first prompt counts as the person in their own session, and when nothing says whose session it is', () => {
+    for (const delegate of [null, 'unread'] as const)
+      expect(lastHereOf(messageTyped(emptySession(), T0, 'Fix the sync.', delegate))?.at).toBe(T0)
   })
 
   test('a PR the inbox closed by itself does not count as the person being there', () => {
@@ -137,6 +170,16 @@ describe('what changed while the person was away', () => {
   test('/clear forgets the absence, the last visit and the lost turn', () => {
     const { activeTurn, back, lastHere, lastTurnEnd } = cleared(lost()).presence
     expect([activeTurn, back, lastHere, lastTurnEnd]).toEqual([null, null, null, null])
+  })
+
+  test('/clear forgets the sentences, so new work under the same id does not bring them back', () => {
+    const typed = messageTyped(atLeaving(), T0, 'Fix the sync.', null)
+    const worked = withStatus(typed, status('done'))
+    const answer = { sentences: [said('use-now', ['m1'], 'Your sync works again.')], coversTo: T0 + 2 * AWAY_MS }
+    const told = withNote(worked, noteOf(T0, { answer }))
+    const sentencesOf = (s: Session) => stepsAt(s, T0 + AWAY_MS).note?.sentences.map(x => x.text) ?? []
+    expect(sentencesOf(told)).toEqual(['Your sync works again.'])
+    expect(sentencesOf(withStatus(cleared(told), status('done')))).toEqual([])
   })
 })
 
@@ -219,13 +262,13 @@ describe('a turn whose process ended', () => {
 describe('sessions other builds saved', () => {
   const saved = (s: Session) => upgradeSession(JSON.parse(JSON.stringify(s)))
 
-  test('one from before these fields loads with no stop, and names what finished since its last message', () => {
+  test('one from before these fields loads with no stop, and says that what finished since its last message is not covered yet', () => {
     const { activeTurn: _a, back: _b, lastHere: _h, lastTurnEnd: _e, ...presence } = atLeaving().presence
     const old = saved({ ...withStatus(emptySession(), status('done')), presence: { ...presence, isTurnRunning: true } })
     expect(openTurn(old.presence)).toBeNull()
     expect(lostTurn(cutOffTurn(old, T0 + 1, true).presence)).toBeNull()
     const page = stepsAt(old, T0 + AWAY_MS)
-    expect(page.note?.changes.map(c => c.name)).toEqual(['Fix sync'])
+    expect(page.note).toMatchObject({ isEmpty: true, title: expect.stringMatching(/isn't covered yet\.$/) })
   })
 
   test('one an older build went on with drops the stop once that build started or ended a turn', () => {
@@ -239,6 +282,6 @@ describe('sessions other builds saved', () => {
   test('one an older build took a message in counts that message as the last visit', () => {
     const s = saved(atLeaving())
     const later = { ...s, presence: { ...s.presence, lastTypedMessageAt: T0 + 1000 } }
-    expect(personHere(later, T0 + 1000 + AWAY_MS).presence.back).toMatchObject({ at: T0 + 1000, steps: null })
+    expect(personHere(later, T0 + 1000 + AWAY_MS).presence.back).toMatchObject({ at: T0 + 1000 })
   })
 })

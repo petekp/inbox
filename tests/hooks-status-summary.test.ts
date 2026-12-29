@@ -2,6 +2,7 @@ import type { On } from 'claude-code'
 import { expect, mock } from 'claude-code/testing'
 import type { Engine, Mounted } from 'claude-code/testing'
 import type { Session } from '../types'
+import { noteOf, said } from './away-helpers'
 import { test } from './test-with-timeout'
 import { SESSION_VERSION } from '../core/domain/session-version'
 import { choiceId } from '../core/domain/choices'
@@ -26,7 +27,6 @@ function awaySession(): Session {
   const o = s.ledger.overview
   if (!o?.goal) throw new Error('the demo session has no goal')
   const goal = { ...o.goal, setAt: NOW - 8 * HOUR }
-  const steps = Object.fromEntries(o.milestones.map(m => [m.id, m.id === 'm4' ? ('done' as const) : ('open' as const)]))
 
   return {
     ...s,
@@ -35,7 +35,14 @@ function awaySession(): Session {
     presence: {
       ...s.presence,
       isTurnRunning: false,
-      back: { at: NOW - 6 * HOUR, goalSetAt: goal.setAt, steps, read: null },
+      back: {
+        at: NOW - 6 * HOUR,
+        read: null,
+        endedAt: NOW - 1000,
+        note: noteOf(NOW - 6 * HOUR, {
+          answer: { sentences: [said('next', ['s2'], 'Pairing reaches you next.')], coversTo: NOW },
+        }),
+      },
     },
   }
 }
@@ -84,7 +91,7 @@ for (const look of ['terminal', 'desktop'] as const)
   test(`in the ${look} look, the note of what changed while the person was away starts open, and its title shuts it and opens it again`, async ($, on) => {
     const { clock, pane } = await statusOf($, on, look, awaySession())
     const key = await noteKeyOf(pane)
-    const isOpen = async () => (await pane.find({ key: 'status-note-m1' })) !== undefined
+    const isOpen = async () => (await pane.find({ key: 'status-note-said-1' })) !== undefined
     const pressTitle = async () => {
       if (look === 'terminal') await pane.press({ key })
       else {

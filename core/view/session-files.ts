@@ -8,7 +8,7 @@ import { withApiError } from '../domain/stops'
 import type {
   ApiError,
   CallAnswer,
-  CallKind,
+  RecordedCallKind,
   PrView,
   PrViews,
   Session,
@@ -109,7 +109,7 @@ export type SavedSession = Partial<
   sent?: (Pick<Session['sent'][number], 'text' | 'press' | 'at'> & Partial<Session['sent'][number]>)[]
   prViews?: Partial<PrViews>
   /** Answers saved before `startedAt` have none. */
-  lastAnswers?: Partial<Record<CallKind['call'], SavedAnswer | null>>
+  lastAnswers?: Partial<Record<RecordedCallKind['call'], SavedAnswer | null>>
 }
 
 /**

@@ -2,6 +2,7 @@ import { isRowTabRunning } from './arrivals'
 import { drawnPrs, openPrViews } from './pr-views'
 import { isPrTabRunning, threadSentIn } from './pr-rows'
 import { olderPrsText, sessionPrs } from '../domain/pr-fetch'
+import { ownPrTest } from '../domain/session-repos'
 import { prOrderView } from './pr-order'
 import type { DrawnPr } from './pr-views'
 import type { PrOrderView } from './pr-order'
@@ -68,7 +69,7 @@ export type SessionView = InboxView & {
   turns: Turns
   prs: PrTab
   statusPage: StatusPage
-  /** The Status tab's page: what is left of the goal, who has each step, and what needs the person. */
+  /** The Status tab's page: what is left of the goal, whom each step waits on, and what needs the person. */
   steps: StepsPage
   /** Whether each source the view draws is current. Each PR's is in `sync.prs` by ref. */
   sync: ViewSync
@@ -230,7 +231,7 @@ function prTabOf(
       isPrRowId(id) ? prTabHoldSince(feedbackOf(id, last, undefined, s.presence, now)) : null,
     ),
   )
-  const drawn = drawnPrs(s.prViews, s.ledger, lastActions, {
+  const placing = {
     shownSince,
     timesAway,
     lastTypedMessageAt: s.presence.lastTypedMessageAt,
@@ -240,7 +241,8 @@ function prTabOf(
     undoShown,
     undoOut,
     pressOutSince,
-  })
+  }
+  const drawn = drawnPrs(s.prViews, s.ledger, lastActions, placing, ownPrTest(s))
   const isSent = threadSentIn(lastActions)
 
   return {

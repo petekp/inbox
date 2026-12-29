@@ -158,6 +158,9 @@ export type HelpKey = { keys: string; does: string }
 
 /** The key that presses Undo, which no row's selection holds: a closed row settles and the selection moves on. */
 export const UNDO_KEY = 'u'
+
+/** The key that puts away the next session's row on an empty tab. No row's key takes it. */
+export const NOT_NOW_KEY = 'n'
 /** Collapses the selected row, or expands it once collapsed. */
 export const COLLAPSE_KEY = 'z'
 /**
@@ -235,6 +238,7 @@ export function helpKeys(look: Look): HelpKey[] {
         collapseKey,
         foldAllKey,
         undoKey,
+        { keys: NOT_NOW_KEY, does: "Put away the next session's row on an empty tab" },
         ...PR_TAB_HELP_KEYS,
         { keys: '?', does: 'Open or close help' },
         { keys: 'esc', does: "Close help, or move focus back to the agent's terminal" },

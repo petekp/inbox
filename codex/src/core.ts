@@ -1,16 +1,18 @@
 import { isTabOpen as isMcpTabOpen, lookOnView as mcpLookOnView } from '../../core/runtime/mcp-tab'
 import type { HeardState, McpTabView } from '../../core/view/mcp-tab'
 import { KEPT_PERSON_TURNS, withPersonTurn } from '../../core/domain/ledger-expiry'
+import { prsPersonNamed, withPersonPrs } from '../../core/domain/session-repos'
 import { endTurn as endSessionTurn, notePrompt as notePromptIn } from '../../core/runtime/session-turns'
 import { withShownDialogRow } from '../../core/view/dialog-row'
 import { sessionView } from '../../core/view/session-view'
-import type { SentBy } from '../../core/runtime/session-turns'
+import type { SentBy } from '../../core/runtime/message-moves'
 import type { SessionView } from '../../core/view/session-view'
 import { NO_HOLDS } from '../../core/view/timing'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import { withPressesShown } from '../../core/view/shown-press'
 import type { ShownPress } from '../../core/view/shown-press'
 import { answerMessage } from './dialog-reply'
+import { withDialogAnswers } from './dialogs'
 import { screenTabOf } from '../../core/view/tabs'
 import type { Holds } from '../../core/view/timing'
 import { SETTLE_WINDOW_MS } from './settle'
@@ -49,15 +51,21 @@ export function notePrompt(
   delegate: DelegateRead = null,
   isSubagent = false,
 ): { state: SessionState; notes: string[]; sentBy: SentBy | null } {
-  return notePromptIn(CODEX, s, text, isTabOpen(s, now), delegate, false, isSubagent ? null : now)
+  const answered = withDialogAnswers(s, text, now)
+
+  return notePromptIn(CODEX, answered, text, isTabOpen(s, now), delegate, false, isSubagent ? null : now)
 }
 
 /** The `turn_trigger` values of a turn the person started: in the composer, by editing a message, or from a phone. */
 const PERSON_TRIGGERS = new Set(['composer', 'edit_user_message', 'remote_ios'])
 
-/** `s` with its current ledger turn noted as a prompt of the turn `turnId` that no press and no other agent sent. */
-export function withUntaggedPrompt(s: SessionState, turnId: string): SessionState {
-  const untaggedPrompts = [...s.untaggedPrompts, { turnId, ledgerTurn: s.ledger.turn }].slice(-KEPT_PERSON_TURNS)
+export const isPersonTrigger = (trigger: string | null) => trigger !== null && PERSON_TRIGGERS.has(trigger)
+
+/** `s` with its current ledger turn noted as the prompt `text` of the turn `turnId` that no press and no other agent sent. */
+export function withUntaggedPrompt(s: SessionState, turnId: string, text: string): SessionState {
+  const prs = prsPersonNamed(s, text)
+  const prompt = { turnId, ledgerTurn: s.ledger.turn, ...(prs.length > 0 ? { prs } : {}) }
+  const untaggedPrompts = [...s.untaggedPrompts, prompt].slice(-KEPT_PERSON_TURNS)
 
   return { ...s, untaggedPrompts }
 }
@@ -69,12 +77,15 @@ export function withUntaggedPrompt(s: SessionState, turnId: string): SessionStat
  */
 export function withTypedPrompts(s: SessionState, triggers: ReadonlyMap<string, string | null>): SessionState {
   const untaggedPrompts = s.untaggedPrompts.filter(({ turnId }) => !triggers.has(turnId))
-  const typed = s.untaggedPrompts.filter(({ turnId }) => PERSON_TRIGGERS.has(triggers.get(turnId) ?? ''))
+  const typed = s.untaggedPrompts.filter(({ turnId }) => isPersonTrigger(triggers.get(turnId) ?? null))
 
   return {
     ...s,
     untaggedPrompts,
-    ledger: typed.reduce((ledger, { ledgerTurn }) => withPersonTurn(ledger, ledgerTurn), s.ledger),
+    ledger: typed.reduce(
+      (ledger, { ledgerTurn, prs = [] }) => withPersonPrs(withPersonTurn(ledger, ledgerTurn), prs),
+      s.ledger,
+    ),
   }
 }
 
@@ -134,6 +145,10 @@ export function noteToolCall(s: SessionState, turnId: string | null, now: number
   return isPromptMissed(s.heard, turnId) ? { ...s, heard: { ...s.heard, promptMissedAt: now } } : s
 }
 
+/** Whether a turn ran since the last prompt hook with no prompt hook of its own. */
+export const hasMissedPrompt = (h: Heard): boolean =>
+  h.promptMissedAt !== null && (h.promptAt === null || h.promptMissedAt >= h.promptAt)
+
 /**
  * Whether the session's hooks are running: `none` when no hook ran, `partial`
  * when SessionStart did not run but another hook did, when UserPromptSubmit
@@ -142,11 +157,10 @@ export function noteToolCall(s: SessionState, turnId: string | null, now: number
  */
 export function heardState(h: Heard): HeardState {
   if (h.startAt === null && h.promptAt === null && h.stopAt === null) return 'none'
-  const isMissed = h.promptMissedAt !== null && (h.promptAt === null || h.promptMissedAt >= h.promptAt)
   // Prompts in one turn, such as a steer, share its turn id. A prompt with no turn id counts on its own.
   const turns = h.promptTurns.length > 0 ? h.promptTurns.length : h.prompts
 
-  return h.startAt === null || isMissed || (turns >= 2 && h.stops === 0) ? 'partial' : 'heard'
+  return h.startAt === null || hasMissedPrompt(h) || (turns >= 2 && h.stops === 0) ? 'partial' : 'heard'
 }
 
 export type View = SessionView & {

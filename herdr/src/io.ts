@@ -138,6 +138,7 @@ export function herdrIo(calls: HerdrCalls) {
   ): HereIo => ({
     machine,
     run: herdrRun,
+    runThere: runOn(calls, machine),
     home: calls.home(),
     projectFolder,
     copy: text => cx.write_to_clipboard(text),

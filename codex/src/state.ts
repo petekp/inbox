@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 
-import type { CallFailure, CallKind, Child, Exchange, Session } from '../../types'
+import type { CallFailure, Child, Exchange, RecordedCallKind, Session } from '../../types'
 import { checkVersion, SESSION_VERSION } from '../../core/domain/session-version'
 import { emptySession, upgradeSession, NO_CALL_FAILURES } from '../../core/view/session-files'
 import { diagnosticLines } from './diagnostics'
@@ -19,8 +19,8 @@ type SavedModelFailure = {
   signal?: string | null
   errorCode?: string | null
   timeoutMs?: number | null
-  call?: CallKind['call'] | null
-  reads?: CallKind['reads'] | null
+  call?: RecordedCallKind['call'] | null
+  reads?: RecordedCallKind['reads'] | null
   isRetry?: boolean | null
   elapsedMs?: number | null
 }
@@ -85,8 +85,6 @@ export type SessionState = Session & {
    * up to it. A turn that ended after it in the rollout reached no Stop. Null when the inbox has covered none.
    */
   coveredTurn: string | null
-  /** The delivery given beside the last typed prompt, and that prompt's turn, until a later hook settles it. */
-  besidePrompt?: { turnId: string; deliveryId: string }
   /** The prompts that no press and no other agent sent, oldest first, until a Stop reads what started their turns. */
   untaggedPrompts: UntaggedPrompt[]
   /**
@@ -106,6 +104,15 @@ export type SessionState = Session & {
    * hooks, and name the shell call as `parent_tool_use_id`. The patch's `edited` lines then replace this line.
    */
   shellLines: Record<string, string>
+  /**
+   * Whether the person stopped the newest turn, or quit Codex during it, by the chat's log. What they press then waits
+   * for their next message.
+   */
+  stopped?: true
+  /** The messages the inbox keeps for a hook to give, by their delivery ids in `sent`. */
+  kept?: string[]
+  /** The kept messages a hook gave the agent, until the chat's log settles each. */
+  handovers?: Handover[]
   /**
    * The newest report Herdr took from a hook or an update: its key from `herdrReportKey`, and its `seq`. Each runs in
    * its own process, so this is how a later one knows its report would change nothing.
@@ -148,8 +155,23 @@ export type SessionState = Session & {
   endedAt: number | null
 }
 
-/** A prompt whose sender its hook does not name: the id of its Codex turn, and the ledger turn it started. */
-type UntaggedPrompt = { turnId: string; ledgerTurn: number }
+/**
+ * A message a hook gave the agent at `at`, during the turn `turnId`. `isBesidePrompt` marks one that went beside a prompt
+ * the person typed after it, and `isAtTurnEnd` one that kept a turn from ending. Neither has its id in the text.
+ */
+export type Handover = {
+  deliveryId: string
+  turnId: string
+  at: number
+  isBesidePrompt?: true
+  isAtTurnEnd?: true
+}
+
+/**
+ * A prompt whose sender its hook does not name: the id of its Codex turn, the ledger turn it started, and the PRs it
+ * names, absent when none.
+ */
+type UntaggedPrompt = { turnId: string; ledgerTurn: number; prs?: string[] }
 
 type DelegateCall = { command: string; at: number; before: Child[] }
 
@@ -209,6 +231,7 @@ export function isPrFetchRunning(s: SessionState): boolean {
 
 /** State an earlier build saved, with the keys it kept for session checks and the claim send-back. */
 type Saved = Omit<Partial<SessionState>, 'turn' | 'pending' | 'sent'> & {
+  besidePrompt?: { turnId: string; deliveryId?: string; deliveryIds?: string[] }
   lastModelFailure?: SavedModelFailure | null
   sent?: (Omit<SessionState['sent'][number], 'row' | 'queuedId' | 'pressedAt' | 'deliveryId'> &
     Partial<SessionState['sent'][number]>)[]
@@ -224,6 +247,15 @@ type Saved = Omit<Partial<SessionState>, 'turn' | 'pending' | 'sent'> & {
   pending?: { ex: Exchange & { checks?: unknown }; turnsStarted: number; failed?: true }[]
 }
 
+/** An earlier build saved what went beside the last prompt in a field of its own, and one delivery as `deliveryId`. */
+const besidePromptOf = ({ turnId, deliveryId, deliveryIds }: NonNullable<Saved['besidePrompt']>): Handover[] =>
+  (deliveryIds ?? (deliveryId === undefined ? [] : [deliveryId])).map(id => ({
+    deliveryId: id,
+    turnId,
+    at: 0,
+    isBesidePrompt: true,
+  }))
+
 /** State saved by an earlier build, with any field it lacks, and without the keys it no longer has. */
 function upgraded(saved: Saved, sessionId: string): SessionState {
   checkVersion(saved)
@@ -237,6 +269,7 @@ function upgraded(saved: Saved, sessionId: string): SessionState {
     subagents: _subagents,
     remoteViewers: _viewers,
     typedTurn,
+    besidePrompt,
     ...kept
   } = saved
   const { sentBack: _sentBack, ...turn } = saved.turn ?? {}
@@ -262,6 +295,7 @@ function upgraded(saved: Saved, sessionId: string): SessionState {
       turn,
       pending: (saved.pending ?? []).map(({ ex: { checks: _exChecks, ...ex }, ...p }) => ({ ...p, ex })),
     }),
+    ...(besidePrompt ? { handovers: [...(saved.handovers ?? []), ...besidePromptOf(besidePrompt)] } : {}),
     shownTab: isShownTab(saved.shownTab) ? saved.shownTab : base.shownTab,
     heard,
     ...(saved.callFailures ? {} : { callFailures: withSavedFailure(saved) }),

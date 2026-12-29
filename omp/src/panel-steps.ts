@@ -1,7 +1,7 @@
 import { cellWidth } from '../../core/domain/text'
 import { stepClock, steppedTitleTint } from '../../core/view/arrivals'
 import { resumeOf } from '../../core/view/banners'
-import { MIN_TEXT_COLUMN_CELLS } from '../../core/view/layout'
+import { leastNameRoom } from '../../core/view/steps-owner'
 import { CHOICE_FIELD } from '../../core/view/choice-reply'
 import { deliveryLabel, ROW_COPY } from '../../core/view/rows'
 import { STATUS_TEXT_LINES } from '../../core/view/status-page'
@@ -19,7 +19,7 @@ import type { Draw } from './panel-draw'
 import { goalEntries } from './panel-goal'
 import type { Entry } from './panel-lines'
 import {
-  changeLines,
+  sentenceLines,
   drawPageRow,
   foldLine,
   PAGE_MARK_AT,
@@ -149,17 +149,18 @@ function continueFailure(screen: PanelScreen, ui: PanelUi, stop: StepsStop): { t
 function noteEntries(note: StepsNote, isOpen: boolean): Entry[] {
   const title = entry(note.id, (d, isSelected) => {
     const { width, style: s } = d
+    const muted = (text: string) => indented(text, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim)
+    if (note.isEmpty) return muted(note.title)
     const head = foldLine(d, note.title, { isOpen, isSelected, at: PAGE_MARK_AT, paint: t => t })
     const decidedHead =
       note.decided.length === 0
         ? []
         : [
-            ...(note.changes.length === 0 ? [] : ['']),
-            ...(note.decidedTitle === null
-              ? []
-              : indented(note.decidedTitle, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim)),
+            ...(note.sentences.length === 0 ? [] : ['']),
+            ...(note.decidedTitle === null ? [] : muted(note.decidedTitle)),
           ]
-    const body = isOpen ? [...note.changes.flatMap(c => changeLines(c, d)), ...decidedHead] : []
+    const later = note.later === null ? [] : muted(note.later)
+    const body = isOpen ? [...note.sentences.flatMap(x => sentenceLines(x, d)), ...later, ...decidedHead] : []
 
     return [...head, ...body]
   })
@@ -191,13 +192,13 @@ function choiceEntry(choice: NoteChoice): Entry {
   })
 }
 
-/** A step's name, with who has it at the right end of its first line, then where it stands. */
+/** A step's name, with whom it waits on at the right end of its first line, then where it stands. */
 function stepLines(step: StepRow, d: Draw): string[] {
   const { width, now, ui, style: s } = d
   const { owner } = step
   const full = pageRoom(PAGE_MARK_AT, width)
   const beside = owner ? full - cellWidth(owner.text) - 2 : full
-  const isOwnerBeside = beside >= MIN_TEXT_COLUMN_CELLS
+  const isOwnerBeside = beside >= leastNameRoom(step.name, cellWidth)
   const clock = stepClock(new Map(Object.entries(ui.closedSeen)), step)
   const share = steppedTitleTint(clock, now)
   const paintName = (t: string) => (share > 0 ? s.tint('key', share, t) : t)

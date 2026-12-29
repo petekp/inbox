@@ -13,13 +13,17 @@ import { guidanceText } from '../domain/model-text'
 import type { ScreenTab } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
 import type { GitPlace } from '../domain/gh'
-import { linkedPrs, sessionPrs } from '../domain/pr-fetch'
-import { lastHereOf, openTurn } from '../domain/presence'
+import { sessionPrs } from '../domain/pr-fetch'
+import { prsPersonNamed, withOwnPrsNewest, withPersonPrs, withPlaceLeft } from '../domain/session-repos'
+import { withReplyLinks, withWorkPaths } from '../domain/session-repos'
+import { isLaunchPrompt, lastHereOf, openTurn } from '../domain/presence'
 import { isDismissed } from '../view/pr-views'
 import { withDismissedPrsNamed, withPrsAskedBack } from '../view/pr-asked-back'
-import { withArrival, withUnconfirmed } from '../view/press-reducer'
+import { withOtherPrsApart } from '../view/saved-other-prs'
+import { withLostAnswersTold, withTextArrived } from './message-moves'
+import type { SentBy } from './message-moves'
 import { replyPrRefs } from '../domain/pr-refs'
-import type { Exchange, Press, Session, TurnEnd, TypedTime } from '../../types'
+import type { Exchange, Session, TurnEnd, TypedTime } from '../../types'
 import { NO_TURN } from '../view/session-files'
 import { unsentAnswers, withArrivedReplies, withRepliesOnTheirWay } from '../domain/closed-answers'
 import { repliedAtTurnEnd } from '../domain/last-actions'
@@ -76,6 +80,7 @@ export function cleared<S extends Session>(s: S): S {
       lastTurnEnd: null,
       lastHere: null,
       back: null,
+      awayNote: null,
       typedTime: null,
     },
     lastActions: {},
@@ -86,12 +91,6 @@ export function cleared<S extends Session>(s: S): S {
     lastOverviewCallAt: null,
   }
 }
-
-/**
- * The press that sent a message that arrived, or null for a message no row press sent, and the delivery id the message
- * went out with, if it had one.
- */
-export type SentBy = { press: Press | null; deliveryId?: string | null }
 
 /**
  * Records a prompt that arrived and returns what the agent reads beside it, and the press that sent it, if one did.
@@ -108,7 +107,7 @@ export function notePrompt<S extends Session>(
   isFromPerson = true,
   now: number | null = null,
 ): { state: S; notes: string[]; sentBy: SentBy | null } {
-  const matched = matchSent(s, text)
+  const matched = withTextArrived(s, text)
   const r = recordPrompt(
     host,
     startTurn(matched.state),
@@ -122,91 +121,6 @@ export function notePrompt<S extends Session>(
   )
 
   return { ...r, sentBy: matched.sentBy }
-}
-
-/** `s` with the press message `text` marked arrived, as when its prompt reaches a hook. */
-export function withSentArrived<S extends Session>(s: S, text: string): S {
-  return matchSent(s, text).state
-}
-
-/**
- * Matches an arrived prompt to the message a press sent, by its text, since a
- * prompt's arrival carries only that.
- */
-function matchSent<S extends Session>(s: S, text: string): { state: S; sentBy: SentBy | null } {
-  const sameText = (a: string) => a.trim() === text.trim()
-  const matchingAt = s.sent.findIndex(x => sameText(x.text))
-  if (s.sent[matchingAt]?.phase === 'uncertain') return uncertainArrival(s, matchingAt, sameText)
-  const matching = matchingAt >= 0 ? s.sent[matchingAt] : undefined
-  // A host's own send can arrive before its delivery returns, while its record still reads attempting.
-  const isMatchable =
-    matching !== undefined &&
-    (matching.phase === undefined ||
-      matching.phase === 'accepted' ||
-      (matching.phase === 'attempting' && matching.deliveryId !== null))
-  const sentAt = isMatchable ? matchingAt : -1
-  const sent = sentAt >= 0 ? s.sent[sentAt] : undefined
-  const eligible =
-    sent?.deliveryId === null
-      ? Object.fromEntries(
-          Object.entries(s.lastActions).filter(
-            ([_id, last]) =>
-              (last.delivery?.state === 'queued' || last.delivery?.state === 'unconfirmed') &&
-              last.delivery.id === undefined,
-          ),
-        )
-      : s.lastActions
-  const arrived =
-    sent && sent.row !== null
-      ? {
-          ...s.lastActions,
-          ...(sent.deliveryId === null
-            ? withUnconfirmed(eligible, sent.text)
-            : withArrival(eligible, sent.text, sent.pressedAt ?? undefined, sent.deliveryId)),
-        }
-      : s.lastActions
-  const lastActions = s.sent
-    .slice(matchingAt + 1)
-    .reduce(
-      (actions, later) =>
-        sameText(later.text) && later.row !== null
-          ? withUnconfirmed(actions, later.text, later.pressedAt ?? undefined, later.deliveryId)
-          : actions,
-      arrived,
-    )
-
-  return {
-    state: {
-      ...s,
-      lastActions,
-      sent: sent ? s.sent.filter((_x, i) => i !== sentAt) : s.sent,
-    },
-    sentBy: sent ? { press: sent.press, deliveryId: sent.deliveryId } : null,
-  }
-}
-
-/**
- * An arrival whose earliest same-text record, at `firstAt`, is an uncertain attempt. Either that message or the next
- * send with the same text may be the one that arrived, so the arrival takes both records and confirms neither, and each
- * later send with that text reads not confirmed.
- */
-function uncertainArrival<S extends Session>(
-  s: S,
-  firstAt: number,
-  sameText: (text: string) => boolean,
-): { state: S; sentBy: SentBy | null } {
-  const nextAt = s.sent.findIndex((x, i) => i > firstAt && sameText(x.text))
-  const lastActions = s.sent
-    .slice(firstAt + 1)
-    .reduce(
-      (actions, later) =>
-        sameText(later.text) && later.row !== null
-          ? withUnconfirmed(actions, later.text, later.pressedAt ?? undefined, later.deliveryId)
-          : actions,
-      s.lastActions,
-    )
-
-  return { state: { ...s, lastActions, sent: s.sent.filter((_x, i) => i !== firstAt && i !== nextAt) }, sentBy: null }
 }
 
 /**
@@ -250,11 +164,13 @@ export function turnEnded<S extends Session>(s: S, at: number | null, clock?: nu
 
 /**
  * Notes that the person sent `text`, a message they typed, at `at`. A host never calls it for one a press sent. One that
- * another agent typed into the session through Herdr is not the person's, so it changes nothing. A choice the agent made
+ * another agent typed into the session through Herdr is not the person's, so it changes nothing, and the prompt that
+ * launched a delegate session, as `delegate` says, only saves when it came. A choice the agent made
  * since the person was last here stays unseen, since an open Status does not show that they read it. The rows that settled
  * before it fold, as `core/view/timing.ts:isSettledInPlace` says.
  */
-export function messageTyped<S extends Session>(s: S, at: number, text: string): S {
+export function messageTyped<S extends Session>(s: S, at: number, text: string, delegate: DelegateRead): S {
+  if (isLaunchPrompt(s, delegate)) return { ...s, presence: { ...s.presence, launchedAt: at } }
   if (isAgentMessage(text)) return s
   const look = s.ledger.overview?.look ?? null
   const hereBefore = lastHereOf(s)?.at ?? -Infinity
@@ -306,17 +222,28 @@ function withoutCutOffTurn<S extends Session>(s: S): S {
 
 /**
  * The session with the folder it started in, kept from the first time a host names it, and the branch and GitHub
- * repository the host read in its folder now. A repository git could not list keeps the one saved before.
+ * repository the host read in its folder now. A repository git could not list keeps the one saved before. The first read
+ * that lists the folder's remotes takes the PRs of other repositories off the PRs tab, by `withOtherPrsApart`.
  */
 export function placed<S extends Session>(s: S, folder: string, git: GitPlace): S {
+  const isListed = git.repo !== undefined
+  const remotePaths = isListed ? git.remotePaths : s.place?.remotePaths
   const place = {
     folder: s.place?.folder || folder,
     branch: git.branch === 'HEAD' ? null : git.branch,
-    repo: git.repo === undefined ? (s.place?.repo ?? null) : git.repo,
+    repo: isListed ? git.repo : (s.place?.repo ?? null),
+    ...(remotePaths ? { remotePaths } : {}),
   }
-  const isSame = s.place?.folder === place.folder && s.place.branch === place.branch && s.place.repo === place.repo
+  const isSameRepo = s.place?.repo === place.repo && s.place?.remotePaths?.join() === remotePaths?.join()
+  const isSame = s.place?.folder === place.folder && s.place.branch === place.branch && isSameRepo
+  const moved = isSame ? s : { ...s, place, ledger: withPlaceLeft(s.ledger, s.place, place) }
 
-  return isSame ? s : { ...s, place }
+  return isListed ? withOtherPrsApart(moved) : moved
+}
+
+/** The session with no place, for one that moved to another folder. The repositories it left stay ones it works in. */
+export function withoutPlace<S extends Session>(s: S): S {
+  return { ...s, place: null, ledger: withPlaceLeft(s.ledger, s.place, null) }
 }
 
 /**
@@ -346,8 +273,11 @@ export function recordPrompt<S extends Session>(
   isFromPerson = true,
   now: number | null = null,
 ): { state: S; notes: string[] } {
-  const s = withoutCutOffTurn(current)
   const isOwnWords = sentBy === null && !isAgentMessage(text)
+  const isTypedMessage = isFromPerson && isOwnWords && personSource === 'prompt'
+  const isLostTold = isTypedMessage && host.tellsLostAnswers
+  const told = isLostTold ? withLostAnswersTold(current) : { state: current, lost: [] }
+  const s = withoutCutOffTurn(told.state)
   const isPersonTurn = sentBy !== null || (isFromPerson && isOwnWords)
   const counted = { ...s.ledger, turn: s.ledger.turn + 1 }
   const ledger = isPersonTurn ? withPersonTurn(counted) : counted
@@ -358,6 +288,7 @@ export function recordPrompt<S extends Session>(
     s.told,
     unsentAnswers(s.ledger.closed, s.lastActions),
     delegate,
+    new Set(told.lost),
   )
   const promptPerson = s.turn.person === null ? text : `${s.turn.person}\n\n${text}`
   const person = personSource === 'command' ? s.turn.person : promptPerson
@@ -369,7 +300,9 @@ export function recordPrompt<S extends Session>(
     turn: { ...s.turn, person, trigger: null, press: sentBy?.press ?? s.turn.press },
   }
 
-  const read = { state: isOwnWords ? withDismissedPrsNamed(state, text) : state, notes: r.notes }
+  const named = isOwnWords ? withDismissedPrsNamed(state, text) : state
+  const personPrs = isFromPerson && isOwnWords ? prsPersonNamed(named, text) : []
+  const read = { state: { ...named, ledger: withPersonPrs(named.ledger, personPrs) }, notes: r.notes }
 
   return now === null ? read : withPlanLeftNote(host, withGoalEditedNote(host, read), now)
 }
@@ -381,18 +314,18 @@ export function noteActivity<S extends Session>(s: S, line: string | null): S {
   return { ...s, turn: { ...s.turn, activity } }
 }
 
-/** Notes a finished shell command's findings: its activity lines, and its PRs linked to the session. */
+/** Notes a finished shell command's findings: its activity lines, its PRs linked to the session, and where it worked. */
 export function noteCommandOutput<S extends Session>(s: S, command: string, output: string): S {
   const found = commandFindings(command, output)
   const noted = found.lines.reduce((x, line) => noteActivity(x, line), s)
-  const ledger = withMadePrs(noted.ledger, found.prRefs)
+  const ledger = withWorkPaths(withMadePrs(noted.ledger, found.prRefs), found.workPaths)
 
   return ledger === noted.ledger ? noted : { ...noted, ledger }
 }
 
 /**
- * Links each PR the reply names, by `replyPrRefs`, except one the person or a fetch dismissed, so a merged PR an agent
- * mentions stays off the PRs tab. One the person dismissed comes back as `withPrsAskedBack` says. Queues the turn's
+ * Links each PR the reply names, by `replyPrRefs` and `withReplyLinks`, except one the person or a fetch dismissed, so
+ * a merged PR an agent mentions stays off the PRs tab, as one in another project's repository does. One the person dismissed comes back as `withPrsAskedBack` says. Queues the turn's
  * exchange for the inbox model. A turn with no reply queues nothing unless `queuesEmptyReply` is set, as for a turn
  * whose question dialog the person dismissed. `tab` names the tab the inbox shows, for the model's note on what the
  * person sees.
@@ -406,18 +339,17 @@ export function endTurn<S extends Session>(
   { tab = null, queuesEmptyReply = false }: { tab?: ScreenTab | null; queuesEmptyReply?: boolean } = {},
 ): S {
   const s = withPrsAskedBack(ended, reply)
-  const { tracked, repo } = sessionPrs(s)
-  const named = replyPrRefs(
-    reply,
-    repo,
-    tracked.map(t => t.ref),
-  )
   const isKept = (ref: string) => !isDismissed(s.lastActions, ref)
-  const links = named.links.filter(isKept)
-  const linked = links.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, links) } : s.ledger
+  const { otherPrs } = s.ledger
+  const others = new Set(otherPrs)
+  const { tracked, repo } = sessionPrs(s)
+  const ownPrs = tracked.map(t => t.ref).filter(ref => !others.has(ref))
+  const named = replyPrRefs(reply, repo, ownPrs)
+  const kept = otherPrs ? { ...s, ledger: { ...s.ledger, otherPrs: otherPrs.filter(isKept) } } : s
+  const linked = withReplyLinks(kept, named.links.filter(isKept))
   const base = {
     ...s,
-    ledger: withNewPrRefs(linked, named.bare.filter(isKept)),
+    ledger: withOwnPrsNewest({ ...s, ledger: withNewPrRefs(linked, named.bare.filter(isKept)) }),
     turn: NO_TURN,
   }
   if (reply.trim() === '' && !queuesEmptyReply) return base

@@ -10,9 +10,11 @@ import {
   delegateWaitsEnded,
 } from '../../core/domain/children'
 import { gitPlaceIn } from '../../core/domain/gh'
-import type { Run } from '../../core/domain/gh'
+import { isLaunchPrompt } from '../../core/domain/presence'
+import { quietPushPaths } from '../../core/domain/quiet-push'
+import { withWorkIn } from '../../core/domain/session-repos'
 import { delegatesInHerdr, herdrTarget } from '../../core/remote/herdr'
-import { DELEGATE_UNREAD, type DelegateRead } from '../../core/remote/hc-terminals'
+import { DELEGATE_UNREAD } from '../../core/remote/hc-terminals'
 import { toolActivity } from '../../core/domain/catch-up-text'
 import { isAgentMessage } from '../../core/domain/conversation'
 import { childEnded } from '../../core/domain/status-children'
@@ -31,91 +33,39 @@ import {
 } from '../../core/runtime/session-turns'
 import { claimedStatusRefresh, needsUpdate, statusChanged } from '../../core/runtime/session-status'
 import { ancestorCli, namedCli } from './cli'
-import { endTurn, heardState, noteHook, notePrompt, patchFiles, withTypedPrompts, withUntaggedPrompt } from './core'
+import {
+  endTurn,
+  heardState,
+  isTabOpen,
+  noteHook,
+  notePrompt,
+  patchFiles,
+  withTypedPrompts,
+  withUntaggedPrompt,
+} from './core'
+import { DIALOG_TOOL } from './dialog-reply'
+import { dialogAnswer } from './dialog-taken'
 import { dialogLines, noteTurnDialogs } from './dialogs'
 import { withEarlierHistory, withMissedTurns } from './history'
-import { lostTurnId, turnStillSeen } from './lost-turn'
+import { lastTurnEnd, turnStillSeen } from './lost-turn'
 import { turnSeen } from '../../core/runtime/session-presence'
-import type { ActiveTurn } from '../../types'
+import type { HookInput } from './hook-input'
+import { NAMES_PATCH, withoutActivity, withoutShellLine } from './shell-lines'
 import { sessionStore } from './state'
 import { lockedCommandStore } from '../../node-host/session-state'
-import { typedSinceTurn } from '../../core/domain/presence'
-import { giveBesidePrompt, heldHost, settleBesidePrompt } from './beside-prompt'
+import { CONTEXT_BYTES, giveBesidePrompt, heldHost, promptFacts } from './beside-prompt'
 import { markArrived } from '../../core/runtime/remote-command-state'
-import type { OnWrite } from './host'
-import type { HerdrTerminal } from '../../node-host/herdr-terminal'
 import { statePath, updateState } from './state'
 import type { SessionState } from './state'
 import { CODEX } from './texts'
-import type { HerdrOpened } from '../../core/remote/herdr-open'
+import type { HookDeps } from './hook-deps'
+import { hookHandover } from './hook-handover'
+import { removeStaleMarks, removeWaitingMark } from './waiting-mark'
 import { commandAnswer, isInboxCommand, OUTSIDE_HERDR } from './inbox-command'
 import { delegateCallNoted, unranDelegatesTakenBack } from './delegate-calls'
 import { rolloutMeta, subagentTaskName } from './rollout-rows'
 import { turnOf, turnTriggers } from './rollout-turns'
 import { rolloutReads, rolloutTail } from './transcript'
-
-export type HookInput = {
-  hook_event_name: string
-  session_id: string
-  turn_id?: string
-  /** Set when a subagent's hook fires. It carries the parent's session id. */
-  agent_id?: string
-  agent_type?: string
-  transcript_path: string | null
-  cwd?: string
-  source?: string
-  prompt?: string
-  tool_name?: string
-  tool_input?: Record<string, unknown>
-  tool_use_id?: string
-  /** Set on the `apply_patch` hooks of a patch Codex took out of a shell call. It names that shell call. */
-  parent_tool_use_id?: string
-  /** True when Guardian reviews a recorded call. Codex runs nothing for it. */
-  review_only?: boolean
-  last_assistant_message?: string | null
-}
-
-/** The session with the lines of `lines` taken out of the running turn's activity. */
-const withoutActivity = (s: SessionState, lines: string[]): SessionState => {
-  const activity = s.turn.activity.filter(line => !lines.includes(line))
-
-  return activity.length === s.turn.activity.length ? s : { ...s, turn: { ...s.turn, activity } }
-}
-
-/** Codex runs a shell call of `apply_patch` or `applypatch` with a patch as an `apply_patch` call of its own. */
-const NAMES_PATCH = /apply_?patch/
-
-/** The session with the line of the shell call `callId` taken out of the turn's activity. */
-const withoutShellLine = (s: SessionState, callId: string | undefined): SessionState => {
-  const line = callId === undefined ? undefined : s.shellLines[callId]
-  if (callId === undefined || line === undefined) return s
-  const { [callId]: _, ...shellLines } = s.shellLines
-
-  return { ...withoutActivity(s, [line]), shellLines }
-}
-
-export type HookDeps = {
-  dir: string
-  env: NodeJS.ProcessEnv
-  now: () => number
-  run: Run
-  /** The hook's parent process, where the search for the running codex starts. */
-  parentPid: number
-  /** The Codex process that runs the prompt's turn. */
-  turnRunner?: () => Promise<ActiveTurn['runner']>
-  startUpdate: (sessionId: string) => void
-  /** Starts the Status call a hook claimed for the running turn, in a process of its own. */
-  startStatusRefresh: (sessionId: string) => void
-  onWrite?: OnWrite
-  /** What the session's start and end do to the Herdr app terminal it runs in. Undefined outside one. */
-  herdrTerminal?: HerdrTerminal
-  /** Opens the inbox panel beside the Codex CLI's Herdr app terminal, or focuses the one there, for the person's mention. */
-  openPanel?: () => Promise<HerdrOpened>
-  /** Removes the session's summary, which scoped inboxes list. Undefined when there is no state folder. */
-  removeSummary?: (sessionId: string) => Promise<void>
-  /** The session that started this one, when this is a delegate session, which the inbox text beside a prompt names. */
-  delegate?: (sessionId: string) => Promise<DelegateRead>
-}
 
 export async function handleHook(input: HookInput, deps: HookDeps): Promise<Record<string, unknown> | null> {
   const id = input.session_id
@@ -123,7 +73,11 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
   if (!id) return null
   if (input.hook_event_name === 'SessionEnd') {
     if (existsSync(statePath(dir, id))) await updateState(dir, id, s => ({ ...s, endedAt: now() }), now)
-    await Promise.all([deps.herdrTerminal?.end(id), deps.removeSummary?.(id).catch(() => undefined)])
+    await Promise.all([
+      deps.herdrTerminal?.end(id),
+      deps.removeSummary?.(id).catch(() => undefined),
+      removeWaitingMark(dir, id).catch(() => undefined),
+    ])
 
     return null
   }
@@ -141,7 +95,6 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
     rolloutPath !== null && s.transcriptPath !== rolloutPath ? { ...s, transcriptPath: rolloutPath } : s
   const withHost = (s: SessionState): SessionState => withRollout(withCli(s))
   const held = heldHost(store, dir, id, now)
-  await settleBesidePrompt(held, input)
   let isMarkedBehind = false
   /**
    * Makes the reads of the rollout that the history check needs before the state lock, by checking the state
@@ -178,18 +131,30 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
   }
   const withCoveredTurn = (s: SessionState): SessionState =>
     rolloutPath !== null && input.turn_id ? { ...s, coveredTurn: input.turn_id } : s
+  const commands = lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read()))
+  const cli = cliPath ?? (await read()).cliPath
+  const readDelegate = async () => (await deps.delegate?.(id)) ?? null
+  const handover = hookHandover(held, {
+    run: deps.run,
+    cli,
+    isInApp: named !== null,
+    turnId: input.turn_id,
+    readDelegate,
+  })
+  const canSettleArrivals = ['PreToolUse', 'Stop'].includes(input.hook_event_name) && !input.agent_id
+  if (canSettleArrivals) await handover.settle({ onlyArrivals: true })
 
   switch (input.hook_event_name) {
     case 'SessionStart': {
       const root = input.cwd ?? ''
       const isNewRun = input.source !== 'compact'
-      const lostId = isNewRun ? await lostTurnId(await read(), rolloutPath) : null
-      const isLost = (s: SessionState) => lostId !== null && s.presence.activeTurn?.id === lostId
+      const lastTurn = isNewRun ? await lastTurnEnd(await read(), rolloutPath) : null
       // Codex runs SessionStart after compacting too, in the middle of a turn.
       const endsTurn = (s: SessionState) =>
         isNewRun
-          ? statusChanged(s.presence.isTurnRunning ? cutOffTurn(s, now(), isLost(s)) : turnEnded(s, null, now()), o =>
-              childrenCutOff(o, now()),
+          ? statusChanged(
+              s.presence.isTurnRunning ? cutOffTurn(s, now(), lastTurn?.isLost(s)) : turnEnded(s, null, now()),
+              o => childrenCutOff(o, now()),
             )
           : s
       const folder = rolloutPath === null ? null : meta.folder
@@ -212,6 +177,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
                   ...unreported(isNewRun ? reopenable(input.source === 'clear' ? cleared(s) : s) : s),
                   root,
                   endedAt: null,
+                  ...(lastTurn?.isStopped(s) ? { stopped: true as const } : {}),
                   ...(input.source === 'clear'
                     ? { untaggedPrompts: [], draftGeneration: (s.draftGeneration ?? 0) + 1 }
                     : {}),
@@ -224,6 +190,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         ),
       )
       if (isMarkedBehind) deps.startUpdate(id)
+      if (isNewRun) await handover.release()
 
       const context = startContext(CODEX, s, input.source)
 
@@ -262,33 +229,47 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
 
         return notePrompt(current, input.prompt ?? '', now(), delegate, input.agent_id !== undefined)
       }
+      const facts = await promptFacts(input, rolloutPath)
+      const typedAt = (s: SessionState) => facts.typedTime(s, now())
       const before = withLostEndCutOff(await read())
-      const pressedFirst = await giveBesidePrompt(held, input, before, (await promptNoted(before)).notes)
+      const isReleasing = facts.isReleasing(before)
+      const pressedFirst = await giveBesidePrompt(held, input, typedAt(before), (await promptNoted(before)).notes)
       await write(async s => {
-        const typed = typedSinceTurn(withLostEndCutOff(s), input.prompt ?? '', now())
+        const current = withLostEndCutOff(s)
+        const typed = typedAt(current)
+        const isFromPerson = facts.isTyped(current)
+        const stopped = facts.isStillStopped(s) || undefined
         const r = await promptNoted(s)
         notes = pressedFirst ? [pressedFirst, ...r.notes] : r.notes
         arrival = r.sentBy?.deliveryId
         if (input.agent_id) return r.state
         const started = noteHook(
-          turnSeen(turnStarted({ ...r.state, delegateCalls: [], shellLines: {} }, now()), runner, now(), input.turn_id),
+          turnSeen(
+            turnStarted({ ...r.state, delegateCalls: [], shellLines: {}, stopped }, now()),
+            runner,
+            now(),
+            input.turn_id,
+          ),
           'prompt',
           now(),
           input.turn_id,
         )
-        // Codex names no source for a prompt, so a prompt no press sent is one the person typed.
-        const isTyped = r.sentBy === null
+        if (r.sentBy !== null) return started
+        const prompt = input.prompt ?? ''
+        const isUntagged = !isAgentMessage(prompt)
+        const noted =
+          isUntagged && input.turn_id !== undefined ? withUntaggedPrompt(started, input.turn_id, prompt) : started
 
-        if (!isTyped) return started
-        const isUntagged = !isAgentMessage(input.prompt ?? '')
-        const noted = isUntagged && input.turn_id !== undefined ? withUntaggedPrompt(started, input.turn_id) : started
+        if (isLaunchPrompt(noted, delegate)) return messageTyped(noted, now(), prompt, delegate)
 
-        return withTypedTime(messageTyped(noted, now(), input.prompt ?? ''), typed)
+        return isFromPerson ? withTypedTime(messageTyped(noted, now(), prompt, delegate), typed) : noted
       })
-      await markArrived(
-        lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),
-        arrival,
-      )
+      await markArrived(commands, arrival)
+      if (!input.agent_id) await handover.settle({ currentTurnId: input.turn_id })
+      const room = CONTEXT_BYTES - Buffer.byteLength(notes.join('\n\n'))
+      const canGive = facts.startsTurn(before) || isReleasing
+      const given = canGive ? await handover.giveBeside(room, isReleasing) : null
+      if (given !== null) notes.push(given)
       if (isMarkedBehind) deps.startUpdate(id)
 
       return notes.length === 0
@@ -310,6 +291,16 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         )
 
         return null
+      }
+      if (tool === DIALOG_TOOL) {
+        const delegate = () => deps.delegate?.(id).catch(() => DELEGATE_UNREAD) ?? Promise.resolve(null)
+        const isShown = (s: SessionState) => deps.herdrTerminal !== undefined || isTabOpen(s, now())
+        const isSubagent = input.agent_id !== undefined
+        const call = { questions: toolInput.questions, callId: input.tool_use_id, isSubagent, isShown, delegate }
+        const update = (change: (s: SessionState) => SessionState) =>
+          write(s => change(turnStillSeen(withRollout(s), now())))
+
+        return dialogAnswer<SessionState>(call, { read, update }, now)
       }
       const line = toolActivity(tool, toolInput)
       const callId = input.tool_use_id
@@ -346,6 +337,9 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
 
       return null
     }
+    case 'PostToolUse':
+      await removeStaleMarks(dir)
+      return input.agent_id ? null : handover.give()
     case 'SubagentStart': {
       const ref = input.agent_id
       if (!ref) return null
@@ -363,6 +357,8 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       return null
     }
     case 'Stop': {
+      const given = await handover.giveAtEnd()
+      if (given !== null) return given
       const folder = input.cwd
       const before = read()
       // Herdr is asked outside the write: its run can last its whole timeout, and the server's views and presses wait
@@ -376,17 +372,26 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         ),
       ])
       const { dialogs, commands, plan, texts, unran, unranDelegates } = turnOf(tail, input.turn_id)
+      const pushed = await Promise.all(
+        commands.map(c => quietPushPaths(deps.run, c.command, c.output, c.folder ?? folder ?? '/')),
+      )
       // Codex runs Stop without writing the rollout out first, so the rollout can lack the turn's last message.
       const reply = turnReply(texts, input.last_assistant_message ?? '')
       const withHistory = await readHistoryAhead(() => before, tail)
       const lines = dialogs.flatMap(d => dialogLines(d))
+      let hasMore = false
       const written = await write(async s => {
+        hasMore = await handover.hasMore(s)
+        if (hasMore) return s
         const withLines = lines.reduce(
           (x, line) => noteActivity(x, line),
           withoutActivity(noteTurnDialogs(withHost(await withHistory(s)), dialogs), unran),
         )
         const withRan = { ...unranDelegatesTakenBack(withLines, unranDelegates), delegateCalls: [], shellLines: {} }
-        const withOutput = commands.reduce((x, c) => noteCommandOutput(x, c.command, c.output), withRan)
+        const withOutput = commands.reduce(
+          (x, c) => noteCommandOutput(x, c.command, c.output),
+          withWorkIn(withRan, pushed.flat()),
+        )
         // A wait on a delegate holds the turn, so the delegate's turn settled by Stop, where the turn's commands are read.
         const waited = statusChanged(withOutput, o =>
           commands.reduce((x, c) => delegateWaitsEnded(x, c.command, now()), o),
@@ -404,7 +409,9 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
 
         return plan === null ? ended : { ...ended, hostTasks: plan }
       })
+      if (hasMore) return handleHook(input, deps)
       if (needsUpdate(written)) deps.startUpdate(id)
+      await handover.release()
 
       return null
     }

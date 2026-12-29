@@ -220,6 +220,11 @@ export type SessionStatus = {
    */
   goalRemoved: GoalRemoved | null
   milestones: Milestone[]
+  /**
+   * The newest finished milestones of goals that changed since, oldest first, for what tells the person what finished
+   * while they were away. Absent until a goal with one changes, and in a Status an earlier build saved.
+   */
+  pastSteps?: Milestone[]
   nextMilestoneId: number
   /** What each subject serves, by subject id, as the Status call linked them. A subject with no entry is not linked yet. */
   serves: Record<string, Serves>
@@ -266,9 +271,10 @@ export type SessionStatus = {
  * The folder a session runs in, and its branch and the GitHub repository of its remotes, as "owner/name", when the host
  * last read them (`core/domain/gh.ts:gitPlaceIn`). A host keeps the first folder it saves until the session moves away
  * from it or that folder is gone. `repo` is null when no remote is on GitHub, and absent from a place saved before
- * hosts read it.
+ * hosts read it. `remotePaths` are the paths of all its remotes, as "owner/name" in lower case, such as a fork's and its
+ * upstream's, and absent when `repo`'s is the only one.
  */
-export type Place = { folder: string; branch: string | null; repo?: string | null }
+export type Place = { folder: string; branch: string | null; repo?: string | null; remotePaths?: string[] }
 
 export type Item = {
   id: string
@@ -297,6 +303,8 @@ export type Item = {
   from: 'record' | 'update'
   /** The open Codex dialog question this item copies. Only the Codex host sets it. */
   dialog?: DialogLink
+  /** The inbox took it from a dialog call. With no `dialog`, it refused that call. Only the Codex host sets it. */
+  isFromDialog?: true
   /**
    * The agent marked it a design choice: its options are designs or approaches it could try and show side by side.
    * Only these show Compare. An item saved before the mark kept this has none.
@@ -497,14 +505,18 @@ export type PointSend = { at: number; points: Record<string, PointAnswer>; deliv
  * queued after sending, unconfirmed when an identical arrival cannot identify its press, arrived when identified,
  * or failed when it will not enter. `sentAt` is when the host sent a message that waited for Cancel; missing, the press
  * sent it, so the press's time is the send's. `previous` is the row's press before this one, which Cancel puts back;
- * its delivery stays current while it waits. Missing when there was none.
+ * its delivery stays current while it waits. Missing when there was none. `waitsForMessage` marks a held message whose
+ * Cancel has no end: the person stopped the agent, so it goes beside the next message they type.
  */
 export type Delivery =
-  | { state: 'held'; message: string; until: number; by: Press | null; previous?: LastAction }
+  | { state: 'held'; message: string; until: number; by: Press | null; previous?: LastAction; waitsForMessage?: true }
   | { state: 'queued'; message: string; id?: string; sentAt?: number }
   | { state: 'unconfirmed'; message: string; id?: string; sentAt?: number }
   | { state: 'arrived' }
   | { state: 'failed'; reason: string; id?: string }
+
+/** Row `row` as it was while its message waited for Cancel, so a message the agent never read can wait again. */
+export type HeldSend = { row: string; delivery: Extract<Delivery, { state: 'held' }> }
 
 /** A message the mod sent, as builds before the shared session saved it. */
 export type SentPrompt = { id: string; sessionId: string; text: string; pressedAt: number | null }
@@ -722,6 +734,12 @@ export type Ledger = {
   prs: string[]
   /** The PRs a `gh pr create` or `glab mr create` of this session made, which the tab keeps whoever GitHub says wrote them. Absent when none. */
   madePrs?: string[]
+  /** PRs a reply linked in repositories the session does not work in, as `withReplyLinks` says. The PRs tab leaves them out, and a task naming one still opens it. Absent until a host has read the session's folder. */
+  otherPrs?: string[]
+  /** The PRs the person's messages named by a link or with their repository, oldest first. Absent when none. */
+  personPrs?: string[]
+  /** Repositories the session pushed to, made a PR in, had a branch PR in or moved from, as paths without a host. Absent when none. */
+  workPaths?: string[]
   /** The order the agent set for the PRs tab with `order_prs`, or null for the tab's own order. The tab also shows the PRs it ranks, which are not in `prs` unless the session linked them. */
   prOrder: PrOrder | null
   nextId: number
@@ -760,18 +778,105 @@ export type TypedTime = { at: number; since: number }
 /** `turn` is the session's `turnsStarted` during the turn, and `at` its `lastReplyAt`. */
 export type TurnEnd = { turn: number; at: number; how: 'finished' | 'failed' | 'cancelled' }
 
+/** When the person was last here. A session an earlier build saved also holds where the goal's steps stood then. */
+export type LastHere = { at: number }
+
 /**
- * Where the goal's steps stood at a time, by milestone id. `goalSetAt` says which goal. `steps` is null with no goal,
- * while the goal waits for its steps, and when an earlier build saved the time.
+ * A sentence for the person who comes back: what they can use now, what comes next for them, or what went wrong.
+ * `cites` are the ids of the saved work it tells of.
  */
-export type LastHere = {
-  at: number
-  goalSetAt: number | null
-  steps: Record<string, 'open' | 'done' | 'dropped'> | null
+export type AwaySentence = { kind: 'use-now' | 'next' | 'went-wrong'; text: string; cites: string[] }
+
+/** The start of a reply that finished or changed work, and when the Status read it. */
+export type AwayPiece = { at: number; text: string }
+
+/**
+ * The newest model call that wrote sentences. `turn` is the session's `turnsStarted` as it was sent. `isOnReturn` says
+ * the person was back by then.
+ */
+export type AwayCall = {
+  askedAt: number
+  turn: number
+  isOnReturn: boolean
+  outcome: 'running' | 'answered' | 'failed'
 }
 
-/** Where the steps stood as the person left, and in `read` as they had read what changed. `read` is null until then. */
-export type Absence = LastHere & { read: LastHere | null }
+/**
+ * What one call wrote. `coversTo` is when it read the saved work. `isPartial` says that a sentence of the
+ * answer was dropped, because the saved work did not bear it out or the answer had too many. Absent when none was.
+ */
+export type AwayAnswer = { sentences: AwaySentence[]; coversTo: number; isPartial?: true }
+
+/** What tells the person what changed since `since`, when they were last here. */
+export type AwayNote = {
+  since: number
+  /** Kept from the moment they leave, oldest first, for the call to read. */
+  pieces: AwayPiece[]
+  /** What the note says. Null before a call answered. */
+  answer: AwayAnswer | null
+  /**
+   * What a call wrote while a person who came back had the Status open. It becomes `answer` when a look ends or the next
+   * one starts, so nothing moves under them as it arrives.
+   */
+  held: AwayAnswer | null
+  call: AwayCall | null
+}
+
+/**
+ * When the person left, and in `read` when they had read what changed. `read` is null until then.
+ * `endedAt` is when they came back, absent while they are away and in a session an earlier build saved.
+ */
+export type Absence = LastHere & { read: LastHere | null; endedAt?: number; note?: AwayNote }
+
+/** When the person and the agent were last active in a session, and how far its turns got. */
+export type Presence = {
+  /** Prompts that started a turn, and how many of those turns the inbox model has summarized. */
+  turnsStarted: number
+  turnsApplied: number
+  /** `behind`: the ledger may have missed a turn, and a host that can catch up does. Only `failed` shows. */
+  ledgerState: 'current' | 'behind' | 'failed'
+  /**
+   * An exchange failed twice and was dropped, so its reply never reached the ledger. A later update that applies
+   * keeps `failed` until a catch-up covers it.
+   */
+  hasDroppedReply: boolean
+  /** Update attempts in a row whose model answer failed since the ledger was last current, retries included. */
+  failedAttempts: number
+  /** The last catch-up could not read the conversation. The next update tries again, and a catch-up that reads it clears this. */
+  isConversationUnreadable: boolean
+  isUpdating: boolean
+  /** Whether the main agent's turn runs. A subagent's turn does not set it. */
+  isTurnRunning: boolean
+  /** When the running turn started; null when the host did not say. */
+  turnStartedAt: number | null
+  /** When the agent's last turn ended. */
+  lastReplyAt: number | null
+  /**
+   * When the person last sent a message they typed. A message a press sent does not count. A row that settled before
+   * it folds, once its Undo ends.
+   */
+  lastTypedMessageAt: number | null
+  /** The last typed message whose order among the presses is known. A slash command does not count. */
+  typedTime?: TypedTime | null
+  /**
+   * The turn the host last saw run. It stays after a turn that ended with no end event, so the next load can tell
+   * that the turn was lost. Null once a turn ends. Absent in a session an earlier build saved.
+   */
+  activeTurn?: ActiveTurn | null
+  /** How the last turn ended. Absent in a session an earlier build saved. */
+  lastTurnEnd?: TurnEnd | null
+  /** The person's last message or press here. Absent in a session an earlier build saved. */
+  lastHere?: LastHere | null
+  /** The person's last absence of `AWAY_MS` or longer, once they came back. */
+  back?: Absence | null
+  /** What will tell the person what changed since `lastHere`, once they have been away for `AWAY_MS`. */
+  awayNote?: AwayNote | null
+  /**
+   * When the prompt that launched a delegate session arrived. Another agent wrote it, so it does not count as a message
+   * the person typed. Absent in any other session.
+   */
+  launchedAt?: number | null
+}
 
 /** Why an API error stopped a turn. `text` holds the error's own word or code when the cause is `other`. */
 export type ApiError = { cause: 'rate-limit' | 'overloaded' | 'other'; text: string | null }
@@ -930,12 +1035,17 @@ export type StatusFailure = {
  * Which call of an update a model call is. The ledger call reads a reply's exchange, with `isRetry` when the
  * exchange's first call failed, or the whole conversation for a catch-up. The update flow keeps no mark of a repeated
  * catch-up, so a catch-up says nothing of retries. The Status call reads a reply's exchange, the running turn or a
- * catch-up's conversation, with `isRetry` when its first answer held no operation.
+ * catch-up's conversation, with `isRetry` when its first answer held no operation. The away call reads the saved work
+ * and the replies kept for a person who is away.
  */
 export type CallKind =
   | { call: 'ledger'; reads: 'reply'; isRetry: boolean }
   | { call: 'ledger'; reads: 'catch-up' }
   | { call: 'status'; reads: 'reply' | 'mid-turn' | 'catch-up'; isRetry: boolean }
+  | { call: 'away'; reads: 'absence' }
+
+/** A call whose failures and answers the session records. The away call keeps its outcome with its sentences. */
+export type RecordedCallKind = Exclude<CallKind, { call: 'away' }>
 
 /**
  * A model call run as a process that failed: the binary it ran, its exit code, and the end of the diagnostic lines of
@@ -962,8 +1072,8 @@ export type ProcessFailure = {
  */
 export type CallFailure = {
   at: number
-  call: CallKind['call'] | null
-  reads: CallKind['reads'] | null
+  call: RecordedCallKind['call'] | null
+  reads: RecordedCallKind['reads'] | null
   isRetry: boolean | null
   cause: 'process' | 'error' | 'no-reply' | 'unparseable' | 'sign-in'
   model: string | null
@@ -990,7 +1100,7 @@ export type CallAnswer = {
   at: number
   startedAt: number | null
   turn: number
-  reads: CallKind['reads']
+  reads: RecordedCallKind['reads']
   isParsed: boolean
   text: string
   chars: number
@@ -1061,47 +1171,7 @@ export type Session = {
   }
   /** The inbox text the agent last read beside a prompt, and the closed items it was told about. */
   told: Told
-  presence: {
-    /** Prompts that started a turn, and how many of those turns the inbox model has summarized. */
-    turnsStarted: number
-    turnsApplied: number
-    /** `behind`: the ledger may have missed a turn, and a host that can catch up does. Only `failed` shows. */
-    ledgerState: 'current' | 'behind' | 'failed'
-    /**
-     * An exchange failed twice and was dropped, so its reply never reached the ledger. A later update that applies
-     * keeps `failed` until a catch-up covers it.
-     */
-    hasDroppedReply: boolean
-    /** Update attempts in a row whose model answer failed since the ledger was last current, retries included. */
-    failedAttempts: number
-    /** The last catch-up could not read the conversation. The next update tries again, and a catch-up that reads it clears this. */
-    isConversationUnreadable: boolean
-    isUpdating: boolean
-    /** Whether the main agent's turn runs. A subagent's turn does not set it. */
-    isTurnRunning: boolean
-    /** When the running turn started; null when the host did not say. */
-    turnStartedAt: number | null
-    /** When the agent's last turn ended. */
-    lastReplyAt: number | null
-    /**
-     * When the person last sent a message they typed. A message a press sent does not count. A row that settled before
-     * it folds, once its Undo ends.
-     */
-    lastTypedMessageAt: number | null
-    /** The last typed message whose order among the presses is known. A slash command does not count. */
-    typedTime?: TypedTime | null
-    /**
-     * The turn the host last saw run. It stays after a turn that ended with no end event, so the next load can tell
-     * that the turn was lost. Null once a turn ends. Absent in a session an earlier build saved.
-     */
-    activeTurn?: ActiveTurn | null
-    /** How the last turn ended. Absent in a session an earlier build saved. */
-    lastTurnEnd?: TurnEnd | null
-    /** The person's last message or press here. Absent in a session an earlier build saved. */
-    lastHere?: LastHere | null
-    /** The person's last absence of `AWAY_MS` or longer, once they came back. */
-    back?: Absence | null
-  }
+  presence: Presence
   /** Where the session runs. Null until the host names it. */
   place: Place | null
   /**
@@ -1125,6 +1195,7 @@ export type Session = {
     deliveryId: string | null
     phase?: 'attempting' | 'accepted' | 'uncertain'
     commandIds?: string[]
+    held?: HeldSend[]
     /**
      * The process that sends the message while it is `attempting`, as a host with a command log names itself. Absent
      * in older records and in a host with no command log.
@@ -1174,9 +1245,9 @@ export type Session = {
   /** The last Status call that wrote nothing, until a later one writes. Saved under the tab's earlier name. */
   overviewFailure: StatusFailure | null
   /** The inbox model's calls with no usable answer, one record for the ledger call and one for the Status call. */
-  callFailures: Record<CallKind['call'], CallRecord>
+  callFailures: Record<RecordedCallKind['call'], CallRecord>
   /** The inbox model's latest answer to the ledger call and to the Status call, null before the first. */
-  lastAnswers: Record<CallKind['call'], CallAnswer | null>
+  lastAnswers: Record<RecordedCallKind['call'], CallAnswer | null>
   /** When a Status call last wrote, or failed, or started while a turn ran. Null before the first. Saved under the tab's earlier name. */
   lastOverviewCallAt: number | null
   /**

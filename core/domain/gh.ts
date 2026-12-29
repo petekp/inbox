@@ -1,5 +1,7 @@
 import { type GlabHosts, glabHostsIn, sshHostnameIn } from './glab-hosts'
 import type { GhRun } from './pr-fetch'
+import type { Place } from '../../types'
+import { forgeOfRepo, gitlabParts } from './forge'
 
 /**
  * Runs a command and never throws: a command still running at `timeoutMs` ends with code -2, and one that cannot
@@ -22,13 +24,16 @@ export const TIMED_OUT_CODE = -2
 
 const GIT_TIMEOUT_MS = 5000
 
+/** The agent waits on this read after a push, so it gives up sooner. */
+const PUSHED_REMOTES_TIMEOUT_MS = 1000
+
 /**
  * Where `folder` is in Git now. `branch` is null when git names none, as outside a repository or on a detached HEAD.
  * `repo` is the repository of the remote gh would pick, or when no remote is on GitHub, the one glab would: `upstream`,
  * then `github`, then `origin`, then any other. It is "owner/name" on GitHub and "host/group/project" on GitLab. It is
  * null when no remote is on GitHub or a GitLab host glab knows, and undefined when git could not list them.
  */
-export type GitPlace = { branch: string | null; repo: string | null | undefined }
+export type GitPlace = { branch: string | null; repo: string | null | undefined } & Pick<Place, 'remotePaths'>
 
 const REMOTE_ORDER = ['upstream', 'github', 'origin']
 
@@ -48,9 +53,14 @@ export async function gitPlaceIn(run: Run, folder: string): Promise<GitPlace> {
   const needsGlabHosts = listed !== null && !isOnGithub && listed.some(r => isOnOtherHost(r.url))
   const gitlabHosts = needsGlabHosts ? await gitlabHostsFor(run, folder, listed) : DEFAULT_GLAB_HOSTS
 
+  const paths = [...new Set((listed ?? []).flatMap(r => remotePathOf(r.url) ?? []))]
+  const repo = listed ? forgeRepoIn(listed, gitlabHosts) : undefined
+  const isRepoOnlyPath = paths.every(path => repo && pathOfRepo(repo) === path)
+
   return {
     branch: branch.code === 0 ? branch.stdout.trim() || null : null,
-    repo: listed ? forgeRepoIn(listed, gitlabHosts) : undefined,
+    repo,
+    ...(isRepoOnlyPath ? {} : { remotePaths: paths }),
   }
 }
 
@@ -71,6 +81,18 @@ async function gitlabHostsFor(run: Run, folder: string, remotes: { url: string }
   for (const { alias, host } of resolved) if (host && known.hosts.has(host)) known.ssh.set(alias, host)
 
   return known
+}
+
+/**
+ * The path of each repository that a remote of a folder names, as `remotePathOf` gives it. The folder is the one
+ * `through` leads to, each from the one before, starting in `folder`. None when git finds no repository there.
+ */
+export async function remotePathsIn(run: Run, folder: string, through: string[]): Promise<string[]> {
+  const options = through.flatMap(next => ['-C', next])
+  const r = await run(['git', ...options, 'remote', '-v'], { cwd: folder, timeoutMs: PUSHED_REMOTES_TIMEOUT_MS })
+  const listed = r.code === 0 ? remotesIn(r.stdout) : []
+
+  return [...new Set(listed.flatMap(remote => remotePathOf(remote.url) ?? []))]
 }
 
 /** Each remote's name and URL, from `git remote -v`. */
@@ -118,6 +140,17 @@ function otherHostOf(url: string): { host: string; path: string; isSsh: boolean 
 
   return host && m?.[4] ? { host: host.toLowerCase(), path: m[4], isSsh: !m[1] } : null
 }
+
+/** A remote's URL on any host, an SSH alias included, with or without its user: git prints a push's URL without it. */
+const REMOTE_PATH =
+  /^(?:(?:https?|ssh|git):\/\/(?:[^@/]+@)?[\w.-]+(?::\d+)?\/|(?:[^@/:]+@)?[\w.-]+:)((?:[\w.-]+\/)+[\w.-]+?)(?:\.git)?\/?$/
+
+/** The path of a remote's URL on any host, as "owner/name" in lower case, or null for a URL that is no remote's. */
+export const remotePathOf = (url: string): string | null => REMOTE_PATH.exec(url)?.[1]?.toLowerCase() ?? null
+
+/** A repository's path without its host, in lower case, to compare with `remotePathOf`, whose host can be an SSH alias. */
+export const pathOfRepo = (repo: string): string =>
+  (forgeOfRepo(repo) === 'gitlab' ? gitlabParts(repo).path : repo).toLowerCase()
 
 /**
  * "host/group/project" of a remote's URL on a GitLab host glab knows, or null for a remote elsewhere. A remote on a

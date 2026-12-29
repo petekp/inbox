@@ -1,5 +1,6 @@
 import { makeCompanion } from './server-companion'
 import type { CompanionHandler } from '../../core/remote/companion-protocol'
+import type { UpdateMode } from '../../node-host/detached-update'
 import type { RunWithInput } from '../../node-host/run'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import type { AskBelow } from '../../core/domain/ask-match'
@@ -46,7 +47,6 @@ import { toolCallText } from '../../core/runtime/tool-answer'
 import type { SessionState } from './state'
 import { CODEX, inboxToolText } from './texts'
 import type { CodexHerdrAsk } from './server-herdr'
-import type { SteerResult, SteerTarget } from './app-steer'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
 import type { PreviewPages } from '../../core/runtime/preview-pages'
 import { NO_RECORD_FILES } from '../../core/domain/record-files'
@@ -65,8 +65,6 @@ export type ServerDeps = {
    * Without it, the tab does not say when Codex is not running the inbox's hooks.
    */
   hooksTrust?: (cli: string, folder: string) => Promise<HooksTrust | 'trusted' | null>
-  /** Puts a press's message into a running turn the ChatGPT app owns. Without it, every press queues. */
-  steer?: (to: SteerTarget) => Promise<SteerResult>
   /** Whether `codex queue` on a binary takes `--resume`. Without it, a press never passes `--resume`. */
   queueResumes?: (cli: string) => Promise<boolean>
   build?: string
@@ -83,7 +81,7 @@ export type ServerDeps = {
    */
   openCatchUp?: {
     codexHome: string
-    startUpdate: (sessionId: string) => void
+    startUpdate: (sessionId: string, mode?: UpdateMode) => void
   }
   /** Reports each state the server writes to the Herdr app terminal Codex runs in. */
   onWrite?: OnWrite
@@ -96,10 +94,12 @@ export type ServerDeps = {
    * the PRs when the save shows a PR on the tab that no read has tried.
    */
   followSaves?: (heard: (sessionId: string) => void) => void
+  /** Starts calling `fn` each `AWAY_CHECK_MS`. Without it, only a save or a view checks whether to tell the person what changed. */
+  followClock?: (fn: () => void) => void
   /** The question before the tab installs the inbox's Herdr mod. Without it, the tab never asks. */
   herdrAsk?: CodexHerdrAsk
   delegate?: (sessionId: string) => Promise<DelegateSession | null>
-  /** The open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them for a `record` call. Without it, none. */
+  /** The open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelowReader` reads them for a `record` call. Without it, none. */
   asksBelow?: (input: Record<string, unknown>) => Promise<readonly AskBelow[]>
   /**
    * The Codex session that runs in the Herdr app terminal the server runs in, from the terminal's claim. The server asks
@@ -145,6 +145,8 @@ export function makeServer(given: ServerDeps): Server {
     fetchPrsNow,
     fetchPrsWhenDue,
     checkDelegatesWhenDue,
+    checkAway,
+    watchAway,
     served,
     onPress,
     onHerdrFile,
@@ -154,7 +156,10 @@ export function makeServer(given: ServerDeps): Server {
   const linkedPrs = linkedPrReads(id => readState(dir, id), fetchPrsNow)
   deps.followHerdrPresses?.(onHerdrFile)
   deps.followLocalPresses?.(onLocalPress)
-  deps.followSaves?.(id => background.track(linkedPrs.heard(id)))
+  deps.followSaves?.(id => {
+    background.track(linkedPrs.heard(id))
+    checkAway(id)
+  })
 
   async function callTool(
     name: string,
@@ -218,6 +223,7 @@ export function makeServer(given: ServerDeps): Server {
         )
         fetchPrsWhenDue(id, s)
         checkDelegatesWhenDue(id, s)
+        checkAway(id)
         return { ...text('Inbox view'), structuredContent: await served(s, id, false, holds) }
       }
       case 'inbox_tab_page':
@@ -292,6 +298,7 @@ export function makeServer(given: ServerDeps): Server {
         const name = String(params?.name ?? '')
         const args = (params?.arguments ?? {}) as Record<string, unknown>
         const session = sessionOf(params)
+        if (session) watchAway(session)
         const meta = params?._meta
         const fromModel = typeof meta === 'object' && meta !== null && 'x-codex-turn-metadata' in meta
         const isPaneTool = name === 'inbox_view' || name === 'inbox_press'

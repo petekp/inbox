@@ -28,7 +28,7 @@ test('a look starts when the Status page shows, the page shows the goal’s step
   await pane.press({ key: 'tab-key-overview' })
   await clock.settle()
   expect(lookOf()).toEqual({ startedAt: clock.now() })
-  expect((await pane.find({ key: 'status-m1-name' }))?.text).toMatch(/^Runtime chosen\s*You$/)
+  expect((await pane.find({ key: 'status-m1-name' }))?.text).toMatch(/^Runtime chosen\s*Needs you$/)
   expect((await pane.find({ key: 'status-m1-i1-text' }))?.text).toBe('Use Node or Python?')
   expect((await pane.find({ key: 'status-m1-i1' }))?.text).toContain('?')
   expect((await pane.find({ key: 'status-m2-name' }))?.text).toBe('Published')

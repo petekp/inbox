@@ -25,6 +25,7 @@ export const ANTIGRAVITY: Host = {
   keepsFollowUpsOutsideDoneMilestones: false,
   needsPlanRule: true,
   tellsSubagentCalls: false,
+  tellsLostAnswers: true,
   askRules:
     'Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it. When the user asks you to record a question, leave it open, even when the record answer lists an earlier answer like it.',
   intro:

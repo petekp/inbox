@@ -3,7 +3,7 @@ import { restatesGoal } from './status-goal-ops'
 import { AGENT_MILESTONES_MAX, hasSameWords, nameKey, stems } from './status-limits'
 import { settleGoal, withoutLinksTo } from './status-milestone-work'
 import { isGoalRemovedForWork } from './status-next-goal'
-import { withNeedsOnWork } from './status-steps'
+import { withFinishedKept } from './status-steps'
 
 /** The states the agent may give a milestone. */
 export const AGENT_STATUSES = ['done', 'working', 'queued'] as const
@@ -181,7 +181,7 @@ export function withAgentGoal(
   const serves = isSameList ? o.serves : Object.fromEntries(Object.entries(o.serves).filter(([, to]) => linked.has(to)))
   const next = withoutLinksTo(
     {
-      ...withNeedsOnWork(o),
+      ...withFinishedKept(o),
       goal,
       goalRemoved: null,
       goalRefused: null,

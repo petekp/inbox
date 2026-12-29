@@ -84,7 +84,10 @@ export type Button = {
   isOption?: true
   /** A step that opens something, whose label a ↗ follows. */
   isOpening?: true
-  /** When the time this button offers runs out, as Undo's does. It draws the time left as a fill that empties. */
+  /**
+   * When the time this button offers runs out, as Undo's does. It draws the time left as a fill that empties. Infinity
+   * draws none, for a Cancel that has no end.
+   */
   runsOutAt?: number
   /** A spent Undo. It takes no press and fades out, and its place stays empty, so the row does not change shape. */
   isSpent?: true
@@ -283,7 +286,7 @@ export type StatusLine = {
   changedAwayAt?: number | null
   /** `isPhrase` lets it wrap at its spaces, as a PR's state does. */
   stall: { text: string; tone: StatusStall['tone']; isPhrase?: true } | null
-  /** Who has the step, at the line's right end. */
+  /** Whom the step waits on, at the line's right end, or under the name where both do not fit. */
   owner?: StepOwner
   /**
    * A Help line's words, in the column that starts after `HELP_COLUMN`. The left column holds the line's key, in `name`, or

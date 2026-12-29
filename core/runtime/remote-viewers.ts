@@ -111,6 +111,14 @@ export function isPrsTabViewed(leases: ViewerLeases, now: number): boolean {
   return Object.values(leases).some(viewer => viewer.tab === 'prs' && !viewer.released && viewer.expiresAt > now)
 }
 
+/** When each live viewer that shows the Status opened it. */
+export const statusShownSince = (leases: ViewerLeases, now: number): number[] =>
+  Object.values(leases).flatMap(viewer => {
+    const isLive = !viewer.released && viewer.expiresAt > now
+
+    return isLive && viewer.tab === 'overview' && viewer.shownSince !== null ? [viewer.shownSince] : []
+  })
+
 export function remoteViewerReceipts(leases: ViewerLeases) {
   return Object.fromEntries(
     Object.entries(leases).map(([id, viewer]) => [

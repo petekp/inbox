@@ -74,7 +74,7 @@ function readBefore(s: Session): Session {
 
   return {
     ...s,
-    presence: { ...s.presence, back: { ...back, read: { at: NOW - 1, goalSetAt: back.goalSetAt, steps: back.steps } } },
+    presence: { ...s.presence, back: { ...back, read: { at: NOW - 1 } } },
     ledger: { ...s.ledger, overview: { ...overview, decidedSeenAt: NOW - 1 } },
   }
 }
@@ -186,7 +186,7 @@ test('a reply to one choice leaves the rest of a note the person has read as it 
   await press(host, { action: 'type', id, text: 'Keep the photos' }, false, NO_HOLDS)
   const sending = (await view()).steps.note
   for (const note of [typing, sending]) {
-    expect(note).toMatchObject({ title: read?.title, changes: read?.changes, isOpenAtFirst: true })
+    expect(note).toMatchObject({ title: read?.title, sentences: read?.sentences, isOpenAtFirst: true })
     expect(note?.decided.map(c => c.id)).toEqual(read?.decided.map(c => c.id))
   }
 })

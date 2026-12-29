@@ -35,7 +35,7 @@ Evidence tags in the four files: doc, local (types or repo code), live (checked 
 
 - [claude-code-mods.md](claude-code-mods.md): Claude Code mods in every client: loading, lifecycle, the `$` API, drawing, keyboard, admin policy, costs, plugins, MCP, Remote Control, cloud, headless runs, 119 source conflicts and 135 open questions.
 - [claude-desktop-app.md](claude-desktop-app.md): the Claude desktop app: modes, how it runs the engine, engine copies, Code-mode environments, what draws, settings, `/resume`, and 20 live checks.
-- [codex-plugins.md](codex-plugins.md): Codex plugins in the ChatGPT desktop app: packaging, marketplaces, hooks and trust, MCP hosting, the tab UI, ids, `codex queue`, the ChatGPT app's IPC socket, `codex exec`, app-server, config and transcripts.
+- [codex-plugins.md](codex-plugins.md): Codex plugins in the ChatGPT desktop app: packaging, marketplaces, hooks and trust, MCP hosting, the tab UI, ids, `codex queue`, `codex exec`, app-server, config and transcripts.
 - [antigravity.md](antigravity.md): Antigravity CLI (agy) plugins: hooks and their payloads, the transcript, plugin MCP servers, headless `agy -p` runs and `hc send` into the agy terminal.
 - [antigravity-mcp.md](antigravity-mcp.md): how agy and Antigravity.app start a plugin's MCP server, call its tools and open its side pane.
 - [antigravity-transcript.md](antigravity-transcript.md): what agy's transcript records, what a fork copies, and where a turn stopped in `Antigravity.app` shows.

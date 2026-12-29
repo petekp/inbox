@@ -3,7 +3,7 @@ import type { Context, Element } from 'gpui-kit'
 import type { Block } from './blocks'
 import { ROW_FILL } from './paint-frame'
 import { padOf } from './paint-gaps'
-import { pressedFillOf, pressedOverOf } from './paint-theme'
+import { hoverFillOf, pressedFillOf, pressedOverOf, selectedFillOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 
 type Pressable = {
@@ -31,6 +31,7 @@ export function pressLayers(
 ): { under: Element; over: Element } {
   const { t } = p
   const fill = ROW_FILL
+  const restFill = isSelected ? selectedFillOf(t) : isCameFrom ? t.raised : null
   const layer = () => div().absolute().top(0).bottom(0).left(fill.left).right(fill.right)
   const under = layer()
     .id(`press ${b.id}`)
@@ -39,8 +40,8 @@ export function pressLayers(
     .when(!isInert, e =>
       e
         .accessibility_label(label)
-        .when(!isSelected && !isCameFrom, h => h.hover(s => s.bg(t.hover)))
-        .active(s => s.bg(isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t)))
+        .when(!isSelected && !isCameFrom, h => h.hover(s => s.bg(hoverFillOf(t))))
+        .active(s => s.bg(restFill === null ? pressedFillOf(t) : pressedOverOf(t, restFill)))
         .on_click((e, cx) => {
           if (p.takesClick(e, turns)) press(cx, e.modifiers.alt)
         }),

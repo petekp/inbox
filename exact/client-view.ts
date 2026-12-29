@@ -16,7 +16,18 @@ function isSpan(value: unknown): boolean {
 function isButton(value: unknown): boolean {
   return (
     record(value) &&
-    strings(value, ['key', 'label', 'emphasis', 'reason', 'command', 'icon', 'hotkey', 'pendingText']) &&
+    strings(value, [
+      'key',
+      'label',
+      'emphasis',
+      'viewerFile',
+      'viewerName',
+      'reason',
+      'command',
+      'icon',
+      'hotkey',
+      'pendingText',
+    ]) &&
     ['primary', 'out', 'disabled', 'input'].every(key => typeof value[key] === 'boolean')
   )
 }
@@ -85,9 +96,9 @@ function isStatusStop(value: unknown): boolean {
 function isStatusSince(value: unknown): boolean {
   return (
     record(value) &&
-    strings(value, ['title', 'fold', 'decidedLabel', 'replyHint']) &&
-    typeof value.isOpen === 'boolean' &&
-    list(value.changes, change => record(change) && strings(change, ['id', 'mark', 'color', 'name', 'word'])) &&
+    strings(value, ['title', 'fold', 'later', 'decidedLabel', 'replyHint']) &&
+    ['isOpen', 'isEmpty'].every(key => typeof value[key] === 'boolean') &&
+    list(value.sentences, x => record(x) && strings(x, ['id', 'mark', 'color', 'text'])) &&
     list(
       value.decided,
       choice =>
@@ -255,7 +266,9 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
           'owner',
           'ownerColor',
         ]) &&
-        ['depth', 'padTop', 'padBottom', 'spaceAbove', 'changedAt'].every(k => typeof row[k] === 'number') &&
+        ['depth', 'padTop', 'padBottom', 'spaceAbove', 'changedAt', 'nameRoom'].every(
+          k => typeof row[k] === 'number',
+        ) &&
         ['bold', 'running', 'isMutedName', 'hasChildren', 'foldOpen'].every(k => typeof row[k] === 'boolean') &&
         list(row.seen, id => typeof id === 'string') &&
         list(row.actions, isStatusAction),

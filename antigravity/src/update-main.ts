@@ -4,12 +4,12 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { resolveDelegateReader } from '../../core/remote/delegate-routing'
-import { asksBelowReads } from '../../core/remote/asks-below'
+import { sessionsBelowReads } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
-import { STATUS_REFRESH } from '../../node-host/detached-update'
+import { AWAY_CALL, STATUS_REFRESH } from '../../node-host/detached-update'
 import { nodePreviewPages } from '../../node-host/preview-pages'
 import { sessionPreviews } from '../../core/runtime/preview-pages'
 import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
@@ -22,7 +22,7 @@ import { agyCliDir, dataDir } from './data-dir'
 import { herdrOnWrite, summaryOnWrite } from './host'
 import { acpAsk } from './inbox-model'
 import { agyStore } from './state'
-import { refreshStatus, runUpdates } from './update'
+import { refreshStatus, runUpdates, tellAway } from './update'
 
 declare const VERSION: string
 
@@ -38,10 +38,13 @@ function resolveAgyBinary(agyPath: string | null): string {
   return existsSync(local) ? local : 'agy'
 }
 
-/** `update.mjs <sessionId>` runs the session's updates, and `update.mjs <sessionId> status-refresh` its mid-turn Status call. */
+/**
+ * `update.mjs <sessionId>` runs the session's updates, `update.mjs <sessionId> status-refresh` its mid-turn Status call,
+ * and `update.mjs <sessionId> away` the call that tells the person what changed while they were away.
+ */
 async function main() {
   const sessionId = process.argv[2] ?? ''
-  const isStatusRefresh = process.argv[3] === STATUS_REFRESH
+  const mode = process.argv[3]
   const pluginRoot = dirname(dirname(fileURLToPath(import.meta.url)))
   const dir = dataDir(process.env)
   agyStore.useQuestionHistory(questionHistoryPlace(process.env, dir, 'antigravity', agyStore.readState))
@@ -53,7 +56,8 @@ async function main() {
   )
   const isNextBuild = existsSync(join(pluginRoot, NEXT_BUILD_MARK))
   const records = isNextBuild ? nodeStatusRecords('antigravity', dir, sessionId) : undefined
-  if (isStatusRefresh) await refreshStatus(dir, sessionId, ask, Date.now, onWrite, records)
+  if (mode === STATUS_REFRESH) await refreshStatus(dir, sessionId, ask, Date.now, onWrite, records)
+  else if (mode === AWAY_CALL) await tellAway(dir, sessionId, ask, Date.now, onWrite)
   else {
     const target = herdrTarget(process.env)
     const stateFolder = localStateFolder(process.env)
@@ -64,7 +68,7 @@ async function main() {
       stateFolder,
       localFiles: summaryFiles(versioned),
     })
-    const asksBelow = asksBelowReads(target, run, summaryFiles(versioned), stateFolder)
+    const sessionsBelow = sessionsBelowReads(target, run, summaryFiles(versioned), stateFolder)
     const pages = nodePreviewPages(
       process.env,
       'antigravity',
@@ -81,7 +85,7 @@ async function main() {
       records,
       () => delegate(sessionId),
       versioned,
-      asksBelow,
+      sessionsBelow,
       previews,
     )
   }

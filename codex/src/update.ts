@@ -12,7 +12,7 @@ import {
   runUpdates as runSessionUpdates,
 } from '../../core/runtime/session-host'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
-import type { AskBelow } from '../../core/domain/ask-match'
+import type { SessionsBelow } from '../../core/domain/ask-match'
 import type { SessionPreviews } from '../../core/runtime/preview-pages'
 import type { Ask } from '../../core/runtime/session-host'
 import { refreshStatus as refreshSessionStatus } from '../../core/runtime/status-records'
@@ -21,6 +21,8 @@ import { screenTabOf } from '../../core/view/tabs'
 import { isTabOpen } from './core'
 import { sessionStore } from './state'
 import type { OnWrite } from './host'
+import { tellAway as tellSessionAway } from '../../core/runtime/away-calls'
+import { savedViewers } from '../../node-host/away-watch'
 import { statusCallsInOrder } from '../../node-host/session-state'
 import type { SessionState } from './state'
 import type { ProcessFailure } from '../../types'
@@ -228,6 +230,21 @@ export const refreshStatus = (
     records,
   })
 
+/** Tells the person who is away, or just came back, what changed, when a call is due. It runs no other update. */
+export const tellAway = (
+  dir: string,
+  sessionId: string,
+  ask: Ask,
+  now: () => number,
+  onWrite?: OnWrite,
+): Promise<void> =>
+  tellSessionAway({
+    ...sessionStore(dir, sessionId, now, onWrite),
+    ask,
+    inOrder: statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS),
+    viewers: savedViewers(dir, sessionId),
+  })
+
 function onlyRunningTurn(s: SessionState, turn: string): boolean {
   return (
     s.presence.isTurnRunning &&
@@ -240,7 +257,7 @@ function onlyRunningTurn(s: SessionState, turn: string): boolean {
   )
 }
 
-export const runUpdates = (
+export const runUpdates = async (
   dir: string,
   sessionId: string,
   ask: Ask,
@@ -248,19 +265,21 @@ export const runUpdates = (
   onWrite?: OnWrite,
   records?: StatusRecords,
   delegate: () => Promise<DelegateSession | null> = async () => null,
-  asksBelow?: () => Promise<readonly AskBelow[]>,
+  sessionsBelow?: () => Promise<SessionsBelow>,
   previews?: SessionPreviews,
 ): Promise<void> => {
   const store = sessionStore(dir, sessionId, now, onWrite)
 
-  return runSessionUpdates({
+  const inOrder = statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS)
+
+  await runSessionUpdates({
     ...store,
     ask,
     names: CODEX,
-    inOrder: statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS),
+    inOrder,
     records,
     delegate,
-    ...(asksBelow ? { asksBelow } : {}),
+    ...(sessionsBelow ? { sessionsBelow } : {}),
     ...(previews ? { previews } : {}),
     canReadBeforeTurn: true,
     catchUp: async (s, canAsk) => {
@@ -291,4 +310,5 @@ export const runUpdates = (
       )
     },
   })
+  await tellAway(dir, sessionId, ask, now, onWrite)
 }

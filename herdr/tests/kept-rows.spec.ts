@@ -307,6 +307,7 @@ const INPUT_CHANGES: Changes<Compared> = {
   resumeAll: resumeAll => ({ ...resumeAll, isIdle: false }),
   wasTabUsed: wasUsed => !wasUsed,
   lastNextByTab: () => ({ needsYou: { id: ROW, sessionKey: WORKER, isEarly: false } }),
+  putAway: putAway => ({ ...putAway, canSave: !putAway.canSave }),
   still: () => null,
   pressedRows: rows => new Map([...rows, [ROW, { then: 'closes' }]]),
   placing: () => ROW,

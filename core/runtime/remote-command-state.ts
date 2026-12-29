@@ -82,7 +82,8 @@ export function remoteCommandState(log: CommandLog, s: Session): CommandLog {
     const command = id && commands[id]
     if (!id || !command || command.row !== row || command.state === 'expired' || command.state === 'refused') continue
     const delivery = last.delivery
-    const deliveryId = delivery && 'id' in delivery ? (delivery.id ?? command.deliveryId) : command.deliveryId
+    const sentAs = delivery && 'id' in delivery ? (delivery.id ?? command.deliveryId) : command.deliveryId
+    const deliveryId = delivery?.state === 'held' ? null : sentAs
     const delivered = command.delivered || delivery?.state === 'arrived'
     const pendingDelivery =
       !delivered &&

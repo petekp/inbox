@@ -82,7 +82,7 @@ const ownedSteps = [
 ].join('\n')
 
 for (const look of ['terminal', 'desktop'] as const)
-  test(`in the ${look} look, a step says who has it beside its name, and under it in a pane too narrow for both`, async ($, on) => {
+  test(`in the ${look} look, a step says that it waits on the person beside its name, and under it in a pane too narrow for both`, async ($, on) => {
     const clock = mock.clock(on, { now: 1_000_000 })
     world($, on, [])
     w.paneState = { isShown: true, isFocused: true }
@@ -100,12 +100,10 @@ for (const look of ['terminal', 'desktop'] as const)
     await clock.settle()
     const row = async (id: string) => (await pane.find({ key: `status-${id}` }))?.text ?? ''
 
-    expect(await row('m1')).toMatch(/Runtime chosen\s*You/)
-    expect(await row('m2')).toMatch(/Help text written\s*Agent/)
-    expect(await row('m3')).not.toMatch(/You|Agent/)
+    expect(await row('m1')).toMatch(/Runtime chosen\s*Needs you/)
+    for (const id of ['m2', 'm3']) expect(await row(id)).not.toMatch(/Needs you|Waits on/)
     await pane.redraw({ ...PANE.props, bodyColumns: 20 })
-    expect(await row('m1')).toContain('You')
-    expect(await row('m2')).toContain('Agent')
+    expect(await row('m1')).toContain('Needs you')
   })
 
 test('on the Status in the terminal, a name and text of wide characters wrap at the same words as ones of the same cell widths in narrow characters', async ($, on) => {
