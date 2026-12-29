@@ -3,6 +3,7 @@ import { test } from './test-with-timeout'
 
 import type { SessionSummary, SummaryAsk, SummaryFinding } from '../core/domain/session-tree'
 import { elsewhereOf, hasHadRows } from '../core/view/next-session'
+import { askedBy, type PutAway } from '../core/view/next-put-away'
 import { buildScopedView } from '../core/view/scoped-view'
 import { emptySession } from '../core/view/session-files'
 
@@ -65,7 +66,7 @@ const session = (name: string, overrides: Partial<SessionSummary> = {}): Session
 function elsewhere(
   tab: 'needsYou' | 'findings',
   others: SessionSummary[],
-  more: { keptId?: string; isInUse?: boolean; unread?: string[] } = {},
+  more: { keptId?: string; isInUse?: boolean; unread?: string[]; putAway?: PutAway[] } = {},
 ) {
   const page = session('page')
   const view = buildScopedView({
@@ -75,7 +76,7 @@ function elsewhere(
   })
 
   const { keptId, isInUse = false } = more
-  return elsewhereOf(view, 'page', tab, keptId === undefined ? null : { id: keptId, isInUse })
+  return elsewhereOf(view, 'page', tab, keptId === undefined ? null : { id: keptId, isInUse }, more.putAway ?? [])
 }
 
 const nameOf = (tab: 'needsYou' | 'findings', others: SessionSummary[], keptId?: string) =>
@@ -132,6 +133,35 @@ describe('elsewhereOf', () => {
     expect(elsewhere('needsYou', [session('a', { asks: [ask('task', 5)] })]).isNothingAnywhere).toBe(false)
     const underPage = session('agent', { asks: [ask('task', 5)], explicitParentKey: 'page' })
     expect(elsewhere('needsYou', [underPage]).isNothingAnywhere).toBe(false)
+  })
+
+  test('a row put away is passed over until it asks something else, whatever its age, and is dropped once it is gone', () => {
+    const asked = { ...ask('question', 20), title: 'Which port?' }
+    const first = (row: SummaryAsk) => session('first', { asks: [row] })
+    const second = session('second', { asks: [ask('question', 50)] })
+    const { next } = elsewhere('needsYou', [first(asked), second])
+    if (next?.sessionName !== 'first') throw new Error('the older ask does not lead')
+    const putAway = [{ id: next.id, sessionKey: next.sessionKey, asked: askedBy(next), at: 60 }]
+    const after = (row: SummaryAsk) => elsewhere('needsYou', [first(row), second], { putAway })
+
+    expect(after(asked).next?.sessionName).toBe('second')
+    expect(after({ ...asked, at: 10, rowVersion: 'v2' }).next?.sessionName).toBe('second')
+    expect(after({ ...asked, options: ['3000', '8080'] }).next?.sessionName).toBe('first')
+    expect(after(asked).gone).toEqual([])
+    expect(elsewhere('needsYou', [session('first'), second], { putAway }).gone).toEqual([next.id])
+    expect(elsewhere('needsYou', [session('first'), second], { putAway, unread: ['first'] }).gone).toEqual([])
+    expect(elsewhere('needsYou', [first(asked)], { putAway })).toMatchObject({ next: null, isNothingAnywhere: false })
+  })
+
+  test('a new permission prompt with the same words is not the one put away', () => {
+    const at = (time: number) => [session('only', { asks: [ask('permission', time)] })]
+    const { next } = elsewhere('needsYou', at(20))
+    if (next === null) throw new Error('no row leads')
+    const putAway = [{ id: next.id, sessionKey: next.sessionKey, asked: askedBy(next), at: 30 }]
+    const samePrompt = { ...ask('permission', 40), id: 'permission-20' }
+
+    expect(elsewhere('needsYou', at(20), { putAway }).next).toBe(null)
+    expect(elsewhere('needsYou', [session('only', { asks: [samePrompt] })], { putAway }).next?.id).toBe(next.id)
   })
 })
 

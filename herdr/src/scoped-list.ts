@@ -2,15 +2,15 @@ import type { RowPress } from '../../core/domain/presses'
 import type { Scope, SessionKey } from '../../core/domain/session-tree'
 import type { ShownOrder } from '../../core/view/scoped-cards'
 import type { PressOutcome } from '../../core/remote/session-provider'
-import { pressRowId, type PrPress } from '../../core/view/pr-press'
+import { pressRowId } from '../../core/view/pr-press'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import type { LocalResult } from '../../types'
 import type { Button } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
 import { scopedFoldAll } from './fold-all'
-import { providerHomeMismatch, type ListHost, type PressTerms } from './list-host'
-import { neverStartedLine, notAppliedText } from './out'
-import { PressStart, type UnstartedEnd } from './press-start'
+import { providerHomeMismatch, type ListHost } from './list-host'
+import { ListSends } from './list-sends'
+import type { PutAwayPress } from './put-away'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
 import { sessionInputs, withSessionsOf, type RowInputs, type TabRows } from './row-inputs'
@@ -38,6 +38,7 @@ export class ScopedList {
   readonly localResults = new Map<string, LocalResult>()
   readonly sentReplies = new SentReplies()
   readonly settled = new SettledViews()
+  private readonly sends: ListSends
   private readonly resumeAll = new ResumeAll()
   private readonly still = new StillList()
   drawn: DrawnRows = NO_ROWS
@@ -47,7 +48,9 @@ export class ScopedList {
   private workedOutWith: { selectedKey: string | null; typing: string | null } = { selectedKey: null, typing: null }
   private moves = 0
 
-  constructor(private readonly host: ListHost) {}
+  constructor(private readonly host: ListHost) {
+    this.sends = new ListSends(host, this)
+  }
 
   /** Closes the open field, and the next session's row, as the pane goes to another page. The draft stays. */
   leave(): void {
@@ -131,7 +134,7 @@ export class ScopedList {
   private homeOf(rows: DrawnRows, key: SessionKey | undefined, row: string, cx: ScopeContext) {
     const home = key && rows.homes.get(key)
     if (key && home && !providerHomeMismatch(this.host.provider, key, home)) return home
-    this.refused(row, 'Not sent: this session is no longer open.')
+    this.sends.refused(row, 'Not sent: this session is no longer open.')
     cx.notify()
     return null
   }
@@ -155,7 +158,7 @@ export class ScopedList {
     const settle = async (outcome: PressOutcome, runCx: ScopeContext) => {
       this.sentReplies.sendEnded(uiPressId, outcome.is === 'not-taken' ? outcome.reason : null)
       if (outcome.is === 'not-taken') this.host.onRefused(blockId, outcome.reason)
-      if (outcome.is === 'unknown') this.refused(blockId, outcome.reason)
+      if (outcome.is === 'unknown') this.sends.refused(blockId, outcome.reason)
       if (this.settleReplies()) runCx.notify()
       await this.host.readAfterPress(runCx)
     }
@@ -164,7 +167,7 @@ export class ScopedList {
     const view = entry?.view
     this.sentReplies.add({ blockId, sessionKey, rowId, uiPressId, text: trimmed, hint, moves: this.moves }, view)
     const sending = { sessionKey, press, uiPressId }
-    const isStarted = this.startSending(blockId, cx, sending, { terms, settle }, reason => {
+    const isStarted = this.sends.startSending(blockId, cx, sending, { terms, settle }, reason => {
       this.sentReplies.sendEnded(uiPressId, reason)
       this.host.onRefused(blockId, reason)
       this.settleReplies()
@@ -174,86 +177,6 @@ export class ScopedList {
     this.typingHint = null
     this.host.onField(false)
     cx.notify()
-  }
-
-  private refused(blockId: string, reason: string): void {
-    this.pressErrors.set(blockId, reason)
-    this.host.onRefused(blockId, reason)
-  }
-
-  /** Herdr may refuse a task after a click has returned. The later refusal must also take back the optimistic change. */
-  private startPress(
-    errorKey: string,
-    cx: ScopeContext,
-    body: (cx: ScopeContext) => Promise<void>,
-    refusedLater = (reason: string) => {
-      this.localResults.delete(errorKey)
-      this.refused(errorKey, reason)
-    },
-  ): boolean {
-    this.pressErrors.delete(errorKey)
-    this.localResults.delete(errorKey)
-    let isStarted = true
-    cx.startTask(body, (why, later) => {
-      const reason = notAppliedText(why).text
-      if (later) refusedLater(reason)
-      else this.refused(errorKey, reason)
-      isStarted = false
-      ;(later ?? cx).notify()
-    })
-
-    return isStarted
-  }
-
-  /**
-   * Starts the task that sends the press of `sent` to its session, as `startPress` does. A press Herdr stopped before
-   * it went out ends as not sent, with the reason on the row.
-   */
-  private startSending(
-    errorKey: string,
-    cx: ScopeContext,
-    sent: { sessionKey: SessionKey; press: RowPress | PrPress; uiPressId: number },
-    run: {
-      terms: PressTerms
-      onSent?: () => void
-      settle: (outcome: PressOutcome, cx: ScopeContext) => Promise<void>
-    },
-    refusedLater = (reason: string) => this.refused(errorKey, reason),
-  ): boolean {
-    const { sessionKey, press, uiPressId } = sent
-    const queue = this.host.provider.entryOf(sessionKey)?.queue
-    const checked = (later: ScopeContext, end: UnstartedEnd) => {
-      if (end !== 'went-out') queue?.forget('scoped', uiPressId)
-      if (end !== 'not-sent') return this.sentReplies.stopWaiting(uiPressId)
-      const { text, unsent } = neverStartedLine(press)
-      const laterError = this.pressErrors.get(errorKey)
-      refusedLater(text)
-      const isInQueueLine = unsent !== undefined && queue !== undefined
-      if (isInQueueLine) {
-        if (laterError === undefined) this.pressErrors.delete(errorKey)
-        else this.pressErrors.set(errorKey, laterError)
-      }
-      later.notify()
-    }
-    const start = new PressStart({ queue, sender: 'scoped', uiPressId, press }, cx, checked)
-    const send = async (runCx: ScopeContext) => {
-      if (start.isOver) return
-      const onSent = () => {
-        run.onSent?.()
-        runCx.notify()
-        return this.host.saveTyped(sessionKey, runCx)
-      }
-      const sending = { ...run.terms, uiPressId, now: Date.now(), onSent, onTaken: start.taken }
-      await run.settle(await this.host.provider.apply(sessionKey, press, sending), runCx)
-    }
-
-    const isStarted = this.startPress(errorKey, cx, send, reason => {
-      start.taken()
-      refusedLater(reason)
-    })
-    if (!isStarted) start.taken()
-
-    return isStarted
   }
 
   private toggleFold(id: string, cx: ScopeContext): void {
@@ -337,17 +260,7 @@ export class ScopedList {
     if (button.id === RESUME_ALL_ID) {
       this.moved(true)
       for (const { sessionKey } of rows.resume.offered?.sessions ?? []) this.still.acted(`scoped:${sessionKey}/session`)
-      const { provider, presses } = this.host
-      this.resumeAll.send(
-        rows.resume.offered,
-        rows.homes,
-        provider,
-        this.pressErrors,
-        () => presses.nextId++,
-        (runCx: ScopeContext) => this.host.readAfterPress(runCx),
-        cx,
-      )
-      return
+      return this.resumeAll.send(rows.resume.offered, rows.homes, this.host, this.pressErrors, cx)
     }
     if (does.is === 'type') {
       const key = rows.replyTargets.get(does.rowId)?.sessionKey
@@ -361,6 +274,7 @@ export class ScopedList {
   }
 
   pressTarget(target: ScopedActionTarget, rows: DrawnRows, cx: ScopeContext, hostActions?: HostActions): void {
+    if (target.putAway) return this.pressPutAway(target.putAway, cx)
     const { provider, presses } = this.host
     const { press } = target
     const errorKey = press ? `scoped:${target.sessionKey}/${pressRowId(press)}` : target.id
@@ -381,7 +295,7 @@ export class ScopedList {
       if (!hereIo) return
       const ioOf = (runCx: ScopeContext) =>
         hereIo(entry?.readable?.projectFolder ?? null, entry?.machine ?? null, runCx)
-      const start = (body: (runCx: ScopeContext) => Promise<void>) => this.startPress(errorKey, cx, body)
+      const start = (body: (runCx: ScopeContext) => Promise<void>) => this.sends.startPress(errorKey, cx, body)
       if (openHere(this.localResults, errorKey, press, opens, { entry, cx, ioOf, start })) cx.notify()
       return
     }
@@ -394,16 +308,25 @@ export class ScopedList {
       this.reopen(errorKey, target.heldReply)
     }
     const settle = async (outcome: PressOutcome, runCx: ScopeContext) => {
-      if (outcome.is === 'not-taken' || outcome.is === 'unknown') this.refused(errorKey, outcome.reason)
+      if (outcome.is === 'not-taken' || outcome.is === 'unknown') this.sends.refused(errorKey, outcome.reason)
       await this.host.readAfterPress(runCx)
     }
     const sending = { sessionKey, press, uiPressId }
-    const isStarted = this.startSending(errorKey, cx, sending, { terms, onSent, settle })
+    const isStarted = this.sends.startSending(errorKey, cx, sending, { terms, onSent, settle })
     if (isStarted) cx.notify()
   }
 
+  private pressPutAway(press: PutAwayPress, cx: ScopeContext): void {
+    const { id } = press.row
+    this.host.putAway.press(press, Date.now())
+    if (press.is === 'undo') this.reopen(id)
+    else if (this.selectedKey === id) this.yieldCursor()
+    this.moved(true)
+    cx.notify()
+  }
+
   /** Opens the row an Undo brought back, unless a field is open. */
-  private reopen(blockId: string, heldReply: ScopedActionTarget['heldReply']): void {
+  private reopen(blockId: string, heldReply?: ScopedActionTarget['heldReply']): void {
     this.settled.bringBack(blockId)
     this.still.acted(blockId)
     if (heldReply && !this.drafts.get(blockId)?.trim()) this.drafts.set(blockId, heldReply.text)
@@ -441,6 +364,7 @@ export class ScopedList {
     const listed = sessionInputs(sessions, this.host.provider, this.settled)
     const { selectedKey, typing, collapsedRows, optionsShown, expandedFolds, shownOrder } = this
     const { pressErrors, localResults, drafts } = this
+    const lastNextByTab = this.drawn.nextByTab
     dropPassed(localResults)
     return {
       scope,
@@ -458,7 +382,8 @@ export class ScopedList {
       drafts,
       resumeAll: this.resumeAll.drawInput(key => listed.sessions.get(key), pressErrors),
       lastRowIds: this.drawn.rowIds,
-      lastNextByTab: this.drawn.nextByTab,
+      lastNextByTab,
+      putAway: this.host.putAway.drawInput({ tab: at.tab, lastNextByTab, typing }, this.settled.ui, Date.now()),
       ...(scope.kind === 'all' ? this.still.inputs(shownOrder, sessions.unread, Date.now()) : NO_STILL),
     }
   }

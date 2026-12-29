@@ -29,10 +29,11 @@ import {
   sentOnlyTo,
   startedAfresh,
   terminalOf,
+  toAll,
   toTab,
 } from './agents'
 import { AGENT, NOW } from './fixtures'
-import { allOf, sessionFiles, setExtraTerminals, typeIn, type Painted } from './gpui-stand-in'
+import { allOf, copyPlace, sessionFiles, setExtraTerminals, typeIn, type Painted } from './gpui-stand-in'
 
 beforeEach(startedAfresh)
 
@@ -374,4 +375,52 @@ test('an ask of the page’s own session leads the tab, and the open next row st
   settled(panel)
   expect(shown(panel)).not.toContain(next)
   expect(allOf(panel.paint()).some(n => n.id === 'row d12')).toBe(true)
+})
+
+test('Not now puts the next row away with an Undo and sends nothing, and the next session’s row takes its place', async () => {
+  const panel = await onEmptyPage([
+    [WORKER, { asks: ['d11'], at: now() - 60 * MINUTE }],
+    [SAME_ID, { asks: ['d12'] }],
+  ])
+  const [first, second] = [scopedRow(WORKER, 'd11'), scopedRow(SAME_ID, 'd12')]
+  expect(textOf(panel.paint())).toContain('Not now')
+
+  panel.press('n')
+  settled(panel)
+  expect(rowOn(panel, first).settled?.label).toBe('Put away')
+  panel.press('u')
+  settled(panel)
+  expect(rowOn(panel, first)).toMatchObject({ settled: null, isSelected: true })
+
+  const notNow = allOf(panel.paint()).find(n => n.label === 'Not now')
+  if (!notNow) throw new Error('Not now is not drawn')
+  panel.click(notNow)
+  settled(panel)
+  expect(rowOn(panel, first).settled?.label).toBe('Put away')
+  later(20_000)
+  settled(panel)
+  expect(shown(panel).at(-1)).toBe(second)
+  expect(rowOn(panel, second).isSelected).toBe(false)
+  await panel.settle()
+  expect(pressesSent()).toEqual([])
+})
+
+test('a row put away stays away after Herdr restarts, and still waits on All', async () => {
+  const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
+  panel.press('n')
+  later(20_000)
+  settled(panel)
+  expect(shown(panel)).toEqual([HERE_EMPTY])
+
+  const { shared } = copyPlace
+  const other = await openedOn(HERE)
+  copyPlace.shared = shared
+  for (const a of [HERE, LEAD, SAME_ID]) save(a)
+  save(WORKER, { asks: ['d11'] })
+  await reread(other)
+  toTab(other, 'needsYou')
+  settled(other)
+  expect(shown(other)).toEqual([HERE_EMPTY])
+  toAll(other)
+  buttonOf(other, scopedRow(WORKER, 'd11'), 'Flick')
 })

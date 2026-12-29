@@ -9,6 +9,7 @@ import type { NextByTab } from './draw-next-row'
 import type { HerdrProvider } from './herdr-provider'
 import type { RowOut } from './out'
 import type { PressQueue } from './press-queue'
+import type { PutAwayDraw } from './put-away'
 import type { ResumeAllDraw } from './resume-all'
 import type { Sessions } from './scope'
 import type { SettledBySession, SettledViews } from './settled-views'
@@ -77,6 +78,8 @@ export type RowInputs = TabRows &
     lastRowIds: readonly string[]
     /** The next session's row the last finished draws showed on each tab, which stays while it waits. */
     lastNextByTab: NextByTab
+    /** The rows of other sessions the person put away from the empty tabs. */
+    putAway: PutAwayDraw
   }
 
 export function sessionInputs(
@@ -191,6 +194,7 @@ const INPUTS: Rules<RowInputs> = {
   /** Only a cursor on no row reads these, and `rowsFor` compares them then. */
   lastRowIds: { isSame: () => true },
   lastNextByTab: byText,
+  putAway: byText,
   still: replaced,
   pressedRows: mapOf<PressedRow>(replaced),
   placing: replaced,

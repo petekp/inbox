@@ -124,6 +124,7 @@ export default class Inbox extends View implements PagePane {
     readHooks: cx => this.readHooks(cx),
     hasPage: homeKey => this.shownNext.kept.has(homeKey),
     store: Inbox.store,
+    app: herdr,
     pages: () => this.shownNext.kept.values(),
   })
   private readonly undrawn: DrawMemory = firstMemory(new PanePages(this))
