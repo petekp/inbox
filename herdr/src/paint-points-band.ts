@@ -7,7 +7,7 @@ import { badgeEl, pillEl } from './paint-points-parts'
 import type { Color, Ink, PointsActs } from './paint-points-parts'
 import { colorOf, flatten, mixInto } from './paint-theme'
 import type { Theme } from './paint-theme'
-import { coverOf, thumbWords } from './points-art'
+import { coverOf, isTall, thumbWords } from './points-art'
 import type { Art } from './points-art'
 import { BAND_EDGE, FIELD_H, OPEN_MAX_W, PILL_H, RING, THUMB_GAP } from './points-layout'
 import type { PointsLayout } from './points-layout'
@@ -37,9 +37,9 @@ const MARKS: Record<
   changed: { sign: '•', tone: 'needsYou', says: 'changed since' },
 }
 
-/** What a thumb holds: the point's small picture, cut to its shape, or its name. */
-function thumbInnerEl(art: Art, box: { width: number; height: number }, t: Theme): Element {
-  if (art.is === 'picture') {
+/** What a thumb holds: the point's small picture, cut to its shape, or the first words of its name. */
+function thumbInnerEl(art: Art, name: string, box: { width: number; height: number }, t: Theme): Element {
+  if (art.is === 'picture' && !(art.picture.size && isTall(art.picture.size))) {
     const { small, size, edge } = art.picture
     const place = size === null ? { left: 0, top: 0, ...box } : coverOf(size, box)
 
@@ -56,7 +56,7 @@ function thumbInnerEl(art: Art, box: { width: number; height: number }, t: Theme
       )
   }
 
-  const words = thumbWords(art.is === 'words' ? art : { number: null, name: '' }, box)
+  const words = thumbWords(art.is === 'loading' ? '' : name, box)
 
   return div()
     .size_full()
@@ -66,8 +66,8 @@ function thumbInnerEl(art: Art, box: { width: number; height: number }, t: Theme
     .text_size(words.size)
     .line_height(`${words.line}px`)
     .text_color(t.foreground)
-    .whitespace_normal()
-    .child(words.text)
+    .whitespace_nowrap()
+    .children(words.lines.map(line => div().child(line)))
 }
 
 function thumbEl(point: PointView, i: number, band: PointsBand, box: { width: number; height: number }): Element {
@@ -94,7 +94,7 @@ function thumbEl(point: PointView, i: number, band: PointsBand, box: { width: nu
         .border_color(mixInto(t.foreground, t.background, THUMB_EDGE))
         .opacity(isShown ? 1 : OTHER_OPACITY)
         .hover(s => s.opacity(1))
-        .child(thumbInnerEl(thumbOf(point), box, t)),
+        .child(thumbInnerEl(thumbOf(point), point.name, box, t)),
     )
 
   return div()
@@ -120,24 +120,40 @@ const stripEl = (band: PointsBand, box: { width: number; height: number }): Elem
     .gap(THUMB_GAP)
     .children(band.page.points.map((p, i) => thumbEl(p, i, band, box)))
 
-/** The comment field. It grows upward over the picture, which stays where it is. */
-const fieldEl = (state: TextareaState, { layout, t }: PointsBand): Element =>
-  div()
+/** The comment field, with Done in it. It grows upward over the picture, which stays where it is. */
+const fieldEl = (state: TextareaState, { layout, t, acts }: PointsBand): Element =>
+  h_flex()
     .id('points comment')
     .absolute()
     .left(layout.field.left)
     .bottom(layout.field.bottom)
     .w(layout.field.width)
     .min_h(FIELD_H)
-    .px(14)
-    .py(9)
+    .items_end()
     .rounded(10)
     .border_1()
     .border_color(t.input)
     .bg(flatten(t.raised, t.background))
     .text_size(14)
     .line_height('20px')
-    .child(Textarea.new(state).w_full())
+    .child(div().flex_1().min_w(0).pl(14).pr(8).py(9).child(Textarea.new(state).w_full()))
+    .child(
+      div()
+        .flex_none()
+        .p(4)
+        .child(
+          pillEl(
+            {
+              id: 'points done',
+              label: 'Done',
+              tip: 'Done (Enter)',
+              isFilled: true,
+              press: acts.on([{ type: 'point-comment-done' }]),
+            },
+            { ink: t.foreground, paper: flatten(t.raised, t.background) },
+          ),
+        ),
+    )
 
 /** The two sides of a point the agent changed, or gave an earlier picture of. */
 function sidesEl({ page, t, acts }: PointsBand): Element {
@@ -173,7 +189,7 @@ function sidesEl({ page, t, acts }: PointsBand): Element {
     .child(sideEl('After', false))
 }
 
-function answersEl({ page, t, acts, field }: PointsBand, inks: Ink): Element[] {
+function answersEl({ page, t, acts }: PointsBand, inks: Ink): Element[] {
   const point = page.points[page.at]
   if (!point) return []
 
@@ -187,11 +203,8 @@ function answersEl({ page, t, acts, field }: PointsBand, inks: Ink): Element[] {
         .flex_none()
         .child(pillEl(pill, isOn ? green : inks).min_w(64))
     }
-    const isTyping = field !== null
-    const events = isTyping ? [{ type: 'point-comment-done' as const }] : [event]
-    const pill = { id: 'points say', label: isTyping ? 'Done' : label, isFilled: isTyping, isPlain: !isTyping }
 
-    return pillEl({ ...pill, tip: isTyping ? 'Done (Enter)' : 'Comment (C)', press: acts.on(events) }, inks)
+    return pillEl({ id: 'points say', label, tip: 'Comment (C)', isPlain: true, isOn, press: acts.on([event]) }, inks)
   })
 }
 

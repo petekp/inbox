@@ -1,9 +1,8 @@
 import { div } from 'gpui-kit'
-import type { ClickEvent, Context, Element, FocusHandle, KeyEvent } from 'gpui-kit'
+import type { Context, Element, FocusHandle, KeyEvent } from 'gpui-kit'
 import { ClickRun } from '../../core/view/click-run'
 import { pointsPage } from '../../core/view/points-page'
 import type { PointsPage, PointView } from '../../core/view/points-page'
-import { HEIGHT_SETTLE_MS } from '../../core/view/springs'
 import type { PointsEvent } from '../../core/view/ui-controller-types'
 import type { Button } from './blocks'
 import { buttonEvents } from './controller'
@@ -43,8 +42,8 @@ const BAR_LEFT = { withButtons: 78, bare: 10 }
 const CONTEXT = 'InboxPoints'
 const BACK = 'inbox-points-back'
 
-/** The way the words unfold: all of them open over the picture, or closing until `until`. */
-type Unfolded = { name: string; height: number | null; until: number | null }
+/** How long the window waits for the pane under it to show what closed it. */
+const LEFT_MS = 500
 
 /**
  * The window of a question's points, which covers all of Herdr's. It shows one point at a time, its picture as large as
@@ -61,7 +60,10 @@ export class PointsWindow {
   /** The page as last drawn. It stays while the session cannot be read for a moment. */
   private page: PointsPage | null = null
   private opening: PointOpening | null = null
-  private unfolded: Unfolded | null = null
+  /** The height the words under the picture take, by what they are of. */
+  private words: { key: string; height: number } | null = null
+  /** The point on screen, and whether its picture was still on its way. */
+  private shownAs: { name: string; isLoading: boolean } | null = null
   /** The picture on its way that fills the window, and since when. */
   private waiting: { key: string; since: number } | null = null
 
@@ -113,14 +115,20 @@ export class PointsWindow {
     this.opening = openingOf(page, view, queue)
   }
 
+  /** Whether the page is closed and the window stays only until the pane under it shows that. */
+  private get isLeaving(): boolean {
+    return !this.link?.page.ui.pointsPage
+  }
+
   private act(events: PointsEvent[], cx: Context): void {
+    if (this.isLeaving) return
     this.link?.run(cx, own => this.link?.page.apply(events, own))
     this.changed(cx)
   }
 
   private press(button: Button, cx: Context): void {
     const { link } = this
-    if (link === null) return
+    if (link === null || this.isLeaving) return
     const { page } = link
     const from = { button, view: page.view }
     link.run(cx, own => page.apply(buttonEvents(button.does, page.ui, 'click'), own, from))
@@ -129,6 +137,7 @@ export class PointsWindow {
 
   private changed(cx: Context): void {
     if (!pointsLinks.has(this.own.name)) return
+    if (this.isLeaving) return void cx.timer.after(LEFT_MS, () => this.link?.left())
     this.readPage()
     this.comment.follow(this.point, cx)
     cx.notify()
@@ -145,19 +154,6 @@ export class PointsWindow {
       cx.stop_propagation()
       if (this.clicks.takes(e.click_count, null)) this.press(button, cx)
     },
-    turnCaption: (e, cx) => this.turnCaption(e, cx),
-  }
-
-  private turnCaption(e: ClickEvent, cx: Context): void {
-    cx.stop_propagation()
-    const { point } = this
-    if (point === null || !this.clicks.takes(e.click_count, 'caption')) return
-    const isOpen = this.unfolded?.name === point.name && this.unfolded.until === null
-    const until = Date.now() + (this.link?.isMotionReduced() ? 0 : HEIGHT_SETTLE_MS)
-    const height = this.unfolded?.name === point.name ? this.unfolded.height : null
-    this.unfolded = { name: point.name, height, until: isOpen ? until : null }
-    if (isOpen) cx.timer.after(Math.max(0, until - Date.now()), own => own.notify())
-    cx.notify()
   }
 
   private onKey({ key, modifiers }: KeyEvent, cx: Context): void {
@@ -212,7 +208,9 @@ export class PointsWindow {
     const shown = artOf(point, page.isBefore, this.pictureOf)
     const ahead = artAhead(page, this.pictureOf).filter(a => a.is !== 'loading')
     for (const art of [shown, ...ahead]) this.arts.set(art.key, art)
-    this.layers.show(shown.key, now, isAtOnce)
+    const isSamePoint = this.shownAs?.name === point.name && !this.shownAs.isLoading
+    this.shownAs = { name: point.name, isLoading: shown.is === 'loading' }
+    this.layers.show(shown.key, now, isAtOnce || isSamePoint)
     const { layers, isDrawnAgain } = this.layers.draw(
       ahead.map(a => a.key),
       now,
@@ -223,13 +221,13 @@ export class PointsWindow {
     if (isDrawnAgain) cx.timer.after(0, own => own.notify())
     else if (endsAt !== null) cx.timer.after(endsAt - now, own => own.notify())
 
-    return { shown, layers: layers.flatMap(({ key, opacity }) => this.layerOf(key, opacity)) }
+    return { shown, layers: layers.flatMap(({ key, ...layer }) => this.withArt(key, layer)) }
   }
 
-  private layerOf(key: string, opacity: 0 | 1) {
+  private withArt<L>(key: string, layer: L): (L & { art: Art })[] {
     const art = this.arts.get(key)
 
-    return art ? [{ art, opacity }] : []
+    return art ? [{ art, ...layer }] : []
   }
 
   /** Whether the picture on its way has taken long enough to say so. */
@@ -268,9 +266,7 @@ export class PointsWindow {
     const { shown, layers } = this.artLayers(page, point, isAtOnce, cx)
     const isWords = shown.is === 'words'
     const side = page.isBefore && point.before ? point.before : point
-    const caption = captionOf(point, isWords ? null : side.text, opening?.line ?? null, layout.caption.width)
-    const { unfolded } = this
-    const isUnfolded = unfolded?.name === point.name && (unfolded.until === null || unfolded.until > Date.now())
+    const words = `${point.name} ${page.isBefore}`
     const fullscreen = this.herdr.window()?.fullscreen === true
     const press = opening && !opening.button.isOut ? acts.press(opening.button) : null
     const band = { page, layout, t, acts, opening, field: this.comment.state, thumbOf: this.thumbOf }
@@ -280,16 +276,14 @@ export class PointsWindow {
       .child(pointsBandEl(band))
       .child(
         pointsCaptionEl({
+          key: words,
           number: point.number,
           name: isWords ? null : point.name,
-          caption,
-          isWhole: isUnfolded,
-          height: isUnfolded && unfolded.until === null ? unfolded.height : null,
-          isAtOnce,
+          lines: captionOf(point, isWords ? null : side.text, opening?.line ?? null),
+          height: this.words?.key === words ? this.words.height : null,
           layout,
           t,
-          acts,
-          measured: (size, own) => this.measured(point.name, size.height / zoom, own),
+          measured: (size, own) => this.measured(words, size.height / zoom, own),
         }),
       )
       .children(pointsFieldEl(band))
@@ -298,10 +292,9 @@ export class PointsWindow {
 
   private readonly thumbOf = (point: PointView): Art => artOf(point, false, this.pictureOf)
 
-  private measured(name: string, height: number, cx: Context): void {
-    const { unfolded } = this
-    if (unfolded?.name !== name || unfolded.height === height) return
-    this.unfolded = { ...unfolded, height }
+  private measured(key: string, height: number, cx: Context): void {
+    if (this.words?.key === key && this.words.height === height) return
+    this.words = { key, height }
     cx.notify()
   }
 }

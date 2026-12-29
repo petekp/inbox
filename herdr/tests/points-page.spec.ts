@@ -138,7 +138,7 @@ test('OK and a finished comment go to the next point without an answer, and the 
   expect(shownPoint(panel)).toBe(SECOND)
   page.press('c')
   page.type('Only on roads')
-  page.click('points say')
+  page.click('points done')
   expect(shownPoint(panel)).toBe(THIRD)
   page.press('right')
   page.press('o')

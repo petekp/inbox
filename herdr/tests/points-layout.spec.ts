@@ -52,8 +52,9 @@ test('the words, the strip and the buttons never overlap or leave the band, at a
     }
 })
 
-test('a thumbnail without a picture shows the name whole, or the number where the name does not fit', () => {
-  const point = { number: 7, name: 'Refunds until boarding closes' }
-  expect(thumbWords(point, { width: 76, height: 43 }).text).toBe(point.name)
-  expect(thumbWords(point, { width: 44, height: 25 }).text).toBe('7')
+test('a thumbnail without a picture reads the whole name, or as many of its first words as fit', () => {
+  const name = 'Refunds until boarding closes'
+  expect(thumbWords(name, { width: 76, height: 43 }).lines.join(' ')).toBe(name)
+  expect(thumbWords(name, { width: 44, height: 25 }).lines).toEqual(['Refunds', 'until'])
+  expect(thumbWords('Accessibility', { width: 44, height: 25 }).lines).toEqual(['Accessibi…'])
 })

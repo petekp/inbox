@@ -12,6 +12,8 @@ export type PointsLink = {
   run: (cx: Context, act: (own: PaneContext) => void) => void
   /** Has the window draw what changed. The window sets it. */
   changed: () => void
+  /** Closes the window, though the pane has not shown yet what closed it. */
+  left(): void
   /** Tells the pane that Herdr closed the window itself. */
   closed(): void
 }

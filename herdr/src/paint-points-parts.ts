@@ -16,7 +16,6 @@ export type PointsActs = {
   /** `turns` names what the press turns in place, so quick clicks turn it each time, or is null. */
   on: (events: PointsEvent[], turns?: string | null) => Press
   press: (button: Button) => Press
-  turnCaption: Press
 }
 
 /** Text or a filled shape on `paper`, in `ink`. */
@@ -26,11 +25,19 @@ export type Ink = { ink: Color; paper: Color }
 const OUT_OPACITY = 0.35
 const FAINT = { edge: 0.3, hover: 0.1, active: 0.18 }
 
-type Pill = { id: string; label: string; tip?: string; isFilled?: boolean; isPlain?: boolean; press: Press | null }
+type Pill = {
+  id: string
+  label: string
+  tip?: string
+  isFilled?: boolean
+  isPlain?: boolean
+  isOn?: boolean
+  press: Press | null
+}
 
-/** A button of the window: filled, outlined, or with `isPlain` its label alone. */
+/** A button of the window: filled, outlined, or with `isPlain` its label alone. `isOn` says that what it opens is open. */
 export function pillEl(
-  { id, label, tip, isFilled = false, isPlain = false, press }: Pill,
+  { id, label, tip, isFilled = false, isPlain = false, isOn = false, press }: Pill,
   { ink, paper }: Ink,
 ): Element {
   const fillAt = (share: number) => (isFilled ? mixInto(ink, paper, 1 - share) : mixInto(ink, paper, share))
@@ -45,6 +52,7 @@ export function pillEl(
     .border_1()
     .border_color(isFilled ? ink : isPlain ? paper : mixInto(ink, paper, FAINT.edge))
     .when(isFilled, e => e.bg(ink))
+    .when(isOn, e => e.bg(fillAt(FAINT.hover)))
     .text_color(isFilled ? paper : ink)
     .text_size(TEXT)
     .font_weight(500)

@@ -6,7 +6,7 @@ type Size = { width: number; height: number }
 export const BAR_H = 11 * SPACE_UNIT
 const BAND_H = 24 * SPACE_UNIT
 /** The line of the words in a band whose strip has a line of its own. */
-const WORDS_H = 20 * SPACE_UNIT
+const WORDS_H = 18 * SPACE_UNIT
 export const BAND_EDGE = 5 * SPACE_UNIT
 export const PILL_H = 7.5 * SPACE_UNIT
 export const THUMB_GAP = SPACE_UNIT
@@ -17,6 +17,8 @@ const FIELD_MAX_W = 140 * SPACE_UNIT
 /** The space between two parts of the band that sit on one line. */
 const PART_GAP = 6 * SPACE_UNIT
 const THUMB = { least: 44, most: 84, share: 0.05, shape: 9 / 16 }
+/** The most a thumb takes in a strip with a line of its own, so that line is as low as the comment field. */
+const OWN_LINE_THUMB = 56
 const CAPTION = { least: 220, most: 440, share: 0.27 }
 const FIELD_MIN_W = 240
 /** The room each control takes with the space after it. */
@@ -56,7 +58,7 @@ export function layoutOf({ width, height }: Size, { points }: Pick<PointsPage, '
     Math.floor(Math.min(THUMB.most, Math.max(THUMB.least, width * THUMB.share), room / count - THUMB_GAP - ring))
   const hasStrip = count > 1
   const isOneLine = middle >= FIELD_MIN_W && (!hasStrip || thumbIn(middle) >= THUMB.least)
-  const thumbW = thumbIn(isOneLine ? middle : inside)
+  const thumbW = isOneLine ? thumbIn(middle) : Math.floor(Math.min(OWN_LINE_THUMB, inside / count - THUMB_GAP - ring))
   const thumb = hasStrip ? { width: thumbW, height: Math.round(thumbW * THUMB.shape) } : null
   if (isOneLine) {
     const place = { left: BAND_EDGE + beside + PART_GAP, width: middle }
@@ -75,9 +77,9 @@ export function layoutOf({ width, height }: Size, { points }: Pick<PointsPage, '
     }
   }
   const isUnder = inside - controls - PART_GAP < CAPTION.least
-  const controlsH = isUnder ? PILL_H + 4 * SPACE_UNIT : WORDS_H
+  const controlsH = isUnder ? PILL_H + 2 * SPACE_UNIT : WORDS_H
   const under = isUnder ? controlsH : 0
-  const middleH = Math.max(FIELD_H, (thumb?.height ?? 0) + ring) + 4 * SPACE_UNIT
+  const middleH = Math.max(FIELD_H, (thumb?.height ?? 0) + ring) + 2 * SPACE_UNIT
   const middleBottom = under + WORDS_H
   const bandHeight = middleBottom + middleH
 
@@ -87,7 +89,7 @@ export function layoutOf({ width, height }: Size, { points }: Pick<PointsPage, '
     art: { width, height: Math.max(0, height - BAR_H - bandHeight) },
     bandHeight,
     middle: { left: BAND_EDGE, width: inside, bottom: middleBottom, height: middleH },
-    field: { left: BAND_EDGE, width: inside, bottom: middleBottom + 2 * SPACE_UNIT },
+    field: { left: BAND_EDGE, width: inside, bottom: middleBottom + SPACE_UNIT },
     caption: { width: isUnder ? inside : inside - controls - PART_GAP, bottom: under, height: WORDS_H },
     controls: { width: isUnder ? inside : controls, bottom: 0, height: controlsH },
     thumb,

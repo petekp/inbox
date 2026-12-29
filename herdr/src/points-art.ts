@@ -56,9 +56,12 @@ const MOST_GROWN = 2
 const TALL_SHARE = 3
 const TALL_MIN_WIDTH = 480
 
+/** Whether a picture is so tall that a thumb would show only its top. */
+export const isTall = (size: Size): boolean => size.height > TALL_SHARE * size.width
+
 /** The size a picture of `size` takes in `room`, whole, or for a tall one as wide as it is sharp. */
 export function fitIn(size: Size, room: Size): Size & { isScrolled: boolean } {
-  const isScrolled = size.height > TALL_SHARE * size.width && size.height > room.height
+  const isScrolled = isTall(size) && size.height > room.height
   const width = Math.min(room.width, Math.max(TALL_MIN_WIDTH, size.width / 2))
   const whole = Math.min(room.width / size.width, room.height / size.height, MOST_GROWN)
   const scale = isScrolled ? width / size.width : whole
@@ -66,7 +69,7 @@ export function fitIn(size: Size, room: Size): Size & { isScrolled: boolean } {
   return { width: Math.round(size.width * scale), height: Math.round(size.height * scale), isScrolled }
 }
 
-/** The place a picture of `size` takes to cover `box` from its middle, or from the top for a tall one. */
+/** The place a picture of `size` takes to cover `box` from its middle, or from near the top for one of a phone. */
 export function coverOf(size: Size, box: Size): Size & { left: number; top: number } {
   const scale = Math.max(box.width / size.width, box.height / size.height)
   const width = size.width * scale
@@ -80,38 +83,30 @@ const LETTER_SHARE = 0.5
 const linesOf = (text: string, size: number, width: number): number =>
   text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil((line.length * LETTER_SHARE * size) / width)), 0)
 
-const THUMB_WORDS = { share: 0.13, least: 8, most: 11, line: 1.2, pad: 3 }
+const THUMB_WORDS = { share: 0.13, least: 8, most: 11, line: 1.1, pad: 2 }
 
-const THUMB_NUMBER = { size: 13, line: 16 }
-
-/** How many lines `words` take when each line holds `letters` letters. */
-function wrappedLines(words: readonly string[], letters: number): number {
-  let lines = 1
-  let used = 0
-  for (const { length } of words) {
-    const isOver = used > 0 && used + 1 + length > letters
-    if (isOver) lines += 1
-    used = isOver || used === 0 ? length : used + 1 + length
+/** The first of `words` that fill at most `lines` lines of `letters` letters, one string for each line. */
+function firstLines(words: readonly string[], letters: number, lines: number): string[] {
+  const filled: string[] = []
+  for (const word of words) {
+    const last = filled.at(-1)
+    const isOnLast = last !== undefined && last.length + 1 + word.length <= letters
+    if (!isOnLast && filled.length === lines) break
+    if (isOnLast) filled[filled.length - 1] = `${last} ${word}`
+    else filled.push(word.length > letters ? `${word.slice(0, letters - 1)}…` : word)
   }
 
-  return lines
+  return filled
 }
 
-/** What a thumb of `box` shows of a point without a picture: its name where that fits, else its number. */
-export function thumbWords(
-  { number, name }: Pick<PointView, 'number' | 'name'>,
-  box: Size,
-): { text: string; size: number; line: number; pad: number } {
+/** What a thumb of `box` reads for a point whose picture it does not show: as many first words of its name as fit. */
+export function thumbWords(name: string, box: Size): { lines: string[]; size: number; line: number; pad: number } {
   const { share, least, most, line, pad } = THUMB_WORDS
   const size = Math.round(Math.max(least, Math.min(most, box.width * share)))
-  const letters = Math.floor((box.width - 2 * pad) / (size * LETTER_SHARE))
-  const lines = Math.floor((box.height - 2 * pad) / (size * line))
-  const words = name.split(/\s+/)
-  const isFit = words.every(w => w.length <= letters) && wrappedLines(words, letters) <= lines
+  const letters = Math.max(1, Math.floor((box.width - 2 * pad) / (size * LETTER_SHARE)))
+  const room = Math.max(1, Math.floor((box.height - 2 * pad) / (size * line)))
 
-  if (isFit || number === null) return { text: name, size, line: Math.round(size * line), pad }
-
-  return { text: String(number), ...THUMB_NUMBER, pad }
+  return { lines: firstLines(name.trim().split(/\s+/), letters, room), size, line: Math.round(size * line), pad }
 }
 
 export const WORDS_LINE = { name: 1.12, text: 1.45 }

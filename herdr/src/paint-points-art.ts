@@ -13,7 +13,7 @@ import { BAR_H } from './points-layout'
 import type { PointsLayout } from './points-layout'
 
 /** One picture or text of the stack that fills the window over the band. */
-export type ArtLayer = { art: Art; opacity: 0 | 1 }
+export type ArtLayer = { art: Art; id: string; opacity: 0 | 1 }
 
 const LIGHT_INK: Color = '#ffffff'
 const DARK_INK: Color = '#16181d'
@@ -147,9 +147,9 @@ export function pointsArtEl({ layers, layout, t, isAtOnce, isWaitTold, open }: A
     .h(height)
     .overflow_hidden()
     .children(
-      layers.map(({ art, opacity }) =>
+      layers.map(({ art, id, opacity }) =>
         div()
-          .id(`art ${art.key}`)
+          .id(`art ${id}`)
           .absolute()
           .left(0)
           .top(0)
