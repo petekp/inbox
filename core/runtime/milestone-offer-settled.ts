@@ -1,5 +1,5 @@
-// When the row that offers the next milestone shows. Every write settles it, through `pruned`, so each host and look
-// draws the same row at the same time.
+// When the row that offers the next milestone shows. Every write settles it, through `pruned` or the mod's
+// `replaceDrawn`, so each host and look draws the same row at the same time.
 
 import type { Item, Ledger, MilestoneOffer, Session } from '../../types'
 import { restates } from '../domain/ask-match'

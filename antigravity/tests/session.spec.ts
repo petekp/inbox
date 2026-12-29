@@ -188,7 +188,7 @@ test("a turn's end passes the shown tab into the exchange's screen text", () => 
   expect(ended.state.pending[0]?.ex.screen).toContain('Finds')
 })
 
-test('a Stop while a command still runs notes the turn that left it, and leaving the conversation clears the note', () => {
+test('a Stop while a command still runs notes the turn that left it, and leaving or starting the conversation clears the note', () => {
   const at = { now: 1000, isOpen: false, reply: 'Tests started.' }
   const running = applyTurnEvent(emptyAgyState('r'), { kind: 'turn-start', session: 'r' }, at).state
   const ended = applyTurnEvent(
@@ -200,4 +200,14 @@ test('a Stop while a command still runs notes the turn that left it, and leaving
 
   const left = applyTurnEvent(ended, { kind: 'left', session: 'r', next: 'other' }, at).state
   expect(left.presence.workLeftIn).toBeNull()
+
+  const meta = { session: 'r', cwd: '/p', transcriptPath: null }
+  const command = applyTurnEvent(ended, { kind: 'command-start', ...meta, initialNumSteps: 3 }, at).state
+  const leftInCommand = applyTurnEvent(command, { kind: 'left', session: 'r', next: '' }, at).state
+  expect(leftInCommand.presence.workLeftIn).toBeNull()
+
+  const started = applyTurnEvent(ended, { kind: 'started', ...meta }, at).state
+  expect(started.presence.workLeftIn).toBeNull()
+  const resumed = applyTurnEvent(ended, { kind: 'resumed', ...meta, initialNumSteps: 3 }, at).state
+  expect(resumed.presence.workLeftIn).toBeNull()
 })

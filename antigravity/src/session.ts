@@ -19,6 +19,7 @@ import {
   startContext,
   startTurn,
   turnEnded,
+  withProcessGone,
   withWorkLeft,
   turnStarted,
   withTypedTime,
@@ -221,7 +222,7 @@ export function applyTurnEvent(
   }
   switch (e.kind) {
     case 'started': {
-      const next: AgyState = { ...withMeta(s, e), endedAt: null }
+      const next: AgyState = { ...withMeta(withProcessGone(s), e), endedAt: null }
       const note = startContext(host, next, undefined)
 
       return {
@@ -232,7 +233,7 @@ export function applyTurnEvent(
       }
     }
     case 'resumed': {
-      const base: AgyState = { ...withMeta(s, e), endedAt: null }
+      const base: AgyState = { ...withMeta(withProcessGone(s), e), endedAt: null }
       const unseen = isUnseen(base)
       const hasMissedTurns = base.presence.turnsStarted > base.presence.turnsApplied
       const hasMissedSteps = base.lastStepCount !== null && e.initialNumSteps > base.lastStepCount + 1
@@ -251,7 +252,7 @@ export function applyTurnEvent(
       }
     }
     case 'left': {
-      const cut = statusChanged(cutOff(s, now), o => childrenCutOff(o, now))
+      const cut = statusChanged(withProcessGone(cutOff(s, now)), o => childrenCutOff(o, now))
       const failed = refusedUnread(cut, unreadIds(cut), LEFT_REASON)
 
       return plain({
