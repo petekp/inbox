@@ -22,7 +22,7 @@ export function hookHandover(
       const text = await handOver(
         store,
         turnId,
-        (s, ids) => takeFromQueue(cli, s.sessionId, ids),
+        (s, messages) => takeFromQueue(cli, s.sessionId, messages),
         () => delegate().catch(() => DELEGATE_UNREAD),
       )
 

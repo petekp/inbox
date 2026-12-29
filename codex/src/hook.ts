@@ -48,6 +48,7 @@ import type { SessionState } from './state'
 import { CODEX } from './texts'
 import type { HerdrOpened } from '../../core/remote/herdr-open'
 import { hookHandover } from './hook-handover'
+import { removeStaleMarks, removeWaitingMark } from './waiting-mark'
 import { commandAnswer, isInboxCommand, OUTSIDE_HERDR } from './inbox-command'
 import { delegateCallNoted, unranDelegatesTakenBack } from './delegate-calls'
 import { isAppSession, rolloutMeta, subagentTaskName } from './rollout-rows'
@@ -123,7 +124,11 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
   if (!id) return null
   if (input.hook_event_name === 'SessionEnd') {
     if (existsSync(statePath(dir, id))) await updateState(dir, id, s => ({ ...s, endedAt: now() }), now)
-    await Promise.all([deps.herdrTerminal?.end(id), deps.removeSummary?.(id).catch(() => undefined)])
+    await Promise.all([
+      deps.herdrTerminal?.end(id),
+      deps.removeSummary?.(id).catch(() => undefined),
+      removeWaitingMark(dir, id).catch(() => undefined),
+    ])
 
     return null
   }
@@ -350,6 +355,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       return null
     }
     case 'PostToolUse':
+      await removeStaleMarks(dir)
       return input.agent_id ? null : handover.give(input.turn_id, async () => (await deps.delegate?.(id)) ?? null)
     case 'SubagentStart': {
       const ref = input.agent_id

@@ -178,10 +178,13 @@ threads a root thread and its forks belong to. They differ after a fork.
     `thread/queue/list` pages through `{id, input, clientUserMessageId}`. Both
     are experimental, so the client sets `capabilities.experimentalApi`. Both
     are in 0.153.0 to 0.180.0 [source].
-  - The hook saves the handover before the delete. A turn that is interrupted
-    right after the delete has lost the message, so the inbox reads the chat's
-    log for the message's id and queues it again when the id is missing
-    [live 2026-12-28, an interrupt 500 ms after the delete].
+  - The hook saves the handover before the delete, and leaves a message the
+    person changed in Codex's queue. A turn that is interrupted right after the
+    delete has lost the message, so the inbox reads the chat's log for the
+    message's id. When the id is missing and nothing reached the agent since,
+    the inbox server queues the message again [live 2026-12-28, an interrupt
+    500 ms after the delete]. When the person has typed since, or the log or
+    Codex cannot tell, the row reads not confirmed.
   - No other program can send `turn/steer` to a turn the ChatGPT app runs. The
     app runs its own app-server over a private connection.
 - **Which binary.** The server uses the CLI path a hook saved, then

@@ -16,11 +16,14 @@ export const QUEUE_LOST_AFTER_MS = 60_000
 
 /**
  * Marks unconfirmed each queued message that no turn took while Codex sat idle, as when the person deleted it from
- * Codex's queue or its arrival went unmatched.
+ * Codex's queue or its arrival went unmatched. A message a hook took is left to `codex/src/handover.ts`.
  */
 export function withLostQueue(s: SessionState, now: number): SessionState {
   if (s.presence.isTurnRunning) return s
-  const isLost = (a: LastAction) => now - Math.max(queuedSentAt(a), s.presence.lastReplyAt ?? 0) >= QUEUE_LOST_AFTER_MS
+  const isHandedOver = ({ delivery }: LastAction) =>
+    delivery?.state === 'queued' && (s.handovers?.some(h => h.deliveryId === delivery.id) ?? false)
+  const isLost = (a: LastAction) =>
+    !isHandedOver(a) && now - Math.max(queuedSentAt(a), s.presence.lastReplyAt ?? 0) >= QUEUE_LOST_AFTER_MS
   const lastActions = withQueuedUnconfirmed(s.lastActions, isLost)
   const hasLost = Object.entries(lastActions).some(([id, a]) => a !== s.lastActions[id])
 

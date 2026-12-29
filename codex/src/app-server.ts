@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 
-type AppServerCall = (method: string, params: Record<string, unknown>) => Promise<unknown>
+export type AppServerCall = (method: string, params: Record<string, unknown>) => Promise<unknown>
 
 /**
  * Runs `use` against a `codex app-server` it starts and stops. The server starts in the home folder, since the MCP
