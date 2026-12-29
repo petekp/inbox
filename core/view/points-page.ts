@@ -20,12 +20,12 @@ import { feedbackText } from './feedback'
 import { replyTooLongError } from './mcp-tab'
 import { noteText } from './press-reducer'
 import { allRows } from './rows'
-import type { RowView } from './rows'
+import type { Look, RowView } from './rows'
 import type { SessionView } from './session-view'
 import { itemAsSent, unsentPointAnswers } from './ui-controller-sent-reply'
 import type { PointsEvent, UiState } from './ui-controller-types'
 
-type PointView = {
+export type PointView = {
   name: string
   /** Null on a comment whose point the agent removed. */
   number: number | null
@@ -48,9 +48,9 @@ type PointView = {
 }
 
 /** A button that sends. Its press is null while there is nothing to send, or too much. */
-type PointsSend = { label: string; press: RowPress | null }
+export type PointsSend = { label: string; press: RowPress | null }
 
-type PointsPage = {
+export type PointsPage = {
   id: string
   title: string
   points: PointView[]
@@ -74,8 +74,8 @@ type OpenField = { name: string; words: string } | null
 
 const wordsIn = (field: OpenField, name: string) => (field && sameText(field.name, name) ? field.words : null)
 
-/** The button that opens what shows a point of row `row`, or null when nothing does. */
-function openButton(row: RowView, { name, preview }: PointState['point']): PointView['open'] {
+/** The button that opens what shows a point of row `row` in `look`, or null when nothing does. */
+function openButton(row: RowView, { name, preview }: PointState['point'], look: Look): PointView['open'] {
   if (!preview) return null
   const press: RowPress = { action: 'open-point', id: row.id, name }
   const f = row.feedback?.is === 'local' && row.feedback.result.action === actionId(press) ? row.feedback : null
@@ -84,11 +84,11 @@ function openButton(row: RowView, { name, preview }: PointState['point']): Point
     label: openPointLabel(preview, row.otherMachine),
     press,
     isOut: f?.result.state === 'pending',
-    note: f && feedbackText(f, 'desktop', row.otherMachine?.name ?? null),
+    note: f && feedbackText(f, look, row.otherMachine?.name ?? null),
   }
 }
 
-function pointView(s: PointState, field: OpenField, row: RowView): PointView {
+function pointView(s: PointState, field: OpenField, row: RowView, look: Look): PointView {
   const { name, text, preview, noPicture } = s.point
   const { answer } = s
   const comment = answer?.comment ?? null
@@ -100,7 +100,7 @@ function pointView(s: PointState, field: OpenField, row: RowView): PointView {
     number: s.number,
     text,
     picture: preview && isPicture(preview) ? preview : null,
-    open: openButton(row, s.point),
+    open: openButton(row, s.point, look),
     noPicture: noPicture ? `No picture: ${noPicture}` : null,
     mark: comment !== null ? 'comment' : isOk(s) ? 'ok' : null,
     isSent: answer !== null && !s.isNew,
@@ -170,11 +170,11 @@ function allGoodLabel(states: PointState[]): string {
 }
 
 /** Why the last Send on row `row` did not go, or null when none failed. */
-function failedSendText(ui: UiState, row: RowView): string | null {
+function failedSendText(ui: UiState, row: RowView, look: Look): string | null {
   if (ui.errors[row.id]) return ui.errors[row.id]?.text ?? null
   if (ui.notes[row.id]) return noteText()
 
-  return row.feedback?.is === 'notSent' ? feedbackText(row.feedback, 'desktop') : null
+  return row.feedback?.is === 'notSent' ? feedbackText(row.feedback, look) : null
 }
 
 /** The words in the open field: the comment not sent, else the one sent before. */
@@ -186,8 +186,8 @@ function openField(ui: UiState, views: { name: string; comment: string | null }[
   return { name, words: typed ?? views.find(v => sameText(v.name, name))?.comment ?? '' }
 }
 
-/** The page of the question whose points are open, or null while none are. */
-export function pointsPage(ui: UiState, view: SessionView): PointsPage | null {
+/** The page of the question whose points are open in `look`, or null while none are. */
+export function pointsPage(ui: UiState, view: SessionView, look: Look): PointsPage | null {
   const row = allRows(view).find(r => r.id === ui.pointsPage?.id)
   const item = row ? itemAsSent(view, row.id) : null
   if (!row || !item?.points) return null
@@ -208,12 +208,12 @@ export function pointsPage(ui: UiState, view: SessionView): PointsPage | null {
   return {
     id: item.id,
     title: row.title,
-    points: [...states.map(s => pointView(s, field, row)), ...removed.map(r => removedView(r, field))],
+    points: [...states.map(s => pointView(s, field, row, look)), ...removed.map(r => removedView(r, field))],
     startsAt: states.find(s => !s.isAnswered)?.point.name ?? null,
     send: sendOf(item, sendLabel(states), answers),
     allGood: hasRest ? sendOf(item, allGoodLabel(states), givenAnswers(withRestOk(points, unsent))) : null,
     okRest: hasRest ? { label: 'OK the rest', event: { type: 'ok-rest' } } : null,
-    note: tooLongText(item, answers) ?? failedSendText(ui, row),
+    note: tooLongText(item, answers) ?? failedSendText(ui, row, look),
   }
 }
 

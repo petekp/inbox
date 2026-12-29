@@ -308,10 +308,6 @@ export default class Inbox extends View implements PagePane {
     this.scroll?.startSessionOver(homeKey)
   }
 
-  startHelpOver(): void {
-    this.scroll?.startOver('help')
-  }
-
   read(key: SessionKey, cx: LookContext, isCheck: boolean): void {
     this.scopes.provider.read(key, isCheck, cx, runCx => this.readHooks(runCx))
   }

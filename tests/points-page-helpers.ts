@@ -26,7 +26,7 @@ export const comment = (name: string, text: string): UiEvent[] => [
 ]
 
 export function shown(ui: UiState, s = S) {
-  const page = pointsPage(ui, viewOf(s, ui, T0 + 20))
+  const page = pointsPage(ui, viewOf(s, ui, T0 + 20), 'desktop')
   if (!page) throw new Error('no page is open')
 
   return page

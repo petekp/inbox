@@ -4,7 +4,7 @@ import type { HomeKey } from './session-homes'
 /** How many sessions keep where their tabs were scrolled. */
 export const SCROLLED_SESSIONS = 8
 
-/** Names a list whose scroll position the look keeps: All, Help, or one tab of a session. */
+/** Names a list whose scroll position the look keeps: All, Help, a question's points, or one tab of a session. */
 export type ListPlace = string
 
 const TABS: readonly ShownTab[] = shownTabs().map(t => t.id)
@@ -14,6 +14,7 @@ const placeIn = (slot: number, tab: ShownTab): ListPlace => `${slot} ${tab}`
 export const LIST_PLACES: readonly ListPlace[] = [
   'all',
   'help',
+  'points',
   ...Array.from({ length: SCROLLED_SESSIONS }, (_, slot) => TABS.map(tab => placeIn(slot, tab))).flat(),
 ]
 
