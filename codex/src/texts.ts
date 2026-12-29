@@ -47,7 +47,7 @@ export function dialogTakenText(questions: readonly TakenQuestion[]): string {
   const goOn = 'Go on with the work that does not need an answer you lack, and end your turn when none is left'
   const parts = ['No dialog opened.', open.length > 0 ? inInbox : '', ...reworded, ...refused, goOn]
 
-  return parts.join(' ').replace(/\s+/g, ' ')
+  return parts.join('\n').replace(/\s+/g, ' ')
 }
 
 export function inboxToolText(v: InboxView): string {
