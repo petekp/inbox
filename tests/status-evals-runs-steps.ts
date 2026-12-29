@@ -82,4 +82,12 @@ export const STEP_RUNS = {
     'DONE: s1 | draws every month | arrives with 3.6\nDONE: s2 | starts on your currency',
     'DONE: s1 | on the phone\nDONE: s3 | on your phone',
   ],
+  'goal-met-merged': [
+    [
+      'DONE: m2 | checks pass',
+      'SET: s1 | waits-on-other | checks pass, waits on merge',
+      'GOAL: Import fixes merged | done Fixes ready: checks pass; queued Fixes merged: waits on merge',
+      'SERVES: s1 | Fixes merged',
+    ].join('\n'),
+  ],
 } satisfies Record<string, string[]>
