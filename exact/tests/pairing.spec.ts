@@ -285,8 +285,10 @@ test('a helper whose address is on this Mac pairs there, with a cookie that need
     const { code } = await makeCode('pair', local.root)
     const body = new URLSearchParams({ code })
     const response = await fetch(local.origin + '/pair', { method: 'POST', body, headers: { origin: local.origin } })
-    expect(response.headers.get('set-cookie')).not.toContain('Secure')
-    const cookie = response.headers.get('set-cookie')?.split(';')[0] ?? ''
+    const issued = response.headers.get('set-cookie')
+    if (!issued) throw new Error('The local helper did not issue a cookie')
+    expect(issued).not.toContain('Secure')
+    const cookie = issued.split(';')[0] ?? ''
     expect((await fetch(local.origin + '/api/sessions', { headers: { cookie } })).status).toBe(200)
   } finally {
     await local.stop()

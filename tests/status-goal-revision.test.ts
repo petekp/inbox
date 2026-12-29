@@ -151,7 +151,12 @@ test('a GOAL refused for renaming every milestone that holds open work while it 
   )
   expect(revised.prompts[1]).toContain('It adds "Web release live" with no work')
   expect(revised.o?.goal).toMatchObject({ text: 'Notes 2.5 on the web', setAt: at })
-  expect(revised.o?.milestones.map(m => m.name)).not.toContain('Crash fixed')
+  expect(revised.o?.milestones.map(m => m.name)).toEqual([
+    'Sync fixed',
+    'Cleanup done',
+    'Widgets in',
+    'Web release live',
+  ])
   expect(kept.o?.goal?.text).toBe('Notes 2.5 in the store')
   expect(kept.o?.goalRefused).toEqual(after(o, renamed, at).goalRefused)
   expect(unasked.prompts).toHaveLength(1)
@@ -223,7 +228,7 @@ test('a GOAL that revises an inferred goal keeps each done subject under the don
   expect(finishedHere.goal?.text).toBe('Notes 2.5 on the web')
   expect(open).toMatchObject({ status: 'working', text: 'store build left', closedAt: null })
   expect(finishedHere.serves.s1).toBe(open?.id)
-  expect(met.goal?.metAt).not.toBeNull()
+  expect(met.goal?.metAt).toBe(22 * MIN)
   expect(nextGoal.goal?.text).toBe('Notes 2.6 on TestFlight')
   expect(nextGoal.serves).toEqual({})
 })
@@ -339,7 +344,7 @@ test('the unserved ask keeps work its second answer started and finished as done
   expect(served.text).toContain(copy)
   expect(onlyFinished.prompts).toHaveLength(2)
   expect(onlyFinished.o?.goal?.text).toBe('Notes 2.5 in the store')
-  expect(onlyFinished.o?.subjects.map(s => s.name)).not.toContain('Onboarding tour')
+  expect(onlyFinished.o?.subjects.map(s => s.name)).toEqual(['Launch crash', 'Widget polish'])
   expect(onlyFinished.text).toBe(added)
 })
 

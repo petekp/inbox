@@ -57,10 +57,14 @@ test('two chats served by one server process each keep their own inbox, whicheve
   const asks = async (chat: string) => (await readState(dir, chat)).ledger.items.map(i => i.ask).sort()
   assert.deepEqual(await asks('a'), ['Ship chat A?', 'Tag chat A?'])
   assert.deepEqual(await asks('b'), ['Ship chat B?', 'Tag chat B?'])
-  for (const ask of [/Ship chat A\?/, /Tag chat A\?/]) assert.match(inboxA.result.content[0]?.text ?? '', ask)
-  for (const ask of [/Ship chat B\?/, /Tag chat B\?/]) assert.match(inboxB.result.content[0]?.text ?? '', ask)
-  assert.doesNotMatch(inboxA.result.content[0]?.text ?? '', /chat B/)
-  assert.doesNotMatch(inboxB.result.content[0]?.text ?? '', /chat A/)
+  const textA = inboxA.result.content[0]?.text
+  const textB = inboxB.result.content[0]?.text
+  assert.ok(textA)
+  assert.ok(textB)
+  for (const ask of [/Ship chat A\?/, /Tag chat A\?/]) assert.match(textA, ask)
+  for (const ask of [/Ship chat B\?/, /Tag chat B\?/]) assert.match(textB, ask)
+  assert.doesNotMatch(textA, /chat B/)
+  assert.doesNotMatch(textB, /chat A/)
   assert.deepEqual(viewA.result.structuredContent?.needsYou.questions.map(q => q.title).sort(), [
     'Ship chat A?',
     'Tag chat A?',

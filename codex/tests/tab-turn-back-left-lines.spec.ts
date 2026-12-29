@@ -7,7 +7,7 @@ test('the old answers fading out of a refused question draw no copy of the refus
     await refusedAfter(tab)
     const left = row().querySelector('.form-left')
     if (!left) throw new Error('the turned-back row draws no form it leaves')
-    assert.ok(!left.textContent?.includes(REFUSAL), 'the fading old answers show the refusal')
+    assert.equal(left.textContent?.includes(REFUSAL), false, 'the fading old answers show the refusal')
     assert.equal(document.querySelectorAll('[data-motion="status-i1"]').length, 1)
   })
 })

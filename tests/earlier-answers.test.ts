@@ -60,9 +60,9 @@ describe('the search for an earlier answer', () => {
 
   test('finds nothing for a question the history does not cover, and never the question itself', () => {
     expect(bestEarlier(index, { ask: 'Which database runs the tests?', options: [] }, 'x')).toBeNull()
-    expect(
-      bestEarlier(index, { ask: 'Which font should the receipt printer use?', options: [] }, 'a')?.doc.key,
-    ).not.toBe('a')
+    const font = { ask: 'Which font should the receipt printer use?', options: [] }
+    expect(bestEarlier(index, font, 'x')?.doc.key).toBe('a')
+    expect(bestEarlier(index, font, 'a')).toBeNull()
   })
 
   test('never matches on a number alone, such as a PR number against a version', () => {

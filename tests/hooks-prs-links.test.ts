@@ -169,7 +169,8 @@ test('a PR linked in a reply shows in the PRs tab, a task naming it opens it, it
   expect(await pane.find({ text: /Resolving conflicts…/ })).toBeDefined()
   expect((await pane.find({ key: 'resolve-acme/greet#12' }))?.props.label).toBe('Resolve conflicts')
 
-  const muted = (await pane.find({ type: 'Text', text: /conflicts with main$/ }))?.props.color
+  const muted = (await pane.find({ type: 'Text', text: /^\u2007·\sconflicts with main$/ }))?.props.color
+  expect(muted).toBeDefined()
   expect(await pane.find({ text: /✓\sOpened\sPR\s#12$/ })).toBeUndefined()
   await pane.press({ key: 'open-acme/greet#12' })
   await clock.settle()
