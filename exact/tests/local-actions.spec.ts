@@ -230,9 +230,16 @@ test('a row that opens as another closes waits for its space, and a row that is 
 
 test('opening a file shows it as it was then, and refuses a missing file, a link and a file past the limit', async () => {
   const note = join(root, 'sample-note.txt')
+  const requestFile = () => post('/api/local', request('Open sample-note.txt'))
   const open = async () => {
-    const response = await post('/api/local', request('Open sample-note.txt'))
+    const response = await requestFile()
+    expect(response.status).toBe(200)
     return (await response.json()) as Result<'prepareLocal'>
+  }
+  const expectRefusal = async (error: string) => {
+    const response = await requestFile()
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error })
   }
   const [effect] = (await open()).effects
   expect(effect).toMatchObject({ kind: 'preview', title: 'sample-note.txt', from: 'File from Release planning' })
@@ -247,13 +254,14 @@ test('opening a file shows it as it was then, and refuses a missing file, a link
   expect([binary?.kind, download.headers.get('content-type')]).toEqual(['open', 'application/octet-stream'])
   expect(download.headers.get('content-disposition')).toStartWith('attachment;')
   await rm(note)
-  expect((await open()).error).toBe('Couldn’t read this file on the agent’s computer.')
+  const unreadable = 'Couldn’t read this file on the agent’s computer.'
+  await expectRefusal(unreadable)
   await symlink(join(root, 'sample-comparison.html'), note)
-  expect(await open()).toEqual({ error: 'Couldn’t read this file on the agent’s computer.' })
+  await expectRefusal(unreadable)
   await rm(note)
   await writeFile(note, '')
   await truncate(note, 25 * 1024 * 1024 + 1)
-  expect((await open()).error).toBe('This file is 25.1 MB. Inbox shows files up to 25 MB.')
+  await expectRefusal('This file is 25.1 MB. Inbox shows files up to 25 MB.')
   await writeFile(note, 'A private fixture note.')
 }, 15000)
 
