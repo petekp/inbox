@@ -5,8 +5,9 @@ import {
   givenAnswers,
   isAllOk,
   newAnswerCount,
+  unconfirmedAnswers,
   withAnswersSent,
-  withConfirmedAnswers,
+  withoutUnconfirmed,
 } from '../domain/point-answers'
 import type { PointAnswers } from '../domain/point-answers'
 import { messages } from '../domain/press-messages'
@@ -22,7 +23,7 @@ export function pointsSent(
   now: number,
   last: LastAction | undefined,
 ): { ledger: Ledger; message: string; isSettled: boolean; saved: Pick<LastAction, 'reply' | 'points'> } | null {
-  const asked = withConfirmedAnswers(item, last)
+  const asked = withoutUnconfirmed(item, unconfirmedAnswers(last))
   const before = asked.points ?? []
   const given = givenAnswers(answers)
   if (newAnswerCount(before, given) === 0) return null

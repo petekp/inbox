@@ -15,10 +15,10 @@ const orNull = (typed: TypedWords): TypedWords | null =>
 /** What row `row`'s saved reply carried. A typed one whose words are in its draft is saved without them. */
 function sentPartOf(typed: TypedWords, row: string): SentPart | null {
   const reply = typed.sent[row]
+  if (reply?.points) return { text: '', points: reply.points }
   const text = reply?.text ?? typed.drafts[row]?.text.trim()
-  if (!reply || text === undefined) return null
 
-  return reply.points ? { text, points: reply.points } : { text }
+  return reply && text !== undefined ? { text } : null
 }
 
 /** Whether what `reply` carried is in its row's draft too. */
@@ -33,9 +33,8 @@ export function typedWords(ui: Pick<UiState, 'drafts' | 'sentReplies'>, lastActi
   const sent: Record<string, SavedReply> = {}
   for (const [row, { pressId: _pressId, text, ...reply }] of Object.entries(ui.sentReplies)) {
     const isOver = !reply.points && holdsPart(drafts[row], { text })
-    if (!reply.isDraftCleared && holdsSent(drafts[row], { ...reply, text }))
-      sent[row] = reply.points ? { ...reply, text } : reply
-    else if (!isOver && reply.isDraftCleared) sent[row] = { ...reply, text }
+    if (!reply.isDraftCleared && holdsSent(drafts[row], { ...reply, text })) sent[row] = reply
+    else if (!isOver && reply.isDraftCleared) sent[row] = reply.points ? reply : { ...reply, text }
   }
 
   return settledTyped({ drafts, sent }, lastActions)
@@ -144,7 +143,8 @@ const isDraft = (d: unknown): d is Draft =>
   typeof d.text === 'string' &&
   typeof d.since === 'number' &&
   (d.seed === undefined || typeof d.seed === 'string') &&
-  (d.points === undefined || arePointAnswers(d.points))
+  (d.points === undefined || arePointAnswers(d.points)) &&
+  (d.tookAnswersOf === undefined || typeof d.tookAnswersOf === 'number')
 
 const isSavedReply = (r: unknown): r is SavedReply =>
   isRecord(r) &&

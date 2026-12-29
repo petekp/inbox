@@ -17,11 +17,13 @@ export type LastAction = {
   reply?: string
   /** The answers a reply to a question's points carried, by point name. Its `reply` then says how many points are answered. */
   points?: Record<string, PointAnswer>
+  /** A later press can replace a reply before the agent takes it. Keep the receipt without retaining the text. */
+  priorReply?: { id: string; arrived: boolean }
   /**
-   * A later press can replace a reply before the agent takes it. Keep the receipt without retaining the text. `at` is
-   * when a reply to a question's points was pressed, while nothing says it arrived.
+   * The answers to a question's points in an earlier press, at `at`, that nothing says arrived. Each later press keeps
+   * them, so they do not count as sent, until their message arrives or the person sends answers again.
    */
-  priorReply?: { id: string; arrived: boolean; at?: number }
+  priorAnswers?: { id?: string; at: number; points: Record<string, PointAnswer> }
   at: number
   /**
    * When the age its row showed before this press counted from, when an earlier press set that age. A row this press
@@ -125,15 +127,17 @@ export type Draft = {
   seed?: string
   /** The answers to a question's points, by point name. A comment can be blank while its field is open. */
   points?: Record<string, DraftPointAnswer>
+  /** When the unconfirmed send was pressed whose answers `points` took in, so one the person takes back stays out. */
+  tookAnswersOf?: number
 }
 
-/** A sent reply whose draft waits for the view to say how the reply went. */
 /**
  * The page of question `id`'s points, while it is open, and the point whose comment field is. `on` is that point as it
  * was when its field opened, which the comment is about.
  */
 export type PointsPageUi = { id: string; field: { name: string; on: PointAnswer['on'] } | null }
 
+/** A sent reply whose draft waits for the view to say how the reply went. */
 export type SentReply = {
   pressId: number
   text: string
@@ -151,7 +155,8 @@ export type SentReply = {
 
 /**
  * A sent reply as a session keeps it for the next process. A typed reply's `text` is saved only while the words are in
- * no draft: they left the field for a host that still holds them. Missing, the row's draft has the same words.
+ * no draft: they left the field for a host that still holds them. Missing, the row's draft has the same words. A reply
+ * to points is saved without `text`, which a build that knows no points would put in the field as typed words.
  */
 export type SavedReply = Omit<SentReply, 'pressId' | 'text'> & { text?: string }
 

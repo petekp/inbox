@@ -142,7 +142,7 @@ function read(ui: UiState, view: SessionView, host: UiState['host'], now: number
     next => readCursors(next, view, recorded.added, now),
     next => readTabs(next, view, recorded.added, now),
     next => selectRestored(next, view, now),
-    next => withCommands(readPoints(next, view)),
+    next => withCommands(readPoints(next, view, now)),
   )
 }
 

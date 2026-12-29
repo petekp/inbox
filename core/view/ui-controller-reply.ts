@@ -199,7 +199,7 @@ export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by:
       typing: next.typing === rowId ? null : next.typing,
       pointsPage: next.pointsPage?.id === rowId ? null : next.pointsPage,
       handOffOpened: next.handOffOpened?.id === rowId ? null : next.handOffOpened,
-      drafts: { ...next.drafts, [rowId]: draftSending(next, rowId, p.action === 'type' ? p : reply, now) },
+      drafts: { ...next.drafts, [rowId]: draftSending(next, view, rowId, p.action === 'type' ? p : reply, now) },
       sentReplies: { ...next.sentReplies, [rowId]: { pressId, ...reply, atBefore, isConfirmed: false } },
     }
   }

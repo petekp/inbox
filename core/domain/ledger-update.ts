@@ -18,6 +18,7 @@ import { namesSubject } from './ask-subject'
 import { asksAbout, closedRecord, closeFinding, reopenAskedFindings } from './ledger-close'
 import { expireOpen } from './ledger-expiry'
 import { exchangeChecked, isAnswerForOther, isPersonsAnswer, repeatsEarlierOutcome } from './ledger-update-checks'
+import { hasUnansweredPoint } from './point-answers'
 import { choicesOf } from './question-points'
 import { changesDialogQuestion, withOptions } from './record-update'
 import { todoAsk, withdrawsRec, withHelp, withRecordedHelps } from './reply-parse'
@@ -105,7 +106,7 @@ export function withoutNewAsks(u: Update): Update {
  * The agent closes the items it recorded with its close tool, so a CLOSED line
  * closes one of those only with the person's answer. An answer meant for
  * another open item, as `isAnswerForOther` says, closes nothing. A question back is not an
- * answer, so it closes no question. A close of work done that copies an earlier
+ * answer, so it closes no question. Nor does an answer close a question while a point of it has none. A close of work done that copies an earlier
  * close's outcome closes nothing, as `repeatsEarlierOutcome` says. A NEW or TODO line whose ask names no subject,
  * as `namesSubject` says, adds nothing. Nor does one that repeats an open ask of a session under this one, one of
  * `below`, as `repeatedBelow` says, or a task with no choices or steps that only sends the person to one, as
@@ -144,6 +145,7 @@ export function applyUpdate(
     const isClosing =
       outcome !== undefined &&
       !isQuestionBackOutcome &&
+      !hasUnansweredPoint(item) &&
       !repeatsEarlierOutcome(closed, { id: item.id, outcome }) &&
       (isAnswer ? !isAnswerForOther(item, outcome, ledger.items) : item.from !== 'record')
     if (isClosing) closed.push(closedRecord(item, { outcome, how: 'update' }, now))

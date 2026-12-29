@@ -4,6 +4,7 @@ import { test } from './test-with-timeout'
 import { reopenedOnRefusal } from '../core/runtime/remote-command-state'
 import { pressOn } from '../core/runtime/session-presses'
 import type { RowPress } from '../core/domain/presses'
+import { withArrival } from '../core/view/press-reducer'
 import { withLasts } from '../core/view/pressed'
 import { pointsButton, pointsPage } from '../core/view/points-page'
 import { allRows } from '../core/view/rows'
@@ -190,6 +191,65 @@ test('answers nothing says arrived are not sent, here and in an app that did not
   expect(marks(after(read(ui, explained, T0 + 210).ui, explained, [...page], T0 + 220), explained)[0]).toBe('ok')
 })
 
+test('answers of another app that nothing says arrived join the ones not sent here, once', () => {
+  const first = sent(after(opened(), S, comment('Rule 1', 'Shorter')), 'send')
+  const lost = deliveredAs(first.held, 'unconfirmed')
+  const here = after(openOn(first.held).ui, first.held, [
+    { type: 'open-points', id: 'i1' },
+    { type: 'point-ok', name: 'Rule 2' },
+  ])
+  const stillOpen = read(here, lost, T0 + 90).ui
+  const reopened = after(here, lost, [{ type: 'leave-points' }, { type: 'open-points', id: 'i1' }], T0 + 90)
+  for (const ui of [stillOpen, reopened]) {
+    expect(marks(ui, lost)).toEqual(['comment', 'ok', '-', '-'])
+    expect(messageOf(sent(ui, 'send', lost, T0 + 200).held)).toContain('Comment on 1 Rule 1: Shorter')
+  }
+  const emptied = after(
+    reopened,
+    lost,
+    [...comment('Rule 1', ''), { type: 'leave-points' }, { type: 'open-points', id: 'i1' }],
+    T0 + 100,
+  )
+  expect(marks(read(emptied, lost, T0 + 110).ui, lost)).toEqual(['-', 'ok', '-', '-'])
+})
+
+test('a typed reply, sent or cancelled, leaves answers that nothing says arrived unsent until their message arrives', () => {
+  const { held, ui } = sent(after(opened(), S, [{ type: 'point-ok', name: 'Rule 1' }]), 'send')
+  const lost = deliveredAs(held, 'unconfirmed')
+  const press = { action: 'type', id: 'i1', text: 'One more thing' } as const
+  const typing = after(
+    read(ui, lost, T0 + 90).ui,
+    lost,
+    [
+      { type: 'open-field', id: 'i1' },
+      { type: 'edit-draft', id: 'i1', text: press.text },
+    ],
+    T0 + 100,
+  )
+  const out = send(typing, lost, { type: 'press', press, by: 'key' }, T0 + 110).ui
+  expect(Object.keys(out.drafts.i1?.points ?? {})).toEqual(['Rule 1'])
+  const replied = applied(lost, press, T0 + 110)
+  const cancelled = applied(replied, { action: 'undo', id: 'i1' }, T0 + 120)
+  const marksIn = (s: Session, look = openOn(s).ui) =>
+    marks(after(look, s, [{ type: 'open-points', id: 'i1' }], T0 + 200), s)[0]
+  for (const s of [replied, cancelled]) {
+    expect(marksIn(s)).toBe('ok')
+    expect(marksIn({ ...s, lastActions: withArrival(s.lastActions, 'sent', T0 + 30, 'd1') })).toBe('ok sent')
+  }
+  expect(marksIn(replied, read(out, replied, T0 + 130).ui)).toBe('ok')
+})
+
+test('sends that fail in order leave no answer sent, also when the later one closed the question', () => {
+  const first = sent(after(opened(), S, [{ type: 'point-ok', name: 'Rule 1' }]), 'send')
+  const rest = after(openOn(first.held).ui, first.held, [{ type: 'open-points', id: 'i1' }], T0 + 100)
+  const second = sent(rest, 'allGood', first.held, T0 + 200).held
+  const told = { ...second, told: { inbox: 'the open rows', closed: ['i1'] } }
+  const one = reopenedOnRefusal(told, 'i1', T0 + 30)
+  expect([one.ledger.items.some(i => i.id === 'i1'), one.told]).toEqual([false, told.told])
+  const both = reopenedOnRefusal(one, 'i1', T0 + 200)
+  expect(answersIn(both)).toEqual([undefined, undefined, undefined, undefined])
+})
+
 test('a send that failed after a later one took its place leaves only the later answers', () => {
   const first = sent(after(opened(), S, comment('Rule 1', 'Shorter')), 'send')
   const queued = deliveredAs(first.held, 'queued')
@@ -257,6 +317,7 @@ test('answers not sent hold the row, come back after a restart, and go once thei
   const { ui, held } = sent(twoAnswered(), 'send')
   const typed = typedWords(ui, held.lastActions)
   if (typed === null) throw new Error('nothing was saved')
+  expect(typed.sent.i1).not.toHaveProperty('text')
   const back = withTypedWords(restoredUi(freshUi(LOOK)), typed)
   expect(back.sentReplies.i1?.points).toEqual(ui.sentReplies.i1?.points)
   const last = held.lastActions.i1
@@ -298,4 +359,16 @@ test('the page closes with its question, and a question asked again without poin
     undefined,
   ])
   expect(after(ui, S, [{ type: 'show-tab', tab: 'findings' }]).pointsPage).toBe(null)
+})
+
+test('a comment that nothing says arrived becomes a reply too, and one on its way does not', () => {
+  const { held, ui } = sent(after(opened(), S, comment('Rule 3', 'Only when long')), 'send')
+  const replyTo = (s: Session) => {
+    const plain = withItems(s, [question('i1'), question('i2')])
+    const seen = read(read(ui, s, T0 + 90).ui, plain, T0 + 100).ui
+
+    return after(seen, plain, [{ type: 'open-field', id: 'i1' }], T0 + 110).drafts.i1?.text
+  }
+  expect(replyTo(deliveredAs(held, 'unconfirmed'))).toBe('Rule 3: Only when long')
+  expect(replyTo(deliveredAs(held, 'queued'))).toBe('')
 })

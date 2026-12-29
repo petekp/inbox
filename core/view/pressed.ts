@@ -9,7 +9,7 @@ import type { AnswerMessage, PressTexts } from '../domain/press-messages'
 import type { Effect, PressResult } from './press-reducer'
 import { isReplyAction } from '../domain/presses'
 import type { RowPress } from '../domain/presses'
-import { withAnswersTakenBack } from '../domain/point-answers'
+import { unconfirmedAnswers, withAnswersTakenBack } from '../domain/point-answers'
 import { pointsSent } from './pressed-points'
 import { choiceOf, isChoiceId } from '../domain/choices'
 import { goalPressed } from '../domain/goal-press'
@@ -51,13 +51,21 @@ export function localLast(
 
 /**
  * What a later press keeps of the row's last one: its explanation, so Show explanation stays while that press is out,
- * and when the person last asked again for a review, so no other press on the PR lets them ask twice in a day.
+ * when the person last asked again for a review, so no other press on the PR lets them ask twice in a day, and the
+ * answers to points that nothing says arrived.
  */
-function keptFrom(previous: LastAction | undefined): Pick<LastAction, 'explanation' | 'reviewAskedAt'> {
+function keptFrom(
+  previous: LastAction | undefined,
+): Pick<LastAction, 'explanation' | 'reviewAskedAt' | 'priorAnswers'> {
   const replyId = previous?.explanation?.replyId
   const askedAt = reviewAskedAt(previous)
+  const priorAnswers = unconfirmedAnswers(previous)
 
-  return { ...(replyId ? { explanation: { replyId } } : {}), ...(askedAt === null ? {} : { reviewAskedAt: askedAt }) }
+  return {
+    ...(replyId ? { explanation: { replyId } } : {}),
+    ...(askedAt === null ? {} : { reviewAskedAt: askedAt }),
+    ...(priorAnswers ? { priorAnswers } : {}),
+  }
 }
 
 export function retryOf(id: string, last: LastAction): RowPress | null {
@@ -115,8 +123,10 @@ export function recordPress(
 ): LastAction {
   const priorReply =
     isReplyAction(previous?.action) && previous?.delivery?.state === 'unconfirmed' && previous.delivery.id
-      ? { id: previous.delivery.id, arrived: false, ...(previous.points ? { at: previous.at } : {}) }
+      ? { id: previous.delivery.id, arrived: false }
       : previous?.priorReply
+  const { priorAnswers, ...kept } = keptFrom(previous)
+
   return {
     kind,
     action,
@@ -125,7 +135,8 @@ export function recordPress(
     ...(!isReplyAction(action) && priorReply && { priorReply }),
     turnsStarted: ctx.turnsStarted,
     ...(isRepeatOf(previous, action) ? { isRepeat: true as const } : {}),
-    ...keptFrom(previous),
+    ...kept,
+    ...(priorAnswers && action !== 'answer-points' ? { priorAnswers } : {}),
   }
 }
 
@@ -165,11 +176,21 @@ function held(
 const isUnsentReply = (last: LastAction | undefined): boolean =>
   isReplyAction(last?.action) && (last?.delivery?.state === 'failed' || last?.delivery?.state === 'unconfirmed')
 
-/** What Cancel leaves as the row's last press: the one before the held press, or none. */
+/**
+ * What Cancel leaves as the row's last press: the one before the held press, or none. The answers to points that
+ * nothing says arrived stay on it, as the held press has them by now.
+ */
 function lastBeforeHeld(last: LastAction): { last: LastAction } | { dropLast: true } {
   const previous = last.delivery?.state === 'held' ? last.delivery.previous : undefined
+  if (previous && last.points) return { last: previous }
+  const { action, text, priorAnswers } = last
+  if (!previous)
+    return priorAnswers
+      ? { last: { kind: 'local', action, text, at: priorAnswers.at, priorAnswers } }
+      : { dropLast: true }
+  const { priorAnswers: _then, ...rest } = previous
 
-  return previous ? { last: previous } : { dropLast: true }
+  return { last: { ...rest, ...(priorAnswers ? { priorAnswers } : {}) } }
 }
 
 /** How the question that asked for a finding closes when the person presses the finding's Fix. */

@@ -159,25 +159,40 @@ function withoutAnswersOf(points: readonly Point[], at: number): Point[] {
   })
 }
 
-/** `ledger` without the answers the press at `at` sent on question `id`, whose message did not go. */
+/**
+ * `ledger` without the answers the press at `at` sent on question `id`, whose message did not go. A closed question
+ * loses them too, so it does not have them as sent once it opens again.
+ */
 export function withAnswersTakenBack(ledger: Ledger, id: string, at: number): Ledger {
   const isSentThen = (p: Point) => p.answer?.at === at || p.answer?.before?.at === at
-  const asked = ledger.items.find(i => i.id === id)
-  if (!asked?.points?.some(isSentThen)) return ledger
-  const points = withoutAnswersOf(asked.points, at)
-  const items = ledger.items.map((i): Item => (i === asked ? { ...i, points } : i))
+  const isAsked = (i: Item | undefined): i is Item & { points: Point[] } =>
+    i?.id === id && i.points?.some(isSentThen) === true
+  if (!ledger.items.some(isAsked) && !ledger.closed.some(c => isAsked(c.item))) return ledger
+  const takenBack = (i: Item): Item => (isAsked(i) ? { ...i, points: withoutAnswersOf(i.points, at) } : i)
+  const closed = ledger.closed.map(c => (c.item ? { ...c, item: takenBack(c.item) } : c))
 
-  return { ...ledger, items }
+  return { ...ledger, items: ledger.items.map(takenBack), closed }
 }
 
 /**
- * `item` with only the answers its agent may be taken to have: those of an unconfirmed send do not count as sent, so
- * the person can send them again. `last` is the row's last action.
+ * The answers to a question's points that nothing says arrived, by the row's `last` action, or null when there are
+ * none. A send still on its way counts as sent, so it has none.
  */
-export function withConfirmedAnswers(item: Item, last: LastAction | undefined): Item {
-  const isUnconfirmed = last?.points !== undefined && last.delivery?.state === 'unconfirmed'
-  const prior = last?.priorReply?.arrived === false ? last.priorReply.at : undefined
-  const at = isUnconfirmed ? last.at : prior
+export function unconfirmedAnswers(
+  last: LastAction | undefined,
+  isStillSending = false,
+): NonNullable<LastAction['priorAnswers']> | null {
+  if (last?.points === undefined || last.delivery?.state !== 'unconfirmed') return last?.priorAnswers ?? null
+  const { id } = last.delivery
 
-  return item.points && at !== undefined ? { ...item, points: withoutAnswersOf(item.points, at) } : item
+  return isStillSending ? null : { ...(id === undefined ? {} : { id }), at: last.at, points: last.points }
 }
+
+/** `item` without its `unconfirmed` answers, so the person can send them again. */
+export function withoutUnconfirmed(item: Item, unconfirmed: { at: number } | null): Item {
+  return item.points && unconfirmed ? { ...item, points: withoutAnswersOf(item.points, unconfirmed.at) } : item
+}
+
+/** Whether a point of `item` has no answer sent that counts, so the question is not settled. */
+export const hasUnansweredPoint = (item: Pick<Item, 'points'>): boolean =>
+  pointStates(item.points ?? [], {}).some(s => !s.isAnswered)
