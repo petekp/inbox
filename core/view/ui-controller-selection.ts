@@ -1,4 +1,5 @@
 import { listWaits, openOnArrival, steppedIndex, type RowWait } from './action-plan'
+import { turnsAgain } from './click-run'
 import { foldAllOn } from './fold-all'
 import { prMarkId, prRowWaits } from './pr-rows'
 import { openPrViews } from './pr-views'
@@ -103,6 +104,14 @@ export function isGuardedPress(ui: UiState, tab: ShownTab, id: string, by: Input
   const isKeyHeld = by === 'key' && cursorId === id && isJustMoved
 
   return isKeyHeld || (isGuardedRow(ui, tab, id, now) && guard?.by === by)
+}
+
+/** `isGuardedPress` for row `id`'s title, which takes a click when the last was on it too. */
+export function isGuardedTitle(ui: UiState, tab: ShownTab, id: string, by: InputKind, now: number): boolean {
+  if (!isRowTab(tab)) return false
+  const isClickAgain = by === 'click' && turnsAgain(ui.selection[tab].guard?.startedOn ?? null, id)
+
+  return !isClickAgain && isGuardedPress(ui, tab, id, by, now)
 }
 
 /**
@@ -337,32 +346,42 @@ export function foldRow(ui: UiState, view: SessionView, id: string, isCollapsed:
   return isCollapsed || !isRowTab(ui.tab) ? next : withCommands(next.ui, ...next.commands, revealOf(ui.tab, id))
 }
 
-/** A press on a row's title: it expands a collapsed row, selects another row, and collapses the open one unguarded. */
+/** `selectRow` for a press on the row's own title, which the guard notes. */
+function selectByTitle(ui: UiState, view: SessionView, tab: Tab, id: string, by: InputKind, now: number): UiState {
+  const next = selectRow(ui, view, tab, id, by, now)
+  const cursor = next.selection[tab]
+  if (cursor.guard === null) return next
+
+  return withCursor(next, tab, { ...cursor, guard: { ...cursor.guard, startedOn: id } })
+}
+
+/** A press on a row's title: it expands a collapsed row, selects another row, and collapses the open one. */
 export function titlePress(ui: UiState, view: SessionView, id: string, by: InputKind, now: number): UiStep {
   const tab = ui.tab
   if (!isRowTab(tab)) return withCommands(ui)
   if (collapsedOf(ui, view).includes(id)) {
     const expanded = foldRow(ui, view, id, false, now)
-    return { ...expanded, ui: selectRow(expanded.ui, view, tab, id, by, now) }
+    return { ...expanded, ui: selectByTitle(expanded.ui, view, tab, id, by, now) }
   }
-  if (selectedOf(ui, view, tab) !== id) return withCommands(selectRow(ui, view, tab, id, by, now), revealOf(tab, id))
+  if (selectedOf(ui, view, tab) !== id)
+    return withCommands(selectByTitle(ui, view, tab, id, by, now), revealOf(tab, id))
 
-  return isGuardedPress(ui, tab, id, by, now) ? withCommands(ui) : collapseRow(ui, view, id, true, now)
+  return isGuardedTitle(ui, tab, id, by, now) ? withCommands(ui) : collapseRow(ui, view, id, true, now)
 }
 
 const withOnly = <T>(list: readonly T[], x: T, isIn: boolean): T[] =>
   isIn ? (list.includes(x) ? [...list] : [...list, x]) : list.filter(y => y !== x)
 
 /**
- * Opens or folds a Status fold. The note a reply holds open takes its later form with it, so a note the person folds
- * stays folded once the reply is done.
+ * Opens or folds a Status fold, or turns it when `isOpen` is null. The note a reply holds open takes its later form with
+ * it, so a note the person folds stays folded once the reply is done.
  */
-export function setStatusFold(ui: UiState, id: string, isOpen: boolean): UiState {
-  const pressed = withOnly(ui.statusUnfolded, id, isOpen)
+export function setStatusFold(ui: UiState, id: string, isOpen: boolean | null): UiState {
+  const isListed = isOpen ?? !ui.statusUnfolded.includes(id)
+  const pressed = withOnly(ui.statusUnfolded, id, isListed)
   const readForm = readFoldOfReply(id)
-  const isShut = isOpen
 
-  return { ...ui, statusUnfolded: readForm === null ? pressed : withOnly(pressed, readForm, !isShut) }
+  return { ...ui, statusUnfolded: readForm === null ? pressed : withOnly(pressed, readForm, !isListed) }
 }
 
 /**

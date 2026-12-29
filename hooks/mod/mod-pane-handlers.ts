@@ -84,7 +84,7 @@ export function paneHandlers(m: Mod, surface: RenderSurface): PaneHandlers {
     closeField: id => closeField(m, id),
     editDraft: (id, text) => sendEvent({ type: 'edit-draft', id, text }),
     toggleHelp: () => toggleHelp(m),
-    setStatusFold: (id, isOpen) => sendEvent({ type: 'status-fold', id, isOpen }),
+    toggleStatusFold: id => sendEvent({ type: 'status-fold', id, isOpen: null }),
     runPress: runButtonPress,
     readAgain: () => readAgain(m),
     resume: () => resume(m),

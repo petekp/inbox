@@ -36,7 +36,7 @@ import {
 } from '../../core/view/layout'
 import { SCROLL_FADE_PT } from '../../core/view/scroll-fades'
 import type { ClosedSeen, NewRows } from '../../core/view/arrivals'
-import type { Context } from 'gpui-kit'
+import type { ClickEvent, Context } from 'gpui-kit'
 import type { TextareaState } from 'gpui-base'
 import type { SessionKey } from '../../core/domain/session-tree'
 import type { ShownTab } from '../../core/view/tabs'
@@ -301,11 +301,12 @@ export type Paint = {
   mono: string
   /** `isAll` is set while Option is held, which folds or opens every fold of the tab when the button is a fold. */
   press: (b: Button, cx: Context, isAll?: boolean) => void
-  select: (id: string, cx: Context) => void
+  /** Whether `e` acts. `turns` is the row or fold it opens or shuts in place, or null for any other press. */
+  takesClick: (e: ClickEvent, turns: string | null) => boolean
   /** Gives the keys where a click on the list does: to an open field, else to the look. */
   takeKeys: (cx: Context) => void
-  /** Collapses row `id`, or expands and selects it. */
-  collapse: (id: string, isCollapsed: boolean, cx: Context, isAll?: boolean) => void
+  /** Opens row `id`, or folds it when it is open. With `isAll`, every row of the tab goes the way `isOpen` says it would. */
+  turnRow: (id: string, by: { isOpen: boolean; isAll: boolean }, cx: Context) => void
   pick: (tab: ShownTab, cx: Context) => void
   /** Opens the page of session `key`, from block `line`. */
   open: (key: SessionKey, cx: Context, line?: string) => void

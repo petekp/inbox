@@ -1,6 +1,7 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
+import { foldOf } from './fold-all'
 import type { SinceBlock, SinceChoice } from './since-block'
 import { enterDelayMs } from '../../core/view/row-motion'
 import { nameWords } from '../../core/domain/status-limits'
@@ -80,7 +81,9 @@ export function sinceEl(b: SinceBlock, p: Paint, isInert: boolean): Element {
     .when(!isInert, e =>
       e
         .active(s => s.bg(pressedFillOf(t)))
-        .on_click((e, cx) => (e.click_count > 1 ? undefined : p.press(b.toggle, cx, e.modifiers.alt))),
+        .on_click((e, cx) => {
+          if (p.takesClick(e, foldOf(b.toggle.does))) p.press(b.toggle, cx, e.modifiers.alt)
+        }),
     )
     .child(partEl('name', div().min_w(0).whitespace_normal().font_semibold().child(b.title)))
     .child(foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert }))

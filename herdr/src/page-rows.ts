@@ -66,7 +66,7 @@ export const listOf = ({ all, runs }: DrawnOn, id: string): DrawnList | null => 
  */
 export function clickOwnTitle(
   { page, runs }: DrawnOn,
-  { id, isCollapsed, isAll }: { id: string; isCollapsed: boolean; isAll: boolean },
+  { id, isOpen, isAll }: { id: string; isOpen: boolean; isAll: boolean },
   cx: LookContext,
 ): void {
   const isCursorElsewhere = runs !== null && runs.list.selectedKey !== null
@@ -76,7 +76,7 @@ export function clickOwnTitle(
     runs.list.yieldCursor()
     return cx.notify()
   }
-  page.apply(titleClickEvents(id, isCollapsed, isAll), cx)
+  page.apply(titleClickEvents(id, isOpen, isAll), cx)
 }
 
 /** The row of another session that a button on the page's Status shows on another tab, or null. */

@@ -2,7 +2,8 @@ import { isFoldAllOpening } from '../../core/view/fold-all'
 import type { UiState } from '../../core/view/ui-controller-types'
 import type { Block, Does } from './blocks'
 
-const foldOf = (does: Does | undefined): string | null =>
+/** The fold that a button with `does` opens or shuts in place, or null when it does anything else. */
+export const foldOf = (does: Does | undefined): string | null =>
   does?.is === 'view' && 'toggleFold' in does.change ? does.change.toggleFold : null
 
 function foldIn(b: Block): string | null {
