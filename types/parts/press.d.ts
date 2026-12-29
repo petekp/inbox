@@ -21,6 +21,8 @@ export type LastAction = {
   priorReply?: { id: string; arrived: boolean }
   /** The earlier sends of answers to the question's points whose message is not known to have arrived, oldest first. */
   earlierSends?: PointSend[]
+  /** A reply typed once the question had no points, so it takes the place of `earlierSends` unless it did not go through. */
+  replacesSends?: true
   at: number
   /**
    * When the age its row showed before this press counted from, when an earlier press set that age. A row this press

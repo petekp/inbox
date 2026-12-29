@@ -9,6 +9,7 @@ import {
   withoutBlanks,
   withRestOk,
 } from '../domain/point-answers'
+import { hasReplacedSends } from '../domain/point-sends'
 import type { LatestAnswers } from '../domain/point-sends'
 import { orNoDraft, withDraft } from './draft-parts'
 import type { SessionView } from './session-view'
@@ -140,20 +141,19 @@ const commentsAsText = (answers: Draft['points']): string[] =>
 
 /**
  * The comments on question `id` that did not reach the agent, as the first words of its reply field, once the agent
- * asked it again without points. Those in the last reply sent on it stay out.
+ * asked it again without points. A reply the person has sent since takes their place.
  */
 export function lostCommentsSeed(ui: UiState, view: SessionView, id: string): string | undefined {
   const item = itemAsSent(view, id)
-  if (!item || item.points) return undefined
-  const replied = view.lastActions[id]?.reply ?? ''
-  const lost = commentsAsText(unsentPointAnswers(view, id, ui.drafts[id])).filter(words => !replied.includes(words))
+  if (!item || item.points || hasReplacedSends(view.lastActions[id])) return undefined
+  const lost = commentsAsText(unsentPointAnswers(view, id, ui.drafts[id]))
 
   return lost.length > 0 ? lost.join('\n') : undefined
 }
 
 /** `draft` for a question that has no points anymore: its comments become the words of a reply. */
 function draftWithoutPoints(draft: Draft): Draft {
-  const { points: _points, tookBack: _tookBack, ...rest } = draft
+  const { points: _points, ...rest } = draft
 
   return {
     ...rest,
@@ -167,9 +167,10 @@ function draftWithoutPoints(draft: Draft): Draft {
  */
 function draftWithoutSent(draft: Draft, points: readonly Point[], latest: LatestAnswers): Draft | undefined {
   const isSent = ([name, answer]: [string, DraftPointAnswer]) => {
-    const sent = points.find(p => sameText(p.name, name))?.answer
+    const point = points.find(p => sameText(p.name, name))
+    if (!point) return wentAs(latest, 'arrived', name, answer)
 
-    return (sent !== undefined && isSameAnswer(sent, answer)) || wentAs(latest, 'arrived', name, answer)
+    return point.answer !== undefined && isSameAnswer(point.answer, answer)
   }
 
   return orNoDraft({

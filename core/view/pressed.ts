@@ -225,14 +225,23 @@ const SAVES_LAST_ACTION: ReadonlySet<RowPress['action']> = new Set([
  */
 export const savesLastAction = (p: RowPress): boolean => p.id !== GOAL_KEYS_ID && SAVES_LAST_ACTION.has(p.action)
 
+const closedItemOf = (ledger: Ledger, id: string) => ledger.closed.findLast(c => c.id === id)?.item
+
 export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPress, ctx: PressContext): PressResult {
   const stale = { stale: true as const }
   const answerMessage = ctx.answerMessage ?? messages.answer
-  const record = (kind: LastAction['kind']): LastAction => ({
-    ...recordPress(kind, actionId(p), pressText(p), ctx, last),
-    ...(last && setsAge(last) ? { priorAgeAt: last.at } : {}),
-    ...(p.action === 'type' ? { reply: p.text.trim() } : {}),
-  })
+  const hasPoints = (ledger.items.find(i => i.id === p.id) ?? closedItemOf(ledger, p.id))?.points !== undefined
+  const record = (kind: LastAction['kind']): LastAction => {
+    const recorded = recordPress(kind, actionId(p), pressText(p), ctx, last)
+    const replacesSends = p.action === 'type' && !hasPoints && recorded.earlierSends !== undefined
+
+    return {
+      ...recorded,
+      ...(last && setsAge(last) ? { priorAgeAt: last.at } : {}),
+      ...(p.action === 'type' ? { reply: p.text.trim() } : {}),
+      ...(replacesSends ? { replacesSends } : {}),
+    }
+  }
   const unchanged = { ledger, last: null, effects: [] }
   if (p.id === GOAL_KEYS_ID) return goalPressed(ledger, p, record, ctx.now)
 
@@ -323,7 +332,7 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
 
   const item = ledger.items.find(i => i.id === p.id)
   if (p.action === 'answer-points') {
-    const asked = item ?? ledger.closed.findLast(c => c.id === p.id)?.item
+    const asked = item ?? closedItemOf(ledger, p.id)
     if (!asked?.points) return stale
     const sent = pointsSent(ledger, asked, p.answers, ctx.now, last, ctx.sending ?? [])
     if (sent === null) return unchanged
@@ -407,7 +416,7 @@ function replyToClosed(
   answerMessage: AnswerMessage,
 ): string | null {
   const words = p.text.trim()
-  const closed = ledger.closed.findLast(c => c.id === p.id)?.item
+  const closed = closedItemOf(ledger, p.id)
   const record = ledger.closedFindings.findLast(f => f.id === p.id)
   if (closed) return closed.kind === 'question' ? answerMessage(closed, words) : messages.taskReply(closed, words)
 
