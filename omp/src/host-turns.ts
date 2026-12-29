@@ -93,7 +93,7 @@ export function turnHandlers(
   const cwds = new Map<string, string>()
   /** The sessions started in this process. A send saved before a session's first start here was cut off. */
   const startedIds = new Set<string>()
-  const typed = typedMessages()
+  const typed = typedMessages(context.commandNames)
 
   /** omp's `/move` and `/wt` move a session between turns, and announce it with a message. */
   const followMove = (ctx: OmpContext) => {

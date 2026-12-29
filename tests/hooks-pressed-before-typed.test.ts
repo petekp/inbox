@@ -55,6 +55,24 @@ test('an answer pressed before a message typed while a turn runs stays out of th
   )
 })
 
+test('an answer sent while another hook still holds the message typed after it says that a newer one may exist', async ($, on) => {
+  const { clock } = await answered($, on)
+  await $.turn.start({ text: 'write the README too', turnId: 't2' })
+  let accept = (_: null) => {}
+  w.typedDrop = new Promise(resolve => {
+    accept = resolve
+  })
+
+  const typing = $.prompt.submit({ ...TYPED, text: '/tmp is full, stop', turnId: 't2' })
+  await clock.advance(SETTLED_MS * 2)
+  const sent = [...w.sent]
+  accept(null)
+  await typing
+
+  expect(sent).toHaveLength(1)
+  expect(sent[0]).toContain('they sent you something newer')
+})
+
 test('nothing of a prompt that another hook blocked during a turn reaches the agent', async ($, on) => {
   const { clock } = await answered($, on)
   await $.turn.start({ text: 'write the README too', turnId: 't2' })

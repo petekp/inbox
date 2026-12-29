@@ -267,6 +267,10 @@ export function messageTyped<S extends Session>(s: S, at: number, text: string):
 export const withTypedTime = <S extends Session>(s: S, typedTime: TypedTime | null): S =>
   typedTime ? { ...s, presence: { ...s.presence, typedTime } } : s
 
+/** Takes back the time of a message the host refused, for the time saved `before` it. A later message's time stays. */
+export const withoutTypedTime = <S extends Session>(s: S, refused: TypedTime, before: TypedTime | null): S =>
+  s.presence.typedTime?.at === refused.at ? { ...s, presence: { ...s.presence, typedTime: before } } : s
+
 /**
  * A reload or a quit can cut off a turn's end, so at load no turn runs. A turn the agent still runs sets it again at
  * its next start. The turn keeps its words and activity, marked cut off, for a run that starts again with no prompt.

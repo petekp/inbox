@@ -53,17 +53,33 @@ test('an answer pressed before a message typed during a run goes as its own mess
   expect(w.sent[0]?.text).toStartWith(`${ANSWER}\nAfter the user pressed this, they sent you something newer.`)
 })
 
-test.each(['/model', '!ls', '$ 1 + 1', '.'])('%s during a run says nothing about order', async command => {
+test.each(['/model', '/compact keep the plan', '/inbox', '!ls', '$ 1 + 1', '.'])(
+  '%s during a run says nothing about order',
+  async command => {
+    const { answer, endCancelWait } = await askedInbox()
+    await prompt('Write the README too')
+    await call('agent_start', {})
+    await answer()
+
+    w.clock += 100
+    await call('input', { source: 'interactive', text: command })
+    await endCancelWait()
+
+    expect(w.sent.map(send => send.text)).toEqual([ANSWER])
+  },
+)
+
+test.each(['/tmp is full, stop', '/model is wrong, stop'])('%s during a run counts as a typed message', async text => {
   const { answer, endCancelWait } = await askedInbox()
   await prompt('Write the README too')
   await call('agent_start', {})
   await answer()
 
   w.clock += 100
-  await call('input', { source: 'interactive', text: command })
+  await call('input', { source: 'interactive', text })
   await endCancelWait()
 
-  expect(w.sent.map(send => send.text)).toEqual([ANSWER])
+  expect(w.sent.map(send => send.text)).toEqual([expect.stringContaining('they sent you something newer')])
 })
 
 test('an answer pressed after a message typed during a run is never called older when omp reads that message', async () => {

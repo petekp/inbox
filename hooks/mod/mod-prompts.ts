@@ -24,7 +24,14 @@ import { setStop } from './mod-turns'
 import { updateLedger } from './mod-updates'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
 import { tasksRunBy } from '../../core/domain/reply-parse'
-import { compacted, messageTyped, recordPrompt, withTypedTime, type SentBy } from '../../core/runtime/session-turns'
+import {
+  compacted,
+  messageTyped,
+  recordPrompt,
+  withTypedTime,
+  withoutTypedTime,
+  type SentBy,
+} from '../../core/runtime/session-turns'
 import { childEnded } from '../../core/domain/status-children'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { givePressedBefore, pressedBeforeRead, pressedBeforeRefused } from '../../core/runtime/pressed-before-typed'
@@ -129,10 +136,13 @@ const isBlock = (value: unknown): value is ApiContentBlock =>
   typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string'
 
 /**
- * What Claude reads beside a prompt. `typed` is null for a prompt that no presses go by. `deliveryId` is of the presses
- * among the notes, which were still waiting for Cancel when the person sent the prompt.
+ * What Claude reads beside a prompt. `typed` is null for a prompt that no presses go by. `timeBefore` is the saved time
+ * that the prompt's replaced. `deliveryId` is of the presses among the notes, which were still waiting for Cancel when
+ * the person sent the prompt.
  */
-type BesidePrompt = { notes: string[]; typed: { owner: Owner; time: TypedTime; deliveryId: string | null } | null }
+type BesidePrompt = { notes: string[]; typed: TypedPrompt | null }
+
+type TypedPrompt = { owner: Owner; time: TypedTime; timeBefore: TypedTime | null; deliveryId: string | null }
 
 /** Claude Code caps the context a shell hook adds at 10,000 characters. Whether it caps a mod's is unknown. */
 const PRESSED_NOTE_BYTES = 8_000
@@ -186,11 +196,18 @@ async function promptNotes(m: Mod, e: PromptSubmitEvent): Promise<BesidePrompt> 
   }
 
   const owner = currentOwner()
+  const host = m.hostOf(owner)
   const time = isTyped && !e.command ? typedAt(e.text, await m.clock.now(), conversation.loadedAt) : null
+  let timeBefore: TypedTime | null = null
+  // Another mod's prompt hook can hold the prompt back for longer than a press waits for Cancel.
+  if (time)
+    await host.update(s => {
+      timeBefore = s.presence.typedTime ?? null
+
+      return withTypedTime(s, time)
+    })
   // The person can take back a message typed while a turn runs, and a press beside it would be lost with it.
-  const pressed = e.turnId
-    ? null
-    : await givePressedBefore(CLAUDE_CODE, m.hostOf(owner), e.text, time, PRESSED_NOTE_BYTES)
+  const pressed = e.turnId ? null : await givePressedBefore(CLAUDE_CODE, host, e.text, time, PRESSED_NOTE_BYTES)
   const notes = await notePrompt(m, e.text, { isTyped, personSource: e.command ? 'command' : 'prompt' })
   if (pressed) notes.unshift(pressed.note)
   if (sessionState.carriedFor !== conversation.id) {
@@ -199,18 +216,20 @@ async function promptNotes(m: Mod, e: PromptSubmitEvent): Promise<BesidePrompt> 
     if (carry) notes.unshift(carry)
   }
 
-  return { notes, typed: time && { owner, time, deliveryId: pressed?.deliveryId ?? null } }
+  return { notes, typed: time && { owner, time, timeBefore, deliveryId: pressed?.deliveryId ?? null } }
 }
 
 /** The typed prompt entered, or was refused, as `r` says. No press goes by a refused one. */
 export async function promptEntered(m: Mod, { typed }: BesidePrompt, r: PromptSubmitResult) {
   if (!typed) return
-  const { owner, time, deliveryId } = typed
+  const { owner, time, timeBefore, deliveryId } = typed
   const host = m.hostOf(owner)
   if (r.drop === undefined) {
-    await host.update(s => withTypedTime(s, time))
     if (deliveryId) await pressedBeforeRead(host, deliveryId)
-  } else if (deliveryId) await pressedBeforeRefused(host, deliveryId, refusalReason(r.drop))
+    return
+  }
+  await host.update(s => withoutTypedTime(s, time, timeBefore))
+  if (deliveryId) await pressedBeforeRefused(host, deliveryId, refusalReason(r.drop))
 }
 
 /** A message the mod sent is stored: its press is matched, and what Claude reads beside it is added. */

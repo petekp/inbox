@@ -104,17 +104,6 @@ test('answers sent after a message typed while they waited say under the ones pr
   expect(world.sent).toEqual([[DEPLOYED, NEWER, 'Re "Run the tests first?": No'].join('\n')])
 })
 
-test('a slash command leaves an answer pressed before it to go as its own message, with nothing about order', async () => {
-  const { world, answer, give, type, settle } = await askedSession([DEPLOY])
-  await answer(0, 'Yes')
-  await type('/compact keep the plan')
-
-  expect(await give('/compact keep the plan')).toBeNull()
-  await settle()
-
-  expect(world.sent).toEqual([DEPLOYED])
-})
-
 test('an answer too long to go beside the typed message goes as its own message and says that a newer one may exist', async () => {
   const { world, answer, give, type, settle } = await askedSession([DEPLOY])
   await answer(0, 'Yes')
