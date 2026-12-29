@@ -69,7 +69,7 @@ test("a GitHub check's log can be on the site of the service that ran it, and on
 test("an Open PR step opens the PR's own page, whatever address its view holds", () => {
   const item = { ask: 'Please review PR #7.', context: null, helps: [] } as unknown as Item
   const stepUrls = (url: string) =>
-    stepsOf(item, { tracked: [{ ref: GITHUB, url }], repo: 'acme/app' })
+    stepsOf(item, { tracked: [{ ref: GITHUB, url }], repo: 'acme/app', folder: null })
       .flatMap(s => s.step)
       .flatMap(h => (h.kind === 'link' ? [h.url] : []))
   expect(stepUrls(GITHUB_PAGE)).toEqual([GITHUB_PAGE])

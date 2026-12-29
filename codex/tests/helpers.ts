@@ -25,7 +25,7 @@ export function tempDir(): string {
 }
 
 export function ranHere([command = '', ...args]: string[]) {
-  const r = spawnSync(command, args, { encoding: 'utf8' })
+  const r = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })
 
   return { code: r.status ?? -1, stdout: r.stdout, stderr: r.stderr }
 }

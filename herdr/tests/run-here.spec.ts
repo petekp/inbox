@@ -20,6 +20,7 @@ test('a relative open runs in the look against the session’s project folder, a
       ran.push(argv)
       return { code: 0, stdout: argv[0] === 'sh' ? `file\n${argv[4]}\nend` : '', stderr: '' }
     },
+    runThere: async () => ({ code: 1, stdout: '', stderr: '' }),
     home: '/home/me',
     projectFolder: '/work/app',
     copy: () => undefined,
@@ -38,6 +39,7 @@ test('for a session on another machine, the look runs every open, and opens only
       ran.push(argv)
       return { code: 0, stdout: '', stderr: '' }
     },
+    runThere: async () => ({ code: 1, stdout: '', stderr: '' }),
     home: '/home/me',
     projectFolder: '/work/app',
     copy: () => undefined,
@@ -52,4 +54,32 @@ test('for a session on another machine, the look runs every open, and opens only
   expect(await run('http://[::1]:8080/')).toBe('it is on box')
   expect(await run('https://example.com/pr/1')).toBeNull()
   expect(ran).toEqual([['open', 'https://example.com/pr/1']])
+})
+
+test("a file's text is read on the session's machine and copied here, and a file that cannot be read copies nothing", async () => {
+  const copy = [{ kind: 'copy-file', path: 'drafts/reply.md', name: 'the text in reply.md' }] as const
+  expect(isRunHere([...copy], null)).toBe(false)
+  expect(isRunHere([...copy], '/work/app')).toBe(true)
+  expect(isRunHere([...copy], null, 'box')).toBe(true)
+  const copied: string[] = []
+  const read: string[] = []
+  const ioReading = (answer: { code: number; stdout: string }): HereIo => ({
+    machine: 'box',
+    run: async () => {
+      throw new Error('ran on this computer')
+    },
+    runThere: async argv => {
+      read.push(argv.at(-2) ?? '')
+      return { ...answer, stderr: '' }
+    },
+    home: '/home/me',
+    projectFolder: '/work/app',
+    copy: text => copied.push(text),
+  })
+  const run = (answer: { code: number; stdout: string }) =>
+    runHere([...copy], pendingResult([...copy], NOW), ioReading(answer))
+  expect((await run({ code: 0, stdout: 'Looks good.\nend' })).state).toBe('done')
+  expect([read, copied]).toEqual([['/work/app/drafts/reply.md'], ['Looks good.\n']])
+  const failed = await run({ code: 3, stdout: '' })
+  expect([failed.state, failed.parts[0]?.error, copied.length]).toEqual(['failed', 'it no longer exists', 1])
 })

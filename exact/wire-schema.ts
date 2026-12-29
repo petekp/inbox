@@ -9,6 +9,9 @@ export const VIEW_SCHEMA = 16
 export const VIEW_SCHEMA_HEADER = 'x-inbox-view-schema'
 export const HELPER_HEADER = 'x-inbox-helper'
 
+/** The `code` of a helper's answer whose `error` is a row's whole result: why a file's text was not copied. */
+export const COPY_REFUSED = 'copy-refused'
+
 /** Top-level shapes decoded from helper HTTP responses by `exact/app.ts`. */
 export const WIRE_ROOT_SHAPES = ['Inbox', 'Directory', 'Receipt', 'ViewerAck', 'LocalWork', 'HelpInfo'] as const
 

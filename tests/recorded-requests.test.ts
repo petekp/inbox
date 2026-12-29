@@ -1,6 +1,7 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { NO_SESSION_PRS } from '../core/domain/help-steps'
 import { EMPTY } from '../core/domain/ledger'
 import { closeItem } from '../core/domain/ledger-close'
 import { addAgentItem, applyCatchUp, applyExchangeUpdate, applyUpdate } from '../core/domain/ledger-update'
@@ -67,7 +68,7 @@ describe('requests on a prompt where the agent recorded a question', () => {
         const result = applyPress(after, undefined, choice.press, {
           now: 10001,
           turnsStarted: 1,
-          sessionPrs: { tracked: [], repo: null },
+          sessionPrs: NO_SESSION_PRS,
           holdMs: 500,
           comparePage: '',
           compareInBackground: false,

@@ -1,4 +1,5 @@
 import type { Run } from '../../core/domain/gh'
+import { copyFileText } from '../../core/domain/file-text'
 import { openTarget } from '../../core/domain/open-targets'
 import { isLoopbackLink } from '../../core/domain/other-machine'
 import type { Effect } from '../../core/view/press-reducer'
@@ -7,10 +8,10 @@ import type { RanPart } from '../../core/remote/herdr-press-file'
 import { isAbsolutePathOn } from '../../core/domain/local-paths'
 
 /** An open or a copy, the effects the look can run itself. */
-export type HereEffect = Extract<Effect, { kind: 'open' | 'copy' }>
+export type HereEffect = Extract<Effect, { kind: 'open' | 'copy' | 'copy-file' }>
 
 /**
- * Whether the look opens a target itself: a link, a path from the root or home, or a relative path when the session
+ * Whether the look opens or reads a target itself: a link, a path from the root or home, or a relative path when the session
  * names its project folder. Without one, a relative path goes to the host. `appHome` is the session's app home on this
  * computer, which tells whether a Windows path is absolute here.
  */
@@ -19,7 +20,7 @@ const isOpenedHere = (target: string, projectFolder: string | null, appHome: str
 
 /**
  * Whether the look runs a press's effects itself: it has some, and each is a copy or an open it can do. For a session
- * on another machine it runs every open, so none opens on that machine's screen.
+ * on another machine it runs every one, so none opens on that machine's screen or copies to its clipboard.
  */
 export function isRunHere(
   effects: readonly Effect[],
@@ -27,12 +28,15 @@ export function isRunHere(
   machine: string | null = null,
   appHome: string | null = null,
 ): effects is HereEffect[] {
+  const isReachedHere = (target: string) => machine !== null || isOpenedHere(target, projectFolder, appHome)
+
   return (
     effects.length > 0 &&
     effects.every(
       e =>
         e.kind === 'copy' ||
-        (e.kind === 'open' && (machine !== null || isOpenedHere(e.target, projectFolder, appHome))),
+        (e.kind === 'open' && isReachedHere(e.target)) ||
+        (e.kind === 'copy-file' && isReachedHere(e.path)),
     )
   )
 }
@@ -45,15 +49,29 @@ export function isRunHere(
 const isOnlyThere = (target: string) => !/^https?:\/\//i.test(target) || isLoopbackLink(target)
 
 /**
- * What the look runs effects with: Herdr's programs, the home folder, the folder relative paths open
- * against, the clipboard, and the machine the session's host runs on, null for this computer.
+ * What the look runs effects with: Herdr's programs, here and on the machine the session's host runs on, the home
+ * folder, the folder relative paths open against, the clipboard, and that machine, null for this computer.
  */
 export type HereIo = {
   machine: string | null
   run: Run
+  runThere: Run
   home: string
   projectFolder: string | null
   copy: (text: string) => void
+}
+
+/** Runs one open or copy, and gives why it could not, or null. */
+async function runEffect(e: HereEffect, io: HereIo): Promise<string | null> {
+  const copy = (text: string) => {
+    io.copy(text)
+    return null
+  }
+  if (e.kind === 'copy') return copy(e.text)
+  if (e.kind === 'copy-file') return copyFileText(io.runThere, e.path, io.projectFolder, copy)
+  const isElsewhere = io.machine !== null && isOnlyThere(e.target)
+
+  return isElsewhere ? `it is on ${io.machine}` : openTarget(io.run, e.target, io.projectFolder ?? '/', io.home)
 }
 
 /**
@@ -63,14 +81,7 @@ export type HereIo = {
 export async function runHere(effects: readonly HereEffect[], pending: LocalResult, io: HereIo): Promise<LocalResult> {
   const parts = pending.parts.map(p => ({ ...p }))
   for (const [i, e] of effects.entries()) {
-    if (e.kind === 'copy') {
-      io.copy(e.text)
-      continue
-    }
-    const isElsewhere = io.machine !== null && isOnlyThere(e.target)
-    const error = isElsewhere
-      ? `it is on ${io.machine}`
-      : await openTarget(io.run, e.target, io.projectFolder ?? '/', io.home)
+    const error = await runEffect(e, io)
     if (error === null) continue
     parts[i] = { ...parts[i]!, error }
     return { ...pending, state: 'failed', parts: parts.slice(0, i + 1) }

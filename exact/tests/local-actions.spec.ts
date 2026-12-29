@@ -2,10 +2,11 @@ import { framedPage, startFixture, type FixtureFetch } from './fixture-server'
 import { advanceMotion } from '../tools/motion-rules'
 import { advanceSelection } from '../tools/selection-rules'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { readFile, writeFile, symlink, truncate, rm } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, symlink, truncate, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Result } from '../app.contract'
 import { formatLocal } from '../tools/client-rules'
+import { classifyHttpFailure } from '../client-connection'
 
 let root = '',
   origin = '',
@@ -255,6 +256,32 @@ test('opening a file shows it as it was then, and refuses a missing file, a link
   expect((await open()).error).toBe('This file is 25.1 MB. Inbox shows files up to 25 MB.')
   await writeFile(note, 'A private fixture note.')
 }, 15000)
+
+test('a step that puts a file on the clipboard gives the device its text as it is now, and says why it cannot', async () => {
+  const reply = join(root, 'sample-reply.md')
+  const copy = async () => {
+    const response = await post('/api/local', request('Copy the text in sample-reply.md'))
+    const answer = (await response.json()) as Result<'prepareLocal'>
+    if (response.ok) return answer
+    const { status } = response
+    const { message } = classifyHttpFailure({ status, body: answer, isHelperHeader: true, origin: 'http://127.0.0.1' })
+    return { ...answer, error: message }
+  }
+  expect((await copy()).effects).toMatchObject([{ kind: 'copy', value: 'Looks good.\n', isCommand: false }])
+  await writeFile(reply, new Uint8Array([0x89, 0xff]))
+  expect((await copy()).error).toBe('Could not copy the text in sample-reply.md: it is not a text file')
+  await writeFile(reply, 'x'.repeat(1024 * 1024 + 1))
+  expect((await copy()).error).toBe('Could not copy the text in sample-reply.md: it is over 1 MB')
+  await rm(reply)
+  expect((await copy()).error).toBe('Could not copy the text in sample-reply.md: it no longer exists')
+  await symlink(join(root, 'no-such-file.md'), reply)
+  expect((await copy()).error).toBe('Could not copy the text in sample-reply.md: it no longer exists')
+  await rm(reply)
+  await mkdir(reply)
+  expect((await copy()).error).toBe('Could not copy the text in sample-reply.md: it is not a file')
+  await rm(reply, { recursive: true })
+  await writeFile(reply, 'Looks good.\n')
+})
 
 test('a comparison an agent wrote is drawn by Inbox’s own page', async () => {
   const work = (await (
