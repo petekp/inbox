@@ -40,8 +40,8 @@ function showHelp(panel: Panel) {
   expect(panel.panel.pages.isHelpShown).toBe(true)
 }
 
-function backFromHelp(panel: Panel) {
-  const back = found(pageOf(panel.paint(), HELP_COPY.name), 'back')
+function backFromHelp(panel: Panel, root = panel.paint()) {
+  const back = found(pageOf(root, HELP_COPY.name), 'back')
   return () => panel.click(back)
 }
 
@@ -57,7 +57,11 @@ const outOfSight = {
       showHelp(panel)
       drawAfter(panel, FRAME_MS)
     },
-    returnAction: backFromHelp,
+    returnAction: (panel: Panel) => {
+      const root = panel.paint()
+      expect(allOf(root).filter(node => node.id === 'back')).toHaveLength(2)
+      return backFromHelp(panel, root)
+    },
     delayMs: SLIDE_MS / 4,
   },
   "another terminal's page shows": {
