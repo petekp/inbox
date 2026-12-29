@@ -16,22 +16,30 @@ export const pointAsSeen = ({ text, preview }: Point): PointAnswer['on'] => ({ t
 
 export const isSameAnswer = (a: PointAnswer, b: PointAnswer): boolean => a.comment === b.comment && isSameOn(a.on, b.on)
 
-/** Each OK in `answers`, and each comment that has words, as a press sends them. */
-export function givenAnswers(answers: PointAnswers | undefined): Record<string, PointAnswer> {
+const isBlank = ({ comment }: PointAnswer): boolean => comment?.trim() === ''
+
+/** Each OK in `answers`, and each comment that has words, as a press sends them. A blank one leaves the OK it replaced. */
+export function givenAnswers(answers: DraftPointAnswers | undefined): Record<string, PointAnswer> {
   return Object.fromEntries(
-    Object.entries(answers ?? {}).flatMap(([name, { comment, on }]) => {
-      const words = comment === null ? null : comment.trim()
-      return words === '' ? [] : [[name, { comment: words, on }] as const]
+    Object.entries(answers ?? {}).flatMap(([name, answer]) => {
+      const given = isBlank(answer) ? answer.replaced : answer
+
+      return given ? [[name, { comment: given.comment?.trim() ?? null, on: given.on }] as const] : []
     }),
   )
 }
 
-/** `answers` without the comments that hold no words. */
-export const withoutBlanks = (answers: DraftPointAnswers): Record<string, DraftPointAnswer> => {
-  const given = givenAnswers(answers)
+/** `answers` once no comment is being typed: a blank one gives way to the OK it replaced, and one with words to none. */
+export const withoutBlanks = (answers: DraftPointAnswers): Record<string, DraftPointAnswer> =>
+  Object.fromEntries(
+    Object.entries(answers).flatMap(([name, answer]) => {
+      const { replaced, ...own } = answer
+      if (isBlank(answer)) return replaced ? [[name, replaced] as const] : []
+      const isOverOk = answer.comment !== null && replaced !== undefined
 
-  return Object.fromEntries(Object.entries(answers).filter(([name]) => given[name] !== undefined))
-}
+      return [[name, isOverOk ? own : answer] as const]
+    }),
+  )
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
@@ -59,7 +67,7 @@ const inOrder = (answers: PointAnswers) =>
 /** Whether two sets hold the same answers, in any order. */
 export const isSameAnswers = (a: PointAnswers, b: PointAnswers): boolean => inOrder(a) === inOrder(b)
 
-/** `answers` with an OK for each of `points` that has no answer at all, as All good and OK the rest give. */
+/** `answers` with an OK for each of `points` that has no answer at all, as All good gives. */
 export function withRestOk(points: readonly Point[], answers: DraftPointAnswers): Record<string, DraftPointAnswer> {
   const rest = pointStates(points, givenAnswers(answers)).filter(s => s.answer === null)
 

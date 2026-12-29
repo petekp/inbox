@@ -13,7 +13,7 @@ const orNull = (typed: TypedWords): TypedWords | null =>
   Object.keys(typed.drafts).length + Object.keys(typed.sent).length === 0 ? null : typed
 
 /** What row `row`'s saved reply carried. A typed one whose words are in its draft is saved without them. */
-function sentPartOf(typed: TypedWords, row: string): SentPart | null {
+export function sentPartOf(typed: TypedWords, row: string): SentPart | null {
   const reply = typed.sent[row]
   if (reply?.points) return { text: '', points: reply.points }
   const text = reply?.text ?? typed.drafts[row]?.text.trim()

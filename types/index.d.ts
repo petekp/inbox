@@ -352,6 +352,10 @@ export type Point = {
   preview?: string
   /** Why the picture the agent gave is not shown, such as "the file is missing". */
   noPicture?: string
+  /** A picture of how it looked before, which the person flips to. */
+  beforePreview?: string
+  /** What `preview` is a picture of: the absolute path or https link of a page the person can open. */
+  opens?: string
   /** The last answer the person sent on it. */
   answer?: SentPointAnswer
 }
@@ -366,8 +370,8 @@ export type PointAnswer = { comment: string | null; on: Pick<Point, 'text' | 'pr
 export type SentPointAnswer = PointAnswer & { at: number; before?: SentPointAnswer }
 
 /**
- * An answer the person has not sent. `replaced` is the comment they gave before they pressed OK, which taking the OK
- * back brings back.
+ * An answer the person has not sent. `replaced` is what it took the place of: under an OK, the comment that taking the
+ * OK back brings back, and under a comment still being typed, the OK that comes back if the field closes blank.
  */
 export type DraftPointAnswer = PointAnswer & { replaced?: PointAnswer }
 
@@ -457,8 +461,8 @@ export type LastAction = {
   priorReply?: { id: string; arrived: boolean }
   /** The earlier sends of answers to the question's points whose message is not known to have arrived, oldest first. */
   earlierSends?: PointSend[]
-  /** A reply typed once the question had no points, so it takes the place of `earlierSends` unless it did not go through. */
-  replacesSends?: true
+  /** The points whose lost comments this reply carries, typed once the question had no points. It takes their place unless it is lost too. */
+  replaces?: string[]
   at: number
   /**
    * When the age its row showed before this press counted from, when an earlier press set that age. A row this press
@@ -574,10 +578,16 @@ export type Draft = {
 }
 
 /**
- * The page of question `id`'s points, while it is open, and the point whose comment field is. `on` is that point as it
- * was when its field opened, which the comment is about.
+ * The page of question `id`'s points, while it is open. `at` names the point it shows, or is null for the first one the
+ * person has not answered. `isBefore` shows that point as it was. `field` is the point whose comment field is open, and
+ * `on` is that point as it was when its field opened, which the comment is about.
  */
-export type PointsPageUi = { id: string; field: { name: string; on: PointAnswer['on'] } | null }
+export type PointsPageUi = {
+  id: string
+  at: string | null
+  isBefore: boolean
+  field: { name: string; on: PointAnswer['on'] } | null
+}
 
 /** A sent reply whose draft waits for the view to say how the reply went. */
 export type SentReply = {
@@ -1372,7 +1382,15 @@ export type UiState = {
   waitingSeen: Partial<Record<Tab, string[]>>
   heldClose: Partial<Record<Tab, string>>
   /** The row an Undo brings back, which the cursor selects once it waits again, guarded when a click pressed Undo. */
-  restoring: { id: string; at: number; by: InputKind; reply?: string; points?: Record<string, PointAnswer> } | null
+  restoring: {
+    id: string
+    at: number
+    by: InputKind
+    reply?: string
+    points?: Record<string, PointAnswer>
+    /** The `at` of the held press that carried `points`. */
+    heldAt?: number
+  } | null
   collapses: Record<string, { isCollapsed: boolean; at: number }>
   /**
    * The row whose reply waits on the agent that the person opened on `tab`. Such a row draws collapsed until they open

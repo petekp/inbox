@@ -26,7 +26,7 @@ export const comment = (name: string, text: string): UiEvent[] => [
 ]
 
 export function shown(ui: UiState, s = S) {
-  const page = pointsPage(ui, viewOf(s, ui, T0 + 20))
+  const page = pointsPage(ui, viewOf(s, ui, T0 + 20), 'desktop')
   if (!page) throw new Error('no page is open')
 
   return page
@@ -80,3 +80,9 @@ export const deliveredAs = (s: Session, state: 'queued' | 'unconfirmed', id = 'd
 
   return { ...s, lastActions: { i1: { ...last, delivery: { state, message: 'sent', id } } } }
 }
+
+const OPEN = { type: 'open-points', id: 'i1' } as const
+
+export const pageIn = (s: Session, look = openOn(s).ui, at = T0 + 900) => after(read(look, s, at).ui, s, [OPEN], at + 1)
+
+export const marksIn = (s: Session, look?: UiState) => marks(pageIn(s, look), s)

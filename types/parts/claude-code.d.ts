@@ -91,7 +91,15 @@ export type UiState = {
   waitingSeen: Partial<Record<Tab, string[]>>
   heldClose: Partial<Record<Tab, string>>
   /** The row an Undo brings back, which the cursor selects once it waits again, guarded when a click pressed Undo. */
-  restoring: { id: string; at: number; by: InputKind; reply?: string; points?: Record<string, PointAnswer> } | null
+  restoring: {
+    id: string
+    at: number
+    by: InputKind
+    reply?: string
+    points?: Record<string, PointAnswer>
+    /** The `at` of the held press that carried `points`. */
+    heldAt?: number
+  } | null
   collapses: Record<string, { isCollapsed: boolean; at: number }>
   /**
    * The row whose reply waits on the agent that the person opened on `tab`. Such a row draws collapsed until they open

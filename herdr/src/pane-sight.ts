@@ -66,6 +66,8 @@ export class PaneSight {
   private isAway = false
   /** Whether the person pressed, moved or scrolled in the pane since it was last hidden, and so knows its rows' order. */
   private isInUse = false
+  /** Whether the window of a question's points covers the pane. Its pages are at rest, so none moves as the window goes. */
+  isCovered = false
 
   get isOut(): boolean {
     return this.state === 'out'
@@ -232,7 +234,7 @@ export class PaneSight {
     const isNextAtRest = isBehind && this.state === 'back' && !isPast(this.cameAt, LONGEST_READ_MS, now)
     if (isNextAtRest) this.returns.made += 1
     return {
-      isAtRest: this.state !== 'in',
+      isAtRest: this.state !== 'in' || this.isCovered,
       isSortedAfresh: this.isSortedAfresh,
       isArrangedAgain: this.isArrangedAgain(now),
       isNextAtRest,

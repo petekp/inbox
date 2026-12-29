@@ -483,7 +483,7 @@ export function sessionCalls(context: HostContext) {
   async function changeByTool(id: string, fn: (s: OmpState) => OmpState) {
     const place = previews?.placeOf(id) ?? null
     const saved = await change(id, s => withPreviewPages(fn(s), place))
-    if (place) await previews?.write(place, saved.ledger)
+    if (place) await previews?.write(place, saved)
   }
 
   return {

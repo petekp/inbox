@@ -9,6 +9,7 @@ import { SessionStore } from '../src/session-store'
 import { REMOTE_APP_HOME } from '../src/machine'
 import { demoEnvelopeText } from './fixtures'
 import { HostTasks } from './host-tasks'
+import { overlayCalls, overlays } from './overlay-stand-in'
 import { checkMotionIds, type MotionIds } from './motion-ids'
 import type { Handler, Painted, SpringConfig } from './painted'
 import { StandInScroll } from './scroll-stand-in'
@@ -16,6 +17,7 @@ import { type NestedViewClass, StandInEntity } from './stand-in-entity'
 import { SizeReports } from './size-reports'
 import { SIDES } from './stand-in-sides'
 import { newBox, styleBox } from './stand-in-box'
+import { boundTo, type KeyBinding } from './stand-in-keys'
 import { askForPage } from './whole-work'
 
 export type { Painted } from './painted'
@@ -27,7 +29,7 @@ let isRendering = false
 const refuseWhileRendering = () => {
   if (isRendering) throw new Error('FocusHandle.focus() cannot run during render or layout')
 }
-const rendered = <T>(draw: () => T): T => {
+export const rendered = <T>(draw: () => T): T => {
   isRendering = true
   try {
     return draw()
@@ -72,7 +74,9 @@ export class StandInField {
   }
 }
 
-let keys: 'panel' | StandInField | null = null
+type KeyHolder = 'panel' | 'window'
+type Keys = KeyHolder | StandInField | null
+let keys: Keys = null
 let zoom = 1
 export const setZoom = (to: number) => {
   zoom = to
@@ -132,7 +136,7 @@ export type StandInContext = ReturnType<typeof standInContext>
 let tasks = new HostTasks()
 export const hostTasks = () => tasks
 
-function standInContext() {
+export function standInContext(holder: KeyHolder = 'panel') {
   const cx = {
     notifies: 0,
     isStopped: false,
@@ -147,9 +151,9 @@ function standInContext() {
       focus() {
         refuseWhileRendering()
         giveKeysElsewhere()
-        keys = 'panel'
+        keys = holder
       },
-      is_focused: () => keys === 'panel',
+      is_focused: () => keys === holder,
     }),
     spawn: (run: (cx: unknown) => unknown) => tasks.spawn(cx, run),
     sleep: (ms?: number) => tasks.sleep(ms),
@@ -158,6 +162,10 @@ function standInContext() {
       after: (ms: number, fn: (cx: unknown) => void) => tasks.after(cx, ms, fn),
     },
     write_to_clipboard: (text: string) => void copiedByLook.push(text),
+    bindings: [] as KeyBinding[],
+    bind_keys(added: readonly KeyBinding[]) {
+      cx.bindings.push(...added)
+    },
     new: (View: NestedViewClass, props: unknown) => {
       if (isRendering) throw new Error('cx.new cannot run during render or layout')
       return new StandInEntity<Painted>(View, props)
@@ -180,6 +188,8 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
     click: null,
     mouseDown: null,
     keyDown: null,
+    keyContext: null,
+    actions: new Map(),
     pointer: null,
     wheel: null,
     windowPointer: null,
@@ -231,6 +241,8 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'on_click') node.click = first as Handler
           if (key === 'on_mouse_down') node.mouseDown = second as Handler
           if (key === 'on_key_down') node.keyDown = first as Handler
+          if (key === 'key_context') node.keyContext = String(first)
+          if (key === 'on_action') node.actions.set(String(first), second as Handler)
           if (key === 'on_mouse_move') node.pointer = first as Handler
           if (key === 'on_scroll_wheel') node.wheel = first as Handler
           if (key === 'on_window_mouse_move') node.windowPointer = first as Handler
@@ -272,7 +284,7 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
 
 const textEl = (text: string) => (element() as { child: (kid: string) => unknown }).child(text)
 
-const nodeOf = (e: unknown): Painted | null => {
+export const nodeOf = (e: unknown): Painted | null => {
   if (e instanceof StandInEntity) return e.drawn(nodeOf)
   return typeof e === 'object' && e !== null && NODE in e ? (e as Record<typeof NODE, Painted>)[NODE] : null
 }
@@ -303,6 +315,7 @@ export const appModules = {
   'gpui-kit': {
     View: class {},
     div: () => element(),
+    image: (path: string) => (element() as { id: (id: string) => unknown }).id(`image ${path}`),
     PathBuilder: { fill: () => pathBuilder, stroke: () => pathBuilder },
     Background: { linear_gradient: () => ({}) },
   },
@@ -329,6 +342,7 @@ export const appModules = {
     focused: () => ({ tab: focusedTab, terminal: focusedTerminal }),
     spaces: () => [{ active: true, tabs: [{ id: 'tab1', active: focusedTab === 'tab1', zoomed: copyPlace.isZoomed }] }],
     window: () => ({ active: true }),
+    ...overlayCalls,
     agents: () => extraTerminals.filter(t => t.status).map(({ address, since = null }) => ({ address, since })),
     terminals: () => [
       ...extraTerminals,
@@ -398,6 +412,7 @@ export async function openPanel(built?: InboxClass, store = new SessionStore()) 
   extraTerminals = []
   tasks = new HostTasks()
   sessionFiles.clear()
+  overlays.clear()
   Object.assign(copyPlace, {
     props: { pane: 'p-inbox' },
     panes: firstPanes(),
@@ -417,7 +432,7 @@ export async function openPanel(built?: InboxClass, store = new SessionStore()) 
   rendered(() => panel.render(cx as never))
   await settle()
   let motionIds: MotionIds | null = null
-  let fieldDrawn: StandInField | 'panel' | null = null
+  let fieldDrawn: Keys = null
   let observeDraw: ((root: Painted) => void) | undefined
   const onDraw = (observe: (root: Painted) => void) => {
     observeDraw = observe
@@ -476,6 +491,8 @@ export async function openPanel(built?: InboxClass, store = new SessionStore()) 
   }
 
   const press = (key: string, root = paint()) => {
+    const bound = boundTo(key, cx.bindings, allOf(root))
+    if (bound) return bound({}, cx)
     allOf(root)
       .find(n => n.keyDown !== null)
       ?.keyDown?.({ keystroke: key, key_char: key.length === 1 ? key : undefined }, cx)

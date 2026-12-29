@@ -129,7 +129,7 @@ export function askRowBlock(
   const contextLine = (text: string | null): BodyLine[] => (text ? [{ part: 'context', text, tone: 'muted' }] : [])
   const hasDraft = (ui.drafts?.get(blockId)?.trim().length ?? 0) > 0
   const buttons = isOpen
-    ? plannedButtons(scopedAskButtons(row, hasGoThere, isAllShown, own), {
+    ? plannedButtons(scopedAskButtons(row, hasGoThere, isAllShown, own, true), {
         rowKey: row.key,
         blockId,
         rowId: row.ask.id,

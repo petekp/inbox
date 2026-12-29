@@ -5,6 +5,12 @@ import { responseLabel } from '../../core/view/rows'
 import type { RecoveredReply } from './typed-files'
 import { tintStepsAfter } from '../../core/view/arrivals'
 import { isDoneResult } from '../../core/view/feedback'
+import type { RowPress } from '../../core/domain/presses'
+import { isSamePart } from '../../core/view/draft-parts'
+import type { PrPress } from '../../core/view/pr-press'
+import { pressRowId } from '../../core/view/pr-press'
+import type { SessionView } from '../../core/view/session-view'
+import { namedPart, partOf } from './sent-words'
 import { besideUnsent, refusedLine, type RowLine } from './out'
 
 /** The lines ended presses leave on their rows, by row id. `all` is a new record each time one changes. */
@@ -15,7 +21,7 @@ export class RowLines {
 
   private readonly restored = new Map<string, { reply: RecoveredReply; line: RowLine }>()
 
-  syncRestored(waiting: ReadonlyMap<string, RecoveredReply>, last: LastPress | null, now: number) {
+  syncRestored(view: SessionView, waiting: ReadonlyMap<string, RecoveredReply>, last: LastPress | null, now: number) {
     for (const [id, prior] of this.restored) {
       if (waiting.get(id) === prior.reply) continue
       this.restored.delete(id)
@@ -26,11 +32,11 @@ export class RowLines {
     }
     for (const [id, reply] of waiting) {
       if (this.restored.has(id)) continue
-      const label = responseLabel('unconfirmed', reply.text)
+      const label = responseLabel('unconfirmed', namedPart(view, id, reply).text)
       const line: RowLine = {
         text: label,
         tone: 'muted',
-        pendingReply: reply.text,
+        ...(reply.points ? {} : { pendingReply: reply.text }),
         source: { is: 'unconfirmed', label, at: now },
       }
       this.restored.set(id, { reply, line })
@@ -38,9 +44,11 @@ export class RowLines {
     }
   }
 
-  pendingReply(rowId: string, text: string, now: number) {
-    const prior = this.restored.get(rowId)?.reply
-    return prior !== undefined && mayStillBeTaken(prior, now) && prior.text === text.trim()
+  /** Whether `press` sends again what a restored reply that a host may still take carries. */
+  isRepeated(press: RowPress | PrPress, now: number) {
+    const prior = this.restored.get(pressRowId(press))?.reply
+    const part = partOf(press)
+    return prior !== undefined && part !== null && mayStillBeTaken(prior, now) && isSamePart(prior, part)
   }
 
   clear(rowId: string): void {

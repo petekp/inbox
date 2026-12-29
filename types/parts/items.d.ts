@@ -74,6 +74,10 @@ export type Point = {
   preview?: string
   /** Why the picture the agent gave is not shown, such as "the file is missing". */
   noPicture?: string
+  /** A picture of how it looked before, which the person flips to. */
+  beforePreview?: string
+  /** What `preview` is a picture of: the absolute path or https link of a page the person can open. */
+  opens?: string
   /** The last answer the person sent on it. */
   answer?: SentPointAnswer
 }
@@ -88,8 +92,8 @@ export type PointAnswer = { comment: string | null; on: Pick<Point, 'text' | 'pr
 export type SentPointAnswer = PointAnswer & { at: number; before?: SentPointAnswer }
 
 /**
- * An answer the person has not sent. `replaced` is the comment they gave before they pressed OK, which taking the OK
- * back brings back.
+ * An answer the person has not sent. `replaced` is what it took the place of: under an OK, the comment that taking the
+ * OK back brings back, and under a comment still being typed, the OK that comes back if the field closes blank.
  */
 export type DraftPointAnswer = PointAnswer & { replaced?: PointAnswer }
 

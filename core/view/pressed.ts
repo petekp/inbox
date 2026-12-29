@@ -10,8 +10,8 @@ import type { Effect, PressResult } from './press-reducer'
 import { isReplyAction } from '../domain/presses'
 import type { RowPress } from '../domain/presses'
 import { withAnswersTakenBack } from '../domain/point-answers'
-import { sendsToKeep } from '../domain/point-sends'
-import { pointsSent } from './pressed-points'
+import { commentsCarried, sendsToKeep } from '../domain/point-sends'
+import { closedOnceAllOk, pointsSent } from './pressed-points'
 import { choiceOf, isChoiceId } from '../domain/choices'
 import { goalPressed } from '../domain/goal-press'
 import { previewEffects } from '../domain/option-previews'
@@ -65,10 +65,11 @@ export function localLast(
  */
 function keptFrom(
   previous: LastAction | undefined,
+  sending: readonly string[] = [],
 ): Pick<LastAction, 'explanation' | 'reviewAskedAt' | 'earlierSends'> {
   const replyId = previous?.explanation?.replyId
   const askedAt = reviewAskedAt(previous)
-  const earlierSends = sendsToKeep(previous)
+  const earlierSends = sendsToKeep(previous, sending)
 
   return {
     ...(replyId ? { explanation: { replyId } } : {}),
@@ -127,7 +128,7 @@ export function recordPress(
   kind: LastAction['kind'],
   action: string,
   text: string,
-  ctx: { now: number; turnsStarted: number },
+  ctx: Pick<PressContext, 'now' | 'turnsStarted' | 'sending'>,
   previous?: LastAction,
 ): LastAction {
   const priorReply =
@@ -143,7 +144,7 @@ export function recordPress(
     ...(!isReplyAction(action) && priorReply && { priorReply }),
     turnsStarted: ctx.turnsStarted,
     ...(isRepeatOf(previous, action) ? { isRepeat: true as const } : {}),
-    ...keptFrom(previous),
+    ...keptFrom(previous, ctx.sending),
   }
 }
 
@@ -238,13 +239,13 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
   const hasPoints = (ledger.items.find(i => i.id === p.id) ?? closedItemOf(ledger, p.id))?.points !== undefined
   const record = (kind: LastAction['kind']): LastAction => {
     const recorded = recordPress(kind, actionId(p), pressText(p), ctx, last)
-    const replacesSends = p.action === 'type' && !hasPoints && recorded.earlierSends !== undefined
+    const replaces = p.action === 'type' && !hasPoints ? commentsCarried(p.text, last, ctx.sending ?? []) : []
 
     return {
       ...recorded,
       ...(last && setsAge(last) ? { priorAgeAt: last.at } : {}),
       ...(p.action === 'type' ? { reply: p.text.trim() } : {}),
-      ...(replacesSends ? { replacesSends } : {}),
+      ...(replaces.length > 0 ? { replaces } : {}),
     }
   }
   const unchanged = { ledger, last: null, effects: [] }
@@ -258,11 +259,17 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
       const closedByPress = ledger.closed.findLast(isClosedByPress)
       const reopened = closedByPress ? reopenItem(ledger, closedByPress.id) : ledger
 
+      const before = lastBeforeHeld(last)
+      const takenBack = withAnswersTakenBack(reopened, p.id, last.at)
+      const lastLeft = 'last' in before ? before.last : undefined
+      const left = closedOnceAllOk(takenBack, p.id, lastLeft, ctx.sending ?? [])
+      const isReopened = closedByPress !== undefined && left === takenBack
+
       return {
         ...unchanged,
-        ...lastBeforeHeld(last),
-        ledger: withAnswersTakenBack(reopened, p.id, last.at),
-        ...(closedByPress ? { reopenedId: closedByPress.id } : {}),
+        ...before,
+        ledger: left,
+        ...(isReopened ? { reopenedId: closedByPress.id } : {}),
       }
     }
     if (isChoiceId(p.id) && isUnsentReply(last)) return { ...unchanged, last: record('mark') }
