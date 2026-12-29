@@ -33,9 +33,12 @@ component ActionPill
   derive isQuiet = emphasis == "quiet"
   derive fgColor = isPrimary ? "ink.on-primary" : isQuiet ? quietLabelInk() : "ink.primary"
   derive restBg = isPrimary ? "ink.primary" : "transparent"
+  derive hoverBg = dimmed or isUnavailable ? restBg : isPrimary ? "surface.primary-hover" : "surface.hover"
   derive pressedBg = dimmed or isUnavailable ? restBg : isPrimary ? "surface.primary-pressed" : "surface.pressed"
   view
     button press=pressIfAvailable aria-disabled=isUnavailable testId=testId appearance="none" border-width=(isQuiet or isPrimary ? 0 : 1) border-style="solid" border-color=(isPrimary or isQuiet ? "transparent" : "border.key") border-radius=(compact ? 14 : 18) background-color=restBg padding=(isQuiet ? `4px ${textPillInset(1)}px` : "3px 12px") min-height=(compact ? 28 : 36) box-sizing="border-box" opacity=(dimmed or isUnavailable ? 0.4 : 1) animation=heldDim(held and not dimmed and not disabled)
+      :hover
+        background-color=hoverBg
       :active
         background-color=pressedBg
       ButtonLabel(label=label, icon=icon, color=fgColor)

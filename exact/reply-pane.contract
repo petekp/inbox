@@ -61,11 +61,15 @@ component ReplyPane
       row gap=8 align-items="center"
         PressGuard(answer=false, isText=false)
           button press=sendIfAvailable aria-disabled=isSendUnavailable appearance="none" border-width=0 border-radius=14 background-color="ink.primary" padding="3px 14px" min-height=28 box-sizing="border-box" opacity=(canSend ? 1 : 0.4) testId=`send-${tab}`
+            :hover
+              background-color=(isSendUnavailable ? "ink.primary" : "surface.primary-hover")
             :active
               background-color=(isSendUnavailable ? "ink.primary" : "surface.primary-pressed")
             ButtonLabel(label=submitLabel, icon="", color="ink.on-primary")
         PressGuard(answer=false, isText=false)
           button press=discardIfAvailable aria-disabled=isDiscardUnavailable appearance="none" border-width=0 background-color="transparent" padding=`4px ${textPillInset(1)}px` box-sizing="border-box" opacity=(isPressOut ? 0.4 : 1) animation=heldDim(isPressOut) testId=`discard-${tab}`
+            :hover
+              background-color=(isDiscardUnavailable ? "transparent" : "surface.hover")
             :active
               background-color=(isDiscardUnavailable ? "transparent" : "surface.pressed")
             ButtonLabel(label=discardLabel, icon="", color=quietLabelInk())

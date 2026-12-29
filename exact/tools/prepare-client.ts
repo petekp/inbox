@@ -52,7 +52,7 @@ export function buildForma(): string {
   const darkMuted = MUTED_TEXT.dark
   const mix = (lShare: number, dShare: number, lUnder = lightBg, dUnder = darkBg) =>
     lightDark(fadedOver(lightInk, lUnder, lShare), fadedOver(darkInk, dUnder, dShare))
-  const { held, heldOver } = STATE_FILL_SHARE
+  const { hover, held, heldOver } = STATE_FILL_SHARE
   const raised = [0.09, 0.11] as const
   const tint = (ink: string, share: number) =>
     `${ink}${Math.round(share * 255)
@@ -101,9 +101,13 @@ export function buildForma(): string {
     `  surface.raised = ${mix(...raised)}`,
     `  surface.selected = ${lightDark(lightSelected, darkSelected)}`,
     `  surface.soft = ${mix(0.08, 0.12)}`,
+    `  surface.hover = ${lightDark(tint(lightInk, hover.light), tint(darkInk, hover.dark))}`,
     `  surface.pressed = ${lightDark(tint(lightInk, held.light), tint(darkInk, held.dark))}`,
+    `  surface.bg-hover = ${mix(hover.light, hover.dark)}`,
+    `  surface.bg-pressed = ${mix(held.light, held.dark)}`,
     `  surface.selected-pressed = ${mix(heldOver.light, heldOver.dark, lightSelected, darkSelected)}`,
     `  surface.raised-pressed = ${mix(heldOver.light, heldOver.dark, fadedOver(lightInk, lightBg, raised[0]), fadedOver(darkInk, darkBg, raised[1]))}`,
+    `  surface.primary-hover = ${mix(1 - FILLED_STATE_SHARE.hover, 1 - FILLED_STATE_SHARE.hover)}`,
     `  surface.primary-pressed = ${mix(1 - FILLED_STATE_SHARE.held, 1 - FILLED_STATE_SHARE.held)}`,
     `  border.key = ${mix(0.28, 0.28)}`,
     `  border.input = ${mix(0.15, 0.15)}`,

@@ -21,7 +21,6 @@
   --supporting: color-mix(in srgb, var(--text) var(--supporting-share), var(--muted));
   --soft-share: 8%;
   --soft: color-mix(in oklab, var(--text) var(--soft-share), transparent);
-  --soft-hover: color-mix(in oklab, var(--text) 10%, transparent);
   /* The fill of any control under the pointer, held down, and held down over a fill of its own. The shares are
      STATE_FILL_SHARE in core/view/tones.ts, and a filled button's are FILLED_STATE_SHARE. */
   --hover-fill: color-mix(in oklab, var(--text) var(--hover-share), transparent);
@@ -45,7 +44,6 @@
     /* 3:1 on Codex's dark colors, FAINT_TEXT_CONTRAST in core/view/tones.ts. */
     --faint-share: 51%;
     --soft-share: 12%;
-    --soft-hover: color-mix(in oklab, var(--text) 14%, transparent);
   }
 }
 :root[data-theme='dark'] {
@@ -55,7 +53,6 @@
   --age: color-mix(in srgb, var(--muted) 85%, var(--bg));
   --faint-share: 51%;
   --soft-share: 12%;
-  --soft-hover: color-mix(in oklab, var(--text) 14%, transparent);
 }
 * {
   box-sizing: border-box;

@@ -195,6 +195,7 @@ test('a hovered or held control stands off what it is drawn on by no more than a
       c =>
         c.hover > (c.name.endsWith('open row') ? heldMax : hoverMax) ||
         c.held > heldMax + 0.01 ||
+        c.hover < LEAST_SEEN_STEP ||
         c.step < LEAST_SEEN_STEP,
     )
   expect(outside).toEqual([])
