@@ -113,8 +113,6 @@ class SessionState {
   isSendHeld = false
   /** How many prompt.submit hooks run now. Claude Code refuses a prompt.submit made inside one, so held messages wait for the turn's end. */
   promptHooksRunning = 0
-  /** The presses given beside each message typed while a turn ran, by its text, until Claude Code stores that message. */
-  pressedBeside = new Map<string, { deliveryId: string; owner: Owner }>()
   saving: Promise<void> = Promise.resolve()
   /** How many changes went to a saved session that is not drawn, so a load can tell its read is out of date. */
   savedWrites = 0

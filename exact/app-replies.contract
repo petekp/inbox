@@ -1,10 +1,12 @@
-use isUndoAction, terminalReceipt, hasOpenRow, isOpenChoice, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf, takeBackKeyOf from "./model.contract"
+use hasText, isUndoAction, terminalReceipt, hasOpenRow, isOpenChoice, settledRows, settledFeedback, QueuedReply, ReplyInput, ReplyPlan, Draft, Place, draftFor, replyFieldId, rowVersionOf, takeBackKeyOf, containsAction from "./model.contract"
 use showsGoalBar from "./motion.contract"
 
 members App
   state savesGoal = false
   state goalSettles = false
   state continueSettles = false
+  state settlingKey = ""
+  state hasSettleWaited = false
   state barHidIn = ""
   derive isSaveUnconfirmed = receiptId != "" and receipt.id == receiptId and receipt.state == "unconfirmed"
   derive isGoalSending = submittedRow == "goal" and isSendOut and not isSaveUnconfirmed
@@ -22,12 +24,38 @@ members App
     after(1, forgetBarHid)
   action forgetBarHid
     barHidIn = ""
-  task pressSettled when (goalSettles or continueSettles) and not pending(inbox)
+  derive hostHasNotApplied = submittedKey != "" and containsAction(inbox, submittedRow, submittedKey)
+  derive isSendOut = submittedSession == selectedSession and not failed(sent) and sendError == "" and pressError == "" and (pending(sent) or receiptWaiting or (wasSubmitted and hostHasNotApplied))
+  // A press from an earlier visit, or one that Undo has called off, shows as sending only once the helper says that it is.
+  derive isTakenUpAgain = receiptId != "" and recoveredId == receiptId
+  derive isSendingRow = isSendOut and not disconnected and not isSaveUnconfirmed and (not isTakenUpAgain or (receipt.id == receiptId and receipt.state == "submitted"))
+  // Pressing its button again before then would reuse the old press, and the helper would not run it a second time.
+  derive isOlderPressUnread = isTakenUpAgain and receiptWaiting and receipt.id != receiptId
+  // A row that closes still draws the button that closed it while it fades out.
+  state appliedKey = ""
+  state appliedRow = ""
+  derive drawnKey = submittedKey != "" ? submittedKey : appliedKey
+  derive drawnRow = submittedKey != "" ? submittedRow : appliedRow
+  derive isDrawnKeyApplied = drawnKey != "" and (hasConfirmedReceipt or drawnKey == settlingKey or drawnKey == appliedKey) and submittedSession == selectedSession and not containsAction(inbox, drawnRow, drawnKey)
+  derive isDrawnKeyOut = isSendingRow or isDrawnKeyApplied
+  // A pressed button stays out until the list no longer offers it, or for a second when it still does.
+  derive isPressSettled = settlingKey != "" and (hasSettleWaited or not hostHasNotApplied)
+  task pressWaited when settlingKey != "" key=recoveredId
+    after(1000, stopWaiting)
+  action stopWaiting
+    hasSettleWaited = true
+  task pressSettled when (goalSettles or continueSettles or isPressSettled) and not pending(inbox)
     after(1, settlePress)
   action settlePress
     if not pending(inbox)
       goalSettles = false
       continueSettles = false
+      if isPressSettled and submittedKey == settlingKey and receiptId == "" and not pending(sent)
+        appliedKey = submittedKey
+        appliedRow = submittedRow
+        submittedKey = ""
+      if isPressSettled
+        settlingKey = ""
   derive queuedOnRow = recovery.session == selectedSession ? recovery.queued.filter(q => q.id != receiptId and q.draft == replyId) : []
   derive submittedReply = submittedDraft != "" and (receiptId != "" or pending(sent) or failed(sent)) ? [QueuedReply(id=receiptId, draft=submittedDraft, text=submittedText, revision=submittedRevision)] : []
   derive isDeliveryStuck = disconnected or mutationError != "" or (submittedSession == selectedSession and receiptId != "" and receiptError != "")
@@ -36,14 +64,14 @@ members App
   state focusedField = ""
   state isReplyJustOpened = false
   derive replyRowSettles = matchingInbox and settledRows(inbox).includes(activeDraft.row)
-  derive replyIsDetached = not replyIsGoal and (replyRowSettles ? apartReply == replyId : not matchingInbox or not hasOpenRow(inbox, activeDraft.row))
+  derive replyIsDetached = not replyIsGoal and (replyRowSettles ? apartReply == replyId or draft.trim() != "" : not matchingInbox or not hasOpenRow(inbox, activeDraft.row))
   derive replyTabMatches = (nav.tab == "asks" and inbox.asks.map(r => r.id).includes(activeDraft.row)) or (nav.tab == "findings" and inbox.findings.map(r => r.id).includes(activeDraft.row))
   derive isReplyChoiceOpen = nav.tab == "status" and inbox.statusSince.isOpen and isOpenChoice(inbox, activeDraft.row)
   derive isReplyRowOpen = not replyRowSettles and (isReplyChoiceOpen or (nav.tab == "status" and statusOpenAsk == activeDraft.row) or (replyTabMatches and selected == activeDraft.row))
-  derive replyVisible = replyOpen and (replyIsDetached or (replyIsGoal and nav.tab == "status") or isReplyRowOpen)
+  derive replyVisible = replyOpen and ((replyIsDetached and (hasText(activeDraft) or apartReply == replyId)) or (replyIsGoal and nav.tab == "status") or isReplyRowOpen)
   derive replyIsClosed = matchingInbox and not replyIsGoal and (replyRowSettles or not hasOpenRow(inbox, activeDraft.row))
-  derive replyNotice = draftError != "" ? draftError : replyWaiting ? (activeDraft.row == "goal" ? "Saving goal…" : "Waiting for the agent…") : connectionLabel == "Reconnecting…" ? "Reconnecting… Your reply is kept." : disconnected ? "Reconnect to send. Your reply is kept." : replyIsClosed ? "This has closed. Copy your words to use them elsewhere, or discard them." : not replyAvailable ? "This item changed. Your draft is kept." : heldReply != "" and heldReply == replyId ? heldReplyWhy : ""
-  derive isWritingToSettledRow = replyOpen and replyRowSettles and not replyIsDetached and draft.trim() != ""
+  derive replyNotice = draftError != "" ? draftError : replyWaiting ? (activeDraft.row == "goal" ? "Saving goal…" : "Waiting for the agent…") : isReplyQueued ? "This sends once your last press goes through." : connectionLabel == "Reconnecting…" ? "Reconnecting… Your reply is kept." : disconnected ? "Reconnect to send. Your reply is kept." : replyIsClosed ? (replyIsDetached ? "This has closed. Copy your words to use them elsewhere, or discard them." : "") : not replyAvailable ? "This item changed. Your draft is kept." : heldReply != "" and heldReply == replyId ? heldReplyWhy : ""
+  derive isWritingToSettledRow = replyOpen and matchingInbox and replyIsDetached and apartReply != replyId and draft.trim() != ""
   task replyRowSettled when isWritingToSettledRow
     after(1, keepReplyOpen)
   action keepReplyOpen
@@ -51,6 +79,13 @@ members App
       apartReply = replyId
   action noteFocus(field: string)
     focusedField = field
+  // A field that is removed leaves its name here, so the field that takes its place gets the focus.
+  derive isFieldGone = not replyVisible and focusedField.startsWith("reply-")
+  task replyFieldClosed when isFieldGone
+    after(1, forgetField)
+  action forgetField
+    if isFieldGone
+      focusedField = ""
   derive replyField = replyFieldId(replyIsDetached or replyIsGoal, nav.tab)
   derive isFocusLeftBehind = replyVisible and not replyIsGoal and focusedField.startsWith("reply-") and focusedField != replyField
   task replyFieldMoved when isFocusLeftBehind
@@ -143,13 +178,13 @@ members App
     isReplyAsked = true
     if not pending(savedReplies)
       refresh savedReplies
-  derive activeReplyWaiting = receiptWaiting and submittedDraft == replyId
+  derive activeReplyWaiting = (receiptWaiting or pending(sent)) and submittedDraft == replyId
   derive replyWaiting = activeReplyWaiting or queuedOnRow.length > 0
   derive isReplyArriving = submittedDraft == replyId and (receiptWaiting or hasConfirmedReceipt)
   derive isSubmittedText = (isReplyArriving and submittedRevision == activeDraft.revision and submittedText == activeDraft.text) or queuedOnRow.filter(q => q.revision == activeDraft.revision and q.text == activeDraft.text).length > 0
   action choose(key: string, input: bool, row: string, title: string)
     foldError = ""
-    heldReply = ""
+    clearHeldReply(`${inbox.key}:${row}`)
     interaction = interaction + 1
     if key.startsWith("options:")
       places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, options=activePlace.options.filter(x => x != row).concat([row]))])
@@ -171,6 +206,8 @@ members App
       // keyboard only for a focus asked for during the tap.
       focus(replyFieldId(false, nav.tab))
     else
+      if queuedReply != ""
+        stopQueuedReply()
       pressOnRow(key, row)
   action pressOnRow(key: string, row: string)
     if not disconnected and not inbox.readOnly
@@ -186,7 +223,8 @@ members App
       send sent = press(selectedSession, key, "", row, "", "", isUndoAction(inbox, key), 0)
   action edit(v: string)
     interaction = interaction + 1
-    heldReply = ""
+    clearHeldReply(replyId)
+    queuedReply = ""
     let nextDrafts = drafts.map(d => d.id == replyId ? Draft(d, text=v, revision=d.revision + 1) : d)
     drafts = nextDrafts
     send stored = saveDrafts(nextDrafts)
@@ -198,14 +236,15 @@ members App
       pressOnRow(key, row)
   action sendReply
     foldError = ""
-    heldReply = ""
-    if canSendReply and replyChanged
+    clearHeldReply(replyId)
+    queuedReply = isReplyBehindPress and canSendReply ? replyId : ""
+    if not isReplyBehindPress and canSendReply and replyChanged
       heldReplyWhy = activeDraft.version == "" ? "Nothing was sent. Check that this is what you’re answering, then send again." : "This changed after you began your reply, so nothing was sent. Check it, then send again."
       heldReply = replyId
       let nextDrafts = drafts.map(d => d.id == replyId ? Draft(d, key=liveReplyKey, version=liveReplyVersion, title=liveReplyTitle) : d)
       drafts = nextDrafts
       send stored = saveDrafts(nextDrafts)
-    else if canSendReply
+    else if not isReplyBehindPress and canSendReply
       let sameReply = submittedSession == selectedSession and submittedRow == activeDraft.row and submittedText == draft and not hasConfirmedReceipt and not terminalReceipt(receipt.state)
       let previous = sameReply ? receiptId : ""
       receiptId = ""
@@ -223,14 +262,16 @@ members App
         send stored = saveDrafts(nextDrafts)
       send sent = press(selectedSession, liveReplyKey, draft, activeDraft.row, replyId, previous, false, activeDraft.revision)
   action cancelReply
-    heldReply = ""
+    clearHeldReply(replyId)
+    queuedReply = ""
     if draft.trim() == ""
       takeBackUnsent(activeDraft.row)
     replyId = ""
     places = places.filter(p => p.id != selectedSession).concat([Place(activePlace, reply="")])
     navigationRevision = navigationRevision + 1
   action discard
-    heldReply = ""
+    clearHeldReply(replyId)
+    queuedReply = ""
     let pendingElsewhere = queuedOnRow.filter(q => q.text != draft).length > 0
     let pendingHere = submittedDraft == replyId and submittedText != "" and submittedText != draft
     if pendingHere or pendingElsewhere
@@ -258,6 +299,8 @@ members App
     if receiptId != "" and receipt.id == receiptId
       pressError = receipt.error
       recoveredId = receiptId
+      if queuedReply != ""
+        stopQueuedReply()
       let submitted = draftFor(drafts, submittedDraft)
       if submitted.id != "" and submitted.text.trim() == "" and submittedText != ""
         let nextDrafts = drafts.map(d => d.id == submittedDraft ? Draft(d, text=submittedText) : d)
@@ -290,5 +333,6 @@ members App
       receiptId = ""
       submittedDraft = ""
       submittedText = ""
-      submittedKey = ""
+      settlingKey = submittedKey
+      hasSettleWaited = false
       refresh inbox

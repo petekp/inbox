@@ -86,7 +86,8 @@ async function herdrServer(dir: string, clock: { now: number }, handover: Handov
         holds: NO_HOLDS,
       }
       const started = await applyPress(ROOT, file as unknown as Parameters<ApplyPress>[1])
-      void started?.waiting?.()
+      if (!started) throw new Error('Press did not start')
+      await started.waiting?.()
       await settled()
     },
     pass: async (ms: number) => {
@@ -129,7 +130,12 @@ test('in a terminal, a newer build waits until an answer queued behind a turn re
   await s.pass(4_000)
   await s.press(second.id, { action: 'answer', option: 'Yes' })
   await s.pass(3_000)
+  const pending = await agyStore.readState(dir, ROOT)
+  expect(pending.ledger.items).toEqual([])
+  expect(pending.lastActions[second.id]?.delivery?.state).toBe('held')
   await s.press(second.id, { action: 'undo' })
+  const undone = await agyStore.readState(dir, ROOT)
+  expect(undone.ledger.items.map(i => i.id)).toEqual([second.id])
   await s.pass(10_000)
   expect((await agyStore.readState(dir, ROOT)).held).toHaveLength(1)
   expect(s.server.isIdle()).toBe(false)

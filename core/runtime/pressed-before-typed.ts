@@ -1,8 +1,8 @@
-import type { Session } from '../../types'
-import { isAgentMessage } from '../domain/conversation'
+import type { Session, TypedTime } from '../../types'
 import { pressedFirstNote } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
 import { reopenRefusedAnswers } from '../domain/ledger-reopen'
+import { isPressedBefore } from '../domain/presence'
 import { sendsWithId, withArrival } from '../view/press-reducer'
 import { appliedIn, canGoBeside, releaseRows, type WakeHost } from './held-sends'
 import { markArrived, withRefusedSend } from './remote-command-state'
@@ -17,42 +17,48 @@ type GiveHost<S extends Session> = Pick<
 type PressedBefore = { note: string; deliveryId: string }
 
 /**
- * Ends the Cancel wait of every press made before `typed`, a prompt the person sent, and returns the note that gives
- * the agent their messages beside it, or null when none waits. Sent later, an older "Yes" would follow the person's
- * newer "stop". A prompt that a press or another agent sent changes nothing. The rows read queued until the host calls
- * `pressedBeforeRead` or `pressedBeforeRefused`, unless `isRead` says the prompt already reached the agent.
+ * Ends the Cancel wait of every press made before `text`, which the person typed while no turn ran, and returns the note
+ * that gives the agent their messages beside it. Sent later, an older "Yes" would follow the person's newer "stop". It
+ * returns null and changes nothing when none waits, when a press or another agent sent `text`, when `typed` is null
+ * because the order is unknown, or when the note would take more than `roomBytes`. The rows read queued until the host
+ * calls `pressedBeforeRead` or `pressedBeforeRefused`.
  */
 export async function givePressedBefore<S extends Session>(
   names: Host,
   host: GiveHost<S>,
-  typed: string,
-  { isRead }: { isRead: boolean },
+  text: string,
+  typed: TypedTime | null,
+  roomBytes = Infinity,
 ): Promise<PressedBefore | null> {
   const s = await host.read()
-  const isTypedByPerson = !isAgentMessage(typed) && !s.sent.some(x => x.text.trim() === typed.trim())
-  if (!isTypedByPerson) return null
+  const isFromPress = s.sent.some(x => x.text.trim() === text.trim())
+  if (!typed || isFromPress) return null
   const applied = await appliedIn(host, s)
-  const rows = Object.entries(s.lastActions)
-    .filter(([id, last]) => canGoBeside(s, id, last) && (!last.commandId || applied.has(last.commandId)))
-    .sort(([, a], [, b]) => a.at - b.at)
-    .map(([id]) => id)
-  if (rows.length === 0) return null
+  const held = Object.entries(s.lastActions)
+    .flatMap(([id, last]) => {
+      const isReady = canGoBeside(s, id, last) && (!last.commandId || applied.has(last.commandId))
+      if (last.delivery?.state !== 'held' || !isReady || !isPressedBefore(typed, last.at)) return []
+
+      return [{ id, at: last.at, message: last.delivery.message }]
+    })
+    .sort((a, b) => a.at - b.at)
+  const note = pressedFirstNote(names, held.map(row => row.message).join('\n'))
+  const isTooLong = new TextEncoder().encode(note).byteLength > roomBytes
+  if (held.length === 0 || isTooLong) return null
   const given: PressedBefore[] = []
   const beside: WakeHost<S> = {
     ...host,
     isDeliveryHeldUntilRun: true,
-    deliver: async (_s, text, deliveryId) => {
-      given.push({ note: pressedFirstNote(names, text), deliveryId })
+    deliver: async (_s, message, deliveryId) => {
+      given.push({ note: pressedFirstNote(names, message), deliveryId })
 
       return { state: 'accepted', queuedId: null }
     },
   }
-  await releaseRows(beside, rows, true).done
-  const [pressed] = given
-  if (!pressed) return null
-  if (isRead) await pressedBeforeRead(host, pressed.deliveryId)
+  const ids = held.map(row => row.id)
+  await releaseRows(beside, ids, true, true).done
 
-  return pressed
+  return given[0] ?? null
 }
 
 /** Marks the messages given as `deliveryId` read, once the typed message beside them reached the agent. */

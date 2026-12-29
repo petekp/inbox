@@ -6,7 +6,9 @@ import {
   withRefusedSend,
 } from './remote-command-state'
 import type { Delivery, LastAction, Session } from '../../types'
+import { pressedEarlierLine } from '../domain/inbox-text'
 import { reopenRefusedAnswers, withAnswerMessage } from '../domain/ledger-reopen'
+import { isPressedBefore } from '../domain/presence'
 import { recordPress } from '../view/pressed'
 import {
   doneWake,
@@ -57,15 +59,17 @@ export function canGoBeside(s: Session, id: string, last: LastAction): boolean {
   return last.delivery?.state === 'held' && !closed?.item?.dialog
 }
 
-/**
- * Whether row `id`'s held message waits for a message the person typed after the press. A host can hear the typed
- * message a while before the agent reads it, and the press goes beside it then. The wait ends with the turn, so a typed
- * message that never went holds nothing back.
- */
-function waitsForTyped(s: Session, id: string, last: LastAction): boolean {
-  const typedAt = s.presence.lastTypedMessageAt ?? null
+type HeldRow = { id: string; last: LastAction; held: { message: string } }
 
-  return s.presence.isTurnRunning && typedAt !== null && last.at < typedAt && canGoBeside(s, id, last)
+/** The messages of `rows` as one, with a line under those the person pressed before the last message they typed. */
+function orderedMessage(s: Session, rows: HeldRow[]): string {
+  const typed = s.presence.typedTime
+  const isEarlier = ({ id, last }: HeldRow) => !!typed && isPressedBefore(typed, last.at) && canGoBeside(s, id, last)
+  const earlier = rows.filter(isEarlier)
+  const later = rows.filter(row => !isEarlier(row))
+  const line = earlier.length > 0 ? [pressedEarlierLine(earlier.length)] : []
+
+  return [...earlier.map(row => row.held.message), ...line, ...later.map(row => row.held.message)].join('\n')
 }
 
 /**
@@ -74,7 +78,7 @@ function waitsForTyped(s: Session, id: string, last: LastAction): boolean {
  */
 function dueSends(s: Session, now: number, applied: ReadonlySet<string>): string[][] {
   const held = Object.entries(s.lastActions).filter(
-    ([id, a]) => a.delivery?.state === 'held' && (!a.commandId || applied.has(a.commandId)) && !waitsForTyped(s, id, a),
+    ([, a]) => a.delivery?.state === 'held' && (!a.commandId || applied.has(a.commandId)),
   )
   const isDue = (a: LastAction) => a.delivery?.state === 'held' && a.delivery.until <= now
   const answers = held.filter(([id, a]) => isJoinableAnswer(s, id, a)).sort(([, a], [, b]) => a.at - b.at)
@@ -227,15 +231,23 @@ type DeferredSend = { deliveryId: string; text: string } & (
   { kind: 'held'; rows: { id: string; at: number }[] } | { kind: 'done' }
 )
 
-/** Sends the held messages of `ids` that are due, or all of them when `isEarly`, as one message. */
-export function releaseRows<S extends Session>(host: WakeHost<S>, ids: string[], isEarly: boolean): Release {
-  return tracked((track, delivering) => releaseTracked(host, ids, isEarly, track, delivering))
+/**
+ * Sends the held messages of `ids` that are due, or all of them when `isEarly`, as one message. `isBesideTyped` says
+ * the message goes beside the one the person typed after it, whose note gives their order.
+ */
+export function releaseRows<S extends Session>(
+  host: WakeHost<S>,
+  ids: string[],
+  isEarly: boolean,
+  isBesideTyped = false,
+): Release {
+  return tracked((track, delivering) => releaseTracked(host, ids, { isEarly, isBesideTyped }, track, delivering))
 }
 
 async function releaseTracked<S extends Session>(
   host: WakeHost<S>,
   ids: string[],
-  isEarly: boolean,
+  { isEarly, isBesideTyped }: { isEarly: boolean; isBesideTyped: boolean },
   track: Track,
   delivering: () => void,
 ): Promise<void> {
@@ -258,7 +270,7 @@ async function releaseTracked<S extends Session>(
       const first = rows[0]
       if (!first) return s
       await host.prepare?.(s)
-      const text = rows.map(row => row.held.message).join('\n')
+      const text = isBesideTyped ? rows.map(row => row.held.message).join('\n') : orderedMessage(s, rows)
       const commandIds = rows.flatMap(row => (row.last.commandId ? [row.last.commandId] : []))
       const deliveryId = rows.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId
       const pressedRows = rows.map(row => ({ id: row.id, at: row.last.at }))

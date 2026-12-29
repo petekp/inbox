@@ -14,6 +14,8 @@ Part of [the look map](../looks.md#files).
 | `omp/src/host-turns.ts` | omp host. The handlers for omp's session and turn events: a session's start and shutdown, a prompt's arrival, the reply, and the turn's end. |
 | `omp/src/own-process.ts` | omp host. This omp process: its pid, when it started and its machine, which a turn it runs is saved with. |
 | `omp/src/turn-recovery.ts` | omp host. What a session's start changes in a session another omp process left: a lost queue, a lost turn and its subagents. |
+| `omp/src/omp-commands.ts` | omp host. Says which lines the person submits omp runs itself: a command, a shell line, a Python line or `.`. It holds the names of omp's built-in commands, which omp's `getCommands` leaves out. |
+| `omp/src/typed-messages.ts` | omp host. Keeps the message each session's person typed until the agent reads it, and gives the presses made before it beside it. |
 | `omp/src/withdrawn-sends.ts` | omp host. Finds the queued presses that a stopped run put back in omp's editor, marks each Not sent, and takes its text out of the editor. |
 | `omp/src/host-activity.ts` | omp host. The handlers for the main agent's activity: subagent frames, tool calls, the ask dialogs and tool approvals that wait on the person, and bash calls that wait on Herdr delegates. |
 | `omp/src/host-send.ts` | omp host. `agentSender`: sends a message to the agent through omp's `sendUserMessage`, returns why omp refused it, and clears the editor of the text omp hands back. It imports no omp package. |

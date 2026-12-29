@@ -85,6 +85,8 @@ export type SessionState = Session & {
    * up to it. A turn that ended after it in the rollout reached no Stop. Null when the inbox has covered none.
    */
   coveredTurn: string | null
+  /** The delivery given beside the last typed prompt, and that prompt's turn, until a later hook settles it. */
+  besidePrompt?: { turnId: string; deliveryId: string }
   /** The prompts that no press and no other agent sent, oldest first, until a Stop reads what started their turns. */
   untaggedPrompts: UntaggedPrompt[]
   /**

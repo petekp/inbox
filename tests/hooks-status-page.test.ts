@@ -23,14 +23,11 @@ test('a look starts when the Status page shows, the page shows the goal’s step
   expect(await pane.find({ key: 'answer-i1-0' })).toBeDefined()
   expect(await pane.find({ text: /Holds up Runtime/ })).toBeDefined()
 
-  const lookOf = () => {
-    const saved = [...w.stored].find(([k]) => k.startsWith('s:'))
-    return saved && JSON.parse(saved[1]).ledger.overview.look
-  }
+  const lookOf = () => JSON.parse(w.stored.get('s:session-1') ?? '{}').ledger.overview.look
   expect(lookOf()).toBeNull()
   await pane.press({ key: 'tab-key-overview' })
   await clock.settle()
-  expect(lookOf()).not.toBeNull()
+  expect(lookOf()).toEqual({ startedAt: clock.now() })
   expect((await pane.find({ key: 'status-m1-name' }))?.text).toMatch(/^Runtime chosen\s*You$/)
   expect((await pane.find({ key: 'status-m1-i1-text' }))?.text).toBe('Use Node or Python?')
   expect((await pane.find({ key: 'status-m1-i1' }))?.text).toContain('?')
@@ -154,8 +151,8 @@ test('a release build, with no next-build mark, keys Status, Asks, Finds and PRs
   await pane.press({ key: 'tab-key-overview' })
   await clock.settle()
   expect(shownTab).toBe('overview')
-  const saved = [...w.stored].find(([k]) => k.startsWith('s:'))
-  expect(saved && JSON.parse(saved[1]).ledger.overview.look).not.toBeNull()
+  const saved = JSON.parse(w.stored.get('s:session-1') ?? '{}')
+  expect(saved.ledger.overview.look).toEqual({ startedAt: clock.now() })
 })
 
 test('a release build draws the row tab it saved, with the Status one key away', async ($, on) => {
@@ -278,7 +275,9 @@ test('a press unfolds the line that counts open work the goal does not need and 
     (await desktop.find({ key: 'fold-status-more-open' }))?.props.props as FoldProps | undefined
   expect(await desktop.find({ key: 'fold-status-more-open' })).toMatchObject({ type: 'Client' })
   expect(await desktopFold()).toMatchObject({ isUnfolded: true })
-  await desktop.post({ isUnfolded: false }, { in: 'fold-status-more-open' })
+  const fold = await desktopFold()
+  if (!fold) throw new Error('Missing the desktop Status fold')
+  await click(desktop, { x: Math.ceil(fold.frameInsetCells + fold.textAt), y: 0, in: 'fold-status-more-open' })
   await clock.settle()
   expect((await desktopFold())?.isUnfolded).toBe(false)
   expect(await desktop.find({ key: 'status-s2' })).toBeUndefined()

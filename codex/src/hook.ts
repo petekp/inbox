@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -28,6 +27,7 @@ import {
   cutOffTurn,
   turnEnded,
   turnStarted,
+  withTypedTime,
 } from '../../core/runtime/session-turns'
 import { claimedStatusRefresh, needsUpdate, statusChanged } from '../../core/runtime/session-status'
 import { ancestorCli, namedCli } from './cli'
@@ -49,9 +49,9 @@ import { lostTurnId, turnStillSeen } from './lost-turn'
 import { turnSeen } from '../../core/runtime/session-presence'
 import type { ActiveTurn } from '../../types'
 import { sessionStore } from './state'
-import { SETTLE_WINDOW_MS } from './settle'
 import { lockedCommandStore } from '../../node-host/session-state'
-import { givePressedBefore } from '../../core/runtime/pressed-before-typed'
+import { typedSinceTurn } from '../../core/domain/presence'
+import { giveBesidePrompt, heldHost, settleBesidePrompt } from './beside-prompt'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import type { OnWrite } from './host'
 import type { HerdrTerminal } from '../../node-host/herdr-terminal'
@@ -157,6 +157,8 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
   const withRollout = (s: SessionState): SessionState =>
     rolloutPath !== null && s.transcriptPath !== rolloutPath ? { ...s, transcriptPath: rolloutPath } : s
   const withHost = (s: SessionState): SessionState => withRollout(withCli(s))
+  const held = heldHost(store, dir, id, now)
+  await settleBesidePrompt(held, input)
   let isMarkedBehind = false
   /**
    * Makes the reads of the rollout that the history check needs before the state lock, by checking the state
@@ -263,15 +265,6 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         input.agent_id ? null : (deps.delegate?.(id).catch(() => DELEGATE_UNREAD) ?? null),
         input.agent_id ? null : (deps.turnRunner?.().catch(() => null) ?? null),
       ])
-      const held = {
-        ...store,
-        commands: lockedCommandStore(dir, id, now),
-        newId: randomUUID,
-        settleWindowMs: SETTLE_WINDOW_MS,
-      }
-      const pressedFirst = input.agent_id
-        ? null
-        : await givePressedBefore(CODEX, held, input.prompt ?? '', { isRead: true })
       // Steered input keeps the id of the turn it joins, so a prompt with another id starts a new turn, and a turn
       // that still reads as running lost its end.
       const withLostEndCutOff = (s: SessionState) => {
@@ -286,10 +279,17 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
 
         return hasLostEnd ? cutOffTurn(s, now()) : s
       }
-      await write(async s => {
+      const promptNoted = async (s: SessionState) => {
         const current = withHost(await withHistory(withLostEndCutOff(s)))
-        const r = notePrompt(current, input.prompt ?? '', now(), delegate, input.agent_id !== undefined)
-        notes = pressedFirst ? [pressedFirst.note, ...r.notes] : r.notes
+
+        return notePrompt(current, input.prompt ?? '', now(), delegate, input.agent_id !== undefined)
+      }
+      const before = withLostEndCutOff(await read())
+      const pressedFirst = await giveBesidePrompt(held, input, before, (await promptNoted(before)).notes)
+      await write(async s => {
+        const typed = typedSinceTurn(withLostEndCutOff(s), input.prompt ?? '', now())
+        const r = await promptNoted(s)
+        notes = pressedFirst ? [pressedFirst, ...r.notes] : r.notes
         arrival = r.sentBy?.deliveryId
         if (input.agent_id) return r.state
         const started = noteHook(
@@ -305,7 +305,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         const isUntagged = !isAgentMessage(input.prompt ?? '')
         const noted = isUntagged && input.turn_id !== undefined ? withUntaggedPrompt(started, input.turn_id) : started
 
-        return messageTyped(noted, now(), input.prompt ?? '')
+        return withTypedTime(messageTyped(noted, now(), input.prompt ?? ''), typed)
       })
       await markArrived(commands, arrival)
       if (!input.agent_id) await handover.settle({ currentTurnId: input.turn_id })

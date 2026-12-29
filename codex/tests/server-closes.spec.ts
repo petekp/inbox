@@ -143,7 +143,7 @@ for (const failure of ['none', 'checkpoint', 'completion', 'queue', 'lookup'] as
       },
     }))
     let now = 100
-    let queues = 0
+    const queued: string[][] = []
     let atDispatch: Awaited<ReturnType<typeof readState>> | null = null
     let resumeWrites: (() => void) | undefined
     const server = () => {
@@ -158,7 +158,7 @@ for (const failure of ['none', 'checkpoint', 'completion', 'queue', 'lookup'] as
         },
         exec: async argv => {
           if (!argv.includes('queue')) return { code: -1, stdout: '', stderr: 'No external commands' }
-          queues++
+          queued.push([...argv])
           atDispatch = await readState(dir, 's1')
           if (failure === 'completion') resumeWrites = blockSessionWrites(t, dir)
           return failure === 'queue'
@@ -187,8 +187,10 @@ for (const failure of ['none', 'checkpoint', 'completion', 'queue', 'lookup'] as
     await call('inbox_view')
     resumeWrites?.()
     let state = await readState(dir, 's1')
+    const bothClosed = (s: typeof state) => assert.deepEqual(s.ledger.closed.map(c => c.id).sort(), ['i1', 'i2'])
+    bothClosed(state)
     if (failure === 'checkpoint' || failure === 'lookup') {
-      assert.equal(queues, 0)
+      assert.deepEqual(queued, [])
       assert.deepEqual(state.sent, [])
       assert.ok(state.ledger.closed.every(c => !c.isSentToAgent))
       const undo = await call('inbox_press', { press: { action: 'undo', id: 'i1' }, thread: 's1' })
@@ -196,9 +198,13 @@ for (const failure of ['none', 'checkpoint', 'completion', 'queue', 'lookup'] as
       assert.ok((await readState(dir, 's1')).ledger.items.some(i => i.id === 'i1'))
       return
     }
-    assert.equal(queues, 1)
+    assert.equal(queued.length, 1)
     const intent = atDispatch as Awaited<ReturnType<typeof readState>> | null
     assert.ok(intent)
+    bothClosed(intent)
+    const message = 'Done:\n- Complete i1\n- Complete i2'
+    assert.deepEqual(queued[0], ['/codex', 'queue', '--thread', 's1', '--message', message])
+    assert.equal(intent.sent[0]?.text, message)
     assert.equal(intent.sent[0]?.phase, 'attempting')
     assert.ok(intent.ledger.closed.every(c => c.isSentToAgent))
     assert.ok(['i1', 'i2'].every(id => intent.lastActions[id]?.delivery?.state === 'unconfirmed'))
@@ -216,10 +222,12 @@ for (const failure of ['none', 'checkpoint', 'completion', 'queue', 'lookup'] as
     handle = server()
     await call('inbox_view')
     await call('inbox_view')
-    assert.equal(queues, 1)
+    assert.equal(queued.length, 1)
     const undo = await call('inbox_press', { press: { action: 'undo', id: 'i1' }, thread: 's1' })
     assert.equal((undo?.result as { structuredContent: { note: string | null } }).structuredContent.note, 'stale')
-    state = notePrompt(await readState(dir, 's1'), state.sent[0]!.text, now).state
+    assert.equal(state.sent[0]?.text, message)
+    state = notePrompt(await readState(dir, 's1'), message, now).state
+    bothClosed(state)
     const isOutcomeLost = failure === 'queue'
     assert.equal(state.sent.length, 0)
     assert.deepEqual(deliveries(now), isOutcomeLost ? ['unconfirmed', 'unconfirmed'] : [null, null])

@@ -39,7 +39,7 @@ test('an answer still waiting for Cancel goes beside the message typed after it'
   expect(state().lastActions[id]?.delivery?.state).toBe('arrived')
 })
 
-test('an answer pressed before a message typed during a run waits for that message past the end of Cancel', async () => {
+test('an answer pressed before a message typed during a run goes as its own message and says that a newer one may exist', async () => {
   const { answer, endCancelWait } = await askedInbox()
   await prompt('Write the README too')
   await call('agent_start', {})
@@ -48,9 +48,51 @@ test('an answer pressed before a message typed during a run waits for that messa
   w.clock += 100
   await call('input', { source: 'interactive', text: 'stop, use neither' })
   await endCancelWait()
-  expect(w.sent).toEqual([])
 
-  const typed = await prompt('stop, use neither')
-  expect(typed?.message?.content).toContain(ANSWER)
-  expect(w.sent).toEqual([])
+  expect(w.sent).toHaveLength(1)
+  expect(w.sent[0]?.text).toStartWith(`${ANSWER}\nThe user pressed this before the last message they typed.`)
+})
+
+test.each(['/model', '/compact keep the plan', '/inbox', '!ls', '$ 1 + 1', '.'])(
+  '%s during a run says nothing about order',
+  async command => {
+    const { answer, endCancelWait } = await askedInbox()
+    await prompt('Write the README too')
+    await call('agent_start', {})
+    await answer()
+
+    w.clock += 100
+    await call('input', { source: 'interactive', text: command })
+    await endCancelWait()
+
+    expect(w.sent.map(send => send.text)).toEqual([ANSWER])
+  },
+)
+
+test.each(['/tmp is full, stop', '/model is wrong, stop'])('%s during a run counts as a typed message', async text => {
+  const { answer, endCancelWait } = await askedInbox()
+  await prompt('Write the README too')
+  await call('agent_start', {})
+  await answer()
+
+  w.clock += 100
+  await call('input', { source: 'interactive', text })
+  await endCancelWait()
+
+  expect(w.sent.map(send => send.text)).toEqual([expect.stringContaining('before the last message they typed')])
+})
+
+test('an answer pressed after a message typed during a run is never called older when omp reads that message', async () => {
+  const { answer, endCancelWait } = await askedInbox()
+  await prompt('Write the README too')
+  await call('agent_start', {})
+  await call('input', { source: 'interactive', text: 'use neither for now' })
+  w.clock += 10_000
+  await answer()
+
+  const typed = await prompt('use neither for now')
+  await endCancelWait()
+
+  expect(JSON.stringify(typed ?? null)).not.toContain(ANSWER)
+  expect(w.sent.map(send => send.text)).toEqual([ANSWER])
 })

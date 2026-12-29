@@ -1,5 +1,4 @@
 import { loadSavedNavigation, storeNavigation } from './client-navigation'
-/// <reference path="./clipboard.d.ts" />
 import { cachedGoal, loadCachedInbox, loadCachedDirectory } from './client-cache'
 import { planReplies } from './saved-reply-lines'
 import {
@@ -21,7 +20,7 @@ import {
   discardSavedDraft,
 } from './client-recovery'
 import { codeDigits, deviceKeyHeader, saveDeviceKey } from './device-key'
-import { writeText } from '@exact/clipboard'
+import { finishCopy, giveCopyText, startCopy } from './client-copy'
 import {
   advanceMotion,
   advanceSelection,
@@ -154,6 +153,8 @@ const sources: Sources = {
     const origin = await resolveApi(wake > 0)
     return { origin, local: isLocalOrigin(origin), known: true }
   },
+  // Only Safari's engine, which every browser on iPhone uses, has this global.
+  loadTabRule: () => ({ opensOnlyInTap: 'GestureEvent' in globalThis }),
   planConnection: args => planConnection(args),
   planReplies: args => planReplies(args),
   pairDevice: async ([typed], store) => {
@@ -176,7 +177,8 @@ const sources: Sources = {
   },
   loadKeys: () => loadKeys(),
   changeFolds: args => changeFolds(args),
-  prepareLocal: async ([sequence, session, key, row, version]) => {
+  prepareLocal: async ([sequence, session, key, row, version], _store, _storage, native) => {
+    startCopy(native, sequence)
     const operation = Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join(
       '',
     )
@@ -186,6 +188,7 @@ const sources: Sources = {
       const body = JSON.stringify({ session, key, row, version, operation })
       const value = await request('/api/local?picture-viewer', { method: 'POST', body }, { origin: api })
       const effects = localEffects(value, asked, api)
+      giveCopyText(native, sequence, effects.find(effect => effect.kind === 'copy')?.value ?? null)
       const viewerFile = effects.find(isViewerFile)
       if (viewerFile) {
         await downloadFile(viewerFile, deviceKeyHeader(deviceStore, api))
@@ -193,6 +196,7 @@ const sources: Sources = {
       }
       return { ...asked, ok: true, error: '', sequence, effects }
     } catch (error) {
+      giveCopyText(native, sequence, null)
       return {
         ok: false,
         error: error instanceof Error ? error.message : 'This action could not be prepared.',
@@ -208,12 +212,11 @@ const sources: Sources = {
   openedTab: async ([sequence, key, opening]) => {
     try {
       const value = await request('/api/opened', { method: 'POST', body: JSON.stringify({ key, opening }) })
-      if (!record(value) || !strings(value, ['name', 'error'])) throw new Error('The browser tab could not be checked.')
-      return { sequence, name: String(value.name), error: String(value.error) }
+      if (!record(value) || !strings(value, ['error'])) throw new Error('The browser tab could not be checked.')
+      return { sequence, error: String(value.error) }
     } catch (error) {
       return {
         sequence,
-        name: '',
         error: error instanceof Error ? error.message : 'The browser tab could not be checked.',
       }
     }
@@ -233,9 +236,9 @@ const sources: Sources = {
       await deleteDownload(storage)
     }
   },
-  copyLocal: async ([sequence, index, text]) => {
+  copyLocal: async ([sequence, index, text], _store, _storage, native) => {
     try {
-      await writeText(text)
+      await finishCopy(native, sequence, text)
       return { sequence, index, error: '' }
     } catch {
       return { sequence, index, error: 'The device did not allow copying.' }
@@ -449,7 +452,7 @@ const sources: Sources = {
       prepared = await prepareSubmission(
         storage,
         { session, key, text, row, draft, previousId, undo, revision, viewer: viewerFor(session)?.id },
-        isUnconfirmedReceipt,
+        receiptState,
       )
     } catch (error) {
       if (!(error instanceof SubmissionRefusedError)) throw error
@@ -486,9 +489,9 @@ const sources: Sources = {
   },
 }
 
-async function isUnconfirmedReceipt(id: string): Promise<boolean> {
+async function receiptState(id: string): Promise<string> {
   const value = await request(`/api/receipt?id=${encodeURIComponent(id)}`).catch(() => null)
-  return isReceipt(value) && value.id === id && value.state === 'unconfirmed'
+  return isReceipt(value) && value.id === id ? value.state : ''
 }
 
 export const answer: Answer = (source, args, store, storage, native) => {

@@ -477,16 +477,26 @@ test('a hook save after a quick restart refuses an earlier process held answer b
   )
   await s1.server.end()
 
-  const s2 = await makeDesktopServer(folders, { dir: s1.dir, clock0: s1.clock() + 14_000, process: '99999-quick' })
+  const refused = Promise.withResolvers<void>()
+  const s2 = await makeDesktopServer(folders, {
+    dir: s1.dir,
+    clock0: s1.clock() + 14_000,
+    process: '99999-quick',
+    onWrite: async s => {
+      if (s.sessionId === CONV_A && s.lastActions[qid]?.delivery?.state === 'failed') refused.resolve()
+    },
+  })
   await fire(s2, '99999-quick', { hookEventName: 'SessionStart' })
-  await s2.hear(CONV_A)
+  const read = () => agyStore.readState(s1.dir, CONV_A)
+  expect((await read()).lastActions[qid]?.delivery?.state).toBe('held')
+  await s2.hear(CONV_A, refused.promise)
+  const saved = await read()
+  expect(saved.lastActions[qid]?.delivery?.state).toBe('failed')
+  expect(saved.ledger.items.some(i => i.id === qid)).toBe(true)
 
   const v2 = (await s2.tool('inbox_view', { tab: 'needsYou' }, { [CONV_META]: CONV_A }))?.result as {
     structuredContent: { pendingMessages: unknown[] }
   }
   expect(v2.structuredContent.pendingMessages).toEqual([])
-  const saved = await agyStore.readState(s1.dir, CONV_A)
-  expect(saved.lastActions[qid]?.delivery?.state).toBe('failed')
-  expect(saved.ledger.items.some(i => i.id === qid)).toBe(true)
   await s2.server.end()
 })

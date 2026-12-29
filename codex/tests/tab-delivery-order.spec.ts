@@ -63,67 +63,51 @@ test('out-of-order read still drains pendingMessages for the same conversation a
       pendingMessages,
     })
     const answer = (req: { id?: number } | undefined, result: unknown) => {
-      if (typeof req?.id !== 'number') return
+      assert.ok(typeof req?.id === 'number', 'Expected a host request')
       window.dispatchEvent(new window.MessageEvent('message', { data: { jsonrpc: '2.0', id: req.id, result } }))
     }
-    const reads = () => posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_view')
-    const tick = () => new Promise(r => setTimeout(r, 20))
+    const messages = () => posted.filter(m => m.method === 'ui/message')
+    const texts = () => messages().map(m => (m.params.content as { text: string }[])[0]?.text)
+    const reports = () => posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery')
+    const reportIds = () => reports().map(m => (m.params.arguments as { deliveryId: string }).deliveryId)
+    const read = () => {
+      const start = posted.length
+      const done = ui.read()
+      const req = posted.slice(start).find(m => m.method === 'tools/call' && m.params.name === 'inbox_view')
+      assert.ok(req)
+      return async (view: ReturnType<typeof makeView>) => {
+        answer(req, { structuredContent: view })
+        await done
+      }
+    }
 
-    void ui.read()
-    await tick()
-    answer(reads().at(-1), { structuredContent: makeView([]) })
-    await tick()
+    await read()(makeView([]))
+    assert.equal(tabState.thread, 'conv-1')
+    const older = read()
+    await read()(makeView([]))
+    await older(makeView([{ deliveryId: 'late-1', text: 'kept answer' }]))
+    assert.deepEqual(texts(), ['kept answer'])
+    answer(messages()[0], {})
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(reportIds(), ['late-1'])
+    answer(reports()[0], { structuredContent: { view: null } })
 
-    void ui.read()
-    await tick()
-    const older = reads().at(-1)
-    void ui.read()
-    await tick()
-    const newer = reads().at(-1)
+    const wrongThread = read()
+    await read()(makeView([]))
+    await wrongThread(makeView([{ deliveryId: 'late-2', text: 'wrong conv' }], 'conv-2'))
+    assert.deepEqual(texts(), ['kept answer'])
 
-    answer(newer, { structuredContent: makeView([]) })
-    await tick()
-    answer(older, { structuredContent: makeView([{ deliveryId: 'late-1', text: 'kept answer' }]) })
-    await tick()
-
-    const sentTexts = posted
-      .filter(m => m.method === 'ui/message')
-      .map(m => (m.params.content as { text?: string }[] | undefined)?.[0]?.text ?? '')
-    assert.deepEqual(sentTexts, ['kept answer'])
-
-    void ui.read()
-    await tick()
-    const wrongThreadReq = reads().at(-1)
-    void ui.read()
-    await tick()
-    answer(reads().at(-1), { structuredContent: makeView([]) })
-    await tick()
-    answer(wrongThreadReq, { structuredContent: makeView([{ deliveryId: 'late-2', text: 'wrong conv' }], 'conv-2') })
-    await tick()
-
-    void ui.read()
-    await tick()
-    const staleGenReq = reads().at(-1)
+    const staleGeneration = read()
     tabState.viewGeneration++
-    answer(staleGenReq, { structuredContent: makeView([{ deliveryId: 'late-3', text: 'stale gen' }]) })
-    await tick()
+    await staleGeneration(makeView([{ deliveryId: 'late-3', text: 'stale gen' }]))
+    await read()(makeView([{ deliveryId: 'fresh', text: 'before switch' }]))
+    assert.deepEqual(texts(), ['kept answer', 'before switch'])
 
-    assert.equal(posted.filter(m => m.method === 'ui/message').length, 1)
-
-    const switchMsg = posted.find(m => m.method === 'ui/message')
-    void ui.read()
-    await tick()
-    answer(reads().at(-1), { structuredContent: makeView([], 'conv-2') })
-    await tick()
-    answer(switchMsg, {})
-    await tick()
-    void ui.read()
-    await tick()
-    answer(reads().at(-1), { structuredContent: makeView([], 'conv-2') })
-    await tick()
-
-    const reports = posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery')
-    assert.deepEqual(reports, [])
+    await read()(makeView([], 'conv-2'))
+    assert.equal(tabState.thread, 'conv-2')
+    answer(messages()[1], {})
+    await read()(makeView([], 'conv-2'))
+    assert.deepEqual(reportIds(), ['late-1'])
   } finally {
     for (const [k, v] of Object.entries(prev)) {
       if (v === undefined) delete (globalThis as Record<string, unknown>)[k]

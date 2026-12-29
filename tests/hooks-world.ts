@@ -38,7 +38,7 @@ class World {
   submitAnswer:
     'enter' | 'hold' | { drop: string; beforeDrop?: () => Promise<void> } | { rewrite: string; hold?: boolean } =
     'enter'
-  typedDrop: string | null = null
+  typedDrop: string | null | Promise<string | null> = null
   held: { text: string; origin: PromptOrigin; release: () => void }[] = []
   inFlight: Promise<unknown>[] = []
   promptRows = 0
@@ -490,7 +490,8 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   on('prompt.submit', async (_$, e) => {
     const blocks = [e.text, ...(e.context ?? [])].map(text => ({ type: 'text', text }))
     if (e.origin.kind !== 'plugin') {
-      if (w.typedDrop !== null) return { drop: w.typedDrop }
+      const drop = await w.typedDrop
+      if (drop !== null) return { drop }
       w.requestMessages.push({ role: 'user', content: blocks })
       return { text: e.text, context: e.context }
     }

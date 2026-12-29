@@ -19,6 +19,48 @@ const ENTRY_POINTS = {
   },
   'codex/src/server-handler.ts': { names: '*', why: 'codex/src/server-main.ts loads the built handler by URL.' },
   'codex/src/tab.tsx': { names: '*', why: 'codex/build.mjs bundles it as the tab page script.' },
+  'tools/inbox-ui-studio/preview/claude-code.js': {
+    names: ['atom', 'h', 'Fragment'],
+    why: 'tools/inbox-ui-studio/build.mjs resolves claude-code to this module for the mod and its JSX.',
+  },
+  'tools/inbox-ui-studio/preview/gpui-dom.js': {
+    names: [
+      'View',
+      'div',
+      'h_flex',
+      'v_flex',
+      'Textarea',
+      'TextareaState',
+      'Scrollbar',
+      'ScrollHandle',
+      'PathBuilder',
+      'Background',
+    ],
+    why: 'tools/inbox-ui-studio/build.mjs resolves gpui-kit and gpui-base to this module for the Herdr preview.',
+  },
+  'tools/inbox-ui-studio/preview/herdr-app.js': {
+    names: [
+      'appHome',
+      'home',
+      'props',
+      'panes',
+      'shared',
+      'setShared',
+      'focused',
+      'spaces',
+      'terminals',
+      'theme',
+      'settings',
+      'readTextFile',
+      'writeTextFile',
+      'watchFolder',
+      'exec',
+      'hc',
+      'run',
+      'window',
+    ],
+    why: 'tools/inbox-ui-studio/build.mjs resolves herdr to this module for the Herdr preview.',
+  },
   'evals/omp-probe.ts': { names: ['default'], why: 'The agent suite loads it into omp with -e.' },
   'fuzz/mod-look.ts': { names: ['fuzzMod'], why: 'fuzz/look-mod.ts writes the test file that imports it.' },
   'herdr/src/main.ts': { names: ['default'], why: 'The Herdr app loads the built mod and renders its default export.' },
@@ -34,7 +76,10 @@ const ENTRY_POINTS = {
   },
   'omp/src/host.ts': { names: ['default'], why: 'omp loads the built bundle and calls its default export.' },
   'exact/app.ts': { names: ['answer', 'grants'], why: 'Exact loads the client data module.' },
-  'exact/modules/web/index.js': { names: ['app', 'appEnded'], why: 'Exact Web loads the page module.' },
+  'exact/modules/web/index.js': {
+    names: ['app', 'appEnded', 'connect', 'later'],
+    why: 'Exact Web loads the page module.',
+  },
   'exact/tools/client-rules.ts': {
     names: [
       'formatLocal',
@@ -61,8 +106,11 @@ const ENTRY_POINTS = {
   },
   'exact/app.contract.d.ts': { names: '*', why: 'Exact generates client data-source declarations.' },
   'types/index.d.ts': { names: '*', why: 'scripts/build-types.mjs builds it from types/parts for the mod.' },
-  'videos/remotion.config.ts': { names: '*', why: 'Remotion loads it by name.' },
-  'videos/src/videos.ts': { names: ['TIMELINES'], why: 'videos/record/drive.py imports it from the built bundle.' },
+  'tools/videos/remotion.config.ts': { names: '*', why: 'Remotion loads it by name.' },
+  'tools/videos/src/videos.ts': {
+    names: ['TIMELINES'],
+    why: 'tools/videos/record/drive.py imports it from the built bundle.',
+  },
 }
 
 /** The source files Git tracks or would track, so untracked files .gitignore covers, such as recorded takes, are left out. */

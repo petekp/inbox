@@ -18,15 +18,16 @@ afterEach(async () => {
   for (const dir of folders.splice(0)) await rm(dir, { recursive: true, force: true })
 })
 
-test('an answer still waiting for Cancel goes beside the message typed after it, and reads as arrived', async () => {
+async function answered() {
   const dir = await mkdtemp(join(tmpdir(), 'agy-typed-'))
   folders.push(dir)
+  let clock = NOW
   const hook = (payload: Record<string, unknown>) =>
     handleHook(
       JSON.stringify({ conversationId: ID, rootConversationId: ID, lastUserInput: '', cwd: null, ...payload }),
       {
         dir,
-        now: () => NOW,
+        now: () => clock,
         run: async () => ({ code: 1, stdout: '', stderr: '' }),
         activation: async () => ({
           isHost: true,
@@ -55,16 +56,37 @@ test('an answer still waiting for Cancel goes beside the message typed after it,
 
     return { ...s, ledger: pressed.ledger, lastActions: { ...s.lastActions, ...pressed.lasts } }
   })
-  expect((await store.read()).lastActions[id]?.delivery?.state).toBe('held')
+  const delivery = async () => (await store.read()).lastActions[id]?.delivery?.state
+  expect(await delivery()).toBe('held')
+  const typed = async () => {
+    clock += 100
+    const out = await hook({
+      hookEventName: 'PreInvocation',
+      invocationNum: 0,
+      initialNumSteps: 1,
+      lastUserInput: 'stop, do not deploy',
+    })
 
-  const out = await hook({
-    hookEventName: 'PreInvocation',
-    invocationNum: 0,
-    initialNumSteps: 1,
-    lastUserInput: 'stop, do not deploy',
-  })
+    return JSON.stringify(out)
+  }
 
-  expect(JSON.stringify(out)).toContain('Deploy to production?')
-  expect(JSON.stringify(out)).toContain('The typed message is newer.')
-  expect((await store.read()).lastActions[id]?.delivery?.state).toBe('arrived')
+  return { store, delivery, typed }
+}
+
+test('an answer still waiting for Cancel goes beside the message typed after it, and reads as arrived', async () => {
+  const { delivery, typed } = await answered()
+
+  const out = await typed()
+
+  expect(out).toContain('Deploy to production?')
+  expect(out).toContain('The prompt is newer.')
+  expect(await delivery()).toBe('arrived')
+})
+
+test('an answer pressed before the last turn ended stays out of the message agy reads next', async () => {
+  const { store, delivery, typed } = await answered()
+  await store.update(s => ({ ...s, presence: { ...s.presence, lastReplyAt: NOW + 1 } }))
+
+  expect(await typed()).not.toContain('The prompt is newer.')
+  expect(await delivery()).toBe('held')
 })

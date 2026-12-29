@@ -1,12 +1,13 @@
 import type { ApiContentBlock, Hook } from 'claude-code'
 
-import type { Session } from '../../types'
+import type { Session, TypedTime } from '../../types'
 import { modDelegateRead } from './mod-delegate'
 import { delegateRef, noticeApplied, taskNotice } from '../../core/domain/children'
 import { SIGNED_IN_OUTPUT, commandRowLine, readCommandRow, slashCommandOutput } from './claude'
 import { withExplanationAwaited, withExplanationReply } from './explanation-reply'
 import { statusCarryText } from '../../core/domain/inbox-text'
 import { closeItem } from '../../core/domain/ledger-close'
+import { typedAt } from '../../core/domain/presence'
 import { arrived, messageText, noteStored } from './mod-delivery'
 import { refusalReason } from './mod-host'
 import { isPaneShown } from './mod-drawn'
@@ -23,7 +24,14 @@ import { setStop } from './mod-turns'
 import { updateLedger } from './mod-updates'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
 import { tasksRunBy } from '../../core/domain/reply-parse'
-import { compacted, messageTyped, recordPrompt, type SentBy } from '../../core/runtime/session-turns'
+import {
+  compacted,
+  messageTyped,
+  recordPrompt,
+  withTypedTime,
+  withoutTypedTime,
+  type SentBy,
+} from '../../core/runtime/session-turns'
 import { childEnded } from '../../core/domain/status-children'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { givePressedBefore, pressedBeforeRead, pressedBeforeRefused } from '../../core/runtime/pressed-before-typed'
@@ -128,12 +136,18 @@ const isBlock = (value: unknown): value is ApiContentBlock =>
   typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string'
 
 /**
- * What Claude reads beside a prompt, and the delivery id and conversation of the presses among it, which were still
- * waiting for Cancel when the person sent it.
+ * What Claude reads beside a prompt. `typed` is null for a prompt that no presses go by. `timeBefore` is the saved time
+ * that the prompt's replaced. `deliveryId` is of the presses among the notes, which were still waiting for Cancel when
+ * the person sent the prompt.
  */
-type BesidePrompt = { notes: string[]; pressed: { deliveryId: string; owner: Owner } | null }
+type BesidePrompt = { notes: string[]; typed: TypedPrompt | null }
 
-const NOTHING_BESIDE: BesidePrompt = { notes: [], pressed: null }
+type TypedPrompt = { owner: Owner; time: TypedTime; timeBefore: TypedTime | null; deliveryId: string | null }
+
+/** Claude Code caps the context a shell hook adds at 10,000 characters. Whether it caps a mod's is unknown. */
+const PRESSED_NOTE_BYTES = 8_000
+
+const NOTHING_BESIDE: BesidePrompt = { notes: [], typed: null }
 
 /**
  * A prompt was submitted. Returns what Claude reads beside it, which is nothing for a prompt that is not the person's.
@@ -182,7 +196,18 @@ async function promptNotes(m: Mod, e: PromptSubmitEvent): Promise<BesidePrompt> 
   }
 
   const owner = currentOwner()
-  const pressed = isTyped ? await givePressedBefore(CLAUDE_CODE, m.hostOf(owner), e.text, { isRead: false }) : null
+  const host = m.hostOf(owner)
+  const time = isTyped && !e.command ? typedAt(e.text, await m.clock.now(), conversation.loadedAt) : null
+  let timeBefore: TypedTime | null = null
+  // Another mod's prompt hook can hold the prompt back for longer than a press waits for Cancel.
+  if (time)
+    await host.update(s => {
+      timeBefore = s.presence.typedTime ?? null
+
+      return withTypedTime(s, time)
+    })
+  // The person can take back a message typed while a turn runs, and a press beside it would be lost with it.
+  const pressed = e.turnId ? null : await givePressedBefore(CLAUDE_CODE, host, e.text, time, PRESSED_NOTE_BYTES)
   const notes = await notePrompt(m, e.text, { isTyped, personSource: e.command ? 'command' : 'prompt' })
   if (pressed) notes.unshift(pressed.note)
   if (sessionState.carriedFor !== conversation.id) {
@@ -191,29 +216,20 @@ async function promptNotes(m: Mod, e: PromptSubmitEvent): Promise<BesidePrompt> 
     if (carry) notes.unshift(carry)
   }
 
-  return { notes, pressed: pressed && { deliveryId: pressed.deliveryId, owner } }
+  return { notes, typed: time && { owner, time, timeBefore, deliveryId: pressed?.deliveryId ?? null } }
 }
 
-/**
- * The typed prompt with presses beside it entered, or was refused, as `r` says. One typed while a turn ran waits in
- * Claude Code's queue, where the person can still take it back, so its presses count as read once its row is stored.
- */
-export async function promptEntered(m: Mod, e: PromptSubmitEvent, { pressed }: BesidePrompt, r: PromptSubmitResult) {
-  if (!pressed) return
-  const { deliveryId, owner } = pressed
-  if (r.drop !== undefined) await pressedBeforeRefused(m.hostOf(owner), deliveryId, refusalReason(r.drop))
-  else if (e.turnId) sessionState.pressedBeside.set(r.text, pressed)
-  else await pressedBeforeRead(m.hostOf(owner), deliveryId)
-}
-
-/** A prompt the person typed is stored, with the presses given beside it. */
-export async function typedPromptStored(m: Mod, e: SessionAppendEvent) {
-  if (!mod.isOn || e.agentId || e.origin?.kind === 'plugin') return
-  const text = messageText(e.message)
-  const pressed = sessionState.pressedBeside.get(text)
-  if (!pressed) return
-  sessionState.pressedBeside.delete(text)
-  await pressedBeforeRead(m.hostOf(pressed.owner), pressed.deliveryId)
+/** The typed prompt entered, or was refused, as `r` says. No press goes by a refused one. */
+export async function promptEntered(m: Mod, { typed }: BesidePrompt, r: PromptSubmitResult) {
+  if (!typed) return
+  const { owner, time, timeBefore, deliveryId } = typed
+  const host = m.hostOf(owner)
+  if (r.drop === undefined) {
+    if (deliveryId) await pressedBeforeRead(host, deliveryId)
+    return
+  }
+  await host.update(s => withoutTypedTime(s, time, timeBefore))
+  if (deliveryId) await pressedBeforeRefused(host, deliveryId, refusalReason(r.drop))
 }
 
 /** A message the mod sent is stored: its press is matched, and what Claude reads beside it is added. */

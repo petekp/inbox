@@ -8,7 +8,7 @@ import { inboxView, perTurnStatus } from '../core/view/view'
 import { NO_SESSION_PRS } from '../core/domain/help-steps'
 import { rowKeyPlan } from '../core/view/action-plan'
 import { w, world } from './hooks-world'
-import { click, PANE, selectRow, replyKey } from './hooks-helpers'
+import { click, openTitle, PANE, selectRow, replyKey } from './hooks-helpers'
 
 test('in the terminal and desktop looks, an open row’s follow-ups are never split between rows: the terminal gives them a row of their own when they do not fit after its buttons, and desktop draws Reply as a Button and its links box asks for the width of the rest', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -148,17 +148,20 @@ test('in a theme without tone colors, a replied question’s ✓ and its label t
   await clock.advance(SETTLED_MS)
   type Drawn = { type: string; props: Record<string, unknown>; children?: unknown[] }
   const resultIn = (el: Drawn | undefined): Drawn | undefined =>
-    el?.type === 'Text' && el.children?.join('') === '✓ ↳ Deno'
+    el?.type === 'Text' && /^✓\s↳\sDeno$/.test(el.children?.join('') ?? '')
       ? el
       : (el?.children ?? [])
           .filter((c): c is Drawn => typeof c === 'object')
           .reduce<Drawn | undefined>((found, c) => found ?? resultIn(c), undefined)
   const doneMark = async () => resultIn(await pane.find({ key: 'row-i1' }))?.props.color
-  expect((await pane.find({ key: 'row-i1' }))?.text).toMatch(/✓ ↳ Deno/)
+  expect((await pane.find({ key: 'row-i1' }))?.text).toMatch(/✓\s↳\sDeno/)
   expect(await doneMark()).toBe('suggestion')
-
-  await selectRow(pane, 'i2')
-  expect((await pane.find({ key: 'row-i1' }))?.text).toMatch(/✓ ↳ Deno/)
+  expect(await pane.find({ key: 'title-i1' })).toBeDefined()
+  await clock.advance(PRESS_GUARD_MS)
+  await pane.press({ key: 'title-i1' })
+  await clock.settle()
+  expect(await pane.find({ key: 'collapse-i1' })).toBeDefined()
+  expect((await pane.find({ key: 'row-i1' }))?.text).toMatch(/✓\s↳\sDeno/)
   expect(await doneMark()).toBe('suggestion')
 })
 
@@ -314,15 +317,21 @@ test('in the terminal and desktop looks, a question’s context draws whole, mut
     const texts = async () => (await pane.findAll({ type: 'Text' })).map(t => t.text ?? '')
 
     await select('i1')
-    const shown = await texts()
-    const title = shown.findIndex(t => t.includes('Which cache should the price API use?'))
-    const why = shown.indexOf('Recommended: the API runs as one process')
-    expect([title < shown.indexOf(context), shown.indexOf(context) < why], look).toEqual([true, true])
+    const shown = await pane.findAll({})
+    const title = shown.findIndex(n => n.key === 'collapse-i1')
+    const detail = shown.findIndex(n => n.type === 'Text' && n.text === context)
+    const why = shown.findIndex(n => n.type === 'Text' && n.text === 'Recommended: the API runs as one process')
+    expect(title, look).toBeGreaterThanOrEqual(0)
+    expect(detail, look).toBeGreaterThan(title)
+    expect(why, look).toBeGreaterThan(detail)
+    const name = look === 'desktop' ? (await openTitle(pane))?.title : shown[title]?.text
+    expect(name, look).toContain('Which cache should the price API use?')
     const contextColor = (await pane.find({ type: 'Text', text: context }))?.props.color
     const whyColor = (await pane.find({ type: 'Text', text: 'Recommended: the API runs as one process' }))?.props.color
     expect(contextColor, look).toBe(whyColor)
 
     await select('i2')
+    expect(await pane.find({ key: 'collapse-i2' }), look).toBeDefined()
     expect(await texts(), look).not.toContain(context)
   }
 })
