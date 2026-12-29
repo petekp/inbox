@@ -83,6 +83,31 @@ test('an answer still waiting for Cancel goes beside the message typed after it,
   expect(await delivery()).toBe('arrived')
 })
 
+test('an answer sent and not yet read is named beside the message typed after it, unless a turn ended between the two', async () => {
+  const { store, delivery, typed } = await answered()
+  await store.update(s => {
+    const rows = Object.entries(s.lastActions).map(([id, last]) => {
+      const delivery = { state: 'queued' as const, message: 'Re "Deploy to production?": Yes', id: 'd1', sentAt: NOW }
+
+      return [id, { ...last, delivery }] as const
+    })
+    const closed = s.ledger.closed.map(c => ({ ...c, answerMessage: { id: 'd1' } }))
+    const sent = { text: 'Re "Deploy to production?": Yes', press: null, at: NOW, row: null, queuedId: null }
+
+    return {
+      ...s,
+      ledger: { ...s.ledger, closed },
+      lastActions: Object.fromEntries(rows),
+      sent: [{ ...sent, pressedAt: NOW, deliveryId: 'd1' }],
+    }
+  })
+
+  expect(await typed()).toContain('you may still get')
+  expect(await delivery()).toBe('queued')
+  await store.update(s => ({ ...s, presence: { ...s.presence, isTurnRunning: false, lastReplyAt: NOW + 1 } }))
+  expect(await typed()).not.toContain('you may still get')
+})
+
 test('an answer pressed before the last turn ended stays out of the message agy reads next', async () => {
   const { store, delivery, typed } = await answered()
   await store.update(s => ({ ...s, presence: { ...s.presence, lastReplyAt: NOW + 1 } }))

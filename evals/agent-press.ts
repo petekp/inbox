@@ -1,4 +1,4 @@
-import { pressedEarlierLine } from '../core/domain/inbox-text'
+import { pressedEarlierLine, stillQueuedNote } from '../core/domain/inbox-text'
 import { messages } from '../core/domain/press-messages'
 import { prompts } from '../core/domain/prs'
 import type { PrThread, PrView } from '../types'
@@ -12,6 +12,7 @@ type FindingPressHow = Exclude<Parameters<typeof messages.finding>[1], 'typed'>
  * A press on one of the case's findings, a PR Merge, Draft or Ask again press generated from `core/domain/prs.ts`,
  * a reply to a choice the agent made alone, or an answer the agent reads after a message the person typed later.
  * `context` goes first and says what the agent was doing. `typed` is left out when the person took that message back.
+ * A `still-queued` press reads the note about `earlier` beside the typed message, then the queued message.
  */
 type CasePress =
   | { finding: string; how: FindingPressHow }
@@ -21,6 +22,7 @@ type CasePress =
   | { kind: 'ask-review'; pr: Omit<PrView, 'fetchedAt'> }
   | { kind: 'choice'; context: string; what: string; words: string }
   | { kind: 'pressed-earlier'; context: string; typed?: string; message: string }
+  | { kind: 'still-queued'; context: string; earlier: string; typed: string; message: string }
 
 /** A case as its file gives it: a `prompt`, or a `press` whose message becomes the prompt. */
 export type CaseFile = Omit<Case, 'prompt'> & { prompt?: string; press?: CasePress }
@@ -78,6 +80,8 @@ function pressPrompt(c: CaseFile, press: Extract<CasePress, { kind: string }>): 
       return [press.context, press.typed, `${press.message}\n${pressedEarlierLine(1)}`]
         .filter(part => part !== undefined)
         .join('\n\n')
+    case 'still-queued':
+      return [press.context, stillQueuedNote([press.earlier]), press.typed, press.message].join('\n\n')
   }
 }
 

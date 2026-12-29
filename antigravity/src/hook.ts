@@ -11,7 +11,7 @@ import { DELEGATE_UNREAD, type DelegateRead } from '../../core/remote/hc-termina
 import type { HerdrOpened } from '../../core/remote/herdr-open'
 import { isTabOpen } from '../../core/runtime/mcp-tab'
 import { typedSinceTurn } from '../../core/domain/presence'
-import { givePressedBefore, pressedBeforeRead } from '../../core/runtime/pressed-before-typed'
+import { givePressedBefore, pressedBeforeRead, queuedBefore } from '../../core/runtime/pressed-before-typed'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { viewedTab } from '../../core/runtime/remote-viewers'
 import { turnSeen } from '../../core/runtime/session-presence'
@@ -203,6 +203,8 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
         await pressedBeforeRead(held, pressedFirst.deliveryId)
         applied.notes.push(pressedFirst.note)
       }
+      const queued = queuedBefore(await store.read(), typed.text, message)
+      if (queued) applied.notes.push(queued)
     }
     let next = tracker
     await agyStore

@@ -124,7 +124,7 @@ export function turnHandlers(
     let arrival: string | null | undefined
     const delegate = await context.delegate(id).catch(() => DELEGATE_UNREAD)
     const isTyped = typed.isWaiting(id)
-    const pressedFirst = await typed.pressedBefore(hostFor(ctx), id, text)
+    const beside = await typed.notesBeside(hostFor(ctx), id, text)
     const written = await change(id, s => {
       const before =
         finishedReply === null ? s : begun(endedTurn(id, s, finishedReply, at, { hostTasks, how: 'finished' }), at)
@@ -135,7 +135,7 @@ export function turnHandlers(
 
       return r.state
     })
-    if (pressedFirst) notes = [pressedFirst, ...notes]
+    notes = [...beside, ...notes]
     await markArrived(
       ompCommandStore(dir, id, deps.now, () => reportCounts(id)),
       arrival,
@@ -226,7 +226,7 @@ export function turnHandlers(
     context.openDialogs.delete(id)
     prepared.delete(id)
     cwds.delete(id)
-    typed.settled(id)
+    typed.forget(id)
     if (noted?.id === id) noted = null
     if (agentTexts?.id === id) agentTexts = null
     if (running === id) running = null
@@ -434,7 +434,7 @@ export function turnHandlers(
     if (prompted === id) prompted = null
     if (noted?.id === id) noted = null
     if (agentTexts?.id === id) agentTexts = null
-    typed.settled(id)
+    typed.forget(id)
     context.openDialogs.delete(id)
     await releasePanel(id, 'clear')
     await change(id, s => ({ ...cleared(s), sent: [], heldRows: [], shownSince: null, ui: null })).catch(
