@@ -22,11 +22,19 @@ const hasArrived = (s: PointSend) => s.delivery.state === 'arrived'
 
 const answers = (s: PointSend, name: string) => answerKey(s.points, name) !== undefined
 
+/** Whether `last` is a reply that takes the place of the earlier sends, and nothing says it did not go through. */
+export function hasReplacedSends(last: LastAction | undefined): boolean {
+  const state = last?.delivery?.state
+
+  return last?.replacesSends === true && state !== 'failed' && state !== 'unconfirmed'
+}
+
 /**
  * The sends a later press on the row keeps from `last`: each that has not arrived, unless later ones that did answered
  * all its points, and each that arrived while one it answered over is kept.
  */
 export function sendsToKeep(last: LastAction | undefined): PointSend[] {
+  if (hasReplacedSends(last) && last?.delivery?.state !== 'held') return []
   const sends = sendsOf(last).filter(s => s.delivery.state !== 'held')
   const isAnsweredOver = (s: PointSend, i: number) =>
     Object.keys(s.points).every(name => sends.slice(i + 1).some(later => hasArrived(later) && answers(later, name)))
@@ -78,11 +86,17 @@ export function withArrivedAnswers(item: Item, last: LastAction | undefined): It
   return item.points && open.size > 0 ? { ...item, points: withoutSends(item.points, open) } : item
 }
 
-/** Whether a point of a question in `s` has no answer that counts as sent. */
+/** Whether a point of a question in `s` has no answer that counts as sent, or the latest answer sent to one is lost. */
 export const isAskingIn =
   (s: Pick<Session, 'lastActions' | 'sent'>) =>
-  (item: Item): boolean =>
-    hasUnansweredPoint(itemWithSent(item, s.lastActions[item.id], sendingIds(s.sent)))
+  (item: Item): boolean => {
+    const last = s.lastActions[item.id]
+    const sending = sendingIds(s.sent)
+    const latest = Object.entries(latestAnswers(last, sending))
+    const isLatestLost = (name: string) => latest.some(([n, { went }]) => went === 'lost' && sameText(n, name))
+
+    return hasUnansweredPoint(itemWithSent(item, last, sending)) || (item.points ?? []).some(p => isLatestLost(p.name))
+  }
 
 /** When each send that has not arrived went. */
 export const openSends = (last: LastAction | undefined): ReadonlySet<number> =>
