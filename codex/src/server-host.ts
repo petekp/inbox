@@ -37,7 +37,7 @@ import type { HooksTrust } from '../../core/view/hooks-trust'
 import { sessionStore } from './state'
 import type { PressReply, ServerDeps } from './server'
 import { pageName } from './server-tools'
-import { SETTLE_WINDOW_MS } from './settle'
+import { POLL_MS, SETTLE_WINDOW_MS } from './settle'
 import { readState, updateState } from './state'
 import { fileViewerStore } from '../../node-host/viewer-files'
 import { lockedCommandStore } from '../../node-host/session-state'
@@ -103,8 +103,13 @@ export function makeSessionHost(
       },
       waitsFor,
       isStopped: s => s.stopped === true,
-      deliver: async (s, message, deliveryId) =>
-        (await keepIfWaiting({ ...store, commands }, message, deliveryId)) ?? sendMessage(s, message, preparedCli),
+      deliver: async (s, message, deliveryId) => {
+        const kept = await keepIfWaiting({ ...store, commands }, message, deliveryId)
+        if (!kept) return sendMessage(s, message, preparedCli)
+        watchKept(id)
+
+        return kept
+      },
       perform: async (s, e) =>
         e.kind === 'scroll'
           ? NO_CONVERSATION_SCROLL
@@ -212,6 +217,27 @@ export function makeSessionHost(
     const host = hostFor(id)
     await wakeSessionAfterSettle(host, session)
     await queueKept({ ...host, now, queue: sendMessage })
+  }
+
+  const watched = new Set<string>()
+
+  /**
+   * Looks at the chat every `POLL_MS` while a message waits in Inbox. Codex runs no hook when the person stops a turn,
+   * and a chat in a terminal has no tab that asks for views.
+   */
+  function watchKept(id: string) {
+    if (watched.has(id)) return
+    watched.add(id)
+    const look = async () => {
+      await wakeAfterSettle(id).catch(() => undefined)
+      watched.delete(id)
+      const hasKept = await readState(dir, id).then(
+        s => (s.kept?.length ?? 0) > 0,
+        () => false,
+      )
+      if (hasKept) watchKept(id)
+    }
+    setTimeout(() => void look(), POLL_MS).unref()
   }
 
   function fetchPrsNow(id: string) {
