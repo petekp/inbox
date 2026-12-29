@@ -1,21 +1,25 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import { openPointEffects, openPointLabel } from '../core/domain/point-opens'
+import type { RowPress } from '../core/domain/presses'
 import { pointsButton } from '../core/view/points-page'
 import { allRows } from '../core/view/rows'
 import { settledTyped, typedPressOf, typedWords, withTypedWords } from '../core/view/typed-words'
 import { restoredUi } from '../core/view/ui-controller'
 import { freshUi } from '../core/view/ui-controller-types'
-import type { Session } from '../types'
+import type { Point, Session } from '../types'
 import {
   after,
   applied,
+  asked,
   changed,
   comment,
   deliveredAs,
   marks,
   messageOf,
   opened,
+  point,
   REFUSED,
   S,
   sending,
@@ -23,7 +27,7 @@ import {
   shown,
   twoAnswered,
 } from './points-page-helpers'
-import { LOOK, question, read, send, T0, viewOf, withItems } from './ui-controller-helpers'
+import { LOOK, question, read, send, sessionWith, T0, viewOf, withItems } from './ui-controller-helpers'
 
 test('a point takes an OK or a comment, each taking the other’s place, and a second OK brings the comment back', () => {
   const ui = twoAnswered()
@@ -188,6 +192,46 @@ test('the page closes with its question, and a question asked again without poin
     undefined,
   ])
   expect(after(ui, S, [{ type: 'show-tab', tab: 'findings' }]).pointsPage).toBe(null)
+})
+
+test('a point opens its picture or link from a button, which shows what the press did, and says why a picture is missing', () => {
+  const [one, two, three, four] = [1, 2, 3, 4].map(point) as [Point, Point, Point, Point]
+  const s = sessionWith({
+    items: [
+      asked([
+        { ...one, preview: '/state/inbox/pictures/a-1.png' },
+        { ...two, preview: 'https://example.com/two.png' },
+        { ...three, noPicture: 'the file is missing' },
+        four,
+      ]),
+    ],
+  })
+  const press: RowPress = { action: 'open-point', id: 'i1', name: 'Rule 1' }
+  const open = { press, isOut: false, note: null }
+  expect(shown(opened(s), s).points).toMatchObject([
+    { picture: '/state/inbox/pictures/a-1.png', open: { ...open, label: 'Open picture' }, noPicture: null },
+    { picture: null, open: { label: 'Open link' } },
+    { picture: null, open: null, noPicture: 'No picture: the file is missing' },
+    { picture: null, open: null, noPicture: null },
+  ])
+  const pressed = applied(s, press, T0 + 15)
+  const [first, second] = shown(opened(s), pressed).points
+  expect(first?.open).toMatchObject({ isOut: true, note: 'Opening Rule 1…' })
+  expect(second?.open).toMatchObject({ isOut: false, note: null })
+})
+
+test('a look on another computer copies the path of a point’s picture, and opens its web link', () => {
+  const there = { name: 'studio', projectFolder: null, recordsLookCopies: true }
+  const item = {
+    points: [
+      { ...point(1), preview: '/state/a.png' },
+      { ...point(2), preview: 'https://example.com' },
+    ],
+  }
+  expect(openPointLabel('/state/a.png', there)).toBe('Copy path to picture')
+  expect(openPointEffects(item, 'Rule 1', there)).toMatchObject([{ kind: 'copy', text: '/state/a.png' }])
+  expect(openPointEffects(item, 'Rule 2', there)).toMatchObject([{ kind: 'open', target: 'https://example.com' }])
+  expect(openPointEffects(item, 'Rule 1')).toMatchObject([{ kind: 'open', target: '/state/a.png', name: 'Rule 1' }])
 })
 
 test('a comment that nothing says arrived becomes a reply too, and one on its way does not', () => {

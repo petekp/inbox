@@ -16,9 +16,9 @@ A point is one numbered part of a question that the person can agree to or comme
 - `points` takes the place of `options`, `option_notes` and `rec`. A record with both is refused, since the page would ask for two kinds of answer. The answers that ask the agent for a `rec`, for notes or for something to look at leave out a question with points that has pictures.
 - The text is drawn plain, as every row's text is, so no app needs a Markdown reader.
 
-A host copies each picture as it records the question. An agent often deletes or overwrites its own file, and an OK must stay tied to the picture the person saw. The copies go in a folder of their own, `pictures`, in Inbox's state folder. A copy stays while an open question names it, and for 14 days after the question closes, so Undo finds it. The previews folder cannot hold them, since its cleanup removes any file that is not a previews page. A copy is named by its content, so a file the agent overwrote counts as a changed picture, and the same picture is stored once.
+A host copies each picture as it records the question. An agent often deletes or overwrites its own file, and an OK must stay tied to the picture the person saw. The copies go in a folder of their own, `pictures`, in Inbox's state folder. A copy stays while an open question names it, and for 14 days after the question closes, so Undo finds it. The previews folder cannot hold them, since its cleanup removes any file that is not a previews page. A copy is named by its content, so a file the agent overwrote counts as a changed picture, and sessions share a copy of the same picture. Each session with an open question that names a copy holds it, with an empty file beside it. A fork that closes the question lets go of its own hold only. A closed question holds its pictures for one more hour, since Undo, a refused message or a new fork can still show them. Two processes can save one session at once, so a hold less than a minute old stays, and a copy goes only after a second look finds no hold.
 
-The folder holds at most 250 MB. One question can bring 60 MB, so 14 days of them could fill a disk. Past the limit, the oldest copies of closed questions go first. A copy that an open question names is never removed to make room. If there is still no room, the new picture is left out, as one over 5 MB is.
+The folder holds at most 250 MB. One question can bring 60 MB, so 14 days of them could fill a disk. Past the limit, the oldest copies of closed questions go first, once that hour has passed. A copy that an open question names is never removed to make room, with two exceptions. Its session has not run for 14 days, since questions nobody comes back to could fill the folder for good. Or the question was reopened or forked, and that session has not run for over an hour. If there is still no room, the new picture is left out, as one over 5 MB is.
 
 A picture may be PNG, JPEG, WebP, GIF or SVG, at most 5 MB and 8,000 pixels a side. When a file is missing or breaks a limit, the question is still recorded, and the answer to the agent names the picture that was left out. The page shows "No picture: the file is missing" in its place, since Herdr draws an empty space for such a file.
 
@@ -137,7 +137,9 @@ The iPhone app and Safari pass with changes, on an iPhone 17 Pro simulator with 
 | The message | `core/domain/press-messages.ts` |
 | How a record replaces the points, and what its answer asks for | `core/domain/record-update.ts`, `core/domain/question-checks.ts`, `core/domain/option-previews.ts` |
 | The points in the agent's text, and what may close the question | `core/domain/inbox-text.ts`, `core/domain/ledger-update.ts:applyUpdate` |
-| Copying and removing pictures | `core/runtime/point-pictures.ts` (new), with a file copy from each host |
+| Which files are pictures, and what the answer says of one left out | `core/domain/point-pictures.ts` |
+| Copying and removing pictures | `core/runtime/point-pictures.ts`, with the file calls of each host |
+| What a point's button opens | `core/domain/point-opens.ts` |
 | The page: order, labels, buttons, first point without an answer | `core/view/points-page.ts` |
 | Opening the page, answering and leaving | `core/view/ui-controller-points.ts` |
 | What counts as a draft, and saving it | `core/view/timing.ts`, `core/view/draft-parts.ts`, `core/view/typed-words.ts` |
@@ -152,8 +154,8 @@ The agent gets the field last. Until then the shared demo session, from pull req
 1. Built. The points, their limits, the message, and how a record replaces them, in `core/domain`. Nothing a person sees changes, since an agent's points are read only once its `record` tool has the field. It touches the same record files as [#2113](https://github.com/petekp/inbox/pull/2113).
 2. Built. The page's plan, the controller, the drafts and the new press. It adds the `FeatureId` `question-points`, with an entry and a "Differences on purpose" row for each client that has no page yet. The row's button shows only where a client has the page.
 
-   Two parts follow in a pull request of their own, before 3: the picture copies, and the press that opens a point's page or link.
-3. Herdr's page. Waits for the picture copies. It adds a question with points to the shared demo session, which until then no look could draw. The person sees this first real page before 4 to 7 start. It also carries points through `typed-saves.ts`, `typed-files.ts` and `core/remote/summary.ts`, which hold text alone today, and the new press through `herdr/src/out.ts`, `controller.ts`, `herdr-provider.ts` and `core/remote/remote-press.ts`. Exact's page does the same in `exact/bridge/receipt-outcome.ts`.
+   Two parts are built in a pull request of their own, before 3: the picture copies, and the press that opens a point's picture, page or link.
+3. Herdr's page. It adds a question with points to the shared demo session, which until then no look could draw. The person sees this first real page before 4 to 7 start. It also carries points through `typed-saves.ts`, `typed-files.ts` and `core/remote/summary.ts`, which hold text alone today, and the new press through `herdr/src/out.ts`, `controller.ts`, `herdr-provider.ts` and `core/remote/remote-press.ts`. Exact's page does the same in `exact/bridge/receipt-outcome.ts`.
 4. The Claude Code terminal and desktop page. Waits for 2.
 5. The Codex tab's page, which Antigravity's app also shows. Waits for 2.
 6. omp's page. Waits for 2.

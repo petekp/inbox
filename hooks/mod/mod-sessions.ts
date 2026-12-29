@@ -8,7 +8,8 @@ import type { AgentTool, SaveFailure } from '../../core/runtime/tools'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import type { AnswerDoc } from '../../core/domain/earlier-answers'
 import type { AskBelow } from '../../core/domain/ask-match'
-import { NO_FOUND_PATHS } from '../../core/domain/record-input'
+import { NO_RECORD_FILES } from '../../core/domain/record-files'
+import type { RecordFiles } from '../../core/domain/record-files'
 import { exclusiveKeys, orderedKeys } from '../../core/runtime/session-host'
 import { withDemoPresence } from '../../core/view/demo'
 
@@ -111,9 +112,9 @@ export function answerToolCall(
   delegate: DelegateSession | null,
   earlier: readonly AnswerDoc[],
   below: readonly AskBelow[] = [],
-  foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
+  files: RecordFiles = NO_RECORD_FILES,
 ) {
-  return recorded(CLAUDE_CODE, s, tool, input, now, sessionToolFields(s), delegate, earlier, below, foundPaths)
+  return recorded(CLAUDE_CODE, s, tool, input, now, sessionToolFields(s), delegate, earlier, below, files)
 }
 
 /** How the mod came to load a conversation: as the mod started, or after /clear, /resume or a fork in the session. */

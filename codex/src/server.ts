@@ -47,8 +47,8 @@ import type { CodexHerdrAsk } from './server-herdr'
 import type { SteerResult, SteerTarget } from './app-steer'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
 import type { PreviewPages } from '../../core/runtime/preview-pages'
-import { NO_FOUND_PATHS } from '../../core/domain/record-input'
-import { nodeFoundPaths } from '../../node-host/found-paths'
+import { NO_RECORD_FILES } from '../../core/domain/record-files'
+import { nodeRecordFiles } from '../../node-host/record-files'
 
 export type ServerDeps = {
   dir: string
@@ -169,15 +169,15 @@ export function makeServer(given: ServerDeps): Server {
         const answer = await toolCallText(name, async () => {
           let result = ''
           let added = null as SessionState | null
-          const [delegate, earlier, below, foundPaths] = await Promise.all([
+          const [delegate, earlier, below, files] = await Promise.all([
             name === 'record' ? (deps.delegate?.(id).catch(() => null) ?? null) : null,
             name === 'record' ? recordMatchesNow(args, now()) : [],
             name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
-            name === 'record' ? nodeFoundPaths(args) : NO_FOUND_PATHS,
+            name === 'record' ? nodeRecordFiles(args, deps.previewPages, id) : NO_RECORD_FILES,
           ])
           const place = deps.previewPages?.placeOf(id) ?? null
           const saved = await sessionStore(dir, id, now, deps.onWrite).update(s => {
-            const r = recorded(CODEX, s, name, args, now(), listedToolFields(), delegate, earlier, below, foundPaths)
+            const r = recorded(CODEX, s, name, args, now(), listedToolFields(), delegate, earlier, below, files)
             result = r.result
             if (addsTabPr(s, r.state)) added = r.state
             return withPreviewPages(heard(r.state), place)

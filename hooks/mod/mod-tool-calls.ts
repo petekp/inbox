@@ -17,7 +17,7 @@ import { claudeTasksAfter } from '../../core/domain/host-tasks'
 import { clearingDialog, openDialog, showAskedRow } from './mod-dialogs'
 import { modAsksBelow, modDelegate } from './mod-delegate'
 import { modRecordMatches } from './mod-history'
-import { foundPathSteps, NO_FOUND_PATHS } from '../../core/domain/record-input'
+import { NO_RECORD_FILES } from '../../core/domain/record-files'
 import type { Mod } from './mod-ports'
 import { linkPrs } from './mod-prs'
 import { isPrsTabShown } from './mod-drawn'
@@ -39,7 +39,7 @@ import {
   toolRecord,
   workflowTasks,
 } from './mod-records'
-import { modPreviewPlace, writeModPreviewPages } from './mod-preview-pages'
+import { modPreviewPlace, modRecordFiles, writeModPreviewPages } from './mod-preview-pages'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
 import { answerToolCall, currentOwner, isCurrent } from './mod-sessions'
 import { mod, sessionState } from './mod-state'
@@ -103,18 +103,18 @@ type ToolCall = { personLine: string | null; saved: ChangeSaved }
 async function answerTool(m: Mod, tool: AgentTool, input: Record<string, unknown>, call: ToolCall): Promise<string> {
   const owner = await loadedOwner(m)
   if (owner === null) return ''
-  const [now, delegate, earlier, below, foundPaths, place] = await Promise.all([
+  const [now, delegate, earlier, below, files, place] = await Promise.all([
     m.clock.now(),
     tool === 'record' ? modDelegate(m.herdr, m, owner.id) : null,
     tool === 'record' ? modRecordMatches(m.history, input) : [],
     tool === 'record' && mayRecordAsk(input) ? modAsksBelow(m) : [],
-    tool === 'record' ? foundPathSteps(input, m.commands) : NO_FOUND_PATHS,
+    tool === 'record' ? modRecordFiles(m, owner.id, input) : NO_RECORD_FILES,
     modPreviewPlace(m, owner.id).catch(() => null),
   ])
   let answer: Omit<ToolAnswer, 'ledger'> = { result: '', personLine: null }
   let addsPr = false
   const { session: saved, unsaved } = await m.commit(owner, s => {
-    const r = answerToolCall(s, tool, input, now, delegate, earlier, below, foundPaths)
+    const r = answerToolCall(s, tool, input, now, delegate, earlier, below, files)
     answer = r
     call.personLine = r.personLine
     addsPr = addsTabPr(s, r.state)

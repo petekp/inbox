@@ -7,8 +7,8 @@ import type { SettledOutcome, UiEvent, UiState } from '../core/view/ui-controlle
 import type { Item, Point, Session } from '../types'
 import { openOn, question, read, send, sessionWith, T0, viewOf, withItems } from './ui-controller-helpers'
 
-const point = (n: number): Point => ({ name: `Rule ${n}`, text: `Text ${n}` })
-const asked = (points: Point[]): Item => ({ ...question('i1'), options: [], points })
+export const point = (n: number): Point => ({ name: `Rule ${n}`, text: `Text ${n}` })
+export const asked = (points: Point[]): Item => ({ ...question('i1'), options: [], points })
 export const S = sessionWith({ items: [asked([1, 2, 3, 4].map(point)), question('i2')] })
 const OK: SettledOutcome = { error: null, note: null, isUnconfirmed: false }
 export const REFUSED: SettledOutcome = { error: 'The session is busy.', note: null, isUnconfirmed: false }

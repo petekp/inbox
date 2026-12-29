@@ -4,6 +4,7 @@ import { linkCopy, pathCopy } from './other-machine'
 import type { OtherMachine } from './other-machine'
 import { messages } from './press-messages'
 import { previewEffects } from './option-previews'
+import { openPointEffects } from './point-opens'
 import type { Effect } from '../view/press-reducer'
 import { namedPrs, parseRef } from './pr-refs'
 import { prName, prNumberText, prPageOf } from './forge'
@@ -233,10 +234,11 @@ export function stepEffects(item: Item, step: HelpStep): Effect[] {
 /** The opens and copies a Local press on a row runs, which a look shows as pending as soon as it is pressed. */
 export function localEffects(
   row: { item: Item | null; steps: readonly HelpStep[]; otherMachine: OtherMachine | null },
-  press: { action: string; step?: number },
+  press: { action: string; step?: number; name?: string },
 ): Effect[] {
   if (!row.item) return []
   if (press.action === 'previews') return previewEffects(row.item, row.otherMachine)
+  if (press.action === 'open-point') return openPointEffects(row.item, press.name ?? '', row.otherMachine)
   const step = press.action === 'step' && press.step !== undefined ? row.steps[press.step] : undefined
 
   return step ? stepEffects(row.item, step) : []

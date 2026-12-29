@@ -8,15 +8,11 @@ import { settledRepeatOf } from '../domain/ledger-update'
 import type { Host } from '../domain/model-text'
 import { previewsLeftOutText } from '../domain/option-previews'
 import { commandStepProblem, missingText } from '../domain/question-checks'
+import { picturesLeftOutText } from '../domain/point-pictures'
 import { choicesOf } from '../domain/question-points'
-import {
-  fieldList,
-  ignoredText,
-  NO_FOUND_PATHS,
-  readRecordInput,
-  refusalText,
-  stepsLeftOutText,
-} from '../domain/record-input'
+import { NO_RECORD_FILES } from '../domain/record-files'
+import type { RecordFiles } from '../domain/record-files'
+import { fieldList, ignoredText, readRecordInput, refusalText, stepsLeftOutText } from '../domain/record-input'
 import { changesDialogQuestion, updatedFinding, updatedItem } from '../domain/record-update'
 import {
   ASK_SETTLED_IN_REPLY,
@@ -128,7 +124,7 @@ type ByIdCall = {
   raw: Record<string, unknown>
   now: number
   fields: ToolFields
-  foundPaths: ReadonlySet<string>
+  files: RecordFiles
   below: readonly AskBelow[]
   unsent: ReadonlySet<string>
 }
@@ -140,12 +136,12 @@ type ByIdCall = {
 function itemRecord(
   ledger: Ledger,
   item: Item,
-  { raw, now, fields, foundPaths, below, unsent }: ByIdCall,
+  { raw, now, fields, files, below, unsent }: ByIdCall,
 ): { refusal: string } | { value: Item; changed: string[]; leftOut: string; notes: string } {
-  const read = readRecordInput(raw, item, foundPaths, fields)
+  const read = readRecordInput(raw, item, files.paths, fields)
   const ignored = ignoredText(read.ignored)
   if (read.problems.length > 0) return { refusal: refusalText(read.problems) + ignored }
-  const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now)
+  const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now, files.pictures)
   const isStepsCheckDue = u.changed.some(field => ['ask', 'kind', 'steps', 'plain steps'].includes(field))
   const noCommand = isStepsCheckDue ? commandStepProblem(u.value, fields.record) : ''
   const refusal =
@@ -154,6 +150,7 @@ function itemRecord(
   const leftOut =
     stepsLeftOutText(u.value.kind, read.steps) +
     (u.value.kind === 'question' ? previewsLeftOutText(read.input, choicesOf(u.value)) : '') +
+    picturesLeftOutText(read.input, u.value.points) +
     ignored
   const whyDropped = u.isWhyDropped ? ' Its old why was dropped, since it was for the old rec.' : ''
   const kindDropped =
@@ -219,7 +216,7 @@ function reopenDismissedItem(ledger: Ledger, dismissed: Closed, call: ByIdCall):
  * finding: a new row takes the dismissed one's place, since a row keeps its sort.
  */
 function recordInPlaceOf(ledger: Ledger, dismissed: Closed | ClosedFinding, call: ByIdCall): ToolAnswer {
-  const { host, raw, now, fields, foundPaths, below, unsent } = call
+  const { host, raw, now, fields, files, below, unsent } = call
   const { id: _id, ...input } = raw
   const repeated = input.kind === 'finding' ? undefined : repeatedBelow(below, trimmed(input.ask))
   if (repeated) return unchanged(ledger, repeatedBelowRefusal(repeated))
@@ -228,7 +225,7 @@ function recordInPlaceOf(ledger: Ledger, dismissed: Closed | ClosedFinding, call
     closed: ledger.closed.filter(c => c !== dismissed),
     closedFindings: ledger.closedFindings.filter(f => f !== dismissed),
   }
-  const answer = recordItem(host, without, input, now, fields, [], undefined, foundPaths, unsent)
+  const answer = recordItem(host, without, input, now, fields, [], undefined, files, unsent)
 
   return answer.ledger === without ? unchanged(ledger, answer.result) : answer
 }
@@ -236,7 +233,7 @@ function recordInPlaceOf(ledger: Ledger, dismissed: Closed | ClosedFinding, call
 /**
  * A record that names an open question, task or finding by its `id`: the fields it gives replace the item's own. One the
  * user dismissed opens again first.
- * `foundPaths` are its steps that `foundPathSteps` found. `below` are the open asks of the sessions under this one, and
+ * `files` are what its host found on this computer. `below` are the open asks of the sessions under this one, and
  * `unsent` the closes whose answer has not reached the agent.
  */
 export function recordById(
@@ -245,11 +242,11 @@ export function recordById(
   raw: Record<string, unknown>,
   now: number,
   fields: ToolFields,
-  foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
+  files: RecordFiles = NO_RECORD_FILES,
   below: readonly AskBelow[] = [],
   unsent: ReadonlySet<string> = NO_UNSENT,
 ): ToolAnswer {
-  const call = { host, raw, now, fields, foundPaths, below, unsent }
+  const call = { host, raw, now, fields, files, below, unsent }
   const id = trimmed(raw.id).replace(/^\[|\]$/g, '')
   const finding = ledger.findings.find(f => f.id === id)
   if (finding) return recordFindingById(ledger, finding, raw)
