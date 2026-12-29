@@ -12,11 +12,13 @@ import type { PreviewPages } from '../core/runtime/preview-pages'
  */
 export async function nodeRecordFiles(
   raw: Record<string, unknown>,
-  pages: Pick<PreviewPages, 'copyPictures'> | undefined,
+  pages: Pick<PreviewPages, 'copyPictures' | 'placeOf'> | undefined,
+  sessionId: string,
 ): Promise<RecordFiles> {
+  const place = pages?.placeOf(sessionId) ?? null
   const [paths, pictures] = await Promise.all([
     foundPathSteps(raw, { exists: path => stat(path).then(() => true), home: async () => homedir() }),
-    pages?.copyPictures(raw) ?? NO_POINT_PICTURES,
+    (place && pages?.copyPictures(place, raw)) ?? NO_POINT_PICTURES,
   ])
 
   return { paths, pictures }

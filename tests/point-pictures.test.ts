@@ -2,7 +2,7 @@ import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { EMPTY } from '../core/domain/ledger'
-import { closeItem } from '../core/domain/ledger-close'
+import { closeItem, reopenItem } from '../core/domain/ledger-close'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { pictureHead } from '../core/domain/point-pictures'
 import type { PointPictures } from '../core/domain/point-pictures'
@@ -15,7 +15,8 @@ import type { PreviewPlace } from '../core/runtime/preview-pages'
 import { recordItem } from '../core/runtime/record-tool'
 import type { Ledger } from '../types'
 
-const DAY = 24 * 60 * 60 * 1000
+const MINUTE = 60 * 1000
+const DAY = 24 * 60 * MINUTE
 const NOW = 100 * DAY
 const FIELDS = { ...TOOL_FIELDS, record: [...TOOL_FIELDS.record, 'points', 'previews'] }
 
@@ -50,6 +51,7 @@ function memoryFiles(clock: { now: number }) {
     read: async path => (saved.has(path) ? String.fromCharCode(...get(path).bytes) : null),
     write: async (path, text) => put(path, Uint8Array.from([...text].map(c => c.charCodeAt(0)))),
     remove: async path => void saved.delete(path),
+    touch: async path => put(path, get(path).bytes, get(path).size),
     size: async path => saved.get(path)?.size ?? null,
     copy: async (from, to) => put(to, get(from).bytes, get(from).size),
     move: async (from, to) => {
@@ -80,11 +82,11 @@ function world() {
     if (!place) throw new Error('no state folder')
     return place
   }
-  const copy = (raw: Record<string, unknown>) =>
-    copyPointPictures(memory.files, placeOf('a').pictures, raw, clock.now, () => undefined)
-  const record = async (previews: string[], ledger: Ledger = { ...EMPTY, turn: 1 }) => {
+  const copy = (raw: Record<string, unknown>, session = 'a', fields = FIELDS.record) =>
+    copyPointPictures(memory.files, placeOf(session), raw, fields, clock.now, () => undefined)
+  const record = async (previews: string[], ledger: Ledger = { ...EMPTY, turn: 1 }, session = 'a') => {
     const raw = { kind: 'question', ask: 'Are the rules right?', points: ['Colors\nBlue', 'Motion\nFast'], previews }
-    const pictures: PointPictures = await copy(raw)
+    const pictures: PointPictures = await copy(raw, session)
     return recordItem(CLAUDE_CODE, ledger, raw, clock.now, FIELDS, [], undefined, { paths: NO_FOUND_PATHS, pictures })
   }
   const sync = (session: string, ledger: Ledger) => syncPointPictures(memory.files, placeOf(session), ledger, clock.now)
@@ -133,25 +135,26 @@ test('a picture that is missing or breaks a limit is left out, and the answer na
   expect(w.copies()).toEqual([])
 })
 
-test('pages and links keep the path the agent gave, and a call with options copies nothing', async () => {
+test('pages and links keep the path the agent gave, and a call with options, or to a tool that takes no points, copies nothing', async () => {
   const w = world()
   w.put('/work/a.png', png(10, 10))
   const r = await w.record(['/work/rules.html', 'https://example.com/a.png'])
   expect(previewsIn(r.ledger)).toEqual(['/work/rules.html', 'https://example.com/a.png'])
   expect((await w.copy({ kind: 'question', options: ['A', 'B'], previews: ['/work/a.png'] })).size).toBe(0)
+  expect((await w.copy({ id: 'i1', previews: ['/work/a.png'] }, 'a', ['id', 'previews'])).size).toBe(0)
   expect(w.copies()).toEqual([])
 })
 
 describe('the pictures folder', () => {
   const large = 4 * 1024 * 1024
+  const answered = { how: 'done', outcome: 'answered' } as const
   const fill = async (w: ReturnType<typeof world>, session: string, marks: number[], isClosed: boolean) => {
     for (const mark of marks) {
       w.put(`/work/${mark}.png`, png(10, 10, mark), large)
-      const { ledger } = await w.record([`/work/${mark}.png`, ''])
-      const id = ledger.items[0]?.id ?? ''
-      const how = { how: 'done', outcome: 'answered' } as const
-      await w.sync(`${session}-${mark}`, isClosed ? closeItem(ledger, id, how, w.clock.now) : ledger)
-      w.clock.now += 1000
+      const name = `${session}-${mark}`
+      const { ledger } = await w.record([`/work/${mark}.png`, ''], undefined, name)
+      w.clock.now += 2 * MINUTE
+      await w.sync(name, isClosed ? closeItem(ledger, ledger.items[0]?.id ?? '', answered, w.clock.now) : ledger)
     }
   }
   const range = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i)
@@ -176,6 +179,27 @@ describe('the pictures folder', () => {
     const r = await w.record(['/work/new.png', ''])
     expect(r.ledger.items[0]?.points?.[0]?.noPicture).toBe('the pictures folder is full')
     expect(w.copies().length).toBe(62)
+  })
+
+  test('keeps an open question its picture after a late write of an older ledger, after Undo, and after the same picture comes again', async () => {
+    const w = world()
+    w.put('/work/a.png', png(10, 10), large)
+    const { ledger } = await w.record(['/work/a.png', ''])
+    const id = ledger.items[0]?.id ?? ''
+    await w.sync('a', { ...EMPTY, turn: 1 })
+    w.clock.now += 2 * MINUTE
+    const closed = closeItem(ledger, id, answered, w.clock.now)
+    await w.sync('a', closed)
+    await w.sync('a', reopenItem(closed, id))
+    w.clock.now += PREVIEW_PAGE_KEEP_MS + DAY
+    await w.sync('other', EMPTY)
+    expect(w.copies().length).toBe(1)
+
+    await w.sync('a', closed)
+    await w.record(['/work/a.png', ''], closed)
+    w.clock.now += PREVIEW_PAGE_KEEP_MS + DAY
+    await w.sync('other', EMPTY)
+    expect(w.copies().length).toBe(1)
   })
 
   test("keeps a closed question's pictures for 14 days, and an open one's for as long as it is open", async () => {

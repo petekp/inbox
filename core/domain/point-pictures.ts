@@ -1,4 +1,5 @@
 import type { Point } from '../../types'
+import { MAX_POINTS } from './field-limits'
 import { previewsOf } from './option-previews'
 
 export const PICTURE_MAX_BYTES = 5 * 1024 * 1024
@@ -17,12 +18,16 @@ export type PointPictures = ReadonlyMap<string, PictureCopy>
 
 export const NO_POINT_PICTURES: PointPictures = new Map()
 
-/** The picture files a `record` call may give its points, or those of the question its id names. The previews of a call with options are for those. */
-export function pointPicturePaths(raw: Readonly<Record<string, unknown>>): string[] {
+/**
+ * The picture files a `record` call that takes `fields` may give its points, or those of the question its id names. The
+ * previews of a call with options are for those.
+ */
+export function pointPicturePaths(raw: Readonly<Record<string, unknown>>, fields: readonly string[]): string[] {
   const hasOptions = Array.isArray(raw.options) && raw.options.length > 0
-  const mayHavePoints = !hasOptions && (Array.isArray(raw.points) || typeof raw.id === 'string')
+  const mayHavePoints =
+    fields.includes('points') && !hasOptions && (Array.isArray(raw.points) || typeof raw.id === 'string')
   if (!mayHavePoints || !Array.isArray(raw.previews)) return []
-  const names = raw.previews.map((_, i) => String(i))
+  const names = raw.previews.slice(0, MAX_POINTS).map((_, i) => String(i))
   const targets = Object.values(previewsOf(raw, names).previews)
 
   return [...new Set(targets.filter(isPicture))]
@@ -58,7 +63,7 @@ type PictureKind = 'png' | 'jpg' | 'webp' | 'gif' | 'svg'
 type PictureHead = { kind: PictureKind; width: number | null; height: number | null }
 
 const asciiAt = (bytes: Uint8Array, start: number, length: number) =>
-  String.fromCharCode(...bytes.subarray(start, start + length))
+  Array.from(bytes.subarray(start, start + length), byte => String.fromCharCode(byte)).join('')
 
 /** The number in `count` bytes from `start`, with the largest byte first, or last for `isLittle`. Null past the end. */
 function numberAt(bytes: Uint8Array, start: number, count: number, isLittle = false): number | null {
@@ -110,5 +115,5 @@ export function pictureHead(bytes: Uint8Array): PictureHead | null {
   if (asciiAt(bytes, 0, 4) === 'RIFF' && asciiAt(bytes, 8, 4) === 'WEBP') return { kind: 'webp', ...webpSize(bytes) }
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return { kind: 'jpg', ...jpegSize(bytes) }
 
-  return /<svg[\s>]/i.test(asciiAt(bytes, 0, 4096)) ? { kind: 'svg', width: null, height: null } : null
+  return /<svg[\s>]/i.test(asciiAt(bytes, 0, bytes.length)) ? { kind: 'svg', width: null, height: null } : null
 }

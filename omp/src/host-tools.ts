@@ -40,7 +40,7 @@ export function toolAnswerer(context: HostContext, calls: ToolCalls) {
         name === 'record' ? context.delegate(id).then(delegateOf) : null,
         name === 'record' ? recordMatchesNow(input, deps.now()) : [],
         name === 'record' ? asksBelow(input) : [],
-        name === 'record' ? nodeRecordFiles(input, calls.previewPages) : NO_RECORD_FILES,
+        name === 'record' ? nodeRecordFiles(input, calls.previewPages, id) : NO_RECORD_FILES,
       ])
       let addsPr = false
       await calls.changeByTool(id, s => {

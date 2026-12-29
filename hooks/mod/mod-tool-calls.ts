@@ -108,7 +108,7 @@ async function answerTool(m: Mod, tool: AgentTool, input: Record<string, unknown
     tool === 'record' ? modDelegate(m.herdr, m, owner.id) : null,
     tool === 'record' ? modRecordMatches(m.history, input) : [],
     tool === 'record' && mayRecordAsk(input) ? modAsksBelow(m) : [],
-    tool === 'record' ? modRecordFiles(m, input) : NO_RECORD_FILES,
+    tool === 'record' ? modRecordFiles(m, owner.id, input) : NO_RECORD_FILES,
     modPreviewPlace(m, owner.id).catch(() => null),
   ])
   let answer: Omit<ToolAnswer, 'ledger'> = { result: '', personLine: null }

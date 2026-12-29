@@ -1,7 +1,7 @@
 import { NO_POINT_PICTURES } from '../../core/domain/point-pictures'
 import type { RecordFiles } from '../../core/domain/record-files'
 import { foundPathSteps } from '../../core/domain/record-input'
-import { inboxStateFolder } from '../../core/domain/question-history'
+import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { copyPointPictures, pictureFailure, syncPointPictures } from '../../core/runtime/point-pictures'
 import type { PictureFiles } from '../../core/runtime/point-pictures'
 import { previewFailure, previewPlace, writePreviewPages } from '../../core/runtime/preview-pages'
@@ -49,6 +49,7 @@ function previewFiles(m: PreviewCalls): PictureFiles {
       await makeFolderOf(to)
       await run(['cp', '--', from, to])
     },
+    touch: async path => void (await run(['touch', '-c', '--', path])),
     move: async (from, to) => void (await run(['mv', '-f', '--', from, to])),
     head: async (path, count) => {
       const bytes = await run(['od', '-An', '-v', '-tu1', '-N', String(count), path])
@@ -67,11 +68,17 @@ export async function modPreviewPlace(m: PreviewCalls, id: string): Promise<Prev
  * What a `record` call names on this computer: its steps that are a file or folder, and the copies of its points'
  * pictures.
  */
-export async function modRecordFiles(m: PreviewCalls, input: Record<string, unknown>): Promise<RecordFiles> {
+export async function modRecordFiles(
+  m: PreviewCalls,
+  id: string,
+  input: Record<string, unknown>,
+): Promise<RecordFiles> {
   const copied = async () => {
-    const inbox = inboxStateFolder(await m.history.stateEnv())
+    const place = await modPreviewPlace(m, id)
     const log = (text: string) => m.herdr.log(text)
-    return inbox ? copyPointPictures(previewFiles(m), `${inbox}/pictures`, input, Date.now(), log) : NO_POINT_PICTURES
+    return place
+      ? copyPointPictures(previewFiles(m), place, input, TOOL_FIELDS.record, Date.now(), log)
+      : NO_POINT_PICTURES
   }
   const [paths, pictures] = await Promise.all([
     foundPathSteps(input, m.commands),

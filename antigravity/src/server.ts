@@ -256,7 +256,7 @@ export function makeServer(given: ServerDeps): Server {
         name === 'record' ? (deps.delegate?.(id).catch(() => null) ?? null) : null,
         name === 'record' ? agyStore.recordMatchesNow(args, now()) : [],
         name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
-        name === 'record' ? nodeRecordFiles(args, deps.previewPages) : NO_RECORD_FILES,
+        name === 'record' ? nodeRecordFiles(args, deps.previewPages, id) : NO_RECORD_FILES,
       ])
       let result = ''
       let isPrAdded = false

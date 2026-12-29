@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto'
-import { open, readdir, readFile, rename, stat } from 'node:fs/promises'
+import { open, readdir, readFile, rename, stat, utimes } from 'node:fs/promises'
 
 import type { ClientId } from '../core/domain/client-features'
-import { NO_POINT_PICTURES } from '../core/domain/point-pictures'
-import { inboxStateFolder } from '../core/domain/question-history'
+import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { copyPointPictures, pictureFailure, syncPointPictures } from '../core/runtime/point-pictures'
 import type { PictureFiles } from '../core/runtime/point-pictures'
 import { previewFailure, previewPlace, writePreviewPages } from '../core/runtime/preview-pages'
@@ -33,6 +32,7 @@ const files: PictureFiles = {
       () => null,
     ),
   copy: async (from, to) => writePrivateFile(to, await readFile(from)),
+  touch: path => utimes(path, new Date(), new Date()),
   move: rename,
   head: async (path, count) => {
     const handle = await open(path)
@@ -57,8 +57,6 @@ export function nodePreviewPages(
   template: string,
   log: (text: string) => void,
 ): PreviewPages {
-  const inbox = inboxStateFolder(env)
-
   return {
     placeOf: sessionId => previewPlace(env, host, sessionId),
     write: async (place, ledger) => {
@@ -67,7 +65,6 @@ export function nodePreviewPages(
       )
       await syncPointPictures(files, place, ledger, Date.now()).catch((error: unknown) => log(pictureFailure(error)))
     },
-    copyPictures: async raw =>
-      inbox ? copyPointPictures(files, `${inbox}/pictures`, raw, Date.now(), log) : NO_POINT_PICTURES,
+    copyPictures: (place, raw) => copyPointPictures(files, place, raw, TOOL_FIELDS.record, Date.now(), log),
   }
 }

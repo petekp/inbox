@@ -74,7 +74,7 @@ const PREVIEW_PAGE_REFRESH_MS = 24 * 60 * 60 * 1000
  * How long a write leaves a session's page its ledger does not name. Another process of the same host may have just
  * written it from a newer ledger, and a later write removes it if it is still unnamed.
  */
-const PREVIEW_PAGE_NEW_MS = 60 * 1000
+export const PREVIEW_PAGE_NEW_MS = 60 * 1000
 
 /** A host's previews pages and copied pictures: where a session's go, and the calls that fill them, which log a failure. */
 export type PreviewPages = {
@@ -82,7 +82,7 @@ export type PreviewPages = {
   /** Writes the pages `ledger` names, and keeps the pictures its points name. */
   write(place: PreviewPlace, ledger: Ledger): Promise<void>
   /** Copies the pictures a `record` call gives its points. */
-  copyPictures(raw: Readonly<Record<string, unknown>>): Promise<PointPictures>
+  copyPictures(place: PreviewPlace, raw: Readonly<Record<string, unknown>>): Promise<PointPictures>
 }
 
 /** One session's previews pages: where they go, and the write that fills them. */

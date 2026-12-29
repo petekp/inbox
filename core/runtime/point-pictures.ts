@@ -1,5 +1,4 @@
 import type { Ledger, Point } from '../../types'
-import { closedAt } from '../domain/ledger-close'
 import {
   NO_POINT_PICTURES,
   PICTURE_MAX_BYTES,
@@ -8,7 +7,7 @@ import {
   pointPicturePaths,
 } from '../domain/point-pictures'
 import type { PictureCopy, PointPictures } from '../domain/point-pictures'
-import { inOrder, PREVIEW_PAGE_KEEP_MS } from './preview-pages'
+import { inOrder, PREVIEW_PAGE_KEEP_MS, PREVIEW_PAGE_NEW_MS } from './preview-pages'
 import type { PreviewFiles, PreviewPlace } from './preview-pages'
 
 type ListedFile = { name: string; mtimeMs: number; size: number }
@@ -21,6 +20,8 @@ export type PictureFiles = Omit<PreviewFiles, 'list'> & {
   size(path: string): Promise<number | null>
   /** Copies a file as one changed now, first making the folder when it is missing. */
   copy(from: string, to: string): Promise<void>
+  /** Marks a file as changed now. */
+  touch(path: string): Promise<void>
   /** Renames a file, over any file of that name. */
   move(from: string, to: string): Promise<void>
   /** The file's first `count` bytes. */
@@ -32,23 +33,21 @@ export type PictureFiles = Omit<PreviewFiles, 'list'> & {
 /** The most the folder holds. One question can bring `MAX_POINTS` pictures of `PICTURE_MAX_BYTES`. */
 export const PICTURES_MAX_BYTES = 250 * 1024 * 1024
 
-/**
- * How long a copy that no session names stays, since the record that names it may not be saved yet, and how long
- * one process waits before it looks for old copies again.
- */
-const UNNAMED_KEEP_MS = 60 * 60 * 1000
+/** How long a copy under a passing name stays, and how long one process waits before it looks for old copies again. */
+const STAGED_KEEP_MS = 60 * 60 * 1000
 const SWEEP_MS = 24 * 60 * 60 * 1000
 
 const SHORT_HEAD = 4096
-/** A JPEG gives its size after its metadata, which can hold a thumbnail and a color profile. */
-const JPEG_HEAD = 256 * 1024
+/** A JPEG gives its size after a thumbnail and a color profile, and an SVG can start with a long comment. */
+const LONG_HEAD = 256 * 1024
 
-const COPY_NAME = /^[0-9a-f]+-\d+\.(?:png|jpg|webp|gif|svg)$/
+const COPY_NAME = /-[0-9a-f]+-\d+\.(?:png|jpg|webp|gif|svg)$/
 const STAGED = 'new-'
-const NAMES = 'names.json'
-
-/** The copies one session's questions name: the open ones, and the closed ones with when each closed. */
-type Names = { open: string[]; closed: Record<string, number> }
+/**
+ * Ends the name of an empty file beside a copy, which says that no open question of its session names the copy, and by
+ * when it changed, since when. A copy without one is held, so a write that comes late or never can only keep a copy.
+ */
+const CLOSED = '.closed'
 
 let stagedCount = 0
 const stagedPath = (folder: string, now: number) =>
@@ -59,81 +58,54 @@ type Staged = { path: string; name: string; size: number }
 /** Copies `from` into `folder` under a passing name and checks the copy, which the agent cannot change meanwhile. */
 async function stage(
   files: PictureFiles,
-  folder: string,
+  place: PreviewPlace,
   from: string,
   now: number,
 ): Promise<Staged | { problem: string }> {
   const size = await files.size(from)
   if (size === null) return { problem: 'the file is missing' }
   if (size > PICTURE_MAX_BYTES) return { problem: 'it is over 5 MB' }
-  const path = stagedPath(folder, now)
+  const path = stagedPath(place.pictures, now)
   const refused = async (problem: string) => {
     await files.remove(path)
     return { problem }
   }
   await files.copy(from, path)
   const short = pictureHead(await files.head(path, SHORT_HEAD))
-  const isCutShort = short?.kind === 'jpg' && (short.width === null || short.height === null)
-  const head = isCutShort ? pictureHead(await files.head(path, JPEG_HEAD)) : short
+  const isCutShort = short === null ? /\.svg$/i.test(from) : short.kind === 'jpg' && short.height === null
+  const head = isCutShort ? pictureHead(await files.head(path, LONG_HEAD)) : short
   if (head === null) return refused('it is not a PNG, JPEG, WebP, GIF or SVG')
   if (Math.max(head.width ?? 0, head.height ?? 0) > PICTURE_MAX_SIDE) return refused('a side is over 8,000 pixels')
 
-  return { path, name: `${await files.contentId(path)}-${size}.${head.kind}`, size }
+  return { path, name: `${place.prefix}${await files.contentId(path)}-${size}.${head.kind}`, size }
 }
 
-function readNames(text: string | null): Names {
-  try {
-    const saved = JSON.parse(text ?? '') as Partial<Names> | null
-    return { open: saved?.open ?? [], closed: saved?.closed ?? {} }
-  } catch {
-    return { open: [], closed: {} }
-  }
-}
-
-/** Who needs a copy: whether a question that names it is open, and when a session last said so or the question closed. */
-type Use = { isOpen: boolean; at: number }
-
-async function usesOf(files: PictureFiles, folder: string, listed: readonly ListedFile[]): Promise<Map<string, Use>> {
-  const uses = new Map<string, Use>()
-  const add = (name: string, isOpen: boolean, at: number) => {
-    const use = uses.get(name)
-    uses.set(name, { isOpen: isOpen || use?.isOpen === true, at: Math.max(at, use?.at ?? 0) })
-  }
-  const saved = await Promise.all(
-    listed
-      .filter(f => f.name.endsWith(NAMES))
-      .map(async f => ({ names: readNames(await files.read(`${folder}/${f.name}`)), at: f.mtimeMs })),
+/** The copies in `listed`, and when the ones no open question names were marked so. */
+function copiesOf(listed: readonly ListedFile[]) {
+  const closedAt = new Map(
+    listed.flatMap(f => (f.name.endsWith(CLOSED) ? [[f.name.slice(0, -CLOSED.length), f.mtimeMs] as const] : [])),
   )
-  for (const { names, at } of saved) {
-    for (const name of names.open) add(name, true, at)
-    for (const [name, closed] of Object.entries(names.closed)) add(name, false, closed)
-  }
 
-  return uses
+  return { copies: new Map(listed.filter(f => COPY_NAME.test(f.name)).map(f => [f.name, f])), closedAt }
 }
-
-/**
- * Whether room for a new picture must not cost copy `f`: an open question names it, or its record is not saved yet. A
- * session that has not run for `PREVIEW_PAGE_KEEP_MS` no longer holds its copies, or questions nobody comes back to
- * would fill the folder for good.
- */
-const isHeld = (f: ListedFile, use: Use | undefined, now: number) =>
-  use === undefined ? now - f.mtimeMs < UNNAMED_KEEP_MS : use.isOpen && now - use.at < PREVIEW_PAGE_KEEP_MS
-
-const isExpired = (f: ListedFile, use: Use | undefined, now: number) =>
-  use === undefined ? now - f.mtimeMs >= UNNAMED_KEEP_MS : !use.isOpen && now - use.at >= PREVIEW_PAGE_KEEP_MS
 
 const sizeOf = (listed: readonly ListedFile[]) => listed.reduce((sum, f) => sum + f.size, 0)
 
-/** Gives each staged picture its own name, first removing the oldest copies no open question names when they do not fit. */
+/**
+ * Gives each staged picture its own name, first removing the oldest copies no open question names when they do not
+ * fit. A session that has not run for `PREVIEW_PAGE_KEEP_MS` no longer holds its copies, or questions nobody comes back
+ * to would fill the folder for good.
+ */
 async function keepStaged(files: PictureFiles, folder: string, staged: readonly Staged[], now: number) {
-  const listed = await files.list(folder)
-  const copies = new Map(listed.filter(f => COPY_NAME.test(f.name)).map(f => [f.name, f]))
-  const uses = await usesOf(files, folder, listed)
+  const { copies, closedAt } = copiesOf(await files.list(folder))
   const isNeeded = new Set(staged.map(s => s.name))
+  const freeSince = (f: ListedFile) => closedAt.get(f.name) ?? f.mtimeMs
   const removable = [...copies.values()]
-    .filter(f => !isNeeded.has(f.name) && !isHeld(f, uses.get(f.name), now))
-    .toSorted((a, b) => (uses.get(a.name)?.at ?? a.mtimeMs) - (uses.get(b.name)?.at ?? b.mtimeMs))
+    .filter(f => !isNeeded.has(f.name) && (closedAt.has(f.name) || now - f.mtimeMs >= PREVIEW_PAGE_KEEP_MS))
+    .toSorted((a, b) => freeSince(a) - freeSince(b))
+  const unmark = async (name: string) => {
+    if (closedAt.has(name)) await files.remove(`${folder}/${name}${CLOSED}`)
+  }
   let total = sizeOf([...copies.values()])
   const kept = new Map<Staged, PictureCopy>()
   for (const s of staged) {
@@ -147,9 +119,11 @@ async function keepStaged(files: PictureFiles, folder: string, staged: readonly 
       const oldest = removable.shift()
       if (!oldest) break
       await files.remove(`${folder}/${oldest.name}`)
+      await unmark(oldest.name)
       total -= oldest.size
     }
     await files.move(s.path, `${folder}/${s.name}`)
+    await unmark(s.name)
     copies.set(s.name, { name: s.name, size: s.size, mtimeMs: now })
     total += added
     kept.set(s, { path: `${folder}/${s.name}` })
@@ -159,28 +133,29 @@ async function keepStaged(files: PictureFiles, folder: string, staged: readonly 
 }
 
 /**
- * Copies the pictures a `record` call gives its points into `folder`, since an agent often deletes or overwrites its
+ * Copies the pictures a `record` call gives its points into the pictures folder of `place`, since an agent often deletes or overwrites its
  * own files, and an OK stays tied to the picture the person saw. A copy is named by its content, so a file
  * the agent overwrote reads as a changed picture. A picture that cannot be kept says why.
  */
 export async function copyPointPictures(
   files: PictureFiles,
-  folder: string,
+  place: PreviewPlace,
   raw: Readonly<Record<string, unknown>>,
+  fields: readonly string[],
   now: number,
   log: (text: string) => void,
 ): Promise<PointPictures> {
-  const paths = pointPicturePaths(raw)
+  const paths = pointPicturePaths(raw, fields)
   if (paths.length === 0) return NO_POINT_PICTURES
   const failed = (error: unknown): { problem: string } => {
     log(pictureFailure(error))
     return { problem: 'it could not be copied' }
   }
   const read = await Promise.all(
-    paths.map(async from => ({ from, staged: await stage(files, folder, from, now).catch(failed) })),
+    paths.map(async from => ({ from, staged: await stage(files, place, from, now).catch(failed) })),
   )
   const staged = read.flatMap(r => ('path' in r.staged ? [r.staged] : []))
-  const kept = await inOrder(folder, () => keepStaged(files, folder, staged, now)).catch(failed)
+  const kept = await inOrder(place.pictures, () => keepStaged(files, place.pictures, staged, now)).catch(failed)
 
   return new Map(
     read.map(({ from, staged: s }) => {
@@ -202,39 +177,24 @@ function copiesIn(folder: string, points: readonly Point[] = []): string[] {
   return shown.flatMap(path => (path?.startsWith(`${folder}/`) ? [path.slice(folder.length + 1)] : []))
 }
 
-function namesOf(folder: string, ledger: Ledger, now: number): Names {
-  const closed = ledger.closed
-    .filter(c => now - closedAt(c) < PREVIEW_PAGE_KEEP_MS)
-    .flatMap(c => copiesIn(folder, c.item?.points).map(name => [name, closedAt(c)] as const))
-
-  return { open: ledger.items.flatMap(i => copiesIn(folder, i.points)), closed: Object.fromEntries(closed) }
-}
-
 const sweptAt = new Map<string, number>()
 
-/** Removes the copies no question needs, and the names of sessions that name none. */
+/** Removes the copies that no open question has named for `PREVIEW_PAGE_KEEP_MS`, and what a stopped copy left. */
 async function sweep(files: PictureFiles, folder: string, now: number): Promise<void> {
   const listed = await files.list(folder)
-  const uses = await usesOf(files, folder, listed)
-  const old = listed.filter(f => {
-    if (COPY_NAME.test(f.name)) return isExpired(f, uses.get(f.name), now)
-    return f.name.startsWith(STAGED) && now - f.mtimeMs >= UNNAMED_KEEP_MS
-  })
-  const emptied = await Promise.all(
-    listed
-      .filter(f => f.name.endsWith(NAMES))
-      .map(async f => {
-        const names = readNames(await files.read(`${folder}/${f.name}`))
-        const isKept = names.open.length > 0 || Object.values(names.closed).some(at => now - at < PREVIEW_PAGE_KEEP_MS)
-        return isKept ? [] : [f]
-      }),
+  const { closedAt } = copiesOf(listed)
+  const expired = [...closedAt].flatMap(([name, at]) =>
+    now - at >= PREVIEW_PAGE_KEEP_MS ? [name, `${name}${CLOSED}`] : [],
   )
-  await Promise.all([...old, ...emptied.flat()].map(f => files.remove(`${folder}/${f.name}`)))
+  const staged = listed.filter(f => f.name.startsWith(STAGED) && now - f.mtimeMs >= STAGED_KEEP_MS).map(f => f.name)
+  await Promise.all([...expired, ...staged].map(name => files.remove(`${folder}/${name}`)))
 }
 
 /**
- * Saves which copies the session's questions name, so that no other session removes them, and removes the copies
- * whose questions all closed `PREVIEW_PAGE_KEEP_MS` ago. A session that still names some says so again once a day.
+ * Marks the session's copies that no open question in `ledger` names, and unmarks the ones an open question names, as
+ * after Undo. An open question's copy is marked as changed once a day, which says its session still runs. Once a day it
+ * also removes every session's copies marked `PREVIEW_PAGE_KEEP_MS` ago. A copy newer than `PREVIEW_PAGE_NEW_MS` gets no
+ * mark, since its record may not be saved yet, or `ledger` may be older than it.
  */
 export async function syncPointPictures(
   files: PictureFiles,
@@ -243,24 +203,25 @@ export async function syncPointPictures(
   now: number,
 ): Promise<void> {
   const folder = place.pictures
-  const names = namesOf(folder, ledger, now)
-  const hasNames = names.open.length > 0 || Object.keys(names.closed).length > 0
+  const open = new Set(ledger.items.flatMap(i => copiesIn(folder, i.points)))
+  const closed = new Set(ledger.closed.flatMap(c => copiesIn(folder, c.item?.points)))
   await inOrder(folder, async () => {
     const isSweepDue = now - (sweptAt.get(folder) ?? 0) >= SWEEP_MS
-    const path = `${folder}/${place.prefix}${NAMES}`
-    const before = await files.read(path)
-    if (!hasNames && before === null && !isSweepDue) return
-    const listed = await files.list(folder)
-    const savedAt = listed.find(f => path.endsWith(`/${f.name}`))?.mtimeMs ?? 0
-    const text = JSON.stringify(names)
-    const isChanged = hasNames && text !== before
-    if (isChanged || (hasNames && now - savedAt >= SWEEP_MS)) {
-      const staged = stagedPath(folder, now)
-      await files.write(staged, text)
-      await files.move(staged, path)
+    if (open.size === 0 && closed.size === 0 && !isSweepDue) return
+    const { copies, closedAt } = copiesOf(await files.list(folder))
+    for (const { name, mtimeMs } of copies.values()) {
+      const isMarked = closedAt.has(name)
+      const mark = `${folder}/${name}${CLOSED}`
+      if (open.has(name)) {
+        if (isMarked) await files.remove(mark)
+        if (now - mtimeMs >= SWEEP_MS) await files.touch(`${folder}/${name}`)
+        continue
+      }
+      const isOurs = closed.has(name) || name.startsWith(place.prefix)
+      if (isOurs && !isMarked && now - mtimeMs >= PREVIEW_PAGE_NEW_MS) await files.write(mark, '')
     }
-    if (!hasNames && before !== null) await files.remove(path)
-    if (isSweepDue) sweptAt.set(folder, now)
-    if (listed.length > 0 && (isSweepDue || isChanged || !hasNames)) await sweep(files, folder, now)
+    if (!isSweepDue) return
+    sweptAt.set(folder, now)
+    await sweep(files, folder, now)
   })
 }

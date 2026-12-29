@@ -173,7 +173,7 @@ export function makeServer(given: ServerDeps): Server {
             name === 'record' ? (deps.delegate?.(id).catch(() => null) ?? null) : null,
             name === 'record' ? recordMatchesNow(args, now()) : [],
             name === 'record' ? (deps.asksBelow?.(args) ?? []) : [],
-            name === 'record' ? nodeRecordFiles(args, deps.previewPages) : NO_RECORD_FILES,
+            name === 'record' ? nodeRecordFiles(args, deps.previewPages, id) : NO_RECORD_FILES,
           ])
           const place = deps.previewPages?.placeOf(id) ?? null
           const saved = await sessionStore(dir, id, now, deps.onWrite).update(s => {
