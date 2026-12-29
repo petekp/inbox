@@ -294,9 +294,9 @@ function isAbsolutePathOn(hostPath, path) {
   return path.startsWith("/") || hostPath !== null && isWindowsPath(hostPath) && isWindowsPath(path);
 }
 function homeFolder(env) {
-  const { HOME, USERPROFILE } = env;
+  const { HOME: HOME2, USERPROFILE } = env;
   const isWindowsProfile = USERPROFILE !== void 0 && isWindowsPath(USERPROFILE);
-  const home = isWindowsProfile && !(HOME && isWindowsPath(HOME)) ? USERPROFILE : HOME || USERPROFILE;
+  const home = isWindowsProfile && !(HOME2 && isWindowsPath(HOME2)) ? USERPROFILE : HOME2 || USERPROFILE;
   return home && isAbsolutePath(home) ? home : null;
 }
 function pathSeparator(path) {
@@ -1541,6 +1541,42 @@ async function mapFiles(files2, read) {
   return result;
 }
 
+// ../core/domain/clipboard-steps.ts
+var CLIPBOARD = /(?:pbcopy|wl-copy|xclip +-sel(?:ection)? +clip(?:board)?)/.source;
+var WORD = /('[^']+'|"[^"$\x60\\!]+"|(?:[^\s'"$\x60\\|&;<>()*?[\]{}!#]|\\[^\n])+)/.source;
+var FILE_FORMS = [new RegExp(`^${CLIPBOARD} *< *${WORD}$`), new RegExp(`^cat +${WORD} *\\| *${CLIPBOARD}$`)];
+var TEXT_FORMS = [
+  new RegExp(`^${CLIPBOARD} *<<< *${WORD}$`),
+  new RegExp(`^printf +(?:%s|'%s'|"%s") +${WORD} *\\| *${CLIPBOARD}$`)
+];
+var ECHO_FORM = new RegExp(`^(?:echo(?: +-n)?|printf) +${WORD} *\\| *${CLIPBOARD}$`);
+var READ_OTHERWISE = /^-|[\\%]/;
+var LABEL_CHARS = 40;
+var wordIn = (command, forms) => forms.map((form) => form.exec(command)?.[1]).find((word) => word !== void 0) ?? null;
+var isReadAsWritten = (word) => /^['"]/.test(word) || !/~|^=/.test(word);
+var unquoted = (word) => /^['"]/.test(word) ? word.slice(1, -1) : word.replace(/\\(.)/g, "$1");
+function fileCopy(word) {
+  const path = unquoted(word);
+  const isOption = path.startsWith("-");
+  const isQuotedTilde = path.startsWith("~") && !word.startsWith("~/");
+  const isExact = isReadAsWritten(word.replace(/^~\//, ""));
+  return isOption || isQuotedTilde || !isExact ? null : { kind: "copy-file", path };
+}
+function clipboardStep(help) {
+  const isCommandHere = help.kind === "run" || help.kind === "terminal" && help.computer === void 0;
+  if (!isCommandHere) return null;
+  const command = help.command.trim();
+  const file = wordIn(command, FILE_FORMS);
+  if (file !== null) return fileCopy(file);
+  const echoed = wordIn(command, [ECHO_FORM]);
+  const isEchoedAsWritten = echoed !== null && !READ_OTHERWISE.test(unquoted(echoed));
+  const word = wordIn(command, TEXT_FORMS) ?? (isEchoedAsWritten ? echoed : null);
+  if (word === null || !isReadAsWritten(word)) return null;
+  const text3 = unquoted(word);
+  const shown = clipLabel(text3.trim().replace(/\s+/g, " "), LABEL_CHARS);
+  return { kind: "copy", text: text3, name: `the text \u201C${shown}\u201D` };
+}
+
 // ../core/domain/private-host.ts
 function ipv4Of(host) {
   const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
@@ -2723,7 +2759,8 @@ function sessionPrs(s) {
   const refs = [...known, ...(s.ledger.otherPrs ?? []).filter((ref) => !known.has(ref))];
   return {
     tracked: refs.map((ref) => ({ ref, url: views[ref]?.url ?? null })),
-    repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null
+    repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null,
+    folder: s.place?.folder ?? null
   };
 }
 function isLeftOut(prState, ref, made = []) {
@@ -3746,6 +3783,51 @@ function openPointEffects(item, name, there = null) {
   return copy === null ? [{ kind: "open", target: point.preview, name: point.name }] : [{ kind: "copy", ...copy, isCommand: false }];
 }
 
+// ../core/domain/shown-paths.ts
+var PATH_CHARS = 48;
+var HOME = /^(?:\/Users\/[^/]+|\/home\/[^/]+|\/root)(?=\/|$)/;
+var SCRATCH = /^(?:\/private)?\/tmp\/claude-\d+\/([^/]+)\/[^/]+\/scratchpad\/(.+)$/;
+var slugOf = (folder) => folder.replace(/[^A-Za-z0-9]/g, "-");
+var partsOf = (path) => path.split("/").filter((part) => part !== "" && part !== ".");
+function wholePath(path, folder) {
+  const isFromAnywhere = isAbsolutePathOn(folder, path) || path.startsWith("~/");
+  const isKept = isFromAnywhere || !folder || partsOf(path).includes("..");
+  const full = isKept ? path : joinPath(folder, path);
+  const home = folder ? HOME.exec(folder)?.[0] : void 0;
+  const isInHome = home !== void 0 && full.startsWith(`${home}/`);
+  const fromHome = isInHome ? `~${full.slice(home.length)}` : full;
+  return `${fromHome.startsWith("/") ? "/" : ""}${partsOf(fromHome).join("/")}`;
+}
+function pathInside(path, folder) {
+  const whole = wholePath(path, folder);
+  if (partsOf(whole).includes("..")) return null;
+  const isFromAnywhere = /^[~/]/.test(whole);
+  if (!isFromAnywhere) return whole;
+  if (!folder) return null;
+  const top = `${wholePath(folder, folder)}/`;
+  if (whole.startsWith(top)) return whole.slice(top.length);
+  const [, slug, inScratch] = SCRATCH.exec(path) ?? [];
+  return inScratch !== void 0 && slug === slugOf(folder) ? partsOf(inScratch).join("/") : null;
+}
+function shortened(path) {
+  if (path.length <= PATH_CHARS) return path;
+  const [first = "", ...rest] = path.split("/");
+  const start = first === "" ? `/${rest.shift() ?? ""}` : first;
+  const ends = rest.map((_, n) => `${start}/\u2026/${rest.slice(n + 1).join("/")}`).slice(0, -1);
+  return ends.find((end) => end.length <= PATH_CHARS) ?? ends.at(-1) ?? path;
+}
+function namesOf(path, folder) {
+  const inside = pathInside(path, folder)?.split("/") ?? [];
+  const names2 = inside.map((_, n) => inside.slice(-1 - n).join("/"));
+  return [...names2, wholePath(path, folder)].map(shortened);
+}
+function shownPath(path, onRow, folder) {
+  const whole = wholePath(path, folder);
+  const others = onRow.filter((other) => wholePath(other, folder) !== whole);
+  const isTaken = (name) => others.some((other) => wholePath(other, folder).endsWith(`/${name}`) || namesOf(other, folder).includes(name));
+  return namesOf(path, folder).find((name) => !isTaken(name)) ?? whole;
+}
+
 // ../core/domain/help-steps.ts
 var COMMAND_LABEL_CHARS = 64;
 var commandLabel = (command) => clipLabel(command, COMMAND_LABEL_CHARS);
@@ -3753,7 +3835,7 @@ function copiedCommandLabel(help) {
   return help.computer === void 0 ? help.name ?? commandLabel(help.command) : commandLabel(`for ${help.computer}: ${help.name ?? help.command}`);
 }
 function helpLabel(help) {
-  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${copiedCommandLabel(help)}` : `Open ${help.name ?? linkName(help.url)}`;
+  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" || help.kind === "copy-file" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${copiedCommandLabel(help)}` : `Open ${help.name ?? linkName(help.url)}`;
 }
 function steps(helps) {
   const copy = helps.find((h) => h.kind === "copy" && !isPromptCommand(h.text));
@@ -3828,14 +3910,20 @@ function stepThere(s, there) {
   return { label: only && kept2.length === 1 ? helpLabel(only) : s.label, step: kept2, hostLabel: s.label };
 }
 function stepsOf(item, prs, there = null) {
-  const all = [...steps(item.helps.map((h) => withLinkName(h, prs))), ...prSteps(item, prs)];
+  const helps = item.helps.map((h) => clipboardStep(h) ?? withLinkName(h, prs));
+  const files2 = helps.flatMap((h) => h.kind === "copy-file" || h.kind === "open" ? [h.path] : []);
+  const parts = helps.map(
+    (h) => h.kind === "copy-file" ? { ...h, name: `the text in ${shownPath(h.path, files2, prs.folder)}` } : h
+  );
+  const all = [...steps(parts), ...prSteps(item, prs)];
   return there === null ? all : all.map((s) => stepThere(s, there));
 }
 function stepIconKind(step) {
   if (!step) return void 0;
   if (step.step.some((h) => h.kind === "run")) return "run";
   const first = step.step[0]?.kind;
-  return first === "copy" || first === "terminal" ? "copy" : first === "open" || first === "link" ? "open" : void 0;
+  if (first === void 0) return void 0;
+  return first === "open" || first === "link" ? "open" : "copy";
 }
 function helpEffect(item, help) {
   switch (help.kind) {
@@ -3847,6 +3935,8 @@ function helpEffect(item, help) {
       return { kind: "open", target: help.url, name: help.name ?? linkName(help.url) };
     case "copy":
       return { kind: "copy", text: help.text, name: help.name ?? "snippet", isCommand: false };
+    case "copy-file":
+      return help;
     case "terminal": {
       const name = help.name ?? clipLabel(help.command, 32);
       return help.computer === void 0 ? { kind: "copy", text: help.command, name, isCommand: true } : { kind: "copy", text: help.command, name: `${name} for ${help.computer}`, isCommand: false };
@@ -4222,7 +4312,14 @@ function pendingResult(effects, at2, pressId) {
   return {
     state: "pending",
     parts: effects.flatMap(
-      (e) => e.kind === "send" ? [] : [{ kind: e.kind, name: e.name, isCommand: e.kind === "copy" && e.isCommand, error: null }]
+      (e) => e.kind === "send" ? [] : [
+        {
+          kind: e.kind === "copy-file" ? "copy" : e.kind,
+          name: e.name,
+          isCommand: e.kind === "copy" && e.isCommand,
+          error: null
+        }
+      ]
     ),
     at: at2,
     ...pressId ? { pressId } : {}

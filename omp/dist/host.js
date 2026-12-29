@@ -1496,7 +1496,8 @@ function sessionPrs(s) {
   const refs = [...known, ...(s.ledger.otherPrs ?? []).filter((ref) => !known.has(ref))];
   return {
     tracked: refs.map((ref) => ({ ref, url: views[ref]?.url ?? null })),
-    repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null
+    repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null,
+    folder: s.place?.folder ?? null
   };
 }
 function isLeftOut(prState, ref, made = []) {
@@ -1714,7 +1715,8 @@ function noClipboardCommand(commands) {
 
 // ../node-host/clipboard.ts
 var COPY_TIMEOUT_MS = 5000;
-var spawnClipboard = (argv, text) => new Promise((resolve) => {
+var PBCOPY_ENV = { LC_ALL: "en_US.UTF-8" };
+var spawnClipboard = (argv, text, env) => new Promise((resolve) => {
   const [file = "", ...rest] = argv;
   if (!file) {
     resolve(false);
@@ -1732,7 +1734,11 @@ var spawnClipboard = (argv, text) => new Promise((resolve) => {
     resolve(ok);
   };
   try {
-    const child = spawn(file, rest, { cwd: "/", stdio: ["pipe", "ignore", "ignore"] });
+    const child = spawn(file, rest, {
+      cwd: "/",
+      env: { ...process.env, ...env },
+      stdio: ["pipe", "ignore", "ignore"]
+    });
     timer = setTimeout(() => {
       timedOut = true;
       child.kill();
@@ -1749,8 +1755,9 @@ var spawnClipboard = (argv, text) => new Promise((resolve) => {
 });
 async function copyToClipboard(text, exec, platform = process.platform) {
   const commands = clipboardCommands(platform);
+  const env = platform === "darwin" ? PBCOPY_ENV : {};
   for (const argv of commands) {
-    const ok = exec ? (await exec(argv, { cwd: "/", timeoutMs: COPY_TIMEOUT_MS, input: text })).code === 0 : await spawnClipboard(argv, text);
+    const ok = exec ? (await exec(argv, { cwd: "/", timeoutMs: COPY_TIMEOUT_MS, env, input: text })).code === 0 : await spawnClipboard(argv, text, env);
     if (ok)
       return null;
   }
@@ -2195,6 +2202,45 @@ function screenTabOf(tab) {
   return { label: TAB_NAMES.find((t) => t.id === tab)?.label ?? tab, isPage: !isRowTab(tab) };
 }
 var ROW_TABS = TAB_NAMES.filter((t) => isRowTab(t.id));
+
+// ../core/domain/clipboard-steps.ts
+var CLIPBOARD = /(?:pbcopy|wl-copy|xclip +-sel(?:ection)? +clip(?:board)?)/.source;
+var WORD = /('[^']+'|"[^"$\x60\\!]+"|(?:[^\s'"$\x60\\|&;<>()*?[\]{}!#]|\\[^\n])+)/.source;
+var FILE_FORMS = [new RegExp(`^${CLIPBOARD} *< *${WORD}$`), new RegExp(`^cat +${WORD} *\\| *${CLIPBOARD}$`)];
+var TEXT_FORMS = [
+  new RegExp(`^${CLIPBOARD} *<<< *${WORD}$`),
+  new RegExp(`^printf +(?:%s|'%s'|"%s") +${WORD} *\\| *${CLIPBOARD}$`)
+];
+var ECHO_FORM = new RegExp(`^(?:echo(?: +-n)?|printf) +${WORD} *\\| *${CLIPBOARD}$`);
+var READ_OTHERWISE = /^-|[\\%]/;
+var LABEL_CHARS = 40;
+var wordIn = (command, forms) => forms.map((form) => form.exec(command)?.[1]).find((word) => word !== undefined) ?? null;
+var isReadAsWritten = (word) => /^['"]/.test(word) || !/~|^=/.test(word);
+var unquoted2 = (word) => /^['"]/.test(word) ? word.slice(1, -1) : word.replace(/\\(.)/g, "$1");
+function fileCopy(word) {
+  const path = unquoted2(word);
+  const isOption = path.startsWith("-");
+  const isQuotedTilde = path.startsWith("~") && !word.startsWith("~/");
+  const isExact = isReadAsWritten(word.replace(/^~\//, ""));
+  return isOption || isQuotedTilde || !isExact ? null : { kind: "copy-file", path };
+}
+function clipboardStep(help) {
+  const isCommandHere = help.kind === "run" || help.kind === "terminal" && help.computer === undefined;
+  if (!isCommandHere)
+    return null;
+  const command = help.command.trim();
+  const file = wordIn(command, FILE_FORMS);
+  if (file !== null)
+    return fileCopy(file);
+  const echoed = wordIn(command, [ECHO_FORM]);
+  const isEchoedAsWritten = echoed !== null && !READ_OTHERWISE.test(unquoted2(echoed));
+  const word = wordIn(command, TEXT_FORMS) ?? (isEchoedAsWritten ? echoed : null);
+  if (word === null || !isReadAsWritten(word))
+    return null;
+  const text = unquoted2(word);
+  const shown = clipLabel(text.trim().replace(/\s+/g, " "), LABEL_CHARS);
+  return { kind: "copy", text, name: `the text \u201C${shown}\u201D` };
+}
 
 // ../core/domain/private-host.ts
 function ipv4Of(host) {
@@ -6605,6 +6651,56 @@ function openPointEffects(item, name, there = null) {
   return copy === null ? [{ kind: "open", target: point.preview, name: point.name }] : [{ kind: "copy", ...copy, isCommand: false }];
 }
 
+// ../core/domain/shown-paths.ts
+var PATH_CHARS = 48;
+var HOME = /^(?:\/Users\/[^/]+|\/home\/[^/]+|\/root)(?=\/|$)/;
+var SCRATCH = /^(?:\/private)?\/tmp\/claude-\d+\/([^/]+)\/[^/]+\/scratchpad\/(.+)$/;
+var slugOf = (folder) => folder.replace(/[^A-Za-z0-9]/g, "-");
+var partsOf = (path) => path.split("/").filter((part) => part !== "" && part !== ".");
+function wholePath(path, folder) {
+  const isFromAnywhere = isAbsolutePathOn(folder, path) || path.startsWith("~/");
+  const isKept = isFromAnywhere || !folder || partsOf(path).includes("..");
+  const full = isKept ? path : joinPath(folder, path);
+  const home = folder ? HOME.exec(folder)?.[0] : undefined;
+  const isInHome = home !== undefined && full.startsWith(`${home}/`);
+  const fromHome = isInHome ? `~${full.slice(home.length)}` : full;
+  return `${fromHome.startsWith("/") ? "/" : ""}${partsOf(fromHome).join("/")}`;
+}
+function pathInside(path, folder) {
+  const whole = wholePath(path, folder);
+  if (partsOf(whole).includes(".."))
+    return null;
+  const isFromAnywhere = /^[~/]/.test(whole);
+  if (!isFromAnywhere)
+    return whole;
+  if (!folder)
+    return null;
+  const top = `${wholePath(folder, folder)}/`;
+  if (whole.startsWith(top))
+    return whole.slice(top.length);
+  const [, slug, inScratch] = SCRATCH.exec(path) ?? [];
+  return inScratch !== undefined && slug === slugOf(folder) ? partsOf(inScratch).join("/") : null;
+}
+function shortened(path) {
+  if (path.length <= PATH_CHARS)
+    return path;
+  const [first = "", ...rest] = path.split("/");
+  const start = first === "" ? `/${rest.shift() ?? ""}` : first;
+  const ends = rest.map((_, n) => `${start}/\u2026/${rest.slice(n + 1).join("/")}`).slice(0, -1);
+  return ends.find((end) => end.length <= PATH_CHARS) ?? ends.at(-1) ?? path;
+}
+function namesOf(path, folder) {
+  const inside = pathInside(path, folder)?.split("/") ?? [];
+  const names = inside.map((_, n) => inside.slice(-1 - n).join("/"));
+  return [...names, wholePath(path, folder)].map(shortened);
+}
+function shownPath(path, onRow, folder) {
+  const whole = wholePath(path, folder);
+  const others = onRow.filter((other) => wholePath(other, folder) !== whole);
+  const isTaken = (name) => others.some((other) => wholePath(other, folder).endsWith(`/${name}`) || namesOf(other, folder).includes(name));
+  return namesOf(path, folder).find((name) => !isTaken(name)) ?? whole;
+}
+
 // ../core/domain/help-steps.ts
 var COMMAND_LABEL_CHARS = 64;
 var commandLabel = (command) => clipLabel(command, COMMAND_LABEL_CHARS);
@@ -6612,7 +6708,7 @@ function copiedCommandLabel(help) {
   return help.computer === undefined ? help.name ?? commandLabel(help.command) : commandLabel(`for ${help.computer}: ${help.name ?? help.command}`);
 }
 function helpLabel(help) {
-  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${copiedCommandLabel(help)}` : `Open ${help.name ?? linkName(help.url)}`;
+  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" || help.kind === "copy-file" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${copiedCommandLabel(help)}` : `Open ${help.name ?? linkName(help.url)}`;
 }
 function steps(helps) {
   const copy = helps.find((h) => h.kind === "copy" && !isPromptCommand(h.text));
@@ -6686,7 +6782,10 @@ function stepThere(s, there) {
   return { label: only && kept.length === 1 ? helpLabel(only) : s.label, step: kept, hostLabel: s.label };
 }
 function stepsOf(item, prs, there = null) {
-  const all = [...steps(item.helps.map((h) => withLinkName(h, prs))), ...prSteps(item, prs)];
+  const helps = item.helps.map((h) => clipboardStep(h) ?? withLinkName(h, prs));
+  const files = helps.flatMap((h) => h.kind === "copy-file" || h.kind === "open" ? [h.path] : []);
+  const parts = helps.map((h) => h.kind === "copy-file" ? { ...h, name: `the text in ${shownPath(h.path, files, prs.folder)}` } : h);
+  const all = [...steps(parts), ...prSteps(item, prs)];
   return there === null ? all : all.map((s) => stepThere(s, there));
 }
 function stepIconKind(step) {
@@ -6695,7 +6794,9 @@ function stepIconKind(step) {
   if (step.step.some((h) => h.kind === "run"))
     return "run";
   const first = step.step[0]?.kind;
-  return first === "copy" || first === "terminal" ? "copy" : first === "open" || first === "link" ? "open" : undefined;
+  if (first === undefined)
+    return;
+  return first === "open" || first === "link" ? "open" : "copy";
 }
 function helpEffect(item, help) {
   switch (help.kind) {
@@ -6707,6 +6808,8 @@ function helpEffect(item, help) {
       return { kind: "open", target: help.url, name: help.name ?? linkName(help.url) };
     case "copy":
       return { kind: "copy", text: help.text, name: help.name ?? "snippet", isCommand: false };
+    case "copy-file":
+      return help;
     case "terminal": {
       const name = help.name ?? clipLabel(help.command, 32);
       return help.computer === undefined ? { kind: "copy", text: help.command, name, isCommand: true } : { kind: "copy", text: help.command, name: `${name} for ${help.computer}`, isCommand: false };
@@ -7210,7 +7313,14 @@ function isUndoable(c) {
 function pendingResult(effects, at, pressId) {
   return {
     state: "pending",
-    parts: effects.flatMap((e) => e.kind === "send" ? [] : [{ kind: e.kind, name: e.name, isCommand: e.kind === "copy" && e.isCommand, error: null }]),
+    parts: effects.flatMap((e) => e.kind === "send" ? [] : [
+      {
+        kind: e.kind === "copy-file" ? "copy" : e.kind,
+        name: e.name,
+        isCommand: e.kind === "copy" && e.isCommand,
+        error: null
+      }
+    ]),
     at,
     ...pressId ? { pressId } : {}
   };
@@ -21479,7 +21589,7 @@ function isRunByLook({ effects, ledger, lasts, drop }, s) {
   if (holdsMessage)
     return false;
   if (effects.length > 0)
-    return effects.every((e) => e.kind === "open" || e.kind === "copy");
+    return effects.every((e) => e.kind === "open" || e.kind === "copy" || e.kind === "copy-file");
   return changesNothing({ effects, ledger, lasts, drop }, s);
 }
 function withRan(lasts, rowId, ran) {
@@ -28701,6 +28811,55 @@ var nodeStatusRecords = (host, dir, sessionId) => ({
   files: nodeRecordFiles
 });
 
+// ../core/domain/file-text.ts
+var COPIED_FILE_LIMIT = 1024 * 1024;
+var GONE_CODE2 = 3;
+var NO_FILE_CODE = 4;
+var TOO_LARGE_CODE = 5;
+var CHANGED_CODE = 6;
+var READ = `
+case $1 in "~/"*) path=$HOME/\${1#??} ;; *) path=$1 ;; esac
+real=$(readlink -n -f "$path" && printf end) || exit ${GONE_CODE2}
+real=\${real%end}
+[ -e "$real" ] || exit ${GONE_CODE2}
+[ -f "$real" ] || exit ${NO_FILE_CODE}
+size=$(wc -c < "$real") || exit 1
+[ "$size" -le "$2" ] || exit ${TOO_LARGE_CODE}
+head -c "$2" "$real" || exit 1
+[ "$(wc -c < "$real")" -eq "$size" ] || exit ${CHANGED_CODE}
+printf end
+`;
+var READ_TIMEOUT_MS = 1e4;
+var FILE_REFUSALS = {
+  "no-folder": "the session's folder is not known",
+  gone: "it no longer exists",
+  "not-a-file": "it is not a file",
+  "too-large": "it is over 1 MB",
+  changed: "it changed while the inbox read it",
+  unread: "the inbox could not read it"
+};
+var REFUSAL_OF_CODE = new Map([
+  [GONE_CODE2, "gone"],
+  [NO_FILE_CODE, "not-a-file"],
+  [TOO_LARGE_CODE, "too-large"],
+  [CHANGED_CODE, "changed"]
+]);
+var NOT_TEXT = /[\0\u{fffd}]/u;
+var copyProblem = (text) => text === "" ? "it is empty" : NOT_TEXT.test(text) ? "it is not a text file" : null;
+async function copyFileText(run, path, folder, copy) {
+  const isFromAnywhere = path.startsWith("~/") || isAbsolutePathOn(folder, path);
+  if (!isFromAnywhere && !folder)
+    return FILE_REFUSALS["no-folder"];
+  const target = isFromAnywhere || !folder ? path : joinPath(folder, path.replace(/^\.\//, ""));
+  const argv = ["sh", "-c", READ, "sh", target, String(COPIED_FILE_LIMIT)];
+  const read = await run(argv, { cwd: "/", timeoutMs: READ_TIMEOUT_MS });
+  const isWhole = read.code === 0 && read.stdout.endsWith("end");
+  if (!isWhole)
+    return FILE_REFUSALS[REFUSAL_OF_CODE.get(read.code) ?? "unread"];
+  const text = read.stdout.slice(0, -"end".length);
+  return copyProblem(text) ?? copy(text);
+}
+
 // src/host-sessions.ts
 var WAKE_MARGIN_MS = 250;
 function sessionIdInFile(file) {
@@ -28860,7 +29019,7 @@ function sessionCalls(context) {
         const why = await sendToAgent(ctx, text);
         return why === null ? { state: "accepted", queuedId: null } : { state: "rejected", reason: why };
       },
-      perform: async (_s, effect) => effect.kind === "scroll" ? NO_CONVERSATION_SCROLL : effect.kind === "copy" ? deps.copy(effect.text) : openTarget(run, effect.target, cwd, deps.home),
+      perform: async (_s, effect) => effect.kind === "scroll" ? NO_CONVERSATION_SCROLL : effect.kind === "copy" ? deps.copy(effect.text) : effect.kind === "copy-file" ? copyFileText(run, effect.path, cwd, deps.copy) : openTarget(run, effect.target, cwd, deps.home),
       refreshPrsIfDue: async () => fetchPrsWhenDue(ctx, true),
       checkDelegatesIfDue: async () => checkDelegatesWhenDue(ctx),
       refreshPrs: () => prFetches.fetchNow(id, async () => {
