@@ -6,6 +6,7 @@ import {
   SAME_ID,
   WORKER,
   type Panel,
+  activePage,
   buttonOf,
   fileOf,
   found,
@@ -54,7 +55,7 @@ async function onAll(open?: () => Promise<Panel>) {
   return panel
 }
 
-const isDrawn = (panel: Panel, id: string) => allOf(panel.paint()).some(n => n.id === id)
+const isDrawn = (panel: Panel, id: string) => allOf(paintPage(panel)).some(n => n.id === id)
 
 const looksOf = (nodes: Painted[]) =>
   nodes.map(n => [n.id, n.text, n.style, [...n.springs], [...n.transitions], [...n.delays], [...n.easeIns]])
@@ -263,7 +264,7 @@ test('a coordinator’s page opened again draws the rows at its top at once, whe
   panel.panel.scroll?.read()
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
-  const goal = allOf(panel.paint()).find(n => n.id?.startsWith('box '))?.id
+  const goal = allOf(paintPage(panel)).find(n => n.id?.startsWith('box '))?.id
   if (goal === undefined || goal === null) throw new Error('the page draws no block')
   expect(isDrawn(panel, goal)).toBe(true)
   listOn(panel).scroll.y = FAR / 2
@@ -276,8 +277,18 @@ test('a coordinator’s page opened again draws the rows at its top at once, whe
   panel.paint()
   Object.assign(listOn(panel).scroll, { viewport: FAR })
   panel.panel.scroll?.read()
-  openByName(panel, LEAD)
-  expect([isDrawn(panel, goal), isDrawn(panel, goal)]).toEqual([true, true])
+  const frames: boolean[] = []
+  const stop = panel.onDraw(root => {
+    const top = panel.panel.pages.top
+    if (top.is === 'session' && top.key === keyOf(LEAD)) frames.push(allOf(activePage(root)).some(n => n.id === goal))
+  })
+  try {
+    openByName(panel, LEAD)
+    panel.drawAsked()
+  } finally {
+    stop()
+  }
+  expect(frames.slice(0, 2)).toEqual([true, true])
 })
 
 test('a drag past the blocks on screen asks for a draw again after Herdr stopped the draw of more', async () => {

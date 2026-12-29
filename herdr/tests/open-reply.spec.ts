@@ -328,13 +328,12 @@ for (const { by, at, cover, go, to } of COVERED) {
   test(`the enter after ${by} sends no half-typed reply of the page it covered, and the draft stays`, async () => {
     const panel = await openedOn(at)
     if (at === LEAD) panel.click(found(panel.paint(), 'tab needsYou'))
-    openReply(panel, pageRow('d13'))
+    const field = openReply(panel, pageRow('d13'))
     const { page } = panel.panel
     cover(panel)
     await drawTwice(panel)
     go(panel)
-    const field = panel.panel.input?.state as unknown as StandInField | undefined
-    field?.submit()
+    field.submit()
     await panel.settle()
     expect(pressesSent()).toEqual([])
     await drawTwice(panel)

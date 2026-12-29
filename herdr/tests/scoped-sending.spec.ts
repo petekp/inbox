@@ -313,7 +313,7 @@ test('a row being sent on a coordinator’s page counts neither in its tab nor i
   if (tab === undefined) throw new Error('the tab shows no count')
   answers(panel)
   paintUpdate(panel)
-  expect(blockOf(panel, ROW)?.settled).not.toBeNull()
+  expect(blockOf(panel, ROW)?.settled?.label).toBe('↳ Sending: Flick')
   wait(panel, 1_000)
   expect(countsOf()).toEqual({ tab: tab - 1, rows: rows - 1 })
 })
