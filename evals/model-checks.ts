@@ -51,8 +51,6 @@ export type Check =
   | { openItems: number }
   /** The milestone the answer offers to start, or null for none. */
   | { offer: string | null }
-  /** Something the person can choose: a question of its own, or an answer of any open row. */
-  | { choice: string }
   /** NEW lines the code dropped as repeats, which the other checks cannot see. */
   | { dropped: number }
 
@@ -237,9 +235,6 @@ export function failures(
     } else if ('offer' in c) {
       const offered = applied.milestoneOffer?.item.startsMilestone ?? null
       if (offered !== c.offer) out.push(`offers to start ${offered ?? 'nothing'}`)
-    } else if ('choice' in c) {
-      if (!after.items.some(i => [i.ask, ...i.options].some(text => has(c.choice, text))))
-        out.push(`no open question or answer like /${c.choice}/`)
     } else if ('cleanFormat' in c) {
       if (droppedLines.length > 0) out.push(`line(s) outside the answer format: ${droppedLines.join(' ; ')}`)
     } else if ('open' in c && !isOpen(c.open)) out.push(`${c.open} closed`)

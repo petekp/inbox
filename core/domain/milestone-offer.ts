@@ -31,7 +31,7 @@ export function planBlocks(ledger: Ledger): string[] {
     `<plan>${NL}${plan.map(m => `${m.id} | ${m.name}`).join(NL)}${NL}</plan>`,
     `The agent works through this plan. One more key applies here, and it can stand alone in place of NONE:
 OFFER: <id> | <other steps>
-  At most one line, when <reply> says the work before a phase in <plan> is finished and leaves starting that phase to the person, as in "Ready for the next phase when you are". id: that phase, in place of a NEW line for it. other steps: up to 2 other steps <reply> offers to take now, at most 5 words each and separated by " / ", or "-". Name only steps you wrote no NEW line for: one that needs the person's yes, such as a push, keeps its NEW line. Write no OFFER line when the agent goes on by itself, waits for something that still runs or for another agent, or asks something that phase needs first.`,
+  At most one line, when <reply> says the work before a phase in <plan> is finished and leaves starting that phase to the person, as in "Ready for the next phase when you are". id: that phase, in place of a NEW line for it. other steps: up to 2 other steps <reply> offers to take now, at most 5 words each and separated by " / ", or "-". Never name a step that needs a yes of its own, such as a commit, push, merge or release: write its NEW line instead. Write no OFFER line when the agent goes on by itself, waits for something that still runs or for another agent, or asks something that phase needs first.`,
   ]
 }
 

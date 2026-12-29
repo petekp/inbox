@@ -87,7 +87,7 @@
         "offer": "m2"
       },
       {
-        "choice": "push"
+        "new": "push"
       },
       {
         "cleanFormat": true
