@@ -96,7 +96,12 @@ export function orderPrs(
   }
   const numbers = input.numbers.map(prNumber)
   if (numbers.includes(null)) return unchanged(ledger, 'Not set: numbers must be PR numbers, such as 3401.')
-  const known = [...ledger.prs, ...Object.keys(prViews.views), ...(prViews.branchRef ? [prViews.branchRef] : [])]
+  const known = [
+    ...ledger.prs,
+    ...(ledger.otherPrs ?? []),
+    ...Object.keys(prViews.views),
+    ...(prViews.branchRef ? [prViews.branchRef] : []),
+  ]
   const repo = repoOfName(trimmed(input.repo), known, null)
   if (repo === null) return unchanged(ledger, 'Not set: give repo as owner/name.')
   const refs = [...new Set(numbers.flatMap(n => (n === null ? [] : [refOf(repo, n)])))]

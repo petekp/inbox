@@ -1,5 +1,7 @@
 import { type GlabHosts, glabHostsIn, sshHostnameIn } from './glab-hosts'
 import type { GhRun } from './pr-fetch'
+import type { Place } from '../../types'
+import { forgeOfRepo, gitlabParts } from './forge'
 
 /**
  * Runs a command and never throws: a command still running at `timeoutMs` ends with code -2, and one that cannot
@@ -28,7 +30,7 @@ const GIT_TIMEOUT_MS = 5000
  * then `github`, then `origin`, then any other. It is "owner/name" on GitHub and "host/group/project" on GitLab. It is
  * null when no remote is on GitHub or a GitLab host glab knows, and undefined when git could not list them.
  */
-export type GitPlace = { branch: string | null; repo: string | null | undefined }
+export type GitPlace = { branch: string | null; repo: string | null | undefined } & Pick<Place, 'remotePaths'>
 
 const REMOTE_ORDER = ['upstream', 'github', 'origin']
 
@@ -48,9 +50,14 @@ export async function gitPlaceIn(run: Run, folder: string): Promise<GitPlace> {
   const needsGlabHosts = listed !== null && !isOnGithub && listed.some(r => isOnOtherHost(r.url))
   const gitlabHosts = needsGlabHosts ? await gitlabHostsFor(run, folder, listed) : DEFAULT_GLAB_HOSTS
 
+  const paths = [...new Set((listed ?? []).flatMap(r => remotePathOf(r.url) ?? []))]
+  const repo = listed ? forgeRepoIn(listed, gitlabHosts) : undefined
+  const isRepoOnlyPath = paths.every(path => repo && pathOfRepo(repo) === path)
+
   return {
     branch: branch.code === 0 ? branch.stdout.trim() || null : null,
-    repo: listed ? forgeRepoIn(listed, gitlabHosts) : undefined,
+    repo,
+    ...(isRepoOnlyPath ? {} : { remotePaths: paths }),
   }
 }
 
@@ -118,6 +125,17 @@ function otherHostOf(url: string): { host: string; path: string; isSsh: boolean 
 
   return host && m?.[4] ? { host: host.toLowerCase(), path: m[4], isSsh: !m[1] } : null
 }
+
+/** A remote's URL on any host, an SSH alias included, with or without its user: git prints a push's URL without it. */
+const REMOTE_PATH =
+  /^(?:(?:https?|ssh|git):\/\/(?:[^@/]+@)?[\w.-]+(?::\d+)?\/|(?:[^@/:]+@)?[\w.-]+:)((?:[\w.-]+\/)+[\w.-]+?)(?:\.git)?\/?$/
+
+/** The path of a remote's URL on any host, as "owner/name" in lower case, or null for a URL that is no remote's. */
+export const remotePathOf = (url: string): string | null => REMOTE_PATH.exec(url)?.[1]?.toLowerCase() ?? null
+
+/** A repository's path without its host, in lower case, to compare with `remotePathOf`, whose host can be an SSH alias. */
+export const pathOfRepo = (repo: string): string =>
+  (forgeOfRepo(repo) === 'gitlab' ? gitlabParts(repo).path : repo).toLowerCase()
 
 /**
  * "host/group/project" of a remote's URL on a GitLab host glab knows, or null for a remote elsewhere. A remote on a
