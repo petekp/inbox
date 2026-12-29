@@ -30,7 +30,7 @@ import {
   changeFolds,
   planConnection,
 } from './client-shared.js'
-import { localEffects, previewPathOf, showFile } from './client-local-work'
+import { expectPdf, localEffects, previewPathOf, showFile } from './client-local-work'
 import { record, strings, isReceipt, isSnapshot } from './client-view'
 import { HELPER_HEADER, VIEW_SCHEMA, VIEW_SCHEMA_HEADER } from './wire-schema'
 import type { Answer, Result, Sources, Store } from './app.contract.d.ts'
@@ -420,7 +420,7 @@ const sources: Sources = {
     await discardSavedDraft(storage, id, drafts)
     return { ok: true, id, state: 'stored', error: '' }
   },
-  loadInbox: async ([session, folds, collapsed, collapses, mode], _store, storage) => {
+  loadInbox: async ([session, folds, collapsed, collapses, mode], _store, storage, native) => {
     if (viewing?.session !== session) viewing = { session, since: 0 }
     const visit = viewing
     const shownSince = visit.since
@@ -445,6 +445,7 @@ const sources: Sources = {
       ),
     )
     if (value.connected && visit.since === 0) visit.since = value.serverNow
+    expectPdf(native, [...value.asks, ...value.findings])
     return value
   },
   press: async ([session, key, text, row, draft, previousId, undo, revision], _store, storage) => {

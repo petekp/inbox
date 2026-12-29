@@ -86,6 +86,17 @@ type ViewerFile = {
   headers: Record<string, string>
 }
 
+/** Has the iPhone get ready to show a PDF when a row opens one, since iOS takes seconds to draw its first. */
+export function expectPdf(native: NativeModule | null | undefined, rows: Result<'loadInbox'>['asks']): void {
+  const opensPdf = rows.some(row => row.allActions.some(({ viewerFile }) => /\.pdf$/i.test(viewerFile)))
+  if (!opensPdf || !native?.available) return
+  try {
+    native.call({ expect: 'pdf' })
+  } catch {
+    // The web page's module takes no calls.
+  }
+}
+
 /**
  * Opens iOS's own viewer now and loads the file into it. Resolves once the file shows, or with false when the person
  * closed the viewer first. Rejects with the words the viewer shows in place of the file.
