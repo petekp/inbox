@@ -63,7 +63,7 @@ Exact refuses a reply over 8,000 characters. Every app uses that limit for one m
 
 ## What the buttons cover
 
-- OK and Comment act on one point. A point has one answer, so a comment takes the place of an OK. Emptying the comment clears it. An OK or a finished comment goes to the next point without an answer. On the last one the page stays, with every mark in the strip and Send ready. Enter finishes the comment in every app. It never sends the page, because a person writing several comments would send too early.
+- OK and Comment act on one point. A point has one answer, so a comment takes the place of an OK. Emptying the comment clears it, and leaves an OK it was typed over. An OK or a finished comment goes to the next point without an answer. On the last one the page stays, with every mark in the strip and Send ready. Enter finishes the comment in every app. It never sends the page, because a person writing several comments would send too early.
 - "Send 3 of 7" sends the answers given so far, and lists the others as not answered.
 - All good gives an OK to every point without an answer, then sends. It never covers a point with a comment, and its label says so, as "All good but 3". It is not there while a point that changed waits for a new answer. Comments not sent yet go with it.
 - Before and After swap the picture in place at once, on a point with an earlier picture or one that changed.

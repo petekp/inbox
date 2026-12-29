@@ -75,6 +75,10 @@ const nameOf = (path: string): string => path.split('/').at(-1) ?? ''
 
 const keyOf = (path: string, machine: string | null): string => `${machine ?? ''} ${path}`
 
+const notCopied = (machine: string | null): { problem: string } => ({
+  problem: machine === null ? 'it could not be copied' : `it could not be fetched from ${machine}`,
+})
+
 type Kept = { shown: NonNullable<PictureShown>; at: number }
 
 /**
@@ -84,6 +88,7 @@ type Kept = { shown: NonNullable<PictureShown>; at: number }
 export class PointPictures {
   private readonly kept = new Map<string, Kept>()
   private isTidy = false
+  private fetches = 0
 
   constructor(private readonly io: PictureIo) {}
 
@@ -102,7 +107,8 @@ export class PointPictures {
   /** Copies the picture at `path` on `machine`. `shownOf` then gives the copy, or why there is none. */
   async copy(path: string, machine: string | null): Promise<void> {
     const key = keyOf(path, machine)
-    const shown = await this.copied(path, machine, `${FOLDER}/${hashOf(key)}-${nameOf(path)}`)
+    const drawn = `${FOLDER}/${hashOf(key)}-${nameOf(path)}`
+    const shown = await this.copied(path, machine, drawn).catch(() => notCopied(machine))
     this.kept.set(key, { shown, at: Date.now() })
   }
 
@@ -115,8 +121,7 @@ export class PointPictures {
     const code =
       machine === null ? (await io.run(script(COPY, path, copy), opts)).code : await this.fetched(path, machine, copy)
     if (code === MISSING_CODE) return { problem: 'the file is missing' }
-    if (code !== 0)
-      return { problem: machine === null ? 'it could not be copied' : `it could not be fetched from ${machine}` }
+    if (code !== 0) return notCopied(machine)
     const small = `${drawn}.small.png`
     const [described, shrunk] = await Promise.all([
       io.run(script(DESCRIBE, copy), opts),
@@ -136,7 +141,9 @@ export class PointPictures {
     const read = `[ -f "$1" ] || exit ${MISSING_CODE}; base64 < "$1"`
     const { code, stdout } = await io.runOn(machine)(script(read, path), { ...opts, timeoutMs: FETCH_MS })
     if (code !== 0) return code
-    const text = `${copy}.txt`
+    this.fetches += 1
+    // Herdr writes no file that is there already, and one can be left by a fetch that was cut short.
+    const text = `${copy}.${Date.now()}-${this.fetches}.txt`
     await io.write(text, stdout)
 
     return (await io.run(script(DECODE, text, copy), opts)).code

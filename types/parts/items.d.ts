@@ -76,8 +76,8 @@ export type PointAnswer = { comment: string | null; on: Pick<Point, 'text' | 'pr
 export type SentPointAnswer = PointAnswer & { at: number; before?: SentPointAnswer }
 
 /**
- * An answer the person has not sent. `replaced` is the comment they gave before they pressed OK, which taking the OK
- * back brings back.
+ * An answer the person has not sent. `replaced` is what it took the place of: under an OK, the comment that taking the
+ * OK back brings back, and under a comment still being typed, the OK that comes back if the field closes blank.
  */
 export type DraftPointAnswer = PointAnswer & { replaced?: PointAnswer }
 

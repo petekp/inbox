@@ -25,6 +25,8 @@ type CaptionBox = {
 }
 
 const PAD_Y = 4
+/** How far a height that Herdr reports at a zoom can be off, in points. */
+const ZOOM_SLACK = 0.5
 /** How much of the lower edge fades while the words are longer than their room. The end of the words scrolls clear of it. */
 const FADE_H = 18
 
@@ -39,7 +41,7 @@ function lineEl(line: CaptionLine, t: Theme): Element {
 /** The point's number, name and words, at the band's left. Longer words scroll in the same room. */
 export function pointsCaptionEl({ key, number, name, lines, height, layout, t, measured }: CaptionBox): Element {
   const { width, bottom, height: room } = layout.caption
-  const isLonger = height !== null && height > room
+  const isLonger = height !== null && height > room + ZOOM_SLACK
   const paper = flatten(t.background, t.background)
   const words = v_flex()
     .id('points words')

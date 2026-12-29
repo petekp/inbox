@@ -28,6 +28,8 @@ const run: Run = async args => {
   return { code: await child.exited, stdout, stderr }
 }
 
+const writeNew = (path: string, text: string) => writeFile(path, text, { flag: 'wx' })
+
 function lookPictures() {
   const pictures = new PointPictures({
     home: () => appHome,
@@ -36,7 +38,7 @@ function lookPictures() {
       machinesAsked.push(machine)
       return run
     },
-    write: writeFile,
+    write: writeNew,
   })
   const shown = async (path: string, machine: string | null = null) => {
     const first = pictures.shownOf(path, machine)
@@ -70,6 +72,13 @@ for (const { place, machine } of [
     await rm(path)
     expect((await lookPictures().shown(path, machine)).then).toEqual(then)
   })
+
+test('two pages open at once each get the picture from another machine', async () => {
+  const path = await agentPicture()
+  const { shown } = lookPictures()
+  for (const { then } of await Promise.all([shown(path, 'box-2'), shown(path, 'box-2')]))
+    expect(then).toMatchObject({ size: { width: 1, height: 1 } })
+})
 
 test('a picture whose file is gone says so', async () => {
   const gone = join(agentFolder, 'gone.png')

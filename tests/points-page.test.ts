@@ -46,6 +46,16 @@ test('a point takes an OK or a comment, each taking the other’s place, and a s
   expect(marks(after(back, S, comment('Rule 3', ' ')))).toEqual(['-', '-', '-', '-'])
 })
 
+test('a comment typed over an OK and erased leaves the OK, and one that was finished does not', () => {
+  const ui = after(opened(), S, [{ type: 'point-ok', name: 'Rule 1' }])
+  const erased = after(ui, S, comment('Rule 1', ''))
+  expect(marks(erased)).toEqual(['ok', '-', '-', '-'])
+  expect(marks(after(erased, S, [{ type: 'point-ok', name: 'Rule 1' }]))).toEqual(['-', '-', '-', '-'])
+  const finished = after(ui, S, comment('Rule 1', 'Shorter'))
+  expect(marks(finished)).toEqual(['comment', '-', '-', '-'])
+  expect(marks(after(finished, S, comment('Rule 1', '')))).toEqual(['-', '-', '-', '-'])
+})
+
 test('Send names how many answers go, and All good names the points it leaves out', () => {
   const ui = twoAnswered()
   expect(shown(opened())).toMatchObject({ send: { label: 'Send', press: null }, allGood: { label: 'All good' } })

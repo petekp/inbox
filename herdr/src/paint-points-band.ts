@@ -238,19 +238,15 @@ export function pointsBandEl(band: PointsBand): Element {
         .when(opening !== null, e =>
           opening
             ? e.child(
-                div()
-                  .flex_none()
-                  .max_w(OPEN_MAX_W)
-                  .child(
-                    pillEl(
-                      {
-                        id: 'points open',
-                        label: opening.button.label,
-                        press: opening.button.isOut ? null : acts.press(opening.button),
-                      },
-                      inks,
-                    ),
-                  ),
+                pillEl(
+                  {
+                    id: 'points open',
+                    label: opening.button.label,
+                    maxW: OPEN_MAX_W,
+                    press: opening.button.isOut ? null : acts.press(opening.button),
+                  },
+                  inks,
+                ),
               )
             : e,
         )

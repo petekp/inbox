@@ -1,4 +1,4 @@
-import type { Draft, DraftPointAnswer, Item, Point, PointsPageUi } from '../../types'
+import type { Draft, DraftPointAnswer, Item, Point, PointAnswer, PointsPageUi } from '../../types'
 import { sameText } from '../domain/ask-words'
 import {
   answerKey,
@@ -67,13 +67,21 @@ function okPressed(answers: DraftAnswers, point: Point): DraftAnswers {
   const key = answerKey(answers, point.name) ?? point.name
   const given = givenAnswers(answers)[key]
   const isOkNow = given?.comment === null && isAnswerCurrent(point, given)
-  const replaced = answers[key]?.replaced
+  const before = answers[key]?.replaced
+  const replaced = before && before.comment !== null ? before : undefined
   if (isOkNow && replaced) return { ...answers, [key]: replaced }
   const isSentOk = point.answer?.comment === null && isAnswerCurrent(point, point.answer)
   if (isOkNow || (isSentOk && !given)) return without(answers, key)
   const comment = given && given.comment !== null ? given : replaced
 
   return { ...answers, [key]: { comment: null, on: pointAsSeen(point), ...(comment ? { replaced: comment } : {}) } }
+}
+
+/** The comment `text` typed in the place of `was`. It keeps an OK, which comes back if the field closes blank. */
+function typedOver(was: DraftPointAnswer | undefined, text: string, on: PointAnswer['on']): DraftPointAnswer {
+  const ok = was?.comment === null ? was : was?.replaced
+
+  return { comment: text, on, ...(ok ? { replaced: { comment: ok.comment, on: ok.on } } : {}) }
 }
 
 type Shown = Omit<PointsPageUi, 'id'>
@@ -129,7 +137,7 @@ function pointsAfter(
       if (!field) return page
       const key = answerKey(page.answers, field.name) ?? field.name
 
-      return { ...page, answers: { ...page.answers, [key]: { comment: e.text, on: field.on } } }
+      return { ...page, answers: { ...page.answers, [key]: typedOver(page.answers[key], e.text, field.on) } }
     }
     case 'point-comment-done':
       return page.field ? answered(page, points, page.field.name) : page

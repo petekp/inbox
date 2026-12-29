@@ -32,12 +32,14 @@ type Pill = {
   isFilled?: boolean
   isPlain?: boolean
   isOn?: boolean
+  /** The most it takes. A longer label is cut, and it gives way to what is beside it. */
+  maxW?: number
   press: Press | null
 }
 
 /** A button of the window: filled, outlined, or with `isPlain` its label alone. `isOn` says that what it opens is open. */
 export function pillEl(
-  { id, label, tip, isFilled = false, isPlain = false, isOn = false, press }: Pill,
+  { id, label, tip, isFilled = false, isPlain = false, isOn = false, maxW, press }: Pill,
   { ink, paper }: Ink,
 ): Element {
   const fillAt = (share: number) => (isFilled ? mixInto(ink, paper, 1 - share) : mixInto(ink, paper, share))
@@ -59,7 +61,14 @@ export function pillEl(
     .whitespace_nowrap()
     .accessibility_label(label)
     .when(tip !== undefined, e => e.tooltip(tip ?? ''))
-    .child(label)
+    .when(maxW === undefined, e => e.child(label))
+    .when(maxW !== undefined, e =>
+      e
+        .flex_shrink_1()
+        .min_w(0)
+        .max_w(maxW ?? 0)
+        .child(div().min_w(0).truncate().child(label)),
+    )
   if (press === null) return el.opacity(OUT_OPACITY).disabled(true)
 
   return el
