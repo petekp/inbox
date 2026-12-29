@@ -79,7 +79,7 @@ check() {
     else
         echo "  x $label"
         if grep -q '^(pass)' "$log" && grep -q '^(fail)' "$log"; then
-            grep -A1 -E '^\(fail\)| pass$| fail$|^Ran ' "$log" | grep -v '^--$' | sed 's/^/      /'
+            grep -A1 -E '^\(fail\)| pass$| fail$|^Ran |^Herdr return ' "$log" | grep -v '^--$' | sed 's/^/      /'
         else
             sed 's/^/      /' "$log"
         fi

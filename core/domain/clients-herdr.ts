@@ -141,5 +141,9 @@ export const HERDR: LookTable = {
     'not-taking-presses': { kind: 'full' },
     'fault-report': { kind: 'host' },
     'next-session': { kind: 'full' },
+    'question-points': {
+      kind: 'unsupported',
+      reason: 'Draws no page for the points yet, and no agent can record any.',
+    },
   },
 }

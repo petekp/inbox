@@ -1,5 +1,6 @@
-import type { LastAction, Draft, Closed } from '../../types'
+import type { LastAction, Draft, Closed, UiState } from '../../types'
 import { isUndoable } from './pressed'
+import { givenAnswers } from '../domain/point-answers'
 import { isPrRowId } from '../domain/presses'
 import { RUNNING_FRAMES } from './help'
 import { textMark } from './marks'
@@ -236,20 +237,29 @@ export function keptDiscards(discarded: Record<string, number>, shownSince: numb
   return Object.fromEntries(Object.entries(discarded).filter(([, at]) => isShownSince(at, shownSince)))
 }
 
-export const hasWords = (d: Draft) => d.text.trim() !== ''
+/** Whether `d` answers a point: an OK, or a comment that has words. */
+export const hasAnswers = (d: Draft) => Object.keys(givenAnswers(d.points)).length > 0
+
+export const hasWords = (d: Draft) => d.text.trim() !== '' || hasAnswers(d)
 
 /** Whether the person typed the words draft `d` holds, which a field opened with a seed starts without. */
-export const hasTypedWords = (d: Draft) => hasWords(d) && d.text !== d.seed
+export const hasTypedWords = (d: Draft) => (d.text.trim() !== '' && d.text !== d.seed) || hasAnswers(d)
 
 /** The rows whose draft holds words. */
 export function draftedRows(drafts: Record<string, Draft>): string[] {
   return Object.keys(drafts).filter(id => drafts[id] !== undefined && hasWords(drafts[id]))
 }
 
-/** The row whose field is open and each row whose draft holds words. Opening a field gives its row a draft. */
-export function heldReplies(typing: string | null, drafts: Record<string, Draft>): Record<string, number> {
+/** The row the person is writing on: the one whose field is open, else the question whose points page is. */
+export const writingOn = (ui: Pick<UiState, 'typing' | 'pointsPage'>): string | null =>
+  ui.typing ?? ui.pointsPage?.id ?? null
+
+/** The row the person is writing on and each row whose draft holds words. Opening a field gives its row a draft. */
+export function heldReplies(ui: Pick<UiState, 'typing' | 'pointsPage' | 'drafts'>): Record<string, number> {
+  const writing = writingOn(ui)
+
   return Object.fromEntries(
-    Object.entries(drafts).flatMap(([id, d]) => (id === typing || hasWords(d) ? [[id, d.since]] : [])),
+    Object.entries(ui.drafts).flatMap(([id, d]) => (id === writing || hasWords(d) ? [[id, d.since]] : [])),
   )
 }
 

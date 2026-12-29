@@ -1,6 +1,6 @@
 # Answering a question with several points
 
-Status: proposed. Nothing is built. "Every rule on one page" was picked on 2026-12-28 from four mocks.
+Status: building. The first two pull requests below are built. "Every rule on one page" was picked on 2026-12-28 from four mocks.
 
 An agent sometimes asks for one decision on several things at once, such as seven design rules to approve. Today the person reads them in the chat or in a browser page, and types one long reply. This plan lets the agent hand over the points with the question. Inbox then opens them on one page that slides in over the list. Each point has its text, its picture, OK and Comment. One Send answers all of them.
 
@@ -8,7 +8,7 @@ A point is one numbered part of a question that the person can agree to or comme
 
 ## How the agent hands over the points
 
-`record` gains one field, `points`, for a question. It is a list of 2 to 12 texts. The first line of each is its name, at most 60 characters, and the rest is at most 600 characters of plain text. Names must differ.
+`record` gains one field, `points`, for a question. It is a list of 2 to 12 texts. The first line of each is its name, at most 60 characters, and the rest is at most 600 characters of plain text. Names must differ. A number the agent writes before a name is dropped, since the page numbers the points.
 
 - A field is needed because `context` holds 200 characters, and Inbox cannot tell where a point starts in free text. It could then not show which point an OK or a comment is for.
 - Seven separate questions would need no field. They would also make seven rows, seven messages and seven agent turns for one decision.
@@ -16,7 +16,9 @@ A point is one numbered part of a question that the person can agree to or comme
 - `points` takes the place of `options`, `option_notes` and `rec`. A record with both is refused, since the page would ask for two kinds of answer. The answers that ask the agent for a `rec`, for notes or for something to look at leave out a question with points that has pictures.
 - The text is drawn plain, as every row's text is, so no app needs a Markdown reader.
 
-A host copies each picture as it records the question. An agent often deletes or overwrites its own file, and an OK must stay tied to the picture the person saw. The copies go in a folder of their own, `pictures`, in Inbox's state folder. A copy stays while an open question names it, and for 14 days after the question closes, so Undo finds it. The previews folder cannot hold them, since its cleanup removes any file that is not a previews page.
+A host copies each picture as it records the question. An agent often deletes or overwrites its own file, and an OK must stay tied to the picture the person saw. The copies go in a folder of their own, `pictures`, in Inbox's state folder. A copy stays while an open question names it, and for 14 days after the question closes, so Undo finds it. The previews folder cannot hold them, since its cleanup removes any file that is not a previews page. A copy is named by its content, so a file the agent overwrote counts as a changed picture, and the same picture is stored once.
+
+The folder holds at most 250 MB. One question can bring 60 MB, so 14 days of them could fill a disk. Past the limit, the oldest copies of closed questions go first. A copy that an open question names is never removed to make room. If there is still no room, the new picture is left out, as one over 5 MB is.
 
 A picture may be PNG, JPEG, WebP, GIF or SVG, at most 5 MB and 8,000 pixels a side. When a file is missing or breaks a limit, the question is still recorded, and the answer to the agent names the picture that was left out. The page shows "No picture: the file is missing" in its place, since Herdr draws an empty space for such a file.
 
@@ -41,7 +43,7 @@ Send makes one new press, `answer-points`, which carries the answers by point na
 Re "Approve the seven scrolling rules?":
 OK: 1 Page keeps its place, 2 Header stays, 4 Tabs remember.
 Comment on 3 Lists keep their place: Only when the list is longer than the screen.
-Not answered: 5 Search, 6 Dialogs, 7 Side panel. 7 changed after my OK.
+Not answered: 5 Search, 6 Dialogs, 7 Side panel. You changed 7 after my OK.
 ```
 
 - Every point is named, since the message can wait for the agent's turn to end, and the agent may reorder its points meanwhile.
@@ -76,6 +78,8 @@ A record with new `points` replaces the whole list, by the question's id or by a
 An open field keeps its words and its caret, and the point being typed in stays where it is on screen. A Send that crosses with a change sends nothing. The existing row check refuses it with "This changed before your press. Nothing was sent."
 
 ## What each app draws
+
+The page has no line that repeats what a mark or a button's label shows. An answered point has its mark and no "Answered" beside it. The count is only in Send's label.
 
 Only one field is open at a time in every app, and the other comments show as text. A press on a comment opens its field. This fits the shared controller, which knows one open field. Herdr, checked in the real app, could also hold seven.
 
@@ -119,37 +123,40 @@ The iPhone app and Safari pass with changes, on an iPhone 17 Pro simulator with 
 
 ## Who owns each rule
 
-A new page, `docs/looks/owners-question-points.md`, lists these. "New" marks a file to add.
+`docs/looks/owners-question-points.md` lists the built ones. "New" marks a file to add.
 
 | Rule | Owner |
 | --- | --- |
 | The field and its limits | `core/domain/tool-schemas.ts`, `core/domain/field-limits.ts`, `core/domain/record-input.ts` |
-| A point's name, when an answer still counts, and which points All good covers | `core/domain/question-points.ts` (new) |
+| A point's name | `core/domain/question-points.ts` |
+| When an answer still counts, which points All good covers, and saving and taking back answers | `core/domain/point-answers.ts` |
 | The message | `core/domain/press-messages.ts` |
 | How a record replaces the points, and what its answer asks for | `core/domain/record-update.ts`, `core/domain/question-checks.ts`, `core/domain/option-previews.ts` |
 | The points in the agent's text, and what may close the question | `core/domain/inbox-text.ts`, `core/domain/ledger-update.ts:applyUpdate` |
 | Copying and removing pictures | `core/runtime/point-pictures.ts` (new), with a file copy from each host |
-| The page: order, labels, buttons, first point without an answer | `core/view/points-page.ts` (new) |
-| Opening the page, answering and leaving | `core/view/ui-controller-points.ts` (new) |
-| What counts as a draft, and saving it | `core/view/timing.ts`, `core/view/typed-words.ts` |
-| A draft's life around a send | `core/view/ui-controller-reply.ts`, `core/view/ui-controller-sent-reply.ts` |
-| The press `answer-points`, applying it, and its Cancel | `core/domain/presses.ts`, `core/view/pressed.ts` |
-| The row's button and count | `core/view/action-plan.ts:rowKeyPlan` |
+| The page: order, labels, buttons, first point without an answer | `core/view/points-page.ts` |
+| Opening the page, answering and leaving | `core/view/ui-controller-points.ts` |
+| What counts as a draft, and saving it | `core/view/timing.ts`, `core/view/draft-parts.ts`, `core/view/typed-words.ts` |
+| A draft's life around a send | `core/view/ui-controller-sent-drafts.ts`, `core/view/ui-controller-sent-reply.ts` |
+| The press `answer-points`, applying it, and its Cancel | `core/domain/presses.ts`, `core/view/pressed.ts`, `core/view/pressed-points.ts` |
+| The row's button and count | `core/view/points-page.ts:pointsButton` |
 
 ## Pull requests
 
-The agent gets the field last. Until then the shared demo session and the tests hold a question with points, so each page can be seen and tested. No real question then depends on an app that cannot show it.
+The agent gets the field last. Until then the shared demo session, from pull request 3 on, and the tests hold a question with points, so each page can be seen and tested. No real question then depends on an app that cannot show it.
 
-1. The points, their limits, the message, and how a record replaces them, in `core/domain`. Nothing a person sees changes. Waits for nothing. It touches the same record files as [#2113](https://github.com/petekp/inbox/pull/2113).
-2. The page's plan, the controller, the drafts, the new press and the picture copies. It adds the `FeatureId` `question-points`, with an entry and a "Differences on purpose" row for each client that has no page yet. The row's button shows only where a client has the page. Waits for [#2207](https://github.com/petekp/inbox/pull/2207), which adds a press of its own in `presses.ts` and `pressed.ts`.
-3. Herdr's page. Waits for 2. It also carries points through `typed-saves.ts`, `typed-files.ts` and `core/remote/summary.ts`, which hold text alone today.
+1. Built. The points, their limits, the message, and how a record replaces them, in `core/domain`. Nothing a person sees changes, since an agent's points are read only once its `record` tool has the field. It touches the same record files as [#2113](https://github.com/petekp/inbox/pull/2113).
+2. Built. The page's plan, the controller, the drafts and the new press. It adds the `FeatureId` `question-points`, with an entry and a "Differences on purpose" row for each client that has no page yet. The row's button shows only where a client has the page.
+
+   Two parts follow in a pull request of their own, before 3: the picture copies, and the press that opens a point's page or link.
+3. Herdr's page. Waits for the picture copies. It adds a question with points to the shared demo session, which until then no look could draw. The person sees this first real page before 4 to 7 start. It also carries points through `typed-saves.ts`, `typed-files.ts` and `core/remote/summary.ts`, which hold text alone today, and the new press through `herdr/src/out.ts`, `controller.ts`, `herdr-provider.ts` and `core/remote/remote-press.ts`. Exact's page does the same in `exact/bridge/receipt-outcome.ts`.
 4. The Claude Code terminal and desktop page. Waits for 2.
 5. The Codex tab's page, which Antigravity's app also shows. Waits for 2.
 6. omp's page. Waits for 2.
 7. The iPhone and web page, with a higher `VIEW_SCHEMA` and the new press in the bridge's list of keys. Waits for 2.
 8. The field in the `record` schema and in the agent's text, and the paid test. Waits for 3 to 7.
 
-3 to 7 can go in any order or at the same time. Each turns its client on and removes that client's row. [#2173](https://github.com/petekp/inbox/pull/2173), [#2191](https://github.com/petekp/inbox/pull/2191) and [#2244](https://github.com/petekp/inbox/pull/2244) are merged, so nothing waits for them. A question with points counts as one open question on the Status page and on All sessions.
+4 to 7 can go in any order or at the same time. Each turns its client on and removes that client's row. [#2173](https://github.com/petekp/inbox/pull/2173), [#2191](https://github.com/petekp/inbox/pull/2191) and [#2244](https://github.com/petekp/inbox/pull/2244) are merged, so nothing waits for them. A question with points counts as one open question on the Status page and on All sessions.
 
 ## Text a model reads, and its test
 

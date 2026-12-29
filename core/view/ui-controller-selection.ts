@@ -6,7 +6,7 @@ import { allRows, type RowView } from './rows'
 import type { SessionView } from './session-view'
 import { readFoldOfReply } from './steps-note'
 import { isRowTab, type ShownTab } from './tabs'
-import { FOLD_QUIET_MS, PRESS_GUARD_MS, SETTLED_MS } from './timing'
+import { FOLD_QUIET_MS, PRESS_GUARD_MS, SETTLED_MS, writingOn } from './timing'
 import {
   ROW_TAB_IDS,
   type InputKind,
@@ -49,7 +49,7 @@ function savedCollapsedOf(ui: UiState, view: SessionView): Set<string> {
  */
 export function collapsedOf(ui: UiState, view: SessionView): string[] {
   const collapsed = savedCollapsedOf(ui, view)
-  const shownOpen = [ui.handOffOpened?.id, ui.typing]
+  const shownOpen = [ui.handOffOpened?.id, writingOn(ui)]
   for (const id of handedOffIds(ui, view)) if (!shownOpen.includes(id)) collapsed.add(id)
 
   return [...collapsed]
@@ -120,6 +120,14 @@ export const withCursor = (ui: UiState, tab: Tab, cursor: UiCursor): UiState => 
   const selection = { ...ui.selection, [tab]: { ...cursor, guard } }
 
   return { ...ui, selection, handOffOpened: isLeft ? null : opened, repliedOn: isReplyLeft ? null : repliedOn }
+}
+
+/** `next` with the cursor on row `id` while `ui` has none, so no other row opens in its place. */
+export function withCursorKeptOn(next: UiState, ui: UiState, view: SessionView, id: string): UiState {
+  if (!isRowTab(ui.tab) || ui.selection[ui.tab].id !== null) return next
+  const index = tabWaits(ui, view, ui.tab).findIndex(r => r.id === id)
+
+  return index < 0 ? next : withCursor(next, ui.tab, { id, index, guard: null })
 }
 
 /** The first row that opens at or after `index`, else the nearest before it. */
@@ -197,7 +205,7 @@ export function readCursors(
     const isGone = cursor.id !== null && wasOnRow && index < 0
     const wasWaiting = cursor.id !== null && (step.ui.waitingSeen[tab] ?? []).includes(cursor.id)
     const hasStopped = !isGone && wasWaiting && waits[index]?.isWaiting === false
-    const isFieldOpen = cursor.id !== null && step.ui.typing === cursor.id
+    const isFieldOpen = cursor.id !== null && writingOn(step.ui) === cursor.id
     const isHeldForReply = cursor.id !== null && allRows(view).some(r => r.id === cursor.id && r.state.is === 'held')
     let next = step.ui
     let commands = step.commands
@@ -213,7 +221,7 @@ export function readCursors(
     } else if (index >= 0 && index !== cursor.index) next = withCursor(next, tab, { ...cursor, index })
     const picked = next.selection[tab].id
     const isOpenRowUnseen = picked === null && next.shownSince === null
-    const isPickedFieldOpen = picked !== null && next.typing === picked
+    const isPickedFieldOpen = picked !== null && writingOn(next) === picked
     const arrived = isOpenRowUnseen || isPickedFieldOpen ? null : openOnArrival(waits, picked, added[tab] ?? [])
     if (arrived !== null)
       next = withCursor(next, tab, { id: arrived, index: waits.findIndex(r => r.id === arrived), guard: null })
@@ -252,7 +260,7 @@ export function settleHeldClose(ui: UiState, view: SessionView, now: number): Ui
 
 /**
  * Selects row `id` on `tab`. A click starts the guard, where `withCursor` keeps one. Selecting another row closes an open
- * field; the draft stays.
+ * field or points page; the draft stays.
  */
 export function selectRow(
   ui: UiState,
@@ -266,9 +274,10 @@ export function selectRow(
   const index = id === null ? -1 : tabWaits(ui, view, tab).findIndex(r => r.id === id)
   const guard = by === 'click' ? { by, at: now } : null
   const typing = ui.typing !== null && ui.typing !== id ? null : ui.typing
+  const pointsPage = ui.pointsPage?.id === id ? ui.pointsPage : null
   const heldClose = without(ui.heldClose, tab)
 
-  return { ...withCursor(ui, tab, { id, index, guard }), typing, heldClose }
+  return { ...withCursor(ui, tab, { id, index, guard }), typing, pointsPage, heldClose }
 }
 
 /**
@@ -317,8 +326,7 @@ export function collapseRow(ui: UiState, view: SessionView, id: string, isCollap
   if (isCollapsed && next.repliedOn?.id === id) next = { ...next, repliedOn: null }
   if (isHandedOff && isRowTab(tab)) next = { ...next, handOffOpened: isCollapsed ? null : { tab, id } }
   if (isCollapsed && next.typing === id) next = { ...next, typing: null }
-  if (isCollapsed && isRowTab(tab) && ui.selection[tab].id === null && selectedOf(ui, view, tab) === id)
-    next = withCursor(next, tab, { id, index: tabWaits(ui, view, tab).findIndex(r => r.id === id), guard: null })
+  if (isCollapsed && selectedOf(ui, view, tab) === id) next = withCursorKeptOn(next, ui, view, id)
 
   return withCommands(next, { kind: 'save-collapse', id, isCollapsed })
 }

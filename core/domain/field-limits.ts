@@ -16,6 +16,13 @@ export const RECORD_LIMITS = {
   path: 300,
 } as const satisfies Limits
 
+/** The fewest and most points a question may have. One thing to decide is a question with options. */
+export const MIN_POINTS = 2
+export const MAX_POINTS = 12
+
+/** The most characters a point's name and its text may have. */
+export const POINT_LIMITS = { name: 60, text: 600 } as const satisfies Limits
+
 /** The most characters a single `previews` entry may have at runtime (kept out of `RECORD_LIMITS` so schema text stays fixed). */
 export const PREVIEW_MAX_CHARS = 4000
 

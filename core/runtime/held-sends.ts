@@ -1,6 +1,7 @@
 import { appliedCommands, confirmRemoteDelivery, hasCommandRows, reopenedOnRefusal } from './remote-command-state'
 import type { Delivery, LastAction, Session } from '../../types'
 import { recordPress } from '../view/pressed'
+import { withAnswersTakenBack } from '../domain/point-answers'
 import {
   doneWake,
   isDoneNoticeDue,
@@ -401,7 +402,11 @@ async function sendDeferred<S extends Session>(
       const last = lastActions[id]
       const isRefusedHere = last?.delivery?.state === 'failed' && last.delivery.id === deliveryId
 
-      return { ...(isRefusedHere ? reopenedOnRefusal(failed, id, at) : failed), lastActions }
+      const unsent = isRefusedHere
+        ? reopenedOnRefusal(failed, id, at)
+        : { ...failed, ledger: withAnswersTakenBack(failed.ledger, id, at) }
+
+      return { ...unsent, lastActions }
     }, after)
   })
 }

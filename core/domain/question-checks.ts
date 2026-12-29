@@ -59,11 +59,13 @@ export function withBody(item: Item, body: QuestionBody): Item {
 export function bodyChanges(before: Item, after: Item): string[] {
   const isNoteChanged = after.options.some(o => after.optionDescriptions?.[o] !== before.optionDescriptions?.[o])
   const isPreviewChanged = after.options.some(o => after.optionPreviews?.[o] !== before.optionPreviews?.[o])
+  const isPointChanged = JSON.stringify(after.points) !== JSON.stringify(before.points)
 
   return [
     ...(after.context !== before.context ? ['gave it your context'] : []),
     ...(isNoteChanged ? ['gave its options your notes'] : []),
     ...(isPreviewChanged ? ['gave its options your previews'] : []),
+    ...(isPointChanged ? ['gave it your points'] : []),
   ]
 }
 
@@ -182,6 +184,7 @@ function quoted(options: string[]): string {
 }
 
 function recText(item: Item, canSend: (field: string) => boolean): string {
+  if (item.points) return ''
   if (!item.rec)
     return canSend('rec')
       ? ` It has no rec: when you can recommend an option, record it again with ${canSend('why') ? 'rec and why' : 'rec'}.`
@@ -201,9 +204,10 @@ function previewsText(item: Item, canSend: (field: string) => boolean): string {
 }
 
 function approvalText(item: Item, canSend: (field: string) => boolean): string {
-  const hasPreviewPage = Object.keys(item.optionPreviews ?? {}).length > 0
+  const isAnyPreviewed =
+    Object.keys(item.optionPreviews ?? {}).length > 0 || item.points?.some(p => p.preview !== undefined) === true
 
-  return isApproval(item) && item.helps.length === 0 && !hasPreviewPage && canSend('steps')
+  return isApproval(item) && item.helps.length === 0 && !isAnyPreviewed && canSend('steps')
     ? " The user can't approve what they can't see: when there is something to look at, record it again with a screenshot, page or file in steps."
     : ''
 }

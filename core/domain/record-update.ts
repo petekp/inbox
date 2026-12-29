@@ -1,20 +1,23 @@
 // An open question, task or finding changed by a `record` call that names its id.
 
 import type { Finding, Item } from '../../types'
+import { isPreviewStep } from './option-previews'
 import { questionBody, withBody } from './question-checks'
+import { recordedPoints } from './question-points'
 import { instructionsText, isQuestionHelp } from './record-input'
 import type { Steps } from './record-input'
 
 type Updated<T> = { value: T; changed: string[] }
 
 /**
- * `item` as the `kind` a record by its id gives. A task keeps no recommendation, context, option notes or previews, and a
+ * `item` as the `kind` a record by its id gives. A task keeps no recommendation, context, option notes, previews or points, and a
  * question keeps no plain steps and no commands.
  */
 function withKind(item: Item, kind: Item['kind']): Item {
   if (kind === item.kind) return item
   if (kind === 'task') {
-    const { recReason, context, optionDescriptions, optionPreviews, previewPage, isDesignChoice, ...rest } = item
+    const { recReason, context, optionDescriptions, optionPreviews, previewPage, isDesignChoice, points, ...rest } =
+      item
     return { ...rest, kind, rec: null }
   }
   const { instructions, ...rest } = item
@@ -39,10 +42,11 @@ function keptFor(options: readonly string[], byOption: Record<string, string> | 
 
 /**
  * `item` with `options`. Notes and previews of options it no longer has go, and so does a rec it no longer has. New
- * options also drop the previews page, which shows the old ones until the host writes the page again.
+ * options also drop the previews page, which shows the old ones until the host writes the page again. A question has
+ * options or points, so any option drops its points.
  */
 export function withOptions(item: Item, options: string[]): Item {
-  const { optionDescriptions, optionPreviews, recReason, previewPage, ...rest } = item
+  const { optionDescriptions, optionPreviews, recReason, previewPage, points, ...rest } = item
   const notes = keptFor(options, optionDescriptions)
   const previews = keptFor(options, optionPreviews)
   const rec = item.rec !== null && options.includes(item.rec) ? item.rec : null
@@ -56,7 +60,21 @@ export function withOptions(item: Item, options: string[]): Item {
     ...(previews ? { optionPreviews: previews } : {}),
     ...(rec && recReason ? { recReason } : {}),
     ...(page ? { previewPage: page } : {}),
+    ...(points && options.length === 0 ? { points } : {}),
   }
+}
+
+/**
+ * `item` with the points a record gives it, which take the place of its options, recommendation and design-choice mark.
+ * A step that opens a point's preview leaves the steps, since the point shows it.
+ */
+export function withPoints(item: Item, input: Record<string, unknown>): Item {
+  const points = item.kind === 'question' ? recordedPoints(input, item.points) : undefined
+  if (!points) return item
+  const { isDesignChoice, ...asked } = withOptions(item, [])
+  const previews = Object.fromEntries(points.flatMap(p => (p.preview ? [[p.name, p.preview] as const] : [])))
+
+  return { ...asked, points, helps: item.helps.filter(h => !isPreviewStep(h, previews)) }
 }
 
 /**
@@ -116,6 +134,7 @@ const BODY_FIELDS: [keyof Item, string][] = [
   ['instructions', 'plain steps'],
   ['optionDescriptions', 'option_notes'],
   ['optionPreviews', 'previews'],
+  ['points', 'points'],
   ['rec', 'rec'],
   ['recReason', 'why'],
   ['helps', 'steps'],
@@ -141,7 +160,9 @@ export function updatedItem(
   const recorded = kind === 'question' ? withRecord(reworded, input) : reworded
   const stepped = steps ? withSteps(recorded, steps) : recorded
   const value =
-    kind === 'question' ? withBody(withoutGivenBody(stepped, input), questionBody(input, stepped.options)) : stepped
+    kind === 'question'
+      ? withPoints(withBody(withoutGivenBody(stepped, input), questionBody(input, stepped.options)), input)
+      : stepped
   const read = (i: Item, field: keyof Item) => (field === 'isDesignChoice' ? Boolean(i[field]) : (i[field] ?? null))
   const same = (a: Item, b: Item, field: keyof Item) =>
     JSON.stringify(read(a, field)) === JSON.stringify(read(b, field))

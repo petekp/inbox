@@ -2,6 +2,9 @@ import type { Finding, Item } from '../../types'
 import { isQuestionBack } from './ask-match'
 import { CLIENTS } from './clients'
 import type { ClientId } from './client-features'
+import { isAllOk, isOk, pointStates, removedComments } from './point-answers'
+import type { PointAnswers, PointState } from './point-answers'
+import { fieldList } from './record-input'
 
 function findingBody(finding: Finding): string[] {
   return [
@@ -55,6 +58,39 @@ function questionBackMessage(item: Item, answer: string): string {
   return `About ${about}:\n${quotedAsk(item)}\n\nMy question about it: ${answer}`
 }
 
+/** `text` with each line after its first stepped in, so a comment's own lines cannot read as the message's. */
+const steppedIn = (text: string) => text.trim().replace(/\n/g, '\n  ')
+
+/**
+ * The lines that say what the person answered about the question's points: `answers`, by point name, with those they
+ * sent before. An OK counts only on the point as it is now. A comment always goes, and says so when the agent changed or
+ * removed its point since.
+ */
+function pointLines(item: Item, answers: PointAnswers): string[] {
+  const points = item.points ?? []
+  const states = pointStates(points, answers)
+  if (isAllOk(points, answers)) return [`OK: all ${points.length}.`]
+  const label = (s: PointState) => `${s.number} ${s.point.name}`
+  const oks = states.filter(s => s.isNew && isOk(s))
+  const open = states.filter(s => !s.isAnswered)
+  const outdated = states.filter(s => s.answer?.comment === null && !s.isCurrent).map(s => String(s.number))
+
+  return [
+    ...(oks.length > 0 ? [`OK: ${oks.map(label).join(', ')}.`] : []),
+    ...states.flatMap(s =>
+      s.isNew && s.answer && s.answer.comment !== null
+        ? [`Comment on ${label(s)}${s.isCurrent ? '' : ', from before you changed it'}: ${steppedIn(s.answer.comment)}`]
+        : [],
+    ),
+    ...removedComments(points, answers).map(r => `Comment on "${r.name}", which you removed: ${steppedIn(r.comment)}`),
+    ...(open.length > 0
+      ? [
+          `Not answered: ${open.map(label).join(', ')}.${outdated.length > 0 ? ` You changed ${fieldList(outdated)} after my OK.` : ''}`,
+        ]
+      : []),
+  ]
+}
+
 export const messages = {
   /**
    * A typed question back goes as a question about the ask, so the agent answers it instead of closing the ask with it.
@@ -62,6 +98,8 @@ export const messages = {
    */
   answer: (item: Item, answer: string) =>
     isQuestionBack(answer) ? questionBackMessage(item, answer) : `Re "${item.ask}": ${answer}`,
+  /** The person's answers to a question's points, by point name. */
+  points: (item: Item, answers: PointAnswers) => [`Re "${item.ask}":`, ...pointLines(item, answers)].join('\n'),
   explain: (item: Item) => {
     const what =
       item.kind === 'task'

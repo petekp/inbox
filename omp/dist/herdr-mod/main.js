@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-28T23:17:14.110Z. 1100159 characters follow.
+// Built at 2026-12-29T00:19:50.004Z. 1124816 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -154,6 +154,10 @@ function isOpen(s) {
 function words2(text) {
   return text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 }
+function sameText(a, b) {
+  const folded = (text) => text.normalize("NFKC").trim().toLowerCase();
+  return folded(a) === folded(b);
+}
 var FILLER = new Set([
   "the",
   "and",
@@ -251,6 +255,68 @@ for (const word of ["when", "how", "why", "who"])
 var QUALIFIERS = new Set([...STATES, "live", "all"].map(meaningOf));
 var ACTIONS_LEFT_OUT = new Set(["approve", "send"].map(meaningOf));
 var PLACING = new Set(["host", "store", "put", "place", "locate", "region", "location"].map(meaningOf));
+
+// ../core/domain/field-limits.ts
+var RECORD_LIMITS = {
+  ask: 200,
+  context: 200,
+  options: 60,
+  option_notes: 120,
+  why: 120,
+  steps: 4000,
+  title: 120,
+  detail: 240,
+  path: 300
+};
+var CLOSE_LIMITS = { answer: 80, reason: 80 };
+var MAX_OPTIONS = 8;
+
+// ../core/domain/local-paths.ts
+var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
+var BACKSLASH_ROOT = /^([A-Za-z]:\\|\\\\[^\\])/;
+function isAbsolutePath(path) {
+  return path.startsWith("/") || isWindowsPath(path);
+}
+function isWindowsPath(path) {
+  return WINDOWS_ROOT.test(path);
+}
+function isAbsolutePathOn(hostPath, path) {
+  return path.startsWith("/") || hostPath !== null && isWindowsPath(hostPath) && isWindowsPath(path);
+}
+function pathSeparator(path) {
+  return BACKSLASH_ROOT.test(path) ? "\\" : "/";
+}
+function joinPath(base, ...names) {
+  const separator = pathSeparator(base);
+  const folder = base.endsWith(separator) ? base.slice(0, -separator.length) : base;
+  return [folder, ...names].join(separator);
+}
+
+// ../core/domain/other-machine.ts
+var LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(\.\d{1,3}){3})\])$/i;
+function isLoopbackLink(url) {
+  const host = /^https?:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(url)?.[1];
+  return host !== undefined && LOOPBACK_HOST.test(host.replace(/\.$/, ""));
+}
+function pathThere(path, folder) {
+  const isFromAnywhere = isAbsolutePathOn(folder, path) || path.startsWith("~/") || folder === null;
+  return isFromAnywhere ? path : joinPath(folder, path.replace(/^\.\//, ""));
+}
+var pathCopy = (path, name, there) => ({
+  text: pathThere(path, there.projectFolder),
+  name: `path to ${name}`
+});
+var linkCopy = (url, name) => isLoopbackLink(url) || !/^https?:\/\//i.test(url) ? { text: url, name: `link to ${name}` } : null;
+
+// ../core/domain/option-previews.ts
+var OPEN_PREVIEWS_LABEL = "Open previews";
+var canOpenPreviews = (there) => there === null || there.canOpenFiles === true;
+var previewsLabel = (there) => canOpenPreviews(there) ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
+function previewEffects(item, there = null) {
+  if (!item.previewPage)
+    return [];
+  return there === null || there.canOpenFiles ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
+}
 
 // ../core/domain/ask-match.ts
 var folded = (text) => text.normalize("NFKC").trim().toLowerCase();
@@ -539,53 +605,6 @@ function clockTime(ms) {
   return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).replace(UNASKED_SECONDS, "$1");
 }
 
-// ../core/domain/local-paths.ts
-var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
-var BACKSLASH_ROOT = /^([A-Za-z]:\\|\\\\[^\\])/;
-function isAbsolutePath(path) {
-  return path.startsWith("/") || isWindowsPath(path);
-}
-function isWindowsPath(path) {
-  return WINDOWS_ROOT.test(path);
-}
-function isAbsolutePathOn(hostPath, path) {
-  return path.startsWith("/") || hostPath !== null && isWindowsPath(hostPath) && isWindowsPath(path);
-}
-function pathSeparator(path) {
-  return BACKSLASH_ROOT.test(path) ? "\\" : "/";
-}
-function joinPath(base, ...names) {
-  const separator = pathSeparator(base);
-  const folder = base.endsWith(separator) ? base.slice(0, -separator.length) : base;
-  return [folder, ...names].join(separator);
-}
-
-// ../core/domain/other-machine.ts
-var LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(\.\d{1,3}){3})\])$/i;
-function isLoopbackLink(url) {
-  const host = /^https?:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(url)?.[1];
-  return host !== undefined && LOOPBACK_HOST.test(host.replace(/\.$/, ""));
-}
-function pathThere(path, folder) {
-  const isFromAnywhere = isAbsolutePathOn(folder, path) || path.startsWith("~/") || folder === null;
-  return isFromAnywhere ? path : joinPath(folder, path.replace(/^\.\//, ""));
-}
-var pathCopy = (path, name, there) => ({
-  text: pathThere(path, there.projectFolder),
-  name: `path to ${name}`
-});
-var linkCopy = (url, name) => isLoopbackLink(url) || !/^https?:\/\//i.test(url) ? { text: url, name: `link to ${name}` } : null;
-
-// ../core/domain/option-previews.ts
-var OPEN_PREVIEWS_LABEL = "Open previews";
-var canOpenPreviews = (there) => there === null || there.canOpenFiles === true;
-var previewsLabel = (there) => canOpenPreviews(there) ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
-function previewEffects(item, there = null) {
-  if (!item.previewPage)
-    return [];
-  return there === null || there.canOpenFiles ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
-}
-
 // ../core/domain/press-labels.ts
 function actionId(p) {
   return p.action === "step" ? `step-${p.step}` : p.action;
@@ -595,6 +614,7 @@ function pressText(p) {
     case "answer":
       return p.option;
     case "type":
+    case "answer-points":
       return "Reply";
     case "issue":
       return ISSUE_LABEL;
@@ -747,64 +767,117 @@ function readFound(printed) {
   return kind ? { path, kind } : null;
 }
 
-// ../core/domain/press-messages.ts
-function findingBody(finding) {
-  return [
-    `${finding.kind === "issue" ? "Issue" : "Opportunity"}: ${finding.title}`,
-    finding.detail,
-    ...finding.path ? [`File: ${finding.path}`] : []
-  ];
+// ../core/domain/point-answers.ts
+var isSameOn = (a, b) => a.text === b.text && a.preview === b.preview;
+var isAnswerCurrent = (point, answer) => isSameOn(answer.on, point);
+var pointAsSeen = ({ text, preview }) => ({ text, ...preview ? { preview } : {} });
+var isSameAnswer = (a, b) => a.comment === b.comment && isSameOn(a.on, b.on);
+function givenAnswers(answers) {
+  return Object.fromEntries(Object.entries(answers ?? {}).flatMap(([name, { comment, on }]) => {
+    const words = comment === null ? null : comment.trim();
+    return words === "" ? [] : [[name, { comment: words, on }]];
+  }));
 }
-var EXPLAIN_REPLY_FORM = "Keep it under 80 words of plain language, not counting a diagram: no jargon, and name each thing by what it does. Call each choice by its name as listed. When a small ASCII diagram would show it faster than words, such as steps in order or a before-and-after, put one in a code block in your reply.";
-var COMPARE_IN_BACKGROUND = "Compare the choices in this question you asked me by trying them against the code, not from memory. If you can run a subagent in the background, hand it this work and tell me in one line that it started, so we can keep talking. Otherwise do it now.";
-var COMPARE_IN_TURN = "Compare the choices in this question you asked me by trying them against the code, not from memory. Do it now, and reply with the result before this turn ends, because a background subagent's report after your turn ends may not reach this chat.";
-var compareRequest = (texts) => [
-  texts.compareInBackground ? COMPARE_IN_BACKGROUND : COMPARE_IN_TURN,
-  "For each choice, find out what it would change: read the code it touches, and where it is cheap, prototype it and run the tests or a small script. Work only in a folder Git ignores or a temporary folder. Leave every tracked file as it was, and never commit or push. Ask me before you call another model, or before you read my files or another session's data outside this repo.",
-  `Then make a page from the inbox's comparison template. Write the comparison as JSON in the shape the comment at the top of the template shows, with the few measures that tell the choices apart. Put first the measures I would notice when using it, and judge the choices by those, not by how much code each takes. Build the page with: cat "${texts.comparePage}" <your JSON file> > <your page>.html`,
-  "When the comparison is done, reply without a table, since the page holds the measures. Give your pick and say whether it changed, your reason in one line, one line on anything you did not expect, and the page's absolute path.",
-  "Also call the inbox's record tool yourself with this question's ask and options as listed below, and the page's absolute path in steps. That updates the open question and marks it compared. It stays open, so do not close it. Call each choice by its name as listed."
-].join(`
-
-`);
-function quotedAsk(item) {
-  return `"${item.ask}"${item.options.length > 0 ? `
-Options: ${item.options.join(" / ")}` : ""}`;
+var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === undefined || typeof a.on.preview === "string");
+var isDraftAnswer = (a) => isPointAnswer(a) && (!("replaced" in a) || a.replaced === undefined || isPointAnswer(a.replaced));
+var arePointAnswers = (answers) => isRecord(answers) && Object.values(answers).every(isDraftAnswer);
+var inOrder = (answers) => JSON.stringify(Object.entries(answers).map(([name, { comment, on }]) => [name, comment, on.text, on.preview ?? null]).sort(([a], [b]) => a < b ? -1 : 1));
+var isSameAnswers = (a, b) => inOrder(a) === inOrder(b);
+function withRestOk(points, answers) {
+  const rest = pointStates(points, givenAnswers(answers)).filter((s) => s.answer === null);
+  return {
+    ...answers,
+    ...Object.fromEntries(rest.map((s) => [s.point.name, { comment: null, on: pointAsSeen(s.point) }]))
+  };
 }
-function questionBackMessage(item, answer) {
-  const about = item.kind === "task" ? "this task you left for me" : "this question you asked me";
-  return `About ${about}:
-${quotedAsk(item)}
-
-My question about it: ${answer}`;
+var answerKey = (answers, name) => Object.keys(answers).find((key) => sameText(key, name));
+function pointStates(points, answers) {
+  return points.map((point, i) => {
+    const key = answerKey(answers, point.name);
+    const given = key === undefined ? undefined : answers[key];
+    const sent = point.answer;
+    const isRepeat = given && sent && isSameAnswer(given, sent);
+    const isOutdatedOk = given?.comment === null && !isAnswerCurrent(point, given);
+    const isSentCurrent = sent !== undefined && isAnswerCurrent(point, sent);
+    const isGivenLatest = given !== undefined && !isRepeat && !(isOutdatedOk && isSentCurrent);
+    const answer = (isGivenLatest ? given : sent) ?? null;
+    const isCurrent = answer !== null && isAnswerCurrent(point, answer);
+    return {
+      point,
+      number: i + 1,
+      answer,
+      isNew: isGivenLatest,
+      isCurrent,
+      isAnswered: isCurrent || isGivenLatest && given.comment !== null
+    };
+  });
 }
-var messages = {
-  answer: (item, answer) => isQuestionBack(answer) ? questionBackMessage(item, answer) : `Re "${item.ask}": ${answer}`,
-  explain: (item) => {
-    const what = item.kind === "task" ? "this task you left for me is about: why it came up, and what doing it involves" : "this question you asked me is about: why it came up, what each choice would do, and which you would pick";
-    return `Remind me what ${what}. ${EXPLAIN_REPLY_FORM} Don't act on it yet.
-${quotedAsk(item)}`;
-  },
-  compare: (item, texts) => `${compareRequest(texts)}
-${quotedAsk(item)}`,
-  run: (item, command) => `For "${item.ask}", run this:
-\`\`\`
-${command}
-\`\`\``,
-  taskReply: (item, words) => isQuestionBack(words) ? questionBackMessage(item, words) : `Re the task you left for me, "${item.ask}": ${words}`,
-  choice: (what, words) => `About this choice you made without me:
-"${what}"
+var isOk = (s) => s.isCurrent && s.answer?.comment === null;
+function removedComments(points, answers) {
+  return Object.entries(answers).flatMap(([name, { comment, on }]) => comment === null || points.some((p) => sameText(p.name, name)) ? [] : [{ name, comment, on }]);
+}
+var isAllOk = (points, answers) => pointStates(points, answers).every(isOk) && removedComments(points, answers).length === 0;
+function newAnswerCount(points, answers) {
+  const isSent = (s) => s.isNew && s.isAnswered;
+  return pointStates(points, answers).filter(isSent).length + removedComments(points, answers).length;
+}
+var ALL_GOOD_LABEL = "All good";
+function answeredText(points, answers) {
+  return `${pointStates(points, answers).filter((s) => s.isAnswered).length} of ${points.length} answered`;
+}
+var answersLabel = (points, answers) => isAllOk(points, answers) ? ALL_GOOD_LABEL : answeredText(points, answers);
+function withAnswersSent(points, answers, at) {
+  return pointStates(points, answers).map(({ point, answer, isNew }) => {
+    if (!isNew || answer === null)
+      return point;
+    const { before: _before, ...before } = point.answer ?? {};
+    const sent = { comment: answer.comment, on: answer.on, at };
+    return { ...point, answer: point.answer ? { ...sent, before } : sent };
+  });
+}
+function withoutAnswersOf(points, at) {
+  return points.map((p) => {
+    const { answer, ...point } = p;
+    if (answer?.at === at)
+      return answer.before ? { ...point, answer: answer.before } : point;
+    if (answer?.before?.at !== at)
+      return p;
+    const { before: _before, ...latest } = answer;
+    return { ...point, answer: latest };
+  });
+}
+function withAnswersTakenBack(ledger, id, at) {
+  const isSentThen = (p) => p.answer?.at === at || p.answer?.before?.at === at;
+  const asked = ledger.items.find((i) => i.id === id);
+  if (!asked?.points?.some(isSentThen))
+    return ledger;
+  const points = withoutAnswersOf(asked.points, at);
+  const items = ledger.items.map((i) => i === asked ? { ...i, points } : i);
+  return { ...ledger, items };
+}
+function withConfirmedAnswers(item, last) {
+  const isUnconfirmed = last?.points !== undefined && last.delivery?.state === "unconfirmed";
+  const prior = last?.priorReply?.arrived === false ? last.priorReply.at : undefined;
+  const at = isUnconfirmed ? last.at : prior;
+  return item.points && at !== undefined ? { ...item, points: withoutAnswersOf(item.points, at) } : item;
+}
 
-${isQuestionBack(words) ? "My question about it" : "What to do instead"}: ${words}`,
-  done: (asks) => asks.length === 1 ? `Done: ${asks[0]}` : `Done:
-${asks.map((a) => `- ${a}`).join(`
-`)}`,
-  finding: (finding, how, words = "") => {
-    const opening = how === "address" ? "Please address this finding you recorded:" : how === "issue" ? "Please file an issue for this finding you recorded, in the issue tracker this project uses. If the project's docs, such as AGENTS.md, CONTRIBUTING or the README, name a tracker, use that one. If they name none, check each tracker you can reach for this project's issues, open or closed, through an issue tracker's tools or a command-line tool such as gh issue list --state all. Use a tracker only if it is the one that holds them. If none or more than one does, say which you found and leave the finding open. Also say so and leave it open if no tool you have reaches the tracker. Otherwise check whether an issue already exists, and if it does, use it instead of filing a duplicate. Then close the finding with the issue's key or number as the reason, and give me its link." : how === "explain" ? `Remind me what this finding you recorded is about: why it matters, what fixing it would involve, and whether you would fix it now. ${EXPLAIN_REPLY_FORM} Don't act on it yet.` : how === "discuss" ? "Let's talk through this finding you recorded before changing anything:" : "About this finding you recorded:";
-    return [opening, ...findingBody(finding), ...how === "typed" ? ["", words] : []].join(`
-`);
-  }
-};
+// ../core/domain/ledger-expiry.ts
+var STALE_AFTER = 12;
+var CROWDED_AFTER = STALE_AFTER / 2;
+var EXPIRED = "expired, unanswered";
+var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
+var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);
+
+// ../core/domain/reply-parse.ts
+function readKind(kind) {
+  return kind === "task" || kind === "do" ? "task" : "question";
+}
+
+// ../core/domain/gh.ts
+var GH_TIMEOUT_MS = 20000;
+var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map, isRead: true };
 
 // ../core/domain/forge.ts
 function forgeOfRepo(repo) {
@@ -972,6 +1045,459 @@ function parseRef(ref) {
   return { repo, owner: parts.slice(0, -1).join("/"), name: parts.at(-1) ?? "", number, forge: forgeOfRef(ref) };
 }
 
+// ../core/domain/mr-query.ts
+var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
+  id resolvable resolved
+  notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }
+  last: notes(last: 1) { nodes { author { username } body url createdAt } }
+}`;
+var JOB_FIELDS = "name status allowFailure startedAt finishedAt webPath";
+var PAGE_SIZE = 100;
+var MR_FIELDS = `fragment MrFields on MergeRequest {
+  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable
+  approvedBy { nodes { username } }
+  reviewers { nodes { mergeRequestInteraction { reviewState } } }
+  author { username }
+  commits(first: 1) { nodes { committedDate } }
+  headPipeline { id jobs(first: ${PAGE_SIZE}, retried: false) { pageInfo { hasNextPage endCursor } nodes { ${JOB_FIELDS} } } }
+  discussions(first: ${PAGE_SIZE}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }
+}
+${DISCUSSION_FIELDS}`;
+var STATUSES_ON_PERSON = new Set([
+  "DISCUSSIONS_NOT_RESOLVED",
+  "NEED_REBASE",
+  "JIRA_ASSOCIATION",
+  "SECURITY_POLICIES_VIOLATIONS",
+  "TITLE_NOT_MATCHING",
+  "COMMITS_STATUS",
+  "CI_MUST_PASS"
+]);
+
+// ../core/domain/pr-checks.ts
+function failingChecks(pr) {
+  return pr.checks.filter((c) => c.bucket === "fail");
+}
+function cancelledChecks(pr) {
+  return pr.checks.filter((c) => c.bucket === "cancelled");
+}
+var ACTIONS_RUN_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)/;
+var GITLAB_JOB_URL = /^https:\/\/([\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+)\/-\/jobs\/\d+/;
+function runOf(c) {
+  const job = c.run ? GITLAB_JOB_URL.exec(c.url ?? "") : null;
+  if (job?.[1] && c.run)
+    return { repo: job[1], run: c.run };
+  const m = ACTIONS_RUN_URL.exec(c.url ?? "");
+  return m?.[1] && m[2] ? { repo: m[1], run: m[2] } : null;
+}
+function isSameRun(a, b) {
+  return b !== null && a.repo === b.repo && a.run === b.run;
+}
+function failedSibling(pr, c) {
+  const run = c.bucket === "cancelled" ? runOf(c) : null;
+  return run ? pr.checks.find((f) => f.bucket === "fail" && isSameRun(run, runOf(f))) ?? null : null;
+}
+function listedChecks(pr) {
+  return [...failingChecks(pr), ...cancelledChecks(pr)];
+}
+function blockingChecks(pr) {
+  return listedChecks(pr).filter((c) => !failedSibling(pr, c));
+}
+
+// ../core/domain/prs.ts
+function checkKey(c) {
+  return drawableText(c.workflow ? `${c.workflow} / ${c.name}` : c.name);
+}
+function isKeptPr(pr, isMade = false) {
+  return (pr.isYours !== false || isMade) && pr.wasSeenOpen;
+}
+function waitingThreads(pr) {
+  return pr.threads.filter((t) => t.isWaiting);
+}
+function threadsOnYou(pr, isSent) {
+  return waitingThreads(pr).filter((t) => !t.isLinesChanged && !isSent(pr, t));
+}
+function prNeedsYou(pr, isSent) {
+  return pr.state === "OPEN" && (pr.mergeable === "CONFLICTING" || blockingChecks(pr).length > 0 || threadsOnYou(pr, isSent).length > 0);
+}
+function checkCounts(pr) {
+  const counts = { pass: 0, fail: 0, cancelled: 0, pending: 0, skip: 0 };
+  for (const c of pr.checks)
+    counts[c.bucket] += 1;
+  return counts;
+}
+function threadsWaiting(count) {
+  return `${count} ${count === 1 ? "thread" : "threads"} waiting on you`;
+}
+var NEEDS_APPROVAL = "needs approval";
+function readiness(pr, isSent = () => false, agent = "Claude") {
+  const result = (status, head, reasonList = [], joint = ": ") => {
+    const reasons = reasonList.join(", ");
+    const unlisted = status === "ready" ? [] : reasonList.filter((r) => !listed.includes(r));
+    const [first] = status === "ready" ? [] : reasonList;
+    const summary = first === undefined ? head : `${head}${joint}${first}`;
+    return {
+      status,
+      text: reasons ? `${head}${joint}${reasons}` : head,
+      head,
+      summary,
+      reason: first ?? null,
+      unlisted
+    };
+  };
+  const listed = [];
+  if (pr.state === "MERGED")
+    return result("merged", "Merged");
+  if (pr.state !== "OPEN")
+    return result("closed", "Closed");
+  const { pass: passing, fail: failing, pending } = checkCounts(pr);
+  const cancelled = blockingChecks(pr).length - failing;
+  const waiting = waitingThreads(pr);
+  const open = threadsOnYou(pr, isSent).length;
+  const sent = waiting.filter((t) => isSent(pr, t)).length;
+  const changed = waiting.filter((t) => t.isLinesChanged && !isSent(pr, t)).length;
+  const isPresent = (b) => b !== null;
+  const row = (r) => r === null ? r : (listed.push(r), r);
+  const blocker = pr.mergeBlocker;
+  const checksAndConflicts = [
+    pr.mergeable === "CONFLICTING" ? `conflicts with ${pr.base}` : null,
+    row(failing > 0 ? plural(failing, "failing check", "failing checks") : null),
+    row(cancelled > 0 ? plural(cancelled, "cancelled check", "cancelled checks") : null),
+    blocker?.isOnPerson ? blocker.text : null
+  ];
+  const threadsOnPerson = row(open > 0 ? threadsWaiting(open) : null);
+  const isChangesRequested = pr.reviewDecision === "CHANGES_REQUESTED";
+  const isAnythingOnPerson = [...checksAndConflicts, threadsOnPerson].some(isPresent);
+  const changes = isChangesRequested ? "changes requested" : null;
+  const onYou = isAnythingOnPerson ? [...checksAndConflicts, changes, threadsOnPerson].filter(isPresent) : [];
+  const onOthers = [
+    row(sent > 0 ? `${plural(sent, "thread", "threads")} sent to ${agent}` : null),
+    row(changed > 0 ? `${plural(changed, "thread", "threads")} on changed lines` : null),
+    pr.reviewDecision === "REVIEW_REQUIRED" ? NEEDS_APPROVAL : null,
+    pending > 0 ? `${pending} ${pending === 1 ? "check" : "checks"} running` : null,
+    pr.mergeable === "UNKNOWN" ? `${forgeName(forgeOfRef(pr.ref))} is still checking for conflicts` : null,
+    blocker && !blocker.isOnPerson ? blocker.text : null
+  ].filter(isPresent);
+  if (pr.isDraft)
+    return result("draft", "Draft", [...isAnythingOnPerson ? onYou : [changes].filter(isPresent), ...onOthers]);
+  if (onYou.length > 0)
+    return result("blocked", "Blocked", onYou);
+  if (isChangesRequested)
+    return result("waiting", "Waiting on the reviewer", ["changes requested", ...onOthers]);
+  if (onOthers.length > 0)
+    return result("waiting", "Waiting", onOthers);
+  const isApproved = pr.reviewDecision === "APPROVED";
+  return result("ready", "Ready to merge", [...isApproved ? ["approved"] : [], passing > 0 ? "checks pass" : "no checks ran", "no threads waiting on you"], isApproved ? ": " : ", ");
+}
+function waitsForApproval(pr, isSent) {
+  const { status, reason } = readiness(pr, isSent);
+  return status === "waiting" && reason === NEEDS_APPROVAL;
+}
+var STATUS_ORDER = { blocked: 0, ready: 1, draft: 2, waiting: 3, merged: 4, closed: 5 };
+function rankOf(pr, ranked) {
+  const at = ranked.indexOf(pr.ref);
+  return at === -1 || pr.state !== "OPEN" ? null : at;
+}
+function inPrOrder(prs, ranked = []) {
+  const place = (pr) => rankOf(pr, ranked) ?? Infinity;
+  const status = new Map(prs.map((pr) => [pr, STATUS_ORDER[readiness(pr).status]]));
+  const byPlace = (a, b) => {
+    const [x, y] = [place(a), place(b)];
+    return x === y ? 0 : x < y ? -1 : 1;
+  };
+  return [...prs].sort((a, b) => byPlace(a, b) || status.get(a) - status.get(b) || b.number - a.number || a.ref.localeCompare(b.ref));
+}
+var HTML_TAG = /<\/?(?:a|b|br|code|details|div|em|h[1-6]|hr|i|img|kbd|li|ol|p|pre|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|ul)\b[^>]*>/g;
+function readableComment(body) {
+  return body.replace(/<!--[\s\S]*?-->/g, "").replace(HTML_TAG, "").replace(/^[^\S\n]*Useful\?[^\S\n]+React[^\S\n]+with[^\S\n]+👍[^\S\n]*\/[^\S\n]*👎\.?[^\S\n]*$/gmu, "").replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, alt) => alt.replace(/\s*badge$/i, "")).trim();
+}
+function commentLine(body) {
+  return readableComment(body).replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^\s*(?:#{1,6}|>)\s*/gm, "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ");
+}
+var THREAD_TITLE_CHARS = 120;
+function commentParts(body) {
+  const text = readableComment(body);
+  const [first = "", ...more] = text.split(`
+`);
+  const head = commentLine(first).trim();
+  return { head, rest: head.length > THREAD_TITLE_CHARS ? text : more.join(`
+`).trim() };
+}
+function threadWhere(t, path = t.path) {
+  return `${path}${t.line ? `:${t.line}` : ""}`;
+}
+function took(ms) {
+  const secs = Math.max(0, Math.round(ms / 1000));
+  return secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m ${secs % 60}s`;
+}
+
+// ../core/domain/pr-fetch.ts
+var MAX_PRS = 12;
+var MAX_ORDERED_PRS = 30;
+var PR_SHARED_MS = 120000;
+var PRS_REFRESH_MS = 120000;
+var PR_POLL_MS = 15000;
+var CLOSED_PR_REFRESH_MS = 60 * 60000;
+var LIMIT_RETRY_MS = 5 * 60000;
+function tabPrs(links) {
+  const order = links.prOrder;
+  const ranked = (order?.refs ?? []).filter((ref) => !links.prs.includes(ref) && !order?.dismissed.includes(ref));
+  return [...links.prs, ...ranked];
+}
+function sessionPrs(s) {
+  const { branchRef, views } = s.prViews;
+  const linked = tabPrs(s.ledger);
+  const refs = branchRef ? [...linked, branchRef] : linked;
+  return {
+    tracked: refs.map((ref) => ({ ref, url: views[ref]?.url ?? null })),
+    repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null
+  };
+}
+function isLeftOut(prState, ref, made = []) {
+  const view = prState.views[ref];
+  return view !== undefined && !isKeptPr(view, made.includes(ref));
+}
+function splitLinked(prState, links) {
+  const ranked = new Set(links.prOrder?.refs ?? []);
+  const shown = tabPrs(links).filter((ref) => !isLeftOut(prState, ref, links.madePrs));
+  if (shown.length <= MAX_PRS)
+    return { tracked: shown, older: [] };
+  const unranked = shown.filter((ref) => !ranked.has(ref));
+  const older = unranked.slice(0, Math.max(0, unranked.length - MAX_PRS));
+  const olderRefs = new Set(older);
+  return { tracked: shown.filter((ref) => !olderRefs.has(ref)), older };
+}
+function olderPrsText(prState, links) {
+  const { older } = splitLinked(prState, links);
+  if (older.length === 0)
+    return null;
+  const numbers = older.map((ref) => prNumberText(ref)).reverse();
+  return `${older.length} older ${older.length === 1 ? "PR" : "PRs"} not shown: ${numbers.join(", ")}`;
+}
+function fetchFailureWords(f) {
+  const forge = forgeName(f.forge ?? "github");
+  switch (f.kind) {
+    case "limit":
+      return f.resetsAt === null ? `${forge}'s limit is used up` : `${forge}'s limit resets at ${clockTime(f.resetsAt)}`;
+    case "unreachable":
+      return `could not reach ${forge}`;
+    case "timed-out":
+      return timedOutText(f.forge ?? "github");
+    case "error":
+      return f.text;
+  }
+}
+function timedOutText(forge) {
+  return `${cliName(forge)} did not answer within ${GH_TIMEOUT_MS / 1000} seconds`;
+}
+var GH_TIMED_OUT_TEXT = timedOutText("github");
+
+// ../core/domain/tool-schemas.ts
+function withLimits(properties) {
+  const fields = Object.keys(RECORD_LIMITS);
+  const limited = fields.map((name) => {
+    const field = properties[name];
+    const atMost = field.type === "array" ? "Each at most" : "At most";
+    const description = `${field.description} ${atMost} ${RECORD_LIMITS[name]} characters.`;
+    return [name, { ...field, description }];
+  });
+  return { ...properties, ...Object.fromEntries(limited) };
+}
+var RECORD_SCHEMA = {
+  type: "object",
+  properties: withLimits({
+    id: {
+      type: "string",
+      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them. A new rec drops the old why, so give why with it. Give kind to turn a question into a task or back."
+    },
+    kind: {
+      type: "string",
+      enum: ["question", "task", "finding"],
+      description: "question: a decision only the user can make. task: a step only the user can do. finding: something outside the current task that deserves their attention."
+    },
+    ask: {
+      type: "string",
+      description: "For a question or task: what you need from the user, in at most 12 plain words, readable without your reply. Name the app a screen or feature belongs to, the user's own included."
+    },
+    context: {
+      type: "string",
+      description: "For a question: why it came up, in at most 20 plain words, so the user can answer without reading back through the conversation."
+    },
+    options: {
+      type: "array",
+      items: { type: "string" },
+      description: "For a question: the likely answers, which the user can pick in one press, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
+    },
+    option_notes: {
+      type: "array",
+      items: { type: "string" },
+      description: "For a question: one note for each option, in the order of options, saying what picking it does, in at most 12 words each."
+    },
+    previews: {
+      type: "array",
+      items: { type: "string" },
+      description: 'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side.'
+    },
+    rec: {
+      type: "string",
+      description: "For a question: the option you recommend, copied from options. Leave it out when you recommend none."
+    },
+    why: {
+      type: "string",
+      description: 'For a question with rec: why you recommend it, as a short clause of at most 12 words, such as "it keeps the old API".'
+    },
+    steps: {
+      type: "array",
+      items: { type: "string" },
+      description: 'For a task: up to 3 things the user can do in one press, each written bare as a command, a file path or a link, and up to 3 plain instructions, such as "Wake the test phone", which the user reads under the ask. Start a step meant for another computer with "On <computer>: ", as in "On the test Mac: sudo reboot". For a question: up to 3 files or links that help the user decide, such as a page comparing the options, each file as an absolute path. A link is https, or http to this computer or a private network.'
+    },
+    design_choice: {
+      type: "boolean",
+      description: "For a question: true when its options are designs or approaches you could try and show side by side, such as two layouts or two ways to build a feature. The user can then ask you to compare them. Leave it out for a fact, an approval or a preference."
+    },
+    finding_kind: {
+      type: "string",
+      enum: ["issue", "opportunity"],
+      description: "For a finding. issue: something wrong or risky. opportunity: something that could be better."
+    },
+    title: { type: "string", description: "For a finding: what it is, in at most 12 plain words." },
+    detail: {
+      type: "string",
+      description: "For a finding: why it matters, then what you would do and where, in at most 25 words. Keep what triggers the problem. Leave out how you found it and what the title already says."
+    },
+    path: { type: "string", description: "For a finding: the file it is about, if one." }
+  }),
+  required: ["kind"]
+};
+var CLOSE_SCHEMA = {
+  type: "object",
+  properties: {
+    id: { type: "string", description: "The id of the open item or finding, such as i35 or f32." },
+    answer: {
+      type: "string",
+      description: `The user's answer, at most 8 words and ${CLOSE_LIMITS.answer} characters, when their own message answered it. Use their words, but when they picked by position or pointing, as "the second one", give the option they picked.`
+    },
+    reason: {
+      type: "string",
+      description: `Otherwise, why it is closed, in at most 8 words and ${CLOSE_LIMITS.reason} characters, such as "no longer applies: Inbox kept".`
+    }
+  },
+  required: ["id"]
+};
+var ORDER_SCHEMA = {
+  type: "object",
+  properties: {
+    repo: { type: "string", description: "The repository, as owner/name." },
+    numbers: {
+      type: "array",
+      items: { type: "integer" },
+      description: `The PR numbers, first to last, at most ${MAX_ORDERED_PRS}. Give an empty list to clear the order.`
+    },
+    label: {
+      type: "string",
+      description: 'What the user does with the order, in at most 4 words, such as "Merge in this order" or "Review in this order". Required to set an order.'
+    },
+    why: {
+      type: "string",
+      description: "The reason for this order, in one sentence, such as a PR that waits on another. Not a summary of each PR. Required to set an order."
+    }
+  },
+  required: ["numbers"]
+};
+var TOOL_FIELDS = {
+  record: Object.keys(RECORD_SCHEMA.properties),
+  close: Object.keys(CLOSE_SCHEMA.properties),
+  order_prs: Object.keys(ORDER_SCHEMA.properties)
+};
+
+// ../core/domain/record-input.ts
+var MAX_STEPS = 3;
+var READ_STEPS = MAX_STEPS + 3;
+var NO_FOUND_PATHS = new Set;
+function fieldList(changed) {
+  return changed.length < 2 ? changed.join("") : `${changed.slice(0, -1).join(", ")} and ${changed.at(-1)}`;
+}
+
+// ../core/domain/press-messages.ts
+function findingBody(finding) {
+  return [
+    `${finding.kind === "issue" ? "Issue" : "Opportunity"}: ${finding.title}`,
+    finding.detail,
+    ...finding.path ? [`File: ${finding.path}`] : []
+  ];
+}
+var EXPLAIN_REPLY_FORM = "Keep it under 80 words of plain language, not counting a diagram: no jargon, and name each thing by what it does. Call each choice by its name as listed. When a small ASCII diagram would show it faster than words, such as steps in order or a before-and-after, put one in a code block in your reply.";
+var COMPARE_IN_BACKGROUND = "Compare the choices in this question you asked me by trying them against the code, not from memory. If you can run a subagent in the background, hand it this work and tell me in one line that it started, so we can keep talking. Otherwise do it now.";
+var COMPARE_IN_TURN = "Compare the choices in this question you asked me by trying them against the code, not from memory. Do it now, and reply with the result before this turn ends, because a background subagent's report after your turn ends may not reach this chat.";
+var compareRequest = (texts) => [
+  texts.compareInBackground ? COMPARE_IN_BACKGROUND : COMPARE_IN_TURN,
+  "For each choice, find out what it would change: read the code it touches, and where it is cheap, prototype it and run the tests or a small script. Work only in a folder Git ignores or a temporary folder. Leave every tracked file as it was, and never commit or push. Ask me before you call another model, or before you read my files or another session's data outside this repo.",
+  `Then make a page from the inbox's comparison template. Write the comparison as JSON in the shape the comment at the top of the template shows, with the few measures that tell the choices apart. Put first the measures I would notice when using it, and judge the choices by those, not by how much code each takes. Build the page with: cat "${texts.comparePage}" <your JSON file> > <your page>.html`,
+  "When the comparison is done, reply without a table, since the page holds the measures. Give your pick and say whether it changed, your reason in one line, one line on anything you did not expect, and the page's absolute path.",
+  "Also call the inbox's record tool yourself with this question's ask and options as listed below, and the page's absolute path in steps. That updates the open question and marks it compared. It stays open, so do not close it. Call each choice by its name as listed."
+].join(`
+
+`);
+function quotedAsk(item) {
+  return `"${item.ask}"${item.options.length > 0 ? `
+Options: ${item.options.join(" / ")}` : ""}`;
+}
+function questionBackMessage(item, answer) {
+  const about = item.kind === "task" ? "this task you left for me" : "this question you asked me";
+  return `About ${about}:
+${quotedAsk(item)}
+
+My question about it: ${answer}`;
+}
+var steppedIn = (text) => text.trim().replace(/\n/g, `
+  `);
+function pointLines(item, answers) {
+  const points = item.points ?? [];
+  const states = pointStates(points, answers);
+  if (isAllOk(points, answers))
+    return [`OK: all ${points.length}.`];
+  const label = (s) => `${s.number} ${s.point.name}`;
+  const oks = states.filter((s) => s.isNew && isOk(s));
+  const open = states.filter((s) => !s.isAnswered);
+  const outdated = states.filter((s) => s.answer?.comment === null && !s.isCurrent).map((s) => String(s.number));
+  return [
+    ...oks.length > 0 ? [`OK: ${oks.map(label).join(", ")}.`] : [],
+    ...states.flatMap((s) => s.isNew && s.answer && s.answer.comment !== null ? [`Comment on ${label(s)}${s.isCurrent ? "" : ", from before you changed it"}: ${steppedIn(s.answer.comment)}`] : []),
+    ...removedComments(points, answers).map((r) => `Comment on "${r.name}", which you removed: ${steppedIn(r.comment)}`),
+    ...open.length > 0 ? [
+      `Not answered: ${open.map(label).join(", ")}.${outdated.length > 0 ? ` You changed ${fieldList(outdated)} after my OK.` : ""}`
+    ] : []
+  ];
+}
+var messages = {
+  answer: (item, answer) => isQuestionBack(answer) ? questionBackMessage(item, answer) : `Re "${item.ask}": ${answer}`,
+  points: (item, answers) => [`Re "${item.ask}":`, ...pointLines(item, answers)].join(`
+`),
+  explain: (item) => {
+    const what = item.kind === "task" ? "this task you left for me is about: why it came up, and what doing it involves" : "this question you asked me is about: why it came up, what each choice would do, and which you would pick";
+    return `Remind me what ${what}. ${EXPLAIN_REPLY_FORM} Don't act on it yet.
+${quotedAsk(item)}`;
+  },
+  compare: (item, texts) => `${compareRequest(texts)}
+${quotedAsk(item)}`,
+  run: (item, command) => `For "${item.ask}", run this:
+\`\`\`
+${command}
+\`\`\``,
+  taskReply: (item, words) => isQuestionBack(words) ? questionBackMessage(item, words) : `Re the task you left for me, "${item.ask}": ${words}`,
+  choice: (what, words) => `About this choice you made without me:
+"${what}"
+
+${isQuestionBack(words) ? "My question about it" : "What to do instead"}: ${words}`,
+  done: (asks) => asks.length === 1 ? `Done: ${asks[0]}` : `Done:
+${asks.map((a) => `- ${a}`).join(`
+`)}`,
+  finding: (finding, how, words = "") => {
+    const opening = how === "address" ? "Please address this finding you recorded:" : how === "issue" ? "Please file an issue for this finding you recorded, in the issue tracker this project uses. If the project's docs, such as AGENTS.md, CONTRIBUTING or the README, name a tracker, use that one. If they name none, check each tracker you can reach for this project's issues, open or closed, through an issue tracker's tools or a command-line tool such as gh issue list --state all. Use a tracker only if it is the one that holds them. If none or more than one does, say which you found and leave the finding open. Also say so and leave it open if no tool you have reaches the tracker. Otherwise check whether an issue already exists, and if it does, use it instead of filing a duplicate. Then close the finding with the issue's key or number as the reason, and give me its link." : how === "explain" ? `Remind me what this finding you recorded is about: why it matters, what fixing it would involve, and whether you would fix it now. ${EXPLAIN_REPLY_FORM} Don't act on it yet.` : how === "discuss" ? "Let's talk through this finding you recorded before changing anything:" : "About this finding you recorded:";
+    return [opening, ...findingBody(finding), ...how === "typed" ? ["", words] : []].join(`
+`);
+  }
+};
+
 // ../core/domain/help-steps.ts
 var COMMAND_LABEL_CHARS = 64;
 var commandLabel = (command) => clipLabel(command, COMMAND_LABEL_CHARS);
@@ -1096,6 +1622,7 @@ function localEffects(row, press) {
 function isPrRowId(id) {
   return id.startsWith("pr:") || id.includes(" ");
 }
+var isReplyAction = (action) => action === "type" || action === "answer-points";
 
 // ../core/domain/last-actions.ts
 function isAwaitingReply(last, turns) {
@@ -1175,6 +1702,25 @@ function upgradeLastActions(saved) {
     const upgraded = upgradedLastAction(key, last);
     return upgraded ? [[key, upgraded]] : [];
   }));
+}
+
+// ../core/view/pressed-points.ts
+function pointsSent(ledger, item, answers, now, last) {
+  const asked = withConfirmedAnswers(item, last);
+  const before = asked.points ?? [];
+  const given = givenAnswers(answers);
+  if (newAnswerCount(before, given) === 0)
+    return null;
+  const label = answersLabel(before, given);
+  const isSettled = ledger.items.includes(item) && isAllOk(before, given);
+  const points = withAnswersSent(before, given, now);
+  const answered = { ...ledger, items: ledger.items.map((i) => i.id === item.id ? { ...i, points } : i) };
+  return {
+    ledger: isSettled ? closeItem(answered, item.id, { how: "answered", outcome: label }, now) : answered,
+    message: messages.points(asked, given),
+    isSettled,
+    saved: { reply: label, points: given }
+  };
 }
 
 // ../core/domain/short-hash.ts
@@ -1915,13 +2461,13 @@ function isRepeatOf(last, action) {
   return last?.action === action && last.kind !== "local" && last.delivery?.state !== "failed";
 }
 function recordPress(kind, action, text, ctx, previous) {
-  const priorReply = previous?.action === "type" && previous.delivery?.state === "unconfirmed" && previous.delivery.id ? { id: previous.delivery.id, arrived: false } : previous?.priorReply;
+  const priorReply = isReplyAction(previous?.action) && previous?.delivery?.state === "unconfirmed" && previous.delivery.id ? { id: previous.delivery.id, arrived: false, ...previous.points ? { at: previous.at } : {} } : previous?.priorReply;
   return {
     kind,
     action,
     text,
     at: ctx.now,
-    ...action !== "type" && priorReply && { priorReply },
+    ...!isReplyAction(action) && priorReply && { priorReply },
     turnsStarted: ctx.turnsStarted,
     ...isRepeatOf(previous, action) ? { isRepeat: true } : {},
     ...keptFrom(previous)
@@ -1936,7 +2482,7 @@ function held(last, message, by, ctx, previous) {
   const kept = previous && isOver(previous) ? { previous } : {};
   return { ...last, delivery: { state: "held", message, until: ctx.now + ctx.holdMs, by, ...kept } };
 }
-var isUnsentReply = (last) => last?.action === "type" && (last.delivery?.state === "failed" || last.delivery?.state === "unconfirmed");
+var isUnsentReply = (last) => isReplyAction(last?.action) && (last?.delivery?.state === "failed" || last?.delivery?.state === "unconfirmed");
 function lastBeforeHeld(last) {
   const previous = last.delivery?.state === "held" ? last.delivery.previous : undefined;
   return previous ? { last: previous } : { dropLast: true };
@@ -1950,6 +2496,7 @@ function isHeldHandoff(last) {
 }
 var SAVES_LAST_ACTION = new Set([
   "answer",
+  "answer-points",
   "type",
   "explain",
   "compare",
@@ -1974,8 +2521,13 @@ function pressed(ledger, last, p, ctx) {
     if (last && isHeldSend(last)) {
       const isClosedByPress = (c) => c.at === last.at && (c.id === p.id ? c.how === "answered" : c.outcome === fixSentOutcome(p.id));
       const closedByPress = ledger.closed.findLast(isClosedByPress);
-      const takenBack = { ...unchanged, ...lastBeforeHeld(last) };
-      return closedByPress ? { ...takenBack, ledger: reopenItem(ledger, closedByPress.id), reopenedId: closedByPress.id } : takenBack;
+      const reopened = closedByPress ? reopenItem(ledger, closedByPress.id) : ledger;
+      return {
+        ...unchanged,
+        ...lastBeforeHeld(last),
+        ledger: withAnswersTakenBack(reopened, p.id, last.at),
+        ...closedByPress ? { reopenedId: closedByPress.id } : {}
+      };
     }
     if (isChoiceId(p.id) && isUnsentReply(last))
       return { ...unchanged, last: record("mark") };
@@ -2045,6 +2597,17 @@ function pressed(ledger, last, p, ctx) {
     }
   }
   const item = ledger.items.find((i) => i.id === p.id);
+  if (p.action === "answer-points") {
+    const asked = item ?? ledger.closed.findLast((c) => c.id === p.id)?.item;
+    if (!asked?.points)
+      return stale;
+    const sent = pointsSent(ledger, asked, p.answers, ctx.now, last);
+    if (sent === null)
+      return unchanged;
+    const by = sent.isSettled ? { id: asked.id, action: "answer" } : null;
+    const saved = { ...record(sent.isSettled ? "mark" : "handoff"), ...sent.saved };
+    return { ledger: sent.ledger, last: held(saved, sent.message, by, ctx, last), effects: [] };
+  }
   if (!item) {
     const text = p.action === "type" ? replyToClosed(ledger, p, answerMessage) : null;
     if (p.action !== "type" || text === null)
@@ -2228,13 +2791,16 @@ function isDrawnInPlace({ state }, shownSince, timesAway) {
 function keptDiscards(discarded, shownSince) {
   return Object.fromEntries(Object.entries(discarded).filter(([, at]) => isShownSince(at, shownSince)));
 }
-var hasWords = (d) => d.text.trim() !== "";
-var hasTypedWords = (d) => hasWords(d) && d.text !== d.seed;
+var hasAnswers = (d) => Object.keys(givenAnswers(d.points)).length > 0;
+var hasWords = (d) => d.text.trim() !== "" || hasAnswers(d);
+var hasTypedWords = (d) => d.text.trim() !== "" && d.text !== d.seed || hasAnswers(d);
 function draftedRows(drafts) {
   return Object.keys(drafts).filter((id) => drafts[id] !== undefined && hasWords(drafts[id]));
 }
-function heldReplies(typing, drafts) {
-  return Object.fromEntries(Object.entries(drafts).flatMap(([id, d]) => id === typing || hasWords(d) ? [[id, d.since]] : []));
+var writingOn = (ui) => ui.typing ?? ui.pointsPage?.id ?? null;
+function heldReplies(ui) {
+  const writing = writingOn(ui);
+  return Object.fromEntries(Object.entries(ui.drafts).flatMap(([id, d]) => id === writing || hasWords(d) ? [[id, d.since]] : []));
 }
 function isUndoLeft(at, now, settleWindowMs) {
   return now - at < settleWindowMs;
@@ -2427,255 +2993,6 @@ function outcomeLabel(c) {
   return isReplaced ? "Now a question in Asks" : capitalized(shortOutcome(c.outcome));
 }
 
-// ../core/domain/pr-checks.ts
-function failingChecks(pr) {
-  return pr.checks.filter((c) => c.bucket === "fail");
-}
-function cancelledChecks(pr) {
-  return pr.checks.filter((c) => c.bucket === "cancelled");
-}
-var ACTIONS_RUN_URL = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/actions\/runs\/(\d+)/;
-var GITLAB_JOB_URL = /^https:\/\/([\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+)\/-\/jobs\/\d+/;
-function runOf(c) {
-  const job = c.run ? GITLAB_JOB_URL.exec(c.url ?? "") : null;
-  if (job?.[1] && c.run)
-    return { repo: job[1], run: c.run };
-  const m = ACTIONS_RUN_URL.exec(c.url ?? "");
-  return m?.[1] && m[2] ? { repo: m[1], run: m[2] } : null;
-}
-function isSameRun(a, b) {
-  return b !== null && a.repo === b.repo && a.run === b.run;
-}
-function failedSibling(pr, c) {
-  const run = c.bucket === "cancelled" ? runOf(c) : null;
-  return run ? pr.checks.find((f) => f.bucket === "fail" && isSameRun(run, runOf(f))) ?? null : null;
-}
-function listedChecks(pr) {
-  return [...failingChecks(pr), ...cancelledChecks(pr)];
-}
-function blockingChecks(pr) {
-  return listedChecks(pr).filter((c) => !failedSibling(pr, c));
-}
-
-// ../core/domain/prs.ts
-function checkKey(c) {
-  return drawableText(c.workflow ? `${c.workflow} / ${c.name}` : c.name);
-}
-function isKeptPr(pr, isMade = false) {
-  return (pr.isYours !== false || isMade) && pr.wasSeenOpen;
-}
-function waitingThreads(pr) {
-  return pr.threads.filter((t) => t.isWaiting);
-}
-function threadsOnYou(pr, isSent) {
-  return waitingThreads(pr).filter((t) => !t.isLinesChanged && !isSent(pr, t));
-}
-function prNeedsYou(pr, isSent) {
-  return pr.state === "OPEN" && (pr.mergeable === "CONFLICTING" || blockingChecks(pr).length > 0 || threadsOnYou(pr, isSent).length > 0);
-}
-function checkCounts(pr) {
-  const counts = { pass: 0, fail: 0, cancelled: 0, pending: 0, skip: 0 };
-  for (const c of pr.checks)
-    counts[c.bucket] += 1;
-  return counts;
-}
-function threadsWaiting(count) {
-  return `${count} ${count === 1 ? "thread" : "threads"} waiting on you`;
-}
-var NEEDS_APPROVAL = "needs approval";
-function readiness(pr, isSent = () => false, agent = "Claude") {
-  const result = (status, head, reasonList = [], joint = ": ") => {
-    const reasons = reasonList.join(", ");
-    const unlisted = status === "ready" ? [] : reasonList.filter((r) => !listed.includes(r));
-    const [first] = status === "ready" ? [] : reasonList;
-    const summary = first === undefined ? head : `${head}${joint}${first}`;
-    return {
-      status,
-      text: reasons ? `${head}${joint}${reasons}` : head,
-      head,
-      summary,
-      reason: first ?? null,
-      unlisted
-    };
-  };
-  const listed = [];
-  if (pr.state === "MERGED")
-    return result("merged", "Merged");
-  if (pr.state !== "OPEN")
-    return result("closed", "Closed");
-  const { pass: passing, fail: failing, pending } = checkCounts(pr);
-  const cancelled = blockingChecks(pr).length - failing;
-  const waiting = waitingThreads(pr);
-  const open = threadsOnYou(pr, isSent).length;
-  const sent = waiting.filter((t) => isSent(pr, t)).length;
-  const changed = waiting.filter((t) => t.isLinesChanged && !isSent(pr, t)).length;
-  const isPresent = (b) => b !== null;
-  const row = (r) => r === null ? r : (listed.push(r), r);
-  const blocker = pr.mergeBlocker;
-  const checksAndConflicts = [
-    pr.mergeable === "CONFLICTING" ? `conflicts with ${pr.base}` : null,
-    row(failing > 0 ? plural(failing, "failing check", "failing checks") : null),
-    row(cancelled > 0 ? plural(cancelled, "cancelled check", "cancelled checks") : null),
-    blocker?.isOnPerson ? blocker.text : null
-  ];
-  const threadsOnPerson = row(open > 0 ? threadsWaiting(open) : null);
-  const isChangesRequested = pr.reviewDecision === "CHANGES_REQUESTED";
-  const isAnythingOnPerson = [...checksAndConflicts, threadsOnPerson].some(isPresent);
-  const changes = isChangesRequested ? "changes requested" : null;
-  const onYou = isAnythingOnPerson ? [...checksAndConflicts, changes, threadsOnPerson].filter(isPresent) : [];
-  const onOthers = [
-    row(sent > 0 ? `${plural(sent, "thread", "threads")} sent to ${agent}` : null),
-    row(changed > 0 ? `${plural(changed, "thread", "threads")} on changed lines` : null),
-    pr.reviewDecision === "REVIEW_REQUIRED" ? NEEDS_APPROVAL : null,
-    pending > 0 ? `${pending} ${pending === 1 ? "check" : "checks"} running` : null,
-    pr.mergeable === "UNKNOWN" ? `${forgeName(forgeOfRef(pr.ref))} is still checking for conflicts` : null,
-    blocker && !blocker.isOnPerson ? blocker.text : null
-  ].filter(isPresent);
-  if (pr.isDraft)
-    return result("draft", "Draft", [...isAnythingOnPerson ? onYou : [changes].filter(isPresent), ...onOthers]);
-  if (onYou.length > 0)
-    return result("blocked", "Blocked", onYou);
-  if (isChangesRequested)
-    return result("waiting", "Waiting on the reviewer", ["changes requested", ...onOthers]);
-  if (onOthers.length > 0)
-    return result("waiting", "Waiting", onOthers);
-  const isApproved = pr.reviewDecision === "APPROVED";
-  return result("ready", "Ready to merge", [...isApproved ? ["approved"] : [], passing > 0 ? "checks pass" : "no checks ran", "no threads waiting on you"], isApproved ? ": " : ", ");
-}
-function waitsForApproval(pr, isSent) {
-  const { status, reason } = readiness(pr, isSent);
-  return status === "waiting" && reason === NEEDS_APPROVAL;
-}
-var STATUS_ORDER = { blocked: 0, ready: 1, draft: 2, waiting: 3, merged: 4, closed: 5 };
-function rankOf(pr, ranked) {
-  const at = ranked.indexOf(pr.ref);
-  return at === -1 || pr.state !== "OPEN" ? null : at;
-}
-function inPrOrder(prs, ranked = []) {
-  const place = (pr) => rankOf(pr, ranked) ?? Infinity;
-  const status = new Map(prs.map((pr) => [pr, STATUS_ORDER[readiness(pr).status]]));
-  const byPlace = (a, b) => {
-    const [x, y] = [place(a), place(b)];
-    return x === y ? 0 : x < y ? -1 : 1;
-  };
-  return [...prs].sort((a, b) => byPlace(a, b) || status.get(a) - status.get(b) || b.number - a.number || a.ref.localeCompare(b.ref));
-}
-var HTML_TAG = /<\/?(?:a|b|br|code|details|div|em|h[1-6]|hr|i|img|kbd|li|ol|p|pre|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|ul)\b[^>]*>/g;
-function readableComment(body) {
-  return body.replace(/<!--[\s\S]*?-->/g, "").replace(HTML_TAG, "").replace(/^[^\S\n]*Useful\?[^\S\n]+React[^\S\n]+with[^\S\n]+👍[^\S\n]*\/[^\S\n]*👎\.?[^\S\n]*$/gmu, "").replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, alt) => alt.replace(/\s*badge$/i, "")).trim();
-}
-function commentLine(body) {
-  return readableComment(body).replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/^\s*(?:#{1,6}|>)\s*/gm, "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ");
-}
-var THREAD_TITLE_CHARS = 120;
-function commentParts(body) {
-  const text = readableComment(body);
-  const [first = "", ...more] = text.split(`
-`);
-  const head = commentLine(first).trim();
-  return { head, rest: head.length > THREAD_TITLE_CHARS ? text : more.join(`
-`).trim() };
-}
-function threadWhere(t, path = t.path) {
-  return `${path}${t.line ? `:${t.line}` : ""}`;
-}
-function took(ms) {
-  const secs = Math.max(0, Math.round(ms / 1000));
-  return secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m ${secs % 60}s`;
-}
-
-// ../core/domain/gh.ts
-var GH_TIMEOUT_MS = 20000;
-var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map, isRead: true };
-
-// ../core/domain/mr-query.ts
-var DISCUSSION_FIELDS = `fragment DiscussionFields on Discussion {
-  id resolvable resolved
-  notes(first: 1) { count nodes { author { username } body url createdAt system position { filePath newLine oldLine diffRefs { headSha } } } }
-  last: notes(last: 1) { nodes { author { username } body url createdAt } }
-}`;
-var JOB_FIELDS = "name status allowFailure startedAt finishedAt webPath";
-var PAGE_SIZE = 100;
-var MR_FIELDS = `fragment MrFields on MergeRequest {
-  iid title webUrl draft state targetBranch conflicts detailedMergeStatus diffHeadSha mergeable
-  approvedBy { nodes { username } }
-  reviewers { nodes { mergeRequestInteraction { reviewState } } }
-  author { username }
-  commits(first: 1) { nodes { committedDate } }
-  headPipeline { id jobs(first: ${PAGE_SIZE}, retried: false) { pageInfo { hasNextPage endCursor } nodes { ${JOB_FIELDS} } } }
-  discussions(first: ${PAGE_SIZE}) { pageInfo { hasNextPage endCursor } nodes { ...DiscussionFields } }
-}
-${DISCUSSION_FIELDS}`;
-var STATUSES_ON_PERSON = new Set([
-  "DISCUSSIONS_NOT_RESOLVED",
-  "NEED_REBASE",
-  "JIRA_ASSOCIATION",
-  "SECURITY_POLICIES_VIOLATIONS",
-  "TITLE_NOT_MATCHING",
-  "COMMITS_STATUS",
-  "CI_MUST_PASS"
-]);
-
-// ../core/domain/pr-fetch.ts
-var MAX_PRS = 12;
-var PR_SHARED_MS = 120000;
-var PRS_REFRESH_MS = 120000;
-var PR_POLL_MS = 15000;
-var CLOSED_PR_REFRESH_MS = 60 * 60000;
-var LIMIT_RETRY_MS = 5 * 60000;
-function tabPrs(links) {
-  const order = links.prOrder;
-  const ranked = (order?.refs ?? []).filter((ref) => !links.prs.includes(ref) && !order?.dismissed.includes(ref));
-  return [...links.prs, ...ranked];
-}
-function sessionPrs(s) {
-  const { branchRef, views } = s.prViews;
-  const linked = tabPrs(s.ledger);
-  const refs = branchRef ? [...linked, branchRef] : linked;
-  return {
-    tracked: refs.map((ref) => ({ ref, url: views[ref]?.url ?? null })),
-    repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null
-  };
-}
-function isLeftOut(prState, ref, made = []) {
-  const view = prState.views[ref];
-  return view !== undefined && !isKeptPr(view, made.includes(ref));
-}
-function splitLinked(prState, links) {
-  const ranked = new Set(links.prOrder?.refs ?? []);
-  const shown = tabPrs(links).filter((ref) => !isLeftOut(prState, ref, links.madePrs));
-  if (shown.length <= MAX_PRS)
-    return { tracked: shown, older: [] };
-  const unranked = shown.filter((ref) => !ranked.has(ref));
-  const older = unranked.slice(0, Math.max(0, unranked.length - MAX_PRS));
-  const olderRefs = new Set(older);
-  return { tracked: shown.filter((ref) => !olderRefs.has(ref)), older };
-}
-function olderPrsText(prState, links) {
-  const { older } = splitLinked(prState, links);
-  if (older.length === 0)
-    return null;
-  const numbers = older.map((ref) => prNumberText(ref)).reverse();
-  return `${older.length} older ${older.length === 1 ? "PR" : "PRs"} not shown: ${numbers.join(", ")}`;
-}
-function fetchFailureWords(f) {
-  const forge = forgeName(f.forge ?? "github");
-  switch (f.kind) {
-    case "limit":
-      return f.resetsAt === null ? `${forge}'s limit is used up` : `${forge}'s limit resets at ${clockTime(f.resetsAt)}`;
-    case "unreachable":
-      return `could not reach ${forge}`;
-    case "timed-out":
-      return timedOutText(f.forge ?? "github");
-    case "error":
-      return f.text;
-  }
-}
-function timedOutText(forge) {
-  return `${cliName(forge)} did not answer within ${GH_TIMEOUT_MS / 1000} seconds`;
-}
-var GH_TIMED_OUT_TEXT = timedOutText("github");
-
 // ../core/view/pr-rows.ts
 function prThreadId(pr, t) {
   return threadRowId(pr.ref, t.id);
@@ -2860,11 +3177,6 @@ ${CUT.replace(/[[\]]/g, "\\$&")}
 |$)`;
 var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
 
-// ../core/domain/reply-parse.ts
-function readKind(kind) {
-  return kind === "task" || kind === "do" ? "task" : "question";
-}
-
 // ../core/domain/ledger-update-checks.ts
 var BARE_ANSWER_WORDS = new Set(`yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue
 not yet now later nope never mind skip both neither either none recommended recommendation option first second third
@@ -2897,13 +3209,13 @@ var PERSONS_CLOSES = new Set(["answered", "done", "dismissed"]);
 function reopenOnFailure(ledger, id, at) {
   const isOpen = ledger.items.some((i) => i.id === id) || ledger.findings.some((f) => f.id === id);
   if (isOpen)
-    return ledger;
+    return withAnswersTakenBack(ledger, id, at);
   const closed = ledger.closed.findLast((c) => c.id === id);
   if (closed) {
     const isClosedByPress = closed.how === "answered" && closed.at === at;
     const isAnsweredInChat = closed.how === "update" && isPersonsAnswer(closed.outcome);
     const reopens = isClosedByPress || closed.at >= at && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat;
-    return closed.item && reopens ? reopenItem(ledger, id) : ledger;
+    return closed.item && reopens ? withAnswersTakenBack(reopenItem(ledger, id), id, at) : ledger;
   }
   const finding = ledger.closedFindings.findLast((f) => f.id === id);
   return finding && finding.closedAt >= at && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger;
@@ -2991,7 +3303,7 @@ function feedbackIn(id, state, last, note, turns, now, reportedAt) {
   const f = feedbackOf(id, last, note, turns, now, reportedAt);
   if (state.is !== "held")
     return f;
-  const isFailedReply = f?.is === "notSent" && last?.action === "type" && last.at >= state.at;
+  const isFailedReply = f?.is === "notSent" && last !== undefined && isReplyAction(last.action) && last.at >= state.at;
   return f?.is === "note" || isFailedReply ? f : { is: "closed", label: state.label, at: state.at };
 }
 function pressFeedbackIn(id, state, last, turns, now, reportedAt) {
@@ -3065,7 +3377,7 @@ function pressOutAction(last, f) {
 }
 function outAction(last, f) {
   const action = f?.is === "unconfirmed" ? null : pressOutAction(last, f);
-  return action === "type" ? null : action;
+  return action !== null && isReplyAction(action) ? null : action;
 }
 function isAgain(last, action, isOut) {
   return isRepeatOf(last, action) && (!isOut || last?.isRepeat === true);
@@ -4163,13 +4475,6 @@ function goalPage(o, items, isTurnRunning) {
   };
 }
 
-// ../core/domain/ledger-expiry.ts
-var STALE_AFTER = 12;
-var CROWDED_AFTER = STALE_AFTER / 2;
-var EXPIRED = "expired, unanswered";
-var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
-var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);
-
 // ../core/domain/inbox-text.ts
 function latestBatch(ledger) {
   return ledger.batchTurn === 0 ? [] : ledger.items.filter((i) => i.turn === ledger.batchTurn);
@@ -4737,13 +5042,14 @@ function inboxView({
     const delivery = c.how === "done" ? pressedSend(c)?.delivery : undefined;
     return delivery && "sentAt" in delivery ? delivery.sentAt : undefined;
   };
+  const isReplyAfter = (c, last) => isReplyAction(last.action) && last.kind !== "mark" && last.at >= closedAt(c);
   const unconfirmedReply = (c) => {
     const last = lastActions[c.id];
-    return last?.action === "type" && last.at >= closedAt(c) && last.delivery?.state === "unconfirmed" ? last : null;
+    return last !== undefined && isReplyAfter(c, last) && last.delivery?.state === "unconfirmed" ? last : null;
   };
   const replyAfter = (c) => {
     const last = lastActions[c.id];
-    return last?.action === "type" && last.at >= closedAt(c) && last.delivery?.state !== "failed" && !(unconfirmedReply(c) && isHeld(c)) && isInPlace(c.id, last.at, false, last) ? last : null;
+    return last !== undefined && isReplyAfter(c, last) && last.delivery?.state !== "failed" && !(unconfirmedReply(c) && isHeld(c)) && isInPlace(c.id, last.at, false, last) ? last : null;
   };
   const isPressedAnswer = (c) => c.how === "answered" && lastActions[c.id]?.kind === "mark" && lastActions[c.id]?.at === closedAt(c);
   const isOwnClose = (c) => c.how === "done" || c.how === "dismissed" || isPressedAnswer(c);
@@ -5003,11 +5309,11 @@ function withRemoteExpiry(when, now, expiryMs = REMOTE_PRESS_EXPIRY_MS) {
   });
   return hasExpiry ? next : [...next, { kind: "expires-at", at: deadline }];
 }
-var isRecord = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 function canonical(value) {
   if (Array.isArray(value))
     return `[${value.map((v) => v === undefined ? "null" : canonical(v)).join(",")}]`;
-  if (!isRecord(value))
+  if (!isRecord2(value))
     return JSON.stringify(value) ?? "null";
   const fields = Object.keys(value).filter((key) => value[key] !== undefined).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`);
   return `{${fields.join(",")}}`;
@@ -6260,7 +6566,7 @@ var asSentence = (text) => /[.!?…]$/.test(text) ? text : `${text}.`;
 var isNoteOpen = (note, isUnfolded) => note.isOpenAtFirst !== isUnfolded(note.foldId);
 var movedAt = (x) => x.status === "dropped" ? x.changedAt : x.closedAt ?? x.changedAt;
 var newestFirst = (all) => [...all].sort((x, y) => movedAt(y) - movedAt(x));
-var choicesOf = (decided, now, replies) => [...decided].sort((x, y) => y.at - x.at).map((d) => {
+var choicesOf2 = (decided, now, replies) => [...decided].sort((x, y) => y.at - x.at).map((d) => {
   const id = choiceId(d);
   return {
     id,
@@ -6288,7 +6594,7 @@ function choicesNote(open, now, replies) {
     foldId: `${NOTE_ID} choices ${Math.max(...open.map((d) => d.at))}`,
     changes: [],
     decidedTitle: null,
-    decided: choicesOf(open, now, replies)
+    decided: choicesOf2(open, now, replies)
   };
 }
 function stepsNote(o, absence, now, stepMarks, replies) {
@@ -6333,7 +6639,7 @@ function absenceNote(o, absence, now, stepMarks, replies) {
     ...newestFirst(steps.reopened).map((m) => openLineOf(m, "reopened"))
   ];
   const { shown, unseen, replied } = noteChoices(o, replies);
-  const decided = choicesOf(shown.filter((d) => isInAbsence(d.at) || unseen.includes(d) || replied.includes(d)), now, replies);
+  const decided = choicesOf2(shown.filter((d) => isInAbsence(d.at) || unseen.includes(d) || replied.includes(d)), now, replies);
   if (changes.length === 0 && decided.length === 0)
     return null;
   const isUnread = absence.read === null;
@@ -8681,7 +8987,7 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
   const prs = prTabOf(s, lastActions, now, holds, settleWindowMs, sync.gh);
   const sendingReplies = s.sent.flatMap((send) => {
     const last = send.row ? lastActions[send.row] : undefined;
-    const isSending = send.phase === "attempting" && last?.action === "type" && last.delivery?.state === "unconfirmed" && last.delivery.id === send.deliveryId;
+    const isSending = send.phase === "attempting" && last !== undefined && isReplyAction(last.action) && last.delivery?.state === "unconfirmed" && last.delivery.id === send.deliveryId;
     return isSending && send.row ? [send.row] : [];
   });
   const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns: s.presence }, now);
@@ -8737,6 +9043,31 @@ function prTabOf(s, lastActions, now, { shownSince, timesAway, listInput, undoSh
   };
 }
 var lastActionKey = (view, id) => JSON.stringify(view?.lastActions[id] ?? null);
+
+// ../core/view/draft-parts.ts
+function isSamePart(a, b) {
+  if (a.points === undefined || b.points === undefined)
+    return a.points === b.points && a.text === b.text;
+  return isSameAnswers(a.points, b.points);
+}
+var holdsPart = (draft, sent) => draft !== undefined && (sent.points ? hasAnswers(draft) : draft.text.trim() !== "");
+var holdsSent = (draft, sent) => draft !== undefined && isSamePart({ text: draft.text.trim(), ...sent.points ? { points: givenAnswers(draft.points) } : {} }, sent);
+function withoutPart(draft, sent) {
+  if (draft === undefined)
+    return;
+  const { points, seed: _seed, ...rest } = draft;
+  const left = sent.points ? { ...draft, points: {} } : { ...rest, text: "", ...points ? { points } : {} };
+  return hasWords(left) ? left : undefined;
+}
+function withPart(draft, sent, since) {
+  if (sent.points)
+    return { text: "", since, ...draft, points: { ...sent.points, ...draft?.points } };
+  return { ...withoutPart(draft, sent) ?? { since }, text: sent.text };
+}
+function withDraft(drafts, row, draft) {
+  const { [row]: _before, ...others } = drafts;
+  return draft === undefined ? others : { ...others, [row]: draft };
+}
 
 // ../core/view/fold-all.ts
 var statusFoldsOf = ({ steps }) => {
@@ -8817,6 +9148,7 @@ function freshUi(config, tab = "needsYou") {
     statusUnfolded: [],
     optionsShown: [],
     typing: null,
+    pointsPage: null,
     drafts: {},
     discarded: {},
     beforeDemo: null,
@@ -8840,10 +9172,21 @@ function chain(start, ...steps) {
 }
 
 // ../core/view/ui-controller-sent-reply.ts
-function editsSentReply(sent, previous, text) {
-  return sent !== undefined && !sent.isDraftCleared && previous?.trim() === sent.text && text.trim() !== sent.text;
+function editsSentReply(sent, before, after) {
+  return sent !== undefined && !sent.isDraftCleared && holdsSent(before, sent) && !holdsSent(after, sent);
 }
-var isReplySaved = (sent, last) => last !== undefined && last.at !== sent.atBefore && last.reply?.trim() === sent.text;
+var isStillSending = (view, id) => view.sendingReplies?.includes(id) === true;
+function itemAsSent(view, id) {
+  const item = allRows(view).find((r) => r.id === id)?.item;
+  if (!item)
+    return null;
+  return isStillSending(view, id) ? item : withConfirmedAnswers(item, view.lastActions[id]);
+}
+function unconfirmedAnswers(view, id) {
+  const last = view.lastActions[id];
+  return last?.delivery?.state === "unconfirmed" && !isStillSending(view, id) ? last.points : undefined;
+}
+var isReplySaved = (sent, last) => last?.reply !== undefined && last.at !== sent.atBefore && isSamePart({ text: last.reply.trim(), ...last.points ? { points: last.points } : {} }, sent);
 function isReplyWaiting(sent, last) {
   const state = last?.delivery?.state;
   return isReplySaved(sent, last) && (state === "held" || state === "queued");
@@ -8892,7 +9235,7 @@ function savedCollapsedOf(ui, view) {
 }
 function collapsedOf(ui, view) {
   const collapsed = savedCollapsedOf(ui, view);
-  const shownOpen = [ui.handOffOpened?.id, ui.typing];
+  const shownOpen = [ui.handOffOpened?.id, writingOn(ui)];
   for (const id of handedOffIds(ui, view))
     if (!shownOpen.includes(id))
       collapsed.add(id);
@@ -8943,6 +9286,12 @@ var withCursor = (ui, tab, cursor) => {
   const selection = { ...ui.selection, [tab]: { ...cursor, guard } };
   return { ...ui, selection, handOffOpened: isLeft ? null : opened, repliedOn: isReplyLeft ? null : repliedOn };
 };
+function withCursorKeptOn(next, ui, view, id) {
+  if (!isRowTab(ui.tab) || ui.selection[ui.tab].id !== null)
+    return next;
+  const index = tabWaits(ui, view, ui.tab).findIndex((r) => r.id === id);
+  return index < 0 ? next : withCursor(next, ui.tab, { id, index, guard: null });
+}
 function waitingFrom(waits, index) {
   const opening = waits.flatMap((r, i) => opensFor2(r) ? [{ id: r.id, index: i }] : []);
   return opening.find((r) => r.index >= index) ?? opening.filter((r) => r.index < index).pop() ?? { id: null, index: -1 };
@@ -8983,7 +9332,7 @@ function readCursors(ui, view, added, now) {
     const isGone = cursor.id !== null && wasOnRow && index < 0;
     const wasWaiting = cursor.id !== null && (step.ui.waitingSeen[tab] ?? []).includes(cursor.id);
     const hasStopped = !isGone && wasWaiting && waits[index]?.isWaiting === false;
-    const isFieldOpen = cursor.id !== null && step.ui.typing === cursor.id;
+    const isFieldOpen = cursor.id !== null && writingOn(step.ui) === cursor.id;
     const isHeldForReply = cursor.id !== null && allRows(view).some((r) => r.id === cursor.id && r.state.is === "held");
     let next = step.ui;
     let commands = step.commands;
@@ -9001,7 +9350,7 @@ function readCursors(ui, view, added, now) {
       next = withCursor(next, tab, { ...cursor, index });
     const picked = next.selection[tab].id;
     const isOpenRowUnseen = picked === null && next.shownSince === null;
-    const isPickedFieldOpen = picked !== null && next.typing === picked;
+    const isPickedFieldOpen = picked !== null && writingOn(next) === picked;
     const arrived = isOpenRowUnseen || isPickedFieldOpen ? null : openOnArrival(waits, picked, added[tab] ?? []);
     if (arrived !== null)
       next = withCursor(next, tab, { id: arrived, index: waits.findIndex((r) => r.id === arrived), guard: null });
@@ -9040,8 +9389,9 @@ function selectRow(ui, view, tab, id, by, now) {
   const index = id === null ? -1 : tabWaits(ui, view, tab).findIndex((r) => r.id === id);
   const guard = by === "click" ? { by, at: now } : null;
   const typing = ui.typing !== null && ui.typing !== id ? null : ui.typing;
+  const pointsPage = ui.pointsPage?.id === id ? ui.pointsPage : null;
   const heldClose = without(ui.heldClose, tab);
-  return { ...withCursor(ui, tab, { id, index, guard }), typing, heldClose };
+  return { ...withCursor(ui, tab, { id, index, guard }), typing, pointsPage, heldClose };
 }
 function stepStartOnPr(view, id, by, ids) {
   const prs = openPrViews(view.prs.drawn);
@@ -9077,8 +9427,8 @@ function collapseRow(ui, view, id, isCollapsed, now) {
     next = { ...next, handOffOpened: isCollapsed ? null : { tab, id } };
   if (isCollapsed && next.typing === id)
     next = { ...next, typing: null };
-  if (isCollapsed && isRowTab(tab) && ui.selection[tab].id === null && selectedOf(ui, view, tab) === id)
-    next = withCursor(next, tab, { id, index: tabWaits(ui, view, tab).findIndex((r) => r.id === id), guard: null });
+  if (isCollapsed && selectedOf(ui, view, tab) === id)
+    next = withCursorKeptOn(next, ui, view, id);
   return withCommands(next, { kind: "save-collapse", id, isCollapsed });
 }
 function foldRow(ui, view, id, isCollapsed, now) {
@@ -9125,13 +9475,14 @@ function selectRestored(ui, view, now) {
   const isChoiceBack = view.steps?.note?.decided.some((c) => c.id === restoring.id && c.reply.key?.press.action === "type-choice");
   if (tab === undefined && !isChoiceBack)
     return withCommands(ui);
-  const { id, reply } = restoring;
-  const draft = ui.drafts[id];
-  const isKept = reply === undefined || draft !== undefined && hasWords(draft);
-  const drafts = isKept ? ui.drafts : { ...ui.drafts, [id]: { text: reply, since: now } };
-  const cleared = { ...ui, drafts, restoring: null };
-  if (ui.typing !== null && ui.typing !== id)
-    return withCommands(cleared);
+  const { id, reply, points } = restoring;
+  const back = points ? { text: "", points } : reply === undefined ? null : { text: reply };
+  const isKept = back === null || !back.points && holdsPart(ui.drafts[id], back);
+  const drafts = isKept ? ui.drafts : { ...ui.drafts, [id]: withPart(ui.drafts[id], back, now) };
+  const cleared = { ...ui, drafts, restoring: null, ...points ? { pointsPage: { id, field: null } } : {} };
+  const writing = writingOn(ui);
+  if (writing !== null && writing !== id)
+    return withCommands({ ...cleared, pointsPage: ui.pointsPage });
   const focus = reply === undefined ? [] : [{ kind: "focus-field", id }];
   const typing = reply === undefined ? ui.typing : id;
   if (tab === undefined)
@@ -9142,12 +9493,106 @@ function selectRestored(ui, view, now) {
   return withCommands(moved, ...ui.tab === tab ? [{ kind: "reveal", tab, id, closedId: null }] : [], ...focus);
 }
 
+// ../core/view/ui-controller-sent-drafts.ts
+function isSentDraft(ui, id) {
+  const sent = ui.sentReplies[id];
+  return sent !== undefined && holdsSent(ui.drafts[id], sent);
+}
+function withWaitingReplyOut(ui, view, id, opens) {
+  const sent = ui.sentReplies[id];
+  const draft = ui.drafts[id];
+  const isOfKind = sent !== undefined && sent.points !== undefined === (opens === "points");
+  const isWaiting = isOfKind && isSentDraft(ui, id) && opensWithoutSentText(sent, view, id, ui.pressesOut[sent.pressId]?.rowId === id);
+  if (!isWaiting)
+    return { draft, sentReplies: ui.sentReplies };
+  return {
+    draft: withoutPart(draft, sent),
+    sentReplies: { ...ui.sentReplies, [id]: { ...sent, isDraftCleared: true } }
+  };
+}
+function draftSending(ui, row, sent, now) {
+  const before = ui.drafts[row];
+  const prior = ui.sentReplies[row];
+  const isPriorOfOtherKind = prior !== undefined && prior.points === undefined !== (sent.points === undefined);
+  const draft = isPriorOfOtherKind && holdsSent(before, prior) ? withoutPart(before, prior) : before;
+  const since = before?.since ?? now;
+  return sent.points ? { text: "", ...draft, since, points: { ...sent.points } } : { ...withPart(draft, sent, since), since };
+}
+function sentFate(ui, view, row, now) {
+  const sent = ui.sentReplies[row];
+  if (sent === undefined)
+    return "keep";
+  const isOut = ui.pressesOut[sent.pressId]?.rowId === row || mayStillBeTaken(sent, now);
+  return replyFate(sent, view.lastActions[row], isOut);
+}
+function replyFate(sent, last, isOut) {
+  if (last === undefined)
+    return sent.atBefore === null && isOut ? "wait" : sent.isConfirmed ? "release" : "keep";
+  if (sent.deliveryId && last.priorReply?.id === sent.deliveryId)
+    return last.priorReply.arrived ? "release" : "unconfirmed";
+  if (!isReplySaved(sent, last))
+    return isOut ? "wait" : "keep";
+  if (isReplyWaiting(sent, last))
+    return "wait";
+  const state = last.delivery?.state;
+  if (state === "unconfirmed")
+    return state;
+  return state === "failed" ? "keep" : "release";
+}
+function replyKept(ui, view, row, isOver, now) {
+  const sent = ui.sentReplies[row];
+  const isUnchanged = !isOver && !sent?.isDraftCleared;
+  if (sent === undefined || isUnchanged)
+    return ui;
+  if (!sent.points && ui.typing === row)
+    return ui;
+  const { [row]: _sent, ...others } = ui.sentReplies;
+  const draft = ui.drafts[row];
+  const last = view.lastActions[row];
+  const savedAt = isReplySaved(sent, last) ? last?.at : undefined;
+  const isReplaced = !sent.points && holdsPart(draft, sent);
+  if (!sent.isDraftCleared || !isReplyUnsent(sent, last) || isReplaced)
+    return isOver ? { ...ui, sentReplies: others } : ui;
+  const sentReplies = isOver ? others : { ...others, [row]: { ...sent, isDraftCleared: false } };
+  return { ...ui, sentReplies, drafts: { ...ui.drafts, [row]: withPart(draft, sent, savedAt ?? now) } };
+}
+function releasedDrafts(ui, view, now) {
+  let next = ui;
+  for (const row of Object.keys(ui.sentReplies)) {
+    const isTakingBack = Object.values(ui.pressesOut).some((o) => o.rowId === row && o.action === "undo");
+    if (isTakingBack || ui.restoring?.id === row)
+      continue;
+    const prior = next.sentReplies[row];
+    if (!prior)
+      continue;
+    const deliveryId = replyDeliveryId(prior, view.lastActions[row]);
+    if (deliveryId && deliveryId !== prior.deliveryId)
+      next = { ...next, sentReplies: { ...next.sentReplies, [row]: { ...prior, deliveryId } } };
+    const fate = sentFate(next, view, row, now);
+    if (fate === "keep" || fate === "unconfirmed")
+      next = replyKept(next, view, row, fate === "keep", now);
+    const sent = next.sentReplies[row];
+    const last = view.lastActions[row];
+    const isQueued = sent !== undefined && isReplySaved(sent, last) && last?.delivery?.state === "queued";
+    if (!(fate === "release" || isQueued) || writingOn(next) === row)
+      continue;
+    const isCleared = !sent?.isDraftCleared && isSentDraft(next, row);
+    if (isQueued && !isCleared)
+      continue;
+    const { [row]: _sent, ...others } = next.sentReplies;
+    const queued = isQueued && isCleared ? { ...others, [row]: { ...sent, isDraftCleared: true } } : next.sentReplies;
+    const drafts = isCleared ? withDraft(next.drafts, row, withoutPart(next.drafts[row], sent ?? {})) : next.drafts;
+    next = { ...next, drafts, sentReplies: isQueued ? queued : others };
+  }
+  return next;
+}
+
 // ../core/view/ui-controller-reply.ts
 function holdsOf(ui, now) {
   const undoOut = Object.values(ui.pressesOut).flatMap((p) => p.action === "undo" || p.action === "pr-undo" ? [p.rowId] : []);
   const undoShown = ui.config.undoClock === "first-read" ? Object.entries(ui.undoSeen).flatMap(([id, at]) => at + SETTLED_MS > now ? [id] : []) : undefined;
   return {
-    replies: heldReplies(ui.typing, ui.drafts),
+    replies: heldReplies(ui),
     drafted: draftedRows(ui.drafts),
     discarded: keptDiscards(ui.discarded, ui.shownSince),
     shownSince: ui.shownSince,
@@ -9158,24 +9603,22 @@ function holdsOf(ui, now) {
   };
 }
 var isListed = (view, id) => allRows(view).some((r) => r.id === id) || prRowIds(view.prs.drawn).includes(id);
-var isSentDraft = (ui, id) => ui.sentReplies[id] !== undefined && ui.drafts[id]?.text.trim() === ui.sentReplies[id].text;
 function openField(ui, view, id, seed, now) {
-  const sent = ui.sentReplies[id];
-  const isWaitingReply = sent !== undefined && isSentDraft(ui, id) && opensWithoutSentText(sent, view, id, ui.pressesOut[sent.pressId]?.rowId === id);
-  const kept = isWaitingReply ? undefined : ui.drafts[id];
+  const { draft: kept, sentReplies } = withWaitingReplyOut(ui, view, id, "field");
   const isSeeded = seed !== undefined && !(kept && hasTypedWords(kept));
   const draft = isSeeded ? { text: seed, since: now, seed } : kept ?? { text: "", since: now };
-  const sentReplies = isWaitingReply ? { ...ui.sentReplies, [id]: { ...sent, isDraftCleared: true } } : ui.sentReplies;
-  let next = { ...ui, typing: id, drafts: { ...ui.drafts, [id]: draft }, sentReplies, repliedOn: null };
-  const tab = ui.tab;
-  if (isRowTab(tab) && ui.selection[tab].id === null && selectedOf(ui, view, tab) === id)
-    next = withCursor(next, tab, { id, index: tabWaits(ui, view, tab).findIndex((r) => r.id === id), guard: null });
-  return withCommands(next, { kind: "focus-field", id });
+  const drafts = { ...ui.drafts, [id]: draft };
+  const next = { ...ui, typing: id, pointsPage: null, drafts, sentReplies, repliedOn: null };
+  const isAtCursor = selectedOf(ui, view, ui.tab) === id;
+  return withCommands(isAtCursor ? withCursorKeptOn(next, ui, view, id) : next, { kind: "focus-field", id });
 }
 function editDraft(ui, id, text, now) {
   const previous = ui.drafts[id];
-  const drafts = { ...ui.drafts, [id]: { ...previous, text, since: previous?.since ?? now } };
-  if (!editsSentReply(ui.sentReplies[id], previous?.text, text))
+  return withDraftEdited(ui, id, { ...previous, text, since: previous?.since ?? now });
+}
+function withDraftEdited(ui, id, draft) {
+  const drafts = { ...ui.drafts, [id]: draft };
+  if (!editsSentReply(ui.sentReplies[id], ui.drafts[id], draft))
     return { ...ui, drafts };
   const { [id]: _sent, ...sentReplies } = ui.sentReplies;
   return { ...ui, drafts, sentReplies };
@@ -9184,7 +9627,7 @@ function closeField(ui, view, id, isDiscard, now) {
   const typing = ui.typing === id ? null : ui.typing;
   if (!isDiscard)
     return withCommands(releasedDrafts({ ...ui, typing }, view, now));
-  const { [id]: _draft, ...drafts } = ui.drafts;
+  const drafts = withDraft(ui.drafts, id, withoutPart(ui.drafts[id], {}));
   const { [id]: _sent, ...others } = ui.sentReplies;
   const sentReplies = isSentDraft(ui, id) ? others : ui.sentReplies;
   const next = releasedDrafts({ ...ui, typing, drafts, sentReplies }, view, now);
@@ -9193,6 +9636,8 @@ function closeField(ui, view, id, isDiscard, now) {
 }
 function heldReplyOf(view, id) {
   const last = view.lastActions[id];
+  if (last?.points && isHeldSend(last))
+    return { points: last.points };
   return last?.reply !== undefined && isHeldHandoff(last) ? { reply: last.reply } : {};
 }
 function undoEnded(ui, id, isConfirmed, now) {
@@ -9201,10 +9646,21 @@ function undoEnded(ui, id, isConfirmed, now) {
     const { [id]: _sent, ...sentReplies } = ui.sentReplies;
     return { ...ui, sentReplies, restoring: ui.restoring && isRestoring ? { ...ui.restoring, at: now } : ui.restoring };
   }
-  const typing = ui.typing === id && isSentDraft(ui, id) ? null : ui.typing;
-  return { ...ui, typing, restoring: isRestoring ? null : ui.restoring };
+  const isAsSent = isSentDraft(ui, id);
+  const typing = ui.typing === id && isAsSent ? null : ui.typing;
+  const pointsPage = ui.pointsPage?.id === id && isAsSent ? null : ui.pointsPage;
+  return { ...ui, typing, pointsPage, restoring: isRestoring ? null : ui.restoring };
 }
 var isUndoPress = (p) => p.action === "undo" || p.action === "pr-undo";
+function replyPartOf(p, view) {
+  if (p.action === "type")
+    return { text: p.text.trim() };
+  if (p.action !== "answer-points")
+    return null;
+  const points = givenAnswers(p.answers);
+  const asked = itemAsSent(view, p.id)?.points;
+  return { text: answersLabel(asked ?? [], points), points };
+}
 var SPEAKS_FOR_ROW = new Set([
   "answer",
   "explain",
@@ -9226,10 +9682,12 @@ function isSendingReply(ui, id) {
 function press(ui, view, p, by, now) {
   const rowId = pressRowId(p);
   const action = actionId(p);
-  const isReply = p.action === "type";
-  const isOtherReply = isReply && ui.sentReplies[rowId]?.text !== p.text.trim();
+  const reply = replyPartOf(p, view);
+  const isReply = reply !== null;
+  const lastSent = ui.sentReplies[rowId];
+  const isOtherReply = isReply && !(lastSent && isSamePart(lastSent, reply));
   const isRepeat = !isOtherReply && Object.values(ui.pressesOut).some((o) => o.rowId === rowId && o.action === action);
-  const isBlank = isReply && p.text.trim() === "";
+  const isBlank = reply !== null && (reply.points ? Object.keys(reply.points).length === 0 : reply.text === "");
   const isOverReply = SPEAKS_FOR_ROW.has(p.action) && !ui.config.canLoseSends && isSendingReply(ui, rowId);
   if (isRepeat || isBlank || isOverReply || isGuardedPress(ui, ui.tab, rowId, by, now))
     return withCommands(ui);
@@ -9248,24 +9706,20 @@ function press(ui, view, p, by, now) {
     notes,
     ...p.action === "undo" ? { restoring: { id: rowId, at: now, by, ...heldReplyOf(view, rowId) } } : {}
   };
-  if (isReply) {
-    const text = p.text.trim();
-    const sent = { pressId, text, atBefore, isConfirmed: false };
+  if (reply !== null) {
     next = {
       ...next,
       typing: next.typing === rowId ? null : next.typing,
+      pointsPage: next.pointsPage?.id === rowId ? null : next.pointsPage,
       handOffOpened: next.handOffOpened?.id === rowId ? null : next.handOffOpened,
-      drafts: { ...next.drafts, [rowId]: { text: p.text, since: next.drafts[rowId]?.since ?? now } },
-      sentReplies: { ...next.sentReplies, [rowId]: sent }
+      drafts: { ...next.drafts, [rowId]: draftSending(next, rowId, p.action === "type" ? p : reply, now) },
+      sentReplies: { ...next.sentReplies, [rowId]: { pressId, ...reply, atBefore, isConfirmed: false } }
     };
   }
   const tab = ui.tab;
   const isPinning = !isUndoPress(p) && !isPrPress(p);
-  if (isPinning && isRowTab(tab) && ui.selection[tab].id === null) {
-    const index = tabWaits(ui, view, tab).findIndex((r) => r.id === rowId);
-    if (index >= 0)
-      next = withCursor(next, tab, { id: rowId, index, guard: null });
-  }
+  if (isPinning)
+    next = withCursorKeptOn(next, ui, view, rowId);
   const isReplyAtCursor = isReply && isRowTab(tab) && selectedOf(next, view, tab) === rowId;
   next = { ...next, repliedOn: isReplyAtCursor ? { tab, id: rowId, pressId, by } : null };
   return withCommands(next, { kind: "press", pressId, press: p, holds, when: drawnPreconditions(view, p) });
@@ -9292,7 +9746,7 @@ function undoKey(ui, view, now) {
 function hasNotMoved(ui, out) {
   const isQuiet = ui.listInput === null || ui.listInput.last <= out.at;
   const isLastPress = ui.nextPressId === out.pressId + 1;
-  return ui.tab === out.tab && ui.typing === null && isQuiet && isLastPress;
+  return ui.tab === out.tab && writingOn(ui) === null && isQuiet && isLastPress;
 }
 var isNotSentShown = (view, id) => allRows(view).find((r) => r.id === id)?.feedback?.is === "notSent";
 function pressSettled(ui, view, pressId, outcome, now) {
@@ -9333,6 +9787,8 @@ function pressSettled(ui, view, pressId, outcome, now) {
     return withCommands(next, ...restored.commands);
   const index = isRowTab(out.tab) ? tabWaits(next, view, out.tab).findIndex((r) => r.id === row) : -1;
   const back = isRowTab(out.tab) ? withCursor(next, out.tab, { id: row, index, guard: null }) : next;
+  if (isReplyBack && sent?.points)
+    return withCommands({ ...back, pointsPage: { id: row, field: null } }, ...restored.commands);
   return isReplyBack ? withCommands({ ...back, typing: row }, ...restored.commands, { kind: "focus-field", id: row }) : withCommands(back, ...restored.commands);
 }
 function isWaitingOnDelivery(view, out) {
@@ -9350,72 +9806,6 @@ function expirePresses(ui, view, now) {
   const pressesOut = Object.fromEntries(Object.entries(ui.pressesOut).filter(([, o]) => !isEnded(o)));
   const isReplyEnded = ended.some((o) => o.pressId === ui.repliedOn?.pressId);
   return { ...ui, pressesOut, repliedOn: isReplyEnded ? null : ui.repliedOn };
-}
-function sentFate(ui, view, row, now) {
-  const sent = ui.sentReplies[row];
-  if (sent === undefined)
-    return "keep";
-  const isOut = ui.pressesOut[sent.pressId]?.rowId === row || mayStillBeTaken(sent, now);
-  return replyFate(sent, view.lastActions[row], isOut);
-}
-function replyFate(sent, last, isOut) {
-  if (last === undefined)
-    return sent.atBefore === null && isOut ? "wait" : sent.isConfirmed ? "release" : "keep";
-  if (sent.deliveryId && last.priorReply?.id === sent.deliveryId)
-    return last.priorReply.arrived ? "release" : "unconfirmed";
-  if (!isReplySaved(sent, last))
-    return isOut ? "wait" : "keep";
-  if (isReplyWaiting(sent, last))
-    return "wait";
-  const state = last.delivery?.state;
-  if (state === "unconfirmed")
-    return state;
-  return state === "failed" ? "keep" : "release";
-}
-function replyKept(ui, view, row, isOver, now) {
-  const sent = ui.sentReplies[row];
-  const isUnchanged = !isOver && !sent?.isDraftCleared;
-  if (sent === undefined || ui.typing === row || isUnchanged)
-    return ui;
-  const { [row]: _sent, ...others } = ui.sentReplies;
-  const draft = ui.drafts[row];
-  const last = view.lastActions[row];
-  const savedAt = isReplySaved(sent, last) ? last?.at : undefined;
-  const isReplaced = draft !== undefined && hasWords(draft);
-  if (!sent.isDraftCleared || !isReplyUnsent(sent, last) || isReplaced)
-    return isOver ? { ...ui, sentReplies: others } : ui;
-  const sentReplies = isOver ? others : { ...others, [row]: { ...sent, isDraftCleared: false } };
-  return { ...ui, sentReplies, drafts: { ...ui.drafts, [row]: { text: sent.text, since: savedAt ?? now } } };
-}
-function releasedDrafts(ui, view, now) {
-  let next = ui;
-  for (const row of Object.keys(ui.sentReplies)) {
-    const isTakingBack = Object.values(ui.pressesOut).some((o) => o.rowId === row && o.action === "undo");
-    if (isTakingBack || ui.restoring?.id === row)
-      continue;
-    const prior = next.sentReplies[row];
-    if (!prior)
-      continue;
-    const deliveryId = replyDeliveryId(prior, view.lastActions[row]);
-    if (deliveryId && deliveryId !== prior.deliveryId)
-      next = { ...next, sentReplies: { ...next.sentReplies, [row]: { ...prior, deliveryId } } };
-    const fate = sentFate(next, view, row, now);
-    if (fate === "keep" || fate === "unconfirmed")
-      next = replyKept(next, view, row, fate === "keep", now);
-    const sent = next.sentReplies[row];
-    const last = view.lastActions[row];
-    const isQueued = sent !== undefined && isReplySaved(sent, last) && last?.delivery?.state === "queued";
-    if (!(fate === "release" || isQueued) || next.typing === row)
-      continue;
-    const isCleared = !sent?.isDraftCleared && isSentDraft(next, row);
-    if (isQueued && !isCleared)
-      continue;
-    const { [row]: _sent, ...others } = next.sentReplies;
-    const { [row]: _draft, ...without } = next.drafts;
-    const queued = isQueued && isCleared ? { ...others, [row]: { ...sent, isDraftCleared: true } } : next.sentReplies;
-    next = { ...next, drafts: isCleared ? without : next.drafts, sentReplies: isQueued ? queued : others };
-  }
-  return next;
 }
 
 // ../core/view/ui-controller-tabs.ts
@@ -9454,6 +9844,7 @@ function shownTab(ui, tab, now) {
     shownSince: isChanged && ui.shownSince !== null ? now : ui.shownSince,
     timesAway: isChanged ? firstTimesAway(ui.isVisible, now) : ui.timesAway,
     typing: isChanged ? null : ui.typing,
+    pointsPage: isChanged ? null : ui.pointsPage,
     heldArrivals: {},
     heldClose: isChanged ? {} : ui.heldClose,
     newRows
@@ -9480,6 +9871,7 @@ function closed(ui) {
     shownSince: null,
     timesAway: [],
     typing: null,
+    pointsPage: null,
     isHelpShown: false,
     isOpening: false,
     opensOnAsks: false,
@@ -9560,7 +9952,7 @@ function recordTabs(ui, view, host, now) {
 var hasAsksWaiting = (view) => view.needsYou.count > 0;
 function openingMove(ui, view, now) {
   const settled = { ...ui, isOpening: false, opensOnAsks: false, isFirstOpen: false };
-  const isFree = !ui.isHelpShown && ui.typing === null;
+  const isFree = !ui.isHelpShown && writingOn(ui) === null;
   const isOnRowTab = isRowTab(ui.tab) && isFree;
   const isOnFirstStatus = ui.tab === "overview" && ui.isFirstOpen && isFree;
   if (!isOnRowTab && !isOnFirstStatus)
@@ -9688,6 +10080,120 @@ function dueDemoReplies(ui, now) {
   return withCommands({ ...ui, demoReplies: ui.demoReplies.filter((d) => d.dueAt > now) }, ...commands);
 }
 
+// ../core/view/ui-controller-points.ts
+var without2 = (answers, key) => {
+  const { [key]: _gone, ...others } = answers;
+  return others;
+};
+var withoutBlanks = (answers) => {
+  const given = givenAnswers(answers);
+  return Object.fromEntries(Object.entries(answers).filter(([name]) => given[name] !== undefined));
+};
+function openPoints(ui, view, id, now) {
+  if (!itemAsSent(view, id)?.points)
+    return withCommands(ui);
+  const { draft, sentReplies } = withWaitingReplyOut(ui, view, id, "points");
+  const unconfirmed = draft && hasAnswers(draft) ? undefined : unconfirmedAnswers(view, id);
+  const opened = { text: "", since: now, ...draft, ...unconfirmed ? { points: unconfirmed } : {} };
+  const drafts = { ...ui.drafts, [id]: opened };
+  const next = { ...ui, typing: null, pointsPage: { id, field: null }, drafts, sentReplies, repliedOn: null };
+  return withCommands(withCursorKeptOn(next, ui, view, id));
+}
+function okPressed(answers, point) {
+  const key = answerKey(answers, point.name) ?? point.name;
+  const given = givenAnswers(answers)[key];
+  const isOkNow = given?.comment === null && isAnswerCurrent(point, given);
+  const replaced = answers[key]?.replaced;
+  if (isOkNow && replaced)
+    return { ...answers, [key]: replaced };
+  const isSentOk = point.answer?.comment === null && isAnswerCurrent(point, point.answer);
+  if (isOkNow || isSentOk && !given)
+    return without2(answers, key);
+  const comment = given && given.comment !== null ? given : replaced;
+  return { ...answers, [key]: { comment: null, on: pointAsSeen(point), ...comment ? { replaced: comment } : {} } };
+}
+function pointsAfter(page, item, e) {
+  const points = item.points ?? [];
+  const pointCalled = (name) => points.find((p) => sameText(p.name, name));
+  switch (e.type) {
+    case "point-ok": {
+      const point = pointCalled(e.name);
+      if (!point)
+        return page;
+      const field = page.field && sameText(page.field.name, e.name) ? null : page.field;
+      return { field, answers: okPressed(page.answers, point) };
+    }
+    case "point-field": {
+      const answers = withoutBlanks(page.answers);
+      if (e.name === null)
+        return { field: null, answers };
+      const point = pointCalled(e.name);
+      const key = answerKey(answers, e.name);
+      const on = point ? pointAsSeen(point) : key === undefined ? undefined : answers[key]?.on;
+      return { field: on ? { name: point?.name ?? e.name, on } : null, answers };
+    }
+    case "point-comment": {
+      const { field } = page;
+      if (!field)
+        return page;
+      const key = answerKey(page.answers, field.name) ?? field.name;
+      return { field, answers: { ...page.answers, [key]: { comment: e.text, on: field.on } } };
+    }
+    case "ok-rest":
+      return { field: null, answers: withRestOk(points, withoutBlanks(page.answers)) };
+  }
+}
+function pointsStep(ui, view, e, now) {
+  if (e.type === "open-points")
+    return openPoints(ui, view, e.id, now);
+  const open = ui.pointsPage;
+  if (!open)
+    return withCommands(ui);
+  const draft = ui.drafts[open.id] ?? { text: "", since: now };
+  if (e.type === "leave-points") {
+    const left = { ...draft, points: withoutBlanks(draft.points ?? {}) };
+    const drafts = withDraft(ui.drafts, open.id, hasWords(left) ? left : undefined);
+    return withCommands(releasedDrafts({ ...ui, pointsPage: null, drafts }, view, now));
+  }
+  const item = itemAsSent(view, open.id);
+  if (!item)
+    return withCommands(ui);
+  const { field, answers } = pointsAfter({ field: open.field, answers: draft.points ?? {} }, item, e);
+  const next = withDraftEdited(ui, open.id, { ...draft, points: answers });
+  return withCommands({ ...next, pointsPage: { id: open.id, field } });
+}
+function commentsAsText(draft) {
+  const comments = Object.entries(givenAnswers(draft.points)).flatMap(([name, { comment }]) => comment === null ? [] : [`${name}: ${comment}`]);
+  return [draft.text, ...comments].filter((words) => words.trim() !== "").join(`
+`);
+}
+function draftAsRead(draft, item) {
+  if (!draft.points)
+    return draft;
+  const { points: answers, ...rest } = draft;
+  if (!item.points)
+    return hasWords(draft) ? { ...rest, text: commentsAsText(draft) } : rest;
+  const isSent = ([name, answer]) => {
+    const sent = item.points?.find((p) => sameText(p.name, name))?.answer;
+    return sent !== undefined && isSameAnswer(sent, answer);
+  };
+  const points = Object.fromEntries(Object.entries(answers).filter((entry) => !isSent(entry)));
+  const left = { ...rest, points };
+  return hasWords(left) ? left : undefined;
+}
+function readPoints(ui, view) {
+  const open = ui.pointsPage;
+  const isGone = open !== undefined && open !== null && !itemAsSent(view, open.id)?.points;
+  let next = isGone ? { ...ui, pointsPage: null } : ui;
+  for (const [id, draft] of Object.entries(ui.drafts)) {
+    const isInUse = next.pointsPage?.id === id || next.typing === id || ui.sentReplies[id] !== undefined;
+    const item = draft.points && !isInUse ? itemAsSent(view, id) : null;
+    if (item)
+      next = { ...next, drafts: withDraft(next.drafts, id, draftAsRead(draft, item)) };
+  }
+  return next;
+}
+
 // ../core/view/choice-field.ts
 var choiceIn = (view, id) => view.steps.note?.decided.find((c) => c.id === id);
 function withChoiceFieldDrawn(ui, view) {
@@ -9730,6 +10236,12 @@ var PERSON_EVENTS = new Set([
   "open-field",
   "edit-draft",
   "close-field",
+  "open-points",
+  "leave-points",
+  "point-ok",
+  "point-field",
+  "point-comment",
+  "ok-rest",
   "press",
   "undo-key",
   "list-input"
@@ -9751,7 +10263,7 @@ function resetUi(ui, now) {
   };
 }
 function withoutDemo(ui) {
-  return ui.beforeDemo ? { ...ui, typing: null, ...ui.beforeDemo, beforeDemo: null } : ui;
+  return ui.beforeDemo ? { ...ui, typing: null, pointsPage: null, ...ui.beforeDemo, beforeDemo: null } : ui;
 }
 function demoShown(ui, isShown, now) {
   const real = withoutDemo(ui);
@@ -9764,7 +10276,7 @@ function read(ui, view, host, now) {
   const recorded = recordTabs(ui, view, host, now);
   const settled = expired(releasedDrafts(expirePresses(recorded.ui, view, now), view, now), view, now);
   const start = { ...settled, undoSeen: seenSettled(settled, view, now) };
-  return chain(withCommands(start), (next) => readCursors(next, view, recorded.added, now), (next) => readTabs(next, view, recorded.added, now), (next) => selectRestored(next, view, now));
+  return chain(withCommands(start), (next) => readCursors(next, view, recorded.added, now), (next) => readTabs(next, view, recorded.added, now), (next) => selectRestored(next, view, now), (next) => withCommands(readPoints(next, view)));
 }
 function due(step, view, now) {
   return chain({ ...step, ui: withSeenClosed(expired(expirePresses(step.ui, view, now), view, now), view, now) }, (next) => withCommands(withChoiceFieldDrawn(next, view)), (next) => moveOnFromReply(next, view, now), (next) => settleHeldClose(next, view, now), (next) => hasHeldArrivals(next) ? follow(next, view, {}, now) : withCommands(next), (next) => dueDemoReplies(next, now));
@@ -9841,6 +10353,13 @@ function handle(ui, view, e, now) {
       return withEmptiedReplyTakenBack(withCommands(editDraft(ui, e.id, e.text, now)), view, e.id, now);
     case "close-field":
       return withEmptiedReplyTakenBack(closeField(ui, view, e.id, e.isDiscard, now), view, e.id, now);
+    case "open-points":
+    case "leave-points":
+    case "point-ok":
+    case "point-field":
+    case "point-comment":
+    case "ok-rest":
+      return pointsStep(ui, view, e, now);
     case "press":
       return press(ui, view, e.press, e.by, now);
     case "undo-key":
@@ -9863,7 +10382,7 @@ var notesOf = (ui) => ui.notes;
 function noticeOf(ui, now) {
   return ui.notice !== null && now < ui.notice.at + SETTLED_MS ? ui.notice : null;
 }
-var isUiWorthKeeping = (ui) => Object.values(ui.drafts).some((d) => d.text.trim() !== "") || Object.keys(ui.sentReplies).length > 0;
+var isUiWorthKeeping = (ui) => Object.values(ui.drafts).some(hasWords) || Object.keys(ui.sentReplies).length > 0;
 function keptUiStates(states, shownId) {
   const others = Object.entries(states).filter(([id, s]) => id !== shownId && isUiWorthKeeping(s.ui)).sort(([, a], [, b]) => b.shownAt - a.shownAt).slice(0, MAX_KEPT_UI);
   const shown = shownId !== null && states[shownId] ? [[shownId, states[shownId]]] : [];
@@ -10216,7 +10735,7 @@ var lookUiOf = (ui, view) => ({
   optionsShown: ui.optionsShown,
   statusUnfolded: ui.statusUnfolded,
   typing: ui.typing,
-  heldRows: Object.keys(heldReplies(ui.typing, ui.drafts))
+  heldRows: Object.keys(heldReplies(ui))
 });
 function changeEvents(c, ui, by) {
   if ("showOptions" in c)
@@ -12771,7 +13290,7 @@ var NO_COMPARE = { comparePage: "", compareInBackground: false };
 var isShownAtPress = (press, kind) => {
   if (isPrPress(press) || press.id === GOAL_KEYS_ID || press.action === "resume")
     return false;
-  return kind === "mark" || kind === "handoff" || press.action === "type" || press.action === "undo";
+  return kind === "mark" || kind === "handoff" || isReplyAction(press.action) || press.action === "undo";
 };
 function withPressesShown(s, shown, host) {
   return shown.reduce((acc, { press, at }) => {
@@ -17801,20 +18320,6 @@ function checkOuts(page, queue, cx) {
   page.outTimer = at === null ? null : cx.timer.after(Math.max(0, at - Date.now()), (cx) => page.load(cx));
 }
 
-// ../core/domain/field-limits.ts
-var RECORD_LIMITS = {
-  ask: 200,
-  context: 200,
-  options: 60,
-  option_notes: 120,
-  why: 120,
-  steps: 4000,
-  title: 120,
-  detail: 240,
-  path: 300
-};
-var MAX_OPTIONS = 8;
-
 // ../core/remote/summary-steps.ts
 var MAX_STEP_NAME = 80;
 function stepLinksOf(s) {
@@ -19330,10 +19835,10 @@ class RefusalNotice {
 }
 
 // ../core/remote/herdr-read.ts
-var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+var isRecord3 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 var SOURCE_FIELDS = ["host", "agent", "sessionId", "terminal"];
 function lastPressOf2(x) {
-  if (!isRecord2(x) || typeof x.id !== "string")
+  if (!isRecord3(x) || typeof x.id !== "string")
     return null;
   if (x.outcome === "refused")
     return typeof x.why === "string" ? { id: x.id, outcome: "refused", why: x.why } : null;
@@ -19348,7 +19853,7 @@ function readSession(text) {
   } catch {
     return { is: "torn" };
   }
-  if (!isRecord2(file))
+  if (!isRecord3(file))
     return { is: "refused", reason: "not an object" };
   const { format } = file;
   if (typeof format === "number" && format > HERDR_FORMAT)
@@ -19360,7 +19865,7 @@ function readSession(text) {
     return { is: "refused", reason: `no ${missing}` };
   if (typeof file.writtenAt !== "number")
     return { is: "refused", reason: "no writtenAt" };
-  if (!isRecord2(file.session))
+  if (!isRecord3(file.session))
     return { is: "refused", reason: "no session" };
   const envelope = file;
   const saved = file.session;
@@ -19513,22 +20018,30 @@ function placesOn(calls, local, ioOn) {
 // ../core/view/typed-words.ts
 var TYPED_SAVE_MS = 1000;
 var orNull = (typed) => Object.keys(typed.drafts).length + Object.keys(typed.sent).length === 0 ? null : typed;
-var sentTextOf = (typed, row) => typed.sent[row]?.text ?? typed.drafts[row]?.text.trim();
+function sentPartOf(typed, row) {
+  const reply = typed.sent[row];
+  const text = reply?.text ?? typed.drafts[row]?.text.trim();
+  if (!reply || text === undefined)
+    return null;
+  return reply.points ? { text, points: reply.points } : { text };
+}
+var isInDraft = (reply) => reply.points ? !reply.isDraftCleared : reply.text === undefined;
 function typedWords(ui, lastActions) {
   const drafts = Object.fromEntries(Object.entries(ui.drafts).filter(([, d]) => hasTypedWords(d)));
   const sent = {};
   for (const [row, { pressId: _pressId, text, ...reply }] of Object.entries(ui.sentReplies)) {
-    if (!reply.isDraftCleared && drafts[row]?.text.trim() === text)
-      sent[row] = reply;
-    else if (!drafts[row] && reply.isDraftCleared)
+    const isOver = !reply.points && holdsPart(drafts[row], { text });
+    if (!reply.isDraftCleared && holdsSent(drafts[row], { ...reply, text }))
+      sent[row] = reply.points ? { ...reply, text } : reply;
+    else if (!isOver && reply.isDraftCleared)
       sent[row] = { ...reply, text };
   }
   return settledTyped({ drafts, sent }, lastActions);
 }
 function typedFate(typed, row, lastActions, isOut = false) {
   const reply = typed?.sent[row];
-  const text = typed ? sentTextOf(typed, row) : undefined;
-  return reply && text !== undefined ? replyFate({ ...reply, text, pressId: 0 }, lastActions[row], isOut) : null;
+  const part = typed ? sentPartOf(typed, row) : null;
+  return reply && part ? replyFate({ ...reply, ...part, pressId: 0 }, lastActions[row], isOut) : null;
 }
 function settledTyped(typed, lastActions) {
   if (typed === null)
@@ -19537,10 +20050,11 @@ function settledTyped(typed, lastActions) {
   const arrived = Object.entries(typed.sent).filter(([row]) => isOver(row));
   if (arrived.length === 0)
     return orNull(typed);
-  const [drafts, sent] = [{ ...typed.drafts }, { ...typed.sent }];
+  let drafts = typed.drafts;
+  const sent = { ...typed.sent };
   for (const [row, reply] of arrived) {
-    if (reply.text === undefined)
-      delete drafts[row];
+    if (isInDraft(reply))
+      drafts = withDraft(drafts, row, withoutPart(drafts[row], reply));
     delete sent[row];
   }
   return orNull({ drafts, sent });
@@ -19559,9 +20073,9 @@ function withTypedWords(ui, typed) {
     if (!isHeldHere(row))
       drafts[row] = draft;
   for (const [row, reply] of Object.entries(typed.sent)) {
-    const text = sentTextOf(typed, row);
-    if (text !== undefined && !isHeldHere(row))
-      sentReplies[row] = { ...reply, text, pressId: nextPressId++ };
+    const part = sentPartOf(typed, row);
+    if (part && !isHeldHere(row))
+      sentReplies[row] = { ...reply, ...part, pressId: nextPressId++ };
   }
   return { ...ui, drafts, sentReplies, nextPressId };
 }
@@ -19587,13 +20101,13 @@ function withTypedChanges(typed, changes) {
   }
   return orNull({ drafts, sent });
 }
-var isRecord3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-var isDraft = (d) => isRecord3(d) && typeof d.text === "string" && typeof d.since === "number" && (d.seed === undefined || typeof d.seed === "string");
-var isSavedReply = (r) => isRecord3(r) && typeof r.isConfirmed === "boolean" && (r.atBefore === null || typeof r.atBefore === "number") && (r.text === undefined || typeof r.text === "string") && (r.waitsUntil === undefined || typeof r.waitsUntil === "number");
+var isRecord4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isDraft = (d) => isRecord4(d) && typeof d.text === "string" && typeof d.since === "number" && (d.seed === undefined || typeof d.seed === "string") && (d.points === undefined || arePointAnswers(d.points));
+var isSavedReply = (r) => isRecord4(r) && typeof r.isConfirmed === "boolean" && (r.atBefore === null || typeof r.atBefore === "number") && (r.text === undefined || typeof r.text === "string") && (r.points === undefined || arePointAnswers(r.points)) && (r.waitsUntil === undefined || typeof r.waitsUntil === "number");
 function typedRowsOf(rows) {
-  if (!isRecord3(rows))
+  if (!isRecord4(rows))
     return null;
-  const areWords = Object.values(rows).every((r) => isRecord3(r) && (r.draft === null || isDraft(r.draft)) && (r.sent === null || isSavedReply(r.sent)));
+  const areWords = Object.values(rows).every((r) => isRecord4(r) && (r.draft === null || isDraft(r.draft)) && (r.sent === null || isSavedReply(r.sent)));
   return areWords ? rows : null;
 }
 
@@ -20328,7 +20842,7 @@ function helpBlocks(version) {
 function heldAsDrawn(held, last, moved) {
   const given = new Map(held.blocks.map((b) => [b.id, b]));
   const unseen = moved.blocks.flatMap((b) => b.kind === "row" && moved.motion.get(b.id)?.swap?.from != null ? [heldKey(b)] : []);
-  const drawn = unseen.length === 0 ? held.held : { ...held.held, afterTitle: without2(held.held.afterTitle, unseen) };
+  const drawn = unseen.length === 0 ? held.held : { ...held.held, afterTitle: without3(held.held.afterTitle, unseen) };
   const isClosingHeld = (m) => m !== undefined && m.closing !== null && !m.isPanelLeftOut;
   const isKept = (b) => given.get(b.id) !== b || isClosingHeld(moved.motion.get(b.id));
   const keys = moved.blocks.flatMap((b) => b.kind === "row" && given.has(b.id) && isKept(b) ? [b.id, `settled ${b.id}`] : []);
@@ -20367,7 +20881,7 @@ function heldAsDrawn(held, last, moved) {
     dropped: pick(now.dropped, last.dropped)
   };
 }
-var without2 = (map, keys) => {
+var without3 = (map, keys) => {
   const out = new Map(map);
   for (const k of keys)
     out.delete(k);
@@ -21819,8 +22333,8 @@ var trunkEl = (x, color, top, height) => {
   return height === null ? el.bottom(0) : el.h(height);
 };
 var armEl = (x, color, top = "50%") => div29().absolute().left(x.trunk).top(top).w(x.armEnd - x.trunk).h(1).border_t_1().border_color(color);
-var answerKey = (buttonId) => `answer ${buttonId}`;
-var branchWidthOf = (b, p) => (b.unmarkedLabel === undefined ? undefined : p.heights.widthOf(markedKey(b))) ?? p.heights.widthOf(answerKey(b.id)) ?? null;
+var answerKey2 = (buttonId) => `answer ${buttonId}`;
+var branchWidthOf = (b, p) => (b.unmarkedLabel === undefined ? undefined : p.heights.widthOf(markedKey(b))) ?? p.heights.widthOf(answerKey2(b.id)) ?? null;
 function isSideBySide(r, p, x) {
   const { sideBySide } = r;
   if (!sideBySide)
@@ -21844,7 +22358,7 @@ var branchEls = (lines, at, p, x) => lines.map((buttons, n) => {
   const { isInert } = at;
   const isAlone = buttons.length === 1;
   const els = buttons.map((b) => {
-    const button = buttonEl(b, p, isInert, isAlone, undefined, isAlone ? x.controlsRoom : undefined).on_size_change(p.sizeReport(answerKey(b.id), true));
+    const button = buttonEl(b, p, isInert, isAlone, undefined, isAlone ? x.controlsRoom : undefined).on_size_change(p.sizeReport(answerKey2(b.id), true));
     return buttonGuardEl(button, b, p, isInert, isAlone, at.reach);
   });
   const line = {
@@ -25247,7 +25761,7 @@ class SentReplies {
   }
   editDraft(blockId, previous, text, provider) {
     for (const [id, reply] of this.sent) {
-      if (reply.blockId !== blockId || !editsSentReply(reply, previous, text))
+      if (reply.blockId !== blockId || !editsSentReply(reply, { text: previous }, { text }))
         continue;
       provider.entryOf(reply.sessionKey)?.queue.forget("scoped", id);
       this.sent.delete(id);

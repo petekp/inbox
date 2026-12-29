@@ -1,5 +1,6 @@
 import { reopenedOnRefusal, saveDeliveryOutcome } from '../../core/runtime/remote-command-state'
 import type { CommandStore } from '../../core/runtime/remote-command-state'
+import { withAnswersTakenBack } from '../../core/domain/point-answers'
 import { reopenRefusedDone, withFailure } from '../../core/view/press-reducer'
 import type { LastAction, Session } from '../../types'
 import type { Holding } from './deliver'
@@ -50,7 +51,12 @@ export function refusedUnread<S extends Holding>(s: S, deliveryIds: readonly str
       const last = actions[c.id]
       return last ? withFailure(actions, [c.id], last.at, reason, deliveryId) : actions
     }, lastActions)
-    ledger = reopenRefusedDone(ledger, deliveryId)
+    ledger = s.sent
+      .filter(x => x.deliveryId === deliveryId)
+      .reduce(
+        (l, x) => (x.row !== null && x.pressedAt !== null ? withAnswersTakenBack(l, x.row, x.pressedAt) : l),
+        reopenRefusedDone(ledger, deliveryId),
+      )
   }
 
   return {

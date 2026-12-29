@@ -1,10 +1,17 @@
+import type { PointAnswers } from './point-answers'
+
 export function isPrRowId(id: string): boolean {
   return id.startsWith('pr:') || id.includes(' ')
 }
 
+/** Whether `action`, an action's id, sends the person's own words or answers, which each press has anew. */
+export const isReplyAction = (action: string | undefined): boolean => action === 'type' || action === 'answer-points'
+
 export type RowPress =
   | { action: 'answer'; id: string; option: string }
   | { action: 'type'; id: string; text: string }
+  /** The answers to a question's points, by point name. */
+  | { action: 'answer-points'; id: string; answers: PointAnswers }
   | {
       action:
         | 'explain'

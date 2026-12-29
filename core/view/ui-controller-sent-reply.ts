@@ -1,18 +1,45 @@
+import { allRows } from './rows'
 import type { RowView } from './rows'
 import type { SessionView } from './session-view'
-import type { LastAction, SentReply, UiState } from '../../types'
+import type { Item, LastAction, SentReply, UiState } from '../../types'
+import { withConfirmedAnswers } from '../domain/point-answers'
+import { holdsSent, isSamePart } from './draft-parts'
+import type { DraftParts, SentPart } from './draft-parts'
 
+/** Whether the change of a row's draft from `before` to `after` edits the reply last sent on it. */
 export function editsSentReply(
-  sent: Pick<SentReply, 'text' | 'isDraftCleared'> | undefined,
-  previous: string | undefined,
-  text: string,
+  sent: (SentPart & Pick<SentReply, 'isDraftCleared'>) | undefined,
+  before: DraftParts | undefined,
+  after: DraftParts,
 ): boolean {
-  return sent !== undefined && !sent.isDraftCleared && previous?.trim() === sent.text && text.trim() !== sent.text
+  return sent !== undefined && !sent.isDraftCleared && holdsSent(before, sent) && !holdsSent(after, sent)
+}
+
+const isStillSending = (view: SessionView, id: string) => view.sendingReplies?.includes(id) === true
+
+/** The item of row `id`, as `withConfirmedAnswers` gives it. A send still on its way counts as sent. */
+export function itemAsSent(view: SessionView, id: string): Item | null {
+  const item = allRows(view).find(r => r.id === id)?.item
+  if (!item) return null
+
+  return isStillSending(view, id) ? item : withConfirmedAnswers(item, view.lastActions[id])
+}
+
+/** The answers to question `id` in an unconfirmed send, which another app or an earlier run can have made. */
+export function unconfirmedAnswers(view: SessionView, id: string): LastAction['points'] {
+  const last = view.lastActions[id]
+
+  return last?.delivery?.state === 'unconfirmed' && !isStillSending(view, id) ? last.points : undefined
 }
 
 /** Whether `last`, a row's last action as its host published it, is `sent`. */
-export const isReplySaved = (sent: Pick<SentReply, 'atBefore' | 'text'>, last: LastAction | undefined): boolean =>
-  last !== undefined && last.at !== sent.atBefore && last.reply?.trim() === sent.text
+export const isReplySaved = (
+  sent: Pick<SentReply, 'atBefore' | 'text' | 'points'>,
+  last: LastAction | undefined,
+): boolean =>
+  last?.reply !== undefined &&
+  last.at !== sent.atBefore &&
+  isSamePart({ text: last.reply.trim(), ...(last.points ? { points: last.points } : {}) }, sent)
 
 /** Whether the host saved `sent` and still holds it, for its Cancel or until the agent can take it. */
 export function isReplyWaiting(sent: SentReply, last: LastAction | undefined): boolean {

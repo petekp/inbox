@@ -164,5 +164,9 @@ export const CLAUDE_CODE: Client = {
       kind: 'unsupported',
       reason: 'A pane draws one conversation and knows of no other session, so an empty tab points to none.',
     },
+    'question-points': {
+      kind: 'unsupported',
+      reason: 'Draws no page for the points yet, and no agent can record any.',
+    },
   },
 }

@@ -113,7 +113,7 @@ export async function commit(
     m,
     owner,
     change,
-    new Set(Object.keys(heldReplies(ui.typing, ui.drafts))),
+    new Set(Object.keys(heldReplies(ui))),
   )
   const committed = { session: after, unsaved }
   if (!isDrawn || after === before) return committed

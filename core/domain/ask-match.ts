@@ -2,6 +2,7 @@ import type { Closed, ClosedFinding, Item } from '../../types'
 import type { Update } from './reply-parse'
 import { rewordsRequest } from './ask-request'
 import { contrasts, GENERIC, keyWords, meaningOf, words } from './ask-words'
+import { choicesOf } from './question-points'
 
 const folded = (text: string) => text.normalize('NFKC').trim().toLowerCase()
 
@@ -173,16 +174,16 @@ export function matchOpen(
 
 /**
  * The question recorded this turn, without context, that a record with context rewords: the agent's record again after
- * an answer asked for context. It has the same options, and its ask holds every key word of the open one, so a swapped
+ * an answer asked for context. It has the same options or points, and its ask holds every key word of the open one, so a swapped
  * word ("staging" for "production") is a different question. Undefined when none or several match.
  */
 export function rewordedQuestion(
-  items: Pick<Item, 'id' | 'kind' | 'ask' | 'options' | 'turn' | 'from' | 'context'>[],
+  items: Pick<Item, 'id' | 'kind' | 'ask' | 'options' | 'points' | 'turn' | 'from' | 'context'>[],
   turn: number,
-  record: { ask: string; options: string[] },
+  record: Pick<Item, 'ask' | 'options' | 'points'>,
 ): (typeof items)[number] | undefined {
-  const optionsOf = (options: string[]) =>
-    options
+  const choicesKey = (item: Pick<Item, 'options' | 'points'>) =>
+    choicesOf(item)
       .map(o => words(o).join(' '))
       .toSorted()
       .join('|')
@@ -192,7 +193,7 @@ export function rewordedQuestion(
       i.turn === turn &&
       i.from === 'record' &&
       !i.context &&
-      optionsOf(i.options) === optionsOf(record.options) &&
+      choicesKey(i) === choicesKey(record) &&
       raisesOnly(record.ask, i.ask),
   )
 

@@ -59,7 +59,7 @@ export const lookUiOf = (ui: UiState, view: SessionView | null): LookUi => ({
   optionsShown: ui.optionsShown,
   statusUnfolded: ui.statusUnfolded,
   typing: ui.typing,
-  heldRows: Object.keys(heldReplies(ui.typing, ui.drafts)),
+  heldRows: Object.keys(heldReplies(ui)),
 })
 
 function changeEvents(c: ViewChange, ui: UiState, by: InputKind): UiEvent[] {

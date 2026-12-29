@@ -4,6 +4,7 @@ import { shortText } from './earlier-answers'
 import type { AnswerDoc } from './earlier-answers'
 import { answersInFlight } from './last-actions'
 import { OVERTAKEN_OUTCOMES } from './ledger-close'
+import { isReplyAction } from './presses'
 
 /**
  * The question history: one file per session in a folder every host shares, written only by that session's host. It
@@ -147,7 +148,7 @@ export function questionHistory(
           askedAt: c.item?.at ?? null,
           ...given,
           how: c.how,
-          isAfterReply: c.how === 'update' && s.lastActions[c.id]?.action === 'type',
+          isAfterReply: c.how === 'update' && isReplyAction(s.lastActions[c.id]?.action),
         },
       ]
     })

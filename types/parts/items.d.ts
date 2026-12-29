@@ -44,7 +44,36 @@ export type Item = {
   optionPreviews?: Record<string, string>
   /** The absolute path of the page its host wrote with every option's preview side by side. Set while one is written. */
   previewPage?: string
+  /** The parts the person answers one by one, in place of `options` and `rec`: from the `points` of the agent's records. */
+  points?: Point[]
 }
+
+/** One part of a question that asks for one decision on several things, such as one of seven design rules to approve. */
+export type Point = {
+  /** What it is called, in a few words. No two points of a question share one. */
+  name: string
+  /** What it says, as plain text, or '' when its name says it all. */
+  text: string
+  /** What shows it: an absolute file path or an https link, from the `previews` of the agent's records. */
+  preview?: string
+  /** The last answer the person sent on it. */
+  answer?: SentPointAnswer
+}
+
+/**
+ * What the person said about a point. `comment` is null for an OK. `on` is the point as they saw it, so an answer to
+ * one the agent changed since can be told apart.
+ */
+export type PointAnswer = { comment: string | null; on: Pick<Point, 'text' | 'preview'> }
+
+/** An answer sent by the press at `at`. `before` is the one it took the place of, which its Cancel or refusal puts back. */
+export type SentPointAnswer = PointAnswer & { at: number; before?: PointAnswer & { at: number } }
+
+/**
+ * An answer the person has not sent. `replaced` is the comment they gave before they pressed OK, which taking the OK
+ * back brings back.
+ */
+export type DraftPointAnswer = PointAnswer & { replaced?: PointAnswer }
 
 /**
  * A question in a Codex `request_user_input_async` dialog: the call's `call_id`, the question's index in the call's

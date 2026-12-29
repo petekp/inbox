@@ -9,6 +9,7 @@ import { addAgentItem, addFinding } from '../domain/ledger-update'
 import type { Host } from '../domain/model-text'
 import { previewsLeftOutText } from '../domain/option-previews'
 import { bodyChanges, commandStepProblem, missingText, questionBody, withBody } from '../domain/question-checks'
+import { choicesOf } from '../domain/question-points'
 import {
   fieldList,
   ignoredText,
@@ -19,9 +20,9 @@ import {
   stepsLeftOutText,
 } from '../domain/record-input'
 import { earlierAnswersText } from '../domain/record-matches'
-import { updatedFinding, withInstructions } from '../domain/record-update'
+import { updatedFinding, withInstructions, withPoints } from '../domain/record-update'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
-import type { Closed, ClosedFinding, Item, Ledger, ToolFields } from '../../types'
+import type { Closed, ClosedFinding, Item, Ledger, Point, ToolFields } from '../../types'
 
 /** What the record answer adds when more recorded items are open than `recordedPastCap` allows, since none expire. */
 function pastCapText(count: number | null): string {
@@ -103,20 +104,30 @@ export function readRecText(option: string | null): string {
   return option === null ? '' : ` Its recommendation is "${option}".`
 }
 
+/** Whether a record that names no id may give `item` points: a dialog's question is answered in the dialog, and a task has none. */
+function takesPoints(item: Item): boolean {
+  return item.kind === 'question' && !item.dialog
+}
+
 /**
- * What an "Already open" answer says when the record gave options the open item keeps, since only a record by id
- * replaces them.
+ * What an "Already open" answer says when the open item did not take the record's points, or keeps other options or
+ * points than the options it gave, since only a record by id replaces them.
  */
-function keptOptionsText(id: string, given: unknown, kept: readonly string[], fields: ToolFields): string {
+function keptChoicesText(open: Item, input: Record<string, unknown>, fields: ToolFields): string {
+  if (Array.isArray(input.points) && !takesPoints(open))
+    return ` It did not take your points, since it ${open.kind === 'task' ? 'is a task' : 'copies a question in your open dialog'}.`
+  const given = input.options
+  const kept = open.options
+  const hasPoints = open.points !== undefined
   const key = (options: readonly unknown[]) =>
     options
       .map(o => String(o).trim().toLowerCase())
       .toSorted()
       .join('\n')
-  const isOtherOptions = Array.isArray(given) && kept.length > 0 && key(given) !== key(kept)
+  const isOtherOptions = Array.isArray(given) && (hasPoints || kept.length > 0) && key(given) !== key(kept)
 
   return isOtherOptions && fields.record.includes('id')
-    ? ` It kept its own options. To replace them, record it again with id ${id}.`
+    ? ` It kept its own ${hasPoints ? 'points' : 'options'}. To replace them, record it again with id ${open.id}.`
     : ''
 }
 
@@ -131,7 +142,7 @@ export function recordItem(
   foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
   unsent: ReadonlySet<string> = NO_UNSENT,
 ): ToolAnswer {
-  const read = readRecordInput(raw, null, foundPaths)
+  const read = readRecordInput(raw, null, foundPaths, fields)
   const ignored = ignoredText(read.ignored)
   if (read.problems.length > 0) return unchanged(ledger, refusalText(read.problems) + ignored)
   const { input } = read
@@ -142,18 +153,31 @@ export function recordItem(
   const rec = typeof input.rec === 'string' ? input.rec : null
   const recReason = rec ? trimmed(input.why).replace(/^because\s+/i, '') : ''
   const helps = read.steps.helps
-  const leftOut =
-    stepsLeftOutText(kind, read.steps) + (kind === 'question' ? previewsLeftOutText(input, options) : '') + ignored
+  const points = Array.isArray(input.points) ? (input.points as Point[]) : undefined
 
   const isDesignChoice = kind === 'question' && input.design_choice === true
-  const entry = { kind, ask, options, rec, helps, isDesignChoice, ...(recReason ? { recReason } : {}) }
+  const entry = {
+    kind,
+    ask,
+    options,
+    rec,
+    helps,
+    isDesignChoice,
+    ...(recReason ? { recReason } : {}),
+    ...(points ? { points } : {}),
+  }
   const body = kind === 'question' ? questionBody(input, options) : {}
   const instructions = kind === 'task' ? instructionsText(read.steps) : ''
   const reworded = body.context ? rewordedQuestion(ledger.items, ledger.turn, entry) : undefined
   const r = addAgentItem(ledger, reworded ? { ...entry, ask: reworded.ask } : entry, now)
   if (r.is === 'closed') return unchanged(ledger, settledRefusal(r.record, unsent, fields))
   const before = r.ledger.items.find(i => i.id === r.id)
-  const after = before && withInstructions(withBody(before, body), instructions)
+  const bodied = before && withInstructions(withBody(before, body), instructions)
+  const after = bodied && (takesPoints(bodied) ? withPoints(bodied, input) : bodied)
+  const leftOut =
+    stepsLeftOutText(kind, read.steps) +
+    (kind === 'question' ? previewsLeftOutText(input, choicesOf({ options, points })) : '') +
+    ignored
   const noCommand = after ? commandStepProblem(after, fields.record) : ''
   if (noCommand) return unchanged(ledger, refusalText([noCommand]) + ignored)
   const rewordedAsk = reworded && r.is === 'open' && r.id === reworded.id ? { ask } : {}
@@ -167,7 +191,7 @@ export function recordItem(
     const changes = [
       ...(r.addedSteps - previewSteps > 0 ? ['added its new steps'] : []),
       ...(r.isNewOptions ? ['gave it your options'] : []),
-      ...(r.isNewlyMarked ? ['marked it as a design choice'] : []),
+      ...(r.isNewlyMarked && !after?.points ? ['marked it as a design choice'] : []),
       ...(r.newRec ? [`changed its recommendation to ${r.newRec}`] : []),
       ...(r.isNewReason ? ['gave its recommendation your reason'] : []),
       ...(before && after ? bodyChanges(before, after) : []),
@@ -177,7 +201,7 @@ export function recordItem(
       return { ledger: recorded, result: reopenResult(r.id, after, leftOut, changes), personLine }
     const updated = changes.length > 0 ? ` and ${changes.join(' and ')}` : ''
     const openAsk = recorded.items.find(i => i.id === r.id)?.ask ?? ask
-    const kept = keptOptionsText(r.id, input.options, after?.options ?? [], fields)
+    const kept = after ? keptChoicesText(after, input, fields) : ''
 
     return unchanged(
       recorded,

@@ -269,6 +269,10 @@ describe('pressFile', () => {
       [{ ...PRESS, press: { action: 'launch', id: 'q3' } }, 'unknown action launch'],
       [{ ...PRESS, press: { action: 'toString', id: 'q3' } }, 'unknown action toString'],
       [{ ...PRESS, press: { action: 'done' } }, 'done has no id'],
+      [
+        { ...PRESS, press: { action: 'answer-points', id: 'q3', answers: { Rule: { comment: null } } } },
+        'answer-points has no readable answers',
+      ],
       [{ ...PRESS, press: { action: 'resume' } }, 'resume has no id'],
       [{ ...PRESS, press: { action: 'pr-merge', id: 'q3' } }, 'pr-merge has no ref'],
       [{ ...PRESS, holds: { ...PRESS.holds, replies: { q2: 'now' } } }, 'holds without replies or discarded times'],

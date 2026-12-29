@@ -7,7 +7,10 @@ import { actionId, pressText } from '../domain/press-labels'
 import { messages } from '../domain/press-messages'
 import type { AnswerMessage, PressTexts } from '../domain/press-messages'
 import type { Effect, PressResult } from './press-reducer'
+import { isReplyAction } from '../domain/presses'
 import type { RowPress } from '../domain/presses'
+import { withAnswersTakenBack } from '../domain/point-answers'
+import { pointsSent } from './pressed-points'
 import { choiceOf, isChoiceId } from '../domain/choices'
 import { goalPressed } from '../domain/goal-press'
 import { previewEffects } from '../domain/option-previews'
@@ -111,15 +114,15 @@ export function recordPress(
   previous?: LastAction,
 ): LastAction {
   const priorReply =
-    previous?.action === 'type' && previous.delivery?.state === 'unconfirmed' && previous.delivery.id
-      ? { id: previous.delivery.id, arrived: false }
+    isReplyAction(previous?.action) && previous?.delivery?.state === 'unconfirmed' && previous.delivery.id
+      ? { id: previous.delivery.id, arrived: false, ...(previous.points ? { at: previous.at } : {}) }
       : previous?.priorReply
   return {
     kind,
     action,
     text,
     at: ctx.now,
-    ...(action !== 'type' && priorReply && { priorReply }),
+    ...(!isReplyAction(action) && priorReply && { priorReply }),
     turnsStarted: ctx.turnsStarted,
     ...(isRepeatOf(previous, action) ? { isRepeat: true as const } : {}),
     ...keptFrom(previous),
@@ -160,7 +163,7 @@ function held(
 
 /** Whether `last` is a reply that failed, or that nothing says arrived. */
 const isUnsentReply = (last: LastAction | undefined): boolean =>
-  last?.action === 'type' && (last.delivery?.state === 'failed' || last.delivery?.state === 'unconfirmed')
+  isReplyAction(last?.action) && (last?.delivery?.state === 'failed' || last?.delivery?.state === 'unconfirmed')
 
 /** What Cancel leaves as the row's last press: the one before the held press, or none. */
 function lastBeforeHeld(last: LastAction): { last: LastAction } | { dropLast: true } {
@@ -183,6 +186,7 @@ export function isHeldHandoff(last: LastAction | undefined): boolean {
 
 const SAVES_LAST_ACTION: ReadonlySet<RowPress['action']> = new Set([
   'answer',
+  'answer-points',
   'type',
   'explain',
   'compare',
@@ -214,11 +218,14 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
       const isClosedByPress = (c: Closed) =>
         c.at === last.at && (c.id === p.id ? c.how === 'answered' : c.outcome === fixSentOutcome(p.id))
       const closedByPress = ledger.closed.findLast(isClosedByPress)
-      const takenBack = { ...unchanged, ...lastBeforeHeld(last) }
+      const reopened = closedByPress ? reopenItem(ledger, closedByPress.id) : ledger
 
-      return closedByPress
-        ? { ...takenBack, ledger: reopenItem(ledger, closedByPress.id), reopenedId: closedByPress.id }
-        : takenBack
+      return {
+        ...unchanged,
+        ...lastBeforeHeld(last),
+        ledger: withAnswersTakenBack(reopened, p.id, last.at),
+        ...(closedByPress ? { reopenedId: closedByPress.id } : {}),
+      }
     }
     if (isChoiceId(p.id) && isUnsentReply(last)) return { ...unchanged, last: record('mark') }
     if (ledger.items.some(i => i.id === p.id) || isOpenFinding) return stale
@@ -291,6 +298,16 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
   }
 
   const item = ledger.items.find(i => i.id === p.id)
+  if (p.action === 'answer-points') {
+    const asked = item ?? ledger.closed.findLast(c => c.id === p.id)?.item
+    if (!asked?.points) return stale
+    const sent = pointsSent(ledger, asked, p.answers, ctx.now, last)
+    if (sent === null) return unchanged
+    const by: Press | null = sent.isSettled ? { id: asked.id, action: 'answer' } : null
+    const saved = { ...record(sent.isSettled ? 'mark' : 'handoff'), ...sent.saved }
+
+    return { ledger: sent.ledger, last: held(saved, sent.message, by, ctx, last), effects: [] }
+  }
   if (!item) {
     const text = p.action === 'type' ? replyToClosed(ledger, p, answerMessage) : null
     if (p.action !== 'type' || text === null) return stale

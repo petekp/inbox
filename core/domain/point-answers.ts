@@ -1,0 +1,183 @@
+// The answers a person gives to a question's points: which count, what a press sends, and what its host saves.
+
+import type { DraftPointAnswer, Item, LastAction, Ledger, Point, PointAnswer, SentPointAnswer } from '../../types'
+import { sameText } from './ask-words'
+
+export type PointAnswers = Readonly<Record<string, PointAnswer>>
+type DraftPointAnswers = Readonly<Record<string, DraftPointAnswer>>
+
+const isSameOn = (a: PointAnswer['on'], b: PointAnswer['on']) => a.text === b.text && a.preview === b.preview
+
+/** Whether `answer` was given to `point` as it is now, with the same text and preview. */
+export const isAnswerCurrent = (point: Point, answer: PointAnswer): boolean => isSameOn(answer.on, point)
+
+/** The point as an answer given to it now quotes it. */
+export const pointAsSeen = ({ text, preview }: Point): PointAnswer['on'] => ({ text, ...(preview ? { preview } : {}) })
+
+export const isSameAnswer = (a: PointAnswer, b: PointAnswer): boolean => a.comment === b.comment && isSameOn(a.on, b.on)
+
+/** Each OK in `answers`, and each comment that has words, as a press sends them. */
+export function givenAnswers(answers: PointAnswers | undefined): Record<string, PointAnswer> {
+  return Object.fromEntries(
+    Object.entries(answers ?? {}).flatMap(([name, { comment, on }]) => {
+      const words = comment === null ? null : comment.trim()
+      return words === '' ? [] : [[name, { comment: words, on }] as const]
+    }),
+  )
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+const isPointAnswer = (a: unknown): a is PointAnswer =>
+  isRecord(a) &&
+  (a.comment === null || typeof a.comment === 'string') &&
+  isRecord(a.on) &&
+  typeof a.on.text === 'string' &&
+  (a.on.preview === undefined || typeof a.on.preview === 'string')
+
+const isDraftAnswer = (a: unknown): a is DraftPointAnswer =>
+  isPointAnswer(a) && (!('replaced' in a) || a.replaced === undefined || isPointAnswer(a.replaced))
+
+/** Whether `answers`, as read from JSON, are answers by point name. */
+export const arePointAnswers = (answers: unknown): answers is Record<string, DraftPointAnswer> =>
+  isRecord(answers) && Object.values(answers).every(isDraftAnswer)
+
+const inOrder = (answers: PointAnswers) =>
+  JSON.stringify(
+    Object.entries(answers)
+      .map(([name, { comment, on }]) => [name, comment, on.text, on.preview ?? null] as const)
+      .sort(([a], [b]) => (a < b ? -1 : 1)),
+  )
+
+/** Whether two sets hold the same answers, in any order. */
+export const isSameAnswers = (a: PointAnswers, b: PointAnswers): boolean => inOrder(a) === inOrder(b)
+
+/** `answers` with an OK for each of `points` that has no answer at all, as All good and OK the rest give. */
+export function withRestOk(points: readonly Point[], answers: DraftPointAnswers): Record<string, DraftPointAnswer> {
+  const rest = pointStates(points, givenAnswers(answers)).filter(s => s.answer === null)
+
+  return {
+    ...answers,
+    ...Object.fromEntries(rest.map(s => [s.point.name, { comment: null, on: pointAsSeen(s.point) }])),
+  }
+}
+
+/** The name `answers` has for the point called `name`. */
+export const answerKey = (answers: PointAnswers, name: string): string | undefined =>
+  Object.keys(answers).find(key => sameText(key, name))
+
+export type PointState = {
+  point: Point
+  number: number
+  /** The person's latest answer that counts, sent or not. An OK they have not sent gives way once its point changed. */
+  answer: PointAnswer | null
+  /** Whether that answer is one of `answers` and not sent before. */
+  isNew: boolean
+  /** Whether it was given to the point as it is now. */
+  isCurrent: boolean
+  isAnswered: boolean
+}
+
+/** Each of `points` with its answer: from `answers`, by point name, else the one sent before. */
+export function pointStates(points: readonly Point[], answers: PointAnswers): PointState[] {
+  return points.map((point, i) => {
+    const key = answerKey(answers, point.name)
+    const given = key === undefined ? undefined : answers[key]
+    const sent = point.answer
+    const isRepeat = given && sent && isSameAnswer(given, sent)
+    const isOutdatedOk = given?.comment === null && !isAnswerCurrent(point, given)
+    const isSentCurrent = sent !== undefined && isAnswerCurrent(point, sent)
+    const isGivenLatest = given !== undefined && !isRepeat && !(isOutdatedOk && isSentCurrent)
+    const answer = (isGivenLatest ? given : sent) ?? null
+    const isCurrent = answer !== null && isAnswerCurrent(point, answer)
+
+    return {
+      point,
+      number: i + 1,
+      answer,
+      isNew: isGivenLatest,
+      isCurrent,
+      isAnswered: isCurrent || (isGivenLatest && given.comment !== null),
+    }
+  })
+}
+
+export const isOk = (s: PointState): boolean => s.isCurrent && s.answer?.comment === null
+
+/** The comments in `answers` on points the agent has since removed or renamed. */
+export function removedComments(
+  points: readonly Point[],
+  answers: PointAnswers,
+): { name: string; comment: string; on: PointAnswer['on'] }[] {
+  return Object.entries(answers).flatMap(([name, { comment, on }]) =>
+    comment === null || points.some(p => sameText(p.name, name)) ? [] : [{ name, comment, on }],
+  )
+}
+
+/** Whether every point is OK once `answers` is sent, with nothing else to say, so the question is settled. */
+export const isAllOk = (points: readonly Point[], answers: PointAnswers): boolean =>
+  pointStates(points, answers).every(isOk) && removedComments(points, answers).length === 0
+
+/** How many answers a press of `answers` sends. An OK given to other words does not count. */
+export function newAnswerCount(points: readonly Point[], answers: PointAnswers): number {
+  const isSent = (s: PointState) => s.isNew && s.isAnswered
+
+  return pointStates(points, answers).filter(isSent).length + removedComments(points, answers).length
+}
+
+export const ALL_GOOD_LABEL = 'All good'
+
+/** "3 of 7 answered", counting the answers sent before and those in `answers`. */
+export function answeredText(points: readonly Point[], answers: PointAnswers): string {
+  return `${pointStates(points, answers).filter(s => s.isAnswered).length} of ${points.length} answered`
+}
+
+/** What a row reads for a press of `answers`, as in "Sending: 3 of 7 answered". */
+export const answersLabel = (points: readonly Point[], answers: PointAnswers): string =>
+  isAllOk(points, answers) ? ALL_GOOD_LABEL : answeredText(points, answers)
+
+/** `points` with `answers`, which a press at `at` sends, saved on them. */
+export function withAnswersSent(points: readonly Point[], answers: PointAnswers, at: number): Point[] {
+  return pointStates(points, answers).map(({ point, answer, isNew }): Point => {
+    if (!isNew || answer === null) return point
+    const { before: _before, ...before } = point.answer ?? {}
+    const sent: SentPointAnswer = { comment: answer.comment, on: answer.on, at }
+
+    return { ...point, answer: point.answer ? { ...sent, before: before as Omit<SentPointAnswer, 'before'> } : sent }
+  })
+}
+
+/** `points` without the answers the press at `at` sent: each point has the one before it again. */
+function withoutAnswersOf(points: readonly Point[], at: number): Point[] {
+  return points.map((p): Point => {
+    const { answer, ...point } = p
+    if (answer?.at === at) return answer.before ? { ...point, answer: answer.before } : point
+    if (answer?.before?.at !== at) return p
+    const { before: _before, ...latest } = answer
+
+    return { ...point, answer: latest }
+  })
+}
+
+/** `ledger` without the answers the press at `at` sent on question `id`, whose message did not go. */
+export function withAnswersTakenBack(ledger: Ledger, id: string, at: number): Ledger {
+  const isSentThen = (p: Point) => p.answer?.at === at || p.answer?.before?.at === at
+  const asked = ledger.items.find(i => i.id === id)
+  if (!asked?.points?.some(isSentThen)) return ledger
+  const points = withoutAnswersOf(asked.points, at)
+  const items = ledger.items.map((i): Item => (i === asked ? { ...i, points } : i))
+
+  return { ...ledger, items }
+}
+
+/**
+ * `item` with only the answers its agent may be taken to have: those of an unconfirmed send do not count as sent, so
+ * the person can send them again. `last` is the row's last action.
+ */
+export function withConfirmedAnswers(item: Item, last: LastAction | undefined): Item {
+  const isUnconfirmed = last?.points !== undefined && last.delivery?.state === 'unconfirmed'
+  const prior = last?.priorReply?.arrived === false ? last.priorReply.at : undefined
+  const at = isUnconfirmed ? last.at : prior
+
+  return item.points && at !== undefined ? { ...item, points: withoutAnswersOf(item.points, at) } : item
+}

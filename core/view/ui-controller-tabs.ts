@@ -19,7 +19,7 @@ import { isPrRowId } from '../domain/presses'
 import { allRows } from './rows'
 import type { SessionView } from './session-view'
 import { isRowTab, type ShownTab } from './tabs'
-import { isDrawnInPlace, isSeenAt } from './timing'
+import { isDrawnInPlace, isSeenAt, writingOn } from './timing'
 import type { TimeAway } from './timing'
 import { isListInUse, tabWaits } from './ui-controller-selection'
 import {
@@ -85,6 +85,7 @@ export function shownTab(ui: UiState, tab: ShownTab, now: number): UiState {
     shownSince: isChanged && ui.shownSince !== null ? now : ui.shownSince,
     timesAway: isChanged ? firstTimesAway(ui.isVisible, now) : ui.timesAway,
     typing: isChanged ? null : ui.typing,
+    pointsPage: isChanged ? null : ui.pointsPage,
     heldArrivals: {},
     heldClose: isChanged ? {} : ui.heldClose,
     newRows,
@@ -113,6 +114,7 @@ export function closed(ui: UiState): UiState {
     shownSince: null,
     timesAway: [],
     typing: null,
+    pointsPage: null,
     isHelpShown: false,
     isOpening: false,
     opensOnAsks: false,
@@ -230,7 +232,7 @@ const hasAsksWaiting = (view: SessionView) => view.needsYou.count > 0
  */
 function openingMove(ui: UiState, view: SessionView, now: number): UiStep {
   const settled = { ...ui, isOpening: false, opensOnAsks: false, isFirstOpen: false }
-  const isFree = !ui.isHelpShown && ui.typing === null
+  const isFree = !ui.isHelpShown && writingOn(ui) === null
   const isOnRowTab = isRowTab(ui.tab) && isFree
   const isOnFirstStatus = ui.tab === 'overview' && ui.isFirstOpen && isFree
   if (!isOnRowTab && !isOnFirstStatus) return withCommands(settled)
