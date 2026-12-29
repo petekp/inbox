@@ -5,6 +5,7 @@ import { ledgerRead } from '../../core/domain/closed-answers'
 import { transcriptText } from './claude'
 import { callReport } from './inbox-model'
 import { systemText } from '../../core/domain/ledger-prompt'
+import { sharedAwayCalls } from './mod-away-shared'
 import { screen } from './mod-drawn'
 import { statusRecords } from './mod-engine-calls'
 import { modAsksBelow, modDelegate } from './mod-delegate'
@@ -93,7 +94,11 @@ export async function noteActivity(m: UpdateCalls, line: string) {
 export async function tellAway(m: UpdateCalls, owner = currentOwner()): Promise<void> {
   if (owner.id === '' || !isCurrent(owner)) return
   const host = updateHost(m, owner)
-  await tellAwayWhenDue({ ...host, viewers: { read: async () => viewerLeases.peek(owner.id) } }).catch(() => undefined)
+  await tellAwayWhenDue({
+    ...host,
+    viewers: { read: async () => viewerLeases.peek(owner.id) },
+    shared: sharedAwayCalls(m.saves, owner.id),
+  }).catch(() => undefined)
 }
 
 function catchUpStatus(m: UpdateCalls, owner: Owner, transcript: string): StatusCall {

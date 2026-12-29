@@ -25,15 +25,8 @@ export type TypedTime = { at: number; since: number }
 /** `turn` is the session's `turnsStarted` during the turn, and `at` its `lastReplyAt`. */
 export type TurnEnd = { turn: number; at: number; how: 'finished' | 'failed' | 'cancelled' }
 
-/**
- * Where the goal's steps stood at a time, by milestone id. `goalSetAt` says which goal. `steps` is null with no goal,
- * while the goal waits for its steps, and when an earlier build saved the time.
- */
-export type LastHere = {
-  at: number
-  goalSetAt: number | null
-  steps: Record<string, 'open' | 'done' | 'dropped'> | null
-}
+/** When the person was last here. A session an earlier build saved also holds where the goal's steps stood then. */
+export type LastHere = { at: number }
 
 /**
  * A sentence for the person who comes back: what they can use now, what comes next for them, or what went wrong.
@@ -74,7 +67,7 @@ export type AwayNote = {
 }
 
 /**
- * Where the steps stood as the person left, and in `read` as they had read what changed. `read` is null until then.
+ * When the person left, and in `read` when they had read what changed. `read` is null until then.
  * `endedAt` is when they came back, absent while they are away and in a session an earlier build saved.
  */
 export type Absence = LastHere & { read: LastHere | null; endedAt?: number; note?: AwayNote }

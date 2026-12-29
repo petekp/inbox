@@ -10,7 +10,7 @@ import { boxOpensAt, buttonsEl, markEl } from './paint-parts'
 import { sizeEl } from './paint-space'
 import { foldChevronEl } from './paint-chevron'
 import { feedbackEl, wordEls } from './paint-text'
-import { CHILD_GAP, CONTROL_GAP, FILL_RADIUS, LIST_GAP, SMALL_GAP, pressedFillOf } from './paint-theme'
+import { CONTROL_GAP, FILL_RADIUS, ITEM_GAP, LIST_GAP, SMALL_GAP, pressedFillOf } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
 
 /** A choice the agent made alone, and then its reason, muted. */
@@ -43,7 +43,7 @@ function choiceEl(c: SinceChoice, p: Paint, isInert: boolean): Element {
     .child(choiceTextEl(c, p.t))
     .children(c.feedback ? [feedbackEl(c.id, c.feedback, p)] : [])
     .child(sizeEl(key, p, field).w_full())
-    .children(buttons.length > 0 ? [buttonsEl(buttons, p, 0, isInert)] : [])
+    .children(buttons.length > 0 ? [buttonsEl(buttons, p, 0, isInert, LIST_GAP)] : [])
 }
 
 /** One sentence, after its mark. */
@@ -82,7 +82,7 @@ export function sinceEl(b: SinceBlock, p: Paint, isInert: boolean): Element {
     .children(b.decidedTitle === null ? [] : [div().text_color(t.muted).child(b.decidedTitle)])
     .child(
       v_flex()
-        .gap(CHILD_GAP)
+        .gap(ITEM_GAP)
         .children(b.decided.map(c => choiceEl(c, p, isInert))),
     )
   const texts = [...(b.sentences.length > 0 ? [sentences] : []), ...(b.decided.length > 0 ? [decided] : [])]

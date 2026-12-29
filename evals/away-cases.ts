@@ -1,5 +1,5 @@
 import { emptyAwayNote } from '../core/domain/away-note'
-import { AWAY_MS, stepsAt } from '../core/domain/presence'
+import { AWAY_MS } from '../core/domain/presence'
 import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
 import { personHere } from '../core/runtime/session-presence'
 import { withLook } from '../core/runtime/session-status'
@@ -66,7 +66,7 @@ function away(goal: string, work: Work[], replies: string[] = []): Session {
       turnsStarted: 9,
       turnsApplied: 9,
       lastReplyAt: NOW - HOUR,
-      lastHere: stepsAt(overview, LEFT),
+      lastHere: { at: LEFT },
       awayNote: { ...emptyAwayNote(LEFT), pieces },
     },
   }

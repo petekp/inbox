@@ -73,7 +73,7 @@ component StatusSummary
                 column gap=4
                   if since.decidedLabel != ""
                     text since.decidedLabel color="ink.muted"
-                  column gap=8
+                  column gap=12
                     for choice in since.decided key=choice.id
                       column gap=4 align-items="stretch" -exact-layout-transition=rowLayout(reduced, holds)
                         text color="ink.primary"

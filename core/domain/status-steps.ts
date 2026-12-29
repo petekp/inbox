@@ -1,5 +1,6 @@
 import type { Decision, Milestone, SessionStatus, StepLine, Subject, SubjectStatus } from '../../types'
 import { standingChoices } from './choices'
+import { isInUse } from './away-sentences'
 import type { Op } from './status'
 import {
   clipWords,
@@ -139,10 +140,13 @@ export function clearMilestoneNeed(o: SessionStatus, s: Subject): void {
   if (m && !isNeedOnWork(o, m)) delete m.stillNeeds
 }
 
-/** `o` with its done milestones added to its past steps, each as of when it finished. */
+/**
+ * `o` with its done milestones added to its past steps, each as of when it finished. One the person does not have yet is
+ * left out: nothing updates a past step, so it would say so for good. The work that finished it says when that changes.
+ */
 function withPastSteps(o: SessionStatus): SessionStatus {
   const done = o.milestones
-    .filter(m => m.status === 'done')
+    .filter(m => isInUse(m) && !isNeedOnWork(o, m))
     .map(m => ({ ...m, changedAt: Math.min(m.changedAt, m.closedAt ?? m.changedAt) }))
   if (done.length === 0) return o
   const ids = new Set(done.map(m => m.id))

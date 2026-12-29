@@ -1,5 +1,5 @@
 import { noteOf, said } from './away-helpers'
-import type { Absence, Child, Closed, LastAction, LastHere, Milestone, Session, Subject } from '../types'
+import type { Absence, Child, Closed, LastAction, Milestone, Session, Subject } from '../types'
 import { demoSession } from '../core/view/demo'
 
 const MIN = 60_000
@@ -179,7 +179,7 @@ function inPlace(now: number, agent: string): Session {
   }
 }
 
-function backFrom(now: number, goalSetAt: number, steps: LastHere['steps'], coversTo: number): Absence {
+function backFrom(now: number, coversTo: number): Absence {
   const at = now - 6 * 60 * MIN
   const sentences = [
     said('use-now', ['m4'], 'You can clear a glance with a glance of your own.'),
@@ -188,8 +188,6 @@ function backFrom(now: number, goalSetAt: number, steps: LastHere['steps'], cove
 
   return {
     at,
-    goalSetAt,
-    steps,
     read: null,
     endedAt: now - 2 * MIN,
     note: noteOf(at, {
@@ -204,10 +202,6 @@ function stoppedWhileAway(now: number, agent: string): Session {
   const o = s.ledger.overview
   if (!o?.goal) throw new Error('the demo session has no goal')
   const goal = { ...o.goal, setAt: now - 8 * 60 * MIN }
-  const added = o.milestones.findLast(m => m.status === 'queued')
-  const steps = Object.fromEntries(
-    o.milestones.filter(m => m !== added).map(m => [m.id, m.id === 'm4' ? ('done' as const) : ('open' as const)]),
-  )
   const continued: LastAction = {
     kind: 'handoff',
     action: 'resume',
@@ -223,7 +217,7 @@ function stoppedWhileAway(now: number, agent: string): Session {
     presence: {
       ...s.presence,
       isTurnRunning: false,
-      back: backFrom(now, goal.setAt, steps, now),
+      back: backFrom(now, now),
     },
     stop: {
       kind: 'api-error',
@@ -241,7 +235,6 @@ function decidedWhileAway(now: number, agent: string): Session {
   const o = s.ledger.overview
   if (!o?.goal) throw new Error('the demo session has no goal')
   const goal = { ...o.goal, setAt: now - 8 * 60 * MIN }
-  const steps = Object.fromEntries(o.milestones.map(m => [m.id, m.id === 'm4' ? ('done' as const) : ('open' as const)]))
   const lines: Record<string, Milestone['step']> = {
     m2: { who: ['agent', 'person'], work: 'Tune the pinch', next: 'You try it on the glasses', at: now },
     m5: { who: ['Lens lab', 'agent'], work: 'Send the beta build', next: 'The lab returns the lenses', at: now },
@@ -265,7 +258,7 @@ function decidedWhileAway(now: number, agent: string): Session {
         ],
       },
     },
-    presence: { ...s.presence, back: backFrom(now, goal.setAt, steps, now - 6 * 60 * MIN) },
+    presence: { ...s.presence, back: backFrom(now, now - 6 * 60 * MIN) },
   }
 }
 

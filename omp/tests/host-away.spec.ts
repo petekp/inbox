@@ -30,3 +30,17 @@ test('omp tells what changed once, when four hours pass with the session open', 
   expect(calls()).toBe(1)
   expect(state().presence.awayNote.answer.sentences.map((x: { text: string }) => x.text)).toEqual([AWAY_TEXT])
 })
+
+test('omp still checks each minute after /clear', async () => {
+  createInbox(pi(), deps())
+  await call('session_start', {}, makeCtx('s1'))
+  await settle()
+  await call('session_clear', { type: 'session_clear' }, makeCtx('s1'))
+  await settle()
+  await updateState(w.dir, 's1', s => leftWithWork(s, w.clock))
+  w.reply = AWAY_ANSWER
+  for (const timer of w.timers.splice(0)) timer.fn()
+  await settle()
+  expect(w.completions.filter(c => c.system[0] === AWAY_SYSTEM)).toHaveLength(1)
+  expect(state().presence.awayNote.answer.sentences.map((x: { text: string }) => x.text)).toEqual([AWAY_TEXT])
+})

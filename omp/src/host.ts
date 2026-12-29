@@ -315,8 +315,14 @@ export function createInbox(pi: ExtensionAPI, deps: HostDeps = defaultDeps): Inb
   // the pinned types do not list them.
   const onLater = pi.on as unknown as (event: string, handler: (event: never, ctx: OmpContext) => unknown) => void
   onLater('session_clear', (event, ctx) => {
-    if (!isUnattended(ctx)) activity.reset()
-    return turns.onSessionClear(event, ctx)
+    if (isUnattended(ctx)) return
+    activity.reset()
+    const clearing = turns.onSessionClear(event, ctx)
+    const { isCurrent } = sessionOwner(ctx, context.memory)
+
+    return clearing.finally(() => {
+      if (isCurrent()) followAway(ctx, context, sessions)
+    })
   })
   pi.on('before_agent_start', turns.onBeforeAgentStart)
   pi.on('input', turns.onInput)

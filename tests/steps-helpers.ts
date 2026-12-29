@@ -1,4 +1,4 @@
-import { AWAY_MS, stepsAt } from '../core/domain/presence'
+import { AWAY_MS } from '../core/domain/presence'
 import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
@@ -33,7 +33,7 @@ export const statusOf = (steps: Step[], changedAt = LEFT - 1000): SessionStatus 
 
 export const sessionOf = (now: SessionStatus, then: SessionStatus | null = null): Session => {
   const s = emptySession()
-  const lastHere = then && stepsAt(then, LEFT)
+  const lastHere = then && { at: LEFT }
 
   return {
     ...s,

@@ -1,4 +1,4 @@
-import { AWAY_MS, leftAtOf, noteSince, stepsAt } from '../domain/presence'
+import { AWAY_MS, leftAtOf, noteSince } from '../domain/presence'
 import {
   awayWorkOf,
   emptyAwayNote,
@@ -31,7 +31,7 @@ export function personHere<S extends Watched>(s: S, at: number): S {
   const back = isBack ? { back: { ...before, read: null, endedAt: at, ...(note ? { note } : {}) } } : {}
   const { awayNote: _, ...presence } = s.presence
 
-  return { ...s, presence: { ...presence, ...back, lastHere: stepsAt(s.ledger.overview, at) } }
+  return { ...s, presence: { ...presence, ...back, lastHere: { at } } }
 }
 
 /**
@@ -133,7 +133,7 @@ export function noteShown<S extends Watched>(s: S, startedAt: number, endedAt: n
     endedAt - back.at >= AWAY_MS
   if (!isNoteRead) return seen
 
-  return { ...seen, presence: { ...seen.presence, back: { ...back, read: stepsAt(seen.ledger.overview, endedAt) } } }
+  return { ...seen, presence: { ...seen.presence, back: { ...back, read: { at: endedAt } } } }
 }
 
 /**

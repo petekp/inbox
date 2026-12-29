@@ -27,7 +27,6 @@ function awaySession(): Session {
   const o = s.ledger.overview
   if (!o?.goal) throw new Error('the demo session has no goal')
   const goal = { ...o.goal, setAt: NOW - 8 * HOUR }
-  const steps = Object.fromEntries(o.milestones.map(m => [m.id, m.id === 'm4' ? ('done' as const) : ('open' as const)]))
 
   return {
     ...s,
@@ -38,8 +37,6 @@ function awaySession(): Session {
       isTurnRunning: false,
       back: {
         at: NOW - 6 * HOUR,
-        goalSetAt: goal.setAt,
-        steps,
         read: null,
         endedAt: NOW - 1000,
         note: noteOf(NOW - 6 * HOUR, {

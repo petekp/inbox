@@ -28,6 +28,7 @@ import { resolveDelegateReader } from '../../core/remote/delegate-routing'
 import { asksBelowReader } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { AWAY_CHECK_MS } from '../../node-host/away-watch'
+import type { UpdateMode } from '../../node-host/detached-update'
 import { unrefEvery } from '../../node-host/press-files'
 import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
@@ -78,7 +79,7 @@ export function createHandler(
   dir: string,
   loadError: () => string | null = () => null,
   isPluginFolderGone: () => boolean = () => false,
-  startUpdate?: (sessionId: string) => void,
+  startUpdate?: (sessionId: string, mode?: UpdateMode) => void,
 ): ReturnType<typeof makeServer> {
   const log = herdrLog(dir)
   useQuestionHistory(questionHistoryPlace(process.env, dir, 'codex', readState))

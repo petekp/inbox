@@ -77,6 +77,7 @@ export function cleared<S extends Session>(s: S): S {
       lastTurnEnd: null,
       lastHere: null,
       back: null,
+      awayNote: null,
       typedTime: null,
     },
     lastActions: {},

@@ -101,6 +101,31 @@ describe('work finished under a goal that changed since', () => {
     }
   })
 
+  test('leaves when the person does not have it yet, unless the work that finished it says when they do', () => {
+    const waits = said('next', ['m1'], 'Your offline edits still wait for an install.')
+    const before = first()
+    const waiting = (more: Partial<Milestone>) => ({
+      ...before,
+      milestones: before.milestones.map(m => (m.id === 'm1' ? { ...m, ...more } : m)),
+    })
+    for (const more of [{ stillNeeds: 'the next install' }, { text: 'merged, not installed' }]) {
+      const o = waiting(more)
+      expect(currentSentences({ sentences: [waits], coversTo: 25 }, o)).toEqual([waits])
+      const next = after(o, `DONE: s1 | ready\nDONE: m2 | photos import\nSERVES: s2 | -\n${NEXT}`, 30)
+      expect(currentSentences({ sentences: [waits, synced], coversTo: 25 }, next)).toEqual([])
+      const absence = { at: 10, read: null }
+      expect(awayPrompt(next, absence, 40)).not.toContain('install')
+    }
+    const served = after(first(), `SERVES: s1 | m2\nDONE: s1 | ready\nDONE: m2 | photos import`, 25)
+    const needy = {
+      ...served,
+      milestones: served.milestones.map(m => (m.id === 'm2' ? { ...m, stillNeeds: 'the next install' } : m)),
+    }
+    const byWork = after(needy, `SERVES: s2 | -\n${NEXT}`, 30)
+    expect(byWork.subjects.find(s => s.id === 's1')?.stillNeeds).toBe('the next install')
+    expect(byWork.pastSteps?.map(m => m.id)).toEqual(['m1'])
+  })
+
   test('does not count as changed when a revised goal names it again, and leaves when that goal opens it again', () => {
     const at = 25 * MIN
     const o = after(linked(), 'SET: m2 | working | crash fix in review', 22 * MIN)
@@ -112,7 +137,7 @@ describe('work finished under a goal that changed since', () => {
       )
     const told = { sentences: [said('use-now', ['m1'], 'Your notes sync again.')], coversTo: at }
     const syncAlone = (x: SessionStatus) => ({ ...x, subjects: [], milestones: x.milestones.slice(0, 1) })
-    const left = { at: 24 * MIN, goalSetAt: null, steps: null, read: null }
+    const left = { at: 24 * MIN, read: null }
 
     expect(revised('done').goal?.setAt).toBe(at)
     expect(hasUncoveredChange(syncAlone(revised('done')), left, null, at + MIN)).toBe(false)

@@ -9,7 +9,7 @@ import { desktopFrameLines, desktopSpaceLines, desktopTextLines, exactly, plus, 
 import type { Drawn } from './pane-status-tops'
 import { resumeOf } from '../../core/view/banners'
 import { foldGlyph } from '../../core/view/fold-chevron'
-import { CHILD_GAP_PT, CONTROL_GAP_PT, DESKTOP_LINE_PT, ITEM_GAP_PT } from '../../core/view/layout'
+import { CONTROL_GAP_PT, DESKTOP_LINE_PT, ITEM_GAP_PT, LIST_GAP_PT } from '../../core/view/layout'
 import { CHOICE_FIELD } from '../../core/view/choice-reply'
 import { deliveryLabel, ROW_COPY } from '../../core/view/rows'
 import { CONTINUE_KEYS_ID, stepsKeyRows } from '../../core/view/steps-keys'
@@ -196,11 +196,15 @@ export function paneStatusSummary(
           ]
     const choices = note.decided.map((c, at) => ({
       id: c.id,
-      gap: at === 0 ? [] : [space(`status-${c.id}-gap`, CHILD_GAP_PT)],
+      gap: at === 0 ? [] : [space(`status-${c.id}-gap`, ITEM_GAP_PT)],
       lines: choiceLines(c),
     }))
     const later = note.later === null ? [] : [paragraph('status-note-later', note.later, width)]
-    const body = isOpen ? [...note.sentences.map(sentenceLine), ...later, ...decidedHead] : []
+    const said = [...note.sentences.map(sentenceLine), ...later]
+    const spaced = said.flatMap((line, at) =>
+      at === 0 || look === 'terminal' ? [line] : [space(`status-note-gap-${at}`, LIST_GAP_PT), line],
+    )
+    const body = isOpen ? [...spaced, ...decidedHead] : []
     const key = `status-${note.id}`
     if (look === 'terminal') {
       const head = block(key, placed('status-note-inset', [title, ...body]), isBlockSelected(note.id))

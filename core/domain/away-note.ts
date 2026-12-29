@@ -94,12 +94,12 @@ const isHourPast = (call: AwayCall, now: number): boolean => now - call.askedAt 
 
 /**
  * Whether a person who came back at `cameAt` still gets the call for that return. Another look within the hour after a
- * return's call is the same return.
+ * return's call is the same return, and one that failed is not tried again for a look.
  */
 export function isReturnCallLeft(call: AwayCall | null, cameAt: number | null, now: number): boolean {
   if (cameAt === null || call === null) return cameAt !== null
 
-  return call.askedAt < cameAt && (!call.isOnReturn || isHourPast(call, now))
+  return call.askedAt < cameAt && (!call.isOnReturn || (call.outcome === 'answered' && isHourPast(call, now)))
 }
 
 /** Whether `call` gave no answer: it failed, or it ran past its limit. */

@@ -1,5 +1,6 @@
 import { makeCompanion } from './server-companion'
 import type { CompanionHandler } from '../../core/remote/companion-protocol'
+import type { UpdateMode } from '../../node-host/detached-update'
 import type { RunWithInput } from '../../node-host/run'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
 import type { AskBelow } from '../../core/domain/ask-match'
@@ -80,7 +81,7 @@ export type ServerDeps = {
    */
   openCatchUp?: {
     codexHome: string
-    startUpdate: (sessionId: string) => void
+    startUpdate: (sessionId: string, mode?: UpdateMode) => void
   }
   /** Reports each state the server writes to the Herdr app terminal Codex runs in. */
   onWrite?: OnWrite

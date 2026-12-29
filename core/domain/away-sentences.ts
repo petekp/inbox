@@ -122,7 +122,7 @@ const NOT_THERE_YET =
   /\b(not|awaiting|awaits|waits for|waiting for|needs)\b[^.;,]*\b(install|releas|ship|deploy|publish|live)|\bun(installed|released|published)\b/i
 
 /** Whether the person has `x`: it finished, was not put off, and nothing saved says it still needs a step. */
-function isInUse(x: AwayWork): boolean {
+export function isInUse(x: AwayWork): boolean {
   const needs = needsOf(x)
 
   return x.status === 'done' && needs === '' && !isFiledForLater(x) && !NOT_THERE_YET.test(x.text)

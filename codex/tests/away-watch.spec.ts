@@ -6,7 +6,7 @@ import { AWAY_MS } from '../../core/domain/presence'
 import { AWAY_ANSWER, AWAY_TEXT, leftWithWork } from '../../tests/away-helpers'
 import { makeServer } from '../src/server'
 import { readState, updateState } from '../src/state'
-import { runUpdates } from '../src/update'
+import { runUpdates, tellAway } from '../src/update'
 import { fakeRunner, tempDir } from './helpers'
 
 const NOW = 1_800_000_000_000
@@ -25,7 +25,7 @@ async function away() {
     exec: fakeRunner(() => ({ code: 1, stdout: '', stderr: '' })).exec,
     tabHtml: '<html></html>',
     fallbackCli: async () => 'codex',
-    openCatchUp: { codexHome: dir, startUpdate: id => started.push(id) },
+    openCatchUp: { codexHome: dir, startUpdate: (id, mode) => started.push(`${id} ${mode}`) },
     followClock: fn => (tick = fn),
   })
   const view = () =>
@@ -39,7 +39,7 @@ async function away() {
   return { dir, clock, started, view, tick: async () => (tick(), settled()) }
 }
 
-test('the server starts an update once four hours pass, and not again while that one starts', async () => {
+test('the server starts the away call once four hours pass, and not again while that one starts', async () => {
   const t = await away()
   await t.view()
   await settled()
@@ -48,7 +48,7 @@ test('the server starts an update once four hours pass, and not again while that
   t.clock.now = NOW
   await t.tick()
   await t.tick()
-  assert.deepEqual(t.started, ['s1'])
+  assert.deepEqual(t.started, ['s1 away'])
 })
 
 test('the update writes what changed, and later ones ask nothing', async () => {
@@ -74,4 +74,20 @@ test('the update writes what changed, and later ones ask nothing', async () => {
     [AWAY_TEXT],
   )
   assert.equal(presence.lastHere?.at, NOW - AWAY_MS)
+})
+
+test('the away call does not repeat a ledger call that failed', async () => {
+  const { dir } = await away()
+  await updateState(dir, 's1', s => ({
+    ...s,
+    presence: { ...s.presence, ledgerState: 'failed', failedAttempts: 1, hasDroppedReply: true },
+  }))
+  const systems: string[] = []
+  const ask = async (_prompt: string, system: string) => {
+    systems.push(system)
+    return AWAY_ANSWER
+  }
+  await tellAway(dir, 's1', ask, () => NOW)
+  assert.deepEqual(systems, [AWAY_SYSTEM])
+  assert.equal((await readState(dir, 's1')).presence.ledgerState, 'failed')
 })

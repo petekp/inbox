@@ -1,5 +1,5 @@
 import { emptyAwayNote } from '../core/domain/away-note'
-import { AWAY_MS, stepsAt } from '../core/domain/presence'
+import { AWAY_MS } from '../core/domain/presence'
 import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
 import type { AwayNote, AwaySentence, Session } from '../types'
 
@@ -29,11 +29,10 @@ export function leftWithWork<S extends Session>(s: S, now: number): S {
     ...EMPTY_SESSION_STATUS,
     milestones: [{ ...work, changedAt: finishedAt, closedAt: finishedAt }],
   }
-  const lastHere = stepsAt(EMPTY_SESSION_STATUS, at)
 
   return {
     ...s,
     ledger: { ...s.ledger, overview },
-    presence: { ...s.presence, turnsStarted: 1, turnsApplied: 1, lastHere },
+    presence: { ...s.presence, turnsStarted: 1, turnsApplied: 1, lastHere: { at } },
   }
 }

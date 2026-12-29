@@ -16,11 +16,7 @@ test('the note on what changed opens by itself, and a press on its title fades i
     state.presence = {
       ...state.presence,
       lastReplyAt: now - HOUR,
-      lastHere: {
-        at: now - 200 * HOUR,
-        goalSetAt: overview.goal?.setAt ?? null,
-        steps: Object.fromEntries(overview.milestones.map(m => [m.id, 'open' as const])),
-      },
+      lastHere: { at: now - 200 * HOUR },
       awayNote: noteOf(now - 200 * HOUR, { answer: { sentences: finished, coversTo: now } }),
     }
     await openStatus({}, settle, after)

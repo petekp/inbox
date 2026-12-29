@@ -49,7 +49,7 @@ describe('a saved presence with damaged fields', () => {
   const opened = (presence: object) =>
     upgradeSession({ ...atLeaving(), presence: { ...atLeaving().presence, ...presence } as Session['presence'] })
   const turn = { turn: 0, runner: null, at: T0, isLost: true }
-  const here = { at: T0, goalSetAt: 1, steps: { m1: 'open' } }
+  const here = { at: T0 }
 
   test('draws the Status without them', () => {
     const damaged: object[] = [
@@ -63,9 +63,11 @@ describe('a saved presence with damaged fields', () => {
         { ...turn, at: 1e20 },
         { ...turn, runner: 1 },
       ].map(activeTurn => ({ activeTurn })),
-      ...['x', {}, { at: T0 }, { ...here, steps: 'abc' }, { ...here, at: null }, { ...here, steps: { m1: 7 } }].flatMap(
-        v => [{ lastHere: v }, { back: v }, { back: { ...here, read: v } }],
-      ),
+      ...['x', {}, { at: 'x' }, { at: null }].flatMap(v => [
+        { lastHere: v },
+        { back: v },
+        { back: { ...here, read: v } },
+      ]),
       { back: here },
       { back: { ...here, read: null, endedAt: 'x' } },
       ...['x', {}, { ...noteOf(T0), pieces: 'x' }, { ...noteOf(T0), answer: { sentences: [{}], coversTo: T0 } }].map(
@@ -87,7 +89,7 @@ describe('a saved presence with damaged fields', () => {
       activeTurn: { ...turn, runner: RUNNER, id: 't1' },
       lastTurnEnd: { turn: 0, at: T0, how: 'finished' },
       lastHere: here,
-      back: { ...here, steps: null, read: here, endedAt: T0 + AWAY_MS },
+      back: { ...here, read: here, endedAt: T0 + AWAY_MS },
     }
     expect(opened(presence).presence).toMatchObject(presence)
   })
@@ -168,6 +170,16 @@ describe('what changed while the person was away', () => {
   test('/clear forgets the absence, the last visit and the lost turn', () => {
     const { activeTurn, back, lastHere, lastTurnEnd } = cleared(lost()).presence
     expect([activeTurn, back, lastHere, lastTurnEnd]).toEqual([null, null, null, null])
+  })
+
+  test('/clear forgets the sentences, so new work under the same id does not bring them back', () => {
+    const typed = messageTyped(atLeaving(), T0, 'Fix the sync.', null)
+    const worked = withStatus(typed, status('done'))
+    const answer = { sentences: [said('use-now', ['m1'], 'Your sync works again.')], coversTo: T0 + 2 * AWAY_MS }
+    const told = withNote(worked, noteOf(T0, { answer }))
+    const sentencesOf = (s: Session) => stepsAt(s, T0 + AWAY_MS).note?.sentences.map(x => x.text) ?? []
+    expect(sentencesOf(told)).toEqual(['Your sync works again.'])
+    expect(sentencesOf(withStatus(cleared(told), status('done')))).toEqual([])
   })
 })
 
@@ -270,6 +282,6 @@ describe('sessions other builds saved', () => {
   test('one an older build took a message in counts that message as the last visit', () => {
     const s = saved(atLeaving())
     const later = { ...s, presence: { ...s.presence, lastTypedMessageAt: T0 + 1000 } }
-    expect(personHere(later, T0 + 1000 + AWAY_MS).presence.back).toMatchObject({ at: T0 + 1000, steps: null })
+    expect(personHere(later, T0 + 1000 + AWAY_MS).presence.back).toMatchObject({ at: T0 + 1000 })
   })
 })

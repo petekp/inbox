@@ -17,9 +17,9 @@ import { asksBelowReads } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
-import { codexAsk, refreshStatus, runUpdates } from './update'
+import { codexAsk, refreshStatus, runUpdates, tellAway } from './update'
 import { nodeStatusRecords } from '../../node-host/status-record-files'
-import { STATUS_REFRESH } from '../../node-host/detached-update'
+import { AWAY_CALL, STATUS_REFRESH } from '../../node-host/detached-update'
 import { nodePreviewPages } from '../../node-host/preview-pages'
 import { herdrLog } from '../../node-host/herdr-log'
 import { sessionPreviews } from '../../core/runtime/preview-pages'
@@ -27,7 +27,7 @@ import { COMPARE_PAGE_FILE } from '../../core/domain/press-messages'
 
 async function main() {
   const sessionId = process.argv[2] ?? ''
-  const isStatusRefresh = process.argv[3] === STATUS_REFRESH
+  const mode = process.argv[3]
   const pluginRoot = dirname(dirname(fileURLToPath(import.meta.url)))
   const dir = dataDir(process.env, pluginRoot)
   useQuestionHistory(questionHistoryPlace(process.env, dir, 'codex', readState))
@@ -40,7 +40,8 @@ async function main() {
     summaryOnWrite(process.env, dir, Date.now, null),
   )
   const records = existsSync(join(pluginRoot, NEXT_BUILD_MARK)) ? nodeStatusRecords('codex', dir, sessionId) : undefined
-  if (isStatusRefresh) await refreshStatus(dir, sessionId, ask, Date.now, onWrite, records)
+  if (mode === STATUS_REFRESH) await refreshStatus(dir, sessionId, ask, Date.now, onWrite, records)
+  else if (mode === AWAY_CALL) await tellAway(dir, sessionId, ask, Date.now, onWrite)
   else {
     const delegate = resolveDelegateReader({
       env: process.env,

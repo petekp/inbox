@@ -2,6 +2,7 @@ import { mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import type { UpdateMode } from '../../node-host/detached-update'
 import type { Activation } from '../src/activation'
 import type { OnWrite } from '../src/host'
 import { makeServer } from '../src/server'
@@ -26,7 +27,7 @@ export async function makeDesktopServer(
     activation?: Activation
     process?: string
     notify?: (message: Record<string, unknown>) => void
-    startUpdate?: (sessionId: string) => void
+    startUpdate?: (sessionId: string, mode?: UpdateMode) => void
   } = {},
 ) {
   const dir = opts.dir ?? (await mkdtemp(join(tmpdir(), 'agy-desktop-srv-')))

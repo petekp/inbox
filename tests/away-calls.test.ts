@@ -1,6 +1,6 @@
 import { describe, expect } from 'claude-code/testing'
 import { AWAY_CALL_EVERY_MS, AWAY_CALL_LIMIT_MS } from '../core/domain/away-note'
-import { absenceOf, AWAY_MS, stepsAt } from '../core/domain/presence'
+import { absenceOf, AWAY_MS } from '../core/domain/presence'
 import { claimedAwayCall, tellAway } from '../core/runtime/away-calls'
 import { orderedKeys } from '../core/runtime/session-host'
 import { personHere, withReplyKept } from '../core/runtime/session-presence'
@@ -41,7 +41,7 @@ function session(answers: (string | null)[] = [ANSWER], lastHere: number | null 
   let s: Session = { ...empty, ledger: { ...empty.ledger, overview: start } }
   s = { ...s, presence: { ...s.presence, turnsStarted: 1 } }
   if (lastHere === null) s = { ...s, presence: { ...s.presence, launchedAt: T0 } }
-  else s = { ...s, presence: { ...s.presence, lastHere: stepsAt(start, lastHere) } }
+  else s = { ...s, presence: { ...s.presence, lastHere: { at: lastHere } } }
   const host = {
     now: () => clock.now,
     read: async () => s,
@@ -197,6 +197,21 @@ describe('when the person comes back', () => {
       x.looks.splice(0, 1, nextHour)
       expect(await x.check(nextHour)).toBe(2)
     }
+  })
+
+  test('a return call that failed is not tried again for looks alone, and is after a later turn', async () => {
+    const x = session([null])
+    x.change(T0 + MIN)
+    const back = T0 + AWAY_MS + 10 * MIN
+    for (let n = 0; n < 4; n++) {
+      const at = back + n * AWAY_CALL_EVERY_MS
+      x.looks.splice(0, 1, at)
+      expect(await x.check(at)).toBe(1)
+    }
+    const later = back + 4 * AWAY_CALL_EVERY_MS
+    x.change(later)
+    x.looks.splice(0, 1, later)
+    expect(await x.check(later)).toBe(2)
   })
 
   test('opening the Status counts as coming back, in the app and in Herdr', async () => {

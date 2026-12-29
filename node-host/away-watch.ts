@@ -1,6 +1,7 @@
 import { isAwayCallDue } from '../core/runtime/away-calls'
 import type { SessionHost } from '../core/runtime/session-host'
 import type { Session } from '../types'
+import { AWAY_CALL } from './detached-update'
 import { readViewers } from './viewer-files'
 
 /** How often a server looks whether time alone made a call due. */
@@ -13,8 +14,8 @@ type AwayWatchDeps<S extends Session> = {
   dir: string
   now: () => number
   storeOf: (sessionId: string) => Pick<SessionHost<S>, 'now' | 'read'>
-  /** Starts the session's update process, which claims the call and writes the sentences. */
-  start: (sessionId: string) => void
+  /** Starts the session's update process in the mode that only claims the call and writes the sentences. */
+  start: (sessionId: string, mode: typeof AWAY_CALL) => void
 }
 
 /** The viewers of a session as its files hold them, for a process that only reads them. */
@@ -34,7 +35,7 @@ export function awayWatch<S extends Session>({ dir, now, storeOf, start }: AwayW
     const isDue = await isAwayCallDue({ ...storeOf(id), viewers: savedViewers(dir, id) })
     if (!isDue || isStarting(id)) return
     startedAt.set(id, now())
-    start(id)
+    start(id, AWAY_CALL)
   }
 
   return {

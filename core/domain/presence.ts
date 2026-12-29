@@ -77,38 +77,26 @@ export function typedSinceTurn(s: Session, text: string, at: number): TypedTime 
 export const isPressedBefore = ({ at, since }: TypedTime, pressedAt: number): boolean =>
   since <= pressedAt && pressedAt < at
 
-/** Where the goal's steps stand at `at`. */
-export function stepsAt(overview: Session['ledger']['overview'], at: number): LastHere {
-  const goal = overview?.goal ?? null
-  if (overview === null || goal === null) return { at, goalSetAt: null, steps: null }
-  if (goal.isAwaitingMilestones) return { at, goalSetAt: goal.setAt, steps: null }
-  const steps = overview.milestones.map(
-    m => [m.id, m.status === 'done' || m.status === 'dropped' ? m.status : 'open'] as const,
-  )
-
-  return { at, goalSetAt: goal.setAt, steps: Object.fromEntries(steps) }
-}
-
 type Seen = Pick<Session, 'presence' | 'lastActions'>
 
 /** The action of a PR's Dismiss, which a fetch also saves when it finds the PR merged or closed. */
 const PR_DISMISS = 'pr-dismiss'
 
-/** The person's last message or press. A later one that an earlier build saved has a time and no steps. */
+/** The person's last message or press. */
 export function lastHereOf({ presence, lastActions }: Seen): LastHere | null {
   const saved = presence.lastHere ?? null
   const presses = Object.values(lastActions).filter(a => a.action !== PR_DISMISS)
   const at = Math.max(presence.lastTypedMessageAt ?? -Infinity, ...presses.map(a => a.at))
   if (saved && saved.at >= at) return saved
 
-  return at === -Infinity ? null : { at, goalSetAt: null, steps: null }
+  return at === -Infinity ? null : { at }
 }
 
 /** Where the person last left the session: their last message or press, else the launch of a delegate session they never came to. */
 export function leftAtOf(s: Seen): LastHere | null {
   const launchedAt = s.presence.launchedAt ?? null
 
-  return lastHereOf(s) ?? (launchedAt === null ? null : { at: launchedAt, goalSetAt: null, steps: null })
+  return lastHereOf(s) ?? (launchedAt === null ? null : { at: launchedAt })
 }
 
 /**

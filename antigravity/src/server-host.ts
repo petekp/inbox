@@ -31,6 +31,7 @@ import type { LocalApply } from '../../node-host/local-presses'
 import type { RunWithInput } from '../../node-host/run'
 import { lockedCommandStore, statePath } from '../../node-host/session-state'
 import { awayWatch } from '../../node-host/away-watch'
+import type { UpdateMode } from '../../node-host/detached-update'
 import { fileViewerStore, readViewers } from '../../node-host/viewer-files'
 import { agyDelivery, LEFT_REASON } from './deliver'
 import { createDesktopHandlers } from './desktop-host'
@@ -62,7 +63,7 @@ export type HostDeps = {
   /** The open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them for a `record` call. Without it, none. */
   asksBelow?: (input: Record<string, unknown>) => Promise<readonly AskBelow[]>
   /** Starts the session's update process. Without it, the server never starts the call that tells the person what changed. */
-  startUpdate?: (sessionId: string) => void
+  startUpdate?: (sessionId: string, mode?: UpdateMode) => void
   /** Runs `fn` once, `ms` from now. Returns how to cancel it. */
   after: (ms: number, fn: () => void) => () => void
   log: (text: string) => void

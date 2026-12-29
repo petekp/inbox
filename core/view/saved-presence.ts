@@ -43,17 +43,7 @@ function isTurnEnd(v: unknown): v is TurnEnd {
   return e !== null && isNumber(e.turn) && isTime(e.at) && typeof e.how === 'string' && Object.hasOwn(HOW_ENDED, e.how)
 }
 
-const STEP_STATES: readonly unknown[] = ['open', 'done', 'dropped'] satisfies NonNullable<LastHere['steps']>[string][]
-
-function isLastHere(v: unknown): v is LastHere {
-  const here = fieldsOf(v)
-  if (here === null) return false
-  const steps = fieldsOf(here.steps)
-  const isStepsKnown = steps !== null && Object.values(steps).every(x => STEP_STATES.includes(x))
-  const isGoalKnown = here.goalSetAt === null || isTime(here.goalSetAt)
-
-  return isTime(here.at) && isGoalKnown && (here.steps === null || isStepsKnown)
-}
+const isLastHere = (v: unknown): v is LastHere => isTime(fieldsOf(v)?.at)
 
 function isAbsence(v: unknown): v is Absence {
   const { read, endedAt, note } = fieldsOf(v) ?? {}

@@ -74,7 +74,7 @@ function readBefore(s: Session): Session {
 
   return {
     ...s,
-    presence: { ...s.presence, back: { ...back, read: { at: NOW - 1, goalSetAt: back.goalSetAt, steps: back.steps } } },
+    presence: { ...s.presence, back: { ...back, read: { at: NOW - 1 } } },
     ledger: { ...s.ledger, overview: { ...overview, decidedSeenAt: NOW - 1 } },
   }
 }

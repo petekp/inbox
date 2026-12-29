@@ -22,6 +22,7 @@ import type { ShownTab } from '../../core/view/tabs'
 import { SETTLED_MS } from '../../core/view/timing'
 import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import { STATUS_REFRESH } from '../../node-host/detached-update'
+import type { UpdateMode } from '../../node-host/detached-update'
 import type { HerdrTerminal } from '../../node-host/herdr-terminal'
 import { withLock } from '../../node-host/lock'
 import { THIS_MACHINE } from '../../node-host/pid'
@@ -56,7 +57,7 @@ export type HookDeps = {
   run: Run
   /** Whether this agy process runs the host, decided once per process. */
   activation: () => Promise<Activation>
-  startUpdate: (sessionId: string, mode?: typeof STATUS_REFRESH) => void
+  startUpdate: (sessionId: string, mode?: UpdateMode) => void
   onWrite?: OnWrite
   /** What a session's start does to the Herdr terminal agy runs in. */
   herdrTerminal?: HerdrTerminal
