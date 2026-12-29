@@ -2,6 +2,9 @@
   "name": "inbox-dev",
   "private": true,
   "description": "Pins the tools scripts/check.sh, antigravity/build.mjs and the pull request checks run: Prettier, TypeScript, esbuild and Preact",
+  "scripts": {
+    "inbox-ui-studio": "npm --prefix tools/inbox-ui-studio run build"
+  },
   "devDependencies": {
     "esbuild": "0.28.2",
     "preact": "10.29.8",

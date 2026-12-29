@@ -4,7 +4,7 @@ use expandedRow, VisualFrame from "./model.contract"
 fn motionStep(left: number): number = left > 320 ? 320 : left > 160 ? 160 : left > 80 ? 80 : 40
 
 members App
-  state visualFrame: VisualFrame = VisualFrame(session="", signature="", asks=[], finds=[], prs=[], deadline=0)
+  state visualFrame: VisualFrame = VisualFrame(session="", signature="", asks=[], finds=[], prs=[], holds=false, heldUntil=0, asksEmptied=false, findsEmptied=false, deadline=0)
   derive openAsk = expandedRow(inbox.asks, activePlace.asksExpanded, effectiveCollapsed)
   derive openFind = expandedRow(inbox.findings, activePlace.findsExpanded, effectiveCollapsed)
   derive sessionFeedbacks = localFeedbacks.filter(f => f.session == selectedSession)

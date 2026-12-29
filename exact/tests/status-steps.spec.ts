@@ -175,11 +175,20 @@ test('fold all shuts the note that opens by itself, and opens it again', async (
   if (!plan) throw new Error('Status has no fold plan')
   const place = { folds: [], collapsed: [], collapses: [] } as unknown as Parameters<typeof changeFolds>[0][3]
   const shut = changeFolds(['s', 'fixture', plan, place, 'close'])
-  expect((await project(session, shut.folds)).snapshot.statusSince.isOpen).toBe(false)
+  const closed = (await project(session, shut.folds)).snapshot
+  const workFolds = (s: Snapshot) => s.statusRows.filter(r => r.kind === 'work-fold').map(r => [r.id, r.foldOpen])
+  expect(closed.statusSince.isOpen).toBe(false)
+  expect(workFolds(closed)).toEqual([
+    ['steps-done', false],
+    ['also-running', false],
+  ])
   const opened = changeFolds(['s', 'fixture', plan, { ...place, folds: shut.folds }, 'open'])
   const reopened = (await project(session, opened.folds)).snapshot
   expect(reopened.statusSince.isOpen).toBe(true)
-  expect(reopened.statusRows.filter(r => r.kind === 'work-fold').every(r => r.foldOpen)).toBe(true)
+  expect(workFolds(reopened)).toEqual([
+    ['steps-done', true],
+    ['also-running', true],
+  ])
 })
 
 test('a PR whose review is a day late offers Ask again only on a host that takes it', async () => {

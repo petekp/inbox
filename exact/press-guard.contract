@@ -1,13 +1,15 @@
-use controlReach, answerReach from "./motion.contract"
+use controlReach, answerReach, textPillInset from "./motion.contract"
 
 component PressGuard
   props
     answer: bool
+    // A text button's label lines up with the buttons above it, wherever its line starts.
+    isText: bool
   slot
   action keepRow
     stopPropagation()
   view
-    column press=keepRow tabindex=-1 outline="none" -exact-hit-slop-left=controlReach() -exact-hit-slop-right=controlReach() -exact-hit-slop-top=(answer ? answerReach() : controlReach()) -exact-hit-slop-bottom=(answer ? answerReach() : controlReach())
+    column press=keepRow tabindex=-1 outline="none" margin-left=(isText ? textPillInset(-1) : 0) margin-right=(isText ? textPillInset(1) : 0) -exact-hit-slop-left=controlReach() -exact-hit-slop-right=controlReach() -exact-hit-slop-top=(answer ? answerReach() : controlReach()) -exact-hit-slop-bottom=(answer ? answerReach() : controlReach())
       :hover
         box-shadow="none"
       :active

@@ -4,8 +4,8 @@ A Remotion project that holds the inbox's videos. Remotion renders React compone
 
 The videos so far:
 
-- `launch`: the 83-second launch video. Its plan is [docs/plans/launch-video.md](../docs/plans/launch-video.md).
-- `omp`: a 56-second promo that premieres the inbox in omp. Its plan is [docs/plans/promo-omp.md](../docs/plans/promo-omp.md).
+- `launch`: the 83-second launch video. Its plan is [docs/plans/launch-video.md](../../docs/plans/launch-video.md).
+- `omp`: a 56-second promo that premieres the inbox in omp. Its plan is [docs/plans/promo-omp.md](../../docs/plans/promo-omp.md).
 
 ## Layout
 
@@ -53,11 +53,11 @@ A cut's size is a setting. A 9:16 or square cut of the same story is another ent
 
 ## Running
 
-Install the tools once with `npm --prefix videos ci`. Then:
+Run these commands from the Inbox root. Install the tools once with `npm --prefix tools/videos ci`.
 
-- `npm --prefix videos run studio` opens Remotion Studio with every cut.
-- `node videos/scripts/check.mjs [video]` prints each cut's caption report, notes and missing stills. A caption must stay on screen at least 2 s, read at no more than 20 characters a second, and not overlap the one before it.
-- `node videos/scripts/check.mjs --render <cut>` also renders the cut to `out/<cut>.mp4`, checks its size, frame rate and frame count with ffprobe, and writes stills at its marks and a contact sheet of one frame a second to `out/<cut>/`.
+- `npm --prefix tools/videos run studio` opens Remotion Studio with every cut.
+- `node tools/videos/scripts/check.mjs [video]` prints each cut's caption report, notes and missing stills. A caption must stay on screen at least 2 s, read at no more than 20 characters a second, and not overlap the one before it.
+- `node tools/videos/scripts/check.mjs --render <cut>` also renders the cut to `out/<cut>.mp4`, checks its size, frame rate and frame count with ffprobe, and writes stills at its marks and a contact sheet of one frame a second to `out/<cut>/`.
 
 ## Recording
 
@@ -67,7 +67,7 @@ Every take uses the newest build from main, and its commit is noted beside the t
 
 The launch video's takes were recorded this way, in the `inbox-ui` tart VM. Its plan has the full steps.
 
-- `record/record.swift` records with ScreenCaptureKit and writes the host time of its first frame. Compile it for the VM's macOS: `swiftc -O -target arm64-apple-macos15.0 videos/record/record.swift -o videos/out/record`.
+- `record/record.swift` records with ScreenCaptureKit and writes the host time of its first frame. Compile it for the VM's macOS: `swiftc -O -target arm64-apple-macos15.0 tools/videos/record/record.swift -o tools/videos/out/record`.
 - `record/hand.js` runs in the VM and posts each key or click it reads over SSH within a few milliseconds.
 - `record/drive.py <video> <beat> [look] [cut]` records a beat's take and plays its clicks at the timeline's times.
 - `record/act.py <video> <take> <command>` sends commands during a long take and logs each one.
@@ -79,7 +79,7 @@ The launch video's takes were recorded this way, in the `inbox-ui` tart VM. Its 
 
 `record/term.py` runs a terminal app in a private tmux server that draws nowhere, so a take needs no screen. It reads the screen with its colors about 60 times a second, sends keys, and logs both on one clock:
 
-    python3 videos/record/term.py <video> <take> --size 120x34 --env HOME=<fresh folder> -- <command>
+    python3 tools/videos/record/term.py <video> <take> --size 120x34 --env HOME=<fresh folder> -- <command>
 
 Keys come on stdin, as `key Enter` or `type /inbox`. A line that starts with `@<seconds>` waits until that time, so a file of timed lines plays a scripted take. `TerminalTake` then draws the take in any font size, sharp at any frame size.
 

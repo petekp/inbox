@@ -1,0 +1,72 @@
+<div id="lab" popover role="group" aria-label="Canvas settings">
+  <div id="compareOptions"></div>
+  <button id="scan" aria-pressed="false" title="Play or pause a scan (Space)">Scan</button>
+  <div id="mix">
+    <button id="startName"></button
+    ><input type="range" min="0" max="100" step="1" id="blend" aria-label="Comparison position" /><button
+      id="endName"
+    ></button>
+  </div>
+  <div id="adjust">
+    <small>Shared</small><span id="settingName"></span
+    ><button
+      id="scrubValue"
+      title="Drag horizontally or press an arrow key. Shift-drag anywhere on a comparison to adjust the same value."
+    ></button>
+  </div>
+  <span role="status" id="progress"></span>
+</div>
+<dialog id="instructions">
+  <form method="dialog">
+    <h2>One design, five renderers</h2>
+    <button>Close</button>
+  </form>
+  <p>
+    The shared settings in the inspector feed Inbox’s drawing code. Each client still chooses how to draw them. A
+    terminal can round a change to a whole line.
+  </p>
+  <h3>Project</h3>
+  <p>
+    Canonical draws the shared Inbox model with the shared values. The other sheets show each client’s rendering of that
+    same page. Open the layout menu beside the zoom percentage to play or scrub the transition. Depth separates the
+    layers.
+  </p>
+  <p>
+    Hover or focus a spacing value to see its effect on each panel. Drag a gap to edit the shared value. Blue marks
+    follow the layout. Dashed marks show fixed spacing. Arrows point to gaps above or below the visible area.
+  </p>
+  <p>
+    Hover a color to trace its use across panels. Click text, a mark or a fill to select its shared value, then use the
+    swatch or type a hex value. Dashed outlines show colors set by the client.
+  </p>
+  <p>
+    Pinch or Ctrl-scroll to zoom at the pointer. Click the percentage for actual size or Fit to center every panel. Drag
+    to pan. Hold Space to pan over a gap. Scroll to pan when zoomed in. Alt-scroll or use Scroll to move the content
+    inside every panel together.
+  </p>
+  <p>
+    Canonical compares each client to the shared rendering. Original compares each client to its own unedited version.
+    RGB shows the absolute color difference. Black means identical samples. Heat highlights lighter pixels in cyan and
+    darker pixels in orange.
+  </p>
+  <h3>Wipe</h3>
+  <p>
+    Drag across any pane to move every divider, or press Space for a scan. The left side shows the reference. The right
+    shows your edits. Pin the current values to try a second design. Choose Use source to return to the original
+    reference.
+  </p>
+  <h3>Overlay</h3>
+  <p>
+    Pick two clients. The comparison pane combines both. Line up the panel tops or a shared heading. The offsets show
+    how far each view moved, in unscaled pixels. Differences can come from wrapping, fonts or spacing.
+  </p>
+  <h3>Adjust together</h3>
+  <p>
+    Drag the blue value or hold Shift and drag horizontally over a pane. Use the arrow keys on the value or the divider.
+    Scroll a pane to scroll the group. Each drag is one undo step.
+  </p>
+  <p>
+    Live keeps each preview interactive. Wipe and Overlay hold the demo clock still. The iPhone and web screenshot is
+    only available in Live.
+  </p>
+</dialog>

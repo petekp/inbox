@@ -1,5 +1,8 @@
 use InlineSpan from "./model.contract"
 
+// One flag of a command, which breaks at none of its hyphens.
+fn isFlag(s: InlineSpan): bool = s.code and s.text.startsWith("-") and s.text.length <= 32 and not s.text.includes(" ")
+
 component SelectableText
   props
     para: string
@@ -25,5 +28,7 @@ component ClampedInlineText
       for s in parts key=s.id
         if s.href != ""
           text s.text href=s.href font-weight=(s.bold or bold ? 600 : 400) font-style=(s.italic ? "italic" : "normal") font-family=(s.code ? "monospace" : "inherit") text-decoration=(s.strike ? "line-through" : "underline") color="ink.primary"
+        else if isFlag(s)
+          text s.text font-weight=(s.bold or bold ? 600 : 400) font-family="monospace" white-space="nowrap"
         else
           text s.text font-weight=(s.bold or bold ? 600 : 400) font-style=(s.italic ? "italic" : "normal") font-family=(s.code ? "monospace" : "inherit") text-decoration=(s.strike ? "line-through" : "none")

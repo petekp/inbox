@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import type { Activation } from '../src/activation'
+import type { OnWrite } from '../src/host'
 import { makeServer } from '../src/server'
 import type { Handover } from '../src/server'
 
@@ -21,6 +22,7 @@ export async function makeDesktopServer(
     clock0?: number
     startedAt?: number
     handover?: Handover
+    onWrite?: OnWrite
     activation?: Activation
     process?: string
     notify?: (message: Record<string, unknown>) => void
@@ -37,6 +39,7 @@ export async function makeDesktopServer(
   let onHeard: ((id: string) => void) | null = null
   const activation = { ...DESKTOP, ...(opts.process ? { process: opts.process } : {}) }
   const server = makeServer({
+    ...(opts.onWrite ? { onWrite: opts.onWrite } : {}),
     dir,
     now: () => clock,
     run: async () => ({ code: 1, stdout: '', stderr: '' }),
@@ -95,9 +98,10 @@ export async function makeDesktopServer(
       }
       await new Promise(r => setTimeout(r, 20))
     },
-    hear: async (id: string) => {
-      onHeard?.(id)
-      await new Promise(r => setTimeout(r, 30))
+    hear: async (id: string, written?: Promise<void>) => {
+      if (!onHeard) throw new Error('No desktop save watcher')
+      onHeard(id)
+      await (written ?? Bun.sleep(30))
     },
     clock: () => clock,
   }

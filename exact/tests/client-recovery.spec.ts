@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
@@ -14,28 +14,7 @@ import {
   discardSavedDraft,
 } from '../client-recovery'
 import { submissionId, legacySubmissionId } from '../submission-id'
-import type { Storage } from '../app.contract'
-
-const unconfirmed =
-  (...ids: string[]) =>
-  async (id: string) =>
-    ids.includes(id)
-
-function diskStorage(root: string): Storage {
-  const path = (uri: string) => {
-    if (!uri.startsWith('app:/data/') || uri.includes('..')) throw new Error('Unexpected storage path')
-    return join(root, uri.slice('app:/data/'.length))
-  }
-  return {
-    fs: {
-      mkdir: (uri: string) => mkdir(path(uri)),
-      readdir: (uri: string) => readdir(path(uri)),
-      readFile: async (uri: string) => new Uint8Array(await readFile(path(uri))).buffer,
-      atomicWriteFile: (uri: string, bytes: Uint8Array) => writeFile(path(uri), bytes),
-      rm: (uri: string) => rm(path(uri)),
-    },
-  } as unknown as Storage
-}
+import { diskStorage, unconfirmed } from './pending-storage'
 
 test('submission identities retain the helper’s published UTF-8 hash contract', async () => {
   const expected = (first: string, second: string) =>
@@ -196,26 +175,6 @@ test('an unconfirmed action on one row is replaced while another row’s unconfi
     if (again.kind !== 'send') throw new Error('Missing replacement intent')
 
     expect((await readPending(storage)).map(p => p.id).sort()).toEqual([again.action.id, onSecond.action.id].sort())
-  } finally {
-    await rm(root, { recursive: true, force: true })
-  }
-})
-
-test('Undo can cancel an unresolved action without allowing another ordinary action', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'inbox-undo-recovery-'))
-  try {
-    const storage = diskStorage(root)
-    const input = { session: 'a'.repeat(64), key: 'b'.repeat(64), row: 'i1', draft: '', text: '' }
-    const [original, repeat] = await Promise.all([prepareSubmission(storage, input), prepareSubmission(storage, input)])
-    expect(repeat).toEqual(original)
-    const undo = await prepareSubmission(storage, { ...input, key: 'c'.repeat(64), undo: true })
-    if (original.kind !== 'send' || undo.kind !== 'send') throw new Error('Missing intent')
-    expect(undo.action.id).not.toBe(original.action.id)
-    expect(await prepareSubmission(storage, { ...input, key: 'd'.repeat(64), undo: true })).toEqual(undo)
-    await expect(prepareSubmission(storage, { ...input, key: 'e'.repeat(64) })).rejects.toThrow('awaiting confirmation')
-    expect((await readPending(storage)).length).toBe(2)
-    await settlePending(storage, undo.action.id, true)
-    expect(await readdir(join(root, 'pending'))).toEqual([original.action.journal + '.json'])
   } finally {
     await rm(root, { recursive: true, force: true })
   }

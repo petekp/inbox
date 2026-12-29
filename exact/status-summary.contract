@@ -15,31 +15,37 @@ component StatusSummary
     compact: bool
     pending: bool
     readOnly: bool
+    submittedKey: string
+    isSendingRow: bool
     reduced: bool
+    holds: bool
     onAction: action
+    onItem: action
     onChoose: action
-    replyOpen: bool
     replyRow: string
     sendLabel: string
     discardLabel: string
     replyText: string
     canSend: bool
+    replyArriving: bool
+    waits: bool
     replyMessage: string
     onEdit: action
     onDiscard: action
     onCancel: action
+    onFieldLeft: action
     onSend: action
   derive isContinued = stop.isSent or isContinueOut
   view
     if summary != ""
-      text summary color="ink.primary" padding-top=4 testId="status-summary" -exact-layout-transition=rowLayout(reduced)
+      text summary color="ink.primary" padding-top=4 testId="status-summary" -exact-layout-transition=rowLayout(reduced, holds)
     if stop.key != ""
-      row padding-top=4 -exact-layout-transition=rowLayout(reduced)
-        ActionPill(label=(isContinued ? stop.sentLabel : stop.label), icon="", emphasis="primary", compact=compact, disabled=(isContinued or stop.disabled or pending or readOnly), dimmed=false, testId="status-continue", onPress=onChoose(stop.key, false, "session", stop.label))
+      row padding-top=4 -exact-layout-transition=rowLayout(reduced, holds)
+        ActionPill(label=(isContinued ? stop.sentLabel : stop.label), icon="", emphasis="primary", compact=compact, disabled=(isContinued or stop.disabled or readOnly), held=pending, dimmed=false, testId="status-continue", onPress=onChoose(stop.key, false, "session", stop.label))
     if stop.note != "" and not isContinueOut
-      text stop.note color=(stop.isFailure ? "tone.error" : "ink.muted") testId="status-continue-note" -exact-layout-transition=rowLayout(reduced)
+      text stop.note color=(stop.isFailure ? "tone.error" : "ink.muted") testId="status-continue-note" -exact-layout-transition=rowLayout(reduced, holds)
     if since.title != ""
-      column padding-top=8 align-items="stretch" -exact-layout-transition=rowLayout(reduced)
+      column padding-top=8 align-items="stretch" -exact-layout-transition=rowLayout(reduced, holds)
         column margin=`0 ${fillInset(-1)}px` border-radius=fillRadius() background-color="surface.selected" align-items="stretch"
           button press=onAction(StatusAction(key="", action="toggle-fold", tab="", target=since.fold, label=since.title, text="", emphasis="quiet", disabled=false)) disabled=pending appearance="none" border-width=0 background-color="transparent" padding=`8px ${fillPad()}px` border-radius=fillRadius() text-align="left" aria-expanded=since.isOpen testId="status-since"
             :hover
@@ -67,16 +73,16 @@ component StatusSummary
                     text since.decidedLabel color="ink.muted"
                   column gap=8
                     for choice in since.decided key=choice.id
-                      column gap=4 align-items="stretch" -exact-layout-transition=rowLayout(reduced)
+                      column gap=4 align-items="stretch" -exact-layout-transition=rowLayout(reduced, holds)
                         text color="ink.primary"
                           text choice.text
                           if choice.why != ""
                             text ` ${choice.why}` color="ink.muted"
                         if choice.note != ""
                           text choice.note color=(choice.isFailure ? "tone.error" : "ink.muted") testId="status-choice-note"
-                        if replyOpen and replyRow == choice.id and choice.command == "reply"
+                        if replyRow == choice.id and choice.command == "reply"
                           column padding="4px 0" align-items="stretch"
-                            ReplyPane(discardLabel=discardLabel, hint=since.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, canDiscard=not pending, isListGliding=isListGliding, message=replyMessage, tab="status", onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onSend=onSend)
+                            ReplyPane(discardLabel=discardLabel, hint=since.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isPressOut=pending, isMoving=isListGliding, arriving=replyArriving, waits=waits, holds=holds, message=replyMessage, tab="status", onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
                         else if choice.key != ""
                           row margin-left=textPillInset(-1)
-                            ActionPill(label=choice.label, icon="", emphasis="quiet", compact=compact, disabled=(choice.disabled or pending or readOnly), dimmed=false, testId="status-choice-change", onPress=onAction(StatusAction(key=choice.key, action=(choice.command == "undo" ? "press" : "type-choice"), tab="", target=choice.id, label=choice.label, text="", emphasis="quiet", disabled=choice.disabled)))
+                            ActionPill(label=choice.label, icon="", emphasis="quiet", compact=compact, disabled=(choice.disabled or readOnly or (isSendingRow and choice.key == submittedKey)), held=pending, dimmed=false, testId="status-choice-change", onPress=onItem(StatusAction(key=choice.key, action=(choice.command == "undo" ? "press" : "type-choice"), tab="", target=choice.id, label=choice.label, text="", emphasis="quiet", disabled=choice.disabled)))

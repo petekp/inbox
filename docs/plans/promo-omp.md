@@ -1,10 +1,10 @@
 # omp promo video
 
-Status: built. The render is `videos/out/omp.mp4`, 56.3 s, with Pete's approved captions, recorded on #126's head so omp shows the person a line under each `record` and `close` call. It is a 16:9 master; a 9:16 cut is not made yet.
+Status: built. The render is `tools/videos/out/omp.mp4`, 56.3 s, with Pete's approved captions, recorded on #126's head so omp shows the person a line under each `record` and `close` call. It is a 16:9 master; a 9:16 cut is not made yet.
 
 A 56-second video that premieres the inbox in omp, a terminal coding agent. It shows one real omp session: the agent asks a question and notices an issue, both land above the prompt, and you answer and hand off the issue with single keys. It has no voiceover. Short captions carry the words, so it works muted in a feed.
 
-It uses the launch video's visual language: an app band above the picture, captions in their own band below it, the end card with the word "inbox" and the repo's address, and the same type. It is the `omp` video in `videos/`, the Remotion project the launch video also lives in. [videos/README.md](../../videos/README.md) describes the shared parts.
+It uses the launch video's visual language: an app band above the picture, captions in their own band below it, the end card with the word "inbox" and the repo's address, and the same type. It is the `omp` video in `tools/videos/`, the Remotion project the launch video also lives in. [tools/videos/README.md](../../tools/videos/README.md) describes the shared parts.
 
 ## The story
 
@@ -92,17 +92,17 @@ As in the launch video, no beat changes on a hard cut:
 ## Picture
 
 - **One 16:9 master,** 1920 by 1080 at 60 fps. The cut's size is a setting in the video's timeline, so a 9:16 or square cut is a second entry in `VIDEO.cuts`.
-- **The terminal is drawn from the take,** not filmed. `videos/record/term.py` records omp headless in a private tmux server: every screen with its colors, and every key, on one clock. `TerminalTake` draws each screen cell by cell in omp's own colors. The text stays sharp at any size, which matters because a feed shows the video small. The window around it is drawn: a dark macOS title bar with the three buttons and the title "visor — omp".
+- **The terminal is drawn from the take,** not filmed. `tools/videos/record/term.py` records omp headless in a private tmux server: every screen with its colors, and every key, on one clock. `TerminalTake` draws each screen cell by cell in omp's own colors. The text stays sharp at any size, which matters because a feed shows the video small. The window around it is drawn: a dark macOS title bar with the three buttons and the title "visor — omp".
 - **The font** is Menlo, Terminal.app's default, at 20 px, drawn at about 29 px. Glyphs it lacks, such as 📁 in omp's status line, come from the system's fallback fonts. Each such glyph is drawn centered in its own cells, so the columns stay aligned.
 - **The terminal is 100 columns by 20 rows,** wide enough that the panel's rows don't wrap, and short enough that the whole window fits above the caption band at a readable size. omp's start screen fits in 13 rows, and the panel at its tallest takes 14.
 - **omp's dark theme,** as omp starts by default.
 
 ## Recording
 
-The take is `videos/takes/omp/session.term.jsonl`, which Git ignores. `session.build.txt` beside it records the build.
+The take is `tools/videos/takes/omp/session.term.jsonl`, which Git ignores. `session.build.txt` beside it records the build.
 
 - **Build.** #126's head at `31322f3`: next at `da0f863` with #126 merged in. Next at `5698261`, where #126 landed, holds the same code. The take ran in a worktree at `31322f3`. The version was set to 0.2.13 there in the five places `docs/release.md` lists, and `omp/dist/host.js` rebuilt, none of it committed, so the footer reads "v0.2.13" ahead of the release. The rebuilt bundle differs from the committed one only in its version line, and `npm --prefix omp run check` confirmed it matches its sources. It has no `.next-build` mark, so it runs as a release build, with no Status tab. omp was 18.12.3.
-- **No screen.** `videos/record/term.py` ran omp in a private tmux server that draws nowhere. A driver script read the take's log as it was written, and fed keys to `term.py`'s stdin as each screen was ready:
+- **No screen.** `tools/videos/record/term.py` ran omp in a private tmux server that draws nowhere. A driver script read the take's log as it was written, and fed keys to `term.py`'s stdin as each screen was ready:
   1. The prompt, a letter at a time, then Enter.
   2. After the agent's turn ended, 35 s for the inbox model to finish.
   3. `/inbox` in one burst, then Enter once the menu showed.
@@ -113,7 +113,7 @@ The take is `videos/takes/omp/session.term.jsonl`, which Git ignores. `session.b
   8. The take ran on until the agent closed the finding, and stopped 3 s after "Closed:" showed.
 
   The driver stopped the take early if a `record` call showed the answer written for the agent, which would mean a build without #126, or if the panel's footer did not read "v0.2.13".
-- **A fresh HOME.** `videos/record/omp-take.sh` started omp with `HOME` set to a fresh folder in `~/Library/Caches/`, under `sandbox-exec` and `env -i`, as the agent evals run omp. omp read none of Pete's omp settings and wrote nothing to his inbox. Its config turned off the setup wizard, the update notice and omp's Ask tool. The folder sits outside the temp folders, which omp marks as scratch with a 🗑 and a long path, and outside any repo. The project sits at `~/Projects/visor`, which omp shows as "📁 visor". The project's Git remote was removed, since it named the folder of an earlier take.
+- **A fresh HOME.** `tools/videos/record/omp-take.sh` started omp with `HOME` set to a fresh folder in `~/Library/Caches/`, under `sandbox-exec` and `env -i`, as the agent evals run omp. omp read none of Pete's omp settings and wrote nothing to his inbox. Its config turned off the setup wizard, the update notice and omp's Ask tool. The folder sits outside the temp folders, which omp marks as scratch with a 🗑 and a long path, and outside any repo. The project sits at `~/Projects/visor`, which omp shows as "📁 visor". The project's Git remote was removed, since it named the folder of an earlier take.
 - **The model.** omp signed in with Pete's Claude sign-in through `ANTHROPIC_OAUTH_TOKEN` from `omp token anthropic`, as the agent evals do. The agent ran on Opus 5.5 at high thinking. The inbox model was Sonnet 5.5, which omp picks when the providers offer it.
 - **The project.** Visor's three source files and a test. `gaze.js` holds the launch video's planted bug: looking away never resets the dwell timer.
 - **The cut.** `cut.py omp session` wrote the screens and keys to `public/omp/takes/session.json`. No screen in the clip holds the user name or the take's folder, so it needed no redaction.

@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-29T05:14:20.755Z. 1147379 characters follow.
+// Built at 2026-12-29T07:18:12.394Z. 1147342 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -2867,12 +2867,11 @@ function recordPress(kind, action, text, ctx, previous) {
   };
 }
 var setsAge = (last) => last.kind !== "local" && last.delivery?.state !== "failed";
-function isOver(last) {
-  const hasArrived = last.delivery === undefined || last.delivery.state === "arrived";
-  return last.kind !== "local" && hasArrived && !last.explanation?.isAwaitingReply;
+function canComeBack(last) {
+  return last.kind !== "local" && !isHeldSend(last) && !last.explanation?.isAwaitingReply;
 }
 function held(last, message, by, ctx, previous) {
-  const kept = previous && isOver(previous) ? { previous } : {};
+  const kept = previous && canComeBack(previous) ? { previous } : {};
   return { ...last, delivery: { state: "held", message, until: ctx.now + ctx.holdMs, by, ...kept } };
 }
 var isUnsentReply = (last) => isReplyAction(last?.action) && (last?.delivery?.state === "failed" || last?.delivery?.state === "unconfirmed");
@@ -3561,38 +3560,6 @@ var PR_TONES = {
   closed: "error"
 };
 
-// ../core/domain/ask-subject.ts
-var EMPTY_WORDS = new Set(`a about above after again ahead all already also an and any anything are as at back be been before being below both
-but by can could did do does doing done each either else every everything first for from get go going had has have
-here how i if in into is it its just last later lets let me more my need next no not now of ok okay on once one ones
-only or other others our out over own rest same should so some something soon still such sure than that the their
-them then there these they this those to today too until up us want was way we were what when where whether which who why
-will with would yes yet you your
-approve proceed continue start stop wait hold skip leave keep drop cancel finish resume restart retry redo
-run merge push pull commit deploy ship publish open close post send file fix build make try test check
-review mark ready use take add remove delete update change apply land rebase install copy move create write draft
-edit set show see look pick choose decide answer reply tell say ask like prefer handle follow work
-pr prs branch thing step plan design option variant version note rule issue item task question proposal idea
-code problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(/\s+/));
-
-// ../core/domain/conversation.ts
-var FENCE = "```";
-var CUT_END = `
-${CUT.replace(/[[\]]/g, "\\$&")}
-(?:${FENCE}
-)?(?=
-|$)`;
-var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
-
-// ../core/domain/ledger-update-checks.ts
-var BARE_ANSWER_WORDS = new Set(`yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue
-not yet now later nope never mind skip both neither either none recommended recommendation option first second third
-last one two three done did finished completed ran please thanks thank keep leave that this them those go
-user person they said says answered chose picked wants asked confirmed`.split(/\s+/).map(stem));
-function isPersonsAnswer(outcome) {
-  return outcome.trim() !== "" && !isWorkOutcome(outcome);
-}
-
 // ../core/view/press-reducer.ts
 function isDoneNoticeDue(c, turn) {
   return c.how === "done" && c.outcome === "done" && !c.isSentToAgent && !c.doneNotification && c.item?.turn === turn;
@@ -3611,21 +3578,6 @@ function applyPress(ledger, last, p, ctx) {
 function withQueued(last, effects) {
   const send = effects.find((e) => e.kind === "send");
   return send ? { ...last, delivery: { state: "queued", message: send.text } } : last;
-}
-var PERSONS_CLOSES = new Set(["answered", "done", "dismissed"]);
-var isRowOpen = (ledger, id) => ledger.items.some((i) => i.id === id) || ledger.findings.some((f) => f.id === id);
-function reopenOnFailure(ledger, id, at) {
-  if (isRowOpen(ledger, id))
-    return withAnswersTakenBack(ledger, id, at);
-  const closed = ledger.closed.findLast((c) => c.id === id);
-  if (closed) {
-    const isClosedByPress = closed.how === "answered" && closed.at === at;
-    const isAnsweredInChat = closed.how === "update" && isPersonsAnswer(closed.outcome);
-    const reopens = isClosedByPress || closed.at >= at && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat;
-    return withAnswersTakenBack(closed.item && reopens ? reopenItem(ledger, id) : ledger, id, at);
-  }
-  const finding = ledger.closedFindings.findLast((f) => f.id === id);
-  return finding && finding.closedAt >= at && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger;
 }
 
 // ../core/view/feedback.ts
@@ -17525,8 +17477,8 @@ var FIRST_PAGE = [
   { box: 0, place: "", from: IN_VIEW, to: IN_VIEW, startedAt: 0, isGliding: true, view: null }
 ];
 var endOf = (startedAt) => startedAt + SLIDE_MS + 2 * NEXT_FRAME_MS;
-var isOver2 = (startedAt, now) => now < startedAt || now >= endOf(startedAt);
-var hasLeft = ({ view, startedAt }, now) => view !== null && startedAt !== null && isOver2(startedAt, now);
+var isOver = (startedAt, now) => now < startedAt || now >= endOf(startedAt);
+var hasLeft = ({ view, startedAt }, now) => view !== null && startedAt !== null && isOver(startedAt, now);
 function topOf(slide) {
   const top = slide.find((page) => page.view === null);
   if (top === undefined)
@@ -17577,7 +17529,7 @@ function slideEndsAt(slide, now) {
   const ends = slide.flatMap(({ view, startedAt }) => {
     if (view === null || startedAt === null)
       return [];
-    return [isOver2(startedAt, now) ? now : endOf(startedAt)];
+    return [isOver(startedAt, now) ? now : endOf(startedAt)];
   });
   return ends.length === 0 ? null : Math.min(...ends);
 }
@@ -18834,6 +18786,55 @@ function checkOuts(page, queue, cx) {
   page.outTimer?.cancel();
   const at = queue.nextCheckAt();
   page.outTimer = at === null ? null : cx.timer.after(Math.max(0, at - Date.now()), (cx) => page.load(cx));
+}
+
+// ../core/domain/ask-subject.ts
+var EMPTY_WORDS = new Set(`a about above after again ahead all already also an and any anything are as at back be been before being below both
+but by can could did do does doing done each either else every everything first for from get go going had has have
+here how i if in into is it its just last later lets let me more my need next no not now of ok okay on once one ones
+only or other others our out over own rest same should so some something soon still such sure than that the their
+them then there these they this those to today too until up us want was way we were what when where whether which who why
+will with would yes yet you your
+approve proceed continue start stop wait hold skip leave keep drop cancel finish resume restart retry redo
+run merge push pull commit deploy ship publish open close post send file fix build make try test check
+review mark ready use take add remove delete update change apply land rebase install copy move create write draft
+edit set show see look pick choose decide answer reply tell say ask like prefer handle follow work
+pr prs branch thing step plan design option variant version note rule issue item task question proposal idea
+code problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(/\s+/));
+
+// ../core/domain/conversation.ts
+var FENCE = "```";
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
+
+// ../core/domain/ledger-update-checks.ts
+var BARE_ANSWER_WORDS = new Set(`yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue
+not yet now later nope never mind skip both neither either none recommended recommendation option first second third
+last one two three done did finished completed ran please thanks thank keep leave that this them those go
+user person they said says answered chose picked wants asked confirmed`.split(/\s+/).map(stem));
+function isPersonsAnswer(outcome) {
+  return outcome.trim() !== "" && !isWorkOutcome(outcome);
+}
+
+// ../core/domain/ledger-reopen.ts
+var PERSONS_CLOSES = new Set(["answered", "done", "dismissed"]);
+var isRowOpen = (ledger, id) => ledger.items.some((i) => i.id === id) || ledger.findings.some((f) => f.id === id);
+function reopenOnFailure(ledger, id, at) {
+  if (isRowOpen(ledger, id))
+    return withAnswersTakenBack(ledger, id, at);
+  const closed = ledger.closed.findLast((c) => c.id === id);
+  if (closed) {
+    const isClosedByPress = closed.how === "answered" && closed.at === at;
+    const isAnsweredInChat = closed.how === "update" && isPersonsAnswer(closed.outcome);
+    const reopens = isClosedByPress || closed.at >= at && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat;
+    return withAnswersTakenBack(closed.item && reopens ? reopenItem(ledger, id) : ledger, id, at);
+  }
+  const finding = ledger.closedFindings.findLast((f) => f.id === id);
+  return finding && finding.closedAt >= at && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger;
 }
 
 // ../core/remote/summary-steps.ts
