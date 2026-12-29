@@ -165,7 +165,7 @@ test('code closes a milestone once its linked work closed with one done, also wh
   expect(set.milestones.find(m => m.id === 'm2')).toMatchObject({ status: 'done', text: '', closedAt: 40 })
 })
 
-test('Remove goal clears the goal, its milestones and links, and the call does not set it again, until Undo brings them back', () => {
+test('Remove goal clears its milestones and links until Undo restores them', () => {
   const linked = after(withGoal(), 'SERVES: s1 | m2\nLINK: i1 | m2', 30, new Set(['i1']))
   const removed = removeGoal(linked, 30)
   const noChange = parseStatus('NO CHANGE')!
@@ -174,7 +174,7 @@ test('Remove goal clears the goal, its milestones and links, and the call does n
   expect(removed.removedGoals).toEqual(['demo import ready'])
   expect(removeGoal(removed, 31)).toBe(removed)
   expect(restoreGoal(removed)).toEqual({ ...linked, goalRemoved: null })
-  expect(applyStatus(removed, noChange, 40, NO_ASKS, linked.goal!.setAt, null)?.goalRemoved).not.toBeNull()
+  expect(applyStatus(removed, noChange, 40, NO_ASKS, linked.goal?.setAt, null)?.goalRemoved?.removedAt).toBe(30)
   expect(applyStatus(removed, noChange, 40, NO_ASKS, null)?.goalRemoved).toBeNull()
   expect(setTypedGoal(removed, 'Ship 2.6', 40).goalRemoved).toBeNull()
 })

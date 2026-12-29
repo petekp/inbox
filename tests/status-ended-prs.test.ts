@@ -103,6 +103,7 @@ describe('a linked PR that merged or closed', () => {
     expect([overview?.prSubjects, prLines(session)]).toEqual([{}, []])
     const next = await statusCall(session, [NOTHING_NEW])
     expect(next.prompts).toHaveLength(1)
+    expect(next.prompts[0]).toBeDefined()
     expect(next.prompts[0]).not.toContain(REF)
   })
 

@@ -71,7 +71,7 @@ test('a reply its host saves as unconfirmed before the agent takes it leaves no 
   const closed = withReply({ state: 'arrived' }, closedByAgent(S, 'i1', T0 + 50))
   const arrived = read(settled, closed, T0 + 55).ui
   expect(arrived.drafts.i1).toBe(undefined)
-  expect(allRows(viewOf(closed, arrived, T0 + 55)).find(r => r.id === 'i1')?.state?.is).not.toBe('held')
+  expect(allRows(viewOf(closed, arrived, T0 + 55)).find(r => r.id === 'i1')?.state?.is).toBe('settled')
 })
 
 test('a queued reply that turns unconfirmed puts its words back once, so words the person clears stay cleared', () => {

@@ -254,7 +254,7 @@ test('a met goal keeps its milestones behind the fold of finished work until the
   expect(shape(page(finished, 55).rows)[0]).toBe('4 done ›')
   expect(shape(everyStatusRow(page(finished, 55)))).toContain('✓ Review bot')
   expect(page(finished, 55).goal?.milestonesLine).toBeNull()
-  expect(page({ ...finished, lastLookAt: 55 }, 56).goal?.milestonesLine).not.toBeNull()
+  expect(page({ ...finished, lastLookAt: 55 }, 56).goal?.milestonesLine).toContain('Parsing works')
 })
 
 test('a met goal keeps its milestones and their finished work behind one line until the person looks, then names its milestones in one line with no key, until a new milestone or a new finish draws them again', () => {
@@ -275,7 +275,7 @@ test('a met goal keeps its milestones and their finished work behind one line un
   expect(page(added, 61).goal?.milestonesLine).toBeNull()
   const finished = after(looked, 'NEW: done | Release notes | written\nSERVES: s5 | m3', 60)
   expect(page(finished, 61).goal?.milestonesLine).toBeNull()
-  expect(page({ ...finished, lastLookAt: 62 }, 63).goal?.milestonesLine).not.toBeNull()
+  expect(page({ ...finished, lastLookAt: 62 }, 63).goal?.milestonesLine).toContain('Parsing works')
 })
 
 test('a met goal keeps its milestones behind one line while one dropped since the last look is listed, then names the rest in one line once the person looks', () => {

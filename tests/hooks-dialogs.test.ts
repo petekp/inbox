@@ -81,6 +81,7 @@ test('a dialog reaches the model with its questions, whether answered or dismiss
     ],
   }
   await turn('t4', () => ask(deploy), 'aborted')
+  expect(prompts.at(-1)).toContain(deploy.question)
   expect(prompts.at(-1)).not.toContain('Runs the staging pipeline')
   const deployItem = itemAsking('Deploy to staging?')
   expect(deployItem?.optionDescriptions).toEqual({

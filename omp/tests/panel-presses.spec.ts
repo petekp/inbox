@@ -337,12 +337,13 @@ async function afterReply() {
   return { row, screen: await demo.screen() }
 }
 
-test('a reply folds its row to its title and a line with its mark, label and Cancel, and the selection moves to the next row that waits', async () => {
+test('a reply shows its mark, label and Cancel, and selects the next waiting row', async () => {
   const { row, screen } = await afterReply()
   const lines = text(screen, onRow(row)).split('\n')
   const at = lines.findIndex(l => l.includes(row.title))
+  expect(at).toBeGreaterThanOrEqual(0)
   expect(lines[at + 1]).toMatch(/[●◉◎] ↳ Sending: go with B +u Cancel $/)
-  expect(lines[at + 2]).not.toContain('↵')
+  expect(lines[at + 2]).toMatch(/^[^↵]+$/)
 
   const read = {
     type: 'read',

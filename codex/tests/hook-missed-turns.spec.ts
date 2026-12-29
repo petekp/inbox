@@ -48,8 +48,10 @@ test('turns that ended without a Stop, interrupted ones included, are caught up 
   )
   const caught = await readState(dir, 's1')
   assert.equal(prompts.length, 1)
-  assert.doesNotMatch(prompts[0] ?? '', /SYNTHETIC: what do you suggest/)
-  assert.match(prompts[0] ?? '', /Person: Now add a subtract function to calc\.py/)
+  const [caughtPrompt] = prompts
+  assert.ok(caughtPrompt)
+  assert.match(caughtPrompt, /Person: Now add a subtract function to calc\.py/)
+  assert.doesNotMatch(caughtPrompt, /SYNTHETIC: what do you suggest/)
   assert.equal(caught.presence.ledgerState, 'current')
   assert.deepEqual(caught.pending, [])
   assert.deepEqual(

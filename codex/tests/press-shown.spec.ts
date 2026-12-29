@@ -88,8 +88,11 @@ const dismissing = async (isRefused: boolean) => {
 test('the built tab closes a row at its Dismiss press, before the server answers, and the answer draws the row the same', async () => {
   const { tab, row } = await dismissing(false)
   try {
-    assert.notEqual(row()?.querySelector('.side')?.textContent?.trim(), 'Sending…')
-    const drawn = row()?.outerHTML
+    const dismissed = row()
+    if (!dismissed) throw new Error('The dismissed task disappeared before the server answered')
+    assert.match(dismissed.textContent, /Dismissed/)
+    assert.doesNotMatch(dismissed.textContent, /Sending…/)
+    const drawn = dismissed.outerHTML
     tab.releasePresses()
     await tab.until(() => tab.answeredPresses() === 1)
     assert.equal(row()?.outerHTML, drawn)
