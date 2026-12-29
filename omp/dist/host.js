@@ -15646,6 +15646,9 @@ async function rerunRun(host, e) {
 `)[0] || `${cli} exited with ${r.exitCode}`;
 }
 
+// ../core/view/click-run.ts
+var turnsAgain = (startedOn, turns) => startedOn !== null && startedOn === turns;
+
 // ../core/view/fold-all.ts
 var statusFoldsOf = ({ steps }) => {
   const { note } = steps;
@@ -15800,6 +15803,12 @@ function isGuardedPress(ui, tab, id, by, now) {
   const isJustMoved = pressMovedAt !== undefined && now < pressMovedAt + PRESS_GUARD_MS;
   const isKeyHeld = by === "key" && cursorId === id && isJustMoved;
   return isKeyHeld || isGuardedRow(ui, tab, id, now) && guard?.by === by;
+}
+function isGuardedTitle(ui, tab, id, by, now) {
+  if (!isRowTab(tab))
+    return false;
+  const isClickAgain = by === "click" && turnsAgain(ui.selection[tab].guard?.startedOn ?? null, id);
+  return !isClickAgain && isGuardedPress(ui, tab, id, by, now);
 }
 var withCursor = (ui, tab, cursor) => {
   const opened = ui.handOffOpened ?? null;
@@ -15960,24 +15969,31 @@ function foldRow(ui, view, id, isCollapsed, now) {
   const next = collapseRow(ui, view, id, isCollapsed, now);
   return isCollapsed || !isRowTab(ui.tab) ? next : withCommands(next.ui, ...next.commands, revealOf(ui.tab, id));
 }
+function selectByTitle(ui, view, tab, id, by, now) {
+  const next = selectRow(ui, view, tab, id, by, now);
+  const cursor = next.selection[tab];
+  if (cursor.guard === null)
+    return next;
+  return withCursor(next, tab, { ...cursor, guard: { ...cursor.guard, startedOn: id } });
+}
 function titlePress(ui, view, id, by, now) {
   const tab = ui.tab;
   if (!isRowTab(tab))
     return withCommands(ui);
   if (collapsedOf(ui, view).includes(id)) {
     const expanded = foldRow(ui, view, id, false, now);
-    return { ...expanded, ui: selectRow(expanded.ui, view, tab, id, by, now) };
+    return { ...expanded, ui: selectByTitle(expanded.ui, view, tab, id, by, now) };
   }
   if (selectedOf(ui, view, tab) !== id)
-    return withCommands(selectRow(ui, view, tab, id, by, now), revealOf(tab, id));
-  return isGuardedPress(ui, tab, id, by, now) ? withCommands(ui) : collapseRow(ui, view, id, true, now);
+    return withCommands(selectByTitle(ui, view, tab, id, by, now), revealOf(tab, id));
+  return isGuardedTitle(ui, tab, id, by, now) ? withCommands(ui) : collapseRow(ui, view, id, true, now);
 }
 var withOnly = (list, x, isIn) => isIn ? list.includes(x) ? [...list] : [...list, x] : list.filter((y) => y !== x);
 function setStatusFold(ui, id, isOpen) {
-  const pressed = withOnly(ui.statusUnfolded, id, isOpen);
+  const isListed = isOpen ?? !ui.statusUnfolded.includes(id);
+  const pressed = withOnly(ui.statusUnfolded, id, isListed);
   const readForm = readFoldOfReply(id);
-  const isShut = isOpen;
-  return { ...ui, statusUnfolded: readForm === null ? pressed : withOnly(pressed, readForm, !isShut) };
+  return { ...ui, statusUnfolded: readForm === null ? pressed : withOnly(pressed, readForm, !isListed) };
 }
 function foldAll2(ui, view, isOpening, now) {
   const drawn = { statusUnfolded: ui.statusUnfolded, collapsed: collapsedOf(ui, view) };

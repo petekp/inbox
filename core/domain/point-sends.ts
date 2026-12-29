@@ -2,7 +2,7 @@
 
 import type { Item, LastAction, PointAnswer, PointSend, Session } from '../../types'
 import { sameText } from './ask-words'
-import { answerKey, withoutSends } from './point-answers'
+import { answerKey, hasUnansweredPoint, withoutSends } from './point-answers'
 
 /**
  * The latest answer sent to each point, by the point's name, with when it was sent. A `lost` one did not reach the
@@ -70,6 +70,19 @@ export function itemWithSent(item: Item, last: LastAction | undefined, sending: 
 
   return item.points && lost.size > 0 ? { ...item, points: withoutSends(item.points, lost) } : item
 }
+
+/** `item` with only the answers whose message arrived. */
+export function withArrivedAnswers(item: Item, last: LastAction | undefined): Item {
+  const open = openSends(last)
+
+  return item.points && open.size > 0 ? { ...item, points: withoutSends(item.points, open) } : item
+}
+
+/** Whether a point of a question in `s` has no answer that counts as sent. */
+export const isAskingIn =
+  (s: Pick<Session, 'lastActions' | 'sent'>) =>
+  (item: Item): boolean =>
+    hasUnansweredPoint(itemWithSent(item, s.lastActions[item.id], sendingIds(s.sent)))
 
 /** When each send that has not arrived went. */
 export const openSends = (last: LastAction | undefined): ReadonlySet<number> =>

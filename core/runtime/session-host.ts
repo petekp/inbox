@@ -11,7 +11,7 @@ import { parsedReply, applied } from './session-turns'
 import { needsCatchUp, appliedCatchUp } from './session-status'
 import type { SendOutcome } from './session-presses'
 import type { CommandStore } from './remote-command-state'
-import type { CallKind, ProcessFailure, Session, HostTask } from '../../types'
+import type { CallKind, HostTask, Ledger, ProcessFailure, Session } from '../../types'
 import { askAndWriteStatus, readForStatus } from './status-records'
 import { withSignInStop } from '../domain/stops'
 import { askedCall, heardCall, withAnswer, withCall } from './call-record'
@@ -109,6 +109,8 @@ export type SessionHost<S extends Session> = {
   exclusive<T>(fn: () => Promise<T>): Promise<Exclusive<T>>
   /** Calls the inbox model, once for the ledger and once for the Status. Null when a call fails. */
   ask: Ask
+  /** Writes the previews pages `ledger` names and holds its points' pictures, as after Undo. */
+  keepPreviews?(ledger: Ledger): Promise<void>
   /** Sends a message to the agent as if the person typed it. Runs outside a change, so it may change the session itself. */
   deliver(s: S, text: string, deliveryId: string): Promise<SendOutcome>
   /** True when `deliver` returns only once the message runs, which can be a whole turn later. Until then its press reads Queued. */
@@ -446,6 +448,3 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
     await Promise.all(writing)
   }
 }
-
-/** Why a host whose conversation no plugin can scroll, as in Codex and omp, refuses a scroll effect. */
-export const NO_CONVERSATION_SCROLL = 'this app does not let the inbox scroll its conversation'

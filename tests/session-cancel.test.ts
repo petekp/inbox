@@ -11,7 +11,7 @@ import { allRows } from '../core/view/rows'
 import { sessionView } from '../core/view/session-view'
 import { isDrawnInPlace, NO_HOLDS, SETTLED_MS } from '../core/view/timing'
 import type { Holds } from '../core/view/timing'
-import type { Closed, LastAction } from '../types'
+import type { Closed, LastAction, Ledger } from '../types'
 import { fakeHost } from './session-fake-host'
 import { finding, question, sessionWith, T0 } from './ui-controller-helpers'
 
@@ -192,4 +192,13 @@ test('Undo on a row whose Explain was sent and that is open says the row changed
   const { cancel } = await pressed({ action: 'explain', id: 'i1' })
   const { error, note } = await cancel()
   expect([error, note]).toEqual([null, 'stale'])
+})
+
+test('Undo on a closed question keeps its previews and pictures again, at the press', async () => {
+  const { host, clock } = await pressed({ action: 'dismiss', id: 'i1' })
+  clock.now += 1000
+  const kept: string[][] = []
+  const keepPreviews = async (ledger: Ledger) => void kept.push(ledger.items.map(i => i.id))
+  await press({ ...host, keepPreviews }, CANCEL, false, NO_HOLDS)
+  expect(kept).toEqual([['i1']])
 })

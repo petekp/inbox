@@ -26,15 +26,10 @@ import { endTurn, turnEnded } from '../../core/runtime/session-turns'
 import { forkedFrom, hasLedger, isUnseen, needsCatchUp, statusChanged } from '../../core/runtime/session-status'
 import { sessionView } from '../../core/view/session-view'
 import { delegatesSettled } from '../../core/domain/children'
-import {
-  askOverConversation,
-  NO_CONVERSATION_SCROLL,
-  reconcileUpdateStatus,
-  runUpdates,
-} from '../../core/runtime/session-host'
+import { askOverConversation, reconcileUpdateStatus, runUpdates } from '../../core/runtime/session-host'
 import type { SessionHost, UpdateHost } from '../../core/runtime/session-host'
 import { fetchPrs } from '../../core/runtime/host-prs'
-import { wakeAfterSettle } from '../../core/runtime/host-press'
+import { NO_CONVERSATION_SCROLL, wakeAfterSettle } from '../../core/runtime/host-press'
 import { nodeStatusRecords } from '../../node-host/status-record-files'
 import { screenTabOf } from '../../core/view/tabs'
 import { version } from '../package.json'
@@ -278,6 +273,7 @@ export function sessionCalls(context: HostContext) {
       update: fn => change(id, fn),
       exclusive: fn => exclusiveRun(dir, id, fn),
       ask: askFor(ctx, id),
+      keepPreviews: previews && sessionPreviews(previews, id)?.write,
       deliver: async (_s, text) => {
         if (!isCurrent()) return { state: 'rejected', reason: 'the conversation changed first' }
         const why = await sendToAgent(ctx, text)

@@ -22,6 +22,7 @@ import { prRefs, replyPrRefs } from '../domain/pr-refs'
 import type { Exchange, Ledger, Press, Session, TurnEnd } from '../../types'
 import { NO_TURN } from '../view/session-files'
 import { repliedAtTurnEnd, unsentAnswers } from '../domain/last-actions'
+import { isAskingIn } from '../domain/point-sends'
 import { noteShown, personHere } from './session-presence'
 
 /**
@@ -461,7 +462,7 @@ export function applied<S extends Session>(
       presence: { ...s.presence, ledgerState: 'failed', failedAttempts: s.presence.failedAttempts + 1 },
     }
   const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed
-  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below) : s.ledger
+  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below, isAskingIn(s)) : s.ledger
   const hasDroppedReply = s.presence.hasDroppedReply || !parsed
   const isCurrent = !hasDroppedReply
   const failedAttempts = parsed ? s.presence.failedAttempts : s.presence.failedAttempts + 1

@@ -14,9 +14,9 @@ import type { Background } from '../../node-host/background'
 import { NO_PR_SHARED } from '../../core/domain/pr-fetch'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import type { PrShared } from '../../core/domain/pr-fetch'
-import { press, wakeAfterSettle as wakeSessionAfterSettle } from '../../core/runtime/host-press'
+import { NO_CONVERSATION_SCROLL, press, wakeAfterSettle as wakeSessionAfterSettle } from '../../core/runtime/host-press'
 import type { PressOutcome } from '../../core/runtime/host-press'
-import { NO_CONVERSATION_SCROLL } from '../../core/runtime/session-host'
+import { sessionPreviews } from '../../core/runtime/preview-pages'
 import type { SessionHost } from '../../core/runtime/session-host'
 import { NO_HOLDS } from '../../core/view/timing'
 import { startedFile, startHerdrFile } from '../../core/remote/herdr-app'
@@ -117,6 +117,7 @@ export function makeSessionHost(
       ...sessionStore(dir, id, now, deps.onWrite),
       viewers: fileViewerStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
       commands: lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
+      keepPreviews: deps.previewPages && sessionPreviews(deps.previewPages, id)?.write,
       prepare: async s => {
         preparedCli = s.cliPath ?? (await deps.fallbackCli())
       },
