@@ -238,6 +238,21 @@ describe('the pictures folder', () => {
     expect(w.copies()).not.toContain(picture)
   })
 
+  test('keeps the picture each of several sent answers to an open point was given to', async () => {
+    const w = world()
+    const { ledger, picture } = await recorded(w)
+    const [item] = ledger.items
+    const [point, ...others] = item?.points ?? []
+    if (!item || !point) throw new Error('no point')
+    const on = (preview: string) => ({ comment: 'Bluer', on: { text: point.text, preview } })
+    const first = { ...on(picture), at: 1 }
+    const answer = { ...on('/b.png'), at: 3, before: { ...on('/c.png'), at: 2, before: first } }
+    const shown = { ...point, preview: '/d.png', answer }
+    await w.sync('a', { ...ledger, items: [{ ...item, points: [shown, ...others] }] })
+    await fill(w, 'full', range(1, 63), true)
+    expect(w.copies()).toContain(picture)
+  })
+
   test('keeps a picture for an hour after its question closes, while a fork or a refused message can still show it', async () => {
     const w = world()
     const { ledger, closed, picture } = await recorded(w)

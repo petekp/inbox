@@ -217,9 +217,13 @@ export function pictureFailure(error: unknown): string {
   return `inbox: the pictures of a question's points: ${error instanceof Error ? error.message : error}`
 }
 
+/** The pictures that `answer` and each answer it took the place of were given to. */
+const answeredOn = (answer: Point['answer']): (string | undefined)[] =>
+  answer ? [answer.on.preview, ...answeredOn(answer.before)] : []
+
 /** The copies in `folder` that points show or that their sent answers were given to. */
 function copiesIn(folder: string, points: readonly Point[] = []): string[] {
-  const shown = points.flatMap(p => [p.preview, p.answer?.on.preview, p.answer?.before?.on.preview])
+  const shown = points.flatMap(p => [p.preview, ...answeredOn(p.answer)])
 
   return shown.flatMap(path => (path?.startsWith(`${folder}/`) ? [path.slice(folder.length + 1)] : []))
 }

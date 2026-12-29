@@ -178,9 +178,13 @@ function draftWithoutSent(draft: Draft, points: readonly Point[], latest: Latest
   })
 }
 
+/** The `latest` answer sent to the point called `name`. */
+const latestTo = (latest: LatestAnswers, name: string): LatestAnswers[string] | undefined =>
+  Object.entries(latest).find(([n]) => sameText(n, name))?.[1]
+
 /** Whether `answer` is the `latest` one sent to the point called `name`, and `went` so. */
 function wentAs(latest: LatestAnswers, went: LatestAnswers[string]['went'], name: string, answer: DraftPointAnswer) {
-  const sent = Object.entries(latest).find(([n]) => sameText(n, name))?.[1]
+  const sent = latestTo(latest, name)
 
   return sent !== undefined && sent.went === went && isSameAnswer(sent.answer, answer)
 }
@@ -188,7 +192,7 @@ function wentAs(latest: LatestAnswers, went: LatestAnswers[string]['went'], name
 /** `draft` with only the notes of answers taken back that are still the `latest` sent, or undefined when nothing is left. */
 function withCurrentNotes(draft: Draft, latest: LatestAnswers): Draft | undefined {
   const { tookBack = {}, ...rest } = draft
-  const kept = Object.entries(tookBack).filter(([name, at]) => latest[name]?.at === at)
+  const kept = Object.entries(tookBack).filter(([name, at]) => latestTo(latest, name)?.at === at)
 
   return orNoDraft(kept.length > 0 ? { ...rest, tookBack: Object.fromEntries(kept) } : rest)
 }
