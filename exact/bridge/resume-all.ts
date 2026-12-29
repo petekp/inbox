@@ -13,7 +13,7 @@ import {
 import type { ScopedAskRow } from '../../core/view/scoped-view'
 import type { Result } from '../app.contract'
 import { atomicWrite, publicReceipt, type Receipt, type SavedReceipt } from './receipt-store'
-import { toneColor } from './row-view'
+import { NO_VIEWER_FILE, toneColor } from './row-view'
 import type { ScopedActionTarget } from './scoped-actions'
 
 type Group = Result<'loadInbox'>['askGroups'][number]
@@ -138,6 +138,7 @@ export function resumeAllGroupFields(
             disabled: button.isOut,
             input: false,
             opensFile: false,
+            ...NO_VIEWER_FILE,
             reason: '',
             command: 'press',
             icon: '',

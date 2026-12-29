@@ -75,6 +75,10 @@ export function viewerType(kind: PreviewKind, name: string): string | null {
   return kind === 'picture' && extensionOf(name) !== 'svg' ? besideType(name) : null
 }
 
+/** Whether the iPhone's own viewer opens a file of this name. */
+export const opensInViewer = (name: string): boolean =>
+  viewerType(extensionOf(name) === 'pdf' ? 'pdf' : isPicture(name) ? 'picture' : 'other', name) !== null
+
 export function kindOf(name: string, bytes: Buffer): PreviewKind {
   if (/^html?$/.test(extensionOf(name))) return 'page'
   if (isPicture(name)) return 'picture'

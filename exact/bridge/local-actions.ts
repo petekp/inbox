@@ -100,18 +100,13 @@ export async function filePressOf(value: unknown): Promise<{ source: PreviewSour
   return { source: sourceOf(files, file.target), name: file.name }
 }
 
-async function fileEffect(
-  source: PreviewSource,
-  name: string,
-  opener: Opener,
-  hasPictureViewer: boolean,
-): Promise<Work['effects'][number]> {
+async function fileEffect(source: PreviewSource, name: string, opener: Opener): Promise<Work['effects'][number]> {
   const preview = await openPreview(source, opener)
   const { token, name: fileName, title, kind, hasUnreadNames } = preview
   const from = hasUnreadNames ? `${preview.from}. It names too many files to show them all.` : preview.from
   const shown = { name, title, from, isCommand: false }
   if (kind === 'other') return { ...shown, kind: 'open', value: keepDownload(preview) }
-  const isForViewer = kind === 'pdf' || (hasPictureViewer && viewerType(kind, fileName) !== null)
+  const isForViewer = viewerType(kind, fileName) !== null
   return isForViewer
     ? { ...shown, kind, title: fileName, value: `/preview/${token}/file` }
     : { ...shown, kind: 'preview', value: `/api/previews/${token}/frame` }
@@ -122,10 +117,9 @@ const tabAddress = ({ session, key, row, version }: PressIdentity) =>
   `/preview/open?${new URLSearchParams({ session, key, row, version })}`
 
 /**
- * The iPhone app gets each file at once. A browser gets the address of a tab that opens it. An app from before the
- * picture viewer does not say `hasPictureViewer`, and gets a picture in its pane.
+ * The iPhone app gets each file at once. A browser gets the address of a tab that opens it.
  */
-export async function prepareLocal(value: unknown, opener: Opener, hasPictureViewer = false): Promise<Work> {
+export async function prepareLocal(value: unknown, opener: Opener): Promise<Work> {
   const request = requestOf(value)
   const action = await requestedAction(request)
   const effects: Work['effects'] = []
@@ -138,7 +132,7 @@ export async function prepareLocal(value: unknown, opener: Opener, hasPictureVie
         const source = sourceOf(action.files, effect.target)
         effects.push(
           opener.isInApp
-            ? await fileEffect(source, effect.name, opener, hasPictureViewer)
+            ? await fileEffect(source, effect.name, opener)
             : { ...NO_HEADER, kind: 'tab', value: tabAddress(request), name: effect.name, isCommand: false },
         )
         continue

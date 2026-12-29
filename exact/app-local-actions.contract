@@ -43,7 +43,7 @@ members App
       localOpening = ""
       // Safari allows a copy and a new tab only during the tap, so both start here, before the helper answers. Chrome and
       // Firefox refuse a copy once a new tab has the focus, and allow a tab for a few seconds, so theirs opens afterward.
-      send localWork = prepareLocal(sequence, session, item.key, row, version)
+      send localWork = prepareLocal(sequence, session, item.key, row, version, (page.navigationType == "" ? item.viewerFile : ""), item.viewerName, `action-${item.key}`)
       if item.opensFile and page.navigationType != "" and tabRule.opensOnlyInTap
         let opening = `${time.epochAtZero + performanceNow()}`
         localOpening = opening
@@ -83,6 +83,7 @@ members App
               finishLocalPart("")
             else if effect.kind == "pdf" or effect.kind == "picture"
               openViewer(effect, `action-${localKey}`)
+            else if effect.kind == "shown"
               finishLocalPart("")
             else if effect.kind == "tab"
               let opening = localOpening == "" ? `${time.epochAtZero + performanceNow()}` : localOpening

@@ -59,6 +59,7 @@ test('a page cannot use what it knows to call the rest of the helper', async () 
     '/api/sessions',
     '/api/view',
     '/api/local',
+    '/api/file',
     '/api/opened',
     '/',
     `/api/previews/${token}`,

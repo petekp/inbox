@@ -1,13 +1,10 @@
+import { classifyHttpFailure, classifyTransportFailure } from './client-connection'
 import { record, strings } from './client-view'
-import type { NativeModule, Result, Storage } from './app.contract.d.ts'
+import type { NativeModule, Result } from './app.contract.d.ts'
 
 type Work = Result<'prepareLocal'>
 type Effect = Work['effects'][number]
 
-const DOWNLOAD_NAME = 'preview.download'
-const DOWNLOAD_PATH = `app:/tmp/${DOWNLOAD_NAME}`
-/** The kinds of file iOS's own viewer shows. The app saves one on the device first. */
-const VIEWER_KINDS = ['pdf', 'picture']
 const ADDRESSES: Record<string, RegExp> = {
   open: /^\/api\/artifacts\/[a-f0-9]{64}$/,
   preview: /^\/api\/previews\/[a-f0-9]{64}\/frame$/,
@@ -54,27 +51,50 @@ export function localEffects(
   }))
 }
 
-export const deleteDownload = (storage: Storage) => storage.fs.rm(DOWNLOAD_PATH).catch(() => undefined)
-
-export const isViewerFile = ({ kind }: Effect) => VIEWER_KINDS.includes(kind)
-
-/** Saves the file iOS's viewer shows on this device. Its address needs the device's key, which the viewer cannot send. */
-export async function downloadFile(effect: Effect, headers: Record<string, string>): Promise<void> {
-  const response = await fetch(effect.value, {
-    exactBodyTo: DOWNLOAD_PATH,
-    exactTimeout: 45000,
-    redirect: 'error',
-    headers,
-  })
-  if (!response.ok) throw new Error('The file did not load. Try again.')
+/** What to say when the helper sends no answer, by the `URLError` code iOS gives or the status of the proxy before it. */
+function noAnswerWords(origin: string): Record<string, string> {
+  const words = (iosError: string) => classifyTransportFailure(new Error(iosError), { origin, onLine: true }).message
+  const cannotFind = words('cannot find host')
+  const notSecure = words('secure connection')
+  const helperDown = classifyHttpFailure({ status: 502, body: null, isHelperHeader: false, origin }).message
+  return {
+    '-1001': words('timed out'),
+    '-1003': cannotFind,
+    '-1004': words('could not connect to the server'),
+    '-1005': words('network connection was lost'),
+    '-1006': cannotFind,
+    '-1009': words('internet connection appears to be offline'),
+    '-1200': notSecure,
+    '-1201': notSecure,
+    '-1202': notSecure,
+    '-1203': notSecure,
+    '-1204': notSecure,
+    '502': helperDown,
+    '503': helperDown,
+    '504': helperDown,
+  }
 }
 
-/** Shows the saved file over the app, growing out of the button with `buttonId`, and resolves when it closes. */
-export async function showDownload(
-  native: NativeModule | null | undefined,
-  name: string,
-  buttonId: string,
-): Promise<void> {
+type ViewerFile = {
+  /** The file's name, whose ending says which kind it is. */
+  name: string
+  /** The button the viewer grows out of. */
+  buttonId: string
+  url: string
+  method: 'GET' | 'POST'
+  body?: string
+  headers: Record<string, string>
+}
+
+/**
+ * Opens iOS's own viewer now and loads the file into it. Resolves once the file shows, or with false when the person
+ * closed the viewer first. Rejects with the words the viewer shows in place of the file.
+ */
+export async function showFile(native: NativeModule | null | undefined, file: ViewerFile): Promise<boolean> {
   if (!native?.available) throw new Error('This file opens in the Inbox iPhone app.')
-  await native.later({ download: DOWNLOAD_NAME, name, button: buttonId })
+  const { name, buttonId, ...request } = file
+  native.call({ name, button: buttonId, ...request, failures: noAnswerWords(new URL(file.url).origin) })
+  const { state, error } = await native.later({})
+  if (state === 'failed') throw new Error(String(error))
+  return state === 'shown'
 }

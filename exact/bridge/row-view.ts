@@ -3,6 +3,7 @@ import type { PlannedKey, PlannedOption } from '../../core/view/action-plan'
 import type { PrPress } from '../../core/view/pr-press'
 import { latestUndo, rowKeyPlan, rowPlanWarning, steppedIndex } from '../../core/view/action-plan'
 import { createHash } from 'node:crypto'
+import { basename } from 'node:path'
 import { rowAgeAt, rowFeedbackText, feedbackTone } from '../../core/view/feedback'
 import { toneColors } from '../../core/view/tones'
 import type { ToneName } from '../../core/view/tones'
@@ -30,6 +31,7 @@ import { pendingResult } from '../../core/view/pressed'
 import { feedbackText } from '../../core/view/feedback'
 import type { RowPress } from '../../core/domain/presses'
 import type { SessionBinding } from './binding'
+import { opensInViewer } from './preview-files'
 import type { Result } from '../app.contract'
 
 export type ViewIdentity = SessionBinding | string
@@ -161,6 +163,7 @@ function projectActions(
         disabled: false,
         input: false,
         opensFile: false,
+        ...NO_VIEWER_FILE,
         reason: '',
         command: 'options',
         icon: '',
@@ -193,6 +196,7 @@ function projectActions(
       disabled,
       input: a.press.action === 'type',
       opensFile: canRunLocally && opensOneFile(localEffects),
+      ...(canRunLocally ? viewerFileOf(localEffects) : NO_VIEWER_FILE),
       reason:
         isLocal && !canRunLocally
           ? 'Open this on the agent’s computer.'
@@ -255,6 +259,15 @@ const opensOneFile = (effects: readonly Effect[]) =>
   effects.filter(effect => effect.kind === 'open' && isFilePath(effect.target)).length === 1 &&
   effects.filter(effect => effect.kind !== 'copy').length === 1
 
+export const NO_VIEWER_FILE = { viewerFile: '', viewerName: '' }
+
+/** The picture or PDF a press opens in the iPhone's own viewer, when it does nothing else. */
+function viewerFileOf([effect, ...others]: readonly Effect[]): typeof NO_VIEWER_FILE {
+  if (effect?.kind !== 'open' || others.length > 0 || !isFilePath(effect.target)) return NO_VIEWER_FILE
+  const viewerFile = basename(effect.target)
+  return opensInViewer(viewerFile) ? { viewerFile, viewerName: effect.name } : NO_VIEWER_FILE
+}
+
 /** The line, and column or last line, that may follow a finding's path, as in "app.ts:42". */
 const LINE_NUMBERS = /(?::\d+(?:[:-]\d+)?)$/
 
@@ -280,6 +293,7 @@ function findingFileButton(binding: ViewIdentity, version: string, row: RowView,
     disabled: false,
     input: false,
     opensFile: isFile,
+    ...viewerFileOf(localEffects),
     reason: '',
     command: 'local',
     icon: '',

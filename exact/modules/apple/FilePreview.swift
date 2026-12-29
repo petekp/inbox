@@ -2,32 +2,41 @@ import QuickLook
 import UIKit
 import UniformTypeIdentifiers
 
-/// Shows one picture or PDF in iOS's own viewer, over the whole screen. It grows out of the button that opened it and
-/// shrinks back into it. The person draws on a copy of the file, which is deleted once the viewer has closed.
+/// Shows one picture or PDF in iOS's own viewer, over the whole screen. It grows out of the button at the tap, before the
+/// file has loaded, and shrinks back into it. The person draws on a copy of the file, which is deleted once the viewer has
+/// closed.
 final class FilePreview: NSObject {
     private static let allFolder = "preview"
     /// How long iOS may take to write a drawing after its viewer has closed.
     private static let drawingWait: TimeInterval = 30
 
+    enum Outcome {
+        case shown
+        case closed
+        case failed(String)
+    }
+
+    private let name: String
     private let folder: URL
     /// The copy the viewer shows, or the drawing iOS saved beside it when it could not draw on that copy.
     private var file: URL
+    private var load: FileLoad?
     private let buttonId: String
     private weak var window: UIWindow?
     private let viewer = QLPreviewController()
-    private lazy var screen = UINavigationController(rootViewController: viewer)
+    private lazy var screen: FileScreen = FileScreen(title: file.deletingPathExtension().lastPathComponent, close: closeItem)
     private var isMarkupOn = false
     private var hasDrawing = false
     private var isAsking = false
     private(set) var isClosed = false
     private var isDeleted = false
-    /// Called once, when the viewer has closed.
-    var closed: () -> Void = {}
+    /// Called once, when the file shows, when it did not load, or when the person closed the viewer before either.
+    private var settled: ((Outcome) -> Void)?
     /// Called once, when the file is deleted.
     var deleted: () -> Void = {}
 
-    /// Moves `download` to a folder of its own under `temporary`. Throws when iOS's viewer may not show a file of this name.
-    init(download: URL, name: String, buttonId: String, window: UIWindow, temporary: URL) throws {
+    /// Keeps the file in a folder of its own under `temporary`. Throws when iOS's viewer may not show a file of this name.
+    init(name: String, buttonId: String, window: UIWindow, temporary: URL) throws {
         let safeName = name.replacingOccurrences(of: "/", with: "-")
         let type = UTType(filenameExtension: (safeName as NSString).pathExtension)
         let isPdf = type?.conforms(to: .pdf) ?? false
@@ -37,7 +46,7 @@ final class FilePreview: NSObject {
         try FileManager.default.createDirectory(at: own, withIntermediateDirectories: true)
         folder = own
         file = own.appendingPathComponent(safeName)
-        try FileManager.default.moveItem(at: download, to: file)
+        self.name = name
         self.buttonId = buttonId
         self.window = window
         super.init()
@@ -45,7 +54,6 @@ final class FilePreview: NSObject {
         viewer.delegate = self
         let canDraw = type?.conforms(to: .gif) == false
         viewer.navigationItem.leftBarButtonItems = canDraw ? [closeItem, markupItem] : [closeItem]
-        screen.view.backgroundColor = .systemBackground
         if isPdf { keepPagesBelowBar() }
         screen.modalPresentationStyle = .fullScreen
         if #available(iOS 18.0, *) { growFromButton() }
@@ -74,18 +82,61 @@ final class FilePreview: NSObject {
         throw ExactNativeRefusal("Inbox can’t show this file now. Try again.")
     }
 
+    /// Loads the file into the open viewer, and says how that ended.
+    func show(_ request: FileRequest, settled: @escaping (Outcome) -> Void) {
+        self.settled = settled
+        load = FileLoad(request) { [weak self] in self?.loadEnded($0) }
+    }
+
+    private func loadEnded(_ outcome: FileLoad.Outcome) {
+        load = nil
+        switch outcome {
+        case .failed(let words): fail(words)
+        case .loaded(let data):
+            guard (try? data.write(to: file)) != nil else {
+                return fail("This iPhone could not save the file.")
+            }
+            screen.uncover(viewer)
+            settle(.shown)
+        }
+    }
+
+    private func fail(_ words: String) {
+        screen.say("Couldn’t open \(name)", words)
+        settle(.failed(words))
+    }
+
+    private func settle(_ outcome: Outcome) {
+        settled?(outcome)
+        settled = nil
+    }
+
+    private func stopLoading() {
+        load?.cancel()
+        load = nil
+        settle(.closed)
+    }
+
     /// Whether the viewer or its question about a drawing is on screen.
     var isShowing: Bool { screen.presentingViewController != nil || isAsking }
+
+    /// Calls `done` once the viewer has shrunk back into its button. Returns false when it is not closing.
+    func afterClosing(_ done: @escaping () -> Void) -> Bool {
+        guard screen.isBeingDismissed, let closing = screen.transitionCoordinator else { return false }
+        return closing.animate(alongsideTransition: nil) { _ in DispatchQueue.main.async(execute: done) }
+    }
 
     /// Closes the viewer at once and asks nothing, since the app's session is ending.
     func end() {
         screen.presentingViewController?.dismiss(animated: false)
         isClosed = true
+        stopLoading()
         window = nil
         deleteFile()
     }
 
-    private lazy var closeItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in
+    private lazy var closeItem: UIBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in
+        self?.stopLoading()
         self?.screen.dismiss(animated: true) { self?.finish() }
     })
 
@@ -138,7 +189,7 @@ final class FilePreview: NSObject {
     func finish() {
         guard !isClosed, screen.presentingViewController == nil else { return }
         isClosed = true
-        closed()
+        stopLoading()
         if hasDrawing { return askAboutDrawing() }
         guard isMarkupOn else { return deleteFile() }
         DispatchQueue.main.asyncAfter(deadline: .now() + FilePreview.drawingWait) { [self] in

@@ -12,7 +12,7 @@ import { resolve, sep } from 'node:path'
 import { submitPress, readReceipt } from './commands'
 import { sessionDirectory, selectedView } from './catalog'
 import { checkCaller, entranceOf, ICON_PATH, isFromBrowser, isPreviewFile } from './caller'
-import { openedTab, previewFileRoute, previewTabRoute } from './preview-routes'
+import { openedTab, previewFileRoute, previewTabRoute, viewerFile } from './preview-routes'
 import { localOrigins, origin, port } from './connection-settings'
 import { appRoot, webDistRoot } from '../tools/paths'
 
@@ -39,16 +39,13 @@ const server = Bun.serve({
       return json({ origin: caller.origin })
     if (request.method === 'GET' && url.pathname.startsWith('/api/artifacts/'))
       return artifactResponse(url.pathname.slice('/api/artifacts/'.length))
-    if (request.method === 'POST' && (url.pathname === '/api/local' || url.pathname === '/api/opened')) {
+    if (request.method === 'POST' && ['/api/local', '/api/opened', '/api/file'].includes(url.pathname)) {
       if (request.headers.get('content-type')?.split(';')[0] !== 'application/json')
         return json({ error: 'Use a JSON request.' }, 415)
       try {
         const value: unknown = await request.json()
-        return json(
-          await (url.pathname === '/api/opened'
-            ? openedTab(value)
-            : prepareLocal(value, opener, url.searchParams.has('picture-viewer'))),
-        )
+        if (url.pathname === '/api/file') return await viewerFile(value, request.signal)
+        return json(await (url.pathname === '/api/opened' ? openedTab(value) : prepareLocal(value, opener)))
       } catch (error) {
         return json({ error: error instanceof Error ? error.message : 'This action could not be prepared.' }, 400)
       }

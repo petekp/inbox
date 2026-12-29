@@ -11,32 +11,60 @@ final class InboxModule: ExactModule {
     private var helper = ""
     private var rules: WKContentRuleList?
     private var filePreviews: [FilePreview] = []
+    /// How the last file ended, until `later` asks, or who asked before it ended.
+    private var outcome: [String: Any]?
+    private var asker: ExactReply?
 
     required init(context: ExactModuleContext) {
         super.init(context: context)
         FilePreview.deleteLeftovers(in: context.temporary)
     }
 
-    /// Shows the file `app.ts` downloaded, and answers once the person has closed it.
+    /// Opens the viewer for a row's file and starts to load it. `later` says how that ended. Exact holds a `later` back
+    /// while another request runs, and never a `call`, so the viewer opens at the tap.
+    override func call(_ request: [String: Any]) throws -> [String: Any] {
+        guard let name = request["name"] as? String, let button = request["button"] as? String,
+              let file = FileRequest(request, origin: helper) else { throw ExactNativeRefusal("The file could not be read.") }
+        outcome = nil
+        asker?.send(["state": "closed"])
+        asker = nil
+        DispatchQueue.main.async { [weak self] in self?.open(file, name: name, button: button) }
+        return [:]
+    }
+
+    /// Answers once the file shows or did not load, or the person closed the viewer first.
     override func later(_ request: [String: Any], reply: ExactReply) {
-        guard let download = request["download"] as? String, let name = request["name"] as? String,
-              let button = request["button"] as? String else { return reply.fail("The file could not be read.") }
+        if let outcome { reply.send(outcome) } else { asker = reply }
+    }
+
+    private func settle(_ outcome: FilePreview.Outcome) {
+        let answer: [String: Any] = switch outcome {
+        case .shown: ["state": "shown"]
+        case .closed: ["state": "closed"]
+        case .failed(let words): ["state": "failed", "error": words]
+        }
+        self.outcome = answer
+        asker?.send(answer)
+        asker = nil
+    }
+
+    private func open(_ file: FileRequest, name: String, button: String) {
         let window = (context.sessionView as? UIView)?.window
         filePreviews.forEach { $0.finish() }
+        let isWaiting = filePreviews.contains { $0.afterClosing { [weak self] in self?.open(file, name: name, button: button) } }
+        if isWaiting { return }
         let isShowingOne = filePreviews.contains(where: \.isShowing)
         guard !isShowingOne, let window, let top = FilePreview.top(of: window), top.presentedViewController == nil else {
-            return reply.fail("Inbox can’t show this file now. Try again.")
+            return settle(.failed("Inbox can’t show this file now. Try again."))
         }
         do {
-            let preview = try FilePreview(
-                download: context.temporary.appendingPathComponent(download), name: name, buttonId: button,
-                window: window, temporary: context.temporary)
-            preview.closed = { reply.send(["ok": true]) }
+            let preview = try FilePreview(name: name, buttonId: button, window: window, temporary: context.temporary)
             preview.deleted = { [weak self, weak preview] in self?.filePreviews.removeAll { $0 === preview } }
             filePreviews.append(preview)
             try preview.present(from: top)
+            preview.show(file) { [weak self] in self?.settle($0) }
         } catch {
-            reply.fail((error as? ExactNativeRefusal)?.description ?? "The file could not be opened.")
+            settle(.failed((error as? ExactNativeRefusal)?.description ?? "The file could not be opened."))
         }
     }
 
