@@ -4,7 +4,7 @@ import { test } from './test-with-timeout'
 import type { SessionSummary, SummaryAsk, SummaryFinding } from '../core/domain/session-tree'
 import { elsewhereOf, hasHadRows } from '../core/view/next-session'
 import { askedBy, type PutAway } from '../core/view/next-put-away'
-import { buildScopedView } from '../core/view/scoped-view'
+import { buildScopedView, type LiveTerminal } from '../core/view/scoped-view'
 import { emptySession } from '../core/view/session-files'
 
 const ask = (kind: SummaryAsk['kind'], at: number): SummaryAsk => ({
@@ -66,13 +66,14 @@ const session = (name: string, overrides: Partial<SessionSummary> = {}): Session
 function elsewhere(
   tab: 'needsYou' | 'findings',
   others: SessionSummary[],
-  more: { keptId?: string; isInUse?: boolean; unread?: string[]; putAway?: PutAway[] } = {},
+  more: { keptId?: string; isInUse?: boolean; unread?: string[]; putAway?: PutAway[]; terminals?: LiveTerminal[] } = {},
 ) {
   const page = session('page')
   const view = buildScopedView({
     summaries: [page, ...others],
     scope: { kind: 'all' },
     unreadSessionKeys: more.unread ?? [],
+    terminals: more.terminals ?? [],
   })
 
   const { keptId, isInUse = false } = more
@@ -162,6 +163,21 @@ describe('elsewhereOf', () => {
 
     expect(elsewhere('needsYou', at(20), { putAway }).next).toBe(null)
     expect(elsewhere('needsYou', [session('only', { asks: [samePrompt] })], { putAway }).next?.id).toBe(next.id)
+  })
+
+  test('an agent put away stays away while it waits, whatever its session says of it, and comes back when it stops again', () => {
+    const waits = (summary: string, stateSince: number, putAway: PutAway[] = []) => {
+      const helper = { name: 'Docs', status: 'working' as const, summary, ref: 'docs' }
+      const where = { address: 't4', host: 'local', ref: 'docs', sessionKey: null }
+      const terminals = [{ ...where, isBlocked: true, stateSince }]
+      return elsewhere('needsYou', [session('starter', { delegates: [helper] })], { putAway, terminals }).next
+    }
+    const next = waits('Writes the guide', 20)
+    if (next === null) throw new Error('no row leads')
+    const putAway = [{ id: next.id, sessionKey: next.sessionKey, asked: askedBy(next), at: 30 }]
+
+    expect(waits('Writes the last page', 20, putAway)).toBe(null)
+    expect(waits('Writes the guide', 40, putAway)?.id).toBe(next.id)
   })
 })
 

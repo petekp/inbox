@@ -405,6 +405,28 @@ test('Not now puts the next row away with an Undo and sends nothing, and the nex
   expect(pressesSent()).toEqual([])
 })
 
+test('Not now on a row with its reply field open keeps the words and leaves the keys with the list', async () => {
+  const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
+  const row = scopedRow(WORKER, 'd11')
+  buttonOf(panel, row, 'Flick')
+  panel.press('t')
+  panel.paint()
+  const { input } = panel.panel
+  if (!input) throw new Error('no reply is open')
+  typeIn(input.state, 'Ship it')
+  settled(panel)
+
+  const notNow = allOf(panel.paint()).find(n => n.label === 'Not now')
+  if (!notNow) throw new Error('Not now is not drawn')
+  panel.click(notNow)
+  settled(panel)
+  expect(rowOn(panel, row).settled?.label).toBe('Put away')
+  expect(panel.panel.isFieldLost).toBe(false)
+  panel.press('u')
+  settled(panel)
+  expect(rowOn(panel, row)).toMatchObject({ settled: null, isSelected: true })
+})
+
 test('a row put away stays away after Herdr restarts, and still waits on All', async () => {
   const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
   panel.press('n')

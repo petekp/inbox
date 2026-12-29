@@ -17,24 +17,27 @@ export function terminalRecordsOf(listed: readonly ListedTerminal[], inSpaces: r
     for (const tab of space.tabs) tabById.set(tab.id, tab)
   }
 
-  return listed.map(({ address, parent, title, name, cwd, labels, program, foreground, state, status, report }) => {
-    const tabId = labels?.['herdr.tab']
-    const tab = tabId ? tabById.get(tabId) : undefined
-    return {
-      address,
-      parent: typeof parent === 'string' ? parent : null,
-      tabName: tab ? (tab.named ? (tab.name ?? null) : null) : undefined,
-      title: typeof title === 'string' ? title : null,
-      name: typeof name === 'string' ? name : null,
-      cwd: typeof cwd === 'string' ? cwd : null,
-      labels,
-      program,
-      foreground,
-      state,
-      status,
-      report,
-    }
-  })
+  return listed.map(
+    ({ address, parent, title, name, cwd, labels, program, foreground, state, status, status_ms, report }) => {
+      const tabId = labels?.['herdr.tab']
+      const tab = tabId ? tabById.get(tabId) : undefined
+      return {
+        address,
+        parent: typeof parent === 'string' ? parent : null,
+        tabName: tab ? (tab.named ? (tab.name ?? null) : null) : undefined,
+        title: typeof title === 'string' ? title : null,
+        name: typeof name === 'string' ? name : null,
+        cwd: typeof cwd === 'string' ? cwd : null,
+        labels,
+        program,
+        foreground,
+        state,
+        status,
+        statusSince: typeof status_ms === 'number' ? status_ms : null,
+        report,
+      }
+    },
+  )
 }
 
 /** One that ended, or is back at its shell, waits for nothing, whatever its agent last reported. */
@@ -48,5 +51,6 @@ export function liveTerminalOf(t: HerdrTerminalRecord): LiveTerminal {
     ref: delegateRef(t.name || t.address.slice(t.address.indexOf('/') + 1)),
     sessionKey: sessionId === undefined ? null : sessionKeyOf('herdr', hostOf(machine), sessionId),
     isBlocked: !hasEnded && isBlockedState(t.status),
+    stateSince: t.statusSince ?? null,
   }
 }

@@ -319,6 +319,7 @@ export class ScopedList {
   private pressPutAway(press: PutAwayPress, cx: ScopeContext): void {
     const { id } = press.row
     this.host.putAway.press(press, Date.now())
+    if (press.is === 'not-now' && this.typing === id) this.clearTyping()
     if (press.is === 'undo') this.reopen(id)
     else if (this.selectedKey === id) this.yieldCursor()
     this.moved(true)

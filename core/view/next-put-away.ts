@@ -10,7 +10,9 @@ export const PUT_AWAY_COPY = { notNow: 'Not now', settled: 'Put away', undo: 'Un
 export type PutAway = { id: string; sessionKey: SessionKey; asked: string; at: number }
 
 function wordsOf(next: NextRow): readonly unknown[] {
-  if (next.is === 'agent') return [next.agent.title, next.agent.summary]
+  // An agent's words come from the session that started it and can change during one wait, so the wait's start tells.
+  if (next.is === 'agent')
+    return next.agent.since === null ? [next.agent.title, next.agent.summary] : [next.agent.since]
   if (next.is === 'finding') {
     const { kind, title, detail, path } = next.row.finding
     return [kind, title, detail, path]
