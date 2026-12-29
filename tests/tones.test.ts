@@ -8,15 +8,20 @@ import {
   FAINT_TEXT,
   FAINT_TEXT_CONTRAST,
   faintOver,
+  FILLED_STATE_SHARE,
+  fillWithin,
   LIGHT_DALTONIZED_TONES,
   LIGHT_TONES,
   MUTED_TEXT,
   SELECTED_FILL_CONTRAST,
   SELECTED_FILL_SHARE,
+  STATE_FILL_CONTRAST,
+  STATE_FILL_SHARE,
   THEME_BACKGROUND,
   THEME_TEXT,
 } from '../core/view/tones'
 import { paletteFor } from '../hooks/pane/palettes'
+import { UNDO_FILL } from '../hooks/pane/pane-undo'
 
 const luminance = (hex: string) => {
   const [r = 0, g = 0, b = 0] = [0, 1, 2].map(i => {
@@ -119,6 +124,88 @@ test('a selected row’s fill stands off the page by about as much in every look
     .map(([look, fill, page]) => ({ look, ratio: contrast(fill, page) }))
     .filter(({ ratio }) => ratio < SELECTED_FILL_CONTRAST.min || ratio > SELECTED_FILL_CONTRAST.max)
   expect(outside).toEqual([])
+})
+
+const LEAST_SEEN_STEP = 1.03
+
+test('a hovered or held control stands off what it is drawn on by no more than a selected row may, and a press moves it one small step, in every look', () => {
+  const mixedLooks = [
+    {
+      look: 'Codex',
+      page: { light: CODEX_APP.light.page, dark: CODEX_APP.dark.page },
+      text: { light: CODEX_APP.light.text, dark: CODEX_APP.dark.text },
+    },
+    { look: 'Antigravity', page: { light: '#ffffff', dark: '#070708' }, text: { light: '#0a0a0c', dark: '#ffffff' } },
+    { look: 'web and iOS', page: THEME_BACKGROUND, text: WEB_TEXT },
+  ]
+  const controls = (['light', 'dark'] as const).flatMap(mode => {
+    const app = CLAUDE_APP_PAGE[mode]
+    const { raised, pressed, pressedOnSelection, selection } = paletteFor(mode, 'desktop')
+    const openTitle = overPage(selection, app)
+    return [
+      { name: `Claude app ${mode} row`, rest: app, hover: overPage(raised, app), held: overPage(pressed, app) },
+      {
+        name: `Claude app ${mode} Undo`,
+        rest: app,
+        hover: overPage(UNDO_FILL.hover, app),
+        held: overPage(UNDO_FILL.pressed, app),
+      },
+      {
+        name: `Claude app ${mode} open title`,
+        rest: app,
+        hover: openTitle,
+        held: overPage(pressedOnSelection, openTitle),
+      },
+      ...mixedLooks.flatMap(({ look, page: pages, text: texts }) => {
+        const [page, text] = [pages[mode], texts[mode]]
+        const open = fadedOver(text, page, SELECTED_FILL_SHARE[mode])
+        const fills = (rest: string) => ({
+          rest,
+          hover: fadedOver(text, rest, STATE_FILL_SHARE.hover[mode]),
+          held: fadedOver(text, rest, STATE_FILL_SHARE.held[mode]),
+        })
+        return [
+          { name: `${look} ${mode} row or button`, ...fills(page) },
+          { name: `${look} ${mode} button in an open row`, ...fills(open) },
+          {
+            name: `${look} ${mode} open row`,
+            rest: page,
+            hover: open,
+            held: fadedOver(text, open, STATE_FILL_SHARE.heldOver[mode]),
+          },
+          {
+            name: `${look} ${mode} filled button`,
+            rest: text,
+            hover: fadedOver(page, text, FILLED_STATE_SHARE.hover),
+            held: fadedOver(page, text, FILLED_STATE_SHARE.held),
+          },
+        ]
+      }),
+    ]
+  })
+  const { hoverMax, heldMax } = STATE_FILL_CONTRAST
+  const outside = controls
+    .map(({ name, rest, hover, held }) => ({
+      name,
+      hover: contrast(hover, rest),
+      held: contrast(held, rest),
+      step: contrast(held, hover),
+    }))
+    .filter(
+      c =>
+        c.hover > (c.name.endsWith('open row') ? heldMax : hoverMax) ||
+        c.held > heldMax + 0.01 ||
+        c.step < LEAST_SEEN_STEP,
+    )
+  expect(outside).toEqual([])
+})
+
+test('a fill brought within a contrast is the strongest that fits, and none where its color is the page’s', () => {
+  const fill = fillWithin('#ffffff', '#21252b', 1.3)
+  const at = (alpha: number) => contrast(fadedOver('#ffffff', '#21252b', alpha / 255), '#21252b')
+  const alpha = Number.parseInt(fill.slice(7), 16)
+  expect(at(alpha) <= 1.3 && at(alpha + 1) > 1.3).toBe(true)
+  expect(fillWithin('#ffffff', '#ffffff', 1.3)).toBe('#ffffffff')
 })
 
 test('text on the terminal’s selected row reads at 4.5:1, and marks and faint text at 3:1', () => {

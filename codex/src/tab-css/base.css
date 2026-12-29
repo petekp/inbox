@@ -19,21 +19,16 @@
   /* A step brighter than muted: muted moved toward the text by --supporting-share, SUPPORTING_TEXT_SHARE in
      core/view/tones.ts. */
   --supporting: color-mix(in srgb, var(--text) var(--supporting-share), var(--muted));
-  --hover: color-mix(in srgb, var(--key) 14%, transparent);
   --soft-share: 8%;
   --soft: color-mix(in oklab, var(--text) var(--soft-share), transparent);
   --soft-hover: color-mix(in oklab, var(--text) 10%, transparent);
-  --row-hover: color-mix(in oklab, var(--soft) 50%, transparent);
-  /* A held control moves --pressed-steps hover steps from rest, PRESSED_STEPS in core/view/tones.ts. A held row, and a
-     control whose hover changes only its text, takes --row-pressed. A held bordered button takes --key-pressed. */
-  --row-pressed: color-mix(in oklab, var(--soft) calc(50% * var(--pressed-steps)), transparent);
-  --key-pressed: color-mix(in oklab, var(--text) calc(var(--soft-share) * var(--pressed-steps)), transparent);
-  --primary-hover: color-mix(in srgb, var(--text) calc(100% - var(--filled-hover-step)), var(--bg));
-  --primary-pressed: color-mix(
-    in srgb,
-    var(--text) calc(100% - var(--filled-hover-step) * var(--pressed-steps)),
-    var(--bg)
-  );
+  /* The fill of any control under the pointer, held down, and held down over a fill of its own. The shares are
+     STATE_FILL_SHARE in core/view/tones.ts, and a filled button's are FILLED_STATE_SHARE. */
+  --hover-fill: color-mix(in oklab, var(--text) var(--hover-share), transparent);
+  --held-fill: color-mix(in oklab, var(--text) var(--held-share), transparent);
+  --held-over-fill: color-mix(in oklab, var(--text) var(--held-over-share), transparent);
+  --primary-hover: color-mix(in srgb, var(--text) calc(100% - var(--filled-hover-share)), var(--bg));
+  --primary-held: color-mix(in srgb, var(--text) calc(100% - var(--filled-held-share)), var(--bg));
   --mark-x: var(--edge);
   --title-x: calc(var(--edge) + var(--centered-mark-left));
   --text-x: calc(var(--edge) + var(--mark));

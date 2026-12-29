@@ -103,7 +103,7 @@ component StatusRowView
       :hover
         box-shadow="none"
       :active
-        background-color=(open ? "surface.pressed" : "transparent")
+        background-color=(open ? "surface.selected-pressed" : "transparent")
       if s.spaceAbove > 0
         box height=s.spaceAbove
       if s.kind == "part"

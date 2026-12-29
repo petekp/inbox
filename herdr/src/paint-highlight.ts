@@ -5,7 +5,7 @@ import { isOpenRow } from './blocks'
 import type { Block } from './blocks'
 import type { RowMotion } from './motion'
 import { ROW_FILL } from './paint-frame'
-import { pressedOverOf } from './paint-theme'
+import { hoverFillOf, pressedOverOf, selectedFillOf } from './paint-theme'
 import type { Paint } from './paint-theme'
 import { fadeEl } from './paint-parts'
 
@@ -48,13 +48,13 @@ export function highlightOf(
     Math.max(p.fades.shownOf(fadeName, p.now) ?? 0, p.fades.elementShownOf(id, p.now) ?? 0) > 0
   const highlighted = (e: Element) =>
     e
-      .bg(p.t.selected)
+      .bg(selectedFillOf(p.t))
       .when(isRowHoverable(b, m), h =>
-        h.hover(s => s.bg(p.t.hover)).active(s => s.bg(pressedOverOf(p.t, p.t.selected))),
+        h.hover(s => s.bg(hoverFillOf(p.t))).active(s => s.bg(pressedOverOf(p.t, selectedFillOf(p.t)))),
       )
   const fill = ROW_FILL
   const layer = () => div().id(id).absolute().top(0).bottom_0().left(fill.left).right(fill.right).rounded(fill.radius)
-  const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs }, p, id)
+  const goingLayer = () => fadeEl(layer().bg(selectedFillOf(p.t)), fadeName, 0, { duration: goesMs }, p, id)
   const layers = isHeld
     ? [isGliding ? fade(highlighted(layer()), id) : highlighted(layer())]
     : isGoing

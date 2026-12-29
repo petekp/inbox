@@ -194,7 +194,7 @@ html[data-goal-measure] .status-page .status-head.goal {
   text-align: left;
 }
 .status-page .since-title:active {
-  background: var(--row-pressed);
+  background: var(--held-fill);
 }
 .status-page .since-title:focus-visible {
   outline-offset: -2px;

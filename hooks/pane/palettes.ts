@@ -14,7 +14,6 @@ import {
   SUPPORTING_TEXT,
   supportingOver,
   MUTED_TEXT,
-  pressedOf,
   THEME_BACKGROUND,
   THEME_TEXT,
 } from '../../core/view/tones'
@@ -45,8 +44,10 @@ type Palette = {
   /** Whether `muted` reads under `FAINT_TEXT_CONTRAST` on `raised`, so a hovered tab's name draws in `raisedText`. */
   plainNameOnRaised?: boolean
   selection?: string
-  /** The fill of a control the pointer holds down, in a palette whose Clients draw one: `core/view/tones.ts:pressedOf` of `raised`. */
+  /** The fill of a control the pointer holds down, in a palette whose Clients draw one. `STATE_FILL_CONTRAST` limits it. */
   pressed?: string
+  /** The same over `selection`, for the open row's title. */
+  pressedOnSelection?: string
   muted: string
   /** The supporting text level, a step brighter than `muted`: `core/view/tones.ts:supportingOver`. */
   supporting: string
@@ -256,7 +257,8 @@ const DESKTOP_PALETTE: Palette = {
   raised: DESKTOP_RAISED,
   raisedText: 'text',
   selection: DESKTOP_RAISED,
-  pressed: pressedOf(DESKTOP_RAISED),
+  pressed: 'rgba(128, 120, 105, 0.18)',
+  pressedOnSelection: 'rgba(128, 120, 105, 0.06)',
   muted: 'inactive',
   // A theme key cannot be mixed, and no one color sits between the app's muted and text colors in both its themes.
   supporting: 'inactive',

@@ -9,7 +9,7 @@
   color: var(--text);
 }
 .fold:active {
-  background: var(--row-pressed);
+  background: var(--held-fill);
   color: var(--text);
 }
 .fold .fold-end {

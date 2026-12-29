@@ -30,9 +30,9 @@ import {
   faintAtContrast,
   LIGHT_TONES,
   MUTED_TEXT,
-  FILLED_HOVER_STEP,
-  PRESSED_STEPS,
+  FILLED_STATE_SHARE,
   SELECTED_FILL_SHARE,
+  STATE_FILL_SHARE,
   supportingOver,
   THEME_BACKGROUND,
   THEME_TEXT,
@@ -52,8 +52,12 @@ export function buildForma(): string {
   const darkMuted = MUTED_TEXT.dark
   const mix = (lShare: number, dShare: number, lUnder = lightBg, dUnder = darkBg) =>
     lightDark(fadedOver(lightInk, lUnder, lShare), fadedOver(darkInk, dUnder, dShare))
-  const hover = [0.04, 0.06] as const
-  const soft = [0.08, 0.12] as const
+  const { held, heldOver } = STATE_FILL_SHARE
+  const raised = [0.09, 0.11] as const
+  const tint = (ink: string, share: number) =>
+    `${ink}${Math.round(share * 255)
+      .toString(16)
+      .padStart(2, '0')}`
   const lightSelected = fadedOver(lightInk, lightBg, SELECTED_FILL_SHARE.light)
   const darkSelected = fadedOver(darkInk, darkBg, SELECTED_FILL_SHARE.dark)
 
@@ -94,13 +98,13 @@ export function buildForma(): string {
     `  AccentColor = ${lightDark(LIGHT_TONES.key, DARK_TONES.key)}`,
     `  surface.bg = ${lightDark(lightBg, darkBg)}`,
     `  surface.rail = ${lightDark('#f7f7f8', '#1c1c1e')}`,
-    `  surface.raised = ${mix(0.09, 0.11)}`,
+    `  surface.raised = ${mix(...raised)}`,
     `  surface.selected = ${lightDark(lightSelected, darkSelected)}`,
-    `  surface.soft = ${mix(...soft)}`,
-    `  surface.hover = ${mix(...hover)}`,
-    `  surface.pressed = ${mix(hover[0] * PRESSED_STEPS, hover[1] * PRESSED_STEPS)}`,
-    `  surface.key-pressed = ${mix(soft[0] * PRESSED_STEPS, soft[1] * PRESSED_STEPS)}`,
-    `  surface.primary-pressed = ${mix(1 - FILLED_HOVER_STEP * PRESSED_STEPS, 1 - FILLED_HOVER_STEP * PRESSED_STEPS)}`,
+    `  surface.soft = ${mix(0.08, 0.12)}`,
+    `  surface.pressed = ${lightDark(tint(lightInk, held.light), tint(darkInk, held.dark))}`,
+    `  surface.selected-pressed = ${mix(heldOver.light, heldOver.dark, lightSelected, darkSelected)}`,
+    `  surface.raised-pressed = ${mix(heldOver.light, heldOver.dark, fadedOver(lightInk, lightBg, raised[0]), fadedOver(darkInk, darkBg, raised[1]))}`,
+    `  surface.primary-pressed = ${mix(1 - FILLED_STATE_SHARE.held, 1 - FILLED_STATE_SHARE.held)}`,
     `  border.key = ${mix(0.28, 0.28)}`,
     `  border.input = ${mix(0.15, 0.15)}`,
     `  tree.row = ${mix(0.32, 0.32, lightSelected, darkSelected)}`,
