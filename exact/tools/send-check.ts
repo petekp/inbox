@@ -141,6 +141,7 @@ async function checkPresses(
   earlier: string[],
   rowId: string,
   expected: { explain?: boolean; reply?: string },
+  simulated?: ReadonlySet<string>,
 ): Promise<void> {
   const count = Number(!!expected.explain) + Number(expected.reply !== undefined)
   for (const end = performance.now() + RECEIPT_LIMIT_MS; performance.now() < end; await Bun.sleep(100)) {
@@ -163,6 +164,10 @@ async function checkPresses(
           )
         replied = true
       } else throw new Error(`Unexpected ${press.action} on ${rowId}.`)
+      if (simulated) {
+        if (!simulated.has(id)) throw new Error(`The page never checked receipt ${id} for ${rowId}.`)
+        continue
+      }
       const response = await receipts.read('/api/receipt?id=' + id)
       const outcome = (await response.json()) as Result<'press'>
       if (!response.ok || outcome.id !== id) throw new Error(`Could not read receipt ${id}.`)
@@ -247,13 +252,19 @@ async function pageShows(page: Page, note: string, isShown: boolean): Promise<bo
   return false
 }
 
-type HelperControl = { holdPresses: () => void; letPressesGo: () => void; answerReceiptsAs: (state: string) => void }
+type HelperControl = {
+  holdPresses: () => void
+  letPressesGo: () => void
+  answerReceiptsAs: (state: 'cancelled' | 'unconfirmed' | '', earlier: string[]) => ReadonlySet<string>
+}
 type Ask = { id: string; title: string }
 
 async function controlHelper(context: BrowserContext): Promise<HelperControl> {
   let held = Promise.withResolvers<void>()
   held.resolve()
   let receiptState = ''
+  let ignored: string[] = []
+  const simulated = new Set<string>()
   await context.route('**/api/press', async route => {
     await held.promise
     await route.continue()
@@ -261,15 +272,20 @@ async function controlHelper(context: BrowserContext): Promise<HelperControl> {
   await context.route('**/api/receipt*', route => {
     if (receiptState === '') return route.continue()
     const id = new URL(route.request().url()).searchParams.get('id') ?? ''
-    return route.fulfill({ json: { ok: true, id, state: receiptState, error: '' } })
+    if (ignored.includes(id + '.json')) return route.continue()
+    simulated.add(id)
+    return route.fulfill({ json: { ok: false, id, state: receiptState, error: '' } })
   })
   return {
     holdPresses: () => {
       held = Promise.withResolvers<void>()
     },
     letPressesGo: () => held.resolve(),
-    answerReceiptsAs: state => {
+    answerReceiptsAs: (state, earlier) => {
       receiptState = state
+      ignored = earlier
+      simulated.clear()
+      return simulated
     },
   }
 }
@@ -330,17 +346,16 @@ async function checkWaitingReplyStays(
 ): Promise<void> {
   const earlier = await savedReceipts(receipts)
   await sendBehindExplain(page, origin, ask, helper)
-  helper.answerReceiptsAs(state)
+  const simulated = helper.answerReceiptsAs(state, earlier)
   helper.letPressesGo()
   if (!(await pageShows(page, UNSENT_NOTE, true)))
     throw new Error(`Explain ended as ${state}, and the page did not say that the waiting reply was not sent.`)
   await Bun.sleep(UNASKED_SEND_WAIT_MS)
-  if ((await savedReceipts(receipts)).length !== earlier.length + 1)
-    throw new Error(`Explain ended as ${state}, and the reply that waited behind it was sent.`)
+  await checkPresses(receipts, earlier, ask.id, { explain: true }, simulated)
   const kept = await page.getByTestId('reply-asks').inputValue()
   if (kept !== WAITING_REPLY)
     throw new Error(`Explain ended as ${state}, and the reply field then held ${JSON.stringify(kept)}.`)
-  helper.answerReceiptsAs('')
+  helper.answerReceiptsAs('', [])
 }
 
 async function checkSend(): Promise<void> {
