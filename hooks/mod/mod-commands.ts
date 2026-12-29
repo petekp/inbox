@@ -1,6 +1,6 @@
 import type { Session } from '../../types'
 import { gitPlaceIn, GH_TIMEOUT_MS, TIMED_OUT_CODE, UNSTARTABLE_CODE, type Run } from '../../core/domain/gh'
-import { placed } from '../../core/runtime/session-turns'
+import { placed, withoutPlace } from '../../core/runtime/session-turns'
 
 /** The engine calls the mod's commands use: `$.session.root()`, `$.fs.exists`, `$.process.run` and `$.clock.now()`. */
 export type CommandCalls = {
@@ -48,7 +48,7 @@ export async function placeChange<S extends Session>(
   const isMoved = isOtherFolder && (saved === left || (await isGone(calls, saved)))
   const git = await gitPlaceIn(runOf(calls), folder)
 
-  return s => placed(isMoved && s.place?.folder === saved ? { ...s, place: null } : s, folder, git)
+  return s => placed(isMoved && s.place?.folder === saved ? withoutPlace(s) : s, folder, git)
 }
 
 /**

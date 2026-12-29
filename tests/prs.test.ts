@@ -200,7 +200,7 @@ describe('prs', () => {
       const s = { ...emptySession(), place: { folder: '/p', branch: 'main', repo } }
       return endTurn(CLAUDE_CODE, s, reply, false, 1).ledger.prs
     }
-    expect(linked('acme/greet')).toEqual(['other/lib#3', 'acme/greet#41', 'acme/greet#40'])
+    expect(linked('acme/greet')).toEqual(['acme/greet#41', 'acme/greet#40'])
     expect(linked(null)).toEqual(['other/lib#3'])
   })
 
@@ -245,7 +245,11 @@ describe('prs', () => {
   test('takes the remote gh would pick, upstream before origin, and leaves the repository unknown when git cannot list them', async () => {
     const listed = 'origin\tgit@github.com:me/greet.git (fetch)\nupstream\thttps://github.com/acme/greet (fetch)\n'
     const ok = async (args: string[]) => ({ code: 0, stdout: args.includes('-v') ? listed : 'main\n', stderr: '' })
-    expect(await gitPlaceIn(ok, '/p')).toEqual({ branch: 'main', repo: 'acme/greet' })
+    expect(await gitPlaceIn(ok, '/p')).toEqual({
+      branch: 'main',
+      repo: 'acme/greet',
+      remotePaths: ['me/greet', 'acme/greet'],
+    })
     const failed = async () => ({ code: -2, stdout: '', stderr: '' })
     expect(await gitPlaceIn(failed, '/p')).toEqual({ branch: null, repo: undefined })
   })

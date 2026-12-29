@@ -1,9 +1,10 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-29T12:53:30.680Z. 1168448 characters follow.
+// Built at 2026-12-29T15:47:08.315Z. 1177743 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
 import {
+  agents,
   appHome,
   exec,
   focused,
@@ -1125,10 +1126,6 @@ function plainFinding(finding) {
   return { ...finding, title, detail: detail ?? finding.detail };
 }
 
-// ../core/domain/gh.ts
-var GH_TIMEOUT_MS = 20000;
-var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map, isRead: true };
-
 // ../core/domain/forge.ts
 function forgeOfRepo(repo) {
   return repo.split("/").length > 2 ? "gitlab" : "github";
@@ -1197,6 +1194,10 @@ function webLinkOf(url, schemes) {
     return "";
   }
 }
+
+// ../core/domain/gh.ts
+var GH_TIMEOUT_MS = 20000;
+var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map, isRead: true };
 
 // ../core/domain/pr-refs.ts
 var PR_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
@@ -1496,7 +1497,8 @@ function tabPrs(links) {
 function sessionPrs(s) {
   const { branchRef, views } = s.prViews;
   const linked = tabPrs(s.ledger);
-  const refs = branchRef ? [...linked, branchRef] : linked;
+  const known = new Set([...linked, ...branchRef ? [branchRef] : []]);
+  const refs = [...known, ...(s.ledger.otherPrs ?? []).filter((ref) => !known.has(ref))];
   return {
     tracked: refs.map((ref) => ({ ref, url: views[ref]?.url ?? null })),
     repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null
@@ -2659,6 +2661,7 @@ var HELP_COPY = {
 };
 var helpVersionText = (version, isNextBuild) => `${HELP_COPY.version} ${versionLabel(version, isNextBuild)}`;
 var UNDO_KEY = "u";
+var NOT_NOW_KEY = "n";
 var COLLAPSE_KEY = "z";
 var FOLD_ALL_KEY = "w";
 var HERE_KEY = ".";
@@ -2720,6 +2723,7 @@ function helpKeys(look) {
         collapseKey,
         foldAllKey,
         undoKey,
+        { keys: NOT_NOW_KEY, does: "Put away the next session's row on an empty tab" },
         ...PR_TAB_HELP_KEYS,
         { keys: "?", does: "Open or close help" },
         { keys: "esc", does: "Close help, or move focus back to the agent's terminal" }
@@ -6909,21 +6913,26 @@ function holdText(openSteps, work) {
 }
 
 // ../core/view/steps-owner.ts
-var AGENT_TEXT = "Agent";
-var REVIEWER_TEXT = "Reviewer";
-function ownerText(who, isAgentOnIt, hasPersonAnswered) {
-  if (isAgentOnIt && who[0] !== "agent")
-    return AGENT_TEXT;
-  const left = hasPersonAnswered && who[0] === "person" ? who.slice(1) : who;
-  const text = left.map((x) => x === "person" ? "you" : x).join(", then ");
-  return text === "" ? null : text.charAt(0).toUpperCase() + text.slice(1);
-}
+var PERSON_TEXT = "Needs you";
+var REVIEWER_NAME = "reviewer";
+var waitsOn = (name) => `Waits on ${name}`;
 function stepOwner(who, on) {
   if (on.heldTone)
-    return { text: "You", tone: on.heldTone };
-  const isReviewers = who.length === 0 && !on.isAgentOnIt && on.isReviewAwaited;
-  const text = isReviewers ? REVIEWER_TEXT : ownerText(who, on.isAgentOnIt, on.hasPersonAnswered);
-  return text === null ? null : { text, tone: null };
+    return { text: PERSON_TEXT, tone: on.heldTone };
+  if (on.isAgentOnIt)
+    return null;
+  if (who.length === 0)
+    return on.isReviewAwaited ? { text: waitsOn(REVIEWER_NAME), tone: null } : null;
+  const isPersonPast = on.hasPersonAnswered && who[0] === "person";
+  const next = isPersonPast ? who[1] : who[0];
+  if (!on.canStart || next === undefined || next === "agent")
+    return null;
+  return { text: next === "person" ? PERSON_TEXT : waitsOn(next), tone: null };
+}
+function leastNameRoom(name, widthOf) {
+  const words = name.split(" ");
+  const linesAt = words.map((_, at) => [words.slice(0, at).join(" "), words.slice(at).join(" ")]);
+  return Math.min(...linesAt.map((lines) => Math.max(...lines.map(widthOf))));
 }
 
 // ../core/domain/step-changes.ts
@@ -7110,7 +7119,7 @@ function hasUnreadAnswer({ presence, ledger, lastActions }) {
 function goingText(x) {
   if (x.goal === null || x.goal.isMet || !x.goal.hasSteps || x.stop !== null)
     return null;
-  if (x.isAgentShown || x.openDialog !== null)
+  if (x.isAgentOnStep || x.openDialog !== null)
     return null;
   const isWorking = x.isTurnRunning || x.isGoalWorkRunning;
   if (isWorking && x.runningHeld !== null)
@@ -8398,6 +8407,7 @@ function blockedAgentsOf(nodes, terminals, pageKey = null) {
         summary: helper?.summary ?? null,
         opens: opens.sessionKey,
         terminal: t.address,
+        since: t.stateSince,
         ref: t.ref
       }
     ];
@@ -8410,6 +8420,7 @@ function blockedAgentsOf(nodes, terminals, pageKey = null) {
     summary: d.summary,
     opens: n.sessionKey,
     terminal: null,
+    since: null,
     ref: d.ref ?? null
   })));
   return [...listed, ...unlisted];
@@ -9010,6 +9021,10 @@ var needRowOf = (stepId, { mark, tone, text, ask, from }) => ({
   branch: null
 });
 var joined = (rows) => rows.map((r, n) => ({ ...r, branch: n === rows.length - 1 ? "last" : "mid" }));
+function canStart(row, { milestones }) {
+  const before = milestones.slice(0, milestones.findIndex((m) => m.id === row.id));
+  return row.place === "now" || !before.some(isOpen);
+}
 function stepRow(row, m, waits, work, awaySince) {
   const { o, now } = work;
   const { asks, needs } = waits;
@@ -9029,6 +9044,7 @@ function stepRow(row, m, waits, work, awaySince) {
   const owner = stepOwner(line?.who ?? [], {
     heldTone: isHeld ? heldTone : null,
     isAgentOnIt,
+    canStart: canStart(row, o),
     hasPersonAnswered: isAskJustClosed(m, work),
     isReviewAwaited: links.some((link) => link.review !== undefined)
   });
@@ -9239,7 +9255,7 @@ function stepsPage(s, now, targets, sync, team = null, heldRows = []) {
       isGoalWorkRunning,
       hold: holdText(openSteps.map(({ m }) => m), work),
       isTurnRunning,
-      isAgentShown: steps.some((x) => x.isRunning && x.owner !== null && x.owner.tone === null),
+      isAgentOnStep: steps.some((x) => x.isRunning && x.owner === null),
       runningHeld: steps.find((x) => x.isRunning && x.owner?.tone)?.name ?? null,
       runningUnseen: otherRunning.length === 1 ? otherRunning[0]?.name ?? null : null,
       isStepHeld: stepOfAsk.size > 0 || outsideNeeds.length < needs.length,
@@ -12301,13 +12317,14 @@ class ResumeAll {
     if (this.drawn.press === this.workedOutWith)
       this.drawn = drawn;
   }
-  send(press, homes, provider, errors, nextPressId, afterSend, cx) {
+  send(press, homes, host, errors, cx) {
     if (!press || press.sessions.length === 0 || this.drawn.offered === null)
       return;
+    const { provider, presses } = host;
     const keys = press.sessions.map((s) => s.sessionKey);
     const versions = new Map(press.sessions.map((s) => [s.sessionKey, s.rowVersion]));
     const starts = keys.map((key) => {
-      const uiPressId = nextPressId();
+      const uiPressId = presses.nextId++;
       const queue = provider.entryOf(key)?.queue;
       const checked = (later, end) => {
         this.sending.delete(key);
@@ -12348,7 +12365,7 @@ class ResumeAll {
     };
     const sendAll = async (runCx) => {
       await Promise.all(starts.map(sendOne));
-      await afterSend(runCx);
+      await host.readAfterPress(runCx);
     };
     cx.startTask(sendAll, (reason, later) => {
       for (const { key, start } of starts) {
@@ -13979,6 +13996,7 @@ function contrastRatio(a, b) {
   const [lighter = 0, darker = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (lighter + 0.05) / (darker + 0.05);
 }
+var SELECTED_FILL_CONTRAST = { min: 1.09, max: 1.3 };
 var FAINT_TEXT_CONTRAST = 3;
 function faintAtContrast(muted, under, minContrast) {
   if (contrastRatio(muted, under) <= minContrast)
@@ -14004,17 +14022,23 @@ function fadedOver(hex, under, share) {
 var SUPPORTING_TEXT_SHARE = 0.45;
 var supportingOver = (muted, text) => fadedOver(text, muted, SUPPORTING_TEXT_SHARE);
 var BUTTON_LABEL = { weight: 500, quietLevel: "supporting" };
-var PRESSED_STEPS = 2;
-var FILLED_HOVER_STEP = 0.18;
-function pressedOf(hover) {
-  const deeper = (alpha) => Math.min(1, alpha * PRESSED_STEPS);
-  const rgba = /^rgba\((.+),\s*([\d.]+)\)$/.exec(hover);
-  if (rgba)
-    return `rgba(${rgba[1]}, ${Number(deeper(Number(rgba[2])).toFixed(3))})`;
-  if (!/^#[0-9a-f]{8}$/i.test(hover))
-    return hover;
-  const alpha = deeper(Number.parseInt(hover.slice(7), 16) / 255);
-  return `${hover.slice(0, 7)}${Math.round(alpha * 255).toString(16).padStart(2, "0")}`;
+var STATE_FILL_STEP = 1.06;
+var STATE_FILL_CONTRAST = {
+  step: STATE_FILL_STEP,
+  hoverMax: SELECTED_FILL_CONTRAST.max / STATE_FILL_STEP,
+  heldMax: SELECTED_FILL_CONTRAST.max
+};
+var FILLED_STATE_SHARE = { hover: 0.05, held: 0.08 };
+function fillWithin(color, under, max) {
+  let [within, past] = [0, 256];
+  while (past - within > 1) {
+    const alpha = Math.floor((within + past) / 2);
+    if (contrastRatio(fadedOver(color, under, alpha / 255), under) <= max)
+      within = alpha;
+    else
+      past = alpha;
+  }
+  return `${color}${within.toString(16).padStart(2, "0")}`;
 }
 var SUPPORTING_TEXT = {
   dark: supportingOver(MUTED_TEXT.dark, THEME_TEXT.dark),
@@ -14145,18 +14169,20 @@ var colorOf = (t, tone) => tone === "tasks" || tone === "needsYou" ? (isLightThe
 function faintOf(t, under = t.background) {
   const page = flatten(under, t.background);
   const muted = flatten(t.muted, page);
-  const key = `${muted} ${page}`;
-  const known = faintKnown.get(key);
+  return searchedOnce(`faint ${muted} ${page}`, () => faintOver(muted, page));
+}
+function searchedOnce(name, search) {
+  const known = SEARCHED.get(name);
   if (known !== undefined)
     return known;
-  if (faintKnown.size >= FAINT_KNOWN_MAX)
-    faintKnown.clear();
-  const faint = faintOver(muted, page);
-  faintKnown.set(key, faint);
-  return faint;
+  if (SEARCHED.size >= SEARCHED_MAX)
+    SEARCHED.clear();
+  const found = search();
+  SEARCHED.set(name, found);
+  return found;
 }
-var faintKnown = new Map;
-var FAINT_KNOWN_MAX = 32;
+var SEARCHED = new Map;
+var SEARCHED_MAX = 64;
 function supportingOf(t, under = t.background) {
   const page = flatten(under, t.background);
   return supportingOver(flatten(t.muted, page), flatten(t.foreground, page));
@@ -14167,10 +14193,25 @@ var tint = (c, share) => `${c.slice(0, 7)}${Math.round(share * 255).toString(16)
 var TIME_LEFT_DARK_SHARE = 0.12;
 var TIME_LEFT_LIGHT_SHARE = 0.2;
 var timeLeftFillOf = (t) => tint(t.foreground, isLightTheme(t) ? TIME_LEFT_LIGHT_SHARE : TIME_LEFT_DARK_SHARE);
-var pressedFillOf = (t) => pressedOf(t.hover);
-var pressedOverOf = (t, fill) => flatten(pressedFillOf(t), flatten(fill, t.background));
-var filledHoverOf = (t) => mixInto(t.solid, t.background, 1 - FILLED_HOVER_STEP);
-var filledPressedOf = (t) => mixInto(t.solid, t.background, 1 - FILLED_HOVER_STEP * PRESSED_STEPS);
+var fillOf = (t, fill, max) => searchedOnce(`fill ${fill} ${t.background} ${max}`, () => {
+  const isWithin = contrastRatio(flatten(fill, t.background), t.background) <= max;
+  return isWithin ? fill : fillWithin(fill.slice(0, 7), t.background, max);
+});
+var selectedFillOf = (t) => fillOf(t, t.selected, SELECTED_FILL_CONTRAST.max);
+var hoverFillOf = (t) => fillOf(t, t.hover, STATE_FILL_CONTRAST.hoverMax);
+function pressedFillOf(t) {
+  const hover = flatten(hoverFillOf(t), t.background);
+  return searchedOnce(`held ${hover} ${t.foreground} ${t.background}`, () => {
+    const { step, heldMax } = STATE_FILL_CONTRAST;
+    return fillWithin(t.foreground, t.background, Math.min(contrastRatio(hover, t.background) * step, heldMax));
+  });
+}
+function pressedOverOf(t, fill) {
+  const under = flatten(fill, t.background);
+  return searchedOnce(`held over ${under} ${t.foreground}`, () => flatten(fillWithin(t.foreground, under, STATE_FILL_CONTRAST.step), under));
+}
+var filledHoverOf = (t) => mixInto(t.solid, t.background, 1 - FILLED_STATE_SHARE.hover);
+var filledPressedOf = (t) => mixInto(t.solid, t.background, 1 - FILLED_STATE_SHARE.held);
 function flatten(c, under) {
   const alpha = c.length > 7 ? parseInt(c.slice(7, 9), 16) / 255 : 1;
   return alpha === 1 ? c.slice(0, 7) : mixInto(c.slice(0, 7), under, alpha);
@@ -15538,7 +15579,7 @@ function buttonEl(planned, p, isInert = false, canWrap = false, under, room) {
   const shownEl = (el) => runsOutAt === undefined ? el : timedEl(el, 1, 0);
   if (isInert)
     return shownEl(inTone);
-  const live = b.emphasis === "primary" ? inTone.hover((s) => s.bg(filledHoverOf(t)).border_color(filledHoverOf(t))).active((s) => s.bg(filledPressedOf(t)).border_color(filledPressedOf(t))) : b.emphasis === "normal" ? inTone.hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))) : inTone.hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)));
+  const live = b.emphasis === "primary" ? inTone.hover((s) => s.bg(filledHoverOf(t)).border_color(filledHoverOf(t))).active((s) => s.bg(filledPressedOf(t)).border_color(filledPressedOf(t))) : b.emphasis === "normal" ? inTone.hover((s) => s.bg(hoverFillOf(t))).active((s) => s.bg(pressedFillOf(t))) : inTone.hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)));
   return shownEl(live).on_click((e, cx) => {
     cx.stop_propagation();
     if (p.takesClick(e, foldOf(b.does)))
@@ -16627,10 +16668,10 @@ function highlightOf(b, m, p, name, fade, isSelectionTaken) {
   if (isHighlightable)
     p.fades.fade(fadeName, isHeld ? 1 : 0, goesMs, p.now, p.now);
   const isGoing = isHighlightable && !isHeld && Math.max(p.fades.shownOf(fadeName, p.now) ?? 0, p.fades.elementShownOf(id, p.now) ?? 0) > 0;
-  const highlighted = (e) => e.bg(p.t.selected).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(p.t.hover)).active((s) => s.bg(pressedOverOf(p.t, p.t.selected))));
+  const highlighted = (e) => e.bg(selectedFillOf(p.t)).when(isRowHoverable(b, m), (h) => h.hover((s) => s.bg(hoverFillOf(p.t))).active((s) => s.bg(pressedOverOf(p.t, selectedFillOf(p.t)))));
   const fill = ROW_FILL;
   const layer = () => div11().id(id).absolute().top(0).bottom_0().left(fill.left).right(fill.right).rounded(fill.radius);
-  const goingLayer = () => fadeEl(layer().bg(p.t.selected), fadeName, 0, { duration: goesMs }, p, id);
+  const goingLayer = () => fadeEl(layer().bg(selectedFillOf(p.t)), fadeName, 0, { duration: goesMs }, p, id);
   const layers = isHeld ? [isGliding ? fade(highlighted(layer()), id) : highlighted(layer())] : isGoing ? [goingLayer()] : [];
   return { box: (e) => e, layers };
 }
@@ -17701,11 +17742,487 @@ function copied(from) {
   return Object.assign(Object.create(Object.getPrototypeOf(from)), Object.fromEntries(own));
 }
 
+// ../core/view/projects-page.ts
+var GOAL_ROWS_MAX = 3;
+var HELD_STEP_LINES = 2;
+var PROJECTS_COPY = {
+  more: (open, rows) => open > 0 ? `${open} more open` : `${rows} more`,
+  left: (steps) => `Left: ${steps.join(", ")}`,
+  alsoLeft: (steps) => `Also left: ${steps.join(", ")}`,
+  holdsUp: (steps) => `Holds up: ${steps.join(", ")}`,
+  quiet: (count) => `${count} quiet`,
+  working: "Working",
+  idle: "Idle",
+  clear: "Nothing waiting.",
+  reading: (count) => `Reading ${count} more ${count === 1 ? "session" : "sessions"}`,
+  readingFirst: (count) => `Reading ${count} ${count === 1 ? "session" : "sessions"}`
+};
+var UNREAD_NOTES = ["unreachable", "can't be read"];
+function stepsLeftText({ left, rows, more, underWay }, isMoreShown) {
+  const shown = isMoreShown ? [...rows, ...more] : rows;
+  const named = new Set([...shown.flatMap((r) => r.holds), ...underWay.map((s) => s.step)]);
+  const others = left.filter((s) => !named.has(s.id)).map((s) => s.name);
+  if (others.length === 0)
+    return null;
+  return others.length === left.length ? PROJECTS_COPY.left(others) : PROJECTS_COPY.alsoLeft(others);
+}
+function ownersIn(nodes, terminals, repoOf) {
+  const owners = [];
+  const visit = (node, above) => {
+    const isInNoProject = node.state === "ended" || node.isUnread;
+    if (isInNoProject) {
+      node.children.forEach((child) => visit(child, above));
+      return;
+    }
+    const repo = repoOf(node);
+    const isOfAnotherRepo = above !== null && repo !== null && repo !== repoOf(above.node);
+    if (above === null || isCoordinator(node) && isOfAnotherRepo) {
+      const helperOf = helperBySession(node.delegates, node.host, terminals, node.children, (n) => n.children);
+      const owner = { node, held: [node], helperOf };
+      owners.push(owner);
+      node.children.forEach((child) => visit(child, owner));
+      return;
+    }
+    above.held.push(node);
+    node.children.forEach((child) => visit(child, above));
+  };
+  nodes.forEach((node) => visit(node, null));
+  return owners;
+}
+var folderOf = (n) => n.project === null ? null : `${n.host} ${n.project}`;
+function reposOf(nodes) {
+  const byFolder = new Map(nodes.flatMap((n) => {
+    const folder = folderOf(n);
+    return n.repo !== null && folder !== null ? [[folder, n.repo]] : [];
+  }));
+  return (n) => n.repo ?? byFolder.get(folderOf(n) ?? "") ?? null;
+}
+function stepsHaltedIn({ steps, delegates }) {
+  const helped = new Set(delegates.filter((d) => d.status === "working").map((d) => d.step));
+  return steps.filter((s) => s.state === "under-way" && !helped.has(s.id)).map((s) => s.id);
+}
+function heldStepsOf({ node, helperOf }, r) {
+  const stepOf = (helper) => helper?.step ? [helper.step] : [];
+  if (r.is === "agent") {
+    const isOwn = r.agent.startedBy?.sessionKey === node.sessionKey;
+    const running = node.delegates.filter((d) => d.status !== "finished");
+    return stepOf(helperOfAgent(r.agent, isOwn, running, helperOf));
+  }
+  if (r.row.sessionKey === node.sessionKey)
+    return holdsUp(r.row) ? stepsHaltedIn(node) : r.row.ask.steps ?? [];
+  const helper = helperOf.get(r.row.sessionKey);
+  const hasTimes = helper?.since !== undefined && helper.endedAt !== undefined;
+  const isAboutIt = hasTimes && isAboutWork({ since: helper.since ?? 0, endedAt: helper.endedAt ?? null }, r.row);
+  return isAboutIt ? stepOf(helper) : [];
+}
+var RANKS = { held: 0, question: 1, task: 2, pr: 3, working: 4, quiet: 5 };
+function rankOf2(r) {
+  if (r.is === "pr")
+    return RANKS.pr;
+  if (r.is === "agent" || holdsUp(r.row))
+    return RANKS.held;
+  return r.row.ask.kind === "task" ? RANKS.task : RANKS.question;
+}
+var atOf = (r) => r.is === "ask" ? r.row.ask.at : 0;
+var isWaiting = (r) => r.is === "pr" || isOpenRow(r);
+function goalRows(owner, agents, view) {
+  const keys = new Set(owner.held.map((n) => n.sessionKey));
+  const compareAsks = compareAsksOwnFirst(owner.node.sessionKey);
+  const settled = view.settled.asks.filter((r) => keys.has(r.sessionKey));
+  const asks = [...owner.held.flatMap((n) => n.asks), ...settled];
+  const inOrder = [...asks].sort((a, b) => Number(holdsUp(b)) - Number(holdsUp(a)) || compareAsks(a, b));
+  return [
+    ...agents.filter((a) => keys.has(a.opens)).map((agent) => ({ is: "agent", id: agent.id, agent })),
+    ...inOrder.map((row) => ({ is: "ask", id: scopedAskId(row), row })),
+    ...view.prs.filter((row) => row.pr.needsYou === true && keys.has(row.owningSessionKey)).map((row) => ({ is: "pr", id: `scoped:${row.key}`, row, under: null, holds: [] }))
+  ];
+}
+var segmentOf = (step, holding) => {
+  const isTaskOnly = holding.length > 0 && holding.every((r) => r.is === "ask" && r.row.ask.kind === "task");
+  return { state: step.state, tone: holding.length === 0 ? null : isTaskOnly ? "tasks" : "needsYou" };
+};
+function unreadTextOf(own, nodes, unreadable) {
+  const noteOf = (n) => {
+    if (n.state === "unreachable")
+      return UNREAD_NOTES[0];
+    return unreadable.has(n.sessionKey) ? UNREAD_NOTES[1] : null;
+  };
+  const ownNote = own && noteOf(own);
+  if (ownNote)
+    return ownNote;
+  const texts = UNREAD_NOTES.flatMap((note) => {
+    const names = nodes.filter((n) => noteOf(n) === note).map((n) => sessionDisplayName(n.sessionName));
+    return names.length > 0 ? [`${note}: ${names.join(", ")}`] : [];
+  });
+  return texts.join(" · ") || null;
+}
+var FORM = {
+  openProject: (p) => `open ${p.id}`,
+  goal: (g) => `goal ${g.sessionKey}`,
+  quiet: (g) => `quiet ${g.sessionKey}`,
+  row: (r) => `above ${r.id}`
+};
+var projectNameOf = (repo) => repo.split("/").pop() ?? repo;
+var ownerNameOf = (repo) => repo.split("/").slice(0, -1).join("/");
+function projectsPage(view, order, { alwaysShown = new Set, isMoreShown = () => false, isOpening = false } = {}) {
+  const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening);
+  const shownBefore = new Set(isOpening ? [] : order.map((p) => p.id));
+  const unreadable = new Set(view.degradedSources.flatMap((d) => d.affectedSessionKeys));
+  const nodes = view.status.nodes.flatMap(everyUnder);
+  const agents = blockedAgentsOf(new Map(nodes.map((n) => [n.sessionKey, n])), view.terminals);
+  const repoOf = reposOf(nodes);
+  const byProject = new Map;
+  for (const owner of ownersIn(view.status.nodes, view.terminals, repoOf)) {
+    const repo = repoOf(owner.node);
+    const id = repo === null ? `project ${owner.node.sessionKey}` : `project ${repo.toLowerCase()}`;
+    byProject.set(id, [...byProject.get(id) ?? [], owner]);
+  }
+  const repoNames = [...byProject.values()].flatMap(([first]) => first ? [repoOf(first.node)] : []);
+  const isNameShared = (name) => repoNames.filter((repo) => repo !== null && projectNameOf(repo).toLowerCase() === name.toLowerCase()).length > 1;
+  const goalOf = (owner, { hasSeveralGoals, hasSeveralSessions }) => {
+    const { node, held } = owner;
+    const stepNames = new Map(node.steps.filter((s) => s.state !== "done").map((s) => [s.id, s.name]));
+    const name = sessionDisplayName(node.sessionName);
+    const holding = new Map;
+    const listed = goalRows(owner, agents, view).map((r) => {
+      if (r.is === "pr")
+        return { ...r, under: null, holds: [] };
+      const steps = heldStepsOf(owner, r).filter((id) => stepNames.has(id));
+      const isNamed = hasSeveralSessions && r.is === "ask" && r.row.ask.kind === "stop";
+      const parts = [isNamed ? sessionDisplayName(r.row.sessionName) : null];
+      const held = steps.length > 0 ? PROJECTS_COPY.holdsUp(steps.map((id) => stepNames.get(id) ?? "")) : null;
+      const under = [...parts, held].filter(Boolean).join(" · ");
+      const row = { ...r, under: under || null, holds: steps };
+      if (isOpenRow(r))
+        steps.forEach((id) => holding.set(id, [...holding.get(id) ?? [], row]));
+      return row;
+    });
+    const sorted = inShownOrder(listed, (r) => r.id);
+    const isLineOpen = isMoreShown(node.sessionKey);
+    const showsPastLimit = (r) => !isLineOpen && (!isWaiting(r) || alwaysShown.has(r.id));
+    const isShown = (r, i) => {
+      const wasAbove = shownBefore.has(FORM.row(r));
+      const isUnderOpenLine = isLineOpen && shownBefore.has(r.id);
+      return wasAbove || !isUnderOpenLine && (i < GOAL_ROWS_MAX || showsPastLimit(r));
+    };
+    const waiting = listed.filter(isWaiting);
+    const isWorking = held.some((n) => n.isWorking);
+    const helped = new Set(node.delegates.filter((d) => d.status !== "finished").map((d) => d.step));
+    const underWay = node.steps.filter((s) => s.state === "under-way" && !holding.has(s.id)).map((s) => ({
+      id: `under way ${node.sessionKey} ${s.id}`,
+      step: s.id,
+      name: s.name,
+      isRunning: (s.isRunning ?? isWorking) || helped.has(s.id)
+    }));
+    const sentence = sessionSentence(node);
+    const isSaidAbove = underWay.length > 0 || holding.size > 0 || sentence === node.goal;
+    const rank = Math.min(isWorking ? RANKS.working : RANKS.quiet, ...waiting.map(rankOf2));
+    return {
+      sessionKey: node.sessionKey,
+      name,
+      origin: scopedRowOrigin(node.host, hasSeveralGoals ? node.shownAgent : null),
+      unread: unreadTextOf(node, held, unreadable),
+      goal: node.goal,
+      sentence: isSaidAbove ? null : sentence,
+      bar: barOf(node.steps.map((s) => segmentOf(s, holding.get(s.id) ?? []))),
+      left: [...stepNames].map(([id, stepName]) => ({ id, name: stepName })),
+      rows: sorted.filter(isShown),
+      more: sorted.filter((r, i) => !isShown(r, i)),
+      underWay,
+      isWorking,
+      rank,
+      at: Math.max(0, ...waiting.filter((r) => rankOf2(r) === rank).map(atOf)),
+      writtenAt: Math.max(...held.map((n) => n.writtenAt))
+    };
+  };
+  const byNeed = (a, b) => a.rank - b.rank || b.at - a.at || a.name.localeCompare(b.name);
+  const projects = [...byProject].map(([id, owners]) => {
+    const everyHeld = owners.flatMap((o) => o.held);
+    const among = {
+      hasSeveralGoals: owners.length > 1,
+      hasSeveralSessions: everyHeld.length > 1
+    };
+    const goals = owners.map((o) => goalOf(o, among)).sort(byNeed);
+    const [first] = goals;
+    if (!first)
+      throw new Error(`project ${id} has no session`);
+    const repo = owners.map((o) => repoOf(o.node)).find((r) => r !== null) ?? null;
+    const name = repo === null ? first.name : projectNameOf(repo);
+    const hasRows = (g) => g.rows.length > 0 || g.more.length > 0;
+    const isOpen = first.rank < RANKS.working || goals.some(hasRows) || shownBefore.has(FORM.openProject({ id }));
+    const inPlace = inShownOrder(goals, (g) => g.sessionKey);
+    const isQuiet = (g) => {
+      const wasOnShow = shownBefore.has(FORM.goal(g));
+      const isStill = shownBefore.has(FORM.quiet(g)) || !g.isWorking;
+      return isOpen && among.hasSeveralGoals && !hasRows(g) && !wasOnShow && isStill;
+    };
+    const latest = [...goals].sort((a, b) => Number(b.isWorking) - Number(a.isWorking) || b.writtenAt - a.writtenAt)[0];
+    const does = owners.find((o) => o.node.sessionKey === latest?.sessionKey)?.node;
+    const unread = among.hasSeveralGoals ? unreadTextOf(null, everyHeld, unreadable) : first.unread;
+    const idle = unread === null ? PROJECTS_COPY.idle : null;
+    const text = does && sessionSentence(does);
+    return {
+      id,
+      name,
+      owner: repo !== null && isNameShared(name) ? ownerNameOf(repo) : null,
+      isOpen,
+      goals: inPlace.filter((g) => !isQuiet(g)),
+      quiet: inPlace.filter(isQuiet),
+      now: {
+        isWorking: latest?.isWorking === true,
+        text: text || (latest?.isWorking ? PROJECTS_COPY.working : idle),
+        unread
+      },
+      first
+    };
+  });
+  const shown = inShownOrder(projects.sort((a, b) => byNeed(a.first, b.first) || a.name.localeCompare(b.name)), (p) => p.id);
+  return {
+    projects: shown,
+    unreadSessions: view.unreadSessions,
+    order: orderWith(shown.flatMap((p) => [
+      p.id,
+      ...p.isOpen ? [FORM.openProject(p), ...p.goals.map(FORM.goal), ...p.quiet.map(FORM.quiet)] : [],
+      ...[...p.goals, ...p.quiet].flatMap((g) => [
+        g.sessionKey,
+        ...[...g.rows, ...g.more].map((r) => r.id),
+        ...g.rows.map(FORM.row)
+      ])
+    ]))
+  };
+}
+
+// ../core/view/still-page.ts
+var OVER = { then: "over" };
+var isActive = (press) => press !== undefined && press.then !== "over";
+var prId = (row) => `scoped:${row.key}`;
+var said = new WeakMap;
+function saidBy({ ask }) {
+  const known = said.get(ask);
+  if (known !== undefined)
+    return known;
+  const { rowVersion: _, at: _at, feedback: _f, lastResume: _l, holdsUp: _h, steps: _s, actions: _b, ...words } = ask;
+  const text = JSON.stringify(words);
+  said.set(ask, text);
+  return text;
+}
+var asksTheSame = (a, b) => a.ask === b.ask || saidBy(a) === saidBy(b);
+var offersResume = ({ ask }) => ask.actions.includes("Resume");
+var saysTheSame = (a, b) => asksTheSame(a, b) && offersResume(a) === offersResume(b);
+var saysTheSamePr = ({ pr: a }, { pr: b }) => a === b || a.title === b.title && a.status === b.status && a.tone === b.tone && a.needsYou === b.needsYou;
+function stillRows(shown, now, pressed, idOf, heldOf) {
+  const nowById = new Map(now.map((row) => [idOf(row), row]));
+  const shownIds = new Set(shown.map(idOf));
+  const kept = shown.flatMap((row) => {
+    const press = pressed.get(idOf(row));
+    const live = nowById.get(idOf(row));
+    if (live === undefined)
+      return press?.then === "closes" ? [] : [row];
+    return [isActive(press) ? live : heldOf(row, live)];
+  });
+  const cameBack = now.filter((row) => isActive(pressed.get(idOf(row))) && !shownIds.has(idOf(row)));
+  return [...kept, ...cameBack];
+}
+var waitingIn = (view) => new Map([
+  ...view.asks.map((row) => [scopedAskId(row), row]),
+  ...view.prs.map((row) => [prId(row), row])
+]);
+var saysAsBefore = (was, now) => ("ask" in was) ? "ask" in now && asksTheSame(was, now) : ("pr" in now) && saysTheSamePr(was, now);
+function pressesAfter(shown, { view: live, pressed, isOut }) {
+  const was = waitingIn(shown);
+  const now = waitingIn(live);
+  const settled = new Set(live.settled.asks.map(scopedAskId));
+  const isDone = (id) => {
+    const before = was.get(id);
+    const after = now.get(id);
+    if (isOut(id) || settled.has(id))
+      return false;
+    return after === undefined || before !== undefined && !saysAsBefore(before, after);
+  };
+  return new Map([...pressed].map(([id, press]) => [id, isActive(press) && isDone(id) ? OVER : press]));
+}
+var pressesGoingOn = (pressed) => new Map([...pressed].filter(([, press]) => isActive(press)));
+function stillView(shown, live) {
+  const { view: now, pressed, isSame } = live;
+  const held = new Set;
+  const heldAsk = (row, liveRow) => {
+    const { ask } = liveRow;
+    const id = scopedAskId(row);
+    const isTaken = isSame(row, liveRow);
+    if (!isTaken)
+      held.add(id);
+    const { at, holdsUp, steps } = row.ask;
+    const { feedback, lastResume } = pressed.has(id) ? ask : row.ask;
+    const base = isTaken ? ask : row.ask;
+    const isUnchanged = base.rowVersion === row.ask.rowVersion && feedback === row.ask.feedback && lastResume === row.ask.lastResume;
+    return isUnchanged ? row : { ...row, ask: { ...base, at, holdsUp, steps, feedback, lastResume } };
+  };
+  const heldPr = (row, liveRow) => {
+    if (saysTheSamePr(row, liveRow))
+      return liveRow;
+    held.add(prId(row));
+    return row;
+  };
+  const asksOf = (rows, nowRows) => stillRows(rows, nowRows, pressed, scopedAskId, heldAsk);
+  const liveNodes = new Map(now.status.nodes.flatMap(everyUnder).map((n) => [n.sessionKey, n]));
+  const nodeOf = (node) => ({
+    ...node,
+    asks: asksOf(node.asks, liveNodes.get(node.sessionKey)?.asks ?? []),
+    children: node.children.map(nodeOf)
+  });
+  const asks = asksOf(shown.asks, now.asks);
+  const open = new Set(asks.map(scopedAskId));
+  const nowOpen = new Set(now.asks.map(scopedAskId));
+  for (const id of open)
+    if (!nowOpen.has(id))
+      held.add(id);
+  const wasSettled = new Set(shown.settled.asks.map(scopedAskId));
+  const isSettledHere = (row) => {
+    const id = scopedAskId(row);
+    return !open.has(id) && (wasSettled.has(id) || isActive(pressed.get(id)));
+  };
+  const view = {
+    ...shown,
+    asks,
+    prs: stillRows(shown.prs, now.prs, pressed, prId, heldPr),
+    settled: { ...shown.settled, asks: now.settled.asks.filter(isSettledHere) },
+    status: { nodes: shown.status.nodes.map(nodeOf) }
+  };
+  return { view, held, pressed: pressesAfter(shown, live) };
+}
+function withShownPrOwners(shown, live) {
+  const shownByRef = new Map(shown.prs.map((row) => [row.pr.ref.toLowerCase(), row]));
+  const prs = live.prs.map((row) => {
+    const was = shownByRef.get(row.pr.ref.toLowerCase());
+    if (was === undefined || was.key === row.key)
+      return row;
+    const isListedThere = row.alsoMentionedIn.includes(was.owningSessionKey);
+    if (!isListedThere)
+      return row;
+    const { key, owningSessionKey, owningSessionName, owningHost, alsoMentionedIn, alsoMentionedNames } = was;
+    return { key, owningSessionKey, owningSessionName, owningHost, alsoMentionedIn, alsoMentionedNames, pr: row.pr };
+  });
+  return { ...live, prs };
+}
+var rowsIn2 = (projects) => projects.flatMap((p) => [...p.goals, ...p.quiet].flatMap((g) => [...g.rows, ...g.more]));
+function waitingFor(still, live, held) {
+  const waitingIds = (projects) => new Set(rowsIn2(projects).filter(isWaiting).map((r) => r.id));
+  const shown = waitingIds(still);
+  const isNew = (r) => isWaiting(r) && (!shown.has(r.id) || held.has(r.id));
+  const onPage = new Set(still.flatMap((p) => [p.id, ...p.goals.flatMap((g) => g.rows.map((r) => r.id))]));
+  const names = [];
+  let first = null;
+  let afterId = null;
+  for (const project of live) {
+    if (onPage.has(project.id))
+      afterId = project.id;
+    for (const row of rowsIn2([project])) {
+      if (onPage.has(row.id))
+        afterId = row.id;
+      if (!isNew(row))
+        continue;
+      first ??= { firstId: row.id, afterId };
+      if (!names.includes(project.name))
+        names.push(project.name);
+    }
+  }
+  const stillWaits = waitingIds(live);
+  const closed = [...shown].filter((id) => !stillWaits.has(id));
+  return { newRows: first && { ...first, names }, closed: new Set(closed) };
+}
+function withLiveMarks(still, live) {
+  const projects = new Map(live.map((p) => [p.id, p]));
+  const goals = new Map(live.flatMap((p) => [...p.goals, ...p.quiet]).map((g) => [g.sessionKey, g]));
+  const goalOf = (g) => {
+    const now = goals.get(g.sessionKey);
+    if (now === undefined)
+      return g;
+    const steps = new Map(now.underWay.map((s) => [s.id, s]));
+    const underWay = g.underWay.map((s) => ({ ...s, isRunning: steps.get(s.id)?.isRunning ?? now.isWorking }));
+    return { ...g, isWorking: now.isWorking, underWay };
+  };
+  return still.map((p) => {
+    const now = projects.get(p.id)?.now;
+    const says = now === undefined ? p.now : { ...p.now, isWorking: now.isWorking, text: now.text ?? p.now.text };
+    return { ...p, now: says, goals: p.goals.map(goalOf), quiet: p.quiet.map(goalOf) };
+  });
+}
+function newRowsLabel([first = "", second, ...others]) {
+  if (second === undefined)
+    return `New from ${first}`;
+  return others.length === 0 ? `New from ${first} and ${second}` : `New from ${first} and ${others.length + 1} more`;
+}
+
+// ../core/view/next-put-away.ts
+var PUT_AWAY_COPY = { notNow: "Not now", settled: "Put away", undo: "Undo" };
+function wordsOf2(next) {
+  if (next.is === "agent")
+    return [next.agent.since];
+  if (next.is === "finding") {
+    const { kind, title, detail, path } = next.row.finding;
+    return [kind, title, detail, path];
+  }
+  return [saidBy(next.row), holdsUp(next.row) ? next.row.ask.at : null];
+}
+var canPutAway = (next) => next.is !== "agent" || next.agent.since !== null;
+var askedBy = (next) => shortHash(JSON.stringify(wordsOf2(next)));
+var isPutAway = (next, putAway) => canPutAway(next) && putAway.some((p) => p.id === next.id && p.asked === askedBy(next));
+
+// src/put-away.ts
+var PUT_AWAY_KEY = "inbox.put-away-rows";
+var MOST_KEPT = 200;
+var isSaved = (x) => {
+  if (typeof x !== "object" || x === null)
+    return false;
+  const { id, sessionKey, asked, at } = x;
+  return [id, sessionKey, asked].every((text) => typeof text === "string") && typeof at === "number";
+};
+var isSettlingAway = (next, { settling }) => settling !== null && isPutAway(next, [settling.row]);
+
+class PutAwayRows {
+  app;
+  constructor(app) {
+    this.app = app;
+  }
+  get rows() {
+    const saved = this.app.shared?.(PUT_AWAY_KEY);
+    return Array.isArray(saved) ? saved.filter(isSaved) : [];
+  }
+  save(rows) {
+    this.app.setShared?.(PUT_AWAY_KEY, rows.slice(-MOST_KEPT));
+  }
+  press({ is, row }, now) {
+    const others = this.rows.filter((r) => r.id !== row.id);
+    this.save(is === "undo" ? others : [...others, { ...row, at: now }]);
+  }
+  forget(gone, cx) {
+    if (gone.length === 0)
+      return;
+    cx.startTask(async () => this.save(this.rows.filter((row) => !gone.includes(row.id))), () => {});
+  }
+  drawInput({ tab, lastNextByTab, typing }, { shownSince, timesAway, listInput }, now) {
+    const canSave = this.app.shared !== undefined && this.app.setShared !== undefined;
+    const rows = this.rows.filter((r) => r.id !== typing);
+    const shownId = tab === "needsYou" || tab === "findings" ? lastNextByTab[tab]?.id : undefined;
+    const row = rows.find((r) => r.id === shownId);
+    if (row === undefined)
+      return { canSave, rows, settling: null };
+    const state = { at: row.at, canUndo: now - row.at < SETTLED_MS, delivery: null };
+    const use = { shownSince, timesAway, listInput, now, lastTypedMessageAt: null, settleWindowMs: SETTLED_MS };
+    if (!isSettledInPlace(state, { ...use, pressOutSince: null }))
+      return { canSave, rows, settling: null };
+    const settling = { row, canUndo: state.canUndo, wakeAt: nextFoldAt([state], use) };
+    return { canSave, rows: rows.filter((r) => r !== row), settling };
+  }
+}
+
 // src/drawn-facts.ts
 var FACTS = ["props", "focused", "panes", "terminals", "spaces", "settings", "theme"];
 function drawnFacts(herdr, isFocused) {
   const { width } = window.viewport_size();
-  return JSON.stringify([...FACTS.map((fact) => herdr[fact]()), width, isFocused]);
+  const agentTimes = herdr.agents().map(({ address, since }) => [address, since]);
+  const putAwayRows = herdr.shared?.(PUT_AWAY_KEY);
+  return JSON.stringify([...FACTS.map((fact) => herdr[fact]()), agentTimes, putAwayRows, width, isFocused]);
 }
 
 // ../core/remote/herdr-labels.ts
@@ -18188,7 +18705,7 @@ function keyMove(key, tabs, blocks, typing, isHelpShown = false, isBehind = () =
   }
   if (key === COLLAPSE_KEY && selected?.isSelectable)
     return onShown(selected, event({ type: "collapse", id: selected.id, isCollapsed: !selected.isCollapsed }));
-  const lineButtons = (b) => b.kind === "line" || b.kind === "banner" ? b.buttons : b.kind === "empty" ? b.under?.buttons ?? [] : [];
+  const lineButtons = (b) => b.kind === "line" || b.kind === "banner" || b.kind === "heading" ? b.buttons : b.kind === "empty" ? b.under?.buttons ?? [] : [];
   const pressedOf = (buttons) => buttons.find((b) => b.hotkey === key && !b.isOut);
   const pressed = pressedOf(selected?.buttons ?? []);
   if (selected && pressed)
@@ -21947,7 +22464,7 @@ var LETTER_W = 7;
 var LEVEL_SHRINK = 1000;
 var MORE = "…";
 var helpIconEl = (t, isSelected) => h_flex7().w(HELP_ICON).h(HELP_ICON).flex_none().items_center().justify_center().rounded(HELP_ICON / 2).border_1().border_color(isSelected ? t.foreground : t.muted).when(!isSelected, (e) => e.hover((s) => s.border_color(t.foreground))).text_size(HELP_ICON_TEXT).font_semibold().child(HELP_COPY.icon);
-var fillButtonEl = (id, onClick, { t }) => h_flex7().id(id).h(BUTTON_H).px(FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onClick(cx));
+var fillButtonEl = (id, onClick, { t }) => h_flex7().id(id).h(BUTTON_H).px(FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).hover((s) => s.bg(hoverFillOf(t))).active((s) => s.bg(pressedFillOf(t))).on_click((_e, cx) => onClick(cx));
 var barButtonEl = (id, onClick, p) => fillButtonEl(id, onClick, p).ml(-FILL_PAD_X_PT);
 var nameWidthOf = (name, least) => Math.min([...name].length * LETTER_W, least);
 function pathSteps({ above, title }, hasArrow, room) {
@@ -22272,8 +22789,9 @@ import { div as div22 } from "gpui-kit";
 function pressLayers({ b, label, press, turns, isSelected, isCameFrom }, bright, p, isInert) {
   const { t } = p;
   const fill = ROW_FILL;
+  const restFill = isSelected ? selectedFillOf(t) : isCameFrom ? t.raised : null;
   const layer = () => div22().absolute().top(0).bottom(0).left(fill.left).right(fill.right);
-  const under = layer().id(`press ${b.id}`).rounded(fill.radius).when(isCameFrom && !isSelected, (e) => e.bg(t.raised)).when(!isInert, (e) => e.accessibility_label(label).when(!isSelected && !isCameFrom, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => {
+  const under = layer().id(`press ${b.id}`).rounded(fill.radius).when(isCameFrom && !isSelected, (e) => e.bg(t.raised)).when(!isInert, (e) => e.accessibility_label(label).when(!isSelected && !isCameFrom, (h) => h.hover((s) => s.bg(hoverFillOf(t)))).active((s) => s.bg(restFill === null ? pressedFillOf(t) : pressedOverOf(t, restFill))).on_click((e, cx) => {
     if (p.takesClick(e, turns))
       press(cx, e.modifiers.alt);
   }));
@@ -22284,6 +22802,27 @@ function pressLayers({ b, label, press, turns, isSelected, isCameFrom }, bright,
 // src/paint-status-line.ts
 import { div as div26 } from "gpui-kit";
 import { h_flex as h_flex11, v_flex as v_flex13 } from "gpui-base";
+
+// ../core/view/text-width.ts
+var CHAR_GROUPS = [
+  ["ijl|I ',.:;/\\! ", 4],
+  ["ftr()[]{}", 4.9],
+  ['aceksvxyz-*"`?1J', 7.4],
+  ["bdghnopqu_EFL27›", 7.95],
+  ["ABKPRSTVXYZ0345689#$+<=>^~", 8.8],
+  ["CDGHNOQUw&", 10]
+];
+var CHAR_PT = new Map(CHAR_GROUPS.flatMap(([chars, pt]) => [...chars].map((c) => [c, pt])));
+var WIDEST_CHAR_PT = 12.6;
+var WIDE_CHAR_PT = 17;
+function systemTextPt(text) {
+  let pt = 0;
+  for (const segment of graphemesOf(text)) {
+    const cells = cellWidth(segment);
+    pt += cells === 0 ? 0 : cells === 2 ? WIDE_CHAR_PT : CHAR_PT.get(segment) ?? WIDEST_CHAR_PT;
+  }
+  return pt;
+}
 
 // src/paint-notes.ts
 import { div as div23 } from "gpui-kit";
@@ -22335,7 +22874,7 @@ function helpLineEl(s, does, p) {
 }
 
 // src/paint-session-link.ts
-var sessionLinkEl = (el, { key, line }, p, isInert) => el.rounded(FILL_RADIUS).when(p.leftKey === key, (e) => e.bg(p.t.raised).text_color(p.t.foreground)).when(!isInert, (e) => e.when(p.leftKey !== key, (x) => x.hover((s) => s.bg(p.t.hover))).active((s) => s.bg(pressedFillOf(p.t))).on_click((e, cx) => {
+var sessionLinkEl = (el, { key, line }, p, isInert) => el.rounded(FILL_RADIUS).when(p.leftKey === key, (e) => e.bg(p.t.raised).text_color(p.t.foreground)).when(!isInert, (e) => e.when(p.leftKey !== key, (x) => x.hover((s) => s.bg(hoverFillOf(p.t)))).active((s) => s.bg(p.leftKey === key ? pressedOverOf(p.t, p.t.raised) : pressedFillOf(p.t))).on_click((e, cx) => {
   if (p.takesClick(e, null))
     p.open(key, cx, line);
 }));
@@ -22388,11 +22927,12 @@ function statusEl(s, p, isInert) {
   const stallWords = s.stall?.isPhrase ? s.stall.text.split(" ") : s.stall ? [s.stall.text] : [];
   const [firstStallWord] = stallWords;
   const lastNameEl = nameWordEl(`${words.at(-1) ?? ""}${s.stall ? STALL_GAP : ""}`);
-  const nameEl = h_flex11().items_start().child(partEl("mark", markEl(s.mark, t))).child(partEl("name", h_flex11().relative().flex_1().min_w(0).flex_wrap().children(words.slice(0, -1).map((word) => nameWordEl(`${word}${NO_BREAK_SPACE2}`))).children(firstStallWord === undefined || stallWords.length === 1 ? [lastWordEl(lastNameEl, stallWords.map(stallWordEl))] : [
+  const wordsEl = h_flex11().flex_1().min_w(0).flex_wrap().items_start().when(s.owner !== undefined, (e) => e.gap_x(CONTROL_GAP)).child(partEl("name", h_flex11().relative().flex_1().min_w(0).when(s.owner !== undefined, (e) => e.flex_basis(leastNameRoom(s.name, systemTextPt))).flex_wrap().children(words.slice(0, -1).map((word) => nameWordEl(`${word}${NO_BREAK_SPACE2}`))).children(firstStallWord === undefined || stallWords.length === 1 ? [lastWordEl(lastNameEl, stallWords.map(stallWordEl))] : [
     lastWordEl(lastNameEl, [stallWordEl(`${firstStallWord}${NO_BREAK_SPACE2}`)]),
     ...stallWords.slice(1, -1).map((word) => stallWordEl(`${word}${NO_BREAK_SPACE2}`)),
     stallWordEl(stallWords.at(-1) ?? "")
-  ]))).child(partEl("owner", div26().flex_none().when(s.owner !== undefined, (e) => e.ml(CONTROL_GAP).text_color(colorOf(t, s.owner?.tone ?? "muted")).child(s.owner?.text ?? ""))));
+  ]))).child(partEl("owner", div26().flex_none().max_w_full().when(s.owner !== undefined, (e) => e.text_color(colorOf(t, s.owner?.tone ?? "muted")).child(s.owner?.text ?? ""))));
+  const nameEl = h_flex11().items_start().child(partEl("mark", markEl(s.mark, t))).child(wordsEl);
   const textEls = [
     partEl("under", v_flex13().children(s.under.map((l) => lineEl(l.text, l.level === "faint" ? faintOf(t) : t.muted)))),
     partEl("was", v_flex13().children(s.was ? [lineEl(s.was, faintOf(t))] : []))
@@ -22473,256 +23013,6 @@ function workEl(b, p, isInert) {
 // src/paint-row.ts
 import { div as div36 } from "gpui-kit";
 import { h_flex as h_flex20, v_flex as v_flex16 } from "gpui-base";
-
-// ../core/view/projects-page.ts
-var GOAL_ROWS_MAX = 3;
-var HELD_STEP_LINES = 2;
-var PROJECTS_COPY = {
-  more: (open, rows) => open > 0 ? `${open} more open` : `${rows} more`,
-  left: (steps) => `Left: ${steps.join(", ")}`,
-  alsoLeft: (steps) => `Also left: ${steps.join(", ")}`,
-  holdsUp: (steps) => `Holds up: ${steps.join(", ")}`,
-  quiet: (count) => `${count} quiet`,
-  working: "Working",
-  idle: "Idle",
-  clear: "Nothing waiting.",
-  reading: (count) => `Reading ${count} more ${count === 1 ? "session" : "sessions"}`,
-  readingFirst: (count) => `Reading ${count} ${count === 1 ? "session" : "sessions"}`
-};
-var UNREAD_NOTES = ["unreachable", "can't be read"];
-function stepsLeftText({ left, rows, more, underWay }, isMoreShown) {
-  const shown = isMoreShown ? [...rows, ...more] : rows;
-  const named = new Set([...shown.flatMap((r) => r.holds), ...underWay.map((s) => s.step)]);
-  const others = left.filter((s) => !named.has(s.id)).map((s) => s.name);
-  if (others.length === 0)
-    return null;
-  return others.length === left.length ? PROJECTS_COPY.left(others) : PROJECTS_COPY.alsoLeft(others);
-}
-function ownersIn(nodes, terminals, repoOf) {
-  const owners = [];
-  const visit = (node, above) => {
-    const isInNoProject = node.state === "ended" || node.isUnread;
-    if (isInNoProject) {
-      node.children.forEach((child) => visit(child, above));
-      return;
-    }
-    const repo = repoOf(node);
-    const isOfAnotherRepo = above !== null && repo !== null && repo !== repoOf(above.node);
-    if (above === null || isCoordinator(node) && isOfAnotherRepo) {
-      const helperOf = helperBySession(node.delegates, node.host, terminals, node.children, (n) => n.children);
-      const owner = { node, held: [node], helperOf };
-      owners.push(owner);
-      node.children.forEach((child) => visit(child, owner));
-      return;
-    }
-    above.held.push(node);
-    node.children.forEach((child) => visit(child, above));
-  };
-  nodes.forEach((node) => visit(node, null));
-  return owners;
-}
-var folderOf = (n) => n.project === null ? null : `${n.host} ${n.project}`;
-function reposOf(nodes) {
-  const byFolder = new Map(nodes.flatMap((n) => {
-    const folder = folderOf(n);
-    return n.repo !== null && folder !== null ? [[folder, n.repo]] : [];
-  }));
-  return (n) => n.repo ?? byFolder.get(folderOf(n) ?? "") ?? null;
-}
-function stepsHaltedIn({ steps, delegates }) {
-  const helped = new Set(delegates.filter((d) => d.status === "working").map((d) => d.step));
-  return steps.filter((s) => s.state === "under-way" && !helped.has(s.id)).map((s) => s.id);
-}
-function heldStepsOf({ node, helperOf }, r) {
-  const stepOf = (helper) => helper?.step ? [helper.step] : [];
-  if (r.is === "agent") {
-    const isOwn = r.agent.startedBy?.sessionKey === node.sessionKey;
-    const running = node.delegates.filter((d) => d.status !== "finished");
-    return stepOf(helperOfAgent(r.agent, isOwn, running, helperOf));
-  }
-  if (r.row.sessionKey === node.sessionKey)
-    return holdsUp(r.row) ? stepsHaltedIn(node) : r.row.ask.steps ?? [];
-  const helper = helperOf.get(r.row.sessionKey);
-  const hasTimes = helper?.since !== undefined && helper.endedAt !== undefined;
-  const isAboutIt = hasTimes && isAboutWork({ since: helper.since ?? 0, endedAt: helper.endedAt ?? null }, r.row);
-  return isAboutIt ? stepOf(helper) : [];
-}
-var RANKS = { held: 0, question: 1, task: 2, pr: 3, working: 4, quiet: 5 };
-function rankOf2(r) {
-  if (r.is === "pr")
-    return RANKS.pr;
-  if (r.is === "agent" || holdsUp(r.row))
-    return RANKS.held;
-  return r.row.ask.kind === "task" ? RANKS.task : RANKS.question;
-}
-var atOf = (r) => r.is === "ask" ? r.row.ask.at : 0;
-var isWaiting = (r) => r.is === "pr" || isOpenRow(r);
-function goalRows(owner, agents, view) {
-  const keys = new Set(owner.held.map((n) => n.sessionKey));
-  const compareAsks = compareAsksOwnFirst(owner.node.sessionKey);
-  const settled = view.settled.asks.filter((r) => keys.has(r.sessionKey));
-  const asks = [...owner.held.flatMap((n) => n.asks), ...settled];
-  const inOrder = [...asks].sort((a, b) => Number(holdsUp(b)) - Number(holdsUp(a)) || compareAsks(a, b));
-  return [
-    ...agents.filter((a) => keys.has(a.opens)).map((agent) => ({ is: "agent", id: agent.id, agent })),
-    ...inOrder.map((row) => ({ is: "ask", id: scopedAskId(row), row })),
-    ...view.prs.filter((row) => row.pr.needsYou === true && keys.has(row.owningSessionKey)).map((row) => ({ is: "pr", id: `scoped:${row.key}`, row, under: null, holds: [] }))
-  ];
-}
-var segmentOf = (step, holding) => {
-  const isTaskOnly = holding.length > 0 && holding.every((r) => r.is === "ask" && r.row.ask.kind === "task");
-  return { state: step.state, tone: holding.length === 0 ? null : isTaskOnly ? "tasks" : "needsYou" };
-};
-function unreadTextOf(own, nodes, unreadable) {
-  const noteOf = (n) => {
-    if (n.state === "unreachable")
-      return UNREAD_NOTES[0];
-    return unreadable.has(n.sessionKey) ? UNREAD_NOTES[1] : null;
-  };
-  const ownNote = own && noteOf(own);
-  if (ownNote)
-    return ownNote;
-  const texts = UNREAD_NOTES.flatMap((note) => {
-    const names = nodes.filter((n) => noteOf(n) === note).map((n) => sessionDisplayName(n.sessionName));
-    return names.length > 0 ? [`${note}: ${names.join(", ")}`] : [];
-  });
-  return texts.join(" · ") || null;
-}
-var FORM = {
-  openProject: (p) => `open ${p.id}`,
-  goal: (g) => `goal ${g.sessionKey}`,
-  quiet: (g) => `quiet ${g.sessionKey}`,
-  row: (r) => `above ${r.id}`
-};
-var projectNameOf = (repo) => repo.split("/").pop() ?? repo;
-var ownerNameOf = (repo) => repo.split("/").slice(0, -1).join("/");
-function projectsPage(view, order, { alwaysShown = new Set, isMoreShown = () => false, isOpening = false } = {}) {
-  const { orderWith, inShownOrder } = keepsShownOrder(order, view, isOpening);
-  const shownBefore = new Set(isOpening ? [] : order.map((p) => p.id));
-  const unreadable = new Set(view.degradedSources.flatMap((d) => d.affectedSessionKeys));
-  const nodes = view.status.nodes.flatMap(everyUnder);
-  const agents = blockedAgentsOf(new Map(nodes.map((n) => [n.sessionKey, n])), view.terminals);
-  const repoOf = reposOf(nodes);
-  const byProject = new Map;
-  for (const owner of ownersIn(view.status.nodes, view.terminals, repoOf)) {
-    const repo = repoOf(owner.node);
-    const id = repo === null ? `project ${owner.node.sessionKey}` : `project ${repo.toLowerCase()}`;
-    byProject.set(id, [...byProject.get(id) ?? [], owner]);
-  }
-  const repoNames = [...byProject.values()].flatMap(([first]) => first ? [repoOf(first.node)] : []);
-  const isNameShared = (name) => repoNames.filter((repo) => repo !== null && projectNameOf(repo).toLowerCase() === name.toLowerCase()).length > 1;
-  const goalOf = (owner, { hasSeveralGoals, hasSeveralSessions }) => {
-    const { node, held } = owner;
-    const stepNames = new Map(node.steps.filter((s) => s.state !== "done").map((s) => [s.id, s.name]));
-    const name = sessionDisplayName(node.sessionName);
-    const holding = new Map;
-    const listed = goalRows(owner, agents, view).map((r) => {
-      if (r.is === "pr")
-        return { ...r, under: null, holds: [] };
-      const steps = heldStepsOf(owner, r).filter((id) => stepNames.has(id));
-      const isNamed = hasSeveralSessions && r.is === "ask" && r.row.ask.kind === "stop";
-      const parts = [isNamed ? sessionDisplayName(r.row.sessionName) : null];
-      const held = steps.length > 0 ? PROJECTS_COPY.holdsUp(steps.map((id) => stepNames.get(id) ?? "")) : null;
-      const under = [...parts, held].filter(Boolean).join(" · ");
-      const row = { ...r, under: under || null, holds: steps };
-      if (isOpenRow(r))
-        steps.forEach((id) => holding.set(id, [...holding.get(id) ?? [], row]));
-      return row;
-    });
-    const sorted = inShownOrder(listed, (r) => r.id);
-    const isLineOpen = isMoreShown(node.sessionKey);
-    const showsPastLimit = (r) => !isLineOpen && (!isWaiting(r) || alwaysShown.has(r.id));
-    const isShown = (r, i) => {
-      const wasAbove = shownBefore.has(FORM.row(r));
-      const isUnderOpenLine = isLineOpen && shownBefore.has(r.id);
-      return wasAbove || !isUnderOpenLine && (i < GOAL_ROWS_MAX || showsPastLimit(r));
-    };
-    const waiting = listed.filter(isWaiting);
-    const isWorking = held.some((n) => n.isWorking);
-    const helped = new Set(node.delegates.filter((d) => d.status !== "finished").map((d) => d.step));
-    const underWay = node.steps.filter((s) => s.state === "under-way" && !holding.has(s.id)).map((s) => ({
-      id: `under way ${node.sessionKey} ${s.id}`,
-      step: s.id,
-      name: s.name,
-      isRunning: (s.isRunning ?? isWorking) || helped.has(s.id)
-    }));
-    const sentence = sessionSentence(node);
-    const isSaidAbove = underWay.length > 0 || holding.size > 0 || sentence === node.goal;
-    const rank = Math.min(isWorking ? RANKS.working : RANKS.quiet, ...waiting.map(rankOf2));
-    return {
-      sessionKey: node.sessionKey,
-      name,
-      origin: scopedRowOrigin(node.host, hasSeveralGoals ? node.shownAgent : null),
-      unread: unreadTextOf(node, held, unreadable),
-      goal: node.goal,
-      sentence: isSaidAbove ? null : sentence,
-      bar: barOf(node.steps.map((s) => segmentOf(s, holding.get(s.id) ?? []))),
-      left: [...stepNames].map(([id, stepName]) => ({ id, name: stepName })),
-      rows: sorted.filter(isShown),
-      more: sorted.filter((r, i) => !isShown(r, i)),
-      underWay,
-      isWorking,
-      rank,
-      at: Math.max(0, ...waiting.filter((r) => rankOf2(r) === rank).map(atOf)),
-      writtenAt: Math.max(...held.map((n) => n.writtenAt))
-    };
-  };
-  const byNeed = (a, b) => a.rank - b.rank || b.at - a.at || a.name.localeCompare(b.name);
-  const projects = [...byProject].map(([id, owners]) => {
-    const everyHeld = owners.flatMap((o) => o.held);
-    const among = {
-      hasSeveralGoals: owners.length > 1,
-      hasSeveralSessions: everyHeld.length > 1
-    };
-    const goals = owners.map((o) => goalOf(o, among)).sort(byNeed);
-    const [first] = goals;
-    if (!first)
-      throw new Error(`project ${id} has no session`);
-    const repo = owners.map((o) => repoOf(o.node)).find((r) => r !== null) ?? null;
-    const name = repo === null ? first.name : projectNameOf(repo);
-    const hasRows = (g) => g.rows.length > 0 || g.more.length > 0;
-    const isOpen = first.rank < RANKS.working || goals.some(hasRows) || shownBefore.has(FORM.openProject({ id }));
-    const inPlace = inShownOrder(goals, (g) => g.sessionKey);
-    const isQuiet = (g) => {
-      const wasOnShow = shownBefore.has(FORM.goal(g));
-      const isStill = shownBefore.has(FORM.quiet(g)) || !g.isWorking;
-      return isOpen && among.hasSeveralGoals && !hasRows(g) && !wasOnShow && isStill;
-    };
-    const latest = [...goals].sort((a, b) => Number(b.isWorking) - Number(a.isWorking) || b.writtenAt - a.writtenAt)[0];
-    const does = owners.find((o) => o.node.sessionKey === latest?.sessionKey)?.node;
-    const unread = among.hasSeveralGoals ? unreadTextOf(null, everyHeld, unreadable) : first.unread;
-    const idle = unread === null ? PROJECTS_COPY.idle : null;
-    const text = does && sessionSentence(does);
-    return {
-      id,
-      name,
-      owner: repo !== null && isNameShared(name) ? ownerNameOf(repo) : null,
-      isOpen,
-      goals: inPlace.filter((g) => !isQuiet(g)),
-      quiet: inPlace.filter(isQuiet),
-      now: {
-        isWorking: latest?.isWorking === true,
-        text: text || (latest?.isWorking ? PROJECTS_COPY.working : idle),
-        unread
-      },
-      first
-    };
-  });
-  const shown = inShownOrder(projects.sort((a, b) => byNeed(a.first, b.first) || a.name.localeCompare(b.name)), (p) => p.id);
-  return {
-    projects: shown,
-    unreadSessions: view.unreadSessions,
-    order: orderWith(shown.flatMap((p) => [
-      p.id,
-      ...p.isOpen ? [FORM.openProject(p), ...p.goals.map(FORM.goal), ...p.quiet.map(FORM.quiet)] : [],
-      ...[...p.goals, ...p.quiet].flatMap((g) => [
-        g.sessionKey,
-        ...[...g.rows, ...g.more].map((r) => r.id),
-        ...g.rows.map(FORM.row)
-      ])
-    ]))
-  };
-}
 
 // src/paint-title-text.ts
 import { div as div28 } from "gpui-kit";
@@ -22940,7 +23230,7 @@ function addedLinesEls(r, lines, els, p, isLeft) {
 // src/paint-tree.ts
 import { div as div30 } from "gpui-kit";
 import { h_flex as h_flex14 } from "gpui-base";
-var connectorColor = (t, isSelected) => lineColor(t, isSelected ? t.selected : t.background);
+var connectorColor = (t, isSelected) => lineColor(t, isSelected ? selectedFillOf(t) : t.background);
 var trunkEl = (x, color, top, height) => {
   const el = div30().absolute().left(x.trunk).top(top).w(1).border_l_1().border_color(color);
   return height === null ? el.bottom(0) : el.h(height);
@@ -23078,7 +23368,7 @@ function feedbackEl(id, f, p) {
 // src/paint-body-line.ts
 var bodyLineEl = (l, above, p, x, isSelected) => {
   const { t } = p;
-  const textColor = l.color ?? bodyTextColor(t, l, isSelected ? t.selected : t.background);
+  const textColor = l.color ?? bodyTextColor(t, l, isSelected ? selectedFillOf(t) : t.background);
   const textX = partX(l.part, x) + (l.isOptionNote ? BUTTON_LABEL_X : 0);
   const isResult = l.part === "result" || l.part === "titleStatus";
   const line = l.isOneLine ? resultEl(l.text, textColor, textX, t, true).pt(above) : l.words ? styledTextEl(l.words, textColor, p.mono, t).pl(textX).pt(above) : l.lead ? h_flex17().flex_wrap().pl(textX).pt(above).children([...wordEls(l.lead, t.foreground), ...wordEls(l.text, textColor)]) : isResult ? resultEl(l.text, textColor, textX, t).pt(above) : partedTextEl(l.text, textColor, textX, t).pt(above);
@@ -23202,7 +23492,7 @@ function rowEl(r, p) {
   }, (el) => panelFadeEl(r, m, p, el));
   const titleOrSource = shown.source !== undefined && shown.isPlainSource ? "holdsUp" : "title";
   const titleEnd = lines.length > 0 ? "titleStatus" : titleOrSource;
-  return v_flex16().id(`row ${r.id}`).ml(fill.left).mr(fill.right).pl(p.edge - fill.left + r.depth * rowStep(r, p)).pr(p.edge - fill.right).py(padOf(r)).rounded(fill.radius).when(isPressable, (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(p.t.hover))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => {
+  return v_flex16().id(`row ${r.id}`).ml(fill.left).mr(fill.right).pl(p.edge - fill.left + r.depth * rowStep(r, p)).pr(p.edge - fill.right).py(padOf(r)).rounded(fill.radius).when(isPressable, (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(hoverFillOf(t)))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, selectedFillOf(t)) : pressedFillOf(t))).on_click((e, cx) => {
     const isFold = isOpen || r.isCollapsed === true;
     if (p.takesClick(e, r.id))
       p.turnRow(r.id, { isOpen, isAll: isFold && e.modifiers.alt }, cx);
@@ -23957,6 +24247,7 @@ function* workOutPage(host, env, cx, isShort) {
       page.drew(isInboxShown ? revealed : null, paneCx(shownCx));
       if (nextRows?.isTabUsed)
         host.usedTabs.note(nextRows.tab, paneCx(shownCx));
+      host.scopes.putAway.forget(nextRows?.gone ?? [], paneCx(shownCx));
       showed(shownCx);
     },
     drawnAgain: (againCx) => host.scroll?.land(steps.scrollContextOf(againCx), listPlace, { blocks: moved.blocks, rows }),
@@ -24636,12 +24927,12 @@ class CachedSession {
 }
 
 // src/settled-views.ts
-var rowsIn2 = new WeakMap;
+var rowsIn3 = new WeakMap;
 function rowsOf3(view) {
   if (view === null)
     return [];
-  const rows = rowsIn2.get(view) ?? settledRowsOf(view);
-  rowsIn2.set(view, rows);
+  const rows = rowsIn3.get(view) ?? settledRowsOf(view);
+  rowsIn3.set(view, rows);
   return rows;
 }
 var rowsOnTheirWay = (entry) => rowsOf3(entry.pressed?.view ?? entry.view);
@@ -24802,7 +25093,8 @@ async function hearStored(entry, clock, hooks, isNewest = () => true) {
 }
 
 // src/terminal-records.ts
-function terminalRecordsOf(listed, inSpaces) {
+function terminalRecordsOf(listed, inSpaces, listedAgents) {
+  const sinceByAddress = new Map(listedAgents.map((a) => [a.address, a.since]));
   const tabById = new Map;
   for (const space of inSpaces) {
     for (const tab of space.tabs)
@@ -24823,6 +25115,7 @@ function terminalRecordsOf(listed, inSpaces) {
       foreground,
       state,
       status,
+      statusSince: sinceByAddress.get(address) ?? null,
       report
     };
   });
@@ -24836,7 +25129,8 @@ function liveTerminalOf(t) {
     host: machine ?? "local",
     ref: delegateRef(t.name || t.address.slice(t.address.indexOf("/") + 1)),
     sessionKey: sessionId === undefined ? null : sessionKeyOf2("herdr", hostOf(machine), sessionId),
-    isBlocked: !hasEnded && isBlockedState(t.status)
+    isBlocked: !hasEnded && isBlockedState(t.status),
+    stateSince: t.statusSince ?? null
   };
 }
 
@@ -25693,6 +25987,78 @@ class ReadRound {
 // src/list-host.ts
 var providerHomeMismatch = (provider, key, home) => provider.entryOf(key)?.homeKey !== home;
 
+// src/list-sends.ts
+class ListSends {
+  host;
+  list;
+  constructor(host, list) {
+    this.host = host;
+    this.list = list;
+  }
+  refused(blockId, reason) {
+    this.list.pressErrors.set(blockId, reason);
+    this.host.onRefused(blockId, reason);
+  }
+  startPress(errorKey, cx, body, refusedLater = (reason) => {
+    this.list.localResults.delete(errorKey);
+    this.refused(errorKey, reason);
+  }) {
+    this.list.pressErrors.delete(errorKey);
+    this.list.localResults.delete(errorKey);
+    let isStarted = true;
+    cx.startTask(body, (why, later) => {
+      const reason = notAppliedText(why).text;
+      if (later)
+        refusedLater(reason);
+      else
+        this.refused(errorKey, reason);
+      isStarted = false;
+      (later ?? cx).notify();
+    });
+    return isStarted;
+  }
+  startSending(errorKey, cx, sent, run, refusedLater = (reason) => this.refused(errorKey, reason)) {
+    const { sessionKey, press, uiPressId } = sent;
+    const queue = this.host.provider.entryOf(sessionKey)?.queue;
+    const checked = (later, end) => {
+      if (end !== "went-out")
+        queue?.forget("scoped", uiPressId);
+      if (end !== "not-sent")
+        return this.list.sentReplies.stopWaiting(uiPressId);
+      const { text, unsent } = neverStartedLine(press);
+      const laterError = this.list.pressErrors.get(errorKey);
+      refusedLater(text);
+      const isInQueueLine = unsent !== undefined && queue !== undefined;
+      if (isInQueueLine) {
+        if (laterError === undefined)
+          this.list.pressErrors.delete(errorKey);
+        else
+          this.list.pressErrors.set(errorKey, laterError);
+      }
+      later.notify();
+    };
+    const start = new PressStart({ queue, sender: "scoped", uiPressId, press }, cx, checked);
+    const send = async (runCx) => {
+      if (start.isOver)
+        return;
+      const onSent = () => {
+        run.onSent?.();
+        runCx.notify();
+        return this.host.saveTyped(sessionKey, runCx);
+      };
+      const sending = { ...run.terms, uiPressId, now: Date.now(), onSent, onTaken: start.taken };
+      await run.settle(await this.host.provider.apply(sessionKey, press, sending), runCx);
+    };
+    const isStarted = this.startPress(errorKey, cx, send, (reason) => {
+      start.taken();
+      refusedLater(reason);
+    });
+    if (!isStarted)
+      start.taken();
+    return isStarted;
+  }
+}
+
 // src/row-inputs.ts
 function sessionInputs({ summaries, degraded, unread, terminals, tree, followedKey }, provider, settled) {
   const sessions = new Map;
@@ -25779,6 +26145,7 @@ var INPUTS = {
   resumeAll: { isSame: (was, now) => was.isIdle && now.isIdle },
   lastRowIds: { isSame: () => true },
   lastNextByTab: byText,
+  putAway: byText,
   still: replaced2,
   pressedRows: mapOf(replaced2),
   placing: replaced2,
@@ -25955,167 +26322,6 @@ function projectItems(p, folds) {
   ];
 }
 var projectsItems = (projects, folds) => projects.flatMap((p) => projectItems(p, folds));
-
-// ../core/view/still-page.ts
-var OVER = { then: "over" };
-var isActive = (press) => press !== undefined && press.then !== "over";
-var prId = (row) => `scoped:${row.key}`;
-var said = new WeakMap;
-function saidBy({ ask }) {
-  const known = said.get(ask);
-  if (known !== undefined)
-    return known;
-  const { rowVersion: _, at: _at, feedback: _f, lastResume: _l, holdsUp: _h, steps: _s, actions: _b, ...words } = ask;
-  const text = JSON.stringify(words);
-  said.set(ask, text);
-  return text;
-}
-var asksTheSame = (a, b) => a.ask === b.ask || saidBy(a) === saidBy(b);
-var offersResume = ({ ask }) => ask.actions.includes("Resume");
-var saysTheSame = (a, b) => asksTheSame(a, b) && offersResume(a) === offersResume(b);
-var saysTheSamePr = ({ pr: a }, { pr: b }) => a === b || a.title === b.title && a.status === b.status && a.tone === b.tone && a.needsYou === b.needsYou;
-function stillRows(shown, now, pressed, idOf, heldOf) {
-  const nowById = new Map(now.map((row) => [idOf(row), row]));
-  const shownIds = new Set(shown.map(idOf));
-  const kept = shown.flatMap((row) => {
-    const press = pressed.get(idOf(row));
-    const live = nowById.get(idOf(row));
-    if (live === undefined)
-      return press?.then === "closes" ? [] : [row];
-    return [isActive(press) ? live : heldOf(row, live)];
-  });
-  const cameBack = now.filter((row) => isActive(pressed.get(idOf(row))) && !shownIds.has(idOf(row)));
-  return [...kept, ...cameBack];
-}
-var waitingIn = (view) => new Map([
-  ...view.asks.map((row) => [scopedAskId(row), row]),
-  ...view.prs.map((row) => [prId(row), row])
-]);
-var saysAsBefore = (was, now) => ("ask" in was) ? "ask" in now && asksTheSame(was, now) : ("pr" in now) && saysTheSamePr(was, now);
-function pressesAfter(shown, { view: live, pressed, isOut }) {
-  const was = waitingIn(shown);
-  const now = waitingIn(live);
-  const settled = new Set(live.settled.asks.map(scopedAskId));
-  const isDone = (id) => {
-    const before = was.get(id);
-    const after = now.get(id);
-    if (isOut(id) || settled.has(id))
-      return false;
-    return after === undefined || before !== undefined && !saysAsBefore(before, after);
-  };
-  return new Map([...pressed].map(([id, press]) => [id, isActive(press) && isDone(id) ? OVER : press]));
-}
-var pressesGoingOn = (pressed) => new Map([...pressed].filter(([, press]) => isActive(press)));
-function stillView(shown, live) {
-  const { view: now, pressed, isSame } = live;
-  const held = new Set;
-  const heldAsk = (row, liveRow) => {
-    const { ask } = liveRow;
-    const id = scopedAskId(row);
-    const isTaken = isSame(row, liveRow);
-    if (!isTaken)
-      held.add(id);
-    const { at, holdsUp, steps } = row.ask;
-    const { feedback, lastResume } = pressed.has(id) ? ask : row.ask;
-    const base = isTaken ? ask : row.ask;
-    const isUnchanged = base.rowVersion === row.ask.rowVersion && feedback === row.ask.feedback && lastResume === row.ask.lastResume;
-    return isUnchanged ? row : { ...row, ask: { ...base, at, holdsUp, steps, feedback, lastResume } };
-  };
-  const heldPr = (row, liveRow) => {
-    if (saysTheSamePr(row, liveRow))
-      return liveRow;
-    held.add(prId(row));
-    return row;
-  };
-  const asksOf = (rows, nowRows) => stillRows(rows, nowRows, pressed, scopedAskId, heldAsk);
-  const liveNodes = new Map(now.status.nodes.flatMap(everyUnder).map((n) => [n.sessionKey, n]));
-  const nodeOf = (node) => ({
-    ...node,
-    asks: asksOf(node.asks, liveNodes.get(node.sessionKey)?.asks ?? []),
-    children: node.children.map(nodeOf)
-  });
-  const asks = asksOf(shown.asks, now.asks);
-  const open = new Set(asks.map(scopedAskId));
-  const nowOpen = new Set(now.asks.map(scopedAskId));
-  for (const id of open)
-    if (!nowOpen.has(id))
-      held.add(id);
-  const wasSettled = new Set(shown.settled.asks.map(scopedAskId));
-  const isSettledHere = (row) => {
-    const id = scopedAskId(row);
-    return !open.has(id) && (wasSettled.has(id) || isActive(pressed.get(id)));
-  };
-  const view = {
-    ...shown,
-    asks,
-    prs: stillRows(shown.prs, now.prs, pressed, prId, heldPr),
-    settled: { ...shown.settled, asks: now.settled.asks.filter(isSettledHere) },
-    status: { nodes: shown.status.nodes.map(nodeOf) }
-  };
-  return { view, held, pressed: pressesAfter(shown, live) };
-}
-function withShownPrOwners(shown, live) {
-  const shownByRef = new Map(shown.prs.map((row) => [row.pr.ref.toLowerCase(), row]));
-  const prs = live.prs.map((row) => {
-    const was = shownByRef.get(row.pr.ref.toLowerCase());
-    if (was === undefined || was.key === row.key)
-      return row;
-    const isListedThere = row.alsoMentionedIn.includes(was.owningSessionKey);
-    if (!isListedThere)
-      return row;
-    const { key, owningSessionKey, owningSessionName, owningHost, alsoMentionedIn, alsoMentionedNames } = was;
-    return { key, owningSessionKey, owningSessionName, owningHost, alsoMentionedIn, alsoMentionedNames, pr: row.pr };
-  });
-  return { ...live, prs };
-}
-var rowsIn3 = (projects) => projects.flatMap((p) => [...p.goals, ...p.quiet].flatMap((g) => [...g.rows, ...g.more]));
-function waitingFor(still, live, held) {
-  const waitingIds = (projects) => new Set(rowsIn3(projects).filter(isWaiting).map((r) => r.id));
-  const shown = waitingIds(still);
-  const isNew = (r) => isWaiting(r) && (!shown.has(r.id) || held.has(r.id));
-  const onPage = new Set(still.flatMap((p) => [p.id, ...p.goals.flatMap((g) => g.rows.map((r) => r.id))]));
-  const names = [];
-  let first = null;
-  let afterId = null;
-  for (const project of live) {
-    if (onPage.has(project.id))
-      afterId = project.id;
-    for (const row of rowsIn3([project])) {
-      if (onPage.has(row.id))
-        afterId = row.id;
-      if (!isNew(row))
-        continue;
-      first ??= { firstId: row.id, afterId };
-      if (!names.includes(project.name))
-        names.push(project.name);
-    }
-  }
-  const stillWaits = waitingIds(live);
-  const closed = [...shown].filter((id) => !stillWaits.has(id));
-  return { newRows: first && { ...first, names }, closed: new Set(closed) };
-}
-function withLiveMarks(still, live) {
-  const projects = new Map(live.map((p) => [p.id, p]));
-  const goals = new Map(live.flatMap((p) => [...p.goals, ...p.quiet]).map((g) => [g.sessionKey, g]));
-  const goalOf = (g) => {
-    const now = goals.get(g.sessionKey);
-    if (now === undefined)
-      return g;
-    const steps = new Map(now.underWay.map((s) => [s.id, s]));
-    const underWay = g.underWay.map((s) => ({ ...s, isRunning: steps.get(s.id)?.isRunning ?? now.isWorking }));
-    return { ...g, isWorking: now.isWorking, underWay };
-  };
-  return still.map((p) => {
-    const now = projects.get(p.id)?.now;
-    const says = now === undefined ? p.now : { ...p.now, isWorking: now.isWorking, text: now.text ?? p.now.text };
-    return { ...p, now: says, goals: p.goals.map(goalOf), quiet: p.quiet.map(goalOf) };
-  });
-}
-function newRowsLabel([first = "", second, ...others]) {
-  if (second === undefined)
-    return `New from ${first}`;
-  return others.length === 0 ? `New from ${first} and ${second}` : `New from ${first} and ${others.length + 1} more`;
-}
 
 // src/still-all.ts
 var NEW_ROWS_ID = "all-new-rows";
@@ -26370,7 +26576,7 @@ function rowsOf4(view, tab) {
   ];
 }
 var isNextOpen = (row) => row.is === "finding" ? !row.row.settled : isOpenRow(row);
-function elsewhereOf(view, pageKey, tab, kept) {
+function elsewhereOf(view, pageKey, tab, kept, putAway) {
   const nodes = view.status.nodes.flatMap(everyUnder);
   const page = nodes.find((n) => n.sessionKey === pageKey);
   const onPage = new Set([pageKey, ...page ? everyUnder(page).map((n) => n.sessionKey) : []]);
@@ -26382,13 +26588,19 @@ function elsewhereOf(view, pageKey, tab, kept) {
     return !onPage.has(sessionKey) && (isReadNow || kept?.isInUse === true && id === kept.id);
   };
   const others = rows.filter(canBeNext);
-  const next = others.find((r) => r.id === kept?.id) ?? others.find(isNextOpen) ?? null;
+  const offered = others.filter((row) => !isPutAway(row, putAway));
+  const next = offered.find((row) => row.id === kept?.id) ?? offered.find(isNextOpen) ?? null;
+  const everyId = new Set(["needsYou", "findings"].flatMap((t) => rowsOf4(view, t)).map((r) => r.id));
+  const isRead = ({ sessionKey, state, isUnread }) => !isUnread && state !== "ended" && !unreachable.has(sessionKey) && !unreadable.has(sessionKey);
+  const readKeys = new Set(nodes.filter(isRead).map((n) => n.sessionKey));
+  const isGone = ({ id, sessionKey }) => readKeys.has(sessionKey) && !everyId.has(id);
   const isEveryRead = view.unreadSessions === 0 && unreadable.size === 0 && unreachable.size === 0;
   return {
     next,
     isNothingAnywhere: next === null && isEveryRead && !rows.some(isNextOpen),
     working: nodes.filter((n) => n.isWorking).length,
-    unread: view.unreadSessions
+    unread: view.unreadSessions,
+    gone: putAway.filter(isGone).map((p) => p.id)
   };
 }
 var hasHadRows = ({ items, closed, findings, closedFindings }, tab) => tab === "needsYou" ? items.length + closed.length > 0 : findings.length + closedFindings.length > 0;
@@ -26419,6 +26631,46 @@ function rowBlock3(next, group, o) {
     return blockedAgentBlock(next.agent, next.sessionKey, null, o);
   return findingRowBlock(next.row, o, next.id === o.ui.selectedKey, group);
 }
+function putAwayTarget(id, next, is, closedAt) {
+  const row = { id: next.id, sessionKey: next.sessionKey, asked: askedBy(next) };
+  const { sessionKey } = next;
+  return { id, sessionKey, label: "", preconditions: [], putAway: { is, row }, ...closedAt && { closedAt } };
+}
+function notNowButtons(next, { canSave }, isAway, actions) {
+  const canPress = canSave && canPutAway(next) && (isAway || isNextOpen(next));
+  if (!canPress)
+    return [];
+  const id = `${next.id} not-now`;
+  if (isAway)
+    return [{ ...button(id, PUT_AWAY_COPY.notNow, "quiet"), isSpent: true }];
+  actions.set(id, putAwayTarget(id, next, "not-now"));
+  return [button(id, PUT_AWAY_COPY.notNow, "quiet", { is: "nothing" }, NOT_NOW_KEY)];
+}
+function putAwayBlock(next, group, { settling }, o) {
+  const ui = { ...o.ui, selectedKey: null };
+  const open = rowBlock3(next, group, { ...o, ui, actions: new Map, replyTargets: new Map });
+  if (settling === null || open.kind !== "row")
+    return open;
+  const { at } = settling.row;
+  const undoId = `${next.id} put-away undo`;
+  const undo = { ...button(undoId, PUT_AWAY_COPY.undo, "normal"), runsOutAt: at + SETTLED_MS };
+  if (settling.canUndo)
+    o.actions.set(undoId, putAwayTarget(undoId, next, "undo", at));
+  const { kind, id, depth, title, age } = open;
+  return {
+    ...{ kind, id, depth, title, age },
+    mark: open.mark && { ...open.mark, tone: "muted", isRunning: false },
+    isAgeHidden: true,
+    feedback: null,
+    settled: { label: PUT_AWAY_COPY.settled, markTint: null, at },
+    isDim: false,
+    isSelectable: false,
+    isSelected: false,
+    body: [],
+    buttons: [settling.canUndo ? undo : { ...undo, isSpent: true }],
+    field: null
+  };
+}
 var timesOf2 = (next) => {
   if (next.is === "agent" || !isNextOpen(next))
     return [];
@@ -26430,9 +26682,10 @@ function drawNextRow({
   tab,
   kept,
   isKeptOnly,
-  wasTabUsed
+  wasTabUsed,
+  putAway
 }, sessions, rows) {
-  const { next: found, isNothingAnywhere, working, unread } = elsewhereOf(view, pageKey, tab, kept);
+  const { next: found, isNothingAnywhere, working, unread, gone } = elsewhereOf(view, pageKey, tab, kept, putAway.rows);
   const isKept = kept !== null && found?.id === kept.id;
   const next = isKeptOnly && !isKept ? null : found;
   const ledgers = [...sessions.values()].flatMap((s) => s.readable?.session.ledger ?? []);
@@ -26445,29 +26698,31 @@ function drawNextRow({
     isFirstTime: isNothingAnywhere && !isTabUsed
   };
   if (next === null)
-    return { tab, elsewhere, isTabUsed, blocks: [], row: null, isOpenRow: false, ids: new Set, times: [] };
+    return { tab, elsewhere, isTabUsed, blocks: [], row: null, isOpenRow: false, ids: new Set, times: [], gone };
   const { id, sessionKey, sessionName } = next;
   const group = { id: `next ${tab} ${sessionKey}`, title: SESSION_CARD_COPY.nextIn(sessionName), sessionKey };
+  const isAway = isSettlingAway(next, putAway);
   const heading = {
     kind: "heading",
     id: group.id,
     text: group.title,
     count: null,
     mark: null,
-    buttons: [],
+    buttons: notNowButtons(next, putAway, isAway, rows.actions),
     isLabel: false,
     isNameCut: true
   };
-  const block = rowBlock3(next, group, rows);
+  const block = isAway ? putAwayBlock(next, group, putAway, rows) : rowBlock3(next, group, rows);
   return {
     tab,
     elsewhere,
     isTabUsed,
     blocks: [heading, block],
     row: { id, sessionKey, isEarly: unread > 0 && (!isKept || kept.isEarly) },
-    isOpenRow: isNextOpen(next),
+    isOpenRow: isNextOpen(next) && !isAway,
     ids: new Set([heading, block].flatMap(idsIn)),
-    times: timesOf2(next)
+    times: isAway ? [] : timesOf2(next),
+    gone
   };
 }
 
@@ -26543,7 +26798,7 @@ function nextByTabAfter(inputs, drawn) {
   return drawn === null ? others : { ...others, [tab]: drawn };
 }
 function drawPageRows(screen, pageKey, inputs, every) {
-  const { tab, hasRuns, nextUse, lastNextByTab, isOpening, sessions, wasTabUsed } = inputs;
+  const { tab, hasRuns, nextUse, lastNextByTab, isOpening, sessions, wasTabUsed, putAway } = inputs;
   const { selectedKey, clock, lookup } = screen;
   const isNextTab = tab === "needsYou" || tab === "findings";
   const lastNext = isNextTab ? lastNextByTab[tab] ?? null : null;
@@ -26556,14 +26811,15 @@ function drawPageRows(screen, pageKey, inputs, every) {
   const rowsOnTab = [...topOnTab, ...Object.values(under?.groups ?? {}).flat()];
   const mayRunsHaveRows = rowsOnTab.length > 0 || under?.isMissingSome === true || (under?.page.unreadSessions ?? 0) > 0;
   const isKeptOnly = nextUse === "kept" || mayRunsHaveRows;
-  const isInUse = lastNext !== null && (isOnNext || isSettling(inputs, lastNext));
+  const isSettlingNow = (next) => isSettling(inputs, next) || putAway.settling?.row.id === next.id;
+  const isInUse = lastNext !== null && (isOnNext || isSettlingNow(lastNext));
   if (isKeptOnly && !isInUse)
     return runs;
   const isKept = isInUse || !isOpening && lastNext?.isEarly === false;
   const kept = lastNext !== null && isKept ? { ...lastNext, isInUse } : null;
   const { collapsedRows = new Set, optionsShown = new Set, typing = null, drafts } = screen;
   const { pressErrors = new Map, localResults = new Map } = screen;
-  const next = drawNextRow({ view: every(), pageKey, tab, kept, isKeptOnly, wasTabUsed }, sessions, {
+  const next = drawNextRow({ view: every(), pageKey, tab, kept, isKeptOnly, wasTabUsed, putAway }, sessions, {
     ui: { selectedKey, collapsedRows, optionsShown, pressErrors, localResults, typing, drafts },
     actions: runs.actions,
     replyTargets: runs.replyTargets,
@@ -26632,7 +26888,9 @@ function drawRows(inputs, clock) {
   const result = goneKey === null ? first : render(nextKey);
   const { offered = null, isResultShown = false } = result.resumeAll ?? {};
   const { resume, wakeAt: resumeWakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock);
-  const wakes = [resumeWakeAt, result.isReading ? inputs.firstReadsUntil : null].filter((at) => at !== null);
+  const putAwayWakeAt = inputs.putAway.settling?.wakeAt ?? null;
+  const readsWakeAt = result.isReading ? inputs.firstReadsUntil : null;
+  const wakes = [resumeWakeAt, readsWakeAt, putAwayWakeAt].filter((at) => at !== null);
   const wakeAt = wakes.length > 0 ? Math.min(...wakes) : null;
   const drawn = {
     homes: new Map([...inputs.sessions].map(([key, session]) => [key, session.homeKey])),
@@ -26929,6 +27187,7 @@ class ScopedList {
   localResults = new Map;
   sentReplies = new SentReplies;
   settled = new SettledViews;
+  sends;
   resumeAll = new ResumeAll;
   still = new StillList;
   drawn = NO_ROWS;
@@ -26937,6 +27196,7 @@ class ScopedList {
   moves = 0;
   constructor(host) {
     this.host = host;
+    this.sends = new ListSends(host, this);
   }
   leave() {
     const { rowIds, nextByTab } = this.drawn;
@@ -27017,7 +27277,7 @@ class ScopedList {
     const home = key && rows.homes.get(key);
     if (key && home && !providerHomeMismatch(this.host.provider, key, home))
       return home;
-    this.refused(row, "Not sent: this session is no longer open.");
+    this.sends.refused(row, "Not sent: this session is no longer open.");
     cx.notify();
     return null;
   }
@@ -27044,7 +27304,7 @@ class ScopedList {
       if (outcome.is === "not-taken")
         this.host.onRefused(blockId, outcome.reason);
       if (outcome.is === "unknown")
-        this.refused(blockId, outcome.reason);
+        this.sends.refused(blockId, outcome.reason);
       if (this.settleReplies())
         runCx.notify();
       await this.host.readAfterPress(runCx);
@@ -27054,7 +27314,7 @@ class ScopedList {
     const view = entry?.view;
     this.sentReplies.add({ blockId, sessionKey, rowId, uiPressId, text: trimmed, hint, moves: this.moves }, view);
     const sending = { sessionKey, press, uiPressId };
-    const isStarted = this.startSending(blockId, cx, sending, { terms, settle }, (reason) => {
+    const isStarted = this.sends.startSending(blockId, cx, sending, { terms, settle }, (reason) => {
       this.sentReplies.sendEnded(uiPressId, reason);
       this.host.onRefused(blockId, reason);
       this.settleReplies();
@@ -27065,68 +27325,6 @@ class ScopedList {
     this.typingHint = null;
     this.host.onField(false);
     cx.notify();
-  }
-  refused(blockId, reason) {
-    this.pressErrors.set(blockId, reason);
-    this.host.onRefused(blockId, reason);
-  }
-  startPress(errorKey, cx, body, refusedLater = (reason) => {
-    this.localResults.delete(errorKey);
-    this.refused(errorKey, reason);
-  }) {
-    this.pressErrors.delete(errorKey);
-    this.localResults.delete(errorKey);
-    let isStarted = true;
-    cx.startTask(body, (why, later) => {
-      const reason = notAppliedText(why).text;
-      if (later)
-        refusedLater(reason);
-      else
-        this.refused(errorKey, reason);
-      isStarted = false;
-      (later ?? cx).notify();
-    });
-    return isStarted;
-  }
-  startSending(errorKey, cx, sent, run, refusedLater = (reason) => this.refused(errorKey, reason)) {
-    const { sessionKey, press, uiPressId } = sent;
-    const queue = this.host.provider.entryOf(sessionKey)?.queue;
-    const checked = (later, end) => {
-      if (end !== "went-out")
-        queue?.forget("scoped", uiPressId);
-      if (end !== "not-sent")
-        return this.sentReplies.stopWaiting(uiPressId);
-      const { text, unsent } = neverStartedLine(press);
-      const laterError = this.pressErrors.get(errorKey);
-      refusedLater(text);
-      const isInQueueLine = unsent !== undefined && queue !== undefined;
-      if (isInQueueLine) {
-        if (laterError === undefined)
-          this.pressErrors.delete(errorKey);
-        else
-          this.pressErrors.set(errorKey, laterError);
-      }
-      later.notify();
-    };
-    const start = new PressStart({ queue, sender: "scoped", uiPressId, press }, cx, checked);
-    const send = async (runCx) => {
-      if (start.isOver)
-        return;
-      const onSent = () => {
-        run.onSent?.();
-        runCx.notify();
-        return this.host.saveTyped(sessionKey, runCx);
-      };
-      const sending = { ...run.terms, uiPressId, now: Date.now(), onSent, onTaken: start.taken };
-      await run.settle(await this.host.provider.apply(sessionKey, press, sending), runCx);
-    };
-    const isStarted = this.startPress(errorKey, cx, send, (reason) => {
-      start.taken();
-      refusedLater(reason);
-    });
-    if (!isStarted)
-      start.taken();
-    return isStarted;
   }
   toggleFold(id, cx) {
     if (this.expandedFolds.has(id))
@@ -27213,9 +27411,7 @@ class ScopedList {
       this.moved(true);
       for (const { sessionKey } of rows.resume.offered?.sessions ?? [])
         this.still.acted(`scoped:${sessionKey}/session`);
-      const { provider, presses } = this.host;
-      this.resumeAll.send(rows.resume.offered, rows.homes, provider, this.pressErrors, () => presses.nextId++, (runCx) => this.host.readAfterPress(runCx), cx);
-      return;
+      return this.resumeAll.send(rows.resume.offered, rows.homes, this.host, this.pressErrors, cx);
     }
     if (does.is === "type") {
       const key = rows.replyTargets.get(does.rowId)?.sessionKey;
@@ -27232,6 +27428,8 @@ class ScopedList {
       this.pressTarget(target, rows, cx, hostActions);
   }
   pressTarget(target, rows, cx, hostActions) {
+    if (target.putAway)
+      return this.pressPutAway(target.putAway, cx);
     const { provider, presses } = this.host;
     const { press } = target;
     const errorKey = press ? `scoped:${target.sessionKey}/${pressRowId(press)}` : target.id;
@@ -27254,7 +27452,7 @@ class ScopedList {
       if (!hereIo)
         return;
       const ioOf = (runCx) => hereIo(entry?.readable?.projectFolder ?? null, entry?.machine ?? null, runCx);
-      const start = (body) => this.startPress(errorKey, cx, body);
+      const start = (body) => this.sends.startPress(errorKey, cx, body);
       if (openHere(this.localResults, errorKey, press, opens, { entry, cx, ioOf, start }))
         cx.notify();
       return;
@@ -27270,13 +27468,25 @@ class ScopedList {
     };
     const settle = async (outcome, runCx) => {
       if (outcome.is === "not-taken" || outcome.is === "unknown")
-        this.refused(errorKey, outcome.reason);
+        this.sends.refused(errorKey, outcome.reason);
       await this.host.readAfterPress(runCx);
     };
     const sending = { sessionKey, press, uiPressId };
-    const isStarted = this.startSending(errorKey, cx, sending, { terms, onSent, settle });
+    const isStarted = this.sends.startSending(errorKey, cx, sending, { terms, onSent, settle });
     if (isStarted)
       cx.notify();
+  }
+  pressPutAway(press, cx) {
+    const { id } = press.row;
+    this.host.putAway.press(press, Date.now());
+    if (press.is === "not-now" && this.typing === id)
+      this.clearTyping();
+    if (press.is === "undo")
+      this.reopen(id);
+    else if (this.selectedKey === id)
+      this.yieldCursor();
+    this.moved(true);
+    cx.notify();
   }
   reopen(blockId, heldReply) {
     this.settled.bringBack(blockId);
@@ -27312,6 +27522,7 @@ class ScopedList {
     const listed = sessionInputs(sessions, this.host.provider, this.settled);
     const { selectedKey, typing, collapsedRows, optionsShown, expandedFolds, shownOrder } = this;
     const { pressErrors, localResults, drafts } = this;
+    const lastNextByTab = this.drawn.nextByTab;
     dropPassed(localResults);
     return {
       scope,
@@ -27329,7 +27540,8 @@ class ScopedList {
       drafts,
       resumeAll: this.resumeAll.drawInput((key) => listed.sessions.get(key), pressErrors),
       lastRowIds: this.drawn.rowIds,
-      lastNextByTab: this.drawn.nextByTab,
+      lastNextByTab,
+      putAway: this.host.putAway.drawInput({ tab: at.tab, lastNextByTab, typing }, this.settled.ui, Date.now()),
       ...scope.kind === "all" ? this.still.inputs(shownOrder, sessions.unread, Date.now()) : NO_STILL
     };
   }
@@ -27556,6 +27768,7 @@ class ScopeController {
   hooks;
   provider;
   presses = { nextId: 1 };
+  putAway;
   all = new ScopedList(this);
   runs = new Map;
   pollStarted = false;
@@ -27564,6 +27777,7 @@ class ScopeController {
   constructor(placeOn, hooks = {}) {
     this.hooks = hooks;
     this.provider = new HerdrProvider(placeOn, hooks.hasPage, hooks.store);
+    this.putAway = new PutAwayRows(hooks.app ?? {});
     const pane = {
       provider: this.provider,
       lists: () => this.lists,
@@ -28295,6 +28509,7 @@ class Inbox extends View2 {
     readHooks: (cx) => this.readHooks(cx),
     hasPage: (homeKey) => this.shownNext.kept.has(homeKey),
     store: Inbox.store,
+    app: herdr,
     pages: () => this.shownNext.kept.values()
   });
   undrawn = firstMemory(new PanePages(this));
@@ -28533,7 +28748,7 @@ class Inbox extends View2 {
     if (!this.focus?.is_focused())
       this.isFieldLost = false;
     const paneList = panes();
-    const terminalRecords = terminalRecordsOf(terminals(), spaces());
+    const terminalRecords = terminalRecordsOf(terminals(), spaces(), agents());
     const { tab, placement, ownPane, isBeside } = this.ownTab.placeIn(paneList, terminalRecords);
     this.tab = tab;
     if (tab === null) {

@@ -236,10 +236,77 @@ function herdrSessionTitle(opts) {
   return sessionDisplayName(opts.name, opts.fallback);
 }
 
+// ../core/domain/forge.ts
+function forgeOfRepo(repo) {
+  return repo.split("/").length > 2 ? "gitlab" : "github";
+}
+var SEPARATORS = { github: "#", gitlab: "!" };
+function refOf(repo, number) {
+  return `${repo}${SEPARATORS[forgeOfRepo(repo)]}${number}`;
+}
+function forgeOfRef(ref) {
+  return ref.includes("!") ? "gitlab" : "github";
+}
+function splitRef(ref) {
+  const at2 = ref.lastIndexOf(SEPARATORS[forgeOfRef(ref)]);
+  return at2 === -1 ? { repo: ref, number: "" } : { repo: ref.slice(0, at2), number: ref.slice(at2 + 1) };
+}
+function prNumberText(ref, number = splitRef(ref).number) {
+  return `${SEPARATORS[forgeOfRef(ref)]}${number}`;
+}
+function prNoun(ref) {
+  return forgeOfRef(ref) === "gitlab" ? "merge request" : "PR";
+}
+function prName(ref, number) {
+  return `${prNoun(ref)} ${prNumberText(ref, number)}`;
+}
+function forgeName(forge) {
+  return forge === "gitlab" ? "GitLab" : "GitHub";
+}
+function cliName(forge) {
+  return forge === "gitlab" ? "glab" : "gh";
+}
+function gitlabParts(repo) {
+  const [host = "", ...path] = repo.split("/");
+  return { host, path: path.join("/") };
+}
+function glabHostname(host) {
+  return host.replace(/:\d+$/, "");
+}
+function prUrlOf(ref) {
+  const { repo, number } = splitRef(ref);
+  if (forgeOfRef(ref) === "github") return `https://github.com/${repo}/pull/${number}`;
+  const { host, path } = gitlabParts(repo);
+  return `https://${host}/${path}/-/merge_requests/${number}`;
+}
+var WEB_SCHEMES = ["https:", "http:"];
+function prPageOf(url, ref, schemes = WEB_SCHEMES) {
+  return prLinkOf(url, ref, schemes) || prLinkOf(prUrlOf(ref), ref, schemes);
+}
+function prLinkOf(url, ref, schemes = WEB_SCHEMES) {
+  const link2 = webLinkOf(url, schemes);
+  const own = webLinkOf(prUrlOf(ref), WEB_SCHEMES);
+  if (!link2 || !own) return "";
+  const { hostname: hostname2, port } = new URL(own);
+  const page = new URL(link2);
+  return page.hostname === hostname2 && (port === "" || page.port === port) ? page.href : "";
+}
+function webLinkOf(url, schemes) {
+  try {
+    const link2 = new URL(url ?? "");
+    return schemes.includes(link2.protocol) && !link2.username && !link2.password ? link2.href : "";
+  } catch {
+    return "";
+  }
+}
+
 // ../core/domain/gh.ts
 var GH_TIMEOUT_MS = 2e4;
 var UNSTARTABLE_CODE = -1;
 var TIMED_OUT_CODE = -2;
+var REMOTE_PATH = /^(?:(?:https?|ssh|git):\/\/(?:[^@/]+@)?[\w.-]+(?::\d+)?\/|(?:[^@/:]+@)?[\w.-]+:)((?:[\w.-]+\/)+[\w.-]+?)(?:\.git)?\/?$/;
+var remotePathOf = (url) => REMOTE_PATH.exec(url)?.[1]?.toLowerCase() ?? null;
+var pathOfRepo = (repo) => (forgeOfRepo(repo) === "gitlab" ? gitlabParts(repo).path : repo).toLowerCase();
 
 // ../core/domain/status-limits.ts
 var NAME_WORDS = 3;
@@ -2336,70 +2403,6 @@ function blockingChecks(pr) {
   return listedChecks(pr).filter((c) => !failedSibling(pr, c));
 }
 
-// ../core/domain/forge.ts
-function forgeOfRepo(repo) {
-  return repo.split("/").length > 2 ? "gitlab" : "github";
-}
-var SEPARATORS = { github: "#", gitlab: "!" };
-function refOf(repo, number) {
-  return `${repo}${SEPARATORS[forgeOfRepo(repo)]}${number}`;
-}
-function forgeOfRef(ref) {
-  return ref.includes("!") ? "gitlab" : "github";
-}
-function splitRef(ref) {
-  const at2 = ref.lastIndexOf(SEPARATORS[forgeOfRef(ref)]);
-  return at2 === -1 ? { repo: ref, number: "" } : { repo: ref.slice(0, at2), number: ref.slice(at2 + 1) };
-}
-function prNumberText(ref, number = splitRef(ref).number) {
-  return `${SEPARATORS[forgeOfRef(ref)]}${number}`;
-}
-function prNoun(ref) {
-  return forgeOfRef(ref) === "gitlab" ? "merge request" : "PR";
-}
-function prName(ref, number) {
-  return `${prNoun(ref)} ${prNumberText(ref, number)}`;
-}
-function forgeName(forge) {
-  return forge === "gitlab" ? "GitLab" : "GitHub";
-}
-function cliName(forge) {
-  return forge === "gitlab" ? "glab" : "gh";
-}
-function gitlabParts(repo) {
-  const [host = "", ...path] = repo.split("/");
-  return { host, path: path.join("/") };
-}
-function glabHostname(host) {
-  return host.replace(/:\d+$/, "");
-}
-function prUrlOf(ref) {
-  const { repo, number } = splitRef(ref);
-  if (forgeOfRef(ref) === "github") return `https://github.com/${repo}/pull/${number}`;
-  const { host, path } = gitlabParts(repo);
-  return `https://${host}/${path}/-/merge_requests/${number}`;
-}
-var WEB_SCHEMES = ["https:", "http:"];
-function prPageOf(url, ref, schemes = WEB_SCHEMES) {
-  return prLinkOf(url, ref, schemes) || prLinkOf(prUrlOf(ref), ref, schemes);
-}
-function prLinkOf(url, ref, schemes = WEB_SCHEMES) {
-  const link2 = webLinkOf(url, schemes);
-  const own = webLinkOf(prUrlOf(ref), WEB_SCHEMES);
-  if (!link2 || !own) return "";
-  const { hostname: hostname2, port } = new URL(own);
-  const page = new URL(link2);
-  return page.hostname === hostname2 && (port === "" || page.port === port) ? page.href : "";
-}
-function webLinkOf(url, schemes) {
-  try {
-    const link2 = new URL(url ?? "");
-    return schemes.includes(link2.protocol) && !link2.username && !link2.password ? link2.href : "";
-  } catch {
-    return "";
-  }
-}
-
 // ../core/domain/prs.ts
 function checkKey(c) {
   return drawableText(c.workflow ? `${c.workflow} / ${c.name}` : c.name);
@@ -2651,7 +2654,8 @@ function tabPrs(links) {
 function sessionPrs(s) {
   const { branchRef, views } = s.prViews;
   const linked = tabPrs(s.ledger);
-  const refs = branchRef ? [...linked, branchRef] : linked;
+  const known = /* @__PURE__ */ new Set([...linked, ...branchRef ? [branchRef] : []]);
+  const refs = [...known, ...(s.ledger.otherPrs ?? []).filter((ref) => !known.has(ref))];
   return {
     tracked: refs.map((ref) => ({ ref, url: views[ref]?.url ?? null })),
     repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null
@@ -6884,11 +6888,11 @@ function namesFinding(name, title) {
   return short.length >= MIN_SHARED_WORDS && short.length * 2 >= long.length && isRunIn;
 }
 var COUNTED_NUMBER = /\b(?:options?|phases?|steps?|parts?|stages?|rounds?|attempts?|choices?|items?)\s+[#!]\d+/gi;
-function linksOf(work, targets, waitsOn = []) {
+function linksOf(work, targets, waitsOn2 = []) {
   const text3 = `${work.name} ${work.text}`.replace(COUNTED_NUMBER, " ");
   const named2 = namedPrs(text3, targets.knownPrs, targets.repo);
   const prsFor = (refs, among) => refs.flatMap((ref) => among.filter((pr) => pr.ref.toLowerCase() === ref.toLowerCase()));
-  const linked = /* @__PURE__ */ new Set([...prsFor(waitsOn, [...targets.prs, ...targets.endedPrs]), ...prsFor(named2, targets.prs)]);
+  const linked = /* @__PURE__ */ new Set([...prsFor(waitsOn2, [...targets.prs, ...targets.endedPrs]), ...prsFor(named2, targets.prs)]);
   const prs = [...linked].map((pr) => ({
     mark: "",
     tone: null,
@@ -6904,10 +6908,10 @@ function linksOf(work, targets, waitsOn = []) {
   });
   return [...prs, ...findings].slice(0, LINK_ROWS);
 }
-function subjectLinksOf(x, isHeld, targets, waitsOn) {
+function subjectLinksOf(x, isHeld, targets, waitsOn2) {
   const isWaiting = x.status === "waits-on-other" || isHeld;
   const drafts = new Set(targets.prs.filter((pr) => pr.isDraft).map((pr) => pr.ref.toLowerCase()));
-  const holding = isWaiting ? waitsOn : waitsOn.filter((ref) => !drafts.has(ref.toLowerCase()));
+  const holding = isWaiting ? waitsOn2 : waitsOn2.filter((ref) => !drafts.has(ref.toLowerCase()));
   return linksOf(x, targets, holding);
 }
 var linkRowId = (parentId, toId) => `${parentId}-${toId}`;
@@ -8491,6 +8495,15 @@ function prClearActions(prState, links) {
   ];
 }
 
+// ../core/domain/session-repos.ts
+var GIT_PUSH = /\bgit\b(?:\\\n|[^\n;|&])*\bpush\b/;
+var PUSHED_TO = /^To (\S+)$/gm;
+var pathOfRef = (ref) => pathOfRepo(splitRef(ref).repo);
+function pushedPaths(command, output) {
+  if (!GIT_PUSH.test(command)) return [];
+  return [...output.matchAll(PUSHED_TO)].flatMap((m) => remotePathOf(m[1] ?? "") ?? []);
+}
+
 // ../core/domain/question-checks.ts
 var REPORT_VERB = String.raw`\b(?:report|tell (?:me|us)|let (?:me|us) know)\b`;
 var CONDITIONAL_VERB = String.raw`\b(?:confirm|answer|say|reply|tell \w+)\b`;
@@ -9725,19 +9738,17 @@ function statusPage(s, now, turn = { is: "fresh" }, targets = NO_LINK_TARGETS) {
 }
 
 // ../core/view/steps-owner.ts
-var AGENT_TEXT = "Agent";
-var REVIEWER_TEXT = "Reviewer";
-function ownerText(who, isAgentOnIt, hasPersonAnswered) {
-  if (isAgentOnIt && who[0] !== "agent") return AGENT_TEXT;
-  const left = hasPersonAnswered && who[0] === "person" ? who.slice(1) : who;
-  const text3 = left.map((x) => x === "person" ? "you" : x).join(", then ");
-  return text3 === "" ? null : text3.charAt(0).toUpperCase() + text3.slice(1);
-}
+var PERSON_TEXT = "Needs you";
+var REVIEWER_NAME = "reviewer";
+var waitsOn = (name) => `Waits on ${name}`;
 function stepOwner(who, on) {
-  if (on.heldTone) return { text: "You", tone: on.heldTone };
-  const isReviewers = who.length === 0 && !on.isAgentOnIt && on.isReviewAwaited;
-  const text3 = isReviewers ? REVIEWER_TEXT : ownerText(who, on.isAgentOnIt, on.hasPersonAnswered);
-  return text3 === null ? null : { text: text3, tone: null };
+  if (on.heldTone) return { text: PERSON_TEXT, tone: on.heldTone };
+  if (on.isAgentOnIt) return null;
+  if (who.length === 0) return on.isReviewAwaited ? { text: waitsOn(REVIEWER_NAME), tone: null } : null;
+  const isPersonPast = on.hasPersonAnswered && who[0] === "person";
+  const next = isPersonPast ? who[1] : who[0];
+  if (!on.canStart || next === void 0 || next === "agent") return null;
+  return { text: next === "person" ? PERSON_TEXT : waitsOn(next), tone: null };
 }
 
 // ../core/domain/step-changes.ts
@@ -9916,7 +9927,7 @@ function hasUnreadAnswer({ presence, ledger, lastActions }) {
 }
 function goingText(x) {
   if (x.goal === null || x.goal.isMet || !x.goal.hasSteps || x.stop !== null) return null;
-  if (x.isAgentShown || x.openDialog !== null) return null;
+  if (x.isAgentOnStep || x.openDialog !== null) return null;
   const isWorking = x.isTurnRunning || x.isGoalWorkRunning;
   if (isWorking && x.runningHeld !== null) return `\u201C${x.runningHeld}\u201D waits for you.`;
   if (isWorking && x.runningUnseen !== null) return `The agent is on \u201C${x.runningUnseen}\u201D.`;
@@ -10066,6 +10077,13 @@ var needRowOf = (stepId, { mark, tone, text: text3, ask, from }) => ({
   branch: null
 });
 var joined = (rows) => rows.map((r, n) => ({ ...r, branch: n === rows.length - 1 ? "last" : "mid" }));
+function canStart(row, { milestones }) {
+  const before = milestones.slice(
+    0,
+    milestones.findIndex((m) => m.id === row.id)
+  );
+  return row.place === "now" || !before.some(isOpen);
+}
 function stepRow(row, m, waits, work, awaySince) {
   const { o, now } = work;
   const { asks, needs } = waits;
@@ -10085,6 +10103,7 @@ function stepRow(row, m, waits, work, awaySince) {
   const owner = stepOwner(line?.who ?? [], {
     heldTone: isHeld ? heldTone2 : null,
     isAgentOnIt,
+    canStart: canStart(row, o),
     hasPersonAnswered: isAskJustClosed(m, work),
     isReviewAwaited: links.some((link2) => link2.review !== void 0)
   });
@@ -10315,7 +10334,7 @@ function stepsPage(s, now, targets, sync, team = null, heldRows = []) {
         work
       ),
       isTurnRunning,
-      isAgentShown: steps2.some((x) => x.isRunning && x.owner !== null && x.owner.tone === null),
+      isAgentOnStep: steps2.some((x) => x.isRunning && x.owner === null),
       runningHeld: steps2.find((x) => x.isRunning && x.owner?.tone)?.name ?? null,
       runningUnseen: otherRunning.length === 1 ? otherRunning[0]?.name ?? null : null,
       isStepHeld: stepOfAsk.size > 0 || outsideNeeds.length < needs.length,
@@ -10973,9 +10992,11 @@ function appliedCatchUp(s, begun, answer, now, isDelegate, below = []) {
 var LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[\w.-]+\.localhost)(?::\d+)?[^\s"'`)\]]*/g;
 var PR_CREATE = /\b(?:gh\s+pr|glab\s+mr)\s+create\b/;
 function commandFindings(command, output) {
+  const made = PR_CREATE.test(command) ? prRefs(output) : [];
   return {
     lines: [...new Set(output.match(LOCAL_URL) ?? [])].map((url) => `URL in output: ${url}`),
-    prRefs: PR_CREATE.test(command) ? prRefs(output) : []
+    prRefs: made,
+    workPaths: [...pushedPaths(command, output), ...made.map(pathOfRef)]
   };
 }
 
