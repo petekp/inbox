@@ -22,7 +22,7 @@ import { replyPrRefs } from '../domain/pr-refs'
 import type { Exchange, Press, Session, TurnEnd } from '../../types'
 import { NO_TURN } from '../view/session-files'
 import { repliedAtTurnEnd, unsentAnswers } from '../domain/last-actions'
-import { withLeftPlanChecked, withPlanLeftNote } from './agent-plan-notes'
+import { withGoalEditedNote, withLeftPlanChecked, withPlanLeftNote } from './agent-plan-notes'
 import { commandFindings, withMadePrs, withNewPrRefs } from './command-findings'
 import { isAskingIn } from '../domain/point-sends'
 import { noteShown, personHere } from './session-presence'
@@ -319,7 +319,7 @@ export function startTurn<S extends Session>(s: S): S {
  * Records a prompt's words for the turn and returns what the agent reads beside it: the questions a numbered answer
  * refers to, and the inbox when it changed. A prompt after a cut-off turn starts a turn of its own. `isFromPerson` is
  * false when the host cannot say the person sent a prompt no press sent. Only turns the person started age an open item.
- * `now` times the note `withPlanLeftNote` adds, which a caller with no clock leaves out.
+ * `now` times the notes on the agent's milestones, which a caller with no clock leaves out.
  */
 export function recordPrompt<S extends Session>(
   host: Host,
@@ -357,7 +357,7 @@ export function recordPrompt<S extends Session>(
 
   const read = { state: isOwnWords ? withDismissedPrsNamed(state, text) : state, notes: r.notes }
 
-  return now === null ? read : withPlanLeftNote(host, read, now)
+  return now === null ? read : withPlanLeftNote(host, withGoalEditedNote(host, read), now)
 }
 
 export function noteActivity<S extends Session>(s: S, line: string | null): S {

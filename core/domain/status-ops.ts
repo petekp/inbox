@@ -1,6 +1,6 @@
 import type { Milestone, SessionStatus, Subject } from '../../types'
 import type { Op, StatusAnswer } from './status'
-import { hasAgentPlan, isAgentsChange } from './status-agent-plan'
+import { isAgentsChange, isSetByAgent } from './status-agent-plan'
 import { isSubjectSeen } from './status-children'
 import {
   clipWords,
@@ -26,10 +26,10 @@ import {
   moveMilestone,
   withRestatedGoalAsMilestones,
 } from './status-goal-ops'
-import { agentPlanLeftFor, releasedPlan } from './status-goal-gate'
+import { withReleaseSettled } from './status-goal-gate'
 import { headAfterLine, withStaleDescriptionCleared } from './status-head-ops'
 import { openedAtOf, settleGoal, withKeptOpenMilestones } from './status-milestone-work'
-import { withNoGoalNoted } from './status-next-goal'
+import { withNoGoalNoted, withRemovalChecked } from './status-next-goal'
 import { holdingPrRefs, linkedPrRef, NO_PRS } from './status-prs'
 import type { StatusPrs } from './status-prs'
 import {
@@ -184,7 +184,7 @@ export function applyOps(
   /** The name of each milestone an applied GOAL line replaced, by the id the call read, so a later SERVES, NEXT, LINK or WAS line that names the kept milestone by id still finds it. */
   const replacedMilestones = new Map<string, string>()
   const isGoalRemovedSinceRead = last?.goal === null && isRemovedSinceRead(last, readRemovedAt)
-  const isAgentGoalSetSinceRead = last !== null && hasAgentPlan(last) && last.goal?.setAt !== readSetAt
+  const isAgentGoalSetSinceRead = last !== null && isSetByAgent(last) && last.goal?.setAt !== readSetAt
   const isOfEarlierGoal = (op: Op) =>
     (isGoalRemovedSinceRead && GOAL_LINES.has(op.kind)) ||
     (isAgentGoalSetSinceRead && (GOAL_LINES.has(op.kind) || MILESTONE_LINES.has(op.kind)))
@@ -346,8 +346,7 @@ function isRemovedSinceRead(o: SessionStatus, readRemovedAt: number | null): boo
  * on from it. A refused GOAL or RETIRE line is kept for one call: the answer after it, with lines or NO CHANGE, read it.
  * An answer whose only lines are `GOAL: -` changes nothing but the note of the work it judged.
  *
- * The first answer after the agent's milestones were released is the first to read the reply of that turn. When it shows
- * the work back on them, they are the agent's again, and the answer applies as to the agent's own.
+ * `readReleasedAt` is the goal's `releasedSetAt` as the call read it, which `withReleaseSettled` needs.
  */
 export function applyStatus(
   read: SessionStatus | null,
@@ -357,14 +356,13 @@ export function applyStatus(
   readSetAt: number | null = read?.goal?.setAt ?? null,
   readRemovedAt: number | null = read?.goalRemoved?.removedAt ?? null,
   prs: StatusPrs = NO_PRS,
+  readReleasedAt: number | null = read?.goal?.releasedSetAt ?? null,
 ): SessionStatus | null {
-  const plan = read && releasedPlan(read)
-  if (plan) {
-    const applyTo = (o: SessionStatus) => applyStatus(o, answer, now, askIds, readSetAt, readRemovedAt, prs)
-    const returned = applyTo(plan.returned)
-    const isWorkBack = returned !== null && agentPlanLeftFor(returned, now) === null
+  const releasedAt = read?.goal?.releasedSetAt
+  if (read && releasedAt !== undefined) {
+    const apply = (o: SessionStatus) => applyStatus(o, answer, now, askIds, readSetAt, readRemovedAt, prs)
 
-    return isWorkBack ? returned : applyTo(plan.released)
+    return withReleaseSettled(read, apply, readReleasedAt !== releasedAt, now)
   }
   const last = read && withoutAnsweredSteps(read, read.askSubjects, askIds)
   const isNoGoalOnly = answer.kind === 'ops' && answer.ops.every(op => op.kind === 'no-goal')
@@ -389,8 +387,9 @@ export function applyStatus(
   const o = changes ? applyOps(last, changes, now, askIds, readSetAt, readRemovedAt, prs) : pruned
   if (o === null) return null
   const settled = changes ? o : settleGoal(o, now, readSetAt, new Map(), askIds, o, holdingPrRefs(prs), false)
-  const isUndoKept = settled.goalRemoved === null || isRemovedSinceRead(settled, readRemovedAt)
-  const kept = isUndoKept ? settled : { ...settled, goalRemoved: null }
+  const isReadBeforeRemoval = isRemovedSinceRead(settled, readRemovedAt)
+  const isUndoKept = settled.goalRemoved === null || isReadBeforeRemoval
+  const kept = withRemovalChecked(isUndoKept ? settled : { ...settled, goalRemoved: null }, isReadBeforeRemoval)
 
   return withNoGoalNoted(kept, answer, askIds)
 }

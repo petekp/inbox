@@ -1,7 +1,7 @@
-import type { Milestone, SessionStatus } from '../../types'
+import type { Milestone, SessionStatus, StatusGoal } from '../../types'
 import { type Host } from './model-text'
 import type { Op } from './status'
-import { NL, stems } from './status-limits'
+import { namesOtherVersion, NL, stems } from './status-limits'
 import { duration } from './text'
 
 /** Whether the agent set the goal's milestones and holds them, also once the goal is met. */
@@ -50,21 +50,48 @@ export const agentPlanLine = (o: SessionStatus): string | null =>
     ? 'The agent set these milestones as its plan, so they keep their names, order and number. Mark their progress with SET, DONE, STEP and SERVES. MILESTONE for another one, DROP, NEXT, GOAL and RETIRE change nothing until the goal is met.'
     : null
 
-/** Two goals share more than this part of the shorter one's words, as stems, when one edits the other. */
+/** Two goals share at least this part of the shorter one's words, as stems, when one edits the other. */
 const EDIT_SHARE = 0.5
 
 /**
- * Whether `typed` edits the words of the goal `text`, as "Notes 3.0 live" does "Notes 3.0 in the store". One that
- * gives a number in place of the goal's, as "Notes 3.1 live", is another goal.
+ * Whether `typed` edits the words of the goal `text`, as "Notes 3.0 live" does "Notes 3.0 in the store". One that names
+ * another version, as "Notes 3.1 live", is another goal. Words alone cannot tell an edit from a goal like it, as
+ * "Settings page live" after "Billing page live", so `goalEditedText` leaves that to the agent.
  */
-export function isGoalEdit(text: string, typed: string): boolean {
+function isGoalEdit(text: string, typed: string): boolean {
   const [before, after] = [stems(text), stems(typed)]
   const shared = [...after].filter(w => before.has(w)).length
-  const hasNumberOnlyIn = (own: ReadonlySet<string>, other: ReadonlySet<string>) =>
-    [...own].some(w => /\d/.test(w) && !other.has(w))
-  const isOtherNumber = hasNumberOnlyIn(after, before) && hasNumberOnlyIn(before, after)
 
-  return shared > EDIT_SHARE * Math.min(before.size, after.size) && !isOtherNumber
+  return shared > 0 && shared >= EDIT_SHARE * Math.min(before.size, after.size) && !namesOtherVersion(text, typed)
+}
+
+/**
+ * The goal with the words the person `typed`, when they edit one that is not met and holds milestones the agent set,
+ * also between their release and the answer that settles it. Else null.
+ */
+export function editedPlanGoal(o: SessionStatus, typed: string): StatusGoal | null {
+  const g = o.goal
+  const isPlan = g !== null && g.metAt === null && (isSetByAgent(o) || g.releasedSetAt !== undefined)
+
+  return isPlan && isGoalEdit(g.text, typed)
+    ? { ...g, text: typed, source: 'typed', editedFrom: g.editedFrom ?? g.text }
+    : null
+}
+
+/** What the agent reads once, beside a prompt, after the person edited the words of the goal whose milestones it set. */
+export const goalEditedText = (host: Host, o: SessionStatus, before: string): string =>
+  [
+    `inbox: the user changed the goal in ${host.statusIn} from "${before}" to "${o.goal?.text ?? ''}". The milestones you set stay under it:`,
+    ...milestoneLines(o),
+    `If the new goal needs others, send them with ${host.milestonesTool}. Leave goal out, and put the id of each one to drop in remove.`,
+  ].join(NL)
+
+/** `o` once the agent has read that the person edited the goal's words. */
+export function withoutEditedFrom(o: SessionStatus): SessionStatus {
+  if (o.goal?.editedFrom === undefined) return o
+  const { editedFrom: _, ...goal } = o.goal
+
+  return { ...o, goal }
 }
 
 /** `o` with the goal marked, once the agent has read that the work left the milestones it set. */

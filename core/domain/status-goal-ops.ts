@@ -1,6 +1,6 @@
 import type { GoalRefusal, Milestone, SessionStatus, StatusGoal, Subject } from '../../types'
 import type { Op } from './status'
-import { hasAgentPlan, isAgentsChange, isGoalEdit } from './status-agent-plan'
+import { editedPlanGoal, hasAgentPlan, isAgentsChange } from './status-agent-plan'
 import {
   goalRefusal,
   goalRevision,
@@ -443,8 +443,9 @@ export function setTypedGoal(o: SessionStatus, text: string, now: number): Sessi
   if (typed === '') return o
   const g = o.goal
   const isReworded = g !== null && g.metAt === null && hasSameWords(g.text, typed)
-  const isPlanEdited = g !== null && hasAgentPlan(o) && isGoalEdit(g.text, typed)
-  if (isReworded || isPlanEdited) return { ...o, goal: { ...g, text: typed, source: 'typed' } }
+  if (isReworded) return { ...o, goal: { ...g, text: typed, source: 'typed' } }
+  const edited = editedPlanGoal(o, typed)
+  if (edited) return { ...o, goal: edited }
   const goal: StatusGoal = {
     text: typed,
     setAt: now,

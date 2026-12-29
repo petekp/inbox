@@ -1,8 +1,29 @@
 import type { Session } from '../../types'
 import type { Host } from '../domain/model-text'
-import { planLeftText, withAgentToldLeft } from '../domain/status-agent-plan'
+import {
+  goalEditedText,
+  hasAgentPlan,
+  planLeftText,
+  withAgentToldLeft,
+  withoutEditedFrom,
+} from '../domain/status-agent-plan'
 import { agentPlanLeftFor, withLeftPlanReleased } from '../domain/status-goal-gate'
 import { statusChanged } from './session-status'
+
+/** A prompt's notes, with one more when the person edited the words of the agent's goal and it has not read so yet. */
+export function withGoalEditedNote<S extends Session>(
+  host: Host,
+  r: { state: S; notes: string[] },
+): { state: S; notes: string[] } {
+  const o = r.state.ledger.overview
+  const before = o?.goal?.editedFrom
+  if (o === null || before === undefined || !hasAgentPlan(o)) return r
+
+  return {
+    state: { ...r.state, ledger: { ...r.state.ledger, overview: withoutEditedFrom(o) } },
+    notes: [...r.notes, goalEditedText(host, o, before)],
+  }
+}
 
 /**
  * A prompt's notes at `now`, with one more when the work left the milestones the agent set and it has not read so yet.

@@ -6,6 +6,7 @@ import { CLAUDE_CODE } from '../core/domain/model-text'
 import { goalPressed } from '../core/domain/goal-press'
 import { parseStatus } from '../core/domain/status'
 import { applyStatus } from '../core/domain/status-ops'
+import { NO_PRS } from '../core/domain/status-prs'
 import { endTurn } from '../core/runtime/session-turns'
 import { upgradeSession } from '../core/view/session-files'
 import type { Session } from '../types'
@@ -24,7 +25,7 @@ import {
   prompted,
   statusOf,
 } from './set-milestones-world'
-import { MIN, page } from './status-helpers'
+import { MIN, opsOf, page } from './status-helpers'
 
 const PROGRESS =
   'NEW: working | CSV export | writing rows\nSERVES: s1 | m1\nDONE: m2 | comes over\nDONE: m3 | finds notes'
@@ -194,4 +195,130 @@ test('the page draws the agent’s open milestones in the agent’s order, which
     'Beta later',
     'Launch later',
   ])
+})
+
+test('work that changed once after the person removed the goal frees the next goal for good, also when nothing is open again', () => {
+  const idle = answered(planned(), 'NEW: done | Notes page | up', 2 * MIN)
+  const removed = goalPress(idle, 'remove-goal', 3 * MIN)
+  const worked = answered(removed, 'NEW: working | Site page | drafting', 4 * MIN)
+  const finished = answered(worked, 'DONE: Site page | up', 5 * MIN)
+  const site = { goal: 'Company website live', milestones: PARTS }
+
+  expect(call(removed, site, 6 * MIN).result).toContain('until the work changes')
+  expect(statusOf(call(finished, site, 6 * MIN).state).goal?.text).toBe('Company website live')
+})
+
+test('an answer that read the Status before the person removed the goal does not count as changed work', () => {
+  const before = underWay()
+  const removed = goalPress(before, 'remove-goal', 3 * MIN)
+  const late = applyStatus(
+    statusOf(removed),
+    { kind: 'ops', ops: opsOf('DONE: s1 | rows written') },
+    4 * MIN,
+    new Set(),
+    statusOf(before).goal?.setAt ?? null,
+    null,
+  )
+
+  expect(call(holding(late), { goal: 'Company website live', milestones: PARTS }, 5 * MIN).result).toContain(
+    'until the work changes',
+  )
+})
+
+test('a goal removed in an older save stays removed until the work changes', () => {
+  const removed = goalPress(underWay(), 'remove-goal', 3 * MIN)
+  const { goalRemovedFor: _, ...older } = statusOf(removed)
+  const saved = upgradeSession(
+    JSON.parse(JSON.stringify({ ...removed, ledger: { ...removed.ledger, overview: older } })),
+  )
+
+  expect(call(saved, { goal: 'Company website live', milestones: PARTS }, 4 * MIN).result).toContain(
+    'until the work changes',
+  )
+})
+
+test('the agent reads once that the person edited the words of its goal, with both wordings and the milestones that stayed', () => {
+  const edited = goalPress(underWay(), 'type', 3 * MIN, 'Notes v3.0.0 on the web store')
+  const first = prompted(upgradeSession(JSON.parse(JSON.stringify(edited))), 4 * MIN)
+  const wordChanges = (notes: string[]) => notes.filter(note => note.includes('the user changed the goal'))
+
+  expect(wordChanges(first.notes)).toHaveLength(1)
+  expect(wordChanges(first.notes)[0]).toContain(`from "${GOAL}" to "Notes v3.0.0 on the web store"`)
+  expect(wordChanges(first.notes)[0]).toContain('- m1: Export (working)')
+  expect(wordChanges(prompted(first.state, 5 * MIN).notes)).toEqual([])
+  expect(
+    wordChanges(prompted(goalPress(underWay(), 'type', 3 * MIN, 'In the store: Notes 3.0'), 4 * MIN).notes),
+  ).toEqual([])
+})
+
+test('words the person edits after the milestones were released still leave them to the answer that reads the turn', () => {
+  const edited = goalPress(ended(told()), 'type', LEFT_AT + 4 * MIN, 'Notes 3.0 live')
+  const resumed = answered(edited, 'SET: m1 | working | rows again', LEFT_AT + 5 * MIN)
+
+  expect(listed(edited)).toHaveLength(9)
+  expect(listed(answered(resumed, 'DROP: m9 | later', LEFT_AT + 6 * MIN))).toContain('m9 Launch queued')
+})
+
+test('an answer that read the milestones before they were released leaves the choice to the answer that read the turn', () => {
+  const s = ended(told())
+  const { setAt = null } = statusOf(s).goal ?? {}
+  const late = applyStatus(
+    statusOf(s),
+    { kind: 'ops', ops: opsOf('DROP: m9 | later') },
+    LEFT_AT + 4 * MIN,
+    new Set(),
+    setAt,
+    null,
+    NO_PRS,
+    null,
+  )
+  const resumed = answered(holding(late), 'SET: m1 | working | rows again', LEFT_AT + 5 * MIN)
+
+  expect(listed(holding(late))).toContain('m9 Launch queued')
+  expect(statusOf(resumed).goal?.source).toBe('agent')
+})
+
+test('released milestones stay the Status call’s when its answer only parks one or folds away other work', () => {
+  for (const lines of ['SET: m1 | queued | parked for now', 'DROP: s3 | folded in | s2'])
+    expect(statusOf(answered(ended(told()), lines, LEFT_AT + 4 * MIN)).goal?.source).toBe('inferred')
+})
+
+test('a goal that swaps one word of a long one takes over no finished milestone by name, and the agent reads which it left out', () => {
+  const s = call(
+    holding(null),
+    {
+      goal: 'Notes app for Android live in the store',
+      milestones: [{ name: 'Built', status: 'done' }, { name: 'Tested', status: 'done' }, { name: 'Out' }],
+    },
+    MIN,
+  ).state
+  const other = { goal: 'Notes app for iPad live in the store', milestones: phases(['Built', 'Tested', 'Out']) }
+  const refused = call(s, other, 2 * MIN)
+
+  expect(refused.state.ledger).toBe(s.ledger)
+  expect(refused.result).toContain('leaves out "Built", "Tested"')
+  expect(listed(call(s, { ...other, remove: ['m1', 'm2'] }, 2 * MIN).state)).toEqual([
+    'm4 Built queued',
+    'm5 Tested queued',
+    'm6 Out queued',
+  ])
+})
+
+test('an answer that read the goal before opens nothing under a goal the agent set as finished', () => {
+  const before = statusOf(underWay()).goal?.setAt ?? null
+  const met = call(
+    underWay(),
+    { goal: 'Sync rewritten', milestones: PARTS.map(m => ({ ...m, status: 'done' })) },
+    3 * MIN,
+  ).state
+  const late = applyStatus(
+    statusOf(met),
+    { kind: 'ops', ops: opsOf('MILESTONE: queued | Docs written | -') },
+    4 * MIN,
+    new Set(),
+    before,
+  )
+
+  expect(statusOf(met).goal?.metAt).toBe(3 * MIN)
+  expect(listed(holding(late))).toEqual(listed(met))
 })

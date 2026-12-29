@@ -63,7 +63,7 @@ function withLateAnswers(
  * `turnsApplied` when the update landed. The answer is dropped unless `isStatusCallCurrent`. A saved failure stays
  * until a catch-up call writes (`isCatchUp` also covers a run that cannot catch up), since only a catch-up reads the exchange the failed call missed. `readAt` is when the call read the
  * Status. `readSetAt` is when the goal the call read was set, and `readRemovedAt` when the person made the removal it read.
- * `readEnded` are the linked PRs it read as merged or closed.
+ * `readEnded` are the linked PRs it read as merged or closed, and `readReleasedAt` the goal's `releasedSetAt` it read.
  */
 export function appliedStatus<S extends Session>(
   s: S,
@@ -75,6 +75,7 @@ export function appliedStatus<S extends Session>(
   readAt: number | null = now,
   readRemovedAt: number | null = s.ledger.overview?.goalRemoved?.removedAt ?? null,
   readEnded?: readonly string[],
+  readReleasedAt: number | null = s.ledger.overview?.goal?.releasedSetAt ?? null,
 ): S {
   if (!isStatusCallCurrent(s, appliedAfter)) return s
   const askIds = new Set(s.ledger.items.map(i => i.id))
@@ -86,6 +87,7 @@ export function appliedStatus<S extends Session>(
     readSetAt,
     readRemovedAt,
     statusPrsOf(s, readEnded),
+    readReleasedAt,
   )
   const overview = applied && withLateAnswers(s, applied, readAt ?? now, askIds)
 

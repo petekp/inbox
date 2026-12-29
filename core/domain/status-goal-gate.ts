@@ -113,23 +113,47 @@ export function agentPlanLeftFor(o: SessionStatus, now: number): number | null {
  */
 export function withLeftPlanReleased(o: SessionStatus, now: number): SessionStatus {
   if (o.goal?.isAgentToldLeft !== true) return o
-  if (agentPlanLeftFor(o, now) === null) return withoutAgentToldLeft(o)
-  const { agentSetAt: releasedSetAt, isAgentToldLeft: _, ...rest } = o.goal
-  const goal: StatusGoal = { ...rest, source: rest.source === 'typed' ? 'typed' : 'inferred' }
 
-  return { ...o, goal: releasedSetAt === undefined ? goal : { ...goal, releasedSetAt } }
+  return agentPlanLeftFor(o, now) === null ? withoutAgentToldLeft(o) : withPlanReleased(o)
+}
+
+function withPlanReleased(o: SessionStatus): SessionStatus {
+  if (o.goal?.agentSetAt === undefined) return o
+  const { agentSetAt: releasedSetAt, isAgentToldLeft: _, ...goal } = o.goal
+
+  return { ...o, goal: { ...goal, source: goal.source === 'typed' ? 'typed' : 'inferred', releasedSetAt } }
+}
+
+/** Whether an answer applied at `now` started or finished work on the goal. One that parks a milestone, or folds other work away, did not. */
+function isWorkResumed(o: SessionStatus, now: number): boolean {
+  const kept = new Set(o.milestones.filter(m => m.status !== 'dropped').map(m => m.id))
+  const isMoved = (x: Subject | Milestone) => x.changedAt === now && (x.status === 'working' || x.status === 'done')
+
+  return (
+    o.milestones.some(isMoved) ||
+    o.subjects.some(s => isMoved(s) && kept.has(o.serves[s.id] ?? '')) ||
+    !isHeldWorkAtRest(o, now)
+  )
 }
 
 /**
- * `o` when no answer applied since `withLeftPlanReleased`, as the milestones stand when they stay released and when the
- * agent has them back. Null when none were released.
+ * The Status after an answer that `apply` writes at `now`, when `withLeftPlanReleased` released the agent's milestones
+ * and no answer that read the release has applied since. Null when there are none. An answer that shows the work back on
+ * them gives them back to the agent. One from a call that read them before the release, `isReadBefore`, applies as to the
+ * agent's own and leaves the choice to the next.
  */
-export function releasedPlan(o: SessionStatus): { released: SessionStatus; returned: SessionStatus } | null {
+export function withReleaseSettled(
+  o: SessionStatus,
+  apply: (o: SessionStatus) => SessionStatus | null,
+  isReadBefore: boolean,
+  now: number,
+): SessionStatus | null {
   if (o.goal?.releasedSetAt === undefined) return null
   const { releasedSetAt: agentSetAt, ...goal } = o.goal
-  const source = goal.source === 'typed' ? 'typed' : 'agent'
+  const returned = apply({ ...o, goal: { ...goal, source: goal.source === 'typed' ? 'typed' : 'agent', agentSetAt } })
+  if (returned === null || isWorkResumed(returned, now)) return returned
 
-  return { released: { ...o, goal }, returned: { ...o, goal: { ...goal, source, agentSetAt } } }
+  return isReadBefore ? withPlanReleased(returned) : apply({ ...o, goal })
 }
 
 /** The open subjects that hold the goal in place: all it holds, or none once the session moved on from an inferred goal. */

@@ -1,6 +1,6 @@
 import type { Milestone, SessionStatus, StatusGoal } from '../../types'
 import { restatesGoal } from './status-goal-ops'
-import { AGENT_MILESTONES_MAX, hasSameWords, nameKey } from './status-limits'
+import { AGENT_MILESTONES_MAX, hasSameWords, nameKey, stems } from './status-limits'
 import { settleGoal, withoutLinksTo } from './status-milestone-work'
 import { isGoalRemovedForWork } from './status-next-goal'
 import { withNeedsOnWork } from './status-steps'
@@ -78,6 +78,13 @@ function milestoneNow(n: AgentMilestone, was: Milestone | null, id: string, now:
 /** Whether the call's words name another goal than `g`, not `g` in the same words. */
 const isReworded = (g: StatusGoal, text: string | null): text is string => text !== null && !hasSameWords(text, g.text)
 
+/** Whether each text has a word the other lacks, as "Notes for iPad live" and "Notes for Android live" do. */
+function swapsWords(text: string, other: string): boolean {
+  const [x, y] = [stems(text), stems(other)]
+
+  return [...x].some(w => !y.has(w)) && [...y].some(w => !x.has(w))
+}
+
 /** Why the goal may not take the call's words, or null when it may. A typed goal is the person's until it is met. */
 function goalWordsRefusal(o: SessionStatus, call: AgentGoal): AgentGoalRefusal | null {
   const { goal: g } = o
@@ -101,8 +108,9 @@ function goalWordsRefusal(o: SessionStatus, call: AgentGoal): AgentGoalRefusal |
  * leaves out is dropped, so the page's note of what changed names it. Another goal applies at once and starts another
  * list, which keeps only a milestone the call names by id: one of the same name is new, since "Tested" under another
  * goal is other work. The first list under a goal the person just typed is another list too, since the milestones there
- * belong to the goal before it. When the host cannot say who called, another goal may not drop finished or started
- * milestones that `remove` does not name.
+ * belong to the goal before it. Words that nearly restate the goal and swap one, as "Notes for iPad live" after "Notes
+ * for Android live", may be either, so that goal is another one that may not drop finished or started milestones
+ * `remove` does not name. No other goal may when the host cannot say who called.
  *
  * The state the agent gives applies, and then the rules that start, close or reopen a milestone by its work, as
  * `settleGoal` says. `askIds` are the open asks and `prRefs` the open PRs that hold a milestone open.
@@ -124,10 +132,12 @@ export function withAgentGoal(
   const g = o.goal
   const listedIds = new Set(call.milestones.map(m => m.id))
   const live = o.milestones.filter(m => !isDropped(m))
+  const isNearlySame = g !== null && isReworded(g, call.goal) && restatesGoal(call.goal, g.text)
+  const isUnclear = isNearlySame && swapsWords(call.goal ?? '', g.text)
   const isSameGoal =
     g !== null &&
     (!isReworded(g, call.goal) ||
-      restatesGoal(call.goal, g.text) ||
+      (isNearlySame && !isUnclear) ||
       (g.metAt === null && !g.isAwaitingMilestones && live.length > 0 && live.every(m => listedIds.has(m.id))))
   const isSameList = isSameGoal && !g.isAwaitingMilestones
   const found = isSameList ? matched(o, call.milestones) : matchedById(o, call.milestones)
@@ -135,7 +145,7 @@ export function withAgentGoal(
   const leftOut = live.filter(m => !foundIds.has(m.id) && !call.remove.has(m.id))
   const isStarted = (m: Milestone) => m.status !== 'queued' || (isSameList && hasLinkedWork(o, m))
   const isUnmetList = g !== null && g.metAt === null && !g.isAwaitingMilestones
-  const kept = isSameList || (call.isCallerUnknown && isUnmetList) ? leftOut.filter(isStarted) : []
+  const kept = isSameList || ((call.isCallerUnknown || isUnclear) && isUnmetList) ? leftOut.filter(isStarted) : []
   if (kept.length > 0) return { why: 'left-out', milestones: kept, isSameList }
 
   let nextMilestoneId = o.nextMilestoneId

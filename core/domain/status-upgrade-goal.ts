@@ -63,6 +63,7 @@ function goalOf(saved: unknown): StatusGoal | null {
   const isTyped = g?.source === 'typed' || (g?.source !== 'inferred' && g?.source !== 'agent' && isAwaitingMilestones)
   const agentSetAt = time(g?.agentSetAt)
   const releasedSetAt = time(g?.releasedSetAt)
+  const editedFrom = nonEmpty(g?.editedFrom)
   const isAgentGoal = g?.source === 'agent' && agentSetAt !== null
 
   return {
@@ -75,6 +76,7 @@ function goalOf(saved: unknown): StatusGoal | null {
     ...(agentSetAt === null ? {} : { agentSetAt }),
     ...(agentSetAt !== null && g?.isAgentToldLeft === true ? { isAgentToldLeft: true as const } : {}),
     ...(agentSetAt === null && releasedSetAt !== null ? { releasedSetAt } : {}),
+    ...(editedFrom === null ? {} : { editedFrom }),
   }
 }
 

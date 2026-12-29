@@ -49,6 +49,20 @@ export const withGoalRemovedFor = (o: SessionStatus, askIds: ReadonlySet<string>
 export const isGoalRemovedForWork = (o: SessionStatus): boolean =>
   o.goal === null && o.goalRemovedFor === openWork(o.subjects)
 
+/**
+ * `o` after an answer. Work that changed lifts the removal for good, so a later state that looks the same does not
+ * bring it back. An answer from a call that read the Status before the removal, `isReadBefore`, tells of work the person
+ * knew when they removed the goal, so the removal then holds for the work as that answer leaves it.
+ */
+export function withRemovalChecked(o: SessionStatus, isReadBefore: boolean): SessionStatus {
+  const work = openWork(o.subjects)
+  if (o.goalRemovedFor === undefined || o.goalRemovedFor === work) return o
+  if (isReadBefore) return { ...o, goalRemovedFor: work }
+  const { goalRemovedFor: _, ...rest } = o
+
+  return rest
+}
+
 /** `o` after `answer`, noting the work it judged when it answered `GOAL: -` while asked for the next goal. */
 export function withNoGoalNoted(o: SessionStatus, answer: StatusAnswer, askIds: ReadonlySet<string>): SessionStatus {
   const isDeclined = answer.kind === 'ops' && answer.ops.some(op => op.kind === 'no-goal') && isNextGoalAsked(o)
