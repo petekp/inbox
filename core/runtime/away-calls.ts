@@ -1,5 +1,5 @@
 import type { AwayCall, AwayNote, AwaySentence, CallKind, LastHere, Session } from '../../types'
-import { awayCallDue, emptyAwayNote, isAwayCallRunning } from '../domain/away-note'
+import { awayCallDue, emptyAwayNote, isAwayCallRunning, isNoteWatched } from '../domain/away-note'
 import { AWAY_SYSTEM, awayPrompt, checkedSentences, parseAwaySentences } from '../domain/away-sentences'
 import { absenceOf, leftAtOf } from '../domain/presence'
 import { heardCall } from './call-record'
@@ -34,10 +34,19 @@ export function claimedAwayCall<S extends Session>(s: S, now: number, viewerLook
 
 /**
  * The session with the answer of its running call: the sentences the saved work bears out, or the ones it had when the
- * call failed or none of the new ones pass. `readAt` is when the call read the saved work.
+ * call failed or none of the new ones pass. `readAt` is when the call read the saved work. While the person looks at the
+ * note, the new ones are held, so nothing moves under them.
  */
-function answered<S extends Session>(s: S, since: number, answer: AwaySentence[] | null, readAt: number): S {
+function answered<S extends Session>(
+  s: S,
+  since: number,
+  answer: AwaySentence[] | null,
+  readAt: number,
+  watched: { now: number; looks: readonly number[] },
+): S {
   const o = s.ledger.overview
+  const absence = absenceOf(s, watched.now)
+  const isWatched = o !== null && absence?.at === since && isNoteWatched(o, absence, watched.looks)
 
   return withNoteChanged(s, since, note => {
     if (note.call === null) return note
@@ -48,13 +57,16 @@ function answered<S extends Session>(s: S, since: number, answer: AwaySentence[]
     const written = { sentences: passing, coversTo: readAt }
     const call: AwayCall = { ...note.call, outcome: 'answered' }
 
-    return note.call.isOnReturn ? { ...note, call, held: written } : { ...note, call, answer: written, held: null }
+    return isWatched ? { ...note, call, held: written } : { ...note, call, answer: written, held: null }
   })
 }
 
 type AwayStore<S extends Session> = Pick<UpdateHost<S>, 'now' | 'read'> & { viewers?: Pick<ViewerStore, 'read'> }
 
 type AwayHost<S extends Session> = AwayStore<S> & Pick<UpdateHost<S>, 'update' | 'ask' | 'inOrder'>
+
+const viewerLooks = async <S extends Session>({ viewers }: AwayStore<S>, now: number): Promise<number[]> =>
+  statusShownSince((await viewers?.read()) ?? {}, now)
 
 /** Runs the claimed call once the session's earlier Status calls have finished, and saves its answer. */
 function writeSentences<S extends Session>(host: AwayHost<S>): Promise<void> {
@@ -65,7 +77,9 @@ function writeSentences<S extends Session>(host: AwayHost<S>): Promise<void> {
     if (o === null || absence === null || !isAwayCallRunning(absence.note, at)) return
     const heard = await heardCall(host.ask, awayPrompt(o, absence, at), AWAY_SYSTEM, AWAY_CALL, () => host.now())
     const answer = heard.text === null ? null : parseAwaySentences(heard.text)
-    await host.update(x => answered(x, absence.at, answer, at))
+    const now = await host.now()
+    const looks = await viewerLooks(host, now)
+    await host.update(x => answered(x, absence.at, answer, at, { now, looks }))
   })
 }
 
@@ -74,7 +88,7 @@ async function dueNow<S extends Session>(host: AwayStore<S>): Promise<{ now: num
   const [s, now] = await Promise.all([host.read(), host.now()])
   const absence = absenceOf(s, now)
   if (absence === null || absence.read !== null) return null
-  const looks = statusShownSince((await host.viewers?.read()) ?? {}, now)
+  const looks = await viewerLooks(host, now)
 
   return awayCallDue(s, now, looks) === null ? null : { now, looks }
 }

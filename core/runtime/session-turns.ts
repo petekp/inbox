@@ -256,8 +256,8 @@ export function turnEnded<S extends Session>(s: S, at: number | null, clock?: nu
  * before it fold, as `core/view/timing.ts:isSettledInPlace` says.
  */
 export function messageTyped<S extends Session>(s: S, at: number, text: string, delegate: DelegateRead): S {
-  if (isAgentMessage(text)) return s
   if (isLaunchPrompt(s, delegate)) return { ...s, presence: { ...s.presence, launchedAt: at } }
+  if (isAgentMessage(text)) return s
   const look = s.ledger.overview?.look ?? null
   const hereBefore = lastHereOf(s)?.at ?? -Infinity
   const here = personHere(look === null ? s : noteShown(s, look.startedAt, at, hereBefore), at)

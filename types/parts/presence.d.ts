@@ -66,8 +66,8 @@ export type AwayNote = {
   /** What the note says. Null before a call answered. */
   answer: AwayAnswer | null
   /**
-   * What a call on their return wrote. It becomes `answer` when a look ends or the next one starts, so nothing moves
-   * under the person as it arrives.
+   * What a call wrote while a person who came back had the Status open. It becomes `answer` when a look ends or the next
+   * one starts, so nothing moves under them as it arrives.
    */
   held: AwayAnswer | null
   call: AwayCall | null

@@ -1,5 +1,5 @@
 import type { GoalRefusal, GoalRemoved, Milestone, SessionStatus, StatusGoal, Subject } from '../../types'
-import { nameKey, namesOtherVersion, REMOVED_KEPT, STATUSES } from './status-limits'
+import { nameKey, namesOtherVersion, PAST_STEPS_KEPT, REMOVED_KEPT, STATUSES } from './status-limits'
 import { openWork } from './status-next-goal'
 import { stepLineOf, stillNeedsOf } from './status-upgrade-steps'
 import { savedWorkLinks } from './status-work-links'
@@ -10,6 +10,7 @@ type GoalFields = Pick<
   | 'removedGoals'
   | 'goalRemoved'
   | 'milestones'
+  | 'pastSteps'
   | 'nextMilestoneId'
   | 'serves'
   | 'goalRefused'
@@ -171,6 +172,7 @@ export function goalFields(o: Record<string, unknown>, subjects: readonly Subjec
   const keys = saved.flatMap((d: unknown) => (typeof d === 'string' ? [nameKey(d)] : []))
   const removed = [...new Set(keys)].filter(key => key !== '')
   const goal = goalOf(o.goal)
+  const pastSteps = milestonesOf(o.pastSteps).slice(-PAST_STEPS_KEPT)
   const goalRemoved = goalRemovedOf(o.goalRemoved)
   const isRemovedUnnoted = goal === null && goalRemoved !== null
   const removedFor =
@@ -181,6 +183,7 @@ export function goalFields(o: Record<string, unknown>, subjects: readonly Subjec
     removedGoals: removed.slice(-REMOVED_KEPT),
     goalRemoved,
     milestones,
+    ...(pastSteps.length === 0 ? {} : { pastSteps }),
     nextMilestoneId: Math.max(time(o.nextMilestoneId) ?? 1, milestones.length + 1),
     serves,
     goalRefused: goalRefusedOf(o.goalRefused),

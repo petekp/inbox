@@ -5,11 +5,17 @@ import {
   AWAY_WORK_CHARS,
   awayPrompt,
   checkedSentences,
+  currentSentences,
   parseAwaySentences,
 } from '../core/domain/away-sentences'
+import { hasUncoveredChange } from '../core/domain/away-note'
+import { removeGoal, setTypedGoal } from '../core/domain/status-goal-ops'
+import { upgradeStatus } from '../core/domain/status-upgrade'
 import type { Milestone, SessionStatus } from '../types'
 import { noteOf, said, withNote } from './away-helpers'
 import { LEFT, NOW, sessionOf, statusOf } from './steps-helpers'
+import { linked, MIN } from './status-goal-gate-world'
+import { after } from './status-helpers'
 import { test } from './test-with-timeout'
 
 const work = (more: Partial<Milestone>): SessionStatus => {
@@ -59,6 +65,59 @@ describe('a sentence is kept only when the saved work bears it out', () => {
     expect(kept('Offline edits are kept in the released app.', work({}))).toBe(false)
     expect(kept('Offline edits are kept from 2.4.1 on.', work({ text: 'released in 2.4.0' }))).toBe(false)
     expect(kept('Offline sync is released in 2.4.1.', work({ text: 'released in v2.4.1' }))).toBe(true)
+    const release = work({ name: 'Release checks', text: 'all pass' })
+    expect(kept('The release passed its checks and is released.', release)).toBe(false)
+  })
+
+  test('what went wrong leaves once any of its work is fixed', () => {
+    const o = statusOf(
+      [
+        ['Offline sync', 'done'],
+        ['Photo import', 'working'],
+      ],
+      LEFT + 1000,
+    )
+    const wrong = (cites: string[]) => said('went-wrong', cites, 'Photos and offline edits get lost.')
+    expect(checkedSentences([wrong(['m2'])], o)).toHaveLength(1)
+    expect(checkedSentences([wrong(['m1', 'm2'])], o)).toHaveLength(0)
+  })
+})
+
+describe('work finished under a goal that changed since', () => {
+  const WORK = 'NEW: working | Reader | under way\nNEW: queued | Themes | not started'
+  const FIRST = 'GOAL: Reader ready to demo | done Offline sync: edits are kept offline; working Photo import'
+  const NEXT = 'GOAL: Themes in the shop | queued Theme list; queued Theme prices'
+  const synced = said('use-now', ['m1'], 'Your offline edits are kept.')
+  const first = () => after(null, `${WORK}\n${FIRST}`, 20)
+
+  test('still counts under the next goal, and after a reload', () => {
+    const replaced = after(first(), `DONE: s1 | ready\nDONE: m2 | photos import\nSERVES: s2 | -\n${NEXT}`, 30)
+    const typed = setTypedGoal(first(), 'Ship the shop', 30)
+    const removed = removeGoal(first(), 30)
+    for (const o of [replaced, typed, removed]) {
+      expect(o.milestones.some(m => m.id === 'm1' && !o.goal?.isAwaitingMilestones)).toBe(false)
+      expect(currentSentences({ sentences: [synced], coversTo: 25 }, o)).toEqual([synced])
+      expect(currentSentences({ sentences: [synced], coversTo: 25 }, upgradeStatus(o) ?? o)).toEqual([synced])
+    }
+  })
+
+  test('does not count as changed when a revised goal names it again, and leaves when that goal opens it again', () => {
+    const at = 25 * MIN
+    const o = after(linked(), 'SET: m2 | working | crash fix in review', 22 * MIN)
+    const revised = (sync: string) =>
+      after(
+        o,
+        `GOAL: Notes 2.5 on the web | ${sync} Sync fixed; working Cleanup done; queued Web release live\nSERVES: s2 | -`,
+        at,
+      )
+    const told = { sentences: [said('use-now', ['m1'], 'Your notes sync again.')], coversTo: at }
+    const syncAlone = (x: SessionStatus) => ({ ...x, subjects: [], milestones: x.milestones.slice(0, 1) })
+    const left = { at: 24 * MIN, goalSetAt: null, steps: null, read: null }
+
+    expect(revised('done').goal?.setAt).toBe(at)
+    expect(hasUncoveredChange(syncAlone(revised('done')), left, null, at + MIN)).toBe(false)
+    expect(currentSentences(told, revised('done'))).toHaveLength(1)
+    expect(currentSentences(told, revised('working'))).toEqual([])
   })
 })
 

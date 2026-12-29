@@ -32,6 +32,8 @@ export const MILESTONES_MAX = 5
 export const MILESTONES_MIN = 2
 /** The most milestones the agent may set with `set_milestones`: an approved plan often has more phases than the Status call may name. */
 export const AGENT_MILESTONES_MAX = 12
+/** How many finished milestones of earlier goals a Status keeps. */
+export const PAST_STEPS_KEPT = 20
 /**
  * The most subjects, open or done, one open milestone should serve, as many as the open subjects the page keeps. Past it
  * the milestone collects whatever work comes along instead of naming one outcome, and the Status call is asked to split

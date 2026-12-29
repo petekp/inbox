@@ -28,8 +28,11 @@ import type { Agent } from './model-agents'
 const MIN = 0.75
 /** A run never spends more than this, counting the calls out when it reaches `--max-cost`. */
 const HARD_LIMIT_USD = 1
-/** More than one Sonnet call can cost here, at the output cap. A call that reports no cost counts as this much. */
-const CALL_CEILING_USD = 0.07
+/**
+ * More than one Sonnet run can cost here: `claude -p` makes four requests when a reply is cut at the output cap. A run that
+ * reports no cost counts as this much.
+ */
+const CALL_CEILING_USD = 0.2
 
 const { values } = parseArgs({
   options: {
@@ -38,10 +41,10 @@ const { values } = parseArgs({
     case: { type: 'string', multiple: true },
     out: { type: 'string' },
     with: { type: 'string' },
-    parallel: { type: 'string', default: '3' },
+    parallel: { type: 'string', default: '2' },
     'dry-run': { type: 'boolean', default: false },
     'max-calls': { type: 'string' },
-    'max-cost': { type: 'string', default: '0.75' },
+    'max-cost': { type: 'string', default: '0.6' },
   },
 })
 const agents = selectAgents(values.agent)
@@ -164,7 +167,12 @@ async function once(agent: Agent, c: AwayCase, n: number): Promise<Result> {
   if (answer.text === null) {
     const isOutage = isAuthOrQuotaError(answer.error)
 
-    return { ...base, error: answer.error ?? `${agent} gave no answer`, ...(isOutage ? { isOutage } : {}) }
+    return {
+      ...base,
+      error: answer.error ?? `${agent} gave no answer`,
+      ...(isOutage ? { isOutage } : {}),
+      ...(answer.isCut ? { repeatsOnRetry: true } : {}),
+    }
   }
   if (agent === 'claude' && !claudeModelMatches(CLAUDE_MODEL, answer.model))
     return { ...base, error: `claude ran ${answer.model ?? 'an unknown model'}, not ${CLAUDE_MODEL}` }

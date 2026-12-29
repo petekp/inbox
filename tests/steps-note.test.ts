@@ -49,12 +49,14 @@ describe('the note of what changed while the person was away', () => {
   })
 
   test('says in one line that the sentences are on their way, and that they failed, with nothing to open', () => {
-    const summing = [told({}), told({ call: call('running') }), lookedAt(finished(), NOW - 1000)]
+    const summing = [told({ call: call('running') }), lookedAt(finished(), NOW - 1000)]
     const failed = [
       told({ call: call('failed') }),
       told({ call: call('running', NOW - AWAY_CALL_LIMIT_MS) }),
       lookedAt(finished(), NOW - AWAY_CALL_LIMIT_MS),
     ]
+    const nothingAnswered = { answer: { sentences: [], coversTo: LEFT + 500 }, call: call('answered') }
+    const uncovered = [told({}), told(nothingAnswered), lookedAt(told(nothingAnswered), NOW - 500)]
     for (const s of summing)
       expect(noteAt(s)).toMatchObject({
         isEmpty: true,
@@ -65,6 +67,19 @@ describe('the note of what changed while the person was away', () => {
         isEmpty: true,
         title: expect.stringMatching(/^Couldn't sum up what changed since /),
       })
+    for (const s of uncovered)
+      expect(noteAt(s)).toMatchObject({
+        isEmpty: true,
+        title: expect.stringMatching(/^What changed since .* isn't covered yet\.$/),
+      })
+  })
+
+  test('says that nothing matters only when no work changed after that answer', () => {
+    const looked = (coversTo: number) =>
+      noteAt(told({ held: { sentences: [], coversTo }, call: call('answered') }, lookedAt(finished(), NOW - 500)))
+        ?.title
+    expect(looked(NOW)).toMatch(/^Nothing you need to know since /)
+    expect(looked(LEFT + 500)).toMatch(/isn't covered yet\.$/)
   })
 
   test('is not there when nothing changed, or when nothing that changed matters to the person', () => {
@@ -88,10 +103,10 @@ describe('the note of what changed while the person was away', () => {
     expect(noteAt(read, NOW + 2 * LOOK_MIN_MS)?.sentences.map(x => x.text)).toEqual([SYNC.text])
   })
 
-  test('stays unread while it could not say what changed', () => {
-    const back = personHere(told({ call: call('failed') }), NOW)
-    const looked = noteShown(back, NOW, NOW + LOOK_MIN_MS)
-    expect(looked.presence.back?.read).toBeNull()
-    expect(noteAt(looked, NOW + LOOK_MIN_MS)?.title).toMatch(/^Couldn't sum up/)
+  test('leaves once a look has shown that the sentences failed, and stays while they are being written', () => {
+    const lookedAfter = (outcome: AwayCall['outcome']) =>
+      noteShown(personHere(told({ call: call(outcome) }), NOW), NOW, NOW + LOOK_MIN_MS)
+    expect(noteAt(lookedAfter('failed'), NOW + LOOK_MIN_MS)).toBeNull()
+    expect(noteAt(lookedAfter('running'), NOW + LOOK_MIN_MS)?.title).toMatch(/^Summing up/)
   })
 })

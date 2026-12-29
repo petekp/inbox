@@ -1,5 +1,5 @@
 import type { Absence, AwayAnswer, AwaySentence, SessionStatus, SubjectStatus } from '../../types'
-import { awayWorkOf, movedAt } from './away-note'
+import { awayWorkOf, movedAt, workCited } from './away-note'
 import type { AwayWork } from './away-note'
 import { hasSameWords, isFiledForLater, isOpen, NL, stem, stems, VERSION, words } from './status-limits'
 import { sliceHead } from './text'
@@ -111,8 +111,7 @@ export function parseAwaySentences(answer: string): AwaySentence[] | null {
 }
 
 const citedOf = (o: SessionStatus, { cites }: AwaySentence): AwayWork[] | null => {
-  const work = awayWorkOf(o)
-  const cited = cites.map(id => work.find(x => x.id === id))
+  const cited = cites.map(id => workCited(o, id))
   const known = cited.filter(x => x !== undefined)
 
   return known.length > 0 && known.length === cited.length ? known : null
@@ -133,14 +132,15 @@ function isInUse(x: AwayWork): boolean {
 const isStillToCome = (x: AwayWork): boolean => x.status !== 'dropped' && !isInUse(x)
 
 /**
- * Whether the saved work still bears `sentence` out: what they can use has reached them, and what comes next or went
- * wrong is about work that has not.
+ * Whether the saved work still bears `sentence` out: what they can use has reached them, what went wrong is all about
+ * work that has not, and what comes next is about some that has not.
  */
 function isSentenceCurrent(sentence: AwaySentence, o: SessionStatus): boolean {
   const cited = citedOf(o, sentence)
   if (cited === null) return false
+  if (sentence.kind === 'use-now') return cited.every(isInUse)
 
-  return sentence.kind === 'use-now' ? cited.every(isInUse) : cited.some(isStillToCome)
+  return sentence.kind === 'went-wrong' ? cited.every(isStillToCome) : cited.some(isStillToCome)
 }
 
 /** The mark a sentence has: that of its work still to come, or a finished one's. */
@@ -148,22 +148,28 @@ export function sentenceStatus(sentence: AwaySentence, o: SessionStatus): Subjec
   return citedOf(o, sentence)?.find(isOpen)?.status ?? 'done'
 }
 
-/** Words that say work reached people, which a sentence takes from the saved work and never adds. */
-const REACHED_WORDS = new Set(['released', 'published', 'installed', 'shipped', 'deployed', 'live'].map(stem))
+/** Words that say work reached people, which a sentence takes from what the saved work says and never adds. */
+const REACHED_WORDS = new Set(['released', 'published', 'installed', 'shipped', 'deployed', 'live'])
 
-/** Whether the saved work `sentence` cites names what it says, with each version and each word of a release in it. */
+/**
+ * Whether the saved work `sentence` cites names what it says, with each version in it. A word that says the work reached
+ * people must be in what is saved of the work, not in its name alone, and in that form when they can use it now.
+ */
 function isSentenceGrounded(sentence: AwaySentence, o: SessionStatus): boolean {
   const cited = citedOf(o, sentence)
   if (cited === null) return false
-  const saved = cited.map(x => `${x.name} ${x.text} ${needsOf(x)}`).join(' ')
+  const told = cited.map(x => `${x.text} ${needsOf(x)}`).join(' ')
+  const saved = [...cited.map(x => x.name), told].join(' ')
   const savedStems = stems(saved)
+  const [toldWords, toldStems] = [new Set(words(told)), stems(told)]
   const said = [...words(sentence.text)]
   const plain = (version: string) => version.replace(/^v/, '')
   const savedVersions = new Set([...words(saved)].map(plain))
   const isNamed = said.some(w => savedStems.has(stem(w)))
   const isClaimSaved = said.every(w => {
     if (VERSION.test(w)) return savedVersions.has(plain(w))
-    return !REACHED_WORDS.has(stem(w)) || savedStems.has(stem(w))
+    if (!REACHED_WORDS.has(w)) return true
+    return sentence.kind === 'use-now' ? toldWords.has(w) : toldStems.has(stem(w))
   })
   const isLabelAlone = cited.some(x => hasSameWords(x.name, sentence.text))
 

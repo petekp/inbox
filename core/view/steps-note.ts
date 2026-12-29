@@ -1,5 +1,12 @@
-import type { Absence, AwaySentence, Decision, Session, SessionStatus } from '../../types'
-import { AWAY_CALL_LIMIT_MS, cameBackAt, hasUncoveredChange, isAwayCallRunning } from '../domain/away-note'
+import type { Absence, AwayAnswer, AwaySentence, Decision, Session, SessionStatus } from '../../types'
+import {
+  AWAY_CALL_LIMIT_MS,
+  cameBackAt,
+  hasAwayCallFailed,
+  hasUncoveredChange,
+  isAwayCallRunning,
+  isReturnCallLeft,
+} from '../domain/away-note'
 import { currentSentences, sentenceStatus } from '../domain/away-sentences'
 import { choiceId, keptChoices } from '../domain/choices'
 import { choiceReply } from './choice-reply'
@@ -138,22 +145,33 @@ function toldOf(o: SessionStatus, absence: Absence, now: number): Told | null {
   const { note } = absence
   const when = momentText(absence.at, now)
   const titled = (title: string): Told => ({ title, sentences: [], later: null, isArrived: false })
+  const hasMore = (answer: AwayAnswer | null | undefined) => hasUncoveredChange(o, absence, answer?.coversTo, now)
   const said = currentSentences(note?.answer, o)
-  if (said.length > 0) {
-    const later = hasUncoveredChange(o, absence, note?.answer?.coversTo, now) ? LATER_TEXT : null
-    return { title: `Since ${when}`, sentences: said, later, isArrived: false }
-  }
+  if (said.length > 0)
+    return {
+      title: `Since ${when}`,
+      sentences: said,
+      later: hasMore(note?.answer) ? LATER_TEXT : null,
+      isArrived: false,
+    }
   if (isAwayCallRunning(note, now)) return titled(`Summing up what changed since ${when}…`)
-  if (note?.held) {
-    const arrived = currentSentences(note.held, o)
-    if (arrived.length === 0) return titled(`Nothing you need to know since ${when}.`)
-    return { title: `Since ${when}`, sentences: arrived, later: null, isArrived: true }
-  }
-  if (absence.read !== null || !hasUncoveredChange(o, absence, note?.answer?.coversTo, now)) return null
-  const cameAt = cameBackAt(absence, o.look ? [o.look.startedAt] : []) ?? now
-  const isCallComing = (note?.call?.outcome ?? 'answered') === 'answered' && now - cameAt < AWAY_CALL_LIMIT_MS
+  const arrived = currentSentences(note?.held, o)
+  if (arrived.length > 0)
+    return {
+      title: `Since ${when}`,
+      sentences: arrived,
+      later: hasMore(note?.held) ? LATER_TEXT : null,
+      isArrived: true,
+    }
+  if (absence.read !== null) return null
+  if (!hasMore(note?.held ?? note?.answer)) return note?.held ? titled(`Nothing you need to know since ${when}.`) : null
+  const cameAt = cameBackAt(absence, o.look ? [o.look.startedAt] : [])
+  const isCallLeft = isReturnCallLeft(note?.call ?? null, cameAt, now)
+  const isCallComing = isCallLeft && now - (cameAt ?? now) < AWAY_CALL_LIMIT_MS
+  if (isCallComing) return titled(`Summing up what changed since ${when}…`)
+  if (isCallLeft || hasAwayCallFailed(note, now)) return titled(`Couldn't sum up what changed since ${when}.`)
 
-  return titled(isCallComing ? `Summing up what changed since ${when}…` : `Couldn't sum up what changed since ${when}.`)
+  return titled(`What changed since ${when} isn't covered yet.`)
 }
 
 /** The note for `absence`, or null when there is nothing to say of it and the agent decided nothing in it. */

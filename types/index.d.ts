@@ -220,6 +220,11 @@ export type SessionStatus = {
    */
   goalRemoved: GoalRemoved | null
   milestones: Milestone[]
+  /**
+   * The newest finished milestones of goals that changed since, oldest first, for what tells the person what finished
+   * while they were away. Absent until a goal with one changes, and in a Status an earlier build saved.
+   */
+  pastSteps?: Milestone[]
   nextMilestoneId: number
   /** What each subject serves, by subject id, as the Status call linked them. A subject with no entry is not linked yet. */
   serves: Record<string, Serves>
@@ -791,8 +796,8 @@ export type AwayNote = {
   /** What the note says. Null before a call answered. */
   answer: AwayAnswer | null
   /**
-   * What a call on their return wrote. It becomes `answer` when a look ends or the next one starts, so nothing moves
-   * under the person as it arrives.
+   * What a call wrote while a person who came back had the Status open. It becomes `answer` when a look ends or the next
+   * one starts, so nothing moves under them as it arrives.
    */
   held: AwayAnswer | null
   call: AwayCall | null

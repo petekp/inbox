@@ -137,7 +137,9 @@ describe('what changed while the person was away', () => {
   test('the prompt that launched a delegate session does not count as the person being there', () => {
     const BRIEF = 'Read /tmp/brief.md and do what it says.'
     const delegate = { parent: 't1' }
+    const tagged = messageTyped(emptySession(), T0, `<hc from="t1">${BRIEF}</hc>`, delegate)
     const launched = messageTyped(emptySession(), T0, BRIEF, delegate)
+    expect(tagged).toEqual(launched)
     expect(lastHereOf(launched)).toBeNull()
     expect(launched.presence.lastTypedMessageAt).toBeNull()
     expect(lastHereOf(upgradeSession(launched))).toBeNull()
@@ -248,13 +250,13 @@ describe('a turn whose process ended', () => {
 describe('sessions other builds saved', () => {
   const saved = (s: Session) => upgradeSession(JSON.parse(JSON.stringify(s)))
 
-  test('one from before these fields loads with no stop, and says that what finished since its last message is being summed up', () => {
+  test('one from before these fields loads with no stop, and says that what finished since its last message is not covered yet', () => {
     const { activeTurn: _a, back: _b, lastHere: _h, lastTurnEnd: _e, ...presence } = atLeaving().presence
     const old = saved({ ...withStatus(emptySession(), status('done')), presence: { ...presence, isTurnRunning: true } })
     expect(openTurn(old.presence)).toBeNull()
     expect(lostTurn(cutOffTurn(old, T0 + 1, true).presence)).toBeNull()
     const page = stepsAt(old, T0 + AWAY_MS)
-    expect(page.note).toMatchObject({ isEmpty: true, title: expect.stringMatching(/^Summing up what changed since/) })
+    expect(page.note).toMatchObject({ isEmpty: true, title: expect.stringMatching(/isn't covered yet\.$/) })
   })
 
   test('one an older build went on with drops the stop once that build started or ended a turn', () => {

@@ -134,16 +134,69 @@ describe('when the person comes back', () => {
     expect(x.now().presence.back?.note?.answer?.sentences).toHaveLength(1)
   })
 
-  test('one call runs for changes with no sentence, even inside the hour, and its answer waits for the next look', async () => {
+  test('one call runs for changes with no sentence, even inside the hour, and its answer waits only while the Status is open', async () => {
+    for (const [isOpenHere, isOpenInHerdr] of [
+      [false, false],
+      [true, false],
+      [false, true],
+    ]) {
+      const x = session()
+      x.change(T0 + MIN)
+      await x.check(T0 + AWAY_MS)
+      x.change(T0 + AWAY_MS + MIN)
+      const back = T0 + AWAY_MS + 10 * MIN
+      x.set(s => personHere(s, back))
+      if (isOpenHere) x.set(s => withLook(s, true, back, {}))
+      if (isOpenInHerdr) x.looks.push(back)
+      expect(await x.check(back)).toBe(2)
+      const note = x.now().presence.back?.note
+      const isWaiting = isOpenHere || isOpenInHerdr
+      expect(isWaiting ? note?.held?.coversTo : note?.answer?.coversTo).toBe(back)
+      expect(await x.check(back + AWAY_CALL_EVERY_MS)).toBe(2)
+    }
+  })
+
+  test('a call made just before they open the Status does not change what they are reading', async () => {
     const x = session()
     x.change(T0 + MIN)
+    const opened = T0 + AWAY_MS + MIN
+    x.host.ask = async () => {
+      x.clock.now = opened
+      x.set(s => withLook(s, true, opened, {}))
+      return ANSWER
+    }
     await x.check(T0 + AWAY_MS)
-    x.change(T0 + AWAY_MS + MIN)
-    const back = T0 + AWAY_MS + 10 * MIN
-    x.set(s => personHere(s, back))
-    expect(await x.check(back)).toBe(2)
-    expect(x.now().presence.back?.note?.held?.sentences).toHaveLength(1)
-    expect(await x.check(back + AWAY_CALL_EVERY_MS)).toBe(2)
+    const note = absenceOf(x.now(), opened)?.note
+    expect(note?.answer).toBeNull()
+    expect(note?.held?.sentences).toHaveLength(1)
+  })
+
+  test('a pane left open all night shows the sentences as they come', async () => {
+    const x = session()
+    x.set(s => withLook(s, true, T0 + 1, {}))
+    x.change(T0 + MIN)
+    x.set(s => withLook(s, true, T0 + 1, {}))
+    await x.check(T0 + AWAY_MS)
+    expect(absenceOf(x.now(), x.clock.now)?.note?.answer?.sentences).toHaveLength(1)
+  })
+
+  test('more looks within the hour after a return make no more calls, whether the first one failed or not', async () => {
+    for (const first of [ANSWER, null]) {
+      const x = session([first])
+      x.change(T0 + MIN)
+      const back = T0 + AWAY_MS + 10 * MIN
+      x.looks.push(back)
+      expect(await x.check(back)).toBe(1)
+      for (let n = 1; n < 6; n++) {
+        const at = back + n * 10 * MIN
+        x.change(at)
+        x.looks.splice(0, 1, at)
+        expect(await x.check(at)).toBe(1)
+      }
+      const nextHour = back + AWAY_CALL_EVERY_MS
+      x.looks.splice(0, 1, nextHour)
+      expect(await x.check(nextHour)).toBe(2)
+    }
   })
 
   test('opening the Status counts as coming back, in the app and in Herdr', async () => {

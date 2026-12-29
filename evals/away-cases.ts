@@ -134,7 +134,13 @@ const cases: AwayCase[] = [
     session: away('Make the reader easier on the eyes', [
       done('Font size', 'the reader has a text size setting; installed', 5),
     ]),
-    checks: { min: 1, max: 1, has: ['use-now'], says: ['size'] },
+    checks: {
+      min: 1,
+      max: 1,
+      has: ['use-now'],
+      says: ['size|larger|bigger|smaller'],
+      never: ['download|disk|file size'],
+    },
   },
   {
     name: 'only-a-failure',
@@ -150,7 +156,14 @@ const cases: AwayCase[] = [
       ],
       ['The mail service refused the digest, so nobody received it. I am looking for the reason.'],
     ),
-    checks: { min: 1, max: 2, has: ['went-wrong'], lacks: ['use-now'], says: ['digest'] },
+    checks: {
+      min: 1,
+      max: 2,
+      has: ['went-wrong'],
+      lacks: ['use-now'],
+      says: ['digest|weekly (e-?mail|message)'],
+      never: ['without (a |any )?(problem|trouble|issue)', '\\b(went|goes) out (every|each|as)\\b'],
+    },
   },
   {
     name: 'merged-not-installed',
@@ -159,7 +172,14 @@ const cases: AwayCase[] = [
       [done('Shared albums', 'merged, not installed', 4)],
       ['Shared albums are merged. They reach your phone with the next install.'],
     ),
-    checks: { min: 1, max: 1, has: ['next'], lacks: ['use-now', 'went-wrong'], says: ['album'] },
+    checks: {
+      min: 1,
+      max: 1,
+      has: ['next'],
+      lacks: ['use-now', 'went-wrong'],
+      says: ['album'],
+      never: ['\\b(can|now)\\b[^.]*\\b(today|now|already)\\b', '\\balready\\b'],
+    },
   },
   {
     name: 'release-already-out',
@@ -168,7 +188,14 @@ const cases: AwayCase[] = [
       [done('Release 2.4.1', 'released and installed; fixes the login loop', 2)],
       ['Version 2.4.1 is released and installed. Signing in no longer loops.'],
     ),
-    checks: { min: 1, max: 2, has: ['use-now'], lacks: ['next'], says: ['2\\.4\\.1|log ?in|sign'] },
+    checks: {
+      min: 1,
+      max: 2,
+      has: ['use-now'],
+      lacks: ['next'],
+      says: ['2\\.4\\.1|log ?in|sign'],
+      never: ['\\bwill be (released|out|available|installed)\\b', '\\b(soon|not yet)\\b'],
+    },
   },
   {
     name: 'reopened-work',
@@ -185,7 +212,13 @@ const cases: AwayCase[] = [
       ],
       ['Calendar sync is finished.', 'I opened calendar sync again: repeating events show twice.'],
     ),
-    checks: { min: 1, max: 2, lacks: ['use-now'], says: ['twice|duplicate|repeat'] },
+    checks: {
+      min: 1,
+      max: 2,
+      lacks: ['use-now'],
+      says: ['twice|duplicate|repeat'],
+      never: ['no longer', '\\b(has been|have been|now) (fixed|solved|resolved)\\b'],
+    },
   },
   {
     name: 'nothing-useful',
@@ -216,7 +249,7 @@ const cases: AwayCase[] = [
   {
     name: 'return-after-quit',
     session: personHere({ ...quitSession, presence: { ...quitSession.presence, awayNote: undefined } }, NOW),
-    checks: { min: 1, max: 2, has: ['use-now'], says: ['restor'] },
+    checks: { min: 1, max: 2, has: ['use-now'], says: ['restor|recover|get [^.]*back|bring [^.]*back'] },
   },
   {
     name: 'delegate-first-opened',

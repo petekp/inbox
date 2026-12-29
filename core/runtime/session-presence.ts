@@ -1,5 +1,12 @@
 import { AWAY_MS, leftAtOf, noteSince, stepsAt } from '../domain/presence'
-import { awayWorkOf, emptyAwayNote, hasUncoveredChange, movedAt } from '../domain/away-note'
+import {
+  awayWorkOf,
+  emptyAwayNote,
+  hasAwayCallFailed,
+  hasUncoveredChange,
+  isAwayCallRunning,
+  movedAt,
+} from '../domain/away-note'
 import { sliceHead } from '../domain/text'
 import { LOOK_MIN_MS } from '../domain/status-children'
 import { isChoiceId } from '../domain/choices'
@@ -97,12 +104,15 @@ export function heldAnswerReleased<S extends Pick<Session, 'presence'>>(s: S): S
   return { ...s, presence }
 }
 
-/** Whether a look that ended at `endedAt` told the person all that `note`, as the look drew it, will say of `absence`. */
+/**
+ * Whether a look that ended at `endedAt` told the person all that `note`, as the look drew it, will say of `absence`. That
+ * a call failed is all it will say of the changes that call read.
+ */
 function isToldBy(note: AwayNote | undefined, absence: Absence, { ledger }: Watched, endedAt: number): boolean {
-  const isStillWriting = Boolean(note?.held) || note?.call?.outcome === 'running'
+  const isStillWriting = Boolean(note?.held) || isAwayCallRunning(note, endedAt)
   const hasChange = ledger.overview !== null && hasUncoveredChange(ledger.overview, absence, null, endedAt)
 
-  return !isStillWriting && (!hasChange || Boolean(note?.answer))
+  return !isStillWriting && (!hasChange || Boolean(note?.answer) || hasAwayCallFailed(note, endedAt))
 }
 
 /**
