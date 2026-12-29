@@ -350,4 +350,9 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     answer: 'DONE: s3 | on your phone',
     breaks: 'not-in-true',
   },
+  'goal-met-merged': {
+    at: 0,
+    answer: `${STEP_RUNS['goal-met-merged'][0]}`.replace('SERVES: s1 | Fixes merged', 'SERVES: s1 | -'),
+    breaks: 'serves-linked',
+  },
 }

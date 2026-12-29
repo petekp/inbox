@@ -5,6 +5,7 @@ import {
   GOAL_HELD_MS,
   GOAL_LEFT_MS,
   GOAL_LEFT_SUBJECTS,
+  hasSameWords,
   isFiledForLater,
   isOpen,
   nameKey,
@@ -349,4 +350,21 @@ export function goalRefusal(
   if (why === null || start === o || !isSameGoal || isTakenUp) return why
 
   return refusalOf(start, kind, now) === null ? null : why
+}
+
+/**
+ * Whether a GOAL line advances past a met goal instead of restating it: the new goal uses different words
+ * than `metGoal` and names at least one open milestone that `metMilestones` did not have (as moving from
+ * "ready to merge" to "merged").
+ */
+export function advancesMetGoal(
+  metGoal: Pick<StatusGoal, 'text'>,
+  metMilestones: readonly Pick<Milestone, 'name' | 'status'>[],
+  text: string,
+  milestones: readonly Pick<Milestone, 'name' | 'status'>[],
+): boolean {
+  if (hasSameWords(text, metGoal.text)) return false
+  const oldNames = new Set(metMilestones.filter(m => m.status !== 'dropped').map(m => nameKey(m.name)))
+
+  return milestones.some(m => isOpen(m) && !oldNames.has(nameKey(m.name)))
 }

@@ -18,6 +18,7 @@ import { removedGoal } from './replays/removed-goal'
 import { goalIdleLeftover } from './replays/goal-idle-leftover'
 import { goalFromWork } from './replays/goal-from-work'
 import { goalMetNext } from './replays/goal-met-next'
+import { goalMetMerged } from './replays/goal-met-merged'
 import { goalWait } from './replays/goal-wait'
 import { goalWorkLeft } from './replays/goal-work-left'
 import { idleWork } from './replays/idle-work'
@@ -95,6 +96,7 @@ export const REPLAYS: Replay[] = [
   goalWorkUnnamed,
   milestoneHeldByAsk,
   goalMetNext,
+  goalMetMerged,
   goalMetUnrelated,
   goalWait,
   noGoalYet,
