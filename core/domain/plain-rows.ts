@@ -132,9 +132,9 @@ export function plainItem(item: Item): Item {
   const { links, clean } = rowCleaner(item.helps)
   const texts = {
     ask: clean(item.ask),
-    ...(item.context === undefined ? {} : { context: clean(item.context) }),
-    ...(item.instructions === undefined ? {} : { instructions: clean(item.instructions) }),
-    ...(item.recReason === undefined ? {} : { recReason: clean(item.recReason) }),
+    ...(item.context ? { context: clean(item.context) } : {}),
+    ...(item.instructions ? { instructions: clean(item.instructions) } : {}),
+    ...(item.recReason ? { recReason: clean(item.recReason) } : {}),
   }
   const plainOptions = item.options.map(clean)
   const optionOf = isEachOnce(plainOptions) ? clean : (option: string) => option
