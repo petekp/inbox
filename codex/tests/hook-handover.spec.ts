@@ -3,6 +3,7 @@ import { existsSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
+import { lostTurn } from '../../core/domain/presence'
 import { LOG_LAG_MS } from '../src/handover'
 import { statePath } from '../src/state'
 import { removeStaleMarks, waitingOnWrite } from '../src/waiting-mark'
@@ -27,6 +28,18 @@ test('answers given while a turn runs reach the agent beside its next tool resul
   assert.deepEqual([await t.delivery('i1'), await t.delivery('i2')], ['arrived', 'arrived'])
   assert.deepEqual((await t.state()).sent, [])
   assert.deepEqual(t.codex.texts(), [])
+})
+
+test('a Codex that crashed after it was given an answer reads as stopped', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  assert.match(await t.toolCall(), /Ship it/)
+
+  await t.crash()
+  await t.look()
+  assert.ok(lostTurn((await t.state()).presence))
 })
 
 test('two tool calls that end together hand an answer over once', async () => {

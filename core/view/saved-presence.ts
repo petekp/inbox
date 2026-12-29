@@ -32,7 +32,15 @@ function isActiveTurn(v: unknown): v is ActiveTurn {
 function isTypedTime(v: unknown): v is TypedTime {
   const typed = fieldsOf(v)
 
-  return typed !== null && isTime(typed.at) && isTime(typed.since)
+  return (
+    typed !== null && isTime(typed.at) && isTime(typed.since) && (typed.unsure === undefined || isSpan(typed.unsure))
+  )
+}
+
+function isSpan(v: unknown): boolean {
+  const span = fieldsOf(v)
+
+  return span !== null && isTime(span.from) && isTime(span.to)
 }
 
 const HOW_ENDED: Record<TurnEnd['how'], true> = { finished: true, failed: true, cancelled: true }

@@ -7,7 +7,7 @@ import type { HeldHost } from './beside-prompt'
 import { queueResumeCheck } from './cli'
 import { giveKept, nextToGive, settleHandovers } from './handover'
 import type { GiveLimits, HandoverHost } from './handover'
-import { GIVEN_BYTES, holdKept, keepIfWaiting, queueKept, waitsFor } from './kept'
+import { GIVEN_BYTES, holdKept, keepIfWaiting, queueKept, refuseLong, waitsFor } from './kept'
 import { queueMessage, typedIntoQueueAt } from './message-queue'
 import type { SessionState } from './state'
 import { rolloutTail } from './transcript'
@@ -60,13 +60,14 @@ export function hookHandover(
 
       return text === null ? null : { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: text } }
     },
-    /** What the agent reads beside a prompt that started a turn, in `room` bytes. After a stop, what was held for it goes too. */
-    async giveBeside(room: number, wasStopped: boolean) {
+    /** What the agent reads beside a prompt, in `room` bytes. With `isReleased`, what a stop held for it goes too. */
+    async giveBeside(room: number, isReleased: boolean) {
       if (turnId === undefined) return null
-      if (wasStopped) {
+      if (isReleased) {
         const deliver = async (s: SessionState, message: string, deliveryId: string) =>
           (await keepIfWaiting(host, message, deliveryId)) ?? queue(s, message)
         await releaseHeldSends({ ...held, waitsFor, deliver }, await held.read())
+        await refuseLong(host)
       }
 
       return given({ room: Math.min(room, GIVEN_BYTES) })

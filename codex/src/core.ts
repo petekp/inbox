@@ -58,7 +58,7 @@ export function notePrompt(
 /** The `turn_trigger` values of a turn the person started: in the composer, by editing a message, or from a phone. */
 const PERSON_TRIGGERS = new Set(['composer', 'edit_user_message', 'remote_ios'])
 
-export const isPersonTrigger = (trigger: string | null) => trigger !== null && PERSON_TRIGGERS.has(trigger)
+const isPersonTrigger = (trigger: string | null) => trigger !== null && PERSON_TRIGGERS.has(trigger)
 
 /** `s` with its current ledger turn noted as a prompt of the turn `turnId` that no press and no other agent sent. */
 export function withUntaggedPrompt(s: SessionState, turnId: string): SessionState {
@@ -139,6 +139,10 @@ export function noteToolCall(s: SessionState, turnId: string | null, now: number
   return isPromptMissed(s.heard, turnId) ? { ...s, heard: { ...s.heard, promptMissedAt: now } } : s
 }
 
+/** Whether a turn ran since the last prompt hook with no prompt hook of its own. */
+export const hasMissedPrompt = (h: Heard): boolean =>
+  h.promptMissedAt !== null && (h.promptAt === null || h.promptMissedAt >= h.promptAt)
+
 /**
  * Whether the session's hooks are running: `none` when no hook ran, `partial`
  * when SessionStart did not run but another hook did, when UserPromptSubmit
@@ -147,11 +151,10 @@ export function noteToolCall(s: SessionState, turnId: string | null, now: number
  */
 export function heardState(h: Heard): HeardState {
   if (h.startAt === null && h.promptAt === null && h.stopAt === null) return 'none'
-  const isMissed = h.promptMissedAt !== null && (h.promptAt === null || h.promptMissedAt >= h.promptAt)
   // Prompts in one turn, such as a steer, share its turn id. A prompt with no turn id counts on its own.
   const turns = h.promptTurns.length > 0 ? h.promptTurns.length : h.prompts
 
-  return h.startAt === null || isMissed || (turns >= 2 && h.stops === 0) ? 'partial' : 'heard'
+  return h.startAt === null || hasMissedPrompt(h) || (turns >= 2 && h.stops === 0) ? 'partial' : 'heard'
 }
 
 export type View = SessionView & {

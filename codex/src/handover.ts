@@ -3,9 +3,10 @@
 
 import type { DelegateRead } from '../../core/remote/hc-terminals'
 import { pressedEarlierLine } from '../../core/domain/inbox-text'
-import { isPressedBefore } from '../../core/domain/presence'
+import { isPressedBefore, openTurn } from '../../core/domain/presence'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import type { CommandStore } from '../../core/runtime/remote-command-state'
+import { turnSeen } from '../../core/runtime/session-presence'
 import { recordPrompt, startTurn } from '../../core/runtime/session-turns'
 import { withArrival } from '../../core/view/press-reducer'
 import { isTabOpen } from './core'
@@ -31,9 +32,10 @@ export type HandoverHost = {
 export type GiveLimits = { room?: number; isTurnEnd?: boolean; typedIntoQueueAt?: number }
 
 /**
- * What a hook gives during the turn `turnId`. Two tool calls can end together, so nothing goes while an earlier handover
- * is open, or the agent could read a later answer first. A turn that ends has no such call left. An answer never goes
- * ahead of a message the person typed into Codex's queue before pressing it.
+ * What a hook gives during the turn `turnId`, which is nothing while a stop still holds what waits. Two tool calls can
+ * end together, so nothing goes while an earlier handover is open, or the agent could read a later answer first. A turn
+ * that ends has no such call left. An answer never goes ahead of a message the person typed into Codex's queue before
+ * pressing it.
  */
 export function nextToGive(
   s: SessionState,
@@ -41,6 +43,7 @@ export function nextToGive(
   turnId: string,
   { room, isTurnEnd = false, typedIntoQueueAt = Number.POSITIVE_INFINITY }: GiveLimits,
 ): KeptSend[] {
+  if (s.stopped) return []
   if (s.handovers?.some(h => !isTurnEnd || h.turnId !== turnId)) return []
   const ready = readyMessages(s, now)
   const behindTyped = ready.findIndex(x => (x.pressedAt ?? x.at) >= typedIntoQueueAt)
@@ -90,7 +93,10 @@ export async function giveKept(
     )
     // The rows read queued until the log shows that the agent got their messages.
     const { lastActions, sent, handovers } = taken
-    const waiting = { ...noted.state, lastActions, sent, handovers }
+    const unsettled = { ...noted.state, lastActions, sent, handovers }
+    // A new prompt counts as a new turn, and the process that runs it stays the same.
+    const running = openTurn(s.presence)
+    const waiting = running ? turnSeen(unsettled, running.runner, at, running.id) : unsettled
     // What the inbox says of a row can be older than the person's words on it, so their words come last.
     const whole = [...noted.notes, ...messages].join('\n\n')
     const fits = Buffer.byteLength(whole) <= (limits.room ?? GIVEN_BYTES)

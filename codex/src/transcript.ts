@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path'
 
 import { transcriptText } from '../../node-host/transcript-file'
 import { bytesBefore, canReadZstd } from './rollout-file'
-import { contentText, forkedFromId, isExecMeta, readSessionMeta } from './rollout-rows'
+import { contentText, forkedFromId, isExecMeta, jsonRecord, readSessionMeta, textOf } from './rollout-rows'
 import type { TranscriptLine } from './rollout-rows'
 import { rolloutOfLines, turnEventOf, turnOf, turnRowsOf, turnTriggers } from './rollout-turns'
 import type { Rollout, TurnEvent, TurnRow, TurnRows } from './rollout-turns'
@@ -160,12 +160,32 @@ export async function newestTurnEvent(path: string): Promise<TurnEvent | null | 
   }
 }
 
-/** What started the turn `turnId`, as Codex names it, or null when the end of the rollout does not say. */
-export async function triggerOfTurn(path: string | null, turnId: string | undefined): Promise<string | null> {
-  if (path === null || turnId === undefined) return null
-  const lines = await tailLines(path, TURN_ROW_BYTES).catch(() => [])
+/** How a turn started: `trigger` is what started it, as Codex names it, and `before` is the turn before it, or null. */
+type TurnStart = {
+  trigger: string | null
+  before: { isStopped: boolean; startedAt: number; endedAt: number } | null
+}
 
-  return turnTriggers(lines).get(turnId) ?? null
+/** How the turn `turnId` started, by the end of the rollout, which may not hold its start yet. */
+export async function turnStartIn(path: string | null, turnId: string | undefined): Promise<TurnStart> {
+  if (path === null || turnId === undefined) return { trigger: null, before: null }
+  const lines = await tailLines(path, TURN_ROW_BYTES).catch(() => [])
+  const events = lines.flatMap(line => {
+    const event = turnEventOf(line)
+
+    return event === null ? [] : [{ ...event, at: Date.parse(textOf(jsonRecord(line).timestamp)) }]
+  })
+  const start = events.findIndex(event => event.kind === 'started' && event.id === turnId)
+  const earlier = start < 0 ? events : events.slice(0, start)
+  const last = earlier.at(-1)
+  const lastStart = earlier.findLast(event => event.kind === 'started')
+  const before = last && {
+    isStopped: last.kind === 'aborted',
+    startedAt: lastStart?.at ?? 0,
+    endedAt: last.kind === 'started' ? Number.POSITIVE_INFINITY : last.at,
+  }
+
+  return { trigger: turnTriggers(lines).get(turnId) ?? null, before: before ?? null }
 }
 
 /** The last `bytes` of a file as lines. A cut first line is dropped. */

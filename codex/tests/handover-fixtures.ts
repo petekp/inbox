@@ -8,6 +8,7 @@ import { makeServer } from '../src/server'
 import { SETTLE_WINDOW_MS } from '../src/settle'
 import { readState, updateState } from '../src/state'
 import { handedOverTag } from '../src/texts'
+import { THIS_MACHINE } from '../../node-host/pid'
 import { fakeRunner, hookDeps, input, tempDir } from './helpers'
 
 const START = Date.parse('2026-12-28T10:00:00Z')
@@ -100,7 +101,8 @@ export async function chat({ isInApp = true, isListRefused = false, asks = ['Shi
     return { code: 0, stdout: `Queued message ${codex.add(args.at(-1) ?? '', clock.at)}\n`, stderr: '' }
   })
   const env = isInApp ? { CODEX_CLI_PATH: codex.cli } : {}
-  const deps = { ...hookDeps(dir, now), env, run: runner.exec }
+  const codexProcess = { pid: process.pid, startedAt: null, machine: THIS_MACHINE }
+  const deps = { ...hookDeps(dir, now), env, run: runner.exec, turnRunner: async () => codexProcess }
   const turn = { id: 't0', n: 0 }
   const hook = (name: string, fields: Partial<HookInput> = {}) =>
     handleHook(input(name, { transcript_path: transcript, turn_id: turn.id, ...fields }), deps)
@@ -170,6 +172,20 @@ export async function chat({ isInApp = true, isListRefused = false, asks = ['Shi
       return null
     },
     log: (type: string) => event(type, turn.id),
+    async turnWithoutHooks() {
+      turn.n += 1
+      turn.id = `t${turn.n}`
+      event('task_started', turn.id)
+      event('task_complete', turn.id)
+      await look()
+    },
+    crash: () =>
+      updateState(dir, 's1', ({ presence, ...s }) => {
+        const { activeTurn } = presence
+        const ended = activeTurn && { ...activeTurn, runner: { ...codexProcess, pid: 2_147_483_000 } }
+
+        return { ...s, presence: { ...presence, activeTurn: ended } }
+      }),
     async interrupt() {
       event('turn_aborted', turn.id)
       await look()

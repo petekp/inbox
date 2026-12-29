@@ -94,7 +94,11 @@ threads a root thread and its forks belong to. They differ after a fork.
   own terminal a typed message has `user`. Codex writes the `task_started` row
   before it runs the prompt hook, about 80 ms before it writes the message, so
   the hook can read the trigger there [live 2026-12-29, 0.180.0-alpha.5.1,
-  stand-in model]. The queue service starts the turn with
+  stand-in model]. The log also shows whether the person stopped the turn
+  before, so the hook does not need the server to have seen the stop. In the app
+  `composer` does not mean the message was just typed: one that waited in the
+  app's own store starts its turn with `composer` too [live 2026-12-29, ChatGPT
+  app 26.1218.51550]. The queue service starts the turn with
   `turn_trigger: Some("queue")` (ext/queue/src/service.rs:394, :441)
   [source 0.163.0]. That the model's MCP calls then carry it in
   `x-codex-turn-metadata` was not seen. [inference]
@@ -183,6 +187,10 @@ threads a root thread and its forks belong to. They differ after a fork.
     person queued there does not go ahead of it. An item is
     `{id, input, clientUserMessageId}` with no time, but its id is a UUIDv7,
     whose first 48 bits hold the creation time in milliseconds.
+  - With Follow-up behavior set to Queue, the app keeps a waiting message in
+    that queue or in a private store of its own. A remote switch chooses which
+    [live 2026-12-29, ChatGPT app 26.1218.51550]. The inbox does not read the
+    private store, so an answer pressed after a message there can go ahead of it.
   - The CLI looks for a message another program queued about every 10 s, so an
     answer to an idle chat can start its turn up to 10 s later [live 2026-12-29,
     0.180.0-alpha.5.1].
@@ -197,7 +205,8 @@ threads a root thread and its forks belong to. They differ after a fork.
   interrupted". In the CLI, the held message ran right after the turn of the
   next message the person typed, so it reached the agent last [live 2026-12-28,
   0.180.0-alpha.5.1, stand-in model]. So after a stop the inbox queues nothing.
-  It holds the answer and gives it beside the person's next message.
+  It holds the answer and gives it beside the person's next message. A turn that
+  another agent's message starts gives nothing.
   - No other program can send `turn/steer` to a turn the ChatGPT app runs. The
     app runs its own app-server over a private connection.
 - **Which binary.** The server uses the CLI path a hook saved, then

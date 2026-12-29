@@ -4,11 +4,13 @@
 
 import type { CommandStore } from '../../core/runtime/remote-command-state'
 import { pressedBeforeRefused } from '../../core/runtime/pressed-before-typed'
+import { saveDeliveryOutcome } from '../../core/runtime/remote-command-state'
 import { attemptRunner, recordDelivery } from '../../core/runtime/session-presses'
 import type { SendOutcome } from '../../core/runtime/session-presses'
+import { isReplyAction } from '../../core/domain/presses'
 import { sendsWithId, withUnconfirmed } from '../../core/view/press-reducer'
 import { isHeldSend } from '../../core/view/pressed'
-import { heardState } from './core'
+import { hasMissedPrompt, heardState } from './core'
 import { dialogAnswersOf } from './dialog-reply'
 import type { SessionState } from './state'
 import { handedOverText } from './texts'
@@ -25,10 +27,11 @@ export const GIVEN_BYTES = 8_000
 /** How long a send whose fate the inbox does not know may still reach Codex's queue. `queueMessage` gives up at half. */
 const SEND_LANDS_WITHIN_MS = 30_000
 
+const REPLACED = 'you changed this answer before Codex read it.'
 const STOPPED_BEFORE_READ = 'you stopped Codex before it could read this. Send it again once Codex is working.'
 
 /** Whether Codex runs the inbox's hooks in this chat. Without them, only Codex's own queue reaches the agent. */
-export const hasHooks = (s: SessionState) => s.hooksTrust === undefined && heardState(s.heard) !== 'none'
+const hasHooks = (s: SessionState) => s.hooksTrust === undefined && heardState(s.heard) !== 'none'
 
 /**
  * Whether a hook can give the agent `message`. An answer to an open dialog closes it only as the person's own message,
@@ -39,6 +42,77 @@ const canBeGiven = (message: string) =>
 
 const isKept = (s: SessionState, x: Sent): x is KeptSend =>
   x.deliveryId !== null && (s.kept?.includes(x.deliveryId) ?? false)
+
+const pressedAtOf = (x: Sent) => x.pressedAt ?? x.at
+
+/** Whether `x` answers a question. A reply typed on a question names no press. */
+function isAnswer(s: SessionState, x: Sent): boolean {
+  const isAsked = (item: { id: string; kind: string } | undefined) => item?.id === x.row && item?.kind === 'question'
+  const isTyped = x.press === null && (s.ledger.items.some(isAsked) || s.ledger.closed.some(c => isAsked(c.item)))
+
+  return isTyped || x.press?.action === 'answer' || isReplyAction(x.press?.action)
+}
+
+/**
+ * Whether a later answer on its row took the place of answer `x`, so the agent never gets `x`. The row still holds `x`
+ * while Cancel can take the later one back, and `x` counts again if it does.
+ */
+function isReplaced(s: SessionState, x: Sent): boolean {
+  const last = x.row === null ? undefined : s.lastActions[x.row]
+  const isLastAnswer = last?.action === 'answer' || isReplyAction(last?.action)
+  if (!last || !isLastAnswer || last.at < pressedAtOf(x) || !isAnswer(s, x)) return false
+  const deliveries = Object.values(s.lastActions).flatMap(({ delivery, earlierSends = [] }) => [
+    delivery,
+    ...earlierSends.map(send => send.delivery),
+  ])
+
+  return !deliveries.some(d => d !== undefined && 'id' in d && d.id === x.deliveryId)
+}
+
+/**
+ * `s` without the kept answers a later one replaced for good, and those answers. A row that closed with one closes with
+ * the later one instead, so the agent never reads the old answer as the person's, and Cancel opens the row again.
+ */
+function withoutReplaced(s: SessionState): { session: SessionState; replaced: KeptSend[] } {
+  const replaced = s.sent.filter(x => isKept(s, x)).filter(x => isReplaced(s, x) && !isRowHeld(s, x))
+  if (replaced.length === 0) return { session: s, replaced }
+  const closed = s.ledger.closed.map(c => {
+    const last = s.lastActions[c.id]
+    const isReplacedClose = c.how === 'answered' && replaced.some(x => x.deliveryId === c.answerMessage?.id)
+    if (!isReplacedClose || last?.reply === undefined) return c
+    const id = last.delivery && 'id' in last.delivery ? last.delivery.id : undefined
+
+    return { ...c, outcome: last.reply, at: last.at, answerMessage: id === undefined ? undefined : { id } }
+  })
+
+  return { session: withoutSent({ ...s, ledger: { ...s.ledger, closed } }, replaced), replaced }
+}
+
+async function noteReplaced(host: Pick<KeptHost, 'commands'>, replaced: readonly KeptSend[]): Promise<void> {
+  for (const x of replaced) {
+    const carried = { ids: x.commandIds ?? [], arrived: false }
+    await saveDeliveryOutcome(host.commands, carried, x.deliveryId, { state: 'rejected', reason: REPLACED })
+  }
+}
+
+/** Takes out the kept answers a later one replaced for good. */
+export async function dropReplaced(host: Pick<KeptHost, 'update' | 'commands'>): Promise<void> {
+  let replaced: KeptSend[] = []
+  await host.update(s => {
+    const without = withoutReplaced(s)
+    replaced = without.replaced
+
+    return without.session
+  })
+  await noteReplaced(host, replaced)
+}
+
+/** Whether anything the person pressed still waits to reach the agent through Inbox. */
+export const hasWaiting = (s: SessionState): boolean =>
+  (s.kept?.length ?? 0) > 0 || Object.values(s.lastActions).some(isHeldSend)
+
+/** Whether a stop still counts once another turn runs: what waits for the person's next message waits on. */
+export const isStopKept = (s: SessionState): boolean => s.stopped === true && hasHooks(s) && hasWaiting(s)
 
 /** Whether a hook gave the agent `x` and nothing has shown yet that it arrived. */
 const isGiven = (s: SessionState, x: Sent) =>
@@ -60,12 +134,19 @@ export const sentToCodexQueue = (s: SessionState): Sent[] =>
 
 /** Whether the agent has yet to read a message sent before `deliveryId`, so that one has to wait behind it. */
 const isBehindAnother = (s: SessionState, deliveryId?: string) =>
-  s.sent.some(x => x.deliveryId !== deliveryId && (isKept(s, x) || x.phase === 'attempting' || isInCodexQueue(s, x)))
+  s.sent.some(
+    x =>
+      x.deliveryId !== deliveryId &&
+      ((isKept(s, x) && !isReplaced(s, x)) || x.phase === 'attempting' || isInCodexQueue(s, x)),
+  )
 
-/** What a message a press sends waits for, as `HeldWaits.waitsFor` says. */
+/**
+ * What a message a press sends waits for, as `HeldWaits.waitsFor` says. When a turn after a stop ran no prompt hook, no
+ * hook may ever give the message, so it waits for nothing and is refused.
+ */
 export function waitsFor(s: SessionState, message: string, deliveryId?: string): 'turn' | 'message' | null {
   if (!hasHooks(s)) return null
-  if (s.stopped) return canBeGiven(message) ? 'message' : null
+  if (s.stopped) return canBeGiven(message) && !hasMissedPrompt(s.heard) ? 'message' : null
 
   return s.presence.isTurnRunning || isBehindAnother(s, deliveryId) ? 'turn' : null
 }
@@ -80,15 +161,20 @@ type KeptHost = {
 /**
  * Keeps message `deliveryId` when it has to wait, and gives the outcome of its send. Null when it can go to Codex's
  * queue now. After a stop that queue would run it after the person's next message, so one no hook can give is refused.
+ * The answers it replaced leave in the same save.
  */
 export async function keepIfWaiting(
-  host: Pick<KeptHost, 'update'>,
+  host: Pick<KeptHost, 'update' | 'commands'>,
   message: string,
   deliveryId: string,
 ): Promise<SendOutcome | null> {
   let outcome: SendOutcome | null = null
-  await host.update(s => {
+  let replaced: KeptSend[] = []
+  await host.update(saved => {
     outcome = null
+    const without = withoutReplaced(saved)
+    replaced = without.replaced
+    const s = without.session
     if (waitsFor(s, message, deliveryId) !== null) {
       outcome = { state: 'accepted', queuedId: null }
 
@@ -102,30 +188,40 @@ export async function keepIfWaiting(
 
     return s
   })
+  await noteReplaced(host, replaced)
 
   return outcome
 }
+
+const isRowHeld = (s: SessionState, x: Sent) => x.row !== null && isHeldSend(s.lastActions[x.row])
 
 const isOnItsWay = (x: Sent, now: number) =>
   x.phase === 'attempting' || (x.phase === 'uncertain' && now - x.at < SEND_LANDS_WITHIN_MS)
 
 const keptUntil = (s: SessionState, waits: (x: Sent) => boolean): KeptSend[] => {
-  const stop = s.sent.findIndex(waits)
+  const sent = s.sent.toSorted((a, b) => pressedAtOf(a) - pressedAtOf(b))
+  const stop = sent.findIndex(waits)
 
-  return (stop < 0 ? s.sent : s.sent.slice(0, stop)).filter(x => isKept(s, x))
+  return (stop < 0 ? sent : sent.slice(0, stop)).filter(x => isKept(s, x)).filter(x => !isReplaced(s, x))
 }
 
 /**
- * The kept messages that can go now, oldest first. They stop at one the agent may still get another way, and at one
- * whose row has a later reply that Cancel can still take back, since that reply may change it, as "No" does after "Yes".
+ * The kept messages that can go now, in the order pressed. They stop at one the agent may still get another way, and at
+ * one that Cancel can still change what goes before: a later reply on its row, or an older press on another row.
  */
 export function readyMessages(s: SessionState, now: number): KeptSend[] {
-  const hasHeldReply = (x: Sent) => isKept(s, x) && x.row !== null && isHeldSend(s.lastActions[x.row])
+  const held = Object.values(s.lastActions).flatMap(({ at, delivery }) =>
+    delivery?.state === 'held' && !delivery.waitsForMessage ? [{ at, until: delivery.until }] : [],
+  )
+  // Answers held together go out only once the last one's Cancel is over.
+  const sentBy = Math.max(...held.map(h => h.until)) + SEND_LANDS_WITHIN_MS
+  const isOlderHeld = (x: Sent) => now < sentBy && held.some(h => h.at < pressedAtOf(x))
+  const waitsForCancel = (x: Sent) => isKept(s, x) && (isRowHeld(s, x) || isOlderHeld(x))
 
-  return keptUntil(s, x => isOnItsWay(x, now) || isInCodexQueue(s, x) || hasHeldReply(x))
+  return keptUntil(s, x => isOnItsWay(x, now) || isInCodexQueue(s, x) || waitsForCancel(x))
 }
 
-/** The kept messages that go beside a prompt typed after them, oldest first. The held replies on their rows go with them. */
+/** The kept messages that go beside a prompt typed after them, in the order pressed. */
 export const readyBesideTyped = (s: SessionState, now: number): KeptSend[] => keptUntil(s, x => isOnItsWay(x, now))
 
 /** The messages of `ready` that a hook can give in `room` bytes, up to the first that cannot go or does not fit. */
@@ -138,6 +234,14 @@ export function givableMessages(ready: readonly KeptSend[], room = GIVEN_BYTES):
   })
 
   return stop < 0 ? [...ready] : ready.slice(0, stop)
+}
+
+/** `s` without the messages `gone`, which no one sends any more. */
+function withoutSent(s: SessionState, gone: readonly KeptSend[]): SessionState {
+  if (gone.length === 0) return s
+  const ids = gone.map(x => x.deliveryId)
+
+  return { ...withoutKept(s, ids), sent: s.sent.filter(x => x.deliveryId === null || !ids.includes(x.deliveryId)) }
 }
 
 export const withoutKept = (s: SessionState, deliveryIds: readonly string[]): SessionState => ({
@@ -223,9 +327,17 @@ function withKeptHeld(s: SessionState): SessionState {
 
 /** After a stop, holds each kept message for the person's next one, and refuses the ones no hook can give. */
 export async function holdKept(host: KeptHost): Promise<void> {
-  const s = await host.update(x => (x.stopped ? withKeptHeld(x) : x))
-  if (!s.stopped) return
-  const refused = s.sent.filter(x => isKept(s, x) && !canBeGiven(x.text))
+  await dropReplaced(host)
+  const s = await host.update(x => (x.stopped && !hasMissedPrompt(x.heard) ? withKeptHeld(x) : x))
+  if (s.stopped) await refuseKept(host, s, x => waitsFor(s, x.text) === null)
+}
+
+/** Refuses each kept message too long for a hook, since Codex's queue would give it after the person's newer message. */
+export const refuseLong = async (host: KeptHost): Promise<void> =>
+  refuseKept(host, await host.read(), x => !canBeGiven(x.text))
+
+async function refuseKept(host: KeptHost, s: SessionState, isRefused: (x: Sent) => boolean): Promise<void> {
+  const refused = s.sent.filter(x => isKept(s, x) && isRefused(x))
   for (const { deliveryId } of refused) {
     if (deliveryId === null) continue
     await pressedBeforeRefused(host, deliveryId, STOPPED_BEFORE_READ)

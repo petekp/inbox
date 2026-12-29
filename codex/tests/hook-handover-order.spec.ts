@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { allRows, settledLabel } from '../../core/view/rows'
+import { SETTLE_WINDOW_MS } from '../src/settle'
+
 import { chat } from './handover-fixtures'
 
 const lastWordOn = (ask: string, given: string) => given.slice(given.lastIndexOf(`"${ask}"`))
@@ -183,18 +185,185 @@ test('a message the app had queued before a stop says nothing about which came f
   assert.doesNotMatch(beside, /The prompt is newer/)
 })
 
-test('a turn whose prompt hook never runs still reads as running after a while', async () => {
+test('a message waiting in the app’s own store says nothing about an answer pressed while the turn ran', async () => {
   const t = await chat()
   await t.start('Build it')
+  await t.press('i1', 'Yes')
   await t.stop()
-  t.log('task_started')
-  await t.update(s => ({ ...s, heard: { ...s.heard, promptTurns: [] } }))
-  await t.look()
-  assert.equal((await t.state()).presence.isTurnRunning, false)
-  t.pass(6_000)
-  await t.look()
-  assert.equal((await t.state()).presence.isTurnRunning, true)
+
+  assert.doesNotMatch(await t.start('Do not ship it'), /The prompt is newer/)
 })
+
+test('an answer says the prompt is newer when no view saw the stop before it', async () => {
+  const t = await chat({ isInApp: false })
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  t.log('turn_aborted')
+  t.pass(100)
+
+  assert.match(await t.start('Stop, do not ship'), /"Ship it\?": Yes\nThe prompt is newer/)
+})
+
+for (const trigger of ['composer', 'queue'])
+  test(`an answer replaced after a stop never reaches the agent, by a prompt from the ${trigger}`, async () => {
+    const t = await chat()
+    await t.start('Build it')
+    await t.press('i1', 'Yes')
+    await t.settle()
+    await t.interrupt()
+    await t.type('i1', 'No')
+    await t.settle()
+
+    const beside = await t.start('Go on', { trigger })
+    const read = [beside, await t.toolCall(), await t.stop(), ...t.codex.texts()].join('\n')
+    assert.match(read, /Re "Ship it\?": No/)
+    assert.doesNotMatch(read, /Re "Ship it\?": Yes/)
+  })
+
+test('an answer whose change was too long to give stays replaced', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  await t.interrupt()
+  await t.type('i1', 'é'.repeat(5_000))
+  await t.settle()
+  assert.equal(await t.delivery('i1'), 'failed')
+
+  const beside = await t.start('Go on')
+  assert.doesNotMatch([beside, await t.toolCall(), await t.stop()].join('\n'), /Re "Ship it\?": Yes/)
+})
+
+test('an answer whose change is taken back after a stop opens its question again', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  await t.type('i1', 'No')
+  await t.settle()
+  await t.interrupt()
+  await t.cancel('i1')
+
+  assert.ok((await t.state()).ledger.items.some(item => item.id === 'i1'))
+  assert.doesNotMatch([await t.start('Go on'), await t.toolCall(), await t.stop()].join('\n'), /": Yes|→ Yes/)
+})
+
+test('a typed answer that changed before the agent read it reaches the agent as the change alone', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.type('i1', 'Yes, ship it')
+  await t.settle()
+  await t.type('i1', 'No')
+  await t.settle()
+
+  const read = await t.toolCall()
+  assert.match(read, /Re "Ship it\?": No/)
+  assert.doesNotMatch(read, /Yes, ship it/)
+})
+
+test('an answer reads as not sent once a turn after the stop ran without the inbox’s hooks', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  await t.interrupt()
+  await t.turnWithoutHooks()
+  await t.look()
+
+  assert.equal(await t.delivery('i1'), 'failed')
+  assert.deepEqual(t.codex.texts(), [])
+  await t.press('i2', 'Yes')
+  await t.settle()
+  assert.equal(await t.delivery('i2'), 'queued')
+})
+
+test('an answer too long for a hook never follows the message typed after a stop no view saw', async () => {
+  const t = await chat({ isInApp: false })
+  await t.start('Build it')
+  await t.type('i1', 'é'.repeat(4_250))
+  await t.settle()
+  t.log('turn_aborted')
+  await t.start('Stop, do not ship')
+  assert.equal(await t.delivery('i1'), 'failed')
+
+  await t.stop()
+  await t.look()
+  assert.deepEqual(t.codex.texts(), [])
+})
+
+test('an answer whose Cancel is over waits for one pressed before it that is still held', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.type('i2', '8080')
+  t.pass(SETTLE_WINDOW_MS - 2_000)
+  await t.press('i3', 'No')
+  t.pass(2_500)
+  await t.look()
+  assert.equal(await t.toolCall(), '')
+
+  await t.settle()
+  assert.match(await t.toolCall(), /Ship it[\s\S]*8080[\s\S]*Re "Why/)
+})
+
+test('a message typed at an unknown time in another agent’s turn says nothing about an answer pressed in it', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  await t.interrupt()
+  t.pass(1_000)
+  await t.start('<hc from="t1">The review is in.</hc>')
+  t.pass(1_000)
+  await t.press('i2', 'No')
+  await t.settle()
+  await t.stop()
+
+  const beside = await t.start('Use port 80')
+  assert.match(beside, /"Ship it\?": Yes\nThe prompt is newer/)
+  assert.match(beside, /"Which port\?": No\n(?!The)/)
+})
+
+test('an answer that does not fit beside a prompt holds back the ones pressed after it', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.type('i1', 'a'.repeat(5_000))
+  await t.type('i2', 'b'.repeat(5_000))
+  await t.press('i3', 'Yes')
+  await t.settle()
+  await t.interrupt()
+
+  const beside = await t.start('Go on')
+  assert.match(beside, /aaaa/)
+  assert.doesNotMatch(beside, /bbbb|Re "Why\?"/)
+  t.reads(beside)
+  await t.beforeCall()
+  assert.match(await t.toolCall(), /bbbb[\s\S]*Re "Why\?": Yes/)
+})
+
+for (const isSteered of [false, true])
+  test(`after a stop another agent’s message leaves the answer for the person’s next one, ${isSteered ? 'typed into that turn' : 'in a later turn'}`, async () => {
+    const t = await chat({ isInApp: false })
+    await t.start('Build it')
+    await t.press('i1', 'Yes')
+    await t.settle()
+    await t.interrupt()
+    t.pass(1_000)
+
+    const read = [await t.start('<hc from="t1">The review is in.</hc>'), await t.toolCall()]
+    await t.look()
+    assert.equal((await t.state()).presence.isTurnRunning, true)
+    if (!isSteered) read.push((await t.stop()) ?? '')
+    assert.doesNotMatch(read.join('\n'), /Re "Ship it/)
+    assert.equal(await t.delivery('i1'), 'held')
+    assert.deepEqual(t.codex.texts(), [])
+
+    t.pass(1_000)
+    const typed = 'Stop, do not ship'
+    const beside = isSteered ? await t.steer(typed) : await t.start(typed)
+    assert.match(beside, /"Ship it\?": Yes\nThe prompt is newer/)
+  })
 
 test('Cancel takes back an answer that waits after a stop, and its question opens again', async () => {
   const t = await chat()
@@ -217,7 +386,7 @@ test('a message typed while Codex’s queue still holds an answer names that ans
   assert.match(await t.start('Do not ship it'), /you may still get the user's earlier answer to \\?"Ship it\?\\?": Yes/)
 })
 
-test('an answer changed after a stop goes beside the next message with the change last', async () => {
+test('an answer changed after a stop goes beside the next message as the change alone', async () => {
   const t = await chat()
   await t.start('Build it')
   await t.interrupt()
@@ -228,8 +397,8 @@ test('an answer changed after a stop goes beside the next message with the chang
   assert.deepEqual(t.codex.texts(), [])
 
   const beside = await t.start('Go on')
-  const [yes, no] = [beside.indexOf('Re "Ship it?": Yes'), beside.indexOf('Re "Ship it?": No, keep it')]
-  assert.ok(yes >= 0 && yes < no)
+  assert.match(beside, /Re "Ship it\?": No, keep it/)
+  assert.doesNotMatch(beside, /Re "Ship it\?": Yes/)
 })
 
 test('an answer that comes due while its turn ends still reaches the agent in that turn', async () => {

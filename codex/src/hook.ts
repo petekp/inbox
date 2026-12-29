@@ -52,7 +52,7 @@ import type { HookInput } from './hook-input'
 import { NAMES_PATCH, withoutActivity, withoutShellLine } from './shell-lines'
 import { sessionStore } from './state'
 import { lockedCommandStore } from '../../node-host/session-state'
-import { CONTEXT_BYTES, giveBesidePrompt, heldHost, settleBesidePrompt, typedTimeOf } from './beside-prompt'
+import { CONTEXT_BYTES, giveBesidePrompt, heldHost, promptFacts, settleBesidePrompt } from './beside-prompt'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import type { OnWrite } from './host'
 import type { HerdrTerminal } from '../../node-host/herdr-terminal'
@@ -254,20 +254,21 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
 
         return notePrompt(current, input.prompt ?? '', now(), delegate, input.agent_id !== undefined)
       }
-      const typedIn = await typedTimeOf(input, rolloutPath, named !== null)
-      const typedAt = (s: SessionState) => typedIn(s, now())
+      const facts = await promptFacts(input, rolloutPath)
+      const typedAt = (s: SessionState) => facts.typedTime(s, now())
       const before = withLostEndCutOff(await read())
-      const startsTurn = !input.agent_id && !before.presence.isTurnRunning
+      const isReleasing = facts.isReleasing(before)
       const pressedFirst = await giveBesidePrompt(held, input, typedAt(before), (await promptNoted(before)).notes)
       await write(async s => {
         const typed = typedAt(withLostEndCutOff(s))
+        const stopped = facts.isStillStopped(s) || undefined
         const r = await promptNoted(s)
         notes = pressedFirst ? [pressedFirst, ...r.notes] : r.notes
         arrival = r.sentBy?.deliveryId
         if (input.agent_id) return r.state
         const started = noteHook(
           turnSeen(
-            turnStarted({ ...r.state, delegateCalls: [], shellLines: {}, stopped: undefined }, now()),
+            turnStarted({ ...r.state, delegateCalls: [], shellLines: {}, stopped }, now()),
             runner,
             now(),
             input.turn_id,
@@ -288,7 +289,8 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       await markArrived(commands, arrival)
       if (!input.agent_id) await handover.settle({ currentTurnId: input.turn_id })
       const room = CONTEXT_BYTES - Buffer.byteLength(notes.join('\n\n'))
-      const given = startsTurn ? await handover.giveBeside(room, before.stopped === true) : null
+      const canGive = facts.startsTurn(before) || isReleasing
+      const given = canGive ? await handover.giveBeside(room, isReleasing) : null
       if (given !== null) notes.push(given)
       if (isMarkedBehind) deps.startUpdate(id)
 
