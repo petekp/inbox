@@ -50,7 +50,10 @@ const HOUR_MS = 3_600_000
 
 const isSliding = (root: Painted) => pagesOn(root).length > 1
 
-const isAskOn = (root: Painted) => allOf(activePage(root)).some(n => n.id === ASK)
+const isAskOpen = (root: Painted) => {
+  const row = allOf(activePage(root)).find(n => n.id === ASK)
+  return row !== undefined && !allOf(row).some(n => n.text === '✓')
+}
 
 const isNameOf =
   ({ address }: typeof WORKER) =>
@@ -68,13 +71,13 @@ test('what the person did not do waits for the slide to end, and then shows', as
   const { heights } = panel.panel.drawn
   await changedInSlide(panel)
   const slides = [FRAME_MS, FRAME_MS, FRAME_MS].map(ms => drawAfter(panel, ms))
-  expect(slides.map(root => [isSliding(root), isAskOn(root)])).toEqual(slides.map(() => [true, true]))
+  expect(slides.map(root => [isSliding(root), isAskOpen(root)])).toEqual(slides.map(() => [true, true]))
   expect(panel.panel.drawn.heights).toBe(heights)
   later(SLIDE_MS)
   hostTasks().runWaiting(SLIDE_MS)
   panel.drawAsked()
   expect([isSliding(panel.drawAsked()), panel.panel.drawn.listHeight]).toEqual([false, 1_960])
-  expect(isAskOn(drawAfter(panel, 60_000))).toBe(false)
+  expect(isAskOpen(drawAfter(panel, 60_000))).toBe(false)
 })
 
 test('a clock set back as a page slides in ends the wait', async () => {
@@ -84,7 +87,7 @@ test('a clock set back as a page slides in ends the wait', async () => {
   expect(isSliding(drawAfter(panel, FRAME_MS))).toBe(false)
   expect(panel.panel.drawn.listHeight).toBe(1_960)
   paintUpdate(panel)
-  expect(isAskOn(drawAfter(panel, 60_000))).toBe(false)
+  expect(isAskOpen(drawAfter(panel, 60_000))).toBe(false)
 })
 
 const ROW_HEIGHT = 44
@@ -290,5 +293,5 @@ test('what waited for a slide shows on the page a press goes to before the slide
   expect(asks(drawAfter(panel, FRAME_MS))).toBe(0)
   toAll(panel)
   drawAfter(panel, SLIDE_MS * 2)
-  expect(isAskOn(drawAfter(panel, 60_000))).toBe(false)
+  expect(isAskOpen(drawAfter(panel, 60_000))).toBe(false)
 })

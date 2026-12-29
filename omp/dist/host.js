@@ -5509,6 +5509,12 @@ function goalRefusal(o, start, kind, now) {
     return why;
   return refusalOf2(start, kind, now) === null ? null : why;
 }
+function advancesMetGoal(metGoal, metMilestones, text, milestones) {
+  if (hasSameWords(text, metGoal.text))
+    return false;
+  const oldNames = new Set(metMilestones.filter((m) => m.status !== "dropped").map((m) => nameKey(m.name)));
+  return milestones.some((m) => isOpen(m) && !oldNames.has(nameKey(m.name)));
+}
 
 // ../core/domain/short-hash.ts
 function shortHash(text) {
@@ -5820,7 +5826,9 @@ function namesGoal(o, op, held = o) {
 function goalLineRefusal(o, op, revisedFrom) {
   const text = clipWords(op.text, DESCRIPTION_KEPT);
   const g = o.goal;
-  const isCurrent = namesGoal(o, op, revisedFrom ?? o);
+  const kept = op.milestones.slice(0, MILESTONES_MAX).map((m) => ({ name: clipWords(m.name, NAME_KEPT), status: m.status }));
+  const isAdvanced = isGoalMet(o) && g !== null && advancesMetGoal(g, o.milestones, text, kept);
+  const isCurrent = namesGoal(o, op, revisedFrom ?? o) && !isAdvanced;
   const isPrevious = g?.was != null && restatesGoal(text, g.was);
   const isRemoved = o.removedGoals.some((key) => restatesGoal(text, key));
   if (op.milestones.length < MILESTONES_MIN)

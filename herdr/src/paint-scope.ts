@@ -134,7 +134,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
   const screen = fitted?.screen ?? null
   const inbox = screen?.is === 'inbox' ? screen : null
   const scoped = shownList
-    ? shownList.list.draw(pages.sessions, shownList.scope, at, now, isShort, sight.isSortedAfresh)
+    ? shownList.list.draw(pages.sessions, shownList.scope, at, now, isShort, sight.isArrangedAgain)
     : null
   yield
   const rows = scoped?.drawn ?? null
@@ -404,6 +404,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
           own: inputCx,
           scrolling: eventCx => steps.scrollContextOf(eventCx),
           scroll: host.scroll,
+          newRows: drawnOn.all?.rows.newRows ?? null,
           onListHeight: (size, sizeCx) => takeListHeight(host, memory, size.height, paneCx(sizeCx)),
           onListUse: listInput,
           onListClick: takeKeys,
@@ -430,6 +431,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
           selected,
           rowSteps,
           isMoving: !isAtRest(),
+          newRows: drawnOn.all?.rows.newRows ?? null,
         },
         isPickedAgain ? null : comesInto(),
         isPickedAgain ? [] : startsOver,

@@ -4,12 +4,14 @@ import type { CachedSession } from './cached-session'
 import type { ReadHooks } from './entry-reads'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
 import type { Place } from './place'
+import { ReadRound } from './read-round'
 import { ReadGate } from './reads'
 import type { ScopeContext } from './scope-context'
 import type { HomeKey } from './session-homes'
 import type { SessionStore } from './session-store'
 import type { SessionPage } from './session-page'
-import { ScopedList, type ListHost } from './scoped-list'
+import type { ListHost } from './list-host'
+import { ScopedList } from './scoped-list'
 import { TypedSaves } from './typed-saves'
 
 const SCOPED_REFRESH_MS = 3_000
@@ -138,20 +140,27 @@ export class ScopeController implements ListHost {
 
   /** Herdr can refuse a task. A later tick can retry the same read. */
   refresh(cx: ScopeContext): void {
-    this.refreshes.run(EVERY_SESSION, true, cx, async runCx => {
-      await this.readAll(runCx)
-      if (this.settleReplies()) runCx.notify()
-    })
+    this.refreshes.run(EVERY_SESSION, true, cx, runCx => this.readAll(runCx, false))
   }
 
-  private readAll(cx: ScopeContext): Promise<boolean> {
-    return this.provider.refresh(cx, true, Date.now(), this.hooks.readHooks?.(cx) ?? { changed: () => cx.notify() })
+  readAfterPress(cx: ScopeContext): Promise<void> {
+    return this.readAll(cx, true)
   }
 
-  async readAfterPress(cx: ScopeContext): Promise<void> {
-    await this.readAll(cx)
-    this.settleReplies()
-    cx.notify()
+  /** Reads every session in one round, and draws what changed, also when a read fails. The end of a press always draws. */
+  private async readAll(cx: ScopeContext, isAfterPress: boolean): Promise<void> {
+    const round = new ReadRound(cx)
+    const hooks = this.hooks.readHooks?.(cx) ?? {}
+    const changed = () => {
+      hooks.changeWaits?.()
+      round.changed()
+    }
+    try {
+      await this.provider.refresh(cx, true, Date.now(), { ...hooks, changed })
+      if (this.settleReplies() || isAfterPress) round.changed()
+    } finally {
+      round.draw()
+    }
   }
 
   private get lists(): ScopedList[] {
