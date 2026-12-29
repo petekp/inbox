@@ -1,5 +1,6 @@
 import { localEffects } from '../../core/domain/help-steps'
 import type { PointsPage, PointsSend, PointView } from '../../core/view/points-page'
+import { feedbackTone } from '../../core/view/feedback'
 import type { RowView } from '../../core/view/rows'
 import { button, spansOf } from './blocks'
 import type { Block, Button } from './blocks'
@@ -11,7 +12,7 @@ import { pointFieldId } from './points-place'
 export type PictureShown = PointPicture | { problem: string }
 
 /** What a question's page is drawn from. `unfolded` holds the ids of the pictures shown enlarged. */
-export type PointsScreen = {
+type PointsScreen = {
   row: RowView
   unfolded: readonly string[]
   pictureOf: (path: string) => PictureShown
@@ -21,6 +22,10 @@ export const pointBlockId = (id: string, name: string): string => `says ${pointF
 
 const changeText = (change: PointView['change']): string | null =>
   change && (change.before.text === null ? change.label : `${change.label}. Before: ${change.before.text}`)
+
+/** What the last press on the point's open button did, as its host saved it. */
+const openedLine = ({ open }: PointView, { feedback }: RowView): PointBlock['feedback'] =>
+  open?.note && feedback ? { text: open.note, tone: feedbackTone(feedback) } : null
 
 const shows = (label: string, v: PointView): PointButton['shows'] => {
   if (label === 'OK') return v.mark !== 'ok' ? null : v.isSent ? 'sentOk' : 'ok'
@@ -38,10 +43,10 @@ function pointButtons(v: PointView, fieldId: string, row: RowView): PointButton[
     }
   })
   if (!v.open) return answers
-  const { label, press } = v.open
+  const { label, press, isOut } = v.open
   const does = { is: 'press', press, effects: localEffects(row, press), kind: 'local' } as const
 
-  return [...answers, { ...button(`${fieldId} open`, label, 'quiet', does), shows: null }]
+  return [...answers, { ...button(`${fieldId} open`, label, 'quiet', does), isOut, shows: null }]
 }
 
 function pictureOf(v: PointView, fieldId: string, screen: PointsScreen): Pick<PointBlock, 'picture' | 'noPicture'> {
@@ -78,7 +83,7 @@ function pointBlocks(v: PointView, page: PointsPage, screen: PointsScreen): Bloc
     fieldId,
     hasComment: v.mark === 'comment',
     hint: v.hint,
-    feedback: null,
+    feedback: openedLine(v, screen.row),
     gapAbove: SECTION_GAP,
   }
   if (v.field !== null) {

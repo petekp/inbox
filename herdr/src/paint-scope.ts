@@ -242,7 +242,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
     width: () => host.paneWidth / zoom,
     pane: (pageEls: Element[]) => {
       const onKey = (key: TypedKey, keyCx: PaneContext) => host.onKey({ ...drawnKeys, tabs: cells, blocks }, key, keyCx)
-      return paneEl({ root: rootEl(), focus: host.focus, own: inputCx, onKey }, pageEls)
+      return paneEl({ root: rootEl(), focus: host.focus, own: inputCx, onKey, isPointsShown }, pageEls)
     },
   })
 

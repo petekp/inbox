@@ -8,7 +8,7 @@ import { drawPointsOuts } from './points-out'
 import type { SessionPage } from './session-page'
 
 /** The points page of the question open on `page`: its blocks, and the block it opens at. */
-export type PointsDrawn = { blocks: Block[]; startsAt: string | null }
+type PointsDrawn = { blocks: Block[]; startsAt: string | null }
 
 /** Null while no question's points are open in `view`, as once the question went. */
 export function pointsDrawn(

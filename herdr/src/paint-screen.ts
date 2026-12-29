@@ -12,6 +12,7 @@ import type { ListScroll } from './paint-list'
 import { fitEl } from './paint-space'
 import { EDGE, LINE, TEXT } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
+import { COMMENT_BINDINGS, POINTS_CONTEXT } from './points-keys'
 
 /** Paints the panel's root box with the background, text style and width listener shared by every screen. */
 export function rootScreenEl(t: Theme, onWidth: (size: { width: number; height: number }, cx: Context) => void) {
@@ -59,13 +60,20 @@ type PaneArgs = {
   /** The pane's own context for what the person does on the pane itself, rather than on a row. */
   own: (cx: Context) => PaneContext
   onKey: (key: TypedKey, cx: PaneContext) => void
+  isPointsShown: boolean
 }
 
 /** The pane around its `pages`, which takes the keys. */
-export const paneEl = ({ root, focus, own, onKey }: PaneArgs, pages: Element[]): Element =>
+export const paneEl = ({ root, focus, own, onKey, isPointsShown }: PaneArgs, pages: Element[]): Element =>
   root
     .when(focus !== null, e => (focus ? e.track_focus(focus) : e))
     .on_key_down((event, cx) => onKey(event, own(cx)))
+    .when(isPointsShown, e =>
+      COMMENT_BINDINGS.reduce(
+        (el, { action, keystroke }) => el.on_action(action, (_e, cx) => onKey({ keystroke }, own(cx))),
+        e.key_context(POINTS_CONTEXT),
+      ),
+    )
     .children(pages)
 
 /** Holds an open field no row draws yet, out of sight: Herdr takes the keys from a field that nothing draws. */

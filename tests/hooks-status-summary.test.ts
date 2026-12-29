@@ -109,7 +109,7 @@ for (const look of ['terminal', 'desktop'] as const)
     const id = choiceId(choice)
     const { clock, pane } = await statusOf($, on, look, decided)
     if (look === 'terminal')
-      for (let n = 0; n < 12 && !(await pane.find({ key: `type-choice-${id}-key` })); n++) {
+      for (let n = 0; n < 20 && !(await pane.find({ key: `type-choice-${id}-key` })); n++) {
         await pane.press({ key: 'next' })
         await clock.settle()
       }
@@ -163,7 +163,7 @@ for (const look of ['terminal', 'desktop'] as const)
     const { clock, pane } = await statusOf($, on, look, withLateReview(awaySession(), NOW), answerWithLateReview)
     const ask = `pr-ask-review-${REVIEW_LINE}`
     if (look === 'terminal')
-      for (let n = 0; n < 12 && !(await pane.find({ key: `${ask}-key` })); n++) {
+      for (let n = 0; n < 20 && !(await pane.find({ key: `${ask}-key` })); n++) {
         await pane.press({ key: 'next' })
         await clock.settle()
       }

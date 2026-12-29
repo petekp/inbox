@@ -147,7 +147,7 @@ export function herdrIo(calls: HerdrCalls) {
     queueIo,
     typedIo: typedIoOn(calls),
     pictures: new PointPictures({
-      folder: () => joinPath(calls.appHome(), 'inbox', 'pictures'),
+      home: () => calls.appHome(),
       run: herdrRun,
       runOn: machine => runOn(calls, machine),
       write: (path, text) => calls.writeTextFile(path, text, null),

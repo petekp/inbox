@@ -43,8 +43,8 @@ export function drawPointsOuts(
 
     return {
       ...b,
-      buttons: b.buttons.map(x => (x === open ? { ...x, isOut } : x)),
-      feedback: openedLine(open, outs, lines),
+      buttons: b.buttons.map(x => (x === open && isOut ? { ...x, isOut } : x)),
+      feedback: openedLine(open, outs, lines) ?? b.feedback,
     }
   })
 }

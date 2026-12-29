@@ -47,6 +47,7 @@ import { workOutPage, type DrawnKeys } from './paint-scope'
 import type { TypedKey } from './paint-screen'
 import { PaneSteps } from './paint-steps'
 import { ScopeController } from './scope-controller'
+import { COMMENT_BINDINGS } from './points-keys'
 import { PressQueue } from './press-queue'
 import { herdrIo } from './io'
 import { LastSession } from './last-session'
@@ -170,6 +171,7 @@ export default class Inbox extends View implements PagePane {
   override init(_props: unknown, initCx: Context): void {
     const cx = this.steps.contextOf(initCx)
     this.focus = cx.focus_handle()
+    initCx.bind_keys(COMMENT_BINDINGS)
     this.scroll = new ListScroll(
       () => this.drawn,
       () => this.steps.acted(),

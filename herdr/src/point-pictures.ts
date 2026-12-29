@@ -4,9 +4,9 @@ import type { PictureShown } from './draw-points'
 import type { PictureSize } from './points-block'
 import { ReadGate } from './reads'
 
-/** How the look copies a picture into its app home. `runOn` runs a command on the machine that holds the picture. */
-export type PictureIo = {
-  folder: () => string
+/** How the look copies a picture into its app home, `home`. `runOn` runs a command on the machine that holds the picture. */
+type PictureIo = {
+  home: () => string
   run: Run
   runOn: (machine: string) => Run
   write: (path: string, text: string) => Promise<unknown>
@@ -16,6 +16,9 @@ export type PictureContext = {
   spawn(body: (cx: PictureContext) => Promise<void>): unknown
   notify(): void
 }
+
+/** The copies' folder. Herdr resolves a drawn picture's path against its app home, and draws nothing for a full path. */
+const FOLDER = 'inbox/pictures'
 
 /** The exit code of the scripts here when the picture's file is not there. */
 const MISSING_CODE = 3
@@ -86,7 +89,7 @@ export class PointPictures {
       this.copying.run(key, true, cx, async cx => {
         const last = this.kept.get(key)
         if (last && !('problem' in last.shown)) return
-        const shown = await this.copied(path, machine, joinPath(this.io.folder(), `${hashOf(key)}-${nameOf(path)}`))
+        const shown = await this.copied(path, machine, `${FOLDER}/${hashOf(key)}-${nameOf(path)}`)
         this.kept.set(key, { shown, at: Date.now() })
         cx.notify()
       })
@@ -94,10 +97,11 @@ export class PointPictures {
     return kept?.shown ?? NOT_MADE
   }
 
-  private async copied(path: string, machine: string | null, copy: string): Promise<PictureShown> {
+  private async copied(path: string, machine: string | null, drawn: string): Promise<PictureShown> {
     const { io } = this
+    const copy = joinPath(io.home(), drawn)
     const opts = { cwd: '/', timeoutMs: COPY_MS }
-    if (!this.isTidy) await io.run(script(TIDY, io.folder()), opts)
+    if (!this.isTidy) await io.run(script(TIDY, joinPath(io.home(), FOLDER)), opts)
     this.isTidy = true
     const code =
       machine === null ? (await io.run(script(COPY, path, copy), opts)).code : await this.fetched(path, machine, copy)
@@ -106,7 +110,7 @@ export class PointPictures {
       return { problem: machine === null ? 'it could not be copied' : `it could not be fetched from ${machine}` }
     const { stdout } = await io.run(script(DESCRIBE, copy), opts)
 
-    return { path: copy, size: describedSize(stdout) }
+    return { path: drawn, size: describedSize(stdout) }
   }
 
   private async fetched(path: string, machine: string, copy: string): Promise<number> {

@@ -1,6 +1,6 @@
 # Answering a question with several points
 
-Status: building. The first two pull requests below are built. "Every rule on one page" was picked on 2026-12-28 from four mocks.
+Status: building. The first three pull requests below are built. "Every rule on one page" was picked on 2026-12-28 from four mocks.
 
 An agent sometimes asks for one decision on several things at once, such as seven design rules to approve. Today the person reads them in the chat or in a browser page, and types one long reply. This plan lets the agent hand over the points with the question. Inbox then opens them on one page that slides in over the list. Each point has its text, its picture, OK and Comment. One Send answers all of them.
 
@@ -57,7 +57,7 @@ Not answered: 5 Search, 6 Dialogs, 7 Side panel. You changed 7 after my OK.
 - The model that updates the inbox after each reply cannot close the question while a point has no answer. `applyUpdate` ignores such a line, whatever the model writes. The agent still can close it, since the person may settle the rest in the chat.
 - The text Inbox gives the agent with each prompt lists the points and their sent answers. The agent then still knows them after its context is compacted.
 
-On Send the page slides back and the row reads "Sending: 4 of 7 answered" with Cancel, for the same few seconds as any reply. Cancel brings back every answer. If the send is refused or fails, the page opens again with the reason beside Send, unless the person has moved on. The row then says it. The answers stay in both cases.
+On Send the page slides back and the row reads "Sending: 4 of 7 answered" with Cancel, for the same few seconds as any reply. Cancel brings back every answer. If the send is refused at once, the page opens again, unless the person has moved on. One that fails later leaves it closed. The row says why, the page does too beside Send, and the answers stay.
 
 Exact refuses a reply over 8,000 characters. Every app uses that limit for one message, and says so beside Send.
 
@@ -155,7 +155,7 @@ The agent gets the field last. Until then the shared demo session, from pull req
 2. Built. The page's plan, the controller, the drafts and the new press. It adds the `FeatureId` `question-points`, with an entry and a "Differences on purpose" row for each client that has no page yet. The row's button shows only where a client has the page.
 
    Two parts are built in a pull request of their own, before 3: the picture copies, and the press that opens a point's picture, page or link.
-3. Herdr's page. It adds a question with points to the shared demo session, which until then no look could draw. The person sees this first real page before 4 to 7 start. It also carries points through `typed-saves.ts`, `typed-files.ts` and `core/remote/summary.ts`, which hold text alone today, and the new press through `herdr/src/out.ts`, `controller.ts`, `herdr-provider.ts` and `core/remote/remote-press.ts`. Exact's page does the same in `exact/bridge/receipt-outcome.ts`.
+3. Built. Herdr's page. It adds a question with points to the shared demo session, which until then no look could draw. The person sees this first real page before 4 to 7 start. It also carries points through the words the look saves, which held text alone, and the new press through its press queue. Exact's page does the same in `exact/bridge/receipt-outcome.ts`.
 4. The Claude Code terminal and desktop page. Waits for 2.
 5. The Codex tab's page, which Antigravity's app also shows. Waits for 2.
 6. omp's page. Waits for 2.

@@ -26,6 +26,8 @@ import type { PointBlock, PointButton, PointCommentBlock, PointsEndBlock, Points
 const BESIDE_MIN_ROOM = 376
 const BESIDE_WIDTH = { shut: 132, enlarged: 272 }
 const UNDER_WIDTH = 168
+/** A tall picture is drawn narrower until it is enlarged, so the comment stays near its button. */
+const SHUT_MAX_HEIGHT = 132
 /** A picture taller than this many times its width is cut at the bottom. Its button opens the whole of it. */
 const MAX_HEIGHT_SHARE = 2.2
 /** The shape held for a picture whose size is not known. */
@@ -35,20 +37,25 @@ const OK_MIN_W = 64
 
 const isBeside = (p: Paint) => p.rowTextRoom >= BESIDE_MIN_ROOM
 
-/** The size the picture takes at once in the layout, so the words beside it wrap once. Its frame springs to it. */
+/**
+ * The size the picture takes at once in the layout, so the words beside it wrap once. Its frame springs to it. `whole`
+ * is the picture's height with nothing cut.
+ */
 function pictureBox({ size, isEnlarged }: NonNullable<PointBlock['picture']>, p: Paint) {
   const { width, height } = size ?? UNKNOWN_SIZE
   const beside = isEnlarged ? BESIDE_WIDTH.enlarged : BESIDE_WIDTH.shut
   const under = isEnlarged ? p.rowTextRoom : Math.min(UNDER_WIDTH, p.rowTextRoom)
-  const w = isBeside(p) ? beside : under
+  const heightShare = Math.min(height / width, MAX_HEIGHT_SHARE)
+  const widest = isBeside(p) ? beside : under
+  const w = isEnlarged ? widest : Math.min(widest, Math.round(SHUT_MAX_HEIGHT / heightShare))
 
-  return { w, h: Math.round(Math.min((w * height) / width, w * MAX_HEIGHT_SHARE)) }
+  return { w, whole: Math.round((w * height) / width), h: Math.round(w * heightShare) }
 }
 
 function pictureEl(id: string, picture: NonNullable<PointBlock['picture']>, p: Paint, isInert: boolean): Element {
   const { t } = p
   const { path, turn } = picture
-  const { w, h } = pictureBox(picture, p)
+  const { w, h, whole } = pictureBox(picture, p)
   const frame = div()
     .id(`frame ${id}`)
     .absolute()
@@ -65,6 +72,7 @@ function pictureEl(id: string, picture: NonNullable<PointBlock['picture']>, p: P
       e.child(
         image(path ?? '')
           .w_full()
+          .h(whole)
           .rounded(FILL_RADIUS),
       ),
     )

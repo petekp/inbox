@@ -89,10 +89,10 @@ test('a goal shows three things that wait, and a press shows the rest in place',
   const panel = await onAll(HERE)
   const more = `more ${keyOf(HERE)}`
   expect(rowsOf(panel, HERE)).toHaveLength(3)
-  expect(foldText(panel, more)).toBe('6 more open')
+  expect(foldText(panel, more)).toBe('7 more open')
   panel.click(found(panel.paint(), `fold press ${more}`))
   panel.paint()
-  expect(rowsOf(panel, HERE)).toHaveLength(8)
+  expect(rowsOf(panel, HERE)).toHaveLength(9)
   expect(panel.panel.pages.top.is).toBe('all')
 })
 

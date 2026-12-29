@@ -17,6 +17,8 @@ export type Painted = {
   click: Handler | null
   mouseDown: Handler | null
   keyDown: Handler | null
+  keyContext: string | null
+  actions: Map<string, Handler>
   /** What a pointer moving or a wheel scrolling over the node runs. */
   pointer: Handler | null
   wheel: Handler | null

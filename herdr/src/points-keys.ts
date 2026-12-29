@@ -3,6 +3,16 @@ import type { KeyMove } from './keys'
 import type { PointBlock } from './points-block'
 import { isPointFieldId } from './points-place'
 
+/** The key context of a pane that shows the points page. */
+export const POINTS_CONTEXT = 'InboxPoints'
+
+/** Herdr takes Tab to move the focus before a key handler hears it, so the points page binds it. */
+export const COMMENT_BINDINGS = ['tab', 'shift-tab'].map(keystroke => ({
+  keystroke,
+  action: `inbox-comment-${keystroke}`,
+  context: POINTS_CONTEXT,
+}))
+
 const COMMENT_STEPS: ReadonlyMap<string, 1 | -1> = new Map([
   ['tab', 1],
   ['shift-tab', -1],

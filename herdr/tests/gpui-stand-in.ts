@@ -130,6 +130,8 @@ export type StandInContext = ReturnType<typeof standInContext>
 let tasks = new HostTasks()
 export const hostTasks = () => tasks
 
+type KeyBinding = { keystroke: string; action: string; context?: string | null }
+
 function standInContext() {
   const cx = {
     notifies: 0,
@@ -156,6 +158,10 @@ function standInContext() {
       after: (ms: number, fn: (cx: unknown) => void) => tasks.after(cx, ms, fn),
     },
     write_to_clipboard: (text: string) => void copiedByLook.push(text),
+    bindings: [] as KeyBinding[],
+    bind_keys(added: readonly KeyBinding[]) {
+      cx.bindings.push(...added)
+    },
     new: (View: NestedViewClass, props: unknown) => {
       if (isRendering) throw new Error('cx.new cannot run during render or layout')
       return new StandInEntity<Painted>(View, props)
@@ -178,6 +184,8 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
     click: null,
     mouseDown: null,
     keyDown: null,
+    keyContext: null,
+    actions: new Map(),
     pointer: null,
     wheel: null,
     windowPointer: null,
@@ -229,6 +237,8 @@ function element(field: StandInField | null = null, flow: Painted['flow'] = 'col
           if (key === 'on_click') node.click = first as Handler
           if (key === 'on_mouse_down') node.mouseDown = second as Handler
           if (key === 'on_key_down') node.keyDown = first as Handler
+          if (key === 'key_context') node.keyContext = String(first)
+          if (key === 'on_action') node.actions.set(String(first), second as Handler)
           if (key === 'on_mouse_move') node.pointer = first as Handler
           if (key === 'on_scroll_wheel') node.wheel = first as Handler
           if (key === 'on_window_mouse_move') node.windowPointer = first as Handler
@@ -474,6 +484,11 @@ export async function openPanel(built?: InboxClass, store = new SessionStore()) 
   }
 
   const press = (key: string, root = paint()) => {
+    const bound = cx.bindings.flatMap(({ keystroke, action, context }) => {
+      const at = keystroke === key && allOf(root).find(n => n.keyContext === context && n.actions.has(action))
+      return at ? [at.actions.get(action)] : []
+    })
+    if (bound.length > 0) return bound[0]?.({}, cx)
     allOf(root)
       .find(n => n.keyDown !== null)
       ?.keyDown?.({ keystroke: key, key_char: key.length === 1 ? key : undefined }, cx)
