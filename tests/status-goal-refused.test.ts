@@ -2,7 +2,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { askStatus } from '../core/domain/status'
-import { setTypedGoal } from '../core/domain/status-goal-ops'
+import { removeGoal, restatesGoal, setTypedGoal } from '../core/domain/status-goal-ops'
 import { GOAL_LEFT_MS } from '../core/domain/status-limits'
 import { applyStatus } from '../core/domain/status-ops'
 import { statusRetry } from '../core/domain/status-retry'
@@ -82,4 +82,83 @@ test('a GOAL line with too few milestones after a RETIRE that clears a goal is a
   expect(prompts).toHaveLength(2)
   expect(o?.goal?.text).toBe('Notes 2.6 on TestFlight')
   expect(o?.milestones.map(m => m.name)).toEqual(['Share extension in', '2.6 beta up'])
+})
+
+test('a GOAL after a met goal advances to the next stage when it uses different words and adds an open milestone', () => {
+  const ready = after(
+    null,
+    'NEW: working | Eval fixes | checks running\nGOAL: Status eval fixes ready to merge | done Fixes coded; working Checks pass\nSERVES: s1 | m2',
+    20,
+  )
+  const merged = after(
+    ready,
+    'DONE: m2 | Checks pass\nGOAL: Status eval fixes merged | done Fixes ready: all checks pass; queued Fixes merged: awaits merge decision\nSERVES: s1 | Fixes merged',
+    30,
+  )
+  const storeReady = after(
+    null,
+    'NEW: working | Build | uploading\nGOAL: Notes 2.5 ready for the store | done Build signed; working Checks pass',
+    20,
+  )
+  const storeMet = after(storeReady, 'DONE: m2 | checks pass', 30)
+  const storeLive = after(storeMet, 'GOAL: Notes 2.5 in the store | done Build ready; queued 2.5 live', 40)
+
+  expect(merged.goalRefused).toBeNull()
+  expect(merged.goal).toMatchObject({ text: 'Status eval fixes merged', was: 'Status eval fixes ready to merge' })
+  expect(merged.serves).toEqual({ s1: merged.milestones[1]!.id })
+  expect(storeLive.goalRefused).toBeNull()
+  expect(storeLive.goal).toMatchObject({ text: 'Notes 2.5 in the store', was: 'Notes 2.5 ready for the store' })
+})
+
+test('a GOAL after a met goal stays refused when it reuses the goal words, adds no open milestone, reuses old milestone names, or the goal is not met', () => {
+  const ready = after(
+    null,
+    'NEW: working | Eval fixes | checks running\nGOAL: Status eval fixes ready to merge | done Fixes coded; working Checks pass',
+    20,
+  )
+  const met = after(ready, 'DONE: m2 | Checks pass', 30)
+  const sameWords = after(met, 'GOAL: Status eval fixes, ready to merge | done Fixes ready; queued Fixes merged', 40)
+  const noOpen = after(met, 'GOAL: Status eval fixes merged | done Fixes ready; done Fixes merged', 40)
+  const reusedNames = after(met, 'GOAL: Status eval fixes merged | done Fixes coded; working Checks pass', 40)
+  const unmet = after(
+    ready,
+    'GOAL: Status eval fixes merged | done Fixes ready; queued Fixes merged: awaits merge decision',
+    40,
+  )
+
+  for (const o of [sameWords, noOpen, reusedNames, unmet]) {
+    expect(o.goalRefused).toEqual({ line: 'goal', why: 'restates' })
+    expect(o.goal?.text).toBe('Status eval fixes ready to merge')
+  }
+})
+
+test('restatesGoal, removedGoals, and previous goal checks remain unchanged', () => {
+  const ready = after(
+    null,
+    'NEW: working | Eval fixes | checks running\nGOAL: Status eval fixes ready to merge | done Fixes coded; working Checks pass',
+    20,
+  )
+  const removed = after(removeGoal(ready, 25), 'NEW: working | Eval fixes | merging', 30)
+  const afterRemoved = after(
+    removed,
+    'GOAL: Status eval fixes merged | done Fixes ready; queued Fixes merged: awaits merge decision',
+    40,
+  )
+  const met = after(ready, 'DONE: m2 | Checks pass', 25)
+  const moved = after(
+    met,
+    'NEW: working | Docs | drafting\nGOAL: Release docs drafted | working Docs drafted; queued Docs reviewed',
+    30,
+  )
+  const backToPrevious = after(
+    after(moved, 'DONE: m3 | drafted\nDONE: m4 | reviewed', 35),
+    'GOAL: Status eval fixes merged | done Fixes ready; queued Fixes merged: awaits merge decision',
+    40,
+  )
+
+  expect(restatesGoal('Status eval fixes merged', 'Status eval fixes ready to merge')).toBe(true)
+  expect(afterRemoved.goalRefused).toEqual({ line: 'goal', why: 'restates' })
+  expect(afterRemoved.goal).toBeNull()
+  expect(backToPrevious.goalRefused).toEqual({ line: 'goal', why: 'restates' })
+  expect(backToPrevious.goal?.text).toBe('Release docs drafted')
 })

@@ -1,6 +1,6 @@
 import { heldToneOf, SUBJECT_MARKS, WAITS_ON_YOU_MARK } from '../core/view/help'
 import { hasAgentPlan } from '../core/domain/status-agent-plan'
-import { agentPlanLeftFor, isGoalMet } from '../core/domain/status-goal-gate'
+import { advancesMetGoal, agentPlanLeftFor, isGoalMet } from '../core/domain/status-goal-gate'
 import { findMilestone, restatesGoal } from '../core/domain/status-goal-ops'
 import { isNumberOnly, isOpen } from '../core/domain/status-limits'
 import type { Op } from '../core/domain/status'
@@ -89,7 +89,13 @@ export const HOLD_RULES: Rule[] = [
       const g = o?.goal
       const isPressed = [...(step.events ?? []), ...(step.eventsDuringCall ?? [])].some(e => 'press' in e)
       if (!o || !g || isPressed || g.setAt === was?.setAt) return []
-      const isGoal = was !== null && restatesGoal(g.text, was.text)
+      const wasOverview = before.overview
+      const isAdvanced =
+        was !== null &&
+        wasOverview !== null &&
+        (isGoalMet(wasOverview) || isMetByAnswer(result, wasOverview)) &&
+        advancesMetGoal(was, wasOverview.milestones, g.text, o.milestones)
+      const isGoal = was !== null && restatesGoal(g.text, was.text) && !isAdvanced
       const isRemoved = o.removedGoals.some(key => restatesGoal(g.text, key))
       return isGoal || isRemoved ? [`set "${g.text}" again`] : []
     },

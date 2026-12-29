@@ -350,4 +350,9 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
     answer: 'DONE: s3 | on your phone',
     breaks: 'not-in-true',
   },
+  'goal-met-merged': {
+    at: 0,
+    answer: 'DONE: m2 | checks pass\nSET: s1 | waits-on-other | checks pass, waits on merge\nGOAL: -',
+    breaks: 'goal-when-clear',
+  },
 }
