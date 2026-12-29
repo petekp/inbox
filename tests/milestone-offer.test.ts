@@ -5,9 +5,10 @@ import { carryText } from '../core/domain/inbox-text'
 import { ledgerTold } from '../core/domain/closed-answers'
 import { setTypedGoal } from '../core/domain/status-goal-ops'
 import { cutOffTurn, startTurn, turnEnded, turnStarted } from '../core/runtime/session-turns'
-import { upgradeSession } from '../core/view/session-files'
+import { emptySession, upgradeSession } from '../core/view/session-files'
 import { delegate } from '../evals/replays/builders'
 import type { Session, SessionStatus } from '../types'
+import { broughtBack } from '../hooks/mod/mod-sessions'
 import { offerWorld, PLAN, READY, START_IMPORT } from './milestone-offer-world'
 
 const ROW = `i1 ${START_IMPORT} [Start / Push first] rec Start`
@@ -211,6 +212,15 @@ test('a quit before a dismissed dialog is queued to read brings the row back', a
   expect(w.rows()).toEqual([])
 
   await w.set(s => cutOffTurn(upgradeSession(JSON.parse(JSON.stringify(s))), 2_000_000))
+  expect(w.rows()).toEqual([ROW])
+})
+
+test('a session resumed in a new process shows the row, though the command its last turn left never told its end', async () => {
+  const w = await offerWorld()
+  await w.turn({ ...FINISHED, isWorkLeft: true })
+  expect(w.rows()).toEqual([])
+
+  await w.set(s => broughtBack(emptySession(), s, false))
   expect(w.rows()).toEqual([ROW])
 })
 
