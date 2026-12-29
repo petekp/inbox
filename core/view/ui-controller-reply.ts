@@ -11,7 +11,7 @@ import { withDraft, withoutPart, isSamePart } from './draft-parts'
 import type { SentPart } from './draft-parts'
 import { isHeldHandoff, isHeldSend } from './pressed'
 import type { Draft, LastAction } from '../../types'
-import { allRows } from './rows'
+import { allRows, type SettledState } from './rows'
 import type { SessionView } from './session-view'
 import { lastActionKey, PRESS_TIMEOUT_MS } from './session-view'
 import { isRowTab } from './tabs'
@@ -215,18 +215,23 @@ export function press(ui: UiState, view: SessionView, p: RowPress | PrPress, by:
   return withCommands(next, { kind: 'press', pressId, press: p, holds, when: drawnPreconditions(view, p) })
 }
 
-/** When row or PR `id` closed, by the session's clock, or null when the view draws it unsettled or not at all. */
-function settledAt(view: SessionView, id: string): number | null {
+/** Row or PR `id` as it closed, or null when the view draws it unsettled or not at all. */
+function settledOf(view: SessionView, id: string): SettledState | null {
   const row = allRows(view).find(r => r.id === id)?.state
   const pr = view.prs.drawn.find(d => prMarkId(d.pr.ref) === id)?.state
   const state = row ?? pr
 
-  return state?.is === 'settled' ? state.at : null
+  return state?.is === 'settled' ? state : null
 }
 
-/** Whether settled row `id` still offers its Undo, by the look's Undo clock. */
+/**
+ * Whether settled row `id` still offers its Undo, by the look's Undo clock. An answer that waits for the person's next
+ * message offers Cancel until they write.
+ */
 function isUndoShown(ui: UiState, view: SessionView, id: string, now: number): boolean {
-  const at = ui.config.undoClock === 'first-read' ? (ui.undoSeen[id] ?? null) : settledAt(view, id)
+  const settled = settledOf(view, id)
+  if (settled?.delivery === 'waiting') return true
+  const at = ui.config.undoClock === 'first-read' ? (ui.undoSeen[id] ?? null) : (settled?.at ?? null)
 
   return at !== null && now < at + SETTLED_MS
 }
