@@ -657,7 +657,9 @@ var RECORD_LIMITS = {
   detail: 240,
   path: 300
 };
+var MIN_POINTS = 2;
 var MAX_POINTS = 12;
+var POINT_LIMITS = { name: 60, text: 600 };
 var CLOSE_LIMITS = { answer: 80, reason: 80 };
 var MAX_OPTIONS = 8;
 var MILESTONES_LIMITS = { goal: 120, name: 60 };
@@ -724,26 +726,27 @@ function previewsOf(input, options) {
     isAnyLeftOut: entries.some((e) => e.text !== "" && e.target === null)
   };
 }
-function hasPreviews(item) {
-  return item.options.some((o) => item.optionPreviews?.[o] !== void 0);
-}
+var pointChoices = (points) => points.flatMap((p, i) => p.preview ? [{ name: `${i + 1}. ${p.name}`, summary: p.text, preview: p.preview }] : []);
+var previewChoices = (item) => item.points ? pointChoices(item.points) : item.options.map((name) => ({
+  name,
+  summary: item.optionDescriptions?.[name] ?? "",
+  preview: item.optionPreviews?.[name] ?? ""
+}));
+var previewTargets = (item) => previewChoices(item).flatMap((c) => c.preview ? [c.preview] : []);
+var hasPreviews = (item) => previewTargets(item).length > 0;
 function previewEffects(item, there = null) {
   if (!item.previewPage) return [];
   return there === null || there.canOpenFiles ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
 }
 function previewPageData(item) {
-  const isRec = (o) => o === item.rec;
-  const options = [...item.options.filter(isRec), ...item.options.filter((o) => !isRec(o))];
+  const isRec = (c) => c.name === item.rec;
+  const choices = previewChoices(item);
   return {
     question: item.ask,
     context: item.context ?? "",
     pick: item.rec ?? "",
     reason: item.recReason ?? "",
-    choices: options.map((name) => ({
-      name,
-      summary: item.optionDescriptions?.[name] ?? "",
-      preview: item.optionPreviews?.[name] ?? ""
-    }))
+    choices: [...choices.filter(isRec), ...choices.filter((c) => !isRec(c))]
   };
 }
 function previewPageText(template, item) {
@@ -2335,6 +2338,75 @@ function outcomeText(d) {
   return d.outcome;
 }
 
+// ../core/domain/point-answers.ts
+var isSameOn = (a, b) => a.text === b.text && a.preview === b.preview;
+var isAnswerCurrent = (point, answer) => isSameOn(answer.on, point);
+var isSameAnswer = (a, b) => a.comment === b.comment && isSameOn(a.on, b.on);
+var isBlank = ({ comment }) => comment?.trim() === "";
+function givenAnswers(answers2) {
+  return Object.fromEntries(
+    Object.entries(answers2 ?? {}).flatMap(([name, answer]) => {
+      const given = isBlank(answer) ? answer.replaced : answer;
+      return given ? [[name, { comment: given.comment?.trim() ?? null, on: given.on }]] : [];
+    })
+  );
+}
+var inOrder = (answers2) => JSON.stringify(
+  Object.entries(answers2).map(([name, { comment, on }]) => [name, comment, on.text, on.preview ?? null]).sort(([a], [b]) => a < b ? -1 : 1)
+);
+var isSameAnswers = (a, b) => inOrder(a) === inOrder(b);
+var answerKey = (answers2, name) => Object.keys(answers2).find((key) => sameText(key, name));
+function pointStates(points, answers2) {
+  return points.map((point, i) => {
+    const key = answerKey(answers2, point.name);
+    const given = key === void 0 ? void 0 : answers2[key];
+    const sent = point.answer;
+    const isRepeat = given && sent && isSameAnswer(given, sent);
+    const isOutdatedOk = given?.comment === null && !isAnswerCurrent(point, given);
+    const isSentCurrent = sent !== void 0 && isAnswerCurrent(point, sent);
+    const isGivenLatest = given !== void 0 && !isRepeat && !(isOutdatedOk && isSentCurrent);
+    const answer = (isGivenLatest ? given : sent) ?? null;
+    const isCurrent = answer !== null && isAnswerCurrent(point, answer);
+    return {
+      point,
+      number: i + 1,
+      answer,
+      isNew: isGivenLatest,
+      isCurrent,
+      isAnswered: isCurrent || isGivenLatest && given.comment !== null
+    };
+  });
+}
+var isOk = (s) => s.isCurrent && s.answer?.comment === null;
+function removedComments(points, answers2) {
+  return Object.entries(answers2).flatMap(
+    ([name, { comment, on }]) => comment === null || points.some((p) => sameText(p.name, name)) ? [] : [{ name, comment, on }]
+  );
+}
+var isAllOk = (points, answers2) => pointStates(points, answers2).every(isOk) && removedComments(points, answers2).length === 0;
+function withoutSendsIn(answer, ats) {
+  if (answer === void 0 || ats.has(answer.at)) return answer && withoutSendsIn(answer.before, ats);
+  const { before, ...rest } = answer;
+  const left = withoutSendsIn(before, ats);
+  return left ? { ...rest, before: left } : rest;
+}
+function withoutSends(points, ats) {
+  return points.map((p) => {
+    const { answer, ...point } = p;
+    const left = withoutSendsIn(answer, ats);
+    return left ? { ...point, answer: left } : point;
+  });
+}
+var isSentAt = (answer, at2) => answer !== void 0 && (answer.at === at2 || isSentAt(answer.before, at2));
+function withAnswersTakenBack(ledger, id, at2) {
+  const isAsked = (i) => i?.id === id && i.points?.some((p) => isSentAt(p.answer, at2)) === true;
+  if (!ledger.items.some(isAsked) && !ledger.closed.some((c) => isAsked(c.item))) return ledger;
+  const takenBack = (i) => isAsked(i) ? { ...i, points: withoutSends(i.points, /* @__PURE__ */ new Set([at2])) } : i;
+  const closed = ledger.closed.map((c) => c.item ? { ...c, item: takenBack(c.item) } : c);
+  return { ...ledger, items: ledger.items.map(takenBack), closed };
+}
+var hasUnansweredPoint = (item) => pointStates(item.points ?? [], {}).some((s) => !s.isAnswered);
+
 // ../core/domain/inbox-text.ts
 function surfaceAtStart(host) {
   return host.surface.charAt(0).toUpperCase() + host.surface.slice(1);
@@ -2866,75 +2938,6 @@ function clipboardStep(help) {
   const shown = clipLabel(text3.trim().replace(/\s+/g, " "), LABEL_CHARS);
   return { kind: "copy", text: text3, name: `the text \u201C${shown}\u201D` };
 }
-
-// ../core/domain/point-answers.ts
-var isSameOn = (a, b) => a.text === b.text && a.preview === b.preview;
-var isAnswerCurrent = (point, answer) => isSameOn(answer.on, point);
-var isSameAnswer = (a, b) => a.comment === b.comment && isSameOn(a.on, b.on);
-var isBlank = ({ comment }) => comment?.trim() === "";
-function givenAnswers(answers2) {
-  return Object.fromEntries(
-    Object.entries(answers2 ?? {}).flatMap(([name, answer]) => {
-      const given = isBlank(answer) ? answer.replaced : answer;
-      return given ? [[name, { comment: given.comment?.trim() ?? null, on: given.on }]] : [];
-    })
-  );
-}
-var inOrder = (answers2) => JSON.stringify(
-  Object.entries(answers2).map(([name, { comment, on }]) => [name, comment, on.text, on.preview ?? null]).sort(([a], [b]) => a < b ? -1 : 1)
-);
-var isSameAnswers = (a, b) => inOrder(a) === inOrder(b);
-var answerKey = (answers2, name) => Object.keys(answers2).find((key) => sameText(key, name));
-function pointStates(points, answers2) {
-  return points.map((point, i) => {
-    const key = answerKey(answers2, point.name);
-    const given = key === void 0 ? void 0 : answers2[key];
-    const sent = point.answer;
-    const isRepeat = given && sent && isSameAnswer(given, sent);
-    const isOutdatedOk = given?.comment === null && !isAnswerCurrent(point, given);
-    const isSentCurrent = sent !== void 0 && isAnswerCurrent(point, sent);
-    const isGivenLatest = given !== void 0 && !isRepeat && !(isOutdatedOk && isSentCurrent);
-    const answer = (isGivenLatest ? given : sent) ?? null;
-    const isCurrent = answer !== null && isAnswerCurrent(point, answer);
-    return {
-      point,
-      number: i + 1,
-      answer,
-      isNew: isGivenLatest,
-      isCurrent,
-      isAnswered: isCurrent || isGivenLatest && given.comment !== null
-    };
-  });
-}
-var isOk = (s) => s.isCurrent && s.answer?.comment === null;
-function removedComments(points, answers2) {
-  return Object.entries(answers2).flatMap(
-    ([name, { comment, on }]) => comment === null || points.some((p) => sameText(p.name, name)) ? [] : [{ name, comment, on }]
-  );
-}
-var isAllOk = (points, answers2) => pointStates(points, answers2).every(isOk) && removedComments(points, answers2).length === 0;
-function withoutSendsIn(answer, ats) {
-  if (answer === void 0 || ats.has(answer.at)) return answer && withoutSendsIn(answer.before, ats);
-  const { before, ...rest } = answer;
-  const left = withoutSendsIn(before, ats);
-  return left ? { ...rest, before: left } : rest;
-}
-function withoutSends(points, ats) {
-  return points.map((p) => {
-    const { answer, ...point } = p;
-    const left = withoutSendsIn(answer, ats);
-    return left ? { ...point, answer: left } : point;
-  });
-}
-var isSentAt = (answer, at2) => answer !== void 0 && (answer.at === at2 || isSentAt(answer.before, at2));
-function withAnswersTakenBack(ledger, id, at2) {
-  const isAsked = (i) => i?.id === id && i.points?.some((p) => isSentAt(p.answer, at2)) === true;
-  if (!ledger.items.some(isAsked) && !ledger.closed.some((c) => isAsked(c.item))) return ledger;
-  const takenBack = (i) => isAsked(i) ? { ...i, points: withoutSends(i.points, /* @__PURE__ */ new Set([at2])) } : i;
-  const closed = ledger.closed.map((c) => c.item ? { ...c, item: takenBack(c.item) } : c);
-  return { ...ledger, items: ledger.items.map(takenBack), closed };
-}
-var hasUnansweredPoint = (item) => pointStates(item.points ?? [], {}).some((s) => !s.isAnswered);
 
 // ../core/domain/catch-up-text.ts
 var CATCH_UP = "The ledger below may have missed turns. Write a CLOSED line for every item in <open> that the conversation shows answered, done, dealt with, or no longer relevant, and a FIXED line for every finding in <findings> that it shows was fixed. Add as NEW only what still waits on the user and is not already in <open> or <findings>. A dialog the conversation shows the user dismissed without answering is not settled: add one NEW line for each of its questions that is not in <open> and that the conversation does not later show answered, done or no longer relevant.";
@@ -4116,7 +4119,7 @@ var RECORD_SCHEMA = {
   properties: withLimits({
     id: {
       type: "string",
-      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them. A new rec drops the old why, so give why with it. Give kind to turn a question into a task or back."
+      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options or points only to replace all of them. A new rec drops the old why, so give why with it. Give kind to turn a question into a task or back."
     },
     kind: {
       type: "string",
@@ -4134,7 +4137,12 @@ var RECORD_SCHEMA = {
     options: {
       type: "array",
       items: { type: "string" },
-      description: "For a question: the likely answers, which the user can pick in one press, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
+      description: "For a question: the likely answers, which the user can pick in one press, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8, unless you give points. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
+    },
+    points: {
+      type: "array",
+      items: { type: "string" },
+      description: `For a question: ${MIN_POINTS} to ${MAX_POINTS} things the user judges one by one, one text for each, in place of options, option_notes and rec. The first line is its name, at most ${POINT_LIMITS.name} characters. The lines after it say what the user would agree to, in at most ${POINT_LIMITS.text} characters of plain text. The user answers each with OK or a comment, or leaves it for later. A comment you can act on settles its point. While any is unsettled, do not close the question: record it by its id with only those points and their text. When one is left, give options for it instead.`
     },
     option_notes: {
       type: "array",
@@ -4144,7 +4152,7 @@ var RECORD_SCHEMA = {
     previews: {
       type: "array",
       items: { type: "string" },
-      description: 'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side.'
+      description: 'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side. With points, give one for each point, in their order.'
     },
     rec: {
       type: "string",
@@ -4356,6 +4364,11 @@ ${asks.map((a) => `- ${a}`).join("\n")}`,
 
 // ../core/domain/point-opens.ts
 var isLink = (preview) => /^https:/i.test(preview);
+function kindOf(preview) {
+  if (isLink(preview)) return "link";
+  if (isPicture(preview)) return "picture";
+  return /\.html?$/i.test(preview) ? "page" : "file";
+}
 function copyInstead(preview, name, there) {
   if (isLink(preview)) return there === null ? null : linkCopy(preview, name);
   return there === null || canOpenPreviews(there) ? null : pathCopy(preview, name, there);
@@ -6099,7 +6112,8 @@ function dialogRow(dialog, agent) {
     optionDescriptions: [],
     commandLine: dialog.command ? drawableText(dialog.command) : null,
     holdsUpLine: null,
-    contextLine: `Answer in ${agent}'s dialog.`
+    contextLine: `Answer in ${agent}'s dialog.`,
+    pointLines: null
   };
 }
 function withDialogRow(view, dialog, agent) {
@@ -7868,6 +7882,7 @@ function toSummaryAsk(s, row, view, openDialog, links) {
     title: cutSummaryText(row.title, RECORD_LIMITS.ask),
     ...row.commandLine ? { command: cutSummaryText(row.commandLine, 160) } : {},
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
+    ...row.pointLines ? { pointLines: row.pointLines } : {},
     options,
     ...optionDescriptions ? { optionDescriptions } : {},
     rec: item?.rec ?? null,
@@ -9670,6 +9685,25 @@ function actionsOf(row, last, state, feedback, isUndoOut = false, canScrollConve
 }
 var isOptionFolded = (n, count) => count > OPTIONS_FOLD_AT && n >= OPTIONS_FOLD_AT - 1;
 
+// ../core/view/point-lines.ts
+var oneLine4 = (text3) => text3.replace(/\s+/g, " ").trim();
+function answerWord(s) {
+  if (s.answer === null) return null;
+  if (!s.isCurrent) return "changed";
+  return isOk(s) ? "OK" : "commented";
+}
+function pointLine(s) {
+  const { preview } = s.point;
+  const words3 = [preview ? kindOf(preview) : null, answerWord(s)].filter((word) => word !== null);
+  const name = `${s.number}. ${oneLine4(s.point.name)}${words3.length > 0 ? ` (${words3.join(", ")})` : ""}`;
+  const text3 = oneLine4(s.point.text);
+  return text3 ? `${name}: ${text3}` : name;
+}
+function pointLinesOf(item, last, sending) {
+  const points = item ? itemWithSent(item, last, sending).points : void 0;
+  return points?.length ? pointStates(points, {}).map(pointLine).join("\n") : null;
+}
+
 // ../core/view/view.ts
 function needsYouOrder(ledger) {
   const questions = [];
@@ -9852,6 +9886,7 @@ function inboxView({
     if (finding && isFixSent(last, sent)) return withSentAt(handOffState(last, fixLabel(finding)), last);
     return isHandedOff(last, turns) ? { is: "handedOff" } : { is: "open" };
   };
+  const sendingAnswers = sendingIds(sent);
   const rowOf = (row) => {
     const state = stateOf(row.id);
     const last = lastThere(lastActions[row.id], row);
@@ -9877,7 +9912,8 @@ function inboxView({
       optionDescriptions: optionDescriptionsOf(row.item, actions2),
       commandLine: null,
       holdsUpLine: holdsUpLineOf(held.map((s) => s.name)),
-      contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null
+      contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null,
+      pointLines: state.is === "settled" ? null : pointLinesOf(row.item, lastActions[row.id], sendingAnswers)
     };
   };
   const itemRow = (item) => {
@@ -10674,7 +10710,7 @@ function withTeam(o, { names: names2, needs }) {
 var STEP_FOLD_IDS = { done: "steps-done", running: "also-running", open: "more-open" };
 var NOT_IN_GOAL_TEXT = "Not part of this goal";
 var NOT_IN_TEXT = "Built, not in use yet";
-var oneLine4 = (text3) => text3.replace(/\s+/g, " ").trim();
+var oneLine5 = (text3) => text3.replace(/\s+/g, " ").trim();
 function withMergedWork(o) {
   const byId = new Map(o.subjects.map((x) => [x.id, x]));
   const keptOf = (id, passed = []) => {
@@ -10702,7 +10738,7 @@ var needRowOf = (stepId, { mark, tone, text: text3, ask, from }) => ({
   depth: 1,
   mark,
   tone,
-  text: oneLine4(text3),
+  text: oneLine5(text3),
   ask,
   ...from === null ? {} : { from },
   branch: null
@@ -10869,7 +10905,7 @@ function looseAsks(work, isGoalOpen) {
     return {
       id: `loose-${item.id}`,
       ...askMarkOf(item.kind),
-      name: oneLine4(item.ask),
+      name: oneLine5(item.ask),
       text: isGoalOpen && isOutside ? NOT_IN_GOAL_TEXT : null,
       ask: { id: item.id, kind: item.kind }
     };
@@ -10879,7 +10915,7 @@ var looseNeeds = (needs, work, isGoalOpen) => needs.map(({ mark, tone, text: tex
   const subjectId = work.o.children.find((c) => c.id === childId)?.subjectId;
   const isOutside = isGoalOpen && subjectId != null && work.o.serves[subjectId] === "none";
   const notes = [...from === null ? [] : [from], ...isOutside ? [NOT_IN_GOAL_TEXT] : []];
-  return { id: `loose-${ask.id}`, mark, tone, name: oneLine4(text3), text: notes.join(" \xB7 ") || null, ask };
+  return { id: `loose-${ask.id}`, mark, tone, name: oneLine5(text3), text: notes.join(" \xB7 ") || null, ask };
 });
 var isRunningWork = (row) => row.kind === "subject" && row.isRunning;
 function stepsPage(s, now, targets, sync, team = null, heldRows = []) {

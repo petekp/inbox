@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-29T19:59:49.444Z. 1260460 characters follow.
+// Built at 2026-12-29T22:13:17.496Z. 1262795 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -277,6 +277,9 @@ var RECORD_LIMITS = {
   detail: 240,
   path: 300
 };
+var MIN_POINTS = 2;
+var MAX_POINTS = 12;
+var POINT_LIMITS = { name: 60, text: 600 };
 var CLOSE_LIMITS = { answer: 80, reason: 80 };
 var MAX_OPTIONS = 8;
 var MILESTONES_LIMITS = { goal: 120, name: 60 };
@@ -1963,7 +1966,7 @@ var RECORD_SCHEMA = {
   properties: withLimits({
     id: {
       type: "string",
-      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options only to replace all of them. A new rec drops the old why, so give why with it. Give kind to turn a question into a task or back."
+      description: "To change an open question, task or finding instead of recording a new one: its id, such as i35 or f12. The fields you give replace its own, and the rest stay as they are. Give options or points only to replace all of them. A new rec drops the old why, so give why with it. Give kind to turn a question into a task or back."
     },
     kind: {
       type: "string",
@@ -1981,7 +1984,12 @@ var RECORD_SCHEMA = {
     options: {
       type: "array",
       items: { type: "string" },
-      description: "For a question: the likely answers, which the user can pick in one press, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
+      description: "For a question: the likely answers, which the user can pick in one press, at most 5 words each, in words the user would say, without links, URL parameters, file paths or names from code. Give at least one and at most 8, unless you give points. For a task that checks something whose outcome you need, such as whether a fix works on their screen: the outcomes the user can report, in the same form. Leave it out for a task you only need done, such as a sign-in."
+    },
+    points: {
+      type: "array",
+      items: { type: "string" },
+      description: `For a question: ${MIN_POINTS} to ${MAX_POINTS} things the user judges one by one, one text for each, in place of options, option_notes and rec. The first line is its name, at most ${POINT_LIMITS.name} characters. The lines after it say what the user would agree to, in at most ${POINT_LIMITS.text} characters of plain text. The user answers each with OK or a comment, or leaves it for later. A comment you can act on settles its point. While any is unsettled, do not close the question: record it by its id with only those points and their text. When one is left, give options for it instead.`
     },
     option_notes: {
       type: "array",
@@ -1991,7 +1999,7 @@ var RECORD_SCHEMA = {
     previews: {
       type: "array",
       items: { type: "string" },
-      description: 'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side.'
+      description: 'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side. With points, give one for each point, in their order.'
     },
     rec: {
       type: "string",
@@ -2973,6 +2981,7 @@ function helpKeys(look) {
       return [
         { keys: `tab ${tabKeys}`, does: "Switch tabs" },
         { keys: "↑ ↓ j k", does: "Move between rows, or scroll a page" },
+        { keys: "↑ ↓", does: "Scroll a row taller than the panel, before moving on" },
         { keys: "← →", does: "Pick a button" },
         { keys: "↵", does: "Press the picked button" },
         { keys: "t", does: "Reply to the selected row" },
@@ -5636,6 +5645,28 @@ function actionLines(keys, more, { width, gap, separator }) {
   return { lines, isFollowUpLineNew };
 }
 
+// ../core/view/point-lines.ts
+var oneLine = (text) => text.replace(/\s+/g, " ").trim();
+function answerWord(s) {
+  if (s.answer === null)
+    return null;
+  if (!s.isCurrent)
+    return "changed";
+  return isOk(s) ? "OK" : "commented";
+}
+function pointLine(s) {
+  const { preview } = s.point;
+  const words = [preview ? kindOf(preview) : null, answerWord(s)].filter((word) => word !== null);
+  const name = `${s.number}. ${oneLine(s.point.name)}${words.length > 0 ? ` (${words.join(", ")})` : ""}`;
+  const text = oneLine(s.point.text);
+  return text ? `${name}: ${text}` : name;
+}
+function pointLinesOf(item, last, sending) {
+  const points = item ? itemWithSent(item, last, sending).points : undefined;
+  return points?.length ? pointStates(points, {}).map(pointLine).join(`
+`) : null;
+}
+
 // ../core/view/view.ts
 function needsYouOrder(ledger) {
   const questions = [];
@@ -5816,6 +5847,7 @@ function inboxView({
       return withSentAt(handOffState(last, fixLabel(finding)), last);
     return isHandedOff(last, turns) ? { is: "handedOff" } : { is: "open" };
   };
+  const sendingAnswers = sendingIds(sent);
   const rowOf = (row) => {
     const state = stateOf(row.id);
     const last = lastThere(lastActions[row.id], row);
@@ -5834,7 +5866,8 @@ function inboxView({
       optionDescriptions: optionDescriptionsOf(row.item, actions),
       commandLine: null,
       holdsUpLine: holdsUpLineOf(held.map((s) => s.name)),
-      contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null
+      contextLine: state.is === "open" ? row.item?.context ?? row.item?.instructions ?? null : null,
+      pointLines: state.is === "settled" ? null : pointLinesOf(row.item, lastActions[row.id], sendingAnswers)
     };
   };
   const itemRow = (item) => {
@@ -6481,7 +6514,7 @@ var cancelReply = (id) => ({
   kind: "view",
   emphasis: "quiet"
 });
-var oneLine = (words) => words.replace(/\s+/g, " ").trim();
+var oneLine2 = (words) => words.replace(/\s+/g, " ").trim();
 var isReplySent = (last, now) => last.delivery?.state !== "failed" && pendingDeliveryAt(last, now) === null;
 function repliedChoices(lastActions, now, rows) {
   const replied = Object.entries(lastActions).flatMap(([id, last]) => isReplySent(last, now) && last.isResultSeen === true ? [] : [id]);
@@ -6492,7 +6525,7 @@ function choiceReply(id, { lastActions, sent }, now) {
   const isTakenBack = last?.action === "undo";
   if (last === undefined || isTakenBack)
     return { key: changeThis(id), result: null };
-  const words = oneLine(last.reply ?? "");
+  const words = oneLine2(last.reply ?? "");
   if (last.delivery?.state === "failed")
     return { key: changeThis(id), result: { text: `Not sent: ${last.delivery.reason}`, tone: "error" } };
   const pending = pendingDeliveryAt(last, now);
@@ -7789,10 +7822,10 @@ var COMMAND_CHARS = 100;
 var DESCRIPTION_CHARS = 80;
 var TITLE_CHARS = 160;
 var QUOTE_CHARS = 40;
-var oneLine2 = (text) => text.replace(/\s+/g, " ").trim();
+var oneLine3 = (text) => text.replace(/\s+/g, " ").trim();
 function toolInput(input) {
   const raw = (key) => typeof input[key] === "string" ? input[key] : "";
-  const text = (key) => clipLabel(oneLine2(raw(key)), DESCRIPTION_CHARS);
+  const text = (key) => clipLabel(oneLine3(raw(key)), DESCRIPTION_CHARS);
   return {
     raw,
     text,
@@ -7805,13 +7838,13 @@ function toolInput(input) {
 function permissionAsk(agent, { does, command }) {
   return { text: clipLabel(`${agent} to ${does}`, TITLE_CHARS), ...command ? { command } : {} };
 }
-var quoted = (text) => `"${clipLabel(oneLine2(text), QUOTE_CHARS)}"`;
+var quoted = (text) => `"${clipLabel(oneLine3(text), QUOTE_CHARS)}"`;
 function describedAction(description) {
-  const said = clipLabel(oneLine2(description).replace(/[.?!:;,\s]+$/, ""), DESCRIPTION_CHARS);
+  const said = clipLabel(oneLine3(description).replace(/[.?!:;,\s]+$/, ""), DESCRIPTION_CHARS);
   return /^[A-Z][a-z]/.test(said) ? said.charAt(0).toLowerCase() + said.slice(1) : said;
 }
 function commandAction(command, description = "") {
-  const shown = clipLabel(oneLine2(command), COMMAND_CHARS);
+  const shown = clipLabel(oneLine3(command), COMMAND_CHARS);
   const said = describedAction(description);
   if (shown === "")
     return { does: said || "run a command" };
@@ -7819,7 +7852,7 @@ function commandAction(command, description = "") {
   return said && !saysOnlyTheCommand ? { does: said, command: shown } : { does: `run ${shown}` };
 }
 function codeAction(code, does) {
-  return { does, command: clipLabel(oneLine2(code), COMMAND_CHARS) };
+  return { does, command: clipLabel(oneLine3(code), COMMAND_CHARS) };
 }
 var siteOf = (url) => /^(?:https?|wss?):\/\/(?:[^/?#]*@)?(\[[^\]]*\]|[^/?#:]+)/i.exec(url.trim())?.[1] ?? null;
 function filesAction(verb, paths) {
@@ -8567,6 +8600,7 @@ function explainButtons(id, actions, feedback) {
   ];
 }
 var ownRowOf = (view, id) => (view ? allRows(view) : []).find((row) => row.id === id && row.state.is === "open") ?? null;
+var isPreviews = (b) => b.is === "press" && b.press.action === "previews";
 function stepButtons(own, lettersUsed) {
   let letters = lettersUsed;
   return (own?.actions ?? []).flatMap((action) => {
@@ -8589,7 +8623,9 @@ function scopedAskButtons(row, canGoToSession, isAllShown = true, own = null, ha
   const options = scopedAskOptions(row);
   const shown = shownOptions(options, isAllShown);
   const isTask = ask.kind === "task";
-  const steps = stepButtons(own, isTask ? 0 : shown.length);
+  const canAnswerPoints = hasPointsPage && own?.item?.points !== undefined;
+  const ownSteps = stepButtons(own, isTask ? 0 : shown.length);
+  const steps = canAnswerPoints ? ownSteps.filter((b) => !isPreviews(b)) : ownSteps;
   const lettersBeforeAnswers = isTask ? steps.length : 0;
   const answers = shown.map((option, i) => {
     const isRecommended = option === ask.rec;
@@ -8614,7 +8650,7 @@ function scopedAskButtons(row, canGoToSession, isAllShown = true, own = null, ha
       hotkey: ACTION_KEYS.done ?? null
     });
   const hasDirectAnswer = answers.length > 0;
-  const answerPoints = hasPointsPage && own?.item?.points ? [{ is: "answer-points", ...ANSWER_POINTS, emphasis: hasDirectAnswer ? "normal" : "primary" }] : [];
+  const answerPoints = canAnswerPoints ? [{ is: "answer-points", ...ANSWER_POINTS, emphasis: hasDirectAnswer ? "normal" : "primary" }] : [];
   const allOptions = shown.length < options.length ? [{ is: "all-options", label: ROW_COPY.allOptions(options.length), emphasis: "quiet", hotkey: null }] : [];
   const isResults = scopedConnector(row, isAllShown) === "results";
   const choices = [...isTask ? steps : [], ...answers, ...allOptions];
@@ -9331,7 +9367,7 @@ function withTeam(o, { names, needs }) {
 var STEP_FOLD_IDS = { done: "steps-done", running: "also-running", open: "more-open" };
 var NOT_IN_GOAL_TEXT = "Not part of this goal";
 var NOT_IN_TEXT = "Built, not in use yet";
-var oneLine3 = (text) => text.replace(/\s+/g, " ").trim();
+var oneLine4 = (text) => text.replace(/\s+/g, " ").trim();
 function withMergedWork(o) {
   const byId = new Map(o.subjects.map((x) => [x.id, x]));
   const keptOf = (id, passed = []) => {
@@ -9359,7 +9395,7 @@ var needRowOf = (stepId, { mark, tone, text, ask, from }) => ({
   depth: 1,
   mark,
   tone,
-  text: oneLine3(text),
+  text: oneLine4(text),
   ask,
   ...from === null ? {} : { from },
   branch: null
@@ -9522,7 +9558,7 @@ function looseAsks(work, isGoalOpen) {
     return {
       id: `loose-${item.id}`,
       ...askMarkOf(item.kind),
-      name: oneLine3(item.ask),
+      name: oneLine4(item.ask),
       text: isGoalOpen && isOutside ? NOT_IN_GOAL_TEXT : null,
       ask: { id: item.id, kind: item.kind }
     };
@@ -9532,7 +9568,7 @@ var looseNeeds = (needs, work, isGoalOpen) => needs.map(({ mark, tone, text, ask
   const subjectId = work.o.children.find((c) => c.id === childId)?.subjectId;
   const isOutside = isGoalOpen && subjectId != null && work.o.serves[subjectId] === "none";
   const notes = [...from === null ? [] : [from], ...isOutside ? [NOT_IN_GOAL_TEXT] : []];
-  return { id: `loose-${ask.id}`, mark, tone, name: oneLine3(text), text: notes.join(" · ") || null, ask };
+  return { id: `loose-${ask.id}`, mark, tone, name: oneLine4(text), text: notes.join(" · ") || null, ask };
 });
 var isRunningWork = (row) => row.kind === "subject" && row.isRunning;
 function stepsPage(s, now, targets, sync, team = null, heldRows = []) {
@@ -11863,7 +11899,8 @@ function dialogRow(dialog, agent) {
     optionDescriptions: [],
     commandLine: dialog.command ? drawableText(dialog.command) : null,
     holdsUpLine: null,
-    contextLine: `Answer in ${agent}'s dialog.`
+    contextLine: `Answer in ${agent}'s dialog.`,
+    pointLines: null
   };
 }
 function withDialogRow(view, dialog, agent) {
@@ -14265,7 +14302,10 @@ function rowButtons(row, plan, agent, points = null) {
     };
   };
   const isReply = (k) => ("action" in k) && k.action.press.action === "type";
+  const isPreviews = (k) => ("action" in k) && k.action.press.action === "previews";
   const lineOf = (k, n) => {
+    if (points && isPreviews(k))
+      return [];
     const drawn = keyButton(k, results.length + n);
     return points && isReply(k) ? [points, drawn] : [drawn];
   };
@@ -20275,6 +20315,7 @@ function toSummaryAsk(s, row, view, openDialog, links) {
     title: cutSummaryText(row.title, RECORD_LIMITS.ask),
     ...row.commandLine ? { command: cutSummaryText(row.commandLine, 160) } : {},
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
+    ...row.pointLines ? { pointLines: row.pointLines } : {},
     options,
     ...optionDescriptions ? { optionDescriptions } : {},
     rec: item?.rec ?? null,
