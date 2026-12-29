@@ -5,7 +5,10 @@ import type { RunWithInput } from './run'
 
 const COPY_TIMEOUT_MS = 5000
 
-const spawnClipboard = (argv: string[], text: string): Promise<boolean> =>
+/** Without a UTF-8 locale, `pbcopy` reads its input as Mac OS Roman, and an app opened from the Finder passes none. */
+const PBCOPY_ENV = { LC_ALL: 'en_US.UTF-8' }
+
+const spawnClipboard = (argv: string[], text: string, env: Record<string, string>): Promise<boolean> =>
   new Promise(resolve => {
     const [file = '', ...rest] = argv
     if (!file) {
@@ -22,7 +25,11 @@ const spawnClipboard = (argv: string[], text: string): Promise<boolean> =>
       resolve(ok)
     }
     try {
-      const child = spawn(file, rest, { cwd: '/', stdio: ['pipe', 'ignore', 'ignore'] })
+      const child = spawn(file, rest, {
+        cwd: '/',
+        env: { ...process.env, ...env },
+        stdio: ['pipe', 'ignore', 'ignore'],
+      })
       timer = setTimeout(() => {
         timedOut = true
         child.kill()
@@ -45,10 +52,11 @@ export async function copyToClipboard(
   platform: string = process.platform,
 ): Promise<string | null> {
   const commands = clipboardCommands(platform)
+  const env = platform === 'darwin' ? PBCOPY_ENV : {}
   for (const argv of commands) {
     const ok = exec
-      ? (await exec(argv, { cwd: '/', timeoutMs: COPY_TIMEOUT_MS, input: text })).code === 0
-      : await spawnClipboard(argv, text)
+      ? (await exec(argv, { cwd: '/', timeoutMs: COPY_TIMEOUT_MS, env, input: text })).code === 0
+      : await spawnClipboard(argv, text, env)
     if (ok) return null
   }
 
