@@ -11,7 +11,7 @@ import { isReplyAction } from '../domain/presses'
 import type { RowPress } from '../domain/presses'
 import { withAnswersTakenBack } from '../domain/point-answers'
 import { commentsCarried, sendsToKeep } from '../domain/point-sends'
-import { pointsSent } from './pressed-points'
+import { closedOnceAllOk, pointsSent } from './pressed-points'
 import { choiceOf, isChoiceId } from '../domain/choices'
 import { goalPressed } from '../domain/goal-press'
 import { previewEffects } from '../domain/option-previews'
@@ -259,11 +259,17 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
       const closedByPress = ledger.closed.findLast(isClosedByPress)
       const reopened = closedByPress ? reopenItem(ledger, closedByPress.id) : ledger
 
+      const before = lastBeforeHeld(last)
+      const takenBack = withAnswersTakenBack(reopened, p.id, last.at)
+      const lastLeft = 'last' in before ? before.last : undefined
+      const left = closedOnceAllOk(takenBack, p.id, lastLeft, ctx.sending ?? [])
+      const isReopened = closedByPress !== undefined && left === takenBack
+
       return {
         ...unchanged,
-        ...lastBeforeHeld(last),
-        ledger: withAnswersTakenBack(reopened, p.id, last.at),
-        ...(closedByPress ? { reopenedId: closedByPress.id } : {}),
+        ...before,
+        ledger: left,
+        ...(isReopened ? { reopenedId: closedByPress.id } : {}),
       }
     }
     if (isChoiceId(p.id) && isUnsentReply(last)) return { ...unchanged, last: record('mark') }

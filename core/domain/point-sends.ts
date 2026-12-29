@@ -2,7 +2,7 @@
 
 import type { Item, LastAction, PointAnswer, PointSend, Session } from '../../types'
 import { sameText } from './ask-words'
-import { answerKey, hasUnansweredPoint, withoutSends } from './point-answers'
+import { answerKey, hasUnansweredPoint, isAllOk, isSameAnswer, withoutSends } from './point-answers'
 
 /**
  * The latest answer sent to each point, by the point's name, with when it was sent. A `lost` one did not reach the
@@ -122,16 +122,38 @@ export function withArrivedAnswers(item: Item, last: LastAction | undefined): It
   return item.points && open.size > 0 ? { ...item, points: withoutSends(item.points, open) } : item
 }
 
-/** Whether a point of a question in `s` has no answer that counts as sent, or the latest answer sent to one is lost. */
+/** The latest answer sent to each point of `item` that the agent is not known to have, from that send or an earlier one. */
+function answersNotArrived(item: Item, last: LastAction | undefined, sending: readonly string[]) {
+  const points = withArrivedAnswers(item, last).points ?? []
+
+  return Object.entries(latestAnswers(last, sending)).flatMap(([name, { answer, went }]) => {
+    const point = points.find(p => sameText(p.name, name))
+    const isWithAgent = went === 'arrived' || (point?.answer !== undefined && isSameAnswer(point.answer, answer))
+
+    return point && !isWithAgent ? [{ name: point.name, went }] : []
+  })
+}
+
+/** When the agent got the last OK of question `item`, once it has one for every point as it is now, or null before. */
+export function allOkArrivedAt(item: Item, last: LastAction | undefined, sending: readonly string[]): number | null {
+  const { points } = withArrivedAnswers(item, last)
+  const isSettled = points !== undefined && isAllOk(points, {}) && answersNotArrived(item, last, sending).length === 0
+
+  return isSettled ? Math.max(...points.map(p => p.answer?.at ?? 0)) : null
+}
+
+/**
+ * Whether a point of a question in `s` has no answer that counts as sent, or the latest answer sent to one is lost and
+ * the agent has no earlier one that says the same.
+ */
 export const isAskingIn =
   (s: Pick<Session, 'lastActions' | 'sent'>) =>
   (item: Item): boolean => {
     const last = s.lastActions[item.id]
     const sending = sendingIds(s.sent)
-    const latest = Object.entries(latestAnswers(last, sending))
-    const isLatestLost = (name: string) => latest.some(([n, { went }]) => went === 'lost' && sameText(n, name))
+    const isAnyLost = answersNotArrived(item, last, sending).some(({ went }) => went === 'lost')
 
-    return hasUnansweredPoint(itemWithSent(item, last, sending)) || (item.points ?? []).some(p => isLatestLost(p.name))
+    return hasUnansweredPoint(itemWithSent(item, last, sending)) || isAnyLost
   }
 
 /** When each send that has not arrived went. */
