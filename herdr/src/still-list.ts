@@ -6,7 +6,7 @@ import type { PressedRows } from '../../core/view/still-page'
 import type { StillPage } from './still-all'
 
 /** How long All waits for the first read of every session before it draws without the rest. */
-export const FIRST_READS_MS = 3_000
+const FIRST_READS_MS = 3_000
 
 /** The presses after which a row goes on waiting for the person. */
 const STAYS: ReadonlySet<string> = new Set<(RowPress | PrPress)['action']>([

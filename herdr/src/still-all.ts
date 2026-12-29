@@ -48,7 +48,7 @@ type Arranging = {
   bannersOf: (view: ScopedView) => PageBanner[]
 }
 
-export type ArrangedPage = {
+type ArrangedPage = {
   /** What the page is drawn from. */
   view: ScopedView
   projects: Project[]
