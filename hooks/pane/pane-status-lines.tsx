@@ -125,7 +125,7 @@ export function paneStatusLines({
 
     return {
       el: (
-        <Box key={key} flexDirection="row">
+        <Box key={key} flexDirection="row" alignItems="flex-start">
           <Box flexGrow={1} flexShrink={1} minWidth={0}>
             {drawn.el}
           </Box>
