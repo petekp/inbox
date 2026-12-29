@@ -79,6 +79,7 @@ function returnState({ panel }: Panel, started: number) {
     help: panel.pages.isHelpShown,
     pageWrittenAt: page.readSession?.envelope.writtenAt ?? null,
     viewDelivery: page.view?.lastActions.d11?.delivery?.state ?? null,
+    drawnAnswerAt: panel.viewDrawn(page)?.lastActions.d11?.at ?? null,
   }
 }
 
@@ -101,23 +102,35 @@ for (const [when, { leave, returnAction }] of Object.entries(outOfSight))
     await reread(panel)
     const afterRead = returnState(panel, started)
     later(500)
-    hostTasks().runWaiting(500)
+    const tasks = hostTasks()
+    tasks.runWaiting(500)
     const comeBack = returnAction(panel)
     const frame = (root: Painted) => ({ ...returnState(panel, started), cancel: cancelState(root) })
     const frames: ReturnType<typeof frame>[] = []
+    const firstAnswerFrame = () => frames.find(f => f.page === keyOf(HERE) && f.drawnAnswerAt === answeredAt)
+    const previousRounds = tasks.roundsPerDraw
+    tasks.roundsPerDraw = 1
     const stop = panel.onDraw(root => frames.push(frame(root)))
     try {
       await comeBack()
-      await panel.settle()
       panel.paint()
+      for (let draws = 0; draws < 50 && !firstAnswerFrame(); draws++) panel.drawAsked()
     } finally {
       stop()
+      tasks.roundsPerDraw = previousRounds
     }
     const firstFrame = frames[0]
-    const checkedFrame = frames.at(-1)
-    if (checkedFrame?.cancel !== 'clickable')
-      console.error('Herdr return', JSON.stringify({ when, answeredAt, afterRead, firstFrame, checkedFrame }))
+    const checkedFrame = firstAnswerFrame()
+    if (checkedFrame?.cancel !== 'clickable') {
+      const lastFrame = frames.at(-1)
+      console.error(
+        'Herdr return',
+        JSON.stringify({ when, answeredAt, afterRead, firstFrame, checkedFrame, lastFrame }),
+      )
+    }
+    expect(checkedFrame).toBeDefined()
     expect(checkedFrame?.cancel).toBe('clickable')
+    tasks.runNext()
     const { page } = panel.panel
     expect(page.wake?.at).toBeLessThan(answeredAt + SETTLED_MS)
     const tints = new Set<number>()
