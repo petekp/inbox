@@ -24,7 +24,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|apply_patch|mcp__.*",
+        "matcher": "Bash|apply_patch|mcp__.*|request_user_input_async",
         "hooks": [
           {
             "type": "command",

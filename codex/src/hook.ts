@@ -31,6 +31,8 @@ import {
 import { claimedStatusRefresh, needsUpdate, statusChanged } from '../../core/runtime/session-status'
 import { ancestorCli, namedCli } from './cli'
 import { endTurn, heardState, noteHook, notePrompt, patchFiles, withTypedPrompts, withUntaggedPrompt } from './core'
+import { DIALOG_TOOL } from './dialog-reply'
+import { dialogAnswer } from './dialog-taken'
 import { dialogLines, noteTurnDialogs } from './dialogs'
 import { withEarlierHistory, withMissedTurns } from './history'
 import { lostTurnId, turnStillSeen } from './lost-turn'
@@ -296,6 +298,12 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         )
 
         return null
+      }
+      if (tool === DIALOG_TOOL) {
+        const delegate = () => deps.delegate?.(id).catch(() => DELEGATE_UNREAD) ?? Promise.resolve(null)
+        const call = { questions: toolInput.questions, isSubagent: input.agent_id !== undefined, delegate }
+
+        return dialogAnswer<SessionState>(call, change => write(s => change(turnStillSeen(withRollout(s), now()))), now)
       }
       const line = toolActivity(tool, toolInput)
       const callId = input.tool_use_id

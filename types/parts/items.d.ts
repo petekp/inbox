@@ -25,6 +25,8 @@ export type Item = {
   from: 'record' | 'update'
   /** The open Codex dialog question this item copies. Only the Codex host sets it. */
   dialog?: DialogLink
+  /** The inbox took it from a dialog call it refused, so no dialog shows it. Only the Codex host sets it. */
+  isFromDialog?: true
   /**
    * The agent marked it a design choice: its options are designs or approaches it could try and show side by side.
    * Only these show Compare. An item saved before the mark kept this has none.

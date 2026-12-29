@@ -198,7 +198,8 @@ export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
       } else if (row.type === 'response_item' && p.type === 'function_call_output' && p.call_id) {
         const call = turn.calls.get(p.call_id)
         const output = outputText(p.output)
-        if (call && !isUnranOutput(output)) turn.called.push({ command: call.command, output })
+        if (isUnranOutput(output)) turn.dialogs = turn.dialogs.filter(d => d.callId !== p.call_id)
+        else if (call) turn.called.push({ command: call.command, output })
       }
     }
     const unran = unranCalls(turn.rows)
@@ -235,6 +236,13 @@ function recordDialogAnswers(answers: DialogAnswers, row: RolloutRow): void {
     answers.set(reply.callId, { ...answers.get(reply.callId), [reply.index]: reply.answer })
 }
 
+/** The ids of the calls Codex refused to run. */
+function refusedCalls(rows: RolloutRow[]): ReadonlySet<string> {
+  const outputs = rows.map(row => record(row.payload)).filter(p => p.type === 'function_call_output')
+
+  return new Set(outputs.filter(p => isUnranOutput(outputText(p.output))).map(p => textOf(p.call_id)))
+}
+
 /**
  * The conversation of one turn's rows. Codex 0.163 writes each message twice, as an item and as a `response_item`,
  * so the `response_item` copy is read only when the turn has no item rows.
@@ -243,6 +251,7 @@ function turnsOf(rows: RolloutRow[], cwd: string, answers: DialogAnswers, isInte
   const hasMessageRows = rows.some(row => isItem(row, 'UserMessage', 'AgentMessage'))
   const hasCommandRows = rows.some(row => isItem(row, 'CommandExecution'))
   const unran = new Set(unranCalls(rows).lines)
+  const refused = refusedCalls(rows)
   const turns: Turn[] = []
   const agentTurn = (): Turn => {
     const last = turns.at(-1)
@@ -272,6 +281,7 @@ function turnsOf(rows: RolloutRow[], cwd: string, answers: DialogAnswers, isInte
       else if (p.type === 'message' && !hasMessageRows && p.role === 'assistant')
         turns.push({ role: 'agent', text: contentText(p.content), activity: [] })
       else if (p.type === 'function_call' && p.name === DIALOG_TOOL) {
+        if (refused.has(textOf(p.call_id))) continue
         const questions = dialogQuestions(jsonRecord(p.arguments).questions)
         const callId = textOf(p.call_id)
         act(dialogLines({ questions, answers: (callId === '' ? undefined : answers.get(callId)) ?? {} }, isInterrupted))

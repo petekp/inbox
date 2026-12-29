@@ -365,21 +365,30 @@ export function settledRepeatOf(
   )
 }
 
+/** The open items the agent recorded this turn. One the inbox took from a dialog can be recorded again in other words. */
+function recordedThisTurn(ledger: Ledger): ReadonlySet<string> {
+  return new Set(ledger.items.filter(i => i.turn === ledger.turn && !i.isFromDialog).map(i => i.id))
+}
+
 /**
  * Adds a question or task the agent recorded. One that an open item restates adds its steps and its design-choice mark
  * to that item, gives it the recommendation when that names one of the item's options, and stamps its `reportedAt`.
  * One that repeats a closed item is skipped, unless `settledRepeatOf` says it may be asked again. So is one that raises
  * a finding the person dismissed.
  * Nothing expires when the agent records an item. A finding the new ask restates closes, so one thing shows in one list.
+ * `batch` are the ids of the open items asked beside it, which `matchOpen` counts as distinct asks.
  */
 export function addAgentItem(
   ledger: Ledger,
-  entry: Pick<Item, 'kind' | 'ask' | 'options' | 'points' | 'rec' | 'recReason' | 'helps' | 'isDesignChoice'>,
+  entry: Pick<
+    Item,
+    'kind' | 'ask' | 'options' | 'points' | 'rec' | 'recReason' | 'helps' | 'isDesignChoice' | 'isFromDialog'
+  >,
   now: number,
+  batch: ReadonlySet<string> = recordedThisTurn(ledger),
 ): AgentItemResult {
   const candidate = { ...entry, label: null }
-  const recordedThisTurn = new Set(ledger.items.filter(i => i.turn === ledger.turn).map(i => i.id))
-  const open = matchOpen(ledger.items, candidate, recordedThisTurn)
+  const open = matchOpen(ledger.items, candidate, batch, ledger.turn)
   const openItem = ledger.items[open]
   if (openItem) {
     const helps = withRecordedHelps(openItem.helps, entry.helps)

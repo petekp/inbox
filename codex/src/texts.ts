@@ -27,6 +27,36 @@ export const INBOX_DESCRIPTION =
 export const VIEW_DESCRIPTION =
   'For the Inbox tab only: what the tab shows for this conversation, or its demo. Do not call it; to tell the user what waits on them, call inbox.'
 
+/**
+ * A question of a dialog the inbox kept from opening: open in the inbox under the words `openAs`, or settled before,
+ * with `why` it is not asked again.
+ */
+export type TakenQuestion = { is: 'open'; ask: string; openAs: string } | { is: 'settled'; ask: string; why: string }
+
+/**
+ * Why the agent's dialog did not open, as it reads it in the refused call. Codex adds a period and the tool's name, and
+ * `codex/src/rollout-unran.ts` reads the whole from one line, so this is one line with no period at its end.
+ */
+export function dialogTakenText(questions: readonly TakenQuestion[]): string {
+  const open = questions.filter(q => q.is === 'open')
+  const settled = questions.filter(q => q.is === 'settled')
+  const isOne = open.length === 1
+  const reworded = open.filter(q => q.ask !== q.openAs)
+  const parts = [
+    'No dialog opened.',
+    ...(open.length > 0
+      ? [
+          `The user has your ${isOne ? 'question' : 'questions'} in ${CODEX.surface}, and each answer reaches you as their message. Do not ask or record ${isOne ? 'it' : 'them'} again.`,
+          ...reworded.map(q => `"${q.ask}" was already open there as "${q.openAs}".`),
+        ]
+      : []),
+    ...settled.map(q => `"${q.ask}": ${q.why}`),
+    'Go on with the work that does not need an answer you lack, and end your turn when none is left',
+  ]
+
+  return parts.join(' ').replace(/\s+/g, ' ')
+}
+
 export function inboxToolText(v: InboxView): string {
   const isOpen = (r: RowView) => r.state.is === 'open'
   const groups: [string, RowView[]][] = [
