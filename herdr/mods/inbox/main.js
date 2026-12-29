@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-29T00:19:50.004Z. 1124816 characters follow.
+// Built at 2026-12-29T02:06:05.628Z. 1125691 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -9069,6 +9069,20 @@ function withDraft(drafts, row, draft) {
   return draft === undefined ? others : { ...others, [row]: draft };
 }
 
+// ../core/view/click-run.ts
+var turnsAgain = (startedOn, turns) => startedOn !== null && startedOn === turns;
+
+class ClickRun {
+  startedOn = null;
+  takes(count, turns) {
+    if (count > 1)
+      return turnsAgain(this.startedOn, turns);
+    if (count === 1)
+      this.startedOn = turns;
+    return true;
+  }
+}
+
 // ../core/view/fold-all.ts
 var statusFoldsOf = ({ steps }) => {
   const { note } = steps;
@@ -9276,6 +9290,12 @@ function isGuardedPress(ui, tab, id, by, now) {
   const isKeyHeld = by === "key" && cursorId === id && isJustMoved;
   return isKeyHeld || isGuardedRow(ui, tab, id, now) && guard?.by === by;
 }
+function isGuardedTitle(ui, tab, id, by, now) {
+  if (!isRowTab(tab))
+    return false;
+  const isClickAgain = by === "click" && turnsAgain(ui.selection[tab].guard?.startedOn ?? null, id);
+  return !isClickAgain && isGuardedPress(ui, tab, id, by, now);
+}
 var withCursor = (ui, tab, cursor) => {
   const opened = ui.handOffOpened ?? null;
   const repliedOn = ui.repliedOn ?? null;
@@ -9435,24 +9455,31 @@ function foldRow(ui, view, id, isCollapsed, now) {
   const next = collapseRow(ui, view, id, isCollapsed, now);
   return isCollapsed || !isRowTab(ui.tab) ? next : withCommands(next.ui, ...next.commands, revealOf(ui.tab, id));
 }
+function selectByTitle(ui, view, tab, id, by, now) {
+  const next = selectRow(ui, view, tab, id, by, now);
+  const cursor = next.selection[tab];
+  if (cursor.guard === null)
+    return next;
+  return withCursor(next, tab, { ...cursor, guard: { ...cursor.guard, startedOn: id } });
+}
 function titlePress(ui, view, id, by, now) {
   const tab = ui.tab;
   if (!isRowTab(tab))
     return withCommands(ui);
   if (collapsedOf(ui, view).includes(id)) {
     const expanded = foldRow(ui, view, id, false, now);
-    return { ...expanded, ui: selectRow(expanded.ui, view, tab, id, by, now) };
+    return { ...expanded, ui: selectByTitle(expanded.ui, view, tab, id, by, now) };
   }
   if (selectedOf(ui, view, tab) !== id)
-    return withCommands(selectRow(ui, view, tab, id, by, now), revealOf(tab, id));
-  return isGuardedPress(ui, tab, id, by, now) ? withCommands(ui) : collapseRow(ui, view, id, true, now);
+    return withCommands(selectByTitle(ui, view, tab, id, by, now), revealOf(tab, id));
+  return isGuardedTitle(ui, tab, id, by, now) ? withCommands(ui) : collapseRow(ui, view, id, true, now);
 }
 var withOnly = (list, x, isIn) => isIn ? list.includes(x) ? [...list] : [...list, x] : list.filter((y) => y !== x);
 function setStatusFold(ui, id, isOpen) {
-  const pressed = withOnly(ui.statusUnfolded, id, isOpen);
+  const isListed = isOpen ?? !ui.statusUnfolded.includes(id);
+  const pressed = withOnly(ui.statusUnfolded, id, isListed);
   const readForm = readFoldOfReply(id);
-  const isShut = isOpen;
-  return { ...ui, statusUnfolded: readForm === null ? pressed : withOnly(pressed, readForm, !isShut) };
+  return { ...ui, statusUnfolded: readForm === null ? pressed : withOnly(pressed, readForm, !isListed) };
 }
 function foldAll2(ui, view, isOpening, now) {
   const drawn = { statusUnfolded: ui.statusUnfolded, collapsed: collapsedOf(ui, view) };
@@ -10737,11 +10764,11 @@ var lookUiOf = (ui, view) => ({
   typing: ui.typing,
   heldRows: Object.keys(heldReplies(ui))
 });
-function changeEvents(c, ui, by) {
+function changeEvents(c, by) {
   if ("showOptions" in c)
     return [{ type: "show-options", id: c.showOptions }];
   if ("toggleFold" in c)
-    return [{ type: "status-fold", id: c.toggleFold, isOpen: !ui.statusUnfolded.includes(c.toggleFold) }];
+    return [{ type: "status-fold", id: c.toggleFold, isOpen: null }];
   return [{ type: "show-row", ...c.showRow, by }];
 }
 function buttonEvents(d, ui, by, isAll = false) {
@@ -10749,7 +10776,7 @@ function buttonEvents(d, ui, by, isAll = false) {
   if (opening !== null)
     return [{ type: "fold-all", isOpening: opening }];
   if (d.is === "view")
-    return changeEvents(d.change, ui, by);
+    return changeEvents(d.change, by);
   if (d.is === "press")
     return [{ type: "press", press: d.press, by }];
   if (d.is === "type") {
@@ -10763,7 +10790,7 @@ function buttonEvents(d, ui, by, isAll = false) {
     return [{ type: "close-field", id: d.rowId, isDiscard: d.isDiscard }];
   return [];
 }
-var titleClickEvents = (id, isCollapsed, isAll) => isAll ? [{ type: "fold-all", isOpening: !isCollapsed }] : [{ type: "title-press", id, by: "click" }];
+var titleClickEvents = (id, isOpen, isAll) => isAll ? [{ type: "fold-all", isOpening: !isOpen }] : [{ type: "title-press", id, by: "click" }];
 function reopenEvents(blocks, ui, view, id) {
   const isOpenOnScreen = blocks.some((b) => b.kind === "row" && b.id === id && isOpenRow2(b));
   const isOpen = view !== null && openRowOf(ui, view, ui.tab) === id;
@@ -15043,8 +15070,7 @@ function buttonEl(planned, p, isInert = false, canWrap = false, under, room) {
   const live = b.emphasis === "primary" ? inTone.hover((s) => s.bg(filledHoverOf(t)).border_color(filledHoverOf(t))).active((s) => s.bg(filledPressedOf(t)).border_color(filledPressedOf(t))) : b.emphasis === "normal" ? inTone.hover((s) => s.bg(t.hover)).active((s) => s.bg(pressedFillOf(t))) : inTone.hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)));
   return shownEl(live).on_click((e, cx) => {
     cx.stop_propagation();
-    const isSecondClick = e.click_count > 1;
-    if (!isSecondClick)
+    if (p.takesClick(e, foldOf(b.does)))
       p.press(b, cx, e.modifiers.alt);
   });
 }
@@ -15160,7 +15186,10 @@ function tabsEl(tabs, p) {
   return h_flex5().relative().flex_none().when(naming === "symbols", (e) => e.flex_wrap()).px(FILL_INSET).pt(EDGE).pb(CONTROL_GAP).gap_x(SMALL_GAP).gap_y(CONTROL_GAP).items_center().children(tabs.map((tab) => {
     const isTabSelected = tab.isSelected;
     const isCountGone = tab.count === "fading" || tab.count === "closing";
-    return h_flex5().id(`tab ${tab.id}`).h(BUTTON_H).px(FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((_e, cx) => p.pick(tab.id, cx)).child(tabName(tab, naming)).when(tab.badge !== null, (e) => e.child(countEl(tab, tabToneOf(tab.id), p)));
+    return h_flex5().id(`tab ${tab.id}`).h(BUTTON_H).px(FILL_PAD_X_PT).items_center().rounded(FILL_RADIUS).accessibility_label(tab.badge && !isCountGone ? `${tab.label}, ${tab.badge}` : tab.label).when(isTabSelected, (e) => e.bg(t.raised).text_color(t.foreground).font_semibold()).when(!isTabSelected, (e) => e.text_color(t.muted).hover((s) => s.text_color(t.foreground)).active((s) => s.text_color(t.foreground).bg(pressedFillOf(t)))).when(naming === "symbols", (e) => e.tooltip(tab.label)).on_click((e, cx) => {
+      if (p.takesClick(e, null))
+        p.pick(tab.id, cx);
+    }).child(tabName(tab, naming)).when(tab.badge !== null, (e) => e.child(countEl(tab, tabToneOf(tab.id), p)));
   })).child(tabWordsEl(tabs, p));
 }
 var tabToneOf = (tab) => tab === "overview" ? null : tab;
@@ -17704,7 +17733,7 @@ function tabRowsOf(page, view, hasRuns, next, usedTabs, now) {
   return { ...at, nextUse: next[tab] === undefined ? "none" : "kept" };
 }
 var listOf = ({ all, runs }, id) => all ?? (runs?.ids.has(id) ? runs : null);
-function clickOwnTitle({ page, runs }, { id, isCollapsed, isAll }, cx) {
+function clickOwnTitle({ page, runs }, { id, isOpen, isAll }, cx) {
   const isCursorElsewhere = runs !== null && runs.list.selectedKey !== null;
   const view = page.view;
   const isHeldOpen = view !== null && openRowOf(page.ui, view, page.ui.tab) === id;
@@ -17712,7 +17741,7 @@ function clickOwnTitle({ page, runs }, { id, isCollapsed, isAll }, cx) {
     runs.list.yieldCursor();
     return cx.notify();
   }
-  page.apply(titleClickEvents(id, isCollapsed, isAll), cx);
+  page.apply(titleClickEvents(id, isOpen, isAll), cx);
 }
 function runRowShownBy({ does }) {
   const shown = does.is === "view" && "showRow" in does.change ? does.change.showRow : null;
@@ -21309,19 +21338,12 @@ function* moveRows(blocks, last, now, isFirst, isInput = false, sizes = NO_SIZES
 var pageEvents = (host, drawnOn, place, takeKeys, by) => ({
   takeKeys: (on) => by(on, takeKeys),
   press: (b, on, isAll) => by(on, (c) => host.pressButton(drawnOn, b, { isKey: false, isAll: isAll === true }, c)),
-  collapse: (id, isCollapsed, on, isAll) => by(on, (c) => {
+  turnRow: (id, { isOpen, isAll }, on) => by(on, (c) => {
     const from = listOf(drawnOn, id);
     if (from)
       from.list.toggleCollapse(id, c);
     else
-      clickOwnTitle(drawnOn, { id, isCollapsed, isAll: isAll === true }, c);
-  }),
-  select: (id, on) => by(on, (c) => {
-    const from = listOf(drawnOn, id);
-    if (from)
-      from.list.selectRow(id, c);
-    else
-      clickOwnTitle(drawnOn, { id, isCollapsed: false, isAll: false }, c);
+      clickOwnTitle(drawnOn, { id, isOpen, isAll }, c);
   }),
   pick: (tab, on) => by(on, (c) => host.movePage(place, (to) => to.pick(tab, c), c)),
   open: (key, on, line) => by(on, (c) => host.movePage(place, (to) => to.open(key, c, line), c)),
@@ -21662,13 +21684,12 @@ function smallGoalBarEl(name, bar, p) {
 
 // src/paint-press-layers.ts
 import { div as div21 } from "gpui-kit";
-function pressLayers({ b, label, press, isSelected, isCameFrom }, bright, p, isInert) {
+function pressLayers({ b, label, press, turns, isSelected, isCameFrom }, bright, p, isInert) {
   const { t } = p;
   const fill = ROW_FILL;
   const layer = () => div21().absolute().top(0).bottom(0).left(fill.left).right(fill.right);
   const under = layer().id(`press ${b.id}`).rounded(fill.radius).when(isCameFrom && !isSelected, (e) => e.bg(t.raised)).when(!isInert, (e) => e.accessibility_label(label).when(!isSelected && !isCameFrom, (h) => h.hover((s) => s.bg(t.hover))).active((s) => s.bg(isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => {
-    const isSecondClick = e.click_count > 1;
-    if (!isSecondClick)
+    if (p.takesClick(e, turns))
       press(cx, e.modifiers.alt);
   }));
   const over = layer().id(`bright ${b.id}`).opacity(isSelected ? 1 : 0).when(!isInert, (e) => e.hover((s) => s.opacity(1))).children(bright.map((e) => e.absolute().top(padOf(b))));
@@ -21729,7 +21750,10 @@ function helpLineEl(s, does, p) {
 }
 
 // src/paint-session-link.ts
-var sessionLinkEl = (el, { key, line }, p, isInert) => el.rounded(FILL_RADIUS).when(p.leftKey === key, (e) => e.bg(p.t.raised).text_color(p.t.foreground)).when(!isInert, (e) => e.when(p.leftKey !== key, (x) => x.hover((s) => s.bg(p.t.hover))).active((s) => s.bg(pressedFillOf(p.t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.open(key, cx, line)));
+var sessionLinkEl = (el, { key, line }, p, isInert) => el.rounded(FILL_RADIUS).when(p.leftKey === key, (e) => e.bg(p.t.raised).text_color(p.t.foreground)).when(!isInert, (e) => e.when(p.leftKey !== key, (x) => x.hover((s) => s.bg(p.t.hover))).active((s) => s.bg(pressedFillOf(p.t))).on_click((e, cx) => {
+  if (p.takesClick(e, null))
+    p.open(key, cx, line);
+}));
 
 // src/paint-status-line.ts
 var statusPartEl = (text) => div25().min_w(0).max_w_full().whitespace_normal().child(text);
@@ -21811,6 +21835,7 @@ function projectEl(b, p, isInert) {
     b,
     label: `Open: ${b.name}`,
     press: (cx) => p.open(opens, cx, b.id),
+    turns: null,
     isSelected: false,
     isCameFrom: p.leftKey === opens
   }, [], p, isInert);
@@ -21830,6 +21855,7 @@ function goalEl(b, p, isInert) {
     b,
     label: [b.text, b.bar?.label].filter(Boolean).join(", "),
     press: (cx, isAll) => p.press(toggle, cx, isAll),
+    turns: foldOf(toggle.does),
     isSelected: false,
     isCameFrom: false
   }, [], p, isInert);
@@ -21854,7 +21880,8 @@ function workEl(b, p, isInert) {
     return line;
   const label = [b.name, b.aside, b.text, b.isWorking ? "working" : "not working"].filter(Boolean).join(", ");
   const isCameFrom = opens !== null && p.leftKey === opens;
-  const layers = pressLayers({ b, label, press, isSelected: b.isSelected, isCameFrom }, [], p, isInert);
+  const turns = foldOf(toggle?.does);
+  const layers = pressLayers({ b, label, press, turns, isSelected: b.isSelected, isCameFrom }, [], p, isInert);
   return div26().relative().child(layers.under).child(line);
 }
 
@@ -22590,12 +22617,9 @@ function rowEl(r, p) {
   const titleOrSource = shown.source !== undefined && shown.isPlainSource ? "holdsUp" : "title";
   const titleEnd = lines.length > 0 ? "titleStatus" : titleOrSource;
   return v_flex16().id(`row ${r.id}`).ml(fill.left).mr(fill.right).pl(p.edge - fill.left + r.depth * rowStep(r, p)).pr(p.edge - fill.right).py(padOf(r)).rounded(fill.radius).when(isPressable, (e) => e.when(!r.isSelected, (h) => h.hover((s) => s.bg(p.t.hover))).active((s) => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t))).on_click((e, cx) => {
-    if (e.click_count > 1)
-      return;
-    if (isOpen || r.isCollapsed)
-      p.collapse(r.id, isOpen, cx, e.modifiers.alt);
-    else
-      p.select(r.id, cx);
+    const isFold = isOpen || r.isCollapsed === true;
+    if (p.takesClick(e, r.id))
+      p.turnRow(r.id, { isOpen, isAll: isFold && e.modifiers.alt }, cx);
   })).child(titleEl(r, p, line)).child(sizeEl(restId(r.id), p, v_flex16().children(sourceLine ? [sourceLine] : []).child(v_flex16().id(`form ${r.id}`).when(swap !== null, (e) => swapFadeEl(swap, e)).children(lines).children(over).children(panelEl(r, shown, m, p, x, isInert, titleEnd)))));
 }
 var titleBoxEl = (r, text) => h_flex19().id(`title text ${r.id}`).flex_1().min_w(0).items_start().child(text);
@@ -22626,8 +22650,7 @@ function sourceEls(r, shown, swap, p) {
   const isWrapped = shown.isPlainSource === true;
   const el = div35().id(`source ${r.id}`).flex_shrink_1().min_w(0).when(!isWrapped, (e) => e.truncate()).when(isWrapped, (e) => e.whitespace_normal()).when(isWrapped && !isOpenRow2(r), (e) => e.max_h(HELD_STEP_LINES * LINE_HEIGHT).overflow_hidden()).text_color(p.t.muted).when(opensSession, (e) => ownPressEl(e, p).hover((s) => s.text_color(p.t.foreground)).active((s) => s.text_color(p.t.foreground)).on_click((e, cx) => {
     cx.stop_propagation();
-    const isSecondClick = e.click_count > 1;
-    if (!isSecondClick && opens !== undefined)
+    if (p.takesClick(e, null) && opens !== undefined)
       p.open(opens, cx);
   })).child(source);
   return [ageSwappedEl(swap, el)];
@@ -22791,7 +22814,10 @@ function changeEl({ mark, name, word }, t) {
 function sinceEl(b, p, isInert) {
   const { t } = p;
   const { partEl } = partsOf3("since", b.id, null, p);
-  const title = h_flex20().id(`since ${b.id}`).items_start().px(p.edge).py(LIST_GAP).rounded(FILL_RADIUS).accessibility_label(b.title).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.press(b.toggle, cx, e.modifiers.alt))).child(partEl("name", div36().min_w(0).whitespace_normal().font_semibold().child(b.title))).child(foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert }));
+  const title = h_flex20().id(`since ${b.id}`).items_start().px(p.edge).py(LIST_GAP).rounded(FILL_RADIUS).accessibility_label(b.title).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => {
+    if (p.takesClick(e, foldOf(b.toggle.does)))
+      p.press(b.toggle, cx, e.modifiers.alt);
+  })).child(partEl("name", div36().min_w(0).whitespace_normal().font_semibold().child(b.title))).child(foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert }));
   const changes = v_flex17().gap(SMALL_GAP).children(b.changes.map((c) => changeEl(c, t)));
   const decided = v_flex17().gap(SMALL_GAP).children(b.decidedTitle === null ? [] : [div36().text_color(t.muted).child(b.decidedTitle)]).child(v_flex17().gap(CHILD_GAP).children(b.decided.map((c) => choiceEl(c, p, isInert))));
   const texts = [...b.changes.length > 0 ? [changes] : [], ...b.decided.length > 0 ? [decided] : []];
@@ -22853,7 +22879,10 @@ function foldEl(b, p, isInert) {
   };
   const chevron = foldChevronEl(t, { isOpen: b.isOpen, isLive: !isInert });
   const text = namedFoldEl(b.text, chevron, t);
-  const line = h_flex21().id(`fold press ${b.id}`).min_w(0).items_start().px(FILL_PAD).mx(-FILL_PAD).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => e.click_count > 1 ? undefined : p.press(press, cx, e.modifiers.alt))).child(text);
+  const line = h_flex21().id(`fold press ${b.id}`).min_w(0).items_start().px(FILL_PAD).mx(-FILL_PAD).rounded(FILL_RADIUS).text_color(t.muted).accessibility_label(b.text).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => {
+    if (p.takesClick(e, foldOf(press.does)))
+      p.press(press, cx, e.modifiers.alt);
+  })).child(text);
   return nestedEl(h_flex21(), `fold ${b.id}`, b.depth, p).pl(p.edge + MARK_W).py(padOf(b)).items_start().child(line);
 }
 function blockEl(b, p) {
@@ -23115,6 +23144,7 @@ function* workOutPage(host, env, cx, isShort) {
     t,
     mono,
     ...eventsBy((on, run) => steps.inRow(on, run)),
+    takesClick: (e, turns) => steps.clicks.takes(e.click_count, turns),
     leftKey: pages.stack.leftKey,
     motion: new Map,
     heights: next.heights,
@@ -23141,7 +23171,7 @@ function* workOutPage(host, env, cx, isShort) {
   const rootEl = () => rootScreenEl(t, (size, sizeCx) => {
     host.width.measured(size.width, paneCx(sizeCx));
     takeWidth(size, paneCx(sizeCx));
-  });
+  }).on_mouse_down("left", (e) => void steps.clicks.takes(e.click_count, null));
   const topPaint = () => ({ ...paint, ...eventsBy((on, run) => run(inputCx(on))) });
   const { bar, otherTerminal } = pages;
   const hasTabs = !isHelpShown && page.key !== null && (hasOthersRows || inbox !== null);
@@ -23600,6 +23630,7 @@ class PaneSteps {
   replaced = [];
   ends = new RowEnds;
   isInRow = false;
+  clicks = new ClickRun;
   constructor(work) {
     this.work = work;
   }
