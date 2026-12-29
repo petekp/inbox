@@ -7,6 +7,9 @@ final class FileScreen: UINavigationController {
     /// A file that comes sooner than this shows no spinner.
     private static let quiet: TimeInterval = 0.3
 
+    /// Whether a drag to close hides the bar at once. iOS fades the bar itself as the drag goes on. Hiding it makes iOS
+    /// lay out Quick Look again, which moves the pages of a PDF, since they start below the bar.
+    var hidesBarInDrag = true
     private let cover = UIView()
     private let spinner = UIActivityIndicatorView(style: .medium)
 
@@ -58,7 +61,7 @@ final class FileScreen: UINavigationController {
     /// A drag to close carries this whole screen, so the bar would move along with the picture.
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        if isBeingDismissed { showBar(false) }
+        if isBeingDismissed, hidesBarInDrag { showBar(false) }
     }
 
     /// Also called when a drag to close is let go and the picture springs back.
