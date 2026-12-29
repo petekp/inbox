@@ -53,13 +53,16 @@ function isRepliedTo(s: Session, id: string): boolean {
 }
 
 /** Whether an open ask comes before the milestone: one of the reply that offered it, or one that holds it up. */
-function isAskFirst({ overview: o, items }: Ledger, { item, turn }: MilestoneOffer): boolean {
+function isAskFirst({ overview: o, items }: Ledger, { item, turn, at }: MilestoneOffer): boolean {
   const milestone = item.startsMilestone
   const holdsUp = (i: Item) =>
     o !== null && milestone !== undefined && reachesMilestone(o, o.askSubjects[i.id] ?? [], milestone)
 
+  // A turn that starts with no prompt, as at a background task's end, has the number of the turn before it.
+  const isOfThatReply = (i: Item) => i.turn === turn && (i.at ?? 0) <= at
+
   return items.some(
-    i => i.startsMilestone === undefined && (i.turn === turn || holdsUp(i) || restates(i.ask, item.ask)),
+    i => i.startsMilestone === undefined && (isOfThatReply(i) || holdsUp(i) || restates(i.ask, item.ask)),
   )
 }
 
@@ -69,7 +72,7 @@ function isHeldUp({ ledger, overviewFailure, presence }: Session, offer: Milesto
   if (o === null) return true
   const isWorkRunning = o.children.some(c => c.endedAt === null) || presence.workLeftIn === presence.turnsStarted
   // With no Status after a later reply, nothing says that the milestone did not start in it.
-  const mayHaveStarted = overviewFailure !== null && offer.turn < ledger.turn
+  const mayHaveStarted = overviewFailure !== null && !offer.isFromLastReply
 
   return isAskFirst(ledger, offer) || isWorkRunning || mayHaveStarted
 }

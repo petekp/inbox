@@ -196,15 +196,22 @@ export const withTypedTime = <S extends Session>(s: S, typedTime: TypedTime | nu
 export const withoutTypedTime = <S extends Session>(s: S, refused: TypedTime, before: TypedTime | null): S =>
   s.presence.typedTime?.at === refused.at ? { ...s, presence: { ...s.presence, typedTime: before } } : s
 
+function withNothingToRead<S extends Session>(s: S): S {
+  if (!s.presence.lastTurnEnd?.isStillRead) return s
+  const { isStillRead: _queued, ...lastTurnEnd } = s.presence.lastTurnEnd
+
+  return { ...s, presence: { ...s.presence, lastTurnEnd } }
+}
+
 /**
  * A reload or a quit can cut off a turn's end, so at load no turn runs. A turn the agent still runs sets it again at
  * its next start. The turn keeps its words and activity, marked cut off, for a run that starts again with no prompt.
  * `isRunnerGone` says the host knows that the turn's process ended before the turn did, so the Status says the agent
  * stopped. A host that cannot tell that from a cancel leaves it out. The end of what the last turn left running may never
- * be told either, so nothing counts as left running.
+ * be told either, so nothing counts as left running, and a last turn that nothing queued to read no longer waits for it.
  */
 export function cutOffTurn<S extends Session>(saved: S, now: number, isRunnerGone = false): S {
-  const s = withWorkLeft(saved, false)
+  const s = withWorkLeft(withNothingToRead(saved), false)
   const { isTurnRunning, turnsStarted } = s.presence
   if (!isTurnRunning) return s
   const ended = turnEnded(s, null, now)

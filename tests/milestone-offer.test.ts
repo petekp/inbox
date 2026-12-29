@@ -4,7 +4,7 @@ import { test } from './test-with-timeout'
 import { carryText } from '../core/domain/inbox-text'
 import { ledgerTold } from '../core/domain/closed-answers'
 import { setTypedGoal } from '../core/domain/status-goal-ops'
-import { cutOffTurn } from '../core/runtime/session-turns'
+import { cutOffTurn, startTurn, turnEnded, turnStarted } from '../core/runtime/session-turns'
 import { upgradeSession } from '../core/view/session-files'
 import { delegate } from '../evals/replays/builders'
 import type { Session, SessionStatus } from '../types'
@@ -140,6 +140,8 @@ test('only a line that asks for nothing but the go is left out beside the row', 
       'NEW: decide | - | Which remote should I push to? | - | -',
       "NEW: decide | - | Force-push over the reviewer's commits? | Yes / No | -",
       'NEW: decide | - | Import which notes first? | All / Last year | -',
+      'NEW: decide | - | Start phase 2: import? | All notes / Only last year / Not yet | -',
+      'NEW: decide | - | Commit the import first? | Yes / No | -',
     ].join('\n'),
   })
 
@@ -147,6 +149,8 @@ test('only a line that asks for nothing but the go is left out beside the row', 
     'Which remote should I push to?',
     "Force-push over the reviewer's commits?",
     'Import which notes first?',
+    'Start phase 2: import?',
+    'Commit the import first?',
   ])
 })
 
@@ -179,6 +183,35 @@ test('an unrelated question of a later turn leaves the row, and one of the turn 
   await w.call('record', { kind: 'question', ask: 'Keep the old CSV columns?', options: ['Keep', 'Drop'] })
   await w.end({ reply: 'Ready for phase 2.', ledger: READY })
   expect(w.read().ledger.items.map(i => i.id)).toEqual(['i2', 'i3'])
+})
+
+test('a turn that starts with no prompt counts as a later one', async () => {
+  const w = await offered()
+  await w.set(s => turnStarted(startTurn(s), 1_500_000))
+  await w.call('record', { kind: 'question', ask: 'Rename the logo file?', options: ['Rename', 'Keep'] })
+  await w.end({ reply: 'The tests passed.' })
+  expect(w.rows()).toEqual([START_ALONE, 'i2 Rename the logo file? [Rename / Keep]'])
+
+  const failed = await offered()
+  await failed.set(s => turnStarted(startTurn(s), 1_500_000))
+  await failed.end({ reply: 'Phase 2 is under way.', status: null })
+  expect(failed.rows()).toEqual([])
+})
+
+test('a quit before a dismissed dialog is queued to read brings the row back', async () => {
+  const w = await offered()
+  await w.start('next')
+  await w.set(s => {
+    const ended = turnEnded(s, 1_500_000, undefined, 'cancelled')
+    const { lastTurnEnd } = ended.presence
+    return lastTurnEnd
+      ? { ...ended, presence: { ...ended.presence, lastTurnEnd: { ...lastTurnEnd, isStillRead: true as const } } }
+      : ended
+  })
+  expect(w.rows()).toEqual([])
+
+  await w.set(s => cutOffTurn(upgradeSession(JSON.parse(JSON.stringify(s))), 2_000_000))
+  expect(w.rows()).toEqual([ROW])
 })
 
 test('Explain keeps the row on screen until its reply is read', async () => {

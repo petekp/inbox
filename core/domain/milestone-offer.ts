@@ -81,30 +81,45 @@ export function withOfferRows(ledger: Ledger, before: Ledger): Ledger {
 
 const GO_WORDS = [
   ...'start begin go ahead on onto to with continue proceed move ready work should i we shall'.split(' '),
-  ...'first now then next the a it this these branch commit commits change changes'.split(' '),
+  ...'first now then next the a it this these'.split(' '),
 ].map(meaningOf)
+/** What a step such as "Push first" acts on without naming it. */
+const CODE_WORDS = 'branch commit commits change changes'.split(' ').map(meaningOf)
 const LEAVES_IT = /^(?:not (?:yet|now)|no|hold|later|wait|skip|cancel)\b/i
 
-/** Whether a question only asks for the go: it has at most one answer, or one of its answers leaves the work undone. */
+/** Whether a question only asks for the go: it has at most one answer that goes on with the work. */
 const asksForTheGo = (a: Pick<Item, 'kind' | 'options'>): boolean =>
-  a.kind === 'question' && (a.options.length < 2 || a.options.some(option => LEAVES_IT.test(option)))
+  a.kind === 'question' && a.options.filter(option => !LEAVES_IT.test(option)).length < 2
 
 const stemsOf = (text: string): string[] => words(text).map(meaningOf)
 
-/**
- * Whether `ask` says nothing but the go on one of `steps`, as "Push the branch now?" does for "Push first". One word more,
- * as in "Which remote should I push to?", makes it a question of its own.
- */
-function namesOnly(ask: string, steps: string[]): boolean {
-  const known = new Set([...GO_WORDS, ...steps.flatMap(stemsOf)])
+/** Whether `ask` says nothing but the go on milestone `name`, as "Start phase 2?" does for "Phase 2: import". */
+function namesStart(ask: string, name: string): boolean {
+  const known = new Set([...GO_WORDS, ...stemsOf(name)])
 
   return stemsOf(ask).every(w => known.has(w))
 }
 
-/** `u` without the NEW and TODO lines that only ask for the go on `steps`, with each ASKED line pointing at the line it named. */
-function withoutRepeats(u: Update, steps: string[]): Update {
-  const todos = u.todos.filter(work => !namesOnly(work, steps))
-  const places = u.added.flatMap((a, place) => (asksForTheGo(a) && namesOnly(a.ask, steps) ? [] : [place]))
+/**
+ * Whether `ask` says nothing but the go on `step`, as "Push the branch now?" does for "Push first". One word more, as in
+ * "Which remote should I push to?", makes it a question of its own.
+ */
+function namesStep(ask: string, step: string): boolean {
+  const asked = stemsOf(ask)
+  const own = stemsOf(step).filter(w => !GO_WORDS.includes(w))
+  const known = new Set([...GO_WORDS, ...CODE_WORDS, ...own])
+
+  return own.length > 0 && own.every(w => asked.includes(w)) && asked.every(w => known.has(w))
+}
+
+/**
+ * `u` without the NEW and TODO lines that only ask for the go on milestone `name` or on one of `steps`, with each ASKED line
+ * pointing at the line it named.
+ */
+function withoutRepeats(u: Update, name: string, steps: string[] = []): Update {
+  const isRepeat = (ask: string) => namesStart(ask, name) || steps.some(step => namesStep(ask, step))
+  const todos = u.todos.filter(work => !isRepeat(work))
+  const places = u.added.flatMap((a, place) => (asksForTheGo(a) && isRepeat(a.ask) ? [] : [place]))
   const asked = u.asked.flatMap(a => {
     if (typeof a.item === 'string') return [a]
     const item = places.indexOf(a.item)
@@ -130,7 +145,7 @@ export function withOfferOlder(ledger: Ledger, press: Exchange['press'] = null):
   const taken = answerTo(ledger, item.id)
   const options = press?.id === item.id ? item.options.filter(option => option === START || option !== taken) : [START]
 
-  return { ...ledger, milestoneOffer: { ...offer, item: { ...item, options } } }
+  return { ...ledger, milestoneOffer: { ...offer, item: { ...item, options }, isFromLastReply: false } }
 }
 
 /** The row an offer of milestone `id` takes over: the one that offers it now, unless the person answered it with Start. */
@@ -155,7 +170,7 @@ export function withOfferRead(
   const m = offer && agentPlan(ledger.overview).find(x => x.id === offer.id && x.status === 'queued')
   if (!offer || !m) return { ledger: older, update: u }
   const isDismissed = ledger.closed.some(c => c.how === 'dismissed' && c.item?.startsMilestone === m.id)
-  if (isDismissed) return { ledger: older, update: withoutRepeats(u, [m.name]) }
+  if (isDismissed) return { ledger: older, update: withoutRepeats(u, m.name) }
   const kept = rowKept(ledger, m.id)
   const taken = kept ? answerTo(ledger, kept.id) : undefined
   const options = [START, ...offer.steps.filter(step => step !== taken)]
@@ -173,11 +188,11 @@ export function withOfferRead(
     from: 'update',
     startsMilestone: m.id,
   }
-  const milestoneOffer: MilestoneOffer = { item, turn }
+  const milestoneOffer: MilestoneOffer = { item, turn, at: now, isFromLastReply: true }
   const nextId = kept ? ledger.nextId : ledger.nextId + 1
 
   return {
     ledger: { ...ledger, milestoneOffer, nextId },
-    update: withoutRepeats(u, [m.name, ...offer.steps]),
+    update: withoutRepeats(u, m.name, offer.steps),
   }
 }
