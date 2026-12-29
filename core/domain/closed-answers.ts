@@ -3,6 +3,7 @@
 
 import type { Closed, LastAction, Ledger, Session } from '../../types'
 import { isUnconfirmedSendRunning } from './last-actions'
+import { withoutOfferRows } from './milestone-offer'
 import { isReplyAction } from './presses'
 
 type LastActions = Readonly<Record<string, LastAction>>
@@ -106,9 +107,13 @@ export function withArrivedReplies(ledger: Ledger, lastActions: LastActions): Le
   return closed.every((c, i) => c === ledger.closed[i]) ? ledger : { ...ledger, closed }
 }
 
-/** The ledger the inbox model reads: `withArrivedReplies`, without the closed rows whose later reply has not arrived. */
+/** The ledger as the agent and the inbox model read it: `withArrivedReplies`, without the row the inbox made itself. */
+export const ledgerTold = (ledger: Ledger, lastActions: LastActions): Ledger =>
+  withoutOfferRows(withArrivedReplies(ledger, lastActions))
+
+/** The ledger the inbox model reads: `ledgerTold`, without the closed rows whose later reply has not arrived. */
 export function ledgerRead({ ledger, lastActions }: Pick<Session, 'ledger' | 'lastActions'>): Ledger {
-  const read = withArrivedReplies(ledger, lastActions)
+  const read = ledgerTold(ledger, lastActions)
   const closed = read.closed.filter(c => !isReplyMissing(c, lastActions))
 
   return closed.length === read.closed.length ? read : { ...read, closed }

@@ -1,5 +1,7 @@
 import type { Update } from '../core/domain/reply-parse'
 import type { Item, Ledger } from '../types'
+import { withMilestoneOfferSettled } from '../core/runtime/milestone-offer-settled'
+import { emptySession } from '../core/view/session-files'
 import { actionsOf } from '../core/view/action-plan'
 import { applyPress } from '../core/view/press-reducer'
 
@@ -164,21 +166,23 @@ function deltaProblems(before: Ledger, after: Ledger, added: Item[], delta: Delt
   return out
 }
 
-const FORMAT_LINE = /^\s*[-*]?\s*(?:NONE(?=:|\s|$)|(CLOSED|FIXED|ASKED|NEW|UPDATE|HELP|TODO)\s*:\s*(.*))/
+const FORMAT_LINE = /^\s*[-*]?\s*(?:NONE(?=:|\s|$)|(CLOSED|FIXED|ASKED|NEW|UPDATE|HELP|TODO|OFFER)\s*:\s*(.*))/
 const ID_KEYS: ReadonlySet<string> = new Set(['CLOSED', 'FIXED', 'ASKED', 'UPDATE', 'HELP'])
 
 /**
  * The lines of a ledger answer that break its format: malformed lines `parseReply` dropped, lines with no known key,
- * and lines that name an item, finding or NEW line that does not exist.
+ * and lines that name an item, finding, milestone or NEW line that does not exist.
  */
 export function formatIssues(answer: string, update: Update, before: Ledger): string[] {
   const lines = answer.split('\n').filter(line => line.trim() !== '')
   const newCount = lines.filter(line => FORMAT_LINE.exec(line)?.[1] === 'NEW').length
   const known = new Set([...before.items, ...before.findings].map(x => x.id))
+  const milestones = new Set(before.overview?.milestones.map(m => m.id))
   const isIssue = (line: string) => {
     const m = FORMAT_LINE.exec(line)
     if (!m) return true
     const [, key = '', value = ''] = m
+    if (key === 'OFFER') return !milestones.has(value.split('|')[0]?.trim() ?? '')
     if (!ID_KEYS.has(key)) return false
     const names = value.split('|').slice(0, key === 'ASKED' ? 2 : 1)
     const ids = names.flatMap(name => name.match(/\b[if]\d+\b/g) ?? [])
@@ -190,13 +194,17 @@ export function formatIssues(answer: string, update: Update, before: Ledger): st
   return [...dropped, ...lines.map(line => line.trim()).filter(line => !dropped.includes(line) && isIssue(line))]
 }
 
+/** The ledger as the person sees it, with the row that offers the next milestone when nothing holds it up. */
+const withOfferShown = (ledger: Ledger): Ledger => withMilestoneOfferSettled({ ...emptySession(), ledger }).ledger
+
 export function failures(
   before: Ledger,
-  after: Ledger,
+  applied: Ledger,
   checks: Check[],
   masked: string[],
   droppedLines: readonly string[] = [],
 ): string[] {
+  const after = withOfferShown(applied)
   const has = (pattern: string, text: string | null) => text !== null && new RegExp(pattern, 'i').test(text)
   const added = after.items.filter(i => !before.items.some(b => b.id === i.id))
   const isOpen = (id: string) => after.items.some(i => i.id === id) || after.findings.some(f => f.id === id)

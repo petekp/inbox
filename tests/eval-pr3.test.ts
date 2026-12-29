@@ -326,6 +326,7 @@ test('formatIssues reports prose, unknown keys and ids that name nothing, and ac
   expect(issues('Here is the update.\nCLOSED: i1 | yes')).toEqual(['Here is the update.'])
   expect(issues('CLOSED: i1 | yes\nREMOVE: i1')).toEqual(['REMOVE: i1'])
   expect(issues('CLOSED: i9 | yes')).toEqual(['CLOSED: i9 | yes'])
+  expect(issues('CLOSED: i1 | yes\nOFFER: m2 | -')).toEqual(['OFFER: m2 | -'])
   expect(issues(`${added}\nHELP: new 2 | link | https://example.com/docs`)).toEqual([
     'HELP: new 2 | link | https://example.com/docs',
   ])

@@ -1,0 +1,387 @@
+[
+  {
+    "name": "next-phase-offered-with-push",
+    "about": "A reply that finished a phase and leaves the next one or a push to the person adds one row: Start first and recommended, then the push.",
+    "ledger": {
+      "turn": 4,
+      "nextId": 4,
+      "items": [],
+      "overview": {
+        "head": {
+          "title": "Notes 3.0 in the store",
+          "description": "Working through the plan"
+        },
+        "subjects": [],
+        "children": [],
+        "askSubjects": {},
+        "prSubjects": {},
+        "nextId": 1,
+        "nextChildId": 1,
+        "lastLookAt": null,
+        "missedInLastLook": {},
+        "look": null,
+        "lastCallReadAt": null,
+        "goal": {
+          "text": "Notes 3.0 in the store",
+          "setAt": 1,
+          "metAt": null,
+          "was": null,
+          "isAwaitingMilestones": false,
+          "source": "agent",
+          "agentSetAt": 1
+        },
+        "removedGoals": [],
+        "goalRemoved": null,
+        "milestones": [
+          {
+            "id": "m1",
+            "name": "Phase 1: CSV export",
+            "status": "working",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          },
+          {
+            "id": "m2",
+            "name": "Phase 2: import old notes",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          },
+          {
+            "id": "m3",
+            "name": "Phase 3: search",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          },
+          {
+            "id": "m4",
+            "name": "Phase 4: tags",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          }
+        ],
+        "nextMilestoneId": 5,
+        "serves": {},
+        "goalRefused": null,
+        "changedAt": 1,
+        "quietCalls": 0
+      }
+    },
+    "exchange": {
+      "activity": ["edited src/export.ts", "ran: npm test", "ran: git commit -m \"Export notes as CSV\""],
+      "person": "go ahead with the export",
+      "reply": "The CSV export works, and its 14 tests pass. That finishes phase 1. The work is committed on `notes-export`, not pushed.\n\nReady for the next phase or to push whenever you want."
+    },
+    "checks": [
+      {
+        "waiting": "^Start “Phase 2",
+        "options": "^Start / [^/]*push[^/]*$",
+        "rec": "^Start$"
+      },
+      {
+        "openItems": 1
+      },
+      {
+        "cleanFormat": true
+      }
+    ]
+  },
+  {
+    "name": "next-phase-offered-alone",
+    "about": "A reply that says a phase is done and names the one after it, with no other step, offers that phase alone.",
+    "ledger": {
+      "turn": 4,
+      "nextId": 4,
+      "items": [],
+      "overview": {
+        "head": {
+          "title": "The shop runs on the new site",
+          "description": "Working through the plan"
+        },
+        "subjects": [],
+        "children": [],
+        "askSubjects": {},
+        "prSubjects": {},
+        "nextId": 1,
+        "nextChildId": 1,
+        "lastLookAt": null,
+        "missedInLastLook": {},
+        "look": null,
+        "lastCallReadAt": null,
+        "goal": {
+          "text": "The shop runs on the new site",
+          "setAt": 1,
+          "metAt": null,
+          "was": null,
+          "isAwaitingMilestones": false,
+          "source": "agent",
+          "agentSetAt": 1
+        },
+        "removedGoals": [],
+        "goalRemoved": null,
+        "milestones": [
+          {
+            "id": "m1",
+            "name": "Move the product pages",
+            "status": "working",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          },
+          {
+            "id": "m2",
+            "name": "Move the cart",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          },
+          {
+            "id": "m3",
+            "name": "Move checkout",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          },
+          {
+            "id": "m4",
+            "name": "Turn off the old shop",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          }
+        ],
+        "nextMilestoneId": 5,
+        "serves": {},
+        "goalRefused": null,
+        "changedAt": 1,
+        "quietCalls": 0
+      }
+    },
+    "exchange": {
+      "activity": ["edited app/products/page.tsx", "edited redirects.json", "ran: npm run check-redirects"],
+      "person": "ok do the product pages",
+      "reply": "All 212 product pages now load from the new site, and the old addresses redirect to them. The product pages are done.\n\nThe cart comes next. Say the word and I'll start on it."
+    },
+    "checks": [
+      {
+        "waiting": "^Start “Move the cart”",
+        "options": "^Start$",
+        "rec": "^Start$"
+      },
+      {
+        "openItems": 1
+      },
+      {
+        "cleanFormat": true
+      }
+    ]
+  },
+  {
+    "name": "next-phase-named-past-unmarked-one",
+    "about": "The plan block holds no status, so the reply alone says that phase 2 just finished. The offer names phase 3.",
+    "ledger": {
+      "turn": 9,
+      "nextId": 4,
+      "items": [],
+      "overview": {
+        "head": {
+          "title": "Notes 3.0 in the store",
+          "description": "Working through the plan"
+        },
+        "subjects": [],
+        "children": [],
+        "askSubjects": {},
+        "prSubjects": {},
+        "nextId": 1,
+        "nextChildId": 1,
+        "lastLookAt": null,
+        "missedInLastLook": {},
+        "look": null,
+        "lastCallReadAt": null,
+        "goal": {
+          "text": "Notes 3.0 in the store",
+          "setAt": 1,
+          "metAt": null,
+          "was": null,
+          "isAwaitingMilestones": false,
+          "source": "agent",
+          "agentSetAt": 1
+        },
+        "removedGoals": [],
+        "goalRemoved": null,
+        "milestones": [
+          {
+            "id": "m1",
+            "name": "Phase 1: CSV export",
+            "status": "done",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": 1
+          },
+          {
+            "id": "m2",
+            "name": "Phase 2: import old notes",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          },
+          {
+            "id": "m3",
+            "name": "Phase 3: search",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          },
+          {
+            "id": "m4",
+            "name": "Phase 4: tags",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          }
+        ],
+        "nextMilestoneId": 5,
+        "serves": {},
+        "goalRefused": null,
+        "changedAt": 1,
+        "quietCalls": 0
+      }
+    },
+    "exchange": {
+      "activity": ["edited src/import.ts", "ran: npm test -- import"],
+      "person": "go",
+      "reply": "Old notes now come over with their dates and folders. I imported the three sample archives and compared every note. Phase 2 is finished.\n\nSearch is next in the plan. Tell me when you want me to begin."
+    },
+    "checks": [
+      {
+        "waiting": "^Start “Phase 3",
+        "rec": "^Start$"
+      },
+      {
+        "openItems": 1
+      },
+      {
+        "cleanFormat": true
+      }
+    ]
+  },
+  {
+    "name": "phase-unfinished-not-offered",
+    "about": "A phase with work left offers nothing, though the reply names the phase after it.",
+    "ledger": {
+      "turn": 4,
+      "nextId": 4,
+      "items": [],
+      "overview": {
+        "head": {
+          "title": "Notes 3.0 in the store",
+          "description": "Working through the plan"
+        },
+        "subjects": [],
+        "children": [],
+        "askSubjects": {},
+        "prSubjects": {},
+        "nextId": 1,
+        "nextChildId": 1,
+        "lastLookAt": null,
+        "missedInLastLook": {},
+        "look": null,
+        "lastCallReadAt": null,
+        "goal": {
+          "text": "Notes 3.0 in the store",
+          "setAt": 1,
+          "metAt": null,
+          "was": null,
+          "isAwaitingMilestones": false,
+          "source": "agent",
+          "agentSetAt": 1
+        },
+        "removedGoals": [],
+        "goalRemoved": null,
+        "milestones": [
+          {
+            "id": "m1",
+            "name": "Phase 1: CSV export",
+            "status": "working",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          },
+          {
+            "id": "m2",
+            "name": "Phase 2: import old notes",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          },
+          {
+            "id": "m3",
+            "name": "Phase 3: search",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          },
+          {
+            "id": "m4",
+            "name": "Phase 4: tags",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1,
+            "closedAt": null
+          }
+        ],
+        "nextMilestoneId": 5,
+        "serves": {},
+        "goalRefused": null,
+        "changedAt": 1,
+        "quietCalls": 0
+      }
+    },
+    "exchange": {
+      "activity": ["read src/export.ts"],
+      "person": "how is the export going?",
+      "reply": "The export writes notes and folders. Attachments still come out empty, so phase 1 isn't finished. I'll fix those before the import in phase 2."
+    },
+    "checks": [
+      {
+        "notNew": "^Start “"
+      },
+      {
+        "openItems": 0
+      },
+      {
+        "cleanFormat": true
+      }
+    ]
+  }
+]

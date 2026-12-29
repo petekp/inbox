@@ -1,6 +1,6 @@
 import type { Closed, Item, Session } from '../../types'
 import type { ClientId } from './client-features'
-import { answersInFlight, withArrivedReplies } from './closed-answers'
+import { answersInFlight, ledgerTold } from './closed-answers'
 import { shortText } from './earlier-answers'
 import type { AnswerDoc } from './earlier-answers'
 import { OVERTAKEN_OUTCOMES } from './ledger-close'
@@ -133,7 +133,7 @@ export function questionHistory(
 
     return answerOf(c, isReuse, saved.get(keyOf({ id: c.id, askedAt: item?.at ?? null })), known)
   }
-  const answered = withArrivedReplies(s.ledger, s.lastActions)
+  const answered = ledgerTold(s.ledger, s.lastActions)
     .closed.filter(isAnswer)
     .filter(c => !inFlight.has(c.id))
     .flatMap((c): HistoryQuestion[] => {

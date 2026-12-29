@@ -1,5 +1,5 @@
 import type { SessionStatus } from './status'
-import type { Closed, Item } from './items'
+import type { Closed, Item, MilestoneOffer } from './items'
 
 export type Finding = {
   id: string
@@ -133,6 +133,8 @@ export type Ledger = {
   madePrs?: string[]
   /** The order the agent set for the PRs tab with `order_prs`, or null for the tab's own order. The tab also shows the PRs it ranks, which are not in `prs` unless the session linked them. */
   prOrder: PrOrder | null
+  /** The offer to start the next milestone. Absent when there is none. */
+  milestoneOffer?: MilestoneOffer
   nextId: number
   /** How many prompts the session has recorded, from the person or from another agent. */
   turn: number

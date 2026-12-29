@@ -281,17 +281,16 @@ export async function reconcileUpdateStatus<S extends Session>(
 /**
  * Runs the update for the session while this process holds the update lock: a catch-up over the whole conversation
  * when `needsCatchUp` says the ledger may have missed a turn and the host can read the conversation, otherwise the
- * pending exchanges, oldest first. An update started meanwhile finds the lock held and exits, so the work is read
- * again after the lock is released.
+ * pending exchanges, oldest first. An update started meanwhile finds the lock held and exits, so this one reads the
+ * work again once it lets go.
  *
- * Each update runs the ledger call first and applies its answer at once. Then the Status call runs, with the
- * Status as it stands once the earlier Status calls have written theirs, and its answer is written in a second
- * change. Status calls run one after another, apart from the lock and from `isUpdating`: no ledger call waits for
- * one. With `background`, `runUpdates` returns when the ledger work is done; without it, once every Status call has
- * finished.
+ * Each update runs the ledger call first and applies its answer at once. Then the Status call reads the Status as it
+ * stands once the earlier Status calls have written theirs, and a second change writes its answer. Status calls run
+ * one after another, apart from the lock and from `isUpdating`: no ledger call waits for one. With `background`,
+ * `runUpdates` returns when the ledger work is done; without it, once every Status call has.
  *
- * A catch-up that fails ends the run, and the next update tries it again. A conversation that cannot be read is not
- * tried again in this run. A ledger call that fails skips the Status call.
+ * A catch-up that fails ends the run, and the next update tries it again. A run tries an unreadable conversation once.
+ * A ledger call that fails skips the Status call.
  */
 export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promise<void> {
   let canCatchUp = host.catchUp !== undefined
@@ -398,7 +397,8 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
             const next = s.pending[0]!
             const promptAt = await host.now()
             const kind = { call: 'ledger', reads: 'reply', isRetry: next.failed === true } as const
-            const asked = await askedCall(host.ask, buildPrompt(ledgerRead(s), next.ex), systemText(host.names), kind)
+            const prompt = buildPrompt(ledgerRead(s), next.ex, isDelegate)
+            const asked = await askedCall(host.ask, prompt, systemText(host.names), kind)
             const parsed = parsedReply(next.ex, asked.text)
             const below = parsed ? await readBelow() : []
             let isApplied = false as boolean

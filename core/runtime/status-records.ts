@@ -1,6 +1,7 @@
 import { askStatus, parseStatus } from '../domain/status'
 import { statusPrompt, statusMidTurnPrompt, statusCatchUpPrompt, hostStatusSystem } from '../domain/status-prompt'
 import type { StatusCallInput } from '../domain/status-prompt'
+import { withoutOfferRows } from '../domain/milestone-offer'
 import { openStatusPrs } from '../domain/status-prs'
 import { statusRetry } from '../domain/status-retry'
 import { endsRead } from '../domain/status-retry-finished'
@@ -186,7 +187,7 @@ export async function askAndWriteStatus<S extends Session>(
   if (!isStatusCallCurrent(s, appliedAfter)) return
   const input = {
     last: s.ledger.overview,
-    asks: s.ledger.items,
+    asks: withoutOfferRows(s.ledger).items,
     prs: openStatusPrs(s),
     endedPrs: endedLinkedPrs(s),
     tasks,

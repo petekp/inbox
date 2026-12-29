@@ -153,5 +153,6 @@ export const EXACT_IOS: LookTable = {
       reason: 'Draws no page for the points yet, and no agent can record any.',
     },
     'agent-milestones': { kind: 'host' },
+    'milestone-offer': { kind: 'host' },
   },
 }

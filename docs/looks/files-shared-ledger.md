@@ -13,4 +13,6 @@ Part of [the look map](../looks.md#files).
 | `core/domain/plain-rows.ts` | Shared module. Takes the Markdown out of a record call (`plainRecord`), the inbox model's update (`plainUpdate`) and a saved row (`plainItem`, `plainFinding`), so every look draws plain words. A link becomes a step of its row. |
 | `core/domain/ledger-expiry.ts` | Shared module. Which open items expire, which turns count as the person's for that (`withPersonTurn`), the outcome each expired close saves, and the reason the agent reads for it. |
 | `core/domain/ledger-update-checks.ts` | Shared module. What an update may close or change given the exchanges it read: answers meant for another item, copied close outcomes, messages from other agents, and option changes nobody said. |
+| `core/domain/milestone-offer.ts` | Shared module. The row that offers to start the next milestone of the agent's plan: the plan and the OFFER line's rule in the ledger prompt (`planBlocks`), the parser, and the offer an answer makes (`withOfferRead`). |
+| `core/runtime/milestone-offer-settled.ts` | Shared module. `withMilestoneOfferSettled`: when that row shows, hides, comes back and ends. |
 | `core/domain/ledger-prompt.ts` | Shared module. What the ledger call reads: `systemText`, and the prompt `buildPrompt` builds from the ledger and the new exchange. |

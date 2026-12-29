@@ -410,8 +410,10 @@ export function stepsPage(
     : []
   const stepOfAsk = new Map(
     items.flatMap(item => {
-      const held = heldWorkOf(o, item.id).map(w => w.id)
-      const step = openSteps.find(({ m }) => held.some(id => id === m.id || o.serves[id] === m.id))
+      const held = [item.startsMilestone, ...heldWorkOf(o, item.id).map(w => w.id)]
+      const step = openSteps.find(({ m }) =>
+        held.some(id => id !== undefined && (id === m.id || o.serves[id] === m.id)),
+      )
       return step ? [[item.id, step.m.id] as const] : []
     }),
   )

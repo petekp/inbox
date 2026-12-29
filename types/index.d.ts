@@ -320,6 +320,18 @@ export type Item = {
   previewPage?: string
   /** The parts the person answers one by one, in place of `options` and `rec`: from the `points` of the agent's records. */
   points?: Point[]
+  /** The milestone this question offers to start. Only the item of the ledger's `milestoneOffer` has it. */
+  startsMilestone?: string
+}
+
+/**
+ * The offer to start the milestone `item.startsMilestone`, which the agent left to the person. `item` is in the ledger's
+ * `items` only while the person can act on it, as `core/runtime/milestone-offer-settled.ts` decides.
+ */
+export type MilestoneOffer = {
+  item: Item
+  /** Whether the reply the inbox model read last made it, so no later reply says the milestone started. */
+  isFromLastReply: boolean
 }
 
 /** One part of a question that asks for one decision on several things, such as one of seven design rules to approve. */
@@ -720,6 +732,8 @@ export type Ledger = {
   madePrs?: string[]
   /** The order the agent set for the PRs tab with `order_prs`, or null for the tab's own order. The tab also shows the PRs it ranks, which are not in `prs` unless the session linked them. */
   prOrder: PrOrder | null
+  /** The offer to start the next milestone. Absent when there is none. */
+  milestoneOffer?: MilestoneOffer
   nextId: number
   /** How many prompts the session has recorded, from the person or from another agent. */
   turn: number

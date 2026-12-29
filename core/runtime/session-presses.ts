@@ -32,6 +32,7 @@ import {
   withMessageWaiting,
   withQueueNotConfirmed,
 } from './message-moves'
+import { withMilestoneOfferSettled } from './milestone-offer-settled'
 import type { PressTexts } from '../domain/press-messages'
 import type { RowPress } from '../domain/presses'
 import { toolAnswer } from './tools'
@@ -368,18 +369,21 @@ function withKeptChoices(ledger: Ledger, replied: ReadonlySet<string>): Ledger {
 /**
  * `s` as every write saves it. Each closed list is cut to its newest records, and keeps the records of `rowsInPlace`
  * for the session's live `viewers`. A PR's view goes once `isViewKept` no longer keeps it, and the collapses settle as
- * `settledCollapses` says. A choice the agent no longer makes goes once no reply to it keeps it.
+ * `settledCollapses` says. A choice the agent no longer makes goes once no reply to it keeps it. The row
+ * that offers the next milestone shows as `withMilestoneOfferSettled` says.
  */
 export function pruned<S extends Session>(s: S, now = Date.now(), viewers: ViewerLeases = {}): S {
   const inPlace = rowsInPlace(s, now, viewers)
   const replied = repliedChoices(s.lastActions, now, inPlace)
 
-  return settledCollapses({
+  const kept = {
     ...s,
     ledger: withKeptChoices(pruneClosed(s.ledger, inPlace), replied),
     prViews: keptPrViews(s, now),
     typed: settledTyped(s.typed, s.lastActions),
-  })
+  }
+
+  return settledCollapses(withMilestoneOfferSettled(kept))
 }
 
 /** Unlinks each ref of `noPrs`: one GitHub says is no PR, as a reply's "PR #12" for an issue's number is, or one the inbox does not read. */

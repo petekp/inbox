@@ -1,0 +1,98 @@
+import { CLAUDE_CODE } from '../core/domain/model-text'
+import type { RowPress } from '../core/domain/presses'
+import { TOOL_FIELDS } from '../core/domain/tool-schemas'
+import { press, wakeAfterSettle } from '../core/runtime/host-press'
+import { runUpdates } from '../core/runtime/session-host'
+import { pruned, recorded } from '../core/runtime/session-presses'
+import { endTurn, notePrompt, turnEnded, turnStarted } from '../core/runtime/session-turns'
+import { emptySession } from '../core/view/session-files'
+import { NO_HOLDS } from '../core/view/timing'
+import type { Item, Session, TurnEnd } from '../types'
+import { fakeHostWith } from './session-script'
+
+export const PLAN = [
+  { name: 'Phase 1: export', status: 'working' },
+  { name: 'Phase 2: import' },
+  { name: 'Phase 3: search' },
+]
+export const START_IMPORT = 'Start “Phase 2: import”?'
+export const READY = 'OFFER: m2 | Push first'
+
+type Answers = { ledger?: string | null; status?: string | null }
+type Turn = Answers & {
+  prompt?: string
+  reply?: string
+  how?: TurnEnd['how']
+  during?: (s: Session) => Session
+}
+
+const rowOf = (i: Item) => `${i.id} ${i.ask} [${i.options.join(' / ')}]${i.rec ? ` rec ${i.rec}` : ''}`
+
+export async function offerWorld({ plan = PLAN, isDelegate = false }: { plan?: object[]; isDelegate?: boolean } = {}) {
+  let state = emptySession()
+  let isHeld = false
+  let answers: Answers = {}
+  const prompts: string[] = []
+  const drawn: string[] = []
+  const { host: made, delivered } = fakeHostWith<Session>({
+    read: async () => state,
+    update: async change => {
+      state = pruned(await change(state), 1_000_000)
+      drawn.push(state.ledger.items.map(rowOf).join('; '))
+      return state
+    },
+    exclusive: async fn => {
+      if (isHeld) return { acquired: false }
+      isHeld = true
+      try {
+        return { acquired: true, value: await fn() }
+      } finally {
+        isHeld = false
+      }
+    },
+  })(async prompt => {
+    prompts.push(prompt)
+    const isStatus = prompt.includes('<subjects>')
+    const { ledger = 'NONE', status = 'NO CHANGE' } = answers
+
+    return isStatus ? status : ledger
+  })
+  const host = { ...made, delegate: async () => (isDelegate ? { parent: null } : null) }
+  const call = (tool: 'record' | 'set_milestones', args: Record<string, unknown>) =>
+    host.update(async s => recorded(CLAUDE_CODE, s, tool, args, await host.now(), TOOL_FIELDS, null).state)
+  const start = (prompt: string) =>
+    host.update(async s => turnStarted(notePrompt(CLAUDE_CODE, s, prompt, false, null).state, await host.now()))
+  const end = async ({ reply = 'Done.', how = 'finished', ...given }: Turn = {}) => {
+    answers = given
+    await host.update(async s => turnEnded(s, await host.now(), undefined, how))
+    if (how !== 'finished') return
+    await host.update(async s => endTurn(CLAUDE_CODE, s, reply, false, await host.now()))
+    await runUpdates(host)
+  }
+  const turn = async ({ prompt = 'Go on', during = s => s, ...rest }: Turn = {}) => {
+    await start(prompt)
+    await host.update(during)
+    await end(rest)
+  }
+
+  await call('set_milestones', { goal: 'Notes 3.0 in the store', milestones: plan })
+
+  return {
+    host,
+    call,
+    start,
+    end,
+    turn,
+    prompts,
+    drawn,
+    delivered,
+    read: () => state,
+    set: (change: (s: Session) => Session) => host.update(change),
+    rows: () => state.ledger.items.map(rowOf),
+    press: (p: RowPress) => press(host, p, false, NO_HOLDS),
+    send: async () => {
+      await wakeAfterSettle({ ...host, now: async () => (await host.now()) + host.settleWindowMs })
+      return delivered.at(-1) ?? ''
+    },
+  }
+}

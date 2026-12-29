@@ -2,6 +2,7 @@ import { linkDialogs } from '../domain/dialogs'
 import { isAgentMessage } from '../domain/conversation'
 import { EMPTY } from '../domain/ledger'
 import { withPersonTurn } from '../domain/ledger-expiry'
+import { withOfferOlder } from '../domain/milestone-offer'
 import { applyExchangeUpdate, withoutNewAsks } from '../domain/ledger-update'
 import { parseReply } from '../domain/reply-parse'
 import type { Update } from '../domain/reply-parse'
@@ -22,7 +23,7 @@ import type { SentBy } from './message-moves'
 import { replyPrRefs } from '../domain/pr-refs'
 import type { Exchange, Session, TurnEnd, TypedTime } from '../../types'
 import { NO_TURN } from '../view/session-files'
-import { unsentAnswers, withArrivedReplies, withRepliesOnTheirWay } from '../domain/closed-answers'
+import { ledgerTold, unsentAnswers, withRepliesOnTheirWay } from '../domain/closed-answers'
 import { repliedAtTurnEnd } from '../domain/last-actions'
 import { withGoalEditedNote, withLeftPlanChecked, withPlanLeftNote } from './agent-plan-notes'
 import { commandFindings, withMadePrs, withNewPrRefs } from './command-findings'
@@ -35,7 +36,7 @@ import { noteShown, personHere } from './session-presence'
  */
 export function startContext(host: Host, s: Session, source: string | undefined): string | null {
   const carried = carryText(
-    withArrivedReplies(s.ledger, s.lastActions),
+    ledgerTold(s.ledger, s.lastActions),
     START_TITLE,
     unsentAnswers(s.ledger.closed, s.lastActions),
   )
@@ -266,7 +267,7 @@ export function recordPrompt<S extends Session>(
   const ledger = isPersonTurn ? withPersonTurn(counted) : counted
   const r = promptNotes(
     host,
-    withArrivedReplies(ledger, s.lastActions),
+    ledgerTold(ledger, s.lastActions),
     { text, isPress: sentBy !== null, isOpen },
     s.told,
     unsentAnswers(s.ledger.closed, s.lastActions),
@@ -380,7 +381,9 @@ export function applied<S extends Session>(
       presence: { ...s.presence, ledgerState: 'failed', failedAttempts: s.presence.failedAttempts + 1 },
     }
   const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed
-  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below, isAskingIn(s)) : s.ledger
+  const ledger = update
+    ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below, isAskingIn(s))
+    : withOfferOlder(s.ledger, ex.press)
   const hasDroppedReply = s.presence.hasDroppedReply || !parsed
   const isCurrent = !hasDroppedReply
   const failedAttempts = parsed ? s.presence.failedAttempts : s.presence.failedAttempts + 1
