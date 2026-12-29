@@ -153,6 +153,7 @@ var GH_TIMEOUT_MS = 20000;
 var UNSTARTABLE_CODE = -1;
 var TIMED_OUT_CODE = -2;
 var GIT_TIMEOUT_MS = 5000;
+var PUSHED_REMOTES_TIMEOUT_MS = 1000;
 var REMOTE_ORDER = ["upstream", "github", "origin"];
 async function gitPlaceIn(run, folder) {
   const opts = { cwd: folder, timeoutMs: GIT_TIMEOUT_MS };
@@ -187,6 +188,12 @@ async function gitlabHostsFor(run, folder, remotes) {
     if (host && known.hosts.has(host))
       known.ssh.set(alias, host);
   return known;
+}
+async function remotePathsIn(run, folder, through) {
+  const options = through.flatMap((next) => ["-C", next]);
+  const r = await run(["git", ...options, "remote", "-v"], { cwd: folder, timeoutMs: PUSHED_REMOTES_TIMEOUT_MS });
+  const listed = r.code === 0 ? remotesIn(r.stdout) : [];
+  return [...new Set(listed.flatMap((remote) => remotePathOf(remote.url) ?? []))];
 }
 function remotesIn(listed) {
   return listed.split(`
@@ -1106,14 +1113,14 @@ function rankOf(pr, ranked) {
   const at = ranked.indexOf(pr.ref);
   return at === -1 || pr.state !== "OPEN" ? null : at;
 }
-function inPrOrder(prs, ranked = []) {
+function inPrOrder(prs, ranked = [], isOwn = () => true) {
   const place = (pr) => rankOf(pr, ranked) ?? Infinity;
   const status = new Map(prs.map((pr) => [pr, STATUS_ORDER[readiness(pr).status]]));
   const byPlace = (a, b) => {
     const [x, y] = [place(a), place(b)];
     return x === y ? 0 : x < y ? -1 : 1;
   };
-  return [...prs].sort((a, b) => byPlace(a, b) || status.get(a) - status.get(b) || b.number - a.number || a.ref.localeCompare(b.ref));
+  return [...prs].sort((a, b) => byPlace(a, b) || Number(isOwn(b.ref)) - Number(isOwn(a.ref)) || status.get(a) - status.get(b) || b.number - a.number || a.ref.localeCompare(b.ref));
 }
 var HTML_TAG = /<\/?(?:a|b|br|code|details|div|em|h[1-6]|hr|i|img|kbd|li|ol|p|pre|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|ul)\b[^>]*>/g;
 function readableComment(body) {
@@ -3054,6 +3061,7 @@ function repeatsSubject(a, b) {
   const isRestated = sharesKeyWords(xStems, yStems) === true;
   return sameAsk(a, b) || isRestated && !contrasts(x, y) && (within(x, yStems) || within(y, xStems));
 }
+var NO_SESSIONS_BELOW = { asks: [], repos: [] };
 var PASSING_ON = new Set(["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf));
 var GENERIC_STEMS = new Set([...GENERIC].map(meaningOf));
 function cutLike(text, cut) {
@@ -6678,8 +6686,9 @@ function pathInside(path, folder) {
   const top = `${wholePath(folder, folder)}/`;
   if (whole.startsWith(top))
     return whole.slice(top.length);
-  const [, slug, inScratch] = SCRATCH.exec(path) ?? [];
-  return inScratch !== undefined && slug === slugOf(folder) ? partsOf(inScratch).join("/") : null;
+  const [, group, inScratch] = SCRATCH.exec(path) ?? [];
+  const isSessionScratch = group === "s" || group === slugOf(folder);
+  return inScratch !== undefined && isSessionScratch ? partsOf(inScratch).join("/") : null;
 }
 function shortened(path) {
   if (path.length <= PATH_CHARS)
@@ -11814,7 +11823,7 @@ function settledPrState(mark, now, settleWindowMs, isUndoOut) {
   const state = closedRowState(prCloseOf(mark), mark.at, now, settleWindowMs, null);
   return { ...state, canUndo: isUndoOut || isUndoLeft(mark.at, now, settleWindowMs), offersUndo: true };
 }
-function drawnPrs(prState, links, lastActions, placing) {
+function drawnPrs(prState, links, lastActions, placing, isOwn) {
   const { now, settleWindowMs } = placing;
   const ranked = links.prOrder?.refs ?? [];
   const views = Object.values(prState.views);
@@ -11822,7 +11831,7 @@ function drawnPrs(prState, links, lastActions, placing) {
     return [];
   const tracked = trackedPrRefs(prState, links);
   const candidates = views.filter((pr) => tracked.has(pr.ref) || dismissal(lastActions, pr.ref) !== null);
-  const drawn = inPrOrder(candidates, ranked).flatMap((pr) => {
+  const drawn = inPrOrder(candidates, ranked, isOwn).flatMap((pr) => {
     if (tracked.has(pr.ref))
       return [{ pr, state: { is: "open" } }];
     const mark = dismissal(lastActions, pr.ref);
@@ -12364,6 +12373,10 @@ function withWorkPaths(ledger, paths) {
   const fresh = [...new Set(paths)].filter((path) => !known.includes(path));
   return fresh.length === 0 ? ledger : { ...ledger, workPaths: [...known, ...fresh] };
 }
+function withWorkIn(s, paths) {
+  const ledger = withWorkPaths(s.ledger, paths);
+  return ledger === s.ledger ? s : { ...s, ledger };
+}
 var pathsOfPlace = (place) => [
   ...place?.repo ? [pathOfRepo(place.repo)] : [],
   ...place?.remotePaths ?? []
@@ -12386,6 +12399,17 @@ function workRepoTest({ ledger, prViews, place }) {
   const isPlaceUnread = place === null;
   return isPlaceUnread || paths.size === 0 ? null : (ref) => paths.has(pathOfRef(ref));
 }
+function ownPrTest(s) {
+  const isInWorkRepo = workRepoTest(s);
+  const byPerson = new Set((s.ledger.personPrs ?? []).map((ref) => ref.toLowerCase()));
+  return (ref) => isInWorkRepo === null || isInWorkRepo(ref) || byPerson.has(ref.toLowerCase());
+}
+function withOwnPrsNewest(s) {
+  const { ledger } = s;
+  const isOwn = ownPrTest(s);
+  const prs = [...ledger.prs.filter((ref) => !isOwn(ref)), ...ledger.prs.filter(isOwn)];
+  return prs.every((ref, n) => ref === ledger.prs[n]) ? ledger : { ...ledger, prs };
+}
 function prsPersonNamed(s, text) {
   const { tracked, repo } = sessionPrs(s);
   return qualifiedPrs(withoutOtherAgents(text), tracked.map((t) => t.ref), repo);
@@ -12397,15 +12421,14 @@ function withPersonPrs(ledger, refs) {
 }
 function withReplyLinks(s, links) {
   const { ledger } = s;
-  const isInWorkRepo = workRepoTest(s);
+  const isOwn = ownPrTest(s);
   const linked = [...(ledger.otherPrs ?? []).filter((ref) => !links.includes(ref)), ...links];
   if (linked.length === 0)
     return ledger;
-  const byPerson = new Set((ledger.personPrs ?? []).map((ref) => ref.toLowerCase()));
-  const isOwn = (ref) => isInWorkRepo === null || ledger.prs.includes(ref) || isInWorkRepo(ref) || byPerson.has(ref.toLowerCase());
-  const others = linked.filter((ref) => !isOwn(ref)).slice(-MAX_REMEMBERED_PRS);
+  const isOnTab = (ref) => ledger.prs.includes(ref) || isOwn(ref);
+  const others = linked.filter((ref) => !isOnTab(ref)).slice(-MAX_REMEMBERED_PRS);
   const hasOthers = ledger.otherPrs !== undefined || others.length > 0;
-  return { ...ledger, prs: linkedPrs(ledger.prs, linked.filter(isOwn)), ...hasOthers ? { otherPrs: others } : {} };
+  return { ...ledger, prs: linkedPrs(ledger.prs, linked.filter(isOnTab)), ...hasOthers ? { otherPrs: others } : {} };
 }
 
 // ../core/runtime/message-moves.ts
@@ -16725,7 +16748,7 @@ function showsRunningMark(v, shown, isHelpShown, now) {
 }
 function prTabOf(s, lastActions, now, { shownSince, timesAway, listInput, undoShown, undoOut }, settleWindowMs, gh) {
   const pressOutSince = earliestOf(Object.entries(lastActions).map(([id, last]) => isPrRowId(id) ? prTabHoldSince(feedbackOf(id, last, undefined, s.presence, now)) : null));
-  const drawn = drawnPrs(s.prViews, s.ledger, lastActions, {
+  const placing = {
     shownSince,
     timesAway,
     lastTypedMessageAt: s.presence.lastTypedMessageAt,
@@ -16735,7 +16758,8 @@ function prTabOf(s, lastActions, now, { shownSince, timesAway, listInput, undoSh
     undoShown,
     undoOut,
     pressOutSince
-  });
+  };
+  const drawn = drawnPrs(s.prViews, s.ledger, lastActions, placing, ownPrTest(s));
   const isSent = threadSentIn(lastActions);
   return {
     drawn,
@@ -16790,8 +16814,10 @@ function pressOn(s, p, at, drawn, texts, localPressId) {
   if (isRepeatWhileOut(s, p, at, drawn))
     return { ledger: s.ledger, lasts: {}, drop: [], effects: [] };
   const ctx = { now: at, turnsStarted: s.presence.turnsStarted, localPressId };
-  if (isPrPress(p))
-    return applyPrPress(s.ledger, s.prViews, s.lastActions, p, ctx);
+  if (isPrPress(p)) {
+    const pressed = applyPrPress(s.ledger, s.prViews, s.lastActions, p, ctx);
+    return "stale" in pressed ? pressed : { ...pressed, ledger: withOwnPrsNewest({ ...s, ledger: pressed.ledger }) };
+  }
   const r = applyPress(s.ledger, s.lastActions[p.id], p, {
     ...ctx,
     holdMs: drawn.settleWindowMs,
@@ -21913,6 +21939,26 @@ function removeCommands(dir, sessionId) {
   return removeFile(commandsPath(dir, sessionId));
 }
 
+// ../core/runtime/work-below.ts
+async function belowForUpdate(host, isDelegate) {
+  const below = await host.sessionsBelow?.().catch(() => null) ?? NO_SESSIONS_BELOW;
+  return isDelegate ? { ...below, asks: [] } : below;
+}
+function withPrsBelow(s, exchanges, { repos }) {
+  const paths = new Set(repos.map(pathOfRepo));
+  const linked = new Set(exchanges.flatMap(({ ex }) => prRefs(ex.reply)));
+  const others = s.ledger.otherPrs ?? [];
+  const joining = others.filter((ref) => linked.has(ref) && paths.has(pathOfRef(ref)));
+  if (joining.length === 0)
+    return s;
+  const ledger = {
+    ...s.ledger,
+    prs: linkedPrs(s.ledger.prs, joining),
+    otherPrs: others.filter((ref) => !joining.includes(ref))
+  };
+  return { ...s, ledger: withOwnPrsNewest({ ...s, ledger }) };
+}
+
 // ../core/domain/model-text.ts
 function guidanceText(host) {
   return `# Inbox
@@ -22580,7 +22626,8 @@ var withLeftPlanChecked = (s, reply, now) => reply.trim() === "" ? s : statusCha
 
 // ../core/runtime/command-findings.ts
 var LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[\w.-]+\.localhost)(?::\d+)?[^\s"'`)\]]*/g;
-var PR_CREATE = /\b(?:gh\s+pr|glab\s+mr)\s+create\b/;
+var REPO_OPTION = String.raw`(?:\s+(?:-R|--repo)(?:\s+|=)?\S+)?`;
+var PR_CREATE = new RegExp(String.raw`\b(?:gh${REPO_OPTION}\s+pr|glab${REPO_OPTION}\s+mr)${REPO_OPTION}\s+(?:create|new)(?![\w-])`);
 function commandFindings(command, output) {
   const made = PR_CREATE.test(command) ? prRefs(output) : [];
   return {
@@ -22776,7 +22823,7 @@ function endTurn(host, ended, reply, isOpen, now, { tab = null, queuesEmptyReply
   const linked = withReplyLinks(kept, named.links.filter(isKept));
   const base = {
     ...s,
-    ledger: withNewPrRefs(linked, named.bare.filter(isKept)),
+    ledger: withOwnPrsNewest({ ...s, ledger: withNewPrRefs(linked, named.bare.filter(isKept)) }),
     turn: NO_TURN
   };
   if (reply.trim() === "" && !queuesEmptyReply)
@@ -24072,7 +24119,7 @@ async function runUpdates(host) {
   if (!work)
     return;
   const isDelegate = await host.delegate().catch(() => null) !== null;
-  const readBelow = async () => isDelegate || !host.asksBelow ? [] : host.asksBelow().catch(() => []);
+  const readBelow = () => belowForUpdate(host, isDelegate);
   try {
     while (work) {
       const held = await host.exclusive(async () => {
@@ -24111,7 +24158,7 @@ async function runUpdates(host) {
               const at = await host.now();
               const noted = (x) => reply.heard ? withSignInStop(withAnswer(withCall(x, CATCH_UP_CALL, reply.heard, parsed !== null, at), CATCH_UP_CALL, reply.heard, parsed !== null, at, x.ledger.turn), reply.heard.report?.cause === "sign-in", at) : x;
               let isApplied = true;
-              const below = parsed ? await readBelow() : [];
+              const below = await readBelow();
               const after = await host.update((x) => {
                 if (x.presence.turnsApplied > s.presence.turnsStarted || x.overviewTurn > s.presence.turnsStarted) {
                   isApplied = false;
@@ -24122,7 +24169,8 @@ async function runUpdates(host) {
                   conversation: reply.kind === "reply" ? reply.conversation : null,
                   askedAt
                 };
-                return paged(appliedCatchUp(noted(x), s, answer, at, isDelegate, below));
+                const caughtUp = appliedCatchUp(noted(x), s, answer, at, isDelegate, below.asks);
+                return paged(withPrsBelow(caughtUp, x.pending, below));
               });
               if (!isApplied || !parsed)
                 return "stop";
@@ -24136,7 +24184,7 @@ async function runUpdates(host) {
             const kind = { call: "ledger", reads: "reply", isRetry: next.failed === true };
             const asked = await askedCall(host.ask, buildPrompt(ledgerRead(s), next.ex), systemText(host.names), kind);
             const parsed = parsedReply(next.ex, asked.text);
-            const below = parsed ? await readBelow() : [];
+            const below = await readBelow();
             let isApplied = false;
             const after = await host.update(async (current) => {
               const at = await host.now();
@@ -24146,7 +24194,7 @@ async function runUpdates(host) {
               if (x.pending[0]?.turnsStarted !== next.turnsStarted || x.pending[0].ex.turn !== next.ex.turn)
                 return x;
               isApplied = parsed !== null;
-              return paged(applied(x, parsed, at, promptAt, isDelegate, below));
+              return paged(withPrsBelow(applied(x, parsed, at, promptAt, isDelegate, below.asks), [next], below));
             });
             if (isApplied) {
               await host.previews?.write(after.ledger);
@@ -25403,6 +25451,9 @@ async function sweepLocalState(files, stateFolder, now) {
   }
 }
 
+// src/host-activity.ts
+import { resolve } from "path";
+
 // src/own-process.ts
 import { execFileSync } from "child_process";
 
@@ -25429,6 +25480,82 @@ var OWN_PROCESS = {
   startedAt: Math.round(Date.now() - process.uptime() * 1000),
   machine: ownMachine()
 };
+
+// ../core/domain/quiet-push.ts
+var HERE_TEXT = /(?<!<)<<-?[^\S\n]*(['"]?)(\w+)\1([^\n]*)\n(?:[^]*?\n)??[^\S\n]*\2(?=\n|$)/g;
+var PARTS = /\\\n|'[^']*'|"(?:[^"\\]|\\[^])*"|\\[^]|\d*[<>]+(?:&\d)?|&>+|&&|\|\||[;|&\n()]|[^\S\n]+|[^\s'"\\;|&()<>]+/g;
+var REDIRECT = /^(?:\d*[<>]|&>)/;
+var COMMAND_END = /^(?:&&|\|\||[;|&\n()])$/;
+var BEFORE_NAME = /^(?:\w+=.*|if|then|elif|else|while|until|do|time|command|env|sudo|[!{])$/s;
+var FAILED = /^(?:fatal|error):/m;
+function pushOptionFolders(args) {
+  const folders = [];
+  for (let i = 0;i < args.length; i++) {
+    const arg = args[i] ?? "";
+    if (arg === "-C")
+      folders.push(args[++i] ?? "");
+    else if (arg === "-c")
+      i++;
+    else if (!arg.startsWith("-")) {
+      const isTrial = args.includes("--dry-run", i) || args.includes("-n", i);
+      return arg === "push" && !isTrial ? folders : null;
+    }
+  }
+  return null;
+}
+function pushFolders(command) {
+  const pushes = [];
+  const outer = [];
+  let folders = [];
+  let words = [];
+  let word = "";
+  let isInComment = false;
+  const endWord = () => {
+    if (word !== "")
+      words.push(word);
+    word = "";
+  };
+  const endCommand = () => {
+    endWord();
+    const [name, ...args] = words.slice(words.findIndex((w) => !BEFORE_NAME.test(w)));
+    const pushed = name === "git" ? pushOptionFolders(args) : null;
+    if (pushed)
+      pushes.push([...folders, ...pushed]);
+    if (name === "cd")
+      folders = [...folders, args.find((arg) => arg === "-" || !arg.startsWith("-")) ?? "~"];
+    words = [];
+  };
+  for (const [part] of command.replace(HERE_TEXT, "$3").matchAll(PARTS)) {
+    if (part === `
+`)
+      isInComment = false;
+    if (isInComment)
+      continue;
+    const isComment = word === "" && part.startsWith("#");
+    if (isComment)
+      isInComment = true;
+    else if (COMMAND_END.test(part)) {
+      endCommand();
+      if (part === "(")
+        outer.push(folders);
+      if (part === ")")
+        folders = outer.pop() ?? folders;
+    } else if (REDIRECT.test(part) || /^(?:\s|\\\n)/.test(part))
+      endWord();
+    else
+      word += /^['"]/.test(part) ? part.slice(1, -1) : part.replace(/^\\/, "");
+  }
+  endCommand();
+  return pushes;
+}
+async function quietPushPaths(run, command, output, folder) {
+  const pushes = new Map(pushFolders(command).map((through) => [through.join(`
+`), through]));
+  if (pushes.size <= pushedPaths(command, output).length || FAILED.test(output))
+    return [];
+  const read = await Promise.all([...pushes.values()].map((through) => remotePathsIn(run, folder, through)));
+  return read.flat();
+}
 
 // src/ask-form-entities.ts
 var NAMED_CODE_POINTS = "AElig=c6 Aacute=c1 Acirc=c2 Agrave=c0 Aring=c5 Atilde=c3 Auml=c4 Ccedil=c7 ETH=d0 Eacute=c9 Ecirc=ca Egrave=c8 " + "Euml=cb Iacute=cd Icirc=ce Igrave=cc Iuml=cf Ntilde=d1 Oacute=d3 Ocirc=d4 Ograve=d2 Oslash=d8 Otilde=d5 Ouml=d6 " + "THORN=de Uacute=da Ucirc=db Ugrave=d9 Uuml=dc Yacute=dd aacute=e1 acirc=e2 aelig=e6 agrave=e0 aring=e5 atilde=e3 " + "auml=e4 amp=26 apos=27 bull=2022 brvbar=a6 ccedil=e7 cedil=b8 cent=a2 copy=a9 deg=b0 curren=a4 divide=f7 " + "emsp=2003 ensp=2002 euro=20ac eacute=e9 ecirc=ea egrave=e8 eth=f0 euml=eb frac12=bd frac14=bc frac34=be gt=3e " + "iacute=ed icirc=ee iexcl=a1 igrave=ec iquest=bf iuml=ef hellip=2026 laquo=ab ldquo=201c lsquo=2018 lt=3c " + "mdash=2014 macr=af micro=b5 middot=b7 nbsp=a0 ndash=2013 ntilde=f1 oacute=f3 ocirc=f4 ograve=f2 ordf=aa ordm=ba " + "oslash=f8 otilde=f5 ouml=f6 para=b6 pound=a3 plusmn=b1 quot=22 raquo=bb rdquo=201d reg=ae rsquo=2019 sect=a7 " + "shy=ad szlig=df thorn=fe sup1=b9 sup2=b2 sup3=b3 thinsp=2009 times=d7 trade=2122 uacute=fa ucirc=fb ugrave=f9 " + "uml=a8 uuml=fc yacute=fd yuml=ff yen=a5";
@@ -26486,13 +26613,16 @@ function activityHandlers(context, sessions) {
     const command = event.toolName === "bash" && typeof event.input.command === "string" ? event.input.command : null;
     if (activity || command !== null) {
       const at = deps.now();
+      const output = textOfBlocks(event.content);
+      const folder = resolve(ctx.cwd, typeof event.input.cwd === "string" ? event.input.cwd : "");
+      const pushed = command === null ? [] : await quietPushPaths(context.run, command, output, folder);
       let addsPr = false;
       let isClaimed = false;
       try {
         await change(id, (s) => {
           let after = noteActivity(turnSeen(s, OWN_PROCESS, at), activity);
           if (command !== null) {
-            after = noteCommandOutput(after, command, textOfBlocks(event.content));
+            after = withWorkIn(noteCommandOutput(after, command, output), pushed);
             addsPr = addsTabPr(s, after);
             after = statusChanged(after, (o) => delegatesRan(o, command, at));
           }
@@ -28761,38 +28891,40 @@ function tabOf(t, address) {
     fallback: address
   });
 }
-async function asksBelow(target, run, files, stateFolder) {
+async function sessionsBelow(target, run, files, stateFolder) {
   if (target?.kind !== "terminal" || stateFolder === null)
-    return [];
+    return NO_SESSIONS_BELOW;
   const listed = await terminalList(run, target.hc, target.terminal);
   const below = listed ? terminalsBelow(listed, target.terminal) : [];
   if (below.length === 0)
-    return [];
+    return NO_SESSIONS_BELOW;
   const folder = localSummariesFolder(stateFolder);
   const names = await files.list(folder);
-  const asks = await Promise.all(below.map(async (t) => {
+  const sessions = await Promise.all(below.map(async (t) => {
     const sessionId = textOf4(t.labels[SESSION_LABEL]);
     if (sessionId === null || !isSessionFile(`${sessionId}.json`))
-      return [];
+      return NO_SESSIONS_BELOW;
     const ending = `-${sessionFile(sessionId)}`;
     const read = await Promise.all(names.filter((n) => n.endsWith(ending)).map(async (n) => readLocalSummary(await files.read(`${folder}/${n}`))));
-    const summaries = await runningOnly(read, files);
+    const summaries = (await runningOnly(read, files)).filter(({ summary }) => summary.sessionId === sessionId);
     const address = t.address;
     const tab = tabOf(t, address);
-    return summaries.flatMap(({ summary, ...running }) => summary.sessionId !== sessionId ? [] : summary.asks.flatMap((a) => a.kind === "question" || a.kind === "task" ? [{ kind: a.kind, ask: a.title, tab, terminal: address, ...running }] : []));
+    const asks = summaries.flatMap(({ summary, ...running }) => summary.asks.flatMap((a) => a.kind === "question" || a.kind === "task" ? [{ kind: a.kind, ask: a.title, tab, terminal: address, ...running }] : []));
+    const repos = summaries.flatMap(({ summary }) => summary.repo ?? []);
+    return { asks, repos };
   }));
-  return asks.flat();
+  return { asks: sessions.flatMap((s) => s.asks), repos: [...new Set(sessions.flatMap((s) => s.repos))] };
 }
-function asksBelowReads(target, run, files, stateFolder) {
-  return () => asksBelow(target, run, files, stateFolder).catch(() => []);
+function sessionsBelowReads(target, run, files, stateFolder) {
+  return () => sessionsBelow(target, run, files, stateFolder).catch(() => NO_SESSIONS_BELOW);
 }
 function mayRecordAsk(input) {
   const hasId = typeof input.id === "string" && input.id.trim() !== "";
   return hasId || input.kind === "question" || input.kind === "task";
 }
 function asksBelowReader(target, run, files, stateFolder) {
-  const read = asksBelowReads(target, run, files, stateFolder);
-  return async (input) => mayRecordAsk(input) ? read() : [];
+  const read = sessionsBelowReads(target, run, files, stateFolder);
+  return async (input) => mayRecordAsk(input) ? (await read()).asks : [];
 }
 
 // ../node-host/status-record-files.ts
@@ -28877,7 +29009,7 @@ function ompDelegateReader(deps, logHerdr, run) {
 function sessionCalls(context) {
   const { deps, dir, openPanels, prepared, prFetches, listeners, reportToHerdr, run, memory, sendToAgent, askFor } = context;
   let swept = false;
-  const asksBelow = asksBelowReads(deps.herdrTarget, run, summaryFiles(context.logHerdr), deps.stateFolder ?? null);
+  const sessionsBelow = sessionsBelowReads(deps.herdrTarget, run, summaryFiles(context.logHerdr), deps.stateFolder ?? null);
   function panelScreenTab(id) {
     const tab = openPanels.get(id);
     return tab === undefined ? null : screenTabOf(tab);
@@ -29067,7 +29199,7 @@ function sessionCalls(context) {
       names: OMP2,
       inOrder: (fn) => statusCallsInOrder(dir, id, fn),
       delegate: () => context.delegate(id).then(delegateOf),
-      asksBelow,
+      sessionsBelow,
       background: (results) => deps.background(results),
       ...deps.isNextBuild ? { records: nodeStatusRecords("omp", dir, id) } : {},
       ...withSessionPreviews(id),

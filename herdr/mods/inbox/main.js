@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-29T16:48:54.272Z. 1184772 characters follow.
+// Built at 2026-12-29T17:11:58.935Z. 1185906 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -1237,6 +1237,7 @@ function webLinkOf(url, schemes) {
 // ../core/domain/gh.ts
 var GH_TIMEOUT_MS = 20000;
 var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map, isRead: true };
+var pathOfRepo = (repo) => (forgeOfRepo(repo) === "gitlab" ? gitlabParts(repo).path : repo).toLowerCase();
 
 // ../core/domain/pr-refs.ts
 var PR_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
@@ -1487,14 +1488,14 @@ function rankOf(pr, ranked) {
   const at = ranked.indexOf(pr.ref);
   return at === -1 || pr.state !== "OPEN" ? null : at;
 }
-function inPrOrder(prs, ranked = []) {
+function inPrOrder(prs, ranked = [], isOwn = () => true) {
   const place = (pr) => rankOf(pr, ranked) ?? Infinity;
   const status = new Map(prs.map((pr) => [pr, STATUS_ORDER[readiness(pr).status]]));
   const byPlace = (a, b) => {
     const [x, y] = [place(a), place(b)];
     return x === y ? 0 : x < y ? -1 : 1;
   };
-  return [...prs].sort((a, b) => byPlace(a, b) || status.get(a) - status.get(b) || b.number - a.number || a.ref.localeCompare(b.ref));
+  return [...prs].sort((a, b) => byPlace(a, b) || Number(isOwn(b.ref)) - Number(isOwn(a.ref)) || status.get(a) - status.get(b) || b.number - a.number || a.ref.localeCompare(b.ref));
 }
 var HTML_TAG = /<\/?(?:a|b|br|code|details|div|em|h[1-6]|hr|i|img|kbd|li|ol|p|pre|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|ul)\b[^>]*>/g;
 function readableComment(body) {
@@ -2082,8 +2083,9 @@ function pathInside(path, folder) {
   const top = `${wholePath(folder, folder)}/`;
   if (whole.startsWith(top))
     return whole.slice(top.length);
-  const [, slug, inScratch] = SCRATCH.exec(path) ?? [];
-  return inScratch !== undefined && slug === slugOf(folder) ? partsOf(inScratch).join("/") : null;
+  const [, group, inScratch] = SCRATCH.exec(path) ?? [];
+  const isSessionScratch = group === "s" || group === slugOf(folder);
+  return inScratch !== undefined && isSessionScratch ? partsOf(inScratch).join("/") : null;
 }
 function shortened(path) {
   if (path.length <= PATH_CHARS)
@@ -4322,7 +4324,7 @@ function settledPrState(mark, now, settleWindowMs, isUndoOut) {
   const state = closedRowState(prCloseOf(mark), mark.at, now, settleWindowMs, null);
   return { ...state, canUndo: isUndoOut || isUndoLeft(mark.at, now, settleWindowMs), offersUndo: true };
 }
-function drawnPrs(prState, links, lastActions, placing) {
+function drawnPrs(prState, links, lastActions, placing, isOwn) {
   const { now, settleWindowMs } = placing;
   const ranked = links.prOrder?.refs ?? [];
   const views = Object.values(prState.views);
@@ -4330,7 +4332,7 @@ function drawnPrs(prState, links, lastActions, placing) {
     return [];
   const tracked = trackedPrRefs(prState, links);
   const candidates = views.filter((pr) => tracked.has(pr.ref) || dismissal(lastActions, pr.ref) !== null);
-  const drawn = inPrOrder(candidates, ranked).flatMap((pr) => {
+  const drawn = inPrOrder(candidates, ranked, isOwn).flatMap((pr) => {
     if (tracked.has(pr.ref))
       return [{ pr, state: { is: "open" } }];
     const mark = dismissal(lastActions, pr.ref);
@@ -4340,6 +4342,28 @@ function drawnPrs(prState, links, lastActions, placing) {
     return isSettledInPlace(state, placing, prMarkId(pr.ref)) ? [{ pr, state }] : [];
   });
   return drawn.map((d) => ({ ...d, isRanked: rankOf(d.pr, ranked) !== null }));
+}
+
+// ../core/domain/session-repos.ts
+var pathOfRef = (ref) => pathOfRepo(splitRef(ref).repo);
+var pathsOfPlace = (place) => [
+  ...place?.repo ? [pathOfRepo(place.repo)] : [],
+  ...place?.remotePaths ?? []
+];
+function workRepoTest({ ledger, prViews, place }) {
+  const paths = new Set([
+    ...pathsOfPlace(place),
+    ...prViews.branchRef ? [pathOfRef(prViews.branchRef)] : [],
+    ...(ledger.madePrs ?? []).map(pathOfRef),
+    ...ledger.workPaths ?? []
+  ]);
+  const isPlaceUnread = place === null;
+  return isPlaceUnread || paths.size === 0 ? null : (ref) => paths.has(pathOfRef(ref));
+}
+function ownPrTest(s) {
+  const isInWorkRepo = workRepoTest(s);
+  const byPerson = new Set((s.ledger.personPrs ?? []).map((ref) => ref.toLowerCase()));
+  return (ref) => isInWorkRepo === null || isInWorkRepo(ref) || byPerson.has(ref.toLowerCase());
 }
 
 // ../core/view/pr-order.ts
@@ -9555,7 +9579,7 @@ function showsRunningMark(v, shown, isHelpShown, now) {
 }
 function prTabOf(s, lastActions, now, { shownSince, timesAway, listInput, undoShown, undoOut }, settleWindowMs, gh) {
   const pressOutSince = earliestOf(Object.entries(lastActions).map(([id, last]) => isPrRowId(id) ? prTabHoldSince(feedbackOf(id, last, undefined, s.presence, now)) : null));
-  const drawn = drawnPrs(s.prViews, s.ledger, lastActions, {
+  const placing = {
     shownSince,
     timesAway,
     lastTypedMessageAt: s.presence.lastTypedMessageAt,
@@ -9565,7 +9589,8 @@ function prTabOf(s, lastActions, now, { shownSince, timesAway, listInput, undoSh
     undoShown,
     undoOut,
     pressOutSince
-  });
+  };
+  const drawn = drawnPrs(s.prViews, s.ledger, lastActions, placing, ownPrTest(s));
   const isSent = threadSentIn(lastActions);
   return {
     drawn,

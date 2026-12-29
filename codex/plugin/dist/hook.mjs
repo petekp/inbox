@@ -2,7 +2,7 @@
 
 // src/hook-main.ts
 import { dirname as dirname6, join as join15 } from "node:path";
-import { fileURLToPath as fileURLToPath2 } from "node:url";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // ../node-host/detached-update.ts
 import { spawn } from "node:child_process";
@@ -2077,6 +2077,7 @@ var GH_TIMEOUT_MS = 2e4;
 var UNSTARTABLE_CODE = -1;
 var TIMED_OUT_CODE = -2;
 var GIT_TIMEOUT_MS = 5e3;
+var PUSHED_REMOTES_TIMEOUT_MS = 1e3;
 var REMOTE_ORDER = ["upstream", "github", "origin"];
 async function gitPlaceIn(run2, folder) {
   const opts = { cwd: folder, timeoutMs: GIT_TIMEOUT_MS };
@@ -2111,6 +2112,12 @@ async function gitlabHostsFor(run2, folder, remotes) {
   );
   for (const { alias, host } of resolved2) if (host && known.hosts.has(host)) known.ssh.set(alias, host);
   return known;
+}
+async function remotePathsIn(run2, folder, through) {
+  const options = through.flatMap((next) => ["-C", next]);
+  const r = await run2(["git", ...options, "remote", "-v"], { cwd: folder, timeoutMs: PUSHED_REMOTES_TIMEOUT_MS });
+  const listed = r.code === 0 ? remotesIn(r.stdout) : [];
+  return [...new Set(listed.flatMap((remote) => remotePathOf(remote.url) ?? []))];
 }
 function remotesIn(listed) {
   return listed.split("\n").flatMap((line) => {
@@ -2399,7 +2406,7 @@ function rankOf(pr, ranked) {
   const at2 = ranked.indexOf(pr.ref);
   return at2 === -1 || pr.state !== "OPEN" ? null : at2;
 }
-function inPrOrder(prs, ranked = []) {
+function inPrOrder(prs, ranked = [], isOwn = () => true) {
   const place = (pr) => rankOf(pr, ranked) ?? Infinity;
   const status = new Map(prs.map((pr) => [pr, STATUS_ORDER[readiness(pr).status]]));
   const byPlace = (a, b) => {
@@ -2407,7 +2414,7 @@ function inPrOrder(prs, ranked = []) {
     return x === y ? 0 : x < y ? -1 : 1;
   };
   return [...prs].sort(
-    (a, b) => byPlace(a, b) || status.get(a) - status.get(b) || b.number - a.number || a.ref.localeCompare(b.ref)
+    (a, b) => byPlace(a, b) || Number(isOwn(b.ref)) - Number(isOwn(a.ref)) || status.get(a) - status.get(b) || b.number - a.number || a.ref.localeCompare(b.ref)
   );
 }
 var HTML_TAG = /<\/?(?:a|b|br|code|details|div|em|h[1-6]|hr|i|img|kbd|li|ol|p|pre|span|strong|sub|summary|sup|table|tbody|td|th|thead|tr|ul)\b[^>]*>/g;
@@ -2963,8 +2970,9 @@ function pathInside(path, folder) {
   if (!folder) return null;
   const top = `${wholePath(folder, folder)}/`;
   if (whole.startsWith(top)) return whole.slice(top.length);
-  const [, slug, inScratch] = SCRATCH.exec(path) ?? [];
-  return inScratch !== void 0 && slug === slugOf(folder) ? partsOf(inScratch).join("/") : null;
+  const [, group, inScratch] = SCRATCH.exec(path) ?? [];
+  const isSessionScratch = group === "s" || group === slugOf(folder);
+  return inScratch !== void 0 && isSessionScratch ? partsOf(inScratch).join("/") : null;
 }
 function shortened(path) {
   if (path.length <= PATH_CHARS) return path;
@@ -7503,14 +7511,14 @@ function settledPrState(mark, now, settleWindowMs, isUndoOut) {
   const state = closedRowState(prCloseOf(mark), mark.at, now, settleWindowMs, null);
   return { ...state, canUndo: isUndoOut || isUndoLeft(mark.at, now, settleWindowMs), offersUndo: true };
 }
-function drawnPrs(prState, links, lastActions, placing) {
+function drawnPrs(prState, links, lastActions, placing, isOwn) {
   const { now, settleWindowMs } = placing;
   const ranked = links.prOrder?.refs ?? [];
   const views = Object.values(prState.views);
   if (views.length === 0) return [];
   const tracked2 = trackedPrRefs(prState, links);
   const candidates = views.filter((pr) => tracked2.has(pr.ref) || dismissal(lastActions, pr.ref) !== null);
-  const drawn = inPrOrder(candidates, ranked).flatMap((pr) => {
+  const drawn = inPrOrder(candidates, ranked, isOwn).flatMap((pr) => {
     if (tracked2.has(pr.ref)) return [{ pr, state: { is: "open" } }];
     const mark = dismissal(lastActions, pr.ref);
     if (mark === null) return [];
@@ -7677,6 +7685,10 @@ function withWorkPaths(ledger, paths) {
   const fresh = [...new Set(paths)].filter((path) => !known.includes(path));
   return fresh.length === 0 ? ledger : { ...ledger, workPaths: [...known, ...fresh] };
 }
+function withWorkIn(s, paths) {
+  const ledger = withWorkPaths(s.ledger, paths);
+  return ledger === s.ledger ? s : { ...s, ledger };
+}
 var pathsOfPlace = (place) => [
   ...place?.repo ? [pathOfRepo(place.repo)] : [],
   ...place?.remotePaths ?? []
@@ -7698,6 +7710,17 @@ function workRepoTest({ ledger, prViews, place }) {
   const isPlaceUnread = place === null;
   return isPlaceUnread || paths.size === 0 ? null : (ref) => paths.has(pathOfRef(ref));
 }
+function ownPrTest(s) {
+  const isInWorkRepo = workRepoTest(s);
+  const byPerson = new Set((s.ledger.personPrs ?? []).map((ref) => ref.toLowerCase()));
+  return (ref) => isInWorkRepo === null || isInWorkRepo(ref) || byPerson.has(ref.toLowerCase());
+}
+function withOwnPrsNewest(s) {
+  const { ledger } = s;
+  const isOwn = ownPrTest(s);
+  const prs = [...ledger.prs.filter((ref) => !isOwn(ref)), ...ledger.prs.filter(isOwn)];
+  return prs.every((ref, n) => ref === ledger.prs[n]) ? ledger : { ...ledger, prs };
+}
 function prsPersonNamed(s, text3) {
   const { tracked: tracked2, repo } = sessionPrs(s);
   return qualifiedPrs(
@@ -7713,14 +7736,13 @@ function withPersonPrs(ledger, refs) {
 }
 function withReplyLinks(s, links) {
   const { ledger } = s;
-  const isInWorkRepo = workRepoTest(s);
+  const isOwn = ownPrTest(s);
   const linked = [...(ledger.otherPrs ?? []).filter((ref) => !links.includes(ref)), ...links];
   if (linked.length === 0) return ledger;
-  const byPerson = new Set((ledger.personPrs ?? []).map((ref) => ref.toLowerCase()));
-  const isOwn = (ref) => isInWorkRepo === null || ledger.prs.includes(ref) || isInWorkRepo(ref) || byPerson.has(ref.toLowerCase());
-  const others = linked.filter((ref) => !isOwn(ref)).slice(-MAX_REMEMBERED_PRS);
+  const isOnTab = (ref) => ledger.prs.includes(ref) || isOwn(ref);
+  const others = linked.filter((ref) => !isOnTab(ref)).slice(-MAX_REMEMBERED_PRS);
   const hasOthers = ledger.otherPrs !== void 0 || others.length > 0;
-  return { ...ledger, prs: linkedPrs(ledger.prs, linked.filter(isOwn)), ...hasOthers ? { otherPrs: others } : {} };
+  return { ...ledger, prs: linkedPrs(ledger.prs, linked.filter(isOnTab)), ...hasOthers ? { otherPrs: others } : {} };
 }
 
 // ../core/runtime/message-moves.ts
@@ -9706,7 +9728,7 @@ function prTabOf(s, lastActions, now, { shownSince, timesAway, listInput, undoSh
       ([id, last]) => isPrRowId(id) ? prTabHoldSince(feedbackOf(id, last, void 0, s.presence, now)) : null
     )
   );
-  const drawn = drawnPrs(s.prViews, s.ledger, lastActions, {
+  const placing = {
     shownSince,
     timesAway,
     lastTypedMessageAt: s.presence.lastTypedMessageAt,
@@ -9716,7 +9738,8 @@ function prTabOf(s, lastActions, now, { shownSince, timesAway, listInput, undoSh
     undoShown,
     undoOut,
     pressOutSince
-  });
+  };
+  const drawn = drawnPrs(s.prViews, s.ledger, lastActions, placing, ownPrTest(s));
   const isSent = threadSentIn(lastActions);
   return {
     drawn,
@@ -10042,7 +10065,10 @@ var withLeftPlanChecked = (s, reply, now) => reply.trim() === "" ? s : statusCha
 
 // ../core/runtime/command-findings.ts
 var LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[\w.-]+\.localhost)(?::\d+)?[^\s"'`)\]]*/g;
-var PR_CREATE = /\b(?:gh\s+pr|glab\s+mr)\s+create\b/;
+var REPO_OPTION = String.raw`(?:\s+(?:-R|--repo)(?:\s+|=)?\S+)?`;
+var PR_CREATE = new RegExp(
+  String.raw`\b(?:gh${REPO_OPTION}\s+pr|glab${REPO_OPTION}\s+mr)${REPO_OPTION}\s+(?:create|new)(?![\w-])`
+);
 function commandFindings(command, output) {
   const made = PR_CREATE.test(command) ? prRefs(output) : [];
   return {
@@ -10254,7 +10280,7 @@ function endTurn(host, ended, reply, isOpen2, now, { tab = null, queuesEmptyRepl
   const linked = withReplyLinks(kept2, named2.links.filter(isKept2));
   const base = {
     ...s,
-    ledger: withNewPrRefs(linked, named2.bare.filter(isKept2)),
+    ledger: withOwnPrsNewest({ ...s, ledger: withNewPrRefs(linked, named2.bare.filter(isKept2)) }),
     turn: NO_TURN
   };
   if (reply.trim() === "" && !queuesEmptyReply) return base;
@@ -11891,6 +11917,67 @@ async function withoutSharedTerminal(env, run2, pid, log) {
 import { existsSync as existsSync3 } from "node:fs";
 import { resolve as resolve4 } from "node:path";
 
+// ../core/domain/quiet-push.ts
+var HERE_TEXT = /(?<!<)<<-?[^\S\n]*(['"]?)(\w+)\1([^\n]*)\n(?:[^]*?\n)??[^\S\n]*\2(?=\n|$)/g;
+var PARTS = /\\\n|'[^']*'|"(?:[^"\\]|\\[^])*"|\\[^]|\d*[<>]+(?:&\d)?|&>+|&&|\|\||[;|&\n()]|[^\S\n]+|[^\s'"\\;|&()<>]+/g;
+var REDIRECT = /^(?:\d*[<>]|&>)/;
+var COMMAND_END = /^(?:&&|\|\||[;|&\n()])$/;
+var BEFORE_NAME = /^(?:\w+=.*|if|then|elif|else|while|until|do|time|command|env|sudo|[!{])$/s;
+var FAILED = /^(?:fatal|error):/m;
+function pushOptionFolders(args) {
+  const folders = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i] ?? "";
+    if (arg === "-C") folders.push(args[++i] ?? "");
+    else if (arg === "-c") i++;
+    else if (!arg.startsWith("-")) {
+      const isTrial = args.includes("--dry-run", i) || args.includes("-n", i);
+      return arg === "push" && !isTrial ? folders : null;
+    }
+  }
+  return null;
+}
+function pushFolders(command) {
+  const pushes = [];
+  const outer = [];
+  let folders = [];
+  let words3 = [];
+  let word = "";
+  let isInComment = false;
+  const endWord = () => {
+    if (word !== "") words3.push(word);
+    word = "";
+  };
+  const endCommand = () => {
+    endWord();
+    const [name, ...args] = words3.slice(words3.findIndex((w) => !BEFORE_NAME.test(w)));
+    const pushed = name === "git" ? pushOptionFolders(args) : null;
+    if (pushed) pushes.push([...folders, ...pushed]);
+    if (name === "cd") folders = [...folders, args.find((arg) => arg === "-" || !arg.startsWith("-")) ?? "~"];
+    words3 = [];
+  };
+  for (const [part] of command.replace(HERE_TEXT, "$3").matchAll(PARTS)) {
+    if (part === "\n") isInComment = false;
+    if (isInComment) continue;
+    const isComment = word === "" && part.startsWith("#");
+    if (isComment) isInComment = true;
+    else if (COMMAND_END.test(part)) {
+      endCommand();
+      if (part === "(") outer.push(folders);
+      if (part === ")") folders = outer.pop() ?? folders;
+    } else if (REDIRECT.test(part) || /^(?:\s|\\\n)/.test(part)) endWord();
+    else word += /^['"]/.test(part) ? part.slice(1, -1) : part.replace(/^\\/, "");
+  }
+  endCommand();
+  return pushes;
+}
+async function quietPushPaths(run2, command, output, folder) {
+  const pushes = new Map(pushFolders(command).map((through) => [through.join("\n"), through]));
+  if (pushes.size <= pushedPaths(command, output).length || FAILED.test(output)) return [];
+  const read = await Promise.all([...pushes.values()].map((through) => remotePathsIn(run2, folder, through)));
+  return read.flat();
+}
+
 // src/dialog-taken.ts
 function entriesOf(questions) {
   const read = dialogQuestions(questions);
@@ -12173,6 +12260,9 @@ var jsonRecord = (raw) => {
   }
 };
 
+// src/rollout-turns.ts
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+
 // src/rollout-commands.ts
 import { resolve as resolve3 } from "node:path";
 var SHELL_CALLS = /* @__PURE__ */ new Set(["shell", "shell_command", "exec_command", "container.exec"]);
@@ -12440,6 +12530,14 @@ function* linesOfTurn(lines, turnId) {
     }
   }
 }
+function folderOf(cwd) {
+  try {
+    const named2 = textOf3(cwd);
+    return (named2.startsWith("file:") ? fileURLToPath2(named2) : named2) || null;
+  } catch {
+    return null;
+  }
+}
 function turnOf(lines, turnId) {
   const none = {
     dialogs: [],
@@ -12474,7 +12572,12 @@ function turnOf(lines, turnId) {
       if (row.type === "event_msg" && p.type === "item_completed" && p.item?.type === "CommandExecution") {
         if (p.item.status === "declined") continue;
         const output = p.item.aggregated_output;
-        turn.executions.push({ command: commandText2(p.item.command), output: isText2(output) ? output : "" });
+        const folder = folderOf(p.item.cwd);
+        turn.executions.push({
+          command: commandText2(p.item.command),
+          output: isText2(output) ? output : "",
+          ...folder === null ? {} : { folder }
+        });
       } else if (row.type === "event_msg" && p.type === "item_completed" && p.item?.type === "AgentMessage") {
         turn.itemTexts.push(contentText(p.item.content));
       } else if (row.type === "response_item" && p.type === "message" && p.role === "assistant") {
@@ -13762,6 +13865,9 @@ async function handleHook(input, deps) {
         )
       ]);
       const { dialogs, commands: commands2, plan, texts, unran, unranDelegates } = turnOf(tail, input.turn_id);
+      const pushed = await Promise.all(
+        commands2.map((c) => quietPushPaths(deps.run, c.command, c.output, c.folder ?? folder ?? "/"))
+      );
       const reply = turnReply(texts, input.last_assistant_message ?? "");
       const withHistory = await readHistoryAhead(() => before, tail);
       const lines = dialogs.flatMap((d) => dialogLines(d));
@@ -13774,7 +13880,10 @@ async function handleHook(input, deps) {
           withoutActivity(noteTurnDialogs(withHost(await withHistory(s)), dialogs), unran)
         );
         const withRan2 = { ...unranDelegatesTakenBack(withLines, unranDelegates), delegateCalls: [], shellLines: {} };
-        const withOutput = commands2.reduce((x, c) => noteCommandOutput(x, c.command, c.output), withRan2);
+        const withOutput = commands2.reduce(
+          (x, c) => noteCommandOutput(x, c.command, c.output),
+          withWorkIn(withRan2, pushed.flat())
+        );
         const waited = statusChanged(
           withOutput,
           (o) => commands2.reduce((x, c) => delegateWaitsEnded(x, c.command, now()), o)
@@ -13896,7 +14005,7 @@ function questionHistoryPlace(env, dir, host, readState2) {
 async function main() {
   let raw = "";
   for await (const chunk of process.stdin) raw += chunk;
-  const dist = dirname6(fileURLToPath2(import.meta.url));
+  const dist = dirname6(fileURLToPath3(import.meta.url));
   const dir = dataDir(process.env, dirname6(dist));
   const isInSharedDaemon = await withoutSharedTerminal(process.env, run, process.ppid, herdrLog(dir));
   useQuestionHistory(questionHistoryPlace(process.env, dir, "codex", readState));
