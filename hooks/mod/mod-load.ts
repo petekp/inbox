@@ -1,6 +1,7 @@
 import type { Session, UiState } from '../../types'
 import { childrenCutOff } from '../../core/domain/children'
 import { withReplyWaitEnded } from './explanation-reply'
+import { ledgerRead } from '../../core/domain/closed-answers'
 import { isBlankLedger } from '../../core/domain/ledger'
 import { idsInSaved, savedReadAgain, withSeparateRowIds } from '../../core/domain/ledger-reading'
 import { placeChange, sessionFolder } from './mod-commands'
@@ -260,7 +261,7 @@ async function bringBack(
  * when the saved rows return under it.
  */
 async function restore(m: Mod, saved: SavedRecord) {
-  const loaded = upgradeSession(saved).ledger
+  const loaded = ledgerRead(upgradeSession(saved))
   const [{ lastActions }, now] = await Promise.all([m.atoms.session.read(), m.clock.now()])
   const pending = Object.keys(lastActions).filter(id => {
     const state = lastActions[id]?.delivery?.state

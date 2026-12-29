@@ -134,4 +134,6 @@ export type Closed = {
   isSentToAgent?: true
   doneNotification?: { id: string }
   commandId?: string
+  /** A reply the person sent on the row was still on its way when it closed, so that reply is newer than `outcome`. */
+  isBeforeReply?: true
 }

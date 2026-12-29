@@ -113,10 +113,16 @@ export function withDeliveryId(
 
 type SentAt = Pick<PointSend, 'at' | 'delivery'>
 
-/** `action` with what `change` makes of its delivery and of that of each earlier send it keeps, or `action` itself. */
+/**
+ * `action` with what `change` makes of its delivery, of that of each earlier send it keeps and of that of the press
+ * Cancel would put back, or `action` itself.
+ */
 export function withDeliveries(action: LastAction, change: (send: SentAt) => Delivery): LastAction {
   const { at, delivery, earlierSends } = action
-  const own = delivery && change({ at, delivery })
+  const changed = delivery && change({ at, delivery })
+  const previous = changed?.state === 'held' ? changed.previous : undefined
+  const putBack = previous && withDeliveries(previous, change)
+  const own = changed?.state === 'held' && putBack !== previous ? { ...changed, previous: putBack } : changed
   const earlier = earlierSends?.map(s => ({ ...s, delivery: change(s) }))
   const isSame = own === delivery && !earlier?.some((s, i) => s.delivery !== earlierSends?.[i]?.delivery)
   if (isSame) return action
@@ -124,10 +130,13 @@ export function withDeliveries(action: LastAction, change: (send: SentAt) => Del
   return { ...action, ...(own ? { delivery: own } : {}), ...(earlier ? { earlierSends: earlier } : {}) }
 }
 
+const putBackOf = ({ delivery }: LastAction): LastAction[] =>
+  delivery?.state === 'held' && delivery.previous ? [delivery.previous] : []
+
 /** Each message with delivery id `id` in `lastActions`, with its row and when it was pressed. */
 export const sendsWithId = (lastActions: Record<string, LastAction>, id: string): { row: string; at: number }[] =>
   Object.entries(lastActions).flatMap(([row, action]) =>
-    [action, ...(action.earlierSends ?? [])].flatMap(({ at, delivery }) =>
+    [action, ...putBackOf(action), ...(action.earlierSends ?? [])].flatMap(({ at, delivery }) =>
       delivery && 'id' in delivery && delivery.id === id ? [{ row, at }] : [],
     ),
   )

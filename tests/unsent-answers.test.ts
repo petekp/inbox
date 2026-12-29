@@ -5,6 +5,8 @@ import { CLAUDE_CODE } from '../core/domain/model-text'
 import { recorded } from '../core/runtime/session-presses'
 import { press, wakeAfterSettle } from '../core/runtime/host-press'
 import { notePrompt, startContext } from '../core/runtime/session-turns'
+import { ledgerBlocks } from '../core/domain/ledger-prompt'
+import { ledgerRead } from '../core/domain/closed-answers'
 import { forkedFrom } from '../core/runtime/session-status'
 import { emptySession } from '../core/view/session-files'
 import { historyStep } from '../core/runtime/history-store'
@@ -18,7 +20,7 @@ import type { Session } from '../types'
 const DEPLOY = { kind: 'question', ask: 'Deploy the billing service?', options: ['Yes', 'No'] }
 const CACHE = { kind: 'question', ask: 'Which cache should the API use?', options: ['Redis', 'In-memory'] }
 
-async function answeredDeploy(isDeliveryHeldUntilRun = true) {
+async function answeredDeploy(isDeliveryHeldUntilRun = true, option = 'Yes') {
   let clock = 1_000_000
   const sent: string[] = []
   const whileSending: Session[] = []
@@ -37,7 +39,7 @@ async function answeredDeploy(isDeliveryHeldUntilRun = true) {
     await host.update(s => recorded(CLAUDE_CODE, s, 'record', question, clock, TOOL_FIELDS, null).state)
   const id = (await host.read()).ledger.items[0]?.id
   if (!id) throw new Error('the deploy question was not recorded')
-  await press(host, { action: 'answer', id, option: 'Yes' }, false, NO_HOLDS)
+  await press(host, { action: 'answer', id, option }, false, NO_HOLDS)
   const call = async (tool: 'record' | 'close', input: Record<string, unknown>) => {
     const r = recorded(CLAUDE_CODE, await host.read(), tool, input, clock, TOOL_FIELDS, null)
     return r.result
@@ -46,13 +48,21 @@ async function answeredDeploy(isDeliveryHeldUntilRun = true) {
     clock += host.settleWindowMs
     await wakeAfterSettle(host)
   }
-  const arrive = async () => {
-    const [message] = sent
+  const reply = async (text: string) => {
+    clock += 1
+    await press(host, { action: 'type', id, text }, false, NO_HOLDS)
+  }
+  const cancel = async () => {
+    clock += 1
+    await press(host, { action: 'undo', id }, false, NO_HOLDS)
+  }
+  const arrive = async (nth = 0) => {
+    const message = sent[nth]
     if (!message) throw new Error('the answer was not sent')
     await host.update(s => notePrompt(CLAUDE_CODE, s, message, false, null).state)
   }
 
-  return { host, id, call, settle, arrive, whileSending }
+  return { host, id, call, settle, arrive, reply, cancel, whileSending }
 }
 
 describe('an answer the agent has not received yet', () => {
@@ -102,6 +112,112 @@ describe('an answer the agent has not received yet', () => {
     if (!sending) throw new Error('the answer was not sent')
 
     expect(forkedFrom(emptySession(), sending).ledger.items.map(i => i.ask)).toContain('Deploy the billing service?')
+  })
+})
+
+type Deploy = Awaited<ReturnType<typeof answeredDeploy>>
+
+async function namedAnswers({ host, call, id }: Deploy): Promise<string[]> {
+  const s = await host.read()
+  const place = { host: 'codex' as const, session: 's1', repo: null }
+  const texts = [
+    startContext(CLAUDE_CODE, s, 'compact') ?? '',
+    startContext(CLAUDE_CODE, forkedFrom(emptySession(), s), 'compact') ?? '',
+    notePrompt(CLAUDE_CODE, { ...s, told: { inbox: null, closed: [] } }, 'go on', false, null).notes.join('\n'),
+    await call('record', DEPLOY),
+    await call('record', { kind: 'question', id, context: 'Staging needs a build' }),
+    await call('close', { id, reason: 'no longer needed' }),
+    ...questionHistory(null, s, place, 2_000_000).questions.map(q => `answered it (${q.answer})`),
+  ]
+
+  return texts.flatMap(text => {
+    const named = /Deploy the billing service\?"? → (.+)|answered it \((.+?)\)/.exec(text)
+    return named ? [named[1] ?? named[2] ?? ''] : []
+  })
+}
+
+const everywhere = (answer: string) => Array.from({ length: 7 }, () => answer)
+
+const decided = async ({ host }: Deploy) => ledgerBlocks(ledgerRead(await host.read())).at(-1)
+
+describe('a reply that changes an answer', () => {
+  for (const [option, words] of [
+    ['Yes', 'No'],
+    ['No', 'Yes'],
+    ['Yes', 'Wait for the freeze to end'],
+  ] as const) {
+    test(`${option}, then "${words}": names no answer until the reply arrives, then names the reply`, async () => {
+      const deploy = await answeredDeploy(true, option)
+      await deploy.settle()
+      await deploy.arrive()
+      expect(await namedAnswers(deploy)).toEqual(everywhere(option))
+      await deploy.reply(words)
+      expect(await namedAnswers(deploy)).toEqual([])
+      expect(await decided(deploy)).not.toContain('Deploy the billing service?')
+      await deploy.settle()
+      expect(await namedAnswers(deploy)).toEqual([])
+      await deploy.arrive(1)
+      expect(await namedAnswers(deploy)).toEqual(everywhere(words))
+      expect(await decided(deploy)).toContain(`Deploy the billing service? → ${words}`)
+    })
+  }
+
+  test('a cancelled reply names the earlier answer again only once that answer has arrived', async () => {
+    const deploy = await answeredDeploy()
+    await deploy.settle()
+    await deploy.reply('No')
+    await deploy.cancel()
+    expect(await namedAnswers(deploy)).toEqual([])
+    await deploy.reply('No')
+    await deploy.arrive()
+    expect(await namedAnswers(deploy)).toEqual([])
+    await deploy.cancel()
+    expect(await namedAnswers(deploy)).toEqual(everywhere('Yes'))
+  })
+
+  test('cancelling a third reply keeps the second one in force', async () => {
+    const deploy = await answeredDeploy()
+    await deploy.settle()
+    await deploy.arrive()
+    await deploy.reply('No')
+    await deploy.settle()
+    await deploy.reply('Maybe later')
+    await deploy.cancel()
+    expect(await namedAnswers(deploy)).toEqual([])
+    await deploy.arrive(1)
+    expect(await namedAnswers(deploy)).toEqual(everywhere('No'))
+  })
+
+  test('a reply that failed or was not confirmed leaves the row with no named answer', async () => {
+    for (const state of ['failed', 'unconfirmed'] as const) {
+      const deploy = await answeredDeploy()
+      await deploy.settle()
+      await deploy.arrive()
+      await deploy.reply('No')
+      await deploy.host.update(s => {
+        const last = s.lastActions[deploy.id]
+        if (!last) throw new Error('the reply was not recorded')
+        const delivery = state === 'failed' ? { state, reason: 'gone' } : { state, message: 'No' }
+        return { ...s, lastActions: { ...s.lastActions, [deploy.id]: { ...last, delivery } } }
+      })
+      expect(await namedAnswers(deploy)).toEqual([])
+    }
+  })
+
+  test('a question closed with an earlier reply while a newer one was on its way names only the newer one', async () => {
+    const deploy = await answeredDeploy()
+    await deploy.cancel()
+    await deploy.reply('Yes')
+    await deploy.settle()
+    await deploy.arrive()
+    await deploy.reply('No')
+    await deploy.settle()
+    await deploy.host.update(
+      s => recorded(CLAUDE_CODE, s, 'close', { id: deploy.id, answer: 'Yes' }, 2_000_000, TOOL_FIELDS, null).state,
+    )
+    expect(await namedAnswers(deploy)).toEqual([])
+    await deploy.arrive(1)
+    expect(await namedAnswers(deploy)).toEqual(everywhere('No'))
   })
 })
 

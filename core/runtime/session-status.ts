@@ -1,7 +1,7 @@
 import { linkDialogs } from '../domain/dialogs'
 import { isBlankLedger } from '../domain/ledger'
 import { reopenItem } from '../domain/ledger-close'
-import { answersInFlight } from '../domain/last-actions'
+import { answersInFlight, withArrivedReplies, withRepliesOnTheirWay } from '../domain/closed-answers'
 import { applyCatchUp, withoutNewAsks } from '../domain/ledger-update'
 import { conversationRead } from '../domain/conversation'
 import { isAskingIn, withArrivedAnswers } from '../domain/point-sends'
@@ -223,7 +223,7 @@ export function hasLedger(s: Session): boolean {
 export function forkedFrom<S extends Session>(child: S, parent: Session): S {
   if (!isBlankLedger(child.ledger)) return child
   const inFlight = answersInFlight(parent.ledger.closed, parent)
-  const reopened = [...inFlight].reduce(reopenItem, parent.ledger)
+  const reopened = [...inFlight].reduce(reopenItem, withArrivedReplies(parent.ledger, parent.lastActions))
   const items = reopened.items.map(i => withArrivedAnswers(i, parent.lastActions[i.id]))
   const ledger = { ...reopened, items }
 
@@ -278,7 +278,10 @@ export function appliedCatchUp<S extends Session>(
   return linkDialogs({
     ...s,
     ledger: answer
-      ? applyCatchUp(s.ledger, update(answer), read(answer), now, answer.askedAt, below, isAskingIn(s))
+      ? withRepliesOnTheirWay(
+          s,
+          applyCatchUp(s.ledger, update(answer), read(answer), now, answer.askedAt, below, isAskingIn(s)),
+        )
       : s.ledger,
     pending: s.pending.filter(p => !covered.has(pendingKey(p))),
     turn: cutOff && isCutOffTurnRead ? { ...s.turn, cutOff: { ...cutOff, isRead: true } } : s.turn,
