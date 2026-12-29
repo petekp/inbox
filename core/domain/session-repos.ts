@@ -84,6 +84,26 @@ export function workRepoTest({ ledger, prViews, place }: RepoSession): ((ref: st
 }
 
 /**
+ * Whether a PR is the session's own work: in a repository `workRepoTest` names, or named by the person. Every PR is
+ * when no repository is known.
+ */
+export function ownPrTest(s: RepoSession): (ref: string) => boolean {
+  const isInWorkRepo = workRepoTest(s)
+  const byPerson = new Set((s.ledger.personPrs ?? []).map(ref => ref.toLowerCase()))
+
+  return ref => isInWorkRepo === null || isInWorkRepo(ref) || byPerson.has(ref.toLowerCase())
+}
+
+/** The ledger with the session's own PRs as the newest linked, so the tab's limit leaves out the others first. */
+export function withOwnPrsNewest(s: RepoSession): Ledger {
+  const { ledger } = s
+  const isOwn = ownPrTest(s)
+  const prs = [...ledger.prs.filter(ref => !isOwn(ref)), ...ledger.prs.filter(isOwn)]
+
+  return prs.every((ref, n) => ref === ledger.prs[n]) ? ledger : { ...ledger, prs }
+}
+
+/**
  * The PRs a person's message `text` names, leaving out what another agent wrote in it. A bare "#12" names none, since
  * the session's own repository can have that number too.
  */
@@ -106,20 +126,18 @@ export function withPersonPrs(ledger: Ledger, refs: string[]): Ledger {
 }
 
 /**
- * The ledger once a reply linked `links`. A PR the session works on goes on the PRs tab: one already on it, one in a
- * repository `workRepoTest` names, or one the person named. The rest go in `otherPrs`, and one there moves to the tab
- * at the end of the first turn that finds it is the session's work.
+ * The ledger once a reply linked `links`. A PR the session works on goes on the PRs tab: one already on it, or one
+ * `ownPrTest` names. The rest go in `otherPrs`, and one there moves to the tab at the end of the first turn that finds
+ * it is the session's work.
  */
 export function withReplyLinks(s: RepoSession, links: string[]): Ledger {
   const { ledger } = s
-  const isInWorkRepo = workRepoTest(s)
+  const isOwn = ownPrTest(s)
   const linked = [...(ledger.otherPrs ?? []).filter(ref => !links.includes(ref)), ...links]
   if (linked.length === 0) return ledger
-  const byPerson = new Set((ledger.personPrs ?? []).map(ref => ref.toLowerCase()))
-  const isOwn = (ref: string) =>
-    isInWorkRepo === null || ledger.prs.includes(ref) || isInWorkRepo(ref) || byPerson.has(ref.toLowerCase())
-  const others = linked.filter(ref => !isOwn(ref)).slice(-MAX_REMEMBERED_PRS)
+  const isOnTab = (ref: string) => ledger.prs.includes(ref) || isOwn(ref)
+  const others = linked.filter(ref => !isOnTab(ref)).slice(-MAX_REMEMBERED_PRS)
   const hasOthers = ledger.otherPrs !== undefined || others.length > 0
 
-  return { ...ledger, prs: linkedPrs(ledger.prs, linked.filter(isOwn)), ...(hasOthers ? { otherPrs: others } : {}) }
+  return { ...ledger, prs: linkedPrs(ledger.prs, linked.filter(isOnTab)), ...(hasOthers ? { otherPrs: others } : {}) }
 }

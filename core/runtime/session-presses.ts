@@ -18,7 +18,7 @@ import { applyPrPress, withFinishedPrsSettled } from '../view/pr-tab'
 import { isPrPress, lastPressOf, pressRowId } from '../view/pr-press'
 import { keptPrViews } from '../view/pr-views'
 import { sessionPrs } from '../domain/pr-fetch'
-import { withBranchPrRepo } from '../domain/session-repos'
+import { withBranchPrRepo, withOwnPrsNewest } from '../domain/session-repos'
 import { withOrderStatuses } from '../view/pr-order'
 import type { Applied, PrPress } from '../view/pr-press'
 import { isMessageOnItsWay } from '../domain/last-actions'
@@ -103,7 +103,10 @@ export function pressOn(
   }
   if (isRepeatWhileOut(s, p, at, drawn)) return { ledger: s.ledger, lasts: {}, drop: [], effects: [] }
   const ctx = { now: at, turnsStarted: s.presence.turnsStarted, localPressId }
-  if (isPrPress(p)) return applyPrPress(s.ledger, s.prViews, s.lastActions, p, ctx)
+  if (isPrPress(p)) {
+    const pressed = applyPrPress(s.ledger, s.prViews, s.lastActions, p, ctx)
+    return 'stale' in pressed ? pressed : { ...pressed, ledger: withOwnPrsNewest({ ...s, ledger: pressed.ledger }) }
+  }
   const r = applyPress(s.ledger, s.lastActions[p.id], p, {
     ...ctx,
     holdMs: drawn.settleWindowMs,

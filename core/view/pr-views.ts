@@ -96,14 +96,15 @@ function settledPrState(mark: LastAction, now: number, settleWindowMs: number, i
 }
 
 /**
- * The PR blocks a look draws, in order. A PR dismissed while the look shows the PRs tab stays as a settled block as
- * long as a settled row would, by `isSettledInPlace`, and offers Undo for `settleWindowMs`.
+ * The PR blocks a look draws, ordered by `inPrOrder`. A PR dismissed while the look shows the PRs tab stays as a
+ * settled block as long as a settled row would, by `isSettledInPlace`, and offers Undo for `settleWindowMs`.
  */
 export function drawnPrs(
   prState: PrViews,
   links: PrLinks,
   lastActions: Record<string, LastAction>,
   placing: Placing,
+  isOwn: (ref: string) => boolean,
 ): DrawnPr[] {
   const { now, settleWindowMs } = placing
   const ranked = links.prOrder?.refs ?? []
@@ -111,7 +112,7 @@ export function drawnPrs(
   if (views.length === 0) return []
   const tracked = trackedPrRefs(prState, links)
   const candidates = views.filter(pr => tracked.has(pr.ref) || dismissal(lastActions, pr.ref) !== null)
-  const drawn = inPrOrder(candidates, ranked).flatMap((pr): Omit<DrawnPr, 'isRanked'>[] => {
+  const drawn = inPrOrder(candidates, ranked, isOwn).flatMap((pr): Omit<DrawnPr, 'isRanked'>[] => {
     if (tracked.has(pr.ref)) return [{ pr, state: { is: 'open' } }]
     const mark = dismissal(lastActions, pr.ref)
     if (mark === null) return []

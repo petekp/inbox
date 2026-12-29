@@ -1,8 +1,11 @@
 // What an update takes from the sessions under this one.
 
-import { pathOfRepo } from '../domain/gh'
-import { type RepoSession, withReplyLinks, withWorkIn, workRepoTest } from '../domain/session-repos'
+import type { Session } from '../../types'
 import { NO_SESSIONS_BELOW, type SessionsBelow } from '../domain/ask-match'
+import { pathOfRepo } from '../domain/gh'
+import { linkedPrs } from '../domain/pr-fetch'
+import { prRefs } from '../domain/pr-refs'
+import { pathOfRef, type RepoSession, withOwnPrsNewest } from '../domain/session-repos'
 
 /**
  * The sessions under this one for an update, none when the read fails. A delegate session gets no asks, since its
@@ -18,13 +21,20 @@ export async function belowForUpdate(
 }
 
 /**
- * The session, whose own PRs now include those of the repositories the sessions under it work in. A linked PR that was
- * left off the PRs tab for its repository goes on it. A session that knows none of its own repositories stays as it is,
- * since it already lists every PR.
+ * The session with the PRs that the replies of `exchanges` linked in a repository a running session under it works in
+ * moved from `otherPrs` to the PRs tab. A PR only an earlier reply linked stays off the tab.
  */
-export function withReposBelow<S extends RepoSession>(s: S, { repos }: SessionsBelow): S {
-  if (workRepoTest(s) === null) return s
-  const known = withWorkIn(s, repos.map(pathOfRepo))
+export function withPrsBelow<S extends RepoSession>(s: S, exchanges: Session['pending'], { repos }: SessionsBelow): S {
+  const paths = new Set(repos.map(pathOfRepo))
+  const linked = new Set(exchanges.flatMap(({ ex }) => prRefs(ex.reply)))
+  const others = s.ledger.otherPrs ?? []
+  const joining = others.filter(ref => linked.has(ref) && paths.has(pathOfRef(ref)))
+  if (joining.length === 0) return s
+  const ledger = {
+    ...s.ledger,
+    prs: linkedPrs(s.ledger.prs, joining),
+    otherPrs: others.filter(ref => !joining.includes(ref)),
+  }
 
-  return known === s ? s : { ...known, ledger: withReplyLinks(known, []) }
+  return { ...s, ledger: withOwnPrsNewest({ ...s, ledger }) }
 }

@@ -11,7 +11,10 @@ import { endTurn, noteCommandOutput, notePrompt, placed, withoutPlace } from '..
 import { withFetchedPrs } from '../core/runtime/session-presses'
 import { prMarkId } from '../core/view/pr-rows'
 import { emptySession } from '../core/view/session-files'
+import { sessionView } from '../core/view/session-view'
+import { NO_HOLDS } from '../core/view/timing'
 import type { LastAction, Session } from '../types'
+import { BLOCKED_PR } from './session-helpers'
 import { fakeHost } from './session-fake-host'
 
 const OWN = 'acme/app#1'
@@ -25,13 +28,17 @@ const replied = (s: Session, ...refs: string[]) =>
   endTurn(CLAUDE_CODE, s, `See ${refs.map(link).join(' and ')}.`, false, 1)
 const onTab = (s: Session) => tabPrs(s.ledger)
 
-async function updatedAbove(s: Session, delegate: { parent: string } | null = null): Promise<Session> {
+async function updatedAbove(
+  s: Session,
+  delegate: { parent: string } | null = null,
+  repos: string[] = ['Globex/Site'],
+): Promise<Session> {
   const { host } = fakeHost(async () => 'NONE')
   await host.update(() => s)
   await runUpdates({
     ...host,
     delegate: async () => delegate,
-    sessionsBelow: async () => ({ asks: [], repos: ['Globex/Site'] }),
+    sessionsBelow: async () => ({ asks: [], repos }),
   })
   return host.read()
 }
@@ -128,7 +135,43 @@ describe('a PR a reply links', () => {
 
   test('goes on the tab when a session under this one works in its repository, a delegate’s own too', async () => {
     for (const delegate of [null, { parent: 't1' }]) {
-      expect(onTab(await updatedAbove(replied(inRepo('acme/app'), OWN, OTHER), delegate))).toEqual([OWN, OTHER])
+      expect(onTab(await updatedAbove(replied(inRepo('acme/app'), OWN, OTHER), delegate))).toEqual([OTHER, OWN])
+    }
+  })
+
+  test('of a repository a session under this one works in stays off when only an earlier reply linked it', async () => {
+    const mentions = Array.from({ length: 15 }, (_, n) => `globex/site#${n + 1}`)
+    const own = [OWN, 'acme/app#2', 'acme/app#3']
+    const mentioned = await updatedAbove(replied(inRepo('acme/app'), ...own, ...mentions), null, [])
+    const updated = await updatedAbove(replied(mentioned, OWN))
+    expect([...onTab(updated)].sort()).toEqual(own)
+  })
+
+  test('goes on the tab no more once the session under this one that works in its repository ends', async () => {
+    const running = await updatedAbove(replied(inRepo('acme/app'), OTHER))
+    const ended = await updatedAbove(replied(running, 'globex/site#46'), null, [])
+    expect(onTab(ended)).toEqual([OTHER])
+  })
+
+  test('of a session under this one never takes the place of the session’s own', async () => {
+    const own = [OWN, 'acme/app#2', 'acme/app#3']
+    const below = Array.from({ length: 15 }, (_, n) => `globex/site#${n + 41}`)
+    const refs = [...own, ...below]
+    const views = refs.map(ref => [
+      ref,
+      { ...BLOCKED_PR, ref, number: Number(ref.split('#')[1]), isDraft: own.includes(ref) },
+    ])
+    const linked = await updatedAbove(replied(inRepo('acme/app'), ...refs))
+    const again = await updatedAbove(replied(linked, ...below))
+    for (const s of [linked, again]) {
+      const { drawn, olderText } = sessionView(
+        withFetchedPrs(s, Object.fromEntries(views), null, false, 1),
+        1,
+        1000,
+        NO_HOLDS,
+      ).prs
+      expect(drawn.slice(0, 4).map(d => d.pr.ref)).toEqual(['acme/app#3', 'acme/app#2', OWN, 'globex/site#55'])
+      expect(olderText).toBe('6 older PRs not shown: #46, #45, #44, #43, #42, #41')
     }
   })
 
