@@ -69,6 +69,7 @@ export function waitingMessages(s: SessionState, now: number): QueuedSend[] {
 /** The first of `messages`, up to one whose row has a later reply that is not among them, sent or still held for Cancel. */
 function withLaterReplies(s: SessionState, messages: QueuedSend[]): QueuedSend[] {
   const lacksLaterReply = ({ row, deliveryId }: QueuedSend) => {
+    if (s.takenBack?.some(r => r.sent.deliveryId === deliveryId)) return true
     if (row === null) return false
     const later = s.sent.slice(s.sent.findIndex(x => x.deliveryId === deliveryId) + 1).filter(x => x.row === row)
 
@@ -226,7 +227,7 @@ function turnState(h: Handover, lines: readonly string[], now: number, currentTu
 }
 
 /** The text of each message the log saved as the person's own since the handover. */
-function promptsSince(h: Handover, lines: readonly string[]): string[] {
+export function promptsSince(h: Pick<Handover, 'at'>, lines: readonly string[]): string[] {
   return lines.flatMap(line => {
     if (!line.includes('"user"')) return []
     const row = jsonRecord(line)

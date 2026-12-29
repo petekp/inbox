@@ -185,6 +185,11 @@ threads a root thread and its forks belong to. They differ after a fork.
   - An answer goes only together with every later reply on its row. A later
     reply that can still be cancelled, is still being sent, or stands behind a
     typed message keeps the answer in the queue too.
+  - A reply that changes one still in the queue takes it out at the press
+    (`codex/src/taken-back.ts`). Without that, a turn that ended within the
+    time to cancel started a turn on the first reply, and the agent read the
+    second only 9 seconds later. With it, one message carried both, and Cancel
+    queued the first again [live 2026-12-28, 0.180.0, stand-in model].
   - A turn can end right after the delete and lose the message, so the inbox
     reads the chat's log for the message's id. When the turn completed without
     it, nothing reached the agent since and the queue is empty, the message is

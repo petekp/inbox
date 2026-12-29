@@ -20,6 +20,7 @@ Part of [the look map](../looks.md#files). The tab page's files are in [Files: t
 | `codex/src/message-queue.ts` | Codex host. Codex's queue of messages for a chat: adds one with `codex queue`, takes some out and lists the rest through the app-server. |
 | `codex/src/app-server.ts` | Codex host. Runs a short-lived `codex app-server` over stdio for a few calls. |
 | `codex/src/handover.ts` | Codex host. Gives a running turn the messages that wait in Codex's queue, and settles each by the chat's log: arrived, queued again, or not confirmed. |
+| `codex/src/taken-back.ts` | Codex host. Takes an earlier reply out of Codex's queue when the person presses one that changes it, queues it again after Cancel, and sends both in one message when the new one leaves. |
 | `codex/src/hook-handover.ts` | Codex host. Binds `codex/src/handover.ts` to the hooks. |
 | `codex/src/waiting-mark.ts` | Codex host. Keeps the folder that tells the PostToolUse command whether to start Node. |
 | `codex/src/server-trust.ts` | Codex host. Whether Codex runs the inbox's hooks in a chat's folder. The server asks Codex in the background and caches the answer. |

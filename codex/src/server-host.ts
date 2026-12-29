@@ -45,7 +45,8 @@ import type { SessionState } from './state'
 import { withLostQueue, withRolloutArrivals } from './rollout-arrivals'
 import { newestTurnEvent, rolloutTail, turnIn, withCurrentRollout } from './transcript'
 import { settleHandovers } from './handover'
-import { queuedIds, queueMessage } from './message-queue'
+import { queuedIds, queueMessage, removeFromQueue } from './message-queue'
+import { settleTakenBack, withEarlierReplies, withEarlierText } from './taken-back'
 import { reconcileUpdateStatus } from './update'
 import { rememberRecent } from '../../core/runtime/recent'
 import { delegatesSettled, onceEvery } from '../../core/domain/children'
@@ -72,6 +73,7 @@ export function makeSessionHost(
       }),
     )
   })
+  const owner = randomUUID()
   let isGhMissing = false
   let prShared: PrShared = NO_PR_SHARED
 
@@ -88,14 +90,20 @@ export function makeSessionHost(
 
   const hostFor = (id: string): Omit<SessionHost<SessionState>, 'ask'> & { viewers: ViewerStore } => {
     let preparedCli: string | undefined
+    const store = sessionStore(dir, id, now, deps.onWrite)
     return {
-      ...sessionStore(dir, id, now, deps.onWrite),
+      ...store,
+      update: change => store.update(async s => withEarlierReplies(s, await change(s), now(), owner)),
       viewers: fileViewerStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
       commands: lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
       prepare: async s => {
         preparedCli = s.cliPath ?? (await deps.fallbackCli())
       },
-      deliver: (s, message) => sendMessage(s, message, preparedCli),
+      deliver: async (s, message, deliveryId) => {
+        await takingBack.get(id)
+
+        return sendMessage(s, await withEarlierText({ ...store, now }, message, deliveryId), preparedCli)
+      },
       perform: async (s, e) =>
         e.kind === 'scroll'
           ? NO_CONVERSATION_SCROLL
@@ -164,6 +172,7 @@ export function makeSessionHost(
     )
     if (isFailureChanged) await deps.onWrite?.(synced)
     if (synced.handovers?.length) settleInBackground(id)
+    if (synced.takenBack?.length) takeBackInBackground(id)
 
     return synced
   }
@@ -186,6 +195,32 @@ export function makeSessionHost(
         queue: sendMessage,
       }).finally(() => settling.delete(id)),
     )
+  }
+
+  /** The end of each chat's last `settleTakenBack`, which the next one and a reply that carries its messages wait for. */
+  const takingBack = new Map<string, Promise<void>>()
+
+  /** Takes the earlier replies of a press out of Codex's queue, or queues them again after Cancel, outside the press. */
+  function takeBackInBackground(id: string) {
+    const { read, update, commands } = hostFor(id)
+    const cliOf = async (s: SessionState) => s.cliPath ?? (await deps.fallbackCli())
+    const settled = (takingBack.get(id) ?? Promise.resolve())
+      .then(() =>
+        settleTakenBack({
+          now,
+          read,
+          update,
+          commands,
+          owner,
+          take: async (s, messages) => removeFromQueue(await cliOf(s), id, messages),
+          lines: s => rolloutTail(s.transcriptPath),
+          queued: async s => queuedIds(await cliOf(s), id),
+          queue: sendMessage,
+        }),
+      )
+      .catch(() => undefined)
+    takingBack.set(id, settled)
+    background.track(settled)
   }
 
   const wakeAfterSettle = async (id: string) => {
@@ -270,6 +305,7 @@ export function makeSessionHost(
   }
 
   const wakeAfterPress = (id: string, outcome: PressOutcome) => {
+    takeBackInBackground(id)
     if (outcome.wakesAfterSettle)
       setTimeout(() => void wakeAfterSettle(id).catch(() => undefined), SETTLE_WINDOW_MS).unref()
   }

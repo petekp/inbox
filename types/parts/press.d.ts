@@ -23,6 +23,8 @@ export type LastAction = {
   earlierSends?: PointSend[]
   /** A reply typed once the question had no points, so it takes the place of `earlierSends` unless it did not go through. */
   replacesSends?: true
+  /** The reply changes an earlier one whose message its host could not take back, so the agent may have read that one. */
+  mayFollowEarlier?: true
   at: number
   /**
    * When the age its row showed before this press counted from, when an earlier press set that age. A row this press

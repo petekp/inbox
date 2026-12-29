@@ -104,7 +104,7 @@ function SettledResult({ state, button }: { state: SettledState; button: Button 
   )
 }
 
-/** A settled row's or PR's line: `title`, a `.parted` part, then its result with the button, then why a press failed. */
+/** A settled row's or PR's line: `title`, a `.parted` part, then its result with the button, its note and why a press failed. */
 export function SettledLine({
   title,
   state,
@@ -120,6 +120,12 @@ export function SettledLine({
     <div class="settled-line parted">
       {title}
       <SettledResult state={state} button={button} />
+      {state.note === undefined ? null : (
+        <span class="part">
+          <Sep />
+          {state.note}
+        </span>
+      )}
       {error ? (
         <span class="part tone-error">
           <Sep />

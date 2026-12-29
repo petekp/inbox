@@ -21,6 +21,7 @@ import {
   feedbackOf,
   fixLabel,
   feedbackIn,
+  earlierReplyNote,
   pressLabel,
   pressUnderWaySince,
   pressFeedbackIn,
@@ -329,7 +330,9 @@ export function inboxView({
       | 'contextLine'
     >,
   ): RowView => {
-    const state = stateOf(row.id)
+    const settledNote = earlierReplyNote(lastActions[row.id])
+    const shown = stateOf(row.id)
+    const state = shown.is === 'settled' && settledNote !== null ? { ...shown, note: settledNote } : shown
     const last = lastThere(lastActions[row.id], row)
     const feedback = feedbackIn(row.id, state, last, notes[row.id], turns, now, row.item?.reportedAt)
     // A button must keep its width while its press is out, or the buttons after it can move to another line.

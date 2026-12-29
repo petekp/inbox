@@ -60,6 +60,8 @@ export type RowState =
       reply?: string
       /** The label is what the person sent: an answer they picked or gave in words. */
       isResponse?: true
+      /** What the row adds under its label, as `feedback.ts:earlierReplyNote` gives it. */
+      note?: string
     }
 
 export type SettledState = Extract<RowState, { is: 'settled' }>

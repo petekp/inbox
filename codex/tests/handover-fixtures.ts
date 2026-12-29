@@ -122,11 +122,13 @@ export async function runningTurn(answers = ANSWERS, codex = codexWithQueue(queu
     tabHtml: '<html></html>',
     fallbackCli: async () => codex.cli,
   })
-  const look = async () => {
-    const params = { name: 'inbox_view', arguments: {}, _meta: { thread_id: 's1' } }
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const params = { name, arguments: args, _meta: { thread_id: 's1' } }
     await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params })
     await handle.settled()
   }
+  const look = () => call('inbox_view', {})
+  const press = (row: Record<string, unknown>) => call('inbox_press', { press: row, thread: 's1' })
   const deliveries = async () => {
     const { lastActions } = await state()
 
@@ -140,6 +142,7 @@ export async function runningTurn(answers = ANSWERS, codex = codexWithQueue(queu
     codex,
     hook,
     look,
+    press,
     resent,
     state,
     deliveries,

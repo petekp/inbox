@@ -71,17 +71,52 @@ export async function takeFromQueue(
         }
         if (![m, ...laterOnRow(messages, m)].every(x => inFront.includes(x))) return
         found.delete(queuedId)
-        const params = { threadId, queuedSubmissionId: queuedId }
-        const answer = (await call('thread/queue/delete', params)) as { deleted?: unknown }
-        if (typeof answer?.deleted !== 'boolean') return
-        found.set(queuedId, answer.deleted ? 'taken' : 'gone')
-        if (!answer.deleted) return
+        const outcome = await deleted(call, threadId, queuedId)
+        if (!outcome) return
+        found.set(queuedId, outcome)
+        if (outcome === 'gone') return
       }
     },
     { timeoutMs: QUEUE_CALL_MS, isExperimental: true },
   )
 
   return outcomes
+}
+
+/**
+ * Takes each of `messages` out of the chat's queue wherever it stands, unless its text changed there. One missing from the
+ * answer may be in either place. Null when Codex did not say what its queue holds, so nothing left it.
+ */
+export async function removeFromQueue(
+  cli: string,
+  threadId: string,
+  messages: readonly Pick<Queued, 'queuedId' | 'text'>[],
+): Promise<Map<string, TakeOutcome> | null> {
+  let outcomes: Map<string, TakeOutcome> | null = null
+  await withAppServer(
+    cli,
+    async call => {
+      const queue = await listed(call, threadId)
+      const found = new Map<string, TakeOutcome>()
+      outcomes = found
+      for (const { queuedId, text } of messages) {
+        const isUnchanged = queue.get(queuedId)?.trim() === text.trim()
+        const outcome = !queue.has(queuedId) ? 'gone' : isUnchanged ? await deleted(call, threadId, queuedId) : 'left'
+        if (outcome) found.set(queuedId, outcome)
+      }
+    },
+    { timeoutMs: QUEUE_CALL_MS, isExperimental: true },
+  )
+
+  return outcomes
+}
+
+/** Deletes a queued message. Null when Codex's answer does not say whether it did. */
+async function deleted(call: AppServerCall, threadId: string, queuedId: string): Promise<'taken' | 'gone' | null> {
+  const params = { threadId, queuedSubmissionId: queuedId }
+  const answer = (await call('thread/queue/delete', params)) as { deleted?: unknown }
+
+  return typeof answer?.deleted === 'boolean' ? (answer.deleted ? 'taken' : 'gone') : null
 }
 
 /** The ids of the messages in the chat's queue. Null when Codex cannot say. */

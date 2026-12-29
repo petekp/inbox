@@ -87,7 +87,7 @@ export function feedbackOf(
   const delivery = last.delivery
   const pending = pendingDeliveryAt(last, now)
   if (pending === 'queued' || pending === 'unconfirmed')
-    return { is: pending, label: pressLabel(pending, last), at: last.at }
+    return { is: pending, label: labelWithNote(pending, last), at: last.at }
   if (delivery?.state === 'failed') return { is: 'notSent', reason: delivery.reason, retry: retryOf(id, last) }
   const isAwaiting = isAwaitingReply(last, turns)
   const isUnreported = last.action === 'compare' && !(reportedAt !== undefined && reportedAt >= last.at)
@@ -105,7 +105,7 @@ export function feedbackOf(
   if (pending === 'sending')
     return {
       is: 'sending',
-      label: pressLabel('sending', last),
+      label: labelWithNote('sending', last),
       at: last.at,
       sentAt: queuedSentAt(last),
     }
@@ -116,7 +116,7 @@ export function feedbackOf(
 
   return {
     is: 'done',
-    label: pressLabel('arrived', last),
+    label: labelWithNote('arrived', last),
     at: last.at,
     ...(isHandedStep ? { isHandedStep: true as const } : {}),
     ...(STILL_WAITING_AFTER.has(last.action) ? { isStillWaiting: true as const } : {}),
@@ -198,6 +198,19 @@ const DONE_LABELS: Record<string, (text: string) => string> = {
 /** What a press reads once its message arrived, before a reply's words: "Replied", "Explained", or the label pressed. */
 export function doneLabel(last: Pick<LastAction, 'action' | 'text'>): string {
   return DONE_LABELS[last.action]?.(last.text) ?? last.text
+}
+
+const EARLIER_REPLY_NOTE = 'Your earlier reply may already have reached the agent.'
+
+/** What a row says beside a reply that changes one its host could not take back, or null for any other press. */
+export const earlierReplyNote = (last: LastAction | undefined): string | null =>
+  last?.mayFollowEarlier ? EARLIER_REPLY_NOTE : null
+
+/** A pressed row's label at `step`, with `earlierReplyNote` after it. */
+function labelWithNote(step: SendStep, last: LastAction): string {
+  const note = earlierReplyNote(last)
+
+  return note === null ? pressLabel(step, last) : `${pressLabel(step, last)}. ${note}`
 }
 
 /** What a press reads at each step of its message's way: what the person sent, after the arrow, or the press's own label. */

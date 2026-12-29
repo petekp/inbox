@@ -35,6 +35,7 @@ function undoButtons(row: RowView, state: SettledState, undoId: string): Button[
 export function settledRowBlock(row: RowView, state: SettledState, place: SettledPlace): RowBlock {
   const { feedback } = row
   const text = rowFeedbackText(row, 'herdr')
+  const note = state.note === undefined ? null : { text: state.note, tone: 'muted' as const, source: null }
   const markTone = closedMarkTone(state)
 
   return {
@@ -45,7 +46,7 @@ export function settledRowBlock(row: RowView, state: SettledState, place: Settle
     title: rowTitle(row, 'herdr'),
     age: place.age,
     isAgeHidden: true,
-    feedback: text && feedback ? { text, tone: feedbackTone(feedback), source: feedback } : null,
+    feedback: text && feedback ? { text, tone: feedbackTone(feedback), source: feedback } : note,
     settled: {
       label: settledLabel(state),
       markTint: markTone === 'muted' ? null : markTone,

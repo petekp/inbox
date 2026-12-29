@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 
-import type { CallFailure, CallKind, Child, Exchange, Session } from '../../types'
+import type { CallFailure, CallKind, Child, Exchange, LastAction, Session } from '../../types'
 import { checkVersion, SESSION_VERSION } from '../../core/domain/session-version'
 import { emptySession, upgradeSession, NO_CALL_FAILURES } from '../../core/view/session-files'
 import { diagnosticLines } from './diagnostics'
@@ -106,6 +106,8 @@ export type SessionState = Session & {
   shellLines: Record<string, string>
   /** The queued messages a hook took to hand to the running turn, until the chat's log settles each. */
   handovers?: Handover[]
+  /** The earlier replies that a reply still held for Cancel changes, until that reply leaves or is cancelled. */
+  takenBack?: TakenBack[]
   /** When a hook last asked Codex's queue for messages and could take none. */
   queueLeftAt?: number
   /**
@@ -158,6 +160,22 @@ export type Handover = {
   row: string | null
   turnId: string
   at: number
+}
+
+/**
+ * An earlier message that the reply pressed on `row` at `replyAt` changes: its entry in `sent`, and the row's last action
+ * before that press. It is `taking` until Codex says whether it left the queue, `taken` once it did, and `missed` when
+ * the agent may have it. `owner` is the server that took the press.
+ */
+export type TakenBack = {
+  row: string
+  replyAt: number
+  sent: SessionState['sent'][number]
+  last: LastAction | null
+  at: number
+  state: 'taking' | 'taken' | 'missed'
+  owner: string
+  isCancelled?: boolean
 }
 
 /** A prompt whose sender its hook does not name: the id of its Codex turn, and the ledger turn it started. */
