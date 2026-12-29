@@ -15,7 +15,8 @@ import { allRows } from './rows'
 import type { SessionView } from './session-view'
 import { lastActionKey, PRESS_TIMEOUT_MS } from './session-view'
 import { isRowTab } from './tabs'
-import { draftedRows, hasTypedWords, heldReplies, keptDiscards, SETTLED_MS, writingOn, type Holds } from './timing'
+import { draftedRows, hasTypedWords, hasWords, heldReplies, keptDiscards, SETTLED_MS, writingOn } from './timing'
+import type { Holds } from './timing'
 import { selectRestored } from './ui-controller-restored'
 import { isGuardedPress, selectedOf, tabWaits, withCursor, withCursorKeptOn } from './ui-controller-selection'
 import { draftSending, isSentDraft, releasedDrafts, replyKept, withWaitingReplyOut } from './ui-controller-sent-drafts'
@@ -93,7 +94,8 @@ export function closeField(ui: UiState, view: SessionView, id: string, isDiscard
   const { [id]: _sent, ...others } = ui.sentReplies
   const sentReplies = isSentDraft(ui, id) ? others : ui.sentReplies
   const next = releasedDrafts({ ...ui, typing, drafts, sentReplies }, view, now)
-  const isReplyBack = next.drafts[id] !== undefined
+  const back = next.drafts[id]
+  const isReplyBack = back !== undefined && hasWords(back)
 
   return withCommands(
     isReplyBack ? next : { ...next, discarded: { ...keptDiscards(ui.discarded, ui.shownSince), [id]: now } },

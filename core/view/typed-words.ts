@@ -2,7 +2,7 @@ import type { Draft, LastAction, SavedReply, TypedChanges, TypedWords, UiState }
 import { arePointAnswers } from '../domain/point-answers'
 import { holdsPart, holdsSent, withDraft, withoutPart, withPart } from './draft-parts'
 import type { SentPart } from './draft-parts'
-import { hasTypedWords } from './timing'
+import { hasTypedWords, hasWords } from './timing'
 import { replyFate } from './ui-controller-sent-drafts'
 
 export const TYPED_SAVE_MS = 1_000
@@ -57,7 +57,8 @@ export function settledTyped(typed: TypedWords | null, lastActions: LastActions)
   let drafts = typed.drafts
   const sent = { ...typed.sent }
   for (const [row, reply] of arrived) {
-    if (isInDraft(reply)) drafts = withDraft(drafts, row, withoutPart(drafts[row], reply))
+    const left = isInDraft(reply) ? withoutPart(drafts[row], reply) : drafts[row]
+    drafts = withDraft(drafts, row, left && hasWords(left) ? left : undefined)
     delete sent[row]
   }
 
@@ -144,7 +145,7 @@ const isDraft = (d: unknown): d is Draft =>
   typeof d.since === 'number' &&
   (d.seed === undefined || typeof d.seed === 'string') &&
   (d.points === undefined || arePointAnswers(d.points)) &&
-  (d.tookAnswersOf === undefined || typeof d.tookAnswersOf === 'number')
+  (d.tookBack === undefined || (isRecord(d.tookBack) && Object.values(d.tookBack).every(at => typeof at === 'number')))
 
 const isSavedReply = (r: unknown): r is SavedReply =>
   isRecord(r) &&

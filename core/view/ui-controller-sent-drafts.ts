@@ -4,10 +4,10 @@ import type { SentPart } from './draft-parts'
 import type { SessionView } from './session-view'
 import { writingOn } from './timing'
 import {
+  earlierFate,
   isReplySaved,
   isReplyUnsent,
   isReplyWaiting,
-  isUnconfirmedPrior,
   mayStillBeTaken,
   opensWithoutSentText,
   replyDeliveryId,
@@ -46,16 +46,17 @@ export function withWaitingReplyOut(
 
 /**
  * Row `row`'s draft as reply `sent` leaves on it. An earlier reply of the other kind leaves it, unless the person
- * changed that one since. Answers to points that nothing says arrived stay.
+ * changed that one since. Answers to points stay until their message arrived.
  */
 export function draftSending(ui: UiState, view: SessionView, row: string, sent: SentPart, now: number): Draft {
   const before = ui.drafts[row]
   const prior = ui.sentReplies[row]
   const isPriorOfOtherKind = prior !== undefined && (prior.points === undefined) !== (sent.points === undefined)
-  const isUnconfirmed = prior?.points !== undefined && sentFate(ui, view, row, now) === 'unconfirmed'
-  const isPriorOver = isPriorOfOtherKind && !isUnconfirmed && holdsSent(before, prior)
-  const draft = isPriorOver ? withoutPart(before, prior) : before
+  const isPriorOpen = prior?.points !== undefined && sentFate(ui, view, row, now) !== 'release'
+  const isPriorOver = isPriorOfOtherKind && !isPriorOpen && holdsSent(before, prior)
   const since = before?.since ?? now
+  const withPrior = prior && isPriorOpen && prior.isDraftCleared ? withPart(before, prior, since) : before
+  const draft = isPriorOver ? withoutPart(before, prior) : withPrior
 
   return sent.points
     ? { text: '', ...draft, since, points: { ...sent.points } }
@@ -77,8 +78,10 @@ export function sentFate(ui: UiState, view: SessionView, row: string, now: numbe
 /** What `last`, the row's last action as its host published it, says about `sent`, while its press `isOut` or not. */
 export function replyFate(sent: SentReply, last: LastAction | undefined, isOut: boolean): SentFate {
   if (last === undefined) return sent.atBefore === null && isOut ? 'wait' : sent.isConfirmed ? 'release' : 'keep'
-  if (isUnconfirmedPrior(sent, last)) return 'unconfirmed'
-  if (sent.deliveryId && last.priorReply?.id === sent.deliveryId) return 'release'
+  const earlier = earlierFate(sent, last)
+  if (earlier !== null) return earlier
+  if (sent.deliveryId && last.priorReply?.id === sent.deliveryId)
+    return last.priorReply.arrived ? 'release' : 'unconfirmed'
   if (!isReplySaved(sent, last)) return isOut ? 'wait' : 'keep'
   if (isReplyWaiting(sent, last)) return 'wait'
   const state = last.delivery?.state

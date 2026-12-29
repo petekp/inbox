@@ -10,6 +10,7 @@ import type { PrRefreshView } from './pr-refresh'
 import { prClearActions } from './pr-tab'
 import type { PrAction } from './pr-press'
 import { prNeedsYou } from '../domain/prs'
+import { sendingIds } from '../domain/point-sends'
 import { isPrRowId, isReplyAction } from '../domain/presses'
 import { feedbackOf, prTabHoldSince } from './feedback'
 import { MARK_LEGEND } from './help'
@@ -61,6 +62,8 @@ export type SessionView = InboxView & {
   /** Each row's last press, by row id, which a look reads for its PR rows and blocks. */
   lastActions: Record<string, LastAction>
   sendingReplies?: string[]
+  /** The delivery ids of the messages under way that carry answers to a question's points. */
+  sendingAnswers?: string[]
   /** The turn counts each row's feedback reads, as "Explaining…" until the reply to its press. */
   turns: Turns
   prs: PrTab
@@ -95,6 +98,7 @@ const STORED_KEYS: ReadonlySet<string> = new Set([
   'press',
   'drawnVersions',
   'sendingReplies',
+  'sendingAnswers',
   'item',
   'finding',
   'option',
@@ -175,12 +179,15 @@ export function undrawableView(
       last.delivery.id === send.deliveryId
     return isSending && send.row ? [send.row] : []
   })
+  const underWay = sendingIds(s.sent)
+  const sendingAnswers = Object.values(lastActions).some(last => last.points || last.earlierSends) ? underWay : []
   const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns: s.presence }, now)
   const steps = stepsPage(s, now, linkTargets, sync, null, Object.keys(holds.replies))
   const choiceIds = steps.note?.decided.map(d => d.id) ?? []
   const rowIds = [...allRows(inbox).map(r => r.id), GOAL_KEYS_ID, ...choiceIds, 'session']
   const undrawable: SessionView = {
     ...(sendingReplies.length > 0 && { sendingReplies }),
+    ...(sendingAnswers.length > 0 && { sendingAnswers }),
     ...inbox,
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },

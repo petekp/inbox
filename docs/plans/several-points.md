@@ -31,7 +31,7 @@ Points are saved on the question, as `Item.points`. Answers are in one of two pl
 
 The draft is the right place because it already comes back after a restart, holds its row in place and returns when a send is cancelled or fails. Today it does this for text alone. The code that counts a draft as holding words, saves it, clears it and restores it must also count and carry points. Without that, six OKs and no comment would not be saved at all. All new fields are optional, so older saved state needs no conversion.
 
-Answers whose message nothing says arrived do not count as sent. Every app then offers them on the page again, beside the ones not sent there. They stay unsent through later presses on the row, such as a typed reply, until their message arrives.
+An answer does not count as sent when its message failed or nothing says it arrived. Every app then offers it on the page again, beside the ones not sent there. The row keeps each such send through later presses, such as a typed reply or another Send. It drops one once its message arrives, or once a newer answer to the same point does. An answer the person takes back stays out in that app until it restarts. If the agent asks the question again without points, only an app whose own draft still has the comment offers it as a reply.
 
 A build older than points can open on answers that were sent and are still on their way, after someone goes back a version. It would show the send's label, "1 of 3 answered", in the reply field as words the person typed. So the label is not saved with them. That build then shows an empty field and none of the answers.
 

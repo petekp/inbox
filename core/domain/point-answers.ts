@@ -1,6 +1,6 @@
 // The answers a person gives to a question's points: which count, what a press sends, and what its host saves.
 
-import type { DraftPointAnswer, Item, LastAction, Ledger, Point, PointAnswer, SentPointAnswer } from '../../types'
+import type { DraftPointAnswer, Item, Ledger, Point, PointAnswer, SentPointAnswer } from '../../types'
 import { sameText } from './ask-words'
 
 export type PointAnswers = Readonly<Record<string, PointAnswer>>
@@ -24,6 +24,13 @@ export function givenAnswers(answers: PointAnswers | undefined): Record<string, 
       return words === '' ? [] : [[name, { comment: words, on }] as const]
     }),
   )
+}
+
+/** `answers` without the comments that hold no words. */
+export const withoutBlanks = (answers: DraftPointAnswers): Record<string, DraftPointAnswer> => {
+  const given = givenAnswers(answers)
+
+  return Object.fromEntries(Object.entries(answers).filter(([name]) => given[name] !== undefined))
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -136,61 +143,68 @@ export function answeredText(points: readonly Point[], answers: PointAnswers): s
 export const answersLabel = (points: readonly Point[], answers: PointAnswers): string =>
   isAllOk(points, answers) ? ALL_GOOD_LABEL : answeredText(points, answers)
 
-/** `points` with `answers`, which a press at `at` sends, saved on them. */
-export function withAnswersSent(points: readonly Point[], answers: PointAnswers, at: number): Point[] {
-  return pointStates(points, answers).map(({ point, answer, isNew }): Point => {
-    if (!isNew || answer === null) return point
-    const { before: _before, ...before } = point.answer ?? {}
-    const sent: SentPointAnswer = { comment: answer.comment, on: answer.on, at }
+/** `answer` as one sent in its place keeps it. What it took the place of stays only while its own message is open. */
+function keptBefore(answer: SentPointAnswer, open: ReadonlySet<number>): SentPointAnswer {
+  const { before, ...rest } = answer
 
-    return { ...point, answer: point.answer ? { ...sent, before: before as Omit<SentPointAnswer, 'before'> } : sent }
+  return before && open.has(answer.at) ? { ...rest, before: keptBefore(before, open) } : rest
+}
+
+/**
+ * `points` with `answers`, which a press at `at` sends, saved on them. `asked` are the same points with only the answers
+ * that count as sent, and `open` when each send went whose message has not arrived.
+ */
+export function withAnswersSent(
+  points: readonly Point[],
+  asked: readonly Point[],
+  answers: PointAnswers,
+  at: number,
+  open: ReadonlySet<number>,
+): Point[] {
+  const states = pointStates(asked, answers)
+
+  return points.map((point, i): Point => {
+    const state = states[i]
+    if (!state?.isNew || state.answer === null) return point
+    const before = point.answer ? { before: keptBefore(point.answer, open) } : {}
+
+    return { ...point, answer: { comment: state.answer.comment, on: state.answer.on, at, ...before } }
   })
 }
 
-/** `points` without the answers the press at `at` sent: each point has the one before it again. */
-function withoutAnswersOf(points: readonly Point[], at: number): Point[] {
+function withoutSendsIn(answer: SentPointAnswer | undefined, ats: ReadonlySet<number>): SentPointAnswer | undefined {
+  if (answer === undefined || ats.has(answer.at)) return answer && withoutSendsIn(answer.before, ats)
+  const { before, ...rest } = answer
+  const left = withoutSendsIn(before, ats)
+
+  return left ? { ...rest, before: left } : rest
+}
+
+/** `points` without the answers that the presses at `ats` sent: each point has the one before it again. */
+export function withoutSends(points: readonly Point[], ats: ReadonlySet<number>): Point[] {
   return points.map((p): Point => {
     const { answer, ...point } = p
-    if (answer?.at === at) return answer.before ? { ...point, answer: answer.before } : point
-    if (answer?.before?.at !== at) return p
-    const { before: _before, ...latest } = answer
+    const left = withoutSendsIn(answer, ats)
 
-    return { ...point, answer: latest }
+    return left ? { ...point, answer: left } : point
   })
 }
+
+const isSentAt = (answer: SentPointAnswer | undefined, at: number): boolean =>
+  answer !== undefined && (answer.at === at || isSentAt(answer.before, at))
 
 /**
  * `ledger` without the answers the press at `at` sent on question `id`, whose message did not go. A closed question
  * loses them too, so it does not have them as sent once it opens again.
  */
 export function withAnswersTakenBack(ledger: Ledger, id: string, at: number): Ledger {
-  const isSentThen = (p: Point) => p.answer?.at === at || p.answer?.before?.at === at
   const isAsked = (i: Item | undefined): i is Item & { points: Point[] } =>
-    i?.id === id && i.points?.some(isSentThen) === true
+    i?.id === id && i.points?.some(p => isSentAt(p.answer, at)) === true
   if (!ledger.items.some(isAsked) && !ledger.closed.some(c => isAsked(c.item))) return ledger
-  const takenBack = (i: Item): Item => (isAsked(i) ? { ...i, points: withoutAnswersOf(i.points, at) } : i)
+  const takenBack = (i: Item): Item => (isAsked(i) ? { ...i, points: withoutSends(i.points, new Set([at])) } : i)
   const closed = ledger.closed.map(c => (c.item ? { ...c, item: takenBack(c.item) } : c))
 
   return { ...ledger, items: ledger.items.map(takenBack), closed }
-}
-
-/**
- * The answers to a question's points that nothing says arrived, by the row's `last` action, or null when there are
- * none. A send still on its way counts as sent, so it has none.
- */
-export function unconfirmedAnswers(
-  last: LastAction | undefined,
-  isStillSending = false,
-): NonNullable<LastAction['priorAnswers']> | null {
-  if (last?.points === undefined || last.delivery?.state !== 'unconfirmed') return last?.priorAnswers ?? null
-  const { id } = last.delivery
-
-  return isStillSending ? null : { ...(id === undefined ? {} : { id }), at: last.at, points: last.points }
-}
-
-/** `item` without its `unconfirmed` answers, so the person can send them again. */
-export function withoutUnconfirmed(item: Item, unconfirmed: { at: number } | null): Item {
-  return item.points && unconfirmed ? { ...item, points: withoutAnswersOf(item.points, unconfirmed.at) } : item
 }
 
 /** Whether a point of `item` has no answer sent that counts, so the question is not settled. */

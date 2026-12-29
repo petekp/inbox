@@ -19,11 +19,8 @@ export type LastAction = {
   points?: Record<string, PointAnswer>
   /** A later press can replace a reply before the agent takes it. Keep the receipt without retaining the text. */
   priorReply?: { id: string; arrived: boolean }
-  /**
-   * The answers to a question's points in an earlier press, at `at`, that nothing says arrived. Each later press keeps
-   * them, so they do not count as sent, until their message arrives or the person sends answers again.
-   */
-  priorAnswers?: { id?: string; at: number; points: Record<string, PointAnswer> }
+  /** The earlier sends of answers to the question's points whose message is not known to have arrived, oldest first. */
+  earlierSends?: PointSend[]
   at: number
   /**
    * When the age its row showed before this press counted from, when an earlier press set that age. A row this press
@@ -71,6 +68,9 @@ export type LastAction = {
    */
   explanation?: { replyId?: string; isAwaitingReply?: true; isFirstReply?: true }
 }
+
+/** The answers that the press at `at` sent to a question's points, and how its message went. */
+export type PointSend = { at: number; points: Record<string, PointAnswer>; delivery: Delivery }
 
 /**
  * A sent message's way to the agent: held while Cancel can still take the press back, so nothing has left yet,
@@ -127,8 +127,8 @@ export type Draft = {
   seed?: string
   /** The answers to a question's points, by point name. A comment can be blank while its field is open. */
   points?: Record<string, DraftPointAnswer>
-  /** When the unconfirmed send was pressed whose answers `points` took in, so one the person takes back stays out. */
-  tookAnswersOf?: number
+  /** The answers that did not reach the agent and that the person changed or took back: each point's name, and when that answer was sent. */
+  tookBack?: Record<string, number>
 }
 
 /**
