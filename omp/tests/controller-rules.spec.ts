@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test'
 import { closeItem } from '../../core/domain/ledger-close'
 import { ROW_COPY } from '../../core/view/rows'
 import { sessionView } from '../../core/view/session-view'
-import { FOLD_QUIET_MS, NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
+import { FOLD_QUIET_MS, NO_HOLDS, PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
 import { DEMO_REPLY_MS, freshUi } from '../../core/view/ui-controller-types'
 import type { SettledOutcome } from '../../core/view/ui-controller-types'
 import type { ShownTab } from '../../core/view/tabs'
@@ -230,16 +230,47 @@ test('a reply’s draft stays while its press is out, and leaves once the sessio
   expect(Object.values(kept.drafts).map(d => d.text)).toEqual([])
 })
 
-test('a row the person dismisses keeps its Undo in place, and the cursor moves to the next waiting row at once, though the panel reads the change only after the press answers', async () => {
-  const { panel } = open({ onChange: () => () => {} })
-  await panel.start()
-  panel.handleInput('x')
-  await flush()
-  await flush()
-  const lines = panel.render(200)
-  expect(lines[lines.findIndex(l => l.includes('Dismiss a glance with a pinch')) + 1]).toContain('Undo')
-  expect(lines.find(l => l.includes('❯'))).toContain('Bring a dismissed glance back')
-})
+test.each(['accepted', 'refused'])(
+  'Dismiss moves the cursor and Undo shows Sending on that row until %s',
+  async outcome => {
+    const { panel, source, runFor } = open({ onChange: () => () => {} })
+    await panel.start()
+    panel.handleInput('x')
+    await runFor(PRESS_GUARD_MS)
+    const title = 'Dismiss a glance with a pinch'
+    const lines = panel.render(200)
+    const at = lines.findIndex(l => l.includes(title))
+    expect(at).toBeGreaterThanOrEqual(0)
+    expect(lines[at + 1]).toContain('u Undo')
+    expect(lines.find(l => l.includes('❯'))).toContain('Bring a dismissed glance back')
+
+    const deliver = source.press
+    let release = () => {}
+    const held = new Promise<void>(resolve => (release = resolve))
+    source.press = async (...args) => {
+      await held
+      return outcome === 'accepted' ? deliver(...args) : NOT_SENT
+    }
+    panel.handleInput('u')
+    const pending = panel.render(200)
+    expect(pending[at]).toContain(title)
+    expect(pending[at]).toContain('Sending…')
+    expect(pending[at + 1]).toBe(lines[at + 1])
+    await runFor(PRESS_GUARD_MS)
+    const narrow = panel.render(30)
+    expect(narrow.find(l => l.includes('Dismiss'))).toContain('Sending…')
+    expect(panel.render(16).join('\n')).toContain('Sending…')
+    await runFor(SETTLED_MS)
+    expect(panel.render(200).find(l => l.includes(title))).toContain('Sending…')
+    release()
+    await flush()
+    const restored = panel.render(200)
+    if (outcome === 'accepted') expect(restored.join('\n')).toContain(title)
+    else expect(restored.join('\n')).toContain('omp is busy')
+    expect(restored.join('\n')).not.toContain('Sending…')
+    expect(restored.join('\n')).not.toContain('u Undo')
+  },
+)
 
 test('a panel closed while Help shows opens again on its tab, not on Help', async () => {
   const { overrides } = sharingUi()

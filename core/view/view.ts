@@ -69,7 +69,7 @@ export type ViewInput = {
   listInput: ListInput | null
   /**
    * The settled rows and PRs whose Undo the look still shows, by id. The Codex tab times Undo from its own first read of
-   * a row, so it names them and the server keeps them in place. Other looks pass none.
+   * a row. The omp panel keeps the row visible while it waits for the host to answer Undo.
    */
   undoShown?: string[]
   /** The settled rows whose Undo press is out in the look, by id. They keep their `undo` action after Undo ends. */

@@ -117,7 +117,7 @@ export function createPanel(deps: PanelDeps): Panel {
    * it answers, so that screen shows the change while the press still counts as out, and a close the person pressed
    * moves the cursor at once.
    */
-  const settled: UiEvent[] = []
+  const settled: Extract<UiEvent, { type: 'press-settled' }>[] = []
   /**
    * The panel's height while it is open: its tallest tab's when it opens, and after that only taller, so the session
    * above it stays still as tabs switch and rows grow or close.
@@ -204,7 +204,15 @@ export function createPanel(deps: PanelDeps): Panel {
         return
       }
     }
-    const next = await source.screen(holdsOf(ui, deps.now()), notesOf(ui)).catch(() => null)
+    let reading = ui
+    if (settled.length) {
+      const pressesOut = { ...ui.pressesOut }
+      for (const { pressId } of settled) delete pressesOut[pressId]
+      reading = { ...ui, pressesOut }
+    }
+    const holds = holdsOf(reading, deps.now())
+    holds.undoShown = holds.undoOut
+    const next = await source.screen(holds, notesOf(ui)).catch(() => null)
     if (mine !== version || isDisposed) return
     if (next === null) {
       if (screen && !screen.isReadFailed) {
