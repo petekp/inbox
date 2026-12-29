@@ -207,7 +207,8 @@ _Avoid_: milestone, outside those; phase
 
 **Owner**:
 Whom a step waits on, at the end of its name's line: "Needs you" while an ask or a delegate under it waits on the person,
-or someone else by name, as "Waits on Sam". A step the agent has shows none, and neither does one nobody has yet.
+or someone else by name, as "Waits on Sam". A step the agent has shows none, and neither does one that waits for
+an earlier step.
 _Avoid_: assignee
 
 **Summary**:

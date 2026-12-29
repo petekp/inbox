@@ -153,6 +153,16 @@ const joined = (rows: HangingRow[]): StatusRow[] =>
 /** What waits on the person under a step: this session's asks, and what the sessions it runs hold. */
 type StepWaits = { asks: Item[]; needs: TeamNeed[] }
 
+/** Whether step `row` has begun, or no unfinished step comes before it in the goal. */
+function canStart(row: MilestoneRow, { milestones }: SessionStatus): boolean {
+  const before = milestones.slice(
+    0,
+    milestones.findIndex(m => m.id === row.id),
+  )
+
+  return row.place === 'now' || !before.some(isOpen)
+}
+
 function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, awaySince: number | null): StepRow {
   const { o, now } = work
   const { asks, needs } = waits
@@ -172,6 +182,7 @@ function stepRow(row: MilestoneRow, m: Milestone, waits: StepWaits, work: Work, 
   const owner = stepOwner(line?.who ?? [], {
     heldTone: isHeld ? heldTone : null,
     isAgentOnIt,
+    canStart: canStart(row, o),
     hasPersonAnswered: isAskJustClosed(m, work),
     isReviewAwaited: links.some(link => link.review !== undefined),
   })

@@ -3,7 +3,9 @@ import type { JSX } from 'preact'
 import { stepClock } from '../../core/view/arrivals'
 import { STATUS_TEXT_LINES } from '../../core/view/status-page'
 import type { StepRow } from '../../core/view/steps-left'
+import { leastNameRoom } from '../../core/view/steps-owner'
 import type { StepOwner } from '../../core/view/steps-owner'
+import { systemTextPt } from '../../core/view/text-width'
 import { connectorOf } from './tab-line-steps'
 import { markClassOf, MarkGlyph, pulseInStep } from './tab-parts'
 import { tabState } from './tab-state'
@@ -49,7 +51,10 @@ export function StepLine({
       </span>
       <div class="content tight">
         <div class="step-head">
-          <div class="clamp" style={{ '--lines': STATUS_TEXT_LINES }}>
+          <div
+            class="clamp"
+            style={{ '--lines': STATUS_TEXT_LINES, 'flex-basis': `${leastNameRoom(step.name, systemTextPt)}px` }}
+          >
             <TitleTint row={stepClock(seen, step)} tone="key">
               {step.name}
             </TitleTint>

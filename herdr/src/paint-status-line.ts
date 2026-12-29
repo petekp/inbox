@@ -1,7 +1,8 @@
 import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex, v_flex } from 'gpui-base'
-import { MIN_TEXT_COLUMN_PT } from '../../core/view/layout'
+import { leastNameRoom } from '../../core/view/steps-owner'
+import { systemTextPt } from '../../core/view/text-width'
 import { STALL_GAP } from '../../core/view/status-page-parts'
 import { nameWords } from '../../core/domain/status-limits'
 import type { SessionKey } from '../../core/domain/session-tree'
@@ -181,7 +182,8 @@ export function statusEl(s: StatusLine, p: Paint, isInert: boolean): Element {
         h_flex()
           .relative()
           .flex_1()
-          .min_w(s.owner === undefined ? 0 : MIN_TEXT_COLUMN_PT)
+          .min_w(0)
+          .when(s.owner !== undefined, e => e.flex_basis(leastNameRoom(s.name, systemTextPt)))
           .flex_wrap()
           .children(words.slice(0, -1).map(word => nameWordEl(`${word}${NO_BREAK_SPACE}`)))
           .children(

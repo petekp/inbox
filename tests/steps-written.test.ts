@@ -1,6 +1,10 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
+import { askItem } from './status-helpers'
 
+import { cellWidth } from '../core/domain/text'
+import { leastNameRoom } from '../core/view/steps-owner'
+import { wrapped } from '../hooks/pane/terminal-text'
 import type { Milestone, Subject } from '../types'
 import { LEFT, sessionOf, START, statusOf, stepsOf, withWork } from './steps-helpers'
 
@@ -25,6 +29,27 @@ describe('a step with a current STEP line', () => {
     expect(lined('queued', [])?.owner).toBeNull()
   })
 
+  test('says whom it waits on only once no unfinished step comes before it, or while an ask hangs under it', () => {
+    const o = statusOf([
+      ['Upgrade tested', 'working'],
+      ['Release out', 'queued'],
+    ])
+    const last = (who: string[], first: Milestone['status'] = 'working', askSubjects = {}) => {
+      const step = { who, work: 'Approve the release', next: '', at: LEFT }
+      const milestones = o.milestones.map(m => (m.id === 'm1' ? { ...m, status: first } : { ...m, step }))
+      const s = sessionOf({ ...o, milestones, askSubjects })
+      const items = Object.keys(askSubjects).map(askItem)
+      return stepsOf({ ...s, ledger: { ...s.ledger, items } }).steps.at(-1)?.owner ?? null
+    }
+
+    expect(last(['person'])).toBeNull()
+    expect(last(['Harbor Audio'])).toBeNull()
+    expect(last(['person'], 'waits-on-other')).toBeNull()
+    expect(last(['person'], 'done')?.text).toBe('Needs you')
+    expect(last(['Harbor Audio'], 'dropped')?.text).toBe('Waits on Harbor Audio')
+    expect(last(['person'], 'working', { q1: ['m2'] })).toEqual({ text: 'Needs you', tone: 'needsYou' })
+  })
+
   test('waits on nobody while the agent works on it, whoever the line names first', () => {
     expect(lined('working', ['person', 'agent'])?.owner).toBeNull()
     expect(lined('working', ['Harbor Audio'])?.owner).toBeNull()
@@ -41,6 +66,20 @@ describe('a step with a current STEP line', () => {
   test('shows its outcome again once it moved after the line was written', () => {
     expect(lined('queued', ['person'], LEFT - 5000)).toMatchObject({ name: 'Upgrade tested', owner: null })
   })
+})
+
+test('the word beside a step goes under its name once the name would wrap to more than two lines beside it', () => {
+  const names = [
+    'Publish',
+    'Approve the release',
+    'Correct the agenda view so that shared calendars open on the right day',
+  ]
+
+  for (const name of names) {
+    const least = leastNameRoom(name, cellWidth)
+    expect(wrapped(name, least).length).toBeLessThanOrEqual(2)
+    expect(name === 'Publish' || wrapped(name, least - 1).length > 2).toBe(true)
+  }
 })
 
 test('finished work the person does not have yet is listed once, with what must still happen', () => {

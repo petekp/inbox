@@ -254,8 +254,8 @@ html[data-goal-measure] .status-page .status-head.goal {
 .status-page .list.steps.leaving {
   margin-top: 0;
 }
-/* Whom the step waits on, at the end of its name's line, or under the name where the name would get less than
-   `MIN_TEXT_COLUMN_PT` in core/view/layout.ts. An owner that goes fades over the space the name takes back. */
+/* Whom the step waits on, at the end of its name's line, or under the name where the name's basis, `leastNameRoom` in
+   core/view/steps-owner.ts, does not fit beside it. An owner that goes fades over the space the name takes back. */
 .status-page .step-head {
   position: relative;
   display: flex;
@@ -264,7 +264,7 @@ html[data-goal-measure] .status-page .status-head.goal {
 }
 .status-page .step-head > .clamp {
   flex: 1 1 0;
-  min-width: min(100%, 20 * var(--unit));
+  min-width: 0;
 }
 .status-page .step-owner {
   max-width: 100%;

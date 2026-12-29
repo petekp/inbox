@@ -1,7 +1,7 @@
 import { cellWidth } from '../../core/domain/text'
 import { stepClock, steppedTitleTint } from '../../core/view/arrivals'
 import { resumeOf } from '../../core/view/banners'
-import { MIN_TEXT_COLUMN_CELLS } from '../../core/view/layout'
+import { leastNameRoom } from '../../core/view/steps-owner'
 import { CHOICE_FIELD } from '../../core/view/choice-reply'
 import { deliveryLabel, ROW_COPY } from '../../core/view/rows'
 import { STATUS_TEXT_LINES } from '../../core/view/status-page'
@@ -197,7 +197,7 @@ function stepLines(step: StepRow, d: Draw): string[] {
   const { owner } = step
   const full = pageRoom(PAGE_MARK_AT, width)
   const beside = owner ? full - cellWidth(owner.text) - 2 : full
-  const isOwnerBeside = beside >= MIN_TEXT_COLUMN_CELLS
+  const isOwnerBeside = beside >= leastNameRoom(step.name, cellWidth)
   const clock = stepClock(new Map(Object.entries(ui.closedSeen)), step)
   const share = steppedTitleTint(clock, now)
   const paintName = (t: string) => (share > 0 ? s.tint('key', share, t) : t)
