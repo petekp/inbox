@@ -44,6 +44,12 @@ Use a fresh home and state folder, and pass only the variables the check needs.
 env -i HOME=/path/to/empty/home XDG_STATE_HOME=/path/to/empty/state PATH="$PATH" TERM="$TERM" omp -e "$PWD/omp/dist/host.js"
 ```
 
+## Inbox Design
+
+[Inbox Design](../design-tool/README.md) lets you compare the same demo in each
+look and adjust spacing, colors and motion. After [setup](../design-tool/README.md#run-it),
+run `npm run design` from the repository root and open the printed file URL.
+
 ## Antigravity
 
 The Antigravity host draws the Codex tab's page in the Antigravity app's side

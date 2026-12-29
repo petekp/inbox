@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Inbox Design</title>
+  <style>
+    /*CSS*/
+  </style>
+  <body>
+    <header>
+      <button id="mode" popovertarget="views" title="Switch view"></button>
+      <nav id="views" popover aria-label="Views"></nav>
+      <div id="bar"></div>
+      <button id="clients" popovertarget="platforms" title="Visible clients"></button>
+      <div id="platforms" popover role="group" aria-label="Visible clients"></div>
+      <div class="tools">
+        <button id="layout" popovertarget="lab"><span id="layoutName"></span><span id="scale"></span></button>
+        <div id="zoom"><span>Zoom</span></div>
+        <button id="review" title="Review changes"><span>Changes</span><b></b></button>
+        <button id="inspector" title="Inspector" aria-label="Inspector" aria-controls="controls"></button>
+        <button id="more" popovertarget="options" title="More options" aria-label="More options"></button>
+      </div>
+      <div id="options" popover role="group" aria-label="Design options">
+        <div id="display">Theme</div>
+        <button id="before" title="Switch between source and edits (B)"><span></span><kbd>B</kbd></button>
+        <button id="undo">Undo<kbd>⌘Z</kbd></button>
+        <button id="redo">Redo<kbd>⇧⌘Z</kbd></button>
+        <button id="shareButton"></button>
+        <button id="how">How to compare</button>
+      </div>
+    </header>
+    <!--COMPARISON-->
+    <main>
+      <div id="tree" aria-label="States"></div>
+      <section id="stage" aria-label="Previews"></section>
+      <aside aria-label="Inspector">
+        <div class="search">
+          <div class="filter">
+            <input
+              id="query"
+              type="search"
+              placeholder="Filter values"
+              aria-label="Filter values"
+              title="Filter by name, app, file or constant (/)"
+              autocomplete="off"
+            />
+            <button id="clearQuery" type="button" aria-label="Clear filter" title="Clear filter (Esc)" hidden></button>
+          </div>
+          <button id="reset">Reset all</button>
+        </div>
+        <div id="controls"></div>
+        <div class="source"><div id="scope" hidden></div></div>
+        <button id="fileStatus" class="syncStatus" aria-haspopup="dialog" aria-controls="share" hidden>
+          <bdi></bdi><span aria-live="polite"></span>
+        </button>
+      </aside>
+    </main>
+    <div id="say" role="status"></div>
+    <dialog id="share" aria-labelledby="changesTitle">
+      <form method="dialog">
+        <h2 id="changesTitle">Changes</h2>
+        <button id="copyDiff" type="button">Copy diff</button>
+        <button aria-label="Close">Close</button>
+      </form>
+      <div id="syncDetails" class="syncStatus" hidden>
+        <bdi></bdi><span role="status"></span>
+        <button id="stopSync" hidden>Stop syncing</button>
+      </div>
+      <p id="syncWarning" hidden></p>
+      <pre></pre>
+      <p role="status" id="dialogResult"></p>
+      <div class="buttons">
+        <button id="save">Download JSON</button>
+        <button id="copy">Copy JSON</button>
+        <label class="file">Open file<input type="file" id="open" accept=".json,application/json" /></label>
+        <button id="openSync" hidden>Open and sync…</button>
+        <button id="saveSync" hidden>Save as and sync…</button>
+      </div>
+      <details>
+        <summary>Edit JSON</summary>
+        <textarea
+          aria-label="Design file"
+          rows="6"
+          spellcheck="false"
+          placeholder="Paste an Inbox design file"
+        ></textarea>
+        <button id="openText">Load text</button>
+      </details>
+    </dialog>
+    <script type="application/json" id="data">
+      /*DATA*/
+    </script>
+    <!--LOOKS-->
+    <script type="module">
+      /*PAGE*/
+    </script>
+  </body>
+</html>

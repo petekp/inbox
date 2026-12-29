@@ -1,0 +1,14 @@
+{
+  "name": "inbox-design",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build.mjs"
+  },
+  "dependencies": {
+    "@petepetrash/munari": "0.10.0",
+    "@zumer/snapdom": "3.11.1",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  }
+}
