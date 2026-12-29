@@ -4,115 +4,6 @@ import { createRequire } from 'node:module'; const require = createRequire(impor
 import { dirname as dirname5, join as join17 } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// ../core/domain/presence.ts
-var AWAY_MS = 4 * 60 * 6e4;
-function openTurn(p) {
-  const t = p.activeTurn;
-  if (!t || t.isLost || !p.isTurnRunning) return null;
-  return t.turn === p.turnsStarted ? t : null;
-}
-function cutTurn(p) {
-  const t = p.activeTurn;
-  if (!t || p.isTurnRunning) return null;
-  const isNewestTurn = t.turn === p.turnsStarted;
-  const hasEndedSince = p.lastReplyAt !== null && p.lastReplyAt >= t.at;
-  return isNewestTurn && !hasEndedSince ? t : null;
-}
-function lostTurn(p) {
-  const t = cutTurn(p);
-  return t?.isLost ? t : null;
-}
-function newestTurnEnd(p) {
-  const e = p.lastTurnEnd;
-  if (!e || p.isTurnRunning) return null;
-  return e.turn === p.turnsStarted && e.at === p.lastReplyAt ? e : null;
-}
-function stepsAt(overview, at2) {
-  const goal = overview?.goal ?? null;
-  if (overview === null || goal === null) return { at: at2, goalSetAt: null, steps: null };
-  if (goal.isAwaitingMilestones) return { at: at2, goalSetAt: goal.setAt, steps: null };
-  const steps2 = overview.milestones.map(
-    (m) => [m.id, m.status === "done" || m.status === "dropped" ? m.status : "open"]
-  );
-  return { at: at2, goalSetAt: goal.setAt, steps: Object.fromEntries(steps2) };
-}
-var PR_DISMISS = "pr-dismiss";
-function lastHereOf({ presence, lastActions }) {
-  const saved = presence.lastHere ?? null;
-  const presses = Object.values(lastActions).filter((a) => a.action !== PR_DISMISS);
-  const at2 = Math.max(presence.lastTypedMessageAt ?? -Infinity, ...presses.map((a) => a.at));
-  if (saved && saved.at >= at2) return saved;
-  return at2 === -Infinity ? null : { at: at2, goalSetAt: null, steps: null };
-}
-function absenceOf(s, now) {
-  const here = lastHereOf(s);
-  const isAway = here !== null && now - here.at >= AWAY_MS;
-  return isAway ? { ...here, read: null } : s.presence.back ?? null;
-}
-
-// ../core/domain/local-paths.ts
-var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
-var BACKSLASH_ROOT = /^([A-Za-z]:\\|\\\\[^\\])/;
-function isAbsolutePath(path) {
-  return path.startsWith("/") || isWindowsPath(path);
-}
-function isWindowsPath(path) {
-  return WINDOWS_ROOT.test(path);
-}
-function isAbsolutePathOn(hostPath, path) {
-  return path.startsWith("/") || hostPath !== null && isWindowsPath(hostPath) && isWindowsPath(path);
-}
-function homeFolder(env) {
-  const { HOME, USERPROFILE } = env;
-  const isWindowsProfile = USERPROFILE !== void 0 && isWindowsPath(USERPROFILE);
-  const home = isWindowsProfile && !(HOME && isWindowsPath(HOME)) ? USERPROFILE : HOME || USERPROFILE;
-  return home && isAbsolutePath(home) ? home : null;
-}
-function pathSeparator(path) {
-  return BACKSLASH_ROOT.test(path) ? "\\" : "/";
-}
-function joinPath(base, ...names) {
-  const separator = pathSeparator(base);
-  const folder = base.endsWith(separator) ? base.slice(0, -separator.length) : base;
-  return [folder, ...names].join(separator);
-}
-
-// ../core/domain/other-machine.ts
-var LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(\.\d{1,3}){3})\])$/i;
-function isLoopbackLink(url) {
-  const host = /^https?:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(url)?.[1];
-  return host !== void 0 && LOOPBACK_HOST.test(host.replace(/\.$/, ""));
-}
-function pathThere(path, folder) {
-  const isFromAnywhere = isAbsolutePathOn(folder, path) || path.startsWith("~/") || folder === null;
-  return isFromAnywhere ? path : joinPath(folder, path.replace(/^\.\//, ""));
-}
-var pathCopy = (path, name, there) => ({
-  text: pathThere(path, there.projectFolder),
-  name: `path to ${name}`
-});
-var linkCopy = (url, name) => isLoopbackLink(url) || !/^https?:\/\//i.test(url) ? { text: url, name: `link to ${name}` } : null;
-
-// ../core/domain/option-previews.ts
-var OPEN_PREVIEWS_LABEL = "Open previews";
-var canOpenPreviews = (there) => there === null || there.canOpenFiles === true;
-var previewsLabel = (there) => canOpenPreviews(there) ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
-function previewEffects(item, there = null) {
-  if (!item.previewPage) return [];
-  return there === null || there.canOpenFiles ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
-}
-
-// ../core/domain/press-labels.ts
-function actionId(p) {
-  if (p.action === "open-point") return `open-point-${p.name}`;
-  return p.action === "step" ? `step-${p.step}` : p.action;
-}
-function capitalized(text3) {
-  return text3.charAt(0).toUpperCase() + text3.slice(1);
-}
-var ISSUE_LABEL = "File issue";
-var SHOW_EXPLANATION_LABEL = "Show explanation";
-
 // ../core/domain/text.ts
 var NL = "\n";
 function turnReply(texts, final = "") {
@@ -244,6 +135,143 @@ var UNASKED_SECONDS = /^0?(\d{1,2}:\d{2}):\d{2}/;
 function clockTime(ms) {
   return new Date(ms).toLocaleTimeString(void 0, { hour: "numeric", minute: "2-digit" }).replace(UNASKED_SECONDS, "$1");
 }
+
+// ../core/domain/conversation.ts
+var FENCE = "```";
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
+var PASTE_TAG = /<\/?pasted_content\b[^>]*(>|$)/g;
+function withoutAgentMessages(text3, keepPositions) {
+  return text3.replace(AGENT_MESSAGE, (message2, end) => {
+    if (!end) return message2;
+    return keepPositions ? message2.replace(/[^\n]/g, " ") : "";
+  });
+}
+function isAgentMessage(person) {
+  const text3 = person ?? "";
+  const typed = withoutAgentMessages(text3, false);
+  return typed !== text3 && typed.replace(PASTE_TAG, (tag, end) => end ? "" : tag).trim() === "";
+}
+
+// ../core/domain/presence.ts
+var AWAY_MS = 4 * 60 * 6e4;
+function openTurn(p) {
+  const t = p.activeTurn;
+  if (!t || t.isLost || !p.isTurnRunning) return null;
+  return t.turn === p.turnsStarted ? t : null;
+}
+function cutTurn(p) {
+  const t = p.activeTurn;
+  if (!t || p.isTurnRunning) return null;
+  const isNewestTurn = t.turn === p.turnsStarted;
+  const hasEndedSince = p.lastReplyAt !== null && p.lastReplyAt >= t.at;
+  return isNewestTurn && !hasEndedSince ? t : null;
+}
+function lostTurn(p) {
+  const t = cutTurn(p);
+  return t?.isLost ? t : null;
+}
+function newestTurnEnd(p) {
+  const e = p.lastTurnEnd;
+  if (!e || p.isTurnRunning) return null;
+  return e.turn === p.turnsStarted && e.at === p.lastReplyAt ? e : null;
+}
+var typedAt = (text3, at2, since = 0) => isAgentMessage(text3) ? null : { at: at2, since };
+function typedSinceTurn(s, text3, at2) {
+  const cutOffAt = s.turn.cutOff ? s.turn.cutOff.at : 0;
+  if (s.presence.isTurnRunning || cutOffAt === void 0) return null;
+  return typedAt(text3, at2, Math.max(s.presence.lastReplyAt ?? 0, cutOffAt));
+}
+var isPressedBefore = (typed, pressedAt) => typed.since <= pressedAt && pressedAt < typed.at;
+function stepsAt(overview, at2) {
+  const goal = overview?.goal ?? null;
+  if (overview === null || goal === null) return { at: at2, goalSetAt: null, steps: null };
+  if (goal.isAwaitingMilestones) return { at: at2, goalSetAt: goal.setAt, steps: null };
+  const steps2 = overview.milestones.map(
+    (m) => [m.id, m.status === "done" || m.status === "dropped" ? m.status : "open"]
+  );
+  return { at: at2, goalSetAt: goal.setAt, steps: Object.fromEntries(steps2) };
+}
+var PR_DISMISS = "pr-dismiss";
+function lastHereOf({ presence, lastActions }) {
+  const saved = presence.lastHere ?? null;
+  const presses = Object.values(lastActions).filter((a) => a.action !== PR_DISMISS);
+  const at2 = Math.max(presence.lastTypedMessageAt ?? -Infinity, ...presses.map((a) => a.at));
+  if (saved && saved.at >= at2) return saved;
+  return at2 === -Infinity ? null : { at: at2, goalSetAt: null, steps: null };
+}
+function absenceOf(s, now) {
+  const here = lastHereOf(s);
+  const isAway = here !== null && now - here.at >= AWAY_MS;
+  return isAway ? { ...here, read: null } : s.presence.back ?? null;
+}
+
+// ../core/domain/local-paths.ts
+var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
+var BACKSLASH_ROOT = /^([A-Za-z]:\\|\\\\[^\\])/;
+function isAbsolutePath(path) {
+  return path.startsWith("/") || isWindowsPath(path);
+}
+function isWindowsPath(path) {
+  return WINDOWS_ROOT.test(path);
+}
+function isAbsolutePathOn(hostPath, path) {
+  return path.startsWith("/") || hostPath !== null && isWindowsPath(hostPath) && isWindowsPath(path);
+}
+function homeFolder(env) {
+  const { HOME, USERPROFILE } = env;
+  const isWindowsProfile = USERPROFILE !== void 0 && isWindowsPath(USERPROFILE);
+  const home = isWindowsProfile && !(HOME && isWindowsPath(HOME)) ? USERPROFILE : HOME || USERPROFILE;
+  return home && isAbsolutePath(home) ? home : null;
+}
+function pathSeparator(path) {
+  return BACKSLASH_ROOT.test(path) ? "\\" : "/";
+}
+function joinPath(base, ...names) {
+  const separator = pathSeparator(base);
+  const folder = base.endsWith(separator) ? base.slice(0, -separator.length) : base;
+  return [folder, ...names].join(separator);
+}
+
+// ../core/domain/other-machine.ts
+var LOOPBACK_HOST = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|0\.0\.0\.0|\[::1\]|\[::ffff:(7f[0-9a-f]{2}:[0-9a-f]{1,4}|127(\.\d{1,3}){3})\])$/i;
+function isLoopbackLink(url) {
+  const host = /^https?:\/\/(?:[^@/?#]*@)?(\[[^\]]*\]|[^:/?#]*)/i.exec(url)?.[1];
+  return host !== void 0 && LOOPBACK_HOST.test(host.replace(/\.$/, ""));
+}
+function pathThere(path, folder) {
+  const isFromAnywhere = isAbsolutePathOn(folder, path) || path.startsWith("~/") || folder === null;
+  return isFromAnywhere ? path : joinPath(folder, path.replace(/^\.\//, ""));
+}
+var pathCopy = (path, name, there) => ({
+  text: pathThere(path, there.projectFolder),
+  name: `path to ${name}`
+});
+var linkCopy = (url, name) => isLoopbackLink(url) || !/^https?:\/\//i.test(url) ? { text: url, name: `link to ${name}` } : null;
+
+// ../core/domain/option-previews.ts
+var OPEN_PREVIEWS_LABEL = "Open previews";
+var canOpenPreviews = (there) => there === null || there.canOpenFiles === true;
+var previewsLabel = (there) => canOpenPreviews(there) ? OPEN_PREVIEWS_LABEL : "Copy path to previews";
+function previewEffects(item, there = null) {
+  if (!item.previewPage) return [];
+  return there === null || there.canOpenFiles ? [{ kind: "open", target: item.previewPage, name: "previews" }] : [{ kind: "copy", ...pathCopy(item.previewPage, "previews", there), isCommand: false }];
+}
+
+// ../core/domain/press-labels.ts
+function actionId(p) {
+  if (p.action === "open-point") return `open-point-${p.name}`;
+  return p.action === "step" ? `step-${p.step}` : p.action;
+}
+function capitalized(text3) {
+  return text3.charAt(0).toUpperCase() + text3.slice(1);
+}
+var ISSUE_LABEL = "File issue";
+var SHOW_EXPLANATION_LABEL = "Show explanation";
 
 // ../core/view/banners.ts
 function shownStopOf(s) {
@@ -1553,7 +1581,7 @@ function mentionedPrs(text3, known, repo) {
   const links = prLinks(text3).map((l) => ({ ...l, isBare: false, forge: forgeOfRef(l.ref) }));
   const linked = new Set(links.map((l) => `${l.forge}:${l.number}`));
   const onForge = (forge) => known.filter((ref) => forgeOfRef(ref) === forge);
-  const tracked = (n, forge) => {
+  const tracked2 = (n, forge) => {
     const [first, ...others] = onForge(forge).filter((ref) => parseRef(ref).number === n);
     return first && others.length === 0 ? first : null;
   };
@@ -1584,7 +1612,7 @@ function mentionedPrs(text3, known, repo) {
     const isPrWord = PR_WORD_BEFORE[m.forge].test(text3.slice(0, m.at)) || isListed;
     const isLinked = linked.has(`${m.forge}:${m.number}`);
     const isInRepo = isPrWord && repo !== null && repoForge === m.forge && !hasTwinIn(onForge(m.forge), m.number);
-    const ref = !m.isBare ? m.ref : isLinked ? null : tracked(m.number, m.forge) ?? (isInRepo && repo ? refOf(repo, m.number) : null);
+    const ref = !m.isBare ? m.ref : isLinked ? null : tracked2(m.number, m.forge) ?? (isInRepo && repo ? refOf(repo, m.number) : null);
     if (ref) named2.push({ ref, isBare: m.isBare });
     if (ref || isLinked) lastEnd = m.end;
   }
@@ -2358,18 +2386,18 @@ function linkRef(url) {
 var GITHUB_PR_OR_ISSUE_PAGE = /^(?:https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)|https?:\/\/[\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+\/-\/merge_requests)\/\d+\/?(?:\?[^#]*)?$/;
 var isSameRef = (a, b) => a.toLowerCase() === b.toLowerCase();
 var LEADING_OPEN = /^open(?:\s+|$)/i;
-function withLinkName(help, { tracked, repo }) {
+function withLinkName(help, { tracked: tracked2, repo }) {
   if (help.kind !== "link") return help;
   const ref = linkRef(help.url);
   if (ref && (GITHUB_PR_OR_ISSUE_PAGE.test(help.url) || !help.name)) {
-    const isTracked = tracked.some((pr) => isSameRef(pr.ref, ref));
+    const isTracked = tracked2.some((pr) => isSameRef(pr.ref, ref));
     return { ...help, name: prLinkName(ref, isTracked, repo) };
   }
   const name = help.name?.replace(LEADING_OPEN, "") || null;
   return name === help.name ? help : { ...help, name };
 }
-function prSteps(item, { tracked, repo }) {
-  const urls = new Map(tracked.map((pr) => [pr.ref, pr.url]));
+function prSteps(item, { tracked: tracked2, repo }) {
+  const urls = new Map(tracked2.map((pr) => [pr.ref, pr.url]));
   const isLinked = (ref, url) => item.helps.some((h) => {
     const linked = h.kind === "link" ? linkRef(h.url) : null;
     return h.kind === "link" && (h.url === url || linked !== null && isSameRef(linked, ref));
@@ -3364,6 +3392,17 @@ var LINE_ANSWER = /(?:^|\n)\s*(?:[QqDd#]\s?)?(\d{1,2})\s*[.):\-–]\s*\S/g;
 var INLINE_ANSWER = /\s(?:[QqDd#]\s?)?(\d{1,2})\s*[.)]\s+\S/g;
 var ACCEPT_ALL = /^\s*(go|go ahead|yes|yep|yeah|sure|ok|okay|sgtm|lgtm|sounds good|do it|proceed|all good|ship it)\s*[.!]*\s*$/i;
 var ACCEPT_RECS = /\b(all|both|everything|your)\b[^.\n]{0,40}\b(recommend\w*|recs?|suggest\w*|picks?|calls?)\b/i;
+function pressedFirstNote(host, messages2) {
+  return [
+    `inbox: the user pressed this in ${host.surface} just before they typed this prompt. It counts the same as a message from them:`,
+    messages2,
+    "The prompt is newer. Where the two differ, follow the prompt."
+  ].join(NL3);
+}
+function pressedEarlierLine(count) {
+  const [pressed2, answers2] = count === 1 ? ["this", "this answer"] : ["these answers", "these answers"];
+  return `The user pressed ${pressed2} before the last message they typed. If that message is above, follow it where the two differ. If you see none, go by ${answers2}.`;
+}
 function answerNote(ledger, text3) {
   const lines = [];
   const batch = answerableBatch(ledger, ledger.turn);
@@ -3680,6 +3719,10 @@ function isActiveTurn(v) {
   const t = fieldsOf(v);
   return t !== null && isNumber(t.turn) && isTime2(t.at) && isRunner(t.runner) && isAbsentOr(t.id, "string");
 }
+function isTypedTime(v) {
+  const typed = fieldsOf(v);
+  return typed !== null && isTime2(typed.at) && isTime2(typed.since);
+}
 var HOW_ENDED = { finished: true, failed: true, cancelled: true };
 function isTurnEnd(v) {
   const e = fieldsOf(v);
@@ -3710,6 +3753,7 @@ function savedPresence(saved) {
     ...kept(fields, "turnStartedAt", isTime2),
     ...kept(fields, "lastReplyAt", isTime2),
     ...kept(fields, "lastTypedMessageAt", isTime2),
+    ...kept(fields, "typedTime", isTypedTime),
     ...kept(fields, "activeTurn", isActiveTurn),
     ...kept(fields, "lastTurnEnd", isTurnEnd),
     ...kept(fields, "lastHere", isLastHere),
@@ -5379,6 +5423,21 @@ function withUnconfirmed(lastActions, message2, pressedAt, deliveryId) {
     ])
   );
 }
+function withAcceptedSend(lastActions, rows, at2, message2, deliveryId) {
+  return withQueuedDelivery(
+    lastActions,
+    rows,
+    at2,
+    (text3) => text3 === message2,
+    (previous) => ({
+      state: "queued",
+      message: message2,
+      id: deliveryId,
+      ...previous.sentAt !== void 0 && { sentAt: previous.sentAt }
+    }),
+    deliveryId
+  );
+}
 function withQueuedDelivery(lastActions, rows, at2, matches, delivery, deliveryId) {
   const changed = rows.flatMap((id) => {
     const a = lastActions[id];
@@ -5399,6 +5458,17 @@ function withFailure(lastActions, rows, at2, reason, deliveryId) {
     () => true,
     () => ({ state: "failed", reason, ...deliveryId ? { id: deliveryId } : {} }),
     deliveryId
+  );
+}
+function withRewrite(lastActions, rows, at2, message2, entered, deliveryId) {
+  return Object.fromEntries(
+    Object.entries(lastActions).map(([id, action]) => [
+      id,
+      rows.includes(id) ? withDeliveries(
+        action,
+        ({ at: sentAt, delivery }) => sentAt === at2 && (delivery.state === "queued" || delivery.state === "unconfirmed") && (deliveryId ? delivery.id === deliveryId : delivery.id === void 0) && delivery.message === message2 ? { ...delivery, message: entered } : delivery
+      ) : action
+    ])
   );
 }
 
@@ -5642,27 +5712,6 @@ code problem stuff part green current new old latest previous mentioned proposed
   )
 );
 
-// ../core/domain/conversation.ts
-var FENCE = "```";
-var CUT_END = `
-${CUT.replace(/[[\]]/g, "\\$&")}
-(?:${FENCE}
-)?(?=
-|$)`;
-var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
-var PASTE_TAG = /<\/?pasted_content\b[^>]*(>|$)/g;
-function withoutAgentMessages(text3, keepPositions) {
-  return text3.replace(AGENT_MESSAGE, (message2, end) => {
-    if (!end) return message2;
-    return keepPositions ? message2.replace(/[^\n]/g, " ") : "";
-  });
-}
-function isAgentMessage(person) {
-  const text3 = person ?? "";
-  const typed = withoutAgentMessages(text3, false);
-  return typed !== text3 && typed.replace(PASTE_TAG, (tag, end) => end ? "" : tag).trim() === "";
-}
-
 // ../core/domain/ledger-update-checks.ts
 var BARE_ANSWER_WORDS = new Set(
   `yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue
@@ -5688,6 +5737,11 @@ function reopenOnFailure(ledger, id, at2) {
   }
   const finding = ledger.closedFindings.findLast((f) => f.id === id);
   return finding && finding.closedAt >= at2 && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger;
+}
+function withAnswerMessage(ledger, rows, deliveryId) {
+  const isCarried = (c) => c.how === "answered" && rows.some((r) => r.id === c.id && r.at === c.at);
+  if (!ledger.closed.some(isCarried)) return ledger;
+  return { ...ledger, closed: ledger.closed.map((c) => isCarried(c) ? { ...c, answerMessage: { id: deliveryId } } : c) };
 }
 function reopenRefusedAnswers(ledger, deliveryId) {
   return ledger.closed.filter((c) => c.answerMessage?.id === deliveryId).reduce((l, c) => withAnswersTakenBack(reopenItem(l, c.id), c.id, c.at), ledger);
@@ -5761,6 +5815,10 @@ function remoteCommandState(log, s) {
 async function commandsOf(store, s) {
   return remoteCommandState(withLegacy(store ? await store.read() : EMPTY_LOG, s), s);
 }
+async function appliedCommands(store, s) {
+  const { commands } = await commandsOf(store, s);
+  return new Set(Object.entries(commands).flatMap(([id, c]) => c.state === "applied" ? [id] : []));
+}
 function hasCommandRows(s) {
   return Object.values(s.lastActions).some((last) => last.commandId !== void 0) || s.ledger.closed.some((c) => c.commandId !== void 0) || s.sent.some((send) => send.phase === "uncertain" && send.commandIds?.length);
 }
@@ -5772,6 +5830,19 @@ function pendingCommandRows(s) {
   });
   const closed = s.ledger.closed.flatMap((c) => c.commandId && isDoneNoticeDue(c, s.ledger.turn) ? [c.id] : []);
   return [...rows, ...closed];
+}
+async function confirmRemoteDelivery(host, state, deliveryId) {
+  const attempt = state.sent.find((send) => send.deliveryId === deliveryId);
+  const commandIds = attempt?.commandIds ?? [];
+  if (commandIds.length === 0) return;
+  if (!host.readDurable || !host.commands) throw new Error("This host cannot confirm saved delivery attempts.");
+  const saved = await host.readDurable();
+  const durable = saved.sent.find((send) => send.deliveryId === deliveryId);
+  const isSaved = attempt && durable && JSON.stringify(attempt) === JSON.stringify(durable);
+  if (!isSaved) throw new Error("The delivery attempt could not be confirmed saved. Nothing was sent.");
+  const log = await host.commands.update((log2) => remoteCommandState(withLegacy(log2, saved), saved));
+  if (!commandIds.every((id) => log.commands[id]?.deliveryId === deliveryId))
+    throw new Error("The delivery attempt could not be confirmed saved. Nothing was sent.");
 }
 async function saveDeliveryOutcome(store, carried, deliveryId, outcome) {
   if (!store || carried.ids.length === 0) return;
@@ -5871,8 +5942,8 @@ function tabWideProblem(prs) {
   return prs.failure ? fetchFailureWords(prs.failure) : null;
 }
 function unreadPrs(prs, links) {
-  const { tracked } = splitLinked(prs, links);
-  const refs = prs.branchRef && !tracked.includes(prs.branchRef) ? [...tracked, prs.branchRef] : tracked;
+  const { tracked: tracked2 } = splitLinked(prs, links);
+  const refs = prs.branchRef && !tracked2.includes(prs.branchRef) ? [...tracked2, prs.branchRef] : tracked2;
   return refs.flatMap((ref) => {
     const view = prs.views[ref];
     if (view?.error) return [{ ref, why: view.error, hasBlock: true }];
@@ -5933,10 +6004,10 @@ var DISMISSED_VIEW_KEPT_MS = 6e4;
 function keptPrViews({ prViews, ledger, lastActions, shownSince }, now) {
   const entries = Object.entries(prViews.views);
   if (entries.length === 0) return prViews;
-  const tracked = trackedPrRefs(prViews, ledger);
+  const tracked2 = trackedPrRefs(prViews, ledger);
   const linked = new Set(tabPrs(ledger));
   const isViewKept = (ref) => {
-    if (tracked.has(ref)) return true;
+    if (tracked2.has(ref)) return true;
     if (linked.has(ref) && isLeftOut(prViews, ref, ledger.madePrs)) return true;
     const at2 = dismissedAt(lastActions, ref);
     return at2 !== null && (now - at2 < DISMISSED_VIEW_KEPT_MS || isShownSince(at2, shownSince));
@@ -5961,10 +6032,10 @@ function drawnPrs(prState, links, lastActions, placing) {
   const ranked = links.prOrder?.refs ?? [];
   const views = Object.values(prState.views);
   if (views.length === 0) return [];
-  const tracked = trackedPrRefs(prState, links);
-  const candidates = views.filter((pr) => tracked.has(pr.ref) || dismissal(lastActions, pr.ref) !== null);
+  const tracked2 = trackedPrRefs(prState, links);
+  const candidates = views.filter((pr) => tracked2.has(pr.ref) || dismissal(lastActions, pr.ref) !== null);
   const drawn = inPrOrder(candidates, ranked).flatMap((pr) => {
-    if (tracked.has(pr.ref)) return [{ pr, state: { is: "open" } }];
+    if (tracked2.has(pr.ref)) return [{ pr, state: { is: "open" } }];
     const mark = dismissal(lastActions, pr.ref);
     if (mark === null) return [];
     const state = settledPrState(mark, now, settleWindowMs, (placing.undoOut ?? []).includes(prMarkId(pr.ref)));
@@ -8145,7 +8216,7 @@ function endedLinkedPrs(s) {
 
 // ../core/view/link-targets.ts
 function linkTargetsOf(s, { prs, findings, lastActions, sync, turns }, now) {
-  const { tracked, repo } = sessionPrs(s);
+  const { tracked: tracked2, repo } = sessionPrs(s);
   const isSent = threadSentIn(lastActions);
   return {
     prs: openPrViews(prs.drawn).filter((pr) => pr.state === "OPEN").map((pr) => ({
@@ -8168,7 +8239,7 @@ function linkTargetsOf(s, { prs, findings, lastActions, sync, turns }, now) {
       review: null,
       isOnTab: prs.drawn.some((d) => d.pr.ref === pr.ref)
     })),
-    knownPrs: [...new Set(tracked.map((pr) => pr.ref))],
+    knownPrs: [...new Set(tracked2.map((pr) => pr.ref))],
     findings: findings.rows.flatMap((r) => r.finding && r.state.is !== "settled" ? [r.finding] : []),
     repo
   };
@@ -8295,6 +8366,53 @@ function prTabOf(s, lastActions, now, { shownSince, timesAway, listInput, undoSh
 }
 
 // ../core/runtime/session-presses.ts
+var attemptRunner = (commands) => commands ? { runner: commands.runner } : {};
+async function recordDelivery(host, deliveryId, outcome, updateRows) {
+  let carried = { ids: [], arrived: false };
+  await host.update((session) => {
+    const result = completedAttempt(session, deliveryId, outcome);
+    carried = result.carried;
+    return updateRows ? updateRows(result.session) : result.session;
+  });
+  await saveDeliveryOutcome(host.commands, carried, deliveryId, outcome);
+}
+function completedAttempt(state, deliveryId, outcome) {
+  const index = state.sent.findIndex((s) => s.deliveryId === deliveryId);
+  const attempt = state.sent[index];
+  if (!attempt) return { session: state, carried: { ids: [], arrived: false } };
+  const ids = attempt.commandIds ?? [];
+  if (outcome.state === "rejected") {
+    const sent = state.sent.filter((s) => s.deliveryId !== deliveryId);
+    return { session: { ...state, sent }, carried: { ids, arrived: false } };
+  }
+  const accepted = outcome.state === "accepted";
+  const text3 = accepted ? outcome.entered ?? attempt.text : attempt.text;
+  const earlierUnknown = accepted && state.sent.some((s, i) => i < index && s.text === text3 && (s.phase === "attempting" || s.phase === "uncertain"));
+  const arrived = accepted && outcome.isInTurn === true && !earlierUnknown;
+  let lastActions = state.lastActions;
+  if (accepted) {
+    const queued = !arrived && !earlierUnknown;
+    for (const { row, at: at2 } of sendsWithId(lastActions, deliveryId)) {
+      if (text3 !== attempt.text) lastActions = withRewrite(lastActions, [row], at2, attempt.text, text3, deliveryId);
+      if (queued) lastActions = withAcceptedSend(lastActions, [row], at2, text3, deliveryId);
+    }
+    if (arrived) lastActions = withArrival(lastActions, text3, void 0, deliveryId);
+    if (earlierUnknown) lastActions = withUnconfirmed(lastActions, text3, void 0, deliveryId);
+  }
+  const session = {
+    ...state,
+    lastActions,
+    sent: state.sent.map(
+      (s) => s.deliveryId === deliveryId ? {
+        ...s,
+        text: text3,
+        phase: accepted ? "accepted" : "uncertain",
+        queuedId: accepted ? outcome.queuedId : null
+      } : s
+    )
+  };
+  return { session, carried: { ids, arrived } };
+}
 function rowsInPlace(s, now = Date.now(), viewers = {}) {
   const rows = /* @__PURE__ */ new Set([
     ...s.heldRows,
@@ -8333,6 +8451,146 @@ function pruned(s, now = Date.now(), viewers = {}) {
 
 // ../core/runtime/host-prs.ts
 var PRS_HIDDEN_REFRESH_MS = 10 * 6e4;
+
+// ../core/runtime/held-sends.ts
+async function appliedIn(host, s) {
+  return hasCommandRows(s) ? appliedCommands(host.commands, s) : /* @__PURE__ */ new Set();
+}
+function canGoBeside(s, id, last) {
+  const closed = s.ledger.closed.findLast((c) => c.id === id && c.at === last.at);
+  return last.delivery?.state === "held" && !closed?.item?.dialog;
+}
+function orderedMessage(s, rows) {
+  const typed = s.presence.typedTime;
+  const isEarlier = ({ id, last }) => !!typed && isPressedBefore(typed, last.at) && canGoBeside(s, id, last);
+  const earlier = rows.filter(isEarlier);
+  const later = rows.filter((row) => !isEarlier(row));
+  const line = earlier.length > 0 ? [pressedEarlierLine(earlier.length)] : [];
+  return [...earlier.map((row) => row.held.message), ...line, ...later.map((row) => row.held.message)].join("\n");
+}
+var releasing = /* @__PURE__ */ new Map();
+function tracked(release) {
+  let delivering = () => {
+  };
+  const delivered = new Promise((resolve3) => delivering = resolve3);
+  let ended = { resolve: () => {
+  }, reject: () => {
+  } };
+  const done = new Promise((resolve3, reject) => ended = { resolve: resolve3, reject });
+  const started = { delivered, done, hasReachedHost: false };
+  let current = null;
+  const track = (deliveryId) => {
+    if (current !== null && releasing.get(current) === started) releasing.delete(current);
+    current = deliveryId;
+    if (deliveryId !== null) releasing.set(deliveryId, started);
+  };
+  release(track, () => {
+    started.hasReachedHost = true;
+    delivering();
+  }).finally(() => track(null)).then(ended.resolve, ended.reject);
+  return started;
+}
+function refusedHeld(s, id, reason) {
+  const last = s.lastActions[id];
+  if (last?.delivery?.state !== "held") return s;
+  return {
+    ...reopenedOnRefusal(s, id, last.at),
+    lastActions: { ...s.lastActions, [id]: { ...last, delivery: { state: "failed", reason } } }
+  };
+}
+function releaseRows(host, ids, isEarly, isBesideTyped = false) {
+  return tracked((track, delivering) => releaseTracked(host, ids, { isEarly, isBesideTyped }, track, delivering));
+}
+async function releaseTracked(host, ids, { isEarly, isBesideTyped }, track, delivering) {
+  let attempt = null;
+  const attemptId = host.newId();
+  const applied2 = await appliedIn(host, await host.read());
+  const started = await host.update(async (s) => {
+    attempt = null;
+    track(null);
+    const now = await host.now();
+    const rows = ids.flatMap((id) => {
+      const last = s.lastActions[id];
+      const held = last?.delivery;
+      if (!last || held?.state !== "held" || held.until > now && !isEarly) return [];
+      if (last.commandId && !applied2.has(last.commandId)) return [];
+      return [{ id, last, held }];
+    });
+    const first = rows[0];
+    if (!first) return s;
+    await host.prepare?.(s);
+    const text3 = isBesideTyped ? rows.map((row) => row.held.message).join("\n") : orderedMessage(s, rows);
+    const commandIds = rows.flatMap((row) => row.last.commandId ? [row.last.commandId] : []);
+    const deliveryId = rows.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId;
+    const pressedRows = rows.map((row) => ({ id: row.id, at: row.last.at }));
+    attempt = { kind: "held", rows: pressedRows, deliveryId, text: text3 };
+    track(deliveryId);
+    const delivery = {
+      state: host.isDeliveryHeldUntilRun ? "queued" : "unconfirmed",
+      message: text3,
+      id: deliveryId,
+      sentAt: now
+    };
+    const { turnsStarted } = s.presence;
+    const sentRows = Object.fromEntries(rows.map((row) => [row.id, { ...row.last, turnsStarted, delivery }]));
+    return {
+      ...s,
+      ledger: withAnswerMessage(s.ledger, pressedRows, deliveryId),
+      lastActions: { ...s.lastActions, ...sentRows },
+      sent: [
+        ...s.sent,
+        {
+          text: text3,
+          press: first.held.by,
+          at: now,
+          row: first.id,
+          queuedId: null,
+          pressedAt: first.last.at,
+          deliveryId,
+          phase: "attempting",
+          commandIds,
+          ...attemptRunner(host.commands)
+        }
+      ]
+    };
+  }).catch(async (err) => {
+    const reason = err instanceof Error ? err.message : String(err);
+    await host.update((s) => ids.reduce((refused, id) => refusedHeld(refused, id, reason), s));
+    return null;
+  });
+  if (started) await sendDeferred(host, started, attempt, delivering);
+}
+async function sendDeferred(host, started, send, delivering) {
+  if (!send) return;
+  const { deliveryId, text: text3 } = send;
+  const reasonOf = (err) => err instanceof Error ? err.message : String(err);
+  const outcome = await confirmRemoteDelivery(host, started, deliveryId).then(() => host.read()).then(
+    (s) => {
+      const sending = host.deliver(s, text3, deliveryId).catch((err) => ({ state: "unconfirmed", reason: reasonOf(err) }));
+      delivering();
+      return sending;
+    },
+    (err) => ({ state: "rejected", reason: reasonOf(err) })
+  );
+  await recordDelivery(host, deliveryId, outcome, (after) => {
+    if (outcome.state === "accepted") return after;
+    if (outcome.state === "unconfirmed") {
+      const at2 = send.kind === "held" ? send.rows[0]?.at : void 0;
+      return { ...after, lastActions: withUnconfirmed(after.lastActions, text3, at2, deliveryId) };
+    }
+    const { reason } = outcome;
+    if (send.kind === "done") {
+      const woken = after.ledger.closed.filter((c) => c.doneNotification?.id === deliveryId);
+      const lastActions = woken.reduce(
+        (actions, c) => withFailure(actions, [c.id], c.at, reason, deliveryId),
+        after.lastActions
+      );
+      return { ...after, lastActions, ledger: reopenRefusedDone(after.ledger, deliveryId) };
+    }
+    const refused = send.rows.reduce((failed, row) => withRefusedSend(failed, row, reason, deliveryId), after);
+    return { ...refused, ledger: reopenRefusedAnswers(refused.ledger, deliveryId) };
+  });
+}
 
 // ../core/runtime/session-presence.ts
 var TURN_SEEN_MS = 6e4;
@@ -9080,8 +9338,8 @@ function dismissedPrs({ lastActions }) {
 }
 function namedAmong(s, refs, text3) {
   if (refs.length === 0) return [];
-  const { tracked, repo } = sessionPrs(s);
-  const known = [.../* @__PURE__ */ new Set([...tracked.map((t) => t.ref), ...refs])];
+  const { tracked: tracked2, repo } = sessionPrs(s);
+  const known = [.../* @__PURE__ */ new Set([...tracked2.map((t) => t.ref), ...refs])];
   const named2 = new Set(namedPrs(proseOf(text3), known, repo).map((ref) => ref.toLowerCase()));
   return refs.filter((ref) => named2.has(ref.toLowerCase()));
 }
@@ -9255,6 +9513,7 @@ function messageTyped(s, at2, text3) {
   const here = personHere(look === null ? s : noteShown(s, look.startedAt, at2, hereBefore), at2);
   return { ...here, presence: { ...here.presence, lastTypedMessageAt: at2 } };
 }
+var withTypedTime = (s, typedTime) => typedTime ? { ...s, presence: { ...s.presence, typedTime } } : s;
 function cutOffTurn(s, now, isRunnerGone = false) {
   const { isTurnRunning, turnsStarted } = s.presence;
   if (!isTurnRunning) return s;
@@ -9263,7 +9522,7 @@ function cutOffTurn(s, now, isRunnerGone = false) {
   const lost = isRunnerGone && open3 ? { ...open3, isLost: true } : null;
   return {
     ...ended,
-    turn: { ...ended.turn, cutOff: { turnsStarted, isRead: false } },
+    turn: { ...ended.turn, cutOff: { turnsStarted, isRead: false, at: now } },
     presence: { ...ended.presence, activeTurn: lost }
   };
 }
@@ -9327,11 +9586,11 @@ function noteCommandOutput(s, command, output) {
 }
 function endTurn(host, ended, reply, isOpen2, now, { tab = null, queuesEmptyReply = false } = {}) {
   const s = withPrsAskedBack(ended, reply);
-  const { tracked, repo } = sessionPrs(s);
+  const { tracked: tracked2, repo } = sessionPrs(s);
   const named2 = replyPrRefs(
     reply,
     repo,
-    tracked.map((t) => t.ref)
+    tracked2.map((t) => t.ref)
   );
   const isKept = (ref) => !isDismissed(s.lastActions, ref);
   const links = named2.links.filter(isKept);
@@ -10819,6 +11078,7 @@ function dataDir(env) {
 }
 
 // src/hook.ts
+import { randomUUID as randomUUID3 } from "node:crypto";
 import { readdir as readdir9, readFile as readFile13, rm as rm6 } from "node:fs/promises";
 import { join as join15 } from "node:path";
 
@@ -10826,6 +11086,46 @@ import { join as join15 } from "node:path";
 var TAB_OPEN_MS = 15e3;
 function isTabOpen(tabSeenAt, now) {
   return tabSeenAt > 0 && now - tabSeenAt < TAB_OPEN_MS;
+}
+
+// ../core/runtime/pressed-before-typed.ts
+async function givePressedBefore(names, host, text3, typed, roomBytes = Infinity) {
+  const s = await host.read();
+  const isFromPress = s.sent.some((x) => x.text.trim() === text3.trim());
+  if (!typed || isFromPress) return null;
+  const applied2 = await appliedIn(host, s);
+  const held = Object.entries(s.lastActions).flatMap(([id, last]) => {
+    const isReady = canGoBeside(s, id, last) && (!last.commandId || applied2.has(last.commandId));
+    if (last.delivery?.state !== "held" || !isReady || !isPressedBefore(typed, last.at)) return [];
+    return [{ id, at: last.at, message: last.delivery.message }];
+  }).sort((a, b) => a.at - b.at);
+  const note = pressedFirstNote(names, held.map((row) => row.message).join("\n"));
+  const isTooLong = new TextEncoder().encode(note).byteLength > roomBytes;
+  if (held.length === 0 || isTooLong) return null;
+  const given = [];
+  const beside = {
+    ...host,
+    isDeliveryHeldUntilRun: true,
+    deliver: async (_s, message2, deliveryId) => {
+      given.push({ note: pressedFirstNote(names, message2), deliveryId });
+      return { state: "accepted", queuedId: null };
+    }
+  };
+  const ids = held.map((row) => row.id);
+  await releaseRows(beside, ids, true, true).done;
+  return given[0] ?? null;
+}
+async function pressedBeforeRead(host, deliveryId) {
+  await host.update((s) => {
+    const text3 = s.sent.find((send) => send.deliveryId === deliveryId)?.text;
+    if (text3 === void 0) return s;
+    return {
+      ...s,
+      lastActions: withArrival(s.lastActions, text3, void 0, deliveryId),
+      sent: s.sent.filter((send) => send.deliveryId !== deliveryId)
+    };
+  });
+  await markArrived(host.commands, deliveryId);
 }
 
 // src/deliver.ts
@@ -11602,8 +11902,8 @@ function applyTurnEvent(s, e, {
       const hasMissedTurns = base.presence.turnsStarted > base.presence.turnsApplied;
       const hasMissedSteps = base.lastStepCount !== null && e.initialNumSteps > base.lastStepCount + 1;
       const shouldMarkBehind = (unseen || hasMissedTurns || hasMissedSteps) && base.presence.ledgerState === "current";
-      const tracked = withStepCount(base, e.initialNumSteps);
-      const next = shouldMarkBehind ? { ...tracked, presence: { ...tracked.presence, ledgerState: "behind" } } : tracked;
+      const tracked2 = withStepCount(base, e.initialNumSteps);
+      const next = shouldMarkBehind ? { ...tracked2, presence: { ...tracked2.presence, ledgerState: "behind" } } : tracked2;
       const note = startContext(host, next, unseen ? void 0 : "resume");
       return {
         state: next,
@@ -11631,8 +11931,9 @@ function applyTurnEvent(s, e, {
       const base = withStepCount(withMeta(withoutHookDialog(told), e), e.initialNumSteps);
       const r = notePrompt(host, base, e.text, isOpen2, delegate, true, now);
       const turnStartStep = e.initialNumSteps ?? base.lastStepCount ?? 0;
+      const typed = typedSinceTurn(s, e.text, now);
       const next = {
-        ...r.sentBy === null ? messageTyped(r.state, now, e.text) : r.state,
+        ...r.sentBy === null ? withTypedTime(messageTyped(r.state, now, e.text), typed) : r.state,
         turnStartStep,
         isCommandTurn: false
       };
@@ -11878,6 +12179,22 @@ async function handleHook(stdin, deps) {
     const isRootChange = isRootHook && tracker.root !== root;
     const isStart = isRootChange || preview.some((event) => event.kind === "started" || event.kind === "resumed");
     if (!isDesktop && isStart) await deps.herdrTerminal?.start(root);
+    const typed = preview.find((event) => event.kind === "prompt");
+    if (typed) {
+      const store = agyStore.sessionStore(dir, root, now, async () => void 0);
+      const held = {
+        ...store,
+        commands: lockedCommandStore(dir, root, now),
+        newId: randomUUID3,
+        settleWindowMs: SETTLED_MS
+      };
+      const message2 = typedSinceTurn(await store.read(), typed.text, now());
+      const pressedFirst = await givePressedBefore(host, held, typed.text, message2);
+      if (pressedFirst) {
+        await pressedBeforeRead(held, pressedFirst.deliveryId);
+        applied2.notes.push(pressedFirst.note);
+      }
+    }
     let next = tracker;
     await agyStore.sessionStore(dir, root, now, async () => void 0).update((s) => {
       const r = turnEvents(tracker, e, {
