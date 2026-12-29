@@ -124,10 +124,19 @@ function withPlanReleased(o: SessionStatus): SessionStatus {
   return { ...o, goal: { ...goal, source: goal.source === 'typed' ? 'typed' : 'inferred', releasedSetAt } }
 }
 
-/** Whether an answer applied at `now` moved work on the goal. One that parks a milestone, or folds other work away, did not. */
-function isWorkResumed(o: SessionStatus, now: number): boolean {
+/**
+ * Whether the answer that turned `before` into `o` at `now` moved work on the goal. One that parks a milestone, folds
+ * other work away, or gives waiting or finished work only new words did not.
+ */
+function isWorkResumed(before: SessionStatus, o: SessionStatus, now: number): boolean {
   const kept = new Set(o.milestones.filter(m => m.status !== 'dropped').map(m => m.id))
-  const isMoved = (x: Subject | Milestone) => x.changedAt === now && x.status !== 'queued' && x.status !== 'dropped'
+  const statusBefore = new Map([...before.milestones, ...before.subjects].map(x => [x.id, x.status]))
+  const isMoved = (x: Subject | Milestone) => {
+    const isParked = x.status === 'queued' || x.status === 'dropped'
+    const isReworded = x.status !== 'working' && statusBefore.get(x.id) === x.status
+
+    return x.changedAt === now && !isParked && !isReworded
+  }
 
   return (
     o.milestones.some(isMoved) ||
@@ -151,7 +160,7 @@ export function withReleaseSettled(
   if (o.goal?.releasedSetAt === undefined) return null
   const { releasedSetAt: agentSetAt, ...goal } = o.goal
   const returned = apply({ ...o, goal: { ...goal, source: goal.source === 'typed' ? 'typed' : 'agent', agentSetAt } })
-  if (returned === null || isWorkResumed(returned, now)) return returned
+  if (returned === null || isWorkResumed(o, returned, now)) return returned
 
   return isReadBefore ? withPlanReleased(returned) : apply({ ...o, goal })
 }
