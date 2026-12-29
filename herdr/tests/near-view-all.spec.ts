@@ -23,6 +23,7 @@ import {
   terminalOf,
   toAll,
   writeAsks,
+  visitAllAgain,
 } from './agents'
 import { allOf, hostTasks, sessionFiles, setExtraTerminals, type Painted } from './gpui-stand-in'
 import { drawnAgain, openCounted, stopStep } from './stopped-draws'
@@ -207,11 +208,16 @@ test('rows that open out of sight on All glide in empty boxes, and show their wo
           return [n.id, { ids, strokes, height: content?.style.h, hasWords: nodes.some(k => k.text), isHidden }]
         }),
     )
-  await writeAsks(panel, WORKER, false)
+  for (const a of [SAME_ID, WORKER]) await writeAsks(panel, a, false)
+  visitAllAgain(panel)
   for (let draws = 0; draws < 10; draws += 1) measure(panel)
   later(60_000)
   scrollTo(40)
-  await writeAsks(panel, WORKER, true)
+  for (const a of [SAME_ID, WORKER]) await writeAsks(panel, a, true)
+  measure(panel)
+  const { rows } = panel.panel.drawn.on.all ?? {}
+  if (!rows?.newRows) throw new Error('nothing waits to come onto All')
+  panel.panel.scopes.all.handleButton(rows.newRows.button, rows, panel.panel.steps.contextOf(panel.cx as never))
   measure(panel)
   later(HOLD_MS)
   measure(panel)

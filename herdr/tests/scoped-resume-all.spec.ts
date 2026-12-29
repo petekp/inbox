@@ -198,6 +198,7 @@ test('Resume all resumes every stopped session in the All scope and reports each
   files.set('/app/inbox/sessions/s-old.json', envelope('s-old', stopped(now - 1000, null, false), false))
   const last = later + SETTLED_MS + 1000
   await controller.provider.refresh(NO_WAIT, false, last)
+  list.isOpening = true
   const allResumed = headingOf(draw(last).blocks)
   expect(allResumed.count).toBeNull()
   expect(allResumed.buttons).toEqual([])

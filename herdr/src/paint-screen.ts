@@ -12,6 +12,7 @@ import type { ListScroll } from './paint-list'
 import { fitEl } from './paint-space'
 import { EDGE, LINE, TEXT } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
+import type { NewRowsButton } from './still-all'
 
 /** Paints the panel's root box with the background, text style and width listener shared by every screen. */
 export function rootScreenEl(t: Theme, onWidth: (size: { width: number; height: number }, cx: Context) => void) {
@@ -89,6 +90,7 @@ export function listPageEls(
     /** The open field that no row of this page draws yet, or null. */
     heldField: TextareaState | null
     scroll: ListScroll | null
+    newRows: NewRowsButton | null
     own: (cx: Context) => PaneContext
     scrolling: (cx: Context) => PaneContext
     onListHeight: (size: { width: number; height: number }, cx: Context) => void
@@ -102,6 +104,7 @@ export function listPageEls(
     scroll: args.scroll,
     place: listPlace,
     rows: args.rows,
+    newRows: args.newRows,
     isLeaving: args.isLeaving,
     own: args.own,
     scrolling: args.scrolling,

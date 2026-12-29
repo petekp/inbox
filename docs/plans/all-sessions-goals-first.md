@@ -41,7 +41,7 @@ A new shared module in `core/view`, `projects-page.ts`, owns the rules below. It
 
 **A session with no known repository.** It takes the repository another session gives for the same folder on the same machine. Otherwise it is in a project of its own, under the session's name. This covers an older summary, a folder with no such remote and the home folder. Two worktrees of a repository with no remote are two projects.
 
-**Sessions not read yet.** A session joins a project once its first read lands, so none moves between projects. Until every session is read, the page says how many are left. `degradedBanners` still names an unreachable machine, and `canSayNothingNeeded` still decides whether an empty page may say that nothing waits.
+**Sessions not read yet.** A session joins a project once its first read lands, so none moves between projects. The first time the page opens, it shows only that it reads the sessions until all are read, or for three seconds. After that it says how many are left. `degradedBanners` still names an unreachable machine, and `canSayNothingNeeded` still decides whether an empty page may say that nothing waits.
 
 **Names.** A project is named by its repository without the owner. A GitLab project is named by its last part. The rest follows in muted text only when two projects on the page share a name.
 
@@ -59,7 +59,7 @@ When the session that has the goal stops, or waits at a permission or another di
 
 **Quiet sessions.** In a project that needs the person, sessions with no open work are behind one line, "Quiet", which opens in place. A session that finishes while the person is on the page keeps its place until they come again. A project that needs nothing is one line: a dot, its name, and what its busiest or latest session does now. A session that does not answer has "unreachable" or "can't be read" after its name, and is never called idle. When a session that a coordinator runs does not answer, the goal's line names it, as in "unreachable: Tides". It opens that session's page, or lists its sessions in place when it has several.
 
-**Order.** Projects with a stopped turn, a permission, an open dialog or a waiting helper come first, then those with questions, then tasks, then PRs, then those that work, then the rest. The newest row breaks a tie. The page sorts only as the person comes to it. Until they come again, `keepsShownOrder` holds the order, and a project that needed them stays open after its last row closes, so Undo stays in reach.
+**Order.** Projects with a stopped turn, a permission, an open dialog or a waiting helper come first, then those with questions, then tasks, then PRs, then those that work, then the rest. The newest row breaks a tie. The page sorts only as the person comes to it. Until they come again, `keepsShownOrder` holds the order, and a project that needed them stays open after its last row closes, so Undo stays in reach. In between, only the person's own presses change which rows show. A new row, or one whose words changed, waits behind a button that names its project, and a row that closed elsewhere stays, marked done. `core/view/still-page.ts` owns that.
 
 **Apps.** The app's name follows a goal only when the page's sessions run more than one app and the project has several goals.
 
@@ -106,7 +106,7 @@ The helper runs `projectsPage` and sends its result as lines, as it does for Sta
 
 1. The summary fields, with `docs/for-other-tools.md` and its test. Merged as [#2239](https://github.com/petekp/inbox/pull/2239).
 2. `projects-page.ts` and the Herdr page, with the two old forms deleted. It builds on the slides of [#2234](https://github.com/petekp/inbox/pull/2234), which is merged.
-3. Herdr's button "New from Harbor ↓", shown when a new row arrives below what is on screen. Until it lands, the new row waits in its place unannounced.
+3. Herdr's button "New from Harbor ↓", with All held still while the person looks at it ([#2286](https://github.com/petekp/inbox/issues/2286)).
 4. The Exact page, on the web and the iPhone. Waits for the `web-row-moves` branch, which changes `inbox-rows.contract` and `app.contract`.
 
 [#2173](https://github.com/petekp/inbox/pull/2173) changes how Status draws steps. No part waits for it. Whichever merges second checks that `steps[].state` still matches the bar.

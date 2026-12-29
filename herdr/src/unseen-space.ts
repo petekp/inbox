@@ -80,6 +80,14 @@ export class UnseenSpace {
     return isRoomForLine ? seen >= Math.min(LINE_PT, span.bottom - span.top) : seen > 0
   }
 
+  /** Whether block `id` starts above or below the lines of `window` that show between the edge fades, or 'in' it. */
+  sideOf(id: string, { y, height }: Window): 'above' | 'in' | 'below' {
+    const span = this.spans.get(id)
+    if (span === undefined || height === 0) return 'in'
+    if (span.bottom <= y + EDGE) return 'above'
+    return span.top >= y + height - END_SPACE ? 'below' : 'in'
+  }
+
   private unseenOf(starting: readonly string[], shut: ReadonlySet<string>): string[] {
     if (this.window === null || starting.length === 0) return []
     const from = this.window.y
