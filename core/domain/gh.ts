@@ -80,6 +80,18 @@ async function gitlabHostsFor(run: Run, folder: string, remotes: { url: string }
   return known
 }
 
+/**
+ * The path of each repository that a remote of a folder names, as `remotePathOf` gives it. The folder is the one
+ * `through` leads to, each from the one before, starting in `folder`. None when git finds no repository there.
+ */
+export async function remotePathsIn(run: Run, folder: string, through: string[]): Promise<string[]> {
+  const options = through.flatMap(next => ['-C', next])
+  const r = await run(['git', ...options, 'remote', '-v'], { cwd: folder, timeoutMs: GIT_TIMEOUT_MS })
+  const listed = r.code === 0 ? remotesIn(r.stdout) : []
+
+  return [...new Set(listed.flatMap(remote => remotePathOf(remote.url) ?? []))]
+}
+
 /** Each remote's name and URL, from `git remote -v`. */
 function remotesIn(listed: string): { name: string; url: string }[] {
   return listed.split('\n').flatMap(line => {

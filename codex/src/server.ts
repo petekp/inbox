@@ -96,7 +96,7 @@ export type ServerDeps = {
   /** The question before the tab installs the inbox's Herdr mod. Without it, the tab never asks. */
   herdrAsk?: CodexHerdrAsk
   delegate?: (sessionId: string) => Promise<DelegateSession | null>
-  /** The open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them for a `record` call. Without it, none. */
+  /** The open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelowReader` reads them for a `record` call. Without it, none. */
   asksBelow?: (input: Record<string, unknown>) => Promise<readonly AskBelow[]>
   /**
    * The Codex session that runs in the Herdr app terminal the server runs in, from the terminal's claim. The server asks

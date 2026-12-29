@@ -36,6 +36,13 @@ export function withWorkPaths(ledger: Ledger, paths: string[]): Ledger {
   return fresh.length === 0 ? ledger : { ...ledger, workPaths: [...known, ...fresh] }
 }
 
+/** The session once it is known to work in the repositories of `paths` too. */
+export function withWorkIn<S extends Pick<Session, 'ledger'>>(s: S, paths: string[]): S {
+  const ledger = withWorkPaths(s.ledger, paths)
+
+  return ledger === s.ledger ? s : { ...s, ledger }
+}
+
 /** The paths of the repositories a place's remotes name. */
 const pathsOfPlace = (place: Place | null): string[] => [
   ...(place?.repo ? [pathOfRepo(place.repo)] : []),

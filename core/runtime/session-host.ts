@@ -7,7 +7,8 @@ import type { GhRun, PrShared } from '../domain/pr-fetch'
 import type { Effect } from '../view/press-reducer'
 import type { AnswerMessage } from '../domain/press-messages'
 import type { DelegateSession } from '../remote/hc-terminals'
-import type { AskBelow } from '../domain/ask-match'
+import { NO_SESSIONS_BELOW, type SessionsBelow } from '../domain/ask-match'
+import { belowForUpdate, withReposBelow } from './work-below'
 import { parsedReply, applied } from './session-turns'
 import { needsCatchUp, appliedCatchUp } from './session-status'
 import type { SendOutcome } from './session-presses'
@@ -199,11 +200,8 @@ export type UpdateHost<S extends Session> = Pick<SessionHost<S>, 'now' | 'read' 
   /** The host's names, which the ledger call's system text uses. */
   names: Host
   delegate(): Promise<DelegateSession | null>
-  /**
-   * The open questions and tasks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them.
-   * An update adds no ask that repeats one of them. Absent, or when the read fails, none.
-   */
-  asksBelow?(): Promise<readonly AskBelow[]>
+  /** The sessions under this one. An update adds no ask that repeats one of theirs, and counts their repositories. */
+  sessionsBelow?(): Promise<SessionsBelow>
   /**
    * Has the inbox model read the whole conversation, and returns its answer for `runUpdates` to apply. Absent when
    * the host cannot read the conversation. Check `canAsk` after reading, before sending a transcript that may include a new turn.
@@ -320,8 +318,7 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
   let work = hasWork(await host.read())
   if (!work) return
   const isDelegate = (await host.delegate().catch(() => null)) !== null
-  const readBelow = async (): Promise<readonly AskBelow[]> =>
-    isDelegate || !host.asksBelow ? [] : host.asksBelow().catch(() => [])
+  const readBelow = () => belowForUpdate(host, isDelegate)
   try {
     while (work) {
       const held = await host.exclusive(async () => {
@@ -376,7 +373,7 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
                     )
                   : x
               let isApplied = true
-              const below = parsed ? await readBelow() : []
+              const below = parsed ? await readBelow() : NO_SESSIONS_BELOW
               const after = await host.update(x => {
                 if (x.presence.turnsApplied > s.presence.turnsStarted || x.overviewTurn > s.presence.turnsStarted) {
                   isApplied = false
@@ -387,7 +384,7 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
                   conversation: reply.kind === 'reply' ? reply.conversation : null,
                   askedAt,
                 }
-                return paged(appliedCatchUp(noted(x), s, answer, at, isDelegate, below))
+                return paged(withReposBelow(appliedCatchUp(noted(x), s, answer, at, isDelegate, below.asks), below))
               })
               if (!isApplied || !parsed) return 'stop' as const
               await host.previews?.write(after.ledger)
@@ -400,7 +397,7 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
             const kind = { call: 'ledger', reads: 'reply', isRetry: next.failed === true } as const
             const asked = await askedCall(host.ask, buildPrompt(ledgerRead(s), next.ex), systemText(host.names), kind)
             const parsed = parsedReply(next.ex, asked.text)
-            const below = parsed ? await readBelow() : []
+            const below = parsed ? await readBelow() : NO_SESSIONS_BELOW
             let isApplied = false as boolean
             const after = await host.update(async current => {
               const at = await host.now()
@@ -421,7 +418,7 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
               if (x.pending[0]?.turnsStarted !== next.turnsStarted || x.pending[0].ex.turn !== next.ex.turn) return x
               isApplied = parsed !== null
 
-              return paged(applied(x, parsed, at, promptAt, isDelegate, below))
+              return paged(withReposBelow(applied(x, parsed, at, promptAt, isDelegate, below.asks), below))
             })
             if (isApplied) {
               await host.previews?.write(after.ledger)

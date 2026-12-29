@@ -12,7 +12,7 @@ import {
   runUpdates as runSessionUpdates,
 } from '../../core/runtime/session-host'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
-import type { AskBelow } from '../../core/domain/ask-match'
+import type { SessionsBelow } from '../../core/domain/ask-match'
 import type { SessionPreviews } from '../../core/runtime/preview-pages'
 import type { Ask } from '../../core/runtime/session-host'
 import { refreshStatus as refreshSessionStatus } from '../../core/runtime/status-records'
@@ -248,7 +248,7 @@ export const runUpdates = (
   onWrite?: OnWrite,
   records?: StatusRecords,
   delegate: () => Promise<DelegateSession | null> = async () => null,
-  asksBelow?: () => Promise<readonly AskBelow[]>,
+  sessionsBelow?: () => Promise<SessionsBelow>,
   previews?: SessionPreviews,
 ): Promise<void> => {
   const store = sessionStore(dir, sessionId, now, onWrite)
@@ -260,7 +260,7 @@ export const runUpdates = (
     inOrder: statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS),
     records,
     delegate,
-    ...(asksBelow ? { asksBelow } : {}),
+    ...(sessionsBelow ? { sessionsBelow } : {}),
     ...(previews ? { previews } : {}),
     canReadBeforeTurn: true,
     catchUp: async (s, canAsk) => {

@@ -283,7 +283,7 @@ function completedAttempt<S extends Session>(
  * the agent has, as its host knows them. `delegate` names a verified delegate, or is null when
  * the host cannot verify its parent. `earlier` are the earlier answers the
  * `record` answer lists, from `core/runtime/history-store.ts:recordMatches`. `below` are the open asks of the sessions
- * under this one, from `core/remote/asks-below.ts:asksBelow`. `files` are what the host
+ * under this one, from `core/remote/asks-below.ts:asksBelowReader`. `files` are what the host
  * found on this computer for a `record` call.
  */
 export function recorded<S extends Session>(

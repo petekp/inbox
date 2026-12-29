@@ -5,11 +5,17 @@ import type { Ledger } from '../../types'
 
 const LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[\w.-]+\.localhost)(?::\d+)?[^\s"'`)\]]*/g
 
-const PR_CREATE = /\b(?:gh\s+pr|glab\s+mr)\s+create\b/
+const REPO_OPTION = String.raw`(?:\s+(?:-R|--repo)(?:\s+|=)?\S+)?`
+
+/** `gh pr create` or `glab mr create`, by either name, with `--repo` in any of its places. */
+const PR_CREATE = new RegExp(
+  String.raw`\b(?:gh${REPO_OPTION}\s+pr|glab${REPO_OPTION}\s+mr)${REPO_OPTION}\s+(?:create|new)\b`,
+)
 
 /**
  * What a finished shell command's output tells the inbox: an activity line for each local URL it printed, and, for
- * `gh pr create` or `glab mr create`, the PRs it named. `workPaths` are the repositories it pushed to or made a PR in.
+ * `gh pr create` or `glab mr create`, the PRs it named. `workPaths` are the repositories it printed that it pushed
+ * to, and those it made a PR in.
  */
 export function commandFindings(
   command: string,

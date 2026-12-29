@@ -32,6 +32,26 @@ test('a question naming a PR the session does not track offers it from the row, 
   expect(await pane.find({ text: /✓\sOpened\s#45$/ })).toBeDefined()
 })
 
+test("a quiet push counts the repository of the folder it ran in as the session's own", async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.folders = ['/tmp/project']
+  w.ghAnswers.push({
+    match: argv => argv.join(' ') === 'git -C ../site remote -v',
+    stdout: 'origin\tgit@github.com:acme/site.git (push)\n',
+  })
+  let workPaths: string[] | undefined
+  on('state.set', { plugin: 'inbox', key: 'session' } as const, async (_$, e, next) => {
+    workPaths = e.value.ledger.workPaths
+    return next(e)
+  })
+
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'cd ../site && git push -q' })
+  await clock.settle()
+  expect(workPaths).toEqual(['acme/site'])
+})
+
 test('a PR linked in a reply shows in the PRs tab, a task naming it opens it, its buttons send its conflicts and thread and say so, and its failing check waits on the person', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   const vars: Record<string, string> = {}

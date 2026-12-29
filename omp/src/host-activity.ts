@@ -15,6 +15,8 @@ import {
   nameInWords,
   waitsOnDelegate,
 } from '../../core/domain/children'
+import { quietPushPaths } from '../../core/domain/quiet-push'
+import { withWorkIn } from '../../core/domain/session-repos'
 import { childEnded } from '../../core/domain/status-children'
 import { refreshStatus } from '../../core/runtime/status-records'
 import { activityOf, askOutcome, askQuestions } from './tool-calls'
@@ -242,13 +244,15 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
     const command = event.toolName === 'bash' && typeof event.input.command === 'string' ? event.input.command : null
     if (activity || command !== null) {
       const at = deps.now()
+      const output = textOfBlocks(event.content)
+      const pushed = command === null ? [] : await quietPushPaths(context.run, command, output, ctx.cwd)
       let addsPr = false
       let isClaimed = false
       try {
         await change(id, s => {
           let after = noteActivity(turnSeen(s, OWN_PROCESS, at), activity)
           if (command !== null) {
-            after = noteCommandOutput(after, command, textOfBlocks(event.content))
+            after = withWorkIn(noteCommandOutput(after, command, output), pushed)
             addsPr = addsTabPr(s, after)
             after = statusChanged(after, o => delegatesRan(o, command, at))
           }

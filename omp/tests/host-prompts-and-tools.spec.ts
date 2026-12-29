@@ -227,6 +227,15 @@ test('a bash result notes local URLs it printed and links the PR gh pr create na
   expect(state().ledger.prs).toEqual(['acme/app#12'])
 })
 
+test("a quiet push counts the repository of the folder it ran in as the session's own", async () => {
+  createInbox(pi(), deps())
+  w.execResults.set('git', { code: 0, stdout: 'origin\tgit@github.com:acme/site.git (push)\n' })
+  const command = 'cd ../site && git push -q'
+  await call('tool_result', { toolName: 'bash', input: { command }, content: [], isError: false })
+  expect(w.execCalls.at(-1)).toEqual({ command: 'git', args: ['-C', '../site', 'remote', '-v'] })
+  expect(state().ledger.workPaths).toEqual(['acme/site'])
+})
+
 test('the guidance names the tools as omp registers them', () => {
   expect(guidanceText(OMP)).toContain('with record,')
   expect(guidanceText(OMP)).toContain('Close with close:')

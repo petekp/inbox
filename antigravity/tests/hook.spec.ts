@@ -70,6 +70,26 @@ test('a session start claims the terminal before publishing, publishes it unlabe
   expect((await h.read()).agyPath).toBe('/opt/agy/bin/agy')
 })
 
+test("a quiet push counts the repository of the folder it ran in as the session's own", async () => {
+  const h = await harness()
+  h.deps.run = async (args, { cwd }) => {
+    const isSite = args.join(' ') === 'git -C ../site remote -v' && cwd === '/work'
+    return isSite
+      ? { code: 0, stdout: 'origin\tgit@github.com:acme/site.git (push)\n', stderr: '' }
+      : { code: 1, stdout: '', stderr: '' }
+  }
+  const args = { CommandLine: 'cd ../site && git push -q' }
+  await h.hook({
+    hookEventName: 'PostToolUse',
+    cwd: '/work',
+    toolCall: { id: 'c1', name: 'run_command', args },
+    result: '',
+    error: '',
+  })
+
+  expect((await h.read()).ledger.workPaths).toEqual(['acme/site'])
+})
+
 test("a pressed message's prompt and its turn's start land in one save", async () => {
   const h = await harness()
   await h.hook({ hookEventName: 'SessionStart' })

@@ -1,13 +1,18 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
+import type { Run } from '../core/domain/gh'
 import { sessionPrs, tabPrs } from '../core/domain/pr-fetch'
+import { quietPushPaths } from '../core/domain/quiet-push'
+import { withWorkIn } from '../core/domain/session-repos'
 import { CLAUDE_CODE } from '../core/domain/model-text'
+import { runUpdates } from '../core/runtime/session-host'
 import { endTurn, noteCommandOutput, notePrompt, placed, withoutPlace } from '../core/runtime/session-turns'
 import { withFetchedPrs } from '../core/runtime/session-presses'
 import { prMarkId } from '../core/view/pr-rows'
 import { emptySession } from '../core/view/session-files'
 import type { LastAction, Session } from '../types'
+import { fakeHost } from './session-fake-host'
 
 const OWN = 'acme/app#1'
 const OTHER = 'globex/site#45'
@@ -64,6 +69,56 @@ describe('a PR a reply links', () => {
     }
     const made = noteCommandOutput(inRepo('acme/app'), 'gh pr create --fill', link('globex/site#44'))
     expect(onTab(replied(made, OTHER))).toEqual(['globex/site#44', OTHER])
+  })
+
+  test('goes on the tab when the session made a PR in its repository with gh pr new or --repo', () => {
+    const commands = [
+      'gh pr new -f',
+      'gh -R globex/site pr create -f',
+      'gh pr --repo=globex/site create',
+      'gh pr new | tail -1',
+    ]
+    for (const command of commands) {
+      const made = noteCommandOutput(inRepo('acme/app'), command, link('globex/site#44'))
+      expect(onTab(replied(made, OTHER))).toEqual(['globex/site#44', OTHER])
+    }
+    const listed = noteCommandOutput(inRepo('acme/app'), 'gh -R globex/site pr list', link('globex/site#44'))
+    expect(onTab(replied(listed, OTHER))).toEqual([])
+  })
+
+  test('goes on the tab when the session pushed to its repository with nothing printed', async () => {
+    const site = 'origin\tgit@github.com:Globex/Site.git (push)\n'
+    const run: Run = async args => {
+      const isInSite = args.join(' ') === 'git -C ../site remote -v'
+      return isInSite ? { code: 0, stdout: site, stderr: '' } : { code: 128, stdout: '', stderr: '' }
+    }
+    const after = async (command: string, output = '') =>
+      withWorkIn(inRepo('acme/app'), await quietPushPaths(run, command, output, '/tmp/work'))
+    const pushes = [
+      ['git -C ../site push -q'],
+      ['cd ../site && git add -A && git push origin HEAD 2>/dev/null'],
+      ['cd "../site"\nGIT_TRACE=0 git -c a.b=c push 2>&1 | tail -1', '   1..2  a -> a'],
+    ] as const
+    for (const [command, output] of pushes) expect(onTab(replied(await after(command, output), OTHER))).toEqual([OTHER])
+    const others = [
+      '(cd ../site && git fetch); git push -q',
+      'cd ../site && rg "git push"',
+      'cd "$SITE" && git push -q',
+    ]
+    for (const command of others) expect(onTab(replied(await after(command), OTHER))).toEqual([])
+  })
+
+  test('goes on the tab when a session under this one works in its repository, a delegate’s own too', async () => {
+    for (const delegate of [null, { parent: 't1' }]) {
+      const { host } = fakeHost(async () => 'NONE')
+      await host.update(() => replied(inRepo('acme/app'), OWN))
+      await runUpdates({
+        ...host,
+        delegate: async () => delegate,
+        sessionsBelow: async () => ({ asks: [], repos: ['Globex/Site'] }),
+      })
+      expect(onTab(replied(await host.read(), OTHER))).toEqual([OWN, OTHER])
+    }
   })
 
   test('goes on the tab when any remote of the folder names its repository, by an SSH alias too', () => {

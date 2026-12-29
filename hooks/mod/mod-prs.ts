@@ -6,8 +6,10 @@ import { commitLedger } from './mod-session-write'
 import { currentOwner, isCurrent } from './mod-sessions'
 import { mod } from './mod-state'
 import type { FetchAsk } from '../../core/domain/pr-fetch'
-import { withMadePrs } from '../../core/runtime/command-findings'
-import { withWorkPaths } from '../../core/domain/session-repos'
+import { commandFindings, withMadePrs } from '../../core/runtime/command-findings'
+import { pushFolders, quietPushPaths } from '../../core/domain/quiet-push'
+import { withWorkIn } from '../../core/domain/session-repos'
+import { runOf, sessionFolder } from './mod-commands'
 
 type PrCalls = Pick<
   Mod,
@@ -46,17 +48,19 @@ export async function linkPrs(m: PrCalls, refs: string[]) {
 }
 
 /**
- * Records the repositories a command pushed to or made a PR in, whose PRs a reply then links. A failed write is
- * dropped, since the command's own hook must still answer.
+ * Records the repositories a finished command pushed to or made a PR in, whose PRs a reply then links. A failed read or
+ * write is dropped, since the command's own hook must still answer.
  */
-export async function noteWorkPaths(m: PrCalls, paths: string[]) {
-  if (paths.length === 0) return
-  const noted = m.commit(currentOwner(), s => {
-    const ledger = withWorkPaths(s.ledger, paths)
-
-    return ledger === s.ledger ? s : { ...s, ledger }
-  })
-  await noted.catch(() => undefined)
+export async function noteWorkPaths(m: PrCalls & Pick<Mod, 'commands'>, command: string, output: string) {
+  const owner = currentOwner()
+  try {
+    const folder = pushFolders(command).length > 0 ? await sessionFolder(m.commands) : null
+    const quiet = folder ? await quietPushPaths(runOf(m.commands), command, output, folder) : []
+    const paths = [...commandFindings(command, output).workPaths, ...quiet]
+    if (paths.length > 0) await m.commit(owner, s => withWorkIn(s, paths))
+  } catch {
+    return
+  }
 }
 
 /** Marks whether a PR fetch runs, which the PRs tab shows. */
