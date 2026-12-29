@@ -206,8 +206,9 @@ The saved state, older code and the text the inbox model reads call a step a mil
 _Avoid_: milestone, outside those; phase
 
 **Owner**:
-Who has a step, at the end of its name's line: "You" while an ask or a delegate under it waits on the person,
-"Agent" while its work runs. Otherwise it names who still acts, in order, as "Agent, then you". A step nobody has yet shows none.
+Whom a step waits on, at the end of its name's line: "Needs you" while an ask or a delegate under it waits on the person,
+or someone else by name, as "Waits on Sam". A step the agent has shows none, and neither does one that waits for
+an earlier step.
 _Avoid_: assignee
 
 **Summary**:

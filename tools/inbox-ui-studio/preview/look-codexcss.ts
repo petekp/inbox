@@ -15,8 +15,11 @@ const vars = (t: any, mode: 'light' | 'dark') =>
     '--error-mark: ' + t.errorMark,
     '--supporting-share: ' + tones.SUPPORTING_TEXT_SHARE * 100 + '%',
     '--selected-share: ' + tones.SELECTED_FILL_SHARE[mode] * 100 + '%',
-    '--pressed-steps: ' + tones.PRESSED_STEPS,
-    '--filled-hover-step: ' + tones.FILLED_HOVER_STEP * 100 + '%',
+    '--hover-share: ' + tones.STATE_FILL_SHARE.hover[mode] * 100 + '%',
+    '--held-share: ' + tones.STATE_FILL_SHARE.held[mode] * 100 + '%',
+    '--held-over-share: ' + tones.STATE_FILL_SHARE.heldOver[mode] * 100 + '%',
+    '--filled-hover-share: ' + tones.FILLED_STATE_SHARE.hover * 100 + '%',
+    '--filled-held-share: ' + tones.FILLED_STATE_SHARE.held * 100 + '%',
   ].join('; ') + ';'
 __host.html = (page as any as string)
   .replace(/\/\*TAB_CSS:([\w-]+)\*\//g, (_: string, n: string) => __css[n])

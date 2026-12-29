@@ -330,7 +330,7 @@ export function paneRows(
         fill: roundedFill(DESKTOP_PILL_PAD_CELLS),
         colors: {
           after: f?.done?.color ?? pal.muted,
-          pressed: pal.pressed ?? pal.raised,
+          pressed: pal.pressedOnSelection ?? pal.raised,
           pressedText: pal.raisedText ?? null,
         },
       })

@@ -13,6 +13,7 @@ import {
   HELP_ICON,
   HELP_ICON_TEXT,
   SMALL_GAP,
+  hoverFillOf,
   pressedFillOf,
 } from './paint-theme'
 import type { Paint, Theme } from './paint-theme'
@@ -75,7 +76,7 @@ const fillButtonEl = (id: string, onClick: (cx: Context) => void, { t }: Paint) 
     .px(FILL_PAD_X_PT)
     .items_center()
     .rounded(FILL_RADIUS)
-    .hover(s => s.bg(t.hover))
+    .hover(s => s.bg(hoverFillOf(t)))
     .active(s => s.bg(pressedFillOf(t)))
     .on_click((_e, cx) => onClick(cx))
 

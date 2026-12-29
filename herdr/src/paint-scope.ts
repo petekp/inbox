@@ -45,6 +45,7 @@ import type { Page, PageRow, PageWork } from './paint-page'
 import { LIST_INPUT_STEP_MS } from './view-inputs'
 import type { LookReports } from './look-reports'
 import { timeLeftDraws } from './time-left'
+import type { ScopeController } from './scope-controller'
 import type { UsedTabs } from './used-tabs'
 import { nextDrawAt } from './wake'
 
@@ -65,6 +66,7 @@ type InboxRenderHost = {
   sight: PaneSight
   look: LookReports
   usedTabs: UsedTabs
+  scopes: Pick<ScopeController, 'putAway'>
   reducedMotion: ReducedMotion
   scroll: ListScroll | null
   /** Whether the open text field went while the person typed in it. */
@@ -439,6 +441,7 @@ export function* workOutPage(host: InboxRenderHost, env: PaintEnv, cx: PaneConte
       if (isPickedAgain) return
       page.drew(isInboxShown ? revealed : null, paneCx(shownCx))
       if (nextRows?.isTabUsed) host.usedTabs.note(nextRows.tab, paneCx(shownCx))
+      host.scopes.putAway.forget(nextRows?.gone ?? [], paneCx(shownCx))
       showed(shownCx)
     },
     drawnAgain: againCx => host.scroll?.land(steps.scrollContextOf(againCx), listPlace, { blocks: moved.blocks, rows }),

@@ -1,11 +1,13 @@
 import {
   BUTTON_LABEL,
+  contrastRatio,
   DARK_TONES,
   faintOver,
-  FILLED_HOVER_STEP,
+  FILLED_STATE_SHARE,
+  fillWithin,
   LIGHT_TONES,
-  PRESSED_STEPS,
-  pressedOf,
+  SELECTED_FILL_CONTRAST,
+  STATE_FILL_CONTRAST,
   supportingOver,
 } from '../../core/view/tones'
 import { isSupportingPart } from '../../core/view/row-parts'
@@ -116,23 +118,25 @@ export const colorOf = (t: Theme, tone: Tone): Color =>
 export function faintOf(t: Theme, under: Theme[keyof Theme] = t.background): Color {
   const page = flatten(under, t.background)
   const muted = flatten(t.muted, page)
-  const key = `${muted} ${page}`
-  const known = faintKnown.get(key)
-  if (known !== undefined) return known
-  if (faintKnown.size >= FAINT_KNOWN_MAX) faintKnown.clear()
-  const faint = faintOver(muted, page) as Color
-  faintKnown.set(key, faint)
 
-  return faint
+  return searchedOnce(`faint ${muted} ${page}`, () => faintOver(muted, page))
 }
 
 /**
- * `faintOver` searches for its color, and a draw colors many faint lines on the same few backgrounds, so each pair of
- * colors is worked out once. A theme change brings new pairs, and all are forgotten once there are more than a few
- * themes' worth.
+ * A color that takes a search to find. A draw uses the same few many times, so each `name` is searched for once. A
+ * theme change brings new names, and all are forgotten once there are more than a few themes' worth.
  */
-const faintKnown = new Map<string, Color>()
-const FAINT_KNOWN_MAX = 32
+function searchedOnce(name: string, search: () => string): Color {
+  const known = SEARCHED.get(name)
+  if (known !== undefined) return known
+  if (SEARCHED.size >= SEARCHED_MAX) SEARCHED.clear()
+  const found = search() as Color
+  SEARCHED.set(name, found)
+
+  return found
+}
+const SEARCHED = new Map<string, Color>()
+const SEARCHED_MAX = 64
 
 /**
  * The supporting text level in `t`: its muted color moved toward its text color, as `supportingOver` gives it, both
@@ -165,15 +169,41 @@ const TIME_LEFT_LIGHT_SHARE = 0.2
 export const timeLeftFillOf = (t: Theme): Color =>
   tint(t.foreground, isLightTheme(t) ? TIME_LEFT_LIGHT_SHARE : TIME_LEFT_DARK_SHARE)
 
-/** The fill of a control the pointer holds down: the theme's hover at `PRESSED_STEPS` times its alpha. */
-export const pressedFillOf = (t: Theme): Color => pressedOf(t.hover) as Color
-/** The held fill of a control that rests on `fill`, such as a selected row: the held fill laid over it, so it reads deeper. */
-export const pressedOverOf = (t: Theme, fill: Color): Color => flatten(pressedFillOf(t), flatten(fill, t.background))
+/** A theme's own fill, brought down to `max` contrast on its background where the theme draws it stronger. */
+const fillOf = (t: Theme, fill: Color, max: number): Color =>
+  searchedOnce(`fill ${fill} ${t.background} ${max}`, () => {
+    const isWithin = contrastRatio(flatten(fill, t.background), t.background) <= max
+
+    return isWithin ? fill : fillWithin(fill.slice(0, 7), t.background, max)
+  })
+
+/** The fill of the selected row, and of a control under the pointer: the theme's own, within the limits every look keeps. */
+export const selectedFillOf = (t: Theme): Color => fillOf(t, t.selected, SELECTED_FILL_CONTRAST.max)
+export const hoverFillOf = (t: Theme): Color => fillOf(t, t.hover, STATE_FILL_CONTRAST.hoverMax)
+
+/** The fill of a control the pointer holds down: the text color, one step past the hover. */
+export function pressedFillOf(t: Theme): Color {
+  const hover = flatten(hoverFillOf(t), t.background)
+
+  return searchedOnce(`held ${hover} ${t.foreground} ${t.background}`, () => {
+    const { step, heldMax } = STATE_FILL_CONTRAST
+
+    return fillWithin(t.foreground, t.background, Math.min(contrastRatio(hover, t.background) * step, heldMax))
+  })
+}
+
+/** The held fill of a control that rests on `fill`, such as a selected row: one step past that fill. */
+export function pressedOverOf(t: Theme, fill: Color): Color {
+  const under = flatten(fill, t.background)
+
+  return searchedOnce(`held over ${under} ${t.foreground}`, () =>
+    flatten(fillWithin(t.foreground, under, STATE_FILL_CONTRAST.step) as Color, under),
+  )
+}
 
 /** A filled button's fill under the pointer, and held down, moved toward the background as the Codex tab's is. */
-export const filledHoverOf = (t: Theme): Color => mixInto(t.solid, t.background, 1 - FILLED_HOVER_STEP)
-export const filledPressedOf = (t: Theme): Color =>
-  mixInto(t.solid, t.background, 1 - FILLED_HOVER_STEP * PRESSED_STEPS)
+export const filledHoverOf = (t: Theme): Color => mixInto(t.solid, t.background, 1 - FILLED_STATE_SHARE.hover)
+export const filledPressedOf = (t: Theme): Color => mixInto(t.solid, t.background, 1 - FILLED_STATE_SHARE.held)
 
 /** `c` laid over `under` at `c`'s own alpha, as one opaque color. A theme's `selected` and `hover` are translucent. */
 export function flatten(c: Color, under: Color): Color {
