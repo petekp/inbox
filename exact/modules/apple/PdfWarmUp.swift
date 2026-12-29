@@ -17,8 +17,11 @@ final class PdfWarmUp: NSObject, QLPreviewControllerDataSource {
     init(folder: URL) {
         file = folder.appendingPathComponent("warm-up.pdf")
         super.init()
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(end), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(end), name: UIApplication.didEnterBackgroundNotification, object: nil)
+        for name in [UITextView.textDidBeginEditingNotification, UITextField.textDidBeginEditingNotification] {
+            center.addObserver(self, selector: #selector(typingBegan), name: name, object: nil)
+        }
     }
 
     /// Does nothing when the process was started since the app last came to the front.
@@ -32,13 +35,14 @@ final class PdfWarmUp: NSObject, QLPreviewControllerDataSource {
 
     @objc private func start() {
         let isShowingFile = scene?.keyWindow?.rootViewController?.presentedViewController != nil
-        guard let scene, !isShowingFile, writeFile() else {
+        let isTyping = scene?.keyWindow.map(hasTextFocus) ?? false
+        guard let scene, !isShowingFile, !isTyping, writeFile() else {
             hasRun = false
             return
         }
         let viewer = QLPreviewController()
         viewer.dataSource = self
-        let behind = UIWindow(windowScene: scene)
+        let behind = QuietWindow(windowScene: scene)
         behind.windowLevel = .normal - 1
         behind.isUserInteractionEnabled = false
         behind.accessibilityElementsHidden = true
@@ -52,6 +56,15 @@ final class PdfWarmUp: NSObject, QLPreviewControllerDataSource {
         window?.isHidden = true
         window = nil
         try? FileManager.default.removeItem(at: file)
+    }
+
+    /// Quick Look takes the focus of the keyboard as it starts, and the text field then gets no more letters.
+    @objc private func typingBegan() {
+        if window != nil { end() }
+    }
+
+    private func hasTextFocus(_ view: UIView) -> Bool {
+        (view.isFirstResponder && view is UITextInput) || view.subviews.contains(where: hasTextFocus)
     }
 
     /// Also runs when the app goes to the background, so that the next `run` starts the process again.
@@ -70,4 +83,9 @@ final class PdfWarmUp: NSObject, QLPreviewControllerDataSource {
     func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
 
     func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { file as NSURL }
+}
+
+/// Gives the focus of the keyboard back to the app's own window when Quick Look has taken it.
+private final class QuietWindow: UIWindow {
+    override var canBecomeKey: Bool { false }
 }

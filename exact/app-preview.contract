@@ -16,8 +16,10 @@ members App
     previewAddress = ""
   action openViewer(effect: LocalEffect, button: string)
     blur()
+    localInViewer = true
     send viewerSettled = showFile(effect.value, effect.title, button)
   action viewerAnswered
+    localInViewer = false
     match viewerSettled
       case some(result)
         if localActive and localEffects.map(effect => effect.value).includes(result.id)

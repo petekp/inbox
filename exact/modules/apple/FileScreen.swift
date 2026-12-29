@@ -7,9 +7,8 @@ final class FileScreen: UINavigationController {
     /// A file that comes sooner than this shows no spinner.
     private static let quiet: TimeInterval = 0.3
 
-    /// Whether a drag to close hides the bar at once. iOS fades the bar itself as the drag goes on. Hiding it makes iOS
-    /// lay out Quick Look again, which moves the pages of a PDF, since they start below the bar.
-    var hidesBarInDrag = true
+    /// The parts of the bar that a drag to close has hidden.
+    private var hiddenBarParts: [UIView] = []
     private let cover = UIView()
     private let spinner = UIActivityIndicatorView(style: .medium)
 
@@ -58,21 +57,31 @@ final class FileScreen: UINavigationController {
         parent.addSubview(child)
     }
 
-    /// A drag to close carries this whole screen, so the bar would move along with the picture.
+    /// A drag to close carries this whole screen, so the bar would move along with the file.
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        if isBeingDismissed, hidesBarInDrag { showBar(false) }
+        if isBeingDismissed { hideBar() }
     }
 
-    /// Also called when a drag to close is let go and the picture springs back.
+    /// Also called when a drag to close is let go and the file springs back.
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        showBar(true)
+        fade(hiddenBarParts, to: 1)
+        hiddenBarParts = []
+        if #available(iOS 26.0, *) { showBlurUnderBar(true, in: view) }
     }
 
-    private func showBar(_ isShown: Bool) {
-        UIView.animate(withDuration: FileScreen.fade) { self.navigationBar.alpha = isShown ? 1 : 0 }
-        if #available(iOS 26.0, *) { showBlurUnderBar(isShown, in: view) }
+    /// Fades the bar's parts and leaves the bar itself opaque. iOS lays out Quick Look again without a bar whose alpha is
+    /// 0, and the pages of a PDF, which start below the bar, then jump up.
+    private func hideBar() {
+        let shown = navigationBar.subviews.filter { $0.alpha > 0 }
+        hiddenBarParts += shown
+        fade(shown, to: 0)
+        if #available(iOS 26.0, *) { showBlurUnderBar(false, in: view) }
+    }
+
+    private func fade(_ views: [UIView], to alpha: CGFloat) {
+        UIView.animate(withDuration: FileScreen.fade) { views.forEach { $0.alpha = alpha } }
     }
 
     /// Quick Look's scroll view draws the blur under the bar itself, so the blur stays when the bar fades.

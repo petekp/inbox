@@ -152,7 +152,6 @@ final class FilePreview: NSObject {
 
     private func keepPagesBelowBar() {
         viewer.edgesForExtendedLayout = [.bottom]
-        screen.hidesBarInDrag = false
         let bar = UINavigationBarAppearance()
         bar.configureWithDefaultBackground()
         bar.backgroundColor = .systemBackground
