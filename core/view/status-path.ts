@@ -1,5 +1,5 @@
 import type { Milestone } from '../../types'
-import { stems } from '../domain/status-limits'
+import { isOpen, isUnderWay, stems } from '../domain/status-limits'
 
 /**
  * Where a milestone sits on the goal's path: finished, under way, the one the work takes up next, queued after that
@@ -23,35 +23,40 @@ export type PathStep = {
 }
 
 export const LATER_TEXT = 'Later'
+
 /**
- * The milestones the goal shows, in path order. Done ones come in the order they closed. Then the ones under way, in
- * the plan's order. The first queued one in the plan's order is next, and the rest sit under Later. The dropped ones follow them, with
- * no Later label of their own when Later is empty.
+ * The milestones the goal shows, in path order. Done ones come first, in the order they closed. Then the ones under
+ * way, and the first queued one, which is next. The other queued ones sit under Later, and the dropped ones follow
+ * them. With `isAgentOrder`, as for a plan the agent set, the done ones and the open ones each keep the order of
+ * `shown`, so a queued one can sit above one under way.
  */
-export function milestonePath(shown: readonly Milestone[]): PathStep[] {
-  const done = shown
-    .filter(m => m.status === 'done')
-    .sort((x, y) => (x.closedAt ?? x.changedAt) - (y.closedAt ?? y.changedAt))
-  const underWay = shown.filter(m => m.status === 'working' || m.status === 'waits-on-other')
-  const [next, ...later] = shown.filter(m => m.status === 'queued')
-  const dropped = shown.filter(m => m.status === 'dropped')
-  const onPath = [...done, ...underWay, ...(next ? [next] : [])]
+export function milestonePath(shown: readonly Milestone[], isAgentOrder = false): PathStep[] {
+  const closed = shown.filter(m => m.status === 'done')
+  const done = isAgentOrder ? closed : closed.sort((x, y) => (x.closedAt ?? x.changedAt) - (y.closedAt ?? y.changedAt))
+  const queued = shown.filter(m => m.status === 'queued')
+  const next = queued[0]
+  const open = isAgentOrder ? shown.filter(isOpen) : [...shown.filter(isUnderWay), ...queued]
+  const onPathCount = open.findLastIndex(m => isUnderWay(m) || m === next) + 1
+  const onPath = [...done, ...open.slice(0, onPathCount)]
   const lineBelow = (n: number): PathLine =>
     n >= onPath.length - 1 ? null : onPath[n + 1] === next ? 'to-next' : 'continues'
-  const pathSteps = onPath.map((m, n): PathStep => ({
-    milestone: m,
-    place: m === next ? 'next' : m.status === 'done' ? 'done' : 'now',
-    line: lineBelow(n),
-    startsLater: false,
-  }))
-  const afterPath = [...later, ...dropped].map((m, n): PathStep => ({
-    milestone: m,
-    place: m.status === 'dropped' ? 'dropped' : 'later',
-    line: null,
-    startsLater: n === 0 && later.length > 0,
-  }))
+  const placeOf = (m: Milestone): PathPlace => {
+    if (m === next) return 'next'
+    if (isUnderWay(m)) return 'now'
 
-  return [...pathSteps, ...afterPath]
+    return m.status === 'done' || m.status === 'dropped' ? m.status : 'later'
+  }
+  const afterPath = [...open.slice(onPathCount), ...shown.filter(m => m.status === 'dropped')]
+
+  return [
+    ...onPath.map((m, n): PathStep => ({ milestone: m, place: placeOf(m), line: lineBelow(n), startsLater: false })),
+    ...afterPath.map((m, n): PathStep => ({
+      milestone: m,
+      place: placeOf(m),
+      line: null,
+      startsLater: n === 0 && isOpen(m),
+    })),
+  ]
 }
 
 /**

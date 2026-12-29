@@ -3,12 +3,13 @@ import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { asksBelowReader } from '../../core/remote/asks-below'
 import { addsTabPr } from '../../core/runtime/host-prs'
 import { recorded } from '../../core/runtime/session-presses'
+import { SUBAGENT_REFUSED } from '../../core/runtime/set-milestones-tool'
 import type { AgentTool } from '../../core/runtime/tools'
 import { type ChangeSaved, shownPersonLine, type ToolAnswer, toolCallText } from '../../core/runtime/tool-answer'
 import { summaryFiles } from '../../node-host/summary-files'
 import { nodeRecordFiles } from '../../node-host/record-files'
 import { NO_RECORD_FILES } from '../../core/domain/record-files'
-import { isUnattended, sessionOwner } from './host-context'
+import { isSubagent, isUnattended, sessionOwner } from './host-context'
 import type { HostContext, OmpContext } from './host-context'
 import type { sessionCalls } from './host-sessions'
 import type { ToolDetails } from './omp-messages'
@@ -31,6 +32,7 @@ export function toolAnswerer(context: HostContext, calls: ToolCalls) {
     input: Record<string, unknown>,
     ctx: OmpContext,
   ): Promise<{ text: string; details?: ToolDetails }> => {
+    if (name === 'set_milestones' && isSubagent(ctx)) return { text: SUBAGENT_REFUSED }
     if (isUnattended(ctx)) return { text: 'The inbox is not shown in this session.' }
     const { id, isCurrent } = sessionOwner(ctx, context.memory)
     let answer: Omit<ToolAnswer, 'ledger'> = { result: '', personLine: null }

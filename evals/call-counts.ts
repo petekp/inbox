@@ -46,12 +46,14 @@ const RECORD_ACCEPTED = /^(?:Recorded|Reopened|Updated|Already open|Nothing chan
 const RECORD_EFFECTIVE = /^(?:Recorded|Reopened|Updated)\b/
 const CLOSE_ACCEPTED = /^Closed\b/
 const ORDER_ACCEPTED = /^(?:Set|Cleared)\./
+const MILESTONES_ACCEPTED = /^Set\./
 
-/** Whether a tool call was accepted by the inbox (`record`, `close`, or `order_prs`). */
+/** Whether a tool call was accepted by the inbox (`record`, `close`, `order_prs` or `set_milestones`). */
 export function isAcceptedCall(call: Pick<Call, 'tool' | 'result'>): boolean {
   if (call.tool === 'record') return RECORD_ACCEPTED.test(call.result)
   if (call.tool === 'close') return CLOSE_ACCEPTED.test(call.result)
   if (call.tool === 'order_prs') return ORDER_ACCEPTED.test(call.result)
+  if (call.tool === 'set_milestones') return MILESTONES_ACCEPTED.test(call.result)
   return true
 }
 
@@ -60,6 +62,7 @@ function isEffectiveCall(call: Pick<Call, 'tool' | 'result'>): boolean {
   if (call.tool === 'record') return RECORD_EFFECTIVE.test(call.result)
   if (call.tool === 'close') return CLOSE_ACCEPTED.test(call.result)
   if (call.tool === 'order_prs') return ORDER_ACCEPTED.test(call.result)
+  if (call.tool === 'set_milestones') return MILESTONES_ACCEPTED.test(call.result)
   return true
 }
 

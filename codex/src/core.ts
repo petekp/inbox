@@ -41,14 +41,18 @@ export function lookOnView(
 /**
  * `delegate` names the session that started this one, or is null when this is not a delegate session. A prompt's hook
  * does not say who sent it, so only a press's message counts as the person's here. `withTypedPrompts` counts the rest.
+ * A subagent's prompt leaves out the note on the milestones the agent set, which the main agent reads once.
  */
 export function notePrompt(
   s: SessionState,
   text: string,
   now: number,
   delegate: DelegateRead = null,
+  isSubagent = false,
 ): { state: SessionState; notes: string[]; sentBy: SentBy | null } {
-  return notePromptIn(CODEX, withDialogAnswers(s, text, now), text, isTabOpen(s, now), delegate, false)
+  const answered = withDialogAnswers(s, text, now)
+
+  return notePromptIn(CODEX, answered, text, isTabOpen(s, now), delegate, false, isSubagent ? null : now)
 }
 
 /** The `turn_trigger` values of a turn the person started: in the composer, by editing a message, or from a phone. */
@@ -84,7 +88,7 @@ export function patchFiles(patch: string): string[] {
 }
 
 export function endTurn(s: SessionState, reply: string, now: number): SessionState {
-  return endSessionTurn(CODEX, s, reply, isTabOpen(s, now), { tab: screenTabOf(s.shownTab) })
+  return endSessionTurn(CODEX, s, reply, isTabOpen(s, now), now, { tab: screenTabOf(s.shownTab) })
 }
 
 const MAX_PROMPT_TURNS = 10

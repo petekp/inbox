@@ -4,13 +4,13 @@ import type { RowPress } from './presses'
 import { withChangeNoted } from './status-freshness'
 import { removeGoal, restoreGoal, setTypedGoal } from './status-goal-ops'
 import { EMPTY_SESSION_STATUS } from './status-limits'
-import { withNoGoalFor } from './status-next-goal'
+import { withGoalRemovedFor } from './status-next-goal'
 
 /**
  * A press on the Status page's goal: Remove goal, its Undo, or a goal the person typed. Each changes the saved Status at
  * once and sends nothing, and counts as a change to the page, so the stale line clears. Remove goal notes the work as it
- * stands, so the Status call is not pressed for a goal again until that work changes. A typed goal that rewords the
- * goal keeps its milestones. A goal typed before the first Status starts one.
+ * stands, as `withGoalRemovedFor` says. A typed goal that rewords the goal keeps its milestones. A goal typed before the
+ * first Status starts one.
  */
 export function goalPressed(
   ledger: Ledger,
@@ -28,7 +28,7 @@ export function goalPressed(
   if (p.action === 'remove-goal') {
     if (o.goal === null) return { stale: true }
 
-    return changed(withNoGoalFor(removeGoal(o, now), new Set(ledger.items.map(i => i.id))))
+    return changed(withGoalRemovedFor(removeGoal(o, now), new Set(ledger.items.map(i => i.id))))
   }
   if (p.action === 'restore-goal') {
     const restored = restoreGoal(o)

@@ -56,7 +56,7 @@ test('a close with a reason of a question recorded again after its Compare press
   )
   expect((await host.read()).ledger.items.map(i => i.id)).toEqual([id])
 
-  await host.update(async s => turnEnded(endTurn(CLAUDE_CODE, s, 'I pick Redis.', false), await host.now()))
+  await host.update(async s => turnEnded(endTurn(CLAUDE_CODE, s, 'Redis.', false, 1), await host.now()))
   await host.update(async s => turnStarted(s, await host.now()))
   expect(await call('close', { id, reason: 'the person dropped caching' })).toMatch(
     /^Closed "Which cache should the API use\?"\./,
@@ -96,7 +96,7 @@ test('Compare reads Comparing… after its reply until the agent records the que
   }
   const turn = async (prompt: string, reply: string) => {
     await host.update(s => notePrompt(CLAUDE_CODE, s, prompt, false, null).state)
-    await host.update(s => endTurn(CLAUDE_CODE, s, reply, false))
+    await host.update(s => endTurn(CLAUDE_CODE, s, reply, false, 1))
     await runUpdates(host)
   }
   const question = {
@@ -107,7 +107,7 @@ test('Compare reads Comparing… after its reply until the agent records the que
   }
   await host.update(s => notePrompt(CLAUDE_CODE, s, 'Add caching to the API', false, null).state)
   await record(question)
-  await host.update(s => endTurn(CLAUDE_CODE, s, 'Which cache should the API use?', false))
+  await host.update(s => endTurn(CLAUDE_CODE, s, 'Which cache should the API use?', false, 1))
   await runUpdates(host)
   const id = (await host.read()).ledger.items[0]!.id
   const row = async (later = 0) => {

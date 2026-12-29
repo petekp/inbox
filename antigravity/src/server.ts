@@ -9,6 +9,7 @@ import { toolCallText } from '../../core/runtime/tool-answer'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
 import type { PreviewPages } from '../../core/runtime/preview-pages'
 import { recorded } from '../../core/runtime/session-presses'
+import { SUBAGENT_REFUSED } from '../../core/runtime/set-milestones-tool'
 import { reconcileUpdateStatus } from '../../core/runtime/session-host'
 import type { HerdrTerminal } from '../../node-host/herdr-terminal'
 import type { LocalApply } from '../../node-host/local-presses'
@@ -247,6 +248,8 @@ export function makeServer(given: ServerDeps): Server {
     if (!isAgentTool(name)) return { ...text(`Unknown tool: ${name}`), isError: true }
     const id = agentSessionOf(params, r.mode) ?? (r.mode === 'herdr' ? await currentRoot(r) : null)
     if (id === null) return { ...text('Not done: this call names no conversation.'), isError: true }
+    const conversation = conversationOf(params)
+    if (name === 'set_milestones' && conversation !== null && conversation !== id) return text(SUBAGENT_REFUSED)
     prepare(r, id)
     const place = deps.previewPages?.placeOf(id) ?? null
     const host = r.mode === 'desktop' ? ANTIGRAVITY_DESKTOP : ANTIGRAVITY

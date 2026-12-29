@@ -13,6 +13,7 @@ const TOOL_TITLES: Record<AgentTool, string> = {
   record: 'Record an item',
   close: 'Close an item',
   order_prs: 'Rank PRs',
+  set_milestones: 'Set the goal and milestones',
 }
 
 /** The full names of the inbox tools the engine accepted, as `mcp__<plugin>__<name>`. */

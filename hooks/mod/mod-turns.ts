@@ -156,7 +156,7 @@ export async function noteTurnEnd(m: Mod, e: TurnCompleteEvent) {
   const queuesEmptyReply = sessionState.isDialogDismissed
   resetTurn()
   await m.atoms.away.update(a => ({ ...a, lastActiveAt: now }))
-  await m.commit(owner, s => endTurn(CLAUDE_CODE, s, reply, isShown, { tab: screenTab, queuesEmptyReply }))
+  await m.commit(owner, s => endTurn(CLAUDE_CODE, s, reply, isShown, now, { tab: screenTab, queuesEmptyReply }))
   if (!isCurrent(owner)) return
   updateLedger(m)
   const after = await m.atoms.session.read()

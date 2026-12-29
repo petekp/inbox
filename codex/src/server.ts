@@ -23,6 +23,7 @@ import { makeSessionHost } from './server-host'
 import { linkedPrReads } from '../../core/runtime/linked-pr-reads'
 import {
   holdsOf,
+  isSubagentCall,
   listedToolFields,
   noteToolsListed,
   sessionOf,
@@ -40,6 +41,7 @@ import { pruneSessions, readState, recordMatchesNow, updateState } from './state
 import { readViewers } from '../../node-host/viewer-files'
 import { isPrsTabViewed } from '../../core/runtime/remote-viewers'
 import { addsTabPr } from '../../core/runtime/host-prs'
+import { SUBAGENT_REFUSED } from '../../core/runtime/set-milestones-tool'
 import { toolCallText } from '../../core/runtime/tool-answer'
 import type { SessionState } from './state'
 import { CODEX, inboxToolText } from './texts'
@@ -162,7 +164,8 @@ export function makeServer(given: ServerDeps): Server {
     switch (name) {
       case 'record':
       case 'close':
-      case 'order_prs': {
+      case 'order_prs':
+      case 'set_milestones': {
         const answer = await toolCallText(name, async () => {
           let result = ''
           let added = null as SessionState | null
@@ -290,6 +293,7 @@ export function makeServer(given: ServerDeps): Server {
         const fromModel = typeof meta === 'object' && meta !== null && 'x-codex-turn-metadata' in meta
         const isPaneTool = name === 'inbox_view' || name === 'inbox_press'
         if (fromModel && isPaneTool) return ok({ ...text('Only the Inbox tab can use this tool.'), isError: true })
+        if (name === 'set_milestones' && isSubagentCall(params)) return ok(text(SUBAGENT_REFUSED))
         try {
           const result = ok(await callTool(name, args, session, turnOf(params)))
           if (session && !prunedFor.has(session)) {

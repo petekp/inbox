@@ -2306,6 +2306,7 @@ var ASK_READ_WORDS = 30;
 var FINISHED_READ = 10;
 var MILESTONES_MAX = 5;
 var MILESTONES_MIN = 2;
+var AGENT_MILESTONES_MAX = 12;
 var MILESTONE_SUBJECTS = 6;
 var GOAL_LEFT_MS = 30 * 60000;
 var GOAL_HELD_MS = 4 * 60 * 60000;
@@ -2671,6 +2672,7 @@ var PREVIEW_MAX_CHARS = 4000;
 var CLOSE_LIMITS = { answer: 80, reason: 80 };
 var MAX_OPTIONS = 8;
 var ORDER_LIMITS = { label: 40, why: 300 };
+var MILESTONES_LIMITS = { goal: 120, name: 60 };
 function recordFields(input) {
   if (input.kind === "finding")
     return ["title", "detail", "path"];
@@ -3217,7 +3219,8 @@ var ANTIGRAVITY = {
     "question-points": {
       kind: "unsupported",
       reason: "Draws no page for the points yet, and no agent can record any."
-    }
+    },
+    "agent-milestones": { kind: "full" }
   }
 };
 
@@ -3375,7 +3378,8 @@ var CLAUDE_CODE = {
     "question-points": {
       kind: "unsupported",
       reason: "Draws no page for the points yet, and no agent can record any."
-    }
+    },
+    "agent-milestones": { kind: "full" }
   }
 };
 
@@ -3578,7 +3582,8 @@ var CODEX = {
     "question-points": {
       kind: "unsupported",
       reason: "Draws no page for the points yet, and no agent can record any."
-    }
+    },
+    "agent-milestones": { kind: "full" }
   }
 };
 
@@ -3745,7 +3750,8 @@ var OMP = {
     "question-points": {
       kind: "unsupported",
       reason: "Draws no page for the points yet, and no agent can record any."
-    }
+    },
+    "agent-milestones": { kind: "full" }
   }
 };
 
@@ -4929,6 +4935,1079 @@ function plainFinding(finding) {
   return { ...finding, title, detail: detail ?? finding.detail };
 }
 
+// ../core/domain/status-agent-plan.ts
+var isSetByAgent = (o) => o.goal?.agentSetAt !== undefined;
+var hasAgentPlan = (o) => isSetByAgent(o) && o.goal?.metAt === null;
+function isAgentsChange(o, m, kind) {
+  const isReopened = kind === "set" && m.status === "done" && m.isDoneByAgent === true;
+  const isDroppedEarly = kind === "drop" && hasAgentPlan(o);
+  return isSetByAgent(o) && (m.status === "dropped" || isReopened || isDroppedEarly);
+}
+var STATUS_WORDS = {
+  done: "done",
+  working: "working",
+  queued: "queued",
+  "waits-on-other": "waiting on someone outside this session",
+  dropped: "dropped"
+};
+var milestoneLines = (o) => o.milestones.filter((m) => m.status !== "dropped").map((m) => `- ${m.id}: ${m.name} (${STATUS_WORDS[m.status]})`);
+function planLeftText(host, o, leftFor) {
+  return [
+    `inbox: the milestones you set in ${host.statusIn} look out of date. No work has moved them for ${duration(leftFor)}, and later work served something else.`,
+    `Goal: ${o.goal?.text ?? ""}`,
+    ...milestoneLines(o),
+    `If the plan changed, set the goal and milestones it has now with ${host.milestonesTool}. If it still stands, send the same list. Otherwise the inbox updates them from the work after this turn.`
+  ].join(NL3);
+}
+var agentPlanLine = (o) => hasAgentPlan(o) ? "The agent set these milestones as its plan, so they keep their names, order and number. Mark their progress with SET, DONE, STEP and SERVES. MILESTONE for another one, DROP, NEXT, GOAL and RETIRE change nothing until the goal is met." : null;
+var EDIT_SHARE = 0.5;
+function isGoalEdit(text, typed) {
+  const [before, after] = [stems(text), stems(typed)];
+  const shared = [...after].filter((w) => before.has(w)).length;
+  return shared > 0 && shared >= EDIT_SHARE * Math.min(before.size, after.size) && !namesOtherVersion(text, typed);
+}
+function editedPlanGoal(o, typed) {
+  const g = o.goal;
+  if (g === null || g.metAt !== null || !isGoalEdit(g.text, typed))
+    return null;
+  const { releasedSetAt, isAgentToldLeft: _, editedFrom = g.text, ...goal } = g;
+  const agentSetAt = g.agentSetAt ?? releasedSetAt;
+  if (agentSetAt === undefined)
+    return null;
+  const isBackToFirstWords = hasSameWords(editedFrom, typed);
+  return { ...goal, text: typed, source: "typed", agentSetAt, ...isBackToFirstWords ? {} : { editedFrom } };
+}
+var goalEditedText = (host, o, before) => [
+  `inbox: the user changed the goal in ${host.statusIn} from "${before}" to "${o.goal?.text ?? ""}". The milestones you set stay under it:`,
+  ...milestoneLines(o),
+  `If the new goal needs others, send them with ${host.milestonesTool}. Leave goal out, and put the id of each one to drop in remove.`
+].join(NL3);
+function withoutEditedFrom(o) {
+  if (o.goal?.editedFrom === undefined)
+    return o;
+  const { editedFrom: _, ...goal } = o.goal;
+  return { ...o, goal };
+}
+var withAgentToldLeft = (o) => o.goal === null ? o : { ...o, goal: { ...o.goal, isAgentToldLeft: true } };
+function withoutAgentToldLeft(o) {
+  if (o.goal?.isAgentToldLeft !== true)
+    return o;
+  const { isAgentToldLeft: _, ...goal } = o.goal;
+  return { ...o, goal };
+}
+
+// ../core/domain/status-children.ts
+var NOT_SEEN = "not seen yet";
+function isChildRunning(c, now) {
+  return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
+}
+function isEndedAfter(c, at) {
+  return c.endedAt !== null && (at === null || c.endedAt > at);
+}
+function isFinishedAfter(c, at) {
+  return c.delegateState === "finished" && isEndedAfter(c, at);
+}
+function isChildShown(c, now, seenAt) {
+  return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
+}
+function withChild(last, c, now, isSameWork = false) {
+  const o = last ?? EMPTY_SESSION_STATUS;
+  const kept = o.children.filter((x) => x.ref === c.ref || x.endedAt === null || now - x.endedAt < CHILD_KEPT_MS);
+  const known = kept.find((x) => x.ref === c.ref);
+  if (known) {
+    const isGivenNewWork = !isSameWork && known.endedAt !== null && c.endedAt === null;
+    const isSubjectWorking = o.subjects.some((s) => s.id === known.subjectId && s.status === "working");
+    const subjectId = isGivenNewWork && !isSubjectWorking ? null : known.subjectId;
+    return { ...o, children: kept.map((x) => x === known ? { ...x, ...c, subjectId } : x) };
+  }
+  return {
+    ...o,
+    nextChildId: o.nextChildId + 1,
+    children: [...kept, { delegateState: null, ...c, id: `c${o.nextChildId}`, subjectId: null }].slice(-CHILDREN_KEPT)
+  };
+}
+function changedChild(o, ref, change) {
+  const known = o?.children.find((c) => c.ref === ref);
+  if (!o || !known)
+    return o;
+  return { ...o, children: o.children.map((c) => c === known ? { ...c, ...change(c) } : c) };
+}
+function childEnded(o, ref, at) {
+  return changedChild(o, ref, (c) => ({ endedAt: c.endedAt ?? at }));
+}
+function subjectTouched(o, id, at) {
+  const touched = (s) => isSubjectSeen(o, s) ? { ...s, was: null, merged: null, changedAt: at } : { ...s, changedAt: at };
+  return id === null ? o : { ...o, subjects: o.subjects.map((s) => s.id === id ? touched(s) : s) };
+}
+function childActive(o, ref, at) {
+  return changedChild(o, ref, (c) => ({ lastActivityAt: Math.max(c.lastActivityAt ?? at, at) }));
+}
+function subjectsText(o, now) {
+  const subjects = o?.subjects ?? [];
+  const serves = (id) => o?.goal ? ` | ${servesText(o, id)}` : "";
+  const open = subjects.filter(isOpen).map((s) => `${s.id} | ${s.status} | ${s.name} | ${s.text || "-"} | ${ago(now - s.changedAt)}${serves(s.id)}`);
+  const finished = subjects.filter((s) => !isOpen(s)).slice(-FINISHED_READ).map((s) => `${s.id} | ${s.status} | ${s.name}${o !== null && isSubjectSeen(o, s) ? "" : ` | ${NOT_SEEN}`}`);
+  return { open: open.join(NL3) || "(none yet)", finished: finished.join(NL3) };
+}
+function idleSubjects(o, asks, now) {
+  const held = new Set(asks.flatMap((a) => o?.askSubjects[a.id] ?? []));
+  const isWorkedOn = (s) => (o?.children ?? []).some((c) => c.subjectId === s.id && isChildRunning(c, now));
+  return (o?.subjects ?? []).filter((s) => isUnderWay(s) && now - Math.max(s.changedAt, s.keptAt ?? 0) >= IDLE_AFTER_MS && !held.has(s.id) && !isWorkedOn(s));
+}
+function idleText(o, asks, now) {
+  return idleSubjects(o, asks, now).map((s) => `${s.id} | ${s.status} | ${s.name} | ${duration(now - s.changedAt)}`).join(NL3);
+}
+function servesText(o, subjectId) {
+  const to = o.serves[subjectId];
+  return to === undefined ? "?" : to === "none" ? "-" : to;
+}
+function asksText(o, asks) {
+  return asks.map((a) => {
+    const held = `${a.id} | ${clipWords(a.ask, ASK_READ_WORDS)} | ${o?.askSubjects[a.id]?.join(", ") || "-"}`;
+    const why = a.context ? clipWords(a.context.replaceAll("|", "/"), ASK_READ_WORDS) : "";
+    return why === "" ? held : `${held} | ${why}`;
+  }).join(NL3);
+}
+function runningText(o, now) {
+  const isSubjectOpen = (id) => id === null || (o?.subjects.some((s) => s.id === id && isOpen(s)) ?? false);
+  const isFinishNew = (c) => isFinishedAfter(c, o?.lastCallReadAt ?? null) && isSubjectOpen(c.subjectId);
+  const state = (c) => !isChildRunning(c, now) ? "finished" : c.delegateState === "blocked" ? "blocked" : "running";
+  return (o?.children ?? []).filter((c) => isChildRunning(c, now) || isFinishNew(c)).map((c) => `${c.id} | ${c.kind} | ${c.name} | ${c.subjectId ?? "-"} | ${state(c)}`).join(NL3);
+}
+function lookStarted(o, now) {
+  return o === null || o.look !== null ? o : { ...o, look: { startedAt: now } };
+}
+var LOOK_MIN_MS = 5000;
+function workSeenAt(o, id) {
+  return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
+}
+function isSubjectSeen(o, s) {
+  const seenAt = workSeenAt(o, s.id);
+  return seenAt !== null && s.changedAt <= seenAt;
+}
+function seeableWork(o) {
+  const subjects = o.subjects.filter((s) => s.into === null).map((s) => ({ id: s.id, changedAt: s.changedAt }));
+  const finished = o.children.flatMap((c) => c.delegateState === "finished" && c.endedAt !== null ? [{ id: c.id, changedAt: c.endedAt }] : []);
+  const milestones = o.milestones.filter((m) => m.status === "done" || m.status === "dropped").map((m) => ({ id: m.id, changedAt: m.changedAt }));
+  return [...subjects, ...finished, ...milestones];
+}
+var isShownIn = (shown, w) => (shown[w.id] ?? -Infinity) >= w.changedAt;
+function lookEnded(o, at, shown, seenUpTo = at) {
+  if (o === null || o.look === null)
+    return o;
+  const isLongEnough = at - o.look.startedAt >= LOOK_MIN_MS;
+  if (!isLongEnough)
+    return { ...o, look: null };
+  const missed = seeableWork(o).filter((w) => shown !== "all" && !isShownIn(shown, w)).map((w) => [w.id, workSeenAt(o, w.id)]);
+  return { ...o, lastLookAt: seenUpTo, missedInLastLook: Object.fromEntries(missed), look: null };
+}
+function lookReported(o, look) {
+  if (o === null)
+    return o;
+  const { startedAt, endedAt, shown } = look;
+  const seenUpTo = Math.min(endedAt, look.drawnWrittenAt);
+  const isLate = o.lastLookAt !== null && seenUpTo <= o.lastLookAt;
+  if (!isLate) {
+    const ended = lookEnded({ ...o, look: { startedAt } }, endedAt, shown, seenUpTo);
+    return ended && { ...ended, look: o.look };
+  }
+  if (endedAt - startedAt < LOOK_MIN_MS)
+    return o;
+  const isMissed = (id) => (id in o.missedInLastLook) && (o.missedInLastLook[id] ?? -Infinity) < seenUpTo;
+  const raised = seeableWork(o).filter((w) => isMissed(w.id) && isShownIn(shown, w));
+  if (raised.length === 0)
+    return o;
+  return { ...o, missedInLastLook: { ...o.missedInLastLook, ...Object.fromEntries(raised.map((w) => [w.id, seenUpTo])) } };
+}
+
+// ../core/domain/status-work-links.ts
+var linksWith = (ids, id) => ids.includes(id) ? [...ids] : [...ids, id];
+var movedLinks = (ids, from, into) => ids.includes(from) ? (into === null ? ids : linksWith(ids, into)).filter((id) => id !== from) : ids;
+function changedLinks(links, change) {
+  const changed = Object.entries(links).map(([key, ids]) => [key, change(ids)]);
+  return Object.fromEntries(changed.filter(([, ids]) => ids.length > 0));
+}
+var withWorkLinks = (o, change) => ({
+  askSubjects: changedLinks(o.askSubjects, change),
+  prSubjects: changedLinks(o.prSubjects, change)
+});
+var withWorkMoved = (o, from, into) => withWorkLinks(o, (ids) => movedLinks(ids, from, into));
+var linksOfOpen = (links, open) => Object.fromEntries(Object.entries(links).filter(([key]) => open.has(key)));
+var linksWithout = (links, ended) => Object.fromEntries(Object.entries(links).filter(([key]) => !ended.has(key)));
+function savedWorkLinks(saved, gone = new Set) {
+  const links = typeof saved === "object" && saved !== null && !Array.isArray(saved) ? Object.entries(saved) : [];
+  const lists = links.map(([key, to]) => [key, [to].flat()]);
+  const kept = lists.map(([key, ids]) => [
+    key,
+    ids.filter((id) => typeof id === "string" && !gone.has(id))
+  ]);
+  return Object.fromEntries(kept.filter(([, ids]) => ids.length > 0));
+}
+
+// ../core/domain/status-milestone-work.ts
+function openedAtOf(s) {
+  return s.openedAt ?? s.createdAt;
+}
+function forgetSeenWas(m, lastLookAt) {
+  if (lastLookAt !== null && m.changedAt <= lastLookAt)
+    m.was = null;
+}
+function keptOpen(m, now) {
+  return { ...m, status: "queued", keptOpenAt: now, changedAt: now };
+}
+function withWorkDoneMilestones(o, now, hasChoice) {
+  let isChanged = false;
+  const milestones = o.milestones.map((m) => {
+    if (!isOpen(m))
+      return m;
+    const linked = o.subjects.filter((s) => o.serves[s.id] === m.id);
+    const isClosedSinceJudged = (s) => {
+      const closedAt = s.closedAt ?? -Infinity;
+      const isOpenBeforeClosing = openedAtOf(s) < closedAt;
+      return isOpenBeforeClosing && closedAt >= m.changedAt && closedAt > (m.keptOpenAt ?? -Infinity);
+    };
+    const isWorkDone = linked.length > 0 && linked.every((s) => !isOpen(s) && !isFiledForLater(s)) && linked.some((s) => s.status === "done") && linked.some(isClosedSinceJudged);
+    if (!isWorkDone)
+      return m;
+    isChanged = true;
+    const isPersonNext = m.step?.who[0] === "person";
+    if (hasChoice || isPersonNext)
+      return keptOpen(m, now);
+    return { ...m, status: "done", text: "", closedAt: now, changedAt: now, was: null };
+  });
+  return isChanged ? { ...o, milestones } : o;
+}
+function withKeptOpenMilestones(o, last, setOpen, now) {
+  if (last === null || setOpen.size === 0)
+    return o;
+  const servesNow = (s) => {
+    const into = o.subjects.find((x) => x.id === s.id)?.into ?? null;
+    return o.serves[into ?? s.id];
+  };
+  const isWorkMoved = (id) => last.subjects.some((s) => isOpen(s) && last.serves[s.id] === id && servesNow(s) !== id);
+  const isKept = (m) => setOpen.has(m.id) && isOpen(m) && isWorkMoved(m.id);
+  if (!o.milestones.some(isKept))
+    return o;
+  return { ...o, milestones: o.milestones.map((m) => isKept(m) ? { ...m, keptOpenAt: now } : m) };
+}
+function withHeldMilestonesOpen(o, now, askIds, earlier, prRefs) {
+  const isHeld = (m) => {
+    const ids = new Set([m.id, ...o.subjects.filter((s) => o.serves[s.id] === m.id).map((s) => s.id)]);
+    const isHeldByAsk = Object.entries(o.askSubjects).some(([ask, to]) => askIds.has(ask) && to.some((id) => ids.has(id)));
+    return isHeldByAsk || Object.entries(o.prSubjects).some(([ref, to]) => prRefs.has(ref) && to.includes(m.id));
+  };
+  const reopened = (m) => {
+    const open = earlier.flatMap((e) => e.milestones.filter((x) => x.id === m.id && isOpen(x)))[0];
+    if (open)
+      return { ...open };
+    const work = o.subjects.filter((s) => isOpen(s) && o.serves[s.id] === m.id);
+    const status = work.length === 0 || work.some((s) => s.status === "working") ? "working" : work.some((s) => s.status === "waits-on-other") ? "waits-on-other" : "queued";
+    const { stillNeeds: _, isDoneByAgent: _by, ...rest } = m;
+    return { ...rest, status, text: "", was: null, changedAt: now, closedAt: null };
+  };
+  if (!o.milestones.some((m) => m.status === "done" && isHeld(m)))
+    return o;
+  return { ...o, milestones: o.milestones.map((m) => m.status === "done" && isHeld(m) ? reopened(m) : m) };
+}
+function withWorkStartedMilestones(o, now) {
+  const startedAs = (m) => {
+    if (m.status !== "queued")
+      return null;
+    const linked = o.subjects.filter((s) => o.serves[s.id] === m.id);
+    if (linked.some((s) => s.status === "working"))
+      return "working";
+    return linked.some((s) => s.status === "waits-on-other") ? "waits-on-other" : null;
+  };
+  if (!o.milestones.some((m) => startedAs(m) !== null))
+    return o;
+  return {
+    ...o,
+    milestones: o.milestones.map((m) => {
+      const status = startedAs(m);
+      if (status === null)
+        return m;
+      const started = { ...m };
+      forgetSeenWas(started, o.lastLookAt);
+      return { ...started, status, changedAt: now };
+    })
+  };
+}
+function withoutLinksTo(o, milestones) {
+  const ids = new Set(milestones.map((m) => m.id));
+  const isKept = (to) => to === "none" || !/^m\d+$/.test(to) || ids.has(to);
+  return {
+    ...o,
+    serves: Object.fromEntries(Object.entries(o.serves).filter(([, to]) => isKept(to))),
+    ...withWorkLinks(o, (ids) => ids.filter(isKept))
+  };
+}
+function settleGoal(saved, now, readSetAt, named, askIds, before, prRefs, hasChoice) {
+  const g = saved.goal;
+  if (g === null)
+    return saved;
+  const isAnswerForNewGoal = g.isAwaitingMilestones && readSetAt === g.setAt;
+  const isCarrying = g.isAwaitingMilestones && !isAnswerForNewGoal;
+  const worked = isCarrying ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now, hasChoice), now);
+  const o = isCarrying ? worked : withHeldMilestonesOpen(worked, now, askIds, [saved, before], prRefs);
+  const isSeen = o.lastLookAt !== null && g.setAt <= o.lastLookAt;
+  const milestones = isAnswerForNewGoal ? o.milestones.filter((m) => named.has(m.id) && m.status !== "dropped").sort((x, y) => named.get(x.id) - named.get(y.id)).slice(0, MILESTONES_MAX) : o.milestones;
+  const isAwaiting = g.isAwaitingMilestones && (!isAnswerForNewGoal || milestones.length === 0);
+  const kept = milestones.filter((m) => m.status !== "dropped");
+  const isMet = !isAwaiting && kept.length > 0 && kept.every((m) => m.status === "done");
+  const was = isSeen ? null : g.was;
+  const metAt = isMet ? g.metAt ?? now : null;
+  const isSame = milestones.length === o.milestones.length && was === g.was && isAwaiting === g.isAwaitingMilestones && metAt === g.metAt;
+  if (isSame)
+    return o;
+  const settled = { ...o, milestones, goal: { ...g, was, isAwaitingMilestones: isAwaiting, metAt } };
+  return isAnswerForNewGoal ? withoutLinksTo(settled, milestones) : settled;
+}
+
+// ../core/domain/status-goal-gate.ts
+function heldSubjects(o) {
+  const open = new Set(o.milestones.filter(isOpen).map((m) => m.id));
+  return o.subjects.filter((s) => open.has(o.serves[s.id] ?? ""));
+}
+function lastProgressAt(o, g) {
+  const kept = o.milestones.filter((m) => m.status !== "dropped");
+  const ids = new Set(kept.map((m) => m.id));
+  const isDelivered = (s) => s.status === "done" && !isFiledForLater(s);
+  const done = o.subjects.flatMap((s) => isDelivered(s) && s.closedAt !== null && ids.has(o.serves[s.id] ?? "") ? [s.closedAt] : []);
+  return Math.max(g.setAt, ...kept.map((m) => m.changedAt), ...done);
+}
+function isGoalMet(o) {
+  const g = o.goal;
+  if (g === null || g.isAwaitingMilestones)
+    return false;
+  const kept = o.milestones.filter((m) => m.status !== "dropped");
+  return g.metAt != null || kept.length > 0 && kept.every((m) => m.status === "done");
+}
+function lastMoveAt(o, g) {
+  return Math.max(lastProgressAt(o, g), g.agentSetAt ?? -Infinity, ...heldSubjects(o).filter(isOpen).map((s) => s.changedAt));
+}
+function isAtRest(o, s, now) {
+  const isAsked = Object.values(o.askSubjects).some((ids) => ids.includes(s.id));
+  const isWorkedOn = o.children.some((c) => c.subjectId === s.id && isChildRunning(c, now));
+  return s.status !== "working" && !isAsked && !isWorkedOn;
+}
+function isHeldWorkAtRest(o, now) {
+  const open = new Set(o.milestones.filter(isOpen).map((m) => m.id));
+  const isMilestoneAsked = Object.values(o.askSubjects).some((ids) => ids.some((id) => open.has(id)));
+  return !isMilestoneAsked && heldSubjects(o).filter(isOpen).every((s) => isAtRest(o, s, now));
+}
+function hasMovedOn(o, g, now) {
+  const movedAt = lastMoveAt(o, g);
+  const later = o.subjects.filter((s) => s.status !== "dropped" && o.serves[s.id] === "none" && openedAtOf(s) > movedAt);
+  return now - movedAt >= GOAL_HELD_MS && later.length >= GOAL_LEFT_SUBJECTS && isHeldWorkAtRest(o, now);
+}
+function agentPlanLeftFor(o, now) {
+  const g = o.goal;
+  const isRunningPlan = g !== null && hasAgentPlan(o) && !isGoalMet(o);
+  return isRunningPlan && hasMovedOn(o, g, now) ? now - lastMoveAt(o, g) : null;
+}
+function withLeftPlanReleased(o, now) {
+  if (o.goal?.isAgentToldLeft !== true)
+    return o;
+  return agentPlanLeftFor(o, now) === null ? withoutAgentToldLeft(o) : withPlanReleased(o);
+}
+function withPlanReleased(o) {
+  if (o.goal?.agentSetAt === undefined)
+    return o;
+  const { agentSetAt: releasedSetAt, isAgentToldLeft: _, ...goal } = o.goal;
+  return { ...o, goal: { ...goal, source: goal.source === "typed" ? "typed" : "inferred", releasedSetAt } };
+}
+function isWorkResumed(before, o, now) {
+  const kept = new Set(o.milestones.filter((m) => m.status !== "dropped").map((m) => m.id));
+  const statusBefore = new Map([...before.milestones, ...before.subjects].map((x) => [x.id, x.status]));
+  const isMoved = (x) => {
+    const isParked = x.status === "queued" || x.status === "dropped";
+    const isReworded = x.status !== "working" && statusBefore.get(x.id) === x.status;
+    return x.changedAt === now && !isParked && !isReworded;
+  };
+  return o.milestones.some(isMoved) || o.subjects.some((s) => isMoved(s) && kept.has(o.serves[s.id] ?? "")) || !isHeldWorkAtRest(o, now);
+}
+function withReleaseSettled(o, apply, isReadBefore, now) {
+  if (o.goal?.releasedSetAt === undefined)
+    return null;
+  const { releasedSetAt: agentSetAt, ...goal } = o.goal;
+  const returned = apply({ ...o, goal: { ...goal, source: goal.source === "typed" ? "typed" : "agent", agentSetAt } });
+  if (returned === null || isWorkResumed(o, returned, now))
+    return returned;
+  return isReadBefore ? withPlanReleased(returned) : apply({ ...o, goal });
+}
+function holdingSubjects(o, now) {
+  const g = o.goal;
+  if (g === null || g.source === "inferred" && hasMovedOn(o, g, now))
+    return [];
+  return heldSubjects(o).filter(isOpen);
+}
+function goalLeftFor(o, now) {
+  const g = o.goal;
+  const isUnreadNewGoal = g !== null && g.isAwaitingMilestones && (o.lastCallReadAt ?? -Infinity) < g.setAt;
+  if (g === null || isUnreadNewGoal || isGoalMet(o) || g.source !== "inferred" || holdingSubjects(o, now).length > 0)
+    return null;
+  const left = now - lastMoveAt(o, g);
+  return left >= GOAL_LEFT_MS ? left : null;
+}
+function hasWorkForGoal(o) {
+  const held = new Set(heldSubjects(o).map((s) => s.id));
+  return o.subjects.some((s) => isOpen(s) && !held.has(s.id));
+}
+function hasOnlyIdleWork(o, named, placed, now) {
+  const open = new Set(named.filter(isOpen).map((m) => nameKey(m.name)));
+  const served = new Map(o.milestones.filter(isOpen).map((m) => [m.id, m.name]));
+  const work = o.subjects.filter(isOpen).filter((s) => {
+    const to = placed.has(s.id) ? placed.get(s.id) : served.get(o.serves[s.id] ?? "");
+    return to != null && open.has(nameKey(to)) && !namesOtherVersion(s.name, to);
+  });
+  return work.length > 0 && work.every((s) => isAtRest(o, s, now) && now - s.changedAt >= GOAL_HELD_MS);
+}
+function goalRevision(o, start, named, placed) {
+  const g = o.goal;
+  const isFound = g !== null && g.setAt === start.goal?.setAt;
+  if (!isFound || g.source !== "inferred" || g.isAwaitingMilestones || isGoalMet(o))
+    return null;
+  const keys = (status) => new Set(named.filter(status).map((m) => nameKey(m.name)));
+  const kept = keys(isOpen);
+  const carried = new Set(o.milestones.filter(isOpen).map((m) => nameKey(m.name)).filter((key) => kept.has(key)));
+  const finished = keys((m) => m.status === "done");
+  const had = new Set(start.milestones.filter((m) => m.status !== "dropped").map((m) => nameKey(m.name)));
+  const openNames = new Map(o.subjects.filter(isOpen).map((s) => [s.id, s.name]));
+  const isAdded = [...placed].some(([id, to]) => {
+    const name = openNames.get(id);
+    const isNew = to !== null && kept.has(nameKey(to)) && !had.has(nameKey(to));
+    return isNew && name !== undefined && !namesOtherVersion(name, to);
+  });
+  const byId = new Map(o.milestones.map((m) => [m.id, m]));
+  const isCut = (m) => isOpen(m) && byId.get(m.id)?.status !== "done" && !kept.has(nameKey(m.name)) && !finished.has(nameKey(m.name));
+  const isCarried = (s) => carried.has(nameKey(byId.get(o.serves[s.id] ?? "")?.name ?? ""));
+  const held = heldSubjects(o).filter(isOpen);
+  const isContinued = held.length > 0 ? held.some(isCarried) : isAdded && carried.size > 0;
+  if (!(start.milestones.some(isCut) || isAdded) || !isContinued)
+    return null;
+  const isPlaced = (s) => {
+    const to = placed.get(s.id);
+    return to === null || to !== undefined && carried.has(nameKey(to));
+  };
+  return held.filter((s) => !isCarried(s) && !isPlaced(s));
+}
+function refusalOf2(o, kind, now) {
+  const g = o.goal;
+  if (g === null || isGoalMet(o))
+    return kind === "goal" ? null : "met";
+  if (g.source === "typed")
+    return "typed";
+  if (g.source === "agent")
+    return "agent-set";
+  if (holdingSubjects(o, now).length > 0)
+    return "work-open";
+  return goalLeftFor(o, now) === null ? "moved" : null;
+}
+function withPlacedWork(o, named, placed) {
+  if (!heldSubjects(o).some(isOpen))
+    return o;
+  const isNamed = (m) => named.some((n) => nameKey(n.name) === nameKey(m.name));
+  const own = new Map(o.milestones.filter((m) => isOpen(m) && !isNamed(m)).map((m) => [nameKey(m.name), m.id]));
+  const added = o.subjects.filter(isOpen).flatMap((s) => {
+    const to = placed.get(s.id) ?? "";
+    const id = own.get(nameKey(to));
+    return id === undefined || namesOtherVersion(s.name, to) ? [] : [[s.id, id]];
+  });
+  return { ...o, serves: { ...o.serves, ...Object.fromEntries(added) } };
+}
+function isWorkTakenUp(o, start, now) {
+  const was = new Map([...start.subjects, ...start.milestones].map((x) => [x.id, x.status]));
+  const open = [...heldSubjects(o), ...o.milestones].filter(isOpen);
+  const isStatusNew = open.some((x) => was.get(x.id) !== x.status);
+  const isMilestoneMoved = o.milestones.some((m) => m.status === "working" && m.changedAt === now);
+  return !isHeldWorkAtRest(o, now) || isStatusNew || isMilestoneMoved;
+}
+function goalRefusal(o, start, kind, now) {
+  const why = refusalOf2(o, kind, now);
+  const isSameGoal = o.goal?.setAt === start.goal?.setAt;
+  const isTakenUp = why === "work-open" && isWorkTakenUp(o, start, now);
+  if (why === null || start === o || !isSameGoal || isTakenUp)
+    return why;
+  return refusalOf2(start, kind, now) === null ? null : why;
+}
+
+// ../core/domain/short-hash.ts
+function shortHash(text) {
+  let h1 = 3735928559;
+  let h2 = 1103547991;
+  for (let i = 0;i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
+  h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+
+// ../core/domain/choices.ts
+var choiceId = ({ at, what }) => `choice-${shortHash(`${at} ${what}`)}`;
+var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
+var choiceOf = (o, id) => o?.decided?.find((d) => choiceId(d) === id) ?? null;
+function standingChoices(decided) {
+  const isSaidLater = (d, n) => decided.slice(n + 1).some((later) => hasSameWords(later.what, d.what));
+  return decided.filter((d, n) => !isSaidLater(d, n)).slice(-DECIDED_KEPT);
+}
+function keptChoices(decided, held) {
+  const standing = standingChoices(decided);
+  return decided.filter((d) => standing.includes(d) || held.has(choiceId(d)));
+}
+
+// ../core/domain/status-steps.ts
+var AGENT = /^(?:the\s+)?agent$/i;
+var PERSON = /^(?:the\s+)?(?:person|user|you)$/i;
+var EMPTY_FIELD = /^(?:[-\u2013\u2014?]|none|nothing|n\/a)?$/i;
+var NOBODY = /^(?:both|nobody|no[- ]one)$/i;
+var AND = /\s*(?:&|\/|\band\b)\s*/i;
+var isAgentOrPerson = (who) => AGENT.test(who) || PERSON.test(who);
+function eachOf(who) {
+  const sides = who.split(AND);
+  return sides.every(isAgentOrPerson) ? sides : [who];
+}
+function stepWho(field) {
+  return field.split(/\s*,\s*(?:and\s+)?(?:then\s+)?|\s+(?:and\s+)?then\s+/i).map((who) => who.trim()).filter((who) => !EMPTY_FIELD.test(who) && !NOBODY.test(who)).flatMap(eachOf).map((who) => AGENT.test(who) ? "agent" : PERSON.test(who) ? "person" : clipWords(who, WHO_KEPT)).filter((who, n, all) => who !== all[n - 1]).slice(0, WHO_MAX);
+}
+function writeStep(m, op, now) {
+  if (!isOpen(m) || EMPTY_FIELD.test(op.work))
+    return;
+  m.step = {
+    who: stepWho(op.who),
+    work: clipWords(op.work, NAME_KEPT),
+    next: EMPTY_FIELD.test(op.next) ? "" : clipWords(op.next, STEP_NEXT_KEPT),
+    at: now
+  };
+}
+function stepOf(m) {
+  const isCurrent = m.step !== undefined && m.step.at >= m.changedAt;
+  return isCurrent && isOpen(m) ? m.step ?? null : null;
+}
+function withoutStepsOf(o, isGone) {
+  if (!o.milestones.some(isGone))
+    return o;
+  return {
+    ...o,
+    milestones: o.milestones.map((m) => {
+      if (!isGone(m))
+        return m;
+      const { step: _, ...rest } = m;
+      return rest;
+    })
+  };
+}
+function withoutOutdatedSteps(o, last, now) {
+  const isWaiting = (status) => status === "waits-on-other";
+  const statusBefore = new Map(last?.subjects.map((s) => [s.id, s.status]));
+  const movedFor = new Set(o.subjects.filter((s) => isWaiting(s.status) !== isWaiting(statusBefore.get(s.id))).map((s) => o.serves[s.id]));
+  return withoutStepsOf(o, (m) => m.step !== undefined && m.step.at < now && movedFor.has(m.id));
+}
+var isHeldByAsk = (o, m, links, isPicked) => Object.entries(links).some(([ask, held]) => isPicked(ask) && held.some((id) => id === m.id || o.serves[id] === m.id));
+function withoutAnsweredSteps(o, links, openAsks) {
+  const isOpenAsk = (ask) => openAsks.has(ask);
+  const isAnswered = (m) => m.step?.who[0] === "person" && isHeldByAsk(o, m, links, (ask) => !isOpenAsk(ask)) && !isHeldByAsk(o, m, o.askSubjects, isOpenAsk);
+  return withoutStepsOf(o, isAnswered);
+}
+function writeStillNeeds(w, needs = "") {
+  const before = w.stillNeeds ?? "";
+  const after = EMPTY_FIELD.test(needs) ? "" : clipWords(needs, TEXT_KEPT);
+  if (hasSameWords(before, after))
+    return false;
+  if (after === "")
+    delete w.stillNeeds;
+  else
+    w.stillNeeds = after;
+  return true;
+}
+var doneUnder = (o, m) => o.subjects.filter((s) => s.status === "done" && s.into === null && o.serves[s.id] === m.id);
+var isNeedOnWork = (o, m) => doneUnder(o, m).some((s) => s.stillNeeds);
+function clearMilestoneNeed(o, s) {
+  const m = o.milestones.find((x) => x.id === o.serves[s.id]);
+  if (m && !isNeedOnWork(o, m))
+    delete m.stillNeeds;
+}
+function withNeedsOnWork(o) {
+  const needOf = new Map(o.milestones.flatMap((m) => {
+    const work = doneUnder(o, m).at(-1);
+    const isMoved = m.status === "done" && m.stillNeeds && work && !isNeedOnWork(o, m);
+    return isMoved ? [[work.id, m.stillNeeds]] : [];
+  }));
+  if (needOf.size === 0)
+    return o;
+  return {
+    ...o,
+    subjects: o.subjects.map((s) => {
+      const stillNeeds = needOf.get(s.id);
+      return stillNeeds === undefined ? s : { ...s, stillNeeds };
+    })
+  };
+}
+function notInYet(o) {
+  const subjects = o.subjects.filter((s) => s.into === null);
+  const milestones = o.milestones.filter((m) => !isNeedOnWork(o, m));
+  return [...subjects, ...milestones].flatMap(({ id, name, status, stillNeeds }) => status === "done" && stillNeeds ? [{ id, name, stillNeeds }] : []);
+}
+var inOrder2 = (text) => [...words(text)].join(" ");
+function withDecision(kept, op, now) {
+  if (EMPTY_FIELD.test(op.what))
+    return [...kept];
+  const what = clipWords(op.what, STEP_NEXT_KEPT);
+  const isStanding = standingChoices(kept).some((d) => inOrder2(d.what) === inOrder2(what));
+  if (isStanding)
+    return [...kept];
+  return [...kept, { at: now, what, why: EMPTY_FIELD.test(op.why) ? "" : clipWords(op.why, STEP_NEXT_KEPT) }];
+}
+var hasChoiceIn = (ops) => ops.some((op) => op.kind === "decided" && !EMPTY_FIELD.test(op.what));
+function stepBlocks(o) {
+  if (o === null)
+    return [];
+  const hasSteps = o.goal !== null && !o.goal.isAwaitingMilestones;
+  const steps = (hasSteps ? o.milestones : []).filter(isOpen).map((m) => {
+    const step = stepOf(m);
+    return step === null ? `${m.id} | ?` : [m.id, step.who.join(", then ") || "-", step.work, step.next || "-"].join(" | ");
+  });
+  const notIn = notInYet(o).map((w) => [w.id, w.name, w.stillNeeds].join(" | "));
+  const choices = standingChoices(o.decided ?? []).map((d) => `${d.what} | ${d.why || "-"}`);
+  const block = (tag, lines) => lines.length === 0 ? [] : [`<${tag}>${NL3}${lines.join(NL3)}${NL3}</${tag}>`];
+  return [...block("steps", steps), ...block("not-in", notIn), ...block("decided", choices)];
+}
+
+// ../core/domain/status-goal-ops.ts
+var RESTATED_SHARE = 0.8;
+function restatesGoal(text, goal) {
+  const own = [...stems(text)];
+  const theirs = stems(goal);
+  const shared = own.filter((w) => theirs.has(w)).length;
+  const hasNewNumber = own.some((w) => /\d/.test(w) && !theirs.has(w));
+  return own.length > 0 && !hasNewNumber && shared >= RESTATED_SHARE * own.length;
+}
+function hasGoalMilestones(o, written) {
+  if (o.goal === null || o.goal.isAwaitingMilestones)
+    return false;
+  const keys = (names) => names.map(nameKey).sort().join(NL3);
+  const kept = o.milestones.filter((m) => m.status !== "dropped").map((m) => m.name);
+  return kept.length > 0 && keys(kept) === keys(written.map((m) => m.name));
+}
+function findMilestone(o, ref) {
+  const key = nameKey(clipWords(ref, NAME_KEPT));
+  return o.milestones.find((m) => m.id === ref) ?? o.milestones.find((m) => m.status !== "dropped" && nameKey(m.name) === key) ?? null;
+}
+function linkableMilestone(o, ref) {
+  const m = findMilestone(o, ref);
+  return m && m.status !== "dropped" ? m : null;
+}
+function moveMilestone(o, m, op, now) {
+  if (op.kind === "set") {
+    const isReworded = m.status === op.status && hasSameWords(m.text, op.text);
+    if (isReworded)
+      return;
+    m.status = op.status;
+    m.text = clipWords(op.text, TEXT_KEPT);
+    m.closedAt = null;
+    delete m.stillNeeds;
+  } else if (op.kind === "done") {
+    const isNeedChanged = writeStillNeeds(m, op.stillNeeds);
+    const wasDone = m.status === "done";
+    if (wasDone && !isNeedChanged)
+      return;
+    m.status = "done";
+    if (op.text)
+      m.text = clipWords(op.text, TEXT_KEPT);
+    if (!wasDone)
+      m.closedAt = now;
+  } else if (op.kind === "drop") {
+    const target = op.into ? linkableMilestone(o, op.into) : null;
+    m.status = "dropped";
+    m.text = clipWords(op.why, TEXT_KEPT);
+    m.closedAt = now;
+    delete m.stillNeeds;
+    const into = target && target.id !== m.id ? target.id : null;
+    for (const [id, to] of Object.entries(o.serves)) {
+      if (to !== m.id)
+        continue;
+      if (into)
+        o.serves[id] = into;
+      else
+        delete o.serves[id];
+    }
+    Object.assign(o, withWorkMoved(o, m.id, into));
+  } else {
+    forgetSeenWas(m, o.lastLookAt);
+    m.was = op.text;
+    m.changedAt = now;
+    return;
+  }
+  forgetSeenWas(m, o.lastLookAt);
+  m.changedAt = now;
+}
+function addMilestone(o, op, now) {
+  const known = findMilestone(o, op.name);
+  if (known) {
+    const text = op.text || known.text;
+    const kind = op.status === "done" ? "done" : op.status === "dropped" ? "drop" : "set";
+    if (isAgentsChange(o, known, kind))
+      return o;
+    if (op.status === "done" || op.status === "dropped")
+      moveMilestone(o, known, op.status === "done" ? { kind: "done", ref: known.id, text, ...known.stillNeeds ? { stillNeeds: known.stillNeeds } : {} } : { kind: "drop", ref: known.id, why: text, into: null }, now);
+    else
+      moveMilestone(o, known, { kind: "set", ref: known.id, status: op.status, text }, now);
+    return o;
+  }
+  const isFull = !o.goal.isAwaitingMilestones && o.milestones.filter((m) => m.status !== "dropped").length >= MILESTONES_MAX;
+  if (isFull || hasAgentPlan(o))
+    return o;
+  const m = {
+    id: `m${o.nextMilestoneId}`,
+    name: clipWords(op.name, NAME_KEPT),
+    status: op.status,
+    text: clipWords(op.text, TEXT_KEPT),
+    was: null,
+    changedAt: now,
+    closedAt: op.status === "done" || op.status === "dropped" ? now : null
+  };
+  return { ...o, nextMilestoneId: o.nextMilestoneId + 1, milestones: [...o.milestones, m] };
+}
+function withNextMilestone(o, ref, now) {
+  const m = o.goal && !hasAgentPlan(o) ? findMilestone(o, ref) : null;
+  const first = o.milestones.findIndex((x) => x.status === "queued");
+  if (!m || m.status !== "queued" || o.milestones[first] === m)
+    return o;
+  const rest = o.milestones.filter((x) => x !== m);
+  const moved = { ...m };
+  forgetSeenWas(moved, o.lastLookAt);
+  moved.madeNextAt = now;
+  return { ...o, milestones: [...rest.slice(0, first), moved, ...rest.slice(first)] };
+}
+function withRestatedGoalAsMilestones(o, ops, readSetAt) {
+  const g = o?.goal;
+  const isReadJustSet = g != null && g.isAwaitingMilestones && readSetAt === g.setAt;
+  if (!isReadJustSet)
+    return ops;
+  return ops.flatMap((op) => op.kind === "goal" && restatesGoal(clipWords(op.text, DESCRIPTION_KEPT), g.text) ? op.milestones.map((m) => ({ kind: "milestone", status: m.status, name: m.name, text: m.text })) : [op]);
+}
+function inferredGoal(o, text, named, now, isRevision) {
+  const isCarriedFrom = (m) => isRevision ? m.status !== "dropped" : isOpen(m);
+  const earlier = (name) => o.milestones.find((m) => isCarriedFrom(m) && nameKey(m.name) === nameKey(name));
+  const carried = new Map;
+  const milestones = named.map((m, n) => {
+    const id = `m${o.nextMilestoneId + n}`;
+    const was = isCarriedFrom(m) ? earlier(m.name) : undefined;
+    const isSame = was !== undefined && was.status === m.status;
+    const isKeptOpen = isRevision && was !== undefined && isOpen(m);
+    if (was)
+      carried.set(was.id, id);
+    return {
+      id,
+      name: m.name,
+      status: m.status,
+      text: m.text || (isSame ? was.text : ""),
+      was: null,
+      changedAt: now,
+      closedAt: isOpen(m) ? null : isSame ? was.closedAt : now,
+      ...isKeptOpen ? { keptOpenAt: now } : {},
+      ...isSame && was.stillNeeds ? { stillNeeds: was.stillNeeds } : {}
+    };
+  });
+  const goal = {
+    text,
+    setAt: now,
+    metAt: null,
+    was: o.goal?.text ?? null,
+    isAwaitingMilestones: false,
+    source: "inferred"
+  };
+  const serves = o.subjects.flatMap((s) => {
+    const to = isRevision || isOpen(s) ? carried.get(o.serves[s.id] ?? "") : undefined;
+    return to ? [[s.id, to]] : [];
+  });
+  return withoutLinksTo({
+    ...withNeedsOnWork(o),
+    goal,
+    goalRemoved: null,
+    goalRefused: null,
+    milestones,
+    nextMilestoneId: o.nextMilestoneId + milestones.length,
+    serves: Object.fromEntries(serves),
+    ...withWorkLinks(o, (ids) => ids.map((id) => carried.get(id) ?? id))
+  }, milestones);
+}
+function namesGoal(o, op, held = o) {
+  const milestones = op.milestones.slice(0, MILESTONES_MAX).flatMap((m) => m.status === "dropped" ? [] : [{ name: clipWords(m.name, NAME_KEPT) }]);
+  return o.goal !== null && (restatesGoal(clipWords(op.text, DESCRIPTION_KEPT), o.goal.text) || hasGoalMilestones(held, milestones));
+}
+function goalLineRefusal(o, op, revisedFrom) {
+  const text = clipWords(op.text, DESCRIPTION_KEPT);
+  const g = o.goal;
+  const isCurrent = namesGoal(o, op, revisedFrom ?? o);
+  const isPrevious = g?.was != null && restatesGoal(text, g.was);
+  const isRemoved = o.removedGoals.some((key) => restatesGoal(text, key));
+  if (op.milestones.length < MILESTONES_MIN)
+    return "few-milestones";
+  if (isCurrent || isPrevious || isRemoved)
+    return "restates";
+  const isNextAfterMet = isGoalMet(o) && op.milestones.some((m) => m.status !== "done" && m.status !== "dropped");
+  return revisedFrom !== null || isNextAfterMet || hasWorkForGoal(o) ? null : "no-work";
+}
+function applyGoalOp(o, op, now, findSubject, askIds, start = o, servesLines = [], linkLines = [], prRefs = new Set, hasChoice = false) {
+  if (op.kind === "goal" || op.kind === "retire") {
+    const withNewLinks = linkLines.reduce((x, l) => {
+      const linked = findSubject(l.subject) ?? linkableMilestone(o, l.subject);
+      if (!linked)
+        return x;
+      const key = askIds.has(l.ref) ? "askSubjects" : "prSubjects";
+      return { ...x, [key]: { ...x[key], [l.ref]: linksWith(x[key][l.ref] ?? [], linked.id) } };
+    }, o);
+    const settled = o.goal?.isAwaitingMilestones ? o : withHeldMilestonesOpen(withWorkDoneMilestones(withNewLinks, now, hasChoice), now, askIds, [withNewLinks, start], prRefs);
+    const milestones = op.kind === "goal" ? op.milestones.slice(0, MILESTONES_MAX).map((m) => ({ name: clipWords(m.name, NAME_KEPT), status: m.status, text: clipWords(m.text, TEXT_KEPT) })) : [];
+    const placed = new Map(servesLines.flatMap((l) => {
+      const s = findSubject(l.subject);
+      const target = l.milestone === null ? null : findMilestone(settled, l.milestone)?.name ?? l.milestone;
+      return s ? [[s.id, target]] : [];
+    }));
+    const unplaced = op.kind === "goal" ? goalRevision(settled, start, milestones, placed) : null;
+    const isLeftover = op.kind === "goal" && unplaced === null && hasOnlyIdleWork(settled, milestones, placed, now);
+    const why = op.kind === "goal" && goalLineRefusal(settled, op, unplaced === null ? null : start) || (unplaced?.length === 0 ? null : goalRefusal(withPlacedWork(settled, milestones, placed), start, op.kind, now)) || (isLeftover ? "idle-work" : null);
+    const ids = why === "work-open" && unplaced ? unplaced.map((s) => s.id) : [];
+    if (why !== null)
+      return { ...o, goalRefused: { line: op.kind, why, ...ids.length > 0 ? { unplaced: ids } : {} } };
+    if (op.kind === "retire")
+      return withoutGoal(o);
+    return inferredGoal(o, clipWords(op.text, DESCRIPTION_KEPT), milestones, now, unplaced !== null);
+  }
+  if (o.goal === null)
+    return o;
+  if (op.kind === "milestone")
+    return addMilestone(o, op, now);
+  const subject = findSubject(op.subject);
+  const milestone = op.milestone === null ? null : linkableMilestone(o, op.milestone);
+  if (!subject || op.milestone !== null && !milestone)
+    return o;
+  const isOtherVersion = milestone !== null && namesOtherVersion(subject.name, milestone.name);
+  return { ...o, serves: { ...o.serves, [subject.id]: milestone === null || isOtherVersion ? "none" : milestone.id } };
+}
+function isRefusedGoalPart(last, op) {
+  if (op.kind === "goal")
+    return true;
+  if (op.kind === "milestone")
+    return findMilestone(last, op.name) === null;
+  return op.kind === "serves" && op.milestone !== null && findMilestone(last, op.milestone) === null;
+}
+var namesOtherGoal = (o, op) => !namesGoal(o, op);
+function withoutGoal(o) {
+  const { goalRemovedFor: _, ...rest } = withNeedsOnWork(o);
+  return withoutLinksTo({ ...rest, goal: null, goalRefused: null, milestones: [], serves: {} }, []);
+}
+function removeGoal(o, now) {
+  const g = o.goal;
+  if (g === null)
+    return o;
+  const removedGoals = [...o.removedGoals.filter((k) => k !== nameKey(g.text)), nameKey(g.text)];
+  const goalRemoved = {
+    goal: g,
+    removedAt: now,
+    milestones: o.milestones,
+    serves: o.serves,
+    askSubjects: o.askSubjects,
+    prSubjects: o.prSubjects
+  };
+  return { ...withoutGoal(o), removedGoals: removedGoals.slice(-REMOVED_KEPT), goalRemoved };
+}
+function restoreGoal(o) {
+  const r = o.goalRemoved;
+  if (r === null || o.goal !== null)
+    return o;
+  const key = nameKey(r.goal.text);
+  const subjectIds = new Set(o.subjects.map((s) => s.id));
+  const serves = Object.fromEntries(Object.entries(r.serves).filter(([id]) => subjectIds.has(id)));
+  return {
+    ...o,
+    goal: r.goal,
+    milestones: r.milestones,
+    serves,
+    askSubjects: r.askSubjects,
+    prSubjects: r.prSubjects,
+    removedGoals: o.removedGoals.filter((k) => k !== key),
+    goalRemoved: null
+  };
+}
+function setTypedGoal(o, text, now) {
+  const typed = clipWords(text, DESCRIPTION_KEPT);
+  if (typed === "")
+    return o;
+  const g = o.goal;
+  const isReworded = g !== null && g.metAt === null && hasSameWords(g.text, typed);
+  if (isReworded)
+    return { ...o, goal: { ...g, text: typed, source: "typed" } };
+  const edited = editedPlanGoal(o, typed);
+  if (edited)
+    return { ...o, goal: edited };
+  const goal = {
+    text: typed,
+    setAt: now,
+    metAt: null,
+    was: g?.text ?? null,
+    isAwaitingMilestones: true,
+    source: "typed"
+  };
+  return { ...o, goal, goalRemoved: null, goalRefused: null, serves: {} };
+}
+
+// ../core/domain/status-next-goal.ts
+var hasRunningGoal = (o) => o.goal !== null && o.goal.metAt === null;
+var isNextGoalAsked = (o) => o === null || !hasRunningGoal(o);
+var openWork = (subjects) => subjects.filter(isOpen).map((s) => `${s.id} ${s.status}`).sort().join(", ");
+function nextGoalWork(o, askIds) {
+  const goal = o.goal ? `${o.goal.text} ${o.goal.metAt === null ? "running" : "met"}` : "none";
+  return [goal, openWork(o.subjects), [...askIds].sort().join(", ")].join(" | ");
+}
+var isNextGoalDeclined = (o, askIds) => o.noGoalFor === nextGoalWork(o, askIds);
+var withNoGoalFor = (o, askIds) => ({
+  ...o,
+  noGoalFor: nextGoalWork(o, askIds)
+});
+var withGoalRemovedFor = (o, askIds) => ({
+  ...withNoGoalFor(o, askIds),
+  goalRemovedFor: openWork(o.subjects)
+});
+var isGoalRemovedForWork = (o) => o.goal === null && o.goalRemovedFor === openWork(o.subjects);
+function withRemovalChecked(o, isReadBefore) {
+  const work = openWork(o.subjects);
+  if (o.goalRemovedFor === undefined || o.goalRemovedFor === work)
+    return o;
+  if (isReadBefore)
+    return { ...o, goalRemovedFor: work };
+  const { goalRemovedFor: _, ...rest } = o;
+  return rest;
+}
+function withNoGoalNoted(o, answer, askIds) {
+  const isDeclined = answer.kind === "ops" && answer.ops.some((op) => op.kind === "no-goal") && isNextGoalAsked(o);
+  return isDeclined ? withNoGoalFor(o, askIds) : o;
+}
+var answersNextGoal = (answer) => answer.kind === "ops" && answer.ops.some((op) => op.kind === "goal" || op.kind === "no-goal");
+
+// ../core/domain/status-agent-goal.ts
+var AGENT_STATUSES = ["done", "working", "queued"];
+var isDropped = (m) => m.status === "dropped";
+var matchedById = (o, named) => named.map((n) => o.milestones.find((m) => m.id === n.id) ?? null);
+function matched(o, named, remove) {
+  const byId = matchedById(o, named);
+  const claimed = new Set([...remove, ...byId.flatMap((m) => m ? [m.id] : [])]);
+  return named.map((n, at) => {
+    const own = byId[at] ?? null;
+    if (own || n.id !== null)
+      return own;
+    const same = o.milestones.find((m) => !isDropped(m) && !claimed.has(m.id) && nameKey(m.name) === nameKey(n.name));
+    if (same)
+      claimed.add(same.id);
+    return same ?? null;
+  });
+}
+function hasLinkedWork(o, m) {
+  const isServed = o.subjects.some((s) => s.status !== "dropped" && o.serves[s.id] === m.id);
+  const links = [...Object.values(o.askSubjects), ...Object.values(o.prSubjects)];
+  return isServed || links.some((ids) => ids.includes(m.id));
+}
+function milestoneNow(n, was, id, now) {
+  const status = n.status ?? (was && !isDropped(was) ? was.status : "queued");
+  const isDoneByAgent = n.status === "done" ? { isDoneByAgent: true } : {};
+  if (was?.status === status)
+    return { ...was, name: n.name, ...isDoneByAgent };
+  return {
+    id: was?.id ?? id,
+    name: n.name,
+    status,
+    text: "",
+    was: null,
+    changedAt: now,
+    closedAt: status === "done" ? now : null,
+    ...isDoneByAgent
+  };
+}
+var isReworded = (g, text) => text !== null && !hasSameWords(text, g.text);
+function swapsWords(text, other) {
+  const [x, y] = [stems(text), stems(other)];
+  return [...x].some((w) => !y.has(w)) && [...y].some((w) => !x.has(w));
+}
+function goalWordsRefusal(o, call) {
+  const { goal: g } = o;
+  const { goal: text } = call;
+  if (isGoalRemovedForWork(o) && !call.isUserAsked)
+    return { why: "removed", isSameGoal: false };
+  if (g === null && text === null)
+    return { why: "no-goal" };
+  if (call.isUserAsked || text === null)
+    return null;
+  const isTypedKept = g !== null && g.source === "typed" && g.metAt === null;
+  if (isTypedKept && isReworded(g, text))
+    return { why: "typed" };
+  const isNewText = g === null || isReworded(g, text);
+  const isRemoved = isNewText && o.removedGoals.some((key) => restatesGoal(text, key));
+  return isRemoved ? { why: "removed", isSameGoal: true } : null;
+}
+function withAgentGoal(o, call, now, askIds, prRefs) {
+  const refusal = goalWordsRefusal(o, call);
+  if (refusal)
+    return refusal;
+  const known = new Set(o.milestones.map((m) => m.id));
+  const given = [...call.milestones.flatMap((m) => m.id === null ? [] : [m.id]), ...call.remove];
+  const unknown = given.filter((id) => !known.has(id));
+  if (unknown.length > 0)
+    return { why: "unknown-id", ids: unknown };
+  const g = o.goal;
+  const listedIds = new Set(call.milestones.map((m) => m.id));
+  const live = o.milestones.filter((m) => !isDropped(m));
+  const isNearlySame = g !== null && isReworded(g, call.goal) && restatesGoal(call.goal, g.text);
+  const isUnclear = isNearlySame && swapsWords(call.goal ?? "", g.text);
+  const isSameGoal = g !== null && (!isReworded(g, call.goal) || isNearlySame && !isUnclear || g.metAt === null && !g.isAwaitingMilestones && live.length > 0 && live.every((m) => listedIds.has(m.id)));
+  const isSameList = isSameGoal && !g.isAwaitingMilestones;
+  const found = isSameList ? matched(o, call.milestones, call.remove) : matchedById(o, call.milestones);
+  const foundIds = new Set(found.flatMap((m) => m ? [m.id] : []));
+  const leftOut = live.filter((m) => !foundIds.has(m.id) && !call.remove.has(m.id));
+  const isStarted = (m) => m.status !== "queued" || (isSameList || isUnclear) && hasLinkedWork(o, m);
+  const isUnmetList = g !== null && g.metAt === null && !g.isAwaitingMilestones;
+  const kept = isSameList || (call.isCallerUnknown || isUnclear) && isUnmetList ? leftOut.filter(isStarted) : [];
+  if (kept.length > 0)
+    return { why: "left-out", milestones: kept, isSameList };
+  let nextMilestoneId = o.nextMilestoneId;
+  const named = call.milestones.map((n, at) => {
+    const was = found[at] ?? null;
+    return milestoneNow(n, was, was?.id ?? `m${nextMilestoneId++}`, now);
+  });
+  const dropped = isSameList ? o.milestones.flatMap((m) => {
+    if (foundIds.has(m.id))
+      return [];
+    const { stillNeeds: _, ...rest } = m;
+    return [isDropped(m) ? m : { ...rest, status: "dropped", text: "", changedAt: now, closedAt: now }];
+  }).slice(0, AGENT_MILESTONES_MAX) : [];
+  const text = g !== null && !isReworded(g, call.goal) ? g.text : call.goal ?? "";
+  const isTypedText = g !== null && g.source === "typed" && !isReworded(g, call.goal);
+  const goal = {
+    text,
+    setAt: isSameList ? g.setAt : now,
+    metAt: isSameList ? g.metAt : null,
+    was: isSameGoal ? g.was : g?.text ?? null,
+    isAwaitingMilestones: false,
+    source: isTypedText ? "typed" : "agent",
+    agentSetAt: now
+  };
+  const linked = new Set(named.map((m) => m.id));
+  const serves = isSameList ? o.serves : Object.fromEntries(Object.entries(o.serves).filter(([, to]) => linked.has(to)));
+  const next = withoutLinksTo({
+    ...withNeedsOnWork(o),
+    goal,
+    goalRemoved: null,
+    goalRefused: null,
+    removedGoals: o.removedGoals.filter((key) => !restatesGoal(text, key)),
+    milestones: [...named, ...dropped],
+    nextMilestoneId,
+    serves
+  }, named);
+  return settleGoal(next, now, null, new Map, askIds, next, prRefs, false);
+}
+
 // ../core/domain/tool-schemas.ts
 function withLimits(properties) {
   const fields = Object.keys(RECORD_LIMITS);
@@ -5041,10 +6120,53 @@ var ORDER_SCHEMA = {
   },
   required: ["numbers"]
 };
+var MILESTONES_SCHEMA = {
+  type: "object",
+  properties: {
+    goal: {
+      type: "string",
+      description: `The outcome the milestones lead to, such as "Billing moved to the new API". At most ${MILESTONES_LIMITS.goal} characters. Leave it out to keep the goal the user sees now. Another goal starts another list, without the milestones you do not name again.`
+    },
+    milestones: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: {
+            type: "string",
+            description: "The id the last answer gave this milestone, such as m3. Leave it out for a new one."
+          },
+          name: {
+            type: "string",
+            description: `What the user calls it, such as "Phase 2: import old invoices". At most ${MILESTONES_LIMITS.name} characters.`
+          },
+          status: {
+            type: "string",
+            enum: [...AGENT_STATUSES],
+            description: "Where it stands. Leave it out to keep its state, or for a new one that has not started."
+          }
+        },
+        required: ["name"]
+      },
+      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan.`
+    },
+    remove: {
+      type: "array",
+      items: { type: "string" },
+      description: "The ids of milestones to drop although they are done, under way or have work linked to them. Any other milestone you leave out of the list is dropped without this."
+    },
+    user_asked: {
+      type: "boolean",
+      description: "True only when the user asked you to change a goal they typed, or to set one after they removed it. An approved plan is not such a request."
+    }
+  },
+  required: ["milestones"]
+};
 var TOOL_FIELDS = {
   record: Object.keys(RECORD_SCHEMA.properties),
   close: Object.keys(CLOSE_SCHEMA.properties),
-  order_prs: Object.keys(ORDER_SCHEMA.properties)
+  order_prs: Object.keys(ORDER_SCHEMA.properties),
+  set_milestones: Object.keys(MILESTONES_SCHEMA.properties)
 };
 
 // ../core/domain/record-input.ts
@@ -5690,150 +6812,6 @@ function pointsSent(ledger, item, answers, now, last, sending) {
   };
 }
 
-// ../core/domain/short-hash.ts
-function shortHash(text) {
-  let h1 = 3735928559;
-  let h2 = 1103547991;
-  for (let i = 0;i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 2654435761);
-    h2 = Math.imul(h2 ^ c, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ h1 >>> 16, 2246822507) ^ Math.imul(h2 ^ h2 >>> 13, 3266489909);
-  h2 = Math.imul(h2 ^ h2 >>> 16, 2246822507) ^ Math.imul(h1 ^ h1 >>> 13, 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
-}
-
-// ../core/domain/choices.ts
-var choiceId = ({ at, what }) => `choice-${shortHash(`${at} ${what}`)}`;
-var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
-var choiceOf = (o, id) => o?.decided?.find((d) => choiceId(d) === id) ?? null;
-function standingChoices(decided) {
-  const isSaidLater = (d, n) => decided.slice(n + 1).some((later) => hasSameWords(later.what, d.what));
-  return decided.filter((d, n) => !isSaidLater(d, n)).slice(-DECIDED_KEPT);
-}
-function keptChoices(decided, held) {
-  const standing = standingChoices(decided);
-  return decided.filter((d) => standing.includes(d) || held.has(choiceId(d)));
-}
-
-// ../core/domain/status-steps.ts
-var AGENT = /^(?:the\s+)?agent$/i;
-var PERSON = /^(?:the\s+)?(?:person|user|you)$/i;
-var EMPTY_FIELD = /^(?:[-\u2013\u2014?]|none|nothing|n\/a)?$/i;
-var NOBODY = /^(?:both|nobody|no[- ]one)$/i;
-var AND = /\s*(?:&|\/|\band\b)\s*/i;
-var isAgentOrPerson = (who) => AGENT.test(who) || PERSON.test(who);
-function eachOf(who) {
-  const sides = who.split(AND);
-  return sides.every(isAgentOrPerson) ? sides : [who];
-}
-function stepWho(field) {
-  return field.split(/\s*,\s*(?:and\s+)?(?:then\s+)?|\s+(?:and\s+)?then\s+/i).map((who) => who.trim()).filter((who) => !EMPTY_FIELD.test(who) && !NOBODY.test(who)).flatMap(eachOf).map((who) => AGENT.test(who) ? "agent" : PERSON.test(who) ? "person" : clipWords(who, WHO_KEPT)).filter((who, n, all) => who !== all[n - 1]).slice(0, WHO_MAX);
-}
-function writeStep(m, op, now) {
-  if (!isOpen(m) || EMPTY_FIELD.test(op.work))
-    return;
-  m.step = {
-    who: stepWho(op.who),
-    work: clipWords(op.work, NAME_KEPT),
-    next: EMPTY_FIELD.test(op.next) ? "" : clipWords(op.next, STEP_NEXT_KEPT),
-    at: now
-  };
-}
-function stepOf(m) {
-  const isCurrent = m.step !== undefined && m.step.at >= m.changedAt;
-  return isCurrent && isOpen(m) ? m.step ?? null : null;
-}
-function withoutStepsOf(o, isGone) {
-  if (!o.milestones.some(isGone))
-    return o;
-  return {
-    ...o,
-    milestones: o.milestones.map((m) => {
-      if (!isGone(m))
-        return m;
-      const { step: _, ...rest } = m;
-      return rest;
-    })
-  };
-}
-function withoutOutdatedSteps(o, last, now) {
-  const isWaiting = (status) => status === "waits-on-other";
-  const statusBefore = new Map(last?.subjects.map((s) => [s.id, s.status]));
-  const movedFor = new Set(o.subjects.filter((s) => isWaiting(s.status) !== isWaiting(statusBefore.get(s.id))).map((s) => o.serves[s.id]));
-  return withoutStepsOf(o, (m) => m.step !== undefined && m.step.at < now && movedFor.has(m.id));
-}
-var isHeldByAsk = (o, m, links, isPicked) => Object.entries(links).some(([ask, held]) => isPicked(ask) && held.some((id) => id === m.id || o.serves[id] === m.id));
-function withoutAnsweredSteps(o, links, openAsks) {
-  const isOpenAsk = (ask) => openAsks.has(ask);
-  const isAnswered = (m) => m.step?.who[0] === "person" && isHeldByAsk(o, m, links, (ask) => !isOpenAsk(ask)) && !isHeldByAsk(o, m, o.askSubjects, isOpenAsk);
-  return withoutStepsOf(o, isAnswered);
-}
-function writeStillNeeds(w, needs = "") {
-  const before = w.stillNeeds ?? "";
-  const after = EMPTY_FIELD.test(needs) ? "" : clipWords(needs, TEXT_KEPT);
-  if (hasSameWords(before, after))
-    return false;
-  if (after === "")
-    delete w.stillNeeds;
-  else
-    w.stillNeeds = after;
-  return true;
-}
-var doneUnder = (o, m) => o.subjects.filter((s) => s.status === "done" && s.into === null && o.serves[s.id] === m.id);
-var isNeedOnWork = (o, m) => doneUnder(o, m).some((s) => s.stillNeeds);
-function clearMilestoneNeed(o, s) {
-  const m = o.milestones.find((x) => x.id === o.serves[s.id]);
-  if (m && !isNeedOnWork(o, m))
-    delete m.stillNeeds;
-}
-function withNeedsOnWork(o) {
-  const needOf = new Map(o.milestones.flatMap((m) => {
-    const work = doneUnder(o, m).at(-1);
-    const isMoved = m.status === "done" && m.stillNeeds && work && !isNeedOnWork(o, m);
-    return isMoved ? [[work.id, m.stillNeeds]] : [];
-  }));
-  if (needOf.size === 0)
-    return o;
-  return {
-    ...o,
-    subjects: o.subjects.map((s) => {
-      const stillNeeds = needOf.get(s.id);
-      return stillNeeds === undefined ? s : { ...s, stillNeeds };
-    })
-  };
-}
-function notInYet(o) {
-  const subjects = o.subjects.filter((s) => s.into === null);
-  const milestones = o.milestones.filter((m) => !isNeedOnWork(o, m));
-  return [...subjects, ...milestones].flatMap(({ id, name, status, stillNeeds }) => status === "done" && stillNeeds ? [{ id, name, stillNeeds }] : []);
-}
-var inOrder2 = (text) => [...words(text)].join(" ");
-function withDecision(kept, op, now) {
-  if (EMPTY_FIELD.test(op.what))
-    return [...kept];
-  const what = clipWords(op.what, STEP_NEXT_KEPT);
-  const isStanding = standingChoices(kept).some((d) => inOrder2(d.what) === inOrder2(what));
-  if (isStanding)
-    return [...kept];
-  return [...kept, { at: now, what, why: EMPTY_FIELD.test(op.why) ? "" : clipWords(op.why, STEP_NEXT_KEPT) }];
-}
-var hasChoiceIn = (ops) => ops.some((op) => op.kind === "decided" && !EMPTY_FIELD.test(op.what));
-function stepBlocks(o) {
-  if (o === null)
-    return [];
-  const hasSteps = o.goal !== null && !o.goal.isAwaitingMilestones;
-  const steps = (hasSteps ? o.milestones : []).filter(isOpen).map((m) => {
-    const step = stepOf(m);
-    return step === null ? `${m.id} | ?` : [m.id, step.who.join(", then ") || "-", step.work, step.next || "-"].join(" | ");
-  });
-  const notIn = notInYet(o).map((w) => [w.id, w.name, w.stillNeeds].join(" | "));
-  const choices = standingChoices(o.decided ?? []).map((d) => `${d.what} | ${d.why || "-"}`);
-  const block = (tag, lines) => lines.length === 0 ? [] : [`<${tag}>${NL3}${lines.join(NL3)}${NL3}</${tag}>`];
-  return [...block("steps", steps), ...block("not-in", notIn), ...block("decided", choices)];
-}
-
 // ../core/domain/status-freshness.ts
 var STALE_AFTER_CALLS = 5;
 var STATUS_FAILED = "The inbox couldn't update this page from one of the agent's replies. What changed in that reply may be missing. It will read the whole conversation to fix this after the next reply. If that fails, it waits longer before each new try.";
@@ -5843,7 +6821,7 @@ function pageWords(o) {
   const subjects = o.subjects.map((s) => [s.id, s.status, s.name, s.text, s.stillNeeds]);
   const milestones = o.milestones.map((m) => {
     const step = stepOf(m);
-    return [m.id, m.status, m.text, step?.who, step?.work, step?.next, m.stillNeeds];
+    return [m.id, m.name, m.status, m.text, step?.who, step?.work, step?.next, m.stillNeeds];
   });
   return JSON.stringify([o.head, subjects, o.goal?.text, o.goal?.metAt, milestones, o.decided]);
 }
@@ -5866,695 +6844,6 @@ function statusSyncText(sync, now) {
   return sync.why === "failed" || sync.since === null ? STATUS_FAILED : `Not updated in ${duration(now - sync.since)}`;
 }
 
-// ../core/domain/status-children.ts
-var NOT_SEEN = "not seen yet";
-function isChildRunning(c, now) {
-  return c.startedAt <= now && (c.endedAt === null || c.endedAt > now);
-}
-function isEndedAfter(c, at) {
-  return c.endedAt !== null && (at === null || c.endedAt > at);
-}
-function isFinishedAfter(c, at) {
-  return c.delegateState === "finished" && isEndedAfter(c, at);
-}
-function isChildShown(c, now, seenAt) {
-  return isChildRunning(c, now) || isFinishedAfter(c, seenAt);
-}
-function withChild(last, c, now, isSameWork = false) {
-  const o = last ?? EMPTY_SESSION_STATUS;
-  const kept = o.children.filter((x) => x.ref === c.ref || x.endedAt === null || now - x.endedAt < CHILD_KEPT_MS);
-  const known = kept.find((x) => x.ref === c.ref);
-  if (known) {
-    const isGivenNewWork = !isSameWork && known.endedAt !== null && c.endedAt === null;
-    const isSubjectWorking = o.subjects.some((s) => s.id === known.subjectId && s.status === "working");
-    const subjectId = isGivenNewWork && !isSubjectWorking ? null : known.subjectId;
-    return { ...o, children: kept.map((x) => x === known ? { ...x, ...c, subjectId } : x) };
-  }
-  return {
-    ...o,
-    nextChildId: o.nextChildId + 1,
-    children: [...kept, { delegateState: null, ...c, id: `c${o.nextChildId}`, subjectId: null }].slice(-CHILDREN_KEPT)
-  };
-}
-function changedChild(o, ref, change) {
-  const known = o?.children.find((c) => c.ref === ref);
-  if (!o || !known)
-    return o;
-  return { ...o, children: o.children.map((c) => c === known ? { ...c, ...change(c) } : c) };
-}
-function childEnded(o, ref, at) {
-  return changedChild(o, ref, (c) => ({ endedAt: c.endedAt ?? at }));
-}
-function subjectTouched(o, id, at) {
-  const touched = (s) => isSubjectSeen(o, s) ? { ...s, was: null, merged: null, changedAt: at } : { ...s, changedAt: at };
-  return id === null ? o : { ...o, subjects: o.subjects.map((s) => s.id === id ? touched(s) : s) };
-}
-function childActive(o, ref, at) {
-  return changedChild(o, ref, (c) => ({ lastActivityAt: Math.max(c.lastActivityAt ?? at, at) }));
-}
-function subjectsText(o, now) {
-  const subjects = o?.subjects ?? [];
-  const serves = (id) => o?.goal ? ` | ${servesText(o, id)}` : "";
-  const open = subjects.filter(isOpen).map((s) => `${s.id} | ${s.status} | ${s.name} | ${s.text || "-"} | ${ago(now - s.changedAt)}${serves(s.id)}`);
-  const finished = subjects.filter((s) => !isOpen(s)).slice(-FINISHED_READ).map((s) => `${s.id} | ${s.status} | ${s.name}${o !== null && isSubjectSeen(o, s) ? "" : ` | ${NOT_SEEN}`}`);
-  return { open: open.join(NL3) || "(none yet)", finished: finished.join(NL3) };
-}
-function idleSubjects(o, asks, now) {
-  const held = new Set(asks.flatMap((a) => o?.askSubjects[a.id] ?? []));
-  const isWorkedOn = (s) => (o?.children ?? []).some((c) => c.subjectId === s.id && isChildRunning(c, now));
-  return (o?.subjects ?? []).filter((s) => isUnderWay(s) && now - Math.max(s.changedAt, s.keptAt ?? 0) >= IDLE_AFTER_MS && !held.has(s.id) && !isWorkedOn(s));
-}
-function idleText(o, asks, now) {
-  return idleSubjects(o, asks, now).map((s) => `${s.id} | ${s.status} | ${s.name} | ${duration(now - s.changedAt)}`).join(NL3);
-}
-function servesText(o, subjectId) {
-  const to = o.serves[subjectId];
-  return to === undefined ? "?" : to === "none" ? "-" : to;
-}
-function asksText(o, asks) {
-  return asks.map((a) => {
-    const held = `${a.id} | ${clipWords(a.ask, ASK_READ_WORDS)} | ${o?.askSubjects[a.id]?.join(", ") || "-"}`;
-    const why = a.context ? clipWords(a.context.replaceAll("|", "/"), ASK_READ_WORDS) : "";
-    return why === "" ? held : `${held} | ${why}`;
-  }).join(NL3);
-}
-function runningText(o, now) {
-  const isSubjectOpen = (id) => id === null || (o?.subjects.some((s) => s.id === id && isOpen(s)) ?? false);
-  const isFinishNew = (c) => isFinishedAfter(c, o?.lastCallReadAt ?? null) && isSubjectOpen(c.subjectId);
-  const state = (c) => !isChildRunning(c, now) ? "finished" : c.delegateState === "blocked" ? "blocked" : "running";
-  return (o?.children ?? []).filter((c) => isChildRunning(c, now) || isFinishNew(c)).map((c) => `${c.id} | ${c.kind} | ${c.name} | ${c.subjectId ?? "-"} | ${state(c)}`).join(NL3);
-}
-function lookStarted(o, now) {
-  return o === null || o.look !== null ? o : { ...o, look: { startedAt: now } };
-}
-var LOOK_MIN_MS = 5000;
-function workSeenAt(o, id) {
-  return id in o.missedInLastLook ? o.missedInLastLook[id] ?? null : o.lastLookAt;
-}
-function isSubjectSeen(o, s) {
-  const seenAt = workSeenAt(o, s.id);
-  return seenAt !== null && s.changedAt <= seenAt;
-}
-function seeableWork(o) {
-  const subjects = o.subjects.filter((s) => s.into === null).map((s) => ({ id: s.id, changedAt: s.changedAt }));
-  const finished = o.children.flatMap((c) => c.delegateState === "finished" && c.endedAt !== null ? [{ id: c.id, changedAt: c.endedAt }] : []);
-  const milestones = o.milestones.filter((m) => m.status === "done" || m.status === "dropped").map((m) => ({ id: m.id, changedAt: m.changedAt }));
-  return [...subjects, ...finished, ...milestones];
-}
-var isShownIn = (shown, w) => (shown[w.id] ?? -Infinity) >= w.changedAt;
-function lookEnded(o, at, shown, seenUpTo = at) {
-  if (o === null || o.look === null)
-    return o;
-  const isLongEnough = at - o.look.startedAt >= LOOK_MIN_MS;
-  if (!isLongEnough)
-    return { ...o, look: null };
-  const missed = seeableWork(o).filter((w) => shown !== "all" && !isShownIn(shown, w)).map((w) => [w.id, workSeenAt(o, w.id)]);
-  return { ...o, lastLookAt: seenUpTo, missedInLastLook: Object.fromEntries(missed), look: null };
-}
-function lookReported(o, look) {
-  if (o === null)
-    return o;
-  const { startedAt, endedAt, shown } = look;
-  const seenUpTo = Math.min(endedAt, look.drawnWrittenAt);
-  const isLate = o.lastLookAt !== null && seenUpTo <= o.lastLookAt;
-  if (!isLate) {
-    const ended = lookEnded({ ...o, look: { startedAt } }, endedAt, shown, seenUpTo);
-    return ended && { ...ended, look: o.look };
-  }
-  if (endedAt - startedAt < LOOK_MIN_MS)
-    return o;
-  const isMissed = (id) => (id in o.missedInLastLook) && (o.missedInLastLook[id] ?? -Infinity) < seenUpTo;
-  const raised = seeableWork(o).filter((w) => isMissed(w.id) && isShownIn(shown, w));
-  if (raised.length === 0)
-    return o;
-  return { ...o, missedInLastLook: { ...o.missedInLastLook, ...Object.fromEntries(raised.map((w) => [w.id, seenUpTo])) } };
-}
-
-// ../core/domain/status-work-links.ts
-var linksWith = (ids, id) => ids.includes(id) ? [...ids] : [...ids, id];
-var movedLinks = (ids, from, into) => ids.includes(from) ? (into === null ? ids : linksWith(ids, into)).filter((id) => id !== from) : ids;
-function changedLinks(links, change) {
-  const changed = Object.entries(links).map(([key, ids]) => [key, change(ids)]);
-  return Object.fromEntries(changed.filter(([, ids]) => ids.length > 0));
-}
-var withWorkLinks = (o, change) => ({
-  askSubjects: changedLinks(o.askSubjects, change),
-  prSubjects: changedLinks(o.prSubjects, change)
-});
-var withWorkMoved = (o, from, into) => withWorkLinks(o, (ids) => movedLinks(ids, from, into));
-var linksOfOpen = (links, open) => Object.fromEntries(Object.entries(links).filter(([key]) => open.has(key)));
-var linksWithout = (links, ended) => Object.fromEntries(Object.entries(links).filter(([key]) => !ended.has(key)));
-function savedWorkLinks(saved, gone = new Set) {
-  const links = typeof saved === "object" && saved !== null && !Array.isArray(saved) ? Object.entries(saved) : [];
-  const lists = links.map(([key, to]) => [key, [to].flat()]);
-  const kept = lists.map(([key, ids]) => [
-    key,
-    ids.filter((id) => typeof id === "string" && !gone.has(id))
-  ]);
-  return Object.fromEntries(kept.filter(([, ids]) => ids.length > 0));
-}
-
-// ../core/domain/status-milestone-work.ts
-function openedAtOf(s) {
-  return s.openedAt ?? s.createdAt;
-}
-function forgetSeenWas(m, lastLookAt) {
-  if (lastLookAt !== null && m.changedAt <= lastLookAt)
-    m.was = null;
-}
-function keptOpen(m, now) {
-  return { ...m, status: "queued", keptOpenAt: now, changedAt: now };
-}
-function withWorkDoneMilestones(o, now, hasChoice) {
-  let isChanged = false;
-  const milestones = o.milestones.map((m) => {
-    if (!isOpen(m))
-      return m;
-    const linked = o.subjects.filter((s) => o.serves[s.id] === m.id);
-    const isClosedSinceJudged = (s) => {
-      const closedAt = s.closedAt ?? -Infinity;
-      const isOpenBeforeClosing = openedAtOf(s) < closedAt;
-      return isOpenBeforeClosing && closedAt >= m.changedAt && closedAt > (m.keptOpenAt ?? -Infinity);
-    };
-    const isWorkDone = linked.length > 0 && linked.every((s) => !isOpen(s) && !isFiledForLater(s)) && linked.some((s) => s.status === "done") && linked.some(isClosedSinceJudged);
-    if (!isWorkDone)
-      return m;
-    isChanged = true;
-    const isPersonNext = m.step?.who[0] === "person";
-    if (hasChoice || isPersonNext)
-      return keptOpen(m, now);
-    return { ...m, status: "done", text: "", closedAt: now, changedAt: now, was: null };
-  });
-  return isChanged ? { ...o, milestones } : o;
-}
-function withKeptOpenMilestones(o, last, setOpen, now) {
-  if (last === null || setOpen.size === 0)
-    return o;
-  const servesNow = (s) => {
-    const into = o.subjects.find((x) => x.id === s.id)?.into ?? null;
-    return o.serves[into ?? s.id];
-  };
-  const isWorkMoved = (id) => last.subjects.some((s) => isOpen(s) && last.serves[s.id] === id && servesNow(s) !== id);
-  const isKept = (m) => setOpen.has(m.id) && isOpen(m) && isWorkMoved(m.id);
-  if (!o.milestones.some(isKept))
-    return o;
-  return { ...o, milestones: o.milestones.map((m) => isKept(m) ? { ...m, keptOpenAt: now } : m) };
-}
-function withHeldMilestonesOpen(o, now, askIds, earlier, prRefs) {
-  const isHeld = (m) => {
-    const ids = new Set([m.id, ...o.subjects.filter((s) => o.serves[s.id] === m.id).map((s) => s.id)]);
-    const isHeldByAsk = Object.entries(o.askSubjects).some(([ask, to]) => askIds.has(ask) && to.some((id) => ids.has(id)));
-    return isHeldByAsk || Object.entries(o.prSubjects).some(([ref, to]) => prRefs.has(ref) && to.includes(m.id));
-  };
-  const reopened = (m) => {
-    const open = earlier.flatMap((e) => e.milestones.filter((x) => x.id === m.id && isOpen(x)))[0];
-    if (open)
-      return { ...open };
-    const work = o.subjects.filter((s) => isOpen(s) && o.serves[s.id] === m.id);
-    const status = work.length === 0 || work.some((s) => s.status === "working") ? "working" : work.some((s) => s.status === "waits-on-other") ? "waits-on-other" : "queued";
-    const { stillNeeds: _, ...rest } = m;
-    return { ...rest, status, text: "", was: null, changedAt: now, closedAt: null };
-  };
-  if (!o.milestones.some((m) => m.status === "done" && isHeld(m)))
-    return o;
-  return { ...o, milestones: o.milestones.map((m) => m.status === "done" && isHeld(m) ? reopened(m) : m) };
-}
-function withWorkStartedMilestones(o, now) {
-  const startedAs = (m) => {
-    if (m.status !== "queued")
-      return null;
-    const linked = o.subjects.filter((s) => o.serves[s.id] === m.id);
-    if (linked.some((s) => s.status === "working"))
-      return "working";
-    return linked.some((s) => s.status === "waits-on-other") ? "waits-on-other" : null;
-  };
-  if (!o.milestones.some((m) => startedAs(m) !== null))
-    return o;
-  return {
-    ...o,
-    milestones: o.milestones.map((m) => {
-      const status = startedAs(m);
-      if (status === null)
-        return m;
-      const started = { ...m };
-      forgetSeenWas(started, o.lastLookAt);
-      return { ...started, status, changedAt: now };
-    })
-  };
-}
-function withoutLinksTo(o, milestones) {
-  const ids = new Set(milestones.map((m) => m.id));
-  const isKept = (to) => to === "none" || !/^m\d+$/.test(to) || ids.has(to);
-  return {
-    ...o,
-    serves: Object.fromEntries(Object.entries(o.serves).filter(([, to]) => isKept(to))),
-    ...withWorkLinks(o, (ids) => ids.filter(isKept))
-  };
-}
-function settleGoal(saved, now, readSetAt, named, askIds, before, prRefs, hasChoice) {
-  const g = saved.goal;
-  if (g === null)
-    return saved;
-  const isAnswerForNewGoal = g.isAwaitingMilestones && readSetAt === g.setAt;
-  const isCarrying = g.isAwaitingMilestones && !isAnswerForNewGoal;
-  const worked = isCarrying ? saved : withWorkStartedMilestones(withWorkDoneMilestones(saved, now, hasChoice), now);
-  const o = isCarrying ? worked : withHeldMilestonesOpen(worked, now, askIds, [saved, before], prRefs);
-  const isSeen = o.lastLookAt !== null && g.setAt <= o.lastLookAt;
-  const milestones = isAnswerForNewGoal ? o.milestones.filter((m) => named.has(m.id) && m.status !== "dropped").sort((x, y) => named.get(x.id) - named.get(y.id)).slice(0, MILESTONES_MAX) : o.milestones;
-  const isAwaiting = g.isAwaitingMilestones && (!isAnswerForNewGoal || milestones.length === 0);
-  const kept = milestones.filter((m) => m.status !== "dropped");
-  const isMet = !isAwaiting && kept.length > 0 && kept.every((m) => m.status === "done");
-  const was = isSeen ? null : g.was;
-  const metAt = isMet ? g.metAt ?? now : null;
-  const isSame = milestones.length === o.milestones.length && was === g.was && isAwaiting === g.isAwaitingMilestones && metAt === g.metAt;
-  if (isSame)
-    return o;
-  const settled = { ...o, milestones, goal: { ...g, was, isAwaitingMilestones: isAwaiting, metAt } };
-  return isAnswerForNewGoal ? withoutLinksTo(settled, milestones) : settled;
-}
-
-// ../core/domain/status-goal-gate.ts
-function heldSubjects(o) {
-  const open = new Set(o.milestones.filter(isOpen).map((m) => m.id));
-  return o.subjects.filter((s) => open.has(o.serves[s.id] ?? ""));
-}
-function lastProgressAt(o, g) {
-  const kept = o.milestones.filter((m) => m.status !== "dropped");
-  const ids = new Set(kept.map((m) => m.id));
-  const isDelivered = (s) => s.status === "done" && !isFiledForLater(s);
-  const done = o.subjects.flatMap((s) => isDelivered(s) && s.closedAt !== null && ids.has(o.serves[s.id] ?? "") ? [s.closedAt] : []);
-  return Math.max(g.setAt, ...kept.map((m) => m.changedAt), ...done);
-}
-function isGoalMet(o) {
-  const g = o.goal;
-  if (g === null || g.isAwaitingMilestones)
-    return false;
-  const kept = o.milestones.filter((m) => m.status !== "dropped");
-  return g.metAt != null || kept.length > 0 && kept.every((m) => m.status === "done");
-}
-function lastMoveAt(o, g) {
-  return Math.max(lastProgressAt(o, g), ...heldSubjects(o).filter(isOpen).map((s) => s.changedAt));
-}
-function isAtRest(o, s, now) {
-  const isAsked = Object.values(o.askSubjects).some((ids) => ids.includes(s.id));
-  const isWorkedOn = o.children.some((c) => c.subjectId === s.id && isChildRunning(c, now));
-  return s.status !== "working" && !isAsked && !isWorkedOn;
-}
-function isHeldWorkAtRest(o, now) {
-  const open = new Set(o.milestones.filter(isOpen).map((m) => m.id));
-  const isMilestoneAsked = Object.values(o.askSubjects).some((ids) => ids.some((id) => open.has(id)));
-  return !isMilestoneAsked && heldSubjects(o).filter(isOpen).every((s) => isAtRest(o, s, now));
-}
-function hasMovedOn(o, g, now) {
-  const movedAt = lastMoveAt(o, g);
-  const later = o.subjects.filter((s) => s.status !== "dropped" && o.serves[s.id] === "none" && openedAtOf(s) > movedAt);
-  return now - movedAt >= GOAL_HELD_MS && later.length >= GOAL_LEFT_SUBJECTS && isHeldWorkAtRest(o, now);
-}
-function holdingSubjects(o, now) {
-  const g = o.goal;
-  if (g === null || g.source === "inferred" && hasMovedOn(o, g, now))
-    return [];
-  return heldSubjects(o).filter(isOpen);
-}
-function goalLeftFor(o, now) {
-  const g = o.goal;
-  const isUnreadNewGoal = g !== null && g.isAwaitingMilestones && (o.lastCallReadAt ?? -Infinity) < g.setAt;
-  if (g === null || isUnreadNewGoal || isGoalMet(o) || g.source !== "inferred" || holdingSubjects(o, now).length > 0)
-    return null;
-  const left = now - lastMoveAt(o, g);
-  return left >= GOAL_LEFT_MS ? left : null;
-}
-function hasWorkForGoal(o) {
-  const held = new Set(heldSubjects(o).map((s) => s.id));
-  return o.subjects.some((s) => isOpen(s) && !held.has(s.id));
-}
-function hasOnlyIdleWork(o, named, placed, now) {
-  const open = new Set(named.filter(isOpen).map((m) => nameKey(m.name)));
-  const served = new Map(o.milestones.filter(isOpen).map((m) => [m.id, m.name]));
-  const work = o.subjects.filter(isOpen).filter((s) => {
-    const to = placed.has(s.id) ? placed.get(s.id) : served.get(o.serves[s.id] ?? "");
-    return to != null && open.has(nameKey(to)) && !namesOtherVersion(s.name, to);
-  });
-  return work.length > 0 && work.every((s) => isAtRest(o, s, now) && now - s.changedAt >= GOAL_HELD_MS);
-}
-function goalRevision(o, start, named, placed) {
-  const g = o.goal;
-  const isFound = g !== null && g.setAt === start.goal?.setAt;
-  if (!isFound || g.source !== "inferred" || g.isAwaitingMilestones || isGoalMet(o))
-    return null;
-  const keys = (status) => new Set(named.filter(status).map((m) => nameKey(m.name)));
-  const kept = keys(isOpen);
-  const carried = new Set(o.milestones.filter(isOpen).map((m) => nameKey(m.name)).filter((key) => kept.has(key)));
-  const finished = keys((m) => m.status === "done");
-  const had = new Set(start.milestones.filter((m) => m.status !== "dropped").map((m) => nameKey(m.name)));
-  const openNames = new Map(o.subjects.filter(isOpen).map((s) => [s.id, s.name]));
-  const isAdded = [...placed].some(([id, to]) => {
-    const name = openNames.get(id);
-    const isNew = to !== null && kept.has(nameKey(to)) && !had.has(nameKey(to));
-    return isNew && name !== undefined && !namesOtherVersion(name, to);
-  });
-  const byId = new Map(o.milestones.map((m) => [m.id, m]));
-  const isCut = (m) => isOpen(m) && byId.get(m.id)?.status !== "done" && !kept.has(nameKey(m.name)) && !finished.has(nameKey(m.name));
-  const isCarried = (s) => carried.has(nameKey(byId.get(o.serves[s.id] ?? "")?.name ?? ""));
-  const held = heldSubjects(o).filter(isOpen);
-  const isContinued = held.length > 0 ? held.some(isCarried) : isAdded && carried.size > 0;
-  if (!(start.milestones.some(isCut) || isAdded) || !isContinued)
-    return null;
-  const isPlaced = (s) => {
-    const to = placed.get(s.id);
-    return to === null || to !== undefined && carried.has(nameKey(to));
-  };
-  return held.filter((s) => !isCarried(s) && !isPlaced(s));
-}
-function refusalOf2(o, kind, now) {
-  const g = o.goal;
-  if (g === null || isGoalMet(o))
-    return kind === "goal" ? null : "met";
-  if (g.source === "typed")
-    return "typed";
-  if (holdingSubjects(o, now).length > 0)
-    return "work-open";
-  return goalLeftFor(o, now) === null ? "moved" : null;
-}
-function withPlacedWork(o, named, placed) {
-  if (!heldSubjects(o).some(isOpen))
-    return o;
-  const isNamed = (m) => named.some((n) => nameKey(n.name) === nameKey(m.name));
-  const own = new Map(o.milestones.filter((m) => isOpen(m) && !isNamed(m)).map((m) => [nameKey(m.name), m.id]));
-  const added = o.subjects.filter(isOpen).flatMap((s) => {
-    const to = placed.get(s.id) ?? "";
-    const id = own.get(nameKey(to));
-    return id === undefined || namesOtherVersion(s.name, to) ? [] : [[s.id, id]];
-  });
-  return { ...o, serves: { ...o.serves, ...Object.fromEntries(added) } };
-}
-function isWorkTakenUp(o, start, now) {
-  const was = new Map([...start.subjects, ...start.milestones].map((x) => [x.id, x.status]));
-  const open = [...heldSubjects(o), ...o.milestones].filter(isOpen);
-  const isStatusNew = open.some((x) => was.get(x.id) !== x.status);
-  const isMilestoneMoved = o.milestones.some((m) => m.status === "working" && m.changedAt === now);
-  return !isHeldWorkAtRest(o, now) || isStatusNew || isMilestoneMoved;
-}
-function goalRefusal(o, start, kind, now) {
-  const why = refusalOf2(o, kind, now);
-  const isSameGoal = o.goal?.setAt === start.goal?.setAt;
-  const isTakenUp = why === "work-open" && isWorkTakenUp(o, start, now);
-  if (why === null || start === o || !isSameGoal || isTakenUp)
-    return why;
-  return refusalOf2(start, kind, now) === null ? null : why;
-}
-
-// ../core/domain/status-goal-ops.ts
-var RESTATED_SHARE = 0.8;
-function restatesGoal(text, goal) {
-  const own = [...stems(text)];
-  const theirs = stems(goal);
-  const shared = own.filter((w) => theirs.has(w)).length;
-  const hasNewNumber = own.some((w) => /\d/.test(w) && !theirs.has(w));
-  return own.length > 0 && !hasNewNumber && shared >= RESTATED_SHARE * own.length;
-}
-function hasGoalMilestones(o, written) {
-  if (o.goal === null || o.goal.isAwaitingMilestones)
-    return false;
-  const keys = (names) => names.map(nameKey).sort().join(NL3);
-  const kept = o.milestones.filter((m) => m.status !== "dropped").map((m) => m.name);
-  return kept.length > 0 && keys(kept) === keys(written.map((m) => m.name));
-}
-function findMilestone(o, ref) {
-  const key = nameKey(clipWords(ref, NAME_KEPT));
-  return o.milestones.find((m) => m.id === ref) ?? o.milestones.find((m) => m.status !== "dropped" && nameKey(m.name) === key) ?? null;
-}
-function linkableMilestone(o, ref) {
-  const m = findMilestone(o, ref);
-  return m && m.status !== "dropped" ? m : null;
-}
-function moveMilestone(o, m, op, now) {
-  if (op.kind === "set") {
-    const isReworded = m.status === op.status && hasSameWords(m.text, op.text);
-    if (isReworded)
-      return;
-    m.status = op.status;
-    m.text = clipWords(op.text, TEXT_KEPT);
-    m.closedAt = null;
-    delete m.stillNeeds;
-  } else if (op.kind === "done") {
-    const isNeedChanged = writeStillNeeds(m, op.stillNeeds);
-    const wasDone = m.status === "done";
-    if (wasDone && !isNeedChanged)
-      return;
-    m.status = "done";
-    if (op.text)
-      m.text = clipWords(op.text, TEXT_KEPT);
-    if (!wasDone)
-      m.closedAt = now;
-  } else if (op.kind === "drop") {
-    const target = op.into ? linkableMilestone(o, op.into) : null;
-    m.status = "dropped";
-    m.text = clipWords(op.why, TEXT_KEPT);
-    m.closedAt = now;
-    delete m.stillNeeds;
-    const into = target && target.id !== m.id ? target.id : null;
-    for (const [id, to] of Object.entries(o.serves)) {
-      if (to !== m.id)
-        continue;
-      if (into)
-        o.serves[id] = into;
-      else
-        delete o.serves[id];
-    }
-    Object.assign(o, withWorkMoved(o, m.id, into));
-  } else {
-    forgetSeenWas(m, o.lastLookAt);
-    m.was = op.text;
-    m.changedAt = now;
-    return;
-  }
-  forgetSeenWas(m, o.lastLookAt);
-  m.changedAt = now;
-}
-function addMilestone(o, op, now) {
-  const known = findMilestone(o, op.name);
-  if (known) {
-    const text = op.text || known.text;
-    if (op.status === "done" || op.status === "dropped")
-      moveMilestone(o, known, op.status === "done" ? { kind: "done", ref: known.id, text, ...known.stillNeeds ? { stillNeeds: known.stillNeeds } : {} } : { kind: "drop", ref: known.id, why: text, into: null }, now);
-    else
-      moveMilestone(o, known, { kind: "set", ref: known.id, status: op.status, text }, now);
-    return o;
-  }
-  const isFull = !o.goal.isAwaitingMilestones && o.milestones.filter((m) => m.status !== "dropped").length >= MILESTONES_MAX;
-  if (isFull)
-    return o;
-  const m = {
-    id: `m${o.nextMilestoneId}`,
-    name: clipWords(op.name, NAME_KEPT),
-    status: op.status,
-    text: clipWords(op.text, TEXT_KEPT),
-    was: null,
-    changedAt: now,
-    closedAt: op.status === "done" || op.status === "dropped" ? now : null
-  };
-  return { ...o, nextMilestoneId: o.nextMilestoneId + 1, milestones: [...o.milestones, m] };
-}
-function withNextMilestone(o, ref, now) {
-  const m = o.goal ? findMilestone(o, ref) : null;
-  const first = o.milestones.findIndex((x) => x.status === "queued");
-  if (!m || m.status !== "queued" || o.milestones[first] === m)
-    return o;
-  const rest = o.milestones.filter((x) => x !== m);
-  const moved = { ...m };
-  forgetSeenWas(moved, o.lastLookAt);
-  moved.madeNextAt = now;
-  return { ...o, milestones: [...rest.slice(0, first), moved, ...rest.slice(first)] };
-}
-function withRestatedGoalAsMilestones(o, ops, readSetAt) {
-  const g = o?.goal;
-  const isReadJustSet = g != null && g.isAwaitingMilestones && readSetAt === g.setAt;
-  if (!isReadJustSet)
-    return ops;
-  return ops.flatMap((op) => op.kind === "goal" && restatesGoal(clipWords(op.text, DESCRIPTION_KEPT), g.text) ? op.milestones.map((m) => ({ kind: "milestone", status: m.status, name: m.name, text: m.text })) : [op]);
-}
-function inferredGoal(o, text, named, now, isRevision) {
-  const isCarriedFrom = (m) => isRevision ? m.status !== "dropped" : isOpen(m);
-  const earlier = (name) => o.milestones.find((m) => isCarriedFrom(m) && nameKey(m.name) === nameKey(name));
-  const carried = new Map;
-  const milestones = named.map((m, n) => {
-    const id = `m${o.nextMilestoneId + n}`;
-    const was = isCarriedFrom(m) ? earlier(m.name) : undefined;
-    const isSame = was !== undefined && was.status === m.status;
-    const isKeptOpen = isRevision && was !== undefined && isOpen(m);
-    if (was)
-      carried.set(was.id, id);
-    return {
-      id,
-      name: m.name,
-      status: m.status,
-      text: m.text || (isSame ? was.text : ""),
-      was: null,
-      changedAt: now,
-      closedAt: isOpen(m) ? null : isSame ? was.closedAt : now,
-      ...isKeptOpen ? { keptOpenAt: now } : {},
-      ...isSame && was.stillNeeds ? { stillNeeds: was.stillNeeds } : {}
-    };
-  });
-  const goal = {
-    text,
-    setAt: now,
-    metAt: null,
-    was: o.goal?.text ?? null,
-    isAwaitingMilestones: false,
-    source: "inferred"
-  };
-  const serves = o.subjects.flatMap((s) => {
-    const to = isRevision || isOpen(s) ? carried.get(o.serves[s.id] ?? "") : undefined;
-    return to ? [[s.id, to]] : [];
-  });
-  return withoutLinksTo({
-    ...withNeedsOnWork(o),
-    goal,
-    goalRemoved: null,
-    goalRefused: null,
-    milestones,
-    nextMilestoneId: o.nextMilestoneId + milestones.length,
-    serves: Object.fromEntries(serves),
-    ...withWorkLinks(o, (ids) => ids.map((id) => carried.get(id) ?? id))
-  }, milestones);
-}
-function namesGoal(o, op, held = o) {
-  const milestones = op.milestones.slice(0, MILESTONES_MAX).flatMap((m) => m.status === "dropped" ? [] : [{ name: clipWords(m.name, NAME_KEPT) }]);
-  return o.goal !== null && (restatesGoal(clipWords(op.text, DESCRIPTION_KEPT), o.goal.text) || hasGoalMilestones(held, milestones));
-}
-function goalLineRefusal(o, op, revisedFrom) {
-  const text = clipWords(op.text, DESCRIPTION_KEPT);
-  const g = o.goal;
-  const isCurrent = namesGoal(o, op, revisedFrom ?? o);
-  const isPrevious = g?.was != null && restatesGoal(text, g.was);
-  const isRemoved = o.removedGoals.some((key) => restatesGoal(text, key));
-  if (op.milestones.length < MILESTONES_MIN)
-    return "few-milestones";
-  if (isCurrent || isPrevious || isRemoved)
-    return "restates";
-  const isNextAfterMet = isGoalMet(o) && op.milestones.some((m) => m.status !== "done" && m.status !== "dropped");
-  return revisedFrom !== null || isNextAfterMet || hasWorkForGoal(o) ? null : "no-work";
-}
-function applyGoalOp(o, op, now, findSubject, askIds, start = o, servesLines = [], linkLines = [], prRefs = new Set, hasChoice = false) {
-  if (op.kind === "goal" || op.kind === "retire") {
-    const withNewLinks = linkLines.reduce((x, l) => {
-      const linked = findSubject(l.subject) ?? linkableMilestone(o, l.subject);
-      if (!linked)
-        return x;
-      const key = askIds.has(l.ref) ? "askSubjects" : "prSubjects";
-      return { ...x, [key]: { ...x[key], [l.ref]: linksWith(x[key][l.ref] ?? [], linked.id) } };
-    }, o);
-    const settled = o.goal?.isAwaitingMilestones ? o : withHeldMilestonesOpen(withWorkDoneMilestones(withNewLinks, now, hasChoice), now, askIds, [withNewLinks, start], prRefs);
-    const milestones = op.kind === "goal" ? op.milestones.slice(0, MILESTONES_MAX).map((m) => ({ name: clipWords(m.name, NAME_KEPT), status: m.status, text: clipWords(m.text, TEXT_KEPT) })) : [];
-    const placed = new Map(servesLines.flatMap((l) => {
-      const s = findSubject(l.subject);
-      const target = l.milestone === null ? null : findMilestone(settled, l.milestone)?.name ?? l.milestone;
-      return s ? [[s.id, target]] : [];
-    }));
-    const unplaced = op.kind === "goal" ? goalRevision(settled, start, milestones, placed) : null;
-    const isLeftover = op.kind === "goal" && unplaced === null && hasOnlyIdleWork(settled, milestones, placed, now);
-    const why = op.kind === "goal" && goalLineRefusal(settled, op, unplaced === null ? null : start) || (unplaced?.length === 0 ? null : goalRefusal(withPlacedWork(settled, milestones, placed), start, op.kind, now)) || (isLeftover ? "idle-work" : null);
-    const ids = why === "work-open" && unplaced ? unplaced.map((s) => s.id) : [];
-    if (why !== null)
-      return { ...o, goalRefused: { line: op.kind, why, ...ids.length > 0 ? { unplaced: ids } : {} } };
-    if (op.kind === "retire")
-      return withoutGoal(o);
-    return inferredGoal(o, clipWords(op.text, DESCRIPTION_KEPT), milestones, now, unplaced !== null);
-  }
-  if (o.goal === null)
-    return o;
-  if (op.kind === "milestone")
-    return addMilestone(o, op, now);
-  const subject = findSubject(op.subject);
-  const milestone = op.milestone === null ? null : linkableMilestone(o, op.milestone);
-  if (!subject || op.milestone !== null && !milestone)
-    return o;
-  const isOtherVersion = milestone !== null && namesOtherVersion(subject.name, milestone.name);
-  return { ...o, serves: { ...o.serves, [subject.id]: milestone === null || isOtherVersion ? "none" : milestone.id } };
-}
-function isRefusedGoalPart(last, op) {
-  if (op.kind === "goal")
-    return true;
-  if (op.kind === "milestone")
-    return findMilestone(last, op.name) === null;
-  return op.kind === "serves" && op.milestone !== null && findMilestone(last, op.milestone) === null;
-}
-var namesOtherGoal = (o, op) => !namesGoal(o, op);
-function withoutGoal(o) {
-  return withoutLinksTo({ ...withNeedsOnWork(o), goal: null, goalRefused: null, milestones: [], serves: {} }, []);
-}
-function removeGoal(o, now) {
-  const g = o.goal;
-  if (g === null)
-    return o;
-  const removedGoals = [...o.removedGoals.filter((k) => k !== nameKey(g.text)), nameKey(g.text)];
-  const goalRemoved = {
-    goal: g,
-    removedAt: now,
-    milestones: o.milestones,
-    serves: o.serves,
-    askSubjects: o.askSubjects,
-    prSubjects: o.prSubjects
-  };
-  return { ...withoutGoal(o), removedGoals: removedGoals.slice(-REMOVED_KEPT), goalRemoved };
-}
-function restoreGoal(o) {
-  const r = o.goalRemoved;
-  if (r === null || o.goal !== null)
-    return o;
-  const key = nameKey(r.goal.text);
-  const subjectIds = new Set(o.subjects.map((s) => s.id));
-  const serves = Object.fromEntries(Object.entries(r.serves).filter(([id]) => subjectIds.has(id)));
-  return {
-    ...o,
-    goal: r.goal,
-    milestones: r.milestones,
-    serves,
-    askSubjects: r.askSubjects,
-    prSubjects: r.prSubjects,
-    removedGoals: o.removedGoals.filter((k) => k !== key),
-    goalRemoved: null
-  };
-}
-function setTypedGoal(o, text, now) {
-  const typed = clipWords(text, DESCRIPTION_KEPT);
-  if (typed === "")
-    return o;
-  const isReworded = o.goal !== null && o.goal.metAt === null && hasSameWords(o.goal.text, typed);
-  if (isReworded)
-    return { ...o, goal: { ...o.goal, text: typed, source: "typed" } };
-  const goal = {
-    text: typed,
-    setAt: now,
-    metAt: null,
-    was: o.goal?.text ?? null,
-    isAwaitingMilestones: true,
-    source: "typed"
-  };
-  return { ...o, goal, goalRemoved: null, goalRefused: null, serves: {} };
-}
-
-// ../core/domain/status-next-goal.ts
-var hasRunningGoal = (o) => o.goal !== null && o.goal.metAt === null;
-var isNextGoalAsked = (o) => o === null || !hasRunningGoal(o);
-function nextGoalWork(o, askIds) {
-  const goal = o.goal ? `${o.goal.text} ${o.goal.metAt === null ? "running" : "met"}` : "none";
-  const open = o.subjects.filter(isOpen).map((s) => `${s.id} ${s.status}`);
-  return [goal, open.sort().join(", "), [...askIds].sort().join(", ")].join(" | ");
-}
-var isNextGoalDeclined = (o, askIds) => o.noGoalFor === nextGoalWork(o, askIds);
-var withNoGoalFor = (o, askIds) => ({
-  ...o,
-  noGoalFor: nextGoalWork(o, askIds)
-});
-function withNoGoalNoted(o, answer, askIds) {
-  const isDeclined = answer.kind === "ops" && answer.ops.some((op) => op.kind === "no-goal") && isNextGoalAsked(o);
-  return isDeclined ? withNoGoalFor(o, askIds) : o;
-}
-var answersNextGoal = (answer) => answer.kind === "ops" && answer.ops.some((op) => op.kind === "goal" || op.kind === "no-goal");
-
 // ../core/domain/goal-press.ts
 function goalPressed(ledger, p, record, now) {
   const o = ledger.overview ?? EMPTY_SESSION_STATUS;
@@ -6567,7 +6856,7 @@ function goalPressed(ledger, p, record, now) {
   if (p.action === "remove-goal") {
     if (o.goal === null)
       return { stale: true };
-    return changed(withNoGoalFor(removeGoal(o, now), new Set(ledger.items.map((i) => i.id))));
+    return changed(withGoalRemovedFor(removeGoal(o, now), new Set(ledger.items.map((i) => i.id))));
   }
   if (p.action === "restore-goal") {
     const restored = restoreGoal(o);
@@ -7466,6 +7755,7 @@ function decisionsOf(saved, seenAt) {
 var REFUSAL_LINES = ["goal", "retire"];
 var REFUSAL_WHYS = [
   "typed",
+  "agent-set",
   "met",
   "work-open",
   "moved",
@@ -7494,14 +7784,22 @@ function goalOf(saved) {
   if (typeof saved !== "object" || text === null || setAt === null)
     return null;
   const isAwaitingMilestones = g?.isAwaitingMilestones === true;
-  const isTyped = g?.source === "typed" || g?.source !== "inferred" && isAwaitingMilestones;
+  const isTyped = g?.source === "typed" || g?.source !== "inferred" && g?.source !== "agent" && isAwaitingMilestones;
+  const agentSetAt = time(g?.agentSetAt);
+  const releasedSetAt = time(g?.releasedSetAt);
+  const editedFrom = nonEmpty(g?.editedFrom);
+  const isAgentGoal = g?.source === "agent" && agentSetAt !== null;
   return {
     text,
     setAt,
     metAt: time(g?.metAt),
     was: nonEmpty(g?.was),
     isAwaitingMilestones,
-    source: isTyped ? "typed" : "inferred"
+    source: isTyped ? "typed" : isAgentGoal ? "agent" : "inferred",
+    ...agentSetAt === null ? {} : { agentSetAt },
+    ...agentSetAt !== null && g?.isAgentToldLeft === true ? { isAgentToldLeft: true } : {},
+    ...agentSetAt === null && releasedSetAt !== null ? { releasedSetAt } : {},
+    ...editedFrom === null ? {} : { editedFrom }
   };
 }
 function milestoneOf(saved) {
@@ -7523,7 +7821,8 @@ function milestoneOf(saved) {
     ...madeNextAt === null ? {} : { madeNextAt },
     ...keptOpenAt === null ? {} : { keptOpenAt },
     ...stepLineOf(m.step),
-    ...stillNeedsOf(m.stillNeeds)
+    ...stillNeedsOf(m.stillNeeds),
+    ...status === "done" && m.isDoneByAgent === true ? { isDoneByAgent: true } : {}
   };
 }
 function milestonesOf(saved) {
@@ -7565,15 +7864,20 @@ function goalFields(o, subjects) {
   ];
   const keys = saved.flatMap((d) => typeof d === "string" ? [nameKey(d)] : []);
   const removed = [...new Set(keys)].filter((key) => key !== "");
+  const goal = goalOf(o.goal);
+  const goalRemoved = goalRemovedOf(o.goalRemoved);
+  const isRemovedUnnoted = goal === null && goalRemoved !== null;
+  const removedFor = typeof o.goalRemovedFor === "string" ? o.goalRemovedFor : isRemovedUnnoted ? openWork(subjects) : null;
   return {
-    goal: goalOf(o.goal),
+    goal,
     removedGoals: removed.slice(-REMOVED_KEPT),
-    goalRemoved: goalRemovedOf(o.goalRemoved),
+    goalRemoved,
     milestones,
     nextMilestoneId: Math.max(time(o.nextMilestoneId) ?? 1, milestones.length + 1),
     serves,
     goalRefused: goalRefusedOf(o.goalRefused),
-    ...typeof o.noGoalFor === "string" ? { noGoalFor: o.noGoalFor } : {}
+    ...typeof o.noGoalFor === "string" ? { noGoalFor: o.noGoalFor } : {},
+    ...removedFor === null ? {} : { goalRemovedFor: removedFor }
   };
 }
 
@@ -8574,7 +8878,8 @@ function staleSessionFiles(files, keep) {
 function savedToolFields(saved) {
   const isNames = (v) => Array.isArray(v) && v.every((f) => typeof f === "string");
   const fields = saved;
-  return fields && isNames(fields.record) && isNames(fields.close) && isNames(fields.order_prs) ? fields : null;
+  const hasMilestoneNames = fields?.set_milestones === undefined || isNames(fields.set_milestones);
+  return fields && isNames(fields.record) && isNames(fields.close) && isNames(fields.order_prs) && hasMilestoneNames ? fields : null;
 }
 function upgradeSession(saved) {
   const views = saved.prViews?.views ?? {};
@@ -11905,7 +12210,12 @@ function trimmed(value) {
 function shownPersonLine(personLine, saved) {
   return personLine === null || saved === "saved" ? personLine : `${personLine} (${saved})`;
 }
-var NOT_DONE = { record: "Not recorded", close: "Not closed", order_prs: "Not set" };
+var NOT_DONE = {
+  record: "Not recorded",
+  close: "Not closed",
+  order_prs: "Not set",
+  set_milestones: "Not set"
+};
 async function toolCallText(tool, run) {
   try {
     const answer = await run();
@@ -12016,6 +12326,146 @@ function orderPrs(host, ledger, input, now, lastActions, prViews) {
     },
     result: `Set. ${rankedText()}${addedText}${leftOutText}${keptOffTexts}`,
     personLine: `PR order: ${label}, ${refs.length} ${isOnePr ? "PR" : "PRs"}`
+  };
+}
+
+// ../core/domain/status-prs.ts
+var NO_PRS2 = { open: [], ended: new Set };
+var holdingPrRefs = (prs) => new Set(prs.open.flatMap((pr) => pr.title === null ? [] : [pr.ref]));
+var TITLE_READ_WORDS = 20;
+function openStatusPrs(s) {
+  const { branchRef, views } = s.prViews;
+  const { tracked } = splitLinked(s.prViews, s.ledger);
+  const refs = branchRef === null || tracked.includes(branchRef) ? tracked : [...tracked, branchRef];
+  return refs.flatMap((ref) => {
+    const view = views[ref];
+    return view !== undefined && view.state !== "OPEN" ? [] : [{ ref, title: view?.title ?? null }];
+  });
+}
+function linkedPrRef(ref, prs) {
+  const refs = prs.map((pr) => pr.ref);
+  const [named] = namedPrs(ref, refs, null);
+  return refs.find((known) => known.toLowerCase() === named?.toLowerCase()) ?? null;
+}
+var titleRead = (title) => title === null ? "-" : clipWords(title.replaceAll("|", "/"), TITLE_READ_WORDS);
+function prsText(o, prs) {
+  return prs.map(({ ref, title }) => `${ref} | ${titleRead(title)} | ${o?.prSubjects[ref]?.join(", ") || "-"}`).join(NL3);
+}
+function openWorkLinkedTo(o, ref) {
+  const open = new Set([...o?.subjects ?? [], ...o?.milestones ?? []].filter(isOpen).map((x) => x.id));
+  return (o?.prSubjects[ref] ?? []).filter((id) => open.has(id));
+}
+function endedPrsText(o, prs) {
+  return prs.flatMap(({ ref, title, how }) => {
+    const work = openWorkLinkedTo(o, ref);
+    return work.length === 0 ? [] : [`${ref} | ${titleRead(title)} | ${how} | ${work.join(", ")}`];
+  }).join(NL3);
+}
+var prsHolding = (o, id) => Object.entries(o?.prSubjects ?? {}).flatMap(([ref, ids]) => ids.includes(id) ? [ref] : []);
+
+// ../core/runtime/set-milestones-tool.ts
+function milestonesDescription(host) {
+  return `Set this session's goal and its milestones, in order, as the user sees them in ${host.statusIn}. Call it when the user asks to set or change the goal, the milestones or the phases shown there, and when they approve a plan with phases: send one milestone for each phase, in that turn. Do not call it for the steps of your own work, or to report progress, since the inbox marks each milestone as the work goes. Each call sends the whole list. To rename, add, reorder or drop milestones later, send the list again with the ids from the last answer, so each one keeps its state and its work. The answer lists what the user sees now. In a session that coordinates others, it sets that session's own goal.`;
+}
+var SUBAGENT_REFUSED = "Not set: only the main agent sets this session's goal and milestones. Put the change in your report to the main agent.";
+var oneLine2 = (value) => trimmed(value).replace(/\s+/g, " ");
+var quoted3 = (milestones) => milestones.map((m) => `"${m.name}"`).join(", ");
+var isRecord2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function milestonesOf2(value) {
+  if (!Array.isArray(value))
+    return "give milestones, the whole list in order.";
+  if (value.length < MILESTONES_MIN)
+    return `a goal needs ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} milestones, and this list has ${value.length}.`;
+  if (value.length > AGENT_MILESTONES_MAX)
+    return `the list has ${value.length} milestones, and the user's page shows at most ${AGENT_MILESTONES_MAX}. Group phases that belong together under one milestone, and send the list again.`;
+  const milestones = [];
+  for (const [at, entry] of value.entries()) {
+    const fields = isRecord2(entry) ? entry : {};
+    const name = oneLine2(fields.name);
+    if (name === "")
+      return `milestone ${at + 1} has no name.`;
+    const tooLong = tooLongText({ name }, MILESTONES_LIMITS, ["name"]);
+    if (tooLong)
+      return `milestone ${at + 1}: ${tooLong}`;
+    const given = trimmed(fields.status);
+    const status = AGENT_STATUSES.find((s) => s === given) ?? null;
+    if (given !== "" && status === null)
+      return `"${name}" has the status "${given}". Give ${AGENT_STATUSES.join(", ")}, or leave it out.`;
+    milestones.push({ id: trimmed(fields.id) || null, name, status });
+  }
+  const isRepeated = (key) => (m, at) => key(m) !== null && milestones.findIndex((x) => key(x) === key(m)) !== at;
+  const repeated = milestones.find(isRepeated((m) => m.id)) ?? milestones.find(isRepeated((m) => m.name.toLowerCase())) ?? null;
+  return repeated ? `"${repeated.name}" repeats the id or name of another milestone in the list.` : milestones;
+}
+function leftOutText(milestones, isSameList) {
+  const isOne = milestones.length === 1;
+  const again = isSameList ? `with ${isOne ? "it" : "them"}` : `with ${isOne ? "its id" : "their ids"}`;
+  return `Not set: the list leaves out ${quoted3(milestones)}, which ${isOne ? "is" : "are"} done, under way or linked to work. Send the list again ${again}, or put ${isOne ? "its id" : "their ids"} in remove. The user sees:`;
+}
+function refusalText2(o, refusal) {
+  switch (refusal.why) {
+    case "no-goal":
+      return "Not set: this session has no goal yet. Give goal as well.";
+    case "typed":
+      return `Not set: the user typed the goal "${o.goal?.text ?? ""}", so its words are theirs. Leave goal out to set these milestones under it. Set user_asked only when the user asked you to change that goal, not when they approved a plan.`;
+    case "removed":
+      return refusal.isSameGoal ? "Not set: the user removed this goal. Set user_asked only when they asked to have it back." : "Not set: the user removed the goal, and no other takes its place until the work changes. Set user_asked only when they asked for this one.";
+    case "unknown-id":
+      return [
+        `Not set: no milestone has the id ${refusal.ids.join(" or ")}. Leave id out for a new one. The user sees:`,
+        ...milestoneLines(o)
+      ].join(`
+`);
+    case "left-out":
+      return [leftOutText(refusal.milestones, refusal.isSameList), ...milestoneLines(o)].join(`
+`);
+  }
+}
+function withRefusalNoted(ledger) {
+  const o = ledger.overview;
+  return o?.goal?.isAgentToldLeft === true ? { ...ledger, overview: withoutAgentToldLeft(o) } : ledger;
+}
+function setMilestones(host, ledger, input, now, prViews) {
+  const o = ledger.overview ?? EMPTY_SESSION_STATUS;
+  const refused = (text) => unchanged(withRefusalNoted(ledger), text);
+  const goal = oneLine2(input.goal);
+  const tooLong = tooLongText({ goal }, MILESTONES_LIMITS, ["goal"]);
+  if (tooLong)
+    return refused(`Not set: ${tooLong}`);
+  const milestones = milestonesOf2(input.milestones);
+  if (typeof milestones === "string")
+    return refused(`Not set: ${milestones}`);
+  const remove = new Set(Array.isArray(input.remove) ? input.remove.map(trimmed).filter(Boolean) : []);
+  const both = milestones.find((m) => m.id !== null && remove.has(m.id));
+  if (both)
+    return refused(`Not set: "${both.name}" is both in the list and in remove.`);
+  const askIds = new Set(ledger.items.map((i) => i.id));
+  const prRefs = holdingPrRefs({ open: openStatusPrs({ ledger, prViews }), ended: new Set });
+  const call = {
+    goal: goal || null,
+    milestones,
+    remove,
+    isUserAsked: input.user_asked === true,
+    isCallerUnknown: !host.tellsSubagentCalls
+  };
+  const next = withAgentGoal(o, call, now, askIds, prRefs);
+  if ("why" in next)
+    return refused(refusalText2(o, next));
+  const shown = new Set(next.milestones.filter((m) => m.status !== "dropped").map((m) => m.id));
+  const dropped = o.milestones.filter((m) => m.status !== "dropped" && !shown.has(m.id));
+  const heldOpen = next.milestones.filter((m, at) => milestones[at]?.status === "done" && isOpen(m));
+  const text = next.goal?.text ?? "";
+  return {
+    ledger: { ...ledger, overview: withChangeNoted(o, next, false, now) },
+    result: [
+      `Set. The user now sees this in ${host.statusIn}. Never write an id in a reply.`,
+      `Goal: ${text}`,
+      ...milestoneLines(next),
+      ...dropped.length > 0 ? [`Dropped: ${quoted3(dropped)}.`] : [],
+      ...heldOpen.length > 0 ? [`Still open, since an open question, task or pull request holds it up: ${quoted3(heldOpen)}.`] : []
+    ].join(`
+`),
+    personLine: `Goal: ${text}, ${milestones.length} milestones`
   };
 }
 
@@ -12728,7 +13178,8 @@ function agentTools(host) {
   return [
     { name: "record", description: recordDescription(host), inputSchema: RECORD_SCHEMA },
     { name: "close", description: CLOSE_DESCRIPTION, inputSchema: CLOSE_SCHEMA },
-    { name: "order_prs", description: orderDescription(host), inputSchema: ORDER_SCHEMA }
+    { name: "order_prs", description: orderDescription(host), inputSchema: ORDER_SCHEMA },
+    { name: "set_milestones", description: milestonesDescription(host), inputSchema: MILESTONES_SCHEMA }
   ];
 }
 function delegateRefusal(delegate) {
@@ -12753,6 +13204,8 @@ function toolAnswer(host, ledger, prViews, tool, input, now, presses, fields, de
       return recordClose(host, ledger, input, now, presses);
     case "order_prs":
       return orderPrs(host, ledger, input, now, presses.lastActions, prViews);
+    case "set_milestones":
+      return setMilestones(host, ledger, input, now, prViews);
   }
 }
 function isAskRecord(input, ledger) {
@@ -12869,7 +13322,7 @@ var cancelReply = (id) => ({
   kind: "view",
   emphasis: "quiet"
 });
-var oneLine2 = (words) => words.replace(/\s+/g, " ").trim();
+var oneLine3 = (words) => words.replace(/\s+/g, " ").trim();
 var isReplySent = (last, now) => last.delivery?.state !== "failed" && pendingDeliveryAt(last, now) === null;
 function repliedChoices(lastActions, now, rows) {
   const replied = Object.entries(lastActions).flatMap(([id, last]) => isReplySent(last, now) && last.isResultSeen === true ? [] : [id]);
@@ -12880,7 +13333,7 @@ function choiceReply(id, { lastActions, sent }, now) {
   const isTakenBack = last?.action === "undo";
   if (last === undefined || isTakenBack)
     return { key: changeThis(id), result: null };
-  const words = oneLine2(last.reply ?? "");
+  const words = oneLine3(last.reply ?? "");
   if (last.delivery?.state === "failed")
     return { key: changeThis(id), result: { text: `Not sent: ${last.delivery.reason}`, tone: "error" } };
   const pending = pendingDeliveryAt(last, now);
@@ -13513,26 +13966,32 @@ function isWorkRunningFor(m, o, items, isTurnRunning) {
 }
 
 // ../core/view/status-path.ts
-function milestonePath(shown) {
-  const done = shown.filter((m) => m.status === "done").sort((x, y) => (x.closedAt ?? x.changedAt) - (y.closedAt ?? y.changedAt));
-  const underWay = shown.filter((m) => m.status === "working" || m.status === "waits-on-other");
-  const [next, ...later] = shown.filter((m) => m.status === "queued");
-  const dropped = shown.filter((m) => m.status === "dropped");
-  const onPath = [...done, ...underWay, ...next ? [next] : []];
+function milestonePath(shown, isAgentOrder = false) {
+  const closed = shown.filter((m) => m.status === "done");
+  const done = isAgentOrder ? closed : closed.sort((x, y) => (x.closedAt ?? x.changedAt) - (y.closedAt ?? y.changedAt));
+  const queued = shown.filter((m) => m.status === "queued");
+  const next = queued[0];
+  const open = isAgentOrder ? shown.filter(isOpen) : [...shown.filter(isUnderWay), ...queued];
+  const onPathCount = open.findLastIndex((m) => isUnderWay(m) || m === next) + 1;
+  const onPath = [...done, ...open.slice(0, onPathCount)];
   const lineBelow = (n) => n >= onPath.length - 1 ? null : onPath[n + 1] === next ? "to-next" : "continues";
-  const pathSteps = onPath.map((m, n) => ({
-    milestone: m,
-    place: m === next ? "next" : m.status === "done" ? "done" : "now",
-    line: lineBelow(n),
-    startsLater: false
-  }));
-  const afterPath = [...later, ...dropped].map((m, n) => ({
-    milestone: m,
-    place: m.status === "dropped" ? "dropped" : "later",
-    line: null,
-    startsLater: n === 0 && later.length > 0
-  }));
-  return [...pathSteps, ...afterPath];
+  const placeOf = (m) => {
+    if (m === next)
+      return "next";
+    if (isUnderWay(m))
+      return "now";
+    return m.status === "done" || m.status === "dropped" ? m.status : "later";
+  };
+  const afterPath = [...open.slice(onPathCount), ...shown.filter((m) => m.status === "dropped")];
+  return [
+    ...onPath.map((m, n) => ({ milestone: m, place: placeOf(m), line: lineBelow(n), startsLater: false })),
+    ...afterPath.map((m, n) => ({
+      milestone: m,
+      place: placeOf(m),
+      line: null,
+      startsLater: n === 0 && isOpen(m)
+    }))
+  ];
 }
 function namesOnlyMilestoneUnderWay(nowText, milestones) {
   const said = stems(nowText);
@@ -13627,7 +14086,7 @@ function goalPage(o, items, isTurnRunning) {
   const nowText = head ? head.description || head.title : null;
   const isNowSaid = nowText !== null && namesOnlyMilestoneUnderWay(nowText, g.isAwaitingMilestones ? [] : kept);
   const heldWork = new Map(items.map((i) => [i.id, heldWorkOf(o, i.id)]));
-  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown).map((step) => milestoneRow(step, o, items, heldWork, isTurnRunning));
+  const milestones = g.isAwaitingMilestones ? [] : milestonePath(shown, isSetByAgent(o)).map((step) => milestoneRow(step, o, items, heldWork, isTurnRunning));
   return {
     goal: {
       label: isMet ? MET_LABEL : GOAL_HEADING,
@@ -14374,11 +14833,11 @@ function withRemoteExpiry(when, now, expiryMs = REMOTE_PRESS_EXPIRY_MS) {
   });
   return hasExpiry ? next : [...next, { kind: "expires-at", at: deadline }];
 }
-var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+var isRecord3 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 function canonical(value) {
   if (Array.isArray(value))
     return `[${value.map((v) => v === undefined ? "null" : canonical(v)).join(",")}]`;
-  if (!isRecord2(value))
+  if (!isRecord3(value))
     return JSON.stringify(value) ?? "null";
   const fields = Object.keys(value).filter((key) => value[key] !== undefined).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`);
   return `{${fields.join(",")}}`;
@@ -14451,7 +14910,7 @@ function refusal(s, when, now) {
 }
 var isText2 = (x) => typeof x === "string" && x.length <= 1000;
 function isPrecondition(x) {
-  if (!isRecord2(x))
+  if (!isRecord3(x))
     return false;
   switch (x.kind) {
     case "row-version":
@@ -14519,40 +14978,6 @@ function pressRefusal(s, p, when, now) {
   const reason = refusal(s, applying, now);
   return reason === null ? null : lateCancel(s, p) ?? reason;
 }
-
-// ../core/domain/status-prs.ts
-var NO_PRS2 = { open: [], ended: new Set };
-var holdingPrRefs = (prs) => new Set(prs.open.flatMap((pr) => pr.title === null ? [] : [pr.ref]));
-var TITLE_READ_WORDS = 20;
-function openStatusPrs(s) {
-  const { branchRef, views } = s.prViews;
-  const { tracked } = splitLinked(s.prViews, s.ledger);
-  const refs = branchRef === null || tracked.includes(branchRef) ? tracked : [...tracked, branchRef];
-  return refs.flatMap((ref) => {
-    const view = views[ref];
-    return view !== undefined && view.state !== "OPEN" ? [] : [{ ref, title: view?.title ?? null }];
-  });
-}
-function linkedPrRef(ref, prs) {
-  const refs = prs.map((pr) => pr.ref);
-  const [named] = namedPrs(ref, refs, null);
-  return refs.find((known) => known.toLowerCase() === named?.toLowerCase()) ?? null;
-}
-var titleRead = (title) => title === null ? "-" : clipWords(title.replaceAll("|", "/"), TITLE_READ_WORDS);
-function prsText(o, prs) {
-  return prs.map(({ ref, title }) => `${ref} | ${titleRead(title)} | ${o?.prSubjects[ref]?.join(", ") || "-"}`).join(NL3);
-}
-function openWorkLinkedTo(o, ref) {
-  const open = new Set([...o?.subjects ?? [], ...o?.milestones ?? []].filter(isOpen).map((x) => x.id));
-  return (o?.prSubjects[ref] ?? []).filter((id) => open.has(id));
-}
-function endedPrsText(o, prs) {
-  return prs.flatMap(({ ref, title, how }) => {
-    const work = openWorkLinkedTo(o, ref);
-    return work.length === 0 ? [] : [`${ref} | ${titleRead(title)} | ${how} | ${work.join(", ")}`];
-  }).join(NL3);
-}
-var prsHolding = (o, id) => Object.entries(o?.prSubjects ?? {}).flatMap(([ref, ids]) => ids.includes(id) ? [ref] : []);
 
 // ../core/view/status-folds.ts
 var shownMilestones = (g) => g === null || g.milestonesLine !== null ? [] : g.milestones;
@@ -15369,7 +15794,7 @@ function withTeam(o, { names, needs }) {
 var STEP_FOLD_IDS = { done: "steps-done", running: "also-running", open: "more-open" };
 var NOT_IN_GOAL_TEXT = "Not part of this goal";
 var NOT_IN_TEXT = "Built, not in use yet";
-var oneLine3 = (text) => text.replace(/\s+/g, " ").trim();
+var oneLine4 = (text) => text.replace(/\s+/g, " ").trim();
 function withMergedWork(o) {
   const byId = new Map(o.subjects.map((x) => [x.id, x]));
   const keptOf = (id, passed = []) => {
@@ -15397,7 +15822,7 @@ var needRowOf = (stepId, { mark, tone, text, ask, from }) => ({
   depth: 1,
   mark,
   tone,
-  text: oneLine3(text),
+  text: oneLine4(text),
   ask,
   ...from === null ? {} : { from },
   branch: null
@@ -15555,7 +15980,7 @@ function looseAsks(work, isGoalOpen) {
     return {
       id: `loose-${item.id}`,
       ...askMarkOf(item.kind),
-      name: oneLine3(item.ask),
+      name: oneLine4(item.ask),
       text: isGoalOpen && isOutside ? NOT_IN_GOAL_TEXT : null,
       ask: { id: item.id, kind: item.kind }
     };
@@ -15565,7 +15990,7 @@ var looseNeeds = (needs, work, isGoalOpen) => needs.map(({ mark, tone, text, ask
   const subjectId = work.o.children.find((c) => c.id === childId)?.subjectId;
   const isOutside = isGoalOpen && subjectId != null && work.o.serves[subjectId] === "none";
   const notes = [...from === null ? [] : [from], ...isOutside ? [NOT_IN_GOAL_TEXT] : []];
-  return { id: `loose-${ask.id}`, mark, tone, name: oneLine3(text), text: notes.join(" \xB7 ") || null, ask };
+  return { id: `loose-${ask.id}`, mark, tone, name: oneLine4(text), text: notes.join(" \xB7 ") || null, ask };
 });
 var isRunningWork = (row) => row.kind === "subject" && row.isRunning;
 function stepsPage(s, now, targets, sync, team = null, heldRows = []) {
@@ -21041,7 +21466,9 @@ Ask in your reply as a direct question, and record the same ask in that turn wit
 
 A finding is something you noticed that deserves the user's attention but is outside the current task: a bug, a risk, missing tests, tech debt, or a chance to improve something. Record it with ${host.recordTool} as a finding, then go on with the task; fixing it waits until the user asks. Record one too when you work around a problem instead of fixing it, such as copying files by hand because a tool does not reach them, and when part of your change cannot be checked from where you are. State those in your reply as well. Name any other finding in one sentence of 20 words or fewer.
 
-These are not findings. Handle them in the task and your reply instead:
+${host.needsPlanRule ? `${planRule(host.milestonesTool)}
+
+` : ""}These are not findings. Handle them in the task and your reply instead:
 - A problem in your own change or inside the task: fix it.
 - A check you could run yourself: run it, or say in your reply that you have not.
 - Progress, status, or an approach you tried and dropped: say it.
@@ -21054,17 +21481,22 @@ Close with ${host.closeTool}:
 - When an item is done or no longer applies, close it with a short reason, without waiting to be asked. Close a finding only when a change fixed it or the user asks you to close it, not when they put it off.
 The answer to a question is the user's to give. Close a question with their answer, or once it no longer applies, and never with an answer of your own.`;
 }
+var planRule = (milestonesTool) => `When the user approves a plan with phases, or asks to set or change the goal or its milestones, set them in that turn with ${milestonesTool}, one milestone for each phase. A question about the plan, or a message that only names its phases, sets nothing.`;
 var CLAUDE_CODE2 = {
   agent: AGENT_NAMES["claude-code"],
   surface: "the /inbox pane",
   band: "a band above their prompt",
   findingsIn: "the Finds tab of the /inbox pane",
   prsIn: "the PRs tab of the /inbox pane",
+  statusIn: "the Status tab of the /inbox pane",
   recordTool: "mcp__inbox__record",
   closeTool: "mcp__inbox__close",
+  milestonesTool: "mcp__inbox__set_milestones",
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
   askRules: null,
+  needsPlanRule: false,
+  tellsSubagentCalls: true,
   intro: "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox pane, and your findings, in the pane's Finds tab. A band above their prompt counts these, and their PRs that wait on them."
 };
 
@@ -21109,305 +21541,6 @@ function withPrsAskedBack(s, reply) {
       return kept ? [[id, kept]] : [];
     }))
   };
-}
-
-// ../core/runtime/session-presence.ts
-var TURN_SEEN_MS = 60000;
-function personHere(s, at) {
-  const before = lastHereOf(s);
-  if (before !== null && at < before.at)
-    return s;
-  const isBack = before !== null && at - before.at >= AWAY_MS;
-  const back = isBack ? { back: { ...before, read: null } } : {};
-  return { ...s, presence: { ...s.presence, ...back, lastHere: stepsAt(s.ledger.overview, at) } };
-}
-function choicesShown(s, endedAt, madeBy) {
-  const o = s.ledger.overview;
-  const decided = o?.decided ?? [];
-  const seenUpTo = Math.min(endedAt - LOOK_MIN_MS, madeBy);
-  const seenBefore = o?.decidedSeenAt ?? -Infinity;
-  const isAnyNew = decided.some((d) => d.at > seenBefore && d.at <= seenUpTo);
-  if (o === null || !isAnyNew)
-    return s;
-  return { ...s, ledger: { ...s.ledger, overview: { ...o, decidedSeenAt: seenUpTo } } };
-}
-function repliesShown(s, endedAt, pressedBy) {
-  const seenUpTo = Math.min(endedAt - SETTLED_MS - LOOK_MIN_MS, pressedBy);
-  const isNewlySeen = ([id, last]) => isChoiceId(id) && last.isResultSeen !== true && last.at <= seenUpTo && isReplySent(last, endedAt);
-  const seen = Object.entries(s.lastActions).filter(isNewlySeen);
-  if (seen.length === 0)
-    return s;
-  const marked = seen.map(([id, last]) => [id, { ...last, isResultSeen: true }]);
-  return { ...s, lastActions: { ...s.lastActions, ...Object.fromEntries(marked) } };
-}
-function noteShown(s, startedAt, endedAt, choicesMadeBy = endedAt) {
-  const isLook = endedAt - startedAt >= LOOK_MIN_MS;
-  if (!isLook)
-    return s;
-  const seen = repliesShown(choicesShown(s, endedAt, choicesMadeBy), endedAt, choicesMadeBy);
-  const { back } = seen.presence;
-  const isNoteRead = back != null && back.read === null && endedAt - back.at >= AWAY_MS;
-  if (!isNoteRead)
-    return seen;
-  return { ...seen, presence: { ...seen.presence, back: { ...back, read: stepsAt(seen.ledger.overview, endedAt) } } };
-}
-function turnSeen(s, runner, now, id) {
-  const { activeTurn: saved, isTurnRunning, turnsStarted } = s.presence;
-  if (!isTurnRunning)
-    return s;
-  const isSameRun = saved?.turn === turnsStarted && saved.id === id && saved.runner?.pid === runner?.pid && saved.runner?.startedAt === runner?.startedAt && saved.runner?.machine === runner?.machine;
-  if (isSameRun && !saved?.isLost && now - (saved?.at ?? 0) < TURN_SEEN_MS)
-    return s;
-  const activeTurn = { turn: turnsStarted, runner, at: now, ...id === undefined ? {} : { id } };
-  return { ...s, presence: { ...s.presence, activeTurn } };
-}
-
-// ../core/runtime/session-turns.ts
-function compacted(s) {
-  return { ...s, told: { ...s.told, inbox: null } };
-}
-function cleared(s) {
-  const nextTurn = s.presence.turnsStarted + 1;
-  return {
-    ...s,
-    hostTasks: [],
-    ledger: EMPTY,
-    turn: NO_TURN,
-    told: { inbox: null, closed: [] },
-    pending: [],
-    presence: {
-      ...s.presence,
-      ledgerState: "current",
-      hasDroppedReply: false,
-      failedAttempts: 0,
-      isConversationUnreadable: false,
-      turnsStarted: nextTurn,
-      turnsApplied: nextTurn,
-      isTurnRunning: false,
-      isUpdating: false,
-      activeTurn: null,
-      lastTurnEnd: null,
-      lastHere: null,
-      back: null
-    },
-    lastActions: {},
-    typed: null,
-    stop: null,
-    overviewFailure: null,
-    overviewTurn: nextTurn,
-    lastOverviewCallAt: null
-  };
-}
-function notePrompt(host, s, text, isOpen, delegate, isFromPerson = true) {
-  const matched = matchSent(s, text);
-  const r = recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy, "prompt", delegate, isFromPerson);
-  return { ...r, sentBy: matched.sentBy };
-}
-function matchSent(s, text) {
-  const sameText = (a) => a.trim() === text.trim();
-  const matchingAt = s.sent.findIndex((x) => sameText(x.text));
-  if (s.sent[matchingAt]?.phase === "uncertain")
-    return uncertainArrival(s, matchingAt, sameText);
-  const matching = matchingAt >= 0 ? s.sent[matchingAt] : undefined;
-  const isMatchable = matching !== undefined && (matching.phase === undefined || matching.phase === "accepted" || matching.phase === "attempting" && matching.deliveryId !== null);
-  const sentAt = isMatchable ? matchingAt : -1;
-  const sent = sentAt >= 0 ? s.sent[sentAt] : undefined;
-  const eligible = sent?.deliveryId === null ? Object.fromEntries(Object.entries(s.lastActions).filter(([_id, last]) => (last.delivery?.state === "queued" || last.delivery?.state === "unconfirmed") && last.delivery.id === undefined)) : s.lastActions;
-  const arrived = sent && sent.row !== null ? {
-    ...s.lastActions,
-    ...sent.deliveryId === null ? withUnconfirmed(eligible, sent.text) : withArrival(eligible, sent.text, sent.pressedAt ?? undefined, sent.deliveryId)
-  } : s.lastActions;
-  const lastActions = s.sent.slice(matchingAt + 1).reduce((actions, later) => sameText(later.text) && later.row !== null ? withUnconfirmed(actions, later.text, later.pressedAt ?? undefined, later.deliveryId) : actions, arrived);
-  return {
-    state: {
-      ...s,
-      lastActions,
-      sent: sent ? s.sent.filter((_x, i) => i !== sentAt) : s.sent
-    },
-    sentBy: sent ? { press: sent.press, deliveryId: sent.deliveryId } : null
-  };
-}
-function uncertainArrival(s, firstAt, sameText) {
-  const nextAt = s.sent.findIndex((x, i) => i > firstAt && sameText(x.text));
-  const lastActions = s.sent.slice(firstAt + 1).reduce((actions, later) => sameText(later.text) && later.row !== null ? withUnconfirmed(actions, later.text, later.pressedAt ?? undefined, later.deliveryId) : actions, s.lastActions);
-  return { state: { ...s, lastActions, sent: s.sent.filter((_x, i) => i !== firstAt && i !== nextAt) }, sentBy: null };
-}
-function turnStarted(s, at) {
-  const startedAt = s.presence.isTurnRunning ? s.presence.turnStartedAt ?? at : at;
-  const turn = s.turn.cutOff ? (({ cutOff: _cutOff, ...kept }) => kept)(s.turn) : s.turn;
-  const activeTurn = s.presence.isTurnRunning ? s.presence.activeTurn : null;
-  return {
-    ...s,
-    turn,
-    presence: {
-      ...s.presence,
-      isTurnRunning: true,
-      turnStartedAt: startedAt,
-      ...activeTurn === undefined ? {} : { activeTurn }
-    }
-  };
-}
-function turnEnded(s, at, clock, how) {
-  const lastReplyAt = at ?? s.presence.lastReplyAt;
-  const endedAt = at ?? clock;
-  const lastTurnEnd = at === null || how === undefined ? null : { turn: s.presence.turnsStarted, at, how };
-  const hasEndedBefore = !s.presence.isTurnRunning && at === null;
-  const end = hasEndedBefore ? {} : { activeTurn: null, lastTurnEnd };
-  return {
-    ...s,
-    lastActions: endedAt === undefined ? s.lastActions : repliedAtTurnEnd(s.lastActions, s.presence, endedAt, how),
-    presence: { ...s.presence, isTurnRunning: false, turnStartedAt: null, lastReplyAt, ...end }
-  };
-}
-function messageTyped(s, at, text) {
-  if (isAgentMessage(text))
-    return s;
-  const look = s.ledger.overview?.look ?? null;
-  const hereBefore = lastHereOf(s)?.at ?? -Infinity;
-  const here = personHere(look === null ? s : noteShown(s, look.startedAt, at, hereBefore), at);
-  return { ...here, presence: { ...here.presence, lastTypedMessageAt: at } };
-}
-function cutOffTurn(s, now, isRunnerGone = false) {
-  const { isTurnRunning, turnsStarted } = s.presence;
-  if (!isTurnRunning)
-    return s;
-  const ended = turnEnded(s, null, now);
-  const open = openTurn(s.presence);
-  const lost = isRunnerGone && open ? { ...open, isLost: true } : null;
-  return {
-    ...ended,
-    turn: { ...ended.turn, cutOff: { turnsStarted, isRead: false } },
-    presence: { ...ended.presence, activeTurn: lost }
-  };
-}
-function withoutCutOffTurn(s) {
-  const { cutOff } = s.turn;
-  if (!cutOff)
-    return s;
-  const { ledgerState } = s.presence;
-  const isBehind = ledgerState === "current" && !cutOff.isRead;
-  return { ...s, turn: NO_TURN, presence: { ...s.presence, ledgerState: isBehind ? "behind" : ledgerState } };
-}
-function placed(s, folder, git) {
-  const place = {
-    folder: s.place?.folder || folder,
-    branch: git.branch === "HEAD" ? null : git.branch,
-    repo: git.repo === undefined ? s.place?.repo ?? null : git.repo
-  };
-  const isSame = s.place?.folder === place.folder && s.place.branch === place.branch && s.place.repo === place.repo;
-  return isSame ? s : { ...s, place };
-}
-function startTurn(s) {
-  const turn = s.turn.cutOff?.isRead ? { ...NO_TURN, trigger: s.turn.trigger } : s.turn;
-  return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null };
-}
-function recordPrompt(host, current, text, isOpen, sentBy, personSource, delegate, isFromPerson = true) {
-  const s = withoutCutOffTurn(current);
-  const isOwnWords = sentBy === null && !isAgentMessage(text);
-  const isPersonTurn = sentBy !== null || isFromPerson && isOwnWords;
-  const counted = { ...s.ledger, turn: s.ledger.turn + 1 };
-  const ledger = isPersonTurn ? withPersonTurn(counted) : counted;
-  const r = promptNotes(host, ledger, { text, isPress: sentBy !== null, isOpen }, s.told, unsentAnswers(s.ledger.closed, s.lastActions), delegate);
-  const promptPerson = s.turn.person === null ? text : `${s.turn.person}
-
-${text}`;
-  const person = personSource === "command" ? s.turn.person : promptPerson;
-  const state = {
-    ...s,
-    ledger,
-    told: r.told,
-    turn: { ...s.turn, person, trigger: null, press: sentBy?.press ?? s.turn.press }
-  };
-  return { state: isOwnWords ? withDismissedPrsNamed(state, text) : state, notes: r.notes };
-}
-function noteActivity(s, line) {
-  const activity = addActivity(s.turn.activity, line);
-  if (activity === s.turn.activity)
-    return s;
-  return { ...s, turn: { ...s.turn, activity } };
-}
-var LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[\w.-]+\.localhost)(?::\d+)?[^\s"'`)\]]*/g;
-var PR_CREATE = /\b(?:gh\s+pr|glab\s+mr)\s+create\b/;
-function commandFindings(command, output) {
-  return {
-    lines: [...new Set(output.match(LOCAL_URL) ?? [])].map((url) => `URL in output: ${url}`),
-    prRefs: PR_CREATE.test(command) ? prRefs(output) : []
-  };
-}
-function withNewPrRefs(ledger, refs) {
-  const fresh = refs.filter((ref) => !ledger.prs.includes(ref));
-  return fresh.length === 0 ? ledger : { ...ledger, prs: linkedPrs(ledger.prs, fresh) };
-}
-function withMadePrs(ledger, refs) {
-  const made = ledger.madePrs ?? [];
-  const fresh = refs.filter((ref) => !made.includes(ref));
-  const linked = withNewPrRefs(ledger, refs);
-  return fresh.length === 0 ? linked : { ...linked, madePrs: [...made, ...fresh] };
-}
-function noteCommandOutput(s, command, output) {
-  const found = commandFindings(command, output);
-  const noted = found.lines.reduce((x, line) => noteActivity(x, line), s);
-  const ledger = withMadePrs(noted.ledger, found.prRefs);
-  return ledger === noted.ledger ? noted : { ...noted, ledger };
-}
-function endTurn(host, ended, reply, isOpen, { tab = null, queuesEmptyReply = false } = {}) {
-  const s = withPrsAskedBack(ended, reply);
-  const { tracked, repo } = sessionPrs(s);
-  const named = replyPrRefs(reply, repo, tracked.map((t) => t.ref));
-  const isKept = (ref) => !isDismissed(s.lastActions, ref);
-  const links = named.links.filter(isKept);
-  const linked = links.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, links) } : s.ledger;
-  const base = {
-    ...s,
-    ledger: withNewPrRefs(linked, named.bare.filter(isKept)),
-    turn: NO_TURN
-  };
-  if (reply.trim() === "" && !queuesEmptyReply)
-    return base;
-  const ex = {
-    person: s.turn.person,
-    trigger: s.turn.person === null ? s.turn.trigger ?? "unknown" : null,
-    activity: s.turn.activity,
-    reply,
-    turn: s.ledger.turn,
-    press: s.turn.press,
-    screen: screenText(host, isOpen, tab),
-    tasks: s.hostTasks
-  };
-  return { ...base, pending: [...base.pending, { ex, turnsStarted: s.presence.turnsStarted }] };
-}
-function parsedReply(ex, reply) {
-  return reply === null ? null : parseReply(reply, ex);
-}
-function applied(s, parsed, now, promptAt, isDelegate, below = []) {
-  const next = s.pending[0];
-  if (!next)
-    return s;
-  const { ex } = next;
-  if (!parsed && !next.failed)
-    return {
-      ...s,
-      pending: [{ ...next, failed: true }, ...s.pending.slice(1)],
-      presence: { ...s.presence, ledgerState: "failed", failedAttempts: s.presence.failedAttempts + 1 }
-    };
-  const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed;
-  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below, isAskingIn(s)) : s.ledger;
-  const hasDroppedReply = s.presence.hasDroppedReply || !parsed;
-  const isCurrent = !hasDroppedReply;
-  const failedAttempts = parsed ? s.presence.failedAttempts : s.presence.failedAttempts + 1;
-  return linkDialogs({
-    ...s,
-    ledger,
-    pending: s.pending.slice(1),
-    presence: {
-      ...s.presence,
-      ledgerState: isCurrent ? "current" : "failed",
-      hasDroppedReply,
-      failedAttempts: isCurrent ? 0 : failedAttempts,
-      isConversationUnreadable: isCurrent ? false : s.presence.isConversationUnreadable,
-      turnsApplied: Math.max(s.presence.turnsApplied, next.turnsStarted)
-    }
-  });
 }
 
 // ../core/domain/status-head-ops.ts
@@ -21511,6 +21644,8 @@ var OP_ORDER = {
   decided: 4,
   "no-goal": 4
 };
+var GOAL_LINES = new Set(["goal", "retire"]);
+var MILESTONE_LINES = new Set(["milestone", "serves", "next", "step"]);
 function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null, readRemovedAt = last?.goalRemoved?.removedAt ?? null, prs = NO_PRS2) {
   let o = {
     ...last ?? EMPTY_SESSION_STATUS,
@@ -21582,7 +21717,10 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
   });
   const replacedMilestones = new Map;
   const isGoalRemovedSinceRead = last?.goal === null && isRemovedSinceRead(last, readRemovedAt);
-  const judged = isGoalRemovedSinceRead ? ops.filter((op) => op.kind !== "goal" && op.kind !== "retire") : ops;
+  const isAgentGoalSetSinceRead = last !== null && isSetByAgent(last) && last.goal?.setAt !== readSetAt;
+  const isOfEarlierGoal = (op) => isGoalRemovedSinceRead && GOAL_LINES.has(op.kind) || isAgentGoalSetSinceRead && (GOAL_LINES.has(op.kind) || MILESTONE_LINES.has(op.kind));
+  const judged = ops.filter((op) => !isOfEarlierGoal(op));
+  const milestoneIn = (ref) => isAgentGoalSetSinceRead ? null : findMilestone(o, ref);
   const ordered = withRestatedGoalAsMilestones(last, judged, readSetAt).map((op, n) => ({ op, n })).sort((x, y) => OP_ORDER[x.op.kind] - OP_ORDER[y.op.kind] || x.n - y.n);
   const keptRef = (ref) => replacedMilestones.get(ref) ?? ref;
   const writeStepOf = (op) => {
@@ -21639,7 +21777,7 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
     } else if (op.kind === "link") {
       const child = o.children.find((c) => c.id === op.ref);
       const subject = find(op.subject);
-      const milestone = subject ? null : linkableMilestone(o, op.subject);
+      const milestone = subject || isAgentGoalSetSinceRead ? null : linkableMilestone(o, op.subject);
       const linked = subject ?? milestone;
       if (child && subject) {
         if (child.subjectId !== null && child.subjectId !== subject.id)
@@ -21677,7 +21815,9 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
       o = { ...o, nextId: o.nextId + 1, subjects: [...o.subjects, s] };
     } else {
       const s = find(op.ref);
-      const milestone = s ? null : findMilestone(o, op.ref);
+      const milestone = s ? null : milestoneIn(op.ref);
+      if (milestone && isAgentsChange(o, milestone, op.kind))
+        continue;
       if (milestone)
         moveMilestone(o, milestone, op, now);
       if (milestone && op.kind === "set")
@@ -21740,7 +21880,12 @@ function applyOps(last, ops, now, askIds, readSetAt = last?.goal?.setAt ?? null,
 function isRemovedSinceRead(o, readRemovedAt) {
   return o.goalRemoved !== null && o.goalRemoved.removedAt !== readRemovedAt;
 }
-function applyStatus(read, answer, now, askIds, readSetAt = read?.goal?.setAt ?? null, readRemovedAt = read?.goalRemoved?.removedAt ?? null, prs = NO_PRS2) {
+function applyStatus(read, answer, now, askIds, readSetAt = read?.goal?.setAt ?? null, readRemovedAt = read?.goalRemoved?.removedAt ?? null, prs = NO_PRS2, readReleasedAt = read?.goal?.releasedSetAt ?? null) {
+  const releasedAt = read?.goal?.releasedSetAt;
+  if (read && releasedAt !== undefined) {
+    const apply = (o) => applyStatus(o, answer, now, askIds, readSetAt, readRemovedAt, prs);
+    return withReleaseSettled(read, apply, readReleasedAt !== releasedAt, now);
+  }
   const last = read && withoutAnsweredSteps(read, read.askSubjects, askIds);
   const isNoGoalOnly = answer.kind === "ops" && answer.ops.every((op) => op.kind === "no-goal");
   const changes = answer.kind === "ops" && !isNoGoalOnly ? answer.ops : null;
@@ -21757,9 +21902,61 @@ function applyStatus(read, answer, now, askIds, readSetAt = read?.goal?.setAt ??
   if (o === null)
     return null;
   const settled = changes ? o : settleGoal(o, now, readSetAt, new Map, askIds, o, holdingPrRefs(prs), false);
-  const isUndoKept = settled.goalRemoved === null || isRemovedSinceRead(settled, readRemovedAt);
-  const kept = isUndoKept ? settled : { ...settled, goalRemoved: null };
+  const isReadBeforeRemoval = isRemovedSinceRead(settled, readRemovedAt);
+  const isUndoKept = settled.goalRemoved === null || isReadBeforeRemoval;
+  const kept = withRemovalChecked(isUndoKept ? settled : { ...settled, goalRemoved: null }, isReadBeforeRemoval);
   return withNoGoalNoted(kept, answer, askIds);
+}
+
+// ../core/runtime/session-presence.ts
+var TURN_SEEN_MS = 60000;
+function personHere(s, at) {
+  const before = lastHereOf(s);
+  if (before !== null && at < before.at)
+    return s;
+  const isBack = before !== null && at - before.at >= AWAY_MS;
+  const back = isBack ? { back: { ...before, read: null } } : {};
+  return { ...s, presence: { ...s.presence, ...back, lastHere: stepsAt(s.ledger.overview, at) } };
+}
+function choicesShown(s, endedAt, madeBy) {
+  const o = s.ledger.overview;
+  const decided = o?.decided ?? [];
+  const seenUpTo = Math.min(endedAt - LOOK_MIN_MS, madeBy);
+  const seenBefore = o?.decidedSeenAt ?? -Infinity;
+  const isAnyNew = decided.some((d) => d.at > seenBefore && d.at <= seenUpTo);
+  if (o === null || !isAnyNew)
+    return s;
+  return { ...s, ledger: { ...s.ledger, overview: { ...o, decidedSeenAt: seenUpTo } } };
+}
+function repliesShown(s, endedAt, pressedBy) {
+  const seenUpTo = Math.min(endedAt - SETTLED_MS - LOOK_MIN_MS, pressedBy);
+  const isNewlySeen = ([id, last]) => isChoiceId(id) && last.isResultSeen !== true && last.at <= seenUpTo && isReplySent(last, endedAt);
+  const seen = Object.entries(s.lastActions).filter(isNewlySeen);
+  if (seen.length === 0)
+    return s;
+  const marked = seen.map(([id, last]) => [id, { ...last, isResultSeen: true }]);
+  return { ...s, lastActions: { ...s.lastActions, ...Object.fromEntries(marked) } };
+}
+function noteShown(s, startedAt, endedAt, choicesMadeBy = endedAt) {
+  const isLook = endedAt - startedAt >= LOOK_MIN_MS;
+  if (!isLook)
+    return s;
+  const seen = repliesShown(choicesShown(s, endedAt, choicesMadeBy), endedAt, choicesMadeBy);
+  const { back } = seen.presence;
+  const isNoteRead = back != null && back.read === null && endedAt - back.at >= AWAY_MS;
+  if (!isNoteRead)
+    return seen;
+  return { ...seen, presence: { ...seen.presence, back: { ...back, read: stepsAt(seen.ledger.overview, endedAt) } } };
+}
+function turnSeen(s, runner, now, id) {
+  const { activeTurn: saved, isTurnRunning, turnsStarted } = s.presence;
+  if (!isTurnRunning)
+    return s;
+  const isSameRun = saved?.turn === turnsStarted && saved.id === id && saved.runner?.pid === runner?.pid && saved.runner?.startedAt === runner?.startedAt && saved.runner?.machine === runner?.machine;
+  if (isSameRun && !saved?.isLost && now - (saved?.at ?? 0) < TURN_SEEN_MS)
+    return s;
+  const activeTurn = { turn: turnsStarted, runner, at: now, ...id === undefined ? {} : { id } };
+  return { ...s, presence: { ...s.presence, activeTurn } };
 }
 
 // ../core/runtime/session-status.ts
@@ -21775,11 +21972,11 @@ function withLateAnswers(s, applied, readAt, askIds) {
   const links = linksOfOpen(s.ledger.overview?.askSubjects ?? {}, closedLate);
   return withoutAnsweredSteps(applied, links, askIds);
 }
-function appliedStatus(s, answer, appliedAfter, now, readSetAt = s.ledger.overview?.goal?.setAt ?? null, isCatchUp = false, readAt = now, readRemovedAt = s.ledger.overview?.goalRemoved?.removedAt ?? null, readEnded) {
+function appliedStatus(s, answer, appliedAfter, now, readSetAt = s.ledger.overview?.goal?.setAt ?? null, isCatchUp = false, readAt = now, readRemovedAt = s.ledger.overview?.goalRemoved?.removedAt ?? null, readEnded, readReleasedAt = s.ledger.overview?.goal?.releasedSetAt ?? null) {
   if (!isStatusCallCurrent(s, appliedAfter))
     return s;
   const askIds = new Set(s.ledger.items.map((i) => i.id));
-  const applied = applyStatus(s.ledger.overview, answer, now, askIds, readSetAt, readRemovedAt, statusPrsOf(s, readEnded));
+  const applied = applyStatus(s.ledger.overview, answer, now, askIds, readSetAt, readRemovedAt, statusPrsOf(s, readEnded), readReleasedAt);
   const overview = applied && withLateAnswers(s, applied, readAt ?? now, askIds);
   return {
     ...s,
@@ -21869,6 +22066,282 @@ function appliedCatchUp(s, begun, answer, now, isDelegate, below = []) {
       failedAttempts: answer ? 0 : s.presence.failedAttempts + 1,
       isConversationUnreadable: false,
       turnsApplied: Math.max(s.presence.turnsApplied, begun.presence.turnsStarted)
+    }
+  });
+}
+
+// ../core/runtime/agent-plan-notes.ts
+function withGoalEditedNote(host, r) {
+  const o = r.state.ledger.overview;
+  const before = o?.goal?.editedFrom;
+  if (o === null || before === undefined || !isSetByAgent(o))
+    return r;
+  return {
+    state: { ...r.state, ledger: { ...r.state.ledger, overview: withoutEditedFrom(o) } },
+    notes: [...r.notes, goalEditedText(host, o, before)]
+  };
+}
+function withPlanLeftNote(host, r, now) {
+  const o = r.state.ledger.overview;
+  const isUntold = o !== null && o.goal?.isAgentToldLeft !== true;
+  const leftFor = isUntold ? agentPlanLeftFor(o, now) : null;
+  if (o === null || leftFor === null)
+    return r;
+  return {
+    state: { ...r.state, ledger: { ...r.state.ledger, overview: withAgentToldLeft(o) } },
+    notes: [...r.notes, planLeftText(host, o, leftFor)]
+  };
+}
+var withLeftPlanChecked = (s, reply, now) => reply.trim() === "" ? s : statusChanged(s, (o) => o === null ? null : withLeftPlanReleased(o, now));
+
+// ../core/runtime/command-findings.ts
+var LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[\w.-]+\.localhost)(?::\d+)?[^\s"'`)\]]*/g;
+var PR_CREATE = /\b(?:gh\s+pr|glab\s+mr)\s+create\b/;
+function commandFindings(command, output) {
+  return {
+    lines: [...new Set(output.match(LOCAL_URL) ?? [])].map((url) => `URL in output: ${url}`),
+    prRefs: PR_CREATE.test(command) ? prRefs(output) : []
+  };
+}
+function withNewPrRefs(ledger, refs) {
+  const fresh = refs.filter((ref) => !ledger.prs.includes(ref));
+  return fresh.length === 0 ? ledger : { ...ledger, prs: linkedPrs(ledger.prs, fresh) };
+}
+function withMadePrs(ledger, refs) {
+  const made = ledger.madePrs ?? [];
+  const fresh = refs.filter((ref) => !made.includes(ref));
+  const linked = withNewPrRefs(ledger, refs);
+  return fresh.length === 0 ? linked : { ...linked, madePrs: [...made, ...fresh] };
+}
+
+// ../core/runtime/session-turns.ts
+function compacted(s) {
+  return { ...s, told: { ...s.told, inbox: null } };
+}
+function cleared(s) {
+  const nextTurn = s.presence.turnsStarted + 1;
+  return {
+    ...s,
+    hostTasks: [],
+    ledger: EMPTY,
+    turn: NO_TURN,
+    told: { inbox: null, closed: [] },
+    pending: [],
+    presence: {
+      ...s.presence,
+      ledgerState: "current",
+      hasDroppedReply: false,
+      failedAttempts: 0,
+      isConversationUnreadable: false,
+      turnsStarted: nextTurn,
+      turnsApplied: nextTurn,
+      isTurnRunning: false,
+      isUpdating: false,
+      activeTurn: null,
+      lastTurnEnd: null,
+      lastHere: null,
+      back: null
+    },
+    lastActions: {},
+    typed: null,
+    stop: null,
+    overviewFailure: null,
+    overviewTurn: nextTurn,
+    lastOverviewCallAt: null
+  };
+}
+function notePrompt(host, s, text, isOpen, delegate, isFromPerson = true, now = null) {
+  const matched = matchSent(s, text);
+  const r = recordPrompt(host, startTurn(matched.state), text, isOpen, matched.sentBy, "prompt", delegate, isFromPerson, now);
+  return { ...r, sentBy: matched.sentBy };
+}
+function matchSent(s, text) {
+  const sameText = (a) => a.trim() === text.trim();
+  const matchingAt = s.sent.findIndex((x) => sameText(x.text));
+  if (s.sent[matchingAt]?.phase === "uncertain")
+    return uncertainArrival(s, matchingAt, sameText);
+  const matching = matchingAt >= 0 ? s.sent[matchingAt] : undefined;
+  const isMatchable = matching !== undefined && (matching.phase === undefined || matching.phase === "accepted" || matching.phase === "attempting" && matching.deliveryId !== null);
+  const sentAt = isMatchable ? matchingAt : -1;
+  const sent = sentAt >= 0 ? s.sent[sentAt] : undefined;
+  const eligible = sent?.deliveryId === null ? Object.fromEntries(Object.entries(s.lastActions).filter(([_id, last]) => (last.delivery?.state === "queued" || last.delivery?.state === "unconfirmed") && last.delivery.id === undefined)) : s.lastActions;
+  const arrived = sent && sent.row !== null ? {
+    ...s.lastActions,
+    ...sent.deliveryId === null ? withUnconfirmed(eligible, sent.text) : withArrival(eligible, sent.text, sent.pressedAt ?? undefined, sent.deliveryId)
+  } : s.lastActions;
+  const lastActions = s.sent.slice(matchingAt + 1).reduce((actions, later) => sameText(later.text) && later.row !== null ? withUnconfirmed(actions, later.text, later.pressedAt ?? undefined, later.deliveryId) : actions, arrived);
+  return {
+    state: {
+      ...s,
+      lastActions,
+      sent: sent ? s.sent.filter((_x, i) => i !== sentAt) : s.sent
+    },
+    sentBy: sent ? { press: sent.press, deliveryId: sent.deliveryId } : null
+  };
+}
+function uncertainArrival(s, firstAt, sameText) {
+  const nextAt = s.sent.findIndex((x, i) => i > firstAt && sameText(x.text));
+  const lastActions = s.sent.slice(firstAt + 1).reduce((actions, later) => sameText(later.text) && later.row !== null ? withUnconfirmed(actions, later.text, later.pressedAt ?? undefined, later.deliveryId) : actions, s.lastActions);
+  return { state: { ...s, lastActions, sent: s.sent.filter((_x, i) => i !== firstAt && i !== nextAt) }, sentBy: null };
+}
+function turnStarted(s, at) {
+  const startedAt = s.presence.isTurnRunning ? s.presence.turnStartedAt ?? at : at;
+  const turn = s.turn.cutOff ? (({ cutOff: _cutOff, ...kept }) => kept)(s.turn) : s.turn;
+  const activeTurn = s.presence.isTurnRunning ? s.presence.activeTurn : null;
+  return {
+    ...s,
+    turn,
+    presence: {
+      ...s.presence,
+      isTurnRunning: true,
+      turnStartedAt: startedAt,
+      ...activeTurn === undefined ? {} : { activeTurn }
+    }
+  };
+}
+function turnEnded(s, at, clock, how) {
+  const lastReplyAt = at ?? s.presence.lastReplyAt;
+  const endedAt = at ?? clock;
+  const lastTurnEnd = at === null || how === undefined ? null : { turn: s.presence.turnsStarted, at, how };
+  const hasEndedBefore = !s.presence.isTurnRunning && at === null;
+  const end = hasEndedBefore ? {} : { activeTurn: null, lastTurnEnd };
+  return {
+    ...s,
+    lastActions: endedAt === undefined ? s.lastActions : repliedAtTurnEnd(s.lastActions, s.presence, endedAt, how),
+    presence: { ...s.presence, isTurnRunning: false, turnStartedAt: null, lastReplyAt, ...end }
+  };
+}
+function messageTyped(s, at, text) {
+  if (isAgentMessage(text))
+    return s;
+  const look = s.ledger.overview?.look ?? null;
+  const hereBefore = lastHereOf(s)?.at ?? -Infinity;
+  const here = personHere(look === null ? s : noteShown(s, look.startedAt, at, hereBefore), at);
+  return { ...here, presence: { ...here.presence, lastTypedMessageAt: at } };
+}
+function cutOffTurn(s, now, isRunnerGone = false) {
+  const { isTurnRunning, turnsStarted } = s.presence;
+  if (!isTurnRunning)
+    return s;
+  const ended = turnEnded(s, null, now);
+  const open = openTurn(s.presence);
+  const lost = isRunnerGone && open ? { ...open, isLost: true } : null;
+  return {
+    ...ended,
+    turn: { ...ended.turn, cutOff: { turnsStarted, isRead: false } },
+    presence: { ...ended.presence, activeTurn: lost }
+  };
+}
+function withoutCutOffTurn(s) {
+  const { cutOff } = s.turn;
+  if (!cutOff)
+    return s;
+  const { ledgerState } = s.presence;
+  const isBehind = ledgerState === "current" && !cutOff.isRead;
+  return { ...s, turn: NO_TURN, presence: { ...s.presence, ledgerState: isBehind ? "behind" : ledgerState } };
+}
+function placed(s, folder, git) {
+  const place = {
+    folder: s.place?.folder || folder,
+    branch: git.branch === "HEAD" ? null : git.branch,
+    repo: git.repo === undefined ? s.place?.repo ?? null : git.repo
+  };
+  const isSame = s.place?.folder === place.folder && s.place.branch === place.branch && s.place.repo === place.repo;
+  return isSame ? s : { ...s, place };
+}
+function startTurn(s) {
+  const turn = s.turn.cutOff?.isRead ? { ...NO_TURN, trigger: s.turn.trigger } : s.turn;
+  return { ...s, turn, presence: { ...s.presence, turnsStarted: s.presence.turnsStarted + 1 }, stop: null };
+}
+function recordPrompt(host, current, text, isOpen, sentBy, personSource, delegate, isFromPerson = true, now = null) {
+  const s = withoutCutOffTurn(current);
+  const isOwnWords = sentBy === null && !isAgentMessage(text);
+  const isPersonTurn = sentBy !== null || isFromPerson && isOwnWords;
+  const counted = { ...s.ledger, turn: s.ledger.turn + 1 };
+  const ledger = isPersonTurn ? withPersonTurn(counted) : counted;
+  const r = promptNotes(host, ledger, { text, isPress: sentBy !== null, isOpen }, s.told, unsentAnswers(s.ledger.closed, s.lastActions), delegate);
+  const promptPerson = s.turn.person === null ? text : `${s.turn.person}
+
+${text}`;
+  const person = personSource === "command" ? s.turn.person : promptPerson;
+  const state = {
+    ...s,
+    ledger,
+    told: r.told,
+    turn: { ...s.turn, person, trigger: null, press: sentBy?.press ?? s.turn.press }
+  };
+  const read = { state: isOwnWords ? withDismissedPrsNamed(state, text) : state, notes: r.notes };
+  return now === null ? read : withPlanLeftNote(host, withGoalEditedNote(host, read), now);
+}
+function noteActivity(s, line) {
+  const activity = addActivity(s.turn.activity, line);
+  if (activity === s.turn.activity)
+    return s;
+  return { ...s, turn: { ...s.turn, activity } };
+}
+function noteCommandOutput(s, command, output) {
+  const found = commandFindings(command, output);
+  const noted = found.lines.reduce((x, line) => noteActivity(x, line), s);
+  const ledger = withMadePrs(noted.ledger, found.prRefs);
+  return ledger === noted.ledger ? noted : { ...noted, ledger };
+}
+function endTurn(host, ended, reply, isOpen, now, { tab = null, queuesEmptyReply = false } = {}) {
+  const s = withPrsAskedBack(ended, reply);
+  const { tracked, repo } = sessionPrs(s);
+  const named = replyPrRefs(reply, repo, tracked.map((t) => t.ref));
+  const isKept = (ref) => !isDismissed(s.lastActions, ref);
+  const links = named.links.filter(isKept);
+  const linked = links.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, links) } : s.ledger;
+  const base = {
+    ...s,
+    ledger: withNewPrRefs(linked, named.bare.filter(isKept)),
+    turn: NO_TURN
+  };
+  if (reply.trim() === "" && !queuesEmptyReply)
+    return base;
+  const ex = {
+    person: s.turn.person,
+    trigger: s.turn.person === null ? s.turn.trigger ?? "unknown" : null,
+    activity: s.turn.activity,
+    reply,
+    turn: s.ledger.turn,
+    press: s.turn.press,
+    screen: screenText(host, isOpen, tab),
+    tasks: s.hostTasks
+  };
+  const pending = [...base.pending, { ex, turnsStarted: s.presence.turnsStarted }];
+  return withLeftPlanChecked({ ...base, pending }, reply, now);
+}
+function parsedReply(ex, reply) {
+  return reply === null ? null : parseReply(reply, ex);
+}
+function applied(s, parsed, now, promptAt, isDelegate, below = []) {
+  const next = s.pending[0];
+  if (!next)
+    return s;
+  const { ex } = next;
+  if (!parsed && !next.failed)
+    return {
+      ...s,
+      pending: [{ ...next, failed: true }, ...s.pending.slice(1)],
+      presence: { ...s.presence, ledgerState: "failed", failedAttempts: s.presence.failedAttempts + 1 }
+    };
+  const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed;
+  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below, isAskingIn(s)) : s.ledger;
+  const hasDroppedReply = s.presence.hasDroppedReply || !parsed;
+  const isCurrent = !hasDroppedReply;
+  const failedAttempts = parsed ? s.presence.failedAttempts : s.presence.failedAttempts + 1;
+  return linkDialogs({
+    ...s,
+    ledger,
+    pending: s.pending.slice(1),
+    presence: {
+      ...s.presence,
+      ledgerState: isCurrent ? "current" : "failed",
+      hasDroppedReply,
+      failedAttempts: isCurrent ? 0 : failedAttempts,
+      isConversationUnreadable: isCurrent ? false : s.presence.isConversationUnreadable,
+      turnsApplied: Math.max(s.presence.turnsApplied, next.turnsStarted)
     }
   });
 }
@@ -22206,6 +22679,7 @@ function refusedLine(o, now) {
   const line = r.line.toUpperCase();
   const texts = {
     typed: () => "the person typed this goal, so it is theirs until it is met.",
+    "agent-set": () => "the agent set this goal and its milestones, so they stay until it is met or the agent changes them.",
     met: () => "the goal is met. It stays until GOAL sets the next one.",
     "work-open": () => {
       const open = holdingSubjects(o, now);
@@ -22235,7 +22709,7 @@ function nextGoalAsk(o) {
   return `The goal is met. What is the work for next? Write GOAL for the next outcome, with a finish line: shipping or releasing what the met goal built, when that is still to come, or the outcome the subjects open after this exchange, or the next step an item in <asks> offers, lead to. Write GOAL: - only when no such outcome shows: the met goal then stays.`;
 }
 var GOAL_LINE_EXAMPLE = "GOAL: 5.2 available to everyone | done Alarm glitch gone: rings once; working Version 5.2 packaged: package signed; queued Approval granted: after the package";
-var GOAL_LINES = `GOAL: outcome | status name: where it stands; status name: where it stands
+var GOAL_LINES2 = `GOAL: outcome | status name: where it stands; status name: where it stands
 RETIRE: why the goal no longer fits the work
 GOAL: - when <next-goal> asks and no goal fits the work
 MILESTONE: status | name | where it stands
@@ -22276,7 +22750,7 @@ function goalRules(without, parts) {
 }
 function tooBigMilestones(o) {
   const g = o?.goal;
-  if (!o || !g || g.isAwaitingMilestones)
+  if (!o || !g || g.isAwaitingMilestones || hasAgentPlan(o))
     return new Map;
   const kept = o.milestones.filter((m) => m.status !== "dropped");
   const serving = (id) => o.subjects.filter((s) => s.status !== "dropped" && o.serves[s.id] === id);
@@ -22304,7 +22778,7 @@ function goalBlocks(o, now) {
     return ask;
   const g = o.goal;
   const left = goalLeftFor(o, now);
-  const refused = refusedLine(o, now);
+  const lines = [refusedLine(o, now), agentPlanLine(o)].filter((line) => line !== null);
   const marks = g ? [
     ...g.source === "typed" ? ["typed"] : [],
     ...g.isAwaitingMilestones ? ["just set"] : g.metAt != null ? ["met"] : [],
@@ -22327,7 +22801,7 @@ function goalBlocks(o, now) {
   });
   const block = (tag, body) => `<${tag}>${NL5}${body}${NL5}</${tag}>`;
   return [
-    ...g ? [block("goal", `${g.text}${state}${refused === null ? "" : `${NL5}${refused}`}`)] : [],
+    ...g ? [block("goal", [`${g.text}${state}`, ...lines].join(NL5))] : [],
     ...g && milestones.length > 0 ? [block("milestones", milestones.join(NL5))] : [],
     ...o.removedGoals.length > 0 ? [block("removed", o.removedGoals.join(NL5))] : [],
     ...ask
@@ -22389,7 +22863,7 @@ WAS: id or name | the plan it replaces
 LINK: running or ask id, or PR ref | subject id or name
 HEAD: title | description
 ${DECIDED_LINE}
-${GOAL_LINES}
+${GOAL_LINES2}
 
 A subject is one piece of the work that the person would name: a feature, a fix, a release, or a stream of work handed to another session. Keep at most ${OPEN_SUBJECTS} open.${planParts} A fix, an option, a review or a question inside a larger piece of work belongs to that subject: change its text instead, as in "critique points: 4 done". A problem, the fix for it and the fix's PR are one subject, whatever words the conversation uses for them, and so are a feature and the PR that builds it. A subject is never a command, a file, a commit, a test run or a tool call. A question to the person is never a subject of its own, and neither is a problem the agent noticed outside the work: the inbox shows those. A piece of work the person asked the agent to do in this exchange that no subject covers is its own subject, even when the agent stopped at once with a question or a task for the person about it.
 
@@ -23005,7 +23479,7 @@ async function askAndWriteStatus(host, { s, at: readAt }, call, tasks, appliedAf
       return failedStatus(x, last.text, appliedAfter, now, call.exchange.kind === "catch-up");
     const isCatchUp = call.exchange.kind === "catch-up" || call.isCatchUpImpossible === true;
     const read = endsRead(input, unanswered);
-    const applied = appliedStatus(x, answer, appliedAfter, now, readSetAt, isCatchUp, read.upTo, readRemovedAt, read.endedPrs);
+    const applied = appliedStatus(x, answer, appliedAfter, now, readSetAt, isCatchUp, read.upTo, readRemovedAt, read.endedPrs, input.last?.goal?.releasedSetAt ?? null);
     if (!isWritten)
       return applied;
     const overview = withChangeNoted(before, applied.ledger.overview, isActiveReply(call.exchange), now);
@@ -23504,17 +23978,22 @@ var OMP2 = {
   band: "a band above their prompt",
   findingsIn: "the Finds tab of the /inbox panel",
   prsIn: "the PRs tab of the /inbox panel",
+  statusIn: "the Status tab of the /inbox panel",
   recordTool: "record",
   closeTool: "close",
+  milestonesTool: "set_milestones",
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
   askRules: 'Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it. The user can always type their own answer, so never add an option such as "Other" that asks them to.',
+  needsPlanRule: false,
+  tellsSubagentCalls: true,
   intro: "The inbox extension shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox panel, and your findings, in the panel's Finds tab. A band above their prompt shows only counts: one for your questions and their tasks together, one for your findings, and one for their PRs that wait on them."
 };
 var TOOL_LABELS = {
   record: "Inbox record",
   close: "Inbox close",
-  order_prs: "Inbox PR order"
+  order_prs: "Inbox PR order",
+  set_milestones: "Inbox milestones"
 };
 
 // src/demo.ts
@@ -24723,7 +25202,7 @@ function normalized(text) {
   return text.replace(/[^\S\n]+/g, " ").replace(/ ?\n ?/g, `
 `).trim();
 }
-function oneLine4(text) {
+function oneLine5(text) {
   return text.replace(/\s+/g, " ").trim();
 }
 var isControl = (el) => CONTROLS.has(el.tag);
@@ -24929,7 +25408,7 @@ class FormReader {
     const label = wrapping ? wrapping : this.detachedLabel(control);
     const name = control.attrs.get("name") ?? "";
     if (control.tag === "select") {
-      const options = descendants(control).filter((el) => el.tag === "option").map((el) => ({ label: oneLine4(textOf3(el)), checked: el.attrs.has("selected") }));
+      const options = descendants(control).filter((el) => el.tag === "option").map((el) => ({ label: oneLine5(textOf3(el)), checked: el.attrs.has("selected") }));
       this.addField({ name, kind: "choice", select: true, label, options });
       return;
     }
@@ -24968,7 +25447,7 @@ class FormReader {
         if (block.kind === "field") {
           const { field } = block;
           const lone = field.kind === "choice" && field.options.length === 1 ? field.options[0].label : "";
-          questions.set(field, oneLine4(field.label || caption || section.title || lone || field.name));
+          questions.set(field, oneLine5(field.label || caption || section.title || lone || field.name));
           caption = "";
         } else {
           caption = block.kind === "text" ? block.text : "";
@@ -25000,7 +25479,7 @@ function readQuestions(html) {
     return [
       {
         question: questions.get(field) ?? field.name,
-        options: field.options.map((o) => ({ label: oneLine4(o.label) })),
+        options: field.options.map((o) => ({ label: oneLine5(o.label) })),
         ...recommended >= 0 ? { recommended } : {}
       }
     ];
@@ -25246,10 +25725,8 @@ function actionOf2(tool, input, serverTool) {
 var ompAsk = (tool, input, serverTool = null) => permissionAsk(OMP2.agent, actionOf2(tool, input, serverTool));
 
 // src/host-context.ts
-function isUnattended(ctx) {
-  const agent = ctx.agent;
-  return agent?.kind === "sub" || !ctx.hasUI;
-}
+var isSubagent = (ctx) => ctx.agent?.kind === "sub";
+var isUnattended = (ctx) => isSubagent(ctx) || !ctx.hasUI;
 var sessionIdOf2 = (ctx) => ctx.sessionManager.getSessionId();
 function sessionOwner(ctx, memory) {
   const id = sessionIdOf2(ctx);
@@ -25654,7 +26131,7 @@ function withDrawnPrData(s) {
 }
 
 // ../core/remote/herdr-press-file.ts
-var isRanPart = (x) => isRecord3(x) && (x.kind === "open" || x.kind === "copy") && typeof x.name === "string" && typeof x.isCommand === "boolean";
+var isRanPart = (x) => isRecord4(x) && (x.kind === "open" || x.kind === "copy") && typeof x.name === "string" && typeof x.isCommand === "boolean";
 var isLookFile = (file) => ("look" in file);
 var isPrsShownFile = (file) => ("prsShown" in file);
 var isStatusShownFile = (file) => ("statusShown" in file);
@@ -25698,10 +26175,10 @@ var PRESS_TARGETS = {
   "pr-refresh": null,
   "pr-clear-finished": null
 };
-var isRecord3 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
-var isTimes = (x) => isRecord3(x) && Object.values(x).every((at) => typeof at === "number");
+var isRecord4 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+var isTimes = (x) => isRecord4(x) && Object.values(x).every((at) => typeof at === "number");
 function pressProblem(press) {
-  if (!isRecord3(press) || typeof press.action !== "string")
+  if (!isRecord4(press) || typeof press.action !== "string")
     return "press has no action";
   if (!Object.hasOwn(PRESS_TARGETS, press.action))
     return `unknown action ${press.action}`;
@@ -25713,7 +26190,7 @@ function pressProblem(press) {
   return target === null || typeof press[target] === "string" ? null : `${press.action} has no ${target}`;
 }
 function holdsProblem(holds) {
-  if (!isRecord3(holds))
+  if (!isRecord4(holds))
     return "no holds";
   if (!isTimes(holds.replies) || !isTimes(holds.discarded))
     return "holds without replies or discarded times";
@@ -25722,14 +26199,14 @@ function holdsProblem(holds) {
 function resultProblem(result) {
   if (result === undefined)
     return null;
-  if (!isRecord3(result) || result.error !== null && typeof result.error !== "string")
+  if (!isRecord4(result) || result.error !== null && typeof result.error !== "string")
     return "result without error";
   const { parts } = result;
   return parts === undefined || Array.isArray(parts) && parts.every(isRanPart) ? null : "result with unreadable parts";
 }
 var isTime3 = (x) => typeof x === "number" && Number.isFinite(x);
 function lookProblem(look) {
-  if (!isRecord3(look) || !isTime3(look.startedAt) || !isTime3(look.endedAt))
+  if (!isRecord4(look) || !isTime3(look.startedAt) || !isTime3(look.endedAt))
     return "look without its times";
   if (look.endedAt < look.startedAt)
     return "look ends before it starts";
@@ -25744,7 +26221,7 @@ function pressFile(text) {
   } catch {
     return { ok: false, reason: "not JSON" };
   }
-  if (!isRecord3(file))
+  if (!isRecord4(file))
     return { ok: false, reason: "not an object" };
   if (file.format === 2 && file.kind === "viewer") {
     const ids = (value) => Array.isArray(value) && value.length <= 256 && value.every((id) => typeof id === "string" && /^[\w-]{1,100}$/.test(id));
@@ -25765,14 +26242,14 @@ function pressFile(text) {
     return reason ? { ok: false, reason } : { ok: true, file };
   }
   if ("prsShown" in file) {
-    return isRecord3(file.prsShown) && isTime3(file.prsShown.at) ? { ok: true, file } : { ok: false, reason: "prsShown without a time" };
+    return isRecord4(file.prsShown) && isTime3(file.prsShown.at) ? { ok: true, file } : { ok: false, reason: "prsShown without a time" };
   }
   if ("statusShown" in file) {
-    return isRecord3(file.statusShown) && isTime3(file.statusShown.at) ? { ok: true, file } : { ok: false, reason: "statusShown without a time" };
+    return isRecord4(file.statusShown) && isTime3(file.statusShown.at) ? { ok: true, file } : { ok: false, reason: "statusShown without a time" };
   }
   if ("collapse" in file) {
     const c = file.collapse;
-    const isCollapse = isRecord3(c) && typeof c.row === "string" && typeof c.isCollapsed === "boolean" && isTime3(c.at);
+    const isCollapse = isRecord4(c) && typeof c.row === "string" && typeof c.isCollapsed === "boolean" && isTime3(c.at);
     return isCollapse ? { ok: true, file } : { ok: false, reason: "collapse without row or time" };
   }
   if (typeof file.pressedAt !== "number" || !Number.isFinite(file.pressedAt))
@@ -27834,7 +28311,7 @@ function sessionCalls(context) {
     how,
     queuesEmptyReply = false
   }) {
-    const ended = endTurn(OMP2, { ...s, hostTasks }, reply, openPanels.has(id), {
+    const ended = endTurn(OMP2, { ...s, hostTasks }, reply, openPanels.has(id), at, {
       tab: panelScreenTab(id),
       queuesEmptyReply
     });
@@ -28155,6 +28632,8 @@ function toolAnswerer(context, calls) {
   const folder = deps.stateFolder ?? null;
   const asksBelow = asksBelowReader(deps.herdrTarget, context.run, summaryFiles(context.logHerdr), folder);
   return async (name, input, ctx) => {
+    if (name === "set_milestones" && isSubagent(ctx))
+      return { text: SUBAGENT_REFUSED };
     if (isUnattended(ctx))
       return { text: "The inbox is not shown in this session." };
     const { id, isCurrent } = sessionOwner(ctx, context.memory);
@@ -28343,7 +28822,7 @@ function turnHandlers(context, sessions, releasePanel) {
     const isTyped = typedIds.has(id);
     const written = await change(id, (s) => {
       const before = finishedReply === null ? s : begun(endedTurn(id, s, finishedReply, at, { hostTasks, how: "finished" }), at);
-      const r = notePrompt(OMP2, before, text, openPanels.has(id), delegate, isTyped);
+      const r = notePrompt(OMP2, before, text, openPanels.has(id), delegate, isTyped, at);
       notes = r.notes;
       arrival = r.sentBy?.deliveryId;
       if (r.sentBy === null)

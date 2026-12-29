@@ -167,7 +167,7 @@ test('lists the inbox tools, none always loaded, only when this agy process runs
 
   const tools = toolsOf(await host.server(list)) as { name: string; _meta?: unknown }[]
 
-  expect(tools.map(t => t.name)).toEqual(['record', 'close', 'order_prs'])
+  expect(tools.map(t => t.name)).toEqual(['record', 'close', 'order_prs', 'set_milestones'])
   expect(tools.every(t => t._meta === undefined)).toBe(true)
   expect(toolsOf(await other.server(list))).toEqual([])
 })
@@ -177,7 +177,7 @@ test('retries an activation that could not decide, lists the tools meanwhile, an
   const h = await harness({ activations: [undecided, undecided] })
   const list = { jsonrpc: '2.0' as const, id: 1, method: 'tools/list' }
 
-  expect(toolsOf(await h.server(list)).map(t => t.name)).toEqual(['record', 'close', 'order_prs'])
+  expect(toolsOf(await h.server(list)).map(t => t.name)).toEqual(['record', 'close', 'order_prs', 'set_milestones'])
   const early = await h.call('record', QUESTION, 'root-1')
   expect((early?.result as { isError?: boolean }).isError).toBe(true)
   expect(h.captured.applyHerdr).toBeUndefined()
@@ -232,6 +232,16 @@ test('saves a recorded question to the conversation the call names', async () =>
   expect((reply?.result as { isError?: boolean }).isError).toBeUndefined()
   const s = await agyStore.readState(dir, 'root-1')
   expect(s.ledger.items.map(i => i.ask)).toEqual(['Ship the fix today?'])
+})
+
+test("a child's set_milestones call sets no goal and says who may", async () => {
+  const h = await harness()
+  const milestones = [{ name: 'Drawn' }, { name: 'Built' }]
+
+  const reply = await h.call('set_milestones', { goal: 'Sync rewritten', milestones }, 'root-1')
+
+  expect(JSON.stringify(reply)).toContain('only the main agent sets')
+  expect((await agyStore.readState(h.dir, 'root-1')).ledger.overview).toBeNull()
 })
 
 test('in a delegate session, refuses a recorded question and saves nothing', async () => {

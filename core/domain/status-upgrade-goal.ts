@@ -1,16 +1,26 @@
 import type { GoalRefusal, GoalRemoved, Milestone, SessionStatus, StatusGoal, Subject } from '../../types'
 import { nameKey, namesOtherVersion, REMOVED_KEPT, STATUSES } from './status-limits'
+import { openWork } from './status-next-goal'
 import { stepLineOf, stillNeedsOf } from './status-upgrade-steps'
 import { savedWorkLinks } from './status-work-links'
 
 type GoalFields = Pick<
   SessionStatus,
-  'goal' | 'removedGoals' | 'goalRemoved' | 'milestones' | 'nextMilestoneId' | 'serves' | 'goalRefused' | 'noGoalFor'
+  | 'goal'
+  | 'removedGoals'
+  | 'goalRemoved'
+  | 'milestones'
+  | 'nextMilestoneId'
+  | 'serves'
+  | 'goalRefused'
+  | 'noGoalFor'
+  | 'goalRemovedFor'
 >
 
 const REFUSAL_LINES: readonly GoalRefusal['line'][] = ['goal', 'retire']
 const REFUSAL_WHYS: readonly GoalRefusal['why'][] = [
   'typed',
+  'agent-set',
   'met',
   'work-open',
   'moved',
@@ -50,7 +60,11 @@ function goalOf(saved: unknown): StatusGoal | null {
   if (typeof saved !== 'object' || text === null || setAt === null) return null
 
   const isAwaitingMilestones = g?.isAwaitingMilestones === true
-  const isTyped = g?.source === 'typed' || (g?.source !== 'inferred' && isAwaitingMilestones)
+  const isTyped = g?.source === 'typed' || (g?.source !== 'inferred' && g?.source !== 'agent' && isAwaitingMilestones)
+  const agentSetAt = time(g?.agentSetAt)
+  const releasedSetAt = time(g?.releasedSetAt)
+  const editedFrom = nonEmpty(g?.editedFrom)
+  const isAgentGoal = g?.source === 'agent' && agentSetAt !== null
 
   return {
     text,
@@ -58,7 +72,11 @@ function goalOf(saved: unknown): StatusGoal | null {
     metAt: time(g?.metAt),
     was: nonEmpty(g?.was),
     isAwaitingMilestones,
-    source: isTyped ? 'typed' : 'inferred',
+    source: isTyped ? 'typed' : isAgentGoal ? 'agent' : 'inferred',
+    ...(agentSetAt === null ? {} : { agentSetAt }),
+    ...(agentSetAt !== null && g?.isAgentToldLeft === true ? { isAgentToldLeft: true as const } : {}),
+    ...(agentSetAt === null && releasedSetAt !== null ? { releasedSetAt } : {}),
+    ...(editedFrom === null ? {} : { editedFrom }),
   }
 }
 
@@ -82,6 +100,7 @@ function milestoneOf(saved: unknown): Milestone | null {
     ...(keptOpenAt === null ? {} : { keptOpenAt }),
     ...stepLineOf(m.step),
     ...stillNeedsOf(m.stillNeeds),
+    ...(status === 'done' && m.isDoneByAgent === true ? { isDoneByAgent: true as const } : {}),
   }
 }
 
@@ -125,7 +144,8 @@ export function droppedMilestoneIds(milestones: readonly Milestone[]): Set<strin
  * key is made again with the current `nameKey`, since an earlier build kept a trailing period in it. A saved proposal
  * is dropped, and the goals the person declined load as removed goals: the closest thing to a declined proposal now
  * that the call sets goals itself. A saved suggested goal is dropped too: no goal runs, so the next Status call is asked
- * for the goal and infers it from the work as it stands then.
+ * for the goal and infers it from the work as it stands then. A removed goal saved without the work it stood for takes the
+ * open work of the save.
  */
 export function goalFields(o: Record<string, unknown>, subjects: readonly Subject[]): GoalFields {
   const milestones = milestonesOf(o.milestones)
@@ -150,15 +170,21 @@ export function goalFields(o: Record<string, unknown>, subjects: readonly Subjec
   ]
   const keys = saved.flatMap((d: unknown) => (typeof d === 'string' ? [nameKey(d)] : []))
   const removed = [...new Set(keys)].filter(key => key !== '')
+  const goal = goalOf(o.goal)
+  const goalRemoved = goalRemovedOf(o.goalRemoved)
+  const isRemovedUnnoted = goal === null && goalRemoved !== null
+  const removedFor =
+    typeof o.goalRemovedFor === 'string' ? o.goalRemovedFor : isRemovedUnnoted ? openWork(subjects) : null
 
   return {
-    goal: goalOf(o.goal),
+    goal,
     removedGoals: removed.slice(-REMOVED_KEPT),
-    goalRemoved: goalRemovedOf(o.goalRemoved),
+    goalRemoved,
     milestones,
     nextMilestoneId: Math.max(time(o.nextMilestoneId) ?? 1, milestones.length + 1),
     serves,
     goalRefused: goalRefusedOf(o.goalRefused),
     ...(typeof o.noGoalFor === 'string' ? { noGoalFor: o.noGoalFor } : {}),
+    ...(removedFor === null ? {} : { goalRemovedFor: removedFor }),
   }
 }
