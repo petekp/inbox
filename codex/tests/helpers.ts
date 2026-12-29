@@ -5,7 +5,7 @@ import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { zstdCompressSync } from 'node:zlib'
 
-import type { HookDeps } from '../src/hook'
+import type { HookDeps } from '../src/hook-deps'
 import type { HookInput } from '../src/hook-input'
 import type { Run } from '../../core/domain/gh'
 import { PARTS_STATUS_SYSTEM } from '../../core/domain/status-prompt'

@@ -4,8 +4,7 @@ import { statusKeyPlan } from '../../core/view/status-keys'
 import type { StatusKey } from '../../core/view/status-keys'
 import { STATUS_TEXT_LINES, WAS_PREFIX } from '../../core/view/status-page'
 import { mergedLine, nameLevelOf, STALL_GAP } from '../../core/view/status-page-parts'
-import { CHANGE_WORD_GAP } from '../../core/view/steps-note'
-import type { NoteChange } from '../../core/view/steps-note'
+import type { NoteSentence } from '../../core/view/steps-note'
 import { nameBeforeStall } from '../../core/view/status-name-line'
 import type { NameLine } from '../../core/view/status-name-line'
 import type { StatusBranch, StatusRow, StatusStall } from '../../core/view/status-page'
@@ -113,18 +112,10 @@ function stalledName(
   ]
 }
 
-/** A change in the note about the person's absence: its mark, its name, and then its muted word. */
-export function changeLines({ mark, tone, name, word }: NoteChange, d: Draw): string[] {
+/** A sentence in the note about the person's absence, after its mark. */
+export function sentenceLines({ mark, tone, text }: NoteSentence, d: Draw): string[] {
   const { width, now, style: s } = d
-  const room = pageRoom(PAGE_MARK_AT, width)
-  const tail = word === null ? '' : `${GLUE.repeat(CHANGE_WORD_GAP.length)}${word}`
-  const lastWord = name.slice(name.lastIndexOf(' ') + 1)
-  const isWordOnOwnLine = word !== null && cellWidth(`${lastWord}${tail}`) > room
-  const nameLines = wrapText(isWordOnOwnLine ? name : `${name}${tail}`, room).map(l => {
-    const isWordHere = tail !== '' && l.endsWith(tail)
-    return isWordHere ? l.slice(0, -tail.length) + s.dim(tail.replaceAll(GLUE, ' ')) : l.replaceAll(GLUE, ' ')
-  })
-  const [first = '', ...rest] = isWordOnOwnLine ? [...nameLines, s.dim(word)] : nameLines
+  const [first = '', ...rest] = wrapText(text, pageRoom(PAGE_MARK_AT, width))
 
   return [
     `${' '.repeat(PAGE_MARK_AT)}${paintMark({ mark, tone, isRunning: false }, now, s)} ${first}`,

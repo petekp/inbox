@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import type { createHandler } from './server-handler'
 import { dataDir, devBuild } from './data-dir'
 import { detachedUpdate } from '../../node-host/detached-update'
+import type { UpdateMode } from '../../node-host/detached-update'
 import { handlerLoader, serveLines } from '../../node-host/handler-loader'
 import { herdrLog } from '../../node-host/herdr-log'
 import { run } from '../../node-host/run'
@@ -62,11 +63,11 @@ async function installedBundle(): Promise<string | null> {
 }
 
 // A dev handler has no updater. Both handlers use the updater from the currently installed plugin.
-function startUpdate(sessionId: string) {
+function startUpdate(sessionId: string, mode?: UpdateMode) {
   void installedBundle()
     .then(path => {
       if (!path) throw new Error('The installed Inbox plugin is missing.')
-      detachedUpdate(dir, process.env, join(dirname(path), 'update.mjs'))(sessionId)
+      detachedUpdate(dir, process.env, join(dirname(path), 'update.mjs'))(sessionId, mode)
     })
     .catch(error => log(`Could not start the inbox update: ${String(error)}`))
 }

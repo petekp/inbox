@@ -41,6 +41,7 @@ type HostCalls = Pick<
   | 'sendUi'
   | 'publishStatus'
   | 'syncLook'
+  | 'tellAway'
   | 'fetchPrs'
 >
 

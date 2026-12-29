@@ -205,7 +205,8 @@ Inbox is free. The estimates cover the extra model calls made through your accou
 
 Inbox normally makes two extra model calls after each reply. One updates
 questions, tasks and findings. The other updates **Status**. On a long task,
-Status can also update while the agent works.
+Status can also update while the agent works. After you have been away for
+four hours, a third call sums up what changed, at most once an hour.
 
 Claude Code uses Sonnet. Codex and Antigravity use your Codex and `agy`
 sign-ins. In omp, your provider bills the calls at the selected model’s rate.

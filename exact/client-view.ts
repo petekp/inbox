@@ -96,9 +96,9 @@ function isStatusStop(value: unknown): boolean {
 function isStatusSince(value: unknown): boolean {
   return (
     record(value) &&
-    strings(value, ['title', 'fold', 'decidedLabel', 'replyHint']) &&
-    typeof value.isOpen === 'boolean' &&
-    list(value.changes, change => record(change) && strings(change, ['id', 'mark', 'color', 'name', 'word'])) &&
+    strings(value, ['title', 'fold', 'later', 'decidedLabel', 'replyHint']) &&
+    ['isOpen', 'isEmpty'].every(key => typeof value[key] === 'boolean') &&
+    list(value.sentences, x => record(x) && strings(x, ['id', 'mark', 'color', 'text'])) &&
     list(
       value.decided,
       choice =>

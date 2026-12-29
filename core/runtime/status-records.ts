@@ -7,11 +7,12 @@ import { endsRead } from '../domain/status-retry-finished'
 import { endedLinkedPrs } from '../view/pr-ended'
 import { failedStatus, appliedStatus, isStatusCallCurrent } from './session-status'
 import type { ClientId } from '../domain/client-features'
-import type { CallKind, Exchange, Session, SessionStatus, HostTask } from '../../types'
+import type { RecordedCallKind, Exchange, Session, SessionStatus, HostTask } from '../../types'
 import type { Ask, UpdateHost } from './session-host'
 import { heardCall, withAnswer, withCall } from './call-record'
 import type { HeardCall } from './call-record'
 import { isActiveReply, withChangeNoted } from '../domain/status-freshness'
+import { withReplyKept } from './session-presence'
 
 /**
  * What a Status call reads as its exchange: a reply's exchange, the running turn's work so far, or a whole
@@ -194,7 +195,7 @@ export async function askAndWriteStatus<S extends Session>(
   }
   const prompt = statusCallPrompt(input, call.exchange)
   const system = hostStatusSystem(host.names)
-  const heards: { kind: CallKind; heard: HeardCall; retry: string | null }[] = []
+  const heards: { kind: RecordedCallKind; heard: HeardCall; retry: string | null }[] = []
   const { answer, text, last, unanswered } = await askStatus(
     async retry => {
       const kind = { call: 'status', reads: call.exchange.kind, isRetry: heards.length > 0 } as const
@@ -245,7 +246,9 @@ export async function askAndWriteStatus<S extends Session>(
     if (!isWritten) return applied
     const overview = withChangeNoted(before, applied.ledger.overview, isActiveReply(call.exchange), now)
 
-    return { ...applied, ledger: { ...applied.ledger, overview } }
+    const written = { ...applied, ledger: { ...applied.ledger, overview } }
+
+    return call.exchange.kind === 'reply' ? withReplyKept(before, written, call.exchange.exchange, now) : written
   })
   if (!host.records) return
   const record: StatusRecord = {

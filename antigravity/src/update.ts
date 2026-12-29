@@ -11,6 +11,8 @@ import { refreshStatus as refreshSessionStatus } from '../../core/runtime/status
 import type { StatusRecords } from '../../core/runtime/status-records'
 import { screenTabOf } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
+import { tellAway as tellSessionAway } from '../../core/runtime/away-calls'
+import { savedViewers } from '../../node-host/away-watch'
 import { statusCallsInOrder } from '../../node-host/session-state'
 import { readViewers } from '../../node-host/viewer-files'
 import type { OnWrite } from './host'
@@ -56,8 +58,23 @@ export const refreshStatus = (
     records,
   })
 
+/** Tells the person who is away, or just came back, what changed, when a call is due. It runs no other update. */
+export const tellAway = (
+  dir: string,
+  sessionId: string,
+  ask: Ask,
+  now: () => number,
+  onWrite?: OnWrite,
+): Promise<void> =>
+  tellSessionAway({
+    ...agyStore.sessionStore(dir, sessionId, now, onWrite),
+    ask,
+    inOrder: statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS),
+    viewers: savedViewers(dir, sessionId),
+  })
+
 /** Runs the session's pending updates, or catches up over agy's saved conversation when the ledger may have missed a turn. */
-export const runUpdates = (
+export const runUpdates = async (
   dir: string,
   sessionId: string,
   ask: Ask,
@@ -71,11 +88,13 @@ export const runUpdates = (
 ): Promise<void> => {
   const store = agyStore.sessionStore(dir, sessionId, now, onWrite)
 
-  return runSessionUpdates({
+  const inOrder = statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS)
+
+  await runSessionUpdates({
     ...store,
     ask,
     names: ANTIGRAVITY,
-    inOrder: statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS),
+    inOrder,
     records,
     delegate,
     ...(sessionsBelow ? { sessionsBelow } : {}),
@@ -93,4 +112,5 @@ export const runUpdates = (
       )
     },
   })
+  await tellAway(dir, sessionId, ask, now, onWrite)
 }

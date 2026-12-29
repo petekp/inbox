@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 
 import { UNSTARTABLE_CODE } from '../../core/domain/gh'
 import type { StartedFile } from '../../core/remote/herdr-app'
+import { AWAY_CHECK_MS } from '../../node-host/away-watch'
 import type { Background } from '../../node-host/background'
 import type { OpenWork } from './open-work'
 import type { ServerDeps } from './server'
@@ -105,6 +106,7 @@ export function serverFollowers(
       const started = [
         deps.followLocalPresses?.((id, file, record) => press(() => sessions.onLocalPress(id, file, record))),
         (deps.followDesktopSaves ?? deps.followSaves)?.(heard(sessions)),
+        deps.every(AWAY_CHECK_MS, () => work.track(sessions.checkAllAway())),
       ]
       return [...started.filter(stop => stop != null), sessions.stopDeliveries]
     }
@@ -113,6 +115,7 @@ export function serverFollowers(
       deps.followLocalPresses?.((id, file, record) => press(() => sessions.onLocalPress(id, file, record))),
       deps.followSaves?.(heard(sessions)),
       deps.every(CLOCK_MS, () => work.track(tick(r))),
+      deps.every(AWAY_CHECK_MS, () => work.track(sessions.checkAllAway())),
     ]
     const { spawn } = deps
     if (spawn) {

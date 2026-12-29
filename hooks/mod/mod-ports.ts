@@ -182,6 +182,8 @@ export type Mod = {
   sendUi: (events: (UiEvent | 'read')[], surface?: UiPressArgument['surface']) => Promise<readonly UiCommand[]>
   /** Publishes the session to the Herdr look, as `publishStatus` in `hooks/mod/mod-publish.ts` does. */
   publishStatus: (isEnding?: boolean, isExit?: boolean) => Promise<boolean>
+  /** Tells the person who is away what changed, as `tellAway` in `hooks/mod/mod-updates.ts` does. */
+  tellAway: () => Promise<void>
   /** Starts or ends the Status look, as `syncLook` in `hooks/mod/mod-pane-open.ts` does. */
   syncLook: (isOpen?: boolean) => Promise<void>
   /** The SessionHost for `owner`, as `hostOf` in `hooks/mod/mod-host.ts` builds it. */

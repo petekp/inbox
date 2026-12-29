@@ -16,7 +16,7 @@ import type { GitPlace } from '../domain/gh'
 import { sessionPrs } from '../domain/pr-fetch'
 import { prsPersonNamed, withOwnPrsNewest, withPersonPrs, withPlaceLeft } from '../domain/session-repos'
 import { withReplyLinks, withWorkPaths } from '../domain/session-repos'
-import { lastHereOf, openTurn } from '../domain/presence'
+import { isLaunchPrompt, lastHereOf, openTurn } from '../domain/presence'
 import { isDismissed } from '../view/pr-views'
 import { withDismissedPrsNamed, withPrsAskedBack } from '../view/pr-asked-back'
 import { withOtherPrsApart } from '../view/saved-other-prs'
@@ -80,6 +80,7 @@ export function cleared<S extends Session>(s: S): S {
       lastTurnEnd: null,
       lastHere: null,
       back: null,
+      awayNote: null,
       typedTime: null,
     },
     lastActions: {},
@@ -163,11 +164,13 @@ export function turnEnded<S extends Session>(s: S, at: number | null, clock?: nu
 
 /**
  * Notes that the person sent `text`, a message they typed, at `at`. A host never calls it for one a press sent. One that
- * another agent typed into the session through Herdr is not the person's, so it changes nothing. A choice the agent made
+ * another agent typed into the session through Herdr is not the person's, so it changes nothing, and the prompt that
+ * launched a delegate session, as `delegate` says, only saves when it came. A choice the agent made
  * since the person was last here stays unseen, since an open Status does not show that they read it. The rows that settled
  * before it fold, as `core/view/timing.ts:isSettledInPlace` says.
  */
-export function messageTyped<S extends Session>(s: S, at: number, text: string): S {
+export function messageTyped<S extends Session>(s: S, at: number, text: string, delegate: DelegateRead): S {
+  if (isLaunchPrompt(s, delegate)) return { ...s, presence: { ...s.presence, launchedAt: at } }
   if (isAgentMessage(text)) return s
   const look = s.ledger.overview?.look ?? null
   const hereBefore = lastHereOf(s)?.at ?? -Infinity

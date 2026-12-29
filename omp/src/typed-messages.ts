@@ -1,6 +1,7 @@
 // Which sessions wait for a message the person typed in omp's editor to reach the agent, and what goes beside it.
 
 import { typedAt } from '../../core/domain/presence'
+import type { DelegateRead } from '../../core/remote/hc-terminals'
 import { withWaitsEnded } from '../../core/runtime/held-waits'
 import { givePressedBefore, pressedBeforeRead, queuedBefore } from '../../core/runtime/pressed-before-typed'
 import type { SessionHost } from '../../core/runtime/session-host'
@@ -9,6 +10,9 @@ import type { TypedTime } from '../../types'
 import type { OmpState } from './state'
 import { isRunByOmp } from './omp-commands'
 import { OMP } from './texts'
+
+/** The change a submitted message makes to its session's saved state, given whether the session is a delegate's. */
+type Submitted = (s: OmpState, delegate: DelegateRead) => OmpState
 
 export function typedMessages(commandNames: () => string[]) {
   /** When the person sent each session's last input, until the agent reads it. Null for one that no presses go beside. */
@@ -31,15 +35,15 @@ export function typedMessages(commandNames: () => string[]) {
   return {
     isWaiting: (id: string) => waiting.has(id),
     /** Notes that the person submitted `text` in session `id`, and returns the change to its saved state. */
-    submitted: (id: string, text: string, at: number, isRunOpen: boolean): ((s: OmpState) => OmpState) => {
+    submitted: (id: string, text: string, at: number, isRunOpen: boolean): Submitted => {
       const typed = isRunByOmp(text, commandNames()) ? null : typedAt(text, at)
       waiting.set(id, isRunOpen ? null : typed)
       if (typed) unread.set(id, [...(unread.get(id) ?? []), { text: text.trim(), typed }])
 
-      return s => {
+      return (s, delegate) => {
         if (typed) typedBefore.set(id, s.presence.typedTime?.at ?? 0)
 
-        return withTypedTime(messageTyped(s, at, text), typed)
+        return withTypedTime(messageTyped(s, at, text, delegate), typed)
       }
     },
     /** Session `id`'s last input reached the agent. */

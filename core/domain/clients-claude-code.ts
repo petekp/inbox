@@ -116,6 +116,7 @@ export const CLAUDE_CODE: Client = {
         "Desktop and the ANSI themes draw supporting text in the muted theme key. A theme key cannot be mixed, and no one color sits between the desktop app's muted and text colors in both its themes.",
     },
     'status-away-note': { kind: 'full' },
+    'status-away-call': { kind: 'full' },
     'status-lost-turn': { kind: 'full' },
     'seen-on-screen': { kind: 'full' },
     'status-idle-age': { kind: 'full' },
