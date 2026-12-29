@@ -100,7 +100,7 @@ Notes per event:
   app got none, because code mode returns after about 1 second [live]
   (docs/plans/codex-plugin/step-0-and-results.md:106-111). The exit code is in the transcript
   instead (see "Transcripts").
-- **The repo's matcher** is `Bash|apply_patch|mcp__.*` on PreToolUse
+- **The repo's matcher** is `Bash|apply_patch|mcp__.*|request_user_input_async` on PreToolUse
   (the `PreToolUse` block of codex/plugin/hooks/hooks.json).
 
 ## Input

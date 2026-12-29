@@ -27,9 +27,9 @@ export const CODEX: Client = {
     },
     'dialog-descriptions': { kind: 'full' },
     'open-dialog-asks': {
-      kind: 'unsupported',
+      kind: 'different',
       reason:
-        'Codex runs no hook while its dialog or an approval waits, and its dialog tool returns before the person answers, so the inbox cannot tell that one is open.',
+        "The inbox saves the questions of Codex's dialog as rows and refuses the call, so no dialog opens. Codex runs no hook while an approval waits, or while a dialog the inbox let open waits, so neither is listed.",
     },
     'tool-output-urls': { kind: 'full' },
     'pr-link-from-output': {

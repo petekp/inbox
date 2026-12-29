@@ -110,7 +110,9 @@ at each Stop, to find the question dialogs the agent opened in the ending turn.
   `compacted`, `inter_agent_communication_metadata`. All 60 recent threads have
   `history_mode: "paginated"`.
 - **Question dialogs** [live 2026-10-17, 46 calls in the local rollout files].
-  Codex's dialog tool is `request_user_input_async`. No hook fires for it. A
+  Codex's dialog tool is `request_user_input_async`. `PreToolUse` fires for it
+  when a matcher names it, and a deny keeps the dialog closed [live
+  2026-12-28, 0.180.0-alpha.5.1]. A
   call is a `response_item` row whose `payload.type` is `function_call` and
   whose `payload.name` is `request_user_input_async`. `payload.arguments` is a
   JSON string `{"questions": [...]}`. Each question has a `title` and, in most,

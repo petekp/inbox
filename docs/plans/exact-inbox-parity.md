@@ -38,7 +38,7 @@ The parity branch recognizes Claude, Codex and omp publishers in Herdr Core. Acc
 | Host family | Existing responsibility and evidence | Acceptance before enabling Exact writes |
 | --- | --- | --- |
 | Agent updates and history | [Session host][session-host], [turns][turns], [session Status][session-status]; each host owns its events and model calls. | Preserve `catch-up`, `failed-update-recovery`, `ledger-behind-state`, `fork-ledger`, `exchange-trigger`, `status-mid-turn-refresh`, `host-task-list`, `status-call-records`. Use each host's real event wiring; do not run another updater in Exact. |
-| Tools, dialogs and activity | [Tools][tools], [dialogs][dialogs], [host differences][turn-differences]; Codex [dialogs][codex-dialogs]. | Preserve `dialog-outcome`, `dialog-answer`, `dialog-answer-closes-copy`, `tool-result-line`, `ran-call-activity`, `ran-call-delegates`, `tool-output-urls`, `pr-link-from-output`. Exercise allowed/refused calls and the host's dialog-answer format. A generic reply is not automatically a permission approval. |
+| Tools, dialogs and activity | [Tools][tools], [dialogs][dialogs], [host differences][turn-differences], [dialog differences][dialog-differences]; Codex [dialogs][codex-dialogs]. | Preserve `dialog-outcome`, `dialog-answer`, `dialog-answer-closes-copy`, `tool-result-line`, `ran-call-activity`, `ran-call-delegates`, `tool-output-urls`, `pr-link-from-output`. Exercise allowed/refused calls and the host's dialog-answer format. A generic reply is not automatically a permission approval. |
 | Herdr publication and presentation | [Herdr publication][herdr-publish], [Herdr integration][herdr]; current Exact [binding][binding] requires a matching live supported publisher. | Preserve `herdr-sidebar`, `herdr-look`, `herdr-open`, `herdr-install` in existing hosts. These do not require a web button that opens a Herdr pane. Verify publication and command capabilities independently of desktop presentation; document each applicable difference. |
 | Upgrade and coexistence | [Host differences][host-differences], Codex [state][state] and [page swap][swap]. | Version new command/viewer contracts and upgrade saved state. Keep pending actions, drafts and existing viewers through update/rollback. Reject incompatible publishers before allowing writes. Preserve the return path to the old client. |
 
@@ -121,6 +121,7 @@ Resolve data-root/thread mapping, CLI capability, hook state and compatibility r
 [parts]: ../../codex/src/tab-parts.tsx
 [host-differences]: ../looks/differences-hosts.md
 [turn-differences]: ../looks/differences-agent-and-turns.md
+[dialog-differences]: ../looks/differences-dialogs.md
 [layout]: ../../core/view/layout.ts
 [motion]: ../../codex/src/tab-motion.ts
 [styles]: ../../codex/src/tab-css/
