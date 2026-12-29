@@ -13,6 +13,8 @@ type Pending = {
   undo?: boolean
   keepDraft?: boolean
   settled?: 'confirmed' | 'failed'
+  /** Whether a confirmed Undo came after this action, so the same press again is a new one. */
+  isUndone?: boolean
   viewer?: string
   journal: string
   session: string
@@ -161,8 +163,14 @@ export async function nextRecovery(
   }
 }
 
+const isOpenOnRow = (action: Pending, on: Pick<Pending, 'session' | 'row'>) =>
+  !action.settled && action.session === on.session && action.row === on.row
+
 export async function settlePending(storage: Storage, id: string, confirmed: boolean) {
-  for (const action of (await readAll(storage)).filter(p => p.id === id)) {
+  const all = await readAll(storage)
+  for (const action of all.filter(p => p.id === id)) {
+    const undone = confirmed && action.undo ? all.filter(p => !p.undo && isOpenOnRow(p, action)) : []
+    for (const earlier of undone) await keepPending(storage, { ...earlier, isUndone: true })
     if (!action.draft) {
       await removeJournal(storage, action.journal)
       continue
@@ -255,15 +263,15 @@ const preparing = new WeakMap<Storage, Promise<void>>()
 
 /**
  * The action to send for a press, from the pending journal. A press repeating an unsettled action reuses its operation,
- * so the helper and host apply it once. A new press on a row replaces the row's actions whose delivery
- * `isUnconfirmed` reports, and any other unsettled action there refuses it.
+ * so the helper and host apply it once, unless an Undo came between them. A new press on a row replaces the row's
+ * actions that were undone or that `stateOf` reports as unconfirmed, and any other unsettled action there refuses it.
  */
 export function prepareSubmission(
   storage: Storage,
   input: SubmissionInput,
-  isUnconfirmed: (id: string) => Promise<boolean> = async () => false,
+  stateOf: (id: string) => Promise<string> = async () => '',
 ) {
-  const run = (preparing.get(storage) ?? Promise.resolve()).then(() => prepare(storage, input, isUnconfirmed))
+  const run = (preparing.get(storage) ?? Promise.resolve()).then(() => prepare(storage, input, stateOf))
   const tail = run.then(
     () => undefined,
     () => undefined,
@@ -278,10 +286,11 @@ export function prepareSubmission(
 async function prepare(
   storage: Storage,
   input: SubmissionInput,
-  isUnconfirmed: (id: string) => Promise<boolean>,
+  stateOf: (id: string) => Promise<string>,
 ): Promise<{ kind: 'send'; action: Pending; repeatNotice: string } | { kind: 'receipt'; id: string }> {
   if (input.text.length > MAX_REPLY_LENGTH) throw new SubmissionRefusedError('Reply must be at most 8,000 characters.')
-  const all = await readAll(storage)
+  let all = await readAll(storage)
+  const isUnconfirmed = async (id: string) => (await stateOf(id)) === 'unconfirmed'
   const repeatNoticeOf = async (action: Pending) => ((await isUnconfirmed(action.id)) ? REPEAT_NOTICE : '')
   if (input.previousId) {
     const previous = all.find(action => action.id === input.previousId)
@@ -295,9 +304,17 @@ async function prepare(
     if (previous.settled) return { kind: 'receipt', id: input.previousId }
     return { kind: 'send', action: previous, repeatNotice: await repeatNoticeOf(previous) }
   }
+  if (!input.undo) {
+    for (const undo of all.filter(action => action.undo && isOpenOnRow(action, input)))
+      if ((await stateOf(undo.id)) === 'confirmed') await settlePending(storage, undo.id, true)
+    all = await readAll(storage)
+  }
+  const isUndoOut = !input.undo && all.some(action => action.undo && isOpenOnRow(action, input))
   const existing = all.find(
     action =>
       !action.settled &&
+      !action.isUndone &&
+      !isUndoOut &&
       action.session === input.session &&
       action.text === input.text &&
       (action.key === input.key ||
@@ -305,10 +322,10 @@ async function prepare(
         (input.undo === true && action.undo === true && action.row === input.row)),
   )
   if (existing) return { kind: 'send', action: existing, repeatNotice: await repeatNoticeOf(existing) }
-  const onRow = all.filter(action => !action.settled && action.session === input.session && action.row === input.row)
+  const onRow = all.filter(action => isOpenOnRow(action, input))
   const replaced: Pending[] = []
   const awaited: Pending[] = []
-  for (const action of onRow) ((await isUnconfirmed(action.id)) ? replaced : awaited).push(action)
+  for (const action of onRow) (action.isUndone || (await isUnconfirmed(action.id)) ? replaced : awaited).push(action)
   if (awaited.length > 0 && !input.undo)
     throw new SubmissionRefusedError('An earlier action on this row is awaiting confirmation. Refresh to check it.')
   for (const action of replaced) {

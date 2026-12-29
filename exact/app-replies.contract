@@ -28,7 +28,16 @@ members App
   derive isSendOut = submittedSession == selectedSession and not failed(sent) and sendError == "" and pressError == "" and (pending(sent) or receiptWaiting or (wasSubmitted and hostHasNotApplied))
   // A press from an earlier visit, or one that Undo has called off, shows as sending only once the helper says that it is.
   derive isTakenUpAgain = receiptId != "" and recoveredId == receiptId
-  derive isSendingRow = isSendOut and not disconnected and (not isTakenUpAgain or (receipt.id == receiptId and receipt.state == "submitted"))
+  derive isSendingRow = isSendOut and not disconnected and not isSaveUnconfirmed and (not isTakenUpAgain or (receipt.id == receiptId and receipt.state == "submitted"))
+  // Pressing its button again before then would reuse the old press, and the helper would not run it a second time.
+  derive isOlderPressUnread = isTakenUpAgain and receiptWaiting and receipt.id != receiptId
+  // A row that closes still draws the button that closed it while it fades out.
+  state appliedKey = ""
+  state appliedRow = ""
+  derive drawnKey = submittedKey != "" ? submittedKey : appliedKey
+  derive drawnRow = submittedKey != "" ? submittedRow : appliedRow
+  derive isDrawnKeyApplied = drawnKey != "" and (drawnKey == settlingKey or drawnKey == appliedKey) and submittedSession == selectedSession and not containsAction(inbox, drawnRow, drawnKey)
+  derive isDrawnKeyOut = isSendingRow or isDrawnKeyApplied
   // A pressed button stays out until the list no longer offers it, or for a second when it still does.
   derive isPressSettled = settlingKey != "" and (hasSettleWaited or not hostHasNotApplied)
   task pressWaited when settlingKey != "" key=recoveredId
@@ -42,6 +51,8 @@ members App
       goalSettles = false
       continueSettles = false
       if isPressSettled and submittedKey == settlingKey and receiptId == "" and not pending(sent)
+        appliedKey = submittedKey
+        appliedRow = submittedRow
         submittedKey = ""
       if isPressSettled
         settlingKey = ""

@@ -1,0 +1,53 @@
+import { expect, test } from 'bun:test'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { prepareSubmission, readPending, settlePending } from '../client-recovery'
+import { confirmed, diskStorage } from './pending-storage'
+
+test('Undo can cancel an unresolved action without allowing another ordinary action', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'inbox-undo-recovery-'))
+  try {
+    const storage = diskStorage(root)
+    const input = { session: 'a'.repeat(64), key: 'b'.repeat(64), row: 'i1', draft: '', text: '' }
+    const [original, repeat] = await Promise.all([prepareSubmission(storage, input), prepareSubmission(storage, input)])
+    expect(repeat).toEqual(original)
+    const undo = await prepareSubmission(storage, { ...input, key: 'c'.repeat(64), undo: true })
+    if (original.kind !== 'send' || undo.kind !== 'send') throw new Error('Missing intent')
+    expect(undo.action.id).not.toBe(original.action.id)
+    expect(await prepareSubmission(storage, { ...input, key: 'd'.repeat(64), undo: true })).toEqual(undo)
+    await expect(prepareSubmission(storage, { ...input, key: 'e'.repeat(64) })).rejects.toThrow('awaiting confirmation')
+    expect((await readPending(storage)).length).toBe(2)
+    await settlePending(storage, undo.action.id, true)
+    expect(await readdir(join(root, 'pending'))).toEqual([original.action.journal + '.json'])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('the same press after an Undo is sent as a new action, once the Undo is confirmed', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'inbox-press-after-undo-'))
+  try {
+    const storage = diskStorage(root)
+    const press = { session: 'a'.repeat(64), key: 'b'.repeat(64), row: 'i1', draft: '', text: '' }
+    const takeBack = { ...press, key: 'c'.repeat(64), undo: true }
+    const first = await prepareSubmission(storage, press)
+    const undo = await prepareSubmission(storage, takeBack)
+    if (first.kind !== 'send' || undo.kind !== 'send') throw new Error('Missing intent')
+    await expect(prepareSubmission(storage, press)).rejects.toThrow('awaiting confirmation')
+
+    const second = await prepareSubmission(storage, press, confirmed(undo.action.id))
+    if (second.kind !== 'send') throw new Error('Missing second intent')
+    expect(second.action.id).not.toBe(first.action.id)
+
+    const secondUndo = await prepareSubmission(storage, takeBack)
+    if (secondUndo.kind !== 'send') throw new Error('Missing second undo')
+    await settlePending(storage, secondUndo.action.id, true)
+    const third = await prepareSubmission(storage, press)
+    if (third.kind !== 'send') throw new Error('Missing third intent')
+    expect(third.action.id).not.toBe(second.action.id)
+    expect((await readPending(storage)).map(p => p.id)).toEqual([third.action.id])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

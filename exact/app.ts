@@ -450,7 +450,7 @@ const sources: Sources = {
       prepared = await prepareSubmission(
         storage,
         { session, key, text, row, draft, previousId, undo, revision, viewer: viewerFor(session)?.id },
-        isUnconfirmedReceipt,
+        receiptState,
       )
     } catch (error) {
       if (!(error instanceof SubmissionRefusedError)) throw error
@@ -487,9 +487,9 @@ const sources: Sources = {
   },
 }
 
-async function isUnconfirmedReceipt(id: string): Promise<boolean> {
+async function receiptState(id: string): Promise<string> {
   const value = await request(`/api/receipt?id=${encodeURIComponent(id)}`).catch(() => null)
-  return isReceipt(value) && value.id === id && value.state === 'unconfirmed'
+  return isReceipt(value) && value.id === id ? value.state : ''
 }
 
 export const answer: Answer = (source, args, store, storage, native) => {
