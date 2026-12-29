@@ -4,10 +4,10 @@ import { diff, fromFile, newText } from './src/source.js'
 
 const [file, flag, ...rest] = process.argv.slice(2)
 if (!file || rest.length || (flag && flag !== '--write')) {
-  console.error('Usage: bun inbox-ui-studio/apply.mjs inbox-ui-studio.json [--write]')
+  console.error('Usage: bun tools/inbox-ui-studio/apply.mjs inbox-ui-studio.json [--write]')
   process.exit(2)
 }
-const root = join(import.meta.dir, '..')
+const root = join(import.meta.dir, '..', '..')
 const { sources, files } = await readSettings(root)
 const { values, unknown, stale, review } = fromFile(await Bun.file(file).text(), sources)
 if (unknown.length || stale.length || review.length) {

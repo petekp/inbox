@@ -1,5 +1,5 @@
-import { register } from '../../hooks/register'
-import { demoView } from '../../core/view/demo'
+import { register } from '../../../hooks/register'
+import { demoView } from '../../../core/view/demo'
 import * as clients from 'pane-clients'
 import { elements, update, read } from './claude-code.js'
 import { makePaneDom } from './pane-dom.js'

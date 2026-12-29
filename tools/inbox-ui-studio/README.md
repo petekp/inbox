@@ -8,7 +8,7 @@ Use a Git checkout with Node.js 20 or newer, npm and Bun. From the Inbox root, i
 
 ```sh
 npm ci --ignore-scripts
-npm ci --prefix inbox-ui-studio --ignore-scripts
+npm ci --prefix tools/inbox-ui-studio --ignore-scripts
 ```
 
 Build the app from the same directory.
@@ -17,7 +17,7 @@ Build the app from the same directory.
 npm run inbox-ui-studio
 ```
 
-Open the printed file URL in a desktop browser. The build writes `inbox-ui-studio/dist/index.html` with the demo data, scripts, fonts and reference images inside. No server is needed. Rebuild and reload the page after changing the source.
+Open the printed file URL in a desktop browser. The build writes `tools/inbox-ui-studio/dist/index.html` with the demo data, scripts, fonts and reference images inside. No server is needed. Rebuild and reload the page after changing the source.
 
 The app uses the pinned [Munari](https://github.com/petekp/munari) package by default. To test a locally built Munari checkout, set `MUNARI_DIR` to its root for the build.
 
@@ -88,8 +88,8 @@ Choose **Stop syncing** to disconnect before linking another file. If both copie
 Preview the diff from the repo root. The second command writes the edits into the checkout.
 
 ```sh
-bun inbox-ui-studio/apply.mjs inbox-ui-studio.json
-bun inbox-ui-studio/apply.mjs inbox-ui-studio.json --write
+bun tools/inbox-ui-studio/apply.mjs inbox-ui-studio.json
+bun tools/inbox-ui-studio/apply.mjs inbox-ui-studio.json --write
 ```
 
 The file holds the source expression that each edit replaces. The command checks the whole design before writing. It rejects unknown settings, invalid values and expressions that changed since export. Review the resulting Git diff before committing. Leave `dist/` out of commits.

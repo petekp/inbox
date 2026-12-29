@@ -1,8 +1,8 @@
-import Inbox from '../../herdr/src/main'
-import { SessionStore } from '../../herdr/src/session-store'
-import { herdrEnvelope } from '../../core/remote/herdr-envelope'
-import { demoSession } from '../../core/view/demo'
-import { SESSION_LABEL } from '../../core/remote/herdr-labels'
+import Inbox from '../../../herdr/src/main'
+import { SessionStore } from '../../../herdr/src/session-store'
+import { herdrEnvelope } from '../../../core/remote/herdr-envelope'
+import { demoSession } from '../../../core/view/demo'
+import { SESSION_LABEL } from '../../../core/remote/herdr-labels'
 import { Stage } from './herdr-stage.js'
 declare const __host: any, __clock: any
 __host.labels = { [SESSION_LABEL]: 'glances' }

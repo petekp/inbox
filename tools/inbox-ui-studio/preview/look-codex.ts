@@ -1,11 +1,11 @@
-import '../../codex/src/tab'
-import { tabState } from '../../codex/src/tab-state'
-import { dispatch, redrawView, read } from '../../codex/src/tab-ui'
-import { viewOf } from '../../codex/src/core'
-import { makeDemo } from '../../codex/src/server-demo'
-import { demoState } from '../../codex/src/demo'
-import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
-import { applyPageVariables } from '../../codex/src/tab-page-variables'
+import '../../../codex/src/tab'
+import { tabState } from '../../../codex/src/tab-state'
+import { dispatch, redrawView, read } from '../../../codex/src/tab-ui'
+import { viewOf } from '../../../codex/src/core'
+import { makeDemo } from '../../../codex/src/server-demo'
+import { demoState } from '../../../codex/src/demo'
+import { NO_SYNC_INPUTS } from '../../../core/view/sync-state'
+import { applyPageVariables } from '../../../codex/src/tab-page-variables'
 declare const __host: any, __clock: any
 const now = () => __clock.now()
 const served = async (s: any, id: string, _isDemo = false, holds?: any) => {

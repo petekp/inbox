@@ -1,4 +1,4 @@
-import { IDLE_MARK, SUBJECT_MARKS, RUNNING_FRAMES } from '../../core/view/help'
+import { IDLE_MARK, SUBJECT_MARKS, RUNNING_FRAMES } from '../../../core/view/help'
 import { applySpacing, projectionKeys, sharedLayout } from './canonical.js'
 import { bindings, measure, probeBindings, stripsOf } from './measure-spacing.js'
 import { DATA, named } from './workspace.js'

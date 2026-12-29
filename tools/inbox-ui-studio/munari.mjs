@@ -5,7 +5,9 @@ const repo = local ? resolve(local) : import.meta.dir
 const root = local ? join(repo, 'packages/react/dist') : join(repo, 'node_modules/@petepetrash/munari')
 const info = Bun.file(join(root, 'package.json'))
 if (!(await info.exists())) {
-  throw new Error(local ? 'Build the checkout at MUNARI_DIR first.' : 'Run npm ci --prefix inbox-ui-studio first.')
+  throw new Error(
+    local ? 'Build the checkout at MUNARI_DIR first.' : 'Run npm ci --prefix tools/inbox-ui-studio first.',
+  )
 }
 const manifest = await info.json()
 export const gpuPlugin = {

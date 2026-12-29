@@ -1,5 +1,5 @@
-import * as tones from '../../core/view/tones'
-import page from '../../codex/src/tab.html' with { type: 'text' }
+import * as tones from '../../../core/view/tones'
+import page from '../../../codex/src/tab.html' with { type: 'text' }
 declare const __host: any, __css: any
 const vars = (t: any, mode: 'light' | 'dark') =>
   [

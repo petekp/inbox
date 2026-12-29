@@ -1,6 +1,6 @@
-import { demoSession } from '../../core/view/demo'
-import { sessionView } from '../../core/view/session-view'
-import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
+import { demoSession } from '../../../core/view/demo'
+import { sessionView } from '../../../core/view/session-view'
+import { NO_HOLDS, SETTLED_MS } from '../../../core/view/timing'
 import { BASE } from '../preview/cell.js'
 import { el } from './workspace.js'
 

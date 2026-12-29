@@ -1,7 +1,7 @@
 // Beat 12: the four apps side by side. Its clicks, how long each app takes to show them, and what each app then draws.
 
-import { ROW_STATE_MS } from '../../../core/view/row-motion'
-import { SETTLED_MS } from '../../../core/view/timing'
+import { ROW_STATE_MS } from '../../../../core/view/row-motion'
+import { SETTLED_MS } from '../../../../core/view/timing'
 import type { Point } from '../shared/geometry'
 import type { State } from '../shared/states'
 import type { ColumnLook, SideBySideBeat } from './timeline'

@@ -4,15 +4,16 @@ import { execFileSync } from 'node:child_process'
 import { readSettings, substitute } from './settings.mjs'
 
 const app = import.meta.dir
-const root = join(app, '..')
+const root = join(app, '..', '..')
 const read = path => Bun.file(join(app, path)).text()
 const inline = text => text.replace(/<\/script/gi, () => '<\\/script').replace(/<!--/g, () => '<\\!--')
 const { sources, reach, files } = await readSettings(root)
 const version = (await Bun.file(join(root, '.claude-plugin/plugin.json')).json()).version
 const base = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
 const css = {}
-for (const file of new Bun.Glob('*.css').scanSync(join(root, 'codex/src/tab-css'))) {
-  css[file.slice(0, -4)] = await read('../codex/src/tab-css/' + file)
+const tabStyles = join(root, 'codex/src/tab-css')
+for (const file of new Bun.Glob('*.css').scanSync(tabStyles)) {
+  css[file.slice(0, -4)] = await Bun.file(join(tabStyles, file)).text()
 }
 const aliases = {
   herdr: { 'gpui-kit': 'gpui-dom.js', 'gpui-base': 'gpui-dom.js', herdr: 'herdr-app.js' },
@@ -104,7 +105,8 @@ for (const name of ['Asks', 'Finds', 'Status', 'PRs']) {
   const png = await Bun.file(join(app, 'stills', 'exact-' + name + '.png')).arrayBuffer()
   stills[name.toLowerCase()] = 'data:image/png;base64,' + Buffer.from(png).toString('base64')
 }
-const font = await Bun.file(join(root, 'videos/public/fonts/Geist.woff2')).arrayBuffer()
+const fonts = join(app, '../videos/public/fonts')
+const font = await Bun.file(join(fonts, 'Geist.woff2')).arrayBuffer()
 const styles = (await read('preview/apps.css')).replace(
   'FONT',
   'data:font/woff2;base64,' + Buffer.from(font).toString('base64'),
@@ -127,7 +129,7 @@ const html = (await read('src/page.html'))
   .replace('/*DATA*/', () => data)
   .replace('<!--LOOKS-->', () => looks.join('\n'))
   .replace('/*PAGE*/', () => inline(script))
-const fontLicense = await read('../videos/public/fonts/OFL.txt')
+const fontLicense = await Bun.file(join(fonts, 'OFL.txt')).text()
 const notices = [licenses, fontLicense].join('\n').replaceAll('-->', '-- >')
 const out = join(app, 'dist/index.html')
 await Bun.write(out, html + '\n<!-- ' + notices + ' -->')

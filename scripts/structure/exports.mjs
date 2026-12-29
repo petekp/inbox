@@ -19,11 +19,11 @@ const ENTRY_POINTS = {
   },
   'codex/src/server-handler.ts': { names: '*', why: 'codex/src/server-main.ts loads the built handler by URL.' },
   'codex/src/tab.tsx': { names: '*', why: 'codex/build.mjs bundles it as the tab page script.' },
-  'inbox-ui-studio/preview/claude-code.js': {
+  'tools/inbox-ui-studio/preview/claude-code.js': {
     names: ['atom', 'h', 'Fragment'],
-    why: 'inbox-ui-studio/build.mjs resolves claude-code to this module for the mod and its JSX.',
+    why: 'tools/inbox-ui-studio/build.mjs resolves claude-code to this module for the mod and its JSX.',
   },
-  'inbox-ui-studio/preview/gpui-dom.js': {
+  'tools/inbox-ui-studio/preview/gpui-dom.js': {
     names: [
       'View',
       'div',
@@ -36,9 +36,9 @@ const ENTRY_POINTS = {
       'PathBuilder',
       'Background',
     ],
-    why: 'inbox-ui-studio/build.mjs resolves gpui-kit and gpui-base to this module for the Herdr preview.',
+    why: 'tools/inbox-ui-studio/build.mjs resolves gpui-kit and gpui-base to this module for the Herdr preview.',
   },
-  'inbox-ui-studio/preview/herdr-app.js': {
+  'tools/inbox-ui-studio/preview/herdr-app.js': {
     names: [
       'appHome',
       'home',
@@ -59,7 +59,7 @@ const ENTRY_POINTS = {
       'run',
       'window',
     ],
-    why: 'inbox-ui-studio/build.mjs resolves herdr to this module for the Herdr preview.',
+    why: 'tools/inbox-ui-studio/build.mjs resolves herdr to this module for the Herdr preview.',
   },
   'evals/omp-probe.ts': { names: ['default'], why: 'The agent suite loads it into omp with -e.' },
   'fuzz/mod-look.ts': { names: ['fuzzMod'], why: 'fuzz/look-mod.ts writes the test file that imports it.' },
@@ -103,8 +103,11 @@ const ENTRY_POINTS = {
   },
   'exact/app.contract.d.ts': { names: '*', why: 'Exact generates client data-source declarations.' },
   'types/index.d.ts': { names: '*', why: 'scripts/build-types.mjs builds it from types/parts for the mod.' },
-  'videos/remotion.config.ts': { names: '*', why: 'Remotion loads it by name.' },
-  'videos/src/videos.ts': { names: ['TIMELINES'], why: 'videos/record/drive.py imports it from the built bundle.' },
+  'tools/videos/remotion.config.ts': { names: '*', why: 'Remotion loads it by name.' },
+  'tools/videos/src/videos.ts': {
+    names: ['TIMELINES'],
+    why: 'tools/videos/record/drive.py imports it from the built bundle.',
+  },
 }
 
 /** The source files Git tracks or would track, so untracked files .gitignore covers, such as recorded takes, are left out. */

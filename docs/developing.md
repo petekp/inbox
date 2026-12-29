@@ -1,7 +1,18 @@
 # Developing the inbox
 
-Read [AGENTS.md](../AGENTS.md) first. [docs/looks.md](looks.md) says which
-file owns each rule and where the looks differ on purpose.
+Read [AGENTS.md](../AGENTS.md) first. [Who owns each rule](looks.md#who-owns-each-rule)
+points to the code behind each behavior.
+
+## Where to make a change
+
+- If a row button is missing everywhere, check the [shared action plan](../core/view/action-plan.ts).
+- If only one client draws it incorrectly, check [intentional differences](looks.md#differences-on-purpose)
+  before editing its renderer. Claude Code and Claude desktop share [the pane](../hooks/pane/).
+  The Antigravity desktop pane uses the Codex tab.
+- If the button appears but pressing it fails, trace the [press](looks/owners-presses.md)
+  to the [host that runs it](adding-a-host.md#what-a-host-supplies).
+
+## Try a client
 
 Run the mod from a clone:
 
@@ -44,12 +55,6 @@ Use a fresh home and state folder, and pass only the variables the check needs.
 env -i HOME=/path/to/empty/home XDG_STATE_HOME=/path/to/empty/state PATH="$PATH" TERM="$TERM" omp -e "$PWD/omp/dist/host.js"
 ```
 
-## Inbox UI Studio
-
-[Inbox UI Studio](../inbox-ui-studio/README.md) lets you compare the same demo in each
-look and adjust spacing, colors and motion. After [setup](../inbox-ui-studio/README.md#run-it),
-run `npm run inbox-ui-studio` from the repository root and open the printed file URL.
-
 ## Antigravity
 
 The Antigravity host draws the Codex tab's page in the Antigravity app's side
@@ -67,6 +72,14 @@ host's types and tests.
 
 This builds the plugin into `antigravity/plugin/dist`, with a copy of the Herdr mod in `herdr/mods/inbox`.
 [antigravity/README.md](../antigravity/README.md) says how to install it.
+
+## Developer tools
+
+- [Inbox UI Studio](../tools/inbox-ui-studio/README.md#run-it) compares the same
+  demo across clients. After setup, run `npm run inbox-ui-studio` from the
+  repository root and open the printed file URL.
+- The [video guide](../tools/videos/README.md#running) covers recording demos,
+  checking timelines and rendering cuts with Remotion.
 
 ## Built bundles
 
