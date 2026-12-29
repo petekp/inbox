@@ -1,7 +1,7 @@
 // The moves of a message after its Cancel time, one function each. docs/looks/owners-message-states.md lists the states
 // and every path that makes a move. A move names its message by delivery id. Only `withTextArrived` goes by text.
 
-import type { LastAction, Ledger, Press, Session } from '../../types'
+import type { HeldSend, LastAction, Ledger, Press, Session } from '../../types'
 import { closeItem } from '../domain/ledger-close'
 import { isRowOpen, reopenAnswersSentIn, reopenOnFailure } from '../domain/ledger-reopen'
 import {
@@ -24,16 +24,21 @@ type Sent = Session['sent'][number]
  */
 export type SentBy = { press: Press | null; deliveryId?: string | null }
 
-/** The ledger of `s` with each question closed whose answer went in message `id`, when a lost message had opened it. */
-function answeredAgain(s: Moving, id: string): Ledger {
-  const isLost = ({ action, delivery }: LastAction) =>
-    action === 'answer' && delivery?.state === 'unconfirmed' && delivery.id === id
+const isLostAnswer = ({ action, delivery }: LastAction) => action === 'answer' && delivery?.state === 'unconfirmed'
 
+/** The ledger of `s` with each question that a lost answer had opened closed with it, for the answers `isPicked` picks. */
+function answeredAgain(s: Pick<Moving, 'ledger' | 'lastActions'>, isPicked: (a: LastAction) => boolean): Ledger {
   return Object.entries(s.lastActions).reduce(
-    (l, [row, last]) => (isLost(last) ? closeItem(l, row, { how: 'answered', outcome: last.text }, last.at) : l),
+    (l, [row, a]) =>
+      isLostAnswer(a) && isPicked(a) ? closeItem(l, row, { how: 'answered', outcome: a.text }, a.at) : l,
     s.ledger,
   )
 }
+
+const isMessage =
+  (id: string) =>
+  ({ delivery }: LastAction): boolean =>
+    delivery !== undefined && 'id' in delivery && delivery.id === id
 
 /** The host took message `id`, as `text`, and the agent has yet to read it. */
 export function withMessageQueued<S extends Moving>(s: S, id: string, text: string): S {
@@ -42,12 +47,12 @@ export function withMessageQueued<S extends Moving>(s: S, id: string, text: stri
     s.lastActions,
   )
 
-  return { ...s, ledger: answeredAgain(s, id), lastActions }
+  return { ...s, ledger: answeredAgain(s, isMessage(id)), lastActions }
 }
 
 /** The agent got message `id`. */
 export function withMessageArrived<S extends Moving>(s: S, id: string): S {
-  return { ...s, ledger: answeredAgain(s, id), lastActions: withArrival(s.lastActions, '', undefined, id) }
+  return { ...s, ledger: answeredAgain(s, isMessage(id)), lastActions: withArrival(s.lastActions, '', undefined, id) }
 }
 
 type Lost = { row: string; at: number }
@@ -94,10 +99,17 @@ export function withMessageNotConfirmed<S extends Moving>(s: S, id: string): S {
   return questionsReopened(marked, sendsWithId(marked.lastActions, id), [id])
 }
 
-/** The agent's queue is gone, so every message in it may never be read. */
-export function withQueueNotConfirmed<S extends Moving>(s: S): S {
-  const marked = withRowsNotConfirmed(s, () => true)
-  const isQueued = (x: Sent) => x.phase === 'accepted'
+/**
+ * The agent's queue is gone, so every message in it may never be read, except the ones `isStillAsked` names, whose host
+ * has yet to say what became of them.
+ */
+export function withQueueNotConfirmed<S extends Moving>(s: S, isStillAsked: (id: string) => boolean = () => false): S {
+  const isAsked = (id: string | null | undefined) => typeof id === 'string' && isStillAsked(id)
+  const marked = withRowsNotConfirmed(
+    s,
+    (_row, { delivery }) => !(delivery?.state === 'queued' && isAsked(delivery.id)),
+  )
+  const isQueued = (x: Sent) => x.phase === 'accepted' && !isAsked(x.deliveryId)
 
   return { ...marked, sent: marked.sent.map(x => (isQueued(x) ? { ...x, phase: 'uncertain' as const } : x)) }
 }
@@ -117,6 +129,70 @@ export function withMessageNotSent<S extends Moving>(s: S, id: string, reason: s
     lastActions,
     ledger: reopenAnswersSentIn(reopenRefusedDone(refused.ledger, id), id),
     sent: s.sent.filter(x => x.deliveryId !== id),
+  }
+}
+
+/** `last` as Cancel can put it back now: null once its own message left `s`, since nothing then says how that went. */
+function asItStands(s: Moving, last: LastAction): LastAction | null {
+  const { delivery } = last
+  if (delivery?.state !== 'queued' && delivery?.state !== 'unconfirmed') return last
+  const record = s.sent.find(x => x.deliveryId === delivery.id)
+  if (!record) return null
+
+  return record.phase === 'uncertain' ? { ...last, delivery: { ...delivery, state: 'unconfirmed' } } : last
+}
+
+/**
+ * The agent never read message `id`, and the person stopped it. Each row that still shows the message waits for the
+ * next one the person types, as it waited for Cancel before. `held` gives those rows when the message's record lacks
+ * them or its text has changed. What cannot wait reads Not sent for `reason`.
+ */
+export function withMessageWaiting<S extends Moving>(s: S, id: string, reason: string, held?: readonly HeldSend[]): S {
+  const record = s.sent.find(x => x.deliveryId === id)
+  const rows = (held ?? record?.held ?? []).filter(({ row }) => {
+    const last = s.lastActions[row]
+
+    return last !== undefined && isMessage(id)(last)
+  })
+  const waiting = rows.flatMap(({ row, delivery: { previous, ...delivery } }) => {
+    const last = s.lastActions[row]
+    const putBack = previous && asItStands(s, previous)
+
+    return last
+      ? [[row, { ...last, delivery: { ...delivery, waitsForMessage: true, ...(putBack && { previous: putBack }) } }]]
+      : []
+  })
+  const isWaiting = new Set(rows.map(({ row }) => row))
+  const ledger = answeredAgain(s, isMessage(id))
+  const closed = ledger.closed.map(c => {
+    if (!isWaiting.has(c.id) || c.answerMessage?.id !== id) return c
+    const { answerMessage: _sent, ...unsent } = c
+
+    return unsent
+  })
+  const moved = {
+    ...s,
+    ledger: { ...ledger, closed },
+    lastActions: { ...s.lastActions, ...Object.fromEntries(waiting) },
+  }
+
+  return withMessageNotSent(moved, id, reason)
+}
+
+/**
+ * The next message the person typed names each answer nothing says arrived, so its question closes with that answer. The
+ * host lists it beside that message as closed since the agent last read the inbox.
+ */
+export function withLostAnswersTold<S extends Pick<Session, 'ledger' | 'lastActions'>>(s: S): S {
+  const told = Object.entries(s.lastActions).filter(([row, a]) => isLostAnswer(a) && isRowOpen(s.ledger, row))
+  if (told.length === 0) return s
+  const rows = new Set(told.map(([, a]) => a))
+  const arrived = told.map(([row, a]) => [row, { ...a, delivery: { state: 'arrived' as const } }])
+
+  return {
+    ...s,
+    ledger: answeredAgain(s, a => rows.has(a)),
+    lastActions: { ...s.lastActions, ...Object.fromEntries(arrived) },
   }
 }
 

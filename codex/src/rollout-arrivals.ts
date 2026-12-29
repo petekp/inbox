@@ -37,7 +37,11 @@ export async function withRolloutArrivals(s: SessionState, now: number): Promise
   const isKept = (x: SessionState['sent'][number]) => x.deliveryId !== null && s.kept?.includes(x.deliveryId)
   const waiting = s.sent.filter(
     x =>
-      !isKept(x) && x.row !== null && x.pressedAt !== null && x.phase === 'accepted' && !remoteTexts.has(x.text.trim()),
+      !isKept(x) &&
+      x.row !== null &&
+      x.pressedAt !== null &&
+      x.phase !== 'attempting' &&
+      !remoteTexts.has(x.text.trim()),
   )
   if (waiting.length === 0) return s
   const since = Math.min(...waiting.map(x => x.pressedAt ?? now))

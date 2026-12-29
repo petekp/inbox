@@ -335,7 +335,7 @@ export async function runSummaryScript<S extends Session>(
       await lost.expectAt(isAnswer ? 'asks' : 'handedOff', 'after its message was not confirmed')
       await lost.startTurn()
       await lost.endTurn()
-      const lostPlace = c.isClosing && !isAnswer ? 'closed' : OPEN[c.row]
+      const lostPlace = c.isClosing ? 'closed' : OPEN[c.row]
       await lost.expectAt(lostPlace, 'after a later turn with its message not confirmed')
 
       const neverArrived = await start()

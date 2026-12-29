@@ -104,8 +104,10 @@ export async function noteTurnStart(m: Mod, agentId: string | undefined) {
 
 function withTurnOver(s: Session, endedAt: number, { reason, answer }: TurnCompleteEvent): Session {
   const turnOver = turnEnded(s, endedAt, undefined, TURN_ENDS[reason])
-  // A stop can take back what Claude Code queued, so a queued message may never run.
-  const settled = reason === 'aborted' ? withQueueNotConfirmed(turnOver) : turnOver
+  // A stop can take back what Claude Code queued, so a queued message may never run. `submit` says so for each one this
+  // process still waits on.
+  const isStillAsked = (id: string) => s.sent.some(x => x.deliveryId === id && x.phase === 'attempting')
+  const settled = reason === 'aborted' ? withQueueNotConfirmed(turnOver, isStillAsked) : turnOver
 
   const stop = reason === 'error' ? withApiError({ ...stopOfMessage(answer), at: endedAt }) : turnOver.stop
 

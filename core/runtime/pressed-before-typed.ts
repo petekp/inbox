@@ -101,9 +101,17 @@ export async function pressedBeforeRead<S extends Session>(
   await markArrived(host.commands, deliveryId)
 }
 
-/** Opens the rows of the messages given as `deliveryId` again as not sent, when the typed message beside them was refused. */
-export const pressedBeforeRefused = <S extends Session>(
-  host: Pick<GiveHost<S>, 'update' | 'commands'>,
+/**
+ * Opens the rows of the messages given as `deliveryId` again as not sent, when the typed message beside them was refused.
+ * With `canWaitAgain`, messages that all waited for a typed message wait for the next one instead.
+ */
+export async function pressedBeforeRefused<S extends Session>(
+  host: Pick<GiveHost<S>, 'read' | 'update' | 'commands'>,
   deliveryId: string,
   reason: string,
-): Promise<void> => recordDelivery(host, deliveryId, { state: 'rejected', reason })
+  canWaitAgain = false,
+): Promise<void> {
+  const held = (await host.read()).sent.find(x => x.deliveryId === deliveryId)?.held ?? []
+  const hasWaited = held.length > 0 && held.every(({ delivery }) => delivery.waitsForMessage)
+  await recordDelivery(host, deliveryId, { state: canWaitAgain && hasWaited ? 'taken-back' : 'rejected', reason })
+}

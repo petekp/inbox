@@ -13,6 +13,9 @@ const TRANSCRIPT_TAIL_BYTES = 2 * 1024 * 1024
 
 type Sent = AgyState['sent'][number]
 
+/** Whether agy took `sent`, or may have. */
+const isSent = (sent: Sent) => sent.phase !== 'attempting'
+
 /** The step that holds `sent` as a message written since it went out. A step's time has no milliseconds. */
 function stepOf(sent: Sent, steps: readonly TranscriptStep[], now: number): TranscriptStep | undefined {
   const sentSecond = Math.floor(sent.at / 1000) * 1000
@@ -44,7 +47,7 @@ export async function settleTranscriptArrivals({
   log: (text: string) => void
 }): Promise<void> {
   const s = await store.read()
-  const waiting = s.sent.filter(x => x.phase === 'accepted' && x.deliveryId !== null)
+  const waiting = s.sent.filter(x => isSent(x) && x.deliveryId !== null)
   if (waiting.length === 0) return
   const steps = await readTranscriptSteps(s.transcriptPath, TRANSCRIPT_TAIL_BYTES, log)
   if (!steps) return
@@ -54,7 +57,7 @@ export async function settleTranscriptArrivals({
     let settled: Sent[] = []
     await store.update(x => {
       settled = []
-      if (!x.sent.some(y => y.deliveryId === sent.deliveryId && y.phase === 'accepted')) return x
+      if (!x.sent.some(y => y.deliveryId === sent.deliveryId && isSent(y))) return x
       const { state } = withTextArrived(x, sent.text)
       settled = x.sent.filter(y => !state.sent.includes(y))
 

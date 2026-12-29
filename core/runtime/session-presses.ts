@@ -29,6 +29,7 @@ import {
   withMessageNotConfirmed,
   withMessageNotSent,
   withMessageQueued,
+  withMessageWaiting,
   withQueueNotConfirmed,
 } from './message-moves'
 import type { PressTexts } from '../domain/press-messages'
@@ -129,6 +130,11 @@ export type SendOutcome =
    */
   | { state: 'accepted'; queuedId: string | null; entered?: string; isInTurn?: boolean }
   | { state: 'rejected'; reason: string }
+  /**
+   * The person stopped the agent before it took the message, so an answer or a hand-off waits for the next message they
+   * type. Any other press reads Not sent for `reason`.
+   */
+  | { state: 'taken-back'; reason: string }
   | { state: 'unconfirmed'; reason: string }
 
 /**
@@ -213,7 +219,8 @@ export async function recordDelivery<S extends Session>(
     carried = result.carried
     return result.session
   })
-  await saveDeliveryOutcome(host.commands, carried, deliveryId, outcome)
+  const refused = outcome.state === 'taken-back' ? { state: 'rejected', reason: outcome.reason } : outcome
+  await saveDeliveryOutcome(host.commands, carried, deliveryId, refused)
 }
 
 function completedAttempt<S extends Session>(
@@ -224,7 +231,9 @@ function completedAttempt<S extends Session>(
   const index = state.sent.findIndex(s => s.deliveryId === deliveryId)
   const attempt = state.sent[index]
   if (!attempt) {
-    const isRefused = outcome.state === 'rejected' && sendsWithId(state.lastActions, deliveryId).length > 0
+    const isRefused =
+      (outcome.state === 'rejected' || outcome.state === 'taken-back') &&
+      sendsWithId(state.lastActions, deliveryId).length > 0
     const session = isRefused ? withMessageNotSent(state, deliveryId, outcome.reason) : state
 
     return { session, carried: { ids: [], arrived: false } }
@@ -234,6 +243,13 @@ function completedAttempt<S extends Session>(
     const session = withMessageNotSent(state, deliveryId, outcome.reason)
 
     return { session, carried: { ids, arrived: false } }
+  }
+  if (outcome.state === 'taken-back') {
+    const session = withMessageWaiting(state, deliveryId, outcome.reason)
+    const isWaiting = (id: string) =>
+      Object.values(session.lastActions).some(a => a.commandId === id && a.delivery?.state === 'held')
+
+    return { session, carried: { ids: ids.filter(id => !isWaiting(id)), arrived: false } }
   }
   const withRecord = (change: Partial<Session['sent'][number]>): S => ({
     ...state,

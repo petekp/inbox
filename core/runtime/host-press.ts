@@ -202,6 +202,8 @@ export async function startPress<S extends Session>(
 
         return { state: 'unconfirmed' as const, reason: unsaved }
       }
+      if (outcome.state === 'taken-back') return { state: 'rejected' as const, reason: outcome.reason }
+
       return outcome.state === 'accepted' ? { state: 'accepted' as const } : outcome
     },
     saveLasts: async f => (await host.update(s => ({ ...s, lastActions: f(s.lastActions) }))).lastActions,

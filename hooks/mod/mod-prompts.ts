@@ -35,6 +35,7 @@ import type { SentBy } from '../../core/runtime/message-moves'
 import { childEnded } from '../../core/domain/status-children'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { givePressedBefore, pressedBeforeRead, pressedBeforeRefused } from '../../core/runtime/pressed-before-typed'
+import { withWaitsEnded } from '../../core/runtime/held-waits'
 import { withSignInEnded } from '../../core/runtime/call-record'
 
 type PromptSubmitEvent = Parameters<Hook<'prompt.submit'>>[1]
@@ -208,6 +209,7 @@ async function promptNotes(m: Mod, e: PromptSubmitEvent): Promise<BesidePrompt> 
     })
   // The person can take back a message typed while a turn runs, and a press beside it would be lost with it.
   const pressed = e.turnId ? null : await givePressedBefore(CLAUDE_CODE, host, e.text, time, PRESSED_NOTE_BYTES)
+  if (time) await host.update(withWaitsEnded)
   const notes = await notePrompt(m, e.text, { isTyped, personSource: e.command ? 'command' : 'prompt' })
   if (pressed) notes.unshift(pressed.note)
   if (sessionState.carriedFor !== conversation.id) {
@@ -229,7 +231,7 @@ export async function promptEntered(m: Mod, { typed }: BesidePrompt, r: PromptSu
     return
   }
   await host.update(s => withoutTypedTime(s, time, timeBefore))
-  if (deliveryId) await pressedBeforeRefused(host, deliveryId, refusalReason(r.drop))
+  if (deliveryId) await pressedBeforeRefused(host, deliveryId, refusalReason(r.drop), true)
 }
 
 /** A message the mod sent is stored: its press is matched, and what Claude reads beside it is added. */

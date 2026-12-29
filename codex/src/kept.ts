@@ -2,10 +2,11 @@
 // holds that queue after the person stops a turn. So while a turn runs, or after a stop, Inbox keeps what a press sends,
 // and a hook gives it: beside a tool call, at the turn's end, or beside the next message the person types.
 
-import type { Closed, LastAction } from '../../types'
+import type { Closed } from '../../types'
 import { pressedEarlierLine } from '../../core/domain/inbox-text'
 import { isPressedBefore } from '../../core/domain/presence'
 import type { CommandStore } from '../../core/runtime/remote-command-state'
+import { withMessageWaiting } from '../../core/runtime/message-moves'
 import { pressedBeforeRefused } from '../../core/runtime/pressed-before-typed'
 import { saveDeliveryOutcome } from '../../core/runtime/remote-command-state'
 import { attemptRunner, recordDelivery } from '../../core/runtime/session-presses'
@@ -330,19 +331,6 @@ export const notConfirmed = (
   reason: string,
 ): Promise<void> => recordDelivery<SessionState>(host, deliveryId, { state: 'unconfirmed', reason })
 
-/** The press of `last`'s message that read not confirmed before Try again sent `x`, which Cancel puts back. */
-function pressTriedAgain(s: SessionState, x: Sent, last: LastAction): LastAction | undefined {
-  const lost = s.sent.findLast(y => y.phase === 'uncertain' && y.row === x.row && y.text === x.text)
-  if (!lost || lost.deliveryId === null) return undefined
-  const { isRepeat: _isRepeat, ...first } = last
-
-  return {
-    ...first,
-    at: pressedAtOf(lost),
-    delivery: { state: 'unconfirmed', message: lost.text, id: lost.deliveryId, sentAt: lost.at },
-  }
-}
-
 /**
  * The session with each kept message back on its row as held for the person's next message, so its row says that and
  * Cancel can take it back. One whose row has a later press stays kept.
@@ -354,26 +342,24 @@ function withKeptHeld(s: SessionState): SessionState {
     const last = send && s.lastActions[send.row]
     const isRowsOwn = last?.delivery?.state === 'queued' && last.delivery.id === x.deliveryId
     if (!send || others.length > 0 || !isRowsOwn) return []
-    const previous = pressTriedAgain(s, x, last)
+    const previous = x.held?.find(({ row }) => row === send.row)?.delivery.previous
     const delivery = {
       state: 'held' as const,
       message: x.text,
       until: x.at,
       by: x.press,
-      waitsForMessage: true as const,
       ...(previous && { previous }),
     }
 
-    return [{ deliveryId: x.deliveryId, row: send.row, last: { ...last, delivery } }]
+    return [{ deliveryId: x.deliveryId, held: [{ row: send.row, delivery }] }]
   })
-  if (back.length === 0) return s
+  const waiting = back.reduce(
+    (acc, { deliveryId, held }) => withMessageWaiting(acc, deliveryId, STOPPED_BEFORE_READ, held),
+    s,
+  )
   const ids = back.map(b => b.deliveryId)
 
-  return {
-    ...withoutKept(s, ids),
-    lastActions: { ...s.lastActions, ...Object.fromEntries(back.map(b => [b.row, b.last])) },
-    sent: s.sent.filter(x => x.deliveryId === null || !ids.includes(x.deliveryId)),
-  }
+  return back.length === 0 ? s : withoutKept(waiting, ids)
 }
 
 /** After a stop, holds each kept message for the person's next one, and refuses the ones no hook can give. */

@@ -66,16 +66,16 @@ function orderedMessage(s: Session, rows: HeldRow[]): string {
  * The held messages that are due, each as the rows that share it. Answers wait until none is still held for Cancel,
  * then go as one message, one line each, so the agent reads every answer as the person's own words in one prompt. When
  * `waitOf` says they wait for the turn, each goes as its own message, in the order they were pressed. One that waits for
- * the person's next message is never due.
+ * the person's next message is never due. A host with no `waitsFor` marks those rows itself.
  */
 function dueSends(
   s: Session,
   now: number,
   applied: ReadonlySet<string>,
-  waitOf: (message: string) => 'turn' | 'message' | null,
+  waitOf: (held: Extract<Delivery, { state: 'held' }>) => 'turn' | 'message' | null,
 ): string[][] {
   const waitsFor = (a: LastAction, what: 'turn' | 'message') =>
-    a.delivery?.state === 'held' && waitOf(a.delivery.message) === what
+    a.delivery?.state === 'held' && waitOf(a.delivery) === what
   const held = Object.entries(s.lastActions).filter(
     ([, a]) => isHeldSend(a) && !waitsFor(a, 'message') && (!a.commandId || applied.has(a.commandId)),
   )
@@ -151,7 +151,11 @@ async function dueNow<S extends Session>(host: WakeHost<S>, current?: S): Promis
   const s = current ?? (await host.read())
   if (!Object.values(s.lastActions).some(last => last.delivery?.state === 'held')) return []
 
-  return dueSends(s, await host.now(), await appliedIn(host, s), message => host.waitsFor?.(s, message) ?? null)
+  return dueSends(s, await host.now(), await appliedIn(host, s), ({ message, waitsForMessage }) => {
+    if (host.waitsFor) return host.waitsFor(s, message)
+
+    return waitsForMessage ? 'message' : null
+  })
 }
 
 /**
@@ -308,6 +312,7 @@ async function releaseTracked<S extends Session>(
             deliveryId,
             phase: 'attempting' as const,
             commandIds,
+            held: rows.map(({ id, held }) => ({ row: id, delivery: held })),
             ...attemptRunner(host.commands),
           },
         ],

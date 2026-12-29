@@ -125,3 +125,32 @@ test('a lost answer tried again that the agent reads settles its question', asyn
   assert.equal(ledger.closed.find(c => c.id === 'i1')?.how, 'answered')
   assert.ok(!ledger.items.some(i => i.id === 'i1'))
 })
+
+test('Cancel after a stop puts back the press before it, not an older lost one with the same words', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  await t.toolCall()
+  await t.interrupt()
+  await t.settle()
+  assert.equal(await t.delivery('i1'), 'unconfirmed')
+
+  await t.start('Go on')
+  await t.press('i1', 'No')
+  await t.settle()
+  t.pass(30_000)
+  t.reads(await t.toolCall())
+  await t.look()
+  assert.equal(await t.delivery('i1'), 'arrived')
+
+  await t.type('i1', 'Yes')
+  await t.settle()
+  t.pass(1_000)
+  await t.interrupt()
+  assert.equal(await isWaitingForMessage(t), true)
+
+  await t.cancel('i1')
+  const last = (await t.state()).lastActions.i1
+  assert.deepEqual([last?.text, last?.delivery?.state], ['No', 'arrived'])
+})

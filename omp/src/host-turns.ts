@@ -367,7 +367,7 @@ export function turnHandlers(
     const last = lastAssistant(event.messages)
     const editor = last?.stopReason === 'aborted' ? (ctx as OmpContext & EditorContext) : null
     const editorAtEnd = editor?.hasUI ? editor.ui.getEditorText() : null
-    let remaining = editorAtEnd
+    let takenOut: string | null = null
     let reportWithdrawal: (() => Promise<void>) | undefined
     const stop = await stopOf(last, deps.isUsageLimit, deps.now())
     const reply = stop === null ? turnReply(texts, last ? textOfBlocks(last.content) : '') : ''
@@ -379,12 +379,17 @@ export function turnHandlers(
     // Saved before Herdr and git are asked: the person can quit meanwhile, and an open turn reads as cut off.
     const written = await change(id, s => {
       if (isCleared()) return s
+      const isEditorSame = isCurrent() && editor?.ui.getEditorText() === editorAtEnd
       const taken =
         editorAtEnd !== null
-          ? withdrawnSends(s, editorAtEnd, host.commands)
+          ? withdrawnSends(s, editorAtEnd, isEditorSame || takenOut !== null, host.commands)
           : { state: s, editorText: null, report: undefined }
       reportWithdrawal = taken.report
-      remaining = taken.editorText
+      // Taken out here, since the person can send or change the editor's text while the session is saved.
+      if (isEditorSame && taken.editorText !== null && taken.editorText !== editorAtEnd) {
+        takenOut = taken.editorText
+        editor?.ui.setEditorText(takenOut)
+      }
       const queuesEmptyReply = isDialogDismissed
       const how = last?.stopReason === 'aborted' ? 'cancelled' : stop === null ? 'finished' : 'failed'
       const ended = endedTurn(id, taken.state, reply, endedAt, { hostTasks, queuesEmptyReply, how })
@@ -392,17 +397,10 @@ export function turnHandlers(
 
       return { ...ended, stop }
     }).catch(() => null)
+    const canPutBack = !written && editorAtEnd !== null && takenOut !== null && isCurrent()
+    if (canPutBack && editor?.ui.getEditorText() === takenOut) editor.ui.setEditorText(editorAtEnd)
     if (!written || isCleared()) return
     await reportWithdrawal?.()
-    const sameSession = isCurrent()
-    if (
-      editor &&
-      sameSession &&
-      remaining !== null &&
-      remaining !== editorAtEnd &&
-      editor.ui.getEditorText() === editorAtEnd
-    )
-      editor.ui.setEditorText(remaining)
     // Asked outside the change: each run can last its whole timeout, and the session's changes run one at a time.
     const [inHerdr, git] = await Promise.all([
       delegatesInHerdr(written.ledger.overview, run, deps.herdrTarget),

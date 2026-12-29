@@ -89,6 +89,9 @@ export type Delivery =
   | { state: 'arrived' }
   | { state: 'failed'; reason: string; id?: string }
 
+/** Row `row` as it was while its message waited for Cancel, so a message the agent never read can wait again. */
+export type HeldSend = { row: string; delivery: Extract<Delivery, { state: 'held' }> }
+
 /** A message the mod sent, as builds before the shared session saved it. */
 export type SentPrompt = { id: string; sessionId: string; text: string; pressedAt: number | null }
 

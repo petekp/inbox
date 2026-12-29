@@ -17,7 +17,7 @@ import { linkedPrs, sessionPrs } from '../domain/pr-fetch'
 import { lastHereOf, openTurn } from '../domain/presence'
 import { isDismissed } from '../view/pr-views'
 import { withDismissedPrsNamed, withPrsAskedBack } from '../view/pr-asked-back'
-import { withTextArrived } from './message-moves'
+import { withLostAnswersTold, withTextArrived } from './message-moves'
 import type { SentBy } from './message-moves'
 import { replyPrRefs } from '../domain/pr-refs'
 import type { Exchange, Session, TurnEnd, TypedTime } from '../../types'
@@ -256,8 +256,10 @@ export function recordPrompt<S extends Session>(
   isFromPerson = true,
   now: number | null = null,
 ): { state: S; notes: string[] } {
-  const s = withoutCutOffTurn(current)
   const isOwnWords = sentBy === null && !isAgentMessage(text)
+  const isTypedMessage = isFromPerson && isOwnWords && personSource === 'prompt'
+  const isLostTold = isTypedMessage && host.tellsLostAnswers
+  const s = withoutCutOffTurn(isLostTold ? withLostAnswersTold(current) : current)
   const isPersonTurn = sentBy !== null || (isFromPerson && isOwnWords)
   const counted = { ...s.ledger, turn: s.ledger.turn + 1 }
   const ledger = isPersonTurn ? withPersonTurn(counted) : counted

@@ -149,7 +149,7 @@ export function withLoadedToolFields<S extends Session>(
 
 /**
  * `loaded`, a saved session, brought back into the drawn conversation `drawn`. A message it still waited on reads
- * unconfirmed, and its sent records go. `isTurnLost` says the process of its running turn ended before the turn did.
+ * unconfirmed, and only the sent records of those messages stay, so a late arrival settles its row. `isTurnLost` says the process of its running turn ended before the turn did.
  */
 export function broughtBack(drawn: Session, loaded: Session, isTurnLost: boolean): Session {
   // The turn and most stops belong to the process that saved them. A sign-in stop holds for every process on the
@@ -159,9 +159,15 @@ export function broughtBack(drawn: Session, loaded: Session, isTurnLost: boolean
   const saved = loaded.presence.activeTurn
   const lostTurn = saved && (isTurnLost || saved.isLost) ? { ...saved, isLost: true as const } : null
 
+  const settled = withQueueNotConfirmed(loaded)
+  const isShownLost = ({ deliveryId }: Session['sent'][number]) =>
+    Object.values(settled.lastActions).some(
+      ({ delivery }) => delivery?.state === 'unconfirmed' && delivery.id !== undefined && delivery.id === deliveryId,
+    )
+
   return cutOffUpdate({
-    ...withQueueNotConfirmed(loaded),
-    sent: [],
+    ...settled,
+    sent: settled.sent.filter(isShownLost).map(x => ({ ...x, phase: 'uncertain' as const })),
     stop,
     turn: emptySession().turn,
     presence: { ...loaded.presence, isTurnRunning, activeTurn: lostTurn },

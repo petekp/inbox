@@ -1,6 +1,7 @@
 // Which sessions wait for a message the person typed in omp's editor to reach the agent, and what goes beside it.
 
 import { typedAt } from '../../core/domain/presence'
+import { withWaitsEnded } from '../../core/runtime/held-waits'
 import { givePressedBefore, pressedBeforeRead, queuedBefore } from '../../core/runtime/pressed-before-typed'
 import type { SessionHost } from '../../core/runtime/session-host'
 import type { TypedTime } from '../../types'
@@ -46,6 +47,7 @@ export function typedMessages(commandNames: () => string[]) {
       const typed = read(id, text)
       const pressed = await givePressedBefore(OMP, host, text, waiting.get(id) ?? null)
       if (pressed) await pressedBeforeRead(host, pressed.deliveryId)
+      if (typed) await host.update(withWaitsEnded)
       const queued = queuedBefore(await host.read(), text, typed)
 
       return [pressed?.note, queued].filter(note => note !== undefined && note !== null)
