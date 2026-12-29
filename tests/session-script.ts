@@ -12,13 +12,13 @@ import type { Ask, SessionHost, UpdateHost } from '../core/runtime/session-host'
 import type { Host } from '../core/domain/model-text'
 import { allRows } from '../core/view/rows'
 import { NO_HOLDS } from '../core/view/timing'
-import type { Effect } from '../core/view/press-reducer'
+import type { HostEffect } from '../core/view/press-reducer'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 
 type ScriptedHost<S extends Session = Session> = {
   host: SessionHost<S> & Pick<UpdateHost<S>, 'inOrder' | 'delegate'> & { names: Host }
   delivered: string[]
-  performed: Extract<Effect, { kind: 'open' | 'copy' | 'scroll' }>[]
+  performed: HostEffect[]
 }
 
 export type MakeHost<S extends Session = Session> = (ask: Ask) => ScriptedHost<S>
@@ -31,7 +31,7 @@ export function fakeHostWith<S extends Session>(
     let ids = 0
     const order = orderedKeys()
     const delivered: string[] = []
-    const performed: Extract<Effect, { kind: 'open' | 'copy' | 'scroll' }>[] = []
+    const performed: HostEffect[] = []
     const host: SessionHost<S> & Pick<UpdateHost<S>, 'inOrder' | 'delegate'> & { names: Host } = {
       ...storage,
       names: CLAUDE_CODE,

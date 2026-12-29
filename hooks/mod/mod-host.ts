@@ -14,10 +14,11 @@ import { changeSession } from './mod-session-write'
 import { isCurrent, type Owner, updating } from './mod-sessions'
 import { liftSendHold, pressesOfDelivery, takeConsent } from './mod-consent'
 import { sessionState } from './mod-state'
+import { copyFileText } from '../../core/domain/file-text'
 import { openTarget } from '../../core/domain/open-targets'
 import { COPY_FAILURES } from '../pane/pane-keys'
 import { isCompareInBackground } from '../../core/domain/press-messages'
-import type { Effect } from '../../core/view/press-reducer'
+import type { HostEffect } from '../../core/view/press-reducer'
 import { upgradeSession } from '../../core/view/session-files'
 import type { Ask, SessionHost } from '../../core/runtime/session-host'
 import type { SendOutcome } from '../../core/runtime/session-presses'
@@ -65,11 +66,7 @@ export async function askInboxModel(
   return r.isAnswered ? r.text : null
 }
 
-async function perform(
-  m: HostCalls,
-  effect: Extract<Effect, { kind: 'open' | 'copy' | 'scroll' }>,
-  surface: UiPressArgument['surface'],
-): Promise<string | null> {
+async function perform(m: HostCalls, effect: HostEffect, surface: UiPressArgument['surface']): Promise<string | null> {
   try {
     if (effect.kind === 'scroll') {
       const r = await m.pane.scrollConversation(effect.requestId)
@@ -80,8 +77,13 @@ async function perform(
       const [home, folder] = await Promise.all([calls.home(), sessionFolder(calls)])
       return await openTarget(runOf(calls), effect.target, folder ?? '', home ?? '')
     }
-    const r = await m.pane.copy(effect.text, surface)
-    return r.isCopied ? null : COPY_FAILURES[r.reason]
+    const copy = async (text: string) => {
+      const r = await m.pane.copy(text, surface)
+      return r.isCopied ? null : COPY_FAILURES[r.reason]
+    }
+    if (effect.kind === 'copy') return await copy(effect.text)
+
+    return await copyFileText(runOf(m.commands), effect.path, await sessionFolder(m.commands), copy)
   } catch (err) {
     return err instanceof Error ? err.message : String(err)
   }

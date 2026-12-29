@@ -4,7 +4,7 @@ import { transcriptCatchUpPrompt } from '../domain/catch-up-text'
 import { ledgerRead } from '../domain/closed-answers'
 import type { Host } from '../domain/model-text'
 import type { GhRun, PrShared } from '../domain/pr-fetch'
-import type { Effect } from '../view/press-reducer'
+import type { HostEffect } from '../view/press-reducer'
 import type { AnswerMessage } from '../domain/press-messages'
 import type { DelegateSession } from '../remote/hc-terminals'
 import type { AskBelow } from '../domain/ask-match'
@@ -116,7 +116,7 @@ export type SessionHost<S extends Session> = {
   /** Throws when `deliver` could not start. Run before a sent record is saved, so a message that cannot go leaves no record. */
   prepare?(s: S): Promise<void>
   /** Opens a link or path, copies text, or scrolls the conversation to a row. Returns why it could not, or null. */
-  perform(s: S, effect: Extract<Effect, { kind: 'open' | 'copy' | 'scroll' }>): Promise<string | null>
+  perform(s: S, effect: HostEffect): Promise<string | null>
   /**
    * Fetches the session's PRs as a press asks, and resolves once that fetch ends. A failed fetch resolves too: the
    * session's `prViews` then says why, which the press's result reads.

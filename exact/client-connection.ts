@@ -1,5 +1,5 @@
 import { record } from './client-view'
-import { VIEW_SCHEMA } from './wire-schema'
+import { COPY_REFUSED, VIEW_SCHEMA } from './wire-schema'
 
 type ConnectionProblemKind =
   | 'access-refused'
@@ -8,6 +8,7 @@ type ConnectionProblemKind =
   | 'helper-version'
   | 'helper-down'
   | 'helper-error'
+  | 'copy-refused'
   | 'device-offline'
   | 'tailscale-off'
   | 'mac-unreachable'
@@ -111,6 +112,9 @@ export function classifyHttpFailure(input: {
       "The Inbox helper on your Mac isn't running. Start or restart it on your Mac.",
       { status, isHelperResponse: false, code },
     )
+
+  if (code === COPY_REFUSED && bodyError)
+    return new ConnectionError('copy-refused', bodyError, { status, isHelperResponse: true, code })
 
   if (bodyError)
     return new ConnectionError('helper-error', `The Inbox helper reported an error: ${bodyError}`, {

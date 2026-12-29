@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-29T15:15:13.319Z. 1177642 characters follow.
+// Built at 2026-12-29T16:48:54.272Z. 1184772 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -653,6 +653,45 @@ function capitalized(text) {
 var ISSUE_LABEL = "File issue";
 var SHOW_EXPLANATION_LABEL = "Show explanation";
 
+// ../core/domain/clipboard-steps.ts
+var CLIPBOARD = /(?:pbcopy|wl-copy|xclip +-sel(?:ection)? +clip(?:board)?)/.source;
+var WORD = /('[^']+'|"[^"$\x60\\!]+"|(?:[^\s'"$\x60\\|&;<>()*?[\]{}!#]|\\[^\n])+)/.source;
+var FILE_FORMS = [new RegExp(`^${CLIPBOARD} *< *${WORD}$`), new RegExp(`^cat +${WORD} *\\| *${CLIPBOARD}$`)];
+var TEXT_FORMS = [
+  new RegExp(`^${CLIPBOARD} *<<< *${WORD}$`),
+  new RegExp(`^printf +(?:%s|'%s'|"%s") +${WORD} *\\| *${CLIPBOARD}$`)
+];
+var ECHO_FORM = new RegExp(`^(?:echo(?: +-n)?|printf) +${WORD} *\\| *${CLIPBOARD}$`);
+var READ_OTHERWISE = /^-|[\\%]/;
+var LABEL_CHARS = 40;
+var wordIn = (command, forms) => forms.map((form) => form.exec(command)?.[1]).find((word) => word !== undefined) ?? null;
+var isReadAsWritten = (word) => /^['"]/.test(word) || !/~|^=/.test(word);
+var unquoted = (word) => /^['"]/.test(word) ? word.slice(1, -1) : word.replace(/\\(.)/g, "$1");
+function fileCopy(word) {
+  const path = unquoted(word);
+  const isOption = path.startsWith("-");
+  const isQuotedTilde = path.startsWith("~") && !word.startsWith("~/");
+  const isExact = isReadAsWritten(word.replace(/^~\//, ""));
+  return isOption || isQuotedTilde || !isExact ? null : { kind: "copy-file", path };
+}
+function clipboardStep(help) {
+  const isCommandHere = help.kind === "run" || help.kind === "terminal" && help.computer === undefined;
+  if (!isCommandHere)
+    return null;
+  const command = help.command.trim();
+  const file = wordIn(command, FILE_FORMS);
+  if (file !== null)
+    return fileCopy(file);
+  const echoed = wordIn(command, [ECHO_FORM]);
+  const isEchoedAsWritten = echoed !== null && !READ_OTHERWISE.test(unquoted(echoed));
+  const word = wordIn(command, TEXT_FORMS) ?? (isEchoedAsWritten ? echoed : null);
+  if (word === null || !isReadAsWritten(word))
+    return null;
+  const text = unquoted(word);
+  const shown = clipLabel(text.trim().replace(/\s+/g, " "), LABEL_CHARS);
+  return { kind: "copy", text, name: `the text “${shown}”` };
+}
+
 // ../core/domain/private-host.ts
 function ipv4Of(host) {
   const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
@@ -1126,10 +1165,6 @@ function plainFinding(finding) {
   return { ...finding, title, detail: detail ?? finding.detail };
 }
 
-// ../core/domain/gh.ts
-var GH_TIMEOUT_MS = 20000;
-var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map, isRead: true };
-
 // ../core/domain/forge.ts
 function forgeOfRepo(repo) {
   return repo.split("/").length > 2 ? "gitlab" : "github";
@@ -1198,6 +1233,10 @@ function webLinkOf(url, schemes) {
     return "";
   }
 }
+
+// ../core/domain/gh.ts
+var GH_TIMEOUT_MS = 20000;
+var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map, isRead: true };
 
 // ../core/domain/pr-refs.ts
 var PR_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
@@ -1497,10 +1536,12 @@ function tabPrs(links) {
 function sessionPrs(s) {
   const { branchRef, views } = s.prViews;
   const linked = tabPrs(s.ledger);
-  const refs = branchRef ? [...linked, branchRef] : linked;
+  const known = new Set([...linked, ...branchRef ? [branchRef] : []]);
+  const refs = [...known, ...(s.ledger.otherPrs ?? []).filter((ref) => !known.has(ref))];
   return {
     tracked: refs.map((ref) => ({ ref, url: views[ref]?.url ?? null })),
-    repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null
+    repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null,
+    folder: s.place?.folder ?? null
   };
 }
 function isLeftOut(prState, ref, made = []) {
@@ -2014,6 +2055,56 @@ function openPointEffects(item, name, there = null) {
   return copy === null ? [{ kind: "open", target: point.preview, name: point.name }] : [{ kind: "copy", ...copy, isCommand: false }];
 }
 
+// ../core/domain/shown-paths.ts
+var PATH_CHARS = 48;
+var HOME = /^(?:\/Users\/[^/]+|\/home\/[^/]+|\/root)(?=\/|$)/;
+var SCRATCH = /^(?:\/private)?\/tmp\/claude-\d+\/([^/]+)\/[^/]+\/scratchpad\/(.+)$/;
+var slugOf = (folder) => folder.replace(/[^A-Za-z0-9]/g, "-");
+var partsOf = (path) => path.split("/").filter((part) => part !== "" && part !== ".");
+function wholePath(path, folder) {
+  const isFromAnywhere = isAbsolutePathOn(folder, path) || path.startsWith("~/");
+  const isKept = isFromAnywhere || !folder || partsOf(path).includes("..");
+  const full = isKept ? path : joinPath(folder, path);
+  const home = folder ? HOME.exec(folder)?.[0] : undefined;
+  const isInHome = home !== undefined && full.startsWith(`${home}/`);
+  const fromHome = isInHome ? `~${full.slice(home.length)}` : full;
+  return `${fromHome.startsWith("/") ? "/" : ""}${partsOf(fromHome).join("/")}`;
+}
+function pathInside(path, folder) {
+  const whole = wholePath(path, folder);
+  if (partsOf(whole).includes(".."))
+    return null;
+  const isFromAnywhere = /^[~/]/.test(whole);
+  if (!isFromAnywhere)
+    return whole;
+  if (!folder)
+    return null;
+  const top = `${wholePath(folder, folder)}/`;
+  if (whole.startsWith(top))
+    return whole.slice(top.length);
+  const [, slug, inScratch] = SCRATCH.exec(path) ?? [];
+  return inScratch !== undefined && slug === slugOf(folder) ? partsOf(inScratch).join("/") : null;
+}
+function shortened(path) {
+  if (path.length <= PATH_CHARS)
+    return path;
+  const [first = "", ...rest] = path.split("/");
+  const start = first === "" ? `/${rest.shift() ?? ""}` : first;
+  const ends = rest.map((_, n) => `${start}/…/${rest.slice(n + 1).join("/")}`).slice(0, -1);
+  return ends.find((end) => end.length <= PATH_CHARS) ?? ends.at(-1) ?? path;
+}
+function namesOf(path, folder) {
+  const inside = pathInside(path, folder)?.split("/") ?? [];
+  const names = inside.map((_, n) => inside.slice(-1 - n).join("/"));
+  return [...names, wholePath(path, folder)].map(shortened);
+}
+function shownPath(path, onRow, folder) {
+  const whole = wholePath(path, folder);
+  const others = onRow.filter((other) => wholePath(other, folder) !== whole);
+  const isTaken = (name) => others.some((other) => wholePath(other, folder).endsWith(`/${name}`) || namesOf(other, folder).includes(name));
+  return namesOf(path, folder).find((name) => !isTaken(name)) ?? whole;
+}
+
 // ../core/domain/help-steps.ts
 var COMMAND_LABEL_CHARS = 64;
 var commandLabel = (command) => clipLabel(command, COMMAND_LABEL_CHARS);
@@ -2021,7 +2112,7 @@ function copiedCommandLabel(help) {
   return help.computer === undefined ? help.name ?? commandLabel(help.command) : commandLabel(`for ${help.computer}: ${help.name ?? help.command}`);
 }
 function helpLabel(help) {
-  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${copiedCommandLabel(help)}` : `Open ${help.name ?? linkName(help.url)}`;
+  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" || help.kind === "copy-file" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${copiedCommandLabel(help)}` : `Open ${help.name ?? linkName(help.url)}`;
 }
 function steps(helps) {
   const copy = helps.find((h) => h.kind === "copy" && !isPromptCommand(h.text));
@@ -2095,7 +2186,10 @@ function stepThere(s, there) {
   return { label: only && kept.length === 1 ? helpLabel(only) : s.label, step: kept, hostLabel: s.label };
 }
 function stepsOf(item, prs, there = null) {
-  const all = [...steps(item.helps.map((h) => withLinkName(h, prs))), ...prSteps(item, prs)];
+  const helps = item.helps.map((h) => clipboardStep(h) ?? withLinkName(h, prs));
+  const files = helps.flatMap((h) => h.kind === "copy-file" || h.kind === "open" ? [h.path] : []);
+  const parts = helps.map((h) => h.kind === "copy-file" ? { ...h, name: `the text in ${shownPath(h.path, files, prs.folder)}` } : h);
+  const all = [...steps(parts), ...prSteps(item, prs)];
   return there === null ? all : all.map((s) => stepThere(s, there));
 }
 function stepIconKind(step) {
@@ -2104,7 +2198,9 @@ function stepIconKind(step) {
   if (step.step.some((h) => h.kind === "run"))
     return "run";
   const first = step.step[0]?.kind;
-  return first === "copy" || first === "terminal" ? "copy" : first === "open" || first === "link" ? "open" : undefined;
+  if (first === undefined)
+    return;
+  return first === "open" || first === "link" ? "open" : "copy";
 }
 function helpEffect(item, help) {
   switch (help.kind) {
@@ -2116,6 +2212,8 @@ function helpEffect(item, help) {
       return { kind: "open", target: help.url, name: help.name ?? linkName(help.url) };
     case "copy":
       return { kind: "copy", text: help.text, name: help.name ?? "snippet", isCommand: false };
+    case "copy-file":
+      return help;
     case "terminal": {
       const name = help.name ?? clipLabel(help.command, 32);
       return help.computer === undefined ? { kind: "copy", text: help.command, name, isCommand: true } : { kind: "copy", text: help.command, name: `${name} for ${help.computer}`, isCommand: false };
@@ -2806,7 +2904,14 @@ function isUndoable(c) {
 function pendingResult(effects, at, pressId) {
   return {
     state: "pending",
-    parts: effects.flatMap((e) => e.kind === "send" ? [] : [{ kind: e.kind, name: e.name, isCommand: e.kind === "copy" && e.isCommand, error: null }]),
+    parts: effects.flatMap((e) => e.kind === "send" ? [] : [
+      {
+        kind: e.kind === "copy-file" ? "copy" : e.kind,
+        name: e.name,
+        isCommand: e.kind === "copy" && e.isCommand,
+        error: null
+      }
+    ]),
     at,
     ...pressId ? { pressId } : {}
   };
@@ -11850,21 +11955,78 @@ function rowFromText({ name, origin }) {
   return parts.length > 0 ? `${FROM} ${parts.join(DOT)}` : null;
 }
 
+// ../core/domain/file-text.ts
+var COPIED_FILE_LIMIT = 1024 * 1024;
+var GONE_CODE2 = 3;
+var NO_FILE_CODE = 4;
+var TOO_LARGE_CODE = 5;
+var CHANGED_CODE = 6;
+var READ = `
+case $1 in "~/"*) path=$HOME/\${1#??} ;; *) path=$1 ;; esac
+real=$(readlink -n -f "$path" && printf end) || exit ${GONE_CODE2}
+real=\${real%end}
+[ -e "$real" ] || exit ${GONE_CODE2}
+[ -f "$real" ] || exit ${NO_FILE_CODE}
+size=$(wc -c < "$real") || exit 1
+[ "$size" -le "$2" ] || exit ${TOO_LARGE_CODE}
+head -c "$2" "$real" || exit 1
+[ "$(wc -c < "$real")" -eq "$size" ] || exit ${CHANGED_CODE}
+printf end
+`;
+var READ_TIMEOUT_MS = 1e4;
+var FILE_REFUSALS = {
+  "no-folder": "the session's folder is not known",
+  gone: "it no longer exists",
+  "not-a-file": "it is not a file",
+  "too-large": "it is over 1 MB",
+  changed: "it changed while the inbox read it",
+  unread: "the inbox could not read it"
+};
+var REFUSAL_OF_CODE = new Map([
+  [GONE_CODE2, "gone"],
+  [NO_FILE_CODE, "not-a-file"],
+  [TOO_LARGE_CODE, "too-large"],
+  [CHANGED_CODE, "changed"]
+]);
+var NOT_TEXT = /[\0\u{fffd}]/u;
+var copyProblem = (text) => text === "" ? "it is empty" : NOT_TEXT.test(text) ? "it is not a text file" : null;
+async function copyFileText(run, path, folder, copy) {
+  const isFromAnywhere = path.startsWith("~/") || isAbsolutePathOn(folder, path);
+  if (!isFromAnywhere && !folder)
+    return FILE_REFUSALS["no-folder"];
+  const target = isFromAnywhere || !folder ? path : joinPath(folder, path.replace(/^\.\//, ""));
+  const argv = ["sh", "-c", READ, "sh", target, String(COPIED_FILE_LIMIT)];
+  const read = await run(argv, { cwd: "/", timeoutMs: READ_TIMEOUT_MS });
+  const isWhole = read.code === 0 && read.stdout.endsWith("end");
+  if (!isWhole)
+    return FILE_REFUSALS[REFUSAL_OF_CODE.get(read.code) ?? "unread"];
+  const text = read.stdout.slice(0, -"end".length);
+  return copyProblem(text) ?? copy(text);
+}
+
 // src/run-here.ts
 var isOpenedHere = (target, projectFolder, appHome) => /^https?:\/\//.test(target) || isAbsolutePathOn(appHome, target) || target.startsWith("~/") || projectFolder !== null;
 function isRunHere(effects, projectFolder, machine = null, appHome = null) {
-  return effects.length > 0 && effects.every((e) => e.kind === "copy" || e.kind === "open" && (machine !== null || isOpenedHere(e.target, projectFolder, appHome)));
+  const isReachedHere = (target) => machine !== null || isOpenedHere(target, projectFolder, appHome);
+  return effects.length > 0 && effects.every((e) => e.kind === "copy" || e.kind === "open" && isReachedHere(e.target) || e.kind === "copy-file" && isReachedHere(e.path));
 }
 var isOnlyThere = (target) => !/^https?:\/\//i.test(target) || isLoopbackLink(target);
+async function runEffect(e, io) {
+  const copy = (text) => {
+    io.copy(text);
+    return null;
+  };
+  if (e.kind === "copy")
+    return copy(e.text);
+  if (e.kind === "copy-file")
+    return copyFileText(io.runThere, e.path, io.projectFolder, copy);
+  const isElsewhere = io.machine !== null && isOnlyThere(e.target);
+  return isElsewhere ? `it is on ${io.machine}` : openTarget(io.run, e.target, io.projectFolder ?? "/", io.home);
+}
 async function runHere(effects, pending, io) {
   const parts = pending.parts.map((p) => ({ ...p }));
   for (const [i, e] of effects.entries()) {
-    if (e.kind === "copy") {
-      io.copy(e.text);
-      continue;
-    }
-    const isElsewhere = io.machine !== null && isOnlyThere(e.target);
-    const error = isElsewhere ? `it is on ${io.machine}` : await openTarget(io.run, e.target, io.projectFolder ?? "/", io.home);
+    const error = await runEffect(e, io);
     if (error === null)
       continue;
     parts[i] = { ...parts[i], error };
@@ -15208,15 +15370,15 @@ var wordsOf = (b) => b.kind === "note" && b.bar === undefined || b.kind === "rul
 ${b.under ?? ""}` : b.kind === "banner" ? b.cause ?? `${b.banner.lead}
 ${b.banner.body ?? ""}` : b.kind === "empty" && b.isAtTop ? `${b.empty.title}
 ${b.empty.hint ?? ""}` : null;
-function partsOf(was, b) {
+function partsOf2(was, b) {
   if (was.kind !== b.kind)
     return null;
   if (isParted(was) && isParted(b))
     return changedParts(was, b);
   return wordsOf(was) !== wordsOf(b) ? null : [];
 }
-var isFormOf = (s, b) => partsOf(s.from, b)?.length === 0;
-var isOtherForm = (was, b) => partsOf(was, b)?.length !== 0;
+var isFormOf = (s, b) => partsOf2(s.from, b)?.length === 0;
+var isOtherForm = (was, b) => partsOf2(was, b)?.length !== 0;
 function startSwap(was, b, parts, now, isInput, height) {
   const isAdded = isParted(was) && parts !== null && parts.every((part) => partKeyOf(was, part) === "");
   return {
@@ -15239,7 +15401,7 @@ function stepBlockSwap(last, was, b, now, isStartable, isAfterInput, height) {
     if (isFormOf(live, b))
       return { ...live, to: b, inAt: now, isBack: true };
     if (isInput && isOtherForm(live.to, b)) {
-      return partsOf(live.from, b) === null ? startSwap(live.from, b, null, now, true, live.fromHeight) : null;
+      return partsOf2(live.from, b) === null ? startSwap(live.from, b, null, now, true, live.fromHeight) : null;
     }
     const more = live.from.kind === b.kind && isParted(live.from) && isParted(b) ? changedParts(live.from, b) : null;
     const added = live.parts && more ? more.filter((part) => !live.parts?.includes(part)) : [];
@@ -15247,14 +15409,14 @@ function stepBlockSwap(last, was, b, now, isStartable, isAfterInput, height) {
     const outUntil = added.length > 0 ? Math.max(live.outUntil, now + LEAVE_FADE_MS) : live.outUntil;
     return { ...live, to: b, parts, outUntil, inAt: now >= outUntil ? now : null };
   }
-  const parts = was === undefined ? [] : partsOf(was, b);
+  const parts = was === undefined ? [] : partsOf2(was, b);
   if (was === undefined || !isStartable || parts?.length === 0)
     return live;
   if (isInput && parts !== null)
     return live;
   return startSwap(was, b, parts, now, isInput, height);
 }
-var waitsForBoxRest = (live, was, b, isShown, isInput) => live === null && was !== undefined && isShown && !isInput && partsOf(was, b)?.length !== 0;
+var waitsForBoxRest = (live, was, b, isShown, isInput) => live === null && was !== undefined && isShown && !isInput && partsOf2(was, b)?.length !== 0;
 function withPartsOf(b, from, parts) {
   const held = (part) => parts.includes(part);
   if (b.kind === "project" || from.kind === "project") {
@@ -15976,8 +16138,8 @@ function stepPrLine(last, line, b, now, isFirst, isInput, isSameLine, isAnswer =
 }
 var isDone = (r) => isDoneResult(shownResultOf(r));
 var isSameResult = (a, b) => a.tone === b.tone && isDone(a) === isDone(b);
-var partsOf2 = (l) => [...l.status ? [l.status.text] : [], ...l.unlisted];
-var isSameStatus = (a, b) => partsOf2(b).length >= partsOf2(a).length;
+var partsOf3 = (l) => [...l.status ? [l.status.text] : [], ...l.unlisted];
+var isSameStatus = (a, b) => partsOf3(b).length >= partsOf3(a).length;
 var doesOf2 = (b) => JSON.stringify(b.does);
 var isSameButtons = (a, b) => a.length <= b.length && a.every((x, i) => b[i] !== undefined && doesOf2(x) === doesOf2(b[i]));
 function stepAdded2(last, buttons, now) {
@@ -19200,7 +19362,7 @@ function keptPages(pages, recent, isListed) {
 }
 
 // src/nav-stack.ts
-var HOME = { at: "home", isHelpShown: false, leftKey: null };
+var HOME2 = { at: "home", isHelpShown: false, leftKey: null };
 var isLive = (key, tree) => {
   const state = tree.byKey.get(key)?.summary.state;
   return state !== undefined && state !== "ended";
@@ -19234,7 +19396,7 @@ function pathOf2(stack, live) {
 function openSession(stack, key, live) {
   if (topKeyOf(stack, live) === key)
     return { ...stack, isHelpShown: false };
-  return key === live.followedKey ? HOME : { ...HOME, at: { key, above: ancestorsOf(key, live.tree) } };
+  return key === live.followedKey ? HOME2 : { ...HOME2, at: { key, above: ancestorsOf(key, live.tree) } };
 }
 function goUpTo(stack, page, live) {
   const leftKey = topKeyOf(stack, live);
@@ -19242,8 +19404,8 @@ function goUpTo(stack, page, live) {
   if (isUnderHelp)
     return { ...stack, isHelpShown: false };
   if (page.is === "session")
-    return { ...openSession(HOME, page.key, live), leftKey };
-  return { ...HOME, at: live.followedKey === null ? "home" : "all", leftKey };
+    return { ...openSession(HOME2, page.key, live), leftKey };
+  return { ...HOME2, at: live.followedKey === null ? "home" : "all", leftKey };
 }
 function goBack(stack, live) {
   const above = pathOf2(stack, live).at(stack.isHelpShown ? -1 : -2);
@@ -19251,7 +19413,7 @@ function goBack(stack, live) {
 }
 var moved = (stack) => stack.leftKey === null ? stack : { ...stack, leftKey: null };
 var toggleHelp = (stack) => ({ ...stack, isHelpShown: !stack.isHelpShown });
-var followTerminal = (stack) => stack.at === "all" ? stack : HOME;
+var followTerminal = (stack) => stack.at === "all" ? stack : HOME2;
 
 // src/scope.ts
 function sessionsAt(provider, followedKey, now) {
@@ -20356,7 +20518,7 @@ var EVERY_SESSION = { kind: "all" };
 
 class PanePages {
   pane;
-  stack = HOME;
+  stack = HOME2;
   page;
   kept = new Map;
   sessions;
@@ -20445,9 +20607,9 @@ class PanePages {
   leaveTab(cx) {
     if (this.isReplyOpen)
       return;
-    if (JSON.stringify(this.stack) === JSON.stringify(HOME))
+    if (JSON.stringify(this.stack) === JSON.stringify(HOME2))
       return;
-    this.stack = HOME;
+    this.stack = HOME2;
     this.settle("follow", cx);
     this.turn = null;
   }
@@ -20867,7 +21029,7 @@ function readHooksOf(look, cx) {
 }
 
 // src/reduced-motion.ts
-var READ = ["defaults", "read", "com.apple.universalaccess", "reduceMotion"];
+var READ2 = ["defaults", "read", "com.apple.universalaccess", "reduceMotion"];
 var READ_MS = 5000;
 var READ_CODE = 0;
 var UNSET_CODE = 1;
@@ -20889,7 +21051,7 @@ class ReducedMotion {
     if (!isDue)
       return;
     this.reads.run("reduced motion", true, cx, async () => {
-      const { code, stdout } = await this.run(READ, { cwd: "/", timeoutMs: READ_MS });
+      const { code, stdout } = await this.run(READ2, { cwd: "/", timeoutMs: READ_MS });
       if (code === READ_CODE)
         this.isOn = stdout.trim() === "1";
       else if (code === UNSET_CODE)
@@ -21004,7 +21166,7 @@ async function parsed(text, file, clock, tries) {
 var UNKNOWN_HOME = "app-home-not-read";
 var REMOTE_TIMEOUT_MS = 1e4;
 var CKSUM_READ_FAILED = 1;
-var READ_TIMEOUT_MS = 30000;
+var READ_TIMEOUT_MS2 = 30000;
 function within(p, ms, clock) {
   return new Promise((resolve, reject) => {
     const deadline = clock.timer.after(ms, () => reject(new Error(`no answer within ${ms / 1000} s`)));
@@ -21074,7 +21236,7 @@ function placesOn(calls, local, ioOn) {
         if (sum !== "" && (sum === fileNameOf(held()) || !tries.isDue(sum, Date.now())))
           return UNCHANGED;
         let failure = null;
-        const readText = (p) => within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS, clock).catch((e) => {
+        const readText = (p) => within(calls.readTextFile(p, { on: machine }), READ_TIMEOUT_MS2, clock).catch((e) => {
           if (!isTooLargeError(e))
             failure = String(e);
           throw e;
@@ -22884,7 +23046,7 @@ var lastWordEl = (word, after) => h_flex11().flex_wrap().items_start().min_w(0).
 var fillReachEl = (el, pad) => el.px(pad).mx(-pad);
 var nameColorOf = (level, t) => level === "faint" ? faintOf(t) : t.muted;
 var SHOWN_PART = { opacity: 1, duration: LEAVE_FADE_MS };
-function partsOf3(prefix, id, mark, p) {
+function partsOf4(prefix, id, mark, p) {
   const m = p.motion.get(id);
   const swap = m?.blockSwap ?? null;
   const inAt = swap?.inWaitMs == null ? null : (p.boxes.at(contentBoxId(id, m)) ?? p.now) + swap.inWaitMs;
@@ -22900,7 +23062,7 @@ function partsOf3(prefix, id, mark, p) {
 var labelTextEl = (text, count, isCut) => h_flex11().min_w(0).max_w_full().items_start().child(div26().min_w(0).when(isCut, (e) => e.truncate()).when(!isCut, (e) => e.whitespace_normal()).child(text)).children(count === null ? [] : [div26().flex_none().pl(SMALL_GAP).child(`${count}`)]);
 function labelEl2(b, p, isInert) {
   const { t } = p;
-  const { partEl, areButtonsLeaving } = partsOf3("label", b.id, b.mark, p);
+  const { partEl, areButtonsLeaving } = partsOf4("label", b.id, b.mark, p);
   const buttons = h_flex11().flex_none().flex_wrap().max_w_full().gap(CONTROL_GAP).items_center().children(lineEndButtonEls(b.buttons, p, isInert || areButtonsLeaving, FILL_PAD));
   if (b.opens !== undefined)
     return sessionLabelEl(b, b.opens, buttons, p, isInert);
@@ -22918,7 +23080,7 @@ function statusEl(s, p, isInert) {
   const { t } = p;
   if (s.does !== undefined)
     return helpLineEl(s, s.does, p);
-  const { partEl, areButtonsLeaving } = partsOf3("status", s.id, s.mark, p);
+  const { partEl, areButtonsLeaving } = partsOf4("status", s.id, s.mark, p);
   const changedTint = stepTintOf(s, p);
   const words = nameWords(s.name).map((word) => word.replaceAll(" ", NO_BREAK_SPACE2));
   const nameWordEl = (text) => statusPartEl(text).when(s.isBold, (e) => e.font_semibold()).when(s.nameLevel !== "plain", (e) => e.text_color(nameColorOf(s.nameLevel, t))).when(s.nameTone !== undefined, (e) => e.text_color(colorOf(t, s.nameTone ?? "needsYou"))).when(changedTint !== null, (e) => e.text_color(changedTint ?? t.foreground));
@@ -22951,7 +23113,7 @@ var dotEl = (isWorking, t) => {
 function projectEl(b, p, isInert) {
   const { t } = p;
   const { opens } = b;
-  const { partEl } = partsOf3("project", b.id, null, p);
+  const { partEl } = partsOf4("project", b.id, null, p);
   const line = h_flex12().pl(p.edge).pr(p.edge).py(padOf(b)).items_start().text_size(HEAD_TEXT).line_height(HEAD_LINE).child(partEl("name", div27().min_w(0).whitespace_normal().font_semibold().child(b.name))).child(partEl("owner", div27().flex_1().min_w(0).truncate().text_color(t.muted).when(b.owner !== null, (e) => e.ml(CONTROL_GAP).child(b.owner ?? "")))).when(opens !== null, (e) => e.child(pageArrowEl(faintOf(t)).h(HEAD_LINE_PT).ml(INSET)));
   if (opens === null)
     return line;
@@ -22967,7 +23129,7 @@ function projectEl(b, p, isInert) {
 }
 function goalEl(b, p, isInert) {
   const { t } = p;
-  const { partEl } = partsOf3("goal", b.id, null, p);
+  const { partEl } = partsOf4("goal", b.id, null, p);
   const { toggle } = b;
   const words = h_flex12().flex_1().min_w(0).flex_wrap().items_start().when(b.origin !== null, (e) => e.gap_x(CONTROL_GAP)).child(partEl("name", div27().min_w(0).max_w_full().whitespace_normal().text_color(supportingOf(t)).child(b.text))).child(partEl("owner", div27().min_w(0).max_w_full().whitespace_normal().text_color(t.muted).child(b.origin ?? "")));
   const bar = b.bar === null ? [] : [smallGoalBarEl(b.id, b.bar, p)];
@@ -22987,7 +23149,7 @@ function goalEl(b, p, isInert) {
 }
 function workEl(b, p, isInert) {
   const { t } = p;
-  const { partEl } = partsOf3("work", b.id, null, p);
+  const { partEl } = partsOf4("work", b.id, null, p);
   const { opens, toggle } = b;
   const text = div27().text_color(b.name === null ? t.foreground : t.muted).child(b.text);
   const nameEl = (name) => div27().min_w(0).truncate().when(b.isLink, (e) => e.text_color(supportingOf(t))).when(!b.isLink, (e) => e.font_medium()).child(name);
@@ -23688,7 +23850,7 @@ function changeEl({ mark, name, word }, t) {
 }
 function sinceEl(b, p, isInert) {
   const { t } = p;
-  const { partEl } = partsOf3("since", b.id, null, p);
+  const { partEl } = partsOf4("since", b.id, null, p);
   const title = h_flex21().id(`since ${b.id}`).items_start().px(p.edge).py(LIST_GAP).rounded(FILL_RADIUS).accessibility_label(b.title).when(!isInert, (e) => e.active((s) => s.bg(pressedFillOf(t))).on_click((e, cx) => {
     if (p.takesClick(e, foldOf(b.toggle.does)))
       p.press(b.toggle, cx, e.modifiers.alt);
@@ -27960,6 +28122,7 @@ function herdrIo(calls) {
   const hereIo = (projectFolder, machine, cx) => ({
     machine,
     run: herdrRun,
+    runThere: runOn(calls, machine),
     home: calls.home(),
     projectFolder,
     copy: (text) => cx.write_to_clipboard(text)

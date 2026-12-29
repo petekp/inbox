@@ -5,6 +5,7 @@ import { stat } from 'node:fs/promises'
 
 import { delegatesSettled } from '../../core/domain/children'
 import { ghFinder, ghIn } from '../../core/domain/gh'
+import { copyFileText } from '../../core/domain/file-text'
 import { openTarget } from '../../core/domain/open-targets'
 import type { PrShared } from '../../core/domain/pr-fetch'
 import { NO_PR_SHARED } from '../../core/domain/pr-fetch'
@@ -222,7 +223,9 @@ export function agySessions(
           ? NO_CONVERSATION_SCROLL
           : e.kind === 'copy'
             ? copyToClipboard(e.text, run)
-            : openTarget(run, e.target, s.root ?? '', deps.home),
+            : e.kind === 'copy-file'
+              ? copyFileText(run, e.path, s.root, text => copyToClipboard(text, run))
+              : openTarget(run, e.target, s.root ?? '', deps.home),
       refreshPrsIfDue: async () => fetchPrsWhenDue(id, await store.read(), true),
       checkDelegatesIfDue: () => checkDelegatesWhenDue(id),
       refreshPrs: () => prFetches.fetchNow(id, () => fetchPrs(hostFor(id, 'existing'), true, true), true),

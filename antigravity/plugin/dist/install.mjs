@@ -87,6 +87,16 @@ function isRowTab(tab) {
 }
 var ROW_TABS = TAB_NAMES.filter((t) => isRowTab(t.id));
 
+// ../core/domain/clipboard-steps.ts
+var CLIPBOARD = /(?:pbcopy|wl-copy|xclip +-sel(?:ection)? +clip(?:board)?)/.source;
+var WORD = /('[^']+'|"[^"$\x60\\!]+"|(?:[^\s'"$\x60\\|&;<>()*?[\]{}!#]|\\[^\n])+)/.source;
+var FILE_FORMS = [new RegExp(`^${CLIPBOARD} *< *${WORD}$`), new RegExp(`^cat +${WORD} *\\| *${CLIPBOARD}$`)];
+var TEXT_FORMS = [
+  new RegExp(`^${CLIPBOARD} *<<< *${WORD}$`),
+  new RegExp(`^printf +(?:%s|'%s'|"%s") +${WORD} *\\| *${CLIPBOARD}$`)
+];
+var ECHO_FORM = new RegExp(`^(?:echo(?: +-n)?|printf) +${WORD} *\\| *${CLIPBOARD}$`);
+
 // ../core/domain/open-targets.ts
 var types = (names) => new Set(names.trim().split(/\s+/));
 var SHOWN_TYPES = types(`
@@ -297,13 +307,13 @@ var INLINE = new RegExp(
 // ../core/domain/plain-text.ts
 var LINE_MARKER = new RegExp(`^[ \\t]*(?:-[ \\t]+(?=\\S)|\\*[ \\t]+(?=[\\p{L}\\p{Co}"'\u201C\u2018[(]|\\*\\*\\S)|#{2,6}[ \\t]+(?=\\S)|#[ \\t]+(?=\\p{Lu}))`, "gmu");
 
-// ../core/domain/gh.ts
-var GH_TIMEOUT_MS = 2e4;
-
 // ../core/domain/forge.ts
 function cliName(forge) {
   return forge === "gitlab" ? "glab" : "gh";
 }
+
+// ../core/domain/gh.ts
+var GH_TIMEOUT_MS = 2e4;
 
 // ../core/domain/pr-refs.ts
 var PR_VERB = [

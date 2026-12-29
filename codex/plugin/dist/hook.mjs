@@ -342,9 +342,9 @@ function isAbsolutePathOn(hostPath, path) {
   return path.startsWith("/") || hostPath !== null && isWindowsPath(hostPath) && isWindowsPath(path);
 }
 function homeFolder(env) {
-  const { HOME, USERPROFILE } = env;
+  const { HOME: HOME2, USERPROFILE } = env;
   const isWindowsProfile = USERPROFILE !== void 0 && isWindowsPath(USERPROFILE);
-  const home = isWindowsProfile && !(HOME && isWindowsPath(HOME)) ? USERPROFILE : HOME || USERPROFILE;
+  const home = isWindowsProfile && !(HOME2 && isWindowsPath(HOME2)) ? USERPROFILE : HOME2 || USERPROFILE;
   return home && isAbsolutePath(home) ? home : null;
 }
 function pathSeparator(path) {
@@ -1385,6 +1385,42 @@ async function mapFiles(files2, read) {
   return result;
 }
 
+// ../core/domain/clipboard-steps.ts
+var CLIPBOARD = /(?:pbcopy|wl-copy|xclip +-sel(?:ection)? +clip(?:board)?)/.source;
+var WORD = /('[^']+'|"[^"$\x60\\!]+"|(?:[^\s'"$\x60\\|&;<>()*?[\]{}!#]|\\[^\n])+)/.source;
+var FILE_FORMS = [new RegExp(`^${CLIPBOARD} *< *${WORD}$`), new RegExp(`^cat +${WORD} *\\| *${CLIPBOARD}$`)];
+var TEXT_FORMS = [
+  new RegExp(`^${CLIPBOARD} *<<< *${WORD}$`),
+  new RegExp(`^printf +(?:%s|'%s'|"%s") +${WORD} *\\| *${CLIPBOARD}$`)
+];
+var ECHO_FORM = new RegExp(`^(?:echo(?: +-n)?|printf) +${WORD} *\\| *${CLIPBOARD}$`);
+var READ_OTHERWISE = /^-|[\\%]/;
+var LABEL_CHARS = 40;
+var wordIn = (command, forms) => forms.map((form) => form.exec(command)?.[1]).find((word) => word !== void 0) ?? null;
+var isReadAsWritten = (word) => /^['"]/.test(word) || !/~|^=/.test(word);
+var unquoted = (word) => /^['"]/.test(word) ? word.slice(1, -1) : word.replace(/\\(.)/g, "$1");
+function fileCopy(word) {
+  const path = unquoted(word);
+  const isOption = path.startsWith("-");
+  const isQuotedTilde = path.startsWith("~") && !word.startsWith("~/");
+  const isExact = isReadAsWritten(word.replace(/^~\//, ""));
+  return isOption || isQuotedTilde || !isExact ? null : { kind: "copy-file", path };
+}
+function clipboardStep(help) {
+  const isCommandHere = help.kind === "run" || help.kind === "terminal" && help.computer === void 0;
+  if (!isCommandHere) return null;
+  const command = help.command.trim();
+  const file = wordIn(command, FILE_FORMS);
+  if (file !== null) return fileCopy(file);
+  const echoed = wordIn(command, [ECHO_FORM]);
+  const isEchoedAsWritten = echoed !== null && !READ_OTHERWISE.test(unquoted(echoed));
+  const word = wordIn(command, TEXT_FORMS) ?? (isEchoedAsWritten ? echoed : null);
+  if (word === null || !isReadAsWritten(word)) return null;
+  const text3 = unquoted(word);
+  const shown = clipLabel(text3.trim().replace(/\s+/g, " "), LABEL_CHARS);
+  return { kind: "copy", text: text3, name: `the text \u201C${shown}\u201D` };
+}
+
 // ../core/domain/private-host.ts
 function ipv4Of(host) {
   const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
@@ -1999,7 +2035,7 @@ for d in $dirs; do
 done
 `;
 var hostKey = (h) => h.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/:\d+$/, "");
-var unquoted = (s) => s.trim().replace(/^(["'])(.*)\1$/, "$2");
+var unquoted2 = (s) => s.trim().replace(/^(["'])(.*)\1$/, "$2");
 function glabHostsOf(printed2) {
   const hosts = /* @__PURE__ */ new Set(["gitlab.com"]);
   const ssh = /* @__PURE__ */ new Map();
@@ -2018,10 +2054,10 @@ function glabHostsOf(printed2) {
   let current = null;
   for (const line of under) {
     const isHostKey = indentOf(line) === hostIndent;
-    if (isHostKey) current = hostKey(unquoted(line.trim().replace(/:\s*$/, "")));
+    if (isHostKey) current = hostKey(unquoted2(line.trim().replace(/:\s*$/, "")));
     if (isHostKey && current) hosts.add(current);
     const sshHost = /^\s*ssh_host:\s*(.+)$/.exec(line)?.[1];
-    if (!isHostKey && current && sshHost) ssh.set(hostKey(unquoted(sshHost)), current);
+    if (!isHostKey && current && sshHost) ssh.set(hostKey(unquoted2(sshHost)), current);
   }
   return { hosts, ssh };
 }
@@ -2056,9 +2092,13 @@ async function gitPlaceIn(run2, folder) {
   };
   const needsGlabHosts = listed !== null && !isOnGithub && listed.some((r) => isOnOtherHost(r.url));
   const gitlabHosts = needsGlabHosts ? await gitlabHostsFor(run2, folder, listed) : DEFAULT_GLAB_HOSTS;
+  const paths = [...new Set((listed ?? []).flatMap((r) => remotePathOf(r.url) ?? []))];
+  const repo = listed ? forgeRepoIn(listed, gitlabHosts) : void 0;
+  const isRepoOnlyPath = paths.every((path) => repo && pathOfRepo(repo) === path);
   return {
     branch: branch.code === 0 ? branch.stdout.trim() || null : null,
-    repo: listed ? forgeRepoIn(listed, gitlabHosts) : void 0
+    repo,
+    ...isRepoOnlyPath ? {} : { remotePaths: paths }
   };
 }
 var DEFAULT_GLAB_HOSTS = { hosts: /* @__PURE__ */ new Set(["gitlab.com"]), ssh: /* @__PURE__ */ new Map(), isRead: true };
@@ -2095,6 +2135,9 @@ function otherHostOf(url) {
   const host = m?.[1] ?? m?.[2] ?? m?.[3];
   return host && m?.[4] ? { host: host.toLowerCase(), path: m[4], isSsh: !m[1] } : null;
 }
+var REMOTE_PATH = /^(?:(?:https?|ssh|git):\/\/(?:[^@/]+@)?[\w.-]+(?::\d+)?\/|(?:[^@/:]+@)?[\w.-]+:)((?:[\w.-]+\/)+[\w.-]+?)(?:\.git)?\/?$/;
+var remotePathOf = (url) => REMOTE_PATH.exec(url)?.[1]?.toLowerCase() ?? null;
+var pathOfRepo = (repo) => (forgeOfRepo(repo) === "gitlab" ? gitlabParts(repo).path : repo).toLowerCase();
 function gitlabRepoOf(url, known) {
   const remote = otherHostOf(url);
   if (!remote) return null;
@@ -2128,6 +2171,10 @@ var PR_WORD_BEFORE = {
 var LIST_JOIN = /^[\s*_)\]]*,?[\s*_(\[]*(?:(?:and|or|then|&)[\s*_(\[]*)?$/i;
 function namedPrs(text3, known, repo) {
   return uniqueRefs(mentionedPrs(text3, known, repo).map((m) => m.ref));
+}
+function qualifiedPrs(text3, known, repo) {
+  const named2 = mentionedPrs(proseOf(text3), known, repo).filter((m) => !m.isBare);
+  return uniqueRefs(named2.map((m) => m.ref));
 }
 var CODE_OR_QUOTE = /^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[^\n]*$|(?![\s\S]))|`[^`\n]+`|^[ \t]*>[^\n]*$/gm;
 function proseOf(text3) {
@@ -2397,10 +2444,12 @@ function tabPrs(links) {
 function sessionPrs(s) {
   const { branchRef, views } = s.prViews;
   const linked = tabPrs(s.ledger);
-  const refs = branchRef ? [...linked, branchRef] : linked;
+  const known = /* @__PURE__ */ new Set([...linked, ...branchRef ? [branchRef] : []]);
+  const refs = [...known, ...(s.ledger.otherPrs ?? []).filter((ref) => !known.has(ref))];
   return {
     tracked: refs.map((ref) => ({ ref, url: views[ref]?.url ?? null })),
-    repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null
+    repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null,
+    folder: s.place?.folder ?? null
   };
 }
 function isLeftOut(prState, ref, made = []) {
@@ -2891,6 +2940,51 @@ function openPointEffects(item, name, there = null) {
   return copy === null ? [{ kind: "open", target: point.preview, name: point.name }] : [{ kind: "copy", ...copy, isCommand: false }];
 }
 
+// ../core/domain/shown-paths.ts
+var PATH_CHARS = 48;
+var HOME = /^(?:\/Users\/[^/]+|\/home\/[^/]+|\/root)(?=\/|$)/;
+var SCRATCH = /^(?:\/private)?\/tmp\/claude-\d+\/([^/]+)\/[^/]+\/scratchpad\/(.+)$/;
+var slugOf = (folder) => folder.replace(/[^A-Za-z0-9]/g, "-");
+var partsOf = (path) => path.split("/").filter((part) => part !== "" && part !== ".");
+function wholePath(path, folder) {
+  const isFromAnywhere = isAbsolutePathOn(folder, path) || path.startsWith("~/");
+  const isKept2 = isFromAnywhere || !folder || partsOf(path).includes("..");
+  const full = isKept2 ? path : joinPath(folder, path);
+  const home = folder ? HOME.exec(folder)?.[0] : void 0;
+  const isInHome = home !== void 0 && full.startsWith(`${home}/`);
+  const fromHome = isInHome ? `~${full.slice(home.length)}` : full;
+  return `${fromHome.startsWith("/") ? "/" : ""}${partsOf(fromHome).join("/")}`;
+}
+function pathInside(path, folder) {
+  const whole = wholePath(path, folder);
+  if (partsOf(whole).includes("..")) return null;
+  const isFromAnywhere = /^[~/]/.test(whole);
+  if (!isFromAnywhere) return whole;
+  if (!folder) return null;
+  const top = `${wholePath(folder, folder)}/`;
+  if (whole.startsWith(top)) return whole.slice(top.length);
+  const [, slug, inScratch] = SCRATCH.exec(path) ?? [];
+  return inScratch !== void 0 && slug === slugOf(folder) ? partsOf(inScratch).join("/") : null;
+}
+function shortened(path) {
+  if (path.length <= PATH_CHARS) return path;
+  const [first = "", ...rest] = path.split("/");
+  const start = first === "" ? `/${rest.shift() ?? ""}` : first;
+  const ends = rest.map((_, n) => `${start}/\u2026/${rest.slice(n + 1).join("/")}`).slice(0, -1);
+  return ends.find((end) => end.length <= PATH_CHARS) ?? ends.at(-1) ?? path;
+}
+function namesOf(path, folder) {
+  const inside = pathInside(path, folder)?.split("/") ?? [];
+  const names = inside.map((_, n) => inside.slice(-1 - n).join("/"));
+  return [...names, wholePath(path, folder)].map(shortened);
+}
+function shownPath(path, onRow, folder) {
+  const whole = wholePath(path, folder);
+  const others = onRow.filter((other) => wholePath(other, folder) !== whole);
+  const isTaken = (name) => others.some((other) => wholePath(other, folder).endsWith(`/${name}`) || namesOf(other, folder).includes(name));
+  return namesOf(path, folder).find((name) => !isTaken(name)) ?? whole;
+}
+
 // ../core/domain/help-steps.ts
 var COMMAND_LABEL_CHARS = 64;
 var commandLabel = (command) => clipLabel(command, COMMAND_LABEL_CHARS);
@@ -2898,7 +2992,7 @@ function copiedCommandLabel(help) {
   return help.computer === void 0 ? help.name ?? commandLabel(help.command) : commandLabel(`for ${help.computer}: ${help.name ?? help.command}`);
 }
 function helpLabel(help) {
-  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${copiedCommandLabel(help)}` : `Open ${help.name ?? linkName(help.url)}`;
+  return help.kind === "open" ? `Open ${baseName(help.path)}` : help.kind === "copy" || help.kind === "copy-file" ? `Copy ${help.name ?? "snippet"}` : help.kind === "run" ? `Run ${help.name ?? commandLabel(help.command)}` : help.kind === "terminal" ? `Copy ${copiedCommandLabel(help)}` : `Open ${help.name ?? linkName(help.url)}`;
 }
 function steps(helps) {
   const copy = helps.find((h) => h.kind === "copy" && !isPromptCommand(h.text));
@@ -2973,14 +3067,20 @@ function stepThere(s, there) {
   return { label: only && kept2.length === 1 ? helpLabel(only) : s.label, step: kept2, hostLabel: s.label };
 }
 function stepsOf(item, prs, there = null) {
-  const all = [...steps(item.helps.map((h) => withLinkName(h, prs))), ...prSteps(item, prs)];
+  const helps = item.helps.map((h) => clipboardStep(h) ?? withLinkName(h, prs));
+  const files2 = helps.flatMap((h) => h.kind === "copy-file" || h.kind === "open" ? [h.path] : []);
+  const parts = helps.map(
+    (h) => h.kind === "copy-file" ? { ...h, name: `the text in ${shownPath(h.path, files2, prs.folder)}` } : h
+  );
+  const all = [...steps(parts), ...prSteps(item, prs)];
   return there === null ? all : all.map((s) => stepThere(s, there));
 }
 function stepIconKind(step) {
   if (!step) return void 0;
   if (step.step.some((h) => h.kind === "run")) return "run";
   const first = step.step[0]?.kind;
-  return first === "copy" || first === "terminal" ? "copy" : first === "open" || first === "link" ? "open" : void 0;
+  if (first === void 0) return void 0;
+  return first === "open" || first === "link" ? "open" : "copy";
 }
 function helpEffect(item, help) {
   switch (help.kind) {
@@ -2992,6 +3092,8 @@ function helpEffect(item, help) {
       return { kind: "open", target: help.url, name: help.name ?? linkName(help.url) };
     case "copy":
       return { kind: "copy", text: help.text, name: help.name ?? "snippet", isCommand: false };
+    case "copy-file":
+      return help;
     case "terminal": {
       const name = help.name ?? clipLabel(help.command, 32);
       return help.computer === void 0 ? { kind: "copy", text: help.command, name, isCommand: true } : { kind: "copy", text: help.command, name: `${name} for ${help.computer}`, isCommand: false };
@@ -3097,6 +3199,7 @@ function withoutAgentMessages(text3, keepPositions) {
     return keepPositions ? message2.replace(/[^\n]/g, " ") : "";
   });
 }
+var withoutOtherAgents = (text3) => withoutAgentMessages(text3, false);
 function isAgentMessage(person) {
   const text3 = person ?? "";
   const typed = withoutAgentMessages(text3, false);
@@ -3328,7 +3431,14 @@ function pendingResult(effects, at2, pressId) {
   return {
     state: "pending",
     parts: effects.flatMap(
-      (e) => e.kind === "send" ? [] : [{ kind: e.kind, name: e.name, isCommand: e.kind === "copy" && e.isCommand, error: null }]
+      (e) => e.kind === "send" ? [] : [
+        {
+          kind: e.kind === "copy-file" ? "copy" : e.kind,
+          name: e.name,
+          isCommand: e.kind === "copy" && e.isCommand,
+          error: null
+        }
+      ]
     ),
     at: at2,
     ...pressId ? { pressId } : {}
@@ -7553,6 +7663,66 @@ function prClearActions(prState, links) {
   ];
 }
 
+// ../core/domain/session-repos.ts
+var MAX_REMEMBERED_PRS = 50;
+var GIT_PUSH = /\bgit\b(?:\\\n|[^\n;|&])*\bpush\b/;
+var PUSHED_TO = /^To (\S+)$/gm;
+var pathOfRef = (ref) => pathOfRepo(splitRef(ref).repo);
+function pushedPaths(command, output) {
+  if (!GIT_PUSH.test(command)) return [];
+  return [...output.matchAll(PUSHED_TO)].flatMap((m) => remotePathOf(m[1] ?? "") ?? []);
+}
+function withWorkPaths(ledger, paths) {
+  const known = ledger.workPaths ?? [];
+  const fresh = [...new Set(paths)].filter((path) => !known.includes(path));
+  return fresh.length === 0 ? ledger : { ...ledger, workPaths: [...known, ...fresh] };
+}
+var pathsOfPlace = (place) => [
+  ...place?.repo ? [pathOfRepo(place.repo)] : [],
+  ...place?.remotePaths ?? []
+];
+function withPlaceLeft(ledger, left, next) {
+  const kept2 = pathsOfPlace(next);
+  return withWorkPaths(
+    ledger,
+    pathsOfPlace(left).filter((path) => !kept2.includes(path))
+  );
+}
+function workRepoTest({ ledger, prViews, place }) {
+  const paths = /* @__PURE__ */ new Set([
+    ...pathsOfPlace(place),
+    ...prViews.branchRef ? [pathOfRef(prViews.branchRef)] : [],
+    ...(ledger.madePrs ?? []).map(pathOfRef),
+    ...ledger.workPaths ?? []
+  ]);
+  const isPlaceUnread = place === null;
+  return isPlaceUnread || paths.size === 0 ? null : (ref) => paths.has(pathOfRef(ref));
+}
+function prsPersonNamed(s, text3) {
+  const { tracked: tracked2, repo } = sessionPrs(s);
+  return qualifiedPrs(
+    withoutOtherAgents(text3),
+    tracked2.map((t) => t.ref),
+    repo
+  );
+}
+function withPersonPrs(ledger, refs) {
+  const known = ledger.personPrs ?? [];
+  const fresh = refs.filter((ref) => !known.includes(ref));
+  return fresh.length === 0 ? ledger : { ...ledger, personPrs: [...known, ...fresh].slice(-MAX_REMEMBERED_PRS) };
+}
+function withReplyLinks(s, links) {
+  const { ledger } = s;
+  const isInWorkRepo = workRepoTest(s);
+  const linked = [...(ledger.otherPrs ?? []).filter((ref) => !links.includes(ref)), ...links];
+  if (linked.length === 0) return ledger;
+  const byPerson = new Set((ledger.personPrs ?? []).map((ref) => ref.toLowerCase()));
+  const isOwn = (ref) => isInWorkRepo === null || ledger.prs.includes(ref) || isInWorkRepo(ref) || byPerson.has(ref.toLowerCase());
+  const others = linked.filter((ref) => !isOwn(ref)).slice(-MAX_REMEMBERED_PRS);
+  const hasOthers = ledger.otherPrs !== void 0 || others.length > 0;
+  return { ...ledger, prs: linkedPrs(ledger.prs, linked.filter(isOwn)), ...hasOthers ? { otherPrs: others } : {} };
+}
+
 // ../core/runtime/message-moves.ts
 var isLostAnswer = ({ action, delivery }) => action === "answer" && delivery?.state === "unconfirmed";
 function answeredAgain(s, isPicked) {
@@ -9750,6 +9920,27 @@ function withPrsAskedBack(s, reply) {
   };
 }
 
+// ../core/view/saved-other-prs.ts
+function isActedOn(lastActions, ref) {
+  return Object.keys(lastActions).some((id) => id === prMarkId(ref) || id.startsWith(`${ref} `));
+}
+function withOtherPrsApart(s) {
+  if (s.ledger.otherPrs !== void 0 || s.place === null) return s;
+  const messages2 = [...s.pending.map((p) => p.ex.person), s.turn.person].filter((text3) => text3 !== null);
+  const typed = messages2.filter((text3) => !isAgentMessage(text3));
+  const ledger = withPersonPrs(
+    s.ledger,
+    typed.flatMap((text3) => prsPersonNamed(s, text3))
+  );
+  const named2 = new Set((ledger.personPrs ?? []).map((ref) => ref.toLowerCase()));
+  const isInWorkRepo = workRepoTest(s);
+  const isOther = (ref) => isInWorkRepo !== null && !isInWorkRepo(ref) && !named2.has(ref.toLowerCase()) && !ledger.prOrder?.refs.includes(ref) && !isActedOn(s.lastActions, ref);
+  return {
+    ...s,
+    ledger: { ...ledger, prs: ledger.prs.filter((ref) => !isOther(ref)), otherPrs: ledger.prs.filter(isOther) }
+  };
+}
+
 // ../core/runtime/session-presence.ts
 var TURN_SEEN_MS = 6e4;
 function personHere(s, at2) {
@@ -9853,14 +10044,22 @@ var withLeftPlanChecked = (s, reply, now) => reply.trim() === "" ? s : statusCha
 var LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[\w.-]+\.localhost)(?::\d+)?[^\s"'`)\]]*/g;
 var PR_CREATE = /\b(?:gh\s+pr|glab\s+mr)\s+create\b/;
 function commandFindings(command, output) {
+  const made = PR_CREATE.test(command) ? prRefs(output) : [];
   return {
     lines: [...new Set(output.match(LOCAL_URL) ?? [])].map((url) => `URL in output: ${url}`),
-    prRefs: PR_CREATE.test(command) ? prRefs(output) : []
+    prRefs: made,
+    workPaths: [...pushedPaths(command, output), ...made.map(pathOfRef)]
   };
 }
 function withNewPrRefs(ledger, refs) {
   const fresh = refs.filter((ref) => !ledger.prs.includes(ref));
-  return fresh.length === 0 ? ledger : { ...ledger, prs: linkedPrs(ledger.prs, fresh) };
+  if (fresh.length === 0) return ledger;
+  const { otherPrs } = ledger;
+  return {
+    ...ledger,
+    prs: linkedPrs(ledger.prs, fresh),
+    ...otherPrs ? { otherPrs: otherPrs.filter((ref) => !fresh.includes(ref)) } : {}
+  };
 }
 function withMadePrs(ledger, refs) {
   const made = ledger.madePrs ?? [];
@@ -9982,13 +10181,18 @@ function withoutCutOffTurn(s) {
   return { ...s, turn: NO_TURN, presence: { ...s.presence, ledgerState: isBehind ? "behind" : ledgerState } };
 }
 function placed(s, folder, git) {
+  const isListed = git.repo !== void 0;
+  const remotePaths = isListed ? git.remotePaths : s.place?.remotePaths;
   const place = {
     folder: s.place?.folder || folder,
     branch: git.branch === "HEAD" ? null : git.branch,
-    repo: git.repo === void 0 ? s.place?.repo ?? null : git.repo
+    repo: isListed ? git.repo : s.place?.repo ?? null,
+    ...remotePaths ? { remotePaths } : {}
   };
-  const isSame = s.place?.folder === place.folder && s.place.branch === place.branch && s.place.repo === place.repo;
-  return isSame ? s : { ...s, place };
+  const isSameRepo = s.place?.repo === place.repo && s.place?.remotePaths?.join() === remotePaths?.join();
+  const isSame = s.place?.folder === place.folder && s.place.branch === place.branch && isSameRepo;
+  const moved = isSame ? s : { ...s, place, ledger: withPlaceLeft(s.ledger, s.place, place) };
+  return isListed ? withOtherPrsApart(moved) : moved;
 }
 function startTurn(s) {
   const turn = s.turn.cutOff?.isRead ? { ...NO_TURN, trigger: s.turn.trigger } : s.turn;
@@ -10022,7 +10226,9 @@ ${text3}`;
     told: r.told,
     turn: { ...s.turn, person, trigger: null, press: sentBy?.press ?? s.turn.press }
   };
-  const read = { state: isOwnWords ? withDismissedPrsNamed(state, text3) : state, notes: r.notes };
+  const named2 = isOwnWords ? withDismissedPrsNamed(state, text3) : state;
+  const personPrs = isFromPerson && isOwnWords ? prsPersonNamed(named2, text3) : [];
+  const read = { state: { ...named2, ledger: withPersonPrs(named2.ledger, personPrs) }, notes: r.notes };
   return now === null ? read : withPlanLeftNote(host, withGoalEditedNote(host, read), now);
 }
 function noteActivity(s, line) {
@@ -10033,20 +10239,19 @@ function noteActivity(s, line) {
 function noteCommandOutput(s, command, output) {
   const found = commandFindings(command, output);
   const noted = found.lines.reduce((x, line) => noteActivity(x, line), s);
-  const ledger = withMadePrs(noted.ledger, found.prRefs);
+  const ledger = withWorkPaths(withMadePrs(noted.ledger, found.prRefs), found.workPaths);
   return ledger === noted.ledger ? noted : { ...noted, ledger };
 }
 function endTurn(host, ended, reply, isOpen2, now, { tab = null, queuesEmptyReply = false } = {}) {
   const s = withPrsAskedBack(ended, reply);
-  const { tracked: tracked2, repo } = sessionPrs(s);
-  const named2 = replyPrRefs(
-    reply,
-    repo,
-    tracked2.map((t) => t.ref)
-  );
   const isKept2 = (ref) => !isDismissed(s.lastActions, ref);
-  const links = named2.links.filter(isKept2);
-  const linked = links.length > 0 ? { ...s.ledger, prs: linkedPrs(s.ledger.prs, links) } : s.ledger;
+  const { otherPrs } = s.ledger;
+  const others = new Set(otherPrs);
+  const { tracked: tracked2, repo } = sessionPrs(s);
+  const ownPrs = tracked2.map((t) => t.ref).filter((ref) => !others.has(ref));
+  const named2 = replyPrRefs(reply, repo, ownPrs);
+  const kept2 = otherPrs ? { ...s, ledger: { ...s.ledger, otherPrs: otherPrs.filter(isKept2) } } : s;
+  const linked = withReplyLinks(kept2, named2.links.filter(isKept2));
   const base = {
     ...s,
     ledger: withNewPrRefs(linked, named2.bare.filter(isKept2)),
@@ -10654,8 +10859,10 @@ function notePrompt2(s, text3, now, delegate = null, isSubagent = false) {
 }
 var PERSON_TRIGGERS = /* @__PURE__ */ new Set(["composer", "edit_user_message", "remote_ios"]);
 var isPersonTrigger = (trigger) => trigger !== null && PERSON_TRIGGERS.has(trigger);
-function withUntaggedPrompt(s, turnId) {
-  const untaggedPrompts = [...s.untaggedPrompts, { turnId, ledgerTurn: s.ledger.turn }].slice(-KEPT_PERSON_TURNS);
+function withUntaggedPrompt(s, turnId, text3) {
+  const prs = prsPersonNamed(s, text3);
+  const prompt = { turnId, ledgerTurn: s.ledger.turn, ...prs.length > 0 ? { prs } : {} };
+  const untaggedPrompts = [...s.untaggedPrompts, prompt].slice(-KEPT_PERSON_TURNS);
   return { ...s, untaggedPrompts };
 }
 function withTypedPrompts(s, triggers) {
@@ -10664,7 +10871,10 @@ function withTypedPrompts(s, triggers) {
   return {
     ...s,
     untaggedPrompts,
-    ledger: typed.reduce((ledger, { ledgerTurn }) => withPersonTurn(ledger, ledgerTurn), s.ledger)
+    ledger: typed.reduce(
+      (ledger, { ledgerTurn, prs = [] }) => withPersonPrs(withPersonTurn(ledger, ledgerTurn), prs),
+      s.ledger
+    )
   };
 }
 function patchFiles(patch) {
@@ -13460,9 +13670,10 @@ async function handleHook(input, deps) {
           input.turn_id
         );
         if (r.sentBy !== null) return started;
-        const isUntagged = !isAgentMessage(input.prompt ?? "");
-        const noted = isUntagged && input.turn_id !== void 0 ? withUntaggedPrompt(started, input.turn_id) : started;
-        return isFromPerson ? withTypedTime(messageTyped(noted, now(), input.prompt ?? ""), typed) : noted;
+        const prompt = input.prompt ?? "";
+        const isUntagged = !isAgentMessage(prompt);
+        const noted = isUntagged && input.turn_id !== void 0 ? withUntaggedPrompt(started, input.turn_id, prompt) : started;
+        return isFromPerson ? withTypedTime(messageTyped(noted, now(), prompt), typed) : noted;
       });
       await markArrived(commands, arrival);
       if (!input.agent_id) await handover.settle({ currentTurnId: input.turn_id });
