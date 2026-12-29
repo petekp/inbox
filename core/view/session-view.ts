@@ -68,7 +68,7 @@ export type SessionView = InboxView & {
   turns: Turns
   prs: PrTab
   statusPage: StatusPage
-  /** The Status tab's page: what is left of the goal, who has each step, and what needs the person. */
+  /** The Status tab's page: what is left of the goal, whom each step waits on, and what needs the person. */
   steps: StepsPage
   /** Whether each source the view draws is current. Each PR's is in `sync.prs` by ref. */
   sync: ViewSync

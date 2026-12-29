@@ -283,7 +283,7 @@ export type StatusLine = {
   changedAwayAt?: number | null
   /** `isPhrase` lets it wrap at its spaces, as a PR's state does. */
   stall: { text: string; tone: StatusStall['tone']; isPhrase?: true } | null
-  /** Who has the step, at the line's right end. */
+  /** Whom the step waits on, at the line's right end, or under the name where both do not fit. */
   owner?: StepOwner
   /**
    * A Help line's words, in the column that starts after `HELP_COLUMN`. The left column holds the line's key, in `name`, or

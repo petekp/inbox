@@ -30,6 +30,8 @@ export type BlockedAgent = {
   opens: SessionKey
   /** Where it waits, or null when Herdr lists no terminal for it. */
   terminal: string | null
+  /** When it began to wait, or null when Herdr does not say. */
+  since: number | null
   /** What the Status of the session that started it calls it, as a helper's `ref`, or null for one with none. */
   ref: string | null
 }
@@ -112,6 +114,7 @@ export function blockedAgentsOf(
         summary: helper?.summary ?? null,
         opens: opens.sessionKey,
         terminal: t.address,
+        since: t.stateSince,
         ref: t.ref,
       },
     ]
@@ -127,6 +130,7 @@ export function blockedAgentsOf(
         summary: d.summary,
         opens: n.sessionKey,
         terminal: null,
+        since: null,
         ref: d.ref ?? null,
       })),
   )

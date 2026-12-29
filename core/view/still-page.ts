@@ -25,7 +25,7 @@ const said = new WeakMap<ScopedAskRow['ask'], string>()
  * What an ask says, without its buttons, what a press checks or brings, the time its age counts from, and what it
  * holds up.
  */
-function saidBy({ ask }: ScopedAskRow): string {
+export function saidBy({ ask }: ScopedAskRow): string {
   const known = said.get(ask)
   if (known !== undefined) return known
   const { rowVersion: _, at: _at, feedback: _f, lastResume: _l, holdsUp: _h, steps: _s, actions: _b, ...words } = ask

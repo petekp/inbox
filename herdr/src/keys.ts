@@ -89,7 +89,11 @@ export function keyMove(
   if (key === COLLAPSE_KEY && selected?.isSelectable)
     return onShown(selected, event({ type: 'collapse', id: selected.id, isCollapsed: !selected.isCollapsed }))
   const lineButtons = (b: Block): readonly Button[] =>
-    b.kind === 'line' || b.kind === 'banner' ? b.buttons : b.kind === 'empty' ? (b.under?.buttons ?? []) : []
+    b.kind === 'line' || b.kind === 'banner' || b.kind === 'heading'
+      ? b.buttons
+      : b.kind === 'empty'
+        ? (b.under?.buttons ?? [])
+        : []
   const pressedOf = (buttons: readonly Button[]) => buttons.find(b => b.hotkey === key && !b.isOut)
   const pressed = pressedOf(selected?.buttons ?? [])
   if (selected && pressed) return onShown(selected, { is: 'press', button: pressed, rowId: selected.id })

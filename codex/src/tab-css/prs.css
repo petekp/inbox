@@ -76,7 +76,7 @@
 }
 .link:active {
   border-radius: var(--fill-radius);
-  background: var(--row-pressed);
+  background: var(--held-fill);
 }
 /* A block's padding is inside the element that animates, so the block's height is its content's height. */
 section.pr-entry {

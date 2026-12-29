@@ -51,7 +51,7 @@ component StatusSummary
             :hover
               background-color="transparent"
             :active
-              background-color="surface.pressed"
+              background-color="surface.selected-pressed"
             row gap=4 align-items="center" flex-wrap="wrap"
               text since.title font-weight=600 color="ink.primary"
               ActionIcon(name=(since.isOpen ? "chevron-down" : "chevron-right"), color="ink.muted", size=12)

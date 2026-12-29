@@ -5,7 +5,7 @@ import { actionLines, answersFitLine } from '../../core/view/action-plan'
 import { CONTROL_REACH_PT } from '../../core/view/layout'
 import { partPt } from '../../core/view/row-parts'
 import type { Button, RowBlock } from './blocks'
-import { BUTTON_H, CONTROL_GAP } from './paint-theme'
+import { BUTTON_H, CONTROL_GAP, selectedFillOf } from './paint-theme'
 import { buttonEl, markedKey, markedLabelEls } from './paint-parts'
 import { buttonGuardEl } from './paint-guard'
 import { lineColor } from './paint-strokes'
@@ -14,7 +14,7 @@ import type { RowColumns } from './row-columns'
 
 /** The color of a connector on a row that is selected or not. */
 export const connectorColor = (t: Theme, isSelected: boolean): Color =>
-  lineColor(t, isSelected ? t.selected : t.background)
+  lineColor(t, isSelected ? selectedFillOf(t) : t.background)
 
 /** The trunk of a row's connector in `color`, from `top` to the end of its box or down to `height`. */
 export const trunkEl = (x: RowColumns, color: Color, top: number, height: number | `${number}%` | null): Element => {

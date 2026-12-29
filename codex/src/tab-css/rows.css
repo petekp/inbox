@@ -227,16 +227,16 @@
   white-space: pre-line;
 }
 .row.collapsed:hover {
-  background-color: var(--row-hover);
+  background-color: var(--hover-fill);
 }
 .row.collapsed:active {
-  background-color: var(--row-pressed);
+  background-color: var(--held-fill);
   transition: none;
 }
 /* An open row takes the press over the fill it draws as the current row, except from a press that keeps off the row:
    one on a control, which `tab-row-click.ts` names, or one within its reach, which the row marks `data-kept`. */
 .row.selected:active:not([data-kept], :has(:is(button:not(.line), a, textarea, .copy-box):active)) {
-  background-image: linear-gradient(var(--row-pressed), var(--row-pressed));
+  background-image: linear-gradient(var(--held-over-fill), var(--held-over-fill));
 }
 .still .row.collapsed:not(:active):hover {
   background-color: transparent;
@@ -450,7 +450,7 @@ code {
   min-width: 0;
 }
 .key:not(:disabled):hover {
-  background: var(--soft);
+  background: var(--hover-fill);
 }
 .key:focus-visible {
   outline-width: 2px;
@@ -488,13 +488,13 @@ code {
 }
 /* A button whose press is out, or in a row that ignores clicks, shows no press. */
 .key:not(:disabled, .out, .panel.guarded *):active {
-  background: var(--key-pressed);
+  background: var(--held-fill);
 }
 .key.primary:not(:disabled, .out, .panel.guarded *):active {
-  background: var(--primary-pressed);
+  background: var(--primary-held);
 }
 .key.ghost:not(:disabled, .out, .panel.guarded *):active {
-  background: var(--row-pressed);
+  background: var(--held-fill);
   color: var(--text);
 }
 .key.out,

@@ -295,7 +295,7 @@ test('the Codex tab opens on Status and stays there as new rows and keys arrive,
     context.mock.timers.tick(ROW_STATE_MS.leaving + 100)
     await new Promise<void>(resolve => setImmediate(resolve))
     assert.deepEqual(
-      [...root.querySelectorAll('main .row.step .content')].map(c => c.firstElementChild?.textContent),
+      [...root.querySelectorAll('main .row.step .step-head > .clamp')].map(name => name.textContent),
       ['Page', 'Label'],
     )
     await click('Edit')
