@@ -2,9 +2,10 @@ import { div } from 'gpui-kit'
 import type { Element } from 'gpui-kit'
 import { h_flex } from 'gpui-base'
 import { SCROLL_FADE_MS } from '../../core/view/scroll-fades'
+import { ownPressEl } from './paint-guard'
 import { buttonEl, fadeEl } from './paint-parts'
 import type { ListScroll } from './paint-list'
-import { BUTTON_H, SMALL_GAP } from './paint-theme'
+import { BUTTON_H, EDGE, SMALL_GAP } from './paint-theme'
 import type { Paint } from './paint-theme'
 import type { NewRowsButton } from './still-all'
 
@@ -14,7 +15,8 @@ const ARROWS = { above: ' ↑', in: '', below: ' ↓' } as const
 
 /**
  * The button for the rows that wait to come onto All, over the end of the list, where it takes no room from the rows.
- * Its arrow says which way the first of them goes. A press goes there. It fades out with the words it had.
+ * Its arrow says which way the first of them goes. A press goes there. It fades out with the words it had. Long names
+ * wrap inside it.
  */
 export function newRowsEls(p: Paint, scroll: ListScroll | null, newRows: NewRowsButton | null, isLeaving: boolean) {
   const shown = newRows ?? scroll?.lastNewRows ?? null
@@ -29,17 +31,21 @@ export function newRowsEls(p: Paint, scroll: ListScroll | null, newRows: NewRows
   const isInert = isLeaving || newRows === null
   const pill = div()
     .id(PILL)
+    .flex_shrink_1()
+    .min_w(0)
     .rounded(BUTTON_H / 2)
     .bg(p.t.background)
-    .child(buttonEl({ ...button, label }, { ...p, press }, isInert))
+    .child(buttonEl({ ...button, label }, { ...p, press }, isInert, true))
+  const guarded = isInert ? pill : ownPressEl(pill, p)
   const duration = newRows === null ? SCROLL_FADE_MS.leave : SCROLL_FADE_MS.enter
   const el: Element = h_flex()
     .absolute()
     .left(0)
     .right(0)
     .bottom(SMALL_GAP)
+    .px(EDGE)
     .justify_center()
-    .child(fadeEl(pill, PILL, newRows === null ? 0 : 1, { duration }, p))
+    .child(fadeEl(guarded, PILL, newRows === null ? 0 : 1, { duration }, p))
 
   return [el]
 }
