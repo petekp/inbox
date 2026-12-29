@@ -72,7 +72,7 @@ function delegateRefusal(delegate: DelegateSession): string {
  * an older build's, so the answer never asks for a field the agent cannot send. In a delegate session, `record` refuses
  * a question or a task as `delegateRefusal` says. `earlier` are the person's earlier answers most like the question a
  * `record` call asks, as `core/runtime/history-store.ts:recordMatches` finds them, which the answer lists after a new question.
- * `below` are the open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them. `record`
+ * `below` are the open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelowReader` reads them. `record`
  * refuses a question or task that repeats one of them, as `repeatedBelowRefusal` says. `files` are what
  * the host found on this computer for a `record` call.
  */

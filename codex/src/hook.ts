@@ -11,6 +11,8 @@ import {
 } from '../../core/domain/children'
 import { gitPlaceIn } from '../../core/domain/gh'
 import type { Run } from '../../core/domain/gh'
+import { quietPushPaths } from '../../core/domain/quiet-push'
+import { withWorkIn } from '../../core/domain/session-repos'
 import { delegatesInHerdr, herdrTarget } from '../../core/remote/herdr'
 import { DELEGATE_UNREAD, type DelegateRead } from '../../core/remote/hc-terminals'
 import { toolActivity } from '../../core/domain/catch-up-text'
@@ -394,6 +396,9 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         ),
       ])
       const { dialogs, commands, plan, texts, unran, unranDelegates } = turnOf(tail, input.turn_id)
+      const pushed = await Promise.all(
+        commands.map(c => quietPushPaths(deps.run, c.command, c.output, c.folder ?? folder ?? '/')),
+      )
       // Codex runs Stop without writing the rollout out first, so the rollout can lack the turn's last message.
       const reply = turnReply(texts, input.last_assistant_message ?? '')
       const withHistory = await readHistoryAhead(() => before, tail)
@@ -407,7 +412,10 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
           withoutActivity(noteTurnDialogs(withHost(await withHistory(s)), dialogs), unran),
         )
         const withRan = { ...unranDelegatesTakenBack(withLines, unranDelegates), delegateCalls: [], shellLines: {} }
-        const withOutput = commands.reduce((x, c) => noteCommandOutput(x, c.command, c.output), withRan)
+        const withOutput = commands.reduce(
+          (x, c) => noteCommandOutput(x, c.command, c.output),
+          withWorkIn(withRan, pushed.flat()),
+        )
         // A wait on a delegate holds the turn, so the delegate's turn settled by Stop, where the turn's commands are read.
         const waited = statusChanged(withOutput, o =>
           commands.reduce((x, c) => delegateWaitsEnded(x, c.command, now()), o),

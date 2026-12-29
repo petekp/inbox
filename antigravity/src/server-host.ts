@@ -60,7 +60,7 @@ export type HostDeps = {
   herdrTarget?: HerdrTarget | null
   /** The delegate session a conversation runs as, as `core/remote/delegate-routing.ts:resolveDelegateSession` reads it. Without it, none. */
   delegate?: (sessionId: string) => Promise<DelegateSession | null>
-  /** The open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them for a `record` call. Without it, none. */
+  /** The open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelowReader` reads them for a `record` call. Without it, none. */
   asksBelow?: (input: Record<string, unknown>) => Promise<readonly AskBelow[]>
   /** Runs `fn` once, `ms` from now. Returns how to cancel it. */
   after: (ms: number, fn: () => void) => () => void

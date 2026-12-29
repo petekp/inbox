@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { readdir, readFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { delegatesSettled } from '../../core/domain/children'
 import { gitPlaceIn } from '../../core/domain/gh'
 import type { Run } from '../../core/domain/gh'
+import { quietPushPaths } from '../../core/domain/quiet-push'
+import { withWorkIn } from '../../core/domain/session-repos'
 import { delegatesInHerdr } from '../../core/remote/herdr'
 import type { HerdrTarget } from '../../core/remote/herdr'
 import { DELEGATE_UNREAD, type DelegateRead } from '../../core/remote/hc-terminals'
@@ -38,7 +40,7 @@ import { applyTurnEvent } from './session'
 import { agyStore } from './state'
 import type { AgyState } from './state'
 import { ANTIGRAVITY, ANTIGRAVITY_DESKTOP } from './texts'
-import { compactionOf, isTurnStartedByAgy, lastReply } from './transcript'
+import { compactionOf, isTurnStartedByAgy, lastReply, textArg } from './transcript'
 import { readTranscriptSteps } from './transcript-file'
 import { saveRefusedCommands, unreadIds } from './unread'
 
@@ -128,7 +130,8 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
   const toldInbox = isRootHook && e.kind === 'PreInvocation' && e.invocationNum === 0 ? saved.told.inbox : null
   // A subagent's hook names the subagent's transcript, not the session's own.
   const transcriptPath = (isRootHook ? e.transcriptPath : null) ?? saved.transcriptPath
-  const [git, steps, delegates, viewers, delegate, parent] = await Promise.all([
+  const isCommandDone = e.kind === 'PostToolUse' && e.toolCall.name === 'run_command'
+  const [git, steps, delegates, viewers, delegate, parent, pushed] = await Promise.all([
     folder !== null && (mayStartTurn || isEnd) ? gitPlaceIn(deps.run, folder) : null,
     isRootHook && (isEnd || stepsBeforeTurn !== null || toldInbox !== null)
       ? readTranscriptSteps(transcriptPath, TAIL_BYTES, deps.log)
@@ -139,6 +142,14 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
     isRootHook ? readViewers(dir, root) : null,
     isRootHook && mayStartTurn ? (deps.delegate?.(root).catch(() => DELEGATE_UNREAD) ?? null) : null,
     mayBeFork ? (isDesktop ? appForkParent(dir, root) : cliForkParent(dir, deps.cliDir, root)) : null,
+    isCommandDone && folder !== null
+      ? quietPushPaths(
+          deps.run,
+          textArg(e.toolCall.args, 'CommandLine'),
+          e.result,
+          resolve(folder, textArg(e.toolCall.args, 'Cwd')),
+        )
+      : [],
   ])
   const tab = viewers ? viewedTab(viewers.leases, now()) : null
   const desktopOpen = isDesktop && isTabOpen(saved.tabSeenAt, now())
@@ -229,6 +240,7 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
           if (one.update === 'exchange' || (one.update === 'status-refresh' && applied.update === 'none'))
             applied.update = one.update
         }
+        x = withWorkIn(x, pushed)
         if (git !== null && folder !== null) x = placed(x, folder, git)
         if (delegates) x = statusChanged(x, o => delegatesSettled(o, delegates, now()))
         if (activation.agyPath !== null && x.agyPath !== activation.agyPath) x = { ...x, agyPath: activation.agyPath }

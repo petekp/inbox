@@ -95,6 +95,11 @@ export type AskBelow = {
   mayHaveEnded?: true
 }
 
+/** The running sessions under one: their open questions and tasks, and the repository of each, as `Place.repo` has it. */
+export type SessionsBelow = { asks: readonly AskBelow[]; repos: readonly string[] }
+
+export const NO_SESSIONS_BELOW: SessionsBelow = { asks: [], repos: [] }
+
 /**
  * The stems of words a session uses to pass on another session's ask: who asks or waits, and for what. "approving"
  * passes an ask on as "approve" does.
