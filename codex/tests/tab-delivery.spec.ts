@@ -35,11 +35,14 @@ test('drainPendingMessages sends FIFO, deduplicates, retries failed reports with
   try {
     const posted: { id?: number; method: string; params: Record<string, unknown> }[] = []
     let failReport = false
+    let acknowledge = () => {}
+    const firstAck = new Promise<void>(resolve => (acknowledge = resolve))
     window.parent.postMessage = msg => {
       const req = msg as { id?: number; method: string; params: Record<string, unknown> }
       posted.push(req)
       if (typeof req.id !== 'number') return
-      queueMicrotask(() => {
+      const ready = req.method === 'ui/message' ? firstAck : Promise.resolve()
+      void ready.then(() => {
         if (req.method === 'tools/call' && req.params.name === 'inbox_delivery' && failReport) {
           window.dispatchEvent(
             new window.MessageEvent('message', {
@@ -58,31 +61,43 @@ test('drainPendingMessages sends FIFO, deduplicates, retries failed reports with
     clearDelivered(true)
     tabState.isDisposed = false
     tabState.isConnected = false
-    tabState.thread = null
+    tabState.thread = 'conv-1'
     tabState.hostCapabilities = {}
 
-    drainPendingMessages([{ deliveryId: 'd1', text: 'first' }], () => undefined)
-    await new Promise(r => setTimeout(r, 20))
+    const texts = () =>
+      posted.filter(m => m.method === 'ui/message').map(m => (m.params.content as { text: string }[])[0]?.text)
+    const reports = () =>
+      posted
+        .filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery')
+        .map(m => {
+          const { deliveryId, outcome } = m.params.arguments as { deliveryId: string; outcome: { state: string } }
+          return [deliveryId, outcome.state]
+        })
+    const drain = async (messages: { deliveryId: string; text: string }[], thread = 'conv-1') => {
+      drainPendingMessages(messages, () => undefined, thread)
+      await new Promise(resolve => setImmediate(resolve))
+    }
+    const first = { deliveryId: 'd1', text: 'first' }
+    await drain([first])
     assert.equal(posted.length, 0)
 
     tabState.isConnected = true
-    tabState.thread = 'conv-1'
     tabState.hostCapabilities = { message: { text: {} } }
-    drainPendingMessages([{ deliveryId: 'wrong-thread', text: 'skip' }], () => undefined, 'conv-2')
-    await new Promise(r => setTimeout(r, 20))
+    await drain([{ deliveryId: 'wrong-thread', text: 'skip' }], 'conv-2')
     assert.equal(posted.length, 0)
 
-    drainPendingMessages(
-      [
-        { deliveryId: 'd1', text: 'first' },
-        { deliveryId: 'd1', text: 'first' },
-      ],
-      () => undefined,
-      'conv-1',
-    )
-    await new Promise(r => setTimeout(r, 40))
-    assert.equal(posted.filter(m => m.method === 'ui/message').length, 1)
-    const firstReport = posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery')[0]
+    await drain([first, first, { deliveryId: 'd2', text: 'second' }])
+    assert.deepEqual(texts(), ['first'])
+    assert.deepEqual(reports(), [])
+    acknowledge()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(texts(), ['first', 'second'])
+    const accepted = [
+      ['d1', 'accepted'],
+      ['d2', 'accepted'],
+    ]
+    assert.deepEqual(reports(), accepted)
+    const firstReport = posted.find(m => m.params.name === 'inbox_delivery')
     assert.ok(firstReport)
     assert.deepEqual((firstReport.params.arguments as { outcome: unknown }).outcome, {
       state: 'accepted',
@@ -90,30 +105,25 @@ test('drainPendingMessages sends FIFO, deduplicates, retries failed reports with
     })
 
     clearDelivered(false)
-    drainPendingMessages([{ deliveryId: 'd1', text: 'first' }], () => undefined, 'conv-1')
-    await new Promise(r => setTimeout(r, 20))
-    assert.equal(posted.filter(m => m.method === 'ui/message').length, 1)
+    await drain([first])
+    assert.deepEqual(texts(), ['first', 'second'])
+    assert.deepEqual(reports(), accepted)
 
     failReport = true
-    drainPendingMessages([{ deliveryId: 'r1', text: 'once' }], () => undefined, 'conv-1')
-    await new Promise(r => setTimeout(r, 40))
-    assert.equal(posted.filter(m => m.method === 'ui/message').length, 2)
-    assert.equal(posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery').length, 2)
+    await drain([{ deliveryId: 'r1', text: 'once' }])
+    const retry = ['r1', 'accepted']
+    assert.deepEqual(texts(), ['first', 'second', 'once'])
+    assert.deepEqual(reports(), [...accepted, retry])
 
     failReport = false
-    drainPendingMessages([], () => undefined, 'conv-1')
-    await new Promise(r => setTimeout(r, 40))
-    assert.equal(posted.filter(m => m.method === 'ui/message').length, 2)
-    assert.equal(posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery').length, 3)
+    await drain([])
+    assert.deepEqual(reports(), [...accepted, retry, retry])
+    assert.deepEqual(texts(), ['first', 'second', 'once'])
 
     tabState.hostCapabilities = {}
-    drainPendingMessages([{ deliveryId: 'r2', text: 'blocked' }], () => undefined, 'conv-1')
-    await new Promise(r => setTimeout(r, 40))
-    const lastReport = posted.filter(m => m.method === 'tools/call' && m.params.name === 'inbox_delivery').at(-1)
-    assert.ok(lastReport)
-    const lastArgs = lastReport.params.arguments as { deliveryId: string; outcome: { state: string } }
-    assert.equal(lastArgs.deliveryId, 'r2')
-    assert.equal(lastArgs.outcome.state, 'rejected')
+    await drain([{ deliveryId: 'r2', text: 'blocked' }])
+    assert.deepEqual(reports(), [...accepted, retry, retry, ['r2', 'rejected']])
+    assert.deepEqual(texts(), ['first', 'second', 'once'])
   } finally {
     await restore()
   }

@@ -58,7 +58,9 @@ for (const clicks of [2, 3, 10])
 test('a later click that lands on another row is dropped', () =>
   inRows(({ first, second, rowOf, click, isOpen }) => {
     click(rowOf(first).querySelector('button.line'), 1)
+    assert.deepEqual([isOpen(first), isOpen(second)], [false, false])
     click(rowOf(second).querySelector('button.line'), 2)
+    assert.deepEqual([isOpen(first), isOpen(second)], [false, false])
     click(rowOf(second), 3)
     assert.deepEqual([isOpen(first), isOpen(second)], [false, false])
   }))

@@ -117,7 +117,7 @@ test('a Status created while the pane already shows the Status page records a lo
   await pane.post({ tab: 'needsYou' }, { in: 'tabs' })
   await clock.settle()
 
-  expect((seen as SessionStatus).lastLookAt).not.toBeNull()
+  expect(seen).toMatchObject({ lastLookAt: clock.now(), look: null })
 })
 
 const isFinishedStepSeen = async ($: Engine, on: On, surface: 'terminal' | 'desktop', isFoldOpened: boolean) => {

@@ -10,7 +10,8 @@ test('Resolve conflicts reads the PR from GitHub before it sends: it reads Refre
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   let mergeable = 'CONFLICTING'
-  let release: (() => void) | null = null
+  let release = () => {}
+  const held = new Promise<void>(resolve => (release = resolve))
   let isHeld = false
   w.ghAnswers.push(
     {
@@ -45,7 +46,7 @@ test('Resolve conflicts reads the PR from GitHub before it sends: it reads Refre
           ],
         })
       },
-      hold: () => (isHeld ? new Promise<void>(r => (release = r)) : Promise.resolve()),
+      hold: () => (isHeld ? held : Promise.resolve()),
     },
     {
       match: argv => argv.includes('graphql'),
@@ -67,14 +68,16 @@ test('Resolve conflicts reads the PR from GitHub before it sends: it reads Refre
   await pane.press({ key: 'tab-prs' })
   await clock.settle()
   expect(await pane.find({ text: /^ ·\sconflicts with main$/ })).toBeDefined()
-  expect(await pane.find({ key: 'fix-acme/greet#12-test-key' })).toBeUndefined()
+  const savedPr = () => JSON.parse(w.stored.get('s:session-1') ?? '{}').prViews.views['acme/greet#12']
+  expect(savedPr().checks).toMatchObject([{ name: 'test', bucket: 'pass' }])
 
   isHeld = true
   const first = pane.press({ key: 'resolve-acme/greet#12' })
   await clock.settle()
   expect(await pane.find({ text: /Refreshing PR #12…/ })).toBeDefined()
   expect(w.sent).toEqual([])
-  release!()
+  isHeld = false
+  release()
   await first
   await clock.settle()
   expect(w.sent.at(-1)).toContain('PR #12 (https://github.com/acme/greet/pull/12) conflicts with main.')
@@ -87,7 +90,6 @@ test('Resolve conflicts reads the PR from GitHub before it sends: it reads Refre
   await clock.settle()
   expect(await pane.find({ text: /Resolving conflicts…/ })).toBeUndefined()
   expect((await pane.find({ key: 'resolve-acme/greet#12' }))?.props.label).toBe('Resolve conflicts')
-  isHeld = false
   const sentBefore = w.sent.length
   await pane.press({ key: 'resolve-acme/greet#12' })
   expect(w.sent.length).toBe(sentBefore)
@@ -95,6 +97,13 @@ test('Resolve conflicts reads the PR from GitHub before it sends: it reads Refre
   await clock.advance(PR_READ_WAIT_MS)
   await leaveAndReturn(pane, clock, 'prs')
   expect((await pane.find({ key: 'resolve-acme/greet#12' }))?.props.label).toBe('Resolve conflicts again')
+  mergeable = 'MERGEABLE'
+  await clock.advance(PRESS_GUARD_MS)
+  await pane.press({ key: 'resolve-acme/greet#12' })
+  await clock.settle()
+  expect(savedPr().mergeable).toBe('MERGEABLE')
+  expect(await pane.find({ key: 'resolve-acme/greet#12' })).toBeUndefined()
+  expect(w.sent.length).toBe(sentBefore)
 })
 
 test('a PR’s Dismiss settles its block until its Undo ends, with Undo that brings it back, a ready PR’s Merge asks Claude unless it stopped being ready, and a fetch keeps a Dismiss made while it ran, and the branch PR when its lookup fails', async ($, on) => {

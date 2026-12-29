@@ -5,7 +5,8 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Result } from '../app.contract'
 import type { SavedReceipt } from '../bridge/receipt-store'
-import { startFixture } from '../tests/fixture-server'
+import { isFinalState } from '../client-view'
+import { startFixture, type FixtureFetch } from '../tests/fixture-server'
 import { missingCompilerTool } from './missing-tools'
 import { appRoot, buildEnvironment, buildRoot, sdkRoot } from './paths'
 import { prepareClient } from './prepare-client'
@@ -129,16 +130,56 @@ async function buildFor(origin: string, out: string, logPath: string): Promise<v
   await rewriteWebStyles(out, appRoot)
 }
 
-const savedReceipts = async (folder: string): Promise<string[]> =>
-  (await readdir(folder).catch(() => [])).filter(file => file.endsWith('.json'))
+type Receipts = { folder: string; read: FixtureFetch }
+const savedReceipts = async ({ folder }: Receipts): Promise<string[]> => {
+  if (!existsSync(folder)) return []
+  return (await readdir(folder)).filter(file => file.endsWith('.json'))
+}
 
-async function receivedReply(folder: string, earlier: string[], press: Press): Promise<SavedReceipt> {
-  for (const end = Date.now() + RECEIPT_LIMIT_MS; Date.now() < end; await Bun.sleep(50)) {
-    const name = (await savedReceipts(folder)).find(file => !earlier.includes(file))
-    if (name) return JSON.parse(await readFile(join(folder, name), 'utf8'))
+async function checkPresses(
+  receipts: Receipts,
+  earlier: string[],
+  rowId: string,
+  expected: { explain?: boolean; reply?: string },
+  simulated?: ReadonlySet<string>,
+): Promise<void> {
+  const count = Number(!!expected.explain) + Number(expected.reply !== undefined)
+  for (const end = performance.now() + RECEIPT_LIMIT_MS; performance.now() < end; await Bun.sleep(100)) {
+    const names = (await savedReceipts(receipts)).filter(file => !earlier.includes(file))
+    if (names.length > count) throw new Error(`Extra press while waiting for ${rowId}.`)
+    let explained = false
+    let replied = false
+    let pending = false
+    for (const name of names) {
+      const receipt: SavedReceipt = JSON.parse(await readFile(join(receipts.folder, name), 'utf8'))
+      if (!('press' in receipt)) throw new Error(`The helper refused the press: ${receipt.error}`)
+      const { press, id } = receipt
+      if (receipt.sent?.rowId !== rowId || !('id' in press) || press.id !== rowId)
+        throw new Error(`The command did not target row ${rowId}.`)
+      if (press.action === 'explain' && expected.explain && !explained) explained = true
+      else if (press.action === 'type' && expected.reply !== undefined && !replied) {
+        if (receipt.text !== expected.reply || press.text !== expected.reply)
+          throw new Error(
+            `Expected ${JSON.stringify(expected.reply)} on ${rowId}, received ${JSON.stringify(press.text)}.`,
+          )
+        replied = true
+      } else throw new Error(`Unexpected ${press.action} on ${rowId}.`)
+      if (simulated) {
+        if (!simulated.has(id)) throw new Error(`The page never checked receipt ${id} for ${rowId}.`)
+        continue
+      }
+      const response = await receipts.read('/api/receipt?id=' + id)
+      const outcome = (await response.json()) as Result<'press'>
+      if (!response.ok || outcome.id !== id) throw new Error(`Could not read receipt ${id}.`)
+      if (!isFinalState(outcome.state)) pending = true
+      else if (!outcome.ok || outcome.state !== 'confirmed')
+        throw new Error(`${press.action} ended as ${outcome.state}. ${outcome.error}`)
+    }
+    if (names.length === count && !pending) return
   }
-  const pressed = press === 'click' ? 'Send' : 'Enter'
-  throw new Error(`${pressed} was pressed, and the helper saved no receipt within ${RECEIPT_LIMIT_MS / 1000} seconds.`)
+  throw new Error(
+    `The host did not confirm ${JSON.stringify(expected)} for ${rowId} within ${RECEIPT_LIMIT_MS / 1000} seconds.`,
+  )
 }
 
 const listStartsScrolling = (field: Locator): Promise<boolean> =>
@@ -211,13 +252,19 @@ async function pageShows(page: Page, note: string, isShown: boolean): Promise<bo
   return false
 }
 
-type HelperControl = { holdPresses: () => void; letPressesGo: () => void; answerReceiptsAs: (state: string) => void }
+type HelperControl = {
+  holdPresses: () => void
+  letPressesGo: () => void
+  answerReceiptsAs: (state: 'cancelled' | 'unconfirmed' | '', earlier: string[]) => ReadonlySet<string>
+}
 type Ask = { id: string; title: string }
 
 async function controlHelper(context: BrowserContext): Promise<HelperControl> {
   let held = Promise.withResolvers<void>()
   held.resolve()
   let receiptState = ''
+  let ignored: string[] = []
+  const simulated = new Set<string>()
   await context.route('**/api/press', async route => {
     await held.promise
     await route.continue()
@@ -225,15 +272,20 @@ async function controlHelper(context: BrowserContext): Promise<HelperControl> {
   await context.route('**/api/receipt*', route => {
     if (receiptState === '') return route.continue()
     const id = new URL(route.request().url()).searchParams.get('id') ?? ''
-    return route.fulfill({ json: { ok: true, id, state: receiptState, error: '' } })
+    if (ignored.includes(id + '.json')) return route.continue()
+    simulated.add(id)
+    return route.fulfill({ json: { ok: false, id, state: receiptState, error: '' } })
   })
   return {
     holdPresses: () => {
       held = Promise.withResolvers<void>()
     },
     letPressesGo: () => held.resolve(),
-    answerReceiptsAs: state => {
+    answerReceiptsAs: (state, earlier) => {
       receiptState = state
+      ignored = earlier
+      simulated.clear()
+      return simulated
     },
   }
 }
@@ -251,7 +303,7 @@ async function checkEditWhileWaiting(
   page: Page,
   origin: string,
   ask: Ask,
-  receipts: string,
+  receipts: Receipts,
   helper: HelperControl,
 ): Promise<void> {
   const earlier = await savedReceipts(receipts)
@@ -262,66 +314,48 @@ async function checkEditWhileWaiting(
   if ((await page.locator('body').innerText()).includes(UNSENT_NOTE))
     throw new Error('A waiting reply was edited, and the page says that it failed to send.')
   helper.letPressesGo()
-  await receivedReply(receipts, earlier, 'click')
+  await checkPresses(receipts, earlier, ask.id, { explain: true })
   await Bun.sleep(UNASKED_SEND_WAIT_MS)
   const afterExplain = await savedReceipts(receipts)
   if (afterExplain.length !== earlier.length + 1)
     throw new Error('A waiting reply was edited, and it was sent without another press of Send.')
   await clickAtRest(page.getByTestId('send-asks'))
-  checkReceived(await receivedReply(receipts, afterExplain, 'click'), ask.id, WAITING_REPLY + ADDED_WORDS)
+  await checkPresses(receipts, afterExplain, ask.id, { reply: WAITING_REPLY + ADDED_WORDS })
 }
 
 async function checkWaitingReplyGoes(
   page: Page,
   origin: string,
   ask: Ask,
-  receipts: string,
+  receipts: Receipts,
   helper: HelperControl,
 ): Promise<void> {
   const earlier = await savedReceipts(receipts)
   await sendBehindExplain(page, origin, ask, helper)
   helper.letPressesGo()
-  for (const end = Date.now() + RECEIPT_LIMIT_MS; Date.now() < end; await Bun.sleep(50)) {
-    const names = (await savedReceipts(receipts)).filter(file => !earlier.includes(file))
-    const saved: SavedReceipt[] = await Promise.all(
-      names.map(async file => JSON.parse(await readFile(join(receipts, file), 'utf8'))),
-    )
-    const reply = saved.find(receipt => receipt.text !== '')
-    if (reply) return checkReceived(reply, ask.id, WAITING_REPLY)
-  }
-  throw new Error('Explain was confirmed, and the reply that waited behind it was never sent.')
+  await checkPresses(receipts, earlier, ask.id, { explain: true, reply: WAITING_REPLY })
 }
 
 async function checkWaitingReplyStays(
   page: Page,
   origin: string,
   ask: Ask,
-  receipts: string,
+  receipts: Receipts,
   helper: HelperControl,
   state: 'unconfirmed' | 'cancelled',
 ): Promise<void> {
   const earlier = await savedReceipts(receipts)
   await sendBehindExplain(page, origin, ask, helper)
-  helper.answerReceiptsAs(state)
+  const simulated = helper.answerReceiptsAs(state, earlier)
   helper.letPressesGo()
   if (!(await pageShows(page, UNSENT_NOTE, true)))
     throw new Error(`Explain ended as ${state}, and the page did not say that the waiting reply was not sent.`)
   await Bun.sleep(UNASKED_SEND_WAIT_MS)
-  if ((await savedReceipts(receipts)).length !== earlier.length + 1)
-    throw new Error(`Explain ended as ${state}, and the reply that waited behind it was sent.`)
+  await checkPresses(receipts, earlier, ask.id, { explain: true }, simulated)
   const kept = await page.getByTestId('reply-asks').inputValue()
   if (kept !== WAITING_REPLY)
     throw new Error(`Explain ended as ${state}, and the reply field then held ${JSON.stringify(kept)}.`)
-  helper.answerReceiptsAs('')
-}
-
-function checkReceived(receipt: SavedReceipt, rowId: string, text: string): void {
-  const typed = JSON.stringify(text)
-  if (receipt.text === '') throw new Error(`The reply arrived empty. ${typed} was typed. ${receipt.error}`)
-  if (receipt.text !== text) throw new Error(`The helper received ${JSON.stringify(receipt.text)}. ${typed} was typed.`)
-  if (!('press' in receipt)) throw new Error(`The helper refused the reply: ${receipt.error}`)
-  if (receipt.sent?.rowId !== rowId)
-    throw new Error(`The reply went to row ${receipt.sent?.rowId ?? 'none'}. It was typed on row ${rowId}.`)
+  helper.answerReceiptsAs('', [])
 }
 
 async function checkSend(): Promise<void> {
@@ -362,11 +396,11 @@ async function checkSend(): Promise<void> {
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
 
-  const receipts = join(fixture.root, 'receipts')
+  const receipts = { folder: join(fixture.root, 'receipts'), read: fixture.fetch }
   const checkReply = async (to: typeof row, text: string, press: Press) => {
     const earlier = await savedReceipts(receipts)
     await sendReply(page, fixture.origin, to.title, text, press)
-    checkReceived(await receivedReply(receipts, earlier, press), to.id, text)
+    await checkPresses(receipts, earlier, to.id, { reply: text })
   }
   try {
     await within(PAGE_LIMIT_MS, 'Opening the page and sending a reply', checkReply(row, REPLY, 'click'))

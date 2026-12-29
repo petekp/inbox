@@ -183,28 +183,30 @@ test('a press after the terminal goes from a reply to idle, as /clear does, wait
 })
 
 test('a press after a reply goes once the lock read settles while agy holds the session conversation, as after a cleared draft', async () => {
+  const advance = deliveryClock()
   const h = harness([0], 1000, 'hc', { open: ['root'], lockSettleMs: 20 })
   await h.save(afterReplyThenIdle)
   expect(h.state().conversationUnknownSince).toBe(1001)
   const outcome = h.press('d1', 'Re "Ship it?": Yes')
-  await h.settled(outcome)
+  await advance(10)
   expect(h.calls).toEqual([])
-  await wait(40)
+  await advance(10)
   expect(h.calls).toEqual([['hc', 'send', 't31', 'Re "Ship it?": Yes']])
   await h.arrived('d1')
   expect(await outcome).toEqual({ state: 'accepted', queuedId: null })
 })
 
 test('a press after a reply is never typed when /clear opens another conversation before the lock read settles', async () => {
+  const advance = deliveryClock()
   const conversations: Conversations = { open: ['root'], lockSettleMs: 20 }
   const h = harness([0], 1000, 'hc', conversations)
   await h.save(afterReplyThenIdle)
   const held = h.press('d1', 'answer')
-  await h.settled(held)
+  await advance(10)
+  expect(h.state().held.map(m => m.text)).toEqual(['answer'])
   conversations.open = ['new']
-  await wait(40)
-  expect(h.calls).toEqual([])
-  await h.sessionEnded()
+  await advance(10)
+  expect(h.state().held).toEqual([])
   expect(await held).toEqual({ state: 'rejected', reason: LEFT_REASON })
   expect(h.calls).toEqual([])
 })
@@ -295,24 +297,30 @@ test('a press after a reply waits for a hook while the conversation cannot be wa
 })
 
 test('a lock created while the conversations are read holds the message for another read', async () => {
+  const advance = deliveryClock()
   const conversations: Conversations = { open: ['root'] }
   const h = harness([0], 1000, 'hc', conversations)
+  let reads = 0
   conversations.onRead = () => {
-    conversations.onRead = undefined
+    if (++reads > 1) return
     conversations.open = ['new']
     h.lockCreated('new')
   }
   const held = h.press('d1', 'answer')
-  await h.settled(held)
+  await advance(250)
+  expect(reads).toBe(1)
+  expect(h.state().held.map(m => m.text)).toEqual(['answer'])
+  await advance(250)
+  expect(reads).toBe(2)
+  expect(await held).toEqual({ state: 'rejected', reason: LEFT_REASON })
   expect(h.calls).toEqual([])
-  await h.sessionEnded()
 })
 
 test('a conversation switch during a send never retries a possibly pasted message', async () => {
   const conversations: Conversations = { open: ['root'] }
   const h = harness(['until-aborted'], 1000, 'hc', conversations)
   const outcome = h.press('d1', 'answer')
-  await h.settled(outcome)
+  await h.sent
   conversations.open = ['new']
   h.lockCreated('new')
   expect(await h.settled(outcome)).toBe('pending')
@@ -328,7 +336,7 @@ test('a conversation switch during a send never retries a possibly pasted messag
 test("another agy's lock cannot interrupt this conversation's send", async () => {
   const h = harness(['until-aborted'], 1000, 'hc', { open: ['root'] })
   const outcome = h.press('d1', 'answer')
-  await h.settled(outcome)
+  await h.sent
   h.lockCreated('elsewhere')
   await h.settled(outcome)
   expect(h.aborted).toEqual([])
@@ -430,6 +438,7 @@ test('a session that ends while hc send waits aborts the send, and the press rea
 test('a session that ends before a sent message arrives refuses it at once', async () => {
   const h = harness([0], 60_000)
   const outcome = h.press('d1', 'typed')
+  await h.sent
   expect(await h.settled(outcome)).toBe('pending')
   await h.sessionEnded()
   expect(await h.settled(outcome)).toEqual({ state: 'rejected', reason: LEFT_REASON })
