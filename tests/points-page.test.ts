@@ -1,85 +1,29 @@
 import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import { reopenedOnRefusal } from '../core/runtime/remote-command-state'
-import { pressOn } from '../core/runtime/session-presses'
-import type { RowPress } from '../core/domain/presses'
-import { withLasts } from '../core/view/pressed'
-import { pointsButton, pointsPage } from '../core/view/points-page'
+import { pointsButton } from '../core/view/points-page'
 import { allRows } from '../core/view/rows'
-import { NO_HOLDS, SETTLED_MS } from '../core/view/timing'
 import { settledTyped, typedPressOf, typedWords, withTypedWords } from '../core/view/typed-words'
 import { restoredUi } from '../core/view/ui-controller'
-import { freshUi, type SettledOutcome, type UiEvent, type UiState } from '../core/view/ui-controller-types'
-import type { Item, Point, Session } from '../types'
-import { LOOK, openOn, question, read, send, sessionWith, T0, viewOf, withItems } from './ui-controller-helpers'
-
-const point = (n: number): Point => ({ name: `Rule ${n}`, text: `Text ${n}` })
-const asked = (points: Point[]): Item => ({ ...question('i1'), options: [], points })
-const S = sessionWith({ items: [asked([1, 2, 3, 4].map(point)), question('i2')] })
-const OK: SettledOutcome = { error: null, note: null, isUnconfirmed: false }
-const REFUSED: SettledOutcome = { error: 'The session is busy.', note: null, isUnconfirmed: false }
-
-function after(ui: UiState, s: Session, events: UiEvent[], at = T0 + 10): UiState {
-  return events.reduce((now, event) => send(now, s, event, at).ui, ui)
-}
-
-const opened = (s = S) => after(openOn(s).ui, s, [{ type: 'open-points', id: 'i1' }])
-
-const comment = (name: string, text: string): UiEvent[] => [
-  { type: 'point-field', name },
-  { type: 'point-comment', text },
-  { type: 'point-field', name: null },
-]
-
-function shown(ui: UiState, s = S) {
-  const page = pointsPage(ui, viewOf(s, ui, T0 + 20))
-  if (!page) throw new Error('no page is open')
-
-  return page
-}
-
-const marks = (ui: UiState, s = S) =>
-  shown(ui, s).points.map(p => (p.mark ? `${p.mark}${p.isSent ? ' sent' : ''}` : '-'))
-
-function sending(ui: UiState, which: 'send' | 'allGood', s = S): RowPress {
-  const press = shown(ui, s)[which]?.press
-  if (!press) throw new Error(`${which} sends nothing`)
-
-  return press
-}
-
-function applied(s: Session, press: RowPress, at: number) {
-  const texts = { comparePage: '', compareInBackground: false }
-  const r = pressOn(s, press, at, { settleWindowMs: SETTLED_MS, holds: NO_HOLDS }, texts)
-  if ('stale' in r) throw new Error('the press went stale')
-
-  return { ...s, ledger: r.ledger, lastActions: withLasts(s.lastActions, r.lasts, r.drop) }
-}
-
-function sent(ui: UiState, which: 'send' | 'allGood', s = S, at = T0 + 30) {
-  const press = sending(ui, which, s)
-  const out = send(ui, s, { type: 'press', press, by: 'click' }, at)
-  const held = applied(s, press, at)
-  const settled = send(out.ui, held, { type: 'press-settled', pressId: ui.nextPressId, outcome: OK }, at + 10)
-
-  return { out: out.ui, held, ui: read(settled.ui, held, at + 20).ui }
-}
-
-const messageOf = (s: Session) => {
-  const delivery = s.lastActions.i1?.delivery
-
-  return delivery?.state === 'held' ? delivery.message : null
-}
-
-const changed = (s: Session, change: (points: Point[]) => Point[]): Session =>
-  withItems(
-    s,
-    s.ledger.items.map(i => (i.points ? { ...i, points: change(i.points) } : i)),
-  )
-
-const twoAnswered = () =>
-  after(opened(), S, [{ type: 'point-ok', name: 'Rule 1' }, ...comment('Rule 3', 'Only when long')])
+import { freshUi } from '../core/view/ui-controller-types'
+import type { Session } from '../types'
+import {
+  after,
+  applied,
+  changed,
+  comment,
+  deliveredAs,
+  marks,
+  messageOf,
+  opened,
+  REFUSED,
+  S,
+  sending,
+  sent,
+  shown,
+  twoAnswered,
+} from './points-page-helpers'
+import { LOOK, question, read, send, T0, viewOf, withItems } from './ui-controller-helpers'
 
 test('a point takes an OK or a comment, each taking the other’s place, and a second OK brings the comment back', () => {
   const ui = twoAnswered()
@@ -121,7 +65,7 @@ test('Send leaves the question open with its answers saved, and the row counts t
   }
   expect(rowIn(held).state).toMatchObject({ delivery: 'held', undoLabel: 'Cancel', reply: '2 of 4 answered' })
   const replied = { ...held, lastActions: {} }
-  expect(pointsButton(ui, rowIn(replied))?.count).toBe('2 of 4 answered')
+  expect(pointsButton(ui, viewOf(replied, ui, T0 + 60), rowIn(replied))?.count).toBe('2 of 4 answered')
   const again = after(ui, held, [{ type: 'open-points', id: 'i1' }], T0 + 70)
   expect(marks(again, held)).toEqual(['ok sent', '-', 'comment sent', '-'])
   expect(shown(again, held).send.press).toBe(null)
@@ -147,61 +91,6 @@ test('a refused Send opens the page again with why, and keeps the answers', () =
   const back = send(out, S, { type: 'press-settled', pressId: 1, outcome: REFUSED }, T0 + 40).ui
   expect(shown(back).note).toBe('The session is busy.')
   expect(marks(back)).toEqual(['ok', '-', 'comment', '-'])
-})
-
-test('a send taken back after it was saved leaves each point the answer it had before', () => {
-  const first = sent(twoAnswered(), 'send')
-  const again = after(
-    first.ui,
-    first.held,
-    [{ type: 'open-points', id: 'i1' }, ...comment('Rule 1', 'No, wait')],
-    T0 + 100,
-  )
-  const second = sent(again, 'send', first.held, T0 + 200)
-  const { ledger } = reopenedOnRefusal(second.held, 'i1', T0 + 200)
-  expect(ledger.items.find(i => i.id === 'i1')?.points?.map(p => p.answer?.comment)).toEqual([
-    null,
-    undefined,
-    'Only when long',
-    undefined,
-  ])
-})
-
-const deliveredAs = (s: Session, state: 'queued' | 'unconfirmed'): Session => {
-  const last = s.lastActions.i1
-  if (!last) throw new Error('the press left no last action')
-
-  return { ...s, lastActions: { i1: { ...last, delivery: { state, message: 'sent', id: 'd1' } } } }
-}
-
-const answersIn = (s: Session) => s.ledger.items.find(i => i.id === 'i1')?.points?.map(p => p.answer?.comment)
-
-test('answers nothing says arrived are not sent, here and in an app that did not send them, and go again', () => {
-  const { held, ui } = sent(twoAnswered(), 'send')
-  const lost = deliveredAs(held, 'unconfirmed')
-  const page = [{ type: 'open-points', id: 'i1' }] as const
-  for (const look of [read(ui, lost, T0 + 90).ui, openOn(lost).ui]) {
-    const back = after(look, lost, [...page], T0 + 100)
-    expect(marks(back, lost)).toEqual(['ok', '-', 'comment', '-'])
-    const again = sent(back, 'send', lost, T0 + 200)
-    expect(messageOf(again.held)).toBe(messageOf(held))
-  }
-  const explained = applied(lost, { action: 'explain', id: 'i1' }, T0 + 200)
-  expect(marks(after(read(ui, explained, T0 + 210).ui, explained, [...page], T0 + 220), explained)[0]).toBe('ok')
-})
-
-test('a send that failed after a later one took its place leaves only the later answers', () => {
-  const first = sent(after(opened(), S, comment('Rule 1', 'Shorter')), 'send')
-  const queued = deliveredAs(first.held, 'queued')
-  const over = after(openOn(queued).ui, queued, [
-    { type: 'open-points', id: 'i1' },
-    { type: 'point-ok', name: 'Rule 1' },
-  ])
-  const second = sent(over, 'send', queued, T0 + 200)
-  const failed = reopenedOnRefusal(second.held, 'i1', T0 + 30)
-  expect(answersIn({ ...S, ledger: failed.ledger })).toEqual([null, undefined, undefined, undefined])
-  const both = reopenedOnRefusal(failed, 'i1', T0 + 200)
-  expect(answersIn({ ...S, ledger: both.ledger })).toEqual([undefined, undefined, undefined, undefined])
 })
 
 test('a point the agent changed loses its OK and keeps its comment, and a removed point’s comment is still sent', () => {
@@ -257,6 +146,7 @@ test('answers not sent hold the row, come back after a restart, and go once thei
   const { ui, held } = sent(twoAnswered(), 'send')
   const typed = typedWords(ui, held.lastActions)
   if (typed === null) throw new Error('nothing was saved')
+  expect(typed.sent.i1).not.toHaveProperty('text')
   const back = withTypedWords(restoredUi(freshUi(LOOK)), typed)
   expect(back.sentReplies.i1?.points).toEqual(ui.sentReplies.i1?.points)
   const last = held.lastActions.i1
@@ -298,4 +188,16 @@ test('the page closes with its question, and a question asked again without poin
     undefined,
   ])
   expect(after(ui, S, [{ type: 'show-tab', tab: 'findings' }]).pointsPage).toBe(null)
+})
+
+test('a comment that nothing says arrived becomes a reply too, and one on its way does not', () => {
+  const { held, ui } = sent(after(opened(), S, comment('Rule 3', 'Only when long')), 'send')
+  const replyTo = (s: Session) => {
+    const plain = withItems(s, [question('i1'), question('i2')])
+    const seen = read(read(ui, s, T0 + 90).ui, plain, T0 + 100).ui
+
+    return after(seen, plain, [{ type: 'open-field', id: 'i1' }], T0 + 110).drafts.i1?.text
+  }
+  expect(replyTo(deliveredAs(held, 'unconfirmed'))).toBe('Rule 3: Only when long')
+  expect(replyTo(deliveredAs(held, 'queued'))).toBe('')
 })

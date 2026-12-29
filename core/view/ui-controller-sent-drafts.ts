@@ -4,6 +4,7 @@ import type { SentPart } from './draft-parts'
 import type { SessionView } from './session-view'
 import { writingOn } from './timing'
 import {
+  earlierFate,
   isReplySaved,
   isReplyUnsent,
   isReplyWaiting,
@@ -45,14 +46,17 @@ export function withWaitingReplyOut(
 
 /**
  * Row `row`'s draft as reply `sent` leaves on it. An earlier reply of the other kind leaves it, unless the person
- * changed that one since.
+ * changed that one since. Answers to points stay until their message arrived.
  */
-export function draftSending(ui: UiState, row: string, sent: SentPart, now: number): Draft {
+export function draftSending(ui: UiState, view: SessionView, row: string, sent: SentPart, now: number): Draft {
   const before = ui.drafts[row]
   const prior = ui.sentReplies[row]
   const isPriorOfOtherKind = prior !== undefined && (prior.points === undefined) !== (sent.points === undefined)
-  const draft = isPriorOfOtherKind && holdsSent(before, prior) ? withoutPart(before, prior) : before
+  const isPriorOpen = prior?.points !== undefined && sentFate(ui, view, row, now) !== 'release'
+  const isPriorOver = isPriorOfOtherKind && !isPriorOpen && holdsSent(before, prior)
   const since = before?.since ?? now
+  const withPrior = prior && isPriorOpen && prior.isDraftCleared ? withPart(before, prior, since) : before
+  const draft = isPriorOver ? withoutPart(before, prior) : withPrior
 
   return sent.points
     ? { text: '', ...draft, since, points: { ...sent.points } }
@@ -63,7 +67,7 @@ export function draftSending(ui: UiState, row: string, sent: SentPart, now: numb
 type SentFate = 'wait' | 'release' | 'keep' | 'unconfirmed'
 
 /** What the view says about a sent reply: still on its way, arrived, refused, or not confirmed yet. */
-function sentFate(ui: UiState, view: SessionView, row: string, now: number): SentFate {
+export function sentFate(ui: UiState, view: SessionView, row: string, now: number): SentFate {
   const sent = ui.sentReplies[row]
   if (sent === undefined) return 'keep'
   const isOut = ui.pressesOut[sent.pressId]?.rowId === row || mayStillBeTaken(sent, now)
@@ -74,6 +78,8 @@ function sentFate(ui: UiState, view: SessionView, row: string, now: number): Sen
 /** What `last`, the row's last action as its host published it, says about `sent`, while its press `isOut` or not. */
 export function replyFate(sent: SentReply, last: LastAction | undefined, isOut: boolean): SentFate {
   if (last === undefined) return sent.atBefore === null && isOut ? 'wait' : sent.isConfirmed ? 'release' : 'keep'
+  const earlier = earlierFate(sent, last)
+  if (earlier !== null) return earlier
   if (sent.deliveryId && last.priorReply?.id === sent.deliveryId)
     return last.priorReply.arrived ? 'release' : 'unconfirmed'
   if (!isReplySaved(sent, last)) return isOut ? 'wait' : 'keep'

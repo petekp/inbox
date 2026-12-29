@@ -21,7 +21,7 @@ import { takesRemoteResume } from './remote-actions'
 import { withDialogRow, type OpenDialog } from '../view/dialog-row'
 import { feedbackText, feedbackTone, isAgain, outAction, pressOutAction } from '../view/feedback'
 import { threadSentIn } from '../view/pr-rows'
-import { isDoneNoticeDue, reopenOnFailure } from '../view/press-reducer'
+import { isDoneNoticeDue, isRowOpen, reopenOnFailure } from '../view/press-reducer'
 import type { RowView } from '../view/rows'
 import type { SessionView } from '../view/session-view'
 import { heldWorkOf } from '../view/status-goal-page'
@@ -175,7 +175,7 @@ function toSummaryHandedOff(s: Session, listed: ReadonlySet<string>): SummaryHan
     const last = s.lastActions[c.id]
     if (last === undefined || !isMessageOnItsWay(last, s)) return false
 
-    return c.how === 'done' ? last.action === 'done' : reopenOnFailure(s.ledger, c.id, last.at) !== s.ledger
+    return c.how === 'done' ? last.action === 'done' : isRowOpen(reopenOnFailure(s.ledger, c.id, last.at), c.id)
   }
   const byId = new Map([
     ...closed

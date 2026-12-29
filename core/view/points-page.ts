@@ -19,7 +19,7 @@ import { noteText } from './press-reducer'
 import { allRows } from './rows'
 import type { RowView } from './rows'
 import type { SessionView } from './session-view'
-import { itemAsSent } from './ui-controller-sent-reply'
+import { itemAsSent, unsentPointAnswers } from './ui-controller-sent-reply'
 import type { PointsEvent, UiState } from './ui-controller-types'
 
 type PointView = {
@@ -153,10 +153,10 @@ function failedSendText(ui: UiState, row: RowView): string | null {
 }
 
 /** The words in the open field: the comment not sent, else the one sent before. */
-function openField(ui: UiState, views: { name: string; comment: string | null }[], id: string): OpenField {
+function openField(ui: UiState, views: { name: string; comment: string | null }[], unsent: PointAnswers): OpenField {
   const name = ui.pointsPage?.field?.name
   if (name === undefined) return null
-  const typed = Object.entries(ui.drafts[id]?.points ?? {}).find(([n]) => sameText(n, name))?.[1].comment
+  const typed = Object.entries(unsent).find(([n]) => sameText(n, name))?.[1].comment
 
   return { name, words: typed ?? views.find(v => sameText(v.name, name))?.comment ?? '' }
 }
@@ -167,15 +167,15 @@ export function pointsPage(ui: UiState, view: SessionView): PointsPage | null {
   const item = row ? itemAsSent(view, row.id) : null
   if (!row || !item?.points) return null
   const { points } = item
-  const drafted = ui.drafts[item.id]?.points ?? {}
-  const answers = givenAnswers(drafted)
+  const unsent = unsentPointAnswers(view, item.id, ui.drafts[item.id])
+  const answers = givenAnswers(unsent)
   const states = pointStates(points, answers)
   const field = openField(
     ui,
     states.map(s => ({ name: s.point.name, comment: s.answer?.comment ?? null })),
-    item.id,
+    unsent,
   )
-  const removed = removedComments(points, drafted).filter(
+  const removed = removedComments(points, unsent).filter(
     r => r.comment.trim() !== '' || wordsIn(field, r.name) !== null,
   )
   const hasRest = states.some(s => s.answer === null)
@@ -186,7 +186,7 @@ export function pointsPage(ui: UiState, view: SessionView): PointsPage | null {
     points: [...states.map(s => pointView(s, field)), ...removed.map(r => removedView(r, field))],
     startsAt: states.find(s => !s.isAnswered)?.point.name ?? null,
     send: sendOf(item, sendLabel(states), answers),
-    allGood: hasRest ? sendOf(item, allGoodLabel(states), givenAnswers(withRestOk(points, drafted))) : null,
+    allGood: hasRest ? sendOf(item, allGoodLabel(states), givenAnswers(withRestOk(points, unsent))) : null,
     okRest: hasRest ? { label: 'OK the rest', event: { type: 'ok-rest' } } : null,
     note: tooLongText(item, answers) ?? failedSendText(ui, row),
   }
@@ -195,11 +195,12 @@ export function pointsPage(ui: UiState, view: SessionView): PointsPage | null {
 /** The button that opens the page of row `row`'s points, and how many are answered. Null on a row that has none. */
 export function pointsButton(
   ui: Pick<UiState, 'drafts'>,
-  row: Pick<RowView, 'id' | 'item' | 'state'>,
+  view: SessionView,
+  row: Pick<RowView, 'id' | 'state'>,
 ): { label: string; count: string | null; hotkey: string; event: PointsEvent } | null {
-  const points = row.item?.points
+  const points = itemAsSent(view, row.id)?.points
   if (!points || row.state.is === 'settled') return null
-  const answers = givenAnswers(ui.drafts[row.id]?.points)
+  const answers = givenAnswers(unsentPointAnswers(view, row.id, ui.drafts[row.id]))
   const hasAnswer = pointStates(points, answers).some(s => s.isAnswered)
 
   return {

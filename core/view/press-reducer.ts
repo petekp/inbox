@@ -1,4 +1,4 @@
-import type { Closed, Delivery, LastAction, Ledger, Press, RowNote } from '../../types'
+import type { Closed, Delivery, LastAction, Ledger, PointSend, Press, RowNote } from '../../types'
 import { reopenFinding, reopenItem } from '../domain/ledger-close'
 import { isPersonsAnswer } from '../domain/ledger-update-checks'
 import { withAnswersTakenBack } from '../domain/point-answers'
@@ -111,6 +111,27 @@ export function withDeliveryId(
   )
 }
 
+type SentAt = Pick<PointSend, 'at' | 'delivery'>
+
+/** `action` with what `change` makes of its delivery and of that of each earlier send it keeps, or `action` itself. */
+export function withDeliveries(action: LastAction, change: (send: SentAt) => Delivery): LastAction {
+  const { at, delivery, earlierSends } = action
+  const own = delivery && change({ at, delivery })
+  const earlier = earlierSends?.map(s => ({ ...s, delivery: change(s) }))
+  const isSame = own === delivery && !earlier?.some((s, i) => s.delivery !== earlierSends?.[i]?.delivery)
+  if (isSame) return action
+
+  return { ...action, ...(own ? { delivery: own } : {}), ...(earlier ? { earlierSends: earlier } : {}) }
+}
+
+/** Each message with delivery id `id` in `lastActions`, with its row and when it was pressed. */
+export const sendsWithId = (lastActions: Record<string, LastAction>, id: string): { row: string; at: number }[] =>
+  Object.entries(lastActions).flatMap(([row, action]) =>
+    [action, ...(action.earlierSends ?? [])].flatMap(({ at, delivery }) =>
+      delivery && 'id' in delivery && delivery.id === id ? [{ row, at }] : [],
+    ),
+  )
+
 /** A known delivery id acknowledges its press; old id-less receipts match only old id-less actions by time. */
 export function withArrival(
   lastActions: Record<string, LastAction>,
@@ -118,28 +139,25 @@ export function withArrival(
   pressedAt?: number,
   deliveryId?: string | null,
 ): Record<string, LastAction> {
-  const isWaiting = (
-    a: LastAction,
-  ): a is LastAction & { delivery: Extract<Delivery, { state: 'queued' | 'unconfirmed' }> } =>
-    (a.delivery?.state === 'queued' || a.delivery?.state === 'unconfirmed') && a.delivery.message === message
+  const isWaiting = (d: Delivery | undefined): d is Extract<Delivery, { state: 'queued' | 'unconfirmed' }> =>
+    (d?.state === 'queued' || d?.state === 'unconfirmed') && d.message === message
   let at = pressedAt
   if (!deliveryId && at === undefined) {
     for (const action of Object.values(lastActions)) {
-      if (isWaiting(action) && action.delivery.id === undefined) at = Math.min(at ?? Infinity, action.at)
+      for (const send of [action, ...(action.earlierSends ?? [])])
+        if (isWaiting(send.delivery) && send.delivery.id === undefined) at = Math.min(at ?? Infinity, send.at)
     }
   }
   let next = lastActions
   for (const [id, action] of Object.entries(lastActions)) {
-    const current =
-      isWaiting(action) &&
-      (deliveryId ? action.delivery.id === deliveryId : action.delivery.id === undefined && action.at === at)
+    const isArriving = ({ at: sentAt, delivery }: SentAt) =>
+      isWaiting(delivery) && (deliveryId ? delivery.id === deliveryId : delivery.id === undefined && sentAt === at)
+    const arrived = withDeliveries(action, send => (isArriving(send) ? { state: 'arrived' } : send.delivery))
     const prior = action.priorReply
     const earlier = deliveryId && prior?.id === deliveryId && !prior.arrived ? prior : null
-    if (!current && !earlier) continue
+    if (arrived === action && !earlier) continue
     if (next === lastActions) next = { ...lastActions }
-    next[id] = earlier
-      ? { ...action, priorReply: { id: earlier.id, arrived: true } }
-      : { ...action, delivery: { state: 'arrived' } }
+    next[id] = { ...arrived, ...(earlier ? { priorReply: { id: earlier.id, arrived: true } } : {}) }
   }
   return next
 }
@@ -152,9 +170,11 @@ export function withQueuedUnconfirmed(
   return Object.fromEntries(
     Object.entries(lastActions).map(([id, a]) => [
       id,
-      a.delivery?.state === 'queued' && isLost(a)
-        ? { ...a, delivery: { ...a.delivery, state: 'unconfirmed' as const } }
-        : a,
+      withDeliveries(a, send =>
+        send.delivery.state === 'queued' && isLost({ ...a, ...send })
+          ? { ...send.delivery, state: 'unconfirmed' }
+          : send.delivery,
+      ),
     ]),
   )
 }
@@ -168,13 +188,15 @@ export function withUnconfirmed(
   return Object.fromEntries(
     Object.entries(lastActions).map(([id, action]) => [
       id,
-      action.delivery?.state === 'queued' &&
-      action.delivery.message === message &&
-      (deliveryId
-        ? action.delivery.id === deliveryId
-        : pressedAt === undefined || (action.delivery.id === undefined && action.at === pressedAt))
-        ? { ...action, delivery: { ...action.delivery, state: 'unconfirmed' as const } }
-        : action,
+      withDeliveries(action, ({ at, delivery }) =>
+        delivery.state === 'queued' &&
+        delivery.message === message &&
+        (deliveryId
+          ? delivery.id === deliveryId
+          : pressedAt === undefined || (delivery.id === undefined && at === pressedAt))
+          ? { ...delivery, state: 'unconfirmed' }
+          : delivery,
+      ),
     ]),
   )
 }
@@ -211,12 +233,16 @@ function withQueuedDelivery(
 ): Record<string, LastAction> {
   const changed = rows.flatMap(id => {
     const a = lastActions[id]
-    return a?.at === at &&
-      (a.delivery?.state === 'queued' || a.delivery?.state === 'unconfirmed') &&
-      (deliveryId ? a.delivery.id === deliveryId : a.delivery.id === undefined) &&
-      matches(a.delivery.message)
-      ? [[id, { ...a, delivery: delivery(a.delivery) }] as const]
-      : []
+    if (!a) return []
+    const next = withDeliveries(a, ({ at: sentAt, delivery: d }) =>
+      sentAt === at &&
+      (d.state === 'queued' || d.state === 'unconfirmed') &&
+      (deliveryId ? d.id === deliveryId : d.id === undefined) &&
+      matches(d.message)
+        ? delivery(d)
+        : d,
+    )
+    return next === a ? [] : [[id, next] as const]
   })
 
   return changed.length === 0 ? lastActions : { ...lastActions, ...Object.fromEntries(changed) }
@@ -250,12 +276,15 @@ export function withRewrite(
   return Object.fromEntries(
     Object.entries(lastActions).map(([id, action]) => [
       id,
-      rows.includes(id) &&
-      action.at === at &&
-      (action.delivery?.state === 'queued' || action.delivery?.state === 'unconfirmed') &&
-      (deliveryId ? action.delivery.id === deliveryId : action.delivery.id === undefined) &&
-      action.delivery.message === message
-        ? { ...action, delivery: { ...action.delivery, message: entered } }
+      rows.includes(id)
+        ? withDeliveries(action, ({ at: sentAt, delivery }) =>
+            sentAt === at &&
+            (delivery.state === 'queued' || delivery.state === 'unconfirmed') &&
+            (deliveryId ? delivery.id === deliveryId : delivery.id === undefined) &&
+            delivery.message === message
+              ? { ...delivery, message: entered }
+              : delivery,
+          )
         : action,
     ]),
   )
@@ -264,21 +293,24 @@ export function withRewrite(
 /** How the person closes a row. An `update` close of a question can record their answer too, as its outcome says. */
 const PERSONS_CLOSES: ReadonlySet<Closed['how']> = new Set(['answered', 'done', 'dismissed'])
 
+/** Whether question, task or finding `id` is open in `ledger`. */
+export const isRowOpen = (ledger: Ledger, id: string): boolean =>
+  ledger.items.some(i => i.id === id) || ledger.findings.some(f => f.id === id)
+
 /**
  * `ledger` with row `id` open again after the message of its press at `at` was not sent, when that press closed the
  * row, or anything but the person closed it since. A row the person answered, finished or dismissed since stays closed.
  * The answers that message gave to a question's points are taken back.
  */
 export function reopenOnFailure(ledger: Ledger, id: string, at: number): Ledger {
-  const isOpen = ledger.items.some(i => i.id === id) || ledger.findings.some(f => f.id === id)
-  if (isOpen) return withAnswersTakenBack(ledger, id, at)
+  if (isRowOpen(ledger, id)) return withAnswersTakenBack(ledger, id, at)
   const closed = ledger.closed.findLast(c => c.id === id)
   if (closed) {
     const isClosedByPress = closed.how === 'answered' && closed.at === at
     const isAnsweredInChat = closed.how === 'update' && isPersonsAnswer(closed.outcome)
     const reopens = isClosedByPress || (closed.at >= at && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat)
 
-    return closed.item && reopens ? withAnswersTakenBack(reopenItem(ledger, id), id, at) : ledger
+    return withAnswersTakenBack(closed.item && reopens ? reopenItem(ledger, id) : ledger, id, at)
   }
   const finding = ledger.closedFindings.findLast(f => f.id === id)
 

@@ -2,7 +2,7 @@ import type { SessionAppendMessage } from 'claude-code'
 import type { Session } from '../../types'
 import type { SentBy } from '../../core/runtime/session-turns'
 import type { SendOutcome } from '../../core/runtime/session-presses'
-import { withArrival, withRewrite, withUnconfirmed } from '../../core/view/press-reducer'
+import { sendsWithId, withArrival, withRewrite, withUnconfirmed } from '../../core/view/press-reducer'
 
 export function messageText(message: SessionAppendMessage): string {
   return message.content.map(b => (b.type === 'text' ? b.text : '')).join('')
@@ -133,11 +133,8 @@ export function settleRewrite(
   const row = storedSince(entered, since)
   if (!row) return null
   const record = s.sent.find(x => x.deliveryId === deliveryId)
-  const rows = Object.entries(s.lastActions).filter(
-    ([_id, a]) => a.delivery && 'id' in a.delivery && a.delivery.id === deliveryId,
-  )
-  const moved = rows.reduce(
-    (actions, [id, a]) => withRewrite(actions, [id], a.at, text, entered, deliveryId),
+  const moved = sendsWithId(s.lastActions, deliveryId).reduce(
+    (actions, { row: id, at }) => withRewrite(actions, [id], at, text, entered, deliveryId),
     s.lastActions,
   )
   const isConfirmed = !s.sent.some(x => x.deliveryId !== deliveryId && x.text === entered) && row.deliveryId === null

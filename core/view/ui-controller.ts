@@ -12,7 +12,7 @@ import {
   pressSettled,
   undoKey,
 } from './ui-controller-reply'
-import { pointsStep, readPoints } from './ui-controller-points'
+import { lostCommentsSeed, pointsStep, readPoints } from './ui-controller-points'
 import { releasedDrafts } from './ui-controller-sent-drafts'
 import { selectRestored } from './ui-controller-restored'
 import {
@@ -142,7 +142,7 @@ function read(ui: UiState, view: SessionView, host: UiState['host'], now: number
     next => readCursors(next, view, recorded.added, now),
     next => readTabs(next, view, recorded.added, now),
     next => selectRestored(next, view, now),
-    next => withCommands(readPoints(next, view)),
+    next => withCommands(readPoints(next, view, now)),
   )
 }
 
@@ -235,7 +235,7 @@ function handle(ui: UiState, view: SessionView, e: UiEvent, now: number): UiStep
     case 'fold-all':
       return foldAll(ui, view, e.isOpening, now)
     case 'open-field':
-      return openField(ui, view, e.id, e.seed, now)
+      return openField(ui, view, e.id, e.seed ?? lostCommentsSeed(ui, view, e.id), now)
     case 'edit-draft':
       return withEmptiedReplyTakenBack(withCommands(editDraft(ui, e.id, e.text, now)), view, e.id, now)
     case 'close-field':
