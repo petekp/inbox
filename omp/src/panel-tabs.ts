@@ -66,6 +66,9 @@ function inboxModelText({ modelName, isSignedIn }: InboxModel): string {
   return isSignedIn ? 'no inbox model: set @inbox' : 'no inbox model: sign in with /login'
 }
 
+/** The one hint a line too narrow for all of them leaves out. */
+const SCROLL_HINT = '↑↓ scroll'
+
 /** `isScrolling` says ↑ and ↓ scroll what the tab shows: a page, or a row, taller than the panel. */
 export function footer(d: Draw, isScrolling: boolean): string[] {
   const { screen, ui, width, style: s } = d
@@ -78,16 +81,19 @@ export function footer(d: Draw, isScrolling: boolean): string[] {
     ui.typing !== null
       ? [`⇧↵/^J ${ROW_COPY.newLine}`]
       : ui.isHelpShown
-        ? [...(isScrolling ? ['↑↓ scroll'] : []), 'esc close help']
+        ? [...(isScrolling ? [SCROLL_HINT] : []), 'esc close help']
         : isRowTab(ui.tab)
-          ? ['←→ pick', '↵ press', ...(isScrolling ? ['↑↓ scroll', 'j k move'] : ['↑↓ move']), 'tab switch', '? help']
-          : [...statusHints(screen.view, ui), ...(isScrolling ? ['↑↓ scroll'] : []), 'tab switch', '? help']
-  const hints = [...askHints, ...keyHints]
+          ? ['←→ pick', '↵ press', ...(isScrolling ? [SCROLL_HINT, 'j k move'] : ['↑↓ move']), 'tab switch', '? help']
+          : [...statusHints(screen.view, ui), ...(isScrolling ? [SCROLL_HINT] : []), 'tab switch', '? help']
+  const lineOf = (hints: string[]) => ` ${hints.map(h => s.dim(h)).join(` ${s.tone('sep', '·')} `)}`
+  const allHints = [...askHints, ...keyHints]
+  const isTooWide = visibleLength(lineOf(allHints)) > width
+  const hints = isTooWide ? allHints.filter(h => h !== SCROLL_HINT) : allHints
   const model = `${inboxModelText(screen)} `
   const isFieldLost = ui.lostField !== null
   const hintLine = isFieldLost
     ? ` ${ROW_COPY.fieldLost}`
-    : ` ${hints.map(h => s.dim(h)).join(` ${s.tone('sep', '·')} `)}`
+    : lineOf(hints)
   const fitsBesideHints = width - visibleLength(hintLine) - visibleLength(model) >= 2
   if (fitsBesideHints) out.push(spread(hintLine, s.dim(model), width))
   else out.push(fit(hintLine, width), fit(` ${s.dim(model.trimEnd())}`, width))

@@ -1,3 +1,5 @@
+import { MAX_POINTS } from '../../core/domain/field-limits'
+import { comparisonIn } from '../bridge/comparison-page'
 import { projectBanners } from '../bridge/banner-view'
 import { renderVersion } from '../bridge/render-version'
 import { projectFolds } from '../bridge/fold-view'
@@ -81,6 +83,12 @@ test('a question lists its points under its context', async () => {
 
   expect(row?.context).toBe(question.context)
   expect(row?.detail).toBe('1. One pinch: It clears one glance.\n2. Undo: The other hand brings it back.')
+})
+
+test('a previews page has room for every point of a question with the most points', () => {
+  const choices = Array.from({ length: MAX_POINTS }, (_, n) => ({ name: `Rule ${n + 1}`, preview: '' }))
+  const page = Buffer.from('<plaintext id="compare-data" hidden>' + JSON.stringify({ pick: '', choices }))
+  expect(comparisonIn(page)?.choices).toHaveLength(MAX_POINTS)
 })
 
 test('a finding opens its file without the line number, and its link as it was written', async () => {

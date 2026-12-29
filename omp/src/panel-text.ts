@@ -69,6 +69,21 @@ export function wrapText(text: string, width: number): string[] {
   return out
 }
 
+/** `text` with a space in each word wider than `width`, so that `wrapText` breaks the word instead of cutting it. */
+export function withLongWordsBroken(text: string, width: number): string {
+  return text.replace(/(?:\S|\xa0)+/g, word => {
+    const pieces: string[] = []
+    let rest = word
+    while (cellWidth(rest) > width) {
+      const piece = cutToCells(rest, width)
+      pieces.push(piece)
+      rest = rest.slice(piece.length)
+    }
+
+    return [...pieces, rest].join(' ')
+  })
+}
+
 /** `text` wrapped as `wrapText` does, with the words of what the person sent lined up after its arrow. */
 export function wrapResult(text: string, width: number): string[] {
   const lead = responseLeadCells(text)

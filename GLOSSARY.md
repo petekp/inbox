@@ -61,11 +61,10 @@ looks like, as an absolute file path or an https link. The agent gives one for
 each option when it records the question. Stored as `Item.optionPreviews`.
 
 **Previews page**:
-The page with every option's preview side by side, which a question's Open
-previews button opens. The host writes it from the comparison page template
+The page with every option's or point's preview side by side, which a question's
+Open previews button opens. The host writes it from the comparison page template
 when the agent records the question, and rewrites it at each later inbox tool
-call. A closed question's page stays 14 days, so
-Undo finds it, and a page unchanged for 14 days is removed.
+call. A page stays 14 days after its question closes, so Undo finds it.
 
 **Task**:
 Something only the person can do, such as signing in. When the agent needs

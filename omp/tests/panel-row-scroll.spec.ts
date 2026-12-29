@@ -10,16 +10,18 @@ const TALL = 'd24'
 const OTHER_TALL = 'd13'
 const points = Array.from({ length: 9 }, (_, n) => ({ name: `Rule ${n + 1}`, text: 'Long words. '.repeat(12) }))
 
-function panelWith(rowIds: string[] | null) {
+const URL_POINT = { name: 'Where', text: `https://example.com/${'a'.repeat(120)}/the-end` }
+
+function panelWith(rowIds: string[] | null, shownPoints = points, width = 80) {
   const s = demoState(NOW)
   const items = s.ledger.items
     .filter(i => rowIds === null || rowIds.includes(i.id))
-    .map(i => ([TALL, OTHER_TALL].includes(i.id) ? { ...i, points } : i))
+    .map(i => ([TALL, OTHER_TALL].includes(i.id) ? { ...i, points: shownPoints } : i))
   const screen = screenOf({
     view: sessionView({ ...s, ledger: { ...s.ledger, items } }, NOW, SETTLED_MS, NO_HOLDS),
   })
   const draw = (ui: PanelUi) => {
-    const { lines, rowScroll } = drawPanel(screen, ui, 80, NOW, style, 20)
+    const { lines, rowScroll } = drawPanel(screen, ui, width, NOW, style, 20)
 
     return { ui: { ...ui, rowScroll }, shown: lines.map(strip).join('\n') }
   }
@@ -69,4 +71,18 @@ test('when the tall question is the only row, ↑ stops at its title', () => {
 
   expect(top.shown).toContain('1. Rule 1')
   expect(press(top.ui, 'up', 3).shown).toBe(top.shown)
+})
+
+test('a link longer than the panel keeps its end, over as many lines as it needs', () => {
+  const { shown } = panelWith([TALL], [URL_POINT]).draw(onRow({ id: TALL }))
+  const joined = shown.replace(/\s/g, '')
+
+  expect(joined).toContain(URL_POINT.text)
+})
+
+test('at 60 columns the hints of a tall row leave out the scroll keys and keep the way to the help', () => {
+  const { shown } = panelWith(null, points, 60).draw(onRow({ id: TALL }))
+
+  expect(shown).toContain('? help')
+  expect(shown).not.toContain('↑↓ scroll')
 })

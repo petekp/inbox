@@ -18,18 +18,22 @@ function linesOf(s: Session): string[] {
   return lines.split('\n')
 }
 
+const LINK = 'https://example.com/rule'
+
 const answered = (n: number, comment: string | null, on: string): Point => ({
   ...point(n),
   answer: { comment, on: { text: on }, at: T0 },
 })
 
-test('an open question lists its points under the numbers the agent reads, and says which are answered or changed', () => {
+test('an open question lists its points under the numbers the agent reads, and says which have a picture and which are answered or changed', () => {
   const points = [
     point(2),
     answered(3, null, 'Text 3'),
     answered(5, 'Wider', 'Text 5'),
     answered(6, null, 'Older words'),
     { name: 'Rule 7', text: 'First line.\n\nSecond line.' },
+    { ...point(8), preview: '/work/rule.png' },
+    { ...point(9), preview: LINK, answer: { comment: null, on: { text: 'Text 9', preview: LINK }, at: T0 } },
   ]
   const lines = linesOf(sessionWith({ items: [asked(points)] }))
 
@@ -39,6 +43,8 @@ test('an open question lists its points under the numbers the agent reads, and s
     '3. Rule 5 (commented): Text 5',
     '4. Rule 6 (changed): Text 6',
     '5. Rule 7: First line. Second line.',
+    '6. Rule 8 (picture): Text 8',
+    '7. Rule 9 (link, OK): Text 9',
   ])
   const agentReads = pointsText(points).replace('points: ', '').split(' / ')
   expect(agentReads.map(p => p.replace(/ \(.*/, ''))).toEqual(

@@ -10,11 +10,13 @@ import { PREVIEW_PAGE_KEEP_MS, previewPlace, withPreviewPages, writePreviewPages
 import type { PreviewFiles, PreviewSource } from '../core/runtime/preview-pages'
 import { recordItem } from '../core/runtime/record-tool'
 import { rowKeyPlan } from '../core/view/action-plan'
+import { allRows } from '../core/view/rows'
 import { applyPress } from '../core/view/press-reducer'
 import { emptySession } from '../core/view/session-files'
 import { sessionView } from '../core/view/session-view'
 import { SETTLED_MS } from '../core/view/timing'
 import { runUpdates } from '../core/runtime/session-host'
+import type { Item } from '../types'
 import { fakeHost } from './session-fake-host'
 import { finishTurn } from './session-helpers'
 
@@ -165,6 +167,38 @@ test("a model answer that changes a question's options names and writes its prev
   expect([item?.options, item?.previewPage]).toEqual([['Clear', 'Smoked'], page])
   const shown = JSON.parse((saved.get(page) ?? '').slice('<template>'.length)) as { choices: { name: string }[] }
   expect(shown.choices.map(c => c.name)).toEqual(['Clear', 'Smoked'])
+})
+
+test('a question with points opens one page with each point that has a preview, under its number on the row', async () => {
+  const place = previewPlace({ XDG_STATE_HOME: '/state' }, 'codex', 's1')
+  if (!place) throw new Error('a state folder gives a place for previews pages')
+  const points = [
+    { name: 'Pinch', text: 'It clears one card.', preview: '/work/pinch.png' },
+    { name: 'Undo', text: 'The other hand.' },
+    { name: 'Snooze', text: 'Hold for a second.', preview: 'https://example.com/snooze' },
+  ]
+  const item = { ...recorded().ledger.items[0], options: [], rec: null, points }
+  const rowWith = (given: typeof item) => {
+    const ledger = { ...EMPTY, turn: 1, items: [given as Item] }
+    const s = withPreviewPages({ ...emptySession(), ledger }, place)
+    const row = allRows(sessionView(s, 1000, SETTLED_MS)).find(r => r.id === 'i1')
+    if (!row) throw new Error('the question has no row')
+
+    return { ledger: s.ledger, labels: row.actions.map(a => a.label) }
+  }
+  const { ledger, labels } = rowWith(item)
+  const template = '/plugin/compare-page.html'
+  const { files, saved } = memoryFiles({ [template]: '<template>' })
+  await writePreviewPages(files, place, ledger, template, 2000)
+  const page = saved.get('/state/inbox/previews/codex-s1-i1.html') ?? ''
+
+  expect(labels).toContain('Open previews')
+  expect(JSON.parse(page.slice('<template>'.length)).choices).toEqual([
+    { name: '1. Pinch', summary: 'It clears one card.', preview: '/work/pinch.png' },
+    { name: '3. Snooze', summary: 'Hold for a second.', preview: 'https://example.com/snooze' },
+  ])
+  const bare = points.map(({ name, text }) => ({ name, text }))
+  expect(rowWith({ ...item, points: bare as typeof points }).labels).not.toContain('Open previews')
 })
 
 test('a closed question keeps its page for Undo until it ages out, a page no session changed in that time is removed, and overlapping writes keep each page', async () => {

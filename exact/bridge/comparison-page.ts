@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { MAX_POINTS } from '../../core/domain/field-limits'
 
 const MARKER = '<plaintext id="compare-data" hidden>'
 const TEMPLATE = resolve(import.meta.dir, '../../hooks/compare-page.html')
@@ -22,7 +23,7 @@ export function comparisonIn(bytes: Buffer): Comparison | null {
   const { choices } = data
   if (typeof data.pick !== 'string' || !Array.isArray(choices)) return null
   const oversized =
-    choices.length > 8 ||
+    choices.length > MAX_POINTS ||
     (Array.isArray(data.measures) && data.measures.length > 100) ||
     (Array.isArray(data.previews) && data.previews.length > 20)
   if (oversized || Buffer.byteLength(JSON.stringify(value)) > 512 * 1024)

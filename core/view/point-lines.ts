@@ -1,5 +1,6 @@
 import { isOk, pointStates } from '../domain/point-answers'
 import type { PointState } from '../domain/point-answers'
+import { kindOf } from '../domain/point-opens'
 import { itemWithSent } from '../domain/point-sends'
 import type { Item, LastAction } from '../../types'
 
@@ -14,8 +15,9 @@ function answerWord(s: PointState): 'OK' | 'commented' | 'changed' | null {
 }
 
 function pointLine(s: PointState): string {
-  const word = answerWord(s)
-  const name = `${s.number}. ${oneLine(s.point.name)}${word ? ` (${word})` : ''}`
+  const { preview } = s.point
+  const words = [preview ? kindOf(preview) : null, answerWord(s)].filter(word => word !== null)
+  const name = `${s.number}. ${oneLine(s.point.name)}${words.length > 0 ? ` (${words.join(', ')})` : ''}`
   const text = oneLine(s.point.text)
 
   return text ? `${name}: ${text}` : name

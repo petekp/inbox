@@ -129,7 +129,7 @@ export function paneAskTree(
     <Box flexDirection="column">
       {e.rest.split('\n').map(line => (
         <Text wrap="wrap" color={restColor(e)}>
-          {line}
+          {line || ' '}
         </Text>
       ))}
     </Box>

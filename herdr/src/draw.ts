@@ -149,7 +149,9 @@ function rowButtons(row: RowView, plan: RowKeyPlan, agent: string, points: Butto
   }
 
   const isReply = (k: PlannedKey) => 'action' in k && k.action.press.action === 'type'
+  const isPreviews = (k: PlannedKey) => 'action' in k && k.action.press.action === 'previews'
   const lineOf = (k: PlannedKey, n: number) => {
+    if (points && isPreviews(k)) return []
     const drawn = keyButton(k, results.length + n)
     return points && isReply(k) ? [points, drawn] : [drawn]
   }
