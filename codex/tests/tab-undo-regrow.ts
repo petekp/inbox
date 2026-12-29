@@ -69,6 +69,18 @@ export async function undoRegrows(context: TestContext, undoAfterFaintMs: number
       assert.equal(panelFaint.startsAt, regrow.startsAt)
       assert.equal(panelFaint.to, FAINT_OPACITY)
       const opensAt = regrow.startsAt + enterDelayMs(rests, { x: height, v: 0 })
+      let step = panelFaint
+      while (step.to === FAINT_OPACITY) {
+        const end = step.startsAt + step.duration
+        assert.ok(end > Date.now() && end <= opensAt + 1, 'unexpected faint interval')
+        await after(end - Date.now())
+        step.anim.finish()
+        await settle()
+        const next = panelFades().at(-1)
+        if (!next || next === step) throw new Error('The panel stayed faint after Undo')
+        step = next
+      }
+      assert.equal(step.to, 1)
       for (const f of panelFades().filter(f => f.startsAt >= undoneAt && f.to > FAINT_OPACITY))
         assert.ok(
           f.startsAt >= opensAt - 1,

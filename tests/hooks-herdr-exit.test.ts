@@ -65,14 +65,25 @@ test('on exit, a report that is publishing the session when the exit starts leav
   await clock.settle()
 
   let release = () => {}
-  w.holdMove = argv =>
-    argv.some(arg => arg.startsWith('/app/')) ? new Promise<void>(r => (release = r)) : Promise.resolve()
-  void $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] })
+  let publishing = false
+  const held = new Promise<void>(resolve => (release = resolve))
+  w.holdMove = async argv => {
+    if (!argv.some(arg => arg.startsWith('/app/inbox/sessions/'))) return
+    publishing = true
+    await held
+  }
+  const recording = $.tool.call({
+    tool: 'mcp__inbox__record',
+    kind: 'question',
+    ask: 'Ship it?',
+    options: ['yes', 'no'],
+  })
   await clock.settle()
+  expect(publishing).toBe(true)
   const ended = $.session.end({ reason: 'other', sessionId: 'session-1' } as never)
   await clock.settle()
   release()
-  await ended
+  await Promise.all([recording, ended])
   await clock.settle()
 
   expect(Object.keys(w.written).filter(path => path.startsWith('/app/'))).toEqual([])
@@ -98,6 +109,7 @@ test('when the plugin is turned off, the inbox clears the terminal and removes t
   await $.tool.call({ tool: 'mcp__inbox__record', kind: 'question', ask: 'Ship it?', options: ['yes', 'no'] })
   await clock.settle()
   const saved = w.stored.get('s:session-1')
+  expect(JSON.parse(saved ?? '{}').ledger.items).toMatchObject([{ ask: 'Ship it?' }])
   await $.session.end({ reason: 'unload', sessionId: 'session-1' } as never)
   await clock.settle()
 

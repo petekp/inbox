@@ -2,23 +2,13 @@ import { expect } from 'bun:test'
 
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
-import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
 import { FOLD_ALL_KEY } from '../../core/view/help'
 import { emptySession } from '../../core/view/session-files'
 import type { Item, Session } from '../../types'
-import { toAll, toTab } from './agents'
+import { toAll, toTab, writtenPresses } from './agents'
 import { countedMod, steps } from './counted-mod'
 import { NOW } from './fixtures'
-import {
-  allOf,
-  appModules,
-  copyPlace,
-  hostTasks,
-  openPanel,
-  sessionFiles,
-  setExtraTerminals,
-  writtenFiles,
-} from './gpui-stand-in'
+import { allOf, appModules, copyPlace, hostTasks, openPanel, sessionFiles, setExtraTerminals } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import { hostCall } from './host-tasks'
 import { askForPage } from './whole-work'
@@ -116,19 +106,12 @@ export const withItem = (s: Session, id: string, change: (item: Item) => Item): 
 })
 
 export const pressesSent = () =>
-  writtenFiles.flatMap(f => {
-    const read = pressFile(f.text)
-    return read.ok && isPressFile(read.file)
-      ? [
-          {
-            session: f.path.split('/').at(-2),
-            press: read.file.press,
-            version: read.file.when?.find(w => w.kind === 'row-version')?.version,
-            head: read.file.when?.find(w => w.kind === 'pr-head-sha')?.sha,
-          },
-        ]
-      : []
-  })
+  writtenPresses().map(({ path, file }) => ({
+    session: path.split('/').at(-2),
+    press: file.press,
+    version: file.when?.find(w => w.kind === 'row-version')?.version,
+    head: file.when?.find(w => w.kind === 'pr-head-sha')?.sha,
+  }))
 
 export const agentAt = (address: string, labels: Record<string, string>) => ({
   address,

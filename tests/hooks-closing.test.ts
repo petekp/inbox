@@ -212,7 +212,10 @@ test('an Explain under way on the tab keeps a closed row in place past its fold 
   await clock.advance(SETTLED_MS + FOLD_QUIET_MS)
   expect(await pane.find({ key: 'settled-i1' })).toBeDefined()
 
-  await $.turn.start({ text: w.sent.at(-1) ?? '', turnId: 't2' })
+  const message = w.sent.at(-1)
+  if (!message) throw new Error('Explain did not send a message')
+  expect(message).toContain('Name the command greet?')
+  await $.turn.start({ text: message, turnId: 't2' })
   await $.turn.complete({ answer: 'Node is simpler.', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' })
   await clock.settle()
   expect(await pane.find({ key: 'settled-i1' })).toBeUndefined()

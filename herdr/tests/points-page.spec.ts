@@ -1,7 +1,6 @@
 import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 
-import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
 import { actionId } from '../../core/domain/press-labels'
 import type { RowPress } from '../../core/domain/presses'
 import { pointsPage } from '../../core/view/points-page'
@@ -24,10 +23,11 @@ import {
   reread,
   scopedRow,
   startedAfresh,
+  writtenPresses,
   toAll,
 } from './agents'
 import { NOW, withQuestion } from './fixtures'
-import { allOf, copyPlace, openPanel, sessionFiles, typeIn, writtenFiles } from './gpui-stand-in'
+import { allOf, copyPlace, openPanel, sessionFiles, typeIn } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 import { overlays } from './overlay-stand-in'
 import { openWindow } from './points-window'
@@ -114,11 +114,7 @@ async function saveSession(panel: Panel, session: Session) {
 }
 
 function sentAnswers() {
-  return writtenFiles.flatMap(f => {
-    const read = pressFile(f.text)
-    const press = read.ok && isPressFile(read.file) ? read.file.press : null
-    return press?.action === 'answer-points' ? [press.answers] : []
-  })
+  return writtenPresses().flatMap(({ file: { press } }) => (press.action === 'answer-points' ? [press.answers] : []))
 }
 
 test('the row opens a window on the first point, and Escape closes it and leaves the answers unsent', async () => {
@@ -141,6 +137,7 @@ test('OK and a finished comment go to the next point without an answer, and the 
   page.click('points done')
   expect(shownPoint(panel)).toBe(THIRD)
   page.press('right')
+  expect(shownPoint(panel)).toBe(CHANGED)
   page.press('o')
   expect(shownPoint(panel)).toBe(THIRD)
   page.press('o')
@@ -157,6 +154,7 @@ test('a point the agent changed after an OK flips between its old and new words,
   page.press('b')
   expect(page.texts()).toContain(OLD_WORDS)
   page.click('points After')
+  expect(page.texts()).toContain(NEW_WORDS)
   page.press('o')
   expect(answers(panel)).toMatchObject({ [CHANGED]: { comment: null } })
 })
@@ -178,6 +176,8 @@ test('the picture, the strip and the buttons hold their places while the person 
   const placeOf = (id: string) => found(page.settled(), id).style
   const before = [placeOf('points art'), placeOf('points caption')]
   page.press('c')
+  page.type('Only on roads')
+  expect(page.field()?.value()).toBe('Only on roads')
   expect([placeOf('points art'), placeOf('points caption')]).toEqual(before)
 })
 
@@ -270,8 +270,9 @@ test('answers not sent outlast a reply to the same question sent from All', asyn
   panel.click(buttonOf(panel, scopedRow(HERE, ROW), 'Send'))
   await panel.settle()
   shared(panel)
-  const press = pressFile(writtenFiles.at(-1)?.text ?? '')
-  if (!press.ok || !isPressFile(press.file)) throw new Error('no reply was sent')
+  const press = writtenPresses().at(-1)
+  if (!press) throw new Error('no reply was sent')
+  expect(press.file.press).toMatchObject({ action: 'type', id: ROW, text: 'Wait for me' })
   const { session, ...file } = JSON.parse(fileOf(HERE, now()))
   const reply = { kind: 'talk', action: 'type', text: 'Reply', reply: 'Wait for me', at: now() }
   const queued = { ...reply, delivery: { state: 'queued', message: 'Wait for me' } }

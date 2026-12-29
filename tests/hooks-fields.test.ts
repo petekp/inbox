@@ -111,13 +111,14 @@ test('Escape in a reply field closes the field and keeps the pane and the draft'
   await pane.press({ key: 'typekey-i1' })
   await pane.input({ key: await replyKey(pane, 'i1'), text: 'Deno, actually', kind: 'change' })
   await clock.settle()
-  expect(w.paneOpens.at(-1)?.closeOnEscape).toBeUndefined()
+  expect(w.paneOpens).toMatchObject([{ id: 'inbox', focus: true }])
+  expect(w.paneOpens[0]?.closeOnEscape).toBeUndefined()
 
   await pane.redraw({ ...PANE.props, isFocused: false })
   await clock.settle()
   expect(await replyField(pane, 'i1')).toBeUndefined()
   expect(await pane.find({ key: 'row-i1' })).toBeDefined()
-  expect(w.paneOpens.at(-1)).toMatchObject({ id: 'inbox', closeOnEscape: true })
+  expect(w.paneOpens.slice(1)).toMatchObject([{ id: 'inbox', closeOnEscape: true }])
   expect(w.paneOpens.at(-1)?.focus).toBeUndefined()
 
   await pane.redraw({ ...PANE.props, isFocused: true })
@@ -288,7 +289,8 @@ test('an opened handed-off question draws its answers in the terminal and deskto
   await terminal.press({ key: 'typekey-i1' })
   await terminal.input({ key: await replyKey(terminal, 'i1'), text: 'Ship Friday' })
   await clock.advance(SETTLED_MS)
-  await $.turn.start({ text: w.sent.at(-1) ?? '', turnId: 't2' })
+  expect(w.sent).toEqual(['Re "Ship it?": Ship Friday'])
+  await $.turn.start({ text: 'Re "Ship it?": Ship Friday', turnId: 't2' })
   await clock.settle()
   expect(await terminal.find({ key: 'answer-i1-0' })).toBeUndefined()
 

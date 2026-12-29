@@ -39,7 +39,9 @@ test('a press file the look writes reads as a press in the hosts’ format, with
   })
   expect(read.ok && isPressFile(read.file) && 'undoShown' in read.file.holds).toBe(false)
   const sent = pressFile(pressFileText('p2', NOW, { action: 'pr-refresh' }, NO_HOLDS))
-  expect(sent.ok && 'result' in sent.file).toBe(false)
+  if (!sent.ok || !isPressFile(sent.file)) throw new Error('Missing refresh press')
+  expect(sent.file.press).toEqual({ action: 'pr-refresh' })
+  expect('result' in sent.file).toBe(false)
 })
 
 test('only the pressed button draws out, and its row reads Sending… or the look’s own result, in the error color or with its ✓ in the tint of a done result', () => {

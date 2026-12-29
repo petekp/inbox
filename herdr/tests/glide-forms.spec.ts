@@ -32,6 +32,7 @@ test('opening the goal field shows its buttons only once its box is nearly open 
   const { cuts, fading } = goalFieldOpening()
   const opened = fading.filter(f => f.id === 'box goal field' && f.at >= 0 && f.height > 0)
   const buttonCuts = cuts.filter(c => c.at >= 0 && !c.text.startsWith('text field'))
+  expect(opened.length).toBeGreaterThan(0)
   expect({ buttonCuts, isShownOnceOpen: opened.every(f => f.opacity === 1) }).toEqual({
     buttonCuts: [],
     isShownOnceOpen: true,
@@ -81,6 +82,7 @@ test('closing the goal field while its buttons fade in never shows them more tha
   const closeAt = 300
   const shownAt = (steps: Step[]) => {
     const { fading } = framesOf(steps, 700)
+    expect(fading.some(f => f.id === 'buttons goal' && f.at >= closeAt && f.opacity > 0 && f.opacity < 1)).toBe(true)
     const of = (id: string, at: number) => fading.find(f => f.id === id && f.at === at)?.opacity ?? 1
     const ats = [...new Set(fading.filter(f => f.at >= closeAt && f.id === 'box goal field').map(f => f.at))]
 
@@ -95,6 +97,7 @@ test('closing the goal field while its buttons fade in never shows them more tha
     [0, typing, 'input'],
     [closeAt, closed, 'input'],
   ])
+  expect([...shut.keys()].some(at => at > closeAt && stayed.has(at))).toBe(true)
   const above = [...shut].filter(([at, o]) => o > (stayed.get(at) ?? 1) + 0.01).map(([at]) => at)
   expect(above).toEqual([])
 })

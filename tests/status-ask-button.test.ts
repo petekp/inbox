@@ -20,10 +20,11 @@ test('the View button on an ask row opens the ask that sets the mark above it: a
   const milestone = p.goal?.milestones.find(m => m.id === 'm2')
   const subject = milestone?.rows.find(r => r.id === 's1')
   const askRow = milestone?.rows.find(r => r.id === 's1-ask')
-  const keysOf = (id: string) =>
-    statusListRows(p)
-      .filter(r => r.id === id)
-      .flatMap(r => statusKeyPlan(r).map(k => k.label))
+  const keysOf = (id: string) => {
+    const row = statusListRows(p).find(r => r.id === id)
+    if (!row) throw new Error(`Missing Status row ${id}`)
+    return statusKeyPlan(row).map(k => k.label)
+  }
 
   expect(milestone).toMatchObject({ mark: '◐', tone: 'needsYou' })
   expect(subject).toMatchObject({ mark: '◐', tone: 'needsYou' })

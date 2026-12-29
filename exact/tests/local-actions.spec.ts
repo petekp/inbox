@@ -249,7 +249,7 @@ test('opening a file shows it as it was then, and refuses a missing file, a link
   await rm(note)
   expect((await open()).error).toBe('Couldn’t read this file on the agent’s computer.')
   await symlink(join(root, 'sample-comparison.html'), note)
-  expect((await open()).ok).not.toBe(true)
+  expect(await open()).toEqual({ error: 'Couldn’t read this file on the agent’s computer.' })
   await rm(note)
   await writeFile(note, '')
   await truncate(note, 25 * 1024 * 1024 + 1)

@@ -140,6 +140,7 @@ const all = undo.map(line => line.key)
 
 test('Undo fades back in the rows its glide crosses as the glide starts, and a row that leaves stays out', async context => {
   const page = await onPage(context, undo)
+  page.fadeOut('folded-steps-done-s3')
   page.draw(all)
   assert.equal(lastShown(page.row('goal-m3')), 0)
   page.after(LEAVE_FADE_MS)
@@ -147,7 +148,7 @@ test('Undo fades back in the rows its glide crosses as the glide starts, and a r
   assert.equal(lastShown(page.row('goal-m3')), 1)
   assert.equal(lastShown(page.row('goal-m2')), 1)
   page.after(LINE_MOVE_MS + 200)
-  assert.notEqual(lastShown(page.row('folded-steps-done-s3')), 1)
+  assert.equal(lastShown(page.row('folded-steps-done-s3')), 0)
 })
 
 const fadeOut = (el: HTMLElement) => {
@@ -233,7 +234,7 @@ test('a connector waits out of sight with the held row it joins, again when a la
 
   page.draw(['goal-s2', 'folded-steps-done-s2'])
   page.after(LEAVE_FADE_MS)
-  assert.notEqual(connector('goal-m2'), 1)
+  assert.equal(connector('goal-m2'), 0)
   page.after(LINE_MOVE_MS + 200)
   assert.equal(connector('goal-m2'), 1)
 })

@@ -127,11 +127,14 @@ test('work filed for later keeps its milestone from closing as done, beside deli
   const met = after(mixed, 'DONE: m2 | crash fix merged', 35 * MIN)
   const reworded = after(linked(), 'DONE: s1 | issue filed for later', 30 * MIN)
   const statusOf = (o: SessionStatus) => o.milestones.find(m => m.id === 'm2')?.status
-  const m2Line = (o: SessionStatus) =>
-    goalBlocks(o, 45 * MIN)
+  const m2Line = (o: SessionStatus) => {
+    const milestone = goalBlocks(o, 45 * MIN)
       .join('\n')
       .split('\n')
       .find(line => line.startsWith('m2 |'))
+    if (!milestone) throw new Error('The goal prompt omitted milestone m2')
+    return milestone
+  }
 
   expect(statusOf(filed)).toBe('working')
   expect(statusOf(reworded)).toBe('working')

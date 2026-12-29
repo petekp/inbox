@@ -24,7 +24,12 @@ function session(id: string, agent: string, overrides: Partial<SessionSummary> =
   }
 }
 
-const labels = (view: ScopedView) => [...view.asks.map(r => r.shownAgent), ...view.status.nodes.map(n => n.shownAgent)]
+function expectHiddenAgents(view: ScopedView, asking: string[], sessions = asking) {
+  expect(view.asks.map(r => [r.sessionName, r.shownAgent]).sort()).toEqual(asking.map(name => [name, null]))
+  expect(view.status.nodes.map(n => [n.sessionKey, n.shownAgent]).sort()).toEqual(
+    sessions.map(id => [sessionKeyOf('herdr', 'local', id), null]),
+  )
+}
 
 describe('the agent label on pages of several sessions', () => {
   test('a session that ended counts toward no agent mix, so an all-Claude page names no agent', () => {
@@ -36,8 +41,7 @@ describe('the agent label on pages of several sessions', () => {
       ],
       scope: { kind: 'all' },
     })
-    expect(labels(view).length).toBeGreaterThan(0)
-    expect(labels(view).every(label => label === null)).toBe(true)
+    expectHiddenAgents(view, ['a', 'b'])
   })
 
   test('an unread session’s placeholder agent counts as no agent', () => {
@@ -45,7 +49,7 @@ describe('the agent label on pages of several sessions', () => {
       summaries: [session('a', 'Claude'), session('unread', 'Agent', { asks: [] })],
       scope: { kind: 'all' },
     })
-    expect(labels(view).every(label => label === null)).toBe(true)
+    expectHiddenAgents(view, ['a'], ['a', 'unread'])
   })
 
   test('a Fleet page counts the agents in its fleet, not in every session', () => {
@@ -55,8 +59,7 @@ describe('the agent label on pages of several sessions', () => {
     const summaries = [coord, child, elsewhere]
 
     const group = buildScopedView({ summaries, scope: { kind: 'fleet', rootKey: coord.sessionKey } })
-    expect(group.asks.map(r => r.sessionName).sort()).toEqual(['child', 'coord'])
-    expect(labels(group).every(label => label === null)).toBe(true)
+    expectHiddenAgents(group, ['child', 'coord'], ['coord'])
 
     const all = buildScopedView({ summaries, scope: { kind: 'all' } })
     expect(all.asks.map(r => [r.sessionName, r.shownAgent]).sort()).toEqual([

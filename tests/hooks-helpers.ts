@@ -35,7 +35,10 @@ export async function selectRow(
   pane: { find(q: { key: string }): Promise<unknown>; press(q: { key: string }): Promise<unknown> },
   id: string,
 ) {
-  if (await pane.find({ key: `title-${id}` })) await pane.press({ key: `title-${id}` })
+  const expanded = { key: `collapse-${id}` }
+  if (await pane.find(expanded)) return
+  await pane.press({ key: `title-${id}` })
+  if (!(await pane.find(expanded))) throw new Error(`Row ${id} did not open`)
 }
 
 const CLICK_REGION_COLUMNS = 200
@@ -77,7 +80,13 @@ export async function replyKey(pane: Pick<Mounted, 'findAll'>, id: string) {
 }
 
 function sidebarReports(): Record<string, string | null>[] {
-  return w.ran.filter(argv => argv[0] === 'herdr').map(reportedTokens)
+  return w.ran
+    .filter(argv => argv.slice(0, 3).join(' ') === 'herdr pane report-metadata')
+    .map(argv => {
+      const tokens = reportedTokens(argv)
+      if (tokens.inbox === undefined) throw new Error('The pane report neither set nor cleared the inbox token')
+      return tokens
+    })
 }
 
 export function sidebarLines(): string[] {
@@ -85,7 +94,9 @@ export function sidebarLines(): string[] {
 }
 
 export function sidebarTokens(): Record<string, string | null> {
-  return sidebarReports().at(-1) ?? {}
+  const report = sidebarReports().at(-1)
+  if (!report) throw new Error('No pane report')
+  return report
 }
 
 export const NO_COUNTS = {
@@ -124,14 +135,15 @@ export const SAVED_SESSION = {
 }
 
 export const childrenOf = (stored: Map<string, string>) => {
-  const saved = [...stored].find(([k]) => k.startsWith('s:'))
+  const saved = stored.get('s:session-1')
+  if (!saved) throw new Error('Session 1 was not saved')
   const children: {
     kind: string
     name: string
     endedAt: number | null
     lastActivityAt: number | null
     delegateState: string | null
-  }[] = (saved && JSON.parse(saved[1]).ledger.overview?.children) ?? []
+  }[] = JSON.parse(saved).ledger.overview?.children ?? []
 
   return children
 }

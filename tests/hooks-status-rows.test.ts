@@ -101,7 +101,14 @@ for (const look of ['terminal', 'desktop'] as const)
     const row = async (id: string) => (await pane.find({ key: `status-${id}` }))?.text ?? ''
 
     expect(await row('m1')).toMatch(/Runtime chosen\s*Needs you/)
-    for (const id of ['m2', 'm3']) expect(await row(id)).not.toMatch(/Needs you|Waits on/)
+    for (const [id, title] of [
+      ['m2', 'Help text written'],
+      ['m3', 'Published'],
+    ] as const) {
+      const text = await row(id)
+      expect(text).toContain(title)
+      expect(text).not.toMatch(/Needs you|Waits on/)
+    }
     await pane.redraw({ ...PANE.props, bodyColumns: 20 })
     expect(await row('m1')).toContain('Needs you')
   })
@@ -114,8 +121,8 @@ test('on the Status in the terminal, a name and text of wide characters wrap at 
   const wide = '検索検索検索 検索検索検索 検索検索検索 検索検索検索'
   w.statusReply = [
     'HEAD: Searching | Adding search',
-    `NEW: working | ${narrow} | ${narrow}`,
-    `NEW: working | ${wide} | ${wide}`,
+    `NEW: working | ${narrow} | ${narrow.replaceAll('abcdefghijkl', 'mnopqrstuvwx')}`,
+    `NEW: working | ${wide} | ${wide.replaceAll('検索', '結果')}`,
   ].join('\n')
 
   await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
@@ -125,10 +132,13 @@ test('on the Status in the terminal, a name and text of wide characters wrap at 
   const terminal = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 40 } })
   await terminal.press({ key: 'tab-key-overview' })
   await clock.settle()
-  const wordsPerLine = async (key: string) =>
-    (await terminal.find({ key }))?.text.split('\n').map(line => line.split(' ').length)
+  const wordsPerLine = async (key: string) => {
+    const text = (await terminal.find({ key }))?.text
+    if (!text) throw new Error(`Missing wrapped text for ${key}`)
+    return text.split('\n').map(line => line.split(' ').length)
+  }
 
   expect(await wordsPerLine('status-s2-name')).toEqual(await wordsPerLine('status-s1-name'))
   expect(await wordsPerLine('status-s2-text')).toEqual(await wordsPerLine('status-s1-text'))
-  expect((await wordsPerLine('status-s1-name'))?.length).toBeGreaterThan(1)
+  expect((await wordsPerLine('status-s1-name')).length).toBeGreaterThan(1)
 })

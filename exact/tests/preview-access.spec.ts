@@ -32,13 +32,15 @@ const send = (path: string, headers: Record<string, string>, init: RequestInit =
   fetch(fixture.origin + path, { redirect: 'manual', ...init, headers })
 async function openTab(opening = '1', cookie = fixture.cookie) {
   const response = await send(`/preview/open?${press}&opening=${opening}`, { ...TAB_LOAD, cookie })
-  return { response, tab: response.headers.get('location') ?? '' }
+  const tab = response.headers.get('location')
+  expect(response.status).toBe(303)
+  if (!tab || !/^\/preview\/[a-f0-9]{64}$/.test(tab)) throw new Error('Missing the preview redirect')
+  return tab
 }
 const filesOf = (tab: string) => `${tab.replace('/preview/', '/api/previews/')}/files/`
 
 test('a row’s file opens in a tab that needs the key, over a page that needs only its address', async () => {
-  const { response, tab } = await openTab()
-  expect([response.status, tab]).toEqual([303, expect.stringMatching(/^\/preview\/[a-f0-9]{64}$/)])
+  const tab = await openTab()
   for (const entrance of [{}, SERVE_HEADERS] as Record<string, string>[]) {
     expect((await send(tab, { ...entrance, ...TAB_LOAD, cookie: fixture.cookie })).status).toBe(200)
     for (const path of [tab, `${tab}/note`, `${tab}/file`]) expect((await send(path, entrance)).status).toBe(403)
@@ -53,7 +55,7 @@ test('a row’s file opens in a tab that needs the key, over a page that needs o
 })
 
 test('a page cannot use what it knows to call the rest of the helper', async () => {
-  const { tab } = await openTab()
+  const tab = await openTab()
   const token = tab.slice('/preview/'.length)
   for (const path of [
     '/api/sessions',
@@ -75,7 +77,7 @@ test('a page cannot use what it knows to call the rest of the helper', async () 
 })
 
 test('only a browser’s own tab may say it comes from another site', async () => {
-  const { tab } = await openTab()
+  const tab = await openTab()
   const load = (path: string, headers: Record<string, string>) => send(path, { cookie: fixture.cookie, ...headers })
   expect((await load(tab, { ...TAB_LOAD, 'sec-fetch-dest': 'iframe' })).status).toBe(403)
   expect((await load(tab, { ...TAB_LOAD, 'sec-fetch-mode': 'cors' })).status).toBe(403)
@@ -112,7 +114,7 @@ test('a press that copies a line and opens a file gives a browser both', async (
 })
 
 test('closing a preview ends its address', async () => {
-  const { tab } = await openTab()
+  const tab = await openTab()
   expect((await send(tab, { cookie: fixture.cookie }, { method: 'DELETE' })).status).toBe(200)
   expect((await send(filesOf(tab), SEALED)).status).toBe(404)
 })
@@ -128,7 +130,7 @@ test('a file no page can show is downloaded in the tab', async () => {
 
 test('an open page ends when its device is removed', async () => {
   const cookie = await openedBrowser(fixture.origin, fixture.root)
-  const { tab } = await openTab('1', cookie)
+  const tab = await openTab('1', cookie)
   expect((await send(filesOf(tab), SEALED)).status).toBe(200)
   await rm(join(fixture.root, 'devices', hashOf(cookie.split('=')[1] ?? '') + '.json'))
   expect((await send(filesOf(tab), SEALED)).status).toBe(404)

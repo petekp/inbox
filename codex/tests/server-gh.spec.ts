@@ -121,7 +121,7 @@ test('a view says gh is not signed in once GitHub refuses its token, keeps the P
     () => at,
   )
   const first = await viewAfterFetch(call)
-  assert.notDeepEqual(first.result.structuredContent.prs.gh, { is: 'unavailable', why: 'gh-signed-out' })
+  assert.deepEqual(first.result.structuredContent.prs.gh, { is: 'fresh' })
   isRefused = true
   at += PRS_STALE_MS
   const refused = await viewAfterFetch(call)
@@ -132,7 +132,7 @@ test('a view says gh is not signed in once GitHub refuses its token, keeps the P
   isRefused = false
   at += PRS_STALE_MS
   const answered = await viewAfterFetch(call)
-  assert.notDeepEqual(answered.result.structuredContent.prs.gh, { is: 'unavailable', why: 'gh-signed-out' })
+  assert.deepEqual(answered.result.structuredContent.prs.gh, { is: 'fresh' })
 })
 
 test('gh is found again at another path after the first one stops starting', async () => {

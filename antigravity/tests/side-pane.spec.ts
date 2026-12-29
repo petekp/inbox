@@ -41,6 +41,7 @@ async function appWorld({ readsList }: { readsList: boolean }) {
   })
   const readList = async () => {
     const listed = (await world.call('tools/list'))?.result as { tools: { name: string; _meta?: object }[] }
+    expect(listed.tools.map(t => t.name)).toEqual(expect.arrayContaining(['record', 'open_inbox']))
     metas = Object.fromEntries(listed.tools.map(t => [t.name, t._meta]))
   }
   const fireDue = async () => {

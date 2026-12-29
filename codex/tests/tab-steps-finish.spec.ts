@@ -16,6 +16,7 @@ test('a step that finishes fades out before its space closes, and the shut fold 
     const stepRow = () =>
       [...document.querySelectorAll<HTMLElement>('main .row')].find(r => r.textContent?.includes(step.name))
     const row = stepRow()
+    assert.ok(row !== undefined && workRow(step.id) !== null, 'the active step must be listed before it finishes')
     assert.match(foldButton('done')?.textContent ?? '', /^2 done/)
 
     fades.length = 0

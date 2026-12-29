@@ -142,6 +142,7 @@ test('a subagent that runs inside its Agent call ends at the call’s result, an
 
   w.spawnedAgentId = 'a2'
   await spawn('Read the tests')
+  expect(running()).toEqual(['Read the tests'])
   w.listedAgents = [{ id: 'a2', status: 'completed' }]
   await $.turn.complete({ answer: 'Mapped.', durationMs: 5, isAborted: false, turnId: 't1', reason: 'answer' })
   await clock.settle()

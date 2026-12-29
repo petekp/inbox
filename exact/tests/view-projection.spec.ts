@@ -232,12 +232,15 @@ describe('schema=5 view projections', () => {
     const expiredBlock = expiredPr.prLines.find(b => b.id === `pr:${firstPr.ref}`)!
     expect(expiredBlock.controls[0]).toMatchObject({ label: 'Undo', emphasis: 'normal', out: true, disabled: true })
 
-    const activePr = blocks[0]!
-    expect(activePr.controls.every(c => ['primary', 'normal', 'quiet'].includes(c.emphasis))).toBe(true)
-    const fixButton = pr.prLines.flatMap(l => l.controls).find(c => c.emphasis === 'primary')
-    expect(fixButton).toBeDefined()
-    expect(fixButton!.primary).toBe(true)
-    expect(fixButton!.out).toBe(false)
+    const activePr = blocks.find(line => line.id === 'pr:acme/visor#31')
+    if (!activePr) throw new Error('Missing the PR with conflicts')
+    expect(activePr.controls.map(c => [c.label, c.emphasis])).toEqual([
+      ['Resolve conflicts', 'primary'],
+      ['Open PR', 'normal'],
+    ])
+    const fixButton = activePr.controls.find(c => c.label === 'Resolve conflicts')
+    expect(fixButton?.primary).toBe(true)
+    expect(fixButton?.out).toBe(false)
   })
 
   test('clientSnapshot preserves current schema fields and strips them for schema=1 or null while isSnapshot accepts current schema', async () => {

@@ -138,6 +138,7 @@ test('on desktop, an answer’s button label too long for its row is cut with an
     await pane.redraw({ ...PANE.props, bodyColumns: columns })
     const shown = String((await pane.find({ key: 'answer-i1-0' }))?.props.label ?? '')
     if (shown.endsWith('…')) cuts.push(shown.slice(0, -1))
+    else expect(shown).toBe(option)
   }
 
   expect(cuts.length).toBeGreaterThan(3)

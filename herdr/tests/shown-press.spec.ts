@@ -3,7 +3,6 @@ import { expect, setSystemTime, test } from 'bun:test'
 
 import { closeItem } from '../../core/domain/ledger-close'
 import { rowVersion } from '../../core/domain/preconditions'
-import { isPressFile, pressFile } from '../../core/remote/herdr-press-file'
 import type { PressFile } from '../../core/remote/herdr-press-file'
 import type { LastPress } from '../../core/remote/herdr-read'
 import { pressOn } from '../../core/runtime/session-presses'
@@ -13,7 +12,7 @@ import type { Session } from '../../types'
 import { NEXT_FRAME_MS } from '../src/block-glide'
 import type { Block, RowBlock } from '../src/blocks'
 import { GIVE_UP_MS } from '../src/out'
-import { toAll } from './agents'
+import { toAll, writtenPresses } from './agents'
 import { NOW } from './fixtures'
 import { framesOf } from './frames'
 import type { Step } from './frames'
@@ -54,10 +53,7 @@ const labelsOf = (blocks: Block[], id: string) => rowOf(blocks, id).buttons.map(
 const readOf = (panel: Panel) => found(panel.panel.page.readSession, 'the read')
 
 function pressFiles(): PressFile[] {
-  return writtenFiles.flatMap(f => {
-    const read = pressFile(f.text)
-    return read.ok && isPressFile(read.file) ? [read.file] : []
-  })
+  return writtenPresses().map(({ file }) => file)
 }
 
 const NO_COMPARE = { comparePage: '', compareInBackground: false }

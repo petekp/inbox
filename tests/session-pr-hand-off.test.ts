@@ -150,7 +150,7 @@ test('a hand-off whose turn ended with no answer stops reading as working, and i
   await t.host.update(async s =>
     turnEnded(notePrompt(CLAUDE_CODE, s, t.delivered[0]!, false, null).state, await t.host.now()),
   )
-  expect(await t.shownOn(prMarkId(FIX_REF))).not.toBe('Resolving conflicts…')
+  expect(await t.shownOn(prMarkId(FIX_REF))).toBe('✓ Asked to resolve conflicts')
 
   await t.host.update(fetchedAfter({}, (await t.host.now()) + 100))
   const s = await t.host.read()

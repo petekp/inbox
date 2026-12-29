@@ -148,7 +148,7 @@ async function heldStatusAfterClear(
   return { clock, unlock, drawn: () => session!, savedHead: () => storedHead('s:session-1') }
 }
 
-const storedHead = (key: string) => JSON.parse(w.stored.get(key) ?? '{}').ledger?.overview?.head?.title
+const storedHead = (key: string) => JSON.parse(w.stored.get(key) ?? '{}').ledger.overview?.head?.title
 
 test('a write to a conversation off screen that meets a held lock lands in the background, and drawn saves go on meanwhile', async ($, on) => {
   const { clock, unlock, savedHead } = await heldStatusAfterClear($, on, undefined, 'session-1')

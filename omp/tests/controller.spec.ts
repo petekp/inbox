@@ -101,6 +101,7 @@ test('a failed send shows its reason on its row, below the row’s title, and no
   const lines = panel.render(80)
   const title = lines.findIndex(l => l.includes('Dismiss a glance with a pinch'))
   const error = lines.findIndex(l => l.includes('Not sent: omp is busy'))
+  expect(title).toBeGreaterThanOrEqual(0)
   expect(error).toBeGreaterThan(title)
   expect(lines.slice(title + 1, error).some(l => /[├└]─/.test(l))).toBe(false)
   expect(lines.filter(l => l.includes('Not sent: omp is busy'))).toHaveLength(1)

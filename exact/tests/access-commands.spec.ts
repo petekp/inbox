@@ -38,7 +38,12 @@ const shownCode = async (child: ReturnType<typeof run>) => {
     if (done) throw new Error(`pair ended early: ${text}`)
     text += new TextDecoder().decode(value)
   }
-  return { code: /pair: (\d{4} \d{4})\n/.exec(text)?.[1] ?? '', reader }
+  const code = /pair: (\d{4} \d{4})\n/.exec(text)?.[1]
+  if (!code) {
+    child.kill()
+    throw new Error('The pair command did not print an eight-digit code')
+  }
+  return { code, reader }
 }
 const temporaryRoot = () => mkdtemp(join(tmpdir(), 'inbox-commands-'))
 const codeFiles = () => readdir(join(fixture.root, 'access-codes'))
@@ -59,7 +64,7 @@ test('pair says so when wrong tries end its code', async () => {
   const child = run('../tools/pair.ts')
   const { code } = await shownCode(child)
   const wrong = code === '0000 0000' ? '00000001' : '00000000'
-  for (let count = 0; count < 5; count++) await pairWith(wrong)
+  for (let count = 0; count < 5; count++) expect((await pairWith(wrong)).status).toBe(403)
   expect(await new Response(child.stderr).text()).toBe('The code ended and nothing was paired. Run this again.\n')
   expect(await child.exited).toBe(1)
 })

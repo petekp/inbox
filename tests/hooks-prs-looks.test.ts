@@ -317,8 +317,7 @@ for (const look of ['terminal', 'desktop'] as const) {
     await $.tool.call({ tool: 'mcp__inbox__order_prs', numbers: [] })
     await clock.settle()
     expect(await orderLine()).toBeUndefined()
-    expect(await heads()).not.toContain('Other PRs')
-    expect(await heads()).not.toContain('#15')
+    expect((await heads()).sort()).toEqual(['#12', '#16'])
   })
 }
 

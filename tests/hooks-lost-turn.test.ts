@@ -20,10 +20,14 @@ async function startedTurn($: Engine, on: Parameters<typeof mock.clock>[0], { ow
     return next(e)
   })
   const start = async () => {
+    session = null
     await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
     await clock.settle()
   }
-  const isLost = () => session !== null && lostTurn(session.presence) !== null
+  const isLost = () => {
+    if (!session) throw new Error('The session did not publish its state after starting')
+    return lostTurn(session.presence) !== null
+  }
   await start()
   await $.prompt.submit({ text: 'fix the parser', wait: false, origin: { kind: 'composer' } })
   await $.turn.start({ text: 'fix the parser', turnId: 't1' })
