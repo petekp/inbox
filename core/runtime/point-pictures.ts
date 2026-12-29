@@ -1,4 +1,4 @@
-import type { Ledger, Point } from '../../types'
+import type { LastAction, Point, SentPointAnswer } from '../../types'
 import {
   NO_POINT_PICTURES,
   PICTURE_MAX_BYTES,
@@ -8,7 +8,7 @@ import {
 } from '../domain/point-pictures'
 import type { PictureCopy, PointPictures } from '../domain/point-pictures'
 import { inOrder, PREVIEW_PAGE_KEEP_MS, PREVIEW_PAGE_NEW_MS } from './preview-pages'
-import type { PreviewFiles, PreviewPlace } from './preview-pages'
+import type { PreviewFiles, PreviewPlace, PreviewSource } from './preview-pages'
 
 type ListedFile = { name: string; mtimeMs: number; size: number }
 
@@ -218,12 +218,18 @@ export function pictureFailure(error: unknown): string {
 }
 
 /** The pictures that `answer` and each answer it took the place of were given to. */
-const answeredOn = (answer: Point['answer']): (string | undefined)[] =>
+const answeredOn = (answer?: SentPointAnswer): (string | undefined)[] =>
   answer ? [answer.on.preview, ...answeredOn(answer.before)] : []
 
-/** The copies in `folder` that points show or that their sent answers were given to. */
-function copiesIn(folder: string, points: readonly Point[] = []): string[] {
-  const shown = points.flatMap(p => [p.preview, ...answeredOn(p.answer)])
+/** The pictures that the answers a question's last action keeps were given to. The page shows one that did not arrive. */
+const sentOn = (last?: LastAction): (string | undefined)[] =>
+  [last?.points, ...(last?.earlierSends ?? []).map(s => s.points)].flatMap(points =>
+    Object.values(points ?? {}).map(a => a.on.preview),
+  )
+
+/** The copies in `folder` that points show or that the answers sent on them were given to. */
+function copiesIn(folder: string, points: readonly Point[] = [], last?: LastAction): string[] {
+  const shown = [...points.flatMap(p => [p.preview, ...answeredOn(p.answer)]), ...sentOn(last)]
 
   return shown.flatMap(path => (path?.startsWith(`${folder}/`) ? [path.slice(folder.length + 1)] : []))
 }
@@ -248,18 +254,18 @@ async function sweep(files: PictureFiles, folder: string, now: number): Promise<
 }
 
 /**
- * Holds the copies that the session's open questions name, and marks its others as those of closed ones, which starts
+ * Holds the copies that the session's open questions name, or the answers sent on them, and marks its others as those of closed ones, which starts
  * their `PREVIEW_PAGE_KEEP_MS`. Once a day it also removes every session's old copies. An open hold newer than
- * `PREVIEW_PAGE_NEW_MS` stays, since its record may not be saved yet, or `ledger` may be older than it.
+ * `PREVIEW_PAGE_NEW_MS` stays, since its record may not be saved yet, or the session given may be older than it.
  */
 export async function syncPointPictures(
   files: PictureFiles,
   place: PreviewPlace,
-  ledger: Ledger,
+  { ledger, lastActions }: PreviewSource,
   now: number,
 ): Promise<void> {
   const folder = place.pictures
-  const open = new Set(ledger.items.flatMap(i => copiesIn(folder, i.points)))
+  const open = new Set(ledger.items.flatMap(i => copiesIn(folder, i.points, lastActions[i.id])))
   const hasClosed = ledger.closed.some(c => copiesIn(folder, c.item?.points).length > 0)
   await inOrder(folder, async () => {
     const isSweepDue = now - (sweptAt.get(folder) ?? 0) >= SWEEP_MS

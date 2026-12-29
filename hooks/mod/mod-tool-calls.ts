@@ -122,7 +122,7 @@ async function answerTool(m: Mod, tool: AgentTool, input: Record<string, unknown
   })
   const failure = answer.personLine === null ? null : unsaved
   call.saved = failure === null ? 'saved' : 'not saved'
-  if (place) await writeModPreviewPages(m, place, saved.ledger)
+  if (place) await writeModPreviewPages(m, place, saved)
   if (addsPr) {
     const isShown = await isPrsTabShown(m)
     if (isCurrent(owner)) void m.fetchPrs(isShown)

@@ -7,8 +7,7 @@ import { closeItem } from '../core/domain/ledger-close'
 import { NO_SESSION_PRS } from '../core/domain/help-steps'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { PREVIEW_PAGE_KEEP_MS, previewPlace, withPreviewPages, writePreviewPages } from '../core/runtime/preview-pages'
-import type { PreviewFiles } from '../core/runtime/preview-pages'
-import type { Ledger } from '../types'
+import type { PreviewFiles, PreviewSource } from '../core/runtime/preview-pages'
 import { recordItem } from '../core/runtime/record-tool'
 import { rowKeyPlan } from '../core/view/action-plan'
 import { applyPress } from '../core/view/press-reducer'
@@ -153,7 +152,8 @@ test("a model answer that changes a question's options names and writes its prev
   const place = previewPlace({ XDG_STATE_HOME: '/state' }, 'claude-code', 'abc')
   if (!place) throw new Error('a state folder gives a place for previews pages')
   const { files, saved } = memoryFiles({ '/plugin/compare-page.html': '<template>' })
-  const write = (ledger: Ledger) => writePreviewPages(files, place, ledger, '/plugin/compare-page.html', 3000)
+  const write = ({ ledger }: PreviewSource) =>
+    writePreviewPages(files, place, ledger, '/plugin/compare-page.html', 3000)
   const { host } = fakeHost(async () => 'UPDATE: i1 | Clear / Smoked | -')
   await host.update(s =>
     finishTurn(withPreviewPages({ ...s, ledger: recorded().ledger }, place), 'Pick Clear or Smoked.'),

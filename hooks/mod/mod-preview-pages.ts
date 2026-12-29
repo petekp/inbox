@@ -5,8 +5,7 @@ import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { copyPointPictures, pictureFailure, syncPointPictures } from '../../core/runtime/point-pictures'
 import type { PictureFiles } from '../../core/runtime/point-pictures'
 import { previewFailure, previewPlace, writePreviewPages } from '../../core/runtime/preview-pages'
-import type { PreviewPlace, SessionPreviews } from '../../core/runtime/preview-pages'
-import type { Ledger } from '../../types'
+import type { PreviewPlace, PreviewSource, SessionPreviews } from '../../core/runtime/preview-pages'
 import { comparePagePath } from './mod-plugin-files'
 import type { Mod } from './mod-ports'
 
@@ -87,20 +86,18 @@ export async function modRecordFiles(
   return { paths, pictures }
 }
 
-/** Writes the previews pages `ledger` names, removes its others, and keeps the pictures its points name. A failure is logged. */
-export async function writeModPreviewPages(m: PreviewCalls, place: PreviewPlace, ledger: Ledger): Promise<void> {
+/** Writes the previews pages `s` names, removes its others, and keeps the pictures its questions name. A failure is logged. */
+export async function writeModPreviewPages(m: PreviewCalls, place: PreviewPlace, s: PreviewSource): Promise<void> {
   const files = previewFiles(m)
-  await writePreviewPages(files, place, ledger, comparePagePath(m.pluginRoot), Date.now()).catch((error: unknown) =>
+  await writePreviewPages(files, place, s.ledger, comparePagePath(m.pluginRoot), Date.now()).catch((error: unknown) =>
     m.herdr.log(previewFailure(error)),
   )
-  await syncPointPictures(files, place, ledger, Date.now()).catch((error: unknown) =>
-    m.herdr.log(pictureFailure(error)),
-  )
+  await syncPointPictures(files, place, s, Date.now()).catch((error: unknown) => m.herdr.log(pictureFailure(error)))
 }
 
 /** The previews pages of conversation `id`, or none when no state folder is known. */
 export async function modSessionPreviews(m: PreviewCalls, id: string): Promise<SessionPreviews | undefined> {
   const place = await modPreviewPlace(m, id).catch(() => null)
 
-  return place ? { place, write: ledger => writeModPreviewPages(m, place, ledger) } : undefined
+  return place ? { place, write: s => writeModPreviewPages(m, place, s) } : undefined
 }

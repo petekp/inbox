@@ -390,7 +390,7 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
                 return paged(appliedCatchUp(noted(x), s, answer, at, isDelegate, below))
               })
               if (!isApplied || !parsed) return 'stop' as const
-              await host.previews?.write(after.ledger)
+              await host.previews?.write(after)
               if (reply.kind === 'reply' && reply.statusCall)
                 followUp(writeStatus(after, reply.statusCall, s.hostTasks))
               continue
@@ -424,7 +424,7 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
               return paged(applied(x, parsed, at, promptAt, isDelegate, below))
             })
             if (isApplied) {
-              await host.previews?.write(after.ledger)
+              await host.previews?.write(after)
               followUp(
                 writeStatus(after, { exchange: { kind: 'reply', exchange: next.ex }, ask: host.ask }, next.ex.tasks),
               )
