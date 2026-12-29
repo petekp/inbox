@@ -36,7 +36,7 @@ members App
   state appliedRow = ""
   derive drawnKey = submittedKey != "" ? submittedKey : appliedKey
   derive drawnRow = submittedKey != "" ? submittedRow : appliedRow
-  derive isDrawnKeyApplied = drawnKey != "" and (drawnKey == settlingKey or drawnKey == appliedKey) and submittedSession == selectedSession and not containsAction(inbox, drawnRow, drawnKey)
+  derive isDrawnKeyApplied = drawnKey != "" and (hasConfirmedReceipt or drawnKey == settlingKey or drawnKey == appliedKey) and submittedSession == selectedSession and not containsAction(inbox, drawnRow, drawnKey)
   derive isDrawnKeyOut = isSendingRow or isDrawnKeyApplied
   // A pressed button stays out until the list no longer offers it, or for a second when it still does.
   derive isPressSettled = settlingKey != "" and (hasSettleWaited or not hostHasNotApplied)
