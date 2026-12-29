@@ -1495,6 +1495,29 @@ async function mapFiles(files2, read) {
   return result;
 }
 
+// ../core/domain/private-host.ts
+function ipv4Of(host) {
+  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  return parts ? parts.slice(1).map(Number) : null;
+}
+function isPrivateIpv4([a = 0, b = 0]) {
+  return a === 127 || a === 10 || a === 192 && b === 168 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 100 && b >= 64 && b <= 127;
+}
+function isPrivateIpv6(address) {
+  return address === "::1" || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address);
+}
+function isPrivateHost(host) {
+  const name = host.toLowerCase();
+  if (name.startsWith("[")) return isPrivateIpv6(name.slice(1, -1));
+  const ipv4 = ipv4Of(name);
+  if (ipv4) return isPrivateIpv4(ipv4);
+  return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
+}
+function isUsableLink(url) {
+  const isLocal = isPrivateHost(url.hostname) || isLoopbackLink(url.href);
+  return url.protocol === "https:" || url.protocol === "http:" && isLocal;
+}
+
 // ../core/domain/step-forms.ts
 var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
 var APP_LINK = /^([a-z][a-z0-9+.-]*):(\/\/)?\S+$/i;
@@ -1515,6 +1538,28 @@ function linkName(url) {
   if (/^https?:$/.test(protocol)) return host;
   const scheme = protocol.slice(0, -1);
   return APP_NAMES.get(scheme.toLowerCase()) ?? `${scheme} link`;
+}
+function fileLinkPath(text3) {
+  if (!/^file:\/\//i.test(text3)) return null;
+  try {
+    const url = new URL(text3);
+    const isThisComputer = url.host === "" || url.host === "localhost";
+    return isThisComputer && url.pathname !== "/" ? decodeURIComponent(url.pathname) : null;
+  } catch {
+    return null;
+  }
+}
+function linkTarget(link2) {
+  const path = fileLinkPath(link2);
+  if (path !== null) return { kind: "open", path };
+  const isAppStep = isAppLink(link2);
+  if (!isAppStep && !/^https?:\/\//i.test(link2)) return null;
+  try {
+    const url = new URL(link2);
+    return isAppStep || isUsableLink(url) ? { kind: "link", url: url.href, name: null } : "refused";
+  } catch {
+    return "refused";
+  }
 }
 var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
 var isPromptCommand = (text3) => PROMPT_COMMAND.test(text3.trim());
@@ -1669,29 +1714,6 @@ function expireOpen(items, { turn, personTurns }, now) {
     (i) => isStale(i) ? [closedRecord(i, { outcome: EXPIRED_STALE, how: "expired" }, now)] : crowdedOut.has(i) ? [closedRecord(i, { outcome: EXPIRED_FULL, how: "expired" }, now)] : []
   );
   return { kept: fresh.filter((i) => !crowdedOut.has(i)), expired };
-}
-
-// ../core/domain/private-host.ts
-function ipv4Of(host) {
-  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  return parts ? parts.slice(1).map(Number) : null;
-}
-function isPrivateIpv4([a = 0, b = 0]) {
-  return a === 127 || a === 10 || a === 192 && b === 168 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 100 && b >= 64 && b <= 127;
-}
-function isPrivateIpv6(address) {
-  return address === "::1" || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address);
-}
-function isPrivateHost(host) {
-  const name = host.toLowerCase();
-  if (name.startsWith("[")) return isPrivateIpv6(name.slice(1, -1));
-  const ipv4 = ipv4Of(name);
-  if (ipv4) return isPrivateIpv4(ipv4);
-  return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
-}
-function isUsableLink(url) {
-  const isLocal = isPrivateHost(url.hostname) || isLoopbackLink(url.href);
-  return url.protocol === "https:" || url.protocol === "http:" && isLocal;
 }
 
 // ../core/domain/reply-parse-help.ts
@@ -2140,10 +2162,93 @@ function dialogActivity(questions, outcome) {
   }
 }
 
+// ../core/domain/inline.ts
+var INLINE = new RegExp(
+  [
+    "`([^`\\n]+)`",
+    String.raw`(?<![\w*/])\*\*(?=[^\s/])(.+?)(?<=[^\s,])\*\*(?!\*)`,
+    String.raw`~~(?=\S)(.+?)(?<=\S)~~`,
+    String.raw`(?<![\w*/.-])\*(?=[^\s.*/,;:)\]}-])([^*\n]+?)(?<=[^\s/(,])\*(?![\w*/-]|\.\w)`,
+    String.raw`(?<![\w/.-])_(?=[^\s/.])([^_\n]+?)(?<=[^\s/(,])_(?![\w/-]|\.\w)`,
+    String.raw`\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)`
+  ].join("|"),
+  "g"
+);
+function parseInline(text3, outer = {}) {
+  const spans = [];
+  let at2 = 0;
+  for (const m of text3.matchAll(INLINE)) {
+    if (m.index > at2) spans.push({ ...outer, text: text3.slice(at2, m.index) });
+    const [, code, bold, strike, star, under, label, url] = m;
+    if (code !== void 0) spans.push({ ...outer, text: code, code: true });
+    else if (bold !== void 0) spans.push(...parseInline(bold, { ...outer, bold: true }));
+    else if (strike !== void 0) spans.push(...parseInline(strike, { ...outer, strike: true }));
+    else if (star !== void 0 || under !== void 0)
+      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
+    else spans.push({ ...outer, text: label ?? "", link: url });
+    at2 = m.index + m[0].length;
+  }
+  if (at2 < text3.length) spans.push({ ...outer, text: text3.slice(at2) });
+  return spans;
+}
+
+// ../core/domain/plain-text.ts
+var LINK_NAME_CHARS = 64;
+var LINK = /(?<!\w)!?\[([^\]\n]+)\]\(((?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"\n]*")?\)/g;
+var ADDRESS = /^(?!\\)(?:#|.*(?:[/:]|\.\w+$))/;
+var NUMBERED = /\/(?:pull|issues|merge_requests)\/(\d+)(?=$|[/?#])/;
+var CODE = /^[ \t]*`{3}[\w-]*[ \t]*\n((?:.*\n)*?)[ \t]*`{3}[ \t]*$\n?|`([^`\n]+)`/gm;
+var FENCE_LINE = /^[ \t]*`{3}[\w-]*[ \t]*(?:\n|$)/gm;
+var LINE_MARKER = new RegExp(`^[ \\t]*(?:-[ \\t]+(?=\\S)|\\*[ \\t]+(?=[\\p{L}\\p{Co}"'\u201C\u2018[(]|\\*\\*\\S)|#{2,6}[ \\t]+(?=\\S)|#[ \\t]+(?=\\p{Lu}))`, "gmu");
+var MARKER_CHARS = /[*_~[\]`]|^[ \t]*[-#]/m;
+var FIRST_STAND_IN = 983040;
+function linkStep(target2, label) {
+  if (/^(?:\/|~\/)[^\s/]/.test(target2)) return { kind: "open", path: target2.replace(/(?::\d+){1,2}$|#L\d.*$/, "") };
+  const help = linkTarget(target2);
+  if (help === null || help === "refused") return null;
+  return help.kind === "link" ? { ...help, name: clipLabel(label, LINK_NAME_CHARS) } : help;
+}
+function linkWords(label, target2, written, takesLink) {
+  const plainLabel = plainText(written(label));
+  const address = written(target2);
+  const step = linkStep(address, plainLabel);
+  if (step === null || !takesLink(step)) return address.endsWith(plainLabel) ? target2 : `${label} (${target2})`;
+  const number = NUMBERED.exec(address)?.[1];
+  const isNumbered = number === void 0 || new RegExp(`(?<!\\d)${number}(?!\\d)`).test(plainLabel);
+  return isNumbered ? label : `${label} (#${number})`;
+}
+function withoutMarkers(text3, takesLink) {
+  const codes = [];
+  const written = (part) => part.replace(new RegExp("\\p{Co}", "gu"), (c) => codes[(c.codePointAt(0) ?? 0) - FIRST_STAND_IN] ?? c);
+  const unlinked = text3.replace(CODE, (code) => String.fromCodePoint(FIRST_STAND_IN + codes.push(code) - 1)).replace(
+    LINK,
+    (whole, label, target2) => label.trim() !== "" && ADDRESS.test(written(target2)) ? linkWords(label, target2, written, takesLink) : whole
+  );
+  const spans = parseInline(unlinked.replace(FENCE_LINE, "").replace(LINE_MARKER, ""));
+  return written(spans.map((span) => span.link ? `${span.text} (${span.link})` : span.text).join(""));
+}
+function withBareCode(text3) {
+  const bareCode = (code, block, span) => span ?? (block === void 0 || block.includes("`") ? code : block);
+  const bare = text3.replace(CODE, bareCode);
+  if (withoutMarkers(bare, () => false) === bare) return bare;
+  return text3.replace(
+    CODE,
+    (code, block, span) => MARKER_CHARS.test(span ?? block ?? "") ? code : bareCode(code, block, span)
+  );
+}
+function plainText(text3, takesLink = () => false) {
+  let plain = text3;
+  for (; ; ) {
+    const next = withBareCode(withoutMarkers(plain, takesLink));
+    if (next === plain || next.trim() === "") return plain;
+    plain = next;
+  }
+}
+
 // ../core/domain/dialogs.ts
 var OPTION_LABEL = /^\s*\(?(?:[a-z]|\d{1,2})\s*(?:[.):]|[—–-])\s+/i;
 function optionKey(option) {
-  return option.replace(RECOMMENDED_SUFFIX, "").replace(OPTION_LABEL, "").trim().toLowerCase();
+  return plainText(option).replace(RECOMMENDED_SUFFIX, "").replace(OPTION_LABEL, "").trim().toLowerCase();
 }
 function optionsKey(options) {
   return options.map(optionKey).sort().join("\n");
@@ -2202,6 +2307,88 @@ function linkDialogs(s, now = Date.now()) {
     { ...s.ledger, items }
   );
   return { ...s, ledger, dialogQuestions: kept2 };
+}
+
+// ../core/domain/plain-rows.ts
+var addressOf = (help) => help.kind === "open" ? help.path : help.kind === "link" ? help.url : null;
+function rowCleaner(own, room = MAX_HELPS - own.length) {
+  const links = [];
+  const takesLink = (step) => {
+    const isTaken = [...own, ...links].some((help) => helpTarget(help) === helpTarget(step));
+    const isTaking = isTaken || links.length < room;
+    if (isTaking && !isTaken) links.push(step);
+    return isTaking;
+  };
+  return { links, clean: (text3) => plainText(text3, takesLink) };
+}
+function plainFindingTexts(title, detail) {
+  let moved = detail === null ? null : plainText(detail);
+  const plainTitle = plainText(title, (link2) => {
+    const target2 = addressOf(link2);
+    if (moved === null || target2 === null) return false;
+    if (moved.includes(target2)) return true;
+    const withTarget = `${moved.trimEnd()} (${target2})`;
+    const isFitting = withTarget.length <= RECORD_LIMITS.detail;
+    if (isFitting) moved = withTarget;
+    return isFitting;
+  });
+  return { title: plainTitle, detail: moved };
+}
+var withLinks = (helps, links) => links.reduce((all, link2) => withHelp(all, link2), helps);
+function plainUpdate(update, items) {
+  const added = update.added.map((item) => {
+    const { links, clean } = rowCleaner(item.helps);
+    const plain = {
+      ...item,
+      ask: clean(item.ask),
+      options: item.options.map(clean),
+      rec: item.rec === null ? null : clean(item.rec)
+    };
+    return { ...plain, helps: withLinks(item.helps, links) };
+  });
+  const helped = [...update.helped];
+  const updated = update.updated.map((change) => {
+    const added2 = update.helped.filter((h) => h.id === change.id).map((h) => h.help);
+    const { links, clean } = rowCleaner(withLinks(items.find((i) => i.id === change.id)?.helps ?? [], added2));
+    const plain = {
+      ...change,
+      ask: change.ask === null ? null : clean(change.ask),
+      options: change.options?.map(clean) ?? null,
+      rec: change.rec === null ? null : clean(change.rec)
+    };
+    helped.push(...links.map((help) => ({ id: change.id, help })));
+    return plain;
+  });
+  return { ...update, added, helped, updated };
+}
+function isEachOnce(options) {
+  return options.every((option, i) => options.findIndex((other) => sameText(other, option)) === i);
+}
+function plainItem(item) {
+  const { links, clean } = rowCleaner(item.helps);
+  const texts = {
+    ask: clean(item.ask),
+    ...item.context ? { context: clean(item.context) } : {},
+    ...item.instructions ? { instructions: clean(item.instructions) } : {},
+    ...item.recReason ? { recReason: clean(item.recReason) } : {}
+  };
+  const plainOptions = item.options.map(clean);
+  const optionOf = isEachOnce(plainOptions) ? clean : (option) => option;
+  const byOption = (values, change) => Object.fromEntries(Object.entries(values).map(([option, value]) => [optionOf(option), change(value)]));
+  const { optionDescriptions, optionPreviews } = item;
+  return {
+    ...item,
+    ...texts,
+    options: item.options.map(optionOf),
+    rec: item.rec === null ? null : optionOf(item.rec),
+    ...optionDescriptions ? { optionDescriptions: byOption(optionDescriptions, clean) } : {},
+    ...optionPreviews ? { optionPreviews: byOption(optionPreviews, (path) => path) } : {},
+    helps: withLinks(item.helps, links)
+  };
+}
+function plainFinding(finding) {
+  const { title, detail } = plainFindingTexts(finding.title, finding.detail ?? "");
+  return { ...finding, title, detail: detail ?? finding.detail };
 }
 
 // ../core/domain/gh.ts
@@ -4261,16 +4448,20 @@ function upgradeShape(ledger) {
     // A ledger saved without them does not say who started its turns, so its items wait for new turns of the person's.
     personTurns: rest.personTurns ?? [],
     overview: upgradeStatus(rest.overview),
-    findings: [...rest.findings ?? [], ...notes ?? []].map(withOrigin),
+    findings: [...rest.findings ?? [], ...notes ?? []].map((f) => plainFinding(withOrigin(f))),
     // reopenFinding puts these back, so a conversion added for findings must run on them too.
-    closedFindings: (rest.closedFindings ?? []).map((f) => withOrigin(upgradeClosedFinding(f))),
+    closedFindings: (rest.closedFindings ?? []).map((f) => plainFinding(withOrigin(upgradeClosedFinding(f)))),
     items: rest.items.map(upgradeItem),
-    closed: closed.map((d) => ({
-      ...d,
-      kind: readKind(d.kind),
-      how: d.how ?? howFromOutcome(d.outcome),
-      ...d.item ? { item: upgradeItem(d.item) } : {}
-    }))
+    closed: closed.map((d) => {
+      const item = d.item ? upgradeItem(d.item) : void 0;
+      return {
+        ...d,
+        ask: item && d.ask === d.item?.ask ? item.ask : plainText(d.ask),
+        kind: readKind(d.kind),
+        how: d.how ?? howFromOutcome(d.outcome),
+        ...item ? { item } : {}
+      };
+    })
   };
 }
 function upgradePrOrder(order, prs) {
@@ -4286,7 +4477,8 @@ function upgradeClosedFinding(f) {
   const asker = f.how === "update" ? ASKED_AS.exec(f.outcome)?.[1] : void 0;
   return asker && f.askedAs === void 0 ? { ...f, askedAs: asker } : f;
 }
-function upgradeItem(item) {
+function upgradeItem(saved) {
+  const item = plainItem(saved);
   return {
     ...item,
     kind: readKind(item.kind),
@@ -7806,7 +7998,8 @@ function applyCatchUp(ledger, update, read, now, promptAt, below = [], isAsking 
 function withoutNewAsks(u) {
   return { ...u, added: [], todos: [] };
 }
-function applyUpdate(ledger, u, now, turn, promptAt = now, below = [], isAsking = hasUnansweredPoint) {
+function applyUpdate(ledger, written, now, turn, promptAt = now, below = [], isAsking = hasUnansweredPoint) {
+  const u = plainUpdate(written, ledger.items);
   const optionsOf = (c) => c.options ?? ledger.items.find((i) => i.id === c.id)?.options ?? [];
   const stillAsked = new Set(
     u.updated.filter((c) => c.options || c.rec && !withdrawsRec(c.rec, optionsOf(c))).map((c) => c.id)
@@ -7862,7 +8055,7 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = [], isAsking 
       addedIds.push(restated.id);
       continue;
     }
-    if (!namesSubject(a.ask)) {
+    if (!namesSubject(written.added[place]?.ask ?? a.ask)) {
       addedIds.push(null);
       continue;
     }
@@ -7872,7 +8065,8 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = [], isAsking 
     nextId += 1;
     added += 1;
   }
-  for (const work of u.todos) {
+  for (const writtenWork of u.todos) {
+    const work = plainText(writtenWork);
     const todo = {
       kind: "question",
       label: null,
@@ -7881,7 +8075,7 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = [], isAsking 
       rec: null
     };
     const isKnown = items.some((i) => restates(i.ask, work)) || ledger.findings.some((f) => restates(f.title, work)) || repeatsClosed(ledger.closed, { ...todo, helps: [] }, promptAt) || repeatedBelow(below, work) !== void 0;
-    if (isKnown || !namesSubject(work)) continue;
+    if (isKnown || !namesSubject(writtenWork)) continue;
     items.push({ ...todo, helps: [], id: `i${nextId}`, turn, at: now, from: "update" });
     nextId += 1;
     added += 1;

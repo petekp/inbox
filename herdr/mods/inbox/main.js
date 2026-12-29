@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-29T03:00:03.360Z. 1134122 characters follow.
+// Built at 2026-12-29T05:00:06.854Z. 1142809 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -646,6 +646,31 @@ function capitalized(text) {
 var ISSUE_LABEL = "File issue";
 var SHOW_EXPLANATION_LABEL = "Show explanation";
 
+// ../core/domain/private-host.ts
+function ipv4Of(host) {
+  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  return parts ? parts.slice(1).map(Number) : null;
+}
+function isPrivateIpv4([a = 0, b = 0]) {
+  return a === 127 || a === 10 || a === 192 && b === 168 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 100 && b >= 64 && b <= 127;
+}
+function isPrivateIpv6(address) {
+  return address === "::1" || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address);
+}
+function isPrivateHost(host) {
+  const name = host.toLowerCase();
+  if (name.startsWith("["))
+    return isPrivateIpv6(name.slice(1, -1));
+  const ipv4 = ipv4Of(name);
+  if (ipv4)
+    return isPrivateIpv4(ipv4);
+  return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
+}
+function isUsableLink(url) {
+  const isLocal = isPrivateHost(url.hostname) || isLoopbackLink(url.href);
+  return url.protocol === "https:" || url.protocol === "http:" && isLocal;
+}
+
 // ../core/domain/step-forms.ts
 var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
 var APP_LINK = /^([a-z][a-z0-9+.-]*):(\/\/)?\S+$/i;
@@ -667,6 +692,31 @@ function linkName(url) {
     return host;
   const scheme = protocol.slice(0, -1);
   return APP_NAMES.get(scheme.toLowerCase()) ?? `${scheme} link`;
+}
+function fileLinkPath(text) {
+  if (!/^file:\/\//i.test(text))
+    return null;
+  try {
+    const url = new URL(text);
+    const isThisComputer = url.host === "" || url.host === "localhost";
+    return isThisComputer && url.pathname !== "/" ? decodeURIComponent(url.pathname) : null;
+  } catch {
+    return null;
+  }
+}
+function linkTarget(link) {
+  const path = fileLinkPath(link);
+  if (path !== null)
+    return { kind: "open", path };
+  const isAppStep = isAppLink(link);
+  if (!isAppStep && !/^https?:\/\//i.test(link))
+    return null;
+  try {
+    const url = new URL(link);
+    return isAppStep || isUsableLink(url) ? { kind: "link", url: url.href, name: null } : "refused";
+  } catch {
+    return "refused";
+  }
 }
 var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
 var isPromptCommand = (text) => PROMPT_COMMAND.test(text.trim());
@@ -884,9 +934,189 @@ var EXPIRED = "expired, unanswered";
 var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
 var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);
 
+// ../core/domain/reply-parse-help.ts
+function commandText(text) {
+  return text.trim().replace(/^!\s*/, "");
+}
+
 // ../core/domain/reply-parse.ts
+var MAX_HELPS = 3;
 function readKind(kind) {
   return kind === "task" || kind === "do" ? "task" : "question";
+}
+function commandOf(help) {
+  if (isCommand(help))
+    return help.command;
+  if (help.kind === "copy")
+    return commandText(help.text);
+  return null;
+}
+function isCommand(help) {
+  return help.kind === "run" || help.kind === "terminal";
+}
+function helpTarget(help) {
+  if (help.kind === "open")
+    return `open ${help.path}`;
+  if (help.kind === "link")
+    return `link ${help.url}`;
+  if (isForOtherComputer(help))
+    return `command on ${help.computer.toLowerCase()}: ${commandOf(help)}`;
+  return `command ${commandOf(help)}`;
+}
+function withHelp(helps, help, isMeantHere = false) {
+  const command = commandOf(help);
+  const isCommandHere = isCommand(help) && !isForOtherComputer(help);
+  const kept = isCommand(help) ? helps.filter((h) => h.kind !== "copy" || commandOf(h) !== command) : helps;
+  const mayBeCoveredThere = help.kind === "copy" || isCommandHere && !isMeantHere;
+  const isCovered = kept.some((h) => helpTarget(h) === helpTarget(help) || mayBeCoveredThere && isForOtherComputer(h) && commandOf(h) === command);
+  return isCovered || kept.length >= MAX_HELPS ? kept : [...kept, help];
+}
+var isForOtherComputer = (h) => h.kind === "terminal" && h.computer !== undefined;
+
+// ../core/domain/inline.ts
+var INLINE = new RegExp([
+  "`([^`\\n]+)`",
+  String.raw`(?<![\w*/])\*\*(?=[^\s/])(.+?)(?<=[^\s,])\*\*(?!\*)`,
+  String.raw`~~(?=\S)(.+?)(?<=\S)~~`,
+  String.raw`(?<![\w*/.-])\*(?=[^\s.*/,;:)\]}-])([^*\n]+?)(?<=[^\s/(,])\*(?![\w*/-]|\.\w)`,
+  String.raw`(?<![\w/.-])_(?=[^\s/.])([^_\n]+?)(?<=[^\s/(,])_(?![\w/-]|\.\w)`,
+  String.raw`\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)`
+].join("|"), "g");
+function parseInline(text, outer = {}) {
+  const spans = [];
+  let at = 0;
+  for (const m of text.matchAll(INLINE)) {
+    if (m.index > at)
+      spans.push({ ...outer, text: text.slice(at, m.index) });
+    const [, code, bold, strike, star, under, label, url] = m;
+    if (code !== undefined)
+      spans.push({ ...outer, text: code, code: true });
+    else if (bold !== undefined)
+      spans.push(...parseInline(bold, { ...outer, bold: true }));
+    else if (strike !== undefined)
+      spans.push(...parseInline(strike, { ...outer, strike: true }));
+    else if (star !== undefined || under !== undefined)
+      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
+    else
+      spans.push({ ...outer, text: label ?? "", link: url });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length)
+    spans.push({ ...outer, text: text.slice(at) });
+  return spans;
+}
+var drawnSpans = (text) => parseInline(text).flatMap((span) => span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true }] : [span]);
+
+// ../core/domain/plain-text.ts
+var LINK_NAME_CHARS = 64;
+var LINK = /(?<!\w)!?\[([^\]\n]+)\]\(((?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"\n]*")?\)/g;
+var ADDRESS = /^(?!\\)(?:#|.*(?:[/:]|\.\w+$))/;
+var NUMBERED = /\/(?:pull|issues|merge_requests)\/(\d+)(?=$|[/?#])/;
+var CODE = /^[ \t]*`{3}[\w-]*[ \t]*\n((?:.*\n)*?)[ \t]*`{3}[ \t]*$\n?|`([^`\n]+)`/gm;
+var FENCE_LINE = /^[ \t]*`{3}[\w-]*[ \t]*(?:\n|$)/gm;
+var LINE_MARKER = /^[ \t]*(?:-[ \t]+(?=\S)|\*[ \t]+(?=[\p{L}\p{Co}"'“‘[(]|\*\*\S)|#{2,6}[ \t]+(?=\S)|#[ \t]+(?=\p{Lu}))/gmu;
+var MARKER_CHARS = /[*_~[\]`]|^[ \t]*[-#]/m;
+var FIRST_STAND_IN = 983040;
+function linkStep(target, label) {
+  if (/^(?:\/|~\/)[^\s/]/.test(target))
+    return { kind: "open", path: target.replace(/(?::\d+){1,2}$|#L\d.*$/, "") };
+  const help = linkTarget(target);
+  if (help === null || help === "refused")
+    return null;
+  return help.kind === "link" ? { ...help, name: clipLabel(label, LINK_NAME_CHARS) } : help;
+}
+function linkWords(label, target, written, takesLink) {
+  const plainLabel = plainText(written(label));
+  const address = written(target);
+  const step = linkStep(address, plainLabel);
+  if (step === null || !takesLink(step))
+    return address.endsWith(plainLabel) ? target : `${label} (${target})`;
+  const number = NUMBERED.exec(address)?.[1];
+  const isNumbered = number === undefined || new RegExp(`(?<!\\d)${number}(?!\\d)`).test(plainLabel);
+  return isNumbered ? label : `${label} (#${number})`;
+}
+function withoutMarkers(text, takesLink) {
+  const codes = [];
+  const written = (part) => part.replace(/\p{Co}/gu, (c) => codes[(c.codePointAt(0) ?? 0) - FIRST_STAND_IN] ?? c);
+  const unlinked = text.replace(CODE, (code) => String.fromCodePoint(FIRST_STAND_IN + codes.push(code) - 1)).replace(LINK, (whole, label, target) => label.trim() !== "" && ADDRESS.test(written(target)) ? linkWords(label, target, written, takesLink) : whole);
+  const spans = parseInline(unlinked.replace(FENCE_LINE, "").replace(LINE_MARKER, ""));
+  return written(spans.map((span) => span.link ? `${span.text} (${span.link})` : span.text).join(""));
+}
+function withBareCode(text) {
+  const bareCode = (code, block, span) => span ?? (block === undefined || block.includes("`") ? code : block);
+  const bare = text.replace(CODE, bareCode);
+  if (withoutMarkers(bare, () => false) === bare)
+    return bare;
+  return text.replace(CODE, (code, block, span) => MARKER_CHARS.test(span ?? block ?? "") ? code : bareCode(code, block, span));
+}
+function plainText(text, takesLink = () => false) {
+  let plain = text;
+  for (;; ) {
+    const next = withBareCode(withoutMarkers(plain, takesLink));
+    if (next === plain || next.trim() === "")
+      return plain;
+    plain = next;
+  }
+}
+
+// ../core/domain/plain-rows.ts
+var addressOf = (help) => help.kind === "open" ? help.path : help.kind === "link" ? help.url : null;
+function rowCleaner(own, room = MAX_HELPS - own.length) {
+  const links = [];
+  const takesLink = (step) => {
+    const isTaken = [...own, ...links].some((help) => helpTarget(help) === helpTarget(step));
+    const isTaking = isTaken || links.length < room;
+    if (isTaking && !isTaken)
+      links.push(step);
+    return isTaking;
+  };
+  return { links, clean: (text) => plainText(text, takesLink) };
+}
+function plainFindingTexts(title, detail) {
+  let moved = detail === null ? null : plainText(detail);
+  const plainTitle = plainText(title, (link) => {
+    const target = addressOf(link);
+    if (moved === null || target === null)
+      return false;
+    if (moved.includes(target))
+      return true;
+    const withTarget = `${moved.trimEnd()} (${target})`;
+    const isFitting = withTarget.length <= RECORD_LIMITS.detail;
+    if (isFitting)
+      moved = withTarget;
+    return isFitting;
+  });
+  return { title: plainTitle, detail: moved };
+}
+var withLinks = (helps, links) => links.reduce((all, link) => withHelp(all, link), helps);
+function isEachOnce(options) {
+  return options.every((option, i) => options.findIndex((other) => sameText(other, option)) === i);
+}
+function plainItem(item) {
+  const { links, clean } = rowCleaner(item.helps);
+  const texts = {
+    ask: clean(item.ask),
+    ...item.context ? { context: clean(item.context) } : {},
+    ...item.instructions ? { instructions: clean(item.instructions) } : {},
+    ...item.recReason ? { recReason: clean(item.recReason) } : {}
+  };
+  const plainOptions = item.options.map(clean);
+  const optionOf = isEachOnce(plainOptions) ? clean : (option) => option;
+  const byOption = (values, change) => Object.fromEntries(Object.entries(values).map(([option, value]) => [optionOf(option), change(value)]));
+  const { optionDescriptions, optionPreviews } = item;
+  return {
+    ...item,
+    ...texts,
+    options: item.options.map(optionOf),
+    rec: item.rec === null ? null : optionOf(item.rec),
+    ...optionDescriptions ? { optionDescriptions: byOption(optionDescriptions, clean) } : {},
+    ...optionPreviews ? { optionPreviews: byOption(optionPreviews, (path) => path) } : {},
+    helps: withLinks(item.helps, links)
+  };
+}
+function plainFinding(finding) {
+  const { title, detail } = plainFindingTexts(finding.title, finding.detail ?? "");
+  return { ...finding, title, detail: detail ?? finding.detail };
 }
 
 // ../core/domain/gh.ts
@@ -6247,15 +6477,19 @@ function upgradeShape(ledger) {
     updates,
     personTurns: rest.personTurns ?? [],
     overview: upgradeStatus(rest.overview),
-    findings: [...rest.findings ?? [], ...notes ?? []].map(withOrigin),
-    closedFindings: (rest.closedFindings ?? []).map((f) => withOrigin(upgradeClosedFinding(f))),
+    findings: [...rest.findings ?? [], ...notes ?? []].map((f) => plainFinding(withOrigin(f))),
+    closedFindings: (rest.closedFindings ?? []).map((f) => plainFinding(withOrigin(upgradeClosedFinding(f)))),
     items: rest.items.map(upgradeItem),
-    closed: closed.map((d) => ({
-      ...d,
-      kind: readKind(d.kind),
-      how: d.how ?? howFromOutcome(d.outcome),
-      ...d.item ? { item: upgradeItem(d.item) } : {}
-    }))
+    closed: closed.map((d) => {
+      const item = d.item ? upgradeItem(d.item) : undefined;
+      return {
+        ...d,
+        ask: item && d.ask === d.item?.ask ? item.ask : plainText(d.ask),
+        kind: readKind(d.kind),
+        how: d.how ?? howFromOutcome(d.outcome),
+        ...item ? { item } : {}
+      };
+    })
   };
 }
 function upgradePrOrder(order, prs) {
@@ -6271,7 +6505,8 @@ function upgradeClosedFinding(f) {
   const asker = f.how === "update" ? ASKED_AS.exec(f.outcome)?.[1] : undefined;
   return asker && f.askedAs === undefined ? { ...f, askedAs: asker } : f;
 }
-function upgradeItem(item) {
+function upgradeItem(saved) {
+  const item = plainItem(saved);
   return {
     ...item,
     kind: readKind(item.kind),
@@ -10591,33 +10826,6 @@ function keptUiStates(states, shownId) {
   const shown = shownId !== null && states[shownId] ? [[shownId, states[shownId]]] : [];
   return Object.fromEntries([...shown, ...others]);
 }
-
-// ../core/view/inline.ts
-var INLINE = /`([^`\n]+)`|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g;
-function parseInline(text, outer = {}) {
-  const spans = [];
-  let at = 0;
-  for (const m of text.matchAll(INLINE)) {
-    if (m.index > at)
-      spans.push({ ...outer, text: text.slice(at, m.index) });
-    const [, code, bold, strike, star, under, label, url] = m;
-    if (code !== undefined)
-      spans.push({ ...outer, text: code, code: true });
-    else if (bold !== undefined)
-      spans.push(...parseInline(bold, { ...outer, bold: true }));
-    else if (strike !== undefined)
-      spans.push(...parseInline(strike, { ...outer, strike: true }));
-    else if (star !== undefined || under !== undefined)
-      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
-    else
-      spans.push({ ...outer, text: label ?? "", link: url });
-    at = m.index + m[0].length;
-  }
-  if (at < text.length)
-    spans.push({ ...outer, text: text.slice(at) });
-  return spans;
-}
-var drawnSpans = (text) => parseInline(text).flatMap((span) => span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true }] : [span]);
 
 // src/styled-words.ts
 var NO_BREAK_SPACE2 = " ";
@@ -17645,7 +17853,7 @@ function codexArgs(argv) {
   const at = argv.findIndex((a) => /(^|\/)codex(\.js)?$/.test(a));
   return argv.slice(at === -1 ? 1 : at + 1);
 }
-function commandOf(args) {
+function commandOf2(args) {
   for (let i = 0;i < args.length; i++) {
     const arg = args[i] ?? "";
     if (arg === "--")
@@ -17659,7 +17867,7 @@ function commandOf(args) {
 }
 function joinsSharedDaemon(argv) {
   const args = codexArgs(argv);
-  const command = commandOf(args);
+  const command = commandOf2(args);
   const isPrintOnly = args.some((a) => PRINT_OPTIONS.includes(a));
   const isOwnServer = args.some(isOwnServerOption);
   return !isPrintOnly && !isOwnServer && !(command !== undefined && NO_CONVERSATION_COMMANDS.has(command));

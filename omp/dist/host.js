@@ -2105,6 +2105,31 @@ function screenTabOf(tab) {
 }
 var ROW_TABS = TAB_NAMES.filter((t) => isRowTab(t.id));
 
+// ../core/domain/private-host.ts
+function ipv4Of(host) {
+  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  return parts ? parts.slice(1).map(Number) : null;
+}
+function isPrivateIpv4([a = 0, b = 0]) {
+  return a === 127 || a === 10 || a === 192 && b === 168 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 100 && b >= 64 && b <= 127;
+}
+function isPrivateIpv6(address) {
+  return address === "::1" || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address);
+}
+function isPrivateHost(host) {
+  const name = host.toLowerCase();
+  if (name.startsWith("["))
+    return isPrivateIpv6(name.slice(1, -1));
+  const ipv4 = ipv4Of(name);
+  if (ipv4)
+    return isPrivateIpv4(ipv4);
+  return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
+}
+function isUsableLink(url) {
+  const isLocal = isPrivateHost(url.hostname) || isLoopbackLink(url.href);
+  return url.protocol === "https:" || url.protocol === "http:" && isLocal;
+}
+
 // ../core/domain/step-forms.ts
 var CONTENT_SCHEMES = /^(?:javascript|data|vbscript|blob|about)$/i;
 var APP_LINK = /^([a-z][a-z0-9+.-]*):(\/\/)?\S+$/i;
@@ -2136,6 +2161,20 @@ function fileLinkPath(text) {
     return isThisComputer && url.pathname !== "/" ? decodeURIComponent(url.pathname) : null;
   } catch {
     return null;
+  }
+}
+function linkTarget(link) {
+  const path = fileLinkPath(link);
+  if (path !== null)
+    return { kind: "open", path };
+  const isAppStep = isAppLink(link);
+  if (!isAppStep && !/^https?:\/\//i.test(link))
+    return null;
+  try {
+    const url = new URL(link);
+    return isAppStep || isUsableLink(url) ? { kind: "link", url: url.href, name: null } : "refused";
+  } catch {
+    return "refused";
   }
 }
 var PROMPT_COMMAND = /^\/[a-z][\w-]*(?::[\w-]+)*(?=\s|$)/;
@@ -4016,31 +4055,6 @@ function findingsPastCap(findings) {
   return findings.length > MAX_FINDINGS ? findings.length : null;
 }
 
-// ../core/domain/private-host.ts
-function ipv4Of(host) {
-  const parts = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  return parts ? parts.slice(1).map(Number) : null;
-}
-function isPrivateIpv4([a = 0, b = 0]) {
-  return a === 127 || a === 10 || a === 192 && b === 168 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 100 && b >= 64 && b <= 127;
-}
-function isPrivateIpv6(address) {
-  return address === "::1" || /^f[cd][\da-f]{2}:/.test(address) || /^fe[89ab][\da-f]:/.test(address);
-}
-function isPrivateHost(host) {
-  const name = host.toLowerCase();
-  if (name.startsWith("["))
-    return isPrivateIpv6(name.slice(1, -1));
-  const ipv4 = ipv4Of(name);
-  if (ipv4)
-    return isPrivateIpv4(ipv4);
-  return !name.includes(".") || /\.(?:localhost|local|internal|lan|home\.arpa|ts\.net)$/.test(name);
-}
-function isUsableLink(url) {
-  const isLocal = isPrivateHost(url.hostname) || isLoopbackLink(url.href);
-  return url.protocol === "https:" || url.protocol === "http:" && isLocal;
-}
-
 // ../core/domain/reply-parse-help.ts
 var NEEDS_PERSON = /(?:^|[\s;&|])(?:login|logout|signin|sign-in|sudo|passwd|ssh-add|ssh-keygen)(?=[\s:]|$)|\binit --interactive\b/i;
 var OTHER_COMPUTER = /(?:^|[\s;&|])(?:ssh|mosh)(?=\s)/;
@@ -4532,10 +4546,109 @@ function dialogActivity(questions, outcome) {
   }
 }
 
+// ../core/domain/inline.ts
+var INLINE = new RegExp([
+  "`([^`\\n]+)`",
+  String.raw`(?<![\w*/])\*\*(?=[^\s/])(.+?)(?<=[^\s,])\*\*(?!\*)`,
+  String.raw`~~(?=\S)(.+?)(?<=\S)~~`,
+  String.raw`(?<![\w*/.-])\*(?=[^\s.*/,;:)\]}-])([^*\n]+?)(?<=[^\s/(,])\*(?![\w*/-]|\.\w)`,
+  String.raw`(?<![\w/.-])_(?=[^\s/.])([^_\n]+?)(?<=[^\s/(,])_(?![\w/-]|\.\w)`,
+  String.raw`\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)`
+].join("|"), "g");
+function parseInline(text, outer = {}) {
+  const spans = [];
+  let at = 0;
+  for (const m of text.matchAll(INLINE)) {
+    if (m.index > at)
+      spans.push({ ...outer, text: text.slice(at, m.index) });
+    const [, code, bold, strike, star, under, label, url] = m;
+    if (code !== undefined)
+      spans.push({ ...outer, text: code, code: true });
+    else if (bold !== undefined)
+      spans.push(...parseInline(bold, { ...outer, bold: true }));
+    else if (strike !== undefined)
+      spans.push(...parseInline(strike, { ...outer, strike: true }));
+    else if (star !== undefined || under !== undefined)
+      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
+    else
+      spans.push({ ...outer, text: label ?? "", link: url });
+    at = m.index + m[0].length;
+  }
+  if (at < text.length)
+    spans.push({ ...outer, text: text.slice(at) });
+  return spans;
+}
+var drawnSpans = (text) => parseInline(text).flatMap((span) => span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true }] : [span]);
+
+// ../core/domain/plain-text.ts
+var LINK_NAME_CHARS = 64;
+var LINK = /(?<!\w)!?\[([^\]\n]+)\]\(((?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"\n]*")?\)/g;
+var ADDRESS = /^(?!\\)(?:#|.*(?:[/:]|\.\w+$))/;
+var NUMBERED = /\/(?:pull|issues|merge_requests)\/(\d+)(?=$|[/?#])/;
+var CODE = /^[ \t]*`{3}[\w-]*[ \t]*\n((?:.*\n)*?)[ \t]*`{3}[ \t]*$\n?|`([^`\n]+)`/gm;
+var FENCE_LINE = /^[ \t]*`{3}[\w-]*[ \t]*(?:\n|$)/gm;
+var LINE_MARKER = /^[ \t]*(?:-[ \t]+(?=\S)|\*[ \t]+(?=[\p{L}\p{Co}"'\u201C\u2018[(]|\*\*\S)|#{2,6}[ \t]+(?=\S)|#[ \t]+(?=\p{Lu}))/gmu;
+var MARKER_CHARS = /[*_~[\]`]|^[ \t]*[-#]/m;
+var FIRST_STAND_IN = 983040;
+function linkStep(target, label) {
+  if (/^(?:\/|~\/)[^\s/]/.test(target))
+    return { kind: "open", path: target.replace(/(?::\d+){1,2}$|#L\d.*$/, "") };
+  const help = linkTarget(target);
+  if (help === null || help === "refused")
+    return null;
+  return help.kind === "link" ? { ...help, name: clipLabel(label, LINK_NAME_CHARS) } : help;
+}
+function linkWords(label, target, written, takesLink) {
+  const plainLabel = plainText(written(label));
+  const address = written(target);
+  const step = linkStep(address, plainLabel);
+  if (step === null || !takesLink(step))
+    return address.endsWith(plainLabel) ? target : `${label} (${target})`;
+  const number = NUMBERED.exec(address)?.[1];
+  const isNumbered = number === undefined || new RegExp(`(?<!\\d)${number}(?!\\d)`).test(plainLabel);
+  return isNumbered ? label : `${label} (#${number})`;
+}
+function withoutMarkers(text, takesLink) {
+  const codes = [];
+  const written = (part) => part.replace(/\p{Co}/gu, (c) => codes[(c.codePointAt(0) ?? 0) - FIRST_STAND_IN] ?? c);
+  const unlinked = text.replace(CODE, (code) => String.fromCodePoint(FIRST_STAND_IN + codes.push(code) - 1)).replace(LINK, (whole, label, target) => label.trim() !== "" && ADDRESS.test(written(target)) ? linkWords(label, target, written, takesLink) : whole);
+  const spans = parseInline(unlinked.replace(FENCE_LINE, "").replace(LINE_MARKER, ""));
+  return written(spans.map((span) => span.link ? `${span.text} (${span.link})` : span.text).join(""));
+}
+function withBareCode(text) {
+  const bareCode = (code, block, span) => span ?? (block === undefined || block.includes("`") ? code : block);
+  const bare = text.replace(CODE, bareCode);
+  if (withoutMarkers(bare, () => false) === bare)
+    return bare;
+  return text.replace(CODE, (code, block, span) => MARKER_CHARS.test(span ?? block ?? "") ? code : bareCode(code, block, span));
+}
+function plainText(text, takesLink = () => false) {
+  let plain = text;
+  for (;; ) {
+    const next = withBareCode(withoutMarkers(plain, takesLink));
+    if (next === plain || next.trim() === "")
+      return plain;
+    plain = next;
+  }
+}
+var plainAsk = (ask) => plainText(ask, () => true);
+function stepText(step) {
+  const [link] = step.trim().matchAll(LINK);
+  return link?.[2] !== undefined && link[0] === step.trim() ? link[2] : step;
+}
+function unescaped(text) {
+  return text.replace(/\\u\{([\da-f]{1,6})\}|\\u([\da-f]{4})/gi, (escape, point, unit) => {
+    const code = parseInt(point ?? unit ?? "", 16);
+    if (point === undefined)
+      return String.fromCharCode(code);
+    return code <= 1114111 ? String.fromCodePoint(code) : escape;
+  });
+}
+
 // ../core/domain/dialogs.ts
 var OPTION_LABEL = /^\s*\(?(?:[a-z]|\d{1,2})\s*(?:[.):]|[\u2014\u2013-])\s+/i;
 function optionKey(option) {
-  return option.replace(RECOMMENDED_SUFFIX, "").replace(OPTION_LABEL, "").trim().toLowerCase();
+  return plainText(option).replace(RECOMMENDED_SUFFIX, "").replace(OPTION_LABEL, "").trim().toLowerCase();
 }
 function optionsKey(options) {
   return options.map(optionKey).sort().join(`
@@ -4689,6 +4802,133 @@ function noteDialog(s, callId, questions) {
   return noteDialogs(s, [{ callId, questions }]);
 }
 
+// ../core/domain/plain-rows.ts
+var addressOf = (help) => help.kind === "open" ? help.path : help.kind === "link" ? help.url : null;
+function rowCleaner(own, room = MAX_HELPS - own.length) {
+  const links = [];
+  const takesLink = (step) => {
+    const isTaken = [...own, ...links].some((help) => helpTarget(help) === helpTarget(step));
+    const isTaking = isTaken || links.length < room;
+    if (isTaking && !isTaken)
+      links.push(step);
+    return isTaking;
+  };
+  return { links, clean: (text) => plainText(text, takesLink) };
+}
+function mapped(value, change) {
+  if (typeof value === "string")
+    return change(value);
+  if (Array.isArray(value))
+    return value.map((v) => mapped(v, change));
+  if (value === null || typeof value !== "object")
+    return value;
+  return Object.fromEntries(Object.entries(value).map(([key, v]) => [key, mapped(v, change)]));
+}
+var ESCAPED_FIELDS = ["options", "option_notes", "points"];
+var PLAIN_FIELDS = ["ask", "context", "why", "rec", "recommended", "recommendation"];
+function withPlainKeys(notes, change) {
+  if (notes === null || typeof notes !== "object" || Array.isArray(notes))
+    return notes;
+  return Object.fromEntries(Object.entries(notes).map(([key, note]) => [change(key), note]));
+}
+function plainFindingTexts(title, detail) {
+  let moved = detail === null ? null : plainText(detail);
+  const plainTitle = plainText(title, (link) => {
+    const target = addressOf(link);
+    if (moved === null || target === null)
+      return false;
+    if (moved.includes(target))
+      return true;
+    const withTarget = `${moved.trimEnd()} (${target})`;
+    const isFitting = withTarget.length <= RECORD_LIMITS.detail;
+    if (isFitting)
+      moved = withTarget;
+    return isFitting;
+  });
+  return { title: plainTitle, detail: moved };
+}
+function plainRecord(given, kept) {
+  const steps = Array.isArray(given.steps) ? given.steps : [];
+  const { links, clean } = Array.isArray(given.steps) ? rowCleaner([], MAX_HELPS - steps.length) : rowCleaner(kept);
+  const cleanEscaped = (text) => clean(unescaped(text));
+  const raw = { ...given };
+  for (const field of PLAIN_FIELDS)
+    if (field in raw)
+      raw[field] = mapped(raw[field], clean);
+  for (const field of ESCAPED_FIELDS)
+    if (field in raw)
+      raw[field] = mapped(raw[field], cleanEscaped);
+  if ("option_notes" in raw)
+    raw.option_notes = withPlainKeys(raw.option_notes, cleanEscaped);
+  if (steps.length > 0)
+    raw.steps = steps.map((step) => typeof step === "string" ? stepText(step) : step);
+  const { title, detail } = given;
+  if (typeof title === "string") {
+    const texts = plainFindingTexts(title, typeof detail === "string" ? detail : null);
+    raw.title = texts.title;
+    if (texts.detail !== null)
+      raw.detail = texts.detail;
+  } else if (typeof detail === "string")
+    raw.detail = plainText(detail);
+  return { raw, links };
+}
+var withLinks = (helps, links) => links.reduce((all, link) => withHelp(all, link), helps);
+function plainUpdate(update, items) {
+  const added = update.added.map((item) => {
+    const { links, clean } = rowCleaner(item.helps);
+    const plain = {
+      ...item,
+      ask: clean(item.ask),
+      options: item.options.map(clean),
+      rec: item.rec === null ? null : clean(item.rec)
+    };
+    return { ...plain, helps: withLinks(item.helps, links) };
+  });
+  const helped = [...update.helped];
+  const updated = update.updated.map((change) => {
+    const added = update.helped.filter((h) => h.id === change.id).map((h) => h.help);
+    const { links, clean } = rowCleaner(withLinks(items.find((i) => i.id === change.id)?.helps ?? [], added));
+    const plain = {
+      ...change,
+      ask: change.ask === null ? null : clean(change.ask),
+      options: change.options?.map(clean) ?? null,
+      rec: change.rec === null ? null : clean(change.rec)
+    };
+    helped.push(...links.map((help) => ({ id: change.id, help })));
+    return plain;
+  });
+  return { ...update, added, helped, updated };
+}
+function isEachOnce(options) {
+  return options.every((option, i) => options.findIndex((other) => sameText(other, option)) === i);
+}
+function plainItem(item) {
+  const { links, clean } = rowCleaner(item.helps);
+  const texts = {
+    ask: clean(item.ask),
+    ...item.context ? { context: clean(item.context) } : {},
+    ...item.instructions ? { instructions: clean(item.instructions) } : {},
+    ...item.recReason ? { recReason: clean(item.recReason) } : {}
+  };
+  const plainOptions = item.options.map(clean);
+  const optionOf = isEachOnce(plainOptions) ? clean : (option) => option;
+  const byOption = (values, change) => Object.fromEntries(Object.entries(values).map(([option, value]) => [optionOf(option), change(value)]));
+  const { optionDescriptions, optionPreviews } = item;
+  return {
+    ...item,
+    ...texts,
+    options: item.options.map(optionOf),
+    rec: item.rec === null ? null : optionOf(item.rec),
+    ...optionDescriptions ? { optionDescriptions: byOption(optionDescriptions, clean) } : {},
+    ...optionPreviews ? { optionPreviews: byOption(optionPreviews, (path) => path) } : {},
+    helps: withLinks(item.helps, links)
+  };
+}
+function plainFinding(finding) {
+  const { title, detail } = plainFindingTexts(finding.title, finding.detail ?? "");
+  return { ...finding, title, detail: detail ?? finding.detail };
+}
+
 // ../core/domain/tool-schemas.ts
 function withLimits(properties) {
   const fields = Object.keys(RECORD_LIMITS);
@@ -4816,27 +5056,16 @@ var NOTE_FIELDS = ["description", "note", "option_note"];
 function text(value) {
   return typeof value === "string" ? value.trim() : "";
 }
-function unescaped(text) {
-  return text.replace(/\\u\{([\da-f]{1,6})\}|\\u([\da-f]{4})/gi, (escape, point, unit) => {
-    const code = parseInt(point ?? unit ?? "", 16);
-    if (point === undefined)
-      return String.fromCharCode(code);
-    return code <= 1114111 ? String.fromCodePoint(code) : escape;
-  });
-}
-function firstText(fields, names, read = text) {
-  return names.map((name) => read(fields[name])).find(Boolean) ?? "";
-}
-function decodedText(value) {
-  return typeof value === "string" ? unescaped(value).trim() : "";
+function firstText(fields, names) {
+  return names.map((name) => text(fields[name])).find(Boolean) ?? "";
 }
 function readOptions(given) {
   const read = given.map((option, i) => {
     const fields = option !== null && typeof option === "object" ? option : {};
-    const label = typeof option === "string" ? decodedText(option) : firstText(fields, LABEL_FIELDS, decodedText);
+    const label = typeof option === "string" ? text(option) : firstText(fields, LABEL_FIELDS);
     return {
       label,
-      note: typeof option === "string" ? "" : firstText(fields, NOTE_FIELDS, decodedText),
+      note: typeof option === "string" ? "" : firstText(fields, NOTE_FIELDS),
       problem: label ? "" : `item ${i + 1} of options has no label.`
     };
   });
@@ -4854,11 +5083,11 @@ function readOptions(given) {
 function notesByOption(given, options) {
   const notes = options.map(() => "");
   const problems = Object.entries(given).flatMap(([key, value]) => {
-    const exact = options.findIndex((o) => sameText(o, unescaped(key)));
+    const exact = options.findIndex((o) => sameText(o, key));
     const at = exact >= 0 ? exact : options.findIndex((o) => descriptionsFor([o], { [key]: "" }) !== null);
     if (at < 0)
       return [`option_notes has a note for "${key}", which is none of the options.`];
-    notes[at] = decodedText(value);
+    notes[at] = text(value);
     return [];
   });
   return { notes, problems };
@@ -4873,7 +5102,7 @@ function readRec(rec, options) {
   }
   if (typeof rec !== "string")
     return { ...none, problem: "rec must be an option's text, copied from options." };
-  const given = decodedText(rec);
+  const given = plainText(unescaped(rec)).trim();
   const exact = options.find((o) => sameText(o, given));
   const compared = options.map((o) => `"${o}"`).join(", ");
   return exact ? { rec: exact, readRec: null, problem: "" } : {
@@ -4882,21 +5111,7 @@ function readRec(rec, options) {
   };
 }
 var OPEN_LINK = /^(?:open|visit|go to|see)\s+([a-z][a-z0-9+.-]*:\S+?)\.?$/i;
-function linkStep(step) {
-  const link = OPEN_LINK.exec(step)?.[1] ?? step;
-  const path = fileLinkPath(link);
-  if (path !== null)
-    return { kind: "open", path };
-  const isAppStep = isAppLink(link);
-  if (!isAppStep && !/^https?:\/\//i.test(link))
-    return null;
-  try {
-    const url = new URL(link);
-    return isAppStep || isUsableLink(url) ? { kind: "link", url: url.href, name: null } : "refused";
-  } catch {
-    return "refused";
-  }
-}
+var linkStep2 = (step) => linkTarget(OPEN_LINK.exec(step)?.[1] ?? step);
 function givenSteps(given) {
   return Array.isArray(given) ? given.map(text).filter(Boolean) : [];
 }
@@ -4926,7 +5141,7 @@ function readStep(step, foundPaths) {
   const path = pathToFind(step);
   if (path !== null && foundPaths.has(path))
     return { kind: "open", path };
-  return linkStep(step) ?? stepHelp(step);
+  return linkStep2(step) ?? stepHelp(step);
 }
 function stepOn(computer, step, foundPaths) {
   const opened = OPEN_PATH.exec(step)?.[1];
@@ -4961,7 +5176,7 @@ function readSteps(kind, given, foundPaths) {
     if (isUsable)
       helps.push(help);
     else if (kind === "task" && help === null)
-      plain.push(step);
+      plain.push(plainText(step));
   }
   const kept = { helps: helps.slice(0, MAX_STEPS), plain: plain.slice(0, MAX_STEPS) };
   return { ...kept, isAnyLeftOut: kept.helps.length + kept.plain.length < steps.length };
@@ -4974,12 +5189,13 @@ function stepsLeftOutText(kind, steps) {
     return "";
   return kind === "task" ? " Some steps were left out: a task keeps 3 commands, files or links and 3 plain steps, and an http link must go to this computer or a private network." : " Some steps were not an absolute file path or a link, so they are left out.";
 }
-function readRecordInput(raw, target = null, foundPaths = NO_FOUND_PATHS, fields = TOOL_FIELDS) {
+function readRecordInput(given, target = null, foundPaths = NO_FOUND_PATHS, fields = TOOL_FIELDS) {
+  const { raw, links } = plainRecord(given, target?.helps ?? []);
   const input = { ...raw };
   if (!fields.record.includes("points"))
     delete input.points;
   if (Array.isArray(input.points))
-    input.points = input.points.map(decodedText);
+    input.points = input.points.map(text);
   const recName = REC_NAMES.find((name) => raw[name] !== undefined);
   if (input.rec === undefined && recName)
     input.rec = raw[recName];
@@ -4988,7 +5204,7 @@ function readRecordInput(raw, target = null, foundPaths = NO_FOUND_PATHS, fields
   if (input.kind === undefined && target)
     input.kind = target.kind;
   const kind = input.kind;
-  const result = { input, ignored, readRec: null, steps: { helps: [], plain: [], isAnyLeftOut: false } };
+  const result = { input, ignored, readRec: null, steps: { helps: [], plain: [], isAnyLeftOut: false }, links };
   if (kind !== "question" && kind !== "task" && kind !== "finding")
     return { ...result, problems: ["kind must be question, task or finding."] };
   const isAskKind = (k) => k === "question" || k === "task";
@@ -4996,7 +5212,7 @@ function readRecordInput(raw, target = null, foundPaths = NO_FOUND_PATHS, fields
     return { ...result, problems: [`${target.id} is a ${target.kind}, so kind must be ${target.kind}.`] };
   if (kind === "finding")
     return { ...result, problems: findingProblems(input, target) };
-  return readAsk(raw, input, kind, target, ignored, foundPaths);
+  return { ...readAsk(raw, input, kind, target, ignored, foundPaths), links };
 }
 function findingProblems(input, target) {
   const isTitleOrDetailMissing = text(input.title) === "" || text(input.detail) === "";
@@ -5029,7 +5245,7 @@ function readAsk(raw, input, kind, target, ignored, foundPaths) {
     input.option_notes = keyed.notes;
     problems.push(...keyed.problems);
   } else if (Array.isArray(notes)) {
-    input.option_notes = notes.map((n) => typeof n === "string" ? decodedText(n) : n);
+    input.option_notes = notes.map((n) => typeof n === "string" ? text(n) : n);
     const optionCount = isOptionsGiven ? raw.options.length : options.length;
     if (notes.length > 0 && notes.length !== optionCount)
       problems.push(`option_notes has ${notes.length} ${notes.length === 1 ? "note" : "notes"} for ${optionCount} options. Give one per option, in the order of options, with "" for an option without one.${target === null ? "" : " They replace every note it has."}`);
@@ -7571,15 +7787,19 @@ function upgradeShape(ledger) {
     updates,
     personTurns: rest.personTurns ?? [],
     overview: upgradeStatus(rest.overview),
-    findings: [...rest.findings ?? [], ...notes ?? []].map(withOrigin),
-    closedFindings: (rest.closedFindings ?? []).map((f) => withOrigin(upgradeClosedFinding(f))),
+    findings: [...rest.findings ?? [], ...notes ?? []].map((f) => plainFinding(withOrigin(f))),
+    closedFindings: (rest.closedFindings ?? []).map((f) => plainFinding(withOrigin(upgradeClosedFinding(f)))),
     items: rest.items.map(upgradeItem),
-    closed: closed.map((d) => ({
-      ...d,
-      kind: readKind(d.kind),
-      how: d.how ?? howFromOutcome(d.outcome),
-      ...d.item ? { item: upgradeItem(d.item) } : {}
-    }))
+    closed: closed.map((d) => {
+      const item = d.item ? upgradeItem(d.item) : undefined;
+      return {
+        ...d,
+        ask: item && d.ask === d.item?.ask ? item.ask : plainText(d.ask),
+        kind: readKind(d.kind),
+        how: d.how ?? howFromOutcome(d.outcome),
+        ...item ? { item } : {}
+      };
+    })
   };
 }
 function upgradePrOrder(order, prs) {
@@ -7595,7 +7815,8 @@ function upgradeClosedFinding(f) {
   const asker = f.how === "update" ? ASKED_AS.exec(f.outcome)?.[1] : undefined;
   return asker && f.askedAs === undefined ? { ...f, askedAs: asker } : f;
 }
-function upgradeItem(item) {
+function upgradeItem(saved) {
+  const item = plainItem(saved);
   return {
     ...item,
     kind: readKind(item.kind),
@@ -11909,13 +12130,14 @@ var BODY_FIELDS = [
   ["helps", "steps"],
   ["isDesignChoice", "design_choice"]
 ];
-function updatedItem(item, input, steps, now, pictures) {
+function updatedItem(item, input, steps, now, pictures, links) {
   const kind = input.kind === "question" || input.kind === "task" ? input.kind : item.kind;
   const ask = text4(input.ask) || item.ask;
   const options = Array.isArray(input.options) ? input.options : item.options;
   const reworded = withOptions({ ...withKind(item, kind), ask }, options);
   const recorded = kind === "question" ? withRecord2(reworded, input) : reworded;
-  const stepped = steps ? withSteps(recorded, steps) : recorded;
+  const withOwnSteps = steps ? withSteps(recorded, steps) : recorded;
+  const stepped = { ...withOwnSteps, helps: withRecordedHelps(withOwnSteps.helps, links) };
   const value = kind === "question" ? withPoints(withBody(withoutGivenBody(stepped, input), questionBody(input, stepped.options)), input, pictures) : stepped;
   const read = (i, field) => field === "isDesignChoice" ? Boolean(i[field]) : i[field] ?? null;
   const same = (a, b, field) => JSON.stringify(read(a, field)) === JSON.stringify(read(b, field));
@@ -11984,7 +12206,8 @@ function applyCatchUp(ledger, update, read, now, promptAt, below = [], isAsking 
 function withoutNewAsks(u) {
   return { ...u, added: [], todos: [] };
 }
-function applyUpdate(ledger, u, now, turn, promptAt = now, below = [], isAsking = hasUnansweredPoint) {
+function applyUpdate(ledger, written, now, turn, promptAt = now, below = [], isAsking = hasUnansweredPoint) {
+  const u = plainUpdate(written, ledger.items);
   const optionsOf = (c) => c.options ?? ledger.items.find((i) => i.id === c.id)?.options ?? [];
   const stillAsked = new Set(u.updated.filter((c) => c.options || c.rec && !withdrawsRec(c.rec, optionsOf(c))).map((c) => c.id));
   const isPutOffFinding = (c) => ledger.findings.some((f) => f.id === c.id) && PUT_OFF2.test(c.outcome);
@@ -12036,7 +12259,7 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = [], isAsking 
       addedIds.push(restated.id);
       continue;
     }
-    if (!namesSubject(a.ask)) {
+    if (!namesSubject(written.added[place]?.ask ?? a.ask)) {
       addedIds.push(null);
       continue;
     }
@@ -12046,7 +12269,8 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = [], isAsking 
     nextId += 1;
     added += 1;
   }
-  for (const work of u.todos) {
+  for (const writtenWork of u.todos) {
+    const work = plainText(writtenWork);
     const todo = {
       kind: "question",
       label: null,
@@ -12055,7 +12279,7 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = [], isAsking 
       rec: null
     };
     const isKnown = items.some((i) => restates(i.ask, work)) || ledger.findings.some((f) => restates(f.title, work)) || repeatsClosed(ledger.closed, { ...todo, helps: [] }, promptAt) || repeatedBelow(below, work) !== undefined;
-    if (isKnown || !namesSubject(work))
+    if (isKnown || !namesSubject(writtenWork))
       continue;
     items.push({ ...todo, helps: [], id: `i${nextId}`, turn, at: now, from: "update" });
     nextId += 1;
@@ -12257,7 +12481,7 @@ function recordItem(host, ledger, raw, now, fields, earlier = [], reopenResult, 
   const options = Array.isArray(input.options) ? input.options : [];
   const rec = typeof input.rec === "string" ? input.rec : null;
   const recReason = rec ? trimmed(input.why).replace(/^because\s+/i, "") : "";
-  const helps = read.steps.helps;
+  const helps = withRecordedHelps(read.steps.helps, read.links);
   const points = Array.isArray(input.points) ? input.points : undefined;
   const isDesignChoice = kind === "question" && input.design_choice === true;
   const entry = {
@@ -12280,7 +12504,7 @@ function recordItem(host, ledger, raw, now, fields, earlier = [], reopenResult, 
   const bodied = before && withInstructions(withBody(before, body), instructions);
   const after = bodied && (takesPoints(bodied) ? withPoints(bodied, input, files.pictures) : bodied);
   const leftOut = stepsLeftOutText(kind, read.steps) + (kind === "question" ? previewsLeftOutText(input, choicesOf({ options, points })) : "") + picturesLeftOutText(input, after?.points) + ignored;
-  const noCommand = after ? commandStepProblem(after, fields.record) : "";
+  const noCommand = after ? commandStepProblem({ ...after, ask: trimmed(raw.ask) }, fields.record) : "";
   if (noCommand)
     return unchanged(ledger, refusalText([noCommand]) + ignored);
   const rewordedAsk = reworded && r.is === "open" && r.id === reworded.id ? { ask } : {};
@@ -12402,9 +12626,9 @@ function itemRecord(ledger, item, { raw, now, fields, files, below, unsent }) {
   const ignored = ignoredText(read.ignored);
   if (read.problems.length > 0)
     return { refusal: refusalText(read.problems) + ignored };
-  const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now, files.pictures);
+  const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now, files.pictures, read.links);
   const isStepsCheckDue = u.changed.some((field) => ["ask", "kind", "steps", "plain steps"].includes(field));
-  const noCommand = isStepsCheckDue ? commandStepProblem(u.value, fields.record) : "";
+  const noCommand = isStepsCheckDue ? commandStepProblem({ ...u.value, ask: trimmed(raw.ask) || u.value.ask }, fields.record) : "";
   const refusal = reaskRefusal(ledger, item, u.value, { below, unsent, fields }) || (noCommand ? refusalText([noCommand]) : "");
   if (refusal)
     return { refusal: refusal + ignored };
@@ -12460,7 +12684,7 @@ function reopenDismissedItem(ledger, dismissed, call) {
 function recordInPlaceOf(ledger, dismissed, call) {
   const { host, raw, now, fields, files, below, unsent } = call;
   const { id: _id, ...input } = raw;
-  const repeated = input.kind === "finding" ? undefined : repeatedBelow(below, trimmed(input.ask));
+  const repeated = input.kind === "finding" ? undefined : repeatedBelow(below, plainAsk(trimmed(input.ask)));
   if (repeated)
     return unchanged(ledger, repeatedBelowRefusal(repeated));
   const without = {
@@ -12520,7 +12744,7 @@ function toolAnswer(host, ledger, prViews, tool, input, now, presses, fields, de
         return unchanged(ledger, delegateRefusal(delegate));
       if (trimmed(input.id) !== "")
         return recordById(host, ledger, input, now, fields, files, below, unsent);
-      const repeated = isAsk ? repeatedBelow(below, trimmed(input.ask)) : undefined;
+      const repeated = isAsk ? repeatedBelow(below, plainAsk(trimmed(input.ask))) : undefined;
       if (repeated)
         return unchanged(ledger, repeatedBelowRefusal(repeated));
       return recordAfterCompare(host, ledger, input, now, presses, fields, files, unsent) ?? recordAfterOwnClose(host, ledger, input, now, presses, fields, files, unsent) ?? recordItem(host, ledger, input, now, fields, earlier, undefined, files, unsent);
@@ -12565,7 +12789,7 @@ function recordAfterOwnClose(host, ledger, input, now, presses, fields, files, u
   const { turnStartedAt } = presses;
   if (turnStartedAt === null)
     return null;
-  const ask = trimmed(input.ask);
+  const ask = plainAsk(trimmed(input.ask));
   const isRepeatOfOwnCloseThisTurn = (c) => c.closedBy === "agent" && c.how === "answered" && c.at >= turnStartedAt && c.kind === input.kind && sameAsk(c.ask, ask);
   for (const closed of ledger.closed.filter(isRepeatOfOwnCloseThisTurn).toReversed()) {
     const r = recordReopened(host, ledger, closed.id, input, now, fields, files, unsent, (id, reopened, leftOut, changes) => `Reopened: you closed it earlier in this turn. The user sees it in ${host.surface} again. This record ${changes.length > 0 ? changes.join(" and ") : "changed none of its fields"}.` + closeIdText(id) + leftOut + missingText(reopened, fields.record));
@@ -17669,33 +17893,6 @@ function settledLine(room, { button, gap, minResult }) {
   const isButtonUnder = roomBeside < minResult;
   return { isButtonUnder, resultRoom: isButtonUnder ? room : roomBeside };
 }
-
-// ../core/view/inline.ts
-var INLINE = /`([^`\n]+)`|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g;
-function parseInline(text, outer = {}) {
-  const spans = [];
-  let at = 0;
-  for (const m of text.matchAll(INLINE)) {
-    if (m.index > at)
-      spans.push({ ...outer, text: text.slice(at, m.index) });
-    const [, code, bold, strike, star, under, label, url] = m;
-    if (code !== undefined)
-      spans.push({ ...outer, text: code, code: true });
-    else if (bold !== undefined)
-      spans.push(...parseInline(bold, { ...outer, bold: true }));
-    else if (strike !== undefined)
-      spans.push(...parseInline(strike, { ...outer, strike: true }));
-    else if (star !== undefined || under !== undefined)
-      spans.push({ ...outer, text: star ?? under ?? "", italic: true });
-    else
-      spans.push({ ...outer, text: label ?? "", link: url });
-    at = m.index + m[0].length;
-  }
-  if (at < text.length)
-    spans.push({ ...outer, text: text.slice(at) });
-  return spans;
-}
-var drawnSpans = (text) => parseInline(text).flatMap((span) => span.link ? [span, { text: ` ${span.link}`, isLinkAddress: true }] : [span]);
 
 // ../core/view/span-lines.ts
 function spanLines(spans, width, limit, ellipsisAfter, measure = (text) => text.length) {
