@@ -16,6 +16,7 @@ import { openPointLabel } from '../domain/point-opens'
 import { isPicture } from '../domain/point-pictures'
 import { actionId } from '../domain/press-labels'
 import type { RowPress } from '../domain/presses'
+import { ANSWER_POINTS } from './action-plan'
 import { feedbackText } from './feedback'
 import { replyTooLongError } from './mcp-tab'
 import { noteText } from './press-reducer'
@@ -42,6 +43,8 @@ export type PointView = {
   comment: string | null
   /** The words in the point's comment field, while it is the open one. */
   field: string | null
+  /** The comment field's placeholder. */
+  hint: string
   /** What the agent changed since the answer, with the text and preview it was given to, where they differ. */
   change: { label: string; before: { text: string | null; preview: string | null } } | null
   buttons: { label: string; isOn: boolean; event: PointsEvent }[]
@@ -106,6 +109,7 @@ function pointView(s: PointState, field: OpenField, row: RowView, look: Look): P
     isSent: answer !== null && !s.isNew,
     comment,
     field: open,
+    hint: `Comment on point ${s.number}`,
     change: isOutdated
       ? {
           label: comment === null ? 'Changed after your OK' : 'Changed after your comment',
@@ -133,6 +137,7 @@ function removedView(r: { name: string; comment: string; on: PointAnswer['on'] }
     isSent: false,
     comment: r.comment,
     field: open,
+    hint: 'Comment',
     change: { label: 'Removed by the agent', before: { text: r.on.text, preview: r.on.preview ?? null } },
     buttons: [
       {
@@ -229,9 +234,9 @@ export function pointsButton(
   const hasAnswer = pointStates(points, answers).some(s => s.isAnswered)
 
   return {
-    label: 'Answer each point',
+    label: ANSWER_POINTS.label,
     count: hasAnswer ? answeredText(points, answers) : null,
-    hotkey: 'a',
+    hotkey: ANSWER_POINTS.hotkey,
     event: { type: 'open-points', id: row.id },
   }
 }

@@ -3,6 +3,7 @@ import { COLLAPSE_KEY, FOLD_ALL_KEY, HERE_KEY, UNDO_KEY } from '../../core/view/
 import { shownTabs, type ShownTab } from '../../core/view/tabs'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 import { isKeyStop, type Block, type Button, type RowBlock } from './blocks'
+import { pointsKeyMove } from './points-keys'
 
 /** A tab as the keys see it. */
 export type KeyTab = { id: ShownTab; isSelected: boolean }
@@ -11,7 +12,7 @@ export type KeyTab = { id: ShownTab; isSelected: boolean }
  * What a key does in the look: an event for the shared controller, a press of a drawn button, a move between pages or
  * tabs, giving focus back to the terminal, scrolling to the selected row, or nothing.
  */
-type KeyMove =
+export type KeyMove =
   | { is: 'event'; event: UiEvent }
   | { is: 'press'; button: Button; rowId: string | null }
   | { is: 'help' }
@@ -45,7 +46,8 @@ const event = (e: UiEvent): KeyMove => ({ is: 'event', event: e })
  * While a text field is open, `typing` names its row: the keys type into it, and escape closes it. Under Help, only
  * ?, backspace and escape do anything, and each closes it. A key that acts on a row does nothing while `isBehind` says
  * the screen shows something else than `blocks` holds for it, or lacks a move the person made. One for the selected row
- * or header shows it instead while `isOutOfView` says it is out of the list's window.
+ * or header shows it instead while `isOutOfView` says it is out of the list's window. The page of a question's points has
+ * its own keys, in `pointsKeyMove`.
  */
 export function keyMove(
   key: string,
@@ -55,8 +57,10 @@ export function keyMove(
   isHelpShown = false,
   isBehind: (blockId?: string) => boolean = () => false,
   isOutOfView: (blockId: string) => boolean = () => false,
+  isPointsShown = false,
 ): KeyMove {
   if (isHelpShown) return key === '?' || key === 'backspace' || key === 'escape' ? { is: 'help' } : null
+  if (isPointsShown) return pointsKeyMove(key, blocks, typing)
   if (typing !== null) return key === 'escape' ? event({ type: 'close-field', id: typing, isDiscard: false }) : null
   if (key === 'escape') return { is: 'leave' }
   if (key === '?') return { is: 'help' }

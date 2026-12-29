@@ -89,6 +89,16 @@ export function plannedButtons(
           hotkey,
         ),
       }
+    if (step.is === 'answer-points') {
+      const event = { type: 'open-points', id: o.rowId } as const
+      return button(
+        `${rowKey} points`,
+        step.label,
+        step.emphasis,
+        { is: 'points', event, session: o.sessionKey },
+        hotkey,
+      )
+    }
     if (step.is === 'all-options')
       return {
         ...button(`${rowKey} all-options`, step.label, step.emphasis, {

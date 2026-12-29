@@ -30,6 +30,7 @@ import { appHomeOf, hostOf, machineOf } from './machine'
 import { liveTerminalOf } from './terminal-records'
 import type { SendOptions, Sent } from './press-queue'
 import { readTarget, type NoTarget, type PressTarget } from './press-target'
+import { partOf } from './sent-words'
 import { READ_LEASE_MS, ReadGate, endsWithin, type ReadContext, type ReadLease } from './reads'
 import { SessionHomes, type HomeKey, type PlaceFactory } from './session-homes'
 import { summarize } from './provider-summary'
@@ -458,7 +459,7 @@ export class HerdrProvider {
       effects: [],
       label: o.label,
       kind: isMark ? 'mark' : 'handoff',
-      reply: press.action === 'type' ? press.text : undefined,
+      reply: partOf(press) ?? undefined,
       sender: 'scoped',
       uiPressId,
       onTaken: o.onTaken,

@@ -225,6 +225,12 @@ export class PanePages {
     this.turn = this.path.length < depth ? 'back' : 'in'
   }
 
+  /** Opens the page of session `key` with the points of its question `id` over it. `line` is as in `open`. */
+  openPoints(key: SessionKey, id: string, cx: LookContext, line: string): void {
+    this.open(key, cx, line)
+    if (this.page.key === key) this.page.openPoints(id)
+  }
+
   /** Opens the followed terminal's session `key` from the bar's button on All, which All comes back from where it was. */
   openHere(key: SessionKey, cx: LookContext): void {
     this.open(key, cx, HERE_BUTTON)

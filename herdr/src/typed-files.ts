@@ -1,6 +1,8 @@
 import { PRESS_LIFETIME_MS } from '../../core/domain/preconditions'
 import { sessionFile } from '../../core/view/session-files'
-import { isSameTyped, typedChanges, typedRowsOf, withTypedChanges } from '../../core/view/typed-words'
+import { holdsPart, isSamePart } from '../../core/view/draft-parts'
+import type { SentPart } from '../../core/view/draft-parts'
+import { isSameTyped, sentPartOf, typedChanges, typedRowsOf, withTypedChanges } from '../../core/view/typed-words'
 import type { TypedChanges, TypedWords } from '../../types'
 import type { CachedSession } from './cached-session'
 import { hostOf } from './machine'
@@ -32,9 +34,9 @@ const TIDY_MS = 60 * 60_000
 const SAVE_LEASE_MS = 10_000
 const MOST_TRIES = 3
 
-export type RecoveredReply = {
+/** A reply, or answers to a question's points, that an earlier run of the app sent and no host had taken. */
+export type RecoveredReply = SentPart & {
   requestId?: string
-  text: string
   atBefore: number | null
   waitsUntil: number
 }
@@ -84,13 +86,13 @@ function parsed(text: string | null) {
     for (const [id, row] of Object.entries(rows)) {
       const { sent, draft } = row
       if (!sent || sent.isConfirmed) continue
-      const text = sent.text ?? draft?.text.trim()
-      if (!text) continue
+      const part = sentPartOf({ drafts: draft ? { [id]: draft } : {}, sent: { [id]: sent } }, id)
+      if (!part?.text && !part?.points) continue
       const requestId = 'requestId' in row && typeof row.requestId === 'string' ? row.requestId : undefined
       const waitsUntil = sent.waitsUntil ?? seenAt + PRESS_LIFETIME_MS
-      recovered.set(id, { requestId, text, waitsUntil, atBefore: sent.atBefore })
-      // When the request has its own text, the draft alongside it was typed later.
-      row.sent = draft && sent.text !== undefined ? null : { ...sent, waitsUntil }
+      recovered.set(id, { requestId, ...part, waitsUntil, atBefore: sent.atBefore })
+      const isTypedOver = !part.points && sent.text !== undefined && holdsPart(draft ?? undefined, part)
+      row.sent = isTypedOver ? null : { ...sent, waitsUntil }
     }
     return { typed: withTypedChanges(null, rows), seenAt, recovered }
   } catch {
@@ -112,8 +114,8 @@ function savedRows(typed: TypedWords | null, file: TypedFile, queue: SessionPlac
   for (const out of queue?.outs ?? []) {
     const row = rows[out.rowId]
     if (!row?.sent || row.sent.isConfirmed || out.reply === undefined) continue
-    const text = row.sent.text ?? row.draft?.text.trim()
-    if (text !== out.reply) continue
+    const part = typed && sentPartOf(typed, out.rowId)
+    if (!part || !isSamePart(part, out.reply)) continue
     row.requestId = out.pressId
     row.sent = { ...row.sent, waitsUntil: out.expiresAt }
   }

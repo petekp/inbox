@@ -3,6 +3,7 @@ import type { Feedback } from '../../core/view/feedback'
 import { actionId } from '../../core/domain/press-labels'
 import { pressRowId } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
+import type { SentPart } from '../../core/view/draft-parts'
 import type { RowPress } from '../../core/domain/presses'
 import { isGoalBarShown } from '../../core/view/goal-bar'
 import type { SessionView } from '../../core/view/session-view'
@@ -52,7 +53,7 @@ export type Out = {
   readonly action: string
   kind: PressKind | null
   label: string
-  reply?: string
+  reply?: SentPart
   readonly pending: Feedback | null
   result: LocalResult | null
   machine: string | null
@@ -87,12 +88,17 @@ export type RowLine = {
 /** The id the look tells a button's press by: a row press's `actionId`, a PR press's action. */
 export const outAction = (p: RowPress | PrPress): string => ('id' in p ? actionId(p) : p.action)
 
-/** Whether no other press on its row can stand in for `p`: none sends the words of a reply, or merges a PR. */
-const needsSamePress = (p: RowPress | PrPress): boolean => p.action === 'type' || p.action === 'pr-merge'
+/** What `p` sends that no other press on its row can stand in for, or null when another can. */
+function ownWork(p: RowPress | PrPress): 'Reply' | 'Answers' | 'Merge' | null {
+  if (p.action === 'type') return 'Reply'
+  if (p.action === 'answer-points') return 'Answers'
 
-/** Names the presses that make press `p` again: those on its row, or as `needsSamePress` says only the same. */
+  return p.action === 'pr-merge' ? 'Merge' : null
+}
+
+/** Names the presses that make press `p` again: those on its row, or as `ownWork` says only the same. */
 export const againKeyOf = (p: RowPress | PrPress): string =>
-  needsSamePress(p) ? `${pressRowId(p)} ${p.action}` : pressRowId(p)
+  ownWork(p) ? `${pressRowId(p)} ${p.action}` : pressRowId(p)
 
 /** What the host's publishes can change for a press on a row: its last press, its state, and the goal's text. */
 export function rowSignature(view: SessionView, rowId: string): string {
@@ -116,7 +122,7 @@ export const resultLine = (result: LocalResult, there: string | null): RowLine =
 /** A press a host took and never reported, in the words the hosts use for a message they could not confirm. */
 function unconfirmedLine(out: Out, now: number): RowLine {
   if (out.result) return resultLine(out.result, out.machine)
-  const label = pressLabel('unconfirmed', { action: out.action, text: out.label, reply: out.reply })
+  const label = pressLabel('unconfirmed', { action: out.action, text: out.label, reply: out.reply?.text })
 
   return { text: label, tone: 'muted', source: { is: 'unconfirmed', label, at: now } }
 }
@@ -137,11 +143,12 @@ export const notAppliedLine = (out: Out, agent: string): RowLine =>
 /** Why a press that Herdr stopped before any of it ran was not sent. */
 export const NEVER_STARTED = 'Herdr was too busy to send this.'
 
-/** The line of press `p`, which Herdr stopped before any of it ran. A reply or a Merge is named in it. */
+/** The line of press `p`, which Herdr stopped before any of it ran. A reply, answers or a Merge is named in it. */
 export function neverStartedLine(p: RowPress | PrPress): RowLine {
   const line = notSentLine(NEVER_STARTED)
-  if (!needsSamePress(p)) return line
-  const text = `${p.action === 'type' ? 'Reply' : 'Merge'} not sent: ${NEVER_STARTED}`
+  const work = ownWork(p)
+  if (work === null) return line
+  const text = `${work} not sent: ${NEVER_STARTED}`
 
   return { ...line, text, unsent: text }
 }
@@ -291,7 +298,8 @@ const withOutButtons = (buttons: Button[], outs: readonly Out[]): Button[] =>
   )
 
 /** Whether `line` says a press on its row did not reach its host, or may not have. */
-const isUndelivered = (line: RowLine): boolean => line.source.is === 'notSent' || line.source.is === 'unconfirmed'
+export const isUndelivered = (line: RowLine): boolean =>
+  line.source.is === 'notSent' || line.source.is === 'unconfirmed'
 
 /**
  * A Status line with the look's presses drawn. A PR's line reads its Ask again in place of where the PR stands: the

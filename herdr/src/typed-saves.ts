@@ -1,3 +1,4 @@
+import { holdsPart, withPart } from '../../core/view/draft-parts'
 import { isReplySaved, mayStillBeTaken } from '../../core/view/ui-controller-sent-reply'
 import type { SessionView } from '../../core/view/session-view'
 import {
@@ -30,6 +31,10 @@ type Look = {
   owner: object
   /** The row whose field is open there. */
   typing: string | null
+  /** What of a row's words it can hold. A list opens no points page, so it holds the words of a reply alone. */
+  kept(words: RowWords): RowWords
+  /** What the person changed there, as `words`, with what of `held` it can not hold. */
+  given(words: RowWords, held: RowWords): RowWords
   words: TypedWords | null
   take(changes: TypedChanges): void
 }
@@ -39,6 +44,28 @@ type Pane = {
   lists(): readonly ScopedList[]
   pages(): Iterable<SessionPage>
   nextPressId(): number
+}
+
+/** `words` without the answers to points. */
+function wordsAlone({ draft, sent }: RowWords): RowWords {
+  const { points, tookBack, ...reply } = draft ?? { text: '', since: 0 }
+  const isOfPoints = points !== undefined || tookBack !== undefined
+
+  return {
+    draft: draft && isOfPoints ? (reply.text.trim() === '' ? null : reply) : draft,
+    sent: sent?.points ? null : sent,
+  }
+}
+
+/** `words`, which have no answers to points, with those of `held`. */
+function withAnswersOf(words: RowWords, held: RowWords): RowWords {
+  const { points, tookBack, since } = held.draft ?? { since: 0 }
+  const isOfPoints = points !== undefined || tookBack !== undefined
+
+  return {
+    draft: isOfPoints ? { ...(words.draft ?? { text: '', since }), points, tookBack } : words.draft,
+    sent: words.sent ?? (held.sent?.points ? held.sent : null),
+  }
 }
 
 const at = (typed: TypedWords | null, row: string): RowWords => ({
@@ -54,20 +81,32 @@ const sentKey = ({ sent }: RowWords) =>
     sent.deliveryId,
     sent.isDraftCleared === true,
     sent.text,
+    sent.points,
     sent.waitsUntil,
   ])
 
+const draftKey = ({ draft }: RowWords) => draft && JSON.stringify([draft.text, draft.points, draft.tookBack])
+
 /** Whether two looks hold the same words for a row. A list keeps no time for a draft, so the time does not count. */
-const isSameRow = (a: RowWords, b: RowWords): boolean => a.draft?.text === b.draft?.text && sentKey(a) === sentKey(b)
+const isSameRow = (a: RowWords, b: RowWords): boolean => draftKey(a) === draftKey(b) && sentKey(a) === sentKey(b)
 
 function changedRows(from: TypedWords | null, to: TypedWords | null): [string, RowWords][] {
   return Object.entries(typedChanges(from, to) ?? {}).filter(([row, now]) => !isSameRow(at(from, row), now))
 }
 
+/** What of `typed` `look` can hold. */
+const keptBy = (look: Look, typed: TypedWords | null): TypedWords | null =>
+  withTypedChanges(
+    null,
+    Object.fromEntries(Object.entries(typedChanges(null, typed) ?? {}).map(([row, words]) => [row, look.kept(words)])),
+  )
+
 function pageLook(page: SessionPage, view: SessionView, cx: ScopeContext | undefined): Look {
   return {
     owner: page,
-    typing: page.ui.typing,
+    typing: page.ui.typing ?? (page.ui.pointsPage?.field ? page.ui.pointsPage.id : null),
+    kept: words => words,
+    given: words => words,
     words: typedWords(page.ui, view.lastActions),
     take(changes) {
       const isTaken = (row: string) => row in changes
@@ -88,6 +127,8 @@ function listLook(list: ScopedList, entry: CachedSession, view: SessionView, nex
   return {
     owner: list,
     typing: typing?.startsWith(prefix) ? typing.slice(prefix.length) : null,
+    kept: wordsAlone,
+    given: withAnswersOf,
     words: typedWords(sentReplies.heldUnder(prefix, drafts), view.lastActions),
     take(changes) {
       for (const [rowId, { draft, sent }] of Object.entries(changes)) {
@@ -134,11 +175,13 @@ export class TypedSaves {
     for (const [row, words] of changedRows(seen, look.words)) {
       const isOver = words.draft === null && words.sent === null
       if (words.sent === null && file.senders.get(row)?.look === look.owner) file.senders.delete(row)
-      if (isOver && !isSameRow(at(seen, row), at(file.typed, row))) continue
+      const held = at(file.typed, row)
+      if (isOver && !isSameRow(at(seen, row), look.kept(held))) continue
       const draft = words.draft && { ...words.draft, since: words.draft.since || now }
-      file.typed = withTypedChanges(file.typed, { [row]: { ...words, draft } })
+      const given = look.given({ ...words, draft }, held)
+      file.typed = withTypedChanges(file.typed, { [row]: given })
       if (words.sent) file.senders.set(row, { look: look.owner, at: now })
-      else file.senders.delete(row)
+      else if (given.sent === null) file.senders.delete(row)
     }
   }
 
@@ -161,10 +204,11 @@ export class TypedSaves {
   private take(look: Look, file: TypedFile): boolean {
     const isElsewhere = (row: string) => file.senders.has(row) && file.senders.get(row)?.look !== look.owner
     const hidden = Object.keys(file.typed?.sent ?? {}).filter(isElsewhere)
-    const shown = withTypedChanges(
+    const inSight = withTypedChanges(
       file.typed,
       Object.fromEntries(hidden.map(row => [row, { draft: null, sent: null }])),
     )
+    const shown = keptBy(look, inSight)
     const isBusy = (row: string) => row === look.typing || file.senders.get(row)?.look === look.owner
     const changes = changedRows(look.words, shown).filter(([row]) => !isBusy(row))
     if (changes.length === 0) return false
@@ -183,8 +227,9 @@ export class TypedSaves {
       waiting.delete(id)
       const sent = file.typed?.sent[id]
       if (refused && sent?.waitsUntil === reply.waitsUntil) {
-        const draft = file.typed?.drafts[id] ?? { text: reply.text, since: now }
-        file.typed = withTypedChanges(file.typed, { [id]: { draft, sent: null } })
+        const typed = file.typed?.drafts[id]
+        const draft = !reply.points && holdsPart(typed, reply) ? typed : withPart(typed, reply, now)
+        file.typed = withTypedChanges(file.typed, { [id]: { draft: draft ?? null, sent: null } })
       }
     }
     if (waiting) file.recovered = waiting
@@ -203,7 +248,7 @@ export class TypedSaves {
         file.typed = settledTyped(file.typed, view.lastActions)
         const lines = entry.queue.lines
         this.settleRecovered(entry, file, view, now)
-        entry.queue.restoreReplies(file.recovered, entry.readable?.lastPress ?? null, now)
+        entry.queue.restoreReplies(view, file.recovered, entry.readable?.lastPress ?? null, now)
         if (lines !== entry.queue.lines) isTaken = true
         this.freeEnded(looks, entry, view, file, now)
       }

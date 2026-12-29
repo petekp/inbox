@@ -58,7 +58,7 @@ export type SendOptions = {
   effects: readonly Effect[]
   label: string
   kind: PressKind | null
-  reply?: string
+  reply?: Out['reply']
   sender: PressSender
   uiPressId: number
   /** Runs as soon as the press is out or refused. */
@@ -108,12 +108,12 @@ export class PressQueue {
     if (!isSame) this.shown = shown
   }
 
-  restoreReplies(waiting: TypedFile['recovered'], last: LastPress | null, now: number) {
-    this.rowLines.syncRestored(waiting, last, now)
+  restoreReplies(view: SessionView, waiting: TypedFile['recovered'], last: LastPress | null, now: number) {
+    this.rowLines.syncRestored(view, waiting, last, now)
   }
 
-  pendingReply(rowId: string, text: string) {
-    return this.rowLines.pendingReply(rowId, text, this.io.now())
+  isRepeated(press: RowPress | PrPress) {
+    return this.rowLines.isRepeated(press, this.io.now())
   }
 
   sendStateChanged(id: string, before: string | undefined, after: string) {

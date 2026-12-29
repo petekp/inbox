@@ -16,6 +16,8 @@ import type { Connector, RowPart } from '../../core/view/row-parts'
 import { drawnSpans } from '../../core/view/inline'
 import { withWholeFlags } from '../../core/domain/text'
 import type { NoteBlock } from './note-block'
+import type { PointBlock, PointCommentBlock, PointsEndBlock, PointsTitleBlock } from './points-block'
+import type { PointsEvent } from '../../core/view/ui-controller-types'
 import type { GoalBlock, ProjectBlock, WorkBlock } from './project-block'
 import type { SinceBlock } from './since-block'
 import type { PressLine } from './press-line'
@@ -53,7 +55,8 @@ export type ViewChange = { showOptions: string } | { toggleFold: string } | { sh
  * kind of the plan action the button draws, or null for a press that no plan action makes. `type` opens the
  * row's field with `text` in it and `hint` as its placeholder, `send` sends the field's words, and `leave` closes the field, dropping its draft
  * when `isDiscard`. `focusTerminal` gives focus to the terminal of the session the look shows. `copy` puts `text` on the
- * clipboard, and the banner of session `id` shows how that went.
+ * clipboard, and the banner of session `id` shows how that went. `points` changes the page of a question's points, or opens it on
+ * the page of `session`, for a row drawn on another page.
  */
 export type Does =
   | { is: 'view'; change: ViewChange }
@@ -61,6 +64,7 @@ export type Does =
   | { is: 'type'; rowId: string; text: string; hint: string }
   | { is: 'send'; rowId: string }
   | { is: 'leave'; rowId: string; isDiscard: boolean }
+  | { is: 'points'; event: PointsEvent; session?: SessionKey }
   | { is: 'focusTerminal' }
   | { is: 'copy'; id: string; text: string; name: string }
   | { is: 'nothing' }
@@ -248,9 +252,9 @@ const isPressableWork = (b: Block): b is WorkBlock => b.kind === 'work' && (b.op
 /** Whether `j` and `k` stop on the block: a row, or a project or session on one line on All. */
 export const isKeyStop = (b: Block): b is RowBlock | WorkBlock => isPressableWork(b) || isSelectableRow(b)
 
-/** The id of the block the look shows as selected, or null. */
+/** The id of the block the look shows as selected, or of the field it keeps in view, or null. */
 export const selectedIn = (blocks: readonly Block[]): string | null =>
-  blocks.find(b => 'isSelected' in b && b.isSelected)?.id ?? null
+  blocks.find(b => ('isSelected' in b && b.isSelected) || ('keepsInView' in b && b.keepsInView))?.id ?? null
 
 export const isSettledRow = (b: Block | undefined): boolean => b?.kind === 'row' && b.settled !== null
 
@@ -422,9 +426,13 @@ export type Block =
   | WorkBlock
   /**
    * The goal's field while the person types a goal, in place of the goal's text: at the panel's edge, or at the text
-   * column under a met goal's label.
+   * column under a met goal's label. Or a point's comment field, under the point, which the page `keepsInView`.
    */
-  | { kind: 'field'; id: string; field: Field; isAtEdge: boolean }
+  | { kind: 'field'; id: string; field: Field; isAtEdge: boolean; gapAbove?: number; keepsInView?: true }
+  | PointBlock
+  | PointCommentBlock
+  | PointsTitleBlock
+  | PointsEndBlock
   /** A rule between two groups or two PRs, or with `text`, the label of the Status part that follows, such as Later. With `isTitle`, the label is the head's title, in the foreground color and semibold. */
   | { kind: 'rule'; id: string; text: string | null; isTitle?: true }
   /** A section's space above the block after it. */

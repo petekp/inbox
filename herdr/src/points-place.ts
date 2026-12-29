@@ -3,8 +3,13 @@ import type { UiState } from '../../core/view/ui-controller-types'
 /** The points page's name in the bar. */
 export const POINTS_TITLE = 'Points'
 
+/** What a comment field's id starts with. A row's id holds no space. */
+const POINT_FIELD = 'point '
+
 /** Names the comment field of the point `name` of question `id`, as a row's id names its reply field. */
-export const pointFieldId = (id: string, name: string): string => `point ${id} ${name}`
+export const pointFieldId = (id: string, name: string): string => `${POINT_FIELD}${id} ${name}`
+
+export const isPointFieldId = (fieldId: string): boolean => fieldId.startsWith(POINT_FIELD)
 
 /** The text field open in `ui`: a point's comment, or a row's reply. Null while none is. */
 export function openFieldOf({ pointsPage, typing }: UiState): string | null {

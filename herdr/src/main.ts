@@ -41,7 +41,7 @@ import type { LookContext } from './look-presses'
 import type { PaneContext } from './paint-context'
 import { PaneWidth } from './pane-width'
 import { ListScroll } from './paint-list'
-import { hasOwnRow, listOf, pressOwnButton, typingListOf, type DrawnOn } from './page-rows'
+import { hasOwnRow, pressDrawnButton, typingListOf, type DrawnOn } from './page-rows'
 import { paintEnvOf } from './paint-env'
 import { workOutPage, type DrawnKeys } from './paint-scope'
 import type { TypedKey } from './paint-screen'
@@ -63,7 +63,7 @@ import { OwnTab } from './own-tab'
 import { terminalRecordsOf } from './terminal-records'
 
 const calls = { exec, hc, readTextFile, writeTextFile, home, appHome }
-const { queueIo, typedIo, hereIo, run: herdrRun, placeOn } = herdrIo(calls)
+const { queueIo, typedIo, hereIo, run: herdrRun, placeOn, pictures } = herdrIo(calls)
 
 const isChecking = checkingOf(herdr)
 
@@ -113,6 +113,7 @@ export default class Inbox extends View implements PagePane {
   codexDaemon = new CodexDaemonAnswers(herdrRun)
   collapses = new CollapseSaves()
   scroll: ListScroll | null = null
+  pictures = pictures
   reducedMotion = new ReducedMotion(herdrRun, herdr)
   scopes: ScopeController = new ScopeController(placeOn, {
     onField: isMove => this.syncInput(isMove, true),
@@ -271,7 +272,7 @@ export default class Inbox extends View implements PagePane {
   }
 
   /** Keeps the page and tab on screen, as when a field opens there after Herdr stopped the draw of another. */
-  private stay(): void {
+  stay(): void {
     const { pages } = this
     pages.stay(this.shownNext, this.drawn.lastDraw.tab)
     this.coming = copied(pages)
@@ -436,22 +437,7 @@ export default class Inbox extends View implements PagePane {
   }
 
   pressButton(on: DrawnOn, button: Button, by: { isKey: boolean; isAll: boolean }, cx: LookContext): void {
-    const { page } = on
-    const from = listOf(on, button.id)
-    const { does } = button
-    if (does.is === 'type') this.stay()
-    if (from) {
-      const { list, rows } = from
-      list.handleButton(button, rows, cx, {
-        focusTerminal: terminal => this.focusTerminal(terminal),
-        hereIo,
-        isAll: by.isAll,
-      })
-      return this.pages.leaveUnshown(list)
-    }
-    if (does.is === 'focusTerminal') return this.focusTerminal(page.entry?.terminal)
-    if (does.is === 'copy') return page.queue.copies.copy(does, cx)
-    pressOwnButton(on, button, by, this, cx)
+    pressDrawnButton(this, on, button, by, cx)
   }
 
   /**

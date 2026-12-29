@@ -7,9 +7,10 @@ import { closed, opened, recordTabs } from '../../core/view/ui-controller-tabs'
 import { freshUi } from '../../core/view/ui-controller-types'
 import type { UiCommand, UiEvent, UiState } from '../../core/view/ui-controller-types'
 import type { CollapseSaves } from './collapse'
-import { HERDR_LOOK, applyEvents, hostFactsOf, isLookMove, isPick, isPressOnly } from './controller'
+import { HERDR_LOOK, TYPING_EVENTS, applyEvents, hostFactsOf, isLookMove, isPick, isPressOnly } from './controller'
 import type { CachedSession } from './cached-session'
 import { checkOuts, sendPress, timePress, type LookContext, type PressPane, type PressedButton } from './look-presses'
+import { openPointsEvents, sendShownBy } from './points-field'
 import type { PressQueue } from './press-queue'
 import { builtView } from './provider-summary'
 import type { HeldRead, Unreachable } from './reads'
@@ -145,6 +146,11 @@ export class SessionPage {
 
   isCurrent(): boolean {
     return this.pane.isCurrent(this)
+  }
+
+  /** Opens question `id` on Asks with its points over the page, once the page has its view. */
+  openPoints(id: string): void {
+    this.waitingSteps = openPointsEvents(id)
   }
 
   /**
@@ -285,7 +291,7 @@ export class SessionPage {
   }
 
   private runWaitingSteps(cx: LookContext): boolean {
-    if (this.waitingSteps.length === 0 || this.isShownNew) return false
+    if (this.waitingSteps.length === 0 || this.isShownNew || this.view === null) return false
     const steps = this.waitingSteps
     this.waitingSteps = []
     this.advance(steps, cx)
@@ -348,16 +354,14 @@ export class SessionPage {
     }
     if (events.some(isPick)) this.waitingSteps = []
     const isEndHeard = this.hearEnds(cx)
-    const repeated = events.some(
-      e => e.type === 'press' && e.press.action === 'type' && this.queue.pendingReply(e.press.id, e.press.text),
-    )
-    if (repeated) return cx.notify()
+    if (events.some(e => e.type === 'press' && this.queue.isRepeated(e.press))) return cx.notify()
     const sendChanged = events.some(
       e => e.type === 'edit-draft' && this.queue.sendStateChanged(e.id, this.ui.drafts[e.id]?.text, e.text),
     )
+    const shown = sendShownBy(events, this)
     const isDrawn = this.advance(events, cx, from) || isEndHeard || sendChanged
     if (this.isCurrent()) this.viewCache.prepare(cx)
-    if (isDrawn) cx.notify()
+    if (isDrawn || sendShownBy(events, this) !== shown) cx.notify()
   }
 
   /**
@@ -387,7 +391,7 @@ export class SessionPage {
     for (const send of sends) send()
     if (this.isCurrent()) scheduleWake(this, applied.nextWakeAt, view, cx)
     else this.ui = closed(this.ui)
-    const isDrawn = !events.every(e => e.type === 'list-input' || e.type === 'edit-draft')
+    const isDrawn = !events.every(e => e.type === 'list-input' || TYPING_EVENTS.has(e.type))
 
     return this.hearEnds(cx) || this.isShownNew || isDrawn
   }

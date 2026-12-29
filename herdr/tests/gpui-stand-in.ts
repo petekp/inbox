@@ -301,6 +301,7 @@ export const appModules = {
   'gpui-kit': {
     View: class {},
     div: () => element(),
+    image: (path: string) => (element() as { id: (id: string) => unknown }).id(`image ${path}`),
     PathBuilder: { fill: () => pathBuilder, stroke: () => pathBuilder },
     Background: { linear_gradient: () => ({}) },
   },

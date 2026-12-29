@@ -12,6 +12,7 @@ import type { LookContext } from './look-presses'
 import type { PanePages } from './pane-pages'
 import type { TabRows } from './row-inputs'
 import type { DrawnRows } from './scope-draw'
+import type { HereIoOf } from './scope-context'
 import type { ScopedList } from './scoped-list'
 import type { SessionPage } from './session-page'
 import type { UsedTabs } from './used-tabs'
@@ -87,7 +88,7 @@ function runRowShownBy({ does }: Button): { tab: ShownTab; id: string } | null {
 }
 
 /** Presses `button` of the page itself. `blocks` are those on screen, whose open row opens again for its field. */
-export function pressOwnButton(
+function pressOwnButton(
   { page, view }: DrawnOn,
   button: Button,
   by: { isKey: boolean; isAll: boolean },
@@ -100,6 +101,49 @@ export function pressOwnButton(
   const reopened = does.is === 'type' ? reopenEvents(blocks, page.ui, page.view, does.rowId) : []
   const events = buttonEvents(does, page.ui, by.isKey ? 'key' : 'click', by.isAll)
   page.apply([...reopened, ...events], cx, { button, view })
+}
+
+/** What a press uses of the pane. */
+type PressedPane = {
+  readonly blocks: readonly Block[]
+  readonly pages: PanePages
+  /** The pages the person's moves lead to, drawn or not. */
+  nextPages(): PanePages
+  movePage(place: string, move: (pages: PanePages) => void, cx: LookContext): void
+  /** Keeps the page and tab on screen. */
+  stay(): void
+  focusTerminal(terminal?: string): void
+  hereIo: HereIoOf
+}
+
+/** Presses `button` on the page or list `on` drew it on. */
+export function pressDrawnButton(
+  pane: PressedPane,
+  on: DrawnOn,
+  button: Button,
+  by: { isKey: boolean; isAll: boolean },
+  cx: LookContext,
+): void {
+  const { page } = on
+  const { does } = button
+  if (does.is === 'points' && does.session !== undefined && does.event.type === 'open-points') {
+    const { session, event } = does
+    return pane.movePage(pane.nextPages().place, pages => pages.openPoints(session, event.id, cx, button.id), cx)
+  }
+  const from = listOf(on, button.id)
+  if (does.is === 'type') pane.stay()
+  if (from) {
+    const { list, rows } = from
+    list.handleButton(button, rows, cx, {
+      focusTerminal: terminal => pane.focusTerminal(terminal),
+      hereIo: pane.hereIo,
+      isAll: by.isAll,
+    })
+    return pane.pages.leaveUnshown(list)
+  }
+  if (does.is === 'focusTerminal') return pane.focusTerminal(page.entry?.terminal)
+  if (does.is === 'copy') return page.queue.copies.copy(does, cx)
+  pressOwnButton(on, button, by, pane, cx)
 }
 
 /** The list that has the open text field, or null when the page has it or none is open. */
