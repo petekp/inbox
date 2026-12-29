@@ -40,6 +40,8 @@ export const PROJECTS_COPY = {
   idle: 'Idle',
   clear: 'Nothing waiting.',
   reading: (count: number) => `Reading ${count} more ${count === 1 ? 'session' : 'sessions'}`,
+  /** Before the page has anything to show. */
+  readingFirst: (count: number) => `Reading ${count} ${count === 1 ? 'session' : 'sessions'}`,
 }
 
 /**

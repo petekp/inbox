@@ -15,6 +15,7 @@ import { NO_RESUME, resumeAfter, type DrawnResume } from './resume-all'
 import { RowClock } from './row-clock'
 import { ROW_INPUTS, type RowInputs } from './row-inputs'
 import { scopedViewOf } from './scope'
+import type { NewRowsButton, StillPage } from './still-all'
 
 /** What a finished draw of a list showed: its cursor, its open field, and what its presses and keys act on. */
 export type DrawnRows = {
@@ -31,6 +32,10 @@ export type DrawnRows = {
   resume: DrawnResume
   /** The next session's row on each empty tab, as last drawn. */
   nextByTab: NextByTab
+  /** What All holds still from, or null on another list and before All shows its first page. */
+  still: StillPage | null
+  /** The button for the rows that wait to come onto All, or null. */
+  newRows: NewRowsButton | null
 }
 
 export const NO_ROWS: DrawnRows = {
@@ -44,6 +49,8 @@ export const NO_ROWS: DrawnRows = {
   replyTargets: new Map(),
   resume: NO_RESUME,
   nextByTab: {},
+  still: null,
+  newRows: null,
 }
 
 /**
@@ -164,7 +171,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const every = () => (everySession ??= scopedViewOf({ ...listed, tree, followedKey }, { kind: 'all' }, settled))
   const render = (selectedKey: string | null) => {
     const { collapsedRows, optionsShown, expandedFolds, shownOrder, isOpening, pressErrors, typing, drafts } = inputs
-    const { broughtBack } = inputs
+    const { broughtBack, still, pressedRows, placing, firstReadsUntil } = inputs
     const screen: ListScreen = {
       view,
       followedKey,
@@ -183,6 +190,11 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
       drafts,
       clock,
       lookup,
+      sessions,
+      still,
+      pressedRows,
+      placing,
+      firstReadsUntil,
     }
 
     return scope.kind === 'fleet' ? drawPageRows(screen, scope.rootKey, inputs, every) : drawAllScreen(screen)
@@ -214,7 +226,9 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const nextKey = goneKey === null ? selectedKey : keyAfter(goneKey)
   const result = goneKey === null ? first : render(nextKey)
   const { offered = null, isResultShown = false } = result.resumeAll ?? {}
-  const { resume, wakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock)
+  const { resume, wakeAt: resumeWakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock)
+  const wakes = [resumeWakeAt, result.isReading ? inputs.firstReadsUntil : null].filter(at => at !== null)
+  const wakeAt = wakes.length > 0 ? Math.min(...wakes) : null
   const drawn = {
     homes: new Map([...inputs.sessions].map(([key, session]) => [key, session.homeKey])),
     selectedKey: result.selectedKey ?? (scope.kind === 'fleet' ? null : nextKey),
@@ -226,6 +240,8 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
     replyTargets: result.replyTargets,
     resume,
     nextByTab: scope.kind === 'fleet' ? nextByTabAfter(inputs, result.next?.row ?? null) : {},
+    still: result.still ?? null,
+    newRows: result.newRows ?? null,
   }
 
   const isCursorOnRow = selectedKey === null || isDrawn
@@ -237,6 +253,10 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
     shownOrder,
     isOpening: false,
     lastNextByTab: drawn.nextByTab,
+    still: drawn.still,
+    pressedRows: result.pressedRows ?? inputs.pressedRows,
+    placing: null,
+    firstReadsUntil: shownOrder.length > 0 ? null : inputs.firstReadsUntil,
   }
 
   return { ...result, view, drawn, wakeAt, read: { inputs, next, isCursorOnRow, clock } }

@@ -19,7 +19,7 @@ import { isDismissed } from '../view/pr-views'
 import { withDismissedPrsNamed, withPrsAskedBack } from '../view/pr-asked-back'
 import { withArrival, withUnconfirmed } from '../view/press-reducer'
 import { replyPrRefs } from '../domain/pr-refs'
-import type { Exchange, Press, Session, TurnEnd } from '../../types'
+import type { Exchange, Press, Session, TurnEnd, TypedTime } from '../../types'
 import { NO_TURN } from '../view/session-files'
 import { unsentAnswers, withArrivedReplies, withRepliesOnTheirWay } from '../domain/closed-answers'
 import { repliedAtTurnEnd } from '../domain/last-actions'
@@ -76,6 +76,7 @@ export function cleared<S extends Session>(s: S): S {
       lastTurnEnd: null,
       lastHere: null,
       back: null,
+      typedTime: null,
     },
     lastActions: {},
     typed: null,
@@ -262,6 +263,14 @@ export function messageTyped<S extends Session>(s: S, at: number, text: string):
   return { ...here, presence: { ...here.presence, lastTypedMessageAt: at } }
 }
 
+/** Notes that the presses made before `typedTime` came before a message the person typed. Null changes nothing. */
+export const withTypedTime = <S extends Session>(s: S, typedTime: TypedTime | null): S =>
+  typedTime ? { ...s, presence: { ...s.presence, typedTime } } : s
+
+/** Takes back the time of a message the host refused, for the time saved `before` it. A later message's time stays. */
+export const withoutTypedTime = <S extends Session>(s: S, refused: TypedTime, before: TypedTime | null): S =>
+  s.presence.typedTime?.at === refused.at ? { ...s, presence: { ...s.presence, typedTime: before } } : s
+
 /**
  * A reload or a quit can cut off a turn's end, so at load no turn runs. A turn the agent still runs sets it again at
  * its next start. The turn keeps its words and activity, marked cut off, for a run that starts again with no prompt.
@@ -277,7 +286,7 @@ export function cutOffTurn<S extends Session>(s: S, now: number, isRunnerGone = 
 
   return {
     ...ended,
-    turn: { ...ended.turn, cutOff: { turnsStarted, isRead: false } },
+    turn: { ...ended.turn, cutOff: { turnsStarted, isRead: false, at: now } },
     presence: { ...ended.presence, activeTurn: lost },
   }
 }

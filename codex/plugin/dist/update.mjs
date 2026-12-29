@@ -3109,6 +3109,11 @@ function goalRefusal(o, start, kind, now) {
   if (why === null || start === o || !isSameGoal || isTakenUp2) return why;
   return refusalOf(start, kind, now) === null ? null : why;
 }
+function advancesMetGoal(metGoal, metMilestones, text3, milestones) {
+  if (hasSameWords(text3, metGoal.text)) return false;
+  const oldNames = new Set(metMilestones.filter((m) => m.status !== "dropped").map((m) => nameKey(m.name)));
+  return milestones.some((m) => isOpen(m) && !oldNames.has(nameKey(m.name)));
+}
 
 // ../core/domain/status-steps.ts
 var AGENT = /^(?:the\s+)?agent$/i;
@@ -3384,7 +3389,9 @@ function namesGoal(o, op, held = o) {
 function goalLineRefusal(o, op, revisedFrom) {
   const text3 = clipWords(op.text, DESCRIPTION_KEPT);
   const g = o.goal;
-  const isCurrent = namesGoal(o, op, revisedFrom ?? o);
+  const kept2 = op.milestones.slice(0, MILESTONES_MAX).map((m) => ({ name: clipWords(m.name, NAME_KEPT), status: m.status }));
+  const isAdvanced = isGoalMet(o) && g !== null && advancesMetGoal(g, o.milestones, text3, kept2);
+  const isCurrent = namesGoal(o, op, revisedFrom ?? o) && !isAdvanced;
   const isPrevious = g?.was != null && restatesGoal(text3, g.was);
   const isRemoved = o.removedGoals.some((key) => restatesGoal(text3, key));
   if (op.milestones.length < MILESTONES_MIN) return "few-milestones";
@@ -3931,6 +3938,75 @@ function isStatusQuiet(o) {
 function statusSyncText(sync, now) {
   if (sync.is !== "stale") return null;
   return sync.why === "failed" || sync.since === null ? STATUS_FAILED : `Not updated in ${duration(now - sync.since)}`;
+}
+
+// ../core/domain/conversation.ts
+var NL5 = "\n";
+var TRANSCRIPT_MAX = 8e4;
+var KEPT = { person: { start: 6e3, end: 0 }, agent: { start: 8e3, end: 16e3 } };
+var FENCE2 = "```";
+function cutMessage(text3, { start, end }) {
+  if (text3.length <= start + end) return text3;
+  const [head, tail] = [sliceHead(text3, start), sliceTail(text3, end)];
+  const isOpen2 = (part) => part.split(FENCE2).length % 2 === 0;
+  const mark = [CUT];
+  if (isOpen2(head) && !isOpen2(tail)) mark.push(FENCE2);
+  if (isOpen2(tail) && !isOpen2(head)) mark.unshift(FENCE2);
+  return [head, ...mark, tail].join(NL5);
+}
+function flattenConversation(turns) {
+  const lines = [];
+  for (const turn of turns) {
+    const text3 = turn.text.trim();
+    if (turn.role === "person") {
+      if (text3 && !text3.startsWith("inbox:"))
+        lines.push(`Person: ${turn.isVerbatim ? text3 : cutMessage(text3, KEPT.person)}`);
+      continue;
+    }
+    if (text3) lines.push(`Agent: ${turn.isVerbatim ? text3 : cutMessage(text3, KEPT.agent)}`);
+    for (const line of turn.activity) lines.push(`Agent ${line}`);
+  }
+  const kept2 = [];
+  let size = 0;
+  for (const line of lines.reverse()) {
+    size += line.length + 1;
+    if (size > TRANSCRIPT_MAX) {
+      kept2.push("(earlier conversation left out)");
+      break;
+    }
+    kept2.push(line);
+  }
+  return kept2.reverse().join(NL5);
+}
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE2}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
+var PASTE_TAG = /<\/?pasted_content\b[^>]*(>|$)/g;
+function withoutAgentMessages(text3, keepPositions) {
+  return text3.replace(AGENT_MESSAGE, (message, end) => {
+    if (!end) return message;
+    return keepPositions ? message.replace(/[^\n]/g, " ") : "";
+  });
+}
+function isAgentMessage(person) {
+  const text3 = person ?? "";
+  const typed = withoutAgentMessages(text3, false);
+  return typed !== text3 && typed.replace(PASTE_TAG, (tag, end) => end ? "" : tag).trim() === "";
+}
+function personMessages(conversation) {
+  const [, ...messages2] = `${NL5}${conversation}`.split(`${NL5}Person: `);
+  return messages2.map((text3) => {
+    const typed = withoutAgentMessages(text3, true);
+    const agentAt = typed.indexOf(`${NL5}Agent`);
+    return agentAt === -1 ? text3 : text3.slice(0, agentAt);
+  });
+}
+function conversationRead(conversation) {
+  const [first = null, ...rest] = personMessages(conversation);
+  return [{ person: first, reply: conversation }, ...rest.map((person) => ({ person, reply: "" }))];
 }
 
 // ../core/domain/presence.ts
@@ -4686,7 +4762,7 @@ function questionNumbers(ledger, promptTurn) {
 var TOLD_NOTHING = { inbox: null, closed: [] };
 
 // ../core/domain/host-tasks.ts
-var NL5 = "\n";
+var NL6 = "\n";
 var TASKS_KEPT = 12;
 var STATUSES2 = {
   pending: "pending",
@@ -4718,7 +4794,7 @@ function keptTasks(tasks) {
   return kept2.slice(-TASKS_KEPT);
 }
 function tasksText(tasks) {
-  return keptTasks(tasks).map((t) => `TASK: ${t.status} | ${t.text}`).join(NL5);
+  return keptTasks(tasks).map((t) => `TASK: ${t.status} | ${t.text}`).join(NL6);
 }
 
 // ../core/view/response.ts
@@ -4905,6 +4981,10 @@ function isActiveTurn(v) {
   const t = fieldsOf2(v);
   return t !== null && isNumber(t.turn) && isTime2(t.at) && isRunner(t.runner) && isAbsentOr(t.id, "string");
 }
+function isTypedTime(v) {
+  const typed = fieldsOf2(v);
+  return typed !== null && isTime2(typed.at) && isTime2(typed.since);
+}
 var HOW_ENDED = { finished: true, failed: true, cancelled: true };
 function isTurnEnd(v) {
   const e = fieldsOf2(v);
@@ -4935,6 +5015,7 @@ function savedPresence(saved) {
     ...kept(fields2, "turnStartedAt", isTime2),
     ...kept(fields2, "lastReplyAt", isTime2),
     ...kept(fields2, "lastTypedMessageAt", isTime2),
+    ...kept(fields2, "typedTime", isTypedTime),
     ...kept(fields2, "activeTurn", isActiveTurn),
     ...kept(fields2, "lastTurnEnd", isTurnEnd),
     ...kept(fields2, "lastHere", isLastHere),
@@ -6157,75 +6238,6 @@ function namesThing(text3) {
 function namesSubject(ask) {
   if (NAMED_THING.test(ask)) return true;
   return (ask.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).some((w) => !isEmptyWord(w));
-}
-
-// ../core/domain/conversation.ts
-var NL6 = "\n";
-var TRANSCRIPT_MAX = 8e4;
-var KEPT = { person: { start: 6e3, end: 0 }, agent: { start: 8e3, end: 16e3 } };
-var FENCE2 = "```";
-function cutMessage(text3, { start, end }) {
-  if (text3.length <= start + end) return text3;
-  const [head, tail] = [sliceHead(text3, start), sliceTail(text3, end)];
-  const isOpen2 = (part) => part.split(FENCE2).length % 2 === 0;
-  const mark = [CUT];
-  if (isOpen2(head) && !isOpen2(tail)) mark.push(FENCE2);
-  if (isOpen2(tail) && !isOpen2(head)) mark.unshift(FENCE2);
-  return [head, ...mark, tail].join(NL6);
-}
-function flattenConversation(turns) {
-  const lines = [];
-  for (const turn of turns) {
-    const text3 = turn.text.trim();
-    if (turn.role === "person") {
-      if (text3 && !text3.startsWith("inbox:"))
-        lines.push(`Person: ${turn.isVerbatim ? text3 : cutMessage(text3, KEPT.person)}`);
-      continue;
-    }
-    if (text3) lines.push(`Agent: ${turn.isVerbatim ? text3 : cutMessage(text3, KEPT.agent)}`);
-    for (const line of turn.activity) lines.push(`Agent ${line}`);
-  }
-  const kept2 = [];
-  let size = 0;
-  for (const line of lines.reverse()) {
-    size += line.length + 1;
-    if (size > TRANSCRIPT_MAX) {
-      kept2.push("(earlier conversation left out)");
-      break;
-    }
-    kept2.push(line);
-  }
-  return kept2.reverse().join(NL6);
-}
-var CUT_END = `
-${CUT.replace(/[[\]]/g, "\\$&")}
-(?:${FENCE2}
-)?(?=
-|$)`;
-var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
-var PASTE_TAG = /<\/?pasted_content\b[^>]*(>|$)/g;
-function withoutAgentMessages(text3, keepPositions) {
-  return text3.replace(AGENT_MESSAGE, (message, end) => {
-    if (!end) return message;
-    return keepPositions ? message.replace(/[^\n]/g, " ") : "";
-  });
-}
-function isAgentMessage(person) {
-  const text3 = person ?? "";
-  const typed = withoutAgentMessages(text3, false);
-  return typed !== text3 && typed.replace(PASTE_TAG, (tag, end) => end ? "" : tag).trim() === "";
-}
-function personMessages(conversation) {
-  const [, ...messages2] = `${NL6}${conversation}`.split(`${NL6}Person: `);
-  return messages2.map((text3) => {
-    const typed = withoutAgentMessages(text3, true);
-    const agentAt = typed.indexOf(`${NL6}Agent`);
-    return agentAt === -1 ? text3 : text3.slice(0, agentAt);
-  });
-}
-function conversationRead(conversation) {
-  const [first = null, ...rest] = personMessages(conversation);
-  return [{ person: first, reply: conversation }, ...rest.map((person) => ({ person, reply: "" }))];
 }
 
 // ../core/domain/ledger-update-checks.ts

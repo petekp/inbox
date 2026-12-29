@@ -260,7 +260,7 @@ test('a session resumed in a new terminal sits where it runs, whatever order Her
     const provider = providerOver(new Map())
     provider.syncTerminals(order, now)
     const summaries = provider.list(now).summaries
-    expect(summaries.find(s => s.sessionKey === 'herdr:local:s5')?.state).not.toBe('ended')
+    expect(summaries.find(s => s.sessionKey === 'herdr:local:s5')?.state).toBe('idle')
     expect(summaries.find(s => s.sessionKey === 'herdr:local:s2')?.explicitParentKey).toBe('herdr:local:s5')
   }
 })

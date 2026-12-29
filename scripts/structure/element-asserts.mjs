@@ -1,9 +1,11 @@
-import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { API, isFunction, nameOf, ts } from './ts.mjs'
+import { filesUnder } from './imports.mjs'
+import { assertMethod, negativeAssert } from './negative-asserts.mjs'
+import { API, isFunction, nameOf, ts, unwrap } from './ts.mjs'
 
-const TEST_DIRS = ['codex/tests', 'herdr/tests']
+const TEST_DIRS = ['tests', 'codex/tests', 'herdr/tests', 'omp/tests', 'antigravity/tests', 'exact/tests', 'fuzz']
 const ASSERT_MODULES = new Set(['node:assert', 'node:assert/strict', 'assert', 'assert/strict'])
 const COMPARES = new Set([
   'ok',
@@ -62,40 +64,43 @@ const ITEM_CALLBACKS = new Set(['forEach', 'map', 'flatMap', 'filter', 'find', '
 const WHY =
   'A failing compare prints its values, and printing a DOM node walks the whole window graph, which grows the test run by many GB in seconds. Assert on a primitive, such as `el === null`, an id, a class or textContent.'
 
-/** No node:assert compare in a test takes a DOM node, which a failure would print. */
-export function checkElementAsserts(root, errors) {
+export function checkTestAsserts(root, errors) {
   const files = TEST_DIRS.filter(dir => existsSync(join(root, dir))).flatMap(dir =>
-    readdirSync(join(root, dir))
-      .filter(name => /\.tsx?$/.test(name) && !name.endsWith('.d.ts'))
-      .map(name => `${dir}/${name}`),
+    filesUnder(root, dir).filter(path => /\.tsx?$/.test(path) && !path.endsWith('.d.ts')),
   )
-  const asserting = files.filter(path => /from ['"](node:)?assert/.test(readFileSync(join(root, path), 'utf8')))
-  if (!asserting.length) return
+  if (!files.length) return
   withSources(root, files, sources => {
-    for (const path of asserting) {
-      const source = sources.get(path)
-      for (const { node, argument } of elementCompares(source, sources, path))
-        errors.push(`${path}:${lineOf(source, node)} compares ${argument} with node:assert. ${WHY}`)
+    for (const [path, source] of sources) {
+      const names = assertNames(source)
+      walk(source, node => {
+        if (!ts.isCallExpression(node)) return
+        const missing = negativeAssert(node, names)
+        if (missing)
+          errors.push(
+            `${path}:${lineOf(source, node)} negative assertion on ${missing.getText(source)} can pass when the value is missing. Check its presence first or assert its expected state.`,
+          )
+        const method = assertMethod(node.expression, names)
+        if (!COMPARES.has(method)) return
+        const values = node.arguments.slice(0, method === 'ok' ? 1 : 2).flatMap(compared)
+        const value = values.find(part => isNode(part, { source, sources, path, seen: new Set() }))
+        if (value)
+          errors.push(`${path}:${lineOf(source, node)} compares ${value.getText(source)} with node:assert. ${WHY}`)
+      })
     }
   })
 }
 
-function elementCompares(source, sources, path) {
-  const names = assertNames(source)
-  const found = []
-  walk(source, node => {
-    if (!ts.isCallExpression(node) || !isCompare(node.expression, names)) return
-    const values = node.arguments.slice(0, isOkCall(node.expression, names) ? 1 : 2).flatMap(compared)
-    const value = values.find(part => isNode(part, { source, sources, path, seen: new Set() }))
-    if (value) found.push({ node, argument: value.getText(source) })
-  })
-  return found
-}
-
 function assertNames(source) {
-  const names = { modules: new Set(), compares: new Map() }
+  const names = { modules: new Set(), compares: new Map(), expect: new Set() }
   for (const statement of source.statements) {
-    if (!ts.isImportDeclaration(statement) || !ASSERT_MODULES.has(statement.moduleSpecifier.text)) continue
+    if (!ts.isImportDeclaration(statement)) continue
+    if (['bun:test', 'claude-code/testing'].includes(statement.moduleSpecifier.text)) {
+      const bindings = statement.importClause?.namedBindings
+      if (bindings && ts.isNamedImports(bindings))
+        for (const item of bindings.elements)
+          if ((item.propertyName ?? item.name).text === 'expect') names.expect.add(item.name.text)
+    }
+    if (!ASSERT_MODULES.has(statement.moduleSpecifier.text)) continue
     const clause = statement.importClause
     if (clause?.name) names.modules.add(clause.name.text)
     const bindings = clause?.namedBindings
@@ -104,25 +109,10 @@ function assertNames(source) {
       for (const element of bindings.elements) {
         const imported = (element.propertyName ?? element.name).text
         if (imported === 'strict') names.modules.add(element.name.text)
-        else if (COMPARES.has(imported)) names.compares.set(element.name.text, imported)
+        else names.compares.set(element.name.text, imported)
       }
   }
   return names
-}
-
-function isCompare(callee, names) {
-  if (ts.isIdentifier(callee)) return names.modules.has(callee.text) || names.compares.has(callee.text)
-  return (
-    ts.isPropertyAccessExpression(callee) &&
-    ts.isIdentifier(callee.expression) &&
-    names.modules.has(callee.expression.text) &&
-    COMPARES.has(callee.name.text)
-  )
-}
-
-function isOkCall(callee, names) {
-  if (ts.isIdentifier(callee)) return names.modules.has(callee.text) || names.compares.get(callee.text) === 'ok'
-  return callee.name.text === 'ok'
 }
 
 /** The values an assert argument holds: the argument itself, and the items of an array or object literal in it. */
@@ -138,18 +128,6 @@ function compared(node) {
       ),
     ]
   return [node]
-}
-
-function unwrap(node) {
-  while (
-    ts.isParenthesizedExpression(node) ||
-    ts.isAsExpression(node) ||
-    ts.isSatisfiesExpression(node) ||
-    ts.isNonNullExpression(node) ||
-    ts.isAwaitExpression(node)
-  )
-    node = node.expression
-  return node
 }
 
 /** Whether an expression can hold a DOM node or a list of them, read from its syntax alone. */

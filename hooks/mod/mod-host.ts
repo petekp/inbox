@@ -91,7 +91,8 @@ async function perform(
 const CLAUDE_STOPPED_REASON = 'the session was stopped and nobody has sent input since'
 
 /** Why Claude Code did not take a message, in the inbox's words when it is a refusal the inbox knows. */
-const refusalReason = (reason: string): string => (reason.includes(CLAUDE_STOPPED_REASON) ? STOPPED_REASON : reason)
+export const refusalReason = (reason: string): string =>
+  reason.includes(CLAUDE_STOPPED_REASON) ? STOPPED_REASON : reason
 
 /**
  * Sends a message as the person's own prompt. Claude Code may store its row before `$.prompt.submit` returns, as

@@ -78,6 +78,8 @@ export type Case = {
   /** The agent's shell finds only the case's scripts and the system's own programs. */
   ownPath?: true
   prompt: string
+  /** The messages of presses the person made just before they typed `prompt`, which reach the agent beside it. */
+  pressedFirst?: string[]
   checks: Check[]
   min?: Partial<Record<Agent, number>>
   /** The agents that run the case, when not all of them do. */

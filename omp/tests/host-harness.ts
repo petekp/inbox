@@ -153,6 +153,7 @@ export const pi = () => {
     },
     registerTool: (tool: any) => w.tools.set(tool.name, tool),
     registerCommand: (name: string, command: any) => w.commands.set(name, command),
+    getCommands: () => [...w.commands.keys()].map(name => ({ name, source: 'extension' })),
     sendMessage: (message: { content: string }, options: unknown) => {
       w.hidden.push({ content: message.content, options })
     },

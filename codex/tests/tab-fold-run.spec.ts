@@ -8,14 +8,20 @@ test('ten quick clicks on a Status fold turn it ten times', async context => {
     const now = Date.now()
     setOverview(state, demoOverview(now))
     await openStatus({}, settle, after)
-    const chevron = () => foldButton('done')?.querySelector('svg')?.outerHTML
+    const chevron = () => {
+      const icon = foldButton('done')?.querySelector('svg')
+      if (!icon) throw new Error('Missing the fold chevron')
+      return icon.outerHTML
+    }
     const forms = [chevron()]
     for (let detail = 1; detail <= 10; detail++) {
       foldButton('done')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true, detail }))
       await settle()
       forms.push(chevron())
     }
-    assert.notEqual(forms[0], forms[1])
+    const [open, shut] = forms
+    assert.ok(open && shut)
+    assert.notEqual(open, shut)
     assert.deepEqual(
       forms,
       forms.map((_, n) => forms[n % 2]),

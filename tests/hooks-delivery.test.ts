@@ -177,7 +177,9 @@ test('a press during a turn reads Queued until its prompt enters, a refused repl
 
   w.submitAnswer = 'enter'
   const next = await $.prompt.submit({ text: 'carry on', wait: false, origin: { kind: 'composer' } })
-  expect(next.context?.join('\n') ?? '').not.toMatch(/→ (Node|Deno)/)
+  const context = next.context?.join('\n')
+  expect(context).toContain('inbox:')
+  expect(context).not.toMatch(/→ (Node|Deno)/)
   await $.turn.complete({ answer: 'Carrying on.', durationMs: 5, isAborted: false, turnId: 't2', reason: 'answer' })
   await clock.settle()
   expect(prompts.at(-1)).toContain('carry on\n</person>')

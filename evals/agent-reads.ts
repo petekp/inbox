@@ -12,7 +12,7 @@ import { guidance, message } from './agent-cli'
 import { applyAgentToolCall, startAgentSession } from './agent-session'
 import { skillText } from './agent-skill'
 import { agyGuidance } from './agy-plugin'
-import { promptNotesFor, servedTools } from './probe-tools'
+import { pressedNotes, promptNotesFor, servedTools } from './probe-tools'
 
 const HOSTS: Record<Agent, Host> = { claude: CLAUDE_CODE, codex: CODEX, omp: OMP, agy: ANTIGRAVITY }
 
@@ -93,7 +93,7 @@ export function readsFor(agent: Agent, c: Case, isGuided: boolean): string[] {
   const shown = upgradeLedger({ ...EMPTY, ...c.ledger } as Ledger)
   const hasHookNotes = agent === 'omp' || agent === 'agy'
   const told = hasHookNotes
-    ? [...promptNotesFor(host, shown, c.prompt, c.delegate ?? null), c.prompt]
+    ? [...pressedNotes(host, c.pressedFirst), ...promptNotesFor(host, shown, c.prompt, c.delegate ?? null), c.prompt]
     : [message(c, host)]
   const instructions =
     !isGuided || agent === 'claude'

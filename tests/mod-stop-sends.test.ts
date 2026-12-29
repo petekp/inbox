@@ -146,7 +146,7 @@ test('after a stop, undoing the later of two answers sends the earlier one at on
   await run.finish()
 
   expect(run.sent.map(s => [s.text, s.act, s.at])).toEqual([['Re "Use Node?": Yes', ACT_WORDS, undoneAt]])
-  expect(run.read().lastActions[node]?.delivery?.state).not.toBe('failed')
+  expect(run.read().lastActions[node]?.delivery?.state).toBe('queued')
 })
 
 test('after a stop, undoing the later of two Done marks tells the agent about the earlier one at once, backed by the Undo press', async () => {

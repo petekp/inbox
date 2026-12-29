@@ -6,7 +6,9 @@ import {
   withRefusedSend,
 } from './remote-command-state'
 import type { Delivery, LastAction, Session } from '../../types'
+import { pressedEarlierLine } from '../domain/inbox-text'
 import { reopenRefusedAnswers, withAnswerMessage } from '../domain/ledger-reopen'
+import { isPressedBefore } from '../domain/presence'
 import { recordPress } from '../view/pressed'
 import {
   doneWake,
@@ -35,7 +37,10 @@ export type WakeHost<S extends Session> = Pick<
 >
 
 /** The commands whose press ran, read when `s` names any command, which a held message of a command waits for. */
-async function appliedIn<S extends Session>(host: Pick<WakeHost<S>, 'commands'>, s: S): Promise<ReadonlySet<string>> {
+export async function appliedIn<S extends Session>(
+  host: Pick<WakeHost<S>, 'commands'>,
+  s: S,
+): Promise<ReadonlySet<string>> {
   return hasCommandRows(s) ? appliedCommands(host.commands, s) : new Set()
 }
 
@@ -45,6 +50,26 @@ function isJoinableAnswer(s: Session, id: string, last: LastAction): boolean {
   const closed = s.ledger.closed.findLast(c => c.id === id && c.at === last.at)
 
   return closed?.how === 'answered' && !closed.item?.dialog
+}
+
+/** Whether the agent can read row `id`'s held message beside another. A Codex dialog reads its reply only as a whole message. */
+export function canGoBeside(s: Session, id: string, last: LastAction): boolean {
+  const closed = s.ledger.closed.findLast(c => c.id === id && c.at === last.at)
+
+  return last.delivery?.state === 'held' && !closed?.item?.dialog
+}
+
+type HeldRow = { id: string; last: LastAction; held: { message: string } }
+
+/** The messages of `rows` as one, with a line under those the person pressed before the last message they typed. */
+function orderedMessage(s: Session, rows: HeldRow[]): string {
+  const typed = s.presence.typedTime
+  const isEarlier = ({ id, last }: HeldRow) => !!typed && isPressedBefore(typed, last.at) && canGoBeside(s, id, last)
+  const earlier = rows.filter(isEarlier)
+  const later = rows.filter(row => !isEarlier(row))
+  const line = earlier.length > 0 ? [pressedEarlierLine(earlier.length)] : []
+
+  return [...earlier.map(row => row.held.message), ...line, ...later.map(row => row.held.message)].join('\n')
 }
 
 /**
@@ -206,15 +231,23 @@ type DeferredSend = { deliveryId: string; text: string } & (
   { kind: 'held'; rows: { id: string; at: number }[] } | { kind: 'done' }
 )
 
-/** Sends the held messages of `ids` that are due, or all of them when `isEarly`, as one message. */
-function releaseRows<S extends Session>(host: WakeHost<S>, ids: string[], isEarly: boolean): Release {
-  return tracked((track, delivering) => releaseTracked(host, ids, isEarly, track, delivering))
+/**
+ * Sends the held messages of `ids` that are due, or all of them when `isEarly`, as one message. `isBesideTyped` says
+ * the message goes beside the one the person typed after it, whose note gives their order.
+ */
+export function releaseRows<S extends Session>(
+  host: WakeHost<S>,
+  ids: string[],
+  isEarly: boolean,
+  isBesideTyped = false,
+): Release {
+  return tracked((track, delivering) => releaseTracked(host, ids, { isEarly, isBesideTyped }, track, delivering))
 }
 
 async function releaseTracked<S extends Session>(
   host: WakeHost<S>,
   ids: string[],
-  isEarly: boolean,
+  { isEarly, isBesideTyped }: { isEarly: boolean; isBesideTyped: boolean },
   track: Track,
   delivering: () => void,
 ): Promise<void> {
@@ -237,7 +270,7 @@ async function releaseTracked<S extends Session>(
       const first = rows[0]
       if (!first) return s
       await host.prepare?.(s)
-      const text = rows.map(row => row.held.message).join('\n')
+      const text = isBesideTyped ? rows.map(row => row.held.message).join('\n') : orderedMessage(s, rows)
       const commandIds = rows.flatMap(row => (row.last.commandId ? [row.last.commandId] : []))
       const deliveryId = rows.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId
       const pressedRows = rows.map(row => ({ id: row.id, at: row.last.at }))

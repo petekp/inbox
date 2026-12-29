@@ -189,6 +189,7 @@ async function loadConversationRows(
   // The theme read at the start is gone after /clear, so each conversation reads it.
   const [current] = await Promise.all([upgradeState(m), syncTheme(m)])
   const loadedAt = await m.clock.now()
+  if (isLoading()) conversation.loadedAt = loadedAt
   // The pane now shows another conversation, so it opens on it as on a new showing.
   await enterUi(m, id, saved?.session?.typed)
   const turns = await earlierTurns(m)

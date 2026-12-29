@@ -213,6 +213,7 @@ describe('withDialogRow', () => {
   test('each dialog’s row has its own id, so a fold of one does not carry to the next', () => {
     const first = withDialogRow(VIEW, { kind: 'permission', text: 'npm test' }, 'Claude').needsYou.questions[0]
     const next = withDialogRow(VIEW, { kind: 'permission', text: 'git push' }, 'Claude').needsYou.questions[0]
-    expect(first?.id).not.toBe(next?.id)
+    if (!first || !next) throw new Error('Missing permission dialog')
+    expect(first.id).not.toBe(next.id)
   })
 })

@@ -73,7 +73,7 @@ test('a blank line comes above the first step, and under each step that draws mo
 
   for (const step of steps) expect(above(step.name)).toBe('')
   expect(lines[lineAt(lines, done?.text ?? '') - 1]).toBe('')
-  for (const step of steps) expect(lines[stepAt(lines, step.name) + 1]).not.toBe('')
+  for (const step of steps) expect(lines[stepAt(lines, step.name) + 1]).toMatch(/\S/)
 })
 
 test('a stopped session offers Tell the agent to continue under its summary', () => {

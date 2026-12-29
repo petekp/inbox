@@ -151,7 +151,9 @@ test('A narrow pane cuts a session group heading’s name to one line', async ()
     [...layoutAtRest([heading], {}, 200, isNarrow).placed.keys()].find(n => n.text?.startsWith(name) === true)
 
   expect(nameIn(true)?.style.isTruncated).toBe(true)
-  expect(nameIn(false)?.style.isTruncated).not.toBe(true)
+  const wide = nameIn(false)
+  if (!wide) throw new Error('Missing the session name in the wide pane')
+  expect(wide.style.isTruncated).not.toBe(true)
 })
 
 test('A row’s age goes under its title where the title’s widest word would not fit beside it, and stays beside where it fits', async () => {
