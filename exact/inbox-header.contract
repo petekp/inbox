@@ -1,5 +1,5 @@
 use HostBanner from "./model.contract"
-use buttonWeight from "./motion.contract"
+use buttonWeight, heldDim, rowExit, rowPanelEntry from "./motion.contract"
 
 component ErrorBanner
   props
@@ -16,8 +16,14 @@ component ActionBanner
     body: string
     label: string
     disabled: bool
+    // Takes no press for now, while another one is out. It dims only when that lasts over a second.
+    held: bool
     testId: string
     onPress: action
+  derive isUnavailable = disabled or held
+  action pressIfAvailable
+    if not isUnavailable
+      onPress()
   view
     row gap=12 align-items="center" padding="8px 12px" border-radius=10 border-width=1 border-style="solid" border-color=(tone == "error" ? "banner.error.line" : tone == "warning" ? "banner.warning.line" : "banner.notice.line") background-color=(tone == "error" ? "banner.error.fill" : tone == "warning" ? "banner.warning.fill" : "banner.notice.fill") testId=testId
       column flex=1 min-width=0 gap=2
@@ -26,15 +32,21 @@ component ActionBanner
         if body != ""
           text body color="ink.muted"
       if label != ""
-        button press=onPress disabled=disabled appearance="none" border-width=1 border-style="solid" border-color="border.key" border-radius=14 background-color="surface.bg" color="ink.primary" padding="3px 12px" min-height=28 box-sizing="border-box" flex-shrink=0 opacity=(disabled ? 0.4 : 1)
+        button press=pressIfAvailable aria-disabled=isUnavailable appearance="none" border-width=1 border-style="solid" border-color="border.key" border-radius=14 background-color="surface.bg" color="ink.primary" padding="3px 12px" min-height=28 box-sizing="border-box" flex-shrink=0 opacity=(isUnavailable ? 0.4 : 1) animation=heldDim(held and not disabled)
           :active
-            background-color="surface.key-pressed"
+            background-color=(isUnavailable ? "surface.bg" : "surface.key-pressed")
           text label font-weight=buttonWeight() white-space="nowrap"
 
 component InboxHeader
   props
+    reduced: bool
+    // The banners that came just now, which show once the list under them has made room.
+    arriving: string[]
+    waits: bool
     banners: HostBanner[]
     busy: bool
+    submittedKey: string
+    isSendingRow: bool
     onAction: action
     connection: string
     canRetry: bool
@@ -54,7 +66,7 @@ component InboxHeader
   derive hasContent = showStatusStrip or readError != "" or mutationError != "" or receiptError != "" or visibleBanners.length > 0
   view
     if hasContent
-      column gap=8 padding="4px 16px 6px 16px"
+      column gap=8 padding="4px 16px 6px 16px" -exact-exit-animation=rowExit(reduced)
         if showStatusStrip
           row gap=8 align-items="center"
             if readOnly
@@ -62,11 +74,14 @@ component InboxHeader
             if connectionInStrip
               text connection font-size=12 color="ink.muted" white-space="nowrap" testId=`connection-${tab}`
         if readError != ""
-          ActionBanner(tone="error", title=(bannerNamesConnection ? connection : ""), body=readError, label=(canRetry ? "Try again" : ""), disabled=false, testId=`read-error-${tab}`, onPress=onRetry)
+          column animation=rowPanelEntry(reduced, arriving.includes("read"), waits) -exact-exit-animation=rowExit(reduced)
+            ActionBanner(tone="error", title=(bannerNamesConnection ? connection : ""), body=readError, label=(canRetry ? "Try again" : ""), disabled=false, held=false, testId=`read-error-${tab}`, onPress=onRetry)
         if mutationError != ""
-          ErrorBanner(text=mutationError, testId=`press-error-${tab}`)
+          column animation=rowPanelEntry(reduced, arriving.includes("press"), waits) -exact-exit-animation=rowExit(reduced)
+            ErrorBanner(text=mutationError, testId=`press-error-${tab}`)
         if receiptError != ""
-          ErrorBanner(text=receiptError, testId="")
-
+          column animation=rowPanelEntry(reduced, arriving.includes("receipt"), waits) -exact-exit-animation=rowExit(reduced)
+            ErrorBanner(text=receiptError, testId="")
         for banner in visibleBanners key=banner.id
-          ActionBanner(tone=banner.tone, title=banner.title, body=banner.body, label=(banner.key != "" ? banner.label : ""), disabled=(banner.disabled or readOnly or busy), testId="", onPress=onAction(banner.key, false, "session", banner.label))
+          column animation=rowPanelEntry(reduced, arriving.includes(banner.id), waits) -exact-exit-animation=rowExit(reduced)
+            ActionBanner(tone=banner.tone, title=banner.title, body=banner.body, label=(banner.key != "" ? banner.label : ""), disabled=(banner.disabled or readOnly or (isSendingRow and banner.key == submittedKey)), held=busy, testId="", onPress=onAction(banner.key, false, "session", banner.label))

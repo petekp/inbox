@@ -1,0 +1,19 @@
+members App
+  // A reply sent while an earlier press is out goes after it: the helper takes one press on a row at a time.
+  state queuedReply = ""
+  derive isReplyQueued = queuedReply != "" and queuedReply == replyId
+  derive isPressAheadOnRow = submittedSession == selectedSession and submittedRow == activeDraft.row and submittedDraft != replyId and receiptId != ""
+  derive isPressAheadUnconfirmed = isPressAheadOnRow and isSaveUnconfirmed
+  derive isReplyBehindPress = isPressOut or (isPressAheadOnRow and not isSaveUnconfirmed)
+  derive canQueuedReplyGo = isReplyQueued and canSendReply and mutationError == "" and not isPressAheadUnconfirmed
+  task queuedReplyGoes when canQueuedReplyGo and matchingInbox and not isReplyBehindPress and settlingKey == "" and not pending(inbox)
+    after(1, sendReply)
+  task queuedReplyStops when queuedReply != "" and not canQueuedReplyGo
+    after(1, stopQueuedReply)
+  action stopQueuedReply
+    heldReplyWhy = "Your reply wasn’t sent. Send it again."
+    heldReply = queuedReply
+    queuedReply = ""
+  action clearHeldReply(id: string)
+    if heldReply == id
+      heldReply = ""

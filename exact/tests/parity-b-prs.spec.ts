@@ -142,6 +142,10 @@ describe('Parity PR B — the PRs tab', () => {
       asks: [],
       finds: [],
       prs: [],
+      holds: false,
+      heldUntil: 0,
+      asksEmptied: false,
+      findsEmptied: false,
       deadline: 0,
     }
     const withOpenBlock = advanceMotion(['m1', fullSnap, '', '', '', '', '', blank, 100, false, []])
@@ -150,9 +154,10 @@ describe('Parity PR B — the PRs tab', () => {
       prLines: fullSnap.prLines.filter(l => l.id !== `pr:${openRef}`),
     }
     const leavingFrame = advanceMotion(['m2', blockLeavingSnap, '', '', '', '', '', withOpenBlock, 120, false, []])
-    expect(leavingFrame.prs.find(r => r.id === `pr:${openRef}`)?.phase).toBe('leaving')
+    expect(leavingFrame.prs.some(r => r.id === `pr:${openRef}`)).toBe(false)
+    expect(leavingFrame.holds).toBe(true)
     const settledFrame = advanceMotion(['m3', blockLeavingSnap, '', '', '', '', '', leavingFrame, 10_000, false, []])
-    expect(settledFrame.prs.some(r => r.id === `pr:${openRef}`)).toBe(false)
+    expect(settledFrame.holds).toBe(false)
   })
 
   test('a PR opened from Status opens none of its rows, j and k step to the rows beside it, and the cursor moves to a row once the PR is gone', () => {

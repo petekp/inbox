@@ -48,7 +48,7 @@ members App
           if k == keyMap.collapse
             toggle(row.id, row.collapse)
             preventDefault()
-          else if selected == row.id and not disconnected and not pending(sent) and not pending(forgotten)
+          else if selected == row.id and not disconnected and not isPressOut
             let motionRows = (nav.tab == "findings" ? visualFrame.finds : visualFrame.asks).map(g => g.rows).flat()
             let frameMatches = visualFrame.session == selectedSession and visualFrame.signature == motionKey
             let rowReady = motionRows.filter(r => r.id == row.id and ((r.target == "open" and r.hasPanel) or r.target == "settled" or r.target == "undoing") and not r.guarded).length > 0
@@ -81,7 +81,7 @@ members App
     else if k == keyMap.collapse and statusSelected != ""
       toggleStatusAsk(statusSelected)
       preventDefault()
-    else if statusOpenAsk != "" and not statusGuarded and not disconnected and not pending(sent) and not pending(forgotten)
+    else if statusOpenAsk != "" and not statusGuarded and not disconnected and not isPressOut
       match first(inbox.asks.filter(r => r.id == statusOpenAsk))
         case some(row)
           match first(row.shownActions.filter(a => a.hotkey == k and not a.disabled))
@@ -94,7 +94,7 @@ members App
         case none
           interaction = interaction
   action undoLatest
-    if not disconnected and not inbox.readOnly and not pending(sent) and not pending(forgotten)
+    if not disconnected and not inbox.readOnly and not isPressOut
       if nav.tab == "prs"
         match first(inbox.prLines.filter(r => r.latestUndo))
           case some(row)

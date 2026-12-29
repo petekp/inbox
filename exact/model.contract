@@ -374,11 +374,14 @@ fn sessionLabel(s: SessionEntry): string = (s.state == "active" or s.state == "w
 
 
 
-fn containsAction(inbox: Inbox, row: string, key: string): bool = (row == "session" and inbox.banners.map(b => b.key).concat([inbox.statusStop.key]).includes(key)) or (row == "goal" and inbox.statusActions.map(a => a.key).includes(key)) or inbox.asks.concat(inbox.findings).filter(r => r.id == row).map(r => r.actions.concat(r.shownActions).map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.row == row).map(c => c.key).includes(key)).includes(true) or inbox.statusRows.map(r => r.actions.filter(a => a.target == row).map(a => a.key).includes(key)).includes(true) or inbox.statusSince.decided.filter(c => c.id == row and (c.key == key or c.takeBackKey == key)).length > 0
+fn containsAction(inbox: Inbox, row: string, key: string): bool = (row == "session" and inbox.banners.map(b => b.key).concat([inbox.statusStop.key]).includes(key)) or (row == "goal" and inbox.statusActions.map(a => a.key).includes(key)) or inbox.asks.concat(inbox.findings).filter(r => r.id == row).map(r => r.actions.concat(r.shownActions).map(a => a.key).includes(key)).includes(true) or inbox.askGroups.concat(inbox.findingGroups).filter(g => g.id == row).map(g => g.actions.map(a => a.key).includes(key)).includes(true) or inbox.prLines.map(r => r.controls.filter(c => c.row == row).map(c => c.key).includes(key)).includes(true) or inbox.statusRows.map(r => r.actions.filter(a => a.target == row).map(a => a.key).includes(key)).includes(true) or inbox.statusSince.decided.filter(c => c.id == row and (c.key == key or c.takeBackKey == key)).length > 0
 
 fn matchingSessions(entries: SessionEntry[], selected: string, drafts: string[], query: string): SessionEntry[] = entries.filter(s => (s.state != "ended" or s.id == selected or drafts.includes(s.id)) and `${s.name} ${s.project} ${s.host}`.toLowerCase().includes(query.toLowerCase()))
 
 fn urlTab(url: string): string = url.startsWith("/status") ? "status" : url.startsWith("/findings") ? "findings" : url.startsWith("/prs") ? "prs" : "asks"
+
+shape TabRule
+  opensOnlyInTap: bool
 
 shape ApiOrigin
   origin: string
@@ -528,7 +531,6 @@ shape LocalWork
 
 shape OpenedTab
   sequence: number
-  name: string
   error: string
 
 shape LocalCopy
@@ -563,13 +565,16 @@ fn selectionFor(rows: RowSelection[], session: string): RowSelection = match fir
 shape VisualRow
   guarded: bool
   id: string
+  place: number
+  leavesSettled: bool
   row: Row
-  panel: Row
   phase: string
   since: number
   hasPanel: bool
   target: string
   arriving: bool
+  waits: bool
+  isSending: bool
   localText: string
   localFailed: bool
 
@@ -584,20 +589,21 @@ shape VisualGroup
   actions: Button[]
   result: GroupResult[]
 
-fn isGroupLeaving(group: VisualGroup): bool = group.result.length == 0 and group.rows.filter(r => r.target != "gone").length == 0
+fn isGroupWaiting(group: VisualGroup): bool = group.rows.filter(r => r.waits).length > 0
 fn isGroupNew(group: VisualGroup): bool = group.rows.length > 0 and group.rows.filter(r => not r.arriving).length == 0
-fn firstStaying(groups: VisualGroup[]): string = match first(groups.filter(g => not isGroupLeaving(g))) { case some(g) => g.id, case none => "" }
 
 shape VisualPr
   guarded: bool
   id: string
+  place: number
   row: PrLine
-  panel: PrLine
   phase: string
   since: number
   hasPanel: bool
   target: string
   arriving: bool
+  waits: bool
+  isSending: bool
   localText: string
   localFailed: bool
 
@@ -607,6 +613,11 @@ shape VisualFrame
   asks: VisualGroup[]
   finds: VisualGroup[]
   prs: VisualPr[]
+  holds: bool
+  heldUntil: number
+  // Whether the tab's last row left a moment ago, so the words of an empty tab wait until it has faded out.
+  asksEmptied: bool
+  findsEmptied: bool
   deadline: number
 
 fn expandedRow(rows: Row[], picked: string, collapsed: string[]): string = collapsed.includes(picked) ? "" : picked != "" ? picked : firstId(rows.filter(r => r.waiting and not collapsed.includes(r.id)))
