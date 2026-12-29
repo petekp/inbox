@@ -16,6 +16,21 @@ members App
   derive replyPart = `${replyIsDetached ? "any" : nav.tab} reply ${replyId}`
   derive shownParts = [replyVisible ? replyPart : "", replyPlan.lines.length > 0 ? "any saved" : "", statusOpenAsk != "" ? `status ask ${statusOpenAsk}` : ""].filter(p => p != "").concat(inbox.statusRows.map(s => `status line ${s.id}`)).concat(shownBanners.map(b => `any banner ${b}`)).concat(shownResults.map(r => `prs result ${r}`)).concat(isSendingRow ? [`any sending ${submittedKey}`] : []).map(p => `${selectedSession} ${p}`)
   derive partsKey = idsKey(shownParts)
+  // Rows slide as one box only when a part above them comes or goes. That box holds every row, so sliding it is slow.
+  derive hasPartAbove = shownBanners.length > 0 or connectionLabel != "Connected" or (matchingInbox and inbox.readOnly) or replyPlan.lines.length > 0 or (replyVisible and (replyIsDetached or replyIsGoal))
+  state hadPartAbove = false
+  derive slidesAsOne = hasPartAbove or hadPartAbove
+  task partAboveSettled when hasPartAbove != hadPartAbove
+    after(600, notePartAbove)
+  action notePartAbove
+    hadPartAbove = hasPartAbove
+  derive leadGroup = `${selectedSession}:${nav.tab}:${match first(nav.tab == "findings" ? visualFrame.finds : visualFrame.asks) { case some(g) => g.id, case none => "" }}`
+  state settledLeadGroup = ""
+  derive leadGroupChanges = leadGroup != settledLeadGroup
+  task leadGroupSettled when leadGroupChanges key=leadGroup
+    after(600, noteLeadGroup)
+  action noteLeadGroup
+    settledLeadGroup = leadGroup
   state drawnParts: string[] = []
   state settledParts: string[] = []
   state hasHeld = false

@@ -2,9 +2,13 @@ import { PRESS_GUARD_MS } from '../../core/view/timing'
 import { stepRow, isMoving, moveMs, ENTER_FADE_MS, LEAVE_FADE_MS } from '../../core/view/row-motion'
 import { shownGroups } from '../../core/view/shown-groups'
 import type { RowState, RowTrack, RowTarget } from '../../core/view/row-motion'
+import { HEIGHT_SPRING } from '../../core/view/springs'
 import { recordRows } from '../../core/view/arrivals'
 import { crossingPrLines, crossingRows } from './crossing-rows'
 import type { advanceMotion as AdvanceMotion } from '../client-shared'
+
+/** How long a panel waits for its space. By half its time, the curve every move runs on has covered 96% of its way. */
+export const SPACE_OPEN_MS = HEIGHT_SPRING.response / 2
 
 const isGuarded = (openedAt: number, now: number) => openedAt > 0 && now - openedAt < PRESS_GUARD_MS
 
@@ -21,6 +25,10 @@ const trackOf = (row: Drawn): RowTrack => ({
   hasOpenForm: row.hasPanel,
   ...(row.phase === 'entering' && isSettledForm(row.target) ? { entersSettled: true as const } : {}),
 })
+
+/** Whether an opening row's panel still waits for its space, so closing the row leaves nothing to fade out. */
+const isPanelUnseen = (before: Drawn & { waits: boolean }, now: number) =>
+  before.phase === 'opening' && now - before.since < SPACE_OPEN_MS + (before.waits ? LEAVE_FADE_MS : 0)
 
 const isSettledForm = (target: string) => target === 'settled' || target === 'undoing'
 
@@ -62,7 +70,7 @@ export const advanceMotion: typeof AdvanceMotion = ([
   ) => {
     const track = stepRow(prior && trackOf(prior), target, now, added, reduced)
     if (!track) return null
-    if (prior && leavesForm(prior, target)) isLeaving = true
+    if (prior && leavesForm(prior, target) && !isPanelUnseen(prior, now)) isLeaving = true
     const note = feedbackFor(row.id, row.version)
     return {
       guarded: !reduced && isMoving(track.state) && isGuarded(track.since, now),

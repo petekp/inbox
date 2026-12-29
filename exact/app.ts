@@ -153,6 +153,8 @@ const sources: Sources = {
     const origin = await resolveApi(wake > 0)
     return { origin, local: isLocalOrigin(origin), known: true }
   },
+  // Only Safari's engine, which every browser on iPhone uses, has this global.
+  loadTabRule: () => ({ opensOnlyInTap: 'GestureEvent' in globalThis }),
   planConnection: args => planConnection(args),
   planReplies: args => planReplies(args),
   pairDevice: async ([typed], store) => {

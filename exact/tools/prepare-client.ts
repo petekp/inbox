@@ -37,6 +37,7 @@ import {
   THEME_BACKGROUND,
   THEME_TEXT,
 } from '../../core/view/tones'
+import { SPACE_OPEN_MS } from './motion-rules'
 import { resolve } from 'node:path'
 
 const MIN_TEXT_CONTRAST = 4.5
@@ -122,11 +123,7 @@ const TITLE_LEVEL_TEST = ([...ROW_PARTS, 'prText', 'from'] as const)
   .map(part => `part == "${part}"`)
   .join(' or ')
 
-/** By this share of its time, the curve every move here runs on has covered 96% of its way. */
-const SPACE_OPEN_SHARE = 0.5
-
 export async function prepareClient(): Promise<void> {
-  const spaceOpenMs = HEIGHT_SPRING.response * SPACE_OPEN_SHARE
   const layout = `${HEIGHT_SPRING.response}ms cubic-bezier(0.22, 1, 0.36, 1)`
   const motion = [
     'keyframes inboxEnter',
@@ -138,6 +135,10 @@ export async function prepareClient(): Promise<void> {
     '',
     'keyframes inboxLeave',
     '  to opacity=0',
+    '',
+    'keyframes fillLeave',
+    '  from background-color="surface.selected"',
+    '  to opacity=0 background-color="surface.selected"',
     '',
     'keyframes rowLeave',
     `  to opacity=0 translate="0px -${SLIDE_PX}px"`,
@@ -160,15 +161,16 @@ export async function prepareClient(): Promise<void> {
     // With `holds`, every box keeps its place and size until what leaves has faded out.
     `fn rowLayout(still: bool, holds: bool): string = still ? "none" : holds ? "${layout} ${LEAVE_FADE_MS}ms" : "${layout}"`,
     `fn rowLayoutLasts(): number = ${LEAVE_FADE_MS + HEIGHT_SPRING.response}`,
-    `fn rowPanelEntry(still: bool, opening: bool, waits: bool): string = still or not opening ? "none" : waits ? "panelEnter ${ENTER_FADE_MS}ms ease-out ${LEAVE_FADE_MS + spaceOpenMs}ms both" : "panelEnter ${ENTER_FADE_MS}ms ease-out ${spaceOpenMs}ms both"`,
+    `fn rowPanelEntry(still: bool, opening: bool, waits: bool): string = still or not opening ? "none" : waits ? "panelEnter ${ENTER_FADE_MS}ms ease-out ${LEAVE_FADE_MS + SPACE_OPEN_MS}ms both" : "panelEnter ${ENTER_FADE_MS}ms ease-out ${SPACE_OPEN_MS}ms both"`,
     `fn rowSettledEntry(still: bool, settling: bool): string = still or not settling ? "none" : "panelEnter ${ENTER_FADE_MS}ms ease-out ${LEAVE_FADE_MS}ms both"`,
     `fn rowTitleEntry(still: bool, opening: bool, closing: bool): string = still ? "none" : opening ? "panelEnter ${titleFades(true).taken.ms}ms ease-out both" : closing ? "panelEnter ${titleFades(false).taken.ms}ms ease-out both" : "none"`,
     `fn rowTitleExit(still: bool, opening: bool): string = still ? "none" : opening ? "inboxLeave ${titleFades(true).left.ms}ms ease-out ${titleFades(true).left.delayMs}ms both" : "inboxLeave ${titleFades(false).left.ms}ms ease-out ${titleFades(false).left.delayMs}ms both"`,
     // An animation keeps its delay when the button is drawn anew. A transition would dim it at once.
     `fn heldDim(held: bool): string = held ? "heldFade ${ENTER_FADE_MS}ms ease-out 1000ms both" : "none"`,
     `fn rowBgFade(still: bool): string = still ? "none" : "background-color ${LEAVE_FADE_MS}ms ease-out"`,
-    `fn rowEntry(still: bool, arriving: bool, waits: bool): string = still or not arriving ? "none" : waits ? "inboxEnter ${ENTER_FADE_MS}ms ease-out ${LEAVE_FADE_MS + spaceOpenMs}ms both" : "inboxEnter ${ENTER_FADE_MS}ms ease-out ${spaceOpenMs}ms both"`,
+    `fn rowEntry(still: bool, arriving: bool, waits: bool): string = still or not arriving ? "none" : waits ? "inboxEnter ${ENTER_FADE_MS}ms ease-out ${LEAVE_FADE_MS + SPACE_OPEN_MS}ms both" : "inboxEnter ${ENTER_FADE_MS}ms ease-out ${SPACE_OPEN_MS}ms both"`,
     `fn rowFillEntry(still: bool): string = still ? "none" : "fadeIn ${LEAVE_FADE_MS}ms ease-out"`,
+    `fn rowFillExit(still: bool): string = still ? "none" : "fillLeave ${LEAVE_FADE_MS}ms ease-out both"`,
     `fn rowExit(still: bool): string = still ? "none" : "inboxLeave ${LEAVE_FADE_MS}ms ease-out both"`,
     `fn rowLeave(still: bool): string = still ? "none" : "rowLeave ${LEAVE_FADE_MS}ms ease-out both"`,
     `fn endRoomClose(still: bool, holds: bool): string = still or holds ? "none" : "height ${layout}"`,

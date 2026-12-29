@@ -51,3 +51,30 @@ test('the same press after an Undo is sent as a new action, once the Undo is con
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('a reply taken back by a confirmed Undo is not sent again, and the same words are a new action', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'inbox-reply-undone-'))
+  try {
+    const storage = diskStorage(root)
+    const session = 'a'.repeat(64)
+    const reply = { session, key: 'b'.repeat(64), row: 'i1', draft: session + ':i1', text: 'yes, ship it', revision: 3 }
+    const first = await prepareSubmission(storage, reply)
+    const undo = await prepareSubmission(storage, {
+      session,
+      key: 'c'.repeat(64),
+      row: 'i1',
+      draft: '',
+      text: '',
+      undo: true,
+    })
+    if (first.kind !== 'send' || undo.kind !== 'send') throw new Error('Missing intent')
+    await settlePending(storage, undo.action.id, true)
+    expect(await readPending(storage)).toEqual([])
+
+    const again = await prepareSubmission(storage, { ...reply, previousId: first.action.id })
+    if (again.kind !== 'send') throw new Error('Missing second reply')
+    expect(again.action.id).not.toBe(first.action.id)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

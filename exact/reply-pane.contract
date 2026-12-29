@@ -1,4 +1,4 @@
-use quietLabelInk, rowExit, rowLayout, rowPanelEntry, scrollFadeBottom, textPillInset from "./motion.contract"
+use heldDim, quietLabelInk, rowExit, rowLayout, rowPanelEntry, scrollFadeBottom, textPillInset from "./motion.contract"
 use ButtonLabel from "./action-button.contract"
 use PressGuard from "./press-guard.contract"
 use Page, Viewport, replyFieldId from "./model.contract"
@@ -14,10 +14,10 @@ component ReplyPane
     title: string
     draft: string
     canSend: bool
-    // Send and Discard take no press for a moment, and look no different.
-    isHeld: bool
-    // The buttons also wait while the list moves under the pointer. Enter does not.
-    isListGliding: bool
+    // Another press is out. Discard waits for it, and a sent reply goes after it.
+    isPressOut: bool
+    // The row or the list moves under the pointer, so for a moment the buttons take no press. Enter does.
+    isMoving: bool
     arriving: bool
     waits: bool
     holds: bool
@@ -34,13 +34,13 @@ component ReplyPane
   derive fieldSize = page.navigationType != "" and viewport.pointer == "coarse" ? "16px" : "inherit"
   // On iPhone, Exact scrolls this section to 8 points above the keyboard, where the list's fade would cover Send.
   derive fadeRoom = page.navigationType == "" ? scrollFadeBottom() - 8 : 0
-  derive isButtonHeld = isHeld or isListGliding
-  derive isSendUnavailable = isButtonHeld or not canSend
+  derive isSendUnavailable = isMoving or not canSend
+  derive isDiscardUnavailable = isMoving or isPressOut
   action sendIfAvailable
     if not isSendUnavailable
       onSend()
   action discardIfAvailable
-    if not isButtonHeld
+    if not isDiscardUnavailable
       onDiscard()
   action typedKey(k: string, event: KeyboardEvent)
     if not event.isComposing and k == "Escape"
@@ -48,7 +48,7 @@ component ReplyPane
       blur()
       preventDefault()
     else if not event.isComposing and k == "Enter" and not event.shiftKey
-      if canSend and not isHeld and not event.repeat
+      if canSend and not event.repeat
         onSend()
       preventDefault()
     stopPropagation()
@@ -65,9 +65,9 @@ component ReplyPane
               background-color=(isSendUnavailable ? "ink.primary" : "surface.primary-pressed")
             ButtonLabel(label=submitLabel, icon="", color="ink.on-primary")
         PressGuard(answer=false, isText=false)
-          button press=discardIfAvailable aria-disabled=isButtonHeld appearance="none" border-width=0 background-color="transparent" padding=`4px ${textPillInset(1)}px` box-sizing="border-box" opacity=1 testId=`discard-${tab}`
+          button press=discardIfAvailable aria-disabled=isDiscardUnavailable appearance="none" border-width=0 background-color="transparent" padding=`4px ${textPillInset(1)}px` box-sizing="border-box" opacity=(isPressOut ? 0.4 : 1) animation=heldDim(isPressOut) testId=`discard-${tab}`
             :active
-              background-color=(isButtonHeld ? "transparent" : "surface.pressed")
+              background-color=(isDiscardUnavailable ? "transparent" : "surface.pressed")
             ButtonLabel(label=discardLabel, icon="", color=quietLabelInk())
       if message != ""
         text message color="ink.muted" font-size=12

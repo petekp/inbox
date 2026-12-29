@@ -5,7 +5,7 @@ members App
   derive prFrameReady = visualFrame.session == selectedSession and visualFrame.signature == motionKey
   derive prGuarded = not prFrameReady or visualFrame.prs.filter(row => row.id == selectedPr and row.guarded).length > 0
   action prAction(control: PrControl)
-    if prFrameReady and not disconnected and (not inbox.readOnly or control.command == "local") and not control.disabled and not pending(sent) and not pending(forgotten) and not (isSendingRow and control.key == submittedKey) and (control.scope != "row" or not prGuarded)
+    if prFrameReady and not disconnected and (not inbox.readOnly or control.command == "local") and not control.disabled and not isPressOut and not (isSendingRow and control.key == submittedKey) and (control.scope != "row" or not prGuarded)
       if control.command == "local"
         startLocal(Button(key=control.key, label=control.label, emphasis=control.emphasis, primary=control.primary, out=control.out, disabled=control.disabled, input=false, opensFile=false, reason="", command="local", icon=control.icon, hotkey=control.hotkey, pendingText=control.pendingText), selectedSession, control.row, control.version)
       else

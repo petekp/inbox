@@ -82,7 +82,7 @@ component StatusSummary
                           text choice.note color=(choice.isFailure ? "tone.error" : "ink.muted") testId="status-choice-note"
                         if replyRow == choice.id and choice.command == "reply"
                           column padding="4px 0" align-items="stretch"
-                            ReplyPane(discardLabel=discardLabel, hint=since.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isHeld=pending, isListGliding=isListGliding, arriving=replyArriving, waits=waits, holds=holds, message=replyMessage, tab="status", onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+                            ReplyPane(discardLabel=discardLabel, hint=since.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isPressOut=pending, isMoving=isListGliding, arriving=replyArriving, waits=waits, holds=holds, message=replyMessage, tab="status", onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
                         else if choice.key != ""
                           row margin-left=textPillInset(-1)
                             ActionPill(label=choice.label, icon="", emphasis="quiet", compact=compact, disabled=(choice.disabled or readOnly or (isSendingRow and choice.key == submittedKey)), held=pending, dimmed=false, testId="status-choice-change", onPress=onItem(StatusAction(key=choice.key, action=(choice.command == "undo" ? "press" : "type-choice"), tab="", target=choice.id, label=choice.label, text="", emphasis="quiet", disabled=choice.disabled)))

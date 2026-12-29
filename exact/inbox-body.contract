@@ -44,6 +44,8 @@ component InboxBody
     receiptError: string
     selected: string
     holds: bool
+    slidesAsOne: bool
+    leadGroupChanges: bool
     keptPageHeight: number
     endRoom: number
     partsWait: bool
@@ -100,12 +102,12 @@ component InboxBody
       column id=`${contentId}-page` padding=`${listStart()}px 0 ${scrollFadeBottom()}px 0` margin-bottom=keyboardHeight min-height=keptPageHeight box-sizing="border-box"
         column id=`${contentId}-parts` focusin=focusEntered
           InboxHeader(reduced=reduced, arriving=arrivingBanners, waits=partsWait, banners=(matching ? inbox.banners : []), busy=busy or disconnected, submittedKey=submittedKey, isSendingRow=isSendingRow, onAction=onChoose, connection=connection, canRetry=canRetry, onRetry=onRetry, isStopSaid=(matching and inbox.statusSummary != ""), disconnected=disconnected, readOnly=matching and inbox.readOnly, wideWeb=wideWeb, readError=readError, mutationError=actionError, receiptError=receiptError, tab=tab)
-          column -exact-layout-transition=rowLayout(reduced, holds)
+          column -exact-layout-transition=(slidesAsOne ? rowLayout(reduced, holds) : "none")
             if not helpShown
               SavedReplies(reduced=reduced, holds=holds, arriving=savedArriving, waits=partsWait, compact=compact, lines=saved, onOpen=onOpen)
             if not helpShown and replyOpen and (not matching or goalReply or isReplyDetached)
-              ReplyPane(discardLabel=discardLabel, hint=(goalReply and inbox.statusGoalHint != "" ? inbox.statusGoalHint : "Your reply"), reduced=reduced, goalReply=goalReply, detached=true, submitLabel=(goalReply and inbox.statusSubmitLabel != "" ? inbox.statusSubmitLabel : sendLabel), title=replyTitle, draft=replyText, canSend=canSend, isHeld=busy, isListGliding=isListGliding, arriving=(replyArriving and (not matching or goalReply or isReplyDetached)), waits=partsWait, holds=holds, message=replyMessage, tab=tab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=fieldLeft, onSend=onSend)
-            column -exact-layout-transition=rowLayout(reduced, holds)
+              ReplyPane(discardLabel=discardLabel, hint=(goalReply and inbox.statusGoalHint != "" ? inbox.statusGoalHint : "Your reply"), reduced=reduced, goalReply=goalReply, detached=true, submitLabel=(goalReply and inbox.statusSubmitLabel != "" ? inbox.statusSubmitLabel : sendLabel), title=replyTitle, draft=replyText, canSend=canSend, isPressOut=busy, isMoving=isListGliding, arriving=(replyArriving and (not matching or goalReply or isReplyDetached)), waits=partsWait, holds=holds, message=replyMessage, tab=tab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=fieldLeft, onSend=onSend)
+            column -exact-layout-transition=(slidesAsOne ? rowLayout(reduced, holds) : "none")
               if helpShown
                 HelpPane(info=helpInfo, loading=helpLoading, failed=helpFailed, reduced=reduced, wideWeb=wideWeb)
               else if not matching or isReadingReplies
@@ -118,5 +120,5 @@ component InboxBody
               else if tab == "status"
                 StatusPane(isListGliding=isListGliding, isGoalSending=isGoalSending, isContinueOut=isContinueOut, tintedRows=tintedRows, isBarShown=isGoalBarShown, isBarArriving=isGoalBarArriving, inbox=inbox, prefix=contentId, compact=compact, pending=busy, reduced=reduced, holds=holds, onAction=onStatus, onItem=onStatusItem, openAsk=openAsk, opening=statusOpening, waits=partsWait, optionsShown=optionsShown, guarded=statusGuarded, session=inbox.key, disconnected=disconnected, localActive=localActive, submittedKey=submittedKey, isSendingRow=isSendingRow, onChoose=onChoose, onLocal=onLocal, replyRow=(replyOpen ? replyRow : ""), replyArriving=(replyArriving and not isReplyDetached), sendLabel=sendLabel, discardLabel=discardLabel, replyText=replyText, canSend=canSend, replyMessage=(isReplyDetached ? "" : replyMessage), onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=fieldLeft, onSend=onSend)
               else
-                InboxRows(isListGliding=isListGliding, sendLabel=sendLabel, discardLabel=discardLabel, replyRow=(replyOpen ? replyRow : ""), replyArriving=(replyArriving and not isReplyDetached), replyText=replyText, canSend=canSend, replyMessage=(isReplyDetached ? "" : replyMessage), onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=fieldLeft, onSend=onSend, prefix=contentId, compact=compact, localActive=localActive, session=inbox.key, onLocal=onLocal, groups=(tab == "findings" ? visual.finds : visual.asks), holds=holds, partsWait=partsWait, hasLeft=(tab == "findings" ? visual.findsEmptied : visual.asksEmptied), reduced=reduced, optionsShown=optionsShown, emptyTitle=(tab == "findings" ? inbox.findsEmptyTitle : inbox.asksEmptyTitle), emptyHint=(tab == "findings" ? inbox.findsEmptyHint : inbox.asksEmptyHint), findings=tab == "findings", waiting=inbox.connectionState == "waiting", selected=selected, submittedKey=drawnKey, isSendingRow=isDrawnKeyOut, disconnected=disconnected, pending=busy, onToggle=onToggle, onChoose=onChoose)
+                InboxRows(isListGliding=isListGliding, sendLabel=sendLabel, discardLabel=discardLabel, replyRow=(replyOpen ? replyRow : ""), replyArriving=(replyArriving and not isReplyDetached), replyText=replyText, canSend=canSend, replyMessage=(isReplyDetached ? "" : replyMessage), onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=fieldLeft, onSend=onSend, prefix=contentId, compact=compact, localActive=localActive, session=inbox.key, onLocal=onLocal, groups=(tab == "findings" ? visual.finds : visual.asks), holds=holds, leadGroupChanges=leadGroupChanges, partsWait=partsWait, hasLeft=(tab == "findings" ? visual.findsEmptied : visual.asksEmptied), reduced=reduced, optionsShown=optionsShown, emptyTitle=(tab == "findings" ? inbox.findsEmptyTitle : inbox.asksEmptyTitle), emptyHint=(tab == "findings" ? inbox.findsEmptyHint : inbox.asksEmptyHint), findings=tab == "findings", waiting=inbox.connectionState == "waiting", selected=selected, submittedKey=drawnKey, isSendingRow=isDrawnKeyOut, disconnected=disconnected, pending=busy, onToggle=onToggle, onChoose=onChoose)
         box height=endRoom flex-shrink=0 transition=endRoomClose(reduced, endRoom > 0)

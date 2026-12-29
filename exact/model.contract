@@ -380,6 +380,9 @@ fn matchingSessions(entries: SessionEntry[], selected: string, drafts: string[],
 
 fn urlTab(url: string): string = url.startsWith("/status") ? "status" : url.startsWith("/findings") ? "findings" : url.startsWith("/prs") ? "prs" : "asks"
 
+shape TabRule
+  opensOnlyInTap: bool
+
 shape ApiOrigin
   origin: string
   local: bool

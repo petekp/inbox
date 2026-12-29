@@ -59,7 +59,7 @@ component RowPanel
         column position="relative" padding-left=partStep("field", panel.hasTree) padding-top=8 -exact-exit-animation=rowExit(reduced)
           if panel.hasTree
             FieldBranch(above=8)
-          ReplyPane(discardLabel=discardLabel, hint=panel.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isHeld=(pending or guarded), isListGliding=isListGliding, arriving=replyArriving, waits=replyWaits, holds=holds, message=replyMessage, tab=replyTab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
+          ReplyPane(discardLabel=discardLabel, hint=panel.replyHint, reduced=reduced, goalReply=false, detached=false, submitLabel=sendLabel, title="", draft=replyText, canSend=canSend, isPressOut=pending, isMoving=(guarded or isListGliding), arriving=replyArriving, waits=replyWaits, holds=holds, message=replyMessage, tab=replyTab, onEdit=onEdit, onDiscard=onDiscard, onCancel=onCancel, onFieldLeft=onFieldLeft, onSend=onSend)
       for a in panel.shownActions.filter(x => x.reason != "") key=a.key
         text a.reason selectionchange=onSelection(a.key) font-size=12 color="ink.muted" padding-left=partStep("result", panel.hasTree) padding-top=4
 

@@ -1,7 +1,8 @@
 use ClipboardItem from "@exact/clipboard"
-use Button, LocalEffect, LocalWork, LocalCopy, LocalFeedback, OpenedTab from "./model.contract"
+use Button, LocalEffect, LocalWork, LocalCopy, LocalFeedback, OpenedTab, TabRule from "./model.contract"
 
 members App
+  resource tabRule = loadTabRule() as shape TabRule else empty(opensOnlyInTap=true)
   state localSequence = 0
   state localSession = ""
   state localRow = ""
@@ -40,9 +41,10 @@ members App
       localReady = false
       localFeedbacks = localFeedbacks.filter(f => f.session != session or f.row != row).concat([LocalFeedback(sequence=sequence, session=session, row=row, version=version, text=item.pendingText, pending=true, failed=false)])
       localOpening = ""
-      // Safari on iPhone allows a copy and a new tab only during the tap, so both start here, before the helper answers.
+      // Safari allows a copy and a new tab only during the tap, so both start here, before the helper answers. Chrome and
+      // Firefox refuse a copy once a new tab has the focus, and allow a tab for a few seconds, so theirs opens afterward.
       send localWork = prepareLocal(sequence, session, item.key, row, version)
-      if item.opensFile and page.navigationType != ""
+      if item.opensFile and page.navigationType != "" and tabRule.opensOnlyInTap
         let opening = `${time.epochAtZero + performanceNow()}`
         localOpening = opening
         openURL(`${apiOrigin.origin}/preview/open?session=${encodeURIComponent(session)}&key=${item.key}&row=${encodeURIComponent(row)}&version=${encodeURIComponent(version)}&opening=${opening}`)

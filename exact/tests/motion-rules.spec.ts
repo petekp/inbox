@@ -14,19 +14,20 @@ beforeAll(async () => {
 })
 afterAll(() => stopFixture())
 
+const emptyFrame: Result<'advanceMotion'> = {
+  session: '',
+  signature: '',
+  asks: [],
+  finds: [],
+  prs: [],
+  holds: false,
+  heldUntil: 0,
+  asksEmptied: false,
+  findsEmptied: false,
+  deadline: 0,
+}
+
 test('advanceMotion emits boolean hasPanel and joins local feedback by row id and version', () => {
-  const emptyFrame: Result<'advanceMotion'> = {
-    session: '',
-    signature: '',
-    asks: [],
-    finds: [],
-    prs: [],
-    holds: false,
-    heldUntil: 0,
-    asksEmptied: false,
-    findsEmptied: false,
-    deadline: 0,
-  }
   const openAsk = view.asks.find(row => row.waiting)?.id ?? ''
   const openFind = view.findings.find(row => row.waiting)?.id ?? ''
   const selectedPr = view.prLines.find(row => (row.kind === 'thread' || row.kind === 'check') && row.waiting)?.id ?? ''
@@ -110,18 +111,6 @@ test('advanceMotion emits boolean hasPanel and joins local feedback by row id an
 })
 
 test('a section leaves with its last row while the rest holds its place, and a section with no rows never shows', () => {
-  const emptyFrame: Result<'advanceMotion'> = {
-    session: '',
-    signature: '',
-    asks: [],
-    finds: [],
-    prs: [],
-    holds: false,
-    heldUntil: 0,
-    asksEmptied: false,
-    findsEmptied: false,
-    deadline: 0,
-  }
   const [kept, emptied] = view.askGroups.filter(g => g.rows.length > 0)
   if (!kept || !emptied) throw new Error('the fixture has no two sections with rows')
   const withoutRows = { ...emptied, count: 0, rows: [], result: [] }
@@ -141,4 +130,17 @@ test('a section leaves with its last row while the rest holds its place, and a s
   expect(frame.deadline).toBe(0)
   expect(idsOf(frame)).toEqual([kept.id])
   expect(frame.holds).toBe(false)
+})
+
+test('a second press holds the rows again only once the row it closes has drawn its panel', () => {
+  const [first, second] = view.askGroups.flatMap(g => g.rows).filter(row => row.state !== 'settled')
+  if (!first || !second) throw new Error('the fixture has no two open asks')
+  const press = (open: string, before: Result<'advanceMotion'>, now: number) =>
+    advanceMotion([open + now, view, open, '', '', '', '', before, now, false, []])
+  const resting = press(first.id, press(first.id, press('', emptyFrame, 0), 1000), 9000)
+
+  const moving = press(second.id, resting, 10000)
+  expect(moving.holds).toBe(true)
+  expect(press('', moving, 10150).holds).toBe(false)
+  expect(press('', moving, 10400).holds).toBe(true)
 })

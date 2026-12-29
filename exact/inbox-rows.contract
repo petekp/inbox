@@ -51,6 +51,8 @@ component InboxRows
     onSend: action
     groups: VisualGroup[]
     holds: bool
+    // The top group came or left just now, so it slides. At rest it stays where it is, and sliding it is slow.
+    leadGroupChanges: bool
     // A part that arrives now waits for one that leaves.
     partsWait: bool
     hasLeft: bool
@@ -105,7 +107,7 @@ component InboxRows
     else
       column gap=0 -exact-exit-animation=rowExit(reduced)
         for g, gi in groups key=g.id
-          column testId=`group-${g.id}` padding-top=(gi > 0 ? 0 : 8) padding-bottom=12 -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=rowLayout(reduced, holds)
+          column testId=`group-${g.id}` padding-top=(gi > 0 ? 0 : 8) padding-bottom=12 -exact-exit-animation=rowLeave(reduced) -exact-layout-transition=(gi > 0 or leadGroupChanges ? rowLayout(reduced, holds) : "none")
             if gi > 0
               box height=1 margin="0 0 12px 40px" background-color="surface.soft" animation=rowEntry(reduced, isGroupNew(g), isGroupWaiting(g)) -exact-exit-animation=rowExit(reduced)
             row gap=8 padding=`0 16px 4px ${16 + centeredMarkLeft()}px` align-items="center" min-height=(g.actions.length > 0 or g.result.length > 0 ? 32 : 0) animation=rowEntry(reduced, isGroupNew(g), isGroupWaiting(g))
@@ -127,8 +129,8 @@ component InboxRows
                   box-shadow="none"
                 :active
                   background-color=(isRowOpen(r, replyRow) ? "surface.pressed" : "transparent")
-                if isRowOpen(r, replyRow) or (not reduced and r.hasPanel and (r.phase == "closing" or r.phase == "settling"))
-                  RowFill(phase=r.phase, isOpen=isRowOpen(r, replyRow), reduced=reduced, holds=holds)
+                if isRowOpen(r, replyRow)
+                  RowFill(isOpening=(r.phase == "opening"), reduced=reduced)
                 button id=`${prefix}-select-${r.id}` press=onToggle(r.row.id, r.row.collapse) appearance="none" background-color="transparent" border-width=0 padding=`0 ${textPillInset(1)}px` margin=`0 ${textPillInset(-1)}px` width=`calc(100% + ${textPillInset(2)}px)` box-sizing="border-box" text-align="left" border-radius=5 pointer-events=(isRowOpen(r, replyRow) ? "none" : "auto") aria-expanded=isRowOpen(r, replyRow) color="ink.primary" testId=`select-${r.row.id}` min-height=(compact ? 24 : 36)
                   :hover
                     background-color="transparent"

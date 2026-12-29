@@ -13,7 +13,7 @@ type Pending = {
   undo?: boolean
   keepDraft?: boolean
   settled?: 'confirmed' | 'failed'
-  /** Whether a confirmed Undo came after this action, so the same press again is a new one. */
+  /** Whether a confirmed Undo came after this action, so nothing takes it up again and the same press is a new one. */
   isUndone?: boolean
   viewer?: string
   journal: string
@@ -95,7 +95,7 @@ async function removeJournal(storage: Storage, journal: string) {
 }
 
 export async function readPending(storage: Storage): Promise<Pending[]> {
-  return (await readAll(storage)).filter(p => !p.settled)
+  return (await readAll(storage)).filter(p => !p.settled && !p.isUndone)
 }
 
 const isKeptReply = (action: Pending) => action.draft !== '' && action.keepDraft !== false
@@ -191,7 +191,7 @@ export function isSubmittedDraft(
 async function recoverDrafts(storage: Storage, saved: Drafts): Promise<Drafts> {
   let drafts = saved
   for (const action of await readAll(storage)) {
-    if (action.settled) {
+    if (action.settled || (action.isUndone && !action.draft)) {
       if (!action.draft) await removeJournal(storage, action.journal)
       else settledFor(storage).add(action.journal)
     }
@@ -292,8 +292,8 @@ async function prepare(
   let all = await readAll(storage)
   const isUnconfirmed = async (id: string) => (await stateOf(id)) === 'unconfirmed'
   const repeatNoticeOf = async (action: Pending) => ((await isUnconfirmed(action.id)) ? REPEAT_NOTICE : '')
-  if (input.previousId) {
-    const previous = all.find(action => action.id === input.previousId)
+  const previous = all.find(action => action.id === input.previousId)
+  if (input.previousId && !previous?.isUndone) {
     if (!previous) return { kind: 'receipt', id: input.previousId }
     const sameIntent =
       previous.session === input.session &&
