@@ -185,6 +185,17 @@ test('a question opens again when Escape withdraws its answer while a later repl
   expect(openIds()).toContain(cache)
 })
 
+test('Cancel on a later reply leaves a question closed that the agent closed after Escape withdrew its answer', async () => {
+  const { inbox, cache } = await withAnswerReplacedByHeldReply()
+  await withdrawn([w.sent[0]?.text ?? ''])
+  await inbox.press(makeCtx(), { action: 'undo', id: cache }, NO_HOLDS)
+  await w.tools.get('close').execute('call', { id: cache, reason: 'overtaken' }, undefined, undefined, makeCtx())
+  await inbox.press(makeCtx(), { action: 'type', id: cache, text: 'Hmm, wait' }, NO_HOLDS)
+  expect(state().lastActions[cache].delivery.state).toBe('held')
+  await inbox.press(makeCtx(), { action: 'undo', id: cache }, NO_HOLDS)
+  expect(openIds()).not.toContain(cache)
+})
+
 test('a question opens again when Escape withdraws both its answer and the later reply', async () => {
   const { cache } = await withAnswerReplacedByHeldReply()
   await release()

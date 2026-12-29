@@ -48,6 +48,17 @@ async function withAnswerReplacedByHeldReply() {
     current: () => state,
     tick: (ms: number) => (clock += ms),
     settle: () => wakeAfterSettle(host),
+    reply: (text: string) => press(host, { action: 'type', id: restart, text }, false, NO_HOLDS),
+    close: () =>
+      (state = recorded(
+        ANTIGRAVITY,
+        state,
+        'close',
+        { id: restart, reason: 'overtaken' },
+        clock,
+        TOOL_FIELDS,
+        null,
+      ).state),
     cancel: () => press(host, { action: 'undo', id: restart }, false, NO_HOLDS),
     refuse: (deliveryIds: string[]) => (state = refusedUnread(state, deliveryIds, LEFT_REASON)),
     first: message.deliveryId,
@@ -66,6 +77,20 @@ test('a question opens again when its answer is refused while a later reply is h
     text: 'Yes',
     delivery: { state: 'failed', reason: LEFT_REASON },
   })
+})
+
+test('Cancel on a later reply leaves a question closed that the agent closed after its answer was refused', async () => {
+  const w = await withAnswerReplacedByHeldReply()
+  w.refuse([w.first])
+  w.tick(1)
+  await w.cancel()
+  w.close()
+  w.tick(1)
+  await w.reply('Hmm, wait')
+  expect(w.current().lastActions[w.restart]?.delivery?.state).toBe('held')
+  w.tick(1)
+  await w.cancel()
+  expect(w.current().ledger.items.map(i => i.id)).not.toContain(w.restart)
 })
 
 test('a question opens again when its answer and the later reply are both refused', async () => {
