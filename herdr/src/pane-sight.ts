@@ -264,7 +264,7 @@ type Look = {
   /** The pages the next draw shows. */
   readonly shownNext: PanePages
   nextPages(): PanePages
-  isInFront(): boolean
+  isOnScreen(): boolean
   /** Takes what Herdr lists now, and turns to the page for it. */
   track(cx: PaneContext): void
   scopes: { refresh(cx: LookContext): void; provider: { live: { sessionKey: SessionKey }[] } }
@@ -284,7 +284,7 @@ export function hide({ sight, shownNext }: Pick<Look, 'sight' | 'shownNext'>): v
 /** Takes a look at whether the person sees the pane, whose tab shows its own terminal's session again once they go to another. */
 export function lookAtPane(look: Look, focusedTab: string | null, cx: LookContext): void {
   const { sight, tab } = look
-  if (sight.looked(look.isInFront())) cx.notify()
+  if (sight.looked(look.isOnScreen())) cx.notify()
   if (sight.isOut && look.shownNext.page.ui.isVisible) hide(look)
   if (focusedTab === null || tab === null || !sight.wentAway(tab, focusedTab)) return
   look.nextPages().leaveTab(cx)

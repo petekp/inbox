@@ -1,6 +1,6 @@
 import { shownTabs } from '../../core/view/tabs'
 import { PRESS_GUARD_MS } from '../../core/view/timing'
-import { isKeyStop, type Block, type Button } from './blocks'
+import { isKeyStop, type Block, type Button, type RowBlock } from './blocks'
 import type { DrawMemory } from './draw-memory'
 import { keyMove, rowStepOf, type KeyTab } from './keys'
 import type { LookContext } from './look-presses'
@@ -41,6 +41,18 @@ const aheadOn = ({ page, list }: PanePages): DrawnOn => ({
   runs: null,
 })
 
+const rowIn = (blocks: readonly Block[], rowId: string): RowBlock | undefined =>
+  blocks.find((b): b is RowBlock => b.kind === 'row' && b.id === rowId)
+
+/** Whether row `now` asks something else than `was`, or the key of `button` answers it with other words. */
+function asksAnew(was: RowBlock | undefined, now: RowBlock | undefined, button: Button): boolean {
+  if (was === undefined || now === undefined) return false
+  const before = was.buttons.find(b => b.hotkey === button.hotkey)
+  const isOtherAnswer = before !== undefined && before.label !== button.label
+
+  return was.title !== now.title || isOtherAnswer
+}
+
 /**
  * Runs the move each key makes. While the person's last move to a page or tab is not drawn yet, a key that moves counts
  * from where that move leads, so none is lost: `j` and `k` wait for the rows of that page.
@@ -49,32 +61,32 @@ export class KeyMoves {
   /** How many rows down `j` and `k` moved on a page that is not drawn yet. Up counts below 0. */
   private rowsAhead = 0
 
-  /** The row a key last pressed a button of or submitted the reply of, and the pane's `movedAt` then. */
-  private pressed: { rowId: string; at: number; movedAt: number } | null = null
+  /** The row a key last pressed a button of or submitted the reply of, as it was drawn, and the pane's `movedAt` then. */
+  private pressed: { rowId: string; row: RowBlock | undefined; at: number; movedAt: number } | null = null
 
   constructor(private readonly pane: KeysPane) {}
 
   /**
-   * Whether a key press on row `rowId` comes so soon after one on another row that the person can't have read it. Reply
-   * still opens its field, and the hold ends once the person moves.
+   * Whether a key press on row `rowId` comes so soon after one on another row, or on another question of its own, that
+   * the person can't have read it. Reply still opens its field, and the hold ends once the person moves.
    */
-  private isTooSoonOn(rowId: string, button: Button): boolean {
+  private isTooSoonOn(rowId: string, button: Button, blocks: readonly Block[]): boolean {
     if (this.pressed === null || button.does.is === 'type') return false
-    const { rowId: pressedId, at, movedAt } = this.pressed
+    const { rowId: pressedId, row, at, movedAt } = this.pressed
     const isJustPressed = Date.now() < at + PRESS_GUARD_MS && this.pane.movedAt === movedAt
 
-    return isJustPressed && rowId !== pressedId
+    return isJustPressed && (rowId !== pressedId || asksAnew(row, rowIn(blocks, rowId), button))
   }
 
   /** Notes that a key just pressed a button of row `rowId` or submitted its reply. */
-  pressedOn(rowId: string): void {
-    this.pressed = { rowId, at: Date.now(), movedAt: this.pane.movedAt }
+  pressedOn(rowId: string, blocks: readonly Block[] = this.pane.blocks): void {
+    this.pressed = { rowId, row: rowIn(blocks, rowId), at: Date.now(), movedAt: this.pane.movedAt }
   }
 
   private press(drawn: DrawnKeys, button: Button, rowId: string | null, cx: PaneContext): void {
-    if (rowId !== null && this.isTooSoonOn(rowId, button)) return
+    if (rowId !== null && this.isTooSoonOn(rowId, button, drawn.blocks)) return
     this.pane.pressButton(drawn, button, { isKey: true, isAll: false }, cx)
-    if (rowId !== null) this.pressedOn(rowId)
+    if (rowId !== null) this.pressedOn(rowId, drawn.blocks)
   }
 
   /** Runs `key` on the page `drawn` shows. Gives whether the key does anything there. */

@@ -10,11 +10,14 @@ import {
   bringNewRows,
   buttonOf,
   fileOf,
+  folderOf,
+  found,
   later,
   now,
   openedOn,
   openByName,
   pathOf,
+  pressesSent,
   reread,
   scopedRow,
   startedAfresh,
@@ -25,7 +28,18 @@ import {
   type Agent,
   type Panel,
 } from './agents'
-import { allOf, focusTerminal, openPanel, sessionFiles, setExtraTerminals, writtenFiles } from './gpui-stand-in'
+import {
+  allOf,
+  copyPlace,
+  focusTerminal,
+  hostTasks,
+  openPanel,
+  sessionFiles,
+  setExtraTerminals,
+  writtenFiles,
+} from './gpui-stand-in'
+import { pressFile } from '../../core/remote/herdr-press-file'
+import { PRESS_GUARD_MS, SETTLED_MS } from '../../core/view/timing'
 
 beforeEach(startedAfresh)
 
@@ -44,7 +58,13 @@ const newRowsText = (panel: Panel) =>
     .join('')
 
 type Item = { id: string; ask: string }
-type SavedSession = { ledger: { items: Item[]; closed: unknown[] }; stop: unknown }
+type SavedSession = {
+  ledger: { items: Item[]; closed: unknown[] }
+  stop: unknown
+  presence: { turnsStarted: number }
+  lastActions: Record<string, unknown>
+}
+type SavedFile = { session: SavedSession; lastPress?: unknown }
 
 const API_STOP = {
   kind: 'api-error',
@@ -53,9 +73,9 @@ const API_STOP = {
   resets: null,
 }
 
-async function changeSession(panel: Panel, a: Agent, change: (session: SavedSession) => void) {
-  const file = JSON.parse(fileOf(a, now()))
-  change(file.session)
+async function changeSession(panel: Panel, a: Agent, change: (session: SavedSession, file: SavedFile) => void) {
+  const file: SavedFile = JSON.parse(fileOf(a, now()))
+  change(file.session, file)
   sessionFiles.set(pathOf(a), JSON.stringify(file))
   await reread(panel)
 }
@@ -179,6 +199,11 @@ test('a notice waits behind the button too, and a press shows it and keeps the s
   bringNewRows(panel)
   expect(linesOn(panel)[0]).toMatch(/^banner /)
   expect(panel.panel.scopes.all.selectedKey).toBe(selectedKey)
+  later(1_000)
+  expect(newRowsText(panel)).toBe('')
+  sessionFiles.set(pathOf(SAME_ID), '{ broken')
+  await reread(panel)
+  expect(newRowsText(panel)).toBe('New notice')
 })
 
 test('Resume all counts only the stops that go on, and keeps its place when none does', async () => {
@@ -193,6 +218,110 @@ test('Resume all counts only the stops that go on, and keeps its place when none
   await changeSession(panel, WORKER, session => (session.stop = null))
   expect(resumeAllOn(panel)).toEqual([['Resume 3', true]])
   expect(linesOn(panel)).toEqual(before)
+})
+
+const stopIn = (session: SavedSession) => (session.stop = { ...API_STOP, at: now() - 60_000 })
+
+async function resumeInTwoWrites(panel: Panel, agents: Agent[]) {
+  const pressIds = new Map(
+    writtenFiles.map(f => {
+      const read = pressFile(f.text)
+      if (!read.ok) throw new Error('not a press')
+      return [`${f.on} ${f.path.slice(0, f.path.lastIndexOf('/'))}`, read.file.id]
+    }),
+  )
+  const sent = (a: Agent) => (session: SavedSession, file: SavedFile) => {
+    stopIn(session)
+    file.lastPress = { id: pressIds.get(folderOf(a)), outcome: 'applied' }
+    session.lastActions.session = {
+      kind: 'handoff',
+      action: 'resume',
+      text: 'Resume',
+      at: now(),
+      turnsStarted: session.presence.turnsStarted,
+      delivery: { state: 'arrived' },
+    }
+  }
+  for (const a of agents) await changeSession(panel, a, sent(a))
+  const whileSent = linesOn(panel)
+  later(2_000)
+  panel.paint()
+  for (const a of agents)
+    await changeSession(panel, a, (session, file) => {
+      sent(a)(session, file)
+      session.stop = null
+      session.presence.turnsStarted += 1
+    })
+  return whileSent
+}
+
+test('a stop the person resumed goes once its agent works again, though its button went first', async () => {
+  const panel = await onAll()
+  await changeSession(panel, WORKER, stopIn)
+  visitAllAgain(panel)
+  panel.click(buttonOf(panel, scopedRow(WORKER, 'session'), 'Resume'))
+  await panel.settle()
+  const line = `row ${idOf(WORKER, 'session')}`
+  expect(await resumeInTwoWrites(panel, [WORKER])).toContain(line)
+  later(1_000)
+  expect(linesOn(panel)).not.toContain(line)
+  expect(newRowsText(panel)).toBe('')
+})
+
+test('Resume all says how it went, and then its line and the stops are gone', async () => {
+  const panel = await onAll()
+  const stopped = [WORKER, SAME_ID]
+  for (const a of stopped) await changeSession(panel, a, stopIn)
+  visitAllAgain(panel)
+  panel.click(found(panel.paint(), 'button scoped-resume-all'))
+  await panel.settle()
+  await resumeInTwoWrites(panel, stopped)
+  const headingOn = () => {
+    panel.paint()
+    return panel.panel.blocks.flatMap(b => (b.kind === 'heading' && b.result ? b.result.map(r => r.text) : []))
+  }
+  expect(headingOn()).toEqual(['✓ Resumed 2'])
+  later(SETTLED_MS)
+  panel.paint()
+  later(1_000)
+  const lines = linesOn(panel)
+  expect(lines.filter(l => l.startsWith('heading ') || l.endsWith('/session'))).toEqual([])
+})
+
+test('a second a on a question that changed under the first sends nothing until the person can have read it', async () => {
+  const panel = await onAll()
+  const id = idOf(WORKER, 'd12')
+  panel.click(found(panel.paint(), `row ${id}`))
+  later(PRESS_GUARD_MS + 1)
+  await changeItems(panel, WORKER, items =>
+    items.map(i => (i.id === 'd12' ? { ...i, ask: 'Asked anew', options: ['Red', 'Green'] } : i)),
+  )
+  expect(rowOn(panel, WORKER, 'd12')).toMatchObject({ isSelected: true })
+  panel.press('a')
+  await panel.settle()
+  expect(rowOn(panel, WORKER, 'd12')).toMatchObject({ title: 'Asked anew', isSelected: true })
+  later(200)
+  panel.press('a')
+  await panel.settle()
+  expect(pressesSent().map(p => p.row)).toEqual(['d12'])
+  later(PRESS_GUARD_MS)
+  panel.press('a')
+  await panel.settle()
+  expect(pressesSent().map(p => p.row)).toEqual(['d12', 'd12'])
+})
+
+test('All holds still in an overlay over a zoomed terminal beside a docked inbox', async () => {
+  const panel = await onAll()
+  copyPlace.panes = copyPlace.panes.map(p => (p.pane === 'p-inbox' ? { ...p, mod: 'inbox' } : p))
+  Object.assign(copyPlace, { props: { overlay: 'o1' }, isZoomed: true })
+  const before = linesOn(panel)
+  panel.panel.checkTab(panel.panel.steps.contextOf(panel.cx as never))
+  await panel.settle()
+  panel.paint()
+  hostTasks().runWaiting(3_000)
+  await changeItems(panel, WORKER, withNew('d90'))
+  expect(linesOn(panel)).toEqual(before)
+  expect(newRowsText(panel)).not.toBe('')
 })
 
 test('a row the person dismissed goes while the others hold still', async () => {

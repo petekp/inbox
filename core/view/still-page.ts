@@ -21,19 +21,27 @@ const prId = (row: ScopedPrRow): string => `scoped:${row.key}`
 
 const said = new WeakMap<ScopedAskRow['ask'], string>()
 
-/** What an ask says, without what a press checks or brings, the time its age counts from, and what it holds up. */
+/**
+ * What an ask says, without its buttons, what a press checks or brings, the time its age counts from, and what it
+ * holds up.
+ */
 function saidBy({ ask }: ScopedAskRow): string {
   const known = said.get(ask)
   if (known !== undefined) return known
-  const { rowVersion: _, at: _at, feedback: _f, lastResume: _l, holdsUp: _h, steps: _s, actions, ...words } = ask
-  const text = JSON.stringify([words, actions.includes('Resume')])
+  const { rowVersion: _, at: _at, feedback: _f, lastResume: _l, holdsUp: _h, steps: _s, actions: _b, ...words } = ask
+  const text = JSON.stringify(words)
   said.set(ask, text)
 
   return text
 }
 
-/** Whether two copies of a row ask the same. */
-export const saysTheSame = (a: ScopedAskRow, b: ScopedAskRow): boolean => a.ask === b.ask || saidBy(a) === saidBy(b)
+const asksTheSame = (a: ScopedAskRow, b: ScopedAskRow): boolean => a.ask === b.ask || saidBy(a) === saidBy(b)
+
+const offersResume = ({ ask }: ScopedAskRow): boolean => ask.actions.includes('Resume')
+
+/** Whether two copies of a row ask the same and offer Resume alike. */
+export const saysTheSame = (a: ScopedAskRow, b: ScopedAskRow): boolean =>
+  asksTheSame(a, b) && offersResume(a) === offersResume(b)
 
 const saysTheSamePr = ({ pr: a }: ScopedPrRow, { pr: b }: ScopedPrRow): boolean =>
   a === b || (a.title === b.title && a.status === b.status && a.tone === b.tone && a.needsYou === b.needsYou)
@@ -82,8 +90,9 @@ const waitingIn = (view: ScopedView): Map<string, ScopedAskRow | ScopedPrRow> =>
     ...view.prs.map(row => [prId(row), row] as const),
   ])
 
+/** Whether a row waits for the same as before. A Resume its own press took away leaves it so. */
 const saysAsBefore = (was: ScopedAskRow | ScopedPrRow, now: ScopedAskRow | ScopedPrRow): boolean =>
-  'ask' in was ? 'ask' in now && saysTheSame(was, now) : 'pr' in now && saysTheSamePr(was, now)
+  'ask' in was ? 'ask' in now && asksTheSame(was, now) : 'pr' in now && saysTheSamePr(was, now)
 
 /** `pressed` after a draw of `live` over `shown`. A row that a press settled can still come back, so its press goes on. */
 function pressesAfter(shown: ScopedView, { view: live, pressed, isOut }: Live): PressedRows {
@@ -155,6 +164,24 @@ export function stillView(shown: ScopedView, live: Live): StillView {
   }
 
   return { view, held, pressed: pressesAfter(shown, live) }
+}
+
+/**
+ * `live` with each PR of `shown` under the session it is shown under, while that session still lists it. A PR that two
+ * sessions list can go from one to the other on a fetch, and it stays the same row of the page.
+ */
+export function withShownPrOwners(shown: ScopedView, live: ScopedView): ScopedView {
+  const shownByRef = new Map(shown.prs.map(row => [row.pr.ref.toLowerCase(), row]))
+  const prs = live.prs.map((row): ScopedPrRow => {
+    const was = shownByRef.get(row.pr.ref.toLowerCase())
+    if (was === undefined || was.key === row.key) return row
+    const isListedThere = row.alsoMentionedIn.includes(was.owningSessionKey)
+    if (!isListedThere) return row
+    const { key, owningSessionKey, owningSessionName, owningHost, alsoMentionedIn, alsoMentionedNames } = was
+    return { key, owningSessionKey, owningSessionName, owningHost, alsoMentionedIn, alsoMentionedNames, pr: row.pr }
+  })
+
+  return { ...live, prs }
 }
 
 const rowsIn = (projects: readonly Project[]): ProjectRow[] =>

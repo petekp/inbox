@@ -11,6 +11,7 @@ import {
   stillView,
   waitingFor,
   withLiveMarks,
+  withShownPrOwners,
   type NewRows,
   type PressedRows,
 } from '../../core/view/still-page'
@@ -79,10 +80,11 @@ const stepsOf = (session: RowSession | undefined, id: string): string => {
 const rowsOut = (sessions: ReadonlyMap<SessionKey, RowSession>): ReadonlySet<string> =>
   new Set([...sessions].flatMap(([key, { queue }]) => queue.outs.map(o => `scoped:${key}/${o.rowId}`)))
 
-/** The button for a notice that came since the page was arranged, or null. */
+/** The button for a notice that came or changed since the page was arranged, or null. */
 function newNoticeOf(shown: readonly PageBanner[], live: readonly PageBanner[]): NewRowsButton | null {
-  const ids = new Set(shown.map(b => b.id))
-  const [first] = bannerBlocks(live.filter(b => !ids.has(b.id)))
+  const textOf = (b: PageBanner) => JSON.stringify([b.id, b.lead, b.body])
+  const texts = new Set(shown.map(textOf))
+  const [first] = bannerBlocks(live.filter(b => !texts.has(textOf(b))))
 
   return first
     ? { firstId: first.id, afterId: null, button: button(NEW_ROWS_ID, 'New notice', 'normal'), isRow: false }
@@ -94,7 +96,7 @@ function newNoticeOf(shown: readonly PageBanner[], live: readonly PageBanner[]):
  * the new rows. Until then it holds still.
  */
 export function arrangedPage(o: Arranging): ArrangedPage {
-  const { live, sessions, lookup, still, isMoreShown } = o
+  const { sessions, lookup, still, isMoreShown } = o
   const projectsOf = (view: ScopedView, order: ShownOrder, isOpening: boolean) => {
     const asked = o.placing === null ? [] : [o.placing]
     const alwaysShown = new Set([...o.alwaysShown(view), ...asked])
@@ -102,6 +104,7 @@ export function arrangedPage(o: Arranging): ArrangedPage {
     return projectsPage({ ...view, unreadSessions: 0 }, order, { alwaysShown, isMoreShown, isOpening })
   }
   const arranged = (): ArrangedPage => {
+    const { live } = o
     const { projects, order } = projectsOf(live, o.order, o.isOpening)
     const drawnFrom = new Map(
       live.asks.flatMap(row => {
@@ -122,6 +125,7 @@ export function arrangedPage(o: Arranging): ArrangedPage {
   }
   if (still === null || o.isOpening || o.placing !== null) return arranged()
 
+  const live = withShownPrOwners(still.view, o.live)
   const isSame = (shown: ScopedAskRow, now: ScopedAskRow) => {
     const { id } = shown.ask
     const was = still.drawnFrom.get(scopedAskId(shown))

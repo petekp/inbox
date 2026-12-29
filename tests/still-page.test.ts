@@ -9,6 +9,7 @@ import {
   stillView,
   waitingFor,
   withLiveMarks,
+  withShownPrOwners,
   type PressedRows,
 } from '../core/view/still-page'
 import { ask, keyOf, session } from './scoped-sessions'
@@ -128,6 +129,30 @@ describe('still-page', () => {
     expect(still(shown, withPr('needs review')).prs.map(r => r.pr.status)).toEqual(['checks failed'])
     expect(waiting(shown, withPr('needs review')).newRows?.firstId).toBe(id)
     expect([...waiting(shown, at([ask('i1', 10)])).closed]).toEqual([id])
+  })
+
+  test('lets go of a stop the person resumed, also when its Resume went before the stop did', () => {
+    const stop = (actions: string[]) => at([{ ...ask('session', 10), kind: 'stop', actions }])
+    const shown = stop(['Resume'])
+    const sent = drawn(shown, stop([]), press(rowId('Harbor', 'session'), 'closes'))
+
+    expect(idsIn(sent.view)).toEqual(['session'])
+    expect(idsIn(drawn(sent.view, at([]), sent.pressed).view)).toEqual([])
+  })
+
+  test('keeps a PR of two sessions in its row when a fetch gives it to the other', () => {
+    const listedBy = (owner: 'Harbor' | 'Tides', title = PR.title) => {
+      const prsOf = (name: string) => [{ ...PR, title, updatedAt: name === owner ? 2 : 1 }]
+      return viewOf(['Harbor', 'Tides'].map(name => session(name, null, { asks: [], prs: prsOf(name) })))
+    }
+    const shown = listedBy('Harbor')
+    const moved = withShownPrOwners(shown, listedBy('Tides'))
+    const renamed = withShownPrOwners(shown, listedBy('Tides', 'Add tides and moons'))
+    const gone = withShownPrOwners(shown, viewOf([session('Tides', null, { asks: [], prs: [PR] })]))
+
+    expect(waiting(shown, moved)).toEqual({ newRows: null, closed: new Set() })
+    expect(waiting(shown, renamed)).toMatchObject({ newRows: { names: ['Harbor'] }, closed: new Set() })
+    expect(gone.prs.map(r => r.owningSessionName)).toEqual(['Tides'])
   })
 
   test('says which projects work now', () => {
