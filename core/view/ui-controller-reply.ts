@@ -63,7 +63,8 @@ const isListed = (view: SessionView, id: string) =>
 export function openField(ui: UiState, view: SessionView, id: string, seed: string | undefined, now: number): UiStep {
   const { draft: kept, sentReplies } = withWaitingReplyOut(ui, view, id, 'field')
   const isSeeded = seed !== undefined && !(kept && hasTypedWords(kept))
-  const draft = isSeeded ? { text: seed, since: now, seed } : (kept ?? { text: '', since: now })
+  const tookBack = kept?.tookBack ? { tookBack: kept.tookBack } : {}
+  const draft = isSeeded ? { text: seed, since: now, seed, ...tookBack } : (kept ?? { text: '', since: now })
   const drafts = { ...ui.drafts, [id]: draft }
   const next: UiState = { ...ui, typing: id, pointsPage: null, drafts, sentReplies, repliedOn: null }
 

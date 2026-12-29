@@ -89,7 +89,6 @@ export type PressHost<S extends Session> = Pick<
   | 'compareInBackground'
   | 'settleWindowMs'
   | 'supportsResume'
-  | 'keepPreviews'
 >
 
 /** A press that is saved, with what it still runs. */
@@ -388,11 +387,6 @@ export async function startPress<S extends Session>(
 
       const isDone = !isPrPress(p) && p.action === 'done'
       const isHeld = Object.values(r.lasts).some(isHeldSend)
-      if (r.reopenedId)
-        await host
-          .read()
-          .then(s => host.keepPreviews?.(s.ledger))
-          .catch(() => undefined)
       if (isRowUndo) await sendDueForPress(host).catch(() => undefined)
 
       return { copy, error, note, isUnconfirmed, isRowFailed, wakesAfterSettle: isDone || isHeld }
@@ -412,6 +406,3 @@ export async function press<S extends Session>(
 ): Promise<PressOutcome> {
   return (await startPress(host, p, isStale, holds, commandId, when, pressedAt)).finish()
 }
-
-/** Why a host whose conversation no plugin can scroll, as in Codex and omp, refuses a scroll effect. */
-export const NO_CONVERSATION_SCROLL = 'this app does not let the inbox scroll its conversation'

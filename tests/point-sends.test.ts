@@ -290,10 +290,36 @@ test('a comment lost before a later Send opens the reply field of every app once
     for (const look of [read(later.ui, lost, T0 + 300).ui, openOn(lost).ui])
       expect(fieldIn(plainOf(lost), look).drafts.i1?.text).toBe('Rule 1: Shorter')
 
-  const plain = plainOf(bothLost)
-  const press = { action: 'type', id: 'i1', text: 'Rule 1: Shorter' } as const
-  const again = applied(plain, press, T0 + 500)
-  expect(fieldIn(again, openOn(again).ui).drafts.i1?.text).toBe('')
+  const press = { action: 'type', id: 'i1', text: 'Rule 1: Much shorter' } as const
+  const replyOut = applied(plainOf(bothLost), press, T0 + 500)
+  const replySent = deliveredAs(replyOut, 'queued', 'd3')
+  const wordsIn = (s: Session) => fieldIn(s, openOn(s).ui).drafts.i1?.text
+  const explain = { action: 'explain', id: 'i1' } as const
+  for (const s of [replyOut, replySent, arrivedIn(replySent, 'd3'), applied(replySent, explain, T0 + 600)])
+    expect(wordsIn(s)).toBe('')
+  for (const s of [refusedIn(replySent, T0 + 500, 'd3'), applied(replyOut, { action: 'undo', id: 'i1' }, T0 + 510)])
+    expect(wordsIn(s)).toBe('Rule 1: Shorter')
+})
+
+test('a comment the person took back stays out of the reply field once the question has no points', () => {
+  const both = after(opened(), S, [...comment('Rule 1', 'Shorter'), ...comment('Rule 2', 'Longer')])
+  const { held, ui } = sent(both, 'send')
+  const lost = endedUnconfirmed(deliveredAs(held, 'queued'))
+  const page = after(pageIn(lost, ui, T0 + 100), lost, [...comment('Rule 1', ''), { type: 'leave-points' }], T0 + 110)
+  const plain = plainOf(lost)
+  const open = { type: 'open-field', id: 'i1' } as const
+  const field = after(read(page, plain, T0 + 200).ui, plain, [open], T0 + 210)
+  expect(field.drafts.i1?.text).toBe('Rule 2: Longer')
+  const discarded = after(field, plain, [{ type: 'close-field', id: 'i1', isDiscard: true }, open], T0 + 220)
+  expect(discarded.drafts.i1?.text).toBe('Rule 2: Longer')
+})
+
+test('an answer given again to a point the agent took out and put back stays in the draft', () => {
+  const { held, ui } = sent(after(opened(), S, [{ type: 'point-ok', name: 'Rule 1' }]), 'send')
+  const told = arrivedIn(deliveredAs(held, 'queued'))
+  const back = changed(told, points => points.map(({ answer: _answer, ...p }) => p))
+  const page = after(pageIn(back, ui), back, [{ type: 'point-ok', name: 'Rule 1' }, { type: 'leave-points' }], T0 + 910)
+  expect(marksIn(back, page)[0]).toBe('ok')
 })
 
 test('a question stays open while an answer to one of its points is lost, whatever the inbox model says', () => {
@@ -307,6 +333,12 @@ test('a question stays open while an answer to one of its points is lost, whatev
   const queued = deliveredAs(sent(all, 'send').held, 'queued')
   expect(openAfter(endedUnconfirmed(queued))).toBe(true)
   expect(openAfter(arrivedIn(queued))).toBe(false)
+
+  const told = arrivedIn(queued)
+  const newer = after(pageIn(told), told, comment('Rule 1', 'Much shorter'), T0 + 950)
+  const again = deliveredAs(sent(newer, 'send', told, T0 + 960).held, 'queued', 'd2')
+  expect(openAfter(endedUnconfirmed(again, 'd2'))).toBe(true)
+  expect(openAfter(arrivedIn(again, 'd2'))).toBe(false)
 })
 
 test('a forked session has only the answers that reached the agent', () => {

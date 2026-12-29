@@ -7,6 +7,7 @@ import { MCP_TAB_ICONS, TAB_ADDRESS, TAB_MIME } from '../../core/view/mcp-tab'
 import { addsTabPr } from '../../core/runtime/host-prs'
 import { toolCallText } from '../../core/runtime/tool-answer'
 import { withPreviewPages } from '../../core/runtime/preview-pages'
+import type { PreviewPages } from '../../core/runtime/preview-pages'
 import { recorded } from '../../core/runtime/session-presses'
 import { reconcileUpdateStatus } from '../../core/runtime/session-host'
 import type { HerdrTerminal } from '../../node-host/herdr-terminal'
@@ -55,6 +56,8 @@ export type ServerDeps = HostDeps & {
   spawn?: (args: string[]) => EventStream
   /** Runs `fn` every `ms`. Returns how to stop. */
   every: (ms: number, fn: () => void) => () => void
+  /** Each session's previews pages. Without it, no page is written. */
+  previewPages?: PreviewPages
   followHerdrPresses?: (apply: ApplyPress) => (() => void) | null
   followLocalPresses?: (apply: LocalApply) => (() => void) | null
   /** Calls `heard` with each session whose saved state changed, as when a hook saved it. */

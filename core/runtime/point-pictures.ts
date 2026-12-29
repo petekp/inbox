@@ -20,8 +20,6 @@ export type PictureFiles = Omit<PreviewFiles, 'list'> & {
   size(path: string): Promise<number | null>
   /** Copies a file as one changed now, first making the folder when it is missing. */
   copy(from: string, to: string): Promise<void>
-  /** Marks a file as changed now. */
-  touch(path: string): Promise<void>
   /** Renames a file, over any file of that name. */
   move(from: string, to: string): Promise<void>
   /** The file's first `count` bytes. */
@@ -35,6 +33,8 @@ export const PICTURES_MAX_BYTES = 250 * 1024 * 1024
 
 /** How long a copy under a passing name stays, and how long one process waits before it looks for old copies again. */
 const STAGED_KEEP_MS = 60 * 60 * 1000
+/** How long a closed question holds its copies, since Undo or a refused message can open it again. */
+const CLOSED_HOLD_MS = 60 * 60 * 1000
 const SWEEP_MS = 24 * 60 * 60 * 1000
 
 const SHORT_HEAD = 4096
@@ -44,11 +44,13 @@ const LONG_HEAD = 256 * 1024
 const COPY = '[0-9a-f]+-\\d+\\.(?:png|jpg|webp|gif|svg)'
 const COPY_NAME = new RegExp(`^${COPY}$`)
 /**
- * An empty file beside a copy says that an open question of one session names it. The session writes it again once a
- * day, so its date says when that session last ran.
+ * An empty file beside a copy says that a question of one session names it, and whether that question is open. The
+ * session writes an open one again once a day, so its date says when that session last ran. A closed one's date says
+ * when the question closed.
  */
-const HOLD_NAME = new RegExp(`^(${COPY})\\.open-(.+)$`)
-const holdName = (place: PreviewPlace, copy: string) => `${copy}.open-${place.prefix}`
+type Hold = 'open' | 'closed'
+const HOLD_NAME = new RegExp(`^(${COPY})\\.(open|closed)-.+$`)
+const holdName = (place: PreviewPlace, copy: string, hold: Hold) => `${copy}.${hold}-${place.prefix}`
 const STAGED = 'new-'
 
 let stagedCount = 0
@@ -83,20 +85,34 @@ async function stage(
   return { path, name: `${await files.contentId(path)}-${size}.${head.kind}`, size }
 }
 
-type Copy = { name: string; size: number; mtimeMs: number; heldAt: number | null }
+/** When a session last held a copy for an open question and for a closed one, or null when none does. */
+type Holds = Record<Hold, number | null>
+type Copy = ListedFile & Holds
 
-/** The copies in `listed`, with when a session last held each. */
-function copiesOf(listed: readonly ListedFile[]): Map<string, Copy> {
-  const heldAt = new Map<string, number>()
+const NO_COPY_HOLDS: Holds = { open: null, closed: null }
+
+/** The holds on each copy in `listed`, by its name. */
+function holdsIn(listed: readonly ListedFile[]): Map<string, Holds> {
+  const holds = new Map<string, Holds>()
   for (const { name, mtimeMs } of listed) {
-    const copy = HOLD_NAME.exec(name)?.[1]
-    if (copy !== undefined) heldAt.set(copy, Math.max(mtimeMs, heldAt.get(copy) ?? 0))
+    const [, copy, hold] = HOLD_NAME.exec(name) ?? []
+    if (copy === undefined || (hold !== 'open' && hold !== 'closed')) continue
+    const known = holds.get(copy) ?? NO_COPY_HOLDS
+    holds.set(copy, { ...known, [hold]: Math.max(mtimeMs, known[hold] ?? 0) })
   }
 
-  return new Map(
-    listed.filter(f => COPY_NAME.test(f.name)).map(f => [f.name, { ...f, heldAt: heldAt.get(f.name) ?? null }]),
-  )
+  return holds
 }
+
+function copiesOf(listed: readonly ListedFile[]): Map<string, Copy> {
+  const holds = holdsIn(listed)
+  const copies = listed.filter(f => COPY_NAME.test(f.name))
+
+  return new Map(copies.map(f => [f.name, { ...f, ...(holds.get(f.name) ?? NO_COPY_HOLDS) }]))
+}
+
+/** When a question last named copy `f`, as far as its files say. */
+const namedAt = (f: Copy) => Math.max(f.mtimeMs, f.open ?? 0, f.closed ?? 0)
 
 const sizeOf = (copies: Iterable<Copy>) => [...copies].reduce((sum, f) => sum + f.size, 0)
 
@@ -104,7 +120,8 @@ const sizeOf = (copies: Iterable<Copy>) => [...copies].reduce((sum, f) => sum + 
  * Whether a copy may go to make room. A session that has not run for `PREVIEW_PAGE_KEEP_MS` no longer holds its copies,
  * or questions nobody comes back to would fill the folder for good.
  */
-const isFree = ({ heldAt }: Copy, now: number) => heldAt === null || now - heldAt >= PREVIEW_PAGE_KEEP_MS
+const isFree = ({ open, closed }: Holds, now: number) =>
+  now - (open ?? -Infinity) >= PREVIEW_PAGE_KEEP_MS && now - (closed ?? -Infinity) >= CLOSED_HOLD_MS
 
 /**
  * Removes copy `name`, and gives whether it went. It moves the copy aside and only then reads who holds it, since
@@ -120,8 +137,7 @@ async function removeFree(files: PictureFiles, folder: string, name: string, now
   )
   if (!isAside) return (await files.size(path)) === null
   const holds = (await files.list(folder)).filter(f => HOLD_NAME.exec(f.name)?.[1] === name)
-  const isHeld = holds.some(f => now - f.mtimeMs < PREVIEW_PAGE_KEEP_MS)
-  if (isHeld) {
+  if (!isFree(holdsIn(holds).get(name) ?? NO_COPY_HOLDS, now)) {
     await files.move(aside, path)
     return false
   }
@@ -135,10 +151,9 @@ async function keepStaged(files: PictureFiles, place: PreviewPlace, staged: read
   const folder = place.pictures
   const copies = copiesOf(await files.list(folder))
   const isNeeded = new Set(staged.map(s => s.name))
-  const freeSince = (f: Copy) => f.heldAt ?? f.mtimeMs
   const removable = [...copies.values()]
     .filter(f => !isNeeded.has(f.name) && isFree(f, now))
-    .toSorted((a, b) => freeSince(a) - freeSince(b))
+    .toSorted((a, b) => namedAt(a) - namedAt(b))
   let total = sizeOf(copies.values())
   const kept = new Map<Staged, PictureCopy>()
   for (const s of staged) {
@@ -154,9 +169,9 @@ async function keepStaged(files: PictureFiles, place: PreviewPlace, staged: read
       kept.set(s, { problem: 'the pictures folder is full' })
       continue
     }
-    await files.write(`${folder}/${holdName(place, s.name)}`, '')
+    await files.write(`${folder}/${holdName(place, s.name, 'open')}`, '')
     await files.move(s.path, `${folder}/${s.name}`)
-    copies.set(s.name, { name: s.name, size: s.size, mtimeMs: now, heldAt: now })
+    copies.set(s.name, { name: s.name, size: s.size, mtimeMs: now, open: now, closed: null })
     total += added
     kept.set(s, { path: `${folder}/${s.name}` })
   }
@@ -211,23 +226,26 @@ function copiesIn(folder: string, points: readonly Point[] = []): string[] {
 
 const sweptAt = new Map<string, number>()
 
-/** Removes the copies nobody has held for `PREVIEW_PAGE_KEEP_MS`, and what a stopped copy left. */
+/** When the file under passing name `name` got it, which its own date does not say of a copy moved aside. */
+const stagedAt = (name: string) => Number(name.slice(STAGED.length).split('-')[0])
+
+/** Removes the copies no question has named for `PREVIEW_PAGE_KEEP_MS`, and what a stopped copy left. */
 async function sweep(files: PictureFiles, folder: string, now: number): Promise<void> {
   const listed = await files.list(folder)
   const copies = copiesOf(listed)
-  for (const { name, heldAt, mtimeMs } of copies.values())
-    if (heldAt === null && now - mtimeMs >= PREVIEW_PAGE_KEEP_MS) await removeFree(files, folder, name, now)
+  for (const f of copies.values())
+    if (f.open === null && now - namedAt(f) >= PREVIEW_PAGE_KEEP_MS) await removeFree(files, folder, f.name, now)
   const isLeftOver = ({ name, mtimeMs }: ListedFile) => {
+    if (name.startsWith(STAGED)) return now - stagedAt(name) >= STAGED_KEEP_MS
     const held = HOLD_NAME.exec(name)?.[1]
-    const isStray = name.startsWith(STAGED) || (held !== undefined && !copies.has(held))
-    return isStray && now - mtimeMs >= STAGED_KEEP_MS
+    return held !== undefined && !copies.has(held) && now - mtimeMs >= STAGED_KEEP_MS
   }
   await Promise.all(listed.filter(isLeftOver).map(f => files.remove(`${folder}/${f.name}`)))
 }
 
 /**
- * Holds the copies that the session's open questions name, and lets go of its others, which starts their
- * `PREVIEW_PAGE_KEEP_MS`. Once a day it also removes every session's old copies. A hold newer than
+ * Holds the copies that the session's open questions name, and marks its others as those of closed ones, which starts
+ * their `PREVIEW_PAGE_KEEP_MS`. Once a day it also removes every session's old copies. An open hold newer than
  * `PREVIEW_PAGE_NEW_MS` stays, since its record may not be saved yet, or `ledger` may be older than it.
  */
 export async function syncPointPictures(
@@ -245,13 +263,15 @@ export async function syncPointPictures(
     const listed = await files.list(folder)
     const changedAt = new Map(listed.map(f => [f.name, f.mtimeMs]))
     for (const name of copiesOf(listed).keys()) {
-      const hold = holdName(place, name)
-      const heldFor = now - (changedAt.get(hold) ?? -Infinity)
+      const openHold = holdName(place, name, 'open')
+      const closedHold = holdName(place, name, 'closed')
+      const heldFor = now - (changedAt.get(openHold) ?? -Infinity)
       if (open.has(name)) {
-        if (heldFor >= SWEEP_MS) await files.write(`${folder}/${hold}`, '')
-      } else if (changedAt.has(hold) && heldFor >= PREVIEW_PAGE_NEW_MS) {
-        await files.touch(`${folder}/${name}`)
-        await files.remove(`${folder}/${hold}`)
+        if (heldFor >= SWEEP_MS) await files.write(`${folder}/${openHold}`, '')
+        if (changedAt.has(closedHold)) await files.remove(`${folder}/${closedHold}`)
+      } else if (changedAt.has(openHold) && heldFor >= PREVIEW_PAGE_NEW_MS) {
+        await files.write(`${folder}/${closedHold}`, '')
+        await files.remove(`${folder}/${openHold}`)
       }
     }
     if (!isSweepDue) return
