@@ -1,5 +1,6 @@
 import type { Update } from '../core/domain/reply-parse'
 import type { Item, Ledger } from '../types'
+import { NO_SESSION_PRS } from '../core/domain/help-steps'
 import { readOffer } from '../core/domain/milestone-offer'
 import { withMilestoneOfferSettled } from '../core/runtime/milestone-offer-settled'
 import { emptySession } from '../core/view/session-files'
@@ -91,7 +92,7 @@ function approvalProblem(ledger: Ledger, added: Item[], expected: Approval): str
   const result = applyPress(ledger, undefined, choice.press, {
     now: (item.at ?? 0) + 1,
     turnsStarted: ledger.turn,
-    sessionPrs: { tracked: [], repo: null },
+    sessionPrs: NO_SESSION_PRS,
     holdMs: 500,
     comparePage: '',
     compareInBackground: false,

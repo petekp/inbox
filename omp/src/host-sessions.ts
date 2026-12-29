@@ -38,6 +38,7 @@ import { wakeAfterSettle } from '../../core/runtime/host-press'
 import { nodeStatusRecords } from '../../node-host/status-record-files'
 import { screenTabOf } from '../../core/view/tabs'
 import { version } from '../package.json'
+import { copyFileText } from '../../core/domain/file-text'
 import { openTarget } from '../../core/domain/open-targets'
 import { exclusiveRun, pruneSessions, readState, statusCallsInOrder, updateState, viewerLeases } from './state'
 import type { OmpState } from './state'
@@ -295,7 +296,9 @@ export function sessionCalls(context: HostContext) {
           ? NO_CONVERSATION_SCROLL
           : effect.kind === 'copy'
             ? deps.copy(effect.text)
-            : openTarget(run, effect.target, cwd, deps.home),
+            : effect.kind === 'copy-file'
+              ? copyFileText(run, effect.path, cwd, deps.copy)
+              : openTarget(run, effect.target, cwd, deps.home),
       refreshPrsIfDue: async () => fetchPrsWhenDue(ctx, true),
       checkDelegatesIfDue: async () => checkDelegatesWhenDue(ctx),
       refreshPrs: () =>
