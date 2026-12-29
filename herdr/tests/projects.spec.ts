@@ -30,6 +30,8 @@ import {
   toAll,
   withStepNoRowNames,
   writeAsks,
+  visitAllAgain,
+  bringNewRows,
 } from './agents'
 import { allOf, sessionFiles, setExtraTerminals } from './gpui-stand-in'
 
@@ -99,6 +101,7 @@ test('a goal shows three things that wait, and a press shows the rest in place',
 test('a press on a goal shows the steps left that no row names, and another hides them', async () => {
   const panel = await onAll(HERE)
   await withStepNoRowNames(panel, HERE, 'Release notes written')
+  visitAllAgain(panel)
   const left = `left ${keyOf(HERE)}`
   const pressGoal = () => {
     panel.click(found(panel.paint(), `press goal ${keyOf(HERE)}`))
@@ -164,7 +167,7 @@ test('the cursor leaves a row that closes', async () => {
   const panel = await onAll(LEAD)
   buttonOf(panel, scopedRow(WORKER, 'd12'), 'Explain')
   await writeAsks(panel, WORKER, false)
-  panel.paint()
+  visitAllAgain(panel)
   expect(settledIds(panel)).not.toContain(scopedRow(WORKER, 'd12'))
   expect(stopIds(panel)).toContain(selectedOn(panel) ?? '')
 })
@@ -180,7 +183,7 @@ test('a row whose answer was not taken shows past the three rows once the person
   panel.paint()
   later(GIVE_UP_MS)
   await reread(panel)
-  panel.paint()
+  bringNewRows(panel)
   expect(rowsOf(panel, HERE)).toContain(answered)
 })
 
@@ -193,6 +196,7 @@ test('a reply stays open past the three rows of the goal its session moves under
   setExtraTerminals([{ ...terminalOf(HERE), labels }, terminalOf(LEAD), terminalOf(SAME_ID), terminalOf(WORKER)])
   for (let draws = 0; draws < 3; draws += 1) panel.paint()
   await panel.settle()
+  visitAllAgain(panel)
   const { blocks } = panel.panel
   const goal = blocks.findIndex(b => b.id === `goal ${keyOf(LEAD)}`)
   const fold = blocks.findIndex(b => b.id === `more ${keyOf(LEAD)}`)
@@ -212,7 +216,7 @@ test('the line over rows that are all settled does not call them open', async ()
   file.session.prViews = { ...file.session.prViews, views: {}, branchRef: null }
   sessionFiles.set(pathOf(HERE), JSON.stringify(file))
   await reread(panel)
-  panel.paint()
+  visitAllAgain(panel)
   const more = `more ${keyOf(HERE)}`
   expect(foldText(panel, more)).toBe('1 more open')
   panel.click(buttonOf(panel, scopedRow(HERE, 'd13'), 'Dismiss'))
@@ -227,6 +231,8 @@ test('a session has a row in its project while its terminal is blocked, with no 
   const idsWhile = (status: string, program = terminalOf(WORKER).program, state = 'live') => {
     const worker = { ...terminalOf(WORKER, program), status, state }
     setExtraTerminals([terminalOf(LEAD), terminalOf(SAME_ID), worker])
+    panel.paint()
+    visitAllAgain(panel)
     return settledIds(panel)
   }
   await writeAsks(panel, WORKER, false)
@@ -254,6 +260,7 @@ test('a project opens and goes back to one line with no word cut, no jump and no
   const panel = await withLeadQuiet()
   const quiet = await settledBlocks(panel)
   await writeAsks(panel, LEAD, true)
+  visitAllAgain(panel)
   const busy = await settledBlocks(panel)
   expect([quiet, busy].map(all => all.find(b => b.id === projectId(LEAD))?.kind)).toEqual(['work', 'project'])
   for (const [from, to] of [

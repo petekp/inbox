@@ -1,0 +1,96 @@
+import { describe, expect } from 'claude-code/testing'
+import { test } from './test-with-timeout'
+import type { SessionSummary, SummaryAsk } from '../core/domain/session-tree'
+import { projectsPage, type ProjectRow } from '../core/view/projects-page'
+import { buildScopedView, type ScopedView } from '../core/view/scoped-view'
+import {
+  newRowsLabel,
+  saysTheSame,
+  stillView,
+  waitingFor,
+  withLiveMarks,
+  type PressedRows,
+} from '../core/view/still-page'
+import { ask, keyOf, session } from './scoped-sessions'
+
+const viewOf = (summaries: SessionSummary[]) => buildScopedView({ summaries, scope: { kind: 'all' } })
+const at = (harbor: SummaryAsk[], tides: SummaryAsk[] = [], isWorking = false) =>
+  viewOf([session('Harbor', null, { asks: harbor, isTurnRunning: isWorking }), session('Tides', null, { asks: tides })])
+const projectsIn = (view: ScopedView) => projectsPage(view, []).projects
+const still = (shown: ScopedView, view: ScopedView, pressed: PressedRows = new Map()) =>
+  stillView(shown, { view, pressed, isSame: saysTheSame })
+const idsIn = (view: ScopedView) => view.asks.map(r => r.ask.id)
+const rowId = (name: string, id: string) => `scoped:${keyOf(name)}/${id}`
+const waiting = (shown: ScopedView, live: ScopedView) => waitingFor(projectsIn(still(shown, live)), projectsIn(live))
+const rowsOf = (view: ScopedView): ProjectRow[] =>
+  projectsIn(view).flatMap(p => p.goals.flatMap(g => [...g.rows, ...g.more]))
+
+describe('still-page', () => {
+  test('keeps the rows of the page while others come, change and close', () => {
+    const shown = at([ask('i1', 10), ask('i2', 5)])
+    const live = at([ask('i3', 20), { ...ask('i1', 10), title: 'Asked anew' }], [ask('i4', 30)])
+    const page = still(shown, live)
+
+    expect(idsIn(page)).toEqual(idsIn(shown))
+    expect(page.asks.map(r => r.ask.title)).toEqual(shown.asks.map(r => r.ask.title))
+    expect(rowsOf(page).map(r => r.id)).toEqual(rowsOf(shown).map(r => r.id))
+  })
+
+  test('takes what a press checks from a row that reads the same', () => {
+    const shown = at([{ ...ask('i1', 10), rowVersion: 'old' }])
+    const live = at([{ ...ask('i1', 10), rowVersion: 'new' }])
+
+    expect(still(shown, live).asks.map(r => r.ask.rowVersion)).toEqual(['new'])
+  })
+
+  test('lets go of a row the person closed, and keeps one whose press leaves it open', () => {
+    const shown = at([ask('i1', 10), ask('i2', 5)])
+    const live = at([])
+
+    expect(idsIn(still(shown, live, new Map([[rowId('Harbor', 'i1'), 'closes']])))).toEqual(['i2'])
+    expect(idsIn(still(shown, live, new Map([[rowId('Harbor', 'i1'), 'stays']])))).toEqual(idsIn(shown))
+  })
+
+  test('brings back a row the person took back', () => {
+    const live = at([ask('i1', 10)])
+
+    expect(idsIn(still(at([]), live))).toEqual([])
+    expect(idsIn(still(at([]), live, new Map([[rowId('Harbor', 'i1'), 'closes']])))).toEqual(['i1'])
+  })
+
+  test('names the projects whose rows wait, where the first one goes, and the rows that closed', () => {
+    const shown = at([ask('i1', 10), ask('i2', 5)])
+    const live = at([ask('i1', 10), ask('i3', 1)], [ask('i4', 2)])
+    const { newRows, closed } = waiting(shown, live)
+
+    expect(newRows?.names.toSorted()).toEqual(['Harbor', 'Tides'])
+    expect(newRows?.firstId).toBe(rowId('Harbor', 'i3'))
+    expect(newRows?.afterId).toBe(rowId('Harbor', 'i1'))
+    expect([...closed]).toEqual([rowId('Harbor', 'i2')])
+    expect(waiting(shown, shown)).toEqual({ newRows: null, closed: new Set() })
+  })
+
+  test('counts a question whose words changed as new', () => {
+    const shown = at([ask('i1', 10)])
+
+    expect(waiting(shown, at([{ ...ask('i1', 10), title: 'Asked anew' }])).newRows?.firstId).toBe(rowId('Harbor', 'i1'))
+    expect(waiting(shown, at([ask('i1', 9)])).newRows).toBeNull()
+  })
+
+  test('says which projects work now', () => {
+    const asks = [ask('i1', 10)]
+    const shown = projectsIn(at(asks))
+    const marked = withLiveMarks(shown, projectsIn(at(asks, [], true)))
+
+    expect(shown.find(p => p.name === 'Harbor')?.now.isWorking).toBe(false)
+    expect(marked.find(p => p.name === 'Harbor')?.now.isWorking).toBe(true)
+  })
+
+  test('names one or two projects on the button, and counts the rest', () => {
+    expect([['Harbor'], ['Harbor', 'Tides'], ['Harbor', 'Tides', 'Docks']].map(newRowsLabel)).toEqual([
+      'New from Harbor',
+      'New from Harbor and Tides',
+      'New from Harbor and 2 more',
+    ])
+  })
+})

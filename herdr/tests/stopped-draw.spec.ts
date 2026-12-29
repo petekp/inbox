@@ -281,6 +281,7 @@ test('w opens the folds on screen, and no other, when the draw of one more fold 
     panel.press('w', panel.paint())
     const session = sessionOf(panel)
     await panel.publish({ ...session, ledger: { ...session.ledger, items: [], prs: [] } })
+    panel.panel.scopes.all.isOpening = true
     panel.paint()
     later(SETTLED_MS)
     const onScreen = drawn(panel)

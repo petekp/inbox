@@ -4,12 +4,14 @@ import type { CachedSession } from './cached-session'
 import type { ReadHooks } from './entry-reads'
 import { HerdrProvider, type HerdrTerminalRecord } from './herdr-provider'
 import type { Place } from './place'
+import { ReadRound } from './read-round'
 import { ReadGate } from './reads'
 import type { ScopeContext } from './scope-context'
 import type { HomeKey } from './session-homes'
 import type { SessionStore } from './session-store'
 import type { SessionPage } from './session-page'
-import { ScopedList, type ListHost } from './scoped-list'
+import type { ListHost } from './list-host'
+import { ScopedList } from './scoped-list'
 import { TypedSaves } from './typed-saves'
 
 const SCOPED_REFRESH_MS = 3_000
@@ -139,8 +141,15 @@ export class ScopeController implements ListHost {
   /** Herdr can refuse a task. A later tick can retry the same read. */
   refresh(cx: ScopeContext): void {
     this.refreshes.run(EVERY_SESSION, true, cx, async runCx => {
-      await this.readAll(runCx)
-      if (this.settleReplies()) runCx.notify()
+      const round = new ReadRound(runCx)
+      const hooks = this.hooks.readHooks?.(runCx) ?? {}
+      const changed = () => {
+        hooks.changeWaits?.()
+        round.changed()
+      }
+      await this.provider.refresh(runCx, true, Date.now(), { ...hooks, changed })
+      if (this.settleReplies()) round.changed()
+      round.draw()
     })
   }
 

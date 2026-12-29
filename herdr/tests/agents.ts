@@ -153,6 +153,16 @@ export function toAll(panel: Panel) {
     panel.click(found(root, 'back'))
 }
 
+export function visitAllAgain(panel: Panel) {
+  panel.panel.scopes.all.isOpening = true
+  panel.paint()
+}
+
+export function bringNewRows(panel: Panel) {
+  panel.click(found(panel.paint(), 'button all-new-rows'))
+  panel.paint()
+}
+
 export function nameOn(root: Painted, a: Agent): Painted {
   const key = keyOf(a)
   const ids = [

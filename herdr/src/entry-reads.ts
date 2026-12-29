@@ -18,6 +18,8 @@ export type ReadHooks = {
   settled?(key: SessionKey, home: HomeKey): void
   /** It changed what the scope draws. */
   changed?(): void
+  /** It changed what the scope draws, which the draw at the end of its round shows. */
+  changeWaits?(): void
   /** It ended, whatever it found. It began at `begunAt`. */
   ended?(key: SessionKey, begunAt: number): void
 }

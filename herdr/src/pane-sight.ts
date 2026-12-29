@@ -26,6 +26,9 @@ const UNUSED_TURN_MS = 4_000
 /** How long the pages stay at rest for the reads that start as the pane comes back into sight or comes to a page. */
 const LONGEST_READ_MS = 3_000
 
+/** How long after the pane comes back into sight All can still take its order anew, for the reads that begin then. */
+const RETURN_ARRANGE_MS = 1_000
+
 /** What a page shows: one session, rows of many, as All and a coordinator's page do, or neither, as Help. */
 type Shows = SessionKey | 'list' | null
 
@@ -74,6 +77,11 @@ export class PaneSight {
     this.isPageDue = true
   }
 
+  /** A read found something that a draw still to be asked for shows, so the page before it is not the last at rest. */
+  changeWaits(): void {
+    this.isPageDue = true
+  }
+
   /**
    * The person acted on the rows as they are, so they keep their order until the pane was hidden again. Gives whether
    * a page begun before could still change it.
@@ -86,6 +94,11 @@ export class PaneSight {
 
   private get isSortedAfresh(): boolean {
     return this.state !== 'in' && !this.isInUse
+  }
+
+  /** `isSortedAfresh` for a page that holds still once the person looks at it: not after its first moments back. */
+  private isArrangedAgain(now: number): boolean {
+    return this.isSortedAfresh && (this.isOut || !isPast(this.cameAt, RETURN_ARRANGE_MS, now))
   }
 
   /** The person used the pane, so they see it, however late its draws are. */
@@ -204,7 +217,13 @@ export class PaneSight {
     now: number,
     shows: Shows,
     isBehind = false,
-  ): { isAtRest: boolean; isSortedAfresh: boolean; isNextAtRest: boolean; shown: () => void } {
+  ): {
+    isAtRest: boolean
+    isSortedAfresh: boolean
+    isArrangedAgain: boolean
+    isNextAtRest: boolean
+    shown: () => void
+  } {
     const { made } = this.returns
     this.isPageDue = false
     this.shows = shows
@@ -215,6 +234,7 @@ export class PaneSight {
     return {
       isAtRest: this.state !== 'in',
       isSortedAfresh: this.isSortedAfresh,
+      isArrangedAgain: this.isArrangedAgain(now),
       isNextAtRest,
       shown: () => {
         this.returns.shown = Math.max(this.returns.shown, made)
@@ -320,6 +340,7 @@ export function readHooksOf(look: Pick<Look, 'sight' | 'page' | 'shownNext' | 's
     heardOfPress: () => look.steps.heardOfPress(),
     settled: (key, home) => shownOf(key, home)?.settled(cx),
     changed: () => cx.notify(),
+    changeWaits: () => look.sight.changeWaits(),
     ended: (key, begunAt) => look.sight.readEnded(key, begunAt),
   }
 }

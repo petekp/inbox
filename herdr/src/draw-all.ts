@@ -1,7 +1,7 @@
 import type { ResumeAllDraw } from './resume-all'
 import type { LocalResult } from '../../types'
 import type { SessionKey } from '../../core/domain/session-tree'
-import { PROJECTS_COPY, projectsPage } from '../../core/view/projects-page'
+import { PROJECTS_COPY } from '../../core/view/projects-page'
 import type { ShownOrder } from '../../core/view/scoped-cards'
 import { groupScopedAsks } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
@@ -13,14 +13,16 @@ import { moreFoldId, projectsItems } from './draw-projects'
 import type { ScopedActionTarget, ScopedDrawResult, ScopedReplyTarget } from './draw-scoped'
 import { rowFeedbackOf } from './draw-scoped-ask'
 import { prFeedbackOf } from './draw-scoped-rows'
-import { degradedBanners, emptyTabBlock, onlyOfItsKind } from './draw-scoped-tree'
+import { degradedBanners, emptyTabBlock, onlyOfItsKind, type PageBanner } from './draw-scoped-tree'
 import { notTakingPressesBanners } from './draw-press-reading'
 import { isResumeResultDue } from './resume-all'
 import type { RowClock } from './row-clock'
 import type { RowSession } from './row-inputs'
+import { arrangedPage, closedElsewhere } from './still-all'
+import type { StillInputs } from './still-list'
 
 /** What a list of several sessions' rows draws from. */
-export type ListScreen = {
+export type ListScreen = Partial<StillInputs> & {
   view: ScopedView
   selectedKey: string | null
   /** The session on the terminal the look follows. */
@@ -42,6 +44,7 @@ export type ListScreen = {
   broughtBack?: ReadonlySet<string>
   clock: RowClock
   lookup: (key: SessionKey) => RowSession | undefined
+  sessions?: ReadonlyMap<SessionKey, RowSession>
 }
 
 /**
@@ -62,13 +65,10 @@ function resumeLineOf(view: ScopedView, draw: ResumeAllDraw | undefined, clock: 
  * The rows a goal shows past its limit: one with an open reply, each an Undo opened again, and each whose last press
  * failed or may be lost, so the person sees it.
  */
-function alwaysShownRows({
-  view,
-  typing,
-  pressErrors = new Map(),
-  broughtBack,
-  lookup,
-}: ListScreen): ReadonlySet<string> {
+function alwaysShownRows(
+  view: ScopedView,
+  { typing, pressErrors = new Map(), broughtBack, lookup }: ListScreen,
+): ReadonlySet<string> {
   const mayBeLost = (row: ScopedAskRow) => {
     const line = rowFeedbackOf(
       scopedAskId(row),
@@ -102,20 +102,50 @@ const mutedLine = (id: string, text: string): Block => ({
   depth: 0,
 })
 
+/** A line that says nothing for now, at the height it had. */
+const NO_WORDS = String.fromCharCode(0xa0)
+
+/** All before its first page, while its sessions are read. */
+const readingScreen = (unreadSessions: number): ScopedDrawResult => ({
+  tabs: [],
+  banners: [],
+  blocks: [mutedLine('all-reading', PROJECTS_COPY.readingFirst(unreadSessions))],
+  actions: new Map(),
+  replyTargets: new Map(),
+  selectedKey: null,
+  isReading: true,
+})
+
 export function drawAllScreen(o: ListScreen): ScopedDrawResult {
-  const { view, selectedKey, expandedFolds, clock, lookup, resumeAll } = o
+  const { view: live, selectedKey, expandedFolds, clock, lookup, resumeAll, still = null, firstReadsUntil = null } = o
+  if (firstReadsUntil !== null && clock.of(now => now < firstReadsUntil)) return readingScreen(live.unreadSessions)
   const actions = new Map<string, ScopedActionTarget>()
   const replyTargets = new Map<string, ScopedReplyTarget>()
-  const banners = [...degradedBanners(view), ...notTakingPressesBanners(view.status.nodes, lookup).map(onlyOfItsKind)]
-  const { projects, unreadSessions, order } = projectsPage(view, o.shownOrder ?? [], {
-    alwaysShown: alwaysShownRows(o),
+  const bannersOf = (view: ScopedView): PageBanner[] => [
+    ...degradedBanners(view),
+    ...notTakingPressesBanners(view.status.nodes, lookup).map(onlyOfItsKind),
+  ]
+  const page = arrangedPage({
+    live,
+    sessions: o.sessions ?? new Map(),
+    lookup,
+    still,
+    pressed: o.pressedRows ?? new Map(),
+    order: o.shownOrder ?? [],
+    isOpening: o.isOpening === true,
+    placing: o.placing ?? null,
     isMoreShown: key => expandedFolds.has(moreFoldId(key)),
-    isOpening: o.isOpening,
+    alwaysShown: view => alwaysShownRows(view, o),
+    bannersOf,
   })
+  const { view, projects, order, newRows, closed } = page
+  const { banners } = page.still
+  const isArranged = page.view === live
+  const kept = { still: page.still, isArranged, newRows }
 
   if (projects.length === 0) {
     const empty = emptyTabBlock(view, 'needsYou', clock.now())
-    return { tabs: [], banners, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [] }
+    return { tabs: [], banners, actions, replyTargets, selectedKey: null, blocks: empty ? [empty] : [], ...kept }
   }
 
   const items = projectsItems(projects, expandedFolds)
@@ -134,20 +164,27 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   }
   const resumeLine = resumeLineOf(view, resumeAll, clock)
   const isAllClear = view.canSayNothingNeeded && !projects.some(p => p.isOpen)
+  const isStillClear = live.canSayNothingNeeded && newRows === null
+  const { unreadSessions } = live
+  const readingLine = unreadSessions > 0 ? PROJECTS_COPY.reading(unreadSessions) : NO_WORDS
 
   return {
     tabs: [],
     banners,
     blocks: [
       ...(resumeLine ? [resumeLine.block] : []),
-      ...(isAllClear ? [mutedLine('all-clear', PROJECTS_COPY.clear)] : []),
-      ...items.map(i => i.block({ ui, actions, replyTargets, lookup, clock })),
-      ...(unreadSessions > 0 ? [mutedLine('all-reading', PROJECTS_COPY.reading(unreadSessions))] : []),
+      ...(isAllClear ? [mutedLine('all-clear', isStillClear ? PROJECTS_COPY.clear : NO_WORDS)] : []),
+      ...items.map(i => {
+        const block = i.block({ ui, actions, replyTargets, lookup: page.lookupFor(i.id), clock })
+        return closed.has(i.id) ? closedElsewhere(block) : block
+      }),
+      ...(view.unreadSessions > 0 ? [mutedLine('all-reading', readingLine)] : []),
     ],
     actions,
     replyTargets,
     selectedKey: effectiveSelected,
     resumeAll: resumeLine?.resumeAll,
     order,
+    ...kept,
   }
 }

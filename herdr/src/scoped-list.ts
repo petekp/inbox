@@ -8,37 +8,19 @@ import type { LocalResult } from '../../types'
 import type { Button } from './blocks'
 import type { ScopedActionTarget } from './draw-scoped'
 import { scopedFoldAll } from './fold-all'
-import type { HerdrProvider } from './herdr-provider'
+import { providerHomeMismatch, type ListHost, type PressTerms } from './list-host'
 import { neverStartedLine, notAppliedText } from './out'
 import { PressStart, type UnstartedEnd } from './press-start'
 import { ResumeAll, RESUME_ALL_ID } from './resume-all'
 import type { HostActions, ScopeContext } from './scope-context'
-import type { HomeKey } from './session-homes'
 import { sessionInputs, withSessionsOf, type RowInputs, type TabRows } from './row-inputs'
 import type { Sessions } from './scope'
 import { NO_ROWS, rowsFor, type DrawnRows, type RowsDraw } from './scope-draw'
 import { dropPassed, openHere } from './scoped-open-here'
 import { SentReplies } from './sent-replies'
 import { SettledViews } from './settled-views'
-
-const providerHomeMismatch = (provider: HerdrProvider, key: SessionKey, home: HomeKey | undefined) =>
-  provider.entryOf(key)?.homeKey !== home
-
-type PressTerms = Omit<Parameters<HerdrProvider['apply']>[2], 'uiPressId' | 'now' | 'onSent' | 'onTaken'>
-
-/** What the lists of several sessions share: the sessions, one count of press ids, and what the look does as a list changes. */
-export type ListHost = {
-  readonly provider: HerdrProvider
-  readonly presses: { nextId: number }
-  /** Reads every session once a press went out, and settles every list's sent replies. */
-  readAfterPress(cx: ScopeContext): Promise<void>
-  /** Saves what the person typed for session `key`, before a press of it goes out. */
-  saveTyped(key: SessionKey, cx: ScopeContext): Promise<void>
-  onField(isMove: boolean): void
-  onMoved(isPress: boolean): void
-  /** Tells the look why a press on row `blockId` was not applied. */
-  onRefused(blockId: string, reason: string): void
-}
+import { NEW_ROWS_ID } from './still-all'
+import { NO_STILL, StillList } from './still-list'
 
 /** All's list, or that of the other sessions' rows on one session's page: its selection, folds, open field and drafts, and the presses made on it. */
 export class ScopedList {
@@ -57,6 +39,7 @@ export class ScopedList {
   readonly sentReplies = new SentReplies()
   readonly settled = new SettledViews()
   private readonly resumeAll = new ResumeAll()
+  private readonly still = new StillList()
   drawn: DrawnRows = NO_ROWS
   /** The rows last worked out, even when Herdr cut off the rest of that step, or null once the pane went to another page. */
   private lastRows: RowsDraw | null = null
@@ -89,6 +72,7 @@ export class ScopedList {
   /** Lets go of the sessions the rows were built from, while nobody can see the pane. The next draw builds them again. */
   rest(): void {
     this.lastRows = null
+    this.still.forget()
   }
 
   useList(): void {
@@ -176,6 +160,7 @@ export class ScopedList {
       await this.host.readAfterPress(runCx)
     }
     this.moved(true)
+    this.still.acted(blockId)
     const view = entry?.view
     this.sentReplies.add({ blockId, sessionKey, rowId, uiPressId, text: trimmed, hint, moves: this.moves }, view)
     const sending = { sessionKey, press, uiPressId }
@@ -324,6 +309,15 @@ export class ScopedList {
     else if (event.type === 'fold-all') this.toggleAllFolds(cx, event.isOpening)
   }
 
+  /** Puts the rows that wait in their places and goes to the first, unless a field is open. */
+  private placeNewRows({ newRows }: DrawnRows, cx: ScopeContext): void {
+    if (newRows === null) return
+    this.still.place(newRows.firstId)
+    if (this.typing === null) this.selectedKey = newRows.firstId
+    this.moved(true)
+    cx.notify()
+  }
+
   /** Runs what `button` does, as `rows` showed it. By now other rows can have its id. */
   handleButton(button: Button, rows: DrawnRows, cx: ScopeContext, hostActions?: HostActions): void {
     const { does } = button
@@ -339,8 +333,10 @@ export class ScopedList {
       cx.notify()
       return
     }
+    if (button.id === NEW_ROWS_ID) return this.placeNewRows(rows, cx)
     if (button.id === RESUME_ALL_ID) {
       this.moved(true)
+      for (const { sessionKey } of rows.resume.offered?.sessions ?? []) this.still.acted(`scoped:${sessionKey}/session`)
       const { provider, presses } = this.host
       this.resumeAll.send(
         rows.resume.offered,
@@ -377,6 +373,7 @@ export class ScopedList {
       return
     }
     if (!press) return
+    this.still.pressedOn(target.sessionKey, press)
     if (target.opens) {
       const entry = provider.entryOf(target.sessionKey)
       const { opens } = target
@@ -408,6 +405,7 @@ export class ScopedList {
   /** Opens the row an Undo brought back, unless a field is open. */
   private reopen(blockId: string, heldReply: ScopedActionTarget['heldReply']): void {
     this.settled.bringBack(blockId)
+    this.still.acted(blockId)
     if (heldReply && !this.drafts.get(blockId)?.trim()) this.drafts.set(blockId, heldReply.text)
     if (this.typing !== null) return
     this.collapsedRows.delete(blockId)
@@ -461,6 +459,7 @@ export class ScopedList {
       resumeAll: this.resumeAll.drawInput(key => listed.sessions.get(key), pressErrors),
       lastRowIds: this.drawn.rowIds,
       lastNextByTab: this.drawn.nextByTab,
+      ...(scope.kind === 'all' ? this.still.inputs(shownOrder, sessions.unread, Date.now()) : NO_STILL),
     }
   }
 
@@ -494,7 +493,8 @@ export class ScopedList {
     if (this.typing === typing) this.typing = drawn.typing
     if (this.typing === null) this.typingHint = null
     this.shownOrder = drawn.shownOrder
-    if (rows === this.lastRows) this.isOpening = false
+    if (rows === this.lastRows && !rows.isReading) this.isOpening = false
+    this.still.drew(rows.read.inputs, drawn.still, rows.isArranged === true)
     this.resumeAll.drew(drawn.resume)
   }
 }
