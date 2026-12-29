@@ -45,7 +45,11 @@ test('a point takes an OK or a comment, each taking the other’s place, and a s
 
 test('Send names how many answers go, and All good names the points it leaves out', () => {
   const ui = twoAnswered()
-  expect(shown(opened())).toMatchObject({ send: { label: 'Send', press: null }, allGood: { label: 'All good' } })
+  expect(shown(opened())).toMatchObject({
+    send: { label: 'Send', press: null },
+    allGood: { label: 'All good' },
+    startsAt: null,
+  })
   expect(shown(ui)).toMatchObject({
     send: { label: 'Send 2 of 4' },
     allGood: { label: 'All good but 3' },

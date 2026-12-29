@@ -37,7 +37,7 @@ A build older than points can open on answers that were sent and are still on th
 
 Unsent answers last as long as typed words do today: with the session in Claude Code, Codex, omp and Antigravity, for 30 days after the session was last seen in Herdr, and on the device in Exact, the iPhone and web app. They go when their message arrives or the person dismisses the question. Each app keeps its own unsent answers, as it keeps its own typed words. Sharing them would change every reply, so this plan leaves it out.
 
-The page opens at the first point without an answer. Inbox works that out from the answers, so it saves no scroll position. The row reads "3 of 7 answered".
+The page opens at the first point without an answer, or at its top when that is point 1. Inbox works that out from the answers, so it saves no scroll position. The row reads "3 of 7 answered".
 
 ## What goes back to the agent
 
@@ -108,7 +108,7 @@ Herdr 0.1.21 passes. A throwaway mod drew seven points with pictures in the real
 | A key typed in the fourth field, to the end of its draw | 0.6 to 2.7 ms, first key 7.3 ms | 1 to 5.7 ms |
 | Time between frames while scrolling, median and longest | 17 ms and 70 ms | the same |
 
-No script runs while the page scrolls. The terminals beside it also cause gaps of up to 68 ms with nothing scrolling, so the longest gaps may not come from the page. The probe did not run inside Inbox's own look, so pull request 3 measures the real page again.
+No script runs while the page scrolls. The terminals beside it also cause gaps of up to 68 ms with nothing scrolling, so the longest gaps may not come from the page. On Inbox's real page, 144 draws took 5.7 ms at most.
 
 Herdr drew PNG, JPEG, WebP, GIF, SVG, BMP and TIFF. It drew nothing, and showed no message, for AVIF, a broken file, a missing file, a path outside its app home, a PNG 17,000 pixels wide and a PNG of 30 MB. A PNG of 14 MB and one 9,000 pixels wide did draw. A tall picture runs out of its box unless the box clips it. A file that arrives after the page is drawn may stay blank, so the copy is made first.
 

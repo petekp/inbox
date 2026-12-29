@@ -57,7 +57,7 @@ export type PointsPage = {
   id: string
   title: string
   points: PointView[]
-  /** The first point without an answer, where the page opens. */
+  /** The first point without an answer, where the page opens. Null when the page opens at its top. */
   startsAt: string | null
   send: PointsSend
   /** Null once every point has an answer. */
@@ -209,12 +209,13 @@ export function pointsPage(ui: UiState, view: SessionView, look: Look): PointsPa
     r => r.comment.trim() !== '' || wordsIn(field, r.name) !== null,
   )
   const hasRest = states.some(s => s.answer === null)
+  const firstOpen = states.find(s => !s.isAnswered)
 
   return {
     id: item.id,
     title: row.title,
     points: [...states.map(s => pointView(s, field, row, look)), ...removed.map(r => removedView(r, field))],
-    startsAt: states.find(s => !s.isAnswered)?.point.name ?? null,
+    startsAt: firstOpen && firstOpen !== states[0] ? firstOpen.point.name : null,
     send: sendOf(item, sendLabel(states), answers),
     allGood: hasRest ? sendOf(item, allGoodLabel(states), givenAnswers(withRestOk(points, unsent))) : null,
     okRest: hasRest ? { label: 'OK the rest', event: { type: 'ok-rest' } } : null,
