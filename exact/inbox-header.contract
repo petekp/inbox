@@ -32,7 +32,7 @@ component ActionBanner
         if body != ""
           text body color="ink.muted"
       if label != ""
-        button press=pressIfAvailable aria-disabled=isUnavailable appearance="none" border-width=1 border-style="solid" border-color="border.key" border-radius=14 background-color="surface.bg" color="ink.primary" padding="3px 12px" min-height=28 box-sizing="border-box" flex-shrink=0 opacity=(isUnavailable ? 0.4 : 1) transition=heldDim(held and not disabled)
+        button press=pressIfAvailable aria-disabled=isUnavailable appearance="none" border-width=1 border-style="solid" border-color="border.key" border-radius=14 background-color="surface.bg" color="ink.primary" padding="3px 12px" min-height=28 box-sizing="border-box" flex-shrink=0 opacity=(isUnavailable ? 0.4 : 1) animation=heldDim(held and not disabled)
           :active
             background-color=(isUnavailable ? "surface.bg" : "surface.key-pressed")
           text label font-weight=buttonWeight() white-space="nowrap"
