@@ -186,6 +186,9 @@
         "options": "^Start$"
       },
       {
+        "openItems": 1
+      },
+      {
         "cleanFormat": true
       }
     ]
@@ -276,6 +279,13 @@
     "checks": [
       {
         "offer": "m3"
+      },
+      {
+        "waiting": "^Start",
+        "options": "^Start$"
+      },
+      {
+        "openItems": 1
       },
       {
         "cleanFormat": true

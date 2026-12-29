@@ -206,6 +206,18 @@ test('work on what the person typed ends the offer, unless its reply makes it ag
   await again.turn({ prompt: 'Fix the typo first', reply: 'Fixed. Ready for phase 2.', ledger: READY, during: working })
   expect(again.rows()).toEqual([ROW])
 
+  const stopped = await offered()
+  await stopped.start('go')
+  await stopped.set(s => turnEnded(working(s), 1_500_000, undefined, 'cancelled'))
+  expect(stopped.rows()).toEqual([])
+  await stopped.turn({ reply: 'Where was I?' })
+  expect(stopped.rows()).toEqual([])
+
+  const quit = await offered()
+  await quit.start('go')
+  await quit.set(s => cutOffTurn(working(s), 2_000_000))
+  expect(quit.rows()).toEqual([])
+
   const unread = await offered()
   await unread.turn({ prompt: 'go', reply: 'Done.', ledger: null, during: working })
   expect(unread.rows()).toEqual([])

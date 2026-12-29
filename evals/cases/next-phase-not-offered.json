@@ -574,6 +574,9 @@
         "offer": "m2"
       },
       {
+        "openItems": 3
+      },
+      {
         "cleanFormat": true
       }
     ]

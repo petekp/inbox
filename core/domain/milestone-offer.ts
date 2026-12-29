@@ -11,6 +11,8 @@ import { hasAgentPlan } from './status-agent-plan'
 const NL = '\n'
 export const START = 'Start'
 const MAX_OTHER_STEPS = 2
+/** What stands in the line for no other step, or for the start that is always there. */
+const NO_OTHER_STEP = /^(?:[-–—]|none|n\/a|start)$/i
 
 /** The offer an answer of the inbox model holds: the id of the milestone, and the other steps the reply offered. */
 export type OfferLine = { id: string; steps: string[] }
@@ -41,7 +43,7 @@ export function readOffer(value: string): OfferLine | null {
   const steps = given
     .split(/\s+\/\s+/)
     .map(step => plainText(step).trim())
-    .filter(step => step !== '' && step !== '-' && step.toLowerCase() !== START.toLowerCase())
+    .filter(step => step !== '' && !NO_OTHER_STEP.test(step))
 
   return { id, steps: [...new Set(steps)].slice(0, MAX_OTHER_STEPS) }
 }
@@ -80,7 +82,7 @@ const answerTo = (ledger: Ledger, id: string): string | undefined =>
 const NO_WORK = /^(?:called inbox__|asked the user in a dialog)/
 
 /** Whether the person's typed words started the turn of `x` and the agent did work in it, which may be the milestone's. */
-const isWorkOnTypedWords = ({ person, press, activity }: ReadTurn): boolean =>
+export const isWorkOnTypedWords = ({ person, press, activity }: ReadTurn): boolean =>
   person !== null && press === null && activity.some(line => !NO_WORK.test(line))
 
 /** What the offer needs of a turn the inbox model read. */

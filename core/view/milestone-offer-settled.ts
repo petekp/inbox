@@ -4,23 +4,26 @@
 import type { Ledger, MilestoneOffer, Session } from '../../types'
 import { inIdOrder } from '../domain/ledger-close'
 import { isMessageOnItsWay } from '../domain/last-actions'
-import { START, startAsk } from '../domain/milestone-offer'
+import { isWorkOnTypedWords, START, startAsk } from '../domain/milestone-offer'
 import { isReplyAction } from '../domain/presses'
 import { hasAgentPlan } from '../domain/status-agent-plan'
 import { withStatusOfWork } from './status-milestone-mark'
 
-/**
- * Whether the ledger call and the Status call read every turn that ended with a reply, and no turn runs. A turn that was
- * cancelled or failed has no reply to read.
- */
-function isEveryTurnRead({ presence, pending, overviewTurn, turn }: Session): boolean {
-  const { isTurnRunning, turnsStarted, turnsApplied, lastTurnEnd } = presence
-  const isStatusCurrent = pending.length === 0 && overviewTurn >= turnsApplied
+/** Whether the last turn ended with no reply for the inbox model to read: it was cancelled, failed or cut off. */
+function endedWithNoReply({ presence, turn }: Session): boolean {
+  const { isTurnRunning, turnsStarted, lastTurnEnd } = presence
   const isCutOff = turn.cutOff?.turnsStarted === turnsStarted
   const isLastTurnStopped = lastTurnEnd?.turn === turnsStarted && lastTurnEnd.how !== 'finished'
-  const endedWithNoReply = isCutOff || (isLastTurnStopped && !lastTurnEnd.isStillRead)
 
-  return !isTurnRunning && isStatusCurrent && (turnsApplied >= turnsStarted || endedWithNoReply)
+  return !isTurnRunning && (isCutOff || (isLastTurnStopped && !lastTurnEnd.isStillRead))
+}
+
+/** Whether the ledger call and the Status call read every turn that ended with a reply, and no turn runs. */
+function isEveryTurnRead(s: Session): boolean {
+  const { isTurnRunning, turnsStarted, turnsApplied } = s.presence
+  const isStatusCurrent = s.pending.length === 0 && s.overviewTurn >= turnsApplied
+
+  return !isTurnRunning && isStatusCurrent && (turnsApplied >= turnsStarted || endedWithNoReply(s))
 }
 
 const closeOf = (ledger: Ledger, id: string) => ledger.closed.findLast(c => c.id === id)
@@ -124,8 +127,10 @@ function withOffer<S extends Session>(s: S, offer: MilestoneOffer | null): S {
 export function withMilestoneOfferSettled<S extends Session>(s: S): S {
   const saved = s.ledger.milestoneOffer
   if (!saved) return s.ledger.items.some(i => i.startsMilestone !== undefined) ? withOffer(s, null) : s
-  const offer = offerOfPlan(s.ledger)
-  if (offer === null) return withOffer(withHeldStartTakenBack(s, saved.item.id), null)
+  const planned = offerOfPlan(s.ledger)
+  if (planned === null) return withOffer(withHeldStartTakenBack(s, saved.item.id), null)
+  const hasStoppedWork = endedWithNoReply(s) && isWorkOnTypedWords(s.turn)
+  const offer: MilestoneOffer = hasStoppedWork ? { ...planned, isOver: true } : planned
   const isOver = offer.isOver === true && !hasMessageOut(s, offer.item.id)
   if (isOver || isRepliedTo(s, offer.item.id)) return withOffer(s, null)
   const { id } = offer.item
