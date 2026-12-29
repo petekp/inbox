@@ -1,7 +1,7 @@
 import type { Milestone, SessionStatus, StatusGoal } from '../../types'
 import { type Host } from './model-text'
 import type { Op } from './status'
-import { namesOtherVersion, NL, stems } from './status-limits'
+import { hasSameWords, namesOtherVersion, NL, stems } from './status-limits'
 import { duration } from './text'
 
 /** Whether the agent set the goal's milestones and holds them, also once the goal is met. */
@@ -67,15 +67,18 @@ function isGoalEdit(text: string, typed: string): boolean {
 
 /**
  * The goal with the words the person `typed`, when they edit one that is not met and holds milestones the agent set,
- * also between their release and the answer that settles it. Else null.
+ * also between their release and the answer that settles it. Else null. The milestones are then the agent's again, and it
+ * has yet to read of the change.
  */
 export function editedPlanGoal(o: SessionStatus, typed: string): StatusGoal | null {
   const g = o.goal
-  const isPlan = g !== null && g.metAt === null && (isSetByAgent(o) || g.releasedSetAt !== undefined)
+  if (g === null || g.metAt !== null || !isGoalEdit(g.text, typed)) return null
+  const { releasedSetAt, isAgentToldLeft: _, editedFrom = g.text, ...goal } = g
+  const agentSetAt = g.agentSetAt ?? releasedSetAt
+  if (agentSetAt === undefined) return null
+  const isBackToFirstWords = hasSameWords(editedFrom, typed)
 
-  return isPlan && isGoalEdit(g.text, typed)
-    ? { ...g, text: typed, source: 'typed', editedFrom: g.editedFrom ?? g.text }
-    : null
+  return { ...goal, text: typed, source: 'typed', agentSetAt, ...(isBackToFirstWords ? {} : { editedFrom }) }
 }
 
 /** What the agent reads once, beside a prompt, after the person edited the words of the goal whose milestones it set. */

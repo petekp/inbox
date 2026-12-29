@@ -2,7 +2,7 @@ import type { Session } from '../../types'
 import type { Host } from '../domain/model-text'
 import {
   goalEditedText,
-  hasAgentPlan,
+  isSetByAgent,
   planLeftText,
   withAgentToldLeft,
   withoutEditedFrom,
@@ -17,7 +17,7 @@ export function withGoalEditedNote<S extends Session>(
 ): { state: S; notes: string[] } {
   const o = r.state.ledger.overview
   const before = o?.goal?.editedFrom
-  if (o === null || before === undefined || !hasAgentPlan(o)) return r
+  if (o === null || before === undefined || !isSetByAgent(o)) return r
 
   return {
     state: { ...r.state, ledger: { ...r.state.ledger, overview: withoutEditedFrom(o) } },

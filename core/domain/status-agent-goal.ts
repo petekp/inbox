@@ -36,10 +36,14 @@ const isDropped = (m: Milestone) => m.status === 'dropped'
 const matchedById = (o: SessionStatus, named: readonly AgentMilestone[]): (Milestone | null)[] =>
   named.map(n => o.milestones.find(m => m.id === n.id) ?? null)
 
-/** The milestone the page holds for each one of the call, by the call's id, else by a name no id of the call claims. */
-function matched(o: SessionStatus, named: readonly AgentMilestone[]): (Milestone | null)[] {
+/** The milestone the page holds for each one of the call, by the call's id, else by a name no id of the call claims. One in `remove` matches no name. */
+function matched(
+  o: SessionStatus,
+  named: readonly AgentMilestone[],
+  remove: ReadonlySet<string>,
+): (Milestone | null)[] {
   const byId = matchedById(o, named)
-  const claimed = new Set(byId.flatMap(m => (m ? [m.id] : [])))
+  const claimed = new Set([...remove, ...byId.flatMap(m => (m ? [m.id] : []))])
 
   return named.map((n, at) => {
     const own = byId[at] ?? null
@@ -140,10 +144,10 @@ export function withAgentGoal(
       (isNearlySame && !isUnclear) ||
       (g.metAt === null && !g.isAwaitingMilestones && live.length > 0 && live.every(m => listedIds.has(m.id))))
   const isSameList = isSameGoal && !g.isAwaitingMilestones
-  const found = isSameList ? matched(o, call.milestones) : matchedById(o, call.milestones)
+  const found = isSameList ? matched(o, call.milestones, call.remove) : matchedById(o, call.milestones)
   const foundIds = new Set(found.flatMap(m => (m ? [m.id] : [])))
   const leftOut = live.filter(m => !foundIds.has(m.id) && !call.remove.has(m.id))
-  const isStarted = (m: Milestone) => m.status !== 'queued' || (isSameList && hasLinkedWork(o, m))
+  const isStarted = (m: Milestone) => m.status !== 'queued' || ((isSameList || isUnclear) && hasLinkedWork(o, m))
   const isUnmetList = g !== null && g.metAt === null && !g.isAwaitingMilestones
   const kept = isSameList || ((call.isCallerUnknown || isUnclear) && isUnmetList) ? leftOut.filter(isStarted) : []
   if (kept.length > 0) return { why: 'left-out', milestones: kept, isSameList }

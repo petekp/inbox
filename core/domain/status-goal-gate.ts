@@ -124,10 +124,10 @@ function withPlanReleased(o: SessionStatus): SessionStatus {
   return { ...o, goal: { ...goal, source: goal.source === 'typed' ? 'typed' : 'inferred', releasedSetAt } }
 }
 
-/** Whether an answer applied at `now` started or finished work on the goal. One that parks a milestone, or folds other work away, did not. */
+/** Whether an answer applied at `now` moved work on the goal. One that parks a milestone, or folds other work away, did not. */
 function isWorkResumed(o: SessionStatus, now: number): boolean {
   const kept = new Set(o.milestones.filter(m => m.status !== 'dropped').map(m => m.id))
-  const isMoved = (x: Subject | Milestone) => x.changedAt === now && (x.status === 'working' || x.status === 'done')
+  const isMoved = (x: Subject | Milestone) => x.changedAt === now && x.status !== 'queued' && x.status !== 'dropped'
 
   return (
     o.milestones.some(isMoved) ||

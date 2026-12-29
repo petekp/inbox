@@ -39,6 +39,8 @@ const goalPress = (s: Session, action: 'remove-goal' | 'type', now: number, text
   return { ...s, ledger: r.ledger }
 }
 
+const wordChanges = (notes: string[]) => notes.filter(note => note.includes('the user changed the goal'))
+
 test('another goal starts a milestone of a reused name anew, and one named by id keeps its state and work', () => {
   const byName = call(underWay(), { goal: 'Sync rewritten', milestones: phases(['Import', 'Export']) }, 3 * MIN)
   const everyName = call(underWay(), { goal: 'Sync rewritten', milestones: phases() }, 3 * MIN)
@@ -240,8 +242,9 @@ test('a goal removed in an older save stays removed until the work changes', () 
 test('the agent reads once that the person edited the words of its goal, with both wordings and the milestones that stayed', () => {
   const edited = goalPress(underWay(), 'type', 3 * MIN, 'Notes v3.0.0 on the web store')
   const first = prompted(upgradeSession(JSON.parse(JSON.stringify(edited))), 4 * MIN)
-  const wordChanges = (notes: string[]) => notes.filter(note => note.includes('the user changed the goal'))
+  const undone = goalPress(edited, 'type', 4 * MIN, GOAL)
 
+  expect(wordChanges(prompted(undone, 5 * MIN).notes)).toEqual([])
   expect(wordChanges(first.notes)).toHaveLength(1)
   expect(wordChanges(first.notes)[0]).toContain(`from "${GOAL}" to "Notes v3.0.0 on the web store"`)
   expect(wordChanges(first.notes)[0]).toContain('- m1: Export (working)')
@@ -251,12 +254,34 @@ test('the agent reads once that the person edited the words of its goal, with bo
   ).toEqual([])
 })
 
-test('words the person edits after the milestones were released still leave them to the answer that reads the turn', () => {
-  const edited = goalPress(ended(told()), 'type', LEFT_AT + 4 * MIN, 'Notes 3.0 live')
-  const resumed = answered(edited, 'SET: m1 | working | rows again', LEFT_AT + 5 * MIN)
+test('milestones stay the agent’s when the person edits the goal around their release, and the agent reads both notes', () => {
+  const during = ended(goalPress(told(), 'type', LEFT_AT + 2 * MIN, 'Notes 3.0 live'))
+  const after = goalPress(ended(told()), 'type', LEFT_AT + 4 * MIN, 'Notes 3.0 live')
 
-  expect(listed(edited)).toHaveLength(9)
-  expect(listed(answered(resumed, 'DROP: m9 | later', LEFT_AT + 6 * MIN))).toContain('m9 Launch queued')
+  for (const edited of [during, after]) {
+    const s = answered(edited, 'SET: s1 | working | second page\nDROP: m9 | later', LEFT_AT + 5 * MIN)
+    const { notes } = prompted(s, LEFT_AT + 6 * MIN)
+
+    expect(listed(s)).toContain('m9 Launch queued')
+    expect(wordChanges(notes)).toHaveLength(1)
+    expect(outOfDate(notes)).toHaveLength(1)
+  }
+})
+
+test('the agent reads of edited words also when a late answer has met the goal, and its new list opens the goal again', () => {
+  const s = call(
+    holding(null),
+    { goal: 'Billing page shipped', milestones: [{ name: 'Tested', status: 'done' }, { name: 'Out' }] },
+    MIN,
+  ).state
+  const met = answered(goalPress(s, 'type', 2 * MIN, 'Settings page shipped'), 'DONE: m2 | out', 3 * MIN)
+  const read = prompted(met, 4 * MIN)
+  const next = call(read.state, { milestones: phases(['Drawn', 'Tested']), remove: ['m1', 'm2'] }, 5 * MIN).state
+
+  expect(statusOf(met).goal?.metAt).toBe(3 * MIN)
+  expect(wordChanges(read.notes)).toHaveLength(1)
+  expect(statusOf(next).goal).toMatchObject({ text: 'Settings page shipped', metAt: null })
+  expect(listed(next).filter(m => !m.endsWith('dropped'))).toEqual(['m3 Drawn queued', 'm4 Tested queued'])
 })
 
 test('an answer that read the milestones before they were released leaves the choice to the answer that read the turn', () => {
@@ -278,6 +303,14 @@ test('an answer that read the milestones before they were released leaves the ch
   expect(statusOf(resumed).goal?.source).toBe('agent')
 })
 
+test('released milestones go back to the agent when the turn’s answer has their work waiting outside the session', () => {
+  for (const lines of [
+    'SET: m1 | waits-on-other | PR in review',
+    'NEW: waits-on-other | CSV export | PR in review\nSERVES: CSV export | m1',
+  ])
+    expect(statusOf(answered(ended(told()), lines, LEFT_AT + 4 * MIN)).goal?.source).toBe('agent')
+})
+
 test('released milestones stay the Status call’s when its answer only parks one or folds away other work', () => {
   for (const lines of ['SET: m1 | queued | parked for now', 'DROP: s3 | folded in | s2'])
     expect(statusOf(answered(ended(told()), lines, LEFT_AT + 4 * MIN)).goal?.source).toBe('inferred')
@@ -297,6 +330,9 @@ test('a goal that swaps one word of a long one takes over no finished milestone 
 
   expect(refused.state.ledger).toBe(s.ledger)
   expect(refused.result).toContain('leaves out "Built", "Tested"')
+  expect(
+    call(answered(s, 'NEW: queued | Store page | -\nSERVES: Store page | m3', 90_000), other, 2 * MIN).result,
+  ).toContain('leaves out "Built", "Tested", "Out"')
   expect(listed(call(s, { ...other, remove: ['m1', 'm2'] }, 2 * MIN).state)).toEqual([
     'm4 Built queued',
     'm5 Tested queued',
