@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { open, readdir, readFile, rename, stat, utimes } from 'node:fs/promises'
+import { open, readdir, readFile, rename, stat } from 'node:fs/promises'
 
 import type { ClientId } from '../core/domain/client-features'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
@@ -32,7 +32,6 @@ const files: PictureFiles = {
       () => null,
     ),
   copy: async (from, to) => writePrivateFile(to, await readFile(from)),
-  touch: path => utimes(path, new Date(), new Date()),
   move: rename,
   head: async (path, count) => {
     const handle = await open(path)

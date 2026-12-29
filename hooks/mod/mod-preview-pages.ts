@@ -49,7 +49,6 @@ function previewFiles(m: PreviewCalls): PictureFiles {
       await makeFolderOf(to)
       await run(['cp', '--', from, to])
     },
-    touch: async path => void (await run(['touch', '-c', '--', path])),
     move: async (from, to) => void (await run(['mv', '-f', '--', from, to])),
     head: async (path, count) => {
       const bytes = await run(['od', '-An', '-v', '-tu1', '-N', String(count), path])

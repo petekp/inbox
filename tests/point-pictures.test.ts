@@ -54,7 +54,6 @@ function memoryFiles(clock: { now: number }) {
     read: async path => (saved.has(path) ? String.fromCharCode(...get(path).bytes) : null),
     write: async (path, text) => put(path, Uint8Array.from([...text].map(c => c.charCodeAt(0)))),
     remove: async path => void saved.delete(path),
-    touch: async path => put(path, get(path).bytes, get(path).size),
     size: async path => saved.get(path)?.size ?? null,
     copy: async (from, to) => put(to, get(from).bytes, get(from).size),
     move: async (from, to) => {
@@ -237,6 +236,36 @@ describe('the pictures folder', () => {
     await fill(w, 'last', range(170, 63), true)
     await fill(w, 'final', range(1, 10), true)
     expect(w.copies()).not.toContain(picture)
+  })
+
+  test('keeps a picture for an hour after its question closes, while a fork or a refused message can still show it', async () => {
+    const w = world()
+    const { ledger, closed, picture } = await recorded(w)
+    await w.sync('a', closed)
+    await fill(w, 'full', range(1, 20), true)
+    w.put('/work/more.png', png(10, 10, 99), PICTURES_MAX_BYTES - 21 * large + 1)
+    const refused = await w.record(['/work/more.png', ''])
+    expect(refused.ledger.items[0]?.points?.[0]?.noPicture).toBeDefined()
+    expect(w.copies()).toContain(picture)
+
+    await w.sync('fork', ledger)
+    w.clock.now += PREVIEW_PAGE_KEEP_MS - DAY
+    await fill(w, 'last', range(101, 70), true)
+    expect(w.copies()).toContain(picture)
+  })
+
+  test('leaves a picture another process has just moved aside, however old it is, and clears one left there', async () => {
+    const w = world()
+    const { picture } = await recorded(w)
+    const movedAt = w.clock.now + 30 * DAY
+    const aside = `${picture.slice(0, picture.lastIndexOf('/'))}/new-${movedAt}-other-0`
+    await w.files.move(picture, aside)
+    w.clock.now = movedAt + MINUTE
+    await w.sync('b', EMPTY)
+    expect(await w.files.size(aside)).toBe(large)
+    w.clock.now += DAY
+    await w.sync('b', EMPTY)
+    expect(await w.files.size(aside)).toBe(null)
   })
 
   test('keeps a picture another process holds just as it is being removed', async () => {

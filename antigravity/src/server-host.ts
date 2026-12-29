@@ -19,14 +19,12 @@ import { startedFile, startHerdrFile } from '../../core/remote/herdr-app'
 import type { StartedFile } from '../../core/remote/herdr-app'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { startLocalPress } from '../../core/remote/local-press'
-import { NO_CONVERSATION_SCROLL, wakeAfterSettle } from '../../core/runtime/host-press'
+import { wakeAfterSettle } from '../../core/runtime/host-press'
 import type { PressOutcome } from '../../core/runtime/host-press'
 import { fetchPrs, prFetchTracker } from '../../core/runtime/host-prs'
 import { isPrsTabViewed } from '../../core/runtime/remote-viewers'
 import type { ViewerStore } from '../../core/runtime/remote-viewers'
-import { sessionPreviews } from '../../core/runtime/preview-pages'
-import type { PreviewPages } from '../../core/runtime/preview-pages'
-import { orderedKeys } from '../../core/runtime/session-host'
+import { NO_CONVERSATION_SCROLL, orderedKeys } from '../../core/runtime/session-host'
 import type { SessionHost } from '../../core/runtime/session-host'
 import { statusChanged } from '../../core/runtime/session-status'
 import { copyToClipboard } from '../../node-host/clipboard'
@@ -55,8 +53,6 @@ export type HostDeps = {
   home: string
   /** The page template for a comparison, beside the server's bundle. */
   comparePage: string
-  /** Each session's previews pages. Without it, no page is written. */
-  previewPages?: PreviewPages
   /** Reports each state the server writes to the Herdr look and the session summary. */
   onWrite?: OnWrite
   /** The Herdr terminal agy runs in, which the delegate check asks about. */
@@ -219,7 +215,6 @@ export function agySessions(
 
         return deps.during(() => delivery.deliver(s, text, deliveryId))
       },
-      keepPreviews: deps.previewPages && sessionPreviews(deps.previewPages, id)?.write,
       isDeliveryHeldUntilRun: true,
       supportsResume: true,
       perform: async (s, e) =>
