@@ -6,6 +6,8 @@ import { SLIDE_MS } from '../src/slide'
 import {
   LEAD,
   WORKER,
+  type Panel,
+  activePage,
   buttonOf,
   fileOf,
   found,
@@ -13,13 +15,13 @@ import {
   nameOn,
   now,
   pageRow,
+  paintUpdate,
   pathOf,
   reread,
   scopedRow,
   startedAfresh,
   toAll,
   writeAsks,
-  type Panel,
 } from './agents'
 import { allOf, focusTerminal, hostTasks, sessionFiles, typeIn, writtenFiles } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
@@ -49,8 +51,8 @@ const HOUR_MS = 3_600_000
 const isSliding = (root: Painted) => pagesOn(root).length > 1
 
 const isAskOpen = (root: Painted) => {
-  const row = allOf(root).find(n => n.id === ASK)
-  return row !== undefined && allOf(row).some(n => n.text === '✓') === false
+  const row = allOf(activePage(root)).find(n => n.id === ASK)
+  return row !== undefined && !allOf(row).some(n => n.text === '✓')
 }
 
 const isNameOf =
@@ -84,6 +86,7 @@ test('a clock set back as a page slides in ends the wait', async () => {
   await changedInSlide(panel)
   expect(isSliding(drawAfter(panel, FRAME_MS))).toBe(false)
   expect(panel.panel.drawn.listHeight).toBe(1_960)
+  paintUpdate(panel)
   expect(isAskOpen(drawAfter(panel, 60_000))).toBe(false)
 })
 
@@ -208,8 +211,8 @@ const doneInSlide: Record<string, { act: (panel: Panel) => void; shows: (panel: 
     shows: panel => panel.panel.blocks.find(b => b.kind === 'row' && b.isSelected)?.id,
   },
   'a press on a row': {
-    act: panel => panel.click(found(panel.drawOnce(), ASK)),
-    shows: panel => allOf(found(panel.drawOnce(), ASK)).some(n => n.label === 'Reply'),
+    act: panel => panel.click(found(activePage(panel.drawOnce()), ASK)),
+    shows: panel => allOf(found(activePage(panel.drawOnce()), ASK)).some(n => n.label === 'Reply'),
   },
   'the answer to a press': {
     act: panel => panel.panel.steps.hand(cx => cx.notify()),
@@ -224,23 +227,24 @@ const doneInSlide: Record<string, { act: (panel: Panel) => void; shows: (panel: 
   },
   'the terminal they go to': {
     act: () => focusTerminal(WORKER.address),
-    shows: panel => allOf(panel.drawOnce()).some(n => n.id === 'page-here' && allOf(n).some(isNameOf(WORKER))),
+    shows: panel =>
+      allOf(activePage(panel.drawOnce())).some(n => n.id === 'page-here' && allOf(n).some(isNameOf(WORKER))),
   },
 }
 
 test('a reply typed while its page slides in shows at each key', async () => {
   const panel = await slidingToAll()
-  panel.click(found(panel.drawOnce(), ASK))
+  panel.click(found(activePage(panel.drawOnce()), ASK))
   await panel.settle()
   for (let frames = 0; frames < 6; frames += 1) drawAfter(panel, FRAME_MS)
-  const reply = allOf(found(panel.drawOnce(), ASK)).find(n => n.label === 'Reply')
+  const reply = allOf(found(activePage(panel.drawOnce()), ASK)).find(n => n.label === 'Reply')
   if (reply === undefined) throw new Error('Reply is not drawn')
   panel.click(reply)
   await panel.settle()
   panel.drawAsked()
   const { input } = panel.panel
   if (input === null) throw new Error('no reply is open')
-  const isFieldDrawn = () => allOf(panel.drawOnce()).some(n => n.field === (input.state as unknown))
+  const isFieldDrawn = () => allOf(activePage(panel.drawOnce())).some(n => n.field === (input.state as unknown))
   const { heights } = panel.panel.drawn
   typeIn(input.state, 'Ship on Friday')
   panel.drawAsked()

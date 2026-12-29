@@ -11,6 +11,7 @@ import type { Session } from '../../types'
 import type { Block } from '../src/blocks'
 import { HERDR_LOOK, applyEvents, lookUiOf } from '../src/controller'
 import { rowWaits, tabBlocks } from '../src/draw'
+import { paintPage, paintUntil, paintUpdate } from './agents'
 import { AGENT, NOW, demoEnvelopeText, demoScreen, withDismissedAsk } from './fixtures'
 import {
   allOf,
@@ -37,7 +38,7 @@ function found<T>(value: T | null | undefined, what: string): T {
 
 const nodeOf = (panel: Panel, id: string) =>
   found(
-    allOf(panel.paint()).find(n => n.id === id),
+    allOf(paintPage(panel)).find(n => n.id === id),
     id,
   )
 const buttonOf = (panel: Panel, rowId: string, label: string) =>
@@ -144,12 +145,18 @@ test('the agent’s close of the open row opens the next row only once the list 
     panel.click(nodeOf(panel, 'row d13'))
     later(2 * FOLD_QUIET_MS)
     if (isScrolled) useList(panel, 'wheel')
+    const { page } = panel.panel
     await panel.publish(closedByAgent(demo(), 'd13', clock))
-    panel.paint()
+    const published = page.entry?.held.read
+    if (published?.is !== 'read') throw new Error('The closed row was not published')
+    paintUntil(
+      panel,
+      () => page.readSession === published && page.view !== null && panel.panel.viewDrawn(page) === page.view,
+    )
     const atClose = selectedIn(panel.panel.blocks)
     later(FOLD_QUIET_MS)
     panel.run([{ type: 'tick' }])
-    panel.paint()
+    paintUpdate(panel)
 
     return [atClose, selectedIn(panel.panel.blocks)]
   }
@@ -198,12 +205,12 @@ test('a reply folds its row at the press, and Cancel opens the row with the word
   typeIn(found(panel.panel.input, 'the reply field').state, 'Use the cache')
   panel.click(buttonOf(panel, 'd13', 'Send'))
   expect(panel.panel.page.ui.typing).toBeNull()
-  panel.paint()
+  paintUpdate(panel)
   later(SETTLED_MS / 2)
   panel.paint()
   later(PRESS_GUARD_MS + 1)
   panel.click(buttonOf(panel, 'd13', 'Cancel'))
-  panel.paint()
+  paintUpdate(panel)
   panel.panel.syncInput(false)
   expect(panel.panel.page.ui.typing).toBe('d13')
   expect(panel.panel.input?.state.value()).toBe('Use the cache')
@@ -254,8 +261,7 @@ const OTHER = {
 for (const change of ['unchanged', 'changed']) {
   test(`the pane reads its session's file again when it comes back from All, with the file ${change}`, async () => {
     const file = 'here /app/inbox/sessions/s1.json'
-    const kept = sessionFiles.get(file)
-    const panel = await openPanel()
+    const panel = await opened()
     const before = panel.panel.page.read
     if (before?.is !== 'read') throw new Error('the panel read no session')
     const place = panel.panel.page.entry?.place
@@ -263,17 +269,23 @@ for (const change of ['unchanged', 'changed']) {
     setExtraTerminals([OTHER])
     panel.paint()
     panel.click(nodeOf(panel, 'back'))
-    panel.paint()
+    paintPage(panel)
+    expect(panel.panel.pages.top.is).toBe('all')
     await panel.settle()
     const writtenAt = change === 'changed' ? NOW + 5_000 : before.envelope.writtenAt
     if (change === 'changed') sessionFiles.set(file, demoEnvelopeText({ writtenAt }))
     const reads = spyOn(place, 'read')
-    panel.panel.pages.open('herdr:local:s1', panel.panel.steps.contextOf(panel.cx as never))
-    panel.paint()
-    await panel.settle()
-    expect(reads).toHaveBeenCalledTimes(1)
-    expect(panel.panel.page.readSession?.envelope.writtenAt).toBe(writtenAt)
-    reads.mockRestore()
-    if (kept !== undefined) sessionFiles.set(file, kept)
+    try {
+      panel.click(nodeOf(panel, 'page-here'))
+      paintPage(panel)
+      await panel.settle()
+      paintPage(panel)
+      expect(reads).toHaveBeenCalledTimes(1)
+      expect(panel.panel.page.key).toBe('herdr:local:s1')
+      expect(panel.panel.page.readSession?.envelope.writtenAt).toBe(writtenAt)
+    } finally {
+      reads.mockRestore()
+      sessionFiles.delete(file)
+    }
   })
 }

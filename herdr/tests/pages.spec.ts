@@ -15,6 +15,7 @@ import {
   SAME_ID,
   WORKER,
   type Panel,
+  activePage,
   buttonOf,
   fileOf,
   found,
@@ -24,8 +25,12 @@ import {
   nameOn,
   now,
   openByName,
+  openHelp,
   openedOn,
   pageRow,
+  paintPage,
+  paintUntil,
+  paintUpdate,
   pathOf,
   pressesSent,
   reread,
@@ -48,14 +53,18 @@ import {
   writtenFiles,
 } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
+import { finishSlide, measure } from './page-slides'
 
 beforeEach(startedAfresh)
 
 const textOf = (n: Painted): string => (n.text ?? '') + n.kids.map(textOf).join('')
-const isDrawn = (panel: Panel, id: string) => allOf(panel.paint()).some(n => n.id === id)
-const titleOf = (panel: Panel) => textOf(found(panel.paint(), 'page-title'))
-const backOf = (panel: Panel) => textOf(found(panel.paint(), 'back'))
-const press = (panel: Panel, id: string) => panel.click(found(panel.paint(), id))
+const isDrawn = (panel: Panel, id: string) => allOf(paintPage(panel)).some(n => n.id === id)
+const titleOf = (panel: Panel) => textOf(found(paintPage(panel), 'page-title'))
+function titleAndBack(panel: Panel) {
+  const root = paintPage(panel)
+  return [textOf(found(root, 'page-title')), textOf(found(root, 'back'))]
+}
+const press = (panel: Panel, id: string) => panel.click(found(paintPage(panel), id))
 const leftOf = (panel: Panel) => panel.panel.pages.stack.leftKey
 
 for (const to of [SAME_ID, WORKER]) {
@@ -117,8 +126,9 @@ for (const [what, lose] of Object.entries(losses)) {
 
 test('back goes from an opened session to its supervisor, then to All, and each names the page above it', async () => {
   const panel = await openedOn(LEAD)
+  measure(panel)
   openByName(panel, WORKER)
-  expect([titleOf(panel), backOf(panel)]).toEqual([WORKER.address, LEAD.address])
+  expect(titleAndBack(panel)).toEqual([WORKER.address, LEAD.address])
   press(panel, 'back')
   expect([titleOf(panel), leftOf(panel)]).toEqual([LEAD.address, keyOf(WORKER)])
   press(panel, 'back')
@@ -140,12 +150,12 @@ test("only another terminal's page has its name as a button, which goes to that 
   const panel = await openedOn(LEAD)
   expect(isDrawn(panel, 'go-there')).toBe(false)
   openByName(panel, WORKER)
-  press(panel, 'help')
+  openHelp(panel)
   expect(isDrawn(panel, 'go-there')).toBe(false)
   press(panel, 'back')
   const wentTo: (string | undefined)[] = []
   panel.panel.focusTerminal = terminal => void wentTo.push(terminal)
-  const name = found(panel.paint(), 'go-there')
+  const name = found(paintPage(panel), 'go-there')
   expect([name.label, textOf(name)]).toEqual([`${WORKER.address}, go to its terminal`, WORKER.address])
   panel.click(name)
   expect(wentTo).toEqual([WORKER.address])
@@ -159,7 +169,7 @@ test("changing terminals shows that terminal's session with its supervisor above
   const panel = await openedOn(LEAD)
   openByName(panel, WORKER)
   await goTo(panel, SAME_ID)
-  expect([titleOf(panel), backOf(panel)]).toEqual([SAME_ID.address, LEAD.address])
+  expect(titleAndBack(panel)).toEqual([SAME_ID.address, LEAD.address])
   toAll(panel)
   await goTo(panel, WORKER)
   expect(titleOf(panel)).toBe('All sessions')
@@ -168,6 +178,7 @@ test("changing terminals shows that terminal's session with its supervisor above
 test("work in another tab brings the pane back to its terminal's session, from a session's page and from All", async () => {
   const panel = await openedOn(LEAD)
   const visitElsewhere = () => {
+    finishSlide(panel)
     focusTerminal('t9', 'elsewhere')
     panel.panel.checkTab(panel.cx as never)
     focusTerminal(LEAD.address)
@@ -187,7 +198,7 @@ test("work in another tab brings the pane back to its terminal's session, from a
 test('a press on the bar or a name acts only while the page it was drawn on is on top', async () => {
   const panel = await openedOn(LEAD)
   openByName(panel, WORKER)
-  const back = found(panel.paint(), 'back')
+  const back = found(paintPage(panel), 'back')
   panel.click(back)
   panel.click(back)
   expect(titleOf(panel)).toBe(LEAD.address)
@@ -201,7 +212,7 @@ test('a press on the bar or a name acts only while the page it was drawn on is o
 test("an ended agent's page stays until another terminal has focus or a session starts in its terminal", async () => {
   const panel = await openedOn(WORKER)
   const others = [LEAD, SAME_ID].map(a => terminalOf(a))
-  const messageOf = () => allOf(panel.paint()).flatMap(n => n.text ?? [])
+  const messageOf = () => allOf(paintPage(panel)).flatMap(n => n.text ?? [])
   setExtraTerminals([...others, terminalOf(WORKER, AT_SHELL)])
   expect([titleOf(panel), messageOf()]).toEqual([WORKER.address, expect.arrayContaining(['The session ended'])])
   setExtraTerminals([...others, { ...terminalOf(WORKER, AT_SHELL), labels: {} }])
@@ -224,7 +235,7 @@ test('Help has the page it covers above it, and going back shows the page as it 
   const panel = await openedOn(WORKER)
   press(panel, 'tab findings')
   panel.press('?')
-  expect([titleOf(panel), backOf(panel)]).toEqual(['Help', WORKER.address])
+  expect(titleAndBack(panel)).toEqual(['Help', WORKER.address])
   expect(isDrawn(panel, 'tab findings')).toBe(false)
   press(panel, 'back')
   expect([titleOf(panel), panel.panel.page.ui.tab]).toEqual([WORKER.address, 'findings'])
@@ -249,7 +260,7 @@ test('a reply being typed keeps its draft while another page shows, and shows ag
 test('back shows a session scrolled where the person left it', async () => {
   const panel = await openedOn(LEAD)
   const scrollOf = () => {
-    const { scroll } = found(panel.paint(), 'inbox-list')
+    const { scroll } = found(paintPage(panel), 'inbox-list')
     if (!scroll) throw new Error('the list takes no scroll')
     return scroll
   }
@@ -278,7 +289,12 @@ const outOfSight: Record<
     leave: panel => ((copyPlace.isZoomed = true), lookAtTab(panel)),
     comeBack: panel => ((copyPlace.isZoomed = false), lookAtTab(panel)),
   },
-  Help: { leave: panel => press(panel, 'help'), comeBack: panel => press(panel, 'back') },
+  Help: {
+    leave: panel => {
+      openHelp(panel)
+    },
+    comeBack: panel => press(panel, 'back'),
+  },
   "another terminal's page": { leave: panel => goTo(panel, LEAD), comeBack: panel => goTo(panel, HERE) },
 }
 
@@ -299,7 +315,7 @@ function changeFile(panel: Panel, of = HERE) {
   sessionFiles.set(pathOf(of), JSON.stringify({ ...file, session: { ...file.session, ledger: changed } }))
 }
 
-const rowsIn = (root: Painted) => allOf(root).flatMap(n => (n.id?.startsWith('row ') ? [n.id] : []))
+const rowsIn = (root: Painted) => allOf(activePage(root)).flatMap(n => (n.id?.startsWith('row ') ? [n.id] : []))
 
 test('a row closed while the person looks at the page stays in place, and a new one fades in', async () => {
   const panel = await openedOn(HERE)
@@ -330,6 +346,7 @@ test("a change to a session a coordinator runs fades in on its page once the pag
   const panel = await openedOn(LEAD)
   toAll(panel)
   openByName(panel, LEAD)
+  finishSlide(panel)
   await panel.settle()
   panel.paint()
   expect(panel.panel.pages.under).not.toBeNull()
@@ -337,7 +354,7 @@ test("a change to a session a coordinator runs fades in on its page once the pag
   panel.paint()
   later(300)
   await changeRows(panel, WORKER)
-  const root = panel.paint()
+  const root = paintUpdate(panel)
   expect(rowsIn(root)).toContain(scopedRow(WORKER, 'd99'))
   expect(found(root, `drawing scoped:${keyOf(WORKER)}/d99`).style.opacity).toBe(0)
 })
@@ -365,6 +382,7 @@ test("a change to a session a coordinator runs is drawn at rest on the way back 
 test('the rows of a session that started while the pane was hidden are drawn at rest', async () => {
   const panel = await openedOn(HERE)
   toAll(panel)
+  finishSlide(panel)
   await panel.settle()
   const zoomed = outOfSight['a zoomed terminal beside it']
   await zoomed?.leave(panel)
@@ -377,7 +395,7 @@ test('the rows of a session that started while the pane was hidden are drawn at 
   await zoomed?.comeBack(panel)
   panel.paint()
   await panel.settle()
-  const root = panel.paint()
+  const root = paintUpdate(panel)
   const drawings = allOf(root).filter(n => n.id?.startsWith(`drawing scoped:${keyOf(started)}/`))
   expect(drawings.length).toBeGreaterThan(0)
   expect(drawings.filter(n => n.style.opacity !== undefined)).toEqual([])
@@ -395,13 +413,22 @@ for (const from of [WORKER, LEAD])
     await goTo(panel, from)
     await outOfSight['another tab']?.leave(panel)
     later(20_000)
+    const writtenAt = now()
     changeFile(panel, SAME_ID)
     later(1_000)
     focusTerminal(SAME_ID.address)
     lookAtTab(panel)
     panel.panel.render(panel.cx as never)
     await panel.settle()
-    const root = panel.paint()
+    const root = paintUntil(panel, () => {
+      const { page } = panel.panel
+      return (
+        page.key === keyOf(SAME_ID) &&
+        page.readSession?.envelope.writtenAt === writtenAt &&
+        page.view !== null &&
+        panel.panel.viewDrawn(page) === page.view
+      )
+    })
     expect(panel.panel.page.ui.drafts.d13?.text).toBe('Ship')
     expect(rowsIn(root)).toContain('row d99')
     expect(found(root, 'drawing d99').style.opacity).toBeUndefined()
@@ -416,7 +443,7 @@ for (const [where, { leave, comeBack }] of Object.entries(outOfSight)) {
     await changeRows(panel)
     later(1_000)
     await comeBack(panel)
-    const root = panel.paint()
+    const root = paintPage(panel)
     expect(rowsIn(root)).toContain('row d99')
     expect(rowsIn(root)).not.toContain('row d12')
     expect(found(root, 'drawing d99').style.opacity).toBeUndefined()
@@ -463,7 +490,7 @@ function hostWrites(session: Session, id: string, outcome: Outcome) {
 function painted(panel: Panel) {
   for (const ms of [0, 300, 300]) {
     later(ms)
-    panel.paint()
+    paintUpdate(panel)
   }
   return panel.paint()
 }
@@ -488,7 +515,7 @@ async function answerHeld(panel: Panel) {
 }
 
 const heldRowOf = (root: Painted) => {
-  const row = allOf(root).find(n => n.id === pageRow('d11'))
+  const row = allOf(activePage(root)).find(n => n.id === pageRow('d11'))
   const drawn = row ? allOf(row) : []
   const isLive = drawn.some(n => n.label === 'Cancel' && n.click !== null)
   return { isLive, texts: drawn.flatMap(n => n.text ?? []) }

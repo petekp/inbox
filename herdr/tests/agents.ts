@@ -76,8 +76,7 @@ export async function goTo(panel: Panel, at: Agent) {
   focusTerminal(at.address)
   panel.paint()
   await panel.settle()
-  await panel.settle()
-  panel.paint()
+  paintUntil(panel, () => panel.panel.drawn.terminal === at.address)
 }
 
 export async function changedWhileHidden(panel: Panel, change: () => void, beforeReads = () => {}) {
@@ -124,13 +123,55 @@ export function found(root: Painted, id: string): Painted {
   return node
 }
 
-const isDrawn = (panel: Panel, id: string) => allOf(panel.paint()).some(n => n.id === id)
+export const pageBoxes = (root: Painted) => allOf(root).filter(n => /^page \d+$/.test(n.id ?? ''))
+
+export function activePage(root: Painted): Painted {
+  const pages = pageBoxes(root).filter(n => !n.kids.some(k => k.id === 'leaving cover'))
+  const [page] = pages
+  if (!page || pages.length !== 1) throw new Error(`Expected one active page, found ${pages.length}`)
+  return page
+}
+
+export function paintUntil(panel: Panel, ready: () => boolean): Painted {
+  let root = panel.paint()
+  for (let draws = 0; !ready() && draws < 50; draws++) root = panel.drawAsked()
+  if (!ready()) throw new Error('Herdr never drew the requested frame')
+  return root
+}
+
+export function paintUpdate(panel: Panel): Painted {
+  const { steps } = panel.panel
+  const before = steps.onScreen
+  return paintUntil(panel, () => steps.onScreen !== before && !steps.isBehind())
+}
+
+export function paintPage(panel: Panel): Painted {
+  return activePage(paintUntil(panel, () => !panel.panel.steps.isBehind()))
+}
+
+export function openHelp(panel: Panel) {
+  panel.click(found(paintPage(panel), 'help'))
+  const help = paintPage(panel)
+  expect(panel.panel.pages.isHelpShown).toBe(true)
+  return help
+}
+
+export function closeHelp(panel: Panel) {
+  const help = paintPage(panel)
+  expect(panel.panel.pages.isHelpShown).toBe(true)
+  panel.click(found(help, 'back'))
+  const page = paintPage(panel)
+  expect(panel.panel.pages.isHelpShown).toBe(false)
+  return page
+}
+
+const isDrawn = (panel: Panel, id: string) => allOf(paintPage(panel)).some(n => n.id === id)
 
 function showOnAll(panel: Panel, row: string) {
   for (const { kind, id } of [...panel.panel.blocks]) {
     if (isDrawn(panel, row)) return
     if (kind !== 'fold' || !id.startsWith('more ')) continue
-    panel.click(found(panel.paint(), `fold press ${id}`))
+    panel.click(found(paintPage(panel), `fold press ${id}`))
     later(PRESS_GUARD_MS + 1)
   }
 }
@@ -138,19 +179,25 @@ function showOnAll(panel: Panel, row: string) {
 export function buttonOf(panel: Panel, row: string, label: string): Painted {
   if (panel.panel.pages.top.is === 'all') showOnAll(panel, row)
   else if (!isDrawn(panel, row)) toTab(panel, 'needsYou')
-  if (!allOf(found(panel.paint(), row)).some(n => n.label === label)) panel.click(found(panel.paint(), row))
+  const target = found(paintPage(panel), row)
+  if (!allOf(target).some(n => n.label === label)) panel.click(target)
   later(PRESS_GUARD_MS + 1)
-  const button = allOf(found(panel.paint(), row)).find(n => n.label === label)
+  const button = allOf(found(paintPage(panel), row)).find(n => n.label === label)
   if (button === undefined) throw new Error(`${label} is not drawn on ${row}`)
   return button
 }
 
 export const toTab = (panel: Panel, tab: 'overview' | 'needsYou' | 'findings' | 'prs') =>
-  panel.click(found(panel.paint(), `tab ${tab}`))
+  panel.click(found(paintPage(panel), `tab ${tab}`))
 
 export function toAll(panel: Panel) {
-  for (let root = panel.paint(); panel.panel.pages.top.is !== 'all'; root = panel.paint())
+  let root = paintPage(panel)
+  while (panel.panel.pages.top.is !== 'all' || panel.panel.pages.isHelpShown) {
+    const depth = panel.panel.pages.bar.above.length
     panel.click(found(root, 'back'))
+    root = paintPage(panel)
+    if (panel.panel.pages.bar.above.length >= depth) throw new Error('Back did not move up the page path')
+  }
 }
 
 export function visitAllAgain(panel: Panel) {
@@ -172,7 +219,7 @@ export function nameOn(root: Painted, a: Agent): Painted {
     `open scoped-node ${key}`,
     `open scoped-group-root:${key}`,
   ]
-  const name = allOf(root).find(n => n.click !== null && ids.includes(n.id ?? ''))
+  const name = allOf(activePage(root)).find(n => n.click !== null && ids.includes(n.id ?? ''))
   if (name === undefined) throw new Error(`the name of ${a.address} is not drawn as a press`)
   return name
 }
@@ -185,7 +232,7 @@ export function selectAsk(panel: Panel, a: Agent) {
   panel.paint()
   const row = scopedRow(a, ASK)
   const isSelected = panel.panel.blocks.some(b => b.kind === 'row' && b.isSelected && `row ${b.id}` === row)
-  if (!isSelected) panel.click(found(panel.paint(), row))
+  if (!isSelected) panel.click(found(paintPage(panel), row))
   panel.paint()
 }
 
@@ -200,7 +247,8 @@ export function openByName(panel: Panel, a: Agent) {
   const { top } = panel.panel.pages
   if (top.is === 'session' && top.key === keyOf(LEAD)) openFromAsk(panel, a)
   else panel.click(nameOn(panel.paint(), a))
-  panel.paint()
+  paintPage(panel)
+  expect(panel.panel.pages.top).toEqual({ is: 'session', key: keyOf(a) })
 }
 
 export const pressesSent = () =>
