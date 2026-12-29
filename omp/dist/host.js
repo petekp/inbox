@@ -7045,6 +7045,7 @@ var HELP_COPY = {
 };
 var helpVersionText = (version, isNextBuild) => `${HELP_COPY.version} ${versionLabel(version, isNextBuild)}`;
 var UNDO_KEY = "u";
+var NOT_NOW_KEY = "n";
 var COLLAPSE_KEY = "z";
 var FOLD_ALL_KEY = "w";
 var HERE_KEY = ".";
@@ -7106,6 +7107,7 @@ function helpKeys(look) {
         collapseKey,
         foldAllKey,
         undoKey,
+        { keys: NOT_NOW_KEY, does: "Put away the next session's row on an empty tab" },
         ...PR_TAB_HELP_KEYS,
         { keys: "?", does: "Open or close help" },
         { keys: "esc", does: "Close help, or move focus back to the agent's terminal" }
@@ -15663,21 +15665,26 @@ function holdText(openSteps, work) {
 }
 
 // ../core/view/steps-owner.ts
-var AGENT_TEXT = "Agent";
-var REVIEWER_TEXT = "Reviewer";
-function ownerText(who, isAgentOnIt, hasPersonAnswered) {
-  if (isAgentOnIt && who[0] !== "agent")
-    return AGENT_TEXT;
-  const left = hasPersonAnswered && who[0] === "person" ? who.slice(1) : who;
-  const text = left.map((x) => x === "person" ? "you" : x).join(", then ");
-  return text === "" ? null : text.charAt(0).toUpperCase() + text.slice(1);
-}
+var PERSON_TEXT = "Needs you";
+var REVIEWER_NAME = "reviewer";
+var waitsOn = (name) => `Waits on ${name}`;
 function stepOwner(who, on) {
   if (on.heldTone)
-    return { text: "You", tone: on.heldTone };
-  const isReviewers = who.length === 0 && !on.isAgentOnIt && on.isReviewAwaited;
-  const text = isReviewers ? REVIEWER_TEXT : ownerText(who, on.isAgentOnIt, on.hasPersonAnswered);
-  return text === null ? null : { text, tone: null };
+    return { text: PERSON_TEXT, tone: on.heldTone };
+  if (on.isAgentOnIt)
+    return null;
+  if (who.length === 0)
+    return on.isReviewAwaited ? { text: waitsOn(REVIEWER_NAME), tone: null } : null;
+  const isPersonPast = on.hasPersonAnswered && who[0] === "person";
+  const next = isPersonPast ? who[1] : who[0];
+  if (!on.canStart || next === undefined || next === "agent")
+    return null;
+  return { text: next === "person" ? PERSON_TEXT : waitsOn(next), tone: null };
+}
+function leastNameRoom(name, widthOf) {
+  const words = name.split(" ");
+  const linesAt = words.map((_, at) => [words.slice(0, at).join(" "), words.slice(at).join(" ")]);
+  return Math.min(...linesAt.map((lines) => Math.max(...lines.map(widthOf))));
 }
 
 // ../core/domain/step-changes.ts
@@ -15864,7 +15871,7 @@ function hasUnreadAnswer({ presence, ledger, lastActions }) {
 function goingText(x) {
   if (x.goal === null || x.goal.isMet || !x.goal.hasSteps || x.stop !== null)
     return null;
-  if (x.isAgentShown || x.openDialog !== null)
+  if (x.isAgentOnStep || x.openDialog !== null)
     return null;
   const isWorking = x.isTurnRunning || x.isGoalWorkRunning;
   if (isWorking && x.runningHeld !== null)
@@ -16111,6 +16118,10 @@ var needRowOf = (stepId, { mark, tone, text, ask, from }) => ({
   branch: null
 });
 var joined = (rows) => rows.map((r, n) => ({ ...r, branch: n === rows.length - 1 ? "last" : "mid" }));
+function canStart(row, { milestones }) {
+  const before = milestones.slice(0, milestones.findIndex((m) => m.id === row.id));
+  return row.place === "now" || !before.some(isOpen);
+}
 function stepRow(row, m, waits, work, awaySince) {
   const { o, now } = work;
   const { asks, needs } = waits;
@@ -16130,6 +16141,7 @@ function stepRow(row, m, waits, work, awaySince) {
   const owner = stepOwner(line?.who ?? [], {
     heldTone: isHeld ? heldTone : null,
     isAgentOnIt,
+    canStart: canStart(row, o),
     hasPersonAnswered: isAskJustClosed(m, work),
     isReviewAwaited: links.some((link) => link.review !== undefined)
   });
@@ -16340,7 +16352,7 @@ function stepsPage(s, now, targets, sync, team = null, heldRows = []) {
       isGoalWorkRunning,
       hold: holdText(openSteps.map(({ m }) => m), work),
       isTurnRunning,
-      isAgentShown: steps.some((x) => x.isRunning && x.owner !== null && x.owner.tone === null),
+      isAgentOnStep: steps.some((x) => x.isRunning && x.owner === null),
       runningHeld: steps.find((x) => x.isRunning && x.owner?.tone)?.name ?? null,
       runningUnseen: otherRunning.length === 1 ? otherRunning[0]?.name ?? null : null,
       isStepHeld: stepOfAsk.size > 0 || outsideNeeds.length < needs.length,
@@ -19698,7 +19710,7 @@ function stepLines(step, d) {
   const { owner } = step;
   const full = pageRoom(PAGE_MARK_AT, width);
   const beside = owner ? full - cellWidth(owner.text) - 2 : full;
-  const isOwnerBeside = beside >= MIN_TEXT_COLUMN_CELLS;
+  const isOwnerBeside = beside >= leastNameRoom(step.name, cellWidth);
   const clock = stepClock(new Map(Object.entries(ui.closedSeen)), step);
   const share = steppedTitleTint(clock, now);
   const paintName = (t) => share > 0 ? s.tint("key", share, t) : t;
@@ -24435,6 +24447,7 @@ function contrastRatio(a, b) {
   const [lighter = 0, darker = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (lighter + 0.05) / (darker + 0.05);
 }
+var SELECTED_FILL_CONTRAST = { min: 1.09, max: 1.3 };
 var FAINT_TEXT_CONTRAST = 3;
 function faintAtContrast(muted, under, minContrast) {
   if (contrastRatio(muted, under) <= minContrast)
@@ -24459,6 +24472,12 @@ function fadedOver(hex, under, share) {
 }
 var SUPPORTING_TEXT_SHARE = 0.45;
 var supportingOver = (muted, text) => fadedOver(text, muted, SUPPORTING_TEXT_SHARE);
+var STATE_FILL_STEP = 1.06;
+var STATE_FILL_CONTRAST = {
+  step: STATE_FILL_STEP,
+  hoverMax: SELECTED_FILL_CONTRAST.max / STATE_FILL_STEP,
+  heldMax: SELECTED_FILL_CONTRAST.max
+};
 var SUPPORTING_TEXT = {
   dark: supportingOver(MUTED_TEXT.dark, THEME_TEXT.dark),
   light: supportingOver(MUTED_TEXT.light, THEME_TEXT.light)
