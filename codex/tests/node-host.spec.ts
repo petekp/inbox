@@ -8,6 +8,7 @@ import { test } from 'node:test'
 import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import { nodeCommandStore } from '../../node-host/command-log'
 import { copyToClipboard } from '../../node-host/clipboard'
+import { run } from '../../node-host/run'
 import { moveNoReplace } from '../../node-host/summary-files'
 import { COPY_NO_REPLACE, NOT_CREATED } from '../../core/remote/copy-no-replace'
 
@@ -28,6 +29,27 @@ test('copyToClipboard does not wait on a daemon child holding stdout/stderr open
     assert.equal(wasDaemonRunning, true)
   } finally {
     process.env.PATH = previousPath
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('on a Mac, text copies as UTF-8 though the host has no locale of its own', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'clip-locale-'))
+  const { PATH, LC_ALL } = process.env
+  try {
+    const copied = join(dir, 'copied')
+    await writeFile(join(dir, 'pbcopy'), `#!/bin/sh\n{ echo "$LC_ALL"; cat; } > '${copied}'\n`, { mode: 0o755 })
+    process.env.PATH = `${dir}:${PATH ?? ''}`
+    delete process.env.LC_ALL
+
+    for (const exec of [undefined, run]) {
+      assert.equal(await copyToClipboard('café', exec, 'darwin'), null)
+      assert.equal(await readFile(copied, 'utf8'), 'en_US.UTF-8\ncafé')
+      await rm(copied)
+    }
+  } finally {
+    process.env.PATH = PATH
+    if (LC_ALL !== undefined) process.env.LC_ALL = LC_ALL
     await rm(dir, { recursive: true, force: true })
   }
 })
