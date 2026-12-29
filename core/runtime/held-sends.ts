@@ -35,7 +35,10 @@ export type WakeHost<S extends Session> = Pick<
 >
 
 /** The commands whose press ran, read when `s` names any command, which a held message of a command waits for. */
-async function appliedIn<S extends Session>(host: Pick<WakeHost<S>, 'commands'>, s: S): Promise<ReadonlySet<string>> {
+export async function appliedIn<S extends Session>(
+  host: Pick<WakeHost<S>, 'commands'>,
+  s: S,
+): Promise<ReadonlySet<string>> {
   return hasCommandRows(s) ? appliedCommands(host.commands, s) : new Set()
 }
 
@@ -47,13 +50,31 @@ function isJoinableAnswer(s: Session, id: string, last: LastAction): boolean {
   return closed?.how === 'answered' && !closed.item?.dialog
 }
 
+/** Whether the agent can read row `id`'s held message beside another. A Codex dialog reads its reply only as a whole message. */
+export function canGoBeside(s: Session, id: string, last: LastAction): boolean {
+  const closed = s.ledger.closed.findLast(c => c.id === id && c.at === last.at)
+
+  return last.delivery?.state === 'held' && !closed?.item?.dialog
+}
+
+/**
+ * Whether row `id`'s held message waits for a message the person typed after the press. A host can hear the typed
+ * message a while before the agent reads it, and the press goes beside it then. The wait ends with the turn, so a typed
+ * message that never went holds nothing back.
+ */
+function waitsForTyped(s: Session, id: string, last: LastAction): boolean {
+  const typedAt = s.presence.lastTypedMessageAt ?? null
+
+  return s.presence.isTurnRunning && typedAt !== null && last.at < typedAt && canGoBeside(s, id, last)
+}
+
 /**
  * The held messages that are due, each as the rows that share it. Answers wait until none is still held for Cancel,
  * then go as one message, one line each, so the agent reads every answer as the person's own words in one prompt.
  */
 function dueSends(s: Session, now: number, applied: ReadonlySet<string>): string[][] {
   const held = Object.entries(s.lastActions).filter(
-    ([, a]) => a.delivery?.state === 'held' && (!a.commandId || applied.has(a.commandId)),
+    ([id, a]) => a.delivery?.state === 'held' && (!a.commandId || applied.has(a.commandId)) && !waitsForTyped(s, id, a),
   )
   const isDue = (a: LastAction) => a.delivery?.state === 'held' && a.delivery.until <= now
   const answers = held.filter(([id, a]) => isJoinableAnswer(s, id, a)).sort(([, a], [, b]) => a.at - b.at)
@@ -207,7 +228,7 @@ type DeferredSend = { deliveryId: string; text: string } & (
 )
 
 /** Sends the held messages of `ids` that are due, or all of them when `isEarly`, as one message. */
-function releaseRows<S extends Session>(host: WakeHost<S>, ids: string[], isEarly: boolean): Release {
+export function releaseRows<S extends Session>(host: WakeHost<S>, ids: string[], isEarly: boolean): Release {
   return tracked((track, delivering) => releaseTracked(host, ids, isEarly, track, delivering))
 }
 

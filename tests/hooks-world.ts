@@ -2,10 +2,16 @@ import type { Engine, MockClock } from 'claude-code/testing'
 import type { ApiMessage, On, PaneOpenArgs, PromptOrigin, RenderSurface, UiOpenResult } from 'claude-code'
 import { GH_TIMEOUT_MS } from '../core/domain/gh'
 import { STATUS_SYSTEM } from '../core/domain/status-prompt'
-import { parseStatus } from '../core/domain/status'
-import { answersNextGoal } from '../core/domain/status-next-goal'
 import { prNodeOf, prsAnswerOf, queriedPrs } from './gh-answers'
-import { fileCommand, fileLookup, isFileLookup, messagesOf, ownLookup, psCommand } from './hooks-world-files'
+import {
+  fileCommand,
+  fileLookup,
+  isFileLookup,
+  messagesOf,
+  ownLookup,
+  psCommand,
+  withNextGoal,
+} from './hooks-world-files'
 import type { ChatRow } from './hooks-world-files'
 import type { GhAnswer, PrAnswer, ThreadsJson, ViewJson } from './gh-answers'
 
@@ -32,6 +38,7 @@ class World {
   submitAnswer:
     'enter' | 'hold' | { drop: string; beforeDrop?: () => Promise<void> } | { rewrite: string; hold?: boolean } =
     'enter'
+  typedDrop: string | null = null
   held: { text: string; origin: PromptOrigin; release: () => void }[] = []
   inFlight: Promise<unknown>[] = []
   promptRows = 0
@@ -237,16 +244,10 @@ async function holdUntilStored(prompt: { text: string; origin: PromptOrigin }) {
   await new Promise<void>(release => w.held.push({ ...prompt, release }))
 }
 
-const withNextGoal = (text: string, prompt: string) => {
-  const answer = parseStatus(text)
-  const isNextGoalMissing = prompt.includes('<next-goal>') && answer !== null && !answersNextGoal(answer)
-
-  return isNextGoalMissing ? `${text}\nGOAL: -` : text
-}
-
 export function world($: Engine, on: On, prompts: string[], vars: Record<string, string> = {}) {
   w.sent = []
   w.submitAnswer = 'enter'
+  w.typedDrop = null
   w.held = []
   w.inFlight = []
   w.ran = []
@@ -489,6 +490,7 @@ export function world($: Engine, on: On, prompts: string[], vars: Record<string,
   on('prompt.submit', async (_$, e) => {
     const blocks = [e.text, ...(e.context ?? [])].map(text => ({ type: 'text', text }))
     if (e.origin.kind !== 'plugin') {
+      if (w.typedDrop !== null) return { drop: w.typedDrop }
       w.requestMessages.push({ role: 'user', content: blocks })
       return { text: e.text, context: e.context }
     }

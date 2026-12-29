@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -37,7 +38,9 @@ import { lostTurnId, turnStillSeen } from './lost-turn'
 import { turnSeen } from '../../core/runtime/session-presence'
 import type { ActiveTurn } from '../../types'
 import { sessionStore } from './state'
+import { SETTLE_WINDOW_MS } from './settle'
 import { lockedCommandStore } from '../../node-host/session-state'
+import { givePressedBefore } from '../../core/runtime/pressed-before-typed'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import type { OnWrite } from './host'
 import type { HerdrTerminal } from '../../node-host/herdr-terminal'
@@ -127,7 +130,8 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
   const meta = await rolloutMeta(input.transcript_path)
   // INBOX_IN_EXEC lets a test drive a whole session through `codex exec`.
   if (!env.INBOX_IN_EXEC && meta.isNonInteractive) return null
-  const { update: write, read } = sessionStore(dir, id, now, deps.onWrite)
+  const store = sessionStore(dir, id, now, deps.onWrite)
+  const { update: write, read } = store
   const named = namedCli(env)
   const cliPath = named ?? ((await read()).cliPath === null ? await ancestorCli(deps.run, deps.parentPid) : null)
   const withCli = (s: SessionState): SessionState => (cliPath && s.cliPath !== cliPath ? { ...s, cliPath } : s)
@@ -237,6 +241,15 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         input.agent_id ? null : (deps.delegate?.(id).catch(() => DELEGATE_UNREAD) ?? null),
         input.agent_id ? null : (deps.turnRunner?.().catch(() => null) ?? null),
       ])
+      const held = {
+        ...store,
+        commands: lockedCommandStore(dir, id, now),
+        newId: randomUUID,
+        settleWindowMs: SETTLE_WINDOW_MS,
+      }
+      const pressedFirst = input.agent_id
+        ? null
+        : await givePressedBefore(CODEX, held, input.prompt ?? '', { isRead: true })
       // Steered input keeps the id of the turn it joins, so a prompt with another id starts a new turn, and a turn
       // that still reads as running lost its end.
       const withLostEndCutOff = (s: SessionState) => {
@@ -254,7 +267,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       await write(async s => {
         const current = withHost(await withHistory(withLostEndCutOff(s)))
         const r = notePrompt(current, input.prompt ?? '', now(), delegate, input.agent_id !== undefined)
-        notes = r.notes
+        notes = pressedFirst ? [pressedFirst.note, ...r.notes] : r.notes
         arrival = r.sentBy?.deliveryId
         if (input.agent_id) return r.state
         const started = noteHook(

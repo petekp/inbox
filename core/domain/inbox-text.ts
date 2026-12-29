@@ -73,6 +73,18 @@ const ACCEPT_ALL =
 
 const ACCEPT_RECS = /\b(all|both|everything|your)\b[^.\n]{0,40}\b(recommend\w*|recs?|suggest\w*|picks?|calls?)\b/i
 
+/**
+ * What the agent reads beside a message the person typed, about `messages`, which they pressed before it. The typed
+ * message is the newer one, so it stands where the two differ.
+ */
+export function pressedFirstNote(host: Host, messages: string): string {
+  return [
+    `inbox: the user sent this from ${host.surface} just before the message they typed in this prompt. These are their own words:`,
+    messages,
+    'The typed message is newer. Where the two differ, follow the typed message.',
+  ].join(NL)
+}
+
 export function answerNote(ledger: Ledger, text: string): string | null {
   const lines: string[] = []
   const batch = answerableBatch(ledger, ledger.turn)

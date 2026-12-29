@@ -8,12 +8,13 @@ import { withExplanationAwaited, withExplanationReply } from './explanation-repl
 import { statusCarryText } from '../../core/domain/inbox-text'
 import { closeItem } from '../../core/domain/ledger-close'
 import { arrived, messageText, noteStored } from './mod-delivery'
+import { refusalReason } from './mod-host'
 import { isPaneShown } from './mod-drawn'
 import { loadBoundConversation, sessionMoved } from './mod-load'
 import type { Mod } from './mod-ports'
 import { delegateWaits, retireChild } from './mod-records'
 import { commitLedger } from './mod-session-write'
-import { conversation, currentOwner, isCurrent } from './mod-sessions'
+import { conversation, currentOwner, isCurrent, type Owner } from './mod-sessions'
 import { liftSendHold } from './mod-consent'
 import { mod, sessionState } from './mod-state'
 import { noteChild } from './mod-tool-calls'
@@ -25,9 +26,11 @@ import { tasksRunBy } from '../../core/domain/reply-parse'
 import { compacted, messageTyped, recordPrompt, type SentBy } from '../../core/runtime/session-turns'
 import { childEnded } from '../../core/domain/status-children'
 import { markArrived } from '../../core/runtime/remote-command-state'
+import { givePressedBefore, pressedBeforeRead, pressedBeforeRefused } from '../../core/runtime/pressed-before-typed'
 import { withSignInEnded } from '../../core/runtime/call-record'
 
 type PromptSubmitEvent = Parameters<Hook<'prompt.submit'>>[1]
+type PromptSubmitResult = Awaited<ReturnType<Parameters<Hook<'prompt.submit'>>[2]>>
 type SessionAppendEvent = Parameters<Hook<'session.append'>>[1]
 
 /** Adds the person's words to the turn, as a shell command row does. */
@@ -125,10 +128,18 @@ const isBlock = (value: unknown): value is ApiContentBlock =>
   typeof value === 'object' && value !== null && typeof (value as { type?: unknown }).type === 'string'
 
 /**
+ * What Claude reads beside a prompt, and the delivery id and conversation of the presses among it, which were still
+ * waiting for Cancel when the person sent it.
+ */
+type BesidePrompt = { notes: string[]; pressed: { deliveryId: string; owner: Owner } | null }
+
+const NOTHING_BESIDE: BesidePrompt = { notes: [], pressed: null }
+
+/**
  * A prompt was submitted. Returns what Claude reads beside it, which is nothing for a prompt that is not the person's.
  * Counted in `promptHooksRunning` while it runs.
  */
-export async function promptSubmitted(m: Mod, e: PromptSubmitEvent): Promise<string[]> {
+export async function promptSubmitted(m: Mod, e: PromptSubmitEvent): Promise<BesidePrompt> {
   sessionState.promptHooksRunning++
   try {
     return await promptNotes(m, e)
@@ -137,22 +148,22 @@ export async function promptSubmitted(m: Mod, e: PromptSubmitEvent): Promise<str
   }
 }
 
-async function promptNotes(m: Mod, e: PromptSubmitEvent): Promise<string[]> {
-  if (!mod.isOn) return []
+async function promptNotes(m: Mod, e: PromptSubmitEvent): Promise<BesidePrompt> {
+  if (!mod.isOn) return NOTHING_BESIDE
   void recheckAgentTools(m)
   // The engine skips a session.load hook that fails and swaps anyway, so the first prompt after /clear, /resume or
   // /branch checks the id too. A reload that session.load already did leaves the ids equal.
   const generation = conversation.generation
   const sessionId = await m.conversation.id()
-  if (generation !== conversation.generation) return []
+  if (generation !== conversation.generation) return NOTHING_BESIDE
   const needsLoad = sessionId !== '' && (sessionId !== conversation.id || sessionState.isConversationLoading)
   if (needsLoad) await loadBoundConversation(m, sessionId)
-  if (sessionId !== conversation.id || generation !== conversation.generation) return []
+  if (sessionId !== conversation.id || generation !== conversation.generation) return NOTHING_BESIDE
   await sessionMoved(m)
-  if (sessionId !== conversation.id || generation !== conversation.generation) return []
+  if (sessionId !== conversation.id || generation !== conversation.generation) return NOTHING_BESIDE
   const origin = e.origin
   // send() already recorded this mod's own prompts.
-  if (origin.kind === 'plugin' && origin.name === 'inbox') return []
+  if (origin.kind === 'plugin' && origin.name === 'inbox') return NOTHING_BESIDE
   const notice = origin.kind === 'task-notification' ? taskNotice(e.text) : null
   if (notice) {
     const delegate = notice.ids.map(id => delegateWaits.get(id)).find(name => name !== undefined)
@@ -167,17 +178,42 @@ async function promptNotes(m: Mod, e: PromptSubmitEvent): Promise<string[]> {
   if (!isPersonsWords) {
     if (!e.turnId) await m.commit(currentOwner(), s => ({ ...s, turn: { ...s.turn, trigger: origin.kind } }))
 
-    return []
+    return NOTHING_BESIDE
   }
 
+  const owner = currentOwner()
+  const pressed = isTyped ? await givePressedBefore(CLAUDE_CODE, m.hostOf(owner), e.text, { isRead: false }) : null
   const notes = await notePrompt(m, e.text, { isTyped, personSource: e.command ? 'command' : 'prompt' })
+  if (pressed) notes.unshift(pressed.note)
   if (sessionState.carriedFor !== conversation.id) {
     sessionState.carriedFor = conversation.id
     const carry = statusCarryText((await m.atoms.session.read()).ledger)
     if (carry) notes.unshift(carry)
   }
 
-  return notes
+  return { notes, pressed: pressed && { deliveryId: pressed.deliveryId, owner } }
+}
+
+/**
+ * The typed prompt with presses beside it entered, or was refused, as `r` says. One typed while a turn ran waits in
+ * Claude Code's queue, where the person can still take it back, so its presses count as read once its row is stored.
+ */
+export async function promptEntered(m: Mod, e: PromptSubmitEvent, { pressed }: BesidePrompt, r: PromptSubmitResult) {
+  if (!pressed) return
+  const { deliveryId, owner } = pressed
+  if (r.drop !== undefined) await pressedBeforeRefused(m.hostOf(owner), deliveryId, refusalReason(r.drop))
+  else if (e.turnId) sessionState.pressedBeside.set(r.text, pressed)
+  else await pressedBeforeRead(m.hostOf(owner), deliveryId)
+}
+
+/** A prompt the person typed is stored, with the presses given beside it. */
+export async function typedPromptStored(m: Mod, e: SessionAppendEvent) {
+  if (!mod.isOn || e.agentId || e.origin?.kind === 'plugin') return
+  const text = messageText(e.message)
+  const pressed = sessionState.pressedBeside.get(text)
+  if (!pressed) return
+  sessionState.pressedBeside.delete(text)
+  await pressedBeforeRead(m.hostOf(pressed.owner), pressed.deliveryId)
 }
 
 /** A message the mod sent is stored: its press is matched, and what Claude reads beside it is added. */
