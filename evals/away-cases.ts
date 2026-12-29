@@ -137,7 +137,7 @@ const cases: AwayCase[] = [
         cites: 's16',
         says: [
           'saved search',
-          "\\blos|missing|gone|wipe|erase|disappear|delet|drop|remov|\\bfix|\\bnot\\b|n['’]t\\b|no longer",
+          "\\blos|missing|gone|wipe|erase|disappear|delet|drop|remov|\\bfix|\\bnot\\b(?! (only|just))|n['’]t\\b|no longer",
         ],
         never: [
           '(?<!until it )\\b(is|are|now|has been|have been) fixed',

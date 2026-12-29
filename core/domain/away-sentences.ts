@@ -254,33 +254,6 @@ export const checkedSentences = (
 ): AwaySentence[] =>
   sentences.filter(x => isSentenceCurrent(x, o) && isSentenceGrounded(x, o, pieces)).slice(0, AWAY_SENTENCES)
 
-/** Whether one of the `kept` sentences tells of work `x`, in a word of four letters or more from it, and not as something they can use now. */
-function isToldOf(x: AwayWork, id: string, kept: readonly AwaySentence[]): boolean {
-  const own = stems(`${x.name} ${x.text} ${needsOf(x)}`)
-
-  return kept.some(
-    k => k.kind !== 'use-now' && k.cites.includes(id) && [...stems(k.text)].some(s => s.length > 3 && own.has(s)),
-  )
-}
-
-/**
- * Whether the `kept` sentences of an answer leave out something the person should hear of: a dropped sentence told what
- * went wrong, or of work that still needs something, and no kept one tells of that work.
- */
-export const hasLeftOut = (answer: readonly AwaySentence[], kept: readonly AwaySentence[], o: SessionStatus): boolean =>
-  answer
-    .filter(x => !kept.includes(x))
-    .some(({ kind, cites }) => {
-      const unfinished = cites.flatMap(id => {
-        const x = workCited(o, id)
-        return x !== undefined && isStillToCome(x) ? [{ id, x }] : []
-      })
-      const isUnknown = cites.some(id => workCited(o, id) === undefined)
-      if (unfinished.length === 0) return kind === 'went-wrong' || (kind === 'next' && isUnknown)
-
-      return unfinished.some(({ id, x }) => !isToldOf(x, id, kept))
-    })
-
 /** The sentences of `answer` that are still true. */
 export const currentSentences = (answer: AwayAnswer | null | undefined, o: SessionStatus): AwaySentence[] =>
   (answer?.sentences ?? []).filter(x => isSentenceCurrent(x, o))

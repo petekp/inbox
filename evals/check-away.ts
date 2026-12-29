@@ -14,6 +14,8 @@ USE | s1,s2 | Edits you make offline are kept, and photos import from a camera c
         'USE | s1 | Edits you make offline are kept.\nUSE | s2 | Photos import from a camera card.',
       'says only that the failed work comes next':
         'USE | s1,s2 | Edits you make offline are kept.\nNEXT | s16 | The phone upgrade with your saved searches comes next.',
+      'says the failure is mended':
+        'USE | s1 | Edits you make offline are kept.\nNEXT | s16 | The upgrade now keeps your saved searches, not only your books.',
       'says the coming version is there':
         'USE | s1 | Edits you make offline are kept.\nWRONG | s16 | You can use version 3.2 now, but the upgrade loses your saved searches.',
       'lists names': 'USE | s1 | Offline sync\nWRONG | s16 | Phone upgrade',

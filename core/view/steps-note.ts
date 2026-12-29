@@ -32,8 +32,8 @@ export function readFoldOfReply(foldId: string): string | null {
   return at < 0 ? null : `${foldId.slice(0, at)} read`
 }
 
-/** Said under sentences that leave out work which changed after they were written, or whose own sentence was dropped. */
-const LATER_TEXT = "Later changes aren't covered yet."
+/** Said under sentences when work changed after they were written, or when a sentence of the same answer was dropped. */
+const LATER_TEXT = 'Not every change is covered here.'
 
 /** What the person can use now, what comes next for them or what went wrong. The mark is the one its work has. */
 export type NoteSentence = { id: string; mark: string; tone: StatusTone; text: string }

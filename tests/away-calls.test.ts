@@ -263,22 +263,15 @@ test('a failed call keeps the sentences it has and is tried again after the next
   }
 })
 
-test('an answer is partial when it dropped what went wrong or what still needs something, and no other sentence tells of it', async () => {
+test('an answer is partial when any sentence of it was dropped', async () => {
+  const photosNext = 'NEXT | m2 | The photo import comes next.'
   const answers = [
+    [[photosNext], undefined],
     [['WRONG | m2 | Version 9.9 loses your photos.'], true],
-    [['WRONG | m9 | Your photos get lost.'], true],
-    [['NEXT | m9 | Your photos come next.'], true],
-    [['Went wrong | m2 | Version 9.9 loses your photos.'], true],
-    [['WRONG | m1 | Offline edits get lost.'], true],
-    [['NEXT | m2,m9 | Your photos come next.'], true],
-    [['USE | m1,m2 | You can import photos and edit offline.'], true],
-    [['WRONG | m2 | Version 9.9 loses your photos.', 'NEXT | m2 | The photo import comes next.'], undefined],
-    [['WRONG | m2 | Version 9.9 loses your photos.', 'NEXT | m3,m2 | Dark theme comes next.'], true],
-    [
-      ['NEXT | m3 | Dark theme comes next.', 'NEXT | m3 | Dark theme is still to do.', 'WRONG | m2 | Photos get lost.'],
-      true,
-    ],
-    [['USE | m1 | Version 9.9 keeps offline edits.'], undefined],
+    [['WRONG | m2 | Version 9.9 loses your photos.', photosNext], true],
+    [['USE | m1 | Version 9.9 keeps offline edits.'], true],
+    [['NEXT | m9 | Your calendar comes next.'], true],
+    [[photosNext, 'NEXT | m3 | Dark theme comes next.', 'NEXT | m3 | Dark theme is still to do.'], true],
   ] as const
   for (const [lines, isPartial] of answers) {
     const x = session([[ANSWER, ...lines].join('\n')])

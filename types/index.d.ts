@@ -792,8 +792,8 @@ export type AwayCall = {
 }
 
 /**
- * What one call wrote. `coversTo` is when it read the saved work. `isPartial` says that a sentence on what went wrong, or
- * on work that needs something, was dropped, because the saved work did not bear it out. Absent when none was.
+ * What one call wrote. `coversTo` is when it read the saved work. `isPartial` says that a sentence of the
+ * answer was dropped, because the saved work did not bear it out or the answer had too many. Absent when none was.
  */
 export type AwayAnswer = { sentences: AwaySentence[]; coversTo: number; isPartial?: true }
 
