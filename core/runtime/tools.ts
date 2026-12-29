@@ -5,6 +5,7 @@ import { agentClosedAsk, answerAgentClose, closeByAgent, reopenItem } from '../d
 import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
 import { delegateRoute, openLines } from '../domain/inbox-text'
+import { plainAsk } from '../domain/plain-text'
 import { missingText } from '../domain/question-checks'
 import { CLOSE_LIMITS, tooLongText } from '../domain/field-limits'
 import { orderDescription, orderPrs } from './order-prs-tool'
@@ -92,7 +93,7 @@ export function toolAnswer(
       const isAsk = isAskRecord(input, ledger)
       if (delegate && isAsk) return unchanged(ledger, delegateRefusal(delegate))
       if (trimmed(input.id) !== '') return recordById(host, ledger, input, now, fields, files, below, unsent)
-      const repeated = isAsk ? repeatedBelow(below, trimmed(input.ask)) : undefined
+      const repeated = isAsk ? repeatedBelow(below, plainAsk(trimmed(input.ask))) : undefined
       if (repeated) return unchanged(ledger, repeatedBelowRefusal(repeated))
 
       return (
@@ -212,7 +213,7 @@ function recordAfterOwnClose(
 ): ToolAnswer | null {
   const { turnStartedAt } = presses
   if (turnStartedAt === null) return null
-  const ask = trimmed(input.ask)
+  const ask = plainAsk(trimmed(input.ask))
   const isRepeatOfOwnCloseThisTurn = (c: Closed) =>
     c.closedBy === 'agent' &&
     c.how === 'answered' &&

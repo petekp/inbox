@@ -9,6 +9,8 @@ import { parseReply } from '../core/domain/reply-parse'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { recordById } from '../core/runtime/record-by-id'
 import { recordItem } from '../core/runtime/record-tool'
+import { toolAnswer } from '../core/runtime/tools'
+import type { AskBelow } from '../core/domain/ask-match'
 import type { Ledger } from '../types'
 
 const record = (input: Record<string, unknown>, ledger: Ledger = { ...EMPTY, turn: 1 }) =>
@@ -46,6 +48,17 @@ describe('plainText', () => {
     for (const text of kept) expect(plainText(text)).toBe(text)
   })
 
+  test('keeps every character inside code', () => {
+    const cases: [string, string][] = [
+      ['Rename `_foo` to `foo_`', 'Rename `_foo` to `foo_`'],
+      ['Use `*const T` not `T*`', 'Use `*const T` not `T*`'],
+      ['**Delete** `build_*`?', 'Delete build_*?'],
+      ['```sh\n# Install deps\nnpm ci\n```', '```sh\n# Install deps\nnpm ci\n```'],
+      ['Apply:\n```diff\n- old\n+ new\n```', 'Apply:\n```diff\n- old\n+ new\n```'],
+    ]
+    for (const [written, plain] of cases) expect(plainText(written)).toBe(plain)
+  })
+
   test('changes nothing in a text it has cleaned', () => {
     const texts = [
       '- **Use `**kwargs** or *x*`** in [the docs](docs/a.md)',
@@ -68,7 +81,7 @@ describe('an agent record', () => {
       why: 'It is `green`',
     })
     expect(ledger.items[0]).toMatchObject({
-      ask: 'Merge the dialog fix?',
+      ask: 'Merge the dialog fix (#12)?',
       context: 'The log is at run.log.',
       options: ['Merge', 'Wait'],
       rec: 'Merge',
@@ -79,6 +92,45 @@ describe('an agent record', () => {
         { kind: 'open', path: '/tmp/run.log' },
       ],
     })
+  })
+
+  test('keeps two questions apart when only the pull request they link to differs', () => {
+    const asking = (n: number) => ({
+      kind: 'question',
+      ask: `Merge [the fix](https://github.com/acme/app/pull/${n})?`,
+      options: ['Yes', 'No'],
+    })
+    const first = record(asking(12)).ledger
+    const { ledger } = record(asking(13), record(asking(12), first).ledger)
+    expect(ledger.items.map(i => i.ask)).toEqual(['Merge the fix (#12)?', 'Merge the fix (#13)?'])
+  })
+
+  test('knows a linked ask as the plain one, in a session below and in one closed this turn', () => {
+    const plain = { kind: 'question', ask: 'Merge the fix into next?', options: ['Yes', 'No'] }
+    const linked = { ...plain, ask: 'Merge [the fix](https://example.com/builds/the-dialog-fix) into next?' }
+    const call = (tool: 'record' | 'close', input: Record<string, unknown>, ledger: Ledger, below: AskBelow[] = []) =>
+      toolAnswer(
+        CLAUDE_CODE,
+        ledger,
+        { views: {}, branchRef: null },
+        tool,
+        input,
+        5,
+        { lastActions: {}, turnStartedAt: 1 },
+        TOOL_FIELDS,
+        null,
+        [],
+        below,
+      )
+    const start: Ledger = { ...EMPTY, turn: 1 }
+    expect(
+      call('record', linked, start, [{ kind: 'question', ask: plain.ask, tab: 'Build', terminal: 't7' }]).ledger,
+    ).toBe(start)
+
+    const open = call('record', plain, start).ledger
+    const closed = call('close', { id: open.items[0]?.id, answer: 'Yes' }, open).ledger
+    expect(closed.items).toEqual([])
+    expect(call('record', linked, closed).ledger.items.map(i => i.id)).toEqual(open.items.map(i => i.id))
   })
 
   test('keeps the address of a link no button can open', () => {

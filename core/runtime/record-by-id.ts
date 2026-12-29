@@ -7,6 +7,7 @@ import { reopenFinding, reopenItem } from '../domain/ledger-close'
 import { settledRepeatOf } from '../domain/ledger-update'
 import type { Host } from '../domain/model-text'
 import { previewsLeftOutText } from '../domain/option-previews'
+import { plainAsk } from '../domain/plain-text'
 import { commandStepProblem, missingText } from '../domain/question-checks'
 import { picturesLeftOutText } from '../domain/point-pictures'
 import { choicesOf } from '../domain/question-points'
@@ -220,7 +221,7 @@ function reopenDismissedItem(ledger: Ledger, dismissed: Closed, call: ByIdCall):
 function recordInPlaceOf(ledger: Ledger, dismissed: Closed | ClosedFinding, call: ByIdCall): ToolAnswer {
   const { host, raw, now, fields, files, below, unsent } = call
   const { id: _id, ...input } = raw
-  const repeated = input.kind === 'finding' ? undefined : repeatedBelow(below, trimmed(input.ask))
+  const repeated = input.kind === 'finding' ? undefined : repeatedBelow(below, plainAsk(trimmed(input.ask)))
   if (repeated) return unchanged(ledger, repeatedBelowRefusal(repeated))
   const without: Ledger = {
     ...ledger,
