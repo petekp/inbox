@@ -21,6 +21,7 @@ const NOTE_LIMIT_MS = 5_000
 const UNASKED_SEND_WAIT_MS = 2_000
 const LOW_WINDOW = { width: 390, height: 320 }
 const SCROLL_WAIT_MS = 1_000
+const REST = { stillMs: 300, limitMs: 10_000 }
 const INSTALLED_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const BUILD_LIMIT_MS = 10 * 60_000
 const PAGE_LIMIT_MS = 120_000
@@ -150,13 +151,38 @@ const listStartsScrolling = (field: Locator): Promise<boolean> =>
     SCROLL_WAIT_MS,
   )
 
+async function clickAtRest(target: Locator): Promise<void> {
+  const isAtRest = await target.evaluate(
+    (element, { stillMs, limitMs }) =>
+      new Promise<boolean>(done => {
+        const start = performance.now()
+        let stillSince = start
+        let last = ''
+        const look = () => {
+          const now = performance.now()
+          const { x, y, width, height } = element.getBoundingClientRect()
+          const box = [x, y, width, height].join(' ')
+          if (box !== last) stillSince = now
+          last = box
+          if (now - stillSince >= stillMs) done(true)
+          else if (now - start >= limitMs) done(false)
+          else requestAnimationFrame(look)
+        }
+        look()
+      }),
+    REST,
+  )
+  if (!isAtRest) throw new Error(`A button was still moving after ${REST.limitMs / 1000} s, so it was not clicked.`)
+  await target.click()
+}
+
 async function typeReply(page: Page, origin: string, rowTitle: string, text: string): Promise<Locator> {
   await page.goto(origin)
   await page.getByTestId('tab-asks').click()
   const row = page.getByTestId(/^row-/).filter({ hasText: rowTitle })
   const title = row.getByTestId(/^select-/)
   if ((await title.getAttribute('aria-expanded')) !== 'true') await title.click()
-  await row.getByRole('button', { name: 'Reply', exact: true }).click()
+  await clickAtRest(row.getByRole('button', { name: 'Reply', exact: true }))
   const field = page.getByTestId('reply-asks')
   await field.pressSequentially(text)
   const typed = await field.inputValue()
@@ -215,8 +241,8 @@ async function controlHelper(context: BrowserContext): Promise<HelperControl> {
 async function sendBehindExplain(page: Page, origin: string, ask: Ask, helper: HelperControl): Promise<void> {
   const row = await typeReply(page, origin, ask.title, WAITING_REPLY)
   helper.holdPresses()
-  await row.getByRole('button', { name: 'Explain', exact: true }).click()
-  await page.getByTestId('send-asks').click()
+  await clickAtRest(row.getByRole('button', { name: 'Explain', exact: true }))
+  await clickAtRest(page.getByTestId('send-asks'))
   if (!(await pageShows(page, WAITING_NOTE, true)))
     throw new Error('Send was pressed while Explain was out, and the page did not say that the reply waits.')
 }
@@ -241,7 +267,7 @@ async function checkEditWhileWaiting(
   const afterExplain = await savedReceipts(receipts)
   if (afterExplain.length !== earlier.length + 1)
     throw new Error('A waiting reply was edited, and it was sent without another press of Send.')
-  await page.getByTestId('send-asks').click()
+  await clickAtRest(page.getByTestId('send-asks'))
   checkReceived(await receivedReply(receipts, afterExplain, 'click'), ask.id, WAITING_REPLY + ADDED_WORDS)
 }
 
