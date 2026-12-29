@@ -51,7 +51,7 @@ test('an answer pressed before a message typed while a turn runs stays out of th
 
   expect(w.sent).toHaveLength(1)
   expect(w.sent[0]).toMatch(
-    /^Re "Use Node or Python\?": Node\nAfter the user pressed this, they sent you something newer\./,
+    /^Re "Use Node or Python\?": Node\nThe user pressed this before the last message they typed\./,
   )
 })
 
@@ -70,7 +70,7 @@ test('an answer sent while another hook still holds the message typed after it s
   await typing
 
   expect(sent).toHaveLength(1)
-  expect(sent[0]).toContain('they sent you something newer')
+  expect(sent[0]).toContain('before the last message they typed')
 })
 
 test('nothing of a prompt that another hook blocked during a turn reaches the agent', async ($, on) => {

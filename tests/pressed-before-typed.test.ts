@@ -57,7 +57,7 @@ const TESTS = { kind: 'question', ask: 'Run the tests first?', options: ['Yes', 
 
 const DEPLOYED = 'Re "Deploy to production?": Yes'
 const NEWER =
-  'After the user pressed this, they sent you something newer. It may be above this message, still on its way, or taken back. If you have it, follow it where the two differ.'
+  'The user pressed this before the last message they typed. If that message is above, follow it where the two differ. If you see none, go by this answer.'
 
 test('answers waiting for Cancel go beside the message typed after them, in the order pressed, and are never sent again', async () => {
   const { world, host, answer, give, type, settle } = await askedSession([DEPLOY, TESTS])

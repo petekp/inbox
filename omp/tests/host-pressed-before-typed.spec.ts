@@ -50,7 +50,7 @@ test('an answer pressed before a message typed during a run goes as its own mess
   await endCancelWait()
 
   expect(w.sent).toHaveLength(1)
-  expect(w.sent[0]?.text).toStartWith(`${ANSWER}\nAfter the user pressed this, they sent you something newer.`)
+  expect(w.sent[0]?.text).toStartWith(`${ANSWER}\nThe user pressed this before the last message they typed.`)
 })
 
 test.each(['/model', '/compact keep the plan', '/inbox', '!ls', '$ 1 + 1', '.'])(
@@ -79,7 +79,7 @@ test.each(['/tmp is full, stop', '/model is wrong, stop'])('%s during a run coun
   await call('input', { source: 'interactive', text })
   await endCancelWait()
 
-  expect(w.sent.map(send => send.text)).toEqual([expect.stringContaining('they sent you something newer')])
+  expect(w.sent.map(send => send.text)).toEqual([expect.stringContaining('before the last message they typed')])
 })
 
 test('an answer pressed after a message typed during a run is never called older when omp reads that message', async () => {

@@ -83,13 +83,13 @@ export function pressedFirstNote(host: Host, messages: string): string {
 }
 
 /**
- * The line under `count` messages the person pressed before a message they typed. The agent can read the typed message
- * before these or after them, or never, since the person can take back a message that waits.
+ * The line under `count` messages the person pressed before a message they typed. The agent usually reads the typed
+ * message first. It can also read it later, or never, since the person can take back a message that waits.
  */
 export function pressedEarlierLine(count: number): string {
-  const what = count === 1 ? 'this' : 'these answers'
+  const [pressed, answers] = count === 1 ? ['this', 'this answer'] : ['these answers', 'these answers']
 
-  return `After the user pressed ${what}, they sent you something newer. It may be above this message, still on its way, or taken back. If you have it, follow it where the two differ.`
+  return `The user pressed ${pressed} before the last message they typed. If that message is above, follow it where the two differ. If you see none, go by ${answers}.`
 }
 
 export function answerNote(ledger: Ledger, text: string): string | null {
