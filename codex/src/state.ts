@@ -157,9 +157,15 @@ export type SessionState = Session & {
 
 /**
  * A message a hook gave the agent at `at`, during the turn `turnId`. `isBesidePrompt` marks one that went beside a prompt
- * the person typed after it, without its id in the text.
+ * the person typed after it, and `isAtTurnEnd` one that kept a turn from ending. Neither has its id in the text.
  */
-export type Handover = { deliveryId: string; turnId: string; at: number; isBesidePrompt?: true }
+export type Handover = {
+  deliveryId: string
+  turnId: string
+  at: number
+  isBesidePrompt?: true
+  isAtTurnEnd?: true
+}
 
 /** A prompt whose sender its hook does not name: the id of its Codex turn, and the ledger turn it started. */
 type UntaggedPrompt = { turnId: string; ledgerTurn: number }

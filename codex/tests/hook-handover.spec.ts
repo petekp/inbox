@@ -79,6 +79,27 @@ test('an answer left at the end of a turn reaches the agent before that turn end
   assert.deepEqual(t.codex.texts(), [])
 })
 
+test('a reply given twice at the end of one turn reads arrived only once the agent read each', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  const reply = async () => {
+    await t.type('i3', 'Which one is <b> & "c"?')
+    await t.settle()
+
+    return (await t.stop()) ?? ''
+  }
+  t.reads(await reply(), 'user')
+  t.pass(1_000)
+  const again = await reply()
+  assert.match(again, /^From the user, in Inbox: /)
+  await t.look()
+  assert.equal(await t.delivery('i3'), 'queued')
+
+  t.reads(again, 'user')
+  assert.equal(await t.stop(), null)
+  assert.equal(await t.delivery('i3'), 'arrived')
+})
+
 test('an answer that Cancel can still take back when the turn ends is sent once that time is over', async () => {
   const t = await chat()
   await t.start('Build it')

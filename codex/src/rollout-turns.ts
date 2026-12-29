@@ -16,7 +16,7 @@ type FinishedCommand = { command: string; output: string }
 const PLAN_TOOL = 'update_plan'
 
 /** The start of the user message Codex saves for what a Stop hook gives the agent. */
-const HOOK_TEXT = '<hook_prompt'
+export const HOOK_TEXT = '<hook_prompt'
 
 const MARKERS = ['"task_started"', DIALOG_TOOL, '"user"', '"AgentMessage"', '"assistant"', ...UNRAN_MARKERS]
 

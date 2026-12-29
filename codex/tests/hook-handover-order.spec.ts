@@ -311,7 +311,7 @@ test('the end of a turn gives the answer alone, and the next prompt lists what i
   await t.settle()
 
   const given = (await t.stop()) ?? ''
-  assert.match(given, /^inbox: the user sent this message[\s\S]*Re "Ship it\?": Yes\n<\/inbox_message>$/)
+  assert.equal(given, 'From the user, in Inbox: Re "Ship it?": Yes')
   t.reads(given, 'user')
   await t.stop()
   assert.match(await t.start('Go on'), /Which port\?[\s\S]*Closed since you last read the inbox:\n- "Ship it\?" → Yes/)

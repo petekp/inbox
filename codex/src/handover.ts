@@ -11,10 +11,10 @@ import { withMessageArrived, withMessageReadBeside } from '../../core/runtime/me
 import { isTabOpen } from './core'
 import { GIVEN_BYTES, givableMessages, notConfirmed, readyMessages, withEarlierLine, withoutKept } from './kept'
 import type { KeptSend } from './kept'
-import { contentText, jsonRecord, record } from './rollout-rows'
-import { linesOfTurn, turnTriggers } from './rollout-turns'
+import { contentText, jsonRecord, record, textOf } from './rollout-rows'
+import { HOOK_TEXT, linesOfTurn, turnTriggers } from './rollout-turns'
 import type { Handover, SessionState } from './state'
-import { CODEX, handedOverText } from './texts'
+import { CODEX, handedOverText, turnEndText } from './texts'
 
 /** How long after a turn's end the chat's log may still lack its last rows. */
 export const LOG_LAG_MS = 10_000
@@ -52,11 +52,12 @@ export function nextToGive(
 }
 
 /** The message as the agent reads it, with a line when the person pressed it before the last message they typed. */
-function givenText(s: SessionState, { deliveryId, text, pressedAt, at }: KeptSend): string {
+function givenText(s: SessionState, { deliveryId, text, pressedAt, at }: KeptSend, isTurnEnd: boolean): string {
   const typed = s.presence.typedTime
   const isEarlier = !!typed && isPressedBefore(typed, pressedAt ?? at)
+  const message = isEarlier ? withEarlierLine(text) : text
 
-  return handedOverText(deliveryId, isEarlier ? withEarlierLine(text) : text)
+  return isTurnEnd ? turnEndText(message) : handedOverText(deliveryId, message)
 }
 
 /**
@@ -80,11 +81,13 @@ export async function giveKept(
     if (given.length === 0) return s
     const ids = given.map(x => x.deliveryId)
     const at = host.now()
+    const isTurnEnd = limits.isTurnEnd ?? false
+    const place = isTurnEnd ? { isAtTurnEnd: true as const } : {}
     const taken = {
       ...withoutKept(s, ids),
-      handovers: [...(s.handovers ?? []), ...ids.map(deliveryId => ({ deliveryId, turnId, at }))],
+      handovers: [...(s.handovers ?? []), ...ids.map(deliveryId => ({ deliveryId, turnId, at, ...place }))],
     }
-    const messages = given.map(x => givenText(s, x))
+    const messages = given.map(x => givenText(s, x, isTurnEnd))
     const noted = given.reduce(
       (acc, x) => {
         const sentBy = { press: x.press, deliveryId: x.deliveryId }
@@ -102,7 +105,7 @@ export async function giveKept(
     const waiting = running ? turnSeen(unsettled, running.runner, at, running.id) : unsettled
     // What the inbox says of a row can be older than the person's words on it, so their words come last.
     const whole = [...noted.notes, ...messages].join('\n\n')
-    const hasNotes = !limits.isTurnEnd && Buffer.byteLength(whole) <= (limits.room ?? GIVEN_BYTES)
+    const hasNotes = !isTurnEnd && Buffer.byteLength(whole) <= (limits.room ?? GIVEN_BYTES)
     text = hasNotes ? whole : messages.join('\n\n')
 
     return hasNotes ? waiting : { ...waiting, told: s.told }
@@ -111,10 +114,22 @@ export async function giveKept(
   return text
 }
 
+/** The words of what a Stop hook gave, from the user message Codex saves it as. Codex escapes them. */
+const hookWords = (text: string) =>
+  text.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&quot;', '"').replaceAll('&amp;', '&')
+
+/** Whether `text` has `words` as a whole message, not as the start of a longer one. */
+const hasMessage = (text: string, words: string) =>
+  text
+    .split(words)
+    .slice(1)
+    .some(rest => rest === '' || rest.startsWith('\n') || rest.startsWith('</hook_prompt>'))
+
 /**
  * The ids of the handed-over messages the chat's log holds. Codex saves what a hook adds to a prompt or a tool call as a
- * developer message, and what a Stop hook gives as a user message with its tags escaped, so this looks for the id alone.
- * What goes beside a prompt carries no id, so this looks for its words in that prompt's turn.
+ * developer message, and what a Stop hook gives as a user message. Only what goes after a tool call carries its id. For
+ * the rest, this looks for the words in that turn, and at a turn's end only from the time the hook gave them, since the
+ * same press can go twice in one turn.
  */
 function deliveriesIn(lines: readonly string[], s: SessionState, handovers: readonly Handover[]): string[] {
   const textsOf = (rows: Iterable<string>, isRole: (role: unknown) => boolean) =>
@@ -129,9 +144,17 @@ function deliveriesIn(lines: readonly string[], s: SessionState, handovers: read
     lines.filter(line => handovers.some(h => line.includes(h.deliveryId))),
     role => role === 'developer' || role === 'user',
   )
-  const isInLog = ({ deliveryId, turnId, isBesidePrompt }: Handover) => {
-    if (!isBesidePrompt) return named.some(t => t.includes(deliveryId))
+  const isInLog = ({ deliveryId, turnId, at, isBesidePrompt, isAtTurnEnd }: Handover) => {
+    if (!isBesidePrompt && !isAtTurnEnd) return named.some(t => t.includes(deliveryId))
     const words = s.sent.find(x => x.deliveryId === deliveryId)?.text
+    if (isAtTurnEnd) {
+      const since = [...linesOfTurn([...lines], turnId)].filter(
+        line => line.includes(HOOK_TEXT) && Date.parse(textOf(jsonRecord(line).timestamp)) >= at,
+      )
+      const shown = textsOf(since, role => role === 'user').map(hookWords)
+
+      return words !== undefined && shown.some(t => hasMessage(t, turnEndText(words)))
+    }
     const added = textsOf(linesOfTurn([...lines], turnId), role => role === 'developer')
 
     return words !== undefined && added.some(t => t.includes(words))

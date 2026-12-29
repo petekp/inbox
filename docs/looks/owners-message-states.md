@@ -52,7 +52,7 @@ Try again shows on an answer until one of these carries it. Four limits remain:
 
 ## Which message arrived
 
-A move names its message by delivery id. Only an arrival can lack one, because Claude Code, omp and Antigravity show the agent's messages as text, and so does Codex for a message from its own queue. `core/runtime/message-moves.ts:withTextArrived` then picks the message:
+A move names its message by delivery id. Only an arrival can lack one, because Claude Code, omp and Antigravity show the agent's messages as text, and so does Codex for a message from its own queue. What a Codex hook gives as a turn ends is shown to the person, so it has no id either. `codex/src/handover.ts:settleHandovers` finds it by its words, in a row of that turn's log written after the hook gave it. `core/runtime/message-moves.ts:withTextArrived` then picks the message:
 
 - The oldest message with the text arrived. A later one with the same text on another row stays Queued until its own arrival.
 - When the oldest is Not confirmed and a later one is on the same row, the later one is Try again of the same press. One arrival settles both, since the lost one may never come and nothing would then settle the new one. If the lost one comes first, the row reads Arrived while the new one is still queued.
@@ -65,7 +65,7 @@ A move names its message by delivery id. Only an arrival can lack one, because C
 | Path | Terminal and desktop | Codex | omp | Antigravity |
 | --- | --- | --- | --- | --- |
 | A send ends | `core/runtime/session-presses.ts:recordDelivery` | The same, also from `codex/src/kept.ts:queueKept` | The same | The same |
-| The agent's log or a hook shows the message | `hooks/mod/mod-delivery.ts:arrived`, and by id in `hooks/mod/mod-delivery.ts:settleRewrite` | `codex/src/handover.ts:settleHandovers` by id, `codex/src/rollout-arrivals.ts:withRolloutArrivals` and `core/runtime/session-turns.ts:notePrompt` by text | `core/runtime/session-turns.ts:notePrompt` | `core/runtime/session-turns.ts:notePrompt` and `antigravity/src/transcript-arrivals.ts:settleTranscriptArrivals` |
+| The agent's log or a hook shows the message | `hooks/mod/mod-delivery.ts:arrived`, and by id in `hooks/mod/mod-delivery.ts:settleRewrite` | `codex/src/handover.ts:settleHandovers` by id, or by its words in the turn a hook gave it to beside a prompt or at the turn's end, `codex/src/rollout-arrivals.ts:withRolloutArrivals` and `core/runtime/session-turns.ts:notePrompt` by text | `core/runtime/session-turns.ts:notePrompt` | `core/runtime/session-turns.ts:notePrompt` and `antigravity/src/transcript-arrivals.ts:settleTranscriptArrivals` |
 | The message goes beside a typed one | `core/runtime/pressed-before-typed.ts:pressedBeforeRead` | The same, or `codex/src/handover.ts:settleHandovers` | The same | The same |
 | The person stops the agent | `hooks/mod/mod-host.ts:deliver` for a message Claude Code took out, `hooks/mod/mod-turns.ts:withTurnOver` for one it had taken | `codex/src/kept.ts:holdKept`, or `codex/src/handover.ts:settleHandovers` once a hook gave it | `omp/src/withdrawn-sends.ts:withdrawnSends` | Inbox makes no move, since agy reports nothing of its queue |
 | The agent's queue or its process is gone | `hooks/mod/mod-sessions.ts:broughtBack` and `hooks/mod/mod-delivery.ts:withLostSendsUncertain` | `codex/src/rollout-arrivals.ts:withLostQueue` | `core/runtime/session-presses.ts:withQueueLost` | `antigravity/src/unread.ts:refusedUnread` |

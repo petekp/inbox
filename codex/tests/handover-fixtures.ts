@@ -7,7 +7,7 @@ import type { HookInput } from '../src/hook-input'
 import { makeServer } from '../src/server'
 import { SETTLE_WINDOW_MS } from '../src/settle'
 import { readState, updateState } from '../src/state'
-import { handedOverTag } from '../src/texts'
+import { handedOverTag, turnEndText } from '../src/texts'
 import { THIS_MACHINE } from '../../node-host/pid'
 import { fakeRunner, hookDeps, input, tempDir } from './helpers'
 
@@ -212,12 +212,15 @@ export async function chat({ isInApp = true, isListRefused = false, asks = ['Shi
     async given(text: string) {
       const { sent } = await state()
 
-      return sent.filter(x => x.deliveryId !== null && text.includes(handedOverTag(x.deliveryId))).map(x => x.row)
+      const isIn = (x: (typeof sent)[number]) =>
+        x.deliveryId !== null && [handedOverTag(x.deliveryId), turnEndText(x.text)].some(part => text.includes(part))
+
+      return sent.filter(isIn).map(x => x.row)
     },
   }
 }
 
-const escaped = (text: string) => text.replaceAll('<', '&lt;').replaceAll('"', '&quot;')
+const escaped = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 
 export const contextOf = (out: Record<string, unknown> | null) =>
   (out?.hookSpecificOutput as { additionalContext: string } | undefined)?.additionalContext ?? ''
