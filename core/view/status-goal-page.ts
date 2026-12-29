@@ -1,4 +1,5 @@
 import type { Item, Milestone, SessionStatus, Subject } from '../../types'
+import { isSetByAgent } from '../domain/status-agent-plan'
 import { workSeenAt } from '../domain/status-children'
 import { isOpen as isOpenStatus } from '../domain/status-limits'
 import type { GoalBar } from './goal-bar'
@@ -207,7 +208,7 @@ export function goalPage(o: SessionStatus | null, items: readonly Item[], isTurn
   const heldWork = new Map(items.map(i => [i.id, heldWorkOf(o, i.id)]))
   const milestones = g.isAwaitingMilestones
     ? []
-    : milestonePath(shown).map(step => milestoneRow(step, o, items, heldWork, isTurnRunning))
+    : milestonePath(shown, isSetByAgent(o)).map(step => milestoneRow(step, o, items, heldWork, isTurnRunning))
 
   return {
     goal: {

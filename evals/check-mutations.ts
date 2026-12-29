@@ -28,6 +28,8 @@ const AGENTS: readonly Agent[] = ['claude', 'codex', 'agy']
 const KNOWN_ALL_HOST_ESCAPES = new Set<string>(['chosen-work-held-by-question'])
 
 const KNOWN_SINGLE_HOST_REPLAYS = [
+  'agent-milestones-kept',
+  'agent-milestones-left',
   'coordinator-day',
   'single-task',
   'long-turn',

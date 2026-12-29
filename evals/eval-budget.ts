@@ -7,6 +7,7 @@ type DryRunPlan = {
   runsPerCase?: number
   plannedCalls: number
   maxCalls: number
+  maxCostUsd?: number
   notes?: string[]
 }
 
@@ -24,23 +25,54 @@ export function formatDryRun(plan: DryRunPlan): string {
     `  cases: ${plan.cases}${plan.runsPerCase !== undefined ? ` (${plan.runsPerCase} runs each)` : ''}`,
     `  planned calls: ${plan.plannedCalls}`,
     `  max calls: ${plan.maxCalls}`,
+    ...(Number.isFinite(plan.maxCostUsd) ? [`  max reported cost: $${plan.maxCostUsd}`] : []),
   ]
   for (const note of plan.notes ?? []) lines.push(`  note: ${note}`)
 
   return lines.join('\n')
 }
 
-/** Tracks reserved live calls so jobs stop before exceeding `--max-calls`. */
+export function parseMaxCost(value: string | undefined): number {
+  if (value === undefined) return Infinity
+  const n = Number(value)
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`--max-cost must be a number of dollars above 0, not ${value}`)
+
+  return n
+}
+
+/**
+ * Tracks reserved live calls and what finished ones cost, so no call starts past `--max-calls` or once the cost agents
+ * reported reaches `--max-cost`. A call out by then still finishes and adds its cost.
+ */
 export class CallBudget {
   used = 0
+  spentUsd = 0
 
-  constructor(readonly max: number) {}
+  constructor(
+    readonly max: number,
+    readonly maxCostUsd = Infinity,
+  ) {}
 
   reserve(count = 1): boolean {
-    if (this.used + count > this.max) return false
+    if (this.isCostReached || this.used + count > this.max) return false
     this.used += count
 
     return true
+  }
+
+  spend(costUsd: number | null | undefined): void {
+    this.spentUsd += costUsd ?? 0
+  }
+
+  /** Why `reserve` refuses a call. */
+  get refusal(): string {
+    return this.isCostReached
+      ? `cost budget reached ($${this.spentUsd.toFixed(2)} reported of $${this.maxCostUsd})`
+      : `call budget exceeded (${this.max} calls)`
+  }
+
+  private get isCostReached(): boolean {
+    return this.spentUsd >= this.maxCostUsd
   }
 }
 

@@ -20,7 +20,7 @@ function dismissedSession(text = 'Dismissed'): Session {
 }
 
 const said = (s: Session, text: string) => notePrompt(CLAUDE_CODE, s, text, false, null).state
-const replied = (s: Session, reply: string) => endTurn(CLAUDE_CODE, s, reply, false)
+const replied = (s: Session, reply: string) => endTurn(CLAUDE_CODE, s, reply, false, 1)
 const isBack = (s: Session) => s.ledger.prs.includes(REF) && s.lastActions['pr:' + REF] === undefined
 
 describe('a PR the user dismissed', () => {

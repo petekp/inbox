@@ -223,13 +223,17 @@ export const GOAL_RULES: Rule[] = [
     id: 'milestones-shape',
     reads: 'answer',
     property: 15,
-    text: `A goal has ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones, none named after a subject.`,
-    failures: ({ result }) => {
+    text: `A goal has ${MILESTONES_MIN} to ${MILESTONES_MAX} milestones, or no more than the agent set before the step, none named after a subject.`,
+    failures: ({ result, before }) => {
       const o = result.session.ledger.overview
       if (!o?.goal || o.goal.isAwaitingMilestones) return []
       const kept = milestonesOf(o).filter(m => m.status !== 'dropped')
       const subjects = new Set(o.subjects.map(s => nameKey(s.name)))
-      const isCountWrong = kept.length < MILESTONES_MIN || kept.length > MILESTONES_MAX
+      const earlier = before.overview
+      const isSameGoal = earlier?.goal?.setAt === o.goal.setAt
+      const already = isSameGoal ? milestonesOf(earlier).filter(m => m.status !== 'dropped').length : 0
+      const most = Math.max(MILESTONES_MAX, already)
+      const isCountWrong = kept.length < MILESTONES_MIN || kept.length > most
       return [
         ...(isCountWrong ? [`${kept.length} milestones for "${o.goal.text}"`] : []),
         ...kept.filter(m => subjects.has(nameKey(m.name))).map(m => `milestone "${m.name}" is named after a subject`),

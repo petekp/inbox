@@ -46,6 +46,11 @@ const SAMPLE_CALLS: [AgentTool, Record<string, unknown>][] = [
   ['close', { id: 'i999', reason: 'no longer applies' }],
   ['order_prs', { numbers: [12, 7], repo: 'acme/web', label: 'Review in this order', why: '7 waits on 12' }],
   ['order_prs', { numbers: [] }],
+  [
+    'set_milestones',
+    { goal: 'Billing moved', milestones: [{ name: 'Import', status: 'done' }, { name: 'Switch over' }] },
+  ],
+  ['set_milestones', { milestones: [{ name: 'Switch over' }] }],
 ]
 
 /**

@@ -39,6 +39,13 @@ function typeOf(schema, at) {
   if (schema.type === 'integer' || schema.type === 'number') return 'number'
   if (schema.type === 'boolean') return 'boolean'
   if (schema.type === 'array') return `${typeOf(schema.items, `${at}[]`)}[]`
+  if (schema.type === 'object') {
+    const required = new Set(schema.required ?? [])
+    const fields = Object.entries(schema.properties).map(
+      ([name, field]) => `${name}${required.has(name) ? '' : '?'}: ${typeOf(field, `${at}.${name}`)}`,
+    )
+    return `{ ${fields.join('; ')} }`
+  }
   throw new Error(`${at}: the build turns no schema of type ${JSON.stringify(schema.type)} into a type.`)
 }
 

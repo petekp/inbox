@@ -95,6 +95,20 @@ export function sessionOf(params: Record<string, unknown> | undefined): string |
   return typeof id === 'string' && id ? id : null
 }
 
+const isOtherThread = (turn: Record<string, unknown>): boolean =>
+  typeof turn.thread_id === 'string' && turn.thread_id !== turn.session_id
+
+/**
+ * Whether a subagent made the call. Its turn metadata names the thread that started it, or a thread other than the
+ * session's. A forked chat's own agent can carry the root's session id too, and names the thread it was forked from.
+ */
+export function isSubagentCall(params: Record<string, unknown> | undefined): boolean {
+  const meta = (params?._meta ?? {}) as Record<string, unknown>
+  const turn = (meta['x-codex-turn-metadata'] ?? {}) as Record<string, unknown>
+
+  return Boolean(turn.parent_thread_id) || (isOtherThread(turn) && !turn.forked_from_thread_id)
+}
+
 /**
  * For a call Codex's model made in the session's own thread, the turn it came
  * in: its turn id, or null when the metadata has none. Undefined for a call that
@@ -107,8 +121,7 @@ export function turnOf(params: Record<string, unknown> | undefined): string | nu
   const turn = meta['x-codex-turn-metadata']
   if (typeof turn !== 'object' || turn === null) return undefined
   const t = turn as Record<string, unknown>
-  const isOtherThread = typeof t.thread_id === 'string' && t.thread_id !== t.session_id
-  if (t.parent_thread_id || t.forked_from_thread_id || isOtherThread) return undefined
+  if (t.parent_thread_id || t.forked_from_thread_id || isOtherThread(t)) return undefined
 
   return typeof t.turn_id === 'string' && t.turn_id ? t.turn_id : null
 }

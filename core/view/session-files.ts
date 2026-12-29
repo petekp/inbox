@@ -112,12 +112,17 @@ export type SavedSession = Partial<
   lastAnswers?: Partial<Record<CallKind['call'], SavedAnswer | null>>
 }
 
-/** A saved session's `toolFields`: `saved` when it holds a list of field names for each inbox tool, and null otherwise. */
+/**
+ * A saved session's `toolFields`: `saved` when it holds a list of field names for each inbox tool, and null otherwise.
+ * One saved before `set_milestones` has none for it.
+ */
 function savedToolFields(saved: unknown): ToolFields | null {
   const isNames = (v: unknown) => Array.isArray(v) && v.every(f => typeof f === 'string')
   const fields = saved as Partial<ToolFields> | null | undefined
 
-  return fields && isNames(fields.record) && isNames(fields.close) && isNames(fields.order_prs)
+  const hasMilestoneNames = fields?.set_milestones === undefined || isNames(fields.set_milestones)
+
+  return fields && isNames(fields.record) && isNames(fields.close) && isNames(fields.order_prs) && hasMilestoneNames
     ? (fields as ToolFields)
     : null
 }

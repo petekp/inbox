@@ -15,7 +15,12 @@ test('the guidance reaches Claude in the close tool’s description and nowhere 
   expect(close.description).toContain('# Inbox')
   expect(record.description).toBe('Record an item.')
   const order = await $.tool.describe({ tool: 'mcp__inbox__order_prs', description: 'Order PRs.', provider })
-  expect([close, record, order].map(d => d.isDeferred)).toEqual([false, false, false])
+  const milestones = await $.tool.describe({
+    tool: 'mcp__inbox__set_milestones',
+    description: 'Set milestones.',
+    provider,
+  })
+  expect([close, record, order, milestones].map(d => d.isDeferred)).toEqual([false, false, false, false])
 })
 
 test("Claude is asked for a question's context, notes and reason in a new conversation and after it resumes, and not in a conversation an earlier build saved", async ($, on) => {

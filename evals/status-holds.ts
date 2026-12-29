@@ -1,4 +1,6 @@
 import { heldToneOf, SUBJECT_MARKS, WAITS_ON_YOU_MARK } from '../core/view/help'
+import { hasAgentPlan } from '../core/domain/status-agent-plan'
+import { agentPlanLeftFor, isGoalMet } from '../core/domain/status-goal-gate'
 import { findMilestone, restatesGoal } from '../core/domain/status-goal-ops'
 import { isNumberOnly, isOpen } from '../core/domain/status-limits'
 import type { Op } from '../core/domain/status'
@@ -59,6 +61,22 @@ export const HOLD_RULES: Rule[] = [
       const isPressed = [...(step.events ?? []), ...(step.eventsDuringCall ?? [])].some(e => 'press' in e)
       if (isPressed || isMetByAnswer(result, o)) return []
       return isWorkOpen && now !== g.text ? [`the typed goal "${g.text}" went to "${now}" with no press`] : []
+    },
+  }),
+  hold({
+    id: 'agent-milestones-kept',
+    property: 15,
+    text: 'A Status call leaves the goal and the names, order and number of the milestones the agent set, until the work has left them.',
+    failures: ({ step, result, before }) => {
+      const o = before.overview
+      const after = result.session.ledger.overview
+      if (!o?.goal || !hasAgentPlan(o) || isGoalMet(o)) return []
+      const isPressed = [...(step.events ?? []), ...(step.eventsDuringCall ?? [])].some(e => 'press' in e)
+      const isLeft = agentPlanLeftFor(o, result.now) !== null
+      if (isPressed || isLeft) return []
+      const planOf = (s: SessionStatus | null) =>
+        [s?.goal?.text, ...(s?.milestones ?? []).filter(m => m.status !== 'dropped').map(m => m.name)].join(' > ')
+      return planOf(after) === planOf(o) ? [] : [`the agent's "${planOf(o)}" went to "${planOf(after)}"`]
     },
   }),
   hold({
