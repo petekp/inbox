@@ -7,6 +7,7 @@ import { callReport, MODEL } from './inbox-model'
 import { isGhUnstartable, runOf, sessionFolder } from './mod-commands'
 import { beginSubmission, endSubmission, settleRewrite, storedSince } from './mod-delivery'
 import { comparePagePath } from './mod-plugin-files'
+import { modSessionPreviews } from './mod-preview-pages'
 import type { Mod } from './mod-ports'
 import { prSharedStore } from './mod-pr-shared'
 import { readDurableSession, readSettledSession } from './mod-saves'
@@ -41,6 +42,7 @@ type HostCalls = Pick<
   | 'publishStatus'
   | 'syncLook'
   | 'fetchPrs'
+  | 'herdr'
 >
 
 type HostWriteCalls = HostCalls & Pick<Mod, 'writeSession'>
@@ -181,6 +183,7 @@ function sessionHost(
     exclusive: fn => updating.run(owner.id, fn),
     ask: (prompt, system, _kind, report) => askInboxModel(m, prompt, system, 45_000, report),
     deliver: (s, text, deliveryId) => deliver(m, owner, s, text, deliveryId),
+    keepPreviews: async ledger => (await modSessionPreviews(m, owner.id))?.write(ledger),
     isDeliveryHeldUntilRun: true,
     perform: async (_s, effect) => (opts.surface ? perform(m, effect, opts.surface) : COPY_FAILURES['no-surface']),
     refreshPrs: opts.refreshPrs,

@@ -30,6 +30,9 @@ function png(width: number, height: number, mark = 0): Uint8Array {
   return bytes
 }
 
+const textBytes = (text: string, ...rest: number[]) =>
+  Uint8Array.from([...[...text].map(c => c.charCodeAt(0)), ...rest])
+
 type Saved = { bytes: Uint8Array; size: number; mtimeMs: number }
 
 function memoryFiles(clock: { now: number }) {
@@ -132,6 +135,14 @@ test('a picture that is missing or breaks a limit is left out, and the answer na
     'it is over 5 MB',
     'it is not a PNG, JPEG, WebP, GIF or SVG',
   ])
+
+  w.put('/work/cut.png', png(10, 10).subarray(0, 8))
+  w.put('/work/page.svg', textBytes('<!doctype html><html><svg width="9"></svg></html>'))
+  const broken = await w.record(['/work/cut.png', '/work/page.svg'])
+  expect(broken.ledger.items[0]?.points?.map(p => p.noPicture)).toEqual([
+    'its size could not be read',
+    'it is not a PNG, JPEG, WebP, GIF or SVG',
+  ])
   expect(w.copies()).toEqual([])
 })
 
@@ -202,6 +213,53 @@ describe('the pictures folder', () => {
     expect(w.copies().length).toBe(1)
   })
 
+  const recorded = async (w: ReturnType<typeof world>) => {
+    w.put('/work/a.png', png(10, 10), large)
+    const { ledger } = await w.record(['/work/a.png', ''])
+    w.clock.now += 2 * MINUTE
+    const closed = closeItem(ledger, ledger.items[0]?.id ?? '', answered, w.clock.now)
+    return { ledger, closed, picture: previewsIn(ledger)?.[0] ?? '' }
+  }
+
+  test('keeps a picture while the session or its fork has the question open, whichever closes it first', async () => {
+    const w = world()
+    const { ledger, closed, picture } = await recorded(w)
+    await w.sync('fork', closed)
+    await fill(w, 'full', range(1, 63), true)
+    expect(w.copies()).toContain(picture)
+
+    await w.sync('fork', ledger)
+    await w.sync('a', closed)
+    await fill(w, 'more', range(101, 63), true)
+    expect(w.copies()).toContain(picture)
+
+    await w.sync('fork', closed)
+    await fill(w, 'last', range(170, 63), true)
+    await fill(w, 'final', range(1, 10), true)
+    expect(w.copies()).not.toContain(picture)
+  })
+
+  test('keeps a picture another process holds just as it is being removed', async () => {
+    const w = world()
+    const { closed, picture } = await recorded(w)
+    await w.sync('a', closed)
+    const { move } = w.files
+    w.files.move = async (from, to) => {
+      await move(from, to)
+      if (from === picture) await w.files.write(`${picture}.open-other`, '')
+    }
+    w.clock.now += PREVIEW_PAGE_KEEP_MS + DAY
+    await w.sync('b', EMPTY)
+    expect(w.copies()).toEqual([picture])
+  })
+
+  test('gives a fork the same copy of a picture it sends again, so an OK on it stands', async () => {
+    const w = world()
+    const { ledger, picture } = await recorded(w)
+    const again = await w.record(['/work/a.png', ''], ledger, 'fork')
+    expect(previewsIn(again.ledger)?.[0]).toBe(picture)
+  })
+
   test("keeps a closed question's pictures for 14 days, and an open one's for as long as it is open", async () => {
     const w = world()
     await fill(w, 'open', [1], false)
@@ -219,28 +277,28 @@ describe('the pictures folder', () => {
 })
 
 test("a picture's kind and size come from its first bytes", () => {
-  const bytes = (text: string, ...rest: number[]) => Uint8Array.from([...[...text].map(c => c.charCodeAt(0)), ...rest])
   const jpeg = Uint8Array.from([
     0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xc4, 0, 3, 9, 0xff, 0xc2, 0, 17, 8, 0x01, 0x02, 0x03, 0x04,
   ])
   expect(pictureHead(jpeg)).toEqual({ kind: 'jpg', width: 0x304, height: 0x102 })
   expect(pictureHead(jpeg.subarray(0, 12))).toEqual({ kind: 'jpg', width: null, height: null })
-  expect(pictureHead(bytes('GIF89a', 0x10, 0x01, 0x20, 0))).toEqual({ kind: 'gif', width: 272, height: 32 })
-  expect(pictureHead(bytes('RIFF....WEBPVP8X', 10, 0, 0, 0, 0, 0, 0, 0, 0xff, 0x01, 0, 0x1f, 0, 0))).toEqual({
+  expect(pictureHead(textBytes('GIF89a', 0x10, 0x01, 0x20, 0))).toEqual({ kind: 'gif', width: 272, height: 32 })
+  expect(pictureHead(textBytes('RIFF....WEBPVP8X', 10, 0, 0, 0, 0, 0, 0, 0, 0xff, 0x01, 0, 0x1f, 0, 0))).toEqual({
     kind: 'webp',
     width: 512,
     height: 32,
   })
-  expect(pictureHead(bytes('RIFF....WEBPVP8L', 0, 0, 0, 0, 0x2f, 0xff, 0xc1, 0x07, 0))).toEqual({
+  expect(pictureHead(textBytes('RIFF....WEBPVP8L', 0, 0, 0, 0, 0x2f, 0xff, 0xc1, 0x07, 0))).toEqual({
     kind: 'webp',
     width: 512,
     height: 32,
   })
-  expect(pictureHead(bytes('RIFF....WEBPVP8 ', 0, 0, 0, 0, 0, 0, 0, 0x9d, 0x01, 0x2a, 0, 2, 32, 0))).toEqual({
+  expect(pictureHead(textBytes('RIFF....WEBPVP8 ', 0, 0, 0, 0, 0, 0, 0, 0x9d, 0x01, 0x2a, 0, 2, 32, 0))).toEqual({
     kind: 'webp',
     width: 512,
     height: 32,
   })
-  expect(pictureHead(bytes('<?xml version="1.0"?><svg width="9">'))?.kind).toBe('svg')
-  expect(pictureHead(bytes('<html>'))).toBe(null)
+  const prolog = '<?xml version="1.0"?>\n<!-- <p> --><!DOCTYPE svg [<!ENTITY a "b">]>\n'
+  expect(pictureHead(textBytes(`${prolog}<svg width="9">`))?.kind).toBe('svg')
+  expect(pictureHead(textBytes('<html>'))).toBe(null)
 })

@@ -115,5 +115,24 @@ export function pictureHead(bytes: Uint8Array): PictureHead | null {
   if (asciiAt(bytes, 0, 4) === 'RIFF' && asciiAt(bytes, 8, 4) === 'WEBP') return { kind: 'webp', ...webpSize(bytes) }
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return { kind: 'jpg', ...jpegSize(bytes) }
 
-  return /<svg[\s>]/i.test(asciiAt(bytes, 0, bytes.length)) ? { kind: 'svg', width: null, height: null } : null
+  return isSvg(asciiAt(bytes, 0, bytes.length)) ? { kind: 'svg', width: null, height: null } : null
+}
+
+/** What may stand before the first element of an SVG: its XML line, comments and document type, each with its end. */
+const BEFORE_ROOT = [
+  ['<?', '?>'],
+  ['<!--', '-->'],
+  ['<!', '>'],
+] as const
+
+function isSvg(text: string): boolean {
+  let at = text.indexOf('<')
+  while (at >= 0) {
+    const skipped = BEFORE_ROOT.find(([start]) => text.startsWith(start, at))
+    if (!skipped) return /^<svg[\s>]/i.test(text.slice(at, at + 5))
+    const end = text.indexOf(skipped[1], at)
+    at = end < 0 ? -1 : text.indexOf('<', end)
+  }
+
+  return false
 }
