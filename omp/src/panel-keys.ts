@@ -190,23 +190,28 @@ function lostFieldKey(key: string, plan: () => KeyPlan): KeyPlan {
 const isUpKey = (key: string) => key === 'up' || key === 'k'
 const isStepKey = (key: string) => isUpKey(key) || key === 'down' || key === 'j'
 
-/** ↑ or ↓ within a selected row taller than the panel, or null at the end it is already at. j and k always change rows. */
-function rowScrollKey({ rowScroll }: PanelUi, key: string): KeyPlan | null {
-  const { up, above } = rowScroll
-  if (key === 'up' && up < above) return { patch: { rowScroll: { up: up + 1, above } } }
-  if (key === 'down' && up > 0) return { patch: { rowScroll: { up: up - 1, above } } }
+/**
+ * ↑ or ↓ within a selected row taller than the panel. Null when the key changes rows: j and k always do, and an arrow
+ * does at the row's first or last line, unless it is the only row.
+ */
+function rowScrollKey({ rowScroll }: PanelUi, selected: Line | null, key: string, isOnlyRow: boolean): KeyPlan | null {
+  const { rowId, up, above } = rowScroll
+  const isArrow = key === 'up' || key === 'down'
+  if (!isArrow || above === 0 || rowId !== selected?.id) return null
+  const to = Math.min(above, Math.max(0, key === 'up' ? up + 1 : up - 1))
+  if (to === up && !isOnlyRow) return null
 
-  return null
+  return { patch: { rowScroll: { ...rowScroll, up: to } } }
 }
 
 function rowTabKey(screen: PanelScreen, ui: PanelUi, lines: Line[], selected: Line | null, key: string, now: number) {
   const tabLine = lines.find(l => l.isTabButtons && l.buttons.some(b => b.key === key))
   const tabButton = tabLine?.buttons.find(b => b.key === key)
   if (tabLine && tabButton) return activate(screen, ui, tabLine, tabButton)
-  const scroll = rowScrollKey(ui, key)
-  if (scroll) return scroll
   if (isStepKey(key)) {
     const ids = lines.filter(l => isSelectable(l) || l.id === selected?.id).map(l => l.id)
+    const scroll = rowScrollKey(ui, selected, key, ids.length === 1)
+    if (scroll) return scroll
     return ids.length > 0 ? { events: [{ type: 'step', by: isUpKey(key) ? -1 : 1, ids } as UiEvent] } : {}
   }
   if (key === UNDO_KEY) return { events: [{ type: 'undo-key' } as UiEvent] }

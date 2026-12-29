@@ -118,10 +118,10 @@ type PanelLocal = {
   /** The Status row the next draw scrolls into view, after j or k selects it. `true` is the selected row, as when the page shows. */
   pageReveal: string | true | null
   /**
-   * How many lines above its resting place a selected row taller than the panel is scrolled, and how many show its first
-   * line. The last draw sets `above` and clamps `up` to it.
+   * The selected row as the last draw showed it: how many lines above its resting place it is scrolled, and how many
+   * show its first line. `above` is 0 for a row that fits. Another row starts at rest.
    */
-  rowScroll: { up: number; above: number }
+  rowScroll: { rowId: string | null; up: number; above: number }
 }
 
 /** The shared controller's state, from `reduceUi`, and what only the panel keeps. */
@@ -135,7 +135,7 @@ export const NO_LOCAL: PanelLocal = {
   lostField: null,
   pageTop: 0,
   pageReveal: null,
-  rowScroll: { up: 0, above: 0 },
+  rowScroll: { rowId: null, up: 0, above: 0 },
 }
 
 /** A panel open since 0, as tests draw it. A live panel starts from its session's saved state. */
@@ -289,7 +289,11 @@ export function drawPanel(
   const foot = footer(d, isScrolling)
   const room = roomBeside(foot)
   const rest = rowRest(body.length, selectedAt, room)
-  const rowScroll = isPage ? ui.rowScroll : { up: Math.min(ui.rowScroll.up, rest.above), above: rest.above }
+  const selectedId = selected?.id ?? null
+  const scrolledUp = ui.rowScroll.rowId === selectedId ? ui.rowScroll.up : 0
+  const rowScroll = isPage
+    ? ui.rowScroll
+    : { rowId: selectedId, up: Math.min(scrolledUp, rest.above), above: rest.above }
   const blanks = (shown: string[]) =>
     Array<string>(Math.max(0, minHeight - head.length - shown.length - foot.length)).fill('')
   const isOverflowing = body.length > room
