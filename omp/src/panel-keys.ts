@@ -17,7 +17,10 @@ import { focusOf, isSelectable, isShut, linesOf, pageFocus, waitsOf } from './pa
 import type { Button, Line } from './panel-lines'
 import type { LocalPress, PanelScreen, PanelUi } from './panel'
 
-type Local = Pick<PanelUi, 'focus' | 'resuming' | 'resumeFailure' | 'opened' | 'lostField' | 'pageTop' | 'pageReveal'>
+type Local = Pick<
+  PanelUi,
+  'focus' | 'resuming' | 'resumeFailure' | 'opened' | 'lostField' | 'pageTop' | 'pageReveal' | 'rowScroll'
+>
 
 /** What one key does: controller events, then the panel's own fields, a press the panel runs itself, or a close. */
 type KeyPlan = { events?: UiEvent[]; patch?: Partial<Local>; press?: LocalPress; close?: true }
@@ -69,6 +72,7 @@ export function withShared(before: PanelUi, shared: UiState): PanelUi {
     lostField: shared.typing === null ? before.lostField : null,
     pageTop: isTabChanged ? 0 : before.pageTop,
     pageReveal: isTabChanged ? (isRowTab(shared.tab) ? null : true) : before.pageReveal,
+    rowScroll: before.rowScroll,
   }
 }
 
@@ -186,10 +190,21 @@ function lostFieldKey(key: string, plan: () => KeyPlan): KeyPlan {
 const isUpKey = (key: string) => key === 'up' || key === 'k'
 const isStepKey = (key: string) => isUpKey(key) || key === 'down' || key === 'j'
 
+/** ↑ or ↓ within a selected row taller than the panel, or null at the end it is already at. j and k always change rows. */
+function rowScrollKey({ rowScroll }: PanelUi, key: string): KeyPlan | null {
+  const { up, above } = rowScroll
+  if (key === 'up' && up < above) return { patch: { rowScroll: { up: up + 1, above } } }
+  if (key === 'down' && up > 0) return { patch: { rowScroll: { up: up - 1, above } } }
+
+  return null
+}
+
 function rowTabKey(screen: PanelScreen, ui: PanelUi, lines: Line[], selected: Line | null, key: string, now: number) {
   const tabLine = lines.find(l => l.isTabButtons && l.buttons.some(b => b.key === key))
   const tabButton = tabLine?.buttons.find(b => b.key === key)
   if (tabLine && tabButton) return activate(screen, ui, tabLine, tabButton)
+  const scroll = rowScrollKey(ui, key)
+  if (scroll) return scroll
   if (isStepKey(key)) {
     const ids = lines.filter(l => isSelectable(l) || l.id === selected?.id).map(l => l.id)
     return ids.length > 0 ? { events: [{ type: 'step', by: isUpKey(key) ? -1 : 1, ids } as UiEvent] } : {}
@@ -263,7 +278,8 @@ function planKey(screen: PanelScreen, ui: PanelUi, lines: Line[], selected: Line
 
 /**
  * Applies one key. `key` is the parsed key name, as pi-tui's `parseKey` gives it. `text` is the printable text the
- * key types, which only a reply field reads. A key that sends no event still counts as the person using the list.
+ * key types, which only a reply field reads. A key that sends no event still counts as the person using the list. Any
+ * key but ↑ and ↓ takes a scrolled row back to its buttons.
  */
 export function handleKey(screen: PanelScreen, ui: PanelUi, key: string, now: number, text?: string): KeyResult {
   const shown = withUnshownChanges(screen, ui)
@@ -282,7 +298,7 @@ export function handleKey(screen: PanelScreen, ui: PanelUi, key: string, now: nu
 
   return {
     ...result,
-    ui: { ...result.ui, ...local },
+    ui: { ...result.ui, rowScroll: { ...ui.rowScroll, up: 0 }, ...local },
     ...(plan.press ? { press: plan.press } : {}),
     ...(plan.close ? { close: true as const } : {}),
   }

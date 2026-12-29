@@ -23,7 +23,8 @@ function pointLine(s: PointState): string {
 
 /**
  * The points of question `item`, a line to each, for a look that has no page for them. Each has the number
- * `core/domain/inbox-text.ts:pointsText` gives the agent, so a typed reply can name a point by it.
+ * `core/domain/inbox-text.ts:pointsText` gives the agent while the question is open, so a
+ * typed reply can name a point by it.
  */
 export function pointLinesOf(
   item: Item | null,

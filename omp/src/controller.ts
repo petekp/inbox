@@ -254,7 +254,8 @@ export function createPanel(deps: PanelDeps): Panel {
       heldHeight = Math.max(heldHeight, drawn.lines.length)
       if (drawn.shownSubjects.length > 0) source.showedRows(drawn.shownSubjects)
       // A reveal waits for a draw that has its target, as after Remove, whose Undo and Set a goal buttons come with the next screen.
-      ui = { ...ui, pageTop: drawn.pageTop, pageReveal: drawn.isRevealed ? null : ui.pageReveal }
+      const { pageTop, rowScroll } = drawn
+      ui = { ...ui, pageTop, rowScroll, pageReveal: drawn.isRevealed ? null : ui.pageReveal }
 
       return drawn.lines
     },

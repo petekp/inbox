@@ -3,9 +3,9 @@ import { closeItem } from '../../core/domain/ledger-close'
 import { sessionView } from '../../core/view/session-view'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
 import { demoState } from '../src/demo'
-import { INITIAL_UI, render } from '../src/panel'
+import { drawPanel, INITIAL_UI, render } from '../src/panel'
 import type { PanelScreen, PanelUi, Style } from '../src/panel'
-import { NOW, screenOf, style, text } from './panel-harness'
+import { cursorOf, keys, NOW, onRow, screenOf, strip, style, text } from './panel-harness'
 
 const OLDER = 'Older PRs from before this session are not listed.'
 
@@ -63,4 +63,40 @@ test('a new row’s title keeps its tint as the row settles, while a settled row
   expect(titleTint(screenOf(), isNew)).toBe(true)
   expect(titleTint(screenOf({ view: settled }), isNew)).toBe(true)
   expect(titleTint(screenOf({ view: settled }), INITIAL_UI)).toBe(false)
+})
+
+test('in a question taller than the panel, ↑ shows its first point and title before it leaves the row, and ↓ goes back', () => {
+  const s = demoState(NOW)
+  const points = Array.from({ length: 9 }, (_, n) => ({ name: `Rule ${n + 1}`, text: 'Long words. '.repeat(12) }))
+  const items = s.ledger.items.map(i => (i.id === 'd24' ? { ...i, points } : i))
+  const screen = screenOf({
+    view: sessionView({ ...s, ledger: { ...s.ledger, items } }, NOW, SETTLED_MS, NO_HOLDS),
+  })
+  const draw = (ui: PanelUi) => {
+    const { lines, rowScroll } = drawPanel(screen, ui, 80, NOW, style, 20)
+
+    return { ui: { ...ui, rowScroll }, shown: lines.map(strip).join('\n') }
+  }
+  const press = (from: PanelUi, key: string, times: number) => {
+    let at = draw(from)
+    for (let n = 0; n < times; n++) at = draw(keys(screen, at.ui, key))
+
+    return at
+  }
+  const rest = draw(onRow({ id: 'd24' }))
+  expect(rest.shown).toContain('Reply')
+  expect(rest.shown).toContain('↑↓ scroll')
+  expect(rest.shown).not.toContain('1. Rule 1')
+
+  const { above } = rest.ui.rowScroll
+  const top = press(rest.ui, 'up', above)
+  expect(cursorOf(top.ui)).toBe('d24')
+  expect(top.shown).toContain('Are these four gesture rules right?')
+  expect(top.shown).toContain('1. Rule 1')
+
+  expect(press(top.ui, 'down', above).shown).toBe(rest.shown)
+  expect(press(top.ui, 'left', 1).shown).toContain('Reply')
+  expect(cursorOf(press(top.ui, 'up', 1).ui)).not.toBe('d24')
+  expect(cursorOf(press(rest.ui, 'k', 1).ui)).not.toBe('d24')
+  expect(cursorOf(press(rest.ui, 'down', 1).ui)).not.toBe('d24')
 })

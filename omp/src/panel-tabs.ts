@@ -66,7 +66,8 @@ function inboxModelText({ modelName, isSignedIn }: InboxModel): string {
   return isSignedIn ? 'no inbox model: set @inbox' : 'no inbox model: sign in with /login'
 }
 
-export function footer(d: Draw, isPageScrolling: boolean): string[] {
+/** `isScrolling` says ↑ and ↓ scroll what the tab shows: a page, or a row, taller than the panel. */
+export function footer(d: Draw, isScrolling: boolean): string[] {
   const { screen, ui, width, style: s } = d
   const out: string[] = [s.dim('─'.repeat(width))]
   const askHints =
@@ -77,10 +78,10 @@ export function footer(d: Draw, isPageScrolling: boolean): string[] {
     ui.typing !== null
       ? [`⇧↵/^J ${ROW_COPY.newLine}`]
       : ui.isHelpShown
-        ? [...(isPageScrolling ? ['↑↓ scroll'] : []), 'esc close help']
+        ? [...(isScrolling ? ['↑↓ scroll'] : []), 'esc close help']
         : isRowTab(ui.tab)
-          ? ['←→ pick', '↵ press', '↑↓ move', 'tab switch', '? help']
-          : [...statusHints(screen.view, ui), ...(isPageScrolling ? ['↑↓ scroll'] : []), 'tab switch', '? help']
+          ? ['←→ pick', '↵ press', ...(isScrolling ? ['↑↓ scroll', 'j k move'] : ['↑↓ move']), 'tab switch', '? help']
+          : [...statusHints(screen.view, ui), ...(isScrolling ? ['↑↓ scroll'] : []), 'tab switch', '? help']
   const hints = [...askHints, ...keyHints]
   const model = `${inboxModelText(screen)} `
   const isFieldLost = ui.lostField !== null
@@ -129,10 +130,21 @@ export function pageWindow(body: string[], top: number, room: number, width: num
   ]
 }
 
-export function scrolled(body: string[], selectedAt: number[], room: number, width: number, s: Style): string[] {
+/**
+ * Where a list of `lines` lines starts with its selected row at rest, and how many ↑ presses above that show the row's
+ * first line. A row taller than `room` rests on its end, where its buttons are.
+ */
+export function rowRest(lines: number, selectedAt: number[], room: number): { start: number; above: number } {
+  if (lines <= room) return { start: 0, above: 0 }
   const [first = 0, last = 0] = selectedAt
-  let start = Math.min(Math.max(0, first - 1), body.length - room)
-  if (last > start + room - 2) start = Math.min(Math.max(first, last - room + 2), body.length - room)
+  const top = Math.min(Math.max(0, first - 1), lines - room)
+  const start = last > top + room - 2 ? Math.min(Math.max(first, last - room + 2), lines - room) : top
+
+  return { start, above: start - top }
+}
+
+/** `room` lines of the list from `start`, with a line at each end it goes on past. */
+export function scrolled(body: string[], start: number, room: number, width: number, s: Style): string[] {
   const end = start + room
   const clip = body.slice(start, end)
   if (start > 0) clip[0] = moreLines('↑', start, width, s)
