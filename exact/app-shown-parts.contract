@@ -20,7 +20,9 @@ members App
   derive hasPartAbove = shownBanners.length > 0 or connectionLabel != "Connected" or (matchingInbox and inbox.readOnly) or replyPlan.lines.length > 0 or (replyVisible and (replyIsDetached or replyIsGoal))
   state hadPartAbove = false
   derive slidesAsOne = hasPartAbove or hadPartAbove
-  task partAboveSettled when hasPartAbove != hadPartAbove
+  task partAboveCame when hasPartAbove and not hadPartAbove
+    after(1, notePartAbove)
+  task partAboveLeft when hadPartAbove and not hasPartAbove
     after(600, notePartAbove)
   action notePartAbove
     hadPartAbove = hasPartAbove
