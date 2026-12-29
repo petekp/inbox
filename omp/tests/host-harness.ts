@@ -53,6 +53,7 @@ type World = {
   onGit: (() => Promise<void>) | null
   execResults: Map<string, { code: number; stdout?: string; stderr?: string; killed?: boolean } | Error>
   execCalls: { command: string; args: string[] }[]
+  gitFolders: (string | null)[]
   copied: string[]
   agentKind: 'main' | 'sub' | undefined
   hasUI: boolean
@@ -100,6 +101,7 @@ export function startWorld() {
     execResults: new Map(),
     onGit: null,
     execCalls: [],
+    gitFolders: [],
     copied: [],
     agentKind: 'main',
     hasUI: true,
@@ -162,8 +164,9 @@ export const pi = () => {
 
       return w.sendAnswer?.()
     },
-    exec: async (command: string, args: string[]) => {
+    exec: async (command: string, args: string[], options?: { cwd?: string }) => {
       w.execCalls.push({ command, args })
+      if (command === 'git') w.gitFolders.push(options?.cwd ?? null)
       if (command === 'git') await w.onGit?.()
       const result = w.execResults.get(command) ?? { code: 0 }
       if (result instanceof Error) throw result

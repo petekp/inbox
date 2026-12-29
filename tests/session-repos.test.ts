@@ -25,6 +25,17 @@ const replied = (s: Session, ...refs: string[]) =>
   endTurn(CLAUDE_CODE, s, `See ${refs.map(link).join(' and ')}.`, false, 1)
 const onTab = (s: Session) => tabPrs(s.ledger)
 
+async function updatedAbove(s: Session, delegate: { parent: string } | null = null): Promise<Session> {
+  const { host } = fakeHost(async () => 'NONE')
+  await host.update(() => s)
+  await runUpdates({
+    ...host,
+    delegate: async () => delegate,
+    sessionsBelow: async () => ({ asks: [], repos: ['Globex/Site'] }),
+  })
+  return host.read()
+}
+
 describe('a PR a reply links', () => {
   test('goes on the tab only when it is in the session’s repository, in any letter case', () => {
     expect(onTab(replied(inRepo('Acme/App'), OTHER, OWN))).toEqual([OWN])
@@ -98,27 +109,32 @@ describe('a PR a reply links', () => {
       ['git -C ../site push -q'],
       ['cd ../site && git add -A && git push origin HEAD 2>/dev/null'],
       ['cd "../site"\nGIT_TRACE=0 git -c a.b=c push 2>&1 | tail -1', '   1..2  a -> a'],
+      ['if true; then { cd -- ../site; git push>/dev/null; }; fi'],
+      ['git push && cd ../site && git push -q', 'To github.com:acme/app.git'],
     ] as const
     for (const [command, output] of pushes) expect(onTab(replied(await after(command, output), OTHER))).toEqual([OTHER])
     const others = [
       '(cd ../site && git fetch); git push -q',
       'cd ../site && rg "git push"',
       'cd "$SITE" && git push -q',
+      "cat > notes.md <<'EOF'\ncd ../site\ngit push -q\nEOF\ngit status",
+      '# cd ../site\ngit push -q',
+      'cd ../site && git push -q --dry-run',
     ]
     for (const command of others) expect(onTab(replied(await after(command), OTHER))).toEqual([])
+    const failed = await after('git -C ../site push -q', 'fatal: Authentication failed')
+    expect(onTab(replied(failed, OTHER))).toEqual([])
   })
 
   test('goes on the tab when a session under this one works in its repository, a delegate’s own too', async () => {
     for (const delegate of [null, { parent: 't1' }]) {
-      const { host } = fakeHost(async () => 'NONE')
-      await host.update(() => replied(inRepo('acme/app'), OWN))
-      await runUpdates({
-        ...host,
-        delegate: async () => delegate,
-        sessionsBelow: async () => ({ asks: [], repos: ['Globex/Site'] }),
-      })
-      expect(onTab(replied(await host.read(), OTHER))).toEqual([OWN, OTHER])
+      expect(onTab(await updatedAbove(replied(inRepo('acme/app'), OWN, OTHER), delegate))).toEqual([OWN, OTHER])
     }
+  })
+
+  test('goes on the tab in a folder with no repository, whatever a session under this one works in', async () => {
+    const updated = await updatedAbove(replied(inRepo(null), OWN))
+    expect(onTab(replied(updated, 'acme/other#7'))).toEqual([OWN, 'acme/other#7'])
   })
 
   test('goes on the tab when any remote of the folder names its repository, by an SSH alias too', () => {

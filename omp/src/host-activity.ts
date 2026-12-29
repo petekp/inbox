@@ -1,3 +1,5 @@
+import { resolve } from 'node:path'
+
 import { dialogActivity } from '../../core/domain/catch-up-text'
 import { noteAnsweredDialog, noteDialog } from '../../core/domain/dialogs'
 import { turnSeen } from '../../core/runtime/session-presence'
@@ -245,7 +247,8 @@ export function activityHandlers(context: HostContext, sessions: SessionCalls) {
     if (activity || command !== null) {
       const at = deps.now()
       const output = textOfBlocks(event.content)
-      const pushed = command === null ? [] : await quietPushPaths(context.run, command, output, ctx.cwd)
+      const folder = resolve(ctx.cwd, typeof event.input.cwd === 'string' ? event.input.cwd : '')
+      const pushed = command === null ? [] : await quietPushPaths(context.run, command, output, folder)
       let addsPr = false
       let isClaimed = false
       try {

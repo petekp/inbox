@@ -7,7 +7,7 @@ import { pathOfRepo, remotePathOf } from './gh'
 import { linkedPrs, sessionPrs } from './pr-fetch'
 import { qualifiedPrs } from './pr-refs'
 
-type RepoSession = Pick<Session, 'ledger' | 'prViews' | 'place'>
+export type RepoSession = Pick<Session, 'ledger' | 'prViews' | 'place'>
 
 /** The most PRs of other repositories a session remembers, and the most PRs the person named. */
 const MAX_REMEMBERED_PRS = 50

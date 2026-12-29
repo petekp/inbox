@@ -230,9 +230,9 @@ test('a bash result notes local URLs it printed and links the PR gh pr create na
 test("a quiet push counts the repository of the folder it ran in as the session's own", async () => {
   createInbox(pi(), deps())
   w.execResults.set('git', { code: 0, stdout: 'origin\tgit@github.com:acme/site.git (push)\n' })
-  const command = 'cd ../site && git push -q'
-  await call('tool_result', { toolName: 'bash', input: { command }, content: [], isError: false })
-  expect(w.execCalls.at(-1)).toEqual({ command: 'git', args: ['-C', '../site', 'remote', '-v'] })
+  const input = { command: 'git push -q', cwd: '../site' }
+  await call('tool_result', { toolName: 'bash', input, content: [], isError: false })
+  expect(w.gitFolders.at(-1)).toBe('/site')
   expect(state().ledger.workPaths).toEqual(['acme/site'])
 })
 

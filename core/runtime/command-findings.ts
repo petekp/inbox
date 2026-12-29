@@ -9,7 +9,7 @@ const REPO_OPTION = String.raw`(?:\s+(?:-R|--repo)(?:\s+|=)?\S+)?`
 
 /** `gh pr create` or `glab mr create`, by either name, with `--repo` in any of its places. */
 const PR_CREATE = new RegExp(
-  String.raw`\b(?:gh${REPO_OPTION}\s+pr|glab${REPO_OPTION}\s+mr)${REPO_OPTION}\s+(?:create|new)\b`,
+  String.raw`\b(?:gh${REPO_OPTION}\s+pr|glab${REPO_OPTION}\s+mr)${REPO_OPTION}\s+(?:create|new)(?![\w-])`,
 )
 
 /**

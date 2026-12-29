@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { readdir, readFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { delegatesSettled } from '../../core/domain/children'
 import { gitPlaceIn } from '../../core/domain/gh'
@@ -143,7 +143,12 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
     isRootHook && mayStartTurn ? (deps.delegate?.(root).catch(() => DELEGATE_UNREAD) ?? null) : null,
     mayBeFork ? (isDesktop ? appForkParent(dir, root) : cliForkParent(dir, deps.cliDir, root)) : null,
     isCommandDone && folder !== null
-      ? quietPushPaths(deps.run, textArg(e.toolCall.args, 'CommandLine'), e.result, folder)
+      ? quietPushPaths(
+          deps.run,
+          textArg(e.toolCall.args, 'CommandLine'),
+          e.result,
+          resolve(folder, textArg(e.toolCall.args, 'Cwd')),
+        )
       : [],
   ])
   const tab = viewers ? viewedTab(viewers.leases, now()) : null
