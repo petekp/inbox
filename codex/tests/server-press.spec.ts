@@ -284,7 +284,8 @@ test('a queue command failure leaves the released answer unconfirmed without ret
   assert.equal(queueCalls(calls).length, 1)
   const observed = notePrompt(s, s.sent[0]!.text, 200).state
   assert.equal(observed.sent.length, 0)
-  assert.equal(observed.lastActions.i1?.delivery?.state, 'unconfirmed')
+  assert.equal(observed.lastActions.i1?.delivery?.state, 'arrived')
+  assert.deepEqual(observed.ledger.items, [])
 })
 
 test('a server whose environment names no CLI runs its parent when that is a codex, else the codex on PATH', async () => {

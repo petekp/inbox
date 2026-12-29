@@ -1,7 +1,7 @@
 import { markArrived } from '../../core/runtime/remote-command-state'
 import type { CommandStore } from '../../core/runtime/remote-command-state'
 import type { UpdateHost } from '../../core/runtime/session-host'
-import { withSentArrived } from '../../core/runtime/session-turns'
+import { withTextArrived } from '../../core/runtime/message-moves'
 import type { AgyState } from './state'
 import { unwrapUserInput } from './transcript'
 import type { TranscriptStep } from './transcript'
@@ -51,15 +51,15 @@ export async function settleTranscriptArrivals({
   for (const sent of waiting) {
     const step = stepOf(sent, steps, now())
     if (!step) continue
-    let isConfirmed = false
+    let settled: Sent[] = []
     await store.update(x => {
+      settled = []
       if (!x.sent.some(y => y.deliveryId === sent.deliveryId && y.phase === 'accepted')) return x
-      // An unconfirmed send with the same text may be the one that arrived, so neither is confirmed.
-      const first = x.sent.find(y => y.text.trim() === sent.text.trim())
-      isConfirmed = first?.deliveryId === sent.deliveryId
+      const { state } = withTextArrived(x, sent.text)
+      settled = x.sent.filter(y => !state.sent.includes(y))
 
-      return { ...withSentArrived(x, sent.text), turnStartStep: Math.max(x.turnStartStep ?? 0, step.index + 1) }
+      return { ...state, turnStartStep: Math.max(x.turnStartStep ?? 0, step.index + 1) }
     })
-    if (isConfirmed) await markArrived(commands, sent.deliveryId)
+    for (const { deliveryId } of settled) await markArrived(commands, deliveryId)
   }
 }

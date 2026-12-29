@@ -1,5 +1,4 @@
-import { withSentArrived } from '../../core/runtime/session-turns'
-import { withQueuedUnconfirmed } from '../../core/view/press-reducer'
+import { withRowsNotConfirmed, withTextArrived } from '../../core/runtime/message-moves'
 import { queuedSentAt } from '../../core/view/timing'
 import type { LastAction } from '../../types'
 import type { SessionState } from './state'
@@ -25,10 +24,8 @@ export function withLostQueue(s: SessionState, now: number): SessionState {
     delivery?.state === 'queued' && delivery.id !== undefined && outsideQueue.has(delivery.id)
   const isLost = (a: LastAction) =>
     !isOutsideQueue(a) && now - Math.max(queuedSentAt(a), s.presence.lastReplyAt ?? 0) >= QUEUE_LOST_AFTER_MS
-  const lastActions = withQueuedUnconfirmed(s.lastActions, isLost)
-  const hasLost = Object.entries(lastActions).some(([id, a]) => a !== s.lastActions[id])
 
-  return hasLost ? { ...s, lastActions } : s
+  return withRowsNotConfirmed(s, (_row, a) => isLost(a))
 }
 
 /**
@@ -46,9 +43,9 @@ export async function withRolloutArrivals(s: SessionState, now: number): Promise
   const since = Math.min(...waiting.map(x => x.pressedAt ?? now))
   const saved = (await userMessagesSince(s.transcriptPath, since)).filter(m => now - m.at >= ROLLOUT_ARRIVAL_AFTER_MS)
 
-  return waiting.reduce((acc, x) => {
-    const isSaved = saved.some(m => m.text === x.text.trim() && m.at >= (x.pressedAt ?? 0))
+  return saved.reduce((acc, m) => {
+    const isWaiting = waiting.some(x => acc.sent.includes(x) && x.text.trim() === m.text && m.at >= (x.pressedAt ?? 0))
 
-    return isSaved ? withSentArrived(acc, x.text) : acc
+    return isWaiting ? withTextArrived(acc, m.text).state : acc
   }, s)
 }

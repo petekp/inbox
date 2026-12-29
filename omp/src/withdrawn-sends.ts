@@ -1,7 +1,6 @@
 import type { Session } from '../../types'
-import { reopenAnswersSentIn } from '../../core/domain/ledger-reopen'
-import { saveDeliveryOutcome, withRefusedSend, type CommandStore } from '../../core/runtime/remote-command-state'
-import { reopenRefusedDone, sendsWithId, withFailure } from '../../core/view/press-reducer'
+import { withMessageNotSent } from '../../core/runtime/message-moves'
+import { saveDeliveryOutcome, type CommandStore } from '../../core/runtime/remote-command-state'
 
 /** Why a press reads Not sent when Escape stopped the run before omp gave the agent its message. */
 const STOPPED_BEFORE_READ = 'the run stopped before the agent read it'
@@ -65,33 +64,20 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string, comm
     }
   }
   if (!withdrawn.size) return { state: s, editorText, report }
-  let { lastActions, ledger, told } = s
   const remove: Span[] = []
-  for (const x of s.sent) {
-    const span = withdrawn.get(x)
-    if (!span) continue
-    const rows = Object.keys(lastActions).filter(id => {
-      const delivery = lastActions[id]?.delivery
+  for (const [x, span] of withdrawn) {
+    const isCarried = (id: string) => {
+      const delivery = s.lastActions[id]?.delivery
+
       return delivery?.state === 'queued' && delivery.id === x.deliveryId
-    })
-    if (x.deliveryId !== null)
-      for (const { row: id, at } of sendsWithId(lastActions, x.deliveryId))
-        ({ lastActions, ledger, told } = withRefusedSend(
-          { lastActions, ledger, told },
-          { id, at },
-          STOPPED_BEFORE_READ,
-          x.deliveryId,
-        ))
-    const notified = ledger.closed.filter(c => c.doneNotification?.id === x.deliveryId && !rows.includes(c.id))
-    if (rows.length || notified.length) {
-      if (span.whole) remove.push(span)
-    } else if (x.commandIds?.length) replaced.push(x)
-    lastActions = notified.reduce(
-      (actions, c) => withFailure(actions, [c.id], c.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined),
-      lastActions,
-    )
-    if (x.deliveryId !== null) ledger = reopenAnswersSentIn(reopenRefusedDone(ledger, x.deliveryId), x.deliveryId)
+    }
+    const isWaitedFor =
+      Object.keys(s.lastActions).some(isCarried) || s.ledger.closed.some(c => c.doneNotification?.id === x.deliveryId)
+    if (isWaitedFor && span.whole) remove.push(span)
+    if (!isWaitedFor && x.commandIds?.length) replaced.push(x)
   }
+  const ids = [...withdrawn.keys()].flatMap(x => x.deliveryId ?? [])
+  const state = ids.reduce((x, id) => withMessageNotSent(x, id, STOPPED_BEFORE_READ), s)
 
   for (const { start, end } of remove.sort((a, b) => b.start - a.start)) {
     editorText =
@@ -99,9 +85,5 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string, comm
         ? editorText.slice(end + SEPARATOR.length)
         : editorText.slice(0, start - SEPARATOR.length) + editorText.slice(end)
   }
-  return {
-    state: { ...s, lastActions, ledger, told, sent: s.sent.filter(x => !withdrawn.has(x)) },
-    editorText,
-    report,
-  }
+  return { state, editorText, report }
 }

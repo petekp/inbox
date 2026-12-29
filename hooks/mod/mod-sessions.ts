@@ -2,7 +2,7 @@ import type { Away, DemoCopy, LastAction, Session } from '../../types'
 import { emptySession, upgradeSession, type SavedSession } from '../../core/view/session-files'
 import { sessionToolFields, TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { recorded } from '../../core/runtime/session-presses'
-import { withQueuedUnconfirmed } from '../../core/view/press-reducer'
+import { withQueueNotConfirmed } from '../../core/runtime/message-moves'
 import { CLAUDE_CODE } from '../../core/domain/model-text'
 import type { AgentTool, SaveFailure } from '../../core/runtime/tools'
 import type { DelegateSession } from '../../core/remote/hc-terminals'
@@ -152,7 +152,6 @@ export function withLoadedToolFields<S extends Session>(
  * unconfirmed, and its sent records go. `isTurnLost` says the process of its running turn ended before the turn did.
  */
 export function broughtBack(drawn: Session, loaded: Session, isTurnLost: boolean): Session {
-  const lastActions = withQueuedUnconfirmed(loaded.lastActions)
   // The turn and most stops belong to the process that saved them. A sign-in stop holds for every process on the
   // same login. Whether a turn runs now is this process's.
   const { isTurnRunning } = drawn.presence
@@ -161,8 +160,7 @@ export function broughtBack(drawn: Session, loaded: Session, isTurnLost: boolean
   const lostTurn = saved && (isTurnLost || saved.isLost) ? { ...saved, isLost: true as const } : null
 
   return cutOffUpdate({
-    ...loaded,
-    lastActions,
+    ...withQueueNotConfirmed(loaded),
     sent: [],
     stop,
     turn: emptySession().turn,

@@ -4,10 +4,10 @@ import {
   recoverStrandedCommands,
   remoteCommandState,
   undoneCommand,
-  reopenedOnRefusal,
 } from './remote-command-state'
 import { isPrPress, isPrReadFirstPress, isPrStaleReadPress, isViewBeforeReply, pressRowId } from '../view/pr-press'
 import type { PrPress } from '../view/pr-press'
+import { withMessageNotConfirmed, withMessageNotSent } from './message-moves'
 import { withDeliveryId, withUnconfirmed } from '../view/press-reducer'
 import type { Effect } from '../view/press-reducer'
 import { isRunByLook, NOT_RUN_BY_LOOK, runLocalEffects, runSends, withRan } from './press-effects'
@@ -197,13 +197,16 @@ export async function startPress<S extends Session>(
         () => null,
         (err: unknown) => reasonOf(err),
       )
-      if (unsaved !== null) return { state: 'unconfirmed' as const, reason: unsaved }
+      if (unsaved !== null) {
+        await host.update(s => withMessageNotConfirmed(s, deliveryId))
+
+        return { state: 'unconfirmed' as const, reason: unsaved }
+      }
       return outcome.state === 'accepted' ? { state: 'accepted' as const } : outcome
     },
     saveLasts: async f => (await host.update(s => ({ ...s, lastActions: f(s.lastActions) }))).lastActions,
-    reopenRefused: async (id, at) => {
-      await host.update(s => reopenedOnRefusal(s, id, at))
-    },
+    refused: async (deliveryId, reason) =>
+      (await host.update(s => withMessageNotSent(s, deliveryId, reason))).lastActions,
   }
   const isOut = async () =>
     isRepeatWhileOut(withHolds(await host.read(), holds), p, await host.now(), {
@@ -370,7 +373,7 @@ export async function startPress<S extends Session>(
     pressedAt: at,
     finish: async () => {
       try {
-        const failed = await runSends(effectHost, r.effects, rowId, Object.keys(r.lasts), at)
+        const failed = await runSends(effectHost, r.effects, rowId, at)
         if (failed?.state === 'rejected') {
           error = `Not sent: ${failed.reason}`
           isRowFailed = failed.isRowFailed

@@ -17,9 +17,10 @@ import { linkedPrs, sessionPrs } from '../domain/pr-fetch'
 import { lastHereOf, openTurn } from '../domain/presence'
 import { isDismissed } from '../view/pr-views'
 import { withDismissedPrsNamed, withPrsAskedBack } from '../view/pr-asked-back'
-import { withArrival, withUnconfirmed } from '../view/press-reducer'
+import { withTextArrived } from './message-moves'
+import type { SentBy } from './message-moves'
 import { replyPrRefs } from '../domain/pr-refs'
-import type { Exchange, Press, Session, TurnEnd, TypedTime } from '../../types'
+import type { Exchange, Session, TurnEnd, TypedTime } from '../../types'
 import { NO_TURN } from '../view/session-files'
 import { unsentAnswers, withArrivedReplies, withRepliesOnTheirWay } from '../domain/closed-answers'
 import { repliedAtTurnEnd } from '../domain/last-actions'
@@ -88,12 +89,6 @@ export function cleared<S extends Session>(s: S): S {
 }
 
 /**
- * The press that sent a message that arrived, or null for a message no row press sent, and the delivery id the message
- * went out with, if it had one.
- */
-export type SentBy = { press: Press | null; deliveryId?: string | null }
-
-/**
  * Records a prompt that arrived and returns what the agent reads beside it, and the press that sent it, if one did.
  * A host that tells its own sends apart from the person's words calls the parts below instead. `delegate` names the
  * session that started this one, or is null when this is not a delegate session. `isFromPerson` and `now` are as
@@ -108,7 +103,7 @@ export function notePrompt<S extends Session>(
   isFromPerson = true,
   now: number | null = null,
 ): { state: S; notes: string[]; sentBy: SentBy | null } {
-  const matched = matchSent(s, text)
+  const matched = withTextArrived(s, text)
   const r = recordPrompt(
     host,
     startTurn(matched.state),
@@ -122,91 +117,6 @@ export function notePrompt<S extends Session>(
   )
 
   return { ...r, sentBy: matched.sentBy }
-}
-
-/** `s` with the press message `text` marked arrived, as when its prompt reaches a hook. */
-export function withSentArrived<S extends Session>(s: S, text: string): S {
-  return matchSent(s, text).state
-}
-
-/**
- * Matches an arrived prompt to the message a press sent, by its text, since a
- * prompt's arrival carries only that.
- */
-function matchSent<S extends Session>(s: S, text: string): { state: S; sentBy: SentBy | null } {
-  const sameText = (a: string) => a.trim() === text.trim()
-  const matchingAt = s.sent.findIndex(x => sameText(x.text))
-  if (s.sent[matchingAt]?.phase === 'uncertain') return uncertainArrival(s, matchingAt, sameText)
-  const matching = matchingAt >= 0 ? s.sent[matchingAt] : undefined
-  // A host's own send can arrive before its delivery returns, while its record still reads attempting.
-  const isMatchable =
-    matching !== undefined &&
-    (matching.phase === undefined ||
-      matching.phase === 'accepted' ||
-      (matching.phase === 'attempting' && matching.deliveryId !== null))
-  const sentAt = isMatchable ? matchingAt : -1
-  const sent = sentAt >= 0 ? s.sent[sentAt] : undefined
-  const eligible =
-    sent?.deliveryId === null
-      ? Object.fromEntries(
-          Object.entries(s.lastActions).filter(
-            ([_id, last]) =>
-              (last.delivery?.state === 'queued' || last.delivery?.state === 'unconfirmed') &&
-              last.delivery.id === undefined,
-          ),
-        )
-      : s.lastActions
-  const arrived =
-    sent && sent.row !== null
-      ? {
-          ...s.lastActions,
-          ...(sent.deliveryId === null
-            ? withUnconfirmed(eligible, sent.text)
-            : withArrival(eligible, sent.text, sent.pressedAt ?? undefined, sent.deliveryId)),
-        }
-      : s.lastActions
-  const lastActions = s.sent
-    .slice(matchingAt + 1)
-    .reduce(
-      (actions, later) =>
-        sameText(later.text) && later.row !== null
-          ? withUnconfirmed(actions, later.text, later.pressedAt ?? undefined, later.deliveryId)
-          : actions,
-      arrived,
-    )
-
-  return {
-    state: {
-      ...s,
-      lastActions,
-      sent: sent ? s.sent.filter((_x, i) => i !== sentAt) : s.sent,
-    },
-    sentBy: sent ? { press: sent.press, deliveryId: sent.deliveryId } : null,
-  }
-}
-
-/**
- * An arrival whose earliest same-text record, at `firstAt`, is an uncertain attempt. Either that message or the next
- * send with the same text may be the one that arrived, so the arrival takes both records and confirms neither, and each
- * later send with that text reads not confirmed.
- */
-function uncertainArrival<S extends Session>(
-  s: S,
-  firstAt: number,
-  sameText: (text: string) => boolean,
-): { state: S; sentBy: SentBy | null } {
-  const nextAt = s.sent.findIndex((x, i) => i > firstAt && sameText(x.text))
-  const lastActions = s.sent
-    .slice(firstAt + 1)
-    .reduce(
-      (actions, later) =>
-        sameText(later.text) && later.row !== null
-          ? withUnconfirmed(actions, later.text, later.pressedAt ?? undefined, later.deliveryId)
-          : actions,
-      s.lastActions,
-    )
-
-  return { state: { ...s, lastActions, sent: s.sent.filter((_x, i) => i !== firstAt && i !== nextAt) }, sentBy: null }
 }
 
 /**

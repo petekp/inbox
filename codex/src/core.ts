@@ -4,7 +4,7 @@ import { KEPT_PERSON_TURNS, withPersonTurn } from '../../core/domain/ledger-expi
 import { endTurn as endSessionTurn, notePrompt as notePromptIn } from '../../core/runtime/session-turns'
 import { withShownDialogRow } from '../../core/view/dialog-row'
 import { sessionView } from '../../core/view/session-view'
-import type { SentBy } from '../../core/runtime/session-turns'
+import type { SentBy } from '../../core/runtime/message-moves'
 import type { SessionView } from '../../core/view/session-view'
 import { NO_HOLDS } from '../../core/view/timing'
 import { NO_SYNC_INPUTS } from '../../core/view/sync-state'

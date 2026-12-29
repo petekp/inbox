@@ -70,3 +70,58 @@ test('an answer whose turn began before the part of the log Inbox reads stays qu
   await t.settle()
   assert.deepEqual(await t.given(await t.toolCall()), ['i2'])
 })
+
+async function triedAgain() {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  await t.toolCall()
+  await t.interrupt()
+  await t.settle()
+  assert.equal(await t.delivery('i1'), 'unconfirmed')
+  assert.ok((await t.state()).ledger.items.some(i => i.id === 'i1'))
+
+  await t.start('Go on')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  assert.equal(await t.delivery('i1'), 'queued')
+  assert.ok((await t.state()).ledger.closed.some(c => c.id === 'i1'))
+
+  return t
+}
+
+const rowOf = async (t: Awaited<ReturnType<typeof chat>>) =>
+  (await t.look()).needsYou.questions.find(q => q.id === 'i1')
+
+test('a lost answer tried again and stopped before the agent reads it waits on its row, and Cancel takes it back', async () => {
+  const t = await triedAgain()
+  t.pass(1_000)
+  await t.interrupt()
+  assert.equal(await isWaitingForMessage(t), true)
+  assert.notEqual(await rowOf(t), undefined)
+
+  await t.cancel('i1')
+  assert.equal((await rowOf(t))?.feedback?.is, 'unconfirmed')
+  assert.equal(await t.delivery('i1'), 'unconfirmed')
+  assert.ok((await t.state()).ledger.items.some(i => i.id === 'i1'))
+
+  assert.doesNotMatch(await t.start('Do not ship'), /Ship it/)
+  assert.equal(await t.toolCall(), '')
+  assert.equal(await t.stop(), null)
+  assert.deepEqual(t.codex.texts(), [])
+})
+
+test('a lost answer tried again that the agent reads settles its question', async () => {
+  const t = await triedAgain()
+  t.pass(30_000)
+  const given = await t.toolCall()
+  assert.deepEqual(await t.given(given), ['i1'])
+  t.reads(given)
+  await t.look()
+
+  const { ledger, lastActions } = await t.state()
+  assert.equal(lastActions.i1?.delivery?.state, 'arrived')
+  assert.equal(ledger.closed.find(c => c.id === 'i1')?.how, 'answered')
+  assert.ok(!ledger.items.some(i => i.id === 'i1'))
+})

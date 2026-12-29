@@ -228,9 +228,8 @@ for (const failure of ['none', 'checkpoint', 'completion', 'queue', 'lookup'] as
     assert.equal(state.sent[0]?.text, message)
     state = notePrompt(await readState(dir, 's1'), message, now).state
     bothClosed(state)
-    const isOutcomeLost = failure === 'queue'
     assert.equal(state.sent.length, 0)
-    assert.deepEqual(deliveries(now), isOutcomeLost ? ['unconfirmed', 'unconfirmed'] : [null, null])
+    assert.deepEqual(deliveries(now), [null, null])
     assert.deepEqual(viewOf(state, now).needsYou.tasks, [])
   })
 }

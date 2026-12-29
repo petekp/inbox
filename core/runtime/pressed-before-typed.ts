@@ -1,12 +1,11 @@
 import type { Session, TypedTime } from '../../types'
 import { pressedFirstNote, stillQueuedNote } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
-import { reopenAnswersSentIn } from '../domain/ledger-reopen'
 import { isPressedBefore } from '../domain/presence'
 import { clip } from '../domain/text'
-import { sendsWithId, withArrival } from '../view/press-reducer'
 import { appliedIn, canGoBeside, releaseRows, type WakeHost } from './held-sends'
-import { markArrived, withRefusedSend } from './remote-command-state'
+import { withMessageArrived } from './message-moves'
+import { markArrived } from './remote-command-state'
 import { recordDelivery } from './session-presses'
 
 type GiveHost<S extends Session> = Pick<
@@ -95,28 +94,16 @@ export async function pressedBeforeRead<S extends Session>(
   deliveryId: string,
 ): Promise<void> {
   await host.update(s => {
-    const text = s.sent.find(send => send.deliveryId === deliveryId)?.text
-    if (text === undefined) return s
+    if (!s.sent.some(send => send.deliveryId === deliveryId)) return s
 
-    return {
-      ...s,
-      lastActions: withArrival(s.lastActions, text, undefined, deliveryId),
-      sent: s.sent.filter(send => send.deliveryId !== deliveryId),
-    }
+    return { ...withMessageArrived(s, deliveryId), sent: s.sent.filter(send => send.deliveryId !== deliveryId) }
   })
   await markArrived(host.commands, deliveryId)
 }
 
 /** Opens the rows of the messages given as `deliveryId` again as not sent, when the typed message beside them was refused. */
-export async function pressedBeforeRefused<S extends Session>(
+export const pressedBeforeRefused = <S extends Session>(
   host: Pick<GiveHost<S>, 'update' | 'commands'>,
   deliveryId: string,
   reason: string,
-): Promise<void> {
-  await recordDelivery(host, deliveryId, { state: 'rejected', reason }, s => {
-    const rows = sendsWithId(s.lastActions, deliveryId).map(({ row, at }) => ({ id: row, at }))
-    const refused = rows.reduce((failed, row) => withRefusedSend(failed, row, reason, deliveryId), s)
-
-    return { ...refused, ledger: reopenAnswersSentIn(refused.ledger, deliveryId) }
-  })
-}
+): Promise<void> => recordDelivery(host, deliveryId, { state: 'rejected', reason })

@@ -23,17 +23,14 @@ import type { Applied, PrPress } from '../view/pr-press'
 import { isMessageOnItsWay } from '../domain/last-actions'
 import { sendingIds } from '../domain/point-sends'
 import { actionId } from '../domain/press-labels'
+import { applyPress, sendsWithId, withRewrite } from '../view/press-reducer'
 import {
-  applyPress,
-  sendsWithId,
-  withAcceptedSend,
-  withAnswersReopened,
-  withArrival,
-  withDeliveries,
-  withQueuedUnconfirmed,
-  withRewrite,
-  withUnconfirmed,
-} from '../view/press-reducer'
+  withMessageArrived,
+  withMessageNotConfirmed,
+  withMessageNotSent,
+  withMessageQueued,
+  withQueueNotConfirmed,
+} from './message-moves'
 import type { PressTexts } from '../domain/press-messages'
 import type { RowPress } from '../domain/presses'
 import { toolAnswer } from './tools'
@@ -137,54 +134,34 @@ export type SendOutcome =
 /**
  * Marks as uncertain the attempts in `sent` that a process that quit was making, since their sends ended without saying
  * whether their messages arrived. `isQuit` picks the attempts whose process quit, and without it every attempt counts.
- * An uncertain record keeps blocking false matches with later presses, and its press stops counting as on its way. A
- * row a host saved as queued for such an attempt reads unconfirmed. An attempt for a remote command stays, so
+ * Its press stops counting as on its way, and its message can still arrive. An attempt for a remote command stays, so
  * `recoverStrandedCommands` marks what it left as interrupted.
  */
-export function withAttemptsUncertain<S extends Pick<Session, 'sent' | 'lastActions' | 'ledger'>>(
+export function withAttemptsUncertain<S extends Pick<Session, 'sent' | 'lastActions' | 'ledger' | 'told'>>(
   s: S,
   isQuit: (x: Session['sent'][number]) => boolean = () => true,
 ): S {
   return markInterrupted(s, x => !x.commandIds?.length && isQuit(x))
 }
 
-function markInterrupted<S extends Pick<Session, 'sent' | 'lastActions' | 'ledger'>>(
+function markInterrupted<S extends Pick<Session, 'sent' | 'lastActions' | 'ledger' | 'told'>>(
   s: S,
   interrupted: (x: Session['sent'][number]) => boolean,
 ): S {
   const isCutOff = (x: Session['sent'][number]) => x.phase === 'attempting' && interrupted(x)
   if (!s.sent.some(isCutOff)) return s
-  const cutOffIds = new Set(s.sent.flatMap(x => (isCutOff(x) && x.deliveryId !== null ? [x.deliveryId] : [])))
-  const lastActions = Object.fromEntries(
-    Object.entries(s.lastActions).map(([id, last]) => [
-      id,
-      withDeliveries(last, ({ delivery }) => {
-        const isCutOffSend = delivery.state === 'queued' && delivery.id !== undefined && cutOffIds.has(delivery.id)
-        return isCutOffSend ? { ...delivery, state: 'unconfirmed' } : delivery
-      }),
-    ]),
-  )
+  const cutOffIds = s.sent.flatMap(x => (isCutOff(x) && x.deliveryId !== null ? [x.deliveryId] : []))
   const sent = s.sent.map(x => (isCutOff(x) ? { ...x, phase: 'uncertain' as const } : x))
 
-  return [...cutOffIds].reduce(withAnswersReopened, { ...s, lastActions, sent })
+  return cutOffIds.reduce(withMessageNotConfirmed, { ...s, sent })
 }
 
 /**
  * Marks unconfirmed what a host's process left when it quit, for a host whose agent keeps its queue in that process: the
  * attempts it was making, and each message the agent had queued and not yet taken.
  */
-export function withQueueLost<S extends Pick<Session, 'sent' | 'lastActions' | 'ledger'>>(s: S): S {
-  const { lastActions, sent, ...rest } = withAttemptsUncertain(s)
-  const isLost = (x: Session['sent'][number]) => x.phase === 'accepted' && !x.commandIds?.length
-  const lostIds = sent.flatMap(x => (isLost(x) && x.deliveryId !== null ? [x.deliveryId] : []))
-
-  return lostIds.reduce(withAnswersReopened, {
-    ...s,
-    ...rest,
-    lastActions: withQueuedUnconfirmed(lastActions),
-    sent: sent.map(x => (isLost(x) ? { ...x, phase: 'uncertain' as const } : x)),
-  })
-}
+export const withQueueLost = <S extends Pick<Session, 'sent' | 'lastActions' | 'ledger' | 'told'>>(s: S): S =>
+  withQueueNotConfirmed(withAttemptsUncertain(s))
 
 /** The process an attempt names as its sender, from the host's command log. Nothing for a host with none. */
 export const attemptRunner = (commands: CommandStore | undefined): { runner?: CommandRunner } =>
@@ -229,13 +206,12 @@ export async function recordDelivery<S extends Session>(
   host: Pick<SessionHost<S>, 'update' | 'commands'>,
   deliveryId: string,
   outcome: SendOutcome,
-  updateRows?: (session: S) => S,
 ): Promise<void> {
   let carried: CarriedCommands = { ids: [], arrived: false }
   await host.update(session => {
     const result = completedAttempt(session, deliveryId, outcome)
     carried = result.carried
-    return updateRows ? updateRows(result.session) : result.session
+    return result.session
   })
   await saveDeliveryOutcome(host.commands, carried, deliveryId, outcome)
 }
@@ -247,43 +223,41 @@ function completedAttempt<S extends Session>(
 ): { session: S; carried: CarriedCommands } {
   const index = state.sent.findIndex(s => s.deliveryId === deliveryId)
   const attempt = state.sent[index]
-  if (!attempt) return { session: state, carried: { ids: [], arrived: false } }
+  if (!attempt) {
+    const isRefused = outcome.state === 'rejected' && sendsWithId(state.lastActions, deliveryId).length > 0
+    const session = isRefused ? withMessageNotSent(state, deliveryId, outcome.reason) : state
+
+    return { session, carried: { ids: [], arrived: false } }
+  }
   const ids = attempt.commandIds ?? []
   if (outcome.state === 'rejected') {
-    const sent = state.sent.filter(s => s.deliveryId !== deliveryId)
-    return { session: { ...state, sent }, carried: { ids, arrived: false } }
+    const session = withMessageNotSent(state, deliveryId, outcome.reason)
+
+    return { session, carried: { ids, arrived: false } }
   }
-  const accepted = outcome.state === 'accepted'
-  const text = accepted ? (outcome.entered ?? attempt.text) : attempt.text
-  const earlierUnknown =
-    accepted &&
-    state.sent.some((s, i) => i < index && s.text === text && (s.phase === 'attempting' || s.phase === 'uncertain'))
-  const arrived = accepted && outcome.isInTurn === true && !earlierUnknown
-  let lastActions = state.lastActions
-  if (accepted) {
-    const queued = !arrived && !earlierUnknown
-    for (const { row, at } of sendsWithId(lastActions, deliveryId)) {
-      if (text !== attempt.text) lastActions = withRewrite(lastActions, [row], at, attempt.text, text, deliveryId)
-      if (queued) lastActions = withAcceptedSend(lastActions, [row], at, text, deliveryId)
-    }
-    if (arrived) lastActions = withArrival(lastActions, text, undefined, deliveryId)
-    if (earlierUnknown) lastActions = withUnconfirmed(lastActions, text, undefined, deliveryId)
-  }
-  const session = {
+  const withRecord = (change: Partial<Session['sent'][number]>): S => ({
     ...state,
-    lastActions,
-    sent: state.sent.map(s =>
-      s.deliveryId === deliveryId
-        ? {
-            ...s,
-            text,
-            phase: accepted ? ('accepted' as const) : ('uncertain' as const),
-            queuedId: accepted ? outcome.queuedId : null,
-          }
-        : s,
-    ),
+    sent: state.sent.map(s => (s.deliveryId === deliveryId ? { ...s, ...change } : s)),
+  })
+  if (outcome.state === 'unconfirmed') {
+    const session = withMessageNotConfirmed(withRecord({ phase: 'uncertain', queuedId: null }), deliveryId)
+
+    return { session, carried: { ids, arrived: false } }
   }
-  return { session: accepted ? session : withAnswersReopened(session, deliveryId), carried: { ids, arrived } }
+  const text = outcome.entered ?? attempt.text
+  const accepted = withRecord({ text, phase: 'accepted', queuedId: outcome.queuedId })
+  const lastActions =
+    text === attempt.text
+      ? state.lastActions
+      : sendsWithId(state.lastActions, deliveryId).reduce(
+          (actions, { row, at }) => withRewrite(actions, [row], at, attempt.text, text, deliveryId),
+          state.lastActions,
+        )
+  const arrived = outcome.isInTurn === true
+  const renamed = { ...accepted, lastActions }
+  const session = arrived ? withMessageArrived(renamed, deliveryId) : withMessageQueued(renamed, deliveryId, text)
+
+  return { session, carried: { ids, arrived } }
 }
 
 /**

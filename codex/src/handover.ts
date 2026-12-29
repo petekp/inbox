@@ -7,7 +7,7 @@ import { markArrived } from '../../core/runtime/remote-command-state'
 import type { CommandStore } from '../../core/runtime/remote-command-state'
 import { turnSeen } from '../../core/runtime/session-presence'
 import { recordPrompt, startTurn } from '../../core/runtime/session-turns'
-import { withArrival } from '../../core/view/press-reducer'
+import { withMessageArrived } from '../../core/runtime/message-moves'
 import { isTabOpen } from './core'
 import { GIVEN_BYTES, givableMessages, notConfirmed, readyMessages, withEarlierLine, withoutKept } from './kept'
 import type { KeptSend } from './kept'
@@ -146,14 +146,9 @@ const withoutHandovers = (s: SessionState, deliveryIds: readonly string[]): Sess
 })
 
 function withArrived(s: SessionState, deliveryIds: readonly string[]): SessionState {
-  const lastActions = deliveryIds.reduce((actions, id) => {
-    const sent = s.sent.find(x => x.deliveryId === id)
-
-    return sent ? withArrival(actions, sent.text, undefined, id) : actions
-  }, s.lastActions)
   const sent = s.sent.filter(x => x.deliveryId === null || !deliveryIds.includes(x.deliveryId))
 
-  return { ...withoutHandovers(s, deliveryIds), lastActions, sent }
+  return { ...deliveryIds.reduce(withMessageArrived, withoutHandovers(s, deliveryIds)), sent }
 }
 
 /**

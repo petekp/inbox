@@ -34,7 +34,7 @@ test('a press whose submit stays pending through a turn reads Queued instead of 
   expect(await pane.find({ text: /Not\s+confirmed/ })).toBeUndefined()
 })
 
-test('an answer is left out of the inbox note while Claude Code queues its message, and listed beside the next prompt once a stop leaves it unconfirmed', async ($, on) => {
+test('an answer is left out of the inbox note while Claude Code queues its message, and its question is open again once a stop leaves it unconfirmed', async ($, on) => {
   const clock = mock.clock(on, { now: 1_000_000 })
   world($, on, [])
   on('ui.focus', () => ({}))
@@ -60,7 +60,10 @@ test('an answer is left out of the inbox note while Claude Code queues its messa
   await $.turn.complete({ answer: '', durationMs: 5, isAborted: true, turnId: 't2', reason: 'aborted' })
   await clock.settle()
   const next = await $.prompt.submit({ text: 'and now?', wait: false, origin: { kind: 'composer' } })
-  expect((next.context ?? []).join('\n')).toContain('"Use Node or Python?" → Node')
+  const note = (next.context ?? []).join('\n')
+  expect(note).toContain('"Use Node or Python?"; options: Node / Python')
+  expect(note).not.toContain('"Use Node or Python?" → Node')
+  expect((await pane.find({ key: 'row-i1' }))?.text).toContain('Not confirmed: Node')
 })
 
 test("Claude Code's hold on messages after the person stopped the session reads why and what to do on the row it refused", async ($, on) => {

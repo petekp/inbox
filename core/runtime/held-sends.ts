@@ -1,23 +1,10 @@
-import {
-  appliedCommands,
-  confirmRemoteDelivery,
-  hasCommandRows,
-  reopenedOnRefusal,
-  withRefusedSend,
-} from './remote-command-state'
+import { appliedCommands, confirmRemoteDelivery, hasCommandRows, reopenedOnRefusal } from './remote-command-state'
 import type { Delivery, LastAction, Session } from '../../types'
 import { pressedEarlierLine } from '../domain/inbox-text'
-import { reopenAnswersSentIn, withAnswerMessage } from '../domain/ledger-reopen'
+import { withAnswerMessage } from '../domain/ledger-reopen'
 import { isPressedBefore } from '../domain/presence'
 import { isHeldSend, recordPress } from '../view/pressed'
-import {
-  doneWake,
-  isDoneNoticeDue,
-  markSentToAgent,
-  reopenRefusedDone,
-  withFailure,
-  withUnconfirmed,
-} from '../view/press-reducer'
+import { doneWake, isDoneNoticeDue, markSentToAgent } from '../view/press-reducer'
 import { withWaitsMarked } from './held-waits'
 import type { HeldWaits } from './held-waits'
 import { attemptRunner, recordDelivery } from './session-presses'
@@ -443,22 +430,5 @@ async function sendDeferred<S extends Session>(
       },
       (err: unknown): SendOutcome => ({ state: 'rejected', reason: reasonOf(err) }),
     )
-  await recordDelivery(host, deliveryId, outcome, after => {
-    if (outcome.state === 'accepted') return after
-    if (outcome.state === 'unconfirmed') {
-      const at = send.kind === 'held' ? send.rows[0]?.at : undefined
-      return { ...after, lastActions: withUnconfirmed(after.lastActions, text, at, deliveryId) }
-    }
-    const { reason } = outcome
-    if (send.kind === 'done') {
-      const woken = after.ledger.closed.filter(c => c.doneNotification?.id === deliveryId)
-      const lastActions = woken.reduce(
-        (actions, c) => withFailure(actions, [c.id], c.at, reason, deliveryId),
-        after.lastActions,
-      )
-      return { ...after, lastActions, ledger: reopenRefusedDone(after.ledger, deliveryId) }
-    }
-    const refused = send.rows.reduce((failed, row) => withRefusedSend(failed, row, reason, deliveryId), after)
-    return { ...refused, ledger: reopenAnswersSentIn(refused.ledger, deliveryId) }
-  })
+  await recordDelivery(host, deliveryId, outcome)
 }

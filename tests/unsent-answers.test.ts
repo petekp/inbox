@@ -11,6 +11,9 @@ import { forkedFrom } from '../core/runtime/session-status'
 import { emptySession } from '../core/view/session-files'
 import { allRows } from '../core/view/rows'
 import { rowKeyPlan } from '../core/view/action-plan'
+import { withQueueNotConfirmed } from '../core/runtime/message-moves'
+import { withUnconfirmed } from '../core/view/press-reducer'
+import { broughtBack } from '../hooks/mod/mod-sessions'
 import { sessionView } from '../core/view/session-view'
 import { historyStep } from '../core/runtime/history-store'
 import type { HistoryPlace } from '../core/runtime/history-store'
@@ -335,6 +338,29 @@ describe('an answer that may never have reached the agent', () => {
 
     expect(sending.ledger.items.map(i => i.id)).not.toContain(deploy.id)
     expect(withAttemptsUncertain(sending).ledger.items.map(i => i.id)).toContain(deploy.id)
+  })
+
+  test('opens its question again when the agent loses its queue, and closes it when the message arrives after all', async () => {
+    const { host, id, settle, arrive } = await answeredDeploy()
+    await settle()
+    const openIds = async () => (await host.read()).ledger.items.map(i => i.id)
+
+    await host.update(s => withQueueNotConfirmed(s))
+    expect(await openIds()).toContain(id)
+    await arrive()
+    expect(await openIds()).not.toContain(id)
+    expect((await host.read()).ledger.closed.at(-1)).toMatchObject({ id, how: 'answered', outcome: 'Yes' })
+  })
+
+  test('opens its question again when its saved session loads, and leaves one that was not confirmed before closed', async () => {
+    const { host, id, settle } = await answeredDeploy()
+    await settle()
+    const saved = await host.read()
+    const old = withUnconfirmed(saved.lastActions, 'Re "Deploy the billing service?": Yes')
+    const openIds = (s: typeof saved) => broughtBack(emptySession(), s, false).ledger.items.map(i => i.id)
+
+    expect(openIds(saved)).toContain(id)
+    expect(openIds({ ...saved, lastActions: old })).not.toContain(id)
   })
 
   for (const outcome of [LOST, { state: 'rejected', reason: 'gone' } as const])

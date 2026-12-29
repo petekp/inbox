@@ -117,14 +117,14 @@ test('an expired request keeps its outcome after another command and a restart',
   assert.equal(f.delivered.length, 1)
 })
 
-for (const ambiguous of [false, true]) {
-  test(`an in-turn receipt survives row replacement with ambiguity ${ambiguous}`, async () => {
+for (const hasEarlierLost of [false, true]) {
+  test(`an in-turn receipt survives row replacement${hasEarlierLost ? ' beside an earlier lost send of the same text' : ''}`, async () => {
     const f = fixture()
     f.host.deliver = async (s, text) => {
       await f.host.update(current => ({
         ...current,
         lastActions: {},
-        sent: ambiguous
+        sent: hasEarlierLost
           ? [
               {
                 text,
@@ -146,8 +146,8 @@ for (const ambiguous of [false, true]) {
     await f.run(c)
     assert.deepEqual(f.state().lastActions, {})
     const receipt = await f.receipt(c.id)
-    assert.equal(receipt?.delivered, !ambiguous)
-    assert.equal(receipt?.pendingDelivery, ambiguous)
+    assert.equal(receipt?.delivered, true)
+    assert.equal(receipt?.pendingDelivery, false)
   })
 }
 

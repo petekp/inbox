@@ -2,7 +2,7 @@
 // holds that queue after the person stops a turn. So while a turn runs, or after a stop, Inbox keeps what a press sends,
 // and a hook gives it: beside a tool call, at the turn's end, or beside the next message the person types.
 
-import type { Closed } from '../../types'
+import type { Closed, LastAction } from '../../types'
 import { pressedEarlierLine } from '../../core/domain/inbox-text'
 import { isPressedBefore } from '../../core/domain/presence'
 import type { CommandStore } from '../../core/runtime/remote-command-state'
@@ -11,7 +11,7 @@ import { saveDeliveryOutcome } from '../../core/runtime/remote-command-state'
 import { attemptRunner, recordDelivery } from '../../core/runtime/session-presses'
 import type { SendOutcome } from '../../core/runtime/session-presses'
 import { isReplyAction } from '../../core/domain/presses'
-import { sendsWithId, withRewrite, withUnconfirmed } from '../../core/view/press-reducer'
+import { sendsWithId, withRewrite } from '../../core/view/press-reducer'
 import { isHeldSend } from '../../core/view/pressed'
 import { hasMissedPrompt, heardState } from './core'
 import { answeredAgain, dialogAnswersOf } from './dialog-reply'
@@ -328,12 +328,20 @@ export const notConfirmed = (
   host: Pick<KeptHost, 'update' | 'commands'>,
   deliveryId: string,
   reason: string,
-): Promise<void> =>
-  recordDelivery<SessionState>(host, deliveryId, { state: 'unconfirmed', reason }, s => {
-    const text = s.sent.find(x => x.deliveryId === deliveryId)?.text
+): Promise<void> => recordDelivery<SessionState>(host, deliveryId, { state: 'unconfirmed', reason })
 
-    return text === undefined ? s : { ...s, lastActions: withUnconfirmed(s.lastActions, text, undefined, deliveryId) }
-  })
+/** The press of `last`'s message that read not confirmed before Try again sent `x`, which Cancel puts back. */
+function pressTriedAgain(s: SessionState, x: Sent, last: LastAction): LastAction | undefined {
+  const lost = s.sent.findLast(y => y.phase === 'uncertain' && y.row === x.row && y.text === x.text)
+  if (!lost || lost.deliveryId === null) return undefined
+  const { isRepeat: _isRepeat, ...first } = last
+
+  return {
+    ...first,
+    at: pressedAtOf(lost),
+    delivery: { state: 'unconfirmed', message: lost.text, id: lost.deliveryId, sentAt: lost.at },
+  }
+}
 
 /**
  * The session with each kept message back on its row as held for the person's next message, so its row says that and
@@ -346,12 +354,14 @@ function withKeptHeld(s: SessionState): SessionState {
     const last = send && s.lastActions[send.row]
     const isRowsOwn = last?.delivery?.state === 'queued' && last.delivery.id === x.deliveryId
     if (!send || others.length > 0 || !isRowsOwn) return []
+    const previous = pressTriedAgain(s, x, last)
     const delivery = {
       state: 'held' as const,
       message: x.text,
       until: x.at,
       by: x.press,
       waitsForMessage: true as const,
+      ...(previous && { previous }),
     }
 
     return [{ deliveryId: x.deliveryId, row: send.row, last: { ...last, delivery } }]

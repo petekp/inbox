@@ -16,6 +16,8 @@ import { ANSWER, setup } from './server-fixtures'
 const MESSAGE = 'Re "Ship it?": Yes'
 const PRESSED_AT = 1_000_000
 
+const openIds = (s: Awaited<ReturnType<typeof readState>>) => s.ledger.items.map(i => i.id)
+
 function userMessageRow(text: string, at: number) {
   return {
     timestamp: new Date(at).toISOString(),
@@ -90,7 +92,7 @@ test('a queued answer stays queued when the rollout holds only an earlier messag
   assert.equal(s.lastActions.i1?.delivery?.state, 'queued')
 })
 
-test('a queued answer no turn took while Codex sat idle reads unconfirmed, and still arrives if its prompt comes', async () => {
+test('a queued answer no turn took while Codex sat idle reads unconfirmed on its open question, which closes if its prompt still comes', async () => {
   const { dir, transcript, view } = await queuedPress()
   const ended = [
     { type: 'event_msg', payload: { type: 'task_started', turn_id: 't0' } },
@@ -103,9 +105,12 @@ test('a queued answer no turn took while Codex sat idle reads unconfirmed, and s
   assert.equal(waiting.lastActions.i1?.delivery?.state, 'queued')
   const lost = await view(sentAt + QUEUE_LOST_AFTER_MS)
   assert.equal(lost.lastActions.i1?.delivery?.state, 'unconfirmed')
+  assert.deepEqual(openIds(lost), ['i1'])
 
   await handleHook(input('UserPromptSubmit', { prompt: MESSAGE, turn_id: 't1' }), hookDeps(dir))
-  assert.equal((await readState(dir, 's1')).lastActions.i1?.delivery?.state, 'arrived')
+  const late = await readState(dir, 's1')
+  assert.equal(late.lastActions.i1?.delivery?.state, 'arrived')
+  assert.deepEqual(openIds(late), [])
 })
 
 test('a prompt hook whose text has a trailing newline still reads the queued answer arrived', async () => {

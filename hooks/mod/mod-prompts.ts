@@ -30,8 +30,8 @@ import {
   recordPrompt,
   withTypedTime,
   withoutTypedTime,
-  type SentBy,
 } from '../../core/runtime/session-turns'
+import type { SentBy } from '../../core/runtime/message-moves'
 import { childEnded } from '../../core/domain/status-children'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { givePressedBefore, pressedBeforeRead, pressedBeforeRefused } from '../../core/runtime/pressed-before-typed'
