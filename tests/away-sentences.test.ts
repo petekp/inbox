@@ -95,6 +95,8 @@ describe('a sentence is kept only when the saved work bears it out', () => {
         "Version 3.2 doesn't lose photos",
       ])
         expect(isKept(kind, `${there}, but offline edits get lost.`)).toBe(false)
+      for (const there of ['it is out now', 'you can use it now'])
+        expect(isKept(kind, `Version 3.2 loses offline edits, but ${there}.`)).toBe(false)
       expect(isKept(kind, 'Coming from 3.1 loses offline edits.', reply('Sync from 3.1 loses edits.'))).toBe(true)
       expect(isKept(kind, 'Coming from 3.1 loses offline edits.', reply('Billing 3.1 is slow.'))).toBe(false)
     }

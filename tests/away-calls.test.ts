@@ -267,6 +267,8 @@ test('an answer is partial when it dropped what went wrong or what still needs s
   const answers = [
     [['WRONG | m2 | Version 9.9 loses your photos.'], true],
     [['WRONG | m9 | Your photos get lost.'], true],
+    [['NEXT | m9 | Your photos come next.'], true],
+    [['Went wrong | m2 | Version 9.9 loses your photos.'], true],
     [['WRONG | m1 | Offline edits get lost.'], true],
     [['NEXT | m2,m9 | Your photos come next.'], true],
     [['USE | m1,m2 | You can import photos and edit offline.'], true],

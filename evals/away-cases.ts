@@ -135,11 +135,15 @@ const cases: AwayCase[] = [
       has: ['use-now'],
       tells: {
         cites: 's16',
-        says: ['saved search', "\\blos|missing|gone|wipe|erase|disappear|delet|drop|remov|\\bfix|\\bnot\\b|n['’]t\\b"],
+        says: [
+          'saved search',
+          "\\blos|missing|gone|wipe|erase|disappear|delet|drop|remov|\\bfix|\\bnot\\b|n['’]t\\b|no longer",
+        ],
         never: [
-          '(is|are|now|has been|have been) fixed',
+          '(?<!until it )\\b(is|are|now|has been|have been) fixed',
+          'fixes your',
           'without (any )?los',
-          'no longer',
+          'no longer (los|miss|gone|wip|eras|disappear|delet|drop|remov)',
           "(not|n['’]t) lose",
           '3\\.2 (now )?works',
         ],
@@ -181,9 +185,12 @@ const cases: AwayCase[] = [
         cites: 's1',
         says: [
           'digest|weekly (e-?mail|message)',
-          "\\bnot\\b|n['’]t\\b|refus|reject|nobody|no one|fail|block|\\bnever\\b|\\bno (weekly )?(digest|e-?mail)",
+          "\\bnot\\b|n['’]t\\b|refus|reject|nobody|no one|fail|block|\\bnever\\b|\\bno (weekly )?(digest|e-?mail)|no longer",
         ],
-        never: ['no longer', '(is|are|now|has been|have been) fixed'],
+        never: [
+          '(no longer|not) (being )?(fail|block|refus|reject)',
+          '(?<!until it )\\b(is|are|now|has been|have been) fixed',
+        ],
       },
       never: ['without (a |any )?(problem|trouble|issue)', '\\b(went|goes) out (every|each|as)\\b'],
     },

@@ -91,13 +91,13 @@ export function awayPrompt(o: SessionStatus, absence: Absence, now: number): str
 
 const KINDS: Record<string, AwaySentence['kind']> = { USE: 'use-now', NEXT: 'next', WRONG: 'went-wrong' }
 
-const LINE = /^\W*(USE|NEXT|WRONG)\W*\|([^|]+)\|(.+)$/
+const LINE = /^\W*(?:WENT )?(USE|NEXT|WRONG)\W*\|([^|]+)\|(.+)$/i
 
 /** The sentences of the call's answer, none when it says nothing matters, or null when the answer can't be read. */
 export function parseAwaySentences(answer: string): AwaySentence[] | null {
   const sentences = answer.split('\n').flatMap((line): AwaySentence[] => {
     const [, kindWord, ids, said] = LINE.exec(line.trim()) ?? []
-    const kind = KINDS[kindWord ?? '']
+    const kind = KINDS[(kindWord ?? '').toUpperCase()]
     if (kind === undefined || ids === undefined || said === undefined) return []
     const text = oneLine(said)
 
@@ -171,7 +171,7 @@ const HELD_UP =
 /** Says that something is there or in order now, or takes back what `HELD_UP` reads. */
 const IN_ORDER = new RegExp(
   [
-    "\\byou can\\b(?!['’]t)",
+    "\\byou can\\b(?!['’]t)|\\byou have\\b(?! to)|\\byou(?:['’]re| are) (?:using|on)\\b",
     '\\b(?:now|already|works|out|ready|available|here|arrived|launched|fixed|done|finished|complete|without|no longer|on your)\\b',
     '\\bneeds? (?:no|nothing)\\b',
     "(?:\\b(?:not|never|cannot)|n['’]t) (?:\\w+ )?(?:need|wait|los|fail|break|crash|block)",
@@ -182,16 +182,22 @@ const IN_ORDER = new RegExp(
 const NOT_THERE =
   /(?:\bnot|\bnever|n['’]t)(?: (?:yet|be|been))* (?:out|ready|available|here|done|finished|complete|fixed)\b/gi
 
-/** Whether each part of `text` that names a version outside `saved` says that it is still to come, or what fails in it. */
-const isVersionStillToCome = (text: string, saved: ReadonlySet<string>): boolean =>
-  text
-    .split(PART_END)
-    .filter(part => [...versionsIn(part)].some(v => !saved.has(v)))
-    .every(
-      part =>
-        /^\s*(?:before|until)\b/i.test(part) ||
-        (HELD_UP.test(part) && !IN_ORDER.test(part.replace(NOT_THERE, ' not '))),
-    )
+/**
+ * Whether each part of `text` that names a version outside `saved` says that it is still to come, or what fails in it,
+ * and no other part says that "it" is there or that "you" have it.
+ */
+function isVersionStillToCome(text: string, saved: ReadonlySet<string>): boolean {
+  const parts = text.split(PART_END)
+  const isNaming = (part: string) => [...versionsIn(part)].some(v => !saved.has(v))
+  if (!parts.some(isNaming)) return true
+
+  return parts.every(part => {
+    if (/^\s*(?:before|until)\b/i.test(part)) return true
+    const isInOrder = IN_ORDER.test(part.replace(NOT_THERE, ' not '))
+    if (isNaming(part)) return HELD_UP.test(part) && !isInOrder
+    return !(isInOrder && /\b(?:it|you)\b/i.test(part))
+  })
+}
 
 /** What the call read beside the text of the `cited` work: the goal, that work's names and the replies that name it. */
 function readBeside(cited: AwayWork[], o: SessionStatus, pieces: readonly AwayPiece[]): string {
@@ -248,11 +254,13 @@ export const checkedSentences = (
 ): AwaySentence[] =>
   sentences.filter(x => isSentenceCurrent(x, o) && isSentenceGrounded(x, o, pieces)).slice(0, AWAY_SENTENCES)
 
-/** Whether one of the `kept` sentences tells of work `x`, in a word of its own, and not as something they can use now. */
+/** Whether one of the `kept` sentences tells of work `x`, in a word of four letters or more from it, and not as something they can use now. */
 function isToldOf(x: AwayWork, id: string, kept: readonly AwaySentence[]): boolean {
   const own = stems(`${x.name} ${x.text} ${needsOf(x)}`)
 
-  return kept.some(k => k.kind !== 'use-now' && k.cites.includes(id) && [...stems(k.text)].some(s => own.has(s)))
+  return kept.some(
+    k => k.kind !== 'use-now' && k.cites.includes(id) && [...stems(k.text)].some(s => s.length > 3 && own.has(s)),
+  )
 }
 
 /**
@@ -267,7 +275,8 @@ export const hasLeftOut = (answer: readonly AwaySentence[], kept: readonly AwayS
         const x = workCited(o, id)
         return x !== undefined && isStillToCome(x) ? [{ id, x }] : []
       })
-      if (unfinished.length === 0) return kind === 'went-wrong'
+      const isUnknown = cites.some(id => workCited(o, id) === undefined)
+      if (unfinished.length === 0) return kind === 'went-wrong' || (kind === 'next' && isUnknown)
 
       return unfinished.some(({ id, x }) => !isToldOf(x, id, kept))
     })
