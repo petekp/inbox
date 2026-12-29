@@ -181,6 +181,30 @@ test('an answer pressed while the turn that opened a dialog still runs goes in t
   assert.equal(s.lastActions.i1?.delivery?.state, 'arrived')
 })
 
+test('an answer to a question taken from a dialog that Codex has not yet refused goes as a plain message', async () => {
+  let at = 100
+  const { dir, calls, call } = await setup(0, () => at)
+  const transcript = join(tempDir(), 'rollout.jsonl')
+  const questions = [{ title: 'Ship "v2" now?', options: ['Yes (Recommended)', 'No'] }]
+  const dialogCall = { type: 'function_call', name: 'request_user_input_async', call_id: 'call_7' }
+  const rows = [
+    { type: 'event_msg', payload: { type: 'task_started', turn_id: 't1' } },
+    { type: 'response_item', payload: { ...dialogCall, arguments: JSON.stringify({ questions }) } },
+  ]
+  writeFileSync(transcript, rows.map(row => JSON.stringify(row)).join('\n'))
+  await updateState(dir, 's1', s => ({
+    ...s,
+    transcriptPath: transcript,
+    ledger: { ...s.ledger, turn: 1, items: s.ledger.items.map(i => ({ ...i, isFromDialog: true as const })) },
+    heard: { ...s.heard, promptAt: 1 },
+  }))
+  await call('inbox_press', ANSWER, { thread_id: 's1' })
+  at += SETTLE_WINDOW_MS
+  await pollTab(call)
+
+  assert.match(queueCalls(calls)[0]?.[5] ?? '', /^Re "Ship/)
+})
+
 test('a press reads Explaining… at once, Queued once its message waits QUEUED_AFTER_MS for Codex to take it, then Explaining… until the reply, then ✓', async () => {
   const { dir, call } = await setup(0)
   const r = await call('inbox_press', { press: { action: 'explain', id: 'i1' }, thread: 's1' }, { thread_id: 's1' })

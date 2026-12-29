@@ -261,7 +261,8 @@ export function makeSessionHost(
     const item = s.ledger.items.find(i => i.id === itemId)
     const canLink = item?.kind === 'question' && !item.dialog && item.turn === s.ledger.turn && s.presence.isTurnRunning
     if (!canLink) return
-    const { dialogs } = await turnIn(s.transcriptPath, undefined)
+    const turn = await turnIn(s.transcriptPath, undefined)
+    const dialogs = turn.dialogs.filter(d => d.isOpened || !item.isFromDialog)
     if (dialogs.length > 0) await updateState(dir, id, x => noteTurnDialogs(x, dialogs), now)
   }
 

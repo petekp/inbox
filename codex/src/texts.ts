@@ -29,9 +29,11 @@ export const VIEW_DESCRIPTION =
 
 /**
  * A question of a dialog the inbox kept from opening: open in the inbox under the words `openAs`, or settled before,
- * with `why` it is not asked again.
+ * with `why` it is not asked again. `keptOptions` are the open question's own, when the dialog gave others.
  */
-export type TakenQuestion = { is: 'open'; ask: string; openAs: string } | { is: 'settled'; ask: string; why: string }
+export type TakenQuestion =
+  | { is: 'open'; ask: string; openAs: string; keptOptions: string[] | null }
+  | { is: 'settled'; ask: string; why: string }
 
 /**
  * Why the agent's dialog did not open, as it reads it in the refused call. Codex adds a period and the tool's name, and
@@ -42,7 +44,13 @@ export function dialogTakenText(questions: readonly TakenQuestion[]): string {
   const settled = questions.filter(q => q.is === 'settled')
   const isOne = open.length === 1
   const inInbox = `The user has your ${isOne ? 'question' : 'questions'} in ${CODEX.surface}, and each answer reaches you as their message. Do not ask or record ${isOne ? 'it' : 'them'} again.`
-  const reworded = open.filter(q => q.ask !== q.openAs).map(q => `"${q.ask}" was already open there as "${q.openAs}".`)
+  const reworded = open
+    .filter(q => q.ask !== q.openAs || q.keptOptions)
+    .map(q => {
+      const withOptions = q.keptOptions ? `, with the options ${q.keptOptions.map(o => `"${o}"`).join(', ')}` : ''
+
+      return `"${q.ask}" was already open there as "${q.openAs}"${withOptions}.`
+    })
   const refused = settled.map(q => `"${q.ask}": ${q.why}`)
   const goOn = 'Go on with the work that does not need an answer you lack, and end your turn when none is left'
   const parts = ['No dialog opened.', open.length > 0 ? inInbox : '', ...reworded, ...refused, goOn]

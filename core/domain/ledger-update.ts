@@ -316,20 +316,27 @@ export function addFinding(
   }
 }
 
+type AgentEntry = Pick<
+  Item,
+  'kind' | 'ask' | 'options' | 'points' | 'rec' | 'recReason' | 'helps' | 'isDesignChoice' | 'isFromDialog'
+>
+
+type NewItemResult = { ledger: Ledger; is: 'added'; id: string }
+/** `newRec` is the recommendation the record changed the item to, or null when it kept the item's own. */
+type OpenItemResult = {
+  ledger: Ledger
+  is: 'open'
+  id: string
+  addedSteps: number
+  /** Whether the record gave its options to an open task that had none. */
+  isNewOptions: boolean
+  isNewlyMarked: boolean
+  newRec: string | null
+  isNewReason: boolean
+}
 type AgentItemResult =
-  | { ledger: Ledger; is: 'added'; id: string }
-  /** `newRec` is the recommendation the record changed the item to, or null when it kept the item's own. */
-  | {
-      ledger: Ledger
-      is: 'open'
-      id: string
-      addedSteps: number
-      /** Whether the record gave its options to an open task that had none. */
-      isNewOptions: boolean
-      isNewlyMarked: boolean
-      newRec: string | null
-      isNewReason: boolean
-    }
+  | NewItemResult
+  | OpenItemResult
   /** `record` is the closed item it repeats, or the dismissed finding it raises again. */
   | { ledger: Ledger; is: 'closed'; record: Closed | ClosedFinding }
 
@@ -380,41 +387,45 @@ function recordedThisTurn(ledger: Ledger): ReadonlySet<string> {
  */
 export function addAgentItem(
   ledger: Ledger,
-  entry: Pick<
-    Item,
-    'kind' | 'ask' | 'options' | 'points' | 'rec' | 'recReason' | 'helps' | 'isDesignChoice' | 'isFromDialog'
-  >,
+  entry: AgentEntry,
   now: number,
   batch: ReadonlySet<string> = recordedThisTurn(ledger),
 ): AgentItemResult {
   const candidate = { ...entry, label: null }
   const open = matchOpen(ledger.items, candidate, batch, ledger.turn)
   const openItem = ledger.items[open]
-  if (openItem) {
-    const helps = withRecordedHelps(openItem.helps, entry.helps)
-    const isDesignChoice = openItem.isDesignChoice === true || entry.isDesignChoice === true
-    const rec = restatedRec(openItem.options, openItem.rec, entry.rec)
-    const reason =
-      entry.recReason && rec === recommendedOption(openItem.options, entry.rec) ? entry.recReason : undefined
-    const isNewOptions = openItem.kind === 'task' && openItem.options.length === 0 && entry.options.length > 0
-    const options = isNewOptions ? entry.options : openItem.options
-    const reported = { ...withRec(openItem, rec, reason), options, helps, isDesignChoice, reportedAt: now }
-    const items = ledger.items.map(i => (i === openItem ? reported : i))
-
-    return {
-      ledger: { ...ledger, items },
-      is: 'open',
-      id: openItem.id,
-      addedSteps: helps.length - openItem.helps.length,
-      isNewOptions,
-      isNewlyMarked: isDesignChoice && openItem.isDesignChoice !== true,
-      newRec: rec !== openItem.rec ? rec : null,
-      isNewReason: reason !== undefined && reason !== openItem.recReason,
-    }
-  }
+  if (openItem) return restatedItem(ledger, openItem, entry, now)
   const repeated = settledRepeatOf(ledger, candidate)
   if (repeated) return { ledger, is: 'closed', record: repeated }
 
+  return addNewItem(ledger, entry, now)
+}
+
+/** `ledger` with what `entry` adds to the open item it restates, as `addAgentItem` says. */
+export function restatedItem(ledger: Ledger, openItem: Item, entry: AgentEntry, now: number): OpenItemResult {
+  const helps = withRecordedHelps(openItem.helps, entry.helps)
+  const isDesignChoice = openItem.isDesignChoice === true || entry.isDesignChoice === true
+  const rec = restatedRec(openItem.options, openItem.rec, entry.rec)
+  const reason = entry.recReason && rec === recommendedOption(openItem.options, entry.rec) ? entry.recReason : undefined
+  const isNewOptions = openItem.kind === 'task' && openItem.options.length === 0 && entry.options.length > 0
+  const options = isNewOptions ? entry.options : openItem.options
+  const reported = { ...withRec(openItem, rec, reason), options, helps, isDesignChoice, reportedAt: now }
+  const items = ledger.items.map(i => (i === openItem ? reported : i))
+
+  return {
+    ledger: { ...ledger, items },
+    is: 'open',
+    id: openItem.id,
+    addedSteps: helps.length - openItem.helps.length,
+    isNewOptions,
+    isNewlyMarked: isDesignChoice && openItem.isDesignChoice !== true,
+    newRec: rec !== openItem.rec ? rec : null,
+    isNewReason: reason !== undefined && reason !== openItem.recReason,
+  }
+}
+
+/** Adds a question or task the agent recorded as a row of its own, and closes a finding it restates. */
+export function addNewItem(ledger: Ledger, entry: AgentEntry, now: number): NewItemResult {
   const id = `i${ledger.nextId}`
   const items = [...ledger.items, { ...entry, label: null, id, turn: ledger.turn, at: now, from: 'record' as const }]
   const asked = { ...entry, label: null }

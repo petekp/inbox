@@ -49,7 +49,7 @@ import { CODEX } from './texts'
 import type { HerdrOpened } from '../../core/remote/herdr-open'
 import { commandAnswer, isInboxCommand, OUTSIDE_HERDR } from './inbox-command'
 import { delegateCallNoted, unranDelegatesTakenBack } from './delegate-calls'
-import { rolloutMeta, subagentTaskName } from './rollout-rows'
+import { isAppSession, rolloutMeta, subagentTaskName } from './rollout-rows'
 import { turnOf, turnTriggers } from './rollout-turns'
 import { rolloutReads, rolloutTail } from './transcript'
 
@@ -301,7 +301,12 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       }
       if (tool === DIALOG_TOOL) {
         const delegate = () => deps.delegate?.(id).catch(() => DELEGATE_UNREAD) ?? Promise.resolve(null)
-        const call = { questions: toolInput.questions, isSubagent: input.agent_id !== undefined, delegate }
+        const isInboxBeside = async () =>
+          Boolean(env.INBOX_IN_EXEC) ||
+          deps.herdrTerminal !== undefined ||
+          (await isAppSession(input.transcript_path ?? null))
+        const isSubagent = input.agent_id !== undefined
+        const call = { questions: toolInput.questions, isSubagent, isInboxBeside, delegate }
 
         return dialogAnswer<SessionState>(call, change => write(s => change(turnStillSeen(withRollout(s), now()))), now)
       }

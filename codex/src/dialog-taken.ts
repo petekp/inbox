@@ -2,13 +2,17 @@
 
 import { dialogQuestions, RECOMMENDED_SUFFIX } from '../../core/domain/catch-up-text'
 import { unsentAnswers } from '../../core/domain/last-actions'
-import { addAgentItem } from '../../core/domain/ledger-update'
+import { dismissedFindingOf, repeatsSettled, sameAsk } from '../../core/domain/ask-match'
+import { rewordsRequest } from '../../core/domain/ask-request'
+import { words } from '../../core/domain/ask-words'
+import { addNewItem, restatedItem } from '../../core/domain/ledger-update'
 import { plainRecord } from '../../core/domain/plain-rows'
+import { choicesOf } from '../../core/domain/question-points'
 import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { delegateOf } from '../../core/remote/hc-terminals'
 import type { DelegateRead } from '../../core/remote/hc-terminals'
 import { settledRefusal } from '../../core/runtime/record-tool'
-import type { Item, Session } from '../../types'
+import type { Closed, ClosedFinding, Item, Ledger, Session } from '../../types'
 import { dialogTakenText } from './texts'
 import type { TakenQuestion } from './texts'
 
@@ -45,6 +49,44 @@ function entriesOf(questions: unknown): Entry[] | null {
   })
 }
 
+/** Whether `entry` offers the choices of `item`, or none, so that an answer to `item` answers it too. */
+function isSameChoice(item: Pick<Item, 'options' | 'points'>, entry: Entry): boolean {
+  const key = (options: readonly string[]) =>
+    options
+      .map(o => words(o).join(' '))
+      .toSorted()
+      .join('\n')
+
+  return entry.options.length === 0 || key(choicesOf(item)) === key(entry.options)
+}
+
+/**
+ * The open question `entry` asks again. In another turn or in the same dialog, one with other choices is a new question,
+ * since "How should I proceed?" can ask about anything.
+ */
+function openRepeatOf(ledger: Ledger, entry: Entry, sameDialog: ReadonlySet<string>): Item | undefined {
+  return ledger.items.find(i => {
+    if (i.kind !== 'question') return false
+    if (sameDialog.has(i.id)) return sameAsk(i.ask, entry.ask) && isSameChoice(i, entry)
+    const isSameRequest = sameAsk(i.ask, entry.ask) || rewordsRequest({ ask: i.ask, options: choicesOf(i) }, entry)
+
+    return isSameRequest && (i.turn === ledger.turn || isSameChoice(i, entry))
+  })
+}
+
+/** What the person settled that `entry` asks again: a question they dismissed or answered in this turn, or a dismissed finding. */
+function settledOf(ledger: Ledger, entry: Entry): Closed | ClosedFinding | undefined {
+  const candidate = { ...entry, label: null }
+  const isSettled = (c: Closed) =>
+    c.how === 'dismissed' || (c.how === 'answered' && c.item?.turn !== undefined && c.item.turn === ledger.turn)
+
+  return (
+    ledger.closed.findLast(
+      c => isSettled(c) && repeatsSettled(c, candidate) && (!c.item || isSameChoice(c.item, entry)),
+    ) ?? dismissedFindingOf(ledger.closedFindings, entry.ask)
+  )
+}
+
 /**
  * `s` with each question of a dialog call as an open question, in the call's order, and what the refused call tells
  * the agent. A question that is open already, or that the person settled, adds none. Null when the dialog has to open.
@@ -57,12 +99,17 @@ function dialogTaken<S extends Session>(s: S, questions: unknown, now: number): 
   const taken: TakenQuestion[] = []
   let ledger = s.ledger
   for (const entry of entries) {
-    const r = addAgentItem(ledger, entry, now, added)
+    const open = openRepeatOf(ledger, entry, added)
+    const settled = open ? undefined : settledOf(ledger, entry)
+    if (settled) {
+      taken.push({ is: 'settled', ask: entry.ask, why: settledRefusal(settled, unsent, TOOL_FIELDS) })
+      continue
+    }
+    const r = open ? restatedItem(ledger, open, entry, now) : addNewItem(ledger, entry, now)
     ledger = r.ledger
     if (r.is === 'added') added.add(r.id)
-    if (r.is === 'closed')
-      taken.push({ is: 'settled', ask: entry.ask, why: settledRefusal(r.record, unsent, TOOL_FIELDS) })
-    else taken.push({ is: 'open', ask: entry.ask, openAs: ledger.items.find(i => i.id === r.id)?.ask ?? entry.ask })
+    const keptOptions = open && !isSameChoice(open, entry) ? choicesOf(open) : null
+    taken.push({ is: 'open', ask: entry.ask, openAs: open?.ask ?? entry.ask, keptOptions })
   }
 
   return { state: { ...s, ledger }, reason: dialogTakenText(taken) }
@@ -70,15 +117,20 @@ function dialogTaken<S extends Session>(s: S, questions: unknown, now: number): 
 
 /**
  * PreToolUse's answer to a dialog call: it refuses the dialog once the questions are saved. Null lets the dialog open:
- * when they cannot be saved, in a delegate session, whose questions the inbox leaves to the session that started it,
- * and for a subagent, which an answer in the inbox would not reach.
+ * when they cannot be saved, where the person has no inbox beside the chat, in a delegate session, whose questions the
+ * inbox leaves to the session that started it, and for a subagent, which an answer in the inbox would not reach.
  */
 export async function dialogAnswer<S extends Session>(
-  call: { questions: unknown; isSubagent: boolean; delegate: () => Promise<DelegateRead> },
+  call: {
+    questions: unknown
+    isSubagent: boolean
+    isInboxBeside: () => Promise<boolean>
+    delegate: () => Promise<DelegateRead>
+  },
   write: (change: (s: S) => S) => Promise<S>,
   now: () => number,
 ): Promise<Record<string, unknown> | null> {
-  if (call.isSubagent || delegateOf(await call.delegate())) return null
+  if (call.isSubagent || !(await call.isInboxBeside()) || delegateOf(await call.delegate())) return null
   let reason: string | null = null
   try {
     await write(s => {

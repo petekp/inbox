@@ -56,6 +56,8 @@ export function turnEventOf(line: string): TurnEvent | null {
 export type Dialog = {
   callId: string | null
   questions: DialogQuestion[]
+  /** Whether Codex has answered the call, which a hook can still refuse until then. */
+  isOpened: boolean
   isFollowedByMessage: boolean
   answers: Record<number, string>
 }
@@ -182,6 +184,7 @@ export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
         turn.dialogs.push({
           callId: p.call_id ?? null,
           questions: dialogQuestions(args.questions),
+          isOpened: false,
           isFollowedByMessage: false,
           answers: {},
         })
@@ -198,7 +201,9 @@ export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
       } else if (row.type === 'response_item' && p.type === 'function_call_output' && p.call_id) {
         const call = turn.calls.get(p.call_id)
         const output = outputText(p.output)
-        if (isUnranOutput(output)) turn.dialogs = turn.dialogs.filter(d => d.callId !== p.call_id)
+        const dialog = turn.dialogs.find(d => d.callId === p.call_id)
+        if (isUnranOutput(output)) turn.dialogs = turn.dialogs.filter(d => d !== dialog)
+        else if (dialog) dialog.isOpened = true
         else if (call) turn.called.push({ command: call.command, output })
       }
     }

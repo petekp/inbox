@@ -16,6 +16,19 @@ type Question = { title: string; options?: string[] }
 
 const DATABASE = { title: 'Which database should the API use?', options: ['Postgres (Recommended)', 'SQLite'] }
 
+const herdrDeps = (dir: string): HookDeps => ({
+  ...hookDeps(dir),
+  herdrTerminal: { start: async () => undefined, end: async () => undefined },
+})
+
+const closeFirst = (dir: string, how: 'answered' | 'dismissed', outcome: string) =>
+  updateState(
+    dir,
+    's1',
+    s => ({ ...s, ledger: closeItem(s.ledger, s.ledger.items[0]?.id ?? '', { how, outcome }, 1500) }),
+    () => 1500,
+  )
+
 const askDialog = (deps: HookDeps, questions: Question[], fields: Partial<HookInput> = {}) =>
   handleHook(
     input('PreToolUse', {
@@ -50,7 +63,7 @@ const openRows = async (dir: string) =>
 
 test("a dialog's question becomes an open row with its options and recommendation, and the dialog is refused", async () => {
   const dir = tempDir()
-  const deps = hookDeps(dir)
+  const deps = herdrDeps(dir)
   await handleHook(input('UserPromptSubmit', { prompt: 'Build the API' }), deps)
 
   const reason = reasonOf(await askDialog(deps, [DATABASE]))
@@ -64,7 +77,7 @@ test("a dialog's question becomes an open row with its options and recommendatio
 
 test('each question of one dialog call gets its own row in order, even with the same options, and one without options is kept', async () => {
   const dir = tempDir()
-  const answer = await askDialog(hookDeps(dir), [
+  const answer = await askDialog(herdrDeps(dir), [
     { title: 'Deploy the API to staging?', options: ['Yes', 'No'] },
     { title: 'Deploy the API to production?', options: ['Yes', 'No'] },
     { title: 'What should the service be called?' },
@@ -80,7 +93,7 @@ test('each question of one dialog call gets its own row in order, even with the 
 
 test('a dialog question the agent recorded earlier in the turn in other words adds no row, and the refusal names the open one', async () => {
   const dir = tempDir()
-  const deps = hookDeps(dir)
+  const deps = herdrDeps(dir)
   await handleHook(input('UserPromptSubmit', { prompt: 'Ship it' }), deps)
   await agentRecords(dir, { ask: 'Merge PR #42 into next?', options: ['Merge', 'Wait'] })
 
@@ -95,7 +108,7 @@ test('a dialog question the agent recorded earlier in the turn in other words ad
 
 test('a question the agent records after its dialog was refused keeps one row, in the same words or others, and a different one is added', async () => {
   const dir = tempDir()
-  const deps = hookDeps(dir)
+  const deps = herdrDeps(dir)
   await handleHook(input('UserPromptSubmit', { prompt: 'Ship it' }), deps)
   await askDialog(deps, [DATABASE, { title: 'Merge PR #42 into next?', options: ['Merge', 'Wait'] }])
 
@@ -113,17 +126,101 @@ test('a question the agent records after its dialog was refused keeps one row, i
 
 test('a dialog question the person dismissed before is refused with that, and adds no row', async () => {
   const dir = tempDir()
-  const deps = hookDeps(dir)
+  const deps = herdrDeps(dir)
   await askDialog(deps, [DATABASE])
-  await updateState(
-    dir,
-    's1',
-    s => ({ ...s, ledger: closeItem(s.ledger, s.ledger.items[0]?.id ?? '', { how: 'dismissed', outcome: '' }, 1500) }),
-    () => 1500,
-  )
+  await closeFirst(dir, 'dismissed', '')
 
   assert.match(reasonOf(await askDialog(deps, [DATABASE])), /the user dismissed it/)
   assert.deepEqual(await openRows(dir), [])
+})
+
+const PROCEED = 'How should I proceed?'
+
+test('a dialog question is asked again after its answer in an earlier turn, but not in the turn that answered it', async () => {
+  const dir = tempDir()
+  const deps = herdrDeps(dir)
+  await handleHook(input('UserPromptSubmit', { prompt: 'Ship it', turn_id: 't1' }), deps)
+  await askDialog(deps, [{ title: 'Ready to merge?', options: ['Yes', 'No'] }])
+  await closeFirst(dir, 'answered', 'No')
+
+  assert.match(reasonOf(await askDialog(deps, [{ title: 'Ready to merge?', options: ['Yes', 'No'] }])), /answered/)
+  assert.deepEqual(await openRows(dir), [])
+
+  await handleHook(input('UserPromptSubmit', { prompt: 'Now go on', turn_id: 't2' }), deps)
+  await askDialog(deps, [{ title: 'Ready to merge?', options: ['Yes', 'No'] }])
+  assert.deepEqual(
+    (await openRows(dir)).map(r => r.ask),
+    ['Ready to merge?'],
+  )
+})
+
+test('a dialog question with the title of another but other options gets its own row, in one call, in a later turn and after a dismissal', async () => {
+  const dir = tempDir()
+  const deps = herdrDeps(dir)
+  await handleHook(input('UserPromptSubmit', { prompt: 'Style it', turn_id: 't1' }), deps)
+  await askDialog(deps, [
+    { title: 'Which one?', options: ['Red', 'Blue'] },
+    { title: 'Which one?', options: ['Serif', 'Sans'] },
+    { title: PROCEED, options: ['Use Postgres', 'Use SQLite'] },
+  ])
+  await closeFirst(dir, 'dismissed', '')
+
+  await handleHook(input('UserPromptSubmit', { prompt: 'Go on', turn_id: 't2' }), deps)
+  await askDialog(deps, [
+    { title: 'Which one?', options: ['Round', 'Square'] },
+    { title: PROCEED, options: ['Deploy now', 'Wait for review'] },
+    { title: PROCEED, options: ['Use SQLite', 'Use Postgres'] },
+  ])
+
+  assert.deepEqual(
+    (await openRows(dir)).map(r => [r.ask, ...r.options]),
+    [
+      ['Which one?', 'Serif', 'Sans'],
+      [PROCEED, 'Use Postgres', 'Use SQLite'],
+      ['Which one?', 'Round', 'Square'],
+      [PROCEED, 'Deploy now', 'Wait for review'],
+    ],
+  )
+})
+
+test('a dialog question that shares most words with one open from an earlier turn gets its own row', async () => {
+  const dir = tempDir()
+  const deps = herdrDeps(dir)
+  const options = ['Yes', 'No']
+  await handleHook(input('UserPromptSubmit', { prompt: 'Ship it', turn_id: 't1' }), deps)
+  await askDialog(deps, [{ title: 'Deploy the billing API to staging?', options }])
+  await handleHook(input('UserPromptSubmit', { prompt: 'Go on', turn_id: 't2' }), deps)
+  await askDialog(deps, [{ title: 'Deploy the billing API to production?', options }])
+
+  assert.deepEqual(
+    (await openRows(dir)).map(r => r.ask),
+    ['Deploy the billing API to staging?', 'Deploy the billing API to production?'],
+  )
+})
+
+test('the refusal names the options an open question keeps when the dialog gave others', async () => {
+  const dir = tempDir()
+  const deps = herdrDeps(dir)
+  await handleHook(input('UserPromptSubmit', { prompt: 'Ship it' }), deps)
+  await agentRecords(dir, { ask: PROCEED, options: ['Use Postgres', 'Use SQLite'] })
+
+  const reason = reasonOf(await askDialog(deps, [{ title: PROCEED, options: ['Deploy now', 'Wait'] }]))
+
+  assert.match(reason, /was already open there .*, with the options "Use Postgres", "Use SQLite"/)
+})
+
+test('the dialog opens for a CLI outside Herdr, which has no inbox beside it, and not for the app', async () => {
+  const dir = tempDir()
+  const rolloutOf = (originator: string) => {
+    const path = join(tempDir(), 'rollout.jsonl')
+    writeFileSync(path, JSON.stringify({ type: 'session_meta', payload: { id: 's1', source: 'cli', originator } }))
+    return path
+  }
+
+  assert.equal(await askDialog(hookDeps(dir), [DATABASE], { transcript_path: rolloutOf('codex_cli_rs') }), null)
+  assert.deepEqual(await openRows(dir), [])
+  reasonOf(await askDialog(hookDeps(dir), [DATABASE], { transcript_path: rolloutOf('Codex Desktop') }))
+  assert.equal((await openRows(dir)).length, 1)
 })
 
 test('the dialog opens when its questions cannot be saved', async () => {
@@ -131,12 +228,12 @@ test('the dialog opens when its questions cannot be saved', async () => {
   const path = statePath(dir, 's1')
   mkdirSync(path, { recursive: true })
 
-  assert.equal(await askDialog(hookDeps(dir), [DATABASE]), null)
+  assert.equal(await askDialog(herdrDeps(dir), [DATABASE]), null)
 })
 
 test('the dialog opens, and no row is added, for a call Codex refuses itself, a subagent, a delegate session and a run no person chats in', async () => {
   const dir = tempDir()
-  const deps = hookDeps(dir)
+  const deps = herdrDeps(dir)
   const execRollout = join(tempDir(), 'exec.jsonl')
   writeFileSync(execRollout, JSON.stringify({ type: 'session_meta', payload: { id: 's1', source: 'exec' } }))
 
@@ -151,7 +248,7 @@ test('the dialog opens, and no row is added, for a call Codex refuses itself, a 
 
 test('a refused dialog in the rollout leaves no open dialog and no activity line, and one that opened keeps both', async () => {
   const dir = tempDir()
-  const deps = hookDeps(dir)
+  const deps = herdrDeps(dir)
   const call = (callId: string, question: Question, output: string) => [
     {
       type: 'response_item',
