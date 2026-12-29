@@ -4,6 +4,7 @@ import { paneContext, rowContext, type PaneContext } from './paint-context'
 import { RowEnds } from './paint-row-ends'
 import { RowView } from './paint-row-view'
 import { LOOK_TICK_MS } from './status-look'
+import { ClickRun } from '../../core/view/click-run'
 import type { Page, PageRow, PageWork, PaneWork } from './paint-page'
 import { StepTries, waitAfter } from './step-tries'
 
@@ -92,6 +93,8 @@ export class PaneSteps {
   private readonly ends = new RowEnds()
   /** Whether an event on a row is running, whose tasks and text fields would end with the row. A draw clears a cut one's. */
   isInRow = false
+  /** The run of quick clicks the person is making in the pane. */
+  readonly clicks = new ClickRun()
 
   constructor(private readonly work: PaneWork) {}
 

@@ -27,8 +27,8 @@ export function paintOf(
   return {
     t: new Proxy({}, { get: () => '#808080' }),
     press: noop,
-    select: noop,
-    collapse: noop,
+    takesClick: () => true,
+    turnRow: noop,
     pick: noop,
     takeKeys: noop,
     redraw: noop,

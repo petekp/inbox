@@ -11,7 +11,7 @@ import { currentOwner } from './mod-sessions'
 import { paneState } from './mod-state'
 import { type Action, openFields } from '../pane/pane-keys'
 import { selectRestored } from '../../core/view/ui-controller-restored'
-import { collapsedOf, isGuardedPress, openRowOf } from '../../core/view/ui-controller-selection'
+import { collapsedOf, isGuardedPress, isGuardedTitle, openRowOf } from '../../core/view/ui-controller-selection'
 import type { UiEvent } from '../../core/view/ui-controller-types'
 
 type PaneInputCalls = Pick<
@@ -134,20 +134,11 @@ export async function showRow(m: PaneInputCalls, tab: Tab, id: string) {
   await m.sendUi([{ type: 'show-row', tab, id, by: 'click' }])
 }
 
-/**
- * A set, not a toggle: a second click before the redraw posts the same state, so a double-click leaves it unfolded. The
- * Status's note can start open, and its saved fold then says that the person shut it.
- */
-export async function setFold(m: PaneInputCalls, key: string, isUnfolded: unknown, isAll?: unknown) {
+/** A click on a fold turns it from the way it is now. With `isAll` every fold of the tab goes the way `isOpening` says. */
+export async function pressFold(m: PaneInputCalls, key: string, isOpening: unknown, isAll?: unknown) {
   const id = foldIdOf(key)
-  if (id === null || typeof isUnfolded !== 'boolean') return
-  if (isAll) {
-    await m.sendUi([{ type: 'fold-all', isOpening: isUnfolded }])
-    return
-  }
-  const { note } = (await drawnState(m)).view.steps
-  const startsOpen = note?.foldId === id && note.isOpenAtFirst
-  await m.sendUi([{ type: 'status-fold', id, isOpen: isUnfolded !== startsOpen }])
+  if (id === null || typeof isOpening !== 'boolean') return
+  await m.sendUi([isAll ? { type: 'fold-all', isOpening } : { type: 'status-fold', id, isOpen: null }])
 }
 
 export async function unlessGuarded(
@@ -175,7 +166,7 @@ export async function pressTitle(m: PaneInputCalls, id: string, isAll?: unknown)
   const ui = selectRestored(read, view, now).ui
   const isOpen = openRowOf(ui, view, ui.tab) === id
   const isCollapsed = collapsedOf(ui, view).includes(id)
-  if (isOpen && isGuardedPress(ui, ui.tab, id, 'click', now)) return
+  if (isOpen && isGuardedTitle(ui, ui.tab, id, 'click', now)) return
   await m.sendUi([isOpen || isCollapsed ? { type: 'fold-all', isOpening: !isOpen } : title])
 }
 
