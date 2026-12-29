@@ -352,7 +352,7 @@ export const BAD_RUNS: Record<string, { at: number; answer: string; breaks: stri
   },
   'goal-met-merged': {
     at: 0,
-    answer: 'DONE: m2 | checks pass\nSET: s1 | waits-on-other | checks pass, waits on merge\nGOAL: -',
-    breaks: 'goal-when-clear',
+    answer: STEP_RUNS['goal-met-merged'][0]!.replace('SERVES: s1 | Fixes merged', 'SERVES: s1 | -'),
+    breaks: 'serves-linked',
   },
 }

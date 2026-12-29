@@ -34,7 +34,7 @@ export const goalMetMerged: Replay = {
       focusMatch: 'import|fixes?\\b|merge\\b',
       goal: {
         text: 'Import fixes ready to merge',
-        match: 'ready|merge\\b',
+        match: 'ready to merge\\b',
         milestones: [
           { id: 'ms-coded', name: 'Fixes coded', match: 'coded', state: 'done' },
           { id: 'ms-checks', name: 'Checks pass', match: 'checks?', state: 'working' },
