@@ -332,7 +332,9 @@ function projectRow(
   const tone = mark?.tone ?? null
   const hasTree = settled === null && plan.connector !== null
   // The page draws `detail` under `context`, and a dialog's command goes over the line that says where to answer it.
-  const [context, detail] = row.commandLine ? [row.commandLine, row.contextLine] : [row.contextLine, row.detail]
+  const [context, detail] = row.commandLine
+    ? [row.commandLine, row.contextLine]
+    : [row.contextLine, row.detail ?? row.pointLines]
   return {
     latestUndo: false,
     next: '',

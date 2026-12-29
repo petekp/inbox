@@ -124,6 +124,7 @@ function toSummaryAsk(
     title: cutSummaryText(row.title, RECORD_LIMITS.ask),
     ...(row.commandLine ? { command: cutSummaryText(row.commandLine, 160) } : {}),
     context: underAsk ? cutSummaryText(underAsk, 160) : null,
+    ...(row.pointLines ? { pointLines: row.pointLines } : {}),
     options,
     ...(optionDescriptions ? { optionDescriptions } : {}),
     rec: item?.rec ?? null,

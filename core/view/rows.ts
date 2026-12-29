@@ -202,6 +202,8 @@ export type RowView = {
    * title, on the selected row only.
    */
   contextLine: string | null
+  /** A question's points, a line to each, until the row settles. A look with a page for the points does not draw them. */
+  pointLines: string | null
 }
 
 /**

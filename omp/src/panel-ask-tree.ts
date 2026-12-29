@@ -5,13 +5,13 @@ import { visibleLength, wrapText } from './panel-text'
 import type { PartAt } from './panel-row-parts'
 import type { Style } from './panel'
 
-/** An open ask's Holds up line and context, in that order, each from `partAt`. */
+/** An open ask's Holds up line, context and points, in that order, each from `partAt`. */
 export function askTextLines({ row }: Line, partAt: PartAt, width: number, s: Style): string[] {
   if (!row || row.state.is === 'settled') return []
   const text = (part: RowPart, t: string | null): string[] =>
     t === null ? [] : wrapText(t, Math.max(10, width - partAt(part) - 1)).map(l => ' '.repeat(partAt(part)) + s.dim(l))
 
-  return [...text('holdsUp', row.holdsUpLine), ...text('context', row.contextLine)]
+  return [...text('holdsUp', row.holdsUpLine), ...text('context', row.contextLine), ...text('detail', row.pointLines)]
 }
 
 /** The lines one branch of a row's connector leads to, as they draw from the end of its arm. */

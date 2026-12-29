@@ -321,6 +321,8 @@ export function askRowToInboxRow(
     return button && label !== null ? [{ id: `${idx}:${label}`, label, button, body: [], reason }] : []
   })
 
+  const detail = [ask.context, ask.pointLines].filter(Boolean).join('\n')
+
   return {
     id: drawnRow,
     version,
@@ -330,7 +332,7 @@ export function askRowToInboxRow(
     collapse: '',
     kind: ask.kind === 'task' ? 'task' : 'question',
     title: ask.title,
-    detail: ask.context ?? '',
+    detail,
     context: ask.command ?? row.goal ?? '',
     recommendation: ask.recReason ? `${ask.rec ?? 'Recommended'}: ${ask.recReason}` : '',
     feedback: ask.feedback?.text ?? '',
@@ -342,7 +344,7 @@ export function askRowToInboxRow(
     shownActions: buttons,
     allActions: buttons,
     titleParts: inlineParts(ask.title),
-    detailParts: ask.context ? inlineParts(ask.context) : [],
+    detailParts: detail ? inlineParts(detail) : [],
     contextParts: ask.command ? commandParts(ask.command) : inlineParts(row.goal ?? ''),
     holdsUpParts: ask.holdsUp.length > 0 ? inlineParts(`Holds up ${ask.holdsUp.join(', ')}`) : [],
     options: builtOptions,

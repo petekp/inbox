@@ -96,7 +96,7 @@ No line repeats what a mark or a button's label shows. The count is only in Send
 | omp | Takes the tab's place, by keys. | Open picture ↗. |
 | iPhone and web (Exact) | A screen of its own on the app's navigation stack, so the list keeps its place under it, and Back and the edge swipe return to it. The comment field and Send stay above the keyboard and the tab bar. | From the Mac, through the bridge that serves previews today. |
 
-A look built before this change shows the question with Reply, and the points stay in the agent's chat reply.
+A look with no page yet lists the points as lines under the question, with Reply. See `point-lines.ts`.
 
 ## Checks in the real apps
 

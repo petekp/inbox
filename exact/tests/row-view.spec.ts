@@ -67,6 +67,22 @@ test('row transport preserves both shared action plans and their authorized pres
   ).toBe(true)
 })
 
+test('a question lists its points under its context', async () => {
+  const s = fixtureSession(Date.now())
+  const question = s.ledger.items.find(item => item.kind === 'question')
+  if (!question) throw new Error('The fixture has no question')
+  question.options = []
+  question.points = [
+    { name: 'One pinch', text: 'It clears one glance.' },
+    { name: 'Undo', text: 'The other hand brings it back.' },
+  ]
+  const groups = projectRowGroups(binding, sessionView(s, Date.now(), 1000), new Map(), new Map())
+  const row = groups.askGroups.flatMap(group => group.rows).find(row => row.id === question.id)
+
+  expect(row?.context).toBe(question.context)
+  expect(row?.detail).toBe('1. One pinch: It clears one glance.\n2. Undo: The other hand brings it back.')
+})
+
 test('a finding opens its file without the line number, and its link as it was written', async () => {
   const s = fixtureSession(Date.now())
   const [finding] = s.ledger.findings

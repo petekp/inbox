@@ -173,7 +173,7 @@ type ShownParts = {
 
 /** The parts an open row draws, in order. Every look draws a row's parts in this order, each `partGap` apart. */
 export function rowParts(
-  view: Pick<RowView, 'commandLine' | 'holdsUpLine' | 'contextLine' | 'detail' | 'fileName'>,
+  view: Pick<RowView, 'commandLine' | 'holdsUpLine' | 'contextLine' | 'pointLines' | 'detail' | 'fileName'>,
   shown: ShownParts,
 ): RowPart[] {
   const { answers } = shown
@@ -191,7 +191,7 @@ export function rowParts(
     ...has('command', view.commandLine),
     ...has('holdsUp', view.holdsUpLine),
     ...has('context', view.contextLine),
-    ...has('detail', view.detail),
+    ...has('detail', view.detail ?? view.pointLines),
     ...has('file', view.fileName),
     ...answerParts,
     ...has('status', shown.hasStatus),

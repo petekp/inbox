@@ -12,7 +12,17 @@ export type AskEntry = {
   key: string
   part: Extract<
     RowPart,
-    'command' | 'holdsUp' | 'context' | 'answer' | 'note' | 'answers' | 'reason' | 'status' | 'buttons' | 'field'
+    | 'command'
+    | 'holdsUp'
+    | 'context'
+    | 'detail'
+    | 'answer'
+    | 'note'
+    | 'answers'
+    | 'reason'
+    | 'status'
+    | 'buttons'
+    | 'field'
   >
   /** The trunk's shape beside a part it leads to or passes, or null for a line of text and past the last branch. */
   pos: TreePos | null
@@ -31,7 +41,7 @@ export type AskEntry = {
 }
 
 /**
- * An open question's or task's command, Holds up line and context, then what its connector leads to. The answers hang
+ * An open question's or task's command, Holds up line, context and points, then what its connector leads to. The answers hang
  * from a trunk that starts under the text over them and ends at the last line of buttons under them. Answers that
  * `answerRow` lets sit side by side and that fit `width` share one branch, with the recommendation's reason under
  * them. A task's steps and results wrap, with a branch to each line. The terminal draws the trunk with box
@@ -105,6 +115,7 @@ export function paneAskTree(
       ...(view.commandLine ? [{ key: 'command', part: 'command' as const, pos: null, rest: view.commandLine }] : []),
       ...(holdsUp ? [{ key: 'holds-up', part: 'holdsUp' as const, pos: null, rest: holdsUp }] : []),
       ...(view.contextLine ? [{ key: 'context', part: 'context' as const, pos: null, rest: view.contextLine }] : []),
+      ...(view.pointLines ? [{ key: 'points', part: 'detail' as const, pos: null, rest: view.pointLines }] : []),
     ]
     if (actions.connector === null) return texts
     const onTrunk = [...branchesOf(actions, width), ...under]
@@ -115,9 +126,13 @@ export function paneAskTree(
   const restColor = (e: AskEntry) => (isSupportingPart(e.part) ? pal.supporting : pal.muted)
   /** An entry with no button, its text wrapped. */
   const entryText = (e: AskEntry) => (
-    <Text wrap="wrap" color={restColor(e)}>
-      {e.rest}
-    </Text>
+    <Box flexDirection="column">
+      {e.rest.split('\n').map(line => (
+        <Text wrap="wrap" color={restColor(e)}>
+          {line}
+        </Text>
+      ))}
+    </Box>
   )
   /**
    * Draws `entries` from `rowEntries`, each `partSpace` under the part above it, the first under `top`. An answer and
