@@ -178,6 +178,7 @@ function projectActions(
       localEffects.every(
         effect =>
           effect.kind === 'copy' ||
+          (effect.kind === 'copy-file' && isFilePath(effect.path)) ||
           (effect.kind === 'open' && (isDeviceLink(effect.target) || isFilePath(effect.target))),
       )
     const unsupported = !isLocal && !remoteActions.includes(a.press.action)

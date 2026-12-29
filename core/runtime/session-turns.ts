@@ -14,7 +14,8 @@ import type { ScreenTab } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
 import type { GitPlace } from '../domain/gh'
 import { sessionPrs } from '../domain/pr-fetch'
-import { prsPersonNamed, withPersonPrs, withPlaceLeft, withReplyLinks, withWorkPaths } from '../domain/session-repos'
+import { prsPersonNamed, withOwnPrsNewest, withPersonPrs, withPlaceLeft } from '../domain/session-repos'
+import { withReplyLinks, withWorkPaths } from '../domain/session-repos'
 import { isLaunchPrompt, lastHereOf, openTurn } from '../domain/presence'
 import { isDismissed } from '../view/pr-views'
 import { withDismissedPrsNamed, withPrsAskedBack } from '../view/pr-asked-back'
@@ -348,7 +349,7 @@ export function endTurn<S extends Session>(
   const linked = withReplyLinks(kept, named.links.filter(isKept))
   const base = {
     ...s,
-    ledger: withNewPrRefs(linked, named.bare.filter(isKept)),
+    ledger: withOwnPrsNewest({ ...s, ledger: withNewPrRefs(linked, named.bare.filter(isKept)) }),
     turn: NO_TURN,
   }
   if (reply.trim() === '' && !queuesEmptyReply) return base

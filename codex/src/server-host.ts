@@ -4,6 +4,7 @@ import { ghFinder, ghIn } from '../../core/domain/gh'
 import { isCompareInBackground } from '../../core/domain/press-messages'
 import { isPrPress } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
+import { copyFileText } from '../../core/domain/file-text'
 import { openTarget } from '../../core/domain/open-targets'
 import type { RowPress } from '../../core/domain/presses'
 import type { Precondition } from '../../core/domain/preconditions'
@@ -125,7 +126,9 @@ export function makeSessionHost(
           ? NO_CONVERSATION_SCROLL
           : e.kind === 'copy'
             ? copyToClipboard(e.text, deps.exec)
-            : open(s, e.target),
+            : e.kind === 'copy-file'
+              ? copyFileText(deps.exec, e.path, s.root, text => copyToClipboard(text, deps.exec))
+              : open(s, e.target),
       refreshPrsIfDue: async () => fetchPrsWhenDue(id, await readState(dir, id), true),
       checkDelegatesIfDue: async () => checkDelegatesWhenDue(id, await readState(dir, id), true),
       tellAway: () => checkAway(id),

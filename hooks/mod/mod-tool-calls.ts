@@ -15,7 +15,7 @@ import { dialogOutcome, TURN_BOX_TOOL, turnBoxText } from './claude'
 import { noteAnsweredDialog, noteDialog } from '../../core/domain/dialogs'
 import { claudeTasksAfter } from '../../core/domain/host-tasks'
 import { clearingDialog, openDialog, showAskedRow } from './mod-dialogs'
-import { modAsksBelow, modDelegate } from './mod-delegate'
+import { modDelegate, modSessionsBelow } from './mod-delegate'
 import { modRecordMatches } from './mod-history'
 import { NO_RECORD_FILES } from '../../core/domain/record-files'
 import type { Mod } from './mod-ports'
@@ -109,7 +109,7 @@ async function answerTool(m: Mod, tool: AgentTool, input: Record<string, unknown
     m.clock.now(),
     tool === 'record' ? modDelegate(m.herdr, m, owner.id) : null,
     tool === 'record' ? modRecordMatches(m.history, input) : [],
-    tool === 'record' && mayRecordAsk(input) ? modAsksBelow(m) : [],
+    tool === 'record' && mayRecordAsk(input) ? modSessionsBelow(m).then(b => b.asks) : [],
     tool === 'record' ? modRecordFiles(m, owner.id, input) : NO_RECORD_FILES,
     modPreviewPlace(m, owner.id).catch(() => null),
   ])
@@ -195,7 +195,7 @@ export async function toolCalled(m: ToolCallCalls, e: ToolCallEvent, next: ToolC
     await noteAgentWork(m, e.agentId)
     const ran = await run()
     const hasWorked = e.tool === 'Bash' && call.didRun && isCurrent(owner)
-    if (hasWorked) await noteWorkPaths(m, commandFindings(e.command, ran.text ?? '').workPaths)
+    if (hasWorked) await noteWorkPaths(m, e.command, ran.text ?? '')
 
     return ran
   }
@@ -218,7 +218,7 @@ export async function toolCalled(m: ToolCallCalls, e: ToolCallEvent, next: ToolC
       await noteActivity(m, line)
     }
     if (!isCurrent(owner)) return ran
-    await noteWorkPaths(m, found.workPaths)
+    await noteWorkPaths(m, e.command, ran.text ?? '')
     if (!isCurrent(owner)) return ran
     void linkPrs(m, found.prRefs)
     const taskId = toolRecord('Bash', ran.result)?.backgroundTaskId

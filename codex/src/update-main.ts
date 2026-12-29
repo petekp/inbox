@@ -13,7 +13,7 @@ import { questionHistoryPlace } from '../../node-host/question-history'
 import { run } from '../../node-host/run'
 import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { resolveDelegateReader } from '../../core/remote/delegate-routing'
-import { asksBelowReads } from '../../core/remote/asks-below'
+import { sessionsBelowReads } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
@@ -50,7 +50,7 @@ async function main() {
       stateFolder: localStateFolder(process.env),
       localFiles: summaryFiles(() => undefined),
     })
-    const asksBelow = asksBelowReads(
+    const sessionsBelow = sessionsBelowReads(
       herdrTarget(process.env),
       run,
       summaryFiles(() => undefined),
@@ -63,7 +63,17 @@ async function main() {
       herdrLog(dir),
     )
     const previews = sessionPreviews(pages, sessionId)
-    await runUpdates(dir, sessionId, ask, Date.now, onWrite, records, () => delegate(sessionId), asksBelow, previews)
+    await runUpdates(
+      dir,
+      sessionId,
+      ask,
+      Date.now,
+      onWrite,
+      records,
+      () => delegate(sessionId),
+      sessionsBelow,
+      previews,
+    )
   }
 }
 

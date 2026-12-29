@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { resolveDelegateReader } from '../../core/remote/delegate-routing'
-import { asksBelowReads } from '../../core/remote/asks-below'
+import { sessionsBelowReads } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
@@ -68,7 +68,7 @@ async function main() {
       stateFolder,
       localFiles: summaryFiles(versioned),
     })
-    const asksBelow = asksBelowReads(target, run, summaryFiles(versioned), stateFolder)
+    const sessionsBelow = sessionsBelowReads(target, run, summaryFiles(versioned), stateFolder)
     const pages = nodePreviewPages(
       process.env,
       'antigravity',
@@ -85,7 +85,7 @@ async function main() {
       records,
       () => delegate(sessionId),
       versioned,
-      asksBelow,
+      sessionsBelow,
       previews,
     )
   }

@@ -6,7 +6,7 @@ import type { Run } from '../core/domain/gh'
 import type { SummaryAsk, SessionSummary } from '../core/domain/session-tree'
 import { CLAUDE_CODE } from '../core/domain/model-text'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
-import { asksBelow, asksBelowReader } from '../core/remote/asks-below'
+import { asksBelowReader, sessionsBelow } from '../core/remote/asks-below'
 import { herdrTarget } from '../core/remote/herdr'
 import { recorded } from '../core/runtime/session-presses'
 import { runUpdates } from '../core/runtime/session-host'
@@ -46,7 +46,7 @@ function ask(kind: SummaryAsk['kind'], title: string): SummaryAsk {
   }
 }
 
-function summary(sessionId: string, asks: SummaryAsk[], pid = 1): SessionSummary {
+function summary(sessionId: string, asks: SummaryAsk[], pid = 1, repo?: string): SessionSummary {
   return {
     format: 1,
     sessionKey: `local:local:${sessionId}`,
@@ -75,6 +75,7 @@ function summary(sessionId: string, asks: SummaryAsk[], pid = 1): SessionSummary
     delegates: [],
     unreachableSince: null,
     unreachableWhy: null,
+    ...(repo ? { repo } : {}),
     capabilities: { canFocus: false, remoteActions: [] },
   }
 }
@@ -90,7 +91,7 @@ function summaryFiles(byName: Record<string, SessionSummary>) {
   }
 }
 
-describe('asksBelow', () => {
+describe('sessionsBelow', () => {
   test("reads the open questions and tasks of every running session under this one, and none of another fleet's or of a terminal back at its shell", async () => {
     const run = hcList([
       terminal('t9', 's9', { 'fleet.role': 'meta-coordinator' }),
@@ -102,23 +103,27 @@ describe('asksBelow', () => {
       { ...terminal('t6', 's6', { 'fleet.parent': 't9' }), status: {} },
     ])
     const files = summaryFiles({
-      'claude-code-s1.json': summary('s1', [
-        ask('question', 'Merge PR 1480 into next?'),
-        ask('permission', 'Allow rm?'),
-      ]),
-      'codex-s2.json': summary('s2', [ask('task', 'Sign in to npm')]),
+      'claude-code-s1.json': summary(
+        's1',
+        [ask('question', 'Merge PR 1480 into next?'), ask('permission', 'Allow rm?')],
+        1,
+        'acme/site',
+      ),
+      'codex-s2.json': summary('s2', [ask('task', 'Sign in to npm')], 1, 'acme/app'),
       'claude-code-s3.json': summary('s3', [ask('question', 'Ship it?')]),
-      'claude-code-s4.json': summary('s4', [ask('question', 'Use Redis?')]),
-      'claude-code-s5.json': summary('s5', [ask('question', 'Retry CI?')], 2),
+      'claude-code-s4.json': summary('s4', [ask('question', 'Use Redis?')], 1, 'globex/other'),
+      'claude-code-s5.json': summary('s5', [ask('question', 'Retry CI?')], 2, 'globex/ended'),
       'claude-code-s6.json': summary('s6', [ask('question', 'Drop the cache?')]),
     })
 
-    expect(await asksBelow(META, run, files, '/state/inbox')).toEqual([
+    const below = await sessionsBelow(META, run, files, '/state/inbox')
+    expect(below.asks).toEqual([
       { kind: 'question', ask: 'Merge PR 1480 into next?', tab: 'Herdr Setup', terminal: 't1' },
       { kind: 'task', ask: 'Sign in to npm', tab: 'Fix pills', terminal: 't2' },
     ])
-    expect(await asksBelow(META, run, files, null)).toEqual([])
-    expect(await asksBelow(null, run, files, '/state/inbox')).toEqual([])
+    expect(below.repos).toEqual(['acme/site', 'acme/app'])
+    expect(await sessionsBelow(META, run, files, null)).toEqual({ asks: [], repos: [] })
+    expect(await sessionsBelow(null, run, files, '/state/inbox')).toEqual({ asks: [], repos: [] })
   })
 })
 
@@ -129,7 +134,7 @@ test('asks of a session that may have ended say so, when nothing could tell whet
   ])
   const files = { ...summaryFiles({ 'claude-code-s1.json': summary('s1', [ask('question', 'Ship it?')]) }) }
   const read = async (livePids: typeof files.livePids | (() => Promise<null>)) =>
-    (await asksBelow(META, run, { ...files, livePids }, '/state/inbox')).map(b => b.mayHaveEnded)
+    (await sessionsBelow(META, run, { ...files, livePids }, '/state/inbox')).asks.map(b => b.mayHaveEnded)
 
   expect(await read(files.livePids)).toEqual([undefined])
   expect(await read(async () => null)).toEqual([true])
@@ -256,7 +261,7 @@ describe('a line the inbox model adds under a coordinator that points at an ask 
   const added = async (line: string, below: AskBelow[] = [billing, search]) => {
     const { host } = fakeHost(async () => line)
     await host.update(s => finishTurn(s, 'The export is done.'))
-    await runUpdates({ ...host, asksBelow: async () => below })
+    await runUpdates({ ...host, sessionsBelow: async () => ({ asks: below, repos: [] }) })
 
     return (await host.read()).ledger.items.length > 0
   }
@@ -318,13 +323,13 @@ describe('the update under a coordinator', () => {
   test('adds no question or task that repeats an ask a session under it has open, from a reply or a catch-up, and adds the rest', async () => {
     const replied = fakeHost(async () => answer).host
     await replied.update(s => finishTurn(s, 'Herdr Setup waits on the merge of PR 1480.'))
-    await runUpdates({ ...replied, asksBelow: async () => below })
+    await runUpdates({ ...replied, sessionsBelow: async () => ({ asks: below, repos: [] }) })
 
     const caughtUp = fakeHost(async () => null).host
     await caughtUp.update(s => ({ ...s, presence: { ...s.presence, ledgerState: 'behind' as const } }))
     await runUpdates({
       ...caughtUp,
-      asksBelow: async () => below,
+      sessionsBelow: async () => ({ asks: below, repos: [] }),
       catchUp: async () => ({
         kind: 'reply',
         text: answer,

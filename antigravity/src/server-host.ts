@@ -5,6 +5,7 @@ import { stat } from 'node:fs/promises'
 
 import { delegatesSettled } from '../../core/domain/children'
 import { ghFinder, ghIn } from '../../core/domain/gh'
+import { copyFileText } from '../../core/domain/file-text'
 import { openTarget } from '../../core/domain/open-targets'
 import type { PrShared } from '../../core/domain/pr-fetch'
 import { NO_PR_SHARED } from '../../core/domain/pr-fetch'
@@ -60,7 +61,7 @@ export type HostDeps = {
   herdrTarget?: HerdrTarget | null
   /** The delegate session a conversation runs as, as `core/remote/delegate-routing.ts:resolveDelegateSession` reads it. Without it, none. */
   delegate?: (sessionId: string) => Promise<DelegateSession | null>
-  /** The open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them for a `record` call. Without it, none. */
+  /** The open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelowReader` reads them for a `record` call. Without it, none. */
   asksBelow?: (input: Record<string, unknown>) => Promise<readonly AskBelow[]>
   /** Starts the session's update process. Without it, the server never starts the call that tells the person what changed. */
   startUpdate?: (sessionId: string, mode?: UpdateMode) => void
@@ -239,7 +240,9 @@ export function agySessions(
           ? NO_CONVERSATION_SCROLL
           : e.kind === 'copy'
             ? copyToClipboard(e.text, run)
-            : openTarget(run, e.target, s.root ?? '', deps.home),
+            : e.kind === 'copy-file'
+              ? copyFileText(run, e.path, s.root, text => copyToClipboard(text, run))
+              : openTarget(run, e.target, s.root ?? '', deps.home),
       refreshPrsIfDue: async () => fetchPrsWhenDue(id, await store.read(), true),
       checkDelegatesIfDue: () => checkDelegatesWhenDue(id),
       tellAway: () => checkAway(id),

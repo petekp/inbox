@@ -32,7 +32,14 @@ export function pendingResult(effects: Effect[], at: number, pressId?: string): 
     parts: effects.flatMap(e =>
       e.kind === 'send'
         ? []
-        : [{ kind: e.kind, name: e.name, isCommand: e.kind === 'copy' && e.isCommand, error: null }],
+        : [
+            {
+              kind: e.kind === 'copy-file' ? 'copy' : e.kind,
+              name: e.name,
+              isCommand: e.kind === 'copy' && e.isCommand,
+              error: null,
+            },
+          ],
     ),
     at,
     ...(pressId ? { pressId } : {}),

@@ -50,7 +50,7 @@ export function isRunByLook(
     ([id, last]) => isHeldSend(last) && last.delivery !== s.lastActions[id]?.delivery,
   )
   if (holdsMessage) return false
-  if (effects.length > 0) return effects.every(e => e.kind === 'open' || e.kind === 'copy')
+  if (effects.length > 0) return effects.every(e => e.kind === 'open' || e.kind === 'copy' || e.kind === 'copy-file')
 
   return changesNothing({ effects, ledger, lasts, drop }, s)
 }

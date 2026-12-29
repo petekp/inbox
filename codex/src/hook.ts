@@ -10,10 +10,11 @@ import {
   delegateWaitsEnded,
 } from '../../core/domain/children'
 import { gitPlaceIn } from '../../core/domain/gh'
-import type { Run } from '../../core/domain/gh'
 import { isLaunchPrompt } from '../../core/domain/presence'
+import { quietPushPaths } from '../../core/domain/quiet-push'
+import { withWorkIn } from '../../core/domain/session-repos'
 import { delegatesInHerdr, herdrTarget } from '../../core/remote/herdr'
-import { DELEGATE_UNREAD, type DelegateRead } from '../../core/remote/hc-terminals'
+import { DELEGATE_UNREAD } from '../../core/remote/hc-terminals'
 import { toolActivity } from '../../core/domain/catch-up-text'
 import { isAgentMessage } from '../../core/domain/conversation'
 import { childEnded } from '../../core/domain/status-children'
@@ -48,19 +49,16 @@ import { dialogLines, noteTurnDialogs } from './dialogs'
 import { withEarlierHistory, withMissedTurns } from './history'
 import { lastTurnEnd, turnStillSeen } from './lost-turn'
 import { turnSeen } from '../../core/runtime/session-presence'
-import type { ActiveTurn } from '../../types'
 import type { HookInput } from './hook-input'
 import { NAMES_PATCH, withoutActivity, withoutShellLine } from './shell-lines'
 import { sessionStore } from './state'
 import { lockedCommandStore } from '../../node-host/session-state'
 import { CONTEXT_BYTES, giveBesidePrompt, heldHost, promptFacts } from './beside-prompt'
 import { markArrived } from '../../core/runtime/remote-command-state'
-import type { OnWrite } from './host'
-import type { HerdrTerminal } from '../../node-host/herdr-terminal'
 import { statePath, updateState } from './state'
 import type { SessionState } from './state'
 import { CODEX } from './texts'
-import type { HerdrOpened } from '../../core/remote/herdr-open'
+import type { HookDeps } from './hook-deps'
 import { hookHandover } from './hook-handover'
 import { removeStaleMarks, removeWaitingMark } from './waiting-mark'
 import { commandAnswer, isInboxCommand, OUTSIDE_HERDR } from './inbox-command'
@@ -68,29 +66,6 @@ import { delegateCallNoted, unranDelegatesTakenBack } from './delegate-calls'
 import { rolloutMeta, subagentTaskName } from './rollout-rows'
 import { turnOf, turnTriggers } from './rollout-turns'
 import { rolloutReads, rolloutTail } from './transcript'
-
-export type HookDeps = {
-  dir: string
-  env: NodeJS.ProcessEnv
-  now: () => number
-  run: Run
-  /** The hook's parent process, where the search for the running codex starts. */
-  parentPid: number
-  /** The Codex process that runs the prompt's turn. */
-  turnRunner?: () => Promise<ActiveTurn['runner']>
-  startUpdate: (sessionId: string) => void
-  /** Starts the Status call a hook claimed for the running turn, in a process of its own. */
-  startStatusRefresh: (sessionId: string) => void
-  onWrite?: OnWrite
-  /** What the session's start and end do to the Herdr app terminal it runs in. Undefined outside one. */
-  herdrTerminal?: HerdrTerminal
-  /** Opens the inbox panel beside the Codex CLI's Herdr app terminal, or focuses the one there, for the person's mention. */
-  openPanel?: () => Promise<HerdrOpened>
-  /** Removes the session's summary, which scoped inboxes list. Undefined when there is no state folder. */
-  removeSummary?: (sessionId: string) => Promise<void>
-  /** The session that started this one, when this is a delegate session, which the inbox text beside a prompt names. */
-  delegate?: (sessionId: string) => Promise<DelegateRead>
-}
 
 export async function handleHook(input: HookInput, deps: HookDeps): Promise<Record<string, unknown> | null> {
   const id = input.session_id
@@ -397,6 +372,9 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         ),
       ])
       const { dialogs, commands, plan, texts, unran, unranDelegates } = turnOf(tail, input.turn_id)
+      const pushed = await Promise.all(
+        commands.map(c => quietPushPaths(deps.run, c.command, c.output, c.folder ?? folder ?? '/')),
+      )
       // Codex runs Stop without writing the rollout out first, so the rollout can lack the turn's last message.
       const reply = turnReply(texts, input.last_assistant_message ?? '')
       const withHistory = await readHistoryAhead(() => before, tail)
@@ -410,7 +388,10 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
           withoutActivity(noteTurnDialogs(withHost(await withHistory(s)), dialogs), unran),
         )
         const withRan = { ...unranDelegatesTakenBack(withLines, unranDelegates), delegateCalls: [], shellLines: {} }
-        const withOutput = commands.reduce((x, c) => noteCommandOutput(x, c.command, c.output), withRan)
+        const withOutput = commands.reduce(
+          (x, c) => noteCommandOutput(x, c.command, c.output),
+          withWorkIn(withRan, pushed.flat()),
+        )
         // A wait on a delegate holds the turn, so the delegate's turn settled by Stop, where the turn's commands are read.
         const waited = statusChanged(withOutput, o =>
           commands.reduce((x, c) => delegateWaitsEnded(x, c.command, now()), o),

@@ -84,6 +84,7 @@ export function sessionPrs(s: Pick<Session, 'ledger' | 'prViews' | 'place'>): Se
   return {
     tracked: refs.map(ref => ({ ref, url: views[ref]?.url ?? null })),
     repo: branchRef ? parseRef(branchRef).repo : (s.place?.repo ?? null),
+    folder: s.place?.folder ?? null,
   }
 }
 

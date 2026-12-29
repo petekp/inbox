@@ -16,7 +16,7 @@ import type { ScreenTab } from '../../core/domain/inbox-text'
 import { ghFinder, ghIn } from '../../core/domain/gh'
 import { CLEARED_TOKENS, delegatesInHerdr, herdrCheckGate, herdrTokens } from '../../core/remote/herdr'
 import { delegateReadOf } from '../../core/remote/delegate-routing'
-import { asksBelowReads } from '../../core/remote/asks-below'
+import { sessionsBelowReads } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import type { Run } from '../../core/domain/gh'
 import { publishedSession, unpublishSession } from '../../core/remote/herdr-app'
@@ -39,6 +39,7 @@ import { wakeAfterSettle } from '../../core/runtime/host-press'
 import { nodeStatusRecords } from '../../node-host/status-record-files'
 import { screenTabOf } from '../../core/view/tabs'
 import { version } from '../package.json'
+import { copyFileText } from '../../core/domain/file-text'
 import { openTarget } from '../../core/domain/open-targets'
 import { exclusiveRun, pruneSessions, readState, statusCallsInOrder, updateState, viewerLeases } from './state'
 import type { OmpState } from './state'
@@ -74,7 +75,12 @@ export function sessionCalls(context: HostContext) {
   const { deps, dir, openPanels, prepared, prFetches, listeners, reportToHerdr, run, memory, sendToAgent, askFor } =
     context
   let swept = false
-  const asksBelow = asksBelowReads(deps.herdrTarget, run, summaryFiles(context.logHerdr), deps.stateFolder ?? null)
+  const sessionsBelow = sessionsBelowReads(
+    deps.herdrTarget,
+    run,
+    summaryFiles(context.logHerdr),
+    deps.stateFolder ?? null,
+  )
 
   function panelScreenTab(id: string): ScreenTab | null {
     const tab = openPanels.get(id)
@@ -290,7 +296,9 @@ export function sessionCalls(context: HostContext) {
           ? NO_CONVERSATION_SCROLL
           : effect.kind === 'copy'
             ? deps.copy(effect.text)
-            : openTarget(run, effect.target, cwd, deps.home),
+            : effect.kind === 'copy-file'
+              ? copyFileText(run, effect.path, cwd, deps.copy)
+              : openTarget(run, effect.target, cwd, deps.home),
       refreshPrsIfDue: async () => fetchPrsWhenDue(ctx, true),
       checkDelegatesIfDue: async () => checkDelegatesWhenDue(ctx),
       tellAway: () => deps.background(tellAwayWhenDue(ctx)),
@@ -347,7 +355,7 @@ export function sessionCalls(context: HostContext) {
       names: OMP,
       inOrder: fn => statusCallsInOrder(dir, id, fn),
       delegate: () => context.delegate(id).then(delegateOf),
-      asksBelow,
+      sessionsBelow,
       background: results => deps.background(results),
       ...(deps.isNextBuild ? { records: nodeStatusRecords('omp', dir, id) } : {}),
       ...withSessionPreviews(id),
