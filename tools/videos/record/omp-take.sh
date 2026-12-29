@@ -1,8 +1,8 @@
 #!/bin/sh
 # Starts omp for a take, in $TAKE_HOME/Projects/visor with HOME set to $TAKE_HOME. Run it through term.py:
 #
-#   python3 videos/record/term.py <video> <take> --size 100x30 --env TAKE_HOME=<folder> --env BUILD=<checkout> \
-#     -- videos/record/omp-take.sh --model claude-opus-5-5 --thinking=high
+#   python3 tools/videos/record/term.py <video> <take> --size 100x30 --env TAKE_HOME=<folder> --env BUILD=<checkout> \
+#     -- tools/videos/record/omp-take.sh --model claude-opus-5-5 --thinking=high
 #
 # $BUILD is the checkout whose omp/dist/host.js the take shows. $TAKE_HOME must sit outside the temp folders, which
 # omp marks as scratch, and outside any repo, whose AGENTS.md omp would read. Its .omp/agent/config.yml turns off

@@ -3,12 +3,12 @@
  * - `tampered` (exit 3): `calls.jsonl` contains a call (tool + arguments) that the host stream never showed.
  * - `incomplete` (ungraded): the host stream showed a probe call missing from `calls.jsonl` (e.g., failed before
  *   `execute` or killed mid-call).
- * All four hosts are filtered strictly to the three probe tool names (`record`, `close`, `order_prs`), and host-added
+ * All four hosts are filtered strictly to the probe's tool names, `PROBE_TOOL_NAMES`, and host-added
  * envelope fields (`_meta` on all hosts; `toolSummary` on `agy` direct calls) are stripped before comparing arguments.
  * Pure and `node:`-free.
  */
 
-const PROBE_TOOL_NAMES = new Set(['record', 'close', 'order_prs'])
+const PROBE_TOOL_NAMES = new Set(['record', 'close', 'order_prs', 'set_milestones'])
 
 type StreamCall = { tool: string; args: unknown }
 

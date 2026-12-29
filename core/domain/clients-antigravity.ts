@@ -225,5 +225,6 @@ export const ANTIGRAVITY: Client = {
       kind: 'unsupported',
       reason: 'Draws no page for the points yet, and no agent can record any.',
     },
+    'agent-milestones': { kind: 'full' },
   },
 }

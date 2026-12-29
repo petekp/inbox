@@ -7,6 +7,9 @@ import { reopenFinding, reopenItem } from '../domain/ledger-close'
 import { settledRepeatOf } from '../domain/ledger-update'
 import type { Host } from '../domain/model-text'
 import { previewsLeftOutText } from '../domain/option-previews'
+import { NO_CLOSED_ANSWERS } from '../domain/closed-answers'
+import type { ClosedAnswers } from '../domain/closed-answers'
+import { plainAsk } from '../domain/plain-text'
 import { commandStepProblem, missingText } from '../domain/question-checks'
 import { picturesLeftOutText } from '../domain/point-pictures'
 import { choicesOf } from '../domain/question-points'
@@ -18,7 +21,6 @@ import {
   ASK_SETTLED_IN_REPLY,
   closedHow,
   closeIdText,
-  NO_UNSENT,
   readRecText,
   recordItem,
   repeatedBelowRefusal,
@@ -65,7 +67,7 @@ function reaskRefusal(
   ledger: Ledger,
   item: Item,
   updated: Item,
-  { below, unsent, fields }: Pick<ByIdCall, 'below' | 'unsent' | 'fields'>,
+  { below, answers, fields }: Pick<ByIdCall, 'below' | 'answers' | 'fields'>,
 ): string {
   if (changesDialogQuestion(item, updated) || (item.dialog !== undefined && updated.kind !== item.kind))
     return `Not recorded: ${item.id} copies a question in your open dialog, so its ask and options stay as the dialog has them. To ask something else, close ${item.id} with a reason, then record the new question.`
@@ -75,7 +77,7 @@ function reaskRefusal(
   const closedFindings = ledger.closedFindings.filter(f => f.askedAs !== item.id)
   const settled = settledRepeatOf({ ...ledger, closedFindings }, { ...updated, label: null })
 
-  return settled ? settledRefusal(settled, unsent, fields) : ''
+  return settled ? settledRefusal(settled, answers, fields) : ''
 }
 
 /** Why `updated`, the new form of `item`, may not be open: another open item, or a session under this one, asks it. */
@@ -126,7 +128,7 @@ type ByIdCall = {
   fields: ToolFields
   files: RecordFiles
   below: readonly AskBelow[]
-  unsent: ReadonlySet<string>
+  answers: ClosedAnswers
 }
 
 /**
@@ -136,16 +138,18 @@ type ByIdCall = {
 function itemRecord(
   ledger: Ledger,
   item: Item,
-  { raw, now, fields, files, below, unsent }: ByIdCall,
+  { raw, now, fields, files, below, answers }: ByIdCall,
 ): { refusal: string } | { value: Item; changed: string[]; leftOut: string; notes: string } {
   const read = readRecordInput(raw, item, files.paths, fields)
   const ignored = ignoredText(read.ignored)
   if (read.problems.length > 0) return { refusal: refusalText(read.problems) + ignored }
-  const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now, files.pictures)
+  const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now, files.pictures, read.links)
   const isStepsCheckDue = u.changed.some(field => ['ask', 'kind', 'steps', 'plain steps'].includes(field))
-  const noCommand = isStepsCheckDue ? commandStepProblem(u.value, fields.record) : ''
+  const noCommand = isStepsCheckDue
+    ? commandStepProblem({ ...u.value, ask: trimmed(raw.ask) || u.value.ask }, fields.record)
+    : ''
   const refusal =
-    reaskRefusal(ledger, item, u.value, { below, unsent, fields }) || (noCommand ? refusalText([noCommand]) : '')
+    reaskRefusal(ledger, item, u.value, { below, answers, fields }) || (noCommand ? refusalText([noCommand]) : '')
   if (refusal) return { refusal: refusal + ignored }
   const leftOut =
     stepsLeftOutText(u.value.kind, read.steps) +
@@ -216,16 +220,16 @@ function reopenDismissedItem(ledger: Ledger, dismissed: Closed, call: ByIdCall):
  * finding: a new row takes the dismissed one's place, since a row keeps its sort.
  */
 function recordInPlaceOf(ledger: Ledger, dismissed: Closed | ClosedFinding, call: ByIdCall): ToolAnswer {
-  const { host, raw, now, fields, files, below, unsent } = call
+  const { host, raw, now, fields, files, below, answers } = call
   const { id: _id, ...input } = raw
-  const repeated = input.kind === 'finding' ? undefined : repeatedBelow(below, trimmed(input.ask))
+  const repeated = input.kind === 'finding' ? undefined : repeatedBelow(below, plainAsk(trimmed(input.ask)))
   if (repeated) return unchanged(ledger, repeatedBelowRefusal(repeated))
   const without: Ledger = {
     ...ledger,
     closed: ledger.closed.filter(c => c !== dismissed),
     closedFindings: ledger.closedFindings.filter(f => f !== dismissed),
   }
-  const answer = recordItem(host, without, input, now, fields, [], undefined, files, unsent)
+  const answer = recordItem(host, without, input, now, fields, [], undefined, files, answers)
 
   return answer.ledger === without ? unchanged(ledger, answer.result) : answer
 }
@@ -234,7 +238,7 @@ function recordInPlaceOf(ledger: Ledger, dismissed: Closed | ClosedFinding, call
  * A record that names an open question, task or finding by its `id`: the fields it gives replace the item's own. One the
  * user dismissed opens again first.
  * `files` are what its host found on this computer. `below` are the open asks of the sessions under this one, and
- * `unsent` the closes whose answer has not reached the agent.
+ * `answers` what the agent may read of the answers to closed rows.
  */
 export function recordById(
   host: Host,
@@ -244,9 +248,9 @@ export function recordById(
   fields: ToolFields,
   files: RecordFiles = NO_RECORD_FILES,
   below: readonly AskBelow[] = [],
-  unsent: ReadonlySet<string> = NO_UNSENT,
+  answers: ClosedAnswers = NO_CLOSED_ANSWERS,
 ): ToolAnswer {
-  const call = { host, raw, now, fields, files, below, unsent }
+  const call = { host, raw, now, fields, files, below, answers }
   const id = trimmed(raw.id).replace(/^\[|\]$/g, '')
   const finding = ledger.findings.find(f => f.id === id)
   if (finding) return recordFindingById(ledger, finding, raw)
@@ -265,7 +269,7 @@ export function recordById(
   return unchanged(
     ledger,
     closed
-      ? `Not recorded: ${id} is closed, since ${closedHow(closed, unsent)}. ${isSettled(ledger, closed) ? ASK_SETTLED_IN_REPLY : 'Leave out id to record a new one.'}`
+      ? `Not recorded: ${id} is closed, since ${closedHow(closed, answers)}. ${isSettled(ledger, closed) ? ASK_SETTLED_IN_REPLY : 'Leave out id to record a new one.'}`
       : `Not recorded: no open item or finding has the id ${id}. Leave out id to record a new one.`,
   )
 }

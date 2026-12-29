@@ -1,0 +1,159 @@
+@font-face {
+  font-family: Geist;
+  src: url(FONT) format('woff2');
+  font-weight: 100 900;
+}
+.app,
+.app * {
+  box-sizing: border-box;
+}
+.app {
+  overflow: clip;
+  position: relative;
+  text-align: left;
+}
+.app-herdr {
+  font:
+    13px Geist,
+    system-ui;
+  background: #22252a;
+}
+.app-herdr.light {
+  background: #fff;
+}
+.app-herdr div {
+  position: relative;
+  min-width: auto;
+  white-space: pre-wrap;
+}
+.app-terminal,
+.app-omp {
+  font:
+    13px/17px Menlo,
+    monospace;
+  color: #fff;
+  white-space: pre-wrap;
+  background: #262626;
+  --term-bg: #262626;
+  --term-fg: #fff;
+}
+.app-omp {
+  background: #1e1e1e;
+  --term-bg: #1e1e1e;
+}
+.app-terminal.light,
+.app-omp.light {
+  background: #fff;
+  color: #000;
+  --term-bg: #fff;
+  --term-fg: #000;
+}
+.app button.cell {
+  all: unset;
+  white-space: pre;
+}
+.app button:enabled,
+.app [data-clickable] {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.app .line {
+  white-space: pre;
+  height: 17px;
+}
+.app .field {
+  all: unset;
+  -webkit-user-select: text;
+  user-select: text;
+  box-sizing: border-box;
+  white-space: pre-wrap;
+  flex: 1;
+  font: inherit;
+  color: inherit;
+}
+.app .native-field {
+  border: 1px solid #8886;
+  border-radius: 7px;
+  padding: 4px 8px;
+}
+.app-desktop {
+  font:
+    13px/20px -apple-system,
+    system-ui;
+  background: #191919;
+  color: #f0efec;
+  color-scheme: dark;
+}
+.app-desktop.light {
+  background: #fff;
+  color: #1a1a18;
+  color-scheme: light;
+}
+.app-desktop button.native {
+  font:
+    500 13px/18px -apple-system,
+    system-ui;
+  height: 25px;
+  border-radius: 7px;
+  border: 0;
+  background: #474747;
+  color: #f2f2f2;
+  padding: 0 13px;
+  flex-shrink: 0;
+  width: fit-content;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.app-desktop button.primary {
+  background: #efefef;
+  color: #191919;
+}
+.app-desktop button.plain {
+  background: none;
+  padding: 0 6px;
+  height: 22px;
+}
+.app-desktop.light button.native {
+  background: #e9e8e4;
+  color: #1a1a18;
+}
+.app-desktop.light button.primary {
+  background: #1a1a18;
+  color: #fff;
+}
+.app-desktop.light button.plain {
+  background: none;
+}
+.app-desktop button.native:hover,
+.app-desktop button.native[data-force~='hover'] {
+  filter: brightness(1.15);
+}
+.app-desktop button.native[data-force~='active'] {
+  filter: brightness(0.85);
+}
+.app-desktop div,
+.app-terminal div {
+  position: relative;
+}
+.app [data-hover]:hover,
+.app [data-hover][data-force~='hover'] {
+  background: var(--hover) !important;
+}
+
+/* The terminal draws a Button inverse under the pointer. */
+.app-terminal .cell[data-force],
+.app-terminal .cell:hover {
+  background: currentColor !important;
+}
+.app-terminal .cell[data-force] *,
+.app-terminal .cell:hover * {
+  background: currentColor;
+}
+.app-terminal .cell[data-force]::first-line,
+.app-terminal .cell:hover::first-line {
+  -webkit-text-fill-color: #1b1b1b;
+}
+.app-terminal .cell[data-force],
+.app-terminal .cell:hover {
+  -webkit-text-fill-color: #1b1b1b;
+}

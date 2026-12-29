@@ -8,9 +8,19 @@ export type Span = {
   link?: string
 }
 
-// Code first, so markers inside it stay literal.
-const INLINE =
-  /`([^`\n]+)`|\*\*(?=\S)(.+?)(?<=\S)\*\*(?!\*)|~~(?=\S)(.+?)(?<=\S)~~|(?<![\w*])\*(?=\S)([^*\n]+?)(?<=\S)\*(?![\w*])|(?<!\w)_(?=\S)([^_\n]+?)(?<=\S)_(?!\w)|\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g
+// Code first, so markers inside it stay literal. A marker opens and closes only beside a word, not beside the slashes,
+// dots and commas of paths and file patterns, so "src/**/*.ts" and "*.ts,*.tsx" stay as written.
+const INLINE = new RegExp(
+  [
+    '`([^`\\n]+)`',
+    String.raw`(?<![\w*/])\*\*(?=[^\s/])(.+?)(?<=[^\s,])\*\*(?!\*)`,
+    String.raw`~~(?=\S)(.+?)(?<=\S)~~`,
+    String.raw`(?<![\w*/.-])\*(?=[^\s.*/,;:)\]}-])([^*\n]+?)(?<=[^\s/(,])\*(?![\w*/-]|\.\w)`,
+    String.raw`(?<![\w/.-])_(?=[^\s/.])([^_\n]+?)(?<=[^\s/(,])_(?![\w/-]|\.\w)`,
+    String.raw`\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)`,
+  ].join('|'),
+  'g',
+)
 
 /** The spans of `text`, with bold, italic, strikethrough, code and https links. Bold may hold italic. */
 export function parseInline(text: string, outer: Omit<Span, 'text'> = {}): Span[] {

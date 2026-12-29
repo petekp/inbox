@@ -15,19 +15,12 @@ members App
   derive statusOpenAsk = statusSelected == statusClosedAsk ? "" : statusSelected
   state statusGuardedAsk = ""
   state statusGuardUntil = 0
-  state statusLeavingAsk = ""
-  derive statusPanelAsks = [statusOpenAsk, statusGuardedAsk, statusLeavingAsk]
-  task dropStatusPanel when statusLeavingAsk != "" key=statusLeavingAsk
-    after(1000, dropStatusPanel)
-  action dropStatusPanel
-    statusLeavingAsk = ""
   derive statusGuarded = statusOpenAsk != statusGuardedAsk or statusGuardUntil > 0
   task guardStatusAsk when statusOpenAsk != statusGuardedAsk key=statusOpenAsk
     after(1, guardStatusAsk)
   task releaseStatusGuard when statusGuardUntil > 0 key=`${statusGuardUntil}`
     every(200, releaseStatusGuard)
   action guardStatusAsk
-    statusLeavingAsk = statusGuardedAsk
     statusGuardedAsk = statusOpenAsk
     statusGuardUntil = statusOpenAsk == "" ? 0 : time.epochAtZero + performanceNow() + keyMap.pressGuardMs
   action releaseStatusGuard
@@ -171,7 +164,9 @@ members App
     rowPressAt = at
     rowPressX = event.clientX
     rowPressY = event.clientY
-    if not (repeated and isRow)
+    let runBeganOn = repeated ? rowPressOn : isRow ? item.target : ""
+    rowPressOn = runBeganOn
+    if not isRow or runBeganOn == item.target
       if event.altKey and isFold
         let open = inbox.statusSince.fold == item.target ? inbox.statusSince.isOpen : activePlace.folds.includes(item.target)
         foldAll(open ? "close" : "open")

@@ -7,6 +7,8 @@ import { chmod, lstat, mkdir, readFile, unlink, realpath } from "node:fs/promise
 import { join } from "node:path";
 
 // ../core/domain/status-limits.ts
+var MILESTONES_MIN = 2;
+var AGENT_MILESTONES_MAX = 12;
 var GOAL_LEFT_MS = 30 * 6e4;
 var GOAL_HELD_MS = 4 * 60 * 6e4;
 var IDLE_AFTER_MS = 24 * 60 * 6e4;
@@ -136,6 +138,7 @@ var RECORD_LIMITS = {
   path: 300
 };
 var CLOSE_LIMITS = { answer: 80, reason: 80 };
+var MILESTONES_LIMITS = { goal: 120, name: 60 };
 
 // ../core/domain/local-paths.ts
 var WINDOWS_ROOT = /^([A-Za-z]:[\\/]|\\\\[^\\])/;
@@ -164,6 +167,9 @@ function joinPath(base, ...names) {
   return [folder, ...names].join(separator);
 }
 
+// ../core/domain/point-pictures.ts
+var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
+
 // ../core/domain/ask-match.ts
 var PASSING_ON = new Set(
   ["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf)
@@ -185,6 +191,19 @@ var STALE_AFTER = 12;
 var CROWDED_AFTER = STALE_AFTER / 2;
 var EXPIRED_STALE = `expired: no answer after ${STALE_AFTER} replies`;
 var KEPT_PERSON_TURNS = 2 * (STALE_AFTER + 1);
+
+// ../core/domain/inline.ts
+var INLINE = new RegExp(
+  [
+    "`([^`\\n]+)`",
+    String.raw`(?<![\w*/])\*\*(?=[^\s/])(.+?)(?<=[^\s,])\*\*(?!\*)`,
+    String.raw`~~(?=\S)(.+?)(?<=\S)~~`,
+    String.raw`(?<![\w*/.-])\*(?=[^\s.*/,;:)\]}-])([^*\n]+?)(?<=[^\s/(,])\*(?![\w*/-]|\.\w)`,
+    String.raw`(?<![\w/.-])_(?=[^\s/.])([^_\n]+?)(?<=[^\s/(,])_(?![\w/-]|\.\w)`,
+    String.raw`\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)`
+  ].join("|"),
+  "g"
+);
 
 // ../core/domain/text.ts
 var TERMINAL_CONTROL = new RegExp(
@@ -210,6 +229,9 @@ var GRAPHEME = new RegExp(
   "gu"
 );
 var EMOJI = new RegExp("\\p{Emoji_Presentation}|\\uFE0F", "u");
+
+// ../core/domain/plain-text.ts
+var LINE_MARKER = new RegExp(`^[ \\t]*(?:-[ \\t]+(?=\\S)|\\*[ \\t]+(?=[\\p{L}\\p{Co}"'\u201C\u2018[(]|\\*\\*\\S)|#{2,6}[ \\t]+(?=\\S)|#[ \\t]+(?=\\p{Lu}))`, "gmu");
 
 // ../core/domain/open-targets.ts
 var types = (names) => new Set(names.trim().split(/\s+/));
@@ -300,6 +322,12 @@ var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === void 0 || typeof a.on.preview === "string");
 var isDraftAnswer = (a) => isPointAnswer(a) && (!("replaced" in a) || a.replaced === void 0 || isPointAnswer(a.replaced));
 var arePointAnswers = (answers) => isRecord(answers) && Object.values(answers).every(isDraftAnswer);
+
+// ../core/domain/choices.ts
+var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
+
+// ../core/domain/status-agent-goal.ts
+var AGENT_STATUSES = ["done", "working", "queued"];
 
 // ../core/domain/tool-schemas.ts
 function withLimits(properties) {
@@ -413,18 +441,58 @@ var ORDER_SCHEMA = {
   },
   required: ["numbers"]
 };
+var MILESTONES_SCHEMA = {
+  type: "object",
+  properties: {
+    goal: {
+      type: "string",
+      description: `The outcome the milestones lead to, such as "Billing moved to the new API". At most ${MILESTONES_LIMITS.goal} characters. Leave it out to keep the goal the user sees now. Another goal starts another list, without the milestones you do not name again.`
+    },
+    milestones: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          id: {
+            type: "string",
+            description: "The id the last answer gave this milestone, such as m3. Leave it out for a new one."
+          },
+          name: {
+            type: "string",
+            description: `What the user calls it, such as "Phase 2: import old invoices". At most ${MILESTONES_LIMITS.name} characters.`
+          },
+          status: {
+            type: "string",
+            enum: [...AGENT_STATUSES],
+            description: "Where it stands. Leave it out to keep its state, or for a new one that has not started."
+          }
+        },
+        required: ["name"]
+      },
+      description: `The whole list, first to last, ${MILESTONES_MIN} to ${AGENT_MILESTONES_MAX} of them. Group the phases of a longer plan.`
+    },
+    remove: {
+      type: "array",
+      items: { type: "string" },
+      description: "The ids of milestones to drop although they are done, under way or have work linked to them. Any other milestone you leave out of the list is dropped without this."
+    },
+    user_asked: {
+      type: "boolean",
+      description: "True only when the user asked you to change a goal they typed, or to set one after they removed it. An approved plan is not such a request."
+    }
+  },
+  required: ["milestones"]
+};
 var TOOL_FIELDS = {
   record: Object.keys(RECORD_SCHEMA.properties),
   close: Object.keys(CLOSE_SCHEMA.properties),
-  order_prs: Object.keys(ORDER_SCHEMA.properties)
+  order_prs: Object.keys(ORDER_SCHEMA.properties),
+  set_milestones: Object.keys(MILESTONES_SCHEMA.properties)
 };
 
 // ../core/domain/record-input.ts
 var MAX_STEPS = 3;
 var READ_STEPS = MAX_STEPS + 3;
-
-// ../core/domain/choices.ts
-var isChoiceId = (id) => /^choice-[0-9a-f]{1,14}$/.test(id);
 
 // ../core/domain/presence.ts
 var AWAY_MS = 4 * 60 * 6e4;
@@ -712,6 +780,7 @@ var PRESS_TARGETS = {
   discard: "id",
   step: "id",
   previews: "id",
+  "open-point": "id",
   "remove-goal": "id",
   "restore-goal": "id",
   "thread-address": "ref",
@@ -740,6 +809,7 @@ function pressProblem(press) {
   const target = PRESS_TARGETS[press.action];
   if (press.action === "answer-points" && !arePointAnswers(press.answers))
     return "answer-points has no readable answers";
+  if (press.action === "open-point" && typeof press.name !== "string") return "open-point has no name";
   return target === null || typeof press[target] === "string" ? null : `${press.action} has no ${target}`;
 }
 function holdsProblem(holds) {

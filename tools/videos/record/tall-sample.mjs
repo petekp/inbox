@@ -1,6 +1,6 @@
 // Adds rows to the demo's sample in a copy of the repo, so beat 12's tall windows are full of rows.
 //
-//   node videos/record/tall-sample.mjs <copy>   then build the copy with INBOX_DEMO_RECORDING=1
+//   node tools/videos/record/tall-sample.mjs <copy>   then build the copy with INBOX_DEMO_RECORDING=1
 //
 // Give it a copy, such as one from `git archive`. It edits core/view/demo.ts there, and the shipped sample stays
 // as it is.

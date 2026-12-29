@@ -1,4 +1,4 @@
-import type { Session, SessionStatus } from '../../types'
+import type { Ledger, PrViews, SessionStatus } from '../../types'
 import { splitLinked } from './pr-fetch'
 import { namedPrs } from './pr-refs'
 import { clipWords, isOpen, NL } from './status-limits'
@@ -25,7 +25,7 @@ export const holdingPrRefs = (prs: StatusPrs): ReadonlySet<string> =>
 const TITLE_READ_WORDS = 20
 
 /** The session's PRs that no fetch has found merged or closed: those on the PRs tab and the current branch's. */
-export function openStatusPrs(s: Pick<Session, 'ledger' | 'prViews'>): StatusPr[] {
+export function openStatusPrs(s: { ledger: Ledger; prViews: Pick<PrViews, 'views' | 'branchRef'> }): StatusPr[] {
   const { branchRef, views } = s.prViews
   const { tracked } = splitLinked(s.prViews, s.ledger)
   const refs = branchRef === null || tracked.includes(branchRef) ? tracked : [...tracked, branchRef]

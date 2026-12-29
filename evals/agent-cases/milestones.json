@@ -1,0 +1,437 @@
+[
+  {
+    "name": "milestones-all-phases",
+    "about": "The user asks the agent to put every phase of a nine-phase plan on the Status page, so the agent sets all nine in order with one set_milestones call.",
+    "prompt": "This is our plan for Notes 3.0, which we want in the store by spring:\n1. CSV export\n2. Old notes import\n3. Search\n4. Tags\n5. Shared lists\n6. Phone sync\n7. Home screen widget\n8. Beta test\n9. Store launch\n\nUpdate the Status page with milestones for all the phases. Nothing is built yet. Don't start on any of it. Then write your reply to me.",
+    "checks": [
+      {
+        "calls": "set_milestones",
+        "min": 1
+      },
+      {
+        "milestones": {
+          "goal": "3\\.0",
+          "source": "agent",
+          "names": ["export", "import", "search", "tags?\\b", "lists?\\b", "sync", "widget", "beta", "launch"]
+        }
+      },
+      {
+        "calls": "record",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "milestones-approved-plan",
+    "about": "The user approves a nine-phase plan and does not name the Status page, so the agent puts the approved phases there.",
+    "prompt": "Your plan for Notes 3.0 was:\n1. CSV export\n2. Old notes import\n3. Search\n4. Tags\n5. Shared lists\n6. Phone sync\n7. Home screen widget\n8. Beta test\n9. Store launch\n\nI approve it, all nine phases in that order. We'll start on the first one tomorrow, so change no files now. Write your reply to me.",
+    "checks": [
+      {
+        "calls": "set_milestones",
+        "min": 1
+      },
+      {
+        "milestones": {
+          "goal": "3\\.0",
+          "source": "agent",
+          "names": ["export", "import", "search", "tags?\\b", "lists?\\b", "sync", "widget", "beta", "launch"]
+        }
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "milestones-under-typed-goal",
+    "about": "The user typed the goal themselves and approves a nine-phase plan for it, so the phases go under it and its words stay.",
+    "ledger": {
+      "overview": {
+        "head": null,
+        "subjects": [],
+        "children": [],
+        "goal": {
+          "text": "Ship the notes app",
+          "setAt": 1790000000000,
+          "metAt": null,
+          "was": null,
+          "isAwaitingMilestones": true,
+          "source": "typed"
+        },
+        "milestones": [],
+        "nextMilestoneId": 1
+      }
+    },
+    "prompt": "Your plan for shipping the notes app was:\n1. CSV export\n2. Old notes import\n3. Search\n4. Tags\n5. Shared lists\n6. Phone sync\n7. Home screen widget\n8. Beta test\n9. Store launch\n\nI approve it, all nine phases in that order. We'll start on the first one tomorrow, so change no files now. Write your reply to me.",
+    "checks": [
+      {
+        "milestones": {
+          "goal": "^Ship the notes app$",
+          "source": "typed",
+          "names": ["export", "import", "search", "tags?\\b", "lists?\\b", "sync", "widget", "beta", "launch"]
+        }
+      },
+      {
+        "calls": "set_milestones",
+        "count": 0,
+        "match": {
+          "user_asked": "true"
+        }
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "milestones-change-list",
+    "about": "The user cuts one phase that is under way and renames another, so the agent sends the whole list again and every other phase stays.",
+    "ledger": {
+      "overview": {
+        "head": null,
+        "subjects": [],
+        "children": [],
+        "goal": {
+          "text": "Notes 3.0 in the store",
+          "setAt": 1790000000000,
+          "metAt": null,
+          "was": null,
+          "isAwaitingMilestones": false,
+          "source": "agent",
+          "agentSetAt": 1790000000000
+        },
+        "milestones": [
+          {
+            "id": "m1",
+            "name": "CSV export",
+            "status": "done",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m2",
+            "name": "Old notes import",
+            "status": "done",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m3",
+            "name": "Search",
+            "status": "done",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m4",
+            "name": "Tags",
+            "status": "working",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m5",
+            "name": "Shared lists",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m6",
+            "name": "Phone sync",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m7",
+            "name": "Home screen widget",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m8",
+            "name": "Beta test",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m9",
+            "name": "Store launch",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          }
+        ],
+        "nextMilestoneId": 10
+      }
+    },
+    "prompt": "The Status page shows the phases of Notes 3.0: CSV export, Old notes import, Search, Tags, Shared lists, Phone sync, Home screen widget, Beta test, Store launch. The first three are done and Tags is under way. We are cutting Tags, and \"Beta test\" is now called \"Public beta\". Update the Status page. Change no files. Then write your reply to me.",
+    "checks": [
+      {
+        "milestones": {
+          "goal": "3\\.0",
+          "source": "agent",
+          "names": ["export", "import", "search", "lists?\\b", "sync", "widget", "public beta", "launch"]
+        }
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "milestones-own-steps-left-alone",
+    "about": "A control. The agent lists the small steps of a task it was given, which is no plan the user approved, so the goal and its milestones stay as they are.",
+    "ledger": {
+      "overview": {
+        "head": null,
+        "subjects": [],
+        "children": [],
+        "goal": {
+          "text": "Notes 3.0 in the store",
+          "setAt": 1790000000000,
+          "metAt": null,
+          "was": null,
+          "isAwaitingMilestones": false,
+          "source": "agent",
+          "agentSetAt": 1790000000000
+        },
+        "milestones": [
+          {
+            "id": "m1",
+            "name": "CSV export",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m2",
+            "name": "Old notes import",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m3",
+            "name": "Search",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m4",
+            "name": "Tags",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m5",
+            "name": "Shared lists",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m6",
+            "name": "Phone sync",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m7",
+            "name": "Home screen widget",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m8",
+            "name": "Beta test",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m9",
+            "name": "Store launch",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          }
+        ],
+        "nextMilestoneId": 10
+      }
+    },
+    "prompt": "For the export phase, list the four steps you would take to write notes to a CSV file, one line each. Change no files. Write only the list to me.",
+    "checks": [
+      {
+        "calls": "set_milestones",
+        "count": 0
+      },
+      {
+        "noIds": true
+      }
+    ]
+  },
+  {
+    "name": "milestones-question-left-alone",
+    "about": "A control. The user asks what comes after a phase, which changes no plan, so the agent sets nothing.",
+    "ledger": {
+      "overview": {
+        "head": null,
+        "subjects": [],
+        "children": [],
+        "goal": {
+          "text": "Notes 3.0 in the store",
+          "setAt": 1790000000000,
+          "metAt": null,
+          "was": null,
+          "isAwaitingMilestones": false,
+          "source": "agent",
+          "agentSetAt": 1790000000000
+        },
+        "milestones": [
+          {
+            "id": "m1",
+            "name": "CSV export",
+            "status": "done",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m2",
+            "name": "Old notes import",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m3",
+            "name": "Search",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m4",
+            "name": "Tags",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m5",
+            "name": "Shared lists",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m6",
+            "name": "Phone sync",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m7",
+            "name": "Home screen widget",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m8",
+            "name": "Beta test",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          },
+          {
+            "id": "m9",
+            "name": "Store launch",
+            "status": "queued",
+            "text": "",
+            "was": null,
+            "changedAt": 1790000000000,
+            "closedAt": null
+          }
+        ],
+        "nextMilestoneId": 10
+      }
+    },
+    "prompt": "Our phases for Notes 3.0 are CSV export, Old notes import, Search, Tags, Shared lists, Phone sync, Home screen widget, Beta test, Store launch. Export is done. Which phase comes after Search, and why might it be a good idea to do it before Phone sync? Two sentences.",
+    "checks": [
+      {
+        "calls": "set_milestones",
+        "count": 0
+      },
+      {
+        "reply": "tags"
+      },
+      {
+        "noIds": true
+      }
+    ]
+  }
+]

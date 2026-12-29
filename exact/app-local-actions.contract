@@ -1,13 +1,16 @@
 use ClipboardItem from "@exact/clipboard"
-use Button, LocalEffect, LocalWork, LocalCopy, LocalFeedback, OpenedTab from "./model.contract"
+use Button, LocalEffect, LocalWork, LocalCopy, LocalFeedback, OpenedTab, TabRule from "./model.contract"
 
 members App
+  resource tabRule = loadTabRule() as shape TabRule else empty(opensOnlyInTap=true)
   state localSequence = 0
   state localSession = ""
   state localRow = ""
   state localVersion = ""
   state localKey = ""
   state localActive = false
+  // When this press opened its browser tab, or "" when it opened none.
+  state localOpening = ""
   state localReady = false
   state localIndex = 0
   state localEffects: LocalEffect[] = []
@@ -37,25 +40,19 @@ members App
       localActive = true
       localReady = false
       localFeedbacks = localFeedbacks.filter(f => f.session != session or f.row != row).concat([LocalFeedback(sequence=sequence, session=session, row=row, version=version, text=item.pendingText, pending=true, failed=false)])
-      if item.opensFile and page.navigationType != ""
-        openTab(`${apiOrigin.origin}/preview/open?session=${encodeURIComponent(session)}&key=${item.key}&row=${encodeURIComponent(row)}&version=${encodeURIComponent(version)}`, sequence, item.key)
-      else
-        send localWork = prepareLocal(sequence, session, item.key, row, version)
-  action openTab(address: string, sequence: number, key: string)
-    let opening = `${time.epochAtZero + performanceNow()}`
-    openURL(`${address}&opening=${opening}`)
-    send tabOpened = openedTab(sequence, key, opening)
+      localOpening = ""
+      // Safari allows a copy and a new tab only during the tap, so both start here, before the helper answers. Chrome and
+      // Firefox refuse a copy once a new tab has the focus, and allow a tab for a few seconds, so theirs opens afterward.
+      send localWork = prepareLocal(sequence, session, item.key, row, version)
+      if item.opensFile and page.navigationType != "" and tabRule.opensOnlyInTap
+        let opening = `${time.epochAtZero + performanceNow()}`
+        localOpening = opening
+        openURL(`${apiOrigin.origin}/preview/open?session=${encodeURIComponent(session)}&key=${item.key}&row=${encodeURIComponent(row)}&version=${encodeURIComponent(version)}&opening=${opening}`)
   action tabChecked
     match tabOpened
       case some(result)
         if localActive and result.sequence == localSequence
-          let isOnlyEffect = localEffects.length == 0
-          if isOnlyEffect and result.error != ""
-            failLocal(result.error)
-          else
-            if isOnlyEffect
-              localEffects = [LocalEffect(kind="tab", value="", name=result.name, title="", from="", isCommand=false)]
-            finishLocalPart(result.error)
+          finishLocalPart(result.error)
       case none
         if localActive
           failLocal("The browser tab could not be checked.")
@@ -88,7 +85,10 @@ members App
               openViewer(effect, `action-${localKey}`)
               finishLocalPart("")
             else if effect.kind == "tab"
-              openTab(effect.value, localSequence, localKey)
+              let opening = localOpening == "" ? `${time.epochAtZero + performanceNow()}` : localOpening
+              if localOpening == ""
+                openURL(`${effect.value}&opening=${opening}`)
+              send tabOpened = openedTab(localSequence, localKey, opening)
             else
               openURL(effect.value, `local-open-${localSequence}-${localIndex}`)
           case none

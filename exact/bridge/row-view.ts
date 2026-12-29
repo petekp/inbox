@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { rowAgeAt, rowFeedbackText, feedbackTone } from '../../core/view/feedback'
 import { toneColors } from '../../core/view/tones'
 import type { ToneName } from '../../core/view/tones'
-import { parseInline } from '../../core/view/inline'
+import { parseInline } from '../../core/domain/inline'
 import { FINDING_GROUPS } from '../../core/view/help'
 import { LEGACY_REMOTE_ACTIONS } from '../../core/remote/remote-actions'
 import {
@@ -76,9 +76,23 @@ export function inlineParts(text: string): Row['titleParts'] {
   }))
 }
 
-/** A command as code, which holds no Markdown. */
+/** A flag of a command, up to its value. */
+const FLAG = /(?<=^|\s)(--?[a-z][\w-]*)/i
+
+/** A command as code, which holds no Markdown. Each flag is a part of its own, so a line breaks around it. */
 export function commandParts(command: string): Row['titleParts'] {
-  return [{ id: '0', text: command, bold: false, italic: false, code: true, strike: false, href: '' }]
+  return command
+    .split(FLAG)
+    .filter(text => text !== '')
+    .map((text, index) => ({
+      id: String(index),
+      text,
+      bold: false,
+      italic: false,
+      code: true,
+      strike: false,
+      href: '',
+    }))
 }
 
 function keyFor(
@@ -178,7 +192,7 @@ function projectActions(
       out: a.isOut,
       disabled,
       input: a.press.action === 'type',
-      opensFile: canRunLocally && opensOnlyFile(localEffects),
+      opensFile: canRunLocally && opensOneFile(localEffects),
       reason:
         isLocal && !canRunLocally
           ? 'Open this on the agent’s computer.'
@@ -236,9 +250,10 @@ export function withoutLocalActions(buttons: readonly Button[]): Button[] {
 /** Whether `target` is a path on the agent's computer, not a link. */
 export const isFilePath = (target: string) => !/^[a-z][a-z0-9+.-]*:/i.test(target)
 
-/** Whether a press opens one file and does nothing else, so a browser can open its tab before it asks the helper. */
-const opensOnlyFile = (effects: readonly Effect[]) =>
-  effects.length === 1 && effects.every(effect => effect.kind === 'open' && isFilePath(effect.target))
+/** Whether a press opens one file, and at most copies besides, so a browser can open its tab during the tap. */
+const opensOneFile = (effects: readonly Effect[]) =>
+  effects.filter(effect => effect.kind === 'open' && isFilePath(effect.target)).length === 1 &&
+  effects.filter(effect => effect.kind !== 'copy').length === 1
 
 /** The line, and column or last line, that may follow a finding's path, as in "app.ts:42". */
 const LINE_NUMBERS = /(?::\d+(?:[:-]\d+)?)$/

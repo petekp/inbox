@@ -34,7 +34,7 @@ Checked on 2026-11-26 on 19.2.1, live in tmux with a fresh `HOME`, and in its so
 - **Turning an extension off leaves it loaded [live 19.2.1, source 19.2.1].** omp stops calling its handlers, commands and tools: `/inbox` went to the agent as a prompt. It sends no event, and keeps the module, its timers and the widgets it set with `setWidget`. The band "Nothing needed · /inbox to open" stayed on screen. From the source, the inbox's timers and its Herdr press follower (`omp/src/host-presses.ts`) keep running too.
 - **Turning it on again resumes the same module [live 19.2.1].** omp never unloads a module, so one band showed and `/inbox` worked, with no second copy.
 - **A fresh `HOME` needs `setupVersion: 3` [live 19.2.1 and 18.12.3].** 19.2.1 opens its setup wizard at `setupVersion: 2`. 18.12.3 skips it at 3.
-- **Tools marked `essential` never become bash commands [source 19.2.1].** The agent eval's probe registers `record`, `close` and `order_prs` as native tools, and `evals/agent-cli.ts:assertOnlyOmpProbe` stops a run whose tools are not bash and those three.
+- **Tools marked `essential` never become bash commands [source 19.2.1].** The agent eval's probe registers `record`, `close`, `order_prs` and `set_milestones` as native tools, and `evals/agent-cli.ts:assertOnlyOmpProbe` stops a run whose tools are not bash and those four.
 
 ## In a Herdr app terminal
 

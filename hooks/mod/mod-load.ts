@@ -28,7 +28,7 @@ import { upgradeState } from './mod-upgrade'
 import { tabPrs } from '../../core/domain/pr-fetch'
 import { upgradeSession } from '../../core/view/session-files'
 import { asDrafts, typedWords, withRowsRenamed, withTypedWords } from '../../core/view/typed-words'
-import { forkedFrom, statusChanged } from '../../core/runtime/session-status'
+import { forkedFrom, ledgerWithoutPresses, statusChanged } from '../../core/runtime/session-status'
 import { cutOffTurn } from '../../core/runtime/session-turns'
 import { openTurn } from '../../core/domain/presence'
 import { findRunner, isRunnerGone } from './mod-runner'
@@ -260,7 +260,7 @@ async function bringBack(
  * when the saved rows return under it.
  */
 async function restore(m: Mod, saved: SavedRecord) {
-  const loaded = upgradeSession(saved).ledger
+  const loaded = ledgerWithoutPresses(upgradeSession(saved))
   const [{ lastActions }, now] = await Promise.all([m.atoms.session.read(), m.clock.now()])
   const pending = Object.keys(lastActions).filter(id => {
     const state = lastActions[id]?.delivery?.state

@@ -238,16 +238,23 @@ test('only this Mac may ask whether a code waits, and only for a well-formed id'
 
 test('no key or code is saved or logged as it was given, and only the person can read the files', async () => {
   const code = await pairCode()
-  await pairWith(wrong(code))
-  const { key } = (await (await pairWith(code)).json()) as { key: string }
-  const waiting = await pairCode()
+  expect((await pairWith(wrong(code))).status).toBe(403)
+  const paired = await pairWith(code)
+  expect(paired.status).toBe(200)
+  const { key } = (await paired.json()) as { key: string }
+  expect(key).toMatch(/^[a-f0-9]{64}$/)
+  const { code: waiting, id } = await makeCode('pair', fixture.root)
+  expect(await isCodeKnown(id, fixture.root)).toBe(true)
+  expect((await listDevices(fixture.root)).devices.map(d => d.hash)).toContain(hashOf(key))
   for (const folder of ['devices', 'access-codes']) {
     expect((await stat(join(fixture.root, folder))).mode & 0o777).toBe(0o700)
     for (const name of await readdir(join(fixture.root, folder)))
       expect((await stat(join(fixture.root, folder, name))).mode & 0o777).toBe(0o600)
   }
   for (const name of await readdir(fixture.root, { recursive: true })) {
-    const text = await readFile(join(fixture.root, name), 'utf8').catch(() => '')
+    const path = join(fixture.root, name)
+    if (!(await stat(path)).isFile()) continue
+    const text = await readFile(path, 'utf8')
     const holdsOne = [code, key, waiting].some(value => text.includes(value))
     expect([name, holdsOne]).toEqual([name, false])
   }

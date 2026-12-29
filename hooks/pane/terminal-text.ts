@@ -15,7 +15,7 @@ import { RESPONSE_LEAD_PT } from '../../core/view/layout'
 import { responseLeadCells, responseWords } from '../../core/view/response'
 import { SETTLED_RESULT_MIN_CELLS, settledLine } from '../../core/view/settled-line'
 import { RESULT_MARK_CELLS } from './desktop-svg'
-import { drawnSpans, type DrawnSpan } from '../../core/view/inline'
+import { drawnSpans, type DrawnSpan } from '../../core/domain/inline'
 import { spanLines } from '../../core/view/span-lines'
 import type { NameLevel, StatusAskRow } from '../../core/view/status-page-parts'
 

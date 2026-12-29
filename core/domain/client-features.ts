@@ -98,6 +98,7 @@ export type FeatureId =
   | 'fault-report'
   | 'next-session'
   | 'question-points'
+  | 'agent-milestones'
 
 /** The hosts. Terminal and desktop share `claude-code`, since both run the mod. */
 const CLIENT_IDS = ['claude-code', 'codex', 'omp', 'antigravity'] as const

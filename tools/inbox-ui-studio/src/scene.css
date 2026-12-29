@@ -1,0 +1,307 @@
+.paintBank {
+  position: fixed;
+  left: -6000px;
+  top: 0;
+  z-index: -2;
+  pointer-events: none;
+  width: 400px;
+  contain: layout paint;
+}
+.paintSlot {
+  width: 400px;
+  height: 1500px;
+  position: relative;
+  overflow: hidden;
+}
+.canonical {
+  width: 400px;
+  height: 1500px;
+  overflow: hidden;
+  background: var(--ground);
+  color: var(--foreground);
+  --ghost: color-mix(in srgb, var(--ground), var(--foreground) 18%);
+  font:
+    13px/var(--LINE_PT) Geist,
+    system-ui,
+    sans-serif;
+  text-align: left;
+  white-space: normal;
+  padding-block: var(--LIST_GAP_PT);
+}
+.canonical .canon-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--CONTROL_GAP_PT);
+  padding: 0 var(--FILL_INSET_PT) var(--ITEM_GAP_PT);
+  color: var(--muted);
+}
+.canon-tabs > span {
+  padding: var(--LIST_GAP_PT) var(--FILL_PAD_X_PT);
+  border-radius: var(--FILL_RADIUS_PT);
+}
+.canonical .currentTab {
+  background: var(--selection);
+  color: var(--foreground);
+  font-weight: 550;
+}
+.canonical section {
+  margin-bottom: var(--SECTION_GAP_PT);
+}
+.canonical h3 {
+  font-size: 13px;
+  margin: var(--HEAD_GAP_PT) var(--EDGE_PT) var(--LIST_MARGIN_PT);
+  font-weight: 580;
+}
+.canonical .canon-body .muted {
+  color: var(--muted);
+}
+.canonical small {
+  font:
+    12px Geist,
+    sans-serif;
+  color: var(--muted);
+}
+.canon-row {
+  display: grid;
+  grid-template-columns: var(--MARK_PT) minmax(0, 1fr) auto;
+  align-items: baseline;
+  margin-inline: var(--FILL_INSET_PT);
+  border-radius: var(--FILL_RADIUS_PT);
+  padding: var(--ROW_PAD_PT) var(--FILL_PAD_X_PT);
+}
+.canon-row.open {
+  background: var(--selection);
+}
+.canon-row.open strong {
+  font-weight: 570;
+}
+.canon-body {
+  padding-right: var(--LIST_GAP_PT);
+}
+.canon-body strong {
+  font-weight: 440;
+}
+.canon-body p {
+  font: inherit;
+  color: var(--secondary);
+  margin: 0;
+}
+.canon-row.open p {
+  margin-top: var(--CHILD_GAP_PT);
+}
+.canon-choices {
+  padding-left: var(--CONTROL_GAP_PT);
+  border-left: 1px solid var(--ghost);
+  margin-top: var(--LIST_GAP_PT);
+}
+.canon-choices > div + div {
+  margin-top: var(--ITEM_GAP_PT);
+}
+.canon-choices .pill {
+  display: inline-block;
+  padding: var(--LIST_GAP_PT) var(--BUTTON_PAD_X_PT);
+  border-radius: 20px;
+  background: var(--ghost);
+  line-height: 18px;
+  font-weight: 530;
+}
+.canon-choices .preferred {
+  background: var(--foreground);
+  color: var(--ground);
+}
+.canon-row.open .canon-choices p {
+  margin-top: var(--LIST_GAP_PT);
+  font-size: 12px;
+}
+.canon-follow {
+  display: flex;
+  gap: var(--CONTROL_GAP_PT);
+  margin-top: var(--CONTROL_GAP_PT);
+  color: var(--secondary);
+  font-size: 12px;
+}
+#stage.sceneStage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+  padding: 0;
+  scrollbar-gutter: auto;
+  background: var(--sheet);
+}
+.sceneReadout {
+  position: absolute;
+  inset: auto 8px 6px;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  font-size: 11px;
+  color: var(--sub);
+}
+.sceneReadout > :not(:empty) {
+  background: #101216f2;
+  padding: 2px 5px;
+  border-radius: 3px;
+}
+.renderStatus {
+  margin-left: auto;
+}
+#lab.projection {
+  --panelWidth: min(254px, 100vw - 10px);
+}
+#lab.projection #compareOptions {
+  display: grid;
+  gap: 5px;
+}
+#lab.projection #compareOptions > * {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: space-between;
+}
+#lab.projection label,
+#lab .differences {
+  padding-left: 6px;
+  color: var(--sub);
+}
+#lab .layouts,
+#lab .canvasZoom {
+  background: var(--sheet);
+  padding: 2px;
+  border-radius: 5px;
+}
+#lab .layouts button,
+#lab .canvasZoom button {
+  flex: 1;
+}
+#lab .timeline button {
+  width: 50px;
+  flex: none;
+  color: var(--ink);
+}
+#lab.projection input {
+  min-width: 0;
+  width: 156px;
+  margin-right: 5px;
+  height: 24px;
+  appearance: none;
+  background: linear-gradient(90deg, var(--accent) var(--at, 0%), var(--track) var(--at, 0%)) center/100% 1px no-repeat;
+}
+#lab .timeline input {
+  flex: 1;
+}
+#lab.projection input::-webkit-slider-thumb {
+  appearance: none;
+  width: 10px;
+  height: 10px;
+  border: none;
+  background: var(--accent);
+  border-radius: 50%;
+}
+.canvasZoom {
+  font-variant-numeric: tabular-nums;
+}
+.canvasZoom button:first-child,
+.canvasZoom button:nth-child(3) {
+  font-size: 16px;
+  line-height: 1;
+}
+.canvasZoom button:nth-child(2) {
+  min-width: 48px;
+  color: var(--ink);
+}
+.camera {
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  touch-action: none;
+}
+.gpuHost {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.planeOrigin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+.planeName {
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: #ccd3dc;
+  opacity: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font:
+    500 11px/19px Geist,
+    sans-serif;
+  white-space: nowrap;
+  background: #101216cd;
+  padding: 0 4px;
+  border-radius: 3px;
+}
+.planeName.master {
+  color: #86b7ff;
+  z-index: 4;
+}
+.prepare {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--sub);
+  font-size: 13px;
+  text-align: center;
+  padding: 20px;
+}
+.prepare strong {
+  color: var(--ink);
+}
+.prepare button {
+  color: var(--accent);
+  background: var(--active);
+}
+@media (max-width: 720px) {
+  #stage .planeName {
+    font-size: 10px;
+    line-height: 17px;
+    padding: 0 2px;
+  }
+}
+.sceneReadout .spacingKey,
+.planeName[data-gap='linked'] {
+  color: var(--accent);
+}
+.sceneReadout .spacingKey {
+  font-variant-numeric: tabular-nums;
+}
+.planeName[data-gap]::after {
+  font-weight: 400;
+  margin-left: 5px;
+  color: var(--sub);
+}
+.planeName[data-gap='none'] {
+  color: #949ba7;
+}
+.planeName[data-gap='fixed']::after {
+  content: 'Fixed';
+  color: #f3bd74;
+}
+.planeName[data-gap='above']::after {
+  content: '↑';
+}
+.planeName[data-gap='below']::after {
+  content: '↓';
+}

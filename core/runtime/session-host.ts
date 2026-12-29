@@ -1,6 +1,7 @@
 import { parseReply } from '../domain/reply-parse'
 import { systemText, buildPrompt } from '../domain/ledger-prompt'
 import { transcriptCatchUpPrompt } from '../domain/catch-up-text'
+import { ledgerRead } from '../domain/closed-answers'
 import type { Host } from '../domain/model-text'
 import type { GhRun, PrShared } from '../domain/pr-fetch'
 import type { Effect } from '../view/press-reducer'
@@ -12,11 +13,10 @@ import { needsCatchUp, appliedCatchUp } from './session-status'
 import type { SendOutcome } from './session-presses'
 import type { CommandStore } from './remote-command-state'
 import type { CallKind, ProcessFailure, Session, HostTask } from '../../types'
-import { askAndWriteStatus, readForStatus } from './status-records'
+import { askAndWriteStatus, readForStatus, type StatusCall, type StatusRecords } from './status-records'
 import { withSignInStop } from '../domain/stops'
 import { askedCall, heardCall, withAnswer, withCall } from './call-record'
 import type { HeardCall } from './call-record'
-import type { StatusCall, StatusRecords } from './status-records'
 import { withPreviewPages } from './preview-pages'
 import type { SessionPreviews } from './preview-pages'
 
@@ -241,7 +241,7 @@ export async function askOverConversation(
 ): Promise<CatchUpReply> {
   if (canAsk && !(await canAsk())) return { kind: 'superseded' }
   if (!conversation) return { kind: 'unreadable' }
-  const prompt = transcriptCatchUpPrompt(s.ledger, screen, conversation)
+  const prompt = transcriptCatchUpPrompt(ledgerRead(s), screen, conversation)
   const heard = await heardCall(host.ask, prompt, systemText(names), CATCH_UP_CALL, () => host.now())
 
   return heard.text === null
@@ -398,7 +398,7 @@ export async function runUpdates<S extends Session>(host: UpdateHost<S>): Promis
             const next = s.pending[0]!
             const promptAt = await host.now()
             const kind = { call: 'ledger', reads: 'reply', isRetry: next.failed === true } as const
-            const asked = await askedCall(host.ask, buildPrompt(s.ledger, next.ex), systemText(host.names), kind)
+            const asked = await askedCall(host.ask, buildPrompt(ledgerRead(s), next.ex), systemText(host.names), kind)
             const parsed = parsedReply(next.ex, asked.text)
             const below = parsed ? await readBelow() : []
             let isApplied = false as boolean

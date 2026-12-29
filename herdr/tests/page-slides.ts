@@ -1,5 +1,5 @@
 import { SLIDE_MS } from '../src/slide'
-import { LEAD, WORKER, found, later, openedOn, selectAsk, type Panel } from './agents'
+import { LEAD, WORKER, type Panel, activePage, found, later, openedOn, pageBoxes, selectAsk } from './agents'
 import { allOf, hostTasks } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
 
@@ -9,13 +9,11 @@ export const FRAME_MS = 20
 const textOf = (n: Painted): string => (n.text ?? '') + n.kids.map(textOf).join('')
 
 export function pagesOn(root: Painted) {
-  return allOf(root)
-    .filter(n => /^page \d+$/.test(n.id ?? ''))
-    .map(page => {
-      const title = allOf(page).find(n => n.id === 'page-title')
-      if (title === undefined) throw new Error('a page has no title')
-      return { box: page.id, title: textOf(title), left: page.style.left }
-    })
+  return pageBoxes(root).map(page => {
+    const title = allOf(page).find(n => n.id === 'page-title')
+    if (title === undefined) throw new Error('a page has no title')
+    return { box: page.id, title: textOf(title), left: page.style.left }
+  })
 }
 
 export const lefts = (root: Painted) => pagesOn(root).map(({ title, left }) => [title, left])
@@ -27,9 +25,14 @@ export const drawAfter = (panel: Panel, ms: number) => {
 }
 
 export const pressOnTop = (panel: Panel, root: Painted, id: string) => {
-  const target = allOf(root).findLast(n => n.id === id)
-  if (target === undefined) throw new Error(`${id} is not drawn`)
-  panel.click(target)
+  panel.click(found(activePage(root), id))
+}
+
+export function finishSlide(panel: Panel) {
+  if (panel.panel.drawn.slide.length < 2) return
+  drawAfter(panel, FRAME_MS)
+  const root = drawAfter(panel, SLIDE_MS * 2)
+  if (pagesOn(root).length !== 1) throw new Error('The previous page is still on screen')
 }
 
 export function measure(panel: Panel) {

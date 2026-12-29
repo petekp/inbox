@@ -147,3 +147,24 @@ test('a subagent that runs inside its Agent call ends at the call’s result, an
   await clock.settle()
   expect(running()).toEqual([])
 })
+
+test("a subagent's set_milestones call sets no goal and says who may, and the main agent's does", async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'review it', wait: false, origin: { kind: 'composer' } })
+  const set = async (goal: string, agent: { agentId?: string }) =>
+    (
+      await $.tool.call({
+        tool: 'mcp__inbox__set_milestones',
+        goal,
+        milestones: [{ name: 'Drawn' }, { name: 'Built' }],
+        ...agent,
+      } as never)
+    ).result
+
+  expect(await set('Notes 3.0 in the store', {})).toMatch(/^Set\./)
+  expect(await set('Sync rewritten', { agentId: 'a1' })).toContain('only the main agent sets')
+  await clock.settle()
+  expect(await set('Notes 3.0 in the store', {})).toContain('- m1: Drawn (queued)')
+})

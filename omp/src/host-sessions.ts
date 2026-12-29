@@ -93,7 +93,7 @@ export function sessionCalls(context: HostContext) {
       queuesEmptyReply = false,
     }: { hostTasks: OmpState['hostTasks']; how: TurnEnd['how']; queuesEmptyReply?: boolean },
   ): OmpState {
-    const ended = endTurn(OMP, { ...s, hostTasks }, reply, openPanels.has(id), {
+    const ended = endTurn(OMP, { ...s, hostTasks }, reply, openPanels.has(id), at, {
       tab: panelScreenTab(id),
       queuesEmptyReply,
     })

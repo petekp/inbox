@@ -64,7 +64,7 @@ export function createStatusModelCall(deps: StatusCallDeps): ModelCall {
         return infra(abortedError)
       }
       if (!budget.reserve(1)) {
-        abortedError = `call budget exceeded (${budget.max} calls)`
+        abortedError = budget.refusal
         return infra(abortedError)
       }
       const started = Date.now()
@@ -74,6 +74,7 @@ export function createStatusModelCall(deps: StatusCallDeps): ModelCall {
       } catch (e) {
         answer = infra(String(e), Date.now() - started)
       }
+      budget.spend(answer.costUsd)
       const callMs = answer.callMs ?? Date.now() - started
       const limit = limitMs(agent, kind.reads)
       const isWithinTime = callMs <= limit

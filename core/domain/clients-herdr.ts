@@ -142,5 +142,6 @@ export const HERDR: LookTable = {
     'fault-report': { kind: 'host' },
     'next-session': { kind: 'full' },
     'question-points': { kind: 'full' },
+    'agent-milestones': { kind: 'host' },
   },
 }

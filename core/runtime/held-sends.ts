@@ -1,7 +1,13 @@
-import { appliedCommands, confirmRemoteDelivery, hasCommandRows, reopenedOnRefusal } from './remote-command-state'
+import {
+  appliedCommands,
+  confirmRemoteDelivery,
+  hasCommandRows,
+  reopenedOnRefusal,
+  withRefusedSend,
+} from './remote-command-state'
 import type { Delivery, LastAction, Session } from '../../types'
+import { reopenRefusedAnswers, withAnswerMessage } from '../domain/ledger-reopen'
 import { recordPress } from '../view/pressed'
-import { withAnswersTakenBack } from '../domain/point-answers'
 import {
   doneWake,
   isDoneNoticeDue,
@@ -234,7 +240,8 @@ async function releaseTracked<S extends Session>(
       const text = rows.map(row => row.held.message).join('\n')
       const commandIds = rows.flatMap(row => (row.last.commandId ? [row.last.commandId] : []))
       const deliveryId = rows.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId
-      attempt = { kind: 'held', rows: rows.map(row => ({ id: row.id, at: row.last.at })), deliveryId, text }
+      const pressedRows = rows.map(row => ({ id: row.id, at: row.last.at }))
+      attempt = { kind: 'held', rows: pressedRows, deliveryId, text }
       track(deliveryId)
       const delivery: Delivery = {
         state: host.isDeliveryHeldUntilRun ? 'queued' : 'unconfirmed',
@@ -248,6 +255,7 @@ async function releaseTracked<S extends Session>(
 
       return {
         ...s,
+        ledger: withAnswerMessage(s.ledger, pressedRows, deliveryId),
         lastActions: { ...s.lastActions, ...sentRows },
         sent: [
           ...s.sent,
@@ -397,16 +405,7 @@ async function sendDeferred<S extends Session>(
       )
       return { ...after, lastActions, ledger: reopenRefusedDone(after.ledger, deliveryId) }
     }
-    return send.rows.reduce((failed, { id, at }) => {
-      const lastActions = withFailure(failed.lastActions, [id], at, reason, deliveryId)
-      const last = lastActions[id]
-      const isRefusedHere = last?.delivery?.state === 'failed' && last.delivery.id === deliveryId
-
-      const unsent = isRefusedHere
-        ? reopenedOnRefusal(failed, id, at)
-        : { ...failed, ledger: withAnswersTakenBack(failed.ledger, id, at) }
-
-      return { ...unsent, lastActions }
-    }, after)
+    const refused = send.rows.reduce((failed, row) => withRefusedSend(failed, row, reason, deliveryId), after)
+    return { ...refused, ledger: reopenRefusedAnswers(refused.ledger, deliveryId) }
   })
 }

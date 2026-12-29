@@ -37,7 +37,13 @@ test('an answer on its way runs its mark each frame in the terminal and as an Sv
   const desktop = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' })
   await clock.settle()
-  expect((await desktop.find({ key: 'settled-i1-mark' }))?.text ?? null).not.toBeNull()
+  const mark = await desktop.find({ key: 'settled-i1-mark' })
+  expect(mark?.children).toContainEqual(
+    expect.objectContaining({
+      type: 'Svg',
+      props: expect.objectContaining({ source: expect.stringContaining('<animate ') }),
+    }),
+  )
   const drawn: string[] = []
   const moving: string[] = []
   for (let n = 0; n < RUNNING_FRAMES.length; n++) {
@@ -58,7 +64,8 @@ test('an answer on its way runs its mark each frame in the terminal and as an Sv
 
   await arrive($)
   await clock.settle()
-  expect(await pane.find({ key: 'settled-i1' })).toBeUndefined()
+  await desktop.redraw()
+  for (const look of [pane, desktop]) expect(await look.find({ key: 'settled-i1' })).toBeUndefined()
 })
 
 test('a row that arrives while the pane is open gets a tinted title in the terminal and on desktop, and no redraw after its fade brings it back', async ($, on) => {
@@ -81,6 +88,8 @@ test('a row that arrives while the pane is open gets a tinted title in the termi
     const title = await titleOf(id)
     const client = (await desktop.find({ key: `select-${id}` }))?.props as { props?: { titleColor?: string | null } }
 
+    expect(title).toBeDefined()
+    expect(client?.props).toBeDefined()
     return [title?.props?.color ?? null, client?.props?.titleColor ?? null]
   }
 
@@ -114,7 +123,9 @@ test('a new row’s title keeps its tint in the terminal and on desktop as the r
     Promise.all(
       [pane, desktop].map(async look => {
         await look.redraw()
-        const drawn = JSON.stringify(await look.find({ key: 'settled-i1' }))
+        const row = await look.find({ key: 'settled-i1' })
+        expect(row?.text).toContain('Use Node or Python?')
+        const drawn = JSON.stringify(row)
 
         return /"color":"(\w+)"[^[]*"children":\["Use Node or Python\?"\]/.exec(drawn)?.[1] ?? null
       }),

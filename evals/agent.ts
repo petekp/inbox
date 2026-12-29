@@ -26,7 +26,7 @@ import { agyIn, agyVersion, assertAgyOffersOnlyProbe } from './agy-agent'
 import { agyCli } from './agy-cli'
 import { agyGuidance } from './agy-plugin'
 import { ompIn } from './omp-agent'
-import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls } from './eval-budget'
+import { CallBudget, formatDryRun, HostCircuitBreaker, parseMaxCalls, parseMaxCost } from './eval-budget'
 import { bundleSha256, changedCliSnapshots, snapshotClis } from './eval-cli-check'
 import { IsolationError } from './eval-errors'
 import { isPathWithin } from './eval-isolation'
@@ -56,6 +56,7 @@ const { values } = parseArgs({
     preflight: { type: 'boolean', default: false },
     'dry-run': { type: 'boolean', default: false },
     'max-calls': { type: 'string' },
+    'max-cost': { type: 'string' },
     parallel: { type: 'string' },
   },
 })
@@ -96,6 +97,7 @@ for (const a of agents) {
 
 const plannedCalls = agents.reduce((sum, a) => sum + casesFor(a).length * runs, 0)
 const maxCalls = values['max-calls'] !== undefined ? parseMaxCalls(values['max-calls']) : plannedCalls * 3 + 1
+const maxCostUsd = parseMaxCost(values['max-cost'])
 if (values['dry-run']) {
   const ompNote = agents.includes('omp') && !values.preflight ? ['includes 1 paid omp preflight call'] : []
   console.log(
@@ -106,6 +108,7 @@ if (values['dry-run']) {
       runsPerCase: runs,
       plannedCalls: plannedCalls + (ompNote.length > 0 ? 1 : 0),
       maxCalls,
+      maxCostUsd,
       notes: ompNote,
     }),
   )
@@ -165,7 +168,7 @@ async function runCase(saved: Case, agent: Agent): Promise<Outcome> {
   }
 }
 
-type Result = Run & { reply: string; calls: Call[]; raw: string; costUsd?: number | null }
+type Result = Run & { reply: string; calls: Call[]; raw: string }
 
 /** An `IsolationError` is thrown on, so the whole run stops. */
 async function once(agent: Agent, c: Case, n: number): Promise<Result> {
@@ -307,7 +310,7 @@ if (values.preflight) {
   console.log(preflight?.msg ?? `${passed}${none}`)
   process.exit(preflight === null ? 0 : preflight.code)
 }
-const budget = new CallBudget(maxCalls)
+const budget = new CallBudget(maxCalls, maxCostUsd)
 const breaker = new HostCircuitBreaker()
 const jobs: Job<Result>[] = agents.flatMap(a =>
   casesFor(a).flatMap(c => {

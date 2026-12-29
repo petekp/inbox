@@ -198,7 +198,7 @@ describe('prs', () => {
     ].join('\n')
     const linked = (repo: string | null) => {
       const s = { ...emptySession(), place: { folder: '/p', branch: 'main', repo } }
-      return endTurn(CLAUDE_CODE, s, reply, false).ledger.prs
+      return endTurn(CLAUDE_CODE, s, reply, false, 1).ledger.prs
     }
     expect(linked('acme/greet')).toEqual(['other/lib#3', 'acme/greet#41', 'acme/greet#40'])
     expect(linked(null)).toEqual(['other/lib#3'])
@@ -214,7 +214,7 @@ describe('prs', () => {
       '    ```',
     ].join('\n')
     const s = { ...emptySession(), place: { folder: '/p', branch: 'main', repo: 'acme/greet' } }
-    const numbers = endTurn(CLAUDE_CODE, s, reply, false).ledger.prs.map(ref => ref.split('#')[1])
+    const numbers = endTurn(CLAUDE_CODE, s, reply, false, 1).ledger.prs.map(ref => ref.split('#')[1])
     expect(numbers).toEqual(['44', '45', '46', '47', '48', '49', '50', '51', '52'])
   })
 
@@ -225,7 +225,7 @@ describe('prs', () => {
       ledger: { ...base.ledger, prs: ['other/lib#57', 'acme/app#41'] },
       place: { folder: '/p', branch: 'main', repo: 'Acme/App' },
     }
-    expect(endTurn(CLAUDE_CODE, s, 'PR #57 is green, and PR #41 too.', false).ledger.prs).toEqual([
+    expect(endTurn(CLAUDE_CODE, s, 'PR #57 is green, and PR #41 too.', false, 1).ledger.prs).toEqual([
       'other/lib#57',
       'acme/app#41',
     ])

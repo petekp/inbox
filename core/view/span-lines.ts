@@ -1,5 +1,5 @@
 import { cutForEllipsis, graphemesOf } from '../domain/text'
-import type { Span } from './inline'
+import type { Span } from '../domain/inline'
 
 /** A span a look wraps into lines. `isUnbroken` keeps its spaces from breaking the line. */
 type Wrapped = Span & { isUnbroken?: true }

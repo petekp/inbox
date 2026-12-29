@@ -60,7 +60,7 @@ test('an omp that gives no agent kind still watches a main session and skips one
   w.agentKind = undefined
   createInbox(pi(), deps())
   await call('session_start', { type: 'session_start' })
-  expect(w.activeTools).toEqual(['read', 'bash', 'record', 'close', 'order_prs'])
+  expect(w.activeTools).toEqual(['read', 'bash', 'record', 'close', 'order_prs', 'set_milestones'])
   await prompt('hello')
   expect(() => state()).not.toThrow()
   w.hasUI = false
@@ -73,7 +73,7 @@ test('an omp that gives no agent kind still watches a main session and skips one
 test('a watched session keeps record and close in its tools', async () => {
   createInbox(pi(), deps())
   await call('session_start', { type: 'session_start' })
-  expect(w.activeTools).toEqual(['read', 'bash', 'record', 'close', 'order_prs'])
+  expect(w.activeTools).toEqual(['read', 'bash', 'record', 'close', 'order_prs', 'set_milestones'])
 })
 
 test('state from a crashed process that left an update or a turn running is cleared when the session starts', async () => {

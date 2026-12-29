@@ -20,6 +20,8 @@ import {
   now,
   openedOn,
   pageRow,
+  paintPage,
+  paintUpdate,
   pathOf,
   pressesSent,
   reread,
@@ -30,12 +32,14 @@ import {
   writeAsks,
 } from './agents'
 import { allOf, hostTasks, sessionFiles, typeIn, writtenFiles } from './gpui-stand-in'
+import { finishSlide } from './page-slides'
 
 beforeEach(startedAfresh)
 
 async function onAll(): Promise<Panel> {
   const panel = await openedOn(HERE)
   toAll(panel)
+  finishSlide(panel)
   await panel.settle()
   panel.paint()
   return panel
@@ -107,11 +111,11 @@ const blockOf = (panel: Panel, row: string) => {
   return block?.kind === 'row' ? block : null
 }
 const liveOn = (panel: Panel, row: string) =>
-  allOf(found(panel.paint(), row)).flatMap(n => (n.label && n.click !== null ? [n.label] : []))
+  allOf(found(paintPage(panel), row)).flatMap(n => (n.label && n.click !== null ? [n.label] : []))
 
 const showsFindings = (open: () => Promise<Panel>) => async () => {
   const panel = await open()
-  const fold = allOf(panel.paint()).find(n => n.id?.endsWith('all-finds-toggle') && n.click !== null)
+  const fold = allOf(paintPage(panel)).find(n => n.id?.endsWith('all-finds-toggle') && n.click !== null)
   if (fold) panel.click(fold)
   else toTab(panel, 'findings')
   panel.paint()
@@ -151,7 +155,7 @@ for (const [where, open] of Object.entries(pages))
       const panel = await openTab()
       const before = rowIds(panel)
       press(panel)
-      panel.paint()
+      paintUpdate(panel)
       expect(blockOf(panel, row)?.settled?.label).toBe(label)
       expect(rowIds(panel)).toEqual(before)
       await panel.settle()
@@ -161,7 +165,7 @@ for (const [where, open] of Object.entries(pages))
       expect(liveOn(panel, row)).toEqual(['Cancel'])
 
       panel.click(buttonOf(panel, row, 'Cancel'))
-      panel.paint()
+      paintUpdate(panel)
       expect(blockOf(panel, row)).toMatchObject({ settled: null, isSelected: true })
       expect(panel.panel.input?.state.value() ?? null).toBe(draft)
       await panel.settle()
@@ -222,7 +226,7 @@ for (const [where, open] of Object.entries({ 'All sessions': onAll, 'a coordinat
   })
 }
 
-const overList = (panel: Panel) => found(panel.paint(), 'inbox-list').pointer?.({}, panel.cx)
+const overList = (panel: Panel) => found(paintPage(panel), 'inbox-list').pointer?.({}, panel.cx)
 
 for (const [where, open] of Object.entries(pages))
   test(`a question dismissed on ${where} stays while the pointer moves over the list`, async () => {
@@ -267,7 +271,7 @@ for (const [where, open] of Object.entries(pages))
     dismisses(panel)
     await panel.settle()
     await hostTakes(panel)
-    panel.press('u', panel.paint())
+    panel.press('u', paintUpdate(panel))
     await panel.settle()
     expect(pressesSent().at(-1)).toEqual({ folder: folderOf(WORKER), row: 'd11' })
     expect(lastWritten().press).toEqual({ action: 'undo', id: 'd11' })
@@ -284,6 +288,7 @@ test('Cancel keeps the words of a reply sent from the session’s own page while
   await panel.settle()
   await hostTakes(panel)
   toAll(panel)
+  finishSlide(panel)
   await panel.settle()
   panel.click(buttonOf(panel, scopedRow(WORKER, 'd12'), 'Reply'))
   panel.click(buttonOf(panel, ROW, 'Cancel'))
@@ -307,8 +312,8 @@ test('a row being sent on a coordinator’s page counts neither in its tab nor i
   const { tab, rows } = countsOf()
   if (tab === undefined) throw new Error('the tab shows no count')
   answers(panel)
-  panel.paint()
-  expect(blockOf(panel, ROW)?.settled).not.toBeNull()
+  paintUpdate(panel)
+  expect(blockOf(panel, ROW)?.settled?.label).toBe('↳ Sending: Flick')
   wait(panel, 1_000)
   expect(countsOf()).toEqual({ tab: tab - 1, rows: rows - 1 })
 })

@@ -17,10 +17,14 @@ export const ANTIGRAVITY: Host = {
   band: null,
   findingsIn: 'the Finds tab of the inbox pane in Herdr',
   prsIn: 'the PRs tab of the inbox pane in Herdr',
+  statusIn: 'the Status tab of the inbox pane in Herdr',
   recordTool: inboxToolCall('record'),
   closeTool: inboxToolCall('close'),
+  milestonesTool: inboxToolCall('set_milestones'),
   splitsPlanIntoSubjects: false,
   keepsFollowUpsOutsideDoneMilestones: false,
+  needsPlanRule: true,
+  tellsSubagentCalls: false,
   askRules:
     'Leave out a step outside the task, such as a commit nobody asked for, and say in your reply that you have not taken it. When the user asks you to record a question, leave it open, even when the record answer lists an earlier answer like it.',
   intro:
@@ -32,6 +36,7 @@ export const ANTIGRAVITY_DESKTOP: Host = {
   surface: 'the Inbox side pane in Antigravity',
   findingsIn: 'the Finds tab of the Inbox side pane',
   prsIn: 'the PRs tab of the Inbox side pane',
+  statusIn: 'the Status tab of the Inbox side pane',
   intro:
     "The inbox shows the user what waits on them: your open questions and the tasks only they can do, in the Inbox side pane in Antigravity, and your findings, in the pane's Finds tab.",
 }

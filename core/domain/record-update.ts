@@ -7,6 +7,7 @@ import { questionBody, withBody } from './question-checks'
 import { choicesOf, recordedPoints } from './question-points'
 import { instructionsText, isQuestionHelp } from './record-input'
 import type { Steps } from './record-input'
+import { withRecordedHelps } from './reply-parse'
 
 type Updated<T> = { value: T; changed: string[] }
 
@@ -149,7 +150,7 @@ const BODY_FIELDS: [keyof Item, string][] = [
  * field the record leaves out stays as it was, except a why for a rec the record replaced. `steps` is null when the
  * record gives none. `isWhyDropped` says the record gave a new rec without a why, so the old why went. `kindDropped`
  * names the fields a change of kind removed, since the new kind cannot hold them. `pictures` are the copies its host
- * made of the points' pictures.
+ * made of the points' pictures, and `links` the steps that open the links its texts held.
  */
 export function updatedItem(
   item: Item,
@@ -157,13 +158,15 @@ export function updatedItem(
   steps: Steps | null,
   now: number,
   pictures: PointPictures,
+  links: Help[],
 ): Updated<Item> & { isWhyDropped: boolean; kindDropped: string[] } {
   const kind = input.kind === 'question' || input.kind === 'task' ? input.kind : item.kind
   const ask = text(input.ask) || item.ask
   const options = Array.isArray(input.options) ? (input.options as string[]) : item.options
   const reworded = withOptions({ ...withKind(item, kind), ask }, options)
   const recorded = kind === 'question' ? withRecord(reworded, input) : reworded
-  const stepped = steps ? withSteps(recorded, steps) : recorded
+  const withOwnSteps = steps ? withSteps(recorded, steps) : recorded
+  const stepped = { ...withOwnSteps, helps: withRecordedHelps(withOwnSteps.helps, links) }
   const value =
     kind === 'question'
       ? withPoints(withBody(withoutGivenBody(stepped, input), questionBody(input, stepped.options)), input, pictures)

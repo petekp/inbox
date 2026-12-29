@@ -35,12 +35,12 @@
 # model and status suites, agy's inbox model runs through the agy host's own acpAsk, as docs/agent-suite.md says.
 #
 # Usage: ./scripts/eval.sh [--suite model|agent|status] [--agent claude|codex|omp|agy|both|all] [--preflight]
-#                          [--dry-run] [--max-calls N] [--parallel N]
+#                          [--dry-run] [--max-calls N] [--max-cost DOLLARS] [--parallel N]
 #                          [--claude-model opus|haiku|...] [--omp-model provider/model] [--agy-model model]
 #                          [--runs N] [--case name,name] [--out results.json]
 #                          [--with first-results.json]
 #        ./scripts/eval.sh --suite status [--agent claude|codex|agy|both|all] [--runs N] [--replay name,name]
-#                          [--dry-run] [--max-calls N] [--parallel N]
+#                          [--dry-run] [--max-calls N] [--max-cost DOLLARS] [--parallel N]
 #                          [--judge] [--out results.json]
 #        ./scripts/eval.sh --suite status --judge-saved results.json [--unjudged] [--agent ...] [--replay ...]
 #        ./scripts/eval.sh --suite status --judge-pages folder [--judge-set 1|2] [--case page,page] [--runs N]
@@ -68,6 +68,9 @@
 # Runs default to 8 for the model suite and 5 for the agent suite.
 # --dry-run prints the planned calls and exits 0 without checking auth, CLIs, or preflights.
 # --max-calls stops launching new calls once the reserved budget is reached, exiting 2 if runs remain ungraded.
+# --max-cost does the same in the agent and Status suites once the cost agents reported reaches that many US dollars.
+# A call out by then still finishes, so a run can end over it by the calls --parallel lets go at once. Only Claude
+# reports its cost: Codex and agy add nothing to it, and neither does a Claude call that timed out.
 # --parallel sets how many runs of the agent or Status suite go at once. It defaults to 6. Lower it when the account
 # limits its calls per minute, which shows as calls that take a minute or time out.
 # --regrade <model|agent|status> [--mode exact|migrate] <results.json>... regrades saved receipts offline with no
