@@ -30,7 +30,16 @@ import {
 } from '../../core/runtime/session-turns'
 import { claimedStatusRefresh, needsUpdate, statusChanged } from '../../core/runtime/session-status'
 import { ancestorCli, namedCli } from './cli'
-import { endTurn, heardState, noteHook, notePrompt, patchFiles, withTypedPrompts, withUntaggedPrompt } from './core'
+import {
+  endTurn,
+  heardState,
+  isTabOpen,
+  noteHook,
+  notePrompt,
+  patchFiles,
+  withTypedPrompts,
+  withUntaggedPrompt,
+} from './core'
 import { DIALOG_TOOL } from './dialog-reply'
 import { dialogAnswer } from './dialog-taken'
 import { dialogLines, noteTurnDialogs } from './dialogs'
@@ -49,7 +58,7 @@ import { CODEX } from './texts'
 import type { HerdrOpened } from '../../core/remote/herdr-open'
 import { commandAnswer, isInboxCommand, OUTSIDE_HERDR } from './inbox-command'
 import { delegateCallNoted, unranDelegatesTakenBack } from './delegate-calls'
-import { isAppSession, rolloutMeta, subagentTaskName } from './rollout-rows'
+import { rolloutMeta, subagentTaskName } from './rollout-rows'
 import { turnOf, turnTriggers } from './rollout-turns'
 import { rolloutReads, rolloutTail } from './transcript'
 
@@ -301,14 +310,13 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       }
       if (tool === DIALOG_TOOL) {
         const delegate = () => deps.delegate?.(id).catch(() => DELEGATE_UNREAD) ?? Promise.resolve(null)
-        const isInboxBeside = async () =>
-          Boolean(env.INBOX_IN_EXEC) ||
-          deps.herdrTerminal !== undefined ||
-          (await isAppSession(input.transcript_path ?? null))
+        const isShown = (s: SessionState) => deps.herdrTerminal !== undefined || isTabOpen(s, now())
         const isSubagent = input.agent_id !== undefined
-        const call = { questions: toolInput.questions, isSubagent, isInboxBeside, delegate }
+        const call = { questions: toolInput.questions, callId: input.tool_use_id, isSubagent, isShown, delegate }
+        const update = (change: (s: SessionState) => SessionState) =>
+          write(s => change(turnStillSeen(withRollout(s), now())))
 
-        return dialogAnswer<SessionState>(call, change => write(s => change(turnStillSeen(withRollout(s), now()))), now)
+        return dialogAnswer<SessionState>(call, { read, update }, now)
       }
       const line = toolActivity(tool, toolInput)
       const callId = input.tool_use_id

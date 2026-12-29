@@ -23,13 +23,13 @@ export const CODEX: Client = {
     'dialog-answer-closes-copy': {
       kind: 'different',
       reason:
-        "Codex's dialog tool returns before the person answers, so the inbox sees no answer when the dialog ends. The copy stays open until the person's reply in the dialog's form arrives, and the agent closes it then.",
+        "Codex's dialog tool returns before the person answers, so the inbox sees no answer when the dialog ends. The copy stays open until the person's reply in the dialog's form arrives, which closes it.",
     },
     'dialog-descriptions': { kind: 'full' },
     'open-dialog-asks': {
       kind: 'different',
       reason:
-        "The inbox saves the questions of Codex's dialog as rows and refuses the call, so no dialog opens. Codex runs no hook while an approval waits, or while a dialog the inbox let open waits, so neither is listed.",
+        "The inbox saves the questions of Codex's dialog as rows. It refuses the call, so no dialog opens, while the Inbox tab is open or the session runs in Herdr. Codex runs no hook while an approval waits, or while a dialog the inbox let open waits, so neither is listed.",
     },
     'tool-output-urls': { kind: 'full' },
     'pr-link-from-output': {

@@ -2,7 +2,9 @@
 
 import { dialogActivity } from '../../core/domain/catch-up-text'
 import { noteDialogs } from '../../core/domain/dialogs'
+import { closeItem } from '../../core/domain/ledger-close'
 import type { Session } from '../../types'
+import { dialogAnswersOf } from './dialog-reply'
 import type { Dialog } from './rollout-turns'
 
 /**
@@ -32,4 +34,15 @@ export function noteTurnDialogs<S extends Session>(s: S, dialogs: Dialog[]): S {
     s,
     dialogs.filter(d => d.callId !== null && !d.isFollowedByMessage),
   )
+}
+
+/** `s` with each open row whose dialog question the message `text` answers, in the dialog's reply form, closed with that answer. */
+export function withDialogAnswers<S extends Session>(s: S, text: string, now: number): S {
+  const ledger = dialogAnswersOf(text).reduce((l, { callId, index, answer }) => {
+    const row = l.items.find(i => i.dialog?.callId === callId && i.dialog.index === index)
+
+    return row ? closeItem(l, row.id, { how: 'answered', outcome: answer }, now) : l
+  }, s.ledger)
+
+  return ledger === s.ledger ? s : { ...s, ledger }
 }
