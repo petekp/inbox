@@ -30,6 +30,7 @@ const READ_TIMEOUT_MS = 10_000
 
 /** Why a file's text is not copied, as the row says it after "Could not copy" and the file. */
 export const FILE_REFUSALS = {
+  'no-folder': "the session's folder is not known",
   gone: 'it no longer exists',
   'not-a-file': 'it is not a file',
   'too-large': 'it is over 1 MB',
@@ -62,7 +63,7 @@ export async function copyFileText(
   copy: (text: string) => string | null | Promise<string | null>,
 ): Promise<string | null> {
   const isFromAnywhere = path.startsWith('~/') || isAbsolutePathOn(folder, path)
-  if (!isFromAnywhere && !folder) return "the session's folder is not known"
+  if (!isFromAnywhere && !folder) return FILE_REFUSALS['no-folder']
   const target = isFromAnywhere || !folder ? path : joinPath(folder, path.replace(/^\.\//, ''))
   const argv = ['sh', '-c', READ, 'sh', target, String(COPIED_FILE_LIMIT)]
   const read = await run(argv, { cwd: '/', timeoutMs: READ_TIMEOUT_MS })

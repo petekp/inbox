@@ -302,6 +302,11 @@ describe("a record's steps", () => {
     expect(labels('x/a/reply.md', 'y/a/reply.md')).toEqual(['x/a/reply.md', 'y/a/reply.md'])
     expect(labels('reply.md', 'a/reply.md')).toEqual(['~/Code/app/reply.md', 'a/reply.md'])
     expect(labels('a/reply.md', `${folder}/a/reply.md`)).toEqual(['reply.md', 'reply.md'])
+    const deep = `${'folder-in-between/'.repeat(4)}reply.md`
+    expect(labels(`a/${deep}`, `b/${deep}`)).toEqual([
+      'a/…/folder-in-between/folder-in-between/reply.md',
+      'b/…/folder-in-between/folder-in-between/reply.md',
+    ])
     expect(labels('~/.ssh/id_rsa', '/Users/me/.ssh/config')).toEqual(['~/.ssh/id_rsa', '~/.ssh/config'])
     expect(labels('../other/reply.md')).toEqual(['../other/reply.md'])
     expect(labels('/Users/me/Code/app-two/reply.md', '/etc/hosts')).toEqual(['~/Code/app-two/reply.md', '/etc/hosts'])

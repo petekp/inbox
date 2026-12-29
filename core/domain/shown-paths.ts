@@ -53,6 +53,14 @@ function shortened(path: string): string {
   return ends.find(end => end.length <= PATH_CHARS) ?? ends.at(-1) ?? path
 }
 
+/** What a button can name the file at `path`, shortest first, each cut to `PATH_CHARS`. */
+function namesOf(path: string, folder: string | null): string[] {
+  const inside = pathInside(path, folder)?.split('/') ?? []
+  const names = inside.map((_, n) => inside.slice(-1 - n).join('/'))
+
+  return [...names, wholePath(path, folder)].map(shortened)
+}
+
 /**
  * How a button names the file at `path`. A file inside the session's `folder` or its scratch folder goes by its name,
  * with as many of its folders as tell it from the other files of `onRow`, the paths the row's steps name. A file
@@ -60,11 +68,9 @@ function shortened(path: string): string {
  */
 export function shownPath(path: string, onRow: readonly string[], folder: string | null): string {
   const whole = wholePath(path, folder)
-  const others = onRow.map(other => wholePath(other, folder)).filter(other => other !== whole)
+  const others = onRow.filter(other => wholePath(other, folder) !== whole)
   const isTaken = (name: string) =>
-    others.some(other => other === name || other.endsWith(`/${name}`) || shortened(other) === name)
-  const inside = pathInside(path, folder)?.split('/') ?? []
-  const names = inside.map((_, n) => inside.slice(-1 - n).join('/'))
+    others.some(other => wholePath(other, folder).endsWith(`/${name}`) || namesOf(other, folder).includes(name))
 
-  return [...names, shortened(whole)].find(name => !isTaken(name)) ?? whole
+  return namesOf(path, folder).find(name => !isTaken(name)) ?? whole
 }

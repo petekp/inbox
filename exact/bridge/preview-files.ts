@@ -95,12 +95,12 @@ export function kindOf(name: string, bytes: Buffer): PreviewKind {
  * It compares folders by their number on disk, since a Mac's disk takes a path in any letter case. A file it cannot give
  * for a reason it knows prints a `refused` of `FILE_REFUSALS`.
  */
-const READ_FILE = `import os,sys,stat,json,base64,tempfile
+const READ_FILE = `import os,sys,stat,json,base64,tempfile,errno
 def refuse(why): print(json.dumps({'refused':why}));sys.exit()
 path,beside,project,limit,known=sys.argv[1],sys.argv[2],sys.argv[3],int(sys.argv[4]),sys.argv[5]
 if path.startswith('~/'): path=os.path.expanduser(path)
 if not os.path.isabs(path):
- if not project or not os.path.isabs(project): raise ValueError('The host did not publish a project folder.')
+ if not project or not os.path.isabs(project): refuse('no-folder')
  path=os.path.join(project,path)
 folder=os.path.realpath(os.path.dirname(path))
 def number(p):
@@ -131,6 +131,9 @@ try:
   os.close(at);at=inner
  fd=os.open(name,flags,dir_fd=at)
 except (FileNotFoundError,NotADirectoryError): refuse('gone')
+except OSError as error:
+ if error.errno==errno.ELOOP and not beside and not os.path.exists(path): refuse('gone')
+ raise
 before=os.fstat(fd)
 if not stat.S_ISREG(before.st_mode): refuse('not-a-file')
 if before.st_size>limit:
