@@ -3,8 +3,10 @@ import { beforeEach, expect, test } from 'bun:test'
 
 import { pressOn } from '../../core/runtime/session-presses'
 import { closedMarkClock, steppedTitleTint } from '../../core/view/arrivals'
+import { HELP_COPY } from '../../core/view/help'
 import { withLasts } from '../../core/view/pressed'
 import { NO_HOLDS, SETTLED_MS } from '../../core/view/timing'
+import { SLIDE_MS } from '../src/slide'
 import {
   HERE,
   LEAD,
@@ -23,23 +25,44 @@ import {
   startedAfresh,
 } from './agents'
 import { allOf, focusTerminal, hostTasks, type Painted, sessionFiles } from './gpui-stand-in'
+import { drawAfter, FRAME_MS, measure, pageOf } from './page-slides'
 
 beforeEach(startedAfresh)
 
+const MAX_DRAWS = 50
+
 const lookAtTab = (panel: Panel) => panel.panel.checkTab(panel.panel.steps.contextOf(panel.cx as never))
 const press = (panel: Panel, id: string) => panel.click(found(panel.paint(), id))
+
+function showHelp(panel: Panel) {
+  press(panel, 'help')
+  for (let draws = 0; draws < MAX_DRAWS && !panel.panel.pages.isHelpShown; draws++) panel.drawAsked()
+  expect(panel.panel.pages.isHelpShown).toBe(true)
+}
+
+function backFromHelp(panel: Panel, root = panel.paint()) {
+  const back = found(pageOf(root, HELP_COPY.name), 'back')
+  return () => panel.click(back)
+}
 
 const outOfSight = {
   'the pane is behind another tab': {
     leave: (panel: Panel) => (focusTerminal('t9', 'tab2'), lookAtTab(panel)),
     returnAction: (panel: Panel) => () => (focusTerminal(HERE.address), lookAtTab(panel)),
   },
-  'Help shows': {
-    leave: (panel: Panel) => press(panel, 'help'),
-    returnAction: (panel: Panel) => {
-      const back = found(panel.paint(), 'back')
-      return () => panel.click(back)
+  'Help shows': { leave: showHelp, returnAction: backFromHelp },
+  'Help slides in': {
+    leave: (panel: Panel) => {
+      measure(panel)
+      showHelp(panel)
+      drawAfter(panel, FRAME_MS)
     },
+    returnAction: (panel: Panel) => {
+      const root = panel.paint()
+      expect(allOf(root).filter(node => node.id === 'back')).toHaveLength(2)
+      return backFromHelp(panel, root)
+    },
+    delayMs: SLIDE_MS / 4,
   },
   "another terminal's page shows": {
     leave: (panel: Panel) => goTo(panel, LEAD),
@@ -79,6 +102,7 @@ function returnState({ panel }: Panel, started: number) {
     help: panel.pages.isHelpShown,
     pageWrittenAt: page.readSession?.envelope.writtenAt ?? null,
     viewDelivery: page.view?.lastActions.d11?.delivery?.state ?? null,
+    drawnAnswerAt: panel.viewDrawn(page)?.lastActions.d11?.at ?? null,
   }
 }
 
@@ -90,34 +114,47 @@ function cancelState(root: Painted) {
   return buttons.some(n => n.click !== null) ? 'clickable' : 'no handler'
 }
 
-for (const [when, { leave, returnAction }] of Object.entries(outOfSight))
+for (const [when, scenario] of Object.entries(outOfSight))
   test(`an answer sent from another client while ${when} comes back with its Cancel, and its mark’s tint fades in steps`, async () => {
     const panel = await openedOn(HERE)
-    await leave(panel)
-    later(500)
+    const delayMs = 'delayMs' in scenario ? scenario.delayMs : 500
+    await scenario.leave(panel)
+    later(delayMs)
     const started = performance.now()
     answerElsewhere(panel)
     const answeredAt = now()
     await reread(panel)
     const afterRead = returnState(panel, started)
-    later(500)
-    hostTasks().runWaiting(500)
-    const comeBack = returnAction(panel)
+    later(delayMs)
+    const tasks = hostTasks()
+    tasks.runWaiting(delayMs)
+    const comeBack = scenario.returnAction(panel)
     const frame = (root: Painted) => ({ ...returnState(panel, started), cancel: cancelState(root) })
     const frames: ReturnType<typeof frame>[] = []
+    const firstAnswerFrame = () => frames.find(f => f.page === keyOf(HERE) && f.drawnAnswerAt === answeredAt)
+    const previousRounds = tasks.roundsPerDraw
+    tasks.roundsPerDraw = 1
     const stop = panel.onDraw(root => frames.push(frame(root)))
     try {
       await comeBack()
-      await panel.settle()
       panel.paint()
+      for (let draws = 0; draws < MAX_DRAWS && !firstAnswerFrame(); draws++) panel.drawAsked()
     } finally {
       stop()
+      tasks.roundsPerDraw = previousRounds
     }
     const firstFrame = frames[0]
-    const checkedFrame = frames.at(-1)
-    if (checkedFrame?.cancel !== 'clickable')
-      console.error('Herdr return', JSON.stringify({ when, answeredAt, afterRead, firstFrame, checkedFrame }))
+    const checkedFrame = firstAnswerFrame()
+    if (checkedFrame?.cancel !== 'clickable') {
+      const lastFrame = frames.at(-1)
+      console.error(
+        'Herdr return',
+        JSON.stringify({ when, answeredAt, afterRead, firstFrame, checkedFrame, lastFrame }),
+      )
+    }
+    expect(checkedFrame).toBeDefined()
     expect(checkedFrame?.cancel).toBe('clickable')
+    tasks.runNext()
     const { page } = panel.panel
     expect(page.wake?.at).toBeLessThan(answeredAt + SETTLED_MS)
     const tints = new Set<number>()
