@@ -54,8 +54,10 @@ export type Point = {
   name: string
   /** What it says, as plain text, or '' when its name says it all. */
   text: string
-  /** What shows it: an absolute file path or an https link, from the `previews` of the agent's records. */
+  /** What shows it: the host's copy of a picture, or another absolute file path or https link the agent gave. */
   preview?: string
+  /** Why the picture the agent gave is not shown, such as "the file is missing". */
+  noPicture?: string
   /** The last answer the person sent on it. */
   answer?: SentPointAnswer
 }
@@ -67,7 +69,7 @@ export type Point = {
 export type PointAnswer = { comment: string | null; on: Pick<Point, 'text' | 'preview'> }
 
 /** An answer sent by the press at `at`. `before` is the one it took the place of, which its Cancel or refusal puts back. */
-export type SentPointAnswer = PointAnswer & { at: number; before?: PointAnswer & { at: number } }
+export type SentPointAnswer = PointAnswer & { at: number; before?: SentPointAnswer }
 
 /**
  * An answer the person has not sent. `replaced` is the comment they gave before they pressed OK, which taking the OK

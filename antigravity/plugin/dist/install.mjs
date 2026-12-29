@@ -241,6 +241,9 @@ var RECORD_LIMITS = {
 };
 var CLOSE_LIMITS = { answer: 80, reason: 80 };
 
+// ../core/domain/point-pictures.ts
+var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
+
 // ../core/domain/ask-match.ts
 var PASSING_ON = new Set(
   ["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf)

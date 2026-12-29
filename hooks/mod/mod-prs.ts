@@ -6,7 +6,7 @@ import { commitLedger } from './mod-session-write'
 import { currentOwner, isCurrent } from './mod-sessions'
 import { mod } from './mod-state'
 import type { FetchAsk } from '../../core/domain/pr-fetch'
-import { withMadePrs } from '../../core/runtime/session-turns'
+import { withMadePrs } from '../../core/runtime/command-findings'
 
 type PrCalls = Pick<
   Mod,

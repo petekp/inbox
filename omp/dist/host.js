@@ -1896,6 +1896,8 @@ function previewPageText(template, item) {
 
 // ../core/domain/press-labels.ts
 function actionId(p) {
+  if (p.action === "open-point")
+    return `open-point-${p.name}`;
   return p.action === "step" ? `step-${p.step}` : p.action;
 }
 function pressText(p) {
@@ -1913,6 +1915,8 @@ function pressText(p) {
       return p.label;
     case "previews":
       return OPEN_PREVIEWS_LABEL;
+    case "open-point":
+      return `Open ${p.name}`;
     case "remove-goal":
       return "Remove";
     case "restore-goal":
@@ -2653,6 +2657,96 @@ function tooLongText(input, limits, fields = Object.keys(limits)) {
   return first ? `${first} Shorten it and try again.` : "";
 }
 
+// ../core/domain/point-pictures.ts
+var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
+var PICTURE_MAX_SIDE = 8000;
+var PICTURE_PATH = /^\/.*\.(?:png|jpe?g|webp|gif|svg)$/i;
+var isPicture = (preview) => PICTURE_PATH.test(preview);
+var NO_POINT_PICTURES = new Map;
+function pointPicturePaths(raw, fields) {
+  const hasOptions = Array.isArray(raw.options) && raw.options.length > 0;
+  const mayHavePoints = fields.includes("points") && !hasOptions && (Array.isArray(raw.points) || typeof raw.id === "string");
+  if (!mayHavePoints || !Array.isArray(raw.previews))
+    return [];
+  const names = raw.previews.slice(0, MAX_POINTS).map((_, i) => String(i));
+  const targets = Object.values(previewsOf(raw, names).previews);
+  return [...new Set(targets.filter(isPicture))];
+}
+function copiedPreview(preview, pictures) {
+  if (preview === undefined)
+    return {};
+  const copy = pictures.get(preview);
+  if (copy === undefined)
+    return { preview };
+  return "path" in copy ? { preview: copy.path } : { noPicture: copy.problem };
+}
+function picturesLeftOutText(input, points) {
+  const leftOut = (points ?? []).flatMap((p) => p.noPicture ? [`"${p.name}" (${p.noPicture})`] : []);
+  return Array.isArray(input.previews) && leftOut.length > 0 ? ` The user sees no picture for ${leftOut.join(", ")}.` : "";
+}
+var asciiAt = (bytes, start, length) => Array.from(bytes.subarray(start, start + length), (byte) => String.fromCharCode(byte)).join("");
+function numberAt(bytes, start, count, isLittle = false) {
+  const part = [...bytes.subarray(start, start + count)];
+  if (part.length < count)
+    return null;
+  return (isLittle ? part.toReversed() : part).reduce((sum, byte) => sum * 256 + byte, 0);
+}
+var plusOne = (n) => n === null ? null : n + 1;
+function webpSize(bytes) {
+  const chunk = asciiAt(bytes, 12, 4);
+  if (chunk === "VP8X")
+    return { width: plusOne(numberAt(bytes, 24, 3, true)), height: plusOne(numberAt(bytes, 27, 3, true)) };
+  if (chunk === "VP8L") {
+    const packed = numberAt(bytes, 21, 4, true);
+    if (packed === null)
+      return { width: null, height: null };
+    return { width: packed % 16384 + 1, height: Math.floor(packed / 16384) % 16384 + 1 };
+  }
+  const side = (start) => {
+    const n = numberAt(bytes, start, 2, true);
+    return n === null ? null : n % 16384;
+  };
+  return { width: side(26), height: side(28) };
+}
+var isFrameMarker = (marker) => marker >= 192 && marker <= 207 && ![196, 200, 204].includes(marker);
+function jpegSize(bytes) {
+  let at = 2;
+  while (at + 4 <= bytes.length && bytes[at] === 255) {
+    const marker = bytes[at + 1] ?? 0;
+    if (isFrameMarker(marker))
+      return { width: numberAt(bytes, at + 7, 2), height: numberAt(bytes, at + 5, 2) };
+    at += marker === 255 ? 1 : 2 + (numberAt(bytes, at + 2, 2) ?? 0);
+  }
+  return { width: null, height: null };
+}
+function pictureHead(bytes) {
+  if (asciiAt(bytes, 1, 3) === "PNG" && bytes[0] === 137)
+    return { kind: "png", width: numberAt(bytes, 16, 4), height: numberAt(bytes, 20, 4) };
+  if (asciiAt(bytes, 0, 4) === "GIF8")
+    return { kind: "gif", width: numberAt(bytes, 6, 2, true), height: numberAt(bytes, 8, 2, true) };
+  if (asciiAt(bytes, 0, 4) === "RIFF" && asciiAt(bytes, 8, 4) === "WEBP")
+    return { kind: "webp", ...webpSize(bytes) };
+  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255)
+    return { kind: "jpg", ...jpegSize(bytes) };
+  return isSvg(asciiAt(bytes, 0, bytes.length)) ? { kind: "svg", width: null, height: null } : null;
+}
+var BEFORE_ROOT = [
+  ["<?", "?>"],
+  ["<!--", "-->"],
+  ["<!", ">"]
+];
+function isSvg(text) {
+  let at = text.indexOf("<");
+  while (at >= 0) {
+    const skipped = BEFORE_ROOT.find(([start]) => text.startsWith(start, at));
+    if (!skipped)
+      return /^<svg[\s>]/i.test(text.slice(at, at + 5));
+    const end = text.indexOf(skipped[1], at);
+    at = end < 0 ? -1 : text.indexOf("<", end);
+  }
+  return false;
+}
+
 // ../core/domain/question-points.ts
 var WRITTEN_NUMBER = /^\(?\d{1,2}[.):]\s+/;
 function readPoint(written) {
@@ -2714,7 +2808,7 @@ function readRecordPoints(input, kind, before) {
 function choiceProblems(input) {
   return CHOICE_FIELDS.filter((field) => isGiven(input[field])).map((field) => `a question with points takes no ${field}: the user answers each point with OK or a comment.`);
 }
-function recordedPoints(input, before) {
+function recordedPoints(input, before, pictures) {
   const given = Array.isArray(input.points) ? input.points : before;
   if (given === undefined)
     return;
@@ -2723,8 +2817,15 @@ function recordedPoints(input, before) {
   const previews = Array.isArray(input.previews) && !isForOptions ? previewsOf(input, names).previews : null;
   return given.map(({ name, text }) => {
     const old = before?.find((p) => sameText(p.name, name));
-    const preview = previews === null ? old?.preview : previews[name];
-    return { name, text, ...preview ? { preview } : {}, ...old?.answer ? { answer: old.answer } : {} };
+    const shown = previews === null ? old ?? {} : copiedPreview(previews[name], pictures);
+    const { preview, noPicture } = shown;
+    return {
+      name,
+      text,
+      ...preview ? { preview } : {},
+      ...noPicture ? { noPicture } : {},
+      ...old?.answer ? { answer: old.answer } : {}
+    };
   });
 }
 function choicesOf(item) {
@@ -3628,6 +3729,10 @@ function givenAnswers(answers) {
     return words === "" ? [] : [[name, { comment: words, on }]];
   }));
 }
+var withoutBlanks = (answers) => {
+  const given = givenAnswers(answers);
+  return Object.fromEntries(Object.entries(answers).filter(([name]) => given[name] !== undefined));
+};
 var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === undefined || typeof a.on.preview === "string");
 var isDraftAnswer = (a) => isPointAnswer(a) && (!("replaced" in a) || a.replaced === undefined || isPointAnswer(a.replaced));
@@ -3677,41 +3782,44 @@ function answeredText(points, answers) {
   return `${pointStates(points, answers).filter((s) => s.isAnswered).length} of ${points.length} answered`;
 }
 var answersLabel = (points, answers) => isAllOk(points, answers) ? ALL_GOOD_LABEL : answeredText(points, answers);
-function withAnswersSent(points, answers, at) {
-  return pointStates(points, answers).map(({ point, answer, isNew }) => {
-    if (!isNew || answer === null)
+function keptBefore(answer, open) {
+  const { before, ...rest } = answer;
+  return before && open.has(answer.at) ? { ...rest, before: keptBefore(before, open) } : rest;
+}
+function withAnswersSent(points, asked, answers, at, open) {
+  const states = pointStates(asked, answers);
+  return points.map((point, i) => {
+    const state = states[i];
+    if (!state?.isNew || state.answer === null)
       return point;
-    const { before: _before, ...before } = point.answer ?? {};
-    const sent = { comment: answer.comment, on: answer.on, at };
-    return { ...point, answer: point.answer ? { ...sent, before } : sent };
+    const before = point.answer ? { before: keptBefore(point.answer, open) } : {};
+    return { ...point, answer: { comment: state.answer.comment, on: state.answer.on, at, ...before } };
   });
 }
-function withoutAnswersOf(points, at) {
+function withoutSendsIn(answer, ats) {
+  if (answer === undefined || ats.has(answer.at))
+    return answer && withoutSendsIn(answer.before, ats);
+  const { before, ...rest } = answer;
+  const left = withoutSendsIn(before, ats);
+  return left ? { ...rest, before: left } : rest;
+}
+function withoutSends(points, ats) {
   return points.map((p) => {
     const { answer, ...point } = p;
-    if (answer?.at === at)
-      return answer.before ? { ...point, answer: answer.before } : point;
-    if (answer?.before?.at !== at)
-      return p;
-    const { before: _before, ...latest } = answer;
-    return { ...point, answer: latest };
+    const left = withoutSendsIn(answer, ats);
+    return left ? { ...point, answer: left } : point;
   });
 }
+var isSentAt = (answer, at) => answer !== undefined && (answer.at === at || isSentAt(answer.before, at));
 function withAnswersTakenBack(ledger, id, at) {
-  const isSentThen = (p) => p.answer?.at === at || p.answer?.before?.at === at;
-  const asked = ledger.items.find((i) => i.id === id);
-  if (!asked?.points?.some(isSentThen))
+  const isAsked = (i) => i?.id === id && i.points?.some((p) => isSentAt(p.answer, at)) === true;
+  if (!ledger.items.some(isAsked) && !ledger.closed.some((c) => isAsked(c.item)))
     return ledger;
-  const points = withoutAnswersOf(asked.points, at);
-  const items = ledger.items.map((i) => i === asked ? { ...i, points } : i);
-  return { ...ledger, items };
+  const takenBack = (i) => isAsked(i) ? { ...i, points: withoutSends(i.points, new Set([at])) } : i;
+  const closed = ledger.closed.map((c) => c.item ? { ...c, item: takenBack(c.item) } : c);
+  return { ...ledger, items: ledger.items.map(takenBack), closed };
 }
-function withConfirmedAnswers(item, last) {
-  const isUnconfirmed = last?.points !== undefined && last.delivery?.state === "unconfirmed";
-  const prior = last?.priorReply?.arrived === false ? last.priorReply.at : undefined;
-  const at = isUnconfirmed ? last.at : prior;
-  return item.points && at !== undefined ? { ...item, points: withoutAnswersOf(item.points, at) } : item;
-}
+var hasUnansweredPoint = (item) => pointStates(item.points ?? [], {}).some((s) => !s.isAnswered);
 
 // ../core/domain/ledger-close.ts
 var MAX_CLOSED = 12;
@@ -5044,6 +5152,21 @@ function isCompareInBackground(client) {
   return CLIENTS[client].support["compare-in-background"].kind === "full";
 }
 
+// ../core/domain/point-opens.ts
+var isLink = (preview) => /^https:/i.test(preview);
+function copyInstead(preview, name, there) {
+  if (isLink(preview))
+    return there === null ? null : linkCopy(preview, name);
+  return there === null || canOpenPreviews(there) ? null : pathCopy(preview, name, there);
+}
+function openPointEffects(item, name, there = null) {
+  const point = item.points?.find((p) => sameText(p.name, name));
+  if (!point?.preview)
+    return [];
+  const copy = copyInstead(point.preview, point.name, there);
+  return copy === null ? [{ kind: "open", target: point.preview, name: point.name }] : [{ kind: "copy", ...copy, isCommand: false }];
+}
+
 // ../core/domain/help-steps.ts
 var COMMAND_LABEL_CHARS = 64;
 var commandLabel = (command) => clipLabel(command, COMMAND_LABEL_CHARS);
@@ -5160,6 +5283,8 @@ function localEffects(row, press) {
     return [];
   if (press.action === "previews")
     return previewEffects(row.item, row.otherMachine);
+  if (press.action === "open-point")
+    return openPointEffects(row.item, press.name ?? "", row.otherMachine);
   const step = press.action === "step" && press.step !== undefined ? row.steps[press.step] : undefined;
   return step ? stepEffects(row.item, step) : [];
 }
@@ -5273,16 +5398,73 @@ function upgradeLastActions(saved) {
   }));
 }
 
+// ../core/domain/point-sends.ts
+var sendsOf = (last) => [
+  ...last?.earlierSends ?? [],
+  ...last?.points ? [{ at: last.at, points: last.points, delivery: last.delivery ?? { state: "arrived" } }] : []
+];
+var hasArrived = (s) => s.delivery.state === "arrived";
+var answers = (s, name) => answerKey(s.points, name) !== undefined;
+function hasReplacedSends(last) {
+  const state = last?.delivery?.state;
+  return last?.replacesSends === true && state !== "failed" && state !== "unconfirmed";
+}
+function sendsToKeep(last) {
+  if (hasReplacedSends(last) && last?.delivery?.state !== "held")
+    return [];
+  const sends = sendsOf(last).filter((s) => s.delivery.state !== "held");
+  const isAnsweredOver = (s, i) => Object.keys(s.points).every((name) => sends.slice(i + 1).some((later) => hasArrived(later) && answers(later, name)));
+  const isMissing = (s, i) => !hasArrived(s) && !isAnsweredOver(s, i);
+  const answersOver = (s, i) => sends.slice(0, i).some((o, j) => isMissing(o, j) && Object.keys(o.points).some((name) => answers(s, name)));
+  return sends.filter((s, i) => isMissing(s, i) || hasArrived(s) && answersOver(s, i));
+}
+var sendingIds = (sent) => sent.flatMap((x) => x.phase === "attempting" && x.deliveryId !== null ? [x.deliveryId] : []);
+function isLost({ delivery }, sending) {
+  if (delivery.state === "failed")
+    return true;
+  return delivery.state === "unconfirmed" && !(delivery.id !== undefined && sending.includes(delivery.id));
+}
+function latestAnswers(last, sending) {
+  const latest = {};
+  for (const send of sendsOf(last).reverse())
+    for (const [name, answer] of Object.entries(send.points)) {
+      if (Object.keys(latest).some((known) => sameText(known, name)))
+        continue;
+      latest[name] = {
+        at: send.at,
+        answer,
+        went: hasArrived(send) ? "arrived" : isLost(send, sending) ? "lost" : "pending"
+      };
+    }
+  return latest;
+}
+function itemWithSent(item, last, sending) {
+  const lost = new Set(sendsOf(last).flatMap((s) => isLost(s, sending) ? [s.at] : []));
+  return item.points && lost.size > 0 ? { ...item, points: withoutSends(item.points, lost) } : item;
+}
+function withArrivedAnswers(item, last) {
+  const open = openSends(last);
+  return item.points && open.size > 0 ? { ...item, points: withoutSends(item.points, open) } : item;
+}
+var isAskingIn = (s) => (item) => {
+  const last = s.lastActions[item.id];
+  const sending = sendingIds(s.sent);
+  const latest = Object.entries(latestAnswers(last, sending));
+  const isLatestLost = (name) => latest.some(([n, { went }]) => went === "lost" && sameText(n, name));
+  return hasUnansweredPoint(itemWithSent(item, last, sending)) || (item.points ?? []).some((p) => isLatestLost(p.name));
+};
+var openSends = (last) => new Set(sendsOf(last).flatMap((s) => hasArrived(s) ? [] : [s.at]));
+
 // ../core/view/pressed-points.ts
-function pointsSent(ledger, item, answers, now, last) {
-  const asked = withConfirmedAnswers(item, last);
+function pointsSent(ledger, item, answers, now, last, sending) {
+  const asked = itemWithSent(item, last, sending);
   const before = asked.points ?? [];
   const given = givenAnswers(answers);
   if (newAnswerCount(before, given) === 0)
     return null;
   const label = answersLabel(before, given);
   const isSettled = ledger.items.includes(item) && isAllOk(before, given);
-  const points = withAnswersSent(before, given, now);
+  const points = withAnswersSent(item.points ?? [], before, given, now, openSends(last));
   const answered = { ...ledger, items: ledger.items.map((i) => i.id === item.id ? { ...i, points } : i) };
   return {
     ledger: isSettled ? closeItem(answered, item.id, { how: "answered", outcome: label }, now) : answered,
@@ -6449,7 +6631,12 @@ function localLast(last, pressed, pending) {
 function keptFrom(previous) {
   const replyId = previous?.explanation?.replyId;
   const askedAt = reviewAskedAt(previous);
-  return { ...replyId ? { explanation: { replyId } } : {}, ...askedAt === null ? {} : { reviewAskedAt: askedAt } };
+  const earlierSends = sendsToKeep(previous);
+  return {
+    ...replyId ? { explanation: { replyId } } : {},
+    ...askedAt === null ? {} : { reviewAskedAt: askedAt },
+    ...earlierSends.length > 0 ? { earlierSends } : {}
+  };
 }
 function retryOf(id, last) {
   if (!/^[if]\d+$/.test(id))
@@ -6492,7 +6679,7 @@ function isRepeatOf(last, action) {
   return last?.action === action && last.kind !== "local" && last.delivery?.state !== "failed";
 }
 function recordPress(kind, action, text, ctx, previous) {
-  const priorReply = isReplyAction(previous?.action) && previous?.delivery?.state === "unconfirmed" && previous.delivery.id ? { id: previous.delivery.id, arrived: false, ...previous.points ? { at: previous.at } : {} } : previous?.priorReply;
+  const priorReply = isReplyAction(previous?.action) && previous?.delivery?.state === "unconfirmed" && previous.delivery.id ? { id: previous.delivery.id, arrived: false } : previous?.priorReply;
   return {
     kind,
     action,
@@ -6516,7 +6703,13 @@ function held(last, message, by, ctx, previous) {
 var isUnsentReply = (last) => isReplyAction(last?.action) && (last?.delivery?.state === "failed" || last?.delivery?.state === "unconfirmed");
 function lastBeforeHeld(last) {
   const previous = last.delivery?.state === "held" ? last.delivery.previous : undefined;
-  return previous ? { last: previous } : { dropLast: true };
+  const { action, text } = last;
+  const earlierSends = sendsToKeep(last).filter((s) => s.at !== previous?.at);
+  const latest = earlierSends.at(-1);
+  if (!previous)
+    return latest ? { last: { kind: "local", action, text, at: latest.at, earlierSends } } : { dropLast: true };
+  const { earlierSends: _then, ...rest } = previous;
+  return { last: { ...rest, ...latest ? { earlierSends } : {} } };
 }
 var fixSentOutcome = (findingId) => `fix sent for ${findingId}`;
 function isHeldSend(last) {
@@ -6535,14 +6728,21 @@ var SAVES_LAST_ACTION = new Set([
   "address",
   "issue"
 ]);
+var closedItemOf = (ledger, id) => ledger.closed.findLast((c) => c.id === id)?.item;
 function pressed(ledger, last, p, ctx) {
   const stale = { stale: true };
   const answerMessage = ctx.answerMessage ?? messages.answer;
-  const record = (kind) => ({
-    ...recordPress(kind, actionId(p), pressText(p), ctx, last),
-    ...last && setsAge(last) ? { priorAgeAt: last.at } : {},
-    ...p.action === "type" ? { reply: p.text.trim() } : {}
-  });
+  const hasPoints = (ledger.items.find((i) => i.id === p.id) ?? closedItemOf(ledger, p.id))?.points !== undefined;
+  const record = (kind) => {
+    const recorded = recordPress(kind, actionId(p), pressText(p), ctx, last);
+    const replacesSends = p.action === "type" && !hasPoints && recorded.earlierSends !== undefined;
+    return {
+      ...recorded,
+      ...last && setsAge(last) ? { priorAgeAt: last.at } : {},
+      ...p.action === "type" ? { reply: p.text.trim() } : {},
+      ...replacesSends ? { replacesSends } : {}
+    };
+  };
   const unchanged = { ledger, last: null, effects: [] };
   if (p.id === GOAL_KEYS_ID)
     return goalPressed(ledger, p, record, ctx.now);
@@ -6628,10 +6828,10 @@ function pressed(ledger, last, p, ctx) {
   }
   const item = ledger.items.find((i) => i.id === p.id);
   if (p.action === "answer-points") {
-    const asked = item ?? ledger.closed.findLast((c) => c.id === p.id)?.item;
+    const asked = item ?? closedItemOf(ledger, p.id);
     if (!asked?.points)
       return stale;
-    const sent = pointsSent(ledger, asked, p.answers, ctx.now, last);
+    const sent = pointsSent(ledger, asked, p.answers, ctx.now, last, ctx.sending ?? []);
     if (sent === null)
       return unchanged;
     const by = sent.isSettled ? { id: asked.id, action: "answer" } : null;
@@ -6692,8 +6892,9 @@ function pressed(ledger, last, p, ctx) {
         effects
       };
     }
-    case "previews": {
-      const effects = previewEffects(item);
+    case "previews":
+    case "open-point": {
+      const effects = p.action === "previews" ? previewEffects(item) : openPointEffects(item, p.name);
       if (effects.length === 0)
         return stale;
       const pending = pendingResult(effects, ctx.now, ctx.localPressId);
@@ -6705,7 +6906,7 @@ function pressed(ledger, last, p, ctx) {
 }
 function replyToClosed(ledger, p, answerMessage) {
   const words = p.text.trim();
-  const closed = ledger.closed.findLast((c) => c.id === p.id)?.item;
+  const closed = closedItemOf(ledger, p.id);
   const record = ledger.closedFindings.findLast((f) => f.id === p.id);
   if (closed)
     return closed.kind === "question" ? answerMessage(closed, words) : messages.taskReply(closed, words);
@@ -9157,7 +9358,8 @@ function herdrPanelOpener({ hasOwnInbox = true } = {}) {
 }
 
 // ../node-host/preview-pages.ts
-import { readdir, readFile, stat } from "fs/promises";
+import { createHash } from "crypto";
+import { open, readdir, readFile, rename as rename2, stat } from "fs/promises";
 
 // ../core/domain/earlier-answers.ts
 var K1 = 1.2;
@@ -9371,7 +9573,11 @@ function historyFolder(env) {
 // ../core/runtime/preview-pages.ts
 function previewPlace(env, host, sessionId) {
   const inbox = inboxStateFolder(env);
-  return inbox ? { folder: `${inbox}/previews`, prefix: `${host}-${sessionId.replace(/[^\w.-]/g, "_")}-` } : null;
+  return inbox ? {
+    folder: `${inbox}/previews`,
+    prefix: `${host}-${sessionId.replace(/[^\w.-]/g, "_")}-`,
+    pictures: `${inbox}/pictures`
+  } : null;
 }
 var pagePath = (place, itemId) => `${place.folder}/${place.prefix}${itemId}.html`;
 function withPreviewPages(s, place) {
@@ -9397,23 +9603,19 @@ function sessionPreviews(pages, sessionId) {
   const place = pages.placeOf(sessionId);
   return place ? { place, write: (ledger) => pages.write(place, ledger) } : undefined;
 }
-function previewPages(files, env, host, template, log) {
-  return {
-    placeOf: (sessionId) => previewPlace(env, host, sessionId),
-    write: (place, ledger) => writePreviewPages(files, place, ledger, template, Date.now()).catch((error) => log(previewFailure(error)))
-  };
-}
 function previewFailure(error) {
   return `inbox: a previews page could not be written: ${error instanceof Error ? error.message : error}`;
 }
 var queues = new Map;
-function writePreviewPages(files, place, ledger, template, now) {
-  const key = place.folder + "/" + place.prefix;
-  const run = (queues.get(key) ?? Promise.resolve()).then(() => syncPages(files, place, ledger, template, now));
+function inOrder3(key, fn) {
+  const run = (queues.get(key) ?? Promise.resolve()).then(fn);
   const settled = run.catch(() => {});
   queues.set(key, settled);
   settled.then(() => queues.get(key) === settled && queues.delete(key));
   return run;
+}
+function writePreviewPages(files, place, ledger, template, now) {
+  return inOrder3(place.folder + "/" + place.prefix, () => syncPages(files, place, ledger, template, now));
 }
 async function syncPages(files, place, ledger, template, now) {
   const pages = ledger.items.flatMap((item) => item.previewPage ? [{ item, path: item.previewPage }] : []);
@@ -9438,6 +9640,178 @@ async function syncPages(files, place, ledger, template, now) {
     }),
     ...left.map((path) => files.remove(path))
   ]);
+}
+
+// ../core/runtime/point-pictures.ts
+var PICTURES_MAX_BYTES = 250 * 1024 * 1024;
+var STAGED_KEEP_MS = 60 * 60 * 1000;
+var CLOSED_HOLD_MS = 60 * 60 * 1000;
+var SWEEP_MS = 24 * 60 * 60 * 1000;
+var SHORT_HEAD = 4096;
+var LONG_HEAD = 256 * 1024;
+var COPY = "[0-9a-f]+-\\d+\\.(?:png|jpg|webp|gif|svg)";
+var COPY_NAME = new RegExp(`^${COPY}$`);
+var HOLD_NAME = new RegExp(`^(${COPY})\\.(open|closed)-.+$`);
+var holdName = (place, copy, hold) => `${copy}.${hold}-${place.prefix}`;
+var STAGED = "new-";
+var stagedCount = 0;
+var stagedPath = (folder, now) => `${folder}/${STAGED}${now}-${Math.random().toString(36).slice(2, 10)}-${stagedCount++}`;
+async function stage(files, place, from, now) {
+  const size = await files.size(from);
+  if (size === null)
+    return { problem: "the file is missing" };
+  if (size > PICTURE_MAX_BYTES)
+    return { problem: "it is over 5 MB" };
+  const path = stagedPath(place.pictures, now);
+  const refused = async (problem) => {
+    await files.remove(path);
+    return { problem };
+  };
+  await files.copy(from, path);
+  const short = pictureHead(await files.head(path, SHORT_HEAD));
+  const isCutShort = short === null ? /\.svg$/i.test(from) : short.kind === "jpg" && short.height === null;
+  const head = isCutShort ? pictureHead(await files.head(path, LONG_HEAD)) : short;
+  if (head === null)
+    return refused("it is not a PNG, JPEG, WebP, GIF or SVG");
+  if (head.kind !== "svg" && !(head.width && head.height))
+    return refused("its size could not be read");
+  if (Math.max(head.width ?? 0, head.height ?? 0) > PICTURE_MAX_SIDE)
+    return refused("a side is over 8,000 pixels");
+  return { path, name: `${await files.contentId(path)}-${size}.${head.kind}`, size };
+}
+var NO_COPY_HOLDS = { open: null, closed: null };
+function holdsIn(listed) {
+  const holds = new Map;
+  for (const { name, mtimeMs } of listed) {
+    const [, copy, hold] = HOLD_NAME.exec(name) ?? [];
+    if (copy === undefined || hold !== "open" && hold !== "closed")
+      continue;
+    const known = holds.get(copy) ?? NO_COPY_HOLDS;
+    holds.set(copy, { ...known, [hold]: Math.max(mtimeMs, known[hold] ?? 0) });
+  }
+  return holds;
+}
+function copiesOf(listed) {
+  const holds = holdsIn(listed);
+  const copies = listed.filter((f) => COPY_NAME.test(f.name));
+  return new Map(copies.map((f) => [f.name, { ...f, ...holds.get(f.name) ?? NO_COPY_HOLDS }]));
+}
+var namedAt = (f) => Math.max(f.mtimeMs, f.open ?? 0, f.closed ?? 0);
+var sizeOf = (copies) => [...copies].reduce((sum, f) => sum + f.size, 0);
+var isFree = ({ open, closed }, now) => now - (open ?? -Infinity) >= PREVIEW_PAGE_KEEP_MS && now - (closed ?? -Infinity) >= CLOSED_HOLD_MS;
+async function removeFree(files, folder, name, now) {
+  const aside = stagedPath(folder, now);
+  const path = `${folder}/${name}`;
+  const isAside = await files.move(path, aside).then(() => true, () => false);
+  if (!isAside)
+    return await files.size(path) === null;
+  const holds = (await files.list(folder)).filter((f) => HOLD_NAME.exec(f.name)?.[1] === name);
+  if (!isFree(holdsIn(holds).get(name) ?? NO_COPY_HOLDS, now)) {
+    await files.move(aside, path);
+    return false;
+  }
+  await Promise.all([aside, ...holds.map((f) => `${folder}/${f.name}`)].map((path) => files.remove(path)));
+  return true;
+}
+async function keepStaged(files, place, staged, now) {
+  const folder = place.pictures;
+  const copies = copiesOf(await files.list(folder));
+  const isNeeded = new Set(staged.map((s) => s.name));
+  const removable = [...copies.values()].filter((f) => !isNeeded.has(f.name) && isFree(f, now)).toSorted((a, b) => namedAt(a) - namedAt(b));
+  let total = sizeOf(copies.values());
+  const kept = new Map;
+  for (const s of staged) {
+    const added = copies.has(s.name) ? 0 : s.size;
+    const canFit = total + added - sizeOf(removable) <= PICTURES_MAX_BYTES;
+    while (canFit && total + added > PICTURES_MAX_BYTES) {
+      const oldest = removable.shift();
+      if (!oldest)
+        break;
+      if (await removeFree(files, folder, oldest.name, now))
+        total -= oldest.size;
+    }
+    if (total + added > PICTURES_MAX_BYTES) {
+      await files.remove(s.path);
+      kept.set(s, { problem: "the pictures folder is full" });
+      continue;
+    }
+    await files.write(`${folder}/${holdName(place, s.name, "open")}`, "");
+    await files.move(s.path, `${folder}/${s.name}`);
+    copies.set(s.name, { name: s.name, size: s.size, mtimeMs: now, open: now, closed: null });
+    total += added;
+    kept.set(s, { path: `${folder}/${s.name}` });
+  }
+  return kept;
+}
+async function copyPointPictures(files, place, raw, fields, now, log) {
+  const paths = pointPicturePaths(raw, fields);
+  if (paths.length === 0)
+    return NO_POINT_PICTURES;
+  const failed = (error) => {
+    log(pictureFailure(error));
+    return { problem: "it could not be copied" };
+  };
+  const read = await Promise.all(paths.map(async (from) => ({ from, staged: await stage(files, place, from, now).catch(failed) })));
+  const staged = read.flatMap((r) => ("path" in r.staged) ? [r.staged] : []);
+  const kept = await inOrder3(place.pictures, () => keepStaged(files, place, staged, now)).catch(failed);
+  return new Map(read.map(({ from, staged: s }) => {
+    if ("problem" in s)
+      return [from, s];
+    return [from, "problem" in kept ? kept : kept.get(s) ?? { problem: "it could not be copied" }];
+  }));
+}
+function pictureFailure(error) {
+  return `inbox: the pictures of a question's points: ${error instanceof Error ? error.message : error}`;
+}
+function copiesIn(folder, points = []) {
+  const shown = points.flatMap((p) => [p.preview, p.answer?.on.preview, p.answer?.before?.on.preview]);
+  return shown.flatMap((path) => path?.startsWith(`${folder}/`) ? [path.slice(folder.length + 1)] : []);
+}
+var sweptAt = new Map;
+var stagedAt = (name) => Number(name.slice(STAGED.length).split("-")[0]);
+async function sweep(files, folder, now) {
+  const listed = await files.list(folder);
+  const copies = copiesOf(listed);
+  for (const f of copies.values())
+    if (f.open === null && now - namedAt(f) >= PREVIEW_PAGE_KEEP_MS)
+      await removeFree(files, folder, f.name, now);
+  const isLeftOver = ({ name, mtimeMs }) => {
+    if (name.startsWith(STAGED))
+      return now - stagedAt(name) >= STAGED_KEEP_MS;
+    const held = HOLD_NAME.exec(name)?.[1];
+    return held !== undefined && !copies.has(held) && now - mtimeMs >= STAGED_KEEP_MS;
+  };
+  await Promise.all(listed.filter(isLeftOver).map((f) => files.remove(`${folder}/${f.name}`)));
+}
+async function syncPointPictures(files, place, ledger, now) {
+  const folder = place.pictures;
+  const open = new Set(ledger.items.flatMap((i) => copiesIn(folder, i.points)));
+  const hasClosed = ledger.closed.some((c) => copiesIn(folder, c.item?.points).length > 0);
+  await inOrder3(folder, async () => {
+    const isSweepDue = now - (sweptAt.get(folder) ?? 0) >= SWEEP_MS;
+    if (open.size === 0 && !hasClosed && !isSweepDue)
+      return;
+    const listed = await files.list(folder);
+    const changedAt = new Map(listed.map((f) => [f.name, f.mtimeMs]));
+    for (const name of copiesOf(listed).keys()) {
+      const openHold = holdName(place, name, "open");
+      const closedHold = holdName(place, name, "closed");
+      const heldFor = now - (changedAt.get(openHold) ?? -Infinity);
+      if (open.has(name)) {
+        if (heldFor >= SWEEP_MS)
+          await files.write(`${folder}/${openHold}`, "");
+        if (changedAt.has(closedHold))
+          await files.remove(`${folder}/${closedHold}`);
+      } else if (changedAt.has(openHold) && heldFor >= PREVIEW_PAGE_NEW_MS) {
+        await files.write(`${folder}/${closedHold}`, "");
+        await files.remove(`${folder}/${openHold}`);
+      }
+    }
+    if (!isSweepDue)
+      return;
+    sweptAt.set(folder, now);
+    await sweep(files, folder, now);
+  });
 }
 
 // ../node-host/atomic-write.ts
@@ -9483,15 +9857,35 @@ var nodePublishFiles = {
 var files = {
   list: async (folder) => {
     const names = await readdir(folder).catch(() => []);
-    const found = await Promise.all(names.map((name) => stat(`${folder}/${name}`).then((s) => [{ name, mtimeMs: s.mtimeMs }], () => [])));
+    const found = await Promise.all(names.map((name) => stat(`${folder}/${name}`).then((s) => [{ name, mtimeMs: s.mtimeMs, size: s.size }], () => [])));
     return found.flat();
   },
   read: (path) => readFile(path, "utf8").catch(missingAsNull),
   write: writePrivateFile,
-  remove: removeFile
+  remove: removeFile,
+  size: (path) => stat(path).then((s) => s.isFile() ? s.size : null, () => null),
+  copy: async (from, to) => writePrivateFile(to, await readFile(from)),
+  move: rename2,
+  head: async (path, count) => {
+    const handle = await open(path);
+    try {
+      const { buffer, bytesRead } = await handle.read(new Uint8Array(count), 0, count, 0);
+      return buffer.subarray(0, bytesRead);
+    } finally {
+      await handle.close();
+    }
+  },
+  contentId: async (path) => createHash("sha256").update(await readFile(path)).digest("hex").slice(0, 16)
 };
 function nodePreviewPages(env, host, template, log) {
-  return previewPages(files, env, host, template, log);
+  return {
+    placeOf: (sessionId) => previewPlace(env, host, sessionId),
+    write: async (place, ledger) => {
+      await writePreviewPages(files, place, ledger, template, Date.now()).catch((error) => log(previewFailure(error)));
+      await syncPointPictures(files, place, ledger, Date.now()).catch((error) => log(pictureFailure(error)));
+    },
+    copyPictures: (place, raw) => copyPointPictures(files, place, raw, TOOL_FIELDS.record, Date.now(), log)
+  };
 }
 
 // ../core/domain/ask-subject.ts
@@ -9703,38 +10097,50 @@ function withDeliveryId(lastActions, rows, at, message, id) {
     rows.includes(row) && action.at === at && action.delivery?.state === "queued" && action.delivery.id === undefined && action.delivery.message === message ? { ...action, delivery: { ...action.delivery, id } } : action
   ]));
 }
+function withDeliveries(action, change) {
+  const { at, delivery, earlierSends } = action;
+  const own = delivery && change({ at, delivery });
+  const earlier = earlierSends?.map((s) => ({ ...s, delivery: change(s) }));
+  const isSame = own === delivery && !earlier?.some((s, i) => s.delivery !== earlierSends?.[i]?.delivery);
+  if (isSame)
+    return action;
+  return { ...action, ...own ? { delivery: own } : {}, ...earlier ? { earlierSends: earlier } : {} };
+}
+var sendsWithId = (lastActions, id) => Object.entries(lastActions).flatMap(([row, action]) => [action, ...action.earlierSends ?? []].flatMap(({ at, delivery }) => delivery && ("id" in delivery) && delivery.id === id ? [{ row, at }] : []));
 function withArrival(lastActions, message, pressedAt, deliveryId) {
-  const isWaiting = (a) => (a.delivery?.state === "queued" || a.delivery?.state === "unconfirmed") && a.delivery.message === message;
+  const isWaiting = (d) => (d?.state === "queued" || d?.state === "unconfirmed") && d.message === message;
   let at = pressedAt;
   if (!deliveryId && at === undefined) {
     for (const action of Object.values(lastActions)) {
-      if (isWaiting(action) && action.delivery.id === undefined)
-        at = Math.min(at ?? Infinity, action.at);
+      for (const send of [action, ...action.earlierSends ?? []])
+        if (isWaiting(send.delivery) && send.delivery.id === undefined)
+          at = Math.min(at ?? Infinity, send.at);
     }
   }
   let next = lastActions;
   for (const [id, action] of Object.entries(lastActions)) {
-    const current = isWaiting(action) && (deliveryId ? action.delivery.id === deliveryId : action.delivery.id === undefined && action.at === at);
+    const isArriving = ({ at: sentAt, delivery }) => isWaiting(delivery) && (deliveryId ? delivery.id === deliveryId : delivery.id === undefined && sentAt === at);
+    const arrived = withDeliveries(action, (send) => isArriving(send) ? { state: "arrived" } : send.delivery);
     const prior = action.priorReply;
     const earlier = deliveryId && prior?.id === deliveryId && !prior.arrived ? prior : null;
-    if (!current && !earlier)
+    if (arrived === action && !earlier)
       continue;
     if (next === lastActions)
       next = { ...lastActions };
-    next[id] = earlier ? { ...action, priorReply: { id: earlier.id, arrived: true } } : { ...action, delivery: { state: "arrived" } };
+    next[id] = { ...arrived, ...earlier ? { priorReply: { id: earlier.id, arrived: true } } : {} };
   }
   return next;
 }
 function withQueuedUnconfirmed(lastActions, isLost = () => true) {
   return Object.fromEntries(Object.entries(lastActions).map(([id, a]) => [
     id,
-    a.delivery?.state === "queued" && isLost(a) ? { ...a, delivery: { ...a.delivery, state: "unconfirmed" } } : a
+    withDeliveries(a, (send) => send.delivery.state === "queued" && isLost({ ...a, ...send }) ? { ...send.delivery, state: "unconfirmed" } : send.delivery)
   ]));
 }
 function withUnconfirmed(lastActions, message, pressedAt, deliveryId) {
   return Object.fromEntries(Object.entries(lastActions).map(([id, action]) => [
     id,
-    action.delivery?.state === "queued" && action.delivery.message === message && (deliveryId ? action.delivery.id === deliveryId : pressedAt === undefined || action.delivery.id === undefined && action.at === pressedAt) ? { ...action, delivery: { ...action.delivery, state: "unconfirmed" } } : action
+    withDeliveries(action, ({ at, delivery }) => delivery.state === "queued" && delivery.message === message && (deliveryId ? delivery.id === deliveryId : pressedAt === undefined || delivery.id === undefined && at === pressedAt) ? { ...delivery, state: "unconfirmed" } : delivery)
   ]));
 }
 function withAcceptedSend(lastActions, rows, at, message, deliveryId) {
@@ -9748,7 +10154,10 @@ function withAcceptedSend(lastActions, rows, at, message, deliveryId) {
 function withQueuedDelivery(lastActions, rows, at, matches, delivery, deliveryId) {
   const changed = rows.flatMap((id) => {
     const a = lastActions[id];
-    return a?.at === at && (a.delivery?.state === "queued" || a.delivery?.state === "unconfirmed") && (deliveryId ? a.delivery.id === deliveryId : a.delivery.id === undefined) && matches(a.delivery.message) ? [[id, { ...a, delivery: delivery(a.delivery) }]] : [];
+    if (!a)
+      return [];
+    const next = withDeliveries(a, ({ at: sentAt, delivery: d }) => sentAt === at && (d.state === "queued" || d.state === "unconfirmed") && (deliveryId ? d.id === deliveryId : d.id === undefined) && matches(d.message) ? delivery(d) : d);
+    return next === a ? [] : [[id, next]];
   });
   return changed.length === 0 ? lastActions : { ...lastActions, ...Object.fromEntries(changed) };
 }
@@ -9758,20 +10167,20 @@ function withFailure(lastActions, rows, at, reason, deliveryId) {
 function withRewrite(lastActions, rows, at, message, entered, deliveryId) {
   return Object.fromEntries(Object.entries(lastActions).map(([id, action]) => [
     id,
-    rows.includes(id) && action.at === at && (action.delivery?.state === "queued" || action.delivery?.state === "unconfirmed") && (deliveryId ? action.delivery.id === deliveryId : action.delivery.id === undefined) && action.delivery.message === message ? { ...action, delivery: { ...action.delivery, message: entered } } : action
+    rows.includes(id) ? withDeliveries(action, ({ at: sentAt, delivery }) => sentAt === at && (delivery.state === "queued" || delivery.state === "unconfirmed") && (deliveryId ? delivery.id === deliveryId : delivery.id === undefined) && delivery.message === message ? { ...delivery, message: entered } : delivery) : action
   ]));
 }
 var PERSONS_CLOSES = new Set(["answered", "done", "dismissed"]);
+var isRowOpen = (ledger, id) => ledger.items.some((i) => i.id === id) || ledger.findings.some((f) => f.id === id);
 function reopenOnFailure(ledger, id, at) {
-  const isOpen = ledger.items.some((i) => i.id === id) || ledger.findings.some((f) => f.id === id);
-  if (isOpen)
+  if (isRowOpen(ledger, id))
     return withAnswersTakenBack(ledger, id, at);
   const closed = ledger.closed.findLast((c) => c.id === id);
   if (closed) {
     const isClosedByPress = closed.how === "answered" && closed.at === at;
     const isAnsweredInChat = closed.how === "update" && isPersonsAnswer(closed.outcome);
     const reopens = isClosedByPress || closed.at >= at && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat;
-    return closed.item && reopens ? withAnswersTakenBack(reopenItem(ledger, id), id, at) : ledger;
+    return withAnswersTakenBack(closed.item && reopens ? reopenItem(ledger, id) : ledger, id, at);
   }
   const finding = ledger.closedFindings.findLast((f) => f.id === id);
   return finding && finding.closedAt >= at && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger;
@@ -10447,6 +10856,8 @@ function reopenedOnRefusal(s, id, at) {
   const ledger = reopenOnFailure(s.ledger, id, at);
   if (ledger === s.ledger)
     return s;
+  if (!isRowOpen(ledger, id))
+    return { ...s, ledger };
   const last = s.ledger.closed.findLast((c) => c.id === id) ?? s.ledger.closedFindings.findLast((f) => f.id === id);
   const inbox = last?.how === "claude" ? null : s.told.inbox;
   return { ...s, ledger, told: { inbox, closed: s.told.closed.filter((c) => c !== id) } };
@@ -10507,6 +10918,9 @@ async function recoverStrandedCommands(host, current) {
   }, current));
   return after;
 }
+
+// ../core/domain/record-files.ts
+var NO_RECORD_FILES = { paths: NO_FOUND_PATHS, pictures: NO_POINT_PICTURES };
 
 // ../core/view/pr-refresh.ts
 var PR_REFRESH_LABEL = "Refresh PRs";
@@ -11441,13 +11855,15 @@ function withOptions(item, options) {
     ...points && options.length === 0 ? { points } : {}
   };
 }
-function withPoints(item, input) {
-  const points = item.kind === "question" ? recordedPoints(input, item.points) : undefined;
+function withPoints(item, input, pictures) {
+  const points = item.kind === "question" ? recordedPoints(input, item.points, pictures) : undefined;
   if (!points)
     return item;
   const { isDesignChoice, ...asked } = withOptions(item, []);
-  const previews = Object.fromEntries(points.flatMap((p) => p.preview ? [[p.name, p.preview]] : []));
-  return { ...asked, points, helps: item.helps.filter((h) => !isPreviewStep(h, previews)) };
+  const shown = Object.fromEntries(points.flatMap((p) => p.preview ? [[p.name, p.preview]] : []));
+  const { previews: given } = previewsOf(input, choicesOf({ options: [], points }));
+  const isShown = (h) => isPreviewStep(h, shown) || isPreviewStep(h, given);
+  return { ...asked, points, helps: item.helps.filter((h) => !isShown(h)) };
 }
 function changesDialogQuestion(before, after) {
   const key = (options) => options.toSorted().join(`
@@ -11493,14 +11909,14 @@ var BODY_FIELDS = [
   ["helps", "steps"],
   ["isDesignChoice", "design_choice"]
 ];
-function updatedItem(item, input, steps, now) {
+function updatedItem(item, input, steps, now, pictures) {
   const kind = input.kind === "question" || input.kind === "task" ? input.kind : item.kind;
   const ask = text4(input.ask) || item.ask;
   const options = Array.isArray(input.options) ? input.options : item.options;
   const reworded = withOptions({ ...withKind(item, kind), ask }, options);
   const recorded = kind === "question" ? withRecord2(reworded, input) : reworded;
   const stepped = steps ? withSteps(recorded, steps) : recorded;
-  const value = kind === "question" ? withPoints(withBody(withoutGivenBody(stepped, input), questionBody(input, stepped.options)), input) : stepped;
+  const value = kind === "question" ? withPoints(withBody(withoutGivenBody(stepped, input), questionBody(input, stepped.options)), input, pictures) : stepped;
   const read = (i, field) => field === "isDesignChoice" ? Boolean(i[field]) : i[field] ?? null;
   const same = (a, b, field) => JSON.stringify(read(a, field)) === JSON.stringify(read(b, field));
   const asKind = withKind(item, kind);
@@ -11555,20 +11971,20 @@ var SENT_PRESS_KINDS = {
   run: "handoff",
   done: "mark"
 };
-function applyExchangeUpdate(ledger, update, exchange, now, promptAt, below = []) {
+function applyExchangeUpdate(ledger, update, exchange, now, promptAt, below = [], isAsking = hasUnansweredPoint) {
   const press = exchange.press;
   const talkedAboutId = press && SENT_PRESS_KINDS[press.action] === "talk" ? press.id : null;
   const checked = exchangeChecked(ledger, update, [exchange]);
   const closed = checked.closed.filter((c) => c.id !== talkedAboutId);
-  return applyUpdate(ledger, { ...checked, closed }, now, exchange.turn, promptAt, below);
+  return applyUpdate(ledger, { ...checked, closed }, now, exchange.turn, promptAt, below, isAsking);
 }
-function applyCatchUp(ledger, update, read, now, promptAt, below = []) {
-  return applyUpdate(ledger, exchangeChecked(ledger, update, read), now, ledger.turn, promptAt, below);
+function applyCatchUp(ledger, update, read, now, promptAt, below = [], isAsking = hasUnansweredPoint) {
+  return applyUpdate(ledger, exchangeChecked(ledger, update, read), now, ledger.turn, promptAt, below, isAsking);
 }
 function withoutNewAsks(u) {
   return { ...u, added: [], todos: [] };
 }
-function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
+function applyUpdate(ledger, u, now, turn, promptAt = now, below = [], isAsking = hasUnansweredPoint) {
   const optionsOf = (c) => c.options ?? ledger.items.find((i) => i.id === c.id)?.options ?? [];
   const stillAsked = new Set(u.updated.filter((c) => c.options || c.rec && !withdrawsRec(c.rec, optionsOf(c))).map((c) => c.id));
   const isPutOffFinding = (c) => ledger.findings.some((f) => f.id === c.id) && PUT_OFF2.test(c.outcome);
@@ -11583,7 +11999,7 @@ function applyUpdate(ledger, u, now, turn, promptAt = now, below = []) {
     const helps = u.helped.filter((h) => h.id === item.id).reduce((all, h) => withHelp(all, h.help), item.helps);
     const isQuestionBackOutcome = outcome !== undefined && isQuestionBack(outcome);
     const isAnswer = outcome !== undefined && isPersonsAnswer(outcome);
-    const isClosing = outcome !== undefined && !isQuestionBackOutcome && !repeatsEarlierOutcome(closed, { id: item.id, outcome }) && (isAnswer ? !isAnswerForOther(item, outcome, ledger.items) : item.from !== "record");
+    const isClosing = outcome !== undefined && !isQuestionBackOutcome && !isAsking(item) && !repeatsEarlierOutcome(closed, { id: item.id, outcome }) && (isAnswer ? !isAnswerForOther(item, outcome, ledger.items) : item.from !== "record");
     if (isClosing)
       closed.push(closedRecord(item, { outcome, how: "update" }, now));
     else
@@ -11828,8 +12244,8 @@ function keptChoicesText(open, input, fields) {
   const isOtherOptions = Array.isArray(given) && (hasPoints || kept.length > 0) && key(given) !== key(kept);
   return isOtherOptions && fields.record.includes("id") ? ` It kept its own ${hasPoints ? "points" : "options"}. To replace them, record it again with id ${open.id}.` : "";
 }
-function recordItem(host, ledger, raw, now, fields, earlier = [], reopenResult, foundPaths = NO_FOUND_PATHS, unsent = NO_UNSENT) {
-  const read = readRecordInput(raw, null, foundPaths, fields);
+function recordItem(host, ledger, raw, now, fields, earlier = [], reopenResult, files = NO_RECORD_FILES, unsent = NO_UNSENT) {
+  const read = readRecordInput(raw, null, files.paths, fields);
   const ignored = ignoredText(read.ignored);
   if (read.problems.length > 0)
     return unchanged(ledger, refusalText(read.problems) + ignored);
@@ -11862,8 +12278,8 @@ function recordItem(host, ledger, raw, now, fields, earlier = [], reopenResult, 
     return unchanged(ledger, settledRefusal(r.record, unsent, fields));
   const before = r.ledger.items.find((i) => i.id === r.id);
   const bodied = before && withInstructions(withBody(before, body), instructions);
-  const after = bodied && (takesPoints(bodied) ? withPoints(bodied, input) : bodied);
-  const leftOut = stepsLeftOutText(kind, read.steps) + (kind === "question" ? previewsLeftOutText(input, choicesOf({ options, points })) : "") + ignored;
+  const after = bodied && (takesPoints(bodied) ? withPoints(bodied, input, files.pictures) : bodied);
+  const leftOut = stepsLeftOutText(kind, read.steps) + (kind === "question" ? previewsLeftOutText(input, choicesOf({ options, points })) : "") + picturesLeftOutText(input, after?.points) + ignored;
   const noCommand = after ? commandStepProblem(after, fields.record) : "";
   if (noCommand)
     return unchanged(ledger, refusalText([noCommand]) + ignored);
@@ -11981,18 +12397,18 @@ function reopenDismissedFinding(host, ledger, dismissed, raw) {
     personLine: `Reopened: ${u.value.title}`
   };
 }
-function itemRecord(ledger, item, { raw, now, fields, foundPaths, below, unsent }) {
-  const read = readRecordInput(raw, item, foundPaths, fields);
+function itemRecord(ledger, item, { raw, now, fields, files, below, unsent }) {
+  const read = readRecordInput(raw, item, files.paths, fields);
   const ignored = ignoredText(read.ignored);
   if (read.problems.length > 0)
     return { refusal: refusalText(read.problems) + ignored };
-  const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now);
+  const u = updatedItem(item, read.input, Array.isArray(raw.steps) ? read.steps : null, now, files.pictures);
   const isStepsCheckDue = u.changed.some((field) => ["ask", "kind", "steps", "plain steps"].includes(field));
   const noCommand = isStepsCheckDue ? commandStepProblem(u.value, fields.record) : "";
   const refusal = reaskRefusal(ledger, item, u.value, { below, unsent, fields }) || (noCommand ? refusalText([noCommand]) : "");
   if (refusal)
     return { refusal: refusal + ignored };
-  const leftOut = stepsLeftOutText(u.value.kind, read.steps) + (u.value.kind === "question" ? previewsLeftOutText(read.input, choicesOf(u.value)) : "") + ignored;
+  const leftOut = stepsLeftOutText(u.value.kind, read.steps) + (u.value.kind === "question" ? previewsLeftOutText(read.input, choicesOf(u.value)) : "") + picturesLeftOutText(read.input, u.value.points) + ignored;
   const whyDropped = u.isWhyDropped ? " Its old why was dropped, since it was for the old rec." : "";
   const kindDropped = u.kindDropped.length > 0 ? ` Its ${fieldList(u.kindDropped)} went, since a ${u.value.kind} has none.` : "";
   return {
@@ -12042,7 +12458,7 @@ function reopenDismissedItem(ledger, dismissed, call) {
   };
 }
 function recordInPlaceOf(ledger, dismissed, call) {
-  const { host, raw, now, fields, foundPaths, below, unsent } = call;
+  const { host, raw, now, fields, files, below, unsent } = call;
   const { id: _id, ...input } = raw;
   const repeated = input.kind === "finding" ? undefined : repeatedBelow(below, trimmed(input.ask));
   if (repeated)
@@ -12052,11 +12468,11 @@ function recordInPlaceOf(ledger, dismissed, call) {
     closed: ledger.closed.filter((c) => c !== dismissed),
     closedFindings: ledger.closedFindings.filter((f) => f !== dismissed)
   };
-  const answer = recordItem(host, without, input, now, fields, [], undefined, foundPaths, unsent);
+  const answer = recordItem(host, without, input, now, fields, [], undefined, files, unsent);
   return answer.ledger === without ? unchanged(ledger, answer.result) : answer;
 }
-function recordById(host, ledger, raw, now, fields, foundPaths = NO_FOUND_PATHS, below = [], unsent = NO_UNSENT) {
-  const call = { host, raw, now, fields, foundPaths, below, unsent };
+function recordById(host, ledger, raw, now, fields, files = NO_RECORD_FILES, below = [], unsent = NO_UNSENT) {
+  const call = { host, raw, now, fields, files, below, unsent };
   const id = trimmed(raw.id).replace(/^\[|\]$/g, "");
   const finding = ledger.findings.find((f) => f.id === id);
   if (finding)
@@ -12095,7 +12511,7 @@ function delegateRefusal(delegate) {
   const route = delegate.brief ? `Put this one where your brief, ${delegate.brief}, says.` : `Send this one to ${delegateRoute(delegate)}. That session asks the user what only they can decide.`;
   return `Not recorded: this is a delegate session, so the user's inbox does not take its questions or tasks. ${route} Findings are still recorded.`;
 }
-function toolAnswer(host, ledger, prViews, tool, input, now, presses, fields, delegate, earlier = [], below = [], foundPaths = NO_FOUND_PATHS) {
+function toolAnswer(host, ledger, prViews, tool, input, now, presses, fields, delegate, earlier = [], below = [], files = NO_RECORD_FILES) {
   const unsent = unsentAnswers(ledger.closed, presses.lastActions);
   switch (tool) {
     case "record": {
@@ -12103,11 +12519,11 @@ function toolAnswer(host, ledger, prViews, tool, input, now, presses, fields, de
       if (delegate && isAsk)
         return unchanged(ledger, delegateRefusal(delegate));
       if (trimmed(input.id) !== "")
-        return recordById(host, ledger, input, now, fields, foundPaths, below, unsent);
+        return recordById(host, ledger, input, now, fields, files, below, unsent);
       const repeated = isAsk ? repeatedBelow(below, trimmed(input.ask)) : undefined;
       if (repeated)
         return unchanged(ledger, repeatedBelowRefusal(repeated));
-      return recordAfterCompare(host, ledger, input, now, presses, fields, foundPaths, unsent) ?? recordAfterOwnClose(host, ledger, input, now, presses, fields, foundPaths, unsent) ?? recordItem(host, ledger, input, now, fields, earlier, undefined, foundPaths, unsent);
+      return recordAfterCompare(host, ledger, input, now, presses, fields, files, unsent) ?? recordAfterOwnClose(host, ledger, input, now, presses, fields, files, unsent) ?? recordItem(host, ledger, input, now, fields, earlier, undefined, files, unsent);
     }
     case "close":
       return recordClose(host, ledger, input, now, presses);
@@ -12135,24 +12551,24 @@ function isRecordedAfterCompare(ledger, id, presses) {
     return false;
   return isAfterCompareThisTurn(id, item.reportedAt, presses);
 }
-function recordReopened(host, ledger, closedId, input, now, fields, foundPaths, unsent, reopenResult) {
-  const r = recordItem(host, reopenItem(ledger, closedId), input, now, fields, [], reopenResult, foundPaths, unsent);
+function recordReopened(host, ledger, closedId, input, now, fields, files, unsent, reopenResult) {
+  const r = recordItem(host, reopenItem(ledger, closedId), input, now, fields, [], reopenResult, files, unsent);
   const reopened = r.ledger.items.find((i) => i.id === closedId && i.reportedAt === now);
   return reopened ? r : null;
 }
-function recordAfterCompare(host, ledger, input, now, presses, fields, foundPaths, unsent) {
+function recordAfterCompare(host, ledger, input, now, presses, fields, files, unsent) {
   const isClosedAfterCompare = (c) => c.how === "claude" && c.kind === "question" && isAfterCompareThisTurn(c.id, c.at, presses);
   const closed = ledger.closed.findLast(isClosedAfterCompare);
-  return closed ? recordReopened(host, ledger, closed.id, input, now, fields, foundPaths, unsent) : null;
+  return closed ? recordReopened(host, ledger, closed.id, input, now, fields, files, unsent) : null;
 }
-function recordAfterOwnClose(host, ledger, input, now, presses, fields, foundPaths, unsent) {
+function recordAfterOwnClose(host, ledger, input, now, presses, fields, files, unsent) {
   const { turnStartedAt } = presses;
   if (turnStartedAt === null)
     return null;
   const ask = trimmed(input.ask);
   const isRepeatOfOwnCloseThisTurn = (c) => c.closedBy === "agent" && c.how === "answered" && c.at >= turnStartedAt && c.kind === input.kind && sameAsk(c.ask, ask);
   for (const closed of ledger.closed.filter(isRepeatOfOwnCloseThisTurn).toReversed()) {
-    const r = recordReopened(host, ledger, closed.id, input, now, fields, foundPaths, unsent, (id, reopened, leftOut, changes) => `Reopened: you closed it earlier in this turn. The user sees it in ${host.surface} again. This record ${changes.length > 0 ? changes.join(" and ") : "changed none of its fields"}.` + closeIdText(id) + leftOut + missingText(reopened, fields.record));
+    const r = recordReopened(host, ledger, closed.id, input, now, fields, files, unsent, (id, reopened, leftOut, changes) => `Reopened: you closed it earlier in this turn. The user sees it in ${host.surface} again. This record ${changes.length > 0 ? changes.join(" and ") : "changed none of its fields"}.` + closeIdText(id) + leftOut + missingText(reopened, fields.record));
     if (r)
       return r;
   }
@@ -12264,16 +12680,16 @@ function isSamePart(a, b) {
 }
 var holdsPart = (draft, sent) => draft !== undefined && (sent.points ? hasAnswers(draft) : draft.text.trim() !== "");
 var holdsSent = (draft, sent) => draft !== undefined && isSamePart({ text: draft.text.trim(), ...sent.points ? { points: givenAnswers(draft.points) } : {} }, sent);
+var orNoDraft = (draft) => hasWords(draft) || Object.keys(draft.tookBack ?? {}).length > 0 ? draft : undefined;
 function withoutPart(draft, sent) {
   if (draft === undefined)
     return;
   const { points, seed: _seed, ...rest } = draft;
-  const left = sent.points ? { ...draft, points: {} } : { ...rest, text: "", ...points ? { points } : {} };
-  return hasWords(left) ? left : undefined;
+  return orNoDraft(sent.points ? { ...draft, points: {} } : { ...rest, text: "", ...points ? { points } : {} });
 }
 function withPart(draft, sent, since) {
   if (sent.points)
-    return { text: "", since, ...draft, points: { ...sent.points, ...draft?.points } };
+    return { text: "", since, ...draft, points: { ...sent.points, ...withoutBlanks(draft?.points ?? {}) } };
   return { ...withoutPart(draft, sent) ?? { since }, text: sent.text };
 }
 function withDraft(drafts, row, draft) {
@@ -12285,16 +12701,37 @@ function withDraft(drafts, row, draft) {
 function editsSentReply(sent, before, after) {
   return sent !== undefined && !sent.isDraftCleared && holdsSent(before, sent) && !holdsSent(after, sent);
 }
-var isStillSending = (view, id) => view.sendingReplies?.includes(id) === true;
 function itemAsSent(view, id) {
   const item = allRows(view).find((r) => r.id === id)?.item;
-  if (!item)
-    return null;
-  return isStillSending(view, id) ? item : withConfirmedAnswers(item, view.lastActions[id]);
+  return item ? itemWithSent(item, view.lastActions[id], view.sendingAnswers ?? []) : null;
 }
-function unconfirmedAnswers(view, id) {
-  const last = view.lastActions[id];
-  return last?.delivery?.state === "unconfirmed" && !isStillSending(view, id) ? last.points : undefined;
+var latestIn = (view, id) => latestAnswers(view.lastActions[id], view.sendingAnswers ?? []);
+function unsentPointAnswers(view, id, draft) {
+  const answers = { ...draft?.points };
+  for (const [name, { at, answer, went }] of Object.entries(latestIn(view, id))) {
+    const key = answerKey(answers, name);
+    const isAnswered = key !== undefined && answers[key]?.comment?.trim() !== "";
+    if (went !== "lost" || draft?.tookBack?.[name] === at || isAnswered)
+      continue;
+    if (key !== undefined)
+      delete answers[key];
+    answers[name] = answer;
+  }
+  return answers;
+}
+var earlierSendOf = (sent, last) => sent.points && last?.earlierSends?.findLast((s) => s.at > (sent.atBefore ?? -Infinity) && isSamePart({ text: "", points: s.points }, sent));
+function earlierFate(sent, last) {
+  if (!sent.points || isReplySaved(sent, last))
+    return null;
+  const send = earlierSendOf(sent, last);
+  if (!send)
+    return sent.isConfirmed && last.at > (sent.atBefore ?? -Infinity) ? "release" : null;
+  const { state } = send.delivery;
+  if (state === "arrived" || !sendsToKeep(last).includes(send))
+    return "release";
+  if (state === "unconfirmed")
+    return state;
+  return state === "failed" ? "keep" : "wait";
 }
 var isReplySaved = (sent, last) => last?.reply !== undefined && last.at !== sent.atBefore && isSamePart({ text: last.reply.trim(), ...last.points ? { points: last.points } : {} }, sent);
 function isReplyWaiting(sent, last) {
@@ -12316,7 +12753,7 @@ function opensWithoutSentText(sent, view, row, isOut) {
   const sending = sent.isDraftCleared === undefined && last?.delivery?.state === "unconfirmed" && (isOut || view?.sendingReplies?.includes(row) === true);
   return isReplyWaiting(sent, last) || sending;
 }
-var isReplyUnsent = (sent, last) => isReplySaved(sent, last) || !sent.isConfirmed || sent.deliveryId !== undefined && last?.priorReply?.id === sent.deliveryId && !last.priorReply.arrived;
+var isReplyUnsent = (sent, last) => isReplySaved(sent, last) || !sent.isConfirmed || sent.deliveryId !== undefined && last?.priorReply?.id === sent.deliveryId && !last.priorReply.arrived || earlierSendOf(sent, last) !== undefined;
 function isReplyTaken(ui, view, r) {
   const sent = ui.sentReplies[r.id];
   const last = view.lastActions[r.id];
@@ -12343,12 +12780,15 @@ function withWaitingReplyOut(ui, view, id, opens) {
     sentReplies: { ...ui.sentReplies, [id]: { ...sent, isDraftCleared: true } }
   };
 }
-function draftSending(ui, row, sent, now) {
+function draftSending(ui, view, row, sent, now) {
   const before = ui.drafts[row];
   const prior = ui.sentReplies[row];
   const isPriorOfOtherKind = prior !== undefined && prior.points === undefined !== (sent.points === undefined);
-  const draft = isPriorOfOtherKind && holdsSent(before, prior) ? withoutPart(before, prior) : before;
+  const isPriorOpen = prior?.points !== undefined && sentFate(ui, view, row, now) !== "release";
+  const isPriorOver = isPriorOfOtherKind && !isPriorOpen && holdsSent(before, prior);
   const since = before?.since ?? now;
+  const withPrior = prior && isPriorOpen && prior.isDraftCleared ? withPart(before, prior, since) : before;
+  const draft = isPriorOver ? withoutPart(before, prior) : withPrior;
   return sent.points ? { text: "", ...draft, since, points: { ...sent.points } } : { ...withPart(draft, sent, since), since };
 }
 function sentFate(ui, view, row, now) {
@@ -12361,6 +12801,9 @@ function sentFate(ui, view, row, now) {
 function replyFate(sent, last, isOut) {
   if (last === undefined)
     return sent.atBefore === null && isOut ? "wait" : sent.isConfirmed ? "release" : "keep";
+  const earlier = earlierFate(sent, last);
+  if (earlier !== null)
+    return earlier;
   if (sent.deliveryId && last.priorReply?.id === sent.deliveryId)
     return last.priorReply.arrived ? "release" : "unconfirmed";
   if (!isReplySaved(sent, last))
@@ -12425,10 +12868,10 @@ var TYPED_SAVE_MS = 1000;
 var orNull = (typed) => Object.keys(typed.drafts).length + Object.keys(typed.sent).length === 0 ? null : typed;
 function sentPartOf(typed, row) {
   const reply = typed.sent[row];
+  if (reply?.points)
+    return { text: "", points: reply.points };
   const text = reply?.text ?? typed.drafts[row]?.text.trim();
-  if (!reply || text === undefined)
-    return null;
-  return reply.points ? { text, points: reply.points } : { text };
+  return reply && text !== undefined ? { text } : null;
 }
 var isInDraft = (reply) => reply.points ? !reply.isDraftCleared : reply.text === undefined;
 function typedWords(ui, lastActions) {
@@ -12437,9 +12880,9 @@ function typedWords(ui, lastActions) {
   for (const [row, { pressId: _pressId, text, ...reply }] of Object.entries(ui.sentReplies)) {
     const isOver = !reply.points && holdsPart(drafts[row], { text });
     if (!reply.isDraftCleared && holdsSent(drafts[row], { ...reply, text }))
-      sent[row] = reply.points ? { ...reply, text } : reply;
+      sent[row] = reply;
     else if (!isOver && reply.isDraftCleared)
-      sent[row] = { ...reply, text };
+      sent[row] = reply.points ? reply : { ...reply, text };
   }
   return settledTyped({ drafts, sent }, lastActions);
 }
@@ -12458,8 +12901,8 @@ function settledTyped(typed, lastActions) {
   let drafts = typed.drafts;
   const sent = { ...typed.sent };
   for (const [row, reply] of arrived) {
-    if (isInDraft(reply))
-      drafts = withDraft(drafts, row, withoutPart(drafts[row], reply));
+    const left = isInDraft(reply) ? withoutPart(drafts[row], reply) : drafts[row];
+    drafts = withDraft(drafts, row, left && hasWords(left) ? left : undefined);
     delete sent[row];
   }
   return orNull({ drafts, sent });
@@ -15081,6 +15524,7 @@ var STORED_KEYS = new Set([
   "press",
   "drawnVersions",
   "sendingReplies",
+  "sendingAnswers",
   "item",
   "finding",
   "option"
@@ -15119,12 +15563,15 @@ function undrawableView(s, now, settleWindowMs, holds = NO_HOLDS, notes = {}, ca
     const isSending = send.phase === "attempting" && last !== undefined && isReplyAction(last.action) && last.delivery?.state === "unconfirmed" && last.delivery.id === send.deliveryId;
     return isSending && send.row ? [send.row] : [];
   });
+  const underWay = sendingIds(s.sent);
+  const sendingAnswers = Object.values(lastActions).some((last) => last.points || last.earlierSends) ? underWay : [];
   const linkTargets = linkTargetsOf(s, { prs, findings: inbox.findings, lastActions, sync, turns: s.presence }, now);
   const steps = stepsPage(s, now, linkTargets, sync, null, Object.keys(holds.replies));
   const choiceIds = steps.note?.decided.map((d) => d.id) ?? [];
   const rowIds = [...allRows(inbox).map((r) => r.id), GOAL_KEYS_ID, ...choiceIds, "session"];
   const undrawable = {
     ...sendingReplies.length > 0 && { sendingReplies },
+    ...sendingAnswers.length > 0 && { sendingAnswers },
     ...inbox,
     lastActions,
     turns: { turnsStarted: s.presence.turnsStarted, turnsApplied: s.presence.turnsApplied },
@@ -15217,6 +15664,7 @@ function pressOn(s, p, at, drawn, texts, localPressId) {
   const r = applyPress(s.ledger, s.lastActions[p.id], p, {
     ...ctx,
     holdMs: drawn.settleWindowMs,
+    sending: sendingIds(s.sent),
     sessionPrs: sessionPrs(s),
     answerMessage: texts.answerMessage,
     comparePage: texts.comparePage,
@@ -15240,11 +15688,13 @@ function markInterrupted(s, interrupted) {
   if (!s.sent.some(isCutOff))
     return s;
   const cutOffIds = new Set(s.sent.flatMap((x) => isCutOff(x) && x.deliveryId !== null ? [x.deliveryId] : []));
-  const lastActions = Object.fromEntries(Object.entries(s.lastActions).map(([id, last]) => {
-    const delivery = last.delivery;
-    const isCutOffRow = delivery?.state === "queued" && delivery.id !== undefined && cutOffIds.has(delivery.id);
-    return [id, isCutOffRow ? { ...last, delivery: { ...delivery, state: "unconfirmed" } } : last];
-  }));
+  const lastActions = Object.fromEntries(Object.entries(s.lastActions).map(([id, last]) => [
+    id,
+    withDeliveries(last, ({ delivery }) => {
+      const isCutOffSend = delivery.state === "queued" && delivery.id !== undefined && cutOffIds.has(delivery.id);
+      return isCutOffSend ? { ...delivery, state: "unconfirmed" } : delivery;
+    })
+  ]));
   return { ...s, lastActions, sent: s.sent.map((x) => isCutOff(x) ? { ...x, phase: "uncertain" } : x) };
 }
 function withQueueLost(s) {
@@ -15311,14 +15761,11 @@ function completedAttempt(state, deliveryId, outcome) {
   let lastActions = state.lastActions;
   if (accepted) {
     const queued = !arrived && !earlierUnknown;
-    for (const [id, action] of Object.entries(lastActions)) {
-      const delivery = action.delivery;
-      if (!delivery || !("id" in delivery) || delivery.id !== deliveryId)
-        continue;
+    for (const { row, at } of sendsWithId(lastActions, deliveryId)) {
       if (text !== attempt.text)
-        lastActions = withRewrite(lastActions, [id], action.at, attempt.text, text, deliveryId);
+        lastActions = withRewrite(lastActions, [row], at, attempt.text, text, deliveryId);
       if (queued)
-        lastActions = withAcceptedSend(lastActions, [id], action.at, text, deliveryId);
+        lastActions = withAcceptedSend(lastActions, [row], at, text, deliveryId);
     }
     if (arrived)
       lastActions = withArrival(lastActions, text, undefined, deliveryId);
@@ -15337,9 +15784,9 @@ function completedAttempt(state, deliveryId, outcome) {
   };
   return { session, carried: { ids, arrived } };
 }
-function recorded(host, s, tool, args, now, fields, delegate, earlier = [], below = [], foundPaths = NO_FOUND_PATHS) {
+function recorded(host, s, tool, args, now, fields, delegate, earlier = [], below = [], files = NO_RECORD_FILES) {
   const presses = { lastActions: s.lastActions, turnStartedAt: s.presence.turnStartedAt };
-  const r = toolAnswer(host, s.ledger, s.prViews, tool, args, now, presses, fields, delegate, earlier, below, foundPaths);
+  const r = toolAnswer(host, s.ledger, s.prViews, tool, args, now, presses, fields, delegate, earlier, below, files);
   const ledger = withOrderStatuses(r.ledger, s.prViews.views);
   const isOpen = (id) => ledger.items.some((i) => i.id === id);
   const told = { ...s.told, closed: s.told.closed.filter((id) => !isOpen(id)) };
@@ -15646,6 +16093,9 @@ async function rerunRun(host, e) {
 `)[0] || `${cli} exited with ${r.exitCode}`;
 }
 
+// ../core/view/click-run.ts
+var turnsAgain = (startedOn, turns) => startedOn !== null && startedOn === turns;
+
 // ../core/view/fold-all.ts
 var statusFoldsOf = ({ steps }) => {
   const { note } = steps;
@@ -15800,6 +16250,12 @@ function isGuardedPress(ui, tab, id, by, now) {
   const isJustMoved = pressMovedAt !== undefined && now < pressMovedAt + PRESS_GUARD_MS;
   const isKeyHeld = by === "key" && cursorId === id && isJustMoved;
   return isKeyHeld || isGuardedRow(ui, tab, id, now) && guard?.by === by;
+}
+function isGuardedTitle(ui, tab, id, by, now) {
+  if (!isRowTab(tab))
+    return false;
+  const isClickAgain = by === "click" && turnsAgain(ui.selection[tab].guard?.startedOn ?? null, id);
+  return !isClickAgain && isGuardedPress(ui, tab, id, by, now);
 }
 var withCursor = (ui, tab, cursor) => {
   const opened = ui.handOffOpened ?? null;
@@ -15960,24 +16416,31 @@ function foldRow(ui, view, id, isCollapsed, now) {
   const next = collapseRow(ui, view, id, isCollapsed, now);
   return isCollapsed || !isRowTab(ui.tab) ? next : withCommands(next.ui, ...next.commands, revealOf(ui.tab, id));
 }
+function selectByTitle(ui, view, tab, id, by, now) {
+  const next = selectRow(ui, view, tab, id, by, now);
+  const cursor = next.selection[tab];
+  if (cursor.guard === null)
+    return next;
+  return withCursor(next, tab, { ...cursor, guard: { ...cursor.guard, startedOn: id } });
+}
 function titlePress(ui, view, id, by, now) {
   const tab = ui.tab;
   if (!isRowTab(tab))
     return withCommands(ui);
   if (collapsedOf(ui, view).includes(id)) {
     const expanded = foldRow(ui, view, id, false, now);
-    return { ...expanded, ui: selectRow(expanded.ui, view, tab, id, by, now) };
+    return { ...expanded, ui: selectByTitle(expanded.ui, view, tab, id, by, now) };
   }
   if (selectedOf(ui, view, tab) !== id)
-    return withCommands(selectRow(ui, view, tab, id, by, now), revealOf(tab, id));
-  return isGuardedPress(ui, tab, id, by, now) ? withCommands(ui) : collapseRow(ui, view, id, true, now);
+    return withCommands(selectByTitle(ui, view, tab, id, by, now), revealOf(tab, id));
+  return isGuardedTitle(ui, tab, id, by, now) ? withCommands(ui) : collapseRow(ui, view, id, true, now);
 }
 var withOnly = (list, x, isIn) => isIn ? list.includes(x) ? [...list] : [...list, x] : list.filter((y) => y !== x);
 function setStatusFold(ui, id, isOpen) {
-  const pressed = withOnly(ui.statusUnfolded, id, isOpen);
+  const isListed = isOpen ?? !ui.statusUnfolded.includes(id);
+  const pressed = withOnly(ui.statusUnfolded, id, isListed);
   const readForm = readFoldOfReply(id);
-  const isShut = isOpen;
-  return { ...ui, statusUnfolded: readForm === null ? pressed : withOnly(pressed, readForm, !isShut) };
+  return { ...ui, statusUnfolded: readForm === null ? pressed : withOnly(pressed, readForm, !isListed) };
 }
 function foldAll2(ui, view, isOpening, now) {
   const drawn = { statusUnfolded: ui.statusUnfolded, collapsed: collapsedOf(ui, view) };
@@ -16037,7 +16500,8 @@ var isListed = (view, id) => allRows(view).some((r) => r.id === id) || prRowIds(
 function openField(ui, view, id, seed, now) {
   const { draft: kept, sentReplies } = withWaitingReplyOut(ui, view, id, "field");
   const isSeeded = seed !== undefined && !(kept && hasTypedWords(kept));
-  const draft = isSeeded ? { text: seed, since: now, seed } : kept ?? { text: "", since: now };
+  const tookBack = kept?.tookBack ? { tookBack: kept.tookBack } : {};
+  const draft = isSeeded ? { text: seed, since: now, seed, ...tookBack } : kept ?? { text: "", since: now };
   const drafts = { ...ui.drafts, [id]: draft };
   const next = { ...ui, typing: id, pointsPage: null, drafts, sentReplies, repliedOn: null };
   const isAtCursor = selectedOf(ui, view, ui.tab) === id;
@@ -16062,7 +16526,8 @@ function closeField(ui, view, id, isDiscard, now) {
   const { [id]: _sent, ...others } = ui.sentReplies;
   const sentReplies = isSentDraft(ui, id) ? others : ui.sentReplies;
   const next = releasedDrafts({ ...ui, typing, drafts, sentReplies }, view, now);
-  const isReplyBack = next.drafts[id] !== undefined;
+  const back = next.drafts[id];
+  const isReplyBack = back !== undefined && hasWords(back);
   return withCommands(isReplyBack ? next : { ...next, discarded: { ...keptDiscards(ui.discarded, ui.shownSince), [id]: now } });
 }
 function heldReplyOf(view, id) {
@@ -16143,7 +16608,7 @@ function press(ui, view, p, by, now) {
       typing: next.typing === rowId ? null : next.typing,
       pointsPage: next.pointsPage?.id === rowId ? null : next.pointsPage,
       handOffOpened: next.handOffOpened?.id === rowId ? null : next.handOffOpened,
-      drafts: { ...next.drafts, [rowId]: draftSending(next, rowId, p.action === "type" ? p : reply, now) },
+      drafts: { ...next.drafts, [rowId]: draftSending(next, view, rowId, p.action === "type" ? p : reply, now) },
       sentReplies: { ...next.sentReplies, [rowId]: { pressId, ...reply, atBefore, isConfirmed: false } }
     };
   }
@@ -16516,17 +16981,28 @@ var without2 = (answers, key) => {
   const { [key]: _gone, ...others } = answers;
   return others;
 };
-var withoutBlanks = (answers) => {
-  const given = givenAnswers(answers);
-  return Object.fromEntries(Object.entries(answers).filter(([name]) => given[name] !== undefined));
+var answerNamed = (answers, name) => {
+  const key = answerKey(answers, name);
+  return key === undefined ? undefined : answers[key];
 };
+function withAnswers(draft, before, after, latest) {
+  const own = { ...after };
+  const tookBack = { ...draft.tookBack };
+  for (const [name, { at, answer }] of Object.entries(latest)) {
+    const now = answerNamed(after, name);
+    const was = answerNamed(before, name);
+    if (now === answer)
+      delete own[name];
+    else if (was && isSameAnswer(was, answer) && !(now && isSameAnswer(now, answer)))
+      tookBack[name] = at;
+  }
+  return { ...draft, points: own, ...Object.keys(tookBack).length > 0 ? { tookBack } : {} };
+}
 function openPoints(ui, view, id, now) {
   if (!itemAsSent(view, id)?.points)
     return withCommands(ui);
   const { draft, sentReplies } = withWaitingReplyOut(ui, view, id, "points");
-  const unconfirmed = draft && hasAnswers(draft) ? undefined : unconfirmedAnswers(view, id);
-  const opened = { text: "", since: now, ...draft, ...unconfirmed ? { points: unconfirmed } : {} };
-  const drafts = { ...ui.drafts, [id]: opened };
+  const drafts = { ...ui.drafts, [id]: { text: "", since: now, ...draft } };
   const next = { ...ui, typing: null, pointsPage: { id, field: null }, drafts, sentReplies, repliedOn: null };
   return withCommands(withCursorKeptOn(next, ui, view, id));
 }
@@ -16583,44 +17059,80 @@ function pointsStep(ui, view, e, now) {
   const draft = ui.drafts[open.id] ?? { text: "", since: now };
   if (e.type === "leave-points") {
     const left = { ...draft, points: withoutBlanks(draft.points ?? {}) };
-    const drafts = withDraft(ui.drafts, open.id, hasWords(left) ? left : undefined);
+    const drafts = withDraft(ui.drafts, open.id, orNoDraft(left));
     return withCommands(releasedDrafts({ ...ui, pointsPage: null, drafts }, view, now));
   }
   const item = itemAsSent(view, open.id);
   if (!item)
     return withCommands(ui);
-  const { field, answers } = pointsAfter({ field: open.field, answers: draft.points ?? {} }, item, e);
-  const next = withDraftEdited(ui, open.id, { ...draft, points: answers });
+  const unsent = unsentPointAnswers(view, open.id, draft);
+  const { field, answers } = pointsAfter({ field: open.field, answers: unsent }, item, e);
+  const next = withDraftEdited(ui, open.id, withAnswers(draft, unsent, answers, latestIn(view, open.id)));
   return withCommands({ ...next, pointsPage: { id: open.id, field } });
 }
-function commentsAsText(draft) {
-  const comments = Object.entries(givenAnswers(draft.points)).flatMap(([name, { comment }]) => comment === null ? [] : [`${name}: ${comment}`]);
-  return [draft.text, ...comments].filter((words) => words.trim() !== "").join(`
-`);
+var commentsAsText = (answers) => Object.entries(givenAnswers(answers)).flatMap(([name, { comment }]) => comment === null ? [] : [`${name}: ${comment}`]);
+function lostCommentsSeed(ui, view, id) {
+  const item = itemAsSent(view, id);
+  if (!item || item.points || hasReplacedSends(view.lastActions[id]))
+    return;
+  const lost = commentsAsText(unsentPointAnswers(view, id, ui.drafts[id]));
+  return lost.length > 0 ? lost.join(`
+`) : undefined;
 }
-function draftAsRead(draft, item) {
-  if (!draft.points)
-    return draft;
-  const { points: answers, ...rest } = draft;
-  if (!item.points)
-    return hasWords(draft) ? { ...rest, text: commentsAsText(draft) } : rest;
-  const isSent = ([name, answer]) => {
-    const sent = item.points?.find((p) => sameText(p.name, name))?.answer;
-    return sent !== undefined && isSameAnswer(sent, answer);
+function draftWithoutPoints(draft) {
+  const { points: _points, ...rest } = draft;
+  return {
+    ...rest,
+    text: [draft.text, ...commentsAsText(draft.points)].filter((words) => words.trim() !== "").join(`
+`)
   };
-  const points = Object.fromEntries(Object.entries(answers).filter((entry) => !isSent(entry)));
-  const left = { ...rest, points };
-  return hasWords(left) ? left : undefined;
 }
-function readPoints2(ui, view) {
+function draftWithoutSent(draft, points, latest) {
+  const isSent = ([name, answer]) => {
+    const point = points.find((p) => sameText(p.name, name));
+    if (!point)
+      return wentAs(latest, "arrived", name, answer);
+    return point.answer !== undefined && isSameAnswer(point.answer, answer);
+  };
+  return orNoDraft({
+    ...draft,
+    points: Object.fromEntries(Object.entries(draft.points ?? {}).filter((e) => !isSent(e)))
+  });
+}
+function wentAs(latest, went, name, answer) {
+  const sent = Object.entries(latest).find(([n]) => sameText(n, name))?.[1];
+  return sent !== undefined && sent.went === went && isSameAnswer(sent.answer, answer);
+}
+function withCurrentNotes(draft, latest) {
+  const { tookBack = {}, ...rest } = draft;
+  const kept = Object.entries(tookBack).filter(([name, at]) => latest[name]?.at === at);
+  return orNoDraft(kept.length > 0 ? { ...rest, tookBack: Object.fromEntries(kept) } : rest);
+}
+function readPoints2(ui, view, now) {
   const open = ui.pointsPage;
   const isGone = open !== undefined && open !== null && !itemAsSent(view, open.id)?.points;
   let next = isGone ? { ...ui, pointsPage: null } : ui;
-  for (const [id, draft] of Object.entries(ui.drafts)) {
-    const isInUse = next.pointsPage?.id === id || next.typing === id || ui.sentReplies[id] !== undefined;
-    const item = draft.points && !isInUse ? itemAsSent(view, id) : null;
-    if (item)
-      next = { ...next, drafts: withDraft(next.drafts, id, draftAsRead(draft, item)) };
+  for (const [id, saved] of Object.entries(ui.drafts)) {
+    if (next.pointsPage?.id === id || next.typing === id)
+      continue;
+    const latest = latestIn(view, id);
+    const draft = saved.tookBack ? withCurrentNotes(saved, latest) : saved;
+    if (draft !== saved)
+      next = { ...next, drafts: withDraft(next.drafts, id, draft) };
+    const item = draft?.points ? itemAsSent(view, id) : null;
+    if (!draft || !item)
+      continue;
+    if (item.points) {
+      if (!ui.sentReplies[id]?.points)
+        next = { ...next, drafts: withDraft(next.drafts, id, draftWithoutSent(draft, item.points, latest)) };
+      continue;
+    }
+    const isPending = Object.entries(draft.points ?? {}).some(([name, a]) => wentAs(latest, "pending", name, a));
+    if (sentFate(next, view, id, now) === "wait" || isPending)
+      continue;
+    const unsent = Object.entries(unsentPointAnswers(view, id, draft));
+    const left = unsent.filter(([name, a]) => !wentAs(latest, "arrived", name, a));
+    next = withDraftEdited(next, id, draftWithoutPoints({ ...draft, points: Object.fromEntries(left) }));
   }
   return next;
 }
@@ -16721,7 +17233,7 @@ function read(ui, view, host, now) {
   const recorded = recordTabs(ui, view, host, now);
   const settled = expired(releasedDrafts(expirePresses(recorded.ui, view, now), view, now), view, now);
   const start = { ...settled, undoSeen: seenSettled(settled, view, now) };
-  return chain(withCommands(start), (next) => readCursors(next, view, recorded.added, now), (next) => readTabs(next, view, recorded.added, now), (next) => selectRestored(next, view, now), (next) => withCommands(readPoints2(next, view)));
+  return chain(withCommands(start), (next) => readCursors(next, view, recorded.added, now), (next) => readTabs(next, view, recorded.added, now), (next) => selectRestored(next, view, now), (next) => withCommands(readPoints2(next, view, now)));
 }
 function due(step, view, now) {
   return chain({ ...step, ui: withSeenClosed(expired(expirePresses(step.ui, view, now), view, now), view, now) }, (next) => withCommands(withChoiceFieldDrawn(next, view)), (next) => moveOnFromReply(next, view, now), (next) => settleHeldClose(next, view, now), (next) => hasHeldArrivals(next) ? follow(next, view, {}, now) : withCommands(next), (next) => dueDemoReplies(next, now));
@@ -16793,7 +17305,7 @@ function handle(ui, view, e, now) {
     case "fold-all":
       return foldAll2(ui, view, e.isOpening, now);
     case "open-field":
-      return openField(ui, view, e.id, e.seed, now);
+      return openField(ui, view, e.id, e.seed ?? lostCommentsSeed(ui, view, e.id), now);
     case "edit-draft":
       return withEmptiedReplyTakenBack(withCommands(editDraft(ui, e.id, e.text, now)), view, e.id, now);
     case "close-field":
@@ -20220,7 +20732,7 @@ async function followCommandRows(store, key, s, log) {
 }
 
 // ../node-host/command-log.ts
-import { readFile as readFile3, rename as rename2 } from "fs/promises";
+import { readFile as readFile3, rename as rename3 } from "fs/promises";
 import { join as join4 } from "path";
 
 // ../node-host/herdr-log.ts
@@ -20303,7 +20815,7 @@ function nodeCommandStore(dir, sessionId, now, lock, onChange) {
   const files = {
     read: (path) => readFile3(path, "utf8").catch(missingAsNull),
     write: writePrivateFile,
-    move: (from, to) => rename2(from, to),
+    move: (from, to) => rename3(from, to),
     remove: removeFile,
     lock
   };
@@ -20682,7 +21194,7 @@ function applied(s, parsed, now, promptAt, isDelegate, below = []) {
       presence: { ...s.presence, ledgerState: "failed", failedAttempts: s.presence.failedAttempts + 1 }
     };
   const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed;
-  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below) : s.ledger;
+  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below, isAskingIn(s)) : s.ledger;
   const hasDroppedReply = s.presence.hasDroppedReply || !parsed;
   const isCurrent = !hasDroppedReply;
   const failedAttempts = parsed ? s.presence.failedAttempts : s.presence.failedAttempts + 1;
@@ -21132,7 +21644,9 @@ function forkedFrom(child, parent) {
   if (!isBlankLedger(child.ledger))
     return child;
   const inFlight = answersInFlight(parent.ledger.closed, parent);
-  const ledger = [...inFlight].reduce(reopenItem, parent.ledger);
+  const reopened = [...inFlight].reduce(reopenItem, parent.ledger);
+  const items = reopened.items.map((i) => withArrivedAnswers(i, parent.lastActions[i.id]));
+  const ledger = { ...reopened, items };
   return { ...child, ledger, hostTasks: parent.hostTasks };
 }
 function isUnseen(s) {
@@ -21148,7 +21662,7 @@ function appliedCatchUp(s, begun, answer, now, isDelegate, below = []) {
   const isCutOffTurnRead = answer !== null && cutOff?.turnsStarted === begun.turn.cutOff?.turnsStarted;
   return linkDialogs({
     ...s,
-    ledger: answer ? applyCatchUp(s.ledger, update(answer), read(answer), now, answer.askedAt, below) : s.ledger,
+    ledger: answer ? applyCatchUp(s.ledger, update(answer), read(answer), now, answer.askedAt, below, isAskingIn(s)) : s.ledger,
     pending: s.pending.filter((p) => !covered.has(pendingKey(p))),
     turn: cutOff && isCutOffTurnRead ? { ...s.turn, cutOff: { ...cutOff, isRead: true } } : s.turn,
     presence: {
@@ -21257,7 +21771,7 @@ function saysEarlierLinesStand(correction) {
     return !isNegatedBefore && !isNegatedAfter;
   });
 }
-function keptBefore(before, correction, after) {
+function keptBefore2(before, correction, after) {
   const saysOnlyFollowing = ONLY_FOLLOWING.test(correction);
   const saysEarlierStand = saysEarlierLinesStand(correction);
   const isWholeAnswerAfter = after.length > 0 && saysOnlyFollowing && !saysEarlierStand;
@@ -21276,7 +21790,7 @@ function afterCorrections(lines) {
     const rest = lines.slice(n + 1);
     const nextCorrection = rest.findIndex((l) => !isWritten(l));
     const after = (nextCorrection === -1 ? rest : rest.slice(0, nextCorrection)).filter(isWritten);
-    kept = keptBefore(kept, line.text, after.map(({ op }) => op));
+    kept = keptBefore2(kept, line.text, after.map(({ op }) => op));
   }
   return kept.map(({ op }) => op);
 }
@@ -22201,7 +22715,7 @@ var RECORDS_PER_SESSION = 100;
 var RECORDS_KEPT_MS = 14 * 24 * 60 * 60000;
 var RECORDS_SWEEP_MS = 60 * 60000;
 var RECORD_NAME = /^(\d{13})-[a-z-]+\.jsonl$/;
-var sweptAt = new Map;
+var sweptAt2 = new Map;
 function recordsFolderName(session) {
   return session.replace(/[^A-Za-z0-9_-]/g, "_") || "_";
 }
@@ -22217,9 +22731,9 @@ async function writeStatusRecord(records, record) {
   const past = names.slice(0, Math.max(0, names.length - RECORDS_PER_SESSION));
   if (past.length > 0)
     await files.removeFiles(past.map((n) => `${own}/${n}`));
-  if (record.at - (sweptAt.get(folder) ?? -Infinity) < RECORDS_SWEEP_MS)
+  if (record.at - (sweptAt2.get(folder) ?? -Infinity) < RECORDS_SWEEP_MS)
     return;
-  sweptAt.set(folder, record.at);
+  sweptAt2.set(folder, record.at);
   for (const session of await files.list(folder)) {
     const theirs = `${folder}/${session}`;
     if (theirs === own)
@@ -23420,7 +23934,7 @@ function toSummaryHandedOff(s, listed) {
     const last = s.lastActions[c.id];
     if (last === undefined || !isMessageOnItsWay(last, s))
       return false;
-    return c.how === "done" ? last.action === "done" : reopenOnFailure(s.ledger, c.id, last.at) !== s.ledger;
+    return c.how === "done" ? last.action === "done" : isRowOpen(reopenOnFailure(s.ledger, c.id, last.at), c.id);
   };
   const byId = new Map([
     ...closed.filter((c) => canReopen(c) || isDoneNoticeDue(c, turn)).map((c) => [c.id, askOf(c.kind, c.ask, c.item?.at)]),
@@ -24966,6 +25480,7 @@ var PRESS_TARGETS = {
   discard: "id",
   step: "id",
   previews: "id",
+  "open-point": "id",
   "remove-goal": "id",
   "restore-goal": "id",
   "thread-address": "ref",
@@ -24996,6 +25511,8 @@ function pressProblem(press) {
   const target = PRESS_TARGETS[press.action];
   if (press.action === "answer-points" && !arePointAnswers(press.answers))
     return "answer-points has no readable answers";
+  if (press.action === "open-point" && typeof press.name !== "string")
+    return "open-point has no name";
   return target === null || typeof press[target] === "string" ? null : `${press.action} has no ${target}`;
 }
 function holdsProblem(holds) {
@@ -26328,7 +26845,7 @@ function modLine(result) {
     return "Installed the inbox mod in Herdr.";
   return result.is === "updated" ? "Updated the inbox mod in Herdr to a newer build." : null;
 }
-async function sweep(run, files, target, now, log) {
+async function sweep2(run, files, target, now, log) {
   const { appHome, hc: hcs, terminal } = target;
   const temporaries = await sweepModTemporaries(files, appHome, now);
   if (temporaries > 0)
@@ -26346,7 +26863,7 @@ async function startInHerdrApp(run, files, target, bundledFolder, now, log) {
     return null;
   const [mod] = await Promise.all([
     keepHerdrModCurrent(files, appHome, bundledFolder, now),
-    sweep(run, files, { ...target, appHome }, now, log).catch((err) => log(`Old inbox session files not removed: ${message3(err)}`))
+    sweep2(run, files, { ...target, appHome }, now, log).catch((err) => log(`Old inbox session files not removed: ${message3(err)}`))
   ]);
   const line = modLine(mod);
   if (line)
@@ -26446,7 +26963,7 @@ function localPressDrainer(files, owns, apply, record, settled, log, now = Date.
 
 // ../node-host/press-files.ts
 import { watch as watch2 } from "fs";
-import { lstat, mkdir as mkdir2, readdir as readdir4, readFile as readFile6, rename as rename3, rm as rm2, stat as stat6, writeFile as writeFile3 } from "fs/promises";
+import { lstat, mkdir as mkdir2, readdir as readdir4, readFile as readFile6, rename as rename4, rm as rm2, stat as stat6, writeFile as writeFile3 } from "fs/promises";
 import { dirname as dirname2 } from "path";
 var pressFiles = {
   list: (folder) => readdir4(folder),
@@ -26456,7 +26973,7 @@ var pressFiles = {
       throw new Error(problem);
     return readFile6(path, "utf8");
   },
-  move: (from, to) => rename3(from, to),
+  move: (from, to) => rename4(from, to),
   remove: (path) => rm2(path, { force: true })
 };
 var startFiles = {
@@ -26467,7 +26984,7 @@ var startFiles = {
     await writeFile3(path, text);
   },
   makeFolder: async (path) => void await mkdir2(path, { recursive: true }),
-  move: (from, to) => rename3(from, to),
+  move: (from, to) => rename4(from, to),
   remove: (path) => rm2(path, { force: true }),
   removeFolder: (path) => rm2(path, { recursive: true, force: true }),
   list: async (folder) => (await readdir4(folder, { withFileTypes: true })).filter((e) => e.isFile() || e.isDirectory()).map((e) => e.name)
@@ -26927,7 +27444,7 @@ function panelCalls(context, sessions, herdrAsk) {
 
 // ../node-host/summary-files.ts
 import { constants } from "fs";
-import { copyFile, link, readdir as readdir5, readFile as readFile8, rename as rename4, rmdir, unlink as unlink3 } from "fs/promises";
+import { copyFile, link, readdir as readdir5, readFile as readFile8, rename as rename5, rmdir, unlink as unlink3 } from "fs/promises";
 var codeOf = (error) => error.code;
 async function placeNoReplace(from, to) {
   try {
@@ -26958,7 +27475,7 @@ var summaryFiles = (log) => ({
   list: (folder) => readdir5(folder).catch(() => []),
   read: (path) => readFile8(path, "utf8").catch(missingAsNull),
   write: writePrivateFile,
-  move: (from, to) => rename4(from, to),
+  move: (from, to) => rename5(from, to),
   moveNoReplace,
   removeFiles: async (paths) => void await Promise.all(paths.map(removeFile)),
   removeEmptyFolder: (folder) => rmdir(folder),
@@ -27405,6 +27922,7 @@ function sessionCalls(context) {
   return {
     change,
     changeByTool,
+    previewPages: previews,
     notifyChanged,
     endedTurn,
     hostFor,
@@ -27422,10 +27940,17 @@ function sessionCalls(context) {
   };
 }
 
-// ../node-host/found-paths.ts
+// ../node-host/record-files.ts
 import { stat as stat7 } from "fs/promises";
 import { homedir } from "os";
-var nodeFoundPaths = (raw) => foundPathSteps(raw, { exists: (path) => stat7(path).then(() => true), home: async () => homedir() });
+async function nodeRecordFiles2(raw, pages, sessionId) {
+  const place = pages?.placeOf(sessionId) ?? null;
+  const [paths, pictures] = await Promise.all([
+    foundPathSteps(raw, { exists: (path) => stat7(path).then(() => true), home: async () => homedir() }),
+    (place && pages?.copyPictures(place, raw)) ?? NO_POINT_PICTURES
+  ]);
+  return { paths, pictures };
+}
 
 // src/host-tools.ts
 function toolAnswerer(context, calls) {
@@ -27439,15 +27964,15 @@ function toolAnswerer(context, calls) {
     let answer = { result: "", personLine: null };
     let saved = "not confirmed";
     const text = await toolCallText(name, async () => {
-      const [delegate, earlier, below, foundPaths] = await Promise.all([
+      const [delegate, earlier, below, files] = await Promise.all([
         name === "record" ? context.delegate(id).then(delegateOf) : null,
         name === "record" ? recordMatchesNow(input, deps.now()) : [],
         name === "record" ? asksBelow(input) : [],
-        name === "record" ? nodeFoundPaths(input) : NO_FOUND_PATHS
+        name === "record" ? nodeRecordFiles2(input, calls.previewPages, id) : NO_RECORD_FILES
       ]);
       let addsPr = false;
       await calls.changeByTool(id, (s) => {
-        const r = recorded(OMP2, s, name, input, deps.now(), TOOL_FIELDS, delegate, earlier, below, foundPaths);
+        const r = recorded(OMP2, s, name, input, deps.now(), TOOL_FIELDS, delegate, earlier, below, files);
         answer = r;
         addsPr = addsTabPr(s, r.state);
         return r.state;
@@ -27463,7 +27988,7 @@ function toolAnswerer(context, calls) {
 
 // src/turn-recovery.ts
 function queueRecovery(saved) {
-  const needsRecovery = saved.shownSince !== null || saved.ledger.overview?.look || saved.sent.some((x) => x.phase === "attempting") || Object.values(saved.lastActions).some((a) => a.delivery?.state === "queued");
+  const needsRecovery = saved.shownSince !== null || saved.ledger.overview?.look || saved.sent.some((x) => x.phase === "attempting") || Object.values(saved.lastActions).some((a) => [a, ...a.earlierSends ?? []].some((sent) => sent.delivery?.state === "queued"));
   if (!needsRecovery)
     return null;
   return (s) => {
@@ -27556,8 +28081,11 @@ function withdrawnSends(s, editorText, commands) {
     lastActions = notified.reduce((actions, c) => withFailure(actions, [c.id], c.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined), lastActions);
     if (x.deliveryId !== null)
       ledger = reopenRefusedDone(ledger, x.deliveryId);
-    if (x.row !== null && x.pressedAt !== null)
+    if (x.row !== null && x.pressedAt !== null) {
+      const id = x.deliveryId ?? undefined;
+      lastActions = withFailure(lastActions, [x.row], x.pressedAt, STOPPED_BEFORE_READ, id);
       ledger = withAnswersTakenBack(ledger, x.row, x.pressedAt);
+    }
   }
   for (const { start, end } of remove.sort((a, b) => b.start - a.start)) {
     editorText = start === 0 ? editorText.slice(end + SEPARATOR2.length) : editorText.slice(0, start - SEPARATOR2.length) + editorText.slice(end);

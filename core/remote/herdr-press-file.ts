@@ -95,6 +95,7 @@ const PRESS_TARGETS: Record<RowPress['action'] | PrPress['action'], 'id' | 'ref'
   discard: 'id',
   step: 'id',
   previews: 'id',
+  'open-point': 'id',
   'remove-goal': 'id',
   'restore-goal': 'id',
   'thread-address': 'ref',
@@ -128,6 +129,7 @@ function pressProblem(press: unknown): string | null {
   const target = PRESS_TARGETS[press.action as keyof typeof PRESS_TARGETS]
   if (press.action === 'answer-points' && !arePointAnswers(press.answers))
     return 'answer-points has no readable answers'
+  if (press.action === 'open-point' && typeof press.name !== 'string') return 'open-point has no name'
 
   return target === null || typeof press[target] === 'string' ? null : `${press.action} has no ${target}`
 }

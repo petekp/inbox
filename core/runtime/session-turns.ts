@@ -18,11 +18,13 @@ import { lastHereOf, openTurn } from '../domain/presence'
 import { isDismissed } from '../view/pr-views'
 import { withDismissedPrsNamed, withPrsAskedBack } from '../view/pr-asked-back'
 import { withArrival, withUnconfirmed } from '../view/press-reducer'
-import { prRefs, replyPrRefs } from '../domain/pr-refs'
-import type { Exchange, Ledger, Press, Session, TurnEnd } from '../../types'
+import { replyPrRefs } from '../domain/pr-refs'
+import type { Exchange, Press, Session, TurnEnd } from '../../types'
 import { NO_TURN } from '../view/session-files'
 import { repliedAtTurnEnd, unsentAnswers } from '../domain/last-actions'
 import { withLeftPlanChecked, withPlanLeftNote } from './agent-plan-notes'
+import { commandFindings, withMadePrs, withNewPrRefs } from './command-findings'
+import { isAskingIn } from '../domain/point-sends'
 import { noteShown, personHere } from './session-presence'
 
 /**
@@ -365,37 +367,6 @@ export function noteActivity<S extends Session>(s: S, line: string | null): S {
   return { ...s, turn: { ...s.turn, activity } }
 }
 
-const LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|[\w.-]+\.localhost)(?::\d+)?[^\s"'`)\]]*/g
-
-const PR_CREATE = /\b(?:gh\s+pr|glab\s+mr)\s+create\b/
-
-/**
- * What a finished shell command's output tells the inbox: an activity line for each local URL it printed, and, for
- * `gh pr create` or `glab mr create`, the PRs it named.
- */
-export function commandFindings(command: string, output: string): { lines: string[]; prRefs: string[] } {
-  return {
-    lines: [...new Set(output.match(LOCAL_URL) ?? [])].map(url => `URL in output: ${url}`),
-    prRefs: PR_CREATE.test(command) ? prRefs(output) : [],
-  }
-}
-
-/** Links the PRs of `refs` the ledger does not track yet. Those it tracks keep their place. */
-function withNewPrRefs(ledger: Ledger, refs: string[]): Ledger {
-  const fresh = refs.filter(ref => !ledger.prs.includes(ref))
-
-  return fresh.length === 0 ? ledger : { ...ledger, prs: linkedPrs(ledger.prs, fresh) }
-}
-
-/** Links the PRs of `refs`, which a `gh pr create` or `glab mr create` of this session made, and records them as made. */
-export function withMadePrs(ledger: Ledger, refs: string[]): Ledger {
-  const made = ledger.madePrs ?? []
-  const fresh = refs.filter(ref => !made.includes(ref))
-  const linked = withNewPrRefs(ledger, refs)
-
-  return fresh.length === 0 ? linked : { ...linked, madePrs: [...made, ...fresh] }
-}
-
 /** Notes a finished shell command's findings: its activity lines, and its PRs linked to the session. */
 export function noteCommandOutput<S extends Session>(s: S, command: string, output: string): S {
   const found = commandFindings(command, output)
@@ -480,7 +451,7 @@ export function applied<S extends Session>(
       presence: { ...s.presence, ledgerState: 'failed', failedAttempts: s.presence.failedAttempts + 1 },
     }
   const update = parsed && isDelegate ? withoutNewAsks(parsed) : parsed
-  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below) : s.ledger
+  const ledger = update ? applyExchangeUpdate(s.ledger, update, ex, now, promptAt, below, isAskingIn(s)) : s.ledger
   const hasDroppedReply = s.presence.hasDroppedReply || !parsed
   const isCurrent = !hasDroppedReply
   const failedAttempts = parsed ? s.presence.failedAttempts : s.presence.failedAttempts + 1

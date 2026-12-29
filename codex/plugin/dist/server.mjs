@@ -164,6 +164,9 @@ function joinPath(base, ...names) {
   return [folder, ...names].join(separator);
 }
 
+// ../core/domain/point-pictures.ts
+var PICTURE_MAX_BYTES = 5 * 1024 * 1024;
+
 // ../core/domain/ask-match.ts
 var PASSING_ON = new Set(
   ["ask", "need", "wait", "whether", "approve", "approval", "decide", "decision", "answer", "input"].map(meaningOf)
@@ -712,6 +715,7 @@ var PRESS_TARGETS = {
   discard: "id",
   step: "id",
   previews: "id",
+  "open-point": "id",
   "remove-goal": "id",
   "restore-goal": "id",
   "thread-address": "ref",
@@ -740,6 +744,7 @@ function pressProblem(press) {
   const target = PRESS_TARGETS[press.action];
   if (press.action === "answer-points" && !arePointAnswers(press.answers))
     return "answer-points has no readable answers";
+  if (press.action === "open-point" && typeof press.name !== "string") return "open-point has no name";
   return target === null || typeof press[target] === "string" ? null : `${press.action} has no ${target}`;
 }
 function holdsProblem(holds) {

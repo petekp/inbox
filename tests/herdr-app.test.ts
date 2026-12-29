@@ -255,7 +255,7 @@ describe('listenForHerdrPresses', () => {
         reads.push(folder)
         return [{ name: 'p.json', kind: 'file' }]
       },
-      stat: async () => ({ kind: 'other', isLink: false }),
+      stat: async () => ({ kind: 'other', isLink: false, size: 0 }),
       spawn: (argv, options) => {
         spawned.push(argv[0]!)
         folders.push(options.cwd)
