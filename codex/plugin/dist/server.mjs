@@ -295,6 +295,12 @@ function timedOutText(forge) {
 }
 var GH_TIMED_OUT_TEXT = timedOutText("github");
 
+// ../core/domain/point-answers.ts
+var isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isPointAnswer = (a) => isRecord(a) && (a.comment === null || typeof a.comment === "string") && isRecord(a.on) && typeof a.on.text === "string" && (a.on.preview === void 0 || typeof a.on.preview === "string");
+var isDraftAnswer = (a) => isPointAnswer(a) && (!("replaced" in a) || a.replaced === void 0 || isPointAnswer(a.replaced));
+var arePointAnswers = (answers) => isRecord(answers) && Object.values(answers).every(isDraftAnswer);
+
 // ../core/domain/tool-schemas.ts
 function withLimits(properties) {
   const fields = Object.keys(RECORD_LIMITS);
@@ -667,10 +673,10 @@ var HERDR_FORMAT = 1;
 // ../core/domain/preconditions.ts
 var PRESS_LIFETIME_MS = 24 * 60 * 6e4;
 var REMOTE_PRESS_EXPIRY_MS = 2 * 6e4;
-var isRecord = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
 var isText = (x) => typeof x === "string" && x.length <= 1e3;
 function isPrecondition(x) {
-  if (!isRecord(x)) return false;
+  if (!isRecord2(x)) return false;
   switch (x.kind) {
     case "row-version":
       return isText(x.row) && isText(x.version);
@@ -688,10 +694,11 @@ function preconditionsOf(raw) {
 }
 
 // ../core/remote/herdr-press-file.ts
-var isRanPart = (x) => isRecord2(x) && (x.kind === "open" || x.kind === "copy") && typeof x.name === "string" && typeof x.isCommand === "boolean";
+var isRanPart = (x) => isRecord3(x) && (x.kind === "open" || x.kind === "copy") && typeof x.name === "string" && typeof x.isCommand === "boolean";
 var PRESS_TARGETS = {
   resume: "id",
   answer: "id",
+  "answer-points": "id",
   type: "id",
   explain: "id",
   "show-explanation": "id",
@@ -725,28 +732,30 @@ var PRESS_TARGETS = {
   "pr-refresh": null,
   "pr-clear-finished": null
 };
-var isRecord2 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
-var isTimes = (x) => isRecord2(x) && Object.values(x).every((at2) => typeof at2 === "number");
+var isRecord3 = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+var isTimes = (x) => isRecord3(x) && Object.values(x).every((at2) => typeof at2 === "number");
 function pressProblem(press) {
-  if (!isRecord2(press) || typeof press.action !== "string") return "press has no action";
+  if (!isRecord3(press) || typeof press.action !== "string") return "press has no action";
   if (!Object.hasOwn(PRESS_TARGETS, press.action)) return `unknown action ${press.action}`;
   const target = PRESS_TARGETS[press.action];
+  if (press.action === "answer-points" && !arePointAnswers(press.answers))
+    return "answer-points has no readable answers";
   return target === null || typeof press[target] === "string" ? null : `${press.action} has no ${target}`;
 }
 function holdsProblem(holds) {
-  if (!isRecord2(holds)) return "no holds";
+  if (!isRecord3(holds)) return "no holds";
   if (!isTimes(holds.replies) || !isTimes(holds.discarded)) return "holds without replies or discarded times";
   return holds.shownSince === null || typeof holds.shownSince === "number" ? null : "holds without shownSince";
 }
 function resultProblem(result) {
   if (result === void 0) return null;
-  if (!isRecord2(result) || result.error !== null && typeof result.error !== "string") return "result without error";
+  if (!isRecord3(result) || result.error !== null && typeof result.error !== "string") return "result without error";
   const { parts } = result;
   return parts === void 0 || Array.isArray(parts) && parts.every(isRanPart) ? null : "result with unreadable parts";
 }
 var isTime = (x) => typeof x === "number" && Number.isFinite(x);
 function lookProblem(look) {
-  if (!isRecord2(look) || !isTime(look.startedAt) || !isTime(look.endedAt)) return "look without its times";
+  if (!isRecord3(look) || !isTime(look.startedAt) || !isTime(look.endedAt)) return "look without its times";
   if (look.endedAt < look.startedAt) return "look ends before it starts";
   if (!isTime(look.drawnWrittenAt)) return "look without when its Status was written";
   return isTimes(look.shown) ? null : "look without shown rows";
@@ -758,7 +767,7 @@ function pressFile(text) {
   } catch {
     return { ok: false, reason: "not JSON" };
   }
-  if (!isRecord2(file)) return { ok: false, reason: "not an object" };
+  if (!isRecord3(file)) return { ok: false, reason: "not an object" };
   if (file.format === 2 && file.kind === "viewer") {
     const ids = (value) => Array.isArray(value) && value.length <= 256 && value.every((id) => typeof id === "string" && /^[\w-]{1,100}$/.test(id));
     const integer = (value) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -776,14 +785,14 @@ function pressFile(text) {
     return reason2 ? { ok: false, reason: reason2 } : { ok: true, file };
   }
   if ("prsShown" in file) {
-    return isRecord2(file.prsShown) && isTime(file.prsShown.at) ? { ok: true, file } : { ok: false, reason: "prsShown without a time" };
+    return isRecord3(file.prsShown) && isTime(file.prsShown.at) ? { ok: true, file } : { ok: false, reason: "prsShown without a time" };
   }
   if ("statusShown" in file) {
-    return isRecord2(file.statusShown) && isTime(file.statusShown.at) ? { ok: true, file } : { ok: false, reason: "statusShown without a time" };
+    return isRecord3(file.statusShown) && isTime(file.statusShown.at) ? { ok: true, file } : { ok: false, reason: "statusShown without a time" };
   }
   if ("collapse" in file) {
     const c = file.collapse;
-    const isCollapse = isRecord2(c) && typeof c.row === "string" && typeof c.isCollapsed === "boolean" && isTime(c.at);
+    const isCollapse = isRecord3(c) && typeof c.row === "string" && typeof c.isCollapsed === "boolean" && isTime(c.at);
     return isCollapse ? { ok: true, file } : { ok: false, reason: "collapse without row or time" };
   }
   if (typeof file.pressedAt !== "number" || !Number.isFinite(file.pressedAt))
