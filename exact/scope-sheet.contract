@@ -10,7 +10,7 @@ component ScopePill
   view
     button press=onOpen aria-label="Change scope" aria-expanded=open testId="scope-pill" display="flex" flex-direction="row" align-items="center" gap=6 padding="5px 10px" border-radius=999 background-color="surface.raised" border="1px solid surface.soft"
       :hover
-        background-color="surface.raised"
+        background-color="surface.raised-hover"
       :active
         background-color="surface.raised-pressed"
         opacity=1
