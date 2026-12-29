@@ -23,7 +23,7 @@ A press that tells the agent something, such as an answer, sends one message. Tr
 | Being sent or Queued to Waiting | `core/runtime/message-moves.ts:withMessageWaiting` | The person stops the agent, and the message is certain not to have reached it. The record goes, and each row it carried waits with its own words. |
 | Waiting to Held | `core/runtime/held-waits.ts:withWaitsEnded` | The person types a message in Claude Code or omp. The answer goes beside that message, or as its own after a message typed into a running turn. Codex releases it as it gives that message its notes. |
 | Being sent to Queued | `core/runtime/message-moves.ts:withMessageQueued` | The host took the message. |
-| Being sent, Queued or Not confirmed to Arrived | `core/runtime/message-moves.ts:withMessageArrived` | The agent got the message. A question that had opened closes with that answer. |
+| Being sent, Queued or Not confirmed to Arrived | `core/runtime/message-moves.ts:withMessageArrived` | The agent got the message. A question that had opened closes with that answer. For a message the agent read beside a newer typed one, `core/runtime/message-moves.ts:withMessageReadBeside` also keeps its answers out of the next prompt's list of closed questions. |
 | Being sent or Queued to Not confirmed | `core/runtime/message-moves.ts:withMessageNotConfirmed` for one message, `core/runtime/message-moves.ts:withRowsNotConfirmed` for some rows, `core/runtime/message-moves.ts:withQueueNotConfirmed` for the agent's whole queue | The send ended without an answer, its process quit, or the agent's queue is gone. |
 | Being sent or Queued to Not sent | `core/runtime/message-moves.ts:withMessageNotSent` | The host refused the message, or took it back unread. |
 | Not confirmed to Arrived, by telling the agent | `core/runtime/message-moves.ts:withLostAnswersTold` | The person types a message while a question whose answer is Not confirmed is open. The question closes with that answer, and the note beside the message lists it. Not in Codex. |
@@ -37,9 +37,11 @@ No other move exists. A Not confirmed row an earlier build closed stays closed, 
 
 The person answered once, so an answer the agent did not read goes with their next typed message, and they press nothing again. Which move does that depends on what the host tells Inbox:
 
-- Claude Code says that it took a queued message out, and omp puts it back in its editor. Codex keeps the message in Inbox until a hook gives it. In these three the answer waits, with Cancel.
+- Claude Code says that it took a queued message out, and omp puts it back in its editor. Codex keeps the message in Inbox until a hook gives it, and runs no hook at a stop, so its server reads the chat's log every 3 seconds while a message is kept (`codex/src/server-host.ts:watchKept`). In these three the answer waits, with Cancel.
 - When Claude Code, omp or Antigravity does not say whether the agent read the answer, it reads Not confirmed and its question is open. The next typed message tells the agent the answer and closes the question. An answer the agent did read is told twice, in a note that says the item is closed.
 - Codex does not tell a Not confirmed answer again, because the person can have deleted that message from Codex's own queue. It keeps Try again.
+
+An answer that waited is always older than the typed message that carries it, whatever the host knows of either time (`core/runtime/pressed-before-typed.ts:givePressedBefore`). The note says that the message is newer. When the person typed another message after the answer, such as "stop" before Escape, the agent can have read that one first. The answer then also has the line that it was pressed before the last message they typed. Codex hears a message typed into a running turn only as the agent reads it, so it goes by that time. A Not confirmed answer has the same line where the next message tells it.
 
 Try again shows on an answer until one of these carries it. Four limits remain:
 

@@ -259,7 +259,9 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       const isReleasing = facts.isReleasing(before)
       const pressedFirst = await giveBesidePrompt(held, input, typedAt(before), (await promptNoted(before)).notes)
       await write(async s => {
-        const typed = typedAt(withLostEndCutOff(s))
+        const current = withLostEndCutOff(s)
+        const typed = typedAt(current)
+        const isFromPerson = facts.isTyped(current)
         const stopped = facts.isStillStopped(s) || undefined
         const r = await promptNoted(s)
         notes = pressedFirst ? [pressedFirst, ...r.notes] : r.notes
@@ -276,14 +278,11 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
           now(),
           input.turn_id,
         )
-        // Codex names no source for a prompt, so a prompt no press sent is one the person typed.
-        const isTyped = r.sentBy === null
-
-        if (!isTyped) return started
+        if (r.sentBy !== null) return started
         const isUntagged = !isAgentMessage(input.prompt ?? '')
         const noted = isUntagged && input.turn_id !== undefined ? withUntaggedPrompt(started, input.turn_id) : started
 
-        return withTypedTime(messageTyped(noted, now(), input.prompt ?? ''), typed)
+        return isFromPerson ? withTypedTime(messageTyped(noted, now(), input.prompt ?? ''), typed) : noted
       })
       await markArrived(commands, arrival)
       if (!input.agent_id) await handover.settle({ currentTurnId: input.turn_id })

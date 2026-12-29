@@ -198,17 +198,19 @@ async function promptNotes(m: Mod, e: PromptSubmitEvent): Promise<BesidePrompt> 
 
   const owner = currentOwner()
   const host = m.hostOf(owner)
-  const time = isTyped && !e.command ? typedAt(e.text, await m.clock.now(), conversation.loadedAt) : null
-  let timeBefore: TypedTime | null = null
+  const time = isTyped && !e.command ? typedAt(e.text, await m.clock.now()) : null
+  const saved: { timeBefore: TypedTime | null } = { timeBefore: null }
   // Another mod's prompt hook can hold the prompt back for longer than a press waits for Cancel.
   if (time)
     await host.update(s => {
-      timeBefore = s.presence.typedTime ?? null
+      saved.timeBefore = s.presence.typedTime ?? null
 
       return withTypedTime(s, time)
     })
   // The person can take back a message typed while a turn runs, and a press beside it would be lost with it.
-  const pressed = e.turnId ? null : await givePressedBefore(CLAUDE_CODE, host, e.text, time, PRESSED_NOTE_BYTES)
+  const { timeBefore } = saved
+  const options = { typedBefore: timeBefore?.at, roomBytes: PRESSED_NOTE_BYTES }
+  const pressed = e.turnId ? null : await givePressedBefore(CLAUDE_CODE, host, e.text, time, options)
   if (time) await host.update(withWaitsEnded)
   const notes = await notePrompt(m, e.text, { isTyped, personSource: e.command ? 'command' : 'prompt' })
   if (pressed) notes.unshift(pressed.note)

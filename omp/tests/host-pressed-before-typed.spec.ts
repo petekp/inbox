@@ -115,3 +115,45 @@ test('an answer pressed after a message typed during a run is never called older
   expect(JSON.stringify(typed ?? null)).not.toContain(ANSWER)
   expect(w.sent.map(send => send.text)).toEqual([ANSWER])
 })
+
+async function stoppedWithAnswer(typedAfterPress?: string) {
+  const asked = await askedInbox()
+  await prompt('Write the README too')
+  await call('agent_start', {})
+  await asked.answer()
+  await asked.endCancelWait()
+  w.clock += 100
+  if (typedAfterPress) {
+    await call('input', { source: 'interactive', text: typedAfterPress })
+    await prompt(typedAfterPress)
+  }
+  w.editorText = ANSWER
+  await endAgent('', { messages: [{ role: 'assistant', content: [], stopReason: 'aborted' }] })
+  await settle()
+  w.clock += 100
+  const type = async (text: string) => {
+    await call('input', { source: 'interactive', text })
+
+    return (await prompt(text))?.message?.content
+  }
+
+  return { ...asked, type }
+}
+
+test('an answer that waits stays older than a message the agent read after it and before Escape', async () => {
+  const { id, type } = await stoppedWithAnswer('stop, use neither')
+  expect(state().lastActions[id]?.delivery).toMatchObject({ state: 'held', waitsForMessage: true })
+
+  expect(await type('and now?')).toMatch(
+    /": Node\nThe user pressed this before the last message they typed\..*\nThe prompt is newer/,
+  )
+})
+
+test('an answer that waits goes beside the first message typed after omp opens the session again', async () => {
+  const { type } = await stoppedWithAnswer()
+  await call('session_shutdown', {})
+  await call('session_start', {})
+  await settle()
+
+  expect(await type('use neither')).toContain(`${ANSWER}\nThe prompt is newer.`)
+})

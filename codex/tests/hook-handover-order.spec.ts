@@ -173,7 +173,7 @@ test('an answer pressed right before a typed message goes beside it when the tab
   assert.match(beside, /"Ship it\?": Yes\nThe prompt is newer/)
 })
 
-test('a message the app had queued before a stop says nothing about which came first', async () => {
+test('a message from Codex’s queue that lets an answer go after a stop is the newer one', async () => {
   const t = await chat()
   await t.start('Build it')
   await t.press('i1', 'Yes')
@@ -181,8 +181,7 @@ test('a message the app had queued before a stop says nothing about which came f
   await t.interrupt()
 
   const beside = await t.start('Do not ship it', { trigger: 'queue' })
-  assert.match(beside, /"Ship it\?": Yes/)
-  assert.doesNotMatch(beside, /The prompt is newer/)
+  assert.match(beside, /"Ship it\?": Yes\nThe prompt is newer/)
 })
 
 test('a message waiting in the app’s own store says nothing about an answer pressed while the turn ran', async () => {
@@ -363,7 +362,7 @@ test('an answer whose Cancel is over waits for one pressed before it that is sti
   assert.match(await t.toolCall(), /Ship it[\s\S]*8080[\s\S]*Re "Why/)
 })
 
-test('a message typed at an unknown time in another agent’s turn says nothing about an answer pressed in it', async () => {
+test('a message typed after another agent’s turn is newer than each answer that waited since a stop', async () => {
   const t = await chat()
   await t.start('Build it')
   await t.press('i1', 'Yes')
@@ -377,8 +376,7 @@ test('a message typed at an unknown time in another agent’s turn says nothing 
   await t.stop()
 
   const beside = await t.start('Use port 80')
-  assert.match(beside, /"Ship it\?": Yes\nThe prompt is newer/)
-  assert.match(beside, /"Which port\?": No\n(?!The)/)
+  assert.match(beside, /"Ship it\?": Yes\nRe "Which port\?": No\nThe prompt is newer/)
 })
 
 test('an answer that does not fit beside a prompt holds back the ones pressed after it', async () => {

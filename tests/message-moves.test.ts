@@ -188,7 +188,10 @@ const told = async (names: Host, text: string) => {
     return r.state
   })
 
-  return { ...(await t.reads('i1')), isTold: notes.join('\n').includes('→ Yes') }
+  return {
+    ...(await t.reads('i1')),
+    isTold: notes.join('\n').includes('→ Yes. The user pressed this before the last message they typed.'),
+  }
 }
 
 test('the next typed message tells the agent an answer nothing says arrived, and closes its question', async () => {

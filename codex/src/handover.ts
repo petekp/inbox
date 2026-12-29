@@ -7,7 +7,7 @@ import { markArrived } from '../../core/runtime/remote-command-state'
 import type { CommandStore } from '../../core/runtime/remote-command-state'
 import { turnSeen } from '../../core/runtime/session-presence'
 import { recordPrompt, startTurn } from '../../core/runtime/session-turns'
-import { withMessageArrived } from '../../core/runtime/message-moves'
+import { withMessageArrived, withMessageReadBeside } from '../../core/runtime/message-moves'
 import { isTabOpen } from './core'
 import { GIVEN_BYTES, givableMessages, notConfirmed, readyMessages, withEarlierLine, withoutKept } from './kept'
 import type { KeptSend } from './kept'
@@ -148,7 +148,10 @@ const withoutHandovers = (s: SessionState, deliveryIds: readonly string[]): Sess
 function withArrived(s: SessionState, deliveryIds: readonly string[]): SessionState {
   const sent = s.sent.filter(x => x.deliveryId === null || !deliveryIds.includes(x.deliveryId))
 
-  return { ...deliveryIds.reduce(withMessageArrived, withoutHandovers(s, deliveryIds)), sent }
+  const isBeside = (id: string) => s.handovers?.some(h => h.deliveryId === id && h.isBesidePrompt) ?? false
+  const withOne = (x: SessionState, id: string) => (isBeside(id) ? withMessageReadBeside : withMessageArrived)(x, id)
+
+  return { ...deliveryIds.reduce(withOne, withoutHandovers(s, deliveryIds)), sent }
 }
 
 /**

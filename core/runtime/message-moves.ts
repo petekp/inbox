@@ -1,7 +1,7 @@
 // The moves of a message after its Cancel time, one function each. docs/looks/owners-message-states.md lists the states
 // and every path that makes a move. A move names its message by delivery id. Only `withTextArrived` goes by text.
 
-import type { HeldSend, LastAction, Ledger, Press, Session } from '../../types'
+import type { Closed, HeldSend, LastAction, Ledger, Press, Session } from '../../types'
 import { closeItem } from '../domain/ledger-close'
 import { isRowOpen, reopenAnswersSentIn, reopenOnFailure } from '../domain/ledger-reopen'
 import {
@@ -53,6 +53,18 @@ export function withMessageQueued<S extends Moving>(s: S, id: string, text: stri
 /** The agent got message `id`. */
 export function withMessageArrived<S extends Moving>(s: S, id: string): S {
   return { ...s, ledger: answeredAgain(s, isMessage(id)), lastActions: withArrival(s.lastActions, '', undefined, id) }
+}
+
+/**
+ * The agent read message `id` beside a newer typed one. The next prompt does not list its answers as closed since, which
+ * would put an older "Yes" after the person's "stop".
+ */
+export function withMessageReadBeside<S extends Moving>(s: S, id: string): S {
+  const arrived = withMessageArrived(s, id)
+  const isGiven = (c: Closed) => c.how === 'answered' && c.answerMessage?.id === id
+  const given = arrived.ledger.closed.filter(isGiven).map(c => c.id)
+
+  return { ...arrived, told: { ...arrived.told, closed: [...new Set([...arrived.told.closed, ...given])] } }
 }
 
 type Lost = { row: string; at: number }
@@ -181,19 +193,22 @@ export function withMessageWaiting<S extends Moving>(s: S, id: string, reason: s
 
 /**
  * The next message the person typed names each answer nothing says arrived, so its question closes with that answer. The
- * host lists it beside that message as closed since the agent last read the inbox.
+ * host lists the rows `lost` beside that message as closed since the agent last read the inbox.
  */
-export function withLostAnswersTold<S extends Pick<Session, 'ledger' | 'lastActions'>>(s: S): S {
+export function withLostAnswersTold<S extends Pick<Session, 'ledger' | 'lastActions'>>(
+  s: S,
+): { state: S; lost: string[] } {
   const told = Object.entries(s.lastActions).filter(([row, a]) => isLostAnswer(a) && isRowOpen(s.ledger, row))
-  if (told.length === 0) return s
+  if (told.length === 0) return { state: s, lost: [] }
   const rows = new Set(told.map(([, a]) => a))
   const arrived = told.map(([row, a]) => [row, { ...a, delivery: { state: 'arrived' as const } }])
-
-  return {
+  const state = {
     ...s,
     ledger: answeredAgain(s, a => rows.has(a)),
     lastActions: { ...s.lastActions, ...Object.fromEntries(arrived) },
   }
+
+  return { state, lost: told.map(([row]) => row) }
 }
 
 /** An early build saved a message with no id, so nothing says which of the rows with its text sent it. */

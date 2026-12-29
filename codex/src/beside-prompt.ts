@@ -20,6 +20,7 @@ import {
   readyBesideTyped,
   rowsAnsweredAgain,
   sentToCodexQueue,
+  withEarlierLine,
   withoutKept,
 } from './kept'
 import type { KeptSend } from './kept'
@@ -60,7 +61,7 @@ const canBeTyped = (trigger: string | null) =>
  */
 export async function promptFacts(input: HookInput, rolloutPath: string | null) {
   const prompt = input.prompt ?? ''
-  const { trigger, before } = await turnStartIn(rolloutPath, input.turn_id)
+  const { trigger, isAfterStop } = await turnStartIn(rolloutPath, input.turn_id)
   /** The server can see the turn in the chat's log first and save that it runs, so the turn's id decides. */
   const startsTurn = (s: SessionState): boolean => {
     const { promptTurns } = s.heard
@@ -68,37 +69,29 @@ export async function promptFacts(input: HookInput, rolloutPath: string | null) 
 
     return !input.agent_id && (!s.presence.isTurnRunning || isNewTurn)
   }
-  const isStopped = (s: SessionState): boolean => s.stopped === true || (startsTurn(s) && before?.isStopped === true)
+  const isStopped = (s: SessionState): boolean => s.stopped === true || (startsTurn(s) && isAfterStop)
   const isFromPress = (s: SessionState) => s.sent.some(x => x.text.trim() === prompt.trim())
   /** The trigger tells of the prompt that started the turn, and the person can type into a turn an automation started. */
   const isTyped = (s: SessionState) =>
     !input.agent_id && !isAgentMessage(prompt) && !isFromPress(s) && (!startsTurn(s) || canBeTyped(trigger))
+  /** Whether the prompt lets go what waits since a stop. Only a message the person typed does. */
+  const isReleasing = (s: SessionState): boolean => isStopped(s) && isTyped(s)
 
   return {
     startsTurn,
+    isTyped,
+    isReleasing,
     /**
-     * When the person typed the prompt, or null when that is not known. One right after a stop counts as typed when the
-     * agent reads it. One that joins a turn started since the stop, or waited for its end, may have been typed at any
-     * time in that turn. One from Codex's queue can have waited there from before any press. Any other is as
-     * `typedSinceTurn` says.
+     * When the person typed the prompt, or null when that is not known. One that lets go what waited since a stop counts
+     * as typed when the agent reads it, so it is newer than each of those presses. Any other from Codex's queue can have
+     * waited there from before a press. The rest are as `typedSinceTurn` says.
      */
     typedTime(s: SessionState, at: number): TypedTime | null {
-      const { turnStartedAt } = s.presence
-      if (!startsTurn(s)) return s.stopped && turnStartedAt !== null ? typedAt(prompt, turnStartedAt) : null
-      if (trigger === 'queue' || !canBeTyped(trigger)) return null
-      if (isStopped(s)) {
-        const typed = typedAt(prompt, at)
-        const isRightAfterStop = before === null || before.isStopped
-
-        return typed && !isRightAfterStop
-          ? { ...typed, unsure: { from: before.startedAt, to: Math.min(before.endedAt, at) } }
-          : typed
-      }
+      if (isReleasing(s)) return typedAt(prompt, at)
+      if (!startsTurn(s) || trigger === 'queue' || !canBeTyped(trigger)) return null
 
       return typedSinceTurn({ ...s, presence: { ...s.presence, isTurnRunning: false } }, prompt, at)
     },
-    /** Whether the prompt lets go what waits since a stop. Only a message the person typed does. */
-    isReleasing: (s: SessionState): boolean => isStopped(s) && isTyped(s),
     /** Whether the stop still counts after the prompt, as when another agent's message starts a turn. */
     isStillStopped: (s: SessionState): boolean => isStopped(s) && !isTyped(s) && hasWaiting(s),
   }
@@ -119,12 +112,14 @@ export async function giveBesidePrompt(
   const { turn_id: turnId, prompt = '' } = input
   await joinAnsweredAgain(host, typed)
   const s = await host.read()
+  const typedBefore = s.presence.lastTypedMessageAt ?? 0
   const queued = queuedBefore({ ...s, sent: sentToCodexQueue(s) }, prompt, typed)
   const others = queued === null ? notes : [...notes, queued]
   const room = CONTEXT_BYTES - Buffer.byteLength(others.join('\n\n'))
-  const kept = await takeKept(host, { turnId, prompt, typed, room })
+  const kept = await takeKept(host, { turnId, prompt, typed, typedBefore, room })
   // A press goes only once every one before it could, so none goes past a kept message that does not fit.
-  const pressed = kept.isCut ? null : await givePressedBefore(CODEX, host, prompt, typed, room, kept.texts)
+  const options = { typedBefore, roomBytes: room, earlier: kept.texts }
+  const pressed = kept.isCut ? null : await givePressedBefore(CODEX, host, prompt, typed, options)
   if (pressed) await host.update(x => withHandovers(x, [pressed.deliveryId], turnId, host.now()))
   await dropReplaced(host)
   const first = pressed?.note ?? (kept.texts.length > 0 ? pressedFirstNote(CODEX, kept.texts.join('\n')) : null)
@@ -146,20 +141,25 @@ async function joinAnsweredAgain(host: HeldHost, typed: TypedTime): Promise<void
   const rows = rowsAnsweredAgain(s).filter(row => isBefore(s, row))
   const deliver = async (_s: SessionState, message: string, deliveryId: string): Promise<SendOutcome> =>
     (await keepIfWaiting(host, message, deliveryId)) ?? { state: 'rejected', reason: 'nothing it could go with waits.' }
-  for (const row of rows) await releaseRows({ ...host, isDeliveryHeldUntilRun: true, deliver }, [row], true, true).done
+  for (const row of rows) await releaseRows({ ...host, isDeliveryHeldUntilRun: true, deliver }, [row], true, 0).done
 }
+
+type TakenBeside = { turnId: string; prompt: string; typed: TypedTime; typedBefore: number; room: number }
 
 /**
  * Takes the messages Inbox kept that the person pressed before `prompt`, and gives their texts in that order, and whether
- * one of them did not fit.
+ * one of them did not fit. One pressed before `typedBefore` has the line that says so.
  */
 async function takeKept(
   host: HeldHost,
-  { turnId, prompt, typed, room }: { turnId: string; prompt: string; typed: TypedTime; room: number },
+  { turnId, prompt, typed, typedBefore, room }: TakenBeside,
 ): Promise<{ texts: string[]; isCut: boolean }> {
   const next = (s: SessionState) => {
     const isFromPress = s.sent.some(x => x.text.trim() === prompt.trim())
-    const pressedBefore = readyBesideTyped(s, host.now()).filter(x => isPressedBefore(typed, x.pressedAt ?? x.at))
+    const isEarlier = (x: KeptSend) => (x.pressedAt ?? x.at) < typedBefore
+    const pressedBefore = readyBesideTyped(s, host.now())
+      .filter(x => isPressedBefore(typed, x.pressedAt ?? x.at))
+      .map(x => (isEarlier(x) ? { ...x, text: withEarlierLine(x.text) } : x))
 
     const given = isFromPress ? [] : givableMessages(pressedBefore, room)
 

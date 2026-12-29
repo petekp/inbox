@@ -18,9 +18,9 @@ export type ActiveTurn = {
 /**
  * When the person sent a message they typed: at `at`, after every press they made from `since` on. A host that hears a
  * message only as the agent reads it does not know when the person typed one that waited for a turn's end, so there
- * `since` is when the last turn ended. The person may have typed it before or after a press they made in `unsure`.
+ * `since` is when the last turn ended.
  */
-export type TypedTime = { at: number; since: number; unsure?: { from: number; to: number } }
+export type TypedTime = { at: number; since: number }
 
 /** `turn` is the session's `turnsStarted` during the turn, and `at` its `lastReplyAt`. */
 export type TurnEnd = { turn: number; at: number; how: 'finished' | 'failed' | 'cancelled' }

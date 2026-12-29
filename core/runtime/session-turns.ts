@@ -259,7 +259,8 @@ export function recordPrompt<S extends Session>(
   const isOwnWords = sentBy === null && !isAgentMessage(text)
   const isTypedMessage = isFromPerson && isOwnWords && personSource === 'prompt'
   const isLostTold = isTypedMessage && host.tellsLostAnswers
-  const s = withoutCutOffTurn(isLostTold ? withLostAnswersTold(current) : current)
+  const told = isLostTold ? withLostAnswersTold(current) : { state: current, lost: [] }
+  const s = withoutCutOffTurn(told.state)
   const isPersonTurn = sentBy !== null || (isFromPerson && isOwnWords)
   const counted = { ...s.ledger, turn: s.ledger.turn + 1 }
   const ledger = isPersonTurn ? withPersonTurn(counted) : counted
@@ -270,6 +271,7 @@ export function recordPrompt<S extends Session>(
     s.told,
     unsentAnswers(s.ledger.closed, s.lastActions),
     delegate,
+    new Set(told.lost),
   )
   const promptPerson = s.turn.person === null ? text : `${s.turn.person}\n\n${text}`
   const person = personSource === 'command' ? s.turn.person : promptPerson

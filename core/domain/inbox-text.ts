@@ -237,16 +237,21 @@ export function inboxText(
 
 /**
  * The closes the agent has not read, and when the open list goes again with nothing the agent read before beside it,
- * as after a compaction, the ones it read before, under a header of their own.
+ * as after a compaction, the ones it read before, under a header of their own. `pressedEarlier` names the closes whose
+ * answer the person pressed before the message this goes beside.
  */
-export function closedText(closed: Closed[], readBefore: Closed[] = []): string | null {
+export function closedText(
+  closed: Closed[],
+  readBefore: Closed[] = [],
+  pressedEarlier: ReadonlySet<string> = new Set(),
+): string | null {
   if (closed.length === 0 && readBefore.length === 0) return null
-  const advice = (d: Closed) =>
-    d.how === 'dismissed'
-      ? '. Do not record it again unless the user asks for it back.'
-      : d.how === 'expired'
-        ? '. Ask it again if it still matters.'
-        : ''
+  const advice = (d: Closed) => {
+    if (d.how === 'dismissed') return '. Do not record it again unless the user asks for it back.'
+    if (d.how === 'expired') return '. Ask it again if it still matters.'
+
+    return pressedEarlier.has(d.id) ? `. ${pressedEarlierLine(1)}` : ''
+  }
   const lines = (list: Closed[], header: string) =>
     list.length === 0 ? [] : [header, ...list.map(d => `- "${d.ask}" → ${outcomeText(d)}${advice(d)}`)]
 
@@ -258,7 +263,7 @@ export const TOLD_NOTHING: Told = { inbox: null, closed: [] }
 /**
  * `unsent` holds the closes whose answer the person gave in the inbox and whose message has not reached the agent.
  * `delegate` is whether the session is a delegate. When the lookup could not read it, the delegate line the agent last
- * read stays.
+ * read stays. `pressedEarlier` is as `closedText` says.
  */
 export function promptNotes(
   host: Host,
@@ -267,6 +272,7 @@ export function promptNotes(
   told: Told,
   unsent: ReadonlySet<string> = new Set(),
   delegate: DelegateRead = null,
+  pressedEarlier: ReadonlySet<string> = new Set(),
 ): { notes: string[]; told: Told } {
   const notes: string[] = []
   const answer = prompt.isPress ? null : answerNote(ledger, prompt.text)
@@ -281,6 +287,7 @@ export function promptNotes(
   const closed = closedText(
     sendable.filter(d => !toldClosed.has(d.id)),
     isResent ? sendable.filter(d => toldClosed.has(d.id)) : [],
+    pressedEarlier,
   )
   const isEmpty = ledger.items.length === 0 && ledger.findings.length === 0 && !inbox.includes(DELEGATE_LINE_START)
   if (!closed && (inbox === told.inbox || (isEmpty && told.inbox === null))) return { notes, told }

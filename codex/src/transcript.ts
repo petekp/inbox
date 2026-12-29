@@ -174,27 +174,17 @@ export async function newestTurnEvent(path: string): Promise<TurnEvent | null | 
   }
 }
 
-/** How a turn started: `trigger` is as `turnTriggers` gives it, and `before` is the last prompted turn before it, or null. */
-type TurnStart = {
-  trigger: string | null
-  before: { isStopped: boolean; startedAt: number; endedAt: number } | null
-}
+/** How a turn started: `trigger` is as `turnTriggers` gives it, and `isAfterStop` is whether the person stopped the last prompted turn before it. */
+type TurnStart = { trigger: string | null; isAfterStop: boolean }
 
 /** How the turn `turnId` started, by the end of the rollout, which may not hold its start yet. */
 export async function turnStartIn(path: string | null, turnId: string | undefined): Promise<TurnStart> {
-  if (path === null || turnId === undefined) return { trigger: null, before: null }
+  if (path === null || turnId === undefined) return { trigger: null, isAfterStop: false }
   const { lines, events } = await newestTurnEvents(path).catch(() => ({ lines: [], events: [] }))
   const start = events.findIndex(event => event.kind === 'started' && event.id === turnId)
   const earlier = start < 0 ? events : events.slice(0, start)
-  const last = earlier.at(-1)
-  const lastStart = earlier.findLast(event => event.kind === 'started')
-  const before = last && {
-    isStopped: last.kind === 'aborted',
-    startedAt: lastStart?.at ?? 0,
-    endedAt: last.kind === 'started' ? Number.POSITIVE_INFINITY : last.at,
-  }
 
-  return { trigger: turnTriggers(lines).get(turnId) ?? null, before: before ?? null }
+  return { trigger: turnTriggers(lines).get(turnId) ?? null, isAfterStop: earlier.at(-1)?.kind === 'aborted' }
 }
 
 /** The last `bytes` of a file as lines. A cut first line is dropped. */

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 
+import { POLL_MS } from '../src/settle'
 import { chat } from './handover-fixtures'
 
 async function stoppedWithAnswer(options: Parameters<typeof chat>[0] = {}) {
@@ -19,6 +21,48 @@ const isWaitingForMessage = async (t: Awaited<ReturnType<typeof chat>>) => {
 
   return delivery?.state === 'held' && delivery.waitsForMessage === true
 }
+
+test('an answer reads as waiting for the next message soon after a stop, with no tab open to ask for it', async () => {
+  const t = await chat({ isInApp: false })
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  assert.equal(await isWaitingForMessage(t), false)
+
+  t.log('turn_aborted')
+  const tries = (2 * POLL_MS) / 100
+  for (let i = 0; i < tries && !(await isWaitingForMessage(t)); i++) await sleep(100)
+  assert.equal(await isWaitingForMessage(t), true)
+})
+
+test('an answer stays older than a message the agent read after it and before the stop', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  assert.doesNotMatch(await t.steer('Stop, do not ship'), /Re "Ship it/)
+  t.pass(1_000)
+  await t.interrupt()
+  await t.press('i2', 'No')
+  await t.settle()
+
+  assert.match(
+    await t.start('And now?'),
+    /"Ship it\?": Yes\nThe user pressed this before the last message they typed\..*\nRe "Which port\?": No\nThe prompt is newer/,
+  )
+})
+
+test('an answer that waits when a chat opens again is older than the message that carries it', async () => {
+  const t = await stoppedWithAnswer({ isInApp: false })
+  await t.hook('SessionStart', { source: 'resume', cwd: '/repo' })
+  t.pass(1_000)
+
+  const beside = await t.start('Do not ship')
+  assert.match(beside, /"Ship it\?": Yes\nThe prompt is newer/)
+  t.reads(beside)
+  await t.stop()
+  assert.doesNotMatch(await t.start('And now?'), /Ship it/)
+})
 
 test('an automation’s prompt after a stop leaves the answers waiting for a message the person typed', async () => {
   const t = await stoppedWithAnswer()

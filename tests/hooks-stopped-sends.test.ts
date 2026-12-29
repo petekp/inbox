@@ -10,6 +10,8 @@ type On = Parameters<typeof world>[1]
 const REMOVED = 'the prompt was removed from the queue before it ran'
 const HELD = 'the session was stopped and nobody has sent input since'
 const ANSWER = 'Re "Use Node or Python?": Node'
+const PRESSED_EARLIER =
+  'The user pressed this before the last message they typed. If that message is above, follow it where the two differ. If you see none, go by this answer.'
 
 async function answered($: Engine, on: On) {
   const clock = mock.clock(on, { now: 1_000_000 })
@@ -34,7 +36,7 @@ async function answered($: Engine, on: On) {
   return { clock, type, end, pane, isWaiting }
 }
 
-async function stoppedWithAnswer($: Engine, on: On) {
+async function stoppedWithAnswer($: Engine, on: On, typedAfterPress?: string) {
   const t = await answered($, on)
   let remove = () => {}
   const removed = new Promise<void>(resolve => (remove = resolve))
@@ -43,6 +45,7 @@ async function stoppedWithAnswer($: Engine, on: On) {
   await t.pane.press({ key: 'answer-i1-0' })
   await t.clock.advance(SETTLED_MS)
   expect(w.sent.at(-1)).toBe(ANSWER)
+  if (typedAfterPress) await t.type(typedAfterPress, 't1')
   await t.end('aborted')
   remove()
   await t.clock.settle()
@@ -64,6 +67,27 @@ test('an answer Escape takes out of Claude Code’s queue waits for the next typ
   expect(await t.isWaiting()).toBe(false)
   expect(w.sent).toHaveLength(sent)
   expect(await t.type('and now?')).not.toContain(ANSWER)
+})
+
+test('an answer that waits stays older than a message typed after it and before Escape', async ($, on) => {
+  const t = await stoppedWithAnswer($, on, 'stop, use neither')
+  await t.end('answer', 'Stopped.')
+  expect(await t.isWaiting()).toBe(true)
+
+  expect(await t.type('and now?')).toContain(`${ANSWER}\n${PRESSED_EARLIER}\nThe prompt is newer.`)
+})
+
+test('an answer that waits goes beside the first message typed after a quit and a resume, which is the newer one', async ($, on) => {
+  const t = await stoppedWithAnswer($, on)
+  await t.clock.advance(1_000)
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  const sent = w.sent.length
+
+  expect(await t.type('use neither')).toContain(`${ANSWER}\nThe prompt is newer.`)
+  await t.end('answer', 'Fine.')
+  await t.clock.advance(SETTLED_MS)
+  expect(w.sent).toHaveLength(sent)
+  expect(await t.type('go on')).not.toContain('Node')
 })
 
 test('Cancel on an answer that waits after Escape opens its question, and the next typed message leaves it out', async ($, on) => {

@@ -3,8 +3,8 @@ import { pressedFirstNote, stillQueuedNote } from '../domain/inbox-text'
 import type { Host } from '../domain/model-text'
 import { isPressedBefore } from '../domain/presence'
 import { clip } from '../domain/text'
-import { appliedIn, canGoBeside, releaseRows, type WakeHost } from './held-sends'
-import { withMessageArrived } from './message-moves'
+import { appliedIn, canGoBeside, orderedMessage, releaseRows, type WakeHost } from './held-sends'
+import { withMessageReadBeside } from './message-moves'
 import { markArrived } from './remote-command-state'
 import { recordDelivery } from './session-presses'
 
@@ -17,20 +17,26 @@ type GiveHost<S extends Session> = Pick<
 type PressedBefore = { note: string; deliveryId: string }
 
 /**
+ * `typedBefore` is when the person typed the message before this one, or when the agent read it if the host does not
+ * know. `earlier` are messages the host took itself, which the note gives first.
+ */
+type BesideOptions = { typedBefore?: number; roomBytes?: number; earlier?: readonly string[] }
+
+/**
  * Ends the Cancel wait of every press made before `text`, which the person typed while no turn ran, and returns the note
  * that gives the agent their messages beside it. Sent later, an older "Yes" would follow the person's newer "stop". It
  * returns null and changes nothing when none waits, when a press or another agent sent `text`, when `typed` is null
- * because the order is unknown, or when the note would take more than `roomBytes`. The rows read queued until the host
- * calls `pressedBeforeRead` or `pressedBeforeRefused`. `earlier` are messages the host took itself, which the note gives
- * first.
+ * because the order is unknown, or when the note would take more than `roomBytes`. A press that waits for a typed message
+ * came before the one that carries it, at any time. One pressed before `typedBefore` also has the line that says so, since
+ * the agent may have read that message first. The rows read queued until the host calls `pressedBeforeRead` or
+ * `pressedBeforeRefused`.
  */
 export async function givePressedBefore<S extends Session>(
   names: Host,
   host: GiveHost<S>,
   text: string,
   typed: TypedTime | null,
-  roomBytes = Infinity,
-  earlier: readonly string[] = [],
+  { typedBefore = 0, roomBytes = Infinity, earlier = [] }: BesideOptions = {},
 ): Promise<PressedBefore | null> {
   const s = await host.read()
   const isFromPress = s.sent.some(x => x.text.trim() === text.trim())
@@ -39,13 +45,14 @@ export async function givePressedBefore<S extends Session>(
   const held = Object.entries(s.lastActions)
     .flatMap(([id, last]) => {
       const isReady = canGoBeside(s, id, last) && (!last.commandId || applied.has(last.commandId))
-      if (last.delivery?.state !== 'held' || !isReady || !isPressedBefore(typed, last.at)) return []
+      if (last.delivery?.state !== 'held' || !isReady) return []
+      if (!last.delivery.waitsForMessage && !isPressedBefore(typed, last.at)) return []
 
-      return [{ id, at: last.at, message: last.delivery.message }]
+      return [{ id, last, held: last.delivery }]
     })
-    .sort((a, b) => a.at - b.at)
+    .sort((a, b) => a.last.at - b.last.at)
   const noteOf = (messages: string[]) => pressedFirstNote(names, [...earlier, ...messages].join('\n'))
-  const note = noteOf(held.map(row => row.message))
+  const note = noteOf([orderedMessage(s, held, typedBefore)])
   const isTooLong = new TextEncoder().encode(note).byteLength > roomBytes
   if (held.length === 0 || isTooLong) return null
   const given: PressedBefore[] = []
@@ -59,7 +66,7 @@ export async function givePressedBefore<S extends Session>(
     },
   }
   const ids = held.map(row => row.id)
-  await releaseRows(beside, ids, true, true).done
+  await releaseRows(beside, ids, true, typedBefore).done
 
   return given[0] ?? null
 }
@@ -96,7 +103,7 @@ export async function pressedBeforeRead<S extends Session>(
   await host.update(s => {
     if (!s.sent.some(send => send.deliveryId === deliveryId)) return s
 
-    return { ...withMessageArrived(s, deliveryId), sent: s.sent.filter(send => send.deliveryId !== deliveryId) }
+    return { ...withMessageReadBeside(s, deliveryId), sent: s.sent.filter(send => send.deliveryId !== deliveryId) }
   })
   await markArrived(host.commands, deliveryId)
 }

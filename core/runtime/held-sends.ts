@@ -51,10 +51,14 @@ export function canGoBeside(s: Session, id: string, last: LastAction): boolean {
 
 type HeldRow = { id: string; last: LastAction; held: { message: string } }
 
-/** The messages of `rows` as one, with a line under those the person pressed before the last message they typed. */
-function orderedMessage(s: Session, rows: HeldRow[]): string {
+/**
+ * The messages of `rows` as one, with a line under those the person pressed before the last message they typed. When
+ * they go beside a typed message, `typedBefore` is when the person typed the one before that, which the line is about.
+ */
+export function orderedMessage(s: Session, rows: HeldRow[], typedBefore: number | null): string {
   const typed = s.presence.typedTime
-  const isEarlier = ({ id, last }: HeldRow) => !!typed && isPressedBefore(typed, last.at) && canGoBeside(s, id, last)
+  const isBeforeLast = (at: number) => (typedBefore === null ? !!typed && isPressedBefore(typed, at) : at < typedBefore)
+  const isEarlier = ({ id, last }: HeldRow) => isBeforeLast(last.at) && canGoBeside(s, id, last)
   const earlier = rows.filter(isEarlier)
   const later = rows.filter(row => !isEarlier(row))
   const line = earlier.length > 0 ? [pressedEarlierLine(earlier.length)] : []
@@ -242,22 +246,22 @@ type DeferredSend = { deliveryId: string; text: string } & (
 )
 
 /**
- * Sends the held messages of `ids` that are due, or all of them when `isEarly`, as one message. `isBesideTyped` says
- * the message goes beside the one the person typed after it, whose note gives their order.
+ * Sends the held messages of `ids` that are due, or all of them when `isEarly`, as one message. `typedBefore` is
+ * null unless the message goes beside one the person typed after it, as `orderedMessage` says.
  */
 export function releaseRows<S extends Session>(
   host: WakeHost<S>,
   ids: string[],
   isEarly: boolean,
-  isBesideTyped = false,
+  typedBefore: number | null = null,
 ): Release {
-  return tracked((track, delivering) => releaseTracked(host, ids, { isEarly, isBesideTyped }, track, delivering))
+  return tracked((track, delivering) => releaseTracked(host, ids, { isEarly, typedBefore }, track, delivering))
 }
 
 async function releaseTracked<S extends Session>(
   host: WakeHost<S>,
   ids: string[],
-  { isEarly, isBesideTyped }: { isEarly: boolean; isBesideTyped: boolean },
+  { isEarly, typedBefore }: { isEarly: boolean; typedBefore: number | null },
   track: Track,
   delivering: () => void,
 ): Promise<void> {
@@ -280,7 +284,7 @@ async function releaseTracked<S extends Session>(
       const first = rows[0]
       if (!first) return s
       await host.prepare?.(s)
-      const text = isBesideTyped ? rows.map(row => row.held.message).join('\n') : orderedMessage(s, rows)
+      const text = orderedMessage(s, rows, typedBefore)
       const commandIds = rows.flatMap(row => (row.last.commandId ? [row.last.commandId] : []))
       const deliveryId = rows.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId
       const pressedRows = rows.map(row => ({ id: row.id, at: row.last.at }))
