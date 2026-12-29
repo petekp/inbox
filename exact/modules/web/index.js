@@ -1,21 +1,35 @@
 // The parts of the page that `app.ts` cannot reach, since Exact hides `document` and `navigator` from it.
 
-// The second or later click of a multiple click presses no button or link, since the first may have moved another one
-// under the pointer. A key's click counts 0.
-const ignoreSecondClick = event => {
-  const isSecondClick = event.detail > 1
-  if (!isSecondClick || !event.target?.closest?.('button, a')) return
+/** The title or fold button that opens and closes what a click landed on, also for a click on the body of an open row. */
+const foldAt = (control, target) => {
+  if (control) return control.hasAttribute('aria-expanded') ? control : null
+  return target.closest('[tabindex="-1"]')?.querySelector('[aria-expanded]') ?? null
+}
+
+let runBeganOn = null
+
+// The second or later click of a multiple click acts only on the row or fold the first one was on, since that one may
+// have moved something else under the pointer. A key's click counts 0.
+const ignoreMovedClick = event => {
+  if (!event.target?.closest) return
+  const control = event.target.closest('button, a')
+  const fold = foldAt(control, event.target)
+  const isLaterClick = event.detail > 1
+  if (!isLaterClick) runBeganOn = fold
+  const isSameFold = fold !== null && fold === runBeganOn
+  const pressesNothing = !control && !fold
+  if (!isLaterClick || isSameFold || pressesNothing) return
   event.preventDefault()
   event.stopImmediatePropagation()
 }
 
 export function app() {
   // The browser adds the same listener once, however often Exact calls this.
-  document.addEventListener('click', ignoreSecondClick, true)
+  document.addEventListener('click', ignoreMovedClick, true)
 }
 
 export function appEnded() {
-  document.removeEventListener('click', ignoreSecondClick, true)
+  document.removeEventListener('click', ignoreMovedClick, true)
 }
 
 let isAgent = false

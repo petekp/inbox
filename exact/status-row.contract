@@ -115,7 +115,7 @@ component StatusRowView
         row padding-left=(indent + 24) padding-top=s.padTop padding-bottom=s.padBottom
           match first(foldActions)
             case some(fa)
-              button press=onAction(fa) disabled=(fa.disabled or pending) appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5
+              button press=onAction(fa) disabled=(fa.disabled or pending) aria-expanded=s.foldOpen appearance="none" border-width=0 background-color="transparent" padding=`0 ${textPillInset(1)}px` margin-left=textPillInset(-1) border-radius=5
                 :hover
                   background-color="transparent"
                 :active

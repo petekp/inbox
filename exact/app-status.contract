@@ -164,7 +164,9 @@ members App
     rowPressAt = at
     rowPressX = event.clientX
     rowPressY = event.clientY
-    if not (repeated and isRow)
+    let runBeganOn = repeated ? rowPressOn : isRow ? item.target : ""
+    rowPressOn = runBeganOn
+    if not isRow or runBeganOn == item.target
       if event.altKey and isFold
         let open = inbox.statusSince.fold == item.target ? inbox.statusSince.isOpen : activePlace.folds.includes(item.target)
         foldAll(open ? "close" : "open")
