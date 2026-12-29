@@ -33,7 +33,7 @@ function settingKey(key, sources) {
 export function fromFile(json, sources) {
   const d = typeof json === 'string' ? JSON.parse(json) : json
   if (d?.inboxDesign !== 1 || !d.values || typeof d.values !== 'object' || Array.isArray(d.values))
-    throw new Error('This is not an Inbox design file.')
+    throw new Error('This file is not an Inbox UI Studio design.')
   return readValues(d.values, sources, true)
 }
 

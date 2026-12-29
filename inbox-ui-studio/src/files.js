@@ -49,11 +49,11 @@ export function designFiles({ remember, resetHistory, changed, drawControls }) {
   const download = () => {
     const a = Object.assign(document.createElement('a'), {
       href: URL.createObjectURL(new Blob([fileText()], { type: 'application/json' })),
-      download: 'inbox-design.json',
+      download: 'inbox-ui-studio.json',
     })
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-    say('Requested a download of inbox-design.json.')
+    say('Requested a download of inbox-ui-studio.json.')
   }
 
   const share = $('#share')
@@ -178,7 +178,7 @@ export function designFiles({ remember, resetHistory, changed, drawControls }) {
   }
 
   async function saveAndSync(session) {
-    const handle = await window.showSaveFilePicker({ suggestedName: 'inbox-design.json', types })
+    const handle = await window.showSaveFilePicker({ suggestedName: 'inbox-ui-studio.json', types })
     const disk = await read(handle)
     if (linked !== session) return
     if (disk !== '') throw new Error('Choose a new filename, or use Open and sync to load an existing design.')

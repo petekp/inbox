@@ -44,11 +44,11 @@ Use a fresh home and state folder, and pass only the variables the check needs.
 env -i HOME=/path/to/empty/home XDG_STATE_HOME=/path/to/empty/state PATH="$PATH" TERM="$TERM" omp -e "$PWD/omp/dist/host.js"
 ```
 
-## Inbox Design
+## Inbox UI Studio
 
-[Inbox Design](../design-tool/README.md) lets you compare the same demo in each
-look and adjust spacing, colors and motion. After [setup](../design-tool/README.md#run-it),
-run `npm run design` from the repository root and open the printed file URL.
+[Inbox UI Studio](../inbox-ui-studio/README.md) lets you compare the same demo in each
+look and adjust spacing, colors and motion. After [setup](../inbox-ui-studio/README.md#run-it),
+run `npm run inbox-ui-studio` from the repository root and open the printed file URL.
 
 ## Antigravity
 

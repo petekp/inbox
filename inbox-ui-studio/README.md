@@ -1,4 +1,4 @@
-# Inbox Design
+# Inbox UI Studio
 
 Tune Inbox against its demo sessions in a browser. Edits stay in the preview until you apply a design file to your checkout.
 
@@ -8,22 +8,22 @@ Use a Git checkout with Node.js 20 or newer, npm and Bun. From the Inbox root, i
 
 ```sh
 npm ci --ignore-scripts
-npm ci --prefix design-tool --ignore-scripts
+npm ci --prefix inbox-ui-studio --ignore-scripts
 ```
 
 Build the app from the same directory.
 
 ```sh
-npm run design
+npm run inbox-ui-studio
 ```
 
-Open the printed file URL in a desktop browser. The build writes `design-tool/dist/index.html` with the demo data, scripts, fonts and reference images inside. No server is needed. Rebuild and reload the page after changing the source.
+Open the printed file URL in a desktop browser. The build writes `inbox-ui-studio/dist/index.html` with the demo data, scripts, fonts and reference images inside. No server is needed. Rebuild and reload the page after changing the source.
 
 The app uses the pinned [Munari](https://github.com/petekp/munari) package by default. To test a locally built Munari checkout, set `MUNARI_DIR` to its root for the build.
 
 ## Try an edit
 
-Inbox Design opens in **Project** with all clients visible. Click **Project** to switch views. If your browser lacks WebGPU, choose **Live**.
+Inbox UI Studio opens in **Project** with all clients visible. Click **Project** to switch views. If your browser lacks WebGPU, choose **Live**.
 
 Choose a page from the toolbar. Open **All clients** to hide or show clients. The menu stays open so you can change several at once. **Show all** restores the full set.
 
@@ -88,8 +88,8 @@ Choose **Stop syncing** to disconnect before linking another file. If both copie
 Preview the diff from the repo root. The second command writes the edits into the checkout.
 
 ```sh
-bun design-tool/apply.mjs inbox-design.json
-bun design-tool/apply.mjs inbox-design.json --write
+bun inbox-ui-studio/apply.mjs inbox-ui-studio.json
+bun inbox-ui-studio/apply.mjs inbox-ui-studio.json --write
 ```
 
 The file holds the source expression that each edit replaces. The command checks the whole design before writing. It rejects unknown settings, invalid values and expressions that changed since export. Review the resulting Git diff before committing. Leave `dist/` out of commits.

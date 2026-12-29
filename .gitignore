@@ -25,10 +25,12 @@ herdr/mods/inbox/jsconfig.json
 # The tab page `npm --prefix codex run dev` keeps built
 codex/.dev/
 
-# Inbox Design builds a local page and saves edits to a design file.
-design-tool/dist/
+# Inbox UI Studio builds a local page and saves edits to a design file.
+inbox-ui-studio/dist/
+/inbox-ui-studio.json
+/inbox-ui-studio/inbox-ui-studio.json
 /inbox-design.json
-/design-tool/inbox-design.json
+/inbox-ui-studio/inbox-design.json
 
 # Eval results, written on every run
 evals/results/

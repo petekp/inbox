@@ -19,11 +19,11 @@ const ENTRY_POINTS = {
   },
   'codex/src/server-handler.ts': { names: '*', why: 'codex/src/server-main.ts loads the built handler by URL.' },
   'codex/src/tab.tsx': { names: '*', why: 'codex/build.mjs bundles it as the tab page script.' },
-  'design-tool/preview/claude-code.js': {
+  'inbox-ui-studio/preview/claude-code.js': {
     names: ['atom', 'h', 'Fragment'],
-    why: 'design-tool/build.mjs resolves claude-code to this module for the mod and its JSX.',
+    why: 'inbox-ui-studio/build.mjs resolves claude-code to this module for the mod and its JSX.',
   },
-  'design-tool/preview/gpui-dom.js': {
+  'inbox-ui-studio/preview/gpui-dom.js': {
     names: [
       'View',
       'div',
@@ -36,9 +36,9 @@ const ENTRY_POINTS = {
       'PathBuilder',
       'Background',
     ],
-    why: 'design-tool/build.mjs resolves gpui-kit and gpui-base to this module for the Herdr preview.',
+    why: 'inbox-ui-studio/build.mjs resolves gpui-kit and gpui-base to this module for the Herdr preview.',
   },
-  'design-tool/preview/herdr-app.js': {
+  'inbox-ui-studio/preview/herdr-app.js': {
     names: [
       'appHome',
       'home',
@@ -59,7 +59,7 @@ const ENTRY_POINTS = {
       'run',
       'window',
     ],
-    why: 'design-tool/build.mjs resolves herdr to this module for the Herdr preview.',
+    why: 'inbox-ui-studio/build.mjs resolves herdr to this module for the Herdr preview.',
   },
   'evals/omp-probe.ts': { names: ['default'], why: 'The agent suite loads it into omp with -e.' },
   'fuzz/mod-look.ts': { names: ['fuzzMod'], why: 'fuzz/look-mod.ts writes the test file that imports it.' },
