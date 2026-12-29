@@ -29,7 +29,7 @@ import { unsentAnswers, withArrivedReplies, withRepliesOnTheirWay } from '../dom
 import { repliedAtTurnEnd } from '../domain/last-actions'
 import { withGoalEditedNote, withLeftPlanChecked, withPlanLeftNote } from './agent-plan-notes'
 import { commandFindings, withMadePrs, withNewPrRefs } from './command-findings'
-import { isAskingIn, withArrivedPoints } from '../domain/point-sends'
+import { isAskingIn, withPointsTold } from '../domain/point-sends'
 import { noteShown, personHere } from './session-presence'
 
 /**
@@ -38,7 +38,7 @@ import { noteShown, personHere } from './session-presence'
  */
 export function startContext(host: Host, s: Session, source: string | undefined): string | null {
   const carried = carryText(
-    withArrivedPoints(withArrivedReplies(s.ledger, s.lastActions), s.lastActions),
+    withPointsTold(withArrivedReplies(s.ledger, s.lastActions), s),
     START_TITLE,
     unsentAnswers(s.ledger.closed, s.lastActions),
   )
@@ -283,7 +283,7 @@ export function recordPrompt<S extends Session>(
   const ledger = isPersonTurn ? withPersonTurn(counted) : counted
   const r = promptNotes(
     host,
-    withArrivedPoints(withArrivedReplies(ledger, s.lastActions), s.lastActions),
+    withPointsTold(withArrivedReplies(ledger, s.lastActions), s),
     { text, isPress: sentBy !== null, isOpen },
     s.told,
     unsentAnswers(s.ledger.closed, s.lastActions),

@@ -301,7 +301,7 @@ export function recorded<S extends Session>(
   below: readonly AskBelow[] = [],
   files: RecordFiles = NO_RECORD_FILES,
 ): { state: S } & Omit<ToolAnswer, 'ledger'> {
-  const presses = { lastActions: s.lastActions, turnStartedAt: s.presence.turnStartedAt }
+  const presses = { lastActions: s.lastActions, sent: s.sent, turnStartedAt: s.presence.turnStartedAt }
   const r = toolAnswer(host, s.ledger, s.prViews, tool, args, now, presses, fields, delegate, earlier, below, files)
   const ledger = withRepliesOnTheirWay(s, withOrderStatuses(r.ledger, s.prViews.views))
   const isOpen = (id: string) => ledger.items.some(i => i.id === id)

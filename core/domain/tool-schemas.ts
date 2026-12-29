@@ -53,7 +53,7 @@ export const RECORD_SCHEMA = {
     points: {
       type: 'array',
       items: { type: 'string' },
-      description: `For a question that asks the user to approve or judge ${MIN_POINTS} to ${MAX_POINTS} things at once, such as seven design rules: one text for each thing, in place of options, option_notes and rec. Its first line is the thing's name, at most ${POINT_LIMITS.name} characters. The lines after it say what the user would agree to, in at most ${POINT_LIMITS.text} characters of plain text. The user answers each with OK or a comment, and can leave some for later. After their answers, record the question again by its id with only the points still to settle. When one is left, give options for it instead.`,
+      description: `For a question: ${MIN_POINTS} to ${MAX_POINTS} things the user judges one by one, one text for each, in place of options, option_notes and rec. The first line is its name, at most ${POINT_LIMITS.name} characters. The lines after it say what the user would agree to, in at most ${POINT_LIMITS.text} characters of plain text. The user answers each with OK or a comment, or leaves it for later. A comment you can act on settles its point. While any is unsettled, do not close the question: record it by its id with only those points and their text. When one is left, give options for it instead.`,
     },
     option_notes: {
       type: 'array',
@@ -65,7 +65,7 @@ export const RECORD_SCHEMA = {
       type: 'array',
       items: { type: 'string' },
       description:
-        'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side. With points, give one for each point instead, in their order: the user sees each point with its picture.',
+        'For a question: one image, page or file for each option, in the order of options, that shows what picking it looks like, each as an absolute file path or an https link. Give "" for an option with none. The user opens them side by side. With points, give one for each point, in their order.',
     },
     rec: {
       type: 'string',

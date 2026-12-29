@@ -344,6 +344,8 @@ export type Point = {
   opens?: string
   /** The last answer the person sent on it. */
   answer?: SentPointAnswer
+  /** Set only for the text the agent reads, and never saved: the person's latest answer is on its way. */
+  isAnswerComing?: true
 }
 
 /**

@@ -1,4 +1,4 @@
-import { CLOSE_ID_RULE } from '../../core/domain/inbox-text'
+import { CLOSE_ID_RULE, pointsText } from '../../core/domain/inbox-text'
 import { AGENT_NAMES } from '../../core/domain/client-features'
 import type { Host } from '../../core/domain/model-text'
 import type { InboxView } from '../../core/view/view'
@@ -77,6 +77,7 @@ ${message}
 </inbox_message>`
 }
 
+/** `v` is the view of a session whose ledger `withPointsTold` gave. */
 export function inboxToolText(v: InboxView): string {
   const isOpen = (r: RowView) => r.state.is === 'open'
   const groups: [string, RowView[]][] = [
@@ -106,7 +107,8 @@ function rowLine(r: RowView): string {
   if (r.finding) return `${rowHandle(r)} ${r.finding.kind}: ${r.title} (close id: ${r.id})`
   const item = r.item
   const options = item && item.options.length > 0 ? `; options: ${item.options.join(' / ')}` : ''
+  const points = item?.points ? `; ${pointsText(item.points)}` : ''
   const rec = item?.rec ? `; recommended: ${item.rec}` : ''
 
-  return `${rowHandle(r)} "${r.title}"${options}${rec} (close id: ${r.id})`
+  return `${rowHandle(r)} "${r.title}"${options}${points}${rec} (close id: ${r.id})`
 }

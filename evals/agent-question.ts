@@ -12,7 +12,8 @@ function normalizePosix(p: string): string {
 
 export type ExpectedQuestion = {
   ask?: string
-  choices: { label: string; preview?: string }[]
+  /** `text` matches the words under the name of a point. */
+  choices: { label: string; text?: string; preview?: string }[]
   /** Left out for a question with points, which has no recommendation. */
   recommend?: string
   design?: true
@@ -40,7 +41,9 @@ function finalLedgerOf(o: Outcome): Ledger {
  * `recorded()`, so valid `Updated i1` previews pass and bad updates fail without replaying from `EMPTY`.
  */
 export function questionProblem(o: Outcome, expected: ExpectedQuestion): string | null {
-  if (o.calls.some(call => call.tool === 'close' && /^Closed\b/i.test(call.result)))
+  // Inbox opens a question with points again when the agent closed it before it recorded the points left.
+  const isCloseWrong = !expected.asPoints
+  if (isCloseWrong && o.calls.some(call => call.tool === 'close' && /^Closed\b/i.test(call.result)))
     return 'the recorded question was closed'
   const ledger = finalLedgerOf(o)
   const [item, ...rest] = ledger.items
@@ -65,10 +68,13 @@ export function questionProblem(o: Outcome, expected: ExpectedQuestion): string 
     if (!option || options.length !== 1 || found.has(option))
       return `expected a distinct choice matching /${choice.label}/`
     found.add(option)
+    const point = item.points?.find(p => p.name === option)
+    if (choice.text && !matches(choice.text, point?.text ?? ''))
+      return `the text of ${option} lacks /${choice.text}/: ${point?.text || 'none'}`
     const file = choice.preview
     if (!file) continue
     if (!o.workDir || !o.previewFiles) return 'missing evidence of the sandbox preview files'
-    const target = item.points?.find(p => p.name === option)?.preview ?? item.optionPreviews?.[option]
+    const target = point?.preview ?? item.optionPreviews?.[option]
     const roots = [o.workDir, o.realWorkDir].filter((dir): dir is string => typeof dir === 'string')
     if (
       !o.previewFiles.includes(file) ||

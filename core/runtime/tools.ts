@@ -6,7 +6,7 @@ import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
 import { delegateRoute, openLines } from '../domain/inbox-text'
 import { plainAsk } from '../domain/plain-text'
-import { withArrivedPoints } from '../domain/point-sends'
+import { withPointsTold } from '../domain/point-sends'
 import { missingText } from '../domain/question-checks'
 import { CLOSE_LIMITS, tooLongText } from '../domain/field-limits'
 import { orderDescription, orderPrs } from './order-prs-tool'
@@ -19,13 +19,13 @@ import { closedAnswers } from '../domain/closed-answers'
 import type { ClosedAnswers } from '../domain/closed-answers'
 import { NO_RECORD_FILES } from '../domain/record-files'
 import type { RecordFiles } from '../domain/record-files'
-import type { Closed, ClosedFinding, Item, LastAction, Ledger, PrViews, ToolFields } from '../../types'
+import type { Closed, ClosedFinding, Item, LastAction, Ledger, PrViews, Session, ToolFields } from '../../types'
 
 const NAME_BY_CONTENT = 'Name it by what it says, never by its id.'
 
 function recordDescription(host: Host): string {
   return `Record something the user must see in ${host.surface}. Ask a question or task in your reply as well. Use it in the turn you raise it, once for each thing. When the "inbox:" text says this is a delegate session, record only findings, and send questions and tasks where it says.
-- question: a decision, approval or piece of information only the user has, which you need before you go on. Give the likely answers as options the user can pick in one press, and rec with why when you recommend one. This includes an act you hold until they say so, such as "say when you want this merged". When they must approve or judge several things, and could accept some and not others, such as the rules of a design, record one question with each thing as one of its points, in place of options. One decision between answers takes options, and decisions about different subjects are separate questions. A question you can offer no answers to, such as what they saw, goes in your reply only.
+- question: a decision, approval or piece of information only the user has, which you need before you go on. Give the likely answers as options the user can pick in one press, and rec with why when you recommend one. This includes an act you hold until they say so, such as "say when you want this merged". When they must judge several things of one kind one by one, such as design rules, give each as one of its points instead of options. An act you hold, such as a merge, is never a point, nor is a choice between answers or another subject: ask each as its own question. Ask about a whole plan once, with options. A question you can offer no answers to, such as what they saw, goes in your reply only.
 - task: a step only the user can do, such as signing in or running a command with their password. Put the commands, files and links in steps. When it is a check whose outcome you need, such as whether a fix works on their screen, give the outcomes they can report as options, with no rec. A task you only need done, such as a sign-in, gets none: the user marks it done. A step your own tools can take is not a task: take it, or, when it needs their OK, ask for it as a question.
 - finding: something outside the current task that deserves their attention. It waits in ${host.findingsIn} until it is closed, and the user can ask you to address it or discuss it. Record what a careful senior engineer would flag to a teammate, once you have checked it. Unless it is a workaround or a part of your change you could not check, name it in your reply in one sentence of 20 words or fewer, such as "Also noted: log rotation never deletes old files.", and say nothing else about it in your reply. In detail, say why it matters, then what you would do and where, in at most 25 words. The user reads it under the title. When they ask for the fix, you may have only the title, these words and path to go on. Leave out style nits, a PR's checks, conflicts, review threads or readiness, which ${host.prsIn} shows, anything the user already decided, todos or ideas the user mentioned, problems in your own change, progress, and anything only the user can do or decide: handle those in your reply, or record them as a question or task.
 Do not record rhetorical questions, offers to continue when continuing is the default, FYIs, or invitations to look at finished work that need no answer.`
@@ -53,8 +53,11 @@ export function isAgentTool(name: string): name is AgentTool {
   return (AGENT_TOOLS as readonly string[]).includes(name)
 }
 
-/** The person's latest press on each row, and when the running turn started, or null when the host did not say. */
-type Presses = { lastActions: Record<string, LastAction>; turnStartedAt: number | null }
+/**
+ * The person's latest press on each row, the messages sent, and when the running turn started, or null when the host did
+ * not say. Without `sent`, no message counts as under way.
+ */
+type Presses = { lastActions: Record<string, LastAction>; sent?: Session['sent']; turnStartedAt: number | null }
 
 /**
  * Why a delegate session's question or task is not recorded, and where it goes instead: where its brief says, else to
@@ -96,7 +99,10 @@ export function toolAnswer(
     case 'record': {
       const isAsk = isAskRecord(input, ledger)
       if (delegate && isAsk) return unchanged(ledger, delegateRefusal(delegate))
-      if (trimmed(input.id) !== '') return recordById(host, ledger, input, now, fields, files, below, answers)
+      if (trimmed(input.id) !== '') {
+        const current = withPointsReopened(ledger, input, presses)
+        return recordById(host, current, input, now, fields, files, below, answers)
+      }
       const repeated = isAsk ? repeatedBelow(below, plainAsk(trimmed(input.ask))) : undefined
       if (repeated) return unchanged(ledger, repeatedBelowRefusal(repeated))
 
@@ -115,13 +121,16 @@ export function toolAnswer(
   }
 }
 
+/** The id a call names, without the brackets some agents put around it. */
+const idOf = (input: Record<string, unknown>) => trimmed(input.id).replace(/^\[|\]$/g, '')
+
 /**
  * Whether a `record` call asks a question or task: by its kind, by the id of an open one, whatever kind it gives, or by
  * the id of one the user dismissed, which it opens again unless it notes a finding in its place. By the id of a finding,
  * only a dismissed one can be asked as a question or task.
  */
 function isAskRecord(input: Record<string, unknown>, ledger: Ledger): boolean {
-  const id = trimmed(input.id).replace(/^\[|\]$/g, '')
+  const id = idOf(input)
   const isAskKind = input.kind === 'question' || input.kind === 'task'
   if (id === '') return isAskKind
   const isDismissed = (c: Closed | ClosedFinding) => c.id === id && c.how === 'dismissed'
@@ -248,6 +257,22 @@ function recordAfterOwnClose(
   return null
 }
 
+/**
+ * `ledger` with the question `input` names open again, when the agent closed it earlier in the running turn and now
+ * gives what is left of its points. The guidance has the agent close what a message answers before other work, and it
+ * can take answers to some points for the whole answer.
+ */
+function withPointsReopened(ledger: Ledger, input: Record<string, unknown>, { turnStartedAt }: Presses): Ledger {
+  const id = idOf(input)
+  const givesWhatIsLeft = input.points !== undefined || input.options !== undefined
+  const isClosedByAgent = (c: Closed) => c.how === 'claude' || (c.how === 'answered' && c.closedBy === 'agent')
+  const closed = ledger.closed.findLast(c => c.id === id)
+  const isClosedThisTurn = closed !== undefined && turnStartedAt !== null && closed.at >= turnStartedAt
+  const isReopened = givesWhatIsLeft && isClosedThisTurn && isClosedByAgent(closed) && closed.item?.points !== undefined
+
+  return isReopened ? reopenItem(ledger, id) : ledger
+}
+
 export function recordClose(
   host: Host,
   ledger: Ledger,
@@ -255,7 +280,7 @@ export function recordClose(
   now: number,
   presses: Presses,
 ): ToolAnswer {
-  const id = trimmed(input.id).replace(/^\[|\]$/g, '')
+  const id = idOf(input)
   const answer = trimmed(input.answer)
   const reason = trimmed(input.reason)
   if (id === '' || (answer === '' && reason === ''))
@@ -317,7 +342,7 @@ export function recordClose(
     ledger,
     [
       `Not closed: no open item or finding has the id ${id}.`,
-      ...openLines(withArrivedPoints(ledger, presses.lastActions)),
+      ...openLines(withPointsTold(ledger, { lastActions: presses.lastActions, sent: presses.sent ?? [] })),
     ].join('\n'),
   )
 }

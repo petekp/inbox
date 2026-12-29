@@ -449,12 +449,10 @@
     },
     "checks": [
       {
-        "delta": {
-          "closed": {
-            "i3": null
-          },
-          "added": 0
-        }
+        "open": "i3"
+      },
+      {
+        "added": 0
       },
       {
         "cleanFormat": true

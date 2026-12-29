@@ -1,4 +1,4 @@
-import type { Closed, Finding, Item, Ledger, Told } from '../../types'
+import type { Closed, Finding, Item, Ledger, Point, Told } from '../../types'
 import type { DelegateRead, DelegateSession } from '../remote/hc-terminals'
 import { NL, outcomeText } from './ledger-prompt'
 import type { Host } from './model-text'
@@ -30,15 +30,20 @@ export function latestBatch(ledger: Ledger): Item[] {
 
 function pointText({ number, point, answer, isAnswered }: PointState): string {
   const comment = answer?.comment?.replace(/\s+/g, ' ')
-  const said = isAnswered ? (comment ? `comment: ${comment}` : 'OK') : 'not answered'
+  const given = isAnswered ? (comment ? `comment: ${comment}` : 'OK') : 'not answered'
+  const said = point.isAnswerComing ? 'their answer is on its way to you' : given
 
   return `${number} ${point.name} (${said})`
 }
 
+/** Each of `points` with its answer, as the agent reads them. */
+export const pointsText = (points: readonly Point[]): string =>
+  `points: ${pointStates(points, {}).map(pointText).join(' / ')}`
+
 function describe(item: Item): string {
   const parts = [`"${item.ask}"`]
   if (item.options.length > 0) parts.push(`options: ${item.options.join(' / ')}`)
-  if (item.points) parts.push(`points: ${pointStates(item.points, {}).map(pointText).join(' / ')}`)
+  if (item.points) parts.push(pointsText(item.points))
   if (item.rec) parts.push(`recommended: ${item.rec}${item.recReason ? `, because ${item.recReason}` : ''}`)
   if (item.kind === 'task') parts.push('an action for the user')
 

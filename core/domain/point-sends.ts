@@ -122,7 +122,7 @@ function withArrivedAnswers(item: Item, last: LastAction | undefined): Item {
   return item.points && open.size > 0 ? { ...item, points: withoutSends(item.points, open) } : item
 }
 
-/** `ledger` with only the answers to points whose message arrived, as the agent may read them. */
+/** `ledger` with only the answers to points whose message arrived. */
 export const withArrivedPoints = (ledger: Ledger, lastActions: Session['lastActions']): Ledger => ({
   ...ledger,
   items: ledger.items.map(i => withArrivedAnswers(i, lastActions[i.id])),
@@ -139,6 +139,24 @@ function answersNotArrived(item: Item, last: LastAction | undefined, sending: re
     return point && !isWithAgent ? [{ name: point.name, went }] : []
   })
 }
+
+/**
+ * `item` as the agent may read it: with only the answers whose message arrived, and `isAnswerComing` on each point whose
+ * latest answer is on its way.
+ */
+function itemTold(item: Item, last: LastAction | undefined, sending: readonly string[]): Item {
+  const read = withArrivedAnswers(item, last)
+  const coming = answersNotArrived(item, last, sending).flatMap(({ name, went }) => (went === 'pending' ? [name] : []))
+  if (!read.points || coming.length === 0) return read
+
+  return { ...read, points: read.points.map(p => (coming.includes(p.name) ? { ...p, isAnswerComing: true } : p)) }
+}
+
+/** `ledger` with its questions as `itemTold` gives them. */
+export const withPointsTold = (ledger: Ledger, s: Pick<Session, 'lastActions' | 'sent'>): Ledger => ({
+  ...ledger,
+  items: ledger.items.map(i => itemTold(i, s.lastActions[i.id], sendingIds(s.sent))),
+})
 
 /**
  * When the agent got the last OK of question `item`, once it has one for every point as it is now, or null before. Only

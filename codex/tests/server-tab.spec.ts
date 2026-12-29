@@ -136,6 +136,30 @@ test('the inbox tool answers in text: the count, each row that waits, and where 
   assert.equal(after.result.content[0]?.text, 'Nothing waits on the user.')
 })
 
+test('the inbox tool lists the points of a question with the answer each got', async () => {
+  const { dir, call } = await setup(0)
+  const answer = { comment: null, on: { text: 'It stays in view.' }, at: 1 }
+  await updateState(dir, 's1', s => ({
+    ...s,
+    ledger: {
+      ...s.ledger,
+      items: s.ledger.items.map(i => ({
+        ...i,
+        options: [],
+        points: [
+          { name: 'Header stays', text: 'It stays in view.', answer },
+          { name: 'Tabs remember', text: 'Each keeps its scroll.' },
+        ],
+      })),
+    },
+  }))
+  const r = await call('inbox', {}, { thread_id: 's1' })
+  assert.match(
+    r.result.content[0]?.text ?? '',
+    /"Ship it\?"; points: 1 Header stays \(OK\) \/ 2 Tabs remember \(not answered\) \(close id: i1\)/,
+  )
+})
+
 test('a press in the demo changes only the demo, sends nothing into the conversation, and says so, and the reply to a press leaves the sample’s hand-off waiting', async context => {
   const { dir, calls, call } = await setup(0)
   const before = await readState(dir, 's1')
