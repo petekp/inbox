@@ -2719,7 +2719,8 @@ function tabPrs(links) {
 function sessionPrs(s) {
   const { branchRef, views } = s.prViews;
   const linked = tabPrs(s.ledger);
-  const refs = branchRef ? [...linked, branchRef] : linked;
+  const known = /* @__PURE__ */ new Set([...linked, ...branchRef ? [branchRef] : []]);
+  const refs = [...known, ...(s.ledger.otherPrs ?? []).filter((ref) => !known.has(ref))];
   return {
     tracked: refs.map((ref) => ({ ref, url: views[ref]?.url ?? null })),
     repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null

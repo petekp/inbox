@@ -1,5 +1,5 @@
 // Built by herdr/build.ts with Bun 1.4.4 from herdr/src and core/. Do not edit.
-// Built at 2026-12-29T15:15:13.319Z. 1177642 characters follow.
+// Built at 2026-12-29T15:47:08.315Z. 1177743 characters follow.
 
 // src/main.ts
 import { View as View2 } from "gpui-kit";
@@ -1126,10 +1126,6 @@ function plainFinding(finding) {
   return { ...finding, title, detail: detail ?? finding.detail };
 }
 
-// ../core/domain/gh.ts
-var GH_TIMEOUT_MS = 20000;
-var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map, isRead: true };
-
 // ../core/domain/forge.ts
 function forgeOfRepo(repo) {
   return repo.split("/").length > 2 ? "gitlab" : "github";
@@ -1198,6 +1194,10 @@ function webLinkOf(url, schemes) {
     return "";
   }
 }
+
+// ../core/domain/gh.ts
+var GH_TIMEOUT_MS = 20000;
+var DEFAULT_GLAB_HOSTS = { hosts: new Set(["gitlab.com"]), ssh: new Map, isRead: true };
 
 // ../core/domain/pr-refs.ts
 var PR_URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/g;
@@ -1497,7 +1497,8 @@ function tabPrs(links) {
 function sessionPrs(s) {
   const { branchRef, views } = s.prViews;
   const linked = tabPrs(s.ledger);
-  const refs = branchRef ? [...linked, branchRef] : linked;
+  const known = new Set([...linked, ...branchRef ? [branchRef] : []]);
+  const refs = [...known, ...(s.ledger.otherPrs ?? []).filter((ref) => !known.has(ref))];
   return {
     tracked: refs.map((ref) => ({ ref, url: views[ref]?.url ?? null })),
     repo: branchRef ? parseRef(branchRef).repo : s.place?.repo ?? null
