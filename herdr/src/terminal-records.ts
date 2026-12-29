@@ -9,35 +9,40 @@ import { hostOf, machineOf } from './machine'
 /** A terminal as Herdr's own types give it, which leave its fields open. */
 type ListedTerminal = Record<string, any>
 type ListedSpace = { tabs: readonly { id: string; name?: string; named?: boolean }[] }
+/** An agent as Herdr's `agents()` lists it. The time `terminals()` gives is missing, or stays as the agent changes. */
+type ListedAgent = { address: string; since: number | null }
 
 /** What the look reads of each terminal Herdr lists. `tabName` is the name the person gave its tab, or null. */
-export function terminalRecordsOf(listed: readonly ListedTerminal[], inSpaces: readonly ListedSpace[]) {
+export function terminalRecordsOf(
+  listed: readonly ListedTerminal[],
+  inSpaces: readonly ListedSpace[],
+  listedAgents: readonly ListedAgent[],
+) {
+  const sinceByAddress = new Map(listedAgents.map(a => [a.address, a.since]))
   const tabById = new Map<string, { name?: string; named?: boolean }>()
   for (const space of inSpaces) {
     for (const tab of space.tabs) tabById.set(tab.id, tab)
   }
 
-  return listed.map(
-    ({ address, parent, title, name, cwd, labels, program, foreground, state, status, status_ms, report }) => {
-      const tabId = labels?.['herdr.tab']
-      const tab = tabId ? tabById.get(tabId) : undefined
-      return {
-        address,
-        parent: typeof parent === 'string' ? parent : null,
-        tabName: tab ? (tab.named ? (tab.name ?? null) : null) : undefined,
-        title: typeof title === 'string' ? title : null,
-        name: typeof name === 'string' ? name : null,
-        cwd: typeof cwd === 'string' ? cwd : null,
-        labels,
-        program,
-        foreground,
-        state,
-        status,
-        statusSince: typeof status_ms === 'number' ? status_ms : null,
-        report,
-      }
-    },
-  )
+  return listed.map(({ address, parent, title, name, cwd, labels, program, foreground, state, status, report }) => {
+    const tabId = labels?.['herdr.tab']
+    const tab = tabId ? tabById.get(tabId) : undefined
+    return {
+      address,
+      parent: typeof parent === 'string' ? parent : null,
+      tabName: tab ? (tab.named ? (tab.name ?? null) : null) : undefined,
+      title: typeof title === 'string' ? title : null,
+      name: typeof name === 'string' ? name : null,
+      cwd: typeof cwd === 'string' ? cwd : null,
+      labels,
+      program,
+      foreground,
+      state,
+      status,
+      statusSince: sinceByAddress.get(address) ?? null,
+      report,
+    }
+  })
 }
 
 /** One that ended, or is back at its shell, waits for nothing, whatever its agent last reported. */

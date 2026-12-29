@@ -6,7 +6,7 @@ import type { UiState } from '../../core/view/ui-controller-types'
 import type { NextByTab } from './draw-next-row'
 
 /** The shared value that lists the rows put away from the empty tabs. Herdr saves it across restarts. */
-const PUT_AWAY_KEY = 'inbox.put-away-rows'
+export const PUT_AWAY_KEY = 'inbox.put-away-rows'
 
 /** How many rows it lists at most, since a session that is gone for good never says that its rows are. */
 const MOST_KEPT = 200

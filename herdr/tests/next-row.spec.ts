@@ -446,3 +446,42 @@ test('a row put away stays away after Herdr restarts, and still waits on All', a
   toAll(other)
   buttonOf(other, scopedRow(WORKER, 'd11'), 'Flick')
 })
+
+test('an agent put away comes back once it stops again, and offers no Not now when Herdr does not say when it stopped', async () => {
+  const panel = await onEmptyPage([])
+  const blocked = `row scoped-blocked ${WORKER.address}`
+  const reports = async (status: string, since: number | null) => {
+    const others = [LEAD, SAME_ID].map(a => terminalOf(a))
+    setExtraTerminals([...others, { ...terminalOf(WORKER), status, since }])
+    await reread(panel)
+    settled(panel)
+    return shown(panel).at(-1)
+  }
+  expect(await reports('blocked', 1)).toBe(blocked)
+  panel.press('n')
+  later(20_000)
+  expect(await reports('blocked', 1)).not.toBe(blocked)
+
+  await reports('working', 2)
+  expect(await reports('blocked', 3)).toBe(blocked)
+  expect(textOf(panel.paint())).toContain('Not now')
+  expect(await reports('blocked', null)).toBe(blocked)
+  expect(textOf(panel.paint())).not.toContain('Not now')
+})
+
+test('a row put away in one panel goes from another that is open', async () => {
+  const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
+  const row = scopedRow(WORKER, 'd11')
+  panel.press('n')
+  const putAwayInOther = new Map(copyPlace.shared)
+  panel.press('u')
+  later(20_000)
+  settled(panel)
+  expect(shown(panel)).toContain(row)
+
+  const page = panel.panel.steps.onScreen
+  copyPlace.shared = putAwayInOther
+  for (let draws = 0; draws < 10; draws++) panel.drawAsked()
+  expect(panel.panel.steps.onScreen === page).toBe(false)
+  expect(shown(panel)).toEqual([HERE_EMPTY])
+})

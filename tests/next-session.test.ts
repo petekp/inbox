@@ -166,7 +166,7 @@ describe('elsewhereOf', () => {
   })
 
   test('an agent put away stays away while it waits, whatever its session says of it, and comes back when it stops again', () => {
-    const waits = (summary: string, stateSince: number, putAway: PutAway[] = []) => {
+    const waits = (summary: string, stateSince: number | null, putAway: PutAway[] = []) => {
       const helper = { name: 'Docs', status: 'working' as const, summary, ref: 'docs' }
       const where = { address: 't4', host: 'local', ref: 'docs', sessionKey: null }
       const terminals = [{ ...where, isBlocked: true, stateSince }]
@@ -178,6 +178,11 @@ describe('elsewhereOf', () => {
 
     expect(waits('Writes the last page', 20, putAway)).toBe(null)
     expect(waits('Writes the guide', 40, putAway)?.id).toBe(next.id)
+
+    const untimed = waits('Writes the guide', null)
+    if (untimed === null) throw new Error('no row leads')
+    const untimedAway = [{ id: untimed.id, sessionKey: untimed.sessionKey, asked: askedBy(untimed), at: 30 }]
+    expect(waits('Writes the guide', null, untimedAway)?.id).toBe(next.id)
   })
 })
 

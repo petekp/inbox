@@ -6,7 +6,7 @@ import { SESSION_CARD_COPY } from '../../core/view/scoped-cards'
 import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
 import type { SessionKey } from '../../core/domain/session-tree'
 import { NOT_NOW_KEY } from '../../core/view/help'
-import { PUT_AWAY_COPY, askedBy } from '../../core/view/next-put-away'
+import { PUT_AWAY_COPY, askedBy, canPutAway } from '../../core/view/next-put-away'
 import { button, type Block, type Button } from './blocks'
 import { addReplyTarget } from './draw-ask-groups'
 import { blockedAgentBlock } from './draw-blocked-agent'
@@ -94,7 +94,8 @@ function notNowButtons(
   isAway: boolean,
   actions: PageRows['actions'],
 ): Button[] {
-  if (!canSave || !(isAway || isNextOpen(next))) return []
+  const canPress = canSave && canPutAway(next) && (isAway || isNextOpen(next))
+  if (!canPress) return []
   const id = `${next.id} not-now`
   if (isAway) return [{ ...button(id, PUT_AWAY_COPY.notNow, 'quiet'), isSpent: true }]
   actions.set(id, putAwayTarget(id, next, 'not-now'))

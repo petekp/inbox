@@ -91,6 +91,8 @@ type ExtraTerminal = {
   labels: Record<string, string>
   program: { name: string; shell: boolean }
   state?: string
+  status?: string
+  since?: number | null
   report?: { app: string } | null
 }
 let extraTerminals: ExtraTerminal[] = []
@@ -327,6 +329,7 @@ export const appModules = {
     focused: () => ({ tab: focusedTab, terminal: focusedTerminal }),
     spaces: () => [{ active: true, tabs: [{ id: 'tab1', active: focusedTab === 'tab1', zoomed: copyPlace.isZoomed }] }],
     window: () => ({ active: true }),
+    agents: () => extraTerminals.filter(t => t.status).map(({ address, since = null }) => ({ address, since })),
     terminals: () => [
       ...extraTerminals,
       {
