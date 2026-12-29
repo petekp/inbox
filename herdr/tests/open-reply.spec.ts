@@ -11,6 +11,7 @@ import {
   type Agent,
   type Panel,
   buttonOf,
+  closeHelp,
   fileOf,
   folderOf,
   found,
@@ -19,8 +20,11 @@ import {
   nameOn,
   now,
   openByName,
+  openHelp,
   openedOn,
   pageRow,
+  paintPage,
+  paintUpdate,
   pathOf,
   pressesSent,
   reread,
@@ -123,8 +127,8 @@ test('Help over All with an open reply closes onto All, though a session started
   sessionFiles.set(pathOf(STARTED), fileOf(STARTED, now()))
   setExtraTerminals([...others, terminalOf(STARTED)])
   await drawTwice(panel)
-  panel.click(found(panel.paint(), 'help'))
-  panel.click(found(panel.paint(), 'back'))
+  openHelp(panel)
+  closeHelp(panel)
   expect(panel.panel.pages.top).toEqual({ is: 'all' })
 })
 
@@ -233,10 +237,11 @@ test('escape closes a reply whose session file went bad, and the other keys then
   await drawTwice(panel)
   expect(panel.panel.input).toBeNull()
   panel.press('?')
-  panel.paint()
+  paintPage(panel)
   expect(panel.panel.pages.isHelpShown).toBe(true)
   panel.press('?')
-  panel.paint()
+  paintPage(panel)
+  expect(panel.panel.pages.isHelpShown).toBe(false)
   panel.press('backspace')
   panel.paint()
   expect(panel.panel.page.key).toBe(keyOf(LEAD))
@@ -287,9 +292,9 @@ test('going back with a reply open gives the look the keys', async () => {
   openByName(panel, WORKER)
   await panel.settle()
   openReply(panel, pageRow('d13'))
-  panel.click(found(panel.paint(), 'back'))
+  panel.click(found(paintPage(panel), 'back'))
   await drawTwice(panel)
-  expect([panel.panel.input, keysHolder()]).toEqual([null, 'panel'])
+  expect([panel.panel.page.key, panel.panel.input, keysHolder()]).toEqual([keyOf(LEAD), null, 'panel'])
 })
 
 const COVERED: { by: string; at: Agent; cover: (panel: Panel) => void; go: (panel: Panel) => void; to: Agent }[] = [
@@ -314,7 +319,7 @@ const COVERED: { by: string; at: Agent; cover: (panel: Panel) => void; go: (pane
     by: 'back from a session opened on its supervisor’s Asks',
     at: LEAD,
     cover: panel => openByName(panel, WORKER),
-    go: panel => panel.click(found(panel.paint(), 'back')),
+    go: panel => panel.click(found(paintPage(panel), 'back')),
     to: LEAD,
   },
 ]
@@ -323,13 +328,12 @@ for (const { by, at, cover, go, to } of COVERED) {
   test(`the enter after ${by} sends no half-typed reply of the page it covered, and the draft stays`, async () => {
     const panel = await openedOn(at)
     if (at === LEAD) panel.click(found(panel.paint(), 'tab needsYou'))
-    openReply(panel, pageRow('d13'))
+    const field = openReply(panel, pageRow('d13'))
     const { page } = panel.panel
     cover(panel)
     await drawTwice(panel)
     go(panel)
-    const field = panel.panel.input?.state as unknown as StandInField | undefined
-    field?.submit()
+    field.submit()
     await panel.settle()
     expect(pressesSent()).toEqual([])
     await drawTwice(panel)
@@ -357,11 +361,15 @@ test('the enter that sends a reply on a coordinator’s page opens no session, a
   const panel = await openedOn(LEAD)
   const field = openReply(panel, scopedRow(WORKER, 'd13'))
   const keyDown = allOf(panel.paint()).find(n => n.keyDown !== null)?.keyDown
+  if (!keyDown) throw new Error('Missing the Enter handler')
   field.submit()
-  keyDown?.({ keystroke: 'enter' }, panel.cx)
+  keyDown({ keystroke: 'enter' }, panel.cx)
   await panel.settle()
+  const root = paintUpdate(panel)
   expect([pressesSent().length, panel.panel.page.key]).toEqual([1, keyOf(LEAD)])
-  panel.press('enter')
-  panel.paint()
-  expect(panel.panel.page.key).not.toBe(keyOf(LEAD))
+  const selected = panel.panel.blocks.find(b => b.kind === 'row' && b.isSelected)
+  if (selected?.kind !== 'row' || !selected.opens) throw new Error('No selected session to open')
+  panel.press('enter', root)
+  paintPage(panel)
+  expect(panel.panel.page.key).toBe(selected.opens)
 })
