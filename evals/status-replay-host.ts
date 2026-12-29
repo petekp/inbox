@@ -6,13 +6,13 @@ import type { Ask, UpdateHost } from '../core/runtime/session-host'
 import { endTurn, notePrompt, startTurn, turnEnded } from '../core/runtime/session-turns'
 import { askAndWriteStatus } from '../core/runtime/status-records'
 import type { StatusExchange } from '../core/runtime/status-records'
-import type { CallKind, HostTask, Session } from '../types'
+import type { HostTask, RecordedCallKind, Session } from '../types'
 import { HOSTS, limitMs } from './model-agents'
 import type { CallAnswer, CallLog, CallOutcome, ReplayDeps, StepCall } from './status-replay'
 
 async function timed(
   deps: ReplayDeps,
-  kind: CallKind,
+  kind: RecordedCallKind,
   prompt: string,
   system: string,
 ): Promise<CallAnswer & { log: CallLog }> {
@@ -104,6 +104,7 @@ export async function runStatusViaHost(
   const hadFailureBefore = s.overviewFailure !== null
 
   const ask: Ask = async (prompt, system, kind, report) => {
+    if (kind.call === 'away') return null
     const effectiveSystem = kind.call === 'status' && deps.system !== undefined ? deps.system : system
     const r = await timed(deps, kind, prompt, effectiveSystem)
     statusLogs.push(r.log)
@@ -177,6 +178,7 @@ export async function runIntegratedReply(
   const hadFailureBefore = current.overviewFailure !== null
 
   const ask: Ask = async (prompt, system, kind, report) => {
+    if (kind.call === 'away') return null
     if (kind.call === 'status') {
       if (statusLogs.length === 0) readSetAt = current.ledger.overview?.goal?.setAt ?? null
       const statusDeps =
@@ -261,6 +263,7 @@ export async function runIntegratedCatchUp(
   const hadFailureBefore = current.overviewFailure !== null
 
   const ask: Ask = async (prompt, system, kind, report) => {
+    if (kind.call === 'away') return null
     if (kind.call === 'status') {
       if (statusLogs.length === 0) readSetAt = current.ledger.overview?.goal?.setAt ?? null
       const effectiveSystem = deps.system !== undefined ? deps.system : system

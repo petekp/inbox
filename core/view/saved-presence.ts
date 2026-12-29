@@ -1,3 +1,4 @@
+import { isAwayNote } from './saved-away-note'
 import type { Absence, ActiveTurn, LastHere, Presence, TurnEnd, TypedTime } from '../../types'
 
 type Fields = Record<string, unknown>
@@ -55,9 +56,11 @@ function isLastHere(v: unknown): v is LastHere {
 }
 
 function isAbsence(v: unknown): v is Absence {
-  const read = fieldsOf(v)?.read
+  const { read, endedAt, note } = fieldsOf(v) ?? {}
+  const isReadKnown = read === null || isLastHere(read)
+  const isNoteWhole = note === undefined || isAwayNote(note)
 
-  return isLastHere(v) && (read === null || isLastHere(read))
+  return isLastHere(v) && isReadKnown && isTime(endedAt) && isNoteWhole
 }
 
 /** `saved` when it is null or passes `isWhole`, null when it is damaged, and no field when it was never saved. */
@@ -86,5 +89,6 @@ export function savedPresence(saved: Partial<Presence> | undefined): Partial<Pre
     ...kept(fields, 'lastTurnEnd', isTurnEnd),
     ...kept(fields, 'lastHere', isLastHere),
     ...kept(fields, 'back', isAbsence),
+    ...kept(fields, 'awayNote', isAwayNote),
   }
 }

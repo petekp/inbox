@@ -1,5 +1,5 @@
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../core/view/steps-left'
-import type { NoteChange, NoteChoice, StepsNote } from '../core/view/steps-note'
+import type { NoteChoice, NoteSentence, StepsNote } from '../core/view/steps-note'
 import { isNoteOpen } from '../core/view/steps-note'
 import { stepsFolds } from '../core/view/steps-rows'
 import { WAS_PREFIX } from '../core/view/status-page'
@@ -35,19 +35,22 @@ const NOTE: Rules<StepsNote> = {
   title: text(n => [n.title]),
   isOpenAtFirst: STYLE,
   foldId: KEY,
-  changes: NESTED,
+  isEmpty: STYLE,
+  sentences: NESTED,
+  later: NESTED,
   decidedTitle: NESTED,
   decided: NESTED,
 }
 
-const CHOICES: Rules<Pick<StepsNote, 'decidedTitle'>> = { decidedTitle: text(n => [n.decidedTitle]) }
+type OpenedLines = Pick<StepsNote, 'decidedTitle' | 'later'>
 
-const CHANGE: Rules<NoteChange> = {
+const OPENED: Rules<OpenedLines> = { decidedTitle: text(n => [n.decidedTitle]), later: text(n => [n.later]) }
+
+const SENTENCE: Rules<NoteSentence> = {
   id: KEY,
   mark: STYLE,
   tone: STYLE,
-  name: text(c => [c.name]),
-  word: text(c => [c.word]),
+  text: text(x => [x.text]),
 }
 
 const CHOICE: Rules<NoteChoice> = {
@@ -93,8 +96,8 @@ export function stepsTexts(page: StepsPage, d: Drawn, isUnfolded: (id: string) =
     ...(note ? textsOf('steps note', NOTE, note, d) : []),
     ...(isNoteShown
       ? [
-          ...note.changes.flatMap(c => textsOf('steps note change', CHANGE, c, d)),
-          ...textsOf('steps note choices', CHOICES, { decidedTitle: note.decidedTitle }, d),
+          ...note.sentences.flatMap(x => textsOf('steps note sentence', SENTENCE, x, d)),
+          ...textsOf('steps note opened', OPENED, { decidedTitle: note.decidedTitle, later: note.later }, d),
           ...note.decided.flatMap(c => textsOf('steps note choice', CHOICE, c, d)),
         ]
       : []),
@@ -114,14 +117,15 @@ export function stepsTexts(page: StepsPage, d: Drawn, isUnfolded: (id: string) =
 export function openStepsFoldIds(page: StepsPage): string[] {
   const { note } = page
 
-  return [...stepsFolds(page).map(f => f.id), ...(note && !note.isOpenAtFirst ? [note.foldId] : [])]
+  return [...stepsFolds(page).map(f => f.id), ...(note && !note.isOpenAtFirst && !note.isEmpty ? [note.foldId] : [])]
 }
 
 export const stepsTextFields = (): FieldName[] => [
   ...named('steps page', PAGE),
   ...named('steps goal', GOAL),
   ...named('steps note', NOTE),
-  ...named('steps note change', CHANGE),
+  ...named('steps note sentence', SENTENCE),
+  ...named('steps note opened', OPENED),
   ...named('steps note choice', CHOICE),
   ...named('steps step', STEP),
   ...named('steps ask', ASK),

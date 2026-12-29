@@ -28,6 +28,8 @@ import { NEXT_BUILD_MARK } from '../../core/view/banners'
 import { resolveDelegateReader } from '../../core/remote/delegate-routing'
 import { asksBelowReader } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
+import { AWAY_CHECK_MS } from '../../node-host/away-watch'
+import { unrefEvery } from '../../node-host/press-files'
 import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
 
@@ -42,10 +44,11 @@ function devPageIn(dir: string): () => Promise<string | null> {
 const HERDR_PRESSES = Symbol.for('inbox.herdrPresses')
 const LOCAL_PRESSES = Symbol.for('inbox.localPresses')
 const CODEX_SAVES = Symbol.for('inbox.codexSaves')
+const AWAY_CHECKS = Symbol.for('inbox.awayChecks')
 const STOPS_ON_INPUT_END = Symbol.for('inbox.stopsOnInputEnd')
 
 type Stop = (() => void) | { stop: (() => void) | null } | null | undefined
-type Following = typeof HERDR_PRESSES | typeof LOCAL_PRESSES | typeof CODEX_SAVES
+type Following = typeof HERDR_PRESSES | typeof LOCAL_PRESSES | typeof CODEX_SAVES | typeof AWAY_CHECKS
 type Shared = { [key in Following]?: Stop } & { [STOPS_ON_INPUT_END]?: true }
 
 const stopIn = (stop: Stop) => (typeof stop === 'function' ? stop() : stop?.stop?.())
@@ -63,7 +66,7 @@ function following<T>(key: Following, start: (given: T) => (() => void) | null) 
     if (shared[STOPS_ON_INPUT_END]) return
     shared[STOPS_ON_INPUT_END] = true
     process.stdin.once('end', () => {
-      for (const each of [HERDR_PRESSES, LOCAL_PRESSES, CODEX_SAVES] as const) {
+      for (const each of [HERDR_PRESSES, LOCAL_PRESSES, CODEX_SAVES, AWAY_CHECKS] as const) {
         stopIn(shared[each])
         shared[each] = null
       }
@@ -138,6 +141,7 @@ export function createHandler(
       ),
     ),
     followSaves: following(CODEX_SAVES, heard => followHerdrSaves(process.env, 'codex', dir, heard, log)),
+    followClock: following(AWAY_CHECKS, fn => unrefEvery(AWAY_CHECK_MS, fn)),
     herdrAsk: codexHerdrAsk(process.env, join(here, 'herdr-mod')),
     delegate: resolveDelegateReader({
       env: process.env,

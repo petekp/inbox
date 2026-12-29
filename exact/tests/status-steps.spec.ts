@@ -58,7 +58,8 @@ const shownTexts = (s: Snapshot): string =>
     s.statusSince.title,
     ...(s.statusSince.isOpen
       ? [
-          ...s.statusSince.changes.map(c => `${c.name}${c.word}`),
+          ...s.statusSince.sentences.map(x => x.text),
+          s.statusSince.later,
           s.statusSince.decidedLabel,
           ...s.statusSince.decided.flatMap(c => [c.text, c.why, c.label, c.note]),
         ]

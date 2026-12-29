@@ -35,8 +35,49 @@ export type LastHere = {
   steps: Record<string, 'open' | 'done' | 'dropped'> | null
 }
 
-/** Where the steps stood as the person left, and in `read` as they had read what changed. `read` is null until then. */
-export type Absence = LastHere & { read: LastHere | null }
+/**
+ * A sentence for the person who comes back: what they can use now, what comes next for them, or what went wrong.
+ * `cites` are the ids of the saved work it tells of.
+ */
+export type AwaySentence = { kind: 'use-now' | 'next' | 'went-wrong'; text: string; cites: string[] }
+
+/** The start of a reply that finished or changed work, and when the Status read it. */
+export type AwayPiece = { at: number; text: string }
+
+/**
+ * The newest model call that wrote sentences. `turn` is the session's `turnsStarted` as it was sent. `isOnReturn` says
+ * the person was back by then.
+ */
+export type AwayCall = {
+  askedAt: number
+  turn: number
+  isOnReturn: boolean
+  outcome: 'running' | 'answered' | 'failed'
+}
+
+/** What one call wrote. `coversTo` is when it read the saved work. */
+export type AwayAnswer = { sentences: AwaySentence[]; coversTo: number }
+
+/** What tells the person what changed since `since`, when they were last here. */
+export type AwayNote = {
+  since: number
+  /** Kept from the moment they leave, oldest first, for the call to read. */
+  pieces: AwayPiece[]
+  /** What the note says. Null before a call answered. */
+  answer: AwayAnswer | null
+  /**
+   * What a call on their return wrote. It becomes `answer` when a look ends or the next one starts, so nothing moves
+   * under the person as it arrives.
+   */
+  held: AwayAnswer | null
+  call: AwayCall | null
+}
+
+/**
+ * Where the steps stood as the person left, and in `read` as they had read what changed. `read` is null until then.
+ * `endedAt` is when they came back, absent while they are away and in a session an earlier build saved.
+ */
+export type Absence = LastHere & { read: LastHere | null; endedAt?: number; note?: AwayNote }
 
 /** When the person and the agent were last active in a session, and how far its turns got. */
 export type Presence = {
@@ -79,6 +120,8 @@ export type Presence = {
   lastHere?: LastHere | null
   /** The person's last absence of `AWAY_MS` or longer, once they came back. */
   back?: Absence | null
+  /** What will tell the person what changed since `lastHere`, once they have been away for `AWAY_MS`. */
+  awayNote?: AwayNote | null
   /**
    * When the prompt that launched a delegate session arrived. Another agent wrote it, so it does not count as a message
    * the person typed. Absent in any other session.

@@ -21,6 +21,8 @@ import { screenTabOf } from '../../core/view/tabs'
 import { isTabOpen } from './core'
 import { sessionStore } from './state'
 import type { OnWrite } from './host'
+import { tellAway } from '../../core/runtime/away-calls'
+import { savedViewers } from '../../node-host/away-watch'
 import { statusCallsInOrder } from '../../node-host/session-state'
 import type { SessionState } from './state'
 import type { ProcessFailure } from '../../types'
@@ -240,7 +242,7 @@ function onlyRunningTurn(s: SessionState, turn: string): boolean {
   )
 }
 
-export const runUpdates = (
+export const runUpdates = async (
   dir: string,
   sessionId: string,
   ask: Ask,
@@ -253,11 +255,13 @@ export const runUpdates = (
 ): Promise<void> => {
   const store = sessionStore(dir, sessionId, now, onWrite)
 
-  return runSessionUpdates({
+  const inOrder = statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS)
+
+  await runSessionUpdates({
     ...store,
     ask,
     names: CODEX,
-    inOrder: statusCallsInOrder(dir, sessionId, RESULTS_WAIT_MS),
+    inOrder,
     records,
     delegate,
     ...(asksBelow ? { asksBelow } : {}),
@@ -291,4 +295,5 @@ export const runUpdates = (
       )
     },
   })
+  await tellAway({ ...store, ask, inOrder, viewers: savedViewers(dir, sessionId) })
 }

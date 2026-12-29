@@ -1,4 +1,5 @@
 import { describe, expect } from 'claude-code/testing'
+import { noteOf, said, withNote } from './away-helpers'
 import { test } from './test-with-timeout'
 
 import { AWAY_MS, lastHereOf, lostTurn, openTurn } from '../core/domain/presence'
@@ -29,6 +30,8 @@ const status = (first: 'working' | 'done'): SessionStatus => ({
 
 const withStatus = (s: Session, overview: SessionStatus): Session => ({ ...s, ledger: { ...s.ledger, overview } })
 const atLeaving = () => typed(withStatus(emptySession(), status('working')), T0)
+const SAID = [said('use-now', ['m1'], 'Sync keeps every edit.')]
+const told = (s: Session, coversTo = T0 + 1000) => withNote(s, noteOf(T0, { answer: { sentences: SAID, coversTo } }))
 const stepsAt = (s: Session, now: number) => sessionView(s, now, SETTLED_MS).steps
 const mergedAt = (at: number): LastAction => ({
   kind: 'mark',
@@ -64,6 +67,10 @@ describe('a saved presence with damaged fields', () => {
         v => [{ lastHere: v }, { back: v }, { back: { ...here, read: v } }],
       ),
       { back: here },
+      { back: { ...here, read: null, endedAt: 'x' } },
+      ...['x', {}, { ...noteOf(T0), pieces: 'x' }, { ...noteOf(T0), answer: { sentences: [{}], coversTo: T0 } }].map(
+        awayNote => ({ awayNote }),
+      ),
       ...['x', { turn: 0, at: T0, how: 'toString' }].map(lastTurnEnd => ({ lastTurnEnd })),
       { lastReplyAt: 'x', turnStartedAt: {}, lastTypedMessageAt: 'x' },
     ]
@@ -80,7 +87,7 @@ describe('a saved presence with damaged fields', () => {
       activeTurn: { ...turn, runner: RUNNER, id: 't1' },
       lastTurnEnd: { turn: 0, at: T0, how: 'finished' },
       lastHere: here,
-      back: { ...here, steps: null, read: here },
+      back: { ...here, steps: null, read: here, endedAt: T0 + AWAY_MS },
     }
     expect(opened(presence).presence).toMatchObject(presence)
   })
@@ -89,7 +96,7 @@ describe('a saved presence with damaged fields', () => {
 describe('what changed while the person was away', () => {
   test('a note shows once four hours pass, stays through the first message, and folds once the Status showed after it', () => {
     const back = T0 + AWAY_MS
-    const worked = withStatus(atLeaving(), status('done'))
+    const worked = told(withStatus(atLeaving(), status('done')))
     expect(stepsAt(worked, back - 1).note).toBeNull()
     expect(stepsAt(worked, back).note).toMatchObject({ isOpenAtFirst: true })
 
@@ -109,7 +116,7 @@ describe('what changed while the person was away', () => {
   test('a second message with the Status open since the first one folds the note', () => {
     const back = T0 + AWAY_MS
     const open = { ...status('done'), look: { startedAt: back } } as SessionStatus
-    const visit = typed(withStatus(atLeaving(), open), back)
+    const visit = typed(told(withStatus(atLeaving(), open)), back)
     const next = typed(visit, back + 60_000)
     expect(stepsAt(next, back + 60_001).note).toMatchObject({ isOpenAtFirst: false })
   })
@@ -241,13 +248,13 @@ describe('a turn whose process ended', () => {
 describe('sessions other builds saved', () => {
   const saved = (s: Session) => upgradeSession(JSON.parse(JSON.stringify(s)))
 
-  test('one from before these fields loads with no stop, and names what finished since its last message', () => {
+  test('one from before these fields loads with no stop, and says that what finished since its last message is being summed up', () => {
     const { activeTurn: _a, back: _b, lastHere: _h, lastTurnEnd: _e, ...presence } = atLeaving().presence
     const old = saved({ ...withStatus(emptySession(), status('done')), presence: { ...presence, isTurnRunning: true } })
     expect(openTurn(old.presence)).toBeNull()
     expect(lostTurn(cutOffTurn(old, T0 + 1, true).presence)).toBeNull()
     const page = stepsAt(old, T0 + AWAY_MS)
-    expect(page.note?.changes.map(c => c.name)).toEqual(['Fix sync'])
+    expect(page.note).toMatchObject({ isEmpty: true, title: expect.stringMatching(/^Summing up what changed since/) })
   })
 
   test('one an older build went on with drops the stop once that build started or ended a turn', () => {

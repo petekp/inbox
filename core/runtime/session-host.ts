@@ -68,7 +68,7 @@ export function orderedKeys(): {
 }
 
 /** The kind of a catch-up's ledger call. */
-export const CATCH_UP_CALL: CallKind = { call: 'ledger', reads: 'catch-up' }
+export const CATCH_UP_CALL = { call: 'ledger', reads: 'catch-up' } as const
 
 /**
  * What a host knows about one model call besides its answer: the model it asked for, or null when the call ran on the

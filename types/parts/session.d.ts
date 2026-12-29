@@ -161,12 +161,17 @@ export type StatusFailure = {
  * Which call of an update a model call is. The ledger call reads a reply's exchange, with `isRetry` when the
  * exchange's first call failed, or the whole conversation for a catch-up. The update flow keeps no mark of a repeated
  * catch-up, so a catch-up says nothing of retries. The Status call reads a reply's exchange, the running turn or a
- * catch-up's conversation, with `isRetry` when its first answer held no operation.
+ * catch-up's conversation, with `isRetry` when its first answer held no operation. The away call reads the saved work
+ * and the replies kept for a person who is away.
  */
 export type CallKind =
   | { call: 'ledger'; reads: 'reply'; isRetry: boolean }
   | { call: 'ledger'; reads: 'catch-up' }
   | { call: 'status'; reads: 'reply' | 'mid-turn' | 'catch-up'; isRetry: boolean }
+  | { call: 'away'; reads: 'absence' }
+
+/** A call whose failures and answers the session records. The away call keeps its outcome with its sentences. */
+export type RecordedCallKind = Exclude<CallKind, { call: 'away' }>
 
 /**
  * A model call run as a process that failed: the binary it ran, its exit code, and the end of the diagnostic lines of
@@ -193,8 +198,8 @@ export type ProcessFailure = {
  */
 export type CallFailure = {
   at: number
-  call: CallKind['call'] | null
-  reads: CallKind['reads'] | null
+  call: RecordedCallKind['call'] | null
+  reads: RecordedCallKind['reads'] | null
   isRetry: boolean | null
   cause: 'process' | 'error' | 'no-reply' | 'unparseable' | 'sign-in'
   model: string | null
@@ -221,7 +226,7 @@ export type CallAnswer = {
   at: number
   startedAt: number | null
   turn: number
-  reads: CallKind['reads']
+  reads: RecordedCallKind['reads']
   isParsed: boolean
   text: string
   chars: number
@@ -365,9 +370,9 @@ export type Session = {
   /** The last Status call that wrote nothing, until a later one writes. Saved under the tab's earlier name. */
   overviewFailure: StatusFailure | null
   /** The inbox model's calls with no usable answer, one record for the ledger call and one for the Status call. */
-  callFailures: Record<CallKind['call'], CallRecord>
+  callFailures: Record<RecordedCallKind['call'], CallRecord>
   /** The inbox model's latest answer to the ledger call and to the Status call, null before the first. */
-  lastAnswers: Record<CallKind['call'], CallAnswer | null>
+  lastAnswers: Record<RecordedCallKind['call'], CallAnswer | null>
   /** When a Status call last wrote, or failed, or started while a turn ran. Null before the first. Saved under the tab's earlier name. */
   lastOverviewCallAt: number | null
   /**

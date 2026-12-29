@@ -96,6 +96,8 @@ export type ServerDeps = {
    * the PRs when the save shows a PR on the tab that no read has tried.
    */
   followSaves?: (heard: (sessionId: string) => void) => void
+  /** Starts calling `fn` each `AWAY_CHECK_MS`. Without it, only a save or a view checks whether to tell the person what changed. */
+  followClock?: (fn: () => void) => void
   /** The question before the tab installs the inbox's Herdr mod. Without it, the tab never asks. */
   herdrAsk?: CodexHerdrAsk
   delegate?: (sessionId: string) => Promise<DelegateSession | null>
@@ -145,6 +147,8 @@ export function makeServer(given: ServerDeps): Server {
     fetchPrsNow,
     fetchPrsWhenDue,
     checkDelegatesWhenDue,
+    checkAway,
+    watchAway,
     served,
     onPress,
     onHerdrFile,
@@ -154,7 +158,10 @@ export function makeServer(given: ServerDeps): Server {
   const linkedPrs = linkedPrReads(id => readState(dir, id), fetchPrsNow)
   deps.followHerdrPresses?.(onHerdrFile)
   deps.followLocalPresses?.(onLocalPress)
-  deps.followSaves?.(id => background.track(linkedPrs.heard(id)))
+  deps.followSaves?.(id => {
+    background.track(linkedPrs.heard(id))
+    checkAway(id)
+  })
 
   async function callTool(
     name: string,
@@ -218,6 +225,7 @@ export function makeServer(given: ServerDeps): Server {
         )
         fetchPrsWhenDue(id, s)
         checkDelegatesWhenDue(id, s)
+        checkAway(id)
         return { ...text('Inbox view'), structuredContent: await served(s, id, false, holds) }
       }
       case 'inbox_tab_page':
@@ -292,6 +300,7 @@ export function makeServer(given: ServerDeps): Server {
         const name = String(params?.name ?? '')
         const args = (params?.arguments ?? {}) as Record<string, unknown>
         const session = sessionOf(params)
+        if (session) watchAway(session)
         const meta = params?._meta
         const fromModel = typeof meta === 'object' && meta !== null && 'x-codex-turn-metadata' in meta
         const isPaneTool = name === 'inbox_view' || name === 'inbox_press'

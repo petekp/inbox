@@ -12,6 +12,7 @@ between replies.
 |---|---|---|---|
 | A Sonnet call after each of Claude's replies, to update the inbox | 3,657 on a short exchange, about 3.4k of it instructions. The prompt grows with the reply, by up to about 15k more. | 183 on a short exchange, more when many rows change | About 0.3¢ on a short exchange, up to about 3.3¢ on a long one. About 0.8¢ more after 5 idle minutes. |
 | A second Sonnet call, to write the Status tab | 8,300 on a short exchange, about 7.9k of it instructions. The prompt holds the same clipped exchange and the page as it was, so it grows like the first call's and by the page. A catch-up over a whole conversation reads more. | 449 on a short exchange | About 0.6¢ on a short exchange, up to about 4¢ on a long one. About 2¢ more after 5 idle minutes. |
+| A third Sonnet call once you have been away for four hours, to say what changed. It runs at most once an hour while work goes on, and when you come back to changes it has not covered | Up to about 4k: under 500 of instructions, at most 4,000 characters of saved work and twelve pieces of replies | About 100 | About 0.4¢, up to about 1¢ |
 | Its instructions and tools, sent with every request Claude makes | About 3.8k, cached: the guidance and three tool definitions | None | Under 0.1¢ per request |
 
 The token counts in the first two rows were billed on December 20, 2026.
@@ -20,7 +21,7 @@ Each call ran once on Sonnet 5.5 through `claudeAsInboxModel` in
 short exchange. That stand-in sends a slightly different request from the
 mod, and writes its cache for an hour, so the two calls cost $0.054 in all.
 The split between instructions and prompt, the long-exchange sizes and the
-third row are estimates. They scale the text's length in bytes divided by 4
+last two rows are estimates. They scale the text's length in bytes divided by 4
 by the measured ratio, about 1.3. The code clips an exchange's message,
 activity and reply to 46,500 characters in all.
 

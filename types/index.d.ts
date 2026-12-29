@@ -760,8 +760,49 @@ export type LastHere = {
   steps: Record<string, 'open' | 'done' | 'dropped'> | null
 }
 
-/** Where the steps stood as the person left, and in `read` as they had read what changed. `read` is null until then. */
-export type Absence = LastHere & { read: LastHere | null }
+/**
+ * A sentence for the person who comes back: what they can use now, what comes next for them, or what went wrong.
+ * `cites` are the ids of the saved work it tells of.
+ */
+export type AwaySentence = { kind: 'use-now' | 'next' | 'went-wrong'; text: string; cites: string[] }
+
+/** The start of a reply that finished or changed work, and when the Status read it. */
+export type AwayPiece = { at: number; text: string }
+
+/**
+ * The newest model call that wrote sentences. `turn` is the session's `turnsStarted` as it was sent. `isOnReturn` says
+ * the person was back by then.
+ */
+export type AwayCall = {
+  askedAt: number
+  turn: number
+  isOnReturn: boolean
+  outcome: 'running' | 'answered' | 'failed'
+}
+
+/** What one call wrote. `coversTo` is when it read the saved work. */
+export type AwayAnswer = { sentences: AwaySentence[]; coversTo: number }
+
+/** What tells the person what changed since `since`, when they were last here. */
+export type AwayNote = {
+  since: number
+  /** Kept from the moment they leave, oldest first, for the call to read. */
+  pieces: AwayPiece[]
+  /** What the note says. Null before a call answered. */
+  answer: AwayAnswer | null
+  /**
+   * What a call on their return wrote. It becomes `answer` when a look ends or the next one starts, so nothing moves
+   * under the person as it arrives.
+   */
+  held: AwayAnswer | null
+  call: AwayCall | null
+}
+
+/**
+ * Where the steps stood as the person left, and in `read` as they had read what changed. `read` is null until then.
+ * `endedAt` is when they came back, absent while they are away and in a session an earlier build saved.
+ */
+export type Absence = LastHere & { read: LastHere | null; endedAt?: number; note?: AwayNote }
 
 /** When the person and the agent were last active in a session, and how far its turns got. */
 export type Presence = {
@@ -804,6 +845,8 @@ export type Presence = {
   lastHere?: LastHere | null
   /** The person's last absence of `AWAY_MS` or longer, once they came back. */
   back?: Absence | null
+  /** What will tell the person what changed since `lastHere`, once they have been away for `AWAY_MS`. */
+  awayNote?: AwayNote | null
   /**
    * When the prompt that launched a delegate session arrived. Another agent wrote it, so it does not count as a message
    * the person typed. Absent in any other session.
@@ -968,12 +1011,17 @@ export type StatusFailure = {
  * Which call of an update a model call is. The ledger call reads a reply's exchange, with `isRetry` when the
  * exchange's first call failed, or the whole conversation for a catch-up. The update flow keeps no mark of a repeated
  * catch-up, so a catch-up says nothing of retries. The Status call reads a reply's exchange, the running turn or a
- * catch-up's conversation, with `isRetry` when its first answer held no operation.
+ * catch-up's conversation, with `isRetry` when its first answer held no operation. The away call reads the saved work
+ * and the replies kept for a person who is away.
  */
 export type CallKind =
   | { call: 'ledger'; reads: 'reply'; isRetry: boolean }
   | { call: 'ledger'; reads: 'catch-up' }
   | { call: 'status'; reads: 'reply' | 'mid-turn' | 'catch-up'; isRetry: boolean }
+  | { call: 'away'; reads: 'absence' }
+
+/** A call whose failures and answers the session records. The away call keeps its outcome with its sentences. */
+export type RecordedCallKind = Exclude<CallKind, { call: 'away' }>
 
 /**
  * A model call run as a process that failed: the binary it ran, its exit code, and the end of the diagnostic lines of
@@ -1000,8 +1048,8 @@ export type ProcessFailure = {
  */
 export type CallFailure = {
   at: number
-  call: CallKind['call'] | null
-  reads: CallKind['reads'] | null
+  call: RecordedCallKind['call'] | null
+  reads: RecordedCallKind['reads'] | null
   isRetry: boolean | null
   cause: 'process' | 'error' | 'no-reply' | 'unparseable' | 'sign-in'
   model: string | null
@@ -1028,7 +1076,7 @@ export type CallAnswer = {
   at: number
   startedAt: number | null
   turn: number
-  reads: CallKind['reads']
+  reads: RecordedCallKind['reads']
   isParsed: boolean
   text: string
   chars: number
@@ -1172,9 +1220,9 @@ export type Session = {
   /** The last Status call that wrote nothing, until a later one writes. Saved under the tab's earlier name. */
   overviewFailure: StatusFailure | null
   /** The inbox model's calls with no usable answer, one record for the ledger call and one for the Status call. */
-  callFailures: Record<CallKind['call'], CallRecord>
+  callFailures: Record<RecordedCallKind['call'], CallRecord>
   /** The inbox model's latest answer to the ledger call and to the Status call, null before the first. */
-  lastAnswers: Record<CallKind['call'], CallAnswer | null>
+  lastAnswers: Record<RecordedCallKind['call'], CallAnswer | null>
   /** When a Status call last wrote, or failed, or started while a turn ran. Null before the first. Saved under the tab's earlier name. */
   lastOverviewCallAt: number | null
   /**

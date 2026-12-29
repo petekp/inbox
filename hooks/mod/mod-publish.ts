@@ -27,6 +27,7 @@ type PublishCalls = Pick<
   | 'commit'
   | 'sendUi'
   | 'publishStatus'
+  | 'tellAway'
   | 'syncLook'
   | 'hostOf'
   | 'fetchPrs'
@@ -82,6 +83,7 @@ export async function publishStatus(m: PublishCalls, isEnding = false, isExit = 
 const pressHost = (m: PublishCalls, id: string) => ({
   ...m.hostOf(currentOwner(), 'terminal'),
   refreshPrsIfDue: () => pollPrs(m, true),
+  tellAway: () => void m.tellAway(),
   checkDelegatesIfDue: async () => void checkDelegatesIfDue(m).catch(() => undefined),
   viewers: viewerLeases.of(id, () => void m.publishStatus()),
   commands: m.saves.commands?.(id, () => void m.publishStatus()),

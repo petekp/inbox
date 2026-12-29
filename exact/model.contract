@@ -111,12 +111,11 @@ shape StatusStop
   note: string
   isFailure: bool
 
-shape SinceChange
+shape SinceSentence
   id: string
   mark: string
   color: string
-  name: string
-  word: string
+  text: string
 
 shape SinceChoice
   id: string
@@ -134,7 +133,9 @@ shape StatusSince
   title: string
   isOpen: bool
   fold: string
-  changes: SinceChange[]
+  isEmpty: bool
+  sentences: SinceSentence[]
+  later: string
   decidedLabel: string
   replyHint: string
   decided: SinceChoice[]

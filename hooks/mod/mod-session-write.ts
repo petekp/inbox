@@ -21,7 +21,17 @@ import { viewerLeases } from './mod-state'
 
 type SessionWriteCalls = Pick<
   Mod,
-  'atoms' | 'writeSession' | 'clock' | 'pane' | 'saves' | 'history' | 'commit' | 'sendUi' | 'publishStatus' | 'syncLook'
+  | 'atoms'
+  | 'writeSession'
+  | 'clock'
+  | 'pane'
+  | 'saves'
+  | 'history'
+  | 'commit'
+  | 'sendUi'
+  | 'publishStatus'
+  | 'syncLook'
+  | 'tellAway'
 >
 
 /**
@@ -119,6 +129,7 @@ export async function commit(
   if (!isDrawn || after === before) return committed
   if (before.ledger.overview === null && after.ledger.overview !== null) void m.syncLook()
   void m.publishStatus()
+  void m.tellAway()
   void m.sendUi(['read'])
 
   return committed

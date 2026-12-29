@@ -16,6 +16,7 @@ import { herdrTarget } from '../../core/remote/herdr'
 import { startInHerdrApp } from '../../core/remote/herdr-start'
 import { pressOutcomeMap } from '../../core/remote/session-summary'
 import { followHerdrPresses, followHerdrSaves, followSessionSaves } from '../../node-host/herdr-follow'
+import { detachedUpdate } from '../../node-host/detached-update'
 import { herdrLog } from '../../node-host/herdr-log'
 import { herdrTerminal } from '../../node-host/herdr-terminal'
 import { followLocalPresses } from '../../node-host/local-presses'
@@ -118,6 +119,7 @@ export function createHandler({ startedAt, loaderBuild, handover, loadError, isB
       localFiles: summaryFiles(log),
     }),
     asksBelow: asksBelowReader(target, run, summaryFiles(log), localStateFolder(env)),
+    startUpdate: detachedUpdate(dir, env, join(dist, 'update.mjs')),
     after: (ms, fn) => {
       const timer = setTimeout(fn, ms).unref()
       return () => clearTimeout(timer)

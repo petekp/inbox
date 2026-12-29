@@ -10,7 +10,7 @@ import { mergedLine, nameLevelOf, textLevelOf } from '../../core/view/status-pag
 import { prMarkId } from '../../core/view/pr-rows'
 import { looseAskKeys } from '../../core/view/steps-keys'
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
-import { CHANGE_WORD_GAP, isNoteOpen } from '../../core/view/steps-note'
+import { isNoteOpen } from '../../core/view/steps-note'
 import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUE_LABEL, CONTINUED_LABEL } from '../../core/view/steps-summary'
 import type { Tab } from '../../types'
@@ -27,7 +27,17 @@ type StepsProjection = Pick<Inbox, 'statusSummary' | 'statusStop' | 'statusSince
 export const NO_STEPS: Omit<StepsProjection, 'statusRows'> = {
   statusSummary: '',
   statusStop: { key: '', label: '', sentLabel: '', isSent: false, disabled: true, note: '', isFailure: false },
-  statusSince: { title: '', isOpen: false, fold: '', changes: [], decidedLabel: '', replyHint: '', decided: [] },
+  statusSince: {
+    title: '',
+    isOpen: false,
+    fold: '',
+    isEmpty: false,
+    sentences: [],
+    later: '',
+    decidedLabel: '',
+    replyHint: '',
+    decided: [],
+  },
 }
 
 /** The client's name for each row tab, as its address and `Place.tab` hold it. */
@@ -283,13 +293,9 @@ export function projectSteps(
           title: note.title,
           isOpen: isNoteOpen(note, isUnfolded),
           fold: note.foldId,
-          changes: note.changes.map(({ id, mark, tone, name, word }) => ({
-            id,
-            mark,
-            color: toneColor(tone),
-            name,
-            word: word === null ? '' : `${CHANGE_WORD_GAP}${word}`,
-          })),
+          isEmpty: note.isEmpty,
+          sentences: note.sentences.map(({ id, mark, tone, text }) => ({ id, mark, color: toneColor(tone), text })),
+          later: note.later ?? '',
           decidedLabel: note.decidedTitle ?? '',
           replyHint: CHOICE_FIELD.placeholder,
           decided: note.decided.map(({ id, text, why, reply }) => {

@@ -19,7 +19,7 @@ import type { Draw } from './panel-draw'
 import { goalEntries } from './panel-goal'
 import type { Entry } from './panel-lines'
 import {
-  changeLines,
+  sentenceLines,
   drawPageRow,
   foldLine,
   PAGE_MARK_AT,
@@ -149,17 +149,18 @@ function continueFailure(screen: PanelScreen, ui: PanelUi, stop: StepsStop): { t
 function noteEntries(note: StepsNote, isOpen: boolean): Entry[] {
   const title = entry(note.id, (d, isSelected) => {
     const { width, style: s } = d
+    const muted = (text: string) => indented(text, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim)
+    if (note.isEmpty) return muted(note.title)
     const head = foldLine(d, note.title, { isOpen, isSelected, at: PAGE_MARK_AT, paint: t => t })
     const decidedHead =
       note.decided.length === 0
         ? []
         : [
-            ...(note.changes.length === 0 ? [] : ['']),
-            ...(note.decidedTitle === null
-              ? []
-              : indented(note.decidedTitle, PAGE_MARK_AT, width, STATUS_TEXT_LINES, s.dim)),
+            ...(note.sentences.length === 0 ? [] : ['']),
+            ...(note.decidedTitle === null ? [] : muted(note.decidedTitle)),
           ]
-    const body = isOpen ? [...note.changes.flatMap(c => changeLines(c, d)), ...decidedHead] : []
+    const later = note.later === null ? [] : muted(note.later)
+    const body = isOpen ? [...note.sentences.flatMap(x => sentenceLines(x, d)), ...later, ...decidedHead] : []
 
     return [...head, ...body]
   })

@@ -16,14 +16,13 @@ import type { AskBelow } from '../../core/domain/ask-match'
 import { delegatesInHerdr, herdrCheckGate } from '../../core/remote/herdr'
 import type { HerdrTarget } from '../../core/remote/herdr'
 import { startedFile, startHerdrFile } from '../../core/remote/herdr-app'
-import type { StartedFile } from '../../core/remote/herdr-app'
+import type { HerdrFileHost, StartedFile } from '../../core/remote/herdr-app'
 import type { HerdrFile } from '../../core/remote/herdr-press-file'
 import { startLocalPress } from '../../core/remote/local-press'
 import { wakeAfterSettle } from '../../core/runtime/host-press'
 import type { PressOutcome } from '../../core/runtime/host-press'
 import { fetchPrs, prFetchTracker } from '../../core/runtime/host-prs'
 import { isPrsTabViewed } from '../../core/runtime/remote-viewers'
-import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import { NO_CONVERSATION_SCROLL, orderedKeys } from '../../core/runtime/session-host'
 import type { SessionHost } from '../../core/runtime/session-host'
 import { statusChanged } from '../../core/runtime/session-status'
@@ -31,6 +30,7 @@ import { copyToClipboard } from '../../node-host/clipboard'
 import type { LocalApply } from '../../node-host/local-presses'
 import type { RunWithInput } from '../../node-host/run'
 import { lockedCommandStore, statePath } from '../../node-host/session-state'
+import { awayWatch } from '../../node-host/away-watch'
 import { fileViewerStore, readViewers } from '../../node-host/viewer-files'
 import { agyDelivery, LEFT_REASON } from './deliver'
 import { createDesktopHandlers } from './desktop-host'
@@ -61,6 +61,8 @@ export type HostDeps = {
   delegate?: (sessionId: string) => Promise<DelegateSession | null>
   /** The open asks of the sessions under this one, as `core/remote/asks-below.ts:asksBelow` reads them for a `record` call. Without it, none. */
   asksBelow?: (input: Record<string, unknown>) => Promise<readonly AskBelow[]>
+  /** Starts the session's update process. Without it, the server never starts the call that tells the person what changed. */
+  startUpdate?: (sessionId: string) => void
   /** Runs `fn` once, `ms` from now. Returns how to cancel it. */
   after: (ms: number, fn: () => void) => () => void
   log: (text: string) => void
@@ -141,6 +143,17 @@ export function agySessions(
       },
     }
   }
+  const away =
+    deps.startUpdate &&
+    awayWatch({
+      dir,
+      now,
+      storeOf: id => agyStore.sessionStore(dir, id, now, undefined, 'existing'),
+      start: deps.startUpdate,
+    })
+  const checkAway = (id: string) => {
+    if (away && !stopped) work.track(away.check(id))
+  }
   const reported = (id: string) => async () => deps.onWrite?.(await agyStore.readState(dir, id))
   const desktopHost = desktop
     ? createDesktopHandlers({
@@ -202,7 +215,10 @@ export function agySessions(
     return made
   }
 
-  function hostFor(id: string, mode?: 'existing'): Omit<SessionHost<AgyState>, 'ask'> & { viewers: ViewerStore } {
+  function hostFor(
+    id: string,
+    mode?: 'existing',
+  ): Omit<SessionHost<AgyState>, 'ask'> & Pick<HerdrFileHost<AgyState>, 'viewers' | 'tellAway'> {
     const store = storeOf(id, mode)
 
     return {
@@ -225,6 +241,7 @@ export function agySessions(
             : openTarget(run, e.target, s.root ?? '', deps.home),
       refreshPrsIfDue: async () => fetchPrsWhenDue(id, await store.read(), true),
       checkDelegatesIfDue: () => checkDelegatesWhenDue(id),
+      tellAway: () => checkAway(id),
       refreshPrs: () => prFetches.fetchNow(id, () => fetchPrs(hostFor(id, 'existing'), true, true), true),
       fetchPrsInBackground: () => fetchPrsNow(id),
       gh: {
@@ -283,7 +300,10 @@ export function agySessions(
 
   const onDesktopView: NonNullable<typeof desktopHost>['onView'] = (id, opts) => {
     if (!desktopHost) throw new Error('Desktop view used in Herdr mode.')
-    return desktopHost.onView(id, opts)
+    const view = desktopHost.onView(id, opts)
+    if (!opts.demo && id !== '') void view.then(() => checkAway(id)).catch(() => undefined)
+
+    return view
   }
   const onDesktopPress: NonNullable<typeof desktopHost>['onPress'] = (id, p, opts) => {
     if (!desktopHost) throw new Error('Desktop press used in Herdr mode.')
@@ -340,6 +360,8 @@ export function agySessions(
     if (isDeleted || stopped) return
     const s = await agyStore.readState(dir, id)
     if (stopped) return
+    if (s.endedAt === null) checkAway(id)
+    else away?.forget(id)
     if (isDesktop) {
       desktopHost?.onSaved(id, s)
       const isTurnIdle = !s.presence.isTurnRunning && s.endedAt === null
@@ -405,6 +427,7 @@ export function agySessions(
     storeOf,
     fetchPrsNow,
     prsAsked: linkedPrs.asked,
+    checkAllAway: async () => away?.checkAll(),
     onHerdrFile,
     onLocalPress,
     onDesktopView,

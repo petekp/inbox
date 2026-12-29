@@ -193,7 +193,7 @@ html[data-goal-measure] .status-page .status-head.goal {
   border-radius: var(--fill-radius);
   text-align: left;
 }
-.status-page .since-title:active {
+.status-page button.since-title:active {
   background: var(--row-pressed);
 }
 .status-page .since-title:focus-visible {
@@ -216,15 +216,17 @@ html[data-goal-measure] .status-page .status-head.goal {
   display: flow-root;
   padding: 0 var(--box-pad-x) var(--control-gap);
 }
-.status-page .since-change {
+.status-page .since-sentence {
   display: grid;
   grid-template-columns: calc(var(--text-x) - var(--mark-x)) minmax(0, 1fr);
 }
-.status-page .since-change + .since-change,
+.status-page .since-sentence + .since-sentence,
+.status-page .since-later,
 .status-page .since-decided > * + * {
   margin-top: var(--unit);
 }
-.status-page .since-change + .since-decided {
+.status-page .since-sentence + .since-decided,
+.status-page .since-later + .since-decided {
   margin-top: var(--control-gap);
 }
 .status-page .since-choice {

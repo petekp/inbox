@@ -26,6 +26,7 @@ export async function makeDesktopServer(
     activation?: Activation
     process?: string
     notify?: (message: Record<string, unknown>) => void
+    startUpdate?: (sessionId: string) => void
   } = {},
 ) {
   const dir = opts.dir ?? (await mkdtemp(join(tmpdir(), 'agy-desktop-srv-')))
@@ -36,6 +37,7 @@ export async function makeDesktopServer(
   async function whenScheduled(delays: number[], count = 1) {
     while (timers.filter(timer => delays.includes(timer.delay)).length < count) await scheduled.promise
   }
+  const repeated: { ms: number; fn: () => void }[] = []
   let onHeard: ((id: string) => void) | null = null
   const activation = { ...DESKTOP, ...(opts.process ? { process: opts.process } : {}) }
   const server = makeServer({
@@ -59,7 +61,11 @@ export async function makeDesktopServer(
     agyPid: 93562,
     activation: async () => opts.activation ?? activation,
     hcs: ['hc'],
-    every: () => () => undefined,
+    every: (ms, fn) => {
+      repeated.push({ ms, fn })
+      return () => undefined
+    },
+    ...(opts.startUpdate ? { startUpdate: opts.startUpdate } : {}),
     followDesktopSaves: heard => {
       onHeard = heard
       return () => {
@@ -88,6 +94,10 @@ export async function makeDesktopServer(
     whenScheduled,
     advance: (ms: number) => {
       clock += ms
+    },
+    repeat: async (ms: number) => {
+      for (const each of repeated) if (each.ms === ms) each.fn()
+      await Bun.sleep(30)
     },
     fireDue: async () => {
       const due = timers.filter(t => t.at <= clock)

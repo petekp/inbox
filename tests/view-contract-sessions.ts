@@ -1,4 +1,5 @@
-import type { Child, Closed, LastAction, Milestone, Session, Subject } from '../types'
+import { noteOf, said } from './away-helpers'
+import type { Absence, Child, Closed, LastAction, LastHere, Milestone, Session, Subject } from '../types'
 import { demoSession } from '../core/view/demo'
 
 const MIN = 60_000
@@ -178,6 +179,26 @@ function inPlace(now: number, agent: string): Session {
   }
 }
 
+function backFrom(now: number, goalSetAt: number, steps: LastHere['steps'], coversTo: number): Absence {
+  const at = now - 6 * 60 * MIN
+  const sentences = [
+    said('use-now', ['m4'], 'You can clear a glance with a glance of your own.'),
+    said('next', ['s2'], 'Pairing with your lenses is the next thing to reach you.'),
+  ]
+
+  return {
+    at,
+    goalSetAt,
+    steps,
+    read: null,
+    endedAt: now - 2 * MIN,
+    note: noteOf(at, {
+      answer: { sentences, coversTo },
+      call: { askedAt: coversTo, turn: 1, isOnReturn: false, outcome: 'answered' },
+    }),
+  }
+}
+
 function stoppedWhileAway(now: number, agent: string): Session {
   const s = demoSession(now, agent)
   const o = s.ledger.overview
@@ -202,7 +223,7 @@ function stoppedWhileAway(now: number, agent: string): Session {
     presence: {
       ...s.presence,
       isTurnRunning: false,
-      back: { at: now - 6 * 60 * MIN, goalSetAt: goal.setAt, steps, read: null },
+      back: backFrom(now, goal.setAt, steps, now),
     },
     stop: {
       kind: 'api-error',
@@ -244,7 +265,7 @@ function decidedWhileAway(now: number, agent: string): Session {
         ],
       },
     },
-    presence: { ...s.presence, back: { at: now - 6 * 60 * MIN, goalSetAt: goal.setAt, steps, read: null } },
+    presence: { ...s.presence, back: backFrom(now, goal.setAt, steps, now - 6 * 60 * MIN) },
   }
 }
 

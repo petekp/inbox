@@ -13,8 +13,8 @@ import { CHILD_GAP_PT, CONTROL_GAP_PT, DESKTOP_LINE_PT, ITEM_GAP_PT } from '../.
 import { CHOICE_FIELD } from '../../core/view/choice-reply'
 import { deliveryLabel, ROW_COPY } from '../../core/view/rows'
 import { CONTINUE_KEYS_ID, stepsKeyRows } from '../../core/view/steps-keys'
-import { CHANGE_WORD_GAP, isNoteOpen } from '../../core/view/steps-note'
-import type { NoteChange, NoteChoice, StepsNote } from '../../core/view/steps-note'
+import { isNoteOpen } from '../../core/view/steps-note'
+import type { NoteChoice, NoteSentence, StepsNote } from '../../core/view/steps-note'
 import { CONTINUED_LABEL, CONTINUE_LABEL } from '../../core/view/steps-summary'
 import type { StepsStop } from '../../core/view/steps-summary'
 
@@ -117,13 +117,11 @@ export function paneStatusSummary(
       lines: plus(desktopTextLines(line, width), desktopFrameLines(STATUS_PAD_Y)),
     }
   }
-  /** The width of a change's text, past its mark. The terminal keeps the last column clear, as the list does. */
-  const changeWidth = look === 'desktop' ? width - markInset * DESKTOP_CELL_PT : width - markWidth - 1
-  const changeLine = ({ id, mark, tone, name, word }: NoteChange): Drawn => {
+  /** The width of a sentence, past its mark. The terminal keeps the last column clear, as the list does. */
+  const sentenceWidth = look === 'desktop' ? width - markInset * DESKTOP_CELL_PT : width - markWidth - 1
+  const sentenceLine = ({ id, mark, tone, text: said }: NoteSentence): Drawn => {
     const key = `status-note-${id}`
-    const words =
-      word === null ? [] : [{ text: `${CHANGE_WORD_GAP}${word}`, isMuted: true as const, isUnbroken: true as const }]
-    const text = statusSpans(`${key}-text`, [{ text: name }, ...words], changeWidth)
+    const text = statusSpans(`${key}-text`, [{ text: said }], sentenceWidth)
 
     return {
       el: (
@@ -163,15 +161,37 @@ export function paneStatusSummary(
       lines: exactly(look === 'desktop' ? desktopSpaceLines(pad) : 1),
     }
   }
+  /** A note with nothing under its title: the title alone, muted, with no press. */
+  const titleOnly = (note: StepsNote): Drawn => {
+    const key = `status-${note.id}`
+    const line = block(key, placed('status-note-inset', [paragraph('status-note-title', note.title, width)]), false)
+    if (look === 'terminal') return line
+
+    return {
+      el: (
+        <Box
+          key={`${key}-card`}
+          flexDirection="column"
+          paddingTop={STATUS_PAD_Y}
+          paddingBottom={STATUS_PAD_Y}
+          backgroundColor={pal.selection}
+        >
+          {line.el}
+        </Box>
+      ),
+      lines: plus(line.lines, desktopFrameLines(STATUS_PAD_Y)),
+    }
+  }
   /** What changed while the person was away: a fold whose title opens and shuts it. */
   const noteBlock = (note: StepsNote): Drawn => {
+    if (note.isEmpty) return titleOnly(note)
     const isOpen = isNoteOpen(note, isUnfolded)
     const title = noteTitle(note, isOpen)
     const decidedHead =
       note.decided.length === 0
         ? []
         : [
-            ...(note.changes.length === 0 ? [] : [space('status-note-space', CONTROL_GAP_PT)]),
+            ...(note.sentences.length === 0 ? [] : [space('status-note-space', CONTROL_GAP_PT)]),
             ...(note.decidedTitle === null ? [] : [paragraph('status-note-decided', note.decidedTitle, width)]),
           ]
     const choices = note.decided.map((c, at) => ({
@@ -179,7 +199,8 @@ export function paneStatusSummary(
       gap: at === 0 ? [] : [space(`status-${c.id}-gap`, CHILD_GAP_PT)],
       lines: choiceLines(c),
     }))
-    const body = isOpen ? [...note.changes.map(changeLine), ...decidedHead] : []
+    const later = note.later === null ? [] : [paragraph('status-note-later', note.later, width)]
+    const body = isOpen ? [...note.sentences.map(sentenceLine), ...later, ...decidedHead] : []
     const key = `status-${note.id}`
     if (look === 'terminal') {
       const head = block(key, placed('status-note-inset', [title, ...body]), isBlockSelected(note.id))

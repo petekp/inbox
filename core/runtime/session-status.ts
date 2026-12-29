@@ -18,7 +18,7 @@ import type { StatusAnswer } from '../domain/status'
 import { linksOfOpen } from '../domain/status-work-links'
 import { endedLinkedPrs } from '../view/pr-ended'
 import type { Ledger, SessionStatus, StatusFailure, Session } from '../../types'
-import { noteShown } from './session-presence'
+import { noteShown, heldAnswerReleased } from './session-presence'
 
 /**
  * Whether a Status call made for `appliedAfter` applied turns may still write. It may not when the session now has
@@ -172,8 +172,10 @@ export function needsUpdate(s: Session): boolean {
 export type Looked = { ledger: Ledger } & Pick<Session, 'presence' | 'lastActions' | 'heldRows' | 'typed'>
 
 /** The Status tab is shown: a look starts. */
-function lookStartedOn<S extends { ledger: Ledger }>(s: S, now: number): S {
-  return statusChanged(s, o => lookStarted(o, now))
+function lookStartedOn<S extends Looked>(s: S, now: number): S {
+  const isNewLook = s.ledger.overview !== null && s.ledger.overview.look === null
+
+  return statusChanged(isNewLook ? heldAnswerReleased(s) : s, o => lookStarted(o, now))
 }
 
 /** The Status tab stopped being shown at `at`: the look ends, and counts the subjects `shown` names as seen. */

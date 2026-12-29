@@ -5,7 +5,7 @@
  * under `exact/model.contract` must bump `VIEW_SCHEMA`, update `WIRE_SHAPE_FINGERPRINT`, and keep older/newer client
  * mismatch responses clear in `exact/bridge/client-schema.ts`.
  */
-export const VIEW_SCHEMA = 15
+export const VIEW_SCHEMA = 16
 export const VIEW_SCHEMA_HEADER = 'x-inbox-view-schema'
 export const HELPER_HEADER = 'x-inbox-helper'
 
@@ -13,7 +13,7 @@ export const HELPER_HEADER = 'x-inbox-helper'
 export const WIRE_ROOT_SHAPES = ['Inbox', 'Directory', 'Receipt', 'ViewerAck', 'LocalWork', 'HelpInfo'] as const
 
 /** SHA-256 hex digest of `canonicalWireSchema(model.contract)` for `VIEW_SCHEMA`. */
-export const WIRE_SHAPE_FINGERPRINT = '3de513a8072b2b9634c8eb2109d4f9f20b419a2d0363aa71dd523d0a52cf1795'
+export const WIRE_SHAPE_FINGERPRINT = '631a14cb0cb3bfd6f700fbcd3171657c1297652cc07dc516f00cd83ad9614504'
 
 type ContractShapes = Record<string, Record<string, string>>
 

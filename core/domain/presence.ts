@@ -1,4 +1,4 @@
-import type { Absence, ActiveTurn, LastHere, Presence, Session, TurnEnd, TypedTime } from '../../types'
+import type { Absence, ActiveTurn, AwayNote, LastHere, Presence, Session, TurnEnd, TypedTime } from '../../types'
 import type { DelegateRead } from '../remote/hc-terminals'
 import { isAgentMessage } from './conversation'
 
@@ -123,10 +123,18 @@ export function isLaunchPrompt(s: Seen, delegate: DelegateRead): boolean {
   return isDelegate && isFirstPrompt && lastHereOf(s) === null
 }
 
+/** What is kept to tell the person what changed since `here`, when they were last here. */
+export function noteSince({ presence }: Pick<Session, 'presence'>, here: LastHere): AwayNote | undefined {
+  const note = presence.awayNote ?? undefined
+
+  return note?.since === here.at ? note : undefined
+}
+
 /** The absence the Status tells the person about: the one still going on, else the last one they came back from. */
 export function absenceOf(s: Seen, now: number): Absence | null {
   const here = leftAtOf(s)
-  const isAway = here !== null && now - here.at >= AWAY_MS
+  if (here === null || now - here.at < AWAY_MS) return s.presence.back ?? null
+  const note = noteSince(s, here)
 
-  return isAway ? { ...here, read: null } : (s.presence.back ?? null)
+  return { ...here, read: null, ...(note ? { note } : {}) }
 }

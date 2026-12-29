@@ -41,5 +41,8 @@ export async function applyViewerUpdate<S extends Session>(
   }
   await host.viewers.update(current => updateRemoteViewer(current, file, now))
   if (!viewer.released && viewer.tab === 'prs') await host.refreshPrsIfDue?.()
-  if (!viewer.released && viewer.tab === 'overview') await host.checkDelegatesIfDue?.()
+  if (!viewer.released && viewer.tab === 'overview') {
+    host.tellAway?.()
+    await host.checkDelegatesIfDue?.()
+  }
 }

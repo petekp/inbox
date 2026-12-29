@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 
-import type { CallFailure, CallKind, Child, Exchange, Session } from '../../types'
+import type { CallFailure, Child, Exchange, RecordedCallKind, Session } from '../../types'
 import { checkVersion, SESSION_VERSION } from '../../core/domain/session-version'
 import { emptySession, upgradeSession, NO_CALL_FAILURES } from '../../core/view/session-files'
 import { diagnosticLines } from './diagnostics'
@@ -19,8 +19,8 @@ type SavedModelFailure = {
   signal?: string | null
   errorCode?: string | null
   timeoutMs?: number | null
-  call?: CallKind['call'] | null
-  reads?: CallKind['reads'] | null
+  call?: RecordedCallKind['call'] | null
+  reads?: RecordedCallKind['reads'] | null
   isRetry?: boolean | null
   elapsedMs?: number | null
 }

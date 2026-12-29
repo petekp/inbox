@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { LEAVE_FADE_MS, ROW_STATE_MS } from '../../core/view/row-motion'
+import { noteOf, said } from '../../tests/away-helpers'
 import { demoOverview, HOUR, openStatus, setOverview, waitOut } from './status-tab-fixture'
 import { inTab } from './tab-harness'
 
@@ -9,6 +10,9 @@ test('the note on what changed opens by itself, and a press on its title fades i
     const now = Date.now()
     const overview = demoOverview(now)
     setOverview(state, overview)
+    const finished = overview.milestones
+      .filter(m => m.status === 'done')
+      .map(m => said('use-now', [m.id], `You can use ${m.name}.`))
     state.presence = {
       ...state.presence,
       lastReplyAt: now - HOUR,
@@ -17,6 +21,7 @@ test('the note on what changed opens by itself, and a press on its title fades i
         goalSetAt: overview.goal?.setAt ?? null,
         steps: Object.fromEntries(overview.milestones.map(m => [m.id, 'open' as const])),
       },
+      awayNote: noteOf(now - 200 * HOUR, { answer: { sentences: finished, coversTo: now } }),
     }
     await openStatus({}, settle, after)
     const title = () => {
@@ -28,13 +33,12 @@ test('the note on what changed opens by itself, and a press on its title fades i
     }
     const text = () =>
       [...document.querySelectorAll<HTMLElement>('main [data-motion]')].findLast(
-        el => el.querySelector(':scope > .since-change') !== null,
+        el => el.querySelector(':scope > .since-sentence') !== null,
       )
     const shut = text()
-    const finished = overview.milestones.filter(m => m.status === 'done')
     assert.deepEqual(
-      [...(shut?.querySelectorAll('.since-change') ?? [])].map(el => el.textContent).sort(),
-      finished.map(m => `✓${m.name}`).sort(),
+      [...(shut?.querySelectorAll('.since-sentence') ?? [])].map(el => el.textContent).sort(),
+      finished.map(x => `✓${x.text}`).sort(),
     )
     assert.equal(title().getAttribute('aria-expanded'), 'true')
 
