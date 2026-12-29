@@ -241,7 +241,9 @@ for (const [name, refreshed] of NOW_READS)
     const t = await waitingHost(refreshed)
     await t.ask()
     expect(t.delivered).toEqual([])
-    expect((await t.saved()).last?.action).not.toBe('pr-ask-review')
+    const { last } = await t.saved()
+    if (refreshed.state === 'MERGED') expect(last?.action).toBe('pr-dismiss')
+    else expect(last).toBeUndefined()
   })
 
 test('a PR that could not be read sends nothing, and says why beside Ask again until a later read', async () => {

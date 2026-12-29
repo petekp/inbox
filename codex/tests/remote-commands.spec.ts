@@ -353,7 +353,7 @@ test('evicting a refused command with forward clock skew or overflow does not ad
   }
   await f.host.update(s => ({ ...s, lastActions: {} }))
   await f.run(concurrent)
-  assert.notEqual((await f.receipt(concurrent.id))?.state, 'expired')
+  assert.equal((await f.receipt(concurrent.id))?.state, 'refused')
 })
 
 test('a row that changes between admission and first update settles as stale instead of uncertain', async () => {

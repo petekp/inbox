@@ -150,7 +150,7 @@ test('a row that settles holds nothing from its open form, and draws its Undo', 
   const { row } = drawn(dismissedSession('d13', NOW - 500), uiOn('needsYou'), open.held)
 
   expect(open.row?.feedback?.text).toBe('Still open')
-  expect(row?.settled).not.toBeNull()
+  expect(row?.settled?.label).toBe('Dismissed')
   expect(row?.buttons.map(b => b.label)).toEqual(['Undo'])
   expect(row?.heldLine).toBeUndefined()
 })

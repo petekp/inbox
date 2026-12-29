@@ -431,6 +431,139 @@ function rowVersions(s, ids) {
   return Object.fromEntries(Array.from(unique, (id) => [id, versionOf(read(id))]));
 }
 
+// ../core/domain/presses.ts
+function isPrRowId(id) {
+  return id.startsWith("pr:") || id.includes(" ");
+}
+var isReplyAction = (action) => action === "type" || action === "answer-points";
+
+// ../core/domain/last-actions.ts
+function isAwaitingReply(last, turns) {
+  const pressed2 = last?.delivery?.state !== "failed" ? last?.turnsStarted : void 0;
+  return pressed2 !== void 0 && pressed2 <= turns.turnsStarted && turns.turnsApplied <= pressed2;
+}
+function repliedAtTurnEnd(lastActions, turns, endedAt, how) {
+  const cutOff = how === "cancelled" || how === "failed" ? { isTurnCutOff: true } : {};
+  return Object.fromEntries(
+    Object.entries(lastActions).map(([id, last]) => {
+      const isAnswered = last.kind === "handoff" && isPrRowId(id) && last.repliedAt === void 0 && last.turnsStarted !== void 0 && last.turnsStarted < turns.turnsStarted && isAwaitingReply(last, turns);
+      return [id, isAnswered ? { ...last, repliedAt: Math.max(last.at, endedAt), ...cutOff } : last];
+    })
+  );
+}
+function isHandedOff(last, turns) {
+  return last?.kind === "handoff" && isAwaitingReply(last, turns);
+}
+function isUnconfirmedSendRunning(last, sent) {
+  const { delivery } = last;
+  return delivery?.state === "unconfirmed" && sent.some((x) => x.deliveryId === delivery.id && x.phase === "attempting");
+}
+function isMessageOnItsWay(last, { sent, presence }) {
+  const state = last.delivery?.state;
+  if (state === "queued") return presence.isTurnRunning || isAwaitingReply(last, presence);
+  if (state === "unconfirmed") return isUnconfirmedSendRunning(last, sent) || isAwaitingReply(last, presence);
+  return state === "held";
+}
+function reviewAskedAt(last) {
+  const isAsk = last?.action === "pr-ask-review" && last.kind !== "local";
+  const hasReachedAgent = isAsk && last.delivery?.state !== "failed" && last.isTurnCutOff !== true;
+  return hasReachedAgent ? last.at : last?.reviewAskedAt ?? null;
+}
+function isFoldingPress(id, last) {
+  return !id.startsWith("pr:") && last?.kind === "handoff" && last.action !== "address";
+}
+function isFixSent(last, sent) {
+  if (last?.action !== "address" || last.isKept || last.delivery?.state === "failed") return false;
+  return last.delivery?.state !== "unconfirmed" || isUnconfirmedSendRunning(last, sent);
+}
+var HANDOFF_IDS = /^(address|type|step-\d+|thread-address|pr-conflicts|pr-address-all)$/;
+var PR_RENAMES = [
+  [/^address-all-/, "pr-address-all"],
+  [/^resolve-/, "pr-conflicts"]
+];
+var THREAD_RENAMES = [
+  [/^address-/, "thread-address"],
+  [/^draft-/, "thread-draft"],
+  [/^discuss-/, "thread-discuss"]
+];
+var ROW_RENAMES = [
+  [/^explain(-|$)/, "explain"],
+  [/^(help-.+-|step-)\d+$/, (old) => `step-${old.split("-").pop()}`],
+  [/^typed$/, "type"],
+  [/^address(-|$)/, "address"],
+  [/^discuss(-|$)/, "discuss"]
+];
+function upgradedLastAction(key, old) {
+  const renames = key.startsWith("pr:") ? PR_RENAMES : key.includes(" thread ") ? THREAD_RENAMES : ROW_RENAMES;
+  const found = renames.find(([pattern]) => pattern.test(old.action));
+  const action = found ? typeof found[1] === "function" ? found[1](old.action) : found[1] : null;
+  if (action === null) return null;
+  const { isHandoff, ...kept2 } = old;
+  const isHandedOff2 = isHandoff ?? HANDOFF_IDS.test(action);
+  return {
+    ...kept2,
+    kind: isHandedOff2 ? "handoff" : "talk",
+    action,
+    // Earlier builds saved "Explain sent" or "Sent to Claude to fix"; a last action is now the label pressed.
+    text: /^Sent to (Claude|Codex) to /.test(old.text) ? "Address" : old.text.replace(/ sent$/, "")
+  };
+}
+function upgradeLastActions(saved) {
+  return Object.fromEntries(
+    Object.entries(saved).flatMap(([key, entry]) => {
+      const {
+        tab: _tab,
+        title: _title,
+        index: _index,
+        ...last
+      } = entry;
+      if ("kind" in last && last.kind) return [[key, last]];
+      const upgraded2 = upgradedLastAction(key, last);
+      return upgraded2 ? [[key, upgraded2]] : [];
+    })
+  );
+}
+
+// ../core/domain/closed-answers.ts
+function laterReply(c, lastActions) {
+  const last = lastActions[c.id];
+  if (!last || !isReplyAction(last.action)) return null;
+  const isLater = last.at > c.at || c.replyOnItsWayAt !== void 0 && last.at >= c.replyOnItsWayAt;
+  return isLater ? last : null;
+}
+var hasArrived = (last) => last.delivery === void 0 || last.delivery.state === "arrived";
+function arrivedReply(c, lastActions) {
+  const reply = laterReply(c, lastActions);
+  return reply && hasArrived(reply) ? reply.reply ?? null : null;
+}
+var isReplyMissing = (c, lastActions) => laterReply(c, lastActions) !== null && arrivedReply(c, lastActions) === null;
+function unsentAnswers(closed, lastActions) {
+  const isUnsent = (c) => {
+    const last = lastActions[c.id];
+    const state = last?.at === c.at ? last.delivery?.state : void 0;
+    const isOwnUnsent = c.how === "answered" && (state === "held" || state === "queued" || state === "failed");
+    return isOwnUnsent || isReplyMissing(c, lastActions);
+  };
+  return new Set(closed.filter(isUnsent).map((c) => c.id));
+}
+function answersInFlight(closed, sends) {
+  const unsent = unsentAnswers(closed, sends.lastActions);
+  const isSending = (c) => {
+    const last = sends.lastActions[c.id];
+    return c.how === "answered" && last?.at === c.at && isUnconfirmedSendRunning(last, sends.sent);
+  };
+  return /* @__PURE__ */ new Set([...unsent, ...closed.filter(isSending).map((c) => c.id)]);
+}
+function withArrivedReplies(ledger, lastActions) {
+  const closed = ledger.closed.map((c) => {
+    const reply = arrivedReply(c, lastActions);
+    if (reply === null) return c;
+    const { replyOnItsWayAt: _replyOnItsWayAt, closedBy: _closedBy, ...rest } = c;
+    return { ...rest, how: "answered", outcome: reply, at: lastActions[c.id]?.at ?? c.at };
+  });
+  return closed.every((c, i) => c === ledger.closed[i]) ? ledger : { ...ledger, closed };
+}
+
 // ../core/domain/field-limits.ts
 var RECORD_LIMITS = {
   ask: 200,
@@ -658,115 +791,6 @@ function rankedEarlier(index, question, skip, top) {
   }).toSorted((a, b) => b.score - a.score).slice(0, top);
 }
 var DAY_MS = 24 * 60 * 6e4;
-
-// ../core/domain/presses.ts
-function isPrRowId(id) {
-  return id.startsWith("pr:") || id.includes(" ");
-}
-var isReplyAction = (action) => action === "type" || action === "answer-points";
-
-// ../core/domain/last-actions.ts
-function isAwaitingReply(last, turns) {
-  const pressed2 = last?.delivery?.state !== "failed" ? last?.turnsStarted : void 0;
-  return pressed2 !== void 0 && pressed2 <= turns.turnsStarted && turns.turnsApplied <= pressed2;
-}
-function repliedAtTurnEnd(lastActions, turns, endedAt, how) {
-  const cutOff = how === "cancelled" || how === "failed" ? { isTurnCutOff: true } : {};
-  return Object.fromEntries(
-    Object.entries(lastActions).map(([id, last]) => {
-      const isAnswered = last.kind === "handoff" && isPrRowId(id) && last.repliedAt === void 0 && last.turnsStarted !== void 0 && last.turnsStarted < turns.turnsStarted && isAwaitingReply(last, turns);
-      return [id, isAnswered ? { ...last, repliedAt: Math.max(last.at, endedAt), ...cutOff } : last];
-    })
-  );
-}
-function isHandedOff(last, turns) {
-  return last?.kind === "handoff" && isAwaitingReply(last, turns);
-}
-function unsentAnswers(closed, lastActions) {
-  const isUnsent = (c) => {
-    const last = lastActions[c.id];
-    const state = last?.at === c.at ? last.delivery?.state : void 0;
-    return c.how === "answered" && (state === "held" || state === "queued");
-  };
-  return new Set(closed.filter(isUnsent).map((c) => c.id));
-}
-function isUnconfirmedSendRunning(last, sent) {
-  const { delivery } = last;
-  return delivery?.state === "unconfirmed" && sent.some((x) => x.deliveryId === delivery.id && x.phase === "attempting");
-}
-function isMessageOnItsWay(last, { sent, presence }) {
-  const state = last.delivery?.state;
-  if (state === "queued") return presence.isTurnRunning || isAwaitingReply(last, presence);
-  if (state === "unconfirmed") return isUnconfirmedSendRunning(last, sent) || isAwaitingReply(last, presence);
-  return state === "held";
-}
-function answersInFlight(closed, sends) {
-  const unsent = unsentAnswers(closed, sends.lastActions);
-  const isSending = (c) => {
-    const last = sends.lastActions[c.id];
-    return c.how === "answered" && last?.at === c.at && isUnconfirmedSendRunning(last, sends.sent);
-  };
-  return /* @__PURE__ */ new Set([...unsent, ...closed.filter(isSending).map((c) => c.id)]);
-}
-function reviewAskedAt(last) {
-  const isAsk = last?.action === "pr-ask-review" && last.kind !== "local";
-  const hasReachedAgent = isAsk && last.delivery?.state !== "failed" && last.isTurnCutOff !== true;
-  return hasReachedAgent ? last.at : last?.reviewAskedAt ?? null;
-}
-function isFoldingPress(id, last) {
-  return !id.startsWith("pr:") && last?.kind === "handoff" && last.action !== "address";
-}
-function isFixSent(last, sent) {
-  if (last?.action !== "address" || last.isKept || last.delivery?.state === "failed") return false;
-  return last.delivery?.state !== "unconfirmed" || isUnconfirmedSendRunning(last, sent);
-}
-var HANDOFF_IDS = /^(address|type|step-\d+|thread-address|pr-conflicts|pr-address-all)$/;
-var PR_RENAMES = [
-  [/^address-all-/, "pr-address-all"],
-  [/^resolve-/, "pr-conflicts"]
-];
-var THREAD_RENAMES = [
-  [/^address-/, "thread-address"],
-  [/^draft-/, "thread-draft"],
-  [/^discuss-/, "thread-discuss"]
-];
-var ROW_RENAMES = [
-  [/^explain(-|$)/, "explain"],
-  [/^(help-.+-|step-)\d+$/, (old) => `step-${old.split("-").pop()}`],
-  [/^typed$/, "type"],
-  [/^address(-|$)/, "address"],
-  [/^discuss(-|$)/, "discuss"]
-];
-function upgradedLastAction(key, old) {
-  const renames = key.startsWith("pr:") ? PR_RENAMES : key.includes(" thread ") ? THREAD_RENAMES : ROW_RENAMES;
-  const found = renames.find(([pattern]) => pattern.test(old.action));
-  const action = found ? typeof found[1] === "function" ? found[1](old.action) : found[1] : null;
-  if (action === null) return null;
-  const { isHandoff, ...kept2 } = old;
-  const isHandedOff2 = isHandoff ?? HANDOFF_IDS.test(action);
-  return {
-    ...kept2,
-    kind: isHandedOff2 ? "handoff" : "talk",
-    action,
-    // Earlier builds saved "Explain sent" or "Sent to Claude to fix"; a last action is now the label pressed.
-    text: /^Sent to (Claude|Codex) to /.test(old.text) ? "Address" : old.text.replace(/ sent$/, "")
-  };
-}
-function upgradeLastActions(saved) {
-  return Object.fromEntries(
-    Object.entries(saved).flatMap(([key, entry]) => {
-      const {
-        tab: _tab,
-        title: _title,
-        index: _index,
-        ...last
-      } = entry;
-      if ("kind" in last && last.kind) return [[key, last]];
-      const upgraded2 = upgradedLastAction(key, last);
-      return upgraded2 ? [[key, upgraded2]] : [];
-    })
-  );
-}
 
 // ../core/domain/ask-words.ts
 function words2(text3) {
@@ -1074,7 +1098,7 @@ function questionHistory(previous, s, place, now, listedFor = () => []) {
     const known = found.map((e) => ({ answer: e.answer, answeredAt: e.at }));
     return answerOf(c, isReuse, saved.get(keyOf({ id: c.id, askedAt: item?.at ?? null })), known);
   };
-  const answered = s.ledger.closed.filter(isAnswer).filter((c) => !inFlight.has(c.id)).flatMap((c) => {
+  const answered = withArrivedReplies(s.ledger, s.lastActions).closed.filter(isAnswer).filter((c) => !inFlight.has(c.id)).flatMap((c) => {
     const given = answerTo(c);
     if (!given) return [];
     return [
@@ -1880,7 +1904,7 @@ function mentionedPrs(text3, known, repo) {
   const links = prLinks(text3).map((l) => ({ ...l, isBare: false, forge: forgeOfRef(l.ref) }));
   const linked = new Set(links.map((l) => `${l.forge}:${l.number}`));
   const onForge = (forge) => known.filter((ref) => forgeOfRef(ref) === forge);
-  const tracked = (n, forge) => {
+  const tracked2 = (n, forge) => {
     const [first, ...others] = onForge(forge).filter((ref) => parseRef(ref).number === n);
     return first && others.length === 0 ? first : null;
   };
@@ -1911,7 +1935,7 @@ function mentionedPrs(text3, known, repo) {
     const isPrWord = PR_WORD_BEFORE[m.forge].test(text3.slice(0, m.at)) || isListed;
     const isLinked = linked.has(`${m.forge}:${m.number}`);
     const isInRepo = isPrWord && repo !== null && repoForge === m.forge && !hasTwinIn(onForge(m.forge), m.number);
-    const ref = !m.isBare ? m.ref : isLinked ? null : tracked(m.number, m.forge) ?? (isInRepo && repo ? refOf(repo, m.number) : null);
+    const ref = !m.isBare ? m.ref : isLinked ? null : tracked2(m.number, m.forge) ?? (isInRepo && repo ? refOf(repo, m.number) : null);
     if (ref) named2.push({ ref, isBare: m.isBare });
     if (ref || isLinked) lastEnd = m.end;
   }
@@ -2658,18 +2682,18 @@ function linkRef(url) {
 var GITHUB_PR_OR_ISSUE_PAGE = /^(?:https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:pull|issues)|https?:\/\/[\w.-]+(?::\d+)?\/(?:[\w.-]+\/)+[\w.-]+\/-\/merge_requests)\/\d+\/?(?:\?[^#]*)?$/;
 var isSameRef = (a, b) => a.toLowerCase() === b.toLowerCase();
 var LEADING_OPEN = /^open(?:\s+|$)/i;
-function withLinkName(help, { tracked, repo }) {
+function withLinkName(help, { tracked: tracked2, repo }) {
   if (help.kind !== "link") return help;
   const ref = linkRef(help.url);
   if (ref && (GITHUB_PR_OR_ISSUE_PAGE.test(help.url) || !help.name)) {
-    const isTracked = tracked.some((pr) => isSameRef(pr.ref, ref));
+    const isTracked = tracked2.some((pr) => isSameRef(pr.ref, ref));
     return { ...help, name: prLinkName(ref, isTracked, repo) };
   }
   const name = help.name?.replace(LEADING_OPEN, "") || null;
   return name === help.name ? help : { ...help, name };
 }
-function prSteps(item, { tracked, repo }) {
-  const urls = new Map(tracked.map((pr) => [pr.ref, pr.url]));
+function prSteps(item, { tracked: tracked2, repo }) {
+  const urls = new Map(tracked2.map((pr) => [pr.ref, pr.url]));
   const isLinked = (ref, url) => item.helps.some((h) => {
     const linked = h.kind === "link" ? linkRef(h.url) : null;
     return h.kind === "link" && (h.url === url || linked !== null && isSameRef(linked, ref));
@@ -2747,7 +2771,7 @@ var sendsOf = (last) => [
   ...last?.earlierSends ?? [],
   ...last?.points ? [{ at: last.at, points: last.points, delivery: last.delivery ?? { state: "arrived" } }] : []
 ];
-var hasArrived = (s) => s.delivery.state === "arrived";
+var hasArrived2 = (s) => s.delivery.state === "arrived";
 var answers = (s, name) => answerKey2(s.points, name) !== void 0;
 function hasReplacedSends(last) {
   const state = last?.delivery?.state;
@@ -2756,17 +2780,17 @@ function hasReplacedSends(last) {
 function sendsToKeep(last) {
   if (hasReplacedSends(last) && last?.delivery?.state !== "held") return [];
   const sends = sendsOf(last).filter((s) => s.delivery.state !== "held");
-  const isAnsweredOver = (s, i) => Object.keys(s.points).every((name) => sends.slice(i + 1).some((later) => hasArrived(later) && answers(later, name)));
-  const isMissing = (s, i) => !hasArrived(s) && !isAnsweredOver(s, i);
+  const isAnsweredOver = (s, i) => Object.keys(s.points).every((name) => sends.slice(i + 1).some((later) => hasArrived2(later) && answers(later, name)));
+  const isMissing = (s, i) => !hasArrived2(s) && !isAnsweredOver(s, i);
   const answersOver = (s, i) => sends.slice(0, i).some((o, j) => isMissing(o, j) && Object.keys(o.points).some((name) => answers(s, name)));
-  return sends.filter((s, i) => isMissing(s, i) || hasArrived(s) && answersOver(s, i));
+  return sends.filter((s, i) => isMissing(s, i) || hasArrived2(s) && answersOver(s, i));
 }
 var sendingIds = (sent) => sent.flatMap((x) => x.phase === "attempting" && x.deliveryId !== null ? [x.deliveryId] : []);
 function withArrivedAnswers(item, last) {
   const open3 = openSends(last);
   return item.points && open3.size > 0 ? { ...item, points: withoutSends(item.points, open3) } : item;
 }
-var openSends = (last) => new Set(sendsOf(last).flatMap((s) => hasArrived(s) ? [] : [s.at]));
+var openSends = (last) => new Set(sendsOf(last).flatMap((s) => hasArrived2(s) ? [] : [s.at]));
 
 // ../core/domain/status-freshness.ts
 var STALE_AFTER_CALLS = 5;
@@ -2777,6 +2801,63 @@ function isStatusQuiet(o) {
 function statusSyncText(sync, now) {
   if (sync.is !== "stale") return null;
   return sync.why === "failed" || sync.since === null ? STATUS_FAILED : `Not updated in ${duration(now - sync.since)}`;
+}
+
+// ../core/domain/conversation.ts
+var NL4 = "\n";
+var TRANSCRIPT_MAX = 8e4;
+var KEPT = { person: { start: 6e3, end: 0 }, agent: { start: 8e3, end: 16e3 } };
+var FENCE = "```";
+function cutMessage(text3, { start, end }) {
+  if (text3.length <= start + end) return text3;
+  const [head, tail] = [sliceHead(text3, start), sliceTail(text3, end)];
+  const isOpen2 = (part) => part.split(FENCE).length % 2 === 0;
+  const mark = [CUT];
+  if (isOpen2(head) && !isOpen2(tail)) mark.push(FENCE);
+  if (isOpen2(tail) && !isOpen2(head)) mark.unshift(FENCE);
+  return [head, ...mark, tail].join(NL4);
+}
+function flattenConversation(turns) {
+  const lines = [];
+  for (const turn of turns) {
+    const text3 = turn.text.trim();
+    if (turn.role === "person") {
+      if (text3 && !text3.startsWith("inbox:"))
+        lines.push(`Person: ${turn.isVerbatim ? text3 : cutMessage(text3, KEPT.person)}`);
+      continue;
+    }
+    if (text3) lines.push(`Agent: ${turn.isVerbatim ? text3 : cutMessage(text3, KEPT.agent)}`);
+    for (const line of turn.activity) lines.push(`Agent ${line}`);
+  }
+  const kept2 = [];
+  let size = 0;
+  for (const line of lines.reverse()) {
+    size += line.length + 1;
+    if (size > TRANSCRIPT_MAX) {
+      kept2.push("(earlier conversation left out)");
+      break;
+    }
+    kept2.push(line);
+  }
+  return kept2.reverse().join(NL4);
+}
+var CUT_END = `
+${CUT.replace(/[[\]]/g, "\\$&")}
+(?:${FENCE}
+)?(?=
+|$)`;
+var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
+var PASTE_TAG = /<\/?pasted_content\b[^>]*(>|$)/g;
+function withoutAgentMessages(text3, keepPositions) {
+  return text3.replace(AGENT_MESSAGE, (message2, end) => {
+    if (!end) return message2;
+    return keepPositions ? message2.replace(/[^\n]/g, " ") : "";
+  });
+}
+function isAgentMessage(person) {
+  const text3 = person ?? "";
+  const typed = withoutAgentMessages(text3, false);
+  return typed !== text3 && typed.replace(PASTE_TAG, (tag, end) => end ? "" : tag).trim() === "";
 }
 
 // ../core/domain/presence.ts
@@ -2803,6 +2884,13 @@ function newestTurnEnd(p) {
   if (!e || p.isTurnRunning) return null;
   return e.turn === p.turnsStarted && e.at === p.lastReplyAt ? e : null;
 }
+var typedAt = (text3, at2, since = 0) => isAgentMessage(text3) ? null : { at: at2, since };
+function typedSinceTurn(s, text3, at2) {
+  const cutOffAt = s.turn.cutOff ? s.turn.cutOff.at : 0;
+  if (s.presence.isTurnRunning || cutOffAt === void 0) return null;
+  return typedAt(text3, at2, Math.max(s.presence.lastReplyAt ?? 0, cutOffAt));
+}
+var isPressedBefore = (typed, pressedAt) => typed.since <= pressedAt && pressedAt < typed.at;
 function stepsAt(overview, at2) {
   const goal = overview?.goal ?? null;
   if (overview === null || goal === null) return { at: at2, goalSetAt: null, steps: null };
@@ -3552,6 +3640,17 @@ var LINE_ANSWER = /(?:^|\n)\s*(?:[QqDd#]\s?)?(\d{1,2})\s*[.):\-–]\s*\S/g;
 var INLINE_ANSWER = /\s(?:[QqDd#]\s?)?(\d{1,2})\s*[.)]\s+\S/g;
 var ACCEPT_ALL = /^\s*(go|go ahead|yes|yep|yeah|sure|ok|okay|sgtm|lgtm|sounds good|do it|proceed|all good|ship it)\s*[.!]*\s*$/i;
 var ACCEPT_RECS = /\b(all|both|everything|your)\b[^.\n]{0,40}\b(recommend\w*|recs?|suggest\w*|picks?|calls?)\b/i;
+function pressedFirstNote(host, messages2) {
+  return [
+    `inbox: the user pressed this in ${host.surface} just before they typed this prompt. It counts the same as a message from them:`,
+    messages2,
+    "The prompt is newer. Where the two differ, follow the prompt."
+  ].join(NL3);
+}
+function pressedEarlierLine(count) {
+  const [pressed2, answers2] = count === 1 ? ["this", "this answer"] : ["these answers", "these answers"];
+  return `The user pressed ${pressed2} before the last message they typed. If that message is above, follow it where the two differ. If you see none, go by ${answers2}.`;
+}
 function answerNote(ledger, text3) {
   const lines = [];
   const batch = answerableBatch(ledger, ledger.turn);
@@ -3886,6 +3985,10 @@ function isActiveTurn(v) {
   const t = fieldsOf2(v);
   return t !== null && isNumber(t.turn) && isTime2(t.at) && isRunner(t.runner) && isAbsentOr(t.id, "string");
 }
+function isTypedTime(v) {
+  const typed = fieldsOf2(v);
+  return typed !== null && isTime2(typed.at) && isTime2(typed.since);
+}
 var HOW_ENDED = { finished: true, failed: true, cancelled: true };
 function isTurnEnd(v) {
   const e = fieldsOf2(v);
@@ -3916,6 +4019,7 @@ function savedPresence(saved) {
     ...kept(fields, "turnStartedAt", isTime2),
     ...kept(fields, "lastReplyAt", isTime2),
     ...kept(fields, "lastTypedMessageAt", isTime2),
+    ...kept(fields, "typedTime", isTypedTime),
     ...kept(fields, "activeTurn", isActiveTurn),
     ...kept(fields, "lastTurnEnd", isTurnEnd),
     ...kept(fields, "lastHere", isLastHere),
@@ -5074,95 +5178,12 @@ function takesRemoteResume(s, remoteActions = []) {
   return resumableStop(s) !== null && remoteActions.includes(s.stop === null ? RESUME_LOST_TURN : "resume");
 }
 
-// ../core/domain/ask-subject.ts
-var EMPTY_WORDS = new Set(
-  `a about above after again ahead all already also an and any anything are as at back be been before being below both
-but by can could did do does doing done each either else every everything first for from get go going had has have
-here how i if in into is it its just last later lets let me more my need next no not now of ok okay on once one ones
-only or other others our out over own rest same should so some something soon still such sure than that the their
-them then there these they this those to today too until up us want was way we were what when where whether which who why
-will with would yes yet you your
-approve proceed continue start stop wait hold skip leave keep drop cancel finish resume restart retry redo
-run merge push pull commit deploy ship publish open close post send file fix build make try test check
-review mark ready use take add remove delete update change apply land rebase install copy move create write draft
-edit set show see look pick choose decide answer reply tell say ask like prefer handle follow work
-pr prs branch thing step plan design option variant version note rule issue item task question proposal idea
-code problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(
-    /\s+/
-  )
-);
-
-// ../core/domain/conversation.ts
-var NL4 = "\n";
-var TRANSCRIPT_MAX = 8e4;
-var KEPT = { person: { start: 6e3, end: 0 }, agent: { start: 8e3, end: 16e3 } };
-var FENCE = "```";
-function cutMessage(text3, { start, end }) {
-  if (text3.length <= start + end) return text3;
-  const [head, tail] = [sliceHead(text3, start), sliceTail(text3, end)];
-  const isOpen2 = (part) => part.split(FENCE).length % 2 === 0;
-  const mark = [CUT];
-  if (isOpen2(head) && !isOpen2(tail)) mark.push(FENCE);
-  if (isOpen2(tail) && !isOpen2(head)) mark.unshift(FENCE);
-  return [head, ...mark, tail].join(NL4);
-}
-function flattenConversation(turns) {
-  const lines = [];
-  for (const turn of turns) {
-    const text3 = turn.text.trim();
-    if (turn.role === "person") {
-      if (text3 && !text3.startsWith("inbox:"))
-        lines.push(`Person: ${turn.isVerbatim ? text3 : cutMessage(text3, KEPT.person)}`);
-      continue;
-    }
-    if (text3) lines.push(`Agent: ${turn.isVerbatim ? text3 : cutMessage(text3, KEPT.agent)}`);
-    for (const line of turn.activity) lines.push(`Agent ${line}`);
-  }
-  const kept2 = [];
-  let size = 0;
-  for (const line of lines.reverse()) {
-    size += line.length + 1;
-    if (size > TRANSCRIPT_MAX) {
-      kept2.push("(earlier conversation left out)");
-      break;
-    }
-    kept2.push(line);
-  }
-  return kept2.reverse().join(NL4);
-}
-var CUT_END = `
-${CUT.replace(/[[\]]/g, "\\$&")}
-(?:${FENCE}
-)?(?=
-|$)`;
-var AGENT_MESSAGE = new RegExp(`<hc(?: [^>]*)?(?:>|$)[^]*?(</hc>|${CUT_END}|$)`, "g");
-var PASTE_TAG = /<\/?pasted_content\b[^>]*(>|$)/g;
-function withoutAgentMessages(text3, keepPositions) {
-  return text3.replace(AGENT_MESSAGE, (message2, end) => {
-    if (!end) return message2;
-    return keepPositions ? message2.replace(/[^\n]/g, " ") : "";
-  });
-}
-function isAgentMessage(person) {
-  const text3 = person ?? "";
-  const typed = withoutAgentMessages(text3, false);
-  return typed !== text3 && typed.replace(PASTE_TAG, (tag, end) => end ? "" : tag).trim() === "";
-}
-
-// ../core/domain/ledger-update-checks.ts
-var BARE_ANSWER_WORDS = new Set(
-  `yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue
-not yet now later nope never mind skip both neither either none recommended recommendation option first second third
-last one two three done did finished completed ran please thanks thank keep leave that this them those go
-user person they said says answered chose picked wants asked confirmed`.split(/\s+/).map(stem)
-);
-function isPersonsAnswer(outcome) {
-  return outcome.trim() !== "" && !isWorkOutcome(outcome);
-}
-
 // ../core/view/press-reducer.ts
 function isDoneNoticeDue(c, turn) {
   return c.how === "done" && c.outcome === "done" && !c.isSentToAgent && !c.doneNotification && c.item?.turn === turn;
+}
+function reopenRefusedDone(ledger, notificationId) {
+  return ledger.closed.filter((c) => c.how === "done" && c.doneNotification?.id === notificationId).reduce((l, c) => reopenItem(l, c.id), ledger);
 }
 var STALE_TEXT = "This changed before your press. Nothing was sent.";
 function noteText() {
@@ -5170,19 +5191,34 @@ function noteText() {
 }
 function withDeliveries(action, change) {
   const { at: at2, delivery, earlierSends } = action;
-  const own = delivery && change({ at: at2, delivery });
+  const changed = delivery && change({ at: at2, delivery });
+  const previous = changed?.state === "held" ? changed.previous : void 0;
+  const putBack = previous && withDeliveries(previous, change);
+  const own = changed?.state === "held" && putBack !== previous ? { ...changed, previous: putBack } : changed;
   const earlier = earlierSends?.map((s) => ({ ...s, delivery: change(s) }));
   const isSame = own === delivery && !earlier?.some((s, i) => s.delivery !== earlierSends?.[i]?.delivery);
   if (isSame) return action;
   return { ...action, ...own ? { delivery: own } : {}, ...earlier ? { earlierSends: earlier } : {} };
 }
+var putBackOf = ({ delivery }) => delivery?.state === "held" && delivery.previous ? [delivery.previous] : [];
+var sendsOf2 = (action) => [
+  action,
+  ...putBackOf(action),
+  ...action.earlierSends ?? []
+];
+var isRefusedIn = (action, id) => action !== void 0 && [action, ...putBackOf(action)].some(({ delivery }) => delivery?.state === "failed" && delivery.id === id);
+var sendsWithId = (lastActions, id) => Object.entries(lastActions).flatMap(
+  ([row, action]) => sendsOf2(action).flatMap(
+    ({ at: at2, delivery }) => delivery && "id" in delivery && delivery.id === id ? [{ row, at: at2 }] : []
+  )
+);
 function withArrival(lastActions, message2, pressedAt, deliveryId) {
   const isWaiting = (d) => (d?.state === "queued" || d?.state === "unconfirmed") && d.message === message2;
   let at2 = pressedAt;
   if (!deliveryId && at2 === void 0) {
     for (const action of Object.values(lastActions)) {
-      for (const send of [action, ...action.earlierSends ?? []])
-        if (isWaiting(send.delivery) && send.delivery.id === void 0) at2 = Math.min(at2 ?? Infinity, send.at);
+      for (const { at: sentAt, delivery } of sendsOf2(action))
+        if (isWaiting(delivery) && delivery.id === void 0) at2 = Math.min(at2 ?? Infinity, sentAt);
     }
   }
   let next = lastActions;
@@ -5208,19 +5244,53 @@ function withUnconfirmed(lastActions, message2, pressedAt, deliveryId) {
     ])
   );
 }
-var PERSONS_CLOSES = /* @__PURE__ */ new Set(["answered", "done", "dismissed"]);
-var isRowOpen = (ledger, id) => ledger.items.some((i) => i.id === id) || ledger.findings.some((f) => f.id === id);
-function reopenOnFailure(ledger, id, at2) {
-  if (isRowOpen(ledger, id)) return withAnswersTakenBack(ledger, id, at2);
-  const closed = ledger.closed.findLast((c) => c.id === id);
-  if (closed) {
-    const isClosedByPress = closed.how === "answered" && closed.at === at2;
-    const isAnsweredInChat = closed.how === "update" && isPersonsAnswer(closed.outcome);
-    const reopens = isClosedByPress || closed.at >= at2 && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat;
-    return withAnswersTakenBack(closed.item && reopens ? reopenItem(ledger, id) : ledger, id, at2);
-  }
-  const finding = ledger.closedFindings.findLast((f) => f.id === id);
-  return finding && finding.closedAt >= at2 && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger;
+function withAcceptedSend(lastActions, rows, at2, message2, deliveryId) {
+  return withQueuedDelivery(
+    lastActions,
+    rows,
+    at2,
+    (text3) => text3 === message2,
+    (previous) => ({
+      state: "queued",
+      message: message2,
+      id: deliveryId,
+      ...previous.sentAt !== void 0 && { sentAt: previous.sentAt }
+    }),
+    deliveryId
+  );
+}
+function withQueuedDelivery(lastActions, rows, at2, matches, delivery, deliveryId) {
+  const changed = rows.flatMap((id) => {
+    const a = lastActions[id];
+    if (!a) return [];
+    const next = withDeliveries(
+      a,
+      ({ at: sentAt, delivery: d }) => sentAt === at2 && (d.state === "queued" || d.state === "unconfirmed") && (deliveryId ? d.id === deliveryId : d.id === void 0) && matches(d.message) ? delivery(d) : d
+    );
+    return next === a ? [] : [[id, next]];
+  });
+  return changed.length === 0 ? lastActions : { ...lastActions, ...Object.fromEntries(changed) };
+}
+function withFailure(lastActions, rows, at2, reason, deliveryId) {
+  return withQueuedDelivery(
+    lastActions,
+    rows,
+    at2,
+    () => true,
+    () => ({ state: "failed", reason, ...deliveryId ? { id: deliveryId } : {} }),
+    deliveryId
+  );
+}
+function withRewrite(lastActions, rows, at2, message2, entered, deliveryId) {
+  return Object.fromEntries(
+    Object.entries(lastActions).map(([id, action]) => [
+      id,
+      rows.includes(id) ? withDeliveries(
+        action,
+        ({ at: sentAt, delivery }) => sentAt === at2 && (delivery.state === "queued" || delivery.state === "unconfirmed") && (deliveryId ? delivery.id === deliveryId : delivery.id === void 0) && delivery.message === message2 ? { ...delivery, message: entered } : delivery
+      ) : action
+    ])
+  );
 }
 
 // ../core/view/feedback.ts
@@ -5403,6 +5473,59 @@ function feedbackText(f, look, there = null) {
     case "closed":
       return f.label;
   }
+}
+
+// ../core/domain/ask-subject.ts
+var EMPTY_WORDS = new Set(
+  `a about above after again ahead all already also an and any anything are as at back be been before being below both
+but by can could did do does doing done each either else every everything first for from get go going had has have
+here how i if in into is it its just last later lets let me more my need next no not now of ok okay on once one ones
+only or other others our out over own rest same should so some something soon still such sure than that the their
+them then there these they this those to today too until up us want was way we were what when where whether which who why
+will with would yes yet you your
+approve proceed continue start stop wait hold skip leave keep drop cancel finish resume restart retry redo
+run merge push pull commit deploy ship publish open close post send file fix build make try test check
+review mark ready use take add remove delete update change apply land rebase install copy move create write draft
+edit set show see look pick choose decide answer reply tell say ask like prefer handle follow work
+pr prs branch thing step plan design option variant version note rule issue item task question proposal idea
+code problem stuff part green current new old latest previous mentioned proposed suggested remaining pending`.split(
+    /\s+/
+  )
+);
+
+// ../core/domain/ledger-update-checks.ts
+var BARE_ANSWER_WORDS = new Set(
+  `yes yeah yep sure okay fine good great sounds agree agreed approve approved lgtm let lets ahead proceed continue
+not yet now later nope never mind skip both neither either none recommended recommendation option first second third
+last one two three done did finished completed ran please thanks thank keep leave that this them those go
+user person they said says answered chose picked wants asked confirmed`.split(/\s+/).map(stem)
+);
+function isPersonsAnswer(outcome) {
+  return outcome.trim() !== "" && !isWorkOutcome(outcome);
+}
+
+// ../core/domain/ledger-reopen.ts
+var PERSONS_CLOSES = /* @__PURE__ */ new Set(["answered", "done", "dismissed"]);
+var isRowOpen = (ledger, id) => ledger.items.some((i) => i.id === id) || ledger.findings.some((f) => f.id === id);
+function reopenOnFailure(ledger, id, at2) {
+  if (isRowOpen(ledger, id)) return withAnswersTakenBack(ledger, id, at2);
+  const closed = ledger.closed.findLast((c) => c.id === id);
+  if (closed) {
+    const isClosedByPress = closed.how === "answered" && closed.at === at2;
+    const isAnsweredInChat = closed.how === "update" && isPersonsAnswer(closed.outcome);
+    const reopens = isClosedByPress || closed.at >= at2 && !PERSONS_CLOSES.has(closed.how) && !isAnsweredInChat;
+    return withAnswersTakenBack(closed.item && reopens ? reopenItem(ledger, id) : ledger, id, at2);
+  }
+  const finding = ledger.closedFindings.findLast((f) => f.id === id);
+  return finding && finding.closedAt >= at2 && !PERSONS_CLOSES.has(finding.how) ? reopenFinding(ledger, id) : ledger;
+}
+function withAnswerMessage(ledger, rows, deliveryId) {
+  const isCarried = (c) => c.how === "answered" && rows.some((r) => r.id === c.id && r.at === c.at);
+  if (!ledger.closed.some(isCarried)) return ledger;
+  return { ...ledger, closed: ledger.closed.map((c) => isCarried(c) ? { ...c, answerMessage: { id: deliveryId } } : c) };
+}
+function reopenRefusedAnswers(ledger, deliveryId) {
+  return ledger.closed.filter((c) => c.answerMessage?.id === deliveryId).reduce((l, c) => withAnswersTakenBack(reopenItem(l, c.id), c.id, c.at), ledger);
 }
 
 // ../core/view/status-links.ts
@@ -6468,6 +6591,10 @@ function remoteCommandState(log, s) {
 async function commandsOf(store2, s) {
   return remoteCommandState(withLegacy(store2 ? await store2.read() : EMPTY_LOG, s), s);
 }
+async function appliedCommands(store2, s) {
+  const { commands } = await commandsOf(store2, s);
+  return new Set(Object.entries(commands).flatMap(([id, c]) => c.state === "applied" ? [id] : []));
+}
 function hasCommandRows(s) {
   return Object.values(s.lastActions).some((last) => last.commandId !== void 0) || s.ledger.closed.some((c) => c.commandId !== void 0) || s.sent.some((send) => send.phase === "uncertain" && send.commandIds?.length);
 }
@@ -6479,6 +6606,37 @@ function pendingCommandRows(s) {
   });
   const closed = s.ledger.closed.flatMap((c) => c.commandId && isDoneNoticeDue(c, s.ledger.turn) ? [c.id] : []);
   return [...rows, ...closed];
+}
+async function confirmRemoteDelivery(host, state, deliveryId) {
+  const attempt = state.sent.find((send) => send.deliveryId === deliveryId);
+  const commandIds = attempt?.commandIds ?? [];
+  if (commandIds.length === 0) return;
+  if (!host.readDurable || !host.commands) throw new Error("This host cannot confirm saved delivery attempts.");
+  const saved = await host.readDurable();
+  const durable = saved.sent.find((send) => send.deliveryId === deliveryId);
+  const isSaved = attempt && durable && JSON.stringify(attempt) === JSON.stringify(durable);
+  if (!isSaved) throw new Error("The delivery attempt could not be confirmed saved. Nothing was sent.");
+  const log = await host.commands.update((log2) => remoteCommandState(withLegacy(log2, saved), saved));
+  if (!commandIds.every((id) => log.commands[id]?.deliveryId === deliveryId))
+    throw new Error("The delivery attempt could not be confirmed saved. Nothing was sent.");
+}
+async function saveDeliveryOutcome(store2, carried, deliveryId, outcome) {
+  if (!store2 || carried.ids.length === 0) return;
+  await store2.update(
+    (log) => carried.ids.reduce((next, id) => {
+      const c = next.commands[id];
+      if (!c) return next;
+      const delivered = c.delivered || carried.arrived;
+      return withRecord(next, id, {
+        ...c,
+        deliveryId,
+        state: outcome.state === "rejected" ? "failed" : c.state,
+        delivered,
+        pendingDelivery: outcome.state !== "rejected" && !delivered,
+        error: outcome.reason === void 0 ? c.error : sliceHead(outcome.reason, 256)
+      });
+    }, log)
+  ).catch(() => void 0);
 }
 async function markArrived(store2, deliveryId) {
   if (!store2 || !deliveryId) return;
@@ -6503,6 +6661,19 @@ function remoteReceipts(log) {
       }
     ])
   );
+}
+function reopenedOnRefusal(s, id, at2) {
+  const ledger = reopenOnFailure(s.ledger, id, at2);
+  if (ledger === s.ledger) return s;
+  if (!isRowOpen(ledger, id)) return { ...s, ledger };
+  const last = s.ledger.closed.findLast((c) => c.id === id) ?? s.ledger.closedFindings.findLast((f) => f.id === id);
+  const inbox = last?.how === "claude" ? null : s.told.inbox;
+  return { ...s, ledger, told: { inbox, closed: s.told.closed.filter((c) => c !== id) } };
+}
+function withRefusedSend(s, { id, at: at2 }, reason, deliveryId) {
+  const lastActions = withFailure(s.lastActions, [id], at2, reason, deliveryId);
+  const unsent = isRefusedIn(lastActions[id], deliveryId) ? reopenedOnRefusal(s, id, at2) : { ...s, ledger: withAnswersTakenBack(s.ledger, id, at2) };
+  return { ...unsent, lastActions };
 }
 
 // ../core/runtime/command-store.ts
@@ -6867,8 +7038,8 @@ function tabWideProblem(prs) {
   return prs.failure ? fetchFailureWords(prs.failure) : null;
 }
 function unreadPrs(prs, links) {
-  const { tracked } = splitLinked(prs, links);
-  const refs = prs.branchRef && !tracked.includes(prs.branchRef) ? [...tracked, prs.branchRef] : tracked;
+  const { tracked: tracked2 } = splitLinked(prs, links);
+  const refs = prs.branchRef && !tracked2.includes(prs.branchRef) ? [...tracked2, prs.branchRef] : tracked2;
   return refs.flatMap((ref) => {
     const view = prs.views[ref];
     if (view?.error) return [{ ref, why: view.error, hasBlock: true }];
@@ -6929,10 +7100,10 @@ var DISMISSED_VIEW_KEPT_MS = 6e4;
 function keptPrViews({ prViews, ledger, lastActions, shownSince }, now) {
   const entries = Object.entries(prViews.views);
   if (entries.length === 0) return prViews;
-  const tracked = trackedPrRefs(prViews, ledger);
+  const tracked2 = trackedPrRefs(prViews, ledger);
   const linked = new Set(tabPrs(ledger));
   const isViewKept = (ref) => {
-    if (tracked.has(ref)) return true;
+    if (tracked2.has(ref)) return true;
     if (linked.has(ref) && isLeftOut(prViews, ref, ledger.madePrs)) return true;
     const at2 = dismissedAt(lastActions, ref);
     return at2 !== null && (now - at2 < DISMISSED_VIEW_KEPT_MS || isShownSince(at2, shownSince));
@@ -6957,10 +7128,10 @@ function drawnPrs(prState, links, lastActions, placing) {
   const ranked = links.prOrder?.refs ?? [];
   const views = Object.values(prState.views);
   if (views.length === 0) return [];
-  const tracked = trackedPrRefs(prState, links);
-  const candidates = views.filter((pr) => tracked.has(pr.ref) || dismissal(lastActions, pr.ref) !== null);
+  const tracked2 = trackedPrRefs(prState, links);
+  const candidates = views.filter((pr) => tracked2.has(pr.ref) || dismissal(lastActions, pr.ref) !== null);
   const drawn = inPrOrder(candidates, ranked).flatMap((pr) => {
-    if (tracked.has(pr.ref)) return [{ pr, state: { is: "open" } }];
+    if (tracked2.has(pr.ref)) return [{ pr, state: { is: "open" } }];
     const mark = dismissal(lastActions, pr.ref);
     if (mark === null) return [];
     const state = settledPrState(mark, now, settleWindowMs, (placing.undoOut ?? []).includes(prMarkId(pr.ref)));
@@ -8325,8 +8496,8 @@ function hasUnreadAnswer({ presence, ledger, lastActions }) {
   return ledger.closed.some((c) => {
     const last = lastActions[c.id];
     const isPressed = last?.at === c.at;
-    const hasArrived2 = !isPressed || last.delivery?.state === "arrived";
-    return c.how === "answered" && c.at > lastReplyAt && hasArrived2;
+    const hasArrived3 = !isPressed || last.delivery?.state === "arrived";
+    return c.how === "answered" && c.at > lastReplyAt && hasArrived3;
   });
 }
 function goingText(x) {
@@ -8761,7 +8932,7 @@ function endedLinkedPrs(s) {
 
 // ../core/view/link-targets.ts
 function linkTargetsOf(s, { prs, findings, lastActions, sync, turns }, now) {
-  const { tracked, repo } = sessionPrs(s);
+  const { tracked: tracked2, repo } = sessionPrs(s);
   const isSent = threadSentIn(lastActions);
   return {
     prs: openPrViews(prs.drawn).filter((pr) => pr.state === "OPEN").map((pr) => ({
@@ -8784,7 +8955,7 @@ function linkTargetsOf(s, { prs, findings, lastActions, sync, turns }, now) {
       review: null,
       isOnTab: prs.drawn.some((d) => d.pr.ref === pr.ref)
     })),
-    knownPrs: [...new Set(tracked.map((pr) => pr.ref))],
+    knownPrs: [...new Set(tracked2.map((pr) => pr.ref))],
     findings: findings.rows.flatMap((r) => r.finding && r.state.is !== "settled" ? [r.finding] : []),
     repo
   };
@@ -8911,6 +9082,53 @@ function prTabOf(s, lastActions, now, { shownSince, timesAway, listInput, undoSh
 }
 
 // ../core/runtime/session-presses.ts
+var attemptRunner = (commands) => commands ? { runner: commands.runner } : {};
+async function recordDelivery(host, deliveryId, outcome, updateRows) {
+  let carried = { ids: [], arrived: false };
+  await host.update((session) => {
+    const result = completedAttempt(session, deliveryId, outcome);
+    carried = result.carried;
+    return updateRows ? updateRows(result.session) : result.session;
+  });
+  await saveDeliveryOutcome(host.commands, carried, deliveryId, outcome);
+}
+function completedAttempt(state, deliveryId, outcome) {
+  const index = state.sent.findIndex((s) => s.deliveryId === deliveryId);
+  const attempt = state.sent[index];
+  if (!attempt) return { session: state, carried: { ids: [], arrived: false } };
+  const ids = attempt.commandIds ?? [];
+  if (outcome.state === "rejected") {
+    const sent = state.sent.filter((s) => s.deliveryId !== deliveryId);
+    return { session: { ...state, sent }, carried: { ids, arrived: false } };
+  }
+  const accepted = outcome.state === "accepted";
+  const text3 = accepted ? outcome.entered ?? attempt.text : attempt.text;
+  const earlierUnknown = accepted && state.sent.some((s, i) => i < index && s.text === text3 && (s.phase === "attempting" || s.phase === "uncertain"));
+  const arrived = accepted && outcome.isInTurn === true && !earlierUnknown;
+  let lastActions = state.lastActions;
+  if (accepted) {
+    const queued = !arrived && !earlierUnknown;
+    for (const { row, at: at2 } of sendsWithId(lastActions, deliveryId)) {
+      if (text3 !== attempt.text) lastActions = withRewrite(lastActions, [row], at2, attempt.text, text3, deliveryId);
+      if (queued) lastActions = withAcceptedSend(lastActions, [row], at2, text3, deliveryId);
+    }
+    if (arrived) lastActions = withArrival(lastActions, text3, void 0, deliveryId);
+    if (earlierUnknown) lastActions = withUnconfirmed(lastActions, text3, void 0, deliveryId);
+  }
+  const session = {
+    ...state,
+    lastActions,
+    sent: state.sent.map(
+      (s) => s.deliveryId === deliveryId ? {
+        ...s,
+        text: text3,
+        phase: accepted ? "accepted" : "uncertain",
+        queuedId: accepted ? outcome.queuedId : null
+      } : s
+    )
+  };
+  return { session, carried: { ids, arrived } };
+}
 function rowsInPlace(s, now = Date.now(), viewers = {}) {
   const rows = /* @__PURE__ */ new Set([
     ...s.heldRows,
@@ -9007,8 +9225,8 @@ function dismissedPrs({ lastActions }) {
 }
 function namedAmong(s, refs, text3) {
   if (refs.length === 0) return [];
-  const { tracked, repo } = sessionPrs(s);
-  const known = [.../* @__PURE__ */ new Set([...tracked.map((t) => t.ref), ...refs])];
+  const { tracked: tracked2, repo } = sessionPrs(s);
+  const known = [.../* @__PURE__ */ new Set([...tracked2.map((t) => t.ref), ...refs])];
   const named2 = new Set(namedPrs(proseOf(text3), known, repo).map((ref) => ref.toLowerCase()));
   return refs.filter((ref) => named2.has(ref.toLowerCase()));
 }
@@ -9102,13 +9320,15 @@ function statusChanged(s, change) {
 function hasLedger(s) {
   return !isBlankLedger(s.ledger);
 }
+function ledgerWithoutPresses(s) {
+  const inFlight = answersInFlight(s.ledger.closed, s);
+  const reopened = [...inFlight].reduce(reopenItem, withArrivedReplies(s.ledger, s.lastActions));
+  const items = reopened.items.map((i) => withArrivedAnswers(i, s.lastActions[i.id]));
+  return { ...reopened, items };
+}
 function forkedFrom(child, parent) {
   if (!isBlankLedger(child.ledger)) return child;
-  const inFlight = answersInFlight(parent.ledger.closed, parent);
-  const reopened = [...inFlight].reduce(reopenItem, parent.ledger);
-  const items = reopened.items.map((i) => withArrivedAnswers(i, parent.lastActions[i.id]));
-  const ledger = { ...reopened, items };
-  return { ...child, ledger, hostTasks: parent.hostTasks };
+  return { ...child, ledger: ledgerWithoutPresses(parent), hostTasks: parent.hostTasks };
 }
 function isUnseen(s) {
   const { ledger } = s;
@@ -9159,7 +9379,11 @@ function withMadePrs(ledger, refs) {
 
 // ../core/runtime/session-turns.ts
 function startContext(host, s, source) {
-  const carried = carryText(s.ledger, START_TITLE, unsentAnswers(s.ledger.closed, s.lastActions));
+  const carried = carryText(
+    withArrivedReplies(s.ledger, s.lastActions),
+    START_TITLE,
+    unsentAnswers(s.ledger.closed, s.lastActions)
+  );
   const parts = [source === "resume" ? null : guidanceText(host), carried].filter((x) => x !== null);
   return parts.length > 0 ? parts.join("\n\n") : null;
 }
@@ -9185,7 +9409,8 @@ function cleared(s) {
       activeTurn: null,
       lastTurnEnd: null,
       lastHere: null,
-      back: null
+      back: null,
+      typedTime: null
     },
     lastActions: {},
     typed: null,
@@ -9282,6 +9507,7 @@ function messageTyped(s, at2, text3) {
   const here = personHere(look === null ? s : noteShown(s, look.startedAt, at2, hereBefore), at2);
   return { ...here, presence: { ...here.presence, lastTypedMessageAt: at2 } };
 }
+var withTypedTime = (s, typedTime) => typedTime ? { ...s, presence: { ...s.presence, typedTime } } : s;
 function cutOffTurn(s, now, isRunnerGone = false) {
   const { isTurnRunning, turnsStarted } = s.presence;
   if (!isTurnRunning) return s;
@@ -9290,7 +9516,7 @@ function cutOffTurn(s, now, isRunnerGone = false) {
   const lost = isRunnerGone && open3 ? { ...open3, isLost: true } : null;
   return {
     ...ended,
-    turn: { ...ended.turn, cutOff: { turnsStarted, isRead: false } },
+    turn: { ...ended.turn, cutOff: { turnsStarted, isRead: false, at: now } },
     presence: { ...ended.presence, activeTurn: lost }
   };
 }
@@ -9322,7 +9548,7 @@ function recordPrompt(host, current, text3, isOpen2, sentBy, personSource, deleg
   const ledger = isPersonTurn ? withPersonTurn(counted) : counted;
   const r = promptNotes(
     host,
-    ledger,
+    withArrivedReplies(ledger, s.lastActions),
     { text: text3, isPress: sentBy !== null, isOpen: isOpen2 },
     s.told,
     unsentAnswers(s.ledger.closed, s.lastActions),
@@ -9354,11 +9580,11 @@ function noteCommandOutput(s, command, output) {
 }
 function endTurn(host, ended, reply, isOpen2, now, { tab = null, queuesEmptyReply = false } = {}) {
   const s = withPrsAskedBack(ended, reply);
-  const { tracked, repo } = sessionPrs(s);
+  const { tracked: tracked2, repo } = sessionPrs(s);
   const named2 = replyPrRefs(
     reply,
     repo,
-    tracked.map((t) => t.ref)
+    tracked2.map((t) => t.ref)
   );
   const isKept = (ref) => !isDismissed(s.lastActions, ref);
   const links = named2.links.filter(isKept);
@@ -10185,6 +10411,146 @@ function withDrawnPrData(s) {
 
 // ../core/runtime/host-prs.ts
 var PRS_HIDDEN_REFRESH_MS = 10 * 6e4;
+
+// ../core/runtime/held-sends.ts
+async function appliedIn(host, s) {
+  return hasCommandRows(s) ? appliedCommands(host.commands, s) : /* @__PURE__ */ new Set();
+}
+function canGoBeside(s, id, last) {
+  const closed = s.ledger.closed.findLast((c) => c.id === id && c.at === last.at);
+  return last.delivery?.state === "held" && !closed?.item?.dialog;
+}
+function orderedMessage(s, rows) {
+  const typed = s.presence.typedTime;
+  const isEarlier = ({ id, last }) => !!typed && isPressedBefore(typed, last.at) && canGoBeside(s, id, last);
+  const earlier = rows.filter(isEarlier);
+  const later = rows.filter((row) => !isEarlier(row));
+  const line = earlier.length > 0 ? [pressedEarlierLine(earlier.length)] : [];
+  return [...earlier.map((row) => row.held.message), ...line, ...later.map((row) => row.held.message)].join("\n");
+}
+var releasing = /* @__PURE__ */ new Map();
+function tracked(release) {
+  let delivering = () => {
+  };
+  const delivered = new Promise((resolve5) => delivering = resolve5);
+  let ended = { resolve: () => {
+  }, reject: () => {
+  } };
+  const done = new Promise((resolve5, reject) => ended = { resolve: resolve5, reject });
+  const started = { delivered, done, hasReachedHost: false };
+  let current = null;
+  const track = (deliveryId) => {
+    if (current !== null && releasing.get(current) === started) releasing.delete(current);
+    current = deliveryId;
+    if (deliveryId !== null) releasing.set(deliveryId, started);
+  };
+  release(track, () => {
+    started.hasReachedHost = true;
+    delivering();
+  }).finally(() => track(null)).then(ended.resolve, ended.reject);
+  return started;
+}
+function refusedHeld(s, id, reason) {
+  const last = s.lastActions[id];
+  if (last?.delivery?.state !== "held") return s;
+  return {
+    ...reopenedOnRefusal(s, id, last.at),
+    lastActions: { ...s.lastActions, [id]: { ...last, delivery: { state: "failed", reason } } }
+  };
+}
+function releaseRows(host, ids, isEarly, isBesideTyped = false) {
+  return tracked((track, delivering) => releaseTracked(host, ids, { isEarly, isBesideTyped }, track, delivering));
+}
+async function releaseTracked(host, ids, { isEarly, isBesideTyped }, track, delivering) {
+  let attempt = null;
+  const attemptId = host.newId();
+  const applied2 = await appliedIn(host, await host.read());
+  const started = await host.update(async (s) => {
+    attempt = null;
+    track(null);
+    const now = await host.now();
+    const rows = ids.flatMap((id) => {
+      const last = s.lastActions[id];
+      const held = last?.delivery;
+      if (!last || held?.state !== "held" || held.until > now && !isEarly) return [];
+      if (last.commandId && !applied2.has(last.commandId)) return [];
+      return [{ id, last, held }];
+    });
+    const first = rows[0];
+    if (!first) return s;
+    await host.prepare?.(s);
+    const text3 = isBesideTyped ? rows.map((row) => row.held.message).join("\n") : orderedMessage(s, rows);
+    const commandIds = rows.flatMap((row) => row.last.commandId ? [row.last.commandId] : []);
+    const deliveryId = rows.length === 1 && first.last.commandId ? `${first.last.commandId}:send` : attemptId;
+    const pressedRows = rows.map((row) => ({ id: row.id, at: row.last.at }));
+    attempt = { kind: "held", rows: pressedRows, deliveryId, text: text3 };
+    track(deliveryId);
+    const delivery = {
+      state: host.isDeliveryHeldUntilRun ? "queued" : "unconfirmed",
+      message: text3,
+      id: deliveryId,
+      sentAt: now
+    };
+    const { turnsStarted } = s.presence;
+    const sentRows = Object.fromEntries(rows.map((row) => [row.id, { ...row.last, turnsStarted, delivery }]));
+    return {
+      ...s,
+      ledger: withAnswerMessage(s.ledger, pressedRows, deliveryId),
+      lastActions: { ...s.lastActions, ...sentRows },
+      sent: [
+        ...s.sent,
+        {
+          text: text3,
+          press: first.held.by,
+          at: now,
+          row: first.id,
+          queuedId: null,
+          pressedAt: first.last.at,
+          deliveryId,
+          phase: "attempting",
+          commandIds,
+          ...attemptRunner(host.commands)
+        }
+      ]
+    };
+  }).catch(async (err) => {
+    const reason = err instanceof Error ? err.message : String(err);
+    await host.update((s) => ids.reduce((refused, id) => refusedHeld(refused, id, reason), s));
+    return null;
+  });
+  if (started) await sendDeferred(host, started, attempt, delivering);
+}
+async function sendDeferred(host, started, send, delivering) {
+  if (!send) return;
+  const { deliveryId, text: text3 } = send;
+  const reasonOf = (err) => err instanceof Error ? err.message : String(err);
+  const outcome = await confirmRemoteDelivery(host, started, deliveryId).then(() => host.read()).then(
+    (s) => {
+      const sending = host.deliver(s, text3, deliveryId).catch((err) => ({ state: "unconfirmed", reason: reasonOf(err) }));
+      delivering();
+      return sending;
+    },
+    (err) => ({ state: "rejected", reason: reasonOf(err) })
+  );
+  await recordDelivery(host, deliveryId, outcome, (after) => {
+    if (outcome.state === "accepted") return after;
+    if (outcome.state === "unconfirmed") {
+      const at2 = send.kind === "held" ? send.rows[0]?.at : void 0;
+      return { ...after, lastActions: withUnconfirmed(after.lastActions, text3, at2, deliveryId) };
+    }
+    const { reason } = outcome;
+    if (send.kind === "done") {
+      const woken = after.ledger.closed.filter((c) => c.doneNotification?.id === deliveryId);
+      const lastActions = woken.reduce(
+        (actions, c) => withFailure(actions, [c.id], c.at, reason, deliveryId),
+        after.lastActions
+      );
+      return { ...after, lastActions, ledger: reopenRefusedDone(after.ledger, deliveryId) };
+    }
+    const refused = send.rows.reduce((failed, row) => withRefusedSend(failed, row, reason, deliveryId), after);
+    return { ...refused, ledger: reopenRefusedAnswers(refused.ledger, deliveryId) };
+  });
+}
 
 // ../core/remote/press-file-checks.ts
 var PRESS_FILE_LIMIT_BYTES = 64 * 1024;
@@ -11535,6 +11901,81 @@ async function lostTurnId(s, rolloutPath) {
   return isRunning2 ? null : turn?.id ?? null;
 }
 
+// src/beside-prompt.ts
+import { randomUUID as randomUUID3 } from "node:crypto";
+
+// ../core/runtime/pressed-before-typed.ts
+async function givePressedBefore(names, host, text3, typed, roomBytes = Infinity) {
+  const s = await host.read();
+  const isFromPress = s.sent.some((x) => x.text.trim() === text3.trim());
+  if (!typed || isFromPress) return null;
+  const applied2 = await appliedIn(host, s);
+  const held = Object.entries(s.lastActions).flatMap(([id, last]) => {
+    const isReady = canGoBeside(s, id, last) && (!last.commandId || applied2.has(last.commandId));
+    if (last.delivery?.state !== "held" || !isReady || !isPressedBefore(typed, last.at)) return [];
+    return [{ id, at: last.at, message: last.delivery.message }];
+  }).sort((a, b) => a.at - b.at);
+  const note = pressedFirstNote(names, held.map((row) => row.message).join("\n"));
+  const isTooLong = new TextEncoder().encode(note).byteLength > roomBytes;
+  if (held.length === 0 || isTooLong) return null;
+  const given = [];
+  const beside = {
+    ...host,
+    isDeliveryHeldUntilRun: true,
+    deliver: async (_s, message2, deliveryId) => {
+      given.push({ note: pressedFirstNote(names, message2), deliveryId });
+      return { state: "accepted", queuedId: null };
+    }
+  };
+  const ids = held.map((row) => row.id);
+  await releaseRows(beside, ids, true, true).done;
+  return given[0] ?? null;
+}
+async function pressedBeforeRead(host, deliveryId) {
+  await host.update((s) => {
+    const text3 = s.sent.find((send) => send.deliveryId === deliveryId)?.text;
+    if (text3 === void 0) return s;
+    return {
+      ...s,
+      lastActions: withArrival(s.lastActions, text3, void 0, deliveryId),
+      sent: s.sent.filter((send) => send.deliveryId !== deliveryId)
+    };
+  });
+  await markArrived(host.commands, deliveryId);
+}
+
+// src/beside-prompt.ts
+var CONTEXT_BYTES = 9e3;
+var heldHost = (store2, dir, id, now) => ({
+  ...store2,
+  commands: lockedCommandStore(dir, id, now),
+  newId: randomUUID3,
+  settleWindowMs: SETTLE_WINDOW_MS
+});
+async function giveBesidePrompt(host, input, before, notes) {
+  if (input.agent_id || !input.turn_id) return null;
+  const { turn_id: turnId, prompt = "" } = input;
+  const room = CONTEXT_BYTES - Buffer.byteLength(notes.join("\n\n"));
+  const pressed2 = await givePressedBefore(CODEX2, host, prompt, typedSinceTurn(before, prompt, await host.now()), room);
+  if (!pressed2) return null;
+  await host.update((s) => ({ ...s, besidePrompt: { turnId, deliveryId: pressed2.deliveryId } }));
+  return pressed2.note;
+}
+async function settleBesidePrompt(host, input) {
+  const { besidePrompt } = await host.read();
+  if (!besidePrompt || input.agent_id || !input.turn_id) return;
+  const { turnId, deliveryId } = besidePrompt;
+  if (input.turn_id === turnId) await pressedBeforeRead(host, deliveryId);
+  else {
+    const reason = "Codex did not say whether it ran the prompt these went beside.";
+    await recordDelivery(host, deliveryId, { state: "unconfirmed", reason }, (s) => {
+      const text3 = s.sent.find((send) => send.deliveryId === deliveryId)?.text;
+      return text3 === void 0 ? s : { ...s, lastActions: withUnconfirmed(s.lastActions, text3, void 0, deliveryId) };
+    });
+  }
+  await host.update(({ besidePrompt: _, ...s }) => s);
+}
+
 // src/delegate-calls.ts
 function delegateCallNoted(s, command, at2) {
   const refs = delegateRefs(command);
@@ -11577,13 +12018,16 @@ async function handleHook(input, deps) {
   }
   const meta = await rolloutMeta(input.transcript_path);
   if (!env.INBOX_IN_EXEC && meta.isNonInteractive) return null;
-  const { update: write, read } = sessionStore(dir, id, now, deps.onWrite);
+  const store2 = sessionStore(dir, id, now, deps.onWrite);
+  const { update: write, read } = store2;
   const named2 = namedCli(env);
   const cliPath = named2 ?? ((await read()).cliPath === null ? await ancestorCli(deps.run, deps.parentPid) : null);
   const withCli = (s) => cliPath && s.cliPath !== cliPath ? { ...s, cliPath } : s;
   const rolloutPath = input.agent_id ? null : input.transcript_path;
   const withRollout = (s) => rolloutPath !== null && s.transcriptPath !== rolloutPath ? { ...s, transcriptPath: rolloutPath } : s;
   const withHost = (s) => withRollout(withCli(s));
+  const held = heldHost(store2, dir, id, now);
+  await settleBesidePrompt(held, input);
   let isMarkedBehind = false;
   const readHistoryAhead = async (readBefore, tail) => {
     if (rolloutPath === null) return async (s) => s;
@@ -11666,10 +12110,16 @@ async function handleHook(input, deps) {
         const hasLostEnd = !input.agent_id && s.presence.isTurnRunning && s.turn.person !== null && input.turn_id !== void 0 && promptTurn !== void 0 && promptTurn !== input.turn_id;
         return hasLostEnd ? cutOffTurn(s, now()) : s;
       };
-      await write(async (s) => {
+      const promptNoted = async (s) => {
         const current = withHost(await withHistory(withLostEndCutOff(s)));
-        const r = notePrompt2(current, input.prompt ?? "", now(), delegate, input.agent_id !== void 0);
-        notes = r.notes;
+        return notePrompt2(current, input.prompt ?? "", now(), delegate, input.agent_id !== void 0);
+      };
+      const before = withLostEndCutOff(await read());
+      const pressedFirst = await giveBesidePrompt(held, input, before, (await promptNoted(before)).notes);
+      await write(async (s) => {
+        const typed = typedSinceTurn(withLostEndCutOff(s), input.prompt ?? "", now());
+        const r = await promptNoted(s);
+        notes = pressedFirst ? [pressedFirst, ...r.notes] : r.notes;
         arrival = r.sentBy?.deliveryId;
         if (input.agent_id) return r.state;
         const started = noteHook(
@@ -11682,7 +12132,7 @@ async function handleHook(input, deps) {
         if (!isTyped) return started;
         const isUntagged = !isAgentMessage(input.prompt ?? "");
         const noted = isUntagged && input.turn_id !== void 0 ? withUntaggedPrompt(started, input.turn_id) : started;
-        return messageTyped(noted, now(), input.prompt ?? "");
+        return withTypedTime(messageTyped(noted, now(), input.prompt ?? ""), typed);
       });
       await markArrived(
         lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),

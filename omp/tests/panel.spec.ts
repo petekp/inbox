@@ -389,5 +389,6 @@ test('an open row shows its whole title on as many lines as it takes, and a coll
   expect(titleOf({ ...onRow(row), opened: row.id })[2]).toMatch(/the wrist\?/)
   const collapsed = titleOf(onRow(other))
   expect(collapsed[1]).toMatch(/flick of…$/)
+  expect(collapsed[2]).toContain('Holds up')
   expect(collapsed[2]).not.toMatch(/wrist/)
 })

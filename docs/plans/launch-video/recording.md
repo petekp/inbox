@@ -10,7 +10,7 @@ Status: built.
 
 Beats 7 to 11 need a real session, because the point is that an answer reaches the agent and the agent acts. Demo presses send nothing. Script the session in a small sample project in the inbox-ui VM, so the recording never writes to your real inbox. Record one short take for each beat, in order, in the same session. The cut keeps spans of each take at real speed and skips Claude's working time.
 
-Beat 12 needs the same rows in all four apps, and presses that change nothing outside the recording. The demo gives both. Claude Code shows it without its notices with `/inbox demo recording`. Codex and Antigravity do in a build made with `INBOX_DEMO_RECORDING=1`, from their Show demo button. All four read the same sample data from `core/view/demo.ts`. `videos/record/tall-sample.mjs` adds rows to it in a copy of the repo, so a tall window is full. The shipped sample stays as it is.
+Beat 12 needs the same rows in all four apps, and presses that change nothing outside the recording. The demo gives both. Claude Code shows it without its notices with `/inbox demo recording`. Codex and Antigravity do in a build made with `INBOX_DEMO_RECORDING=1`, from their Show demo button. All four read the same sample data from `core/view/demo.ts`. `tools/videos/record/tall-sample.mjs` adds rows to it in a copy of the repo, so a tall window is full. The shipped sample stays as it is.
 
 The demo's rows describe work on Visor, an app for AR glasses: adding pinch-to-dismiss to glances, the small cards the glasses show. Beat 12 answers "Dismiss a glance with a pinch, or a flick of the wrist?", opens the finding "Pinned glances drift in a dim room", and marks "Put on the glasses and pair them with this Mac" done.
 
@@ -51,22 +51,22 @@ Record each app separately and line the four up in Remotion. `drive.py launch si
 
 ## Animatic
 
-The animatic is the `launch` video in `videos/`, the Remotion project that holds the inbox's videos, with its own `package.json`. [videos/README.md](../../../videos/README.md) describes the project and the parts every video shares. Remotion renders React components to video frame by frame. Pete bought a Company License for publishing the video.
+The animatic is the `launch` video in `tools/videos/`, the Remotion project that holds the inbox's videos, with its own `package.json`. [tools/videos/README.md](../../../tools/videos/README.md) describes the project and the parts every video shares. Remotion renders React components to video frame by frame. Pete bought a Company License for publishing the video.
 
-- **The timeline** is `videos/src/launch/timeline.ts`. It holds each beat's caption, start and length, and each state's time, click and still. It imports `SETTLED_MS` from `core/view/timing.ts` and `ROW_STATE_MS` from `core/view/row-motion.ts`, so a settled row holds for its real time.
-- **The drawn thread** is `videos/src/launch/thread.ts`, for its lines and when each appears, `videos/src/launch/ThreadView.tsx`, which draws it, and `videos/src/launch/HerdrWindow.tsx`, for the Herdr window around it, drawn to match the takes. Its text is written for the video. Its questions, idea and unmentioned insight are the ones the real session brings to the inbox in beats 7 to 9.
-- **The pointer** is `videos/src/shared/Pointer.tsx`.
+- **The timeline** is `tools/videos/src/launch/timeline.ts`. It holds each beat's caption, start and length, and each state's time, click and still. It imports `SETTLED_MS` from `core/view/timing.ts` and `ROW_STATE_MS` from `core/view/row-motion.ts`, so a settled row holds for its real time.
+- **The drawn thread** is `tools/videos/src/launch/thread.ts`, for its lines and when each appears, `tools/videos/src/launch/ThreadView.tsx`, which draws it, and `tools/videos/src/launch/HerdrWindow.tsx`, for the Herdr window around it, drawn to match the takes. Its text is written for the video. Its questions, idea and unmentioned insight are the ones the real session brings to the inbox in beats 7 to 9.
+- **The pointer** is `tools/videos/src/shared/Pointer.tsx`.
 - **Two cuts.** `launch` is the video. `launch-captions-off` is the same with no captions, to check that the pictures carry the story.
 - **Stills.** Beat 12 has a still of each state in all four apps, taken from its clips. A column whose take is missing shows them instead. A beat with no take and no still draws a placeholder that names its app and state.
-- **Where captures live.** Stills are in `videos/public/launch/stills/<app>/<state>.png` and clips in `videos/public/launch/takes/`. Git ignores both. The window sizes and inbox rectangles in `WINDOWS` are measured from the side-by-side takes, which the stills match within a few pixels. A take at another window size needs them measured again.
-- **App labels.** Each app's label is its icon and name. Beats 7 to 11 show it above the footage. Beat 12's four columns show the plain name with no icon. The icons are copied from the installed apps into `videos/public/icons/`, which Git ignores, since each is its maker's trademark. Pete checked each maker's brand rules.
-- **Looks.** The captions and labels are set in Geist, an open font under the SIL Open Font License, loaded in `videos/src/shared/fonts.ts`. The font files are committed in `videos/public/fonts/` with the license in `OFL.txt`. The drawn thread is in SF Mono, so its letters differ a little from the font in Herdr's takes. Each caption line is white text on its own dark pill, 48 px, centered at the bottom, so it reads muted at the size of a feed. Each column's app label sits in a pill above it. The pointer is the macOS arrow, since all four apps run on a Mac.
+- **Where captures live.** Stills are in `tools/videos/public/launch/stills/<app>/<state>.png` and clips in `tools/videos/public/launch/takes/`. Git ignores both. The window sizes and inbox rectangles in `WINDOWS` are measured from the side-by-side takes, which the stills match within a few pixels. A take at another window size needs them measured again.
+- **App labels.** Each app's label is its icon and name. Beats 7 to 11 show it above the footage. Beat 12's four columns show the plain name with no icon. The icons are copied from the installed apps into `tools/videos/public/icons/`, which Git ignores, since each is its maker's trademark. Pete checked each maker's brand rules.
+- **Looks.** The captions and labels are set in Geist, an open font under the SIL Open Font License, loaded in `tools/videos/src/shared/fonts.ts`. The font files are committed in `tools/videos/public/fonts/` with the license in `OFL.txt`. The drawn thread is in SF Mono, so its letters differ a little from the font in Herdr's takes. Each caption line is white text on its own dark pill, 48 px, centered at the bottom, so it reads muted at the size of a feed. Each column's app label sits in a pill above it. The pointer is the macOS arrow, since all four apps run on a Mac.
 
-To run it, install its tools once with `npm --prefix videos ci`. Then:
+To run it, install its tools once with `npm --prefix tools/videos ci`. Then:
 
-- `npm --prefix videos run studio` opens Remotion Studio, which lists both cuts.
-- `node videos/scripts/check.mjs launch` prints the caption report, the states each beat cuts off and any missing stills.
-- `node videos/scripts/check.mjs --render <cut>` also renders the cut to `videos/out/` and writes the checks below.
+- `npm --prefix tools/videos run studio` opens Remotion Studio, which lists both cuts.
+- `node tools/videos/scripts/check.mjs launch` prints the caption report, the states each beat cuts off and any missing stills.
+- `node tools/videos/scripts/check.mjs --render <cut>` also renders the cut to `tools/videos/out/` and writes the checks below.
 
 The agent checks each render:
 

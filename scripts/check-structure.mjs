@@ -8,7 +8,7 @@ import { checkCursors } from './structure/cursors.mjs'
 import { checkCycles } from './structure/cycles.mjs'
 import { checkDocs, checkLookMap } from './structure/docs.mjs'
 import { checkDocComments } from './structure/doc-comments.mjs'
-import { checkElementAsserts } from './structure/element-asserts.mjs'
+import { checkTestAsserts } from './structure/element-asserts.mjs'
 import { checkEmptyTab } from './structure/empty-tab.mjs'
 import { checkErrorHandling } from './structure/error-handling.mjs'
 import { checkHooksModules } from './structure/hooks-module.mjs'
@@ -33,7 +33,7 @@ for (const check of [
   checkChevrons,
   checkCursors,
   checkOverflow,
-  checkElementAsserts,
+  checkTestAsserts,
   checkToolDescriptions,
   checkDocComments,
   checkTypeSafety,

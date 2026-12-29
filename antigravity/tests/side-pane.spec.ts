@@ -4,6 +4,7 @@ import { rm } from 'node:fs/promises'
 import { TAB_ADDRESS } from '../../core/view/mcp-tab'
 import { approval, CALL_MCP_TOOL } from '../src/hooks-registration'
 import { HERDR_TOOLS } from '../src/server-tools'
+import { agyStore } from '../src/state'
 import { INBOX_SERVER } from '../src/texts'
 import { CONV_A, CONV_B, CONV_META, makeDesktopServer, ROOT_META } from './desktop-world'
 
@@ -220,6 +221,7 @@ test('the open tool opens the pane in the app each time, without a prompt, and s
     const answer = await app.open(CONV_A)
     expect(app.isMarked('open_inbox')).toBe(true)
     expect(app.isMarked()).toBe(false)
+    expect(answer?.result).toBeDefined()
     expect(answer?.result).not.toHaveProperty('isError')
     await app.showPane(CONV_A)
     expect(app.isMarked('open_inbox')).toBe(false)
@@ -243,7 +245,12 @@ test('the open tool and the first question open one pane together, and neither s
   const first = app.tool('record', question('Fix the typo?'), byAgent(CONV_A))
   const opening = app.tool('open_inbox', {}, byAgent(CONV_A))
   await app.whenScheduled([1_500], 2)
-  const [, answer] = await app.afterWait(Promise.all([first, opening]))
+  const [recorded, answer] = await app.afterWait(Promise.all([first, opening]))
+  expect(recorded?.result).toBeDefined()
+  expect(recorded?.result).not.toHaveProperty('isError')
+  const saved = await agyStore.readState(app.dir, CONV_A)
+  expect(saved.ledger.items.map(i => i.ask)).toEqual(['Fix the typo?'])
+  expect(answer?.result).toBeDefined()
   expect(answer?.result).not.toHaveProperty('isError')
   expect(app.isMarked()).toBe(true)
 
@@ -282,7 +289,9 @@ test('a second open keeps its whole time, and its answer waits for the app throu
   void answer.then(() => (isAnswered = true))
   await app.fireDue()
   expect(isAnswered).toBe(false)
-  expect((await app.afterWait(answer))?.result).not.toHaveProperty('isError')
+  const opened = await app.afterWait(answer)
+  expect(opened?.result).toBeDefined()
+  expect(opened?.result).not.toHaveProperty('isError')
   expect(app.isMarked('open_inbox')).toBe(true)
   await app.server.end()
 })

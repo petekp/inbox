@@ -1,7 +1,7 @@
 import type { Item, Session } from '../../types'
 import { mapFiles } from './file-batches'
 import { rememberRecent } from './recent'
-import { answersInFlight } from '../domain/last-actions'
+import { answersInFlight } from '../domain/closed-answers'
 import type { ClientId } from '../domain/client-features'
 import { answerIndex, rankedEarlier } from '../domain/earlier-answers'
 import type { AnswerDoc, AnswerIndex } from '../domain/earlier-answers'

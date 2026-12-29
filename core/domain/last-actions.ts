@@ -1,4 +1,4 @@
-import type { Closed, LastAction, Session, TurnEnd, Turns } from '../../types'
+import type { LastAction, Session, TurnEnd, Turns } from '../../types'
 import { isPrRowId } from './presses'
 
 export function isAwaitingReply(
@@ -45,25 +45,6 @@ export function isHandedOff(
   return last?.kind === 'handoff' && isAwaitingReply(last, turns)
 }
 
-/**
- * The ids of the closes the person answered in the inbox whose message is still held for Cancel or queued. Nothing the
- * agent reads names their answers until that message arrives, so the agent reads each answer first as the person's own
- * words, which Claude Code's auto mode accepts as their approval and a plugin's note is not. Cancel can still take a held
- * answer back.
- */
-export function unsentAnswers(
-  closed: readonly Closed[],
-  lastActions: Readonly<Record<string, LastAction>>,
-): ReadonlySet<string> {
-  const isUnsent = (c: Closed) => {
-    const last = lastActions[c.id]
-    const state = last?.at === c.at ? last.delivery?.state : undefined
-    return c.how === 'answered' && (state === 'held' || state === 'queued')
-  }
-
-  return new Set(closed.filter(isUnsent).map(c => c.id))
-}
-
 /** Whether `last`'s message reads unconfirmed only because its send is still running, on a host that sends at once. */
 export function isUnconfirmedSendRunning(last: LastAction, sent: Session['sent']): boolean {
   const { delivery } = last
@@ -82,24 +63,6 @@ export function isMessageOnItsWay(last: LastAction, { sent, presence }: Pick<Ses
   if (state === 'unconfirmed') return isUnconfirmedSendRunning(last, sent) || isAwaitingReply(last, presence)
 
   return state === 'held'
-}
-
-/**
- * The ids of `unsentAnswers`, and of the answers whose send is still running, which the shared question history and a
- * fork leave out. A host that sends at once marks an answer unconfirmed while its send runs. A stop marks an answer
- * Claude Code held unconfirmed too, and the inbox note then lists it, so only the history and a fork wait for that send.
- */
-export function answersInFlight(
-  closed: readonly Closed[],
-  sends: Pick<Session, 'lastActions' | 'sent'>,
-): ReadonlySet<string> {
-  const unsent = unsentAnswers(closed, sends.lastActions)
-  const isSending = (c: Closed) => {
-    const last = sends.lastActions[c.id]
-    return c.how === 'answered' && last?.at === c.at && isUnconfirmedSendRunning(last, sends.sent)
-  }
-
-  return new Set([...unsent, ...closed.filter(isSending).map(c => c.id)])
 }
 
 /**

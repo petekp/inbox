@@ -317,7 +317,9 @@ test('Help names the build the host published, with the next-build mark, and nam
   expect(versionIn({ version: '1.2.3', isNextBuild: true })).toBe('Inbox v1.2.3 · next')
   expect(versionIn({})).toBeNull()
   expect(helpBlocks('Inbox v1.2.3')[0]).toMatchObject({ kind: 'heading', text: 'Keys', aside: 'Inbox v1.2.3' })
-  expect(helpBlocks(null)[0]).not.toHaveProperty('aside')
+  const [keys] = helpBlocks(null)
+  expect(keys).toMatchObject({ kind: 'heading', text: 'Keys' })
+  expect(keys).not.toHaveProperty('aside')
 })
 
 test('Asks and Finds draw a heading only for a section with rows, and a rule only between two of them', () => {

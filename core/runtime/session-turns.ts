@@ -19,9 +19,10 @@ import { isDismissed } from '../view/pr-views'
 import { withDismissedPrsNamed, withPrsAskedBack } from '../view/pr-asked-back'
 import { withArrival, withUnconfirmed } from '../view/press-reducer'
 import { replyPrRefs } from '../domain/pr-refs'
-import type { Exchange, Press, Session, TurnEnd } from '../../types'
+import type { Exchange, Press, Session, TurnEnd, TypedTime } from '../../types'
 import { NO_TURN } from '../view/session-files'
-import { repliedAtTurnEnd, unsentAnswers } from '../domain/last-actions'
+import { unsentAnswers, withArrivedReplies, withRepliesOnTheirWay } from '../domain/closed-answers'
+import { repliedAtTurnEnd } from '../domain/last-actions'
 import { withGoalEditedNote, withLeftPlanChecked, withPlanLeftNote } from './agent-plan-notes'
 import { commandFindings, withMadePrs, withNewPrRefs } from './command-findings'
 import { isAskingIn } from '../domain/point-sends'
@@ -32,7 +33,11 @@ import { noteShown, personHere } from './session-presence'
  * its start, so it gets only where the session stands. Null when that is empty.
  */
 export function startContext(host: Host, s: Session, source: string | undefined): string | null {
-  const carried = carryText(s.ledger, START_TITLE, unsentAnswers(s.ledger.closed, s.lastActions))
+  const carried = carryText(
+    withArrivedReplies(s.ledger, s.lastActions),
+    START_TITLE,
+    unsentAnswers(s.ledger.closed, s.lastActions),
+  )
   const parts = [source === 'resume' ? null : guidanceText(host), carried].filter((x): x is string => x !== null)
 
   return parts.length > 0 ? parts.join('\n\n') : null
@@ -71,6 +76,7 @@ export function cleared<S extends Session>(s: S): S {
       lastTurnEnd: null,
       lastHere: null,
       back: null,
+      typedTime: null,
     },
     lastActions: {},
     typed: null,
@@ -257,6 +263,14 @@ export function messageTyped<S extends Session>(s: S, at: number, text: string):
   return { ...here, presence: { ...here.presence, lastTypedMessageAt: at } }
 }
 
+/** Notes that the presses made before `typedTime` came before a message the person typed. Null changes nothing. */
+export const withTypedTime = <S extends Session>(s: S, typedTime: TypedTime | null): S =>
+  typedTime ? { ...s, presence: { ...s.presence, typedTime } } : s
+
+/** Takes back the time of a message the host refused, for the time saved `before` it. A later message's time stays. */
+export const withoutTypedTime = <S extends Session>(s: S, refused: TypedTime, before: TypedTime | null): S =>
+  s.presence.typedTime?.at === refused.at ? { ...s, presence: { ...s.presence, typedTime: before } } : s
+
 /**
  * A reload or a quit can cut off a turn's end, so at load no turn runs. A turn the agent still runs sets it again at
  * its next start. The turn keeps its words and activity, marked cut off, for a run that starts again with no prompt.
@@ -272,7 +286,7 @@ export function cutOffTurn<S extends Session>(s: S, now: number, isRunnerGone = 
 
   return {
     ...ended,
-    turn: { ...ended.turn, cutOff: { turnsStarted, isRead: false } },
+    turn: { ...ended.turn, cutOff: { turnsStarted, isRead: false, at: now } },
     presence: { ...ended.presence, activeTurn: lost },
   }
 }
@@ -339,7 +353,7 @@ export function recordPrompt<S extends Session>(
   const ledger = isPersonTurn ? withPersonTurn(counted) : counted
   const r = promptNotes(
     host,
-    ledger,
+    withArrivedReplies(ledger, s.lastActions),
     { text, isPress: sentBy !== null, isOpen },
     s.told,
     unsentAnswers(s.ledger.closed, s.lastActions),
@@ -459,7 +473,7 @@ export function applied<S extends Session>(
 
   return linkDialogs({
     ...s,
-    ledger,
+    ledger: withRepliesOnTheirWay(s, ledger),
     pending: s.pending.slice(1),
     presence: {
       ...s.presence,

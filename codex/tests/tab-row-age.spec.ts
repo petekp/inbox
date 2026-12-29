@@ -24,7 +24,7 @@ test('the built tab keeps a collapsed row’s age beside a status that has no ag
     await tab.until(() => /Not sent/.test(tab.rowWith('Tag the release')?.textContent ?? ''))
     const row = tab.rowWith('Tag the release')
     assert.match(row?.textContent ?? '', /Not sent: The session ended/)
-    assert.ok(!row?.classList.contains('selected'), 'the failed row is open')
+    assert.equal(row?.classList.contains('selected'), false, 'the failed row is open')
     assert.equal(row?.querySelector('.side')?.textContent?.trim(), shortAgo(now - askedAt))
   } finally {
     await tab.close()

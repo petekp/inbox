@@ -326,9 +326,9 @@ describe('Parity PR B', () => {
 
     const pr = projectPrs(view, state.prViews, 'Claude', now)
     const block = pr.prLines.find(l => l.id === 'pr:acme/visor#31')
-    expect(block?.detail).not.toBe('')
-    expect(block?.unlisted).not.toBe('')
-    expect(block?.detail).not.toContain(block?.unlisted ?? 'missing')
+    expect(block?.detail).toBe('Blocked')
+    expect(block?.unlisted).toContain('conflicts with main')
+    expect(block?.unlisted).toContain('changes requested')
   })
 
   test('Item 3: scoped Quiet fold uses quiet-fold', () => {

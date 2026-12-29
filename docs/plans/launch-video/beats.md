@@ -43,9 +43,9 @@ Reason: a viewer can't type install commands from a video. The repo's README has
 
 The streams stand for the noise of the thread, and the braid for the inbox turning it into one signal. The word is lowercase Geist Mono with a block cursor, as typed at a prompt. The background is near-black with a faint violet and magenta bloom behind the word. Pete chose each of these from mocks.
 
-The end card is `videos/src/shared/EndCard.tsx`, a WebGL 2 shader. Each stream is three fine threads of light, with each color channel set slightly apart, as light through a prism. The colors are magenta, violet, blue, cyan and amber. A few streams pass close to the lens, large and out of focus, and a few sit far behind. The light has bloom, motion blur, a horizontal lens streak that flares when the braid reaches the word, a slight color fringe toward the frame's edges, film grain and a vignette. Pete chose this look, "Fiber", over wide twisting ribbons. Every frame depends only on its time, so Remotion can render frames in any order.
+The end card is `tools/videos/src/shared/EndCard.tsx`, a WebGL 2 shader. Each stream is three fine threads of light, with each color channel set slightly apart, as light through a prism. The colors are magenta, violet, blue, cyan and amber. A few streams pass close to the lens, large and out of focus, and a few sit far behind. The light has bloom, motion blur, a horizontal lens streak that flares when the braid reaches the word, a slight color fringe toward the frame's edges, film grain and a vignette. Pete chose this look, "Fiber", over wide twisting ribbons. Every frame depends only on its time, so Remotion can render frames in any order.
 
-Rendering needs Chrome's GPU backend. `videos/remotion.config.ts` sets it to ANGLE, for the studio and for renders.
+Rendering needs Chrome's GPU backend. `tools/videos/remotion.config.ts` sets it to ANGLE, for the studio and for renders.
 
 ### How beats change
 

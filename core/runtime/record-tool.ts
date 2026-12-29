@@ -2,6 +2,8 @@
 
 import { rewordedQuestion } from '../domain/ask-match'
 import type { AskBelow } from '../domain/ask-match'
+import { NO_CLOSED_ANSWERS } from '../domain/closed-answers'
+import type { ClosedAnswers } from '../domain/closed-answers'
 import type { AnswerDoc } from '../domain/earlier-answers'
 import { CLOSE_ID_RULE } from '../domain/inbox-text'
 import { findingsPastCap, recordedPastCap } from '../domain/ledger-expiry'
@@ -46,15 +48,21 @@ export function closeIdText(id: string): string {
   return ` Its close id is ${id}. ${CLOSE_ID_RULE}`
 }
 
-export const NO_UNSENT: ReadonlySet<string> = new Set()
-
 /**
- * How `c` closed, as the agent may read it. An answer in `unsent`, which Undo may still take back, is not named: the
- * agent reads it first as the person's own message.
+ * How `c` closed, as the agent may read it. An answer in `answers.unsent` is not named: the agent reads it first as the
+ * person's own message, if it arrives. A reply in `answers.replies` takes the place of the outcome.
  */
-export function closedHow(c: Pick<Closed, 'id' | 'how' | 'outcome'>, unsent: ReadonlySet<string>): string {
-  if (unsent.has(c.id))
-    return 'the user is answering it in the inbox, and their answer reaches you as their own message'
+export function closedHow(c: Pick<Closed, 'id' | 'how' | 'outcome'>, answers: ClosedAnswers): string {
+  switch (answers.unsent.get(c.id)) {
+    case 'coming':
+      return 'the user is answering it in the inbox, and their answer reaches you as their own message'
+    case 'refused':
+      return "the user's latest reply did not reach you"
+    case 'unconfirmed':
+      return "the user's latest reply may not have reached you"
+  }
+  const reply = answers.replies.get(c.id)
+  if (reply !== undefined) return `the user answered it (${reply})`
   switch (c.how) {
     case 'answered':
       return `the user answered it (${c.outcome})`
@@ -92,14 +100,10 @@ function dismissedRefusal(id: string, fields: ToolFields): string {
 }
 
 /** Why a question or task that repeats a closed item, or raises a finding the user dismissed, is not recorded. */
-export function settledRefusal(
-  record: Closed | ClosedFinding,
-  unsent: ReadonlySet<string>,
-  fields: ToolFields,
-): string {
+export function settledRefusal(record: Closed | ClosedFinding, answers: ClosedAnswers, fields: ToolFields): string {
   return record.how === 'dismissed'
     ? dismissedRefusal(record.id, fields)
-    : `Not recorded: ${closedHow(record, unsent)}. ${ASK_SETTLED_IN_REPLY}`
+    : `Not recorded: ${closedHow(record, answers)}. ${ASK_SETTLED_IN_REPLY}`
 }
 
 /** What an answer says when `rec` named its option some other way than by its text. */
@@ -143,7 +147,7 @@ export function recordItem(
   earlier: readonly AnswerDoc[] = [],
   reopenResult?: (id: string, item: Item, leftOut: string, changes: string[]) => string,
   files: RecordFiles = NO_RECORD_FILES,
-  unsent: ReadonlySet<string> = NO_UNSENT,
+  answers: ClosedAnswers = NO_CLOSED_ANSWERS,
 ): ToolAnswer {
   const read = readRecordInput(raw, null, files.paths, fields)
   const ignored = ignoredText(read.ignored)
@@ -173,7 +177,7 @@ export function recordItem(
   const instructions = kind === 'task' ? instructionsText(read.steps) : ''
   const reworded = body.context ? rewordedQuestion(ledger.items, ledger.turn, entry) : undefined
   const r = addAgentItem(ledger, reworded ? { ...entry, ask: reworded.ask } : entry, now)
-  if (r.is === 'closed') return unchanged(ledger, settledRefusal(r.record, unsent, fields))
+  if (r.is === 'closed') return unchanged(ledger, settledRefusal(r.record, answers, fields))
   const before = r.ledger.items.find(i => i.id === r.id)
   const bodied = before && withInstructions(withBody(before, body), instructions)
   const after = bodied && (takesPoints(bodied) ? withPoints(bodied, input, files.pictures) : bodied)

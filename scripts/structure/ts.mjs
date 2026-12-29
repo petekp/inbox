@@ -82,3 +82,15 @@ export function commentsOf(source, text) {
   }
   return comments
 }
+
+export function unwrap(node) {
+  while (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isAwaitExpression(node)
+  )
+    node = node.expression
+  return node
+}

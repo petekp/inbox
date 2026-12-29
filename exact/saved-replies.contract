@@ -4,12 +4,15 @@ use SavedReplyLine from "./model.contract"
 component SavedReplies
   props
     reduced: bool
+    holds: bool
+    arriving: bool
+    waits: bool
     compact: bool
     lines: SavedReplyLine[]
     onOpen: action
   view
     if lines.length > 0
-      section display="flex" flex-direction="column" padding="8px 0 12px 0" testId="saved-replies" animation=rowEntry(reduced, true) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced)
+      section display="flex" flex-direction="column" padding="8px 0 12px 0" testId="saved-replies" animation=rowEntry(reduced, arriving, waits) -exact-exit-animation=rowExit(reduced) -exact-layout-transition=rowLayout(reduced, holds)
         row gap=6 align-items="baseline" padding=`0 16px 4px ${16 + centeredMarkLeft()}px`
           text "Saved replies" role="heading" aria-level=2 font-size=(compact ? 13 : 14) font-weight=600 color="ink.primary"
           text `${lines.length}` font-size=(compact ? 13 : 14) color="ink.muted" font-variant-numeric="tabular-nums"

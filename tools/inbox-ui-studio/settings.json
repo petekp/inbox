@@ -1,0 +1,235 @@
+{
+  "core/view/arrivals.ts": {
+    "codex herdr omp terminal": ["TITLE_TINT"]
+  },
+  "core/view/goal-bar.ts": {
+    "omp terminal": ["SEGMENT_GAP_CELLS"]
+  },
+  "core/view/layout.ts": {
+    "codex desktop herdr": [
+      "SPACE_UNIT",
+      "INSIDE_GAP_PT",
+      "LIST_GAP_PT",
+      "ITEM_GAP_PT",
+      "HEAD_GAP_PT",
+      "LIST_MARGIN_PT",
+      "CONTROL_GAP_PT",
+      "BUTTON_BORDER_PT",
+      "TEXT_PILL_PAD_X_PT",
+      "ROW_PAD_PT"
+    ],
+    "codex herdr": [
+      "LINE_PT",
+      "BUTTON_PAD_X_PT",
+      "FILL_INSET_PT",
+      "FILL_RADIUS_PT",
+      "EDGE_PT",
+      "MARK_PT",
+      "STATUS_INDENT_PT.mark"
+    ],
+    "desktop": ["DESKTOP_LINE_PT", "QUIET_BUTTON_GAP_PT"],
+    "codex desktop herdr terminal": ["CHILD_GAP_PT", "SECTION_GAP_PT"],
+    "herdr": ["FILL_PAD_X_PT", "LINE_LEADING_PT"],
+    "codex desktop": ["CENTERED_MARK_LEFT_PT"],
+    "omp terminal": ["STATUS_STEP_CELLS.full"],
+    "desktop herdr": ["PATH_MARK_CLEAR_PT"]
+  },
+  "core/view/row-fade.ts": {
+    "codex": ["FADE_MS"],
+    "codex herdr": ["LEAVE_FADE_MS", "ENTER_FADE_MS", "SLIDE_PX", "CUT_OPACITY", "FAINT_OPACITY"]
+  },
+  "core/view/row-parts.ts": {
+    "codex desktop herdr": [
+      "GROUP_STEPS.inside",
+      "GROUP_STEPS.list",
+      "BETWEEN_STEPS.child",
+      "BETWEEN_STEPS.control",
+      "BETWEEN_STEPS.item"
+    ]
+  },
+  "core/view/springs.ts": {
+    "codex herdr": ["HEIGHT_SPRING.response", "HEIGHT_SPRING.damping", "HEIGHT_SPRING.epsilon"]
+  },
+  "core/view/tones.ts": {
+    "codex desktop herdr omp terminal": [
+      "DARK_ORANGE",
+      "DARK_TONES.needsYou",
+      "DARK_TONES.tasks",
+      "LIGHT_ORANGE",
+      "LIGHT_TONES.needsYou",
+      "LIGHT_TONES.tasks"
+    ],
+    "codex omp terminal": [
+      "DARK_TONES.issue",
+      "DARK_TONES.opportunity",
+      "DARK_TONES.findings",
+      "DARK_TONES.prs",
+      "DARK_TONES.done",
+      "DARK_TONES.success",
+      "DARK_TONES.key",
+      "LIGHT_TONES.issue",
+      "LIGHT_TONES.opportunity",
+      "LIGHT_TONES.findings",
+      "LIGHT_TONES.prs",
+      "LIGHT_TONES.done",
+      "LIGHT_TONES.success"
+    ],
+    "desktop": ["DARK_TONES.working", "LIGHT_TONES.working"],
+    "omp": ["DARK_TONES.error"],
+    "codex desktop terminal": ["DARK_TONES.errorMark"],
+    "omp terminal": ["LIGHT_TONES.error", "THEME_TEXT.dark", "THEME_TEXT.light", "MUTED_TEXT.dark", "MUTED_TEXT.light"],
+    "codex desktop": ["LIGHT_TONES.errorMark"],
+    "codex terminal": ["LIGHT_TONES.key"],
+    "terminal": ["THEME_BACKGROUND.dark", "THEME_BACKGROUND.light"],
+    "codex": ["SELECTED_FILL_SHARE.light", "SELECTED_FILL_SHARE.dark"],
+    "herdr terminal": ["FAINT_TEXT_CONTRAST"],
+    "codex herdr terminal": ["SUPPORTING_TEXT_SHARE"],
+    "codex herdr": ["PRESSED_STEPS"]
+  },
+  "herdr/src/paint-checkbox.ts": {
+    "herdr": ["CHECKBOX_PX"]
+  },
+  "herdr/src/paint-chevron.ts": {
+    "herdr": ["SIZE_PX", "STROKE_PX", "GRID"]
+  },
+  "herdr/src/paint-gaps.ts": {
+    "herdr": ["LIST_MARGIN_TO_TEXT"]
+  },
+  "herdr/src/paint-goal-bar.ts": {
+    "herdr": ["SEGMENT_H", "SEGMENT_GAP"]
+  },
+  "herdr/src/paint-parted.ts": {
+    "herdr": ["SEP_W"]
+  },
+  "herdr/src/paint-strokes.ts": {
+    "herdr": ["TREE_LINE_SHARE", "COLUMN_X"]
+  },
+  "herdr/src/paint-theme.ts": {
+    "herdr": [
+      "TIME_LEFT_DARK_SHARE",
+      "TEXT",
+      "LINE_HEIGHT",
+      "HEAD_TEXT",
+      "INSIDE_GAP",
+      "LIST_GAP",
+      "ITEM_GAP",
+      "HEAD_GAP",
+      "LIST_MARGIN",
+      "CONTROL_GAP",
+      "SECTION_GAP",
+      "EDGE",
+      "SMALL_GAP",
+      "INSET",
+      "BUTTON_PAD_X",
+      "BUTTON_LABEL_X",
+      "TEXT_PILL_PAD_X",
+      "FILL_INSET",
+      "FILL_RADIUS",
+      "END_SPACE",
+      "MARK_W",
+      "TEXT_X",
+      "NARROW_PANE",
+      "BUTTON_H",
+      "BUTTON_PAD_Y",
+      "HELP_ICON",
+      "HELP_ICON_TEXT"
+    ]
+  },
+  "herdr/src/paint-timer.ts": {
+    "herdr": ["TIMED_W", "TIMED_H", "BORDER_PT", "FILL_W", "FILL_H"]
+  },
+  "omp/src/panel-entries.ts": {
+    "omp": ["PR_SECTION_AT"]
+  },
+  "omp/src/panel-lines.ts": {
+    "omp": ["LEAD_CELLS", "LEAD_AT"]
+  },
+  "omp/src/panel-page.ts": {
+    "omp": ["PAGE_MARK_AT", "PAGE_TEXT_AT"]
+  },
+  "omp/src/panel-text.ts": {
+    "omp": ["MARKED_TITLE_CELLS"]
+  },
+  "hooks/pane/desktop-metrics.ts": {
+    "desktop": ["DESKTOP_CHARS_PER_CELL", "DESKTOP_WIDEST_CHAR_PT"]
+  },
+  "hooks/pane/desktop-svg.ts": {
+    "desktop": [
+      "TRUNK_MID_PT",
+      "WAITS_MARK_PT",
+      "WAITS_MARK_CELLS",
+      "CHECKBOX_SCALE",
+      "MUTED_MARK.light",
+      "MUTED_MARK.dark",
+      "MARK_GLYPH_PT",
+      "MARK_GLYPH_MID_PT"
+    ],
+    "desktop terminal": ["RUNNING_SVG_CELLS"],
+    "terminal": ["RESULT_MARK_CELLS"]
+  },
+  "hooks/pane/palettes.ts": {
+    "terminal": [
+      "DARK_SELECTION",
+      "DARK_PALETTE.tab",
+      "DARK_PALETTE.raised",
+      "DARK_PALETTE.selection",
+      "DARK_PALETTE.line",
+      "DARK_PALETTE.selectionLine",
+      "DARK_PALETTE.divider"
+    ],
+    "desktop": ["DESKTOP_AGE", "DESKTOP_NEEDS_YOU", "DESKTOP_PALETTE.age", "DESKTOP_PALETTE.tone.needsYou"]
+  },
+  "hooks/pane/pane-desktop-card.tsx": {
+    "desktop": ["ANSWER_ARM_AT"]
+  },
+  "hooks/pane/pane-desktop-tree.tsx": {
+    "desktop": ["FIRST_LINE_MIDDLE"]
+  },
+  "hooks/pane/pane-goal-bar.tsx": {
+    "desktop": ["DESKTOP_SEGMENT_LINES", "DESKTOP_SEGMENT_GAP"]
+  },
+  "hooks/pane/pane-sizes.ts": {
+    "desktop": [
+      "DESKTOP_ROW_PT",
+      "DESKTOP_ANSWER_BUTTON_PT",
+      "DESKTOP_ANSWER_LABEL_CELLS",
+      "DESKTOP_CELL_PT",
+      "DESKTOP_BUTTON_PAD_CELLS",
+      "DESKTOP_LINK_GAP_CELLS",
+      "DESKTOP_PILL_PAD_CELLS",
+      "DESKTOP_LINK_SLACK_CELLS",
+      "UNDO_CELLS",
+      "UNDO_HEIGHT_PT",
+      "DESKTOP_ROW_PAD",
+      "DESKTOP_MARK_CELLS",
+      "DESKTOP_HAIR_PT",
+      "DESKTOP_HAIR_CELLS",
+      "DESKTOP_HAIR_LINES",
+      "DESKTOP_FRAME_BORDER_PT",
+      "DESKTOP_FRAME_BORDER_LINES",
+      "DESKTOP_FRAME_BORDER_CELLS",
+      "DESKTOP_TREE_AT",
+      "DESKTOP_ARM_GAP",
+      "FRAME_INSET_PT",
+      "DESKTOP_SIDE_CELLS",
+      "SELECTED_GAP_PT"
+    ],
+    "terminal": [
+      "TREE_LINE_AT",
+      "ROW_COLUMNS.tree.lead",
+      "ROW_COLUMNS.tree.handleAt",
+      "ROW_COLUMNS.tree.textAt",
+      "TERMINAL_SECTION_GAP",
+      "TERMINAL_SIDE_CELLS"
+    ]
+  },
+  "hooks/pane/tabs-client.tsx": {
+    "desktop": ["TAB_HEIGHT"]
+  },
+  "hooks/pane/terminal-text.ts": {
+    "terminal": ["SETTLED_LINE_GAP"]
+  },
+  "codex/src/tab-parts.tsx": {
+    "codex": ["CIRCLE_MID.x", "CIRCLE_MID.y"]
+  }
+}

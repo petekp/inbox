@@ -33,8 +33,10 @@ test('an accepted queue survives a failed final state write as an unconfirmed pr
     method: 'tools/call',
     params: { name: 'inbox_press', arguments: ANSWER, _meta: { thread_id: 's1' } },
   })) as { result: { content: { text: string }[]; structuredContent: { error: string | null } } }
+  assert.equal(accepted, false)
+  assert.equal(reply.result.structuredContent.error, null)
   at += SETTLE_WINDOW_MS
-  await handle({
+  const refreshed = await handle({
     jsonrpc: '2.0',
     id: 2,
     method: 'tools/call',
@@ -43,8 +45,9 @@ test('an accepted queue survives a failed final state write as an unconfirmed pr
   const s = await readState(dir, 's1')
 
   assert.equal(accepted, true)
-  assert.equal(reply.result.structuredContent.error, null)
-  assert.doesNotMatch(reply.result.content[0]!.text, /Not sent/)
+  const error = refreshed?.result as { isError: boolean; content: { text: string }[] }
+  assert.equal(error.isError, true)
+  assert.equal(error.content[0]?.text, 'Failed: The session could not be saved.')
   assert.equal(s.ledger.closed[0]?.id, 'i1')
   assert.equal(s.lastActions.i1?.delivery?.state, 'unconfirmed')
   assert.equal(s.sent[0]?.phase, 'attempting')

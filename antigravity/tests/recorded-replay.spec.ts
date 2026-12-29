@@ -126,7 +126,7 @@ test('replaying the full 12-11 recording ends every completed turn with its repl
 
   const child = root.ledger.overview?.children.find(c => c.ref === CHILD_ID)
   expect(child?.name).toBe('Directory Lister')
-  expect(child?.endedAt).not.toBeNull()
+  expect(child?.endedAt).toBeGreaterThan(0)
 
   const cleared = stateOf(CLEAR_ID)
   expect(cleared.presence.isTurnRunning).toBe(false)

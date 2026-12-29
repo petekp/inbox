@@ -5,6 +5,7 @@ import type { SessionHost } from './session-host'
 import { appliedCommands, pendingCommandRows, saveDeliveryOutcome } from './remote-command-state'
 import type { CarriedCommands, CommandRunner, CommandStore } from './remote-command-state'
 import { keptChoices } from '../domain/choices'
+import { withRepliesOnTheirWay } from '../domain/closed-answers'
 import { linkDialogs } from '../domain/dialogs'
 import type { AnswerDoc } from '../domain/earlier-answers'
 import type { AskBelow } from '../domain/ask-match'
@@ -304,7 +305,7 @@ export function recorded<S extends Session>(
 ): { state: S } & Omit<ToolAnswer, 'ledger'> {
   const presses = { lastActions: s.lastActions, turnStartedAt: s.presence.turnStartedAt }
   const r = toolAnswer(host, s.ledger, s.prViews, tool, args, now, presses, fields, delegate, earlier, below, files)
-  const ledger = withOrderStatuses(r.ledger, s.prViews.views)
+  const ledger = withRepliesOnTheirWay(s, withOrderStatuses(r.ledger, s.prViews.views))
   const isOpen = (id: string) => ledger.items.some(i => i.id === id)
   const told = { ...s.told, closed: s.told.closed.filter(id => !isOpen(id)) }
   const state = linkDialogs({ ...s, ledger, told }, now)

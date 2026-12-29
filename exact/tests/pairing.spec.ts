@@ -238,16 +238,23 @@ test('only this Mac may ask whether a code waits, and only for a well-formed id'
 
 test('no key or code is saved or logged as it was given, and only the person can read the files', async () => {
   const code = await pairCode()
-  await pairWith(wrong(code))
-  const { key } = (await (await pairWith(code)).json()) as { key: string }
-  const waiting = await pairCode()
+  expect((await pairWith(wrong(code))).status).toBe(403)
+  const paired = await pairWith(code)
+  expect(paired.status).toBe(200)
+  const { key } = (await paired.json()) as { key: string }
+  expect(key).toMatch(/^[a-f0-9]{64}$/)
+  const { code: waiting, id } = await makeCode('pair', fixture.root)
+  expect(await isCodeKnown(id, fixture.root)).toBe(true)
+  expect((await listDevices(fixture.root)).devices.map(d => d.hash)).toContain(hashOf(key))
   for (const folder of ['devices', 'access-codes']) {
     expect((await stat(join(fixture.root, folder))).mode & 0o777).toBe(0o700)
     for (const name of await readdir(join(fixture.root, folder)))
       expect((await stat(join(fixture.root, folder, name))).mode & 0o777).toBe(0o600)
   }
   for (const name of await readdir(fixture.root, { recursive: true })) {
-    const text = await readFile(join(fixture.root, name), 'utf8').catch(() => '')
+    const path = join(fixture.root, name)
+    if (!(await stat(path)).isFile()) continue
+    const text = await readFile(path, 'utf8')
     const holdsOne = [code, key, waiting].some(value => text.includes(value))
     expect([name, holdsOne]).toEqual([name, false])
   }
@@ -278,8 +285,10 @@ test('a helper whose address is on this Mac pairs there, with a cookie that need
     const { code } = await makeCode('pair', local.root)
     const body = new URLSearchParams({ code })
     const response = await fetch(local.origin + '/pair', { method: 'POST', body, headers: { origin: local.origin } })
-    expect(response.headers.get('set-cookie')).not.toContain('Secure')
-    const cookie = response.headers.get('set-cookie')?.split(';')[0] ?? ''
+    const issued = response.headers.get('set-cookie')
+    if (!issued) throw new Error('The local helper did not issue a cookie')
+    expect(issued).not.toContain('Secure')
+    const cookie = issued.split(';')[0] ?? ''
     expect((await fetch(local.origin + '/api/sessions', { headers: { cookie } })).status).toBe(200)
   } finally {
     await local.stop()

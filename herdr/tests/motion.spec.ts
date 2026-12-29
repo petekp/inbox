@@ -81,10 +81,16 @@ test('a group title takes its new count in the draw that sets its rows moving, n
   const questions = screen.view.needsYou.questions.filter(r => r.id !== gone.id)
   const needsYou = { ...screen.view.needsYou, questions }
   const without = tabBlocks({ ...screen, view: { ...screen.view, needsYou } }, uiOn('needsYou'))
-  const heading = (bs: Block[]) => JSON.stringify(bs.find(b => b.id.startsWith('group ')))
+  const heading = (bs: Block[]) => {
+    const group = bs.find(b => b.id === 'group question')
+    if (group?.kind !== 'heading') throw new Error('Missing group heading')
+    return group.count
+  }
   const starts = moveRows(without, moveRows(blocks, NO_TRACKS, NOW, true).tracks, NOW, false)
   const moving = moveRows(without, starts.tracks, NOW + NEXT_FRAME_MS, false)
-  expect(heading(without)).not.toBe(heading(blocks))
+  const open = screen.view.needsYou.questions.filter(q => q.state.is !== 'settled').length
+  expect(heading(blocks)).toBe(open)
+  expect(heading(without)).toBe(open - 1)
   expect(heading(starts.blocks)).toBe(heading(blocks))
   expect(heading(moving.blocks)).toBe(heading(without))
 })
@@ -220,7 +226,7 @@ test('the row a publish moves the selection to keeps its last form while another
   const d12 = rowsOf(leaves.blocks).find(r => r.id === 'd12')
   expect(leaves.motion.get('d15')?.state).toBe('leaving')
   expect(d12?.isSelected).toBe(false)
-  expect(leaves.motion.get('d12')?.state).not.toBe('opening')
+  expect(leaves.motion.get('d12')?.state).toBe('closed')
   expect(leaves.motion.get('d11')).toMatchObject({ state: 'closing', isHeightHeld: true })
   const opens = moveRows(after, leaves.tracks, NOW + HOLD_MS, false)
   expect(opens.motion.get('d12')).toMatchObject({ state: 'opening', isStart: true })
@@ -245,7 +251,8 @@ test('the Asks tab takes its new count in the draw that sets the rows moving, wi
   )
   const moving = moveRows(blocks, starts.tracks, NOW + NEXT_FRAME_MS, false)
   const startTabs = heldTabs(after, before, starts.motion)
-  expect(badge(after)).not.toBe(badge(before))
+  expect(badge(before)).toBe(String(screen.view.needsYou.count))
+  expect(badge(after)).toBe(String(needsYou.count))
   expect(badge(startTabs)).toBe(badge(before))
   expect(badge(heldTabs(after, startTabs, moving.motion))).toBe(badge(after))
 })
@@ -285,7 +292,7 @@ test('a tab that gains its first count shows none in the draw that sets the rows
   const starts = moveRows(fewer, moveRows(blocks, NO_TRACKS, NOW, true).tracks, NOW, false)
   const after = tabCells(screen.view, null, 'needsYou')
   const before = after.map(t => ({ ...t, badge: null }))
-  expect(after.find(t => t.id === 'needsYou')?.badge).not.toBeNull()
+  expect(after.find(t => t.id === 'needsYou')?.badge).toMatch(/^[1-9]\d*$/)
   expect(heldTabs(after, before, starts.motion).find(t => t.id === 'needsYou')?.badge).toBeNull()
 })
 

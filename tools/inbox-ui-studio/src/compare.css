@@ -1,0 +1,449 @@
+#lab {
+  --panelWidth: min(288px, 100vw - 10px);
+  padding: 8px;
+}
+#lab:popover-open {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+}
+#lab button,
+#lab select {
+  font-size: 11.5px;
+  min-height: 24px;
+}
+#lab .picker {
+  min-width: 0;
+  max-width: 165px;
+}
+#compareOptions,
+#adjust,
+#mix {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+#compareOptions,
+#adjust,
+#progress {
+  grid-column: 1/-1;
+}
+#compareOptions {
+  flex-wrap: wrap;
+}
+#lab button[aria-pressed='true'] {
+  background: var(--active);
+  color: var(--accent);
+}
+#compareOptions .overlayClients,
+#compareOptions .overlaySetting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-width: 0;
+  color: var(--sub);
+}
+.overlaySetting {
+  padding-left: 7px;
+}
+#lab .overlayClients .picker {
+  max-width: calc(50% - 16px);
+}
+.overlayClients button {
+  flex: none;
+}
+#lab:not(.projection) #compareOptions > button:last-child {
+  margin-left: auto;
+}
+#lab:not(.projection) #compareOptions:has(.overlayClients) > button:last-child {
+  margin: 0;
+}
+#mix {
+  min-width: 0;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+#blend {
+  flex: 1;
+  width: 100%;
+  height: 24px;
+  appearance: none;
+  background: linear-gradient(90deg, #aab3c2 var(--position), #447ac0 var(--position)) center/100% 2px no-repeat;
+}
+#blend::-webkit-slider-thumb {
+  appearance: none;
+  width: 3px;
+  height: 14px;
+  border-radius: 1px;
+  background: #d9e9ff;
+}
+#blend::-moz-range-thumb {
+  width: 3px;
+  height: 14px;
+  border: none;
+  border-radius: 1px;
+  background: #d9e9ff;
+}
+#adjust {
+  gap: 3px;
+  justify-content: space-between;
+}
+#scrubValue {
+  font-weight: 570;
+  min-width: 58px;
+  touch-action: none;
+  color: #9cc8ff;
+  background: var(--active);
+  font-variant-numeric: tabular-nums;
+}
+#scrubValue::after {
+  content: '↔';
+  margin-left: 6px;
+}
+#lab.isAdjusting #scrubValue {
+  background: #a9d1ff;
+  color: #152d4a;
+}
+#progress {
+  color: var(--sub);
+  font-size: 11px;
+  min-width: 64px;
+  white-space: nowrap;
+}
+#progress:empty {
+  display: none;
+}
+#instructions {
+  width: min(435px, 92vw);
+  border: 1px solid var(--track);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 18px;
+  border-radius: 7px;
+}
+#instructions form {
+  justify-content: space-between;
+}
+#instructions h2 {
+  font-size: 16px;
+  font-weight: 550;
+  letter-spacing: -0.25px;
+}
+#instructions h3 {
+  font-size: 12px;
+  font-weight: 560;
+  margin: 15px 0 0;
+}
+#instructions p {
+  font-size: 12px;
+  color: var(--sub);
+  margin-top: 6px;
+  line-height: 1.55;
+}
+#stage.comparing {
+  overflow: auto;
+  padding: 0;
+  isolation: isolate;
+}
+.compareBoard {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: safe center;
+  padding: 3px 8px 8px;
+  align-items: stretch;
+}
+.compareBoard.wipe {
+  --rowH: max(210px, calc((100% - (var(--rows) - 1) * 8px) / var(--rows)));
+}
+.glass {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  width: var(--width);
+  flex: none;
+  min-width: 0;
+  height: var(--rowH, 100%);
+}
+.glass figcaption {
+  min-height: 26px;
+  font:
+    500 11.5px Geist,
+    system-ui;
+}
+.glass figcaption b {
+  font-weight: 540;
+  color: var(--ink);
+}
+.glass figcaption span {
+  color: var(--sub);
+  font:
+    10.5px ui-monospace,
+    Menlo,
+    monospace;
+  white-space: pre;
+}
+.lensWindow {
+  min-height: 0;
+  flex: 1;
+  position: relative;
+  background: #181a1e;
+  isolation: isolate;
+}
+.lensView {
+  height: 100%;
+  overflow: auto;
+  position: relative;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  user-select: none;
+}
+.lensView::-webkit-scrollbar {
+  display: none;
+}
+.pan {
+  position: relative;
+  min-height: 100%;
+  pointer-events: none;
+}
+.primaryLayer,
+.otherLayer {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+.glass:not(.sample) .otherLayer {
+  background: #181a1e;
+}
+.compareBoard.light .lensWindow,
+.compareBoard.light .glass:not(.sample) .otherLayer {
+  background: #fcfcfc;
+}
+.pair .otherLayer,
+.split .composite .otherLayer {
+  clip-path: inset(0 calc(100% - var(--percent)) 0 0);
+}
+.offstage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 400px;
+  height: 1500px;
+  visibility: hidden;
+  contain: layout paint;
+  pointer-events: none;
+}
+.imageLayer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+.imageLayer > .app {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+.ruler {
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  overflow: hidden;
+  z-index: 4;
+}
+.grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--percent);
+  width: 1px;
+  background: #8dc4ff;
+  box-shadow: 0 0 0 1px #091a3140;
+}
+.grip::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 9px;
+  height: 7px;
+  background: #8dc4ff;
+  clip-path: polygon(0 0, 100% 0, 100% 40%, 50% 100%, 0 40%);
+}
+.grip::after {
+  content: '‹ ›';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  transform: translate(-50%, -50%);
+  white-space: pre;
+  font: 600 13px/21px system-ui;
+  letter-spacing: 1px;
+  color: #092746;
+  text-align: center;
+  width: 24px;
+  border-radius: 13px;
+  background: #b7d9ff;
+  box-shadow: 0 1px 3px #0005;
+  opacity: 0;
+}
+.pair:first-child .grip::after,
+.lensWindow:hover .grip::after,
+.lensWindow:focus-within .grip::after,
+.composite .grip::after {
+  opacity: 1;
+}
+.isWiping .grip {
+  background: #b7ddff;
+}
+.compareBoard.overlay .sample .ruler,
+.compareBoard.blend .ruler,
+.compareBoard.difference .ruler {
+  display: none;
+}
+.compareBoard.blend .composite .otherLayer {
+  opacity: var(--amount);
+}
+.compareBoard.difference .composite .otherLayer {
+  mix-blend-mode: difference;
+  opacity: var(--amount);
+}
+.composite figcaption b {
+  color: var(--accent);
+}
+.anchorLine {
+  height: 1px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: repeating-linear-gradient(90deg, #77cdf5 0 4px, transparent 4px 8px);
+  opacity: 0.6;
+  pointer-events: none;
+  z-index: 2;
+}
+.composite .lensWindow {
+  outline: 1px solid #86b7ff73;
+}
+#stage.comparing[aria-busy='true'] .compareBoard:only-child:before {
+  content: 'Preparing previews…';
+  position: absolute;
+  top: 18px;
+  left: 15px;
+  color: var(--sub);
+  font-size: 12px;
+}
+@media (max-width: 700px) {
+  .compareBoard {
+    padding-inline: 6px;
+  }
+  .compareBoard.wipe .glass {
+    height: clamp(230px, 78%, 420px);
+  }
+  .compareBoard.overlay .composite {
+    order: -1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .grip::after {
+    transition: opacity 100ms;
+  }
+  .setting.edited {
+    transition: background-color 100ms;
+  }
+}
+
+#stage.comparing {
+  padding: 0 8px;
+}
+.compareBoard.wipe {
+  --rowH: max(192px, calc((100% - (var(--rows) - 1) * 8px) / var(--rows)));
+}
+#stage .compareBoard.overlay.split .composite .grip::after,
+.pair:first-child .grip::after {
+  opacity: 0.94;
+}
+#stage .compareBoard .grip::after {
+  font: 600 12px/18px system-ui;
+  letter-spacing: 0.4px;
+  width: 20px;
+}
+#stage .compareBoard .imageLayer {
+  width: 100%;
+}
+#stage .compareBoard .pan {
+  isolation: isolate;
+}
+#stage .compareBoard[data-updating='true'] figcaption b {
+  color: var(--sub);
+}
+@media (max-width: 700px) {
+  #stage.comparing {
+    padding: 0 6px;
+  }
+}
+.split .composite .otherLayer {
+  clip-path: inset(0 0 0 var(--percent));
+}
+#adjust > small {
+  font-size: 11px;
+  color: var(--sub);
+  padding-left: 3px;
+}
+#lab #mix button {
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  white-space: nowrap;
+}
+#lab #mix button:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+#lab #mix #endName {
+  color: var(--accent);
+}
+#lab #mix #startName {
+  color: #c3c9d2;
+}
+#stage .lensView:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+#lab.isAdjusting ~ main .setting.linkedSetting {
+  background: var(--active);
+}
+#lab.isAdjusting ~ main .setting.linkedSetting label:first-child {
+  color: var(--accent);
+}
+#stage .compareBoard.overlay .composite .lensWindow {
+  isolation: isolate;
+}
+#stage .compareBoard.overlay.split .lensView:focus-visible {
+  outline-offset: 0;
+}
+.imageLayer {
+  isolation: isolate;
+  will-change: transform;
+}
+.lensWindow .ruler .grip::after {
+  left: clamp(-8px, 0px, 8px);
+}
+#stage.atEdge .ruler {
+  visibility: hidden;
+}
+#stage .compareBoard .imageLayer > .app {
+  pointer-events: none;
+}
+#stage .compareBoard .lensView {
+  scrollbar-gutter: auto;
+}

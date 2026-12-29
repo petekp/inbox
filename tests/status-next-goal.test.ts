@@ -88,7 +88,7 @@ test('reads GOAL: - or GOAL: none as no goal', () => {
 })
 
 test('the call is asked for the goal while no goal runs', () => {
-  expect(met().goal?.metAt).not.toBeNull()
+  expect(met().goal?.metAt).toBe(20 * MIN)
   expect(isAsked(met())).toBe(true)
   expect(isAsked(null)).toBe(true)
   expect(
@@ -172,8 +172,7 @@ test('an answer that meets the goal with no GOAL line is asked whether the excha
   const kept = none.applied && applyStatus(running, none.applied, 25 * MIN, new Set())
 
   expect(none.prompts).toHaveLength(2)
-  expect(kept?.goal).toMatchObject({ text: 'Import ready to demo' })
-  expect(kept?.goal?.metAt).not.toBeNull()
+  expect(kept?.goal).toMatchObject({ text: 'Import ready to demo', metAt: 25 * MIN })
 })
 
 test('an answer of only GOAL: - changes nothing but the note of the work it judged', () => {

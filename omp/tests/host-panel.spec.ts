@@ -144,8 +144,7 @@ test('the /inbox command reports the counts, and /inbox demo reports the demo co
   await record({ kind: 'task', ask: 'Try the CLI by hand' })
   await w.commands.get('inbox').handler('', makeCtx())
   await w.commands.get('inbox').handler('demo', makeCtx())
-  expect(w.notices[0]).toBe('Asks 1, Finds 0')
-  expect(w.notices[1]).not.toBe(w.notices[0])
+  expect(w.notices).toEqual(['Asks 1, Finds 0', 'Asks 7, Finds 4'])
 })
 
 const tick = () => new Promise(resolve => setTimeout(resolve, 5))
@@ -220,8 +219,9 @@ test('/inbox demo draws the shared demo data and sends nothing', async () => {
   const panel = components[0]
   await until(() => panel.render(100).join('\n').includes('Buttons here send nothing.'))
   expect(panel.render(100).join('\n')).toContain('Buttons here send nothing.')
-  panel.handleInput('enter')
-  await tick()
+  panel.handleInput('e')
+  await until(() => panel.render(100).join('\n').includes('Explaining…'))
+  await settle()
   expect(w.sent).toEqual([])
   panel.handleInput('\x1b')
   await opened

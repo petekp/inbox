@@ -94,7 +94,7 @@ component SessionList
             color="ink.primary"
             font-size=(rail ? 13 : 14)
         if error != ""
-          ActionBanner(tone="error", title="", body=error, label=(canRetry ? "Try again" : ""), disabled=false, testId="", onPress=onRetry)
+          ActionBanner(tone="error", title="", body=error, label=(canRetry ? "Try again" : ""), disabled=false, held=false, testId="", onPress=onRetry)
         if unsearched
           for s in scopeEntries key=s.id
             SessionRow(s=s, selected=selected, rail=rail, onSelect=onSelect)

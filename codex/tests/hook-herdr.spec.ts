@@ -188,7 +188,8 @@ test('$inbox:open alone opens the panel and blocks the prompt, and any other pro
   assert.equal(s.presence.isTurnRunning, false)
 
   const typed = await handleHook(input('UserPromptSubmit', { prompt: '$inbox:open the PR', turn_id: 'u2' }), deps)
-  assert.notEqual(typed?.decision, 'block')
+  assert.equal(typed, null)
+  assert.equal((await readState(dir, 's1')).presence.isTurnRunning, true)
 })
 
 test('a Codex CLI in a Herdr terminal opens the panel at its first waiting question, once per session', async () => {
