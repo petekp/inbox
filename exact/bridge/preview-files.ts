@@ -61,6 +61,9 @@ function decodedAs(encoding: string, bytes: Buffer): string | null {
   }
 }
 
+/** A file's text, without a byte-order mark, or null when it is not UTF-8. */
+export const utf8Text = (bytes: Buffer): string | null => decodedAs('utf-8', bytes)
+
 /** A page's text, in the encoding a browser would read it in: its byte-order mark's, UTF-8, or the one it declares. */
 export function pageText(bytes: Buffer): string {
   const mark = bytes.subarray(0, 2).toString('hex')
@@ -80,7 +83,7 @@ export function kindOf(name: string, bytes: Buffer): PreviewKind {
   if (isPicture(name)) return 'picture'
   if (extensionOf(name) === 'pdf') return bytes.subarray(0, 5).toString('latin1') === '%PDF-' ? 'pdf' : 'other'
   const hasTextName = TEXT_FILE.test(name) || TEXT_NAME.test(name)
-  return hasTextName && !bytes.includes(0) && decodedAs('utf-8', bytes) !== null ? 'text' : 'other'
+  return hasTextName && !bytes.includes(0) && utf8Text(bytes) !== null ? 'text' : 'other'
 }
 
 /**

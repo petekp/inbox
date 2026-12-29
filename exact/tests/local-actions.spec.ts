@@ -256,6 +256,22 @@ test('opening a file shows it as it was then, and refuses a missing file, a link
   await writeFile(note, 'A private fixture note.')
 }, 15000)
 
+test('a step that puts a file on the clipboard gives the device its text as it is now, and says why it cannot', async () => {
+  const reply = join(root, 'sample-reply.md')
+  const copy = async () => {
+    const response = await post('/api/local', request('Copy the text in sample-reply.md'))
+    return (await response.json()) as Result<'prepareLocal'>
+  }
+  expect((await copy()).effects).toMatchObject([{ kind: 'copy', value: 'Looks good.\n', isCommand: false }])
+  await writeFile(reply, new Uint8Array([0x89, 0xff]))
+  expect((await copy()).error).toBe('Could not copy the text in sample-reply.md: it is not a text file.')
+  await writeFile(reply, 'x'.repeat(1024 * 1024 + 1))
+  expect((await copy()).error).toBe('Could not copy the text in sample-reply.md: it is over 1 MB.')
+  await rm(reply)
+  expect((await copy()).error).toBe('Couldn’t read this file on the agent’s computer.')
+  await writeFile(reply, 'Looks good.\n')
+})
+
 test('a comparison an agent wrote is drawn by Inbox’s own page', async () => {
   const work = (await (
     await post('/api/local', request('Open sample-comparison.html'))

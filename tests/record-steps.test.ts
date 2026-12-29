@@ -240,6 +240,48 @@ describe("a record's steps", () => {
     ])
   })
 
+  test('a step that only puts a file or a text on the clipboard copies that text, and any other command copies itself', () => {
+    const effectOf = (command: string) => {
+      const task = record(EMPTY, { kind: 'task', ask: 'Send the reply', steps: [command] }).ledger.items[0]
+      const [step] = task ? stepsOf(task, NO_SESSION_PRS) : []
+      const [effect] = task && step ? stepEffects(task, step) : []
+      return { label: step?.label, effect }
+    }
+    expect(effectOf('pbcopy < /Users/me/notes/reply.md')).toEqual({
+      label: 'Copy the text in reply.md',
+      effect: { kind: 'copy-file', path: '/Users/me/notes/reply.md', name: 'the text in reply.md' },
+    })
+    const paths = [
+      ["pbcopy < '/tmp/my reply.md'", '/tmp/my reply.md'],
+      ['pbcopy < /tmp/my\\ reply.md', '/tmp/my reply.md'],
+      ['cat ~/reply.md | pbcopy', '~/reply.md'],
+      ['cat "drafts/reply.md" | wl-copy', 'drafts/reply.md'],
+      ['xclip -selection clipboard < reply.md', 'reply.md'],
+    ] as const
+    for (const [command, path] of paths) expect(effectOf(command).effect).toMatchObject({ kind: 'copy-file', path })
+    for (const command of ["echo 'Approved, ship it' | pbcopy", "printf %s 'Approved, ship it' | pbcopy"])
+      expect(effectOf(command)).toEqual({
+        label: 'Copy the text “Approved, ship it”',
+        effect: { kind: 'copy', text: 'Approved, ship it', name: 'the text “Approved, ship it”', isCommand: false },
+      })
+    const commands = [
+      'pbcopy < $DRAFT',
+      'pbcopy < "$(ls -t | head -1)"',
+      'pbcopy < drafts/*.md',
+      "pbcopy < '~/reply.md'",
+      'pbcopy < ~sam/reply.md',
+      'cat a.md b.md | pbcopy',
+      'cat -n reply.md | pbcopy',
+      'cat reply.md | sort | pbcopy',
+      'pbcopy < reply.md && open https://example.com',
+      "echo 'one\\ntwo' | pbcopy",
+      "printf '%d' | pbcopy",
+      'pbpaste > reply.md',
+    ]
+    for (const command of commands) expect(effectOf(command).effect).toMatchObject({ kind: 'copy', text: command })
+    expect(effectOf('On the test Mac: pbcopy < reply.md').effect).toMatchObject({ text: 'pbcopy < reply.md' })
+  })
+
   test('a task recorded again keeps a step for each computer the same command is for', () => {
     const ask = 'Check the tool version on each Mac'
     const first = record(EMPTY, { kind: 'task', ask, steps: ['tool --info', 'On Mac A: tool --info'] })

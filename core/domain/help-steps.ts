@@ -1,4 +1,6 @@
 import type { Help, Item } from '../../types'
+import { clipboardStep } from './clipboard-steps'
+import type { FileCopy } from './clipboard-steps'
 import { baseName } from './open-targets'
 import { linkCopy, pathCopy } from './other-machine'
 import type { OtherMachine } from './other-machine'
@@ -26,10 +28,13 @@ function copiedCommandLabel(help: Extract<Help, { kind: 'terminal' }>): string {
     : commandLabel(`for ${help.computer}: ${help.name ?? help.command}`)
 }
 
-function helpLabel(help: Help): string {
+/** What one press of a step's button does: a step as it is saved, or the copy its command makes. */
+type StepPart = Help | FileCopy
+
+function helpLabel(help: StepPart): string {
   return help.kind === 'open'
     ? `Open ${baseName(help.path)}`
-    : help.kind === 'copy'
+    : help.kind === 'copy' || help.kind === 'copy-file'
       ? `Copy ${help.name ?? 'snippet'}`
       : help.kind === 'run'
         ? `Run ${help.name ?? commandLabel(help.command)}`
@@ -42,7 +47,7 @@ function helpLabel(help: Help): string {
  * A row's step: its button's label and what it does. `hostLabel` is set when a look on another computer draws the step
  * otherwise than the session's host does. A press names the step by the host's label, which the host checks.
  */
-export type HelpStep = { label: string; step: Help[]; hostLabel?: string }
+export type HelpStep = { label: string; step: StepPart[]; hostLabel?: string }
 
 type TrackedPr = { ref: string; url: string | null }
 
@@ -55,7 +60,7 @@ export const NO_SESSION_PRS: SessionPrs = { tracked: [], repo: null }
  * A row's steps, each its own button, except that a snippet to copy and a file to open share one, as when a line goes
  * into the file. A command typed in the agent's prompt goes into no file.
  */
-function steps(helps: Help[]): HelpStep[] {
+function steps(helps: StepPart[]): HelpStep[] {
   const copy = helps.find(h => h.kind === 'copy' && !isPromptCommand(h.text))
   const open = helps.find(h => h.kind === 'open')
   if (!copy || !open || copy.kind !== 'copy' || open.kind !== 'open')
@@ -166,7 +171,7 @@ function prSteps(item: Item, { tracked, repo }: SessionPrs): HelpStep[] {
 /**
  * A help that opens a path, a loopback link or an app link, which only the session's machine can open, as a copy of it.
  */
-function helpThere(help: Help, there: OtherMachine): Help {
+function helpThere(help: StepPart, there: OtherMachine): StepPart {
   const copy =
     help.kind === 'open'
       ? there.canOpenFiles
@@ -196,7 +201,8 @@ function stepThere(s: HelpStep, there: OtherMachine): HelpStep {
 
 /** A row's steps. `there` is the session's machine when the look runs on another computer, else null. */
 export function stepsOf(item: Item, prs: SessionPrs, there: OtherMachine | null = null): HelpStep[] {
-  const all = [...steps(item.helps.map(h => withLinkName(h, prs))), ...prSteps(item, prs)]
+  const parts = item.helps.map(h => clipboardStep(h) ?? withLinkName(h, prs))
+  const all = [...steps(parts), ...prSteps(item, prs)]
 
   return there === null ? all : all.map(s => stepThere(s, there))
 }
@@ -205,10 +211,12 @@ export function stepIconKind(step: HelpStep | undefined): 'run' | 'copy' | 'open
   if (!step) return undefined
   if (step.step.some(h => h.kind === 'run')) return 'run'
   const first = step.step[0]?.kind
-  return first === 'copy' || first === 'terminal' ? 'copy' : first === 'open' || first === 'link' ? 'open' : undefined
+  if (first === undefined) return undefined
+
+  return first === 'open' || first === 'link' ? 'open' : 'copy'
 }
 
-function helpEffect(item: Item, help: Help): Effect {
+function helpEffect(item: Item, help: StepPart): Effect {
   switch (help.kind) {
     case 'run':
       return { kind: 'send', text: messages.run(item, help.command), by: { id: item.id, action: 'run' } }
@@ -218,6 +226,8 @@ function helpEffect(item: Item, help: Help): Effect {
       return { kind: 'open', target: help.url, name: help.name ?? linkName(help.url) }
     case 'copy':
       return { kind: 'copy', text: help.text, name: help.name ?? 'snippet', isCommand: false }
+    case 'copy-file':
+      return help
     case 'terminal': {
       const name = help.name ?? clipLabel(help.command, 32)
       return help.computer === undefined

@@ -2,7 +2,8 @@ import { pressRowId } from '../../core/view/pr-press'
 import { isRemoteRowDigest } from '../../core/remote/remote-commands'
 import { keepDownload } from './artifacts'
 import { openPreview, type Opener, type PreviewSource } from './previews'
-import { viewerType } from './preview-files'
+import { copyProblem, COPIED_FILE_LIMIT } from '../../core/domain/file-text'
+import { readAgentFile, utf8Text, viewerType } from './preview-files'
 import { isFilePath } from './row-view'
 import { currentView } from './view'
 import { selectedBinding } from './catalog'
@@ -117,6 +118,17 @@ async function fileEffect(
     : { ...shown, kind: 'preview', value: `/api/previews/${token}/frame` }
 }
 
+/** The text of the file a Copy step names, as it is now on the agent's computer. */
+async function copiedFile({ binding, path, projectFolder }: PreviewSource, name: string): Promise<string> {
+  const { bytes } = await readAgentFile(binding, path, projectFolder)
+  const text = utf8Text(bytes)
+  const problem =
+    bytes.length > COPIED_FILE_LIMIT ? 'it is over 1 MB' : text === null ? 'it is not a text file' : copyProblem(text)
+  if (text === null || problem !== null) throw new Error(`Could not copy ${name}: ${problem}.`)
+
+  return text
+}
+
 /** The address of the tab a browser opens for a press, whose file `filePressOf` finds. */
 const tabAddress = ({ session, key, row, version }: PressIdentity) =>
   `/preview/open?${new URLSearchParams({ session, key, row, version })}`
@@ -131,8 +143,11 @@ export async function prepareLocal(value: unknown, opener: Opener, hasPictureVie
   const effects: Work['effects'] = []
   for (const effect of action.effects) {
     if (effect.kind === 'copy') {
-      if (Buffer.byteLength(effect.text) > 1024 * 1024) throw new Error('This text is too large to copy here.')
+      if (Buffer.byteLength(effect.text) > COPIED_FILE_LIMIT) throw new Error('This text is too large to copy here.')
       effects.push({ ...NO_HEADER, kind: 'copy', value: effect.text, name: effect.name, isCommand: effect.isCommand })
+    } else if (effect.kind === 'copy-file') {
+      const text = await copiedFile(sourceOf(action.files, effect.path), effect.name)
+      effects.push({ ...NO_HEADER, kind: 'copy', value: text, name: effect.name, isCommand: false })
     } else if (effect.kind === 'open') {
       if (!/^https:/i.test(effect.target)) {
         const source = sourceOf(action.files, effect.target)

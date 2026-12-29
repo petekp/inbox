@@ -133,6 +133,7 @@ if (process.env.INBOX_FIXTURE_WORK_FOLD === '1' && state.ledger.overview) {
 }
 const noteFile = join(root, 'sample-note.txt')
 await writeFile(noteFile, 'A private fixture note.')
+await writeFile(join(root, 'sample-reply.md'), 'Looks good.\n')
 await writeFile(
   join(root, 'sample-comparison.html'),
   '<script>UNTRUSTED_FIXTURE_SCRIPT()</script><plaintext id="compare-data" hidden>' +
@@ -150,6 +151,7 @@ artifactTask.helps = [
   { kind: 'run', command: 'npm run calibrate', name: 'calibration' },
   { kind: 'open', path: noteFile },
   { kind: 'open', path: join(root, 'sample-comparison.html') },
+  { kind: 'terminal', command: `pbcopy < ${join(root, 'sample-reply.md')}`, name: null },
 ]
 const setupTask = state.ledger.items.find(item => item.id === 'i18')
 if (!setupTask) throw new Error('The fixture has no setup task.')
