@@ -10,7 +10,8 @@ import { NO_HOLDS, QUEUED_AFTER_MS } from '../core/view/timing'
 import { fakeHost } from './session-fake-host'
 import { memoryCommandStore } from './memory-command-store'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
-import { notePrompt, withSentArrived } from '../core/runtime/session-turns'
+import { withTextArrived } from '../core/runtime/message-moves'
+import { notePrompt } from '../core/runtime/session-turns'
 import { emptySession } from '../core/view/session-files'
 import type { Session } from '../types'
 
@@ -175,13 +176,13 @@ test('an Explain message accepted while its result could not be saved reads arri
   const { id, outcome, after } = await explainOn(host, during)
   const [attempt] = after.sent
   if (!attempt) throw new Error('the attempt was not kept')
-  const arrived = await host.update(s => withSentArrived(s, attempt.text))
+  const arrived = await host.update(s => withTextArrived(s, attempt.text).state)
 
   expect(outcome.isUnconfirmed).toBe(true)
   expect(arrived.lastActions[id]?.delivery?.state).toBe('arrived')
 })
 
-test('an arrival after an uncertain attempt with the same text takes both records, so the next press of that text reads arrived', () => {
+test('an arrival after an uncertain attempt with the same text settles both, and so does the next press’s arrival', () => {
   const record = (deliveryId: string, phase: 'uncertain' | 'accepted', at: number) => ({
     text: 'Continue',
     press: null,
@@ -203,14 +204,14 @@ test('an arrival after an uncertain attempt with the same text takes both record
     },
   })
   const cutOff = { ...emptySession(), sent: [record('d1', 'uncertain', 1), record('d2', 'accepted', 2)] }
-  const first = withSentArrived({ ...cutOff, lastActions: pressed('d2', 2) }, 'Continue')
-  const second = withSentArrived(
+  const first = withTextArrived({ ...cutOff, lastActions: pressed('d2', 2) }, 'Continue').state
+  const second = withTextArrived(
     { ...first, sent: [...first.sent, record('d3', 'accepted', 3)], lastActions: pressed('d3', 3) },
     'Continue',
-  )
+  ).state
 
   expect(first.sent).toEqual([])
-  expect(first.lastActions.session?.delivery?.state).toBe('unconfirmed')
+  expect(first.lastActions.session?.delivery?.state).toBe('arrived')
   expect(second.lastActions.session?.delivery?.state).toBe('arrived')
 })
 

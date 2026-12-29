@@ -1,6 +1,7 @@
 // The form the Codex app gives a person's answer to a dialog question: writing an inbox answer in it, and reading the
 // answers a user message gives in it.
 
+import { answeredAgainText } from '../../core/domain/inbox-text'
 import { messages } from '../../core/domain/press-messages'
 import type { DialogLink, Item } from '../../types'
 
@@ -13,10 +14,12 @@ export const DIALOG_TOOL = 'request_user_input_async'
  */
 function dialogReply(link: DialogLink, answer: string): string {
   const questionItemId = JSON.stringify([DIALOG_TOOL, link.callId, link.index])
-  const reply = [{ questionItemId, question: link.question, answer }]
 
-  return `<send_user_message_question_reply>\n${JSON.stringify(reply)}\n</send_user_message_question_reply>`
+  return replyForm([{ questionItemId, question: link.question, answer }])
 }
+
+const replyForm = (replies: object[]) =>
+  `<send_user_message_question_reply>\n${JSON.stringify(replies)}\n</send_user_message_question_reply>`
 
 const REPLY_FORM = /^<send_user_message_question_reply>\s*([\s\S]*?)\s*<\/send_user_message_question_reply>$/
 
@@ -47,6 +50,16 @@ export function dialogAnswersOf(text: string): DialogAnswer[] {
       ? [{ callId: id[1] as string, index: id[2] as number, answer }]
       : []
   })
+}
+
+/** Two messages that answer one question as one. When `later` answers a dialog, the whole message keeps that form. */
+export function answeredAgain(earlier: string, later: string): string {
+  const [first] = dialogAnswersOf(earlier)
+  const before = first?.answer ?? earlier
+  if (dialogAnswersOf(later).length === 0) return answeredAgainText(before, later)
+  const replies = parsed(REPLY_FORM.exec(later.trim())?.[1]) as { answer: string }[]
+
+  return replyForm(replies.map(reply => ({ ...reply, answer: answeredAgainText(before, reply.answer) })))
 }
 
 /** An answer to a question linked to an open dialog question goes in the dialog's form, which closes the dialog. */

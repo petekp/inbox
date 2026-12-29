@@ -1,6 +1,6 @@
 import type { Place } from './status'
 import type { TurnDialogQuestion } from './items'
-import type { LastAction, RowNote, TypedWords } from './press'
+import type { HeldSend, LastAction, RowNote, TypedWords } from './press'
 import type { Ledger, PrView } from './ledger'
 import type { Absence, ActiveTurn, LastHere, TurnEnd, TypedTime } from './presence'
 
@@ -356,6 +356,7 @@ export type Session = {
     deliveryId: string | null
     phase?: 'attempting' | 'accepted' | 'uncertain'
     commandIds?: string[]
+    held?: HeldSend[]
     /**
      * The process that sends the message while it is `attempting`, as a host with a command log names itself. Absent
      * in older records and in a host with no command log.

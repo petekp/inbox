@@ -17,7 +17,8 @@ import { IN_SHARED_DAEMON, OUTSIDE_HERDR } from './inbox-command'
 import { isUnderSharedDaemon, withoutSharedTerminal } from './shared-daemon'
 import { handleHook } from './hook'
 import { turnRunner } from './lost-turn'
-import type { HookInput } from './hook'
+import { waitingOnWrite } from './waiting-mark'
+import type { HookInput } from './hook-input'
 import { dataDir } from './data-dir'
 import { run } from '../../node-host/run'
 import { readState, useQuestionHistory } from './state'
@@ -44,6 +45,7 @@ async function main() {
     onWrite: eachOnWrite(
       herdrOnWrite(process.env, run, dir, Date.now),
       summaryOnWrite(process.env, dir, Date.now, codexPid),
+      waitingOnWrite(dir),
     ),
     herdrTerminal: herdrTerminal(process.env, 'codex', run, dir, codexPid, herdrLog(dir)),
     openPanel: async () => {

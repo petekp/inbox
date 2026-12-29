@@ -15,6 +15,9 @@ type FinishedCommand = { command: string; output: string }
 /** The Codex tool that writes the agent's plan: the rows of the plan, each with a step and a status. */
 const PLAN_TOOL = 'update_plan'
 
+/** The start of the user message Codex saves for what a Stop hook gives the agent. */
+export const HOOK_TEXT = '<hook_prompt'
+
 const MARKERS = ['"task_started"', DIALOG_TOOL, '"user"', '"AgentMessage"', '"assistant"', ...UNRAN_MARKERS]
 
 /**
@@ -56,6 +59,8 @@ export function turnEventOf(line: string): TurnEvent | null {
 export type Dialog = {
   callId: string | null
   questions: DialogQuestion[]
+  /** Whether Codex has answered the call, which a hook can still refuse until then. */
+  isOpened: boolean
   isFollowedByMessage: boolean
   answers: Record<number, string>
 }
@@ -74,16 +79,19 @@ export type TurnRows = {
   unranDelegates: string[]
 }
 
-/** The `turn_trigger` of a `task_started` row, or null when it has none or names a parent turn. */
+/** What `turnTriggers` gives for a turn that another agent's turn started, whatever trigger its row names. */
+const ANOTHER_AGENT = 'another_agent'
+
+/** The `turn_trigger` of a `task_started` row, or null when it has none. */
 function triggerOf(row: RolloutRow): string | null {
   const attribution = record(record(row.payload).turn_attribution)
 
-  return textOf(attribution.parent_turn_id) === '' ? textOf(attribution.turn_trigger) || null : null
+  return textOf(attribution.parent_turn_id) === '' ? textOf(attribution.turn_trigger) || null : ANOTHER_AGENT
 }
 
 /**
- * What started each turn whose start `lines` hold, by turn id, as Codex names it. Null when the row does not say, or when
- * another agent's turn started it.
+ * What started each turn whose start `lines` hold, by turn id, as Codex names it, or `ANOTHER_AGENT`. Null when the row
+ * does not say.
  */
 export function turnTriggers(lines: string[]): Map<string, string | null> {
   const triggers = new Map<string, string | null>()
@@ -97,7 +105,39 @@ export function turnTriggers(lines: string[]): Map<string, string | null> {
   return triggers
 }
 
-function* linesOfTurn(lines: string[], turnId: string | undefined) {
+/** Whether a row is a message to the agent, as the prompt of its turn is. */
+const isUserMessage = (row: RolloutRow) =>
+  row.type === 'response_item' && record(row.payload).type === 'message' && record(row.payload).role === 'user'
+
+/**
+ * The turn events of `lines`, oldest first, without the turns no prompt started. Codex logs a turn for `/compact` and
+ * for a prompt a hook blocked, as Inbox blocks `$inbox`. Such a turn completes with no reply and holds no user message.
+ * `isCut` says that no event is left before such a turn, so an earlier part of the log can hold what came before it.
+ */
+export function promptedTurnEvents(lines: string[]): { events: (TurnEvent & { at: number })[]; isCut: boolean } {
+  let events: (TurnEvent & { at: number })[] = []
+  let isCut = false
+  let hasPrompt = false
+  for (const line of lines) {
+    const event = turnEventOf(line)
+    if (event === null) {
+      hasPrompt ||= line.includes('"user"') && isUserMessage(jsonRecord(line) as RolloutRow)
+      continue
+    }
+    const row = jsonRecord(line)
+    const isStartHeld = events.some(e => e.kind === 'started' && e.id === event.id)
+    const hasNoReply = event.kind === 'completed' && record(row.payload).last_agent_message === null
+    if (event.kind === 'started') hasPrompt = false
+    if (hasNoReply && isStartHeld && !hasPrompt) events = events.filter(e => e.id !== event.id)
+    else events.push({ ...event, at: Date.parse(textOf(row.timestamp)) })
+    if (hasNoReply && (!isStartHeld || events.length === 0)) isCut = true
+  }
+
+  return { events, isCut }
+}
+
+/** The lines of turn `turnId`, or of the newest one. When `lines` hold no turn's start, all of them count. */
+export function* linesOfTurn(lines: string[], turnId: string | undefined) {
   const spans: { start: number; end: number }[] = []
   let wanted = turnId
   let end = lines.length
@@ -182,11 +222,14 @@ export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
         turn.dialogs.push({
           callId: p.call_id ?? null,
           questions: dialogQuestions(args.questions),
+          isOpened: false,
           isFollowedByMessage: false,
           answers: {},
         })
       } else if (row.type === 'response_item' && p.type === 'message' && p.role === 'user') {
-        const replies = dialogAnswersOf(contentText(p.content))
+        const text = contentText(p.content)
+        if (text.startsWith(HOOK_TEXT)) continue
+        const replies = dialogAnswersOf(text)
         turn.dialogs = turn.dialogs.map(d => {
           const given = replies.filter(r => r.callId === d.callId).map(r => [r.index, r.answer] as const)
 
@@ -198,7 +241,10 @@ export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
       } else if (row.type === 'response_item' && p.type === 'function_call_output' && p.call_id) {
         const call = turn.calls.get(p.call_id)
         const output = outputText(p.output)
-        if (call && !isUnranOutput(output)) turn.called.push({ command: call.command, output })
+        const dialog = turn.dialogs.find(d => d.callId === p.call_id)
+        if (isUnranOutput(output)) turn.dialogs = turn.dialogs.filter(d => d !== dialog)
+        else if (dialog) dialog.isOpened = true
+        else if (call) turn.called.push({ command: call.command, output })
       }
     }
     const unran = unranCalls(turn.rows)
@@ -235,6 +281,13 @@ function recordDialogAnswers(answers: DialogAnswers, row: RolloutRow): void {
     answers.set(reply.callId, { ...answers.get(reply.callId), [reply.index]: reply.answer })
 }
 
+/** The ids of the calls Codex refused to run. */
+function refusedCalls(rows: RolloutRow[]): ReadonlySet<string> {
+  const outputs = rows.map(row => record(row.payload)).filter(p => p.type === 'function_call_output')
+
+  return new Set(outputs.filter(p => isUnranOutput(outputText(p.output))).map(p => textOf(p.call_id)))
+}
+
 /**
  * The conversation of one turn's rows. Codex 0.163 writes each message twice, as an item and as a `response_item`,
  * so the `response_item` copy is read only when the turn has no item rows.
@@ -243,6 +296,7 @@ function turnsOf(rows: RolloutRow[], cwd: string, answers: DialogAnswers, isInte
   const hasMessageRows = rows.some(row => isItem(row, 'UserMessage', 'AgentMessage'))
   const hasCommandRows = rows.some(row => isItem(row, 'CommandExecution'))
   const unran = new Set(unranCalls(rows).lines)
+  const refused = refusedCalls(rows)
   const turns: Turn[] = []
   const agentTurn = (): Turn => {
     const last = turns.at(-1)
@@ -272,6 +326,7 @@ function turnsOf(rows: RolloutRow[], cwd: string, answers: DialogAnswers, isInte
       else if (p.type === 'message' && !hasMessageRows && p.role === 'assistant')
         turns.push({ role: 'agent', text: contentText(p.content), activity: [] })
       else if (p.type === 'function_call' && p.name === DIALOG_TOOL) {
+        if (refused.has(textOf(p.call_id))) continue
         const questions = dialogQuestions(jsonRecord(p.arguments).questions)
         const callId = textOf(p.call_id)
         act(dialogLines({ questions, answers: (callId === '' ? undefined : answers.get(callId)) ?? {} }, isInterrupted))

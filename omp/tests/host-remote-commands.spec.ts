@@ -80,17 +80,21 @@ async function withHerdrApp() {
 const NOT_SENT = { state: 'failed', delivered: false, pendingDelivery: false }
 const REASON = 'the run stopped before the agent read it'
 
-test('a remote answer that Escape withdraws reads failed in its command log and receipt, and Not sent on its question', async () => {
+test('a remote answer that Escape withdraws waits in its command log and receipt for the next typed message', async () => {
   const herdr = await withHerdrApp()
   const id = herdr.rowId('question')
   await herdr.send({ action: 'answer', id, option: 'Node' })
   await herdr.abortBeforeRead()
 
-  expect(herdr.command()).toMatchObject({ ...NOT_SENT, error: REASON })
-  expect(herdr.receipt()).toMatchObject(NOT_SENT)
-  const view = await herdr.view()
-  expect(view.needsYou.questions.map(r => r.id)).toContain(id)
-  expect(view.lastActions[id]?.delivery).toMatchObject({ state: 'failed', reason: REASON })
+  const waiting = { state: 'applied', delivered: false, pendingDelivery: true, deliveryId: null }
+  expect(herdr.command()).toMatchObject(waiting)
+  expect(herdr.receipt()).toMatchObject({ state: 'applied', delivered: false, pendingDelivery: true })
+  expect((await herdr.view()).lastActions[id]?.delivery).toMatchObject({ state: 'held', waitsForMessage: true })
+
+  await call('input', { type: 'input', text: 'go on', source: 'interactive' })
+  await prompt('go on')
+  await settle()
+  expect(herdr.command()).toMatchObject({ state: 'applied', delivered: true, pendingDelivery: false })
 })
 
 test('a withdrawn remote answer reads not sent when the person types before the run’s end is saved, and their editor text stays', async () => {

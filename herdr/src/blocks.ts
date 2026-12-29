@@ -81,7 +81,10 @@ export type Button = {
   isOption?: true
   /** A step that opens something, whose label a ↗ follows. */
   isOpening?: true
-  /** When the time this button offers runs out, as Undo's does. It draws the time left as a fill that empties. */
+  /**
+   * When the time this button offers runs out, as Undo's does. It draws the time left as a fill that empties. Infinity
+   * draws none, for a Cancel that has no end.
+   */
   runsOutAt?: number
   /** A spent Undo. It takes no press and fades out, and its place stays empty, so the row does not change shape. */
   isSpent?: true

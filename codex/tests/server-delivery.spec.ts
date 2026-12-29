@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
+import { withQueueNotConfirmed } from '../../core/runtime/message-moves'
+import { withUnconfirmed } from '../../core/view/press-reducer'
 import { NO_HOLDS } from '../../core/view/timing'
 import { notePrompt, viewOf } from '../src/core'
 import { makeServer } from '../src/server'
@@ -54,7 +56,7 @@ test('an accepted queue survives a failed final state write as an unconfirmed pr
   assert.equal(s.sent[0]?.text, 'Re "Ship it?": Yes')
 })
 
-test('an unknown older send keeps an identical arrival from certifying the newer press, and the arrival takes both records', async () => {
+test('a press repeated after one whose send was lost reads queued, and one arrival settles both', async () => {
   const { dir } = await setup(0)
   let queues = 0
   const handle = makeServer({
@@ -86,14 +88,12 @@ test('an unknown older send keeps an identical arrival from certifying the newer
     s.sent.map(x => x.phase),
     ['uncertain', 'accepted'],
   )
-  assert.equal(s.lastActions.i1?.delivery?.state, 'unconfirmed')
+  assert.equal(s.lastActions.i1?.delivery?.state, 'queued')
 
   const afterFirst = notePrompt(s, s.sent[0]!.text, 200).state
-  const afterSecond = notePrompt(afterFirst, s.sent[0]!.text, 210).state
   assert.equal(afterFirst.sent.length, 0)
-  assert.equal(afterSecond.sent.length, 0)
-  assert.equal(afterSecond.lastActions.i1?.delivery?.state, 'unconfirmed')
-  assert.equal(afterFirst.turn.press, null)
+  assert.equal(afterFirst.lastActions.i1?.delivery?.state, 'arrived')
+  assert.deepEqual(afterFirst.turn.press, { id: 'i1', action: 'explain' })
 })
 
 test('same-millisecond identical sends on different rows acknowledge only their own delivery', async () => {
@@ -108,12 +108,12 @@ test('same-millisecond identical sends on different rows acknowledge only their 
   assert.equal(queued.sent[0]!.text, queued.sent[1]!.text)
   const first = notePrompt(queued, queued.sent[0]!.text, 110).state
   assert.equal(first.lastActions.i1?.delivery?.state, 'arrived')
-  assert.equal(first.lastActions.i2?.delivery?.state, 'unconfirmed')
+  assert.equal(first.lastActions.i2?.delivery?.state, 'queued')
   const second = notePrompt(first, first.sent[0]!.text, 120).state
   assert.equal(second.lastActions.i2?.delivery?.state, 'arrived')
 })
 
-test('a Fix left unconfirmed after one indistinguishable arrival keeps its finding listed with Fix on offer', async () => {
+test('a Fix lost after an identical one arrived keeps its finding listed with Fix on offer', async () => {
   let at = 100
   const { dir, call } = await setup(0, () => at)
   await updateState(dir, 's1', s => ({
@@ -134,15 +134,17 @@ test('a Fix left unconfirmed after one indistinguishable arrival keeps its findi
   const queued = await readState(dir, 's1')
   assert.equal(queued.sent[0]!.text, queued.sent[1]!.text)
   const first = notePrompt(queued, queued.sent[0]!.text, 210).state
-  assert.equal(first.lastActions.f2?.delivery?.state, 'unconfirmed')
+  assert.equal(first.lastActions.f1?.delivery?.state, 'arrived')
+  assert.equal(first.lastActions.f2?.delivery?.state, 'queued')
+  const lost = withQueueNotConfirmed(first)
   for (const now of [210, 210 + SETTLE_WINDOW_MS + 1]) {
-    const row = viewOf(first, now, { ...NO_HOLDS, shownSince: 100 }).findings.rows.find(r => r.id === 'f2')
+    const row = viewOf(lost, now, { ...NO_HOLDS, shownSince: 100 }).findings.rows.find(r => r.id === 'f2')
     assert.deepEqual(row?.feedback, { is: 'unconfirmed', label: 'Not confirmed: Address', at: 200 })
     assert.ok(row?.actions.some(action => action.label === 'Fix'))
   }
 })
 
-test('an answered question whose send is unconfirmed stays settled with that delivery while the tab shows it, and leaves after its settle window', async () => {
+test('an answered question an earlier build left unconfirmed stays settled with that delivery while the tab shows it, and leaves after its settle window', async () => {
   let at = 100
   const { dir, call } = await setup(0, () => at)
   await updateState(dir, 's1', s => ({
@@ -155,7 +157,7 @@ test('an answered question whose send is unconfirmed stays settled with that del
     await pollTab(call)
   }
   const queued = await readState(dir, 's1')
-  const first = notePrompt(queued, queued.sent[0]!.text, at).state
+  const first = { ...queued, lastActions: withUnconfirmed(queued.lastActions, queued.sent[1]!.text) }
   const later = viewOf(first, at + SETTLE_WINDOW_MS + 1)
   const shown = viewOf(first, at - 1, { ...NO_HOLDS, shownSince: 0 }).needsYou.questions.find(q => q.id === 'i2')
   assert.equal(shown?.state.is === 'settled' ? shown.state.delivery : null, 'unconfirmed')

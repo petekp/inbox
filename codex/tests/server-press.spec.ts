@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
@@ -12,7 +12,7 @@ import { readState, updateState } from '../src/state'
 import { SETTLE_WINDOW_MS } from '../src/settle'
 import { handleHook } from '../src/hook'
 import { findCli, queueResumeCheck } from '../src/cli'
-import { fakeRunner, hookDeps, input, tempDir } from './helpers'
+import { fakeRunner, hookDeps, input, tempDir, turnRow } from './helpers'
 import { ANSWER, pollTab, queueCalls, setup } from './server-fixtures'
 
 test('an answer waits out its Undo window, then goes into the tab’s thread with the codex binary the hooks saw, and the next prompt reads it as a press', async () => {
@@ -135,7 +135,7 @@ test('a press drawn in another thread, or on a row that changed, reads stale and
   assert.deepEqual(s.lastActions, before.lastActions)
 })
 
-test('an answer pressed while the turn that opened a dialog still runs goes in the form the Codex app reads as the dialog’s answer, reads Queued, and arrives as the press', async () => {
+test('an answer pressed while the turn that opened a dialog still runs goes, once the turn ends, in the form the Codex app reads as the dialog’s answer, reads Queued, and arrives as the press', async () => {
   let at = 100
   const { dir, calls, call } = await setup(0, () => at)
   const transcript = join(tempDir(), 'rollout.jsonl')
@@ -164,10 +164,13 @@ test('an answer pressed while the turn that opened a dialog still runs goes in t
     ...s,
     transcriptPath: transcript,
     ledger: { ...s.ledger, turn: 1 },
-    heard: { ...s.heard, promptAt: 1 },
+    heard: { ...s.heard, promptAt: 1, promptTurns: ['t1'] },
   }))
   await call('inbox_press', ANSWER, { thread_id: 's1' })
   at += SETTLE_WINDOW_MS
+  await pollTab(call)
+  assert.deepEqual(queueCalls(calls), [])
+  appendFileSync(transcript, `\n${turnRow('task_complete', 't1')}\n`)
   await pollTab(call)
   const message = queueCalls(calls)[0]?.[5] ?? ''
   const open = '<send_user_message_question_reply>'
@@ -182,6 +185,32 @@ test('an answer pressed while the turn that opened a dialog still runs goes in t
   const s = await readState(dir, 's1')
   assert.deepEqual(s.turn.press, { id: 'i1', action: 'answer' })
   assert.equal(s.lastActions.i1?.delivery?.state, 'arrived')
+})
+
+test('an answer to a question taken from a dialog that Codex has not yet refused goes as a plain message', async () => {
+  let at = 100
+  const { dir, calls, call } = await setup(0, () => at)
+  const transcript = join(tempDir(), 'rollout.jsonl')
+  const questions = [{ title: 'Ship "v2" now?', options: ['Yes (Recommended)', 'No'] }]
+  const dialogCall = { type: 'function_call', name: 'request_user_input_async', call_id: 'call_7' }
+  const rows = [
+    { type: 'event_msg', payload: { type: 'task_started', turn_id: 't1' } },
+    { type: 'response_item', payload: { ...dialogCall, arguments: JSON.stringify({ questions }) } },
+  ]
+  writeFileSync(transcript, rows.map(row => JSON.stringify(row)).join('\n'))
+  await updateState(dir, 's1', s => ({
+    ...s,
+    transcriptPath: transcript,
+    ledger: { ...s.ledger, turn: 1, items: s.ledger.items.map(i => ({ ...i, isFromDialog: true as const })) },
+    heard: { ...s.heard, promptAt: 1 },
+  }))
+  await call('inbox_press', ANSWER, { thread_id: 's1' })
+  at += SETTLE_WINDOW_MS
+  await pollTab(call)
+  appendFileSync(transcript, `\n${turnRow('task_complete', 't1')}\n`)
+  await pollTab(call)
+
+  assert.match(queueCalls(calls)[0]?.[5] ?? '', /^Re "Ship/)
 })
 
 test('a press reads Explaining… at once, Queued once its message waits QUEUED_AFTER_MS for Codex to take it, then Explaining… until the reply, then ✓', async () => {
@@ -246,13 +275,17 @@ test('a queue command failure leaves the released answer unconfirmed without ret
   at += SETTLE_WINDOW_MS
   await pollTab(call)
   const s = await readState(dir, 's1')
-  assert.equal(s.ledger.closed[0]?.id, 'i1')
+  assert.deepEqual(
+    s.ledger.items.map(i => i.id),
+    ['i1'],
+  )
   assert.equal(s.lastActions.i1?.delivery?.state, 'unconfirmed')
   assert.equal(s.sent[0]?.phase, 'uncertain')
   assert.equal(queueCalls(calls).length, 1)
   const observed = notePrompt(s, s.sent[0]!.text, 200).state
   assert.equal(observed.sent.length, 0)
-  assert.equal(observed.lastActions.i1?.delivery?.state, 'unconfirmed')
+  assert.equal(observed.lastActions.i1?.delivery?.state, 'arrived')
+  assert.deepEqual(observed.ledger.items, [])
 })
 
 test('a server whose environment names no CLI runs its parent when that is a codex, else the codex on PATH', async () => {

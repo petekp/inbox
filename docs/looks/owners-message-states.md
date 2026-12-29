@@ -1,0 +1,73 @@
+# Owners: the states of a sent message
+
+Part of [the look map](../looks.md#who-owns-each-rule).
+
+A press that tells the agent something, such as an answer, sends one message. Try again sends a new message with a new delivery id, also when its words are the same. A message is in one state at a time, and only the functions below move it. They are in `core/runtime/message-moves.ts`, except the ones that hold and release a message, which are in `core/runtime/held-sends.ts` and `core/runtime/held-waits.ts`. All five looks draw the state of the row's latest message, so a change to a move shows in every look.
+
+| State | `delivery.state` | `sent` record | The row reads | The question it answers | Cancel | Try again |
+| --- | --- | --- | --- | --- | --- | --- |
+| Held | `held` | none | "Sending: Yes" | closed | yes | no |
+| Waiting for the person's next message | `held` with `waitsForMessage` | none | "Not sent until you write: Yes" | closed, and its row stays on the list | yes | no |
+| Being sent | `queued`, or `unconfirmed` on a host that sends at once | `attempting` | "Sending: Yes" | closed | no | no |
+| Queued | `queued` | `accepted` | "Queued: Yes" | closed | no | no |
+| Arrived | `arrived` | none | "✓ Yes" | closed | no | no |
+| Not confirmed | `unconfirmed` | `uncertain` | "Not confirmed: Yes" | open | no | yes |
+| Not sent | `failed` | none | "Not sent:" and why | open | no | yes |
+
+| Move | Function | When |
+| --- | --- | --- |
+| New to Held | `core/view/pressed.ts:pressed` | The person presses an answer, or Try again. The row's press before it is kept as `previous`. |
+| Held to what the row read before | `core/view/pressed.ts:pressed` | Cancel. After a lost message that is Not confirmed, and the question opens. |
+| Held to Being sent | `core/runtime/held-sends.ts:releaseRows` | Its Cancel time ends, or the person types a message. |
+| Held to Waiting | `core/runtime/held-waits.ts:withWaitsMarked` | Its Cancel time ends after the person stopped the agent. Codex only. |
+| Being sent or Queued to Waiting | `core/runtime/message-moves.ts:withMessageWaiting` | The person stops the agent, and the message is certain not to have reached it. The record goes, and each row it carried waits with its own words. |
+| Waiting to Held | `core/runtime/held-waits.ts:withWaitsEnded` | The person types a message in Claude Code or omp. The answer goes beside that message, or as its own after a message typed into a running turn. Codex releases it as it gives that message its notes. |
+| Being sent to Queued | `core/runtime/message-moves.ts:withMessageQueued` | The host took the message. |
+| Being sent, Queued or Not confirmed to Arrived | `core/runtime/message-moves.ts:withMessageArrived` | The agent got the message. A question that had opened closes with that answer. For a message the agent read beside a newer typed one, `core/runtime/message-moves.ts:withMessageReadBeside` also keeps its answers out of the next prompt's list of closed questions. |
+| Being sent or Queued to Not confirmed | `core/runtime/message-moves.ts:withMessageNotConfirmed` for one message, `core/runtime/message-moves.ts:withRowsNotConfirmed` for some rows, `core/runtime/message-moves.ts:withQueueNotConfirmed` for the agent's whole queue | The send ended without an answer, its process quit, or the agent's queue is gone. |
+| Being sent or Queued to Not sent | `core/runtime/message-moves.ts:withMessageNotSent` | The host refused the message, or took it back unread. |
+| Not confirmed to Arrived, by telling the agent | `core/runtime/message-moves.ts:withLostAnswersTold` | The person types a message while a question whose answer is Not confirmed is open. The question closes with that answer, and the note beside the message lists it. Not in Codex. |
+| Held to Not sent | `core/runtime/remote-command-state.ts:blockRemoteDeferred`, `antigravity/src/desktop-host.ts:refuseEarlierHeld`, `core/runtime/held-sends.ts:refusedHeld` | The remote command or the Antigravity server that held it is gone, or the host refuses the message as its wait ends. |
+| Held or Queued to gone | `codex/src/kept.ts:dropReplaced`, `codex/src/kept.ts:withEarlierJoined` | The person answers the row again before the agent read the first answer. The first joins the later one, or gives way to it. Codex only. |
+| Not confirmed or Not sent to Held | `core/view/pressed.ts:pressed` | Try again, which is a new message. The lost one keeps its `uncertain` record, so it can still arrive. |
+
+No other move exists. A Not confirmed row an earlier build closed stays closed, since only a move to Not confirmed opens a question.
+
+## After the person stops the agent
+
+The person answered once, so an answer the agent did not read goes with their next typed message, and they press nothing again. Which move does that depends on what the host tells Inbox:
+
+- Claude Code says that it took a queued message out, and omp puts it back in its editor. Codex keeps the message in Inbox until a hook gives it, and runs no hook at a stop, so its server reads the chat's log every 3 seconds while a message is kept (`codex/src/server-host.ts:watchKept`). In these three the answer waits, with Cancel.
+- When Claude Code, omp or Antigravity does not say whether the agent read the answer, it reads Not confirmed and its question is open. The next typed message tells the agent the answer and closes the question. An answer the agent did read is told twice, in a note that says the item is closed.
+- Codex does not tell a Not confirmed answer again, because the person can have deleted that message from Codex's own queue. It keeps Try again.
+
+An answer that waited is always older than the typed message that carries it, whatever the host knows of either time (`core/runtime/pressed-before-typed.ts:givePressedBefore`). The note says that the message is newer. When the person typed another message after the answer, such as "stop" before Escape, the agent can have read that one first. The answer then also has the line that it was pressed before the last message they typed. Codex hears a message typed into a running turn only as the agent reads it, so it goes by that time. A Not confirmed answer has the same line where the next message tells it.
+
+Try again shows on an answer until one of these carries it. Four limits remain:
+
+- Only an answer picked from a question's options is told beside the next message. A typed reply that is Not confirmed keeps Try again.
+- A Done notice, Explain or Discuss that a stop took back reads Not sent.
+- When the person changed the text omp put back in its editor, the row reads Not sent, since their next message holds that text.
+- When the person answered a row twice and the stop took back both messages, the later one waits. The earlier one reads Not sent, and what it answered is open again. Codex joins the two instead.
+
+## Which message arrived
+
+A move names its message by delivery id. Only an arrival can lack one, because Claude Code, omp and Antigravity show the agent's messages as text, and so does Codex for a message from its own queue. What a Codex hook gives as a turn ends is shown to the person, so it has no id either. `codex/src/handover.ts:settleHandovers` finds it by its words, in a row of that turn's log written after the hook gave it. `core/runtime/message-moves.ts:withTextArrived` then picks the message:
+
+- The oldest message with the text arrived. A later one with the same text on another row stays Queued until its own arrival.
+- When the oldest is Not confirmed and a later one is on the same row, the later one is Try again of the same press. One arrival settles both, since the lost one may never come and nothing would then settle the new one. If the lost one comes first, the row reads Arrived while the new one is still queued.
+- An arrival also settles a message that already reads Not confirmed, and after a restart of Claude Code.
+- Two rows with the very same question and answer have the same text, so the oldest is taken to arrive first.
+- A message an early build saved with no id cannot be told from others with its text, so its rows read Not confirmed.
+
+## Which path makes each move
+
+| Path | Terminal and desktop | Codex | omp | Antigravity |
+| --- | --- | --- | --- | --- |
+| A send ends | `core/runtime/session-presses.ts:recordDelivery` | The same, also from `codex/src/kept.ts:queueKept` | The same | The same |
+| The agent's log or a hook shows the message | `hooks/mod/mod-delivery.ts:arrived`, and by id in `hooks/mod/mod-delivery.ts:settleRewrite` | `codex/src/handover.ts:settleHandovers` by id, or by its words in the turn a hook gave it to beside a prompt or at the turn's end, `codex/src/rollout-arrivals.ts:withRolloutArrivals` and `core/runtime/session-turns.ts:notePrompt` by text | `core/runtime/session-turns.ts:notePrompt` | `core/runtime/session-turns.ts:notePrompt` and `antigravity/src/transcript-arrivals.ts:settleTranscriptArrivals` |
+| The message goes beside a typed one | `core/runtime/pressed-before-typed.ts:pressedBeforeRead` | The same, or `codex/src/handover.ts:settleHandovers` | The same | The same |
+| The person stops the agent | `hooks/mod/mod-host.ts:deliver` for a message Claude Code took out, `hooks/mod/mod-turns.ts:withTurnOver` for one it had taken | `codex/src/kept.ts:holdKept`, or `codex/src/handover.ts:settleHandovers` once a hook gave it | `omp/src/withdrawn-sends.ts:withdrawnSends` | Inbox makes no move, since agy reports nothing of its queue |
+| The agent's queue or its process is gone | `hooks/mod/mod-sessions.ts:broughtBack` and `hooks/mod/mod-delivery.ts:withLostSendsUncertain` | `codex/src/rollout-arrivals.ts:withLostQueue` | `core/runtime/session-presses.ts:withQueueLost` | `antigravity/src/unread.ts:refusedUnread` |
+| The person's next typed message carries it | `hooks/mod/mod-prompts.ts:notePrompt` | `codex/src/handover.ts:nextToGive` | `omp/src/host-turns.ts:arrive` | `core/runtime/session-turns.ts:recordPrompt`, as in the terminal and omp for an answer that is Not confirmed |
+| The process that was sending quit | `core/runtime/session-presses.ts:recoverStrandedAttempts` | The same | The same | The same |

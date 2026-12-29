@@ -379,7 +379,9 @@ export function rowKeyPlan(r: RowView, isAllShown: boolean, outside: OutsideSess
   const keys: PlannedKey[] = []
   const choices = connector === 'results' ? results : keys
   const more: ActionKey[] = []
-  const retry = r.feedback?.is === 'notSent' && !isRetryRefused(r.feedback.reason, outside) ? r.feedback.retry : null
+  const unsent = r.feedback?.is === 'notSent' || r.feedback?.is === 'unconfirmed' ? r.feedback : null
+  const refusal = unsent?.is === 'notSent' ? unsent.reason : null
+  const retry = isRetryRefused(refusal, outside) ? null : unsent?.retry
   if (retry) {
     const retryId = actionId(retry)
     const kind = actions.find(a => actionId(a.press) === retryId)?.kind ?? 'talk'
@@ -409,7 +411,6 @@ export function rowKeyPlan(r: RowView, isAllShown: boolean, outside: OutsideSess
       })
   }
 
-  const refusal = r.feedback?.is === 'notSent' ? r.feedback.reason : null
   const sessionKey = sessionKeyOf(refusal, outside)
 
   return { options, results, keys, more, answerRow: answerRowOf(described), sessionKey, connector }

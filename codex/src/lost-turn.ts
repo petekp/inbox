@@ -38,15 +38,36 @@ function unendedTurn(s: SessionState, newest: TurnEvent | null | 'unread'): Acti
 /** The process of `turn`, or null when it is not known or runs on another machine or in a container. */
 const runnerHere = (turn: ActiveTurn | null): Runner => (turn?.runner?.machine === THIS_MACHINE ? turn.runner : null)
 
-/** The id of the turn a Codex that has ended left without its end, as a chat opens again, or null. */
-export async function lostTurnId(s: SessionState, rolloutPath: string | null): Promise<string | null> {
-  if (rolloutPath === null || runnerHere(openTurn(s.presence)) === null) return null
-  const turn = unendedTurn(s, await newestTurnEvent(rolloutPath))
+/** Whether the process of the turn that reads as running is known and has ended. */
+export function hasRunnerEnded(s: SessionState): boolean {
+  const runner = runnerHere(openTurn(s.presence))
+
+  return runner !== null && !isPidRunning(runner.pid)
+}
+
+/** The id of the turn a Codex that has ended left without its end, or null. */
+async function lostTurnId(s: SessionState, newest: TurnEvent | null): Promise<string | null> {
+  const turn = unendedTurn(s, newest)
   const runner = runnerHere(turn)
   if (runner === null) return null
   const isRunning = await isProcessRunning(runner.pid, runner.startedAt, RUNNER_START_SLACK_MS)
 
   return isRunning ? null : (turn?.id ?? null)
+}
+
+/** How the last turn ended, as a chat opens again: whether its Codex crashed, and whether the person stopped it. */
+export async function lastTurnEnd(saved: SessionState, rolloutPath: string | null) {
+  const event = rolloutPath === null ? null : await newestTurnEvent(rolloutPath)
+  const newest = event === 'unread' ? null : event
+  const lostId = await lostTurnId(saved, newest)
+  const isLost = (s: SessionState) => lostId !== null && s.presence.activeTurn?.id === lostId
+
+  return {
+    isLost,
+    /** A turn that was running, with no end the log can show, may have been stopped, so it counts as stopped. */
+    isStopped: (s: SessionState) =>
+      newest?.kind === 'aborted' || (s.presence.isTurnRunning && newest?.kind !== 'completed' && !isLost(s)),
+  }
 }
 
 /**

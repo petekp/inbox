@@ -5,7 +5,7 @@ import { test } from 'node:test'
 
 import { lostTurn } from '../../core/domain/presence'
 import { handleHook } from '../src/hook'
-import type { HookInput } from '../src/hook'
+import type { HookInput } from '../src/hook-input'
 import { makeServer } from '../src/server'
 import { readState } from '../src/state'
 import { THIS_MACHINE } from '../../node-host/pid'

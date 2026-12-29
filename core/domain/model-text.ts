@@ -66,6 +66,11 @@ export type Host = {
   /** Whether a call of an inbox tool says if a subagent made it. Without it, `milestonesTool` guards work it would drop. */
   tellsSubagentCalls: boolean
   /**
+   * Whether the person's next message tells the agent an answer nothing says arrived. Without it, the question stays
+   * open with Try again. See docs/looks/owners-message-states.md.
+   */
+  tellsLostAnswers: boolean
+  /**
    * Whether the Status call is told to give each part of the plan the person would name its own subject, and that a
    * session's own subagents keep a subject working. See "Differences on purpose" in docs/looks.md.
    */
@@ -92,6 +97,7 @@ export const CLAUDE_CODE: Host = {
   askRules: null,
   needsPlanRule: false,
   tellsSubagentCalls: true,
+  tellsLostAnswers: true,
   intro:
     "The inbox plugin shows the user what waits on them: your open questions and the tasks only they can do, in the /inbox pane, and your findings, in the pane's Finds tab. A band above their prompt counts these, and their PRs that wait on them.",
 }

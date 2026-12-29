@@ -1,7 +1,6 @@
 import type { Session } from '../../types'
-import { reopenRefusedAnswers } from '../../core/domain/ledger-reopen'
-import { saveDeliveryOutcome, withRefusedSend, type CommandStore } from '../../core/runtime/remote-command-state'
-import { reopenRefusedDone, sendsWithId, withFailure } from '../../core/view/press-reducer'
+import { withMessageNotSent, withMessageWaiting } from '../../core/runtime/message-moves'
+import { saveDeliveryOutcome, type CommandStore } from '../../core/runtime/remote-command-state'
 
 /** Why a press reads Not sent when Escape stopped the run before omp gave the agent its message. */
 const STOPPED_BEFORE_READ = 'the run stopped before the agent read it'
@@ -47,12 +46,18 @@ function matchWithdrawals(sent: Session['sent'], editor: string) {
 }
 
 /**
- * `s` with each press message that omp withdrew from its follow-up queue marked Not sent, and the remaining draft. omp
- * puts a follow-up that Escape withdraws back in the editor, so a queued message whose text is in `editorText` never
- * reached the agent. An answer it carried reopens its question, and a Done notice it carried reopens its tasks, as when
- * omp refuses a send. If another press replaced the row's action, the editor may hold the only copy of the reply.
+ * `s` after Escape made omp withdraw what its follow-up queue held, and the draft that is left in the editor. omp puts a
+ * withdrawn follow-up back in the editor, so a queued message whose text is in `editorText` never reached the agent. It
+ * leaves the editor and waits for the person's next message. One whose text stays there, because the person changed it or
+ * `canTakeOut` is false, reads Not sent. A Done notice reopens its tasks, as when omp refuses a send. If another press
+ * replaced the row's action, the editor may hold the only copy of the reply.
  */
-export function withdrawnSends<S extends Session>(s: S, editorText: string, commands?: CommandStore) {
+export function withdrawnSends<S extends Session>(
+  s: S,
+  editorText: string,
+  canTakeOut: boolean,
+  commands?: CommandStore,
+) {
   const withdrawn = matchWithdrawals(s.sent, editorText)
   const replaced: Session['sent'] = []
   const report = async () => {
@@ -65,33 +70,25 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string, comm
     }
   }
   if (!withdrawn.size) return { state: s, editorText, report }
-  let { lastActions, ledger, told } = s
   const remove: Span[] = []
-  for (const x of s.sent) {
-    const span = withdrawn.get(x)
-    if (!span) continue
-    const rows = Object.keys(lastActions).filter(id => {
-      const delivery = lastActions[id]?.delivery
+  for (const [x, span] of withdrawn) {
+    const isCarried = (id: string) => {
+      const delivery = s.lastActions[id]?.delivery
+
       return delivery?.state === 'queued' && delivery.id === x.deliveryId
-    })
-    if (x.deliveryId !== null)
-      for (const { row: id, at } of sendsWithId(lastActions, x.deliveryId))
-        ({ lastActions, ledger, told } = withRefusedSend(
-          { lastActions, ledger, told },
-          { id, at },
-          STOPPED_BEFORE_READ,
-          x.deliveryId,
-        ))
-    const notified = ledger.closed.filter(c => c.doneNotification?.id === x.deliveryId && !rows.includes(c.id))
-    if (rows.length || notified.length) {
-      if (span.whole) remove.push(span)
-    } else if (x.commandIds?.length) replaced.push(x)
-    lastActions = notified.reduce(
-      (actions, c) => withFailure(actions, [c.id], c.at, STOPPED_BEFORE_READ, x.deliveryId ?? undefined),
-      lastActions,
-    )
-    if (x.deliveryId !== null) ledger = reopenRefusedAnswers(reopenRefusedDone(ledger, x.deliveryId), x.deliveryId)
+    }
+    const isWaitedFor =
+      Object.keys(s.lastActions).some(isCarried) || s.ledger.closed.some(c => c.doneNotification?.id === x.deliveryId)
+    if (isWaitedFor && span.whole) remove.push(span)
+    if (!isWaitedFor && x.commandIds?.length) replaced.push(x)
   }
+  // The person's next message holds a text that stays in the editor, so nothing else may give it to the agent.
+  const state = [...withdrawn].reduce((x, [{ deliveryId }, span]) => {
+    if (deliveryId === null) return x
+    const move = canTakeOut && span.whole ? withMessageWaiting : withMessageNotSent
+
+    return move(x, deliveryId, STOPPED_BEFORE_READ)
+  }, s)
 
   for (const { start, end } of remove.sort((a, b) => b.start - a.start)) {
     editorText =
@@ -99,9 +96,5 @@ export function withdrawnSends<S extends Session>(s: S, editorText: string, comm
         ? editorText.slice(end + SEPARATOR.length)
         : editorText.slice(0, start - SEPARATOR.length) + editorText.slice(end)
   }
-  return {
-    state: { ...s, lastActions, ledger, told, sent: s.sent.filter(x => !withdrawn.has(x)) },
-    editorText,
-    report,
-  }
+  return { state, editorText, report }
 }
