@@ -9,7 +9,15 @@ import type { RowPart } from '../../core/view/row-parts'
 import { LEAVE_FADE_MS, enterDelayMs } from '../../core/view/row-motion'
 import { isOpenRow } from './blocks'
 import type { BodyLine, Field, RowBlock } from './blocks'
-import { BOX_RADIUS, INSET, LINE_HEIGHT, pressedFillOf, pressedOverOf } from './paint-theme'
+import {
+  BOX_RADIUS,
+  INSET,
+  LINE_HEIGHT,
+  hoverFillOf,
+  pressedFillOf,
+  pressedOverOf,
+  selectedFillOf,
+} from './paint-theme'
 import type { Paint } from './paint-theme'
 import { controlsOpening, fieldEl } from './paint-field'
 import { boxOpensAt, buttonsEl, fadeEl, markEl } from './paint-parts'
@@ -96,8 +104,8 @@ export function rowEl(r: RowBlock, p: Paint): Element {
     .rounded(fill.radius)
     .when(isPressable, e =>
       e
-        .when(!r.isSelected, h => h.hover(s => s.bg(p.t.hover)))
-        .active(s => s.bg(r.isSelected ? pressedOverOf(t, t.selected) : pressedFillOf(t)))
+        .when(!r.isSelected, h => h.hover(s => s.bg(hoverFillOf(t))))
+        .active(s => s.bg(r.isSelected ? pressedOverOf(t, selectedFillOf(t)) : pressedFillOf(t)))
         .on_click((e, cx) => {
           const isFold = isOpen || r.isCollapsed === true
           if (p.takesClick(e, r.id)) p.turnRow(r.id, { isOpen, isAll: isFold && e.modifiers.alt }, cx)
