@@ -38,6 +38,13 @@ function unendedTurn(s: SessionState, newest: TurnEvent | null | 'unread'): Acti
 /** The process of `turn`, or null when it is not known or runs on another machine or in a container. */
 const runnerHere = (turn: ActiveTurn | null): Runner => (turn?.runner?.machine === THIS_MACHINE ? turn.runner : null)
 
+/** Whether the process of the turn that reads as running is known and has ended. */
+export function hasRunnerEnded(s: SessionState): boolean {
+  const runner = runnerHere(openTurn(s.presence))
+
+  return runner !== null && !isPidRunning(runner.pid)
+}
+
 /** The id of the turn a Codex that has ended left without its end, as a chat opens again, or null. */
 export async function lostTurnId(s: SessionState, rolloutPath: string | null): Promise<string | null> {
   if (rolloutPath === null || runnerHere(openTurn(s.presence)) === null) return null

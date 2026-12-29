@@ -178,13 +178,20 @@ threads a root thread and its forks belong to. They differ after a fork.
     `thread/queue/list` pages through `{id, input, clientUserMessageId}`. Both
     are experimental, so the client sets `capabilities.experimentalApi`. Both
     are in 0.153.0 to 0.180.0 [source].
-  - The hook saves the handover before the delete, and leaves a message the
-    person changed in Codex's queue. A turn that is interrupted right after the
-    delete has lost the message, so the inbox reads the chat's log for the
-    message's id. When the id is missing and nothing reached the agent since,
-    the inbox server queues the message again [live 2026-12-28, an interrupt
-    500 ms after the delete]. When the person has typed since, or the log or
-    Codex cannot tell, the row reads not confirmed.
+  - The hook saves the handover before the delete. It takes a message only
+    from the head of Codex's queue, so one stays behind a message the person
+    typed there, and one whose text they changed stays too. When Codex does not
+    say what its queue holds, the message waits there as before.
+  - A turn can end right after the delete and lose the message, so the inbox
+    reads the chat's log for the message's id. When the turn completed without
+    it, nothing reached the agent since and the queue is empty, the message is
+    queued again. In any other case the row reads not confirmed.
+- **After a stop.** Codex holds the queue when the person stops a turn, so a
+  message queued then starts nothing. The app shows "Queue paused because you
+  interrupted". In the CLI, the held message ran right after the turn of the
+  next message the person typed, so it reached the agent last [live 2026-12-28,
+  0.180.0-alpha.5.1, stand-in model]. So the inbox never queues a message again
+  after a stop.
   - No other program can send `turn/steer` to a turn the ChatGPT app runs. The
     app runs its own app-server over a private connection.
 - **Which binary.** The server uses the CLI path a hook saved, then

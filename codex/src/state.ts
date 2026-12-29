@@ -106,6 +106,8 @@ export type SessionState = Session & {
   shellLines: Record<string, string>
   /** The queued messages a hook took to hand to the running turn, until the chat's log settles each. */
   handovers?: Handover[]
+  /** When a hook last asked Codex's queue for messages and could take none. */
+  queueLeftAt?: number
   /**
    * The newest report Herdr took from a hook or an update: its key from `herdrReportKey`, and its `seq`. Each runs in
    * its own process, so this is how a later one knows its report would change nothing.

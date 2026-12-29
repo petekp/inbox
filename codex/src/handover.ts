@@ -1,7 +1,7 @@
 // Hands a message a press queued to the agent while its turn runs. Codex starts a queued message only once the chat is
 // idle, so the hook that runs after a tool call takes the message out of the queue and gives it to the agent beside
-// the call's result. The chat's log shows whether the agent got it, by the press's id. When the turn ended without it
-// and nothing came after it, the message is queued again. Otherwise its row reads not confirmed.
+// the call's result. The chat's log shows whether the agent got it, by the press's id. When the turn completed
+// without it and nothing came after it, the message is queued again. Otherwise its row reads not confirmed.
 
 import type { DelegateRead } from '../../core/remote/hc-terminals'
 import { markArrived } from '../../core/runtime/remote-command-state'
@@ -34,16 +34,25 @@ export const HOOK_LIMIT_MS = 30_000
 /** How long after a turn's end Codex may still be starting a queued message, whose prompt no log shows yet. */
 export const QUEUE_START_MS = 3_000
 
+/** How long a send whose fate the inbox does not know may still reach Codex's queue. `queueMessage` gives up at half. */
+export const SEND_LANDS_WITHIN_MS = 30_000
+
+/** How long hooks leave Codex's queue alone after one could take nothing from it, since each try starts an app-server. */
+export const QUEUE_RETRY_MS = 30_000
+
+const isQueued = (x: Sent): x is QueuedSend => x.phase === 'accepted' && x.queuedId !== null && x.deliveryId !== null
+
 /**
- * The messages a hook may hand over, in the order they were queued. There are none while an earlier one is unsettled,
- * so no message overtakes another. They stop at the first one that has to arrive as the person's own message: an answer
- * to an open dialog, which closes the dialog only that way, or one that does not fit in a hook's text.
+ * The inbox messages a hook may ask Codex's queue for, in the order they were sent. There are none while an earlier
+ * handover is open. They stop at a send that may still be on its way to the queue, and at one that has to arrive as the
+ * person's own message: an answer to an open dialog, which closes the dialog only that way, or one that does not fit in
+ * a hook's text. What else waits in the queue, such as a message typed there, only `takeFromQueue` sees.
  */
-export function waitingMessages(s: SessionState): QueuedSend[] {
+export function waitingMessages(s: SessionState, now: number): QueuedSend[] {
   if (s.handovers?.length) return []
-  const queued = s.sent.filter(
-    (x): x is QueuedSend => x.phase === 'accepted' && x.queuedId !== null && x.deliveryId !== null,
-  )
+  const isOnItsWay = (x: Sent) => !isQueued(x) && (x.phase === 'attempting' || now - x.at < SEND_LANDS_WITHIN_MS)
+  const firstOnItsWay = s.sent.findIndex(isOnItsWay)
+  const queued = (firstOnItsWay < 0 ? s.sent : s.sent.slice(0, firstOnItsWay)).filter(isQueued)
   let bytes = 0
   const stop = queued.findIndex(x => {
     bytes += Buffer.byteLength(handedOverText(x.deliveryId, x.text))
@@ -77,25 +86,29 @@ const withoutQueued = (s: SessionState, h: Handover): SessionState => ({
 /**
  * Takes the waiting messages out of Codex's queue and gives what the agent reads beside its tool call, or null when
  * nothing waits. Each message is saved as being handed over first, so a hook that dies in between loses none. One that
- * `take` gives no answer for stays claimed until the turn is over.
+ * `take` gives no answer for stays claimed until the turn is over. When `take` gives null, Codex did not say what its
+ * queue holds and nothing left it, so each message waits there as before.
  */
 export async function handOver(
   host: HandoverHost,
   turnId: string,
-  take: (s: SessionState, messages: readonly Handover[]) => Promise<ReadonlyMap<string, TakeOutcome>>,
+  take: (s: SessionState, messages: readonly Handover[]) => Promise<ReadonlyMap<string, TakeOutcome> | null>,
   readDelegate: () => Promise<DelegateRead>,
 ): Promise<string | null> {
-  if (waitingMessages(await host.read()).length === 0) return null
+  const askable = (s: SessionState) =>
+    host.now() - (s.queueLeftAt ?? 0) < QUEUE_RETRY_MS ? [] : waitingMessages(s, host.now())
+  if (askable(await host.read()).length === 0) return null
   let claims: Handover[] = []
   const claimed = await host.update(s => {
-    claims = waitingMessages(s).map(({ deliveryId, queuedId, text }) => {
+    claims = askable(s).map(({ deliveryId, queuedId, text }) => {
       return { deliveryId, queuedId, text, turnId, at: host.now() }
     })
 
     return claims.length === 0 ? s : { ...s, handovers: [...(s.handovers ?? []), ...claims] }
   })
   if (claims.length === 0) return null
-  const [outcomes, delegate] = await Promise.all([take(claimed, claims), readDelegate()])
+  const [answered, delegate] = await Promise.all([take(claimed, claims), readDelegate()])
+  const outcomes = answered ?? new Map(claims.map(c => [c.queuedId, 'left'] as const))
   if (outcomes.size === 0) return null
   const withOutcome = (outcome: TakeOutcome) => claims.filter(c => outcomes.get(c.queuedId) === outcome)
   let text: string | null = null
@@ -109,7 +122,7 @@ export async function handOver(
       settled,
       withOutcome('left').map(c => c.deliveryId),
     )
-    if (handed.length === 0) return left
+    if (handed.length === 0) return { ...left, queueLeftAt: host.now() }
     const messages = handed.map(c => handedOverText(c.deliveryId, c.text))
     const arriving = withArrived(
       left,
@@ -164,11 +177,11 @@ function withArrived(s: SessionState, deliveryIds: readonly string[]): SessionSt
 }
 
 /**
- * How the turn a message was handed over in stands, as `lines` show it. It is `passed` when it is over and the agent
- * has read something since, and `unknown` when it is over and the lines start after the handover, since the message may
+ * How the turn a message was handed over in stands, as `lines` show it. It is `stopped` when the person stopped it,
+ * `passed` when it is over and the agent has read something since, and `unknown` when it is over and the lines start after the handover, since the message may
  * stand before them.
  */
-type TurnState = 'running' | 'ended' | 'passed' | 'unknown'
+type TurnState = 'running' | 'ended' | 'stopped' | 'passed' | 'unknown'
 
 /**
  * `currentTurnId` is the turn whose prompt hook asks, so every other turn is over. Without it, the log must show the
@@ -188,7 +201,9 @@ function turnState(h: Handover, lines: readonly string[], now: number, currentTu
   if (!isCovered) return 'unknown'
   const isPassed = currentTurnId !== undefined || isLaterTurn || promptsSince(h, lines).length > 0
 
-  return isPassed ? 'passed' : 'ended'
+  if (isPassed) return 'passed'
+
+  return newest?.kind === 'aborted' ? 'stopped' : 'ended'
 }
 
 /** The text of each message the log saved as the person's own since the handover. */
@@ -213,10 +228,12 @@ export type SettleHost = HandoverHost & {
 }
 
 /**
- * Settles each handed-over message by the chat's log. One the log holds has arrived. One its turn ended without is
- * queued again when nothing reached the agent after it. Otherwise, as when the person has typed since, or when the log
- * or Codex cannot tell, its row reads not confirmed, so the person decides. With `onlyArrivals`, as while the turn
- * runs, only arrivals are settled.
+ * Settles each handed-over message by the chat's log. One the log holds has arrived. One that Codex's queue still holds,
+ * or may hold since Codex cannot say, waits there as before. One its turn ended without is queued again when nothing
+ * reached the agent after it and the queue is empty. Otherwise, as when the person has typed since, or when the log
+ * cannot tell, its row reads not confirmed, so the person decides. It does so after a stop too, since Codex then holds
+ * its queue until the person's next message has had its turn, so an answer queued again would follow a newer one. With `onlyArrivals`, as while the turn runs, only
+ * arrivals are settled.
  */
 export async function settleHandovers(
   host: SettleHost,
@@ -243,12 +260,12 @@ export async function settleHandovers(
   const queued = await host.queued(s)
   const lost: Handover[] = []
   for (const { h, turn } of over) {
-    const isQueued = queued?.has(h.queuedId) ?? false
-    const canStillBeTaken = isQueued && host.now() - h.at < HOOK_LIMIT_MS
-    const canAskAgain = queued === null && turn === 'ended' && !isIdleSince(h)
-    if (canStillBeTaken || canAskAgain) continue
-    if (isQueued || promptsSince(h, lines).includes(h.text.trim())) await host.update(x => without(x, [h.deliveryId]))
-    else if (queued !== null && turn === 'ended') lost.push(h)
+    const mayBeQueued = queued?.has(h.queuedId) ?? true
+    const canStillBeTaken = mayBeQueued && host.now() - h.at < HOOK_LIMIT_MS
+    if (canStillBeTaken) continue
+    if (mayBeQueued || promptsSince(h, lines).includes(h.text.trim()))
+      await host.update(x => without(x, [h.deliveryId]))
+    else if (queued?.size === 0 && turn === 'ended') lost.push(h)
     else await host.update(x => (isClaimed(x, h) ? withNotConfirmed(x, h) : x))
   }
   for (const h of lost) await sendAgain(host, h, lost)

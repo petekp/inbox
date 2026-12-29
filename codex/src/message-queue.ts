@@ -34,29 +34,38 @@ export async function queueMessage(
 export type TakeOutcome = 'taken' | 'gone' | 'left'
 
 /**
- * Takes messages out of the chat's queue, in order. Codex tells one caller alone that it deleted a message, so one
- * process alone gets `taken` for it. A message whose text the person changed in Codex's queue is left there, with every
- * one after it. One that is missing from the answer may be in either place.
+ * Takes messages out of the chat's queue, in order, each only while it is at the head. So one stays behind anything
+ * else that waits there, such as a message the person typed, and behind one whose text they changed there. Codex tells
+ * one caller alone that it deleted a message, so one process alone gets `taken` for it. A message that is missing from
+ * the answer may be in either place. Null when Codex did not say what its queue holds, so nothing left it.
  */
 export async function takeFromQueue(
   cli: string,
   threadId: string,
   messages: readonly { queuedId: string; text: string }[],
-): Promise<Map<string, TakeOutcome>> {
-  const outcomes = new Map<string, TakeOutcome>()
+): Promise<Map<string, TakeOutcome> | null> {
+  let outcomes: Map<string, TakeOutcome> | null = null
   await withAppServer(
     cli,
     async call => {
       const queue = await listed(call, threadId)
-      const isChanged = (m: { queuedId: string; text: string }) =>
-        queue.has(m.queuedId) && queue.get(m.queuedId)?.trim() !== m.text.trim()
-      const firstChanged = messages.findIndex(isChanged)
-      const stop = firstChanged < 0 ? messages.length : firstChanged
-      for (const { queuedId } of messages.slice(stop)) outcomes.set(queuedId, 'left')
-      for (const { queuedId } of messages.slice(0, stop)) {
+      const found = new Map<string, TakeOutcome>(messages.map(m => [m.queuedId, 'left']))
+      outcomes = found
+      const entries = [...queue]
+      for (const [n, { queuedId, text }] of messages.entries()) {
+        if (!queue.has(queuedId)) {
+          found.set(queuedId, 'gone')
+          return
+        }
+        const [headId, headText] = entries[n] ?? []
+        const isAtHead = headId === queuedId && headText?.trim() === text.trim()
+        if (!isAtHead) return
+        found.delete(queuedId)
         const params = { threadId, queuedSubmissionId: queuedId }
         const answer = (await call('thread/queue/delete', params)) as { deleted?: unknown }
-        if (typeof answer?.deleted === 'boolean') outcomes.set(queuedId, answer.deleted ? 'taken' : 'gone')
+        if (typeof answer?.deleted !== 'boolean') return
+        found.set(queuedId, answer.deleted ? 'taken' : 'gone')
+        if (!answer.deleted) return
       }
     },
     { timeoutMs: QUEUE_CALL_MS, isExperimental: true },
