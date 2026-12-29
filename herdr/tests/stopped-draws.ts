@@ -22,6 +22,7 @@ import {
 import type { Painted } from './gpui-stand-in'
 import { hostCall } from './host-tasks'
 import { askForPage } from './whole-work'
+import { finishSlide } from './page-slides'
 
 export const SHARES_OF_PAGE = [0.25, 0.5, 0.75, 0.95]
 export const SHARES_DONE = [0, ...SHARES_OF_PAGE]
@@ -169,6 +170,7 @@ export async function openAsFirstShown(on: PageOn): Promise<Panel> {
 
 export async function openOn(on: PageOn): Promise<Panel> {
   const panel = await openAsFirstShown(on)
+  finishSlide(panel)
   if (on === 'all') {
     panel.press(FOLD_ALL_KEY, panel.paint())
     panel.paint()

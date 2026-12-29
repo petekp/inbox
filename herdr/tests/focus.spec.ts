@@ -3,6 +3,7 @@ import { expect, setSystemTime, test } from 'bun:test'
 import { GOAL_KEYS_ID } from '../../core/view/status-keys'
 import { isOpenRow } from '../src/blocks'
 import { PRESS_GUARD_MS } from '../../core/view/timing'
+import { found, openHelp } from './agents'
 import { NOW } from './fixtures'
 import { allOf, focusTerminal, giveKeysElsewhere, keysHolder, openPanel, typeIn } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
@@ -74,9 +75,8 @@ async function sweep() {
           if (keysHolder() !== state) misses.push(`a click on ${where}`)
         }
         if (!allOf(panel.paint()).some(n => n.field === state)) misses.push('the field drawn again')
-        panel.click(byId(panel.paint(), 'help')!)
-        await panel.settle()
-        panel.click(byId(panel.paint(), 'inbox-list')!)
+        const help = openHelp(panel)
+        panel.click(found(help, 'inbox-list'))
         if (keysHolder() !== 'panel') misses.push('the look taking the keys under Help')
         fields.push({ rowId, misses })
       }

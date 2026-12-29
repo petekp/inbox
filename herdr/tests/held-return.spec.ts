@@ -20,6 +20,7 @@ import {
   now,
   openedOn,
   pageRow,
+  paintPage,
   pathOf,
   reread,
   startedAfresh,
@@ -183,7 +184,7 @@ test('a return while All is still being drawn keeps the original page listening 
   await host.scopes.provider.refresh(panel.cx, true, now(), host.readHooks(cx))
   panel.drawOnce()
   await panel.settle()
-  const row = found(panel.paint(), pageRow('d11'))
+  const row = found(paintPage(panel), pageRow('d11'))
   expect(host.page.ui.shownSince).not.toBeNull()
   expect(allOf(row).some(n => n.label === 'Cancel' && n.click !== null)).toBe(true)
 })

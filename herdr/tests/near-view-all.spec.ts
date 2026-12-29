@@ -14,6 +14,7 @@ import {
   now,
   openByName,
   openedOn,
+  paintPage,
   pathOf,
   reread,
   scopedRow,
@@ -25,6 +26,7 @@ import {
 import { allOf, hostTasks, sessionFiles, setExtraTerminals, type Painted } from './gpui-stand-in'
 import { drawnAgain, openCounted, stopStep } from './stopped-draws'
 import { STROKE } from './stroke-fades'
+import { finishSlide } from './page-slides'
 
 const { HOLD_MS } = await import('../src/block-glide')
 
@@ -35,7 +37,7 @@ const MEASURED_PER_DRAW = 12
 const ROW = scopedRow(WORKER, 'd12')
 
 const listOn = (panel: Panel) => {
-  const list = found(panel.paint(), 'inbox-list')
+  const list = found(paintPage(panel), 'inbox-list')
   const { scroll, windowPointer } = list
   if (!scroll || !windowPointer) throw new Error('the list takes no scroll or no drag of its bar')
   return { scroll, windowPointer }
@@ -44,6 +46,7 @@ const listOn = (panel: Panel) => {
 async function onAll(open?: () => Promise<Panel>) {
   const panel = await openedOn(LEAD, open)
   toAll(panel)
+  finishSlide(panel)
   Object.assign(listOn(panel).scroll, { viewport: 200, content: FAR })
   panel.panel.scroll?.read()
   panel.paint()

@@ -1,5 +1,5 @@
 import { EDGE, END_SPACE, LINE } from '../src/paint-theme'
-import { found, later, type Panel } from './agents'
+import { type Panel, activePage, found, later } from './agents'
 import { FRAME_MS } from './frame-grid'
 import { allOf } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
@@ -19,7 +19,7 @@ export class ListWindow {
   ) {}
 
   private get list(): Painted {
-    return found(this.panel.drawOnce(), 'inbox-list')
+    return found(activePage(this.panel.drawOnce()), 'inbox-list')
   }
 
   get scroll() {
@@ -60,7 +60,7 @@ export class ListWindow {
     later(FRAME_MS)
     if (isStepDue) panel.panel.steps.sized(true)
     const root = panel.drawAsked()
-    const list = found(root, 'inbox-list')
+    const list = found(activePage(root), 'inbox-list')
     this.springs.declare(list)
     const shown = this.springs.shown()
     const { placed, sized, floating } = layout(list, id => shown.get(id), parseFloat(LINE), WIDTH)
