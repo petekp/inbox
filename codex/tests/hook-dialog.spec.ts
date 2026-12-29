@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { closeItem } from '../../core/domain/ledger-close'
 import { TOOL_FIELDS } from '../../core/domain/tool-schemas'
 import { recorded } from '../../core/runtime/session-presses'
+import { answerMessage, dialogAnswersOf } from '../src/dialog-reply'
 import { handleHook } from '../src/hook'
 import type { HookDeps, HookInput } from '../src/hook'
 import { readState, statePath, updateState } from '../src/state'
@@ -209,17 +210,65 @@ test('the refusal names the options an open question keeps when the dialog gave 
   assert.match(reason, /was already open there .*, with the options "Use Postgres", "Use SQLite"/)
 })
 
-test('the dialog opens for a CLI outside Herdr, which has no inbox beside it, and not for the app', async () => {
+const tabSeen = (dir: string, tabSeenAt: number) =>
+  updateState(
+    dir,
+    's1',
+    s => ({ ...s, tabSeenAt }),
+    () => tabSeenAt,
+  )
+
+test('outside Herdr the dialog opens, with its question saved, unless the Inbox tab is open', async () => {
   const dir = tempDir()
-  const rolloutOf = (originator: string) => {
-    const path = join(tempDir(), 'rollout.jsonl')
-    writeFileSync(path, JSON.stringify({ type: 'session_meta', payload: { id: 's1', source: 'cli', originator } }))
-    return path
+  const later = { ...hookDeps(dir), now: () => 10_000_000 }
+
+  assert.equal(await askDialog(later, [DATABASE]), null)
+  assert.equal((await openRows(dir)).length, 1)
+
+  await tabSeen(dir, 10_000_000 - 10 * 60_000)
+  assert.equal(await askDialog(later, [{ title: 'Which region?' }]), null)
+  assert.equal((await openRows(dir)).length, 2)
+
+  await tabSeen(dir, 10_000_000 - 4_000)
+  reasonOf(await askDialog(later, [{ title: 'Which port should it use?' }]))
+  assert.equal((await openRows(dir)).length, 3)
+})
+
+test('an answer in a dialog that opened closes its row, and an answer in the inbox goes in the form that closes the dialog', async () => {
+  const dir = tempDir()
+  const deps = hookDeps(dir)
+  await handleHook(input('UserPromptSubmit', { prompt: 'Build the API', turn_id: 't1' }), deps)
+  await askDialog(deps, [{ title: 'Which region?' }, DATABASE], { turn_id: 't1' })
+  const reply = [
+    { questionItemId: '["request_user_input_async","call-1",1]', question: DATABASE.title, answer: 'SQLite' },
+  ]
+  const prompt = `<send_user_message_question_reply>\n${JSON.stringify(reply)}\n</send_user_message_question_reply>`
+  await handleHook(input('UserPromptSubmit', { prompt, turn_id: 't1' }), deps)
+
+  const { items, closed } = (await readState(dir, 's1')).ledger
+  assert.deepEqual(
+    items.map(i => i.ask),
+    ['Which region?'],
+  )
+  assert.deepEqual(
+    closed.map(c => [c.ask, c.how, c.outcome]),
+    [[DATABASE.title, 'answered', 'SQLite']],
+  )
+  const [region] = items
+  assert.ok(region)
+  assert.deepEqual(dialogAnswersOf(answerMessage(region, 'East')), [{ callId: 'call-1', index: 0, answer: 'East' }])
+})
+
+test('the dialog stays closed when its questions were saved and a later step fails', async () => {
+  const dir = tempDir()
+  const failing = {
+    ...herdrDeps(dir),
+    onWrite: async () => {
+      throw new Error('Timed out waiting for summary lock')
+    },
   }
 
-  assert.equal(await askDialog(hookDeps(dir), [DATABASE], { transcript_path: rolloutOf('codex_cli_rs') }), null)
-  assert.deepEqual(await openRows(dir), [])
-  reasonOf(await askDialog(hookDeps(dir), [DATABASE], { transcript_path: rolloutOf('Codex Desktop') }))
+  reasonOf(await askDialog(failing, [DATABASE]))
   assert.equal((await openRows(dir)).length, 1)
 })
 

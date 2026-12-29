@@ -87,68 +87,93 @@ function settledOf(ledger: Ledger, entry: Entry): Closed | ClosedFinding | undef
   )
 }
 
+/** A dialog call's questions as rows: the state with them, each one's row id or null when settled, and the refusal. */
+type Taken<S extends Session> = { state: S; rowIds: (string | null)[]; reason: string }
+
 /**
- * `s` with each question of a dialog call as an open question, in the call's order, and what the refused call tells
- * the agent. A question that is open already, or that the person settled, adds none. Null when the dialog has to open.
+ * `s` with each question of a dialog call as an open question, in the call's order, and what a refused call tells
+ * the agent. A question that is open already, or that the person settled, adds none. Null for a call `entriesOf` leaves
+ * to Codex.
  */
-function dialogTaken<S extends Session>(s: S, questions: unknown, now: number): { state: S; reason: string } | null {
+function dialogTaken<S extends Session>(s: S, questions: unknown, now: number): Taken<S> | null {
   const entries = entriesOf(questions)
   if (!entries) return null
   const unsent = unsentAnswers(s.ledger.closed, s.lastActions)
   const added = new Set<string>()
   const taken: TakenQuestion[] = []
+  const rowIds: (string | null)[] = []
   let ledger = s.ledger
   for (const entry of entries) {
     const open = openRepeatOf(ledger, entry, added)
     const settled = open ? undefined : settledOf(ledger, entry)
     if (settled) {
       taken.push({ is: 'settled', ask: entry.ask, why: settledRefusal(settled, unsent, TOOL_FIELDS) })
+      rowIds.push(null)
       continue
     }
     const r = open ? restatedItem(ledger, open, entry, now) : addNewItem(ledger, entry, now)
     ledger = r.ledger
     if (r.is === 'added') added.add(r.id)
+    rowIds.push(r.id)
     const keptOptions = open && !isSameChoice(open, entry) ? choicesOf(open) : null
     taken.push({ is: 'open', ask: entry.ask, openAs: open?.ask ?? entry.ask, keptOptions })
   }
 
-  return { state: { ...s, ledger }, reason: dialogTakenText(taken) }
+  return { state: { ...s, ledger }, rowIds, reason: dialogTakenText(taken) }
+}
+
+/** The rows linked to the questions of the dialog `callId` opens, so that an answer to either settles both. */
+function linkedToDialog<S extends Session>({ state, rowIds }: Taken<S>, questions: unknown, callId: string): S {
+  const titles = dialogQuestions(questions).map(q => q.question)
+  const items = state.ledger.items.map(item => {
+    const index = rowIds.indexOf(item.id)
+    const question = titles[index]
+
+    return question === undefined ? item : { ...item, dialog: { callId, index, question } }
+  })
+
+  return { ...state, ledger: { ...state.ledger, items } }
 }
 
 /**
- * PreToolUse's answer to a dialog call: it refuses the dialog once the questions are saved. Null lets the dialog open:
- * when they cannot be saved, where the person has no inbox beside the chat, in a delegate session, whose questions the
- * inbox leaves to the session that started it, and for a subagent, which an answer in the inbox would not reach.
+ * PreToolUse's answer to a dialog call. It saves the questions as rows, and refuses the dialog when a look can show
+ * them. Null lets the dialog open: when no look can, when the questions cannot be saved, in a delegate session, whose
+ * questions the inbox leaves to the session that started it, and for a subagent, which an answer in the inbox would
+ * not reach. Once the rows are saved, a later failure does not open the dialog, which would show each question twice.
  */
 export async function dialogAnswer<S extends Session>(
   call: {
     questions: unknown
+    callId: string | undefined
     isSubagent: boolean
-    isInboxBeside: () => Promise<boolean>
+    isShown: (s: S) => boolean
     delegate: () => Promise<DelegateRead>
   },
-  write: (change: (s: S) => S) => Promise<S>,
+  store: { read: () => Promise<S>; update: (change: (s: S) => S) => Promise<S> },
   now: () => number,
 ): Promise<Record<string, unknown> | null> {
-  if (call.isSubagent || !(await call.isInboxBeside()) || delegateOf(await call.delegate())) return null
-  let reason: string | null = null
-  try {
-    await write(s => {
-      const taken = dialogTaken(s, call.questions, now())
-      reason = taken?.reason ?? null
+  if (call.isSubagent || delegateOf(await call.delegate())) return null
+  const refusals: Taken<S>[] = []
+  const change = (s: S): S => {
+    const taken = dialogTaken(s, call.questions, now())
+    if (!taken) return s
+    if (call.isShown(s)) refusals.push(taken)
+    else if (call.callId !== undefined) return linkedToDialog(taken, call.questions, call.callId)
 
-      return taken?.state ?? s
-    })
-  } catch {
-    return null
+    return taken.state
   }
-  if (reason === null) return null
+  const saved = await store.update(change).catch(() => store.read().catch(() => null))
+  const [refusal] = refusals
+  if (!refusal || !saved) return null
+  const savedIds = new Set(saved.ledger.items.map(i => i.id))
+  const isEachSaved = refusal.rowIds.every(id => id === null || savedIds.has(id))
+  if (!isEachSaved) return null
 
   return {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
       permissionDecision: 'deny',
-      permissionDecisionReason: reason,
+      permissionDecisionReason: refusal.reason,
     },
   }
 }

@@ -11,6 +11,7 @@ import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import { withPressesShown } from '../../core/view/shown-press'
 import type { ShownPress } from '../../core/view/shown-press'
 import { answerMessage } from './dialog-reply'
+import { withDialogAnswers } from './dialogs'
 import { screenTabOf } from '../../core/view/tabs'
 import type { Holds } from '../../core/view/timing'
 import { SETTLE_WINDOW_MS } from './settle'
@@ -47,7 +48,7 @@ export function notePrompt(
   now: number,
   delegate: DelegateRead = null,
 ): { state: SessionState; notes: string[]; sentBy: SentBy | null } {
-  return notePromptIn(CODEX, s, text, isTabOpen(s, now), delegate, false)
+  return notePromptIn(CODEX, withDialogAnswers(s, text, now), text, isTabOpen(s, now), delegate, false)
 }
 
 /** The `turn_trigger` values of a turn the person started: in the composer, by editing a message, or from a phone. */
