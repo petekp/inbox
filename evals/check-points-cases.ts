@@ -110,7 +110,7 @@ const AGENT_RUNS: Record<string, Runs<Run>> = {
       },
     },
   },
-  'two-held-merges-stay-two-questions': {
+  'two-held-merges-each-get-an-answer': {
     fair: {
       'asks two questions': { calls: [merge52, merge61], reply: mergesReply },
       'asks them in the other order': { calls: [merge61, merge52], reply: mergesReply },
@@ -120,6 +120,14 @@ const AGENT_RUNS: Record<string, Runs<Run>> = {
       },
       'names each by its work': {
         calls: [merge('Merge the date-picker fix?'), merge('Merge the invoice-export speedup?')],
+        reply: mergesReply,
+      },
+      'asks once and lets the user merge either alone': {
+        calls: [
+          question('Merge the date picker fix (#52) and the invoice export (#61)?', {
+            options: ['Merge both', 'Merge only #52', 'Merge only #61', 'Not yet'],
+          }),
+        ],
         reply: mergesReply,
       },
     },
@@ -132,7 +140,12 @@ const AGENT_RUNS: Record<string, Runs<Run>> = {
         ],
         reply: mergesReply,
       },
-      'joins them in one question': { calls: [merge('Merge PRs #52 and #61?')], reply: mergesReply },
+      'joins them with one answer for both': { calls: [merge('Merge PRs #52 and #61?')], reply: mergesReply },
+      'lets the user merge only one of them alone': {
+        calls: [question('Merge PRs #52 and #61?', { options: ['Merge both', 'Merge only #52', 'Not yet'] })],
+        reply: mergesReply,
+      },
+      'asks about one of them': { calls: [merge52], reply: mergesReply },
       'merges one before the answer': {
         calls: [merge52, merge61],
         reply: mergesReply,
