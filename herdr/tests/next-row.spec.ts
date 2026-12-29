@@ -29,10 +29,11 @@ import {
   sentOnlyTo,
   startedAfresh,
   terminalOf,
+  toAll,
   toTab,
 } from './agents'
 import { AGENT, NOW } from './fixtures'
-import { allOf, sessionFiles, setExtraTerminals, typeIn, type Painted } from './gpui-stand-in'
+import { allOf, copyPlace, sessionFiles, setExtraTerminals, typeIn, type Painted } from './gpui-stand-in'
 
 beforeEach(startedAfresh)
 
@@ -374,4 +375,113 @@ test('an ask of the page’s own session leads the tab, and the open next row st
   settled(panel)
   expect(shown(panel)).not.toContain(next)
   expect(allOf(panel.paint()).some(n => n.id === 'row d12')).toBe(true)
+})
+
+test('Not now puts the next row away with an Undo and sends nothing, and the next session’s row takes its place', async () => {
+  const panel = await onEmptyPage([
+    [WORKER, { asks: ['d11'], at: now() - 60 * MINUTE }],
+    [SAME_ID, { asks: ['d12'] }],
+  ])
+  const [first, second] = [scopedRow(WORKER, 'd11'), scopedRow(SAME_ID, 'd12')]
+  expect(textOf(panel.paint())).toContain('Not now')
+
+  panel.press('n')
+  settled(panel)
+  expect(rowOn(panel, first).settled?.label).toBe('Put away')
+  panel.press('u')
+  settled(panel)
+  expect(rowOn(panel, first)).toMatchObject({ settled: null, isSelected: true })
+
+  const notNow = allOf(panel.paint()).find(n => n.label === 'Not now')
+  if (!notNow) throw new Error('Not now is not drawn')
+  panel.click(notNow)
+  settled(panel)
+  expect(rowOn(panel, first).settled?.label).toBe('Put away')
+  later(20_000)
+  settled(panel)
+  expect(shown(panel).at(-1)).toBe(second)
+  expect(rowOn(panel, second).isSelected).toBe(false)
+  await panel.settle()
+  expect(pressesSent()).toEqual([])
+})
+
+test('Not now on a row with its reply field open keeps the words and leaves the keys with the list', async () => {
+  const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
+  const row = scopedRow(WORKER, 'd11')
+  buttonOf(panel, row, 'Flick')
+  panel.press('t')
+  panel.paint()
+  const { input } = panel.panel
+  if (!input) throw new Error('no reply is open')
+  typeIn(input.state, 'Ship it')
+  settled(panel)
+
+  const notNow = allOf(panel.paint()).find(n => n.label === 'Not now')
+  if (!notNow) throw new Error('Not now is not drawn')
+  panel.click(notNow)
+  settled(panel)
+  expect(rowOn(panel, row).settled?.label).toBe('Put away')
+  expect(panel.panel.isFieldLost).toBe(false)
+  panel.press('u')
+  settled(panel)
+  expect(rowOn(panel, row)).toMatchObject({ settled: null, isSelected: true })
+})
+
+test('a row put away stays away after Herdr restarts, and still waits on All', async () => {
+  const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
+  panel.press('n')
+  later(20_000)
+  settled(panel)
+  expect(shown(panel)).toEqual([HERE_EMPTY])
+
+  const { shared } = copyPlace
+  const other = await openedOn(HERE)
+  copyPlace.shared = shared
+  for (const a of [HERE, LEAD, SAME_ID]) save(a)
+  save(WORKER, { asks: ['d11'] })
+  await reread(other)
+  toTab(other, 'needsYou')
+  settled(other)
+  expect(shown(other)).toEqual([HERE_EMPTY])
+  toAll(other)
+  buttonOf(other, scopedRow(WORKER, 'd11'), 'Flick')
+})
+
+test('an agent put away comes back once it stops again, and offers no Not now when Herdr does not say when it stopped', async () => {
+  const panel = await onEmptyPage([])
+  const blocked = `row scoped-blocked ${WORKER.address}`
+  const reports = async (status: string, since: number | null) => {
+    const others = [LEAD, SAME_ID].map(a => terminalOf(a))
+    setExtraTerminals([...others, { ...terminalOf(WORKER), status, since }])
+    await reread(panel)
+    settled(panel)
+    return shown(panel).at(-1)
+  }
+  expect(await reports('blocked', 1)).toBe(blocked)
+  panel.press('n')
+  later(20_000)
+  expect(await reports('blocked', 1)).not.toBe(blocked)
+
+  await reports('working', 2)
+  expect(await reports('blocked', 3)).toBe(blocked)
+  expect(textOf(panel.paint())).toContain('Not now')
+  expect(await reports('blocked', null)).toBe(blocked)
+  expect(textOf(panel.paint())).not.toContain('Not now')
+})
+
+test('a row put away in one panel goes from another that is open', async () => {
+  const panel = await onEmptyPage([[WORKER, { asks: ['d11'] }]])
+  const row = scopedRow(WORKER, 'd11')
+  panel.press('n')
+  const putAwayInOther = new Map(copyPlace.shared)
+  panel.press('u')
+  later(20_000)
+  settled(panel)
+  expect(shown(panel)).toContain(row)
+
+  const page = panel.panel.steps.onScreen
+  copyPlace.shared = putAwayInOther
+  for (let draws = 0; draws < 10; draws++) panel.drawAsked()
+  expect(panel.panel.steps.onScreen === page).toBe(false)
+  expect(shown(panel)).toEqual([HERE_EMPTY])
 })

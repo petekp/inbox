@@ -63,6 +63,7 @@ export function makeStatusLine(id: string, title: string, values: Partial<Status
     spaceAbove: 0,
     owner: '',
     ownerColor: toneColor(null),
+    nameRoom: 0,
     changedAt: 0,
     jointBeside: '',
     hasChildren: false,

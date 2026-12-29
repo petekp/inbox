@@ -11,6 +11,8 @@ import { prMarkId } from '../../core/view/pr-rows'
 import { looseAskKeys } from '../../core/view/steps-keys'
 import type { LooseAskRow, StepRow, StepsFold, StepsPage } from '../../core/view/steps-left'
 import { CHANGE_WORD_GAP, isNoteOpen } from '../../core/view/steps-note'
+import { leastNameRoom } from '../../core/view/steps-owner'
+import { systemTextPt } from '../../core/view/text-width'
 import { seenByLine } from '../../core/view/steps-rows'
 import { CONTINUE_LABEL, CONTINUED_LABEL } from '../../core/view/steps-summary'
 import type { Tab } from '../../types'
@@ -66,6 +68,7 @@ const line = (id: string, title: string, values: Partial<Line> = {}): Line => ({
   isMutedName: false,
   owner: '',
   ownerColor: toneColor(),
+  nameRoom: 0,
   changedAt: 0,
   padTop: LIST_GAP_PT / 2,
   padBottom: LIST_GAP_PT / 2,
@@ -195,6 +198,7 @@ function placedRows(page: StepsPage, isUnfolded: IsUnfolded): Placed[] {
         detail: s.text ?? '',
         owner: s.owner?.text ?? '',
         ownerColor: toneColor(s.owner?.tone ?? undefined),
+        nameRoom: leastNameRoom(s.name, systemTextPt),
         changedAt: s.changedAwayAt ?? 0,
       }),
       ...rowsOf(s.rows),

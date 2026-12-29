@@ -59,7 +59,7 @@ nav::after {
   color: var(--text);
 }
 .tab:not(.shown):active {
-  background: var(--row-pressed);
+  background: var(--held-fill);
   color: var(--text);
 }
 .tab.shown {

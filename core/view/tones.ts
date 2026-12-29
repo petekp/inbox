@@ -191,30 +191,43 @@ export const supportingOver = (muted: string, text: string): string => fadedOver
  */
 export const BUTTON_LABEL = { weight: 500, quietLevel: 'supporting' } as const
 
-/**
- * How many hover steps a control moves from its rest look while the pointer holds it down. A held row or bordered button
- * takes its hover fill at this many times its alpha, and a filled button moves this many hover steps toward the
- * background. A control whose hover changes only its text takes a held row's fill.
- */
-export const PRESSED_STEPS = 2
-
-/** How far a filled button's hover moves its fill toward the background. */
-export const FILLED_HOVER_STEP = 0.18
+const STATE_FILL_STEP = 1.06
 
 /**
- * A translucent hover fill, `#rrggbbaa` or `rgba(r, g, b, a)`, at `PRESSED_STEPS` times its alpha, up to opaque. An
- * opaque color stays as it is.
+ * How far a hover or a press moves a fill, in every look, as the WCAG contrast of the fill on what it is drawn on. A
+ * held control stands `step` past its hover, and no hover or held fill stands further off than a selected row's may,
+ * so a hover stays one step under that. A control held down over a fill of its own, such as an open row, moves `step`
+ * past that fill.
  */
-export function pressedOf(hover: string): string {
-  const deeper = (alpha: number) => Math.min(1, alpha * PRESSED_STEPS)
-  const rgba = /^rgba\((.+),\s*([\d.]+)\)$/.exec(hover)
-  if (rgba) return `rgba(${rgba[1]}, ${Number(deeper(Number(rgba[2])).toFixed(3))})`
-  if (!/^#[0-9a-f]{8}$/i.test(hover)) return hover
-  const alpha = deeper(Number.parseInt(hover.slice(7), 16) / 255)
+export const STATE_FILL_CONTRAST = {
+  step: STATE_FILL_STEP,
+  hoverMax: SELECTED_FILL_CONTRAST.max / STATE_FILL_STEP,
+  heldMax: SELECTED_FILL_CONTRAST.max,
+}
 
-  return `${hover.slice(0, 7)}${Math.round(alpha * 255)
-    .toString(16)
-    .padStart(2, '0')}`
+/**
+ * The text color's share in each state's fill, in the looks that mix it into the page as `SELECTED_FILL_SHARE` does. A
+ * held closed row takes the fill it keeps once it is open. `heldOver` goes over the fill a control already has.
+ */
+export const STATE_FILL_SHARE = {
+  hover: { light: 0.04, dark: 0.06 },
+  held: SELECTED_FILL_SHARE,
+  heldOver: { light: 0.03, dark: 0.02 },
+}
+
+/** How far a filled button moves toward the background, under the pointer and held down. */
+export const FILLED_STATE_SHARE = { hover: 0.05, held: 0.08 }
+
+/** `color` at the most alpha that keeps it within `max` contrast of `under`, as `#rrggbbaa`. Both are opaque. */
+export function fillWithin(color: string, under: string, max: number): string {
+  let [within, past] = [0, 256]
+  while (past - within > 1) {
+    const alpha = Math.floor((within + past) / 2)
+    if (contrastRatio(fadedOver(color, under, alpha / 255), under) <= max) within = alpha
+    else past = alpha
+  }
+
+  return `${color}${within.toString(16).padStart(2, '0')}`
 }
 
 /** Supporting text over `THEME_BACKGROUND`, in the terminal's light and dark palettes. */

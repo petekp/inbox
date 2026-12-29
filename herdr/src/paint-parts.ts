@@ -23,6 +23,7 @@ import {
   colorOf,
   filledHoverOf,
   filledPressedOf,
+  hoverFillOf,
   pressedFillOf,
   quietLabelOf,
 } from './paint-theme'
@@ -131,7 +132,7 @@ export function buttonEl(
           .hover(s => s.bg(filledHoverOf(t)).border_color(filledHoverOf(t)))
           .active(s => s.bg(filledPressedOf(t)).border_color(filledPressedOf(t)))
       : b.emphasis === 'normal'
-        ? inTone.hover(s => s.bg(t.hover)).active(s => s.bg(pressedFillOf(t)))
+        ? inTone.hover(s => s.bg(hoverFillOf(t))).active(s => s.bg(pressedFillOf(t)))
         : inTone.hover(s => s.text_color(t.foreground)).active(s => s.text_color(t.foreground).bg(pressedFillOf(t)))
 
   return shownEl(live).on_click((e, cx) => {

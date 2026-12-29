@@ -15,12 +15,13 @@ import { STATUS_TEXT_LINES, type StatusBranch, type StatusStall } from '../../co
 import { statusNameSpans } from './status-name-spans'
 import { desktopSpanLines, type TerminalSpan, terminalSpanLines } from './terminal-text'
 import { cellWidth } from '../../core/domain/text'
-import { cellStep, MIN_TEXT_COLUMN_CELLS, terminalDeepestAt } from '../../core/view/layout'
+import { cellStep, terminalDeepestAt } from '../../core/view/layout'
+import { leastNameRoom } from '../../core/view/steps-owner'
 import { paneDesktopTree } from './pane-desktop-tree'
 import { desktopTextLines, stackedIn } from './pane-status-tops'
 import type { Drawn, Lines } from './pane-status-tops'
 
-/** The least space between a step's name and who has it. */
+/** The least space between a step's name and whom it waits on. */
 const OWNER_GAP_CELLS = 2
 
 export function paneStatusLines({
@@ -98,15 +99,15 @@ export function paneStatusLines({
     return statusSpans(key, statusNameSpans(look, name, stall, width), width)
   }
   /**
-   * A step's name with `owner`, who has it, at the right end of its first line. In a column too narrow for both, the
-   * owner goes under the name.
+   * A step's name with `owner`, whom it waits on, at the right end of its first line, or under the name where
+   * `leastNameRoom` says so.
    */
   const statusStepName = (key: string, name: TerminalSpan, owner: TerminalSpan | null): Drawn => {
     if (!owner) return statusPageText(key, [name], 0)
     const cell = look === 'desktop' ? DESKTOP_CELL_PT : 1
-    const ownerWidth = look === 'desktop' ? desktopTextPt(owner.text) : cellWidth(owner.text)
-    const width = statusTextWidth(0) - ownerWidth - OWNER_GAP_CELLS * cell
-    const isOwnerBeside = width >= MIN_TEXT_COLUMN_CELLS * cell
+    const widthOf = look === 'desktop' ? desktopTextPt : cellWidth
+    const width = statusTextWidth(0) - widthOf(owner.text) - OWNER_GAP_CELLS * cell
+    const isOwnerBeside = width >= leastNameRoom(name.text, widthOf)
     if (!isOwnerBeside) {
       const parts = [statusPageText(`${key}-name`, [name], 0), statusPageText(`${key}-owner`, [owner], 0)]
 
@@ -125,7 +126,7 @@ export function paneStatusLines({
 
     return {
       el: (
-        <Box key={key} flexDirection="row">
+        <Box key={key} flexDirection="row" alignItems="flex-start">
           <Box flexGrow={1} flexShrink={1} minWidth={0}>
             {drawn.el}
           </Box>

@@ -266,7 +266,9 @@ export function isSnapshot(value: unknown): value is Result<'loadInbox'> {
           'owner',
           'ownerColor',
         ]) &&
-        ['depth', 'padTop', 'padBottom', 'spaceAbove', 'changedAt'].every(k => typeof row[k] === 'number') &&
+        ['depth', 'padTop', 'padBottom', 'spaceAbove', 'changedAt', 'nameRoom'].every(
+          k => typeof row[k] === 'number',
+        ) &&
         ['bold', 'running', 'isMutedName', 'hasChildren', 'foldOpen'].every(k => typeof row[k] === 'boolean') &&
         list(row.seen, id => typeof id === 'string') &&
         list(row.actions, isStatusAction),

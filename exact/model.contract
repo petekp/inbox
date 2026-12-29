@@ -156,6 +156,7 @@ shape StatusLine
   isMutedName: bool
   owner: string
   ownerColor: string
+  nameRoom: number
   changedAt: number
   padTop: number
   padBottom: number
