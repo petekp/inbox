@@ -19,7 +19,7 @@ import { modAsksBelow, modDelegate } from './mod-delegate'
 import { modRecordMatches } from './mod-history'
 import { NO_RECORD_FILES } from '../../core/domain/record-files'
 import type { Mod } from './mod-ports'
-import { linkPrs } from './mod-prs'
+import { linkPrs, noteWorkPaths } from './mod-prs'
 import { isPrsTabShown } from './mod-drawn'
 import { addsTabPr } from '../../core/runtime/host-prs'
 import {
@@ -193,7 +193,11 @@ export async function toolCalled(m: ToolCallCalls, e: ToolCallEvent, next: ToolC
   }
   if (e.agentId) {
     await noteAgentWork(m, e.agentId)
-    return run()
+    const ran = await run()
+    const hasWorked = e.tool === 'Bash' && call.didRun && isCurrent(owner)
+    if (hasWorked) await noteWorkPaths(m, commandFindings(e.command, ran.text ?? '').workPaths)
+
+    return ran
   }
   if (String(e.tool) === TURN_BOX_TOOL) sessionState.turnBox = turnBoxText(input) ?? sessionState.turnBox
   if (e.tool === 'Bash') {
@@ -213,6 +217,8 @@ export async function toolCalled(m: ToolCallCalls, e: ToolCallEvent, next: ToolC
       if (!isCurrent(owner)) return ran
       await noteActivity(m, line)
     }
+    if (!isCurrent(owner)) return ran
+    await noteWorkPaths(m, found.workPaths)
     if (!isCurrent(owner)) return ran
     void linkPrs(m, found.prRefs)
     const taskId = toolRecord('Bash', ran.result)?.backgroundTaskId

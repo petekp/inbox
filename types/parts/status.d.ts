@@ -269,6 +269,7 @@ export type SessionStatus = {
  * The folder a session runs in, and its branch and the GitHub repository of its remotes, as "owner/name", when the host
  * last read them (`core/domain/gh.ts:gitPlaceIn`). A host keeps the first folder it saves until the session moves away
  * from it or that folder is gone. `repo` is null when no remote is on GitHub, and absent from a place saved before
- * hosts read it.
+ * hosts read it. `remotePaths` are the paths of all its remotes, as "owner/name" in lower case, such as a fork's and its
+ * upstream's, and absent when `repo`'s is the only one.
  */
-export type Place = { folder: string; branch: string | null; repo?: string | null }
+export type Place = { folder: string; branch: string | null; repo?: string | null; remotePaths?: string[] }

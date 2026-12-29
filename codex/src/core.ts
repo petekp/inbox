@@ -1,6 +1,7 @@
 import { isTabOpen as isMcpTabOpen, lookOnView as mcpLookOnView } from '../../core/runtime/mcp-tab'
 import type { HeardState, McpTabView } from '../../core/view/mcp-tab'
 import { KEPT_PERSON_TURNS, withPersonTurn } from '../../core/domain/ledger-expiry'
+import { prsPersonNamed, withPersonPrs } from '../../core/domain/session-repos'
 import { endTurn as endSessionTurn, notePrompt as notePromptIn } from '../../core/runtime/session-turns'
 import { withShownDialogRow } from '../../core/view/dialog-row'
 import { sessionView } from '../../core/view/session-view'
@@ -60,9 +61,11 @@ const PERSON_TRIGGERS = new Set(['composer', 'edit_user_message', 'remote_ios'])
 
 export const isPersonTrigger = (trigger: string | null) => trigger !== null && PERSON_TRIGGERS.has(trigger)
 
-/** `s` with its current ledger turn noted as a prompt of the turn `turnId` that no press and no other agent sent. */
-export function withUntaggedPrompt(s: SessionState, turnId: string): SessionState {
-  const untaggedPrompts = [...s.untaggedPrompts, { turnId, ledgerTurn: s.ledger.turn }].slice(-KEPT_PERSON_TURNS)
+/** `s` with its current ledger turn noted as the prompt `text` of the turn `turnId` that no press and no other agent sent. */
+export function withUntaggedPrompt(s: SessionState, turnId: string, text: string): SessionState {
+  const prs = prsPersonNamed(s, text)
+  const prompt = { turnId, ledgerTurn: s.ledger.turn, ...(prs.length > 0 ? { prs } : {}) }
+  const untaggedPrompts = [...s.untaggedPrompts, prompt].slice(-KEPT_PERSON_TURNS)
 
   return { ...s, untaggedPrompts }
 }
@@ -79,7 +82,10 @@ export function withTypedPrompts(s: SessionState, triggers: ReadonlyMap<string, 
   return {
     ...s,
     untaggedPrompts,
-    ledger: typed.reduce((ledger, { ledgerTurn }) => withPersonTurn(ledger, ledgerTurn), s.ledger),
+    ledger: typed.reduce(
+      (ledger, { ledgerTurn, prs = [] }) => withPersonPrs(withPersonTurn(ledger, ledgerTurn), prs),
+      s.ledger,
+    ),
   }
 }
 

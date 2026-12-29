@@ -11,6 +11,7 @@ import {
   startTurn,
   turnStarted,
   placed,
+  withoutPlace,
   cutOffTurn,
 } from '../../core/runtime/session-turns'
 import { needsUpdate, statusChanged } from '../../core/runtime/session-status'
@@ -44,7 +45,7 @@ export const MESSAGE_TYPE = 'inbox'
  * folder, and its place then starts over there.
  */
 function placedAt<S extends OmpState>(s: S, cwd: string, git: GitPlace): S {
-  return placed(s.place?.folder === cwd ? s : { ...s, place: null }, cwd, git)
+  return placed(s.place?.folder === cwd ? s : withoutPlace(s), cwd, git)
 }
 
 const begun = (s: OmpState, at: number) => turnSeen(turnStarted(s, at), OWN_PROCESS, at)
