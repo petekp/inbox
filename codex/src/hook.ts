@@ -52,7 +52,7 @@ import type { HookInput } from './hook-input'
 import { NAMES_PATCH, withoutActivity, withoutShellLine } from './shell-lines'
 import { sessionStore } from './state'
 import { lockedCommandStore } from '../../node-host/session-state'
-import { CONTEXT_BYTES, giveBesidePrompt, heldHost, promptFacts, settleBesidePrompt } from './beside-prompt'
+import { CONTEXT_BYTES, giveBesidePrompt, heldHost, promptFacts } from './beside-prompt'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import type { OnWrite } from './host'
 import type { HerdrTerminal } from '../../node-host/herdr-terminal'
@@ -119,7 +119,6 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
     rolloutPath !== null && s.transcriptPath !== rolloutPath ? { ...s, transcriptPath: rolloutPath } : s
   const withHost = (s: SessionState): SessionState => withRollout(withCli(s))
   const held = heldHost(store, dir, id, now)
-  await settleBesidePrompt(held, input).catch(() => undefined)
   let isMarkedBehind = false
   /**
    * Makes the reads of the rollout that the history check needs before the state lock, by checking the state

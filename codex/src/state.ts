@@ -85,8 +85,6 @@ export type SessionState = Session & {
    * up to it. A turn that ended after it in the rollout reached no Stop. Null when the inbox has covered none.
    */
   coveredTurn: string | null
-  /** The deliveries given beside the last typed prompt, and that prompt's turn, until a later hook settles them. */
-  besidePrompt?: { turnId: string; deliveryIds: string[] }
   /** The prompts that no press and no other agent sent, oldest first, until a Stop reads what started their turns. */
   untaggedPrompts: UntaggedPrompt[]
   /**
@@ -157,8 +155,11 @@ export type SessionState = Session & {
   endedAt: number | null
 }
 
-/** A message a hook gave the agent at `at`, during the turn `turnId`. */
-export type Handover = { deliveryId: string; turnId: string; at: number }
+/**
+ * A message a hook gave the agent at `at`, during the turn `turnId`. `isBesidePrompt` marks one that went beside a prompt
+ * the person typed after it, without its id in the text.
+ */
+export type Handover = { deliveryId: string; turnId: string; at: number; isBesidePrompt?: true }
 
 /** A prompt whose sender its hook does not name: the id of its Codex turn, and the ledger turn it started. */
 type UntaggedPrompt = { turnId: string; ledgerTurn: number }
@@ -220,7 +221,7 @@ export function isPrFetchRunning(s: SessionState): boolean {
 }
 
 /** State an earlier build saved, with the keys it kept for session checks and the claim send-back. */
-type Saved = Omit<Partial<SessionState>, 'turn' | 'pending' | 'sent' | 'besidePrompt'> & {
+type Saved = Omit<Partial<SessionState>, 'turn' | 'pending' | 'sent'> & {
   besidePrompt?: { turnId: string; deliveryId?: string; deliveryIds?: string[] }
   lastModelFailure?: SavedModelFailure | null
   sent?: (Omit<SessionState['sent'][number], 'row' | 'queuedId' | 'pressedAt' | 'deliveryId'> &
@@ -237,11 +238,14 @@ type Saved = Omit<Partial<SessionState>, 'turn' | 'pending' | 'sent' | 'besidePr
   pending?: { ex: Exchange & { checks?: unknown }; turnsStarted: number; failed?: true }[]
 }
 
-/** An earlier build saved one delivery beside a prompt, as `deliveryId`. */
-const besidePromptOf = ({ turnId, deliveryId, deliveryIds }: NonNullable<Saved['besidePrompt']>) => ({
-  turnId,
-  deliveryIds: deliveryIds ?? (deliveryId === undefined ? [] : [deliveryId]),
-})
+/** An earlier build saved what went beside the last prompt in a field of its own, and one delivery as `deliveryId`. */
+const besidePromptOf = ({ turnId, deliveryId, deliveryIds }: NonNullable<Saved['besidePrompt']>): Handover[] =>
+  (deliveryIds ?? (deliveryId === undefined ? [] : [deliveryId])).map(id => ({
+    deliveryId: id,
+    turnId,
+    at: 0,
+    isBesidePrompt: true,
+  }))
 
 /** State saved by an earlier build, with any field it lacks, and without the keys it no longer has. */
 function upgraded(saved: Saved, sessionId: string): SessionState {
@@ -282,7 +286,7 @@ function upgraded(saved: Saved, sessionId: string): SessionState {
       turn,
       pending: (saved.pending ?? []).map(({ ex: { checks: _exChecks, ...ex }, ...p }) => ({ ...p, ex })),
     }),
-    ...(besidePrompt ? { besidePrompt: besidePromptOf(besidePrompt) } : {}),
+    ...(besidePrompt ? { handovers: [...(saved.handovers ?? []), ...besidePromptOf(besidePrompt)] } : {}),
     shownTab: isShownTab(saved.shownTab) ? saved.shownTab : base.shownTab,
     heard,
     ...(saved.callFailures ? {} : { callFailures: withSavedFailure(saved) }),

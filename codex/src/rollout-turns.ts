@@ -102,7 +102,8 @@ export function turnTriggers(lines: string[]): Map<string, string | null> {
   return triggers
 }
 
-function* linesOfTurn(lines: string[], turnId: string | undefined) {
+/** The lines of turn `turnId`, or of the newest one. When `lines` hold no turn's start, all of them count. */
+export function* linesOfTurn(lines: string[], turnId: string | undefined) {
   const spans: { start: number; end: number }[] = []
   let wanted = turnId
   let end = lines.length

@@ -82,6 +82,14 @@ export function pressedFirstNote(host: Host, messages: string): string {
   ].join(NL)
 }
 
+/** Two answers to one question as one message, when the person gave `later` before the agent read `earlier`. */
+export const answeredAgainText = (earlier: string, later: string): string =>
+  [
+    earlier,
+    'The user then answered again, before you had read the answer above. Where the two differ, follow this later one:',
+    later,
+  ].join(NL)
+
 /** What the agent reads beside a message the person typed, about `earlier`, which they sent before it and it has not read. */
 export function stillQueuedNote(earlier: string[]): string {
   const [them, two] = earlier.length === 1 ? ['it', 'the two'] : ['them', 'they']

@@ -2,7 +2,6 @@
 // the press's id. One the log lacks once its turn is over reads not confirmed, and is never sent again.
 
 import type { DelegateRead } from '../../core/remote/hc-terminals'
-import { pressedEarlierLine } from '../../core/domain/inbox-text'
 import { isPressedBefore, openTurn } from '../../core/domain/presence'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import type { CommandStore } from '../../core/runtime/remote-command-state'
@@ -10,9 +9,10 @@ import { turnSeen } from '../../core/runtime/session-presence'
 import { recordPrompt, startTurn } from '../../core/runtime/session-turns'
 import { withArrival } from '../../core/view/press-reducer'
 import { isTabOpen } from './core'
-import { GIVEN_BYTES, givableMessages, notConfirmed, readyMessages, withoutKept } from './kept'
+import { GIVEN_BYTES, givableMessages, notConfirmed, readyMessages, withEarlierLine, withoutKept } from './kept'
 import type { KeptSend } from './kept'
 import { contentText, jsonRecord, record } from './rollout-rows'
+import { linesOfTurn } from './rollout-turns'
 import type { Handover, SessionState } from './state'
 import { CODEX, handedOverText } from './texts'
 
@@ -44,7 +44,7 @@ export function nextToGive(
   { room, isTurnEnd = false, typedIntoQueueAt = Number.POSITIVE_INFINITY }: GiveLimits,
 ): KeptSend[] {
   if (s.stopped) return []
-  if (s.handovers?.some(h => !isTurnEnd || h.turnId !== turnId)) return []
+  if (s.handovers?.some(h => !h.isBesidePrompt && (!isTurnEnd || h.turnId !== turnId))) return []
   const ready = readyMessages(s, now)
   const behindTyped = ready.findIndex(x => (x.pressedAt ?? x.at) >= typedIntoQueueAt)
 
@@ -54,13 +54,16 @@ export function nextToGive(
 /** The message as the agent reads it, with a line when the person pressed it before the last message they typed. */
 function givenText(s: SessionState, { deliveryId, text, pressedAt, at }: KeptSend): string {
   const typed = s.presence.typedTime
-  const line = pressedEarlierLine(1)
-  const needsLine = !!typed && isPressedBefore(typed, pressedAt ?? at) && !text.endsWith(line)
+  const isEarlier = !!typed && isPressedBefore(typed, pressedAt ?? at)
 
-  return handedOverText(deliveryId, needsLine ? `${text}\n${line}` : text)
+  return handedOverText(deliveryId, isEarlier ? withEarlierLine(text) : text)
 }
 
-/** Takes the messages Inbox keeps and gives what the agent reads of them during the turn `turnId`, or null for none. */
+/**
+ * Takes the messages Inbox keeps and gives what the agent reads of them during the turn `turnId`, or null for none. The
+ * ChatGPT app shows the person what a turn's end gives, so that holds the messages alone, and the next prompt lists what
+ * is open.
+ */
 export async function giveKept(
   host: HandoverHost,
   turnId: string,
@@ -99,10 +102,10 @@ export async function giveKept(
     const waiting = running ? turnSeen(unsettled, running.runner, at, running.id) : unsettled
     // What the inbox says of a row can be older than the person's words on it, so their words come last.
     const whole = [...noted.notes, ...messages].join('\n\n')
-    const fits = Buffer.byteLength(whole) <= (limits.room ?? GIVEN_BYTES)
-    text = fits ? whole : messages.join('\n\n')
+    const hasNotes = !limits.isTurnEnd && Buffer.byteLength(whole) <= (limits.room ?? GIVEN_BYTES)
+    text = hasNotes ? whole : messages.join('\n\n')
 
-    return fits ? waiting : { ...waiting, told: s.told }
+    return hasNotes ? waiting : { ...waiting, told: s.told }
   })
 
   return text
@@ -111,18 +114,30 @@ export async function giveKept(
 /**
  * The ids of the handed-over messages the chat's log holds. Codex saves what a hook adds to a prompt or a tool call as a
  * developer message, and what a Stop hook gives as a user message with its tags escaped, so this looks for the id alone.
+ * What goes beside a prompt carries no id, so this looks for its words in that prompt's turn.
  */
-function deliveriesIn(lines: readonly string[], handovers: readonly Handover[]): string[] {
-  const texts = lines.flatMap(line => {
-    if (!handovers.some(h => line.includes(h.deliveryId))) return []
-    const row = jsonRecord(line)
-    const p = record(row.payload)
-    const isMessage = row.type === 'response_item' && p.type === 'message'
+function deliveriesIn(lines: readonly string[], s: SessionState, handovers: readonly Handover[]): string[] {
+  const textsOf = (rows: Iterable<string>, isRole: (role: unknown) => boolean) =>
+    [...rows].flatMap(line => {
+      if (!line.includes('"message"')) return []
+      const row = jsonRecord(line)
+      const p = record(row.payload)
 
-    return isMessage && (p.role === 'developer' || p.role === 'user') ? [contentText(p.content)] : []
-  })
+      return row.type === 'response_item' && p.type === 'message' && isRole(p.role) ? [contentText(p.content)] : []
+    })
+  const named = textsOf(
+    lines.filter(line => handovers.some(h => line.includes(h.deliveryId))),
+    role => role === 'developer' || role === 'user',
+  )
+  const isInLog = ({ deliveryId, turnId, isBesidePrompt }: Handover) => {
+    if (!isBesidePrompt) return named.some(t => t.includes(deliveryId))
+    const words = s.sent.find(x => x.deliveryId === deliveryId)?.text
+    const added = textsOf(linesOfTurn([...lines], turnId), role => role === 'developer')
 
-  return handovers.filter(h => texts.some(t => t.includes(h.deliveryId))).map(h => h.deliveryId)
+    return words !== undefined && added.some(t => t.includes(words))
+  }
+
+  return handovers.filter(isInLog).map(h => h.deliveryId)
 }
 
 const withoutHandovers = (s: SessionState, deliveryIds: readonly string[]): SessionState => ({
@@ -152,7 +167,7 @@ export async function settleHandovers(
 ): Promise<void> {
   const s = await host.read()
   if (!s.handovers?.length) return
-  const arrived = deliveriesIn(await host.lines(s), s.handovers)
+  const arrived = deliveriesIn(await host.lines(s), s, s.handovers)
   if (arrived.length > 0) {
     await host.update(x => withArrived(x, arrived))
     for (const id of arrived) await markArrived(host.commands, id)

@@ -198,8 +198,9 @@ threads a root thread and its forks belong to. They differ after a fork.
     sets `capabilities.experimentalApi`. Both are in 0.153.0 to 0.180.0 [source].
   - A message queued with Tab in the CLI is not in that list [live 2026-12-28].
   - A turn can end before the agent reads what a hook gave it. The inbox looks
-    for the message's id in the chat's log. Without it, the row reads not
-    confirmed, and the inbox never sends the message again.
+    for the message's id in the chat's log, or for its words when it went beside
+    a prompt. Without them, the row reads not confirmed, and the inbox never
+    sends the message again.
 - **After a stop.** Codex holds the queue when the person stops a turn, so a
   message queued then starts nothing. The app shows "Queue paused because you
   interrupted". In the CLI, the held message ran right after the turn of the

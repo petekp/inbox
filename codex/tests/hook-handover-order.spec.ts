@@ -206,7 +206,7 @@ test('an answer says the prompt is newer when no view saw the stop before it', a
 })
 
 for (const trigger of ['composer', 'queue'])
-  test(`an answer replaced after a stop never reaches the agent, by a prompt from the ${trigger}`, async () => {
+  test(`a reply typed after a stop on a row whose answer waits reaches the agent after that answer, by a prompt from the ${trigger}`, async () => {
     const t = await chat()
     await t.start('Build it')
     await t.press('i1', 'Yes')
@@ -217,11 +217,11 @@ for (const trigger of ['composer', 'queue'])
 
     const beside = await t.start('Go on', { trigger })
     const read = [beside, await t.toolCall(), await t.stop(), ...t.codex.texts()].join('\n')
-    assert.match(read, /Re "Ship it\?": No/)
-    assert.doesNotMatch(read, /Re "Ship it\?": Yes/)
+    assert.match(read, /Re "Ship it\?": Yes\n.*answered again.*\nRe "Ship it\?": No/)
+    assert.equal(read.split('Re "Ship it?": Yes').length, 2)
   })
 
-test('an answer whose change was too long to give stays replaced', async () => {
+test('an answer whose later reply was refused never goes to the agent alone', async () => {
   const t = await chat()
   await t.start('Build it')
   await t.press('i1', 'Yes')
@@ -249,7 +249,7 @@ test('an answer whose change is taken back after a stop opens its question again
   assert.doesNotMatch([await t.start('Go on'), await t.toolCall(), await t.stop()].join('\n'), /": Yes|→ Yes/)
 })
 
-test('a typed answer that changed before the agent read it reaches the agent as the change alone', async () => {
+test('a reply typed on a row whose typed answer the agent has not read goes with it, marked as the later one', async () => {
   const t = await chat()
   await t.start('Build it')
   await t.type('i1', 'Yes, ship it')
@@ -257,9 +257,65 @@ test('a typed answer that changed before the agent read it reaches the agent as 
   await t.type('i1', 'No')
   await t.settle()
 
-  const read = await t.toolCall()
-  assert.match(read, /Re "Ship it\?": No/)
-  assert.doesNotMatch(read, /Yes, ship it/)
+  const given = await t.toolCall()
+  assert.match(given, /Re "Ship it\?": Yes, ship it\n.*answered again.*\nRe "Ship it\?": No/)
+  t.reads(given)
+  await t.beforeCall()
+  assert.equal(await t.delivery('i1'), 'arrived')
+})
+
+test('an option pressed after a typed answer the agent has not read leaves the typed words in the message', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.type('i1', 'Ship it, but keep the logs')
+  await t.settle()
+  await t.press('i1', 'No')
+  await t.settle()
+
+  assert.match(await t.toolCall(), /": Ship it, but keep the logs\n.*answered again.*\nRe "Ship it\?": No\n/)
+})
+
+test('an answer never goes to the agent alone when the reply typed after it is too long for a hook', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  await t.type('i1', 'é'.repeat(4_250))
+  await t.settle()
+
+  assert.equal(await t.toolCall(), '')
+  assert.equal(await t.stop(), null)
+  await t.look()
+  assert.equal(t.codex.texts().length, 1)
+  assert.match(t.codex.texts()[0] ?? '', /": Yes\n.*answered again.*\nRe "Ship it\?": é/)
+})
+
+test('an answer beside a prompt reads as not confirmed when Codex ended the prompt’s hook before it read what the hook gave', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.stop()
+  t.pass(1_000)
+  await t.press('i1', 'Yes')
+  assert.match(await t.start('Go on'), /"Ship it\?": Yes/)
+  await t.beforeCall()
+  assert.equal(await t.delivery('i1'), 'queued')
+
+  await t.stop()
+  await t.start('What now?')
+  assert.equal(await t.delivery('i1'), 'unconfirmed')
+})
+
+test('the end of a turn gives the answer alone, and the next prompt lists what is open', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+
+  const given = (await t.stop()) ?? ''
+  assert.match(given, /^inbox: the user sent this message[\s\S]*Re "Ship it\?": Yes\n<\/inbox_message>$/)
+  t.reads(given, 'user')
+  await t.stop()
+  assert.match(await t.start('Go on'), /Which port\?[\s\S]*Closed since you last read the inbox:\n- "Ship it\?" → Yes/)
 })
 
 test('an answer reads as not sent once a turn after the stop ran without the inbox’s hooks', async () => {
@@ -386,7 +442,7 @@ test('a message typed while Codex’s queue still holds an answer names that ans
   assert.match(await t.start('Do not ship it'), /you may still get the user's earlier answer to \\?"Ship it\?\\?": Yes/)
 })
 
-test('an answer changed after a stop goes beside the next message as the change alone', async () => {
+test('a reply typed on an answer pressed after a stop goes beside the next message with that answer', async () => {
   const t = await chat()
   await t.start('Build it')
   await t.interrupt()
@@ -397,8 +453,7 @@ test('an answer changed after a stop goes beside the next message as the change 
   assert.deepEqual(t.codex.texts(), [])
 
   const beside = await t.start('Go on')
-  assert.match(beside, /Re "Ship it\?": No, keep it/)
-  assert.doesNotMatch(beside, /Re "Ship it\?": Yes/)
+  assert.match(beside, /Re "Ship it\?": Yes\n.*answered again.*\nRe "Ship it\?": No, keep it\nThe prompt is newer/)
 })
 
 test('an answer that comes due while its turn ends still reaches the agent in that turn', async () => {

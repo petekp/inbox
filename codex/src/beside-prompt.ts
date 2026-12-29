@@ -1,11 +1,13 @@
-// Gives the presses that wait for Cancel beside the prompt the person typed after them, and settles them once Codex has run it.
+// Gives the presses that wait for Cancel beside the prompt the person typed after them.
 
 import { randomUUID } from 'node:crypto'
 
 import { isAgentMessage } from '../../core/domain/conversation'
 import { pressedFirstNote } from '../../core/domain/inbox-text'
 import { isPressedBefore, typedAt, typedSinceTurn } from '../../core/domain/presence'
-import { givePressedBefore, pressedBeforeRead, queuedBefore } from '../../core/runtime/pressed-before-typed'
+import { releaseRows } from '../../core/runtime/held-sends'
+import { givePressedBefore, queuedBefore } from '../../core/runtime/pressed-before-typed'
+import type { SendOutcome } from '../../core/runtime/session-presses'
 import { lockedCommandStore } from '../../node-host/session-state'
 import type { TypedTime } from '../../types'
 import type { HookInput } from './hook-input'
@@ -13,8 +15,9 @@ import {
   dropReplaced,
   givableMessages,
   hasWaiting,
-  notConfirmed,
+  keepIfWaiting,
   readyBesideTyped,
+  rowsAnsweredAgain,
   sentToCodexQueue,
   withoutKept,
 } from './kept'
@@ -94,7 +97,7 @@ export async function promptFacts(input: HookInput, rolloutPath: string | null) 
 /**
  * What the agent reads beside the prompt in `input` about the presses made before `typed`, when it was typed, or null.
  * `notes` are the prompt's other notes. Codex runs this hook before it accepts the prompt, so
- * the presses read queued until `settleBesidePrompt` sees the prompt's turn run.
+ * the presses read queued until `settleHandovers` finds them in the chat's log.
  */
 export async function giveBesidePrompt(
   host: HeldHost,
@@ -104,6 +107,7 @@ export async function giveBesidePrompt(
 ): Promise<string | null> {
   if (input.agent_id || !input.turn_id || !typed) return null
   const { turn_id: turnId, prompt = '' } = input
+  await joinAnsweredAgain(host, typed)
   const s = await host.read()
   const queued = queuedBefore({ ...s, sent: sentToCodexQueue(s) }, prompt, typed)
   const others = queued === null ? notes : [...notes, queued]
@@ -111,8 +115,7 @@ export async function giveBesidePrompt(
   const kept = await takeKept(host, { turnId, prompt, typed, room })
   // A press goes only once every one before it could, so none goes past a kept message that does not fit.
   const pressed = kept.isCut ? null : await givePressedBefore(CODEX, host, prompt, typed, room, kept.texts)
-  if (pressed)
-    await host.update(x => ({ ...x, besidePrompt: withDelivery(x.besidePrompt, turnId, pressed.deliveryId) }))
+  if (pressed) await host.update(x => withHandovers(x, [pressed.deliveryId], turnId, host.now()))
   await dropReplaced(host)
   const first = pressed?.note ?? (kept.texts.length > 0 ? pressedFirstNote(CODEX, kept.texts.join('\n')) : null)
   const both = [first, queued].filter(note => note !== null)
@@ -120,10 +123,21 @@ export async function giveBesidePrompt(
   return both.length > 0 ? both.join('\n\n') : null
 }
 
-const withDelivery = (beside: SessionState['besidePrompt'], turnId: string, deliveryId: string) => ({
-  turnId,
-  deliveryIds: [...(beside?.turnId === turnId ? beside.deliveryIds : []), deliveryId],
-})
+const withHandovers = (s: SessionState, deliveryIds: string[], turnId: string, at: number): SessionState => {
+  const given = deliveryIds.map(deliveryId => ({ deliveryId, turnId, at, isBesidePrompt: true as const }))
+
+  return { ...s, handovers: [...(s.handovers ?? []), ...given] }
+}
+
+/** Ends the Cancel wait of each answer whose row has an earlier one kept, so `keepIfWaiting` makes them one message. */
+async function joinAnsweredAgain(host: HeldHost, typed: TypedTime): Promise<void> {
+  const isBefore = (s: SessionState, row: string) => isPressedBefore(typed, s.lastActions[row]?.at ?? Infinity)
+  const s = await host.read()
+  const rows = rowsAnsweredAgain(s).filter(row => isBefore(s, row))
+  const deliver = async (_s: SessionState, message: string, deliveryId: string): Promise<SendOutcome> =>
+    (await keepIfWaiting(host, message, deliveryId)) ?? { state: 'rejected', reason: 'nothing it could go with waits.' }
+  for (const row of rows) await releaseRows({ ...host, isDeliveryHeldUntilRun: true, deliver }, [row], true, true).done
+}
 
 /**
  * Takes the messages Inbox kept that the person pressed before `prompt`, and gives their texts in that order, and whether
@@ -151,23 +165,8 @@ async function takeKept(
     isCut = now.isCut
     const deliveryIds = taken.map(x => x.deliveryId)
 
-    return taken.length === 0 ? s : { ...withoutKept(s, deliveryIds), besidePrompt: { turnId, deliveryIds } }
+    return taken.length === 0 ? s : withHandovers(withoutKept(s, deliveryIds), deliveryIds, turnId, host.now())
   })
 
   return { texts: taken.map(x => x.text), isCut }
-}
-
-/**
- * Settles the presses given beside the last prompt, at a later hook. A hook of that prompt's turn shows the agent has
- * them. A hook of another turn does not say whether Codex refused the prompt or the person stopped its turn, so the
- * presses then read not confirmed.
- */
-export async function settleBesidePrompt(host: HeldHost, input: HookInput): Promise<void> {
-  const { besidePrompt } = await host.read()
-  if (!besidePrompt || input.agent_id || !input.turn_id) return
-  const { turnId, deliveryIds } = besidePrompt
-  const reason = 'Codex did not say whether it ran the prompt these went beside.'
-  for (const deliveryId of deliveryIds)
-    await (input.turn_id === turnId ? pressedBeforeRead(host, deliveryId) : notConfirmed(host, deliveryId, reason))
-  await host.update(({ besidePrompt: _, ...s }) => s)
 }
