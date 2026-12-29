@@ -12,7 +12,7 @@ import { rewriteWebStyles } from './web-styles'
 
 const REPLY = 'Use a pinch, "not" a flick: 2 taps < 1 & it\'s quicker.'
 const QUICK_REPLY = 'ok'
-const LOW_WINDOW = { width: 390, height: 420 }
+const LOW_WINDOW = { width: 390, height: 320 }
 const SCROLL_WAIT_MS = 1_000
 const INSTALLED_CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const BUILD_LIMIT_MS = 10 * 60_000
