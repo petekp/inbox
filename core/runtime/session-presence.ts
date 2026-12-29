@@ -1,4 +1,4 @@
-import { AWAY_MS, lastHereOf, stepsAt } from '../domain/presence'
+import { AWAY_MS, leftAtOf, stepsAt } from '../domain/presence'
 import { LOOK_MIN_MS } from '../domain/status-children'
 import { isChoiceId } from '../domain/choices'
 import { isReplySent } from '../view/choice-reply'
@@ -15,7 +15,7 @@ type Watched = { ledger: Ledger } & Pick<Session, 'presence' | 'lastActions'>
  * visit, whose note says what changed since the one before it.
  */
 export function personHere<S extends Watched>(s: S, at: number): S {
-  const before = lastHereOf(s)
+  const before = leftAtOf(s)
   if (before !== null && at < before.at) return s
   const isBack = before !== null && at - before.at >= AWAY_MS
   const back = isBack ? { back: { ...before, read: null } } : {}

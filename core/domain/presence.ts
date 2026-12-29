@@ -1,4 +1,5 @@
-import type { Absence, ActiveTurn, LastHere, Session, TurnEnd, TypedTime } from '../../types'
+import type { Absence, ActiveTurn, LastHere, Presence, Session, TurnEnd, TypedTime } from '../../types'
+import type { DelegateRead } from '../remote/hc-terminals'
 import { isAgentMessage } from './conversation'
 
 /** How long the person sends no message and presses nothing before they count as away. */
@@ -9,8 +10,6 @@ export const AWAY_MS = 4 * 60 * 60_000
  * correction moves the start `ps` gives, and a wrong answer would say that a running agent stopped.
  */
 export const RUNNER_START_SLACK_MS = 60_000
-
-type Presence = Session['presence']
 
 /** The turn that ran when `p` was saved, or null when none did or its host saved nothing about it. */
 export function openTurn(p: Presence): ActiveTurn | null {
@@ -105,9 +104,28 @@ export function lastHereOf({ presence, lastActions }: Seen): LastHere | null {
   return at === -Infinity ? null : { at, goalSetAt: null, steps: null }
 }
 
+/** Where the person last left the session: their last message or press, else the launch of a delegate session they never came to. */
+export function leftAtOf(s: Seen): LastHere | null {
+  const launchedAt = s.presence.launchedAt ?? null
+
+  return lastHereOf(s) ?? (launchedAt === null ? null : { at: launchedAt, goalSetAt: null, steps: null })
+}
+
+/**
+ * Whether the prompt that has just arrived in `s` launched it as a delegate session: the first one, before any turn
+ * ended and before the person did anything there. When the lookup could not say whether the session is a delegate, the
+ * prompt counts as the person's, so their own session never loses its first message.
+ */
+export function isLaunchPrompt(s: Seen, delegate: DelegateRead): boolean {
+  const isDelegate = delegate !== null && delegate !== 'unread'
+  const isFirstPrompt = s.presence.lastReplyAt === null && (s.presence.launchedAt ?? null) === null
+
+  return isDelegate && isFirstPrompt && lastHereOf(s) === null
+}
+
 /** The absence the Status tells the person about: the one still going on, else the last one they came back from. */
 export function absenceOf(s: Seen, now: number): Absence | null {
-  const here = lastHereOf(s)
+  const here = leftAtOf(s)
   const isAway = here !== null && now - here.at >= AWAY_MS
 
   return isAway ? { ...here, read: null } : (s.presence.back ?? null)

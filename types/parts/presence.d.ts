@@ -37,3 +37,51 @@ export type LastHere = {
 
 /** Where the steps stood as the person left, and in `read` as they had read what changed. `read` is null until then. */
 export type Absence = LastHere & { read: LastHere | null }
+
+/** When the person and the agent were last active in a session, and how far its turns got. */
+export type Presence = {
+  /** Prompts that started a turn, and how many of those turns the inbox model has summarized. */
+  turnsStarted: number
+  turnsApplied: number
+  /** `behind`: the ledger may have missed a turn, and a host that can catch up does. Only `failed` shows. */
+  ledgerState: 'current' | 'behind' | 'failed'
+  /**
+   * An exchange failed twice and was dropped, so its reply never reached the ledger. A later update that applies
+   * keeps `failed` until a catch-up covers it.
+   */
+  hasDroppedReply: boolean
+  /** Update attempts in a row whose model answer failed since the ledger was last current, retries included. */
+  failedAttempts: number
+  /** The last catch-up could not read the conversation. The next update tries again, and a catch-up that reads it clears this. */
+  isConversationUnreadable: boolean
+  isUpdating: boolean
+  /** Whether the main agent's turn runs. A subagent's turn does not set it. */
+  isTurnRunning: boolean
+  /** When the running turn started; null when the host did not say. */
+  turnStartedAt: number | null
+  /** When the agent's last turn ended. */
+  lastReplyAt: number | null
+  /**
+   * When the person last sent a message they typed. A message a press sent does not count. A row that settled before
+   * it folds, once its Undo ends.
+   */
+  lastTypedMessageAt: number | null
+  /** The last typed message whose order among the presses is known. A slash command does not count. */
+  typedTime?: TypedTime | null
+  /**
+   * The turn the host last saw run. It stays after a turn that ended with no end event, so the next load can tell
+   * that the turn was lost. Null once a turn ends. Absent in a session an earlier build saved.
+   */
+  activeTurn?: ActiveTurn | null
+  /** How the last turn ended. Absent in a session an earlier build saved. */
+  lastTurnEnd?: TurnEnd | null
+  /** The person's last message or press here. Absent in a session an earlier build saved. */
+  lastHere?: LastHere | null
+  /** The person's last absence of `AWAY_MS` or longer, once they came back. */
+  back?: Absence | null
+  /**
+   * When the prompt that launched a delegate session arrived. Another agent wrote it, so it does not count as a message
+   * the person typed. Absent in any other session.
+   */
+  launchedAt?: number | null
+}

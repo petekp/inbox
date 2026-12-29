@@ -273,7 +273,8 @@ export function turnHandlers(
     const id = sessionIdOf(ctx)
     const at = deps.now()
     const time = typed.submitted(id, event.text, at, running === id)
-    await change(id, s => withTypedTime(messageTyped(s, at, event.text), time)).catch(() => undefined)
+    const delegate = await context.delegate(id).catch(() => DELEGATE_UNREAD)
+    await change(id, s => withTypedTime(messageTyped(s, at, event.text, delegate), time)).catch(() => undefined)
   }
 
   // Not before_agent_start, which can run twice for one prompt and does not run for a queued message.

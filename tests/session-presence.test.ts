@@ -1,7 +1,7 @@
 import { describe, expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
-import { AWAY_MS, lostTurn, openTurn } from '../core/domain/presence'
+import { AWAY_MS, lastHereOf, lostTurn, openTurn } from '../core/domain/presence'
 import { LOOK_MIN_MS } from '../core/domain/status-children'
 import { EMPTY_SESSION_STATUS } from '../core/domain/status-limits'
 import { RESUMING_REMOTE_ACTIONS, takesRemoteResume } from '../core/remote/remote-actions'
@@ -37,7 +37,7 @@ const mergedAt = (at: number): LastAction => ({
   at,
   turnsStarted: 0,
 })
-const typed = (s: Session, at: number) => messageTyped(s, at, 'What is left?')
+const typed = (s: Session, at: number) => messageTyped(s, at, 'What is left?', null)
 const TEXTS = { comparePage: '', compareInBackground: false }
 const running = (at = T0) => turnSeen(turnStarted(startTurn(emptySession()), at), RUNNER, at)
 const lost = (at = T0) => cutOffTurn(running(at), at + 5 * 60_000, true)
@@ -122,9 +122,31 @@ describe('what changed while the person was away', () => {
 
   test('a message another agent types through Herdr does not count as the person being there', () => {
     const worked = withStatus(atLeaving(), status('done'))
-    const relayed = messageTyped(worked, T0 + AWAY_MS, '<hc from="t1">Merge next.</hc>')
+    const relayed = messageTyped(worked, T0 + AWAY_MS, '<hc from="t1">Merge next.</hc>', null)
     expect(relayed).toBe(worked)
     expect(stepsAt(relayed, T0 + AWAY_MS).note).toMatchObject({ isOpenAtFirst: true })
+  })
+
+  test('the prompt that launched a delegate session does not count as the person being there', () => {
+    const BRIEF = 'Read /tmp/brief.md and do what it says.'
+    const delegate = { parent: 't1' }
+    const launched = messageTyped(emptySession(), T0, BRIEF, delegate)
+    expect(lastHereOf(launched)).toBeNull()
+    expect(launched.presence.lastTypedMessageAt).toBeNull()
+    expect(lastHereOf(upgradeSession(launched))).toBeNull()
+
+    const worked = withStatus(launched, status('done'))
+    expect(stepsAt(worked, T0 + AWAY_MS - 1).note).toBeNull()
+    expect(stepsAt(worked, T0 + AWAY_MS).note).toMatchObject({ isOpenAtFirst: true })
+    const steered = messageTyped(worked, T0 + 60_000, 'Use the other branch.', delegate)
+    expect(lastHereOf(steered)?.at).toBe(T0 + 60_000)
+    const visited = messageTyped(turnEnded(worked, T0 + 60_000), T0 + AWAY_MS, 'How far are you?', delegate)
+    expect(visited.presence.back?.at).toBe(T0)
+  })
+
+  test('the first prompt counts as the person in their own session, and when nothing says whose session it is', () => {
+    for (const delegate of [null, 'unread'] as const)
+      expect(lastHereOf(messageTyped(emptySession(), T0, 'Fix the sync.', delegate))?.at).toBe(T0)
   })
 
   test('a PR the inbox closed by itself does not count as the person being there', () => {

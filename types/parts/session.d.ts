@@ -2,7 +2,7 @@ import type { Place } from './status'
 import type { TurnDialogQuestion } from './items'
 import type { LastAction, RowNote, TypedWords } from './press'
 import type { Ledger, PrView } from './ledger'
-import type { Absence, ActiveTurn, LastHere, TurnEnd, TypedTime } from './presence'
+import type { Presence } from './presence'
 
 /** Why an API error stopped a turn. `text` holds the error's own word or code when the cause is `other`. */
 export type ApiError = { cause: 'rate-limit' | 'overloaded' | 'other'; text: string | null }
@@ -292,47 +292,7 @@ export type Session = {
   }
   /** The inbox text the agent last read beside a prompt, and the closed items it was told about. */
   told: Told
-  presence: {
-    /** Prompts that started a turn, and how many of those turns the inbox model has summarized. */
-    turnsStarted: number
-    turnsApplied: number
-    /** `behind`: the ledger may have missed a turn, and a host that can catch up does. Only `failed` shows. */
-    ledgerState: 'current' | 'behind' | 'failed'
-    /**
-     * An exchange failed twice and was dropped, so its reply never reached the ledger. A later update that applies
-     * keeps `failed` until a catch-up covers it.
-     */
-    hasDroppedReply: boolean
-    /** Update attempts in a row whose model answer failed since the ledger was last current, retries included. */
-    failedAttempts: number
-    /** The last catch-up could not read the conversation. The next update tries again, and a catch-up that reads it clears this. */
-    isConversationUnreadable: boolean
-    isUpdating: boolean
-    /** Whether the main agent's turn runs. A subagent's turn does not set it. */
-    isTurnRunning: boolean
-    /** When the running turn started; null when the host did not say. */
-    turnStartedAt: number | null
-    /** When the agent's last turn ended. */
-    lastReplyAt: number | null
-    /**
-     * When the person last sent a message they typed. A message a press sent does not count. A row that settled before
-     * it folds, once its Undo ends.
-     */
-    lastTypedMessageAt: number | null
-    /** The last typed message whose order among the presses is known. A slash command does not count. */
-    typedTime?: TypedTime | null
-    /**
-     * The turn the host last saw run. It stays after a turn that ended with no end event, so the next load can tell
-     * that the turn was lost. Null once a turn ends. Absent in a session an earlier build saved.
-     */
-    activeTurn?: ActiveTurn | null
-    /** How the last turn ended. Absent in a session an earlier build saved. */
-    lastTurnEnd?: TurnEnd | null
-    /** The person's last message or press here. Absent in a session an earlier build saved. */
-    lastHere?: LastHere | null
-    /** The person's last absence of `AWAY_MS` or longer, once they came back. */
-    back?: Absence | null
-  }
+  presence: Presence
   /** Where the session runs. Null until the host names it. */
   place: Place | null
   /**

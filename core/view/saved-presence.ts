@@ -1,6 +1,5 @@
-import type { Absence, ActiveTurn, LastHere, Session, TurnEnd, TypedTime } from '../../types'
+import type { Absence, ActiveTurn, LastHere, Presence, TurnEnd, TypedTime } from '../../types'
 
-type Presence = Session['presence']
 type Fields = Record<string, unknown>
 
 const MAX_DATE_MS = 8.64e15
@@ -81,6 +80,7 @@ export function savedPresence(saved: Partial<Presence> | undefined): Partial<Pre
     ...kept(fields, 'turnStartedAt', isTime),
     ...kept(fields, 'lastReplyAt', isTime),
     ...kept(fields, 'lastTypedMessageAt', isTime),
+    ...kept(fields, 'launchedAt', isTime),
     ...kept(fields, 'typedTime', isTypedTime),
     ...kept(fields, 'activeTurn', isActiveTurn),
     ...kept(fields, 'lastTurnEnd', isTurnEnd),
