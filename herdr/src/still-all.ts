@@ -6,6 +6,7 @@ import { ownRowOf, scopedAskId } from '../../core/view/scoped-plan'
 import type { ScopedAskRow, ScopedView } from '../../core/view/scoped-view'
 import {
   newRowsLabel,
+  pressesGoingOn,
   saysTheSame,
   stillView,
   waitingFor,
@@ -14,7 +15,7 @@ import {
   type PressedRows,
 } from '../../core/view/still-page'
 import { button, type Block, type Button } from './blocks'
-import type { PageBanner } from './draw-scoped-tree'
+import { bannerBlocks, type PageBanner } from './draw-scoped-tree'
 import type { RowSession } from './row-inputs'
 
 /** The button that brings what waits onto All. */
@@ -23,12 +24,13 @@ export const NEW_ROWS_ID = 'all-new-rows'
 /** What All was drawn from when it was last arranged, with the changes of the person's own presses since. */
 export type StillPage = {
   view: ScopedView
-  sessions: ReadonlyMap<SessionKey, RowSession>
+  /** The session each ask was last drawn from, by the row's id. */
+  drawnFrom: ReadonlyMap<string, RowSession>
   banners: PageBanner[]
 }
 
-/** The button for the rows that wait, and where they go. */
-export type NewRowsButton = Pick<NewRows, 'firstId' | 'afterId'> & { button: Button }
+/** The button for the rows that wait, and where they go. With no such row, it is for the notice `firstId`. */
+export type NewRowsButton = Pick<NewRows, 'firstId' | 'afterId'> & { button: Button; isRow: boolean }
 
 type Lookup = (key: SessionKey) => RowSession | undefined
 
@@ -57,6 +59,8 @@ type ArrangedPage = {
   newRows: NewRowsButton | null
   /** Its rows that closed elsewhere. */
   closed: ReadonlySet<string>
+  /** The person's presses after this draw. */
+  pressed: PressedRows
   /** What row `id` reads of a session, which for a row that holds still is what it read as it was drawn. */
   lookupFor: (id: string) => Lookup
 }
@@ -64,15 +68,33 @@ type ArrangedPage = {
 const NONE: ReadonlySet<string> = new Set()
 
 /** The steps a row offers, which its open form lists. */
-const stepsOf = (session: RowSession | undefined, id: string): string =>
-  JSON.stringify(ownRowOf(session?.pressed?.view ?? session?.view, id)?.actions ?? null)
+const stepsOf = (session: RowSession | undefined, id: string): string => {
+  const actions = ownRowOf(session?.pressed?.view ?? session?.view, id)?.actions ?? []
+  const steps = actions.filter(a => a.press.action === 'step' || a.press.action === 'previews')
+
+  return JSON.stringify(steps.map(a => [a.press, a.label, a.emphasis, a.kind]))
+}
+
+/** The rows with a press that still waits for its agent. */
+const rowsOut = (sessions: ReadonlyMap<SessionKey, RowSession>): ReadonlySet<string> =>
+  new Set([...sessions].flatMap(([key, { queue }]) => queue.outs.map(o => `scoped:${key}/${o.rowId}`)))
+
+/** The button for a notice that came since the page was arranged, or null. */
+function newNoticeOf(shown: readonly PageBanner[], live: readonly PageBanner[]): NewRowsButton | null {
+  const ids = new Set(shown.map(b => b.id))
+  const [first] = bannerBlocks(live.filter(b => !ids.has(b.id)))
+
+  return first
+    ? { firstId: first.id, afterId: null, button: button(NEW_ROWS_ID, 'New notice', 'normal'), isRow: false }
+    : null
+}
 
 /**
  * All as a draw shows it. It is arranged from what the look last read as the person comes to it, and when they ask for
  * the new rows. Until then it holds still.
  */
 export function arrangedPage(o: Arranging): ArrangedPage {
-  const { live, sessions, lookup, still, pressed, isMoreShown } = o
+  const { live, sessions, lookup, still, isMoreShown } = o
   const projectsOf = (view: ScopedView, order: ShownOrder, isOpening: boolean) => {
     const asked = o.placing === null ? [] : [o.placing]
     const alwaysShown = new Set([...o.alwaysShown(view), ...asked])
@@ -81,53 +103,94 @@ export function arrangedPage(o: Arranging): ArrangedPage {
   }
   const arranged = (): ArrangedPage => {
     const { projects, order } = projectsOf(live, o.order, o.isOpening)
-    const page = { view: live, sessions, banners: o.bannersOf(live) }
-    return { view: live, projects, order, still: page, newRows: null, closed: NONE, lookupFor: () => lookup }
+    const drawnFrom = new Map(
+      live.asks.flatMap(row => {
+        const session = sessions.get(row.sessionKey)
+        return session ? [[scopedAskId(row), session] as const] : []
+      }),
+    )
+    return {
+      view: live,
+      projects,
+      order,
+      still: { view: live, drawnFrom, banners: o.bannersOf(live) },
+      newRows: null,
+      closed: NONE,
+      pressed: pressesGoingOn(o.pressed),
+      lookupFor: () => lookup,
+    }
   }
   if (still === null || o.isOpening || o.placing !== null) return arranged()
 
   const isSame = (shown: ScopedAskRow, now: ScopedAskRow) => {
-    const was = still.sessions.get(shown.sessionKey)
+    const { id } = shown.ask
+    const was = still.drawnFrom.get(scopedAskId(shown))
     const is = lookup(shown.sessionKey)
-    const hasSameSteps = was?.view === is?.view || stepsOf(was, shown.ask.id) === stepsOf(is, shown.ask.id)
+    const hasSameSteps = was === undefined || was.view === is?.view || stepsOf(was, id) === stepsOf(is, id)
     return hasSameSteps && saysTheSame(shown, now)
   }
-  const view = stillView(still.view, { view: live, pressed, isSame })
+  const out = rowsOut(sessions)
+  const { view, held, pressed } = stillView(still.view, {
+    view: live,
+    pressed: o.pressed,
+    isSame,
+    isOut: id => out.has(id),
+  })
   const { projects, order } = projectsOf(view, o.order, false)
   if (projects.length === 0) return arranged()
 
   const now = projectsOf(live, order, false).projects
-  const { newRows, closed } = waitingFor(projects, now)
-  const liveAsks = new Map(live.asks.map(row => [scopedAskId(row), row.ask]))
-  const heldRows = new Set(view.asks.filter(r => liveAsks.get(scopedAskId(r)) !== r.ask).map(scopedAskId))
-  const heldLookup: Lookup = key => {
-    const was = still.sessions.get(key)
-    const is = lookup(key)
-    return was && is ? { ...is, view: was.view, pressed: was.pressed } : (is ?? was)
-  }
+  const drawnFrom = new Map(
+    view.asks.flatMap(row => {
+      const id = scopedAskId(row)
+      const session = held.has(id) ? still.drawnFrom.get(id) : lookup(row.sessionKey)
+      return session ? [[id, session] as const] : []
+    }),
+  )
+  const { newRows, closed } = waitingFor(projects, now, held)
+  const lookupFor =
+    (id: string): Lookup =>
+    key => {
+      const was = held.has(id) ? drawnFrom.get(id) : undefined
+      const is = lookup(key)
+      return was && is ? { ...is, view: was.view, pressed: was.pressed } : (is ?? was)
+    }
 
   return {
     view,
     projects: withLiveMarks(projects, now),
     order,
-    still: { ...still, view },
-    newRows: newRows && {
-      firstId: newRows.firstId,
-      afterId: newRows.afterId,
-      button: button(NEW_ROWS_ID, newRowsLabel(newRows.names), 'normal'),
-    },
+    still: { ...still, view, drawnFrom },
+    newRows: newRows
+      ? {
+          firstId: newRows.firstId,
+          afterId: newRows.afterId,
+          button: button(NEW_ROWS_ID, newRowsLabel(newRows.names), 'normal'),
+          isRow: true,
+        }
+      : newNoticeOf(still.banners, o.bannersOf(live)),
     closed,
-    lookupFor: id => (heldRows.has(id) && !pressed.has(id) ? heldLookup : lookup),
+    pressed,
+    lookupFor,
   }
 }
 
-/** The row as it closed elsewhere: dimmed and done, at the height it had, with nothing left to press. */
-export const closedElsewhere = (block: Block): Block =>
-  block.kind === 'row'
-    ? {
-        ...block,
-        isDim: true,
-        mark: { text: SUBJECT_MARKS.done.mark, tone: 'muted', isRunning: false },
-        buttons: block.buttons.map(b => ({ ...b, isOut: true })),
-      }
-    : block
+/**
+ * The row or PR as it closed elsewhere: dimmed and done, at the height it had, with nothing left to send. Words the
+ * person typed on it stay to read, in its open field or, with `hasDraft`, behind Reply.
+ */
+export function closedElsewhere(block: Block, hasDraft: boolean): Block {
+  if (block.kind !== 'row' && block.kind !== 'pr') return block
+  const opensDraft = (b: Button) => hasDraft && b.does.is === 'type'
+  const buttons = block.buttons.map(b => (opensDraft(b) ? b : { ...b, isOut: true }))
+  if (block.kind === 'pr') return { ...block, buttons, status: block.status && { ...block.status, tone: 'muted' } }
+  const { field } = block
+
+  return {
+    ...block,
+    isDim: true,
+    mark: { text: SUBJECT_MARKS.done.mark, tone: 'muted', isRunning: false },
+    buttons,
+    field: field && { ...field, buttons: field.buttons.map(b => (b.does.is === 'send' ? { ...b, isOut: true } : b)) },
+  }
+}

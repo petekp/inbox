@@ -308,7 +308,7 @@ const INPUT_CHANGES: Changes<Compared> = {
   wasTabUsed: wasUsed => !wasUsed,
   lastNextByTab: () => ({ needsYou: { id: ROW, sessionKey: WORKER, isEarly: false } }),
   still: () => null,
-  pressedRows: rows => new Map([...rows, [ROW, 'closes']]),
+  pressedRows: rows => new Map([...rows, [ROW, { then: 'closes' }]]),
   placing: () => ROW,
   firstReadsUntil: () => NOW + 1,
 }

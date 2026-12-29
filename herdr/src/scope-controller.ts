@@ -140,27 +140,27 @@ export class ScopeController implements ListHost {
 
   /** Herdr can refuse a task. A later tick can retry the same read. */
   refresh(cx: ScopeContext): void {
-    this.refreshes.run(EVERY_SESSION, true, cx, async runCx => {
-      const round = new ReadRound(runCx)
-      const hooks = this.hooks.readHooks?.(runCx) ?? {}
-      const changed = () => {
-        hooks.changeWaits?.()
-        round.changed()
-      }
-      await this.provider.refresh(runCx, true, Date.now(), { ...hooks, changed })
-      if (this.settleReplies()) round.changed()
+    this.refreshes.run(EVERY_SESSION, true, cx, runCx => this.readAll(runCx, false))
+  }
+
+  readAfterPress(cx: ScopeContext): Promise<void> {
+    return this.readAll(cx, true)
+  }
+
+  /** Reads every session in one round, and draws what changed, also when a read fails. The end of a press always draws. */
+  private async readAll(cx: ScopeContext, isAfterPress: boolean): Promise<void> {
+    const round = new ReadRound(cx)
+    const hooks = this.hooks.readHooks?.(cx) ?? {}
+    const changed = () => {
+      hooks.changeWaits?.()
+      round.changed()
+    }
+    try {
+      await this.provider.refresh(cx, true, Date.now(), { ...hooks, changed })
+      if (this.settleReplies() || isAfterPress) round.changed()
+    } finally {
       round.draw()
-    })
-  }
-
-  private readAll(cx: ScopeContext): Promise<boolean> {
-    return this.provider.refresh(cx, true, Date.now(), this.hooks.readHooks?.(cx) ?? { changed: () => cx.notify() })
-  }
-
-  async readAfterPress(cx: ScopeContext): Promise<void> {
-    await this.readAll(cx)
-    this.settleReplies()
-    cx.notify()
+    }
   }
 
   private get lists(): ScopedList[] {

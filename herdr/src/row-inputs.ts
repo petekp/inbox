@@ -1,5 +1,6 @@
 import type { Scope, SessionKey, SessionTree } from '../../core/domain/session-tree'
 import type { ShownOrder } from '../../core/view/scoped-cards'
+import type { PressedRow } from '../../core/view/still-page'
 import type { SettledRow } from '../../core/view/scoped-settled'
 import type { ShownTab } from '../../core/view/tabs'
 import type { LocalResult } from '../../types'
@@ -191,7 +192,7 @@ const INPUTS: Rules<RowInputs> = {
   lastRowIds: { isSame: () => true },
   lastNextByTab: byText,
   still: replaced,
-  pressedRows: mapOf<'closes' | 'stays'>(replaced),
+  pressedRows: mapOf<PressedRow>(replaced),
   placing: replaced,
   firstReadsUntil: replaced,
 }

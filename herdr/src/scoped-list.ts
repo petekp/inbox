@@ -138,8 +138,8 @@ export class ScopedList {
 
   sendDraft(blockId: string, cx: ScopeContext, rows = this.drawn): void {
     const trimmed = (this.drafts.get(blockId) ?? '').trim()
-    if (trimmed.length === 0) return
     const target = rows.replyTargets.get(blockId)
+    if (trimmed.length === 0 || target?.isClosed) return
     const homeKey = this.homeOf(rows, target?.sessionKey, blockId, cx)
     if (!target || !homeKey) {
       this.clearTyping()
@@ -313,7 +313,7 @@ export class ScopedList {
   private placeNewRows({ newRows }: DrawnRows, cx: ScopeContext): void {
     if (newRows === null) return
     this.still.place(newRows.firstId)
-    if (this.typing === null) this.selectedKey = newRows.firstId
+    if (this.typing === null && newRows.isRow) this.selectedKey = newRows.firstId
     this.moved(true)
     cx.notify()
   }
@@ -494,7 +494,7 @@ export class ScopedList {
     if (this.typing === null) this.typingHint = null
     this.shownOrder = drawn.shownOrder
     if (rows === this.lastRows && !rows.isReading) this.isOpening = false
-    this.still.drew(rows.read.inputs, drawn.still, rows.isArranged === true)
+    this.still.drew(rows.read.inputs, drawn.still, rows.pressedRows)
     this.resumeAll.drew(drawn.resume)
   }
 }

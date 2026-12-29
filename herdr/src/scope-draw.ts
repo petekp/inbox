@@ -254,7 +254,7 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
     isOpening: false,
     lastNextByTab: drawn.nextByTab,
     still: drawn.still,
-    pressedRows: result.isArranged ? new Map() : inputs.pressedRows,
+    pressedRows: result.pressedRows ?? inputs.pressedRows,
     placing: null,
     firstReadsUntil: shownOrder.length > 0 ? null : inputs.firstReadsUntil,
   }

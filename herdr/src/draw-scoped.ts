@@ -19,6 +19,7 @@ import { degradedBanners, drawScopedStatus, emptyTabBlock, onlyOfItsKind } from 
 import type { RowClock } from './row-clock'
 import type { RowSession } from './row-inputs'
 import type { NewRowsButton, StillPage } from './still-all'
+import type { PressedRows } from '../../core/view/still-page'
 import type { HereEffect } from './run-here'
 import type { LocalResult } from '../../types'
 import type { ResumeAllPress } from '../../core/view/scoped-resume'
@@ -41,6 +42,8 @@ export type ScopedActionTarget = {
 }
 
 export type ScopedReplyTarget = {
+  /** Whether its row closed elsewhere, so the words typed on it go nowhere. */
+  isClosed?: boolean
   blockId: string
   sessionKey: SessionKey
   rowId: string
@@ -63,9 +66,9 @@ export type ScopedDrawResult = {
   next?: NextRows
   /** The press Resume all sends if pressed now, and whether its last press's result drew. */
   resumeAll?: { offered: ResumeAllPress | null; isResultShown: boolean }
-  /** What All holds still from, and whether this draw arranged it. */
+  /** What All holds still from, and the person's presses after this draw. */
   still?: StillPage
-  isArranged?: boolean
+  pressedRows?: PressedRows
   newRows?: NewRowsButton | null
   /** Whether All waits for the first read of its sessions, and shows only that. */
   isReading?: boolean

@@ -4,24 +4,55 @@ import { isWaiting, type Project, type ProjectGoal, type ProjectRow } from './pr
 import type { ScopedAskRow, ScopedPrRow, ScopedStatusNode, ScopedView } from './scoped-view'
 
 /**
- * The rows the person pressed since the page was last arranged, by id, and what each press asked for. A row whose press
- * `closes` it goes once its agent has closed it. One whose press `stays` keeps its place then too.
+ * What a press of the person did to its row. A row whose press `closes` it goes once its agent has closed it. One whose
+ * press `stays` keeps its place then too. Once a press has brought its first change it is `over`, and the row holds
+ * still again. Each press makes a new object, so a second press on a row is told from the first.
  */
-export type PressedRows = ReadonlyMap<string, 'closes' | 'stays'>
+export type PressedRow = { readonly then: 'closes' | 'stays' | 'over' }
+
+/** The rows the person pressed, by id. */
+export type PressedRows = ReadonlyMap<string, PressedRow>
+
+const OVER: PressedRow = { then: 'over' }
+
+const isActive = (press: PressedRow | undefined): boolean => press !== undefined && press.then !== 'over'
 
 const prId = (row: ScopedPrRow): string => `scoped:${row.key}`
 
-/** What a row says, without what a press checks and the time its age counts from. */
-const saidBy = ({ ask: { rowVersion: _, at: _at, ...said } }: ScopedAskRow): string => JSON.stringify(said)
+const said = new WeakMap<ScopedAskRow['ask'], string>()
 
-/** Whether two copies of a row draw the same lines. */
+/** What an ask says, without what a press checks or brings, the time its age counts from, and what it holds up. */
+function saidBy({ ask }: ScopedAskRow): string {
+  const known = said.get(ask)
+  if (known !== undefined) return known
+  const { rowVersion: _, at: _at, feedback: _f, lastResume: _l, holdsUp: _h, steps: _s, actions, ...words } = ask
+  const text = JSON.stringify([words, actions.includes('Resume')])
+  said.set(ask, text)
+
+  return text
+}
+
+/** Whether two copies of a row ask the same. */
 export const saysTheSame = (a: ScopedAskRow, b: ScopedAskRow): boolean => a.ask === b.ask || saidBy(a) === saidBy(b)
+
+const saysTheSamePr = ({ pr: a }: ScopedPrRow, { pr: b }: ScopedPrRow): boolean =>
+  a === b || (a.title === b.title && a.status === b.status && a.tone === b.tone && a.needsYou === b.needsYou)
 
 type Live = {
   view: ScopedView
   pressed: PressedRows
   /** Whether the live copy of a row draws as the one on the page does, so the page can take it. */
   isSame: (shown: ScopedAskRow, now: ScopedAskRow) => boolean
+  /** Whether a press on row `id` still waits for its agent. */
+  isOut: (id: string) => boolean
+}
+
+type StillView = {
+  view: ScopedView
+  /** The rows drawn as they were, since they closed or changed elsewhere. */
+  held: ReadonlySet<string>
+  /** The person's presses, with those that brought their first change over. */
+  pressed: PressedRows
 }
 
 /** `shown` with the changes the person's own presses made, from the rows as they are now. */
@@ -30,51 +61,100 @@ function stillRows<T>(
   now: readonly T[],
   pressed: PressedRows,
   idOf: (row: T) => string,
-  heldOf: (row: T, now: T | undefined) => T,
-  isSettled: (id: string) => boolean = () => false,
+  heldOf: (row: T, now: T) => T,
 ): T[] {
   const nowById = new Map(now.map(row => [idOf(row), row]))
   const shownIds = new Set(shown.map(idOf))
   const kept = shown.flatMap(row => {
-    const id = idOf(row)
-    if (isSettled(id)) return []
-    const press = pressed.get(id)
-    const live = nowById.get(id)
-    if (press === undefined) return [heldOf(row, live)]
-    if (live !== undefined) return [live]
-    return press === 'closes' ? [] : [row]
+    const press = pressed.get(idOf(row))
+    const live = nowById.get(idOf(row))
+    if (live === undefined) return press?.then === 'closes' ? [] : [row]
+    return [isActive(press) ? live : heldOf(row, live)]
   })
-  const cameBack = now.filter(row => pressed.has(idOf(row)) && !shownIds.has(idOf(row)))
+  const cameBack = now.filter(row => isActive(pressed.get(idOf(row))) && !shownIds.has(idOf(row)))
 
   return [...kept, ...cameBack]
 }
+
+const waitingIn = (view: ScopedView): Map<string, ScopedAskRow | ScopedPrRow> =>
+  new Map<string, ScopedAskRow | ScopedPrRow>([
+    ...view.asks.map(row => [scopedAskId(row), row] as const),
+    ...view.prs.map(row => [prId(row), row] as const),
+  ])
+
+const saysAsBefore = (was: ScopedAskRow | ScopedPrRow, now: ScopedAskRow | ScopedPrRow): boolean =>
+  'ask' in was ? 'ask' in now && saysTheSame(was, now) : 'pr' in now && saysTheSamePr(was, now)
+
+/** `pressed` after a draw of `live` over `shown`. A row that a press settled can still come back, so its press goes on. */
+function pressesAfter(shown: ScopedView, { view: live, pressed, isOut }: Live): PressedRows {
+  const was = waitingIn(shown)
+  const now = waitingIn(live)
+  const settled = new Set(live.settled.asks.map(scopedAskId))
+  const isDone = (id: string) => {
+    const before = was.get(id)
+    const after = now.get(id)
+    if (isOut(id) || settled.has(id)) return false
+    return after === undefined || (before !== undefined && !saysAsBefore(before, after))
+  }
+
+  return new Map([...pressed].map(([id, press]) => [id, isActive(press) && isDone(id) ? OVER : press]))
+}
+
+/** The presses that go on as the page is arranged again. */
+export const pressesGoingOn = (pressed: PressedRows): PressedRows =>
+  new Map([...pressed].filter(([, press]) => isActive(press)))
 
 /**
  * The page as the person looks at it: `shown`, what it was last drawn from, with only the changes their own presses
  * made. Every other change waits until the page is arranged again. A row that closed elsewhere stays in it.
  */
-export function stillView(shown: ScopedView, { view: live, pressed, isSame }: Live): ScopedView {
-  const settledNow = new Set(live.settled.asks.map(scopedAskId))
-  const heldAsk = (row: ScopedAskRow, now: ScopedAskRow | undefined) =>
-    now !== undefined && isSame(row, now) ? { ...row, ask: now.ask } : row
-  const asksOf = (rows: readonly ScopedAskRow[], now: readonly ScopedAskRow[]) =>
-    stillRows(rows, now, pressed, scopedAskId, heldAsk, id => settledNow.has(id))
-  const liveNodes = new Map(live.status.nodes.flatMap(everyUnder).map(n => [n.sessionKey, n]))
+export function stillView(shown: ScopedView, live: Live): StillView {
+  const { view: now, pressed, isSame } = live
+  const held = new Set<string>()
+  const heldAsk = (row: ScopedAskRow, liveRow: ScopedAskRow): ScopedAskRow => {
+    const { ask } = liveRow
+    const id = scopedAskId(row)
+    const isTaken = isSame(row, liveRow)
+    if (!isTaken) held.add(id)
+    const { at, holdsUp, steps } = row.ask
+    const { feedback, lastResume } = pressed.has(id) ? ask : row.ask
+    const base = isTaken ? ask : row.ask
+    const isUnchanged =
+      base.rowVersion === row.ask.rowVersion && feedback === row.ask.feedback && lastResume === row.ask.lastResume
+
+    return isUnchanged ? row : { ...row, ask: { ...base, at, holdsUp, steps, feedback, lastResume } }
+  }
+  const heldPr = (row: ScopedPrRow, liveRow: ScopedPrRow): ScopedPrRow => {
+    if (saysTheSamePr(row, liveRow)) return liveRow
+    held.add(prId(row))
+    return row
+  }
+  const asksOf = (rows: readonly ScopedAskRow[], nowRows: readonly ScopedAskRow[]) =>
+    stillRows(rows, nowRows, pressed, scopedAskId, heldAsk)
+  const liveNodes = new Map(now.status.nodes.flatMap(everyUnder).map(n => [n.sessionKey, n]))
   const nodeOf = (node: ScopedStatusNode): ScopedStatusNode => ({
     ...node,
     asks: asksOf(node.asks, liveNodes.get(node.sessionKey)?.asks ?? []),
     children: node.children.map(nodeOf),
   })
-  const wasShown = new Set([...shown.asks, ...shown.settled.asks].map(scopedAskId))
-  const isOnPage = (row: ScopedAskRow) => wasShown.has(scopedAskId(row)) || pressed.has(scopedAskId(row))
-
-  return {
+  const asks = asksOf(shown.asks, now.asks)
+  const open = new Set(asks.map(scopedAskId))
+  const nowOpen = new Set(now.asks.map(scopedAskId))
+  for (const id of open) if (!nowOpen.has(id)) held.add(id)
+  const wasSettled = new Set(shown.settled.asks.map(scopedAskId))
+  const isSettledHere = (row: ScopedAskRow) => {
+    const id = scopedAskId(row)
+    return !open.has(id) && (wasSettled.has(id) || isActive(pressed.get(id)))
+  }
+  const view = {
     ...shown,
-    asks: asksOf(shown.asks, live.asks),
-    prs: stillRows(shown.prs, live.prs, pressed, prId, row => row),
-    settled: { ...shown.settled, asks: live.settled.asks.filter(isOnPage) },
+    asks,
+    prs: stillRows(shown.prs, now.prs, pressed, prId, heldPr),
+    settled: { ...shown.settled, asks: now.settled.asks.filter(isSettledHere) },
     status: { nodes: shown.status.nodes.map(nodeOf) },
   }
+
+  return { view, held, pressed: pressesAfter(shown, live) }
 }
 
 const rowsIn = (projects: readonly Project[]): ProjectRow[] =>
@@ -92,19 +172,22 @@ export type NewRows = {
 
 /**
  * How the page `still` differs from `live`, the page as it would be drawn now: the rows that wait to come onto it, or
- * null, and the ids of its rows that nobody waits for any more. A row whose words changed waits too.
+ * null, and the ids of its rows that nobody waits for any more. A row of `held`, which the page draws as it was, waits
+ * too, with its new words.
  */
 export function waitingFor(
   still: readonly Project[],
   live: readonly Project[],
+  held: StillView['held'],
 ): { newRows: NewRows | null; closed: ReadonlySet<string> } {
-  const shown = new Map(rowsIn(still).map(r => [r.id, r]))
-  const now = new Set(rowsIn(live).map(r => r.id))
-  const isNew = (r: ProjectRow) => {
-    const was = shown.get(r.id)
-    if (!isWaiting(r) || was === undefined) return isWaiting(r)
-    return r.is === 'ask' && was.is === 'ask' && isWaiting(was) && isReworded(was.row, r.row)
-  }
+  const waitingIds = (projects: readonly Project[]) =>
+    new Set(
+      rowsIn(projects)
+        .filter(isWaiting)
+        .map(r => r.id),
+    )
+  const shown = waitingIds(still)
+  const isNew = (r: ProjectRow) => isWaiting(r) && (!shown.has(r.id) || held.has(r.id))
   const onPage = new Set(still.flatMap(p => [p.id, ...p.goals.flatMap(g => g.rows.map(r => r.id))]))
   const names: string[] = []
   let first: Pick<NewRows, 'firstId' | 'afterId'> | null = null
@@ -118,18 +201,10 @@ export function waitingFor(
       if (!names.includes(project.name)) names.push(project.name)
     }
   }
-  const closed = [...shown.values()].filter(r => r.is !== 'pr' && isWaiting(r) && !now.has(r.id)).map(r => r.id)
+  const stillWaits = waitingIds(live)
+  const closed = [...shown].filter(id => !stillWaits.has(id))
 
   return { newRows: first && { ...first, names }, closed: new Set(closed) }
-}
-
-/** Whether a row asks something else than it did, so the person has to read it again. */
-function isReworded({ ask: was }: ScopedAskRow, { ask: now }: ScopedAskRow): boolean {
-  if (was === now) return false
-  const askedBy = ({ kind, title, command, context, options, optionDescriptions, rec, recReason }: typeof was) =>
-    JSON.stringify([kind, title, command, context, options, optionDescriptions, rec, recReason])
-
-  return askedBy(was) !== askedBy(now)
 }
 
 /**

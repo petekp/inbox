@@ -20,11 +20,12 @@ import {
   startedAfresh,
   terminalOf,
   toAll,
+  visitAllAgain,
   writeAsks,
   type Agent,
   type Panel,
 } from './agents'
-import { allOf, focusTerminal, openPanel, sessionFiles, setExtraTerminals } from './gpui-stand-in'
+import { allOf, focusTerminal, openPanel, sessionFiles, setExtraTerminals, writtenFiles } from './gpui-stand-in'
 
 beforeEach(startedAfresh)
 
@@ -43,13 +44,32 @@ const newRowsText = (panel: Panel) =>
     .join('')
 
 type Item = { id: string; ask: string }
+type SavedSession = { ledger: { items: Item[]; closed: unknown[] }; stop: unknown }
 
-async function changeItems(panel: Panel, a: Agent, change: (items: Item[]) => Item[]) {
+const API_STOP = {
+  kind: 'api-error',
+  apiError: { cause: 'overloaded', text: null },
+  detail: 'overloaded_error',
+  resets: null,
+}
+
+async function changeSession(panel: Panel, a: Agent, change: (session: SavedSession) => void) {
   const file = JSON.parse(fileOf(a, now()))
-  const { ledger } = file.session
-  ledger.items = change(ledger.items)
+  change(file.session)
   sessionFiles.set(pathOf(a), JSON.stringify(file))
   await reread(panel)
+}
+
+const changeItems = (panel: Panel, a: Agent, change: (items: Item[]) => Item[]) =>
+  changeSession(panel, a, ({ ledger }) => {
+    ledger.items = change(ledger.items)
+  })
+
+const without = (id: string) => (items: Item[]) => items.filter(i => i.id !== id)
+const idOf = (a: Agent, id: string) => scopedRow(a, id).slice('row '.length)
+const resumeAllOn = (panel: Panel) => {
+  panel.paint()
+  return panel.panel.blocks.flatMap(b => (b.kind === 'heading' ? b.buttons : [])).map(b => [b.label, b.isOut])
 }
 
 const withNew = (id: string) => (items: Item[]) =>
@@ -67,7 +87,7 @@ test('nothing on All moves while its sessions change', async () => {
   const before = linesOn(panel)
   await changeItems(panel, WORKER, withNew('d90'))
   expect(linesOn(panel)).toEqual(before)
-  await changeItems(panel, SAME_ID, items => items.filter(i => i.id !== 'd12'))
+  await changeItems(panel, SAME_ID, without('d12'))
   expect(linesOn(panel)).toEqual(before)
   await writeAsks(panel, HERE, false)
   expect(linesOn(panel)).toEqual(before)
@@ -110,18 +130,76 @@ test('a question whose words change keeps those the person reads until they ask 
 
 test('a row that closed elsewhere stays in its place, done, with nothing to press', async () => {
   const panel = await onAll()
-  await changeItems(panel, WORKER, items => items.filter(i => i.id !== 'd12'))
+  await changeItems(panel, WORKER, without('d12'))
   const row = rowOn(panel, WORKER, 'd12')
   if (row?.kind !== 'row') throw new Error('the row went')
   expect([row.isDim, row.mark?.text]).toEqual([true, '✓'])
   expect(row.buttons.filter(b => !b.isOut)).toEqual([])
 })
 
+test('a row dismissed elsewhere stays in its place', async () => {
+  const panel = await onAll()
+  const before = linesOn(panel)
+  await changeSession(panel, WORKER, ({ ledger }) => {
+    const item = ledger.items.find(i => i.id === 'd12')
+    ledger.items = without('d12')(ledger.items)
+    ledger.closed = [{ ...item, how: 'dismissed', outcome: 'dismissed', at: now(), item }]
+  })
+  expect(linesOn(panel)).toEqual(before)
+  expect(rowOn(panel, WORKER, 'd12')).toMatchObject({ isDim: true, settled: null })
+})
+
+test('a reply typed on a row that closed elsewhere stays to read and goes nowhere', async () => {
+  const panel = await onAll()
+  const id = idOf(WORKER, 'd12')
+  const { all } = panel.panel.scopes
+  panel.click(buttonOf(panel, scopedRow(WORKER, 'd12'), 'Reply'))
+  all.editDraft(id, 'Keep it')
+  await changeItems(panel, WORKER, without('d12'))
+  const row = rowOn(panel, WORKER, 'd12')
+  if (row?.kind !== 'row') throw new Error('the row went')
+  expect(row.field?.buttons.map(b => [b.label, b.isOut])).toEqual([
+    ['Discard', false],
+    ['Send', true],
+  ])
+  all.sendDraft(id, panel.panel.steps.contextOf(panel.cx as never))
+  await panel.settle()
+  expect(writtenFiles).toEqual([])
+  expect(all.drafts.get(id)).toBe('Keep it')
+})
+
+test('a notice waits behind the button too, and a press shows it and keeps the selection', async () => {
+  const panel = await onAll()
+  const { selectedKey } = panel.panel.scopes.all
+  const before = linesOn(panel)
+  sessionFiles.set(pathOf(WORKER), '{ broken')
+  await reread(panel)
+  expect(linesOn(panel)).toEqual(before)
+  expect(newRowsText(panel)).toBe('New notice')
+  bringNewRows(panel)
+  expect(linesOn(panel)[0]).toMatch(/^banner /)
+  expect(panel.panel.scopes.all.selectedKey).toBe(selectedKey)
+})
+
+test('Resume all counts only the stops that go on, and keeps its place when none does', async () => {
+  const panel = await onAll()
+  const stopped = [WORKER, HERE, SAME_ID]
+  for (const a of stopped) await changeSession(panel, a, session => (session.stop = { ...API_STOP, at: now() }))
+  visitAllAgain(panel)
+  expect(resumeAllOn(panel)).toEqual([['Resume 3', false]])
+  const before = linesOn(panel)
+  for (const a of [HERE, SAME_ID]) await changeSession(panel, a, session => (session.stop = null))
+  expect(resumeAllOn(panel)).toEqual([['Resume 1', false]])
+  await changeSession(panel, WORKER, session => (session.stop = null))
+  expect(resumeAllOn(panel)).toEqual([['Resume 3', true]])
+  expect(linesOn(panel)).toEqual(before)
+})
+
 test('a row the person dismissed goes while the others hold still', async () => {
   const panel = await onAll()
   panel.click(buttonOf(panel, scopedRow(WORKER, 'd12'), 'Dismiss'))
   await panel.settle()
-  await changeItems(panel, WORKER, items => withNew('d90')(items).filter(i => i.id !== 'd12'))
+  await changeItems(panel, WORKER, items => without('d12')(withNew('d90')(items)))
   later(60_000)
   expect(rowOn(panel, WORKER, 'd12')).toBeUndefined()
   expect(rowOn(panel, WORKER, 'd90')).toBeUndefined()

@@ -5,7 +5,7 @@ import { PROJECTS_COPY } from '../../core/view/projects-page'
 import type { ShownOrder } from '../../core/view/scoped-cards'
 import { groupScopedAsks } from '../../core/view/scoped-groups'
 import { scopedAskId } from '../../core/view/scoped-plan'
-import { API_ERROR_STOPS } from '../../core/view/scoped-resume'
+import { API_ERROR_STOPS, isApiErrorStop } from '../../core/view/scoped-resume'
 import type { ScopedAskRow, ScopedPrRow, ScopedView } from '../../core/view/scoped-view'
 import type { Block } from './blocks'
 import { askGroupHeading } from './draw-ask-groups'
@@ -49,13 +49,20 @@ export type ListScreen = Partial<StillInputs> & {
 
 /**
  * The line above the projects that resumes every stopped turn at once, or null. A single stop has Resume on its own row,
- * so the line shows for two or more, and while its press is out or its result shows.
+ * so the line shows for two or more, and while its press is out or its result shows. It resumes the stops of `view`, the
+ * page as it is drawn, that `live` still has. While none can resume, its button stays with nothing to press.
  */
-function resumeLineOf(view: ScopedView, draw: ResumeAllDraw | undefined, clock: RowClock) {
+function resumeLineOf(view: ScopedView, live: ScopedView, draw: ResumeAllDraw | undefined, clock: RowClock) {
   const isResultDue = isResumeResultDue(draw, clock)
   const group = groupScopedAsks(view.asks, view.scope, isResultDue).find(g => g.id === API_ERROR_STOPS.id)
   if (!group) return null
-  const heading = askGroupHeading(group, draw, clock)
+  const shown = new Set(group.rows.map(scopedAskId))
+  const stops = live.asks.filter(row => isApiErrorStop(row) && shown.has(scopedAskId(row)))
+  const heading = askGroupHeading(group, draw, clock, stops)
+  if (heading.block.buttons.length === 0 && !heading.block.result) {
+    const { block } = askGroupHeading(group, draw, clock)
+    heading.block = { ...block, buttons: block.buttons.map(b => ({ ...b, isOut: true })) }
+  }
   const isPressOut = heading.block.buttons.some(b => b.isOut)
 
   return group.rows.length > 1 || isPressOut || isResultDue ? heading : null
@@ -142,8 +149,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   })
   const { view, projects, order, newRows, closed } = page
   const { banners } = page.still
-  const isArranged = page.view === live
-  const kept = { still: page.still, isArranged, newRows }
+  const kept = { still: page.still, pressedRows: page.pressed, newRows }
 
   if (projects.length === 0) {
     const empty = emptyTabBlock(view, 'needsYou', clock.now())
@@ -164,7 +170,7 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
     pressErrors: o.pressErrors ?? new Map<string, string>(),
     localResults: o.localResults ?? new Map<string, LocalResult>(),
   }
-  const resumeLine = resumeLineOf(view, resumeAll, clock)
+  const resumeLine = resumeLineOf(view, live, resumeAll, clock)
   const isAllClear = view.canSayNothingNeeded && !projects.some(p => p.isOpen)
   const isStillClear = live.canSayNothingNeeded && newRows === null
   const { unreadSessions } = live
@@ -178,7 +184,10 @@ export function drawAllScreen(o: ListScreen): ScopedDrawResult {
       ...(isAllClear ? [mutedLine('all-clear', isStillClear ? PROJECTS_COPY.clear : NO_WORDS)] : []),
       ...items.map(i => {
         const block = i.block({ ui, actions, replyTargets, lookup: page.lookupFor(i.id), clock })
-        return closed.has(i.id) ? closedElsewhere(block) : block
+        if (!closed.has(i.id)) return block
+        const target = replyTargets.get(i.id)
+        if (target) replyTargets.set(i.id, { ...target, isClosed: true })
+        return closedElsewhere(block, Boolean(o.drafts?.get(i.id)?.trim()))
       }),
       ...(view.unreadSessions > 0 ? [mutedLine('all-reading', readingLine)] : []),
     ],

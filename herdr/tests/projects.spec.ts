@@ -31,7 +31,6 @@ import {
   withStepNoRowNames,
   writeAsks,
   visitAllAgain,
-  bringNewRows,
 } from './agents'
 import { allOf, sessionFiles, setExtraTerminals } from './gpui-stand-in'
 
@@ -183,7 +182,7 @@ test('a row whose answer was not taken shows past the three rows once the person
   panel.paint()
   later(GIVE_UP_MS)
   await reread(panel)
-  bringNewRows(panel)
+  panel.paint()
   expect(rowsOf(panel, HERE)).toContain(answered)
 })
 

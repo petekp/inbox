@@ -2,7 +2,7 @@ import type { SessionKey } from '../../core/domain/session-tree'
 import type { RowPress } from '../../core/domain/presses'
 import { isPrPress, pressRowId, type PrPress } from '../../core/view/pr-press'
 import type { ShownOrder } from '../../core/view/scoped-cards'
-import type { PressedRows } from '../../core/view/still-page'
+import type { PressedRow, PressedRows } from '../../core/view/still-page'
 import type { StillPage } from './still-all'
 
 /** How long All waits for the first read of every session before it draws without the rest. */
@@ -50,8 +50,8 @@ export class StillList {
   }
 
   /** Notes that the person acted on row `id`, so the page shows what becomes of it. */
-  acted(id: string, press: 'closes' | 'stays' = 'closes'): void {
-    this.pressed = new Map([...this.pressed, [id, press]])
+  acted(id: string, then: 'closes' | 'stays' = 'closes'): void {
+    this.pressed = new Map([...this.pressed, [id, { then }]])
   }
 
   /** Notes a press that goes out for a row of session `key`. */
@@ -70,10 +70,15 @@ export class StillList {
     this.still = null
   }
 
-  /** Keeps what a finished draw of `was` showed, `still`. A press made since it was worked out waits for the next. */
-  drew(was: StillInputs, still: StillPage | null, isArranged: boolean): void {
+  /**
+   * Keeps what a finished draw of `was` showed, `still`, and what it made of the presses it had, `pressed`. A press
+   * made since it was worked out waits for the next.
+   */
+  drew(was: StillInputs, still: StillPage | null, pressed: PressedRows | undefined): void {
     this.still = still
     if (this.placing === was.placing) this.placing = null
-    if (isArranged) this.pressed = new Map([...this.pressed].filter(([id]) => !was.pressedRows.has(id)))
+    if (pressed === undefined) return
+    const isLater = ([id, press]: [string, PressedRow]) => press !== was.pressedRows.get(id)
+    this.pressed = new Map([...pressed, ...[...this.pressed].filter(isLater)])
   }
 }
