@@ -1,4 +1,5 @@
-import type { Absence, ActiveTurn, LastHere, Session, TurnEnd } from '../../types'
+import type { Absence, ActiveTurn, LastHere, Session, TurnEnd, TypedTime } from '../../types'
+import { isAgentMessage } from './conversation'
 
 /** How long the person sends no message and presses nothing before they count as away. */
 export const AWAY_MS = 4 * 60 * 60_000
@@ -53,6 +54,29 @@ export function newestTurnEnd(p: Presence): TurnEnd | null {
 
   return e.turn === p.turnsStarted && e.at === p.lastReplyAt ? e : null
 }
+
+/**
+ * When the person sent `text`, for a host that hears a message as the person sends it. Null for a message another agent
+ * typed, which no presses go by. The host leaves out its own commands, which may never reach the agent.
+ */
+export const typedAt = (text: string, at: number, since = 0): TypedTime | null =>
+  isAgentMessage(text) ? null : { at, since }
+
+/**
+ * When the person sent `text`, for a host that hears a message only as the agent reads it, at `at`. Null while a turn
+ * runs, and after one cut off at an unknown time, since the person may have typed it before a press they made during
+ * that turn.
+ */
+export function typedSinceTurn(s: Session, text: string, at: number): TypedTime | null {
+  const cutOffAt = s.turn.cutOff ? s.turn.cutOff.at : 0
+  if (s.presence.isTurnRunning || cutOffAt === undefined) return null
+
+  return typedAt(text, at, Math.max(s.presence.lastReplyAt ?? 0, cutOffAt))
+}
+
+/** Whether the person made a press at `pressedAt` before the message they sent at `typed`. */
+export const isPressedBefore = (typed: TypedTime, pressedAt: number): boolean =>
+  typed.since <= pressedAt && pressedAt < typed.at
 
 /** Where the goal's steps stand at `at`. */
 export function stepsAt(overview: Session['ledger']['overview'], at: number): LastHere {

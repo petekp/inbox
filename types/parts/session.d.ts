@@ -2,7 +2,7 @@ import type { Place } from './status'
 import type { TurnDialogQuestion } from './items'
 import type { LastAction, RowNote, TypedWords } from './press'
 import type { Ledger, PrView } from './ledger'
-import type { Absence, ActiveTurn, LastHere, TurnEnd } from './presence'
+import type { Absence, ActiveTurn, LastHere, TurnEnd, TypedTime } from './presence'
 
 /** Why an API error stopped a turn. `text` holds the error's own word or code when the cause is `other`. */
 export type ApiError = { cause: 'rate-limit' | 'overloaded' | 'other'; text: string | null }
@@ -286,9 +286,9 @@ export type Session = {
      * Set when the turn ended with no end event, as at a quit or a crash, with the session's `turnsStarted` then.
      * `isRead` says a catch-up that began after the cut-off applied. The turn keeps its words and activity for a run
      * that starts again with no prompt, as omp's `/restart` does, until a new prompt drops them, or a new turn starts
-     * once a catch-up read them.
+     * once a catch-up read them. An earlier build saved no `at`.
      */
-    cutOff?: { turnsStarted: number; isRead: boolean }
+    cutOff?: { turnsStarted: number; isRead: boolean; at?: number }
   }
   /** The inbox text the agent last read beside a prompt, and the closed items it was told about. */
   told: Told
@@ -319,6 +319,8 @@ export type Session = {
      * it folds, once its Undo ends.
      */
     lastTypedMessageAt: number | null
+    /** The last typed message whose order among the presses is known. A slash command does not count. */
+    typedTime?: TypedTime | null
     /**
      * The turn the host last saw run. It stays after a turn that ended with no end event, so the next load can tell
      * that the turn was lost. Null once a turn ends. Absent in a session an earlier build saved.

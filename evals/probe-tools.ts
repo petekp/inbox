@@ -1,5 +1,5 @@
 import type { DelegateSession } from '../core/remote/hc-terminals'
-import { promptNotes, TOLD_NOTHING } from '../core/domain/inbox-text'
+import { pressedFirstNote, promptNotes, TOLD_NOTHING } from '../core/domain/inbox-text'
 import { guidedCloseDescription } from '../core/domain/model-text'
 import type { Host } from '../core/domain/model-text'
 import { TOOL_FIELDS, V0_3_TOOL_FIELDS } from '../core/domain/tool-schemas'
@@ -56,6 +56,10 @@ export function servedTools(host: Host, tools: CaseTools | null | undefined, isC
 
   return { ...offered, tools: guided }
 }
+
+/** The note a host gives beside a prompt for `messages`, which the person pressed before they typed it. */
+export const pressedNotes = (host: Host, messages: readonly string[] | undefined): string[] =>
+  messages === undefined ? [] : [pressedFirstNote(host, messages.join('\n'))]
 
 /**
  * The inbox notes a host sends beside `prompt`, for the inbox the agent is `shown`: omp's as a hidden message, agy's as a

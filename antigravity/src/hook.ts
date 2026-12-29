@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { readdir, readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 
@@ -9,6 +10,8 @@ import type { HerdrTarget } from '../../core/remote/herdr'
 import { DELEGATE_UNREAD, type DelegateRead } from '../../core/remote/hc-terminals'
 import type { HerdrOpened } from '../../core/remote/herdr-open'
 import { isTabOpen } from '../../core/runtime/mcp-tab'
+import { typedSinceTurn } from '../../core/domain/presence'
+import { givePressedBefore, pressedBeforeRead } from '../../core/runtime/pressed-before-typed'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import { viewedTab } from '../../core/runtime/remote-viewers'
 import { turnSeen } from '../../core/runtime/session-presence'
@@ -16,6 +19,7 @@ import { statusChanged } from '../../core/runtime/session-status'
 import { placed } from '../../core/runtime/session-turns'
 import { screenTabOf } from '../../core/view/tabs'
 import type { ShownTab } from '../../core/view/tabs'
+import { SETTLED_MS } from '../../core/view/timing'
 import { atomicWritePrivateFile } from '../../node-host/atomic-write'
 import { STATUS_REFRESH } from '../../node-host/detached-update'
 import type { HerdrTerminal } from '../../node-host/herdr-terminal'
@@ -184,6 +188,22 @@ export async function handleHook(stdin: string, deps: HookDeps): Promise<Record<
     const isStart = isRootChange || preview.some(event => event.kind === 'started' || event.kind === 'resumed')
     // Another session may have labelled this terminal since, so each start or change of session claims it again.
     if (!isDesktop && isStart) await deps.herdrTerminal?.start(root)
+    const typed = preview.find(event => event.kind === 'prompt')
+    if (typed) {
+      const store = agyStore.sessionStore(dir, root, now, async () => undefined)
+      const held = {
+        ...store,
+        commands: lockedCommandStore(dir, root, now),
+        newId: randomUUID,
+        settleWindowMs: SETTLED_MS,
+      }
+      const message = typedSinceTurn(await store.read(), typed.text, now())
+      const pressedFirst = await givePressedBefore(host, held, typed.text, message)
+      if (pressedFirst) {
+        await pressedBeforeRead(held, pressedFirst.deliveryId)
+        applied.notes.push(pressedFirst.note)
+      }
+    }
     let next = tracker
     await agyStore
       .sessionStore(dir, root, now, async () => undefined)

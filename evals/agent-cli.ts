@@ -19,7 +19,7 @@ import {
   HARNESS_NAMES,
   nodeAllowReadPaths,
 } from './eval-isolation'
-import { PROBE } from './probe-tools'
+import { pressedNotes, PROBE } from './probe-tools'
 
 export { PROBE }
 
@@ -38,10 +38,16 @@ export function guidance(host: Host): string {
 }
 
 export function message(c: Case, host: Host): string {
-  if (!c.ledger && !c.delegate) return c.prompt
+  const pressed = pressedNotes(host, c.pressedFirst)
+  if (!c.ledger && !c.delegate) return [...pressed, c.prompt].join('\n\n')
   const ledger = upgradeLedger({ ...EMPTY, ...c.ledger } as Ledger)
   const carry = host === CLAUDE_CODE ? statusCarryText(ledger) : null
-  const notes = [carry, inboxText(host, ledger, false, c.delegate ?? null), closedText(ledger.closed)].filter(Boolean)
+  const notes = [
+    ...pressed,
+    carry,
+    inboxText(host, ledger, false, c.delegate ?? null),
+    closedText(ledger.closed),
+  ].filter(Boolean)
 
   return `${notes.join('\n')}\n\n${c.prompt}`
 }
