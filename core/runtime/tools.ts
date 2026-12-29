@@ -13,7 +13,8 @@ import { orderDescription, orderPrs } from './order-prs-tool'
 import { milestonesDescription, setMilestones } from './set-milestones-tool'
 import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 import { CLOSE_SCHEMA, MILESTONES_SCHEMA, ORDER_SCHEMA, RECORD_SCHEMA } from '../domain/tool-schemas'
-import { recordById } from './record-by-id'
+import { recordById, reopenClosedItem } from './record-by-id'
+import type { ByIdCall } from './record-by-id'
 import { closeIdText, closedHow, recordItem, repeatedBelowRefusal } from './record-tool'
 import { closedAnswers } from '../domain/closed-answers'
 import type { ClosedAnswers } from '../domain/closed-answers'
@@ -100,8 +101,9 @@ export function toolAnswer(
       const isAsk = isAskRecord(input, ledger)
       if (delegate && isAsk) return unchanged(ledger, delegateRefusal(delegate))
       if (trimmed(input.id) !== '') {
-        const current = withPointsReopened(ledger, input, presses)
-        return recordById(host, current, input, now, fields, files, below, answers)
+        const call = { host, raw: input, now, fields, files, below, answers }
+        const left = delegate ? null : recordPointsLeft(ledger, call, presses)
+        return left ?? recordById(host, ledger, input, now, fields, files, below, answers)
       }
       const repeated = isAsk ? repeatedBelow(below, plainAsk(trimmed(input.ask))) : undefined
       if (repeated) return unchanged(ledger, repeatedBelowRefusal(repeated))
@@ -258,19 +260,23 @@ function recordAfterOwnClose(
 }
 
 /**
- * `ledger` with the question `input` names open again, when the agent closed it earlier in the running turn and now
- * gives what is left of its points. The guidance has the agent close what a message answers before other work, and it
- * can take answers to some points for the whole answer.
+ * A record by id that gives what is left of a question with points, after the agent closed that question earlier in the
+ * running turn. The guidance has the agent close what a message answers before other work, and it can take answers to
+ * some points for the whole answer. The question opens again with the record's fields. Null when the record names no such
+ * question, or the person answered it since.
  */
-function withPointsReopened(ledger: Ledger, input: Record<string, unknown>, { turnStartedAt }: Presses): Ledger {
-  const id = idOf(input)
-  const givesWhatIsLeft = input.points !== undefined || input.options !== undefined
-  const isClosedByAgent = (c: Closed) => c.how === 'claude' || (c.how === 'answered' && c.closedBy === 'agent')
+function recordPointsLeft(ledger: Ledger, call: ByIdCall, { turnStartedAt }: Presses): ToolAnswer | null {
+  const { raw, answers } = call
+  const id = idOf(raw)
   const closed = ledger.closed.findLast(c => c.id === id)
-  const isClosedThisTurn = closed !== undefined && turnStartedAt !== null && closed.at >= turnStartedAt
-  const isReopened = givesWhatIsLeft && isClosedThisTurn && isClosedByAgent(closed) && closed.item?.points !== undefined
+  const hasSome = (field: unknown) => Array.isArray(field) && field.length > 0
+  const givesWhatIsLeft = raw.kind !== 'finding' && (hasSome(raw.points) || hasSome(raw.options))
+  const isAnsweredSince = answers.replies.has(id) || answers.unsent.has(id)
+  if (!closed?.item?.points || !givesWhatIsLeft || isAnsweredSince) return null
+  const isClosedByAgent = closed.how === 'claude' || (closed.how === 'answered' && closed.closedBy === 'agent')
+  const isClosedThisTurn = turnStartedAt !== null && closed.at >= turnStartedAt
 
-  return isReopened ? reopenItem(ledger, id) : ledger
+  return isClosedByAgent && isClosedThisTurn ? reopenClosedItem(ledger, closed, call) : null
 }
 
 export function recordClose(

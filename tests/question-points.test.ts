@@ -8,7 +8,8 @@ import { CLAUDE_CODE } from '../core/domain/model-text'
 import { messages } from '../core/domain/press-messages'
 import { TOOL_FIELDS } from '../core/domain/tool-schemas'
 import { recordClose, toolAnswer } from '../core/runtime/tools'
-import type { Item, Ledger, Point, PointAnswer, ToolFields } from '../types'
+import type { DelegateSession } from '../core/remote/hc-terminals'
+import type { Item, LastAction, Ledger, Point, PointAnswer, ToolFields } from '../types'
 
 const WITH_POINTS: ToolFields = { ...TOOL_FIELDS, record: [...new Set([...TOOL_FIELDS.record, 'points'])] }
 const WITHOUT_POINTS: ToolFields = { ...TOOL_FIELDS, record: TOOL_FIELDS.record.filter(f => f !== 'points') }
@@ -19,6 +20,8 @@ const record = (
   input: Record<string, unknown>,
   fields = WITH_POINTS,
   turnStartedAt: number | null = null,
+  lastActions: Record<string, LastAction> = {},
+  delegate: DelegateSession | null = null,
 ) =>
   toolAnswer(
     CLAUDE_CODE,
@@ -27,9 +30,9 @@ const record = (
     'record',
     input,
     1000,
-    { lastActions: {}, turnStartedAt },
+    { lastActions, turnStartedAt },
     fields,
-    null,
+    delegate,
     [],
   )
 
@@ -184,9 +187,15 @@ describe('a question with points', () => {
         ['Tabs remember', 'Each keeps its scroll.'],
       ])
       expect(left.ledger.closed).toEqual([])
-      expect(left.result).toStartWith('Updated i1')
+      expect(left.result).toStartWith(
+        'Reopened. The user sees it in the /inbox pane again. This record changed its points.',
+      )
       expect(record(closed, { id: 'i1', points }, WITH_POINTS, 990).ledger).toBe(closed)
-      expect(record(closed, { id: 'i1', context: 'Still jumps' }, WITH_POINTS, 900).ledger).toBe(closed)
+      for (const refused of [{ context: 'Still jumps' }, { points: [] }, { points: ['Tabs remember'] }])
+        expect(record(closed, { id: 'i1', ...refused }, WITH_POINTS, 900).ledger).toBe(closed)
+      const said = { action: 'type', kind: 'talk', at: 960, text: 'All fine, build it' } as const
+      expect(record(closed, { id: 'i1', points }, WITH_POINTS, 900, { i1: said }).ledger).toBe(closed)
+      expect(record(closed, { id: 'i1', points }, WITH_POINTS, 900, {}, { parent: 't1' }).ledger).toBe(closed)
     }
   })
 

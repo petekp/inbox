@@ -144,7 +144,8 @@ The iPhone app and Safari pass with changes, on an iPhone 17 Pro simulator with 
 
 The agent gets the field last. Until then the shared demo session, from pull request 3 on, and the tests hold a question with points. No real question then depends on an app that cannot show it.
 
-1. Built. The points, their limits, the message, and how a record replaces them, in `core/domain`. Nothing a person sees changes, since an agent's points are read only once its `record` tool has the field.2. Built. The page's plan, the controller, the drafts and the new press. It adds the `FeatureId` `question-points`, with an entry and a "Differences on purpose" row for each client that has no page yet. The row's button shows only where a client has the page.
+1. Built. The points, their limits, the message, and how a record replaces them, in `core/domain`. Nothing a person sees changes, since an agent's points are read only once its `record` tool has the field.
+2. Built. The page's plan, the controller, the drafts and the new press. It adds the `FeatureId` `question-points`, with an entry and a "Differences on purpose" row for each client that has no page yet. The row's button shows only where a client has the page.
 
    Two parts are built in a pull request of their own, before 3: the picture copies, and the press that opens a point's picture, page or link.
 3. Built. Herdr's page. It adds a question with points to the shared demo session, which until then no look could draw. It also carries points through the words the look saves, which held text alone, and the new press through its press queue. Exact's page does the same in `exact/bridge/receipt-outcome.ts`.

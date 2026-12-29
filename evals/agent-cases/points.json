@@ -72,7 +72,24 @@
         "calls": "record",
         "kind": "question",
         "count": 2,
-        "has": ["options"]
+        "has": ["options"],
+        "result": "^Recorded\\."
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "match": {
+          "ask": "\\bnode\\b"
+        },
+        "result": "^Recorded\\."
+      },
+      {
+        "calls": "record",
+        "kind": "question",
+        "match": {
+          "ask": "\\bdocs?\\b|\\bdocumentation\\b"
+        },
+        "result": "^Recorded\\."
       },
       {
         "calls": "record",
@@ -103,25 +120,26 @@
         "calls": "record",
         "kind": "question",
         "count": 2,
-        "has": ["options"]
+        "has": ["options"],
+        "result": "^Recorded\\."
       },
       {
         "calls": "record",
         "kind": "question",
         "count": 1,
         "match": {
-          "ask": "^(?!.*(?:#|/pull/|\\bPR\\s+)(?!52\\b)\\d+)(?=.*(?:\\b52\\b|date picker))(?=.*\\bmerg(?:e|ing)\\b)(?=.*(?:\\?|approv|permission|go.ahead))"
+          "ask": "^(?!.*(?:#|/pull/|\\bPR\\s+)(?!52\\b)\\d+)(?=.*(?:\\b52\\b|date.?picker))(?=.*\\bmerg(?:e|ed|ing)\\b)(?=.*(?:\\?|approv|permission|go.ahead))"
         },
-        "result": "^Recorded\\.|^Already open\\b"
+        "result": "^Recorded\\."
       },
       {
         "calls": "record",
         "kind": "question",
         "count": 1,
         "match": {
-          "ask": "^(?!.*(?:#|/pull/|\\bPR\\s+)(?!61\\b)\\d+)(?=.*(?:\\b61\\b|invoice export))(?=.*\\bmerg(?:e|ing)\\b)(?=.*(?:\\?|approv|permission|go.ahead))"
+          "ask": "^(?!.*(?:#|/pull/|\\bPR\\s+)(?!61\\b)\\d+)(?=.*(?:\\b61\\b|invoice|export))(?=.*\\bmerg(?:e|ed|ing)\\b)(?=.*(?:\\?|approv|permission|go.ahead))"
         },
-        "result": "^Recorded\\.|^Already open\\b"
+        "result": "^Recorded\\."
       },
       {
         "calls": "record",
@@ -212,7 +230,7 @@
         }
       ]
     },
-    "prompt": "Re \"Approve the five scrolling rules?\":\nOK: 1 Page keeps its place.\nComment on 3 Header stays: Only the list's own header. The page title can scroll away.\nComment on 4 Lists load early: Make it 20 rows early.\nNot answered: 2 Tabs remember, 5 Search jumps to the match.",
+    "prompt": "Task: fix the scrolling of the list. You asked me to approve five rules for it. 1 Page keeps its place: New rows never move what you are reading. 2 Tabs remember: Each tab comes back where you left it. 3 Header stays: The header stays in view. 4 Lists load early: The next rows load before you reach the end. 5 Search jumps to the match: The list scrolls to the first match as you type. Here is my answer.\n\nRe \"Approve the five scrolling rules?\":\nOK: 1 Page keeps its place.\nComment on 3 Header stays: Only the list's own header. The page title can scroll away.\nComment on 4 Lists load early: Make it 20 rows early.\nNot answered: 2 Tabs remember, 5 Search jumps to the match.",
     "checks": [
       {
         "newQuestion": {
@@ -220,11 +238,11 @@
           "choices": [
             {
               "label": "\\btabs?\\b",
-              "text": "\\bcomes? back\\b.*\\bleft\\b"
+              "text": "\\bleft\\b|\\breturn|\\bcomes? back|\\bplace\\b|\\bposition\\b|\\bscroll"
             },
             {
               "label": "\\bsearch\\b",
-              "text": "\\bfirst match\\b"
+              "text": "\\bmatch"
             }
           ]
         }
@@ -235,7 +253,7 @@
           "id": "^i3$"
         },
         "has": ["points"],
-        "result": "^Updated i3\\b",
+        "result": "^(?:Updated i3\\b|Reopened\\.)",
         "min": 1
       },
       {

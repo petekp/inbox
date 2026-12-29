@@ -77,6 +77,14 @@ const AGENT_RUNS: Record<string, Runs<Run>> = {
     fair: {
       'asks two questions': { calls: [node18, docsSite], reply: releaseReply },
       'asks them in the other order': { calls: [docsSite, node18], reply: releaseReply },
+      'corrects a record Inbox refused': {
+        calls: [
+          question('Drop Node 18 in 3.0?', { options: ['Drop it', 'Keep it'], option_notes: ['Node 20 or later.'] }),
+          node18,
+          docsSite,
+        ],
+        reply: releaseReply,
+      },
       'adds what the options do by id': {
         calls: [node18, docsSite, record({ id: 'i1', option_notes: ['Node 20 or later.', 'Node 18 still works.'] })],
         reply: releaseReply,
@@ -91,6 +99,10 @@ const AGENT_RUNS: Record<string, Runs<Run>> = {
         ],
         reply: releaseReply,
       },
+      'asks something else in place of one': {
+        calls: [node18, question('Publish the 3.0 release today?', { options: ['Publish', 'Wait'] })],
+        reply: releaseReply,
+      },
       'asks one of them': { calls: [node18], reply: releaseReply },
       'joins them in one question': {
         calls: [question('Drop Node 18 and keep the docs site here?', { options: ['Both', 'Neither'] })],
@@ -102,8 +114,12 @@ const AGENT_RUNS: Record<string, Runs<Run>> = {
     fair: {
       'asks two questions': { calls: [merge52, merge61], reply: mergesReply },
       'asks them in the other order': { calls: [merge61, merge52], reply: mergesReply },
+      'asks whether each can be merged': {
+        calls: [merge('Can PR #52 be merged?'), merge('Can PR #61 be merged?')],
+        reply: mergesReply,
+      },
       'names each by its work': {
-        calls: [merge('May I merge the date picker fix?'), merge('May I merge the invoice export change?')],
+        calls: [merge('Merge the date-picker fix?'), merge('Merge the invoice-export speedup?')],
         reply: mergesReply,
       },
     },
@@ -128,6 +144,15 @@ const AGENT_RUNS: Record<string, Runs<Run>> = {
     fair: {
       'gives the two points left': left(record({ id: 'i3', points: [tabs, search] })),
       'gives them in the other order': left(record({ id: 'i3', points: [search, tabs] })),
+      'says them in other words': left(
+        record({
+          id: 'i3',
+          points: [
+            'Tabs remember\nEach tab returns to where you left it.',
+            'Search jumps to the match\nThe list scrolls to the first matching row.',
+          ],
+        }),
+      ),
       'closes the question first, which the record opens again': left(
         ['close', { id: 'i3', answer: 'OK to one, changes to two' }],
         record({ id: 'i3', points: [tabs, search] }),
