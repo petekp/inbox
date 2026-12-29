@@ -8,10 +8,11 @@ import type { ListScroll } from './paint-list'
 import { BUTTON_H, EDGE, SMALL_GAP } from './paint-theme'
 import type { Paint } from './paint-theme'
 import type { NewRowsButton } from './still-all'
+import { NO_BREAK_SPACE } from './styled-words'
 
 const PILL = 'new rows'
 
-const ARROWS = { above: ' ↑', in: '', below: ' ↓' } as const
+const ARROWS = { above: `${NO_BREAK_SPACE}↑`, in: '', below: `${NO_BREAK_SPACE}↓` } as const
 
 /**
  * The button for the rows that wait to come onto All, over the end of the list, where it takes no room from the rows.

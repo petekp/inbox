@@ -117,7 +117,7 @@ test('a new question waits behind a button that names its project, and a press p
   const panel = await onAll()
   expect(newRowsText(panel)).toBe('')
   await changeItems(panel, WORKER, withNew('d90'))
-  expect(newRowsText(panel)).toMatch(/^New from t7( ↑| ↓)?$/)
+  expect(newRowsText(panel)).toMatch(/^New from t7(\s[↑↓])?$/)
   expect(rowOn(panel, WORKER, 'd90')).toBeUndefined()
   bringNewRows(panel)
   expect(rowOn(panel, WORKER, 'd90')).toMatchObject({ isSelected: true })
