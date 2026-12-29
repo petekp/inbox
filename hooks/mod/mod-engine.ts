@@ -19,7 +19,7 @@ export type Engine = Omit<EngineCalls, 'list'> &
   Mod['clock'] &
   Pick<HistoryEngine, 'stateEnv'> &
   Pick<HerdrCalls, 'read' | 'stat' | 'spawn' | 'log' | 'pluginRoot'> & {
-    list: (folder: string) => Promise<{ name: string; kind: string; mtimeMs: number }[]>
+    list: (folder: string) => Promise<{ name: string; kind: string; mtimeMs: number; size: number }[]>
     sessionId: () => Promise<string>
     version: () => Promise<{ base?: string; version?: string }>
     herdrEnv: HerdrCalls['env']

@@ -1,9 +1,10 @@
 // An open question, task or finding changed by a `record` call that names its id.
 
-import type { Finding, Item } from '../../types'
-import { isPreviewStep } from './option-previews'
+import type { Finding, Help, Item } from '../../types'
+import { isPreviewStep, previewsOf } from './option-previews'
+import type { PointPictures } from './point-pictures'
 import { questionBody, withBody } from './question-checks'
-import { recordedPoints } from './question-points'
+import { choicesOf, recordedPoints } from './question-points'
 import { instructionsText, isQuestionHelp } from './record-input'
 import type { Steps } from './record-input'
 
@@ -68,13 +69,15 @@ export function withOptions(item: Item, options: string[]): Item {
  * `item` with the points a record gives it, which take the place of its options, recommendation and design-choice mark.
  * A step that opens a point's preview leaves the steps, since the point shows it.
  */
-export function withPoints(item: Item, input: Record<string, unknown>): Item {
-  const points = item.kind === 'question' ? recordedPoints(input, item.points) : undefined
+export function withPoints(item: Item, input: Record<string, unknown>, pictures: PointPictures): Item {
+  const points = item.kind === 'question' ? recordedPoints(input, item.points, pictures) : undefined
   if (!points) return item
   const { isDesignChoice, ...asked } = withOptions(item, [])
-  const previews = Object.fromEntries(points.flatMap(p => (p.preview ? [[p.name, p.preview] as const] : [])))
+  const shown = Object.fromEntries(points.flatMap(p => (p.preview ? [[p.name, p.preview] as const] : [])))
+  const { previews: given } = previewsOf(input, choicesOf({ options: [], points }))
+  const isShown = (h: Help) => isPreviewStep(h, shown) || isPreviewStep(h, given)
 
-  return { ...asked, points, helps: item.helps.filter(h => !isPreviewStep(h, previews)) }
+  return { ...asked, points, helps: item.helps.filter(h => !isShown(h)) }
 }
 
 /**
@@ -145,13 +148,15 @@ const BODY_FIELDS: [keyof Item, string][] = [
  * An open question or task with the fields a record by its id gives, and the names of the fields that changed. Any
  * field the record leaves out stays as it was, except a why for a rec the record replaced. `steps` is null when the
  * record gives none. `isWhyDropped` says the record gave a new rec without a why, so the old why went. `kindDropped`
- * names the fields a change of kind removed, since the new kind cannot hold them.
+ * names the fields a change of kind removed, since the new kind cannot hold them. `pictures` are the copies its host
+ * made of the points' pictures.
  */
 export function updatedItem(
   item: Item,
   input: Record<string, unknown>,
   steps: Steps | null,
   now: number,
+  pictures: PointPictures,
 ): Updated<Item> & { isWhyDropped: boolean; kindDropped: string[] } {
   const kind = input.kind === 'question' || input.kind === 'task' ? input.kind : item.kind
   const ask = text(input.ask) || item.ask
@@ -161,7 +166,7 @@ export function updatedItem(
   const stepped = steps ? withSteps(recorded, steps) : recorded
   const value =
     kind === 'question'
-      ? withPoints(withBody(withoutGivenBody(stepped, input), questionBody(input, stepped.options)), input)
+      ? withPoints(withBody(withoutGivenBody(stepped, input), questionBody(input, stepped.options)), input, pictures)
       : stepped
   const read = (i: Item, field: keyof Item) => (field === 'isDesignChoice' ? Boolean(i[field]) : (i[field] ?? null))
   const same = (a: Item, b: Item, field: keyof Item) =>

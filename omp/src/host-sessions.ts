@@ -471,6 +471,7 @@ export function sessionCalls(context: HostContext) {
   return {
     change,
     changeByTool,
+    previewPages: previews,
     notifyChanged,
     endedTurn,
     hostFor,

@@ -54,8 +54,10 @@ export type Point = {
   name: string
   /** What it says, as plain text, or '' when its name says it all. */
   text: string
-  /** What shows it: an absolute file path or an https link, from the `previews` of the agent's records. */
+  /** What shows it: the host's copy of a picture, or another absolute file path or https link the agent gave. */
   preview?: string
+  /** Why the picture the agent gave is not shown, such as "the file is missing". */
+  noPicture?: string
   /** The last answer the person sent on it. */
   answer?: SentPointAnswer
 }

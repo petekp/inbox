@@ -1,6 +1,7 @@
 import type { Item, Ledger, Session } from '../../types'
 import type { ClientId } from '../domain/client-features'
 import { hasPreviews, previewPageText } from '../domain/option-previews'
+import type { PointPictures } from '../domain/point-pictures'
 import { closedAt } from '../domain/ledger-close'
 import { inboxStateFolder } from '../domain/question-history'
 
@@ -17,8 +18,11 @@ export type PreviewFiles = {
   remove(path: string): Promise<void>
 }
 
-/** Where one session's previews pages go: its folder, and the start of each page's file name. */
-export type PreviewPlace = { folder: string; prefix: string }
+/**
+ * Where one session's previews pages go: its folder, and the start of each page's file name. `pictures` is the folder of
+ * the pictures its points show.
+ */
+export type PreviewPlace = { folder: string; prefix: string; pictures: string }
 
 /**
  * The previews pages' place for a host's session: `$XDG_STATE_HOME/inbox/previews`, else
@@ -31,7 +35,13 @@ export function previewPlace(
 ): PreviewPlace | null {
   const inbox = inboxStateFolder(env)
 
-  return inbox ? { folder: `${inbox}/previews`, prefix: `${host}-${sessionId.replace(/[^\w.-]/g, '_')}-` } : null
+  return inbox
+    ? {
+        folder: `${inbox}/previews`,
+        prefix: `${host}-${sessionId.replace(/[^\w.-]/g, '_')}-`,
+        pictures: `${inbox}/pictures`,
+      }
+    : null
 }
 
 const pagePath = (place: PreviewPlace, itemId: string) => `${place.folder}/${place.prefix}${itemId}.html`
@@ -66,10 +76,13 @@ const PREVIEW_PAGE_REFRESH_MS = 24 * 60 * 60 * 1000
  */
 const PREVIEW_PAGE_NEW_MS = 60 * 1000
 
-/** A host's previews pages: where a session's go, and the write that fills them, which logs a failure. */
+/** A host's previews pages and copied pictures: where a session's go, and the calls that fill them, which log a failure. */
 export type PreviewPages = {
   placeOf(sessionId: string): PreviewPlace | null
+  /** Writes the pages `ledger` names, and keeps the pictures its points name. */
   write(place: PreviewPlace, ledger: Ledger): Promise<void>
+  /** Copies the pictures a `record` call gives its points. */
+  copyPictures(raw: Readonly<Record<string, unknown>>): Promise<PointPictures>
 }
 
 /** One session's previews pages: where they go, and the write that fills them. */
@@ -82,29 +95,22 @@ export function sessionPreviews(pages: PreviewPages, sessionId: string): Session
   return place ? { place, write: ledger => pages.write(place, ledger) } : undefined
 }
 
-/** The previews pages of a host whose state folder `env` names, from the comparison page template at `template`. */
-export function previewPages(
-  files: PreviewFiles,
-  env: Readonly<Record<string, string | undefined>>,
-  host: ClientId,
-  template: string,
-  log: (text: string) => void,
-): PreviewPages {
-  return {
-    placeOf: sessionId => previewPlace(env, host, sessionId),
-    write: (place, ledger) =>
-      writePreviewPages(files, place, ledger, template, Date.now()).catch((error: unknown) =>
-        log(previewFailure(error)),
-      ),
-  }
-}
-
 /** The log line for a previews page that could not be written. */
 export function previewFailure(error: unknown): string {
   return `inbox: a previews page could not be written: ${error instanceof Error ? error.message : error}`
 }
 
-const queues = new Map<string, Promise<void>>()
+const queues = new Map<string, Promise<unknown>>()
+
+/** Runs `fn` once the calls made before it for `key` in this process have ended. */
+export function inOrder<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const run = (queues.get(key) ?? Promise.resolve()).then(fn)
+  const settled = run.catch(() => {})
+  queues.set(key, settled)
+  void settled.then(() => queues.get(key) === settled && queues.delete(key))
+
+  return run
+}
 
 /**
  * Writes the page of each open item in `ledger` that names one, from the comparison page template at `template`, and
@@ -119,13 +125,7 @@ export function writePreviewPages(
   template: string,
   now: number,
 ): Promise<void> {
-  const key = place.folder + '/' + place.prefix
-  const run = (queues.get(key) ?? Promise.resolve()).then(() => syncPages(files, place, ledger, template, now))
-  const settled = run.catch(() => {})
-  queues.set(key, settled)
-  void settled.then(() => queues.get(key) === settled && queues.delete(key))
-
-  return run
+  return inOrder(place.folder + '/' + place.prefix, () => syncPages(files, place, ledger, template, now))
 }
 
 async function syncPages(files: PreviewFiles, place: PreviewPlace, ledger: Ledger, template: string, now: number) {

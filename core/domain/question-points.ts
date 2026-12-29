@@ -4,6 +4,8 @@ import type { Item, Point } from '../../types'
 import { sameText } from './ask-words'
 import { MAX_POINTS, MIN_POINTS, POINT_LIMITS } from './field-limits'
 import { previewsOf } from './option-previews'
+import { copiedPreview } from './point-pictures'
+import type { PointPictures } from './point-pictures'
 
 type PointText = Pick<Point, 'name' | 'text'>
 
@@ -99,11 +101,12 @@ function choiceProblems(input: Readonly<Record<string, unknown>>): string[] {
 /**
  * The points a question has after a record of it: the ones `input` gives, else its own. A point keeps the answer sent
  * on the point of the same name, and its preview unless the record gives previews, one for each point in order. The
- * previews of a record that gives options are for those.
+ * previews of a record that gives options are for those. `pictures` are the copies the host made of its pictures.
  */
 export function recordedPoints(
   input: Readonly<Record<string, unknown>>,
   before: readonly Point[] | undefined,
+  pictures: PointPictures,
 ): Point[] | undefined {
   const given = Array.isArray(input.points) ? (input.points as PointText[]) : before
   if (given === undefined) return undefined
@@ -113,9 +116,17 @@ export function recordedPoints(
 
   return given.map(({ name, text }) => {
     const old = before?.find(p => sameText(p.name, name))
-    const preview = previews === null ? old?.preview : previews[name]
+    const shown: Pick<Point, 'preview' | 'noPicture'> =
+      previews === null ? (old ?? {}) : copiedPreview(previews[name], pictures)
+    const { preview, noPicture } = shown
 
-    return { name, text, ...(preview ? { preview } : {}), ...(old?.answer ? { answer: old.answer } : {}) }
+    return {
+      name,
+      text,
+      ...(preview ? { preview } : {}),
+      ...(noPicture ? { noPicture } : {}),
+      ...(old?.answer ? { answer: old.answer } : {}),
+    }
   })
 }
 

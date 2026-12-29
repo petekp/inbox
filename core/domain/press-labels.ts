@@ -3,6 +3,8 @@ import type { RowPress } from './presses'
 import { OPEN_PREVIEWS_LABEL } from './option-previews'
 
 export function actionId(p: RowPress | PrPress): string {
+  if (p.action === 'open-point') return `open-point-${p.name}`
+
   return p.action === 'step' ? `step-${p.step}` : p.action
 }
 
@@ -21,6 +23,8 @@ export function pressText(p: RowPress): string {
       return p.label
     case 'previews':
       return OPEN_PREVIEWS_LABEL
+    case 'open-point':
+      return `Open ${p.name}`
     case 'remove-goal':
       return 'Remove'
     case 'restore-goal':

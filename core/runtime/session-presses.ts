@@ -8,7 +8,8 @@ import { keptChoices } from '../domain/choices'
 import { linkDialogs } from '../domain/dialogs'
 import type { AnswerDoc } from '../domain/earlier-answers'
 import type { AskBelow } from '../domain/ask-match'
-import { NO_FOUND_PATHS } from '../domain/record-input'
+import { NO_RECORD_FILES } from '../domain/record-files'
+import type { RecordFiles } from '../domain/record-files'
 import { closedAt, pruneClosed } from '../domain/ledger-close'
 import type { DelegateSession } from '../remote/hc-terminals'
 import type { Host } from '../domain/model-text'
@@ -282,8 +283,8 @@ function completedAttempt<S extends Session>(
  * the agent has, as its host knows them. `delegate` names a verified delegate, or is null when
  * the host cannot verify its parent. `earlier` are the earlier answers the
  * `record` answer lists, from `core/runtime/history-store.ts:recordMatches`. `below` are the open asks of the sessions
- * under this one, from `core/remote/asks-below.ts:asksBelow`. `foundPaths` are the steps of a `record` call that the
- * host found on this computer, from `core/domain/record-input.ts:foundPathSteps`.
+ * under this one, from `core/remote/asks-below.ts:asksBelow`. `files` are what the host
+ * found on this computer for a `record` call.
  */
 export function recorded<S extends Session>(
   host: Host,
@@ -295,23 +296,10 @@ export function recorded<S extends Session>(
   delegate: DelegateSession | null,
   earlier: readonly AnswerDoc[] = [],
   below: readonly AskBelow[] = [],
-  foundPaths: ReadonlySet<string> = NO_FOUND_PATHS,
+  files: RecordFiles = NO_RECORD_FILES,
 ): { state: S } & Omit<ToolAnswer, 'ledger'> {
   const presses = { lastActions: s.lastActions, turnStartedAt: s.presence.turnStartedAt }
-  const r = toolAnswer(
-    host,
-    s.ledger,
-    s.prViews,
-    tool,
-    args,
-    now,
-    presses,
-    fields,
-    delegate,
-    earlier,
-    below,
-    foundPaths,
-  )
+  const r = toolAnswer(host, s.ledger, s.prViews, tool, args, now, presses, fields, delegate, earlier, below, files)
   const ledger = withOrderStatuses(r.ledger, s.prViews.views)
   const isOpen = (id: string) => ledger.items.some(i => i.id === id)
   const told = { ...s.told, closed: s.told.closed.filter(id => !isOpen(id)) }

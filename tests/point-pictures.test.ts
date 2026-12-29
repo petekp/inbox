@@ -1,0 +1,222 @@
+import { describe, expect } from 'claude-code/testing'
+import { test } from './test-with-timeout'
+
+import { EMPTY } from '../core/domain/ledger'
+import { closeItem } from '../core/domain/ledger-close'
+import { CLAUDE_CODE } from '../core/domain/model-text'
+import { pictureHead } from '../core/domain/point-pictures'
+import type { PointPictures } from '../core/domain/point-pictures'
+import { NO_FOUND_PATHS } from '../core/domain/record-input'
+import { TOOL_FIELDS } from '../core/domain/tool-schemas'
+import { copyPointPictures, PICTURES_MAX_BYTES, syncPointPictures } from '../core/runtime/point-pictures'
+import type { PictureFiles } from '../core/runtime/point-pictures'
+import { PREVIEW_PAGE_KEEP_MS, previewPlace } from '../core/runtime/preview-pages'
+import type { PreviewPlace } from '../core/runtime/preview-pages'
+import { recordItem } from '../core/runtime/record-tool'
+import type { Ledger } from '../types'
+
+const DAY = 24 * 60 * 60 * 1000
+const NOW = 100 * DAY
+const FIELDS = { ...TOOL_FIELDS, record: [...TOOL_FIELDS.record, 'points', 'previews'] }
+
+function png(width: number, height: number, mark = 0): Uint8Array {
+  const bytes = new Uint8Array(40)
+  bytes.set([0x89, 0x50, 0x4e, 0x47])
+  new DataView(bytes.buffer).setUint32(16, width)
+  new DataView(bytes.buffer).setUint32(20, height)
+  bytes[39] = mark
+
+  return bytes
+}
+
+type Saved = { bytes: Uint8Array; size: number; mtimeMs: number }
+
+function memoryFiles(clock: { now: number }) {
+  const saved = new Map<string, Saved>()
+  const put = (path: string, bytes: Uint8Array, size = bytes.length) =>
+    void saved.set(path, { bytes, size, mtimeMs: clock.now })
+  const get = (path: string) => {
+    const f = saved.get(path)
+    if (!f) throw new Error(`no file ${path}`)
+    return f
+  }
+  const files: PictureFiles = {
+    list: async folder =>
+      [...saved].flatMap(([path, f]) =>
+        path.startsWith(`${folder}/`)
+          ? [{ name: path.slice(folder.length + 1), size: f.size, mtimeMs: f.mtimeMs }]
+          : [],
+      ),
+    read: async path => (saved.has(path) ? String.fromCharCode(...get(path).bytes) : null),
+    write: async (path, text) => put(path, Uint8Array.from([...text].map(c => c.charCodeAt(0)))),
+    remove: async path => void saved.delete(path),
+    size: async path => saved.get(path)?.size ?? null,
+    copy: async (from, to) => put(to, get(from).bytes, get(from).size),
+    move: async (from, to) => {
+      saved.set(to, get(from))
+      saved.delete(from)
+    },
+    head: async (path, count) => get(path).bytes.subarray(0, count),
+    contentId: async path =>
+      get(path)
+        .bytes.reduce((sum, byte) => (sum * 31 + byte) % 0xffffff, 7)
+        .toString(16),
+  }
+
+  return {
+    files,
+    put,
+    copies: () => [...saved.keys()].filter(p => /^\/state\d*\/inbox\/pictures\/[^/]+\.\w{3}$/.test(p)),
+  }
+}
+
+let folders = 0
+function world() {
+  const clock = { now: NOW }
+  const memory = memoryFiles(clock)
+  const env = { XDG_STATE_HOME: `/state${folders++}` }
+  const placeOf = (session: string): PreviewPlace => {
+    const place = previewPlace(env, 'claude-code', session)
+    if (!place) throw new Error('no state folder')
+    return place
+  }
+  const copy = (raw: Record<string, unknown>) =>
+    copyPointPictures(memory.files, placeOf('a').pictures, raw, clock.now, () => undefined)
+  const record = async (previews: string[], ledger: Ledger = { ...EMPTY, turn: 1 }) => {
+    const raw = { kind: 'question', ask: 'Are the rules right?', points: ['Colors\nBlue', 'Motion\nFast'], previews }
+    const pictures: PointPictures = await copy(raw)
+    return recordItem(CLAUDE_CODE, ledger, raw, clock.now, FIELDS, [], undefined, { paths: NO_FOUND_PATHS, pictures })
+  }
+  const sync = (session: string, ledger: Ledger) => syncPointPictures(memory.files, placeOf(session), ledger, clock.now)
+
+  return { ...memory, clock, copy, record, sync }
+}
+
+const previewsIn = (ledger: Ledger) => ledger.items[0]?.points?.map(p => p.preview)
+
+test('a point shows a copy of its picture, which stays when the agent overwrites the file, and the new file reads as another picture', async () => {
+  const w = world()
+  w.put('/work/a.png', png(10, 10))
+  w.put('/work/b.png', png(10, 10))
+  const first = await w.record(['/work/a.png', '/work/b.png'])
+  const [colors, motion] = previewsIn(first.ledger) ?? []
+  expect(colors).toContain('/inbox/pictures/')
+  expect(motion).toBe(colors)
+  expect(w.copies()).toEqual([colors])
+
+  w.put('/work/a.png', png(10, 10, 1))
+  const second = await w.record(['/work/a.png', '/work/b.png'], first.ledger)
+  expect(previewsIn(second.ledger)?.[0]).not.toBe(colors)
+  expect(previewsIn(second.ledger)?.[1]).toBe(colors)
+  expect(w.copies().length).toBe(2)
+})
+
+test('a picture that is missing or breaks a limit is left out, and the answer names its point and why', async () => {
+  const w = world()
+  w.put('/work/wide.png', png(8001, 10))
+  w.put('/work/big.png', png(10, 10), 5 * 1024 * 1024 + 1)
+  w.put('/work/text.png', new Uint8Array([1, 2, 3]))
+  const r = await w.record(['/work/gone.png', '/work/wide.png'])
+  expect(r.ledger.items[0]?.points?.map(p => p.noPicture)).toEqual([
+    'the file is missing',
+    'a side is over 8,000 pixels',
+  ])
+  expect(r.result).toContain(
+    'The user sees no picture for "Colors" (the file is missing), "Motion" (a side is over 8,000 pixels).',
+  )
+
+  const again = await w.record(['/work/big.png', '/work/text.png'])
+  expect(again.ledger.items[0]?.points?.map(p => p.noPicture)).toEqual([
+    'it is over 5 MB',
+    'it is not a PNG, JPEG, WebP, GIF or SVG',
+  ])
+  expect(w.copies()).toEqual([])
+})
+
+test('pages and links keep the path the agent gave, and a call with options copies nothing', async () => {
+  const w = world()
+  w.put('/work/a.png', png(10, 10))
+  const r = await w.record(['/work/rules.html', 'https://example.com/a.png'])
+  expect(previewsIn(r.ledger)).toEqual(['/work/rules.html', 'https://example.com/a.png'])
+  expect((await w.copy({ kind: 'question', options: ['A', 'B'], previews: ['/work/a.png'] })).size).toBe(0)
+  expect(w.copies()).toEqual([])
+})
+
+describe('the pictures folder', () => {
+  const large = 4 * 1024 * 1024
+  const fill = async (w: ReturnType<typeof world>, session: string, marks: number[], isClosed: boolean) => {
+    for (const mark of marks) {
+      w.put(`/work/${mark}.png`, png(10, 10, mark), large)
+      const { ledger } = await w.record([`/work/${mark}.png`, ''])
+      const id = ledger.items[0]?.id ?? ''
+      const how = { how: 'done', outcome: 'answered' } as const
+      await w.sync(`${session}-${mark}`, isClosed ? closeItem(ledger, id, how, w.clock.now) : ledger)
+      w.clock.now += 1000
+    }
+  }
+  const range = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i)
+
+  test('makes room by removing the oldest pictures of closed questions, and none that an open one names', async () => {
+    const w = world()
+    await fill(w, 'open', range(0, 30), false)
+    const open = w.copies()
+    await fill(w, 'closed', range(30, 32), true)
+    const closed = w.copies().slice(open.length)
+    await fill(w, 'more', range(62, 2), false)
+    const left = w.copies()
+    expect(open.every(p => left.includes(p))).toBe(true)
+    expect(closed.filter(p => !left.includes(p))).toEqual(closed.slice(0, 2))
+    expect(left.length * large <= PICTURES_MAX_BYTES).toBe(true)
+  })
+
+  test('leaves out a new picture when open questions fill it', async () => {
+    const w = world()
+    await fill(w, 'open', range(0, 62), false)
+    w.put('/work/new.png', png(10, 10, 99), large)
+    const r = await w.record(['/work/new.png', ''])
+    expect(r.ledger.items[0]?.points?.[0]?.noPicture).toBe('the pictures folder is full')
+    expect(w.copies().length).toBe(62)
+  })
+
+  test("keeps a closed question's pictures for 14 days, and an open one's for as long as it is open", async () => {
+    const w = world()
+    await fill(w, 'open', [1], false)
+    await fill(w, 'closed', [2], true)
+    w.clock.now += PREVIEW_PAGE_KEEP_MS - DAY
+    await w.sync('other', EMPTY)
+    expect(w.copies().length).toBe(2)
+    w.clock.now += 2 * DAY
+    await w.sync('other', EMPTY)
+    expect(w.copies().length).toBe(1)
+    w.clock.now += 30 * DAY
+    await w.sync('other', EMPTY)
+    expect(w.copies().length).toBe(1)
+  })
+})
+
+test("a picture's kind and size come from its first bytes", () => {
+  const bytes = (text: string, ...rest: number[]) => Uint8Array.from([...[...text].map(c => c.charCodeAt(0)), ...rest])
+  const jpeg = Uint8Array.from([
+    0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xc4, 0, 3, 9, 0xff, 0xc2, 0, 17, 8, 0x01, 0x02, 0x03, 0x04,
+  ])
+  expect(pictureHead(jpeg)).toEqual({ kind: 'jpg', width: 0x304, height: 0x102 })
+  expect(pictureHead(jpeg.subarray(0, 12))).toEqual({ kind: 'jpg', width: null, height: null })
+  expect(pictureHead(bytes('GIF89a', 0x10, 0x01, 0x20, 0))).toEqual({ kind: 'gif', width: 272, height: 32 })
+  expect(pictureHead(bytes('RIFF....WEBPVP8X', 10, 0, 0, 0, 0, 0, 0, 0, 0xff, 0x01, 0, 0x1f, 0, 0))).toEqual({
+    kind: 'webp',
+    width: 512,
+    height: 32,
+  })
+  expect(pictureHead(bytes('RIFF....WEBPVP8L', 0, 0, 0, 0, 0x2f, 0xff, 0xc1, 0x07, 0))).toEqual({
+    kind: 'webp',
+    width: 512,
+    height: 32,
+  })
+  expect(pictureHead(bytes('RIFF....WEBPVP8 ', 0, 0, 0, 0, 0, 0, 0, 0x9d, 0x01, 0x2a, 0, 2, 32, 0))).toEqual({
+    kind: 'webp',
+    width: 512,
+    height: 32,
+  })
+  expect(pictureHead(bytes('<?xml version="1.0"?><svg width="9">'))?.kind).toBe('svg')
+  expect(pictureHead(bytes('<html>'))).toBe(null)
+})

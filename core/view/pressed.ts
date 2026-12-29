@@ -14,6 +14,7 @@ import { pointsSent } from './pressed-points'
 import { choiceOf, isChoiceId } from '../domain/choices'
 import { goalPressed } from '../domain/goal-press'
 import { previewEffects } from '../domain/option-previews'
+import { openPointEffects } from '../domain/point-opens'
 import { GOAL_KEYS_ID } from './status-keys'
 
 export function offersUndo(c: Pick<Closed, 'how'>): boolean {
@@ -363,8 +364,9 @@ export function pressed(ledger: Ledger, last: LastAction | undefined, p: RowPres
         effects,
       }
     }
-    case 'previews': {
-      const effects = previewEffects(item)
+    case 'previews':
+    case 'open-point': {
+      const effects = p.action === 'previews' ? previewEffects(item) : openPointEffects(item, p.name)
       if (effects.length === 0) return stale
       const pending = pendingResult(effects, ctx.now, ctx.localPressId)
 

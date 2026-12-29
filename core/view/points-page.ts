@@ -12,6 +12,9 @@ import {
 import type { PointAnswers, PointState } from '../domain/point-answers'
 import { sameText } from '../domain/ask-words'
 import { messages } from '../domain/press-messages'
+import { openPointLabel } from '../domain/point-opens'
+import { isPicture } from '../domain/point-pictures'
+import { actionId } from '../domain/press-labels'
 import type { RowPress } from '../domain/presses'
 import { feedbackText } from './feedback'
 import { replyTooLongError } from './mcp-tab'
@@ -27,8 +30,12 @@ type PointView = {
   /** Null on a comment whose point the agent removed. */
   number: number | null
   text: string
-  /** A picture's path, or a page or link the look opens. */
-  preview: string | null
+  /** The file of the picture a look draws, where it can. */
+  picture: string | null
+  /** The button that opens the picture, page or link. Its `note` is what the last press did, or why it could not. */
+  open: { label: string; press: RowPress; isOut: boolean; note: string | null } | null
+  /** Why the picture the agent gave is not shown. */
+  noPicture: string | null
   /** The person's answer, sent or not. An OK the agent's change took back leaves none. */
   mark: 'ok' | 'comment' | null
   isSent: boolean
@@ -67,8 +74,22 @@ type OpenField = { name: string; words: string } | null
 
 const wordsIn = (field: OpenField, name: string) => (field && sameText(field.name, name) ? field.words : null)
 
-function pointView(s: PointState, field: OpenField): PointView {
-  const { name, text, preview } = s.point
+/** The button that opens what shows a point of row `row`, or null when nothing does. */
+function openButton(row: RowView, { name, preview }: PointState['point']): PointView['open'] {
+  if (!preview) return null
+  const press: RowPress = { action: 'open-point', id: row.id, name }
+  const f = row.feedback?.is === 'local' && row.feedback.result.action === actionId(press) ? row.feedback : null
+
+  return {
+    label: openPointLabel(preview, row.otherMachine),
+    press,
+    isOut: f?.result.state === 'pending',
+    note: f && feedbackText(f, 'desktop', row.otherMachine?.name ?? null),
+  }
+}
+
+function pointView(s: PointState, field: OpenField, row: RowView): PointView {
+  const { name, text, preview, noPicture } = s.point
   const { answer } = s
   const comment = answer?.comment ?? null
   const isOutdated = answer !== null && !s.isCurrent
@@ -78,7 +99,9 @@ function pointView(s: PointState, field: OpenField): PointView {
     name,
     number: s.number,
     text,
-    preview: preview ?? null,
+    picture: preview && isPicture(preview) ? preview : null,
+    open: openButton(row, s.point),
+    noPicture: noPicture ? `No picture: ${noPicture}` : null,
     mark: comment !== null ? 'comment' : isOk(s) ? 'ok' : null,
     isSent: answer !== null && !s.isNew,
     comment,
@@ -103,7 +126,9 @@ function removedView(r: { name: string; comment: string; on: PointAnswer['on'] }
     name: r.name,
     number: null,
     text: '',
-    preview: null,
+    picture: null,
+    open: null,
+    noPicture: null,
     mark: 'comment',
     isSent: false,
     comment: r.comment,
@@ -183,7 +208,7 @@ export function pointsPage(ui: UiState, view: SessionView): PointsPage | null {
   return {
     id: item.id,
     title: row.title,
-    points: [...states.map(s => pointView(s, field)), ...removed.map(r => removedView(r, field))],
+    points: [...states.map(s => pointView(s, field, row)), ...removed.map(r => removedView(r, field))],
     startsAt: states.find(s => !s.isAnswered)?.point.name ?? null,
     send: sendOf(item, sendLabel(states), answers),
     allGood: hasRest ? sendOf(item, allGoodLabel(states), givenAnswers(withRestOk(points, drafted))) : null,
