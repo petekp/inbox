@@ -9,7 +9,7 @@ import type { CaptionLine } from './points-caption'
 import { BAND_EDGE } from './points-layout'
 import type { PointsLayout } from './points-layout'
 
-export type CaptionBox = {
+type CaptionBox = {
   /** Names what the words are of. New words start at their top. */
   key: string
   number: number | null

@@ -4,7 +4,7 @@ export const LAYER_FADE_MS = 180
 type Moved = { key: string; since: number }
 
 /** A picture as the next draw shows it, in the element `id`. One at 0 is drawn unseen, so that Herdr has it ready. */
-export type Layer = { key: string; id: string; opacity: 0 | 1 }
+type Layer = { key: string; id: string; opacity: 0 | 1 }
 
 /**
  * Which pictures fill the window, one over the other. The next one fades in on top of the last, which stays whole under

@@ -9,8 +9,8 @@ These Herdr look files draw the page of a question's points, which covers the wh
 | `herdr/src/points-field.ts` | Herdr adapter. The events that select a question and open its page. |
 | `herdr/src/points-opener.ts` | Herdr adapter. `PointsOpener`: opens and closes the page as the pane's session page has it, once a draw of the pane has ended. It closes when the pane under it shows the row as it is by then. It opens as a Herdr dialog the size of the window, without a frame. |
 | `herdr/src/points-link.ts` | Herdr adapter. What the page uses of the pane that opened it. The state it draws is the pane's, so an answer given there is in the row's draft. |
-| `herdr/src/points-window.ts` | Herdr adapter. `PointsWindow`: one draw of the page, its keys, and which pictures to have ready. |
-| `herdr/src/points-comment.ts` | Herdr adapter. The comment field, and where the keys go as it opens and closes. |
+| `herdr/src/paint-points-window.ts` | Herdr adapter. `PointsWindow`: one draw of the page, its keys, and which pictures to have ready. |
+| `herdr/src/paint-points-comment.ts` | Herdr adapter. The comment field, and where the keys go as it opens and closes. |
 | `herdr/src/points-out.ts` | Herdr adapter. Draws the presses under way on the page: a Send or open button that is out, what an open did, and why the last Send did not go. |
 | `herdr/src/points-art.ts` | Herdr adapter. What fills the window for a point: its picture, or its words where it has none. Also how large each is drawn, the order the pictures are fetched in, and the words a thumbnail reads for a point without a picture, or with a very tall one. |
 | `herdr/src/points-layout.ts` | Herdr adapter. Where the bar, the picture, the band and its parts sit for a window's size. It does not depend on which point shows, so nothing moves between two. |

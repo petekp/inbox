@@ -13,7 +13,7 @@ import { BAR_H } from './points-layout'
 import type { PointsLayout } from './points-layout'
 
 /** One picture or text of the stack that fills the window over the band. */
-export type ArtLayer = { art: Art; id: string; opacity: 0 | 1 }
+type ArtLayer = { art: Art; id: string; opacity: 0 | 1 }
 
 const LIGHT_INK: Color = '#ffffff'
 const DARK_INK: Color = '#16181d'

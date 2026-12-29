@@ -13,7 +13,7 @@ import { BAND_EDGE, FIELD_H, OPEN_MAX_W, PILL_H, RING, THUMB_GAP } from './point
 import type { PointsLayout } from './points-layout'
 import type { PointOpening } from './points-out'
 
-export type PointsBand = {
+type PointsBand = {
   page: PointsPage
   layout: PointsLayout
   t: Theme
@@ -165,7 +165,7 @@ function sidesEl({ page, t, acts }: PointsBand): Element {
       .h(PILL_H - 6)
       .px(11)
       .items_center()
-      .rounded((PILL_H - 6) / 2)
+      .rounded_full()
       .text_size(13)
       .font_weight(500)
       .text_color(isShown ? t.background : t.foreground)

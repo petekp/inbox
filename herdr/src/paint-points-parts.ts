@@ -48,7 +48,7 @@ export function pillEl(
     .px(isPlain ? 12 : 15)
     .items_center()
     .justify_center()
-    .rounded(PILL_H / 2)
+    .rounded_full()
     .border_1()
     .border_color(isFilled ? ink : isPlain ? paper : mixInto(ink, paper, FAINT.edge))
     .when(isFilled, e => e.bg(ink))

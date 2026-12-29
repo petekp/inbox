@@ -1,5 +1,4 @@
-import type { Context } from 'gpui-kit'
-import type { PaneContext } from './paint-context'
+import type { PaneSteps } from './paint-steps'
 import type { PointPictures } from './point-pictures'
 import type { SessionPage } from './session-page'
 
@@ -9,7 +8,7 @@ export type PointsLink = {
   pictures: PointPictures
   isMotionReduced: () => boolean
   /** Runs what the person did in the window, as the pane runs an event on one of its rows. */
-  run: (cx: Context, act: (own: PaneContext) => void) => void
+  run: PaneSteps['inRow']
   /** Has the window draw what changed. The window sets it. */
   changed: () => void
   /** Closes the window, though the pane has not shown yet what closed it. */
