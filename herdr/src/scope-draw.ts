@@ -120,7 +120,7 @@ function drawPageRows(
   inputs: RowInputs,
   every: () => ScopedView,
 ): ScopedDrawResult {
-  const { tab, hasRuns, nextUse, lastNextByTab, isOpening, sessions, wasTabUsed } = inputs
+  const { tab, hasRuns, nextUse, lastNextByTab, isOpening, sessions, wasTabUsed, putAway } = inputs
   const { selectedKey, clock, lookup } = screen
   const isNextTab = tab === 'needsYou' || tab === 'findings'
   const lastNext = isNextTab ? (lastNextByTab[tab] ?? null) : null
@@ -134,13 +134,14 @@ function drawPageRows(
   const rowsOnTab = [...topOnTab, ...Object.values(under?.groups ?? {}).flat()]
   const mayRunsHaveRows = rowsOnTab.length > 0 || under?.isMissingSome === true || (under?.page.unreadSessions ?? 0) > 0
   const isKeptOnly = nextUse === 'kept' || mayRunsHaveRows
-  const isInUse = lastNext !== null && (isOnNext || isSettling(inputs, lastNext))
+  const isSettlingNow = (next: DrawnNext) => isSettling(inputs, next) || putAway.settling?.row.id === next.id
+  const isInUse = lastNext !== null && (isOnNext || isSettlingNow(lastNext))
   if (isKeptOnly && !isInUse) return runs
   const isKept = isInUse || (!isOpening && lastNext?.isEarly === false)
   const kept = lastNext !== null && isKept ? { ...lastNext, isInUse } : null
   const { collapsedRows = new Set(), optionsShown = new Set(), typing = null, drafts } = screen
   const { pressErrors = new Map(), localResults = new Map() } = screen
-  const next = drawNextRow({ view: every(), pageKey, tab, kept, isKeptOnly, wasTabUsed }, sessions, {
+  const next = drawNextRow({ view: every(), pageKey, tab, kept, isKeptOnly, wasTabUsed, putAway }, sessions, {
     ui: { selectedKey, collapsedRows, optionsShown, pressErrors, localResults, typing, drafts },
     actions: runs.actions,
     replyTargets: runs.replyTargets,
@@ -227,7 +228,9 @@ function drawRows(inputs: RowInputs, clock: RowClock): RowsDraw {
   const result = goneKey === null ? first : render(nextKey)
   const { offered = null, isResultShown = false } = result.resumeAll ?? {}
   const { resume, wakeAt: resumeWakeAt } = resumeAfter(resumeAll.press, offered, isResultShown, clock)
-  const wakes = [resumeWakeAt, result.isReading ? inputs.firstReadsUntil : null].filter(at => at !== null)
+  const putAwayWakeAt = inputs.putAway.settling?.wakeAt ?? null
+  const readsWakeAt = result.isReading ? inputs.firstReadsUntil : null
+  const wakes = [resumeWakeAt, readsWakeAt, putAwayWakeAt].filter(at => at !== null)
   const wakeAt = wakes.length > 0 ? Math.min(...wakes) : null
   const drawn = {
     homes: new Map([...inputs.sessions].map(([key, session]) => [key, session.homeKey])),

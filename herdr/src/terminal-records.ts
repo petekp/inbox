@@ -9,9 +9,16 @@ import { hostOf, machineOf } from './machine'
 /** A terminal as Herdr's own types give it, which leave its fields open. */
 type ListedTerminal = Record<string, any>
 type ListedSpace = { tabs: readonly { id: string; name?: string; named?: boolean }[] }
+/** An agent as Herdr's `agents()` lists it. The time `terminals()` gives is missing, or stays as the agent changes. */
+type ListedAgent = { address: string; since: number | null }
 
 /** What the look reads of each terminal Herdr lists. `tabName` is the name the person gave its tab, or null. */
-export function terminalRecordsOf(listed: readonly ListedTerminal[], inSpaces: readonly ListedSpace[]) {
+export function terminalRecordsOf(
+  listed: readonly ListedTerminal[],
+  inSpaces: readonly ListedSpace[],
+  listedAgents: readonly ListedAgent[],
+) {
+  const sinceByAddress = new Map(listedAgents.map(a => [a.address, a.since]))
   const tabById = new Map<string, { name?: string; named?: boolean }>()
   for (const space of inSpaces) {
     for (const tab of space.tabs) tabById.set(tab.id, tab)
@@ -32,6 +39,7 @@ export function terminalRecordsOf(listed: readonly ListedTerminal[], inSpaces: r
       foreground,
       state,
       status,
+      statusSince: sinceByAddress.get(address) ?? null,
       report,
     }
   })
@@ -48,5 +56,6 @@ export function liveTerminalOf(t: HerdrTerminalRecord): LiveTerminal {
     ref: delegateRef(t.name || t.address.slice(t.address.indexOf('/') + 1)),
     sessionKey: sessionId === undefined ? null : sessionKeyOf('herdr', hostOf(machine), sessionId),
     isBlocked: !hasEnded && isBlockedState(t.status),
+    stateSince: t.statusSince ?? null,
   }
 }

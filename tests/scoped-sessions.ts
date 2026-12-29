@@ -63,6 +63,7 @@ export const terminal = (ref: string, id: string | null, isBlocked: boolean): Li
   ref,
   sessionKey: id === null ? null : keyOf(id),
   isBlocked,
+  stateSince: null,
 })
 
 export const damaged = (id: string): DegradedSource => ({

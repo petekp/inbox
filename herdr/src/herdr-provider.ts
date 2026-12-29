@@ -46,6 +46,7 @@ export type HerdrTerminalRecord = {
   cwd?: string | null
   labels?: Record<string, string | undefined> | null
   program?: { key?: string; name: string; shell: boolean; agent?: boolean } | null
+  statusSince?: number | null
 } & AgentTerminal
 
 const MAX_CONCURRENT_READS = 4

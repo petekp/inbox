@@ -117,6 +117,8 @@ export type LiveTerminal = {
   sessionKey: SessionKey | null
   /** Its agent waits on the person. */
   isBlocked: boolean
+  /** When its agent last changed state, or null when Herdr does not say. */
+  stateSince: number | null
 }
 
 export type ScopeChip = {
