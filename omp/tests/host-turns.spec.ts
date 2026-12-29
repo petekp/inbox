@@ -433,6 +433,7 @@ test('a run that waits on a background job ends its turn at the pause, the job r
 
 test('/clear drops the session rows and Status, and a reply that ends across it stays out', async () => {
   createInbox(pi(), deps())
+  w.statusReply = 'HEAD: Choosing a database | Picking a store for the API'
   await prompt('Ask me about the database and runtime')
   await call('agent_start', { type: 'agent_start' })
   await record({ kind: 'question', ask: 'Which database should the app use?', options: ['SQLite', 'Postgres'] })
@@ -441,7 +442,9 @@ test('/clear drops the session rows and Status, and a reply that ends across it 
   const items: Item[] = state().ledger.items
   expect(items.map(i => i.ask)).toEqual(['Which database should the app use?', 'Use Node or Python?'])
 
+  expect(state().ledger.overview?.head?.title).toBe('Choosing a database')
   await call('session_clear', { type: 'session_clear' })
+  expect(state().ledger.overview).toBeNull()
   expect(state().ledger.items).toEqual([])
   expect(state().presence.isTurnRunning).toBe(false)
 

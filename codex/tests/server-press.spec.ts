@@ -114,11 +114,14 @@ test('a press passes --resume only to a codex whose queue help lists it, and ask
 test('a press drawn in another thread, or on a row that changed, reads stale and sends and saves nothing', async () => {
   const { dir, calls, call } = await setup(0)
   const before = await readState(dir, 's1')
+  const other = await updateState(dir, 's2', s => ({ ...s, ledger: before.ledger }))
   for (const thread of ['s2', undefined]) {
     const r = await call('inbox_press', { ...ANSWER, thread }, { thread_id: 's1' })
     assert.equal(r.result.structuredContent.note, 'stale')
     assert.equal(r.result.content[0]?.text, 'This changed before your press. Nothing was sent.')
   }
+  assert.deepEqual(await readState(dir, 's2'), other)
+  assert.deepEqual(await readState(dir, 's1'), before)
   await updateState(dir, 's1', s => ({ ...s, ledger: { ...s.ledger, items: [] } }))
   const typed = await call(
     'inbox_press',

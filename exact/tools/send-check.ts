@@ -4,7 +4,9 @@ import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { SavedReceipt } from '../bridge/receipt-store'
-import { startFixture } from '../tests/fixture-server'
+import type { Result } from '../app.contract'
+import { isFinalState } from '../client-view'
+import { startFixture, type FixtureFetch } from '../tests/fixture-server'
 import { missingCompilerTool } from './missing-tools'
 import { appRoot, buildEnvironment, buildRoot, sdkRoot } from './paths'
 import { prepareClient } from './prepare-client'
@@ -119,13 +121,28 @@ async function buildFor(origin: string, out: string, logPath: string): Promise<v
 const savedReceipts = async (folder: string): Promise<string[]> =>
   (await readdir(folder).catch(() => [])).filter(file => file.endsWith('.json'))
 
-async function receivedReply(folder: string, earlier: string[], press: Press): Promise<SavedReceipt> {
-  for (const end = Date.now() + RECEIPT_LIMIT_MS; Date.now() < end; await Bun.sleep(50)) {
-    const name = (await savedReceipts(folder)).find(file => !earlier.includes(file))
-    if (name) return JSON.parse(await readFile(join(folder, name), 'utf8'))
-  }
+async function receivedReply(
+  folder: string,
+  earlier: string[],
+  press: Press,
+  read: FixtureFetch,
+): Promise<SavedReceipt> {
   const pressed = press === 'click' ? 'Send' : 'Enter'
-  throw new Error(`${pressed} was pressed, and the helper saved no receipt within ${RECEIPT_LIMIT_MS / 1000} seconds.`)
+  let receipt: SavedReceipt | undefined
+  for (const end = performance.now() + RECEIPT_LIMIT_MS; performance.now() < end; await Bun.sleep(100)) {
+    const names = (await savedReceipts(folder)).filter(file => !earlier.includes(file))
+    if (names.length > 1) throw new Error(`${pressed} created more than one receipt.`)
+    if (!receipt && names[0]) receipt = JSON.parse(await readFile(join(folder, names[0]), 'utf8'))
+    if (!receipt) continue
+    const response = await read('/api/receipt?id=' + receipt.id)
+    const outcome = (await response.json()) as Result<'press'>
+    if (!response.ok || outcome.id !== receipt.id) throw new Error(`Could not read the receipt for ${pressed}.`)
+    if (!isFinalState(outcome.state)) continue
+    if (!outcome.ok || outcome.state !== 'confirmed')
+      throw new Error(`${pressed} ended as ${outcome.state}. ${outcome.error}`)
+    return receipt
+  }
+  throw new Error(`The host did not confirm ${pressed} within ${RECEIPT_LIMIT_MS / 1000} seconds.`)
 }
 
 const listStartsScrolling = (field: Locator): Promise<boolean> =>
@@ -166,6 +183,8 @@ function checkReceived(receipt: SavedReceipt, rowId: string, text: string): void
   if (receipt.text === '') throw new Error(`The reply arrived empty. ${typed} was typed. ${receipt.error}`)
   if (receipt.text !== text) throw new Error(`The helper received ${JSON.stringify(receipt.text)}. ${typed} was typed.`)
   if (!('press' in receipt)) throw new Error(`The helper refused the reply: ${receipt.error}`)
+  if (receipt.press.action !== 'type' || receipt.press.id !== rowId || receipt.press.text !== text)
+    throw new Error(`The command did not contain the typed reply for ${rowId}.`)
   if (receipt.sent?.rowId !== rowId)
     throw new Error(`The reply went to row ${receipt.sent?.rowId ?? 'none'}. It was typed on row ${rowId}.`)
 }
@@ -207,7 +226,7 @@ async function checkSend(): Promise<void> {
   const checkReply = async (to: typeof row, text: string, press: Press) => {
     const earlier = await savedReceipts(receipts)
     await sendReply(page, fixture.origin, to.title, text, press)
-    checkReceived(await receivedReply(receipts, earlier, press), to.id, text)
+    checkReceived(await receivedReply(receipts, earlier, press, fixture.fetch), to.id, text)
   }
   try {
     await within(PAGE_LIMIT_MS, 'Opening the page and sending a reply', checkReply(row, REPLY, 'click'))

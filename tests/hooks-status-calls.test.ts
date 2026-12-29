@@ -72,9 +72,30 @@ test('a Status call that answers with prose twice writes nothing and saves its s
 })
 
 test('a Status answer of UNCHANGED leaves the last Status as it was', async ($, on) => {
-  const { ledger } = await replyWithStatus($, on, 'UNCHANGED')
-
-  expect(ledger.overview).toBeNull()
+  const clock = mock.clock(on, { now: 1_000_000 })
+  world($, on, [])
+  w.ledgerReply = 'NONE'
+  w.statusReply =
+    'HEAD: Adding a greeting CLI | Building a CLI that greets by name\nNEW: working | Plan | Planning\nGOAL: Greeting CLI on npm | working Plan written; queued Published\nSERVES: s1 | m1'
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true })
+  const turn = async (turnId: string, text: string) => {
+    await $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
+    await $.turn.complete({ answer: 'Done.', durationMs: 5, isAborted: false, turnId, reason: 'answer' })
+    await clock.settle()
+    return JSON.parse(w.stored.get('s:session-1') ?? '{}') as Session
+  }
+  const before = (await turn('t1', 'Plan a greeting CLI')).ledger.overview
+  expect(before?.head?.title).toBe('Adding a greeting CLI')
+  expect(before?.subjects.map(s => s.name)).toEqual(['Plan'])
+  expect(before?.goal?.text).toBe('Greeting CLI on npm')
+  const earlierCalls = w.statusPrompts.length
+  w.statusReply = 'UNCHANGED'
+  const after = await turn('t2', 'Check the plan')
+  expect(w.statusPrompts.slice(earlierCalls)).toEqual([expect.stringContaining('Check the plan')])
+  expect(after.overviewFailure).toBeNull()
+  expect(after.ledger.overview?.head).toEqual(before?.head)
+  expect(after.ledger.overview?.subjects).toEqual(before?.subjects)
+  expect(after.ledger.overview?.goal).toEqual(before?.goal)
 })
 
 test('a ledger update shows before its Status call returns', async ($, on) => {
