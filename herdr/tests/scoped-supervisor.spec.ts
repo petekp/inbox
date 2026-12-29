@@ -1,5 +1,5 @@
 import { NO_WAIT } from './host-tasks'
-import { expect, test } from 'bun:test'
+import { afterEach, expect, test } from 'bun:test'
 
 import { herdrEnvelope } from '../../core/remote/herdr-envelope'
 import { HOME_LABEL, SESSION_LABEL } from '../../core/remote/herdr-labels'
@@ -16,9 +16,15 @@ import { RowClock } from '../src/row-clock'
 import { ScopeController } from '../src/scope-controller'
 import { allOf, copyPlace, focusTerminal, openPanel, setExtraTerminals } from './gpui-stand-in'
 import type { Painted } from './gpui-stand-in'
-import { LEAD, WORKER, buttonOf, openedOn, scopedRow } from './agents'
+import { LEAD, WORKER, activePage, buttonOf, openedOn, paintPage, paintUntil, scopedRow } from './agents'
 import { groupScope, listOn } from './list-on'
 import { ownContext } from './own-context'
+
+afterEach(() => {
+  copyPlace.agentSession = 's1'
+  setExtraTerminals([])
+  focusTerminal('t1')
+})
 
 function makeController(files: Map<string, string>, now: number) {
   const calls = {
@@ -344,13 +350,12 @@ test('Scoped Explain reads as out, and ? opens Help from a plain shell', async (
   focusTerminal('t2')
   panel.paint()
   panel.press('?')
-  const helpPainted = panel.paint()
+  const helpPainted = paintPage(panel)
   expect(panel.panel.pages.isHelpShown).toBe(true)
   expect(allOf(helpPainted).some(n => n.id === 'page-bar')).toBe(true)
   panel.press('escape')
-  panel.paint()
+  paintPage(panel)
   expect(panel.panel.pages.isHelpShown).toBe(false)
-  focusTerminal('t1')
 })
 
 test('Following a terminal away from a coordinator’s page lets go of the reply field there and keeps its draft', async () => {
@@ -368,8 +373,6 @@ test('Following a terminal away from a coordinator’s page lets go of the reply
   panel.paint()
   expect([list.typing, panel.panel.input]).toEqual([null, null])
   expect(list.drafts.get(rowId)).toBe('Hold this draft')
-  focusTerminal('t1')
-  setExtraTerminals([])
 })
 
 const isUnseen = (node: Painted): boolean => {
@@ -393,13 +396,13 @@ test("A supervisor's page keeps its Help words seen through its terminal's sessi
   panel.press('?')
   const sizeOf = (n: Painted) => ({ width: n.id?.startsWith('help word') ? 40 : 300, height: 20 })
   panel.measure(sizeOf)
+  expect([panel.panel.page.key, panel.panel.pages.isHelpShown]).toEqual(['herdr:local:s-before', true])
   copyPlace.agentSession = 's-after'
   await panel.settle()
-  const root = panel.paint()
-  copyPlace.agentSession = 's1'
-  setExtraTerminals([])
+  const root = paintUntil(panel, () => panel.panel.page.key === 'herdr:local:s-after')
+  expect(panel.panel.pages.isHelpShown).toBe(true)
 
-  const helpWords = allOf(root).find(n => n.text === 'Select the next or previous row')
+  const helpWords = allOf(activePage(root)).find(n => n.text === 'Select the next or previous row')
   if (!helpWords) throw new Error('Help drew no line for j k')
   expect(isUnseen(helpWords)).toBe(false)
 })
@@ -414,9 +417,8 @@ test("A terminal's session change forgets its old page's sizes once the new page
   copyPlace.agentSession = 's-other'
   await panel.settle()
   panel.measure(sizeOf)
-  panel.paint()
+  paintUntil(panel, () => panel.panel.page.key === 'herdr:local:s-other')
   const keptOldKeys = oldKeys.filter(k => panel.panel.drawn.heights.get(k) !== undefined)
-  copyPlace.agentSession = 's1'
 
   expect(oldKeys.length).toBeGreaterThan(0)
   expect(keptOldKeys).toEqual([])

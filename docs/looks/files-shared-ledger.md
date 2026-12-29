@@ -5,6 +5,7 @@ Part of [the look map](../looks.md#files).
 | File | Role |
 | --- | --- |
 | `core/domain/ledger.ts` | Shared module. The empty ledger, how many sessions each host keeps, and the upgrade of a saved ledger. |
+| `core/domain/ledger-reopen.ts` | Shared module. Which row opens again after the message of its press was not sent, and whether a row is open. |
 | `core/domain/ledger-close.ts` | Shared module. Closing and reopening items and findings, pruning closed records, and whether a closed record counts as handled, dismissed or lapsed. |
 | `core/domain/ledger-reading.ts` | Shared module. The Claude Code mod assigns separate ids while it cannot read the saved ledger (`withSeparateRowIds`). Once it can, `idsInSaved` and `savedReadAgain` bring current drafts and pending sends along with their rows. |
 | `core/domain/ledger-update.ts` | Shared module. Applying a parsed update to the ledger, and adding findings and the items the agent records. |

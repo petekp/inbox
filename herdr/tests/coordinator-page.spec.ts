@@ -13,6 +13,9 @@ import {
   LEAD,
   SAME_ID,
   WORKER,
+  type Agent,
+  type Panel,
+  activePage,
   buttonOf,
   changedWhileHidden,
   folderOf,
@@ -25,6 +28,8 @@ import {
   openFromAsk,
   openedOn,
   pageRow,
+  paintPage,
+  paintUpdate,
   pathOf,
   placeOf,
   pressesSent,
@@ -34,12 +39,11 @@ import {
   startedAfresh,
   toAll,
   toTab,
-  type Agent,
-  type Panel,
 } from './agents'
 import { START_BY_MS } from '../src/out'
 import { AGENT, NOW, dismissedSession } from './fixtures'
 import { allOf, copiedByLook, copyPlace, hostTasks, openedByLook, sessionFiles } from './gpui-stand-in'
+import { finishSlide } from './page-slides'
 
 beforeEach(startedAfresh)
 
@@ -67,10 +71,10 @@ function save(a: Agent, session: Session, remoteActions = REMOTE_ACTIONS as read
   )
 }
 
-const idsOn = (panel: Panel) => allOf(panel.paint()).flatMap(n => (n.id ? [n.id] : []))
-const textOn = (panel: Panel) => allOf(panel.paint()).flatMap(n => (n.text ? [n.text] : []))
+const idsOn = (panel: Panel) => allOf(paintPage(panel)).flatMap(n => (n.id ? [n.id] : []))
+const textOn = (panel: Panel, root = paintPage(panel)) => allOf(root).flatMap(n => (n.text ? [n.text] : []))
 const sendOn = (panel: Panel) => {
-  const send = allOf(panel.paint()).find(n => n.label === 'Send')
+  const send = allOf(paintPage(panel)).find(n => n.label === 'Send')
   if (send === undefined) throw new Error('Send is not drawn')
 
   return send
@@ -109,7 +113,7 @@ test('a press on a Status step of a coordinator brings the question of a session
   toTab(panel, 'overview')
   panel.paint()
   later(1_000)
-  const view = allOf(panel.paint()).find(n => n.label === 'View question')
+  const view = allOf(paintPage(panel)).find(n => n.label === 'View question')
   if (view === undefined) throw new Error('View question is not drawn')
   panel.click(view)
   panel.paint()
@@ -218,7 +222,7 @@ test('words typed on a choice of the coordinator stay on its page once the choic
   save(LEAD, seenAt(choice.at - 1), RESUMING_REMOTE_ACTIONS)
   await reread(panel)
   toTab(panel, 'overview')
-  const buttons = allOf(panel.paint()).filter(n => n.label === 'Change this')
+  const buttons = allOf(paintPage(panel)).filter(n => n.label === 'Change this')
   const change = buttons.at(-1)
   if (change === undefined) throw new Error('Change this is not drawn')
   panel.click(change)
@@ -226,11 +230,14 @@ test('words typed on a choice of the coordinator stay on its page once the choic
   panel.panel.page.apply([{ type: 'edit-draft', id, text: 'Keep the photos' }], panel.cx as never)
 
   await changedWhileHidden(panel, () => save(LEAD, seenAt(NOW), RESUMING_REMOTE_ACTIONS))
+  paintUpdate(panel)
   const page = textOn(panel).join('').replace(/\s/g, ' ')
   expect(page).toContain(choice.what)
   expect(page).not.toContain(other.what)
   panel.click(sendOn(panel))
-  const sending = textOn(panel).join('').replace(/\s/g, ' ')
+  const sending = textOn(panel, activePage(paintUpdate(panel)))
+    .join('')
+    .replace(/\s/g, ' ')
   expect(sending).toContain('Sending: Keep the photos')
   expect(sending).toContain('Cancel')
   expect(sending).not.toContain('Change this')
@@ -264,7 +271,7 @@ test('Resume all on a coordinator’s page resumes its own stopped turn with tho
   await reread(panel)
   toTab(panel, 'needsYou')
   panel.paint()
-  const resumeAll = allOf(panel.paint()).find(n => n.label === 'Resume 2')
+  const resumeAll = allOf(paintPage(panel)).find(n => n.label === 'Resume 2')
   if (resumeAll === undefined) throw new Error('Resume 2 is not drawn')
   panel.click(resumeAll)
   await panel.settle()
@@ -274,9 +281,9 @@ test('Resume all on a coordinator’s page resumes its own stopped turn with tho
       .map(p => p.folder)
       .sort(),
   ).toEqual([folderOf(LEAD), folderOf(WORKER)].sort())
-  expect(allOf(panel.paint()).flatMap(n => (n.label?.startsWith('Resum') && !n.isDisabled ? [n.label] : []))).toEqual(
-    [],
-  )
+  expect(
+    allOf(paintPage(panel)).flatMap(n => (n.label?.startsWith('Resum') && !n.isDisabled ? [n.label] : [])),
+  ).toEqual([])
 })
 
 test('a coordinator’s page never says that nothing is needed while a session it runs can’t be read', async () => {
@@ -335,8 +342,15 @@ for (const [kind, id] of [
     )
 
     const elsewhere = scopedRow(WORKER, id)
-    for (const go of [() => goTo(panel, HERE), () => toAll(panel), () => goTo(panel, LEAD)]) {
-      await go()
+    const visits = [
+      { open: () => goTo(panel, HERE), page: { is: 'session', key: keyOf(HERE) } },
+      { open: () => toAll(panel), page: { is: 'all' } },
+      { open: () => openByName(panel, LEAD), page: { is: 'session', key: keyOf(LEAD) } },
+    ] as const
+    for (const { open, page } of visits) {
+      await open()
+      finishSlide(panel)
+      expect(panel.panel.pages.top).toEqual(page)
       later(SETTLED_MS)
       expect(pressesOn(panel, elsewhere)).toEqual(own)
       openedByLook.length = 0
@@ -373,6 +387,7 @@ async function openedElsewhere(go: (panel: Panel) => void | Promise<void>): Prom
 async function refusedOnItsOwnPage(panel: Panel, why: string): Promise<Session> {
   if (panel.panel.pages.top.is === 'all') openByName(panel, WORKER)
   else await goTo(panel, WORKER)
+  finishSlide(panel)
   later(SETTLED_MS)
   panel.click(buttonOf(panel, pageRow('d16'), 'Explain'))
   await panel.settle()
@@ -453,7 +468,7 @@ test('a task that Undo brings back on All has its steps before its session answe
   await reread(panel)
   panel.click(buttonOf(panel, row, 'Undo'))
   await panel.settle()
-  panel.paint()
+  paintUpdate(panel)
 
   expect(pressesDrawn(panel, row)).toEqual(before)
 })

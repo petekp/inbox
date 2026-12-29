@@ -14,7 +14,8 @@ import { type ToolAnswer, trimmed, unchanged } from './tool-answer'
 import { CLOSE_SCHEMA, MILESTONES_SCHEMA, ORDER_SCHEMA, RECORD_SCHEMA } from '../domain/tool-schemas'
 import { recordById } from './record-by-id'
 import { closeIdText, closedHow, recordItem, repeatedBelowRefusal } from './record-tool'
-import { unsentAnswers } from '../domain/last-actions'
+import { closedAnswers } from '../domain/closed-answers'
+import type { ClosedAnswers } from '../domain/closed-answers'
 import { NO_RECORD_FILES } from '../domain/record-files'
 import type { RecordFiles } from '../domain/record-files'
 import type { Closed, ClosedFinding, Item, LastAction, Ledger, PrViews, ToolFields } from '../../types'
@@ -89,19 +90,19 @@ export function toolAnswer(
   below: readonly AskBelow[] = [],
   files: RecordFiles = NO_RECORD_FILES,
 ): ToolAnswer {
-  const unsent = unsentAnswers(ledger.closed, presses.lastActions)
+  const answers = closedAnswers(ledger.closed, presses.lastActions)
   switch (tool) {
     case 'record': {
       const isAsk = isAskRecord(input, ledger)
       if (delegate && isAsk) return unchanged(ledger, delegateRefusal(delegate))
-      if (trimmed(input.id) !== '') return recordById(host, ledger, input, now, fields, files, below, unsent)
+      if (trimmed(input.id) !== '') return recordById(host, ledger, input, now, fields, files, below, answers)
       const repeated = isAsk ? repeatedBelow(below, plainAsk(trimmed(input.ask))) : undefined
       if (repeated) return unchanged(ledger, repeatedBelowRefusal(repeated))
 
       return (
-        recordAfterCompare(host, ledger, input, now, presses, fields, files, unsent) ??
-        recordAfterOwnClose(host, ledger, input, now, presses, fields, files, unsent) ??
-        recordItem(host, ledger, input, now, fields, earlier, undefined, files, unsent)
+        recordAfterCompare(host, ledger, input, now, presses, fields, files, answers) ??
+        recordAfterOwnClose(host, ledger, input, now, presses, fields, files, answers) ??
+        recordItem(host, ledger, input, now, fields, earlier, undefined, files, answers)
       )
     }
     case 'close':
@@ -168,10 +169,10 @@ function recordReopened(
   now: number,
   fields: ToolFields,
   files: RecordFiles,
-  unsent: ReadonlySet<string>,
+  answers: ClosedAnswers,
   reopenResult?: (id: string, item: Item, leftOut: string, changes: string[]) => string,
 ): ToolAnswer | null {
-  const r = recordItem(host, reopenItem(ledger, closedId), input, now, fields, [], reopenResult, files, unsent)
+  const r = recordItem(host, reopenItem(ledger, closedId), input, now, fields, [], reopenResult, files, answers)
   const reopened = r.ledger.items.find(i => i.id === closedId && i.reportedAt === now)
 
   return reopened ? r : null
@@ -189,13 +190,13 @@ function recordAfterCompare(
   presses: Presses,
   fields: ToolFields,
   files: RecordFiles,
-  unsent: ReadonlySet<string>,
+  answers: ClosedAnswers,
 ): ToolAnswer | null {
   const isClosedAfterCompare = (c: Closed) =>
     c.how === 'claude' && c.kind === 'question' && isAfterCompareThisTurn(c.id, c.at, presses)
   const closed = ledger.closed.findLast(isClosedAfterCompare)
 
-  return closed ? recordReopened(host, ledger, closed.id, input, now, fields, files, unsent) : null
+  return closed ? recordReopened(host, ledger, closed.id, input, now, fields, files, answers) : null
 }
 
 /**
@@ -213,7 +214,7 @@ function recordAfterOwnClose(
   presses: Presses,
   fields: ToolFields,
   files: RecordFiles,
-  unsent: ReadonlySet<string>,
+  answers: ClosedAnswers,
 ): ToolAnswer | null {
   const { turnStartedAt } = presses
   if (turnStartedAt === null) return null
@@ -233,7 +234,7 @@ function recordAfterOwnClose(
       now,
       fields,
       files,
-      unsent,
+      answers,
       (id, reopened, leftOut, changes) =>
         `Reopened: you closed it earlier in this turn. The user sees it in ${host.surface} again. This record ${changes.length > 0 ? changes.join(' and ') : 'changed none of its fields'}.` +
         closeIdText(id) +
@@ -308,7 +309,7 @@ export function recordClose(
   if (earlier)
     return unchanged(
       ledger,
-      `Already closed: ${closedHow(earlier, unsentAnswers(ledger.closed, presses.lastActions))}.`,
+      `Already closed: ${closedHow(earlier, closedAnswers(ledger.closed, presses.lastActions))}.`,
     )
 
   return unchanged(ledger, [`Not closed: no open item or finding has the id ${id}.`, ...openLines(ledger)].join('\n'))

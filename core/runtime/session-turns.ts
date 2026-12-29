@@ -21,7 +21,8 @@ import { withArrival, withUnconfirmed } from '../view/press-reducer'
 import { replyPrRefs } from '../domain/pr-refs'
 import type { Exchange, Press, Session, TurnEnd } from '../../types'
 import { NO_TURN } from '../view/session-files'
-import { repliedAtTurnEnd, unsentAnswers } from '../domain/last-actions'
+import { unsentAnswers, withArrivedReplies, withRepliesOnTheirWay } from '../domain/closed-answers'
+import { repliedAtTurnEnd } from '../domain/last-actions'
 import { withGoalEditedNote, withLeftPlanChecked, withPlanLeftNote } from './agent-plan-notes'
 import { commandFindings, withMadePrs, withNewPrRefs } from './command-findings'
 import { isAskingIn } from '../domain/point-sends'
@@ -32,7 +33,11 @@ import { noteShown, personHere } from './session-presence'
  * its start, so it gets only where the session stands. Null when that is empty.
  */
 export function startContext(host: Host, s: Session, source: string | undefined): string | null {
-  const carried = carryText(s.ledger, START_TITLE, unsentAnswers(s.ledger.closed, s.lastActions))
+  const carried = carryText(
+    withArrivedReplies(s.ledger, s.lastActions),
+    START_TITLE,
+    unsentAnswers(s.ledger.closed, s.lastActions),
+  )
   const parts = [source === 'resume' ? null : guidanceText(host), carried].filter((x): x is string => x !== null)
 
   return parts.length > 0 ? parts.join('\n\n') : null
@@ -339,7 +344,7 @@ export function recordPrompt<S extends Session>(
   const ledger = isPersonTurn ? withPersonTurn(counted) : counted
   const r = promptNotes(
     host,
-    ledger,
+    withArrivedReplies(ledger, s.lastActions),
     { text, isPress: sentBy !== null, isOpen },
     s.told,
     unsentAnswers(s.ledger.closed, s.lastActions),
@@ -459,7 +464,7 @@ export function applied<S extends Session>(
 
   return linkDialogs({
     ...s,
-    ledger,
+    ledger: withRepliesOnTheirWay(s, ledger),
     pending: s.pending.slice(1),
     presence: {
       ...s.presence,

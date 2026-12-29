@@ -65,7 +65,8 @@ export function answerAgentClose(
 ): { ledger: Ledger; closed: Closed } | null {
   const closed = agentClosedAsk(ledger, id)
   if (!closed || isWorkOutcome(answer)) return null
-  const answered: Closed = { ...closed, how: 'answered', outcome: answer, at: now }
+  const { replyOnItsWayAt: _replyOnItsWayAt, ...rest } = closed
+  const answered: Closed = { ...rest, how: 'answered', outcome: answer, at: now }
   const closedList = [...ledger.closed.filter(c => c !== closed), answered]
   const findings = ledger.findings.map(f =>
     f.reopenedBy === id && f.reopenedAt === closed.at ? { ...f, reopenedAt: now } : f,

@@ -156,11 +156,9 @@ export type PressContext = PressTexts & {
 /** Whether a row whose last press is `last` shows that press's age, as `rowAgeAt` gives it. */
 const setsAge = (last: LastAction): boolean => last.kind !== 'local' && last.delivery?.state !== 'failed'
 
-/** Whether nothing still has to be recorded on `last`, so it can wait in a held press for Cancel to put it back. */
-function isOver(last: LastAction): boolean {
-  const hasArrived = last.delivery === undefined || last.delivery.state === 'arrived'
-
-  return last.kind !== 'local' && hasArrived && !last.explanation?.isAwaitingReply
+/** Whether `last` can wait in a held press for Cancel to put it back. `withDeliveries` keeps its delivery current there. */
+function canComeBack(last: LastAction): boolean {
+  return last.kind !== 'local' && !isHeldSend(last) && !last.explanation?.isAwaitingReply
 }
 
 /** `last` with its message held until Cancel ends. Nothing leaves until the host releases it. */
@@ -171,7 +169,7 @@ function held(
   ctx: Pick<PressContext, 'now' | 'holdMs'>,
   previous?: LastAction,
 ): LastAction {
-  const kept = previous && isOver(previous) ? { previous } : {}
+  const kept = previous && canComeBack(previous) ? { previous } : {}
 
   return { ...last, delivery: { state: 'held', message, until: ctx.now + ctx.holdMs, by, ...kept } }
 }

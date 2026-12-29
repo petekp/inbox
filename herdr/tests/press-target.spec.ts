@@ -32,6 +32,7 @@ import {
   toAll,
 } from './agents'
 import { allOf, focusTerminal, sessionFiles, setExtraTerminals, wokenTerminals } from './gpui-stand-in'
+import { finishSlide } from './page-slides'
 
 beforeEach(startedAfresh)
 
@@ -255,6 +256,7 @@ for (const at of [HERE, SAME_ID]) {
     await pressExplain()
     const { queue } = panel.panel.page
     toAll(panel)
+    finishSlide(panel)
     later(GIVE_UP_MS)
     await reread(panel)
     expect(queue.outs).toEqual([])

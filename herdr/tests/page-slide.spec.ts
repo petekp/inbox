@@ -7,6 +7,7 @@ import {
   LEAD,
   SAME_ID,
   WORKER,
+  activePage,
   buttonOf,
   changedWhileHidden,
   found,
@@ -232,17 +233,14 @@ test('a press on a page that leaves reaches none of its buttons', async () => {
 
 test('a slide draws only the rows in view, and the rest once it ends', async () => {
   const panel = await measuredOn(LEAD)
-  const list = allOf(panel.paint()).find(n => n.id === 'inbox-list')
-  Object.assign(list?.scroll ?? {}, { viewport: 100, content: 6_000 })
+  const list = listOf(activePage(panel.paint()))
+  Object.assign(list, { viewport: 100, content: 6_000 })
   panel.panel.scroll?.read()
   panel.click(found(pageOf(panel.paint(), LEAD.address), 'help'))
   panel.paint()
   drawAfter(panel, SLIDE_MS * 2)
   pressOnTop(panel, panel.paint(), 'back')
-  const rows = (root: Painted) => {
-    const lead = allOf(root).find(n => /^page \d+$/.test(n.id ?? ''))
-    return lead ? allOf(lead).filter(n => n.id?.startsWith('box ')).length : 0
-  }
+  const rows = (root: Painted) => allOf(activePage(root)).filter(n => n.id?.startsWith('box ')).length
   const waited = (ms: number) => {
     later(ms)
     hostTasks().runWaiting(ms)
@@ -250,6 +248,7 @@ test('a slide draws only the rows in view, and the rest once it ends', async () 
     return rows(panel.drawAsked())
   }
   const starts = rows(panel.drawOnce())
+  expect(starts).toBeGreaterThan(0)
   const slides = waited(FRAME_MS)
   expect(slides).toBe(starts)
   expect(waited(SLIDE_MS * 2)).toBeGreaterThan(slides)

@@ -11,7 +11,7 @@ import { demoSession } from '../../core/view/demo'
 import { emptySession } from '../../core/view/session-files'
 import { SETTLED_MS } from '../../core/view/timing'
 import { SessionPage } from '../src/session-page'
-import { toAll } from './agents'
+import { activePage, paintPage, toAll } from './agents'
 import { steps } from './counted-mod'
 import { NOW } from './fixtures'
 import { allOf, focusTerminal, openPanel, sessionFiles, setExtraTerminals, typeIn, writtenFiles } from './gpui-stand-in'
@@ -327,7 +327,7 @@ test('Resume all resumes the sessions its count on screen covers when the draw o
   }
 })
 
-test('a session whose first draw was stopped as it came into view shows its inbox in the next draw', async () => {
+async function panelWithOtherSession() {
   const panel = await openPanel()
   setExtraTerminals([agentAt('t5', { [SESSION_LABEL]: 's-other', [HOME_LABEL]: '/app' })])
   const from = { host: 'claude-code' as const, agent: 'Claude', sessionId: 's-other', terminal: 't5', writtenAt: NOW }
@@ -338,34 +338,49 @@ test('a session whose first draw was stopped as it came into view shows its inbo
   panel.paint()
   await panel.settle()
   await panel.panel.scopes.provider.refresh(panel.cx as never, false, clock)
+  panel.paint()
+  expect(panel.panel.page.key).toBe('herdr:local:s1')
+  return panel
+}
+
+test('a session whose first draw was stopped as it came into view shows its inbox in the next draw', async () => {
+  const panel = await panelWithOtherSession()
+  let interrupted = false
   const enter = spyOn(SessionPage.prototype, 'enter').mockImplementationOnce(() => {
+    interrupted = true
     throw new Error('interrupted')
   })
-  focusTerminal('t5')
-  panel.paint()
-  enter.mockRestore()
-  panel.paint()
-  await panel.settle()
-
-  expect(allOf(panel.paint()).some(n => n.id === 'row d11')).toBe(true)
+  try {
+    focusTerminal('t5')
+    panel.paint()
+  } finally {
+    enter.mockRestore()
+  }
+  expect(interrupted).toBe(true)
+  const root = drawnAgain(panel, later)
+  expect(panel.panel.page.key).toBe('herdr:local:s-other')
+  expect(allOf(activePage(root)).some(n => n.id === 'row d11')).toBe(true)
 })
 
 test('Help gives way to the terminal the person moved to when the draw that saw the move was stopped', async () => {
-  const panel = await openPanel()
-  setExtraTerminals([agentAt('t5', { [SESSION_LABEL]: 's-other', [HOME_LABEL]: '/app' })])
-  panel.paint()
-  await panel.settle()
+  const panel = await panelWithOtherSession()
   panel.press('?')
-  const { scopes, pages } = panel.panel
-  const sync = spyOn(scopes, 'syncTerminals').mockImplementationOnce(() => {
+  paintPage(panel)
+  expect(panel.panel.pages.isHelpShown).toBe(true)
+  let interrupted = false
+  const sync = spyOn(panel.panel.scopes, 'syncTerminals').mockImplementationOnce(() => {
+    interrupted = true
     throw new Error('interrupted')
   })
-  focusTerminal('t5')
-  panel.paint()
-  sync.mockRestore()
-  panel.paint()
-
-  expect(pages.isHelpShown).toBe(false)
+  try {
+    focusTerminal('t5')
+    panel.paint()
+  } finally {
+    sync.mockRestore()
+  }
+  expect(interrupted).toBe(true)
+  drawnAgain(panel, later)
+  expect([panel.panel.page.key, panel.panel.pages.isHelpShown]).toEqual(['herdr:local:s-other', false])
 })
 
 test('a Status counts as seen as the last finished draw showed it, not as a stopped draw had it', async () => {
