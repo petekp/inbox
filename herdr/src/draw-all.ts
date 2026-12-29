@@ -118,7 +118,9 @@ const readingScreen = (unreadSessions: number): ScopedDrawResult => ({
 
 export function drawAllScreen(o: ListScreen): ScopedDrawResult {
   const { view: live, selectedKey, expandedFolds, clock, lookup, resumeAll, still = null, firstReadsUntil = null } = o
-  if (firstReadsUntil !== null && clock.of(now => now < firstReadsUntil)) return readingScreen(live.unreadSessions)
+  const isWaitingForReads =
+    live.unreadSessions > 0 && firstReadsUntil !== null && clock.of(now => now < firstReadsUntil)
+  if (isWaitingForReads) return readingScreen(live.unreadSessions)
   const actions = new Map<string, ScopedActionTarget>()
   const replyTargets = new Map<string, ScopedReplyTarget>()
   const bannersOf = (view: ScopedView): PageBanner[] => [

@@ -2,6 +2,7 @@ import './gpui-stand-in'
 import { beforeEach, expect, test } from 'bun:test'
 
 import {
+  AT_SHELL,
   HERE,
   LEAD,
   SAME_ID,
@@ -137,6 +138,16 @@ test('All says that it reads until every session is read, and then shows them al
   const shown = linesOn(panel)
   expect(shown.length).toBeGreaterThan(4)
   expect(shown).not.toContain('note all-reading')
+})
+
+test('All does not wait for a session whose agent ended', async () => {
+  const panel = await openPanel()
+  for (const a of [LEAD, WORKER]) sessionFiles.set(pathOf(a), fileOf(a, now()))
+  setExtraTerminals([terminalOf(LEAD), terminalOf(WORKER), terminalOf(SAME_ID, AT_SHELL)])
+  focusTerminal(LEAD.address)
+  toAll(panel)
+  await panel.settle()
+  expect(linesOn(panel)).not.toContain('note all-reading')
 })
 
 test('All waits three seconds at most for the sessions that are not read', async () => {
