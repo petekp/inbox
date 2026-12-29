@@ -2,6 +2,7 @@ import { expect } from 'claude-code/testing'
 import { test } from './test-with-timeout'
 
 import { emptySession } from '../core/view/session-files'
+import { withLostAnswersTold, withMessageArrived, withMessageNotConfirmed } from '../core/runtime/message-moves'
 import { reopenedOnRefusal } from '../core/runtime/remote-command-state'
 import { appliedCatchUp, forkedFrom } from '../core/runtime/session-status'
 import { withArrival, withFailure, withUnconfirmed } from '../core/view/press-reducer'
@@ -144,6 +145,19 @@ test('sends that fail in order leave no answer sent, also when the later one clo
   expect([one.ledger.items.some(i => i.id === 'i1'), one.told]).toEqual([false, told.told])
   const both = reopenedOnRefusal(one, 'i1', T0 + 200)
   expect(answersIn(both)).toEqual([undefined, undefined, undefined, undefined])
+})
+
+test('All good that nothing says arrived opens its question, and settles it on arrival unless a point changed', () => {
+  const lost = withMessageNotConfirmed(deliveredAs(sent(opened(), 'allGood').held, 'queued'), 'd1')
+  expect(marksIn(lost)).toEqual(['ok', 'ok', 'ok', 'ok'])
+  const outcomes = (s: Pick<Session, 'ledger'>) => s.ledger.closed.map(c => [c.id, c.how, c.outcome])
+  for (const s of [withMessageArrived(lost, 'd1'), withLostAnswersTold(lost).state])
+    expect(outcomes(s)).toEqual([['i1', 'answered', 'All good']])
+
+  const other = changed(lost, points => points.map((p, i) => (i === 0 ? { ...p, text: 'New words' } : p)))
+  const told = withLostAnswersTold(other)
+  expect([outcomes(told.state), told.lost]).toEqual([[], []])
+  expect(marksIn(withMessageArrived(other, 'd1'))).toEqual(['changed sent', 'ok sent', 'ok sent', 'ok sent'])
 })
 
 test('a send that failed after a later one took its place leaves only the later answers', () => {

@@ -45,7 +45,7 @@ An answer that waited is always older than the typed message that carries it, wh
 
 Try again shows on an answer until one of these carries it. Four limits remain:
 
-- Only an answer picked from a question's options is told beside the next message. A typed reply that is Not confirmed keeps Try again.
+- Only an answer that settles its question is told beside the next message: one picked from its options, or an OK for all its points. A typed reply that is Not confirmed keeps Try again.
 - A Done notice, Explain or Discuss that a stop took back reads Not sent.
 - When the person changed the text omp put back in its editor, the row reads Not sent, since their next message holds that text.
 - When the person answered a row twice and the stop took back both messages, the later one waits. The earlier one reads Not sent, and what it answered is open again. Codex joins the two instead.

@@ -5,7 +5,7 @@ import type { TextareaState } from 'gpui-base'
 import type { PointsPage, PointView } from '../../core/view/points-page'
 import { badgeEl, pillEl } from './paint-points-parts'
 import type { Color, Ink, PointsActs } from './paint-points-parts'
-import { colorOf, flatten, mixInto } from './paint-theme'
+import { colorOf, flatten, hoverFillOf, mixInto, pressedFillOf } from './paint-theme'
 import type { Theme } from './paint-theme'
 import { coverOf, isTall, thumbWords } from './points-art'
 import type { Art } from './points-art'
@@ -170,7 +170,7 @@ function sidesEl({ page, t, acts }: PointsBand): Element {
       .font_weight(500)
       .text_color(isShown ? t.background : t.foreground)
       .when(isShown, e => e.bg(t.foreground))
-      .when(!isShown, e => e.hover(s => s.bg(t.hover)))
+      .when(!isShown, e => e.hover(s => s.bg(hoverFillOf(t))).active(s => s.bg(pressedFillOf(t))))
       .accessibility_label(label)
       .tooltip(`${label} (B)`)
       .child(label)

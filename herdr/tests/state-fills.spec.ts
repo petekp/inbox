@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { contrastRatio, SELECTED_FILL_CONTRAST, STATE_FILL_CONTRAST } from '../../core/view/tones'
+import { DARK_INK, LIGHT_INK } from '../src/paint-points-art'
 import { pillFills } from '../src/paint-points-parts'
 import type { Color } from '../src/paint-points-parts'
 import type { Theme } from '../src/paint-theme'
@@ -69,28 +70,27 @@ test('a theme’s own fills draw as they are when they are within the limits', (
   expect(selectedFillOf(t)).toBe(t.selected)
 })
 
-const PICTURE_EDGES: [Color, Color][] = [
-  ['#000000', '#ffffff'],
-  ['#0f2a33', '#ffffff'],
-  ['#5c5c5c', '#ffffff'],
-  ['#8a8a8a', '#17171a'],
-  ['#f6f1e7', '#17171a'],
-  ['#ffffff', '#17171a'],
+const PAPERS: [Color, Color][] = [
+  ['#000000', LIGHT_INK],
+  ['#0f2a33', LIGHT_INK],
+  ['#5c5c5c', LIGHT_INK],
+  ['#8a8a8a', DARK_INK],
+  ['#f6f1e7', DARK_INK],
+  ['#ffffff', DARK_INK],
+  ['#17191d', '#52c98f'],
+  ['#ffffff', '#1f8a5b'],
 ]
 
-test.each(PICTURE_EDGES)(
-  'a button of the points page over %s keeps its fills within the shared limits',
-  (paper, ink) => {
-    const { hoverMax, heldMax, step } = STATE_FILL_CONTRAST
-    for (const isFilled of [false, true]) {
-      const { rest, hover, held } = pillFills({ ink, paper }, isFilled, false)
-      expect(contrastRatio(hover, rest)).toBeLessThanOrEqual(hoverMax)
-      expect(contrastRatio(held, rest)).toBeLessThanOrEqual(heldMax)
-      expect(contrastRatio(held, hover)).toBeGreaterThan(1)
-    }
-    const on = pillFills({ ink, paper }, false, true)
-    expect(contrastRatio(on.rest, paper)).toBeLessThanOrEqual(heldMax)
-    expect(contrastRatio(on.held, on.rest)).toBeLessThanOrEqual(step)
-    expect(contrastRatio(on.held, on.rest)).toBeGreaterThanOrEqual(LEAST_SEEN_STEP)
-  },
-)
+test.each(PAPERS)('a button of the points page over %s keeps its fills within the shared limits', (paper, ink) => {
+  const { hoverMax, heldMax, step } = STATE_FILL_CONTRAST
+  for (const isFilled of [false, true]) {
+    const { rest, hover, held } = pillFills({ ink, paper }, isFilled, false)
+    expect(contrastRatio(hover, rest)).toBeLessThanOrEqual(hoverMax)
+    expect(contrastRatio(held, rest)).toBeLessThanOrEqual(heldMax)
+    expect(contrastRatio(held, hover)).toBeGreaterThan(1)
+  }
+  const on = pillFills({ ink, paper }, false, true)
+  expect(contrastRatio(on.rest, paper)).toBeLessThanOrEqual(heldMax)
+  expect(contrastRatio(on.held, on.rest)).toBeLessThanOrEqual(step)
+  expect(contrastRatio(on.held, on.rest)).toBeGreaterThanOrEqual(LEAST_SEEN_STEP)
+})
