@@ -3,7 +3,7 @@ use PressGuard from "./press-guard.contract"
 use ClampedInlineText from "./inline-text.contract"
 use Row, StatusAction, StatusLine from "./model.contract"
 use RowPanel from "./row-panel.contract"
-use changedTint, rowBgFade, rowExit, rowLayout, rowLeave, textPillInset, trunkClear from "./motion.contract"
+use changedTint, minTextColumn, rowBgFade, rowExit, rowLayout, rowLeave, textPillInset, trunkClear from "./motion.contract"
 use MarkGlyph from "./mark-glyph.contract"
 use ActionIcon from "./action-icon.contract"
 
@@ -16,10 +16,10 @@ component StatusTitle
     reduced: bool
   view
     if s.kind == "step"
-      row gap=8 align-items="start"
-        text s.title flex=1 min-width=0 color=nameColor animation=changedTint(reduced, tinted)
+      row column-gap=8 flex-wrap="wrap" align-items="start"
+        text s.title flex=1 min-width=(s.owner == "" ? 0 : minTextColumn()) color=nameColor animation=changedTint(reduced, tinted)
         if s.owner != ""
-          text s.owner flex-shrink=0 color=s.ownerColor white-space="nowrap"
+          text s.owner flex-shrink=0 max-width="100%" color=s.ownerColor
     else
       match first(asks)
         case some(panel)

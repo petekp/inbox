@@ -229,7 +229,7 @@ test('a met goal draws a ✓ in the success tone beside its Goal met label, its 
   })
 })
 
-test('the Status page draws each step with who has it, and a connector from it down to an elbow at its last row, also for the work behind a fold', () => {
+test('the Status page draws each step with whom it waits on, and a connector from it down to an elbow at its last row, also for the work behind a fold', () => {
   const screen = demoScreen()
   const blocks = tabBlocks(screen, uiOn('overview', { statusUnfolded: ['also-running'] }))
   const statusOf = (id: string) => {
@@ -240,9 +240,9 @@ test('the Status page draws each step with who has it, and a connector from it d
   const steps = ['m2', 'm5', 'm3'].map(statusOf)
 
   expect(steps.map(b => b.owner)).toEqual([
-    { text: 'You', tone: 'needsYou' },
+    { text: 'Needs you', tone: 'needsYou' },
     undefined,
-    { text: 'You', tone: 'needsYou' },
+    { text: 'Needs you', tone: 'needsYou' },
   ])
   expect(steps.map(b => b.tree)).toEqual(steps.map(() => [{ depth: 0, is: 'down' }]))
   expect(['m2-pr:acme/visor#31', 'c3', 's5', 'm3-d11'].map(id => statusOf(id).tree)).toEqual([

@@ -20,7 +20,7 @@ import { paneDesktopTree } from './pane-desktop-tree'
 import { desktopTextLines, stackedIn } from './pane-status-tops'
 import type { Drawn, Lines } from './pane-status-tops'
 
-/** The least space between a step's name and who has it. */
+/** The least space between a step's name and whom it waits on. */
 const OWNER_GAP_CELLS = 2
 
 export function paneStatusLines({
@@ -98,7 +98,7 @@ export function paneStatusLines({
     return statusSpans(key, statusNameSpans(look, name, stall, width), width)
   }
   /**
-   * A step's name with `owner`, who has it, at the right end of its first line. In a column too narrow for both, the
+   * A step's name with `owner`, whom it waits on, at the right end of its first line. In a column too narrow for both, the
    * owner goes under the name.
    */
   const statusStepName = (key: string, name: TerminalSpan, owner: TerminalSpan | null): Drawn => {

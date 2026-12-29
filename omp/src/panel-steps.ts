@@ -191,7 +191,7 @@ function choiceEntry(choice: NoteChoice): Entry {
   })
 }
 
-/** A step's name, with who has it at the right end of its first line, then where it stands. */
+/** A step's name, with whom it waits on at the right end of its first line, then where it stands. */
 function stepLines(step: StepRow, d: Draw): string[] {
   const { width, now, ui, style: s } = d
   const { owner } = step

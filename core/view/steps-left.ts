@@ -77,7 +77,7 @@ export type StepsFold = { id: StepFoldId; text: string; rows: StatusRow[] }
 /** A label over rows. A null text draws the rule alone. */
 type StepsPart = { text: string | null; rows: StatusRow[]; folds: StepsFold[] }
 
-/** What the Status tab shows: what is left of the goal, who has each step, and what needs the person. */
+/** What the Status tab shows: what is left of the goal, whom each step waits on, and what needs the person. */
 export type StepsPage = {
   goal: { text: string; isMet: boolean; was: string | null; bar: GoalBar | null } | null
   /** The lines under the bar, as one paragraph that code writes from saved facts. Null when the page shows it all. */
@@ -462,7 +462,7 @@ export function stepsPage(
         work,
       ),
       isTurnRunning,
-      isAgentShown: steps.some(x => x.isRunning && x.owner !== null && x.owner.tone === null),
+      isAgentOnStep: steps.some(x => x.isRunning && x.owner === null),
       runningHeld: steps.find(x => x.isRunning && x.owner?.tone)?.name ?? null,
       runningUnseen: otherRunning.length === 1 ? (otherRunning[0]?.name ?? null) : null,
       isStepHeld: stepOfAsk.size > 0 || outsideNeeds.length < needs.length,

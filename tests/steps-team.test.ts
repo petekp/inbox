@@ -109,7 +109,7 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
       session('Website', ROOT),
     ])
 
-    expect(stepIn(page, 'Sails up')).toEqual({ owner: 'You', rows: [['Linen or canvas?', 'Sail cloth']] })
+    expect(stepIn(page, 'Sails up')).toEqual({ owner: 'Needs you', rows: [['Linen or canvas?', 'Sail cloth']] })
     expect(page.needsYou).toBeNull()
   })
 
@@ -177,7 +177,7 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
       sailsEndedAt: NOW + 60,
     })
 
-    expect(stepIn(page, 'Sails up')).toEqual({ owner: 'You', rows: [['Linen?', 'Sails']] })
+    expect(stepIn(page, 'Sails up')).toEqual({ owner: 'Needs you', rows: [['Linen?', 'Sails']] })
   })
 
   test('a question from before its helper took on the step’s work, or from after it ended, sits under no step', () => {
@@ -234,13 +234,13 @@ describe('the Status of a coordinator takes in what the sessions it runs hold', 
   test('a helper its Status still calls blocked counts as working once nothing in its session waits', () => {
     const page = pageWith([session('Sails', ROOT), session('Website', ROOT)], { helperState: 'blocked' })
 
-    expect(stepIn(page, 'Sails up')).toEqual({ owner: 'Agent', rows: [] })
+    expect(stepIn(page, 'Sails up')).toEqual({ owner: null, rows: [] })
   })
 
   test('a helper at a dialog in its own terminal, with no session to read, waits under its step', () => {
     const page = pageWith([session('Website', ROOT)], { helperState: 'blocked', isSailsBlocked: true })
 
-    expect(stepIn(page, 'Sails up')).toEqual({ owner: 'You', rows: [['Sails waits in its terminal', undefined]] })
+    expect(stepIn(page, 'Sails up')).toEqual({ owner: 'Needs you', rows: [['Sails waits in its terminal', undefined]] })
   })
 
   test('a session that works and is no helper of the Status counts among what also runs', () => {

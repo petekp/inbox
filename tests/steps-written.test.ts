@@ -14,19 +14,20 @@ describe('a step with a current STEP line', () => {
     return stepsOf({ ...s, presence: { ...s.presence, isTurnRunning, turnsStarted } }).steps[0]
   }
 
-  test('shows the work to do, what happens next and each one who still acts', () => {
+  test('shows the work to do, what happens next and whom it waits on now', () => {
     expect(lined('queued', ['person', 'agent'])).toMatchObject({
       name: 'Test the upgrade',
       text: 'Large libraries are left',
-      owner: { text: 'You, then agent', tone: null },
+      owner: { text: 'Needs you', tone: null },
     })
-    expect(lined('waits-on-other', ['Harbor Audio', 'agent'])?.owner?.text).toBe('Harbor Audio, then agent')
+    expect(lined('waits-on-other', ['Harbor Audio', 'agent'])?.owner?.text).toBe('Waits on Harbor Audio')
+    expect(lined('queued', ['agent', 'person'])?.owner).toBeNull()
     expect(lined('queued', [])?.owner).toBeNull()
   })
 
-  test('is with the agent while the agent works on it, whoever the line names first', () => {
-    expect(lined('working', ['person', 'agent'])?.owner?.text).toBe('Agent')
-    expect(lined('working', ['agent', 'person'])?.owner?.text).toBe('Agent, then you')
+  test('waits on nobody while the agent works on it, whoever the line names first', () => {
+    expect(lined('working', ['person', 'agent'])?.owner).toBeNull()
+    expect(lined('working', ['Harbor Audio'])?.owner).toBeNull()
   })
 
   test('leaves the person out once what held it up is answered', () => {
@@ -34,7 +35,7 @@ describe('a step with a current STEP line', () => {
     const step = { who: ['person', 'agent'], work: 'Test the upgrade', next: '', at: LEFT }
     const held = { ...o, milestones: o.milestones.map(m => ({ ...m, step })), askSubjects: { q1: ['m1'] } }
 
-    expect(stepsOf(sessionOf(held)).steps[0]?.owner?.text).toBe('Agent')
+    expect(stepsOf(sessionOf(held)).steps[0]?.owner).toBeNull()
   })
 
   test('shows its outcome again once it moved after the line was written', () => {
