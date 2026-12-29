@@ -1,6 +1,6 @@
 import { agentExec } from './core'
 import type { HostBinding } from './binding'
-import type { FILE_REFUSALS } from '../../core/domain/file-text'
+import { FILE_REFUSALS } from '../../core/domain/file-text'
 
 const MB = 1024 * 1024
 /** The largest file a preview shows from this Mac, and from another machine, whose files arrive through Herdr. */
@@ -162,8 +162,7 @@ export class UnreadFileError extends Error {
   }
 }
 
-const refusalOf = (value: unknown): Refusal | null =>
-  value === 'gone' || value === 'not-a-file' || value === 'changed' ? value : null
+const isRefusal = (value: unknown): value is Refusal => typeof value === 'string' && Object.hasOwn(FILE_REFUSALS, value)
 
 let reading = 0
 const waiting: (() => void)[] = []
@@ -216,8 +215,7 @@ export async function readAgentFile(
     throw new TooLargeError(
       `This file is ${inMegabytes(value.size)} MB. Inbox shows files up to ${inMegabytes(limit)} MB${endpoint?.machineId ? ' from another machine' : ''}.`,
     )
-  const refused = refusalOf(value.refused)
-  if (refused) throw new UnreadFileError(refused)
+  if (isRefusal(value.refused)) throw new UnreadFileError(value.refused)
   const { data, ownFolder, folder } = value
   if (typeof data !== 'string' || typeof ownFolder !== 'boolean' || typeof folder !== 'string')
     throw new Error('The file could not be read.')
