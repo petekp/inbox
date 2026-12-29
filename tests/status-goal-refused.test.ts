@@ -105,7 +105,7 @@ test('a GOAL after a met goal advances to the next stage when it uses different 
 
   expect(merged.goalRefused).toBeNull()
   expect(merged.goal).toMatchObject({ text: 'Status eval fixes merged', was: 'Status eval fixes ready to merge' })
-  expect(merged.serves).toEqual({ s1: merged.milestones[1]!.id })
+  expect(merged.serves).toEqual({ s1: merged.milestones[1]?.id })
   expect(storeLive.goalRefused).toBeNull()
   expect(storeLive.goal).toMatchObject({ text: 'Notes 2.5 in the store', was: 'Notes 2.5 ready for the store' })
 })
