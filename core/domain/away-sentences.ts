@@ -143,9 +143,11 @@ function isSentenceCurrent(sentence: AwaySentence, o: SessionStatus): boolean {
   return sentence.kind === 'went-wrong' ? cited.every(isStillToCome) : cited.some(isStillToCome)
 }
 
-/** The mark a sentence has: that of its work still to come, or a finished one's. */
+/** The status whose mark a sentence has: that of its open work, not started when finished work of it still needs a step, or done. */
 export function sentenceStatus(sentence: AwaySentence, o: SessionStatus): SubjectStatus {
-  return citedOf(o, sentence)?.find(isOpen)?.status ?? 'done'
+  const cited = citedOf(o, sentence) ?? []
+
+  return cited.find(isOpen)?.status ?? (cited.some(isStillToCome) ? 'queued' : 'done')
 }
 
 /** Words that say work reached people, which a sentence takes from what the saved work says and never adds. */

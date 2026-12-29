@@ -35,7 +35,7 @@ export function readFoldOfReply(foldId: string): string | null {
 /** Said under sentences when work changed after they were written, or when a sentence of the same answer was dropped. */
 const LATER_TEXT = 'Not every change is covered here.'
 
-/** What the person can use now, what comes next for them or what went wrong. The mark is the one its work has. */
+/** What the person can use now, what comes next for them or what went wrong. The mark is ✓ only once they have its work. */
 export type NoteSentence = { id: string; mark: string; tone: StatusTone; text: string }
 
 /** A choice the agent made alone. `why` is its reason, which follows the text muted. `id` is the row a reply names. */

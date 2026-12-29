@@ -36,6 +36,20 @@ describe('the note of what changed while the person was away', () => {
     expect(note?.later).toBeNull()
   })
 
+  test('gives a sentence on finished work that still needs a step the mark of work to come', () => {
+    const s = finished()
+    const { overview } = s.ledger
+    if (!overview) throw new Error('no status')
+    const milestones = overview.milestones.map(m => (m.id === 'm2' ? { ...m, stillNeeds: 'a fix' } : m))
+    const waiting = { ...s, ledger: { ...s.ledger, overview: { ...overview, milestones } } }
+    const sentences = [
+      said('went-wrong', ['m2'], 'Your upgrade failed its test.'),
+      said('next', ['m2'], 'Your upgrade gets a fix next.'),
+    ]
+    const { note } = stepsOf(told({ answer: { sentences, coversTo: NOW } }, waiting))
+    expect(note?.sentences.map(x => x.mark)).toEqual(['○', '○'])
+  })
+
   test('says that not every change is covered when work changed after the sentences were written', () => {
     const { note } = stepsOf(told({ answer: { sentences: [PHOTOS], coversTo: LEFT + 500 } }))
     expect(note?.sentences).toHaveLength(1)
