@@ -45,13 +45,14 @@ import { DIALOG_TOOL } from './dialog-reply'
 import { dialogAnswer } from './dialog-taken'
 import { dialogLines, noteTurnDialogs } from './dialogs'
 import { withEarlierHistory, withMissedTurns } from './history'
-import { lostTurnId, turnStillSeen } from './lost-turn'
+import { lastTurnEnd, turnStillSeen } from './lost-turn'
 import { turnSeen } from '../../core/runtime/session-presence'
 import type { ActiveTurn } from '../../types'
+import type { HookInput } from './hook-input'
+import { NAMES_PATCH, withoutActivity, withoutShellLine } from './shell-lines'
 import { sessionStore } from './state'
 import { lockedCommandStore } from '../../node-host/session-state'
-import { typedSinceTurn } from '../../core/domain/presence'
-import { giveBesidePrompt, heldHost, settleBesidePrompt } from './beside-prompt'
+import { CONTEXT_BYTES, giveBesidePrompt, heldHost, promptTypedAt, settleBesidePrompt } from './beside-prompt'
 import { markArrived } from '../../core/runtime/remote-command-state'
 import type { OnWrite } from './host'
 import type { HerdrTerminal } from '../../node-host/herdr-terminal'
@@ -66,46 +67,6 @@ import { delegateCallNoted, unranDelegatesTakenBack } from './delegate-calls'
 import { rolloutMeta, subagentTaskName } from './rollout-rows'
 import { turnOf, turnTriggers } from './rollout-turns'
 import { rolloutReads, rolloutTail } from './transcript'
-
-export type HookInput = {
-  hook_event_name: string
-  session_id: string
-  turn_id?: string
-  /** Set when a subagent's hook fires. It carries the parent's session id. */
-  agent_id?: string
-  agent_type?: string
-  transcript_path: string | null
-  cwd?: string
-  source?: string
-  prompt?: string
-  tool_name?: string
-  tool_input?: Record<string, unknown>
-  tool_use_id?: string
-  /** Set on the `apply_patch` hooks of a patch Codex took out of a shell call. It names that shell call. */
-  parent_tool_use_id?: string
-  /** True when Guardian reviews a recorded call. Codex runs nothing for it. */
-  review_only?: boolean
-  last_assistant_message?: string | null
-}
-
-/** The session with the lines of `lines` taken out of the running turn's activity. */
-const withoutActivity = (s: SessionState, lines: string[]): SessionState => {
-  const activity = s.turn.activity.filter(line => !lines.includes(line))
-
-  return activity.length === s.turn.activity.length ? s : { ...s, turn: { ...s.turn, activity } }
-}
-
-/** Codex runs a shell call of `apply_patch` or `applypatch` with a patch as an `apply_patch` call of its own. */
-const NAMES_PATCH = /apply_?patch/
-
-/** The session with the line of the shell call `callId` taken out of the turn's activity. */
-const withoutShellLine = (s: SessionState, callId: string | undefined): SessionState => {
-  const line = callId === undefined ? undefined : s.shellLines[callId]
-  if (callId === undefined || line === undefined) return s
-  const { [callId]: _, ...shellLines } = s.shellLines
-
-  return { ...withoutActivity(s, [line]), shellLines }
-}
 
 export type HookDeps = {
   dir: string
@@ -158,7 +119,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
     rolloutPath !== null && s.transcriptPath !== rolloutPath ? { ...s, transcriptPath: rolloutPath } : s
   const withHost = (s: SessionState): SessionState => withRollout(withCli(s))
   const held = heldHost(store, dir, id, now)
-  await settleBesidePrompt(held, input)
+  await settleBesidePrompt(held, input).catch(() => undefined)
   let isMarkedBehind = false
   /**
    * Makes the reads of the rollout that the history check needs before the state lock, by checking the state
@@ -197,7 +158,14 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
     rolloutPath !== null && input.turn_id ? { ...s, coveredTurn: input.turn_id } : s
   const commands = lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read()))
   const cli = cliPath ?? (await read()).cliPath
-  const handover = hookHandover({ now, read, update: write }, { run: deps.run, cli, commands })
+  const readDelegate = async () => (await deps.delegate?.(id)) ?? null
+  const handover = hookHandover(held, {
+    run: deps.run,
+    cli,
+    isInApp: named !== null,
+    turnId: input.turn_id,
+    readDelegate,
+  })
   const canSettleArrivals = ['PreToolUse', 'Stop'].includes(input.hook_event_name) && !input.agent_id
   if (canSettleArrivals) await handover.settle({ onlyArrivals: true })
 
@@ -205,13 +173,13 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
     case 'SessionStart': {
       const root = input.cwd ?? ''
       const isNewRun = input.source !== 'compact'
-      const lostId = isNewRun ? await lostTurnId(await read(), rolloutPath) : null
-      const isLost = (s: SessionState) => lostId !== null && s.presence.activeTurn?.id === lostId
+      const lastTurn = isNewRun ? await lastTurnEnd(await read(), rolloutPath) : null
       // Codex runs SessionStart after compacting too, in the middle of a turn.
       const endsTurn = (s: SessionState) =>
         isNewRun
-          ? statusChanged(s.presence.isTurnRunning ? cutOffTurn(s, now(), isLost(s)) : turnEnded(s, null, now()), o =>
-              childrenCutOff(o, now()),
+          ? statusChanged(
+              s.presence.isTurnRunning ? cutOffTurn(s, now(), lastTurn?.isLost(s)) : turnEnded(s, null, now()),
+              o => childrenCutOff(o, now()),
             )
           : s
       const folder = rolloutPath === null ? null : meta.folder
@@ -234,6 +202,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
                   ...unreported(isNewRun ? reopenable(input.source === 'clear' ? cleared(s) : s) : s),
                   root,
                   endedAt: null,
+                  ...(lastTurn?.isStopped(s) ? { stopped: true as const } : {}),
                   ...(input.source === 'clear'
                     ? { untaggedPrompts: [], draftGeneration: (s.draftGeneration ?? 0) + 1 }
                     : {}),
@@ -246,6 +215,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
         ),
       )
       if (isMarkedBehind) deps.startUpdate(id)
+      if (isNewRun) await handover.release()
 
       const context = startContext(CODEX, s, input.source)
 
@@ -284,16 +254,23 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
 
         return notePrompt(current, input.prompt ?? '', now(), delegate, input.agent_id !== undefined)
       }
+      const typedAt = (s: SessionState) => promptTypedAt(s, input.prompt ?? '', now(), named !== null)
       const before = withLostEndCutOff(await read())
-      const pressedFirst = await giveBesidePrompt(held, input, before, (await promptNoted(before)).notes)
+      const startsTurn = !input.agent_id && !before.presence.isTurnRunning
+      const pressedFirst = await giveBesidePrompt(held, input, typedAt(before), (await promptNoted(before)).notes)
       await write(async s => {
-        const typed = typedSinceTurn(withLostEndCutOff(s), input.prompt ?? '', now())
+        const typed = typedAt(withLostEndCutOff(s))
         const r = await promptNoted(s)
         notes = pressedFirst ? [pressedFirst, ...r.notes] : r.notes
         arrival = r.sentBy?.deliveryId
         if (input.agent_id) return r.state
         const started = noteHook(
-          turnSeen(turnStarted({ ...r.state, delegateCalls: [], shellLines: {} }, now()), runner, now(), input.turn_id),
+          turnSeen(
+            turnStarted({ ...r.state, delegateCalls: [], shellLines: {}, stopped: undefined }, now()),
+            runner,
+            now(),
+            input.turn_id,
+          ),
           'prompt',
           now(),
           input.turn_id,
@@ -309,6 +286,9 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       })
       await markArrived(commands, arrival)
       if (!input.agent_id) await handover.settle({ currentTurnId: input.turn_id })
+      const room = CONTEXT_BYTES - Buffer.byteLength(notes.join('\n\n'))
+      const given = startsTurn ? await handover.giveBeside(room, before.stopped === true) : null
+      if (given !== null) notes.push(given)
       if (isMarkedBehind) deps.startUpdate(id)
 
       return notes.length === 0
@@ -378,7 +358,7 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
     }
     case 'PostToolUse':
       await removeStaleMarks(dir)
-      return input.agent_id ? null : handover.give(input.turn_id, async () => (await deps.delegate?.(id)) ?? null)
+      return input.agent_id ? null : handover.give()
     case 'SubagentStart': {
       const ref = input.agent_id
       if (!ref) return null
@@ -396,6 +376,8 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       return null
     }
     case 'Stop': {
+      const given = await handover.giveAtEnd()
+      if (given !== null) return given
       const folder = input.cwd
       const before = read()
       // Herdr is asked outside the write: its run can last its whole timeout, and the server's views and presses wait
@@ -413,7 +395,10 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
       const reply = turnReply(texts, input.last_assistant_message ?? '')
       const withHistory = await readHistoryAhead(() => before, tail)
       const lines = dialogs.flatMap(d => dialogLines(d))
+      let hasMore = false
       const written = await write(async s => {
+        hasMore = await handover.hasMore(s)
+        if (hasMore) return s
         const withLines = lines.reduce(
           (x, line) => noteActivity(x, line),
           withoutActivity(noteTurnDialogs(withHost(await withHistory(s)), dialogs), unran),
@@ -437,7 +422,9 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
 
         return plan === null ? ended : { ...ended, hostTasks: plan }
       })
+      if (hasMore) return handleHook(input, deps)
       if (needsUpdate(written)) deps.startUpdate(id)
+      await handover.release()
 
       return null
     }

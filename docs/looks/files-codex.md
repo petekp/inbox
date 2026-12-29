@@ -17,9 +17,10 @@ Part of [the look map](../looks.md#files). The tab page's files are in [Files: t
 | `codex/src/server-tools.ts` | Codex host. The tools and tab page the server lists, the tool fields of the last list it gave, and the readers of a call's session, turn and arguments. |
 | `codex/src/server-herdr.ts` | Codex host. `startCodexInHerdrApp`: in a Herdr app terminal, keeps the inbox's mod in the app current and removes the published sessions no live terminal can show. `codexHerdrAsk`: the question the Codex tab asks before it installs the Herdr mod, and its answer. |
 | `codex/src/server-host.ts` | Codex host. The bindings `core/runtime/session-host.ts` runs on for presses, opening, sending a press's message and the session's background PR fetch. Also the tab view each answer carries, with the session it was built from. |
-| `codex/src/message-queue.ts` | Codex host. Codex's queue of messages for a chat: adds one with `codex queue`, takes some out and lists the rest through the app-server. |
+| `codex/src/message-queue.ts` | Codex host. Codex's queue of messages for a chat: adds one with `codex queue`, and reads through the app-server when the person typed into it. |
 | `codex/src/app-server.ts` | Codex host. Runs a short-lived `codex app-server` over stdio for a few calls. |
-| `codex/src/handover.ts` | Codex host. Gives a running turn the messages that wait in Codex's queue, and settles each by the chat's log: arrived, queued again, or not confirmed. |
+| `codex/src/kept.ts` | Codex host. The messages Inbox keeps for the agent: what each waits for, which can go now, and what happens to them after a stop. |
+| `codex/src/handover.ts` | Codex host. Gives a running turn the messages Inbox keeps, and settles each by the chat's log: arrived or not confirmed. |
 | `codex/src/hook-handover.ts` | Codex host. Binds `codex/src/handover.ts` to the hooks. |
 | `codex/src/waiting-mark.ts` | Codex host. Keeps the folder that tells the PostToolUse command whether to start Node. |
 | `codex/src/server-trust.ts` | Codex host. Whether Codex runs the inbox's hooks in a chat's folder. The server asks Codex in the background and caches the answer. |
@@ -31,7 +32,9 @@ Part of [the look map](../looks.md#files). The tab page's files are in [Files: t
 | `codex/src/diagnostics.ts` | Codex host. Keeps only the diagnostic lines of a `codex exec` call's stderr, its errors and warnings. |
 | `codex/src/update-main.ts` | Codex host. Entry point for the update process. |
 | `codex/src/hook.ts` | Codex host. The hook logic that changes session state. |
-| `codex/src/beside-prompt.ts` | Codex host. Gives the presses still waiting for Cancel beside a typed prompt when they fit, and marks them arrived or not confirmed at a later hook. |
+| `codex/src/hook-input.ts` | Codex host. The input Codex gives a hook. |
+| `codex/src/shell-lines.ts` | Codex host. Takes a refused or unrun shell call's line out of the turn's activity. |
+| `codex/src/beside-prompt.ts` | Codex host. Gives the presses still waiting for Cancel, and the messages Inbox keeps, beside a typed prompt when they fit, and marks them arrived or not confirmed at a later hook. |
 | `codex/src/inbox-command.ts` | Codex host. The skill mentions that open the inbox from UserPromptSubmit, the lines for a CLI outside Herdr or in the shared daemon, and the block that answers them. |
 | `codex/src/hook-main.ts` | Codex host. Entry point for the hooks. |
 | `codex/src/demo.ts` | Codex host. Turns the shared demo data into a session. |

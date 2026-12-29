@@ -86,6 +86,7 @@ export function feedbackOf(
   if (!last || last.kind === 'local') return null
   const delivery = last.delivery
   const pending = pendingDeliveryAt(last, now)
+  if (pending === 'waiting') return { is: 'queued', label: pressLabel('waiting', last), at: last.at }
   if (pending === 'queued' || pending === 'unconfirmed')
     return { is: pending, label: pressLabel(pending, last), at: last.at }
   if (delivery?.state === 'failed') return { is: 'notSent', reason: delivery.reason, retry: retryOf(id, last) }

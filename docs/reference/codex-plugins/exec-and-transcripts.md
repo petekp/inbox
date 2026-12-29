@@ -152,9 +152,9 @@ at each Stop, to find the question dialogs the agent opened in the ending turn.
   - So the inbox sends its answer to a question linked to a dialog in this
     form, as it sends any press, through `codex queue`
     (`codex/src/dialog-reply.ts:dialogReply`,
-    `core/domain/dialogs.ts:linkDialogs`). It stays queued until the turn ends,
-    since only a user message closes the dialog, and a hook cannot add one
-    (`codex/src/handover.ts:waitingMessages`). An answer press first links the
+    `core/domain/dialogs.ts:linkDialogs`). It waits until the turn ends, since
+    only a user message closes the dialog, and a hook's text is not one
+    (`codex/src/kept.ts:canBeGiven`). An answer press first links the
     dialogs of the rollout's newest turn, so an answer pressed while the
     dialog's turn runs is linked too (`codex/src/server-host.ts:linkRunningDialogs`).
     Any prompt steered into the turn, a reply in this form or a typed message,

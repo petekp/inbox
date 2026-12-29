@@ -1,185 +1,228 @@
 import assert from 'node:assert/strict'
-import { existsSync, utimesSync } from 'node:fs'
-import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { QUEUE_START_MS } from '../src/handover'
-import { updateState } from '../src/state'
-import { waitingOnWrite } from '../src/waiting-mark'
-import {
-  ANSWERS,
-  codexWithQueue,
-  contextOf,
-  interrupt,
-  PRESSED_AT,
-  queuedOf,
-  runningTurn,
-  turnEnd,
-  turnStart,
-} from './handover-fixtures'
+import { allRows, settledLabel } from '../../core/view/rows'
+import { chat } from './handover-fixtures'
 
-const [FIRST, SECOND] = ANSWERS
-const YES = { row: 'i1', text: 'Re "Delete it?": Yes', deliveryId: 'd1', queuedId: 'q1' }
-const NO = { row: 'i1', text: 'Re "Delete it?": No, keep it', deliveryId: 'd2', queuedId: 'q2' }
-const RETRIED_AT = PRESSED_AT + 60_000
+const lastWordOn = (ask: string, given: string) => given.slice(given.lastIndexOf(`"${ask}"`))
 
-for (const phase of ['uncertain', 'attempting'] as const)
-  test(`an answer waits in the queue while the sending of the one before it is ${phase}`, async () => {
-    const t = await runningTurn(ANSWERS, codexWithQueue(queuedOf(ANSWERS.slice(1))))
-    await updateState(t.dir, 's1', s => ({
-      ...s,
-      sent: s.sent.map(x => (x.deliveryId === 'd1' ? { ...x, phase, queuedId: null } : x)),
-    }))
+test('an answer waits while an earlier send may still be on its way, and follows once that time is over', async () => {
+  const t = await chat()
+  t.sends.code = 1
+  await t.press('i1', 'Yes')
+  await t.settle()
+  assert.equal(await t.delivery('i1'), 'unconfirmed')
 
-    assert.equal(await t.hook('PostToolUse'), null)
-    assert.deepEqual(t.codex.left(), ['q2'])
+  await t.start('Build it')
+  await t.press('i2', 'No')
+  await t.settle()
+  assert.equal(await t.toolCall(), '')
+  t.pass(30_000)
+  assert.deepEqual(await t.given(await t.toolCall()), ['i2'])
+})
+
+test('an answer never goes ahead of a message typed into Codex’s queue before it', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  t.codex.add('Go ahead and ship', t.clock.at)
+  t.pass(100)
+  await t.press('i1', 'No')
+  await t.settle()
+
+  assert.equal(await t.toolCall(), '')
+  assert.equal(await t.stop(), null)
+  const [typed, answer] = t.codex.texts()
+  assert.equal(typed, 'Go ahead and ship')
+  assert.match(answer ?? '', /Ship it\?.*No/)
+})
+
+test('an answer pressed before a message was typed into Codex’s queue goes ahead of it', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  t.codex.add('Stop, do not ship', t.clock.at)
+  t.pass(100)
+  await t.press('i2', 'Yes')
+  await t.settle()
+
+  assert.deepEqual(await t.given(await t.toolCall()), ['i1'])
+})
+
+test('an answer waits when Codex does not say what its queue holds, and is sent once the turn is over', async () => {
+  const t = await chat({ isListRefused: true })
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+
+  assert.equal(await t.toolCall(), '')
+  assert.equal(await t.delivery('i1'), 'queued')
+  assert.equal(await t.stop(), null)
+  assert.equal(t.codex.texts().length, 1)
+})
+
+test('a withdrawn answer does not come back with a later change to another row', async () => {
+  const t = await chat({ isInApp: false })
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.press('i2', 'Yes')
+  await t.settle()
+  await t.interrupt()
+
+  const beside = await t.start('Stop, do not ship')
+  assert.match(beside, /Ship it\?.*Yes[\s\S]*The prompt is newer/)
+  await t.beforeCall()
+  await t.type('i2', 'No')
+  await t.settle()
+  const given = await t.toolCall()
+  assert.deepEqual(await t.given(given), ['i2'])
+  assert.doesNotMatch(given.slice(given.indexOf('<inbox_message')), /Ship it/)
+})
+
+test('the last answer on each row is the last one the agent reads', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.press('i2', 'Yes')
+  await t.settle()
+  await t.type('i2', 'No')
+  t.pass(8_000)
+  await t.type('i1', 'No')
+  await t.settle()
+
+  const given = await t.toolCall()
+  assert.match(lastWordOn('Ship it?', given), /^"Ship it\?": No/)
+  assert.match(lastWordOn('Which port?', given), /^"Which port\?": No/)
+})
+
+test('an answer changed and changed back by Cancel keeps its place before a later answer', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  await t.press('i2', 'No')
+  await t.settle()
+  await t.type('i1', 'No')
+  assert.equal(await t.toolCall(), '')
+  await t.cancel('i1')
+
+  assert.equal(await t.delivery('i1'), 'queued')
+  const given = await t.toolCall()
+  assert.deepEqual(await t.given(given), ['i1', 'i2'])
+  assert.match(lastWordOn('Ship it?', given), /^"Ship it\?": Yes/)
+})
+
+test('an answer changed after the agent was given the first one follows it at the next tool call', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  const first = await t.toolCall()
+  await t.type('i1', 'No')
+  await t.settle()
+  assert.equal(await t.toolCall(), '')
+
+  t.reads(first)
+  await t.beforeCall()
+  assert.match(lastWordOn('Ship it?', await t.toolCall()), /^"Ship it\?": No/)
+})
+
+for (const isInApp of [true, false])
+  test(`after a stop, answers wait for the next typed message and go beside it, ${isInApp ? 'in the app' : 'in the CLI'}`, async () => {
+    const t = await chat({ isInApp })
+    await t.start('Build it')
+    await t.press('i1', 'Yes')
+    await t.settle()
+    t.pass(1_000)
+    await t.interrupt()
+    await t.press('i2', 'Yes')
+    await t.settle()
+    await t.look()
+    const waits = async (id: string) => {
+      const delivery = (await t.state()).lastActions[id]?.delivery
+
+      return delivery?.state === 'held' && delivery.waitsForMessage === true
+    }
+    assert.deepEqual([await waits('i1'), await waits('i2')], [true, true])
+    const drawn = allRows(await t.look()).filter(r => r.id === 'i1' || r.id === 'i2')
+    assert.deepEqual(
+      drawn.map(r => r.state.is === 'settled' && [settledLabel(r.state), r.state.canUndo]),
+      [
+        ['Not sent until you write: Yes', true],
+        ['Not sent until you write: Yes', true],
+      ],
+    )
+    assert.deepEqual(t.codex.texts(), [])
+
+    const beside = await t.start('Go on, but do not deploy')
+    assert.match(beside, /Ship it\?.*Yes/)
+    assert.match(beside, /Which port\?.*Yes/)
+    assert.match(beside, /The prompt is newer/)
+    t.reads(beside)
+    await t.beforeCall()
+    assert.deepEqual([await t.delivery('i1'), await t.delivery('i2')], ['arrived', 'arrived'])
   })
 
-test('an answer waits behind a message typed into the queue before it, and is handed over once that is gone', async () => {
-  const typed = { id: 'typed', text: 'Go ahead and ship' }
-  const answers = ANSWERS.slice(0, 1)
-  const t = await runningTurn(answers, codexWithQueue([typed, ...queuedOf(answers)]))
+test('Cancel takes back an answer that waits after a stop, and its question opens again', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  await t.interrupt()
+  await t.cancel('i1')
 
-  assert.equal(await t.hook('PostToolUse'), null)
-  assert.deepEqual(t.codex.left(), ['typed', 'q1'])
-  assert.deepEqual(await t.deliveries(), ['queued'])
-
-  t.codex.put(queuedOf(answers))
-  t.setNow(RETRIED_AT)
-  assert.ok(contextOf(await t.hook('PostToolUse')).includes(FIRST?.text ?? ''))
+  assert.ok((await t.state()).ledger.items.some(i => i.id === 'i1'))
+  assert.doesNotMatch(await t.start('Go on'), /Re "Ship it/)
 })
 
-test('of two answers with a typed message between them, only the first is handed over', async () => {
-  const [first, second] = queuedOf(ANSWERS)
-  assert.ok(first && second)
-  const t = await runningTurn(ANSWERS, codexWithQueue([first, { id: 'typed', text: 'Wait' }, second]))
+test('an answer changed after a stop goes beside the next message with the change last', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.interrupt()
+  await t.press('i1', 'Yes')
+  await t.settle()
+  await t.type('i1', 'No, keep it')
+  await t.settle()
+  assert.deepEqual(t.codex.texts(), [])
 
-  const given = contextOf(await t.hook('PostToolUse'))
-  assert.ok(given.includes(first.text))
-  assert.ok(!given.includes(second.text))
-  assert.deepEqual(t.codex.left(), ['typed', 'q2'])
+  const beside = await t.start('Go on')
+  const [yes, no] = [beside.indexOf('Re "Ship it?": Yes'), beside.indexOf('Re "Ship it?": No, keep it')]
+  assert.ok(yes >= 0 && yes < no)
 })
 
-test('a lost answer reads not confirmed, and is not sent again, when a message typed after it waits in the queue', async () => {
-  const answers = ANSWERS.slice(0, 1)
-  const t = await runningTurn(
-    answers,
-    codexWithQueue([...queuedOf(answers), { id: 'typed', text: 'Ignore my answer' }]),
-  )
-  await t.hook('PostToolUse')
-  t.setLog(turnStart, turnEnd)
-  t.setNow(PRESSED_AT + 5_000 + QUEUE_START_MS)
-  await t.look()
+test('an answer that comes due while its turn ends still reaches the agent in that turn', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.press('i1', 'Yes')
+  await t.settle()
+  const kept = await t.state()
+  await t.update(s => ({ ...s, kept: [] }))
+  const ending = t.stop()
+  await t.update(s => ({ ...s, kept: kept.kept }))
 
-  assert.deepEqual(t.resent(), [])
-  assert.deepEqual(await t.deliveries(), ['unconfirmed'])
+  const given = await ending
+  assert.ok(given === null ? t.codex.texts().length === 1 : (await t.given(given)).includes('i1'))
 })
 
-test('answers stay queued when Codex does not say what its queue holds, and arrive as its own messages', async () => {
-  const t = await runningTurn(ANSWERS, codexWithQueue(queuedOf(ANSWERS), 'refuses'))
-  assert.equal(await t.hook('PostToolUse'), null)
-  assert.deepEqual((await t.state()).handovers, [])
+test('an answer too long to go beside a message is refused after a stop, and its row opens again', async () => {
+  const t = await chat()
+  await t.start('Build it')
+  await t.type('i1', 'é'.repeat(5_000))
+  await t.settle()
+  await t.interrupt()
 
-  t.setLog(turnStart, turnEnd)
-  t.setNow(PRESSED_AT + 5_000)
-  await t.hook('Stop')
-  await t.hook('UserPromptSubmit', { prompt: FIRST?.text, turn_id: 't2' })
-  assert.deepEqual(await t.deliveries(), ['arrived', 'queued'])
-
-  await t.hook('Stop', { turn_id: 't2' })
-  await t.hook('UserPromptSubmit', { prompt: SECOND?.text, turn_id: 't3' })
-  assert.deepEqual(await t.deliveries(), ['arrived', 'arrived'])
+  assert.equal(await t.delivery('i1'), 'failed')
+  assert.deepEqual(t.codex.texts(), [])
 })
 
-test('another chat’s tool call leaves the old mark of a chat whose answer still waits', async () => {
-  const t = await runningTurn()
-  const folder = join(t.dir, 'waiting')
-  await waitingOnWrite(t.dir)(await t.state())
-  const longAgo = new Date(Date.now() - 60 * 60_000)
-  utimesSync(join(folder, 's1'), longAgo, longAgo)
+for (const end of ['stopped', 'completed'] as const)
+  test(`when a chat opens again after its turn was ${end}, a kept answer ${end === 'stopped' ? 'waits' : 'is sent'}`, async () => {
+    const t = await chat()
+    await t.start('Build it')
+    await t.press('i1', 'Yes')
+    await t.settle()
+    t.log(end === 'stopped' ? 'turn_aborted' : 'task_complete')
+    await t.hook('SessionStart', { source: 'resume', cwd: '/repo' })
 
-  await t.hook('PostToolUse', { session_id: 's2' })
-  assert.equal(existsSync(join(folder, 's1')), true)
-
-  await updateState(t.dir, 's1', s => ({ ...s, sent: [] }))
-  utimesSync(join(folder, 's1'), longAgo, longAgo)
-  await t.hook('PostToolUse', { session_id: 's2' })
-  assert.equal(existsSync(folder), false)
-})
-
-test('an answer lost to a stop reads not confirmed and is not sent again, since a newer message would reach the agent first', async () => {
-  const t = await runningTurn(ANSWERS.slice(0, 1))
-  await t.hook('PostToolUse')
-  t.setLog(turnStart, interrupt)
-  t.setNow(PRESSED_AT + 5_000 + QUEUE_START_MS)
-  await t.look()
-
-  assert.deepEqual(t.resent(), [])
-  assert.deepEqual(await t.deliveries(), ['unconfirmed'])
-})
-
-test('an answer waits while the reply that changes it can still be cancelled, and both are handed over in order once it is sent', async () => {
-  const t = await runningTurn([YES, NO])
-  const sent = await t.state()
-  t.codex.put(queuedOf([YES]))
-  await updateState(t.dir, 's1', s => {
-    const last = s.lastActions.i1
-    assert.ok(last)
-    const delivery = { state: 'held' as const, message: NO.text, until: PRESSED_AT + 10_000, by: null }
-
-    return { ...s, sent: s.sent.slice(0, 1), lastActions: { i1: { ...last, delivery } } }
+    assert.equal(await t.delivery('i1'), end === 'stopped' ? 'held' : 'queued')
+    assert.equal(t.codex.texts().length, end === 'stopped' ? 0 : 1)
   })
-
-  assert.equal(await t.hook('PostToolUse'), null)
-  assert.deepEqual(t.codex.left(), ['q1'])
-
-  t.codex.put(queuedOf([YES, NO]))
-  await updateState(t.dir, 's1', s => ({ ...s, sent: sent.sent, lastActions: sent.lastActions }))
-  const given = contextOf(await t.hook('PostToolUse'))
-  assert.ok(given.includes(YES.text))
-  assert.ok(given.indexOf(YES.text) < given.indexOf(NO.text))
-})
-
-for (const phase of ['uncertain', 'attempting'] as const)
-  test(`an answer waits while the sending of the reply that changes it is ${phase}`, async () => {
-    const t = await runningTurn([YES, NO], codexWithQueue(queuedOf([YES])))
-    await updateState(t.dir, 's1', s => ({
-      ...s,
-      sent: s.sent.map(x => (x.deliveryId === 'd2' ? { ...x, phase, queuedId: null } : x)),
-    }))
-    t.setNow(RETRIED_AT)
-
-    assert.equal(await t.hook('PostToolUse'), null)
-    assert.deepEqual(t.codex.left(), ['q1'])
-  })
-
-test('an answer stays in the queue when a typed message stands between it and the reply that changes it', async () => {
-  const [yes, no] = queuedOf([YES, NO])
-  assert.ok(yes && no)
-  const t = await runningTurn([YES, NO], codexWithQueue([yes, { id: 'typed', text: 'Wait' }, no]))
-
-  assert.equal(await t.hook('PostToolUse'), null)
-  assert.deepEqual(t.codex.left(), ['q1', 'typed', 'q2'])
-})
-
-test('an answer is not handed over when Codex does not say whether it gave the reply that changes it', async () => {
-  const t = await runningTurn([YES, NO], codexWithQueue(queuedOf([YES, NO]), 'hangs up on the second'))
-
-  assert.equal(await t.hook('PostToolUse'), null)
-  assert.deepEqual(t.codex.left(), ['q2'])
-})
-
-test('the person’s words come after what Inbox says of its rows', async () => {
-  const t = await runningTurn([YES, NO])
-  await updateState(t.dir, 's1', s => ({
-    ...s,
-    ledger: {
-      ...s.ledger,
-      closed: [{ id: 'i1', kind: 'question', ask: 'Delete it?', how: 'answered', outcome: 'Yes', at: PRESSED_AT }],
-    },
-  }))
-
-  const given = contextOf(await t.hook('PostToolUse'))
-  assert.ok(given.includes('"Delete it?" → Yes'))
-  assert.ok(given.lastIndexOf('"Delete it?" → Yes') < given.indexOf(NO.text))
-})

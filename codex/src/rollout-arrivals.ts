@@ -16,14 +16,15 @@ export const QUEUE_LOST_AFTER_MS = 60_000
 
 /**
  * Marks unconfirmed each queued message that no turn took while Codex sat idle, as when the person deleted it from
- * Codex's queue or its arrival went unmatched. A message a hook took is left to `codex/src/handover.ts`.
+ * Codex's queue or its arrival went unmatched. One Inbox keeps, or a hook gave, was never in that queue.
  */
 export function withLostQueue(s: SessionState, now: number): SessionState {
   if (s.presence.isTurnRunning) return s
-  const isHandedOver = ({ delivery }: LastAction) =>
-    delivery?.state === 'queued' && (s.handovers?.some(h => h.deliveryId === delivery.id) ?? false)
+  const outsideQueue = new Set([...(s.kept ?? []), ...(s.handovers ?? []).map(h => h.deliveryId)])
+  const isOutsideQueue = ({ delivery }: LastAction) =>
+    delivery?.state === 'queued' && delivery.id !== undefined && outsideQueue.has(delivery.id)
   const isLost = (a: LastAction) =>
-    !isHandedOver(a) && now - Math.max(queuedSentAt(a), s.presence.lastReplyAt ?? 0) >= QUEUE_LOST_AFTER_MS
+    !isOutsideQueue(a) && now - Math.max(queuedSentAt(a), s.presence.lastReplyAt ?? 0) >= QUEUE_LOST_AFTER_MS
   const lastActions = withQueuedUnconfirmed(s.lastActions, isLost)
   const hasLost = Object.entries(lastActions).some(([id, a]) => a !== s.lastActions[id])
 
@@ -36,8 +37,10 @@ export function withLostQueue(s: SessionState, now: number): SessionState {
  */
 export async function withRolloutArrivals(s: SessionState, now: number): Promise<SessionState> {
   const remoteTexts = new Set(s.sent.filter(send => (send.commandIds?.length ?? 0) > 0).map(send => send.text.trim()))
+  const isKept = (x: SessionState['sent'][number]) => x.deliveryId !== null && s.kept?.includes(x.deliveryId)
   const waiting = s.sent.filter(
-    x => x.row !== null && x.pressedAt !== null && x.phase === 'accepted' && !remoteTexts.has(x.text.trim()),
+    x =>
+      !isKept(x) && x.row !== null && x.pressedAt !== null && x.phase === 'accepted' && !remoteTexts.has(x.text.trim()),
   )
   if (waiting.length === 0) return s
   const since = Math.min(...waiting.map(x => x.pressedAt ?? now))

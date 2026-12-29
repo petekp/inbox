@@ -21,7 +21,8 @@ type PressedBefore = { note: string; deliveryId: string }
  * that gives the agent their messages beside it. Sent later, an older "Yes" would follow the person's newer "stop". It
  * returns null and changes nothing when none waits, when a press or another agent sent `text`, when `typed` is null
  * because the order is unknown, or when the note would take more than `roomBytes`. The rows read queued until the host
- * calls `pressedBeforeRead` or `pressedBeforeRefused`.
+ * calls `pressedBeforeRead` or `pressedBeforeRefused`. `earlier` are messages the host took itself, which the note gives
+ * first.
  */
 export async function givePressedBefore<S extends Session>(
   names: Host,
@@ -29,6 +30,7 @@ export async function givePressedBefore<S extends Session>(
   text: string,
   typed: TypedTime | null,
   roomBytes = Infinity,
+  earlier: readonly string[] = [],
 ): Promise<PressedBefore | null> {
   const s = await host.read()
   const isFromPress = s.sent.some(x => x.text.trim() === text.trim())
@@ -42,7 +44,8 @@ export async function givePressedBefore<S extends Session>(
       return [{ id, at: last.at, message: last.delivery.message }]
     })
     .sort((a, b) => a.at - b.at)
-  const note = pressedFirstNote(names, held.map(row => row.message).join('\n'))
+  const noteOf = (messages: string[]) => pressedFirstNote(names, [...earlier, ...messages].join('\n'))
+  const note = noteOf(held.map(row => row.message))
   const isTooLong = new TextEncoder().encode(note).byteLength > roomBytes
   if (held.length === 0 || isTooLong) return null
   const given: PressedBefore[] = []
@@ -50,7 +53,7 @@ export async function givePressedBefore<S extends Session>(
     ...host,
     isDeliveryHeldUntilRun: true,
     deliver: async (_s, message, deliveryId) => {
-      given.push({ note: pressedFirstNote(names, message), deliveryId })
+      given.push({ note: noteOf([message]), deliveryId })
 
       return { state: 'accepted', queuedId: null }
     },

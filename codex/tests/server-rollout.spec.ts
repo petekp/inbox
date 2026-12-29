@@ -90,7 +90,7 @@ test('a turn another plugin’s Stop continues runs again once a view finds it r
   assert.equal(await viewNow(), null)
 })
 
-test('Done on a task Codex just left waits while a turn runs, queues one message once the rollout shows the turn interrupted, and Undo then reads stale', async () => {
+test('Done on a task Codex just left waits while a turn runs, queues one message once the rollout shows the turn completed, and Undo then reads stale', async () => {
   const dir = tempDir()
   const task = (id: string, ask: string, turn: number) => ({
     id,
@@ -148,6 +148,10 @@ test('Done on a task Codex just left waits while a turn runs, queues one message
   assert.deepEqual(queued(), [])
 
   writeFileSync(rollout, `${turnRow('task_started', 't3')}\n${turnRow('turn_aborted', 't3')}\n`)
+  await poll()
+  assert.deepEqual(queued(), [])
+
+  writeFileSync(rollout, `${turnRow('task_started', 't3')}\n${turnRow('task_complete', 't3')}\n`)
   await poll()
   await poll()
   assert.deepEqual(queued(), [['/apps/codex', 'queue', '--thread', 's1', '--message', 'Done: Sign in to npm']])

@@ -15,6 +15,9 @@ type FinishedCommand = { command: string; output: string }
 /** The Codex tool that writes the agent's plan: the rows of the plan, each with a step and a status. */
 const PLAN_TOOL = 'update_plan'
 
+/** The start of the user message Codex saves for what a Stop hook gives the agent. */
+const HOOK_TEXT = '<hook_prompt'
+
 const MARKERS = ['"task_started"', DIALOG_TOOL, '"user"', '"AgentMessage"', '"assistant"', ...UNRAN_MARKERS]
 
 /**
@@ -189,7 +192,9 @@ export function turnOf(lines: string[], turnId: string | undefined): TurnRows {
           answers: {},
         })
       } else if (row.type === 'response_item' && p.type === 'message' && p.role === 'user') {
-        const replies = dialogAnswersOf(contentText(p.content))
+        const text = contentText(p.content)
+        if (text.startsWith(HOOK_TEXT)) continue
+        const replies = dialogAnswersOf(text)
         turn.dialogs = turn.dialogs.map(d => {
           const given = replies.filter(r => r.callId === d.callId).map(r => [r.index, r.answer] as const)
 

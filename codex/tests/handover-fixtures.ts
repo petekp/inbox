@@ -1,151 +1,197 @@
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import type { InboxView } from '../../core/view/view'
 import { handleHook } from '../src/hook'
-import type { HookInput } from '../src/hook'
+import type { HookInput } from '../src/hook-input'
 import { makeServer } from '../src/server'
+import { SETTLE_WINDOW_MS } from '../src/settle'
 import { readState, updateState } from '../src/state'
+import { handedOverTag } from '../src/texts'
 import { fakeRunner, hookDeps, input, tempDir } from './helpers'
-import { setup } from './server-fixtures'
 
 const START = Date.parse('2026-12-28T10:00:00Z')
-export const PRESSED_AT = START + 10_000
-export const ANSWERS = [
-  { row: 'i1', text: 'Re "Ship it?": No, stop', deliveryId: 'd1', queuedId: 'q1' },
-  { row: 'i2', text: 'Re "Which port?": 4000', deliveryId: 'd2', queuedId: 'q2' },
-]
 
-type Queued = { id: string; text: string }
-type Deletes = 'answers' | 'deletes and hangs up' | 'hangs up' | 'hangs up on the second' | 'refuses'
+const entryId = (at: number, n: number) => {
+  const time = at.toString(16).padStart(12, '0')
 
-export const queuedOf = (answers: { queuedId: string; text: string }[]): Queued[] =>
-  answers.map(a => ({ id: a.queuedId, text: a.text }))
+  return `${time.slice(0, 8)}-${time.slice(8)}-7000-8000-${String(n).padStart(12, '0')}`
+}
 
-export function codexWithQueue(entries: Queued[], deletes: Deletes = 'answers') {
+function codexApp(isListRefused: boolean) {
   const dir = tempDir()
   const cli = join(dir, 'codex')
   const queue = join(dir, 'queue.json')
-  writeFileSync(queue, JSON.stringify(entries))
+  writeFileSync(queue, '[]')
   writeFileSync(
     cli,
     [
       `#!${process.execPath}`,
       `const fs = require('node:fs')`,
-      `const queue = ${JSON.stringify(queue)}`,
       `const answer = (id, result) => console.log(JSON.stringify({ id, result }))`,
       `require('node:readline').createInterface({ input: process.stdin }).on('line', line => {`,
-      `  const { id, method, params } = JSON.parse(line)`,
-      `  const entries = JSON.parse(fs.readFileSync(queue, 'utf8'))`,
-      `  const input = text => [{ type: 'text', text, text_elements: [] }]`,
+      `  const { id, method } = JSON.parse(line)`,
       `  if (method === 'initialize') answer(id, {})`,
-      `  if (method === 'thread/queue/list' && ${deletes === 'refuses'}) process.exit(1)`,
+      `  if (method === 'thread/queue/list' && ${isListRefused}) process.exit(1)`,
       `  if (method === 'thread/queue/list')`,
-      `    answer(id, { data: entries.map(e => ({ id: e.id, input: input(e.text) })), nextCursor: null })`,
-      `  if (method === 'thread/queue/delete') {`,
-      `    if (${deletes === 'hangs up'}) process.exit(1)`,
-      `    if (${deletes === 'hangs up on the second'} && entries.length < ${entries.length}) process.exit(1)`,
-      `    fs.writeFileSync(queue, JSON.stringify(entries.filter(e => e.id !== params.queuedSubmissionId)))`,
-      `    if (${deletes === 'deletes and hangs up'}) process.exit(1)`,
-      `    answer(id, { deleted: entries.some(e => e.id === params.queuedSubmissionId) })`,
-      `  }`,
+      `    answer(id, { data: JSON.parse(fs.readFileSync(${JSON.stringify(queue)}, 'utf8')), nextCursor: null })`,
       `})`,
     ].join('\n'),
   )
   chmodSync(cli, 0o755)
+  const read = () => JSON.parse(readFileSync(queue, 'utf8')) as { id: string; input: { text: string }[] }[]
+  const add = (text: string, at: number) => {
+    const id = entryId(at, read().length)
+    writeFileSync(queue, JSON.stringify([...read(), { id, input: [{ type: 'text', text }] }]))
 
-  const left = () => (JSON.parse(readFileSync(queue, 'utf8')) as Queued[]).map(e => e.id)
-  const edit = (id: string, text: string) =>
-    writeFileSync(queue, JSON.stringify(entries.map(e => (e.id === id ? { id, text } : e))))
+    return id
+  }
+  const take = () => {
+    const [first, ...rest] = read()
+    writeFileSync(queue, JSON.stringify(rest))
+    if (!first) throw new Error("Codex's queue is empty")
 
-  const put = (now: Queued[]) => writeFileSync(queue, JSON.stringify(now))
+    return first.input[0]?.text ?? ''
+  }
 
-  return { cli, left, edit, put }
+  return { cli, add, take, texts: () => read().map(e => e.input[0]?.text) }
 }
 
-const logRow = (at: number, type: string, payload: object) =>
-  JSON.stringify({ timestamp: new Date(at).toISOString(), type, payload })
-export const turnStart = logRow(START, 'event_msg', { type: 'task_started', turn_id: 't1' })
-export const turnEnd = logRow(PRESSED_AT + 5_000, 'event_msg', { type: 'task_complete', turn_id: 't1' })
-export const interrupt = logRow(PRESSED_AT + 5_000, 'event_msg', { type: 'turn_aborted', turn_id: 't1' })
-export const hookText = (text: string) =>
-  logRow(PRESSED_AT + 2_000, 'response_item', {
-    type: 'message',
-    role: 'developer',
-    content: [{ type: 'input_text', text }],
-  })
-
-export async function runningTurn(answers = ANSWERS, codex = codexWithQueue(queuedOf(answers))) {
-  const { dir } = await setup(0)
-  const transcript = join(tempDir(), 'rollout.jsonl')
-  const setLog = (...lines: string[]) => writeFileSync(transcript, lines.join('\n') + '\n')
-  setLog(turnStart)
-  let at = PRESSED_AT + 1_000
-  const runner = fakeRunner(args =>
-    args[1] === 'queue' && args.includes('--message')
-      ? { code: 0, stdout: 'Queued message q9\n', stderr: '' }
-      : { code: 1, stdout: '', stderr: '' },
-  )
-  const deps = { ...hookDeps(dir, () => at), env: { CODEX_CLI_PATH: codex.cli }, run: runner.exec }
-  const hook = (event: string, fields: Partial<HookInput> = {}) =>
-    handleHook(input(event, { transcript_path: transcript, turn_id: 't1', ...fields }), deps)
-  await hook('UserPromptSubmit', { prompt: 'Build it' })
+export async function chat({ isInApp = true, isListRefused = false, asks = ['Ship it?', 'Which port?', 'Why?'] } = {}) {
+  const dir = tempDir()
+  const codex = codexApp(isListRefused)
+  const clock = { at: START }
+  const now = () => clock.at
+  const pass = (ms: number) => void (clock.at += ms)
   await updateState(dir, 's1', s => ({
     ...s,
-    sent: answers.map(a => ({
-      ...a,
-      press: { id: a.row, action: 'answer' as const },
-      at: PRESSED_AT,
-      pressedAt: PRESSED_AT,
-      phase: 'accepted' as const,
-    })),
-    lastActions: Object.fromEntries(
-      answers.map(a => [
-        a.row,
-        {
-          kind: 'handoff' as const,
-          action: 'answer',
-          text: 'Yes',
-          at: PRESSED_AT,
-          turnsStarted: 1,
-          delivery: { state: 'queued' as const, message: a.text, id: a.deliveryId },
-        },
-      ]),
-    ),
+    root: '/repo',
+    cliPath: codex.cli,
+    ledger: {
+      ...s.ledger,
+      nextId: asks.length + 1,
+      items: asks.map((ask, n) => ({
+        id: `i${n + 1}`,
+        kind: 'question' as const,
+        label: null,
+        from: 'record' as const,
+        ask,
+        options: ['Yes', 'No'],
+        rec: null,
+        helps: [],
+        turn: 1,
+        at: 1,
+      })),
+    },
   }))
-  const resent = () => runner.calls.filter(c => c.includes('--message')).map(c => c.at(-1))
-  const state = () => readState(dir, 's1')
+  const transcript = join(tempDir(), 'rollout.jsonl')
+  const log: string[] = []
+  const logged = (type: string, payload: object) => {
+    log.push(JSON.stringify({ timestamp: new Date(clock.at).toISOString(), type, payload }))
+    writeFileSync(transcript, log.join('\n') + '\n')
+  }
+  const event = (type: string, turnId: string) => logged('event_msg', { type, turn_id: turnId })
+  writeFileSync(transcript, '')
+  const sends = { code: 0 }
+  const runner = fakeRunner(args => {
+    if (args[1] !== 'queue' || !args.includes('--message')) return { code: 1, stdout: '', stderr: '' }
+    if (sends.code !== 0) return { code: sends.code, stdout: '', stderr: 'timed out' }
+
+    return { code: 0, stdout: `Queued message ${codex.add(args.at(-1) ?? '', clock.at)}\n`, stderr: '' }
+  })
+  const env = isInApp ? { CODEX_CLI_PATH: codex.cli } : {}
+  const deps = { ...hookDeps(dir, now), env, run: runner.exec }
+  const turn = { id: 't0', n: 0 }
+  const hook = (name: string, fields: Partial<HookInput> = {}) =>
+    handleHook(input(name, { transcript_path: transcript, turn_id: turn.id, ...fields }), deps)
   const handle = makeServer({
     comparePage: '/plugin/dist/compare-page.html',
     dir,
-    now: () => at,
+    now,
     exec: runner.exec,
     tabHtml: '<html></html>',
     fallbackCli: async () => codex.cli,
   })
+  const call = (name: string, args: object) =>
+    handle({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name, arguments: args, _meta: { thread_id: 's1' } },
+    }) as Promise<{ result: { structuredContent: InboxView & { error: string | null; note: string | null } } }>
   const look = async () => {
-    const params = { name: 'inbox_view', arguments: {}, _meta: { thread_id: 's1' } }
-    await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params })
+    const { result } = await call('inbox_view', {})
     await handle.settled()
-  }
-  const deliveries = async () => {
-    const { lastActions } = await state()
 
-    return answers.map(a => lastActions[a.row]?.delivery?.state)
+    return result.structuredContent
+  }
+  const state = () => readState(dir, 's1')
+  const pressed = async (press: object) => {
+    const { result } = await call('inbox_press', { press, thread: 's1' })
+    await handle.settled()
+    const { error, note } = result.structuredContent
+    if (error ?? note) throw new Error(error ?? note ?? '')
+    pass(100)
   }
 
   return {
     dir,
     transcript,
-    setLog,
-    codex,
+    clock,
+    pass,
     hook,
     look,
-    resent,
     state,
-    deliveries,
-    setNow: (to: number) => void (at = to),
+    codex,
+    sends,
+    update: (change: Parameters<typeof updateState>[2]) => updateState(dir, 's1', change, now),
+    async start(prompt: string) {
+      turn.n += 1
+      turn.id = `t${turn.n}`
+      event('task_started', turn.id)
+      const out = await hook('UserPromptSubmit', { prompt })
+      logged('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: prompt }] })
+
+      return contextOf(out)
+    },
+    steer: async (prompt: string) => contextOf(await hook('UserPromptSubmit', { prompt })),
+    toolCall: async () => contextOf(await hook('PostToolUse', { tool_name: 'Bash' })),
+    reads(text: string, role: 'developer' | 'user' = 'developer') {
+      const content = [{ type: 'input_text', text: role === 'user' ? `<hook_prompt id="h">${escaped(text)}` : text }]
+      logged('response_item', { type: 'message', role, content })
+    },
+    beforeCall: () => hook('PreToolUse', { tool_name: 'Bash', tool_input: { command: 'ls' } }),
+    async stop() {
+      const out = await hook('Stop', { last_assistant_message: 'Done.' })
+      if (out?.decision === 'block' && typeof out.reason === 'string') return out.reason
+      event('task_complete', turn.id)
+
+      return null
+    },
+    log: (type: string) => event(type, turn.id),
+    async interrupt() {
+      event('turn_aborted', turn.id)
+      await look()
+    },
+    press: (id: string, option: string) => pressed({ action: 'answer', id, option }),
+    type: (id: string, text: string) => pressed({ action: 'type', id, text }),
+    cancel: (id: string) => pressed({ action: 'undo', id }),
+    async settle() {
+      pass(SETTLE_WINDOW_MS + 1)
+      await look()
+    },
+    async delivery(id: string) {
+      return (await state()).lastActions[id]?.delivery?.state
+    },
+    async given(text: string) {
+      const { sent } = await state()
+
+      return sent.filter(x => x.deliveryId !== null && text.includes(handedOverTag(x.deliveryId))).map(x => x.row)
+    },
   }
 }
+
+const escaped = (text: string) => text.replaceAll('<', '&lt;').replaceAll('"', '&quot;')
 
 export const contextOf = (out: Record<string, unknown> | null) =>
   (out?.hookSpecificOutput as { additionalContext: string } | undefined)?.additionalContext ?? ''

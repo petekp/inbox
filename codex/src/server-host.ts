@@ -16,6 +16,7 @@ import { NO_SYNC_INPUTS } from '../../core/view/sync-state'
 import type { PrShared } from '../../core/domain/pr-fetch'
 import { press, wakeAfterSettle as wakeSessionAfterSettle } from '../../core/runtime/host-press'
 import type { PressOutcome } from '../../core/runtime/host-press'
+import type { HeldWaits } from '../../core/runtime/held-waits'
 import { NO_CONVERSATION_SCROLL } from '../../core/runtime/session-host'
 import type { SessionHost } from '../../core/runtime/session-host'
 import { NO_HOLDS } from '../../core/view/timing'
@@ -45,7 +46,8 @@ import type { SessionState } from './state'
 import { withLostQueue, withRolloutArrivals } from './rollout-arrivals'
 import { newestTurnEvent, rolloutTail, turnIn, withCurrentRollout } from './transcript'
 import { settleHandovers } from './handover'
-import { queuedIds, queueMessage } from './message-queue'
+import { holdKept, keepIfWaiting, queueKept, waitsFor } from './kept'
+import { queueMessage } from './message-queue'
 import { reconcileUpdateStatus } from './update'
 import { rememberRecent } from '../../core/runtime/recent'
 import { delegatesSettled, onceEvery } from '../../core/domain/children'
@@ -86,16 +88,22 @@ export function makeSessionHost(
     return queueMessage(deps.exec, cli, s, message, (await deps.queueResumes?.(cli)) ?? false)
   }
 
-  const hostFor = (id: string): Omit<SessionHost<SessionState>, 'ask'> & { viewers: ViewerStore } => {
+  const hostFor = (
+    id: string,
+  ): Omit<SessionHost<SessionState>, 'ask'> & HeldWaits<SessionState> & { viewers: ViewerStore } => {
     let preparedCli: string | undefined
+    const store = sessionStore(dir, id, now, deps.onWrite)
     return {
-      ...sessionStore(dir, id, now, deps.onWrite),
+      ...store,
       viewers: fileViewerStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
       commands: lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await readState(dir, id))),
       prepare: async s => {
         preparedCli = s.cliPath ?? (await deps.fallbackCli())
       },
-      deliver: (s, message) => sendMessage(s, message, preparedCli),
+      waitsFor,
+      isStopped: s => s.stopped === true,
+      deliver: async (s, message, deliveryId) =>
+        (await keepIfWaiting(store, message, deliveryId)) ?? sendMessage(s, message, preparedCli),
       perform: async (s, e) =>
         e.kind === 'scroll'
           ? NO_CONVERSATION_SCROLL
@@ -156,21 +164,28 @@ export function makeSessionHost(
         if (newest === 'unread' || newest === null) return isFailureChanged ? s : arrived
         rememberRecent(newestTurns, id, newest.id)
         const { isRunning, isLost } = turnNow(s, newest)
-        if (isRunning === s.presence.isTurnRunning) return withLostQueue(isFailureChanged ? s : arrived, now())
+        const isStopped = newest.kind === 'aborted'
+        const withStop = (x: SessionState): SessionState =>
+          isStopped === (x.stopped ?? false) ? x : { ...x, stopped: isStopped || undefined }
+        if (isRunning === s.presence.isTurnRunning)
+          return withStop(withLostQueue(isFailureChanged ? s : arrived, now()))
 
-        return isRunning ? turnStarted(s, null) : cutOffTurn(s, now(), isLost)
+        return withStop(isRunning ? turnStarted(s, null) : cutOffTurn(s, now(), isLost))
       },
       now,
     )
     if (isFailureChanged) await deps.onWrite?.(synced)
     if (synced.handovers?.length) settleInBackground(id)
+    if (!synced.stopped || !synced.kept?.length) return synced
+    const host = hostFor(id)
+    await holdKept({ ...host, now })
 
-    return synced
+    return host.read()
   }
 
   const settling = new Set<string>()
 
-  /** Settles the messages a hook handed to a turn, outside the view that found them, since it can ask Codex. */
+  /** Settles the messages a hook handed to a turn, outside the view that found them, since it reads the chat's log. */
   function settleInBackground(id: string) {
     if (settling.has(id)) return
     settling.add(id)
@@ -182,14 +197,14 @@ export function makeSessionHost(
         update: host.update,
         commands: host.commands,
         lines: s => rolloutTail(s.transcriptPath),
-        queued: async s => queuedIds(s.cliPath ?? (await deps.fallbackCli()), id),
-        queue: sendMessage,
       }).finally(() => settling.delete(id)),
     )
   }
 
   const wakeAfterSettle = async (id: string) => {
-    await wakeSessionAfterSettle(hostFor(id), await syncTurn(id))
+    const host = hostFor(id)
+    await wakeSessionAfterSettle(host, await syncTurn(id))
+    await queueKept({ ...host, now, queue: sendMessage })
   }
 
   function fetchPrsNow(id: string) {

@@ -65,9 +65,9 @@ export function dialogTakenText(questions: readonly TakenQuestion[]): string {
 /** The tag around a message handed to the agent, whose id shows in the chat's log that the message arrived. */
 export const handedOverTag = (id: string) => `<inbox_message id="${id}">`
 
-/** A message a press sent, as the agent reads it beside a tool call. */
+/** A message a press sent, as a hook gives it to the agent. */
 export function handedOverText(id: string, message: string): string {
-  return `inbox: the user sent this message through ${CODEX.surface} while you were working. These are their own words, and they count the same as a message the user types in this chat.
+  return `inbox: the user sent this message through ${CODEX.surface}. These are their own words, and they count the same as a message the user types in this chat.
 ${handedOverTag(id)}
 ${message}
 </inbox_message>`

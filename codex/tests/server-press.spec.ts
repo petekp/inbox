@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { appendFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
@@ -12,7 +12,7 @@ import { readState, updateState } from '../src/state'
 import { SETTLE_WINDOW_MS } from '../src/settle'
 import { handleHook } from '../src/hook'
 import { findCli, queueResumeCheck } from '../src/cli'
-import { fakeRunner, hookDeps, input, tempDir } from './helpers'
+import { fakeRunner, hookDeps, input, tempDir, turnRow } from './helpers'
 import { ANSWER, pollTab, queueCalls, setup } from './server-fixtures'
 
 test('an answer waits out its Undo window, then goes into the tab’s thread with the codex binary the hooks saw, and the next prompt reads it as a press', async () => {
@@ -135,7 +135,7 @@ test('a press drawn in another thread, or on a row that changed, reads stale and
   assert.deepEqual(s.lastActions, before.lastActions)
 })
 
-test('an answer pressed while the turn that opened a dialog still runs goes in the form the Codex app reads as the dialog’s answer, reads Queued, and arrives as the press', async () => {
+test('an answer pressed while the turn that opened a dialog still runs goes, once the turn ends, in the form the Codex app reads as the dialog’s answer, reads Queued, and arrives as the press', async () => {
   let at = 100
   const { dir, calls, call } = await setup(0, () => at)
   const transcript = join(tempDir(), 'rollout.jsonl')
@@ -168,6 +168,9 @@ test('an answer pressed while the turn that opened a dialog still runs goes in t
   }))
   await call('inbox_press', ANSWER, { thread_id: 's1' })
   at += SETTLE_WINDOW_MS
+  await pollTab(call)
+  assert.deepEqual(queueCalls(calls), [])
+  appendFileSync(transcript, `\n${turnRow('task_complete', 't1')}\n`)
   await pollTab(call)
   const message = queueCalls(calls)[0]?.[5] ?? ''
   const open = '<send_user_message_question_reply>'
@@ -203,6 +206,8 @@ test('an answer to a question taken from a dialog that Codex has not yet refused
   }))
   await call('inbox_press', ANSWER, { thread_id: 's1' })
   at += SETTLE_WINDOW_MS
+  await pollTab(call)
+  appendFileSync(transcript, `\n${turnRow('task_complete', 't1')}\n`)
   await pollTab(call)
 
   assert.match(queueCalls(calls)[0]?.[5] ?? '', /^Re "Ship/)

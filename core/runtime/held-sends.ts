@@ -9,7 +9,7 @@ import type { Delivery, LastAction, Session } from '../../types'
 import { pressedEarlierLine } from '../domain/inbox-text'
 import { reopenRefusedAnswers, withAnswerMessage } from '../domain/ledger-reopen'
 import { isPressedBefore } from '../domain/presence'
-import { recordPress } from '../view/pressed'
+import { isHeldSend, recordPress } from '../view/pressed'
 import {
   doneWake,
   isDoneNoticeDue,
@@ -18,23 +18,26 @@ import {
   withFailure,
   withUnconfirmed,
 } from '../view/press-reducer'
+import { withWaitsMarked } from './held-waits'
+import type { HeldWaits } from './held-waits'
 import { attemptRunner, recordDelivery } from './session-presses'
 import type { SendOutcome } from './session-presses'
 import type { SessionHost } from './session-host'
 
-export type WakeHost<S extends Session> = Pick<
-  SessionHost<S>,
-  | 'now'
-  | 'read'
-  | 'readDurable'
-  | 'commands'
-  | 'update'
-  | 'deliver'
-  | 'prepare'
-  | 'settleWindowMs'
-  | 'newId'
-  | 'isDeliveryHeldUntilRun'
->
+export type WakeHost<S extends Session> = HeldWaits<S> &
+  Pick<
+    SessionHost<S>,
+    | 'now'
+    | 'read'
+    | 'readDurable'
+    | 'commands'
+    | 'update'
+    | 'deliver'
+    | 'prepare'
+    | 'settleWindowMs'
+    | 'newId'
+    | 'isDeliveryHeldUntilRun'
+  >
 
 /** The commands whose press ran, read when `s` names any command, which a held message of a command waits for. */
 export async function appliedIn<S extends Session>(
@@ -74,19 +77,34 @@ function orderedMessage(s: Session, rows: HeldRow[]): string {
 
 /**
  * The held messages that are due, each as the rows that share it. Answers wait until none is still held for Cancel,
- * then go as one message, one line each, so the agent reads every answer as the person's own words in one prompt.
+ * then go as one message, one line each, so the agent reads every answer as the person's own words in one prompt. When
+ * `waitOf` says they wait for the turn, each goes as its own message, in the order they were pressed. One that waits for
+ * the person's next message is never due.
  */
-function dueSends(s: Session, now: number, applied: ReadonlySet<string>): string[][] {
+function dueSends(
+  s: Session,
+  now: number,
+  applied: ReadonlySet<string>,
+  waitOf: (message: string) => 'turn' | 'message' | null,
+): string[][] {
+  const waitsFor = (a: LastAction, what: 'turn' | 'message') =>
+    a.delivery?.state === 'held' && waitOf(a.delivery.message) === what
   const held = Object.entries(s.lastActions).filter(
-    ([, a]) => a.delivery?.state === 'held' && (!a.commandId || applied.has(a.commandId)),
+    ([, a]) => isHeldSend(a) && !waitsFor(a, 'message') && (!a.commandId || applied.has(a.commandId)),
   )
   const isDue = (a: LastAction) => a.delivery?.state === 'held' && a.delivery.until <= now
   const answers = held.filter(([id, a]) => isJoinableAnswer(s, id, a)).sort(([, a], [, b]) => a.at - b.at)
   const joined = new Set(answers)
   const others = held.filter(row => !joined.has(row) && isDue(row[1])).map(([id]) => [id])
   const areAnswersDue = answers.length > 0 && answers.every(([, a]) => isDue(a))
+  const due = areAnswersDue ? [...others, answers.map(([id]) => id)] : others
+  if (!held.some(([, a]) => waitsFor(a, 'turn'))) return due
+  const pressedAt = (id: string) => s.lastActions[id]?.at ?? 0
 
-  return areAnswersDue ? [...others, answers.map(([id]) => id)] : others
+  return due
+    .flat()
+    .sort((a, b) => pressedAt(a) - pressedAt(b))
+    .map(id => [id])
 }
 
 /**
@@ -145,7 +163,8 @@ function tracked(release: (track: Track, delivering: () => void) => Promise<void
 async function dueNow<S extends Session>(host: WakeHost<S>, current?: S): Promise<string[][]> {
   const s = current ?? (await host.read())
   if (!Object.values(s.lastActions).some(last => last.delivery?.state === 'held')) return []
-  return dueSends(s, await host.now(), await appliedIn(host, s))
+
+  return dueSends(s, await host.now(), await appliedIn(host, s), message => host.waitsFor?.(s, message) ?? null)
 }
 
 /**
@@ -154,7 +173,7 @@ async function dueNow<S extends Session>(host: WakeHost<S>, current?: S): Promis
  */
 export async function releaseHeldSends<S extends Session>(host: WakeHost<S>, current: S): Promise<S> {
   const due = await dueNow(host, current)
-  if (!due.length) return current
+  if (!due.length) return withWaitsMarked(host, current)
   const pending: Promise<void>[] = []
   for (const rows of due) {
     const release = releaseRows(host, rows, false)
@@ -330,6 +349,7 @@ async function wakeTracked<S extends Session>(
   current?: S,
 ): Promise<void> {
   const first = current ?? (await host.read())
+  if (host.isStopped?.(first)) return
   if (first.presence.isTurnRunning || !first.ledger.closed.some(c => isDoneNoticeDue(c, first.ledger.turn))) return
   const applied = await appliedIn(host, first)
   const check = async (s: S) =>

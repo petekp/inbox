@@ -39,7 +39,7 @@ const drawnLooks = new Map<string, UndoLook>()
 export function undoLook(id: string, state: SettledState, start: number, isGoing: boolean): UndoLook {
   const last = drawnLooks.get(id)
   if (isGoing && last) return last
-  const isLive = state.canUndo && isUndoLeft(start, Date.now())
+  const isLive = state.canUndo && (state.delivery === 'waiting' || isUndoLeft(start, Date.now()))
   const look = isUndoing(id) ? 'undoing' : isLive ? 'live' : 'spent'
   drawnLooks.set(id, look)
 

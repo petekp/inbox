@@ -37,6 +37,7 @@ import type { Holds } from '../view/timing'
 import type { Precondition } from '../domain/preconditions'
 import { lateCancel, pressRefusal } from '../view/press-preconditions'
 import type { RowNote, Session } from '../../types'
+import type { HeldWaits } from './held-waits'
 import type { SessionHost } from './session-host'
 import type { PressFile } from '../remote/herdr-press-file'
 import { checkPrFirst, isPlanRunByLook, withoutCheck } from './host-press-checks'
@@ -66,30 +67,31 @@ export type PressOutcome = {
   wakesAfterSettle: boolean
 }
 
-export type PressHost<S extends Session> = Pick<
-  SessionHost<S>,
-  | 'now'
-  | 'read'
-  | 'readDurable'
-  | 'commands'
-  | 'update'
-  | 'deliver'
-  | 'prepare'
-  | 'perform'
-  | 'refreshPrs'
-  | 'refreshPrsIfDue'
-  | 'checkDelegatesIfDue'
-  | 'fetchPrsInBackground'
-  | 'gh'
-  | 'glab'
-  | 'newId'
-  | 'isDeliveryHeldUntilRun'
-  | 'answerMessage'
-  | 'comparePage'
-  | 'compareInBackground'
-  | 'settleWindowMs'
-  | 'supportsResume'
->
+export type PressHost<S extends Session> = HeldWaits<S> &
+  Pick<
+    SessionHost<S>,
+    | 'now'
+    | 'read'
+    | 'readDurable'
+    | 'commands'
+    | 'update'
+    | 'deliver'
+    | 'prepare'
+    | 'perform'
+    | 'refreshPrs'
+    | 'refreshPrsIfDue'
+    | 'checkDelegatesIfDue'
+    | 'fetchPrsInBackground'
+    | 'gh'
+    | 'glab'
+    | 'newId'
+    | 'isDeliveryHeldUntilRun'
+    | 'answerMessage'
+    | 'comparePage'
+    | 'compareInBackground'
+    | 'settleWindowMs'
+    | 'supportsResume'
+  >
 
 /** A press that is saved, with what it still runs. */
 export type StartedPress = {

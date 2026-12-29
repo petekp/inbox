@@ -2,7 +2,6 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { waitingMessages } from './handover'
 import { hasRunnerEnded } from './lost-turn'
 import { readState } from './state'
 import type { SessionState } from './state'
@@ -10,9 +9,9 @@ import type { SessionState } from './state'
 /** How old a mark gets before another chat's hook checks whether its chat still needs it. */
 const STALE_AFTER_MS = 10 * 60_000
 
-/** Whether a running turn has a message to hand over, now or once an earlier send has had its time to land. */
+/** Whether Inbox keeps a message for a running turn. */
 const isWaiting = (s: SessionState): boolean =>
-  s.presence.isTurnRunning && s.endedAt === null && waitingMessages(s, Number.POSITIVE_INFINITY).length > 0
+  s.presence.isTurnRunning && s.endedAt === null && (s.kept?.length ?? 0) > 0
 
 const folderIn = (dir: string) => join(dir, 'waiting')
 
@@ -48,8 +47,8 @@ export async function removeStaleMarks(dir: string): Promise<void> {
       () => 0,
     )
     if (age < STALE_AFTER_MS) continue
-    const s = await readState(dir, name)
-    const isNeeded = isWaiting(s) && !hasRunnerEnded(s)
+    const s = await readState(dir, name).catch(() => null)
+    const isNeeded = s !== null && isWaiting(s) && !hasRunnerEnded(s)
     if (isNeeded) await utimes(mark, new Date(), new Date()).catch(() => undefined)
     else await removeWaitingMark(dir, name)
   }
