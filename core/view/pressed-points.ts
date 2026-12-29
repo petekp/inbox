@@ -1,4 +1,4 @@
-import type { Item, LastAction, Ledger, Point } from '../../types'
+import type { Item, LastAction, Ledger, Point, Session } from '../../types'
 import { closeItem } from '../domain/ledger-close'
 import {
   ALL_GOOD_LABEL,
@@ -13,7 +13,7 @@ import {
   withoutSends,
 } from '../domain/point-answers'
 import type { PointAnswers } from '../domain/point-answers'
-import { allOkArrivedAt, itemWithSent, openSends } from '../domain/point-sends'
+import { allOkArrivedAt, itemWithSent, openSends, sendingIds } from '../domain/point-sends'
 import { messages } from '../domain/press-messages'
 
 /** `given` with an OK for each of `points` that has none yet, as a message that says "OK: all 7." gives them all. */
@@ -27,9 +27,20 @@ function withEveryOk(points: readonly Point[], given: PointAnswers): PointAnswer
 }
 
 /**
- * `ledger` with question `id` closed once the agent has an OK for every point, whichever send carried each. `last` is the
- * row's last action. A question the person has since replied to in words waits on the agent instead.
+ * `s` with each question of `rows` closed that All good or the last Send settled, once the agent has an OK for every
+ * point, whichever messages carried them.
  */
+export function withPointsSettled<S extends Pick<Session, 'ledger' | 'lastActions' | 'sent'>>(
+  s: S,
+  rows: readonly string[],
+): S {
+  const sending = sendingIds(s.sent)
+  const ledger = rows.reduce((l, id) => closedOnceAllOk(l, id, s.lastActions[id], sending), s.ledger)
+
+  return ledger === s.ledger ? s : { ...s, ledger }
+}
+
+/** `ledger` with question `id` closed as `withPointsSettled` says. `last` is the row's last action. */
 export function closedOnceAllOk(
   ledger: Ledger,
   id: string,
@@ -37,7 +48,7 @@ export function closedOnceAllOk(
   sending: readonly string[],
 ): Ledger {
   const item = ledger.items.find(i => i.id === id)
-  const at = item && last?.action !== 'type' ? allOkArrivedAt(item, last, sending) : null
+  const at = item ? allOkArrivedAt(item, last, sending) : null
 
   return at === null ? ledger : closeItem(ledger, id, { how: 'answered', outcome: ALL_GOOD_LABEL }, at)
 }
@@ -70,6 +81,6 @@ export function pointsSent(
     ledger: isSettled ? closeItem(answered, item.id, { how: 'answered', outcome: label }, now) : answered,
     message: messages.points(asked, given),
     isSettled,
-    saved: { reply: label, points: { ...carried } },
+    saved: { reply: label, points: given },
   }
 }

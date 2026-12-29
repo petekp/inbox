@@ -1,3 +1,5 @@
+import type { RowWait } from './action-plan'
+import { allRows } from './rows'
 import type { SessionView } from './session-view'
 import { holdsPart, withPart } from './draft-parts'
 import type { SentPart } from './draft-parts'
@@ -5,6 +7,10 @@ import { pointsPageAt } from './points-open'
 import { writingOn } from './timing'
 import { tabWaits, withCursor } from './ui-controller-selection'
 import { ROW_TAB_IDS, type UiCommand, type UiState, type UiStep, withCommands } from './ui-controller-types'
+
+/** Whether row `id` waits on the agent for an earlier message, as after Cancel of a later one. */
+const isWithAgentAgain = (view: SessionView, id: string): boolean =>
+  allRows(view).some(r => r.id === id && r.state.is === 'handedOff') && view.lastActions[id]?.delivery?.state !== 'held'
 
 /**
  * Selects the row an Undo is bringing back, once a row tab lists it open again, unless a field is open on another row.
@@ -16,7 +22,9 @@ import { ROW_TAB_IDS, type UiCommand, type UiState, type UiStep, withCommands } 
 export function selectRestored(ui: UiState, view: SessionView, now: number): UiStep {
   const restoring = ui.restoring
   if (restoring === null) return withCommands(ui)
-  const tab = ROW_TAB_IDS.find(t => tabWaits(ui, view, t).some(r => r.id === restoring.id && r.isWaiting))
+  const isBack = ({ id, isWaiting }: RowWait) =>
+    id === restoring.id && (isWaiting || (restoring.points !== undefined && isWithAgentAgain(view, id)))
+  const tab = ROW_TAB_IDS.find(t => tabWaits(ui, view, t).some(isBack))
   const isChoiceBack = view.steps?.note?.decided.some(
     c => c.id === restoring.id && c.reply.key?.press.action === 'type-choice',
   )

@@ -134,8 +134,12 @@ function answersNotArrived(item: Item, last: LastAction | undefined, sending: re
   })
 }
 
-/** When the agent got the last OK of question `item`, once it has one for every point as it is now, or null before. */
+/**
+ * When the agent got the last OK of question `item`, once it has one for every point as it is now, or null before. Only
+ * a press that made every point OK settles a question, so `last`, the row's last action, must be one.
+ */
 export function allOkArrivedAt(item: Item, last: LastAction | undefined, sending: readonly string[]): number | null {
+  if (last?.action !== 'answer-points' || last.kind !== 'mark') return null
   const { points } = withArrivedAnswers(item, last)
   const isSettled = points !== undefined && isAllOk(points, {}) && answersNotArrived(item, last, sending).length === 0
 

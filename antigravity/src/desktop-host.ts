@@ -11,6 +11,7 @@ import type { SendOutcome } from '../../core/runtime/session-presses'
 import { withCollapse } from '../../core/view/collapse'
 import { replyTooLongError } from '../../core/view/mcp-tab'
 import type { McpPressReply, McpTabView } from '../../core/view/mcp-tab'
+import { withPointsSettled } from '../../core/view/pressed-points'
 import { isPrPress } from '../../core/view/pr-press'
 import type { PrPress } from '../../core/view/pr-press'
 import type { ShownTab } from '../../core/view/tabs'
@@ -35,15 +36,15 @@ const PANE_CLOSED_BEFORE_SEND = 'The Inbox pane closed before this was sent.'
 /** Refuses the held messages of presses made before `startedAt`, whose server ended with the app. */
 function refuseEarlierHeld(s: AgyState, startedAt: number, reason: string): AgyState {
   let { ledger, told } = s
-  let changed = false
+  const refused: string[] = []
   const lastActions: AgyState['lastActions'] = { ...s.lastActions }
   for (const [rowId, last] of Object.entries(s.lastActions)) {
     if (last.delivery?.state !== 'held' || last.at >= startedAt) continue
-    changed = true
+    refused.push(rowId)
     lastActions[rowId] = { ...last, delivery: { state: 'failed', reason } }
     ;({ ledger, told } = reopenedOnRefusal({ ledger, told }, rowId, last.at))
   }
-  return changed ? { ...s, lastActions, ledger, told } : s
+  return refused.length > 0 ? withPointsSettled({ ...s, lastActions, ledger, told }, refused) : s
 }
 
 export type DesktopHostOptions = {

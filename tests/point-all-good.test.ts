@@ -8,8 +8,8 @@ import {
   withMessageNotSent,
 } from '../core/runtime/message-moves'
 import type { Session } from '../types'
-import { after, applied, changed, deliveredAs, marksIn, opened, pageIn, S, sent } from './points-page-helpers'
-import { T0 } from './ui-controller-helpers'
+import { after, applied, changed, deliveredAs, marks, marksIn, opened, pageIn, S, sent } from './points-page-helpers'
+import { read, send, T0 } from './ui-controller-helpers'
 
 test('All good that nothing says arrived opens its question, and settles it on arrival unless a point changed', () => {
   const lost = withMessageNotConfirmed(deliveredAs(sent(opened(), 'allGood').held, 'queued'), 'd1')
@@ -57,4 +57,37 @@ test('a question closes once an OK for every point arrived, whichever send carri
   expect(isOpenIn(bothLost)).toBe(true)
   expect(isOpenIn(withMessageArrived(bothLost, 'd1'))).toBe(true)
   expect(isOpenIn(withMessageArrived(bothLost, 'd2'))).toBe(false)
+})
+
+test('Cancel of a later Send or All good opens the page with the OKs given since an earlier Send', () => {
+  const some = after(opened(), S, [
+    { type: 'point-ok', name: 'Rule 1' },
+    { type: 'point-ok', name: 'Rule 3' },
+  ])
+  const first = sent(some, 'send')
+  const queued = deliveredAs(first.held, 'queued')
+  const undo = { action: 'undo', id: 'i1' } as const
+  for (const s of [queued, withMessageArrived(queued, 'd1')]) {
+    const page = after(pageIn(s, first.ui), s, [{ type: 'point-ok', name: 'Rule 2' }], T0 + 1000)
+    for (const [which, last] of [
+      ['send', '-'],
+      ['allGood', 'ok'],
+    ] as const) {
+      const later = sent(page, which, s, T0 + 2000)
+      const out = send(later.ui, later.held, { type: 'press', press: undo, by: 'click' }, T0 + 2100).ui
+      expect(read(out, later.held, T0 + 2110).ui.pointsPage).toBe(null)
+      const back = read(out, applied(later.held, undo, T0 + 2100), T0 + 2120)
+      expect(back.ui.pointsPage?.id).toBe('i1')
+      expect(marks(back.ui, applied(later.held, undo, T0 + 2100))).toEqual(['ok sent', 'ok', 'ok sent', last])
+    }
+  }
+})
+
+test('a late All good leaves a question open that the person has replied to since, whatever they press next', () => {
+  const lost = withMessageNotConfirmed(deliveredAs(sent(opened(), 'allGood').held, 'queued'), 'd1')
+  const typed = applied(lost, { action: 'type', id: 'i1', text: 'Wait, do not start yet' }, T0 + 2000)
+  const bothRead = withMessageArrived(withMessageArrived(deliveredAs(typed, 'queued', 'd2'), 'd1'), 'd2')
+  const explained = deliveredAs(applied(bothRead, { action: 'explain', id: 'i1' }, T0 + 3000), 'queued', 'd3')
+  for (const s of [withMessageArrived(explained, 'd3'), withMessageNotConfirmed(explained, 'd3')])
+    expect(s.ledger.items.some(i => i.id === 'i1')).toBe(true)
 })

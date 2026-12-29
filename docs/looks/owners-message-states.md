@@ -45,7 +45,7 @@ An answer that waited is always older than the typed message that carries it, wh
 
 Try again shows on an answer until one of these carries it. Four limits remain:
 
-- A question with points closes once the agent has an OK for every point, whichever messages carried them. `closedOnceAllOk` in `core/view/pressed-points.ts` checks it after a message arrives, is lost or is refused, and after Cancel.
+- A question with points closes once the agent has an OK for every point, whichever messages carried them, while the press that made them all OK is the row's latest. `core/view/pressed-points.ts:withPointsSettled` checks it after a message arrives, is lost or is refused, and after Cancel.
 - Only an answer that settles its question is told beside the next message: one picked from its options, or an OK for all its points. A typed reply that is Not confirmed keeps Try again.
 - A Done notice, Explain or Discuss that a stop took back reads Not sent.
 - When the person changed the text omp put back in its editor, the row reads Not sent, since their next message holds that text.
