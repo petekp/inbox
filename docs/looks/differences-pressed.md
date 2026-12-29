@@ -2,7 +2,7 @@
 
 Part of [the look map](../looks.md#differences-on-purpose).
 
-Every look that fills a hovered or held control keeps the fill within `STATE_FILL_CONTRAST` of what it is drawn on. A hover is the quietest, a press moves it one small step further, and neither stands off more than a selected row's fill may. A press on an open row moves one step past the row's own fill. `tests/tones.test.ts` checks the desktop, Codex, Antigravity, web and iOS fills, and `herdr/tests/state-fills.spec.ts` checks Herdr's bundled themes.
+Every look that fills a hovered or held control keeps the fill within `STATE_FILL_CONTRAST` of what it is drawn on. A hover is the quietest, a press moves it one small step further, and neither stands off more than a selected row's fill may. A press on an open row moves one step past the row's own fill. `tests/tones.test.ts` checks the desktop, Codex, Antigravity, web and iOS fills, and `herdr/tests/state-fills.spec.ts` checks Herdr's built-in themes and two theme files.
 
 | Topic | Terminal | Desktop | Codex | Why | Where |
 | --- | --- | --- | --- | --- | --- |
