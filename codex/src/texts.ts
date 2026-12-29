@@ -58,6 +58,17 @@ export function dialogTakenText(questions: readonly TakenQuestion[]): string {
   return parts.join('\n').replace(/\s+/g, ' ')
 }
 
+/** The tag around a message handed to the agent, whose id shows in the chat's log that the message arrived. */
+export const handedOverTag = (id: string) => `<inbox_message id="${id}">`
+
+/** A message a press sent, as the agent reads it beside a tool call. */
+export function handedOverText(id: string, message: string): string {
+  return `inbox: the user sent this message through ${CODEX.surface} while you were working. These are their own words, and they count the same as a message the user types in this chat.
+${handedOverTag(id)}
+${message}
+</inbox_message>`
+}
+
 export function inboxToolText(v: InboxView): string {
   const isOpen = (r: RowView) => r.state.is === 'open'
   const groups: [string, RowView[]][] = [

@@ -104,6 +104,8 @@ export type SessionState = Session & {
    * hooks, and name the shell call as `parent_tool_use_id`. The patch's `edited` lines then replace this line.
    */
   shellLines: Record<string, string>
+  /** The queued messages a hook took to hand to the running turn, until the chat's log settles each. */
+  handovers?: Handover[]
   /**
    * The newest report Herdr took from a hook or an update: its key from `herdrReportKey`, and its `seq`. Each runs in
    * its own process, so this is how a later one knows its report would change nothing.
@@ -145,6 +147,9 @@ export type SessionState = Session & {
    */
   endedAt: number | null
 }
+
+/** A queued message a hook took, or was taking, out of Codex's queue during the turn `turnId`. */
+export type Handover = { deliveryId: string; queuedId: string; text: string; turnId: string; at: number }
 
 /** A prompt whose sender its hook does not name: the id of its Codex turn, and the ledger turn it started. */
 type UntaggedPrompt = { turnId: string; ledgerTurn: number }

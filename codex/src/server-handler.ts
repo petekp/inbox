@@ -3,7 +3,6 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { steerTurn } from './app-steer'
 import { findCli, queueResumeCheck } from './cli'
 import { makeServer } from './server'
 import { devBuild } from './data-dir'
@@ -30,6 +29,7 @@ import { asksBelowReader } from '../../core/remote/asks-below'
 import { localStateFolder } from '../../core/remote/local-provider'
 import { summaryFiles } from '../../node-host/summary-files'
 import { herdrTarget } from '../../core/remote/herdr'
+import { waitingOnWrite } from './waiting-mark'
 
 function devPageIn(dir: string): () => Promise<string | null> {
   return cachedHtmlReader(async () => (await devBuild(dir))?.tab ?? null)
@@ -99,7 +99,6 @@ export function createHandler(
     fallbackCli: () => findCli(process.env, run, process.ppid),
     hooksTrust: listHooksTrust,
     queueResumes: queueResumeCheck(run),
-    steer: to => steerTurn(codexHome, to),
     devPage: devPageIn(dir),
     build: SERVER_BUILD,
     loadError,
@@ -112,7 +111,7 @@ export function createHandler(
       join(dirname(fileURLToPath(import.meta.url)), COMPARE_PAGE_FILE),
       log,
     ),
-    onWrite: eachOnWrite(herdr, summary),
+    onWrite: eachOnWrite(herdr, summary, waitingOnWrite(dir)),
     followHerdrPresses: following(HERDR_PRESSES, apply =>
       followHerdrPresses(
         process.env,

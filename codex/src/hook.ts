@@ -47,6 +47,7 @@ import { statePath, updateState } from './state'
 import type { SessionState } from './state'
 import { CODEX } from './texts'
 import type { HerdrOpened } from '../../core/remote/herdr-open'
+import { hookHandover } from './hook-handover'
 import { commandAnswer, isInboxCommand, OUTSIDE_HERDR } from './inbox-command'
 import { delegateCallNoted, unranDelegatesTakenBack } from './delegate-calls'
 import { isAppSession, rolloutMeta, subagentTaskName } from './rollout-rows'
@@ -174,6 +175,11 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
   }
   const withCoveredTurn = (s: SessionState): SessionState =>
     rolloutPath !== null && input.turn_id ? { ...s, coveredTurn: input.turn_id } : s
+  const commands = lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read()))
+  const cli = cliPath ?? (await read()).cliPath
+  const handover = hookHandover({ now, read, update: write }, { run: deps.run, cli, commands })
+  const canSettleArrivals = ['PreToolUse', 'Stop'].includes(input.hook_event_name) && !input.agent_id
+  if (canSettleArrivals) await handover.settle({ onlyArrivals: true })
 
   switch (input.hook_event_name) {
     case 'SessionStart': {
@@ -273,10 +279,8 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
 
         return messageTyped(noted, now(), input.prompt ?? '')
       })
-      await markArrived(
-        lockedCommandStore(dir, id, now, async () => deps.onWrite?.(await read())),
-        arrival,
-      )
+      await markArrived(commands, arrival)
+      if (!input.agent_id) await handover.settle({ currentTurnId: input.turn_id })
       if (isMarkedBehind) deps.startUpdate(id)
 
       return notes.length === 0
@@ -345,6 +349,8 @@ export async function handleHook(input: HookInput, deps: HookDeps): Promise<Reco
 
       return null
     }
+    case 'PostToolUse':
+      return input.agent_id ? null : handover.give(input.turn_id, async () => (await deps.delegate?.(id)) ?? null)
     case 'SubagentStart': {
       const ref = input.agent_id
       if (!ref) return null

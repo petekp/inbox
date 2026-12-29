@@ -228,11 +228,6 @@ export async function userMessagesSince(path: string | null, since: number): Pro
   })
 }
 
-/** Whether the rollout saved a user message whose whole text is `text` at or after `since`, in ms. */
-export async function hasUserMessageSince(path: string | null, text: string, since: number): Promise<boolean> {
-  return (await userMessagesSince(path, since)).some(m => m.text === text.trim())
-}
-
 const ROLLOUT_BYTES = 8 * 1024 * 1024
 
 /** The windows at the end of a rollout that `RolloutReads.turns` reads, smallest first, before the whole history. */

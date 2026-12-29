@@ -43,8 +43,9 @@ import { lockedCommandStore } from '../../node-host/session-state'
 import type { ViewerStore } from '../../core/runtime/remote-viewers'
 import type { SessionState } from './state'
 import { withLostQueue, withRolloutArrivals } from './rollout-arrivals'
-import { hasUserMessageSince, newestTurnEvent, turnIn, withCurrentRollout } from './transcript'
-import { isAppSession } from './rollout-rows'
+import { newestTurnEvent, rolloutTail, turnIn, withCurrentRollout } from './transcript'
+import { settleHandovers } from './handover'
+import { queuedIds, queueMessage } from './message-queue'
 import { reconcileUpdateStatus } from './update'
 import { rememberRecent } from '../../core/runtime/recent'
 import { delegatesSettled, onceEvery } from '../../core/domain/children'
@@ -74,41 +75,15 @@ export function makeSessionHost(
   let isGhMissing = false
   let prShared: PrShared = NO_PR_SHARED
 
-  async function queueMessage(s: SessionState, message: string, resolvedCli?: string): Promise<SendOutcome> {
+  async function sendMessage(s: SessionState, message: string, resolvedCli?: string): Promise<SendOutcome> {
     let cli: string
     try {
       cli = resolvedCli ?? s.cliPath ?? (await deps.fallbackCli())
     } catch (err) {
       return { state: 'rejected', reason: err instanceof Error ? err.message : String(err) }
     }
-    try {
-      const resume = (await deps.queueResumes?.(cli)) ? ['--resume'] : []
-      const r = await deps.exec([cli, 'queue', ...resume, '--thread', s.sessionId, '--message', message], {
-        cwd: s.root || '/',
-        timeoutMs: 15_000,
-      })
-      if (r.code !== 0) return { state: 'unconfirmed', reason: r.stderr.trim() || `codex queue exited ${r.code}` }
-      return { state: 'accepted', queuedId: /Queued message (\S+)/.exec(r.stdout)?.[1] ?? null }
-    } catch (err) {
-      return { state: 'unconfirmed', reason: err instanceof Error ? err.message : String(err) }
-    }
-  }
 
-  /**
-   * Puts the message into the running turn when the ChatGPT app runs the chat, and otherwise queues it. A steer that
-   * failed queues only when the rollout does not show the message, since a window can time out on a steer that still
-   * lands.
-   */
-  async function sendMessage(s: SessionState, message: string, resolvedCli?: string): Promise<SendOutcome> {
-    const canSteer = deps.steer && s.presence.isTurnRunning && (await isAppSession(s.transcriptPath))
-    if (canSteer) {
-      const since = now()
-      const r = await deps.steer!({ threadId: s.sessionId, text: message, cwd: s.root || '/' })
-      const isInTurn = r.kind === 'steered' || (await hasUserMessageSince(s.transcriptPath, message, since))
-      if (isInTurn) return { state: 'accepted', queuedId: null, isInTurn: true }
-    }
-
-    return queueMessage(s, message, resolvedCli)
+    return queueMessage(deps.exec, cli, s, message, (await deps.queueResumes?.(cli)) ?? false)
   }
 
   const hostFor = (id: string): Omit<SessionHost<SessionState>, 'ask'> & { viewers: ViewerStore } => {
@@ -188,8 +163,29 @@ export function makeSessionHost(
       now,
     )
     if (isFailureChanged) await deps.onWrite?.(synced)
+    if (synced.handovers?.length) settleInBackground(id)
 
     return synced
+  }
+
+  const settling = new Set<string>()
+
+  /** Settles the messages a hook handed to a turn, outside the view that found them, since it can ask Codex. */
+  function settleInBackground(id: string) {
+    if (settling.has(id)) return
+    settling.add(id)
+    const host = hostFor(id)
+    background.track(
+      settleHandovers({
+        now,
+        read: host.read,
+        update: host.update,
+        commands: host.commands,
+        lines: s => rolloutTail(s.transcriptPath),
+        queued: async s => queuedIds(s.cliPath ?? (await deps.fallbackCli()), id),
+        queue: sendMessage,
+      }).finally(() => settling.delete(id)),
+    )
   }
 
   const wakeAfterSettle = async (id: string) => {

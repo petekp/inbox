@@ -17,7 +17,11 @@ Part of [the look map](../looks.md#files). The tab page's files are in [Files: t
 | `codex/src/server-tools.ts` | Codex host. The tools and tab page the server lists, the tool fields of the last list it gave, and the readers of a call's session, turn and arguments. |
 | `codex/src/server-herdr.ts` | Codex host. `startCodexInHerdrApp`: in a Herdr app terminal, keeps the inbox's mod in the app current and removes the published sessions no live terminal can show. `codexHerdrAsk`: the question the Codex tab asks before it installs the Herdr mod, and its answer. |
 | `codex/src/server-host.ts` | Codex host. The bindings `core/runtime/session-host.ts` runs on for presses, opening, sending a press's message and the session's background PR fetch. Also the tab view each answer carries, with the session it was built from. |
-| `codex/src/app-steer.ts` | Codex host. Puts a press's message into a turn the ChatGPT app runs, through the app's IPC socket. The only code that speaks that socket. |
+| `codex/src/message-queue.ts` | Codex host. Codex's queue of messages for a chat: adds one with `codex queue`, takes some out and lists the rest through the app-server. |
+| `codex/src/app-server.ts` | Codex host. Runs a short-lived `codex app-server` over stdio for a few calls. |
+| `codex/src/handover.ts` | Codex host. Gives a running turn the messages that wait in Codex's queue, and settles each by the chat's log: arrived, queued again, or not confirmed. |
+| `codex/src/hook-handover.ts` | Codex host. Binds `codex/src/handover.ts` to the hooks. |
+| `codex/src/waiting-mark.ts` | Codex host. Keeps the folder that tells the PostToolUse command whether to start Node. |
 | `codex/src/server-trust.ts` | Codex host. Whether Codex runs the inbox's hooks in a chat's folder. The server asks Codex in the background and caches the answer. |
 | `codex/src/server-catch-up.ts` | Codex host. When the inbox has not seen a chat, the chat's first view copies a fork's ledger and starts a catch-up. |
 | `codex/src/server-demo.ts` | Codex host. The demo session and its presses. |

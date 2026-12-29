@@ -150,10 +150,11 @@ at each Stop, to find the question dialogs the agent opened in the ending turn.
     `{"accepted":true}` at once and leaves no request open, and
     `item/tool/requestUserInput` belongs to the blocking user-input tool.
   - So the inbox sends its answer to a question linked to a dialog in this
-    form, as it sends any press: into the running turn through the app's IPC
-    socket when it can, else through `codex queue` ([app-socket.md](app-socket.md);
-    `codex/src/dialog-reply.ts:dialogReply`,
-    `core/domain/dialogs.ts:linkDialogs`). An answer press first links the
+    form, as it sends any press, through `codex queue`
+    (`codex/src/dialog-reply.ts:dialogReply`,
+    `core/domain/dialogs.ts:linkDialogs`). It stays queued until the turn ends,
+    since only a user message closes the dialog, and a hook cannot add one
+    (`codex/src/handover.ts:waitingMessages`). An answer press first links the
     dialogs of the rollout's newest turn, so an answer pressed while the
     dialog's turn runs is linked too (`codex/src/server-host.ts:linkRunningDialogs`).
     Any prompt steered into the turn, a reply in this form or a typed message,
@@ -174,9 +175,9 @@ at each Stop, to find the question dialogs the agent opened in the ending turn.
     text unchanged to `UserPromptSubmit`'s `prompt`, so the press's delivery
     reads arrived. The agent took it as the answer both times.
   - [live 2026-11-16, ChatGPT 26.1111.21308 in the inbox-ui VM] The same form
-    steered into the dialog's running turn through the app's IPC socket closed
-    the dialog at once, and that turn replied with the answer
-    ([app-socket.md](app-socket.md)).
+    sent into the dialog's running turn through the app's internal socket closed
+    the dialog at once, and that turn replied with the answer. ChatGPT
+    26.1218.102019 no longer has that request, so the inbox does not use it.
 - **Still plain JSONL** [live 2026-10-08]: 146 files in three days, none
   compressed, although `local_thread_store_compression` is on.
 - **Compression and file names** [live 2026-10-23, source 0.164.0]. Codex

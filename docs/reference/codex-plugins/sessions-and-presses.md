@@ -168,15 +168,26 @@ threads a root thread and its forks belong to. They differ after a fork.
 | `codex exec resume` | Also reads the queue and delivered the message | :397 |
 | Ephemeral thread | `codex queue` fails | :398 |
 
-- **A running turn in the ChatGPT app.** The queue starts an item only when the
-  thread is idle, so a queued press waits for the running turn to end. When the
-  app runs the chat's turn, the server puts the message into that turn through
-  the app's IPC socket instead, and queues only when that fails
-  ([app-socket.md](app-socket.md), `codex/src/server-host.ts:sendMessage`).
+- **A running turn.** The queue starts an item only when the thread is idle, so a
+  queued press would wait for the running turn to end. Instead, the PostToolUse
+  hook takes it out of the queue with `thread/queue/delete` and gives the agent
+  its text as `additionalContext` (`codex/src/handover.ts`). In the CLI with a
+  stand-in model, the delete took 39 ms and the next model request held the
+  text [live 2026-12-28, 0.180.0].
+  - `thread/queue/delete` answers `{deleted}`, true for one caller only.
+    `thread/queue/list` pages through `{id, input, clientUserMessageId}`. Both
+    are experimental, so the client sets `capabilities.experimentalApi`. Both
+    are in 0.153.0 to 0.180.0 [source].
+  - The hook saves the handover before the delete. A turn that is interrupted
+    right after the delete has lost the message, so the inbox reads the chat's
+    log for the message's id and queues it again when the id is missing
+    [live 2026-12-28, an interrupt 500 ms after the delete].
+  - No other program can send `turn/steer` to a turn the ChatGPT app runs. The
+    app runs its own app-server over a private connection.
 - **Which binary.** The server uses the CLI path a hook saved, then
   `CODEX_CLI_PATH`, then `CODEX_APP_RUNTIME_CLI_PATH`, then its parent
   process if named `codex`, then `codex` (codex/src/cli.ts `findCli`,
-  codex/src/server-host.ts:queueMessage). The update process uses the same lookup.
+  codex/src/message-queue.ts:queueMessage). The update process uses the same lookup.
 - **`--resume`.** The server passes `--resume` when that binary's
   `queue --help` lists it, asked once per binary (codex/src/cli.ts
   `queueResumeCheck`). Older binaries reject the flag.
